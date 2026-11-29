@@ -621,12 +621,15 @@ that runs arrivals (older maps: CONVERT in the Arrivals panel).
   missiles. The fort itself cannot be destroyed; its guns can.
 - **All objects** (key 0) opens the palette with every object the missions use, by theme (meadow,
   forest, desert, ice, volcanic, swamp, park, pirates, city, industry, railway, flags and crates,
-  wrecks, units and creatures, effects) and a last theme, **UNUSED**: objects that are in the game
-  but on none of the missions' maps (more buildings and bridges, plants, wrecks, creatures, effects).
+  wrecks, units and creatures, effects) and two last themes, **UNUSED**: objects that are in the game
+  but on none of the missions' maps (more buildings and bridges, plants, wrecks, creatures, effects),
+  and **OTHERS**: unused ones of a look of their own (a green metal swamp works, a white palace).
   The brick arch and the truss span go onto the track with `N` (ONTO TRACK) under the rails, as the
   white arch of the missions; the earth, stone and mineral pillars set the grid to 50 px, so `Ctrl+G`
   lays them side by side and `Q` gives each a look at random. An effect that shows nothing while you
-  edit has the editor's cyan mark and its VID number as its icon.
+  edit has the editor's cyan mark and its VID number as its icon. The **pipeline** (DECORATIONS) is laid
+  as a line: drag from where it begins to where it ends; a line started at the end of the last one
+  goes on from it, so a bend is a few lines one after another.
   Click one, then place it. To find an object, type while the palette is open: its VID number or a
   part of its name (the Backspace key takes a letter back) - the page shows what matches, Enter takes
   the first, Esc clears the search. Under the icons the **ARMY** row

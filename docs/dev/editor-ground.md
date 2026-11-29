@@ -626,8 +626,11 @@ train, the enemy's train shoots the guns of the player's fort and its missile to
 enemy robot.
 
 **The unused objects and the palette's search** (`editor_panel.cpp`, `game/editor/palette.tsv`; GitHub
-issues #19 and #26 point 8). The palette's last group of All objects, UNUSED (`GroupUnused`), holds the
-70 kinds of `objects.res` that no mission's map places and that work as placed objects. Found from the
+issues #19 and #26 point 8). The palette's last groups of All objects, UNUSED (`GroupUnused`) and OTHERS
+(`GroupOthers`), hold the 70 kinds of `objects.res` that no mission's map places and that work as placed
+objects: 59 in UNUSED, and in OTHERS the 11 of a look of their own, unlike this game's brick and brass -
+the green-and-cream metal swamp set 820-829 and the white palace 809 (`здание китайское`, "Chinese
+building"); the maintainer saw them as from another world, perhaps another game of the authors. Found from the
 data (2026-11-29): of the 687 VIDs, those on none of the 20 maps and in no group of the palette (384),
 less what cannot stand on a map by itself - the interface's fonts and pictures (`FRAME`, `TEXT`, the
 menu's), every `U_CANNON` (spriteType 0x200: shots, explosions, smoke, sparks, falling pieces, the
@@ -688,10 +691,22 @@ at random (the five came up) and PgUp lifts the next one: five Shift+PgUp, 80, p
 The palette's icon of an object that draws nothing on a held level (the generators of EFFECTS and
 UNUSED, the regions) was an empty cell; it is now what the editor shows of it there, enlarged - a
 generator's cyan mark, a region's dashed frame - with its VID under it in the lit menu font
-(`make_editor_palette`, `no_picture_cell`). Not done: the pipeline 627 is a decal of 37 looks of a short
-pipe at as many angles (the Decals tool lays it piece by piece, R / E its looks), not the rails' shapes,
-so the Track tool's lattice does not fit it; the swamp set stays ten pieces, the editor's wholes being the
-missions' own sets.
+(`make_editor_palette`, `no_picture_cell`). The swamp set stays ten pieces (no named sets for now).
+
+**The pipeline's line** (`editor_edit.cpp`, the section of that name). The pipeline 627, a decal of
+DECORATIONS, is the rails' 37 shapes at a smaller size (frames 0-3 the straight pieces, 4-11 the curves,
+12-35 the same raised at one end), too small and with other proportions for the Track tool's lattice;
+dragged in the Decals tool it is laid as a line from the press to the release: a piece every piece's
+length (16-24 px) in the look nearest the line's angle - a straight piece, or for 21 and 55 degrees two
+curves one after the other, as a rail line between a straight and a diagonal is a chain of curves -,
+each put so that its drawn middle is on the line (`PIPE_LOOKS`: each flat frame's axis, length and middle,
+measured from the principal axis of its pixels). The preview shows the pieces while the drag goes on, the
+line is one step of the history, and a line begun within 12 px of the last one's end starts there, so a
+bend is lines one after another; a click puts one piece in the look shown and Shift takes away, as
+before. Checked in the rig on a new map, old build against new: straight lines across, down and at 35
+degrees, lines at -22, 55 and 70 degrees, a bend of three lines (across, 35 degrees, down; each began at
+the last one's end), the preview during a drag, a click - 107 pieces, undone and redone as one step each,
+saved, loaded with all 107, the level run; the old build laid one piece a drag.
 
 **Wholes, fly nests and mines** (`editor_edit.cpp`, the sections "wholes", "the fly nest" and
 "mines"; the runner's `PiecesTact`, `editor_mission.cpp`; MAP_RULES.md 6 and 6b). The citadel (149)
