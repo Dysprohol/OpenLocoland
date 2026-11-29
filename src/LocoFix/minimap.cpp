@@ -69,10 +69,10 @@
 // A zoom's interface pass (zoom_view.cpp) has its own overlay and is left as it is; so is a 32-bit picture, and a
 // picture already locked when the minimap starts.
 //
-// The pirates black. Minimap_Draw colours the dots by army: ours (0x4a95e0), the enemy's (0x4a95d4, its planes and
+// The pirates' colour. Minimap_Draw colours the dots by army: ours (0x4a95e0), the enemy's (0x4a95d4, its planes and
 // balloons 0x4a95c8) and one colour for armies 2 and 3 (0x4a95a0, only their trains, buildings and factories). On
-// a map of the editor (FACTIONS, factions.cpp) army 3 is the pirates, who fight every side: their dots are black
-// there (pirate_color, at the two loads of the colour of armies 2 and 3); what is drawn of them stays the engine's.
+// a map of the editor (FACTIONS, factions.cpp) army 3 is the pirates, who fight every side: their dots are a mid grey
+// there (their colour; black, as first chosen, hardly showed on the dark green) (pirate_color, at the two loads of the colour of armies 2 and 3); what is drawn of them stays the engine's.
 // In the campaign army 3 is the money crates and the reinforcements' point locomotive: the engine's colour.
 #include "patch.h"
 #include "perf.h"
@@ -538,12 +538,12 @@ __declspec(naked) void brighten_call() {
 // Minimap_Draw colours the dots of armies 0 and 1 with fixed colours of the exe: ours 0x4a95e0 (trains,
 // armed units, buildings, factories; planes and balloons the constant 0xff00ffd2 at 0x405a3e), the
 // enemy's 0x4a95d4 (its planes and balloons 0x4a95c8); armies 2 and 3 only their trains, buildings and
-// factories, 0x4a95a0 (yellow; the pirates black on an editor map, below). A map that gives the player
+// factories, 0x4a95a0 (yellow; the pirates grey on an editor map, below). A map that gives the player
 // another side's colour (the editor's "Player's side", armyside.lgc; SHEN-KA-DOO's red by hand) showed
 // its player green on the minimap. The six loads of armies 0 and 1 read ours instead (side_colours, set
 // before each draw), and the two of armies 2 and 3 are a call (other_army_color): each army's dot is the
 // one of the colour it shows (army_shows, from the locomotive's gammas) - the player's on the yellow side
-// the neutrals' yellow and the neutrals' ours, on the black side the player's black (as the pirates' on an
+// the neutrals' yellow and the neutrals' ours, on the black side the player's grey (as the pirates' on an
 // editor map) and the pirates' ours. The player's planes and balloons, which the engine draws for armies 0
 // and 1 only, are a light yellow and a grey on those two sides. A map with the game's colours gets the
 // engine's exactly. The same globals' other readers (the debug drawings of Engine_DrawDebug,
@@ -551,8 +551,11 @@ __declspec(naked) void brighten_call() {
 constexpr uintptr_t OURS_COLOR = 0x4a95e0, ENEMY_COLOR = 0x4a95d4, ENEMY_AIR_COLOR = 0x4a95c8;
 constexpr uintptr_t OTHER_ARMY_COLOR = 0x4a95a0;   // the dots of armies 2 and 3
 constexpr uint32_t OURS_AIR_COLOR = 0xff00ffd2;
-constexpr uint32_t PIRATES_COLOR = 0xff000000;     // black
-constexpr uint32_t YELLOW_AIR_COLOR = 0xffffff90, BLACK_AIR_COLOR = 0xff707070;
+// the pirates' and the black side's dots: a mid grey - black (the original choice) could hardly be seen on the
+// minimap's dark green; this grey reads on it, and in the bright view rectangle (x1.8) a light grey, still darker
+// than the rails' one-pixel lines there
+constexpr uint32_t PIRATES_COLOR = 0xff606060;
+constexpr uint32_t YELLOW_AIR_COLOR = 0xffffff90, BLACK_AIR_COLOR = 0xff909090;
 constexpr uintptr_t DRAW_OURS_AIR = 0x405a39;   // push ecx / mov ecx,esi / mov eax,esp / mov [eax],0xff00ffd2
 constexpr uintptr_t DRAW_OURS[] = {0x405aa6, 0x405acd};   // mov edx / ecx,[0x4a95e0]
 constexpr uintptr_t DRAW_ENEMY[] = {0x405b88, 0x405baa};  // mov ecx / edx,[0x4a95d4]
@@ -630,7 +633,7 @@ constexpr uintptr_t DRAW_OTHER_TRAIN = 0x405bd9;   // mov ecx,[0x4a95a0] (a trai
 constexpr uintptr_t DRAW_OTHER_BUILDING = 0x405c08;   // mov edx,[0x4a95a0] (a building or factory)
 
 // The colour of a dot of army 2 or 3 (`o` the object, Minimap_Draw's esi): the engine's yellow, the
-// pirates black on an editor map; with the sides swapped the colour the army shows (side_colours above).
+// pirates grey on an editor map; with the sides swapped the colour the army shows (side_colours above).
 uint32_t __cdecl other_army_color(const uint8_t* o) {
     const int army = (at<uint32_t>(const_cast<uint8_t*>(o), 0x28) >> 10) & 3;
     const int colour = army_shows(army);

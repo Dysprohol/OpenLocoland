@@ -127,7 +127,8 @@ pictures 61, 64 and 307 (the engine keeps a shared picture's colours since F36; 
 a game without that fix too), VID 95 the way `SetArmyGamma` has it (army 3's shows army 2's colour - on the
 yellow side the green the neutrals took), the buildings' flags (175, 770-774), and the state bar's icons
 (455), whose look is a state: the normal look (the bar) and the build choice (the factory's list of what it
-can build, since change 77 the bar's colour on every side) in the player's colour - red 0xF31F51, yellow
+can build, since change 77 the bar's colour on every side) in the player's colour - red 0xEF4848 (green and blue darkened alike, so the white and grey icons read red;
+0xF31F51 made them copper-brown), yellow
 0xE7E750 (brighter than the game's queue yellow 0xF4FA4E, so the queue's darker yellow tiles stand apart; the
 maintainer's choice), on the black side a dark grey (0x303030, all three colours darkened alike: the icons are
 white and grey pictures, so a light grey would read as the untinted look of a car that cannot be built, and
@@ -671,7 +672,8 @@ train 337 px from its post at 2 s, followed it east and came back at 53 s (`fact
 mask 0`); with the default it stayed on its post the whole run (mask 4).
 
 **The pirates for the player** (2026-11-21, the maintainer's decision): on a map with FACTIONS the pirates
-look and handle like an enemy. The minimap draws them black (`minimap.cpp`, at Minimap_Draw's two loads of
+look and handle like an enemy. The minimap draws them a mid grey (`minimap.cpp`; black at first, which hardly showed on the minimap's dark
+green - changed 2026-11-29; at Minimap_Draw's two loads of
 the colour it gives armies 2 and 3 - yellow - for their trains, buildings and factories; what is drawn stays
 the engine's, so their other armed units are not shown, as for the neutrals). The player's mouse takes them
 as the enemy (`factions.cpp`, `enemy_test`): the engine's four tests of army 1 - Player_HandleMouse's attack

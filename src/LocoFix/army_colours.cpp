@@ -228,11 +228,11 @@ uint32_t option(int offset) {
 // than light it, so its glow is light, as the other sides' are, and grey as no other side's. A gamma shift adds
 // the same to every pixel of a picture whose untinted colours vary (about 112,114,55 on average where the army
 // colours go: dark parts bluish, bright parts yellowish after it), so the value was measured in the test rig by the
-// median cast of the lit pixels: red and green brightened by about 0x14, blue by 0x44 gives a locomotive a mid grey
+// median cast of the lit pixels: red and green brightened by about 0x14, blue by 0x38 gives a locomotive a mid grey
 // of median brightness about 100 - darker than the own objects' hover on this side, which is the lighter one as on
 // every side - with no colour cast to speak of. Near the main line's
 // entry the red signal's light lies over the train and tints any glow there pink.
-constexpr uint32_t YELLOW_GLOW = 0xC2DE0F, BLACK_GLOW = 0xF5F6DD;
+constexpr uint32_t YELLOW_GLOW = 0xC2DE0F, BLACK_GLOW = 0xF5F6E3;
 uint32_t glow(int colour) {
     switch (colour) {
     case 1: return option(OPT_ENEMY_HIGHLIGHT);
