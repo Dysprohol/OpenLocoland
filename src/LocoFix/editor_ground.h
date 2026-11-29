@@ -119,9 +119,28 @@ float ground_bed_distance(const BedRail& rail, float x, float y);
 int ground_bed_path(const BedRail& rail, float* x, float* y, int max);
 // The bed kind whose colour the picture has around a screen point (a band saved before), -1 when none.
 int ground_bed_at(float x, float y);
+// What the Water tool's right button or Shift gives back where the original picture is itself under a
+// liquid - a map saved and loaded again (the picture read from its file is the one with the bed), a
+// mission's own lake: dry land at `level` (a GRID level), its colours laid from a 128 x 128 window of the
+// picture's own dry land with its top left at wx, wy (the stroke's start picture, mirrored as a texture
+// is laid; wx < 0: the colours stay). `water` gives the highest liquid's level over a screen point of the
+// map (-1: none), `top` the highest of all: a pixel whose original is not below the liquid there gets
+// its original back, as before.
+struct LandBack {
+    std::function<int(float, float)> water;
+    int top = -1;
+    int level = 0;
+    int wx = -1, wy = -1;
+};
+// The window of LandBack near the screen point x, y (within `reach` px): every 8th pixel of it dry (not
+// below `water`'s level there) and, with `tolerance` >= 0, within that many levels of `level`; of those
+// up to 192 px farther than the nearest, the most even of a colour near the nearest's. False: none.
+bool ground_land_window(float x, float y, float reach, int level, int tolerance, const std::function<int(float, float)>& water,
+                        int& wx, int& wy);
 // Lowers the picture in a circle to `bed` (a GRID level) with a sloping shore, painting the bed
-// with a texture (-1: none); `restore` puts the original heights and colours back.
-void ground_lower(float x, float y, float radius, int bed, int texture, bool restore);
+// with a texture (-1: none); `restore` puts the original heights and colours back - with `land`, the
+// land it describes where the original is under the liquid.
+void ground_lower(float x, float y, float radius, int bed, int texture, bool restore, const LandBack* land = nullptr);
 std::shared_ptr<PaintPatch> ground_stroke_end();
 // The last ground_stroke_end had no memory for the patch (it said so in the status line): the caller
 // keeps no step of the history for the stroke. Asked once (the answer is taken).

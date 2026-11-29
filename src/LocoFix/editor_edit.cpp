@@ -5710,8 +5710,8 @@ void end_decal_stroke() {
 // lava 12, so their beds stay above a lower kind's level and its tiles do not show); when the stroke
 // ends its generators are scattered over the water as far apart as the missions have them, and
 // one region of the kind covers the painted water, turning explosions there into splashes. Shift
-// takes the water away again (the original picture and GRID, the tiles and generators no longer
-// over water). The Region tool draws a region's rectangle with the mouse; its panel sets the rest.
+// takes the water away again (the original picture and GRID - where that original is itself under a
+// liquid, the land around, start_land -, the tiles and generators no longer over water). The Region tool draws a region's rectangle with the mouse; its panel sets the rest.
 // A stroke is one step of the history (the picture's rectangle, the cells, the objects).
 
 const char* ground_texture_name(int i);
@@ -5747,6 +5747,10 @@ struct GroundStroke {
     std::vector<std::pair<float, float>> dabs;   // the brush's places (in the water: the generators' first places)
     float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;   // the screen rectangle it went over
     float last_x = -1e9f, last_y = -1e9f;
+    // Water taken away: the liquids' tiles at the start and the land given back where the original
+    // ground is under them (start_land)
+    std::set<std::pair<int, std::pair<int, int>>> liquid;   // (VID, square)
+    LandBack land;
 } g_gstroke;
 std::set<rail::Cell> track_cells();   // the ground, above
 
@@ -6021,6 +6025,61 @@ void split_water_squares(const WaterSquares& m, int nvid, std::set<std::pair<int
         for (int n : s.second) (n == nvid ? tiles : others).insert(s.first);
 }
 
+// The highest liquid over a screen point of the map as the stroke began: the level of each kind whose
+// tile covers the point (its 128 px square at the kind's level), -1 under none.
+int liquid_over(float sx, float sy) {
+    int top = -1;
+    for (const auto& k : g_gstroke.levels)
+        if (k.second > top && g_gstroke.liquid.count({k.first, tile_square(sx, sy, k.second)})) top = k.second;
+    return top;
+}
+
+// The land the Water tool's right button or Shift gives back where the original ground is itself under a
+// liquid - the picture and the GRID of a map loaded again hold the bed, a mission's lake its own bottom, and
+// nothing else of what was there (the editor keeps the ground before its strokes only while the level is
+// open): as high as the dry ground around the brush (the middle of its GRID cells' levels, the reach
+// doubled until there are enough of them), 5 levels over the liquid at least (a sheet fewer levels under
+// the ground shows through now and then, "Sheets of water and lava"), its colours from a 128 px window
+// of that dry ground in the picture near the brush (ground_land_window), laid as a texture is.
+void start_land(float sx, float sy) {
+    const ULONGLONG began = GetTickCount64();
+    LandBack& land = g_gstroke.land;
+    land = LandBack();
+    for (const auto& t : g_gstroke.liquid) land.top = (std::max)(land.top, g_gstroke.levels[t.first]);
+    if (land.top < 0) return;
+    land.water = liquid_over;
+    int here = liquid_over(sx, sy);
+    if (here < 0) here = land.top;
+    int level = -1, count = 0;
+    for (float reach = g_paint_radius + 64.0f; reach <= 2048 && level < 0; reach *= 2) {
+        std::vector<short> dry;
+        const int cx0 = (std::max)(0, static_cast<int>((sx - reach) / 8)), cx1 = (std::min)(grid_width() - 1, static_cast<int>((sx + reach) / 8));
+        const int cy0 = (std::max)(0, static_cast<int>((sy - reach) / 8)), cy1 = (std::min)(grid_height() - 1, static_cast<int>((sy + reach + 400) / 8));
+        for (int cy = cy0; cy <= cy1; ++cy)
+            for (int cx = cx0; cx <= cx1; ++cx) {
+                const short z = ground_cell(cx, cy);
+                const float x = cx * 8 + 4.0f, y = cy * 8 + 4.0f - z;
+                if (std::hypot(x - sx, y - sy) > reach) continue;
+                const int l = liquid_over(x, y);
+                if (l < 0 || z >= l) dry.push_back(z);
+            }
+        if (dry.size() >= 32) {
+            std::nth_element(dry.begin(), dry.begin() + dry.size() / 2, dry.end());
+            level = dry[dry.size() / 2];
+            count = static_cast<int>(dry.size());
+        }
+    }
+    if (level < 0) level = here + 20;
+    land.level = (std::max)(level, here + 5);
+    const bool window = ground_land_window(sx, sy, 768, land.level, 3, liquid_over, land.wx, land.wy) ||
+                        ground_land_window(sx, sy, 768, land.level, -1, liquid_over, land.wx, land.wy);
+    if (!window) land.wx = land.wy = -1;
+    patch::log("water away: where the original ground is under a liquid (at %d here) the land comes back at %d (the middle of %d dry "
+               "cells around), its colours %s%d, %d (%u ms)",
+               here, land.level, count, window ? "from the picture's window at " : "kept - no dry window near - ", land.wx, land.wy,
+               static_cast<unsigned>(GetTickCount64() - began));
+}
+
 void start_ground_stroke(bool water, bool erase = false) {
     if (!water && g_paint_bed && g_paint_objects) {   // LAYS: OBJECTS - the bed objects swapped, the picture untouched
         g_gstroke = GroundStroke();
@@ -6051,8 +6110,15 @@ void start_ground_stroke(bool water, bool erase = false) {
         }
         split_water_squares(m, k.nvid, g_gstroke.tiles, g_gstroke.others);
         for (const WaterKind& other : WATER_KINDS) g_gstroke.levels[other.nvid] = other.nvid == k.nvid ? g_gstroke.level : m.level(other.nvid);
+        for (const auto& s : m.kinds)
+            for (int n : s.second) g_gstroke.liquid.insert({n, s.first});
     }
     ground_stroke_begin();
+    if (water && g_gstroke.erase) {
+        float sx, sy;
+        mouse_on_map(sx, sy);
+        start_land(sx, sy);
+    }
 }
 
 // The water of a 128 px square: the tiles of the kinds `kinds` picks and the generators standing over
@@ -6128,7 +6194,7 @@ void ground_dab(float sx, float sy, bool first) {
         return;
     }
     const WaterKind& k = WATER_KINDS[g_gstroke.kind];
-    ground_lower(sx, sy, r, g_gstroke.bed, g_gstroke.erase ? -1 : k.bed_texture, g_gstroke.erase);
+    ground_lower(sx, sy, r, g_gstroke.bed, g_gstroke.erase ? -1 : k.bed_texture, g_gstroke.erase, g_gstroke.erase ? &g_gstroke.land : nullptr);
     // the GRID cells whose ground shows in the brush (their screen place: y - z)
     static std::set<rail::Cell> track;
     if (first) track = track_cells();
@@ -6140,13 +6206,22 @@ void ground_dab(float sx, float sy, bool first) {
             if (track.count(c)) continue;
             const short now = ground_cell(cx, cy);
             const short original = g_grid_original.count(c) ? g_grid_original[c] : now;
-            const float d = std::hypot(cx * 8 + 4 - sx, cy * 8 + 4 - original - sy) / r;
+            // the original under a liquid: the land comes back (start_land), on the cells whose ground
+            // shows in the brush once raised - the picture's pixels there are given the land's height
+            bool land = false;
+            if (g_gstroke.erase && g_gstroke.land.top >= 0 && original < g_gstroke.land.top) {
+                const int over = liquid_over(cx * 8 + 4.0f, cy * 8 + 4.0f - original);
+                land = over >= 0 && original < over;
+            }
+            const float d = std::hypot(cx * 8 + 4 - sx, cy * 8 + 4 - (land ? g_gstroke.land.level : original) - sy) / r;
             if (d >= 1) continue;
             short want = now;
-            if (g_gstroke.erase) want = original;
+            if (land) want = static_cast<short>((std::max)(static_cast<int>(now), g_gstroke.land.level));
+            else if (g_gstroke.erase) want = original;
             else want = static_cast<short>((std::min)(static_cast<int>(now), d < 0.55f ? g_gstroke.bed : rail::ramp(original, g_gstroke.bed)));
             if (want == now) continue;
             g_grid_original.emplace(c, now);
+            if (land) g_grid_original[c] = want;   // the land given back is the ground the next water slopes from
             g_gstroke.grid_before.emplace(c, now);
             set_ground_cell(cx, cy, want);
         }

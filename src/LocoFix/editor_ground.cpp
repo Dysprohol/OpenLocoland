@@ -1057,12 +1057,97 @@ int ground_bed_at(float x, float y) {
     return best;
 }
 
-void ground_lower(float x, float y, float radius, int bed, int texture, bool restore) {
+namespace {
+// LandBack's colour at a pixel: its window of the stroke's start picture, laid mirrored from the window's
+// corner as a texture's sample is (no seam where the copies meet).
+uint16_t land_texel(const LandBack& land, int px, int py) {
+    int u = ((px - land.wx) % (2 * PATCH) + 2 * PATCH) % (2 * PATCH), v = ((py - land.wy) % (2 * PATCH) + 2 * PATCH) % (2 * PATCH);
+    if (u >= PATCH) u = 2 * PATCH - 1 - u;
+    if (v >= PATCH) v = 2 * PATCH - 1 - v;
+    const std::vector<uint16_t>& from = g_stroke_pixels.size() == g_pixels.size() ? g_stroke_pixels : g_pixels;
+    return from[static_cast<size_t>(land.wy + v) * g_w + land.wx + u];
+}
+}  // namespace
+
+bool ground_land_window(float x, float y, float reach, int level, int tolerance, const std::function<int(float, float)>& water,
+                        int& wx, int& wy) {
+    if (!g_ready || g_w < PATCH || g_h < PATCH) return false;
+    int cx, cy;
+    to_picture(x, y, cx, cy);
+    const int r = static_cast<int>(reach), step = 16;
+    std::vector<std::pair<float, std::pair<int, int>>> places;   // the windows' corners by their middles' distance
+    for (int ty = (std::max)(0, cy - r - PATCH / 2) / step * step; ty <= (std::min)(g_h - PATCH, cy + r); ty += step)
+        for (int tx = (std::max)(0, cx - r - PATCH / 2) / step * step; tx <= (std::min)(g_w - PATCH, cx + r); tx += step) {
+            const float d = std::hypot(static_cast<float>(tx + PATCH / 2 - cx), static_cast<float>(ty + PATCH / 2 - cy));
+            if (d <= reach) places.push_back({d, {tx, ty}});
+        }
+    std::sort(places.begin(), places.end());
+    const int want = picture_height(level), slack = tolerance * 8;
+    // of the good windows up to 192 px farther than the nearest, the most even one (its brightness at
+    // the same points varies least: plain ground rather than a bush, a road or a shadow repeated) whose
+    // colour is near the nearest one's (the ground's colour there, not a lighter patch farther away)
+    float nearest = -1, best = 0;
+    double ref[3] = {0, 0, 0};
+    for (const auto& p : places) {
+        if (nearest >= 0 && p.first > nearest + 192) break;
+        const int tx = p.second.first, ty = p.second.second;
+        bool good = true;
+        double sum[3] = {0, 0, 0}, sum2 = 0;
+        for (int v = 0; good && v < PATCH; v += 8)
+            for (int u = 0; good && u < PATCH; u += 8) {
+                const size_t i = static_cast<size_t>(ty + v) * g_w + tx + u;
+                const int h = g_heights[i];
+                const int l = water(tx + u + g_left + 0.5f, ty + v + g_top + 0.5f);
+                if ((l >= 0 && h < picture_height(l)) || (tolerance >= 0 && std::abs(h - want) > slack)) good = false;
+                const uint16_t c = g_pixels[i];
+                const double red = 2 * (c >> 11), green = (c >> 5) & 63, blue = 2 * (c & 31);
+                sum[0] += red;
+                sum[1] += green;
+                sum[2] += blue;
+                sum2 += (red + green + blue) * (red + green + blue);
+            }
+        if (!good) continue;
+        const double n = (PATCH / 8) * (PATCH / 8), mean = (sum[0] + sum[1] + sum[2]) / n;
+        if (nearest < 0)
+            for (int k = 0; k < 3; ++k) ref[k] = sum[k] / n;
+        double off = 0;
+        for (int k = 0; k < 3; ++k) off += (sum[k] / n - ref[k]) * (sum[k] / n - ref[k]);
+        const float score = static_cast<float>(sum2 / n - mean * mean + 3 * off);
+        if (nearest < 0 || score < best) {
+            if (nearest < 0) nearest = p.first;
+            best = score;
+            wx = tx;
+            wy = ty;
+        }
+    }
+    return nearest >= 0;
+}
+
+void ground_lower(float x, float y, float radius, int bed, int texture, bool restore, const LandBack* land) {
     read_textures();
     if (!g_ready) return;
     const bool tex = texture >= 0 && texture < static_cast<int>(g_textures.size()) && g_textures[texture].sampled;
     const float bed_height = picture_height(bed);
     each_pixel(x, y, radius, [&](int px, int py, size_t i, float w) {
+        // the original under a liquid (the bed of a map loaded again, a mission's lake): the land is the
+        // original from now on - before 2026-11-29 the original was given back here too, so the bed stayed
+        // below the liquid and its tiles with it (issue #20, 14); so is it for a pixel this session had not
+        // changed when the stroke began that lies lower than the land in a liquid's square - the shore of a
+        // lake saved before, its bed's colour on dry ground, left as a dark rim otherwise. Made the original
+        // (as the GRID's cells are), the land stays what a later dab or stroke, Paint's Shift and Run the
+        // level give back, and a pixel the session painted keeps its own original
+        const uint16_t original = g_original_heights[i];
+        if (restore && land && land->top >= 0 && original < picture_height(land->level)) {
+            const int over = land->water(px + g_left + 0.5f, py + g_top + 0.5f);
+            const bool started = g_stroke_heights.size() == g_heights.size();   // as the stroke found it
+            const bool unchanged = (started ? g_stroke_heights[i] : g_heights[i]) == original &&
+                                   (started ? g_stroke_pixels[i] : g_pixels[i]) == g_original_pixels[i];
+            if (over >= 0 && (original < picture_height(over) || unchanged)) {
+                g_original_heights[i] = (std::max)(picture_height(land->level), g_heights[i]);
+                if (land->wx >= 0) g_original_pixels[i] = land_texel(*land, px, py);
+                else g_original_pixels[i] = started ? g_stroke_pixels[i] : g_pixels[i];   // no dry window: the colours stay
+            }
+        }
         if (restore) {
             g_heights[i] = static_cast<uint16_t>(g_heights[i] + (g_original_heights[i] - g_heights[i]) * w);
             g_pixels[i] = blend(g_pixels[i], g_original_pixels[i], w);
