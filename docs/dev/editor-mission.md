@@ -138,7 +138,7 @@ the order (move green, attack red, couple yellow, ram dark) for every side, the 
 bar (by hp) and the mouse tip. What the exe colours itself follows by LocoFix, which reads which colour each
 army shows from the colours the locomotive (VID 5) got (`army_side_colour`, `player_side`, `army_shows`):
 the minimap's dots (engine.md "The minimap") and the glow of the selected train and of an enemy under the
-cursor (engine.md "The state bar": red, gold on the yellow side, light grey on the black side; an own object
+cursor (engine.md "The state bar": red, gold on the yellow side, grey on the black side; an own object
 under the cursor a lighter shade of the player's colour, change 78; a neutral one the game's pale yellow) - for SHEN-KA-DOO's
 hand-made swap as well. The held level shows the chosen colours at once (`set_army_gammas`, editor-ground.md
 "The armies' colours"); the editor's bar and palette keep the game's icons.

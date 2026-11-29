@@ -886,7 +886,7 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       (SHEN-KA-DOO). LocoFix reads which colour each army shows from the colours the script gave the locomotive
       (VID 5): with army 0 and another army swapped, each army's minimap dots are those of the colour it shows (the
       player's black on the black side, as the pirates' on an editor map), the selected train glows red, gold or
-      light grey (the game's yellow glow stays the hover of a neutral object), an enemy under the cursor
+      grey (the game's yellow glow stays the hover of a neutral object), an enemy under the cursor
       in the enemy's colour; any other map keeps the engine's colours exactly. Maps that swap the colours by hand
       are covered too. Checked in the test rig on the four sides of a copy of POLIGON; on the default one as before.
   77. the factory's build list in the player's colour (`game/maps/script/setarmygamma.lgc.patch`): the icons of
@@ -898,9 +898,9 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       engine.md "The state bar"): the engine lights every object under the cursor that is not the enemy's with
       CNST 22, a pale yellow - the player's own as the neutrals'. An own object (army 0) now glows a lighter shade
       of the player's colour than the selected train, so the two stay apart: pale green in the game (the
-      campaign too), pink on the red side, a light amber on the yellow side (warmer and brighter than the
-      neutrals' lemon-pale yellow), a neutral mid grey on the black side (darker than its light grey selected train). The neutrals and the pirates keep the game's yellow,
-      the enemy its colour. Checked in the test rig on the four sides and in mission 18, before and after.
+      campaign too), a light salmon red on the red side, a light amber on the yellow side (warmer and brighter than the
+      neutrals' lemon-pale yellow), a neutral light grey on the black side (whose selected train glows a darker mid
+      grey). The neutrals and the pirates keep the game's yellow, the enemy its colour. Checked in the test rig on the four sides and in mission 18, before and after.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
