@@ -109,6 +109,9 @@ Gra startuje okienkiem startowym (z obrazkiem Locolandu):
   (TEST BEZ ZAPISU, Ctrl+R) obok licznika jest czas misji.
 - **Kody twórców** i **Wszystkie misje** - dwa dodatki, domyślnie wyłączone: klawisze twórców gry i
   wszystkie misje otwarte od początku (prawdziwe postępy zostają nietknięte).
+- **Grafika** - sposób rysowania obrazu: **Automatycznie** (domyślnie) pasuje do większości komputerów. Jeśli
+  część obrazków wychodzi biała - grunt, ikony paska - wybierz **DirectX 12** (pomogło na karcie AMD) albo
+  **DirectX 11**. Działa od naciśnięcia OK, a aktualizacja go nie zmienia.
 - **Sprawdź aktualizacje** - wiersz nad OK: czy jest nowsza wersja OpenLocoland, zob.
   [aktualizacja](#1-instalacja-aktualizacja-odinstalowanie).
 

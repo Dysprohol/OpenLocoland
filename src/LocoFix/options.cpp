@@ -14,9 +14,24 @@
 //
 // The launcher's caption also gets the OpenLocoland version (LOCOFIX_VERSION, set by
 // tools/release.py; "dev" for a build of build.py).
+//
+// Graphics, a second row: how dgVoodoo2 draws - Automatic (dgVoodoo's own choice, `bestavailable`: Direct3D 11
+// on the machines we know), DirectX 11 or DirectX 12. A reporter's AMD Radeon RX 580 (Discord, 2026-11-27) drew the
+// textures white (the ground, the bar's icons, the editor's ground) with Automatic and with DirectX 11 and right
+// with DirectX 12 only; on the test rig's card DirectX 12 looks the same and is about 6 % slower in a window. So
+// Automatic stays the default and the launcher lets a player pick another. The choice is GraphicsApi (DWORD
+// 0/1/2) next to the options; dgVoodoo reads `OutputAPI` of dgVoodoo.conf (the game folder's) when the game
+// creates its DirectDraw, after the launcher, so the line is written on OK and again at every start - Setup
+// puts the file back on an update, the registry keeps the choice. LocoFix.log says which Direct3D the game drew
+// with (the d3d11 / d3d12 DLLs loaded once the first level loads).
 #include "patch.h"
 
+#include <cstdio>
+#include <string>
+
 void add_launcher_label(int id, const char* key);   // language.cpp
+std::wstring launcher_text(const char* key, const wchar_t* fallback);   // language.cpp
+void add_launcher_relabel(void (*relabel)(HWND dialog));                // language.cpp
 
 namespace {
 
@@ -26,8 +41,15 @@ constexpr char REG_KEY[] = "SOFTWARE\\Gromada\\Locoland";   // RegPath in Locola
 constexpr int ID_CHEATS = 1120;
 constexpr int ID_UNLOCK = 1121;
 constexpr int ID_RESOLUTION = 1001;
+constexpr int ID_GRAPHICS_LABEL = 1122;
+constexpr int ID_GRAPHICS = 1123;
 constexpr int ROW_Y = 208;        // dialog units: under the frame limit's row (frame_limit.cpp, 194)
-constexpr int ROW_HEIGHT = 14;    // dialog units added to the launcher
+constexpr int GRAPHICS_Y = 222;   // the graphics row under it (update_check.cpp's rows follow at 236)
+constexpr int ROW_HEIGHT = 28;    // dialog units added to the launcher: the two rows
+
+// dgVoodoo2's OutputAPI for GraphicsApi 0, 1, 2
+const char* const OUTPUT_API[] = {"bestavailable", "d3d11_fl11_0", "d3d12_fl11_0"};
+DWORD g_graphics = 0;
 
 struct Option {
     const char* value;   // registry value
@@ -65,6 +87,61 @@ void save_options() {
 
 void log_options() {
     patch::log("options: cheats %s, all missions %s", g_cheats.on ? "on" : "off", g_unlock.on ? "on" : "off");
+}
+
+DWORD read_graphics() {
+    HKEY key;
+    if (RegOpenKeyExA(HKEY_CURRENT_USER, REG_KEY, 0, KEY_QUERY_VALUE, &key) != ERROR_SUCCESS) return 0;
+    DWORD value = 0, size = sizeof value, type = 0;
+    const LONG r = RegQueryValueExA(key, "GraphicsApi", nullptr, &type, reinterpret_cast<BYTE*>(&value), &size);
+    RegCloseKey(key);
+    return r == ERROR_SUCCESS && type == REG_DWORD && value <= 2 ? value : 0;
+}
+
+void save_graphics() {
+    HKEY key;
+    if (RegCreateKeyExA(HKEY_CURRENT_USER, REG_KEY, 0, nullptr, 0, KEY_SET_VALUE, nullptr, &key, nullptr) != ERROR_SUCCESS)
+        return;
+    RegSetValueExA(key, "GraphicsApi", 0, REG_DWORD, reinterpret_cast<const BYTE*>(&g_graphics), sizeof g_graphics);
+    RegCloseKey(key);
+}
+
+// The OutputAPI line of the game folder's dgVoodoo.conf set to the choice; the file is written only when the line
+// differs (its other lines and line ends as they are).
+void apply_graphics() {
+    const std::string path = patch::game_folder() + "dgVoodoo.conf";
+    FILE* f = std::fopen(path.c_str(), "rb");
+    if (!f) {
+        patch::log("graphics: %s not found - dgVoodoo's own choice", path.c_str());
+        return;
+    }
+    std::string text;
+    char buffer[4096];
+    for (size_t n; (n = std::fread(buffer, 1, sizeof buffer, f)) > 0;) text.append(buffer, n);
+    std::fclose(f);
+    const size_t at = text.find("OutputAPI");
+    const size_t eq = at == std::string::npos ? at : text.find('=', at);
+    if (eq == std::string::npos) {
+        patch::log("graphics: no OutputAPI line in dgVoodoo.conf - left as it is");
+        return;
+    }
+    size_t end = text.find_first_of("\r\n", eq);
+    if (end == std::string::npos) end = text.size();
+    const std::string want = std::string(" ") + OUTPUT_API[g_graphics];
+    if (text.compare(eq + 1, end - eq - 1, want) == 0) {
+        patch::log("graphics: %s (dgVoodoo OutputAPI %s)", g_graphics == 0 ? "automatic" : g_graphics == 1 ? "DirectX 11" : "DirectX 12",
+                   OUTPUT_API[g_graphics]);
+        return;
+    }
+    text.replace(eq + 1, end - eq - 1, want);
+    f = std::fopen(path.c_str(), "wb");
+    if (!f || std::fwrite(text.data(), 1, text.size(), f) != text.size()) {
+        if (f) std::fclose(f);
+        patch::log("graphics: dgVoodoo.conf could not be written");
+        return;
+    }
+    std::fclose(f);
+    patch::log("graphics: dgVoodoo OutputAPI set to %s", OUTPUT_API[g_graphics]);
 }
 
 // ---- files ----
@@ -138,6 +215,23 @@ void add_launcher_row(HWND dialog) {
     SetWindowPos(dialog, nullptr, 0, 0, w.right - w.left, w.bottom - w.top + row.bottom, SWP_NOMOVE | SWP_NOZORDER);
     add_check_box(dialog, L"Cheat keys", dialog_rect(dialog, 7, ROW_Y, 82, 10), ID_CHEATS, g_cheats.on);
     add_check_box(dialog, L"All missions", dialog_rect(dialog, 98, ROW_Y, 82, 10), ID_UNLOCK, g_unlock.on);
+    // Graphics: [Automatic | DirectX 11 | DirectX 12]
+    const HINSTANCE instance = reinterpret_cast<HINSTANCE>(GetWindowLongPtrW(dialog, GWLP_HINSTANCE));
+    const HFONT font = reinterpret_cast<HFONT>(SendMessageW(dialog, WM_GETFONT, 0, 0));
+    RECT r = dialog_rect(dialog, 7, GRAPHICS_Y + 3, 72, 8);
+    HWND label = CreateWindowExW(0, L"STATIC", L"Graphics:", WS_CHILD | WS_VISIBLE | SS_LEFT, r.left, r.top, r.right - r.left,
+                                 r.bottom - r.top, dialog, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_GRAPHICS_LABEL)),
+                                 instance, nullptr);
+    SendMessageW(label, WM_SETFONT, reinterpret_cast<WPARAM>(font), FALSE);
+    r = dialog_rect(dialog, 80, GRAPHICS_Y, 100, 60);
+    HWND list = CreateWindowExW(0, L"COMBOBOX", L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST, r.left,
+                                r.top, r.right - r.left, r.bottom - r.top, dialog,
+                                reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_GRAPHICS)), instance, nullptr);
+    SendMessageW(list, WM_SETFONT, reinterpret_cast<WPARAM>(font), FALSE);
+    SendMessageW(list, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(launcher_text("graphics_auto", L"Automatic").c_str()));
+    SendMessageW(list, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"DirectX 11"));
+    SendMessageW(list, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"DirectX 12"));
+    SendMessageW(list, CB_SETCURSEL, g_graphics, 0);
 
     wchar_t caption[256] = {};
     GetWindowTextW(dialog, caption, 200);
@@ -152,6 +246,22 @@ void read_launcher_row(HWND dialog) {
     g_unlock.on = IsDlgButtonChecked(dialog, ID_UNLOCK) == BST_CHECKED;
     save_options();
     log_options();
+    const LRESULT pick = SendDlgItemMessageW(dialog, ID_GRAPHICS, CB_GETCURSEL, 0, 0);
+    if (pick >= 0 && pick <= 2) {
+        g_graphics = static_cast<DWORD>(pick);
+        save_graphics();
+        apply_graphics();
+    }
+}
+
+// A language picked in the launcher: the list's first line in it.
+void relabel_graphics(HWND dialog) {
+    HWND list = GetDlgItem(dialog, ID_GRAPHICS);
+    if (!list) return;
+    const LRESULT pick = SendMessageW(list, CB_GETCURSEL, 0, 0);
+    SendMessageW(list, CB_DELETESTRING, 0, 0);
+    SendMessageW(list, CB_INSERTSTRING, 0, reinterpret_cast<LPARAM>(launcher_text("graphics_auto", L"Automatic").c_str()));
+    SendMessageW(list, CB_SETCURSEL, pick, 0);
 }
 
 INT_PTR CALLBACK launcher_proc(HWND dialog, UINT m, WPARAM w, LPARAM l) {
@@ -177,6 +287,8 @@ INT_PTR WINAPI DialogBoxParamA_options(HINSTANCE instance, LPCSTR name, HWND par
 void install_options() {
     for (Option& o : g_options) o.on = read_option(o.value);
     log_options();
+    g_graphics = read_graphics();
+    apply_graphics();   // before the game creates its DirectDraw; the launcher's OK writes it again
 
     g_create_file = *reinterpret_cast<CreateFileA_t*>(IAT_CreateFileA);
     void* create_file = reinterpret_cast<void*>(&CreateFileA_options);
@@ -187,4 +299,16 @@ void install_options() {
     patch::write(IAT_DialogBoxParamA, &dialog_box, sizeof dialog_box);
     add_launcher_label(ID_CHEATS, "cheats");
     add_launcher_label(ID_UNLOCK, "all_missions");
+    add_launcher_label(ID_GRAPHICS_LABEL, "graphics");
+    add_launcher_relabel(&relabel_graphics);
+}
+
+// restart.cpp's level load: once, which Direct3D dgVoodoo draws with (its DLLs in the process).
+void log_graphics_backend() {
+    static bool done = false;
+    if (done) return;
+    done = true;
+    const bool d3d12 = GetModuleHandleA("d3d12.dll") != nullptr, d3d11 = GetModuleHandleA("d3d11.dll") != nullptr;
+    patch::log("graphics: drawn through %s (d3d12.dll %s, d3d11.dll %s)", d3d12 ? "Direct3D 12" : d3d11 ? "Direct3D 11" : "neither",
+               d3d12 ? "loaded" : "not loaded", d3d11 ? "loaded" : "not loaded");
 }

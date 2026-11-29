@@ -851,6 +851,13 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       `FOpen` / `FCreate` / `Save` / `SaveDemo` take only paths inside the
       game's folder and `SetReg` / `DelReg` only keys under `SOFTWARE\Gromada\`; a refusal is logged. The game's
       own scripts and the players' maps never go outside these, so they work as before.
+  73. the launcher's Graphics list (`options.cpp`): how dgVoodoo2 draws - Automatic (its own `bestavailable`, the
+      default), DirectX 11 or DirectX 12 - for the cards where the automatic choice draws the textures white (an AMD
+      Radeon RX 580, Discord 2026-11-27: right with DirectX 12 only). Kept in the registry (GraphicsApi) and written
+      into the `OutputAPI` line of `dgVoodoo.conf` on OK and at every start, so an update does not undo it;
+      `LocoFix.log` says which Direct3D the game drew with. Checked in the test rig: DirectX 12 picked, the game drew
+      through Direct3D 12 at once; Automatic back, Direct3D 11; on the rig's card DirectX 12 is about 6 % slower in
+      a window and the same in full screen, the picture identical.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

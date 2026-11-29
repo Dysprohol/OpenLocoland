@@ -221,7 +221,10 @@ void install_restart() {
 
 // frame_limit.cpp's Level_Load wrapper, before a level loads: with --return-editor, the main
 // menu after the played map restarts the game in editor mode on that map.
+void log_graphics_backend();   // options.cpp: which Direct3D dgVoodoo draws with, once
+
 void restart_level_loading(const char* map) {
+    log_graphics_backend();
     if (!g_return_editor || !map) return;
     if (g_played.empty()) {
         g_played = map;

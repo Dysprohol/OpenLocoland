@@ -109,6 +109,9 @@ The game starts with its launcher (the window with the Locoland picture):
   editor's quick test (QUICK TEST, NO SAVE, Ctrl+R) the counter shows the mission's time beside it.
 - **Cheat keys** and **All missions** - the two extras, off by default: the developers' keys and
   every mission open from the start (your real progress is not touched).
+- **Graphics** - how the picture is drawn: **Automatic** (the default) is right for most computers. If some
+  pictures come out white - the ground, the bar's icons - pick **DirectX 12** (it helped on an AMD card), or
+  **DirectX 11**. It takes effect when you press OK, and an update keeps it.
 - **Check for updates** - the row above OK: whether there is a newer OpenLocoland, see
   [updating](#1-installing-updating-uninstalling).
 
