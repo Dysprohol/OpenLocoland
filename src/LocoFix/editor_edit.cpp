@@ -3688,7 +3688,10 @@ struct OnLine {
     int nvid;
     float below_points;   // its z under the rail points (the missions')
 };
-constexpr OnLine ON_LINE[] = {{776, 91}};
+// the white arched bridge 776 as the missions have it; its brick twin 777 (the same size, 20 x 20 x 90, and the
+// same four looks) and the truss span 191 (55 x 33 x 20), which no mission has, the same way: their top under
+// the rail points, below them by their height + 1
+constexpr OnLine ON_LINE[] = {{776, 91}, {777, 91}, {191, 21}};
 
 int random_below(int n);           // decals in quantity, below
 bool ground_cover(int nvid);       // ... a decal of the ground's cover
@@ -15068,6 +15071,9 @@ void edit_pick_object(int nvid, int army) {
     g_picked_nvid[which] = nvid;
     g_picked_army[which] = army;
     if (is_flag(nvid)) g_place_direction = FLAG_WIND;   // flying with the wind, as all the missions' flags
+    // the raised ground's pillars (623 earth, 624 stone, 628 minerals; 50 x 50 x 80, five looks each): with the
+    // grid off, its size becomes their 50 px, so Ctrl+G lays them side by side (Q: a look at random)
+    if ((nvid == 623 || nvid == 624 || nvid == 628) && !g_grid_on) g_grid_size = 50;
     take_palette_entry(which);
     end_line();
     g_selection.clear();

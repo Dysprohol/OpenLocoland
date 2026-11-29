@@ -1179,7 +1179,41 @@ def make_editor_palette(game_folder, palette_tsv, output_tsv, output_vid):
                 picture = picture.resize((max(1, round(picture.size[0] * scale)), max(1, round(picture.size[1] * scale))),
                                          Image.LANCZOS if scale < 1 else Image.NEAREST)
                 cell.alpha_composite(picture, ((size - picture.size[0]) // 2, (size - picture.size[1]) // 2))
+            else:   # nothing to draw (a generator, a region): the editor's mark of such an object and its VID
+                no_picture_cell(cell, r["nvid"], o is not None and str(o["spriteClass"]) == "REGION")
             return cell.convert("RGB")
+
+        lit_font = os.path.join(game_folder, "fonts", "font8x13light.bmp")
+        font = Image.open(lit_font).convert("RGB") if os.path.isfile(lit_font) else None
+
+        def no_picture_cell(cell, number, region):
+            """What the editor shows of an object that draws nothing on a held level (editor_edit.cpp draw_regions):
+            a generator's mark (a dark rim, cyan, a dark middle) enlarged, a region's dashed white frame; under it
+            the VID in the lit menu font."""
+            from PIL import ImageDraw
+            d = ImageDraw.Draw(cell)
+            cx, cy = size // 2, 13
+            if region:
+                for u in range(cx - 12, cx + 12, 4):
+                    d.line((u, cy - 8, u + 1, cy - 8), fill=(255, 255, 255, 255))
+                    d.line((u, cy + 7, u + 1, cy + 7), fill=(255, 255, 255, 255))
+                for u in range(cy - 8, cy + 8, 4):
+                    d.line((cx - 12, u, cx - 12, u + 1), fill=(255, 255, 255, 255))
+                    d.line((cx + 11, u, cx + 11, u + 1), fill=(255, 255, 255, 255))
+            else:
+                d.rectangle((cx - 8, cy - 8, cx + 8, cy + 8), fill=(0, 0, 0, 255))
+                d.rectangle((cx - 6, cy - 6, cx + 6, cy + 6), fill=(0x40, 0xd8, 0xff, 255))
+                d.rectangle((cx - 2, cy - 2, cx + 2, cy + 2), fill=(0x00, 0x20, 0x30, 255))
+            if font is None:
+                return
+            w, h = font.size[0] // 16, font.size[1] // 16   # a cell; its last column and row are the grid's lines
+            x = (size - (w - 1) * len(number)) // 2
+            for ch in number:
+                c = ord(ch)
+                glyph = font.crop((c % 16 * w, c // 16 * h, c % 16 * w + w - 1, c // 16 * h + h - 1)).convert("RGBA")
+                glyph.putalpha(glyph.convert("L").point(lambda v: 255 if v > 24 else 0))
+                cell.alpha_composite(glyph, (x, cy + 10))
+                x += w - 1
 
         frames = {}   # nvid -> its cell: an object listed in several groups (a decal under its terrain and under DECORATIONS) has one icon
         cells = []
