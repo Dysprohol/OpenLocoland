@@ -279,6 +279,41 @@ renames it to `logs\error.log` on a normal exit (replacing the previous one) - b
 folder is there (`build.py` makes it, and LocoFix at startup when it is missing; without it the
 game writes next to the exe, see "The error log"). After a crash or a killed process the dated
 file stays behind; LocoFix keeps the 3 newest of those and deletes the rest at startup.
-`logs\LocoFix.log` starts afresh every run, and Setup's `--silent` / `--auto` write
-`logs\install.log`. An update moves the logs an older build left in the root into `logs\`
+`logs\LocoFix.log` starts afresh every run; the previous run's is kept as `logs\LocoFix-previous.log`,
+and a run that ended with an exception nothing handled (crash_log.cpp's line "crash: the exception was
+not handled - the game ends", written by our last-chance filter in front of the engine's) also as
+`logs\LocoFix-crash.log`, kept until the next crash. Setup writes `logs\install.log` at the end of every
+install (the window's log, from v0.2.14 also without `--auto`; `--silent` line by line), and
+`build.py` (so Setup too) `logs\edition.txt` - the line that says which edition of the game the copy is
+(`tools/edition_id.py`: every file of the game's own entries of the copy's root read and its SHA-256
+compared with the manifests of `tools/editions/`, the score tables left out; "en-steam (steam depot
+352131, ...)" or "unknown copy - nearest pl-steam (1 file differs); 1 file not recognised"; its second
+line the code or `unknown`) - and, for a copy no edition matches, `logs\edition-report.tsv`: every file
+read, its size and SHA-256 (the manifests' format, no contents), which `tools\editions.py compare
+<report>` compares with every edition (the nearest, and its files that differ, by kind: exe, scripts,
+maps, vid, texts...). An update moves the logs an older build left in the root into `logs\`
 (`build.py` `clean_up`, see "Updating"; one `logs\` has already is deleted instead).
+
+What a report needs, and nothing private (`report.cpp`, LocoFix fix 82 in changes.md). `LocoFix.log`
+begins with a summary - after its first lines (the version, the crash log, test mode), before the exe is
+looked at: OpenLocoland's version, the edition (`logs\edition.txt`), Windows' version and build, the
+processor and its threads, the memory, every display adapter with its vendor, device, driver version
+(the user-mode driver's, as DXGI gives it) and video memory (the kernel's list through gdi32's D3DKMT
+calls - a DXGI factory made in DllMain lists nothing; software adapters left out), dgVoodoo2's DDraw.dll
+version and the values of `dgVoodoo.conf` that bear on the picture (OutputAPI, ScalingMode,
+FullscreenAttributes, VideoCard, VRAM...), the launcher's Graphics choice (which Direct3D really drew is
+the "graphics: drawn through" line once a level loads), the primary monitor and the Windows scale, the
+game mode of the last start (ScreenX, ScreenY, BPP, FullScreen), the interface, editor and minimap scale
+and the language. A surface or texture the game cannot make or lock is a line too (`surface_log.cpp`:
+size, kind, pixel format, the error's name and code; at most 64 a run). The user's own folder is
+written `<user>` - and the user's name where it is a folder of a path - in every line of `LocoFix.log`
+(`patch::log`) and of `error.log` (the engine's `Log_Write`, its one writer, formats through ours: the
+header's exe path, the VID converter's temporary files under `%TEMP%`), and in Setup's `install.log`
+(`installer.mask_user`). The launcher's **Report a problem** puts these files - `LocoFix.log`,
+`LocoFix-previous.log`, `LocoFix-crash.log`, `error.log` and the dated error logs newer than it (this run's, a crashed run's),
+`install.log`, `edition.txt`, `edition-report.tsv` and `summary.txt`, the summary as it is then - into
+`OpenLocoland-report-<date>.zip` on the desktop, each text masked again (a log of an older version), the
+last 4 MB of a bigger file; no game file, save or map. It asks before it opens GitHub's new issue page in
+the browser, and then opens the zip's folder with the zip selected (opened first, Explorer hid the question); the page's text is filled with the version, the edition's
+code, Windows' build, the display adapters with their drivers and the Graphics choice (no name, no path). Nothing is sent by
+itself. After a crash the next start's launcher offers the same once.

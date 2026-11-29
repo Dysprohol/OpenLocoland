@@ -972,8 +972,13 @@ rzadziej stawiane rzeczy, na końcu dwa panele.
   przez Steam (w dowolnym języku).
 - **Gdzie są moje mapy?** W `maps\` folderu gry (C:\Users\<ty>\Games\OpenLocoland), każda w swoim folderze;
   strona własnych map sama pokazuje każdą z nich (`maps\custom.lst` to własna lista gry).
-- **Coś poszło nie tak.** Gra zapisuje w `logs\` swojego folderu `error.log` i `LocoFix.log`; wyślij je z
-  opisem tego, co się stało.
+- **Coś poszło nie tak.** Uruchom grę i kliknij **Zgłoś problem** w okienku startowym: na pulpicie
+  pojawi się plik zip z logami gry, a gra zapyta, czy otworzyć w przeglądarce stronę GitHuba do
+  zgłoszenia problemu. Opisz tam, co się stało i jak to powtórzyć, i dołącz plik zip. W zipie są logi z
+  `logs\` folderu gry i podsumowanie (wersja OpenLocoland, twoja kopia gry, Windows, karta graficzna i jej
+  sterownik, ustawienia); nigdy twoja nazwa - folder użytkownika jest zapisany jako `<user>` - ani zapisy
+  gry czy mapy. Nic nie jest wysyłane samo. Po awarii okienko startowe samo to zaproponuje, raz. Bez
+  GitHuba wyślij zip na Discordzie projektu.
 - **Pełny ekran.** Działa, ale sprawdzony jest tryb okna; jeśli ekran zostaje czarny, odznacz „pełny
   ekran” w okienku startowym.
 

@@ -944,6 +944,36 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       into the valley drowned there after the water stood without the closed track, and kept to its dry part with it;
       the water falling and coming again three times, the track closing and opening with it; the other liquids, lava
       killing its robots; a map with no track; mission 15 the same on both builds.
+  82. what a problem report needs, and nothing private (`report.cpp`, `surface_log.cpp`, `crash_log.cpp`,
+      `tools/edition_id.py`, build.md "Logs", setup.md "Problem reports"): a player's white textures (an AMD
+      card, Discord 2026-11-27) could not be told from his logs - not his copy of the game, his card, its
+      driver or his settings. `LocoFix.log` now begins with a summary: the version, the edition of the game
+      (Setup and `build.py` compare the copy's files with the manifests of `tools/editions/`: an edition we
+      know, or "unknown copy - nearest ..., N files not recognised", with `logs\edition-report.tsv` - names,
+      sizes, SHA-256 - which `tools\editions.py compare` reads), Windows and its build, the processor, the
+      memory, every display adapter with its vendor, driver version and video memory, dgVoodoo2's version and
+      the settings we ship, the Graphics choice, the screen and the Windows scale, the game mode, the
+      interface scale and the language. A surface or texture the game cannot make or lock is a line with its
+      size, format and error code. The user's folder is written `<user>` in every line of `LocoFix.log`, of
+      `error.log` (the engine's one writer, `Log_Write`, formats through ours - its header named the exe's
+      full path, the VID converter its files under `%TEMP%`) and of Setup's `install.log`, which the window
+      now writes too. The launcher has **Report a problem** at the left of OK: a zip of those logs and the
+      summary on the desktop (no game file, save or map), a question before GitHub's new issue page opens with
+      the version, edition, Windows build and display adapters in its text, then the zip's folder opened;
+      nothing is sent by itself. The previous run's `LocoFix.log` is kept (`LocoFix-previous.log`), and after a crash
+      (`LocoFix-crash.log`, written by our last-chance filter in front of the engine's) the next start offers
+      the report once.
+      Checked in the test rig (Windows Sandbox, its users rigslot1 and WDAGUtilityAccount), a9e90c1 against the
+      new build: mission 1 from the English Steam copy, the Polish depot, the Czech CD and a made-up copy of the
+      Polish depot with one sound file changed - the summary names each (the last "unknown copy - nearest
+      pl-steam (1 file differs); 1 file not recognised", and `editions.py compare` names `wav\arsenal_working.wav`
+      under the sounds), the box's two display adapters with their drivers, Direct3D 11; the user's name was in 3
+      lines of the old build's `error.log` and 33 of its `LocoFix.log`, in none of the new; the 60th texture made
+      to fail (test mode) is a `surface:` line and mission 1 still loads; the launcher in Polish and English
+      with the button beside OK, the zip's contents listed, the question answered No (no browser), the folder
+      opened with the zip selected, no user name in the zip (a planted crash log's full path masked in it); the
+      planted crash log offers the report once; Setup installs (mission 1 runs) and updates v0.2.13's install
+      (its install.log had the user's name twice, the new one none); the 20 missions pass.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

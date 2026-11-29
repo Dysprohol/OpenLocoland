@@ -116,7 +116,11 @@ Italian CD's `CDPRO.BIN`, taken by the antivirus) is named and left out, and `re
 the files they have with other content and the files only this one has, when and where from -
 the manifest says only "steam depot 352136" or the folder's name, the full path is kept beside
 the store, `editions/<code>.source.txt`),
-`diff <a> <b>` the files that differ, marking our patches' targets, and `assemble <code>
+`diff <a> <b>` the files that differ, marking our patches' targets, `compare <report>` a player's
+copy - the `logs\edition-report.tsv` Setup writes for a copy no edition matches (build.md "Logs") -
+against every edition: the nearest three (files that differ, only in the copy, only in the edition), the
+nearest one's files by kind (exe, scripts, maps, vid, texts, sounds...) marking our patches' targets, and
+how many files no edition has with that content; and `assemble <code>
 <folder>` puts a whole edition together (hard links into the store). `check [--run] [<code>
 ...]` assembles each into `build\editions\<code>\steam`, reports for each of our patches whether
 it is placed at its line numbers, shifted or not at all, builds it with `build.py` into
@@ -199,8 +203,12 @@ IPersistFile through `ctypes`, `installer.make_shortcut`: the same calls WScript
 runs `Locoland.exe --editor --test-map maps\template\template.map` - the template is what the
 menu's "EDYTOR MAP" opens, and both open a new empty map in its place) and `OpenLocoland.json` in the install folder (the
 version, the Steam folder, the captures' folder, the shortcuts, so an update or uninstall
-removes the old ones, and `files`, what the build installed, for the next update's clean-up - see
-"Updating"). The language captures go to `%LOCALAPPDATA%\OpenLocoland\captured`
+removes the old ones, `files`, what the build installed, for the next update's clean-up - see
+"Updating" - and `edition` / `edition_code`, which edition of the game the copy is: `tools/edition_id.py`
+compares the SHA-256 of every file of the copy's game entries with the manifests of `tools/editions/`,
+which Setup carries; the same line is in `logs\edition.txt` and the log, and for a copy no edition
+matches `logs\edition-report.tsv` lists its files with their sizes and SHA-256 - an update of a copy
+recognised since removes an older one). The language captures go to `%LOCALAPPDATA%\OpenLocoland\captured`
 (`build.py --captured`), not into a repository: the language Steam installed and every depot
 downloaded with `download_depot` (`languages.downloaded_depots`: `steamapps\content\app_352130`
 of the game's library and of Steam's own folder, where the console puts them). The "Game
@@ -223,7 +231,9 @@ its letters - the Steam copy's, or another captured language's when Steam has th
 which says "Steamland" - and before a game is found it is the project's name in text. `Setup.exe --silent --target <folder> [--steam
 <folder>] [--cheats 0|1] [--unlock 0|1] [--game-lang <code>] [--no-shortcuts] [--lang <code>] [--no-clean]`
 (`--lang` picks the language of the shortcuts' descriptions; both default as in the window) does the same without
-the window, with its log in `logs\install.log` of the install folder and exit code 0 when it worked;
+the window, with its log in `logs\install.log` of the install folder and exit code 0 when it worked (the
+window writes that file too at the end of an install, from v0.2.14; in all three the user's own folder
+is written `<user>`, `installer.mask_user`, as the file goes into the launcher's problem report);
 `Setup.exe --auto [--target <folder>] [--no-shortcuts]` opens the window, which installs at once with what it
 shows and closes at the end (the same log and exit code - a test of the window
 itself, since Tk's buttons take no posted clicks); `--test-system-language <code>` (tests only) sets the

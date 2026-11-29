@@ -40,6 +40,15 @@ release pre-releases included and names one "(test version)"; without it a playe
 is offered the next release as anyone else (`update_version.h`: v0.2.12 < v0.2.13-beta.1 < v0.2.13).
 Nothing is updated by itself.
 
+**Problem reports.** "Zgłoś problem" / "Report a problem" at the left of OK in the launcher writes
+`OpenLocoland-report-<date>.zip` to the desktop - the logs of `logs\` (this start's and the previous
+run's `LocoFix.log`, a crash's, `error.log`, Setup's `install.log`, the edition's line and, for a copy no
+edition matches, its file list) and a summary of the version, the copy of the game, Windows, the
+processor, the memory, the display adapters with their drivers, dgVoodoo2's settings and the game's
+own; no game file, no save, no map, and the user's folder written `<user>` everywhere (build.md "Logs").
+It asks whether to open GitHub's page for a new issue, with the version, the edition, Windows' build and the
+card already in its text, and opens the zip's folder with the zip selected; the player attaches the zip there. Nothing is sent by itself. After a crash the next start's launcher offers the same once.
+
 **Developers** build the game from the repository instead. Requirements: the game installed
 through Steam, Python 3, Visual Studio or Build Tools with the C++ tools (for LocoFix.dll); for
 decompiling, Java 21 and Ghidra.

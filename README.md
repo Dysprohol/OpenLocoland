@@ -96,6 +96,14 @@ address, as any website does. Untick **at start** to turn the automatic check of
 `Setup.exe` is downloaded only when you press **Download**. Setup itself does not go online; its
 GitHub link only opens your browser when you click it.
 
+The game's logs (`logs\` of the game folder) and **Report a problem** in the launcher hold what a bug
+report needs: OpenLocoland's version, which copy of the game you have, Windows' version, the
+processor, the memory, the graphics card with its driver, the game's and dgVoodoo2's settings, and
+what went wrong while the game ran. They never hold your name or anything else about you: the path
+of your user folder is written as `<user>`, and no save, map or other file of yours goes in. The
+report is a zip on your desktop; nothing is sent anywhere by itself - you attach it to an issue on
+GitHub yourself (the launcher asks before it opens that page in your browser).
+
 The map editor is still work in progress. Bugs and ideas are welcome in
 [Issues](https://github.com/Dysprohol/OpenLocoland/issues).
 
