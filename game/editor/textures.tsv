@@ -3,6 +3,7 @@
 # laid mirrored so it tiles without seams. Nothing of the pictures is kept here, only the places.
 # key: the [Editor] key of its name; english: the name in English. The order is the Paint tool's row;
 # new ones go at the end (the Water tool's beds - lava, swamp, lake bed - are rows 10-12 by their place).
+# After them the row has the meadow of File > New (TexMeadow), drawn by the editor: no place here.
 key	english	map	x	y
 TexGrass	Grass	l02	1696	1216
 TexLightGrass	Light grass	l15	2624	640

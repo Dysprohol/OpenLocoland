@@ -365,7 +365,8 @@ nową krawędzią - tor może biec jeszcze 300 px dalej, poza zasięgiem wzroku.
 ściółka, piasek, pustynia, śnieg, lód, skała, ciemna skała, lawa, bagno, dno jeziora, trawnik, bujna
 trawa, wysoka trawa, sucha trawa, jesienna trawa, suche zarośla, torfowisko, kamienne płyty,
 sucha glina, rumowisko, zaspa - wzięte z map kampanii, każda podpisana nad sobą pod
-myszą; potem twoje własne, jeśli jakieś dodałeś, zob. [własne tekstury](#5-edytor-map); `[` i `]` też je
+myszą -, łąkę - teren nowej mapy *łąka*, który nigdy się nie powtarza i styka się z tym terenem bez
+szwu; nie ma OBROTU ani UKLADANIA -; potem twoje własne, jeśli jakieś dodałeś, zob. [własne tekstury](#5-edytor-map); `[` i `]` też je
 wybierają), **ROZMIAR** (8 - 200 px; także Ctrl+kółko), **SILA** (ile
 pokrywa jedno pociągnięcie: mniejsza pozwala mieszać tekstury) i **KRAWEDZ** miękką albo twardą. Maluj
 przeciągając lewym przyciskiem; prawy (albo Shift+przeciąganie) przywraca oryginalny obraz; Alt+klik

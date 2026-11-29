@@ -288,7 +288,11 @@ whatever its area (the way out for a map that is over the bound: its line then s
 such a map cannot be painted), and growing only within the bound. The map is made the way `map_tool.py new` makes one: the chunks of the
 campaign map with only the ground object (VID 1024 in OBJ, SPR and SPRD; no players, no groups), the
 ground's image staying the game's own `maps\lNN\lNN.vid` (nothing is copied). A meadow is written as
-`maps\<name>\<name>.vid` - value noise in two greens with drier patches, laid out as `map_tool.py
+`maps\<name>\<name>.vid` - value noise in two greens with drier patches (`meadow`: in three scales, 160,
+48 and 12 px, drier grass where a fourth of 220 px is high, a grain a pixel; the colours of POLIGON's
+ground), the same field on every map (`MEADOW_SEED`; until 2026-11-29 each new map and each growing by
+Map size drew a seed from the clock, so a grown meadow met the old one along a line, and the Paint tool's
+meadow could not match one), laid out as `map_tool.py
 ground` lays a ground (256 x 256 R5G6B5 textures column by column, each with its height texture,
 imageFlags 0x35) - on mission 1's map with the size set, the ground object in the middle (the picture
 is drawn centred on it) and the GRID flat at 70. The picture's height is 1586 everywhere, what the
@@ -303,7 +307,8 @@ past the new edge stay, the main line goes on out of sight - after a question wi
 then the map is saved, its file is resized - HEAD's size, the GRID (a new cell gets the height of
 the old cell nearest to it) - and loaded again (not undone). Growing gives the map a ground image of
 its own: the old picture with its heights (read from its texture tiles: the map's own or the
-campaign's) and a meadow beyond it, the ground object moving to the middle. Cropping cuts the same
+campaign's) and a meadow beyond it (one field with a meadow made since 2026-11-29, so the two meet
+without a line), the ground object moving to the middle. Cropping cuts the same
 way: the map gets an image of its own of exactly the new size - the old picture with its heights
 where it lay on the map (drawn centred on the ground object) up to the new edge - and the ground
 object goes to the middle, so nothing of the old ground is drawn past the edge; before, the image was
@@ -748,8 +753,8 @@ RAISE/LOWER, FLATTEN, SMOOTH, RAMP, ROUGH, SIZE - n +, STRENGTH - n +, EDGE SOFT
 MODE: TEXTURE / GRAVEL BED, then a swatch of each texture (its mean colour, the chosen one framed, its
 name right above it under the mouse as the strip's icons have theirs - since 2026-11-20; the player's
 own after them behind OWN:, see "Paint the ground"; `texture_groups` cuts them into groups no wider than
-the view, as even as they can be, so no row runs off it: the 23 of the game are 460 px (25 and 500 px
-until 2026-11-20, when the checks below were made), one group even at
+the view, as even as they can be, so no row runs off it: the 24 of the game are 480 px (25 and 500 px
+until 2026-11-20, when the checks below were made, 23 and 460 px until the meadow on 2026-11-29), one group even at
 640 x 480 or at three times on 2560 x 1440, and up to 32 own pictures may take two; the row's other
 groups go onto the rows above when they do not fit beside them - at 1024 x 768 MODE, the textures, OWN: with
 two pictures and LEFT OUT: share a row, SIZE, STRENGTH and EDGE above; at 1920 x 1080 all of it is one
@@ -994,7 +999,7 @@ grounds, imageFlags 0x35) and the map's ground record points at it - never over 
 rock and dark rock (l20), lava (l13), swamp (l06), lake bed (l15), and since 2026-11-20 lawn (l01),
 lush grass (l04), tall grass, dry grass and flagstones (l09), autumn grass (l02), dry scrub
 and scree (l12), bog (l08), dry clay (l11), snowdrift (l16) -, laid mirrored (at
-first: TURN and LAYING below), the brush's edge soft and grainy; [ and ] pick one (past one whose map is missing), + and - the brush
+first: TURN and LAYING below), and since 2026-11-29 the meadow after them (below), the brush's edge soft and grainy; [ and ] pick one (past one whose map is missing), + and - the brush
 (8-200 px), Shift puts the original picture back. The texture is lit as the relief lights the ground each pixel shows (`ground_paint` with the GRID: the slope at the point of its screen row plus its height texel's level; 1 on flat ground, so a flat map paints as before): until 2026-11-20 it was laid as sampled, and a hill or a slope painted over lost its shading - the hill was gone from the picture though not from the GRID (issue #20, 10; checked on a new meadow: sand over a raised hill keeps the hill's light and shadow, a second hill beside it unpainted the same). The pipette's reading of a picture painted in another session matches a texture's sample within a step, so on a slope it may not name the texture there. New rows go at the end of the table: the Water tool's
 beds name rows 10-12 by their place. The 13 added were picked from all 20 grounds - every 128 px
 window scored for how even it is, the candidates looked at mirrored as the brush lays them, against
@@ -1008,6 +1013,30 @@ wide), of paving (l01's plaza is crossed by its roads) or of a sandy shore: thos
 player's own textures. Checked in the game (Polish, 1024 x 768, POLIGON): each of the 13 picked in the
 row (its name above it), painted ("ground painted: Lawn, 81x81 px" ... in LocoFix.log) and named by
 Alt+click ("tekstura: Trawnik (pobrana z obrazu)" ...).
+**The meadow** (since 2026-11-29, `TexMeadow`, the 24th of the game's: after the table's, before OWN:;
+a suggestion of the Discord forum): File > New's meadow, not a sample - `ground_meadow` (editor_newmap.cpp)
+draws it at each pixel of the map's picture as a new map's ground is drawn, so it never repeats however
+big the stroke, and painted onto a new map's own meadow (or a grown one) it is that ground to the pixel:
+no seam at the brush's edge, on flat ground nothing changes at all. It is painted as the others are (the
+brush's soft edge, the relief's light, undo, the session's record, saved in the picture) but has no TURN
+and no LAYING (`texture_lay_groups` leaves the row out, R and E turn nothing; `ground_set_texture_lay`
+keeps it at 0); the pipette tries it one way, against the meadow at the pixel's place, so it also names a
+meadow made since 2026-11-29 that was never painted; its swatch is its mean over a 2048 x 1536 map.
+File > New's empty maps leave it out (it is the dialog's own "a meadow"; `ground_texture_sample` refuses
+it). A meadow made before 2026-11-29 was drawn with another seed: the painted meadow is the same grass
+there, its patches in other places, so the brush's soft edge blends the two. On a hill the painted
+meadow is the noise at the screen's pixel, not at the ground's place the relief shows there, so the hill
+keeps its light and shadow with the grass a few pixels moved. Checked in the game (the test rig, English,
+1024 x 768, against the build before; every map exported and its picture compared with `map_tool.py`'s
+reader): the row had 24 swatches and no TURN or LAYING for the meadow ("ground: 24 textures"); on a new
+2048 x 1536 meadow with a hill raised in it, two strokes of the 120 px brush (971 x 281 and 367 x 241 px,
+one across half the hill) left every flat pixel as it was - the 1304 pixels that changed all on the hill,
+whose shading stayed (the same strokes of Lawn with the build before changed 275458) -, undone and done
+again, saved, loaded, and Alt+click named the meadow from the picture on the strokes and on ground never
+painted; Map size to 3072 x 2304 gave the same picture as a new 3072 x 2304 meadow but for the hill (the
+build before: a line where the old picture ended, every pixel different); on POLIGON a stroke along a
+line beside the factory and a 741 x 641 px patch - the rails and buildings drawn over it, no repeat in it -
+saved as a map of its own and loaded again with the meadow named by Alt+click.
 Reviewed the same day, after reeds painted purple blobs in a mirrored pattern: every patch looked at
 mirrored 4 x 4 as the brush lays it and counted - the pixels far from its main colour or of another
 hue, the biggest clump of them, the strongest row or column stripe, how uneven its 16 px blocks are.
@@ -1065,7 +1094,7 @@ textures do, so a saved map's `<name>.vid` - and its export - carries the painte
 nothing on another computer; the pipette names an own texture by its file's name, from the session's
 record or, for a picture saved before, by its pixels as the game's (where the picture is not there,
 nothing). File > New's empty maps are of the game's textures only (`ground_texture_sample` refuses an
-own one: its size varies). Checked in the game (the test rig, 2026-11-20): mods\textures with checker.png
+own one: its size varies; and the meadow, which has no sample). Checked in the game (the test rig, 2026-11-20): mods\textures with checker.png
 (64 x 64), noise.png (200 x 150), broken.png (random bytes), huge.png (2048 x 1024) and readme.txt - the
 log named the two left out and the note, the row showed OWN: with two swatches and LEFT OUT: 2 (Polish
 and English, 1024 x 768 and 1920 x 1080, the interface at 1 and 2); on POLIGON (Polish, 1024 x 768) [

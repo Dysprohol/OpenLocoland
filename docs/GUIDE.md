@@ -369,7 +369,9 @@ out of sight.)
 The strip's **Paint the ground**: its row of buttons above the bar has the textures (grass, light
 grass, forest floor, sand, desert, snow, ice, rock, dark rock, lava, swamp, lake bed, lawn, lush grass,
 tall grass, dry grass, autumn grass, dry scrub, bog, flagstones, dry clay, scree,
-snowdrift - taken from the campaign's maps, each named above it under the mouse; then your own, if you
+snowdrift - taken from the campaign's maps, each named above it under the mouse -, the meadow - the
+ground of a new *meadow* map, which never repeats and meets that ground without a seam; it has no
+TURN or LAYING -; then your own, if you
 added any, see [your own textures](#5-the-map-editor); `[` and `]` pick them too), **SIZE** (8 - 200 px; Ctrl+wheel too), **STRENGTH**
 (how much a pass covers: lower it to blend textures) and **EDGE** soft or hard. Paint by dragging
 with the left button; the right button (or Shift+drag) puts the original picture back; Alt+click
