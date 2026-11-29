@@ -1019,21 +1019,8 @@ std::vector<int> default_fit(int host) {
     return {};
 }
 
-// The gun in each socket of a host (nullptr where it is empty).
-std::vector<uint8_t*> guns_on(uint8_t* host) {
-    std::vector<uint8_t*> out;
-    for (const Socket& s : sockets_of(nvid_of(host), at<int>(host, O_DIRECTION))) {
-        const float gx = at<float>(host, O_X) + s.dx, gy = at<float>(host, O_Y) + s.dy;
-        uint8_t* found = nullptr;
-        for_each_object([&](uint8_t* g) {
-            if (!found && !removed(g) && is_gun(nvid_of(g)) && std::fabs(at<float>(g, O_X) - gx) < 10 &&
-                std::fabs(at<float>(g, O_Y) - gy) < 10)
-                found = g;
-        });
-        out.push_back(found);
-    }
-    return out;
-}
+// The gun in each socket of a host (nullptr where it is empty): who holds what, below the wholes.
+std::vector<uint8_t*> guns_on(uint8_t* host);
 
 // ---- wholes: the citadel, Charybdis, crushers, Scylla and the decorations' sets ----
 //
@@ -1173,24 +1160,119 @@ bool is_piece(int nvid) {
     return vids.count(nvid) > 0;
 }
 
-// The pieces of a whole standing at their places - one of the slot's VIDs at its height - (nullptr
-// where one is missing or the slot is empty).
-std::vector<uint8_t*> pieces_on(uint8_t* host) {
-    std::vector<uint8_t*> out;
-    for (const Piece& p : kinds_of(host)) {
-        const float px = at<float>(host, O_X) + p.dx, py = at<float>(host, O_Y) + p.dy;
-        const std::vector<PieceChoice> vids = slot_vids(p);
-        uint8_t* found = nullptr;
-        for_each_object([&](uint8_t* o) {
-            if (found || o == host || removed(o) || std::fabs(at<float>(o, O_X) - px) >= 10 || std::fabs(at<float>(o, O_Y) - py) >= 10)
-                return;
-            for (const PieceChoice& c : vids)
-                if (nvid_of(o) == c.nvid && std::fabs(at<float>(o, O_Z) - at<float>(host, O_Z) - c.dz) < 30) found = o;
-        });
-        out.push_back(found);
+// ---- who holds what: a gun or a piece belongs to one host only ----
+//
+// The map keeps no link between a host and its guns or pieces: they are objects of their own, and the
+// game's scripts find a fort's towers by the distance (F162_0: within 150 px). So the editor finds
+// them by place - a gun within 10 px of a socket, a piece of one of its slot's VIDs within 10 px of the
+// slot and 30 of its height. Until 2026-11-29 each socket took the first gun within those 10 px, so
+// two hosts standing close (a socket of one within 10 px of the other's) both took the same gun:
+// moving one carried the other's gun along and left its own behind on the other (issue #20.11,
+// "towers can steal other towers' turrets"). Now each gun and piece is held by one slot at most: the
+// slots near it are served nearest first (the distance in x, y and height, in half pixels), so a gun
+// stays with the host whose socket it stands in. Where two hosts' slots fall on the very same place,
+// the host the editor put the part on in this session keeps it (g_part_host: placed, set in the
+// panel, pasted), else the earlier object of the level takes the earlier part - one each.
+std::map<uint8_t*, uint8_t*> g_part_host;   // a gun or piece the editor gave a host in this session
+
+void own_part(uint8_t* part, uint8_t* host) {
+    if (part && host) g_part_host[part] = host;
+}
+
+constexpr float HOLD_HOSTS = 200, HOLD_PARTS = 300;   // a slot is at most ~80 px from its host
+
+struct Held {
+    uint8_t* host;
+    bool gun;      // a socket's gun, or a whole's piece
+    size_t slot;   // the socket's or slot's index
+    uint8_t* part;
+};
+
+// Who holds the guns and pieces around the map point x, y.
+std::vector<Held> held_near(float x, float y) {
+    struct Near {
+        uint8_t* o;
+        int rank;   // its order in the level
+    };
+    std::vector<Near> hosts, parts;
+    int rank = 0;
+    for_each_object([&](uint8_t* o) {
+        ++rank;
+        if (removed(o)) return;
+        const int nvid = nvid_of(o);
+        const float d = std::hypot(at<float>(o, O_X) - x, at<float>(o, O_Y) - y);
+        if (d <= HOLD_HOSTS && (!sockets_of(nvid, 0).empty() || !pieces_of_kind(nvid).empty())) hosts.push_back({o, rank});
+        if (d <= HOLD_PARTS && (is_gun(nvid) || is_piece(nvid))) parts.push_back({o, rank});
+    });
+    struct Claim {
+        long distance;   // in half pixels
+        bool own;        // the editor gave it this host
+        int host_rank;
+        size_t slot;
+        int part_rank;
+        Held held;
+    };
+    std::vector<Claim> claims;
+    for (const Near& h : hosts) {
+        const float hx = at<float>(h.o, O_X), hy = at<float>(h.o, O_Y), hz = at<float>(h.o, O_Z);
+        auto claim = [&](bool gun, size_t slot, const Near& p, float dx, float dy, float dz) {
+            const auto own = g_part_host.find(p.o);
+            claims.push_back({std::lround(2 * std::sqrt(dx * dx + dy * dy + dz * dz)), own != g_part_host.end() && own->second == h.o,
+                              h.rank, slot + (gun ? 0 : 100), p.rank, {h.o, gun, slot, p.o}});
+        };
+        const std::vector<Socket> sockets = sockets_of(nvid_of(h.o), at<int>(h.o, O_DIRECTION));
+        for (size_t i = 0; i < sockets.size(); ++i)
+            for (const Near& p : parts) {
+                const float dx = at<float>(p.o, O_X) - hx - sockets[i].dx, dy = at<float>(p.o, O_Y) - hy - sockets[i].dy;
+                if (is_gun(nvid_of(p.o)) && std::fabs(dx) < 10 && std::fabs(dy) < 10)
+                    claim(true, i, p, dx, dy, at<float>(p.o, O_Z) - hz - sockets[i].dz);
+            }
+        const std::vector<Piece>& kinds = kinds_of(h.o);
+        for (size_t i = 0; i < kinds.size(); ++i)
+            for (const Near& p : parts) {
+                const float dx = at<float>(p.o, O_X) - hx - kinds[i].dx, dy = at<float>(p.o, O_Y) - hy - kinds[i].dy;
+                if (p.o == h.o || std::fabs(dx) >= 10 || std::fabs(dy) >= 10) continue;
+                for (const PieceChoice& c : slot_vids(kinds[i])) {
+                    const float dz = at<float>(p.o, O_Z) - hz - c.dz;
+                    if (nvid_of(p.o) == c.nvid && std::fabs(dz) < 30) {
+                        claim(false, i, p, dx, dy, dz);
+                        break;
+                    }
+                }
+            }
+    }
+    std::sort(claims.begin(), claims.end(), [](const Claim& a, const Claim& b) {
+        return std::make_tuple(a.distance, !a.own, a.host_rank, a.slot, a.part_rank) <
+               std::make_tuple(b.distance, !b.own, b.host_rank, b.slot, b.part_rank);
+    });
+    std::vector<Held> out;
+    std::set<std::tuple<uint8_t*, bool, size_t>> slots_taken;
+    std::set<uint8_t*> parts_taken;
+    for (const Claim& c : claims) {
+        if (parts_taken.count(c.held.part) || slots_taken.count({c.held.host, c.held.gun, c.held.slot})) continue;
+        parts_taken.insert(c.held.part);
+        slots_taken.insert({c.held.host, c.held.gun, c.held.slot});
+        out.push_back(c.held);
     }
     return out;
 }
+
+// What the slots of one kind of a host hold, by slot (nullptr where it is empty).
+std::vector<uint8_t*> held_by(uint8_t* host, bool gun, size_t slots) {
+    std::vector<uint8_t*> out(slots, nullptr);
+    if (!slots) return out;
+    for (const Held& h : held_near(at<float>(host, O_X), at<float>(host, O_Y)))
+        if (h.host == host && h.gun == gun && h.slot < slots) out[h.slot] = h.part;
+    return out;
+}
+
+std::vector<uint8_t*> guns_on(uint8_t* host) {
+    return held_by(host, true, sockets_of(nvid_of(host), at<int>(host, O_DIRECTION)).size());
+}
+
+// The pieces of a whole standing at their places - one of the slot's VIDs at its height - (nullptr
+// where one is missing or the slot is empty).
+std::vector<uint8_t*> pieces_on(uint8_t* host) { return held_by(host, false, kinds_of(host).size()); }
 
 // A piece's army in a whole of the faction `army`.
 int piece_army(const Piece& p, int army) { return p.faction ? army : 0; }
@@ -1256,8 +1338,10 @@ uint8_t* make_piece(uint8_t* host, const Piece& p, int nvid, int army) {
     float dz = p.dz;
     for (const PieceChoice& c : slot_vids(p))
         if (c.nvid == nvid) dz = c.dz;
-    return create(nvid, at<float>(host, O_X) + p.dx, at<float>(host, O_Y) + p.dy, at<float>(host, O_Z) + dz, p.direction,
-                  piece_army(p, army));
+    uint8_t* q = create(nvid, at<float>(host, O_X) + p.dx, at<float>(host, O_Y) + p.dy, at<float>(host, O_Z) + dz, p.direction,
+                        piece_army(p, army));
+    own_part(q, host);
+    return q;
 }
 
 // ---- train cars ----
@@ -1279,17 +1363,9 @@ std::vector<uint8_t*> train_of(uint8_t* c) {
 // nullptr.
 uint8_t* host_of(uint8_t* part) {
     if (!part || (!is_gun(nvid_of(part)) && !is_piece(nvid_of(part)))) return nullptr;
-    uint8_t* found = nullptr;
-    for_each_object([&](uint8_t* h) {
-        if (found || h == part || removed(h) || (sockets_of(nvid_of(h), 0).empty() && pieces_of_kind(nvid_of(h)).empty()) ||
-            std::hypot(at<float>(h, O_X) - at<float>(part, O_X), at<float>(h, O_Y) - at<float>(part, O_Y)) > 200)   // pieces are near
-            return;
-        for (uint8_t* g : guns_on(h))
-            if (g == part) found = h;
-        for (uint8_t* p : pieces_on(h))
-            if (p == part) found = h;
-    });
-    return found;
+    for (const Held& h : held_near(at<float>(part, O_X), at<float>(part, O_Y)))
+        if (h.part == part) return h.host;
+    return nullptr;
 }
 
 // The object and what goes with it: a host's guns in their sockets and its pieces, a car's train
@@ -3514,8 +3590,10 @@ uint8_t* create(int nvid, float x, float y, float z, int direction, int army) {
 }
 
 uint8_t* fit_gun(uint8_t* host, const Socket& s, int nvid, int army) {
-    return create(nvid, at<float>(host, O_X) + s.dx, at<float>(host, O_Y) + s.dy, at<float>(host, O_Z) + s.dz,
-                  at<int>(host, O_DIRECTION), army);
+    uint8_t* g = create(nvid, at<float>(host, O_X) + s.dx, at<float>(host, O_Y) + s.dy, at<float>(host, O_Z) + s.dz,
+                        at<int>(host, O_DIRECTION), army);
+    own_part(g, host);
+    return g;
 }
 
 std::vector<GridChange> flatten_under(uint8_t* o);   // the ground, below
@@ -3944,6 +4022,7 @@ struct Clip {
     int nvid;
     float dx, dy, lift;   // from the first object; its height above the ground
     State state;
+    int host = -1;        // a gun or piece of a host copied with it: that host's index in the clip
 };
 std::vector<Clip> g_clip;
 
@@ -3965,8 +4044,17 @@ bool clip_of(const std::vector<uint8_t*>& objects, std::vector<Clip>& clip) {
         return false;
     }
     const float bx = at<float>(objects[0], O_X), by = at<float>(objects[0], O_Y);
+    std::vector<uint8_t*> kept;
     for (uint8_t* o : objects)
-        if (!removed(o)) clip.push_back({nvid_of(o), at<float>(o, O_X) - bx, at<float>(o, O_Y) - by, lift_of(o), state_of(o)});
+        if (!removed(o)) {
+            clip.push_back({nvid_of(o), at<float>(o, O_X) - bx, at<float>(o, O_Y) - by, lift_of(o), state_of(o)});
+            kept.push_back(o);
+        }
+    for (size_t i = 0; i < kept.size(); ++i)   // the copy's guns and pieces are the copied host's
+        if (uint8_t* host = host_of(kept[i])) {
+            const auto k = std::find(kept.begin(), kept.end(), host);
+            if (k != kept.end()) clip[i].host = static_cast<int>(k - kept.begin());
+        }
     return !clip.empty();
 }
 
@@ -3978,8 +4066,9 @@ void copy_selection() {
 
 // The clip with its first object at the map point x, y.
 void paste_at(const std::vector<Clip>& clip, float x, float y, const UiText& what) {
-    std::vector<uint8_t*> made;
-    for (const Clip& c : clip) {
+    std::vector<uint8_t*> made, made_of(clip.size(), nullptr);   // made_of: by the clip's index
+    for (size_t ci = 0; ci < clip.size(); ++ci) {
+        const Clip& c = clip[ci];
         uint8_t* v = vid_by_number(c.nvid);
         if (!v) continue;
         const float px = x + c.dx, py = y + c.dy;
@@ -3992,7 +4081,10 @@ void paste_at(const std::vector<Clip>& clip, float x, float y, const UiText& wha
         st.car = false;
         apply(o, st);
         made.push_back(o);
+        made_of[ci] = o;
     }
+    for (size_t ci = 0; ci < clip.size(); ++ci)
+        if (clip[ci].host >= 0) own_part(made_of[ci], made_of[clip[ci].host]);
     if (made.empty()) {
         MESSAGE("MsgNotCreated", "VID %d could not be created", clip[0].nvid);
         return;
@@ -13642,6 +13734,7 @@ void edit_reset() {
     factory_reset();
     g_undo.clear();
     g_redo.clear();
+    g_part_host.clear();   // the level's objects are new
     g_history_full = false;
     g_selection.clear();
     g_drag = Drag();

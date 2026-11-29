@@ -528,7 +528,25 @@ missions' offsets, MAP_RULES.md 6), with the host's army (on a citadel of army 0
 the missions) and direction, and follows it. A gun in a socket is part of its host: a click on it
 selects the host (`pick`, `host_of`) and the right button opens the host's panel, where each socket
 has one row - SOCKET 1, SOCKET 2, numbered on the wall while the panel is open, an empty one framed -
-and a click on EMPTY, CANNON or MISSILES puts that gun in at once, underlined. The bar's entry 0, All objects, opens the palette: a
+and a click on EMPTY, CANNON or MISSILES puts that gun in at once, underlined. The map keeps no
+link between a host and its guns (they are objects of their own; the game's scripts find a fort's
+towers by distance, `F162_0`), so the editor finds them by place, and a gun or a piece of a whole
+belongs to one host at most (`held_near`): the sockets and slots near it are served nearest first,
+so two hosts standing close keep their own guns. Until 2026-11-29 each socket took the first gun
+within 10 px of it, so a socket of one host within 10 px of another's gun took that gun as well -
+moving, turning, copying or deleting the one carried the other's gun along and left its own behind
+on the other (GitHub issue #20.11, "towers can steal other towers' turrets"; a fort squeezed
+between two others held both neighbours' guns). Where two hosts'
+sockets fall on the very same point, each takes one of the two guns standing there: the one the
+editor put on it in this session (placed, set in the panel, pasted; `g_part_host`), and after the
+map is loaded again - the map file cannot say which was whose - the earlier host in the level's
+order the earlier gun, so a cannon and a missile tower on that point may change hosts. Checked in
+the game (sandbox, two forts 100 px apart with a socket of each 6 px from the other's gun, a mining
+plant 7 px from a fort's gun, two forts with a socket on the same point and a cannon set in one's
+panel): before, dragging, turning, deleting the second fort or the mining plant took the first
+one's gun; now each moves, turns, is copied, pasted, deleted, undone and loaded with its own guns;
+the 20 missions give every host the same guns and pieces as before (compared by their places:
+all 73 guns and the wholes' pieces). The bar's entry 0, All objects, opens the palette: a
 panel like Help with the groups down the left (meadow, forest, desert, ice, volcanic, swamp, park,
 pirates, city, industry, railway, flags and crates, wrecks, decorations, units and creatures: the 244
 kinds of object of the missions, trains and cars aside - DECORATIONS lists the 61 decals, the 53 the
