@@ -1135,7 +1135,13 @@ one leaves its bed (lava's, at 52 over water at 50) bare where the lower water d
 level, so its tiles cover all of the other's water in the squares it takes over - measured from the
 ground there, the other's bed, it came out below that bed, and around the brush the replaced squares
 showed their bed bare; a kind already on the map keeps its level (all its tiles stand at one). The right button or Shift takes the water of every kind back: the
-picture and the GRID inside the brush's circle go back to the original, and when the stroke ends a
+picture's heights and the GRID inside the brush's circle go back to the original, and its colour to the
+ground's own (the land, "The relief": the original with what was painted on it, without the bed)
+wherever the brush reaches - until 2026-11-29 the colour went back to the original by the brush's
+edge, as the bed is painted, and the bed along the edge of a drag stayed as a ring, orange for lava,
+once the water was taken away (issue #20, 12; checked in the test rig: lava in a drag taken away with
+Shift along the same line - before its outline stayed, now plain grass); inside the brush's reach the
+shore of water left beside it loses its bed's tint. When the stroke ends a
 square it went over loses a kind's tiles - and that kind's generators there - only when no water of
 the kind is left in it (`square_wet`: none of its points below the level); the generators no longer
 over their water go too. v0.2.9 took the tiles of every square the brush's box touched while the

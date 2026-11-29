@@ -793,6 +793,14 @@ void land_paint(int px, int py, size_t i, uint16_t c, float a) {
     }
 }
 
+// The ground's own colour where the pixel i (px, py) shows it at its original height: the land there
+// (without the land, the original picture's pixel).
+uint16_t land_at_original(int px, int py, size_t i) {
+    if (!land_on()) return g_original_pixels[i];
+    const long long j = land_index(px, px + g_left + 0.5f, py + g_top + (g_original_heights[i] - 1026) / 8.0f);
+    return j < 0 ? g_original_pixels[i] : g_land[static_cast<size_t>(j)];
+}
+
 }  // namespace
 
 // The picture and everything kept of it: 13 bytes a pixel (the picture, its heights, their originals,
@@ -1282,8 +1290,11 @@ void ground_lower(float x, float y, float radius, int bed, int texture, bool res
             }
         }
         if (restore) {
+            // the bed is the water's look: the ground's own colour comes back whole wherever the brush
+            // reaches (blended by its edge, the bed painted along the edge of a drag stayed as an orange
+            // ring once lava was taken away - issue #20, 12), its height by the brush's edge as before
             g_heights[i] = static_cast<uint16_t>(g_heights[i] + (g_original_heights[i] - g_heights[i]) * w);
-            g_pixels[i] = blend(g_pixels[i], g_original_pixels[i], w);
+            g_pixels[i] = land_at_original(px, py, i);
             if (w >= 0.5f) g_textures_of[i] = NO_TEXTURE;
             return;
         }
