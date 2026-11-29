@@ -14110,9 +14110,13 @@ void edit_log_rail_points(float x, float y) {
 // Test mode (editor.cpp's WM_COPYDATA "Y"): the ground and the rails within `r` px of a map point into
 // LocoFix.log - the GRID's cells there, whether the picture's height (its D16 texel at the screen point
 // where a cell's middle shows) agrees with the cell, and each rail's line level against the picture's
-// height along its sleepers (the picture standing higher than the rail's own depth hides it).
+// height along its sleepers (the picture standing higher than the rail's own depth hides it). The
+// picture is read for it when no ground tool has read it yet: before, a map loaded and checked at once
+// said "the picture not read" and compared nothing (0 of 0 samples), so the depth over rails went
+// unchecked there.
 void edit_log_heights(float x, float y, float r) {
     if (!grid()) return;
+    if (!ground_ready()) ground_paintable(true);
     const int cx0 = (std::max)(0, static_cast<int>((x - r) / 8)), cx1 = (std::min)(grid_width() - 1, static_cast<int>((x + r) / 8));
     const int cy0 = (std::max)(0, static_cast<int>((y - r) / 8)), cy1 = (std::min)(grid_height() - 1, static_cast<int>((y + r) / 8));
     patch::log("edit test: heights near %.0f,%.0f r %.0f: cells %d..%d x %d..%d (the picture %s)", x, y, r, cx0, cx1, cy0, cy1,

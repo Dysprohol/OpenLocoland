@@ -33,7 +33,8 @@
 #           D<x>:<y> writes the rail points near that map point to LocoFix.log (editor test mode);
 #           Y<x>:<y>[:<r>] writes the GRID within r px (60) of that map point, where the ground's picture is not
 #           at its cells' level, the picture's depth against the GRID's ground seen at each pixel there, and
-#           each rail's level against the picture under it to LocoFix.log (editor test mode);
+#           each rail's level against the picture under it to LocoFix.log (editor test mode; the picture is
+#           read first when no ground tool has read it yet);
 #           B<tag> writes every factory's and repair point's lines and the posts near it to LocoFix.log (editor test mode);
 #           F<x>:<y> opens the panel of the factory at that map point (editor test mode);
 #           H writes the open factory panel's texts and choices with their boxes to LocoFix.log, and
