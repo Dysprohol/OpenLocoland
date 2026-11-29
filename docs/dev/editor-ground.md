@@ -1108,7 +1108,41 @@ over their water go too. v0.2.9 took the tiles of every square the brush's box t
 ground came back only inside the circle, so the lake bed around the circle showed bare in 128 px
 squares (issue #9). Checked for the five kinds: a lake of three strokes, the right button in its middle
 and at its rim - only the brush's circle dry, no square; the next kind painted across it - the squares it
-took over all of the new kind; Shift over all of it - nothing left; every step undone in turn. **Region**: drag its rectangle; it is picked at its dashed frame (inside it the
+took over all of the new kind; Shift over all of it - nothing left; every step undone in turn.
+The original is what the picture and the GRID were when the level was read, kept only while it is
+open (`g_original_pixels`, `g_grid_original`; over Run the level too) - a map's file holds no ground
+from before the water. So on a map saved and loaded again the original under a lake is its bed, and
+until 2026-11-29 the right button gave the bed back to itself: nothing changed, every square stayed
+wet and kept its tiles, and the water could not be taken away (issue #20, 14); a mission's own lake was
+the same. Now, where the original is itself under a liquid (below the level of a kind whose tile
+covers that point - `liquid_over`, the tiles as the stroke began), the stroke gives back land instead
+(`start_land`, `LandBack`, `ground_land_window`): as high as the dry ground around the brush (the
+middle level of the GRID cells near it that no liquid covers, the reach doubled from the brush + 64 px
+until 32 are found, else 20 over the liquid; 5 levels over the liquid at least, as a sheet fewer levels
+under the ground shows through now and then, "Sheets of water and lava"), on the GRID cells whose
+ground shows in the brush once raised, and coloured from a 128 x 128 window of the picture's own dry
+ground near the brush, laid mirrored as a texture (the nearest window, every 8th pixel of it dry and
+within 3 levels of that height - else any dry one -; of the windows up to 192 px farther, the most even
+whose colour is near the nearest's, so plain ground rather than a bush or a lighter patch far off). A
+pixel the session had not changed when the stroke began that lies lower than the land in a liquid's
+square is given the land too: the shore of a lake saved before, dry but with its bed's colour, would
+stay a dark rim. The land becomes the original of those pixels and cells, so later dabs, a second
+stroke, Paint's Shift and Run the level give it back; where the original is dry (water painted in this
+session over the ground as it was read) the exact original comes back as before. No data was added to
+the map: the land is rebuilt from the ground around, so it also works on maps saved by older builds and
+on the missions. LocoFix.log says it once a stroke ("water away: where the original ground is under a
+liquid (at 50 here) the land comes back at 70 (the middle of 279 dry cells around), its colours from the
+picture's window at 640, 32 (15 ms)"). Checked in the game (the test rig, English, 1024 x 768) with the
+build before and after: on the sandbox map light water and lava painted and a stroke of the right
+button along the lake before saving - both builds the same (206 cells, 4 tiles taken), the exact
+original back, and both leave the thin rim of bed colour where the brush's soft edge passed; then a
+bite taken out, saved and loaded - the build before took nothing away (0 cells, 0 tiles), this one
+dried the water's and the lava's strokes back to grass at 70 (206 and 155 cells, 3 and 2 tiles taken),
+undone and redone, saved and loaded again (the land kept), erased again there and beside it (the rim
+gone under the second stroke), played with Run the level; the GRID's ground against the picture there
+(the test step Y) as far off as after the same stroke before saving (1370 and 1797 of 16384 pixels more
+than 1.5 levels off); mission 15's river (light water at 21: land at 82, coloured from the forest beside
+it) and mission 12's lava pit (lava at 14: land at 61 of the ash around) - nothing with the build before. **Region**: drag its rectangle; it is picked at its dashed frame (inside it the
 objects under it are), its panel sets the size, the explosions (as they are, on water, on lava), the
 fog (none or the missions' mist, dust, haze, glow, set around its level), over the region or the
 whole view, steady, rising once at the start or pulsing ("A fog that rises or pulses") - all of it kept in the history (`Region_InitFog` for the fog, the VID pairs set
