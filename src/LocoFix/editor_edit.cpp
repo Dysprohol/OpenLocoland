@@ -3164,11 +3164,27 @@ void resnap_on_track(uint8_t* o, float x, float y, int direction, const UiText& 
 
 // ---- changes of the selection ----
 
-// The direction of a VID of `dirs` directions nearest to `direction` (one of its frames).
-int to_step(int direction, int dirs) {
-    const int step = 256 / (std::max)(1, dirs);
-    return dirs > 1 ? ((direction + step / 2) / step * step) & 255 : 0;
+// The directions of a VID's looks, as the engine turns them (Object_SetDirection): a direction shows
+// the frame ((direction + 128 / nDir) & 255) * nDir >> 8 (frame_of), and look k is given the direction
+// k * 256 / nDir, as the engine's own code turns a frame back into a direction (the rails' 0, 6, 13 ...
+// of 37) - one more where that falls short (over 65 directions: the fonts' 255). to_step is the
+// direction of the look `direction` shows, turn_step the look `steps` further on. Before (GitHub
+// issue #20) to_step rounded to the nearest multiple of 256 / nDir and R / E added 256 / nDir: for an
+// nDir that does not divide 256 (the pipeline 627 and the embankments: 37, the barrels 888: 13) that
+// is not always the look the direction shows - the Decals tool's preview drew one look and the click
+// placed the look before it (627 from direction 0: the 4th, 5th, 11th, 12th ... press of R), and a
+// press of R now and then kept the same look.
+int direction_of_frame(int frame, int dirs) {
+    if (dirs <= 1) return 0;
+    frame = (frame % dirs + dirs) % dirs;
+    int direction = frame * 256 / dirs;
+    while (direction < 255 && frame_of(dirs, direction) < frame) ++direction;
+    return direction;
 }
+
+int to_step(int direction, int dirs) { return direction_of_frame(frame_of(dirs, direction), dirs); }
+
+int turn_step(int direction, int steps, int dirs) { return direction_of_frame(frame_of(dirs, direction) + steps, dirs); }
 
 void push_change(int key);   // push lines, below
 bool turn_free(int nvid);    // placing helps, below
@@ -3215,7 +3231,7 @@ void turn(int steps) {
             MESSAGE("MsgOneDirection", "VID %d has one direction only", decal_nvid());
             return;
         }
-        g_place_direction = to_step(g_place_direction + steps * (256 / dirs) + 256, dirs);
+        g_place_direction = turn_step(g_place_direction, steps, dirs);
         MESSAGE("MsgDirection", "direction %d", g_place_direction);
         return;
     }
@@ -3253,7 +3269,7 @@ void turn(int steps) {
         if (on_track_vid(place_nvid()) && place_nvid() != VID_FORT && place_nvid() != VID_MINE_BUILDING &&
             dirs > 1) {   // turned as chosen where it stays free (Shift, no track near); a fort, a mining plant: any way
 
-            g_place_direction = to_step(g_place_direction + steps * (256 / dirs) + 256, dirs);
+            g_place_direction = turn_step(g_place_direction, steps, dirs);
             MESSAGE("MsgPlaceByTrackFree", "%s: direction %d where it stays free - near the track its track turns it", place_label(),
                     g_place_direction);
             return;
@@ -3262,7 +3278,7 @@ void turn(int steps) {
             MESSAGE("MsgOneDirection", "VID %d has one direction only", place_nvid());
             return;
         }
-        g_place_direction = to_step(g_place_direction + steps * (256 / dirs) + 256, dirs);
+        g_place_direction = turn_step(g_place_direction, steps, dirs);
         MESSAGE("MsgDirection", "direction %d", g_place_direction);
         return;
     }
@@ -3308,7 +3324,7 @@ void turn(int steps) {
             return;
         }
     }
-    if (wreck_on_track(o)) steps = (std::max)(1, at<int>(vid_of(o), V_ND_DIR)) / 2;   // a wreck on the track: round
+    const bool turn_round = wreck_on_track(o);   // a wreck on the track: round, along the track as it stood
     const int dirs = (std::max)(1, at<int>(vid_of(o), V_ND_DIR));
     if (dirs <= 1) {
         MESSAGE("MsgOneDirection", "VID %d has one direction only", nvid_of(o));
@@ -3317,7 +3333,7 @@ void turn(int steps) {
     const std::vector<State> before = states(g_selection);
     const std::vector<uint8_t*> guns = guns_on(o);   // in their sockets before the turn
     const std::vector<uint8_t*> pieces = pieces_on(o);
-    const int direction = (at<int>(o, O_DIRECTION) + steps * (256 / dirs) + 256) & 255;
+    const int direction = turn_round ? (at<int>(o, O_DIRECTION) + dirs / 2 * (256 / dirs)) & 255 : turn_step(at<int>(o, O_DIRECTION), steps, dirs);
     set_direction(o, direction);
     arrange_pieces(o, pieces);   // a station's flag to its ridge, a chimney's smoke to its top
     const std::vector<Socket> sockets = sockets_of(nvid_of(o), direction);
@@ -10038,7 +10054,7 @@ void draw_ground_tool(bool heights) {
         if (!scatter) grid_snap(px, py);
         draw_grid_near(x, y);
         if (v && !shift_down())
-            draw_vid(v, frame_for(v, g_random_turn ? g_random_direction : g_place_direction), px - cam_x, py - cam_y,
+            draw_vid(v, frame_for(v, to_step(g_random_turn ? g_random_direction : g_place_direction, at<int>(v, V_ND_DIR))), px - cam_x, py - cam_y,
                      ground_z(v, px, py) + (vid_liftable(v) ? g_place_lift : 0));
         const char* name = object_name(decal_nvid());
         std::snprintf(text, sizeof text,
