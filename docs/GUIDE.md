@@ -621,7 +621,11 @@ that runs arrivals (older maps: CONVERT in the Arrivals panel).
   missiles. The fort itself cannot be destroyed; its guns can.
 - **All objects** (key 0) opens the palette with every object the missions use, by theme (meadow,
   forest, desert, ice, volcanic, swamp, park, pirates, city, industry, railway, flags and crates,
-  wrecks, units and creatures, effects): click one, then place it. Under the icons the **ARMY** row
+  wrecks, units and creatures, effects) and a last theme, **UNUSED**: objects that are in the game
+  but on none of the missions' maps (more buildings and bridges, plants, wrecks, creatures, effects).
+  Click one, then place it. To find an object, type while the palette is open: its VID number or a
+  part of its name (the Backspace key takes a letter back) - the page shows what matches, Enter takes
+  the first, Esc clears the search. Under the icons the **ARMY** row
   sets whose it will be - AS IN THE MISSIONS, OURS, ENEMY, NEUTRAL or PIRATES (the Vehicles palette
   starts on ours); `A` while placing does the same. Here are the **mining plant** (one gun socket; it
   goes onto the track like the fort, as 29 of the missions' 30 do),

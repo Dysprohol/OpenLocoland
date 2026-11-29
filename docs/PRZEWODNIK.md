@@ -618,7 +618,11 @@ pociągiem raz o czasie wymaga mapy z przyjazdami (starsze mapy: PRZESTAW w pane
   gnieździe - działo albo rakiety. Samej fortyfikacji nie da się zniszczyć; jej działa tak.
 - **Wszystkie obiekty** (klawisz 0) otwiera paletę ze wszystkimi obiektami z misji, według tematów
   (łąka, las, pustynia, lód, wulkan, bagno, park, piraci, miasto, przemysł, kolej, flagi i skrzynie,
-  wraki, jednostki i stworzenia, efekty): kliknij jeden, potem postaw go na mapie. Wiersz **ARMIA**
+  wraki, jednostki i stworzenia, efekty) i ostatni temat, **NIEUZYWANE**: obiekty, które są w grze,
+  ale nie ma ich na żadnej mapie misji (więcej budynków i mostów, rośliny, wraki, stworzenia, efekty).
+  Kliknij jeden, potem postaw go na mapie. Żeby znaleźć obiekt, pisz przy otwartej palecie: jego numer
+  VID albo część nazwy (Backspace cofa literę) - strona pokazuje to, co pasuje, Enter bierze pierwszy,
+  Esc czyści wyszukiwanie. Wiersz **ARMIA**
   pod ikonami ustala, czyj będzie - JAK W MISJACH, NASI, WROG, NEUTRALNI albo PIRACI (paleta Pojazdy
   zaczyna od naszych); `A` przy stawianiu robi to samo. Są tu **kopalnia** (jedno gniazdo na
   działo; staje na torze jak fortyfikacja, tak jak 29 z 30 kopalń w misjach), cytadela, mury, budynki, roboty. **Wrak** (spalony wóz

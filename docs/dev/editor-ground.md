@@ -625,6 +625,58 @@ dragged (a band of bushes 16 px apart, none stacked), the map saved, loaded and 
 train, the enemy's train shoots the guns of the player's fort and its missile tower fires at an
 enemy robot.
 
+**The unused objects and the palette's search** (`editor_panel.cpp`, `game/editor/palette.tsv`; GitHub
+issues #19 and #26 point 8). The palette's last group of All objects, UNUSED (`GroupUnused`), holds the
+70 kinds of `objects.res` that no mission's map places and that work as placed objects. Found from the
+data (2026-11-29): of the 687 VIDs, those on none of the 20 maps and in no group of the palette (384),
+less what cannot stand on a map by itself - the interface's fonts and pictures (`FRAME`, `TEXT`, the
+menu's), every `U_CANNON` (spriteType 0x200: shots, explosions, smoke, sparks, falling pieces, the
+avalanche's and the volcano's stones) and every `U_SPRITE` (0x400: the parts the engine hangs on
+another object - the cars' turrets, the robots' upper halves, propellers, halos and light spots, the
+building flag, the convoy's cart), the light spots of the factory's and the repair point's welding and
+of the semaphore, the generators the engine or a dying unit makes itself (the burning units' smoke
+300/320/434, the destroyed factory's smoke 369, Charybdis' missile sparks 381, the buildings' death
+explosions 533, the fireflies 507 of their generator, the fireworks' sparks 580/581), the big
+missile's phase 3 (515) and the dots of a train's path (603/604). The doubtful ones were placed in
+the rig: the ice rail (613) is placed and saved, but rails are the Track tool's (a placed rail has no
+joints), so it is left out; the robot convoy (64) is a `B_LINKER`, which the editor never picks (`pickable`):
+placed, it could not be selected, moved or deleted again, so it is left out; the bare ice and water sprites (275, 276) draw as a flat blue and a black
+square and are left out; the "dead" objects of the wrecks - the destroyed fort cannon and missile
+tower (112, 116), Charybdis' dead eye, mortar and cannon (257, 259, 261), the broken lamp (159) and
+the dead fly nest (267) - keep making their debris and sparks (321, 325, 373, 389) while the editor
+holds the level, where those never burn out: a test map with these seven saved over 4000 of them, so
+they are left out (a mission gets them only when the living object is destroyed). The rest - 22
+buildings and bridges (the destroyed factory 103 and repair point 105, the desert walls, the brick and
+lattice bridges and a bridge span, the swamp settlement 820-829, the gear temple, the white palace,
+the steam works 877, the closed gear pedestal and the turning gear), the broken crusher drum (139), 11
+plants, the day and night lamps (157, 158), the pirates' machine gun (140) and crusher drum (143), the
+robots on parade (74, 79), the grey fly (262), the zeppelin (40), Scylla (253),
+the tornado (421), the polar rats (270, 511-514, 518, 519), 16 effect generators (sparks, lava and acid
+smoke, fumes, rockfall dust, bubbles, meteor rings, fireflies, vapour, the volcano's plug and
+eruption, three fireworks, torch flames; those of an empty picture and the tornado have the
+editor's mark, `NO_PICTURE`, as the Effects' generators) and the earth, stone and mineral pillars (623, 624, 628) -
+were each placed on a new map in the editor, saved, loaded again, run with Ctrl+R for 60 s and played
+as a map for 60 s, with no crash and no new error lines, the saved map holding exactly the objects
+placed. A few are made by a mission's script at run time (the crusher drums of l04, the grey flies
+and the acid smoke of l06, the tornado, the polar rats of the bear generator, the volcano's eruption,
+the zeppelin of a developer key); placed by hand they are there from the start. Their names: the
+game's `[Units]` one where it has it (the zeppelin, the destroyed factory, the machine gun, the
+crusher, Scylla, the swamp fly, the polar rat), else ours (`Obj<nvid>` in English and Polish; the
+other packs show the list's English). With 17 groups the list down the left comes closer
+(`group_dy`: 12 px from a line to the next instead of 12.5) to stay above the page arrows.
+Typing while the palette is open searches it (`search_objects`): letters, digits and a space make
+the search (20 at most, Backspace takes one back), shown at the right end of the strip above the
+title (else TYPE A VID OR A NAME there), with SEARCH as the title and no group chosen; the page shows
+the open palette's objects (All objects or Vehicles, every group, each object once) whose VID is the
+number typed, then those whose VID begins with it, then those whose name has the text in it (the name
+shown or the list's English one, any case), and under the icons Enter's choice (Enter: VID n and its
+name, or NOTHING FOUND). Enter picks it as a click would, Esc clears the search (a second Esc closes
+the palette), a group or Up / Down leave it, and the palette opens with none. Only a character whose
+key went down while the palette was open counts (`g_search_key`), so the bar's 0 that opens it types
+nothing; J of Check the track still steps. Checked in the rig (POLIGON, Polish): the 17 groups and
+UNUSED's pages, 140 and Enter picked the machine gun, "swamp" found the swamp's objects by their
+English names, 9999 showed NOTHING FOUND; the old build's palette had 16 groups and typing did nothing.
+
 **Wholes, fly nests and mines** (`editor_edit.cpp`, the sections "wholes", "the fly nest" and
 "mines"; the runner's `PiecesTact`, `editor_mission.cpp`; MAP_RULES.md 6 and 6b). The citadel (149)
 and Charybdis (254) are placed with the pieces the missions always give them (`pieces_of_kind`: the
