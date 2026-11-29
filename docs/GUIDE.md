@@ -160,6 +160,9 @@ The missions play as they always did. What changed:
 - **The factory's list in the player's colour.** The cars a factory can build were shown reddish beside
   the green state bar; now they are green like the bar (on a custom map whose player has another side's
   colour, in that colour).
+- **Your own units glow in your colour under the cursor.** Every object under the mouse that was not the
+  enemy's glowed the same pale yellow, yours as the neutrals'; yours now glow a pale green (lighter than
+  the selected train), the neutrals' stay yellow and the enemy's red.
 - **The middle mouse button** drags the map, in the missions too.
 - **Zoom with the mouse wheel.** In a mission, turning the wheel away from you brings the map closer
   (up to three times), turning it towards you shows more of it (until the map fills the screen - nothing beyond its edges), a
@@ -808,8 +811,9 @@ Menu → **MISSION SETTINGS** (or the gear in the strip):
 - **Player's side** - green, the game's, or the colour of another side: red (the enemy's), yellow (the
   neutrals') or black (the pirates'). The player's units, flags, state bar and the factory's list take
   that colour and that side takes the green; the other sides keep theirs (the minimap and the glow of the
-  selected train follow). The player's units stay the player's; only the colours change. On the yellow
-  side the factory's queue is green, so it stands out from the yellow list; on the black side the bar
+  selected train follow, and an own unit under the cursor glows a lighter shade of the player's colour).
+  The player's units stay the player's; only the colours change. On the yellow
+  side the bar and the list are a bright yellow, so the queue's darker yellow tiles stand out; on the black side the bar
   and the list are a dark grey and the selected train glows silver, so they can be seen. The path's dots
   keep their colours, which are the orders (move green, attack red);
 - **Music, played in turn** - a list of files of the game's `music` folder: choose a file in the

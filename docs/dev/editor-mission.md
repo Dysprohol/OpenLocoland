@@ -128,18 +128,18 @@ a game without that fix too), VID 95 the way `SetArmyGamma` has it (army 3's sho
 yellow side the green the neutrals took), the buildings' flags (175, 770-774), and the state bar's icons
 (455), whose look is a state: the normal look (the bar) and the build choice (the factory's list of what it
 can build, since change 77 the bar's colour on every side) in the player's colour - red 0xF31F51, yellow
-0xF4FA4E (the game's own queue yellow), on the black side a dark grey (0x303030, all three colours darkened alike: the icons are white and
-grey pictures, so a light grey would read as the untinted look of a car that cannot be built, and the
-pirates' near-black would hide them); the factory's queue and an empty slot of the list yellow, but green on
-the yellow side (the green the player gave away, so it stands out from the yellow list as the game's yellow
-from its green); a car that cannot be built untinted. Not swapped: the path dots (603, 604), whose colour is
+0xE7E750 (brighter than the game's queue yellow 0xF4FA4E, so the queue's darker yellow tiles stand apart; the
+maintainer's choice), on the black side a dark grey (0x303030, all three colours darkened alike: the icons are
+white and grey pictures, so a light grey would read as the untinted look of a car that cannot be built, and
+the pirates' near-black would hide them); the factory's queue and an empty slot of the list the game's yellow
+tiles on every side; a car that cannot be built untinted. Not swapped: the path dots (603, 604), whose colour is
 the order (move green, attack red, couple yellow, ram dark) for every side, the civilian robots 72, 73, 77, 78
 (the game leaves them untinted for every army, so their sharers 74 and 79 are not set either), the health
 bar (by hp) and the mouse tip. What the exe colours itself follows by LocoFix, which reads which colour each
 army shows from the colours the locomotive (VID 5) got (`army_side_colour`, `player_side`, `army_shows`):
 the minimap's dots (engine.md "The minimap") and the glow of the selected train and of an enemy under the
-cursor (engine.md "The state bar": red, gold on the yellow side, silver on the black side; CNST 22, the
-game's yellow glow of an own or neutral object under the cursor, stays on every side) - for SHEN-KA-DOO's
+cursor (engine.md "The state bar": red, gold on the yellow side, silver on the black side; an own object
+under the cursor a lighter shade of the player's colour, change 78; a neutral one the game's pale yellow) - for SHEN-KA-DOO's
 hand-made swap as well. The held level shows the chosen colours at once (`set_army_gammas`, editor-ground.md
 "The armies' colours"); the editor's bar and palette keep the game's icons.
 

@@ -160,6 +160,9 @@ Misje grają się tak jak zawsze. Co się zmieniło:
 - **Lista fabryki w kolorze gracza.** Wagony, które fabryka może zbudować, były czerwonawe obok
   zielonego paska stanu; teraz są zielone jak pasek (na własnej mapie, na której gracz ma kolor innej
   strony, w tym kolorze).
+- **Własne jednostki świecą pod kursorem w kolorze gracza.** Każdy obiekt pod myszą, który nie był wroga,
+  świecił tak samo bladożółto, twój jak neutralnych; twoje świecą teraz bladozielono (jaśniej niż
+  zaznaczony pociąg), neutralnych dalej żółto, a wroga czerwono.
 - **Środkowy przycisk myszy** przeciąga mapę, także w misjach.
 - **Przybliżanie i oddalanie kółkiem myszy.** W misji obrót kółka od siebie przybliża mapę (do trzech
   razy), obrót do siebie pokazuje jej więcej (aż mapa wypełni ekran - nic poza jej brzegami), po trochu z każdym
@@ -806,8 +809,9 @@ Menu → **USTAWIENIA MISJI** (albo zębatka na listwie):
 - **strona gracza** - zielona, jak w grze, albo kolor innej strony: czerwona (wroga), żółta
   (neutralnych) lub czarna (piratów). Jednostki, flagi, pasek stanu i lista fabryki gracza biorą ten
   kolor, a ta strona zieleń; pozostałe strony zostają w swoich (minimapa i poświata zaznaczonego
-  pociągu też). Jednostki gracza zostają jego; zmieniają się tylko kolory. Po żółtej stronie kolejka
-  fabryki jest zielona, żeby odróżniała się od żółtej listy; po czarnej pasek i lista są ciemnoszare,
+  pociągu też, a własna jednostka pod kursorem świeci jaśniejszym odcieniem koloru gracza). Jednostki
+  gracza zostają jego; zmieniają się tylko kolory. Po żółtej stronie pasek i lista są
+  jaskrawożółte, żeby ciemniejsze żółte pola kolejki fabryki się od nich odróżniały; po czarnej pasek i lista są ciemnoszare,
   a zaznaczony pociąg świeci srebrnie, żeby było je widać. Kropki ścieżki zostają w swoich kolorach,
   bo to rozkazy (jazda zielone, atak czerwone);
 - **muzyka, grana po kolei** - lista plików z folderu `music` gry: wybierz plik z listy rozwijanej i

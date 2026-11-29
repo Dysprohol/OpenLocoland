@@ -677,11 +677,15 @@ The player's flagman (army 0 only) and the object on it (+0x40) glow with the co
 and they are drawn on the picture's untinted palette ("Shared pictures and the armies' colours" above). The
 two first are the sides' colours: on a map whose script gives the player another side's colour (editor-mission.md
 "The player's side") LocoFix gives the flagman the glow of the colour army 0 shows and the enemy under the cursor
-that of army 1's (`army_colours.cpp` `army_shows`; the three loads at 0x423732, 0x42381d and 0x423912 are calls):
+that of army 1's (`army_colours.cpp` `army_shows`; the loads at 0x423732, 0x42381d, 0x423912 and 0x42391c are calls):
 the red player's train glows red (CNST 21) and an enemy under the cursor green (CNST 20); the yellow player's
-train glows gold (0xC2DE0F, ours: CNST 22's yellow is the hover of an own or neutral object, which stays) and
-the black player's silver (0xDBD3C3: a dark shift would hide the train), the enemy red. Any other map gets the
-engine's. The mouse tip (VID 6) looks the same for every army.
+train glows gold (0xC2DE0F, ours: CNST 22's yellow is the hover of a neutral object) and the black player's
+silver (0xDBD3C3: a dark shift would hide the train), the enemy red. Any other map gets the engine's. The
+object under the cursor that is not the enemy's (CNST 22, loaded at 0x42391c, eax the object) is, since
+2026-11-29, when it is the player's own (army 0), a lighter shade of the player's colour than the selected
+train's on every side, the game's green too (other_highlight: pale mint 0xE7C7E7, salmon 0x9FE7CF, apricot
+0xAFCFD2 - an orange pale, apart from the neutrals' lemon-pale yellow -, almost white 0xC7BFAF); the neutrals' and the
+pirates' keep CNST 22. The mouse tip (VID 6) looks the same for every army.
 
 **The minimap** (`src/LocoFix/minimap.cpp`, `BUGS.md` F26) is object 73 of the bar: VID 464
 (`vid\464map.vid`, a 104 x 78 brass frame with a dark green inside; its menu box, `sizeX`/`sizeY`,

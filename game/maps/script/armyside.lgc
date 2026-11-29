@@ -15,11 +15,11 @@
 //  - the buildings' flags (175, 770-774);
 //  - the state bar's icons (455): their look is a state - normal (the bar) and the build choice (the
 //    factory's list of what it can build) in the player's colour, the factory's queue and an empty
-//    slot of the list yellow, a unit that cannot be built untinted. On the yellow side the queue takes
-//    the green the player gave away, so it stands out from the yellow bar and list as the game's yellow
-//    from its green. On the black side the bar and the list are a dark grey (all three colours darkened
-//    alike): the pirates' near-black could not be read on the dark bar, and a light grey would look like
-//    the untinted icon of a car that cannot be built;
+//    slot of the list the game's yellow tiles on every side, a unit that cannot be built untinted. On the
+//    yellow side the bar and the list are a bright yellow (0xE7E750, brighter than the game's 0xF4FA4E),
+//    so they stand apart from the queue's darker yellow tiles. On the black side the bar and the list
+//    are a dark grey (all three colours darkened alike): the pirates' near-black could not be read on
+//    the dark bar, and a light grey would look like the untinted icon of a car that cannot be built;
 //  - not the path dots (603, 604): their colour is the order - move green, attack red, couple yellow,
 //    ram dark - for either side.
 // The minimap's dots and the glow of the selected train follow by themselves: LocoFix reads the sides
@@ -37,7 +37,7 @@ SetPlayerSide(int side)
 {
   int army_gamma[4]={0,0xe83917,0xf40059,0x2e451f};          // setarmygamma.lgc's: green, red, yellow, dark
   int flag_gamma[4]={0x7e007e,0x007e7e,0x00007e,0x686868};
-  int bar_gamma[4]={0x1FF351,0xF31F51,0xF4FA4E,0x303030};   // the state bar's normal look of each colour
+  int bar_gamma[4]={0x1FF351,0xF31F51,0xE7E750,0x303030};   // the state bar's normal look of each colour
   int i,a,n;
   if( side<1 || side>3 )
     return 0;
@@ -63,7 +63,5 @@ SetPlayerSide(int side)
   }
   SetVid(455,VID_GAMMA+0,bar_gamma[side]);                  // normal
   SetVid(455,VID_GAMMA+3,bar_gamma[side]);                  // the build choice: the list as the bar
-  if( side==2 )
-    SetVid(455,VID_GAMMA+1,bar_gamma[0]);                   // the queue: green beside the yellow
   return 1;
 }

@@ -873,7 +873,7 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       `#ifdef SIDE_COLOURS` and `#endif`, so OpenLocoland 0.2.13 and older run such a map in the game's colours), which
       swaps the colours of the player (army 0) and of the army whose colour it takes - the enemy, the neutrals or the
       pirates - for every unit, the sharers of their pictures and the flags, and lights the state bar and the
-      factory's build list in the player's colour: red; yellow, with the factory's queue green to stand out; on the
+      factory's build list in the player's colour: red; a bright yellow, so the queue's darker yellow tiles stand out; on the
       black side a dark grey (dark icons could not be read). The other two armies keep their colours, the path dots
       the orders' colours; the player stays army 0. The held level shows the chosen colours. Checked in the test
       rig on each of the four sides: set, saved twice (the lines once), the held level, played (units, flags, the
@@ -894,6 +894,13 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       green - in every mission. `menu_gamma[3]` is now the bar's own green (0x1FF351); the factory's queue and an
       empty slot stay yellow, a car that cannot be built untinted. A side of another colour (75) lights the list
       as its bar. Checked in the test rig: a campaign mission's factory panel green, the 20 missions pass.
+  78. the player's own objects under the cursor glow in the player's colour (`army_colours.cpp` `other_highlight`,
+      engine.md "The state bar"): the engine lights every object under the cursor that is not the enemy's with
+      CNST 22, a pale yellow - the player's own as the neutrals'. An own object (army 0) now glows a lighter shade
+      of the player's colour than the selected train, so the two stay apart: pale mint green in the game (the
+      campaign too), salmon on the red side, a light apricot on the yellow side (an orange pale, apart from the
+      neutrals' lemon-pale yellow), almost white on the black side. The neutrals and the pirates keep the game's yellow,
+      the enemy its colour. Checked in the test rig on the four sides and in mission 18, before and after.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

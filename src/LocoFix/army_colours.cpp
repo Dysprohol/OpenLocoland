@@ -43,10 +43,11 @@
 // (SHEN-KA-DOO, "zaznaczanie nadal pokazuje zielony"). The two are the sides' highlights: the flagman glows
 // in the colour army 0 shows and the enemy under the cursor in army 1's (army_shows) - on a map whose player
 // took the red, the flagman CNST 21's red and the enemy CNST 20's green; on the yellow and the black side the
-// flagman a gold and a silver glow of ours (glow, below) and the enemy the game's red; CNST 22, the yellow
-// glow of an own or neutral object under the cursor, stays the game's on every side. A map with the game's
-// colours gets the engine's exactly. The three loads become calls of ours (the registers they clear after
-// them, as before).
+// flagman a gold and a silver glow of ours (glow, below) and the enemy the game's red. Any other object under
+// the cursor the engine lights with CNST 22, the game's pale yellow: since 2026-11-29 the player's own (army 0)
+// a lighter shade of the player's colour instead, on every side (other_highlight), the neutrals' and the
+// pirates' still CNST 22. A map with the game's colours gets the engine's flagman and enemy glows exactly. The
+// four loads become calls of ours (the registers they clear after them, as before).
 #include "patch.h"
 
 #include <cstdint>
@@ -212,6 +213,8 @@ constexpr int OPT_OURS_HIGHLIGHT = 0x50, OPT_ENEMY_HIGHLIGHT = 0x54;
 constexpr uintptr_t FLAGMAN_HIGHLIGHT = 0x423732;   // mov eax,[g_options] / xor edx,edx / xor ecx,ecx / mov eax,[eax+0x50]
 constexpr uintptr_t LINKED_HIGHLIGHT = 0x42381d;    // mov ecx,[g_options] / xor edx,edx / mov eax,[ecx+0x50] / xor ecx,ecx
 constexpr uintptr_t ENEMY_HIGHLIGHT = 0x423912;     // mov eax,[g_options] / mov eax,[eax+0x54] (jmp follows)
+constexpr uintptr_t OTHER_HIGHLIGHT = 0x42391c;     // mov ecx,[g_options] / mov eax,[ecx+0x58] (eax was the object)
+constexpr int OPT_OTHER_HIGHLIGHT = 0x58;
 
 uint32_t option(int offset) {
     uint8_t* o = *reinterpret_cast<uint8_t**>(G_OPTIONS);
@@ -220,8 +223,8 @@ uint32_t option(int offset) {
 // The glow of each colour, in the script's form (Gamma_FromScriptInt), on the pictures' untinted green: the
 // green's and the red's are the game's CNST 20 and 21. The yellow side's is gold (red brightened by about
 // 0x7a, green by 0x42, blue darkened by 0x1e): the game's own yellow glow, CNST 22 (0xDDDD00, red and green
-// by 0x44: a pale yellow), lights an own or neutral object under the cursor, and the selected train must not
-// look like that. The black side's is silver (red brightened by about 0x48, green by 0x58, blue by 0x78 - the
+// by 0x44: a pale yellow), lights a neutral object under the cursor, and the selected train must not look
+// like that. The black side's is silver (red brightened by about 0x48, green by 0x58, blue by 0x78 - the
 // untinted pictures are about 108,113,60 where the army colours go, so this makes them a light grey): a
 // dark shift on a selected train would hide it rather than light it, so its glow is light, as the other
 // sides' are, and grey as no other side's.
@@ -237,12 +240,34 @@ uint32_t glow(int colour) {
 uint32_t __cdecl ours_highlight() { return glow(army_shows(0)); }
 uint32_t __cdecl enemy_highlight() { return glow(army_shows(1)); }
 
+// The glow of the player's own object under the cursor (the maintainer's decision, 2026-11-29): the engine
+// gives every object under the cursor that is not the enemy's CNST 22, the game's pale yellow - the player's
+// own as the neutrals'. Now an own object (army 0) glows in a lighter shade of the player's colour than the
+// selected train, so the two stay apart, on every side, the game's green too: a pale mint green, a salmon
+// pink, a light apricot (an orange pale, not the neutrals' lemon-pale yellow, which stays: a cream gold
+// looked the same as it) and an almost white. The neutrals, the pirates and anything else keep CNST 22.
+constexpr uint32_t OWN_HOVER[4] = {0xE7C7E7, 0x9FE7CF, 0xAFCFD2, 0xC7BFAF};
+uint32_t __cdecl other_highlight(const uint8_t* object) {
+    const int army = object ? static_cast<int>((at<uint32_t>(const_cast<uint8_t*>(object), 0x28) >> 10) & 3) : -1;
+    return army == 0 ? OWN_HOVER[army_shows(0) & 3] : option(OPT_OTHER_HIGHLIGHT);
+}
+// In place of the load of CNST 22: the object (eax) in, the glow out in eax; ecx and edx are cleared after it.
+__declspec(naked) void other_highlight_stub() {
+    __asm {
+        push eax
+        call other_highlight
+        add esp, 4
+        ret
+    }
+}
+
 void install_highlights() {
     const uint8_t flagman[] = {0xA1, 0x18, 0x99, 0x48, 0x00, 0x33, 0xD2, 0x33, 0xC9, 0x8B, 0x40, 0x50};
     const uint8_t linked[] = {0x8B, 0x0D, 0x18, 0x99, 0x48, 0x00, 0x33, 0xD2, 0x8B, 0x41, 0x50, 0x33, 0xC9};
     const uint8_t enemy[] = {0xA1, 0x18, 0x99, 0x48, 0x00, 0x8B, 0x40, 0x54};
+    const uint8_t other[] = {0x8B, 0x0D, 0x18, 0x99, 0x48, 0x00, 0x8B, 0x41, 0x58};
     if (!patch::check(FLAGMAN_HIGHLIGHT, flagman, sizeof flagman) || !patch::check(LINKED_HIGHLIGHT, linked, sizeof linked) ||
-        !patch::check(ENEMY_HIGHLIGHT, enemy, sizeof enemy)) {
+        !patch::check(ENEMY_HIGHLIGHT, enemy, sizeof enemy) || !patch::check(OTHER_HIGHLIGHT, other, sizeof other)) {
         patch::log("skipped the sides' highlights: unexpected bytes");
         return;
     }
@@ -252,6 +277,7 @@ void install_highlights() {
     patch::write_call(LINKED_HIGHLIGHT, nullptr, 0, reinterpret_cast<void*>(&ours_highlight), sizeof linked);
     patch::write(LINKED_HIGHLIGHT + 5, clear, sizeof clear);
     patch::write_call(ENEMY_HIGHLIGHT, nullptr, 0, reinterpret_cast<void*>(&enemy_highlight), sizeof enemy);
+    patch::write_call(OTHER_HIGHLIGHT, nullptr, 0, reinterpret_cast<void*>(&other_highlight_stub), sizeof other);
 }
 
 }  // namespace
