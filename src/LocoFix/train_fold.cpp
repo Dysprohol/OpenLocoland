@@ -42,6 +42,21 @@
 // placed (l06, l12, l15), and a train facing one with its front end at it (l12's neutral train).
 // Each time a car comes into one of the cases LocoFix.log gets one "train fold:" line.
 //
+// Such a single car is folded the other way round too (BUGS.md F37): both ends are counted from the
+// dead-end point D along its one link, the front d from D, the rear 48 - d (branch two), so it is
+// drawn whole with one end at D while its front faces the track. Train_Reverse (0x409930) turns a
+// car round by swapping its two ends, but this car's two ends lie the same way: reversed, it still
+// faces the track. A train that couples to it from the track touches it front to front, and
+// Train_HandleContact turns it round so that its rear meets the coupling car: it stayed facing the
+// train it now leads, the cars behind were laid from its rear - on top of it -, and the train drove
+// into itself, the locomotive coming out at the dead end on the far side of its wagons. A train that
+// pushes such a car (Train_Collide turns it round as well) drove it the same way, into the pusher.
+// So after Train_Reverse the train's first car, when it is folded so, is laid facing D (the front at
+// D, from the point next to it, the rear 48 behind), whole where it was drawn; and a first car of a train, with
+// cars behind it, that is still so (a coupling front to rear does not turn the touched car) is
+// turned round in Engine_UpdateRear the same way, with its engineFlags bit 0 as Train_Reverse
+// toggles it. A car alone that nobody touches stays as the original lays it.
+//
 // TRAIN_FOLD_CHECK (a test build: cl -DTRAIN_FOLD_CHECK, TRAIN_FOLD_OFF leaves the fix out): after
 // Train_MoveCars and Engine_AttachToTrain every car whose ends are under 40 px apart, or whose rear end
 // is nearer the car in front than its front end, is logged ("train fold check: FOLDED ..."), with
@@ -59,12 +74,14 @@ namespace {
 
 constexpr uintptr_t ENGINE_UPDATE_REAR = 0x40a310;    // Engine method (previous front RailPos*)
 constexpr uintptr_t RAIL_DOT_LINK_TOWARDS = 0x433f50;  // RailDot method (direction): the link nearest to it
+constexpr uintptr_t TRAIN_REVERSE = 0x409930;          // Engine method: turns the train round
+constexpr uintptr_t ENGINE_GET_FIRST = 0x409570;       // Engine method: the first car of the train
 
 // GameObject / Vid / Weapon / Engine / RailPos / RailDot / RailLink (re/types.txt)
 constexpr size_t O_VID = 0x1c, O_X = 0x30, O_Y = 0x34;
 constexpr size_t V_NVID = 0x04, V_WEAPON = 0x404, W_LENGTH = 0x08;
-constexpr size_t E_PREV = 0xa4, E_FRONT = 0xc8, E_REAR = 0xd8;
-constexpr size_t POS_DOT = 0x0, POS_DISTANCE = 0x4, POS_LINK = 0xc;
+constexpr size_t E_FLAGS = 0xa0, E_PREV = 0xa4, E_NEXT = 0xa8, E_FRONT = 0xc8, E_REAR = 0xd8;
+constexpr size_t POS_DOT = 0x0, POS_DISTANCE = 0x4, POS_FRACTION = 0x8, POS_LINK = 0xc;
 constexpr size_t DOT_LINK_COUNT = 0x18, DOT_LINKS = 0x1c, DOT_LINK_SIZE = 0x14, DOT_X = 0xe0, DOT_Y = 0xe4;
 constexpr size_t LINK_DOT = 0x0, LINK_LENGTH = 0x4, LINK_BACK = 0x8, LINK_DIRECTION = 0x10;
 
@@ -166,7 +183,79 @@ void log_once(uint8_t* car, const char* what, uint8_t* dot, int length, int past
                    past, where);
 }
 
+// A car folded at a dead end (BUGS.md F37): both ends counted from the dead-end point D along its
+// one link, the rear 48 - front distance ahead of D (branch two), so the car is drawn whole, with
+// one end at D, while its front faces the track. Train_Reverse swaps the two ends, which turns
+// every other car round, but such a car's two ends lie the same way: reversed, it still faces
+// the track. The car is laid facing D instead, whole where it was drawn: the front at D (on the
+// link from the point next to D, P), the rear 48 behind it - on the same link when it is longer
+// than a car (branch one's formula), else beyond P on the link that goes on from it the
+// straightest (as branch two lays it). False when the car is not so or P has no way on.
+bool folded_at_dead_end(uint8_t* car) {
+    uint8_t* d = at<uint8_t*>(car, E_FRONT + POS_DOT);
+    return d && d == at<uint8_t*>(car, E_REAR + POS_DOT) && at<int>(d, DOT_LINK_COUNT) == 1 &&
+           at<int>(car, E_FRONT + POS_LINK) == 0 && at<int>(car, E_REAR + POS_LINK) == 0 && at<uint8_t*>(link_at(d, 0), LINK_DOT);
+}
+
+bool face_dead_end(uint8_t* car) {
+    uint8_t* vid = at<uint8_t*>(car, O_VID);
+    if (!vid || !at<uint8_t*>(vid, V_WEAPON) || !folded_at_dead_end(car)) return false;
+    const int whole = static_cast<int>(at<float>(at<uint8_t*>(vid, V_WEAPON), W_LENGTH));
+    uint8_t* d = at<uint8_t*>(car, E_FRONT + POS_DOT);
+    uint8_t* l0 = link_at(d, 0);
+    uint8_t* p = at<uint8_t*>(l0, LINK_DOT);
+    const int length = at<int>(l0, LINK_LENGTH);
+    int rear_link = 0;
+    uint8_t* rear_dot = d;
+    int rear_distance = whole;
+    if (length <= whole) {
+        const int k = reinterpret_cast<LinkTowards_t>(RAIL_DOT_LINK_TOWARDS)(p, nullptr, at<uint8_t>(l0, LINK_DIRECTION));
+        if (k < 0 || k >= at<int>(p, DOT_LINK_COUNT) || at<uint8_t*>(link_at(p, k), LINK_DOT) == d) return false;
+        rear_dot = p;
+        rear_link = k;
+        rear_distance = whole - length;
+    }
+    at<uint8_t*>(car, E_FRONT + POS_DOT) = p;
+    at<int>(car, E_FRONT + POS_LINK) = at<int>(l0, LINK_BACK);
+    at<int>(car, E_FRONT + POS_DISTANCE) = length;
+    at<int>(car, E_FRONT + POS_FRACTION) = 0;
+    at<uint8_t*>(car, E_REAR + POS_DOT) = rear_dot;
+    at<int>(car, E_REAR + POS_LINK) = rear_link;
+    at<int>(car, E_REAR + POS_DISTANCE) = rear_distance;
+    at<int>(car, E_REAR + POS_FRACTION) = 0;
+    return true;
+}
+
+void log_turned(uint8_t* car, const char* when) {
+    uint8_t* p = at<uint8_t*>(car, E_FRONT + POS_DOT);
+    uint8_t* d = at<uint8_t*>(link_at(p, at<int>(car, E_FRONT + POS_LINK)), LINK_DOT);
+    patch::log("train fold: car %d at %.0f,%.0f - folded at the dead end %d,%d, %s: laid facing it", nvid_of(car), at<float>(car, O_X),
+               at<float>(car, O_Y), at<int>(d, DOT_X), at<int>(d, DOT_Y), when);
+}
+
+using Reverse_t = void(__fastcall*)(uint8_t* car, void* edx);
+Reverse_t g_reverse = nullptr;
+
+// Train_Reverse, then the new first car, when it is folded at a dead end, laid facing it (it faced the
+// track before, so turned round it faces the dead end). A car folded so with a car in front of it -
+// that car on the track's side - already faces it; Engine_UpdateRear lays it whole (F24).
+void __fastcall Reverse_fixed(uint8_t* car, void* edx) {
+    g_reverse(car, edx);
+    uint8_t* first = car;
+    while (at<uint8_t*>(first, E_PREV)) first = at<uint8_t*>(first, E_PREV);
+    if (face_dead_end(first)) log_turned(first, "turned round with its train");
+}
+
 void __fastcall UpdateRear_fixed(uint8_t* car, void* edx, uint8_t* previous) {
+    // the first car of a train, folded at a dead end and facing the track - the cars behind it:
+    // coupled to it from the track without the train turning it round (Train_HandleContact turns
+    // the touched train only for a touch front to front or rear to rear) - faces into its own train;
+    // it is turned round as Train_Reverse turns a car (its ends and engineFlags bit 0)
+    if (!at<uint8_t*>(car, E_PREV) && at<uint8_t*>(car, E_NEXT) && face_dead_end(car)) {
+        at<uint32_t>(car, E_FLAGS) ^= 1;
+        log_turned(car, "the first car of its train");
+        return;
+    }
     int whole = 0;
     const bool front_at_end = front_at_dead_end(car, previous, whole);
     g_update_rear(car, edx, previous);
@@ -220,7 +309,6 @@ void __fastcall UpdateRear_fixed(uint8_t* car, void* edx, uint8_t* previous) {
 #ifdef TRAIN_FOLD_CHECK
 constexpr uintptr_t TRAIN_MOVE_CARS = 0x40adf0;   // Engine method (front RailPos*, speed, direction)
 constexpr uintptr_t ENGINE_ATTACH = 0x409270;     // Engine method (other): 0 when coupled
-constexpr size_t E_FLAGS = 0xa0, E_NEXT = 0xa8;
 
 using MoveCars_t = void(__fastcall*)(uint8_t* car, void* edx, void* front, float speed, int direction);
 using Attach_t = int(__fastcall*)(uint8_t* car, void* edx, uint8_t* other);
@@ -357,6 +445,14 @@ void install_train_fold() {
     const uint8_t update_rear[] = {0x83, 0xEC, 0x08, 0x53, 0x55, 0x56};   // sub esp,8 / push ebx / ebp / esi
     g_update_rear = reinterpret_cast<UpdateRear_t>(patch::hook(ENGINE_UPDATE_REAR, update_rear, sizeof update_rear,
                                                                 reinterpret_cast<void*>(&UpdateRear_fixed), "Engine_UpdateRear"));
+    // sub esp,0x10 / call Engine_GetFirst - the call is relative: the trampoline's copy is aimed again
+    const uint8_t reverse[] = {0x83, 0xEC, 0x10, 0xE8, 0x38, 0xFC, 0xFF, 0xFF};
+    if (auto* tramp = static_cast<uint8_t*>(patch::hook(TRAIN_REVERSE, reverse, sizeof reverse,
+                                                         reinterpret_cast<void*>(&Reverse_fixed), "Train_Reverse"))) {
+        const int32_t rel = static_cast<int32_t>(ENGINE_GET_FIRST - (reinterpret_cast<uintptr_t>(tramp) + 8));
+        std::memcpy(tramp + 4, &rel, 4);
+        g_reverse = reinterpret_cast<Reverse_t>(tramp);
+    }
 #endif
 #ifdef TRAIN_FOLD_CHECK
     const uint8_t move_cars[] = {0x51, 0x53, 0x55, 0x56, 0x57};   // push ecx / ebx / ebp / esi / edi

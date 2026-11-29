@@ -883,25 +883,14 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       enemy's red and army 1 untinted swaps them, any other map keeps the engine's colours exactly. Maps that swap the
       colours by hand are covered too. Checked in the test rig: on the red copy of POLIGON the player's dots red, the
       selected train glowing red, the enemy's tower under the cursor glowing green; on the default one as before.
-  77. a custom map whose script fails no longer closes the game when it is started from the main menu (issue #26
-      point 5; `custom_maps.cpp`, `script_check.cpp`, `restart.cpp`, `menu.lgc.patch`, editor.md "A script that does
-      not compile"): the custom maps page's start button (and "restart the mission" of the map's Esc menu) loaded the
-      map, whose script the engine's compiler compiles as the level loads and on almost every error ends the game. A
-      custom map played outside the editor now has its script compiled first, as the editor does it; one that does
-      not compile is not loaded - the main menu comes back on the custom maps page and says, under the list, that
-      the map's script does not compile and the compiler's first error (the file, the line, the error). The one
-      error of the running script that ends the game - a pop from an empty stack, e.g. an extern declared with fewer
-      parameters than the engine takes - starts the game again at the main menu (or the editor, for a map played
-      from it), which says the same. A call with its `)` missing, which froze the game (or crashed it) as the
-      level loaded with no error at all, now ends the compile with the engine's own "Missing )" (`BUGS.md` F37), so
-      it is caught the same way - in the editor's check too. A campaign mission's script and the editor's own runs
-      behave as before. Checked in the test rig, d21ad00 against the new build, on copies of POLIGON started from
-      the custom maps page: a `)` missing in an extern's call (old: froze), a script function's call (old: crashed),
-      a function declared nowhere and an `#include` of a missing file (old: closed) - the new build comes back to the
-      page each time with the error; the first map then fixed and played, broken again and restarted from its Esc
-      menu (back to the page), POLIGON and mission 1 played in the same game; the stack error (old: closed; new:
-      the game starts again on the page, then POLIGON and mission 1), and the same map played from the editor (back
-      in the editor, the status line says it); the 20 missions pass.
+  77. a wagon standing at a buffer stop couples the right way round (`train_fold.cpp`, `BUGS.md` F37, engine.md "How the
+      cars follow"): a single car standing at a dead end is laid with both ends counted from the dead end, facing the
+      track, and turning it round (`Train_Reverse`) left it so - coupled to from the track it became the first car of a
+      train it faced into, the cars behind slid onto it and the train drove through itself, the locomotive coming out at
+      the dead end beyond its wagons; pushed, it drove into the pusher. Now such a car is laid facing the dead end, whole
+      where it stood, when it is turned round or leads a train; a car alone that nobody touches stays as it was. Checked
+      in the test rig on a copy of the maintainer's map: before, the wagons 28 px apart and the train turned inside out
+      when sent off; after, the train pulls the wagons away and pushes them back whole; the 20 missions pass.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
