@@ -123,7 +123,9 @@ as the setting; the test file's key `side`, 0 or 1) and `main()`'s block, after 
 side: every unit of `SetArmyGamma`'s list (95 too), the sharers of their pictures 61, 64 and 307 (the engine
 keeps a shared picture's colours since F36; with them the colours hold on a game without that fix too), the
 buildings' flags (175, 770-774), and the state bar's icons (455), whose look is a state - normal in the
-player's red (0xF31F51), the factory's queue yellow as before, the build choice green (0x1FF351). Not
+player's red (0xF31F51), the factory's queue yellow as before, the build choice - the factory's list of what it can build - red as the
+game has it (0xD40539), so the bar and the list are both the player's red (in a test on 2026-11-29 a green list looked
+wrong beside the red bar). Not
 swapped: the path dots (603, 604), whose colour is the order (move green, attack red, couple yellow, ram
 dark) for either side, the civilian robots 72, 73, 77, 78 (the game leaves them untinted for every army,
 so their sharers 74 and 79 are not set either), the health bar (by hp) and the mouse tip. What the exe

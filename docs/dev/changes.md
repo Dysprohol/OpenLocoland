@@ -871,7 +871,7 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       player's side"): the editor's Mission settings has "Player's side: green / red"; red writes `PLAYER_SIDE 1` and
       a call of `SetPlayerSide` after `InitDefault`, which swaps the colours of armies 0 and 1 for every unit, the
       sharers of their pictures and the flags, and lights the state bar's icons red (the factory's queue stays yellow,
-      the build choice turns green). The path dots keep the orders' colours. The player stays army 0. The held level
+      the factory's build list stays the game's red). The path dots keep the orders' colours. The player stays army 0. The held level
       shows the chosen colours. Checked in the test rig: set, saved twice (the two lines once), read back after
       another change, played (the player's units, flags and icons red, the enemy's green), set back to green (the lines
       gone).
