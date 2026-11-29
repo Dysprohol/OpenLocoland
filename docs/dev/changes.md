@@ -885,7 +885,7 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       picture's untinted palette -, so on a map whose player is red the minimap and the selected train stayed green
       (SHEN-KA-DOO). LocoFix reads which colour each army shows from the colours the script gave the locomotive
       (VID 5): with army 0 and another army swapped, each army's minimap dots are those of the colour it shows (the
-      player's a mid grey on the black side, as the pirates' on an editor map, whose black hardly showed), the selected train glows red, gold or
+      player's a dark grey on the black side, as the pirates' on an editor map, whose black hardly showed), the selected train glows red, gold or
       grey (the game's yellow glow stays the hover of a neutral object), an enemy under the cursor
       in the enemy's colour; any other map keeps the engine's colours exactly. Maps that swap the colours by hand
       are covered too. Checked in the test rig on the four sides of a copy of POLIGON; on the default one as before.

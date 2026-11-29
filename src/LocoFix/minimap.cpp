@@ -551,11 +551,10 @@ __declspec(naked) void brighten_call() {
 constexpr uintptr_t OURS_COLOR = 0x4a95e0, ENEMY_COLOR = 0x4a95d4, ENEMY_AIR_COLOR = 0x4a95c8;
 constexpr uintptr_t OTHER_ARMY_COLOR = 0x4a95a0;   // the dots of armies 2 and 3
 constexpr uint32_t OURS_AIR_COLOR = 0xff00ffd2;
-// the pirates' and the black side's dots: a mid grey - black (the original choice) could hardly be seen on the
-// minimap's dark green; this grey reads on it, and in the bright view rectangle (x1.8) a light grey, still darker
-// than the rails' one-pixel lines there
-constexpr uint32_t PIRATES_COLOR = 0xff606060;
-constexpr uint32_t YELLOW_AIR_COLOR = 0xffffff90, BLACK_AIR_COLOR = 0xff909090;
+// the pirates' and the black side's dots: a dark grey close to black (the maintainer's choice) - pure black, the
+// first choice, could hardly be seen on the minimap's dark green; checked in the rig on the bright view rectangle
+constexpr uint32_t PIRATES_COLOR = 0xff303030;
+constexpr uint32_t YELLOW_AIR_COLOR = 0xffffff90, BLACK_AIR_COLOR = 0xff505050;
 constexpr uintptr_t DRAW_OURS_AIR = 0x405a39;   // push ecx / mov ecx,esi / mov eax,esp / mov [eax],0xff00ffd2
 constexpr uintptr_t DRAW_OURS[] = {0x405aa6, 0x405acd};   // mov edx / ecx,[0x4a95e0]
 constexpr uintptr_t DRAW_ENEMY[] = {0x405b88, 0x405baa};  // mov ecx / edx,[0x4a95d4]

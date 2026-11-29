@@ -672,7 +672,7 @@ train 337 px from its post at 2 s, followed it east and came back at 53 s (`fact
 mask 0`); with the default it stayed on its post the whole run (mask 4).
 
 **The pirates for the player** (2026-11-21, the maintainer's decision): on a map with FACTIONS the pirates
-look and handle like an enemy. The minimap draws them a mid grey (`minimap.cpp`; black at first, which hardly showed on the minimap's dark
+look and handle like an enemy. The minimap draws them a dark grey, 0xff303030 (`minimap.cpp`; black at first, which hardly showed on the minimap's dark
 green - changed 2026-11-29; at Minimap_Draw's two loads of
 the colour it gives armies 2 and 3 - yellow - for their trains, buildings and factories; what is drawn stays
 the engine's, so their other armed units are not shown, as for the neutrals). The player's mouse takes them
