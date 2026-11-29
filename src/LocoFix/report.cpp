@@ -26,7 +26,8 @@
 //   edition-report.tsv and summary.txt - the summary as it is now; every text with the user's folder
 //   masked; no game file, no save, no map), asks whether to open GitHub's page for a new issue and then opens
 //   the zip's folder with the zip selected (an Explorer window opened first hid the question); the page's text is filled
-//   with the version, the edition, Windows' build and the card - no name, no path. Nothing is sent by itself: the player attaches the zip.
+//   with the version, the edition, Windows' build and the display adapters - no name, no path. Nothing is sent by itself:
+//   the player attaches the zip.
 // - After a crash (the previous run's LocoFix.log has crash_log.cpp's "not handled - the game ends"
 //   line: locofix.cpp keeps that log as LocoFix-crash.log) the launcher of the next start offers the
 //   same once.
@@ -394,7 +395,7 @@ const char* scale_name(const std::string& v) {
     return v == "2" ? "twice" : v == "3" ? "three times" : v == "1" ? "normal" : v.empty() ? "normal (not chosen)" : "?";
 }
 
-std::string g_card;   // the first adapter's name and driver, for the issue page
+std::string g_card;   // the display adapters' names and drivers, for the issue page
 
 std::vector<std::string> summary_lines(bool at_report) {
     std::vector<std::string> lines;
@@ -439,7 +440,8 @@ std::vector<std::string> summary_lines(bool at_report) {
                                a.driver.empty() ? "?" : a.driver.c_str(), a.memory >> 20, a.screens, a.screens == 1 ? "" : "s"));
     }
     if (left_out) lines.push_back(format("display adapters left out: %d (software, or not for drawing)", left_out));
-    if (!list.empty()) g_card = list[0].name + (list[0].driver.empty() ? "" : " (driver " + list[0].driver + ")");
+    g_card.clear();   // every one: the first listed is not always the one the game draws with
+    for (const Adapter& a : list) g_card += (g_card.empty() ? "" : "; ") + a.name + (a.driver.empty() ? "" : " (driver " + a.driver + ")");
     // dgVoodoo2
     char path[MAX_PATH] = "";
     HMODULE ddraw = GetModuleHandleA("ddraw.dll");
@@ -608,7 +610,7 @@ std::wstring issue_url(const std::string& zip_name) {
         "**What happened** (and what you expected instead):\n\n\n"
         "**How to make it happen again** (the mission or map, the steps):\n\n\n"
         "Please attach the zip from your desktop: %s\n\n"
-        "---\nOpenLocoland: %s\nGame: %s\nWindows: %lu.%lu.%lu\nGraphics card: %s\nGraphics: %s\n",
+        "---\nOpenLocoland: %s\nGame: %s\nWindows: %lu.%lu.%lu\nGraphics cards: %s\nGraphics: %s\n",
         zip_name.c_str(), LOCOFIX_VERSION, code.empty() ? "not recorded" : code.c_str(), os.dwMajorVersion, os.dwMinorVersion,
         os.dwBuildNumber, g_card.empty() ? "?" : g_card.c_str(), api == 1 ? "DirectX 11" : api == 2 ? "DirectX 12" : "Automatic");
     const std::string url = std::string("?title=&body=") + url_encode(body);
