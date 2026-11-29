@@ -101,7 +101,11 @@ const char* const OWN[] = {"CUSTOM_MAP", "MONEY", "START_DAYNIGHT", "RAIN", "NUK
                            "WIN_FILE", "LOOSE_FILE", "BRIEF_LIST", "BRIEF_HEADER", "HISCORES_FILE",
                            "PLAYER_REINFORCEMENT", "LIMIT_ATACKERS", "ARRIVALS", "UNLOCKS", "UNIT_LIMITS", "ORDERS",
                            "PLANS", "CLEVER_ATTACK", "PRICES", "FACTIONS", "PASS_RED_LIGHTS", "NEUTRAL_TRAINS", "FACTIONS_PEACEFUL",
-                           "PUSH_LINES"};
+                           "PUSH_LINES",
+                           // written only when set (the weather, the water's level): not on this list they stayed from the
+                           // map's last save as "the author's own" and the editor wrote them again - twice in the script, the
+                           // old value first (paulevs, Discord 2026-11-27)
+                           "RAIN_TYPE", "WATER_Z"};
 constexpr int POSTS = 10;               // ATA_STAND0 ... ATA_STAND9
 
 // the train types of TrainsTactDeclares.lgc (ATT_<size>_<kind>)
