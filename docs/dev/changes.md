@@ -874,7 +874,7 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       swaps the colours of the player (army 0) and of the army whose colour it takes - the enemy, the neutrals or the
       pirates - for every unit, the sharers of their pictures and the flags, and lights the state bar and the
       factory's build list in the player's colour: red; a bright yellow, so the queue's darker yellow tiles stand out; on the
-      black side a dark grey (dark icons could not be read). The other two armies keep their colours, the path dots
+      black side a dark purple (a grey looked like a car that cannot be built, near-black could not be read). The other two armies keep their colours, the path dots
       the orders' colours; the player stays army 0. The held level shows the chosen colours. Checked in the test
       rig on each of the four sides: set, saved twice (the lines once), the held level, played (units, flags, the
       bar and the factory's list, the minimap, the selected train, an enemy and a neutral under the cursor, the

@@ -814,7 +814,7 @@ Menu → **MISSION SETTINGS** (or the gear in the strip):
   selected train follow, and an own unit under the cursor glows a lighter shade of the player's colour).
   The player's units stay the player's; only the colours change. On the yellow
   side the bar and the list are a bright yellow, so the queue's darker yellow tiles stand out; on the black side the bar
-  and the list are a dark grey and the selected train glows grey, so they can be seen. The path's dots
+  and the list are a dark purple and the selected train glows grey, so they can be seen. The path's dots
   keep their colours, which are the orders (move green, attack red);
 - **Music, played in turn** - a list of files of the game's `music` folder: choose a file in the
   drop-down and **Add** it (after the one chosen in the list, or at the end), **Remove**, **Up** and

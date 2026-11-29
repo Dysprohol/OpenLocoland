@@ -19,8 +19,8 @@
 //    red side the bar and the list are a clear red (0xEF4848: green and blue darkened alike; the first
 //    red, 0xF31F51, made the white and grey icons copper-brown). On the yellow side the bar and the list are a bright yellow (0xE7E750, brighter than the game's 0xF4FA4E),
 //    so they stand apart from the queue's darker yellow tiles. On the black side the bar and the list
-//    are a dark grey (all three colours darkened alike): the pirates' near-black could not be read on
-//    the dark bar, and a light grey would look like the untinted icon of a car that cannot be built;
+//    are a dark purple (0x1E450F; a player's idea): the pirates' near-black could not be read on the
+//    dark bar, and a grey looked like the untinted icon of a car that cannot be built;
 //  - not the path dots (603, 604): their colour is the order - move green, attack red, couple yellow,
 //    ram dark - for either side.
 // The minimap's dots and the glow of the selected train follow by themselves: LocoFix reads the sides
@@ -38,7 +38,7 @@ SetPlayerSide(int side)
 {
   int army_gamma[4]={0,0xe83917,0xf40059,0x2e451f};          // setarmygamma.lgc's: green, red, yellow, dark
   int flag_gamma[4]={0x7e007e,0x007e7e,0x00007e,0x686868};
-  int bar_gamma[4]={0x1FF351,0xEF4848,0xE7E750,0x303030};   // the state bar's normal look of each colour
+  int bar_gamma[4]={0x1FF351,0xEF4848,0xE7E750,0x1E450F};   // the state bar's normal look of each colour
   int i,a,n;
   if( side<1 || side>3 )
     return 0;

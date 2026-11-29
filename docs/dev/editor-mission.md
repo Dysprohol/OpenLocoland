@@ -130,9 +130,9 @@ yellow side the green the neutrals took), the buildings' flags (175, 770-774), a
 can build, since change 77 the bar's colour on every side) in the player's colour - red 0xEF4848 (green and blue darkened alike, so the white and grey icons read red;
 0xF31F51 made them copper-brown), yellow
 0xE7E750 (brighter than the game's queue yellow 0xF4FA4E, so the queue's darker yellow tiles stand apart; the
-maintainer's choice), on the black side a dark grey (0x303030, all three colours darkened alike: the icons are
-white and grey pictures, so a light grey would read as the untinted look of a car that cannot be built, and
-the pirates' near-black would hide them); the factory's queue and an empty slot of the list the game's yellow
+maintainer's choice), on the black side a dark purple (0x1E450F, a player's idea on the Discord: the icons are white and
+grey pictures, so a grey - 0x303030 at first - read as the untinted look of a car that cannot be built, and
+the pirates' near-black would hide them; the pirates' units read dark purple-brown); the factory's queue and an empty slot of the list the game's yellow
 tiles on every side; a car that cannot be built untinted. Not swapped: the path dots (603, 604), whose colour is
 the order (move green, attack red, couple yellow, ram dark) for every side, the civilian robots 72, 73, 77, 78
 (the game leaves them untinted for every army, so their sharers 74 and 79 are not set either), the health

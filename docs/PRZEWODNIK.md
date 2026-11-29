@@ -811,7 +811,7 @@ Menu → **USTAWIENIA MISJI** (albo zębatka na listwie):
   kolor, a ta strona zieleń; pozostałe strony zostają w swoich (minimapa i poświata zaznaczonego
   pociągu też, a własna jednostka pod kursorem świeci jaśniejszym odcieniem koloru gracza). Jednostki
   gracza zostają jego; zmieniają się tylko kolory. Po żółtej stronie pasek i lista są
-  jaskrawożółte, żeby ciemniejsze żółte pola kolejki fabryki się od nich odróżniały; po czarnej pasek i lista są ciemnoszare,
+  jaskrawożółte, żeby ciemniejsze żółte pola kolejki fabryki się od nich odróżniały; po czarnej pasek i lista są ciemnofioletowe,
   a zaznaczony pociąg świeci szaro, żeby było je widać. Kropki ścieżki zostają w swoich kolorach,
   bo to rozkazy (jazda zielone, atak czerwone);
 - **muzyka, grana po kolei** - lista plików z folderu `music` gry: wybierz plik z listy rozwijanej i
