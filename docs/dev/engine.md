@@ -265,7 +265,11 @@ but take a hive prefix too, so `HKEY_CURRENT_USER\...\Run` was within a map's re
 maps are shared. The game's own scripts never call `Exec`, `FCreate`, `Save`, `SaveDemo` or `DelReg` outside
 its key, open files only by paths in `maps\` and use only `SOFTWARE\Gromada\steam\Players`; the editor's
 maps define their files the same way (`HISCORES_FILE "maps\\<map>\\hiscores"`). LocoFix
-(`script_safety.cpp`, through the `Script_CallExtern` hook of `restart.cpp`): `Exec` does nothing; `FOpen`,
+(`script_safety.cpp`, through the `Script_CallExtern` hook of `restart.cpp`): `Exec` starts nothing - but a web
+link: an `http://` or `https://` address and nothing else (no spaces, quotes or control characters) asks the
+player first, as Steam does for a link ("A link from the map", the address, "Open it in your browser?", No the
+default button; `[Editor] LinkTitle` / `LinkAsk` of the language packs), opens it in the default browser on Yes,
+and is not asked for again once turned down, nor while a question is open; `FOpen`,
 `FCreate`, `Save` and `SaveDemo` take only a path inside the game's folder (relative, no colon, no leading slash,
 no `..` part) - `FOpen` / `FCreate` give 0 otherwise, as for a file that cannot be opened; `SetReg` and `DelReg`
 take only a key under `SOFTWARE\Gromada\`. Each refusal is a `script safety:` line in `logs\LocoFix.log`.
@@ -274,8 +278,9 @@ no network. What a map or a mod can still do: files of its own anywhere under th
 values of its own under `SOFTWARE\Gromada\<anything>`. Checked in the test rig on the sandbox with a script
 trying all of it: before, files appeared in `C:\Users\Public`, one level above the game and a map saved there,
 `C:\Windows\win.ini` opened; with the guard none, seven `script safety:` lines, the files inside the map's
-folder written as before; the 20 missions and four players' maps (Capture The Gear, Vulcanic Uprising,
-SHEN-KA-DOO, Guarded Highground) with no refusal.
+folder written as before; the 20 missions, five players' maps (Capture The Gear, Vulcanic Uprising,
+SHEN-KA-DOO, Guarded Highground, paulevs's ProceduralMap) and the menu's settings page with no refusal; a link
+asked once over the game's window (screenshot), turned down, not asked again, `https://x y` refused.
 
 ## Support library
 
