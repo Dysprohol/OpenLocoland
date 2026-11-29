@@ -54,6 +54,7 @@ constexpr char REG_PLAYERS[] = "SOFTWARE\\Gromada\\Locoland\\Players";
 constexpr wchar_t NEW_ISSUE_URL[] = L"https://github.com/Dysprohol/OpenLocoland/issues/new";
 constexpr int ID_REPORT = 1140;
 constexpr UINT WM_REPORT_PLACE = WM_APP + 44;   // posted at WM_INITDIALOG: every row is placed by then
+constexpr UINT_PTR TIMER_OFFER = 0x5C3D;       // the question after a crash, once the launcher shows
 constexpr size_t MAX_FILE_BYTES = 4u << 20;     // a bigger log goes into the zip as its last 4 MB
 
 // ---- the user's folder ----
@@ -796,6 +797,12 @@ INT_PTR CALLBACK launcher_proc(HWND dialog, UINT m, WPARAM w, LPARAM l) {
     }
     if (m == WM_REPORT_PLACE) {
         add_button(dialog);
+        // the dialog shows itself when its queue is first empty, after this message: the question waits for it
+        if (crashed_last_run() && !g_offered) SetTimer(dialog, TIMER_OFFER, 400, nullptr);
+        return TRUE;
+    }
+    if (m == WM_TIMER && w == TIMER_OFFER) {
+        KillTimer(dialog, TIMER_OFFER);
         offer_after_crash(dialog);
         return TRUE;
     }
