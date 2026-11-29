@@ -699,6 +699,8 @@ void make_report(HWND dialog) {
         L"there yourself - nothing is sent by itself.");
     const size_t mark = question.find(L"%1");
     if (mark != std::wstring::npos) question.replace(mark, 2, std::wstring(zip_name.begin(), zip_name.end()));
+    const std::wstring url = issue_url(zip_name);   // no name, no path: it can be in the log
+    patch::log("report: GitHub's page asked about: %ls", url.c_str());
     const bool open = MessageBoxW(dialog, question.c_str(), L"OpenLocoland",
                                   MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2 | MB_SETFOREGROUND) == IDYES;
     show_in_folder(path);
@@ -707,7 +709,7 @@ void make_report(HWND dialog) {
         return;
     }
     const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
-    const INT_PTR opened = reinterpret_cast<INT_PTR>(ShellExecuteW(dialog, L"open", issue_url(zip_name).c_str(), nullptr, nullptr,
+    const INT_PTR opened = reinterpret_cast<INT_PTR>(ShellExecuteW(dialog, L"open", url.c_str(), nullptr, nullptr,
                                                                    SW_SHOWNORMAL));
     if (SUCCEEDED(com)) CoUninitialize();
     patch::log("report: GitHub's new issue page %s", opened > 32 ? "opened in the browser" : "did not open");
