@@ -359,7 +359,11 @@ keep the choice, so the editor comes back silent unless it was playing. A dialog
 sound is fed while one is open, "The menu" above). Only the held level ticks it
 (`music_tick` from the overlay): Run the level loads the map running and its script's
 `PlayMusicFile(music0)` names the level's file, Play the map is a game of its own, and the way back
-stops the run's music as before - then the player names its file again. Checked (Polish, English, the
+stops the run's music as before - then the player names its file again. With the player off, `music_tick` stops
+any music that still plays in the held level ("editor music: ... was playing in the held level"): issue #26
+point 3 heard a lost run's music (Loose, menuend.lgc, `PlayWAV` = `PlayMusicFile` of mus00) go on in the editor;
+in the test rig both ways back - the run ending and the loss screen's CONTINUE, which leaves for the menu - stop it
+already, so the guard is for any other way. Checked (Polish, English, the
 files opened in `LocoFix.log` of test mode): `>` played mus01, `>|` mus02; Ctrl+R opened POLIGON's own
 mus08, Ctrl+R back the player's mus02 again; `||` stopped it; turned on and the game closed, the next
 start of the editor played mus02 at once.

@@ -10348,11 +10348,21 @@ const char* music_playing() {   // the file the sound plays now ("" none)
     return name ? name : "";
 }
 
-// Every frame of the held level: the chosen file playing while the player is on.
+// Every frame of the held level: the chosen file playing while the player is on - and nothing playing while it
+// is off. A lost run's script plays its music (Loose, menuend.lgc: PlayWAV, which is PlayMusicFile, of mus00) as
+// the level ends, and the way back's StopMusic could come before it: the defeat's music went on in the editor
+// (#26 point 3). A held level plays only the player's file, so any other is stopped here.
 void music_tick() {
     music_load();
     auto* sound = *reinterpret_cast<uint8_t**>(G_SOUND_OBJECT);
-    if (!sound || !g_music.on || g_music.file.empty()) return;
+    if (!sound) return;
+    if (!g_music.on || g_music.file.empty()) {
+        if (*music_playing()) {
+            patch::log("editor music: %s was playing in the held level (the run's) - stopped", music_playing());
+            editor_stop_music();
+        }
+        return;
+    }
     std::string want = "music\\" + g_music.file;
     if (_stricmp(music_playing(), want.c_str()) == 0) return;
     char* name = &want[0];
