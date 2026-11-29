@@ -180,6 +180,11 @@ uint16_t rgb565(float r, float g, float b) {
     return static_cast<uint16_t>(((c(r) >> 3) << 11) | ((c(g) >> 2) << 5) | (c(b) >> 3));
 }
 
+// The meadow's seed: one for every map (until 2026-11-29 each new map and each growing of one drew its
+// own from the clock), so the Paint tool's meadow (ground_meadow) is the picture's own to the pixel where
+// a map's meadow was made, and a meadow grown by Map size goes on without a line where the old one ends.
+constexpr uint32_t MEADOW_SEED = 0x4c6f636fu;
+
 // A meadow: grass of two greens in big soft patches, drier patches and a fine grain.
 uint16_t meadow(int x, int y, uint32_t seed) {
     const float patch = noise(x, y, 160, seed) * 0.6f + noise(x, y, 48, seed + 1) * 0.3f + noise(x, y, 12, seed + 2) * 0.1f;
@@ -700,6 +705,8 @@ bool grows(int w, int h, int ow, int oh) { return w > ow || h > oh; }
 
 }  // namespace
 
+uint16_t ground_meadow(int x, int y) { return meadow(x, y, MEADOW_SEED); }
+
 // The area's band of w x h: 0 up to LARGE, 1 up to LIMIT, 2 over it. The test build's
 // LOCOFIX_NO_BOUND=1 lifts the bound (2 is never given) for the tests that make bigger maps.
 int map_area_band(int w, int h) {
@@ -963,7 +970,7 @@ std::string make_map(const std::string& name, bool generated, const Terrain& ter
     try {
         if (generated) {
             memory_test_point("new");
-            const uint32_t seed = GetTickCount();
+            const uint32_t seed = MEADOW_SEED;
             const bool textured = sample && sample->size() == 128 * 128;
             written = write_ground(
                 image, w, h,
@@ -1100,7 +1107,7 @@ bool resize_map_file(const std::string& map, int w, int h, std::string& error) {
         const size_t dot = map.find_last_of('.');
         image = map.substr(0, dot) + ".vid";
         image_temp = image + ".saving";
-        const uint32_t seed = GetTickCount();
+        const uint32_t seed = MEADOW_SEED;
         int ox, oy;
         picture_corner(gx, gy, old.width, old.height, ox, oy);
         const bool written = write_ground(
@@ -1499,7 +1506,7 @@ INT_PTR CALLBACK new_map_proc(HWND dialog, UINT m, WPARAM w, LPARAM l) {
         SetDlgItemTextW(dialog, IDC_NAME, L"mymap");
         const std::vector<GroundTexture>& textures = ground_textures();
         for (size_t k = 0; k < textures.size(); ++k)
-            if (textures[k].available && !textures[k].own)   // the player's own pictures are for the Paint tool
+            if (textures[k].available && !textures[k].own && !textures[k].meadow)   // own pictures: the Paint tool's; the meadow is below
                 add_ground(dialog,
                            ui_wide(ui_printf(ui_format("NewEmpty", "an empty map: %s"), ui_text(textures[k].key.c_str(), textures[k].english.c_str()))),
                            EMPTY + static_cast<int>(k));

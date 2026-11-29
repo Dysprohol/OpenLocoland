@@ -13,7 +13,8 @@
 //
 // The textures come from the player's own campaign grounds (game folder: editor\textures.tsv names
 // a 128 x 128 patch of a maps\lNN\lNN.vid for each, laid mirrored so it tiles without seams); nothing
-// of the pictures is in the repository; after them come the player's own pictures of the folder
+// of the pictures is in the repository; then File > New's meadow, drawn at each pixel as a new map's
+// ground is (ground_meadow); after them come the player's own pictures of the folder
 // mods\textures (read_own_textures). A painted pixel is the texture's colour, so the map's own image
 // carries it and needs neither the campaign grounds nor the pictures on another computer. A stroke
 // keeps the rectangle it changed before and after (PaintPatch, one step of the history). A map made on a campaign terrain keeps pointing at the
@@ -391,6 +392,25 @@ void read_textures() {
             t.info.available = t.sampled = true;
         }
     }
+    // File > New's meadow after them (ground_meadow: drawn at each pixel, no sample, no repeat), so
+    // painting it beside a new map's ground leaves no seam; the swatch its mean over a 2048 x 1536 map
+    {
+        Texture t;
+        t.info.key = "TexMeadow";
+        t.info.english = "Meadow";
+        t.info.meadow = true;
+        uint32_t r = 0, g = 0, bl = 0, n = 0;
+        for (int y = 0; y < 1536; y += 4)
+            for (int x = 0; x < 2048; x += 4, ++n) {
+                const uint16_t c = ground_meadow(x, y);
+                r += c >> 11;
+                g += (c >> 5) & 63;
+                bl += c & 31;
+            }
+        t.info.mean = static_cast<uint16_t>(((r / n) << 11) | ((g / n) << 5) | (bl / n));
+        t.info.available = t.sampled = true;
+        g_textures.push_back(t);
+    }
     const size_t game = g_textures.size();
     read_own_textures();
     for (const Texture& t : g_textures) g_texture_infos.push_back(t.info);
@@ -424,7 +444,10 @@ size_t texel(const Texture& t, int x, int y, TextureLay lay) {
     return static_cast<size_t>(sy) * t.w + sx;
 }
 
-uint16_t sample(const Texture& t, int x, int y, TextureLay lay) { return t.patch[texel(t, x, y, lay)]; }
+// The texture's colour at a picture's pixel; the meadow's is drawn there, whatever the laying.
+uint16_t sample(const Texture& t, int x, int y, TextureLay lay) {
+    return t.info.meadow ? ground_meadow(x, y) : t.patch[texel(t, x, y, lay)];
+}
 uint16_t sample(const Texture& t, int x, int y) { return sample(t, x, y, t.lay); }
 
 // The texture's alpha at a picture's pixel, 255 for an opaque one.
@@ -1003,7 +1026,7 @@ TextureLay ground_texture_lay(int texture) {
 
 void ground_set_texture_lay(int texture, TextureLay lay) {
     read_textures();
-    if (texture < 0 || texture >= static_cast<int>(g_textures.size())) return;
+    if (texture < 0 || texture >= static_cast<int>(g_textures.size()) || g_textures[texture].info.meadow) return;
     lay.turn &= 3;
     g_textures[texture].lay = lay;
 }
@@ -1011,7 +1034,7 @@ void ground_set_texture_lay(int texture, TextureLay lay) {
 bool ground_texture_sample(int texture, std::vector<uint16_t>& patch) {
     read_textures();
     if (texture < 0 || texture >= static_cast<int>(g_textures.size()) || !g_textures[texture].sampled ||
-        g_textures[texture].info.own)
+        g_textures[texture].info.own || g_textures[texture].info.meadow)
         return false;
     patch = g_textures[texture].patch;
     return true;
@@ -1070,7 +1093,8 @@ int ground_texture_at(float x, float y) {
     int best = -1, best_count = 12;   // of 25
     for (size_t k = 0; k < g_textures.size(); ++k) {
         if (!g_textures[k].sampled) continue;
-        for (int way = 0; way < 8; ++way) {   // laid in any of the eight ways (ground_texture_lay): four turns, two layings
+        const int ways = g_textures[k].info.meadow ? 1 : 8;   // the meadow is laid one way: drawn where it lies
+        for (int way = 0; way < ways; ++way) {   // laid in any of the eight ways (ground_texture_lay): four turns, two layings
             TextureLay lay;
             lay.turn = way & 3;
             lay.mirrored = way < 4;

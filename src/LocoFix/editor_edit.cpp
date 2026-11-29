@@ -11080,6 +11080,7 @@ void texture_lay_message() {
 }
 
 void turn_texture(int steps) {
+    if (ground_textures()[g_texture].meadow) return;   // not turned (R / E turn nothing else either)
     TextureLay lay = ground_texture_lay(g_texture);
     lay.turn = (lay.turn + steps % 4 + 4) & 3;
     ground_set_texture_lay(g_texture, lay);
@@ -11087,7 +11088,7 @@ void turn_texture(int steps) {
 }
 
 std::vector<OptionGroup> texture_lay_groups() {
-    if (!texture_turning()) return {};
+    if (!texture_turning() || ground_textures()[g_texture].meadow) return {};   // the meadow: drawn where it lies
     const TextureLay lay = ground_texture_lay(g_texture);
     static const char* const DEGREES[] = {"0", "90", "180", "270"};
     OptionGroup turn{option_label({"OptTurn", "TURN:"})};

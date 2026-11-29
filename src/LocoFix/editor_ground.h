@@ -32,7 +32,12 @@ struct GroundTexture {
     uint16_t mean = 0;   // its average colour (R5G6B5), for the swatch
     bool available = false;
     bool own = false;    // a picture of the game folder's mods\textures\ (after the game's)
+    bool meadow = false; // the meadow of File > New, drawn at each pixel (ground_meadow), not a sample
 };
+
+// File > New's meadow (editor_newmap.cpp) at a pixel of a map's picture: value noise with the one seed of
+// every map, so the Paint tool's meadow is a new map's ground to the pixel.
+uint16_t ground_meadow(int x, int y);
 
 // Makes the held level's ground paintable: its picture read from the image of the map file `map`,
 // drawn centred on the ground object at (x, y) with the live image `vid`. False (with the reason
@@ -58,7 +63,7 @@ void ground_keep();
 bool ground_kept();
 void ground_take_kept();
 // The textures, read at the first use: the game's (game folder's editor\textures.tsv, sampled from the
-// campaign grounds), then the player's own pictures of mods\textures\ by name (PNG, BMP, JPEG, 8 to 1024
+// campaign grounds, and File > New's meadow after them), then the player's own pictures of mods\textures\ by name (PNG, BMP, JPEG, 8 to 1024
 // px a side, at their own size, laid as ground_texture_lay says; a PNG's transparent pixels paint nothing,
 // half transparent ones blend by their alpha).
 const std::vector<GroundTexture>& ground_textures();
@@ -70,15 +75,16 @@ int ground_own_skipped();
 // flipped, so a picture that does not tile meets itself without a seam), anchored to the map's picture.
 // Each texture keeps its own while the game runs (never saved in the map, which keeps only the painted
 // pixels): a game texture starts at 0 and mirrored, as the game's are laid, an own picture at 0 and side
-// by side. The Water tool's bed and File > New's grounds always lay a texture its starting way.
+// by side. The Water tool's bed and File > New's grounds always lay a texture its starting way. The meadow
+// is drawn where it lies, neither turned nor repeated (its setting stays 0 and mirrored).
 struct TextureLay {
     int turn = 0;
     bool mirrored = true;
 };
 TextureLay ground_texture_lay(int texture);
 void ground_set_texture_lay(int texture, TextureLay lay);
-// A texture's 128 x 128 sample (laid mirrored it tiles without seams); false when it is not available
-// or is one of the player's own (their sizes vary).
+// A texture's 128 x 128 sample (laid mirrored it tiles without seams); false when it is not available,
+// is one of the player's own (their sizes vary) or the meadow (drawn, no sample).
 bool ground_texture_sample(int texture, std::vector<uint16_t>& patch);
 
 // A stroke: begin, any number of steps, end (the patch for the history, null when nothing changed).
