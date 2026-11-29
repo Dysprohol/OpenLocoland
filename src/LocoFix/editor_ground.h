@@ -194,15 +194,26 @@ int ground_depth_check(const short* grid, int gw, int gh, int cx0, int cy0, int 
 // uncovered kept the height texels of the ground that had hidden it, so a map saved then has places
 // where its picture's depth is levels above the ground the picture shows there, and rails and objects
 // on that ground are drawn behind it. The GRID's ground (gw x gh) walked as the relief walks it over
-// the whole picture - the one in memory, else `image` read (centred on x, y) - where `skip` (the
-// ground's point) does not say to leave it: `seen` pixels, `agree` within 2 levels of the ground they
-// show, `above` more than 2 levels over it. With `fix` (the picture in memory only) those get the ground's own
-// height texel, the change noted for the stroke and the frame.
+// the whole picture - the one in memory, else `image` read (centred on x, y): `seen` pixels, `agree`
+// within 2 levels of the ground they show, `above` more than 2 levels over it. Decided by place, not
+// for the whole map: a 128 px square of the picture whose pixels agree with their ground at 95 % or
+// more (the editor's relief made it) gets its pixels over the ground put down to it (`squares`,
+// `in_squares` px), one that agrees less (a picture's own relief, made by other means) is left as it
+// is (`left` px in `left_squares`) - except under a rail: within a rail's footprint (`rails`: each a
+// line of its two ends and middle at the line's level) a pixel more than half a level over the ground
+// goes down to it (`under_rails` px; `rails_over` rails were hidden by it, more than about 4 levels over their line), a rail is never meant to be under the
+// ground. Never below the surface of a liquid whose tile covers that point (`liquid`: the highest
+// level over a screen point of the map, -1 none): such a pixel goes down to a level over it at most.
+// With `fix` (the picture in memory only) the pixels change, noted for the stroke and the frame.
+struct DepthRail {
+    float x[3], y[3], level[3];   // end 0, the middle, end 1 and the line's level there
+};
 struct DepthRepair {
     int seen = 0, agree = 0, above = 0;
+    int squares = 0, in_squares = 0, left_squares = 0, left = 0, rails_over = 0, under_rails = 0, by_liquid = 0;
 };
 DepthRepair ground_depth_repair(const std::string& image, float x, float y, const short* grid, int gw, int gh,
-                                const std::function<bool(float, float)>& skip, bool fix);
+                                const std::vector<DepthRail>& rails, const std::function<int(float, float)>& liquid, bool fix);
 // Saving (editor.cpp save_map): whether the picture was painted and has to be written with the map;
 // the image file it is written as for the map file `map` (a game path) - <map's folder>\<name>.vid,
 // never a campaign ground's name; ground_write writes the picture into `file` a tile at a time (the

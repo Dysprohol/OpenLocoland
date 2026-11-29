@@ -1739,7 +1739,7 @@ int ground_depth_check(const short* grid, int gw, int gh, int cx0, int cy0, int 
 
 // The depth an older version's relief left standing over the ground (editor_ground.h).
 DepthRepair ground_depth_repair(const std::string& image, float x, float y, const short* grid, int gw, int gh,
-                                const std::function<bool(float, float)>& skip, bool fix) {
+                                const std::vector<DepthRail>& rails, const std::function<int(float, float)>& liquid, bool fix) {
     DepthRepair d;
     if (!grid) return d;
     const Grid t{grid, gw, gh};
@@ -1755,17 +1755,83 @@ DepthRepair ground_depth_repair(const std::string& image, float x, float y, cons
         left = x - w / 2.0f;
         top = y - h / 2.0f;
     }
+    // the rails' footprints: within 15 px of each rail's line as the screen shows it, 7 px up (its
+    // sleepers) - one bit a pixel
+    std::vector<bool> foot(static_cast<size_t>(w) * h, false);
+    constexpr float R = 15;
+    for (const DepthRail& r : rails)
+        for (int k = 0; k <= 64; ++k) {
+            const int seg = k < 32 ? 0 : 1;
+            const float f = (k - 32 * seg) / 32.0f;
+            const float sx = r.x[seg] + (r.x[seg + 1] - r.x[seg]) * f, sy = r.y[seg] + (r.y[seg + 1] - r.y[seg]) * f;
+            const float lv = r.level[seg] + (r.level[seg + 1] - r.level[seg]) * f;
+            const float cx = sx - left, cy = sy - lv - 7 - top;
+            for (int py = static_cast<int>(std::floor(cy - R)); py <= static_cast<int>(std::ceil(cy + R)); ++py)
+                for (int px = static_cast<int>(std::floor(cx - R)); px <= static_cast<int>(std::ceil(cx + R)); ++px)
+                    if (px >= 0 && py >= 0 && px < w && py < h && (px + 0.5f - cx) * (px + 0.5f - cx) + (py + 0.5f - cy) * (py + 0.5f - cy) <= R * R)
+                        foot[static_cast<size_t>(py) * w + px] = true;
+        }
+    // the 128 px squares of the picture: how well each agrees with its ground
+    const int sw = (w + 127) / 128, sh = (h + 127) / 128;
+    std::vector<int> seen(static_cast<size_t>(sw) * sh, 0), agree(seen.size(), 0), above(seen.size(), 0);
+    each_seen(t, 0, gw * 8, w, h, left, top, [&](int px, int py, int, int, float, float z) {
+        const size_t q = static_cast<size_t>(py / 128) * sw + px / 128;
+        const float over = ((*hs)[static_cast<size_t>(py) * w + px] - (1026 + 8 * z)) / 8;
+        ++seen[q];
+        if (std::fabs(over) <= DEPTH_AGREE) ++agree[q];
+        if (over > DEPTH_AGREE) ++above[q];
+    });
+    std::vector<uint8_t> good(seen.size(), 0);
+    for (size_t q = 0; q < seen.size(); ++q) {
+        d.seen += seen[q];
+        d.agree += agree[q];
+        d.above += above[q];
+        good[q] = seen[q] && agree[q] >= seen[q] * 0.95;
+        if (!above[q]) continue;
+        if (good[q]) ++d.squares;
+        else ++d.left_squares;
+    }
+    std::vector<bool> rail_hit(rails.size(), false);
+    // the rails the picture hid, before: the engine draws a rail at one depth, and it goes behind ground whose
+    // picture stands more than about 4 levels over its line (measured in the test rig, SHEN-KA-DOO)
+    for (size_t n = 0; n < rails.size(); ++n) {
+        const DepthRail& r = rails[n];
+        for (int k = 0; k <= 8 && !rail_hit[n]; ++k) {
+            const int seg = k < 4 ? 0 : 1;
+            const float f = (k - 4 * seg) / 4.0f;
+            const float sx = r.x[seg] + (r.x[seg + 1] - r.x[seg]) * f, sy = r.y[seg] + (r.y[seg + 1] - r.y[seg]) * f;
+            const float lv = r.level[seg] + (r.level[seg + 1] - r.level[seg]) * f;
+            for (int dy = -10; dy <= -4 && !rail_hit[n]; dy += 3) {
+                const int px = static_cast<int>(std::floor(sx - left)), py = static_cast<int>(std::floor(sy - lv + dy - top));
+                if (px >= 0 && py >= 0 && px < w && py < h && ((*hs)[static_cast<size_t>(py) * w + px] - 1026) / 8.0f - lv > 3.5f)
+                    rail_hit[n] = true;
+            }
+        }
+        if (rail_hit[n]) ++d.rails_over;
+    }
     int px0 = w, py0 = h, px1 = -1, py1 = -1;
-    each_seen(t, 0, gw * 8, w, h, left, top, [&](int px, int py, int gx, int, float gy, float z) {
-        if (skip(static_cast<float>(gx), gy)) return;
-        ++d.seen;
-        const size_t i = static_cast<size_t>(py) * w + px;
+    each_seen(t, 0, gw * 8, w, h, left, top, [&](int px, int py, int gx, int r, float, float z) {
+        const size_t i = static_cast<size_t>(py) * w + px, q = static_cast<size_t>(py / 128) * sw + px / 128;
         const float level = 1026 + 8 * z, over = ((*hs)[i] - level) / 8;
-        if (std::fabs(over) <= DEPTH_AGREE) ++d.agree;
-        if (over <= DEPTH_AGREE) return;
-        ++d.above;
+        const bool rail = foot[i] && over > 0.5f;
+        if (over <= DEPTH_AGREE && !rail) return;
+        if (!good[q] && !rail) {
+            ++d.left;
+            return;
+        }
+        // a liquid over this point: the pixel stays over its surface (the liquid shows where the picture
+        // is below it)
+        float to = level;
+        const int l = liquid ? liquid(static_cast<float>(gx), static_cast<float>(r)) : -1;
+        if (l >= 0 && to < 1026 + 8 * (l + 1)) {
+            to = static_cast<float>(1026 + 8 * (l + 1));
+            ++d.by_liquid;
+            if ((*hs)[i] <= to) return;
+        }
+        if (rail) ++d.under_rails;
+        else ++d.in_squares;
         if (!fix) return;
-        g_heights[i] = static_cast<uint16_t>(std::lround(level));
+        g_heights[i] = static_cast<uint16_t>(std::lround(std::floor(to)));
         px0 = (std::min)(px0, px);
         py0 = (std::min)(py0, py);
         px1 = (std::max)(px1, px);

@@ -14661,11 +14661,13 @@ void edit_assign_orders() {
 // editor.cpp, a map loaded (not the way back from Run the level): the depth an older version's relief
 // left standing over the ground (ground_depth_repair) put down to the ground seen there, its colours
 // untouched - rails and objects there were drawn behind grass that looks flat. One step of the
-// history (Ctrl+Z puts it back), said in the status line, saved with the map. Only a picture of the
-// map's own whose depth agrees with its ground almost everywhere (the editor's relief made it: a
-// campaign's picture and one made by other means differ widely, and are left as they are), and not
-// over water or within a square of it (the Water tool lowers the picture where it paints, not as the
-// ground lowered there shows).
+// history (Ctrl+Z puts it back), said in the status line, saved with the map. Decided by place: the
+// 128 px squares of a picture of the map's own whose depth agrees with its ground almost everywhere
+// (the editor's relief made them), and under every rail in any square - until 2026-11-29 a picture
+// that agreed below 95 % as a whole (a corner of its own relief made by other means) was left as it was
+// everywhere, and every square with water or beside it was skipped, so a map like SHEN-KA-DOO kept a
+// track buried in a band of ground beside its lake. Water is asked a pixel at a time: no pixel goes
+// below the surface of a liquid whose tile covers it.
 void edit_repair_depth() {
     const char* map = at<const char*>(world(), W_LEVEL_FILE);
     if (!map || !grid()) return;
@@ -14677,33 +14679,36 @@ void edit_repair_depth() {
         if (!ground && nvid_of(o) == VID_GROUND) ground = o;
     });
     if (!ground) return;
-    // the 128 px squares with water or beside it (every pixel of the picture asks)
-    const int sw = grid_width() / 16 + 1, sh = grid_height() / 16 + 1;
-    std::vector<uint8_t> near_water(static_cast<size_t>(sw) * sh, 0);
-    for (const auto& s : water_squares().kinds)
-        for (int dj = -1; dj <= 1; ++dj)
-            for (int di = -1; di <= 1; ++di) {
-                const int i = s.first.first + di, j = s.first.second + dj;
-                if (i >= 0 && i < sw && j >= 0 && j < sh) near_water[static_cast<size_t>(j) * sw + i] = 1;
+    // the liquids' tiles: the highest level over a screen point whose tile covers it
+    const WaterSquares m = water_squares();
+    const auto liquid = [&](float sx, float sy) {
+        int top = -1;
+        for (const auto& s : m.kinds)
+            for (int n : s.second) {
+                const int l = m.level(n);
+                if (l > top && s.first == tile_square(sx, sy, l)) top = l;
             }
-    const auto skip = [&](float x, float y) {
-        const int i = static_cast<int>(std::floor(x / 128)), j = static_cast<int>(std::floor(y / 128));
-        return i >= 0 && i < sw && j >= 0 && j < sh && near_water[static_cast<size_t>(j) * sw + i] != 0;
+        return top;
     };
+    std::vector<DepthRail> rails;
+    for (const RailObject& o : map_rails()) {
+        const rail::Point a = rail::end_of(o.rail, 0), b = rail::end_of(o.rail, 1);
+        rails.push_back({{static_cast<float>(a.x), static_cast<float>(o.rail.x), static_cast<float>(b.x)},
+                         {static_cast<float>(a.y), static_cast<float>(o.rail.y), static_cast<float>(b.y)},
+                         {o.rail.z0 - 6.0f, (o.rail.z0 + o.rail.z1) / 2.0f - 6, o.rail.z1 - 6.0f}});
+    }
     const float gx = at<float>(ground, O_X), gy = at<float>(ground, O_Y);
     const double began = ground_clock();
-    const DepthRepair d = ground_depth_repair(image, gx, gy, grid(), grid_width(), grid_height(), skip, false);
-    patch::log("edit: the ground's depth against its ground: %d px seen, %d agree, %d above it (%.0f ms)", d.seen, d.agree, d.above,
-               ground_clock() - began);
-    if (!d.above) return;
-    if (d.agree < d.seen * 0.95) {
-        patch::log("edit: the ground's depth stands over its ground at %d px - left as it is: the picture agrees with its ground at %d of "
-                   "%d px only (not the editor's relief)", d.above, d.agree, d.seen);
-        return;
-    }
+    const DepthRepair d = ground_depth_repair(image, gx, gy, grid(), grid_width(), grid_height(), rails, liquid, false);
+    patch::log("edit: the ground's depth against its ground: %d px seen, %d agree, %d above it; to put down: %d px in %d squares that "
+               "agree with their ground, %d px under rails (%d of %d rails hidden by it), %d px kept over a "
+               "liquid; left: %d px in %d squares that do not agree (%.0f ms)",
+               d.seen, d.agree, d.above, d.in_squares, d.squares, d.under_rails, d.rails_over, static_cast<int>(rails.size()),
+               d.by_liquid, d.left, d.left_squares, ground_clock() - began);
+    if (!d.in_squares && !d.under_rails) return;
     if (!ground_paintable(true)) return;
     ground_stroke_begin();
-    ground_depth_repair(image, gx, gy, grid(), grid_width(), grid_height(), skip, true);
+    ground_depth_repair(image, gx, gy, grid(), grid_width(), grid_height(), rails, liquid, true);
     if (std::shared_ptr<PaintPatch> p = ground_stroke_end()) {
         Operation op{{"OpDepthRepaired", "the ground's depth repaired"}, {}, {}, false, {}, {}};
         op.paint = p;
@@ -14714,7 +14719,7 @@ void edit_repair_depth() {
     MESSAGE("MsgDepthRepaired",
             "the ground's depth put down to the ground at %d px, where an older version's levelling left it over rails and objects "
             "(Ctrl+Z puts it back; saved with the map)",
-            d.above);
+            d.in_squares + d.under_rails);
 }
 
 // After the mission's settings changed (its dialog, a test file): the held level in the colours of the

@@ -117,7 +117,27 @@ and the tester's "how do I change an object's height" had no answer either. Now:
   plateau with a line laid down into it, smoothed and levelled around - 68 and 1837 (up to 33 levels),
   now 0; undo and redo gave each picture back as it was (the same numbers), the map saved and run
   (Run the level) shows the same ground. A picture saved with such heights keeps them in its `.vid`:
-  a new stroke there draws from it. What still hides rails is the ground the GRID itself puts in
+  a new stroke there draws from it. When such a map is loaded the editor puts that depth down to the
+  ground seen there (`edit_repair_depth`, `ground_depth_repair`: one step of the history, said in the
+  status line, saved with the map; never for a campaign's `lNN.vid`, so the missions are left as they
+  are), decided by place since 2026-11-29: a 128 px square of the picture whose depth agrees with its
+  ground at 95 % or more (the editor's relief made it) gets its pixels more than 2 levels over the
+  ground put down, a square that agrees less (a picture's own relief, made by other means) is left -
+  and under every rail, in any square, a pixel more than half a level over the ground goes down to it
+  (the rail's footprint: 15 px round its line from end to middle to end, 7 px up where its sleepers
+  show). A pixel never goes below the surface of a liquid whose tile covers it (it stops a level over
+  it). Before, the whole map was repaired only when all of it agreed at 95 %, and every square with
+  water or beside it was skipped: SHEN-KA-DOO (a corner of its own relief round the tower, its lake
+  beside the tracks) kept a track buried in a band of ground (it agrees at 87 %). The engine draws a
+  rail at one depth, and it goes behind ground whose picture stands more than about 4 levels over the
+  rail's line (z + 8; measured in the test rig with the depth under one track set 1, 2, 3, 4, 6, 8 and
+  12 levels over the line - visible to 3, half gone at 4, gone from there), which the log counts
+  ("22 of 608 rails hidden by it"). Checked in the test rig, the build before and after: SHEN-KA-DOO
+  as the maintainer had it (fixed5) - before nothing, now 5760 px in 45 squares and 83,579 px under
+  rails put down, 59 px held over the lake, 632,944 px left in 111 squares that do not agree; the
+  test step Y over its left track 0 of 1887 samples over the rails' line (before: the picture not
+  read); his 16 maps loaded one after another - repairs from 0 to 13,178 px, under at most 8 rails
+  of a map; the 20 missions loaded in the editor - nothing repaired. What still hides rails is the ground the GRID itself puts in
   front of them: the cells of the track's ring keep their height under TRACK: NOT COVERED, so a line
   laid through a hill and the hill flattened afterwards leaves the ring's ridges, about half the hill's
   height, along the line, and the front one hides the rails behind it. The colours of the ground a
