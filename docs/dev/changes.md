@@ -867,22 +867,28 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       painted by the sharer that was given that army's colours last, as the picture looked before the change. Checked
       in the test rig (a copy of POLIGON with both armies' paratroopers and miners and a `SetGamma` at 8 s): before,
       the enemy's paratroopers red, after, grey; with the fix red after it too; the 20 missions pass.
-  75. a mission can give the player the red side (`armyside.lgc`, `editor_mission.cpp`, editor-mission.md "The
-      player's side"): the editor's Mission settings has "Player's side: green / red"; red writes `PLAYER_SIDE 1` and
-      a call of `SetPlayerSide` after `InitDefault`, which swaps the colours of armies 0 and 1 for every unit, the
-      sharers of their pictures and the flags, and lights the state bar's icons red (the factory's queue stays yellow,
-      the factory's build list stays the game's red). The path dots keep the orders' colours. The player stays army 0. The held level
-      shows the chosen colours. Checked in the test rig: set, saved twice (the two lines once), read back after
-      another change, played (the player's units, flags and icons red, the enemy's green), set back to green (the lines
-      gone).
+  75. a mission can give the player the colour of another side (`armyside.lgc`, `editor_mission.cpp`,
+      editor-mission.md "The player's side"): the editor's Mission settings has "Player's side: green / red / yellow /
+      black"; another than green writes `PLAYER_SIDE` 1-3 and a call of `SetPlayerSide` after `InitDefault` (between
+      `#ifdef SIDE_COLOURS` and `#endif`, so OpenLocoland 0.2.13 and older run such a map in the game's colours), which
+      swaps the colours of the player (army 0) and of the army whose colour it takes - the enemy, the neutrals or the
+      pirates - for every unit, the sharers of their pictures and the flags, and lights the state bar and the
+      factory's build list in the player's colour: red; yellow, with the factory's queue green to stand out; on the
+      black side a dark grey (dark icons could not be read). The other two armies keep their colours, the path dots
+      the orders' colours; the player stays army 0. The held level shows the chosen colours. Checked in the test
+      rig on each of the four sides: set, saved twice (the lines once), the held level, played (units, flags, the
+      bar and the factory's list, the minimap, the selected train, an enemy and a neutral under the cursor, the
+      light changed), switched between the sides and saved several times (the lines once, none for green).
   76. the minimap and the highlight of the selected follow the sides' colours (`minimap.cpp`, `army_colours.cpp`):
       their colours are fixed in the exe - the minimap's dots of armies 0 and 1, the green glow of the player's
       selected train (CNST 20) and the red of an enemy under the cursor (CNST 21), the glowing object drawn on its
       picture's untinted palette -, so on a map whose player is red the minimap and the selected train stayed green
-      (SHEN-KA-DOO). LocoFix reads the sides from the colours the script gave the locomotive (VID 5): army 0 the
-      enemy's red and army 1 untinted swaps them, any other map keeps the engine's colours exactly. Maps that swap the
-      colours by hand are covered too. Checked in the test rig: on the red copy of POLIGON the player's dots red, the
-      selected train glowing red, the enemy's tower under the cursor glowing green; on the default one as before.
+      (SHEN-KA-DOO). LocoFix reads which colour each army shows from the colours the script gave the locomotive
+      (VID 5): with army 0 and another army swapped, each army's minimap dots are those of the colour it shows (the
+      player's black on the black side, as the pirates' on an editor map), the selected train glows red, gold or
+      silver (the game's yellow glow is the hover of an own or neutral object and stays), an enemy under the cursor
+      in the enemy's colour; any other map keeps the engine's colours exactly. Maps that swap the colours by hand
+      are covered too. Checked in the test rig on the four sides of a copy of POLIGON; on the default one as before.
   77. the factory's build list in the player's colour (`game/maps/script/setarmygamma.lgc.patch`): the icons of
       what a factory can build had the look of the state bar's icons number 3, red (0xD40539), beside the bar's
       green - in every mission. `menu_gamma[3]` is now the bar's own green (0x1FF351); the factory's queue and an

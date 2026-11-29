@@ -87,7 +87,8 @@ bool zoom_view_world_view(float& w, float& h);   // zoom_view.cpp: the world's v
 bool zoom_view_defer_brighten(float l, float t, float r, float b, uint32_t color);
 double zoom_view_room();
 bool factions_pirates();   // factions.cpp
-bool army_sides_swapped();   // army_colours.cpp
+int player_side();         // army_colours.cpp
+int army_shows(int army);  // army_colours.cpp
 
 namespace {
 
@@ -536,14 +537,22 @@ __declspec(naked) void brighten_call() {
 //
 // Minimap_Draw colours the dots of armies 0 and 1 with fixed colours of the exe: ours 0x4a95e0 (trains,
 // armed units, buildings, factories; planes and balloons the constant 0xff00ffd2 at 0x405a3e), the
-// enemy's 0x4a95d4 (its planes and balloons 0x4a95c8). A map that swaps the two sides' colours (the
-// editor's "Player's side: red", armyside.lgc; SHEN-KA-DOO by hand) showed its red player green on the
-// minimap. The six loads read ours instead (side_colours, set before each draw): the engine's values,
-// swapped when the script gave army 0 the enemy's red and army 1 the game's green (army_sides_swapped,
-// from the locomotive's gammas) - any other map gets the engine's colours exactly. The same globals'
-// other readers (the debug drawings of Engine_DrawDebug, RailMap_DrawDebug ...) stay the engine's.
+// enemy's 0x4a95d4 (its planes and balloons 0x4a95c8); armies 2 and 3 only their trains, buildings and
+// factories, 0x4a95a0 (yellow; the pirates black on an editor map, below). A map that gives the player
+// another side's colour (the editor's "Player's side", armyside.lgc; SHEN-KA-DOO's red by hand) showed
+// its player green on the minimap. The six loads of armies 0 and 1 read ours instead (side_colours, set
+// before each draw), and the two of armies 2 and 3 are a call (other_army_color): each army's dot is the
+// one of the colour it shows (army_shows, from the locomotive's gammas) - the player's on the yellow side
+// the neutrals' yellow and the neutrals' ours, on the black side the player's black (as the pirates' on an
+// editor map) and the pirates' ours. The player's planes and balloons, which the engine draws for armies 0
+// and 1 only, are a light yellow and a grey on those two sides. A map with the game's colours gets the
+// engine's exactly. The same globals' other readers (the debug drawings of Engine_DrawDebug,
+// RailMap_DrawDebug ...) stay the engine's.
 constexpr uintptr_t OURS_COLOR = 0x4a95e0, ENEMY_COLOR = 0x4a95d4, ENEMY_AIR_COLOR = 0x4a95c8;
+constexpr uintptr_t OTHER_ARMY_COLOR = 0x4a95a0;   // the dots of armies 2 and 3
 constexpr uint32_t OURS_AIR_COLOR = 0xff00ffd2;
+constexpr uint32_t PIRATES_COLOR = 0xff000000;     // black
+constexpr uint32_t YELLOW_AIR_COLOR = 0xffffff90, BLACK_AIR_COLOR = 0xff707070;
 constexpr uintptr_t DRAW_OURS_AIR = 0x405a39;   // push ecx / mov ecx,esi / mov eax,esp / mov [eax],0xff00ffd2
 constexpr uintptr_t DRAW_OURS[] = {0x405aa6, 0x405acd};   // mov edx / ecx,[0x4a95e0]
 constexpr uintptr_t DRAW_ENEMY[] = {0x405b88, 0x405baa};  // mov ecx / edx,[0x4a95d4]
@@ -551,19 +560,32 @@ constexpr uintptr_t DRAW_ENEMY_AIR = 0x405b02;            // mov edx,[0x4a95c8]
 uint32_t g_side_dot[2], g_side_air[2];   // what the loads read: armies 0 and 1, ground and air
 bool g_sides_installed = false;
 
+uint32_t exe_colour(uintptr_t at) { return *reinterpret_cast<const uint32_t*>(at); }
+
+// The dot of a colour (0 the game's green, 1 red, 2 yellow, 3 black: army_shows), on the ground or in the air.
+uint32_t side_dot(int colour, bool air) {
+    switch (colour) {
+    case 0: return air ? OURS_AIR_COLOR : exe_colour(OURS_COLOR);
+    case 1: return exe_colour(air ? ENEMY_AIR_COLOR : ENEMY_COLOR);
+    case 2: return air ? YELLOW_AIR_COLOR : exe_colour(OTHER_ARMY_COLOR);
+    default: return air ? BLACK_AIR_COLOR : PIRATES_COLOR;
+    }
+}
+
 void side_colours() {
     if (!g_sides_installed) return;
-    const uint32_t dot[2] = {*reinterpret_cast<const uint32_t*>(OURS_COLOR), *reinterpret_cast<const uint32_t*>(ENEMY_COLOR)};
-    const uint32_t air[2] = {OURS_AIR_COLOR, *reinterpret_cast<const uint32_t*>(ENEMY_AIR_COLOR)};
-    const int s = army_sides_swapped() ? 1 : 0;
+    const int side = player_side();
     static int logged = -1;
-    if (s != logged) {
-        logged = s;
-        patch::log("minimap: armies 0 and 1 in the %s colours", s ? "swapped (the script gave the player the enemy's red)" : "game's");
+    if (side != logged) {
+        logged = side;
+        static const char* const NAMES[] = {"the game's colours", "the player red, the enemy green", "the player yellow, the neutrals green",
+                                            "the player black, the pirates green"};
+        patch::log("minimap: %s (ours %08x, enemy %08x, armies 2-3 %08x)", NAMES[side & 3], exe_colour(OURS_COLOR),
+                   exe_colour(ENEMY_COLOR), exe_colour(OTHER_ARMY_COLOR));
     }
     for (int a = 0; a < 2; ++a) {
-        g_side_dot[a] = dot[a ^ s];
-        g_side_air[a] = air[a ^ s];
+        g_side_dot[a] = side_dot(army_shows(a), false);
+        g_side_air[a] = side_dot(army_shows(a), true);
     }
 }
 
@@ -604,15 +626,16 @@ void install_side_colours() {
 
 // ---- the pirates' colour ----
 
-constexpr uintptr_t OTHER_ARMY_COLOR = 0x4a95a0;   // the dots of armies 2 and 3
 constexpr uintptr_t DRAW_OTHER_TRAIN = 0x405bd9;   // mov ecx,[0x4a95a0] (a train)
 constexpr uintptr_t DRAW_OTHER_BUILDING = 0x405c08;   // mov edx,[0x4a95a0] (a building or factory)
-constexpr uint32_t PIRATES_COLOR = 0xff000000;     // black
 
-// The colour of a dot of army 2 or 3 (`o` the object, Minimap_Draw's esi).
+// The colour of a dot of army 2 or 3 (`o` the object, Minimap_Draw's esi): the engine's yellow, the
+// pirates black on an editor map; with the sides swapped the colour the army shows (side_colours above).
 uint32_t __cdecl other_army_color(const uint8_t* o) {
-    if (factions_pirates() && ((at<uint32_t>(const_cast<uint8_t*>(o), 0x28) >> 10) & 3) == 3) return PIRATES_COLOR;
-    return *reinterpret_cast<const uint32_t*>(OTHER_ARMY_COLOR);
+    const int army = (at<uint32_t>(const_cast<uint8_t*>(o), 0x28) >> 10) & 3;
+    const int colour = army_shows(army);
+    if (colour == 3 && army == 3 && !factions_pirates()) return exe_colour(OTHER_ARMY_COLOR);   // the campaign's
+    return side_dot(colour, false);
 }
 
 // In place of the two loads: the colour into ecx or edx, every other register kept.

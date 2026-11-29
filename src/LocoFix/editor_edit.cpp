@@ -364,21 +364,24 @@ void set_vid_gamma(int nvid, int army, uint32_t value) {
     reinterpret_cast<VidSetGamma_t>(at<void**>(v, 0)[7])(v, nullptr, &g, static_cast<unsigned>(army));
 }
 
-// The mission's "Player's side: red" (editor_mission.cpp, the script's SetPlayerSide of
-// maps\script\armyside.lgc after InitDefault): armies 0 and 1 swap their colours - the units, the
-// sharers of their pictures (61, 64, 307), the flags -, so the held level shows the colours the level
-// will have when it runs. The icons stay lit as the game's: the editor's bar and palette are the
-// editor's, not the mission's (in play the script lights the state bar's "normal" in the player's red).
+// The mission's "Player's side" (editor_mission.cpp, the script's SetPlayerSide of
+// maps\script\armyside.lgc after InitDefault): army 0 and the army whose colour the player takes (1 red,
+// 2 yellow, 3 black) swap their colours - the units, the sharers of their pictures (61, 64, 307), the
+// flags -, so the held level shows the colours the level will have when it runs. The icons stay lit as
+// the game's: the editor's bar and palette are the editor's, not the mission's (in play the script
+// lights the state bar and the factory's list in the player's colour).
 const int SIDE_SHARER_VIDS[] = {61, 64, 307};   // share the pictures of 70, 71 and 84
 
 void set_army_gammas() {
-    const bool red = mission_player_side() == 1;
+    const int side = mission_player_side() & 3;
+    // whose colours army `a` shows: army 0 the side's, the side's army 0's, the others their own
+    auto shows = [side](int a) { return side && a == 0 ? side : side && a == side ? 0 : a; };
     for (int army = 0; army < 4; ++army) {
-        const int as = red && army < 2 ? 1 - army : army;   // whose colours this army shows
+        const int as = shows(army);
         for (int nvid : ARMY_GAMMA_VIDS) set_vid_gamma(nvid, army, ARMY_GAMMA[as]);
-        if (red && army < 2)
+        if (side && as != army)
             for (int nvid : SIDE_SHARER_VIDS) set_vid_gamma(nvid, army, ARMY_GAMMA[as]);
-        set_vid_gamma(95, army, ARMY_GAMMA[army == 3 ? 2 : as]);   // as the script has it
+        set_vid_gamma(95, army, ARMY_GAMMA[army == 3 ? shows(2) : as]);   // as the script has it: army 3's is army 2's
         for (int nvid : FLAG_VIDS) set_vid_gamma(nvid, army, FLAG_GAMMA[as]);
         set_vid_gamma(VID_ICONS, army, MENU_GAMMA[army]);          // lit, as the game's state bar
         set_vid_gamma(VID_EDITOR_ICONS, army, MENU_GAMMA[army]);   // the editor's own icons the same

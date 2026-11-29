@@ -4,9 +4,10 @@
 // Where a side's colour comes from (DEVELOPERS.md "The armies' colours", editor-ground.md). The
 // mission script gives every unit's VID one colour shift per army (`SetVid(nvid, VID_GAMMA + army,
 // value)`: SetArmyGamma of maps\script\setarmygamma.lgc, called by InitDefault) - army 0 untinted,
-// the pictures' own green, army 1 the enemy's red (0xe83917). A mission that lets the player play
-// the red side swaps the two (SetPlayerSide of maps\script\armyside.lgc, the editor's "Player's
-// side"; SHEN-KA-DOO's RecolorArmy by hand) - the player stays army 0 in the engine.
+// the pictures' own green, army 1 the enemy's red (0xe83917), army 2 the neutrals' yellow, army 3 the
+// pirates' dark. A mission that lets the player play another side's colour swaps army 0's colours with
+// that army's (SetPlayerSide of maps\script\armyside.lgc, the editor's "Player's side"; SHEN-KA-DOO's
+// RecolorArmy by hand, the red) - the player stays army 0 in the engine.
 //
 // ---- shared pictures ----
 //
@@ -39,9 +40,13 @@
 // (Object_SetGamma 0x448a20 - ObjectExtra +0x18/+0x1c). SpriteVid_Draw draws an object with a gamma of its
 // own on the picture's untinted palette with that gamma, not its army's colours: the flagman glows the
 // pictures' own green brightened. On a map whose player is the red side the selected train turned green
-// (SHEN-KA-DOO, "zaznaczanie nadal pokazuje zielony"). The two are the sides' highlights: with the sides
-// swapped the flagman takes CNST 21's red and the enemy under the cursor CNST 20's green; elsewhere the
-// engine's exactly. The three loads become calls of ours (the registers they clear after them, as before).
+// (SHEN-KA-DOO, "zaznaczanie nadal pokazuje zielony"). The two are the sides' highlights: the flagman glows
+// in the colour army 0 shows and the enemy under the cursor in army 1's (army_shows) - on a map whose player
+// took the red, the flagman CNST 21's red and the enemy CNST 20's green; on the yellow and the black side the
+// flagman a gold and a silver glow of ours (glow, below) and the enemy the game's red; CNST 22, the yellow
+// glow of an own or neutral object under the cursor, stays the game's on every side. A map with the game's
+// colours gets the engine's exactly. The three loads become calls of ours (the registers they clear after
+// them, as before).
 #include "patch.h"
 
 #include <cstdint>
@@ -161,23 +166,44 @@ void army_gamma_from_script(uint32_t v, uint32_t& darken, uint32_t& brighten) {
     }
 }
 
-// Which side's colour army `army` (0-3) shows, by the colours the script gave the locomotive (VID 5,
-// the first of SetArmyGamma's list): 0 untinted - the game's green, the player's side -, 1 the
-// enemy's red (setarmygamma.lgc's army_gamma[1], 0xe83917), -1 another colour or no locomotive.
+// Which of the game's four colours army `army` (0-3) shows, by the colours the script gave the locomotive
+// (VID 5, the first of SetArmyGamma's list): setarmygamma.lgc's army_gamma - 0 untinted, the game's green
+// (the player's), 1 the enemy's red 0xe83917, 2 the neutrals' yellow 0xf40059, 3 the pirates' dark
+// 0x2e451f -, -1 another colour or no locomotive.
 int army_side_colour(int army) {
+    static const uint32_t COLOURS[4] = {0, 0xe83917, 0xf40059, 0x2e451f};
+    static Gamma converted[4];
+    static bool ready = false;
+    if (!ready) {
+        for (int c = 0; c < 4; ++c) army_gamma_from_script(COLOURS[c], converted[c].darken, converted[c].brighten);
+        ready = true;
+    }
     uint8_t* v = vid_by_number(5);
     if (!v || army < 0 || army > 3) return -1;
     const Gamma& g = at<Gamma>(v, V_ARMY_GAMMA + 8 * army);
-    if (g.darken == 0 && g.brighten == 0) return 0;
-    uint32_t d, b;
-    army_gamma_from_script(0xe83917, d, b);
-    return g.darken == d && g.brighten == b ? 1 : -1;
+    for (int c = 0; c < 4; ++c)
+        if (same(g, converted[c])) return c;
+    return -1;
 }
 
-// The player's side swapped: army 0 shows the enemy's red and army 1 the game's green (the editor's
-// "Player's side: red", SHEN-KA-DOO). Not on a map that leaves the armies as the game has them, nor on
-// one whose script gave no colours at all (both untinted).
-bool army_sides_swapped() { return army_side_colour(0) == 1 && army_side_colour(1) == 0; }
+// The colour the player took (the editor's "Player's side", armyside.lgc's SetPlayerSide; SHEN-KA-DOO's red
+// by hand): 1-3 when army 0 shows that colour and the army whose colour it is shows the game's green - the
+// two swapped -, else 0: the game's colours (also a map whose script gave no colours at all, every army
+// untinted, or colours of its own).
+int player_side() {
+    const int k = army_side_colour(0);
+    return k > 0 && army_side_colour(k) == 0 ? k : 0;
+}
+
+// Whose colour army `army` shows: its own, but with the sides swapped army 0 the colour the player took and
+// the army that had it the game's green. What the exe colours by army itself (the minimap's dots, the glow of
+// the selected) asks this.
+int army_shows(int army) {
+    const int k = player_side();
+    if (k && army == 0) return k;
+    if (k && army == k) return 0;
+    return army;
+}
 
 namespace {
 
@@ -191,8 +217,25 @@ uint32_t option(int offset) {
     uint8_t* o = *reinterpret_cast<uint8_t**>(G_OPTIONS);
     return o ? at<uint32_t>(o, offset) : 0;
 }
-uint32_t __cdecl ours_highlight() { return option(army_sides_swapped() ? OPT_ENEMY_HIGHLIGHT : OPT_OURS_HIGHLIGHT); }
-uint32_t __cdecl enemy_highlight() { return option(army_sides_swapped() ? OPT_OURS_HIGHLIGHT : OPT_ENEMY_HIGHLIGHT); }
+// The glow of each colour, in the script's form (Gamma_FromScriptInt), on the pictures' untinted green: the
+// green's and the red's are the game's CNST 20 and 21. The yellow side's is gold (red brightened by about
+// 0x7a, green by 0x42, blue darkened by 0x1e): the game's own yellow glow, CNST 22 (0xDDDD00, red and green
+// by 0x44: a pale yellow), lights an own or neutral object under the cursor, and the selected train must not
+// look like that. The black side's is silver (red brightened by about 0x48, green by 0x58, blue by 0x78 - the
+// untinted pictures are about 108,113,60 where the army colours go, so this makes them a light grey): a
+// dark shift on a selected train would hide it rather than light it, so its glow is light, as the other
+// sides' are, and grey as no other side's.
+constexpr uint32_t YELLOW_GLOW = 0xC2DE0F, BLACK_GLOW = 0xDBD3C3;
+uint32_t glow(int colour) {
+    switch (colour) {
+    case 1: return option(OPT_ENEMY_HIGHLIGHT);
+    case 2: return YELLOW_GLOW;
+    case 3: return BLACK_GLOW;
+    default: return option(OPT_OURS_HIGHLIGHT);
+    }
+}
+uint32_t __cdecl ours_highlight() { return glow(army_shows(0)); }
+uint32_t __cdecl enemy_highlight() { return glow(army_shows(1)); }
 
 void install_highlights() {
     const uint8_t flagman[] = {0xA1, 0x18, 0x99, 0x48, 0x00, 0x33, 0xD2, 0x33, 0xC9, 0x8B, 0x40, 0x50};

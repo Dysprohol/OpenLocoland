@@ -1,47 +1,69 @@
-// OpenLocoland: the side the player plays - its colours (DEVELOPERS.md "The armies' colours").
+// OpenLocoland: the side the player plays - its colour (DEVELOPERS.md "The armies' colours").
 //
 // The player is army 0 in the engine, always; the colours of an army are only what the script gives
 // its pictures (SetArmyGamma of setarmygamma.lgc, called by InitDefault: army 0 untinted - the
-// pictures' own green -, army 1 the enemy's red). SetPlayerSide(1), after InitDefault, gives the
-// player the enemy's red and the enemy the green - everything that means a side:
-//  - every unit of SetArmyGamma's list (95 too: army 3's stays army 2's), and the VIDs that share a
-//    picture with one of them, 61 (with 70), 64 (with 71) and 307 (with 84) - the engine keeps a
-//    shared picture's colours since OpenLocoland (army_colours.cpp), these keep it so on a game without;
-//    72, 73, 77 and 78 (the civilian robots) stay untinted as the game has them, and so their sharers
-//    74 and 79;
+// pictures' own green -, army 1 the enemy's red, army 2 the neutrals' yellow, army 3 the pirates'
+// dark). SetPlayerSide(side), after InitDefault, gives the player the colour of army `side` (1 red,
+// 2 yellow, 3 black) and that army the player's green - the two swap, the other two keep theirs - for
+// everything that means a side:
+//  - every unit of SetArmyGamma's list, and the VIDs that share a picture with one of them, 61 (with
+//    70), 64 (with 71) and 307 (with 84) - the engine keeps a shared picture's colours since
+//    OpenLocoland (army_colours.cpp), these keep it so on a game without; 72, 73, 77 and 78 (the
+//    civilian robots) stay untinted as the game has them, and so their sharers 74 and 79;
+//  - VID 95 (the goods car) as setarmygamma.lgc has it: army 3's shows army 2's colour - on the yellow
+//    side the green the neutrals took;
 //  - the buildings' flags (175, 770-774);
-//  - the state bar's icons (455): their look in the bar is a state - normal in the player's colour,
-//    the factory's queue yellow, the build choice (the factory's list of what it can build) in the
-//    player's colour as the bar (setarmygamma.lgc.patch makes it the bar's green in the game);
+//  - the state bar's icons (455): their look is a state - normal (the bar) and the build choice (the
+//    factory's list of what it can build) in the player's colour, the factory's queue and an empty
+//    slot of the list yellow, a unit that cannot be built untinted. On the yellow side the queue takes
+//    the green the player gave away, so it stands out from the yellow bar and list as the game's yellow
+//    from its green. On the black side the bar and the list are a dark grey (all three colours darkened
+//    alike): the pirates' near-black could not be read on the dark bar, and a light grey would look like
+//    the untinted icon of a car that cannot be built;
 //  - not the path dots (603, 604): their colour is the order - move green, attack red, couple yellow,
 //    ram dark - for either side.
-// The minimap's dots follow by themselves: LocoFix reads the sides from the colours the locomotive
-// (VID 5) was given. SetPlayerSide(0) - and no call - leaves the game's colours.
-// The map editor writes the call into the mission's script (Mission settings: "Player's side").
+// The minimap's dots and the glow of the selected train follow by themselves: LocoFix reads the sides
+// from the colours the locomotive (VID 5) was given. SetPlayerSide(0) - and no call - leaves the
+// game's colours. The map editor writes the call into the mission's script (Mission settings:
+// "Player's side"), between #ifdef SIDE_COLOURS and #endif, so a game without this file (OpenLocoland
+// 0.2.13 and older) runs such a map in the game's colours.
+
+#define SIDE_COLOURS 1
 
 int side_vids[]={5,10,15,20,21,25,26,27,28,30,31,35,40,41,42,43,45,50,55,56,60,62,63,70,71,75,76,80,81,82,83,84,85,90,91,97,
                  110,112,115,116,117,61,64,307,0};
 
 SetPlayerSide(int side)
 {
-  int army_gamma[2]={0xe83917,0};      // armies 0 and 1: the enemy's red, the game's green (untinted)
-  int flag_gamma[2]={0x007e7e,0x7e007e};
-  int i,n;
-  if( side!=1 )
+  int army_gamma[4]={0,0xe83917,0xf40059,0x2e451f};          // setarmygamma.lgc's: green, red, yellow, dark
+  int flag_gamma[4]={0x7e007e,0x007e7e,0x00007e,0x686868};
+  int bar_gamma[4]={0x1FF351,0xF31F51,0xF4FA4E,0x303030};   // the state bar's normal look of each colour
+  int i,a,n;
+  if( side<1 || side>3 )
     return 0;
-  for( i=0; i<2; i++ )
+  for( i=0; i<=side; i=i+side )                             // army 0 and army `side`
   {
+    a=side-i;                                               // whose colours it shows: the other one's
     for( n=0; side_vids[n]; n++ )
-      SetVid(side_vids[n],VID_GAMMA+i,army_gamma[i]);
-    SetVid( 95,VID_GAMMA+i,army_gamma[i]);
-    SetVid(175,VID_GAMMA+i,flag_gamma[i]);
-    SetVid(770,VID_GAMMA+i,flag_gamma[i]);
-    SetVid(771,VID_GAMMA+i,flag_gamma[i]);
-    SetVid(772,VID_GAMMA+i,flag_gamma[i]);
-    SetVid(773,VID_GAMMA+i,flag_gamma[i]);
-    SetVid(774,VID_GAMMA+i,flag_gamma[i]);
+      SetVid(side_vids[n],VID_GAMMA+i,army_gamma[a]);
+    SetVid(175,VID_GAMMA+i,flag_gamma[a]);
+    SetVid(770,VID_GAMMA+i,flag_gamma[a]);
+    SetVid(771,VID_GAMMA+i,flag_gamma[a]);
+    SetVid(772,VID_GAMMA+i,flag_gamma[a]);
+    SetVid(773,VID_GAMMA+i,flag_gamma[a]);
+    SetVid(774,VID_GAMMA+i,flag_gamma[a]);
   }
-  SetVid(455,VID_GAMMA+0,0xF31F51);    // normal: red (setarmygamma.lgc's green 0x1FF351, red and green swapped)
-  SetVid(455,VID_GAMMA+3,0xF31F51);    // the build choice (the factory's list): red as the bar
+  SetVid(95,VID_GAMMA+0,army_gamma[side]);                  // the goods car: army 3's is army 2's
+  if( side==1 )
+    SetVid(95,VID_GAMMA+1,army_gamma[0]);
+  if( side==2 )
+  {
+    SetVid(95,VID_GAMMA+2,army_gamma[0]);
+    SetVid(95,VID_GAMMA+3,army_gamma[0]);
+  }
+  SetVid(455,VID_GAMMA+0,bar_gamma[side]);                  // normal
+  SetVid(455,VID_GAMMA+3,bar_gamma[side]);                  // the build choice: the list as the bar
+  if( side==2 )
+    SetVid(455,VID_GAMMA+1,bar_gamma[0]);                   // the queue: green beside the yellow
   return 1;
 }

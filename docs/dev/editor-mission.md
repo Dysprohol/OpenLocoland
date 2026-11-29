@@ -115,32 +115,54 @@ written to the root never showed.
 **The player's side** (2026-11-29, after SHEN-KA-DOO, which plays the enemy's side by swapping the colours
 of armies 0 and 1 in a function of its own; `game/maps/script/armyside.lgc`, `editor_mission.cpp`,
 `army_colours.cpp`). The row "Player's side:" of Mission settings (right column, under the fliers) chooses
-green - the game's, nothing written - or red: the settings' block gets `#define PLAYER_SIDE 1` (read back
-as the setting; the test file's key `side`, 0 or 1) and `main()`'s block, after `InitDefault()`, a line
-`SetPlayerSide(PLAYER_SIDE);`. The player is army 0 in the engine either way; only colours change.
-`SetPlayerSide` (ours, `maps\script\armyside.lgc`, included by `header.lgc` after `SetArmyGamma.lgc` -
-`game/maps/script/header.lgc.patch`) gives armies 0 and 1 each other's colours for everything that means a
-side: every unit of `SetArmyGamma`'s list (95 too), the sharers of their pictures 61, 64 and 307 (the engine
-keeps a shared picture's colours since F36; with them the colours hold on a game without that fix too), the
-buildings' flags (175, 770-774), and the state bar's icons (455), whose look is a state - normal in the
-player's red (0xF31F51), the factory's queue yellow as before, the build choice - the factory's list of what it can build - red as the
-game has it (0xD40539), so the bar and the list are both the player's red (in a test on 2026-11-29 a green list looked
-wrong beside the red bar). Not
-swapped: the path dots (603, 604), whose colour is the order (move green, attack red, couple yellow, ram
-dark) for either side, the civilian robots 72, 73, 77, 78 (the game leaves them untinted for every army,
-so their sharers 74 and 79 are not set either), the health bar (by hp) and the mouse tip. What the exe
-colours itself follows by LocoFix, which reads the sides from the colours the locomotive (VID 5) got: the
-minimap's dots (engine.md "The minimap") and the glow of the selected train and of an enemy under the
-cursor (engine.md "The state bar") - for SHEN-KA-DOO's hand-made swap as well. The held level shows the
-chosen colours at once (`set_army_gammas`, editor-ground.md "The armies' colours"); the editor's bar and
-palette keep the game's icons. For more colours later (multiplayer factions, a colour of one's own): the
-army is a slot, the colour a property of the slot - `SetPlayerSide` is where a slot's colour is given, and
-LocoFix's reading of the slots (`army_side_colour`) knows only the game's green and red so far, keeping the
-engine's colours for anything else. Checked in the test rig (a job of the editor's test steps):
-POLIGON in the editor, side red from a settings file, saved twice - the two lines once -, the player's
-flags red and the enemy's green in the held level, read back after another setting was changed and saved,
-played (the player's units and flags red, the state bar's icons red, the selected train glowing red, the
-minimap's dots swapped), set back to green and saved - the lines gone; the 20 missions pass.
+green - the game's, nothing written - or the colour of another side: red (the enemy's, army 1), yellow (the
+neutrals', army 2) or black (the pirates', army 3). The settings' block gets `#define PLAYER_SIDE <n>` (1-3;
+read back as the setting; the test file's key `side`, 0-3) and `main()`'s block, after `InitDefault()`, the
+three lines `#ifdef SIDE_COLOURS` / `SetPlayerSide(PLAYER_SIDE);` / `#endif`. The player is army 0 in the
+engine either way; only colours change. `SetPlayerSide` (ours, `maps\script\armyside.lgc`, included by
+`header.lgc` after `SetArmyGamma.lgc` - `game/maps/script/header.lgc.patch` - which also defines
+`SIDE_COLOURS`) gives army 0 and the army whose colour the player takes each other's colours - the other two
+keep theirs - for everything that means a side: every unit of `SetArmyGamma`'s list, the sharers of their
+pictures 61, 64 and 307 (the engine keeps a shared picture's colours since F36; with them the colours hold on
+a game without that fix too), VID 95 the way `SetArmyGamma` has it (army 3's shows army 2's colour - on the
+yellow side the green the neutrals took), the buildings' flags (175, 770-774), and the state bar's icons
+(455), whose look is a state: the normal look (the bar) and the build choice (the factory's list of what it
+can build, since change 77 the bar's colour on every side) in the player's colour - red 0xF31F51, yellow
+0xF4FA4E (the game's own queue yellow), on the black side a dark grey (0x303030, all three colours darkened alike: the icons are white and
+grey pictures, so a light grey would read as the untinted look of a car that cannot be built, and the
+pirates' near-black would hide them); the factory's queue and an empty slot of the list yellow, but green on
+the yellow side (the green the player gave away, so it stands out from the yellow list as the game's yellow
+from its green); a car that cannot be built untinted. Not swapped: the path dots (603, 604), whose colour is
+the order (move green, attack red, couple yellow, ram dark) for every side, the civilian robots 72, 73, 77, 78
+(the game leaves them untinted for every army, so their sharers 74 and 79 are not set either), the health
+bar (by hp) and the mouse tip. What the exe colours itself follows by LocoFix, which reads which colour each
+army shows from the colours the locomotive (VID 5) got (`army_side_colour`, `player_side`, `army_shows`):
+the minimap's dots (engine.md "The minimap") and the glow of the selected train and of an enemy under the
+cursor (engine.md "The state bar": red, gold on the yellow side, silver on the black side; CNST 22, the
+game's yellow glow of an own or neutral object under the cursor, stays on every side) - for SHEN-KA-DOO's
+hand-made swap as well. The held level shows the chosen colours at once (`set_army_gammas`, editor-ground.md
+"The armies' colours"); the editor's bar and palette keep the game's icons.
+
+On an editor map army 3 is the pirates, and also the reinforcement's point locomotive at the main line's entry
+(VID 5, army 3, sandbox.lgc's and the template's `AddReinforcement`): on the black side it shows the green the
+pirates took, as every army-3 unit does; it still only marks the entry. The money crates (VID 169) are army 3
+too but their picture is not coloured by army, so no side changes them. The campaign never calls
+`SetPlayerSide`: its armies, the crates and the point locomotive look as they always did.
+
+A map saved with a side runs on a game without `armyside.lgc` (OpenLocoland 0.2.13 and older): `SIDE_COLOURS`
+is not defined there, so the call is skipped and the map plays in the game's colours (the player green). An
+unguarded call - what the editor wrote for a few hours on 2026-11-29 - stops such a game when it compiles the
+script (`Undeclared identifier`, engine.md "Loading"); a save in the new editor writes the guarded lines.
+
+For more colours later (multiplayer factions, a colour of one's own): the army is a slot, the colour a
+property of the slot - `SetPlayerSide` is where a slot's colour is given, and LocoFix's reading of the slots
+(`army_side_colour`) knows the game's four colours, keeping the engine's colours for anything else. Checked in
+the test rig (a job of the editor's test steps on a copy of POLIGON with a train of armies 1-3, a factory of
+armies 2 and 3, a robot and a rocket tower of each army, paratroopers of each army and a change of the light at 14 s), each of the four sides:
+set from a settings file and saved twice - the three lines once -, the held level with objects of every army
+placed, played (units, flags, the bar and the factory's list, the minimap, the selected train, an enemy and a
+neutral under the cursor, the colours after the light changed), then switched green - red - yellow - black and
+back several times, saving twice each time - the lines once, none for green; the 20 missions pass.
 
 **A building's line** (2026-11-17, the maintainer's request and decision; `editor_edit.cpp`
 `line_buildings`, `LineDrag`, `set_line_building`). A factory's exit line is two points, and the engine

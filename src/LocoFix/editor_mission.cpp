@@ -120,8 +120,9 @@ struct Mission {
     // code does this -, of the kind RAIN_TYPE: 0 rain, 1 snow, 2 clouds, 3 storm clouds, 4 meteorites
     int rain = 0, weather = 0;
     bool nuke = false;   // lightning: in a clear sky (RAIN 0), else only while rain (not snow ...) falls
-    // the player's side: 0 the game's green, 1 the enemy's red - the colours of armies 0 and 1 swapped
-    // (PLAYER_SIDE; armyside.lgc's SetPlayerSide, called in main()'s block); the player stays army 0
+    // the player's side: 0 the game's green, 1 the enemy's red, 2 the neutrals' yellow, 3 the pirates' black - the
+    // colours of army 0 and of that army swapped (PLAYER_SIDE; armyside.lgc's SetPlayerSide, called in main()'s
+    // block); the player stays army 0
     int side = 0;
     std::string train = "5";   // the reinforcement's VIDs
     std::vector<EnemyTrain> start;
@@ -2829,7 +2830,7 @@ Mission read_mission(const Parsed& p, bool block, const std::string& map) {
     m.rain = (std::max)(0, (std::min)(2, to_int(get("RAIN", "0"))));
     m.weather = (std::max)(0, (std::min)(4, to_int(get("RAIN_TYPE", "0"))));
     m.nuke = to_int(get("NUKE", "1"), 1) != 0;   // daynight.lgc: lightning unless NUKE is 0
-    m.side = to_int(get("PLAYER_SIDE", "0")) == 1 ? 1 : 0;
+    m.side = (std::max)(0, (std::min)(3, to_int(get("PLAYER_SIDE", "0"))));
     m.reinforcements = to_int(get("PLAYER_REINFORCEMENT", "1"), 1);
     AiKnobs& ai = m.factories.ai;
     ai.limit = to_int(get("LIMIT_ATACKERS", "2"), 2);
@@ -3315,8 +3316,15 @@ std::vector<std::string> settings_block(const Mission& m, const ArrivalsState& a
 
 std::vector<std::string> push_block(const std::string& indent) {
     std::vector<std::string> out;
-    // the player's side after InitDefault (its SetArmyGamma gives the game's colours): armyside.lgc
-    if (g_mission.side) out.push_back(indent + "SetPlayerSide(PLAYER_SIDE);   // the player's side: red, the colours of armies 0 and 1 swapped");
+    // the player's side after InitDefault (its SetArmyGamma gives the game's colours): armyside.lgc, which defines
+    // SIDE_COLOURS - a game without it (0.2.13 and older) skips the call and runs the map in the game's colours
+    if (g_mission.side) {
+        static const char* const NAMES[] = {"", "red", "yellow", "black"};
+        out.push_back(indent + "#ifdef SIDE_COLOURS");
+        out.push_back(indent + "SetPlayerSide(PLAYER_SIDE);   // the player's side: " + NAMES[g_mission.side & 3] +
+                      ", its colours and the player's green swapped");
+        out.push_back(indent + "#endif");
+    }
     for (const PushLine& l : g_lines) {
         char line[96];
         std::snprintf(line, sizeof line, "SetPushLine(%d, %d, %d, %d, %d);", l.bx, l.by, l.ex, l.ey, l.flag);
@@ -3589,7 +3597,8 @@ std::string apply_fields(const Fields& f, Mission& n) {
     if (number(IDC_RAIN, rain)) n.rain = (std::max)(0, (std::min)(2, rain));
     if (f.count(IDC_WEATHER) && number(IDC_WEATHER, weather)) n.weather = (std::max)(0, (std::min)(4, weather));
     n.nuke = get(IDC_NUKE) == L"1";
-    if (f.count(IDC_SIDE)) n.side = get(IDC_SIDE) == L"1" ? 1 : 0;
+    int side = 0;
+    if (f.count(IDC_SIDE) && number(IDC_SIDE, side)) n.side = (std::max)(0, (std::min)(3, side));
     if (f.count(IDC_FLIES)) {   // none (MUXI 0, the kind as it was), or a kind and how many
         int kind = 0, count = 0;
         number(IDC_FLIES, kind);
@@ -3736,9 +3745,12 @@ INT_PTR CALLBACK mission_proc(HWND dialog, UINT m, WPARAM w, LPARAM) {
             SendDlgItemMessageW(dialog, IDC_RAIN, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(t.c_str()));
         SendDlgItemMessageW(dialog, IDC_RAIN, CB_SETCURSEL, s.rain, 0);
         CheckDlgButton(dialog, IDC_NUKE, s.nuke ? BST_CHECKED : BST_UNCHECKED);
-        for (const std::wstring& t : {ui_wtext("SideGreen", "green (the game's)"), ui_wtext("SideRed", "red (the colours swapped)")})
+        for (const std::wstring& t : {ui_wtext("SideGreen", "green (the game's)"), ui_wtext("SideRed", "red (the enemy's colour)"),
+                                      ui_wtext("SideYellow", "yellow (the neutrals' colour)"),
+                                      ui_wtext("SideBlack", "black (the pirates' colour)")})
             SendDlgItemMessageW(dialog, IDC_SIDE, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(t.c_str()));
         SendDlgItemMessageW(dialog, IDC_SIDE, CB_SETCURSEL, s.side, 0);
+        SendDlgItemMessageW(dialog, IDC_SIDE, CB_SETDROPPEDWIDTH, 240, 0);   // the longer names in full, opened
         {   // the fliers: none, the three kinds by the game's names (and a kind of its own a script may have)
             const int kind = mission_fly_kind(s);
             std::vector<int> kinds(std::begin(FLY_KINDS), std::end(FLY_KINDS));
@@ -3791,7 +3803,7 @@ INT_PTR CALLBACK mission_proc(HWND dialog, UINT m, WPARAM w, LPARAM) {
     fields[IDC_RAIN] = std::to_wstring(SendDlgItemMessageW(dialog, IDC_RAIN, CB_GETCURSEL, 0, 0));
     fields[IDC_WEATHER] = std::to_wstring(SendDlgItemMessageW(dialog, IDC_WEATHER, CB_GETCURSEL, 0, 0));
     fields[IDC_NUKE] = IsDlgButtonChecked(dialog, IDC_NUKE) == BST_CHECKED ? L"1" : L"0";
-    fields[IDC_SIDE] = SendDlgItemMessageW(dialog, IDC_SIDE, CB_GETCURSEL, 0, 0) == 1 ? L"1" : L"0";
+    fields[IDC_SIDE] = std::to_wstring((std::max)(0, static_cast<int>(SendDlgItemMessageW(dialog, IDC_SIDE, CB_GETCURSEL, 0, 0))));
     {
         const LRESULT k = SendDlgItemMessageW(dialog, IDC_FLIES, CB_GETCURSEL, 0, 0);
         fields[IDC_FLIES] = std::to_wstring(k >= 0 ? static_cast<int>(SendDlgItemMessageW(dialog, IDC_FLIES, CB_GETITEMDATA, k, 0)) : 0);
@@ -3824,7 +3836,7 @@ Fields current_fields() {
             {IDC_RAIN, std::to_wstring(s.rain)},
             {IDC_WEATHER, std::to_wstring(s.weather)},
             {IDC_NUKE, s.nuke ? L"1" : L"0"},
-            {IDC_SIDE, s.side ? L"1" : L"0"},
+            {IDC_SIDE, std::to_wstring(s.side)},
             {IDC_FLIES, std::to_wstring(mission_fly_kind(s))},
             {IDC_FLY_COUNT, std::to_wstring(mission_fly_count(s))},
             {IDC_MUSIC, widen(music_list(s.music))},
@@ -4137,9 +4149,10 @@ bool mission_dialog(HWND owner, bool* open_arrivals, bool* open_plan) {
     t.item(STATIC, ui_wtext("MissionFlies", "Fliers over the map:").c_str(), -1, label, cx, 290, 76, 8);
     t.item(COMBOBOX, L"", IDC_FLIES, CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL, cx + 78, 288, 76, 70);
     t.item(EDIT, L"", IDC_FLY_COUNT, LINE | ES_NUMBER, cx + 158, 288, cw - 158, 12);
-    // the player's side: the colours of armies 0 and 1 (armyside.lgc); the player is army 0 either way
+    // the player's side: the colours of army 0 and the army whose colour it takes (armyside.lgc); the player is
+    // army 0 either way
     t.item(STATIC, ui_wtext("MissionSide", "Player's side:").c_str(), -1, label, cx, 308, 76, 8);
-    t.item(COMBOBOX, L"", IDC_SIDE, CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL, cx + 78, 306, cw - 78, 40);
+    t.item(COMBOBOX, L"", IDC_SIDE, CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL, cx + 78, 306, cw - 78, 60);
     if (g_arrivals.on) {   // the trains that arrive: the Arrivals panel
         t.item(STATIC,
                ui_wide(ui_printf(ui_format("MissionArrivals", "Train arrivals: %u - set in the Arrivals panel (the row above the bar)"),
@@ -4465,7 +4478,7 @@ static bool plan_of_line(const std::string& text, FactoryTrain& t) {
 
 // Test mode (editor.cpp's WM_COPYDATA 40042): the settings of a file instead of the dialog - UTF-8
 // lines "key: value" with the keys title, header, money, time (1-4), rain (0-2), weather (0-4), nuke (0/1),
-// side (0 the game's green, 1 red: the player's side),
+// side (the player's side: 0 the game's green, 1 red, 2 yellow, 3 black),
 // music (the files of music\ the level plays in turn, separated by commas, e.g. mus05.ogg, mus07.ogg;
 // empty: none), limit,
 // waves, train, start and queue (a line per train), objectives, win, lose and brief ("\n" in a

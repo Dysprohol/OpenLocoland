@@ -675,10 +675,13 @@ The player's flagman (army 0 only) and the object on it (+0x40) glow with the co
 `objects.res` (0x00DD00, green brightened), the object under the cursor with CNST 21 when it is the enemy's
 (0x8C0059, red) or CNST 22 (0xDDDD00, yellow): `GameWorld_Run` gives it them every frame (`Object_SetGamma`),
 and they are drawn on the picture's untinted palette ("Shared pictures and the armies' colours" above). The
-two first are the sides' colours: on a map whose script swaps the colours of armies 0 and 1 (editor-mission.md
-"The player's side") LocoFix swaps them too (`army_colours.cpp`; the three loads at 0x423732, 0x42381d and
-0x423912 are calls), so the red player's train glows red and an enemy under the cursor green; any other map
-gets the engine's. The mouse tip (VID 6) looks the same for every army.
+two first are the sides' colours: on a map whose script gives the player another side's colour (editor-mission.md
+"The player's side") LocoFix gives the flagman the glow of the colour army 0 shows and the enemy under the cursor
+that of army 1's (`army_colours.cpp` `army_shows`; the three loads at 0x423732, 0x42381d and 0x423912 are calls):
+the red player's train glows red (CNST 21) and an enemy under the cursor green (CNST 20); the yellow player's
+train glows gold (0xC2DE0F, ours: CNST 22's yellow is the hover of an own or neutral object, which stays) and
+the black player's silver (0xDBD3C3: a dark shift would hide the train), the enemy red. Any other map gets the
+engine's. The mouse tip (VID 6) looks the same for every army.
 
 **The minimap** (`src/LocoFix/minimap.cpp`, `BUGS.md` F26) is object 73 of the bar: VID 464
 (`vid\464map.vid`, a 104 x 78 brass frame with a dark green inside; its menu box, `sizeX`/`sizeY`,
@@ -691,8 +694,10 @@ buildings and factories as 4 x 4 (`Minimap_PutBigDot`), each scaled by `mapWidth
 into the rectangle - by army: ours (trains, armed units, buildings, factories; planes and balloons in a
 colour of their own) green, the enemy's the same kinds red, armies 2 and 3 only their trains, buildings and
 factories, yellow (the money crates, army 3 in the campaign, are not drawn; on an editor map LocoFix draws
-army 3, the pirates, black: editor-mission.md "The pirates for the player"; on a map whose script swaps the
-colours of armies 0 and 1 the two swap on the minimap too - `side_colours`, below), and brightens the view (`Graphics_BrightenRect`, a Direct3D quad that
+army 3, the pirates, black: editor-mission.md "The pirates for the player"; on a map whose script gives the
+player another side's colour the player's dots take that colour and that army's ours - the red player's red and
+the enemy's green, the yellow player's yellow and the neutrals' green, the black player's black and the pirates'
+green; the player's planes and balloons light yellow or grey - `side_colours`, below), and brightens the view (`Graphics_BrightenRect`, a Direct3D quad that
 multiplies the screen by 1.8: the rails in it turn white). The menu item under the cursor being VID
 464 (`MenuNVidUnderCursor`) makes a left click move the camera there (`Minimap_Click`,
 `SetPosition` mode 2; holding the button and dragging does not scroll, in the original either), a right click an order to that
@@ -723,10 +728,14 @@ the engine draws what it draws outside a map: the edge of the map's ground (flat
 own. The held editor shows no minimap: it releases the state bar
 (`Player_ReleaseLevel`) and draws its own bar; Run the level has the game's. The dots of armies 0 and 1
 are colours of the exe (ours 0x4a95e0, planes and balloons the constant 0xff00ffd2; the enemy's 0x4a95d4, its
-planes and balloons 0x4a95c8); `Minimap_Draw`'s six loads of them read LocoFix's copies (`side_colours`),
-swapped when the script gave army 0 the enemy's red (0xe83917) and army 1 none - read from the locomotive's
-(VID 5) `armyGamma` (`army_sides_swapped`, `army_colours.cpp`) - and the engine's otherwise, so maps that
-swap the sides by hand are covered as well and every other map is drawn as before.
+planes and balloons 0x4a95c8), of armies 2 and 3 0x4a95a0; `Minimap_Draw`'s six loads of armies 0 and 1
+read LocoFix's copies (`side_colours`) and its two of armies 2 and 3 are a call (`other_army_color`): each
+army's dot is the one of the colour it shows - read from the locomotive's (VID 5) `armyGamma`
+(`army_side_colour`, `player_side`, `army_shows`, `army_colours.cpp`): with army 0 given another army's
+colour (red 0xe83917, yellow 0xf40059, dark 0x2e451f) and that army none, the two swap; black is the dot of
+the editor maps' pirates (0xff000000), the player's planes and balloons light yellow (0xffffff90) or grey
+(0xff707070) - and the engine's otherwise, so maps that swap the sides by hand are covered as well and every
+other map is drawn as before.
 
 **The interface's size** (LocoFix `interface_scale.cpp`): the bar, its texts and the minimap at two or
 three times their size on a big screen, the world still drawn one map pixel to one screen pixel. The
