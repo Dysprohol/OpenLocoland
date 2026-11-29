@@ -134,7 +134,7 @@ chosen colours at once (`set_army_gammas`, editor-ground.md "The armies' colours
 palette keep the game's icons. For more colours later (multiplayer factions, a colour of one's own): the
 army is a slot, the colour a property of the slot - `SetPlayerSide` is where a slot's colour is given, and
 LocoFix's reading of the slots (`army_side_colour`) knows only the game's green and red so far, keeping the
-engine's colours for anything else. Checked in the test rig (`build\coltest\side_job.ps1` of the branch):
+engine's colours for anything else. Checked in the test rig (a job of the editor's test steps):
 POLIGON in the editor, side red from a settings file, saved twice - the two lines once -, the player's
 flags red and the enemy's green in the held level, read back after another setting was changed and saved,
 played (the player's units and flags red, the state bar's icons red, the selected train glowing red, the

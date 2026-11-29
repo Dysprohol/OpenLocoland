@@ -800,6 +800,10 @@ Menu → **USTAWIENIA MISJI** (albo zębatka na listwie):
 - **latające nad mapą** - brak albo muchosmoki, ptaki lub zimowe szerszenie z misji i ile ich: gdy jest
   ich mniej, następny przylatuje zza krawędzi mapy, jak w misjach; kliknięcie, które go rozgniata, daje
   graczowi 1 pieniądz. Można je też postawić ręcznie (jednostki w palecie);
+- **strona gracza** - zielona, jak w grze, albo czerwona: jednostki, flagi i pasek stanu gracza biorą
+  czerwień wroga, a wroga zieleń (minimapa i poświata zaznaczonego pociągu też). Jednostki gracza
+  zostają jego; zmieniają się tylko kolory. Kropki ścieżki zostają w swoich kolorach, bo to rozkazy
+  (jazda zielone, atak czerwone);
 - **muzyka, grana po kolei** - lista plików z folderu `music` gry: wybierz plik z listy rozwijanej i
   **dodaj** go (za plikiem wybranym na liście albo na końcu), **usuń**, **w górę** i **w dół** zmieniają
   listę; poziom gra je od pierwszego, w kółko, jeden plik gra bez końca, a pusta lista to brak muzyki

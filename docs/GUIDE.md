@@ -802,6 +802,10 @@ Menu → **MISSION SETTINGS** (or the gear in the strip):
 - **Fliers over the map** - none, or the missions' dragon-flies, birds or winter hornets and how many:
   while fewer are there, one more flies in from beyond an edge of the map, as in the missions; a click
   that squashes one gives the player 1 money. They can also be placed by hand (the palette's units);
+- **Player's side** - green, the game's, or red: the player's units, flags and state bar take the
+  enemy's red and the enemy's take the green (the minimap and the glow of the selected train follow).
+  The player's units stay the player's; only the colours change. The path's dots keep their colours,
+  which are the orders (move green, attack red);
 - **Music, played in turn** - a list of files of the game's `music` folder: choose a file in the
   drop-down and **Add** it (after the one chosen in the list, or at the end), **Remove**, **Up** and
   **Down** change the list; the level plays them from the first, again and again, one file plays on, and
