@@ -62,6 +62,9 @@ int unit_price(int nvid);   // depot_rows.cpp: a unit's price in a factory
 const char* object_name(int nvid);   // editor_panel.cpp: the palette's (the game's) name of an object
 
 int map_water_z();   // editor_edit.cpp: the level of the map's water for WATER_Z, -1 none
+int map_water_level(int nvid);   // editor_edit.cpp: the level of the map's sheet of a kind (its tiles' VID), -1 none
+int map_flood_region(int nvid);  // editor_edit.cpp: the VID of a kind's splash region (752 or 751)
+bool map_flood_refuge(int& x, int& y);   // editor_edit.cpp: where the enemy's trains run from the rising water
 
 namespace {
 
@@ -105,7 +108,11 @@ const char* const OWN[] = {"CUSTOM_MAP", "MONEY", "START_DAYNIGHT", "RAIN", "NUK
                            // written only when set (the weather, the water's level): not on this list they stayed from the
                            // map's last save as "the author's own" and the editor wrote them again - twice in the script, the
                            // old value first (paulevs, Discord 2026-11-27)
-                           "RAIN_TYPE", "WATER_Z", "PLAYER_SIDE"};
+                           "RAIN_TYPE", "WATER_Z", "PLAYER_SIDE",
+                           // the rising water (Mission settings; l15's names and ours)
+                           "FLOOD", "FLOOD_FROM", "FLOOD_TO", "FLOOD_START", "FLOOD_TIME", "FLOOD_REPEAT", "FLOOD_RAIN",
+                           "FLOOD_NVID", "FLOOD_REGION_NVID", "FLOOD_REGION_Z", "FLOOD_WARNING", "FLOOD_SAVE_X", "FLOOD_SAVE_Y",
+                           "FLOOD_FILE", "FLOOD_Z1", "FLOOD_Z2"};
 constexpr int POSTS = 10;               // ATA_STAND0 ... ATA_STAND9
 
 // the train types of TrainsTactDeclares.lgc (ATT_<size>_<kind>)
@@ -135,6 +142,7 @@ struct Mission {
     std::vector<std::string> music = {"mus08.ogg", "mus07.ogg"};
     std::vector<std::pair<std::string, std::string>> extra;   // other defines of the block
     std::vector<int> plan_armies;   // writing: the army of each plan entry's factory (mission_save)
+    Flood flood;   // the rising water (editor_mission.h)
 };
 
 Mission g_mission;
@@ -2831,6 +2839,26 @@ Mission read_mission(const Parsed& p, bool block, const std::string& map) {
     m.weather = (std::max)(0, (std::min)(4, to_int(get("RAIN_TYPE", "0"))));
     m.nuke = to_int(get("NUKE", "1"), 1) != 0;   // daynight.lgc: lightning unless NUKE is 0
     m.side = (std::max)(0, (std::min)(3, to_int(get("PLAYER_SIDE", "0"))));
+    // the rising water: the editor's defines, or mission 15's (FLOOD_Z1 ... FLOOD_TIME: it waits FLOOD_TIME s,
+    // rises over as long and falls again, with rain) - a campaign map saved under a new name keeps its flood
+    if (to_int(get("FLOOD", "0")) != 0) {
+        Flood& f = m.flood;
+        const bool own = p.defines.count("FLOOD_FROM") != 0;
+        f.on = true;
+        f.nvid = to_int(get("FLOOD_NVID", "204"), 204);
+        f.from = to_int(get(own ? "FLOOD_FROM" : "FLOOD_Z1", "0"));
+        f.to = to_int(get(own ? "FLOOD_TO" : "FLOOD_Z2", "30"));
+        f.time = (std::max)(1, to_int(get("FLOOD_TIME", "80"), 80));
+        f.start = (std::max)(0, to_int(get(own ? "FLOOD_START" : "FLOOD_TIME", "80"), 80));
+        f.repeat = to_int(get("FLOOD_REPEAT", own ? "0" : "1")) != 0;
+        f.rain = to_int(get("FLOOD_RAIN", "1")) != 0;
+        if (p.defines.count("FLOOD_FILE")) {   // the file's lines (44 characters each) as one line: the dialog's box
+            f.text = read_text(unquote(p.defines.at("FLOOD_FILE")));
+            for (wchar_t& c : f.text)
+                if (c == L'\r' || c == L'\n') c = L' ';
+            f.text.erase(std::unique(f.text.begin(), f.text.end(), [](wchar_t x, wchar_t y) { return x == L' ' && y == L' '; }), f.text.end());
+        }
+    }
     m.reinforcements = to_int(get("PLAYER_REINFORCEMENT", "1"), 1);
     AiKnobs& ai = m.factories.ai;
     ai.limit = to_int(get("LIMIT_ATACKERS", "2"), 2);
@@ -2916,7 +2944,39 @@ std::vector<std::string> settings_block(const Mission& m, const ArrivalsState& a
     if (m.weather) define("RAIN_TYPE", std::to_string(m.weather));   // rain is daynight.lgc's default
     define("NUKE", m.nuke ? "1" : "0");
     if (m.side) define("PLAYER_SIDE", std::to_string(m.side));   // the game's green is no line
-    if (const int wz = map_water_z(); wz >= 0) {   // the water drowns units, as the missions' does
+    if (m.flood.on) {
+        // The rising water, by mission 15's names: trainstact.lgc's #ifdef FLOOD reads FLOOD_Z1, FLOOD_WARNING,
+        // FLOOD_SAVE_X/Y and flood_now_z (the AI's trains run to the refuge from under the water, keep off fights
+        // while flood_now_z is 5 or more over FLOOD_Z1, patrols stop past FLOOD_WARNING). FLOOD_Z1 is a variable
+        // here, flood_base_z: the start level, and the end level once the water has risen for good - the AI is
+        // itself again then, where l15's always falls back. WATER_Z, gametact.lgc's drowning (the same rule as
+        // l15's own loop: damage every second below the level), follows the water. The rise itself is the
+        // block "// <editor tact>" in main() (flood_tact).
+        const Flood& f = m.flood;
+        define("FLOOD", "1");
+        define("FLOOD_FROM", std::to_string(f.from));
+        define("FLOOD_TO", std::to_string(f.to));
+        define("FLOOD_START", std::to_string(f.start));
+        define("FLOOD_TIME", std::to_string(f.time));
+        define("FLOOD_REPEAT", f.repeat ? "1" : "0");
+        define("FLOOD_RAIN", f.rain ? "1" : "0");
+        define("FLOOD_NVID", std::to_string(f.nvid));
+        define("FLOOD_REGION_NVID", std::to_string(map_flood_region(f.nvid)));
+        define("FLOOD_REGION_Z", "1");
+        define("FLOOD_WARNING", std::to_string((std::max)(5, (f.to - f.from) * 2 / 5)));   // l15's 30 of its 73
+        int rx = 0, ry = 0;
+        if (!map_flood_refuge(rx, ry)) rx = ry = 0;
+        define("FLOOD_SAVE_X", std::to_string(rx));
+        define("FLOOD_SAVE_Y", std::to_string(ry));
+        if (!trim(to_pack(f.text)).empty()) define("FLOOD_FILE", quoted_path(folder + "\\flood.txt"));
+        out.push_back("int flood_now_z=" + std::to_string(f.from) + ",flood_base_z=" + std::to_string(f.from) +
+                      ",flood_step=0,flood_clock=0,flood_told=0,flood_file=0;");
+        define("FLOOD_Z1", "flood_base_z");
+        define("FLOOD_Z2", "FLOOD_TO");
+        define("WATER_Z", "flood_now_z");
+        patch::log("mission: rising water - VID %d from level %d to %d, %d s after the start, over %d s%s%s; the enemy's refuge %d,%d",
+                   f.nvid, f.from, f.to, f.start, f.time, f.repeat ? ", again and again" : "", f.rain ? ", with rain" : "", rx, ry);
+    } else if (const int wz = map_water_z(); wz >= 0) {   // the water drowns units, as the missions' does
         define("WATER_Z", std::to_string(wz));
         patch::log("mission: WATER_Z %d - a unit below the water takes damage every second (gametact.lgc)", wz);
     }
@@ -3340,6 +3400,96 @@ std::vector<std::string> push_block(const std::string& indent) {
     return out;
 }
 
+// The rising water in main(), after TrainsTact() (the block "// <editor tact>", with ArrivalsTact() in a map that
+// runs arrivals): mission 15's flood loop (l15.lgc's main) with the settings' defines and the state in the
+// settings block's variables. Every 128 ms (Time1In100): the sheet put at FLOOD_FROM when the level starts; FLOOD_START
+// s on it rises - flood_now_z from FLOOD_FROM to FLOOD_TO over FLOOD_TIME s, the kind's tiles and its region moved
+// with ChangeZUnit as l15 does -, 10 s before that the warning (FLOOD_FILE, as PrintObjectives prints the
+// objectives) and, with FLOOD_RAIN, the rain and its sound until the top (l15's StartRain, PlaySFX(18),
+// StopRain); at the top it stays (flood_base_z = FLOOD_TO: trainstact.lgc's AI sees no flood under way any more)
+// or, with FLOOD_REPEAT, falls back over FLOOD_TIME s and the wait begins again. Only the scripts' own functions:
+// a game without the editor's settings code runs it the same (the map's script carries all of it).
+std::vector<std::string> flood_tact(const std::string& indent) {
+    static const char* const LINES[] = {
+        "// the rising water (Mission settings), as mission 15's flood - written by the map editor",
+        "if( Time1In100() )",
+        "{",
+        "  iff(1)",
+        "  {",
+        "    flood_clock=GetTime();",
+        "    ChangeZUnit(FLOOD_NVID,FLOOD_FROM);",
+        "    ChangeZUnit(FLOOD_REGION_NVID,FLOOD_FROM+FLOOD_REGION_Z);",
+        "  }",
+        "  if( flood_step==0 )",
+        "  {",
+        "    if( !flood_told && GetTime()-flood_clock>(FLOOD_START-10)*1000 )",
+        "    {",
+        "      flood_told=1;",
+        "#ifdef FLOOD_FILE",
+        "      flood_file=FOpen(FLOOD_FILE);",
+        "      while( !FEof(flood_file) )",
+        "        MessageText(FRead(flood_file),-999999,-999999);",
+        "      FClose(flood_file);",
+        "#endif",
+        "      if( FLOOD_RAIN )",
+        "        StartRain();",
+        "    }",
+        "    if( FLOOD_RAIN && flood_told )",
+        "      PlaySFX(18);",
+        "    if( GetTime()-flood_clock>FLOOD_START*1000 )",
+        "    {",
+        "      flood_step=1;",
+        "      flood_clock=GetTime();",
+        "    }",
+        "  }",
+        "  else if( flood_step==1 )",
+        "  {",
+        "    if( GetTime()-flood_clock>=FLOOD_TIME*1000 )",
+        "    {",
+        "      flood_step=2;",
+        "      flood_now_z=FLOOD_TO;",
+        "    }",
+        "    else",
+        "      flood_now_z=FLOOD_FROM+(FLOOD_TO-FLOOD_FROM)*(GetTime()-flood_clock)/(FLOOD_TIME*1000);",
+        "    ChangeZUnit(FLOOD_NVID,flood_now_z);",
+        "    ChangeZUnit(FLOOD_REGION_NVID,flood_now_z+FLOOD_REGION_Z);",
+        "    if( FLOOD_RAIN )",
+        "      PlaySFX(18);",
+        "  }",
+        "  else if( flood_step==2 )",
+        "  {",
+        "    if( FLOOD_RAIN )",
+        "      StopRain();",
+        "    flood_clock=GetTime();",
+        "    if( FLOOD_REPEAT )",
+        "      flood_step=3;",
+        "    else",
+        "    {",
+        "      flood_step=4;",
+        "      flood_base_z=FLOOD_TO;",
+        "    }",
+        "  }",
+        "  else if( flood_step==3 )",
+        "  {",
+        "    if( GetTime()-flood_clock>=FLOOD_TIME*1000 )",
+        "    {",
+        "      flood_step=0;",
+        "      flood_told=0;",
+        "      flood_clock=GetTime();",
+        "      flood_now_z=FLOOD_FROM;",
+        "    }",
+        "    else",
+        "      flood_now_z=FLOOD_TO-(FLOOD_TO-FLOOD_FROM)*(GetTime()-flood_clock)/(FLOOD_TIME*1000);",
+        "    ChangeZUnit(FLOOD_NVID,flood_now_z);",
+        "    ChangeZUnit(FLOOD_REGION_NVID,flood_now_z+FLOOD_REGION_Z);",
+        "  }",
+        "}",
+    };
+    std::vector<std::string> out;
+    for (const char* line : LINES) out.push_back(line[0] == '#' ? std::string(line) : indent + line);
+    return out;
+}
+
 bool parse_patrol(const std::string& raw, TrainPatrol& out) {
     const std::string code = code_of(raw);
     const size_t at = code.find("PatrolEngine(FindNearestSprite(GETSPRITE_VID+");
@@ -3355,8 +3505,19 @@ enum : int {
     IDC_TITLE = 100, IDC_HEADER, IDC_MONEY, IDC_TIME, IDC_RAIN, IDC_NUKE, IDC_LIMIT, IDC_WAVES, IDC_TRAIN, IDC_START,
     IDC_QUEUE, IDC_OBJECTIVES, IDC_WIN, IDC_LOSE, IDC_BRIEF, IDC_ARRIVALS, IDC_WEATHER, IDC_PLAN, IDC_MUSIC,
     IDC_MUSIC_FILE, IDC_MUSIC_ADD, IDC_MUSIC_REMOVE, IDC_MUSIC_UP, IDC_MUSIC_DOWN, IDC_FLIES, IDC_FLY_COUNT,
-    IDC_WRITES, IDC_SCRIPT_NOTE, IDC_SIDE
+    IDC_WRITES, IDC_SCRIPT_NOTE, IDC_SIDE, IDC_FLOOD, IDC_FLOOD_KIND, IDC_FLOOD_FROM, IDC_FLOOD_TO, IDC_FLOOD_START,
+    IDC_FLOOD_TIME, IDC_FLOOD_REPEAT, IDC_FLOOD_RAIN, IDC_FLOOD_TEXT
 };
+// The rising water's kinds of liquid: the sheets the editor lays (editor_edit.cpp WATER_KINDS), by their texts.
+struct FloodKind {
+    int nvid;
+    const char* key;
+    const char* english;
+};
+const FloodKind FLOOD_KINDS[] = {{204, "WaterLight", "light water"}, {199, "WaterDark", "dark water"},
+                                 {205, "WaterSwamp", "swamp water"}, {229, "WaterSwamp2", "swamp water 2"},
+                                 {293, "WaterLava", "lava"}};
+constexpr int FLOOD_MAX_Z = 400;   // the highest level of a flood (the editor's MAX_Z of the ground and objects)
 // The authors' fliers over the map (environmenttact.lgc calls Muxi(MUXI_NVID, MUXI) of civil.lgc: while
 // fewer than MUXI of the kind are there, one more comes in from beyond a map edge, army 2): none, the
 // dragon-fly of missions 2, 3, 4, 8 and 9, the bird of 12, 13, 14 and 20, the winter hornet of 16-19.
@@ -3624,6 +3785,30 @@ std::string apply_fields(const Fields& f, Mission& n) {
             error = ui_printf(ui_format("ErrMusicMany", "Music: at most %d files"), MUSIC_MAX);
         n.music = music;
     }
+    if (f.count(IDC_FLOOD)) {   // the rising water: its numbers are read only when it is on
+        Flood w = n.flood;
+        w.on = get(IDC_FLOOD) == L"1";
+        int kind = w.nvid;
+        if (number(IDC_FLOOD_KIND, kind) &&
+            std::any_of(std::begin(FLOOD_KINDS), std::end(FLOOD_KINDS), [&](const FloodKind& k) { return k.nvid == kind; }))
+            w.nvid = kind;
+        w.repeat = get(IDC_FLOOD_REPEAT) == L"1";
+        w.rain = get(IDC_FLOOD_RAIN) == L"1";
+        w.text = get(IDC_FLOOD_TEXT);
+        if (w.on) {
+            int from = 0, to = 0, start = 0, rise = 0;
+            if ((!number(IDC_FLOOD_FROM, from) || !number(IDC_FLOOD_TO, to) || from < 0 || to > FLOOD_MAX_Z || to <= from) &&
+                error.empty())
+                error = ui_printf(ui_format("ErrFlood", "Rising water: the end level above the start level (levels 0-%d)"), FLOOD_MAX_Z);
+            if ((!number(IDC_FLOOD_START, start) || !number(IDC_FLOOD_TIME, rise) || start < 0 || rise < 1) && error.empty())
+                error = ui_text("ErrFloodTime", "Rising water: the times in seconds, it rises for 1 s at least");
+            w.from = from;
+            w.to = to;
+            w.start = start;
+            w.time = rise;
+        }
+        n.flood = w;
+    }
     if (!number(IDC_LIMIT, n.factories.ai.limit) && error.empty()) error = ui_text("ErrAttackers", "Enemy attackers at once: a number");
     if (f.count(IDC_WAVES)) {   // a map whose arrivals the editor runs has the Arrivals panel instead
         if (!number(IDC_WAVES, n.reinforcements) && error.empty()) error = ui_text("ErrWaves", "Reinforcement waves: a number");
@@ -3725,9 +3910,48 @@ bool music_command(HWND dialog, int id, int code) {
     return true;
 }
 
+// The rising water as the dialog and a test file start with it: the mission's, or - not set yet - over the map's
+// own sheet (the first kind it has, at its level), 30 levels up.
+Flood flood_shown(const Mission& m) {
+    Flood f = m.flood;
+    if (f.on) return f;
+    for (const FloodKind& k : FLOOD_KINDS)
+        if (map_water_level(k.nvid) >= 0) {
+            f.nvid = k.nvid;
+            f.from = map_water_level(k.nvid);
+            f.to = (std::min)(FLOOD_MAX_Z, f.from + 30);
+            break;
+        }
+    return f;
+}
+
+// The rising water's boxes are used only while its box is ticked.
+void flood_boxes(HWND dialog) {
+    const bool on = IsDlgButtonChecked(dialog, IDC_FLOOD) == BST_CHECKED;
+    for (int id = IDC_FLOOD_KIND; id <= IDC_FLOOD_TEXT; ++id) EnableWindow(GetDlgItem(dialog, id), on);
+}
+
 INT_PTR CALLBACK mission_proc(HWND dialog, UINT m, WPARAM w, LPARAM) {
     Mission& s = g_mission;
     if (m == WM_INITDIALOG) {
+        {   // the rising water
+            const Flood f = flood_shown(s);
+            CheckDlgButton(dialog, IDC_FLOOD, f.on ? BST_CHECKED : BST_UNCHECKED);
+            for (const FloodKind& k : FLOOD_KINDS) {
+                const LRESULT i = SendDlgItemMessageW(dialog, IDC_FLOOD_KIND, CB_ADDSTRING, 0,
+                                                      reinterpret_cast<LPARAM>(ui_wtext(k.key, k.english).c_str()));
+                SendDlgItemMessageW(dialog, IDC_FLOOD_KIND, CB_SETITEMDATA, i, k.nvid);
+                if (k.nvid == f.nvid) SendDlgItemMessageW(dialog, IDC_FLOOD_KIND, CB_SETCURSEL, i, 0);
+            }
+            SetDlgItemInt(dialog, IDC_FLOOD_FROM, f.from, TRUE);
+            SetDlgItemInt(dialog, IDC_FLOOD_TO, f.to, TRUE);
+            SetDlgItemInt(dialog, IDC_FLOOD_START, f.start, TRUE);
+            SetDlgItemInt(dialog, IDC_FLOOD_TIME, f.time, TRUE);
+            CheckDlgButton(dialog, IDC_FLOOD_REPEAT, f.repeat ? BST_CHECKED : BST_UNCHECKED);
+            CheckDlgButton(dialog, IDC_FLOOD_RAIN, f.rain ? BST_CHECKED : BST_UNCHECKED);
+            SetDlgItemTextW(dialog, IDC_FLOOD_TEXT, f.text.c_str());
+            flood_boxes(dialog);
+        }
         SetDlgItemTextW(dialog, IDC_TITLE, s.title.c_str());
         SetDlgItemTextW(dialog, IDC_HEADER, s.header.c_str());
         SetDlgItemInt(dialog, IDC_MONEY, s.money, TRUE);
@@ -3786,6 +4010,16 @@ INT_PTR CALLBACK mission_proc(HWND dialog, UINT m, WPARAM w, LPARAM) {
         return TRUE;
     }
     if (m != WM_COMMAND) return FALSE;
+    if (LOWORD(w) == IDC_FLOOD && HIWORD(w) == BN_CLICKED) {
+        flood_boxes(dialog);
+        return TRUE;
+    }
+    if (LOWORD(w) == IDC_FLOOD_KIND && HIWORD(w) == CBN_SELCHANGE) {   // a kind the map has: its sheet's level to start from
+        const LRESULT k = SendDlgItemMessageW(dialog, IDC_FLOOD_KIND, CB_GETCURSEL, 0, 0);
+        const int level = k >= 0 ? map_water_level(static_cast<int>(SendDlgItemMessageW(dialog, IDC_FLOOD_KIND, CB_GETITEMDATA, k, 0))) : -1;
+        if (level >= 0) SetDlgItemInt(dialog, IDC_FLOOD_FROM, level, TRUE);
+        return TRUE;
+    }
     if (LOWORD(w) == IDC_WRITES && HIWORD(w) == BN_CLICKED) {   // the note says what a save will do
         SetDlgItemTextW(dialog, IDC_SCRIPT_NOTE, script_note(IsDlgButtonChecked(dialog, IDC_WRITES) != BST_CHECKED).c_str());
         return TRUE;
@@ -3810,6 +4044,14 @@ INT_PTR CALLBACK mission_proc(HWND dialog, UINT m, WPARAM w, LPARAM) {
         fields[IDC_FLY_COUNT] = item_text(dialog, IDC_FLY_COUNT);
     }
     fields[IDC_MUSIC] = music_list_text(dialog);
+    {   // the rising water
+        const LRESULT k = SendDlgItemMessageW(dialog, IDC_FLOOD_KIND, CB_GETCURSEL, 0, 0);
+        fields[IDC_FLOOD] = IsDlgButtonChecked(dialog, IDC_FLOOD) == BST_CHECKED ? L"1" : L"0";
+        fields[IDC_FLOOD_KIND] = std::to_wstring(k >= 0 ? static_cast<int>(SendDlgItemMessageW(dialog, IDC_FLOOD_KIND, CB_GETITEMDATA, k, 0)) : 204);
+        for (int id : {IDC_FLOOD_FROM, IDC_FLOOD_TO, IDC_FLOOD_START, IDC_FLOOD_TIME, IDC_FLOOD_TEXT}) fields[id] = item_text(dialog, id);
+        fields[IDC_FLOOD_REPEAT] = IsDlgButtonChecked(dialog, IDC_FLOOD_REPEAT) == BST_CHECKED ? L"1" : L"0";
+        fields[IDC_FLOOD_RAIN] = IsDlgButtonChecked(dialog, IDC_FLOOD_RAIN) == BST_CHECKED ? L"1" : L"0";
+    }
     Mission n = s;
     const std::string error = apply_fields(fields, n);
     if (!error.empty()) {
@@ -3852,6 +4094,16 @@ Fields current_fields() {
         f.erase(IDC_WAVES);
         f.erase(IDC_TRAIN);
     }
+    const Flood w = flood_shown(s);   // the rising water
+    f[IDC_FLOOD] = w.on ? L"1" : L"0";
+    f[IDC_FLOOD_KIND] = std::to_wstring(w.nvid);
+    f[IDC_FLOOD_FROM] = std::to_wstring(w.from);
+    f[IDC_FLOOD_TO] = std::to_wstring(w.to);
+    f[IDC_FLOOD_START] = std::to_wstring(w.start);
+    f[IDC_FLOOD_TIME] = std::to_wstring(w.time);
+    f[IDC_FLOOD_REPEAT] = w.repeat ? L"1" : L"0";
+    f[IDC_FLOOD_RAIN] = w.rain ? L"1" : L"0";
+    f[IDC_FLOOD_TEXT] = w.text;
     return f;
 }
 
@@ -3915,6 +4167,11 @@ void mission_load(const std::string& map) {
     g_arrivals.waves = g_mission.reinforcements;
     if (g_arrivals.on) read_arrivals(p, g_arrivals);
     g_arrivals_refusal = !g_managed ? 1 : !g_arrivals.on && (b.trains_tact < 0 || b.header < 0) ? 2 : 0;
+    if (g_mission.flood.on) {
+        const Flood& f = g_mission.flood;
+        patch::log("mission: rising water read - VID %d from level %d to %d, %d s after the start, over %d s%s%s%s", f.nvid, f.from, f.to,
+                   f.start, f.time, f.repeat ? ", again and again" : "", f.rain ? ", with rain" : "", f.text.empty() ? "" : ", a warning");
+    }
     patch::log("mission: %s (%s) - %s%s, %u push lines of the editor, %u of the script, %u start trains, %u in the queue, %s",
                script_of(map).c_str(), file_stamp(text).c_str(), g_managed ? "an editor mission" : "no editor blocks",
                g_own_script ? " - the author's own script, the editor writes nothing into it" : "",
@@ -3956,6 +4213,7 @@ std::string mission_arrivals_refusal() {
                                                           "FROM");
 }
 const std::vector<TrainTemplate>& mission_train_templates() { return templates(); }
+const Flood& mission_flood() { return g_mission.flood; }
 
 // The authors' trains as the game's scripts have them, for the panels' TEMPLATE... lists: every
 // int this_trainNN[] of maps\script\TrainsTactDeclares.lgc (with the name of the ATT_ define before
@@ -4107,7 +4365,7 @@ bool mission_dialog(HWND owner, bool* open_arrivals, bool* open_plan) {
     using namespace dialog;
     // the trains' rows on the left as they were; the map's name on top of them, the money, the time
     // and the weather in a column on the right, each with its label in full words
-    DialogTemplate t(ui_wtext("MissionTitle", "Mission settings").c_str(), 620, 346);
+    DialogTemplate t(ui_wtext("MissionTitle", "Mission settings").c_str(), 620, 412);
     const DWORD label = SS_LEFT;
     // a custom map's title and header are its name (Rename changes them): shown, not edited
     const DWORD named = titled_by_name() ? ES_READONLY : 0;
@@ -4198,8 +4456,30 @@ bool mission_dialog(HWND owner, bool* open_arrivals, bool* open_plan) {
     // the author's own script: unticked, a save writes nothing into it (the line OWN_MARK keeps the choice)
     t.item(BUTTON, ui_wtext("MissionWritesScript", "The editor writes the map's script (its marked blocks)").c_str(), IDC_WRITES,
            BS_AUTOCHECKBOX | WS_TABSTOP, 8, 312, 404, 12);
-    t.item(BUTTON, ui_wtext("ButtonOk", "OK").c_str(), IDOK, BS_DEFPUSHBUTTON | WS_TABSTOP, 504, 326, 50, 14);
-    t.item(BUTTON, ui_wtext("ButtonCancel", "Cancel").c_str(), IDCANCEL, BS_PUSHBUTTON | WS_TABSTOP, 562, 326, 50, 14);
+    // the rising water (mission 15's flood): on, the kind, the levels, when and how long, again and again, rain, the
+    // warning - a row under the texts, across
+    t.item(BUTTON, ui_wtext("MissionFlood", "Rising water, as in mission 15").c_str(), IDC_FLOOD, BS_AUTOCHECKBOX | WS_TABSTOP, 8, 332, 150, 12);
+    t.item(STATIC, ui_wtext("MissionFloodKind", "Liquid:").c_str(), -1, label, 162, 334, 40, 8);
+    t.item(COMBOBOX, L"", IDC_FLOOD_KIND, CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL, 204, 332, 92, 80);
+    t.item(STATIC, ui_wtext("MissionFloodFrom", "Level from:").c_str(), -1, label, 304, 334, 50, 8);
+    t.item(EDIT, L"", IDC_FLOOD_FROM, LINE | ES_NUMBER, 356, 332, 24, 12);
+    t.item(STATIC, ui_wtext("MissionFloodTo", "to:").c_str(), -1, label, 384, 334, 16, 8);
+    t.item(EDIT, L"", IDC_FLOOD_TO, LINE | ES_NUMBER, 402, 332, 24, 12);
+    t.item(STATIC, ui_wtext("MissionFloodStart", "Rises after (s):").c_str(), -1, label, 8, 352, 70, 8);
+    t.item(EDIT, L"", IDC_FLOOD_START, LINE | ES_NUMBER, 80, 350, 30, 12);
+    t.item(STATIC, ui_wtext("MissionFloodTime", "for (s):").c_str(), -1, label, 116, 352, 40, 8);
+    t.item(EDIT, L"", IDC_FLOOD_TIME, LINE | ES_NUMBER, 158, 350, 30, 12);
+    t.item(BUTTON, ui_wtext("MissionFloodRepeat", "Then falls and comes again").c_str(), IDC_FLOOD_REPEAT, BS_AUTOCHECKBOX | WS_TABSTOP,
+           196, 350, 130, 12);
+    t.item(BUTTON, ui_wtext("MissionFloodRain", "Rain with it").c_str(), IDC_FLOOD_RAIN, BS_AUTOCHECKBOX | WS_TABSTOP, 330, 350, 96, 12);
+    t.item(STATIC, ui_wtext("MissionFloodText", "Warning, 10 s before:").c_str(), -1, label, 8, 370, 110, 8);
+    t.item(EDIT, L"", IDC_FLOOD_TEXT, LINE, 120, 368, 306, 12);
+    t.item(STATIC, ui_wtext("MissionFloodNote", "Units under the water drown, the enemy's trains run to the highest track. OK lays the "
+                                                "liquid's sheet over the whole map at the start level; F in the editor shows what the "
+                                                "end level floods.").c_str(),
+           -1, label, 8, 384, 418, 24);
+    t.item(BUTTON, ui_wtext("ButtonOk", "OK").c_str(), IDOK, BS_DEFPUSHBUTTON | WS_TABSTOP, 504, 392, 50, 14);
+    t.item(BUTTON, ui_wtext("ButtonCancel", "Cancel").c_str(), IDCANCEL, BS_PUSHBUTTON | WS_TABSTOP, 562, 392, 50, 14);
     g_open_arrivals = g_open_plan = false;
     const INT_PTR result = DialogBoxIndirectParamW(GetModuleHandleW(nullptr), t.get(), owner, mission_proc, 0);
     if (result == 1) patch::log("mission: settings changed");
@@ -4312,20 +4592,43 @@ void mission_save(const std::string& map, const std::string& from) {
     }
     std::vector<Splice> splices = {{b.open, b.close, settings_block(written, arrivals, map)},
                                    {b.main_open, b.main_close, push_block(indent_of(b.main_open))}};
-    if (arrivals.on) {
-        const std::vector<std::string> runner(std::begin(ARRIVALS_RUNNER), std::end(ARRIVALS_RUNNER));
-        if (b.arrivals()) {
-            splices.push_back({b.arrivals_open, b.arrivals_close, runner});
-            splices.push_back({b.tact_open, b.tact_close, {indent_of(b.tact_open) + "ArrivalsTact();"}});
-        } else {
-            std::vector<std::string> block{ARRIVALS_OPEN};
-            block.insert(block.end(), runner.begin(), runner.end());
-            block.push_back(ARRIVALS_CLOSE);
-            splices.push_back({b.header, b.header + 1, block});
-            const std::string indent = indent_of(b.trains_tact);
-            splices.push_back({b.trains_tact, b.trains_tact + 1, {indent + TACT_OPEN, indent + "ArrivalsTact();", indent + TACT_CLOSE}});
-            patch::log("mission: %s converted to arrivals", script.c_str());
+    // main()'s block after TrainsTact(): the arrivals' call and the rising water (flood_tact); a map that runs no
+    // arrivals gets the block for the water alone, and keeps it (emptied) when the water is taken away
+    const bool tact_block = b.tact_open >= 0 && b.tact_close > b.tact_open;
+    const bool can_tact = tact_block || (b.header >= 0 && b.trains_tact > b.header);
+    auto tact = [&](const std::string& indent) {
+        std::vector<std::string> lines;
+        if (arrivals.on) lines.push_back(indent + "ArrivalsTact();");
+        if (g_mission.flood.on) {
+            const std::vector<std::string> water = flood_tact(indent);
+            lines.insert(lines.end(), water.begin(), water.end());
         }
+        return lines;
+    };
+    if (g_mission.flood.on && !can_tact) {
+        patch::log("mission: %s has no TrainsTact(); after header.lgc - its rising water is not written", script.c_str());
+        edit_message_text("MsgFloodNotWritten", "saved without the rising water: the script has no TrainsTact();");
+    }
+    if (arrivals.on && !b.arrivals()) {
+        const std::vector<std::string> runner(std::begin(ARRIVALS_RUNNER), std::end(ARRIVALS_RUNNER));
+        std::vector<std::string> block{ARRIVALS_OPEN};
+        block.insert(block.end(), runner.begin(), runner.end());
+        block.push_back(ARRIVALS_CLOSE);
+        splices.push_back({b.header, b.header + 1, block});
+        patch::log("mission: %s converted to arrivals", script.c_str());
+    } else if (arrivals.on) {
+        const std::vector<std::string> runner(std::begin(ARRIVALS_RUNNER), std::end(ARRIVALS_RUNNER));
+        splices.push_back({b.arrivals_open, b.arrivals_close, runner});
+    }
+    if (tact_block) {
+        splices.push_back({b.tact_open, b.tact_close, tact(indent_of(b.tact_open))});
+    } else if (can_tact && (arrivals.on || g_mission.flood.on)) {
+        const std::string indent = indent_of(b.trains_tact);
+        std::vector<std::string> block{indent + TACT_OPEN};
+        const std::vector<std::string> body = tact(indent);
+        block.insert(block.end(), body.begin(), body.end());
+        block.push_back(indent + TACT_CLOSE);
+        splices.push_back({b.trains_tact, b.trains_tact + 1, block});
     }
     std::sort(splices.begin(), splices.end(), [](const Splice& a, const Splice& c) { return a.after < c.after; });
     std::vector<std::string> out;
@@ -4349,6 +4652,8 @@ void mission_save(const std::string& map, const std::string& from) {
     write_text(folder + "\\objectives.txt", text_file(g_mission.objectives));
     write_text(folder + "\\win.txt", text_file(g_mission.win));
     write_text(folder + "\\loose.txt", text_file(g_mission.lose));
+    if (g_mission.flood.on && !trim(to_pack(g_mission.flood.text)).empty())   // the rising water's warning (FLOOD_FILE)
+        write_text(folder + "\\flood.txt", text_file(g_mission.flood.text));
     std::vector<std::wstring> pages = g_mission.brief;
     if (pages.empty()) pages.push_back(g_mission.objectives);
     std::string list;
@@ -4478,7 +4783,9 @@ static bool plan_of_line(const std::string& text, FactoryTrain& t) {
 
 // Test mode (editor.cpp's WM_COPYDATA 40042): the settings of a file instead of the dialog - UTF-8
 // lines "key: value" with the keys title, header, money, time (1-4), rain (0-2), weather (0-4), nuke (0/1),
-// side (the player's side: 0 the game's green, 1 red, 2 yellow, 3 black),
+// side (the player's side: 0 the game's green, 1 red, 2 yellow, 3 black), the rising water's flood (0/1),
+// flood_kind (its tiles' VID: 204, 199, 205, 229, 293), flood_from, flood_to (levels), flood_start, flood_time (s),
+// flood_repeat, flood_rain (0/1) and flood_text (the warning),
 // music (the files of music\ the level plays in turn, separated by commas, e.g. mus05.ogg, mus07.ogg;
 // empty: none), limit,
 // waves, train, start and queue (a line per train), objectives, win, lose and brief ("\n" in a
@@ -4495,7 +4802,9 @@ bool mission_settings_from_file(const std::string& path) {
         {"rain", IDC_RAIN}, {"weather", IDC_WEATHER}, {"nuke", IDC_NUKE}, {"side", IDC_SIDE}, {"limit", IDC_LIMIT}, {"waves", IDC_WAVES},
         {"train", IDC_TRAIN}, {"start", IDC_START}, {"queue", IDC_QUEUE}, {"objectives", IDC_OBJECTIVES},
         {"win", IDC_WIN}, {"lose", IDC_LOSE}, {"brief", IDC_BRIEF}, {"music", IDC_MUSIC},
-        {"flies", IDC_FLIES}, {"flies_count", IDC_FLY_COUNT}};
+        {"flies", IDC_FLIES}, {"flies_count", IDC_FLY_COUNT}, {"flood", IDC_FLOOD}, {"flood_kind", IDC_FLOOD_KIND},
+        {"flood_from", IDC_FLOOD_FROM}, {"flood_to", IDC_FLOOD_TO}, {"flood_start", IDC_FLOOD_START}, {"flood_time", IDC_FLOOD_TIME},
+        {"flood_repeat", IDC_FLOOD_REPEAT}, {"flood_rain", IDC_FLOOD_RAIN}, {"flood_text", IDC_FLOOD_TEXT}};
     Fields fields = current_fields();
     std::map<int, bool> cleared;
     ArrivalsState arrivals = g_arrivals;

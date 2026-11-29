@@ -6905,6 +6905,122 @@ void sheet_level(int by) {
             region ? ui_text("MsgSheetWithRegion", " and its region") : "");
 }
 
+// ---- the rising water (Mission settings; editor-mission.md "Rising water") ----
+//
+// The water of mission 15's flood is its sheet: l15's 430 light-water tiles cover the whole map, and its script
+// moves them all with ChangeZUnit, so the water comes up wherever the ground's picture is lower than the level. An
+// editor map's flood (editor_mission.cpp flood_tact) moves the sheet of the kind it names the same way, so the
+// sheet must be there and cover the map: OK in Mission settings puts the kind's sheet at the start level (laid
+// again there, as LEVEL - + does) and lays the kind's tiles over every square that has no water tile yet - and
+// over the rows past the map's bottom edge that the risen sheet is drawn over (a tile at level z is drawn z px
+// higher: a sheet laid square by square over the map alone leaves the bottom `to` px of the picture uncovered at
+// the end level) -, with the kind's splash region where the map has none. One step of the history. Squares of
+// another kind stay as they are (two kinds in a square show each other), so that water does not rise.
+const WaterKind* water_kind(int nvid) {
+    for (const WaterKind& k : WATER_KINDS)
+        if (k.nvid == nvid) return &k;
+    return nullptr;
+}
+
+// The squares of the 128 grid the sheet of a flood rising to `to` must cover: the map's and the rows below it.
+int flood_rows(int to) { return (grid_height() * 8 - 1 + (std::max)(0, to)) / 128 + 1; }
+
+}  // namespace
+
+void edit_flood_sheet() {
+    const Flood& f = mission_flood();
+    const WaterKind* k = f.on ? water_kind(f.nvid) : nullptr;
+    if (!k || !grid()) return;
+    const size_t steps = g_undo.size();
+    const int was = water_level_of(k->nvid);
+    if (was >= 0 && was != f.from) {   // the sheet to the start level, as LEVEL - + moves it
+        const int keep = g_region_kind;
+        g_region_kind = static_cast<int>(k - WATER_KINDS) + 1;
+        sheet_level(f.from - was);
+        g_region_kind = keep;
+    }
+    std::set<std::pair<int, int>> taken;
+    for_each_object([&](uint8_t* o) {
+        if (!removed(o) && is_water_tile(nvid_of(o)))
+            taken.insert({static_cast<int>(std::floor(at<float>(o, O_X) / 128)), static_cast<int>(std::floor(at<float>(o, O_Y) / 128))});
+    });
+    std::vector<uint8_t*> objects;
+    std::vector<State> before;
+    const int qw = (grid_width() * 8 + 127) / 128, qh = flood_rows(f.to);
+    for (int j = 0; j < qh; ++j)
+        for (int i = 0; i < qw; ++i)
+            if (!taken.count({i, j}))
+                if (uint8_t* o = create(k->nvid, 64.0f + 128 * i, 64.0f + 128 * j, static_cast<float>(f.from), 0, 0)) {
+                    objects.push_back(o);
+                    State none = state_of(o);
+                    none.present = false;
+                    before.push_back(none);
+                }
+    const size_t made = objects.size();
+    if (made && !sheet_region(*k)) {   // the kind's splash region, as the missions have it (lay_sheet)
+        if (uint8_t* region = create(sheet_region_vid(*k), 64, 64.0f + f.from + 1, static_cast<float>(f.from + 1), 0, 0)) {
+            at<float>(region, RG_WIDTH) = 32;
+            at<float>(region, RG_HEIGHT) = 32;
+            at<uint32_t>(region, RG_FLAGS) |= 8u;
+            set_region_splash(region, k->splash);
+            objects.push_back(region);
+            State none = state_of(region);
+            none.present = false;
+            before.push_back(none);
+        }
+    }
+    if (!objects.empty()) commit({"OpFloodSheet", "sheet of the rising water"}, objects, before);
+    if (g_undo.size() > steps + 1) merge_steps(static_cast<unsigned>(g_undo.size() - steps), {"OpFloodSheet", "sheet of the rising water"});
+    if (g_undo.size() > steps)
+        MESSAGE("MsgFloodSheet", "rising water: the sheet of %s at level %d over the whole map (%u tiles laid%s) - F shows what level %d floods",
+                ui_text(k->key, k->english), f.from, static_cast<unsigned>(made),
+                was >= 0 && was != f.from ? ui_text("MsgFloodSheetMoved", ", the sheet moved to the start level") : "", f.to);
+}
+
+int map_water_level(int nvid) { return water_level_of(nvid); }
+int map_flood_region(int nvid) {
+    const WaterKind* k = water_kind(nvid);
+    return k ? sheet_region_vid(*k) : VID_REGION;
+}
+
+// Where the enemy's trains go from the rising water (FLOOD_SAVE_X/Y: trainstact.lgc drives an AI train that is below
+// the water there, within 100 px at random): a rail the end level does not reach - the one nearest to the enemy's
+// factory (l15's refuge lies by the enemy's base), else the highest -, or the highest rail of all when the water
+// covers every one. False when the map has no rail.
+bool map_flood_refuge(int& x, int& y) {
+    const Flood& f = mission_flood();
+    uint8_t* factory = nullptr;
+    std::vector<uint8_t*> rails;
+    for_each_object([&](uint8_t* o) {
+        if (removed(o)) return;
+        if (class_of(o) == B_RAIL) rails.push_back(o);
+        else if (!factory && nvid_of(o) == VID_DEPOT && army_of(o) == 1) factory = o;
+    });
+    if (rails.empty()) return false;
+    float top = -1e9f;
+    for (uint8_t* r : rails) top = (std::max)(top, at<float>(r, O_Z));
+    const bool dry = top >= f.to;
+    uint8_t* best = nullptr;
+    float score = 1e30f;
+    for (uint8_t* r : rails) {   // the same rail whatever the objects' order (a save and a load change it): ties by place
+        const float z = at<float>(r, O_Z);
+        if (dry ? z < f.to : z < top) continue;
+        const float s = factory && dry ? std::hypot(at<float>(r, O_X) - at<float>(factory, O_X), at<float>(r, O_Y) - at<float>(factory, O_Y))
+                                       : -z;
+        const bool before = best && s == score &&
+                            (at<float>(r, O_Y) < at<float>(best, O_Y) || (at<float>(r, O_Y) == at<float>(best, O_Y) && at<float>(r, O_X) < at<float>(best, O_X)));
+        if (!best || s < score || before) {
+            best = r;
+            score = s;
+        }
+    }
+    x = static_cast<int>(std::lround(at<float>(best, O_X)));
+    y = static_cast<int>(std::lround(at<float>(best, O_Y)));
+    return true;
+}
+
+namespace {
+
 // A change of a region as one step of the history.
 template <typename F> void region_change(uint8_t* o, F f) {
     const std::vector<State> before = states({o});
@@ -9864,6 +9980,119 @@ void draw_regions() {
         fill_rect(l, t, l + 1, b, c);
         fill_rect(r - 1, t, r, b, c);
     }
+}
+
+// The rising water's preview (F; Mission settings' RISING WATER): what the end level floods, drawn over the held
+// level - blue where the sheet at the end level shows over ground it does not cover at the start level (the
+// engine's own test: the ground's picture lower than the level, ground_level_at, in the squares the kind's tiles
+// cover once risen - a tile at level z is drawn z px higher), a red mark on every rail and every unit or building
+// that will stand under the water (its z below the end level: the drowning of gametact.lgc takes it, a train on
+// such a rail too), and a green one where the enemy's trains run to (map_flood_refuge). Only in the editor's
+// overlay, never in play.
+bool g_flood_preview = false;
+
+struct FloodCount {
+    unsigned rails = 0, units = 0;
+};
+
+// The rails and units the end level covers (the marks, and the status line's numbers).
+template <typename F> FloodCount each_flooded(int to, F f) {
+    FloodCount n;
+    for_each_object([&](uint8_t* o) {
+        if (removed(o) || is_region(o) || is_water_tile(nvid_of(o)) || at<float>(o, O_Z) >= to) return;
+        const int nvid = nvid_of(o);
+        if (class_of(o) == B_RAIL) {
+            ++n.rails;
+            f(o, true);
+        } else if (at<int>(vid_of(o), V_MAX_HP) > 0 && nvid != VID_MINE && nvid != 250 && nvid != 418) {   // gametact.lgc's WATER_Z_ARRAY, l15's mine
+            ++n.units;
+            f(o, false);
+        }
+    });
+    return n;
+}
+
+float draw_text(int font, float x, float y, const char* text, bool right, int step);   // below
+
+void draw_flood_preview() {
+    const Flood& f = mission_flood();
+    if (!g_flood_preview || !f.on) return;
+    uint8_t* w = world();
+    const float cam_x = at<float>(w, W_CAMERA_X), cam_y = at<float>(w, W_CAMERA_Y);
+    const Box v = view();
+    // the squares the kind's tiles cover (none on the map yet: all of them, as OK lays them)
+    const int qw = (grid_width() * 8 + 127) / 128, qh = flood_rows(f.to);
+    std::vector<char> cover(static_cast<size_t>(qw) * qh, 0);
+    bool any = false;
+    for_each_object([&](uint8_t* o) {
+        if (removed(o) || nvid_of(o) != f.nvid) return;
+        const int i = static_cast<int>(std::floor(at<float>(o, O_X) / 128)), j = static_cast<int>(std::floor(at<float>(o, O_Y) / 128));
+        if (i >= 0 && i < qw && j >= 0 && j < qh) cover[static_cast<size_t>(j) * qw + i] = 1;
+        any = true;
+    });
+    auto covered = [&](float px, float py, int level) {
+        if (!any) return true;
+        const int i = static_cast<int>(std::floor(px / 128)), j = static_cast<int>(std::floor((py + level) / 128));
+        return i >= 0 && i < qw && j >= 0 && j < qh && cover[static_cast<size_t>(j) * qw + i] != 0;
+    };
+    FillBatch batch;
+    constexpr int STEP = 4;
+    for (float y = v.t; ground_ready() && y < v.b; y += STEP) {
+        float run = -1;   // the run of flooded cells of this row, from its left
+        for (float x = v.l; x <= v.r; x += STEP) {
+            const float px = x + cam_x + STEP / 2, py = y + cam_y + STEP / 2;
+            const int g = ground_level_at(px, py);
+            const bool flooded = x < v.r && g < f.to && covered(px, py, f.to) && !(g < f.from && covered(px, py, f.from));
+            if (flooded && run < 0) run = x;
+            if (!flooded && run >= 0) {
+                fill_rect(run, y, x, (std::min)(y + STEP, v.b), 0x702060ff);
+                run = -1;
+            }
+        }
+    }
+    each_flooded(f.to, [&](uint8_t* o, bool rail) {
+        const float x = at<float>(o, O_X) - cam_x, y = at<float>(o, O_Y) - at<float>(o, O_Z) - cam_y;
+        if (x < v.l - 12 || x > v.r + 12 || y < v.t - 12 || y > v.b + 12) return;
+        if (rail) {
+            fill_diamond(x, y, 5, 0xe0000000);
+            fill_diamond(x, y, 3.5f, 0xf0ff3030);
+        } else {   // a frame round the unit's place
+            fill_rect(x - 9, y - 9, x + 9, y + 9, 0xd0000000);
+            fill_rect(x - 8, y - 8, x + 8, y + 8, 0xf0ff3030);
+            fill_rect(x - 6, y - 6, x + 6, y + 6, 0x60000000);
+        }
+    });
+    int rx = 0, ry = 0;
+    if (map_flood_refuge(rx, ry)) {
+        float z = 0;
+        for_each_object([&](uint8_t* o) {
+            if (!removed(o) && class_of(o) == B_RAIL && std::lround(at<float>(o, O_X)) == rx && std::lround(at<float>(o, O_Y)) == ry) z = at<float>(o, O_Z);
+        });
+        const float x = rx - cam_x, y = ry - z - cam_y;
+        fill_diamond(x, y, 8, 0xe0000000);
+        fill_diamond(x, y, 6, 0xf030e030);
+        batch.flush();
+        draw_text(FONT_TIPS, x + 10, y - 6, ui_text("WordFloodRefuge", "the enemy's refuge"), false, 3);
+    }
+}
+
+void flood_preview_toggle() {
+    const Flood& f = mission_flood();
+    if (!f.on) {
+        g_flood_preview = false;
+        MESSAGE("MsgFloodNone", "rising water's preview (F): the map has no rising water - Mission settings");
+        return;
+    }
+    g_flood_preview = !g_flood_preview;
+    // the blue needs the ground's picture as it is drawn (its depths), read as a ground tool reads it; without
+    // it (a picture too big to read) only the marks are drawn
+    if (g_flood_preview && !ground_paintable(true)) patch::log("edit: rising water's preview without the ground's picture - only the marks");
+    const FloodCount n = each_flooded(f.to, [](uint8_t*, bool) {});
+    if (g_flood_preview)
+        MESSAGE("MsgFloodPreview", "rising water's preview (F): on - blue: what level %d floods (from %d), red: %u rails and %u units under it, green: the enemy's refuge",
+                f.to, f.from, n.rails, n.units);
+    else
+        MESSAGE("MsgFloodPreviewOff", "rising water's preview (F): off");
 }
 
 // An arrowhead with its tip at (x, y) pointing the way (ux, uy) (a unit vector), on a dark outline.
@@ -13106,6 +13335,7 @@ void draw_overlay() {
     prof::Lap lap;
     double began = ground_clock();
     if (g_show_heights || tool() == Tool::Height) draw_contours();
+    draw_flood_preview();
     g_frame_times.contours += ground_clock() - began;
     lap.to(prof::ED_HEIGHTS);
     for (uint8_t* o : g_selection) circle(o, 1);
@@ -13875,6 +14105,8 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
                    (w == VK_PRIOR || w == VK_NEXT || w == VK_HOME)) {   // the selected object's height
             const int step = shift_down() ? LIFT_BIG_STEP : LIFT_STEP;
             lift(w == VK_PRIOR ? step : -step, w == VK_HOME);
+        } else if (w == 'F' && !ctrl) {   // the rising water's preview
+            flood_preview_toggle();
         } else if (w == 'H' && !ctrl) {
             g_show_heights = !g_show_heights;
             MESSAGE("MsgHeights", "ground heights everywhere (H): %s", g_show_heights ? ui_text("WordOn", "on") : ui_text("WordOff", "off"));
@@ -13932,7 +14164,7 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
         return true;
     }
     case WM_CHAR:   // the debug keys of the game are characters (DebugMode): ours are not for it
-        return std::strchr("rReEaAtTlLuUcChH[]0123456789\x1b\x1a\x19", static_cast<int>(w)) != nullptr ||
+        return std::strchr("rReEaAtTlLuUcChHfF[]0123456789\x1b\x1a\x19", static_cast<int>(w)) != nullptr ||
                (tool() == Tool::PushLine && (w == 's' || w == 'S')) ||
                ((tool() == Tool::Height || tool() == Tool::Decals) && std::strchr("+-=mM", static_cast<int>(w))) ||
                ((tool() == Tool::Decals || scatter_place()) && std::strchr("+-=,.<>", static_cast<int>(w))) ||
@@ -13976,6 +14208,7 @@ void edit_reset() {
     g_snap_memo.valid = false;
     g_order_task = TASK_PATROL;
     g_show_heights = false;
+    g_flood_preview = false;
     g_region_start = {-1, -1};
     g_message.clear();
     g_message_time = 0;

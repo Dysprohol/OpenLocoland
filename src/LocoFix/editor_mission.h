@@ -103,6 +103,22 @@ bool mission_settings_from_file(const std::string& path);
 // of that army swapped (Mission settings, the script's PLAYER_SIDE; armyside.lgc). The player is army 0 either way.
 int mission_player_side();
 
+// The rising water (Mission settings' RISING WATER; editor-mission.md "Rising water"): mission 15's flood for an
+// editor map. `start` s after the level starts the map's sheet of the kind (its tiles, VID `nvid`, and the kind's
+// splash region) rises from level `from` to `to` over `time` s - ChangeZUnit, as l15 moves its sheet -, the units
+// below the water take the drowning damage of gametact.lgc (WATER_Z follows the water) and the enemy's trains
+// react as trainstact.lgc's #ifdef FLOOD makes them; `repeat`: it falls again over `time` s and comes again, as in
+// l15; `rain`: rain from 10 s before it rises until the top, as in l15; `text`: a message 10 s before it rises.
+struct Flood {
+    bool on = false;
+    int nvid = 204;
+    int from = 0, to = 30;
+    int start = 60, time = 80;
+    bool repeat = false, rain = true;
+    std::wstring text;
+};
+const Flood& mission_flood();
+
 // ---- train arrivals (the Arrivals panel, editor_arrivals.cpp) ----
 //
 // A train that comes from a rail point - usually on the hidden track past the edge of the map,
