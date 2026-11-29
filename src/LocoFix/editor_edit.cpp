@@ -5631,7 +5631,14 @@ bool decal_near(float x, float y, float d, int nvid) {
 PlacePlan plan_place(POINT p, int nvid, uint8_t* v);
 
 // A step of the Decals tool's stroke, or of a scattering Place (g_stroke.nvid: what it places).
+bool pipe_line_on();   // the pipeline's line, below
+void move_pipe_line();
+
 void decal_step(bool first) {
+    if (!first && pipe_line_on()) {   // the pipeline's line: its end follows the cursor
+        move_pipe_line();
+        return;
+    }
     const int nvid = g_stroke.nvid ? g_stroke.nvid : decal_nvid();
     const bool decal = is_decal(nvid);
     float x, y;
@@ -5698,8 +5705,141 @@ void decal_step(bool first) {
         MESSAGE("MsgDecalTaken", "a decal is nearer than %d px here - the spacing (< >) keeps them apart", g_spacing);
 }
 
+// ---- the pipeline's line (VID 627) ----
+//
+// The pipeline (трубопровод, VID 627, a decal of DECORATIONS) is 37 looks of a short pipe - the rails'
+// 37 shapes at a smaller size: frames 0-3 the four straight pieces, 4-11 the eight curves, 12-35 the
+// same raised at one end (MAP_RULES.md 3, rail_rules.h). No mission lays it. Dragged in the Decals
+// tool it is laid as a line from where the drag began to where it is let go (the maintainer's choice,
+// 2026-11-29): a piece every PipeLook.length px along it in the look nearest the line's angle - a
+// straight piece, or for the angles between them the two curves that make an S of it one after the
+// other, as a rail line between a straight and a diagonal is made of curves -, each piece put so that
+// its drawn middle is on the line; the preview shows the pieces while the drag goes on, the whole line
+// is one step of the history. A line begun within PIPE_JOIN px of the end of the last one starts there,
+// so a bend is made of lines one after another. A click puts one piece in the look shown, as before;
+// Shift and a drag still take decals away.
+constexpr int VID_PIPE = 627;
+constexpr float PIPE_JOIN = 12;
+struct PipeLook {
+    int frame;
+    float angle;    // its long axis on the screen, degrees from +x, y down
+    float length;   // its length along that axis, px
+    float dx, dy;   // its drawn middle against the object's point (the 35 x 35 frame's middle)
+};
+// measured from vid\627.vid (the principal axis of each frame's drawn pixels)
+constexpr PipeLook PIPE_LOOKS[] = {
+    {0, 90.0f, 16.0f, 0.0f, -3.8f},   {1, -1.9f, 16.2f, 0.1f, -3.9f},   {2, -35.2f, 23.6f, -0.3f, -3.5f}, {3, 35.0f, 23.6f, 0.4f, -3.5f},
+    {4, -54.6f, 18.8f, 2.9f, -4.0f},  {5, 55.5f, 18.8f, -3.0f, -4.1f},  {6, 55.3f, 19.1f, 2.8f, -3.8f},  {7, -55.7f, 18.9f, -2.9f, -3.8f},
+    {8, 21.4f, 20.0f, 0.8f, -1.7f},   {9, -20.7f, 20.4f, 0.9f, -5.9f},  {10, 20.7f, 20.4f, -0.9f, -5.9f}, {11, -21.0f, 20.0f, -0.8f, -1.8f}};
+// the looks a line takes: a straight one, or two curves one after the other
+struct PipeRun {
+    int first, second;
+};
+constexpr PipeRun PIPE_RUNS[] = {{0, 0}, {1, 1}, {2, 2}, {3, 3}, {4, 7}, {5, 6}, {8, 10}, {9, 11}};
+
+struct PipeLine {
+    bool active = false;
+    float ax = 0, ay = 0, bx = 0, by = 0;   // where the drag began, where it is (map points on the ground)
+} g_pipe;
+bool g_pipe_end_known = false;
+float g_pipe_end_x = 0, g_pipe_end_y = 0;   // the end of the last line laid
+
+struct PipePiece {
+    float x, y;
+    int frame;
+};
+
+// The pieces of the line from (ax, ay) to (bx, by): none for a line shorter than a piece's half.
+std::vector<PipePiece> pipe_pieces(float ax, float ay, float bx, float by) {
+    std::vector<PipePiece> out;
+    const float dx = bx - ax, dy = by - ay, d = std::hypot(dx, dy);
+    if (d < 4) return out;
+    const float angle = std::atan2(dy, dx) * 57.29578f;
+    auto off = [](float a, float b) {   // the angle between two axes, 0-90
+        float t = std::fmod(std::fabs(a - b), 180.0f);
+        return t > 90 ? 180 - t : t;
+    };
+    const PipeRun* best = &PIPE_RUNS[0];
+    float best_off = 1e9f;
+    for (const PipeRun& r : PIPE_RUNS) {
+        const float o = off(angle, (PIPE_LOOKS[r.first].angle + PIPE_LOOKS[r.second].angle) / 2);
+        if (o < best_off) best_off = o, best = &r;
+    }
+    const float step = (PIPE_LOOKS[best->first].length + PIPE_LOOKS[best->second].length) / 2;
+    const int n = (std::max)(1, static_cast<int>(std::lround(d / step)));
+    const float ux = dx / d, uy = dy / d;
+    for (int k = 0; k < n; ++k) {
+        const PipeLook& l = PIPE_LOOKS[k % 2 ? best->second : best->first];
+        const float t = (k + 0.5f) * step;   // the piece's middle on the line
+        out.push_back({ax + ux * t - l.dx, ay + uy * t - l.dy, l.frame});
+    }
+    return out;
+}
+
+bool pipe_line_on() { return g_pipe.active; }
+
+// The Decals tool's press with the pipeline chosen (no Shift): the line begins - at the last line's end
+// when that is near.
+bool start_pipe_line() {
+    if (decal_nvid() != VID_PIPE || shift_down()) return false;
+    float x, y;
+    cursor_cell(x, y);
+    grid_snap(x, y);
+    if (g_pipe_end_known && std::hypot(x - g_pipe_end_x, y - g_pipe_end_y) <= PIPE_JOIN) x = g_pipe_end_x, y = g_pipe_end_y;
+    g_pipe = PipeLine();
+    g_pipe.active = true;
+    g_pipe.ax = g_pipe.bx = x;
+    g_pipe.ay = g_pipe.by = y;
+    return true;
+}
+
+void move_pipe_line() {
+    float x, y;
+    cursor_cell(x, y);
+    grid_snap(x, y);
+    g_pipe.bx = x;
+    g_pipe.by = y;
+}
+
+// Let go: the pieces made into the stroke (end_decal_stroke commits them as one step); a click without a
+// drag puts one piece at the cursor in the look shown.
+void lay_pipe_line() {
+    g_pipe.active = false;
+    uint8_t* v = vid_by_number(VID_PIPE);
+    if (!v) return;
+    const float lift = vid_liftable(v) ? static_cast<float>(g_place_lift) : 0.0f;
+    const std::vector<PipePiece> pieces = pipe_pieces(g_pipe.ax, g_pipe.ay, g_pipe.bx, g_pipe.by);
+    if (pieces.empty()) {
+        g_stroke.nvid = VID_PIPE;
+        decal_step(true);
+        return;
+    }
+    for (const PipePiece& p : pieces)
+        if (uint8_t* o = create(VID_PIPE, p.x, p.y, ground_z(v, p.x, p.y) + lift, direction_of_frame(p.frame, at<int>(v, V_ND_DIR)), 0))
+            g_stroke.made.push_back(o);
+    g_pipe_end_known = true;
+    g_pipe_end_x = g_pipe.bx;
+    g_pipe_end_y = g_pipe.by;
+    patch::log("edit: pipeline from %.0f,%.0f to %.0f,%.0f: %u pieces of frame %d", g_pipe.ax, g_pipe.ay, g_pipe.bx, g_pipe.by,
+               static_cast<unsigned>(g_stroke.made.size()), pieces[0].frame);
+}
+
+void draw_vid(uint8_t* v, int frame, float x, float y, float z);   // below
+
+// The preview of the line being dragged: its pieces as they will lie.
+void draw_pipe_line() {
+    uint8_t* v = vid_by_number(VID_PIPE);
+    if (!v) return;
+    uint8_t* w = world();
+    const float cam_x = at<float>(w, W_CAMERA_X), cam_y = at<float>(w, W_CAMERA_Y);
+    const float lift = vid_liftable(v) ? static_cast<float>(g_place_lift) : 0.0f;
+    for (const PipePiece& p : pipe_pieces(g_pipe.ax, g_pipe.ay, g_pipe.bx, g_pipe.by))
+        draw_vid(v, p.frame, p.x - cam_x, p.y - cam_y, ground_z(v, p.x, p.y) + lift);
+}
+
 void end_decal_stroke() {
     if (!g_stroke.active) return;
+    if (g_pipe.active) lay_pipe_line();   // the pipeline's line: its pieces, one step with the rest
     g_stroke.active = false;
     std::vector<uint8_t*> objects = g_stroke.made;
     std::vector<State> before = states(objects);
@@ -10152,7 +10292,8 @@ void draw_ground_tool(bool heights) {
         float px = x, py = y;
         if (!scatter) grid_snap(px, py);
         draw_grid_near(x, y);
-        if (v && !shift_down())
+        if (pipe_line_on()) draw_pipe_line();   // the pipeline's line being dragged: its pieces
+        else if (v && !shift_down())
             draw_vid(v, frame_for(v, to_step(g_random_turn ? g_random_direction : g_place_direction, at<int>(v, V_ND_DIR))), px - cam_x, py - cam_y,
                      ground_z(v, px, py) + (vid_liftable(v) ? g_place_lift : 0));
         const char* name = object_name(decal_nvid());
@@ -13473,7 +13614,7 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
             g_stroke = Stroke();
             g_stroke.active = true;
             g_stroke.nvid = decal_nvid();
-            decal_step(true);
+            if (!start_pipe_line()) decal_step(true);   // the pipeline: a line to its release
             if (!g_test) SetCapture(window);
         } else if (tool() == Tool::Paint || tool() == Tool::Water) {
             start_ground_stroke(tool() == Tool::Water);
