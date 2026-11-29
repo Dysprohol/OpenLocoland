@@ -92,7 +92,7 @@
 -      if (k<j) Action(MenuCreate(468,j,X+xmaps[j],Y+ymaps[j],20),act_menudisable,0,0);
 +      if (k<j && !option_unlock_all) Action(MenuCreate(468,j,X+xmaps[j],Y+ymaps[j],20),act_menudisable,0,0);
        else 
-@@ -285,2 +335,188 @@
+@@ -285,2 +335,191 @@
    levelmenu_created=1;
 +}
 +KillCustomMenu()
@@ -122,11 +122,14 @@
 +// LocoFix's custom maps (src/LocoFix/custom_maps.cpp, extern numbers 204-206, free in export.lgc):
 +// ListCustomMaps() writes CUSTOM_LIST from the folders of maps\ that hold <folder>.map,
 +// CustomMapsChanged() is 1 when a file or folder of maps\ was added, removed or renamed since the
-+// last call, CustomMapProblem(folder) says why the map cannot be opened ("" when it can). Without
++// last call, CustomMapProblem(folder) says why the map cannot be opened ("" when it can), and
++// CustomMapScriptError() (209) why the map last played did not start or stopped - its script - when
++// LocoFix brought the game back to the menu for it ("" otherwise; the menu opens on this page then). Without
 +// LocoFix they are unknown ("Unknown extern" in the log) and the list stays as it is.
 +extern ListCustomMaps() 204;
 +extern CustomMapsChanged() 205;
 +extern CustomMapProblem(string folder) 206;
++extern CustomMapScriptError() 209;
 +// Reads the list: counts its maps (custom_count) and keeps the CUSTOM_ROWS of them from
 +// custom_top on (custom_shown), keeping custom_top within the list.
 +ReadCustomList()
@@ -281,24 +284,31 @@
 +  SetMenuBriefState(-1);
 +  return 0;
  }
-@@ -414,2 +650,3 @@
+@@ -414,2 +653,3 @@
      Genocide(508);
 +    OptFieldsKill();
  
-@@ -440,2 +677,3 @@
+@@ -440,2 +680,3 @@
    MenuCreate(496,1,X+MENU_OPTIONS_SHIFT_X+72+99,Y+MENU_OPTIONS_SHIFT_Y+9,20);
 +  OptFieldsCreate(X,Y,20,300);
    optionsmenu_created=1;
-@@ -604,2 +842,8 @@
-         }
-+        else if(GetReg("SOFTWARE\\Gromada\\steam\\Players","return","0")=="2")
+@@ -598,4 +839,5 @@
+       maps_def();
++      custom_msg=CustomMapScriptError();   // a custom map's script failed: LocoFix brought the game back here
+       if (defpl>-1){
+-        if(!GetReg("SOFTWARE\\Gromada\\steam\\Players","return","0")){
++        if(custom_msg=="" && !GetReg("SOFTWARE\\Gromada\\steam\\Players","return","0")){
+            EnableButtons(0);
+@@ -603,2 +845,8 @@
+            CreateUserMenu();
++        }
++        else if(custom_msg!="" || GetReg("SOFTWARE\\Gromada\\steam\\Players","return","0")=="2")
 +        {
 +           EnableButtons(0);
 +           SetMenuState(MENU_CUSTOM);
 +           CreateCustomMenu();
-+        }
-         else
-@@ -668,5 +912,22 @@
+         }
+@@ -668,5 +916,22 @@
          {
 -            if(curr_page){ curr_page--;PlaySFX(24);}
 -            if(brief_exists) SetMenuBriefState(brief_state);
@@ -324,7 +334,7 @@
 +               else SetMenuState(menu_state);
 +            }
          }
-@@ -674,5 +935,16 @@
+@@ -674,5 +939,16 @@
          {
 -            if(GetCountFromList(load_list)-1>curr_page){ curr_page++;PlaySFX(24);}
 -            if(brief_exists) SetMenuBriefState(brief_state);
@@ -344,7 +354,7 @@
 +               else SetMenuState(menu_state);
 +            }
          }
-@@ -687,2 +959,10 @@
+@@ -687,2 +963,10 @@
              }
 +           else if(brief_exists && brief_state<0 && CustomMapProblem(custom_selected)!="")
 +           {
@@ -355,11 +365,11 @@
 +              CreateCustomMenu();
 +           }
             else
-@@ -715,2 +995,3 @@
+@@ -715,2 +999,3 @@
            KillLevelMenu();
 +          KillCustomMenu();
            KillOptionsMenu();
-@@ -738,2 +1019,24 @@
+@@ -738,2 +1023,24 @@
            }
 +        }
 +        else if (menu_state==MENU_CUSTOM && !brief_exists){
@@ -384,7 +394,7 @@
 +          if(k>-1)
 +            if(CustomMenuSelect(k,0)) return;
          }
-@@ -950,2 +1253,3 @@
+@@ -950,2 +1257,3 @@
           mvid=MenuVid(); i=MenuDir();
 +         OptFieldsClick(mvid);
           if(mvid==495)

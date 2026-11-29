@@ -9,7 +9,9 @@
 // CustomMapsChanged() (205) tells the page when something in maps\ was added, removed or renamed
 // while it is open (a change notification), so it is made again. CustomMapProblem(folder) (206)
 // says why a map cannot be opened (gone, no ground image, no script ...) before the page starts
-// it or opens it in the editor; the page shows it on its last line.
+// it or opens it in the editor; the page shows it on its last line. A custom map whose script does
+// not compile is not loaded outside the editor (custom_maps_level_guard): the main menu comes
+// instead, and CustomMapScriptError() (209) gives the page why.
 //
 // The list is a cache: POLIGON first, then the maps in the order the list had them, then the new
 // ones by name; a folder is written as it is spelled on disk and compared without case, so a
@@ -32,6 +34,7 @@
 #include "custom_maps.h"
 #include "editor_exchange.h"
 #include "editor_text.h"
+#include "script_check.h"
 #include "script_value.h"
 
 #include <shellapi.h>
@@ -42,6 +45,7 @@
 
 std::string map_ground_image_of(const std::string& map_bytes);                // editor_newmap.cpp
 bool set_map_ground_image(const std::string& map, const std::string& image);  // editor_newmap.cpp
+bool editor_mode_on();                                                         // editor.cpp
 
 namespace {
 
@@ -50,7 +54,7 @@ constexpr const char* SCRATCH_MARK = "editor_new.txt";   // editor.cpp's scratch
 constexpr size_t NAME_LENGTH = 64;    // maps\<name>\<name>.map and its texts stay far below MAX_PATH
 constexpr size_t TITLE_LENGTH = 24;   // the page's row (editor_mission.cpp writes titles as long)
 constexpr DWORD QUIET_MS = 3000;      // a folder renamed or copied by hand is brought in line after this
-constexpr int EXTERN_LIST = 204, EXTERN_CHANGED = 205, EXTERN_PROBLEM = 206;
+constexpr int EXTERN_LIST = 204, EXTERN_CHANGED = 205, EXTERN_PROBLEM = 206, EXTERN_SCRIPT_ERROR = 209;
 constexpr uintptr_t SCRIPT_PUSH_INT = 0x442700;      // void __thiscall Script_PushInt(Script*, int)
 constexpr uintptr_t SCRIPT_PUSH_STRING = 0x442550;   // void __thiscall Script_PushString(Script*, char** text): a copy
 constexpr uintptr_t CRT_NEW = 0x456b11;
@@ -65,7 +69,8 @@ using PushString_t = void(__fastcall*)(uint8_t* script, void* edx, char** text);
 using New_t = char*(__cdecl*)(size_t size);
 using Delete_t = void(__cdecl*)(const void* memory);
 
-HANDLE g_watch = nullptr;   // the change notification of maps\ (made with the first list)
+std::string g_level_script;   // the script of the custom map played outside the editor ("" for any other level)
+HANDLE g_watch = nullptr;  // the change notification of maps\ (made with the first list)
 DWORD g_retry_at = 0;       // a folder to bring in line was still changing: look again then
 
 // ---- files ----
@@ -557,20 +562,61 @@ bool custom_map_remove(const std::string& folder, std::string& error) {
     return true;
 }
 
-const char* custom_maps_level_guard(const char* map) {
-    if (!map || reinterpret_cast<uintptr_t>(map) == EMPTY_STRING || !*map) return map;
-    const size_t n = std::strlen(map);
-    if (n < 4 || lstrcmpiA(map + n - 4, ".map") != 0) return map;
-    const bool absolute = n > 1 && (map[1] == ':' || map[0] == '\\');
-    if (exists(absolute ? std::string(map) : patch::game_folder() + map)) return map;
+namespace {
+
+// Level_Load's name (a String of the game's heap, which it frees) replaced by the main menu's.
+const char* load_menu_instead(const char* map) {
     static const char MENU[] = "maps\\menu.map";
     char* menu = reinterpret_cast<New_t>(CRT_NEW)(sizeof MENU);
     if (!menu) return map;
     std::memcpy(menu, MENU, sizeof MENU);
-    patch::log("custom maps: %s is not there - the main menu instead", map);
     reinterpret_cast<Delete_t>(CRT_DELETE)(map);
     return menu;
 }
+
+// The folder of maps\<folder>\<folder>.map when that is a custom map - not the campaign's lNN,
+// script, outro, nor the menu (maps\menu.map) -, else "".
+std::string custom_folder_of(const std::string& map) {
+    if (!starts_with_ci(map, "maps\\")) return "";
+    const std::string rest = map.substr(5);
+    const size_t slash = rest.find('\\');
+    if (slash == std::string::npos || slash == 0) return "";
+    const std::string folder = rest.substr(0, slash);
+    if (!same(rest.substr(slash + 1), folder + ".map")) return "";
+    if (campaign_folder(folder) || same(folder, "script") || same(folder, "outro")) return "";
+    return folder;
+}
+
+}  // namespace
+
+const char* custom_maps_level_guard(const char* map) {
+    g_level_script.clear();
+    if (!map || reinterpret_cast<uintptr_t>(map) == EMPTY_STRING || !*map) return map;
+    const size_t n = std::strlen(map);
+    if (n < 4 || lstrcmpiA(map + n - 4, ".map") != 0) return map;
+    const bool absolute = n > 1 && (map[1] == ':' || map[0] == '\\');
+    if (!exists(absolute ? std::string(map) : patch::game_folder() + map)) {
+        patch::log("custom maps: %s is not there - the main menu instead", map);
+        return load_menu_instead(map);
+    }
+    // A custom map played outside the editor (the custom maps page, the restart of its Esc menu):
+    // its script compiled first, as the editor does it (script_check.cpp) - the engine's compiler
+    // ends the game on almost every error. One that does not compile is not loaded: the main menu
+    // comes instead, on the custom maps page, and says why (CustomMapScriptError). The editor
+    // checks its own loads and runs; a campaign mission loads as before.
+    if (editor_mode_on() || custom_folder_of(map).empty()) return map;
+    const std::string lgc = std::string(map, n - 4) + ".lgc";
+    const ScriptCheck check = script_check(lgc);
+    if (check.ok || check.missing) {   // a missing script: the level runs without one, as before
+        g_level_script = lgc;
+        return map;
+    }
+    script_error_pending('c', check.line);
+    patch::log("custom maps: the script of %s does not compile - the main menu instead", map);
+    return load_menu_instead(map);
+}
+
+std::string custom_maps_level_script() { return g_level_script; }
 
 bool custom_maps_extern(uint8_t* world, int function) {
     uint8_t* script = world + WORLD_SCRIPT;
@@ -585,6 +631,20 @@ bool custom_maps_extern(uint8_t* world, int function) {
     }
     if (function == EXTERN_PROBLEM) {   // CustomMapProblem(string folder): "" or why it cannot be opened
         std::string text = custom_map_problem(pop_text(world), true);
+        char* p = &text[0];
+        if (text.empty()) p = const_cast<char*>("");
+        reinterpret_cast<PushString_t>(SCRIPT_PUSH_STRING)(script, nullptr, &p);
+        return true;
+    }
+    if (function == EXTERN_SCRIPT_ERROR) {   // CustomMapScriptError(): "" or why the map last played is not
+        char kind = 0;
+        std::string line, text;
+        if (script_error_take(kind, line)) {
+            const char* why = kind == 'r' ? ui_text("MenuScriptStopped", "The map's script stopped on an error:")
+                                          : ui_text("MenuScriptError", "The map's script does not compile:");
+            text = menu_text((std::string(why) + "\n" + line).c_str());
+            patch::log("custom maps: the menu says why: %s %s", why, line.c_str());
+        }
         char* p = &text[0];
         if (text.empty()) p = const_cast<char*>("");
         reinterpret_cast<PushString_t>(SCRIPT_PUSH_STRING)(script, nullptr, &p);

@@ -25,8 +25,20 @@
 // checked first (the hook of Script_Load): when it does not compile, the World's script is released
 // and the level is held without it, as with a missing file; editor.cpp says why in the status line.
 // A level that runs (Run the level) gets the engine's compile alone - it was checked before it ran.
+//
+// Outside the editor a custom map started from the main menu's custom maps page (or again from its
+// Esc menu) had no such check: a slip in its script closed the game. custom_maps.cpp checks it the
+// same way before the level loads, and loads the main menu instead when it does not compile; the
+// menu opens on the custom maps page and says why (script_error_pending). The one error of the
+// interpreter that ends the game, a pop from an empty stack ("'pop, but not push' stack error" -
+// e.g. an extern declared with fewer parameters than the engine takes), cannot be turned back where
+// it happens, deep in Script_CallFunction: in a custom map played outside the editor the hook of
+// exit starts the game again at the main menu (restart.cpp) - or in the editor, for a map played
+// from it - before this game ends as it did, and the next game says why. A campaign mission and
+// the editor's own run end as before.
 #include "patch.h"
 
+#include <intrin.h>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -36,6 +48,8 @@
 
 bool editor_mode_on();         // editor.cpp
 bool editor_level_running();   // editor.cpp: Run the level is on
+std::string custom_maps_level_script();   // custom_maps.cpp: the script of the custom map played, or ""
+void restart_after_script_error();        // restart.cpp: the game again at the main menu (or the editor)
 
 namespace {
 
@@ -58,6 +72,11 @@ constexpr char LOGIC_LINE[] = "LOGIC '%s' line %i";   // 0x47ed78, the start of 
 // Log_Error's texts by code (0x426140): the error's value and text go into them
 constexpr uintptr_t LOG_CATEGORY[] = {0x47c050, 0x47c068, 0x47c028, 0x47bffc, 0x47bfec, 0x47bf6c, 0x47bf5c, 0x47bf7c,
                                       0x47bfb0, 0x47bf94, 0x47bf54, 0x47bfcc, 0x47bf38, 0x47c018, 0x47bf28};
+// Script_CallFunction's exit(1) after "!!!ERROR!!!LOGIC: '%s' stack error %i" (0x47f20c) with
+// 'pop, but not push' (0x47f1f8): the stack went below the function's frame; the interpreter's
+// other stack errors are only logged
+constexpr uintptr_t STACK_ERROR_EXIT_RETURN = 0x43d76c;
+constexpr char STACK_ERROR[] = "LOGIC: 'pop, but not push' stack error";
 constexpr DWORD STOPPED = 0x5c;              // the check thread's exit code when the compiler gave up
 constexpr SIZE_T CHECK_STACK = 4 << 20;      // the main thread has 1 MB (the exe's header)
 
@@ -84,8 +103,19 @@ std::string g_line, g_near;
 
 bool on_check() { return g_thread && GetCurrentThreadId() == g_thread; }
 
+char g_error_kind = 0;   // script_error_pending
+std::string g_error_line;
+
 void __cdecl exit_check(int code) {
     if (on_check()) ExitThread(STOPPED);   // the compiler gave up: only the check ends
+    if (reinterpret_cast<uintptr_t>(_ReturnAddress()) == STACK_ERROR_EXIT_RETURN) {
+        const std::string lgc = custom_maps_level_script();
+        if (!lgc.empty()) {
+            script_error_pending('r', lgc + ": " + STACK_ERROR);
+            patch::log("script check: %s stopped the interpreter (%s) - the game starts again", lgc.c_str(), STACK_ERROR);
+            restart_after_script_error();
+        }
+    }
     g_exit(code);
 }
 
@@ -215,7 +245,34 @@ bool script_check_held(ScriptCheck& check) {
     return true;
 }
 
+void script_error_pending(char kind, const std::string& line) {
+    g_error_kind = kind;
+    g_error_line = line;
+}
+
+std::string script_error_switch() {
+    if (!g_error_kind) return "";
+    std::string text = g_error_kind + g_error_line;
+    for (char& c : text)
+        if (c == '"' || c == '\r' || c == '\n') c = '\'';   // one token of the command line
+    return " --script-error \"" + text + "\"";
+}
+
+bool script_error_take(char& kind, std::string& line) {
+    if (!g_error_kind) return false;
+    kind = g_error_kind;
+    line = g_error_line;
+    g_error_kind = 0;
+    g_error_line.clear();
+    return true;
+}
+
 void install_script_check() {
+    std::string error;   // the game before this one stopped on a map's script (restart.cpp)
+    if (patch::take_switch("--script-error", nullptr, &error) && error.size() > 1 && (error[0] == 'c' || error[0] == 'r')) {
+        script_error_pending(error[0], error.substr(1));
+        patch::log("script check: the game before stopped on a map's script: %s", error.c_str() + 1);
+    }
     // push 0 / push 0 / push dword [esp+0xc]
     const uint8_t exit_bytes[] = {0x6A, 0x00, 0x6A, 0x00, 0xFF, 0x74, 0x24, 0x0C};
     // push 0x40 / push dword [esp+0xc]

@@ -1885,10 +1885,17 @@ void editor_level_loaded(void* w) {
         // a script that does not compile: the level is held without it (script_check.cpp), said last so
         // the status line keeps it
         ScriptCheck script;
+        char stopped = 0;   // the game before, the map played from here, stopped on its script (script_check.cpp)
+        std::string stopped_line;
+        const bool stopped_before = script_error_take(stopped, stopped_line);
         if (script_check_held(script))
             edit_message_line(ui_printf(ui_format("MsgScriptHeld", "The map's script does not compile - the map is open without it, "
                                                                    "fix the script before running the map: %s"),
                                         script.line.c_str()));
+        else if (stopped_before && stopped == 'r')
+            edit_message_line(ui_printf(ui_format("MsgScriptStopped", "The map's script stopped on an error when it was played, the game "
+                                                                      "started again: %s"),
+                                        stopped_line.c_str()));
         // the old folder of a map renamed or deleted (Rename or delete): its files are not in use now
         if (!g_remove_after_load.empty() && lower_path(folder_of(game_path(map))) != lower_path("maps\\" + g_remove_after_load)) {
             const std::string folder = g_remove_after_load;

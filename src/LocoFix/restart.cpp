@@ -34,6 +34,7 @@
 // open the custom maps page.
 // The switches are taken out of the command line (patch::take_switch).
 #include "patch.h"
+#include "script_check.h"
 #include "script_value.h"
 
 #include <cstring>
@@ -171,6 +172,7 @@ bool restart_game(bool editor, const std::string& map, bool back_to_editor) {
     if (editor) command += " --editor";
     if (!map.empty()) command += " --test-map \"" + map + "\"";
     if (back_to_editor) command += " --return-editor";
+    command += script_error_switch();   // a map's script stopped this game: the next one says why
     command += " --no-launcher --after " + std::to_string(GetCurrentProcessId());
     STARTUPINFOA startup = {sizeof startup};
     PROCESS_INFORMATION process = {};
@@ -186,6 +188,20 @@ bool restart_game(bool editor, const std::string& map, bool back_to_editor) {
     if (HWND window = world ? *reinterpret_cast<HWND*>(world + WORLD_HWND) : nullptr)
         PostMessageA(window, WM_CLOSE, 0, 0);
     return true;
+}
+
+// A custom map's script stopped the interpreter (script_check.cpp, the hook of exit): the game
+// starts again straight into the main menu (not through the intro, whose script sets the menu's
+// `return` flag to 0, which opens the player list) - in the editor on the map when it was played
+// from there (File > Play the map), as BACK TO THE EDITOR does it. This game then ends as it did.
+void restart_after_script_error() {
+    if (g_return_editor && !g_played.empty()) {
+        g_return_editor = false;
+        restore_return_flag();
+        restart_game(true, g_played);
+    } else {
+        restart_game(false, "maps\\menu.map");
+    }
 }
 
 // The first thing DllMain does: with --after <pid>, wait for that game to end.

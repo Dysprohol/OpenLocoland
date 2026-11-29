@@ -40,8 +40,12 @@ bool custom_map_remove(const std::string& folder, std::string& error);
 // their own folder, so they keep it when the folder is renamed or deleted.
 void custom_maps_keep_grounds(const std::string& folder);
 // frame_limit.cpp's Level_Load wrapper: a map that is not there - the main menu instead (the game
-// would stay on a black screen).
+// would stay on a black screen); outside the editor, a custom map whose script does not compile -
+// the main menu instead too (the engine's compiler would end the game), which says why.
 const char* custom_maps_level_guard(const char* map);
-// restart.cpp's hook of Script_CallExtern: the externs of the custom maps page (204-206); false
+// The script of the custom map being played outside the editor, "" for any other level (the
+// campaign, the menu, the editor's): script_check.cpp's hook of exit.
+std::string custom_maps_level_script();
+// restart.cpp's hook of Script_CallExtern: the externs of the custom maps page (204-206, 209); false
 // when `function` is not one of them.
 bool custom_maps_extern(uint8_t* world, int function);
