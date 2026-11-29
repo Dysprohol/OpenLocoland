@@ -120,7 +120,40 @@ and the tester's "how do I change an object's height" had no answer either. Now:
   a new stroke there draws from it. What still hides rails is the ground the GRID itself puts in
   front of them: the cells of the track's ring keep their height under TRACK: NOT COVERED, so a line
   laid through a hill and the hill flattened afterwards leaves the ring's ridges, about half the hill's
-  height, along the line, and the front one hides the rails behind it. The heights between the cells' middles are interpolated (the engine stands an
+  height, along the line, and the front one hides the rails behind it. The colours of the ground a
+  stroke moves come from the land (`g_land`, since 2026-11-29): the ground's own colours - the picture
+  as it was read, with what the Paint tool painted since (a texture, the gravel bed, Shift's original),
+  without the Water tool's bed and without the relief's light -, kept in the picture's layout for the
+  GRID it was read with, so the ground point x, y is at the pixel of its screen row y - z there. The
+  Paint tool writes it for every ground point its pixel shows, from the pixel's own to the next row's
+  (on a slope seen at a grazing angle a row shows several). A point the stroke moves takes its land
+  colour lit by its new ground's light against the light the land was kept for; a point the stroke
+  leaves at its height keeps its pixel. Before, each stroke drew from the picture as the stroke found
+  it, and what a slope had squeezed into a row or hidden was lost: strokes painted on a meadow, a hill
+  raised over them and flattened again showed the strokes' edges smeared and dark streaks where the
+  hill had been (issue #20, 7), and ground raised out of lava showed the lava texture the Water tool
+  paints as its bed, an orange band up the hill (12). The Water tool lowers the GRID without lighting
+  the picture (as the authors' water does), so the light the picture shows is kept as a GRID of its own
+  (`g_shade`): the land's GRID at first, then what the relief drew; a moved cell is lit for its own
+  change from there, and the part of the difference the picture was never lit for (a lake's lowering)
+  is kept until a stroke brings the ground back over it - a hill raised in lava shows its own slopes
+  and not the lake's shore (lit from the GRID alone, the shore's slope came out as a dark collar around
+  the hill), and lava flattened away shows the plain ground. The land takes 2 bytes a pixel; without the
+  memory for it the relief draws from the picture as before (a line in `LocoFix.log`). A stroke's step
+  of the history keeps the land's squares (64 px) and the light's cells it changed. The land is read
+  again from the picture when the map is loaded (and after Run the level), so what the saved picture
+  had hidden or squeezed stays lost. Checked in the test rig (1024 x 768, the build before and after):
+  on a new meadow three swamp strokes, a hill raised over them (to level 100) and flattened in three
+  strokes - before, a smear of the strokes' edges and a dark patch, now the strokes as painted; two
+  strokes of lava and a hill raised twice from under one of them - before, an orange and yellow band
+  up the hill, now green ground with its own light and the lava around it as it was; on the template
+  map three strokes painted on flat ground are the same pixel for pixel in both builds, a stroke painted
+  over a hill, undone and the hill flattened leaves no trace, one painted over the hill and flattened
+  stays where it was painted; undo and redo of the raise, the flattenings and the paint strokes give
+  back the same picture pixel for pixel; the map saved and loaded, a hill raised and flattened there -
+  clean; a line of track through a hill, levelled from both sides, smoothed along it, undone and redone:
+  the depth test step 0 pixels off in both builds, the rails shown. Two lowering strokes side by side
+  (issue #20, 6) left no shadow in either build. The heights between the cells' middles are interpolated (the engine stands an
   object on its cell's value, the value at the middle). The walk counts the middles with an integer:
   it took each next middle as `8 * floor((y - 4.0001) / 8) + 4` in single precision, which from y
   2060 down the map rounds back to y itself - the walk stood still and the editor hung for good on the
@@ -307,7 +340,8 @@ cell - on the crowded map the copies of the track below 7500 had 49 - 56 links m
 
 The editor needs far more than the game, and its limit is Save. The first use of a ground tool reads
 the picture (`ground_prepare`: the picture, its heights, the original of both and the texture of every
-pixel, then a copy for each stroke that `clear()` keeps allocated) - 13.4 bytes a pixel stay; the undo
+pixel, then a copy for each stroke that `clear()` keeps allocated) - 13.4 bytes a pixel stay (15.4 with
+the land of "The relief" since 2026-11-29); the undo
 history keeps the strokes' rectangles (`trim_history`: 500 steps and 256 MB by its own count, which
 adds up the vectors' sizes, not what `push_back` allocated - when the first step was dropped, at 226
 strokes, the process had grown by 370 MB); and writing the picture (`ground_vid`, `write_res`, `write_ground_picture`:

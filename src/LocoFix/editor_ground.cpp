@@ -22,7 +22,8 @@
 // The relief: when the ground's heights (GRID) change, the picture is drawn again there for them
 // (ground_relief) - raised ground shows higher on the screen, shaded by its slope, and its height
 // texture goes up with it, so the objects on it stand on what is seen and what stands behind a hill
-// is hidden by it.
+// is hidden by it. The ground a stroke moves is drawn from the land (the ground's own colours, kept
+// for the GRID the picture was read with), not from the picture as the stroke found it.
 #include "patch.h"
 #include "editor_ground.h"
 #include "editor_text.h"
@@ -106,6 +107,28 @@ std::vector<uint16_t> g_pixels, g_heights, g_original_pixels, g_original_heights
 std::vector<uint16_t> g_stroke_pixels, g_stroke_heights;
 std::vector<uint8_t> g_textures_of, g_stroke_textures;   // the texture painted on each pixel (NO_TEXTURE: the original)
 bool g_stroke = false;
+// The land: the ground's own colours, as the picture showed them when it was read and as the Paint
+// tool painted them since - not the Water tool's bed, which is the water's look, and not the relief's
+// shading -, in the picture's layout for the GRID it was read with (g_land_grid): the ground point x, y
+// at the pixel of its screen row y - z there. A stroke of the relief draws the ground it moves from
+// here, so ground raised and brought down again gets its colours back - drawn from the picture before
+// the stroke, the colours lost where a slope showed several points in a row or hid them came back
+// smeared (issue #20, 7), and ground raised out of lava or water showed the bed painted under it
+// (12). Empty when there was no memory for it: the relief draws from the picture as before.
+std::vector<uint16_t> g_land;
+std::vector<short> g_land_grid;
+int g_land_gw = 0, g_land_gh = 0;
+// The GRID whose light the picture shows (a level a cell): the land's GRID at first, then what the
+// relief drew. The Water tool lowers the GRID without lighting the picture (as the authors' water), and
+// so do the track and buildings on a campaign terrain left as it came: there it is the GRID before. A
+// stroke of the relief lights the ground it moves for its change from here - ground raised in a lake
+// shows its own slopes, not the lake's shore that was never drawn; ground brought back over that
+// difference is lit as the GRID says. g_shade_start: as it was when the stroke began.
+std::vector<short> g_shade, g_shade_start;
+constexpr int LAND_TILE = 64;   // the stroke keeps the land's squares it changes, for its step of the history
+std::vector<uint8_t> g_land_kept;   // a square of the land kept by this stroke
+std::vector<int> g_land_tiles;      // which, in order
+std::vector<uint16_t> g_land_before;   // their colours before the stroke, LAND_TILE x LAND_TILE each (cut at the edges)
 bool g_prepare_failed = false;   // the last ground_prepare ran out of memory
 bool g_stroke_lost = false;      // the last ground_stroke_end had no memory for its patch
 // ground_too_big's answer for the level's map (read once)
@@ -701,12 +724,83 @@ uint16_t lit(uint16_t c, float f) {
 
 template <typename V> void release(V& v) { V().swap(v); }   // clear() keeps the memory
 
+// ---- the land ----
+
+bool land_on(int gw, int gh) {
+    return !g_land.empty() && g_land.size() == g_pixels.size() && gw == g_land_gw && gh == g_land_gh &&
+           g_shade.size() == g_land_grid.size();
+}
+bool land_on() { return land_on(g_land_gw, g_land_gh); }
+Grid land_grid() { return Grid{g_land_grid.data(), g_land_gw, g_land_gh}; }
+
+// The land's pixel of the ground point (x, y) - the column px -, or -1 off the picture.
+long long land_index(int px, float x, float y) {
+    const int row = static_cast<int>(std::floor(y - land_grid().at(x, y) - g_top + 0.5f));
+    if (px < 0 || px >= g_w || row < 0 || row >= g_h) return -1;
+    return static_cast<long long>(row) * g_w + px;
+}
+
+// A square of the land: its first pixel and size.
+void land_tile_rect(int t, int& x0, int& y0, int& w, int& h) {
+    const int across = (g_w + LAND_TILE - 1) / LAND_TILE;
+    x0 = t % across * LAND_TILE;
+    y0 = t / across * LAND_TILE;
+    w = (std::min)(LAND_TILE, g_w - x0);
+    h = (std::min)(LAND_TILE, g_h - y0);
+}
+
+// Before the stroke changes the land's pixel j: its square kept as it was (once a stroke).
+void land_keep(size_t j) {
+    const int across = (g_w + LAND_TILE - 1) / LAND_TILE;
+    const int t = static_cast<int>(j % g_w) / LAND_TILE + static_cast<int>(j / g_w) / LAND_TILE * across;
+    if (g_land_kept[t]) return;
+    g_land_kept[t] = 1;
+    g_land_tiles.push_back(t);
+    int x0, y0, w, h;
+    land_tile_rect(t, x0, y0, w, h);
+    for (int y = 0; y < h; ++y) {
+        const uint16_t* row = &g_land[static_cast<size_t>(y0 + y) * g_w + x0];
+        g_land_before.insert(g_land_before.end(), row, row + w);
+    }
+}
+
+// The picture's pixel (px, py) painted with colour c, as much as a: the land of the ground it shows
+// gets it too - every point from its own (its height texel's level) to the next row's, so a slope seen
+// at a grazing angle, several points of ground in a row, is painted whole (at most 64 points a pixel).
+// Called before the pixel's height texel changes.
+void land_paint(int px, int py, size_t i, uint16_t c, float a) {
+    if (!g_stroke || !land_on() || a <= 0) return;
+    const float x = px + g_left + 0.5f;
+    const float y0 = py + g_top + (g_heights[i] - 1026) / 8.0f;
+    float y1 = y0 + 1;
+    if (py + 1 < g_h) y1 = (std::max)(y1, py + 1 + g_top + (g_heights[i + g_w] - 1026) / 8.0f);
+    const int n = (std::min)(64, (std::max)(1, static_cast<int>(std::ceil(y1 - y0 - 0.01f))));
+    long long last = -1;
+    for (int k = 0; k < n; ++k) {
+        const long long j = land_index(px, x, y0 + k);
+        if (j < 0 || j == last) continue;
+        last = j;
+        try {
+            land_keep(static_cast<size_t>(j));
+        } catch (const std::bad_alloc&) {   // the land given up: the relief draws from the picture
+            release(g_land);
+            release(g_land_tiles);
+            release(g_land_before);
+            patch::log("ground: not enough memory to keep the ground's own colours any more - the relief draws from the picture");
+            return;
+        }
+        g_land[static_cast<size_t>(j)] = blend(g_land[static_cast<size_t>(j)], c, a);
+    }
+}
+
 }  // namespace
 
 // The picture and everything kept of it: 13 bytes a pixel (the picture, its heights, their originals,
 // the texture of each pixel, and the stroke's copy of them, reserved here so that a stroke never asks
-// for that much memory again). Out of memory, all of it is given back and the tools stay off.
-bool ground_prepare(const std::string& map, float x, float y, void* vid, std::string& why, bool& no_memory) {
+// for that much memory again). Out of memory, all of it is given back and the tools stay off. Then
+// the land, 2 bytes a pixel more, which the tools can do without.
+bool ground_prepare(const std::string& map, float x, float y, void* vid, const short* grid, int gw, int gh, std::string& why,
+                    bool& no_memory) {
     no_memory = false;
     if (g_ready) return true;
     const std::string image = map_ground_image(map);
@@ -737,6 +831,28 @@ bool ground_prepare(const std::string& map, float x, float y, void* vid, std::st
     g_top = y - g_h / 2.0f;
     g_vid = static_cast<uint8_t*>(vid);
     g_ready = true;
+    // the land (2 bytes a pixel more): without the memory for it the tools work, the relief drawing
+    // from the picture as before
+    if (grid && gw > 0 && gh > 0) {
+        try {
+            memory_test_point("land");
+            g_land = g_pixels;
+            g_land_grid.assign(grid, grid + static_cast<size_t>(gw) * gh);
+            g_shade = g_land_grid;
+            g_shade_start.reserve(g_shade.size());
+            g_land_kept.assign(static_cast<size_t>((g_w + LAND_TILE - 1) / LAND_TILE) * ((g_h + LAND_TILE - 1) / LAND_TILE), 0);
+            g_land_gw = gw;
+            g_land_gh = gh;
+        } catch (const std::bad_alloc&) {
+            release(g_land);
+            release(g_land_grid);
+            release(g_land_kept);
+            release(g_shade);
+            release(g_shade_start);
+            g_land_gw = g_land_gh = 0;
+            patch::log("ground: not enough memory to keep the ground's own colours - the relief draws from the picture");
+        }
+    }
     patch::log("ground: %s %dx%d ready to paint", image.c_str(), g_w, g_h);
     return true;
 }
@@ -780,6 +896,14 @@ void ground_reset() {
     release(g_stroke_heights);
     release(g_textures_of);
     release(g_stroke_textures);
+    release(g_land);
+    release(g_land_grid);
+    release(g_land_kept);
+    release(g_shade);
+    release(g_shade_start);
+    release(g_land_tiles);
+    release(g_land_before);
+    g_land_gw = g_land_gh = 0;
     g_prepare_failed = false;
     g_size_map.clear();
 }
@@ -857,6 +981,10 @@ void ground_stroke_begin() {
     g_stroke_textures = g_textures_of;
     g_x0 = 0;
     g_x1 = -1;
+    for (int t : g_land_tiles) g_land_kept[t] = 0;
+    g_land_tiles.clear();
+    g_land_before.clear();
+    g_shade_start = g_shade;
 }
 
 void ground_paint(float x, float y, float radius, int texture, bool restore, float strength, bool hard, const short* grid, int gw,
@@ -865,6 +993,7 @@ void ground_paint(float x, float y, float radius, int texture, bool restore, flo
     if (!g_ready || (!restore && (texture < 0 || texture >= static_cast<int>(g_textures.size()) || !g_textures[texture].sampled)))
         return;
     const Grid ground{grid, gw, gh};
+    const bool land = land_on(gw, gh);
     each_pixel(x, y, radius, [&](int px, int py, size_t i, float w) {
         float a = w * strength;
         // an own PNG's transparency: a transparent texel paints nothing (the ground stays as it was), a half
@@ -875,9 +1004,11 @@ void ground_paint(float x, float y, float radius, int texture, bool restore, flo
         if (alpha < 255) a *= alpha / 255.0f;
         uint16_t c = restore ? g_original_pixels[i] : sample(g_textures[texture], px, py);
         // the texture lit as the relief lights the ground there (the point the pixel shows: its
-        // screen row plus its height texel's level): painted flat, a hill or a slope lost its shading
-        if (!restore && grid)
-            c = lit(c, ground.light(px + g_left + 0.5f, py + g_top + (g_heights[i] - 1026) / 8.0f));
+        // screen row plus its height texel's level): painted flat, a hill or a slope lost its shading;
+        // the land gets it lit for the GRID the land is kept for
+        const float gx = px + g_left + 0.5f, gy = py + g_top + (g_heights[i] - 1026) / 8.0f;
+        if (land) land_paint(px, py, i, restore || !grid ? c : lit(c, land_grid().light(gx, gy)), a);
+        if (!restore && grid) c = lit(c, ground.light(gx, gy));
         g_pixels[i] = blend(g_pixels[i], c, a);
         if (restore) g_heights[i] = static_cast<uint16_t>(g_heights[i] + (g_original_heights[i] - g_heights[i]) * a);
         if (a >= 0.5f) g_textures_of[i] = restore || alpha < 255 ? NO_TEXTURE : static_cast<uint8_t>(texture);
@@ -1007,6 +1138,7 @@ void ground_bed(const std::vector<BedRail>& rails, size_t paint, int kind, float
                     if (a <= 0) continue;
                     const size_t i = static_cast<size_t>(py) * g_w + px;
                     if (restore) {
+                        land_paint(px, py, i, g_original_pixels[i], a);
                         g_pixels[i] = blend(g_pixels[i], g_original_pixels[i], a);
                         if (a >= 0.5f) g_textures_of[i] = NO_TEXTURE;
                     } else {
@@ -1014,6 +1146,7 @@ void ground_bed(const std::vector<BedRail>& rails, size_t paint, int kind, float
                         int u = static_cast<int>(std::floor(along[k])) % (2 * BED_U);
                         if (u < 0) u += 2 * BED_U;
                         if (u >= BED_U) u = 2 * BED_U - 1 - u;
+                        land_paint(px, py, i, patch[static_cast<size_t>(v) * BED_U + u], a);
                         g_pixels[i] = blend(g_pixels[i], patch[static_cast<size_t>(v) * BED_U + u], a);
                         if (a >= 0.5f) g_textures_of[i] = static_cast<uint8_t>(BED_TEXTURE + kind);
                     }
@@ -1166,6 +1299,23 @@ void ground_relief(const short* from, const short* to, int gw, int gh, int cx0, 
     if (!g_ready || !g_stroke || g_stroke_pixels.size() != g_pixels.size() || !from || !to) return;
     const double began = ground_clock();
     const Grid f{from, gw, gh}, t{to, gw, gh};
+    const bool land = land_on(gw, gh) && g_shade_start.size() == g_shade.size();
+    const Grid b = land ? land_grid() : f;   // the GRID the land is kept for
+    // the GRID the picture shows lit after this stroke (g_shade): a cell the stroke moved by d keeps
+    // the part of the difference the picture was not lit for (o, the lake's lowering under ground
+    // raised in it) that the move does not take up - brought back over all of it, the cell is lit as
+    // its GRID; a cell the stroke left as it was keeps what it had
+    if (land) {
+        const size_t n = g_shade.size();
+        for (size_t c = 0; c < n; ++c) {
+            const int d = to[c] - from[c], o = g_shade_start[c] - from[c];
+            int left = 0;
+            if (o > 0) left = (std::max)(0, (std::min)(o, o - d));
+            else if (o < 0) left = (std::min)(0, (std::max)(o, o - d));
+            g_shade[c] = static_cast<short>(d ? to[c] + left : g_shade_start[c]);
+        }
+    }
+    const Grid lit_for{land ? g_shade.data() : to, gw, gh};
     // the cells around the changed ones too: the heights between the middles and the light use them
     cx0 = (std::max)(0, cx0 - 2);
     cy0 = (std::max)(0, cy0 - 2);
@@ -1261,7 +1411,8 @@ void ground_relief(const short* from, const short* to, int gw, int gh, int cx0, 
                     const float zs = f.at(fx, shown_y);
                     float light;
                     int height;
-                    if (!off && s_old <= old_top + 0.5f) {
+                    const bool seen = !off && s_old <= old_top + 0.5f;
+                    if (seen) {
                         // seen in the start picture: its texel relit by the new slope, its height
                         // texel moved from the shown point's level to the new one (a picture's own fine
                         // relief kept)
@@ -1280,7 +1431,16 @@ void ground_relief(const short* from, const short* to, int gw, int gh, int cx0, 
                     top = r;
                     if (py < 0 || py >= g_h) continue;
                     const size_t i = static_cast<size_t>(py) * g_w + px;
-                    g_pixels[i] = lit(g_stroke_pixels[src], (std::max)(0.55f, (std::min)(1.4f, light)));
+                    // the colour: ground the stroke moved from the land, lit by its new slope against the
+                    // slope it had there (so brought back to the land's GRID it is the land again);
+                    // ground it left where it was keeps its pixel (the bed painted along a water's
+                    // shore stays while the water is there)
+                    const long long j = land && !(seen && std::fabs(zt - zf) < 0.01f) ? land_index(px, fx, y) : -1;
+                    if (j >= 0)
+                        g_pixels[i] = lit(g_land[static_cast<size_t>(j)],
+                                          (std::max)(0.55f, (std::min)(1.4f, lit_for.light(fx, y) / b.light(fx, y))));
+                    else
+                        g_pixels[i] = lit(g_stroke_pixels[src], (std::max)(0.55f, (std::min)(1.4f, light)));
                     g_heights[i] = static_cast<uint16_t>((std::max)(0, (std::min)(65535, height)));
                     if (g_stroke_textures.size() == g_textures_of.size()) g_textures_of[i] = g_stroke_textures[src];
                     py0 = (std::min)(py0, py);
@@ -1352,6 +1512,43 @@ std::shared_ptr<PaintPatch> ground_stroke_end() {
                     p->texture_before[k] = g_stroke_textures.empty() ? NO_TEXTURE : g_stroke_textures[i];
                     p->texture_after[k] = g_textures_of[i];
                 }
+            // the land's squares the stroke changed, before and after
+            p->land_tiles = g_land_tiles;
+            p->land_before = g_land_before;
+            p->land_after.reserve(g_land_before.size());
+            for (int t : g_land_tiles) {
+                int x0, y0, w, h;
+                land_tile_rect(t, x0, y0, w, h);
+                for (int y = 0; y < h; ++y) {
+                    const uint16_t* row = &g_land[static_cast<size_t>(y0 + y) * g_w + x0];
+                    p->land_after.insert(p->land_after.end(), row, row + w);
+                }
+            }
+            // and the cells of the light it changed
+            if (g_shade_start.size() == g_shade.size() && !g_shade.empty()) {
+                int sx0 = g_land_gw, sy0 = g_land_gh, sx1 = -1, sy1 = -1;
+                for (int cy = 0; cy < g_land_gh; ++cy)
+                    for (int cx = 0; cx < g_land_gw; ++cx)
+                        if (g_shade[static_cast<size_t>(cy) * g_land_gw + cx] != g_shade_start[static_cast<size_t>(cy) * g_land_gw + cx]) {
+                            sx0 = (std::min)(sx0, cx);
+                            sy0 = (std::min)(sy0, cy);
+                            sx1 = (std::max)(sx1, cx);
+                            sy1 = (std::max)(sy1, cy);
+                        }
+                if (sx1 >= sx0) {
+                    p->shade_x = sx0;
+                    p->shade_y = sy0;
+                    p->shade_w = sx1 - sx0 + 1;
+                    p->shade_h = sy1 - sy0 + 1;
+                    p->shade_before.reserve(static_cast<size_t>(p->shade_w) * p->shade_h);
+                    p->shade_after.reserve(static_cast<size_t>(p->shade_w) * p->shade_h);
+                    for (int cy = sy0; cy <= sy1; ++cy)
+                        for (int cx = sx0; cx <= sx1; ++cx) {
+                            p->shade_before.push_back(g_shade_start[static_cast<size_t>(cy) * g_land_gw + cx]);
+                            p->shade_after.push_back(g_shade[static_cast<size_t>(cy) * g_land_gw + cx]);
+                        }
+                }
+            }
         } catch (const std::bad_alloc&) {
             p.reset();   // the stroke stays on the picture, without a step of the history
             g_stroke_lost = true;
@@ -1364,6 +1561,9 @@ std::shared_ptr<PaintPatch> ground_stroke_end() {
     g_stroke_pixels.clear();
     g_stroke_heights.clear();
     g_stroke_textures.clear();
+    for (int t : g_land_tiles) g_land_kept[t] = 0;
+    g_land_tiles.clear();
+    g_land_before.clear();
     return p;
 }
 
@@ -1376,6 +1576,24 @@ void ground_apply(const PaintPatch& p, bool after) {
             g_heights[i] = after ? p.height_after[k] : p.height_before[k];
             if (k < p.texture_after.size()) g_textures_of[i] = after ? p.texture_after[k] : p.texture_before[k];
         }
+    // the land's squares
+    if (land_on() && p.land_before.size() == p.land_after.size()) {
+        const std::vector<uint16_t>& from = after ? p.land_after : p.land_before;
+        size_t k = 0;
+        for (int t : p.land_tiles) {
+            int x0, y0, w, h;
+            land_tile_rect(t, x0, y0, w, h);
+            if (k + static_cast<size_t>(w) * h > from.size()) break;
+            for (int y = 0; y < h; ++y, k += w)
+                std::copy(from.begin() + k, from.begin() + k + w, g_land.begin() + static_cast<size_t>(y0 + y) * g_w + x0);
+        }
+        const std::vector<short>& shade = after ? p.shade_after : p.shade_before;
+        if (shade.size() == static_cast<size_t>(p.shade_w) * p.shade_h && p.shade_x + p.shade_w <= g_land_gw &&
+            p.shade_y + p.shade_h <= g_land_gh)
+            for (int y = 0; y < p.shade_h; ++y)
+                std::copy(shade.begin() + static_cast<size_t>(y) * p.shade_w, shade.begin() + static_cast<size_t>(y + 1) * p.shade_w,
+                          g_shade.begin() + static_cast<size_t>(p.shade_y + y) * g_land_gw + p.shade_x);
+    }
     upload(p.x, p.y, p.x + p.w, p.y + p.h);
     g_painted = true;
 }

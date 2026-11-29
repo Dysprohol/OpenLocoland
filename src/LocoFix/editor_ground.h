@@ -16,6 +16,13 @@ struct PaintPatch {
     int x = 0, y = 0, w = 0, h = 0;
     std::vector<uint16_t> colour_before, height_before, colour_after, height_after;
     std::vector<uint8_t> texture_before, texture_after;   // the painted texture of each pixel (NO_TEXTURE: the original)
+    // the ground's own colours the stroke changed (editor_ground.cpp, "the land"): its squares of
+    // LAND_TILE px, each before and after
+    std::vector<int> land_tiles;
+    std::vector<uint16_t> land_before, land_after;
+    // the cells of the GRID whose light the picture shows that the stroke changed (a rectangle of cells)
+    int shade_x = 0, shade_y = 0, shade_w = 0, shade_h = 0;
+    std::vector<short> shade_before, shade_after;
 };
 
 constexpr uint8_t NO_TEXTURE = 255;
@@ -31,8 +38,10 @@ struct GroundTexture {
 // drawn centred on the ground object at (x, y) with the live image `vid`. False (with the reason
 // in `why`) when the image cannot be read, or - `no_memory` - when the picture and its copies do not
 // fit in memory (then nothing of it is kept, and ground_prepare_failed() says so until the next
-// level or ground_prepare).
-bool ground_prepare(const std::string& map, float x, float y, void* vid, std::string& why, bool& no_memory);
+// level or ground_prepare). `grid` (gw x gh) is the GRID the picture shows now: the ground's own
+// colours are kept for it (the relief draws moved ground from them).
+bool ground_prepare(const std::string& map, float x, float y, void* vid, const short* grid, int gw, int gh, std::string& why,
+                    bool& no_memory);
 bool ground_prepare_failed();
 bool ground_ready();
 // The picture of the map file `map` is too big as a whole to be painted (map_area_band 2): its size

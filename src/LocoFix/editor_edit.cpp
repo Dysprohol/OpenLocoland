@@ -820,7 +820,9 @@ size_t op_bytes(const Operation& op) {
         const PaintPatch& p = *op.paint;
         n += (p.colour_before.size() + p.height_before.size() + p.colour_after.size() + p.height_after.size()) *
                  sizeof(uint16_t) +
-             p.texture_before.size() + p.texture_after.size();
+             p.texture_before.size() + p.texture_after.size() + p.land_tiles.size() * sizeof(int) +
+             (p.land_before.size() + p.land_after.size()) * sizeof(uint16_t) +
+             (p.shade_before.size() + p.shade_after.size()) * sizeof(short);
     }
     return n;
 }
@@ -5773,7 +5775,9 @@ bool ground_paintable(bool quiet) {
     }
     std::string why;
     bool no_memory = false;
-    if (!ground || !map || !ground_prepare(map, at<float>(ground, O_X), at<float>(ground, O_Y), vid_of(ground), why, no_memory)) {
+    if (!ground || !map ||
+        !ground_prepare(map, at<float>(ground, O_X), at<float>(ground, O_Y), vid_of(ground), grid(), grid_width(), grid_height(), why,
+                        no_memory)) {
         if (no_memory) {   // said also for the quiet calls: each one is an action of the player
             MESSAGE("MsgGroundNoMemory", "not enough memory to paint the ground of this map (%s): the ground tools are off, track and "
                                          "objects work and save", why.c_str());
