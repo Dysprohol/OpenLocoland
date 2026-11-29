@@ -327,18 +327,7 @@ GroupUnused	191	0	Obj191	Bridge span
 GroupUnused	777	0	Obj777	Brick arch bridge
 GroupUnused	907	0	Obj907	Lattice bridge
 GroupUnused	803	0	Obj803	Gear temple
-GroupUnused	809	0	Obj809	White palace
 GroupUnused	877	0	Obj877	Steam works
-GroupUnused	820	0	Obj820	Swamp platforms
-GroupUnused	821	0	Obj821	Swamp building 1
-GroupUnused	822	0	Obj822	Swamp building 2
-GroupUnused	823	0	Obj823	Swamp tank
-GroupUnused	824	0	Obj824	Swamp dome
-GroupUnused	825	0	Obj825	Swamp pump
-GroupUnused	826	0	Obj826	Swamp tower
-GroupUnused	827	0	Obj827	Swamp platforms with pipes
-GroupUnused	828	0	Obj828	Small swamp platforms
-GroupUnused	829	0	Obj829	Swamp pipes
 GroupUnused	833	0	Obj833	Closed gear pedestal
 GroupUnused	834	0	Obj834	Turning gear
 GroupUnused	139	0	Obj139	Broken crusher drum
@@ -389,6 +378,17 @@ GroupUnused	883	0	Obj883	Torch flames
 GroupUnused	623	0	Obj623	Earth pillar
 GroupUnused	624	0	Obj624	Stone pillar
 GroupUnused	628	0	Obj628	Mineral pillar
+GroupOthers	809	0	Obj809	White palace
+GroupOthers	820	0	Obj820	Swamp platforms
+GroupOthers	821	0	Obj821	Swamp building 1
+GroupOthers	822	0	Obj822	Swamp building 2
+GroupOthers	823	0	Obj823	Swamp tank
+GroupOthers	824	0	Obj824	Swamp dome
+GroupOthers	825	0	Obj825	Swamp pump
+GroupOthers	826	0	Obj826	Swamp tower
+GroupOthers	827	0	Obj827	Swamp platforms with pipes
+GroupOthers	828	0	Obj828	Small swamp platforms
+GroupOthers	829	0	Obj829	Swamp pipes
 GroupTrainLocos	5	0		
 GroupTrainLocos	10	0		
 GroupTrainCombat	20	0		

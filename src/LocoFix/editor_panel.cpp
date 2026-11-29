@@ -30,7 +30,7 @@
 // icon in VID 944 and a unit's state from the missions - patch_data.make_editor_palette): the
 // groups down the left (meadow, forest, desert, ice, volcanic, swamp, park, pirates, city, industry,
 // railway, flags, wrecks, decorations - every decal, the Decals tool's list -, units, effects,
-// railway, flags and crates, wrecks, units and creatures; then UNUSED: objects no mission places), a
+// railway, flags and crates, wrecks, units and creatures; then UNUSED and OTHERS: objects no mission places), a
 // page of 12 icons on the right, the name of the one under the mouse below them, the page arrows when
 // a group has more; typing searches the palette by VID or name (the palette's search). A click on an icon
 // picks the object - the bar's entry places it, in the army the palette gives it - and closes the
@@ -701,7 +701,7 @@ void draw_menu(POINT m) {
 }
 
 // From a group's line to the next: GROUP_DY, closer when more than 16 have to fit above the page arrows
-// (the 17 of All objects since the UNUSED group).
+// (the 18 of All objects since the UNUSED and OTHERS groups).
 float group_dy() {
     return (std::min)(GROUP_DY, (GROUPS_BOTTOM - GROUP_Y) / (std::max)(1, static_cast<int>(g_groups.size())));
 }
