@@ -9649,10 +9649,13 @@ void check_step(int by) {
 
 // The effects that draw nothing on a held level: the generators (their picture is vid\generator.vid,
 // empty), which make their bubbles, circles, smoke, sparks, fire, bears only while the level runs - the
-// palette's Effects but the lights, and the Water tool's circles. In the editor (never in play) each has a
-// mark where it stands, so it is seen, picked and deleted (issue #13: "no confirmation that the object has
-// been placed or where").
-constexpr int NO_PICTURE[] = {206, 291, 305, 337, 392, 401, 402, 414, 441, 446, 504, 505, 506, 510, 520, 522};
+// palette's Effects but the lights, and the Water tool's circles; and of the palette's UNUSED group the
+// generators of empty pictures (sparks 101, meteor rings 432, the volcano's eruption 532, the fireworks
+// 550/552/554, acid smoke 560/561) and the tornado (421, its parts are made while it runs). In the editor
+// (never in play) each has a mark where it stands, so it is seen, picked and deleted (issue #13: "no
+// confirmation that the object has been placed or where").
+constexpr int NO_PICTURE[] = {206, 291, 305, 337, 392, 401, 402, 414, 441, 446, 504, 505, 506, 510, 520, 522,
+                              101, 421, 432, 532, 550, 552, 554, 560, 561};
 bool no_picture(int nvid) { return std::find(std::begin(NO_PICTURE), std::end(NO_PICTURE), nvid) != std::end(NO_PICTURE); }
 
 // The rectangles of the regions, dashed, the selected one brighter: blue a splash region over water,

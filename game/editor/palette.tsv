@@ -319,6 +319,76 @@ GroupEffects	311	0	Obj311	Lantern glow
 GroupEffects	751	0	Obj751	Region
 GroupEffects	752	0	Obj752	Region with rain circles
 GroupEffects	750	0	Obj750	Region of light water
+GroupUnused	103	0		
+GroupUnused	105	0	Obj105	Destroyed repair point
+GroupUnused	106	0	Obj106	High desert wall
+GroupUnused	108	0	Obj108	Low desert wall
+GroupUnused	191	0	Obj191	Bridge span
+GroupUnused	777	0	Obj777	Brick arch bridge
+GroupUnused	907	0	Obj907	Lattice bridge
+GroupUnused	803	0	Obj803	Gear temple
+GroupUnused	809	0	Obj809	White palace
+GroupUnused	877	0	Obj877	Steam works
+GroupUnused	820	0	Obj820	Swamp platforms
+GroupUnused	821	0	Obj821	Swamp building 1
+GroupUnused	822	0	Obj822	Swamp building 2
+GroupUnused	823	0	Obj823	Swamp tank
+GroupUnused	824	0	Obj824	Swamp dome
+GroupUnused	825	0	Obj825	Swamp pump
+GroupUnused	826	0	Obj826	Swamp tower
+GroupUnused	827	0	Obj827	Swamp platforms with pipes
+GroupUnused	828	0	Obj828	Small swamp platforms
+GroupUnused	829	0	Obj829	Swamp pipes
+GroupUnused	833	0	Obj833	Closed gear pedestal
+GroupUnused	834	0	Obj834	Turning gear
+GroupUnused	139	0	Obj139	Broken crusher drum
+GroupUnused	125	0	Obj125	Toadstool tree
+GroupUnused	126	0	Obj126	Lamp tree
+GroupUnused	299	0	Obj299	Tree 3
+GroupUnused	128	0	Obj128	Crown plant
+GroupUnused	210	0	Obj210	Onion on legs
+GroupUnused	232	0	Obj232	Desert tooth
+GroupUnused	239	0	Obj239	Desert poppy
+GroupUnused	241	0	Obj241	Tongue cactus
+GroupUnused	247	0	Obj247	Desert dill
+GroupUnused	924	0	Obj924	Park bush 2
+GroupUnused	935	0	Obj935	Red fern
+GroupUnused	157	0	Obj157	Day lamp
+GroupUnused	158	0	Obj158	Night lamp
+GroupUnused	140	1		
+GroupUnused	143	1		
+GroupUnused	74	2	Obj74	Miner robot on parade
+GroupUnused	79	2	Obj79	Engineer robot on parade
+GroupUnused	262	1		
+GroupUnused	40	1		
+GroupUnused	253	2		
+GroupUnused	421	2	Obj421	Tornado
+GroupUnused	270	2	Obj270	Polar rat
+GroupUnused	511	2		
+GroupUnused	512	2		
+GroupUnused	513	2		
+GroupUnused	514	2		
+GroupUnused	518	2		
+GroupUnused	519	2		
+GroupUnused	101	0	Obj101	Spark shower
+GroupUnused	305	0	Obj305	Lava smoke
+GroupUnused	392	0	Obj392	Acid fumes
+GroupUnused	402	0	Obj402	Rockfall dust
+GroupUnused	414	0	Obj414	Bubbles without circles
+GroupUnused	432	0	Obj432	Meteor rings
+GroupUnused	506	0	Obj506	Fireflies
+GroupUnused	522	0	Obj522	Vapour
+GroupUnused	531	0	Obj531	Volcano plug
+GroupUnused	532	0	Obj532	Volcano eruption
+GroupUnused	550	0	Obj550	Fireworks 1
+GroupUnused	552	0	Obj552	Fireworks 2
+GroupUnused	554	0	Obj554	Fireworks 3
+GroupUnused	560	0	Obj560	Acid smoke
+GroupUnused	561	0	Obj561	Small acid smoke
+GroupUnused	883	0	Obj883	Torch flames
+GroupUnused	623	0	Obj623	Earth pillar
+GroupUnused	624	0	Obj624	Stone pillar
+GroupUnused	628	0	Obj628	Mineral pillar
 GroupTrainLocos	5	0		
 GroupTrainLocos	10	0		
 GroupTrainCombat	20	0		
