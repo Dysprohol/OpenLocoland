@@ -118,7 +118,9 @@ third line names them; each is a key as well, and all start off (as before):
   the track") within 30 px of a rail link on the screen (`track_spot`, as the wrecks) goes onto the
   link's line at the rails' level; the arched bridge 776 at its height under them as the missions have it
   - all 133 of l05, l09, l12, l13 and l15 lie within 45 px of a rail at the rail's z - 81 (the points' height
-  - 91; z -15 under rails at 66), and a placed one matches (a click on l02's line at z 0 put it at -81). The turn stays the one chosen: the missions'
+  - 91; z -15 under rails at 66), and a placed one matches (a click on l02's line at z 0 put it at -81). Its brick twin 777 (the same size and
+  looks, on no mission's map) goes the same way, and the truss span 191 with its top under the rails too (21
+  below the points). The turn stays the one chosen: the missions'
   bridges follow no one rule of direction against their rails (on straights across 0, on l09's diagonals
   160 and 192), so R / E turn it. Shift places where the cursor is.
 - **HEIGHT** before placing (PgUp / PgDn by 4, Shift by 16, Home 0; the row's HEIGHT: - n +, -512 to

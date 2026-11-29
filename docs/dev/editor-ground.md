@@ -676,6 +676,22 @@ key went down while the palette was open counts (`g_search_key`), so the bar's 0
 nothing; J of Check the track still steps. Checked in the rig (POLIGON, Polish): the 17 groups and
 UNUSED's pages, 140 and Enter picked the machine gun, "swamp" found the swamp's objects by their
 English names, 9999 showed NOTHING FOUND; the old build's palette had 16 groups and typing did nothing.
+How a map maker uses the larger ones (the maintainer's follow-up, 2026-11-29; checked in the rig, old build
+against new): the steam works 877 has three looks, and R / E step through them one by one (directions 0,
+85, 170, then 0 again: `turn_step` by its nDir), the swamp dome 824 through its eight (0, 32 ... 224); the
+brick arch 777 - the size and the four looks of the missions' white arch 776 - and the truss span 191 go
+ONTO THE TRACK (N) as 776 does (`ON_LINE`: their top under the rail points, 91 and 21 below them; on
+l05's bridge 777 came to z -15 as its 776 arches, before at the rails' level, 66, standing through the
+deck); a raised ground pillar (623 earth, 624 stone, 628 minerals: 50 x 50 x 80, five looks) picked while
+the grid is off sets the grid to its 50 px, so Ctrl+G lays a wall of them side by side, Q draws each look
+at random (the five came up) and PgUp lifts the next one: five Shift+PgUp, 80, put one on another's top.
+The palette's icon of an object that draws nothing on a held level (the generators of EFFECTS and
+UNUSED, the regions) was an empty cell; it is now what the editor shows of it there, enlarged - a
+generator's cyan mark, a region's dashed frame - with its VID under it in the lit menu font
+(`make_editor_palette`, `no_picture_cell`). Not done: the pipeline 627 is a decal of 37 looks of a short
+pipe at as many angles (the Decals tool lays it piece by piece, R / E its looks), not the rails' shapes,
+so the Track tool's lattice does not fit it; the swamp set stays ten pieces, the editor's wholes being the
+missions' own sets.
 
 **Wholes, fly nests and mines** (`editor_edit.cpp`, the sections "wholes", "the fly nest" and
 "mines"; the runner's `PiecesTact`, `editor_mission.cpp`; MAP_RULES.md 6 and 6b). The citadel (149)

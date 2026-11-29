@@ -620,6 +620,10 @@ pociągiem raz o czasie wymaga mapy z przyjazdami (starsze mapy: PRZESTAW w pane
   (łąka, las, pustynia, lód, wulkan, bagno, park, piraci, miasto, przemysł, kolej, flagi i skrzynie,
   wraki, jednostki i stworzenia, efekty) i ostatni temat, **NIEUZYWANE**: obiekty, które są w grze,
   ale nie ma ich na żadnej mapie misji (więcej budynków i mostów, rośliny, wraki, stworzenia, efekty).
+  Ceglany łuk mostu i przęsło kratowe stają na torze pod szynami klawiszem `N` (NA TOR), jak biały
+  łuk z misji; słupy ziemi, kamienia i minerałów ustawiają siatkę na 50 px, więc `Ctrl+G` stawia je
+  jeden przy drugim, a `Q` daje każdemu losowy wygląd. Efekt, którego przy edycji nie widać, ma w palecie
+  ikonę z niebieskim znacznikiem edytora i swoim numerem VID.
   Kliknij jeden, potem postaw go na mapie. Żeby znaleźć obiekt, pisz przy otwartej palecie: jego numer
   VID albo część nazwy (Backspace cofa literę) - strona pokazuje to, co pasuje, Enter bierze pierwszy,
   Esc czyści wyszukiwanie. Wiersz **ARMIA**
