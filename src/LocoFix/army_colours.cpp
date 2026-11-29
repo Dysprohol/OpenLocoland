@@ -1,0 +1,222 @@
+// The armies' colours: shared pictures keep the colours they were given, and which side's colour each
+// army shows (for what the engine colours by army itself: the minimap's dots).
+//
+// Where a side's colour comes from (DEVELOPERS.md "The armies' colours", editor-ground.md). The
+// mission script gives every unit's VID one colour shift per army (`SetVid(nvid, VID_GAMMA + army,
+// value)`: SetArmyGamma of maps\script\setarmygamma.lgc, called by InitDefault) - army 0 untinted,
+// the pictures' own green, army 1 the enemy's red (0xe83917). A mission that lets the player play
+// the red side swaps the two (SetPlayerSide of maps\script\armyside.lgc, the editor's "Player's
+// side"; SHEN-KA-DOO's RecolorArmy by hand) - the player stays army 0 in the engine.
+//
+// ---- shared pictures ----
+//
+// VIDs with the same image file share one picture (World_LoadVid 0x421900 clones it: the nextShared
+// ring, Vid+0x408), and the per-army palettes live in that shared data: SpriteVid_SetGamma
+// (0x44f850, Vid vtable slot 7) for army 0-3 keeps the shift in the VID's own armyGamma[army]
+// (Vid+0x398) and paints palette `army` of the shared data from the picture's original, so the VID
+// set last gives the picture its colours. "Army" 4 is a change of the map's light: Graphics'
+// SetGamma (0x4101d0; script SetGamma 140 - the rain and the night of daynight.lgc, the first time a
+// quarter of a second after the level starts when START_DAYNIGHT differs from the map's own gamma)
+// calls slot 7 with 4 for every VID, 0 to 2047 in turn, and each VID of a ring paints the shared
+// palettes again from its OWN armyGamma - so the sharer with the highest number wins, whatever it
+// was given. SetArmyGamma sets 84 (the falling paratrooper) and not 307 (the mortar's ball), which
+// share vid\307cann.vid: from the first change of the light on, the enemy's paratroopers fell
+// untinted, green as the player's (seen in the test rig, 2026-11-29: red balls before SetGamma, grey
+// after). A map that sets 72 or 77 (the miner, the mechanic: the game leaves them untinted) lost
+// their colours to 74 and 79 the same way (SHEN-KA-DOO); 61 / 70 and 64 / 71 are safe only because
+// the unset sharer has the lower number.
+//
+// Fix: at a change of the light each army's palette of a ring is painted once, from the sharer that was
+// given that army's colours last (as the picture looked before the change) - a script may give one sharer
+// all four armies and another only two (SetPlayerSide: armies 0 and 1). An army no sharer was ever given
+// is painted as the engine does (all of them untinted), and so is a VID alone.
+//
+// ---- the highlight of the selected ----
+//
+// GameWorld_Run (0x423732 ...) lights the player's flagman (and the object on it, its +0x40) with the gamma
+// of CNST 20 (g_options+0x50, 0x00DD00: green brightened) and the enemy's object under the cursor with
+// CNST 21 (+0x54, 0x8C0059: red brightened; others CNST 22, yellow), through the object's own gamma
+// (Object_SetGamma 0x448a20 - ObjectExtra +0x18/+0x1c). SpriteVid_Draw draws an object with a gamma of its
+// own on the picture's untinted palette with that gamma, not its army's colours: the flagman glows the
+// pictures' own green brightened. On a map whose player is the red side the selected train turned green
+// (SHEN-KA-DOO, "zaznaczanie nadal pokazuje zielony"). The two are the sides' highlights: with the sides
+// swapped the flagman takes CNST 21's red and the enemy under the cursor CNST 20's green; elsewhere the
+// engine's exactly. The three loads become calls of ours (the registers they clear after them, as before).
+#include "patch.h"
+
+#include <cstdint>
+#include <cstring>
+#include <unordered_map>
+#include <unordered_set>
+
+namespace {
+
+constexpr uintptr_t G_WORLD = 0x4a9d38;
+constexpr uintptr_t SPRITE_VID_SET_GAMMA = 0x44f850;
+constexpr int W_VID_COUNT = 0x290, W_VIDS = 0x294;
+constexpr int V_IMAGE_FLAGS = 0x2a0;    // ushort: 0x400 per-army palettes
+constexpr int V_ARMY_GAMMA = 0x398;     // Gamma[4] (darken, brighten)
+constexpr int V_NEXT_SHARED = 0x408;    // the ring of VIDs sharing one picture
+constexpr uint16_t PER_ARMY = 0x400;
+constexpr unsigned LIGHT = 4;           // SetGamma's "army" for a change of the map's light
+
+template <typename T>
+T& at(void* base, int offset) {
+    return *reinterpret_cast<T*>(static_cast<uint8_t*>(base) + offset);
+}
+
+struct Gamma {
+    uint32_t darken, brighten;
+};
+
+using SetGamma_t = void(__fastcall*)(uint8_t* vid, void* edx, Gamma* gamma, unsigned army);
+SetGamma_t g_set_gamma = nullptr;
+
+// When each VID was last given each army's colours (a count, not a time; 0 never). A VID's memory reused
+// by a later one keeps its counts - old ones, so a sharer given colours since wins.
+struct Given {
+    uint32_t when[4] = {};
+};
+std::unordered_map<const uint8_t*, Given> g_given;
+uint32_t g_clock = 0;
+std::unordered_set<uint64_t> g_logged;   // a sharer and an army the log named once
+
+int nvid_of(const uint8_t* vid) { return at<int>(const_cast<uint8_t*>(vid), 4); }
+
+// The sharer of `vid`'s ring given army `army`'s colours last, or nullptr when none of them was.
+uint8_t* last_given(uint8_t* vid, int army) {
+    uint8_t* best = nullptr;
+    uint32_t when = 0;
+    uint8_t* v = vid;
+    for (int guard = 0; v && guard < 4096; ++guard) {
+        auto it = g_given.find(v);
+        if (it != g_given.end() && it->second.when[army] > when) {
+            when = it->second.when[army];
+            best = v;
+        }
+        v = at<uint8_t*>(v, V_NEXT_SHARED);
+        if (v == vid) break;
+    }
+    return best;
+}
+
+// The sharer of `vid`'s ring with the highest number: the last the engine's change of the light paints.
+uint8_t* last_painted(uint8_t* vid) {
+    uint8_t* best = vid;
+    uint8_t* v = at<uint8_t*>(vid, V_NEXT_SHARED);
+    for (int guard = 0; v && v != vid && guard < 4096; ++guard) {
+        if (nvid_of(v) > nvid_of(best)) best = v;
+        v = at<uint8_t*>(v, V_NEXT_SHARED);
+    }
+    return best;
+}
+
+bool same(const Gamma& a, const Gamma& b) { return a.darken == b.darken && a.brighten == b.brighten; }
+
+void __fastcall sprite_set_gamma(uint8_t* vid, void* edx, Gamma* gamma, unsigned army) {
+    if (army == LIGHT && (at<uint16_t>(vid, V_IMAGE_FLAGS) & PER_ARMY) && at<uint8_t*>(vid, V_NEXT_SHARED) != vid) {
+        // the engine's own for this flag: slot 7 for each army with the VID's own colours - here only for the
+        // armies this VID gave the picture last (or that no sharer was given)
+        for (int a = 0; a < 4; ++a) {
+            uint8_t* owner = last_given(vid, a);
+            Gamma& own = at<Gamma>(vid, V_ARMY_GAMMA + 8 * a);
+            if (!owner || owner == vid) {
+                g_set_gamma(vid, edx, &own, static_cast<unsigned>(a));
+                continue;
+            }
+            // the log names, once, a picture the engine would have painted in other colours: the colours of
+            // its sharer with the highest number - painted last - are not the ones given last
+            const Gamma& kept = at<Gamma>(owner, V_ARMY_GAMMA + 8 * a);
+            if (last_painted(vid) == vid && !same(own, kept) &&
+                g_logged.insert(static_cast<uint64_t>(reinterpret_cast<uintptr_t>(vid)) * 4 + a).second)
+                patch::log("army colours: VID %d keeps army %d's colours at a change of the light (the engine painted "
+                           "them over with those of VID %d, which shares its picture)", nvid_of(owner), a, nvid_of(vid));
+        }
+        return;
+    }
+    if (army < LIGHT) g_given[vid].when[army] = ++g_clock;
+    g_set_gamma(vid, edx, gamma, army);
+}
+
+uint8_t* vid_by_number(int nvid) {
+    uint8_t* w = *reinterpret_cast<uint8_t**>(G_WORLD);
+    if (!w || nvid < 0 || nvid >= at<int>(w, W_VID_COUNT)) return nullptr;
+    return reinterpret_cast<uint8_t**>(w + W_VIDS)[nvid];
+}
+
+}  // namespace
+
+// Gamma_FromScriptInt (0x442300), the script's SetVid(nvid, VID_GAMMA + army, value): a byte with bit 7
+// clear darkens by twice its value, one with bit 7 set brightens by twice its complement's - the low byte
+// by its 7 bits (mask 0x7f), each higher byte by the mask moved down one bit (0x7f80, 0x7f8000,
+// 0xff800000), so bit 7 of the byte below comes in as its lowest bit (0xe83917 brightens red by 0x2f, not
+// 0x2e). Done the engine's way, the colours the editor gives are the script's to the bit.
+void army_gamma_from_script(uint32_t v, uint32_t& darken, uint32_t& brighten) {
+    static const uint32_t MASK[4] = {0x7f, 0x7f80, 0x7f8000, 0xff800000};
+    darken = brighten = 0;
+    for (int k = 0; k < 4; ++k) {
+        const uint32_t sign = 0x80u << (8 * k);
+        if (v & sign) brighten |= (~v & MASK[k]) << 1;
+        else darken |= (v & MASK[k]) << 1;
+    }
+}
+
+// Which side's colour army `army` (0-3) shows, by the colours the script gave the locomotive (VID 5,
+// the first of SetArmyGamma's list): 0 untinted - the game's green, the player's side -, 1 the
+// enemy's red (setarmygamma.lgc's army_gamma[1], 0xe83917), -1 another colour or no locomotive.
+int army_side_colour(int army) {
+    uint8_t* v = vid_by_number(5);
+    if (!v || army < 0 || army > 3) return -1;
+    const Gamma& g = at<Gamma>(v, V_ARMY_GAMMA + 8 * army);
+    if (g.darken == 0 && g.brighten == 0) return 0;
+    uint32_t d, b;
+    army_gamma_from_script(0xe83917, d, b);
+    return g.darken == d && g.brighten == b ? 1 : -1;
+}
+
+// The player's side swapped: army 0 shows the enemy's red and army 1 the game's green (the editor's
+// "Player's side: red", SHEN-KA-DOO). Not on a map that leaves the armies as the game has them, nor on
+// one whose script gave no colours at all (both untinted).
+bool army_sides_swapped() { return army_side_colour(0) == 1 && army_side_colour(1) == 0; }
+
+namespace {
+
+constexpr uintptr_t G_OPTIONS = 0x489918;   // Options* g_options (CNST of objects.res)
+constexpr int OPT_OURS_HIGHLIGHT = 0x50, OPT_ENEMY_HIGHLIGHT = 0x54;
+constexpr uintptr_t FLAGMAN_HIGHLIGHT = 0x423732;   // mov eax,[g_options] / xor edx,edx / xor ecx,ecx / mov eax,[eax+0x50]
+constexpr uintptr_t LINKED_HIGHLIGHT = 0x42381d;    // mov ecx,[g_options] / xor edx,edx / mov eax,[ecx+0x50] / xor ecx,ecx
+constexpr uintptr_t ENEMY_HIGHLIGHT = 0x423912;     // mov eax,[g_options] / mov eax,[eax+0x54] (jmp follows)
+
+uint32_t option(int offset) {
+    uint8_t* o = *reinterpret_cast<uint8_t**>(G_OPTIONS);
+    return o ? at<uint32_t>(o, offset) : 0;
+}
+uint32_t __cdecl ours_highlight() { return option(army_sides_swapped() ? OPT_ENEMY_HIGHLIGHT : OPT_OURS_HIGHLIGHT); }
+uint32_t __cdecl enemy_highlight() { return option(army_sides_swapped() ? OPT_OURS_HIGHLIGHT : OPT_ENEMY_HIGHLIGHT); }
+
+void install_highlights() {
+    const uint8_t flagman[] = {0xA1, 0x18, 0x99, 0x48, 0x00, 0x33, 0xD2, 0x33, 0xC9, 0x8B, 0x40, 0x50};
+    const uint8_t linked[] = {0x8B, 0x0D, 0x18, 0x99, 0x48, 0x00, 0x33, 0xD2, 0x8B, 0x41, 0x50, 0x33, 0xC9};
+    const uint8_t enemy[] = {0xA1, 0x18, 0x99, 0x48, 0x00, 0x8B, 0x40, 0x54};
+    if (!patch::check(FLAGMAN_HIGHLIGHT, flagman, sizeof flagman) || !patch::check(LINKED_HIGHLIGHT, linked, sizeof linked) ||
+        !patch::check(ENEMY_HIGHLIGHT, enemy, sizeof enemy)) {
+        patch::log("skipped the sides' highlights: unexpected bytes");
+        return;
+    }
+    const uint8_t clear[] = {0x33, 0xD2, 0x33, 0xC9};   // xor edx,edx / xor ecx,ecx: as the engine leaves them
+    patch::write_call(FLAGMAN_HIGHLIGHT, nullptr, 0, reinterpret_cast<void*>(&ours_highlight), sizeof flagman);
+    patch::write(FLAGMAN_HIGHLIGHT + 5, clear, sizeof clear);
+    patch::write_call(LINKED_HIGHLIGHT, nullptr, 0, reinterpret_cast<void*>(&ours_highlight), sizeof linked);
+    patch::write(LINKED_HIGHLIGHT + 5, clear, sizeof clear);
+    patch::write_call(ENEMY_HIGHLIGHT, nullptr, 0, reinterpret_cast<void*>(&enemy_highlight), sizeof enemy);
+}
+
+}  // namespace
+
+void install_army_colours() {
+    install_highlights();
+    // sub esp,8 / push ebx / push ebp / mov ebp,ecx
+    const uint8_t start[] = {0x83, 0xEC, 0x08, 0x53, 0x55, 0x8B, 0xE9};
+    g_set_gamma = reinterpret_cast<SetGamma_t>(
+        patch::hook(SPRITE_VID_SET_GAMMA, start, sizeof start, reinterpret_cast<void*>(&sprite_set_gamma), "SpriteVid_SetGamma"));
+}

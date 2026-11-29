@@ -425,6 +425,25 @@ rounding error is spread over the next updates. One model per value of the *prev
 coding context-sensitive, and `ImageCodec` keeps those 256 models in one array (built by the CRT
 vector constructor iterator from `RangeCoderModel_Construct` and `RangeCoderModel_Destruct`).
 
+**Shared pictures and the armies' colours** (LocoFix `army_colours.cpp`, `BUGS.md` F36). An army's colour is
+a shift of a sprite's palette (`Gamma`: darken and brighten per byte), given per VID and army by the script
+(`SetVid(nvid, VID_GAMMA + army, value)`, `Gamma_FromScriptInt`; editor-ground.md "The armies' colours").
+`SpriteVid_SetGamma` (Vid vtable slot 7) for army 0-3 keeps it in the VID's `armyGamma[army]` (+0x398) and
+paints palette `army` of the picture's data from the original palette, combined with the map's light (the
+first such call grows the data by three palettes and sets imageFlags 0x400 on every VID sharing the
+picture). VIDs with the same image file share that data (`World_LoadVid` clones the picture into the
+`nextShared` ring, +0x408): the sharers in `objects.res` that touch the armies are 015wheel (15 20 25 27 30
+62 75 80 82 90, the carriages' wheels), 026 (26 28), 040 (40 43), 041 (41 42), 055 (55 56), 070 (61 70), 071
+(64 71), 072 (72 74), 077 (77 79), 112 (112 116), 115 (115 117) and 307cann (84 307). "Army" 4 is a change of
+the map's light: Graphics' `SetGamma` (0x4101d0, script 140) calls slot 7 with 4 for VIDs 0 to 2047 in
+turn and each of a ring paints all four palettes again from its own `armyGamma` - in the original the
+sharer with the highest number won, whatever it had been given (F36); LocoFix paints each army's palette
+from the sharer that was given that army's colours last. `SpriteVid_Draw` (0x450f10) draws an object with
+the palette of its army (Object+0x28 bits 10-11), or - when the object has a colour shift of its own
+(`Object_SetGamma` 0x448a20, ObjectExtra +0x18: the highlight of the player's flagman and of the object
+under the cursor, "The state bar" below) - the original palette with that shift and the light, without the
+army's colour.
+
 ## Trains and rails
 
 What `Engine_*`, `Train_*`, `RailDot_*`, `RailMap_*`, `RailPos_*` and `Depo_*` show (0x404640-0x40c2d0,
@@ -652,6 +671,14 @@ the `iconFrame` of the unit's weapon (`StateBar_SetUnitType`/`StateBar_SetVidTyp
 the bar slot (a train car uses `Unit.slotNumber`, below 1 the last frame = no number). It also draws
 the minimap (`Minimap_Draw`; a click on it moves the camera) and prints money (object 77) and the
 game speed (76).
+The player's flagman (army 0 only) and the object on it (+0x40) glow with the colour shift of CNST 20 of
+`objects.res` (0x00DD00, green brightened), the object under the cursor with CNST 21 when it is the enemy's
+(0x8C0059, red) or CNST 22 (0xDDDD00, yellow): `GameWorld_Run` gives it them every frame (`Object_SetGamma`),
+and they are drawn on the picture's untinted palette ("Shared pictures and the armies' colours" above). The
+two first are the sides' colours: on a map whose script swaps the colours of armies 0 and 1 (editor-mission.md
+"The player's side") LocoFix swaps them too (`army_colours.cpp`; the three loads at 0x423732, 0x42381d and
+0x423912 are calls), so the red player's train glows red and an enemy under the cursor green; any other map
+gets the engine's. The mouse tip (VID 6) looks the same for every army.
 
 **The minimap** (`src/LocoFix/minimap.cpp`, `BUGS.md` F26) is object 73 of the bar: VID 464
 (`vid\464map.vid`, a 104 x 78 brass frame with a dark green inside; its menu box, `sizeX`/`sizeY`,
@@ -664,7 +691,8 @@ buildings and factories as 4 x 4 (`Minimap_PutBigDot`), each scaled by `mapWidth
 into the rectangle - by army: ours (trains, armed units, buildings, factories; planes and balloons in a
 colour of their own) green, the enemy's the same kinds red, armies 2 and 3 only their trains, buildings and
 factories, yellow (the money crates, army 3 in the campaign, are not drawn; on an editor map LocoFix draws
-army 3, the pirates, black: editor-mission.md "The pirates for the player"), and brightens the view (`Graphics_BrightenRect`, a Direct3D quad that
+army 3, the pirates, black: editor-mission.md "The pirates for the player"; on a map whose script swaps the
+colours of armies 0 and 1 the two swap on the minimap too - `side_colours`, below), and brightens the view (`Graphics_BrightenRect`, a Direct3D quad that
 multiplies the screen by 1.8: the rails in it turn white). The menu item under the cursor being VID
 464 (`MenuNVidUnderCursor`) makes a left click move the camera there (`Minimap_Click`,
 `SetPosition` mode 2; holding the button and dragging does not scroll, in the original either), a right click an order to that
@@ -693,7 +721,12 @@ with no strip below the map; there
 the engine draws what it draws outside a map: the edge of the map's ground (flat lava on mission
 13, water on mission 8) or black (mission 17); at the original size the bounds are the engine's
 own. The held editor shows no minimap: it releases the state bar
-(`Player_ReleaseLevel`) and draws its own bar; Run the level has the game's.
+(`Player_ReleaseLevel`) and draws its own bar; Run the level has the game's. The dots of armies 0 and 1
+are colours of the exe (ours 0x4a95e0, planes and balloons the constant 0xff00ffd2; the enemy's 0x4a95d4, its
+planes and balloons 0x4a95c8); `Minimap_Draw`'s six loads of them read LocoFix's copies (`side_colours`),
+swapped when the script gave army 0 the enemy's red (0xe83917) and army 1 none - read from the locomotive's
+(VID 5) `armyGamma` (`army_sides_swapped`, `army_colours.cpp`) - and the engine's otherwise, so maps that
+swap the sides by hand are covered as well and every other map is drawn as before.
 
 **The interface's size** (LocoFix `interface_scale.cpp`): the bar, its texts and the minimap at two or
 three times their size on a big screen, the world still drawn one map pixel to one screen pixel. The

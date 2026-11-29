@@ -858,6 +858,31 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       `LocoFix.log` says which Direct3D the game drew with. Checked in the test rig: DirectX 12 picked, the game drew
       through Direct3D 12 at once; Automatic back, Direct3D 11; on the rig's card DirectX 12 is about 6 % slower in
       a window and the same in full screen, the picture identical.
+  74. shared pictures keep their armies' colours when the light changes (`army_colours.cpp`, `BUGS.md` F36, engine.md
+      "Shared pictures and the armies' colours"): VIDs with one image file share its per-army palettes, and every
+      change of the map's light (the day's cycle and the rain of `daynight.lgc`, in every mission) painted them again
+      from each sharer's own colours in turn - the one with the highest number won. So from the first change on the
+      enemy's falling paratroopers (VID 84, sharing with the mortar's ball 307) fell untinted, green as the player's,
+      and a map that colours the miner or the mechanic (72, 77) lost them to 74 and 79. Now each army's palette is
+      painted by the sharer that was given that army's colours last, as the picture looked before the change. Checked
+      in the test rig (a copy of POLIGON with both armies' paratroopers and miners and a `SetGamma` at 8 s): before,
+      the enemy's paratroopers red, after, grey; with the fix red after it too; the 20 missions pass.
+  75. a mission can give the player the red side (`armyside.lgc`, `editor_mission.cpp`, editor-mission.md "The
+      player's side"): the editor's Mission settings has "Player's side: green / red"; red writes `PLAYER_SIDE 1` and
+      a call of `SetPlayerSide` after `InitDefault`, which swaps the colours of armies 0 and 1 for every unit, the
+      sharers of their pictures and the flags, and lights the state bar's icons red (the factory's queue stays yellow,
+      the build choice turns green). The path dots keep the orders' colours. The player stays army 0. The held level
+      shows the chosen colours. Checked in the test rig: set, saved twice (the two lines once), read back after
+      another change, played (the player's units, flags and icons red, the enemy's green), set back to green (the lines
+      gone).
+  76. the minimap and the highlight of the selected follow the sides' colours (`minimap.cpp`, `army_colours.cpp`):
+      their colours are fixed in the exe - the minimap's dots of armies 0 and 1, the green glow of the player's
+      selected train (CNST 20) and the red of an enemy under the cursor (CNST 21), the glowing object drawn on its
+      picture's untinted palette -, so on a map whose player is red the minimap and the selected train stayed green
+      (SHEN-KA-DOO). LocoFix reads the sides from the colours the script gave the locomotive (VID 5): army 0 the
+      enemy's red and army 1 untinted swaps them, any other map keeps the engine's colours exactly. Maps that swap the
+      colours by hand are covered too. Checked in the test rig: on the red copy of POLIGON the player's dots red, the
+      selected train glowing red, the enemy's tower under the cursor glowing green; on the default one as before.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

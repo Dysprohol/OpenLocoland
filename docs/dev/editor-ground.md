@@ -430,7 +430,13 @@ with, lights them green as the game's state bar shows them; they were drawn unti
 buildings' flags are their linked objects (`Object_CreateLinked` at construction: the fort and the
 mine link VID 175, the factory and the repair point a light that links it), so they follow the army:
 green for ours, red for the enemy, yellow for the neutrals, black for the pirates (checked with the
-sandbox's factory, A three times). The status line names the army ("army 1 (enemy)").
+sandbox's factory, A three times). The status line names the army ("army 1 (enemy)"). A mission whose player is the
+red side (Mission settings "Player's side", editor-mission.md "The player's side") is held in its colours:
+armies 0 and 1 take each other's for the units, the sharers 61, 64 and 307 and the flags, at once when the
+setting changes and when such a map is loaded; the icons keep the game's look. The gammas are converted as
+`Gamma_FromScriptInt` converts them, its masks included (0x7f, 0x7f80, 0x7f8000, 0xff800000: a higher byte
+takes bit 7 of the byte below), so the held colours are the script's to the bit - the editor's own
+conversion had red one step weaker (0x2e for 0xe83917's 0x2f).
 
 **On the track** (`editor_edit.cpp`, the section of the same name). The authors put these on the
 track (measured over the 20 missions): every factory (VID 102) at the dead end of a straight spur,

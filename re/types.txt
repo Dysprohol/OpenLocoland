@@ -1478,8 +1478,8 @@ struct ObjectExtra 0x20           # optional per-object record, created when the
   0x0c uint prevStamp             # g_realTime when prevX/Y/Z were saved
   0x10 int lifeTime               # ms until the object dies (ACT_SET_DEATH_TIMER; 999999 = off); starts at weapon lifeTime
   0x14 int childPeriod            # period (ms) for spawning children of animations whose child VID has flag 0x80 (guess)
-  0x18 int controlX               # player control input of the flagman, set by Object_SetControlInput (guess)
-  0x1c int controlY               # (guess)
+  0x18 uint gammaDarken           # the object's own colour shift (a Gamma), set by Object_SetGamma: the highlight of the
+  0x1c uint gammaBrighten         # flagman and of the object under the cursor; drawn instead of the army's colours
 end
 
 struct GameObject 0x70            # "SPRITE" in the engine's log
@@ -1981,7 +1981,7 @@ func 0x4484c0 void __thiscall Object_WriteSpr(GameObject* this, ResFile* file)
 func 0x448550 void __thiscall Object_SetArmy(GameObject* this, int army)
 func 0x448660 void __thiscall Object_SetDirection(GameObject* this, int direction)
 func 0x4488c0 void __thiscall Object_SetAnimation(GameObject* this, int animation)
-func 0x448a20 void __thiscall Object_SetControlInput(GameObject* this, int* input)
+func 0x448a20 void __thiscall Object_SetGamma(GameObject* this, Gamma* gamma)
 func 0x448a60 GameObject* __thiscall Object_FindObstacle(GameObject* this, float x, float y, float z)
 func 0x448e30 GameObject* __thiscall Object_FindObstacleOnMove(GameObject* this, float x, float y, float z)
 func 0x449210 GameObject* __thiscall Object_ResolveCollision(GameObject* this, float* x, float* y, float* z)

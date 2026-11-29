@@ -99,6 +99,9 @@ bool mission_dialog(HWND owner, bool* open_arrivals = nullptr, bool* open_plan =
 void mission_save(const std::string& map, const std::string& from = "");
 // Test mode: the settings of a file (editor_mission.cpp says how) instead of the dialog.
 bool mission_settings_from_file(const std::string& path);
+// The player's side the mission sets: 0 the game's green, 1 red - the colours of armies 0 and 1 swapped
+// (Mission settings, the script's PLAYER_SIDE; armyside.lgc). The player is army 0 either way.
+int mission_player_side();
 
 // ---- train arrivals (the Arrivals panel, editor_arrivals.cpp) ----
 //

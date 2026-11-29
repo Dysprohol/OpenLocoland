@@ -75,7 +75,7 @@ Paragraphs: Container; objects.res; Editing objects.res; Map; Demo; Editing maps
 
 Sections: "Rendering"; "Script machine"; "Support library"; "Pictures and animations"; "Trains and rails"; "Player and the state bar".
 
-Paragraphs: Locks under dgVoodoo; Lost surfaces; The fog buffer; The rain; The lights; Loading; Language; Values and variables; Calls from the engine; Bytecode; What a map's script may do; String; The error log; CRC32; `File`; The ini file and the registry; `Picture`; `PictureImpl`; Three ways to animate; Screenshots; The VID converter; Compressed frames; The coder; The model; The rail network; A train; Commands; Driving; How the cars follow; Repair car and arsenal; Factories; The balloon; One Player per army; The flagman; The state bar; The minimap; The interface's size; Zoom; Panels; The factory panels; Messages.
+Paragraphs: Locks under dgVoodoo; Lost surfaces; The fog buffer; The rain; The lights; Loading; Language; Values and variables; Calls from the engine; Bytecode; What a map's script may do; String; The error log; CRC32; `File`; The ini file and the registry; `Picture`; `PictureImpl`; Three ways to animate; Screenshots; The VID converter; Compressed frames; The coder; The model; Shared pictures and the armies' colours; The rail network; A train; Commands; Driving; How the cars follow; Repair car and arsenal; Factories; The balloon; One Player per army; The flagman; The state bar; The minimap; The interface's size; Zoom; Panels; The factory panels; Messages.
 
 ### [editor.md](docs/dev/editor.md) (~24 KB)
 
@@ -93,7 +93,7 @@ Paragraphs: Editing objects; Placing over objects, the track as a help; Placing 
 
 Sections: "Editor mode" (continued).
 
-Paragraphs: Mission settings and push lines; A building's line; The author's own script; The enemy's trains of the script; Train arrivals; Capturing; The AI and the trains of an editor map - the review of 2026-11-05; The trains' orders; A train placed on a light's line did nothing; A target and a start; Every army the same orders; guarding an area; AREA watches from where the train stands; A captured train loses its order; The armies' fight rules; The pirates for the player; What a row does, and click-and-hold; The templates; The panel; A factory's build options; The panel's rows; A factory's plan; The data; The script; Rebuilt when lost; The AI's knobs.
+Paragraphs: Mission settings and push lines; The player's side; A building's line; The author's own script; The enemy's trains of the script; Train arrivals; Capturing; The AI and the trains of an editor map - the review of 2026-11-05; The trains' orders; A train placed on a light's line did nothing; A target and a start; Every army the same orders; guarding an area; AREA watches from where the train stands; A captured train loses its order; The armies' fight rules; The pirates for the player; What a row does, and click-and-hold; The templates; The panel; A factory's build options; The panel's rows; A factory's plan; The data; The script; Rebuilt when lost; The AI's knobs.
 
 ### [editor-ground.md](docs/dev/editor-ground.md) (~95 KB)
 

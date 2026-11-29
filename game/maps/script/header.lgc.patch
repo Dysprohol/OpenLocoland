@@ -1,0 +1,6 @@
+--- maps/script/header.lgc
++++ maps/script/header.lgc
+@@ -22,2 +22,3 @@
+ #include "maps\script\SetArmyGamma.lgc"
++#include "maps\script\armyside.lgc"
+ #include "maps\script\reinforcement.lgc"

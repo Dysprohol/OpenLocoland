@@ -87,6 +87,7 @@ bool zoom_view_world_view(float& w, float& h);   // zoom_view.cpp: the world's v
 bool zoom_view_defer_brighten(float l, float t, float r, float b, uint32_t color);
 double zoom_view_room();
 bool factions_pirates();   // factions.cpp
+bool army_sides_swapped();   // army_colours.cpp
 
 namespace {
 
@@ -496,7 +497,9 @@ void __fastcall brighten_view(void* g, void*, const Minimap* m, float, float, fl
 // Minimap_Draw: its points into our buffer (fix 58).
 using MinimapDraw_t = void(__fastcall*)(Minimap* m, void* edx);
 MinimapDraw_t g_minimap_draw = nullptr;
+void side_colours();
 void __fastcall minimap_draw(Minimap* m, void* edx) {
+    side_colours();
     float vw, vh;
     uint8_t* g = graphics();
     if (perf::off(58) || !g || (at<uint32_t>(g, 0) & 2) || at<void*>(g, 0x208) || zoom_view_world_view(vw, vh) ||
@@ -527,6 +530,76 @@ __declspec(naked) void brighten_call() {
         push eax
         jmp brighten_view
     }
+}
+
+// ---- the sides' colours ----
+//
+// Minimap_Draw colours the dots of armies 0 and 1 with fixed colours of the exe: ours 0x4a95e0 (trains,
+// armed units, buildings, factories; planes and balloons the constant 0xff00ffd2 at 0x405a3e), the
+// enemy's 0x4a95d4 (its planes and balloons 0x4a95c8). A map that swaps the two sides' colours (the
+// editor's "Player's side: red", armyside.lgc; SHEN-KA-DOO by hand) showed its red player green on the
+// minimap. The six loads read ours instead (side_colours, set before each draw): the engine's values,
+// swapped when the script gave army 0 the enemy's red and army 1 the game's green (army_sides_swapped,
+// from the locomotive's gammas) - any other map gets the engine's colours exactly. The same globals'
+// other readers (the debug drawings of Engine_DrawDebug, RailMap_DrawDebug ...) stay the engine's.
+constexpr uintptr_t OURS_COLOR = 0x4a95e0, ENEMY_COLOR = 0x4a95d4, ENEMY_AIR_COLOR = 0x4a95c8;
+constexpr uint32_t OURS_AIR_COLOR = 0xff00ffd2;
+constexpr uintptr_t DRAW_OURS_AIR = 0x405a39;   // push ecx / mov ecx,esi / mov eax,esp / mov [eax],0xff00ffd2
+constexpr uintptr_t DRAW_OURS[] = {0x405aa6, 0x405acd};   // mov edx / ecx,[0x4a95e0]
+constexpr uintptr_t DRAW_ENEMY[] = {0x405b88, 0x405baa};  // mov ecx / edx,[0x4a95d4]
+constexpr uintptr_t DRAW_ENEMY_AIR = 0x405b02;            // mov edx,[0x4a95c8]
+uint32_t g_side_dot[2], g_side_air[2];   // what the loads read: armies 0 and 1, ground and air
+bool g_sides_installed = false;
+
+void side_colours() {
+    if (!g_sides_installed) return;
+    const uint32_t dot[2] = {*reinterpret_cast<const uint32_t*>(OURS_COLOR), *reinterpret_cast<const uint32_t*>(ENEMY_COLOR)};
+    const uint32_t air[2] = {OURS_AIR_COLOR, *reinterpret_cast<const uint32_t*>(ENEMY_AIR_COLOR)};
+    const int s = army_sides_swapped() ? 1 : 0;
+    static int logged = -1;
+    if (s != logged) {
+        logged = s;
+        patch::log("minimap: armies 0 and 1 in the %s colours", s ? "swapped (the script gave the player the enemy's red)" : "game's");
+    }
+    for (int a = 0; a < 2; ++a) {
+        g_side_dot[a] = dot[a ^ s];
+        g_side_air[a] = air[a ^ s];
+    }
+}
+
+void install_side_colours() {
+    const uint8_t ours_air[] = {0x51, 0x8B, 0xCE, 0x8B, 0xC4, 0xC7, 0x00, 0xD2, 0xFF, 0x00, 0xFF};
+    auto load = [](uint8_t opcode, uintptr_t from) {   // mov reg,[from]
+        const uint8_t b[] = {0x8B, opcode, static_cast<uint8_t>(from), static_cast<uint8_t>(from >> 8),
+                             static_cast<uint8_t>(from >> 16), static_cast<uint8_t>(from >> 24)};
+        return std::vector<uint8_t>(b, b + 6);
+    };
+    const struct {
+        uintptr_t at;
+        std::vector<uint8_t> bytes;
+        const uint32_t* to;
+    } loads[] = {{DRAW_OURS[0], load(0x15, OURS_COLOR), &g_side_dot[0]},
+                 {DRAW_OURS[1], load(0x0D, OURS_COLOR), &g_side_dot[0]},
+                 {DRAW_ENEMY[0], load(0x0D, ENEMY_COLOR), &g_side_dot[1]},
+                 {DRAW_ENEMY[1], load(0x15, ENEMY_COLOR), &g_side_dot[1]},
+                 {DRAW_ENEMY_AIR, load(0x15, ENEMY_AIR_COLOR), &g_side_air[1]}};
+    bool ok = patch::check(DRAW_OURS_AIR, ours_air, sizeof ours_air);
+    for (const auto& l : loads) ok = ok && patch::check(l.at, l.bytes.data(), l.bytes.size());
+    if (!ok) {
+        patch::log("skipped the sides' minimap colours: unexpected bytes");
+        return;
+    }
+    g_sides_installed = true;
+    side_colours();
+    for (const auto& l : loads) {   // the same instruction, our variable's address
+        const uintptr_t to = reinterpret_cast<uintptr_t>(l.to);
+        patch::write(l.at + 2, &to, 4);
+    }
+    // push dword [g_side_air[0]] / mov ecx,esi / nop x3 - the same push of the colour, eax not needed after it
+    const uintptr_t air = reinterpret_cast<uintptr_t>(&g_side_air[0]);
+    const uint8_t code[] = {0xFF, 0x35, static_cast<uint8_t>(air), static_cast<uint8_t>(air >> 8), static_cast<uint8_t>(air >> 16),
+                            static_cast<uint8_t>(air >> 24), 0x8B, 0xCE, 0x90, 0x90, 0x90};
+    patch::write(DRAW_OURS_AIR, code, sizeof code);
 }
 
 // ---- the pirates' colour ----
@@ -686,6 +759,7 @@ void install_minimap() {
     g_minimap_draw = reinterpret_cast<MinimapDraw_t>(
         patch::hook(MINIMAP_DRAW, draw_start, sizeof draw_start, reinterpret_cast<void*>(&minimap_draw), "Minimap_Draw"));
     install_pirates_color();
+    install_side_colours();
     g_installed = true;
     if (chosen_size() > 0) patch::log("minimap: size %d chosen on the settings page", chosen_size());
 }

@@ -105,7 +105,7 @@ const char* const OWN[] = {"CUSTOM_MAP", "MONEY", "START_DAYNIGHT", "RAIN", "NUK
                            // written only when set (the weather, the water's level): not on this list they stayed from the
                            // map's last save as "the author's own" and the editor wrote them again - twice in the script, the
                            // old value first (paulevs, Discord 2026-11-27)
-                           "RAIN_TYPE", "WATER_Z"};
+                           "RAIN_TYPE", "WATER_Z", "PLAYER_SIDE"};
 constexpr int POSTS = 10;               // ATA_STAND0 ... ATA_STAND9
 
 // the train types of TrainsTactDeclares.lgc (ATT_<size>_<kind>)
@@ -120,6 +120,9 @@ struct Mission {
     // code does this -, of the kind RAIN_TYPE: 0 rain, 1 snow, 2 clouds, 3 storm clouds, 4 meteorites
     int rain = 0, weather = 0;
     bool nuke = false;   // lightning: in a clear sky (RAIN 0), else only while rain (not snow ...) falls
+    // the player's side: 0 the game's green, 1 the enemy's red - the colours of armies 0 and 1 swapped
+    // (PLAYER_SIDE; armyside.lgc's SetPlayerSide, called in main()'s block); the player stays army 0
+    int side = 0;
     std::string train = "5";   // the reinforcement's VIDs
     std::vector<EnemyTrain> start;
     FactoryState factories;   // the enemy's queue (level_queue_*), the units that come later, the unit limits
@@ -2826,6 +2829,7 @@ Mission read_mission(const Parsed& p, bool block, const std::string& map) {
     m.rain = (std::max)(0, (std::min)(2, to_int(get("RAIN", "0"))));
     m.weather = (std::max)(0, (std::min)(4, to_int(get("RAIN_TYPE", "0"))));
     m.nuke = to_int(get("NUKE", "1"), 1) != 0;   // daynight.lgc: lightning unless NUKE is 0
+    m.side = to_int(get("PLAYER_SIDE", "0")) == 1 ? 1 : 0;
     m.reinforcements = to_int(get("PLAYER_REINFORCEMENT", "1"), 1);
     AiKnobs& ai = m.factories.ai;
     ai.limit = to_int(get("LIMIT_ATACKERS", "2"), 2);
@@ -2910,6 +2914,7 @@ std::vector<std::string> settings_block(const Mission& m, const ArrivalsState& a
     define("RAIN", std::to_string(m.rain));
     if (m.weather) define("RAIN_TYPE", std::to_string(m.weather));   // rain is daynight.lgc's default
     define("NUKE", m.nuke ? "1" : "0");
+    if (m.side) define("PLAYER_SIDE", std::to_string(m.side));   // the game's green is no line
     if (const int wz = map_water_z(); wz >= 0) {   // the water drowns units, as the missions' does
         define("WATER_Z", std::to_string(wz));
         patch::log("mission: WATER_Z %d - a unit below the water takes damage every second (gametact.lgc)", wz);
@@ -3310,6 +3315,8 @@ std::vector<std::string> settings_block(const Mission& m, const ArrivalsState& a
 
 std::vector<std::string> push_block(const std::string& indent) {
     std::vector<std::string> out;
+    // the player's side after InitDefault (its SetArmyGamma gives the game's colours): armyside.lgc
+    if (g_mission.side) out.push_back(indent + "SetPlayerSide(PLAYER_SIDE);   // the player's side: red, the colours of armies 0 and 1 swapped");
     for (const PushLine& l : g_lines) {
         char line[96];
         std::snprintf(line, sizeof line, "SetPushLine(%d, %d, %d, %d, %d);", l.bx, l.by, l.ex, l.ey, l.flag);
@@ -3340,7 +3347,7 @@ enum : int {
     IDC_TITLE = 100, IDC_HEADER, IDC_MONEY, IDC_TIME, IDC_RAIN, IDC_NUKE, IDC_LIMIT, IDC_WAVES, IDC_TRAIN, IDC_START,
     IDC_QUEUE, IDC_OBJECTIVES, IDC_WIN, IDC_LOSE, IDC_BRIEF, IDC_ARRIVALS, IDC_WEATHER, IDC_PLAN, IDC_MUSIC,
     IDC_MUSIC_FILE, IDC_MUSIC_ADD, IDC_MUSIC_REMOVE, IDC_MUSIC_UP, IDC_MUSIC_DOWN, IDC_FLIES, IDC_FLY_COUNT,
-    IDC_WRITES, IDC_SCRIPT_NOTE
+    IDC_WRITES, IDC_SCRIPT_NOTE, IDC_SIDE
 };
 // The authors' fliers over the map (environmenttact.lgc calls Muxi(MUXI_NVID, MUXI) of civil.lgc: while
 // fewer than MUXI of the kind are there, one more comes in from beyond a map edge, army 2): none, the
@@ -3582,6 +3589,7 @@ std::string apply_fields(const Fields& f, Mission& n) {
     if (number(IDC_RAIN, rain)) n.rain = (std::max)(0, (std::min)(2, rain));
     if (f.count(IDC_WEATHER) && number(IDC_WEATHER, weather)) n.weather = (std::max)(0, (std::min)(4, weather));
     n.nuke = get(IDC_NUKE) == L"1";
+    if (f.count(IDC_SIDE)) n.side = get(IDC_SIDE) == L"1" ? 1 : 0;
     if (f.count(IDC_FLIES)) {   // none (MUXI 0, the kind as it was), or a kind and how many
         int kind = 0, count = 0;
         number(IDC_FLIES, kind);
@@ -3728,6 +3736,9 @@ INT_PTR CALLBACK mission_proc(HWND dialog, UINT m, WPARAM w, LPARAM) {
             SendDlgItemMessageW(dialog, IDC_RAIN, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(t.c_str()));
         SendDlgItemMessageW(dialog, IDC_RAIN, CB_SETCURSEL, s.rain, 0);
         CheckDlgButton(dialog, IDC_NUKE, s.nuke ? BST_CHECKED : BST_UNCHECKED);
+        for (const std::wstring& t : {ui_wtext("SideGreen", "green (the game's)"), ui_wtext("SideRed", "red (the colours swapped)")})
+            SendDlgItemMessageW(dialog, IDC_SIDE, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(t.c_str()));
+        SendDlgItemMessageW(dialog, IDC_SIDE, CB_SETCURSEL, s.side, 0);
         {   // the fliers: none, the three kinds by the game's names (and a kind of its own a script may have)
             const int kind = mission_fly_kind(s);
             std::vector<int> kinds(std::begin(FLY_KINDS), std::end(FLY_KINDS));
@@ -3780,6 +3791,7 @@ INT_PTR CALLBACK mission_proc(HWND dialog, UINT m, WPARAM w, LPARAM) {
     fields[IDC_RAIN] = std::to_wstring(SendDlgItemMessageW(dialog, IDC_RAIN, CB_GETCURSEL, 0, 0));
     fields[IDC_WEATHER] = std::to_wstring(SendDlgItemMessageW(dialog, IDC_WEATHER, CB_GETCURSEL, 0, 0));
     fields[IDC_NUKE] = IsDlgButtonChecked(dialog, IDC_NUKE) == BST_CHECKED ? L"1" : L"0";
+    fields[IDC_SIDE] = SendDlgItemMessageW(dialog, IDC_SIDE, CB_GETCURSEL, 0, 0) == 1 ? L"1" : L"0";
     {
         const LRESULT k = SendDlgItemMessageW(dialog, IDC_FLIES, CB_GETCURSEL, 0, 0);
         fields[IDC_FLIES] = std::to_wstring(k >= 0 ? static_cast<int>(SendDlgItemMessageW(dialog, IDC_FLIES, CB_GETITEMDATA, k, 0)) : 0);
@@ -3812,6 +3824,7 @@ Fields current_fields() {
             {IDC_RAIN, std::to_wstring(s.rain)},
             {IDC_WEATHER, std::to_wstring(s.weather)},
             {IDC_NUKE, s.nuke ? L"1" : L"0"},
+            {IDC_SIDE, s.side ? L"1" : L"0"},
             {IDC_FLIES, std::to_wstring(mission_fly_kind(s))},
             {IDC_FLY_COUNT, std::to_wstring(mission_fly_count(s))},
             {IDC_MUSIC, widen(music_list(s.music))},
@@ -3843,6 +3856,7 @@ const std::vector<PushLine>& mission_script_push_lines() { return g_script_lines
 // The settings and push lines are written on a save: the script has the blocks and is not the author's own.
 bool mission_managed() { return g_managed && !g_own_script; }
 bool mission_own_script() { return g_own_script; }
+int mission_player_side() { return g_mission.side; }
 std::vector<EnemyTrainMark> mission_enemy_trains() {
     std::vector<EnemyTrainMark> out;
     for (const EnemyTrain& t : g_mission.start) out.push_back({type_name(t.type), t.time, t.patrol, t.x1, t.y1, t.x2, t.y2});
@@ -4081,7 +4095,7 @@ bool mission_dialog(HWND owner, bool* open_arrivals, bool* open_plan) {
     using namespace dialog;
     // the trains' rows on the left as they were; the map's name on top of them, the money, the time
     // and the weather in a column on the right, each with its label in full words
-    DialogTemplate t(ui_wtext("MissionTitle", "Mission settings").c_str(), 620, 330);
+    DialogTemplate t(ui_wtext("MissionTitle", "Mission settings").c_str(), 620, 346);
     const DWORD label = SS_LEFT;
     // a custom map's title and header are its name (Rename changes them): shown, not edited
     const DWORD named = titled_by_name() ? ES_READONLY : 0;
@@ -4123,6 +4137,9 @@ bool mission_dialog(HWND owner, bool* open_arrivals, bool* open_plan) {
     t.item(STATIC, ui_wtext("MissionFlies", "Fliers over the map:").c_str(), -1, label, cx, 290, 76, 8);
     t.item(COMBOBOX, L"", IDC_FLIES, CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL, cx + 78, 288, 76, 70);
     t.item(EDIT, L"", IDC_FLY_COUNT, LINE | ES_NUMBER, cx + 158, 288, cw - 158, 12);
+    // the player's side: the colours of armies 0 and 1 (armyside.lgc); the player is army 0 either way
+    t.item(STATIC, ui_wtext("MissionSide", "Player's side:").c_str(), -1, label, cx, 308, 76, 8);
+    t.item(COMBOBOX, L"", IDC_SIDE, CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL, cx + 78, 306, cw - 78, 40);
     if (g_arrivals.on) {   // the trains that arrive: the Arrivals panel
         t.item(STATIC,
                ui_wide(ui_printf(ui_format("MissionArrivals", "Train arrivals: %u - set in the Arrivals panel (the row above the bar)"),
@@ -4168,8 +4185,8 @@ bool mission_dialog(HWND owner, bool* open_arrivals, bool* open_plan) {
     // the author's own script: unticked, a save writes nothing into it (the line OWN_MARK keeps the choice)
     t.item(BUTTON, ui_wtext("MissionWritesScript", "The editor writes the map's script (its marked blocks)").c_str(), IDC_WRITES,
            BS_AUTOCHECKBOX | WS_TABSTOP, 8, 312, 404, 12);
-    t.item(BUTTON, ui_wtext("ButtonOk", "OK").c_str(), IDOK, BS_DEFPUSHBUTTON | WS_TABSTOP, 504, 312, 50, 14);
-    t.item(BUTTON, ui_wtext("ButtonCancel", "Cancel").c_str(), IDCANCEL, BS_PUSHBUTTON | WS_TABSTOP, 562, 312, 50, 14);
+    t.item(BUTTON, ui_wtext("ButtonOk", "OK").c_str(), IDOK, BS_DEFPUSHBUTTON | WS_TABSTOP, 504, 326, 50, 14);
+    t.item(BUTTON, ui_wtext("ButtonCancel", "Cancel").c_str(), IDCANCEL, BS_PUSHBUTTON | WS_TABSTOP, 562, 326, 50, 14);
     g_open_arrivals = g_open_plan = false;
     const INT_PTR result = DialogBoxIndirectParamW(GetModuleHandleW(nullptr), t.get(), owner, mission_proc, 0);
     if (result == 1) patch::log("mission: settings changed");
@@ -4448,6 +4465,7 @@ static bool plan_of_line(const std::string& text, FactoryTrain& t) {
 
 // Test mode (editor.cpp's WM_COPYDATA 40042): the settings of a file instead of the dialog - UTF-8
 // lines "key: value" with the keys title, header, money, time (1-4), rain (0-2), weather (0-4), nuke (0/1),
+// side (0 the game's green, 1 red: the player's side),
 // music (the files of music\ the level plays in turn, separated by commas, e.g. mus05.ogg, mus07.ogg;
 // empty: none), limit,
 // waves, train, start and queue (a line per train), objectives, win, lose and brief ("\n" in a
@@ -4461,7 +4479,7 @@ static bool plan_of_line(const std::string& text, FactoryTrain& t) {
 bool mission_settings_from_file(const std::string& path) {
     static const std::map<std::string, int> KEYS = {
         {"title", IDC_TITLE}, {"header", IDC_HEADER}, {"money", IDC_MONEY}, {"time", IDC_TIME},
-        {"rain", IDC_RAIN}, {"weather", IDC_WEATHER}, {"nuke", IDC_NUKE}, {"limit", IDC_LIMIT}, {"waves", IDC_WAVES},
+        {"rain", IDC_RAIN}, {"weather", IDC_WEATHER}, {"nuke", IDC_NUKE}, {"side", IDC_SIDE}, {"limit", IDC_LIMIT}, {"waves", IDC_WAVES},
         {"train", IDC_TRAIN}, {"start", IDC_START}, {"queue", IDC_QUEUE}, {"objectives", IDC_OBJECTIVES},
         {"win", IDC_WIN}, {"lose", IDC_LOSE}, {"brief", IDC_BRIEF}, {"music", IDC_MUSIC},
         {"flies", IDC_FLIES}, {"flies_count", IDC_FLY_COUNT}};

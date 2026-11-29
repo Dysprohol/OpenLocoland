@@ -36,6 +36,7 @@ void install_depot_rows();
 void install_factory_log();
 void install_status_bar();
 void install_minimap();
+void install_army_colours();
 void install_rain();
 void install_mouse_pan();
 void install_screen_scaling();
@@ -166,6 +167,7 @@ BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID) {
         install_factory_log();
         install_status_bar();
         install_minimap();
+        install_army_colours();
         install_rain();
         install_script_random();
         install_script_log();

@@ -82,6 +82,7 @@ void zoom_editor_wheel(int notches);            // zoom.cpp: the wheel over the 
 void zoom_editor_reset();
 void zoom_editor_settle();                      // a glide under way to its step at once
 double zoom_relative();
+void army_gamma_from_script(uint32_t v, uint32_t& darken, uint32_t& brighten);   // army_colours.cpp
 const char* object_name(int nvid);  // editor_panel.cpp: the palette's names of the objects
 bool palette_state(int nvid, int& behave, std::vector<short>& items);   // editor_panel.cpp
 int palette_icon(int nvid);                                             // editor_panel.cpp
@@ -345,15 +346,11 @@ struct Gamma {
     uint32_t darken, brighten;
 };
 
-// Gamma_FromScriptInt (0x442300): a byte with bit 7 clear darkens by twice its 7 bits, one with
-// bit 7 set brightens by twice the 7 bits of its complement.
+// Gamma_FromScriptInt (0x442300), as army_colours.cpp has it (the engine's masks: the byte below's bit 7
+// comes in too).
 Gamma gamma_from_script(uint32_t v) {
     Gamma g = {0, 0};
-    for (int k = 0; k < 4; ++k) {
-        const uint32_t sign = 0x80u << (8 * k), mask = 0x7fu << (8 * k);
-        if (v & sign) g.brighten |= (~v & mask) << 1;
-        else g.darken |= (v & mask) << 1;
-    }
+    army_gamma_from_script(v, g.darken, g.brighten);
     return g;
 }
 
@@ -366,12 +363,22 @@ void set_vid_gamma(int nvid, int army, uint32_t value) {
     reinterpret_cast<VidSetGamma_t>(at<void**>(v, 0)[7])(v, nullptr, &g, static_cast<unsigned>(army));
 }
 
-void set_army_gammas() {
-    for (int army = 0; army < 4; ++army) {
+// The mission's "Player's side: red" (editor_mission.cpp, the script's SetPlayerSide of
+// maps\script\armyside.lgc after InitDefault): armies 0 and 1 swap their colours - the units, the
+// sharers of their pictures (61, 64, 307), the flags -, so the held level shows the colours the level
+// will have when it runs. The icons stay lit as the game's: the editor's bar and palette are the
+// editor's, not the mission's (in play the script lights the state bar's "normal" in the player's red).
+const int SIDE_SHARER_VIDS[] = {61, 64, 307};   // share the pictures of 70, 71 and 84
 
-        for (int nvid : ARMY_GAMMA_VIDS) set_vid_gamma(nvid, army, ARMY_GAMMA[army]);
-        set_vid_gamma(95, army, ARMY_GAMMA[army == 3 ? 2 : army]);   // as the script has it
-        for (int nvid : FLAG_VIDS) set_vid_gamma(nvid, army, FLAG_GAMMA[army]);
+void set_army_gammas() {
+    const bool red = mission_player_side() == 1;
+    for (int army = 0; army < 4; ++army) {
+        const int as = red && army < 2 ? 1 - army : army;   // whose colours this army shows
+        for (int nvid : ARMY_GAMMA_VIDS) set_vid_gamma(nvid, army, ARMY_GAMMA[as]);
+        if (red && army < 2)
+            for (int nvid : SIDE_SHARER_VIDS) set_vid_gamma(nvid, army, ARMY_GAMMA[as]);
+        set_vid_gamma(95, army, ARMY_GAMMA[army == 3 ? 2 : as]);   // as the script has it
+        for (int nvid : FLAG_VIDS) set_vid_gamma(nvid, army, FLAG_GAMMA[as]);
         set_vid_gamma(VID_ICONS, army, MENU_GAMMA[army]);          // lit, as the game's state bar
         set_vid_gamma(VID_EDITOR_ICONS, army, MENU_GAMMA[army]);   // the editor's own icons the same
     }
@@ -14552,6 +14559,14 @@ void edit_repair_depth() {
             "the ground's depth put down to the ground at %d px, where an older version's levelling left it over rails and objects "
             "(Ctrl+Z puts it back; saved with the map)",
             d.above);
+}
+
+// After the mission's settings changed (its dialog, a test file): the held level in the colours of the
+// player's side.
+void edit_army_colours() {
+    set_army_gammas();
+    interface_copy_colours(2);
+    interface_copy_colours(3);
 }
 
 void edit_level_held() {
