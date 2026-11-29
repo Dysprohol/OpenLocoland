@@ -77,6 +77,11 @@ constexpr uintptr_t LOG_CATEGORY[] = {0x47c050, 0x47c068, 0x47c028, 0x47bffc, 0x
 // other stack errors are only logged
 constexpr uintptr_t STACK_ERROR_EXIT_RETURN = 0x43d76c;
 constexpr char STACK_ERROR[] = "LOGIC: 'pop, but not push' stack error";
+// Script_CompilePrimary's loops over a call's arguments (BUGS.md F37): `call Script_Accept(",")` after
+// each argument, in the call of a script function and of an extern
+constexpr uintptr_t ARGUMENT_COMMA_CALLS[] = {0x43a8d6, 0x43a9ab};
+constexpr uintptr_t SCRIPT_ACCEPT = 0x439860;   // int __thiscall Script_Accept(Script*, char* token)
+constexpr uintptr_t SCRIPT_EXPECT = 0x4398f0;   // int __thiscall Script_Expect(Script*, char* token): error 13 and exit
 constexpr DWORD STOPPED = 0x5c;              // the check thread's exit code when the compiler gave up
 constexpr SIZE_T CHECK_STACK = 4 << 20;      // the main thread has 1 MB (the exe's header)
 
@@ -102,6 +107,38 @@ bool g_failed = false;
 std::string g_line, g_near;
 
 bool on_check() { return g_thread && GetCurrentThreadId() == g_thread; }
+
+// After an argument of a call the compiler takes a ',' if there is one and goes on until a ')': the
+// next argument is compiled whatever stands there (a missing ',' is tolerated - `F(a b)` is two
+// arguments), and an expression that finds no operand - ';', '}', ']' ... - compiles to nothing and
+// reads nothing, so a call with its ')' missing (`Log("text";`) went round for ever: the game froze
+// as the level loaded (an extern's call), or the code ran past its buffer (a script function's call,
+// 10 bytes a round). Now when an argument read nothing - the read position after it is where it was
+// after the one before - the compiler expects the ')': its own error 13, logged as for any missing
+// token, and the end of the compile as there. Calls that read on are compiled as before.
+using Accept_t = int(__fastcall*)(uint8_t* script, void* edx, const char* token);
+uint8_t* g_argument_script = nullptr;
+const char* g_argument_at = nullptr;   // the read position after the last argument not followed by ',' or ')'
+int __fastcall argument_end(uint8_t* script, void* edx, const char* token) {
+    if (reinterpret_cast<Accept_t>(SCRIPT_ACCEPT)(script, edx, token)) {
+        g_argument_at = nullptr;
+        return 1;
+    }
+    // Script_Accept has skipped the space: the next token is at the read position
+    const char* source = *reinterpret_cast<const char**>(script + SCRIPT_SOURCE);
+    if (!source || *source == ')') {
+        g_argument_at = nullptr;
+        return 0;
+    }
+    if (script == g_argument_script && source == g_argument_at) {
+        g_argument_at = nullptr;
+        static char close[] = ")";
+        return reinterpret_cast<Accept_t>(SCRIPT_EXPECT)(script, edx, close);   // does not come back
+    }
+    g_argument_script = script;
+    g_argument_at = source;
+    return 0;
+}
 
 char g_error_kind = 0;   // script_error_pending
 std::string g_error_line;
@@ -294,4 +331,17 @@ void install_script_check() {
                                                                    "Script_CompileError"));
     g_load = reinterpret_cast<Load_t>(
         patch::hook(SCRIPT_LOAD, load_bytes, sizeof load_bytes, reinterpret_cast<void*>(&load_check), "Script_Load"));
+    // the arguments of a call: a missing ')' ends the compile instead of looping for ever (F37)
+    for (uintptr_t at : ARGUMENT_COMMA_CALLS) {
+        uint8_t call[5] = {0xE8};
+        const int32_t rel = static_cast<int32_t>(SCRIPT_ACCEPT - (at + 5));
+        std::memcpy(call + 1, &rel, 4);
+        const uint8_t push_comma[] = {0x68, 0x9C, 0xEE, 0x47, 0x00, 0x8B, 0xCD};   // push "," (0x47ee9c) / mov ecx,ebp
+        if (patch::check(at - sizeof push_comma, push_comma, sizeof push_comma) && patch::check(at, call, sizeof call)) {
+            patch::write_call(at, nullptr, 0, reinterpret_cast<void*>(&argument_end), 5);
+            patch::log("script compiler: a call's missing ')' ends the compile @ %08X", static_cast<unsigned>(at));
+        } else {
+            patch::log("skipped the call's arguments fix @ %08X: unexpected bytes", static_cast<unsigned>(at));
+        }
+    }
 }
