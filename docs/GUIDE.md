@@ -870,7 +870,10 @@ A map whose script (its `.lgc`, edited by hand) has an error the game's script c
 not start - neither QUICK TEST nor PLAY THE SAVED MAP: the editor stays on the map and says the error -
 the file, the line and what is wrong - in the status line and in a message (before, the game closed).
 Opened in the editor, such a map is shown without its script, and the status line says so. Fix the
-script and try again.
+script and try again. Started from the main menu's **CUSTOM MAPS** page (or restarted from its Esc
+menu), such a map does not close the game either: the game goes back to the page, which shows the error
+under the list - and so does a script that stops the game while the map runs, which starts the game
+again at that page.
 
 ### 12. Save
 

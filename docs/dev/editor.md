@@ -311,8 +311,39 @@ check is logged (`script check: ... compiles`, `... does not compile (...) - <th
 around it>`); a good script is compiled twice that way, once by the check and once by the load, and the
 check's success adds the compiler's `LoadScript::ByteCode` line to `error.log` a second time. A crash
 while the level loads is not caught by this (the engine's own filter writes `EXCEPTION!` and the game
-ends), and nor are the interpreter's errors while the level runs, which the engine only logs (engine.md
-"Loading").
+ends). The interpreter's errors while the level runs are only logged but one, the `'pop, but not push'`
+stack error, which ends the game (engine.md "Loading"); in Run the level it still does.
+
+Outside the editor nothing checked a custom map's script (issue #26 point 5): started from the main
+menu's custom maps page (formats.md "The custom maps page") - or again by "restart the mission" of its
+Esc menu, the way an author tries a changed script - a map whose script does not compile closed the
+game. Now the `Level_Load` wrapper checks it the same way before the level loads
+(`custom_maps_level_guard`, not in editor mode, for `maps\<folder>\<folder>.map` but the campaign's
+`lNN`, `script` and `outro`; a missing script still runs the level without one): one that does not
+compile is not loaded, the main menu is loaded instead, and the menu (`CustomMapScriptError()`, extern
+209, `menu.lgc.patch`) opens on the custom maps page with the reason on the lines under the list -
+`MenuScriptError` and the compiler's first error, the editor's status line's text in capitals and
+shortened to fit two lines of the page (`short_error`, `menu_lines`: the file without its folder, no
+`0` value - `B_UNKNOWN.LGC LINE 1468: UNDECLARED IDENTIFIER 'NOSUCHFUNCTION'`; the whole line is in
+the logs); under such a message the list shows five rows instead of six (`custom_msg_long`,
+`custom_rows`), so the three lines keep clear of the button bar. The map fixed, its next start loads
+it; a campaign mission's load is not touched. The stack error cannot be turned back where it
+happens, deep in `Script_CallFunction`: in a custom map played outside the editor the hook of `exit` (its caller's
+address, 0x43d76c) starts the game again straight into the main menu (`restart_after_script_error`:
+`--test-map maps\menu.map`, not through the intro, whose script sets the menu's `return` flag to 0 and
+so opens the player list) - for a map played from the editor (File > Play the map) the editor on that
+map, as BACK TO THE EDITOR does it - before this game ends as it did; `--script-error` hands the error
+to the next game, whose menu shows `MenuScriptStopped` with `<map>.lgc: LOGIC: 'pop, but not push'
+stack error` (the editor: `MsgScriptStopped` in the status line). Logged as `custom maps: the script of
+... does not compile - the main menu instead`, `script check: ... stopped the interpreter`, `custom
+maps: the menu says why: ...`. Checked in the test rig (d21ad00 against the new build, English, 1024 x 768)
+on copies of POLIGON started from the page: a `)` missing in an extern's call (the old game froze -
+`BUGS.md` F37), in a script function's call (the old one crashed), a function declared nowhere, an
+`#include` of a missing file (the old one closed) - the new one back on the page with the error each
+time; then the first map fixed and played, broken again and restarted from its Esc menu (back on the
+page), POLIGON and mission 1 played in the same game; the stack error (the old game closed, the new
+one started again on the page, then POLIGON and mission 1), and the same map played from the editor
+(back in the editor, the status line saying it).
 
 **Hints under the cursor** (`editor_edit.cpp`, "the hint under the cursor"). The status line explains
 the tool; a hint is a few words beside the cursor - the keys of the tool on the map, or of the bar's

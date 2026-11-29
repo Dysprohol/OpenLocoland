@@ -476,7 +476,9 @@ reason shows on the line under the list (`CUSTOM_MSG_Y`) and the page is made ag
 leaves it - before, a row of a missing folder showed an empty briefing and its start left the game on a
 black screen (the user's `custom.lst` had kept `map1` after the folder became `point`). Any level
 whose `.map` is not there loads the main menu instead (`custom_maps_level_guard` in the `Level_Load`
-wrapper of `frame_limit.cpp`). A map whose ground image is missing plays on a black ground, so the
+wrapper of `frame_limit.cpp`), and so does a custom map whose script does not compile, played outside
+the editor - the page then says why, the compiler's first error under the list (editor.md "A script
+that does not compile"). A map whose ground image is missing plays on a black ground, so the
 page refuses it, and the editor says so in the status line and asks before saving it: the engine
 holds a black ground of its own then, which a save does not write - the saved map has no ground at
 all (checked: a copy of `village` without its `.vid`, saved: 164 objects instead of 165, no OBJ; the

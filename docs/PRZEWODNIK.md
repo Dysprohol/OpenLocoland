@@ -866,7 +866,9 @@ Mapa, której skrypt (jej plik `.lgc` poprawiany ręcznie) ma błąd, na którym
 zatrzymuje, nie uruchamia się - ani TEST BEZ ZAPISU, ani ZAGRAJ ZAPISANA MAPE: edytor zostaje na mapie i
 podaje błąd - plik, wiersz i co jest nie tak - w wierszu stanu i w komunikacie (wcześniej gra się
 zamykała). Otwarta w edytorze, taka mapa jest pokazana bez skryptu i wiersz stanu to mówi. Popraw skrypt
-i spróbuj ponownie.
+i spróbuj ponownie. Uruchomiona ze strony **WLASNE MAPY** menu głównego (albo od nowa z jej menu Esc)
+taka mapa też nie zamyka gry: gra wraca na tę stronę, która podaje błąd pod listą - tak samo skrypt,
+który zatrzymuje grę w trakcie mapy: gra uruchamia się wtedy od nowa na tej stronie.
 
 ### 12. Zapisz
 

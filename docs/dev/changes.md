@@ -867,40 +867,41 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       painted by the sharer that was given that army's colours last, as the picture looked before the change. Checked
       in the test rig (a copy of POLIGON with both armies' paratroopers and miners and a `SetGamma` at 8 s): before,
       the enemy's paratroopers red, after, grey; with the fix red after it too; the 20 missions pass.
-  75. a mission can give the player the colour of another side (`armyside.lgc`, `editor_mission.cpp`,
-      editor-mission.md "The player's side"): the editor's Mission settings has "Player's side: green / red / yellow /
-      black"; another than green writes `PLAYER_SIDE` 1-3 and a call of `SetPlayerSide` after `InitDefault` (between
-      `#ifdef SIDE_COLOURS` and `#endif`, so OpenLocoland 0.2.13 and older run such a map in the game's colours), which
-      swaps the colours of the player (army 0) and of the army whose colour it takes - the enemy, the neutrals or the
-      pirates - for every unit, the sharers of their pictures and the flags, and lights the state bar and the
-      factory's build list in the player's colour: red; a bright yellow, so the queue's darker yellow tiles stand out; on the
-      black side a dark purple (a grey looked like a car that cannot be built, near-black could not be read). The other two armies keep their colours, the path dots
-      the orders' colours; the player stays army 0. The held level shows the chosen colours. Checked in the test
-      rig on each of the four sides: set, saved twice (the lines once), the held level, played (units, flags, the
-      bar and the factory's list, the minimap, the selected train, an enemy and a neutral under the cursor, the
-      light changed), switched between the sides and saved several times (the lines once, none for green).
+  75. a mission can give the player the red side (`armyside.lgc`, `editor_mission.cpp`, editor-mission.md "The
+      player's side"): the editor's Mission settings has "Player's side: green / red"; red writes `PLAYER_SIDE 1` and
+      a call of `SetPlayerSide` after `InitDefault`, which swaps the colours of armies 0 and 1 for every unit, the
+      sharers of their pictures and the flags, and lights the state bar's icons red (the factory's queue stays yellow,
+      the factory's build list stays the game's red). The path dots keep the orders' colours. The player stays army 0. The held level
+      shows the chosen colours. Checked in the test rig: set, saved twice (the two lines once), read back after
+      another change, played (the player's units, flags and icons red, the enemy's green), set back to green (the lines
+      gone).
   76. the minimap and the highlight of the selected follow the sides' colours (`minimap.cpp`, `army_colours.cpp`):
       their colours are fixed in the exe - the minimap's dots of armies 0 and 1, the green glow of the player's
       selected train (CNST 20) and the red of an enemy under the cursor (CNST 21), the glowing object drawn on its
       picture's untinted palette -, so on a map whose player is red the minimap and the selected train stayed green
-      (SHEN-KA-DOO). LocoFix reads which colour each army shows from the colours the script gave the locomotive
-      (VID 5): with army 0 and another army swapped, each army's minimap dots are those of the colour it shows (the
-      player's a dark grey on the black side, as the pirates' on an editor map, whose black hardly showed), the selected train glows red, gold or
-      grey (the game's yellow glow stays the hover of a neutral object), an enemy under the cursor
-      in the enemy's colour; any other map keeps the engine's colours exactly. Maps that swap the colours by hand
-      are covered too. Checked in the test rig on the four sides of a copy of POLIGON; on the default one as before.
-  77. the factory's build list in the player's colour (`game/maps/script/setarmygamma.lgc.patch`): the icons of
-      what a factory can build had the look of the state bar's icons number 3, red (0xD40539), beside the bar's
-      green - in every mission. `menu_gamma[3]` is now the bar's own green (0x1FF351); the factory's queue and an
-      empty slot stay yellow, a car that cannot be built untinted. A side of another colour (75) lights the list
-      as its bar. Checked in the test rig: a campaign mission's factory panel green, the 20 missions pass.
-  78. the player's own objects under the cursor glow in the player's colour (`army_colours.cpp` `other_highlight`,
-      engine.md "The state bar"): the engine lights every object under the cursor that is not the enemy's with
-      CNST 22, a pale yellow - the player's own as the neutrals'. An own object (army 0) now glows a lighter shade
-      of the player's colour than the selected train, so the two stay apart: pale green in the game (the
-      campaign too), a light salmon red on the red side, a light amber on the yellow side (warmer and brighter than the
-      neutrals' lemon-pale yellow), a neutral light grey on the black side (whose selected train glows a darker mid
-      grey). The neutrals and the pirates keep the game's yellow, the enemy its colour. Checked in the test rig on the four sides and in mission 18, before and after.
+      (SHEN-KA-DOO). LocoFix reads the sides from the colours the script gave the locomotive (VID 5): army 0 the
+      enemy's red and army 1 untinted swaps them, any other map keeps the engine's colours exactly. Maps that swap the
+      colours by hand are covered too. Checked in the test rig: on the red copy of POLIGON the player's dots red, the
+      selected train glowing red, the enemy's tower under the cursor glowing green; on the default one as before.
+  77. a custom map whose script fails no longer closes the game when it is started from the main menu (issue #26
+      point 5; `custom_maps.cpp`, `script_check.cpp`, `restart.cpp`, `menu.lgc.patch`, editor.md "A script that does
+      not compile"): the custom maps page's start button (and "restart the mission" of the map's Esc menu) loaded the
+      map, whose script the engine's compiler compiles as the level loads and on almost every error ends the game. A
+      custom map played outside the editor now has its script compiled first, as the editor does it; one that does
+      not compile is not loaded - the main menu comes back on the custom maps page and says, under the list, that
+      the map's script does not compile and the compiler's first error (the file, the line, the error). The one
+      error of the running script that ends the game - a pop from an empty stack, e.g. an extern declared with fewer
+      parameters than the engine takes - starts the game again at the main menu (or the editor, for a map played
+      from it), which says the same. A call with its `)` missing, which froze the game (or crashed it) as the
+      level loaded with no error at all, now ends the compile with the engine's own "Missing )" (`BUGS.md` F37), so
+      it is caught the same way - in the editor's check too. A campaign mission's script and the editor's own runs
+      behave as before. Checked in the test rig, d21ad00 against the new build, on copies of POLIGON started from
+      the custom maps page: a `)` missing in an extern's call (old: froze), a script function's call (old: crashed),
+      a function declared nowhere and an `#include` of a missing file (old: closed) - the new build comes back to the
+      page each time with the error; the first map then fixed and played, broken again and restarted from its Esc
+      menu (back to the page), POLIGON and mission 1 played in the same game; the stack error (old: closed; new:
+      the game starts again on the page, then POLIGON and mission 1), and the same map played from the editor (back
+      in the editor, the status line says it); the 20 missions pass.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

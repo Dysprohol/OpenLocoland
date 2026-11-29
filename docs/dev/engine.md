@@ -165,10 +165,18 @@ closes and the dated `error<date>.log` stays; a name declared nowhere, `Undeclar
 is one of them: the whole file is compiled at the load, so a slip in a function that runs late
 ends the game at the start all the same). A few are only logged: a missing file (`Couldn't open`;
 the level runs without a script), an `#ifdef` without `#endif` or an `#endif` without `#ifdef`.
-What the interpreter finds while the level runs - `stack error`, `Call unexisted function`, `Unknown
-extern Function`, `this variable is not unit` - is only logged, and the game goes on. The editor compiles a map's script
-before it runs or plays it, with this compiler and apart from the level (`script_check.cpp`,
-editor.md "A script that does not compile").
+One slip made no error at all: a call with its `)` missing (`Log("text";`) went round for ever in
+the loop over the call's arguments - the game froze, or crashed past the code buffer for a script
+function's call (`BUGS.md` F37; LocoFix ends that compile with the engine's own `Missing )`).
+What the interpreter finds while the level runs - `Call unexisted function`, `Unknown extern
+Function`, `this variable is not unit`, a `stack error` of values left over at the end of a statement,
+an `if` or a `return` - is only logged, and the game goes on. One is fatal: a pop below the running
+function's frame, which `Script_CallFunction` checks before every opcode - an extern declared with fewer
+parameters than the engine takes pops the missing ones from below it -, logs `'pop, but not push'
+stack error <n>` and ends the game with `exit(1)` (0x43d767). The editor compiles a map's script
+before it runs or plays it, and LocoFix a custom map's before it loads outside the editor, with this
+compiler and apart from the level; that stack error in a custom map starts the game again at the main
+menu (`script_check.cpp`, editor.md "A script that does not compile").
 
 **Language** (as compiled, not as documented in the scripts): `int` and `string` variables
 (`int x[5] = {..}`, `int *p`), functions `Name(int a, string b = "x") { ... }`, `extern
