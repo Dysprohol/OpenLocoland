@@ -53,6 +53,7 @@ constexpr const char* LIST = "maps\\custom.lst";
 constexpr const char* SCRATCH_MARK = "editor_new.txt";   // editor.cpp's scratch folders
 constexpr size_t NAME_LENGTH = 64;    // maps\<name>\<name>.map and its texts stay far below MAX_PATH
 constexpr size_t TITLE_LENGTH = 24;   // the page's row (editor_mission.cpp writes titles as long)
+constexpr size_t MESSAGE_WIDTH = 44;  // characters of the menu font in a line under the list (8 px each)
 constexpr DWORD QUIET_MS = 3000;      // a folder renamed or copied by hand is brought in line after this
 constexpr int EXTERN_LIST = 204, EXTERN_CHANGED = 205, EXTERN_PROBLEM = 206, EXTERN_SCRIPT_ERROR = 209;
 constexpr uintptr_t SCRIPT_PUSH_INT = 0x442700;      // void __thiscall Script_PushInt(Script*, int)
@@ -429,6 +430,57 @@ std::string menu_text(const char* text) {   // capitals in the pack's code page:
     return ui_upper(text);
 }
 
+// The compiler's error as the page shows it, in two lines of the menu font: the script's file without
+// its folder and no `0 ` / `0x0 ` value (what the editor shows, made to fit the page) -
+// "LOGIC 'maps\a\a.lgc' line 12: 0 Missing )" -> "a.lgc line 12: Missing )",
+// "maps\a\a.lgc: LOGIC: 'pop, but not push' stack error" -> "a.lgc: 'pop, but not push' stack error".
+// The whole line is in error.log and LocoFix.log.
+std::string short_error(std::string s) {
+    auto base = [](const std::string& path) {
+        const size_t slash = path.find_last_of('\\');
+        return slash == std::string::npos ? path : path.substr(slash + 1);
+    };
+    if (s.compare(0, 7, "LOGIC '") == 0) {
+        const size_t quote = s.find('\'', 7);
+        if (quote != std::string::npos) s = base(s.substr(7, quote - 7)) + s.substr(quote + 1);
+    } else {
+        const size_t logic = s.find(": LOGIC: ");
+        if (logic != std::string::npos) s = base(s.substr(0, logic)) + ": " + s.substr(logic + 9);
+    }
+    const size_t colon = s.find(": ");
+    if (colon != std::string::npos) {
+        if (s.compare(colon + 2, 2, "0 ") == 0) s.erase(colon + 2, 2);
+        else if (s.compare(colon + 2, 4, "0x0 ") == 0) s.erase(colon + 2, 4);
+    }
+    return s;
+}
+
+// `text` in lines of at most `width` characters, broken after a space or a backslash where it can,
+// at most `count` of them (the last one cut with "..." when the text goes on): the page's lines under
+// the list are as wide as the picture.
+std::string menu_lines(const std::string& text, size_t width, int count) {
+    std::string out, rest = text;
+    for (int n = 0; n < count && !rest.empty(); ++n) {
+        if (n) out += "\n";
+        if (rest.size() <= width) {
+            out += rest;
+            rest.clear();
+            break;
+        }
+        if (n == count - 1) {
+            out += rest.substr(0, width - 3) + "...";
+            rest.clear();
+            break;
+        }
+        size_t cut = rest.find_last_of(" \\", width - 1);
+        cut = cut == std::string::npos || cut < width / 2 ? width : cut + 1;
+        out += rest.substr(0, cut);
+        rest = rest.substr(cut);
+        while (!rest.empty() && rest[0] == ' ') rest.erase(0, 1);
+    }
+    return out;
+}
+
 }  // namespace
 
 std::string map_name_problem(const std::string& name) {
@@ -642,7 +694,7 @@ bool custom_maps_extern(uint8_t* world, int function) {
         if (script_error_take(kind, line)) {
             const char* why = kind == 'r' ? ui_text("MenuScriptStopped", "The map's script stopped on an error:")
                                           : ui_text("MenuScriptError", "The map's script does not compile:");
-            text = menu_text((std::string(why) + "\n" + line).c_str());
+            text = menu_text((std::string(why) + "\n" + menu_lines(short_error(line), MESSAGE_WIDTH, 2)).c_str());
             patch::log("custom maps: the menu says why: %s %s", why, line.c_str());
         }
         char* p = &text[0];
