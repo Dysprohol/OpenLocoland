@@ -42,7 +42,7 @@
 // placed (l06, l12, l15), and a train facing one with its front end at it (l12's neutral train).
 // Each time a car comes into one of the cases LocoFix.log gets one "train fold:" line.
 //
-// Such a single car is folded the other way round too (BUGS.md F37): both ends are counted from the
+// Such a single car is folded the other way round too (BUGS.md F38): both ends are counted from the
 // dead-end point D along its one link, the front d from D, the rear 48 - d (branch two), so it is
 // drawn whole with one end at D while its front faces the track. Train_Reverse (0x409930) turns a
 // car round by swapping its two ends, but this car's two ends lie the same way: reversed, it still
@@ -183,7 +183,7 @@ void log_once(uint8_t* car, const char* what, uint8_t* dot, int length, int past
                    past, where);
 }
 
-// A car folded at a dead end (BUGS.md F37): both ends counted from the dead-end point D along its
+// A car folded at a dead end (BUGS.md F38): both ends counted from the dead-end point D along its
 // one link, the rear 48 - front distance ahead of D (branch two), so the car is drawn whole, with
 // one end at D, while its front faces the track. Train_Reverse swaps the two ends, which turns
 // every other car round, but such a car's two ends lie the same way: reversed, it still faces
