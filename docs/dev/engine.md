@@ -255,6 +255,28 @@ brightens. Three of them are fixed by LocoFix: `Log` no longer uses its text as 
 format, `Random(-1)` no longer divides by zero and `a % 0` no longer kills the process
 (BUGS.md F6-F8).
 
+**What a map's script may do.** The script functions reach outside the game: `Exec` (152) runs any command
+through `ShellExecuteA` - a program or a file, without arguments (the whole text is the file's name, so
+`cmd.exe /c ...` does not start); `FCreate` (178) and `FOpen` (176, mode `r+t`, so `FWrite` 174 writes into it
+too) open any path; `Save` (99) and `SaveDemo` (100) write a map or a demo file anywhere; `SetReg` (183) and
+`DelReg` (184) go to `HKEY_LOCAL_MACHINE` for a path without a hive (`Registry_ParsePath`, 0x427340 - a
+normal user may not write there; `player_registry.cpp` moves the game's Players key to `HKEY_CURRENT_USER`),
+but take a hive prefix too, so `HKEY_CURRENT_USER\...\Run` was within a map's reach. A map is a script, and
+maps are shared. The game's own scripts never call `Exec`, `FCreate`, `Save`, `SaveDemo` or `DelReg` outside
+its key, open files only by paths in `maps\` and use only `SOFTWARE\Gromada\steam\Players`; the editor's
+maps define their files the same way (`HISCORES_FILE "maps\\<map>\\hiscores"`). LocoFix
+(`script_safety.cpp`, through the `Script_CallExtern` hook of `restart.cpp`): `Exec` does nothing; `FOpen`,
+`FCreate`, `Save` and `SaveDemo` take only a path inside the game's folder (relative, no colon, no leading slash,
+no `..` part) - `FOpen` / `FCreate` give 0 otherwise, as for a file that cannot be opened; `SetReg` and `DelReg`
+take only a key under `SOFTWARE\Gromada\`. Each refusal is a `script safety:` line in `logs\LocoFix.log`.
+Reading stays free (`Load`, `MenuLoad`, `FRead`, `GetReg`, music, movies): it changes nothing and the game has
+no network. What a map or a mod can still do: files of its own anywhere under the game's folder (`mods\` too),
+values of its own under `SOFTWARE\Gromada\<anything>`. Checked in the test rig on the sandbox with a script
+trying all of it: before, files appeared in `C:\Users\Public`, one level above the game and a map saved there,
+`C:\Windows\win.ini` opened; with the guard none, seven `script safety:` lines, the files inside the map's
+folder written as before; the 20 missions and four players' maps (Capture The Gear, Vulcanic Uprising,
+SHEN-KA-DOO, Guarded Highground) with no refusal.
+
 ## Support library
 
 The small pieces the rest of the engine is built on: the `String`, the error log and the CRC32.

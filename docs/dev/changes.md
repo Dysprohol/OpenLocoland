@@ -846,6 +846,10 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       lava, whose robots die at once), with the mission's other settings. As in the missions it holds for the whole
       map: dry ground lower than the water is under the rule too. A map gets it when it is saved again. Checked in
       the test rig: WinterLake run from the editor writes `WATER_Z 34` and its script compiles and runs.
+  72. a map's script can no longer reach outside the game (`script_safety.cpp`, engine.md "What a map's script
+      may do"): `Exec` (152) does nothing, `FOpen` / `FCreate` / `Save` / `SaveDemo` take only paths inside the
+      game's folder and `SetReg` / `DelReg` only keys under `SOFTWARE\Gromada\`; a refusal is logged. The game's
+      own scripts and the players' maps never go outside these, so they work as before.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

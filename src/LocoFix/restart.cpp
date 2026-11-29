@@ -48,6 +48,7 @@ int mouse_wheel_extern(uint8_t* world);           // menu_input.cpp
 int interface_max_for_window();                   // interface_scale.cpp
 int interface_editor_max_for_window();            // interface_scale.cpp: the same for the editor's interface
 bool custom_maps_extern(uint8_t* world, int function);   // custom_maps.cpp: 204-206, the custom maps page
+bool script_safety_extern(uint8_t* world, int function);   // script_safety.cpp: Exec, files and registry of a map's script
 bool restart_game(bool editor, const std::string& map, bool back_to_editor = false);
 
 namespace {
@@ -124,6 +125,7 @@ INT_PTR WINAPI DialogBoxParamA_restart(HINSTANCE instance, LPCSTR name, HWND par
 
 // StartEditorMode(string map): pops the map, pushes nothing.
 int __fastcall CallExtern_restart(uint8_t* world, void* edx, int function) {
+    if (script_safety_extern(world, function)) return 0;   // refused: a map's script reaching outside the game
     if (function == EXTERN_RECALC_GRID_Z) return recalc_grid_z_extern(world);
     if (function == EXTERN_MOUSE_WHEEL) return mouse_wheel_extern(world);
     if (function == EXTERN_INTERFACE_SIZE_MAX) {   // the biggest interface the window takes (interface_scale.cpp)
