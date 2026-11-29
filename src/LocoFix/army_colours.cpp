@@ -43,7 +43,7 @@
 // (SHEN-KA-DOO, "zaznaczanie nadal pokazuje zielony"). The two are the sides' highlights: the flagman glows
 // in the colour army 0 shows and the enemy under the cursor in army 1's (army_shows) - on a map whose player
 // took the red, the flagman CNST 21's red and the enemy CNST 20's green; on the yellow and the black side the
-// flagman a gold and a silver glow of ours (glow, below) and the enemy the game's red. Any other object under
+// flagman a gold and a light grey glow of ours (glow, below) and the enemy the game's red. Any other object under
 // the cursor the engine lights with CNST 22, the game's pale yellow: since 2026-11-29 the player's own (army 0)
 // a lighter shade of the player's colour instead, on every side (other_highlight), the neutrals' and the
 // pirates' still CNST 22. A map with the game's colours gets the engine's flagman and enemy glows exactly. The
@@ -224,11 +224,12 @@ uint32_t option(int offset) {
 // green's and the red's are the game's CNST 20 and 21. The yellow side's is gold (red brightened by about
 // 0x7a, green by 0x42, blue darkened by 0x1e): the game's own yellow glow, CNST 22 (0xDDDD00, red and green
 // by 0x44: a pale yellow), lights a neutral object under the cursor, and the selected train must not look
-// like that. The black side's is silver (red brightened by about 0x48, green by 0x58, blue by 0x78 - the
-// untinted pictures are about 108,113,60 where the army colours go, so this makes them a light grey): a
+// like that. The black side's is a light grey (red and green brightened by about 0x30, blue by 0x60 - the
+// untinted pictures are about 108,113,60 where the army colours go, so this makes them a grey of about 156;
+// brighter came out white, the maintainer wanted it greyer): a
 // dark shift on a selected train would hide it rather than light it, so its glow is light, as the other
 // sides' are, and grey as no other side's.
-constexpr uint32_t YELLOW_GLOW = 0xC2DE0F, BLACK_GLOW = 0xDBD3C3;
+constexpr uint32_t YELLOW_GLOW = 0xC2DE0F, BLACK_GLOW = 0xE7E9CF;
 uint32_t glow(int colour) {
     switch (colour) {
     case 1: return option(OPT_ENEMY_HIGHLIGHT);
@@ -245,8 +246,9 @@ uint32_t __cdecl enemy_highlight() { return glow(army_shows(1)); }
 // own as the neutrals'. Now an own object (army 0) glows in a lighter shade of the player's colour than the
 // selected train, so the two stay apart, on every side, the game's green too: a pale mint green, a salmon
 // pink, a light apricot (an orange pale, not the neutrals' lemon-pale yellow, which stays: a cream gold
-// looked the same as it) and an almost white. The neutrals, the pirates and anything else keep CNST 22.
-constexpr uint32_t OWN_HOVER[4] = {0xE7C7E7, 0x9FE7CF, 0xAFCFD2, 0xC7BFAF};
+// looked the same as it) and a mid grey (about 132, darker than the black side's selected grey: on that side the
+// maintainer wanted the selected brighter than the hover, both greyer than white). The neutrals, the pirates and anything else keep CNST 22.
+constexpr uint32_t OWN_HOVER[4] = {0xE7C7E7, 0x9FE7CF, 0xAFCFD2, 0xF3F5DB};
 uint32_t __cdecl other_highlight(const uint8_t* object) {
     const int army = object ? static_cast<int>((at<uint32_t>(const_cast<uint8_t*>(object), 0x28) >> 10) & 3) : -1;
     return army == 0 ? OWN_HOVER[army_shows(0) & 3] : option(OPT_OTHER_HIGHLIGHT);

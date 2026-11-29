@@ -886,7 +886,7 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       (SHEN-KA-DOO). LocoFix reads which colour each army shows from the colours the script gave the locomotive
       (VID 5): with army 0 and another army swapped, each army's minimap dots are those of the colour it shows (the
       player's black on the black side, as the pirates' on an editor map), the selected train glows red, gold or
-      silver (the game's yellow glow is the hover of an own or neutral object and stays), an enemy under the cursor
+      light grey (the game's yellow glow stays the hover of a neutral object), an enemy under the cursor
       in the enemy's colour; any other map keeps the engine's colours exactly. Maps that swap the colours by hand
       are covered too. Checked in the test rig on the four sides of a copy of POLIGON; on the default one as before.
   77. the factory's build list in the player's colour (`game/maps/script/setarmygamma.lgc.patch`): the icons of
@@ -899,7 +899,7 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       CNST 22, a pale yellow - the player's own as the neutrals'. An own object (army 0) now glows a lighter shade
       of the player's colour than the selected train, so the two stay apart: pale mint green in the game (the
       campaign too), salmon on the red side, a light apricot on the yellow side (an orange pale, apart from the
-      neutrals' lemon-pale yellow), almost white on the black side. The neutrals and the pirates keep the game's yellow,
+      neutrals' lemon-pale yellow), a mid grey on the black side (darker than its light grey selected train). The neutrals and the pirates keep the game's yellow,
       the enemy its colour. Checked in the test rig on the four sides and in mission 18, before and after.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
