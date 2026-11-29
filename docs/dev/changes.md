@@ -928,6 +928,17 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       where it stood, when it is turned round or leads a train; a car alone that nobody touches stays as it was. Checked
       in the test rig on a copy of the maintainer's map: before, the wagons 28 px apart and the train turned inside out
       when sent off; after, the train pulls the wagons away and pushes them back whole; the 20 missions pass.
+  81. rising water for the editor's maps (editor-mission.md "Rising water", help page 35): Mission settings' RISING
+      WATER gives a map mission 15's flood - its water, swamp or lava rises from one level to another after so many
+      seconds over so many, stays or falls and comes again, with the mission's rain and a warning if wanted. The
+      map's script gets l15's own loop (`ChangeZUnit` of the sheet and its region every 128 ms) and l15's names, so
+      units under the water drown by the game's rule and the enemy's trains keep off fights and run from the water as
+      `trainstact.lgc` makes them; OK lays the sheet over the whole map, and F in the held editor shows what the end
+      level floods (the ground, the rails and units under it, the enemy's refuge). The map needs nothing new of the
+      game: OpenLocoland 0.2.13 plays it the same. Mission 15 is unchanged. Checked in the test rig on a map of l15's
+      terrain and rails: the water from 21 to 94, the valley's train drowned, the enemy's train fled up out of it and
+      fought again once the water stood, the same on 0.2.13; before (a9e90c1) the valley stayed dry; mission 15 the
+      same on both; the 20 missions pass.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

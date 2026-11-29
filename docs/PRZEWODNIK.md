@@ -397,8 +397,8 @@ jednym poziomie (nową tuż nad terenem), Shift+przeciągnięcie ją zabiera, **
 pod terenem, a **POZIOM** `-` `+` podnoszą albo obniżają całą taflę. Widać ją tylko tam, gdzie teren jest
 niżej niż jej poziom: obniż teren pod nią Wysokością terenu, żeby zrobić jezioro albo jamę z lawą
 (trzymaj ją 5 poziomów albo więcej pod terenem tam, gdzie ma jej nie być widać), albo podnieś taflę,
-żeby zalać teren. Skrypt mapy może ją podnosić i obniżać w czasie gry, jak powódź w misji 15; edytor
-sam tego nie dopisuje.
+żeby zalać teren. Skrypt mapy może ją podnosić i obniżać w czasie gry, jak powódź w misji 15 - **Przypływ
+wody** w Ustawieniach misji dopisuje to sam (krok 10).
 
 Narzędzie **Wysokosc terenu** kształtuje teren swoim rzędem przycisków nad paskiem: tryb -
 **PODNIES/OBNIZ** (lewy przycisk podnosi, prawy obniża), **WYROWNAJ**, **WYGLADZ**, **RAMPA** (przeciągnij
@@ -840,6 +840,14 @@ Menu → **USTAWIENIA MISJI** (albo zębatka na listwie):
   kursorem;
 - **plan fabryki wroga**: ile ma pociągów; **Plan...** otwiera panel fabryki wroga, gdzie się je
   ustawia;
+- **Przypływ wody, jak w misji 15** - woda mapy (albo bagno, albo lawa) rośnie od podanego **poziomu** do
+  wyższego: zaczyna **po** tylu sekundach i rośnie **przez** tyle, potem zostaje - albo, z **Potem opada i
+  wraca**, opada równie wolno i wraca, jak w misji 15; **Z deszczem** sprowadza deszcz misji od 10 s przed
+  przypływem do szczytu, a tekst **ostrzeżenia** przychodzi jako wiadomość 10 s wcześniej. Jednostki i
+  pociągi pod wodą toną jak w misji, a pociągi wroga uciekają przed nią na tor, do którego nie dochodzi. OK
+  kładzie taflę cieczy na całej mapie na poziomie początkowym, żeby mogła rosnąć wszędzie. W edytorze **F**
+  pokazuje, co zaleje poziom końcowy: na niebiesko teren, czerwone znaki na szynach i jednostkach pod wodą,
+  zielony tam, dokąd pojadą pociągi wroga;
 - **zadania**, teksty **zwycięstwa** i **porażki** oraz **odprawa** (linia `---` zaczyna następną
   stronę). Przy zapisie mapy są zapisywane wielkimi literami, po 44 znaki w linii;
 - **Edytor zapisuje skrypt mapy** - zaznaczone na start. Edytor trzyma swoje ustawienia w oznaczonych

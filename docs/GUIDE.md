@@ -401,7 +401,8 @@ dark water, swamp, swamp 2 or lava. A drag lays a sheet of that water over the r
 the ground, and **LEVEL** `-` `+` raise or lower the whole sheet. It shows only where the ground is lower
 than its level: lower the ground under it with Ground height for a lake or a lava pit (keep it 5 levels
 or more under the ground where it must not show), or raise the sheet to flood. A map's script can
-raise and lower it during the game as mission 15's flood does; the editor does not write that for you.
+raise and lower it during the game as mission 15's flood does - Mission settings' **Rising water** writes
+that for you (step 10).
 
 The **Ground height** tool shapes the ground with its row of buttons above the bar: the mode -
 **RAISE/LOWER** (the left button raises, the right one lowers), **FLATTEN**, **SMOOTH**, **RAMP** (drag
@@ -844,6 +845,14 @@ Menu → **MISSION SETTINGS** (or the gear in the strip):
   cursor in the status line;
 - **Enemy factory's plan**: how many trains it has; **Plan...** opens an enemy factory's panel, where
   they are set;
+- **Rising water, as in mission 15** - the map's water (or swamp, or lava) rises from the **level** you
+  give to a higher one: it starts **after** so many seconds and rises **for** so many, then stays - or,
+  with **Then falls and comes again**, goes back down as slowly and comes again, as in mission 15;
+  **Rain with it** brings the mission's rain from 10 s before it rises until the top, and a **warning**
+  text comes as a message 10 s before. Units and trains under the water drown as in the mission, and the
+  enemy's trains run from it to track it does not reach. OK lays the liquid's sheet over the whole map at
+  the start level, so it can rise everywhere. In the editor **F** shows what the end level floods: blue the
+  ground it covers, red marks on the rails and units under it, green where the enemy's trains will go;
 - **Objectives**, the **win** and **loss** texts and the **briefing** (a line `---` starts the next
   page). They are written in capitals, 44 characters a line, when the map is saved;
 - **The editor writes the map's script** - ticked as it comes. The editor keeps its settings in marked

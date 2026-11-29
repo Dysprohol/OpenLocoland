@@ -165,6 +165,92 @@ placed, played (units, flags, the bar and the factory's list, the minimap, the s
 neutral under the cursor, the colours after the light changed), then switched green - red - yellow - black and
 back several times, saving twice each time - the lines once, none for green; the 20 missions pass.
 
+**Rising water** (2026-11-29, a roadmap item of 0.2.14; `editor_mission.cpp` `flood_tact`, `editor_edit.cpp`
+"the rising water", Mission settings' row RISING WATER, help page 35). Mission 15's flood is the script's, not the
+engine's: `l15.lgc` defines `FLOOD`, `FLOOD_Z1` 21, `FLOOD_Z2` 94, `FLOOD_TIME` 80, `FLOOD_NVID` 204 (light water),
+`FLOOD_REGION_NVID` 752, `FLOOD_REGION_Z` 1, `FLOOD_WARNING` 30, `FLOOD_SAVE_X/Y` 1500, 400 and `int flood_now_z`,
+and its `main()` runs a loop every 128 ms (`Time1In100`): 80 s of waiting (the rain starts 10 s before the end,
+`StartRain`, with `PlaySFX(18)`), then `flood_now_z` rises from 21 to 94 over 80 s - `ChangeZUnit(204, z)` and
+`ChangeZUnit(752, z + 1)`, extern 156, `Object_MoveTo` of every object of the VID: its 430 tiles cover the whole
+map, so the water comes up wherever the ground's picture is lower -, at the top `StopRain` and at once 80 s back
+down, and again for ever. Once a second it damages every unit with hp (not VID 86, 250, 418) under `flood_now_z`:
+`1 + depth / 3`, and 300 more 25 levels down, with bubbles (207) and a splash (509) - the rule `gametact.lgc` has for
+`WATER_Z`. The AI is `trainstact.lgc`'s `#ifdef FLOOD`: while `flood_now_z - FLOOD_Z1` is 5 or more a train makes
+no raid, no repair, no rebuilding, no link and no attack (`ATA_FIGHT` waits); a patrol stops and goes to its first
+point (`MoveZ`) once it is more than `FLOOD_WARNING`; any other train under the water drives to `FLOOD_SAVE_X/Y`
+(within 100 px at random, `ABT_GOFLOOD`). The rails are not touched: a train on a flooded rail drowns as a unit.
+
+The editor gives a map the same. Mission settings has a row under the texts: **Rising water, as in mission 15**,
+the **liquid** (light water 204, dark water 199, swamp 205 and 229, lava 293 - the sheets of the Region tool,
+editor-ground.md "Sheets of water and lava": `ChangeZUnit` moves any of them), the **levels** from and to (the
+end above the start, 0-400), **rises after** and **for** (s), **then falls and comes again** (l15's cycle: as
+long down, then the wait again), **rain with it** (l15's rain and sound from 10 s before the rise to the top)
+and a **warning** (a text of the map, `flood.txt`, shown as a message 10 s before it rises - as `PrintObjectives`
+prints the objectives -, in capitals, 44 characters a line, like the other texts). A map that has a sheet starts
+from it: the first kind it has, at its level, 30 levels up; a kind chosen that the map has takes its level as
+the start. OK puts the kind's sheet at the start level (laid again there, as LEVEL - + does) and lays its tiles
+over every 128 px square that has no water tile - also over the rows past the map's bottom edge the risen sheet is
+drawn over (a tile at level z is drawn z px higher, so a sheet over the map alone leaves the bottom `to` px of
+the picture dry at the end level) - and the kind's splash region where the map has none (`edit_flood_sheet`, one
+step of the history; squares of another kind of water stay: two kinds in a square would show each other).
+
+The settings' block gets l15's names - `FLOOD 1`, `FLOOD_NVID`, `FLOOD_REGION_NVID` (752 for light water and swamp,
+751 for dark water and lava: every region of that VID moves with the water, as l15's one 752 does; a region's z
+matters only for its splash pairs), `FLOOD_REGION_Z 1`, `FLOOD_WARNING` (two fifths of the rise, 5 at least: l15's
+30 of 73), `FLOOD_SAVE_X/Y` - and ours: `FLOOD_FROM`, `FLOOD_TO`, `FLOOD_START`, `FLOOD_TIME`, `FLOOD_REPEAT`,
+`FLOOD_RAIN`, `FLOOD_FILE` (only with a warning), then `int flood_now_z=<from>,flood_base_z=<from>,flood_step=0,
+flood_clock=0,flood_told=0,flood_file=0;`, `#define FLOOD_Z1 flood_base_z`, `#define FLOOD_Z2 FLOOD_TO` and
+`#define WATER_Z flood_now_z` in place of the water's fixed level. So `gametact.lgc`'s drowning - the same rule as
+l15's own loop - follows the water (and from the start under the start level, as an editor map's still water
+drowns; l15's `flood_now_z` is 0 until its first flood), and `FLOOD_Z1` is a variable: the start level while the
+water rises, falls or waits, the end level once it has risen for good - the AI is itself again then (in l15 the
+water always goes back down; with the end level fixed the AI would wait for ever) and a train still under the
+water drives to the refuge. The refuge (`map_flood_refuge`) is a rail the end level does not reach, the nearest
+to the enemy's factory (l15's lies by the enemy's base), else the highest; the highest rail of all when the water
+covers every one. The loop is the block `// <editor tact>` after `TrainsTact();` in `main()` (with
+`ArrivalsTact();` in a map that runs arrivals; a map that runs none gets the block for the water alone, and keeps
+it emptied when the water is taken away; a script without `TrainsTact();` is saved without the water and the
+status line says so): l15's steps on the variables of the block - the sheet put at the start level when the level
+starts, the wait, the warning and the rain, the rise, the top (`flood_base_z = FLOOD_TO`, or the fall with
+`FLOOD_REPEAT`), and the water's level exactly `FLOOD_TO` at the end of the rise (l15's last step stops a little
+under it). The FLOOD names are on the list of the editor's own (`OWN`), so a second save writes each once; the
+campaign's l15 read in the editor shows its flood in the dialog (its `FLOOD_Z1`, `FLOOD_Z2`, `FLOOD_TIME`, falling
+again, with rain), and a copy saved under a new name gets it as an editor flood. The test file's keys are
+`flood`, `flood_kind`, `flood_from`, `flood_to`, `flood_start`, `flood_time`, `flood_repeat`, `flood_rain` and
+`flood_text`.
+
+No guard is needed for an older game: everything the water does is in the map's own script and uses only the
+scripts' own functions (`ChangeZUnit`, `GetTime`, `StartRain`, `FOpen`, `MessageText`) and the authors'
+`#ifdef FLOOD` of `trainstact.lgc` - OpenLocoland 0.2.13 plays such a map the same, the rise, the drowning and the
+AI included. Only its editor does not know the settings: saved there, the block loses the `int flood_...`
+line (it keeps the defines as the author's own), and the script no longer compiles - open such a map in this
+editor or later.
+
+The preview: **F** in the held editor (help page 35; the status line says what it shows) draws over the level
+what the end level floods - blue where the risen sheet shows over ground the start level leaves dry (the
+engine's own test, the ground's picture lower than the level, `ground_level_at`, in the squares the kind's
+tiles cover once risen), a red mark on every rail and every unit or building with hp under the end level (the
+drowning's own test, the object's z), and a green one with its name at the enemy's refuge; F again, a level
+loaded or a new map turns it off. Only the overlay - nothing of it is in play.
+
+Checked in the test rig (a9e90c1 against this build, Polish) on a map made of l15's terrain and its 1046 rails
+without its water, a locomotive and a car of the player on a valley rail at 37, a locomotive on a rail at 143 and
+an enemy light gun train at the start (`start:` line) in the valley: the settings from a test file - OK laid 456
+tiles of light water at 21 and its 752 -, saved twice (each FLOOD line once, one `int flood_now_z` line, one loop
+in the block), loaded again (the log reads the water back), another setting changed and saved (the same), F: the
+valley blue, 129 rails and 3 units marked (the preview's blue where the run's water later stood); in Run the level,
+played and on OpenLocoland 0.2.13 (built from its tag) the same course every time, logged by the map's own script
+every 5 s: the warning and the rain at 10 s, the water from 21 at 20 s to 94 at 80 s (26, 32, 39 ... 87, 93, 94),
+the valley's car and locomotive drowned as it passed over them (45-80 s), the enemy's train waiting in the valley
+until the water reached it (60 s, `ABT_GOFLOOD`), then driving up out of the water to the refuge (z 65 -> 164 in
+15 s), and once the water stood at 94 (`flood_base_z` 94) attacking the player's locomotive on the hill again; the
+screenshots show the valley a lake at the end. The same on a map whose script had no arrivals' or tact block (an
+older editor map: the block written after `TrainsTact();`, once over two saves). On a9e90c1 the same settings file
+is taken without the water (no FLOOD lines) and the valley stays dry, the trains fight in it. Mission 15 played
+past its first flood on both builds, the same rise and fall in the screenshots; the dialog seen in Polish and
+English; the 20 missions pass. Not checked: a patrolling enemy train (the patrol's stop at `FLOOD_WARNING`),
+FALLS AND COMES AGAIN and the other liquids in play, a map without rails (the refuge 0, 0).
+
 **A building's line** (2026-11-17, the maintainer's request and decision; `editor_edit.cpp`
 `line_buildings`, `LineDrag`, `set_line_building`). A factory's exit line is two points, and the engine
 pushes the new cars along the shortest way between them (`SetPushLine`); the editor's own line for a

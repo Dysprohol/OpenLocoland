@@ -1529,7 +1529,9 @@ them (`follows_ground`: a sheet's region went 30 levels down into a pit dug unde
 its water's or fog's level, so regions stay now. What a map's script can do with a sheet today: move it
 the way l15 floods, `ChangeZUnit(<the kind's VID>, z)` and `ChangeZUnit(<its region's VID>, z + 1)` in
 its loop - code outside the editor's blocks stays in the script when the map is saved ("Mission
-settings and push lines", `editor-mission.md`); the editor adds no script for it. Checked in the game on
+settings and push lines", `editor-mission.md`) -, or Mission settings' RISING WATER writes that loop itself
+(`editor-mission.md` "Rising water": the kind's sheet laid over the whole map at the start level, then moved
+as l15 moves its own). Checked in the game on
 a copy of POLIGON (flat, ground 70): LAVA dragged over 300 x 200 px - 6 tiles at 72 and a 751 at 73
 (flag 8, 308 / 309 -> 528), shown over the ground; LEVEL - three times to 69 - hidden; a pit dug with
 the Ground height tool's right button - lava in it; Shift+drag took 3 tiles, undone; saved: the 6 tiles
