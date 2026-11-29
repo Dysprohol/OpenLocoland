@@ -112,7 +112,7 @@ const char* const OWN[] = {"CUSTOM_MAP", "MONEY", "START_DAYNIGHT", "RAIN", "NUK
                            // the rising water (Mission settings; l15's names and ours)
                            "FLOOD", "FLOOD_FROM", "FLOOD_TO", "FLOOD_START", "FLOOD_TIME", "FLOOD_REPEAT", "FLOOD_RAIN",
                            "FLOOD_NVID", "FLOOD_REGION_NVID", "FLOOD_REGION_Z", "FLOOD_WARNING", "FLOOD_SAVE_X", "FLOOD_SAVE_Y",
-                           "FLOOD_FILE", "FLOOD_Z1", "FLOOD_Z2"};
+                           "FLOOD_FILE", "FLOOD_Z1", "FLOOD_Z2", "FLOOD_SHUT", "FLOOD_ARMY", "FLOOD_GATES"};
 constexpr int POSTS = 10;               // ATA_STAND0 ... ATA_STAND9
 
 // the train types of TrainsTactDeclares.lgc (ATT_<size>_<kind>)
@@ -2970,7 +2970,29 @@ std::vector<std::string> settings_block(const Mission& m, const ArrivalsState& a
         define("FLOOD_SAVE_Y", std::to_string(ry));
         if (!trim(to_pack(f.text)).empty()) define("FLOOD_FILE", quoted_path(folder + "\\flood.txt"));
         out.push_back("int flood_now_z=" + std::to_string(f.from) + ",flood_base_z=" + std::to_string(f.from) +
-                      ",flood_step=0,flood_clock=0,flood_told=0,flood_file=0;");
+                      ",flood_step=0,flood_clock=0,flood_told=0,flood_file=0,flood_gated=-1,flood_i=0,flood_change=0,flood_shut=0;");
+        // the links the water closes to the enemy's trains (FloodGate): SetSemaphore(x, y, FLOOD_ARMY + 4, 0) once the water
+        // stands FLOOD_SHUT levels over the higher of its points, (x, y, 0, 0) when it falls under that again
+        int missed = 0;
+        const std::vector<FloodGate> gates = map_flood_gates(f.to, FLOOD_SHUT, missed);
+        define("FLOOD_SHUT", std::to_string(FLOOD_SHUT));
+        define("FLOOD_ARMY", "1");
+        define("FLOOD_GATES", std::to_string(gates.size()));
+        std::vector<std::string> gx, gy, gz, g0;
+        for (const FloodGate& g : gates) {
+            gx.push_back(std::to_string(g.x));
+            gy.push_back(std::to_string(g.y));
+            gz.push_back(std::to_string(g.level + FLOOD_SHUT));
+            g0.push_back("0");
+        }
+        for (auto* v : {&gx, &gy, &gz, &g0}) v->push_back("0");
+        array("flood_gate_x", gx);
+        array("flood_gate_y", gy);
+        array("flood_gate_z", gz);
+        array("flood_gate_shut", g0);
+        patch::log("mission: rising water - %u links of the track closed to the enemy's trains as the water covers them%s",
+                   static_cast<unsigned>(gates.size()),
+                   missed ? ui_printf(", %d left out (no place where SetSemaphore finds just their two points)", missed).c_str() : "");
         define("FLOOD_Z1", "flood_base_z");
         define("FLOOD_Z2", "FLOOD_TO");
         define("WATER_Z", "flood_now_z");
@@ -3482,6 +3504,37 @@ std::vector<std::string> flood_tact(const std::string& indent) {
         "      flood_now_z=FLOOD_TO-(FLOOD_TO-FLOOD_FROM)*(GetTime()-flood_clock)/(FLOOD_TIME*1000);",
         "    ChangeZUnit(FLOOD_NVID,flood_now_z);",
         "    ChangeZUnit(FLOOD_REGION_NVID,flood_now_z+FLOOD_REGION_Z);",
+        "  }",
+        "  // the track under the water closed to the enemy's trains (the engine's semaphore 4 + army: no route over it,",
+        "  // a train stops before it), open again when the water falls; the ones still closed set again after a change,",
+        "  // as a link opened may share a point with one still closed",
+        "  if( flood_now_z!=flood_gated )",
+        "  {",
+        "    flood_gated=flood_now_z;",
+        "    flood_change=0;",
+        "    for( flood_i=0; flood_i<FLOOD_GATES; flood_i++ )",
+        "    {",
+        "      if( flood_now_z>=flood_gate_z[flood_i] )",
+        "      {",
+        "        if( !flood_gate_shut[flood_i] )",
+        "        {",
+        "          flood_gate_shut[flood_i]=1;",
+        "          flood_shut++;",
+        "          flood_change=1;",
+        "        }",
+        "      }",
+        "      else if( flood_gate_shut[flood_i] )",
+        "      {",
+        "        flood_gate_shut[flood_i]=0;",
+        "        flood_shut--;",
+        "        SetSemaphore(flood_gate_x[flood_i],flood_gate_y[flood_i],0,0);",
+        "        flood_change=1;",
+        "      }",
+        "    }",
+        "    if( flood_change )",
+        "      for( flood_i=0; flood_i<FLOOD_GATES; flood_i++ )",
+        "        if( flood_gate_shut[flood_i] )",
+        "          SetSemaphore(flood_gate_x[flood_i],flood_gate_y[flood_i],FLOOD_ARMY+4,0);",
         "  }",
         "}",
     };

@@ -118,6 +118,15 @@ struct Flood {
     std::wstring text;
 };
 const Flood& mission_flood();
+// A link of the rail network the rising water closes to the enemy's trains (editor-mission.md "Rising water"): the
+// script's SetSemaphore(x, y, 5, 0) - x, y a screen point where the engine's lookup finds exactly the link's two
+// points - once the water stands FLOOD_SHUT levels over `level`, the higher of the two points' z (where a car on it
+// stands), and SetSemaphore(x, y, 0, 0) when it falls under that again. editor_edit.cpp finds them.
+struct FloodGate {
+    int x, y, level;
+};
+constexpr int FLOOD_SHUT = 10;
+std::vector<FloodGate> map_flood_gates(int to, int shut, int& missed);
 
 // ---- train arrivals (the Arrivals panel, editor_arrivals.cpp) ----
 //

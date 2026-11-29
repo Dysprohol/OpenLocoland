@@ -7097,6 +7097,81 @@ uint8_t* nearest_dot(int x, int y) {
     return best;
 }
 
+// ---- the rising water's gates (editor_mission.h FloodGate) ----
+//
+// The engine's own way to keep a side's trains off a stretch of track is the rail point's semaphore: a value 4 +
+// army on both ends of a link closes it to that army's route search (RailDot_CanPass), and a train of the army
+// stops before a point with it (Train_Update) - the AI scripts hold trains so, a mine marks its point so for its
+// own side (ai_default_event.lgc), and l15's flood had SetSemaphore(x, y, 5, 0) calls, commented out, for five
+// points of the enemy's. The script sets it with SetSemaphore(x, y, value, army) (0x434840), which takes the point
+// with links nearest to (x, y) by its screen position (RailMap_FindNearestDot: squared ints, the first of equals)
+// and that point's linked point nearest to (x, y) by its map position (doubles, under 10000), and sets both. So a
+// link is closed by one call at a place where those two lookups find exactly its two points: tried along the link
+// (its middle first), each answer unique (a nearer-or-equal second point, a bridge over the track, is not taken,
+// so the network's order does not matter). A link the lookups never give is left out and counted.
+std::pair<uint8_t*, uint8_t*> semaphore_points(const std::vector<uint8_t*>& dots, int x, int y) {
+    uint8_t* a = nullptr;
+    int best = 0xfffffff, second = 0xfffffff;
+    for (uint8_t* d : dots) {
+        if (at<int>(d, DOT_LINK_COUNT) < 1) continue;
+        const int dx = at<int>(d, DOT_X) - x, dy = screen_y(d) - y, d2 = dx * dx + dy * dy;
+        if (d2 < best) {
+            second = best;
+            best = d2;
+            a = d;
+        } else if (d2 < second) {
+            second = d2;
+        }
+    }
+    if (!a || second <= best) return {nullptr, nullptr};
+    uint8_t* b = nullptr;
+    double least = 10000.0, runner_up = 10000.0;
+    for (int k = 0; k < dot_links(a); ++k) {
+        uint8_t* o = dot_link(a, k);
+        if (!o) continue;
+        const double dx = x - at<int>(o, DOT_X), dy = y - at<int>(o, DOT_Y), d = std::sqrt(dy * dy + dx * dx);
+        if (d < least) {
+            runner_up = least;
+            least = d;
+            b = o;
+        } else if (d < runner_up) {
+            runner_up = d;
+        }
+    }
+    if (!b || runner_up <= least) return {nullptr, nullptr};
+    return {a, b};
+}
+
+}  // namespace
+
+std::vector<FloodGate> map_flood_gates(int to, int shut, int& missed) {
+    std::vector<FloodGate> gates;
+    missed = 0;
+    const std::vector<uint8_t*> dots = rail_dots();
+    for (uint8_t* d : dots)
+        for (int k = 0; k < dot_links(d); ++k) {
+            uint8_t* o = dot_link(d, k);
+            if (!o || o < d) continue;   // each link once
+            const int level = (std::max)(at<int>(d, DOT_Z), at<int>(o, DOT_Z));   // a car on it stands at its points' z
+            if (level + shut > to) continue;   // the water never stands that far over it
+            bool found = false;
+            for (const float t : {0.5f, 0.4f, 0.6f, 0.25f, 0.75f, 0.1f, 0.9f, 0.0f, 1.0f}) {
+                const int x = static_cast<int>(std::lround(at<int>(d, DOT_X) + (at<int>(o, DOT_X) - at<int>(d, DOT_X)) * t));
+                const int y = static_cast<int>(std::lround(screen_y(d) + (screen_y(o) - screen_y(d)) * t));
+                const auto p = semaphore_points(dots, x, y);
+                if ((p.first == d && p.second == o) || (p.first == o && p.second == d)) {
+                    gates.push_back({x, y, level});
+                    found = true;
+                    break;
+                }
+            }
+            missed += !found;
+        }
+    return gates;
+}
+
+namespace {
+
 struct Trace {
     const char* error = nullptr;     // the log line of SetPushLine that would come
     std::vector<uint8_t*> path;      // from the begin to the end
@@ -9999,8 +10074,10 @@ struct FloodCount {
 template <typename F> FloodCount each_flooded(int to, F f) {
     FloodCount n;
     for_each_object([&](uint8_t* o) {
-        if (removed(o) || is_region(o) || is_water_tile(nvid_of(o)) || at<float>(o, O_Z) >= to) return;
+        if (removed(o) || is_region(o) || is_water_tile(nvid_of(o))) return;
         const int nvid = nvid_of(o);
+        // a train stands at the rail's points, its altitude over the rail (rail::ALTITUDE, a swamp rail's 7)
+        if (at<float>(o, O_Z) + (class_of(o) == B_RAIL ? rail_altitude(nvid) : 0) >= to) return;
         if (class_of(o) == B_RAIL) {
             ++n.rails;
             f(o, true);
@@ -10088,9 +10165,11 @@ void flood_preview_toggle() {
     // it (a picture too big to read) only the marks are drawn
     if (g_flood_preview && !ground_paintable(true)) patch::log("edit: rising water's preview without the ground's picture - only the marks");
     const FloodCount n = each_flooded(f.to, [](uint8_t*, bool) {});
+    int missed = 0;
+    const size_t gates = g_flood_preview ? map_flood_gates(f.to, FLOOD_SHUT, missed).size() : 0;
     if (g_flood_preview)
-        MESSAGE("MsgFloodPreview", "rising water's preview (F): on - blue: what level %d floods (from %d), red: %u rails and %u units under it, green: the enemy's refuge",
-                f.to, f.from, n.rails, n.units);
+        MESSAGE("MsgFloodPreview", "rising water's preview (F): on - blue: what level %d floods (from %d), red: %u rails and %u units under it (%u links closed to the enemy's trains), green: the enemy's refuge",
+                f.to, f.from, n.rails, n.units, static_cast<unsigned>(gates));
     else
         MESSAGE("MsgFloodPreviewOff", "rising water's preview (F): off");
 }
