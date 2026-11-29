@@ -198,7 +198,15 @@ class MaskedLog:
         self.f.write(mask_user(text))
 
     def flush(self):
-        self.f.flush()
+        if not self.f.closed:
+            self.f.flush()
+
+    @property
+    def closed(self):   # Python's shutdown flushes sys.stdout only when it is not closed (exit code 120 otherwise)
+        return self.f.closed
+
+    def __getattr__(self, name):   # anything else of the file (encoding, fileno...) as the file has it
+        return getattr(self.f, name)
 DEFAULT_GAME_LANGUAGE = "en"
 languages.CAPTURED = CAPTURED   # languages.available() and build() look there
 
