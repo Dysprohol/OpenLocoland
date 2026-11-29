@@ -10,12 +10,22 @@
 // code named the same way - enough to find the function in re/symbols.csv. It does not handle
 // anything (EXCEPTION_CONTINUE_SEARCH): the game goes on as without it. At most
 // MAX_REPORTS exceptions a run are written, as a handled one could repeat.
+//
+// A first-chance exception may still be handled; the one that ends the game reaches the last-chance
+// filter, which World_Construct sets (SetUnhandledExceptionFilter through the exe's import, replaced here
+// with ours: the engine's filter is called in turn, as before). That filter writes CRASH_LINE first, so the
+// next start knows the run crashed (locofix.cpp keeps its log as LocoFix-crash.log; report.cpp offers a
+// problem report once).
 #include "patch.h"
 
 #include <cstdio>
 
+// the line of an exception nothing handled: the game ends (locofix.cpp looks for it at the next start)
+extern const char CRASH_LINE[] = "crash: the exception was not handled - the game ends";
+
 namespace {
 
+constexpr uintptr_t IAT_SetUnhandledExceptionFilter = 0x475114;
 constexpr int MAX_REPORTS = 4;
 constexpr int STACK_WORDS = 24;
 LONG g_reports = 0;
@@ -102,7 +112,39 @@ LONG CALLBACK log_exception(EXCEPTION_POINTERS* e) {
     return EXCEPTION_CONTINUE_SEARCH;
 }
 
+LPTOP_LEVEL_EXCEPTION_FILTER g_engine_filter = nullptr;   // the one the game set (World_Construct)
+using SetFilter_t = LPTOP_LEVEL_EXCEPTION_FILTER(WINAPI*)(LPTOP_LEVEL_EXCEPTION_FILTER);
+SetFilter_t g_set_filter = nullptr;
+
+LONG WINAPI last_chance(EXCEPTION_POINTERS* e) {
+    static LONG once = 0;
+    if (InterlockedExchange(&once, 1) == 0)
+        patch::log("%s (exception %08lX at %08X)", CRASH_LINE, static_cast<unsigned long>(e->ExceptionRecord->ExceptionCode),
+                   static_cast<unsigned>(reinterpret_cast<uintptr_t>(e->ExceptionRecord->ExceptionAddress)));
+    return g_engine_filter ? g_engine_filter(e) : EXCEPTION_CONTINUE_SEARCH;
+}
+
+LPTOP_LEVEL_EXCEPTION_FILTER WINAPI set_filter(LPTOP_LEVEL_EXCEPTION_FILTER filter) {
+    const LPTOP_LEVEL_EXCEPTION_FILTER previous = g_engine_filter;
+    g_engine_filter = filter;
+    g_set_filter(&last_chance);
+    return previous;
+}
+
 }  // namespace
+
+// The Steam exe's import of SetUnhandledExceptionFilter (after the exe is recognised).
+void install_crash_marker() {
+    void* current = *reinterpret_cast<void**>(IAT_SetUnhandledExceptionFilter);
+    if (!current) {
+        patch::log("skipped the crash marker @ %08X: no import", static_cast<unsigned>(IAT_SetUnhandledExceptionFilter));
+        return;
+    }
+    g_set_filter = reinterpret_cast<SetFilter_t>(current);
+    g_engine_filter = g_set_filter(&last_chance);   // from now on (a crash before the game sets its own too)
+    void* ours = reinterpret_cast<void*>(&set_filter);
+    patch::write(IAT_SetUnhandledExceptionFilter, &ours, sizeof ours);
+}
 
 void install_crash_log() {
     if (AddVectoredExceptionHandler(1, &log_exception)) patch::log("crash log: on");

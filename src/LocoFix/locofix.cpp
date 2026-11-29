@@ -64,6 +64,13 @@ void install_update_check();
 void install_dpi_awareness();
 void install_test_registry();
 void install_dpi_launcher();
+void install_report();
+void log_summary();
+void install_surface_log();
+void install_crash_marker();
+
+// crash_log.cpp's line for an exception nothing handled (the game ends)
+extern const char CRASH_LINE[];
 
 namespace {
 
@@ -72,8 +79,12 @@ namespace {
 // and writes next to the exe (Log_Construct), so the folder is made here when it is missing
 // (build.py makes it too). After a crash or a killed process the dated file stays behind, so
 // they pile up. We keep the newest few - they may be needed to look into a crash - and delete
-// the rest. LocoFix.log starts afresh every run.
+// the rest. LocoFix.log starts afresh every run; the previous run's is kept as LocoFix-previous.log (a
+// problem report made from the launcher - report.cpp - is usually about the run before), and when that run
+// crashed (crash_log.cpp's line for an exception nothing handled) also as LocoFix-crash.log, kept until
+// the next crash, and the launcher offers a report once.
 constexpr size_t KEPT_ORPHAN_LOGS = 3;
+bool g_crashed = false;   // the previous run ended with an exception nothing handled
 
 void clean_up_logs() {
     const std::string folder = patch::log_folder();
@@ -89,7 +100,16 @@ void clean_up_logs() {
     std::sort(orphans.begin(), orphans.end());   // the date in the name sorts oldest first
     for (size_t i = 0; i + KEPT_ORPHAN_LOGS < orphans.size(); ++i)
         DeleteFileA((folder + orphans[i]).c_str());
-    DeleteFileA((folder + "LocoFix.log").c_str());
+    const std::string log = folder + "LocoFix.log";
+    if (FILE* f = std::fopen(log.c_str(), "rb")) {
+        char buffer[8192];
+        std::string text;
+        for (size_t n; (n = std::fread(buffer, 1, sizeof buffer, f)) > 0;) text.append(buffer, n);
+        std::fclose(f);
+        g_crashed = text.find(CRASH_LINE) != std::string::npos;
+        if (g_crashed) CopyFileA(log.c_str(), (folder + "LocoFix-crash.log").c_str(), FALSE);
+    }
+    if (!MoveFileExA(log.c_str(), (folder + "LocoFix-previous.log").c_str(), MOVEFILE_REPLACE_EXISTING)) DeleteFileA(log.c_str());
 }
 
 }  // namespace
@@ -108,18 +128,38 @@ std::string log_folder() {
     return game_folder() + "logs\\";
 }
 
+// A line of LocoFix.log, the user's own folder written <user> (report.cpp).
 void log(const char* format, ...) {
-    FILE* f = std::fopen((log_folder() + "LocoFix.log").c_str(), "a");
-    if (!f) return;
+    char first[1024];
+    std::string text;
     va_list a;
     va_start(a, format);
-    std::vfprintf(f, format, a);
+    const int n = std::vsnprintf(first, sizeof first, format, a);
     va_end(a);
+    if (n < 0) return;
+    if (static_cast<size_t>(n) < sizeof first) {
+        text.assign(first, n);
+    } else {
+        text.resize(static_cast<size_t>(n) + 1);
+        va_start(a, format);
+        std::vsnprintf(&text[0], text.size(), format, a);
+        va_end(a);
+        text.resize(static_cast<size_t>(n));
+    }
+    text = mask_user(text);
+    FILE* f = std::fopen((log_folder() + "LocoFix.log").c_str(), "a");
+    if (!f) return;
+    std::fwrite(text.data(), 1, text.size(), f);
     std::fputc('\n', f);
     std::fclose(f);
 }
 
 }  // namespace patch
+
+// The previous run ended with an exception nothing handled (report.cpp offers a report once).
+bool crashed_last_run() {
+    return g_crashed;
+}
 
 BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID) {
     if (reason == DLL_PROCESS_ATTACH) {
@@ -128,6 +168,7 @@ BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID) {
         patch::log("LocoFix %s", LOCOFIX_VERSION);
         install_crash_log();   // first: an exception anywhere after this is in LocoFix.log (crash_log.cpp)
         install_test_registry();   // test mode: every setting read or written is the test key's, any exe (test_registry.cpp)
+        log_summary();   // what a problem report needs: the version, the copy, the system, the settings (report.cpp)
         // The patches fit one exe version only - we recognise it by the build date
         // in the PE header (2003-10-07, the Steam version; the same exe for all languages)
         // and its image size: the Italian CD's exe has the same date but is wrapped by a copy
@@ -141,6 +182,7 @@ BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID) {
                        static_cast<unsigned long>(nt->OptionalHeader.SizeOfImage));
             return TRUE;
         }
+        install_crash_marker();   // an exception nothing handles is said in LocoFix.log before the game ends (crash_log.cpp)
         install_dpi_awareness();   // first fix: everything after it reads the screen in real pixels (dpi_aware.cpp)
         install_language();
         install_editor_text();   // after install_language: its lookups go to the chosen pack
@@ -193,6 +235,8 @@ BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID) {
         install_options();   // after language and frame_limit: takes their CreateFileA and DialogBoxParamA
         install_restart();   // after options: takes its DialogBoxParamA entry
         install_update_check();   // after restart: takes its DialogBoxParamA entry
+        install_report();   // the launcher's Report a problem, the masked error.log header (report.cpp)
+        install_surface_log();   // surfaces the game cannot make or lock, in LocoFix.log (surface_log.cpp)
         install_dpi_launcher();   // after update_check: the start window opens unaware (dpi_aware.cpp)
     } else if (reason == DLL_PROCESS_DETACH) {
         frame_limit_exit();

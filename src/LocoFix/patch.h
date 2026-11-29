@@ -17,6 +17,10 @@ namespace patch {
 
 void log(const char* format, ...);
 
+// 	ext with the user's own folder written <user> (and the user's name, where it is a folder of a path):
+// every line of LocoFix.log goes through it, and every file of a problem report (report.cpp).
+std::string mask_user(const std::string& text);
+
 // Folder of the exe with a trailing backslash.
 std::string game_folder();
 
