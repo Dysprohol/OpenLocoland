@@ -336,7 +336,8 @@ const char* const ARMY_CHOICES[] = {"OURS", "ENEMY", "NEUTRAL", "PIRATES"};
 const char* const ARMY_CHOICE_KEYS[] = {"CtxOurs", "CtxEnemy", "CtxNeutral", "CtxPirates"};
 const uint32_t ARMY_GAMMA[4] = {0, 0xe83917, 0xf40059, 0x2e451f};
 const uint32_t FLAG_GAMMA[4] = {0x7e007e, 0x007e7e, 0x00007e, 0x686868};
-const uint32_t MENU_GAMMA[4] = {0x1FF351, 0xF4FA4E, 0x000000, 0xD40539};   // setarmygamma.lgc's menu_gamma
+// setarmygamma.lgc's menu_gamma, the build choice green as the normal look since OpenLocoland (its patch)
+const uint32_t MENU_GAMMA[4] = {0x1FF351, 0xF4FA4E, 0x000000, 0x1FF351};
 
 const int ARMY_GAMMA_VIDS[] = {5,  10, 15, 20, 21, 25, 26, 27, 28, 30, 31, 35, 40, 41, 42,  43,  45,  50, 55,
                                56, 60, 62, 63, 70, 71, 75, 76, 80, 81, 82, 83, 84, 85, 90, 91, 97, 110, 112, 115, 116, 117};

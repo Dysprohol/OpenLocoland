@@ -1,0 +1,7 @@
+--- maps/script/setarmygamma.lgc
++++ maps/script/setarmygamma.lgc
+@@ -12,3 +12,3 @@
+ //гамма менюшки (нормальная\очередь строящихся в депо\неактивная\выбор при строительстве в депо)
+-  int menu_gamma[4]={0x1FF351,0xF4FA4E,0x000000,0xD40539};
++  int menu_gamma[4]={0x1FF351,0xF4FA4E,0x000000,0x1FF351};   // OpenLocoland: the build choice (the factory's list) in the player's green, as the bar (the game's 0xD40539, red)
+ //20020607past  int menu_gamma[4]={0,0,0,0};

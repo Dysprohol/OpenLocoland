@@ -11,8 +11,8 @@
 //    74 and 79;
 //  - the buildings' flags (175, 770-774);
 //  - the state bar's icons (455): their look in the bar is a state - normal in the player's colour,
-//    the factory's queue yellow, the build choice (the factory's list of what it can build) red as
-//    in the game, so the bar and the list are both the player's red;
+//    the factory's queue yellow, the build choice (the factory's list of what it can build) in the
+//    player's colour as the bar (setarmygamma.lgc.patch makes it the bar's green in the game);
 //  - not the path dots (603, 604): their colour is the order - move green, attack red, couple yellow,
 //    ram dark - for either side.
 // The minimap's dots follow by themselves: LocoFix reads the sides from the colours the locomotive
@@ -42,5 +42,6 @@ SetPlayerSide(int side)
     SetVid(774,VID_GAMMA+i,flag_gamma[i]);
   }
   SetVid(455,VID_GAMMA+0,0xF31F51);    // normal: red (setarmygamma.lgc's green 0x1FF351, red and green swapped)
+  SetVid(455,VID_GAMMA+3,0xF31F51);    // the build choice (the factory's list): red as the bar
   return 1;
 }

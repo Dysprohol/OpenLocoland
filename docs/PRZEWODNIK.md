@@ -157,6 +157,9 @@ Misje grają się tak jak zawsze. Co się zmieniło:
   limit się zwolnił), zostawał szary, a jego kliknięcie i klawisz nic nie robiły, dopóki fabryki nie
   wybrało się na nowo; teraz rozjaśnia się, gdy tylko można go zbudować, a wagon dodany do listy pojawia
   się od razu.
+- **Lista fabryki w kolorze gracza.** Wagony, które fabryka może zbudować, były czerwonawe obok
+  zielonego paska stanu; teraz są zielone jak pasek (na własnej mapie, na której gracz ma kolor innej
+  strony, w tym kolorze).
 - **Środkowy przycisk myszy** przeciąga mapę, także w misjach.
 - **Przybliżanie i oddalanie kółkiem myszy.** W misji obrót kółka od siebie przybliża mapę (do trzech
   razy), obrót do siebie pokazuje jej więcej (aż mapa wypełni ekran - nic poza jej brzegami), po trochu z każdym

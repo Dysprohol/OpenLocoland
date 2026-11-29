@@ -157,6 +157,9 @@ The missions play as they always did. What changed:
 - **The factory panel stays up to date.** A car that became affordable while the panel was open (or
   whose limit freed up) stayed grey, and its click and key did nothing, until the factory was selected
   again; now it lights up as soon as it can be built, and a car added to the list appears at once.
+- **The factory's list in the player's colour.** The cars a factory can build were shown reddish beside
+  the green state bar; now they are green like the bar (on a custom map whose player has another side's
+  colour, in that colour).
 - **The middle mouse button** drags the map, in the missions too.
 - **Zoom with the mouse wheel.** In a mission, turning the wheel away from you brings the map closer
   (up to three times), turning it towards you shows more of it (until the map fills the screen - nothing beyond its edges), a

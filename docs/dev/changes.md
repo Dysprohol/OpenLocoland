@@ -883,6 +883,11 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       enemy's red and army 1 untinted swaps them, any other map keeps the engine's colours exactly. Maps that swap the
       colours by hand are covered too. Checked in the test rig: on the red copy of POLIGON the player's dots red, the
       selected train glowing red, the enemy's tower under the cursor glowing green; on the default one as before.
+  77. the factory's build list in the player's colour (`game/maps/script/setarmygamma.lgc.patch`): the icons of
+      what a factory can build had the look of the state bar's icons number 3, red (0xD40539), beside the bar's
+      green - in every mission. `menu_gamma[3]` is now the bar's own green (0x1FF351); the factory's queue and an
+      empty slot stay yellow, a car that cannot be built untinted. A side of another colour (75) lights the list
+      as its bar. Checked in the test rig: a campaign mission's factory panel green, the 20 missions pass.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
