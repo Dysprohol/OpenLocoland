@@ -11,6 +11,7 @@ the game from it and, with --run, starts the game.
     python tools\editions.py assemble <code> <folder>   the whole edition in a folder (links)
     python tools\editions.py check [--run] [<code> ...] build (and start) each edition
                                    [--captured <folder>] [--store <folder>]
+    python tools\editions.py compare <report.tsv>       a player's copy against every edition
 
 A code is <language>-<source>: en-steam, de-steam, hu-steam, pl-steam, pt-steam, ru-steam (the
 depots: `download_depot 352130 3521NN` in the Steam console puts depot 3521NN into
@@ -47,6 +48,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 import build  # noqa: E402
+import edition_id  # noqa: E402
 import patch_text  # noqa: E402
 
 MANIFESTS = os.path.join(HERE, "editions")
@@ -283,6 +285,57 @@ def diff(a, b):
     print(f"{shown} files differ between {a} and {b}")
 
 
+# the kinds of the game's files, for the compare command's list (by folder or extension)
+KINDS = [("exe", lambda p: p.endswith(".exe")), ("scripts", lambda p: p.endswith(".lgc")),
+         ("maps", lambda p: p.endswith(".map")), ("vid", lambda p: p.endswith(".vid")),
+         ("texts", lambda p: p.endswith((".txt", ".ini", ".lst"))), ("objects.res", lambda p: p == "objects.res"),
+         ("fonts", lambda p: p.startswith("fonts\\")), ("sounds", lambda p: p.startswith("wav\\")),
+         ("music", lambda p: p.startswith("music\\")), ("video", lambda p: p.startswith("video\\"))]
+
+
+def kind_of(path):
+    p = path.lower().replace("/", "\\")
+    return next((name for name, test in KINDS if test(p)), "other")
+
+
+def compare_report(path):
+    """A copy's edition-report.tsv (Setup writes it beside install.log for a copy no edition matches)
+    against every edition: the nearest, and which of its files differ, by kind."""
+    report = edition_id.read_manifest(path)
+    if not report or not report[1]:
+        sys.exit(f"{path}: not a report of a copy (path, size, SHA-256 a line)")
+    known = edition_id.manifests(MANIFESTS)
+    if not known:
+        sys.exit(f"No manifests in {MANIFESTS}")
+    files = report[1]
+    rows = edition_id.compare(files, known)
+    exact = [r[0] for r in rows if not (r[1] or r[2] or r[3])]
+    print(f"{path}: {len(files)} files")
+    if exact:
+        print(f"the same files as {', '.join(exact)}")
+        return 0
+    print("nearest editions (files that differ, only in the copy, only in the edition):")
+    for code, changed, only_copy, only_edition in rows[:3]:
+        print(f"  {code}: {len(changed)}, {len(only_copy)}, {len(only_edition)}")
+    code, changed, only_copy, only_edition = rows[0]
+    print(f"nearest: {code}")
+    targets = patch_targets()
+    for title, paths in (("differs", changed), ("only in the copy", only_copy), (f"missing (in {code})", only_edition)):
+        by_kind = {}
+        for p in paths:
+            by_kind.setdefault(kind_of(p), []).append(p)
+        for kind in sorted(by_kind):
+            print(f"  {title}, {kind}: {len(by_kind[kind])}")
+            for p in by_kind[kind][:30]:
+                mark = "  * our patch" if os.path.normcase(p) in targets else ""
+                print(f"    {p}{mark}")
+            if len(by_kind[kind]) > 30:
+                print(f"    ... and {len(by_kind[kind]) - 30} more")
+    unknown = edition_id.not_recognised(files, known)
+    print(f"{len(unknown)} file{'' if len(unknown) == 1 else 's'} of the copy no edition has with that content")
+    return 0
+
+
 def assemble(code, folder, store=STORE):
     """The whole edition in `folder`: hard links into the store (copies where links fail)."""
     m = read_manifest(code)
@@ -463,6 +516,8 @@ def main():
     s.add_argument("codes", nargs="*")
     s.add_argument("--run", action="store_true", help="start each built game (test_game.ps1)")
     s.add_argument("--captured", help="the language captures for build.py (default: build.py's)")
+    s = sub.add_parser("compare")
+    s.add_argument("report", help="a copy's logs\\edition-report.tsv")
     a = p.parse_args()
     if a.command in ("capture", "refresh"):
         capture(a.code, a.folder, a.store, report_changes=a.command == "refresh")
@@ -470,6 +525,8 @@ def main():
         list_editions()
     elif a.command == "diff":
         diff(a.a, a.b)
+    elif a.command == "compare":
+        return compare_report(a.report)
     elif a.command == "assemble":
         print(assemble(a.code, a.folder, a.store))
     else:

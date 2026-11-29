@@ -7,7 +7,8 @@ tools/release.py (PyInstaller, one file).
     Setup.exe --silent [--steam <folder>] [--target <folder>] [--cheats 0|1] [--unlock 0|1]
               [--game-lang <code>] [--no-shortcuts] [--lang <code>] [--no-clean]
         installs without the window: the log goes to logs\install.log in the install folder and
-        the exit code is 0 when it worked (scripted installs, tests)
+        the exit code is 0 when it worked (scripted installs, tests; the window writes the same file at
+        the end of an install, the user's folder written <user> - it goes into a problem report)
     Setup.exe --auto [--steam <folder>] [--target <folder>] [--no-shortcuts]
         the window, which installs at once with what it shows and closes at the end, its log
         in logs\install.log (tests of the window itself)
@@ -111,6 +112,7 @@ from tkinter.scrolledtext import ScrolledText  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import build  # noqa: E402
+import edition_id  # noqa: E402
 import languages  # noqa: E402
 
 BUNDLE = getattr(sys, "_MEIPASS", None)
@@ -151,7 +153,52 @@ EDITOR_MAP = r"maps\template\template.map"   # what the menu's "EDYTOR MAP" open
 # the editor shortcut: the game in editor mode on the template, which opens a new empty map
 # (LocoFix editor.cpp), without the intro and the menu (test_map.cpp)
 EDITOR_ARGUMENTS = "--editor --test-map " + EDITOR_MAP
-LOG = os.path.join(build.LOGS, "install.log")   # the log of --silent and --auto in the install folder
+LOG = os.path.join(build.LOGS, "install.log")   # the install's log in the install folder (every way Setup runs)
+
+
+def user_folders():
+    """The forms of the user's own folder a log may name (as typed, the long and the short 8.3 one)
+    and the user's name: what mask_user hides."""
+    import ctypes
+    folders, names = set(), set()
+    profile = os.environ.get("USERPROFILE", "")
+    if profile:
+        folders.add(os.path.normpath(profile))
+        try:
+            for call in (ctypes.windll.kernel32.GetLongPathNameW, ctypes.windll.kernel32.GetShortPathNameW):
+                buffer = ctypes.create_unicode_buffer(1024)
+                if call(profile, buffer, 1024):
+                    folders.add(os.path.normpath(buffer.value))
+        except (AttributeError, OSError):
+            pass
+        names.add(os.path.basename(os.path.normpath(profile)))
+    if os.environ.get("USERNAME"):
+        names.add(os.environ["USERNAME"])
+    return sorted(f for f in folders if len(f) > 3), sorted(n for n in names if n)
+
+
+def mask_user(text):
+    """`text` with the user's folder written as <user> and the user's name, where it is a folder of a
+    path, as <user> too: install.log goes into a problem report (LocoFix's report.cpp masks the same)."""
+    import re
+    folders, names = user_folders()
+    for folder in sorted(folders, key=len, reverse=True):
+        text = re.sub(re.escape(folder), lambda _: "<user>", text, flags=re.I)
+    for name in names:
+        text = re.sub(r"(?<=[\\/])" + re.escape(name) + r"(?=[\\/]|$)", "<user>", text, flags=re.I | re.M)
+    return text
+
+
+class MaskedLog:
+    """A log file whose lines have the user's folder masked (mask_user)."""
+    def __init__(self, f):
+        self.f = f
+
+    def write(self, text):
+        self.f.write(mask_user(text))
+
+    def flush(self):
+        self.f.flush()
 DEFAULT_GAME_LANGUAGE = "en"
 languages.CAPTURED = CAPTURED   # languages.available() and build() look there
 
@@ -1541,8 +1588,15 @@ def install(steam, target, choices, ver, progress=None, skip_verify=False, statu
     remove_shortcuts(manifest)
     shortcuts = make_shortcuts(target, choices, ver, editor=not as_is)
     test_stop("record")
+    edition = build.EDITION or {}
+    if edition.get("code"):   # a known copy: no report of an earlier, unknown one stays beside install.log
+        try:
+            os.remove(os.path.join(target, build.LOGS, edition_id.REPORT_FILE))
+        except OSError:
+            pass
     write_json_safely(os.path.join(target, MANIFEST),
-                      {"version": ver, "steam": steam, "captured": CAPTURED, "shortcuts": shortcuts, "files": files})
+                      {"version": ver, "steam": steam, "captured": CAPTURED, "shortcuts": shortcuts, "files": files,
+                       "edition": edition.get("line"), "edition_code": edition.get("code") or "unknown"})
     status["phase"] = "done"
     if choices.get("remember"):
         try:
@@ -1996,14 +2050,22 @@ class Installer:
         else:
             messagebox.showerror(APP, text)
 
+    def write_log(self, ok, text):
+        """The window's log into logs\\install.log of the install folder (the user's folder masked), at
+        the end of every install - it goes into the launcher's problem report."""
+        target = self.target.get().strip()
+        if os.path.isdir(target):
+            try:
+                os.makedirs(os.path.join(target, build.LOGS), exist_ok=True)
+                with open(os.path.join(target, LOG), "w", encoding="utf-8") as f:
+                    f.write(mask_user(self.log.get("1.0", "end") + ("OK" if ok else "FAILED: " + text) + "\n"))
+            except OSError:
+                pass
+
     def finish(self, ok, text):
         """--auto: the window's log into logs\\install.log of the install folder, then close."""
         self.result = ok
-        target = self.target.get().strip()
-        if os.path.isdir(target):
-            os.makedirs(os.path.join(target, build.LOGS), exist_ok=True)
-            with open(os.path.join(target, LOG), "w", encoding="utf-8") as f:
-                f.write(self.log.get("1.0", "end") + ("OK" if ok else "FAILED: " + text) + "\n")
+        self.write_log(ok, text)
         self.root.destroy()
 
     def install(self):
@@ -2107,12 +2169,14 @@ class Installer:
                         if self.auto:
                             self.finish(True, value)
                             return
+                        self.write_log(True, value)
                         messagebox.showinfo(APP, value)
                     else:
                         self.say(self.t("failed", error=value) + "\n")
                         if self.auto:
                             self.finish(False, value)
                             return
+                        self.write_log(False, value)
                         messagebox.showerror(APP, self.t("failed", error=value))
                     self.refresh()
         except queue.Empty:
@@ -2135,7 +2199,7 @@ def silent(a):
     status = {}
     # line by line, so a run that is killed leaves its log up to that point
     with open(os.path.join(target, LOG), "w", encoding="utf-8", buffering=1) as log:
-        sys.stdout = sys.stderr = log
+        sys.stdout = sys.stderr = MaskedLog(log)
         try:
             if a.game_lang and a.game_lang not in buildable:
                 sys.exit(f"Game language {a.game_lang} cannot be built (it can: {', '.join(buildable) or 'none'})")

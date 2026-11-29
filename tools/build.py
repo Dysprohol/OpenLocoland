@@ -80,6 +80,7 @@ REPO = getattr(sys, "_MEIPASS", None) or os.path.dirname(os.path.dirname(os.path
 
 sys.path.insert(0, os.path.join(REPO, "tools"))
 import build_locofix  # noqa: E402
+import edition_id  # noqa: E402
 import languages  # noqa: E402
 import map_tool  # noqa: E402
 import patch_data  # noqa: E402
@@ -679,6 +680,26 @@ def build_as_is(steam, target, done, previous=(), clean=True):
     return sorted(written_files(target))
 
 
+EDITION = None   # what identify_copy found of the copy the last build read (edition_id.identify)
+
+
+def identify_copy(steam, target, as_is=False):
+    """The edition of the copy (edition_id): said in the log as "Game: ...", with the files no
+    edition has; logs\\edition.txt of the target, and logs\\edition-report.tsv for an unknown copy."""
+    global EDITION
+    EDITION = edition_id.identify(steam)
+    if as_is:
+        EDITION["line"] += ", installed as it is (another exe: none of our changes)"
+    print(f"Game: {EDITION['line']}")
+    if not EDITION["code"]:
+        for p in EDITION["unrecognised"][:20]:
+            print(f"  not recognised: {p}")
+        if len(EDITION["unrecognised"]) > 20:
+            print(f"  ... and {len(EDITION['unrecognised']) - 20} more (logs\\{edition_id.REPORT_FILE})")
+    edition_id.record(EDITION, os.path.join(target, LOGS))
+    return EDITION
+
+
 def build(steam, target, locofix=None, captured=None, progress=None, version=None, skip_verify=False, dev=False,
           previous=(), clean=True, language=None):
     """Assembles the game from `steam` into `target`. `locofix` is a prebuilt LocoFix.dll
@@ -710,6 +731,7 @@ def build(steam, target, locofix=None, captured=None, progress=None, version=Non
             sys.exit(MODIFIED_STEAM.format(path=a.steam))
     if has_locoland and has_steam:
         sys.exit(MODIFIED_STEAM.format(path=a.steam) + " (both Steam.exe and Locoland.exe present)")
+    identify_copy(a.steam, a.target, as_is=foreign_exe(a.steam, version))
     if foreign_exe(a.steam, version):   # skip_verify (stopped above otherwise): nothing of ours fits
         return build_as_is(a.steam, a.target, done, previous, clean)
     modified = modified_steam_files(a.steam)
