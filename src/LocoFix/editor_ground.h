@@ -150,6 +150,10 @@ bool ground_land_window(float x, float y, float reach, int level, int tolerance,
 // with a texture (-1: none); `restore` puts the original heights and colours back - with `land`, the
 // land it describes where the original is under the liquid.
 void ground_lower(float x, float y, float radius, int bed, int texture, bool restore, const LandBack* land = nullptr);
+// The GRID cell cx, cy given back as land at `level` by the Water tool during a stroke (where the original
+// is under a liquid): the picture and the ground's own colours there are flat ground lit as such, and the
+// relief lights it from there (the picture's light cell is part of the stroke's step).
+void ground_shade_follow(int cx, int cy, int level);
 std::shared_ptr<PaintPatch> ground_stroke_end();
 // The last ground_stroke_end had no memory for the patch (it said so in the status line): the caller
 // keeps no step of the history for the stroke. Asked once (the answer is taken).

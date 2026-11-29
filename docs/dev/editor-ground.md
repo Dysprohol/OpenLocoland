@@ -1182,7 +1182,20 @@ undone and redone, saved and loaded again (the land kept), erased again there an
 gone under the second stroke), played with Run the level; the GRID's ground against the picture there
 (the test step Y) as far off as after the same stroke before saving (1370 and 1797 of 16384 pixels more
 than 1.5 levels off); mission 15's river (light water at 21: land at 82, coloured from the forest beside
-it) and mission 12's lava pit (lava at 14: land at 61 of the ash around) - nothing with the build before. **Region**: drag its rectangle; it is picked at its dashed frame (inside it the
+it) and mission 12's lava pit (lava at 14: land at 61 of the ash around) - nothing with the build before. The land given back is also the ground's own
+colour there (the land of "The relief": at the point its new height shows and at the pixel's own row,
+since on a loaded map the land's rows under the water are the picture's, which the Water tool never
+moved when it lowered the GRID - laid for the lowered GRID they are off by the lake's depth -; and the
+picture's light and the light the land carries take the land's level on its cells), so a Ground height
+stroke over it later draws it and not the bed (drawn from the bed, a hill raised on dried lava of a
+loaded map showed a band of lava's colour, and lit for the old lake's shore a lighter stepped band). As the colour now comes
+back whole wherever the brush reaches (above), the thin rim of bed colour along the brush's soft edge
+is gone: checked in the test rig with the same strokes on the build with both changes - the sandbox's
+water and lava strokes erased after saving and loading, and mission 15's river, dried without the dark
+rim the stroke left before (the same cells, tiles and depth numbers as above); lava painted on the
+sandbox, saved, loaded, taken away and a hill raised there - plain grass and the hill's own light, where
+the build with this change alone left the orange ring; a faint dash of the loaded lake's shore can stay
+where no square had the liquid's tiles. **Region**: drag its rectangle; it is picked at its dashed frame (inside it the
 objects under it are), its panel sets the size, the explosions (as they are, on water, on lava), the
 fog (none or the missions' mist, dust, haze, glow, set around its level), over the region or the
 whole view, steady, rising once at the start or pulsing ("A fog that rises or pulses") - all of it kept in the history (`Region_InitFog` for the fog, the VID pairs set

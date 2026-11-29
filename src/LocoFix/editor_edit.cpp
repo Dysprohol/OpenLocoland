@@ -6225,7 +6225,10 @@ void ground_dab(float sx, float sy, bool first) {
             else want = static_cast<short>((std::min)(static_cast<int>(now), d < 0.55f ? g_gstroke.bed : rail::ramp(original, g_gstroke.bed)));
             if (want == now) continue;
             g_grid_original.emplace(c, now);
-            if (land) g_grid_original[c] = want;   // the land given back is the ground the next water slopes from
+            if (land) {
+                g_grid_original[c] = want;   // the land given back is the ground the next water slopes from
+                ground_shade_follow(cx, cy, want);   // and its picture is flat ground there, lit as such
+            }
             g_gstroke.grid_before.emplace(c, now);
             set_ground_cell(cx, cy, want);
         }

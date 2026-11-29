@@ -117,6 +117,9 @@ bool g_stroke = false;
 // (12). Empty when there was no memory for it: the relief draws from the picture as before.
 std::vector<uint16_t> g_land;
 std::vector<short> g_land_grid;
+// the GRID whose light the land's colours carry: g_land_grid's, but the level of the Water tool's land
+// given back where it was laid (flat ground of a flat window, ground_shade_follow)
+std::vector<short> g_land_light;
 int g_land_gw = 0, g_land_gh = 0;
 // The GRID whose light the picture shows (a level a cell): the land's GRID at first, then what the
 // relief drew. The Water tool lowers the GRID without lighting the picture (as the authors' water), and
@@ -728,10 +731,11 @@ template <typename V> void release(V& v) { V().swap(v); }   // clear() keeps the
 
 bool land_on(int gw, int gh) {
     return !g_land.empty() && g_land.size() == g_pixels.size() && gw == g_land_gw && gh == g_land_gh &&
-           g_shade.size() == g_land_grid.size();
+           g_shade.size() == g_land_grid.size() && g_land_light.size() == g_land_grid.size();
 }
 bool land_on() { return land_on(g_land_gw, g_land_gh); }
 Grid land_grid() { return Grid{g_land_grid.data(), g_land_gw, g_land_gh}; }
+Grid land_light() { return Grid{g_land_light.data(), g_land_gw, g_land_gh}; }
 
 // The land's pixel of the ground point (x, y) - the column px -, or -1 off the picture.
 long long land_index(int px, float x, float y) {
@@ -801,7 +805,36 @@ uint16_t land_at_original(int px, int py, size_t i) {
     return j < 0 ? g_original_pixels[i] : g_land[static_cast<size_t>(j)];
 }
 
+// The original at pixel i (px, py) made anew (the Water tool's land given back where the original was
+// under a liquid): the ground's own colour of the point it shows at that height becomes it, and so does
+// the land's pixel i. On a map loaded with water the land's rows under the water are the picture's,
+// which the Water tool never moved when it lowered the GRID: laid for the lowered GRID they are off by
+// the lake's depth, and the rows the new land's points do not reach kept the bed - a Ground height
+// stroke there drew it (a band of lava's colour up a hill raised on dried lava).
+void land_take_original(int px, int py, size_t i) {
+    if (!g_stroke || !land_on()) return;
+    const long long at = land_index(px, px + g_left + 0.5f, py + g_top + (g_original_heights[i] - 1026) / 8.0f);
+    try {
+        land_keep(i);
+        if (at >= 0) land_keep(static_cast<size_t>(at));
+    } catch (const std::bad_alloc&) {
+        release(g_land);
+        release(g_land_tiles);
+        release(g_land_before);
+        patch::log("ground: not enough memory to keep the ground's own colours any more - the relief draws from the picture");
+        return;
+    }
+    g_land[i] = g_original_pixels[i];
+    if (at >= 0) g_land[static_cast<size_t>(at)] = g_original_pixels[i];
+}
+
 }  // namespace
+
+void ground_shade_follow(int cx, int cy, int level) {
+    if (!g_stroke || !land_on() || cx < 0 || cy < 0 || cx >= g_land_gw || cy >= g_land_gh) return;
+    g_shade[static_cast<size_t>(cy) * g_land_gw + cx] = static_cast<short>(level);
+    g_land_light[static_cast<size_t>(cy) * g_land_gw + cx] = static_cast<short>(level);
+}
 
 // The picture and everything kept of it: 13 bytes a pixel (the picture, its heights, their originals,
 // the texture of each pixel, and the stroke's copy of them, reserved here so that a stroke never asks
@@ -847,6 +880,7 @@ bool ground_prepare(const std::string& map, float x, float y, void* vid, const s
             g_land = g_pixels;
             g_land_grid.assign(grid, grid + static_cast<size_t>(gw) * gh);
             g_shade = g_land_grid;
+            g_land_light = g_land_grid;
             g_shade_start.reserve(g_shade.size());
             g_land_kept.assign(static_cast<size_t>((g_w + LAND_TILE - 1) / LAND_TILE) * ((g_h + LAND_TILE - 1) / LAND_TILE), 0);
             g_land_gw = gw;
@@ -854,6 +888,7 @@ bool ground_prepare(const std::string& map, float x, float y, void* vid, const s
         } catch (const std::bad_alloc&) {
             release(g_land);
             release(g_land_grid);
+            release(g_land_light);
             release(g_land_kept);
             release(g_shade);
             release(g_shade_start);
@@ -906,6 +941,7 @@ void ground_reset() {
     release(g_stroke_textures);
     release(g_land);
     release(g_land_grid);
+    release(g_land_light);
     release(g_land_kept);
     release(g_shade);
     release(g_shade_start);
@@ -1015,7 +1051,7 @@ void ground_paint(float x, float y, float radius, int texture, bool restore, flo
         // screen row plus its height texel's level): painted flat, a hill or a slope lost its shading;
         // the land gets it lit for the GRID the land is kept for
         const float gx = px + g_left + 0.5f, gy = py + g_top + (g_heights[i] - 1026) / 8.0f;
-        if (land) land_paint(px, py, i, restore || !grid ? c : lit(c, land_grid().light(gx, gy)), a);
+        if (land) land_paint(px, py, i, restore || !grid ? c : lit(c, land_light().light(gx, gy)), a);
         if (!restore && grid) c = lit(c, ground.light(gx, gy));
         g_pixels[i] = blend(g_pixels[i], c, a);
         if (restore) g_heights[i] = static_cast<uint16_t>(g_heights[i] + (g_original_heights[i] - g_heights[i]) * a);
@@ -1278,6 +1314,7 @@ void ground_lower(float x, float y, float radius, int bed, int texture, bool res
         // (as the GRID's cells are), the land stays what a later dab or stroke, Paint's Shift and Run the
         // level give back, and a pixel the session painted keeps its own original
         const uint16_t original = g_original_heights[i];
+        bool made = false;   // the original made anew here
         if (restore && land && land->top >= 0 && original < picture_height(land->level)) {
             const int over = land->water(px + g_left + 0.5f, py + g_top + 0.5f);
             const bool started = g_stroke_heights.size() == g_heights.size();   // as the stroke found it
@@ -1287,6 +1324,8 @@ void ground_lower(float x, float y, float radius, int bed, int texture, bool res
                 g_original_heights[i] = (std::max)(picture_height(land->level), g_heights[i]);
                 if (land->wx >= 0) g_original_pixels[i] = land_texel(*land, px, py);
                 else g_original_pixels[i] = started ? g_stroke_pixels[i] : g_pixels[i];   // no dry window: the colours stay
+                land_take_original(px, py, i);   // and the ground's own colour there (the relief draws from it)
+                made = true;
             }
         }
         if (restore) {
@@ -1294,7 +1333,7 @@ void ground_lower(float x, float y, float radius, int bed, int texture, bool res
             // reaches (blended by its edge, the bed painted along the edge of a drag stayed as an orange
             // ring once lava was taken away - issue #20, 12), its height by the brush's edge as before
             g_heights[i] = static_cast<uint16_t>(g_heights[i] + (g_original_heights[i] - g_heights[i]) * w);
-            g_pixels[i] = land_at_original(px, py, i);
+            g_pixels[i] = made ? g_original_pixels[i] : land_at_original(px, py, i);
             if (w >= 0.5f) g_textures_of[i] = NO_TEXTURE;
             return;
         }
@@ -1311,7 +1350,7 @@ void ground_relief(const short* from, const short* to, int gw, int gh, int cx0, 
     const double began = ground_clock();
     const Grid f{from, gw, gh}, t{to, gw, gh};
     const bool land = land_on(gw, gh) && g_shade_start.size() == g_shade.size();
-    const Grid b = land ? land_grid() : f;   // the GRID the land is kept for
+    const Grid b = land ? land_light() : f;   // the GRID whose light the land carries
     // the GRID the picture shows lit after this stroke (g_shade): a cell the stroke moved by d keeps
     // the part of the difference the picture was not lit for (o, the lake's lowering under ground
     // raised in it) that the move does not take up - brought back over all of it, the cell is lit as
