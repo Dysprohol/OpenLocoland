@@ -22,11 +22,11 @@
 //   make or lock are in surface_log.cpp.
 // - The launcher gets "Report a problem" at the left of OK and Cancel: it writes a zip to the desktop
 //   (OpenLocoland-report-<date>.zip: LocoFix.log, the previous run's LocoFix-previous.log, a crash's
-//   LocoFix-crash.log, error.log and a crashed run's dated error log, Setup's install.log, edition.txt,
+//   LocoFix-crash.log, error.log and the dated error logs newer than it (this run's, a crashed run's), Setup's install.log, edition.txt,
 //   edition-report.tsv and summary.txt - the summary as it is now; every text with the user's folder
-//   masked; no game file, no save, no map), opens its folder with the zip selected and asks whether to
-//   open GitHub's page for a new issue, its text filled with the version, the edition, Windows' build
-//   and the card - no name, no path. Nothing is sent by itself: the player attaches the zip.
+//   masked; no game file, no save, no map), asks whether to open GitHub's page for a new issue and then opens
+//   the zip's folder with the zip selected (an Explorer window opened first hid the question); the page's text is filled
+//   with the version, the edition, Windows' build and the card - no name, no path. Nothing is sent by itself: the player attaches the zip.
 // - After a crash (the previous run's LocoFix.log has crash_log.cpp's "not handled - the game ends"
 //   line: locofix.cpp keeps that log as LocoFix-crash.log) the launcher of the next start offers the
 //   same once.
@@ -562,28 +562,28 @@ std::string make_zip(const std::vector<std::pair<std::string, std::string>>& fil
     return zip;
 }
 
-// The newest dated error log the game left (a crashed or killed run), when it is newer than error.log.
-std::string crashed_error_log() {
+// The dated error logs newer than error.log, newest first, at most three: this run's (the game renames it to
+// error.log only when it ends) and those of runs that crashed or were killed.
+std::vector<std::string> dated_error_logs() {
     const std::string folder = patch::log_folder();
+    WIN32_FILE_ATTRIBUTE_DATA error = {};
+    const bool has_error = GetFileAttributesExA((folder + "error.log").c_str(), GetFileExInfoStandard, &error) != 0;
+    std::vector<std::pair<std::string, FILETIME>> found_logs;
     WIN32_FIND_DATAA found;
     HANDLE h = FindFirstFileA((folder + "error????-??-?? ??h??m??.log").c_str(), &found);
-    if (h == INVALID_HANDLE_VALUE) return {};
-    std::string newest;
-    FILETIME newest_time = {};
-    do {
-        if (CompareFileTime(&found.ftLastWriteTime, &newest_time) > 0) {
-            newest = found.cFileName;
-            newest_time = found.ftLastWriteTime;
-        }
-    } while (FindNextFileA(h, &found));
-    FindClose(h);
-    WIN32_FILE_ATTRIBUTE_DATA error = {};
-    if (GetFileAttributesExA((folder + "error.log").c_str(), GetFileExInfoStandard, &error) &&
-        CompareFileTime(&error.ftLastWriteTime, &newest_time) >= 0)
-        return {};
-    return newest;
+    if (h != INVALID_HANDLE_VALUE) {
+        do
+            if (!has_error || CompareFileTime(&found.ftLastWriteTime, &error.ftLastWriteTime) > 0)
+                found_logs.emplace_back(found.cFileName, found.ftLastWriteTime);
+        while (FindNextFileA(h, &found));
+        FindClose(h);
+    }
+    std::sort(found_logs.begin(), found_logs.end(),
+              [](const auto& a, const auto& b) { return CompareFileTime(&a.second, &b.second) > 0; });
+    std::vector<std::string> out;
+    for (size_t i = 0; i < found_logs.size() && i < 3; ++i) out.push_back(found_logs[i].first);
+    return out;
 }
-
 std::string url_encode(const std::string& utf8) {
     std::string out;
     for (unsigned char c : utf8) {
@@ -642,7 +642,7 @@ void show_in_folder(const std::wstring& file) {
     patch::log("report: the folder %s", shown ? "opened with the zip selected" : "could not be opened");
 }
 
-// The report: the zip on the desktop, its folder opened, the question about GitHub's page.
+// The report: the zip on the desktop, the question about GitHub's page, the zip's folder opened.
 void make_report(HWND dialog) {
     const std::string logs = patch::log_folder();
     std::vector<std::pair<std::string, std::string>> files;
@@ -650,13 +650,13 @@ void make_report(HWND dialog) {
     std::string summary = "OpenLocoland problem report - nothing personal: the user's folder is written <user>\r\n";
     for (const std::string& line : summary_lines(true)) summary += line + "\r\n";
     const std::string previous = read_file(logs + "LocoFix-previous.log");
-    const size_t drawn = previous.find("graphics: drawn through");
-    if (drawn != std::string::npos)
-        summary += "previous run: " + previous.substr(drawn, previous.find_first_of("\r\n", drawn) - drawn) + "\r\n";
+    const size_t drawn = previous.find("\ngraphics: drawn through ");   // options.cpp's line, not the summary's mention
+    summary += drawn != std::string::npos
+                   ? "previous run: " + previous.substr(drawn + 1, previous.find_first_of("\r\n", drawn + 1) - drawn - 1) + "\r\n"
+                   : std::string("previous run: no level loaded (which Direct3D drew is not known)\r\n");
     files.emplace_back("summary.txt", patch::mask_user(summary));
     std::vector<std::string> names = {"LocoFix.log", "LocoFix-previous.log", "LocoFix-crash.log", "error.log"};
-    const std::string dated = crashed_error_log();
-    if (!dated.empty()) names.push_back(dated);
+    for (const std::string& dated : dated_error_logs()) names.push_back(dated);
     for (const char* n : {"install.log", "edition.txt", "edition-report.tsv"}) names.push_back(n);
     for (const std::string& name : names) {
         if (GetFileAttributesA((logs + name).c_str()) == INVALID_FILE_ATTRIBUTES) continue;
@@ -692,14 +692,17 @@ void make_report(HWND dialog) {
         return;
     }
     patch::log("report: %ls written, %u bytes: %s", path.c_str(), static_cast<unsigned>(zip.size()), list.c_str());
-    show_in_folder(path);
+    // the question first, then the folder: an Explorer window opened before it covered the question
     std::wstring question = text_of(
         "report_question",
         L"The report is on your desktop: %1\n\nOpen GitHub's page for a new problem report in your browser? You attach the zip "
         L"there yourself - nothing is sent by itself.");
     const size_t mark = question.find(L"%1");
     if (mark != std::wstring::npos) question.replace(mark, 2, std::wstring(zip_name.begin(), zip_name.end()));
-    if (MessageBoxW(dialog, question.c_str(), L"OpenLocoland", MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2 | MB_SETFOREGROUND) != IDYES) {
+    const bool open = MessageBoxW(dialog, question.c_str(), L"OpenLocoland",
+                                  MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2 | MB_SETFOREGROUND) == IDYES;
+    show_in_folder(path);
+    if (!open) {
         patch::log("report: GitHub's page not opened (the player's answer)");
         return;
     }

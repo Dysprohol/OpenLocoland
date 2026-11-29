@@ -7,7 +7,9 @@
 // makes has Lock, answered through ours: the call goes on to dgVoodoo as before, and a failure is written
 // with the surface's size, kind (texture, video or system memory, managed, z-buffer...), pixel format and
 // the error by its name and code. The slots are replaced in the objects' tables of functions, which
-// dgVoodoo shares between its objects of a kind, so LocoFix's own surfaces are covered too. At most
+// dgVoodoo shares between its objects of a kind, so LocoFix's own surfaces are covered too. Ours goes in
+// at the first surface made; lost_surfaces.cpp's guard of the same Lock slot comes later, over ours, so a
+// failed Lock is written here as dgVoodoo answered it before the guard gives the game a stand-in. At most
 // MAX_LINES lines a run, then one line that more were left out; DDERR_WASSTILLDRAWING (a Lock that would
 // wait, asked not to) is no failure.
 //
