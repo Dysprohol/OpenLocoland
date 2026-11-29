@@ -224,12 +224,14 @@ uint32_t option(int offset) {
 // green's and the red's are the game's CNST 20 and 21. The yellow side's is gold (red brightened by about
 // 0x7a, green by 0x42, blue darkened by 0x1e): the game's own yellow glow, CNST 22 (0xDDDD00, red and green
 // by 0x44: a pale yellow), lights a neutral object under the cursor, and the selected train must not look
-// like that. The black side's is a light grey (red and green brightened by about 0x30, blue by 0x60 - the
-// untinted pictures are about 108,113,60 where the army colours go, so this makes them a grey of about 156;
-// brighter came out white, the maintainer wanted it greyer): a
-// dark shift on a selected train would hide it rather than light it, so its glow is light, as the other
-// sides' are, and grey as no other side's.
-constexpr uint32_t YELLOW_GLOW = 0xC2DE0F, BLACK_GLOW = 0xE7E9CF;
+// like that. The black side's is a neutral light grey: a dark shift on a selected train would hide it rather
+// than light it, so its glow is light, as the other sides' are, and grey as no other side's. A gamma shift adds
+// the same to every pixel of a picture whose untinted colours vary (about 112,114,55 on average where the army
+// colours go: dark parts bluish, bright parts yellowish after it), so the value was measured in the test rig by the
+// median cast of the lit pixels: red and green brightened by about 0x38 and 0x34, blue by 0x5a gives a locomotive
+// no colour cast (red - green about +7, blue against them -5) at a median brightness of 134. Near the main line's
+// entry the red signal's light lies over the train and tints any glow there pink.
+constexpr uint32_t YELLOW_GLOW = 0xC2DE0F, BLACK_GLOW = 0xE3E5D2;
 uint32_t glow(int colour) {
     switch (colour) {
     case 1: return option(OPT_ENEMY_HIGHLIGHT);
@@ -244,11 +246,13 @@ uint32_t __cdecl enemy_highlight() { return glow(army_shows(1)); }
 // The glow of the player's own object under the cursor (the maintainer's decision, 2026-11-29): the engine
 // gives every object under the cursor that is not the enemy's CNST 22, the game's pale yellow - the player's
 // own as the neutrals'. Now an own object (army 0) glows in a lighter shade of the player's colour than the
-// selected train, so the two stay apart, on every side, the game's green too: a pale mint green, a salmon
-// pink, a light apricot (an orange pale, not the neutrals' lemon-pale yellow, which stays: a cream gold
-// looked the same as it) and a mid grey (about 132, darker than the black side's selected grey: on that side the
-// maintainer wanted the selected brighter than the hover, both greyer than white). The neutrals, the pirates and anything else keep CNST 22.
-constexpr uint32_t OWN_HOVER[4] = {0xE7C7E7, 0x9FE7CF, 0xAFCFD2, 0xF3F5DB};
+// selected train, so the two stay apart, on every side, the game's green too. Measured in the test rig on a
+// rocket tower (untinted about 123,136,78; the neutrals' pale yellow CNST 22 about 184,163,63): a pale green
+// (about 183,199,116), a pink with green held back so the tower's yellow parts do not show through (238,131,180),
+// a light amber - warmer and brighter than the neutrals' lemon (0xAAD205: about 227,196,79) -, and on the black side a
+// neutral mid grey darker than the selected train's (red and green brightened by about 8 and 4, blue by 0x3e:
+// on a rocket tower a median brightness of about 120 against the selected locomotive's 134). The neutrals, the pirates and anything else keep CNST 22.
+constexpr uint32_t OWN_HOVER[4] = {0xE7C7E7, 0x9F05B6, 0xAAD205, 0xFBFDE0};
 uint32_t __cdecl other_highlight(const uint8_t* object) {
     const int army = object ? static_cast<int>((at<uint32_t>(const_cast<uint8_t*>(object), 0x28) >> 10) & 3) : -1;
     return army == 0 ? OWN_HOVER[army_shows(0) & 3] : option(OPT_OTHER_HIGHLIGHT);
