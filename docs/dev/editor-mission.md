@@ -233,6 +233,41 @@ tiles cover once risen), a red mark on every rail and every unit or building wit
 drowning's own test, the object's z), and a green one with its name at the enemy's refuge; F again, a level
 loaded or a new map turns it off. Only the overlay - nothing of it is in play.
 
+**The track under the water** (2026-11-29, the maintainer's request: the AI must know which rails are flooded).
+Without it the enemy's trains waited and fled while the water rose and, once it stood for good, were sent as on
+a dry map - orders, patrols, raids, the factory's new trains and the engine's own route search all went over
+rails under the water, and the trains drowned there. The engine has one way to keep a side's trains off a piece of
+track: the rail point's `semaphore` (engine.md "The rail network"). A value 4 + army on both ends of a link closes
+it to that army's route search (`RailDot_CanPass`: no route over it; a goal beyond it gives the reachable point
+nearest to it, as any unreachable goal does), and a train of that army stops before a point with the value
+(`Train_Update`); the player's trains and the other armies' are not touched. The scripts set it with
+`SetSemaphore(x, y, value, army)` (0x434840): the AI's scripts hold trains with it, a mine marks its point for its
+own side (`ai_default_event.lgc`), and `l15.lgc` has, commented out, five `SetSemaphore(x, y, 5, 0)` calls for the
+enemy's track at the flood's start and `(x, y, 0, 0)` at its end - the authors' own plan for this. So the editor
+closes the flooded track the same way: at a save it lists the links of the network whose higher point stands at
+least `FLOOD_SHUT` (10) levels under the end level (`map_flood_gates`; a car stands at its rail's points, so a
+point's z is the level its train drowns at), each with a screen point where `SetSemaphore`'s own lookup - the
+point with links nearest by screen position, then its linked point nearest by map position - finds exactly the
+link's two points (tried along the link from its middle, each answer unique, so the network's order does not
+matter; a link with no such place is left out and counted in `LocoFix.log`: 3 of 205 on the test map). The
+settings' block gets `FLOOD_SHUT`, `FLOOD_ARMY` 1 (the AI of `TrainsTact`), `FLOOD_GATES` and the arrays
+`flood_gate_x/y/z/shut[]`, z the level the water closes it at. The loop, after each change of the water's level,
+closes the links the water stands `FLOOD_SHUT` over (`SetSemaphore(x, y, FLOOD_ARMY + 4, 0)`) and opens the
+ones it has fallen under again (`(x, y, 0, 0)`), then sets the ones still closed once more (an opened link may
+share a point with a closed one); `flood_shut` counts them. The 10 levels let a train caught by the water drive
+out of it: it flees at once (`trainstact.lgc`), and its own points and those uphill stay open until the water
+stands 10 over them - by then it takes 1 + 10 / 3 damage a second. What follows from the engine's rules alone:
+a target, a patrol's end or a post under the water is replaced by the nearest point it can reach, so a patrol runs
+on its dry part only; a train of the factory whose way out lies under the water stays at the factory; when the
+water falls (FALLS AND COMES AGAIN) the links open as it goes down. Only army 1: one semaphore value per point
+closes one army, and the AI of `TrainsTact` is army 1; the neutrals' and the pirates' trains of the arrivals'
+orders and the player's own are not closed - the maintainer's decision for the player (he may drive into the water;
+his choice). An army-1 mine standing on a link that is opened again loses its mark (its own side may drive onto
+it); a point shared with a real use of the semaphore by a map's own script is overwritten the same. Mission 15 is
+left as it is: there the AI makes no move while the water is 5 or more over its start (`FLOOD_Z1`), and its water
+always falls back to the start, so its trains never get orders onto flooded track - not the same fault. The
+preview's message counts the links the end level closes.
+
 Checked in the test rig (a9e90c1 against this build, Polish) on a map made of l15's terrain and its 1046 rails
 without its water, a locomotive and a car of the player on a valley rail at 37, a locomotive on a rail at 143 and
 an enemy light gun train at the start (`start:` line) in the valley: the settings from a test file - OK laid 456
@@ -248,8 +283,21 @@ screenshots show the valley a lake at the end. The same on a map whose script ha
 older editor map: the block written after `TrainsTact();`, once over two saves). On a9e90c1 the same settings file
 is taken without the water (no FLOOD lines) and the valley stays dry, the trains fight in it. Mission 15 played
 past its first flood on both builds, the same rise and fall in the screenshots; the dialog seen in Polish and
-English; the 20 missions pass. Not checked: a patrolling enemy train (the patrol's stop at `FLOOD_WARNING`),
-FALLS AND COMES AGAIN and the other liquids in play, a map without rails (the refuge 0, 0).
+English; the 20 missions pass. The second round (the track under the water; the build before it, e3cb5e4, against
+this one), the same map with a player's locomotive far off on the hill and an enemy light gun train patrolling from the
+hill (153) down into the valley (65): 202 links listed, 3 left out; the patrol stopped and went to its first point once
+the water was 30 over its start (`FLOOD_WARNING` 29, at 35 s), and after the water stood at 94 the old build sent it
+back down its patrol - into the water at 70 s, gone at 75 s - while this one ran it between the hill and the shore
+(never under 92) for the two minutes to the end, the closed links 0, 102, 202 as the water rose. FALLS AND COMES
+AGAIN (10 s, 25 s up, 25 s down): three rises and falls in 180 s, the links closed 0 -> 102 -> 202 -> 102 -> 0 each
+time, the patrol back in the valley at 65 whenever the water was down and up out of it as it rose. Each other
+liquid - dark water, swamp, swamp 2, lava - from 21 to 94 in play: the sheet laid and risen (the screenshots), the
+valley's locomotive drowned by the same rule, the links closed the same; in lava the two enemy infantry robots in the
+valley died as lava kills them (`lava_robots.cpp`: "in the lava at 63 ... it dies") - the lava's rule and the flood's
+drowning both, as on any lava. A map of l15's terrain with no rail at all: saved with `FLOOD_GATES 0`, the refuge
+0, 0, played with the water rising and no error lines but the engine's usual ones of every editor run. The dialog in
+German, Czech, Hungarian and Russian (the new rows in English, nothing cut or overlapping) and help page 35 in all six
+packs (the English page in the four, whole). The 20 missions were left to the combined build's run.
 
 **A building's line** (2026-11-17, the maintainer's request and decision; `editor_edit.cpp`
 `line_buildings`, `LineDrag`, `set_line_building`). A factory's exit line is two points, and the engine

@@ -850,7 +850,8 @@ Menu → **MISSION SETTINGS** (or the gear in the strip):
   with **Then falls and comes again**, goes back down as slowly and comes again, as in mission 15;
   **Rain with it** brings the mission's rain from 10 s before it rises until the top, and a **warning**
   text comes as a message 10 s before. Units and trains under the water drown as in the mission, and the
-  enemy's trains run from it to track it does not reach. OK lays the liquid's sheet over the whole map at
+  enemy's trains run from it to track it does not reach and keep off the track under it (yours may still
+  drive in). OK lays the liquid's sheet over the whole map at
   the start level, so it can rise everywhere. In the editor **F** shows what the end level floods: blue the
   ground it covers, red marks on the rails and units under it, green where the enemy's trains will go;
 - **Objectives**, the **win** and **loss** texts and the **briefing** (a line `---` starts the next

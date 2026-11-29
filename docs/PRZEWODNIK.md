@@ -844,7 +844,8 @@ Menu → **USTAWIENIA MISJI** (albo zębatka na listwie):
   wyższego: zaczyna **po** tylu sekundach i rośnie **przez** tyle, potem zostaje - albo, z **Potem opada i
   wraca**, opada równie wolno i wraca, jak w misji 15; **Z deszczem** sprowadza deszcz misji od 10 s przed
   przypływem do szczytu, a tekst **ostrzeżenia** przychodzi jako wiadomość 10 s wcześniej. Jednostki i
-  pociągi pod wodą toną jak w misji, a pociągi wroga uciekają przed nią na tor, do którego nie dochodzi. OK
+  pociągi pod wodą toną jak w misji, a pociągi wroga uciekają przed nią na tor, do którego nie dochodzi,
+  i nie wjeżdżają na tory pod wodą (twoje mogą). OK
   kładzie taflę cieczy na całej mapie na poziomie początkowym, żeby mogła rosnąć wszędzie. W edytorze **F**
   pokazuje, co zaleje poziom końcowy: na niebiesko teren, czerwone znaki na szynach i jednostkach pod wodą,
   zielony tam, dokąd pojadą pociągi wroga;

@@ -935,10 +935,15 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       units under the water drown by the game's rule and the enemy's trains keep off fights and run from the water as
       `trainstact.lgc` makes them; OK lays the sheet over the whole map, and F in the held editor shows what the end
       level floods (the ground, the rails and units under it, the enemy's refuge). The map needs nothing new of the
-      game: OpenLocoland 0.2.13 plays it the same. Mission 15 is unchanged. Checked in the test rig on a map of l15's
+      game: OpenLocoland 0.2.13 plays it the same. The track under the water is closed to the AI's trains (army 1) the
+      engine's way - the rail points' semaphore 4 + army, set by the script's SetSemaphore as the water passes 10 levels
+      over a link, and taken off when it falls -, so no route, patrol or factory train is sent over flooded track; the
+      player's own trains may still drive into it. Mission 15 is unchanged. Checked in the test rig on a map of l15's
       terrain and rails: the water from 21 to 94, the valley's train drowned, the enemy's train fled up out of it and
-      fought again once the water stood, the same on 0.2.13; before (a9e90c1) the valley stayed dry; mission 15 the
-      same on both; the 20 missions pass.
+      fought again once the water stood, the same on 0.2.13; before (a9e90c1) the valley stayed dry; an enemy patrol
+      into the valley drowned there after the water stood without the closed track, and kept to its dry part with it;
+      the water falling and coming again three times, the track closing and opening with it; the other liquids, lava
+      killing its robots; a map with no track; mission 15 the same on both builds.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
