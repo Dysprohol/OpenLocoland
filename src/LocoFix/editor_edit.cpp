@@ -1427,19 +1427,23 @@ uint8_t* fit_gun(uint8_t* host, const Socket& s, int nvid, int army);
 // Track tool lays and deletes with its rail.
 constexpr int BEDS[] = {612, 615, 616, 617};
 constexpr float BED_DEPTH = 18;
-int g_bed = 612;   // the bed of new track, 0 none (B in the Track tool)
+int g_bed = 612;   // the kind of bed new track gets when UNDER IT is a bed (the Track tool's row, B)
 
 int rail_altitude(int nvid);   // the kinds of rail, below
 // How far under a rail its bed lies: BED_DEPTH under a plain rail; under a rail whose points stand higher over
 // it (the ice rail 613: 18, not 10) that much less, so the bed lies under the line where it lies under plain rails.
 float bed_depth(uint8_t* r) { return BED_DEPTH - static_cast<float>(rail_altitude(nvid_of(r)) - rail::ALTITUDE); }
+// The swamp's wooden supports (VID 602) lie SUPPORTS_UNDER_POINTS under the rail points: 28 under a swamp rail (its points
+// 7 over it, l06-l08), 25 under a plain one, 17 under an ice one - the same place under the line whatever the rails.
+constexpr int SUPPORTS_UNDER_POINTS = 35;
+float supports_depth(int rail_nvid) { return static_cast<float>(SUPPORTS_UNDER_POINTS - rail_altitude(rail_nvid)); }
 
 // a bed, or the embankment under a swamp rail (VID 602, below), which goes with its rail the same way
 bool is_bed(int nvid) { return std::find(std::begin(BEDS), std::end(BEDS), nvid) != std::end(BEDS) || nvid == 602; }
 
 // The bed under a rail (the same place and direction): of several - a rail laid over another at
-// another height, each with its bed - the one nearest under it (a bed 18 below its rail, an embankment
-// 28), so deleting the raised rail does not take the lower one's bed.
+// another height, each with its bed - the one nearest under it (a bed 18 below a plain rail, the supports
+// 28 below a swamp rail, 25 below a plain one), so deleting the raised rail does not take the lower one's bed.
 uint8_t* bed_of(uint8_t* r) {
     uint8_t* found = nullptr;
     float best = 1e9f;
@@ -1447,7 +1451,7 @@ uint8_t* bed_of(uint8_t* r) {
         if (removed(o) || !is_bed(nvid_of(o)) || std::fabs(at<float>(o, O_X) - at<float>(r, O_X)) >= 1 ||
             std::fabs(at<float>(o, O_Y) - at<float>(r, O_Y)) >= 1 || at<int>(o, O_DIRECTION) != at<int>(r, O_DIRECTION))
             return;
-        const float depth = nvid_of(o) == 602 ? 28.0f : bed_depth(r);
+        const float depth = nvid_of(o) == 602 ? supports_depth(nvid_of(r)) : bed_depth(r);
         const float d = std::fabs(at<float>(r, O_Z) - depth - at<float>(o, O_Z));
         if (d < best) {
             best = d;
@@ -4386,9 +4390,9 @@ void duplicate() {
 // crosses to the track's level, the cells around half way), through World_SetGroundZ, and the
 // step can be undone (the rail and the cells).
 //
-// The kinds of rail (V): the plain one (610), the swamp's (600: on an embankment, VID 602, 28 below
-// it, over the swamp's ground - l06-l08 - which is left as it is; its points stand 7 above it, not
-// 10), the ice rails (613: rails on light trestles, their points 18 above it - no mission has them,
+// The kinds of rail (V): the plain one (610), the swamp's (600: the missions lay it on the swamp's wooden
+// supports, VID 602, 28 below it, over the swamp's ground - l06-l08 - which is left as it is; its points
+// stand 7 above it, not 10; what goes under any rail is UNDER IT's, below), the ice rails (613: rails on light trestles, their points 18 above it - no mission has them,
 // the engine treats them as any rail), and the destroyed ones of the three (611, 601, 614: the death
 // VIDs of the others; Rail_Action marks their points broken - trains slow down there and the repair
 // car mends them as it passes). A rail's points stand its VID's altitude above it (rail_altitude). A
@@ -4414,8 +4418,10 @@ constexpr int RAIL_KIND_COUNT = static_cast<int>(sizeof RAIL_KINDS / sizeof RAIL
 const char* const RAIL_KIND_KEYS[] = {"RailPlain", "RailSwamp", "RailDestroyed", "RailSwampDestroyed", "RailIce", "RailIceDestroyed"};
 const char* const RAIL_KIND_NAMES[] = {"plain", "swamp", "destroyed", "destroyed swamp", "ice", "destroyed ice"};
 constexpr int VID_EMBANKMENT = 602;
-constexpr float EMBANKMENT_DEPTH = 28;
-constexpr int SWAMP_LIFT = 29;   // a new swamp line: its level above the ground (the rails 28 above it)
+constexpr int SWAMP_LIFT = 29;   // a new line on the supports: its level above the ground (a swamp rail 28 above it)
+// A new line on the supports over water: its level above the water's. The missions' swamp rails stand 11 (l06), 17 (l08)
+// and 25 (l07) over their swamp water, their supports 17, 11 and 2 under its surface: l08's, the middle and most of them.
+constexpr int SUPPORTS_WATER_LIFT = 18;
 int g_rail_kind = 0;
 int g_ramp = 0;                  // the rails laid climb (1), descend (-1) or stay flat (0) - a mode, until changed
 // A cell whose ground is more than this below a new rail's level has the rail above it (raised): the
@@ -4450,48 +4456,86 @@ const char* rail_kind_name(int nvid) {
         if (RAIL_KINDS[k] == nvid) return ui_text(RAIL_KIND_KEYS[k], RAIL_KIND_NAMES[k]);
     return "?";
 }
-// The Track tool's row as two choices (the maintainer's design of 2026-11-30): RAIL whole or destroyed, UNDER IT nothing,
-// a gravel bed (g_bed, 0 off - B switches it, the kind kept in g_bed_kind), the swamp's wooden supports (600 / 601 with
-// the supports 602 laid under them) or the ice trestles (613 / 614: the trestles are drawn in the rail's own picture).
-// The old four kinds: plain = whole + nothing or a bed, swamp = whole + supports, destroyed = destroyed + nothing or a
-// bed, destroyed swamp = destroyed + supports.
-enum class Under { Nothing, Bed, Swamp, Ice };
+// The Track tool's row as two free choices that combine (the maintainer's design of 2026-11-30, his notes after testing
+// it the same day: "for each kind of track, a choice whether to lay a bed or supports"): RAIL - plain (610), swamp (600)
+// or ice (613), whole or destroyed (611, 601, 614) - and UNDER IT - nothing, a gravel bed (g_bed's kind; B switches it
+// on and off, the kind kept), the swamp's wooden supports (602, under any rails) or a rail bridge's pieces (776, 777,
+// 191, the Bridges tool's chains under the line's straights). The ice rails' trestles are part of their own picture, so
+// for them UNDER IT adds only what is chosen besides. Before, the swamp rails always had the supports and the ice rails
+// nothing, and the supports went under nothing else.
+enum class Under { Nothing, Bed, Supports, Bridge };
+Under g_under = Under::Bed;
+bool g_bed_on = true;              // the bed's switch as B and the row last left it (V's plain rails take it)
+constexpr int RAIL_BRIDGES[] = {776, 777, 191};   // the bridges rails lie on (editor_bridges.cpp: `rails`)
+constexpr int RAIL_BRIDGE_COUNT = static_cast<int>(sizeof RAIL_BRIDGES / sizeof RAIL_BRIDGES[0]);
+int g_under_bridge = 0;            // UNDER IT: BRIDGE - which of RAIL_BRIDGES
 bool ice_rail(int nvid) { return nvid == 613 || nvid == 614; }
 int rail_family(int nvid) { return swamp_rail(nvid) ? 600 : ice_rail(nvid) ? 613 : 610; }   // the whole kind of its family
 int rail_of_family(int family, bool destroyed) { return destroyed ? (family == 600 ? 601 : family == 613 ? 614 : 611) : family; }
-Under under_rail() {
-    const int nvid = RAIL_KINDS[g_rail_kind];
-    return swamp_rail(nvid) ? Under::Swamp : ice_rail(nvid) ? Under::Ice : g_bed ? Under::Bed : Under::Nothing;
-}
+Under under_rail() { return g_under; }
 void set_bed_kind(int k);
 int bed_kind_now();
 const char* bed_kind_label(int k);
 const char* bed_kind_name(int k);
 void rail_kind_message();
+void under_changed();   // below, after snap: a new line's level before its first rail follows the choice
 void choose_rail(int nvid) {
     for (int k = 0; k < RAIL_KIND_COUNT; ++k)
         if (RAIL_KINDS[k] == nvid) g_rail_kind = k;
 }
+// RAIL: whole or destroyed of the kind chosen; the kind (plain, swamp, ice) whole or destroyed as chosen.
 void set_rail(bool destroyed) {
     choose_rail(rail_of_family(rail_family(RAIL_KINDS[g_rail_kind]), destroyed));
     rail_kind_message();
 }
-// UNDER IT: a bed of kind `bed` (-1: the last one), nothing (the bed off, its kind kept), the supports, the trestles.
-void set_under(Under u, int bed = -1) {
-    const bool destroyed = destroyed_rail(RAIL_KINDS[g_rail_kind]);
-    choose_rail(rail_of_family(u == Under::Swamp ? 600 : u == Under::Ice ? 613 : 610, destroyed));
-    if (u == Under::Bed) set_bed_kind(bed >= 0 ? bed : bed_kind_now());
-    if (u == Under::Nothing) g_bed = 0;
+// UNDER IT's usual choice for a kind, as the kinds were before the two choices (V): plain rails the bed as B left it,
+// swamp rails the supports, ice rails nothing besides their trestles. A kind picked in the row leaves UNDER IT as it is.
+Under usual_under(int nvid) { return swamp_rail(nvid) ? Under::Supports : ice_rail(nvid) ? Under::Nothing : g_bed_on ? Under::Bed : Under::Nothing; }
+void set_rail_family(int family) {
+    choose_rail(rail_of_family(family, destroyed_rail(RAIL_KINDS[g_rail_kind])));
     rail_kind_message();
+}
+// UNDER IT: a bed of kind `bed` (-1: the last one), nothing (the bed off, its kind kept), the supports, a bridge
+// (`bridge`: its place in RAIL_BRIDGES, -1 the last one). The rails stay as they are.
+void set_under(Under u, int bed = -1, int bridge = -1) {
+    g_under = u;
+    if (u == Under::Bed) set_bed_kind(bed >= 0 ? bed : bed_kind_now());
+    if (u == Under::Bed || u == Under::Nothing) g_bed_on = u == Under::Bed;
+    if (u == Under::Bridge && bridge >= 0) g_under_bridge = bridge % RAIL_BRIDGE_COUNT;
+    rail_kind_message();
+}
+// V: the six kinds as they were before the two choices - plain and destroyed with the bed as B left it, swamp on the
+// supports, ice on nothing besides its trestles.
+void next_rail_kind() {
+    g_rail_kind = (g_rail_kind + 1) % RAIL_KIND_COUNT;
+    g_under = usual_under(RAIL_KINDS[g_rail_kind]);
+    rail_kind_message();
+}
+
+// What UNDER IT lays, in words (the bridge's: under_bridge_name, after the Bridges tool).
+std::string under_bridge_name();
+std::string under_name() {
+    switch (g_under) {
+    case Under::Bed: return bed_kind_name(bed_kind_of(g_bed));
+    case Under::Supports: return ui_text("WordSwampSupports", "the swamp's wooden supports (602)");
+    case Under::Bridge: return under_bridge_name();
+    default: return ui_text("WordNone", "none");
+    }
 }
 
 // What new rails are now: their kind and VID and what goes under them.
 void rail_kind_message() {
+    under_changed();
     const int nvid = RAIL_KINDS[g_rail_kind];
     MESSAGE("MsgRailUnder", "track: %s rails (VID %d), under them: %s", rail_kind_name(nvid), nvid,
-            swamp_rail(nvid) ? ui_text("WordSwampSupports", "the swamp's wooden supports (602)")
-            : ice_rail(nvid) ? ui_text("WordIceTrestles", "the ice trestles (part of the rails' picture)")
-            : g_bed ? bed_kind_name(bed_kind_of(g_bed)) : ui_text("WordNone", "none"));
+            (under_name() + (ice_rail(nvid) ? ui_text("WordIceTrestlesToo", " (and the ice rails' own trestles)") : "")).c_str());
+}
+
+// UNDER IT's pictures in VID 944, after the kinds of rail and of water (tools/patch_data.py UNDER_ICON_KINDS): the four
+// beds, then the supports - each with a short piece of plain rail lying on it. -1 when the atlas has none.
+int under_icon(int k) {
+    const int frame = RAIL_KIND_COUNT + WATER_KIND_COUNT + k;
+    return k >= 0 && k <= BED_KINDS && frame < palette_first_frame() ? frame : -1;
 }
 
 // The z of a rail of the line (its points stand at the line's level + 6, whatever the VID's altitude).
@@ -4765,13 +4809,27 @@ struct TrackStep {
     bool bridge = false;                  // ONTO BRIDGES: aimed at a bridge's deck, at its level (BridgeRun)
 };
 
-// The level a new line's rails are laid at: the ground under its first rail's centre (map_tool.py track), a
-// swamp line SWAMP_LIFT above it - lay_step takes it from the step, so what the preview shows is laid.
-int new_line_level(const rail::Segment& first) {
-    return ground_cell((std::max)(0, (std::min)(grid_width() - 1, static_cast<int>(first.x) / 8)),
-                       (std::max)(0, (std::min)(grid_height() - 1, static_cast<int>(first.y) / 8))) +
-           (swamp_rail(RAIL_KINDS[g_rail_kind]) ? SWAMP_LIFT : 0);
+bool water_over(float x, float y, float& level);      // the Bridges tool, below: the water's level over a point
+int under_line_level(float x, float y, int ground);   // the Bridges tool, below: a new line with a bridge under it
+
+// The level of a new line whose first rail's centre is (x, y): the ground's (map_tool.py track), or what UNDER IT puts
+// the rails on - the supports SWAMP_LIFT over the ground, over water SUPPORTS_WATER_LIFT over the water's level (as
+// l08's swamp lines; before, ground + 29 put them under the water where it is deeper than that); a bridge as the
+// Bridges tool's HEIGHT puts its deck (under_line_level).
+int line_level_at(double x, double y) {
+    const int ground = ground_cell((std::max)(0, (std::min)(grid_width() - 1, static_cast<int>(x) / 8)),
+                                   (std::max)(0, (std::min)(grid_height() - 1, static_cast<int>(y) / 8)));
+    float water = 0;
+    if (g_under == Under::Supports)
+        return water_over(static_cast<float>(x), static_cast<float>(y), water) ? static_cast<int>(std::lround(water)) + SUPPORTS_WATER_LIFT
+                                                                                : ground + SWAMP_LIFT;
+    if (g_under == Under::Bridge) return under_line_level(static_cast<float>(x), static_cast<float>(y), ground);
+    return ground;
 }
+
+// The level a new line's rails are laid at: line_level_at its first rail's centre - lay_step takes it from the step,
+// so what the preview shows is laid.
+int new_line_level(const rail::Segment& first) { return line_level_at(first.x, first.y); }
 
 // The plan of a run at the height its rails will be laid at (the review of 2026-11-12, finding 1): a line that
 // goes on from a rail keeps its level; a new one takes new_line_level of its first rail - before, the preview,
@@ -4953,17 +5011,32 @@ std::vector<WaterTile> water_tiles() {
     return out;
 }
 
-// What a piece stands on at a map point: a footbridge over water (a tile there, its level above the ground) floats
-// FOOTBRIDGE_FLOAT above the water's level, elsewhere a piece stands on the ground - a bridge's the lowest under its
-// feet (its middle and its two ends, half a step each way; over water the water's bottom).
+// The missions' bridges over rivers have their decks 30 (l09: its 29 pieces of 776 over light water at 40) and 38 (l15:
+// 12 over light water at 21) over the water's level - over lava higher (l12 56, l13 65). A bridge over water has its deck
+// BRIDGE_WATER_DECK over the water's level, the middle of the rivers' (2026-11-30; before, its pillars stood on the bed
+// and a low bridge's deck could be under the water). Its pillars go down into the bed as the missions' do.
+constexpr float BRIDGE_WATER_DECK = 34;
+
+// The level of the water over a map point: a water tile there (any of WATER_KINDS) whose level is above the ground.
+bool water_level_at(float x, float y, float ground, const std::vector<WaterTile>& water, float& level) {
+    for (const WaterTile& t : water)
+        if (std::fabs(t.x - x) < 64 && std::fabs(t.y - y) < 64 && t.z > ground) {
+            level = t.z;
+            return true;
+        }
+    return false;
+}
+bool water_over(float x, float y, float& level) { return water_level_at(x, y, ground_z(vid_by_number(VID_RAIL), x, y), water_tiles(), level); }
+
+// What a piece stands on at a map point: a footbridge over water floats FOOTBRIDGE_FLOAT above the water's level, a
+// bridge over water has its deck BRIDGE_WATER_DECK above it; elsewhere a piece stands on the ground - a bridge's the
+// lowest under its feet (its middle and its two ends, half a step each way).
 float piece_base(const bridges::Kind& k, int look, float x, float y, const std::vector<WaterTile>& water) {
     uint8_t* v = vid_by_number(k.nvid);
     const float ground = ground_z(v, x, y);
-    if (k.nvid == VID_FOOTBRIDGE) {
-        for (const WaterTile& t : water)
-            if (std::fabs(t.x - x) < 64 && std::fabs(t.y - y) < 64 && t.z > ground) return t.z + FOOTBRIDGE_FLOAT;
-        return ground;
-    }
+    float level = 0;
+    if (water_level_at(x, y, ground, water, level)) return k.nvid == VID_FOOTBRIDGE ? level + FOOTBRIDGE_FLOAT : level + BRIDGE_WATER_DECK - k.deck;
+    if (k.nvid == VID_FOOTBRIDGE) return ground;
     const bridges::Look& l = k.looks[look];
     return (std::min)({ground, ground_z(v, x - l.dx / 2, y - l.dy / 2), ground_z(v, x + l.dx / 2, y + l.dy / 2)});
 }
@@ -5277,14 +5350,16 @@ void set_bridge_look(int look) {
 
 void set_bridge_height(BridgeHeight h) {
     g_bridge_height = h;
+    under_changed();   // the Track tool's line with a bridge under it
     MESSAGE("MsgBridgeHeight", "bridges: height %s (N)%s", height_name(h),
             h == BridgeHeight::Track   ? ui_text("WordBridgeTrackMeans", " - near a track on its line at the rails' level, elsewhere above the ground")
-            : h == BridgeHeight::Above ? ui_text("WordBridgeAboveMeans", " - the pillars on the ground; a footbridge over water floats on it")
+            : h == BridgeHeight::Above ? ui_text("WordBridgeAboveMeans", " - the pillars on the ground; over water the deck stands above it")
                                        : ui_text("WordBridgeGroundMeans", " - one height, the ground where the press is"));
 }
 
 void set_bridge_lift(int lift) {
     g_bridge_lift = (std::max)(-512, (std::min)(400, lift));
+    under_changed();
     MESSAGE("MsgBridgeLift", "bridges: %d more on top of the height chosen (PgUp / PgDn, Home: none)", g_bridge_lift);
 }
 
@@ -5439,6 +5514,139 @@ struct BridgeRun {
     BridgeRun& operator=(const BridgeRun&) = delete;
 };
 
+// ---- a bridge under the track (the Track tool's UNDER IT: BRIDGE; the maintainer's wish of 2026-11-30) ----
+//
+// A line laid with a rail bridge under it (776, 777, 191) gets the bridge's pieces under its straights, chained as the
+// Bridges tool chains them - one step of the look apart along its line, the deck's top at the rails' level (as AT THE
+// TRACK and ONTO BRIDGES: a rail stands 4 under it). A bridge has four looks only, so a curve or a ramp gets nothing
+// under it (the status line counts them). The first piece of a straight goes on from a chain under the line before (the
+// last click's, or a bridge of the map ending there in the same look at the same height), else its back end at the
+// straight's start; the pieces go on while their back end is short of the straight's end, so the last may reach past it
+// and the next straight on the same line goes on from it. A new line's level: the Bridges tool's HEIGHT - AT THE TRACK
+// the ground's, ABOVE GROUND the deck over the lowest ground under the first rail, ON THE GROUND the deck over the ground
+// there, over water BRIDGE_WATER_DECK over the water's level - and its - n + on top.
+const bridges::Kind& under_bridge_kind() { return *bridges::kind_of(RAIL_BRIDGES[g_under_bridge]); }
+std::string under_bridge_name() {
+    const bridges::Kind& k = under_bridge_kind();
+    return ui_printf(ui_format("WordUnderBridge", "the pieces of %s (VID %d) under the straights"), bridge_name(k), k.nvid);
+}
+
+int under_line_level(float x, float y, int ground) {
+    const bridges::Kind& k = under_bridge_kind();
+    float water = 0;
+    if (water_over(x, y, water)) return static_cast<int>(std::lround(water + BRIDGE_WATER_DECK)) + g_bridge_lift;
+    switch (g_bridge_height) {
+    case BridgeHeight::Above: {
+        uint8_t* v = vid_by_number(VID_RAIL);
+        const float low = (std::min)({static_cast<float>(ground), ground_z(v, x - static_cast<float>(rail::HALF_X), y),
+                                      ground_z(v, x + static_cast<float>(rail::HALF_X), y), ground_z(v, x, y - static_cast<float>(rail::HALF_Y)),
+                                      ground_z(v, x, y + static_cast<float>(rail::HALF_Y))});
+        return static_cast<int>(std::lround(low + k.deck)) + g_bridge_lift;
+    }
+    case BridgeHeight::Ground: return ground + static_cast<int>(std::lround(k.deck)) + g_bridge_lift;
+    default: return ground + g_bridge_lift;
+    }
+}
+
+// The chain under the line being laid: where its next piece would stand.
+struct UnderChain {
+    bool on = false;
+    int nvid = 0, look = -1, level = 0;
+    float x = 0, y = 0;     // the next piece
+    float sx = 0, sy = 0;   // the step, along the line's way
+};
+UnderChain g_under_chain;
+
+struct UnderPieces {
+    std::vector<BridgePiece> pieces;
+    int bare = 0;   // rails with no bridge under them: curves and ramps
+};
+
+// The pieces under a run of rails (`segs` from `points`, the first at `level`, every next one `ramp` steps higher):
+// `chain` is where the line's chain stands and is moved on.
+UnderPieces bridge_under_run(const std::vector<rail::Segment>& segs, const std::vector<rail::Point>& points, int level, int ramp,
+                             UnderChain& chain) {
+    UnderPieces out;
+    const bridges::Kind& k = under_bridge_kind();
+    uint8_t* v = vid_by_number(k.nvid);
+    if (!v) {
+        out.bare = static_cast<int>(segs.size());
+        return out;
+    }
+    for (size_t n = 0; n < segs.size() && n + 1 < points.size(); ++n) {
+        const int lvl = level + static_cast<int>(n) * ramp * rail::RAMP;
+        const float ax = static_cast<float>(points[n].x), ay = static_cast<float>(points[n].y);
+        const float bx = static_cast<float>(points[n + 1].x), by = static_cast<float>(points[n + 1].y);
+        const int look = ramp || segs[n].shape >= 4 ? -1 : bridges::look_along(k, bx - ax, by - ay, LOOK_ALONG);
+        if (look < 0) {
+            ++out.bare;
+            chain.on = false;
+            continue;
+        }
+        const bridges::Look& l = k.looks[look];
+        float sx = l.dx, sy = l.dy;
+        if ((bx - ax) * sx + (by - ay) * sy < 0) sx = -sx, sy = -sy;
+        const float step = std::hypot(sx, sy), ux = sx / step, uy = sy / step, len = std::hypot(bx - ax, by - ay);
+        const float z = static_cast<float>(lvl) - k.deck;
+        // where the next piece's middle is along this rail from its start (its back end half a step before), and how
+        // far from the rail's line: a chain goes on when that end is between half a step before the start and a step on
+        auto fits = [&](float px, float py) {
+            const float t = (px - ax) * ux + (py - ay) * uy, off = std::fabs((px - ax) * uy - (py - ay) * ux);
+            return off < 3 && t - step / 2 >= -step / 2 && t - step / 2 < step;
+        };
+        float cx = ax + sx / 2, cy = ay + sy / 2;
+        if (chain.on && chain.nvid == k.nvid && chain.look == look && chain.level == lvl && chain.sx * sx + chain.sy * sy > 0 && fits(chain.x, chain.y)) {
+            cx = chain.x, cy = chain.y;
+        } else {   // a bridge of the map ending here in this look at this height: its next piece
+            float best = 1e9f;
+            for_each_object([&](uint8_t* o) {
+                if (removed(o) || nvid_of(o) != k.nvid || piece_look(o, k) != look || std::fabs(at<float>(o, O_Z) - z) > 2) return;
+                const float px = at<float>(o, O_X) + sx, py = at<float>(o, O_Y) + sy;
+                if (!fits(px, py) || bridge_piece_at(k.nvid, px, py)) return;
+                const float t = (px - ax) * ux + (py - ay) * uy;
+                if (t < best) best = t, cx = px, cy = py;
+            });
+        }
+        float t = (cx - ax) * ux + (cy - ay) * uy;
+        for (; t - step / 2 < len - 1 && out.pieces.size() < static_cast<size_t>(bridges::MAX_PIECES); t += step, cx += sx, cy += sy)
+            if (!bridge_piece_at(k.nvid, cx, cy)) out.pieces.push_back({cx, cy, z, bridge_direction(k, look)});
+        chain = {true, k.nvid, look, lvl, cx, cy, sx, sy};
+    }
+    return out;
+}
+
+// The rail bridge whose deck a rail lies on (its z 4 under the deck's top), 0 none.
+int deck_bridge_under(uint8_t* r) {
+    int found = 0;
+    for_each_object([&](uint8_t* o) {
+        const bridges::Kind* k = bridges::kind_of(nvid_of(o));
+        if (found || !k || !k->rails || removed(o)) return;
+        const int look = piece_look(o, *k);
+        if (look < 0 || std::fabs(at<float>(o, O_Z) + k->deck - 4 - (at<float>(r, O_Z) + rail_altitude(nvid_of(r)) - rail::ALTITUDE)) > 2) return;
+        if (bridges::from_deck(k->looks[look], at<float>(o, O_X), at<float>(o, O_Y), at<float>(r, O_X), at<float>(r, O_Y)) < DECK_REACH) found = k->nvid;
+    });
+    return found;
+}
+
+// A line going on from a rail goes on as the rail is (start_line): RAIL its kind, UNDER IT what lies under it - its bed,
+// the supports, the bridge whose deck it is on, or nothing.
+void go_on_as(uint8_t* r) {
+    choose_rail(nvid_of(r));
+    uint8_t* b = bed_of(r);
+    if (b && nvid_of(b) == VID_EMBANKMENT) g_under = Under::Supports;
+    else if (b && bed_kind_of(nvid_of(b)) >= 0) {
+        g_under = Under::Bed;
+        g_bed_on = true;
+        set_bed_kind(bed_kind_of(nvid_of(b)));
+    } else if (const int deck = deck_bridge_under(r)) {
+        g_under = Under::Bridge;
+        for (int k = 0; k < RAIL_BRIDGE_COUNT; ++k)
+            if (RAIL_BRIDGES[k] == deck) g_under_bridge = k;
+    } else
+        g_under = Under::Nothing;
+    rail_kind_message();
+}
+
 // ---- snap (issue #7) ----
 //
 // SNAP: ON (the Track tool's row; on by default, kept while the editor runs like the row's other
@@ -5462,6 +5670,11 @@ struct SnapMemo {
     int z = 0, ramp = 0;
     TrackStep result;
 } g_snap_memo;
+
+void under_changed() {
+    g_snap_memo.valid = false;
+    if (!g_line.empty() && !g_line_level_known) g_line_level = line_level_at(g_line[0].x, g_line[0].y);
+}
 
 const TrackJoints& track_joints();
 
@@ -5700,6 +5913,7 @@ void end_line() {
     g_line.clear();
     g_line_cells.clear();
     g_line_original.clear();
+    g_under_chain = UnderChain();
 }
 
 void set_snap(bool on) {
@@ -5728,8 +5942,7 @@ int track_level() {
     const rail::Point p = line_start(rails);
     int level = 0;
     if (rail_ending_at(rails, p, &level)) return level;
-    return ground_cell((std::max)(0, (std::min)(grid_width() - 1, static_cast<int>(p.x) / 8)),
-                       (std::max)(0, (std::min)(grid_height() - 1, static_cast<int>(p.y) / 8)));
+    return line_level_at(p.x, p.y);
 }
 
 void start_line() {
@@ -5744,15 +5957,12 @@ void start_line() {
         g_line_level_known = true;
     } else if (uint8_t* r = rail_ending_at(rails, p, &g_line_level)) {
         g_line_level_known = true;
-        for (int k = 0; k < RAIL_KIND_COUNT; ++k)   // the line goes on in the rail's kind
-            if (RAIL_KINDS[k] == nvid_of(r)) g_rail_kind = k;
+        go_on_as(r);   // the line goes on as the rail is: its kind and what lies under it
     } else {
         // the ground under the line's first rail decides its level (map_tool.py track); until
         // it is laid, the ground at the point stands in for the preview
         g_line_level_known = false;
-        g_line_level = ground_cell((std::max)(0, (std::min)(grid_width() - 1, static_cast<int>(p.x) / 8)),
-                                   (std::max)(0, (std::min)(grid_height() - 1, static_cast<int>(p.y) / 8))) +
-                       (swamp_rail(RAIL_KINDS[g_rail_kind]) ? SWAMP_LIFT : 0);
+        g_line_level = line_level_at(p.x, p.y);
     }
     g_line_nvid = RAIL_KINDS[g_rail_kind];
     MESSAGE("MsgTrackFrom", "track: a line from %.1f,%.1f", p.x, p.y);
@@ -5771,19 +5981,22 @@ void lay_step() {
         MESSAGE("MsgTrackSnapped", "track: snapped - the end meets the rail end at %.1f,%.1f (it would end at %.1f,%.1f)", s.to.x, s.to.y,
                 s.unsnapped.x, s.unsnapped.y);
     g_line_nvid = RAIL_KINDS[g_rail_kind];
-    const bool swamp = swamp_rail(g_line_nvid);
+    const bool supports = g_under == Under::Supports;
     if (s.bridge) g_line_level = s.level, g_line_level_known = true;   // ONTO BRIDGES: the deck's level from here on
     if (!g_line_level_known && !s.segments.empty()) {   // the first rail of a new line: the ground under its centre
         g_line_level = s.level;   // new_line_level, as next_step planned it (plan_laid)
         g_line_level_known = true;
     }
+    // UNDER IT: BRIDGE - the pieces under the run's straights, laid with its rails
+    UnderPieces bridge;
+    if (g_under == Under::Bridge) bridge = bridge_under_run(s.segments, s.points, g_line_level, g_ramp, g_under_chain);
     std::vector<GridChange> changes;   // all the run's, one step of the history
     std::vector<uint8_t*> made;
     for (size_t k = 0; k < s.segments.size(); ++k) {
         const rail::Segment& seg = s.segments[k];
         const rail::Point from = s.points[k], to = s.points[k + 1];
         const int ramp = g_ramp;
-        // the ground (not under a swamp rail: its embankment stands on the swamp): only where the rail
+        // the ground (not under rails on the swamp's supports: they stand on it as it is): only where the rail
         // lies on it or under it - the cells it crosses whose ground was at most FLAT_SLACK below its
         // level, or above it (a cutting), go to the level (along a ramp sloping with it), the cells
         // around them half way. A rail above the ground (a ramp's climb, a raised line, a dip under a
@@ -5807,7 +6020,7 @@ void lay_step() {
         auto on_ground = [&](const rail::Cell& c) { return original(c) >= level_at(c) - FLAT_SLACK; };
         const bool raise = g_raise_ground != Raise::Off;
         std::vector<GridChange> here;
-        if (!swamp) {
+        if (!supports) {
             std::vector<rail::Cell> raised;   // crossed cells under the rail lifted to it (G)
             for (const rail::Cell& c : cells) {
                 original(c);
@@ -5861,10 +6074,10 @@ void lay_step() {
             else it->after = g.after;
         }
         made.push_back(r);
-        // its gravel bed, the swamp rail's wooden supports, or nothing under the ice trestles
-        const int bed = swamp ? VID_EMBANKMENT : ice_rail(g_line_nvid) ? 0 : g_bed;
+        // UNDER IT: its gravel bed or the swamp's wooden supports (a bridge's pieces: after the rails)
+        const int bed = supports ? VID_EMBANKMENT : g_under == Under::Bed ? g_bed : 0;
         if (bed && !on_bridge_deck(at<float>(r, O_X), at<float>(r, O_Y), at<float>(r, O_Z)))   // none on a bridge's deck
-            if (uint8_t* b = create(bed, at<float>(r, O_X), at<float>(r, O_Y), at<float>(r, O_Z) - (swamp ? EMBANKMENT_DEPTH : bed_depth(r)),
+            if (uint8_t* b = create(bed, at<float>(r, O_X), at<float>(r, O_Y), at<float>(r, O_Z) - (supports ? supports_depth(g_line_nvid) : bed_depth(r)),
                                     at<int>(r, O_DIRECTION), 0))
                 made.push_back(b);
         g_line.push_back(to);
@@ -5876,6 +6089,20 @@ void lay_step() {
                 static_cast<int>(z), static_cast<unsigned>(here.size()));
     }
     if (made.empty()) return;
+    if (g_under == Under::Bridge) {   // the bridge's pieces under the straights, in the same step of the history
+        unsigned laid = 0;
+        for (const BridgePiece& p : bridge.pieces)
+            if (uint8_t* o = create(under_bridge_kind().nvid, p.x, p.y, p.z, p.direction, 0)) {
+                made.push_back(o);
+                ++laid;
+            }
+        MESSAGE("MsgTrackBridge", "track: %u pieces of %s under the rails at z %.0f%s", laid, bridge_name(under_bridge_kind()),
+                bridge.pieces.empty() ? 0.0f : bridge.pieces.front().z,
+                bridge.bare ? ui_printf(ui_format("MsgTrackBridgeBare", " - %d rails without a bridge (a bridge has no curves or ramps)"), bridge.bare).c_str() : "");
+        for (size_t i = 0; g_test && i < bridge.pieces.size(); ++i)
+            patch::log("edit: track: bridge piece %u at %.2f,%.2f z %.1f direction %d", static_cast<unsigned>(i), bridge.pieces[i].x,
+                       bridge.pieces[i].y, bridge.pieces[i].z, bridge.pieces[i].direction);
+    }
     std::vector<State> before = states(made);
     for (State& b : before) b.present = false;
     commit({"OpTrack", "track"}, made, before);
@@ -10748,7 +10975,7 @@ void draw_track() {
     uint8_t* w = world();
     const float cam_x = at<float>(w, W_CAMERA_X), cam_y = at<float>(w, W_CAMERA_Y);
     const std::vector<RailObject> rails = map_rails();
-    char text[400];
+    char text[600];
     if (g_line.empty()) {
         rail::Point p = line_start(rails);
         int level = 0;
@@ -10772,6 +10999,25 @@ void draw_track() {
     // at the level they are laid at (plan_laid: a new line's, the ground under its first rail)
     const float z = s.level + 6.0f - rail_altitude(nvid);
     const float step = static_cast<float>(g_ramp * rail::RAMP);
+    // what goes under them first, as lay_step lays it: the bed, the supports (notes of 2026-11-30: the preview showed the
+    // rails alone), the bridge's pieces under the straights
+    UnderPieces bridge;
+    if (g_under == Under::Bridge) {
+        UnderChain chain = g_under_chain;
+        bridge = bridge_under_run(s.segments, s.points, s.level, g_ramp, chain);
+        if (uint8_t* bv = vid_by_number(under_bridge_kind().nvid))
+            for (const BridgePiece& p : bridge.pieces) draw_vid(bv, frame_for(bv, p.direction), p.x - cam_x, p.y - cam_y, p.z);
+    } else if (g_under == Under::Supports || g_under == Under::Bed) {
+        const int under = g_under == Under::Supports ? VID_EMBANKMENT : g_bed;
+        const float depth = g_under == Under::Supports ? supports_depth(nvid) : BED_DEPTH - static_cast<float>(rail_altitude(nvid) - rail::ALTITUDE);
+        if (uint8_t* uv = vid_by_number(under))
+            for (size_t k = 0; k < s.segments.size() && k + 1 < s.points.size(); ++k) {
+                const float rz = z + step * k - (g_ramp < 0 ? rail::RAMP : 0);
+                if (g_under == Under::Bed && on_bridge_deck(static_cast<float>(s.segments[k].x), static_cast<float>(s.segments[k].y), rz)) continue;
+                draw_vid(uv, frame_for(uv, step_direction(s.segments[k], s.points[k], g_ramp)), static_cast<float>(s.segments[k].x) - cam_x,
+                         static_cast<float>(s.segments[k].y) - cam_y, rz - depth);
+            }
+    }
     if (uint8_t* v = vid_by_number(nvid))
         for (size_t k = 0; k < s.segments.size() && k + 1 < s.points.size(); ++k)
             draw_vid(v, frame_for(v, step_direction(s.segments[k], s.points[k], g_ramp)), static_cast<float>(s.segments[k].x) - cam_x,
@@ -10796,6 +11042,9 @@ void draw_track() {
     std::snprintf(text, sizeof text, ui_format("StatusTrackSection", "Track: %.1f,%.1f -> %.1f,%.1f %s"),
                   g_line.back().x, g_line.back().y, s.to.x, s.to.y, words.c_str());
     if (s.bridge) std::snprintf(text + std::strlen(text), sizeof text - std::strlen(text), "%s", ui_text("StatusRunDeck", " - onto the bridge's deck, at its level"));
+    if (bridge.bare)
+        std::snprintf(text + std::strlen(text), sizeof text - std::strlen(text), "%s",
+                      ui_printf(ui_format("StatusRunBare", " - %d rails without a bridge (a bridge has no curves or ramps)"), bridge.bare).c_str());
     g_track_status = std::string(text) +
                      (s.valid && s.segments.size() > 1 ? ui_printf(ui_format("StatusTrackRun", " - a click lays %u rails"),
                                                                    static_cast<unsigned>(s.segments.size()))
@@ -12882,6 +13131,7 @@ void bed_groups(std::vector<OptionGroup>& groups) {
 // The Bridges tool's row: BRIDGE: its pictures (a click picks one, B), TURN: the chosen one's four looks as
 // pictures (R / E), HEIGHT: AT THE TRACK (N) and the height set - n + (PgUp / PgDn); the Track tool's ONTO
 // BRIDGES: ON / OFF.
+OptionGroup bridge_height_group();
 std::vector<OptionGroup> bridge_groups() {
     std::vector<OptionGroup> groups;
     OptionGroup kinds{option_label({"OptBridge", "BRIDGE:"})};
@@ -12908,6 +13158,12 @@ std::vector<OptionGroup> bridge_groups() {
         looks.push_back(i);
     }
     groups.push_back(looks);
+    groups.push_back(bridge_height_group());
+    return groups;
+}
+
+// HEIGHT: the three ways and - n + (the Bridges tool's, and the Track tool's with a bridge under the rails).
+OptionGroup bridge_height_group() {
     OptionGroup height{option_label({"OptBridgeHeight", "HEIGHT:"}),
                        option_button({"OptBridgeAtTrack", "AT THE TRACK"}, g_bridge_height == BridgeHeight::Track, [] { set_bridge_height(BridgeHeight::Track); }),
                        option_button({"OptBridgeAbove", "ABOVE GROUND"}, g_bridge_height == BridgeHeight::Above, [] { set_bridge_height(BridgeHeight::Above); }),
@@ -12915,10 +13171,9 @@ std::vector<OptionGroup> bridge_groups() {
                        option_button({nullptr, "-"}, false, [] { set_bridge_lift(g_bridge_lift - 4); }), option_value(g_bridge_lift),
                        option_button({nullptr, "+"}, false, [] { set_bridge_lift(g_bridge_lift + 4); })};
     height[1].tip = ui_text("TipBridgeAtTrack", "near a track: on its line, the deck at the rails' level (N)");
-    height[2].tip = ui_text("TipBridgeAbove", "the pillars on the ground under the chain; a footbridge over water floats on it (N)");
+    height[2].tip = ui_text("TipBridgeAbove", "the pillars on the ground under the chain; over water the deck stands above it (N)");
     height[3].tip = ui_text("TipBridgeOnGround", "one height for the chain: the ground where the press is (N)");
-    groups.push_back(height);
-    return groups;
+    return height;
 }
 
 OptionGroup track_bridges_group() {
@@ -12983,41 +13238,58 @@ std::vector<OptionGroup> option_groups() {
             bed_groups(groups);
             return groups;
         }
-        // LAY TRACK (the maintainer's design of 2026-11-30, "track should be just track"): RAIL - whole or destroyed -
-        // and UNDER IT - nothing, a gravel bed, the swamp's wooden supports or the ice trestles -, the two together one
-        // of RAIL_KINDS (V cycles those) and the bed of new track; then the next rail's ramp (the wheel, PgUp / PgDn)
+        // LAY TRACK (the maintainer's design of 2026-11-30, "track should be just track", and his notes after testing it:
+        // "for each kind of track, a choice whether to lay a bed or supports"): RAIL - plain, swamp or ice, each a picture
+        // of the rails alone, and WHOLE / DESTROYED - and UNDER IT - nothing, a gravel bed, the swamp's wooden supports or
+        // a rail bridge -, two free choices (V steps through the six kinds as they were); then the next rail's ramp (the
+        // wheel, PgUp / PgDn)
+        const bool destroyed_now = destroyed_rail(RAIL_KINDS[g_rail_kind]);
         OptionGroup kinds{option_label({"OptRailKind", "RAIL:"})};
-        for (bool destroyed : {false, true}) {
+        for (int family : {610, 600, 613}) {
             OptionItem i;
-            i.rail = rail_of_family(rail_family(RAIL_KINDS[g_rail_kind]), destroyed);
-            i.lit = destroyed_rail(RAIL_KINDS[g_rail_kind]) == destroyed;
+            i.rail = rail_of_family(family, destroyed_now);
+            i.lit = rail_family(RAIL_KINDS[g_rail_kind]) == family;
             i.button = true;
-            i.act = [destroyed] { set_rail(destroyed); };
+            i.act = [family] { set_rail_family(family); };
             kinds.push_back(i);
         }
+        kinds.push_back(option_button({"OptRailWhole", "WHOLE"}, !destroyed_now, [] { set_rail(false); }));
+        kinds.push_back(option_button({"OptRailDestroyed", "DESTROYED"}, destroyed_now, [] { set_rail(true); }));
+        kinds[kinds.size() - 2].tip = ui_text("TipRailWhole", "whole rails, as the trains find them");
+        kinds[kinds.size() - 1].tip = ui_text("TipRailBroken", "destroyed rails: trains go slowly there until the repair car mends them");
         groups.push_back(kinds);
         const Under under = under_rail();
         OptionGroup beds{option_label({"OptUnderRail", "UNDER IT:"})};
         beds.push_back(option_button({"OptBedNone", "NONE"}, under == Under::Nothing, [] { set_under(Under::Nothing); }));
-        for (int k = 0; k < BED_KINDS; ++k) {   // the beds: the decals' own pictures
+        beds.back().tip = ui_text("TipUnderNone", "nothing under the rails (the ice rails keep their trestles)");
+        // the beds and the supports: pictures of each with a short piece of plain rail on it (VID 944), else the decal's own
+        for (int k = 0; k <= BED_KINDS; ++k) {
             OptionItem i;
-            i.object = BEDS[k];
-            i.lit = under == Under::Bed && g_bed == BEDS[k];
+            const int icon = under_icon(k);
+            if (icon >= 0) i.atlas = VID_PALETTE_ICONS, i.frame = icon;
+            else i.object = k < BED_KINDS ? BEDS[k] : VID_EMBANKMENT;
+            i.lit = k < BED_KINDS ? under == Under::Bed && g_bed == BEDS[k] : under == Under::Supports;
             i.button = true;
-            i.act = [k] { set_under(Under::Bed, k); };
+            i.act = k < BED_KINDS ? std::function<void()>([k] { set_under(Under::Bed, k); }) : [] { set_under(Under::Supports); };
+            static std::string bed_tips[BED_KINDS];
+            if (k < BED_KINDS) bed_tips[k] = ui_printf(ui_format("TipUnderBed", "gravel bed: %s"), bed_kind_name(k));
+            i.tip = k < BED_KINDS ? bed_tips[k].c_str()
+                                  : ui_text("TipUnderSupports", "the swamp's wooden supports, under any rails; over water the rails stand above it");
             beds.push_back(i);
         }
-        for (Under u : {Under::Swamp, Under::Ice}) {   // the kinds' icons: the rails on the supports, on the trestles
+        for (int b = 0; b < RAIL_BRIDGE_COUNT; ++b) {   // a rail bridge: its picture of the Bridges tool
+            const int index = bridges::kind_index(RAIL_BRIDGES[b]);
             OptionItem i;
-            i.rail = rail_of_family(u == Under::Swamp ? 600 : 613, destroyed_rail(RAIL_KINDS[g_rail_kind]));
-            i.lit = under == u;
+            i.atlas = VID_EDITOR_BRIDGES;
+            i.frame = BRIDGE_ICON_KINDS + index;
+            i.lit = under == Under::Bridge && g_under_bridge == b;
             i.button = true;
-            i.act = [u] { set_under(u); };
-            i.tip = u == Under::Swamp ? ui_text("TipUnderSwamp", "the swamp's wooden supports: the rails 600 / 601 on the supports 602")
-                                      : ui_text("TipUnderIce", "ice trestles: the rails 613 / 614, the trestles part of their picture");
+            i.act = [b] { set_under(Under::Bridge, -1, b); };
+            i.tip = bridge_name(bridges::kinds()[index]);
             beds.push_back(i);
         }
         groups.push_back(beds);
+        if (under == Under::Bridge) groups.push_back(bridge_height_group());   // the bridge's HEIGHT, as the Bridges tool's
         groups.push_back({option_label({"OptNextRail", "RAILS GO:"}), option_button({"OptRailUp", "UP"}, g_ramp > 0, [] { set_ramp(1); }),
                           option_button({"OptRailFlat", "FLAT"}, g_ramp == 0, [] { set_ramp(0); }),
                           option_button({"OptRailDown", "DOWN"}, g_ramp < 0, [] { set_ramp(-1); })});
@@ -13327,7 +13599,7 @@ int strip_under_mouse() {
 const char* rail_kind_tip(int nvid) {
     switch (nvid) {
     case 610: return ui_text("TipRailPlain", "plain rails, on the ground");
-    case 600: return ui_text("TipRailSwamp", "swamp rails, on an embankment over the swamp");
+    case 600: return ui_text("TipRailSwamp", "swamp rails: thin rails without sleepers");
     case 611: return ui_text("TipRailDestroyed", "destroyed rails: trains go slowly there until the repair car mends them");
     case 601: return ui_text("TipRailSwampDestroyed", "destroyed swamp rails: trains go slowly there until the repair car mends them");
     case 613: return ui_text("TipRailIce", "ice rails, on light trestles");
@@ -15246,15 +15518,12 @@ void draw_interface() {
                     ui_printf(ui_format("StatusLift", "height above the ground: %d (PgUp / PgDn, Shift by 16; Home: on the ground)"),
                               static_cast<int>(std::lround(lift_of(g_selection[0])))).c_str());
     if (tool() == Tool::Track && !g_track_bed) {
-        char bed[200];
-        std::snprintf(bed, sizeof bed, ui_format("StatusRailLevel", "rail (V): %s, level %d, every rail %s (Ctrl+wheel, PgUp / PgDn), gravel bed (B): %s"),
+        char bed[400];
+        std::snprintf(bed, sizeof bed, ui_format("StatusRailLevel", "rail (V): %s, level %d, every rail %s (Ctrl+wheel, PgUp / PgDn), under it (B: the bed): %s"),
                       rail_kind_name(RAIL_KINDS[g_rail_kind]), track_level(),
                       g_ramp > 0 ? ui_text("WordClimbs", "climbs") : g_ramp < 0 ? ui_text("WordDescends", "descends")
                                                                      : ui_text("WordFlat", "flat"),
-                      swamp_rail(RAIL_KINDS[g_rail_kind]) ? ui_text("WordEmbankment", "the embankment")
-                      : ice_rail(RAIL_KINDS[g_rail_kind]) ? ui_text("WordTrestles", "the trestles")
-                      : g_bed && bed_kind_of(g_bed) >= 0 ? bed_kind_name(bed_kind_of(g_bed))
-                      : g_bed ? std::to_string(g_bed).c_str() : ui_text("WordNone", "none"));
+                      under_name().c_str());
         const std::string ground = std::string(bed) + ui_printf(ui_format("StatusRaiseGround", ", the ground under rising rails (G): %s"), raise_name());
         status_line(v.l, v.t + 2 * LINE_HEIGHT, ground.c_str());
         status_line(v.l, v.t + 3 * LINE_HEIGHT, joints_status().c_str());   // the marks counted
@@ -15757,8 +16026,7 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
             g_spacing = (std::max)(MIN_SPACING, (std::min)(MAX_SPACING, g_spacing + (w == VK_OEM_PERIOD ? SPACING_STEP : -SPACING_STEP)));
             MESSAGE("MsgSpacing", "spacing %d px", g_spacing);
         } else if (tool() == Tool::Track && w == 'V') {
-            g_rail_kind = (g_rail_kind + 1) % RAIL_KIND_COUNT;
-            rail_kind_message();
+            next_rail_kind();
         } else if (tool() == Tool::Track && (w == VK_PRIOR || w == VK_NEXT)) {
             const int want = w == VK_PRIOR ? 1 : -1;
             set_ramp(g_ramp == want ? 0 : want);
@@ -15772,7 +16040,7 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
             g_show_heights = !g_show_heights;
             MESSAGE("MsgHeights", "ground heights everywhere (H): %s", g_show_heights ? ui_text("WordOn", "on") : ui_text("WordOff", "off"));
         } else if (tool() == Tool::Track && w == 'B') {
-            // the bed's switch: on (the kind last chosen, also onto plain rails from the supports or trestles) or off
+            // the bed's switch: on (the kind last chosen, also in place of the supports or a bridge) or off; the rails stay
             set_under(under_rail() == Under::Bed ? Under::Nothing : Under::Bed);
         }
         else if ((w == VK_DELETE || w == 'T') && g_selection.empty() && g_push_selected >= 0) {   // a push line selected
