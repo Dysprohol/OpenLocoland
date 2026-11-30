@@ -1208,16 +1208,22 @@ def _image_frame(path, frame, work):
 
 
 # The atlas' first frames, before the objects' icons (editor_edit.cpp takes them by their place): the Track tool's
-# kinds of rail in its row's order (RAIL_KINDS there) and the Water tool's kinds (WATER_KINDS there). A rail kind's
-# icon is the middle of its straight across (frame RAIL_ICON_FRAME of its 37), RAIL_ICON_SPAN px square around the
-# middle of the intact kind's rails (so a destroyed one shows its break in the same place), fitted into the cell's
-# inside: a straight piece of track running out of the cell at both sides, the destroyed kinds broken in the middle;
-# a swamp rail on its wooden supports (RAIL_SUPPORTS: the TERRAIN object 602 the editor lays 28 under it).
+# kinds of rail in its row's order (RAIL_KINDS there), the Water tool's kinds (WATER_KINDS there) and what the Track
+# tool's UNDER IT lays (under_icon there). A rail kind's icon is the middle of its straight across (frame
+# RAIL_ICON_FRAME of its 37), RAIL_ICON_SPAN px square around the middle of the intact kind's rails (so a destroyed one
+# shows its break in the same place), fitted into the cell's inside: a straight piece of track running out of the cell
+# at both sides, the destroyed kinds broken in the middle - the rails alone, what goes under them is UNDER IT's (until
+# 2026-11-30 the swamp rails stood on their wooden supports here). An UNDER IT icon is the four gravel beds and the swamp's
+# wooden supports (UNDER_ICON_KINDS: the VID and how far down the screen it is drawn under the rail) with a short piece
+# of plain rail lying on it, UNDER_ICON_SPAN px square around the rail's middle and half that depth below it, fitted into
+# the cell: a bed with the rail across its middle (the decal's top centred on the rail, as the band of gravel in play;
+# the editor draws the object 18 lower, where it lies), the supports 25 under a plain rail as the editor lays them.
 # A water kind's icon is the middle WATER_ICON_SPAN px of its tile's first frame, filling the cell's inside.
 RAIL_ICON_KINDS = ((610, 610), (600, 600), (611, 610), (601, 600), (613, 613), (614, 613))   # (VID, intact VID)
 WATER_ICON_KINDS = (204, 199, 205, 229, 293)
-RAIL_ICON_FRAME, RAIL_ICON_SPAN, WATER_ICON_SPAN = 1, 54, 80
-RAIL_SUPPORTS = {600: (602, 28), 601: (602, 28)}   # the swamp rails' wooden supports, 28 under them (the missions')
+UNDER_ICON_KINDS = ((612, 0), (615, 0), (616, 0), (617, 0), (602, 25))   # (VID, px under the rail on the screen)
+UNDER_ICON_RAIL = 610
+RAIL_ICON_FRAME, RAIL_ICON_SPAN, UNDER_ICON_SPAN, WATER_ICON_SPAN = 1, 54, 64, 80
 # The effects that draw nothing on a held level (a generator's picture is vid\generator.vid, or empty.vid): their
 # icon is what they make, from the player's own pictures - the particle the generator puts out (the child of its
 # STAND or DEATH animation in objects.res, followed while it draws nothing), at its liveliest frame (the most
@@ -1346,26 +1352,30 @@ def make_editor_palette(game_folder, palette_tsv, output_tsv, output_vid):
             cell.alpha_composite(picture.convert("RGBA"), (1, 1))
             return cell.convert("RGB")
 
-        def rail_picture(nvid):   # the rail's straight across; a swamp rail on its wooden supports, as it is laid
+        def straight(nvid):   # an object's straight across (the rails' frame: the beds and the supports have their 37 too)
             o = objects.get(str(nvid))
-            rail = _image_frame(os.path.join(game_folder, o["imageFile"]), RAIL_ICON_FRAME, frames_dir) if o else None
-            under = objects.get(str(RAIL_SUPPORTS[nvid][0])) if rail is not None and nvid in RAIL_SUPPORTS else None
-            if under is None:
+            return _image_frame(os.path.join(game_folder, o["imageFile"]), RAIL_ICON_FRAME, frames_dir) if o else None
+
+        def rail_picture(nvid, under=None):   # the rail's straight across; `under` (VID, depth): with that under it, as laid
+            rail = straight(nvid)
+            below = straight(under[0]) if rail is not None and under else None
+            if below is None:
                 return rail
-            supports = _image_frame(os.path.join(game_folder, under["imageFile"]), RAIL_ICON_FRAME, frames_dir)
-            if supports is None:
-                return rail
-            out = Image.new("RGBA", rail.size)
-            out.alpha_composite(supports.crop((0, 0, supports.size[0], supports.size[1] - RAIL_SUPPORTS[nvid][1])), (0, RAIL_SUPPORTS[nvid][1]))
+            depth = under[1]
+            out = Image.new("RGBA", (max(rail.size[0], below.size[0]), max(rail.size[1], below.size[1] + depth)))
+            out.alpha_composite(below, (0, depth))   # a picture `depth` lower on the screen: the object that much under it
             out.alpha_composite(rail)
             return out
 
-        def rail_cell(nvid, intact):
-            picture, middle = rail_picture(nvid), rail_picture(intact)
+        def rail_cell(nvid, intact, under=None):
+            picture, middle = rail_picture(nvid, under), rail_picture(intact, under)
             if picture is None or middle is None or middle.getbbox() is None:
                 return ground.copy().convert("RGB")
             l, t, r, b = middle.getbbox()
             cx, cy, h = (l + r) // 2, (t + b) // 2, RAIL_ICON_SPAN // 2
+            if under:   # around the rail's own middle and half the way down to what is under it
+                l, t, r, b = straight(intact).getbbox()
+                cx, cy, h = (l + r) // 2, (t + b) // 2 + under[1] // 2, UNDER_ICON_SPAN // 2
             return inside(picture.crop((cx - h, cy - h, cx + h, cy + h)).resize((size - 2, size - 2), SHRINK))
 
         def water_cell(nvid):
@@ -1556,8 +1566,9 @@ def make_editor_palette(game_folder, palette_tsv, output_tsv, output_vid):
                 x += w - 1
 
         frames = {}   # nvid -> its cell: an object listed in several groups (a decal under its terrain and under DECORATIONS) has one icon
-        # first the kinds of rail and of water (RAIL_ICON_KINDS, WATER_ICON_KINDS)
-        cells = [rail_cell(n, intact) for n, intact in RAIL_ICON_KINDS] + [water_cell(n) for n in WATER_ICON_KINDS]
+        # first the kinds of rail and of water, then UNDER IT's (RAIL_ICON_KINDS, WATER_ICON_KINDS, UNDER_ICON_KINDS)
+        cells = ([rail_cell(n, intact) for n, intact in RAIL_ICON_KINDS] + [water_cell(n) for n in WATER_ICON_KINDS] +
+                 [rail_cell(UNDER_ICON_RAIL, UNDER_ICON_RAIL, under) for under in UNDER_ICON_KINDS])
         for r in rows:
             if r["nvid"] not in frames:
                 frames[r["nvid"]] = len(cells)

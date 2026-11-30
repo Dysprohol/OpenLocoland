@@ -2056,8 +2056,9 @@ int palette_icon(int nvid) {
     return -1;
 }
 
-// The first frame of VID 944 the objects' icons take: the frames before it are the Track tool's kinds of rail
-// (tools/patch_data.py RAIL_ICON_KINDS); 0 for an atlas made before those (no rail icons in it).
+// The first frame of VID 944 the objects' icons take: the frames before it are the Track tool's kinds of rail, the
+// Water tool's kinds and the Track tool's UNDER IT (tools/patch_data.py RAIL_ICON_KINDS, WATER_ICON_KINDS,
+// UNDER_ICON_KINDS); 0 for an atlas made before those (no rail icons in it).
 int palette_first_frame() {
     load_palette();
     int first = -1;
