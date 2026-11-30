@@ -246,11 +246,17 @@ Co widać:
   początku wyłączona; edytor pamięta, czy grała i który plik. **TEST BEZ ZAPISU** i **ZAGRAJ
   ZAPISANA MAPE** grają własną muzykę mapy.
 - **Przyciski ? i menu** na lewym końcu paska (tam, gdzie gra ma przycisk pauzy). **?** (albo F1)
-  otwiera pomoc: 35 stron z tym, co jest w tym rozdziale, w skrócie. Zaczyna się od **spisu
+  otwiera pomoc: 36 stron z tym, co jest w tym rozdziale, w skrócie. Zaczyna się od **spisu
   treści**: kategorie (PODSTAWY, TORY I POCIAGI, OBIEKTY, MISJA I ZAPIS, TEREN, PRZYJAZDY I FABRYKI)
   po lewej, strony tej pod myszą po prawej - kliknięcie otwiera stronę. Strona ma swoją kategorię za
-  tytuł i swój numer (5 / 33); strzałki, Page Up / Down i kółko zmieniają strony, a **SPIS TRESCI**,
+  tytuł i swój numer (5 / 36); strzałki, Page Up / Down i kółko zmieniają strony, a **SPIS TRESCI**,
   `Esc` albo prawy przycisk wracają do spisu.
+  **Żeby coś znaleźć, wpisz słowo** (albo najpierw kliknij lupę w prawym dolnym rogu okna): pole pod
+  oknem je pokazuje, a pomoc wypisuje strony, które mają każde wpisane słowo - w tytule albo w tekście,
+  wielkimi literami czy nie, z polskimi znakami czy bez, po polsku albo po angielsku -, najlepsze
+  najpierw, każdą z wierszem, w którym jest słowo. `Góra` / `Dół` i `Enter` albo kliknięcie otwierają
+  stronę ze znalezionymi słowami podświetlonymi i podkreślonymi; `Esc` wraca do listy, a `Esc` na niej
+  czyści szukanie.
 
   ![Spis treści pomocy](img/help-contents-pl.jpg)
 
@@ -271,7 +277,9 @@ Co widać:
   pyta, czy zapisać zmiany) i **powrót do mapy**. Przycisk armii to flaga w kolorze, jaki ta armia ma na tej
   mapie; kliknięcie przechodzi JAK W MISJACH, NASI, WROG, NEUTRALNI, PIRACI - to ten sam wybór co wiersz
   **ARMIA** okna (w Przyjazdach pociągów **KTO** przyjazdu). Ciemny przycisk nic w tym oknie nie robi; wiersz
-  stanu mówi, co robi ten pod myszą.
+  stanu mówi, co robi ten pod myszą. Okrągłe gniazdo w prawym dolnym rogu ma **lupę** szukania - we
+  Wszystkich obiektach, Pojazdach i pomocy; w Przyjazdach pociągów, panelu fabryki i menu, które nie
+  szukają, jest szara i przygaszona, bez pola pod oknem.
 
 **Większy edytor:** **INTERFEJS EDYTORA** w ustawieniach gry (pod **WIELKOSC INTERFEJSU**) powiększa
 dwa albo trzy razy pasek edytora, jego wiersze, wiersz stanu, podpowiedzi, przyciski ? i menu oraz każdy
@@ -485,7 +493,7 @@ przełącza). Żeby podmienić podsypkę pod gotowym torem - zwykłą na wulkani
 szyn - kropki pokazują, które szyny pędzel sięga - a dostają tę podsypkę zamiast dotychczasowej;
 prawy przycisk albo Shift zabiera ich podsypkę (także luźną, zostawioną przez starszą wersję
 edytora), **POD CALA MAPA** podmienia pod każdą szyną naraz. Nic nie zostaje luzem na ziemi, obraz
-terenu nie jest ruszany. (Cztery podsypki tematu **Dekoracje** robią tę samą podmianę pędzlem
+terenu nie jest ruszany. (Cztery podsypki tematu **Kolej** robią tę samą podmianę pędzlem
 dekoracji.)
 
 **KLADZIE: PAS** to co innego: wmalowuje pas żwiru w obraz terenu pod szynami, po których przejdzie
@@ -759,8 +767,8 @@ nim**.
 ### 8. Ozdoby
 
 **Dekoracje**: trawa, krzaki, kwiaty, kamienie, bruk, podsypki (zmieniają podsypkę torów, zob.
-„Podsypka” wyżej), wraki... - temat **Dekoracje** we
-Wszystkich obiektach, każda dekoracja na jednej liście (`[` `]` z dowolnego narzędzia tam prowadzą).
+„Podsypka” wyżej), wraki... - we Wszystkich obiektach każda w temacie swojego terenu, a wszystkie
+na jednej liście, **DEKORACJE**, którą `[` `]` z dowolnego narzędzia kładą na rząd nad paskiem.
 Rząd nad paskiem pokazuje temat (jego strzałki zmieniają strony); nazwa tej pod wskaźnikiem pokazuje
 się nad nią, kliknięcie tam wybiera jedną, tak samo `[` `]`. Kliknięcie
 na mapie stawia jedną tak, jak ją widać (`R` `E` ją obracają), przeciąganie rozrzuca je w promieniu

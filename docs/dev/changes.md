@@ -1024,6 +1024,23 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       (All objects, Vehicles) or the opened arrival's WHO; a button that does nothing in a window is drawn off. The
       pictures are the pause menu's own (VID 471) and the main menu's flag (VID 467), cut into VID 948 at build
       time; the game's own pause menu is unchanged.
+  86. the editor's help searches its pages, and is up to date (editor-ui.md "The help's search", "The search's
+      socket in every window", "The Help and Menu buttons"; the maintainer's question of 2026-11-30): the help
+      window had the palette's magnifier socket but no search. Typing in the help (or a click on the magnifier or
+      the field under the window, the palette's own) lists the pages that have every word typed - in the title or
+      the text, any case, with or without accents, in the language shown or in English -, the best first, each
+      with the line that matched; Enter or a click opens the page with the words lit and underlined, Esc goes
+      back to the list and clears it there. The windows without a search (Train arrivals, a factory's panel,
+      Menu) show the magnifier grey and dim, with no field. The 35 pages were checked against the editor: the
+      palette's groups, its search, scrolling list and tube, the seven sockets, the player's side, rising water,
+      the polar rats and robots on parade, the meadow and one's own textures, the pipeline, bridges onto the
+      track, the depth repair on load and the fort that turns every way were missing or out of date (English
+      pages 1, 3, 4, 5, 8, 9, 11, 15, 16, 22, 23, 30, 31, Polish the same but 4 and 5; a new page 36 on the Paint
+      tool's textures);
+      page 31 is now the windows' round buttons and search (copy and paste went to page 3, the ground under
+      rising rails to 23), rising water moved to GROUND, so every category has six pages and no title is cut to
+      a line. The other packs' pages 8 and 15 lost what is no longer true (the DECORATIONS theme, the fort turned
+      only round); their new texts are left to the translators.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

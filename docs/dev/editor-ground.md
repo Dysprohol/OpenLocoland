@@ -735,7 +735,8 @@ and a drag moves it. The search has a place of its own: a field under the window
 read-out, VID 946, made from the state bar's money plate - with its right end beside the round socket at the
 window's bottom right, where a magnifier is (VID 947); both light up while a search is typed or after a click
 on either, the field's text is what was typed and its blinking cursor, else TYPE A VID OR A NAME; the mouse over
-either puts that in the status line. The field stays above the editor's strip and bar at the bigger interface
+either puts that in the status line (`draw_search`, which the help's search shares; the windows without a search
+show the magnifier grey and no field - editor-ui.md "The help's search", "The search's socket in every window"). The field stays above the editor's strip and bar at the bigger interface
 sizes: its bottom is 175 px below the device's middle, and at twice on 1920 x 1080 the strip begins about
 180 px below it (three times on 2560 x 1440, where the device moves up, leaves a few pixels less - not
 checked in the game). Hit boxes follow what is drawn (`group_at` the rows in view,

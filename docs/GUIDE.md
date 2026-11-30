@@ -247,11 +247,16 @@ What you see:
   settings. Off at first; the editor remembers whether it played and which file. **QUICK TEST, NO
   SAVE** and **PLAY THE SAVED MAP** play the map's own music.
 - **The ? and menu buttons** at the left end of the bar (where the game has its pause button).
-  **?** (or F1) opens the help: 35 pages with everything of this chapter in short. It starts on
+  **?** (or F1) opens the help: 36 pages with everything of this chapter in short. It starts on
   its **contents**: the categories - BASICS; TRACK AND TRAINS; OBJECTS; MISSION, SAVING; GROUND;
   ARRIVALS, FACTORIES - on the left, the pages of the one under the mouse on the right - a click opens
-  one. A page has its category for the title and its number (5 / 33); the arrows, Page Up / Down and
+  one. A page has its category for the title and its number (5 / 36); the arrows, Page Up / Down and
   the wheel turn the pages, and **CONTENTS**, `Esc` or the right button go back to the contents.
+  **To find something, type a word** (or click the magnifier at the window's bottom right first): the
+  field under the window shows it, and the help lists the pages that have every word typed - in the
+  title or the text, in capitals or not, with or without accents, in your language or in English -,
+  the best first, each with the line where the word is. `Up` / `Down` and `Enter` or a click open one,
+  with the words lit and underlined; `Esc` goes back to the list, and `Esc` there clears the search.
 
   ![The help's contents](img/help-contents-en.jpg)
 
@@ -272,7 +277,10 @@ What you see:
   the menu** (it asks whether to save the changes first) and **back to the map**. The army button is a flag in
   the colour that army has on this map; a click steps AS IN THE MISSIONS, OURS, ENEMY, NEUTRAL, PIRATES - the
   same choice as the window's **ARMY** row (in Train arrivals the arrival's **WHO**). A dark button does
-  nothing in that window; the status line names the one under the mouse.
+  nothing in that window; the status line names the one under the mouse. The round socket at the
+  bottom right holds the **magnifier** of the search - in All objects, Vehicles and the help; in Train
+  arrivals, a factory's panel and the menu, which have no search, it is grey and dim, with no field
+  under the window.
 
 **A bigger editor:** **EDITOR INTERFACE** in the game's settings (under **INTERFACE SIZE**) makes the
 editor's bar, its rows, the status line, the hints, the ? and menu buttons and every panel twice or three
@@ -488,7 +496,7 @@ row, then drag along the rails - dots show which rails the brush reaches - and t
 instead of the one they had; the right button or Shift takes their beds away (also a loose bed left
 by an older version of the editor), **UNDER THE WHOLE TRACK** swaps every rail's at once. Nothing is
 dropped loose on the ground, and the picture is not touched. (The four gravel beds of the
-**Decorations** theme do the same swap from the Decals brush.)
+**Railway** theme do the same swap from the Decals brush.)
 
 **LAYS: BAND** is a different thing: it paints a band of gravel into the ground's picture under
 the rails the brush goes over, as three missions did instead of laying objects: **KIND**, **WIDTH**
@@ -764,8 +772,8 @@ right next to it**.
 ### 8. Decorate
 
 **Decals**: grass, bushes, flowers, stones, paving, the gravel beds (they re-bed the track, see
-"The gravel bed" above), wrecks... - the **Decorations**
-theme of All objects, every decal in one list (`[` `]` from any tool take you there). The row above the
+"The gravel bed" above), wrecks... - in All objects each in the theme of its land, and every decal in
+one list, **DECORATIONS**, which `[` `]` from any tool put on the row above the bar. The row above the
 bar shows the theme (its arrows turn the pages); the name of the one under the pointer shows above it, a
 click there picks one, and so do `[` `]`. A click on the map
 puts one as shown (`R` `E` turn it), a drag scatters them in the radius (Ctrl+wheel, `+` `-`) in their looks

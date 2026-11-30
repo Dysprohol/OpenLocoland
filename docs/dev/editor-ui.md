@@ -121,14 +121,16 @@ pictures (22 px right of the device's middle, 18 up), the title in the menu titl
 the text in the menu font (VID 2), the page arrows (VIDs 475/476) and the start button (VID 477)
 with "back to the map". **Help** (the ? button or F1) shows the editor's help pages the way the
 game shows its own (`maps\menu4.lst` -> `menu41.txt` ...): `maps\edithelp.lst` lists
-`maps\edithelp1.txt` ... `edithelp23.txt` - in the order a new user needs them: what the editor
+`maps\edithelp1.txt` ... `edithelp36.txt` - in the order a new user needs them: what the editor
 is (the bar, the status line, the two buttons), the bar's tools, selecting and placing (the mouse,
 undo), the keys, laying track, trains, the object's panel, all objects and decals, the mission,
 saving and playing, the ground (height, paint, water, regions, map size), the ground tools' rows,
-then the train arrivals and the orders (13, 14) turning (15) and the citadel, Charybdis, fly nests and mines (16), a factory's plan (17), the crusher, Scylla and the decorations' sets (18), the gravel bed (19), the neutrals and the pirates (20), the map files (21: a map is its folder, the
-page finds it, Rename or delete, the names), placing - the track as a help, overlaps, flags (22), the rails' lattice (23), the placing helps (30: the grid, onto the track, the height, the turn, scattering), copy and paste and the ground under rising rails (31) - in the format of those pages (CP1250, CRLF, the first line the page's title, at most
+then the train arrivals and the orders (13, 14) turning (15) and the citadel, Charybdis, fly nests, mines, the polar rat, the robots on parade and the pipeline (16), a factory's plan (17), the crusher, Scylla and the decorations' sets (18), the gravel bed (19), the neutrals and the pirates (20), the map files (21: a map is its folder, the
+page finds it, Rename or delete, the names), placing - the track as a help, overlaps, flags (22), the rails' lattice and the ramps with the ground under rising rails (23), the placing helps (30: the grid, onto the track, the height, the turn, scattering), the windows' round buttons and their search (31), sheets of water (32), the track's joints (33), the map's own script (34), rising water (35) and the Paint tool's textures, the meadow, one's own and the depth repair on load (36) - in the format of those pages (CP1250, CRLF, the first line the page's title, at most
 44 characters a line - the ESC pairs not counted, so a line with lit words is longer in the file - and 14
-lines, ESC 7 / ESC 2 switch to the lit font VID 7 and back to VID 2):
+lines, ESC 7 / ESC 2 switch to the lit font VID 7 and back to VID 2; the pages were checked against the editor
+and made clearer on 2026-11-30: copy and paste moved to page 3, the ground under rising rails to 23, page 31 became
+the windows' page, 36 is new, and the keys are written alike - `PGUP / PGDN`, `R / E, CTRL+WHEEL`, `PAGE n`):
 English in `game/maps/` (the fallback of every pack) and the others in `lang/<code>/game/editor/`; the files are
 opened through the game's own `CreateFileA` import, so the chosen pack's copies are read. Help opens on
 its **contents**, built from the pages' first lines and the categories of `edithelp.lst`: a line of the
@@ -136,9 +138,10 @@ list is the page's file, the `[Editor]` key of its category and the category's E
 tab-separated (`maps\edithelp5.txt<TAB>HelpCatTrack<TAB>TRACK AND TRAINS`); the categories come in
 the order of their first pages, a page keeps its number (its line), and a line with the file alone is
 in the category of the page before - so a new page is one line of the list, with a category of its
-own (a new `HelpCat...` key in the six packs) or an existing one. Six now: BASICS (1-4, 15, 31), TRACK AND
-TRAINS (5, 6, 23, 24, 28, 33), OBJECTS (7, 8, 16, 18, 22, 30), MISSION, SAVING (9, 10, 20, 21, 29), GROUND (11, 12,
-19, 32), ARRIVALS, FACTORIES (13, 14, 17, 25, 26, 27). The contents has a row for every page of a category and no
+own (a new `HelpCat...` key in the six packs) or an existing one. Six now, six pages each, so every title keeps
+its two lines: BASICS (1-4, 15, 31), TRACK AND TRAINS (5, 6, 23, 24, 28, 33), OBJECTS (7, 8, 16, 18, 22, 30),
+MISSION, SAVING (9, 10, 20, 21, 29, 34), GROUND (11, 12, 19, 32, 35, 36), ARRIVALS, FACTORIES (13, 14, 17, 25, 26,
+27) - until 2026-11-30 MISSION, SAVING had seven (35 there), and its titles were cut to one line. The contents has a row for every page of a category and no
 second page. Six rows of two lines fill the panel's height above the bottom strip; until 2026-11-25 a category of
 more ran over the strip and out of the panel (OBJECTS had 9 pages in v0.2.11, TRACK AND TRAINS 7 with page 33; 20,
 26, 29 and 31 were moved on 2026-11-15, and the list kept to six a category). Now a column of more than six rows -
@@ -154,7 +157,45 @@ the title (VID 3, so a category's name is at most 19 characters) and in the stri
 with its lamp and the page's number (`HelpPageNumber`, "5 / 17"); CONTENTS, Esc or the right button go
 back to the contents, at that page's category; the arrows, Left / Right, Page Up / Down and the wheel
 turn the pages with the contents before page 1 (LocoFix.log: "panel: help page 5", "panel: help
-contents"). `check_lang.py` checks the `HelpCat...` keys against the title font as well. **Menu**
+contents"). `check_lang.py` checks the `HelpCat...` keys against the title font as well.
+**The help's search** (`editor_panel.cpp`, "the help's search"; the maintainer's question of 2026-11-30: the
+magnifier and the field were there but searched only the palette). Typing while the help is open - on the contents
+or a page, as in the palette: letters, digits, a space, Backspace, 24 characters at most, the key's character only
+when its key went down in the window (`g_search_key`) - or a click on the magnifier or the field (the field then
+waits for a key, lit with its cursor; a second click with nothing typed puts it out) is a search of the pages. The
+field and the magnifier are the palette's (`draw_search`, below; the hint TYPE A WORD TO FIND, `HelpSearchHint`). A
+page is found when every word typed is in its title or its text - any case, and a letter with or without its
+accent (each code page's bytes folded by `FoldStringW` to their base letter, the Polish l with stroke too; the
+typed text in the system's code page, as an ANSI window's `WM_CHAR` brings it, the pages in the pack's), in the
+pack's own page or, failing that, in the English one (the game folder's `maps\edithelp*.txt`, read past the pack's
+redirection, kept only where it differs), so an English word finds a page in every pack. The lines are joined for
+the search, so two words broken over two lines are found together. The best first: a word in the title counts 200,
+the words together as typed in the title 1000 and in the text 60 a time (three at most), each time a word comes in
+the text 10 (six at most); a page found only in English counts half. In place of the contents the window shows
+SEARCH for the title, CONTENTS with its lamp and the list's page (1 / 3) above it, and a row a page - six a page of
+the list, the contents' rows' height - with its lamp, its title and under it the line that matched best (the words
+together first, else the most of them; the title alone: the first line of text), cut round the first word found
+with ".." where it is cut; the words found are lit and underlined, the row Enter opens lit (or the one under the
+mouse), NOTHING FOUND when nothing has the words. Up / Down choose the row, Enter or a click opens the page with
+the words found lit and underlined (`draw_marked`: the lit font and a line under them, `edit_fill` drawn before
+the texts), the arrows, Left / Right, Page Up / Down and the wheel turn the list's pages - on a page the help's
+pages as before, with the words marked wherever they are. Esc or the right button on a page go back to the list,
+Esc or the right button on the list put the search away (the contents), CONTENTS and the help socket go to the
+contents. LocoFix.log: `panel: help search "water" - 4 found`, "panel: help search's first: page 32", "panel: help
+page 35 (the search's words marked)". The help opens with no search. Checked in the test rig at 1024 x 768 against
+4353ba1's build (where typing in the help did nothing): in English "water" (4 pages), "rising water" (2, page 35
+first), "copy" (2) and "xyzzy" (NOTHING FOUND), Down and Enter, the page with the words marked, Esc back to the list
+and again to the contents; in Polish "woda" (4), "track" (17, found in the English pages, the Polish titles with the
+English lines), "wlasne" and "wysokosc" (5 and 9: the pages' WŁASNE and WYSOKOŚĆ), the 36 pages turned one by one
+in both languages; the magnifier grey in Menu (its status line), Train arrivals and an enemy factory's panel, and
+unchanged in All objects.
+**The search's socket in every window** (`draw_search`; the maintainer's wish of 2026-11-30). The round socket at
+the window's bottom right holds the magnifier in every window of the frame: in All objects, Vehicles and the help
+it is the search's (dark, lit under the mouse and while a search is typed or the field waits, the field under the
+window); in Train arrivals, a factory's panel and Menu, which have no search, it is VID 947's third frame - the
+magnifier in dim greys on a dark grey disc (`patch_data.make_editor_search`), as a socket that does nothing - with
+no field under the window, and the status line says "Search: this window has none" (`SearchNone`) with the mouse
+over it. **Menu**
 has a row per command - the lamp of the custom maps page (VID 472, pulsing under the mouse) and the
 text, lit under the mouse - New map, Load, Save, Export, Import, Mission settings, Map size (two
 columns of seven), Play the map, Undo, Redo, Run the level, Back to the menu and Exit the game - the right
