@@ -1013,6 +1013,9 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       small text at the strip's end; the strip shows the icons' page (1 / 2). Checked in the test rig in the six
       languages, at the normal and the double interface size (Polish, German): the groups, the longest group, a
       search, NOTHING FOUND, a long name, the Vehicles palette; the old build's (e2483bf) for the same steps.
+      The editor's Menu panel (Esc) puts its right column after the left one's widest text: German's MISSION
+      SETTINGS ran into the right column and Hungarian's PLAY THE SAVED MAP reached the frame; the two texts that
+      still did not fit are shorter (German MISSION EINSTELLEN, Hungarian KÜLDETÉS ADATAI).
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

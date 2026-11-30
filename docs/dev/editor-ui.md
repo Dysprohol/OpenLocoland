@@ -157,7 +157,11 @@ turn the pages with the contents before page 1 (LocoFix.log: "panel: help page 5
 contents"). `check_lang.py` checks the `HelpCat...` keys against the title font as well. **Menu**
 has a row per command - the lamp of the custom maps page (VID 472, pulsing under the mouse) and the
 text, lit under the mouse - New map, Load, Save, Export, Import, Mission settings, Map size (two
-columns of seven), Play the map, Undo, Redo, Run the level, Back to the menu and Exit the game; a click closes the panel and posts the
+columns of seven), Play the map, Undo, Redo, Run the level, Back to the menu and Exit the game - the right
+column after the left one's widest text, as far right as its own widest text leaves inside the field (at most
+where it always stood): German's MISSIONSEINSTELLUNGEN ran into the right column's lamps and Hungarian's
+saved-map line reached the field's edge, so those two texts are shorter now (MISSION EINSTELLEN, KÜLDETÉS
+ADATAI; 2026-11-30); a click closes the panel and posts the
 window menu's command (`WM_COMMAND` with `ID_NEW` ... of `editor.cpp`), so it does exactly what
 File, Edit and Options do and the panel adds no logic of its own - the way to reach every command
 when the Windows menu bar does not open. A panel is modal: Esc, the right button or "back to the

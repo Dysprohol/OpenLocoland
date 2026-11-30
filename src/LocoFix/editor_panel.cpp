@@ -100,7 +100,8 @@ constexpr float PICTURE_DX = 22, PICTURE_DY = -18;           // the picture from
 constexpr float TITLE_X = -182, TITLE_Y = -101, TEXT_X = -175, TEXT_Y = -70;   // from the picture's middle
 constexpr float BUTTONS_Y = 131, PREVIOUS_X = -151, NEXT_X = 152;
 constexpr float ARROW_W = 63, START_W = 234, BUTTON_H = 22;
-constexpr float ROW_Y = -57, ROW_DY = 23, LEFT_X = -160, RIGHT_X = 10, LAMP_TEXT = 16, ROW_W = 160;
+constexpr float ROW_Y = -57, ROW_DY = 23, LEFT_X = -168, RIGHT_X = 10, LAMP_TEXT = 16;
+constexpr float MENU_GAP = 10, MENU_RIGHT = 182;   // the Menu panel: from a left text to a right lamp; its texts' right end
 // the help's contents (rows of two lines, a category's name GROUP_W wide), the strip above the title
 // (a page's CONTENTS and its number), the text's right end
 constexpr float CONTENTS_Y = -57, CONTENTS_DY = 30, GROUP_W = 125, PAGE_LAMP_X = -32, TEXT_RIGHT = 177;
@@ -467,15 +468,37 @@ bool on_circle(POINT m, Place c, float r) {
     return dx * dx + dy * dy <= r * r;
 }
 
+float text_width(int font, const char* text);   // below
+
+// The Menu panel's right column (its lamps' x from the picture's middle): after the left column's widest text,
+// and no further right than RIGHT_X or than leaves its own widest text inside the field (MENU_RIGHT). Until
+// 2026-11-30 it stood at RIGHT_X in every language: German's MISSIONSEINSTELLUNGEN (21 letters) ran into its
+// lamps and Hungarian's PLAY THE SAVED MAP (20) to the field's edge.
+float menu_right_x() {
+    float left = 0, right = 0;
+    for (int i = 0; i < COMMAND_COUNT; ++i)
+        (i < ROWS ? left : right) = (std::max)(i < ROWS ? left : right, text_width(FONT_TEXT, ui_text(COMMANDS[i].key, COMMANDS[i].english)));
+    const float from_left = LEFT_X + LAMP_TEXT + left + MENU_GAP, from_right = MENU_RIGHT - LAMP_TEXT - right;
+    static bool said = false;
+    if (!said && from_left > from_right) {
+        said = true;
+        patch::log("panel: the Menu panel's two columns are %.0f px wider than the field", from_left - from_right);
+    }
+    return (std::max)(from_left, (std::min)(RIGHT_X, from_right));
+}
+
 Place row_place(int i) {
     const Place p = picture();
-    return {p.x + (i < ROWS ? LEFT_X : RIGHT_X), p.y + ROW_Y + (i % ROWS) * ROW_DY};
+    return {p.x + (i < ROWS ? LEFT_X : menu_right_x()), p.y + ROW_Y + (i % ROWS) * ROW_DY};
 }
 
 int row_at(POINT m) {
+    const Place p = picture();
+    const float right = menu_right_x();
     for (int i = 0; i < COMMAND_COUNT; ++i) {
         const Place r = row_place(i);
-        if (m.x >= r.x - 12 && m.x < r.x + ROW_W && std::fabs(m.y - r.y) < ROW_DY / 2) return i;
+        const float end = i < ROWS ? p.x + right - 10 : p.x + MENU_RIGHT;
+        if (m.x >= r.x - 12 && m.x < end && std::fabs(m.y - r.y) < ROW_DY / 2) return i;
     }
     return -1;
 }
