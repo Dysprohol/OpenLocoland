@@ -750,6 +750,17 @@ void arrivals_add_car(int nvid) {
     });
 }
 
+// The frame's army socket (editor_panel.cpp): the chosen arrival's WHO while its screen is open, -2 on the
+// list, the templates and a map without arrivals; a click steps WHO to the next army (ours, the enemy's, the
+// neutrals', the pirates', ours again), as a click on that choice of the row does - one step of the history.
+int arrivals_army() { return mission_arrivals().on && g_screen == Screen::Arrival && valid() ? list()[g_selected].army & 3 : -2; }
+void arrivals_step_army() {
+    const int army = arrivals_army();
+    if (army < 0) return;
+    const int next = (army + 1) % 4;
+    change({"OpArrivalArmy", "arrival army"}, [next](Arrival& r) { set_army(r, next); });
+}
+
 int arrivals_selected() { return g_selected; }
 // Test mode (editor.cpp's panel commands): what the panel's last frame drew, as factory_rows.
 const PanelRows& arrivals_rows() { return g_rows; }

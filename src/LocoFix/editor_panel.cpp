@@ -42,6 +42,10 @@
 // The Arrivals panel (the bar's entry 0) and a factory's panel are drawn and clicked by
 // editor_arrivals.cpp and editor_factory.cpp in this frame; Ctrl+Z / Ctrl+Y reach the editor's
 // history while one is open.
+//
+// Every panel has the same seven buttons in the round sockets down the device's left side, where the
+// game's pause menu has its own: Mission settings, Undo, Options (off), Help, the army, Back to the menu,
+// Back to the map ("the frame's sockets" below; DEVELOPERS.md "The frame's sockets").
 #include "patch.h"
 #include "editor_text.h"
 
@@ -69,6 +73,8 @@ bool arrivals_release(POINT mouse);
 void arrivals_add_car(int nvid);
 bool arrivals_back();   // a step back inside the panel (an arrival -> the list); false at the list
 bool arrivals_has_back();
+int arrivals_army();   // the chosen arrival's WHO on its screen, -2 elsewhere (the frame's army socket)
+void arrivals_step_army();
 // editor_factory.cpp: a factory's panel
 void factory_draw(POINT mouse);
 void factory_draw_after();   // its Direct3D line, after the panel's texts are written
@@ -86,6 +92,8 @@ bool edit_hints_on();           // editor_edit.cpp: the hints under the cursor (
 bool edit_check_on();           // editor_edit.cpp: Check the track goes through its list - J, also over a panel
 void edit_check_step(int by);
 void edit_set_hints(bool on);
+bool edit_can_undo();           // editor_edit.cpp: the history has a step to undo
+int mission_player_side();      // editor_mission.cpp: the colour the player took (0 the game's, 1-3)
 
 namespace {
 
@@ -145,6 +153,7 @@ struct HelpGroup {
 };
 std::vector<HelpGroup> g_help_groups;   // in the order of their first pages
 std::vector<int> g_page_group;          // each page's
+std::vector<std::string> g_page_files;  // each page's file as the list names it (maps\edithelp8.txt)
 int g_help_group = 0;                   // the one whose pages the contents shows
 
 // ---- the help's pages ----
@@ -195,6 +204,7 @@ void load_pages() {
         const std::vector<std::string> f = fields(line);
         if (f[0].empty()) continue;
         g_pages.push_back(lines_of(read_text(f[0])));
+        g_page_files.push_back(f[0]);
         if (f.size() > 1 && !f[1].empty()) {
             const auto same = [&](const HelpGroup& g) { return g.key == f[1]; };
             const auto at = std::find_if(g_help_groups.begin(), g_help_groups.end(), same);
@@ -208,6 +218,7 @@ void load_pages() {
     if (g_pages.empty()) {
         g_pages.push_back({ui_text("HelpMissing", "NO HELP PAGES (MAPS\\EDITHELP.LST)")});
         g_page_group.push_back(-1);
+        g_page_files.push_back("");
     }
     if (std::find(g_page_group.begin(), g_page_group.end(), -1) != g_page_group.end()) {   // the first pages had none
         g_help_groups.insert(g_help_groups.begin(), {"HelpHeader", "EDITOR HELP"});
@@ -1077,6 +1088,173 @@ void show_page(int page) {
 
 void turn_page(int by) { show_page(g_page + by); }
 
+// ---- the frame's sockets ----
+//
+// The seven round sockets down the device's left side - where the game's pause menu (menutact.lgc) puts its
+// buttons, VID 471 at BTN_X 288, BTN_Y 223 and BTN_DY 47 of its 1024 x 768 screen with the device in its
+// middle - hold the same seven in every window (the maintainer's choice of 2026-11-30, "option A"), from the
+// top: Mission settings, Undo, Options, Help, the army, Back to the menu and Back to the map; the game's own
+// pause menu keeps its own. A socket that means nothing in a window is drawn off. The pictures are VID 948
+// (patch_data.make_editor_sockets): the pause menu's notes, restart arrow, options, ?, door and play arrow,
+// and for the army the main menu's flag (VID 467) in the armies' colours - the pause menu's face is its
+// credits, not an army.
+constexpr int VID_SOCKETS = 948, SOCKET_LOOKS = 4, SOCKET_FLAG = 6;   // VID 948: picture * SOCKET_LOOKS + look
+enum SocketLook { LOOK_NORMAL, LOOK_CHOSEN, LOOK_MOUSE, LOOK_OFF };   // STAND, STOP_MOVE, GO and OPEN of VID 471
+enum Socket { SOCKET_MISSION, SOCKET_UNDO, SOCKET_OPTIONS, SOCKET_HELP, SOCKET_ARMY, SOCKET_BACK, SOCKET_CLOSE, SOCKET_COUNT };
+constexpr int SOCKET_PICTURE[SOCKET_COUNT] = {0, 1, 2, 3, SOCKET_FLAG, 4, 5};
+constexpr float SOCKET_X = -224, SOCKET_Y = -161, SOCKET_DY = 47, SOCKET_R = 17;   // from the device's middle
+constexpr int NO_ARMY = -2;
+
+Place socket_place(int i) {
+    const Place d = device();
+    return {d.x + SOCKET_X, d.y + SOCKET_Y + i * SOCKET_DY};
+}
+
+int socket_at(POINT m) {
+    for (int i = 0; i < SOCKET_COUNT; ++i)
+        if (on_circle(m, socket_place(i), SOCKET_R)) return i;
+    return -1;
+}
+
+// The army the window's socket shows and steps: the palette's army row (-1 as in the missions), an
+// arrival's WHO; NO_ARMY where the window has none (Help, Menu, a factory, the Arrivals list).
+int window_army() {
+    if (g_panel == Panel::Palette) return g_palette_army[g_vehicles ? 1 : 0];
+    if (g_panel == Panel::Arrivals) return arrivals_army() >= 0 ? arrivals_army() : NO_ARMY;
+    return NO_ARMY;
+}
+
+// The next army: as in the missions (All objects only), ours, the enemy's, the neutrals', the pirates', and
+// round again - the row's own choices in its order.
+void step_army() {
+    if (g_panel == Panel::Palette) {
+        int& army = g_palette_army[g_vehicles ? 1 : 0];
+        army = army >= 3 ? (g_vehicles ? 0 : -1) : army + 1;
+        patch::log("panel: palette army %d (the socket)", army);
+    } else if (g_panel == Panel::Arrivals) {
+        arrivals_step_army();
+        patch::log("panel: arrival army %d (the socket)", arrivals_army());
+    }
+}
+
+// The colour army `army` shows on this map: its own, but with the player's side taken (Mission settings) army 0
+// in that side's colour and that side's army in the game's green - as set_army_gammas colours the units.
+int army_colour(int army) {
+    const int side = mission_player_side() & 3;
+    return side && army == 0 ? side : side && army == side ? 0 : army;
+}
+
+// The help page of the window (its file in maps\edithelp.lst), -1 none: the contents.
+int window_help_page() {
+    const char* file = g_panel == Panel::Palette    ? "maps\\edithelp8.txt"    // ALL OBJECTS AND DECALS
+                       : g_panel == Panel::Arrivals ? "maps\\edithelp13.txt"   // TRAIN ARRIVALS
+                       : g_panel == Panel::Factory  ? "maps\\edithelp14.txt"   // WHAT A FACTORY BUILDS
+                       : g_panel == Panel::Menu     ? "maps\\edithelp10.txt"   // SAVING AND PLAYING (the Menu panel's commands)
+                                                    : nullptr;
+    if (!file) return -1;
+    load_pages();
+    for (size_t i = 0; i < g_page_files.size(); ++i)
+        if (_stricmp(g_page_files[i].c_str(), file) == 0) return static_cast<int>(i);
+    return -1;
+}
+
+bool socket_on(int i) {
+    switch (i) {
+    case SOCKET_UNDO: return edit_can_undo();
+    case SOCKET_OPTIONS: return false;   // the game's settings page cannot be opened over the held level
+    case SOCKET_ARMY: return window_army() != NO_ARMY;
+    default: return true;
+    }
+}
+
+// The frame of VID 948 socket i shows: off, else lit under the mouse; the army's flag in the colour of the army
+// chosen (lit as the pause menu's open page; as in the missions the flag as it is), and the help's ? in the
+// help itself lit the same way.
+int socket_frame(int i, POINT m) {
+    int picture = SOCKET_PICTURE[i];
+    if (!socket_on(i)) return picture * SOCKET_LOOKS + LOOK_OFF;
+    const bool over = socket_at(m) == i;
+    int look = over ? LOOK_MOUSE : LOOK_NORMAL;
+    if (i == SOCKET_ARMY && window_army() >= 0) {
+        picture = SOCKET_FLAG + army_colour(window_army());
+        if (!over) look = LOOK_CHOSEN;
+    }
+    if (i == SOCKET_HELP && g_panel == Panel::Help) look = LOOK_CHOSEN;
+    return picture * SOCKET_LOOKS + look;
+}
+
+void draw_sockets(POINT m) {
+    for (int i = 0; i < SOCKET_COUNT; ++i) {
+        const Place s = socket_place(i);
+        edit_draw_picture(VID_SOCKETS, socket_frame(i, m), s.x, s.y, STEP + 2);
+    }
+}
+
+// The window menu's command, as the Menu panel's rows send it.
+void post_command(HWND window, int id) {
+    patch::log("panel: command %d (a socket)", id);
+    PostMessageA(window, WM_COMMAND, MAKEWPARAM(id, 0), 0);
+}
+
+// A click on socket i (one that is off does nothing).
+void socket_click(HWND window, int i) {
+    if (!socket_on(i)) return;
+    patch::log("panel: socket %d", i + 1);
+    switch (i) {
+    case SOCKET_MISSION:   // the dialog; the window closes as the Menu panel's row closes it
+        open(Panel::None);
+        post_command(window, ID_MISSION);
+        break;
+    case SOCKET_UNDO:   // the window stays: the Arrivals and factory panels show the step undone
+        post_command(window, ID_UNDO);
+        break;
+    case SOCKET_HELP:   // the help on the window's page; in the help, its contents
+        if (g_panel == Panel::Help) {
+            show_page(-1);
+        } else {
+            const int page = window_help_page();
+            open(Panel::Help);
+            if (page >= 0) show_page(page);
+        }
+        break;
+    case SOCKET_ARMY:
+        step_army();
+        break;
+    case SOCKET_BACK:   // the Menu panel's BACK TO THE MENU: it asks whether to save the changes first
+        open(Panel::None);
+        post_command(window, ID_BACK);
+        break;
+    case SOCKET_CLOSE:   // as BACK TO THE MAP: the Vehicles palette of a train goes back to the train's panel
+        open(g_for_train);
+        break;
+    }
+}
+
+// The status line's words for the socket under the mouse.
+const char* socket_tip(int i) {
+    static std::string text;
+    switch (i) {
+    case SOCKET_MISSION: return ui_text("SocketMission", "Mission settings");
+    case SOCKET_UNDO:
+        return edit_can_undo() ? ui_text("SocketUndo", "Undo (Ctrl+Z)") : ui_text("SocketUndoNone", "Undo: nothing to undo");
+    case SOCKET_OPTIONS:
+        return ui_text("SocketOptions", "Options: the game's settings page - in the main menu, or Esc while the level runs (Ctrl+R)");
+    case SOCKET_HELP:
+        return g_panel == Panel::Help ? ui_text("SocketHelpContents", "Help: the contents") : ui_text("SocketHelp", "Help on this window (F1)");
+    case SOCKET_ARMY: {
+        const int army = window_army();
+        if (army == NO_ARMY) return ui_text("SocketArmyNone", "Army: this window has none");
+        const char* name = army < 0 ? ui_text("PaletteArmyMissions", "AS IN THE MISSIONS") : ui_text(ARMY_KEYS[army & 3], ARMY_WORDS[army & 3]);
+        text = g_panel == Panel::Arrivals ? ui_printf(ui_format("SocketArmyArrival", "Whose train arrives: %s - a click: the next army"), name)
+                                          : ui_printf(ui_format("SocketArmy", "Army of what is placed next: %s - a click: the next army"), name);
+        return text.c_str();
+    }
+    case SOCKET_BACK: return ui_text("SocketBack", "Back to the menu (asks whether to save the changes)");
+    case SOCKET_CLOSE: return ui_text("SocketClose", "Back to the map");
+    }
+    return nullptr;
+}
+
 // A click on the help: a category or a page of the contents, a page's CONTENTS.
 void help_click(POINT m) {
     if (g_page < 0 && help_group_at(m) >= 0) g_help_group = help_group_at(m);
@@ -1128,6 +1306,7 @@ void panel_draw_open(POINT m) {
             edit_draw_picture(VID_PREVIOUS, 0, p.x + PREVIOUS_X, p.y + BUTTONS_Y, STEP + 2);
         }
     }
+    if (g_panel != Panel::None) draw_sockets(m);   // the frame's seven sockets, in every window
 }
 
 // The name of the button under the mouse for the status line, or nullptr; in the Menu panel, what the
@@ -1138,6 +1317,7 @@ bool panel_on_menu(POINT m) { return on_circle(m, menu_button(), MENU_R); }
 const char* panel_tip(POINT m) {
     if (on_circle(m, help_button(), HELP_R)) return ui_text("ButtonHelp", "Help (F1)");
     if (on_circle(m, menu_button(), MENU_R)) return ui_text("ButtonMenu", "Menu");
+    if (g_panel != Panel::None && socket_at(m) >= 0) return socket_tip(socket_at(m));
     if (g_panel == Panel::Palette && (on_lens(m) || on_field(m))) return ui_text("PaletteSearchHint", "TYPE A VID OR A NAME");
     if (g_panel == Panel::Menu) {
         const int row = row_at(m);
@@ -1214,6 +1394,7 @@ bool panel_message(HWND window, UINT m, WPARAM w, POINT mouse) {
         if (on_circle(mouse, help_button(), HELP_R)) open(g_panel == Panel::Help ? Panel::None : Panel::Help);
         else if (on_circle(mouse, menu_button(), MENU_R)) open(g_panel == Panel::Menu ? Panel::None : Panel::Menu);
         else if (on_close(mouse)) open(g_for_train);
+        else if (socket_at(mouse) >= 0) socket_click(window, socket_at(mouse));
         else if (on_previous(mouse) && g_panel == Panel::Arrivals) arrivals_back();
         else if (on_previous(mouse) && g_panel == Panel::Factory) factory_back();
         else if (on_previous(mouse)) turn_page(-1);

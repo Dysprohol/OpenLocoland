@@ -264,6 +264,15 @@ Co widać:
 
   ![Menu edytora](img/editor-menu-pl.jpg)
 
+  Każde okno edytora (pomoc, menu, Wszystkie obiekty, Pojazdy, Przyjazdy pociągów, panel fabryki) ma po
+  lewej te same **siedem okrągłych przycisków**, tam, gdzie menu gry pod Esc ma swoje; od góry:
+  **ustawienia misji**, **cofnij**, opcje (zawsze ciemne: ustawienia gry są w menu głównym albo pod `Esc`,
+  gdy mapa działa w **TEST BEZ ZAPISU**), **pomoc** do tego okna, **armia**, **powrót do menu** (najpierw
+  pyta, czy zapisać zmiany) i **powrót do mapy**. Przycisk armii to flaga w kolorze, jaki ta armia ma na tej
+  mapie; kliknięcie przechodzi JAK W MISJACH, NASI, WROG, NEUTRALNI, PIRACI - to ten sam wybór co wiersz
+  **ARMIA** okna (w Przyjazdach pociągów **KTO** przyjazdu). Ciemny przycisk nic w tym oknie nie robi; wiersz
+  stanu mówi, co robi ten pod myszą.
+
 **Większy edytor:** **INTERFEJS EDYTORA** w ustawieniach gry (pod **WIELKOSC INTERFEJSU**) powiększa
 dwa albo trzy razy pasek edytora, jego wiersze, wiersz stanu, podpowiedzi, przyciski ? i menu oraz każdy
 panel, niezależnie od interfejsu samej gry; mapa zostaje tak ostra jak wcześniej. Wybór jest taki jak dla

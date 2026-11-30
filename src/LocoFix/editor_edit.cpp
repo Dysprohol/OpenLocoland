@@ -14388,6 +14388,9 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
     return false;
 }
 
+// editor_panel.cpp's undo socket: drawn off while the history has nothing to undo.
+bool edit_can_undo() { return !g_undo.empty(); }
+
 void edit_command(int id) {
     if (id == ID_UNDO) undo(false);
     else if (id == ID_REDO) undo(true);

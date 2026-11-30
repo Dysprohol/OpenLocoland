@@ -170,6 +170,49 @@ with no panel open opens Menu only when nothing is under way in the editor (`edi
 closes an object's or a line's panel, drops a train's point being picked, ends a line of track being
 laid or a push line whose begin is picked, or leaves a tool for Select - before, Esc always opened
 Menu and none of these could be done with it.
+
+**The frame's sockets** (`editor_panel.cpp`, "the frame's sockets"; the maintainer's choice of 2026-11-30, "option
+A"). The device has seven round black sockets down its left side, where the game's pause menu (`menutact.lgc`) puts
+its buttons (VID 471 at `BTN_X` 288, `BTN_Y` 223, `BTN_DY` 47 of its 1024 x 768 screen with the device in its
+middle: 224 px left of the device's middle, from 161 px above it, 47 px apart). In every editor window drawn in the
+device - Help, Menu, All objects, Vehicles, Train arrivals, a factory's panel - they hold the same seven, from the
+top: **Mission settings** (the dialog, as the Menu panel's row: the window closes and the command is posted),
+**Undo** (`ID_UNDO` posted, the window stays: the Arrivals and factory panels show the step undone; off while the
+history has nothing to undo, `edit_can_undo`), **Options** (always off, below), **Help** (the Help panel on the
+window's page - All objects and Vehicles page 8, Train arrivals 13, a factory 14, Menu 10 - as the bar's ? opens
+it; in the help itself it is lit as the pause menu lights the page that is open, and a click goes to the contents),
+**the army** (below), **Back to the menu** (`ID_BACK`, as the Menu panel's BACK TO THE MENU: the editor's own
+question whether to save the changes comes first) and **Back to the map** (as the window's BACK TO THE MAP: the
+window closes; the Vehicles palette of a train goes back to the train's panel). The mouse over one names it in the
+status line (`Socket...` keys of `[Editor]`). A socket that does nothing in a window is drawn off; a click on it
+does nothing. The game's own pause menu keeps its own buttons as they were.
+The army socket shows and steps the window's army row: in All objects AS IN THE MISSIONS, OURS, ENEMY, NEUTRAL,
+PIRATES and round again (the Vehicles palette from OURS), the same choice as the row - a click on either changes
+both; in Train arrivals the opened arrival's WHO (OURS ... PIRATES, a step of the history as a click on the row);
+on the arrivals' list, in a factory's panel, Help and Menu it is off (no army row there). Its picture is a flag in
+the colour that army has on this map, as `set_army_gammas` colours the units: on a map whose player took red
+(Mission settings' "Player's side") OURS is red and ENEMY the game's green; NEUTRAL yellow, PIRATES grey; AS IN
+THE MISSIONS the flag as it is, unlit. The colour only shows how the army looks on this map - the choice itself
+(ours, the enemy's, the neutrals', the pirates') is the same whatever side the player took.
+The pictures are VID 948 (`vid\948sockets.vid`, `patch_data.make_editor_sockets`, a texture of 40 tiles of 35 px,
+frame = picture x 4 + look; enlarged with the editor's interface size as its other pictures): the pause menu's own
+buttons (VID 471) - the notes, the restart arrow, options, ?, the door and the play arrow - and the main menu's flag
+(VID 467) in the four colours (its green disc and sign recoloured by brightness - a lit pixel gets the colour itself, so the lit sign stays apart from the lit disc -, the brass rim kept: the game's own
+army shift on the green button turns red into orange). The looks are VID 471's animations: normal (STAND), chosen
+(STOP_MOVE, the pause menu's open page), under the mouse (GO) and off - VID 471's own off look (OPEN) is as bright as
+the normal one, only blurred, so the two could not be told apart side by side; off is a dark grey disc here.
+What the pictures mean in the game's own menus, against their meaning here: the notes are the pause menu's briefing
+(the mission's text) - here Mission settings, the mission's text and rules; the circular arrow is RESTART MISSION -
+here Undo, one step back (the status line says Undo (Ctrl+Z); it was the maintainer's choice); options, ? (the
+game's CONTROLS pages), the door (ABORT GAME: back to the main menu after a question) and the play arrow (CONTINUE
+GAME: the menu closes) mean the same here. The pause menu's fifth picture, a face, is its CREDITS - not an army -
+so the army socket has the main menu's flag (its SELECT PLAYER) instead, coloured as the armies' flags on the map.
+Options stays off: the game's settings page is a page of the menu scripts (`menu.lgc`, `menutact.lgc` with
+`optfields.lgc`), and the held level runs no script (World flags 0x20000, "The level is held"), so it cannot be
+opened over it and come back; the way to it from the editor is Ctrl+R (Run the level) and Esc there, or the main
+menu. Giving the socket that page would take either running the menu script over the held level for the page alone
+(its events off, so the level's own `main` would not run with it) or drawing the page's rows in the editor's own
+panel - which the project does not want (player options live on the game's settings page).
 **Ctrl+R** runs the level or holds it again (Options > Run the level): the bar and its buttons are
 not there while the level runs. With the launcher's FPS counter on, the counter shows the mission's time beside the
 frames while the level runs - "60 FPS   2:35", m:ss, h:mm:ss past an hour (`draw_fps_counter` in

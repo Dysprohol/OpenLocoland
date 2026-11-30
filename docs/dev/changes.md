@@ -1016,6 +1016,14 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       The editor's Menu panel (Esc) puts its right column after the left one's widest text: German's MISSION
       SETTINGS ran into the right column and Hungarian's PLAY THE SAVED MAP reached the frame; the two texts that
       still did not fit are shorter (German MISSION EINSTELLEN, Hungarian KÜLDETÉS ADATAI).
+  85. the seven sockets down the left of the editor's windows (editor-ui.md "The frame's sockets"; the maintainer's
+      choice of 2026-11-30): empty until now, they hold the same seven buttons in every window drawn in the menu
+      device - Mission settings, Undo, Options (off: the game's settings page cannot be opened over the held level),
+      Help on the window's page, the army, Back to the menu (with the editor's question whether to save) and Back to
+      the map. The army button is a flag in the colour that army has on the map and steps the window's army row
+      (All objects, Vehicles) or the opened arrival's WHO; a button that does nothing in a window is drawn off. The
+      pictures are the pause menu's own (VID 471) and the main menu's flag (VID 467), cut into VID 948 at build
+      time; the game's own pause menu is unchanged.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

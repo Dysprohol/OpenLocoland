@@ -265,6 +265,15 @@ What you see:
 
   ![The editor's menu](img/editor-menu-en.jpg)
 
+  Every editor window (the help, the menu, All objects, Vehicles, Train arrivals, a factory's panel) has the
+  same **seven round buttons** down its left side, where the game's Esc menu has its own; from the top:
+  **Mission settings**, **Undo**, options (always dark: the game's settings are in the main menu, or under
+  `Esc` while the map runs with **QUICK TEST, NO SAVE**), **help** on this window, **the army**, **back to
+  the menu** (it asks whether to save the changes first) and **back to the map**. The army button is a flag in
+  the colour that army has on this map; a click steps AS IN THE MISSIONS, OURS, ENEMY, NEUTRAL, PIRATES - the
+  same choice as the window's **ARMY** row (in Train arrivals the arrival's **WHO**). A dark button does
+  nothing in that window; the status line names the one under the mouse.
+
 **A bigger editor:** **EDITOR INTERFACE** in the game's settings (under **INTERFACE SIZE**) makes the
 editor's bar, its rows, the status line, the hints, the ? and menu buttons and every panel twice or three
 times as big, apart from the game's own interface; the map stays as sharp as before. It is offered as the
