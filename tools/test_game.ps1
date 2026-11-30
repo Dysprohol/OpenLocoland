@@ -25,8 +25,9 @@
 #           WM_COPYDATA, src/LocoFix/editor.cpp); c<id> posts a menu command (WM_COMMAND),
 #           e.g. c40010 for Options > Run the level - not one that opens a dialog;
 #           Q<file> types the file into the game's open file dialog (File > Load / Save, the
-#           editor's Menu panel) and presses OK, Q alone presses Cancel (a screenshot of the
-#           dialog comes first, <Shot>_<n>_dialog.png);
+#           editor's Menu panel) and presses OK, Q alone presses Cancel, Q#<id> the button of that id
+#           of a question box (6 Yes, 7 No, 2 Cancel; the editor asks only with LOCOFIX_TEST_ASK=1)
+#           (a screenshot of the dialog comes first, <Shot>_<n>_dialog.png);
 #           V<x>:<y> puts the top-left of the view at that map point and the test cursor in the
 #           middle of the game area, so the edge scrolling leaves the view there (editor test mode);
 #           P<nvid>[:<army>] picks that object of the palette to place (editor test mode);
@@ -492,7 +493,9 @@ if ($Steps) {
       if (-not $dlg) { "Dialog: none open" } else {
         $t = New-Object Text.StringBuilder 128; [void][W]::GetWindowText($dlg, $t, 128); "Dialog: '$($t.ToString())'"
         if ($Shot) { Save-Shot $dlg ($Shot -replace '\.png$', "_${n}_dialog.png") }
-        if ($file) {
+        if ($file -match '^#(\d+)$') {   # a question's button by its id: 6 Yes, 7 No, 2 Cancel
+          [void][W]::PostMessage($dlg, 0x0111, [IntPtr][int]$Matches[1], [IntPtr]::Zero)
+        } elseif ($file) {
           $edit = [W]::ChildById($dlg, 1001, "Edit")
           if ($edit -eq [IntPtr]::Zero) { $edit = [W]::ChildById($dlg, 1148, "Edit") }   # the Vista dialog's name box
           if ($edit -eq [IntPtr]::Zero) { $edit = [W]::GetDlgItem($dlg, 1152) }   # the old dialog

@@ -1561,7 +1561,7 @@ const char* socket_tip(int i) {
                                           : ui_printf(ui_format("SocketArmy", "Army of what is placed next: %s - a click: the next army"), name);
         return text.c_str();
     }
-    case SOCKET_BACK: return ui_text("SocketBack", "Back to the menu (asks whether to save the changes)");
+    case SOCKET_BACK: return ui_text("SocketBack", "Back to the menu (asks first - with changes, whether to save them)");
     case SOCKET_CLOSE: return ui_text("SocketClose", "Back to the map");
     }
     return nullptr;

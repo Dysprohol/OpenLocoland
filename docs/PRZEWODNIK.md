@@ -274,7 +274,7 @@ Co widać:
   lewej te same **siedem okrągłych przycisków**, tam, gdzie menu gry pod Esc ma swoje; od góry:
   **ustawienia misji**, **cofnij**, opcje (zawsze ciemne: ustawienia gry są w menu głównym albo pod `Esc`,
   gdy mapa działa w **TEST BEZ ZAPISU**), **pomoc** do tego okna, **armia**, **powrót do menu** (najpierw
-  pyta, czy zapisać zmiany) i **powrót do mapy**. Przycisk armii to flaga w kolorze, jaki ta armia ma na tej
+  pyta: czy zapisać zmiany, a gdy nie ma czego zapisać - czy na pewno wrócić) i **powrót do mapy**. Przycisk armii to flaga w kolorze, jaki ta armia ma na tej
   mapie; kliknięcie przechodzi JAK W MISJACH, NASI, WROG, NEUTRALNI, PIRACI - to ten sam wybór co wiersz
   **ARMIA** okna (w Przyjazdach pociągów **KTO** przyjazdu). Ciemny przycisk nic w tym oknie nie robi; wiersz
   stanu mówi, co robi ten pod myszą. Okrągłe gniazdo w prawym dolnym rogu ma **lupę** szukania - we

@@ -1163,9 +1163,11 @@ bool run_level(HWND window) {
 // user cancels (or the save fails). Tests are never asked. While Run the level's copy runs, its
 // edits are saved from the copy held again: Yes goes back to the editor and saves there, and the
 // game ends after that when it was ending (`ending`).
+bool nothing_to_save() { return g_running ? g_run_origin.empty() || !g_run_dirty : !edit_dirty(); }
+
 bool ask_save(HWND window, bool ending = false) {
     if (g_test && !g_test_ask) return true;
-    if (g_running ? g_run_origin.empty() || !g_run_dirty : !edit_dirty()) return true;
+    if (nothing_to_save()) return true;
     int answer;
     {
         DialogScope scope;
@@ -1187,6 +1189,16 @@ bool ask_save(HWND window, bool ending = false) {
         return false;
     }
     return save_current(window);
+}
+
+// Back to the menu with nothing to save (the frame's door socket, the Menu panel's row, File > Back to the menu): a
+// plain Yes / No first, in the same box as "Save the changes?" - the maintainer's wish of 2026-11-30, the door
+// left the editor at once. Tests are never asked (LOCOFIX_TEST_ASK=1 asks them).
+bool ask_back(HWND window) {
+    if (!asks()) return true;
+    DialogScope scope;
+    return ui_message_box(window, ui_text("AskBack", "Back to the menu?"), ui_text("AskSaveTitle", "Editor"), MB_YESNO | MB_ICONQUESTION) ==
+           IDYES;
 }
 
 // File > Map size: the objects outside the new size go (asked first), the map is saved and its file
@@ -1595,7 +1607,7 @@ void handle_command(HWND window, int id) {
         g_playing = true;   // the map stays for the game that plays it
         g_playing = restart_game(false, current_map(), true);   // back here when it ends
     } else if (id == ID_BACK) {
-        if (!ask_save(window)) return;
+        if (!(nothing_to_save() ? ask_back(window) : ask_save(window))) return;
         leave_map("");
         restart_game(false, "", false);
     } else if (id >= ID_UNDO && id <= ID_CHECK_TRACK) {
