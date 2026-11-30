@@ -116,6 +116,10 @@ struct Flood {
     int start = 60, time = 80;
     bool repeat = false, rain = true;
     std::wstring text;
+    bool operator==(const Flood& o) const {
+        return on == o.on && nvid == o.nvid && from == o.from && to == o.to && start == o.start && time == o.time &&
+               repeat == o.repeat && rain == o.rain && text == o.text;
+    }
 };
 const Flood& mission_flood();
 // A link of the rail network the rising water closes to the enemy's trains (editor-mission.md "Rising water"): the

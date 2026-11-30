@@ -3559,7 +3559,7 @@ enum : int {
     IDC_QUEUE, IDC_OBJECTIVES, IDC_WIN, IDC_LOSE, IDC_BRIEF, IDC_ARRIVALS, IDC_WEATHER, IDC_PLAN, IDC_MUSIC,
     IDC_MUSIC_FILE, IDC_MUSIC_ADD, IDC_MUSIC_REMOVE, IDC_MUSIC_UP, IDC_MUSIC_DOWN, IDC_FLIES, IDC_FLY_COUNT,
     IDC_WRITES, IDC_SCRIPT_NOTE, IDC_SIDE, IDC_FLOOD, IDC_FLOOD_KIND, IDC_FLOOD_FROM, IDC_FLOOD_TO, IDC_FLOOD_START,
-    IDC_FLOOD_TIME, IDC_FLOOD_REPEAT, IDC_FLOOD_RAIN, IDC_FLOOD_TEXT
+    IDC_FLOOD_TIME, IDC_FLOOD_REPEAT, IDC_FLOOD_RAIN, IDC_FLOOD_TEXT, IDC_FLOOD_KEY
 };
 // The rising water's kinds of liquid: the sheets the editor lays (editor_edit.cpp WATER_KINDS), by their texts.
 struct FloodKind {
@@ -3986,7 +3986,22 @@ void flood_boxes(HWND dialog) {
 
 INT_PTR CALLBACK mission_proc(HWND dialog, UINT m, WPARAM w, LPARAM) {
     Mission& s = g_mission;
+    static HFONT key_font = nullptr;   // the bold of the preview key's line
+    if (m == WM_DESTROY && key_font) {
+        DeleteObject(key_font);
+        key_font = nullptr;
+        return FALSE;
+    }
     if (m == WM_INITDIALOG) {
+        {   // the preview key's line in the dialog's font, bold
+            LOGFONTW lf{};
+            const HFONT font = reinterpret_cast<HFONT>(SendMessageW(dialog, WM_GETFONT, 0, 0));
+            if (font && GetObjectW(font, sizeof lf, &lf)) {
+                lf.lfWeight = FW_BOLD;
+                key_font = CreateFontIndirectW(&lf);
+                if (key_font) SendDlgItemMessageW(dialog, IDC_FLOOD_KEY, WM_SETFONT, reinterpret_cast<WPARAM>(key_font), FALSE);
+            }
+        }
         {   // the rising water
             const Flood f = flood_shown(s);
             CheckDlgButton(dialog, IDC_FLOOD, f.on ? BST_CHECKED : BST_UNCHECKED);
@@ -4527,10 +4542,12 @@ bool mission_dialog(HWND owner, bool* open_arrivals, bool* open_plan) {
     t.item(BUTTON, ui_wtext("MissionFloodRain", "Rain with it").c_str(), IDC_FLOOD_RAIN, BS_AUTOCHECKBOX | WS_TABSTOP, 330, 350, 96, 12);
     t.item(STATIC, ui_wtext("MissionFloodText", "Warning, 10 s before:").c_str(), -1, label, 8, 370, 110, 8);
     t.item(EDIT, L"", IDC_FLOOD_TEXT, LINE, 120, 368, 306, 12);
-    t.item(STATIC, ui_wtext("MissionFloodNote", "Units under the water drown, the enemy's trains run to the highest track. OK lays the "
-                                                "liquid's sheet over the whole map at the start level; F in the editor shows what the "
-                                                "end level floods.").c_str(),
-           -1, label, 8, 384, 418, 24);
+    // the preview's key on a line of its own, in bold (mission_proc): at the end of the note nobody found it
+    t.item(STATIC, ui_wtext("MissionFloodKey", "The preview of what the water floods: the F key in the editor (on / off)").c_str(),
+           IDC_FLOOD_KEY, label, 8, 384, 418, 8);
+    t.item(STATIC, ui_wtext("MissionFloodNote", "Units under the water drown, the enemy's trains run to track it does not reach. OK lays "
+                                                "the liquid's sheet over the whole map at the start level.").c_str(),
+           -1, label, 8, 394, 418, 16);
     t.item(BUTTON, ui_wtext("ButtonOk", "OK").c_str(), IDOK, BS_DEFPUSHBUTTON | WS_TABSTOP, 504, 392, 50, 14);
     t.item(BUTTON, ui_wtext("ButtonCancel", "Cancel").c_str(), IDCANCEL, BS_PUSHBUTTON | WS_TABSTOP, 562, 392, 50, 14);
     g_open_arrivals = g_open_plan = false;

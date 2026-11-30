@@ -106,7 +106,7 @@ void edit_level_held();
 void edit_army_colours();
 void edit_repair_depth();   // editor_edit.cpp: an older version's depth over the ground, repaired
 void edit_touch();
-void edit_flood_sheet();   // editor_edit.cpp: the rising water's sheet over the map at its start level
+void edit_flood_sheet(bool changed);   // editor_edit.cpp: the rising water's sheet over the map at its start level; `changed`: its settings were
 void edit_assign_orders();   // editor_edit.cpp
 void edit_commit_mission(const ArrivalsState& arrivals_before, const FactoryState& factories_before);
 void panel_open_arrivals();   // editor_panel.cpp
@@ -1561,13 +1561,14 @@ void handle_command(HWND window, int id) {
         bool arrivals = false, plan = false;
         const ArrivalsState arrivals_before = mission_arrivals();
         const FactoryState factories_before = mission_factories();
+        const Flood flood_before = mission_flood();
         {
             DialogScope scope;
             if (mission_dialog(window, &arrivals, &plan)) {
                 edit_touch();
                 edit_army_colours();   // the player's side
                 edit_commit_mission(arrivals_before, factories_before);   // the queue is in the history too
-                edit_flood_sheet();   // the rising water's sheet (a step of its own)
+                edit_flood_sheet(!(mission_flood() == flood_before));   // the rising water's sheet (a step of its own)
             }
         }
         if (arrivals) panel_open_arrivals();   // its Arrivals... button
@@ -1700,11 +1701,12 @@ LRESULT CALLBACK editor_wndproc(HWND window, UINT m, WPARAM w, LPARAM l) {
             if (data->dwData == TEST_MISSION) {
                 const ArrivalsState arrivals_before = mission_arrivals();
                 const FactoryState factories_before = mission_factories();
+                const Flood flood_before = mission_flood();
                 if (!mission_settings_from_file(path)) return FALSE;
                 edit_touch();
                 edit_army_colours();
                 edit_commit_mission(arrivals_before, factories_before);
-                edit_flood_sheet();
+                edit_flood_sheet(!(mission_flood() == flood_before));
                 edit_assign_orders();   // its order: lines
                 return TRUE;
             }

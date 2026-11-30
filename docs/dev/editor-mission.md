@@ -231,7 +231,11 @@ what the end level floods - blue where the risen sheet shows over ground the sta
 engine's own test, the ground's picture lower than the level, `ground_level_at`, in the squares the kind's
 tiles cover once risen), a red mark on every rail and every unit or building with hp under the end level (the
 drowning's own test, the object's z), and a green one with its name at the enemy's refuge; F again, a level
-loaded or a new map turns it off. Only the overlay - nothing of it is in play.
+loaded or a new map turns it off. Only the overlay - nothing of it is in play. The key is said where the
+water is set, since nothing else on the screen names it: Mission settings has it on a bold line of its own under
+the water's rows (`MissionFloodKey`; at the end of the grey note nobody read it), and after an OK that changed
+the water's settings the status line's message starts with it (`MsgFloodSheet` when the sheet was laid or
+moved, `MsgFloodSet` when only numbers changed - before, a change that laid nothing said nothing).
 
 **The track under the water** (2026-11-29, the maintainer's request: the AI must know which rails are flooded).
 Without it the enemy's trains waited and fled while the water rose and, once it stood for good, were sent as on

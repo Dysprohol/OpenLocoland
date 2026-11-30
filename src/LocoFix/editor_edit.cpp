@@ -6927,7 +6927,7 @@ int flood_rows(int to) { return (grid_height() * 8 - 1 + (std::max)(0, to)) / 12
 
 }  // namespace
 
-void edit_flood_sheet() {
+void edit_flood_sheet(bool changed) {
     const Flood& f = mission_flood();
     const WaterKind* k = f.on ? water_kind(f.nvid) : nullptr;
     if (!k || !grid()) return;
@@ -6971,10 +6971,13 @@ void edit_flood_sheet() {
     }
     if (!objects.empty()) commit({"OpFloodSheet", "sheet of the rising water"}, objects, before);
     if (g_undo.size() > steps + 1) merge_steps(static_cast<unsigned>(g_undo.size() - steps), {"OpFloodSheet", "sheet of the rising water"});
+    // the preview's key first in both: the status line's end is cut on a narrow screen, and it is the one thing to know
     if (g_undo.size() > steps)
-        MESSAGE("MsgFloodSheet", "rising water: the sheet of %s at level %d over the whole map (%u tiles laid%s) - F shows what level %d floods",
+        MESSAGE("MsgFloodSheet", "F: the rising water's preview (on / off) - the sheet of %s at level %d over the whole map (%u tiles laid%s), it rises to level %d",
                 ui_text(k->key, k->english), f.from, static_cast<unsigned>(made),
                 was >= 0 && was != f.from ? ui_text("MsgFloodSheetMoved", ", the sheet moved to the start level") : "", f.to);
+    else if (changed)
+        MESSAGE("MsgFloodSet", "F: the rising water's preview (on / off) - the water rises from level %d to %d", f.from, f.to);
 }
 
 int map_water_level(int nvid) { return water_level_of(nvid); }
