@@ -289,7 +289,7 @@ Vehicles palette's while the Vehicles entry is chosen, else All objects' - as th
 main menu's flag in the colour that army has on this map, the plain green flag as in the missions, lit under the
 mouse) in the big socket, a click stepping it as that socket does (AS IN THE MISSIONS (All objects only), OURS,
 ENEMY, NEUTRAL, PIRATES); the player's side of this map as a round lamp of its colour in the small socket, a click
-opening Mission settings. The mouse over one says it in the status line (`SocketArmy`, `MarkerSide`); a hint beside
+opening Mission settings on its PLAYER page, where the side is set (the maintainer's wish of 2026-11-30). The mouse over one says it in the status line (`SocketArmy`, `MarkerSide`); a hint beside
 them can take the same words. Over the housing (its shape) nothing on the map is placed or picked (`on_bar`). An
 objects.res without the bar's picture keeps the depot panel's strip (VID 497) and no markers. Seen in the rig
 (2026-11-30, the sandbox, Polish): both ends against the first cut at the normal size and at twice, and at three times

@@ -465,7 +465,8 @@ private:
 // maps\. Play the map and Export ask for its name first, as a save does, so the played game and a
 // package never take the scratch folder. A marked folder left behind (the game ended) is removed at
 // the next start of the editor. The template
-// itself stays: it is loaded like any map, and new maps take their script and texts from it.
+// itself stays, hidden (Setup marks its folder so, and File > Load chosen on it also gives a new empty map):
+// new maps take their script and texts from it, and its own ground (mission 1's picture) is never shown.
 constexpr const char* AUTO_MARK = "editor_new.txt";
 bool g_playing = false;   // Play the map: the current map is kept for the game that plays it
 
@@ -1551,7 +1552,7 @@ void handle_command(HWND window, int id) {
     if (id == ID_LOAD) {
         if (!ask_save(window)) return;
         const std::string map = choose_map(window, false);
-        if (!map.empty()) load_map(map);
+        if (!map.empty()) load_map(start_map(map));   // the template chosen: a new empty map, as from the menu
     } else if (id == ID_SAVE) {
         const std::string map = choose_map(window, true);
         if (!map.empty()) save_map(map);

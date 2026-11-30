@@ -104,6 +104,7 @@ extern "C" void reset_palette_cache();                                  // edito
 bool editor_level_held();           // editor.cpp
 std::string map_ground_image(const std::string& map);   // editor_newmap.cpp: the image file of a map's ground
 void editor_mission_settings();     // editor.cpp: File > Mission settings...
+void mission_panel_next_player();   // editor_mission_panel.cpp: the window opens next on its PLAYER page
 int interface_editor_scale();         // interface_scale.cpp: the editor's interface size (below: "the editor's interface size")
 uint8_t* interface_vid(int nvid, int s);
 void interface_copy_colours(int s);
@@ -11224,7 +11225,8 @@ bool marker_click(POINT m) {
         patch::log("edit: the army placed %d (the bar's marker)", next);
         return true;
     }
-    case 2:
+    case 2:   // the player's side: Mission settings on its PLAYER page, where the side is set
+        mission_panel_next_player();
         editor_mission_settings();
         return true;
     default: return false;

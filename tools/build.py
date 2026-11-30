@@ -334,8 +334,24 @@ def new_maps(game, target, counter):
                 if player_data(safe_relpath(dst, target)) and os.path.exists(dst):
                     continue   # the high scores of a map: the game writes them
                 copy(os.path.join(directory, f), dst, counter)
+        if name.lower() in HIDDEN_MAPS:
+            hide(out)
         built.append(name)
     return built
+
+
+HIDDEN_MAPS = ("template",)   # the editor's template: File > New takes its script and texts, nobody opens it
+
+
+def hide(folder):
+    """Marks `folder` hidden (Windows), so Explorer and the editor's Load dialog do not list it."""
+    if os.name != "nt" or not os.path.isdir(folder):
+        return
+    import ctypes
+    path = os.path.abspath(folder)
+    attrs = ctypes.windll.kernel32.GetFileAttributesW(path)
+    if attrs != -1 and attrs != 0xFFFFFFFF and not attrs & 0x2:
+        ctypes.windll.kernel32.SetFileAttributesW(path, attrs | 0x2)
 
 
 def identify_version(steam):

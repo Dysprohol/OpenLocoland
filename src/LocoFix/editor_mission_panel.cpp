@@ -1400,6 +1400,13 @@ const char* mission_panel_tip(POINT m) {
     return g_rows.tip_at(m);
 }
 
+// The window opens next on the PLAYER page (the bar's marker of the player's side: its click shows that setting).
+void mission_panel_next_player() {
+    g_page = PAGE_PLAYER;
+    g_sub = Sub::None;
+    g_search.clear();
+}
+
 void mission_panel_open() {
     g_open = true;
     g_flood_at_open = mission_flood();

@@ -1575,6 +1575,8 @@ def install(steam, target, choices, ver, progress=None, skip_verify=False, statu
         remove_tree(work_folder(target))
         raise
     commit(target, staged, ver, status)
+    for name in build.HIDDEN_MAPS:   # the editor's template hidden also where an older install made the folder
+        build.hide(os.path.join(target, "maps", name))
     build.WRITTEN.clear()   # what this build wrote, at its place in the install folder (build.clean_up)
     build.wrote(*(os.path.join(target, rel) for rel in files))
     if choices.get("clean", True):

@@ -62,7 +62,7 @@ front of the game's:
 - Ctrl+S: the same save into the map's own file without the dialog - the file it was loaded from or
   last saved as -, and with the dialog when it has none: a campaign map, a map of the release or the
   editor's new map; a Yes to "Save the changes?" saves the same way. The maps of the release,
-  POLIGON (`maps\sandbox\`) and the template, are written again by every Setup update, so edits
+  POLIGON (`maps\sandbox\`) and the template, are written again by every Setup update (the template's folder hidden as well - Setup and build.py mark it, `HIDDEN_MAPS`, so Explorer and File > Load do not list it, and File > Load chosen on it gives a new empty map as the menu does: its own ground is mission 1's picture and nobody needs to see it), so edits
   saved into them were lost (a user's track added to POLIGON went with the next update): the editor
   treats them as the campaign's maps (`release_map`, part of `game_folder_map`) - the save dialog
   opens in `maps\` with the first free `poligon<n>.map` (POLIGON) or `map<n>.map` and says why in
