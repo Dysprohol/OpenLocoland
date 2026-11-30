@@ -528,11 +528,16 @@ which the first build's free chains already did. The three choices of HEIGHT:
 - ABOVE GROUND: the pillars on the ground. A bridge's chain stands at the lowest ground under its pieces' feet (each piece's
   middle and its two deck ends, half a step each way, `ground_z`), so the deck stays one height and no pillar hangs in the
   air; where the ground is higher, as on a valley's banks, the pillars stand in it, as the missions' 776s do on theirs (l05,
-  l09, l12, l13: every one at z -15 whatever the ground under it). Over water that is the water's bottom: the pillars stand on
-  the bed, in the water. The footbridge instead puts each piece on what it stands on (it follows the ground), and over water
-  floats on it (below).
-- ON THE GROUND: one height for the chain, the ground (the footbridge: the water) where the press is; over a valley its pieces
-  stand at the bank's height, their pillars short of the bed.
+  l09, l12, l13: every one at z -15 whatever the ground under it). Over water - a water tile over the piece, its level above
+  the ground (`water_level_at`) - the deck stands `BRIDGE_WATER_DECK` (34) over the water's level, the pillars down into the
+  bed: the missions' river bridges have their decks 30 (l09: 29 pieces of 776 over light water at 40, z -15) and 38 (l15:
+  12 over light water at 21, z -26) over the water, 34 the middle; over lava higher (l12 56, l13 65), which the editor does
+  not copy. Before (2026-11-30, the maintainer's wish the same evening: "a bridge over water at a sensible height over its
+  surface"), the pillars stood on the bed and a low bridge's deck could be under the water (191's, 18 over its feet, in the
+  Water tool's basin with 25 of water). The chain stands at the lowest of its pieces' heights, the water's counted so. The
+  footbridge instead puts each piece on what it stands on (it follows the ground), and over water floats on it (below).
+- ON THE GROUND: one height for the chain, the ground (the footbridge: the water; a bridge over water: its deck 34 over it)
+  where the press is; over a valley its pieces stand at the bank's height, their pillars short of the bed.
 On flat ground ABOVE GROUND and ON THE GROUND give the same z; they part over uneven ground and water. - n + adds to any of
 them (and to the track's level: a deck lifted over the rails). ONTO BRIDGES takes a lifted deck's height as any other.
 
@@ -586,6 +591,28 @@ line's level. The hooks in the Track code, so the tool's own changes there merge
 of `next_step` (the run's mouse and level through `BridgeRun`), one line of `lay_step` (the deck's level kept) and the bed's
 line there (`on_bridge_deck`), `start_line`'s start (`bridge_line_start`) and `draw_track`'s start and status (the same, and
 "onto the bridge's deck").
+
+**A bridge under the track** (the Track tool's UNDER IT: the three rail bridges' pictures after the supports; the
+maintainer's wish of 2026-11-30; `bridge_under_run`, `UnderChain`, `under_line_level` in `editor_edit.cpp` "a bridge under
+the track", after ONTO BRIDGES). A line laid with a bridge under it gets the bridge's pieces under its straight rails, in the
+same step of the history as the rails (one undo takes both). The pieces are the Bridges tool's: its table of looks and steps
+(`editor_bridges.cpp`), the look along the rail's way (`bridges::look_along`, within 8 degrees - the four straights of the
+rails' lattice each have one), one step apart along it, the deck's top at the rails' level as AT THE TRACK and ONTO
+BRIDGES have it (z = the line's level - the deck; a rail stands 4 under the top). A bridge has four looks and no curve or
+ramp, so a curve or a ramp of the line gets nothing under it, and the status line says how many ("3 rails without a bridge
+(a bridge has no curves or ramps)"), as the message after laying. Along a straight the first piece's back end is at the
+straight's start - unless a chain goes on there: the one under the line before (the last click's, `g_under_chain`, kept
+while the line goes on in the same look at the same level and way) or a bridge of the map ending there in that look at that
+height, whose next piece it is - and the pieces go on while their back end is short of the straight's end, so the last may
+reach past it and the next straight along the same line goes on from it, the joints the Bridges tool's. A piece where the
+same bridge already stands is not laid again. The line's level: going on from a rail, that rail's; a new line's (the
+row shows the bridge's HEIGHT group, the Bridges tool's own, `bridge_height_group`): AT THE TRACK the ground's, so the
+bridge shows where a valley or water lies under the rails; ABOVE GROUND its deck over the lowest ground under the first
+rail; ON THE GROUND its deck over the ground there; over water `BRIDGE_WATER_DECK` over the water's level; - n + on top of
+any. The ground under the rails is flattened where they lie on it, as for any rails (the banks), and left as it is where
+they are above it. The preview draws the pieces under the rails as they will be laid. A line going on from a rail on a
+rail bridge's deck takes that bridge (`go_on_as`). Deleting a rail leaves the bridge's pieces (they are objects of their
+own); undoing the line takes them with it.
 
 Checked in the rig (2026-11-30, the sandbox, Polish, 1024 x 768): every bridge in its four looks dragged 3 steps (the
 footbridge 6) on flat ground and every joint looked at enlarged - no gap, no step; each set undone, four steps

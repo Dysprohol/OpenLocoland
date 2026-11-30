@@ -487,9 +487,20 @@ along the map, so the trains come and go out of sight. Then a spur for the facto
 the line through a Y, a straight piece ending in a **dead end**.
 
 The row above the bar starts with the Track tool's two modes, **LAY TRACK** and **PAINT BED** (below). LAY TRACK's
-row picks the next rails in two choices, each shown as a picture: **RAIL** whole or destroyed, and **UNDER IT**
-nothing, a gravel bed (meadow, ice, volcanic, desert), the swamp's wooden supports or the ice trestles - so whole on
-the supports is the swamp rail, destroyed on a bed the destroyed plain rail; and whether the rails go up, flat or down; `V` steps through all of them, and the status line names the result. `PgUp` / `PgDn` or Ctrl+wheel make every rail laid climb or descend a step after the one before, until you change it (ramps onto higher
+row has two choices, each shown as pictures. **RAIL** is the rails themselves: plain, swamp (thin rails without
+sleepers) or ice (rails on light trestles), whole or destroyed. **UNDER IT** is what goes under them: nothing, a
+gravel bed (meadow, ice, volcanic, desert), the swamp's wooden supports, or a bridge (arched, brick arch or span).
+The two mix freely - plain rails on the supports, bare swamp rails, swamp rails on a bed - and the pictures show
+what you get, each bed and the supports with a piece of rail lying on it. While you lay, the preview shows what
+goes under the rails too. A line on the supports stands above the ground like the swamp lines in the missions;
+start it over water and it stands above the water instead. A click on the end of a rail goes on the way that track
+is (its rails and what is under them); you can still change either choice before the next click. With a bridge
+under the rails, the bridge's pieces go under the straight stretches, joined end to end, with the rails on the
+deck; curves and ramps get no bridge (the status line says how many). The row then also shows the bridge's
+**HEIGHT**, as in the Bridges tool: at the track's level the bridge shows where a valley or water lies under it.
+The rails and their bridge are one undo. `V` steps through the six usual kinds (plain on a bed, swamp on the
+supports, ice, and the destroyed ones), and the status line names the result. The row also sets whether the rails
+go up, flat or down: `PgUp` / `PgDn` or Ctrl+wheel make every rail laid climb or descend a step after the one before, until you change it (ramps onto higher
 ground: each ramp 11 levels; the status line shows the level). Rails on the ground keep the ground
 just above them (a hill in their way is cut down to them); a ramp or a raised line leaves the ground under
 it as it was and stands on its gravel bed, which looks like an embankment - unless the row's **GROUND
@@ -981,7 +992,8 @@ tools, the rarer things placed, the two panels last.
 join end to end at one height, one undo step; a click lays one piece. Its row picks the bridge (B), its
 turn (R / E: only the four ways that bridge has) and the height (N): **AT THE TRACK** puts a chain that
 starts near a track on the track's line with its deck at the rails' level (elsewhere above the ground),
-**ABOVE GROUND** stands its pillars on the lowest ground under it (over water on the bed), **ON THE
+**ABOVE GROUND** stands its pillars on the lowest ground under it (over water the deck stands well above the
+water, as the missions' river bridges do, with the pillars down in the bed), **ON THE
 GROUND** keeps it at the ground's height where you press; - + (PgUp / PgDn) lifts it more. A press at the
 end of a bridge goes on from it. The **footbridge** is drawn as a path, like track - curves included - and
 floats on water. Over flat ground a bridge at the track's level stands in the ground; lay water under it

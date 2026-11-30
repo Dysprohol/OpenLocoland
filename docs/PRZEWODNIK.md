@@ -483,10 +483,19 @@ mapę, żeby pociągi przyjeżdżały i odjeżdżały poza widokiem. Potem boczn
 od linii przez Y, prosty odcinek kończący się **ślepym końcem**.
 
 Rząd nad paskiem zaczyna się od dwóch trybów narzędzia Tory, **KLADZ TORY** i **MALUJ PODSYPKE** (niżej). Rząd
-KLADZ TORY wybiera następne szyny w dwóch wyborach, każdy pokazany obrazkiem: **SZYNA** cała albo zniszczona i **POD
-NIMI** nic, podsypka (łąka, lód, wulkan, pustynia), drewniane podpory bagna albo lodowe kozły - cała na podporach to
-szyna bagienna, zniszczona na podsypce to zniszczona zwykła; i czy szyny idą w górę, płasko albo w dół; `V`
-przełącza wszystkie, a wiersz stanu nazywa wynik. `PgUp` / `PgDn` albo Ctrl+kółko sprawiają, że każda kładziona szyna wznosi się albo opada o stopień po poprzedniej, dopóki tego nie zmienisz (rampy na
+KLADZ TORY ma dwa wybory, każdy w obrazkach. **SZYNA** to same szyny: zwykłe, bagienne (cienkie szyny bez
+podkładów) albo lodowe (szyny na lekkich kozłach), całe albo zniszczone. **POD NIMI** to to, co leży pod szynami:
+nic, podsypka (łąka, lód, wulkan, pustynia), drewniane podpory bagna albo most (łukowy, ceglany albo przęsło).
+Oba wybory łączysz dowolnie - zwykłe szyny na podporach, gołe szyny bagienne, bagienne na podsypce - a obrazki
+pokazują, co dostaniesz: każda podsypka i podpory z kawałkiem szyny na wierzchu. Podgląd w czasie kładzenia też
+pokazuje to, co pójdzie pod szyny. Linia na podporach stoi nad ziemią jak linie bagienne w misjach; zaczęta nad
+wodą stoi nad wodą. Kliknięcie w koniec szyny prowadzi tor dalej tak, jaki jest (te same szyny i to samo pod
+nimi); przed następnym kliknięciem możesz jeszcze zmienić oba wybory. Z mostem pod szynami kawałki mostu idą pod
+proste odcinki, połączone końcami, a szyny leżą na pomoście; łuki i rampy zostają bez mostu (wiersz stanu podaje,
+ile ich jest). Rząd pokazuje wtedy też **WYSOKOSC** mostu, jak w narzędziu Mosty: na wysokości toru most widać
+tam, gdzie pod szynami jest dolina albo woda. Szyny i ich most to jedno cofnięcie. `V` przełącza sześć zwykłych
+rodzajów (zwykłe na podsypce, bagienne na podporach, lodowe i zniszczone), a wiersz stanu nazywa wynik. Rząd
+ustawia też, czy szyny idą w górę, płasko albo w dół: `PgUp` / `PgDn` albo Ctrl+kółko sprawiają, że każda kładziona szyna wznosi się albo opada o stopień po poprzedniej, dopóki tego nie zmienisz (rampy na
 wyższy teren: każda rampa to 11 poziomów; wiersz stanu pokazuje poziom). Szyny na ziemi mają teren
 tuż nad sobą (wzgórze na ich drodze zostaje ścięte do nich); rampa albo podniesiona linia zostawia teren
 pod sobą taki, jaki był, i stoi na podsypce, która wygląda jak nasyp - chyba że w rzędzie **TEREN POD
@@ -975,7 +984,8 @@ rzadziej stawiane rzeczy, na końcu dwa panele.
 się końcami na jednej wysokości, jeden krok cofania; kliknięcie kładzie jeden kawałek. Rząd wybiera most
 (B), jego obrót (R / E: tylko cztery kierunki, które ten most ma) i wysokość (N): **PRZY TORZE** kładzie
 łańcuch zaczęty blisko toru na linii toru, z pomostem na wysokości szyn (gdzie indziej nad ziemią), **NAD
-ZIEMIĄ** stawia filary na najniższej ziemi pod nim (nad wodą na dnie), **NA ZIEMI** trzyma go na wysokości
+ZIEMIĄ** stawia filary na najniższej ziemi pod nim (nad wodą pomost stoi wyraźnie nad wodą, jak mosty na rzekach
+w misjach, a filary sięgają dna), **NA ZIEMI** trzyma go na wysokości
 ziemi tam, gdzie wciśniesz; - + (PgUp / PgDn) podnosi go wyżej. Wciśnięcie przy końcu mostu go przedłuża.
 **Kładkę** rysuje się jak tor - także z łukami - i unosi się na wodzie. Na płaskim terenie most na wysokości toru stoi w
 ziemi; połóż pod nim wodę (Woda i lawa) albo obniż teren. **NA MOSTY** w narzędziu Tory (domyślnie

@@ -1071,6 +1071,16 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       the generator's mark (the VID stays in a corner); and the gravel bed is painted from the Track tool's PAINT BED
       mode (the Paint tool's GRAVEL BED until then; a bed picked in the palette opens it), Paint painting textures
       only.
+  90. the Track tool's RAIL and UNDER IT combine freely (editor-ground.md "Rail kinds and ramps", "The rows of the
+      ground's tools"; editor-objects.md "A bridge under the track", "The bridges' heights"; the maintainer's notes after
+      testing item 89, 2026-11-30): RAIL plain, swamp or ice, whole or destroyed, and UNDER IT nothing, a gravel bed,
+      the swamp's wooden supports or a rail bridge, any with any (before, the supports came only under swamp rails and
+      chose them); the bed and supports pictures show a piece of plain rail lying on them; the line's preview shows what
+      goes under the rails (the supports were missing); a line on the supports over water stands 17-18 over the water's
+      level as l08's swamp lines (it stood the ground + 29, under the surface of deep water); a bridge under the track
+      lays the Bridges tool's pieces under the straights, the rails on the deck, curves and ramps left without (the
+      status line counts them), one undo with the rails; and a bridge over water has its deck 34 over the water's level,
+      the middle of the missions' river bridges (l09 30, l15 38), its pillars down in the bed.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

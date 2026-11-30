@@ -174,8 +174,11 @@ the editor of the game (DEVELOPERS.md "Editor mode", `editor_edit.cpp`) applies 
   swamp embankment VID 602 (TERRAIN, 71 x 50 x 11, 37 frames) in the same place and direction, 27-28
   below the rail; the rails stand about 28 px over the swamp's ground (l06: z 28 over GRID 0, l08: 27
   over 12), which is not flattened. A swamp rail joins the others by the same rule - its points
-  are 3 lower than a plain rail's at the same z. **[editor]** V: swamp rails, laid 28 over the ground
-  with their embankment 28 below, the ground left as it is.
+  are 3 lower than a plain rail's at the same z. Over their swamp water the rails stand 11 (l06, water at
+  17), 17 (l08, at 10) and 25 (l07, at 30) above its level. **[editor]** The Track tool's RAIL and UNDER IT
+  combine freely: any rails on the supports (602 35 under the rail points: 28 under a swamp rail, 25 under a
+  plain one), swamp rails bare or on a bed. A line on the supports is laid 28-29 over the ground, over water
+  17-18 over the water's level (l08's), the ground left as it is; V's swamp rails are on the supports.
 - **Destroyed rails** VID 611 (plain, l01: 2) and 601 (swamp, l07: 24): the death VIDs of 610 and
   600 (maxHp 0). `Rail_Action` marks the points of a rail whose death VID number is smaller than its
   own `broken`: a train slows down to `Options.brokenRailSpeed` there (smoke VID 588) and, passing,
@@ -187,7 +190,11 @@ the editor of the game (DEVELOPERS.md "Editor mode", `editor_edit.cpp`) applies 
   trestles, their points 18 above the rail object (8 higher than a plain rail's at the same z), so a line
   of them lies 8 lower to meet plain rails; the destroyed one is `broken` as 611. Their bed by name is
   615 (`... лед насыпь`, also altitude 18), which l18 lays under plain rails. **[editor]** V: ice and
-  destroyed ice rails, laid at the line's height (the object 8 lower), beds as under plain rails.
+  destroyed ice rails, laid at the line's height (the object 8 lower), with nothing under them (UNDER IT
+  can add a bed or the supports, in the same place under the line as under plain rails).
+- **Bridges over water** (l09: 29 pieces of 776 over light water at 40, l15: 12 over light water at 21): their
+  decks stand 30 (l09) and 38 (l15) over the water's level, the pieces at z -15 and -26 with their pillars down
+  in the bed; over lava higher (l12 56, l13 65). **[editor]** Bridges over water get their deck 34 over it.
 
 ## 4. Main line and its ends
 

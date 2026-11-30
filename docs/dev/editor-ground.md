@@ -950,15 +950,22 @@ icons of a page, the chosen one framed, the one under the mouse named right abov
 line (`StatusStripHover`); a click picks it as the palette would, [ and ] step through it (for the
 vehicles across the groups), < and > turn the pages. While the
 Track tool is chosen, its row starts with MODE: LAY TRACK / PAINT BED (`g_track_bed`; PAINT BED: "The gravel
-bed in the Track tool" below, since 2026-11-30); LAY TRACK holds RAIL: WHOLE / DESTROYED and UNDER IT: NONE, the
-four gravel beds, the swamp's wooden supports, the ice trestles (the maintainer's design of 2026-11-30: "track should
-finally be just track" - bridges have a tool of their own; "Rail kinds and ramps" below), each a picture, the chosen
-one framed as the strip's icons are, then RAILS GO: UP / FLAT / DOWN (the ramp of Ctrl+wheel and PgUp / PgDn), SNAP
-and GROUND UNDER RISING RAILS. The kinds' icons are made when the game is assembled, as the palette's are: frames 0-5 of VID 944
-(`patch_data.RAIL_ICON_KINDS`, the order of `RAIL_KINDS`) - the middle 54 px of the kind's straight across
-(frame 1 of its 37; a swamp rail on its wooden supports 602, 28 px under it, as it is laid - `RAIL_SUPPORTS`),
-centred on the middle of the intact kind's rails so a destroyed kind shows its break in the same place, fitted (BOX) into the atlas cell's inside: a straight piece of track running out of the cell at both
-sides, the destroyed ones broken in the middle; its bigger copies come with VID 944's (1x, 2x, 3x). Until
+bed in the Track tool" below, since 2026-11-30); LAY TRACK holds RAIL: the plain, swamp and ice rails as pictures and
+WHOLE / DESTROYED, and UNDER IT: NONE, the four gravel beds, the swamp's wooden supports and the three rail bridges
+(the maintainer's design of 2026-11-30: "track should finally be just track"; his notes after testing it the same day
+made the two free choices that combine - "Rail kinds and ramps" below), each a picture, the chosen one framed as the
+strip's icons are, with a bridge the Bridges tool's HEIGHT group after them, then RAILS GO: UP / FLAT / DOWN (the ramp
+of Ctrl+wheel and PgUp / PgDn), SNAP and GROUND UNDER RISING RAILS. The kinds' icons are made when the game is
+assembled, as the palette's are: frames 0-5 of VID 944 (`patch_data.RAIL_ICON_KINDS`, the order of `RAIL_KINDS`) - the
+middle 54 px of the kind's straight across (frame 1 of its 37, the rails alone: until the free choices the swamp rails
+stood on their supports here), centred on the middle of the intact kind's rails so a destroyed kind shows its break in
+the same place, fitted (BOX) into the atlas cell's inside: a straight piece of track running out of the cell at both
+sides, the destroyed ones broken in the middle; its bigger copies come with VID 944's (1x, 2x, 3x). UNDER IT's beds
+and supports are frames 11-15, after the water kinds (`patch_data.UNDER_ICON_KINDS`, `under_icon`): each with a piece
+of plain rail lying on it - the bed's straight with the rail across its middle (the decal's top centred on the rail,
+as the gravel shows in play), the supports' 25 under the rail as the Track tool lays them under plain rails - the
+middle 64 px around the rail and half way down to what is under it, fitted the same way (the notes of 2026-11-30: the
+bed icons were bare slabs of the decal's own picture); the bridges are the Bridges tool's pictures (VID 958). Until
 2026-11-30 a kind was its rail sprite drawn by its anchor at the cell's middle: the rails 6 px above the frame's
 middle, 76 px long in a 71 px cell (past the frame at both sides), the destroyed kinds' frame for that direction
 a short broken curve, and at twice or three times the sprite stayed at its own size in a frame twice as big (a
@@ -1179,19 +1186,36 @@ mortar, army set to the enemy), the big stone on the rails, a neutral locomotive
 patrol; saved and loaded; played: the player's train driven with the mouse to the enemy, the enemy
 train and fort fighting it, the neutral train going to and fro.
 
-**Rail kinds and ramps** (the Track tool). The row's two choices make the kind of the next rails
-(`set_rail`, `set_under`, `under_rail`): RAIL whole or destroyed, UNDER IT nothing or a gravel bed (`g_bed`: the
-kind of `g_bed_kind`, 0 off; B switches it on and off, the kind kept - before, B cycled the four kinds and none),
-the swamp's wooden supports or the ice trestles. Whole + nothing or a bed is the plain rail (610), destroyed +
-nothing or a bed the destroyed one (611), whole / destroyed + the supports the swamp rail (600 / 601: the rails
-alone, no sleepers - the supports are the TERRAIN object 602, a deck of planks on posts, which the Track tool lays
-28 under each swamp rail, as l06-l08 have it; the two are two objects, not one picture), whole / destroyed + the
-trestles the ice rail (613 / 614: the light trestles are drawn in the rail's own picture, so no bed goes under it).
-Ice is an UNDER IT choice, not a third RAIL: what tells the ice rails from the plain ones is what they stand on, as
-the swamp's - the rails themselves are whole or destroyed alike. The bed applies to whole and destroyed rails the
-same. V still steps through the six results (`RAIL_KINDS`: plain, swamp, destroyed, destroyed swamp, ice,
-destroyed ice), and the row's pictures, V and B name the result in the status line ("track: destroyed swamp rails
-(VID 601), under them: the swamp's wooden supports (602)"). The kinds: plain (610),
+**Rail kinds and ramps** (the Track tool). The row's two choices make the next rails and what goes under them, and
+they combine freely (the maintainer's notes of 2026-11-30, after testing the first version of the row: "for each kind
+of track, a choice whether to lay a bed or supports, because I'd like to use the variant without them too"):
+RAIL - plain (610), swamp (600) or ice (613), whole or destroyed (611, 601, 614; `set_rail_family`, `set_rail`) - and
+UNDER IT (`g_under`, `set_under`) - nothing, a gravel bed (`g_bed`, the kind of `g_bed_kind`; B switches the bed on
+and off, the kind kept), the swamp's wooden supports (the TERRAIN object 602, a deck of planks on posts) or a rail
+bridge (776, 777, 191: "A bridge under the track" below). Any rail on anything: plain rails on the supports, swamp
+rails bare or on a bed, ice rails on a bed. The swamp rails are the rails alone, no sleepers; the ice rails' light
+trestles are drawn in the rail's own picture, so UNDER IT adds only what is chosen besides. Picking a rail leaves UNDER
+IT as it is. Before (from the first version of the row that day until these notes), UNDER IT had the supports and the
+ice trestles as its last two choices and they chose the rail: whole on the supports was the swamp rail, on the
+trestles the ice rail, and the supports went under swamp rails only; before the row, the six kinds were V's. V still
+steps through the six (`RAIL_KINDS`: plain, swamp, destroyed, destroyed swamp, ice, destroyed ice), each with its
+usual UNDER IT (`usual_under`: the plain and destroyed rails the bed as B left it, the swamp ones the supports, the
+ice ones nothing), so V gives what it gave before. A click on a rail's end goes on as that track is (`go_on_as`): RAIL
+the rail's kind, as before, and UNDER IT what lies under it - its bed, the supports, the rail bridge whose deck it is
+on, or nothing; the row shows it, and both can be changed before the click that lays. The row's pictures, V and B
+name the result in the status line ("track: plain rails (VID 610), under them: the swamp's wooden supports (602)").
+The supports lie 35 under the rail points whatever the rail (`SUPPORTS_UNDER_POINTS`, `supports_depth`): 28 under a
+swamp rail as l06-l08 have them, 25 under a plain one, 17 under an ice one, so the deck is in the same place under the
+line; `bed_of` finds them at that depth. The beds lie as before (`bed_depth`: 18 under a plain rail, 21 under a swamp
+one, 10 under an ice one - the same place under the line). A line on the supports stands SWAMP_LIFT (29) over the
+ground as before; over water - a water tile there whose level is above the ground (`water_over`, the Bridges tool's
+test) - SUPPORTS_WATER_LIFT (18) over the water's level (`line_level_at`): the missions' swamp rails stand 11 (l06,
+157 rails over its swamp water at 17), 17 (l08, most of its 546) and 25 (l07, 438 over water at 30) over their water,
+their supports 17, 11 and 2 under its surface; l08's is the middle. Before, the ground + 29 put a swamp line over the
+Water tool's basin (water 25 over its bed) 3 above the surface, and under it where the water is deeper. The ground under rails on the supports is
+left as it is, as under the swamp lines before. The preview draws what goes under the rails first, as it will be laid
+- the bed, the supports, a bridge's pieces (the notes of 2026-11-30: a swamp line's preview showed the bare rails).
+The kinds: plain (610),
 swamp (600), destroyed (611), destroyed swamp (601), ice (613) and destroyed ice (614) - the ice ones since
 2026-11-30: `дорога железная лед` and its `... дохлая`, RAIL class, 37 frames, sizes and hp as 610 / 611, the
 death VID of each the other's as 610 / 611 (`objects.res`), but altitude 18 - the rails stand on light trestles
