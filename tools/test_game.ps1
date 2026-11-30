@@ -27,7 +27,8 @@
 #           Q<file> types the file into the game's open file dialog (File > Load / Save, the
 #           editor's Menu panel) and presses OK, Q alone presses Cancel, Q#<id> the button of that id
 #           of a question box (6 Yes, 7 No, 2 Cancel; the editor asks only with LOCOFIX_TEST_ASK=1)
-#           (a screenshot of the dialog comes first, <Shot>_<n>_dialog.png);
+#           (a screenshot of the dialog comes first, <Shot>_<n>_dialog.png); O<text> / O the same with a box of
+#           the editor's own (an Edit 1001 and OK / Cancel: Mission settings' long texts), which a quiet run can drive;
 #           V<x>:<y> puts the top-left of the view at that map point and the test cursor in the
 #           middle of the game area, so the edge scrolling leaves the view there (editor test mode);
 #           P<nvid>[:<army>] picks that object of the palette to place (editor test mode);
@@ -483,7 +484,7 @@ if ($Steps) {
       $what = if ($Matches[1] -eq 'S') { "Save" } else { "Load" }
       $r = [W]::Command($game, $id, $Matches[2])
       "${what} $($Matches[2]): " + $(if ($r -eq 1) { "ok" } elseif ($r -lt 0) { "no answer" } else { "failed" })
-    } elseif ($vk -cmatch '^Q(.*)$') {
+    } elseif ($vk -cmatch '^[QO](.*)$') {
       # the game's file dialog (a #32770 window of the process): the name typed into its file
       # name box (the Edit with id 1001) and OK, or Cancel
       $file = $Matches[1]
