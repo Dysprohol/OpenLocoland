@@ -18,7 +18,8 @@
 // which language.cpp redirects). It opens on its contents: the categories of the list's second
 // column down the left, the pages of the one under the mouse on the right (a lamp and the page's
 // first line), a click opens a page; a page has its category for the title, CONTENTS and its number
-// above it, and Esc, the right button or CONTENTS go back to the contents. Menu has a row per command - the lamp of the custom maps page (VID
+// above it, and Esc, the right button or CONTENTS go back to the contents. Typing searches the pages
+// (the help's search below: the same field and magnifier as the palette's). Menu has a row per command - the lamp of the custom maps page (VID
 // 472) and the text - and a click sends the command of the window's menu (WM_COMMAND), so it does
 // what File, Edit and Options do: New, Load, Save, Mission settings, Map size, Play the map, Undo,
 // Redo, Run the level, Back to the menu, Exit. The panel is modal: Esc, the right button or "back
@@ -94,6 +95,8 @@ void edit_check_step(int by);
 void edit_set_hints(bool on);
 bool edit_can_undo();           // editor_edit.cpp: the history has a step to undo
 int mission_player_side();      // editor_mission.cpp: the colour the player took (0 the game's, 1-3)
+std::string language_code();    // language.cpp: the chosen pack's code ("en" without packs)
+unsigned language_codepage();   // and its code page
 
 namespace {
 
@@ -154,12 +157,15 @@ struct HelpGroup {
 std::vector<HelpGroup> g_help_groups;   // in the order of their first pages
 std::vector<int> g_page_group;          // each page's
 std::vector<std::string> g_page_files;  // each page's file as the list names it (maps\edithelp8.txt)
+std::vector<std::vector<std::string>> g_pages_en;   // each page in English where the pack's differs (the search), else empty
 int g_help_group = 0;                   // the one whose pages the contents shows
 
 // ---- the help's pages ----
 
-std::string read_text(const std::string& path) {
-    const auto open = *reinterpret_cast<CreateFileA_t*>(IAT_CreateFileA);
+// A game file as the game reads it - the chosen pack's copy where it has one -, or with `pack` false the game
+// folder's own (the English that every pack falls back to: LocoFix's own CreateFileA is not redirected).
+std::string read_text(const std::string& path, bool pack = true) {
+    const auto open = pack ? *reinterpret_cast<CreateFileA_t*>(IAT_CreateFileA) : &CreateFileA;
     HANDLE f = open(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
     if (f == INVALID_HANDLE_VALUE) return "";
     std::string data(GetFileSize(f, nullptr), '\0');
@@ -224,6 +230,11 @@ void load_pages() {
         g_help_groups.insert(g_help_groups.begin(), {"HelpHeader", "EDITOR HELP"});
         for (int& g : g_page_group) ++g;
     }
+    for (size_t i = 0; i < g_pages.size(); ++i) {   // the English pages too, for the search (none in English itself)
+        std::vector<std::string> en;
+        if (language_code() != "en" && !g_page_files[i].empty()) en = lines_of(read_text(g_page_files[i], false));
+        g_pages_en.push_back(en == g_pages[i] || (en.size() == 1 && en[0].empty()) ? std::vector<std::string>() : en);
+    }
     patch::log("panel: %u help pages in %u categories", static_cast<unsigned>(g_pages.size()),
                static_cast<unsigned>(g_help_groups.size()));
 }
@@ -240,15 +251,145 @@ std::vector<int> group_pages(int group) {
     return out;
 }
 
-// A page's title for the contents: its first line without the font switches.
-std::string page_title(int page) {
+// A line of a page without its font switches (ESC and the font's number).
+std::string plain(const std::string& line) {
     std::string out;
-    const std::string& line = g_pages[page].empty() ? out : g_pages[page][0];
     for (size_t i = 0; i < line.size(); ++i)
         if (line[i] == 0x1b) ++i;
         else out += line[i];
     return out;
 }
+
+// A page's title for the contents: its first line without the font switches.
+std::string page_title(int page) { return g_pages[page].empty() ? std::string() : plain(g_pages[page][0]); }
+
+// ---- the help's search ----
+//
+// Typed while the help is open, as in the palette (letters, digits, a space; Backspace takes one back; the
+// same field under the window and the magnifier in the frame's socket): the pages that have every word typed -
+// in their title or their text, any case, a letter with or without its accent - in the language shown or in
+// English (the game folder's pages, which every pack falls back to), listed by their titles in place of the
+// contents, the best first, each with the line that matched (its words lit). A title that has the words counts
+// most, then the words together as typed, then how often they come. Enter (the first, or the one chosen with
+// Up / Down) or a click opens the page with the words found lit and underlined; Esc or the right button there
+// go back to the list, Esc on the list clears the search, CONTENTS goes to the contents.
+constexpr size_t HELP_SEARCH_MAX = 24;
+std::string g_help_search;
+bool g_help_search_on = false;   // the magnifier or the field clicked: the field waits for a key
+int g_found_page = 0;            // the list's page (FOUND_ROWS a page)
+int g_found_pick = 0;            // the result Enter opens (Up / Down)
+constexpr int FOUND_ROWS = 6;
+
+struct HelpFound {
+    int page;
+    int score;
+    std::string line;   // the line that matched, without its font switches
+};
+
+// Code page `cp`'s bytes as the search compares them: lower case, without their accents (FoldStringW's
+// composite form: a with ogonek is a, c with caron c, Cyrillic yo ye), the Polish l with stroke as l.
+const wchar_t* fold_table(unsigned cp) {
+    static std::map<unsigned, std::wstring> tables;
+    std::wstring& t = tables[cp];
+    if (t.empty()) {
+        t.resize(256);
+        for (int b = 0; b < 256; ++b) {
+            const char c = static_cast<char>(b);
+            wchar_t w = 0;
+            if (MultiByteToWideChar(cp, 0, &c, 1, &w, 1) != 1) w = static_cast<wchar_t>(b);
+            CharLowerBuffW(&w, 1);
+            wchar_t base[4] = {};
+            if (FoldStringW(MAP_COMPOSITE, &w, 1, base, 4) > 0) w = base[0];
+            if (w == 0x142) w = L'l';
+            t[b] = w;
+        }
+    }
+    return t.c_str();
+}
+
+// `s` (bytes of code page `cp`) folded, a character for a byte.
+std::wstring folded(const std::string& s, unsigned cp) {
+    const wchar_t* t = fold_table(cp);
+    std::wstring out(s.size(), L' ');
+    for (size_t i = 0; i < s.size(); ++i) out[i] = t[static_cast<unsigned char>(s[i])];
+    return out;
+}
+
+// The words typed, folded: the keys type in the system's code page (an ANSI window's WM_CHAR).
+std::vector<std::wstring> help_search_words() {
+    std::vector<std::wstring> words;
+    const std::wstring q = folded(g_help_search, GetACP());
+    for (size_t a = 0; a < q.size();) {
+        size_t b = q.find(L' ', a);
+        if (b == std::wstring::npos) b = q.size();
+        if (b > a) words.push_back(q.substr(a, b - a));
+        a = b + 1;
+    }
+    return words;
+}
+
+int count_in(const std::wstring& text, const std::wstring& what) {
+    int n = 0;
+    for (size_t at = text.find(what); at != std::wstring::npos; at = text.find(what, at + what.size())) ++n;
+    return n;
+}
+
+// How well a page (its lines, the title first, bytes of code page `cp`) holds `words`: 0 when a word is
+// missing; `best` gets its line that holds the most of them (the words together first).
+int page_score(const std::vector<std::string>& lines, unsigned cp, const std::vector<std::wstring>& words, std::string& best) {
+    if (lines.empty() || words.empty()) return 0;
+    std::wstring phrase;
+    for (const std::wstring& w : words) phrase += (phrase.empty() ? L"" : L" ") + w;
+    const std::wstring title = folded(plain(lines[0]), cp);
+    std::vector<std::wstring> text_lines;
+    std::wstring text;   // the lines joined: words broken over two lines are found together
+    for (size_t i = 1; i < lines.size(); ++i) {
+        text_lines.push_back(folded(plain(lines[i]), cp));
+        text += text_lines.back() + L' ';
+    }
+    int score = 0;
+    for (const std::wstring& w : words) {
+        const int in_title = count_in(title, w), in_text = count_in(text, w);
+        if (!in_title && !in_text) return 0;
+        score += (in_title ? 200 : 0) + 10 * (std::min)(in_text, 6);
+    }
+    if (words.size() > 1) score += (title.find(phrase) != std::wstring::npos ? 1000 : 0) + 60 * (std::min)(count_in(text, phrase), 3);
+    int most = 0;
+    best.clear();
+    for (size_t i = 0; i < text_lines.size(); ++i) {
+        int s = words.size() > 1 && text_lines[i].find(phrase) != std::wstring::npos ? 100 : 0;
+        for (const std::wstring& w : words) s += text_lines[i].find(w) != std::wstring::npos ? 10 : 0;
+        if (s > most) {
+            most = s;
+            best = plain(lines[i + 1]);
+        }
+    }
+    for (size_t i = 1; best.empty() && i < lines.size(); ++i) best = plain(lines[i]);   // the title alone matched
+    return score;
+}
+
+// What the search finds, the best first (a page's own language before its English).
+const std::vector<HelpFound>& help_found() {
+    static std::string searched;
+    static std::vector<HelpFound> found;
+    static size_t pages = 0;
+    if (searched == g_help_search && pages == g_pages.size()) return found;
+    searched = g_help_search;
+    pages = g_pages.size();
+    found.clear();
+    const std::vector<std::wstring> words = help_search_words();
+    for (int p = 0; p < static_cast<int>(g_pages.size()) && !words.empty(); ++p) {
+        std::string line;
+        int score = page_score(g_pages[p], language_codepage(), words, line);
+        if (!score && p < static_cast<int>(g_pages_en.size())) score = (page_score(g_pages_en[p], 1252, words, line) + 1) / 2;
+        if (score > 0) found.push_back({p, score, line});
+    }
+    std::stable_sort(found.begin(), found.end(), [](const HelpFound& a, const HelpFound& b) { return a.score > b.score; });
+    return found;
+}
+
+int found_pages() { return (std::max)(1, (static_cast<int>(help_found().size()) + FOUND_ROWS - 1) / FOUND_ROWS); }
+bool help_searching() { return !g_help_search.empty(); }
 
 // `text` in lines of at most `width` characters, broken at spaces.
 std::vector<std::string> wrap(const std::string& text, size_t width) {
@@ -519,17 +660,23 @@ bool on_close(POINT m) {
     return inside(m, p.x, p.y + BUTTONS_Y, START_W, BUTTON_H);
 }
 
+// The help shows what its search found: a search typed and no page open.
+bool found_shown() { return g_panel == Panel::Help && g_page < 0 && help_searching(); }
+
+// The help's arrows: its pages (the contents before the first), or the search's list's pages.
+bool help_has_previous() { return found_shown() ? g_found_page > 0 : g_page >= 0; }
+bool help_has_next() { return found_shown() ? g_found_page + 1 < found_pages() : g_page + 1 < static_cast<int>(g_pages.size()); }
+
 bool on_previous(POINT m) {
     const Place p = picture();
-    const bool shown = (g_panel == Panel::Help && g_page >= 0) ||(g_panel == Panel::Arrivals && arrivals_has_back()) ||
+    const bool shown = (g_panel == Panel::Help && help_has_previous()) ||(g_panel == Panel::Arrivals && arrivals_has_back()) ||
                        (g_panel == Panel::Factory && factory_has_back());
     return shown && inside(m, p.x + PREVIOUS_X, p.y + BUTTONS_Y, ARROW_W, BUTTON_H);
 }
 
 bool on_next(POINT m) {
     const Place p = picture();
-    return g_panel == Panel::Help && g_page + 1 < static_cast<int>(g_pages.size()) &&
-           inside(m, p.x + NEXT_X, p.y + BUTTONS_Y, ARROW_W, BUTTON_H);
+    return g_panel == Panel::Help && help_has_next() && inside(m, p.x + NEXT_X, p.y + BUTTONS_Y, ARROW_W, BUTTON_H);
 }
 
 // The help's contents: the categories down the left, the pages of the chosen one on the right - the
@@ -584,6 +731,25 @@ int help_page_at(POINT m) {
     return -1;
 }
 
+// Row i of the search's list: its lamp's middle (two lines a row: the page's title, the line that matched),
+// across the whole field, the contents' rows' height apart.
+Place found_row(int i) {
+    const Place p = picture();
+    return {p.x + STRIP_X, p.y + CONTENTS_Y + i * CONTENTS_DY};
+}
+
+// The index in help_found() of the result under the mouse, or -1.
+int found_at(POINT m) {
+    if (!found_shown()) return -1;
+    const Place p = picture();
+    const int n = static_cast<int>(help_found().size());
+    for (int i = 0; i < FOUND_ROWS && g_found_page * FOUND_ROWS + i < n; ++i) {
+        const Place r = found_row(i);
+        if (m.x >= r.x - 12 && m.x < p.x + TEXT_RIGHT && std::fabs(m.y - r.y) < CONTENTS_DY / 2) return g_found_page * FOUND_ROWS + i;
+    }
+    return -1;
+}
+
 float text_width(int font, const char* text) {
     float w, h;
     if (!edit_font_size(font, w, h)) return 0;
@@ -608,13 +774,13 @@ bool on_hints(POINT m) {
            std::fabs(m.y - y) < 10;
 }
 
-// a page's CONTENTS in the strip above the title
+// a page's CONTENTS in the strip above the title (the search's list has it too)
 bool on_contents(POINT m) {
     const Place p = picture();
     float w, h;
     edit_font_size(FONT_TEXT, w, h);
     const float x = p.x + STRIP_X, y = p.y + STRIP_Y + h / 2;
-    return g_panel == Panel::Help && g_page >= 0 && m.x >= x - 12 &&
+    return g_panel == Panel::Help && (g_page >= 0 || help_searching()) && m.x >= x - 12 &&
            m.x < x + LAMP_TEXT + text_width(FONT_TEXT, ui_text("HelpContents", "CONTENTS")) + 4 && std::fabs(m.y - y) < 10;
 }
 
@@ -636,6 +802,48 @@ void draw_line(float x, float y, const std::string& line, int font) {
         }
     }
     flush();
+}
+
+// A line as draw_line draws it, with the help search's words in it lit and underlined.
+void draw_marked(float x, float y, const std::string& line, const std::vector<std::wstring>& words) {
+    std::string chars;
+    std::vector<int> fonts;
+    int font = FONT_TEXT;
+    for (size_t i = 0; i < line.size(); ++i) {
+        if (line[i] == 0x1b && i + 1 < line.size()) {
+            font = static_cast<unsigned char>(line[++i]);
+        } else {
+            chars += line[i];
+            fonts.push_back(font);
+        }
+    }
+    std::vector<char> marked(chars.size(), 0);
+    const std::wstring f = folded(chars, language_codepage());
+    for (const std::wstring& w : words)
+        for (size_t at = f.find(w); at != std::wstring::npos; at = f.find(w, at + w.size()))
+            std::fill(marked.begin() + at, marked.begin() + at + w.size(), 1);
+    float cw, h;
+    edit_font_size(FONT_TEXT, cw, h);
+    for (size_t a = 0; a < chars.size();) {
+        size_t b = a;
+        while (b < chars.size() && fonts[b] == fonts[a] && marked[b] == marked[a]) ++b;
+        const float end = edit_draw_text(marked[a] ? FONT_LIT : fonts[a], x, y, chars.substr(a, b - a).c_str(), STEP + 3);
+        if (marked[a]) edit_fill(x, y + h, end, y + h + 2, 0xe0f0e080);   // drawn now, under the texts drawn later
+        x = end;
+        a = b;
+    }
+}
+
+// `line` cut to `width` characters round its first word found (".." where it is cut).
+std::string fit_around(const std::string& line, const std::vector<std::wstring>& words, size_t width) {
+    if (line.size() <= width) return line;
+    const std::wstring f = folded(line, language_codepage());
+    size_t first = line.size();
+    for (const std::wstring& w : words) first = (std::min)(first, f.find(w) == std::wstring::npos ? line.size() : f.find(w) + w.size());
+    const size_t keep = width - 2;
+    if (first <= keep) return line.substr(0, keep) + "..";
+    const size_t from = (std::min)(line.size() - keep, first + 4 - keep);   // the word and a little after it
+    return ".." + line.substr(from, keep);
 }
 
 void draw_centered(float x, float y, const char* text, int font) {
@@ -711,11 +919,51 @@ void draw_contents(POINT m) {
     }
 }
 
+// What the help's search found, in place of the contents: SEARCH for the title, CONTENTS and the list's page
+// above it, a row a page - the lamp and its title, under it the line that matched with the words lit -, the
+// one Enter opens lit (else the one under the mouse), NOTHING FOUND when nothing has the words.
+void draw_found(POINT m) {
+    draw_frame(VID_HELP_PICTURE, ui_text("PaletteSearchTitle", "SEARCH"));
+    const Place p = picture();
+    float w, h;
+    edit_font_size(FONT_TEXT, w, h);
+    draw_lamp(p.x + STRIP_X, p.y + STRIP_Y + h / 2, on_contents(m));
+    edit_draw_text(on_contents(m) ? FONT_LIT : FONT_TEXT, p.x + STRIP_X + LAMP_TEXT, p.y + STRIP_Y, ui_text("HelpContents", "CONTENTS"),
+                   STEP + 3);
+    const std::vector<HelpFound>& found = help_found();
+    const int n = static_cast<int>(found.size());
+    g_found_page = (std::max)(0, (std::min)(g_found_page, found_pages() - 1));
+    g_found_pick = (std::max)(0, (std::min)(g_found_pick, n - 1));
+    if (found_pages() > 1) {
+        const std::string number = ui_printf(ui_format("HelpPageNumber", "%d / %d"), g_found_page + 1, found_pages());
+        edit_draw_text(FONT_TEXT, p.x + TEXT_RIGHT - text_width(FONT_TEXT, number.c_str()), p.y + STRIP_Y, number.c_str(), STEP + 3);
+    }
+    if (found.empty()) {
+        const Place r = found_row(0);
+        edit_draw_text(FONT_TEXT, r.x + LAMP_TEXT, r.y - h / 2, ui_text("PaletteNothingFound", "NOTHING FOUND"), STEP + 3);
+        return;
+    }
+    const std::vector<std::wstring> words = help_search_words();
+    const int hover = found_at(m);
+    const size_t width = static_cast<size_t>((p.x + TEXT_RIGHT - (p.x + STRIP_X + LAMP_TEXT)) / w);
+    for (int i = 0; i < FOUND_ROWS && g_found_page * FOUND_ROWS + i < n; ++i) {
+        const int k = g_found_page * FOUND_ROWS + i;
+        const Place r = found_row(i);
+        const bool lit = hover >= 0 ? k == hover : k == g_found_pick;
+        draw_lamp(r.x, r.y, lit);
+        const std::string title = wrap(page_title(found[k].page), width)[0];
+        draw_marked(r.x + LAMP_TEXT, r.y - h, (lit ? "\x1b\x07" : "") + title, words);
+        draw_marked(r.x + LAMP_TEXT, r.y, fit_around(found[k].line, words, width), words);
+    }
+}
+
 void draw_help(POINT m) {
     load_pages();
     g_page = (std::max)(-1, (std::min)(g_page, static_cast<int>(g_pages.size()) - 1));
     const Place p = picture();
-    if (g_page < 0) {
+    if (g_page < 0 && help_searching()) {
+        draw_found(m);
+    } else if (g_page < 0) {
         draw_contents(m);
     } else {
         // the page's category for the title; above it CONTENTS and the page's number
@@ -729,13 +977,15 @@ void draw_help(POINT m) {
             ui_printf(ui_format("HelpPageNumber", "%d / %d"), g_page + 1, static_cast<int>(g_pages.size()));
         edit_draw_text(FONT_TEXT, p.x + TEXT_RIGHT - text_width(FONT_TEXT, number.c_str()), p.y + STRIP_Y, number.c_str(), STEP + 3);
         float y = p.y + TEXT_Y;
+        const std::vector<std::wstring> words = help_search_words();   // a page opened from the search: its words marked
         for (const std::string& line : g_pages[g_page]) {
-            draw_line(p.x + TEXT_X, y, line, FONT_TEXT);
+            if (words.empty()) draw_line(p.x + TEXT_X, y, line, FONT_TEXT);
+            else draw_marked(p.x + TEXT_X, y, line, words);
             y += h;
         }
     }
-    if (g_page >= 0) edit_draw_picture(VID_PREVIOUS, 0, p.x + PREVIOUS_X, p.y + BUTTONS_Y, STEP + 2);
-    if (g_page + 1 < static_cast<int>(g_pages.size())) edit_draw_picture(VID_NEXT, 0, p.x + NEXT_X, p.y + BUTTONS_Y, STEP + 2);
+    if (help_has_previous()) edit_draw_picture(VID_PREVIOUS, 0, p.x + PREVIOUS_X, p.y + BUTTONS_Y, STEP + 2);
+    if (help_has_next()) edit_draw_picture(VID_NEXT, 0, p.x + NEXT_X, p.y + BUTTONS_Y, STEP + 2);
     draw_close(m);
 }
 
@@ -966,7 +1216,7 @@ void draw_palette(POINT m) {
     const bool searching = !g_search.empty();
     draw_frame(VID_MENU_PICTURE, searching ? ui_text("PaletteSearchTitle", "SEARCH")
                                  : group.empty() ? header : ui_text(group.c_str(), group.c_str() + 5));
-    const Place p = picture(), d = device();
+    const Place p = picture();
     float w, h;
     edit_font_size(FONT_TEXT, w, h);
     if (!group.empty() || searching) edit_draw_text(FONT_TEXT, p.x + STRIP_X, p.y + STRIP_Y, header, STEP + 3);
@@ -974,20 +1224,7 @@ void draw_palette(POINT m) {
         const std::string number = ui_printf(ui_format("HelpPageNumber", "%d / %d"), g_palette_page + 1, shown_pages());
         edit_draw_text(FONT_TEXT, p.x + TEXT_RIGHT - text_width(FONT_TEXT, number.c_str()), p.y + STRIP_Y, number.c_str(), STEP + 3);
     }
-    // the search: the magnifier in the socket and the field under the window, lit while a search is typed or
-    // the field waits for one (a click on either); the text typed and its cursor, else what to type
-    const bool lit = searching || g_search_on;
-    edit_draw_picture(VID_SEARCH_LENS, lit || on_lens(m) ? 1 : 0, d.x + LENS_X, d.y + LENS_Y, STEP + 2);
-    edit_draw_picture(VID_SEARCH_FIELD, lit ? 1 : 0, d.x + FIELD_X, d.y + FIELD_Y, STEP + 2);
-    const float field_x = d.x + FIELD_X - FIELD_W / 2 + FIELD_TEXT, field_y = d.y + FIELD_Y - h / 2;
-    const bool blink = GetTickCount() / 400 % 2 == 0;
-    if (searching) {
-        const float end = edit_draw_text(FONT_LIT, field_x, field_y, g_search.c_str(), STEP + 3);
-        if (blink) edit_draw_text(FONT_LIT, end, field_y, "_", STEP + 3);
-    } else {
-        if (g_search_on && blink) edit_draw_text(FONT_LIT, field_x, field_y, "_", STEP + 3);
-        edit_draw_text(FONT_TEXT, field_x + (g_search_on ? 2 * w : 0), field_y, ui_text("PaletteSearchHint", "TYPE A VID OR A NAME"), STEP + 3);
-    }
+    // (the search's field and magnifier: draw_search, as in the help)
     // the groups in view, the chosen one lit; the small arrows while the list does not fit; the tube as its gauge
     const int hover_group = group_at(m);
     for (int i = list_top(); i < list_top() + list_rows(); ++i) {
@@ -1060,13 +1297,56 @@ void draw_palette(POINT m) {
     draw_close(m);
 }
 
+// ---- the search's field and magnifier, in every window ----
+//
+// The palette (All objects, Vehicles) and the help search: the magnifier in the frame's round socket at the
+// window's bottom right and the field under the window light up while a search is typed or the field waits for
+// one (a click on either); the field shows the text typed and its cursor, else what to type. The other windows
+// (Train arrivals, a factory's panel, Menu) have no search: the magnifier is there grey and dim, as a socket
+// that does nothing, and no field (the maintainer's wish, 2026-11-30: the socket not empty but clearly off).
+constexpr int LENS_DARK = 0, LENS_LIT = 1, LENS_OFF = 2;   // VID 947's frames
+
+bool window_searches() { return g_panel == Panel::Palette || g_panel == Panel::Help; }
+std::string& window_search() { return g_panel == Panel::Help ? g_help_search : g_search; }
+bool& window_search_on() { return g_panel == Panel::Help ? g_help_search_on : g_search_on; }
+const char* search_hint() {
+    return g_panel == Panel::Help ? ui_text("HelpSearchHint", "TYPE A WORD TO FIND") : ui_text("PaletteSearchHint", "TYPE A VID OR A NAME");
+}
+
+void draw_search(POINT m) {
+    const Place d = device();
+    if (!window_searches()) {
+        edit_draw_picture(VID_SEARCH_LENS, LENS_OFF, d.x + LENS_X, d.y + LENS_Y, STEP + 2);
+        return;
+    }
+    float w, h;
+    edit_font_size(FONT_TEXT, w, h);
+    const std::string& text = window_search();
+    const bool on = window_search_on(), lit = !text.empty() || on;
+    edit_draw_picture(VID_SEARCH_LENS, lit || on_lens(m) ? LENS_LIT : LENS_DARK, d.x + LENS_X, d.y + LENS_Y, STEP + 2);
+    edit_draw_picture(VID_SEARCH_FIELD, lit ? 1 : 0, d.x + FIELD_X, d.y + FIELD_Y, STEP + 2);
+    const float field_x = d.x + FIELD_X - FIELD_W / 2 + FIELD_TEXT, field_y = d.y + FIELD_Y - h / 2;
+    const bool blink = GetTickCount() / 400 % 2 == 0;
+    if (!text.empty()) {
+        const float end = edit_draw_text(FONT_LIT, field_x, field_y, text.c_str(), STEP + 3);
+        if (blink) edit_draw_text(FONT_LIT, end, field_y, "_", STEP + 3);
+    } else {
+        if (on && blink) edit_draw_text(FONT_LIT, field_x, field_y, "_", STEP + 3);
+        edit_draw_text(FONT_TEXT, field_x + (on ? 2 * w : 0), field_y, search_hint(), STEP + 3);
+    }
+}
+
 // ---- input ----
 
 void open(Panel panel) {
     g_panel = panel;
-    if (panel == Panel::Help) {   // on the contents, at the category of the page last read
+    if (panel == Panel::Help) {   // on the contents, at the category of the page last read, no search
         load_pages();
         g_page = -1;
+        g_help_search.clear();
+        g_help_search_on = false;
+        g_found_page = g_found_pick = 0;
+        g_search_key = false;   // the key that opened it types nothing
     }
     if (panel != Panel::Palette) g_for_train = Panel::None;
     patch::log("panel: %s", panel == Panel::Help ? "help" : panel == Panel::Menu ? "menu" : panel == Panel::Palette ? "palette"
@@ -1080,13 +1360,45 @@ void show_page(int page) {
     g_page = page;
     if (g_page >= 0) {
         g_help_group = g_page_group[g_page];
-        patch::log("panel: help page %d", g_page + 1);
+        patch::log("panel: help page %d%s", g_page + 1, help_searching() ? " (the search's words marked)" : "");
     } else {
-        patch::log("panel: help contents");
+        patch::log(help_searching() ? "panel: help search's list" : "panel: help contents");
     }
 }
 
-void turn_page(int by) { show_page(g_page + by); }
+// The contents, the search put away.
+void show_contents() {
+    g_help_search.clear();
+    g_help_search_on = false;
+    show_page(-1);
+}
+
+// The arrows, Left / Right, Page Up / Down, the wheel: the help's pages, or the search's list's pages.
+void turn_page(int by) {
+    if (!found_shown()) return show_page(g_page + by);
+    g_found_page = (std::max)(0, (std::min)(g_found_page + by, found_pages() - 1));
+    g_found_pick = g_found_page * FOUND_ROWS;
+}
+
+// The search's result k opened.
+void open_found(int k) {
+    const std::vector<HelpFound>& found = help_found();
+    if (k < 0 || k >= static_cast<int>(found.size())) return;
+    g_found_pick = k;
+    show_page(found[k].page);
+}
+
+// A character typed in the help: the search's (as palette_char), the list of what it finds shown.
+void help_char(WPARAM c) {
+    if (c == VK_BACK && !g_help_search.empty()) g_help_search.pop_back();
+    else if (c >= 32 && c != 127 && g_help_search.size() < HELP_SEARCH_MAX && !(g_help_search.empty() && c == ' ')) g_help_search += static_cast<char>(c);
+    else return;
+    g_help_search_on = true;
+    g_found_page = g_found_pick = 0;
+    g_page = -1;
+    patch::log("panel: help search \"%s\" - %u found", g_help_search.c_str(), static_cast<unsigned>(help_found().size()));
+    if (!help_found().empty()) patch::log("panel: help search's first: page %d", help_found()[0].page + 1);
+}
 
 // ---- the frame's sockets ----
 //
@@ -1210,7 +1522,7 @@ void socket_click(HWND window, int i) {
         break;
     case SOCKET_HELP:   // the help on the window's page; in the help, its contents
         if (g_panel == Panel::Help) {
-            show_page(-1);
+            show_contents();
         } else {
             const int page = window_help_page();
             open(Panel::Help);
@@ -1255,11 +1567,17 @@ const char* socket_tip(int i) {
     return nullptr;
 }
 
-// A click on the help: a category or a page of the contents, a page's CONTENTS.
+// A click on the help: a category or a page of the contents, a result of the search, CONTENTS, the
+// search's magnifier or field (the field waits for a key; again: not).
 void help_click(POINT m) {
-    if (g_page < 0 && help_group_at(m) >= 0) g_help_group = help_group_at(m);
-    else if (g_page < 0 && help_page_at(m) >= 0) show_page(help_page_at(m));
-    else if (on_contents(m)) show_page(-1);
+    if (found_shown() && found_at(m) >= 0) open_found(found_at(m));
+    else if (on_contents(m)) show_contents();
+    else if (on_lens(m) || on_field(m)) {
+        g_help_search_on = help_searching() || !g_help_search_on;
+        patch::log("panel: help search %s", g_help_search_on ? "on" : "off");
+    }
+    else if (g_page < 0 && !help_searching() && help_group_at(m) >= 0) g_help_group = help_group_at(m);
+    else if (g_page < 0 && !help_searching() && help_page_at(m) >= 0) show_page(help_page_at(m));
 }
 
 void run(HWND window, int i) {
@@ -1306,7 +1624,10 @@ void panel_draw_open(POINT m) {
             edit_draw_picture(VID_PREVIOUS, 0, p.x + PREVIOUS_X, p.y + BUTTONS_Y, STEP + 2);
         }
     }
-    if (g_panel != Panel::None) draw_sockets(m);   // the frame's seven sockets, in every window
+    if (g_panel != Panel::None) {   // the frame's seven sockets and the search's magnifier, in every window
+        draw_sockets(m);
+        draw_search(m);
+    }
 }
 
 // The name of the button under the mouse for the status line, or nullptr; in the Menu panel, what the
@@ -1318,7 +1639,8 @@ const char* panel_tip(POINT m) {
     if (on_circle(m, help_button(), HELP_R)) return ui_text("ButtonHelp", "Help (F1)");
     if (on_circle(m, menu_button(), MENU_R)) return ui_text("ButtonMenu", "Menu");
     if (g_panel != Panel::None && socket_at(m) >= 0) return socket_tip(socket_at(m));
-    if (g_panel == Panel::Palette && (on_lens(m) || on_field(m))) return ui_text("PaletteSearchHint", "TYPE A VID OR A NAME");
+    if (window_searches() && (on_lens(m) || on_field(m))) return search_hint();
+    if (g_panel != Panel::None && on_lens(m)) return ui_text("SearchNone", "Search: this window has none");
     if (g_panel == Panel::Menu) {
         const int row = row_at(m);
         if (row >= 0 && COMMANDS[row].id == ID_RUN)
@@ -1435,7 +1757,8 @@ bool panel_message(HWND window, UINT m, WPARAM w, POINT mouse) {
         if (g_panel == Panel::Palette && g_tube_drag) tube_follow(static_cast<float>(mouse.y));
         return false;
     case WM_RBUTTONDOWN:
-        if (g_panel == Panel::Help && g_page >= 0) show_page(-1);   // a help page: back to the contents
+        if (g_panel == Panel::Help && g_page >= 0) show_page(-1);   // a help page: back to the contents (the search's list)
+        else if (found_shown()) show_contents();                    // the search's list: the search put away
         else if (!(g_panel == Panel::Arrivals && arrivals_back()) && !(g_panel == Panel::Factory && factory_back())) open(g_for_train);
         return true;
     case WM_MOUSEWHEEL:
@@ -1446,7 +1769,7 @@ bool panel_message(HWND window, UINT m, WPARAM w, POINT mouse) {
             g_palette_page = (std::max)(0, (std::min)(g_palette_page + (GET_WHEEL_DELTA_WPARAM(w) > 0 ? -1 : 1), shown_pages() - 1));
         return true;
     case WM_KEYDOWN:
-        if (g_panel == Panel::Palette) g_search_key = true;   // the character of this key goes to the search
+        if (window_searches()) g_search_key = true;   // the character of this key goes to the search (palette, help)
         if (g_panel == Panel::Palette && w == VK_ESCAPE && (!g_search.empty() || g_search_on)) {   // Esc: the search first
             g_search.clear();
             g_search_on = false;
@@ -1454,12 +1777,19 @@ bool panel_message(HWND window, UINT m, WPARAM w, POINT mouse) {
         else if (g_panel == Panel::Palette && w == VK_RETURN && !g_search.empty()) {
             const std::vector<const PaletteObject*> found = search_objects();
             if (!found.empty()) palette_pick(found[0]);
+        } else if (g_panel == Panel::Help && g_page < 0 && w == VK_ESCAPE && (help_searching() || g_help_search_on)) {
+            show_contents();   // the search's list (or the field waiting): the search put away first
+        } else if (found_shown() && w == VK_RETURN) {
+            open_found(g_found_pick);
+        } else if (found_shown() && (w == VK_UP || w == VK_DOWN)) {   // the result Enter opens
+            g_found_pick = (std::max)(0, (std::min)(g_found_pick + (w == VK_UP ? -1 : 1), static_cast<int>(help_found().size()) - 1));
+            g_found_page = g_found_pick / FOUND_ROWS;
         } else if (w == VK_ESCAPE) {
             // Esc toggles the Menu panel: opens it when no panel is open, closes it when Menu is open,
             // closes Help/Palette without opening Menu (a help page goes back to the contents first)
             if (g_panel == Panel::None) open(Panel::Menu);
             else if (g_panel == Panel::Menu) open(Panel::None);
-            else if (g_panel == Panel::Help && g_page >= 0) show_page(-1);
+            else if (g_panel == Panel::Help && g_page >= 0) show_page(-1);   // the contents, or the search's list
             else if (!(g_panel == Panel::Arrivals && arrivals_back()) && !(g_panel == Panel::Factory && factory_back())) open(g_for_train);   // Help, Palette, Arrivals, Factory: close without opening Menu
         } else if (w == VK_F1) open(Panel::None);
         else if (g_panel == Panel::Help && g_page < 0 && (w == VK_UP || w == VK_DOWN))   // the contents' categories
@@ -1485,6 +1815,10 @@ bool panel_message(HWND window, UINT m, WPARAM w, POINT mouse) {
         return true;
     case WM_CHAR:
         if (g_panel == Panel::Palette) palette_char(w);
+        else if (g_panel == Panel::Help && g_search_key) {
+            g_search_key = false;
+            help_char(w);
+        }
         return true;
     case WM_RBUTTONUP:
     case WM_KEYUP:
