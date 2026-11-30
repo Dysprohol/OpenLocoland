@@ -1373,7 +1373,8 @@ def make_custom_edit_icon(vid_folder, output):
 # (vid\469back.vid, 122 x 25: two read-outs, the speed's and the money's) made SEARCH_PLATE wide: the right
 # end of its money read-out, mirrored for the left end, and a clean column of it repeated between. Both are
 # 16-bit sprites without a palette, two frames: 0 dark, 1 lit (the read-out's green, the magnifier's glass
-# glowing). Black is a sprite's transparent colour, so no drawn pixel is darker than DARKEST.
+# glowing); the magnifier has a third, 2 off - grey and dim, for the windows that have no search (Arrivals,
+# a factory's panel, Menu). Black is a sprite's transparent colour, so no drawn pixel is darker than DARKEST.
 SEARCH_PLATE = 252
 SEARCH_PLATE_END = 100        # the money plate's columns from here to its right edge: the right end
 SEARCH_PLATE_MIDDLE = 99      # the column repeated (brass, read-out, brass; no sign, no rivet)
@@ -1466,17 +1467,19 @@ def make_editor_search(vid_folder, plate_output, lens_output):
         _search_sprite(os.path.join(work, "plate"), [plate, lit], plate_output)
 
         # the magnifier: drawn four times as big and reduced, on the socket's dark glass (the read-out's
-        # green), a ring and a handle in the read-outs' signs' green (the speed's arrows, the money's $)
+        # green), a ring and a handle in the read-outs' signs' green (the speed's arrows, the money's $);
+        # off: the same in dim greys, as the frame's sockets that do nothing in a window
         k, n = 4, SEARCH_LENS
         frames = []
-        for on in (False, True):
+        for look in ("dark", "lit", "off"):
+            on = look == "lit"
             big = Image.new("RGBA", (n * k, n * k), (0, 0, 0, 0))
             d = ImageDraw.Draw(big)
-            glass = (0, 104, 0) if on else (0, 46, 0)
-            rim = (0, 70, 0) if on else (0, 30, 0)
+            glass = (0, 104, 0) if on else (34, 34, 34) if look == "off" else (0, 46, 0)
+            rim = (0, 70, 0) if on else (24, 24, 24) if look == "off" else (0, 30, 0)
             d.ellipse((0, 0, n * k - 1, n * k - 1), fill=rim + (255,))
             d.ellipse((2 * k, 2 * k, (n - 2) * k - 1, (n - 2) * k - 1), fill=glass + (255,))
-            sign = (150, 255, 60) if on else (40, 150, 0)
+            sign = (150, 255, 60) if on else (88, 88, 88) if look == "off" else (40, 150, 0)
             cx, cy, r = 12.5 * k, 12.5 * k, 6.5 * k   # the lens, up and left of the middle
             d.ellipse((cx - r, cy - r, cx + r, cy + r), outline=sign + (255,), width=int(2.2 * k))
             if on:   # light in the lens
