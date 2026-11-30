@@ -55,6 +55,7 @@
 #include "perf.h"
 #include "profile.h"
 #include "soft_overlay.h"
+#include "editor_bridges.h"
 #include "editor_ground.h"
 #include "editor_mission.h"
 #include "editor_text.h"
@@ -1582,7 +1583,7 @@ bool movable(uint8_t* o) { return class_of(o) != B_RAIL; }   // a car moves with
 
 // ---- the bar ----
 
-enum class Tool { Select, Delete, Place, Track, PushLine, Settings, Height, Decals, Paint, Water, Region, Arrivals };
+enum class Tool { Select, Delete, Place, Track, PushLine, Settings, Height, Decals, Paint, Water, Region, Arrivals, Bridges };
 constexpr int PALETTE_NVID = -2;   // the entry that places what the palette panel picked (editor_panel.cpp)
 constexpr int VEHICLES_NVID = -3;  // the same for the vehicles' palette (the cars, below "trains")
 
@@ -1613,7 +1614,7 @@ const Entry ENTRIES[] = {
     {"ToolSemaphoreGreen", "Semaphore green", "8", Tool::Place, VID_SEMAPHORE, VID_EDITOR_ICONS, 4, 0, false},
     {"ToolSemaphoreRed", "Semaphore red", "9", Tool::Place, VID_SEMAPHORE, VID_EDITOR_ICONS, 5, 0, true},
     {"ToolPalette", "All objects", "0", Tool::Place, PALETTE_NVID, VID_EDITOR_ICONS, 10, 0, false},
-    // the strip: the ground's tools, the rarer things placed, an empty slot, the panels last
+    // the strip: the ground's tools, the rarer things placed, the bridges, the panels last
     {"ToolHeight", "Ground height", "", Tool::Height, -1, VID_EDITOR_ICONS, 8, 0, false},
     {"ToolPaint", "Paint the ground", "", Tool::Paint, -1, VID_EDITOR_ICONS, 11, 0, false},
     {"ToolWater", "Water and lava", "", Tool::Water, -1, VID_EDITOR_ICONS, 12, 0, false},
@@ -1621,7 +1622,7 @@ const Entry ENTRIES[] = {
     {"ToolMine", "Mining plant", "", Tool::Place, VID_MINE_BUILDING, VID_EDITOR_ICONS, 2, 1, false},   // as the fort: snaps, its guns
     {"ToolCrate", "Money crate", "", Tool::Place, VID_CRATE, VID_EDITOR_ICONS, 9, 3, false},
     {"ToolVehicles", "Vehicles", "", Tool::Place, VEHICLES_NVID, VID_ICONS, 12, 0, false},
-    {nullptr, "", "", Tool::Select, -1, 0, -1, 0, false},   // an empty slot, free for later
+    {"ToolBridges", "Bridges", "", Tool::Bridges, -1, 958, 0, 0, false},   // VID 958 (make_editor_bridges), the Bridges tool below
     {"ToolArrivals", "Train arrivals", "", Tool::Arrivals, -1, VID_ICONS, 11, 0, false},
     {"ToolMission", "Mission settings", "", Tool::Settings, -1, VID_EDITOR_ICONS, 14, 0, false},   // the gear
 };
@@ -4761,6 +4762,7 @@ struct TrackStep {
     rail::Point unsnapped = {};           // where it would have ended
     bool shifted = false;                 // the snap moved a new line's start a few px (off the lattice)
     int level = 0;                        // the ground level its rails are laid at (plan_laid)
+    bool bridge = false;                  // ONTO BRIDGES: aimed at a bridge's deck, at its level (BridgeRun)
 };
 
 // The level a new line's rails are laid at: the ground under its first rail's centre (map_tool.py track), a
@@ -4850,6 +4852,367 @@ std::vector<rail::Point> run_to_cursor(const std::vector<rail::Rail>& rails, rai
     if (points.size() < 2) points.push_back(nearest_step(from));
     return points;
 }
+
+// ---- the Bridges tool (editor_bridges.h) ----
+//
+// The bar's BRIDGES (the upper row's cell after Vehicles; the maintainer's wish of 2026-11-30) lays a bridge as
+// the missions build theirs: a row of pieces of one VID, one look, one height, each the piece's own step along
+// its line after the one before (editor_bridges.cpp: the arched bridge 776 and its brick twin 777, the bridge
+// span 191, the lattice bridge 907, the paved bridge 906, the swamp's footbridge 184). Its row above the bar
+// picks the bridge (B steps through them), its look - only the four the bridge has to chain, as pictures (R / E)
+// - and its height: AT THE TRACK (N; on by default) or the height set (PgUp / PgDn by 4, Shift by 16, Home: on
+// the ground). A press starts the chain and a drag along the look's line lays one piece more for every step of
+// it (either way; the preview shows them as they will lie); letting go lays them as one step of the history, a
+// click alone lays one. Where the press is:
+//  - near the free end of a chain of the same bridge (BRIDGE_JOIN px on the screen from where its next piece
+//    would stand, nothing standing there): the chain goes on from there, in its look and at its height - a
+//    missions' bridge or an earlier drag;
+//  - with AT THE TRACK, near a rail link (SNAP_REACH, as ONTO TRACK): on the link's line, its deck under the
+//    rails at their level (776: the missions' 91 below the rail points), in the look along the link when the
+//    bridge has one (a curve's link: the look chosen);
+//  - else where the cursor is, on the ground and the height set above it.
+// Shift leaves the chain and the track out. Nothing is refused but a piece in a factory's door (as Place:
+// the factory deletes what stands there when it builds a unit) - the rest are laid and the status line says how
+// many were left out; a drag of more than MAX_PIECES lays that many.
+//
+// ONTO BRIDGES (the Track tool's row, on by default): a line started on a rail bridge's deck (776, 777, 191 - the
+// flat ones) starts on the deck's line at the deck's level, and a run aimed at a deck goes there at the deck's
+// level along its line, so the rails lie on the bridge (bridge_line_start, bridge_run: hooks in start_line,
+// next_step, lay_step and draw_track).
+constexpr int VID_EDITOR_BRIDGES = 958;   // the tool's icon, the bridges' and their looks' pictures (make_editor_bridges)
+constexpr int BRIDGE_ICON_KINDS = 1, BRIDGE_ICON_LOOKS = 7;   // frames: 1 + kind, 7 + kind * 4 + look
+constexpr float BRIDGE_JOIN = 24;   // px on the screen: a press this near a chain's free end goes on from it
+constexpr float DECK_REACH = 14;    // px on the screen: the cursor this near a deck's line is on the bridge
+constexpr float LOOK_ALONG = 8;     // degrees: a track's link along a look's line
+int g_bridge_kind = 0;
+int g_bridge_look[8] = {};          // each bridge's look chosen
+bool g_bridge_track = true;         // AT THE TRACK
+int g_bridge_lift = 0;              // the height set: above the ground
+bool g_track_bridges = true;        // the Track tool's ONTO BRIDGES
+std::string g_bridge_status;
+
+void draw_vid(uint8_t* v, int frame, float x, float y, float z);   // below
+void fill_diamond(float x, float y, float r, uint32_t argb);
+int frame_for(uint8_t* v, int direction);
+const bridges::Kind& bridge_kind() { return bridges::kinds()[g_bridge_kind]; }
+int bridge_dirs(const bridges::Kind& k) {
+    uint8_t* v = vid_by_number(k.nvid);
+    return v ? (std::max)(1, at<int>(v, V_ND_DIR)) : 4;
+}
+int bridge_direction(const bridges::Kind& k, int look) { return direction_of_frame(k.looks[look].frame, bridge_dirs(k)); }
+// The look of a bridge piece of the map, -1 one the tool does not chain (a footbridge's curve or ramp).
+int piece_look(uint8_t* o, const bridges::Kind& k) { return bridges::look_of_frame(k, frame_of(bridge_dirs(k), at<int>(o, O_DIRECTION))); }
+const char* bridge_name(const bridges::Kind& k) {   // the palette's name (ObjNNN)
+    const char* name = object_name(k.nvid);
+    return name && *name ? name : k.english;
+}
+const char* look_name(bridges::Axis a) {
+    switch (a) {
+    case bridges::Axis::Across: return ui_text("LookAcross", "left and right");
+    case bridges::Axis::Down: return ui_text("LookDown", "up and down");
+    case bridges::Axis::DownRight: return ui_text("LookDownRight", "down to the right");
+    default: return ui_text("LookUpRight", "up to the right");
+    }
+}
+
+bool bridge_piece_at(int nvid, float x, float y) {
+    bool found = false;
+    for_each_object([&](uint8_t* o) {
+        if (!found && nvid_of(o) == nvid && std::fabs(at<float>(o, O_X) - x) < 3 && std::fabs(at<float>(o, O_Y) - y) < 3) found = true;
+    });
+    return found;
+}
+
+enum class BridgeHow { Free, Shift, Track, Chain };
+struct BridgeStart {
+    float x = 0, y = 0, z = 0;   // the first piece
+    int look = 0;
+    BridgeHow how = BridgeHow::Free;
+    bool along = true;           // on the track: the look runs along its link
+};
+
+// Where a press would start a chain (above).
+BridgeStart bridge_start() {
+    const bridges::Kind& k = bridge_kind();
+    BridgeStart s;
+    s.look = g_bridge_look[g_bridge_kind];
+    float sx, sy;
+    mouse_on_map(sx, sy);
+    if (!shift_down()) {
+        float best = BRIDGE_JOIN;
+        for_each_object([&](uint8_t* o) {
+            if (nvid_of(o) != k.nvid) return;
+            const int look = piece_look(o, k);
+            if (look < 0) return;
+            const bridges::Look& l = k.looks[look];
+            const float ox = at<float>(o, O_X), oy = at<float>(o, O_Y), oz = at<float>(o, O_Z);
+            for (int side = -1; side <= 1; side += 2) {
+                const float cx = ox + side * l.dx, cy = oy + side * l.dy;
+                const float d = std::hypot(cx - sx, cy - oz - sy);
+                if (d >= best || bridge_piece_at(k.nvid, cx, cy)) continue;
+                best = d;
+                s.x = cx, s.y = cy, s.z = oz, s.look = look, s.how = BridgeHow::Chain;
+            }
+        });
+        if (s.how == BridgeHow::Chain) return s;
+        if (g_bridge_track) {
+            const TrackSpot spot = track_spot(sx, sy, SNAP_REACH);
+            if (spot.found) {
+                // the deck's top at the rails' level: the points' height - 10 + 4
+                s.x = spot.x, s.y = spot.y, s.z = spot.z - rail::ALTITUDE + 4 - k.deck;
+                s.how = BridgeHow::Track;
+                if (spot.from && spot.to) {
+                    const int along = bridges::look_along(k, static_cast<float>(at<int>(spot.to, DOT_X) - at<int>(spot.from, DOT_X)),
+                                                          static_cast<float>(at<int>(spot.to, DOT_Y) - at<int>(spot.from, DOT_Y)), LOOK_ALONG);
+                    if (along >= 0) s.look = along;
+                    s.along = along >= 0;
+                }
+                return s;
+            }
+        }
+    }
+    map_point(g_mouse, vid_by_number(k.nvid), s.x, s.y, s.z);
+    s.z += g_bridge_lift;
+    s.how = shift_down() ? BridgeHow::Shift : BridgeHow::Free;
+    return s;
+}
+
+struct BridgeDrag {
+    bool active = false;
+    BridgeStart start;
+    float bx = 0, by = 0;   // the cursor's map point on the screen
+} g_bridge_drag;
+
+bool bridge_drag_on() { return g_bridge_drag.active; }
+
+void start_bridge_drag() {
+    g_bridge_drag.active = true;
+    g_bridge_drag.start = bridge_start();
+    mouse_on_map(g_bridge_drag.bx, g_bridge_drag.by);
+}
+
+void move_bridge_drag() { mouse_on_map(g_bridge_drag.bx, g_bridge_drag.by); }
+
+// The drag under way, or the one a press would begin (its one piece).
+BridgeDrag bridge_shown() {
+    if (g_bridge_drag.active) return g_bridge_drag;
+    BridgeDrag d;
+    d.start = bridge_start();
+    d.bx = d.start.x;
+    d.by = d.start.y - d.start.z;
+    return d;
+}
+
+// The pieces of a drag: the cursor's screen point at the chain's height.
+std::vector<bridges::Piece> bridge_pieces(const BridgeDrag& d, bool* cut = nullptr) {
+    return bridges::chain(bridge_kind().looks[d.start.look], d.start.x, d.start.y, d.bx, d.by + d.start.z, bridges::MAX_PIECES, cut);
+}
+
+// Let go: the pieces laid, one step of the history; any other end (a tool, a panel, Alt+Tab) lays nothing.
+void end_bridge_drag(bool lay) {
+    if (!g_bridge_drag.active) return;
+    if (lay) move_bridge_drag();   // where it is let go
+    const BridgeDrag d = g_bridge_drag;
+    g_bridge_drag = BridgeDrag();
+    if (!lay) {
+        patch::log("edit: bridges: the drag cancelled - nothing laid");
+        return;
+    }
+    const bridges::Kind& k = bridge_kind();
+    uint8_t* v = vid_by_number(k.nvid);
+    if (!v) {
+        MESSAGE("MsgBridgeNoVid", "bridges: this game's objects.res has no VID %d", k.nvid);
+        return;
+    }
+    bool cut = false;
+    const std::vector<bridges::Piece> pieces = bridge_pieces(d, &cut);
+    const int direction = bridge_direction(k, d.start.look);
+    std::vector<uint8_t*> made;
+    unsigned door = 0;
+    for (const bridges::Piece& p : pieces) {
+        if (factory_door(v, p.x, p.y, nullptr)) {
+            ++door;
+            continue;
+        }
+        if (uint8_t* o = create(k.nvid, p.x, p.y, d.start.z, direction, 0)) made.push_back(o);
+    }
+    if (!made.empty()) {
+        std::vector<State> before = states(made);
+        for (State& b : before) b.present = false;
+        commit({"OpBridges", "bridges"}, made, before);
+    }
+    const bridges::Look& l = k.looks[d.start.look];
+    MESSAGE("MsgBridges", "bridges: %s, %u pieces laid (VID %d, %s, %.2f,%.2f apart) at z %.0f%s%s", bridge_name(k),
+            static_cast<unsigned>(made.size()), k.nvid, look_name(l.axis), l.dx, l.dy, d.start.z,
+            door ? ui_printf(ui_format("MsgBridgesDoor", " - %u left out: a factory's door (the factory deletes what stands there)"), door).c_str() : "",
+            cut ? ui_printf(ui_format("MsgBridgesCut", " - at most %d at once"), bridges::MAX_PIECES).c_str() : "");
+    if (!pieces.empty())
+        patch::log("edit: bridges: from %.2f,%.2f to %.2f,%.2f, direction %d, %s", pieces.front().x, pieces.front().y, pieces.back().x,
+                   pieces.back().y, direction,
+                   d.start.how == BridgeHow::Chain ? "going on from a chain" : d.start.how == BridgeHow::Track ? "at the track" : "where the cursor is");
+}
+
+void set_bridge_kind(int k) {
+    g_bridge_kind = (k % static_cast<int>(bridges::kinds().size()) + static_cast<int>(bridges::kinds().size())) %
+                    static_cast<int>(bridges::kinds().size());
+    MESSAGE("MsgBridgeKind", "bridges: %s (VID %d)", bridge_name(bridge_kind()), bridge_kind().nvid);
+}
+
+void set_bridge_look(int look) {
+    g_bridge_look[g_bridge_kind] = (look % bridges::LOOKS + bridges::LOOKS) % bridges::LOOKS;
+    const bridges::Look& l = bridge_kind().looks[g_bridge_look[g_bridge_kind]];
+    MESSAGE("MsgBridgeLook", "bridges: %s - a piece every %.2f,%.2f px", look_name(l.axis), l.dx, l.dy);
+}
+
+void set_bridge_track(bool on) {
+    g_bridge_track = on;
+    MESSAGE("MsgBridgeTrack", "bridges at the track (N): %s", on ? ui_text("WordBridgeTrackOn", "on - near a track, on its line at its level")
+                                                               : ui_text("WordBridgeTrackOff", "off - where the cursor is, at the height set"));
+}
+
+void set_bridge_lift(int lift) {
+    g_bridge_lift = (std::max)(-512, (std::min)(400, lift));
+    MESSAGE("MsgBridgeLift", "bridges: %d above the ground where no track is near (PgUp / PgDn, Home: on the ground)", g_bridge_lift);
+}
+
+void set_track_bridges(bool on) {
+    g_track_bridges = on;
+    MESSAGE("MsgTrackBridges", "track onto bridges: %s", on ? ui_text("WordTrackBridgesOn", "on - over a bridge's deck the rails go onto it")
+                                                           : ui_text("WordTrackBridgesOff", "off - the rails keep the line's level"));
+}
+
+// The keys of the tool: true when the key was its own.
+bool bridge_key(WPARAM w) {
+    const int step = shift_down() ? 16 : 4;
+    if (w == 'R' || w == 'E') set_bridge_look(g_bridge_look[g_bridge_kind] + (w == 'R' ? 1 : -1));
+    else if (w == 'B') set_bridge_kind(g_bridge_kind + (shift_down() ? -1 : 1));
+    else if (w == 'N') set_bridge_track(!g_bridge_track);
+    else if (w == VK_PRIOR || w == VK_NEXT) set_bridge_lift(g_bridge_lift + (w == VK_PRIOR ? step : -step));
+    else if (w == VK_HOME) set_bridge_lift(0);
+    else return false;
+    return true;
+}
+
+// The preview: the pieces as they will lie, a diamond where the chain begins (green: going on from a chain,
+// yellow: on the track); the status line says what a press and a drag do.
+void draw_bridge_tool() {
+    uint8_t* w = world();
+    const float cam_x = at<float>(w, W_CAMERA_X), cam_y = at<float>(w, W_CAMERA_Y);
+    const bridges::Kind& k = bridge_kind();
+    uint8_t* v = vid_by_number(k.nvid);
+    if (!v) {
+        g_bridge_status = ui_printf(ui_format("StatusBridgeNoVid", "Bridges: this game's objects.res has no VID %d"), k.nvid);
+        return;
+    }
+    const BridgeDrag d = bridge_shown();
+    bool cut = false;
+    const std::vector<bridges::Piece> pieces = bridge_pieces(d, &cut);
+    const int frame = frame_for(v, bridge_direction(k, d.start.look));
+    for (const bridges::Piece& p : pieces) draw_vid(v, frame, p.x - cam_x, p.y - cam_y, d.start.z);
+    if (d.start.how == BridgeHow::Chain || d.start.how == BridgeHow::Track) {
+        const float x = d.start.x - cam_x, y = d.start.y - d.start.z - k.deck - cam_y;
+        fill_diamond(x, y, 7, 0xd0000000);
+        fill_diamond(x, y, 5, d.start.how == BridgeHow::Chain ? 0xf020e020 : 0xf0f0d020);
+    }
+    const bridges::Look& l = k.looks[d.start.look];
+    const std::string where =
+        d.start.how == BridgeHow::Chain ? ui_text("BridgeWhereChain", "goes on from the bridge's end, at its height")
+        : d.start.how == BridgeHow::Track
+            ? std::string(ui_text("BridgeWhereTrack", "on the track's line, its deck at the rails' level")) +
+                  (d.start.along ? "" : ui_text("BridgeWhereCurve", " (the track turns here: the turn chosen)"))
+        : d.start.how == BridgeHow::Shift ? ui_printf(ui_format("BridgeWhereShift", "where the cursor is (Shift), %d above the ground"), g_bridge_lift)
+                                          : ui_printf(ui_format("BridgeWhereFree", "where the cursor is, %d above the ground (PgUp / PgDn)"), g_bridge_lift);
+    if (g_bridge_drag.active)
+        g_bridge_status = ui_printf(ui_format("StatusBridgeDrag", "Bridges: %s, %u pieces, %s, %.2f,%.2f px apart - let go to lay them%s"),
+                                    bridge_name(k), static_cast<unsigned>(pieces.size()), look_name(l.axis), l.dx, l.dy,
+                                    cut ? ui_printf(ui_format("StatusBridgeCut", " (at most %d at once)"), bridges::MAX_PIECES).c_str() : "");
+    else
+        g_bridge_status = ui_printf(ui_format("StatusBridge", "Bridges: %s, %s (R / E), %s - drag along its line for a chain, a click lays one"),
+                                    bridge_name(k), look_name(l.axis), where.c_str());
+}
+
+// ONTO BRIDGES: the deck of a rail bridge under a screen point of the map (the camera plus the mouse) - the
+// nearest within DECK_REACH of a piece's deck, half a step to each side of its middle, drawn at its top.
+struct DeckHit {
+    bool found = false;
+    float x = 0, y = 0;   // the piece
+    int level = 0;        // the deck's top: the level of the rails on it
+    const bridges::Look* look = nullptr;
+    int nvid = 0;
+};
+
+DeckHit deck_under(float sx, float sy) {
+    DeckHit best;
+    float best_d = DECK_REACH;
+    for_each_object([&](uint8_t* o) {
+        const bridges::Kind* k = bridges::kind_of(nvid_of(o));
+        if (!k || !k->rails) return;
+        const int look = piece_look(o, *k);
+        if (look < 0) return;
+        const float ox = at<float>(o, O_X), oy = at<float>(o, O_Y), top = at<float>(o, O_Z) + k->deck;
+        const float d = bridges::from_deck(k->looks[look], ox, oy - top, sx, sy);
+        if (d >= best_d) return;
+        best_d = d;
+        best.found = true;
+        best.x = ox, best.y = oy;
+        best.level = static_cast<int>(std::lround(top));
+        best.look = &k->looks[look];
+        best.nvid = k->nvid;
+    });
+    return best;
+}
+
+// The cursor over a deck: its point on the deck's line, at the deck's level (a rail stands 4 below it).
+bool bridge_aim(rail::Point& p, int& level) {
+    if (!g_track_bridges) return false;
+    float sx, sy;
+    mouse_on_map(sx, sy);
+    const DeckHit h = deck_under(sx, sy);
+    if (!h.found) return false;
+    level = h.level;
+    float x = sx, y = sy + (level - 4.0f);
+    bridges::onto_line(*h.look, h.x, h.y, x, y);
+    p = {rail::round3(x), rail::round3(y)};
+    return true;
+}
+
+// A new line started on a deck (start_line, draw_track's start): its point and level.
+bool bridge_line_start(rail::Point& p, int& level) { return bridge_aim(p, level); }
+
+// A rail laid on a bridge's deck (its z 4 below the deck's top, its middle over the deck's stretch): it gets no
+// gravel bed (lay_step) - the deck is its bed; a bed's decal showed as a band of gravel along the deck.
+bool on_bridge_deck(float x, float y, float rail_z) {
+    bool on = false;
+    for_each_object([&](uint8_t* o) {
+        if (on) return;
+        const bridges::Kind* k = bridges::kind_of(nvid_of(o));
+        if (!k || !k->rails) return;
+        const int look = piece_look(o, *k);
+        if (look < 0 || std::fabs(at<float>(o, O_Z) + k->deck - 4 - rail_z) > 2) return;
+        on = bridges::from_deck(k->looks[look], at<float>(o, O_X), at<float>(o, O_Y), x, y) < DECK_REACH;
+    });
+    return on;
+}
+
+// A run aimed at a deck (next_step): the line's level for its planning is the deck's while it lasts, and the
+// run's target the deck's line under the cursor.
+struct BridgeRun {
+    int level;
+    bool known, on = false;
+    explicit BridgeRun(rail::Point& mouse) : level(g_line_level), known(g_line_level_known) {
+        int deck = g_line_level;
+        if (!bridge_aim(mouse, deck)) return;
+        on = true;
+        g_line_level = deck;
+        g_line_level_known = true;
+    }
+    ~BridgeRun() {
+        g_line_level = level;
+        g_line_level_known = known;
+    }
+    BridgeRun(const BridgeRun&) = delete;
+    BridgeRun& operator=(const BridgeRun&) = delete;
+};
 
 // ---- snap (issue #7) ----
 //
@@ -5050,9 +5413,12 @@ TrackStep snap_run(const std::vector<rail::Rail>& there, const TrackStep& s, int
 // 6 links, which the engine cannot take, keeps them out - the preview still shows them, in red.
 TrackStep next_step(const std::vector<RailObject>& rails) {
     TrackStep s;
+    rail::Point mouse = mouse_on_level(g_line_level);
+    const BridgeRun bridge(mouse);   // ONTO BRIDGES: over a bridge's deck, its level and line (the Bridges tool)
+    s.bridge = bridge.on;
     const int z = g_line_level - 4 + rail::ALTITUDE;
     const std::vector<rail::Rail> there = rails_of(rails);
-    s.points = run_to_cursor(there, g_line.back(), mouse_on_level(g_line_level), z);
+    s.points = run_to_cursor(there, g_line.back(), mouse, z);
     s.to = s.points.back();
     rail::Plan plan = plan_laid(there, s.points, s.level);
     if (plan.error == rail::Error::Links) {   // the rails up to the one that would give a point a 7th
@@ -5143,10 +5509,15 @@ int track_level() {
 
 void start_line() {
     const std::vector<RailObject> rails = map_rails();
-    const rail::Point p = line_start(rails);
+    rail::Point p = line_start(rails);
+    int deck = 0;
+    const bool on_deck = !rail_ending_at(rails, p) && bridge_line_start(p, deck);   // ONTO BRIDGES: on a bridge's deck
     end_line();
     g_line = {p};
-    if (uint8_t* r = rail_ending_at(rails, p, &g_line_level)) {
+    if (on_deck) {
+        g_line_level = deck;
+        g_line_level_known = true;
+    } else if (uint8_t* r = rail_ending_at(rails, p, &g_line_level)) {
         g_line_level_known = true;
         for (int k = 0; k < RAIL_KIND_COUNT; ++k)   // the line goes on in the rail's kind
             if (RAIL_KINDS[k] == nvid_of(r)) g_rail_kind = k;
@@ -5176,6 +5547,7 @@ void lay_step() {
                 s.unsnapped.x, s.unsnapped.y);
     g_line_nvid = RAIL_KINDS[g_rail_kind];
     const bool swamp = swamp_rail(g_line_nvid);
+    if (s.bridge) g_line_level = s.level, g_line_level_known = true;   // ONTO BRIDGES: the deck's level from here on
     if (!g_line_level_known && !s.segments.empty()) {   // the first rail of a new line: the ground under its centre
         g_line_level = s.level;   // new_line_level, as next_step planned it (plan_laid)
         g_line_level_known = true;
@@ -5266,7 +5638,7 @@ void lay_step() {
         made.push_back(r);
         // its gravel bed, the swamp rail's wooden supports, or nothing under the ice trestles
         const int bed = swamp ? VID_EMBANKMENT : ice_rail(g_line_nvid) ? 0 : g_bed;
-        if (bed)
+        if (bed && !on_bridge_deck(at<float>(r, O_X), at<float>(r, O_Y), at<float>(r, O_Z)))   // none on a bridge's deck
             if (uint8_t* b = create(bed, at<float>(r, O_X), at<float>(r, O_Y), at<float>(r, O_Z) - (swamp ? EMBANKMENT_DEPTH : bed_depth(r)),
                                     at<int>(r, O_DIRECTION), 0))
                 made.push_back(b);
@@ -9628,7 +10000,7 @@ void finish_entry_drag();   // below, by the arrivals' marks
 
 bool stroke_under_way() {
     return g_stroke.active || g_gstroke.active || g_drag.active || g_sweep.active || g_region_drag || g_entry_drag.active ||
-           g_line_drag.active;
+           g_line_drag.active || bridge_drag_on();
 }
 
 const char* stroke_kind() {
@@ -9636,7 +10008,7 @@ const char* stroke_kind() {
          : g_stroke.active ? "decals"
          : g_gstroke.active ? (g_gstroke.water ? "water" : g_gstroke.gravel ? "gravel bed" : "paint")
          : g_drag.active ? "drag" : g_sweep.active ? "delete sweep" : g_entry_drag.active ? "entry drag"
-         : g_line_drag.active ? "line end drag" : "region";
+         : g_line_drag.active ? "line end drag" : bridge_drag_on() ? "bridges" : "region";
 }
 
 // The cursor is over the game's view (always in test mode, whose mouse is the messages' own).
@@ -9684,6 +10056,7 @@ void end_strokes(const char* why) {
             g_entry_drag = EntryDrag();
         }
     }
+    if (bridge_drag_on()) end_bridge_drag(why && std::strcmp(why, "the button let go") == 0);   // the Bridges tool: the same
     if (g_line_drag.active) {   // a line's end: the same - only the button let go moves it
         if (why && std::strcmp(why, "the button let go") == 0) {
             finish_line_drag();
@@ -10152,15 +10525,16 @@ void draw_track() {
     const std::vector<RailObject> rails = map_rails();
     char text[400];
     if (g_line.empty()) {
-        const rail::Point p = line_start(rails);
+        rail::Point p = line_start(rails);
         int level = 0;
         uint8_t* r = rail_ending_at(rails, p, &level);
+        const bool deck = !r && bridge_line_start(p, level);   // ONTO BRIDGES: on a bridge's deck
         int cx = (std::max)(0, (std::min)(grid_width() - 1, static_cast<int>(p.x) / 8));
         int cy = (std::max)(0, (std::min)(grid_height() - 1, static_cast<int>(p.y) / 8));
-        const float z = (r ? level : ground_cell(cx, cy)) - 4.0f;
+        const float z = (r || deck ? level : ground_cell(cx, cy)) - 4.0f;
         mark(static_cast<float>(p.x), static_cast<float>(p.y), z, 0xc0ffff00);
         std::snprintf(text, sizeof text, ui_format("StatusTrackStart", "Track: click a start point (%.1f,%.1f%s)"), p.x, p.y,
-                      r ? ui_text("StatusRailEnd", ", the end of a rail") : "");
+                      r ? ui_text("StatusRailEnd", ", the end of a rail") : deck ? ui_text("StatusRailDeck", ", on a bridge's deck") : "");
         g_track_status = std::string(text) + ui_text("StatusTrackKeys", " - the right button cancels, a middle click deletes the rail under the cursor");
         return;
     }
@@ -10196,6 +10570,7 @@ void draw_track() {
                                           : run_end_words(end);
     std::snprintf(text, sizeof text, ui_format("StatusTrackSection", "Track: %.1f,%.1f -> %.1f,%.1f %s"),
                   g_line.back().x, g_line.back().y, s.to.x, s.to.y, words.c_str());
+    if (s.bridge) std::snprintf(text + std::strlen(text), sizeof text - std::strlen(text), "%s", ui_text("StatusRunDeck", " - onto the bridge's deck, at its level"));
     g_track_status = std::string(text) +
                      (s.valid && s.segments.size() > 1 ? ui_printf(ui_format("StatusTrackRun", " - a click lays %u rails"),
                                                                    static_cast<unsigned>(s.segments.size()))
@@ -11834,6 +12209,7 @@ const char* hint_of(Tool t) {
     case Tool::Height: return ui_text("HintHeight", "drag: the mode, right: lower, M: mode, Alt+click: level");
     case Tool::Paint: return ui_text("HintPaint", "drag: paint, right: original back, Alt+click: pipette");
     case Tool::Water: return ui_text("HintWater", "drag: water, Shift: take away, W: kind");
+    case Tool::Bridges: return ui_text("HintBridges", "drag along its line: a chain, R / E: turn, B: bridge, N: at the track");
     case Tool::Region:
         return g_region_kind ? ui_text("HintSheet", "drag: the sheet's tiles there, Shift+drag: away, LEVEL - +")
                              : ui_text("HintRegion", "drag: its rectangle, right on it: its panel");
@@ -11949,6 +12325,7 @@ struct OptionItem {
     int rail = 0;           // or a kind of rail, its icon (the Track tool)
     int object = 0;         // or an object of the strip, its palette icon (-1 an empty cell)
     int icon = -1;          // a text button's picture before its words: a frame of VID 944 (a kind of water)
+    int atlas = 0, frame = 0;   // or a frame of an atlas of 40 px cells (the Bridges tool's pictures)
     bool lit = false, button = false;
     std::function<void()> act;
     const char* tip = nullptr;   // a text button's tip above it (draw_row_tip), as the pictures have their names
@@ -11968,7 +12345,7 @@ constexpr int OPTION_STEP = 3, CONTEXT_FONT_VID = 2, CONTEXT_FONT_LIT = 7;   // 
 constexpr float SWATCH = 15;
 
 bool strip_tool() { return tool() == Tool::Decals || (tool() == Tool::Place && is_palette(entry())); }
-bool options_tool() { return tool() == Tool::Height || tool() == Tool::Paint || tool() == Tool::Water || tool() == Tool::Track || tool() == Tool::Region || strip_tool(); }
+bool options_tool() { return tool() == Tool::Height || tool() == Tool::Paint || tool() == Tool::Water || tool() == Tool::Track || tool() == Tool::Region || tool() == Tool::Bridges || strip_tool(); }
 constexpr float DECAL_ICON = 40;  // a palette icon (VID 944), also a kind of rail's
 int g_strip_page = 0;             // the page of the strip above the bar
 int g_strip_shown = -1;           // the object the page was last set for
@@ -12277,6 +12654,52 @@ void bed_groups(std::vector<OptionGroup>& groups) {
     groups.push_back({option_button({"OptBedWhole", "UNDER THE WHOLE TRACK"}, false, [] { bed_whole_track(); })});
 }
 
+// The Bridges tool's row: BRIDGE: its pictures (a click picks one, B), TURN: the chosen one's four looks as
+// pictures (R / E), HEIGHT: AT THE TRACK (N) and the height set - n + (PgUp / PgDn); the Track tool's ONTO
+// BRIDGES: ON / OFF.
+std::vector<OptionGroup> bridge_groups() {
+    std::vector<OptionGroup> groups;
+    OptionGroup kinds{option_label({"OptBridge", "BRIDGE:"})};
+    for (int k = 0; k < static_cast<int>(bridges::kinds().size()); ++k) {
+        OptionItem i;
+        i.atlas = VID_EDITOR_BRIDGES;
+        i.frame = BRIDGE_ICON_KINDS + k;
+        i.lit = g_bridge_kind == k;
+        i.button = true;
+        i.tip = bridge_name(bridges::kinds()[k]);
+        i.act = [k] { set_bridge_kind(k); };
+        kinds.push_back(i);
+    }
+    groups.push_back(kinds);
+    OptionGroup looks{option_label({"OptTurn", "TURN:"})};
+    for (int l = 0; l < bridges::LOOKS; ++l) {
+        OptionItem i;
+        i.atlas = VID_EDITOR_BRIDGES;
+        i.frame = BRIDGE_ICON_LOOKS + g_bridge_kind * bridges::LOOKS + l;
+        i.lit = g_bridge_look[g_bridge_kind] == l;
+        i.button = true;
+        i.tip = look_name(bridge_kind().looks[l].axis);
+        i.act = [l] { set_bridge_look(l); };
+        looks.push_back(i);
+    }
+    groups.push_back(looks);
+    OptionGroup height{option_label({"OptBridgeHeight", "HEIGHT:"}),
+                       option_button({"OptBridgeAtTrack", "AT THE TRACK"}, g_bridge_track, [] { set_bridge_track(!g_bridge_track); }),
+                       option_button({nullptr, "-"}, false, [] { set_bridge_lift(g_bridge_lift - 4); }), option_value(g_bridge_lift),
+                       option_button({nullptr, "+"}, false, [] { set_bridge_lift(g_bridge_lift + 4); })};
+    height[1].tip = ui_text("TipBridgeAtTrack", "near a track: on its line, the deck at the rails' level (N)");
+    groups.push_back(height);
+    return groups;
+}
+
+OptionGroup track_bridges_group() {
+    OptionGroup g{option_label({"OptTrackBridges", "ONTO BRIDGES:"}), option_button({"OptOn", "ON"}, g_track_bridges, [] { set_track_bridges(true); }),
+                  option_button({"OptOff", "OFF"}, !g_track_bridges, [] { set_track_bridges(false); })};
+    g[1].tip = ui_text("TipTrackBridgesOn", "over a bridge's deck the rails go onto it, at its level and along it");
+    g[2].tip = ui_text("TipTrackBridgesOff", "the rails keep the line's level over bridges");
+    return g;
+}
+
 std::vector<OptionGroup> option_groups() {
     std::vector<OptionGroup> groups;
     if (strip_tool()) {
@@ -12380,12 +12803,14 @@ std::vector<OptionGroup> option_groups() {
         snap[1].tip = ui_text("TipSnapOn", "a run that would stop at a rail without joining it is laid to meet a rail end there");
         snap[2].tip = ui_text("TipSnapOff", "the rails are laid as clicked - for tracks meant to stay apart");
         groups.push_back(snap);
+        groups.push_back(track_bridges_group());   // ONTO BRIDGES (the Bridges tool's)
         groups.push_back({option_label({"OptRaiseGround", "GROUND UNDER RISING RAILS:"}),
                           option_button({"OptRaiseOff", "AS IT IS"}, g_raise_ground == Raise::Off, raise(Raise::Off)),
                           option_button({"OptRaiseSoft", "SOFT"}, g_raise_ground == Raise::Soft, raise(Raise::Soft)),
                           option_button({"OptRaiseHard", "HARD"}, g_raise_ground == Raise::Hard, raise(Raise::Hard))});
         return groups;
     }
+    if (tool() == Tool::Bridges) return bridge_groups();
     if (tool() == Tool::Water) {   // the kind of water (W cycles it) and the brush's size
         const UiText KINDS[] = {{"OptSheetLight", "LIGHT WATER"}, {"OptSheetDark", "DARK WATER"}, {"OptSheetSwamp", "SWAMP"},
                                 {"OptSheetSwamp2", "SWAMP 2"}, {"OptSheetLava", "LAVA"}};
@@ -12480,7 +12905,7 @@ std::string option_text(const OptionItem& i) {
 float option_width(const OptionItem& i, float cw) {
     if (i.swatch >= 0) return SWATCH + 5;
     if (i.icon >= 0) return DECAL_ICON + 4 + option_text(i).size() * cw + cw;
-    if (i.rail || i.object) return DECAL_ICON + 4;
+    if (i.rail || i.object || i.atlas) return DECAL_ICON + 4;
     return option_text(i).size() * cw + cw;
 }
 
@@ -12600,7 +13025,17 @@ void draw_options() {
                 if ((pass == 2) == software_vid(nvid)) draw_screen(nvid, frame, px, py, OPTION_STEP + 1);
             };
             const bool hover = i.button && m.x >= x && m.x < x + iw && m.y >= cy - SLOT / 2 && m.y < cy + SLOT / 2;
-            if (i.rail || i.object > 0) {   // its icon (its own picture fitted into the cell); the chosen one framed
+            if (i.atlas) {   // a picture of an atlas (the Bridges tool's); the chosen one framed
+                const float mx = x + iw / 2, h = DECAL_ICON / 2 + 2;
+                if (pass == 1 && (i.lit || hover)) {
+                    const uint32_t c = i.lit ? 0xfff0e080 : 0xc0f0e080;
+                    fill(graphics(), nullptr, mx - h, cy - h, mx + h, cy - h + 2, c);
+                    fill(graphics(), nullptr, mx - h, cy + h - 2, mx + h, cy + h, c);
+                    fill(graphics(), nullptr, mx - h, cy - h, mx - h + 2, cy + h, c);
+                    fill(graphics(), nullptr, mx + h - 2, cy - h, mx + h, cy + h, c);
+                }
+                if (vid_by_number(i.atlas)) picture(i.atlas, i.frame, mx, cy);
+            } else if (i.rail || i.object > 0) {   // its icon (its own picture fitted into the cell); the chosen one framed
                 const float mx = x + iw / 2, h = DECAL_ICON / 2 + 2;
                 if (pass == 1 && (i.lit || hover)) {
                     const uint32_t c = i.lit ? 0xfff0e080 : 0xc0f0e080;
@@ -14287,6 +14722,8 @@ void draw_overlay() {
             g_frame_times.tool += ground_clock() - began;
         } else if (tool() == Tool::Track) {
             draw_track();
+        } else if (tool() == Tool::Bridges) {
+            draw_bridge_tool();
         } else if (tool() == Tool::PushLine) {
             // drawn below with the lines
         } else if (tool() == Tool::Height || tool() == Tool::Decals) {
@@ -14542,6 +14979,7 @@ void draw_interface() {
     status_line(v.l, v.t, status);
     if (tool() == Tool::Track && !g_track_bed) status_line(v.l, v.t + LINE_HEIGHT, g_track_status.c_str());
     if (tool() == Tool::PushLine) status_line(v.l, v.t + LINE_HEIGHT, g_push_status.c_str());
+    if (tool() == Tool::Bridges) status_line(v.l, v.t + LINE_HEIGHT, g_bridge_status.c_str());
     if (g_arrival_pick != ArrivalPick::None) status_line(v.l, v.t + LINE_HEIGHT, g_arrival_status.c_str());
     const int under = strip_under_mouse();   // an object of the strip under the mouse
     if (under) {
@@ -14729,6 +15167,7 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
         if (g_drag.active) continue_drag(g_mouse);
         continue_entry_drag(g_mouse);
         continue_line_drag(g_mouse);
+        if (bridge_drag_on()) move_bridge_drag();
         if (panel_open() || !view().contains(static_cast<float>(g_mouse.x), static_cast<float>(g_mouse.y))) {
             // nothing is painted or raised under a panel (opening one ends the stroke) nor out of the window
             // (the mouse captured: a drag out of it painted and raised the map beyond the view along the way);
@@ -14789,6 +15228,9 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
             ground_step(true);
             if (!g_test) SetCapture(window);
             if (g_gstroke.active) patch::log("edit: stroke: %s begun at %ld,%ld", stroke_kind(), g_mouse.x, g_mouse.y);
+        } else if (tool() == Tool::Bridges) {   // a chain from the press to the release
+            start_bridge_drag();
+            if (!g_test) SetCapture(window);
         } else if (tool() == Tool::Track) {   // a click starts a section, the next lays it and ends it
             if (g_line.empty()) start_line();
             else {
@@ -15036,6 +15478,7 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
         else if (ctrl && w == 'G') {
             g_grid_on = !g_grid_on;
             MESSAGE("MsgGrid", "placing on a grid of %d px (Ctrl+G): %s", g_grid_size, g_grid_on ? ui_text("WordOn", "on") : ui_text("WordOff", "off"));
+        } else if (!ctrl && tool() == Tool::Bridges && bridge_key(w)) {   // its keys: R / E, B, N, PgUp / PgDn / Home
         } else if (!ctrl && w == 'J' && g_check_on) {   // Check the track: the next place (Shift: the one before)
             check_step(shift_down() ? -1 : 1);
         } else if (!ctrl && w == 'N' && tool() != Tool::Track && tool() != Tool::PushLine) {
@@ -15171,7 +15614,8 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
                ((tool() == Tool::Place || tool() == Tool::Decals) && (w == 'x' || w == 'X')) ||
                ((tool() == Tool::Paint || tool() == Tool::Water || bed_painting()) && std::strchr("+-=", static_cast<int>(w))) ||
                (tool() == Tool::Water && (w == 'w' || w == 'W')) ||
-               (tool() == Tool::Track && std::strchr("bBvV", static_cast<int>(w)));
+               (tool() == Tool::Track && std::strchr("bBvV", static_cast<int>(w))) ||
+               (tool() == Tool::Bridges && std::strchr("bBnN", static_cast<int>(w)));
     }
     return false;
 }

@@ -34,3 +34,5 @@ nvid	anim	frames	sfx	childForward	childSide	childZ	childNvid	childCount
 955	STAND	1	0	0	0	0	0	1
 956	STAND	1	0	0	0	0	0	1
 957	STAND	1	0	0	0	0	0	1
+# VID 958, the Bridges tool's pictures: one frame, the others drawn by number
+958	STAND	1	0	0	0	0	0	1

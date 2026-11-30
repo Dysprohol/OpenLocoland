@@ -27,6 +27,10 @@ the select arrow, track, a section to delete, the fort, the semaphores green and
 decal, a push line, the ground's height, a money crate, all objects - from the game's own sprites in the atlas' style, for VID 939
 (game/objects.override).
 
+vid\\958bridges.vid, the editor's Bridges tool: make_editor_bridges makes its icon on the bar and
+the pictures of its row - the bridges and the looks each one chains - from the bridges' own sprites, for
+VID 958 (game/objects.override).
+
 vid\\481logo.vid, the title board of the intro: maps\\logo.lgc shows VID 481 (the game's
 vid\\logo.bmp, LOCOLAND / STEAMLAND on black, per language) for 6 s after the movies.
 make_logo_board writes a sprite of the same kind and size (640x480, 16-bit, one frame) with
@@ -359,7 +363,9 @@ INTERFACE_VIDS = (450, 938, 455, 456, 457, 458, 459, 463, 469, 497, 498, 499, 50
                   939, 942, 943, 944, 466, 484, 486, 472, 475, 476, 477, 3, 7,
                   # the palette's search field and magnifier (make_editor_search), the windows' sockets
                   # (make_editor_sockets)
-                  946, 947, 948)
+                  946, 947, 948,
+                  # the Bridges tool's icon and pictures (make_editor_bridges)
+                  958)
 INTERFACE_BOX_ONLY = (502, 503)   # vid\empty.vid: nothing drawn, only their box (the money and speed tips) grows
 # The panels' device (vid\466back.vid, 1024 x 768) is mostly empty round its middle 579 x 479: its bigger copies
 # are only this much of it, centred (so drawn at the same place), 2.8 instead of 7 million pixels at three times.
@@ -984,6 +990,106 @@ def make_editor_icons(vid_folder, output):
         with open(os.path.join(out, "vid.json"), "w", encoding="utf-8") as f:
             json.dump(meta, f, indent=2)
         map_tool.pack(out, output)
+        return True
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+# The editor's Bridges tool (vid\958bridges.vid, VID 958; LocoFix editor_edit.cpp, editor_bridges.cpp): a texture of
+# 40 x 40 cells like the editor's icons. Frame 0 the tool's icon on the bar - two pieces of the arched bridge 776
+# joined, in the atlas' style (its gold frame, dark striped ground, the object in light grey), lit green as the
+# bar draws VID 939 (the gamma applied here: VID 958 itself is drawn as it is, for the row); frames 1-6 the
+# bridges for the row (the palette's cell: the bridge's look across, in colour, fitted into the cell); frames
+# 7 + bridge * 4 + look each bridge's four looks it chains, in editor_bridges.cpp's order (across, down to the
+# right, up and down, up to the right) - BRIDGE_FRAMES lists the frame of each look, the same table.
+BRIDGE_FRAMES = [("776", (0, 1, 2, 3)), ("777", (0, 1, 2, 3)), ("191", (2, 3, 0, 1)), ("907", (2, 3, 0, 1)),
+                 ("906", (0, 1, 2, 3)), ("184", (1, 3, 0, 2))]
+BRIDGE_ICON_STEP = 64   # the two pieces of the icon: the missions' step of 776 across (63.75)
+
+
+def make_editor_bridges(vid_folder, output):
+    """Writes `output` (vid\\958bridges.vid) from the bridges' images and vid\\455icon.vid in `vid_folder`.
+    Returns False (and writes nothing) when one of them is missing or not the image this expects."""
+    import json
+    import shutil
+    import tempfile
+    from PIL import Image
+    import map_tool
+
+    work = tempfile.mkdtemp(prefix="bridges_")
+    try:
+        frames_dir = os.path.join(work, "frames")
+        os.makedirs(frames_dir)
+        background = _image_frame(os.path.join(vid_folder, "455icon.vid"), 5, frames_dir)
+        if background is None or background.size != (EDITOR_ICON, EDITOR_ICON):
+            return False
+        size, art = EDITOR_ICON, EDITOR_ICON_ART
+        ground = background.copy()
+        strip = background.crop((1, 1, 7, size - 1))
+        for x in range(1, size - 1, strip.size[0]):
+            ground.paste(strip.crop((0, 0, min(strip.size[0], size - 1 - x), strip.size[1])), (x, 1))
+        pictures = {}
+        for nvid, looks in BRIDGE_FRAMES:
+            for frame in looks:
+                picture = _image_frame(os.path.join(vid_folder, nvid + ".vid"), frame, frames_dir)
+                if picture is None or picture.getbbox() is None:
+                    return False
+                pictures[nvid, frame] = picture.crop(picture.getbbox())
+
+        def fit(picture, box=art, grow=2.0):
+            scale = min(box / picture.size[0], box / picture.size[1], grow)
+            return picture.resize((max(1, round(picture.size[0] * scale)), max(1, round(picture.size[1] * scale))),
+                                  SHRINK if scale < 1 else Image.NEAREST)
+
+        def cell(picture):
+            out = ground.copy().convert("RGBA")
+            out.alpha_composite(picture, ((size - picture.size[0]) // 2, (size - picture.size[1]) // 2))
+            return out.convert("RGB")
+
+        def grey(picture, gain=1.25):   # the atlas' light grey, as make_editor_icons' objects
+            out = picture.copy()
+            px = out.load()
+            for y in range(out.size[1]):
+                for x in range(out.size[0]):
+                    r, g, b, a = px[x, y]
+                    if a:
+                        v = min(255, int((0.299 * r + 0.587 * g + 0.114 * b) * gain + 12))
+                        px[x, y] = (v, v, v, a)
+            return out
+
+        arch = _image_frame(os.path.join(vid_folder, "776.vid"), 0, frames_dir)
+        pair = Image.new("RGBA", (arch.size[0] + BRIDGE_ICON_STEP, arch.size[1]))
+        pair.alpha_composite(arch, (0, 0))
+        pair.alpha_composite(arch, (BRIDGE_ICON_STEP, 0))
+        pair = pair.crop(pair.getbbox())
+        # the bar's icon lit as the bar's others are drawn (LocoFix set_army_gammas gives VIDs 455 and 939 the
+        # game's MENU_GAMMA 0x1FF351: red - 63, green + 25, blue - 162); VID 958 keeps its own colours for the row
+        lit = cell(fit(grey(pair), grow=1.0))
+        r, g, b = lit.split()
+        cells = [Image.merge("RGB", (r.point(lambda v: max(0, v - 63)), g.point(lambda v: min(255, v + 25)),
+                                     b.point(lambda v: max(0, v - 162))))]
+        cells += [cell(fit(pictures[nvid, looks[0]])) for nvid, looks in BRIDGE_FRAMES]
+        cells += [cell(fit(pictures[nvid, frame])) for nvid, looks in BRIDGE_FRAMES for frame in looks]
+
+        atlas = os.path.join(work, "atlas")
+        os.makedirs(atlas)
+        columns = 256 // size
+        if len(cells) > columns * columns:
+            return False
+        sheet = Image.new("RGB", (256, 256))
+        with open(os.path.join(atlas, "tiles.tsv"), "w", encoding="utf-8", newline="\n") as f:
+            f.write("tile\tunknown_00\ttexture\toffsetX\toffsetY\twidth\theight\tx\ty\tnext\n")
+            for k, c in enumerate(cells):
+                x, y = k % columns * size, k // columns * size
+                sheet.paste(c, (x, y))
+                f.write(f"{k}\t0x00000000\t0\t{x}\t{y}\t{size}\t{size}\t0\t0\t0\n")
+        sheet.save(os.path.join(atlas, "texture_000.png"))
+        meta = {"chunks": ["HEAD", "SURF", "DATA"], "imageFlags": "0x21", "frameSpeed": 71,
+                "frameCount": len(cells), "width": size, "height": size, "kind": "texture",
+                "textures": 1, "ground": False}
+        with open(os.path.join(atlas, "vid.json"), "w", encoding="utf-8") as f:
+            json.dump(meta, f, indent=2)
+        map_tool.pack(atlas, output)
         return True
     finally:
         shutil.rmtree(work, ignore_errors=True)

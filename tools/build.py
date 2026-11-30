@@ -923,6 +923,9 @@ def build(steam, target, locofix=None, captured=None, progress=None, version=Non
     if not generate(copied, lambda path: patch_data.make_editor_sockets(os.path.join(a.steam, "vid"), path),
                     os.path.join(vid, "948sockets.vid")):
         print("vid: unknown images, no sockets for the editor's windows")
+    if not generate(copied, lambda path: patch_data.make_editor_bridges(os.path.join(a.steam, "vid"), path),
+                    os.path.join(vid, "958bridges.vid")):
+        print("vid: unknown images, no pictures for the editor's Bridges tool")
     # the bigger interface's pictures (rows added above), a font also for every language pack that has its own;
     # after the editor's own pictures above (939, 942-944), which the editor's interface size enlarges too
     pictures = []
