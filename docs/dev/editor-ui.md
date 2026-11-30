@@ -256,6 +256,26 @@ opened over it and come back; the way to it from the editor is Ctrl+R (Run the l
 menu. Giving the socket that page would take either running the menu script over the held level for the page alone
 (its events off, so the level's own `main` would not run with it) or drawing the page's rows in the editor's own
 panel - which the project does not want (player options live on the game's settings page).
+
+**The bar's tools in the armies' colours** (`editor_edit.cpp` "the bar"; the maintainer's wish of 2026-11-30).
+The bar's entries that place a side's building - Factory (5), Repair point (6), Fort (7) and the strip's Mining
+plant - place the army chosen for placing: the All objects palette's army row (its socket, A in the Place tool,
+the bar's marker below); AS IN THE MISSIONS leaves each its own (the fort and the mining plant the enemy's, the
+factory and the repair point ours) - until then these four always placed their own and only the palettes' entries
+followed the row. The money crate stays army 3 (what the game makes of a crate) and the posts are no side's. Their
+icons show the army they place in the colour it has on this map (Mission settings' "Player's side": on a red-side
+map ours is red and the enemy the game's green), and so do the All objects entry with an army chosen and the
+Vehicles entry (its palette's row); the status line names the army of such an entry ("Fort: VID 162, direction 0,
+army 1 (enemy)"). The colours are the state bar's normal look of each side (`armyside.lgc`'s `bar_gamma`: the
+game's lit green 0x1FF351, red 0xEF4848, yellow 0xE7E750, the black side's dark purple 0x1E450F), given for the
+one picture: the icon atlases (455, 939 and their bigger copies) are texture pictures, tinted when they are drawn
+by the drawing object's army's `armyGamma` (`GroundVid_Draw`; `Vid_SetGamma` only keeps it), and
+`Graphics_DrawVid`'s object is army 0 - so `draw_screen_tinted` gives army 0's gamma of the VID drawn the colour
+for that draw and puts it back. Checked in the rig (2026-11-30, the sandbox, English and Polish, 1024 x 768 and
+1920 x 1080 at twice): AS IN THE MISSIONS (fort and mining plant red, factory and repair point green), each army
+chosen with the marker, on the game's, the red, the yellow and the black side; a fort placed with OURS chosen
+("placed VID 162 ... army 0", its flag green) and A stepping the army of the next one.
+
 **Ctrl+R** runs the level or holds it again (Options > Run the level): the bar and its buttons are
 not there while the level runs. With the launcher's FPS counter on, the counter shows the mission's time beside the
 frames while the level runs - "60 FPS   2:35", m:ss, h:mm:ss past an hour (`draw_fps_counter` in

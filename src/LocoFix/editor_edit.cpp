@@ -1656,13 +1656,28 @@ int place_nvid() {
 // status line says nothing is picked and a click opens the palette again (place).
 bool nothing_picked(const Entry& e) { return e.tool == Tool::Place && is_palette(e) && g_picked_nvid[palette_of(e)] <= 0; }
 bool nothing_picked() { return nothing_picked(entry()); }
-// The army of what is placed: the palette's row (or the one the missions give the object picked), the
-// bar's entries their own.
-int place_army() {
-    if (!is_palette(entry())) return entry().army;
-    const int row = panel_palette_army(palette_of(entry()));
-    return row >= 0 ? row : g_picked_army[palette_of(entry())];
+// The bar's entries that place a side's building - the factory, the repair point, the fort, the mining plant -
+// take the army chosen for placing too (the All objects palette's army row, its socket, A): AS IN THE MISSIONS
+// leaves each its own (the fort and the mining plant the enemy's, the others ours). The money crate stays the
+// pirates' (army 3: what the game makes of a crate) and the posts are no side's.
+bool side_entry(const Entry& e) {
+    return e.tool == Tool::Place &&
+           (e.nvid == VID_DEPOT || e.nvid == VID_WORKSHOP || e.nvid == VID_FORT || e.nvid == VID_MINE_BUILDING);
 }
+// The army an entry places: the palette's row (or the one the missions give the object picked), a side's
+// building the All objects row when one is chosen, the other entries their own.
+int entry_army(const Entry& e) {
+    if (side_entry(e)) {
+        const int row = panel_palette_army(0);
+        return row >= 0 ? row : e.army;
+    }
+    if (!is_palette(e)) return e.army;
+    const int row = panel_palette_army(palette_of(e));
+    return row >= 0 ? row : g_picked_army[palette_of(e)];
+}
+int place_army() { return entry_army(entry()); }
+// The palette whose army row an entry follows (0 All objects, 1 Vehicles), -1 none.
+int army_row_of(const Entry& e) { return is_palette(e) ? palette_of(e) : side_entry(e) ? 0 : -1; }
 // The name of what is placed: the palette's object by its name, the bar's entries by theirs.
 const char* place_label() {
     if (!is_palette(entry())) return label_of(entry());
@@ -3396,8 +3411,8 @@ void set_army(int army) {
 }
 
 void next_army() {
-    if (tool() == Tool::Place && is_palette(entry())) {   // what the palette places next (its row agrees)
-        panel_set_palette_army(palette_of(entry()), (place_army() + 1) & 3);
+    if (tool() == Tool::Place && army_row_of(entry()) >= 0) {   // what is placed next (the palette's row agrees)
+        panel_set_palette_army(army_row_of(entry()), (place_army() + 1) & 3);
         MESSAGE("MsgPlaceArmy", "place: %s (VID %d), army %d (%s)", place_label(), place_nvid(), place_army(), army_name(place_army()));
         return;
     }
@@ -10973,6 +10988,23 @@ void draw_screen(int nvid, int frame, float x, float y, int step) {
     at<uint32_t>(v, V_FLAGS) = flags;
 }
 
+// A picture of the bar in another army look: a texture picture (the icon atlases 455 and 939, layer 5) is tinted
+// when it is drawn, by the armyGamma of the drawing object's army (GroundVid_Draw; Vid_SetGamma only keeps it),
+// and Graphics_DrawVid's object is army 0 - so army 0's gamma of the VID drawn (the bigger copy at the
+// interface's size) is `script_gamma` (the script's form, Gamma_FromScriptInt) for this one picture and then
+// what it was. A software picture keeps its palettes (nothing changes).
+constexpr size_t V_ARMY_GAMMA = 0x398;
+void draw_screen_tinted(int nvid, int frame, float x, float y, int step, uint32_t script_gamma) {
+    const int s = drawn_scale();
+    uint8_t* v = s > 1 ? interface_vid(nvid, s) : vid_by_number(nvid);
+    if (!v) return;
+    Gamma& own = at<Gamma>(v, V_ARMY_GAMMA);
+    const Gamma kept = own;
+    own = gamma_from_script(script_gamma);
+    draw_screen(nvid, frame, x, y, step);
+    own = kept;
+}
+
 // A text in a font VID, the way Text_Draw writes one: a frame per character (its code), sizeX
 // apart, the first character's middle half a character from x; right-aligned with `right`.
 float draw_text(int font, float x, float y, const char* text, bool right = false, int step = 5) {
@@ -11002,6 +11034,26 @@ void status_line(float x, float y, const char* text, int step = 5) {   // step: 
     else reinterpret_cast<Printf_t>(PRINTF)(graphics(), (x + 6) * drawn_scale(), (y + 2) * drawn_scale(), "%s", text);
 }
 
+
+// The colour an army shows on this map (0 the game's green, 1 red, 2 yellow, 3 black): its own, but with the
+// player's side taken (Mission settings) army 0 in that side's colour and that side's army in the green - as
+// set_army_gammas colours the units, and as the windows' army socket shows it (editor_panel.cpp).
+int army_colour(int army) {
+    const int side = mission_player_side() & 3;
+    army &= 3;
+    return side && army == 0 ? side : side && army == side ? 0 : army;
+}
+// The bar's icons in each colour: the state bar's normal look of that colour (armyside.lgc's bar_gamma - the
+// game's lit green, and the red, yellow and dark purple the script gives the player's bar on those sides).
+const uint32_t BAR_GAMMA[4] = {0x1FF351, 0xEF4848, 0xE7E750, 0x1E450F};
+// The colour of an entry's icon: an entry that places a side's building, or a palette's entry with an army
+// chosen, shows the colour of the army it places; -1 the bar's own look (the other entries, All objects as in
+// the missions - its objects each go to their own army).
+int entry_colour(const Entry& e) {
+    const int row = army_row_of(e);
+    if (row < 0 || (is_palette(e) && panel_palette_army(row) < 0)) return -1;
+    return army_colour(entry_army(e));
+}
 
 void draw_bar() {
     UiDrawing ui;
@@ -11042,7 +11094,10 @@ void draw_bar() {
         if (e.icon < 0) continue;   // an empty slot
         float x, ey;
         entry_cell(i, x, ey);
-        if (vid_by_number(e.atlas)) {
+        const int colour = entry_colour(e);
+        if (vid_by_number(e.atlas) && colour > 0) {   // the army it places, in that army's colour on this map
+            draw_screen_tinted(e.atlas, e.icon, x, ey, 2, BAR_GAMMA[colour]);
+        } else if (vid_by_number(e.atlas)) {
             draw_screen(e.atlas, e.icon, x, ey, 2);
         } else {   // objects.res without the editor's icons: the name
             char label[5];
@@ -13891,9 +13946,10 @@ void draw_interface() {
         std::snprintf(tool_text, sizeof tool_text, ui_format("StatusToolNothing", "%s: nothing picked"), label_of(shown));
     else
         std::snprintf(tool_text, sizeof tool_text, "%s", label_of(shown));
-    if (shown.tool == Tool::Place && shown_nvid > 0 && palette && &shown == &entry()) {   // the palette's army
+    if (shown.tool == Tool::Place && shown_nvid > 0 && ((palette && &shown == &entry()) || side_entry(shown))) {   // the army placed
         const size_t n = std::strlen(tool_text);
-        std::snprintf(tool_text + n, sizeof tool_text - n, ui_format("StatusToolArmy", ", army %d (%s)"), place_army(), army_name(place_army()));
+        std::snprintf(tool_text + n, sizeof tool_text - n, ui_format("StatusToolArmy", ", army %d (%s)"), entry_army(shown),
+                      army_name(entry_army(shown)));
     }
     if (hover >= 0 && *shown.key) std::snprintf(tool_text + std::strlen(tool_text), sizeof tool_text - std::strlen(tool_text), " (%s)", shown.key);
     if (const char* tip = panel_tip(um)) std::snprintf(tool_text, sizeof tool_text, "%s", tip);   // the Help or Menu button
