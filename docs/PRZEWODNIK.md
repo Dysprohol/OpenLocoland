@@ -973,9 +973,11 @@ rzadziej stawiane rzeczy, na końcu dwa panele.
 
 **Mosty** (listwa, za Pojazdami; strona pomocy 37): wciśnij i ciągnij wzdłuż linii mostu - kawałki łączą
 się końcami na jednej wysokości, jeden krok cofania; kliknięcie kładzie jeden kawałek. Rząd wybiera most
-(B), jego obrót (R / E: tylko cztery kierunki, które ten most ma) i wysokość: **PRZY TORZE** (N) kładzie
-łańcuch zaczęty blisko toru na linii toru, z pomostem na wysokości szyn, a poza tym na ustawionej wysokości
-(PgUp / PgDn). Wciśnięcie przy końcu mostu go przedłuża. Na płaskim terenie most na wysokości toru stoi w
+(B), jego obrót (R / E: tylko cztery kierunki, które ten most ma) i wysokość (N): **PRZY TORZE** kładzie
+łańcuch zaczęty blisko toru na linii toru, z pomostem na wysokości szyn (gdzie indziej nad ziemią), **NAD
+ZIEMIĄ** stawia filary na najniższej ziemi pod nim (nad wodą na dnie), **NA ZIEMI** trzyma go na wysokości
+ziemi tam, gdzie wciśniesz; - + (PgUp / PgDn) podnosi go wyżej. Wciśnięcie przy końcu mostu go przedłuża.
+**Kładkę** rysuje się jak tor - także z łukami - i unosi się na wodzie. Na płaskim terenie most na wysokości toru stoi w
 ziemi; połóż pod nim wodę (Woda i lawa) albo obniż teren. **NA MOSTY** w narzędziu Tory (domyślnie
 włączone) kładzie szyny nad pomostem mostu łukowego albo przęsła na ten pomost.
 

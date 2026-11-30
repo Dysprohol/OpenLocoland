@@ -503,7 +503,8 @@ should have their own laying mode, at the same heights, like the track, with few
 type"). A bridge of the missions is a row of pieces of one VID in one look at one height, each the piece's own step along
 its line after the one before; the tool lays such rows. Its row above the bar: BRIDGE: the six bridges as pictures (the
 look across, in colour, in the palette's cell; B steps, Shift+B back), TURN: the chosen bridge's four looks as pictures (R /
-E), HEIGHT: AT THE TRACK (N; on) and - n + (PgUp / PgDn by 4, Shift by 16, Home 0) - the pictures are VID 958 (frames 1-6
+E), HEIGHT: AT THE TRACK, ABOVE GROUND, ON THE GROUND (N steps through them; below) and - n + more on top of the one
+chosen (PgUp / PgDn by 4, Shift by 16, Home 0) - the pictures are VID 958 (frames 1-6
 the bridges, 7 + bridge * 4 + look the looks; `patch_data.make_editor_bridges` from the bridges' own sprites, enlarged for
 the interface's size as VID 939). A press starts a chain, a drag along the look's line adds a piece for every step of it
 (either way; the drag's length projected on the line, rounded), the preview draws the pieces as they will lie, and letting
@@ -512,11 +513,48 @@ px on the screen) of where the next piece of a chain of the same VID would stand
 there in its look and at its height (a mission's bridge or an earlier drag); with AT THE TRACK within `SNAP_REACH` (30 px)
 of a rail link (`track_spot`, as ONTO TRACK), on the link's line with the deck's top at the rails' level - the rail points'
 height - 10 + 4 - the deck - and in the look along the link where the bridge has one (within 8 degrees; a curve's chord has
-none: the look chosen, the status line says so); else where the cursor is, on the ground and the height set above it. Shift
+none: the look chosen, the status line says so); else where the cursor is, at the height chosen. Shift
 leaves the chain and the track out. Nothing is refused but a piece in a factory's door (as Place) - the others are laid and
 the status line says how many were left out -, and one drag lays at most 200 pieces. Pieces on flat ground at the track's
 level stand under the ground (their pillars hidden): a valley under them, the Water tool's basin or Ground height, shows
 them, as the missions' rivers do.
+
+**The bridges' heights** (the maintainer's follow-up of 2026-11-30: "an option from the ground, about as much as a given
+bridge needs, or on the ground"; `BridgeHeight`, `piece_base`). Every bridge's picture has its feet at the piece's own z:
+the lowest drawn pixels of each look's depth picture are 0-1.5 px above it (776 1.0, 777 0.2, 191 0.9-1.5, 907 0-0.2, 906
+0.1-0.2, 184 0.2-0.4), and the decks stand 18-89 above (the table below) - so a piece at the ground's z stands on its pillars,
+which the first build's free chains already did. The three choices of HEIGHT:
+- AT THE TRACK (the default): near a track as above, the deck at the rails' level; elsewhere as ABOVE GROUND.
+- ABOVE GROUND: the pillars on the ground. A bridge's chain stands at the lowest ground under its pieces' feet (each piece's
+  middle and its two deck ends, half a step each way, `ground_z`), so the deck stays one height and no pillar hangs in the
+  air; where the ground is higher, as on a valley's banks, the pillars stand in it, as the missions' 776s do on theirs (l05,
+  l09, l12, l13: every one at z -15 whatever the ground under it). Over water that is the water's bottom: the pillars stand on
+  the bed, in the water. The footbridge instead puts each piece on what it stands on (it follows the ground), and over water
+  floats on it (below).
+- ON THE GROUND: one height for the chain, the ground (the footbridge: the water) where the press is; over a valley its pieces
+  stand at the bank's height, their pillars short of the bed.
+On flat ground ABOVE GROUND and ON THE GROUND give the same z; they part over uneven ground and water. - n + adds to any of
+them (and to the track's level: a deck lifted over the rails). ONTO BRIDGES takes a lifted deck's height as any other.
+
+**The footbridge's path** (the maintainer's wish of 2026-11-30: "a mode like the track, and fly over the water by default";
+"the footbridge's path" in `editor_edit.cpp`). The footbridge 184 has the rails' 37 frames at a small size: its 12 flat
+frames are the rails' 12 shapes and l06 lays its 74 pieces on the rails' lattice at 25 x 17 - 140 of their 148 ends meet
+another piece's end where the rails' shapes put them (the 8 left are the ends of l06's four paths), so a piece's frame for a
+step is the rail's shape for that step, as it is: nothing to correct. With the footbridge chosen, a press and a drag lay a path
+as the Track tool lays a line: in the rails' plane (the map stretched by 35.5 / 12.5 and 25 / 8.5) the steps are the Track
+tool's own - `run_to_cursor` (the Track tool's line given for the time of the call, `LineAs`) and `rail::plan`, a straight or a
+curve from the step before, never a reversal; the path keeps its steps as the cursor goes on (all but the last, which follows
+the cursor), a cursor near the straight line it heads along is taken onto it (so a straight stays straight rather than weaving
+between lattice lines half a step apart), and letting go lays the pieces as one step of the history. A press at a free end of
+a footbridge (l06's own too) goes on from it, along it; a click there lays the straight piece going on, a click elsewhere the
+piece of the look chosen. The pieces are objects: no joints, no network, no beds. Their height: on the ground; over water -
+a water tile (any of the Water tool's kinds) over the point, its level above the ground there - `FOOTBRIDGE_FLOAT` (13) above
+the water's level: l06's footbridges stand at 30 over its swamp water's tiles at 17. HEIGHT still applies (AT THE TRACK by a
+track: the rails' level; ON THE GROUND: one height, the press's).
+
+**ONTO BRIDGES and ramps.** A run of ramps (RAILS GO: UP / DOWN) climbing to a deck ends at the deck's edge, where ONTO
+BRIDGES took the deck's level for the last ramp and broke the climb in two (seen in the rig: the train stopped there); a run
+with ramps keeps its own levels now (`BridgeRun` checks `g_ramp`).
 
 The steps, map px along the look's line (x right, y down the screen), and where they come from - the missions' chains (all
 of them: the 776s of l05, l09, l12, l13 and l15, the three 906 of l09, l06's 184s; neighbours of one VID and look), or the
@@ -532,9 +570,7 @@ the joint, the missions' small overlap of 776 kept for its twin 777; every one c
 | 906 paved bridge | 0, 132, 0 (the end posts side by side) | 1, 87.5, 61.5 | 2, 0, 92 | 3, 87.5, -61.5 (l09's three: 87-88 x 61-62) | 46 (its middle; a humped road) | no |
 | 184 footbridge | 1, 25, 0 (l06) | 3, 25, 17 (l06) | 0, 0, 17 (l06) | 2, 25, -17 (l06) | 18 | no |
 
-All six chain in all four looks. The footbridge has the rails' 37 frames at a small size (its pieces on the rails' lattice
-at 25 x 17, as l06 lays them): its four straight looks chain; its eight curves and its ramps turn or climb, so they do not
-make a row of one look - they stay the Place tool's. The heights of the decks: 776 from the missions (every one of the
+All six chain in all four looks (the footbridge's four straight looks are its click; a drag lays a path, above). The heights of the decks: 776 from the missions (every one of the
 133 stands 81 under its rails - the points 91); the others from the depth pictures (1024 + 8 a pixel of height; 776's
 flat top reads 87.5, 2.5 above where the missions' rails stand, which the others are read with). The Place tool's ONTO
 TRACK keeps its own table (`ON_LINE`: 777 91 and 191 21 below the points, 3 less deep than the decks read here).
@@ -561,6 +597,22 @@ z 151, 154, 84 (deck - 4) with no beds -, OFF - at the ground's 66 (`bridges-2`,
 objects at the logged places); a click lays one and a drag pressed at its end goes on from it at 1123.75 (`bridges-8`);
 the row and the bar at twice the interface's size (`bridges-4`); the preview during a drag and help page 37 (`bridges-6`,
 `-7`). Not seen: Shift's press (by the code only), a chain on a mission's own bridge.
+
+The heights and the footbridge's path, checked in the rig (2026-11-30, Polish, 1024 x 768, `build\rig\height-*` of the
+branch's build): every bridge on flat ground in the three modes - at the track on the passing loop (z -15, -18, 52, 32, 24
+and the footbridge 52: the deck at the rails' 70, under the ground), ABOVE GROUND and ON THE GROUND both at 70 - each set
+undone (`height-1`); a valley (the Water tool's river, its bed at 25) under 776 ABOVE GROUND - z 25, two pillars down to the
+bed, the deck 40 over the banks - and ON THE GROUND - z 70, the bank's (`height-2`); 191 ABOVE GROUND with + 4 (z 74, its
+deck at 92) on the sandbox's passing loop, the loop's upper line laid again from 70 with two ramps up, two rails onto the deck
+(ONTO BRIDGES: z 88), two ramps down to 70, saved and run with `SANDBOX_DRIVE_TEST`: the reinforcement drove over it (1533,1325
+at 66 s, points 3 and 4 reached; `height-5`; `height-4` was the run that stopped where a ramp took the deck's level); a
+footbridge path from land over the Water tool's pond (water 50, the pieces at 63) onto land (70) with both kinds of curve and
+a diagonal, undone and redone, a second path the other way round, saved: 37 footbridges, the 22 and 15 logged
+(`height-11`); on l06 a path going on from its own footbridge's free end at 1224.5,169.5 in that piece's frame 3 and a click
+at the free end at 1199.5,76 laying the straight piece on, undone and redone, saved - 81 footbridges, l06's 74 and the 7
+laid (`height-12`), and a path through its open swamp at z 30 (`height-10`). Not seen: the error.log line `RAIL: Read error`
+of `height-5` (a train car's place not found as the run loaded) came after a rail under a standing enemy train was deleted
+for the test - the editor's deletion takes the car on that rail; not the bridges'.
 
 **Debug keys.** With `DebugMode=1` in `Locoland.cfg` the game has its keys (`GameWorld_Run`).
 While the level is held only O (ground height grid and object debug, World flags 0x8800) gets

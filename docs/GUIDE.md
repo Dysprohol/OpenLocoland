@@ -979,11 +979,14 @@ tools, the rarer things placed, the two panels last.
 
 **Bridges** (the strip, after Vehicles; help page 37): press and drag along the bridge's line - the pieces
 join end to end at one height, one undo step; a click lays one piece. Its row picks the bridge (B), its
-turn (R / E: only the four ways that bridge has) and the height: **AT THE TRACK** (N) puts a chain that
-starts near a track on the track's line with its deck at the rails' level, otherwise the height set (PgUp
-/ PgDn). A press at the end of a bridge goes on from it. Over flat ground a bridge at the track's level
-stands in the ground; lay water under it (Water and lava) or lower the ground. The Track tool's
-**ONTO BRIDGES** (on by default) lays rails over the deck of an arched bridge or a span onto it.
+turn (R / E: only the four ways that bridge has) and the height (N): **AT THE TRACK** puts a chain that
+starts near a track on the track's line with its deck at the rails' level (elsewhere above the ground),
+**ABOVE GROUND** stands its pillars on the lowest ground under it (over water on the bed), **ON THE
+GROUND** keeps it at the ground's height where you press; - + (PgUp / PgDn) lifts it more. A press at the
+end of a bridge goes on from it. The **footbridge** is drawn as a path, like track - curves included - and
+floats on water. Over flat ground a bridge at the track's level stands in the ground; lay water under it
+(Water and lava) or lower the ground. The Track tool's **ONTO BRIDGES** (on by default) lays rails over the
+deck of an arched bridge or a span onto it.
 
 **Keys:**
 
