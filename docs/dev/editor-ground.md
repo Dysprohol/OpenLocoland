@@ -935,7 +935,7 @@ vehicles across the groups), < and > turn the pages. While the
 Track tool is chosen, its row holds RAIL: the four kinds (`RAIL_KINDS`, each drawn as its own straight
 rail across, the chosen one framed; a click picks it as V does) and RAILS GO: UP / FLAT / DOWN (the
 ramp of Ctrl+wheel and PgUp / PgDn). While the Ground height, the Paint or the Water tool is chosen, a row of buttons stands above the bar's strip (Water: KIND - the five of `WATER_KINDS`, W cycles them - and SIZE, since 2026-11-06; before, the kind was W's alone): the depot
-panel's strip (VID 497) laid as long as the row, centred on the view, the menu font (VID 2; VID 7 lit
+a dark plate the map shows through, with a thin brass edge (the maintainer's choice of 2026-11-30, voted for on the project's Discord among the windows' green glass, the bar's brass and this; it took the place of the depot panel's strip, VID 497, and is behind an object's panel too), as long as the row, centred on the view, the menu font (VID 2; VID 7 lit
 for what is set and what is under the mouse, the set choice underlined). Ground height: the modes
 RAISE/LOWER, FLATTEN, SMOOTH, RAMP, ROUGH, SIZE - n +, STRENGTH - n +, EDGE SOFT / HARD; Paint: a
 MODE: TEXTURE / GRAVEL BED, then a swatch of each texture (its mean colour, the chosen one framed, its

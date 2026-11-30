@@ -11705,7 +11705,7 @@ std::string helps_status() {
 // ---- the rows of the ground's tools ----
 //
 // While the Ground height or the Paint tool is chosen, its options stand in a row of buttons above the
-// bar's strip - the depot panel's strip (VID 497) laid as long as the row, the menu font (VID 2, the lit
+// bar's strip - a dark plate the map shows through, with a thin brass edge (the rows' look), as long as the row, the menu font (VID 2, the lit
 // one VID 7 for what is set and what is under the mouse): the Ground height tool's modes, size,
 // strength and edge, the Paint tool's textures (their colours; the chosen one framed), size, strength
 // and edge. A group that does not fit beside the others goes into a row above. A click on a button
@@ -12288,6 +12288,20 @@ bool software_vid(int nvid) {
     return layer >= 2 && layer <= 4;
 }
 
+// The rows' look (the maintainer's choice of 2026-11-30, voted for on the project's Discord: of the green glass,
+// the bar's brass and a dark plate, the dark plate): a dark plate the map shows through, with a thin brass edge -
+// the rows above the bar and an object's panel, where the depot panel's strip (VID 497) was before.
+constexpr uint32_t ROWS_PLATE = 0xb4000000, ROWS_EDGE = 0xc0a08c5c;
+// The plate over a box (a Direct3D fill).
+void rows_plate(const Box& box) { ui_fill(graphics(), nullptr, box.l, box.t, box.r, box.b, ROWS_PLATE); }
+// The thin edge round a box, in a Direct3D pass.
+void rows_edge(const Box& box) {
+    ui_fill(graphics(), nullptr, box.l, box.t, box.r, box.t + 1, ROWS_EDGE);
+    ui_fill(graphics(), nullptr, box.l, box.b - 1, box.r, box.b, ROWS_EDGE);
+    ui_fill(graphics(), nullptr, box.l, box.t + 1, box.l + 1, box.b - 1, ROWS_EDGE);
+    ui_fill(graphics(), nullptr, box.r - 1, box.t + 1, box.r, box.b - 1, ROWS_EDGE);
+}
+
 // The rows, in three passes over the same layout: the strips under them, then what Direct3D draws
 // (the frames, the swatches, the hardware icons, a lit text's underline), then the software pictures
 // and the texts under one lock (SoftwareLock). Cell by cell, as it was until 2026-11-06, every text
@@ -12303,16 +12317,16 @@ void draw_options() {
     layout_options([&](const OptionItem&, float, float, float, float, const Box&) { ++items; });
     if (!items) return;
     for (int pass = 0; pass < 3; ++pass) {
-        SoftwareLock locked(pass == 2 || (pass == 0 && software_vid(VID_STRIP)));
+        SoftwareLock locked(pass == 2);
         std::vector<Box> drawn;
         layout_options([&](const OptionItem& i, float x, float cy, float iw, float ch, const Box& box) {
+            const bool first = std::find_if(drawn.begin(), drawn.end(), [&](const Box& b) { return b.t == box.t; }) == drawn.end();
+            if (first) drawn.push_back(box);
             if (pass == 0) {
-                if (std::find_if(drawn.begin(), drawn.end(), [&](const Box& b) { return b.t == box.t; }) == drawn.end()) {
-                    for (float sx = box.l + STRIP_WIDTH / 2; sx < box.r; sx += STRIP_WIDTH) draw_screen(VID_STRIP, 0, sx, cy, OPTION_STEP - 1);
-                    drawn.push_back(box);
-                }
+                if (first) rows_plate(box);   // the row's plate (the rows' look, above)
                 return;
             }
+            if (pass == 1 && first) rows_edge(box);   // its edge, under what is drawn on it
             // a picture of this cell, in its pass
             auto picture = [&](int nvid, int frame, float px, float py) {
                 if ((pass == 2) == software_vid(nvid)) draw_screen(nvid, frame, px, py, OPTION_STEP + 1);
@@ -12750,7 +12764,7 @@ void finish_entry_drag() {
 // ---- the context panel ----
 //
 // A right click on an object with the Select tool selects it and opens its panel, drawn in the
-// game's style: rows of the depot panel's strip (VID 497) beside the object, the menu font (VID 2,
+// game's style: rows on the rows' dark plate (see draw_options) beside the object, the menu font (VID 2,
 // the lit one VID 7 for what is set and what is under the mouse), with the object's name (the
 // game's [Units] name, else the editor's) and per row a label and its choices - the army (the
 // script's order: ours, enemy, neutral, pirates), turning, a semaphore's colour and line, a host's
@@ -13672,9 +13686,7 @@ void draw_context() {
     const POINT m = ui_mouse();
     for (size_t r = 0; r <= rows.size(); ++r) {   // the title's row, then the rows
         const float ry = y + r * CONTEXT_ROW;
-        // the strip's picture is STRIP_WIDTH wide: one at each end covers the wider panel (they overlap in the middle)
-        draw_screen(VID_STRIP, 0, x + STRIP_WIDTH / 2, ry + CONTEXT_ROW / 2, CONTEXT_STEP);
-        draw_screen(VID_STRIP, 0, x + CONTEXT_WIDTH - STRIP_WIDTH / 2, ry + CONTEXT_ROW / 2, CONTEXT_STEP);
+        rows_plate({x, ry, x + CONTEXT_WIDTH, ry + CONTEXT_ROW});   // the rows' dark plate (the rows' look)
         if (r == 0) {
             draw_text(CONTEXT_LIT, x + 10, ry + (CONTEXT_ROW - ch) / 2, title, false, CONTEXT_STEP + 1);
             continue;
@@ -13712,6 +13724,7 @@ void draw_context() {
             }
         }
     }
+    rows_edge({x, y, x + CONTEXT_WIDTH, y + (rows.size() + 1) * CONTEXT_ROW});   // the panel's thin edge, as the rows'
 }
 
 // Every mine and mine marker with its army: a square in the army's colour (ours green, the enemy
