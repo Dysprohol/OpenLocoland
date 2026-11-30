@@ -29,8 +29,8 @@
 // the missions use (game/editor/palette.tsv, the game's copy editor\palette.tsv with each one's
 // icon in VID 944 and a unit's state from the missions - patch_data.make_editor_palette): the
 // groups down the left (meadow, forest, desert, ice, volcanic, swamp, park, pirates, city, industry,
-// railway, flags, wrecks, decorations - every decal, the Decals tool's list -, units, effects,
-// railway, flags and crates, wrecks, units and creatures; then UNUSED and OTHERS: objects no mission places), a
+// railway, flags and crates, wrecks, units and creatures, effects, others; each object in one of them -
+// the Decals tool's list of every decal, GroupDecals, is not shown as a group), a
 // page of 12 icons on the right, the name of the one under the mouse below them, the page arrows when
 // a group has more; typing searches the palette by VID or name (the palette's search). A click on an icon
 // picks the object - the bar's entry places it, in the army the palette gives it - and closes the
@@ -273,6 +273,8 @@ std::vector<std::string> g_all_groups;   // their keys, in the list's order
 std::vector<std::string> g_groups;       // the ones shown: all but the vehicles' (GroupTrain...), or those
 bool g_vehicles = false;                 // the palette of the Vehicles entry
 const char VEHICLE_GROUP[] = "GroupTrain";
+const char DECALS_GROUP[] = "GroupDecals";   // the Decals tool's list (editor_edit.cpp find_decals), no group of its own
+bool g_strip_decals = false;                 // the strip above the bar shows that list ([ and ], choose_decal)
 
 bool vehicle_group(const std::string& g) { return g.compare(0, sizeof VEHICLE_GROUP - 1, VEHICLE_GROUP) == 0; }
 int g_group_of[2] = {0, 0}, g_palette_page = 0;   // the group chosen in each palette (0 All objects, 1 Vehicles)
@@ -326,15 +328,17 @@ extern "C" void reset_palette_cache() {
     load_palette();
 }
 
-// The groups of one palette: all but the vehicles', or those.
+// The groups of one palette: all but the vehicles', or those. GroupDecals is the Decals tool's list (every
+// decal, each also in the group of its land), not a group of All objects: a decal stands in one group there.
 std::vector<std::string> groups_of(bool vehicles) {
     std::vector<std::string> out;
     for (const std::string& g : g_all_groups)
-        if (vehicle_group(g) == vehicles) out.push_back(g);
+        if (vehicle_group(g) == vehicles && g != DECALS_GROUP) out.push_back(g);
     return out;
 }
 
 void show_groups(bool vehicles) {
+    if (!vehicles) g_strip_decals = false;   // the strip shows the palette's group again
     if (vehicles != g_vehicles || g_groups.empty()) g_palette_page = 0;   // each palette keeps its group
     g_vehicles = vehicles;
     g_groups = groups_of(vehicles);
@@ -701,7 +705,7 @@ void draw_menu(POINT m) {
 }
 
 // From a group's line to the next: GROUP_DY, closer when more than 16 have to fit above the page arrows
-// (the 18 of All objects since the UNUSED and OTHERS groups).
+// (All objects had 18 with UNUSED and DECORATIONS; 16 now, which fit at GROUP_DY).
 float group_dy() {
     return (std::min)(GROUP_DY, (GROUPS_BOTTOM - GROUP_Y) / (std::max)(1, static_cast<int>(g_groups.size())));
 }
@@ -1195,6 +1199,16 @@ void panel_strip(int which, std::vector<int>& nvids, std::vector<int>& armies, s
     armies.clear();
     name.clear();
     group_names.clear();
+    if (!(which & 1) && g_strip_decals) {   // [ and ]: the Decals tool's list, DECORATIONS
+        name = ui_text(DECALS_GROUP, "DECORATIONS");
+        for (const PaletteObject& o : g_palette)
+            if (o.group == DECALS_GROUP) {
+                nvids.push_back(o.nvid);
+                armies.push_back(o.army);
+                group_names.push_back(name);
+            }
+        return;
+    }
     const std::vector<std::string> groups = groups_of(which & 1);
     if (groups.empty()) return;
     const int g = (std::max)(0, (std::min)(g_group_of[which & 1], static_cast<int>(groups.size()) - 1));
@@ -1212,9 +1226,11 @@ void panel_strip(int which, std::vector<int>& nvids, std::vector<int>& armies, s
 }
 
 // A palette's chosen group (0 All objects, 1 Vehicles; the group's key), without opening it: [ and ]
-// from another tool put the All objects entry on GroupDecals, the strip of the decals.
+// from another tool put the All objects entry's strip on GroupDecals, the Decals tool's list, which is
+// not a group of the palette (groups_of) - the strip shows it until the All objects palette is opened.
 void panel_choose_group(int which, const char* group) {
     load_palette();
+    if (!(which & 1)) g_strip_decals = std::string(group) == DECALS_GROUP;
     const std::vector<std::string> groups = groups_of(which & 1);
     const auto found = std::find(groups.begin(), groups.end(), group);
     if (found == groups.end() || g_group_of[which & 1] == static_cast<int>(found - groups.begin())) return;

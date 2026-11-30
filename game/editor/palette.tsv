@@ -1,6 +1,9 @@
 # The editor's palette of objects (editor_edit.cpp, File > All objects): group, VID, the army it gets,
 # the [Editor] key of its name and the English name (empty: the game's [Units] name).
 # build.py adds each object's icon (vid\944pal.vid) and the state of a unit of the missions (patch_data.py).
+# Each object stands in one group of All objects (GroupDecals, the Decals tool's list, is not shown as one);
+# a VID the game turns another into (a day or night lamp, a dead form, an animation phase) is not listed -
+# docs/dev/editor-ground.md "The palette's groups and search".
 group	nvid	army	key	english
 GroupMeadow	220	0	Obj220	Flower 1
 GroupMeadow	221	0	Obj221	Flower 2
@@ -24,11 +27,15 @@ GroupForest	136	0	Obj136	Tree 1
 GroupForest	123	0	Obj123	Tree 2
 GroupForest	124	0	Obj124	Glazed tree
 GroupForest	122	0	Obj122	Blue tree
+GroupForest	125	0	Obj125	Toadstool tree
+GroupForest	126	0	Obj126	Lamp tree
+GroupForest	299	0	Obj299	Tree 3
 GroupForest	134	0	Obj134	Bush 1
 GroupForest	135	0	Obj135	Bush 2
 GroupForest	130	0	Obj130	Chanterelle plant
 GroupForest	131	0	Obj131	Shaggy plant
 GroupForest	132	0	Obj132	Chip plant
+GroupForest	128	0	Obj128	Crown plant
 GroupForest	120	0	Obj120	Forest grass
 GroupForest	129	0	Obj129	Yellow grass
 GroupDesert	237	0	Obj237	Dry mushroom
@@ -40,10 +47,14 @@ GroupDesert	235	0	Obj235	Green cactus
 GroupDesert	233	0	Obj233	Triple cactus
 GroupDesert	243	0	Obj243	Holey cactus
 GroupDesert	234	0	Obj234	Candelabra cactus
+GroupDesert	241	0	Obj241	Tongue cactus
+GroupDesert	232	0	Obj232	Desert tooth
 GroupDesert	238	0	Obj238	Desert plant
+GroupDesert	239	0	Obj239	Desert poppy
 GroupDesert	297	0	Obj297	Desert tree 1
 GroupDesert	298	0	Obj298	Desert tree 2
 GroupDesert	246	0	Obj246	Desert cane
+GroupDesert	247	0	Obj247	Desert dill
 GroupDesert	712	0	Obj712	Squirting cucumbers
 GroupDesert	249	0	Obj249	Carnivorous plant
 GroupDesert	240	0	Obj240	Dry plant
@@ -52,6 +63,9 @@ GroupDesert	245	0	Obj245	Triangle grass
 GroupDesert	854	0	Obj854	Dry desert grass
 GroupDesert	850	0	Obj850	Flower pot
 GroupDesert	849	0	Obj849	Desert fence
+GroupDesert	106	0	Obj106	High desert wall
+GroupDesert	108	0	Obj108	Low desert wall
+GroupDesert	856	0	Obj856	Desert paving
 GroupDesert	865	0	Obj865	Well
 GroupDesert	172	0	Obj172	Wind pump
 GroupDesert	844	0	Obj844	Minaret
@@ -79,6 +93,7 @@ GroupIce	872	0	Obj872	Icicle
 GroupIce	288	0	Obj288	Ice bush
 GroupIce	282	0	Obj282	Spiky bush
 GroupIce	279	0	Obj279	Ice reeds
+GroupIce	910	0	Obj910	Silver grass
 GroupIce	285	0	Obj285	Scattered nuts
 GroupIce	876	0	Obj876	Winter paving
 GroupIce	862	0	Obj862	Pimpled house
@@ -90,8 +105,9 @@ GroupIce	864	0	Obj864	Cone house
 GroupIce	874	0	Obj874	Two-level house
 GroupVolcanic	292	0	Obj292	Volcanic rocks
 GroupVolcanic	290	0	Obj290	Volcano
-GroupVolcanic	530	0	Obj530	Open volcano
 GroupVolcanic	441	0	Obj441	Lava eruptions
+GroupVolcanic	305	0	Obj305	Lava smoke
+GroupVolcanic	532	0	Obj532	Volcano eruption
 GroupVolcanic	801	0	Obj801	Lava stream
 GroupVolcanic	365	0	Obj365	Lava glow
 GroupVolcanic	800	0	Obj800	Rocks
@@ -99,8 +115,10 @@ GroupVolcanic	295	0	Obj295	Lava stone
 GroupVolcanic	294	0	Obj294	Lava gravel
 GroupVolcanic	296	0	Obj296	Volcanic grass
 GroupSwamp	206	0	Obj206	Bubbles
+GroupSwamp	414	0	Obj414	Bubbles without circles
 GroupSwamp	337	0	Obj337	Ripples
 GroupSwamp	213	0	Obj213	Bubble on legs
+GroupSwamp	210	0	Obj210	Onion on legs
 GroupSwamp	209	0	Obj209	Bulb
 GroupSwamp	216	0	Obj216	Lantern plant
 GroupSwamp	311	0	Obj311	Lantern glow
@@ -116,6 +134,7 @@ GroupSwamp	214	0	Obj214	Nails
 GroupSwamp	212	0	Obj212	Yellow swamp grass
 GroupSwamp	925	0	Obj925	Tussock
 GroupSwamp	911	0	Obj911	Swamp reeds
+GroupSwamp	266	0	Obj266	Charybdis roots
 GroupSwamp	254	1		
 GroupSwamp	252	2		
 GroupPark	923	0	Obj923	Round tree
@@ -124,7 +143,10 @@ GroupPark	932	0	Obj932	Yellow tree
 GroupPark	934	0	Obj934	Eucalyptus
 GroupPark	933	0	Obj933	Red bush
 GroupPark	922	0	Obj922	Park bush
+GroupPark	924	0	Obj924	Park bush 2
 GroupPark	859	0	Obj859	Cylinder bush
+GroupPark	931	0	Obj931	Fern
+GroupPark	935	0	Obj935	Red fern
 GroupPark	903	0	Obj903	Fountain 1
 GroupPark	904	0	Obj904	Fountain 2
 GroupPark	905	0	Obj905	Fountain 3
@@ -142,6 +164,7 @@ GroupPirates	145	0	Obj145	Border post
 GroupPirates	142	0	Obj142	Corkscrew
 GroupPirates	147	0	Obj147	Broken corkscrew
 GroupPirates	146	0	Obj146	Citadel grate
+GroupPirates	140	1		
 GroupPirates	149	1		
 GroupPirates	148	1		
 GroupPirates	144	1		
@@ -171,6 +194,8 @@ GroupCity	899	0	Obj899	Lattice post
 GroupCity	906	0	Obj906	Paved bridge
 GroupCity	832	0	Obj832	Gear pedestal
 GroupCity	835	0	Obj835	Golden gear
+GroupCity	834	0	Obj834	Turning gear
+GroupCity	803	0	Obj803	Gear temple
 GroupCity	173	0	Obj173	Windmill
 GroupCity	171	0	Obj171	Water tower
 GroupCity	890	0	Obj890	Roof grass
@@ -180,6 +205,7 @@ GroupIndustry	165	1
 GroupIndustry	168	0	Obj168	Mine annex
 GroupIndustry	166	0	Obj166	Conveyor
 GroupIndustry	167	0	Obj167	Mine crane
+GroupIndustry	877	0	Obj877	Steam works
 GroupIndustry	880	0	Obj880	Factory chimneys
 GroupIndustry	881	0	Obj881	Wide chimneys
 GroupIndustry	291	0	Obj291	Chimney smoke
@@ -203,6 +229,9 @@ GroupRailway	887	0	Obj887	Signs
 GroupRailway	818	0	Obj818	Platform stairs
 GroupRailway	804	0	Obj804	Platform
 GroupRailway	776	0	Obj776	Arched bridge
+GroupRailway	777	0	Obj777	Brick arch bridge
+GroupRailway	191	0	Obj191	Bridge span
+GroupRailway	907	0	Obj907	Lattice bridge
 GroupRailway	626	0	Obj626	Fence
 GroupRailway	831	0	Obj831	Switch sign
 GroupRailway	830	0	Obj830	Sign post
@@ -210,6 +239,10 @@ GroupRailway	871	0	Obj871	Road posts
 GroupRailway	869	0	Obj869	Small road posts
 GroupRailway	411	0	Obj411	Stone on rails
 GroupRailway	100	0	Obj100	Level exit
+GroupRailway	612	0	Obj612	Gravel bed (meadow)
+GroupRailway	615	0	Obj615	Gravel bed (ice)
+GroupRailway	616	0	Obj616	Gravel bed (volcanic)
+GroupRailway	617	0	Obj617	Gravel bed (desert)
 GroupFlags	769	1	Obj769	Flagpole
 GroupFlags	770	1	Obj770	Flag 1
 GroupFlags	771	1	Obj771	Flag 2
@@ -228,156 +261,108 @@ GroupWrecks	92	0	Obj92	Burnt cart 2
 GroupWrecks	93	0	Obj93	Cart wreckage
 GroupWrecks	96	0	Obj96	Gun wreckage
 GroupWrecks	98	0	Obj98	Unit wreckage
-# every decal (spriteClass 8 of objects.res, build.py checks the list), in the file's order: the one list
-# behind the Decals tool's row and the palette's DECORATIONS category (editor_edit.cpp find_decals)
+# every decal (spriteClass 8 of objects.res, build.py checks the list), ordered by land as the groups above:
+# the Decals tool's list and its strip above the bar ([ and ]); not a group of the All objects palette
+# (editor_panel.cpp groups_of), each decal also standing in the group of its land
+GroupDecals	936	0	Obj936	Round bush
+GroupDecals	121	0	Obj121	Blue bush
+GroupDecals	218	0	Obj218	Yellow bush
+GroupDecals	226	0	Obj226	Grass tuft
+GroupDecals	223	0	Obj223	Grass patch
+GroupDecals	248	0	Obj248	Autumn grass
+GroupDecals	133	0	Obj133	Flower stalks
+GroupDecals	855	0	Obj855	Small flowers
+GroupDecals	217	0	Obj217	Reeds
+GroupDecals	227	0	Obj227	Meadow stone
+GroupDecals	612	0	Obj612	Gravel bed (meadow)
+GroupDecals	135	0	Obj135	Bush 2
+GroupDecals	132	0	Obj132	Chip plant
+GroupDecals	120	0	Obj120	Forest grass
+GroupDecals	129	0	Obj129	Yellow grass
+GroupDecals	236	0	Obj236	Rosette
+GroupDecals	245	0	Obj245	Triangle grass
+GroupDecals	849	0	Obj849	Desert fence
+GroupDecals	856	0	Obj856	Desert paving
+GroupDecals	842	0	Obj842	Underground house
+GroupDecals	617	0	Obj617	Gravel bed (desert)
+GroupDecals	277	0	Obj277	Snowy stones
+GroupDecals	278	0	Obj278	Snowdrift
+GroupDecals	280	0	Obj280	Blue druse
+GroupDecals	279	0	Obj279	Ice reeds
+GroupDecals	910	0	Obj910	Silver grass
+GroupDecals	285	0	Obj285	Scattered nuts
+GroupDecals	876	0	Obj876	Winter paving
+GroupDecals	615	0	Obj615	Gravel bed (ice)
+GroupDecals	800	0	Obj800	Rocks
+GroupDecals	295	0	Obj295	Lava stone
+GroupDecals	294	0	Obj294	Lava gravel
+GroupDecals	296	0	Obj296	Volcanic grass
+GroupDecals	530	0	Obj530	Open volcano
+GroupDecals	616	0	Obj616	Gravel bed (volcanic)
+GroupDecals	208	0	Obj208	Cattail
+GroupDecals	214	0	Obj214	Nails
+GroupDecals	212	0	Obj212	Yellow swamp grass
+GroupDecals	925	0	Obj925	Tussock
+GroupDecals	911	0	Obj911	Swamp reeds
+GroupDecals	266	0	Obj266	Charybdis roots
+GroupDecals	922	0	Obj922	Park bush
+GroupDecals	859	0	Obj859	Cylinder bush
+GroupDecals	931	0	Obj931	Fern
+GroupDecals	929	0	Obj929	Pool steps
+GroupDecals	926	0	Obj926	Park paving
+GroupDecals	814	0	Obj814	Meadow paving
+GroupDecals	109	0	Obj109	Cobble stone
+GroupDecals	890	0	Obj890	Roof grass
+GroupDecals	817	0	Obj817	Curb stone
+GroupDecals	853	0	Obj853	Desert curb
+GroupDecals	627	0	Obj627	Pipeline
+GroupDecals	177	0	Obj177	Ore heap
+GroupDecals	937	0	Obj937	Mine cart
+GroupDecals	888	0	Obj888	Barrels
+GroupDecals	804	0	Obj804	Platform
+GroupDecals	871	0	Obj871	Road posts
+GroupDecals	869	0	Obj869	Small road posts
 GroupDecals	93	0	Obj93	Cart wreckage
 GroupDecals	96	0	Obj96	Gun wreckage
 GroupDecals	98	0	Obj98	Unit wreckage
-GroupDecals	109	0	Obj109	Cobble stone
-GroupDecals	120	0	Obj120	Forest grass
-GroupDecals	121	0	Obj121	Blue bush
-GroupDecals	129	0	Obj129	Yellow grass
-GroupDecals	132	0	Obj132	Chip plant
-GroupDecals	133	0	Obj133	Flower stalks
-GroupDecals	135	0	Obj135	Bush 2
-GroupDecals	177	0	Obj177	Ore heap
-GroupDecals	208	0	Obj208	Cattail
-GroupDecals	212	0	Obj212	Yellow swamp grass
-GroupDecals	214	0	Obj214	Nails
-GroupDecals	217	0	Obj217	Reeds
-GroupDecals	218	0	Obj218	Yellow bush
-GroupDecals	223	0	Obj223	Grass patch
-GroupDecals	226	0	Obj226	Grass tuft
-GroupDecals	227	0	Obj227	Meadow stone
-GroupDecals	236	0	Obj236	Rosette
-GroupDecals	245	0	Obj245	Triangle grass
-GroupDecals	248	0	Obj248	Autumn grass
-GroupDecals	266	0	Obj266	Charybdis roots
-GroupDecals	277	0	Obj277	Snowy stones
-GroupDecals	278	0	Obj278	Snowdrift
-GroupDecals	279	0	Obj279	Ice reeds
-GroupDecals	280	0	Obj280	Blue druse
-GroupDecals	285	0	Obj285	Scattered nuts
-GroupDecals	294	0	Obj294	Lava gravel
-GroupDecals	295	0	Obj295	Lava stone
-GroupDecals	296	0	Obj296	Volcanic grass
-GroupDecals	530	0	Obj530	Open volcano
-GroupDecals	612	0	Obj612	Gravel bed (meadow)
-GroupDecals	615	0	Obj615	Gravel bed (ice)
-GroupDecals	616	0	Obj616	Gravel bed (volcanic)
-GroupDecals	617	0	Obj617	Gravel bed (desert)
-GroupDecals	627	0	Obj627	Pipeline
-GroupDecals	800	0	Obj800	Rocks
-GroupDecals	804	0	Obj804	Platform
-GroupDecals	814	0	Obj814	Meadow paving
-GroupDecals	817	0	Obj817	Curb stone
-GroupDecals	842	0	Obj842	Underground house
-GroupDecals	849	0	Obj849	Desert fence
-GroupDecals	853	0	Obj853	Desert curb
-GroupDecals	855	0	Obj855	Small flowers
-GroupDecals	856	0	Obj856	Desert paving
-GroupDecals	859	0	Obj859	Cylinder bush
-GroupDecals	869	0	Obj869	Small road posts
-GroupDecals	871	0	Obj871	Road posts
-GroupDecals	876	0	Obj876	Winter paving
-GroupDecals	888	0	Obj888	Barrels
-GroupDecals	890	0	Obj890	Roof grass
-GroupDecals	910	0	Obj910	Silver grass
-GroupDecals	911	0	Obj911	Swamp reeds
-GroupDecals	922	0	Obj922	Park bush
-GroupDecals	925	0	Obj925	Tussock
-GroupDecals	926	0	Obj926	Park paving
-GroupDecals	929	0	Obj929	Pool steps
-GroupDecals	931	0	Obj931	Fern
-GroupDecals	936	0	Obj936	Round bush
-GroupDecals	937	0	Obj937	Mine cart
 GroupUnits	70	1		
 GroupUnits	72	2		
+GroupUnits	74	2	Obj74	Miner robot on parade
 GroupUnits	77	2		
+GroupUnits	79	2	Obj79	Engineer robot on parade
 GroupUnits	86	1		
 GroupUnits	87	2	Obj87	Detonator
 GroupUnits	265	1		
+GroupUnits	263	1		
+GroupUnits	262	1		
 GroupUnits	517	2		
 GroupUnits	409	1	Obj409	Golem
 GroupUnits	250	2		
 GroupUnits	418	2	Obj418	Fish shoal
-GroupUnits	263	1		
 GroupUnits	416	2	Obj416	Bird
 GroupUnits	268	2		
 GroupUnits	422	2		
+GroupUnits	40	1		
+GroupUnits	421	2	Obj421	Tornado
 GroupEffects	504	0	Obj504	Water circles
 GroupEffects	510	0	Obj510	Water noise
-GroupEffects	206	0	Obj206	Bubbles
-GroupEffects	337	0	Obj337	Ripples
 GroupEffects	505	0	Obj505	Polar bears
-GroupEffects	441	0	Obj441	Lava eruptions
-GroupEffects	291	0	Obj291	Chimney smoke
-GroupEffects	520	0	Obj520	Sparks
 GroupEffects	446	0	Obj446	Fire
-GroupEffects	555	0	Obj555	Chimney glow
-GroupEffects	311	0	Obj311	Lantern glow
+GroupEffects	101	0	Obj101	Spark shower
+GroupEffects	392	0	Obj392	Acid fumes
+GroupEffects	402	0	Obj402	Rockfall dust
+GroupEffects	432	0	Obj432	Meteor rings
+GroupEffects	506	0	Obj506	Fireflies
+GroupEffects	522	0	Obj522	Vapour
+GroupEffects	550	0	Obj550	Fireworks 1
+GroupEffects	552	0	Obj552	Fireworks 2
+GroupEffects	554	0	Obj554	Fireworks 3
+GroupEffects	560	0	Obj560	Acid smoke
+GroupEffects	561	0	Obj561	Small acid smoke
+GroupEffects	883	0	Obj883	Torch flames
 GroupEffects	751	0	Obj751	Region
 GroupEffects	752	0	Obj752	Region with rain circles
 GroupEffects	750	0	Obj750	Region of light water
-GroupUnused	103	0		
-GroupUnused	105	0	Obj105	Destroyed repair point
-GroupUnused	106	0	Obj106	High desert wall
-GroupUnused	108	0	Obj108	Low desert wall
-GroupUnused	191	0	Obj191	Bridge span
-GroupUnused	777	0	Obj777	Brick arch bridge
-GroupUnused	907	0	Obj907	Lattice bridge
-GroupUnused	803	0	Obj803	Gear temple
-GroupUnused	877	0	Obj877	Steam works
-GroupUnused	833	0	Obj833	Closed gear pedestal
-GroupUnused	834	0	Obj834	Turning gear
-GroupUnused	139	0	Obj139	Broken crusher drum
-GroupUnused	125	0	Obj125	Toadstool tree
-GroupUnused	126	0	Obj126	Lamp tree
-GroupUnused	299	0	Obj299	Tree 3
-GroupUnused	128	0	Obj128	Crown plant
-GroupUnused	210	0	Obj210	Onion on legs
-GroupUnused	232	0	Obj232	Desert tooth
-GroupUnused	239	0	Obj239	Desert poppy
-GroupUnused	241	0	Obj241	Tongue cactus
-GroupUnused	247	0	Obj247	Desert dill
-GroupUnused	924	0	Obj924	Park bush 2
-GroupUnused	935	0	Obj935	Red fern
-GroupUnused	157	0	Obj157	Day lamp
-GroupUnused	158	0	Obj158	Night lamp
-GroupUnused	140	1		
-GroupUnused	143	1		
-GroupUnused	74	2	Obj74	Miner robot on parade
-GroupUnused	79	2	Obj79	Engineer robot on parade
-GroupUnused	262	1		
-GroupUnused	40	1		
-GroupUnused	253	2		
-GroupUnused	421	2	Obj421	Tornado
-GroupUnused	270	2	Obj270	Polar rat
-GroupUnused	511	2		
-GroupUnused	512	2		
-GroupUnused	513	2		
-GroupUnused	514	2		
-GroupUnused	518	2		
-GroupUnused	519	2		
-GroupUnused	101	0	Obj101	Spark shower
-GroupUnused	305	0	Obj305	Lava smoke
-GroupUnused	392	0	Obj392	Acid fumes
-GroupUnused	402	0	Obj402	Rockfall dust
-GroupUnused	414	0	Obj414	Bubbles without circles
-GroupUnused	432	0	Obj432	Meteor rings
-GroupUnused	506	0	Obj506	Fireflies
-GroupUnused	522	0	Obj522	Vapour
-GroupUnused	531	0	Obj531	Volcano plug
-GroupUnused	532	0	Obj532	Volcano eruption
-GroupUnused	550	0	Obj550	Fireworks 1
-GroupUnused	552	0	Obj552	Fireworks 2
-GroupUnused	554	0	Obj554	Fireworks 3
-GroupUnused	560	0	Obj560	Acid smoke
-GroupUnused	561	0	Obj561	Small acid smoke
-GroupUnused	883	0	Obj883	Torch flames
-GroupUnused	623	0	Obj623	Earth pillar
-GroupUnused	624	0	Obj624	Stone pillar
-GroupUnused	628	0	Obj628	Mineral pillar
 GroupOthers	809	0	Obj809	White palace
 GroupOthers	820	0	Obj820	Swamp platforms
 GroupOthers	821	0	Obj821	Swamp building 1
@@ -389,6 +374,9 @@ GroupOthers	826	0	Obj826	Swamp tower
 GroupOthers	827	0	Obj827	Swamp platforms with pipes
 GroupOthers	828	0	Obj828	Small swamp platforms
 GroupOthers	829	0	Obj829	Swamp pipes
+GroupOthers	623	0	Obj623	Earth pillar
+GroupOthers	624	0	Obj624	Stone pillar
+GroupOthers	628	0	Obj628	Mineral pillar
 GroupTrainLocos	5	0		
 GroupTrainLocos	10	0		
 GroupTrainCombat	20	0		

@@ -616,15 +616,19 @@ pociągiem raz o czasie wymaga mapy z przyjazdami (starsze mapy: PRZESTAW w pane
 - **Fortyfikacja** (klawisz 7, wroga): staje **na torze** - to brama, przez którą przejeżdżają pociągi - i
   obraca się na każdy kierunek jak inne obiekty (`R`, `E`, Ctrl+kółko), razem ze swoimi działami; w misjach stoi wzdłuż toru. Jest od razu uzbrojona: jej panel (prawy przycisk) ustawia działo w każdym
   gnieździe - działo albo rakiety. Samej fortyfikacji nie da się zniszczyć; jej działa tak.
-- **Wszystkie obiekty** (klawisz 0) otwiera paletę ze wszystkimi obiektami z misji, według tematów
-  (łąka, las, pustynia, lód, wulkan, bagno, park, piraci, miasto, przemysł, kolej, flagi i skrzynie,
-  wraki, jednostki i stworzenia, efekty) i dwa ostatnie tematy, **NIEUZYWANE**: obiekty, które są w grze,
-  ale nie ma ich na żadnej mapie misji (więcej budynków i mostów, rośliny, wraki, stworzenia, efekty),
-  oraz **INNE**: nieużywane o całkiem innym wyglądzie (zielone metalowe zakłady bagienne, biały pałac).
+- **Wszystkie obiekty** (klawisz 0) otwiera paletę z obiektami gry według tematów (łąka, las, pustynia,
+  lód, wulkan, bagno, park, piraci, miasto, przemysł, kolej, flagi i skrzynie, wraki, jednostki
+  i stworzenia, efekty, inne) - każdy obiekt w jednym temacie, dekoracja w temacie swojego terenu,
+  obiekty, których nie ma w żadnej misji, razem z resztą swojego terenu albo rodzaju, a w **INNE** to,
+  co nie pasuje do żadnego terenu (zielone metalowe zakłady bagienne, biały pałac, słupy ziemi, kamienia
+  i minerałów). Nie ma w niej latarni dziennej i nocnej, zniszczonej fabryki ani zjeżdżającego szczura
+  polarnego: gra robi je sama (latarnia z tematu kolej świeci w nocy). **Szczur polarny** postawiony
+  z palety chodzi i zjeżdża po zboczu w kółko, jak szczury z misji 16 - jego trasa zaczyna się tam,
+  gdzie go postawisz, i przesuwa się razem z nim; najlepiej wygląda na lodowym wzgórzu, jak tam.
   Ceglany łuk mostu i przęsło kratowe stają na torze pod szynami klawiszem `N` (NA TOR), jak biały
   łuk z misji; słupy ziemi, kamienia i minerałów ustawiają siatkę na 50 px, więc `Ctrl+G` stawia je
   jeden przy drugim, a `Q` daje każdemu losowy wygląd. Efekt, którego przy edycji nie widać, ma w palecie
-  ikonę z niebieskim znacznikiem edytora i swoim numerem VID. **Rurociąg** (DEKORACJE) kładzie się linią:
+  ikonę z niebieskim znacznikiem edytora i swoim numerem VID. **Rurociąg** (przemysł) kładzie się linią:
   przeciągnij od jej początku do końca; linia zaczęta na końcu poprzedniej idzie od niego dalej,
   więc zakręt to kilka linii jedna po drugiej.
   Kliknij jeden, potem postaw go na mapie. Żeby znaleźć obiekt, pisz przy otwartej palecie: jego numer

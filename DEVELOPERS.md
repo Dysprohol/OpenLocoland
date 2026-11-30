@@ -75,7 +75,7 @@ Paragraphs: Container; objects.res; Editing objects.res; Map; Demo; Editing maps
 
 Sections: "Rendering"; "Script machine"; "Support library"; "Pictures and animations"; "Trains and rails"; "Player and the state bar".
 
-Paragraphs: Locks under dgVoodoo; Lost surfaces; The fog buffer; The rain; The lights; Loading; Language; Values and variables; Calls from the engine; Bytecode; What a map's script may do; String; The error log; CRC32; `File`; The ini file and the registry; `Picture`; `PictureImpl`; Three ways to animate; Screenshots; The VID converter; Compressed frames; The coder; The model; Shared pictures and the armies' colours; The rail network; A train; Commands; Driving; How the cars follow; Repair car and arsenal; Factories; The balloon; One Player per army; The flagman; The state bar; The minimap; The interface's size; Zoom; Panels; The factory panels; Messages.
+Paragraphs: Locks under dgVoodoo; Lost surfaces; The fog buffer; The rain; The lights; Loading; Language; Values and variables; Calls from the engine; Command stacks and the forms of an object; Bytecode; What a map's script may do; String; The error log; CRC32; `File`; The ini file and the registry; `Picture`; `PictureImpl`; Three ways to animate; Screenshots; The VID converter; Compressed frames; The coder; The model; Shared pictures and the armies' colours; The rail network; A train; Commands; Driving; How the cars follow; Repair car and arsenal; Factories; The balloon; One Player per army; The flagman; The state bar; The minimap; The interface's size; Zoom; Panels; The factory panels; Messages.
 
 ### [editor.md](docs/dev/editor.md) (~24 KB)
 
@@ -99,7 +99,7 @@ Paragraphs: Mission settings and push lines; The player's side; Rising water; Th
 
 Sections: "Editor mode" (continued).
 
-Paragraphs: Ground, gravel bed, decals; The relief and the heights of objects; A new map; How big a map can be; The map's frame; The armies' colours; On the track; The object's panel, the guns' sockets, the palette; The unused objects and the palette's search; The pipeline's line; Wholes, fly nests and mines; Flags; The rows of the ground's tools; The gravel bed in the Paint tool; Wrecks on the track; Trains, the vehicles' palette, patrols; On the train's own track; Rail kinds and ramps; The ground's picture, water, regions; Paint the ground; The player's own textures; Regions, reviewed; Regions' handles, effects' marks; A fog that rises or pulses; Sheets of water and lava.
+Paragraphs: Ground, gravel bed, decals; The relief and the heights of objects; A new map; How big a map can be; The map's frame; The armies' colours; On the track; The object's panel, the guns' sockets, the palette; The palette's groups and search; The polar rats; The pipeline's line; Wholes, fly nests and mines; Flags; The rows of the ground's tools; The gravel bed in the Paint tool; Wrecks on the track; Trains, the vehicles' palette, patrols; On the train's own track; Rail kinds and ramps; The ground's picture, water, regions; Paint the ground; The player's own textures; Regions, reviewed; Regions' handles, effects' marks; A fog that rises or pulses; Sheets of water and lava.
 
 ### [editor-ui.md](docs/dev/editor-ui.md) (~26 KB)
 

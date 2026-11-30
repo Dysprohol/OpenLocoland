@@ -228,7 +228,8 @@ put at the bottom, makes the stack's count n + 1 again, so the n entries above i
 loop, and an entry above the n runs once at the start. The authors' editor wrote such loops into
 the maps: l16's three polar rats (517, "goes up the hill") walk up the ice hill, `ACT_CHANGE_VID` into 518
 ("slides down the hill") or 519 ("on its belly"), slide down, salute, pause and turn back into 517; the
-outro's 55 miner and 30 engineer robots on parade (74, 79) march by their loops. A 517 with no stack
+outro's 55 miner and 30 engineer robots on parade (74, 79) salute on the spot by theirs (`ACT_PAUSE` 0 +
+Random(3000) once, then 33 salutes in a loop). A 517 with no stack
 stands - its STAND animation is one frame. The other ways the game turns one VID into another, so that
 the second is a form of the first and not an object of its own (the editor's palette leaves them out,
 editor-ground.md "The palette's groups and search"): the DEATH animation's child in `objects.res`

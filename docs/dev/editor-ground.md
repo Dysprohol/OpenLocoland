@@ -50,10 +50,11 @@ saved - `map_tool.py unpack` showed 5 beds 615 and 356 612 under the 361 rails -
 back to no bed (saved: none of the five), two loose beds put into it with `map_tool.py place` taken
 by a Shift-click ("2 taken away", gone from the saved file); on a copy of POLIGON (its own picture)
 the click painted the ice band under 2 rails ("painted into the picture"), saved with the map's own
-`.vid` and shown again after loading. The decals are the palette's DECORATIONS category (`GroupDecals` of `game/editor/palette.tsv`:
-every class-8 VID of `objects.res` once, in the file's order - `make_editor_palette` stops the build
-when the group and the file disagree; `find_decals` reads the group through `panel_group_nvids`), so
-the row above the bar and the palette show one list. The row is the strip of that category ("The rows
+`.vid` and shown again after loading. The decals are the Decals tool's list (`GroupDecals` of `game/editor/palette.tsv`:
+every class-8 VID of `objects.res` once, ordered by land - `make_editor_palette` stops the build
+when the list and the file disagree; `find_decals` reads it through `panel_group_nvids`; it is not a
+group of the palette, where each decal stands in the group of its land - "The palette's groups and
+search" below). The row is the strip of that list ("The rows
 of the ground's tools" below): each decal its palette icon (VID 944), the chosen one framed, a click
 picks it, the one under the mouse has its name right above its icon (the tips' font, `draw_row_tip`,
 at once - the status line at the top is far from the row in a wide window) and in the status line; as
@@ -615,10 +616,8 @@ one's gun; now each moves, turns, is copied, pasted, deleted, undone and loaded 
 the 20 missions give every host the same guns and pieces as before (compared by their places:
 all 73 guns and the wholes' pieces). The bar's entry 0, All objects, opens the palette: a
 panel like Help with the groups down the left (meadow, forest, desert, ice, volcanic, swamp, park,
-pirates, city, industry, railway, flags and crates, wrecks, decorations, units and creatures: the 244
-kinds of object of the missions, trains and cars aside - DECORATIONS lists the 61 decals, the 53 the
-terrain groups already had again (one icon each, `make_editor_palette`) and the eight they lacked (the
-four gravel beds, Charybdis' roots 266, the desert paving 856, the silver grass 910, the fern 931); the chosen group's name is the panel's title, ALL
+pirates, city, industry, railway, flags and crates, wrecks, units and creatures, effects, others - "The
+palette's groups and search" below); the chosen group's name is the panel's title, ALL
 OBJECTS / VEHICLES in the strip above it - the title holds about 20 letters, and "WSZYSTKIE OBIEKTY:
 JEDNOSTKI, ISTOTY" in one ran past the frame), 12 icons a page on the right (VID 944, made from the
 objects' own sprites when the game is assembled), the arrows or the wheel for more and the name of the
@@ -645,48 +644,95 @@ dragged (a band of bushes 16 px apart, none stacked), the map saved, loaded and 
 train, the enemy's train shoots the guns of the player's fort and its missile tower fires at an
 enemy robot.
 
-**The unused objects and the palette's search** (`editor_panel.cpp`, `game/editor/palette.tsv`; GitHub
-issues #19 and #26 point 8). The palette's last groups of All objects, UNUSED (`GroupUnused`) and OTHERS
-(`GroupOthers`), hold the 70 kinds of `objects.res` that no mission's map places and that work as placed
-objects: 59 in UNUSED, and in OTHERS the 11 of a look of their own, unlike this game's brick and brass -
-the green-and-cream metal swamp set 820-829 and the white palace 809 (`здание китайское`, "Chinese
-building"); the maintainer saw them as from another world, perhaps another game of the authors. Found from the
-data (2026-11-29): of the 687 VIDs, those on none of the 20 maps and in no group of the palette (384),
-less what cannot stand on a map by itself - the interface's fonts and pictures (`FRAME`, `TEXT`, the
-menu's), every `U_CANNON` (spriteType 0x200: shots, explosions, smoke, sparks, falling pieces, the
-avalanche's and the volcano's stones) and every `U_SPRITE` (0x400: the parts the engine hangs on
-another object - the cars' turrets, the robots' upper halves, propellers, halos and light spots, the
-building flag, the convoy's cart), the light spots of the factory's and the repair point's welding and
-of the semaphore, the generators the engine or a dying unit makes itself (the burning units' smoke
-300/320/434, the destroyed factory's smoke 369, Charybdis' missile sparks 381, the buildings' death
-explosions 533, the fireflies 507 of their generator, the fireworks' sparks 580/581), the big
-missile's phase 3 (515) and the dots of a train's path (603/604). The doubtful ones were placed in
-the rig: the ice rail (613) is placed and saved, but rails are the Track tool's (a placed rail has no
-joints), so it is left out; the robot convoy (64) is a `B_LINKER`, which the editor never picks (`pickable`):
-placed, it could not be selected, moved or deleted again, so it is left out; the bare ice and water sprites (275, 276) draw as a flat blue and a black
-square and are left out; the "dead" objects of the wrecks - the destroyed fort cannon and missile
-tower (112, 116), Charybdis' dead eye, mortar and cannon (257, 259, 261), the broken lamp (159) and
-the dead fly nest (267) - keep making their debris and sparks (321, 325, 373, 389) while the editor
-holds the level, where those never burn out: a test map with these seven saved over 4000 of them, so
-they are left out (a mission gets them only when the living object is destroyed). The rest - 22
-buildings and bridges (the destroyed factory 103 and repair point 105, the desert walls, the brick and
-lattice bridges and a bridge span, the swamp settlement 820-829, the gear temple, the white palace,
-the steam works 877, the closed gear pedestal and the turning gear), the broken crusher drum (139), 11
-plants, the day and night lamps (157, 158), the pirates' machine gun (140) and crusher drum (143), the
-robots on parade (74, 79), the grey fly (262), the zeppelin (40), Scylla (253),
-the tornado (421), the polar rats (270, 511-514, 518, 519), 16 effect generators (sparks, lava and acid
-smoke, fumes, rockfall dust, bubbles, meteor rings, fireflies, vapour, the volcano's plug and
-eruption, three fireworks, torch flames; those of an empty picture and the tornado have the
-editor's mark, `NO_PICTURE`, as the Effects' generators) and the earth, stone and mineral pillars (623, 624, 628) -
-were each placed on a new map in the editor, saved, loaded again, run with Ctrl+R for 60 s and played
-as a map for 60 s, with no crash and no new error lines, the saved map holding exactly the objects
-placed. A few are made by a mission's script at run time (the crusher drums of l04, the grey flies
-and the acid smoke of l06, the tornado, the polar rats of the bear generator, the volcano's eruption,
-the zeppelin of a developer key); placed by hand they are there from the start. Their names: the
-game's `[Units]` one where it has it (the zeppelin, the destroyed factory, the machine gun, the
-crusher, Scylla, the swamp fly, the polar rat), else ours (`Obj<nvid>` in English and Polish; the
-other packs show the list's English). With 17 groups the list down the left comes closer
-(`group_dy`: 12 px from a line to the next instead of 12.5) to stay above the page arrows.
+**The palette's groups and search** (`editor_panel.cpp`, `game/editor/palette.tsv`; GitHub
+issues #19 and #26 point 8). All objects has 16 groups - MEADOW, FOREST, DESERT, ICE, VOLCANIC, SWAMP,
+PARK, PIRATES, CITY, INDUSTRY, RAILWAY, FLAGS AND CRATES, WRECKS, UNITS AND CREATURES, EFFECTS, OTHERS -
+and each object stands in one of them (the maintainer's review of 2026-11-30, which did away with the
+groups UNUSED and DECORATIONS). The rule: an object goes to the land or the kind it belongs to - the
+data's own name says it for most (`лес` forest, `пустыня` desert, `болото` swamp, `парк` park,
+`пираты` pirates); a generator that is part of a land's set stands with that land (the swamp's
+bubbles 206 and 414, its circles 337 and the lantern plant's light 311 in SWAMP, the lava eruptions
+441, the lava smoke 305 and the volcano's eruption 532 in VOLCANIC, the chimneys' smoke 291 and glow
+555 and the sparks 520 in INDUSTRY), the others and the regions in EFFECTS (water circles and noise,
+the polar bears, fire, the spark shower 101, acid fumes and smoke 392 / 560 / 561, rockfall dust 402,
+meteor rings 432, fireflies 506, vapour 522, three fireworks, torch flames 883); what fits no land in
+OTHERS (the swamp settlement 820-829 and the white palace 809, of a look unlike this game's brick and
+brass - the maintainer saw them as from another world -, and the earth, stone and mineral pillars 623,
+624, 628). Until then 70 kinds that no mission's map places were in UNUSED and OTHERS (found from the
+data on 2026-11-29: of the 687 VIDs, those on none of the 20 maps and in no group, less what cannot
+stand on a map by itself - the interface's pictures, every `U_CANNON` and `U_SPRITE`, the welding's and
+the semaphore's light spots, the generators the engine or a dying unit makes, the big missile's phase
+3, a train's path dots; the ice rail 613, the robot convoy 64, the bare ice and water sprites 275 / 276
+and the wrecks' dead forms 112, 116, 257, 259, 261, 159, 267, which make debris without end on a held
+level, were tried and left out). Every map file the game ships was checked again for them (2026-11-30:
+the 20 missions, the outro, the menu's and the logo's maps, the sandbox and template, and the
+original files of the nine other editions - the CD, demo and other-language copies have the same maps): the outro places the zeppelin 40 (5) and the robots on parade 74 (55) and
+79 (30), l16 the polar rat 517 (3) and the bears' generator 505; none of the plants and trees (125,
+126, 128, 299, 210, 232, 239, 241, 247, 924, 935, and the decals 910, 931, 856) stands on any map, nor is any made by a
+script - they were moved to their lands by their names. The VIDs the game turns another object into
+are not palette objects (engine.md "Command stacks and the forms of an object"), so 16 rows left the
+palette: the day and night lamps 157, 158 (the lamp 151, in RAILWAY, becomes one of them when the level
+starts and they swap as the light changes), the destroyed factory 103 and repair point 105 (the DEATH
+forms of 102 and 104), the broken crusher drum 139 and the crusher drum 143 (the crusher 144 is placed
+with its drums, which break when the towers fall), Scylla 253 (placed with its stand 252), the closed
+gear pedestal 833 (a click closes the open one, 832), the volcano's plug 531 (a part of the volcano
+290), the polar rats' slides 518 and 519 (the rat 517 turns into them and back), the generator's bears
+511-514 (made and removed by its script) and 270 (an unused copy of 511). The volcano without its plug
+530, which the eruption makes, is on no map either and is left only in the Decals tool's list (below).
+The lamp needs nothing of the editor: an editor map's script includes `daynight.lgc` as the missions'
+do. Checked in the rig on new maps with three lamps 151 (the developer key x's explosion, 15 damage, on
+one): by day (Mission settings' time 1) they stand unlit and the one hit becomes the broken lamp 159, in
+Run the level and in the played map; at night (time 3) they are lit with their light spots, the one hit
+breaks and its light goes, and after the morning came (about 5.5 minutes) the two whole ones were unlit
+and the broken one stayed broken; the played map at night the same. No new error lines (the map's
+first load and the run's end write the same two lines on the old build).
+Two different VIDs that look the same keep one row each only where they differ in what they do, and
+their names say how: the corkscrew 142 and the broken one 147 (one frame, no turning; l16 places
+four), the stone on rails 351 (a train obstacle) and on its pedestal 411, the robots 72 / 77 and on
+parade 74 / 79, the oil tank 55 and the explosive one 56. No two rows have the same name in English
+or Polish: the game calls both flies "Swamp Fly" in English (263 = `{Units:262}`) - the green one,
+263, is "Green Fly" now (Polish "Bzyczek", 262 "Mucha bagienna"), Charybdis' roots 266 "Charybdis
+Roots" (they were "Charybdis"), and in Polish the park's teat tree 858 and the swamp's circles 337 got
+names of their own; the explosive mine 86 is "Mina" again (the Polish edition's own `86=Kopalnia`
+stayed since the packs keep their capture's texts - a `!` correction now, as DEVELOPERS.md wants it).
+`GroupDecals` stays in the file as the Decals tool's list - every decal of `objects.res` once (build.py
+checks it), ordered by land like the groups (meadow, forest, desert, ice, volcanic, swamp, park, city,
+industry, railway, wrecks), so its strip reads in that order - but `groups_of` does not show it as a
+group; each decal also stands in the group of its land (the gravel beds 612, 615, 616, 617 - under
+the rails of l02, l09, l11, l12, l15, l18 - in RAILWAY: picked, they are the Paint tool's bed as before;
+Charybdis' roots 266 - l06, the swamp, has them under its Charybdis - in SWAMP; the desert
+paving 856 in DESERT by its name, the silver grass 910 - a small blue-grey tuft, on no map - in ICE beside
+the ice reeds, the park's fern 931 in PARK by its name), so these 60 are listed
+twice in the file, once for the tool. [ and ] from any tool still put the strip above the bar on the
+tool's list, DECORATIONS (`panel_choose_group` with `GroupDecals`, `g_strip_decals`), until the All
+objects palette is opened. Names: the game's `[Units]` one where it has it, else ours (`Obj<nvid>` in
+English and Polish; the other packs show the list's English). With 16 groups the list down the left
+has its full spacing again (`group_dy`: 12.5 px from a line to the next).
+
+**The polar rats** (`editor_edit.cpp`, the section of that name; engine.md "Command stacks and the forms of
+an object"). The palette's polar rat 517 (UNITS AND CREATURES) stood where it was placed, without moving:
+the game's rats, l16's three, live by the command stack each has in the map - a loop of walks up the ice
+hill as 517, a slide down as 518 or 519, a salute and a pause -, and a 517 made without one has nothing to
+do (its STAND is a single frame). A rat placed now gets the stack of one of l16's rats, the three in turn
+by how many rats the map has (`place_rat`), moved so that it begins where the rat stands (each walk's
+point by the same offset, its height too). Before every save - Ctrl+S, the write of Run the level and
+of Play the map - a rat whose stack is one of the three, moved, is given its route again from where it
+stands now (`rats_before_save`), so a rat dragged in the editor takes its route along; l16's own rats
+stand where their routes begin and are left as they are, and a rat with another stack (a map made
+elsewhere) too. The route is l16's shape wherever it is put: on a flat map the rat walks and slides on
+the flat, on the slope it climbs and slides as there - it looks right on an icy hill. Checked in the
+rig (Polish, a new map on l16's terrain, the three placed where l16's stand and one dragged 66, 92 px):
+the saved map holds the three rats and the ground, each with its loop moved by its offset (the dragged
+one's by its new place); in Run the level and in the played map they walked up the hill, slid down and
+went round the lake's bed (the new map has no water) as l16's own rats do in their lake in Run the level;
+the old build's rats stood still where they were placed (no pixel of them changed in 12 s).
+The robots on parade (74, 79) stood the same way; the outro's 85 salute on the spot by a stack of their
+own - a pause of up to 3 s, then a loop of 33 salutes -, which a placed one now gets too
+(`place_parade_robot`; it holds no place, so a moved robot keeps it as it is).
+The other creatures the palette took from UNUSED were placed on a new map, run and played (rig): the
+grey and the green fly (262, 263) and the zeppelin (40) fly about as units of their army do, the tornado
+(421) wanders with its funnel - one placed stays for good, while the authors' `Tornado()` of `civil.lgc`
+(a map's `TORNADO`, which the editor does not set) removes its own after 2 minutes and makes another.
 Typing while the palette is open searches it (`search_objects`): letters, digits and a space make
 the search (20 at most, Backspace takes one back), shown at the right end of the strip above the
 title (else TYPE A VID OR A NAME there), with SEARCH as the title and no group chosen; the page shows
@@ -696,7 +742,7 @@ shown or the list's English one, any case), and under the icons Enter's choice (
 name, or NOTHING FOUND). Enter picks it as a click would, Esc clears the search (a second Esc closes
 the palette), a group or Up / Down leave it, and the palette opens with none. Only a character whose
 key went down while the palette was open counts (`g_search_key`), so the bar's 0 that opens it types
-nothing; J of Check the track still steps. Checked in the rig (POLIGON, Polish): the 17 groups and
+nothing; J of Check the track still steps. Checked in the rig (POLIGON, Polish; 2026-11-29, with UNUSED): the 17 groups and
 UNUSED's pages, 140 and Enter picked the machine gun, "swamp" found the swamp's objects by their
 English names, 9999 showed NOTHING FOUND; the old build's palette had 16 groups and typing did nothing.
 How a map maker uses the larger ones (the maintainer's follow-up, 2026-11-29; checked in the rig, old build
@@ -708,8 +754,7 @@ l05's bridge 777 came to z -15 as its 776 arches, before at the rails' level, 66
 deck); a raised ground pillar (623 earth, 624 stone, 628 minerals: 50 x 50 x 80, five looks) picked while
 the grid is off sets the grid to its 50 px, so Ctrl+G lays a wall of them side by side, Q draws each look
 at random (the five came up) and PgUp lifts the next one: five Shift+PgUp, 80, put one on another's top.
-The palette's icon of an object that draws nothing on a held level (the generators of EFFECTS and
-UNUSED, the regions) was an empty cell; it is now what the editor shows of it there, enlarged - a
+The palette's icon of an object that draws nothing on a held level (the generators, the regions) was an empty cell; it is now what the editor shows of it there, enlarged - a
 generator's cyan mark, a region's dashed frame - with its VID under it in the lit menu font
 (`make_editor_palette`, `no_picture_cell`). The swamp set stays ten pieces (no named sets for now).
 

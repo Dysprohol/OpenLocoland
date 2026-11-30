@@ -49,9 +49,9 @@ palette, below) - and the strip above the ground's tools, the rarer things place
 last: Ground height, Paint the ground, Water and lava, Region (below), the mine 165 (army 1, placed
 as the fort is: onto the track, with the missions' guns in its sockets; its icon the atlas' grey
 picture of it), a money crate (VID 169, army 3), Vehicles (the cars' palette, below), an empty slot
-(free for later; the decals are the palette's DECORATIONS category - the 61 decals of `objects.res`,
-`GroupDecals` of `game/editor/palette.tsv`, one list for the strip above the bar and the palette; [
-and ] from any tool put the All objects entry on it, `choose_decal` -, and a section of track is
+(free for later; the decals are the Decals tool's list - the 61 decals of `objects.res`,
+`GroupDecals` of `game/editor/palette.tsv`, the strip above the bar's DECORATIONS, not a group of the
+palette; [ and ] from any tool put the All objects entry and its strip on it, `choose_decal` -, and a section of track is
 deleted with the Delete tool's Shift+click), Train arrivals (a panel, "Train arrivals" below) and
 Mission settings (the dialog of the File menu, below).
 The camera of a held level goes 300 px past

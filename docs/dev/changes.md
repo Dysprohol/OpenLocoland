@@ -974,6 +974,25 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       opened with the zip selected, no user name in the zip (a planted crash log's full path masked in it); the
       planted crash log offers the report once; Setup installs (mission 1 runs) and updates v0.2.13's install
       (its install.log had the user's name twice, the new one none); the 20 missions pass.
+  83. the editor's palette sorted (editor-ground.md "The palette's groups and search", "The polar rats"; the maintainer's
+      review of 2026-11-30): the groups UNUSED and DECORATIONS are gone - All objects has 16 groups and each object
+      stands in one of them: the objects no mission places went to their land or kind (the plants and trees to forest,
+      desert, swamp and park by their names in the data, the bridges to railway, the desert walls to desert, the
+      machine gun to the pirates, the flies, zeppelin, tornado and robots on parade to units and creatures, the
+      generators to effects or to the land whose set they belong to), the rest to OTHERS; each decal stands in its
+      land's group, and `GroupDecals` stays only as the Decals tool's list, ordered by land. The VIDs the game turns
+      another object into left the palette: the day and night lamps (the lamp becomes one of them by itself), the
+      destroyed factory and repair point, the crusher's drums and Scylla (placed with their stands), the closed gear
+      pedestal, the volcano's plug, the polar bears of their generator and the polar rat's slides. No two rows share
+      a name in English or Polish (the green fly 263 is "Green Fly" in English, the explosive mine 86 "Mina" in Polish
+      again). A polar rat placed from the palette stood still: it now gets the loop of one of mission 16's rats from
+      where it is put and walks up and slides down as they do; its route moves with it when it is dragged.
+      Checked in the test rig (Polish): the 16 groups and each changed group's pages, [ and ] on the decals' strip,
+      the search for 517; three rats on a new map of l16's terrain, one dragged, saved (the map holds the three with
+      their routes), run and played - they climbed and slid as l16's own; the old build's (92f88be) 18 groups and
+      its rats standing still; lamps placed on a new map unlit by day, lit at night, swapped when the morning
+      came and broken by an explosion either way (the broken one left alone), in Run the level and played;
+      robots on parade saluting.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

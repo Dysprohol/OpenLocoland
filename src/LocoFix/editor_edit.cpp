@@ -3687,6 +3687,20 @@ void place_rat(uint8_t* o) {
                others % 3 + 1);
 }
 
+// The robots on parade (74 the miner's, 79 the engineer's) of the outro, its 85, salute on the spot
+// for ever: a pause of up to 3 s (ACT_PAUSE 0 + Random(3000), run once at the start) and a loop of 33
+// salutes (animation 9). One placed without it stood; it gets the outro's stack (no place in it, so a
+// move leaves it as it is).
+constexpr int VID_PARADE_MINER = 74, VID_PARADE_ENGINEER = 79;
+void place_parade_robot(uint8_t* o) {
+    const int n = nvid_of(o);
+    if ((n != VID_PARADE_MINER && n != VID_PARADE_ENGINEER) || at<int>(o + O_COMMANDS, LIST_COMMANDS_COUNT) > 0) return;
+    const auto push = reinterpret_cast<Push_t>(COMMAND_PUSH);
+    push(o + O_COMMANDS, nullptr, 71, 33, 0, 0);
+    for (int i = 0; i < 33; ++i) push(o + O_COMMANDS, nullptr, 9, 0, 0, 0);
+    push(o + O_COMMANDS, nullptr, 40, 0, 3000, 0);
+}
+
 // Before a save: each rat with one of the routes has it begin where the rat stands.
 void rats_before_save() {
     unsigned moved = 0;
@@ -3728,6 +3742,7 @@ uint8_t* create(int nvid, float x, float y, float z, int direction, int army) {
     faction_behave(o);
     if (nvid == VID_MINE) act(o, ACT_SET_BEHAVE, 0);   // unarmed: F086_0 arms it in play (mines, below)
     place_rat(o);   // a polar rat walks and slides as l16's (the polar rats, above)
+    place_parade_robot(o);   // a robot on parade salutes as the outro's
     return o;
 }
 
