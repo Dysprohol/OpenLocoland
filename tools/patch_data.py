@@ -750,6 +750,10 @@ def make_interface_pictures(game_folder, pictures, outputs):
 # atlas' cells and the object in light grey. Frame: (what, the sprites drawn into the cell).
 EDITOR_ICON = 40
 EDITOR_ICON_ART = 34                    # the picture fits in this square of the cell
+# How a picture is made smaller for an icon: the average of the pixels it covers (BOX). Lanczos, used
+# before, rings at the sprites' hard mask edges: the transparent side gets a faint rim of the edge's colour
+# pushed to full brightness, which the cell's dark ground showed as bright outlines round every object.
+SHRINK = 4   # PIL.Image.BOX (Resampling.BOX), a number so the module still loads without Pillow
 EDITOR_ICONS = ["select", "track", "mine", "fort", "semaphore_green", "semaphore_red", "decal",
                 "push_line", "height", "crate", "palette", "paint", "water", "region", "settings"]
 # the flat straight rails of vid\610.vid
@@ -876,7 +880,7 @@ def make_editor_icons(vid_folder, output):
             image = image.crop(image.getbbox())
             scale = min(box / image.size[0], box / image.size[1], grow)
             return image.resize((max(1, round(image.size[0] * scale)), max(1, round(image.size[1] * scale))),
-                                Image.LANCZOS if scale < 1 else Image.NEAREST)
+                                SHRINK if scale < 1 else Image.NEAREST)
 
         def icon(*layers):         # pictures centred on the cell, the first at the bottom
             out = ground.copy().convert("RGBA")
@@ -1179,7 +1183,7 @@ def make_editor_palette(game_folder, palette_tsv, output_tsv, output_vid):
                 picture = picture.crop(box)
                 scale = min(art / picture.size[0], art / picture.size[1], 2.0)
                 picture = picture.resize((max(1, round(picture.size[0] * scale)), max(1, round(picture.size[1] * scale))),
-                                         Image.LANCZOS if scale < 1 else Image.NEAREST)
+                                         SHRINK if scale < 1 else Image.NEAREST)
                 cell.alpha_composite(picture, ((size - picture.size[0]) // 2, (size - picture.size[1]) // 2))
             else:   # nothing to draw (a generator, a region): the editor's mark of such an object and its VID
                 no_picture_cell(cell, r["nvid"], o is not None and str(o["spriteClass"]) == "REGION")
