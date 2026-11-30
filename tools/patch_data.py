@@ -1027,8 +1027,9 @@ BUTTON_SIGNS = {
 # each object's icon frame and, for a unit, the state (behave, build list) of the first one on the
 # missions' maps - an object the editor places takes it, as map_tool.py place does - and the icons:
 # vid\944pal.vid (VID 944), a texture image of 40 x 40 cells, six a row in 256 x 256 textures, each
-# the atlas' dark cell with the object's own picture (frame 0, in colour) fitted into it; an object
-# listed in several groups has one cell. The group DECALS_GROUP must list every decal of objects.res
+# the atlas' dark cell with the object's own picture (frame 0, in colour) fitted into it, an effect that draws
+# nothing what it makes (effect_cell, EFFECT_SOURCES); an object listed in several groups has one cell. The first
+# frames are the Track tool's kinds of rail and the Water tool's kinds (RAIL_ICON_KINDS, WATER_ICON_KINDS). The group DECALS_GROUP must list every decal of objects.res
 # (spriteClass 8) once: it is the list the editor's Decals tool works from.
 PALETTE_UNIT_CLASSES = {"UNIT", "BUILDING", "AVIA", "CIV_ROBOT", "ENGINE", "DEPO", "CREATURE", "BALLOON"}
 VEHICLE_GROUP = "GroupTrain"   # the groups of the vehicles palette (the cars, ENGINE)
@@ -1100,6 +1101,92 @@ def _image_frame(path, frame, work):
     return None
 
 
+# The atlas' first frames, before the objects' icons (editor_edit.cpp takes them by their place): the Track tool's
+# kinds of rail in its row's order (RAIL_KINDS there) and the Water tool's kinds (WATER_KINDS there). A rail kind's
+# icon is the middle of its straight across (frame RAIL_ICON_FRAME of its 37), RAIL_ICON_SPAN px square around the
+# middle of the intact kind's rails (so a destroyed one shows its break in the same place), fitted into the cell's
+# inside: a straight piece of track running out of the cell at both sides, the destroyed kinds broken in the middle;
+# a swamp rail on its wooden supports (RAIL_SUPPORTS: the TERRAIN object 602 the editor lays 28 under it).
+# A water kind's icon is the middle WATER_ICON_SPAN px of its tile's first frame, filling the cell's inside.
+RAIL_ICON_KINDS = ((610, 610), (600, 600), (611, 610), (601, 600), (613, 613), (614, 613))   # (VID, intact VID)
+WATER_ICON_KINDS = (204, 199, 205, 229, 293)
+RAIL_ICON_FRAME, RAIL_ICON_SPAN, WATER_ICON_SPAN = 1, 54, 80
+RAIL_SUPPORTS = {600: (602, 28), 601: (602, 28)}   # the swamp rails' wooden supports, 28 under them (the missions')
+# The effects that draw nothing on a held level (a generator's picture is vid\generator.vid, or empty.vid): their
+# icon is what they make, from the player's own pictures - the particle the generator puts out (the child of its
+# STAND or DEATH animation in objects.res, followed while it draws nothing), at its liveliest frame (the most
+# light), fitted into the cell; the VID stays in a corner, small. EFFECT_SOURCES names the source where the data
+# does not: what a script makes (ai_default_event.lgc: F505_0 the polar bears 511-513, F506_14 the fireflies
+# 507), the fireworks' sparks (their link VIDs 580 / 581, the sparks themselves are empty.vid) and the sparks of
+# 520 / 101, drawn as many (a column, a fountain). The lights 311, 365 and 555 (a colour VID: the engine lights the
+# ground round them) are a soft round light of their colour. What makes only a sound (510) or nothing to see on
+# purpose (87, 99), and the regions, keep the mark (no_picture_cell).
+EFFECT_SOURCES = {505: ("bear", 511), 506: ("best", 507), 550: ("burst", 580), 552: ("burst", 581),
+                  520: ("column", 366), 101: ("fountain", 366), 421: ("funnel", 420)}
+EFFECT_NO_PICTURE = {510, 87, 99}
+EFFECT_MARK = (0x40, 0xd8, 0xff)   # the generator's mark's cyan (editor_edit.cpp draw_regions): the VID's colour
+
+
+def _vid_frames(path, work):
+    """(kind, frames, colours) of an image file: every frame as RGBA - a sprite's with its mask, a texture's as it
+    is (alpha 255 where it has none: a picture on black, drawn adding light) - or a colour VID's colours; None when
+    the file cannot be read."""
+    import csv
+    import json
+    from PIL import Image
+    import map_tool
+    if not os.path.isfile(path):
+        return None
+    folder = os.path.join(work, "frames%d" % len(os.listdir(work)))
+    try:
+        map_tool.unpack(path, folder)
+    except Exception:
+        return None
+    meta = json.load(open(os.path.join(folder, "vid.json"), encoding="utf-8"))
+
+    def table(name):
+        with open(os.path.join(folder, name), encoding="utf-8") as f:
+            return list(csv.DictReader((l for l in f if not l.startswith("#")), delimiter="\t"))
+    if meta["kind"] == "color":
+        return "color", [], [int(r["color"], 16) & 0xffffff for r in table("colors.tsv")]
+    if meta["kind"] == "sprite":
+        return "sprite", [_image_frame(path, k, work) for k in range(meta["frameCount"])], []
+    if meta["kind"] == "texture" and not meta.get("ground"):
+        sheets, frames = {}, []
+        for t in table("tiles.tsv"):
+            k, name = int(t["texture"]), os.path.join(folder, "texture_%03d.png" % int(t["texture"]))
+            if k not in sheets:
+                sheets[k] = Image.open(name) if os.path.isfile(name) else None
+            if sheets[k] is None:   # an empty picture (generator.vid)
+                frames.append(None)
+                continue
+            x, y = int(t["offsetX"]), int(t["offsetY"])
+            frames.append(sheets[k].crop((x, y, x + int(t["width"]), y + int(t["height"]))).convert("RGBA"))
+        return "texture", frames, []
+    return None
+
+
+def _light(image):
+    """How much light a frame gives (its pixels' brightness times their alpha)."""
+    from PIL import ImageStat
+    return ImageStat.Stat(image.convert("RGB").convert("L")).sum[0] * ImageStat.Stat(image.getchannel("A")).mean[0] / 255
+
+
+def _tiny_number(cell, number, colour, right, bottom):
+    """The VID in the cell's corner in digits 3 x 5 px of our own (the lit font's 8 x 13 would cover the picture)."""
+    digits = {"0": "111101101101111", "1": "010110010010111", "2": "111001111100111", "3": "111001111001111",
+              "4": "101101111001001", "5": "111100111001111", "6": "111100111101111", "7": "111001010010010",
+              "8": "111101111101111", "9": "111101111001111"}
+    px = cell.load()
+    x0 = right - 4 * len(number) + 1
+    for d, c in ((1, (0, 0, 0)), (0, colour)):   # a dark shadow under it first
+        for n, ch in enumerate(number):
+            for k, bit in enumerate(digits.get(ch, "")):
+                x, y = x0 + n * 4 + k % 3 + d, bottom - 4 + k // 3 + d
+                if bit == "1" and 0 <= x < cell.size[0] and 0 <= y < cell.size[1]:
+                    px[x, y] = c + (255,) if cell.mode == "RGBA" else c
+
+
 def make_editor_palette(game_folder, palette_tsv, output_tsv, output_vid):
     """Writes `output_tsv` (the game's editor\\palette.tsv) and `output_vid` (vid\\944pal.vid) from
     the repository's `palette_tsv`, with the images and maps of `game_folder` (the Steam game).
@@ -1144,6 +1231,143 @@ def make_editor_palette(game_folder, palette_tsv, output_tsv, output_vid):
         for x in range(1, size - 1, strip.size[0]):
             ground.paste(strip.crop((0, 0, min(strip.size[0], size - 1 - x), strip.size[1])), (x, 1))
         weapons = {w["index"]: w for w in tables["weapons"]}
+        anims = {}
+        for a in tables["animations"]:
+            anims.setdefault(a["nvid"], []).append(a)
+
+        def inside(picture):   # a picture filling the cell's inside (the gold frame round it), as it is
+            cell = ground.copy().convert("RGBA")
+            cell.alpha_composite(picture.convert("RGBA"), (1, 1))
+            return cell.convert("RGB")
+
+        def rail_picture(nvid):   # the rail's straight across; a swamp rail on its wooden supports, as it is laid
+            o = objects.get(str(nvid))
+            rail = _image_frame(os.path.join(game_folder, o["imageFile"]), RAIL_ICON_FRAME, frames_dir) if o else None
+            under = objects.get(str(RAIL_SUPPORTS[nvid][0])) if rail is not None and nvid in RAIL_SUPPORTS else None
+            if under is None:
+                return rail
+            supports = _image_frame(os.path.join(game_folder, under["imageFile"]), RAIL_ICON_FRAME, frames_dir)
+            if supports is None:
+                return rail
+            out = Image.new("RGBA", rail.size)
+            out.alpha_composite(supports.crop((0, 0, supports.size[0], supports.size[1] - RAIL_SUPPORTS[nvid][1])), (0, RAIL_SUPPORTS[nvid][1]))
+            out.alpha_composite(rail)
+            return out
+
+        def rail_cell(nvid, intact):
+            picture, middle = rail_picture(nvid), rail_picture(intact)
+            if picture is None or middle is None or middle.getbbox() is None:
+                return ground.copy().convert("RGB")
+            l, t, r, b = middle.getbbox()
+            cx, cy, h = (l + r) // 2, (t + b) // 2, RAIL_ICON_SPAN // 2
+            return inside(picture.crop((cx - h, cy - h, cx + h, cy + h)).resize((size - 2, size - 2), SHRINK))
+
+        def water_cell(nvid):
+            o = objects.get(str(nvid))
+            got = _vid_frames(os.path.join(game_folder, o["imageFile"]), frames_dir) if o else None
+            if not got or not got[1]:
+                return ground.copy().convert("RGB")
+            tile = got[1][0].convert("RGB")
+            l, t = (tile.size[0] - WATER_ICON_SPAN) // 2, (tile.size[1] - WATER_ICON_SPAN) // 2
+            return inside(tile.crop((l, t, l + WATER_ICON_SPAN, t + WATER_ICON_SPAN)).resize((size - 2, size - 2), SHRINK))
+
+        def draws_nothing(o):
+            return os.path.basename(o["imageFile"]).lower() in ("generator.vid", "empty.vid", "emptfast.vid")
+
+        def effect_source(nvid):
+            """(how, the object whose picture shows it) of an effect, or None."""
+            if int(nvid) in EFFECT_SOURCES:
+                how, source = EFFECT_SOURCES[int(nvid)]
+                return how, str(source)
+            seen, n = set(), nvid
+            while n in objects and n not in seen and draws_nothing(objects[n]):
+                seen.add(n)
+                children = [a["childNvid"] for a in anims.get(n, []) if a["anim"] in ("STAND", "DEATH") and a["childNvid"] not in ("", "0")]
+                if not children:
+                    return None
+                n = str(abs(int(children[0])))
+            return ("best", n) if n in objects and n not in seen else None
+
+        def effect_cell(nvid):
+            """The icon of an effect that draws nothing on a held level, or None."""
+            import math
+            from PIL import ImageChops, ImageDraw
+            o = objects.get(nvid)
+            if not o or int(nvid) in EFFECT_NO_PICTURE or str(o["spriteClass"]) == "REGION":
+                return None
+            got = _vid_frames(os.path.join(game_folder, o["imageFile"]), frames_dir)
+            if got and got[0] == "color" and got[2]:   # a light: a soft round light of its colour
+                c = got[2][0]
+                r, g, b = (c >> 16) & 255, (c >> 8) & 255, c & 255
+                picture = Image.new("RGB", (34, 34))
+                d = ImageDraw.Draw(picture)
+                for k in range(17, 0, -1):
+                    f = (1 - k / 17.0) ** 1.6
+                    d.ellipse((17 - k, 17 - k, 17 + k, 17 + k), fill=(int(r * f), int(g * f), int(b * f)))
+                additive = True
+            else:
+                source = effect_source(nvid)
+                if not source:
+                    return None
+                how, n = source
+                got = _vid_frames(os.path.join(game_folder, objects[n]["imageFile"]), frames_dir)
+                frames = [f for f in (got[1] if got else []) if f is not None and f.getbbox()]
+                if not frames:
+                    return None
+                additive = got[0] == "texture"
+                if additive:   # on black, as the engine adds it to the scene: its colour times its alpha
+                    frames = [Image.composite(f.convert("RGB"), Image.new("RGB", f.size), f.getchannel("A")) for f in frames]
+                if how in ("burst", "column", "fountain"):   # many sparks: the frames scattered in the effect's shape
+                    canvas = Image.new("RGB", (80, 80) if how == "burst" else (40, 40))   # the fireworks' sparks are 7 px, the others' 3
+                    spots = {"burst": [(40 + r * math.cos(a * math.pi / 12), 40 + r * math.sin(a * math.pi / 12))
+                                       for r in (16, 34) for a in range(0, 24, 1 if r > 20 else 2)],
+                             "column": [(20 + (k * 7 % 5) - 2, 37 - k * 2.2) for k in range(16)],
+                             "fountain": [(20 + 17 * math.sin(a / 8.0) * (k % 3 + 2) / 4, 37 - 30 * math.cos(a / 8.0) * (k % 3 + 2) / 4)
+                                          for k, a in enumerate(range(-10, 11))]}[how]
+                    for k, (x, y) in enumerate(spots):
+                        spark = frames[(k * 7 + 3) % len(frames)].convert("RGB")
+                        layer = Image.new("RGB", canvas.size)
+                        layer.paste(spark, (int(x - spark.size[0] / 2), int(y - spark.size[1] / 2)))
+                        canvas = ImageChops.add(canvas, layer)
+                    picture, additive = canvas, True
+                elif how == "funnel":   # the tornado: its parts one above another, wider up (as it stands on the map)
+                    parts = frames[8:34:4]
+                    width = max(f.size[0] for f in parts)
+                    canvas = Image.new("RGB", (width, 24 * len(parts) + max(f.size[1] for f in parts)))
+                    for k, f in enumerate(parts):
+                        layer = Image.new("RGB", canvas.size)
+                        layer.paste(f, ((width - f.size[0]) // 2, canvas.size[1] - f.size[1] - 24 * k))
+                        canvas = ImageChops.add(canvas, layer)
+                    picture = canvas
+                elif how == "bear":   # risen the highest: the most of it seen
+                    picture = max(frames, key=lambda f: f.getchannel("A").point(lambda v: 255 if v else 0).histogram()[255])
+                else:   # the liveliest frame: the most light
+                    picture = max(frames, key=_light if not additive else lambda f: _light(f.convert("RGBA")))
+                if additive:   # a dark smoke on the dark cell: as light as a light one (its shape and shades kept)
+                    from PIL import ImageStat
+                    top = max(1, ImageStat.Stat(picture.convert("L")).extrema[0][1])
+                    if top < 200:
+                        picture = picture.point(lambda v: min(255, int(v * 200 / top)))
+            lit = picture.convert("L").point(lambda v: 255 if v > 10 else 0) if additive else picture.getchannel("A")
+            box = lit.getbbox()
+            if not box:
+                return None
+            picture = picture.crop(box)
+            scale = min(art / picture.size[0], art / picture.size[1], 2.0)
+            picture = picture.resize((max(1, round(picture.size[0] * scale)), max(1, round(picture.size[1] * scale))),
+                                     SHRINK if scale < 1 else Image.NEAREST)
+            cell = ground.copy().convert("RGB")
+            at = ((size - picture.size[0]) // 2, (size - picture.size[1]) // 2)
+            if additive:
+                layer = Image.new("RGB", cell.size)
+                layer.paste(picture.convert("RGB"), at)
+                cell = ImageChops.add(cell, layer)
+            else:
+                cell = cell.convert("RGBA")
+                cell.alpha_composite(picture.convert("RGBA"), at)
+                cell = cell.convert("RGB")
+            _tiny_number(cell, nvid, EFFECT_MARK, size - 3, size - 3)
+            return cell
 
         def state_bar_icon(o):
             """A car's icon of the state bar's atlas: its turret's weapon iconFrame, else its own;
@@ -1186,7 +1410,10 @@ def make_editor_palette(game_folder, palette_tsv, output_tsv, output_vid):
                 picture = picture.resize((max(1, round(picture.size[0] * scale)), max(1, round(picture.size[1] * scale))),
                                          SHRINK if scale < 1 else Image.NEAREST)
                 cell.alpha_composite(picture, ((size - picture.size[0]) // 2, (size - picture.size[1]) // 2))
-            else:   # nothing to draw (a generator, a region): the editor's mark of such an object and its VID
+            else:   # nothing to draw: what the effect makes, else the editor's mark of such an object and its VID
+                effect = effect_cell(r["nvid"])
+                if effect is not None:
+                    return effect
                 no_picture_cell(cell, r["nvid"], o is not None and str(o["spriteClass"]) == "REGION")
             return cell.convert("RGB")
 
@@ -1223,7 +1450,8 @@ def make_editor_palette(game_folder, palette_tsv, output_tsv, output_vid):
                 x += w - 1
 
         frames = {}   # nvid -> its cell: an object listed in several groups (a decal under its terrain and under DECORATIONS) has one icon
-        cells = []
+        # first the kinds of rail and of water (RAIL_ICON_KINDS, WATER_ICON_KINDS)
+        cells = [rail_cell(n, intact) for n, intact in RAIL_ICON_KINDS] + [water_cell(n) for n in WATER_ICON_KINDS]
         for r in rows:
             if r["nvid"] not in frames:
                 frames[r["nvid"]] = len(cells)

@@ -2056,6 +2056,16 @@ int palette_icon(int nvid) {
     return -1;
 }
 
+// The first frame of VID 944 the objects' icons take: the frames before it are the Track tool's kinds of rail
+// (tools/patch_data.py RAIL_ICON_KINDS); 0 for an atlas made before those (no rail icons in it).
+int palette_first_frame() {
+    load_palette();
+    int first = -1;
+    for (const PaletteObject& o : g_palette)
+        if (o.frame >= 0 && (first < 0 || o.frame < first)) first = o.frame;
+    return (std::max)(0, first);
+}
+
 // The army the palette gives an object (the missions'), -1 when it is not in the palette.
 int palette_army(int nvid) {
     load_palette();
