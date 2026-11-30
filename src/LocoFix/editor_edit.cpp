@@ -1772,11 +1772,12 @@ int bar_entry_at(float x, float y) {
     return -1;
 }
 
-// Over the bar: its base across the view, the strip, or the minimap.
+// Over the bar: its base across the view, the strip, its housing with the markers, or the minimap.
+bool on_upper_row(float x, float y);   // below
 bool on_minimap(float x, float y);
 bool on_bar(float x, float y) {
     const Box b = bar();
-    if (y >= b.t || on_minimap(x, y)) return true;
+    if (y >= b.t || on_upper_row(x, y) || on_minimap(x, y)) return true;
     float cx, cy;
     entry_cell(SLOTS, cx, cy);
     return y >= cy - SLOT / 2 && x >= cx - SLOT / 2 && x < cx - SLOT / 2 + STRIP_WIDTH;
@@ -10993,23 +10994,6 @@ void draw_screen(int nvid, int frame, float x, float y, int step) {
     at<uint32_t>(v, V_FLAGS) = flags;
 }
 
-// A picture of the bar in another army look: a texture picture (the icon atlases 455 and 939, layer 5) is tinted
-// when it is drawn, by the armyGamma of the drawing object's army (GroundVid_Draw; Vid_SetGamma only keeps it),
-// and Graphics_DrawVid's object is army 0 - so army 0's gamma of the VID drawn (the bigger copy at the
-// interface's size) is `script_gamma` (the script's form, Gamma_FromScriptInt) for this one picture and then
-// what it was. A software picture keeps its palettes (nothing changes).
-constexpr size_t V_ARMY_GAMMA = 0x398;
-void draw_screen_tinted(int nvid, int frame, float x, float y, int step, uint32_t script_gamma) {
-    const int s = drawn_scale();
-    uint8_t* v = s > 1 ? interface_vid(nvid, s) : vid_by_number(nvid);
-    if (!v) return;
-    Gamma& own = at<Gamma>(v, V_ARMY_GAMMA);
-    const Gamma kept = own;
-    own = gamma_from_script(script_gamma);
-    draw_screen(nvid, frame, x, y, step);
-    own = kept;
-}
-
 // A text in a font VID, the way Text_Draw writes one: a frame per character (its code), sizeX
 // apart, the first character's middle half a character from x; right-aligned with `right`.
 float draw_text(int font, float x, float y, const char* text, bool right = false, int step = 5) {
@@ -11042,22 +11026,190 @@ void status_line(float x, float y, const char* text, int step = 5) {   // step: 
 
 // The colour an army shows on this map (0 the game's green, 1 red, 2 yellow, 3 black): its own, but with the
 // player's side taken (Mission settings) army 0 in that side's colour and that side's army in the green - as
-// set_army_gammas colours the units, and as the windows' army socket shows it (editor_panel.cpp).
+// set_army_gammas colours the units, and as the windows' army socket shows it (editor_panel.cpp). The bar's
+// markers show it; the icons of the bar stay the bar's green whatever army they place (the maintainer's choice,
+// 2026-11-30: the colour on the markers only).
 int army_colour(int army) {
     const int side = mission_player_side() & 3;
     army &= 3;
     return side && army == 0 ? side : side && army == side ? 0 : army;
 }
-// The bar's icons in each colour: the state bar's normal look of that colour (armyside.lgc's bar_gamma - the
-// game's lit green, and the red, yellow and dark purple the script gives the player's bar on those sides).
-const uint32_t BAR_GAMMA[4] = {0x1FF351, 0xEF4848, 0xE7E750, 0x1E450F};
-// The colour of an entry's icon: an entry that places a side's building, or a palette's entry with an army
-// chosen, shows the colour of the army it places; -1 the bar's own look (the other entries, All objects as in
-// the missions - its objects each go to their own army).
-int entry_colour(const Entry& e) {
-    const int row = army_row_of(e);
-    if (row < 0 || (is_palette(e) && panel_palette_army(row) < 0)) return -1;
-    return army_colour(entry_army(e));
+// ---- the bar's upper row: its housing and the two markers ----
+//
+// The strip of entries 10-19 stands a slot above the base's slots. Its housing is the bar's own: the base's
+// picture (VID 450) drawn again a slot higher - its slots under the strip's entries, its brass round them and
+// its two round sockets above the knobs - cut to the shape of the base's raised part (the knobs' housing and the
+// slots' housing with its rounded cap), so the row ends as the bar's own pieces end, not in a straight cut, and
+// runs into the base's top edge. The cut is the engine's clip of software drawing (g_drawClip*): the picture is
+// drawn in bands of rows, each clipped to the shape's span on those rows (housing_spans); the bigger copies of
+// the picture are the same one enlarged pixel by pixel, so the same spans times the interface's scale.
+// In the sockets, two markers: the army chosen for placing (the All objects palette's army row - the Vehicles
+// palette's while the Vehicles entry is chosen -, which the bar's side buildings follow too; a click steps it as
+// the windows' army socket does) and, of another kind, the player's side of this map (Mission settings'
+// "Player's side"; a click opens Mission settings): the army as the windows' army socket (VID 948: the main
+// menu's flag in that army's colour on this map, the plain flag as in the missions, lit under the mouse) in the
+// big socket, the side as a lamp of its colour in the small one (the maintainer's choice of 2026-11-30).
+
+// The places, from the base's left and top (the interface's screen): the knobs' sockets of the base's picture
+// (Player_ShowStateBar's 498 and 499 at the middle - 274 and - 236, the bottom - 19 and - 24) a slot higher
+constexpr float BASE_KNOB_SMALL_X = 238, BASE_KNOB_BIG_X = 276;
+constexpr float MARK_SMALL_Y = BASE_HEIGHT - 19 - SLOT, MARK_BIG_Y = BASE_HEIGHT - 24 - SLOT;
+constexpr float SMALL_R = 9, BIG_R = 17.5f;
+// each colour's lamp (ARGB): its light, its middle, its dark
+const uint32_t SIDE_LIGHT[4] = {0xffa8f080, 0xffff9080, 0xfffff090, 0xffb0b0b0};
+const uint32_t SIDE_MIDDLE[4] = {0xff30b030, 0xffd83020, 0xffe0c020, 0xff303030};
+const uint32_t SIDE_DARK[4] = {0xff104010, 0xff501008, 0xff504008, 0xff101010};
+
+// The shape of the base's raised part in its picture (VID 450, 1024 x 50; read off the picture): on each row of
+// the copy (0 = its top, a slot above the base's top) the columns from the knobs' housing to the slots' cap.
+// Left: the big knob's shoulder (rows 2-8, from x 263 down to 254), the pipe between the knobs (rows 9-16, from
+// 236-240) and the small knob's ring (from row 17: a circle round (238.5, 32), 15 px); right: the slots' cap,
+// rounded at its top (x 727 to 730). Rows 0-1 of the picture are empty beside the raised part. The copy's rows
+// 41 and 42 go on over the base's empty top rows beside the raised part (x < 265 and 727-730), so the ring and
+// the cap meet the base's flat top with no gap; over the raised part the copy ends at the base's top.
+constexpr int HOUSING_ROWS = 43, RAISED_LEFT = 265, RAISED_RIGHT = 727, CAP_RIGHT = 730;
+int housing_left_at(int y) {
+    if (y <= 8) return static_cast<int>(std::lround(264 - ((std::max)(y, 2) - 1) * 1.4));
+    if (y <= 16) return y == 9 ? 240 : y == 14 ? 238 : y >= 15 ? 237 : 236;
+    return static_cast<int>(std::floor(238.5 - std::sqrt((std::max)(0.0, 225.0 - (y - 32) * (y - 32)))));
+}
+int housing_right_at(int y) { return y <= 1 ? RAISED_RIGHT : y == 2 ? 728 : y <= 4 ? 729 : CAP_RIGHT; }
+struct Span {
+    int top, bottom, left, right;   // rows [top, bottom) and columns [left, right) of the picture
+};
+// The bands to draw: the left end, the middle and the right end, rows of the same span joined.
+const std::vector<Span>& housing_spans() {
+    static std::vector<Span> spans;
+    if (!spans.empty()) return spans;
+    std::vector<Span> parts[3];
+    auto add = [](std::vector<Span>& v, int y, int l, int r) {
+        if (!v.empty() && v.back().bottom == y && v.back().left == l && v.back().right == r) ++v.back().bottom;
+        else v.push_back({y, y + 1, l, r});
+    };
+    for (int y = 0; y < HOUSING_ROWS; ++y) {
+        add(parts[0], y, housing_left_at(y), RAISED_LEFT);
+        if (y < HOUSING_ROWS - 2) add(parts[1], y, RAISED_LEFT, RAISED_RIGHT);   // not over the base's raised part
+        add(parts[2], y, RAISED_RIGHT, housing_right_at(y));
+    }
+    for (const std::vector<Span>& v : parts) spans.insert(spans.end(), v.begin(), v.end());
+    return spans;
+}
+
+// A disc of filled rows (the interface's screen).
+void fill_disc(float cx, float cy, float r, uint32_t argb) {
+    for (float y = -r; y < r; y += 1) {
+        const float half = std::sqrt((std::max)(0.0f, r * r - (y + 0.5f) * (y + 0.5f)));
+        ui_fill(graphics(), nullptr, std::round(cx - half), cy + y, std::round(cx + half), cy + y + 1, argb);
+    }
+}
+
+// The engine's clip of software drawing (int pixels of the view).
+constexpr uintptr_t DRAW_CLIP_LEFT = 0x5d3a64, DRAW_CLIP_TOP = 0x5d3a68, DRAW_CLIP_RIGHT = 0x47f810, DRAW_CLIP_BOTTOM = 0x47f814;
+int& clip(uintptr_t at) { return *reinterpret_cast<int*>(at); }
+
+// The housing, under the strip's entries (in draw_bar's lock): true when drawn (else the depot panel's strip,
+// VID 497, as before - an objects.res without the bar's picture).
+bool draw_upper_housing(const Box& b) {
+    if (!vid_by_number(VID_BAR)) return false;
+    const int s = drawn_scale();
+    const int kept[4] = {clip(DRAW_CLIP_LEFT), clip(DRAW_CLIP_TOP), clip(DRAW_CLIP_RIGHT), clip(DRAW_CLIP_BOTTOM)};
+    const float top = b.t - SLOT;   // the copy's top row
+    for (const Span& p : housing_spans()) {
+        clip(DRAW_CLIP_LEFT) = (std::max)(kept[0], static_cast<int>((b.l + p.left) * s));
+        clip(DRAW_CLIP_RIGHT) = (std::min)(kept[2], static_cast<int>((b.l + p.right) * s));
+        clip(DRAW_CLIP_TOP) = (std::max)(kept[1], static_cast<int>((top + p.top) * s));
+        clip(DRAW_CLIP_BOTTOM) = (std::min)(kept[3], static_cast<int>((top + p.bottom) * s));
+        if (clip(DRAW_CLIP_LEFT) < clip(DRAW_CLIP_RIGHT) && clip(DRAW_CLIP_TOP) < clip(DRAW_CLIP_BOTTOM))
+            draw_screen(VID_BAR, 0, (b.l + b.r) / 2, (b.t + b.b) / 2 - SLOT, 0);
+    }
+    clip(DRAW_CLIP_LEFT) = kept[0];
+    clip(DRAW_CLIP_TOP) = kept[1];
+    clip(DRAW_CLIP_RIGHT) = kept[2];
+    clip(DRAW_CLIP_BOTTOM) = kept[3];
+    return true;
+}
+
+// The army of the marker: the row the chosen entry follows (the Vehicles palette's for its entry, else All
+// objects'); -1 as in the missions.
+int marker_row() { return army_row_of(entry()) == 1 ? 1 : 0; }
+int marker_army() { return panel_palette_army(marker_row()); }
+
+int marker_at(float x, float y);   // below
+void draw_markers(const Box& b) {
+    if (!vid_by_number(VID_BAR)) return;   // no housing, no sockets
+    const float bx = b.l + BASE_KNOB_BIG_X, by = b.t + MARK_BIG_Y;
+    const float lx = b.l + BASE_KNOB_SMALL_X, ly = b.t + MARK_SMALL_Y;
+    const int army = marker_army(), side = mission_player_side() & 3;
+    // the army placed: the windows' army socket (VID 948, editor_panel.cpp): the flag, picture 6 + colour, look 1
+    // (lit, chosen), 2 under the mouse - as in the missions the green flag unlit (look 0)
+    const POINT m = ui_mouse();
+    const bool over = !panel_open() && marker_at(static_cast<float>(m.x), static_cast<float>(m.y)) == 1;
+    if (vid_by_number(948))
+        draw_screen(948, (6 + (army >= 0 ? army_colour(army) : 0)) * 4 + (over ? 2 : army >= 0 ? 1 : 0), bx, by, 4);
+    // the player's side: a lamp of its colour
+    fill_disc(lx, ly, SMALL_R + 1, 0xff080808);
+    fill_disc(lx, ly, SMALL_R, side == 3 ? 0xff8a8a8a : SIDE_DARK[side]);
+    fill_disc(lx, ly, SMALL_R - 1.5f, SIDE_MIDDLE[side]);
+    fill_disc(lx - 2.5f, ly - 2.5f, 2.5f, SIDE_LIGHT[side]);
+}
+
+// The marker under the point (the interface's screen): 1 the army placed, 2 the player's side, 0 none.
+int marker_at(float x, float y) {
+    if (!vid_by_number(VID_BAR)) return 0;
+    const Box b = bar();
+    const float bx = b.l + BASE_KNOB_BIG_X, by = b.t + MARK_BIG_Y, lx = b.l + BASE_KNOB_SMALL_X, ly = b.t + MARK_SMALL_Y;
+    if ((x - bx) * (x - bx) + (y - by) * (y - by) <= BIG_R * BIG_R) return 1;
+    return (x - lx) * (x - lx) + (y - ly) * (y - ly) <= (SMALL_R + 3) * (SMALL_R + 3) ? 2 : 0;
+}
+
+// The upper row's housing (the markers' sockets included), the interface's screen: its shape, row by row.
+bool on_upper_row(float x, float y) {
+    if (!vid_by_number(VID_BAR)) return false;
+    const Box b = bar();
+    const int row = static_cast<int>(std::floor(y - (b.t - SLOT)));
+    if (row < 0 || row >= HOUSING_ROWS) return false;
+    const float px = x - b.l;
+    return px >= housing_left_at(row) && px < housing_right_at(row);
+}
+
+// The status line's words for a marker under the mouse (the hint beside a control later, windows-ux), nullptr none.
+const char* marker_tip(POINT m) {
+    static std::string text;
+    switch (marker_at(static_cast<float>(m.x), static_cast<float>(m.y))) {
+    case 1: {
+        const int army = marker_army();
+        const char* name = army < 0 ? ui_text("PaletteArmyMissions", "AS IN THE MISSIONS") : ui_text(ARMY_CHOICE_KEYS[army & 3], ARMY_CHOICES[army & 3]);
+        text = ui_printf(ui_format("SocketArmy", "Army of what is placed next: %s - a click: the next army"), name);
+        return text.c_str();
+    }
+    case 2: {
+        static const char* const KEYS[] = {"SideGreen", "SideRed", "SideYellow", "SideBlack"};
+        static const char* const WORDS[] = {"green (the game's)", "red (the enemy's colour)", "yellow (the neutrals' colour)",
+                                            "black (the pirates' colour)"};
+        const int side = mission_player_side() & 3;
+        text = ui_printf(ui_format("MarkerSide", "Player's side on this map: %s - a click: Mission settings"), ui_text(KEYS[side], WORDS[side]));
+        return text.c_str();
+    }
+    default: return nullptr;
+    }
+}
+
+// A click on a marker: true when it was one. The army placed steps as the windows' socket does (as in the
+// missions - All objects only -, ours, the enemy's, the neutrals', the pirates'); the side opens Mission settings.
+bool marker_click(POINT m) {
+    switch (marker_at(static_cast<float>(m.x), static_cast<float>(m.y))) {
+    case 1: {
+        const int row = marker_row(), army = panel_palette_army(row);
+        const int next = army >= 3 ? (row == 1 ? 0 : -1) : army + 1;
+        panel_set_palette_army(row, next);
+        patch::log("edit: the army placed %d (the bar's marker)", next);
+        return true;
+    }
+    case 2:
+        editor_mission_settings();
+        return true;
+    default: return false;
+    }
 }
 
 void draw_bar() {
@@ -11074,10 +11226,10 @@ void draw_bar() {
         for (float x = b.r + SIDE_WIDTH / 2, k = 0; x - SIDE_WIDTH / 2 < v.r; x += SIDE_WIDTH, ++k)
             draw_screen(VID_BAR_SIDE, k == 0 ? 2 : 3, x, y, 0);
     }
-    // the strip of the entries past the slots, starting over the first slot
+    // the strip of the entries past the slots, starting over the first slot - in its housing (below)
     float sx, sy;
     entry_cell(SLOTS, sx, sy);
-    draw_screen(VID_STRIP, 0, sx - SLOT / 2 + STRIP_WIDTH / 2, sy, 1);
+    if (!draw_upper_housing(b)) draw_screen(VID_STRIP, 0, sx - SLOT / 2 + STRIP_WIDTH / 2, sy, 1);
     // the keys and the chosen one framed, in the plates' lock (text is a software picture per
     // character: 60 locks a frame without it)
     for (int i = 0; i < ENTRY_COUNT; ++i) {
@@ -11099,10 +11251,7 @@ void draw_bar() {
         if (e.icon < 0) continue;   // an empty slot
         float x, ey;
         entry_cell(i, x, ey);
-        const int colour = entry_colour(e);
-        if (vid_by_number(e.atlas) && colour > 0) {   // the army it places, in that army's colour on this map
-            draw_screen_tinted(e.atlas, e.icon, x, ey, 2, BAR_GAMMA[colour]);
-        } else if (vid_by_number(e.atlas)) {
+        if (vid_by_number(e.atlas)) {
             draw_screen(e.atlas, e.icon, x, ey, 2);
         } else {   // objects.res without the editor's icons: the name
             char label[5];
@@ -11125,6 +11274,7 @@ void draw_bar() {
     frame(g_entry, 3, 0xffffd040);
     const int hover = panel_open() ? -1 : mouse_entry();
     if (hover >= 0 && hover != g_entry) frame(hover, 2, 0xd0f0f0e0);
+    draw_markers(b);
 }
 
 // ---- the minimap ----
@@ -14022,6 +14172,7 @@ void draw_interface() {
     if (hover >= 0 && *shown.key) std::snprintf(tool_text + std::strlen(tool_text), sizeof tool_text - std::strlen(tool_text), " (%s)", shown.key);
     if (const char* tip = panel_tip(um)) std::snprintf(tool_text, sizeof tool_text, "%s", tip);   // the Help or Menu button
     if (const char* tip = music_tip(um)) std::snprintf(tool_text, sizeof tool_text, "%s", tip);   // the music player
+    if (const char* tip = marker_tip(um)) std::snprintf(tool_text, sizeof tool_text, "%s", tip);   // a marker of the bar
     if (const char* tip = context_tip(um)) std::snprintf(tool_text, sizeof tool_text, "%s", tip);   // a row of an object's panel
     if (const char* tip = arrivals_tip(um)) std::snprintf(tool_text, sizeof tool_text, "%s", tip);   // a row of the Arrivals panel
     if (const char* tip = factory_tip(um)) std::snprintf(tool_text, sizeof tool_text, "%s", tip);    // a row of a factory's panel
@@ -14241,7 +14392,7 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
     case WM_LBUTTONDOWN: {
         take_mouse(l);
         if (context_click(ui_mouse())) return true;   // the open context panel
-        if (minimap_click(ui_mouse())) return true;   // the minimap
+        if (marker_click(ui_mouse()) || minimap_click(ui_mouse())) return true;   // the bar's markers, the minimap
         const int i = mouse_entry();
         if (i >= 0) {
             if (ENTRIES[i].tool == Tool::Settings) editor_mission_settings();

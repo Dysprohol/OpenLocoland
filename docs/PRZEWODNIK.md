@@ -233,6 +233,10 @@ Co widać:
   **listwie** nad nim. Wybrane jest w ramce. Nad listwą wybrane narzędzie ma swój **rząd** ustawień:
   rodzaj szyny i rampę dla Torów, tekstury albo podsypkę dla Malowania terenu, listę wagonów dla
   Pojazdów, obiekty tematu dla Wszystkich obiektów.
+  Fabryka, Punkt naprawczy, Fortyfikacja i Kopalnia stawiają armię wybraną w rzędzie armii palety (A albo klik w
+  znacznik z flagą nad gałkami; JAK W MISJACH: każde swoją) - flaga pokazuje tę armię w kolorze, jaki ma na tej mapie.
+  Obok niej lampka pokazuje stronę gracza na mapie (klik: Ustawienia misji). W prawym dolnym rogu
+  jest minimapa gry; klik w nią przesuwa tam widok.
 
   ![Rząd narzędzia Tory nad paskiem](img/track-row-pl.jpg)
 

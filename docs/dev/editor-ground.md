@@ -636,7 +636,7 @@ hand). Across the window's bottom
 an army row (ARMY: AS IN THE MISSIONS - All objects only, its first choice -, OURS, ENEMY, NEUTRAL,
 PIRATES; the Vehicles palette starts on OURS) sets the army of what is placed next, the chosen one
 underlined (`panel_palette_army`) - All objects' row also that of the bar's Factory, Repair point, Fort and Mining
-plant, AS IN THE MISSIONS leaving each its own (editor-ui.md "The bar's tools in the armies' colours"); A in the Place tool steps through the armies the same way, the
+plant, AS IN THE MISSIONS leaving each its own (editor-ui.md "The bar's tools and the army placed"); A in the Place tool steps through the armies the same way, the
 status line names the one placed ("..., army 1 (enemy)"), and a car coupled to a train still takes the
 train's army. Checked in the game in Polish and English: a fort's panel with its army changed to ours and its sockets set to a
 cannon and a missile tower (both turned with it), a mining plant with its cannon, a citadel with

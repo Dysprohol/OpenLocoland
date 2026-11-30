@@ -142,7 +142,9 @@ the minimap's dots (engine.md "The minimap") and the glow of the selected train 
 cursor (engine.md "The state bar": red, gold on the yellow side, grey on the black side; an own object
 under the cursor a lighter shade of the player's colour, change 78; a neutral one the game's pale yellow) - for SHEN-KA-DOO's
 hand-made swap as well. The held level shows the chosen colours at once (`set_army_gammas`, editor-ground.md
-"The armies' colours"); the editor's bar and palette keep the game's icons.
+"The armies' colours"); the editor's palette and bar keep the game's icons; the bar's markers of the army placed and of the
+player's side and the minimap's dots show the colours (editor-ui.md "The bar's tools and the army placed", "The
+bar's upper row and its markers", "The minimap in the editor").
 
 On an editor map army 3 is the pirates, and also the reinforcement's point locomotive at the main line's entry
 (VID 5, army 3, sandbox.lgc's and the template's `AddReinforcement`): on the black side it shows the green the

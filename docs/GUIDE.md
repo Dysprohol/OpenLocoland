@@ -234,6 +234,10 @@ What you see:
   tools in the **strip** above it. The chosen one is framed. Above the strip, the chosen tool has a
   **row** of its own settings: the kind of rail and its ramp for Track, the textures or the gravel bed
   for Paint the ground, the list of cars for Vehicles, the theme's objects for All objects.
+  Factory, Repair point, Fort and Mining plant place the army chosen in the palette's army row (A, or a click on the
+  flag marker above the knobs; AS IN THE MISSIONS: each its own) - the flag shows that army in the colour it has on
+  this map. Beside it a lamp shows the player's side of the map (a click: Mission settings). In the
+  bottom right corner is the game's minimap; a click on it moves the view there.
 
   ![The Track tool's row above the bar](img/track-row-en.jpg)
 

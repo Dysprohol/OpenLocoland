@@ -257,24 +257,45 @@ menu. Giving the socket that page would take either running the menu script over
 (its events off, so the level's own `main` would not run with it) or drawing the page's rows in the editor's own
 panel - which the project does not want (player options live on the game's settings page).
 
-**The bar's tools in the armies' colours** (`editor_edit.cpp` "the bar"; the maintainer's wish of 2026-11-30).
+**The bar's tools and the army placed** (`editor_edit.cpp` "the bar"; the maintainer's wish of 2026-11-30).
 The bar's entries that place a side's building - Factory (5), Repair point (6), Fort (7) and the strip's Mining
 plant - place the army chosen for placing: the All objects palette's army row (its socket, A in the Place tool,
-the bar's marker below); AS IN THE MISSIONS leaves each its own (the fort and the mining plant the enemy's, the
+the bar's flag marker below); AS IN THE MISSIONS leaves each its own (the fort and the mining plant the enemy's, the
 factory and the repair point ours) - until then these four always placed their own and only the palettes' entries
-followed the row. The money crate stays army 3 (what the game makes of a crate) and the posts are no side's. Their
-icons show the army they place in the colour it has on this map (Mission settings' "Player's side": on a red-side
-map ours is red and the enemy the game's green), and so do the All objects entry with an army chosen and the
-Vehicles entry (its palette's row); the status line names the army of such an entry ("Fort: VID 162, direction 0,
-army 1 (enemy)"). The colours are the state bar's normal look of each side (`armyside.lgc`'s `bar_gamma`: the
-game's lit green 0x1FF351, red 0xEF4848, yellow 0xE7E750, the black side's dark purple 0x1E450F), given for the
-one picture: the icon atlases (455, 939 and their bigger copies) are texture pictures, tinted when they are drawn
-by the drawing object's army's `armyGamma` (`GroundVid_Draw`; `Vid_SetGamma` only keeps it), and
-`Graphics_DrawVid`'s object is army 0 - so `draw_screen_tinted` gives army 0's gamma of the VID drawn the colour
-for that draw and puts it back. Checked in the rig (2026-11-30, the sandbox, English and Polish, 1024 x 768 and
-1920 x 1080 at twice): AS IN THE MISSIONS (fort and mining plant red, factory and repair point green), each army
-chosen with the marker, on the game's, the red, the yellow and the black side; a fort placed with OURS chosen
-("placed VID 162 ... army 0", its flag green) and A stepping the army of the next one.
+followed the row. The money crate stays army 3 (what the game makes of a crate) and the posts are no side's. The
+status line names the army of such an entry ("Fort: VID 162, direction 0, army 1 (enemy)"). The icons stay the
+bar's green: the colour of the army placed is shown by the flag marker above the knobs and the player's side by the
+lamp beside it ("The bar's upper row and its markers"; the maintainer's choice of 2026-11-30 - a first build tinted
+the icons of these entries in the army's colour, and he wanted the colour on the markers only). Checked in the rig
+(2026-11-30, the sandbox, English): a fort placed with OURS chosen ("placed VID 162 ... army 0", its flag green) and A
+stepping the army of the next one ("army 1 (enemy)").
+
+**The bar's upper row and its markers** (`editor_edit.cpp` "the bar's upper row"; the maintainer's choice of
+2026-11-30). The strip of entries 10-19 floated over the map with nothing round it; it now stands in the bar's own
+housing: the base's picture (VID 450) drawn again a slot higher, its slots under the strip's entries, its brass round
+them and its two round sockets above the Help and Menu knobs. The copy is cut to the shape of the base's raised part,
+read off the picture (`housing_left_at`, `housing_right_at`): on the left the big knob's shoulder, the pipe between
+the knobs and the small knob's ring, on the right the slots' housing's rounded cap - so the row ends where the bar's
+own pieces end, not in a straight cut through the flat brass and its hoses (as the first mock-up had it). The cut is
+the engine's clip of software drawing (`g_drawClip*`, set for each band and put back): the picture is drawn in
+bands of rows, each clipped to the shape's columns on those rows (`housing_spans`: about thirty, the left end row
+by row, the middle once); the bigger copies of the picture are the same picture enlarged pixel by pixel, so the
+same columns and rows times the interface's scale. The flat brass beside the raised part has its top two rows empty,
+so beside it the copy goes on over them (its rows 41 and 42) and the ring and the cap sit on the base's flat top with
+no gap; over the raised part the copy ends at the base's top, whose light edge stays as the line between the two
+rows. In the sockets, two markers of two kinds: the army chosen for placing - the row the chosen entry follows, the
+Vehicles palette's while the Vehicles entry is chosen, else All objects' - as the windows' army socket (VID 948: the
+main menu's flag in the colour that army has on this map, the plain green flag as in the missions, lit under the
+mouse) in the big socket, a click stepping it as that socket does (AS IN THE MISSIONS (All objects only), OURS,
+ENEMY, NEUTRAL, PIRATES); the player's side of this map as a round lamp of its colour in the small socket, a click
+opening Mission settings. The mouse over one says it in the status line (`SocketArmy`, `MarkerSide`); a hint beside
+them can take the same words. Over the housing (its shape) nothing on the map is placed or picked (`on_bar`). An
+objects.res without the bar's picture keeps the depot panel's strip (VID 497) and no markers. Seen in the rig
+(2026-11-30, the sandbox, Polish): both ends against the first cut at the normal size and at twice, and at three times
+(a 2560 x 1440 window), on the game's colours and on a red-side map; each army stepped with the flag marker at the
+normal size and at twice on the red side (OURS red, ENEMY the game's green, NEUTRAL yellow, PIRATES grey), the icons
+green throughout; the lamp's words in the status line. Not seen: a click on the lamp (it opens the Mission settings
+dialog), under a zoom of the wheel.
 
 **The minimap in the editor** (`editor_edit.cpp` "the minimap", `minimap.cpp` "the held editor's minimap"). The
 held level has no state bar, so it had no minimap; the editor now draws the game's, where and as big as play has it
