@@ -1041,6 +1041,12 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       rising rails to 23), rising water moved to GROUND, so every category has six pages and no title is cut to
       a line. The other packs' pages 8 and 15 lost what is no longer true (the DECORATIONS theme, the fort turned
       only round); their new texts are left to the translators.
+  87. the editor's windows (editor.md "The hint beside a control", editor-ui.md "The frame's sockets", editor-mission.md
+      "The panel's rows"; the maintainer's wishes of 2026-11-30): what a control does - a socket, the palette's
+      magnifier, a window's row, the bar's entry - stands beside it after a short rest as well as in the status line;
+      the door socket (Back to the menu) asks "Back to the menu?" also with nothing to save; and a train's cars in the
+      Arrivals panel and a factory's entry keep + CAR and TEMPLATE... while a car is picked, its < n >, + AFTER and
+      REMOVE in a column of their own.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

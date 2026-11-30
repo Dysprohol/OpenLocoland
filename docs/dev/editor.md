@@ -375,6 +375,29 @@ CURSOR: ON / OFF (`PanelHintsOn` / `Off`, its tip `TipHints`), turns them off an
 tool's hint after a rest, the Decals entry's above the bar, the Paint tool's at the view's right edge
 pulled inside it, the Menu line turning them off - no hint after a rest then.
 
+**The hint beside a control** (`editor_edit.cpp` "the hint beside a control", `editor_panel.cpp` "the hints beside
+the windows' controls"; the maintainer's wish of 2026-11-30: "next to it, as a context hint, not in the corner of the
+screen"). What a control does was said only in the status line at the view's top left; now the same words stand
+beside the control too once the cursor has rested on it 350 ms, in the hint's look (the mouse tips' font) and in front
+of a window (step 25, as the status line drawn over a panel at three times the size): the frame's seven sockets, the
+palette's magnifier, search field, tube, list arrows, groups and army row, the pages' arrows, the help's contents
+(a category: how many pages; a page: its whole title, cut in the row), every row of the Menu panel (the eleven that had
+no tip got one: `TipNew` ... `TipExit`), the Arrivals and factory panels' rows and their trains' cars
+(editor-mission.md "The panel's rows"), an object's panel's rows, the bar's entries (their name, key and keys - the
+hint above the entry instead of under the cursor), its Help and Menu buttons and the music player. `panel_hint` gives
+the window's control - its words (`panel_tip`, the rows' `PanelRows::tip_at` with the band they belong to), its box
+and the sides to try in turn (r, l, b, a: a socket left first, over the frame and the map; the palette's groups left,
+so the icons they show stay in sight; a row of the Arrivals or a factory panel below, a choice of a few words there -
++ CAR, [<] n [>] ... - on the side of the panel it stands at, out of the panel; the bar's entries and buttons above,
+over the rows standing on the bar too; the player below); the hint takes the first side where it fits whole inside
+the view, never over the control, in lines of at most 58 characters - beside a control as wide as the room there,
+down to 24 (`hint_lines`) -, and none when no side has room. On
+an object's panel only right or left of the panel (Direct3D draws the panel over a software text, issue #9 above).
+Moving on the same control keeps it; another control, a button held, a drag or HINTS UNDER THE CURSOR: OFF
+(`EditorHints`) - none. The status line keeps its words as before (at three times the size it is the one drawn over
+the panel), the rows above the bar keep their names over the icons (`draw_row_tip`), and the hint of the tool on the
+map stays by the cursor.
+
 **Music while editing** (`editor_edit.cpp`, "the editor's music"). A held level plays nothing (its script
 does not run, and the way back from a run stops the music, above), so the editor has a small player in the
 top right corner of the view, in the status line's font: the file's name, `|<`, `>` (`||` while it plays)

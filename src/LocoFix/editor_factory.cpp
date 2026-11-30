@@ -991,6 +991,8 @@ const PanelRows& factory_rows() { return g_rows; }
 
 bool factory_click(POINT m) { return g_rows.press(m) || g_rows.click(m); }
 bool factory_release(POINT m) { return g_rows.release(m); }   // as arrivals_release
+// The same for the hint beside the control (editor_panel.cpp panel_hint): the row's words and its band; nullptr none.
+const char* factory_hint(POINT m, float* box) { return g_rows.held() ? nullptr : g_rows.tip_at(m, box); }
 const char* factory_tip(POINT m) {
     if (!g_hold_tip.empty() && g_rows.held()) return g_hold_tip.c_str();
     // the arrow back: only while this panel is the one drawn (factory_tip runs every frame, any panel open)

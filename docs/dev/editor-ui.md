@@ -227,7 +227,7 @@ question whether to save the changes comes first - and with nothing to save a pl
 the same box, `ask_back` in `editor.cpp`, the maintainer's wish of 2026-11-30: the door left at once until then; the
 Menu panel's row and File > Back to the menu ask the same, tests only with `LOCOFIX_TEST_ASK=1`) and **Back to the map** (as the window's BACK TO THE MAP: the
 window closes; the Vehicles palette of a train goes back to the train's panel). The mouse over one names it in the
-status line (`Socket...` keys of `[Editor]`). A socket that does nothing in a window is drawn off; a click on it
+status line (`Socket...` keys of `[Editor]`) and, after a rest, beside it (editor.md "The hint beside a control"). A socket that does nothing in a window is drawn off; a click on it
 does nothing. The game's own pause menu keeps its own buttons as they were.
 The army socket shows and steps the window's army row: in All objects AS IN THE MISSIONS, OURS, ENEMY, NEUTRAL,
 PIRATES and round again (the Vehicles palette from OURS), the same choice as the row - a click on either changes

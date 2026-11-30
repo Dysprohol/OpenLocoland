@@ -113,6 +113,7 @@ bool panel_on_help(POINT mouse);   // the bar's Help and Menu buttons under the 
 bool panel_on_menu(POINT mouse);
 const char* arrivals_tip(POINT mouse);   // editor_arrivals.cpp: the row under the mouse
 const char* factory_tip(POINT mouse);    // editor_factory.cpp
+const char* panel_hint(POINT mouse, float* box, const char** sides);   // editor_panel.cpp: the hint beside a window's control
 bool panel_message(HWND window, UINT m, WPARAM w, POINT mouse);
 bool panel_open();
 int edit_time_step();   // the panels' - + of a time: 10 s, Shift 1 s (below)
@@ -11341,17 +11342,11 @@ void draw_hint() {
     UiDrawing ui;
     const POINT m = ui_mouse();   // in the interface's screen: the hint stands 14 / 22 of it from the cursor, which has the scale too
     const float mx = static_cast<float>(m.x), my = static_cast<float>(m.y);
-    const int entry_under = bar_entry_at(mx, my);
-    // the buttons that are not tools: the music player at the top right, the bar's Help and Menu
-    const char* button = music_hint(m);
-    if (!button && panel_on_help(m)) button = ui_text("HintHelpButton", "the editor's help pages (F1)");
-    if (!button && panel_on_menu(m)) button = ui_text("HintMenuButton", "new, load, save, export, quick test, exit");
-    if (!button && entry_under < 0 && (on_bar(mx, my) || on_options(mx, my))) return;   // the plates, the rows
-    const Entry& hinted = entry_under >= 0 ? ENTRIES[entry_under] : entry();
-    const char* text = button ? button
-                       : nothing_picked(hinted) && (entry_under >= 0 || tool() == Tool::Place)
-                           ? ui_text("HintChoose", "click: choose an object in the palette")
-                           : hint_of(entry_under >= 0 ? ENTRIES[entry_under].tool : tool());
+    // the bar's entries, its Help and Menu buttons and the music player have their hints beside them
+    // (draw_control_hint); the plates and the rows none
+    if (music_hint(m) || panel_on_help(m) || panel_on_menu(m) || on_bar(mx, my) || on_options(mx, my)) return;
+    const char* text = nothing_picked() && tool() == Tool::Place ? ui_text("HintChoose", "click: choose an object in the palette")
+                                                                  : hint_of(tool());
     uint8_t* font = vid_by_number(FONT_TIPS);
     if (!text || !*text || !font) return;
     // An object's panel is drawn by Direct3D, which comes out over the software text of a hint drawn
@@ -11369,7 +11364,7 @@ void draw_hint() {
         y = above ? my - 22 - LINE_HEIGHT : my + 22;   // below right of the arrow, as the game's tips
         if (x + w > v.r - 2) x = (std::max)(v.l + 2, v.r - 2 - w);
         if (x < v.l + 2) x = v.l + 2;
-        if (y + LINE_HEIGHT > v.b - 2 || entry_under >= 0 || (button && my > v.b - 80)) y = my - 22 - LINE_HEIGHT;   // above the bar
+        if (y + LINE_HEIGHT > v.b - 2) y = my - 22 - LINE_HEIGHT;   // above the bar
         if (y + LINE_HEIGHT > rows_top() - 2) y = rows_top() - 2 - LINE_HEIGHT;   // and above the rows standing on it
         return !has_panel || x + w < panel.l || x > panel.r || y + LINE_HEIGHT < panel.t || y > panel.b;
     };
@@ -13717,6 +13712,150 @@ void draw_overlay() {
     }
 }
 
+
+// ---- the hint beside a control ----
+//
+// What a control does is said in the status line at the view's top left; the same words stand beside the control too
+// once the cursor has rested on it HINT_DELAY (the maintainer's wish of 2026-11-30: "next to it, as a context hint,
+// not in the corner of the screen"), in the hint's look - the mouse tips' font - and in front of a window: the frame's
+// seven sockets, the palette's magnifier, search field, tube, list arrows, groups and army row, the pages' arrows, the
+// help's contents, the Menu panel's rows, the Arrivals and factory panels' rows and their trains' cars (editor_panel.cpp
+// panel_hint), an object's panel's rows, the bar's entries (their name, key and keys), its Help and Menu buttons and
+// the music player. The hint takes the first side of the control in its order (right, left, below, above) where it
+// fits whole inside the view - never over the control -, in lines of at most HINT_CHARS characters; on an object's
+// panel only its right or left (the panel is drawn by Direct3D over a software text: the issue #9 above). Moving on
+// the same control keeps it; another control, a button held or the Menu panel's HINTS UNDER THE CURSOR: OFF
+// (EditorHints) - none. The status line keeps its words as well (at three times the size it is the one over the panel).
+constexpr size_t HINT_CHARS = 58, HINT_MIN = 24;   // a line's characters at most; beside a control at least
+constexpr int HINT_STEP = 25;   // in front of a window (its steps 10-13), as the status line drawn over it
+struct ControlHint {
+    Box box{};
+    std::string text;
+    const char* sides = "rlba";
+};
+
+// The control under the mouse with words to say, false none.
+bool control_at(POINT m, ControlHint& h) {
+    const float mx = static_cast<float>(m.x), my = static_cast<float>(m.y);
+    float b[4] = {};
+    if (const char* t = panel_hint(m, b, &h.sides)) {
+        h.box = {b[0], b[1], b[2], b[3]};
+        h.text = t;
+        if (!panel_open()) h.box.t = (std::min)(h.box.t, rows_top());   // the bar's Help and Menu: above the rows on the bar too
+        return true;
+    }
+    if (panel_open()) return false;
+    for (const RowTip& t : g_context_tips)   // an object's panel: beside it, at the row's height
+        if (mx >= t.l && mx < t.r && my >= t.t && my < t.b) {
+            h.box = {t.l, t.t, t.r, t.b};
+            h.text = t.tip;
+            h.sides = "rl";
+            return true;
+        }
+    if (const char* t = music_hint(m)) {   // the player at the top right: under it
+        h.box = g_music_box;
+        for (const MusicHit& hit : g_music_hits)
+            if (mx >= hit.l && mx < hit.r && my >= hit.t && my < hit.b) h.box = {hit.l, hit.t, hit.r, hit.b};
+        h.text = t;
+        h.sides = "blra";
+        return true;
+    }
+    const int i = bar_entry_at(mx, my);
+    if (i < 0) return false;
+    const Entry& e = ENTRIES[i];
+    float cx, cy;
+    entry_cell(i, cx, cy);
+    h.box = {cx - SLOT / 2, (std::min)(cy - SLOT / 2, rows_top()), cx + SLOT / 2, cy + SLOT / 2};   // above the rows on the bar too
+    const char* keys = nothing_picked(e) ? ui_text("HintChoose", "click: choose an object in the palette") : hint_of(e.tool);
+    h.text = std::string(label_of(e)) + (*e.key ? std::string(" (") + e.key + ")" : std::string()) + (keys && *keys ? std::string(": ") + keys : "");
+    h.sides = "arlb";   // above the bar
+    return true;
+}
+
+// The words in lines of at most `chars` characters, broken at spaces (a longer word cut).
+std::vector<std::string> hint_lines(const std::string& text, size_t chars) {
+    std::vector<std::string> lines;
+    std::string line;
+    for (size_t p = 0; p < text.size();) {
+        size_t e = text.find(' ', p);
+        if (e == std::string::npos) e = text.size();
+        std::string word = text.substr(p, e - p);
+        p = e + 1;
+        if (!line.empty() && line.size() + 1 + word.size() > chars) {
+            lines.push_back(line);
+            line.clear();
+        }
+        while (word.size() > chars) {
+            lines.push_back(word.substr(0, chars));
+            word = word.substr(chars);
+        }
+        line += (line.empty() ? "" : " ") + word;
+    }
+    if (!line.empty()) lines.push_back(line);
+    return lines;
+}
+
+void draw_control_hint() {
+    static ControlHint shown;   // the control the cursor rests on, since when
+    static DWORD since = 0;
+    ControlHint h;
+    if (!hints_on() || g_mouse.x < 0 || g_drag.active || g_stroke.active || g_gstroke.active || g_sweep.active ||
+        GetKeyState(VK_LBUTTON) < 0 || GetKeyState(VK_RBUTTON) < 0 || !control_at(ui_mouse(), h)) {
+        shown.text.clear();
+        return;
+    }
+    const DWORD now = GetTickCount();
+    if (h.text != shown.text || h.box.l != shown.box.l || h.box.t != shown.box.t) {   // another control: the rest starts
+        shown = h;
+        since = now;
+        return;
+    }
+    uint8_t* font = vid_by_number(FONT_TIPS);
+    if (now - since < HINT_DELAY || !font) return;
+    UiDrawing ui;
+    const Box v = ui_view();
+    const float cw = at<float>(font, V_SIZE_X), gap = 6;
+    const Box& b = h.box;
+    const float mid_x = (b.l + b.r) / 2, mid_y = (b.t + b.b) / 2;
+    // beside it (right, left) the lines are as wide as the room there, down to HINT_MIN; below or above as wide as
+    // HINT_CHARS (or the view)
+    std::vector<std::string> lines;
+    size_t longest = 0;
+    float w = 0, hh = 0;
+    auto lay = [&](float room) {
+        const float chars = room / cw - 2;
+        if (chars < HINT_MIN) return false;
+        lines = hint_lines(h.text, (std::min)(HINT_CHARS, static_cast<size_t>(chars)));
+        longest = 0;
+        for (const std::string& l : lines) longest = (std::max)(longest, l.size());
+        w = cw * (longest + 2), hh = LINE_HEIGHT * lines.size();
+        return hh <= v.b - v.t - 4;
+    };
+    auto clamp_x = [&](float x) { return (std::max)(v.l + 2, (std::min)(x, v.r - 2 - w)); };
+    auto clamp_y = [&](float y) { return (std::max)(v.t + 2, (std::min)(y, v.b - 2 - hh)); };
+    float x = 0, y = 0;
+    bool placed = false;
+    for (const char* side = h.sides; *side && !placed; ++side) {
+        switch (*side) {
+        case 'r':
+            if (lay(v.r - 2 - b.r - gap)) x = b.r + gap, y = clamp_y(mid_y - hh / 2), placed = x + w <= v.r - 2;
+            break;
+        case 'l':
+            if (lay(b.l - gap - v.l - 2)) x = b.l - gap - w, y = clamp_y(mid_y - hh / 2), placed = x >= v.l + 2;
+            break;
+        case 'b':
+            if (lay(v.r - v.l - 4)) x = clamp_x(mid_x - w / 2), y = b.b + gap, placed = y + hh <= v.b - 2;
+            break;
+        case 'a':
+            if (lay(v.r - v.l - 4)) x = clamp_x(mid_x - w / 2), y = b.t - gap - hh, placed = y >= v.t + 2;
+            break;
+        }
+    }
+    if (!placed) return;   // no side has room: the status line says it
+    for (size_t k = 0; k < lines.size(); ++k)
+        draw_text(FONT_TIPS, x, y + k * LINE_HEIGHT, (" " + lines[k] + std::string(longest - lines[k].size(), ' ') + " ").c_str(), false, HINT_STEP);
+}
+
 // The editor's interface: the bar, the rows, the status lines, the music player, an object's panel, the tips, the
 // hints and the panels - after the map's overlay at the level's own zoom, in the second pass under a zoom.
 void draw_interface() {
@@ -13839,6 +13978,7 @@ void draw_interface() {
         UiDrawing ui;
         panel_draw(um);   // the Help and Menu buttons, an open panel in front of everything
     }
+    draw_control_hint();   // in front of the panel
     // at three times on 2560 x 1440 a panel's device reaches the top of the screen: the first status line, which
     // says what the panel's row under the mouse does, again over it (at the normal size the device is clear of it)
     if (panel_open() && g_ui > 1) status_line(v.l, v.t, status, 25);   // in front of the panel (its steps 10-13)

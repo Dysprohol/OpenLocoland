@@ -238,9 +238,11 @@ Co widać:
 
 - **Wiersz stanu** u góry: narzędzie (albo to pod myszą), liczba kroków do cofnięcia i ponowienia,
   „nie zapisano” i ostatni komunikat - dlaczego czegoś nie da się zrobić, zawsze jest napisane tutaj.
-- **Podpowiedzi**: gdy kursor chwilę stoi, kilka słów obok niego podaje klawisze narzędzia (albo
-  pozycji paska pod nim), np. dla Torów „klik: początek / koniec, Ctrl+kółko: rampa, V: rodzaj”; następny
-  ruch je zabiera. **PODPOWIEDZI POD KURSOREM** na górze panelu Menu je wyłącza i włącza.
+- **Podpowiedzi**: gdy kursor chwilę stoi, kilka słów obok niego podaje klawisze narzędzia, np. dla
+  Torów „klik: początek / koniec, Ctrl+kółko: rampa, V: rodzaj”; następny ruch je zabiera. Nad przyciskiem
+  albo wierszem - pozycje paska, okrągłe przyciski okna, wiersze okien, lupa palety - to, co robi, stoi
+  tuż obok niego (wiersz stanu też to mówi). **PODPOWIEDZI POD KURSOREM** na górze panelu Menu je
+  wyłącza i włącza.
 - **Muzyka** w prawym górnym rogu: nazwa pliku, `|<` poprzedni, `>` gra go podczas edycji (`||`
   zatrzymuje), `>|` następny - żeby przesłuchać muzykę gry i wybrać muzykę mapy w Ustawieniach misji. Na
   początku wyłączona; edytor pamięta, czy grała i który plik. **TEST BEZ ZAPISU** i **ZAGRAJ
@@ -276,8 +278,8 @@ Co widać:
   gdy mapa działa w **TEST BEZ ZAPISU**), **pomoc** do tego okna, **armia**, **powrót do menu** (najpierw
   pyta: czy zapisać zmiany, a gdy nie ma czego zapisać - czy na pewno wrócić) i **powrót do mapy**. Przycisk armii to flaga w kolorze, jaki ta armia ma na tej
   mapie; kliknięcie przechodzi JAK W MISJACH, NASI, WROG, NEUTRALNI, PIRACI - to ten sam wybór co wiersz
-  **ARMIA** okna (w Przyjazdach pociągów **KTO** przyjazdu). Ciemny przycisk nic w tym oknie nie robi; wiersz
-  stanu mówi, co robi ten pod myszą. Okrągłe gniazdo w prawym dolnym rogu ma **lupę** szukania - we
+  **ARMIA** okna (w Przyjazdach pociągów **KTO** przyjazdu). Ciemny przycisk nic w tym oknie nie robi; to,
+  co robi ten pod myszą, pojawia się obok niego. Okrągłe gniazdo w prawym dolnym rogu ma **lupę** szukania - we
   Wszystkich obiektach, Pojazdach i pomocy; w Przyjazdach pociągów, panelu fabryki i menu, które nie
   szukają, jest szara i przygaszona, bez pola pod oknem.
 

@@ -34,12 +34,17 @@ void PanelRows::tip(float l, float t, float r, float b, const std::string& text,
 
 bool PanelRows::fresh() const { return GetTickCount() - drawn_ <= 250; }
 
-const char* PanelRows::tip_at(POINT m) const {
+const char* PanelRows::tip_at(POINT m) const { return tip_at(m, nullptr); }
+
+const char* PanelRows::tip_at(POINT m, float* box) const {
     if (!fresh()) return nullptr;
     for (const Cell& c : cells_)   // the strip of a held choice covers the rows
         if (held() && m.x >= c.l && m.x < c.r && m.y >= c.t && m.y < c.b) return nullptr;
     for (const Tip& t : tips_)
-        if (m.x >= t.l && m.x < t.r && m.y >= t.t && m.y < t.b) return t.text.c_str();
+        if (m.x >= t.l && m.x < t.r && m.y >= t.t && m.y < t.b) {
+            if (box) box[0] = t.l, box[1] = t.t, box[2] = t.r, box[3] = t.b;
+            return t.text.c_str();
+        }
     return nullptr;
 }
 

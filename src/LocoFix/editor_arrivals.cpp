@@ -669,6 +669,8 @@ bool arrivals_click(POINT m) { return g_rows.press(m) || g_rows.click(m); }
 // unit let go on from the strip.
 bool arrivals_release(POINT m) { return g_rows.release(m); }
 // The status line's text for the row under the mouse (or the strip's unit), nullptr none.
+// The same for the hint beside the control (editor_panel.cpp panel_hint): the row's words and its band; nullptr none.
+const char* arrivals_hint(POINT m, float* box) { return g_rows.held() ? nullptr : g_rows.tip_at(m, box); }
 const char* arrivals_tip(POINT m) {
     if (!g_hold_tip.empty() && g_rows.held()) return g_hold_tip.c_str();
     return g_rows.tip_at(m);

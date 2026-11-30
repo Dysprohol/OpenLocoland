@@ -1630,6 +1630,10 @@ void panel_draw_open(POINT m) {
     }
 }
 
+namespace {
+const char* window_tip(POINT m);   // the words of the windows' other controls (the hints beside them, below)
+}
+
 // The name of the button under the mouse for the status line, or nullptr; in the Menu panel, what the
 // two ways of trying the map do (Options > Run the level and File > Play the map).
 bool panel_on_help(POINT m) { return on_circle(m, help_button(), HELP_R); }
@@ -1656,7 +1660,7 @@ const char* panel_tip(POINT m) {
             return ui_text("TipPlay", "Play the saved map: starts the game anew on the saved map (asks to save first) and comes back "
                                       "to the editor");
     }
-    return nullptr;
+    return window_tip(m);
 }
 
 namespace {
@@ -2051,4 +2055,195 @@ bool palette_state(int nvid, int& behave, std::vector<short>& items) {
             return true;
         }
     return false;
+}
+
+// ---- the hints beside the windows' controls ----
+//
+// The status line says what the control under the mouse does (panel_tip, the Arrivals and factory panels' rows); the
+// same words stand beside the control too once the cursor rests on it (editor_edit.cpp draw_control_hint; the
+// maintainer's wish of 2026-11-30: "next to it, as a context hint, not in the corner of the screen"). Here are the
+// words of the windows' controls that had none - the palette's tube, its list's arrows, groups and army row, the
+// pages' arrows, the help's contents, every row of the Menu panel - and where each control is, with the sides of it
+// the hint tries in turn (r right, l left, b below, a above), so it never covers the control.
+
+namespace {
+
+// The status line's words of a window's control that panel_tip has no words of (above), nullptr none.
+const char* window_tip(POINT m) {
+    static std::string text;
+    if ((g_panel == Panel::Arrivals || g_panel == Panel::Factory) && on_previous(m))
+        return ui_text("TipPanelBack", "Back one page (Esc and the right button too)");
+    if (g_panel == Panel::Help || g_panel == Panel::Palette) {
+        if (g_panel == Panel::Help ? on_previous(m) : on_palette_previous(m))
+            return ui_text("TipPagePrevious", "The page before (Left, Page Up, the wheel)");
+        if (g_panel == Panel::Help ? on_next(m) : on_palette_next(m)) return ui_text("TipPageNext", "The next page (Right, Page Down, the wheel)");
+    }
+    if (g_panel == Panel::Palette) {
+        if (list_arrow_at(m))
+            return list_arrow_at(m) < 0 ? ui_text("TipListUp", "Scrolls the groups up (the wheel over the list too)")
+                                        : ui_text("TipListDown", "Scrolls the groups down (the wheel over the list too)");
+        if (on_tube(m)) return ui_text("TipTube", "How far down the list of groups is - a click or a drag scrolls it");
+        if (group_at(m) >= 0) {
+            const int g = group_at(m);
+            text = ui_printf(ui_format("TipGroup", "%s: %d objects - a click shows them"), ui_text(g_groups[g].c_str(), g_groups[g].c_str() + 5),
+                             static_cast<int>(group_objects(g).size()));
+            return text.c_str();
+        }
+        if (army_at(m, army_choices()))
+            return ui_text("TipPaletteArmy", "The army of the object picked next - as in the missions, ours, the enemy's, the neutrals' or the pirates'");
+    }
+    if (g_panel == Panel::Help && g_page < 0) {
+        if (help_group_at(m) >= 0) {
+            const int g = help_group_at(m);
+            text = ui_printf(ui_format("TipHelpGroup", "%s: %d pages - the mouse over it shows them"), group_name(g), static_cast<int>(group_pages(g).size()));
+            return text.c_str();
+        }
+        if (help_page_at(m) >= 0) {
+            const int page = help_page_at(m);
+            text = ui_printf(ui_format("TipHelpPage", "Page %d: %s - a click opens it"), page + 1, page_title(page).c_str());
+            return text.c_str();
+        }
+    }
+    if (on_contents(m)) return ui_text("TipHelpContents", "Back to the contents (Esc, the right button)");
+    if (g_panel == Panel::Menu && row_at(m) >= 0) {
+        switch (COMMANDS[row_at(m)].id) {
+        case ID_NEW: return ui_text("TipNew", "A new map: its size and ground first (asks whether to save the changes)");
+        case ID_LOAD: return ui_text("TipLoad", "Loads a map (Alt+F3; asks whether to save the changes)");
+        case ID_SAVE: return ui_text("TipSave", "Saves the map under a name you choose (Alt+F2; Ctrl+S saves it where it is)");
+        case ID_EXPORT: return ui_text("TipExport", "The map, its script and texts in one .zip file, to pass it on");
+        case ID_IMPORT: return ui_text("TipImport", "A map from a .zip file into this game's maps");
+        case ID_MISSION: return ui_text("TipMission", "The mission's settings: its texts, money, weather, music and rules");
+        case ID_RESIZE: return ui_text("TipMapSize", "The map's size: what lies outside the new size goes (asked first)");
+        case ID_UNDO: return ui_text("TipUndo", "Undoes the last change (Ctrl+Z)");
+        case ID_REDO: return ui_text("TipRedo", "Does the undone change again (Ctrl+Y)");
+        case ID_BACK: return ui_text("TipBack", "Back to the game's main menu (asks first)");
+        case ID_EXIT: return ui_text("TipExit", "Closes the game (Alt+F4; asks whether to save the changes)");
+        default: break;
+        }
+    }
+    return nullptr;
+}
+
+// The box of the control under the mouse whose words panel_tip gives, and the sides the hint tries; false when
+// it is none of those this file draws.
+bool tip_box(POINT m, float* box, const char*& sides) {
+    auto set = [box](float l, float t, float r, float b) {
+        box[0] = l, box[1] = t, box[2] = r, box[3] = b;
+        return true;
+    };
+    auto circle = [&](Place c, float r) { return set(c.x - r, c.y - r, c.x + r, c.y + r); };
+    const Place p = picture(), d = device();
+    float w, h;
+    edit_font_size(FONT_TEXT, w, h);
+    if (socket_at(m) >= 0) {   // the device's left side: the hint left of it, over the frame and the map
+        sides = "lrba";
+        return circle(socket_place(socket_at(m)), SOCKET_R + 5);   // with its brass ring
+    }
+    if (g_panel == Panel::Palette && on_lens(m)) {
+        sides = "rlab";
+        return circle({d.x + LENS_X, d.y + LENS_Y}, LENS_R + 2);
+    }
+    if (g_panel == Panel::Palette && on_field(m)) {
+        sides = "barl";
+        return set(d.x + FIELD_X - FIELD_W / 2, d.y + FIELD_Y - FIELD_H / 2, d.x + FIELD_X + FIELD_W / 2, d.y + FIELD_Y + FIELD_H / 2);
+    }
+    const bool arrow_l = on_previous(m) || (g_panel == Panel::Palette && on_palette_previous(m));
+    if (arrow_l || on_next(m) || (g_panel == Panel::Palette && on_palette_next(m))) {
+        sides = "arl";
+        const float x = p.x + (arrow_l ? PREVIOUS_X : NEXT_X);
+        return set(x - ARROW_W / 2, p.y + BUTTONS_Y - BUTTON_H / 2, x + ARROW_W / 2, p.y + BUTTONS_Y + BUTTON_H / 2);
+    }
+    if (g_panel == Panel::Palette) {
+        sides = "rlba";
+        if (const int a = list_arrow_at(m)) {
+            const float y = a < 0 ? p.y + LIST_Y + LIST_DY / 2 : p.y + LIST_Y + (list_rows() - 0.5f) * LIST_DY;
+            return set(p.x + LIST_ARROW_X - 5, y - LIST_DY / 2, p.x + LIST_ARROW_X + 5, y + LIST_DY / 2);
+        }
+        if (on_tube(m)) {
+            const Box2 t = tube_box();
+            sides = "rlab";
+            return set(t.l - 4, t.t - 4, t.r + 4, t.b + 4);
+        }
+        if (group_at(m) >= 0) {   // left of the list: the icons it shows stay in sight
+            const Place g = group_place(group_at(m));
+            sides = "lrba";
+            return set(g.x - 4, g.y, p.x + LIST_RIGHT, g.y + LIST_DY);
+        }
+        const std::vector<ArmyChoice> armies = army_choices();
+        if (const ArmyChoice* a = army_at(m, armies)) {
+            sides = "abrl";
+            return set(a->x - 3, a->y - 1, a->x + a->w + 3, a->y + h + 1);
+        }
+    }
+    if (on_contents(m) || on_hints(m)) {   // the strip above the title
+        sides = "abrl";
+        const float x = p.x + STRIP_X, y = p.y + STRIP_Y + h / 2;
+        const char* text = on_hints(m) ? hints_text() : ui_text("HelpContents", "CONTENTS");
+        return set(x - 12, y - 10, x + LAMP_TEXT + text_width(FONT_TEXT, text) + 4, y + 10);
+    }
+    if (g_panel == Panel::Help && g_page < 0) {
+        sides = "lrba";
+        if (help_group_at(m) >= 0) {
+            const int count = static_cast<int>(g_help_groups.size());
+            const Place r = contents_row(help_group_at(m), false, count);
+            const float dy = contents_layout(count).dy;
+            return set(r.x - 6, r.y - dy / 2, r.x + GROUP_W, r.y + dy / 2);
+        }
+        const std::vector<int> pages = group_pages(g_help_group);
+        const int count = static_cast<int>(pages.size());
+        for (int i = 0; i < contents_layout(count).shown; ++i)
+            if (pages[i] == help_page_at(m)) {
+                const Place r = contents_row(i, true, count);
+                const float dy = contents_layout(count).dy;
+                sides = "rlba";
+                return set(r.x - 12, r.y - dy / 2, p.x + TEXT_RIGHT, r.y + dy / 2);
+            }
+    }
+    if (g_panel == Panel::Menu && row_at(m) >= 0) {   // the left column's hint on its left, the right one's on its right
+        const int i = row_at(m);
+        const Place r = row_place(i);
+        sides = i < ROWS ? "lrba" : "rlba";
+        return set(r.x - 12, r.y - ROW_DY / 2, i < ROWS ? p.x + menu_right_x() - 10 : p.x + MENU_RIGHT, r.y + ROW_DY / 2);
+    }
+    return false;
+}
+
+}  // namespace
+
+// editor_arrivals.cpp, editor_factory.cpp: the rows' words with the band they belong to
+const char* arrivals_hint(POINT mouse, float* box);
+const char* factory_hint(POINT mouse, float* box);
+
+// editor_edit.cpp's hint beside a control: the words the status line has of the control under the mouse - the bar's
+// Help and Menu buttons, an open window's sockets, rows and buttons -, the control's box (l, t, r, b in the
+// interface's screen) and the sides to try; nullptr none. A control whose box is not known here (words panel_tip got
+// from elsewhere) has the cursor's place for its box.
+const char* panel_hint(POINT m, float* box, const char** sides) {
+    const auto circle = [box](Place c, float r) { box[0] = c.x - r, box[1] = c.y - r, box[2] = c.x + r, box[3] = c.y + r; };
+    *sides = "arlb";   // the bar's two buttons: above them
+    if (on_circle(m, help_button(), HELP_R)) {
+        circle(help_button(), HELP_R);
+        return ui_text("HintHelpButton", "the editor's help pages (F1)");
+    }
+    if (on_circle(m, menu_button(), MENU_R)) {
+        circle(menu_button(), MENU_R);
+        return ui_text("HintMenuButton", "new, load, save, export, quick test, exit");
+    }
+    if (g_panel == Panel::None) return nullptr;
+    if (socket_at(m) < 0 && !on_previous(m)) {
+        if (const char* t = g_panel == Panel::Arrivals ? arrivals_hint(m, box) : g_panel == Panel::Factory ? factory_hint(m, box) : nullptr) {
+            // a row of the Arrivals or a factory's panel, a car's icon: under it; a choice of a row's few words on the
+            // side of the panel it stands at - out of the panel, its neighbours in sight
+            const bool narrow = box[2] - box[0] < 160 && box[3] - box[1] < 20;
+            *sides = !narrow ? "barl" : (box[0] + box[2]) / 2 < picture().x ? "lbar" : "rbal";
+            return t;
+        }
+    }
+    const char* text = panel_tip(m);
+    if (!text) return nullptr;
+    if (!tip_box(m, box, *sides)) {
+        *sides = "rlba";
+        box[0] = m.x - 8.0f, box[1] = m.y - 8.0f, box[2] = m.x + 8.0f, box[3] = m.y + 16.0f;
+    }
+    return text;
 }

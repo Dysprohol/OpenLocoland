@@ -239,9 +239,11 @@ What you see:
 
 - **The status line** at the top: the tool (or the one under the mouse), the undo and redo counts,
   "not saved" and the last message - why something could not be done is always written there.
-- **Hints**: when the cursor rests a moment, a few words beside it give the keys of the tool (or of the
-  bar's entry under it), e.g. for Track "click: start / end, Ctrl+wheel: ramp, V: kind"; the next move
-  takes them away. **HINTS UNDER THE CURSOR** at the top of the Menu panel turns them off and on.
+- **Hints**: when the cursor rests a moment, a few words beside it give the keys of the tool, e.g. for
+  Track "click: start / end, Ctrl+wheel: ramp, V: kind"; the next move takes them away. Over a button or a
+  row - the bar's entries, the round buttons of a window, a window's rows, the palette's magnifier - what it
+  does stands right beside it (the status line says it too). **HINTS UNDER THE CURSOR** at the top of the
+  Menu panel turns them off and on.
 - **Music** in the top right corner: the file's name, `|<` the one before, `>` plays it while you edit
   (`||` stops it), `>|` the next - to listen through the game's music and pick the map's in Mission
   settings. Off at first; the editor remembers whether it played and which file. **QUICK TEST, NO
@@ -278,7 +280,7 @@ What you see:
   **back to the map**. The army button is a flag in
   the colour that army has on this map; a click steps AS IN THE MISSIONS, OURS, ENEMY, NEUTRAL, PIRATES - the
   same choice as the window's **ARMY** row (in Train arrivals the arrival's **WHO**). A dark button does
-  nothing in that window; the status line names the one under the mouse. The round socket at the
+  nothing in that window; the one under the mouse is named beside it. The round socket at the
   bottom right holds the **magnifier** of the search - in All objects, Vehicles and the help; in Train
   arrivals, a factory's panel and the menu, which have no search, it is grey and dim, with no field
   under the window.
