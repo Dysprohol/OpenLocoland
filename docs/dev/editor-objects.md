@@ -238,7 +238,7 @@ flat line laid in one go gives its grid); written with `World_SetGroundZ` and un
 ground - a ramp's climb, a raised line, a dip under a line - leaves the GRID as it was (2026-11-05, the
 user's rule): raising it to the track's level made a ridge in the picture's relief (`relief_for`), its
 bed's edges ragged, while the embankment's look is the bed's - the decal, baked into the picture in
-play, or the Paint tool's GRAVEL BED band, which follows the rail's height and a ramp's climb. (The
+play, or the Track tool's PAINT BED band, which follows the rail's height and a ramp's climb. (The
 authors' l11 does have the GRID 6 above its raised rails too - z 105 and 116, a band of 3 cells over
 ground 101-105 - and 10-15 above its ramps' z; their picture was painted beforehand and is never made
 from the GRID, so it shows no ridge.) Checked on POLIGON (flat, GRID 70): two ramps up, four rails at

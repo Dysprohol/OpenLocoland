@@ -129,7 +129,10 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
   a car of the Vehicles palette has the state bar's icon of `vid\455icon.vid` instead (its turret's
   weapon's `iconFrame`, else its own), but the explosive tank (56) - the oil tank's sprite - has the
   passenger car's icon 31 (its weapon 32; the state bar in play shows that too), so it gets its own
-  sprite (`STATE_BAR_ICON_NOT_ITS_OWN`; the two had looked like one car twice).
+  sprite (`STATE_BAR_ICON_NOT_ITS_OWN`; the two had looked like one car twice). Before the objects' icons, frames
+  0-10 are the Track tool's six kinds of rail and the Water tool's five kinds (`RAIL_ICON_KINDS`, `WATER_ICON_KINDS`),
+  and an effect that draws nothing has a picture of what it makes (`effect_cell`; editor-ground.md "The palette's
+  groups and search").
   `build.py` leaves `game/editor/` out of the plain copy.
 - `vid\946search.vid` and `vid\947lens.vid`, the palette's search field and magnifier (editor-ground.md
   "The palette's window"): `patch_data.make_editor_search` makes the field from the state bar's money plate
@@ -1056,6 +1059,18 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       down and remove and a page of the music folder's files. Every change is a step of Undo; a wrong value is
       refused with the dialog's old message on its page; typing finds a setting by its words. What a save writes
       is unchanged.
+  89. the editor's pictures of choices (editor-ground.md "The rows of the ground's tools", "Rail kinds and ramps",
+      "The gravel bed in the Track tool", "The palette's groups and search"; the maintainer's questions of 2026-11-30):
+      the Track tool's row is two choices, RAIL whole or destroyed and UNDER IT nothing, a gravel bed, the swamp's
+      wooden supports or the ice trestles (B switches the bed), each a picture made when the game is assembled, as the
+      palette's are - a piece of the straight rail fitted into its cell, the destroyed kinds broken in the middle -,
+      where the rail's sprite stood off its frame and ran past it; the ice rails (613, the destroyed 614), which the
+      game has and no mission uses, are the trestles' choice; the Water tool's kinds, the Region tool's sheets and Mission settings' rising
+      liquid show a picture of their tile; the effects that draw nothing on a held level (smoke, sparks, bubbles,
+      fire, fireworks, the tornado, the polar bears...) have a picture of what they make in the palette instead of
+      the generator's mark (the VID stays in a corner); and the gravel bed is painted from the Track tool's PAINT BED
+      mode (the Paint tool's GRAVEL BED until then; a bed picked in the palette opens it), Paint painting textures
+      only.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

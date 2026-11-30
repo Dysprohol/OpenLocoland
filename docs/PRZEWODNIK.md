@@ -231,7 +231,7 @@ Co widać:
   300 px poza krawędź, więcej przy większym **INTERFEJSIE EDYTORA**: tory biegną tam dalej).
 - **Pasek** na dole w wyglądzie paska stanu gry: narzędzia 1 - 0 w jego gniazdach, kolejne na
   **listwie** nad nim. Wybrane jest w ramce. Nad listwą wybrane narzędzie ma swój **rząd** ustawień:
-  rodzaj szyny i rampę dla Torów, tekstury albo podsypkę dla Malowania terenu, listę wagonów dla
+  rodzaj szyny i rampę albo podsypkę dla Torów, tekstury dla Malowania terenu, listę wagonów dla
   Pojazdów, obiekty tematu dla Wszystkich obiektów.
   Fabryka, Punkt naprawczy, Fortyfikacja i Kopalnia stawiają armię wybraną w rzędzie armii palety (A albo klik w
   znacznik z flagą nad gałkami; JAK W MISJACH: każde swoją) - flaga pokazuje tę armię w kolorze, jaki ma na tej mapie,
@@ -482,26 +482,28 @@ Główną linię połóż tak, jak robią to misje: **zza zachodniej krawędzi**
 mapę, żeby pociągi przyjeżdżały i odjeżdżały poza widokiem. Potem bocznica na fabrykę: odgałęzienie
 od linii przez Y, prosty odcinek kończący się **ślepym końcem**.
 
-Rząd nad paskiem wybiera rodzaj następnych szyn - zwykłe, bagienne (na nasypie), zniszczone albo
-zniszczone bagienne, każdy pokazany swoją szyną - i czy szyny idą w górę, płasko albo w dół; `V`
-też przełącza rodzaje. `PgUp` / `PgDn` albo Ctrl+kółko sprawiają, że każda kładziona szyna wznosi się albo opada o stopień po poprzedniej, dopóki tego nie zmienisz (rampy na
+Rząd nad paskiem zaczyna się od dwóch trybów narzędzia Tory, **KLADZ TORY** i **MALUJ PODSYPKE** (niżej). Rząd
+KLADZ TORY wybiera następne szyny w dwóch wyborach, każdy pokazany obrazkiem: **SZYNA** cała albo zniszczona i **POD
+NIMI** nic, podsypka (łąka, lód, wulkan, pustynia), drewniane podpory bagna albo lodowe kozły - cała na podporach to
+szyna bagienna, zniszczona na podsypce to zniszczona zwykła; i czy szyny idą w górę, płasko albo w dół; `V`
+przełącza wszystkie, a wiersz stanu nazywa wynik. `PgUp` / `PgDn` albo Ctrl+kółko sprawiają, że każda kładziona szyna wznosi się albo opada o stopień po poprzedniej, dopóki tego nie zmienisz (rampy na
 wyższy teren: każda rampa to 11 poziomów; wiersz stanu pokazuje poziom). Szyny na ziemi mają teren
 tuż nad sobą (wzgórze na ich drodze zostaje ścięte do nich); rampa albo podniesiona linia zostawia teren
 pod sobą taki, jaki był, i stoi na podsypce, która wygląda jak nasyp - chyba że w rzędzie **TEREN POD
 WZNOSZACYMI SZYNAMI** (albo `G`) jest **LAGODNIE** lub **OSTRO**: wtedy teren pod wznoszącymi się szynami
 jest podnoszony, z szerokim albo krótkim stokiem (jedno cofnięcie razem z szyną). Linię na wzgórze najpierw wprowadź po rampach, potem podnieś teren
-wokół jej końca i wyrównaj go, zaczynając na torze. `B` wybiera podsypkę pod nowe szyny. Kliknięcie
+wokół jej końca i wyrównaj go, zaczynając na torze. `B` włącza i wyłącza podsypkę pod nowymi szynami (rodzaj zostaje). Kliknięcie
 kółkiem, Del albo narzędzie Usun usuwa szynę; Shift+klik narzędziem Usun usuwa cały odcinek.
 
 **Podsypka.** Podsypka to obiekt gry pod każdą szyną, jak w większości misji. Nowe tory dostają
-podsypkę wybraną w rzędzie narzędzia Tory, **PODSYPKA** (łąka, lód, wulkan, pustynia albo brak; `B`
-przełącza). Żeby podmienić podsypkę pod gotowym torem - zwykłą na wulkaniczną - **Malowanie terenu**
-→ **TRYB: PODSYPKA** → **KLADZIE: OBIEKTY**: wybierz obrazek podsypki w rzędzie i przeciągnij wzdłuż
+podsypkę wybraną w rzędzie narzędzia Tory, **POD NIMI** (łąka, lód, wulkan, pustynia albo brak; `B`
+ją włącza i wyłącza). Żeby podmienić podsypkę pod gotowym torem - zwykłą na wulkaniczną - **Tory**
+→ **TRYB: MALUJ PODSYPKE** → **KLADZIE: OBIEKTY**: wybierz obrazek podsypki w rzędzie i przeciągnij wzdłuż
 szyn - kropki pokazują, które szyny pędzel sięga - a dostają tę podsypkę zamiast dotychczasowej;
 prawy przycisk albo Shift zabiera ich podsypkę (także luźną, zostawioną przez starszą wersję
 edytora), **POD CALA MAPA** podmienia pod każdą szyną naraz. Nic nie zostaje luzem na ziemi, obraz
-terenu nie jest ruszany. (Cztery podsypki tematu **Kolej** robią tę samą podmianę pędzlem
-dekoracji.)
+terenu nie jest ruszany. (Podsypka wybrana w palecie - temat **Kolej** - albo na listwie dekoracji otwiera
+MALUJ PODSYPKE z tą podsypką. Malowanie terenu maluje już tylko tekstury.)
 
 **KLADZIE: PAS** to co innego: wmalowuje pas żwiru w obraz terenu pod szynami, po których przejdzie
 pędzel, tak jak zrobiły to trzy misje zamiast kłaść obiekty: **RODZAJ**, **SZEROKOSC** (28 px, jak w
@@ -957,7 +959,7 @@ gry (`l01`-`l20`, `sandbox`, `template`, `script`, `outro`).
 |---|---|---|
 | 1 | Zaznacz | zaznaczanie, przeciąganie, obrót, armia, panel |
 | 2 | Usun | kliknięcie usuwa; przeciągnięcie z wciśniętym przyciskiem usuwa wszystko po drodze (jeden krok cofania); Shift+klik na szynie: jej odcinek |
-| 3 | Tory | kładzie szyny (V rodzaj, PgUp/PgDn albo Ctrl+kółko rampa, B podsypka) |
+| 3 | Tory | kładzie szyny (V rodzaj, PgUp/PgDn albo Ctrl+kółko rampa, B podsypka); MALUJ PODSYPKE maluje podsypkę wzdłuż nich |
 | 4 | Linia jednokierunkowa | linia na torze w jedną stronę |
 | 5 | Fabryka | na ślepym końcu, z linią wyjazdu |
 | 6 | Punkt naprawczy | na prostym odcinku, z linią |

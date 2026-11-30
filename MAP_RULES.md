@@ -45,7 +45,7 @@ the editor of the game (DEVELOPERS.md "Editor mode", `editor_edit.cpp`) applies 
   18 below it. **[editor]** new track gets one (B picks which), deleted with its rail. Other maps
   have the band painted into their picture instead, without decals: l10 (desert, ~28 px across),
   l16 (ice, ~20 px), l14 (volcanic); l13 has none. In play a decal bed shows as a band ~28 px
-  across. **[editor]** The Paint tool's GRAVEL BED mode paints that band (28 px by default, the
+  across. **[editor]** The Track tool's PAINT BED mode (the Paint tool's GRAVEL BED until 2026-11-30) paints that band (28 px by default, the
   colours of the decal's top) into a picture of the map's own under the rails the brush goes over,
   centred on the rail seen (the sprite's sleepers are 7 px above its place) and taking their decal
   beds away, or lays the decals on a campaign terrain; UNDER THE WHOLE TRACK does every rail.
@@ -182,6 +182,12 @@ the editor of the game (DEVELOPERS.md "Editor mode", `editor_edit.cpp`) applies 
   `Rail_RepairAt` turns the destroyed rails around the point back into whole ones - so they are
   obstacles the trains, and the repair car at full speed, mend. **[editor]** V: destroyed rails;
   deleting one clears `broken` on the points the other rails keep.
+- **Ice rails** VID 613 (`дорога железная лед`) and its destroyed 614: no map of the game has them.
+  RAIL class, 37 frames, the death VIDs of each other as 610 / 611, but altitude 18 - the rails on light
+  trestles, their points 18 above the rail object (8 higher than a plain rail's at the same z), so a line
+  of them lies 8 lower to meet plain rails; the destroyed one is `broken` as 611. Their bed by name is
+  615 (`... лед насыпь`, also altitude 18), which l18 lays under plain rails. **[editor]** V: ice and
+  destroyed ice rails, laid at the line's height (the object 8 lower), beds as under plain rails.
 
 ## 4. Main line and its ends
 

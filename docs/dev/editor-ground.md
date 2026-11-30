@@ -796,7 +796,23 @@ the grid is off sets the grid to its 50 px, so Ctrl+G lays a wall of them side b
 at random (the five came up) and PgUp lifts the next one: five Shift+PgUp, 80, put one on another's top.
 The palette's icon of an object that draws nothing on a held level (the generators, the regions) was an empty cell; it is now what the editor shows of it there, enlarged - a
 generator's cyan mark, a region's dashed frame - with its VID under it in the lit menu font
-(`make_editor_palette`, `no_picture_cell`). The swamp set stays ten pieces (no named sets for now).
+(`make_editor_palette`, `no_picture_cell`). Since 2026-11-30 an effect among them has a picture of what it makes
+instead (`effect_cell`, the maintainer's wish: "surely everything possible can be photographed on a black
+background"), made from the player's own pictures when the game is assembled, as every icon is - nothing of the
+game goes into the repository: the particle the generator puts out (the child of its STAND or DEATH animation in
+`objects.res`, followed while that draws nothing too: lava eruptions 441 -> 442, lava smoke 305 -> 303, the
+volcano's eruption 532 -> 358, bubbles 206 / 414 -> 207, ripples and water circles 337 / 504 -> 339, chimney
+smoke 291 -> 360, the tornado 421 -> its parts 420 stacked wider upwards, fire 446 -> the flame 730, fumes 392 and
+small acid smoke 561 -> 391, rockfall dust 402 -> 302, meteor rings 432 -> 433, vapour 522 -> 523, fireworks 3
+554 -> 582, acid smoke 560 -> 393) at its liveliest frame - the most light; a texture's colour times its alpha
+added onto the cell, as the engine adds it to the scene, a dark smoke brought up to the light of a light one -;
+`EFFECT_SOURCES` names what the data does not (a script's: the polar bears 505 -> 511 risen highest, `F505_0`;
+the fireflies 506 -> 507, `F506_14`; the fireworks 550 / 552 -> their sparks' link VIDs 580 / 581, the sparks
+themselves being empty.vid, scattered in two rings; the spark column 520 and the spark shower 101 -> 366, a
+column and a fountain of sparks), and the lights 311, 365 and 555 (colour VIDs: the engine lights the ground round
+them) are a soft round light of their colour. The VID stays in the cell's corner in small digits of our own in the
+mark's cyan. The water noise 510 (a sound), the detonator 87 and the railway killer 99 (nothing to see on purpose)
+and the regions keep the mark. The swamp set stays ten pieces (no named sets for now).
 
 **The pipeline's line** (`editor_edit.cpp`, the section of that name). The pipeline 627, a decal of
 DECORATIONS, is the rails' 37 shapes at a smaller size (frames 0-3 the straight pieces, 4-11 the curves,
@@ -932,13 +948,24 @@ leaving it whole; the
 icons of a page, the chosen one framed, the one under the mouse named right above it and in the status
 line (`StatusStripHover`); a click picks it as the palette would, [ and ] step through it (for the
 vehicles across the groups), < and > turn the pages. While the
-Track tool is chosen, its row holds RAIL: the four kinds (`RAIL_KINDS`, each drawn as its own straight
-rail across, the chosen one framed; a click picks it as V does) and RAILS GO: UP / FLAT / DOWN (the
-ramp of Ctrl+wheel and PgUp / PgDn). While the Ground height, the Paint or the Water tool is chosen, a row of buttons stands above the bar's strip (Water: KIND - the five of `WATER_KINDS`, W cycles them - and SIZE, since 2026-11-06; before, the kind was W's alone): the depot
+Track tool is chosen, its row starts with MODE: LAY TRACK / PAINT BED (`g_track_bed`; PAINT BED: "The gravel
+bed in the Track tool" below, since 2026-11-30); LAY TRACK holds RAIL: WHOLE / DESTROYED and UNDER IT: NONE, the
+four gravel beds, the swamp's wooden supports, the ice trestles (the maintainer's design of 2026-11-30: "track should
+finally be just track" - bridges have a tool of their own; "Rail kinds and ramps" below), each a picture, the chosen
+one framed as the strip's icons are, then RAILS GO: UP / FLAT / DOWN (the ramp of Ctrl+wheel and PgUp / PgDn), SNAP
+and GROUND UNDER RISING RAILS. The kinds' icons are made when the game is assembled, as the palette's are: frames 0-5 of VID 944
+(`patch_data.RAIL_ICON_KINDS`, the order of `RAIL_KINDS`) - the middle 54 px of the kind's straight across
+(frame 1 of its 37; a swamp rail on its wooden supports 602, 28 px under it, as it is laid - `RAIL_SUPPORTS`),
+centred on the middle of the intact kind's rails so a destroyed kind shows its break in the same place, fitted (BOX) into the atlas cell's inside: a straight piece of track running out of the cell at both
+sides, the destroyed ones broken in the middle; its bigger copies come with VID 944's (1x, 2x, 3x). Until
+2026-11-30 a kind was its rail sprite drawn by its anchor at the cell's middle: the rails 6 px above the frame's
+middle, 76 px long in a 71 px cell (past the frame at both sides), the destroyed kinds' frame for that direction
+a short broken curve, and at twice or three times the sprite stayed at its own size in a frame twice as big (a
+rail VID has no bigger copy). While the Ground height, the Paint or the Water tool is chosen, a row of buttons stands above the bar's strip (Water: KIND - the five of `WATER_KINDS`, W cycles them, each a picture of its tile before its name, frames 6-10 of VID 944, `patch_data.WATER_ICON_KINDS`: the middle 80 px of the tile's first frame filling the cell, the chosen one framed and underlined; the Region tool's MAKES: the same pictures before the sheets' names, since 2026-11-30 - and SIZE, since 2026-11-06; before, the kind was W's alone): the depot
 a dark plate the map shows through, with a thin brass edge (the maintainer's choice of 2026-11-30, voted for on the project's Discord among the windows' green glass, the bar's brass and this; it took the place of the depot panel's strip, VID 497, and is behind an object's panel too), as long as the row, centred on the view, the menu font (VID 2; VID 7 lit
 for what is set and what is under the mouse, the set choice underlined). Ground height: the modes
 RAISE/LOWER, FLATTEN, SMOOTH, RAMP, ROUGH, SIZE - n +, STRENGTH - n +, EDGE SOFT / HARD; Paint: a
-MODE: TEXTURE / GRAVEL BED, then a swatch of each texture (its mean colour, the chosen one framed, its
+swatch of each texture (until 2026-11-30 after a MODE: TEXTURE / GRAVEL BED, the bed now the Track tool's) (its mean colour, the chosen one framed, its
 name right above it under the mouse as the strip's icons have theirs - since 2026-11-20; the player's
 own after them behind OWN:, see "Paint the ground"; `texture_groups` cuts them into groups no wider than
 the view, as even as they can be, so no row runs off it: the 24 of the game are 480 px (25 and 500 px
@@ -946,8 +973,7 @@ until 2026-11-20, when the checks below were made, 23 and 460 px until the meado
 640 x 480 or at three times on 2560 x 1440, and up to 32 own pictures may take two; the row's other
 groups go onto the rows above when they do not fit beside them - at 1024 x 768 MODE, the textures, OWN: with
 two pictures and LEFT OUT: share a row, SIZE, STRENGTH and EDGE above; at 1920 x 1080 all of it is one
-row; at twice there MODE, the textures and OWN: are one)
-or KIND and WIDTH (GRAVEL BED, below; and UNDER THE WHOLE TRACK), SIZE, STRENGTH (a fifth to all of the texture a pass: `ground_paint`'s
+row; at twice there MODE, the textures and OWN: are one), SIZE, STRENGTH (a fifth to all of the texture a pass: `ground_paint`'s
 strength), EDGE (`weight` full to the edge). A group that does not fit
 beside the others goes into a row above (the window's or the screen's width). A click on a button
 sets it; nothing under the rows is painted, raised or picked (`on_options`, as `on_bar`). The right
@@ -964,8 +990,19 @@ level 70 up to it (106), rough ground, the level taken with Alt+click and Flatte
 going to it, undo; sand chosen in the row and painted, the right button putting the original back,
 Alt+click on the sand ("texture: Sand (taken from the picture)") and on the original picture.
 
-**The gravel bed in the Paint tool** (`editor_edit.cpp` "the gravel bed in the Paint tool",
-`editor_ground.cpp` "the gravel bed's band"). How the authors bedded their track: l02/l09/l15, l11,
+**The gravel bed in the Track tool** (`editor_edit.cpp` "the gravel bed in the Track tool",
+`editor_ground.cpp` "the gravel bed's band"). Since 2026-11-30 (the maintainer's decision) the bed is painted from
+the Track tool's MODE: PAINT BED (`bed_painting`, `bed_groups`): the rows, the brush, the strokes and their
+history steps of the Paint tool's GRAVEL BED mode, moved as they were (`start_ground_stroke`, `ground_step`, the
+right button, Alt+click, [ ], Ctrl+wheel and + - for the brush), and the Paint tool paints textures only; what
+follows says "the Paint tool's GRAVEL BED" for what is now PAINT BED. A bed picked in the palette (the RAILWAY
+group) or clicked in the Decals strip opens PAINT BED with LAYS: OBJECTS and that kind (`bed_picked`,
+`enter_bed_painting`; the All objects entry keeps no bed picked), and [ ] in the strip step past the beds;
+Alt+click in Paint on a painted band (the pipette) does the same with the band's kind. Before, a bed picked
+there was a brush of the Decals tool of its own (`start_bed_brush`, the same swap within the Decals brush's
+circle). The beds go under the plain and the ice rails and their destroyed (`plain_rail`); under an ice rail,
+whose points stand 18 over it, the bed lies as deep under the line as under a plain rail (`bed_depth`,
+`bed_rail`, `map_tool.BED_RAILS`). How the authors bedded their track: l02/l09/l15, l11,
 l12 and l18 put a decal under every rail and have nothing under the track in the picture; l10
 (desert), l16 (ice) and l14 (volcanic) painted the band into the picture and have no decals (l10's
 ~28 px across, l16's ~20, centred on the rails seen); l13 has neither. In play l02's decal beds show
@@ -1141,8 +1178,35 @@ mortar, army set to the enemy), the big stone on the rails, a neutral locomotive
 patrol; saved and loaded; played: the player's train driven with the mouse to the enemy, the enemy
 train and fort fighting it, the neutral train going to and fro.
 
-**Rail kinds and ramps** (the Track tool). V switches the kind of the next rails: plain (610),
-swamp (600), destroyed (611) and destroyed swamp (601). A swamp rail is laid as the missions have it
+**Rail kinds and ramps** (the Track tool). The row's two choices make the kind of the next rails
+(`set_rail`, `set_under`, `under_rail`): RAIL whole or destroyed, UNDER IT nothing or a gravel bed (`g_bed`: the
+kind of `g_bed_kind`, 0 off; B switches it on and off, the kind kept - before, B cycled the four kinds and none),
+the swamp's wooden supports or the ice trestles. Whole + nothing or a bed is the plain rail (610), destroyed +
+nothing or a bed the destroyed one (611), whole / destroyed + the supports the swamp rail (600 / 601: the rails
+alone, no sleepers - the supports are the TERRAIN object 602, a deck of planks on posts, which the Track tool lays
+28 under each swamp rail, as l06-l08 have it; the two are two objects, not one picture), whole / destroyed + the
+trestles the ice rail (613 / 614: the light trestles are drawn in the rail's own picture, so no bed goes under it).
+Ice is an UNDER IT choice, not a third RAIL: what tells the ice rails from the plain ones is what they stand on, as
+the swamp's - the rails themselves are whole or destroyed alike. The bed applies to whole and destroyed rails the
+same. V still steps through the six results (`RAIL_KINDS`: plain, swamp, destroyed, destroyed swamp, ice,
+destroyed ice), and the row's pictures, V and B name the result in the status line ("track: destroyed swamp rails
+(VID 601), under them: the swamp's wooden supports (602)"). The kinds: plain (610),
+swamp (600), destroyed (611), destroyed swamp (601), ice (613) and destroyed ice (614) - the ice ones since
+2026-11-30: `дорога железная лед` and its `... дохлая`, RAIL class, 37 frames, sizes and hp as 610 / 611, the
+death VID of each the other's as 610 / 611 (`objects.res`), but altitude 18 - the rails stand on light trestles
+whose legs reach under the line, so the rail object lies 8 lower than a plain rail of the same line and its
+points come to the same height (`rail_altitude` reads the VID's altitude; `map_tool.RAIL_ALTITUDE_OF`,
+`RAIL_KINDS`). No map of the game has them (every edition's 20 missions, the outro, the menu: none). The engine
+has nothing of its own for any kind (`Rail_Action` puts the points at the altitude, marks them broken when the
+death child's VID is lower than the rail's, `Rail_RepairAt` turns such a rail back into that VID), so the ice
+rails join plain rails of the line, trains run on them, and the destroyed one slows a train and is mended as 611
+is. Checked in play (2026-11-30, POLIGON's drive test on four copies, the train's place every 0.5 s): the main line's
+straights at x 35, 106 and 177 plain, ice, ice with the middle one destroyed ice, plain with the middle one 611 - the
+plain and the ice line drove the same (x 144 at 7 s, the workshop's point at 13 s, all four points reached), the
+destroyed ice and the destroyed plain the same as each other (from x 65 at 5 s a crawl of 7-8 px a 0.5 s to x 140 at
+10 s, 3 s later at every point after), also in Run the level; in the editor ice rails laid in a run stand 8 lower
+(z 58 where plain rails of the same level stand at 66) with their points at the same 76, saved, loaded, `check-track`
+clean. A swamp rail is laid as the missions have it
 (l06-l08): 28 px over the swamp's ground (the line's level is the ground + 29) on its embankment, VID
 602 (TERRAIN, 37 frames like the rail, in the rail's place and direction, 28 below it), the ground
 left as it is; its points stand 7 above it (the VID's altitude) where a plain rail's stand 10 - the

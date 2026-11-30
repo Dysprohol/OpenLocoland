@@ -347,7 +347,7 @@ one started again on the page, then POLIGON and mission 1), and the same map pla
 
 **Hints under the cursor** (`editor_edit.cpp`, "the hint under the cursor"). The status line explains
 the tool; a hint is a few words beside the cursor - the keys of the tool on the map, or of the bar's
-entry under the cursor (`hint_of`: `HintSelect` ... `HintRegion`, the Paint tool's gravel bed mode
+entry under the cursor (`hint_of`: `HintSelect` ... `HintRegion`, the Track tool's PAINT BED mode
 `HintBed`) - in the mouse tips' font, 14 px right of and 22 below the cursor (above it over the bar,
 kept inside the view), shown when the cursor has rested 350 ms (700 until 2026-11-06, which a tester
 found too long) and gone with its next move - any move starts the rest anew, so none shows while the

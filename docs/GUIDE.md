@@ -232,7 +232,7 @@ What you see:
   the edge, more with a bigger **EDITOR INTERFACE**: the track goes on out there).
 - **The bar** at the bottom in the look of the game's state bar: tools 1 - 0 in its slots, more
   tools in the **strip** above it. The chosen one is framed. Above the strip, the chosen tool has a
-  **row** of its own settings: the kind of rail and its ramp for Track, the textures or the gravel bed
+  **row** of its own settings: the kind of rail and its ramp, or the gravel bed, for Track, the textures
   for Paint the ground, the list of cars for Vehicles, the theme's objects for All objects.
   Factory, Repair point, Fort and Mining plant place the army chosen in the palette's army row (A, or a click on the
   flag marker above the knobs; AS IN THE MISSIONS: each its own) - the flag shows that army in the colour it has on
@@ -486,25 +486,28 @@ Lay the main line the way the missions do: from **past the west edge** (scroll o
 along the map, so the trains come and go out of sight. Then a spur for the factory: a branch off
 the line through a Y, a straight piece ending in a **dead end**.
 
-The row above the bar picks the kind of the next rails - plain, swamp (on its embankment), destroyed or
-destroyed swamp, each shown as its rail - and whether the rails go up, flat or down; `V` cycles the kinds too. `PgUp` / `PgDn` or Ctrl+wheel make every rail laid climb or descend a step after the one before, until you change it (ramps onto higher
+The row above the bar starts with the Track tool's two modes, **LAY TRACK** and **PAINT BED** (below). LAY TRACK's
+row picks the next rails in two choices, each shown as a picture: **RAIL** whole or destroyed, and **UNDER IT**
+nothing, a gravel bed (meadow, ice, volcanic, desert), the swamp's wooden supports or the ice trestles - so whole on
+the supports is the swamp rail, destroyed on a bed the destroyed plain rail; and whether the rails go up, flat or down; `V` steps through all of them, and the status line names the result. `PgUp` / `PgDn` or Ctrl+wheel make every rail laid climb or descend a step after the one before, until you change it (ramps onto higher
 ground: each ramp 11 levels; the status line shows the level). Rails on the ground keep the ground
 just above them (a hill in their way is cut down to them); a ramp or a raised line leaves the ground under
 it as it was and stands on its gravel bed, which looks like an embankment - unless the row's **GROUND
 UNDER RISING RAILS** (or `G`) is **SOFT** or **HARD**: then the ground is raised under the climbing rails,
 with a wide or a short slope (one undo with the rail). For a line on a hill, lay it up its ramps first, then raise the ground around the top and
-flatten it starting on the track. `B` picks the gravel bed under new rails. The wheel's click, Del
+flatten it starting on the track. `B` switches the gravel bed under new rails on and off (the kind kept). The wheel's click, Del
 or the Delete tool removes a rail; Shift+click with the Delete tool removes a whole section.
 
 **The gravel bed.** The bed is an object of the game under each rail, as most missions have it.
-New track gets the bed chosen in the Track tool's row, **GRAVEL BED** (meadow, ice, volcanic, desert
-or none; `B` cycles them). To swap the bed of track already laid - the meadow one for the volcanic,
-say - **Paint the ground** -> **MODE: GRAVEL BED** -> **LAYS: OBJECTS**: pick a bed picture in the
+New track gets the bed chosen in the Track tool's row, **UNDER IT** (meadow, ice, volcanic, desert
+or none; `B` switches it on and off). To swap the bed of track already laid - the meadow one for the volcanic,
+say - **Track** -> **MODE: PAINT BED** -> **LAYS: OBJECTS**: pick a bed picture in the
 row, then drag along the rails - dots show which rails the brush reaches - and they get that bed
 instead of the one they had; the right button or Shift takes their beds away (also a loose bed left
 by an older version of the editor), **UNDER THE WHOLE TRACK** swaps every rail's at once. Nothing is
-dropped loose on the ground, and the picture is not touched. (The four gravel beds of the
-**Railway** theme do the same swap from the Decals brush.)
+dropped loose on the ground, and the picture is not touched. (A gravel bed picked in the palette - the
+**Railway** theme - or in the Decals strip opens PAINT BED with that bed. Paint the ground paints textures
+only.)
 
 **LAYS: BAND** is a different thing: it paints a band of gravel into the ground's picture under
 the rails the brush goes over, as three missions did instead of laying objects: **KIND**, **WIDTH**
@@ -962,7 +965,7 @@ and must not be a folder of the game (`l01`-`l20`, `sandbox`, `template`, `scrip
 |---|---|---|
 | 1 | Select | select, drag, turn, army, panel |
 | 2 | Delete | a click deletes; a drag with the button held deletes all it passes over (one undo step); Shift+click on a rail: its section |
-| 3 | Track | lays rails (V kind, PgUp/PgDn or Ctrl+wheel ramp, B bed) |
+| 3 | Track | lays rails (V kind, PgUp/PgDn or Ctrl+wheel ramp, B bed); PAINT BED paints the gravel bed along them |
 | 4 | Push line | a one-way line on the track |
 | 5 | Factory | at a dead end, with its exit line |
 | 6 | Repair point | on a straight piece, with its line |
