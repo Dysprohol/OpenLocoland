@@ -11091,6 +11091,12 @@ const std::vector<Span>& housing_spans() {
         if (y < HOUSING_ROWS - 2) add(parts[1], y, RAISED_LEFT, RAISED_RIGHT);   // not over the base's raised part
         add(parts[2], y, RAISED_RIGHT, housing_right_at(y));
     }
+    // the small knob's ring whole, its lower rows over the base's top edge too: the player's side lamp sits in it
+    // and the ring is drawn on top of the base, not under it (the maintainer's choice of 2026-11-30)
+    for (int y = HOUSING_ROWS; y < 32 + 15; ++y) {
+        const double half = std::sqrt((std::max)(0.0, 225.0 - (y - 32) * (y - 32)));
+        add(parts[0], y, static_cast<int>(std::floor(238.5 - half)), static_cast<int>(std::ceil(238.5 + half)));
+    }
     for (const std::vector<Span>& v : parts) spans.insert(spans.end(), v.begin(), v.end());
     return spans;
 }
@@ -14030,6 +14036,16 @@ bool control_at(POINT m, ControlHint& h) {
             if (mx >= hit.l && mx < hit.r && my >= hit.t && my < hit.b) h.box = {hit.l, hit.t, hit.r, hit.b};
         h.text = t;
         h.sides = "blra";
+        return true;
+    }
+    if (const char* t = marker_tip(m)) {   // a marker above the bar's knobs: above it, else beside
+        const Box bb = bar();
+        const bool big = marker_at(mx, my) == 1;
+        const float cx = bb.l + (big ? BASE_KNOB_BIG_X : BASE_KNOB_SMALL_X), cy = bb.t + (big ? MARK_BIG_Y : MARK_SMALL_Y);
+        const float r = big ? BIG_R : SMALL_R + 3;
+        h.box = {cx - r, cy - r, cx + r, cy + r};
+        h.text = t;
+        h.sides = "arl";
         return true;
     }
     const int i = bar_entry_at(mx, my);
