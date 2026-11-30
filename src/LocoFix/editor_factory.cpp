@@ -17,10 +17,10 @@
 //    runner orders this factory to build, car by car, paid by its army (the build list does not
 //    limit them) - both need a map that runs arrivals. A neutral or pirate factory builds nothing by
 //    itself, and only a neutral one is captured.
-// An entry's rows: TRAIN (its name - an authors' train or its own - and the cars: a click chooses a
-// car, < > move it, REMOVE takes it away; + CAR the Vehicles palette, TEMPLATE... the authors'
-// trains), WHEN, REPEAT, THEN (the enemy's: attacks, guards a point, patrols - the AI's; the others':
-// stays, drives to a point, patrols) and its point(s). The conditions are editor_mission.h's one list.
+// An entry's rows: TRAIN (its name - an authors' train or its own - and the cars: + CAR the Vehicles
+// palette, TEMPLATE... the authors' trains; a click picks a car: < > move it, + AFTER, REMOVE), WHEN,
+// REPEAT, THEN (the enemy's: attacks, guards a point, patrols - the AI's; the others': stays, drives
+// to a point, patrols) and its point(s). The conditions are editor_mission.h's one list.
 // The arrow at the bottom left, Esc and the right button go a screen back. Every change is a step
 // of the editor's history.
 #include "patch.h"
@@ -87,7 +87,6 @@ constexpr uint32_t LINE_DARK = 0x90000000, LINE_LIGHT = 0x40f0e080;   // the lin
 constexpr int UNITS[] = {5, 10, 20, 25, 80, 85, 45, 30, 35, 82, 97, 90, 75, 62};   // the game's list, F1 ... ]
 const char* const KEYS[] = {"F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12", "[", "]"};
 constexpr int UNIT_COUNT = sizeof UNITS / sizeof UNITS[0];
-constexpr int SHOWN_CARS = 6;
 constexpr int MAX_CARS = 16;   // the AI builds and takes a train of ARR_LENGTH (16) cars (ai_events.lgc, TrainsTactFunctions.lgc)
 
 // What the panel offers - only what was seen working in play (DEVELOPERS.md, the factories).
@@ -101,6 +100,7 @@ int g_chosen = 0;                  // the build list's unit chosen last
 int g_entry = -1;                  // the plan entry opened (its index in mission_factories().queue)
 int g_list_page = 0, g_template_page = 0, g_ai_page = 0;
 int g_car = -1, g_first_car = 0;   // the train's chosen car (-1 none), the first one shown
+int g_insert_at = -1;              // where the Vehicles palette's car goes in (-1: at the end)
 PanelRows g_rows;
 float g_px = 0, g_py = 0, g_cw = 8;
 
@@ -127,12 +127,6 @@ const RowTip ROW_TIPS[] = {
     {"PlanNext", "TipPlanNext", "Next: the time of EVERY counts from the last train made, or from its loss (its locomotive destroyed or taken)"},
     {"PlanTrain", "TipPlanTrain", "Train: what the factory builds, by its cars (ours, the neutrals' and the pirates' with the price)"},
 };
-const char* const TIP_CARS_KEY = "TipArrCars";
-const char* const TIP_CARS = "Cars: the train in its order - a click chooses a car (< > move it, REMOVE); held, a car or + CAR opens the "
-                             "units: let go on one to put it there or add it";
-// The units the click-and-hold strip offers: the game's factory units in their order (F1 ... ]).
-const std::vector<int> HOLD_UNITS = {5, 10, 20, 25, 80, 85, 45, 30, 35, 82, 97, 90, 75, 62};
-
 void row_tip(float y, const char* key) {
     for (const RowTip& t : ROW_TIPS)
         if (std::strcmp(t.label, key) == 0) g_rows.tip(g_px + LEFT - 4, y - ROW / 2, g_px + LEFT + WIDTH * g_cw, y + ROW / 2, ui_text(t.key, t.english));
@@ -669,84 +663,27 @@ float draw_name(const FactoryTrain& t, float y) {
     return y + ROW;
 }
 
-// The cars shown of a train of n from x: SHOWN_CARS, and a longer train scrolls - as many as leave room for
-// its [<] [>] at the row's end.
-int shown_cars(int n, float x) {
-    if (n <= SHOWN_CARS) return SHOWN_CARS;
-    const float arrows = 2 + (2 * (1 + UI_CLICKABLE_EXTRA) + 1) * g_cw;
-    return (std::max)(1, (std::min)(SHOWN_CARS, static_cast<int>((right_end() - x - arrows) / ICON)));
-}
-
-// The cars as icons over three rows, in the train's order (as it leaves the factory); in the
-// label's column + CAR and TEMPLATE... - or, for the car chosen with a click, < > and REMOVE.
+// The cars over three rows (editor_rows.cpp draw_train_cars), as the Arrivals panel's: the train's [+ CAR] and
+// [TEMPLATE...] on the left, the icons (in the train's order, as it leaves the factory), the picked car's [<] n [>],
+// [+ AFTER] and [REMOVE] on the right - all at once.
 float draw_cars(const FactoryTrain& t, float y) {
-    const int n = static_cast<int>(t.cars.size());
-    if (g_car >= n) g_car = -1;
-    g_rows.tip(g_px + LEFT - 4, y - ROW / 2, g_px + LEFT + WIDTH * g_cw, y + 2 * ROW + ICON / 2, ui_text(TIP_CARS_KEY, TIP_CARS));
-    put(g_px + LEFT, y, ui_text("ArrCars", "CARS:"));
-    if (g_car < 0) {
-        if (n < MAX_CARS)   // a click opens the Vehicles palette; held, the units' strip adds the one let go on
-            g_rows.hold_text(g_px + LEFT, y + ROW, ui_text("ArrAddCar", "+ CAR"), [] { panel_open_vehicles_for_train(true); }, HOLD_UNITS,
-                             [](int v) {
-                                 change({"OpQueueCars", "factory queue train"}, [v](FactoryTrain& r) {
-                                     if (r.cars.size() < MAX_CARS) r.cars.push_back(v);
-                                 });
-                             });
-        put(g_px + LEFT, y + 2 * ROW, ui_text("ArrTemplates", "TEMPLATE..."), false, [] {
-            g_screen = Screen::Templates;
-            g_template_page = 0;
-        });
-    } else {
-        auto move = [](int by) {
-            return [by] {
-                change({"OpQueueCars", "factory queue train"}, [by](FactoryTrain& r) {
-                    const int to = g_car + by;
-                    if (to < 0 || to >= static_cast<int>(r.cars.size())) return;
-                    std::swap(r.cars[g_car], r.cars[to]);
-                    g_car = to;
-                });
-            };
-        };
-        const float mx = put(g_px + LEFT, y + ROW, "<", false, move(-1));
-        put(mx + g_cw, y + ROW, ">", false, move(1));
-        if (n > 1)
-            put(g_px + LEFT, y + 2 * ROW, ui_text("ArrRemoveCar", "REMOVE"), false, [] {
-                change({"OpQueueCars", "factory queue train"}, [](FactoryTrain& r) {
-                    if (g_car < static_cast<int>(r.cars.size()) && r.cars.size() > 1) r.cars.erase(r.cars.begin() + g_car);
-                });
-                g_car = -1;
-            });
-    }
-    // the icons from the value column, or a character after the longest of CARS:, [+ CAR], [TEMPLATE...],
-    // [REMOVE], so a click on that text's end never lands on the first car's click-and-hold area (checked first)
-    size_t widest = std::strlen(ui_text("ArrCars", "CARS:"));
-    for (const char* k : {ui_text("ArrAddCar", "+ CAR"), ui_text("ArrTemplates", "TEMPLATE..."), ui_text("ArrRemoveCar", "REMOVE")})
-        widest = (std::max)(widest, std::strlen(k) + UI_CLICKABLE_EXTRA);
-    float x = (std::max)(g_px + LEFT + LABEL, g_px + LEFT + (widest + 1) * g_cw);
-    const int shown = shown_cars(n, x);
-    if (g_car >= 0 && g_car < g_first_car) g_first_car = g_car;
-    if (g_car >= g_first_car + shown) g_first_car = g_car - shown + 1;
-    g_first_car = (std::max)(0, (std::min)(g_first_car, n - shown));
-    const float cy = y + ROW;
-    for (int i = g_first_car; i < n && i < g_first_car + shown; ++i) {
-        const float cx = x + ICON / 2;
-        const int frame = palette_icon(t.cars[i]);
-        if (frame >= 0) edit_draw_picture(VID_ICONS, frame, cx, cy, STEP - 1);
-        else put(x + 4, cy, std::to_string(t.cars[i]));
-        if (i == g_car || g_rows.hover(x, cy - ICON / 2, x + ICON, cy + ICON / 2)) edit_draw_picture(VID_FRAME, 0, cx, cy, STEP);
-        g_rows.hold_area(x, cy - ICON / 2, x + ICON, cy + ICON / 2, [i] { g_car = g_car == i ? -1 : i; },   // chosen, or not again
-                         HOLD_UNITS, [i](int v) {   // held: swapped for the unit let go on
-                             change({"OpQueueCars", "factory queue train"}, [i, v](FactoryTrain& r) {
-                                 if (i < static_cast<int>(r.cars.size())) r.cars[i] = v;
-                             });
-                         }, ("car " + std::to_string(i + 1)).c_str());
-        x += ICON;
-    }
-    if (n > shown) {
-        const float sx = put(x + 2, cy, "<", false, [] { g_first_car = (std::max)(0, g_first_car - 1); });
-        put(sx, cy, ">", false, [] { ++g_first_car; });
-    }
-    return y + 3 * ROW;
+    TrainCars c;
+    c.cars = t.cars;
+    c.max_cars = MAX_CARS;
+    c.car = &g_car;
+    c.first = &g_first_car;
+    c.change = [](const std::function<void(std::vector<int>&)>& f) {
+        change({"OpQueueCars", "factory queue train"}, [&f](FactoryTrain& r) { f(r.cars); });
+    };
+    c.palette = [](int at) {
+        g_insert_at = at;
+        panel_open_vehicles_for_train(true);
+    };
+    c.templates = [] {
+        g_screen = Screen::Templates;
+        g_template_page = 0;
+    };
+    return draw_train_cars(g_rows, g_px + LEFT, LABEL, right_end(), y, c);
 }
 
 // The conditions this panel offers (the enemy's factory: not the player paying), and the next one.
@@ -1082,10 +1019,19 @@ void factory_open(void* factory) {
     if (g_screen == Screen::Templates || (g_screen == Screen::Entry && !valid())) g_screen = Screen::Plan;
 }
 
-// The Vehicles palette picked a car for the opened entry's train.
+// The Vehicles palette picked a car for the opened entry's train: at its end, or after the car picked
+// ([+ AFTER]), the new one picked then.
 void factory_add_car(int nvid) {
-    change({"OpQueueCars", "factory queue train"}, [nvid](FactoryTrain& r) {
-        if (r.cars.size() < MAX_CARS) r.cars.push_back(nvid);
+    const int at = g_insert_at;
+    g_insert_at = -1;
+    change({"OpQueueCars", "factory queue train"}, [nvid, at](FactoryTrain& r) {
+        if (r.cars.size() >= MAX_CARS) return;
+        if (at >= 0 && at <= static_cast<int>(r.cars.size())) {
+            r.cars.insert(r.cars.begin() + at, nvid);
+            g_car = at;
+        } else {
+            r.cars.push_back(nvid);
+        }
     });
 }
 

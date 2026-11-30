@@ -516,10 +516,12 @@ przyjazd, **+ NOWY** tworzy nowy, **KOPIUJ n** i **USUN n** dotyczą ostatnio ot
 W przyjeździe każdy wiersz to jedna rzecz (nowy to pociąg naszych, który jedzie do punktu):
 
 - **KTO** - nasi, wróg, neutralni albo piraci;
-- **SKLAD** - w kolejności pociągu: **+ WAGON** dodaje na koniec z palety Pojazdy, **SZABLON...**
-  pokazuje listę składów autorów z nazwami; kliknięcie wagonu go wybiera - **<** i **>** go przesuwają,
-  **USUN** go zabiera. Przytrzymaj wagon (albo **+ WAGON**), a nad nim otworzą się jednostki: puść
-  na jednej, by wstawić ją w miejsce tego wagonu (albo dodać). Lokomotywa może stać w dowolnym miejscu
+- **SKLAD** - w kolejności pociągu. Z lewej to, co dotyczy całego pociągu: **+ WAGON** dodaje na koniec
+  z palety Pojazdy, **SZABLON...** pokazuje listę składów autorów z nazwami. Kliknięcie wagonu go wybiera
+  (drugie: żaden), a z prawej są jego przyciski: **< n >** go przesuwa (n to jego miejsce), **+ ZA NIM**
+  dodaje wagon tuż za nim, **USUN** go zabiera - wszystkie naraz. Przytrzymaj wagon (albo **+ WAGON**,
+  **+ ZA NIM**), a nad nim otworzą się jednostki: puść na jednej, by wstawić ją w miejsce tego wagonu
+  (albo dodać). Lokomotywa może stać w dowolnym miejscu
   składu;
 - **WJAZD** - **WSKAZ**, potem kliknij główną linię **za zachodnią krawędzią**, co najmniej dwa
   wagony od końca toru: tam powstaje pociąg, wagon za wagonem (bez świateł na wjeździe cały pociąg

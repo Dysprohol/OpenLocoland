@@ -870,9 +870,11 @@ in editor_panel.cpp's frame, in three screens. The list: each arrival in two row
 (number, army, entry, the first car's name and the number of cars; when and how often), a click
 opening it, + NEW (ours, a locomotive and two gun cars, at the entry of the one chosen), COPY n and
 DELETE n for the one opened last, pages of five (every row stays above the button bar). An arrival, one thing a row: WHO; CARS (the palette's
-icons over three rows, in the train's order - a click chooses a car, < and > move it, REMOVE takes it
-away; + CAR opens the Vehicles palette, which adds the car picked at the end and goes back; TEMPLATE... the list of the authors' trains of the normal difficulty by name,
-the defence trains aside - they have no locomotive); ENTRY (PICK: the next click takes the
+icons over three rows, in the train's order - on the left what goes for the whole train: + CAR opens the Vehicles
+palette, which adds the car picked at the end and goes back, TEMPLATE... the list of the authors' trains of the normal
+difficulty by name, the defence trains aside - they have no locomotive; a click on a car picks it, and the picked
+car's own on the right: < n > moves it (n its place), + AFTER adds one right after it - the Vehicles palette's car or,
+held, the units' strip's, the new one picked then - and REMOVE; see "The panel's rows"); ENTRY (PICK: the next click takes the
 rail point nearest to the cursor, shown in cyan; "line ok" when a push_flag 1 line of the editor or
 the script runs from it); WHEN - one choice of AT THE START, AFTER n s, WHEN THE PLAYER HAS NO TRAIN,
 WHEN THE PLAYER PAYS n (the first time, or the condition `IF_NO_TRAIN` / `IF_MONEY` "only then" with
@@ -1003,8 +1005,22 @@ note's whole text over all its rows) - a list entry's
 task and a train's price stay whole, its name is cut (`fit_head`); a long note wraps at spaces into its rows
 (`note`); a value starts at the value column, or a character after a label longer than that column (English
 IN THE LIST:, Hungarian KIVÁLASZTVA:, a knob's Czech NEUTRÁLNÍ VLAKY:), and a train's car icons a character
-after the longest of CARS:, + CAR, TEMPLATE..., REMOVE (English TEMPLATE... took clicks of the first car's
-click-and-hold area, which is checked first). The arrow back's tip only while the factory panel is drawn
+after the longest of CARS:, + CAR, TEMPLATE... (English TEMPLATE... took clicks of the first car's
+click-and-hold area, which is checked first). The cars (`draw_train_cars` in `editor_rows.cpp`, one layout for the
+Arrivals panel and a factory's entry; the maintainer's report of 2026-11-30: "how am I supposed to add a new wagon ...
+when, after picking an existing one, the delete and move options cover it"): until then a picked car's `[<] [>]` and
+`[REMOVE]` were drawn in the left column where `[+ CAR]` and `[TEMPLATE...]` stood, so a train could not grow, nor
+take a template, while a car was picked. Now the left column keeps CARS:, `[+ CAR]` and `[TEMPLATE...]` always, the
+icons stand in the middle, and a right column - its room kept with no car picked too, so nothing moves on a click -
+has the picked car's `[<] n [>]` (n its place: a value between two choices, as `[-] 120 PX [+]`), `[+ AFTER]` (it
+adds right after the picked car, which the new one becomes; held, the units' strip) and `[REMOVE]` (not on a train of
+one car). The icons' room is what the two columns leave: four cars in every language at the normal font (English
+TEMPLATE... and [<] nn [>], German VORLAGE... and ENTFERNEN the widest), three and the strip's own `[<]` and `[>]`
+at its two ends for a longer train - before, six and the strip's arrows after them, the same `[<] [>]` as the
+picked car's. Each of them says what it does (`TipCarAdd`, `TipCarTemplate`, `TipCarMove`, `TipCarAddAfter`,
+`TipCarRemove`, `TipCarIcon` with the car's place, name and VID, `TipCarsScroll`) in the status line and beside it.
+The factory's plan list (+ NEW, COPY n, DELETE n, AI... and the pages) had no such covering: its entry's train had,
+and has the same layout now. The arrow back's tip only while the factory panel is drawn
 (`PanelRows::fresh`). The arrow back at the bottom left says so in the status line ("Back one
 page", Esc and the right button too). What the old layout got wrong (found with the test steps `H` and `G<n>`,
 below, and `tools\rig\panel_rows_check.py`): the authors' trains' 12th row lay on the page arrows' row - a

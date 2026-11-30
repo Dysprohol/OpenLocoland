@@ -86,3 +86,22 @@ private:
     unsigned since_ = 0, drawn_ = 0;
     POINT mouse_{};
 };
+
+// The cars of a train over a panel's three rows from y (the Arrivals panel's CARS:, a factory entry's), every action
+// at once (the maintainer's report of 2026-11-30: a car picked, its < > and REMOVE stood where + CAR and TEMPLATE...
+// were, so the train could not grow): the left column what goes for the whole train - CARS:, [+ CAR] at its end,
+// [TEMPLATE...] -, the icons in the train's order (a click picks one, again: none; held, a unit in its place), and
+// for the picked car a right column - [<] n [>] moves it (n: its place), [+ AFTER] adds one right after it,
+// [REMOVE]. A longer train than the icons' room scrolls with [<] [>] at the strip's two ends.
+struct TrainCars {
+    std::vector<int> cars;
+    size_t max_cars = 30;
+    int* car = nullptr;     // the picked one (-1 none)
+    int* first = nullptr;   // the first one shown
+    std::function<void(const std::function<void(std::vector<int>&)>&)> change;   // one step of the panel's history
+    std::function<void(int)> palette;   // the Vehicles palette, its car put in at this index (-1: at the end)
+    std::function<void()> templates;
+    const char* name = "car";   // the icons' names in the test mode's record ("car 2")
+};
+// Draws them with `rows` from `left` (the icons from `label` on at least) to `right`; the y after the three rows.
+float draw_train_cars(PanelRows& rows, float left, float label, float right, float y, const TrainCars& t);

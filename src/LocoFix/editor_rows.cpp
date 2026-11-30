@@ -3,12 +3,17 @@
 #include "editor_text.h"
 
 #include <algorithm>
+#include <cstring>
 #include <utility>
 
 // editor_edit.cpp
+void edit_draw_picture(int nvid, int frame, float x, float y, int step);
 float edit_draw_text(int font, float x, float y, const char* text, int step);
 bool edit_font_size(int font, float& w, float& h);
 void edit_fill(float l, float t, float r, float b, uint32_t argb);
+// editor_panel.cpp
+int palette_icon(int nvid);
+const char* object_name(int nvid);
 
 bool PanelRows::record = false;
 
@@ -143,4 +148,142 @@ bool PanelRows::click(POINT m) {
             return true;
         }
     return false;
+}
+
+// ---- the cars of a train (editor_rows.h TrainCars) ----
+
+namespace {
+constexpr int VID_ICONS = 944, VID_FRAME = 456;   // the palette's icons, the lit frame round one
+constexpr float ICON = 41;
+// The units the click-and-hold strip offers: the game's factory units in their order (F1 ... ]).
+const std::vector<int> HOLD_UNITS = {5, 10, 20, 25, 80, 85, 45, 30, 35, 82, 97, 90, 75, 62};
+}  // namespace
+
+float draw_train_cars(PanelRows& rows, float left, float label, float right, float y, const TrainCars& t) {
+    constexpr float ROW = PanelRows::ROW;
+    const float cw = rows.cw;
+    const int n = static_cast<int>(t.cars.size());
+    int& car = *t.car;      // the panel's own (a global: the rows' acts keep it)
+    int& first = *t.first;
+    if (car >= n) car = -1;
+    const auto change = t.change;
+    const size_t max_cars = t.max_cars;
+    rows.tip(left - 4, y - ROW / 2, right, y + 2 * ROW + ROW / 2,
+             ui_text("TipArrCars", "Cars: the train in its order - on the left for the whole train, on the right for the car picked (a click "
+                                   "on its icon)"));
+    // what a control does: its own tip, over the rows' one (first)
+    auto tip = [&rows](float l, float tt, float r, float b, const std::string& text) { rows.tip(l, tt, r, b, text, true); };
+    auto text_tip = [&](float x, float ty, const char* text, const std::string& what) {
+        tip(x - 2, ty - ROW / 2, x + (std::strlen(text) + UI_CLICKABLE_EXTRA) * cw + 2, ty + ROW / 2, what);
+    };
+
+    // the left column: the whole train
+    const char* cars_label = ui_text("ArrCars", "CARS:");
+    const char* add = ui_text("ArrAddCar", "+ CAR");
+    const char* templates = ui_text("ArrTemplates", "TEMPLATE...");
+    rows.put(left, y, cars_label);
+    if (static_cast<size_t>(n) < max_cars) {   // a click opens the Vehicles palette; held, the units' strip adds the one let go on
+        text_tip(left, y + ROW, add, ui_text("TipCarAdd", "Adds a car at the train's end: the Vehicles palette; held, the units - let go on one"));
+        const auto palette = t.palette;
+        rows.hold_text(left, y + ROW, add, [palette] { palette(-1); }, HOLD_UNITS, [change, max_cars](int v) {
+            change([v, max_cars](std::vector<int>& c) {
+                if (c.size() < max_cars) c.push_back(v);
+            });
+        });
+    }
+    text_tip(left, y + 2 * ROW, templates, ui_text("TipCarTemplate", "Puts an authors' train in place of this one (a list by name)"));
+    rows.put(left, y + 2 * ROW, templates, false, t.templates);
+    size_t widest = std::strlen(cars_label);
+    for (const char* k : {add, templates}) widest = (std::max)(widest, std::strlen(k) + UI_CLICKABLE_EXTRA);
+    const float strip_l = (std::max)(left + label, left + (widest + 1) * cw);
+
+    // the right column: the car picked - its room is kept with none picked too, so nothing moves on a click
+    const char* after = ui_text("ArrAddAfter", "+ AFTER");
+    const char* remove = ui_text("ArrRemoveCar", "REMOVE");
+    size_t column = 2 * (1 + UI_CLICKABLE_EXTRA) + 2 + 2;   // [<] nn [>]
+    for (const char* k : {after, remove}) column = (std::max)(column, std::strlen(k) + UI_CLICKABLE_EXTRA);
+    const float rx = right - column * cw;
+    if (car >= 0) {
+        const auto move = [&](int by) {
+            return [change, by, &car] {
+                change([by, &car](std::vector<int>& c) {
+                    const int to = car + by;
+                    if (car < 0 || to < 0 || to >= static_cast<int>(c.size())) return;
+                    std::swap(c[car], c[to]);
+                    car = to;
+                });
+            };
+        };
+        float x = rows.put(rx, y, "<", false, move(-1));
+        x = rows.put(x, y, std::to_string(car + 1));
+        const float move_r = rows.put(x, y, ">", false, move(1)) - cw;
+        tip(rx - 2, y - ROW / 2, move_r + 2, y + ROW / 2,
+            ui_printf(ui_format("TipCarMove", "Moves car %d one place: < towards the train's front, > towards its end"), car + 1));
+        if (static_cast<size_t>(n) < max_cars) {
+            text_tip(rx, y + ROW, after,
+                     ui_printf(ui_format("TipCarAddAfter", "Adds a car right after car %d: the Vehicles palette; held, the units - let go on "
+                                                           "one"),
+                               car + 1));
+            const auto palette = t.palette;
+            const int at = car + 1;
+            rows.hold_text(rx, y + ROW, after, [palette, at] { palette(at); }, HOLD_UNITS, [change, max_cars, at, &car](int v) {
+                change([v, max_cars, at, &car](std::vector<int>& c) {
+                    if (c.size() >= max_cars || at > static_cast<int>(c.size())) return;
+                    c.insert(c.begin() + at, v);
+                    car = at;   // the new one picked: the next one goes after it
+                });
+            });
+        }
+        if (n > 1) {   // a train keeps one car at least
+            text_tip(rx, y + 2 * ROW, remove, ui_printf(ui_format("TipCarRemove", "Takes car %d out of the train"), car + 1));
+            rows.put(rx, y + 2 * ROW, remove, false, [change, &car] {
+                change([&car](std::vector<int>& c) {
+                    if (car >= 0 && car < static_cast<int>(c.size()) && c.size() > 1) c.erase(c.begin() + car);
+                });
+                car = -1;
+            });
+        }
+    }
+
+    // the icons between the two columns; a longer train scrolls with [<] [>] at the strip's ends
+    const float room = rx - cw / 2 - strip_l, arrow = (1 + UI_CLICKABLE_EXTRA) * cw + 4;
+    int shown = (std::max)(1, static_cast<int>(room / ICON));
+    const bool scrolled = n > shown;
+    if (scrolled) shown = (std::max)(1, static_cast<int>((room - 2 * arrow) / ICON));
+    if (car >= 0 && car < first) first = car;
+    if (car >= first + shown) first = car - shown + 1;
+    first = (std::max)(0, (std::min)(first, n - shown));
+    const float cy = y + ROW;   // the icons' middle
+    float x = strip_l;
+    const std::string scroll_tip =
+        ui_printf(ui_format("TipCarsScroll", "The train's other cars: %d to %d of %d are shown"), first + 1, (std::min)(n, first + shown), n);
+    if (scrolled) {
+        rows.put(x + 2, cy, "<", false, [&first] { first = (std::max)(0, first - 1); });
+        tip(x, cy - ROW / 2, x + arrow, cy + ROW / 2, scroll_tip);
+        x += arrow;
+    }
+    for (int i = first; i < n && i < first + shown; ++i) {
+        const float cx = x + ICON / 2;
+        const int frame = palette_icon(t.cars[i]);
+        if (frame >= 0) edit_draw_picture(VID_ICONS, frame, cx, cy, PanelRows::STEP - 1);
+        else rows.put(x + 4, cy, std::to_string(t.cars[i]));
+        if (i == car || rows.hover(x, cy - ICON / 2, x + ICON, cy + ICON / 2)) edit_draw_picture(VID_FRAME, 0, cx, cy, PanelRows::STEP);
+        const char* name = object_name(t.cars[i]);
+        tip(x, cy - ICON / 2, x + ICON, cy + ICON / 2,
+            ui_printf(ui_format("TipCarIcon", "Car %d of %d: %s (VID %d) - a click picks it (again: none); held, the units - let go on one "
+                                              "to put it here"),
+                      i + 1, n, name ? name : "?", t.cars[i]));
+        rows.hold_area(x, cy - ICON / 2, x + ICON, cy + ICON / 2, [i, &car] { car = car == i ? -1 : i; },   // picked, or none again
+                       HOLD_UNITS, [change, i](int v) {   // held: swapped for the unit let go on
+                           change([i, v](std::vector<int>& c) {
+                               if (i < static_cast<int>(c.size())) c[i] = v;
+                           });
+                       }, (std::string(t.name) + " " + std::to_string(i + 1)).c_str());
+        x += ICON;
+    }
+    if (scrolled) {
+        rows.put(x + 2, cy, ">", false, [&first] { ++first; });
+        tip(x, cy - ROW / 2, x + arrow, cy + ROW / 2, scroll_tip);
+    }
+    return y + 3 * ROW;
 }

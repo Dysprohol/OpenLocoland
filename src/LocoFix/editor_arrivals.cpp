@@ -10,8 +10,8 @@
 // underlined, the cars as the palette's icons (VID 944). Three screens:
 //   the list    every arrival in plain words, two lines each (a click opens it); + NEW, COPY n,
 //               DELETE n for the arrival opened last
-//   an arrival  one thing a row: WHO, CARS (in the train's order; a click chooses a car, < > move it,
-//               REMOVE takes it away; + CAR the Vehicles palette, TEMPLATE... the authors' trains), ENTRY (PICK ON THE MAP), WHEN (at
+//   an arrival  one thing a row: WHO, CARS (in the train's order; + CAR the Vehicles palette, TEMPLATE... the
+//               authors' trains; a click picks a car: < > move it, + AFTER, REMOVE), ENTRY (PICK ON THE MAP), WHEN (at
 //               the start, after n s, when the player has no train, when the player pays n - the last
 //               two not before n s), REPEAT (once, n times, without end, every m s), THEN (ours, the
 //               neutrals' and the pirates': stays, drives to a point, patrols between two points; the
@@ -60,7 +60,6 @@ constexpr float LEFT = -182, LABEL = 88, ROW = PanelRows::ROW, ICON = 41;
 constexpr float TOP = -70, BOTTOM = 98;    // the first and the last row under the title, clear of the button bar
 constexpr float TITLE_ROW = -93, PROBLEM_ROW = -128;   // the title's line, the strip above it (an arrival's screen)
 constexpr int WIDTH = 46;                  // characters a row
-constexpr int SHOWN_CARS = 6;
 constexpr int MAX_CARS = 30;   // the scripts' train array (temp_array of TrainsTactDeclares.lgc, arr_cpp copies 30)
 constexpr int LIST_PAGE = 5;   // arrivals a page of the list (two rows each), above the note and the buttons
 constexpr int TEMPLATE_PAGE = 11;
@@ -69,6 +68,7 @@ enum class Screen { List, Arrival, Templates };
 Screen g_screen = Screen::List;
 int g_selected = 0, g_list_page = 0, g_template_page = 0;
 int g_car = -1, g_first_car = 0;   // the train's chosen car (-1 none), the first one shown
+int g_insert_at = -1;              // where the Vehicles palette's car goes in (-1: at the end)
 float g_cw = 8, g_ch = 13;
 float g_px = 0, g_py = 0;   // the picture's middle
 
@@ -103,12 +103,6 @@ const RowTip ROW_TIPS[] = {
     {"ArrPoints", "TipArrPoints", "Points: the two ends of its patrol - PICK, then two clicks on the track"},
     {"PlanTrain", "TipPlanTrain", "Train: what the factory builds, by its cars (ours, the neutrals' and the pirates' with the price)"},
 };
-const char* const TIP_CARS_KEY = "TipArrCars";
-const char* const TIP_CARS = "Cars: the train in its order - a click chooses a car (< > move it, REMOVE); held, a car or + CAR opens the "
-                             "units: let go on one to put it there or add it";
-// The units the click-and-hold strip offers: the game's factory units in their order (F1 ... ]).
-const std::vector<int> HOLD_UNITS = {5, 10, 20, 25, 80, 85, 45, 30, 35, 82, 97, 90, 75, 62};
-
 void row_tip(float y, const char* key) {
     for (const RowTip& t : ROW_TIPS)
         if (std::strcmp(t.label, key) == 0) g_rows.tip(g_px + LEFT - 4, y - ROW / 2, g_px + LEFT + WIDTH * g_cw, y + ROW / 2, ui_text(t.key, t.english));
@@ -394,81 +388,26 @@ float draw_who(const Arrival& a, float y) {
     return y + ROW;
 }
 
-// The cars as icons over three rows, in the train's order; their label and, in the label's column,
-// + CAR (at the end) and TEMPLATE... - or, for the car chosen with a click, < > to move it and REMOVE.
+// The cars over three rows (editor_rows.cpp draw_train_cars): the train's [+ CAR] and [TEMPLATE...] on the left, the
+// icons, the picked car's [<] n [>], [+ AFTER] and [REMOVE] on the right - all at once.
 float draw_cars(const Arrival& a, float y) {
-    const int n = static_cast<int>(a.cars.size());
-    if (g_car >= n) g_car = -1;
-    g_rows.tip(g_px + LEFT - 4, y - ROW / 2, g_px + LEFT + WIDTH * g_cw, y + 2 * ROW + ICON / 2, ui_text(TIP_CARS_KEY, TIP_CARS));
-    put(g_px + LEFT, y, ui_text("ArrCars", "CARS:"));
-    if (g_car < 0) {
-        if (n < MAX_CARS)   // a click opens the Vehicles palette; held, the units' strip adds the one let go on
-            g_rows.hold_text(g_px + LEFT, y + ROW, ui_text("ArrAddCar", "+ CAR"), [] { panel_open_vehicles_for_train(false); }, HOLD_UNITS,
-                             [](int v) {
-                                 change({"OpArrivalCar", "arrival train"}, [v](Arrival& r) {
-                                     if (r.cars.size() < MAX_CARS) r.cars.push_back(v);
-                                 });
-                             });
-        put(g_px + LEFT, y + 2 * ROW, ui_text("ArrTemplates", "TEMPLATE..."), false, [] {
-            g_screen = Screen::Templates;
-            g_template_page = 0;
-        });
-    } else {
-        auto move = [](int by) {
-            return [by] {
-                change({"OpArrivalCar", "arrival train"}, [by](Arrival& r) {
-                    const int to = g_car + by;
-                    if (to < 0 || to >= static_cast<int>(r.cars.size())) return;
-                    std::swap(r.cars[g_car], r.cars[to]);
-                    g_car = to;
-                });
-            };
-        };
-        const float mx = put(g_px + LEFT, y + ROW, "<", false, move(-1));
-        put(mx + g_cw, y + ROW, ">", false, move(1));
-        if (n > 1)
-            put(g_px + LEFT, y + 2 * ROW, ui_text("ArrRemoveCar", "REMOVE"), false, [] {
-                change({"OpArrivalCar", "arrival train"}, [](Arrival& r) {
-                    if (g_car < static_cast<int>(r.cars.size()) && r.cars.size() > 1) r.cars.erase(r.cars.begin() + g_car);
-                });
-                g_car = -1;
-            });
-    }
-    // the icons from the value column, or a character after the longest of CARS:, [+ CAR], [TEMPLATE...],
-    // [REMOVE] (as the factory's panel), so a click on that text's end never lands on the first car
-    size_t widest = std::strlen(ui_text("ArrCars", "CARS:"));
-    for (const char* k : {ui_text("ArrAddCar", "+ CAR"), ui_text("ArrTemplates", "TEMPLATE..."), ui_text("ArrRemoveCar", "REMOVE")})
-        widest = (std::max)(widest, std::strlen(k) + UI_CLICKABLE_EXTRA);
-    float x = (std::max)(g_px + LEFT + LABEL, g_px + LEFT + (widest + 1) * g_cw);
-    // the cars shown from g_first_car, the chosen one among them: SHOWN_CARS, and a longer train scrolls -
-    // as many as leave room for its [<] [>] at the row's end
-    int shown = SHOWN_CARS;
-    if (n > SHOWN_CARS)
-        shown = (std::max)(1, (std::min)(SHOWN_CARS, static_cast<int>((g_px + LEFT + WIDTH * g_cw - x - 2 -
-                                                                         (2 * (1 + UI_CLICKABLE_EXTRA) + 1) * g_cw) / ICON)));
-    if (g_car >= 0 && g_car < g_first_car) g_first_car = g_car;
-    if (g_car >= g_first_car + shown) g_first_car = g_car - shown + 1;
-    g_first_car = (std::max)(0, (std::min)(g_first_car, n - shown));
-    const float cy = y + ROW;   // the icons' middle
-    for (int i = g_first_car; i < n && i < g_first_car + shown; ++i) {
-        const float cx = x + ICON / 2;
-        const int frame = palette_icon(a.cars[i]);
-        if (frame >= 0) edit_draw_picture(VID_ICONS, frame, cx, cy, STEP - 1);
-        else put(x + 4, cy, std::to_string(a.cars[i]));
-        if (i == g_car || hover(x, cy - ICON / 2, x + ICON, cy + ICON / 2)) edit_draw_picture(VID_FRAME, 0, cx, cy, STEP);
-        g_rows.hold_area(x, cy - ICON / 2, x + ICON, cy + ICON / 2, [i] { g_car = g_car == i ? -1 : i; },   // chosen, or not again
-                         HOLD_UNITS, [i](int v) {   // held: swapped for the unit let go on
-                             change({"OpArrivalCar", "arrival train"}, [i, v](Arrival& r) {
-                                 if (i < static_cast<int>(r.cars.size())) r.cars[i] = v;
-                             });
-                         });
-        x += ICON;
-    }
-    if (n > shown) {   // the rest of a long train: scrolled
-        const float sx = put(x + 2, cy, "<", false, [] { g_first_car = (std::max)(0, g_first_car - 1); });
-        put(sx, cy, ">", false, [] { ++g_first_car; });
-    }
-    return y + 3 * ROW;
+    TrainCars t;
+    t.cars = a.cars;
+    t.max_cars = MAX_CARS;
+    t.car = &g_car;
+    t.first = &g_first_car;
+    t.change = [](const std::function<void(std::vector<int>&)>& f) {
+        change({"OpArrivalCar", "arrival train"}, [&f](Arrival& r) { f(r.cars); });
+    };
+    t.palette = [](int at) {
+        g_insert_at = at;
+        panel_open_vehicles_for_train(false);
+    };
+    t.templates = [] {
+        g_screen = Screen::Templates;
+        g_template_page = 0;
+    };
+    return draw_train_cars(g_rows, g_px + LEFT, LABEL, g_px + LEFT + WIDTH * g_cw, y, t);
 }
 
 float draw_entry(const Arrival& a, float y) {
@@ -743,10 +682,19 @@ bool arrivals_back() {
     return true;
 }
 
-// The Vehicles palette picked a car for the chosen arrival's train.
+// The Vehicles palette picked a car for the chosen arrival's train: at its end, or after the car picked
+// ([+ AFTER]), the new one picked then.
 void arrivals_add_car(int nvid) {
-    change({"OpArrivalCar", "arrival train"}, [nvid](Arrival& r) {
-        if (r.cars.size() < MAX_CARS) r.cars.push_back(nvid);
+    const int at = g_insert_at;
+    g_insert_at = -1;
+    change({"OpArrivalCar", "arrival train"}, [nvid, at](Arrival& r) {
+        if (r.cars.size() >= MAX_CARS) return;
+        if (at >= 0 && at <= static_cast<int>(r.cars.size())) {
+            r.cars.insert(r.cars.begin() + at, nvid);
+            g_car = at;
+        } else {
+            r.cars.push_back(nvid);
+        }
     });
 }
 

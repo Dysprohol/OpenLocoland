@@ -520,10 +520,11 @@ opens it, **+ NEW** makes one, **COPY n** and **DELETE n** act on the one opened
 An arrival has one thing a row (a new one comes as a train of ours that drives to a point):
 
 - **WHO** - ours, the enemy, the neutrals or the pirates;
-- **CARS** - in the train's order: **+ CAR** adds one at the end from the Vehicles palette,
-  **TEMPLATE...** lists the authors' trains by name; a click on a car chooses it - **<** and **>** move
-  it, **REMOVE** takes it away. Hold a car (or **+ CAR**) down and the units open above it: let go on
-  one to put it in that car's place (or add it). The locomotive may stand anywhere in the train;
+- **CARS** - in the train's order. On the left what goes for the whole train: **+ CAR** adds one at the
+  end from the Vehicles palette, **TEMPLATE...** lists the authors' trains by name. A click on a car picks
+  it (again: none), and on the right are its own: **< n >** moves it (n is its place), **+ AFTER** adds one
+  right after it, **REMOVE** takes it away - all of them at once. Hold a car (or **+ CAR**, **+ AFTER**)
+  down and the units open above it: let go on one to put it in that car's place (or add it). The locomotive may stand anywhere in the train;
 - **ENTRY** - **PICK**, then click the main line **past the west edge**, at least two cars from the
   end of the track: the train is made there, car behind car (without lights at the entry the whole
   train lies behind it), and sets off once it is whole;
