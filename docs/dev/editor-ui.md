@@ -234,7 +234,7 @@ icon atlas 455, the slot frame 456, the strip 497, fonts 2, 6 and 8) and the edi
 the same build step (`INTERFACE_VIDS`: the editor's icons 939, the buttons 942/943, the palette's icons
 944, the panels' device 466 - its bigger copies only the middle 584 x 532 of its 1024 x 768, where all of
 it is drawn -, the pictures 484/486, the lamp 472, the buttons 475-477, the titles' font 3 and the lit
-font 7). A text advances by its original font's box, so its bigger letters land exactly s times as far
+font 7, the palette's search field and magnifier 946/947). A text advances by its original font's box, so its bigger letters land exactly s times as far
 apart. The mouse is divided by the scale for the interface's hit tests (`ui_mouse`), so the hit boxes,
 the click-and-hold strips and the tips move with what is drawn; the panels get the interface's screen
 from `edit_view_box` and the mouse already divided. What is drawn on the map stays one map pixel to a

@@ -901,6 +901,9 @@ def build(steam, target, locofix=None, captured=None, progress=None, version=Non
     if not generate(copied, lambda path: patch_data.make_custom_edit_icon(os.path.join(a.steam, "vid"), path),
                     os.path.join(vid, "945edit.vid")):
         print("vid: unknown images, no edit icon for the custom maps page")
+    if not generate(copied, lambda plate, lens: patch_data.make_editor_search(os.path.join(a.steam, "vid"), plate, lens),
+                    os.path.join(vid, "946search.vid"), os.path.join(vid, "947lens.vid")):
+        print("vid: unknown images, no search field for the editor's palette")
     # the bigger interface's pictures (rows added above), a font also for every language pack that has its own;
     # after the editor's own pictures above (939, 942-944), which the editor's interface size enlarges too
     pictures = []

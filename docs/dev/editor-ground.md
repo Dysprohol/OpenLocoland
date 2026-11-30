@@ -620,8 +620,9 @@ pirates, city, industry, railway, flags and crates, wrecks, units and creatures,
 palette's groups and search" below); the chosen group's name is the panel's title, ALL
 OBJECTS / VEHICLES in the strip above it - the title holds about 20 letters, and "WSZYSTKIE OBIEKTY:
 JEDNOSTKI, ISTOTY" in one ran past the frame), 12 icons a page on the right (VID 944, made from the
-objects' own sprites when the game is assembled), the arrows or the wheel for more and the name of the
-one under the mouse (a unit's from the game's `[Units]`, the others' from `[Editor]`); a click picks
+objects' own sprites when the game is assembled), the arrows or the wheel (not over the group list) for more and the name of the
+one under the mouse (a unit's from the game's `[Units]`, the others' from `[Editor]`) - where each part
+stands: "The palette's window" below; a click picks
 it and the map takes it in the army the missions give it, a unit with the behave and build list of
 one of its kind on the map or, with none there, of the first on the missions' maps; a decal picked
 anywhere in the palette makes the All objects entry the Decals tool with it (`tool()`: the scatter
@@ -631,7 +632,7 @@ without a pick (Esc, BACK TO THE MAP, the entry's tile again) leaves the entry w
 which the preview drew at the cursor with the Place hint until 2026-11-05): no preview, the status line
 says "nothing chosen - a click opens the list", the hint "click: choose an object", R / E turn nothing,
 and a click on the map opens the palette again (the entry stays chosen, so the strip's category is at
-hand). Under the icons
+hand). Across the window's bottom
 an army row (ARMY: AS IN THE MISSIONS - All objects only, its first choice -, OURS, ENEMY, NEUTRAL,
 PIRATES; the Vehicles palette starts on OURS) sets the army of what is placed next, the chosen one
 underlined (`panel_palette_army`); A in the Place tool steps through the armies the same way, the
@@ -706,8 +707,43 @@ the ice reeds, the park's fern 931 in PARK by its name), so these 60 are listed
 twice in the file, once for the tool. [ and ] from any tool still put the strip above the bar on the
 tool's list, DECORATIONS (`panel_choose_group` with `GroupDecals`, `g_strip_decals`), until the All
 objects palette is opened. Names: the game's `[Units]` one where it has it, else ours (`Obj<nvid>` in
-English and Polish; the other packs show the list's English). With 16 groups the list down the left
-has its full spacing again (`group_dy`: 12.5 px from a line to the next).
+English and Polish; the other packs show the list's English). The list down the left shows 12 groups at a
+time and scrolls ("The palette's window" below; until 2026-11-30 its rows came closer to fit, `group_dy`).
+
+**The palette's window** (`editor_panel.cpp` `draw_palette`; the maintainer's request of 2026-11-30: nothing
+cut off in any language, the list scrolls, the search field, the list and the options clearly seen). The
+window is the menu device (VID 466) with the Menu panel's picture (484), the menu font's 8 x 13 characters; its
+light inner field is about 368 x 198 px. In it, from the picture's middle: the group list down the left from
+x -179 - 12 rows 13 px apart, 19 characters wide (the longest name, Czech `[JEDNOTKY, TVOROVÉ]`, ends 4 px
+before the small arrows) -, the icons from x -12 (4 x 3 cells of 41 px), under them the name of the one under
+the mouse - its VID with it - or the search's Enter: VID n and its name lit, or NOTHING FOUND, broken at
+spaces into lines of 24 characters (the longest name, Polish "Zniszczony pojazd zaopatrzeniowy", takes two),
+and across the bottom the army row: ARMY: and its choices one after another, a choice that does not fit
+beginning the next line under the first (two lines at most; German's AS IN THE MISSIONS is 22 characters). The
+strip above the title has ALL OBJECTS / VEHICLES on the left and the icons' page (1 / 2) on the right while
+there is more than one. Before (e2483bf) the 16 rows were squeezed 12.5 px apart down to the button bar, the
+long groups ran up to the army row's column, the hover name and the Enter line ran past the frame (a 32-letter
+name) or sat under the army row against the bar, and German's ARMY row ran past the frame.
+The group list scrolls when it has more groups than rows (All objects' 16; the Vehicles palette's 5 fit): the
+wheel over the list (or over the tube) a row a notch - down for the later groups -, the small arrows beside its
+first and last row (lit while there is more that way), and Up / Down and a click keep the chosen group in view;
+each palette keeps its own place. The frame's green glass tube on the right is its gauge: full at the list's
+start, its liquid's surface sinks as the list goes down, to a little left at the bottom at its end (the
+maintainer's choice: a level, not a scroll bar's marker); a tick on the tube's scale for each group, the chosen
+one white across it, and a faint line beside the rows in view. A click on the tube brings the surface there
+and a drag moves it. The search has a place of its own: a field under the window - a brass plate with a green
+read-out, VID 946, made from the state bar's money plate - with its right end beside the round socket at the
+window's bottom right, where a magnifier is (VID 947); both light up while a search is typed or after a click
+on either, the field's text is what was typed and its blinking cursor, else TYPE A VID OR A NAME; the mouse over
+either puts that in the status line. The field stays above the editor's strip and bar at the bigger interface
+sizes: its bottom is 175 px below the device's middle, and at twice on 1920 x 1080 the strip begins about
+180 px below it (three times on 2560 x 1440, where the device moves up, leaves a few pixels less - not
+checked in the game). Hit boxes follow what is drawn (`group_at` the rows in view,
+`list_arrow_at`, `on_tube`, `on_lens`, `on_field`, `army_at` the flowed choices). Checked in the test rig at
+1024 x 768 in the six languages (a group page, the longest group chosen, "tree", 9999, 94 - the longest name -
+and the mouse over it, the Vehicles palette with a search and a name) against e2483bf's build with the same
+steps, the list scrolled by the wheel, the arrows, the tube and Up / Down, and at twice the size on 1920 x 1080
+in Polish and German.
 
 **The polar rats** (`editor_edit.cpp`, the section of that name; engine.md "Command stacks and the forms of
 an object"). The palette's polar rat 517 (UNITS AND CREATURES) stood where it was placed, without moving:
@@ -734,13 +770,15 @@ grey and the green fly (262, 263) and the zeppelin (40) fly about as units of th
 (421) wanders with its funnel - one placed stays for good, while the authors' `Tornado()` of `civil.lgc`
 (a map's `TORNADO`, which the editor does not set) removes its own after 2 minutes and makes another.
 Typing while the palette is open searches it (`search_objects`): letters, digits and a space make
-the search (20 at most, Backspace takes one back), shown at the right end of the strip above the
-title (else TYPE A VID OR A NAME there), with SEARCH as the title and no group chosen; the page shows
+the search (20 at most, Backspace takes one back), shown in the search field under the window (else
+TYPE A VID OR A NAME there; "The palette's window" below), with SEARCH as the title and no group chosen; the page shows
 the open palette's objects (All objects or Vehicles, every group, each object once) whose VID is the
 number typed, then those whose VID begins with it, then those whose name has the text in it (the name
 shown or the list's English one, any case), and under the icons Enter's choice (Enter: VID n and its
 name, or NOTHING FOUND). Enter picks it as a click would, Esc clears the search (a second Esc closes
-the palette), a group or Up / Down leave it, and the palette opens with none. Only a character whose
+the palette), a group or Up / Down leave it, and the palette opens with none. A click on the magnifier or
+the field lights the field with its cursor (typing works either way; a second click with nothing typed, or
+Esc, puts it out). Only a character whose
 key went down while the palette was open counts (`g_search_key`), so the bar's 0 that opens it types
 nothing; J of Check the track still steps. Checked in the rig (POLIGON, Polish; 2026-11-29, with UNUSED): the 17 groups and
 UNUSED's pages, 140 and Enter picked the machine gun, "swamp" found the swamp's objects by their

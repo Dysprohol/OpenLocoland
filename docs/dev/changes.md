@@ -131,6 +131,14 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
   passenger car's icon 31 (its weapon 32; the state bar in play shows that too), so it gets its own
   sprite (`STATE_BAR_ICON_NOT_ITS_OWN`; the two had looked like one car twice).
   `build.py` leaves `game/editor/` out of the plain copy.
+- `vid\946search.vid` and `vid\947lens.vid`, the palette's search field and magnifier (editor-ground.md
+  "The palette's window"): `patch_data.make_editor_search` makes the field from the state bar's money plate
+  (`vid\469back.vid`, 122 x 25, two green read-outs): the right end of its money read-out, mirrored for the left
+  end, and a clean column of it between, 252 px long; the magnifier is drawn (a lens and a handle in the
+  read-outs' green on dark glass, 30 px, the size of the menu device's round socket at the window's bottom right).
+  Both are sprites like the money plate, two frames - dark and lit (the read-out's green brighter, the glass
+  glowing) -, VIDs 946 and 947 in `game/objects.override`, and both are among the pictures the editor's interface
+  size enlarges (`INTERFACE_VIDS`).
 - `Locoland.exe` = `Steam.exe` after the patches from `tools/patch_exe.py`:
   1. loads `LocoFix.dll` before WinMain (the call at 0x45952b goes through code at
      0x474830: `LoadLibraryA`, then a jump to WinMain; without the library the game starts
@@ -993,6 +1001,18 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       its rats standing still; lamps placed on a new map unlit by day, lit at night, swapped when the morning
       came and broken by an explosion either way (the broken one left alone), in Run the level and played;
       robots on parade saluting.
+  84. the editor's palette window laid out for every language (editor-ground.md "The palette's window"; the
+      maintainer's request of 2026-11-30): the group list shows 12 rows and scrolls - the wheel over it, small
+      arrows beside it, Up / Down keeping the chosen group in view - with the frame's green tube as its gauge (full
+      at the list's start, its liquid sinking as the list goes down; a click or a drag on it scrolls too); the
+      icons moved right so the longest group name (Czech, 19 characters) ends before them; under the icons the
+      name of the one under the mouse or the search's Enter line, broken into lines of their own (a long name ran
+      past the frame); the army row across the bottom on as many lines as the language needs (German's ran past the
+      frame); the search's field is a brass plate with a green read-out under the window and a magnifier in the
+      frame's round socket (a click on either makes the field wait for a key, lit with its cursor), instead of a
+      small text at the strip's end; the strip shows the icons' page (1 / 2). Checked in the test rig in the six
+      languages, at the normal and the double interface size (Polish, German): the groups, the longest group, a
+      search, NOTHING FOUND, a long name, the Vehicles palette; the old build's (e2483bf) for the same steps.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

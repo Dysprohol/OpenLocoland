@@ -30,9 +30,11 @@
 // icon in VID 944 and a unit's state from the missions - patch_data.make_editor_palette): the
 // groups down the left (meadow, forest, desert, ice, volcanic, swamp, park, pirates, city, industry,
 // railway, flags and crates, wrecks, units and creatures, effects, others; each object in one of them -
-// the Decals tool's list of every decal, GroupDecals, is not shown as a group), a
-// page of 12 icons on the right, the name of the one under the mouse below them, the page arrows when
-// a group has more; typing searches the palette by VID or name (the palette's search). A click on an icon
+// the Decals tool's list of every decal, GroupDecals, is not shown as a group) in a list that scrolls,
+// the frame's green tube its gauge, a page of 12 icons on the right, the name of the one under the mouse
+// below them, the army row across the bottom, the page arrows when a group has more; typing searches the
+// palette by VID or name (the palette's search: its field under the window, the magnifier in the frame's
+// round socket - DEVELOPERS.md "The palette's window"). A click on an icon
 // picks the object - the bar's entry places it, in the army the palette gives it - and closes the
 // panel. Opened for the Arrivals panel's train (panel_open_vehicles_for_train), the Vehicles
 // palette adds the car picked to it and goes back there.
@@ -280,11 +282,26 @@ bool vehicle_group(const std::string& g) { return g.compare(0, sizeof VEHICLE_GR
 int g_group_of[2] = {0, 0}, g_palette_page = 0;   // the group chosen in each palette (0 All objects, 1 Vehicles)
 int& group_index() { return g_group_of[g_vehicles ? 1 : 0]; }
 constexpr int VID_PALETTE_ICONS = 944, VID_FRAME = 456, PALETTE_COLUMNS = 4, PALETTE_ROWS = 3;
-constexpr float GROUP_X = -165, GROUP_Y = -84, GROUP_DY = 12.5f, GRID_X = -20, GRID_Y = -80, CELL = 41, NAME_Y = 92;   // 16 groups above the buttons
-constexpr float GROUPS_BOTTOM = 120;   // the top of the page arrows: more groups than 16 come closer (group_dy)
-// the army of what is placed next, under the icons: ARMY: (and AS IN THE MISSIONS for All objects),
-// then the four armies two a line
-constexpr float ARMY_Y = GRID_Y + PALETTE_ROWS * CELL + 4, ARMY_DY = 14, ARMY_DX = 92;
+// The palette's window (from the picture's middle; its light inner field is about -182..186 by -84..114):
+// the groups down the left, LIST_ROWS rows LIST_DY apart that scroll (the frame's green tube is their gauge),
+// the icons on the right, under them the name of the one under the mouse (or the search's Enter), and across
+// the bottom the army row. (Until 2026-11-30 the groups' rows came closer to fit, the long ones reached the
+// army row's column and the search's Enter line was squeezed under the armies, against the button bar.)
+constexpr float LIST_X = -179, LIST_Y = -80, LIST_DY = 13, LIST_RIGHT = -23;   // 19 characters (the Czech units' group)
+constexpr int LIST_ROWS = 12;
+constexpr float LIST_ARROW_X = -18;   // the middle of the list's small arrows, between it and the icons
+constexpr float GRID_X = -12, GRID_Y = -80, CELL = 41;
+constexpr float NAME_Y = GRID_Y + PALETTE_ROWS * CELL + 3, NAME_DY = 13, NAME_RIGHT = 182;   // 24 characters
+// the army of what is placed next, across the bottom: ARMY: (and AS IN THE MISSIONS for All objects), then
+// the four armies, on as many lines as the language needs (two at most: ARMY_RIGHT is 45 characters out)
+constexpr float ARMY_X = LIST_X, ARMY_Y = 84, ARMY_DY = 14, ARMY_RIGHT = 182;
+// On the device (from its middle): the green glass tube on the right, the group list's gauge - its inside;
+// the round socket at the window's bottom right, the search's magnifier (VID 947); the search field under
+// the window, a brass plate with a read-out (VID 946), its right end beside the socket.
+constexpr float TUBE_L = 268, TUBE_R = 286, TUBE_T = -158, TUBE_B = 57;
+constexpr float LENS_X = 257, LENS_Y = 136, LENS_R = 15;
+constexpr float FIELD_X = 112, FIELD_Y = 162, FIELD_W = 252, FIELD_H = 25, FIELD_TEXT = 12;
+constexpr int VID_SEARCH_FIELD = 946, VID_SEARCH_LENS = 947;
 // the army chosen in each palette (0 All objects, 1 Vehicles); -1: the one the missions give it
 int g_palette_army[2] = {-1, 0};
 const char* const ARMY_KEYS[] = {"CtxOurs", "CtxEnemy", "CtxNeutral", "CtxPirates"};
@@ -366,6 +383,7 @@ const char* name_of(const PaletteObject& o) {
 constexpr size_t SEARCH_MAX = 20;
 std::string g_search;
 bool g_search_key = false;   // a key went down in the palette: the character it makes is the search's
+bool g_search_on = false;    // the magnifier or the field clicked: the field lit with its cursor, waiting for a key
 
 std::string lowered(std::string s) {
     if (!s.empty()) CharLowerBuffA(&s[0], static_cast<DWORD>(s.size()));
@@ -704,23 +722,132 @@ void draw_menu(POINT m) {
     draw_close(m);
 }
 
-// From a group's line to the next: GROUP_DY, closer when more than 16 have to fit above the page arrows
-// (All objects had 18 with UNUSED and DECORATIONS; 16 now, which fit at GROUP_DY).
-float group_dy() {
-    return (std::min)(GROUP_DY, (GROUPS_BOTTOM - GROUP_Y) / (std::max)(1, static_cast<int>(g_groups.size())));
+// ---- the group list, which scrolls ----
+//
+// LIST_ROWS rows show at a time from the palette's first shown group (each palette keeps its own); the
+// wheel over the list or the tube, the small arrows beside it and the tube (a click, a drag) scroll it, and
+// the group chosen (a click, Up / Down) is kept in view.
+int g_list_top[2] = {0, 0};
+bool g_tube_drag = false;   // the tube's liquid held by the mouse
+
+int group_count() { return static_cast<int>(g_groups.size()); }
+int list_rows() { return (std::min)(LIST_ROWS, group_count()); }
+int& list_top() { return g_list_top[g_vehicles ? 1 : 0]; }
+
+void list_scroll_to(int top) { list_top() = (std::max)(0, (std::min)(top, group_count() - list_rows())); }
+
+void list_show_chosen() {
+    const int g = group_index();
+    if (g < list_top()) list_scroll_to(g);
+    else if (g >= list_top() + list_rows()) list_scroll_to(g - list_rows() + 1);
+    else list_scroll_to(list_top());
 }
 
+// Row i of the groups (its top left); a row out of view is above or below the list.
 Place group_place(int i) {
     const Place p = picture();
-    return {p.x + GROUP_X, p.y + GROUP_Y + i * group_dy()};
+    return {p.x + LIST_X, p.y + LIST_Y + (i - list_top()) * LIST_DY};
 }
 
 int group_at(POINT m) {
-    for (int i = 0; i < static_cast<int>(g_groups.size()); ++i) {
+    const Place p = picture();
+    for (int i = list_top(); i < list_top() + list_rows(); ++i) {
         const Place g = group_place(i);
-        if (m.x >= g.x - 4 && m.x < g.x + 140 && m.y >= g.y && m.y < g.y + group_dy()) return i;
+        if (m.x >= g.x - 4 && m.x < p.x + LIST_RIGHT && m.y >= g.y && m.y < g.y + LIST_DY) return i;
     }
     return -1;
+}
+
+bool on_list(POINT m) {
+    const Place p = picture();
+    return m.x >= p.x + LIST_X - 4 && m.x < p.x + GRID_X && m.y >= p.y + LIST_Y && m.y < p.y + LIST_Y + list_rows() * LIST_DY;
+}
+
+// The small arrows beside the first and the last row, shown while the list does not fit: -1 up, 1 down.
+int list_arrow_at(POINT m) {
+    if (group_count() <= list_rows()) return 0;
+    const Place p = picture();
+    if (std::fabs(m.x - (p.x + LIST_ARROW_X)) > 5) return 0;
+    if (m.y >= p.y + LIST_Y - 2 && m.y < p.y + LIST_Y + LIST_DY) return -1;
+    const float last = p.y + LIST_Y + (list_rows() - 1) * LIST_DY;
+    if (m.y >= last && m.y < last + LIST_DY + 2) return 1;
+    return 0;
+}
+
+// The tube's inside on the screen.
+struct Box2 {
+    float l, t, r, b;
+};
+Box2 tube_box() {
+    const Place d = device();
+    return {d.x + TUBE_L, d.y + TUBE_T, d.x + TUBE_R, d.y + TUBE_B};
+}
+
+bool on_tube(POINT m) {
+    const Box2 t = tube_box();
+    return m.x >= t.l - 4 && m.x < t.r + 4 && m.y >= t.t - 4 && m.y < t.b + 4;
+}
+
+// The liquid's surface: the tube full at the list's start, sinking as the list goes down, TUBE_LEFT of it
+// left at its end (the maintainer's choice, 2026-11-30: a level, not a scroll bar's marker).
+constexpr float TUBE_LEFT = 0.08f;
+float tube_drop() { return (TUBE_B - TUBE_T) * (1 - TUBE_LEFT); }
+float tube_surface() {
+    const Box2 t = tube_box();
+    const int last = group_count() - list_rows();
+    return t.t + (last > 0 ? tube_drop() * list_top() / last : 0);
+}
+
+// The mouse on the tube at y: the surface brought there, the list's first row by it.
+void tube_follow(float y) {
+    const Box2 t = tube_box();
+    const int last = group_count() - list_rows();
+    if (last > 0) list_scroll_to(static_cast<int>(std::floor((y - t.t) / tube_drop() * last + 0.5f)));
+}
+
+bool on_lens(POINT m) {
+    const Place d = device();
+    return on_circle(m, {d.x + LENS_X, d.y + LENS_Y}, LENS_R + 2);
+}
+
+bool on_field(POINT m) {
+    const Place d = device();
+    return inside(m, d.x + FIELD_X, d.y + FIELD_Y, FIELD_W, FIELD_H);
+}
+
+// The gauge: the tube's glass emptied above the liquid's surface (tube_surface), the liquid below it with its
+// light edge on the left and a light line at the surface, the tube's ticks on the right - a tick for each
+// group, the chosen one white across -, and a faint line on the left beside the rows in view.
+void draw_tube() {
+    const Box2 t = tube_box();
+    const float surface = std::floor(tube_surface());
+    edit_fill(t.l, t.t, t.r, surface, 0xf0182c12);
+    edit_fill(t.l, surface, t.r, t.b, 0xff6fd833);
+    edit_fill(t.l, surface, t.l + 3, t.b, 0xffaef56e);
+    edit_fill(t.r - 3, surface, t.r, t.b, 0xff3f9a1c);
+    edit_fill(t.l, surface, t.r, surface + 2, 0xffd8ffb0);
+    const int n = (std::max)(1, group_count());
+    for (int i = 0; i < group_count(); ++i) {
+        const float y = std::floor(t.t + (t.b - t.t) * (i + 0.5f) / n);
+        edit_fill(t.r - 7, y, t.r - 1, y + 1, y >= surface + 2 ? 0xff1d4a0c : 0xff4f7a34);
+    }
+    if (group_count() > list_rows()) {   // the rows in view
+        const float a = std::floor(t.t + (t.b - t.t) * list_top() / n), b = std::floor(t.t + (t.b - t.t) * (list_top() + list_rows()) / n);
+        edit_fill(t.l + 4, a + 1, t.l + 6, b - 1, 0x90ffffff);
+    }
+    if (g_search.empty()) {
+        const float y = std::floor(t.t + (t.b - t.t) * (group_index() + 0.5f) / n);
+        edit_fill(t.l + 2, y - 1, t.r - 1, y + 1, 0xffffffff);
+    }
+}
+
+// A small arrow of the list, up or down, as a stack of lines (lit while it can scroll that way).
+void draw_list_arrow(float x, float y, bool up, bool can) {
+    const uint32_t c = can ? 0xfff0e080 : 0x60f0e080;
+    for (int k = 0; k < 4; ++k) {
+        const float row = up ? y - 2 + k : y + 1 - k;
+        edit_fill(x - k, row, x + k + 1, row + 1, c);
+    }
 }
 
 Place cell_place(int i) {   // the middle of the page's cell i
@@ -758,15 +885,20 @@ std::vector<ArmyChoice> army_choices() {
     const Place p = picture();
     float w, h;
     edit_font_size(FONT_TEXT, w, h);
-    const float label = text_width(FONT_TEXT, ui_text("CtxArmy", "ARMY:")) + w;
-    if (!g_vehicles) {
-        const std::string missions = ui_clickable(ui_text("PaletteArmyMissions", "AS IN THE MISSIONS"));
-        out.push_back({-1, missions, p.x + GRID_X + label, p.y + ARMY_Y, text_width(FONT_TEXT, missions.c_str())});
-    }
-    for (int a = 0; a < 4; ++a) {
-        const std::string text = ui_clickable(ui_text(ARMY_KEYS[a], ARMY_WORDS[a]));
-        out.push_back({a, text, p.x + GRID_X + (a % 2) * ARMY_DX, p.y + ARMY_Y + (1 + a / 2) * ARMY_DY, text_width(FONT_TEXT, text.c_str())});
-    }
+    // after the label, one after another a character apart; one that does not fit begins the next line
+    const float first = p.x + ARMY_X + text_width(FONT_TEXT, ui_text("CtxArmy", "ARMY:")) + w;
+    float x = first, y = p.y + ARMY_Y;
+    const auto put = [&](int army, const std::string& text) {
+        const float tw = text_width(FONT_TEXT, text.c_str());
+        if (x > first && x + tw > p.x + ARMY_RIGHT) {
+            x = first;
+            y += ARMY_DY;
+        }
+        out.push_back({army, text, x, y, tw});
+        x += tw + w;
+    };
+    if (!g_vehicles) put(-1, ui_clickable(ui_text("PaletteArmyMissions", "AS IN THE MISSIONS")));
+    for (int a = 0; a < 4; ++a) put(a, ui_clickable(ui_text(ARMY_KEYS[a], ARMY_WORDS[a])));
     return out;
 }
 
@@ -800,17 +932,40 @@ void draw_palette(POINT m) {
     const bool searching = !g_search.empty();
     draw_frame(VID_MENU_PICTURE, searching ? ui_text("PaletteSearchTitle", "SEARCH")
                                  : group.empty() ? header : ui_text(group.c_str(), group.c_str() + 5));
-    const Place p = picture();
+    const Place p = picture(), d = device();
+    float w, h;
+    edit_font_size(FONT_TEXT, w, h);
     if (!group.empty() || searching) edit_draw_text(FONT_TEXT, p.x + STRIP_X, p.y + STRIP_Y, header, STEP + 3);
-    const std::string typed = searching ? g_search + "_" : ui_text("PaletteSearchHint", "TYPE A VID OR A NAME");
-    edit_draw_text(searching ? FONT_LIT : FONT_TEXT, p.x + TEXT_RIGHT - text_width(FONT_TEXT, typed.c_str()), p.y + STRIP_Y, typed.c_str(),
-                   STEP + 3);
+    if (shown_pages() > 1) {   // the page of the icons at the strip's right end, as the help's pages have it
+        const std::string number = ui_printf(ui_format("HelpPageNumber", "%d / %d"), g_palette_page + 1, shown_pages());
+        edit_draw_text(FONT_TEXT, p.x + TEXT_RIGHT - text_width(FONT_TEXT, number.c_str()), p.y + STRIP_Y, number.c_str(), STEP + 3);
+    }
+    // the search: the magnifier in the socket and the field under the window, lit while a search is typed or
+    // the field waits for one (a click on either); the text typed and its cursor, else what to type
+    const bool lit = searching || g_search_on;
+    edit_draw_picture(VID_SEARCH_LENS, lit || on_lens(m) ? 1 : 0, d.x + LENS_X, d.y + LENS_Y, STEP + 2);
+    edit_draw_picture(VID_SEARCH_FIELD, lit ? 1 : 0, d.x + FIELD_X, d.y + FIELD_Y, STEP + 2);
+    const float field_x = d.x + FIELD_X - FIELD_W / 2 + FIELD_TEXT, field_y = d.y + FIELD_Y - h / 2;
+    const bool blink = GetTickCount() / 400 % 2 == 0;
+    if (searching) {
+        const float end = edit_draw_text(FONT_LIT, field_x, field_y, g_search.c_str(), STEP + 3);
+        if (blink) edit_draw_text(FONT_LIT, end, field_y, "_", STEP + 3);
+    } else {
+        if (g_search_on && blink) edit_draw_text(FONT_LIT, field_x, field_y, "_", STEP + 3);
+        edit_draw_text(FONT_TEXT, field_x + (g_search_on ? 2 * w : 0), field_y, ui_text("PaletteSearchHint", "TYPE A VID OR A NAME"), STEP + 3);
+    }
+    // the groups in view, the chosen one lit; the small arrows while the list does not fit; the tube as its gauge
     const int hover_group = group_at(m);
-    for (int i = 0; i < static_cast<int>(g_groups.size()); ++i) {
+    for (int i = list_top(); i < list_top() + list_rows(); ++i) {
         const Place g = group_place(i);
         edit_draw_text((i == group_index() && !searching) || i == hover_group ? FONT_LIT : FONT_TEXT, g.x, g.y,
                        ui_clickable(ui_text(g_groups[i].c_str(), g_groups[i].c_str() + 5)).c_str(), STEP + 3);
     }
+    if (group_count() > list_rows()) {
+        draw_list_arrow(p.x + LIST_ARROW_X, p.y + LIST_Y + LIST_DY / 2, true, list_top() > 0);
+        draw_list_arrow(p.x + LIST_ARROW_X, p.y + LIST_Y + (list_rows() - 0.5f) * LIST_DY, false, list_top() + list_rows() < group_count());
+    }
+    draw_tube();
     const std::vector<const PaletteObject*> objects = shown_objects();
     const int per = PALETTE_COLUMNS * PALETTE_ROWS;
     const PaletteObject* hover = object_at(m);
@@ -821,24 +976,44 @@ void draw_palette(POINT m) {
         if (objects[k]->frame >= 0) edit_draw_picture(VID_PALETTE_ICONS, objects[k]->frame, c.x, c.y, STEP + 2);
         if (objects[k] == hover) edit_draw_picture(VID_FRAME, 0, c.x, c.y, STEP + 3);
     }
+    // under the icons, broken at spaces into lines of NAME_RIGHT: the name of the one under the mouse (and its
+    // VID), else the search's: what Enter picks - its VID, then its name lit - or NOTHING FOUND
+    std::vector<std::pair<std::string, int>> words;
+    const auto add = [&](const std::string& text, int font, bool whole = false) {   // whole: not broken
+        if (whole) {
+            words.push_back({text, font});
+            return;
+        }
+        size_t a = 0;
+        while (a < text.size()) {
+            size_t b = text.find(' ', a);
+            if (b == std::string::npos) b = text.size();
+            if (b > a) words.push_back({text.substr(a, b - a), font});
+            a = b + 1;
+        }
+    };
     if (hover) {
-        char line[128];
-        std::snprintf(line, sizeof line, "%s (VID %d)", name_of(*hover), hover->nvid);
-        edit_draw_text(FONT_LIT, p.x + GRID_X, p.y + NAME_Y, line, STEP + 3);
+        add(name_of(*hover), FONT_LIT);
+        add("(VID " + std::to_string(hover->nvid) + ")", FONT_LIT, true);
     } else if (searching && objects.empty()) {
-        edit_draw_text(FONT_TEXT, p.x + GRID_X, p.y + NAME_Y, ui_text("PaletteNothingFound", "NOTHING FOUND"), STEP + 3);
-    } else if (searching) {   // what Enter picks, its name on a line of its own (the two in one ran past the frame)
-        float w, h;
-        edit_font_size(FONT_TEXT, w, h);
-        const std::string line = ui_printf(ui_format("PaletteSearchEnter", "Enter: VID %d"), objects[0]->nvid);
-        edit_draw_text(FONT_TEXT, p.x + GRID_X, p.y + NAME_Y, line.c_str(), STEP + 3);
-        edit_draw_text(FONT_TEXT, p.x + GRID_X, p.y + NAME_Y + h, name_of(*objects[0]), STEP + 3);
+        add(ui_text("PaletteNothingFound", "NOTHING FOUND"), FONT_TEXT);
+    } else if (searching) {
+        add(ui_printf(ui_format("PaletteSearchEnter", "Enter: VID %d"), objects[0]->nvid), FONT_TEXT, true);
+        add(name_of(*objects[0]), FONT_LIT);
+    }
+    float x = p.x + GRID_X, y = p.y + NAME_Y;
+    for (const auto& word : words) {
+        const float ww = text_width(word.second, word.first.c_str());
+        if (x > p.x + GRID_X && x + ww > p.x + NAME_RIGHT) {
+            x = p.x + GRID_X;
+            y += NAME_DY;
+        }
+        edit_draw_text(word.second, x, y, word.first.c_str(), STEP + 3);
+        x += ww + w;
     }
     const std::vector<ArmyChoice> armies = army_choices();
     if (!armies.empty()) {   // the army of what is placed next, the chosen one underlined
-        float w, h;
-        edit_font_size(FONT_TEXT, w, h);
-        edit_draw_text(FONT_TEXT, p.x + GRID_X, p.y + ARMY_Y, ui_text("CtxArmy", "ARMY:"), STEP + 3);
+        edit_draw_text(FONT_TEXT, p.x + ARMY_X, p.y + ARMY_Y, ui_text("CtxArmy", "ARMY:"), STEP + 3);
         const ArmyChoice* over = army_at(m, armies);
         for (const ArmyChoice& c : armies) {
             const bool chosen = g_palette_army[g_vehicles ? 1 : 0] == c.army;
@@ -940,6 +1115,7 @@ bool panel_on_menu(POINT m) { return on_circle(m, menu_button(), MENU_R); }
 const char* panel_tip(POINT m) {
     if (on_circle(m, help_button(), HELP_R)) return ui_text("ButtonHelp", "Help (F1)");
     if (on_circle(m, menu_button(), MENU_R)) return ui_text("ButtonMenu", "Menu");
+    if (g_panel == Panel::Palette && (on_lens(m) || on_field(m))) return ui_text("PaletteSearchHint", "TYPE A VID OR A NAME");
     if (g_panel == Panel::Menu) {
         const int row = row_at(m);
         if (row >= 0 && COMMANDS[row].id == ID_RUN)
@@ -963,6 +1139,7 @@ namespace {
 void palette_pick(const PaletteObject* o) {
     patch::log("panel: palette picks VID %d%s", o->nvid, g_search.empty() ? "" : " (the search's)");
     g_search.clear();
+    g_search_on = false;
     if (g_for_train != Panel::None) {   // a car for the train of the panel it came from
         const Panel back = g_for_train;
         open(back);
@@ -981,6 +1158,7 @@ void palette_char(WPARAM c) {
     if (c == VK_BACK && !g_search.empty()) g_search.pop_back();
     else if (c >= 32 && c != 127 && g_search.size() < SEARCH_MAX && !(g_search.empty() && c == ' ')) g_search += static_cast<char>(c);
     else return;
+    g_search_on = true;   // emptied by Backspace, the field still waits for a key
     g_palette_page = 0;
     patch::log("panel: palette search \"%s\" - %u found", g_search.c_str(), static_cast<unsigned>(search_objects().size()));
 }
@@ -1035,23 +1213,40 @@ bool panel_message(HWND window, UINT m, WPARAM w, POINT mouse) {
                 group_index() = group_at(mouse);
                 g_palette_page = 0;
                 g_search.clear();
+                g_search_on = false;
+            } else if (list_arrow_at(mouse)) {
+                list_scroll_to(list_top() + list_arrow_at(mouse));
+            } else if (on_tube(mouse)) {   // the liquid's surface brought to the mouse, and dragged
+                g_tube_drag = true;
+                tube_follow(static_cast<float>(mouse.y));
+            } else if (on_lens(mouse) || on_field(mouse)) {   // the search: the field waits for a key (again: not)
+                g_search_on = !g_search.empty() || !g_search_on;
+                patch::log("panel: palette search %s", g_search_on ? "on" : "off");
             } else if (const PaletteObject* o = object_at(mouse)) {
                 palette_pick(o);
             }
         }
         return true;
+    case WM_MOUSEMOVE:   // the tube's liquid dragged; the view still scrolls at the edge as usual
+        if (g_panel == Panel::Palette && g_tube_drag) tube_follow(static_cast<float>(mouse.y));
+        return false;
     case WM_RBUTTONDOWN:
         if (g_panel == Panel::Help && g_page >= 0) show_page(-1);   // a help page: back to the contents
         else if (!(g_panel == Panel::Arrivals && arrivals_back()) && !(g_panel == Panel::Factory && factory_back())) open(g_for_train);
         return true;
     case WM_MOUSEWHEEL:
         if (g_panel == Panel::Help) turn_page(GET_WHEEL_DELTA_WPARAM(w) > 0 ? -1 : 1);
-        if (g_panel == Panel::Palette)
+        if (g_panel == Panel::Palette && (on_list(mouse) || on_tube(mouse)))   // the group list
+            list_scroll_to(list_top() + (GET_WHEEL_DELTA_WPARAM(w) > 0 ? -1 : 1));
+        else if (g_panel == Panel::Palette)   // the icons' pages
             g_palette_page = (std::max)(0, (std::min)(g_palette_page + (GET_WHEEL_DELTA_WPARAM(w) > 0 ? -1 : 1), shown_pages() - 1));
         return true;
     case WM_KEYDOWN:
         if (g_panel == Panel::Palette) g_search_key = true;   // the character of this key goes to the search
-        if (g_panel == Panel::Palette && w == VK_ESCAPE && !g_search.empty()) g_search.clear();   // Esc: the search first
+        if (g_panel == Panel::Palette && w == VK_ESCAPE && (!g_search.empty() || g_search_on)) {   // Esc: the search first
+            g_search.clear();
+            g_search_on = false;
+        }
         else if (g_panel == Panel::Palette && w == VK_RETURN && !g_search.empty()) {
             const std::vector<const PaletteObject*> found = search_objects();
             if (!found.empty()) palette_pick(found[0]);
@@ -1073,11 +1268,14 @@ bool panel_message(HWND window, UINT m, WPARAM w, POINT mouse) {
             group_index() = (std::max)(0, (std::min)(group_index() + (w == VK_UP ? -1 : 1), static_cast<int>(g_groups.size()) - 1));
             g_palette_page = 0;
             g_search.clear();
+            g_search_on = false;
+            list_show_chosen();
         } else if (g_panel == Panel::Palette && (w == VK_LEFT || w == VK_PRIOR)) g_palette_page = (std::max)(0, g_palette_page - 1);
         else if (g_panel == Panel::Palette && (w == VK_RIGHT || w == VK_NEXT))
             g_palette_page = (std::min)(shown_pages() - 1, g_palette_page + 1);
         return true;
     case WM_LBUTTONUP:   // a car held down in the Arrivals or a factory's panel: its click, or the strip's unit
+        g_tube_drag = false;
         if (g_panel == Panel::Arrivals) arrivals_release(mouse);
         else if (g_panel == Panel::Factory) factory_release(mouse);
         return true;
@@ -1172,9 +1370,13 @@ void panel_reset() {
 void panel_open_palette(bool vehicles) {
     g_for_train = Panel::None;
     g_search.clear();
+    g_search_on = false;
+    g_tube_drag = false;
     g_search_key = false;   // the key that opened it (the bar's 0) types nothing
     load_palette();
     show_groups(vehicles);
+    group_index() = (std::max)(0, (std::min)(group_index(), static_cast<int>(g_groups.size()) - 1));
+    list_show_chosen();
     open(Panel::Palette);
 }
 

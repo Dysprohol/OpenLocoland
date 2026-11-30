@@ -356,7 +356,9 @@ INTERFACE_VIDS = (450, 938, 455, 456, 457, 458, 459, 463, 469, 497, 498, 499, 50
                   # the editor's own (its interface size, LocoFix editor_edit.cpp): its icons, the Help and Menu
                   # buttons, the palette's icons, the panels' device, pictures, lamp and buttons, the titles' font
                   # and the lit menu font
-                  939, 942, 943, 944, 466, 484, 486, 472, 475, 476, 477, 3, 7)
+                  939, 942, 943, 944, 466, 484, 486, 472, 475, 476, 477, 3, 7,
+                  # the palette's search field and magnifier (make_editor_search)
+                  946, 947)
 INTERFACE_BOX_ONLY = (502, 503)   # vid\empty.vid: nothing drawn, only their box (the money and speed tips) grows
 # The panels' device (vid\466back.vid, 1024 x 768) is mostly empty round its middle 579 x 479: its bigger copies
 # are only this much of it, centred (so drawn at the same place), 2.8 instead of 7 million pixels at three times.
@@ -1355,6 +1357,136 @@ def make_custom_edit_icon(vid_folder, output):
         lamp.update(frameCount=len(frames), width=size, height=size, textures=1)
         json.dump(lamp, open(os.path.join(folder, "vid.json"), "w", encoding="utf-8"), indent=2)
         map_tool.pack(folder, output)
+        return True
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+# The palette's search (LocoFix editor_panel.cpp): its field, a brass plate with one long green read-out
+# under the menu device's window (vid\946search.vid, VID 946), and the magnifier in the device's round
+# socket at the window's bottom right (vid\947lens.vid, VID 947). The plate is the state bar's money plate
+# (vid\469back.vid, 122 x 25: two read-outs, the speed's and the money's) made SEARCH_PLATE wide: the right
+# end of its money read-out, mirrored for the left end, and a clean column of it repeated between. Both are
+# 16-bit sprites without a palette, two frames: 0 dark, 1 lit (the read-out's green, the magnifier's glass
+# glowing). Black is a sprite's transparent colour, so no drawn pixel is darker than DARKEST.
+SEARCH_PLATE = 252
+SEARCH_PLATE_END = 100        # the money plate's columns from here to its right edge: the right end
+SEARCH_PLATE_MIDDLE = 99      # the column repeated (brass, read-out, brass; no sign, no rivet)
+SEARCH_LENS = 30              # the socket's dark disc, 30 px across
+DARKEST = 12
+
+
+def _search_frames_png(frames, path):
+    """Saves `frames` (RGBA images of one size) side by side as a sprite's frames.png, a transparent pixel
+    transparent and no drawn one darker than DARKEST."""
+    from PIL import Image
+    w, h = frames[0].size
+    sheet = Image.new("RGBA", (w * len(frames), h), (0, 0, 0, 0))
+    for i, frame in enumerate(frames):
+        px = frame.load()
+        for y in range(h):
+            for x in range(w):
+                r, g, b, a = px[x, y]
+                if a >= 128:
+                    sheet.putpixel((i * w + x, y), (max(r, DARKEST), max(g, DARKEST), max(b, DARKEST), 255))
+    sheet.save(path)
+
+
+def _search_sprite(folder, frames, output):
+    import json
+    import map_tool
+    os.makedirs(folder, exist_ok=True)
+    w, h = frames[0].size
+    _search_frames_png(frames, os.path.join(folder, "frames.png"))
+    with open(os.path.join(folder, "frames.tsv"), "w", encoding="utf-8", newline="\n") as f:
+        f.write("frame\treference\tshadow\traw\n" + "".join("%d\t\t\t\n" % i for i in range(len(frames))))
+    json.dump({"chunks": ["HEAD", "DATA"], "imageFlags": "0x11", "frameSpeed": 71, "frameCount": len(frames),
+               "width": w, "height": h, "kind": "sprite", "sheet": {"columns": len(frames), "cellWidth": w, "cellHeight": h}},
+              open(os.path.join(folder, "vid.json"), "w", encoding="utf-8"), indent=2)
+    map_tool.pack(folder, output)
+
+
+def _readout(rgb):
+    """Whether a pixel of the money plate is its green read-out (not the brass round it)."""
+    r, g, b = rgb[:3]
+    return g > r + 30 and g > b + 30
+
+
+def _lit(rgb):
+    """A read-out's pixel lit: its green brighter, as a lamp behind it."""
+    r, g, b = rgb[:3]
+    return (min(255, r + 6), min(255, g * 3 // 2 + 16), min(255, b + 6), 255)
+
+
+def make_editor_search(vid_folder, plate_output, lens_output):
+    """Writes `plate_output` (vid\\946search.vid) from vid\\469back.vid and `lens_output` (vid\\947lens.vid).
+    Returns False (and writes nothing) when the money plate is not the image this expects."""
+    import json
+    import math
+    import shutil
+    import tempfile
+    from PIL import Image, ImageDraw
+    import map_tool
+
+    path = os.path.join(vid_folder, "469back.vid")
+    if not os.path.isfile(path):
+        return False
+    work = tempfile.mkdtemp(prefix="editorsearch_")
+    try:
+        map_tool.unpack(path, os.path.join(work, "469"))
+        meta = json.load(open(os.path.join(work, "469", "vid.json"), encoding="utf-8"))
+        if meta["kind"] != "sprite" or (meta["width"], meta["height"]) != (122, 25):
+            return False
+        money = Image.open(os.path.join(work, "469", "frames.png")).convert("RGBA").crop((0, 0, 122, 25))
+        h = money.height
+        right = money.crop((SEARCH_PLATE_END, 0, money.width, h))
+        column = money.crop((SEARCH_PLATE_MIDDLE, 0, SEARCH_PLATE_MIDDLE + 1, h))
+        if not any(_readout(column.getpixel((0, y))) for y in range(h)):
+            return False
+        plate = Image.new("RGBA", (SEARCH_PLATE, h))
+        plate.paste(right.transpose(Image.FLIP_LEFT_RIGHT), (0, 0))
+        for x in range(right.width, SEARCH_PLATE - right.width):
+            plate.paste(column, (x, 0))
+        plate.paste(right, (SEARCH_PLATE - right.width, 0))
+        for x in range(SEARCH_PLATE):   # opaque everywhere: the money plate's cut corner is not mirrored in
+            for y in range(h):
+                if plate.getpixel((x, y))[3] < 128:
+                    plate.putpixel((x, y), plate.getpixel((x, y - 1)) if y else (90, 70, 40, 255))
+        lit = plate.copy()
+        px = lit.load()
+        for y in range(h):
+            for x in range(SEARCH_PLATE):
+                if _readout(px[x, y]):
+                    px[x, y] = _lit(px[x, y])
+        _search_sprite(os.path.join(work, "plate"), [plate, lit], plate_output)
+
+        # the magnifier: drawn four times as big and reduced, on the socket's dark glass (the read-out's
+        # green), a ring and a handle in the read-outs' signs' green (the speed's arrows, the money's $)
+        k, n = 4, SEARCH_LENS
+        frames = []
+        for on in (False, True):
+            big = Image.new("RGBA", (n * k, n * k), (0, 0, 0, 0))
+            d = ImageDraw.Draw(big)
+            glass = (0, 104, 0) if on else (0, 46, 0)
+            rim = (0, 70, 0) if on else (0, 30, 0)
+            d.ellipse((0, 0, n * k - 1, n * k - 1), fill=rim + (255,))
+            d.ellipse((2 * k, 2 * k, (n - 2) * k - 1, (n - 2) * k - 1), fill=glass + (255,))
+            sign = (150, 255, 60) if on else (40, 150, 0)
+            cx, cy, r = 12.5 * k, 12.5 * k, 6.5 * k   # the lens, up and left of the middle
+            d.ellipse((cx - r, cy - r, cx + r, cy + r), outline=sign + (255,), width=int(2.2 * k))
+            if on:   # light in the lens
+                d.ellipse((cx - r + 3 * k, cy - r + 3 * k, cx + r - 3 * k, cy + r - 3 * k), fill=(70, 170, 30, 255))
+            a = math.radians(45)
+            x0, y0 = cx + r * math.cos(a), cy + r * math.sin(a)
+            d.line((x0, y0, 22.5 * k, 22.5 * k), fill=sign + (255,), width=int(3.4 * k))
+            small = big.resize((n, n), Image.LANCZOS)
+            px = small.load()
+            for y in range(n):   # the disc's soft edge laid onto the socket's black
+                for x in range(n):
+                    r_, g_, b_, a_ = px[x, y]
+                    px[x, y] = (r_ * a_ // 255, g_ * a_ // 255, b_ * a_ // 255, 255) if a_ >= 64 else (0, 0, 0, 0)
+            frames.append(small)
+        _search_sprite(os.path.join(work, "lens"), frames, lens_output)
         return True
     finally:
         shutil.rmtree(work, ignore_errors=True)

@@ -25,6 +25,11 @@ nvid	name	spriteType	spriteClass	flags	moveMask	sizeX	sizeY	sizeZ	maxHp	speed	sp
 # and the wrench of the state bar's atlas as the page's green glyph, its mouse tip MenuVid945AllDir
 # (patch_data.make_custom_edit_icon)
 945	Custom maps edit	0x400	FRAME	0x2800	0xf	22	22	0	0	0	0	999999	999999	2500	1	1	1	1	vid\945edit.vid
+# VIDs 946-947: the search of the editor's palette (LocoFix editor_panel.cpp) - its field, a brass plate
+# with a green read-out under the menu device's window, and the magnifier in the device's round socket;
+# sprites like the money plate VID 469 they are made from (patch_data.make_editor_search), frame 0 dark, 1 lit
+946	Editor search field	0x400	FRAME	0x2800	0xf	252	25	0	0	0	0	999999	999999	2500	1	1	1	1	vid\946search.vid
+947	Editor search button	0x400	FRAME	0x2800	0xf	30	30	0	0	0	0	999999	999999	2500	1	1	1	1	vid\947lens.vid
 # VID 481: the title board the intro shows after the logo clip (maps\logo.lgc, 6 s) - the game's
 # vid\logo.bmp (LOCOLAND / STEAMLAND on black, per language) replaced by the OpenLocoland logo on
 # nothing: vid\481logo.vid, a sprite with only the logo's pixels drawn, made by build.py from
