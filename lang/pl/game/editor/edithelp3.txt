@@ -2,13 +2,13 @@ ZAZNACZANIE I STAWIANIE
 
 ZAZNACZ OBIEKT          LPM NA NIM
 PRZESU— GO              PRZECI•GNIJ GO
-OBR”∆ GO (STR. 15)      CTRL+K”£KO LUB R / E
+OBR”∆ GO (STR. 15)      R / E, CTRL+K”£KO
 JEGO PANEL              PPM NA NIM
 USU— GO                 DEL
+KOPIUJ / WSTAW / OBOK   CTRL+C / V / D
 POSTAW Z PASKA          WYB”R, LPM NA MAPIE
 WR”∆ DO ZAZNACZANIA     PPM LUB ESC
-PRZESU— WIDOK           åRODKOWY PRZYCISK,
-                        STRZA£KI,
-                        KRAW Dè EKRANU
+PRZESU— WIDOK           åRODKOWY, STRZA£KI
 POWI KSZENIE / 100%     K”£KO, CTRL+0
-COFNIJ/PON”W (DO 500)   CTRL+Z / CTRL+Y
+COFNIJ / PON”W          CTRL+Z / CTRL+Y
+KAØD• ZMIAN  MOØNA COFN•∆ (OSTATNIE 500).
