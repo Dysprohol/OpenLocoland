@@ -218,6 +218,32 @@ Strings convert to numbers with `atoi` (or hex for "0x..."), + of two strings co
 stores object and arg in the function's first two parameters. The return value is 1 when
 the script destroyed that object (`Destroy` on it), so the caller stops using it.
 
+**Command stacks and the forms of an object.** Every object has a command stack (`GameObject.commands`,
++0x58: 16-byte entries act, var1, var2, var3) that a map saves and loads with it (`ACT_SAVE` / `ACT_RESTORE`;
+`map_tool.py` shows it as the `commands` column, the bottom entry first). The stack runs from its top:
+when an animation ends `Object_Update` takes the next entry - an act up to 16 is an animation (`ANI_...`,
+9 the salute), the others go to `Object_Action` (`ACT_MOVE` 33 walks to a marker made at var1, var2, var3,
+`ACT_PAUSE` 40, `ACT_STOP` 39, `ACT_CHANGE_VID` 62 makes the object another VID). `ACT_CYCLE_STACK` 71 n,
+put at the bottom, makes the stack's count n + 1 again, so the n entries above it run once more: a
+loop, and an entry above the n runs once at the start. The authors' editor wrote such loops into
+the maps: l16's three polar rats (517, "goes up the hill") walk up the ice hill, `ACT_CHANGE_VID` into 518
+("slides down the hill") or 519 ("on its belly"), slide down, salute, pause and turn back into 517; the
+outro's 55 miner and 30 engineer robots on parade (74, 79) march by their loops. A 517 with no stack
+stands - its STAND animation is one frame. The other ways the game turns one VID into another, so that
+the second is a form of the first and not an object of its own (the editor's palette leaves them out,
+editor-ground.md "The palette's groups and search"): the DEATH animation's child in `objects.res`
+(102 -> 103 the destroyed factory, 104 -> 105 the destroyed repair point, 157 / 158 -> 159 the broken
+lamp, 265 -> 267 the dead fly nest), `ReplaceUnit` of a script (`daynight.lgc`: every lamp 151 becomes
+157 by day or 158 by night when the level starts, and `ChangeFonarState` swaps 157 and 158 as the
+light changes; l04 / l18: the crusher drums 143 -> 139 and the corkscrews 142 -> 147 once no tower
+stands), `ACT_CHANGE_VID` of a handler (`F832_9` / `F833_9`: a click opens and closes the gear
+pedestal, 832 <-> 833), a part the engine links to its host (the volcano 290's plug 531), and what a
+generator or a script makes and removes itself (the generator 505's bears 511-513 - `F505_0` makes
+511 + Random(3), so 514 never comes -, which rise out of the water and sink back, `bear`; the volcano's
+eruption makes 530, the volcano without its plug, and 532; `scillas.lgc` the Scylla 253 on its stand
+252, `pirates.lgc` the crusher drums 143 on their stand 144). 270, named a polar rat as 511-514, is the
+same picture as 511 with its animation on the salute instead of OPEN, and nothing makes it.
+
 **Bytecode.** One opcode byte, some with an operand. `<i32>` is a little-endian int;
 jumps are relative to the position of their operand; `slot` is a stack slot number.
 

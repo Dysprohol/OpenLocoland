@@ -1640,7 +1640,7 @@ int decal_nvid() {
 
 // The tool at work: the entry's, except that a decal picked in the All objects palette makes the entry
 // the Decals tool - the scatter brush -, so a decal is placed one way wherever it was picked (the
-// palette's DECORATIONS category and the Decals entry's row are one list, find_decals).
+// Decals tool's list and its row are one list, find_decals).
 Tool tool() {
     if (entry().nvid == PALETTE_NVID && is_decal(g_picked_nvid[0])) return Tool::Decals;
     return entry().tool;
@@ -1669,9 +1669,10 @@ const char* place_label() {
     return name && *name ? name : label_of(entry());
 }
 
-// The decals: the palette's DECORATIONS group (GroupDecals of game/editor/palette.tsv - the 61 class-8
-// VIDs of objects.res, which build.py checks the group against), in its order. The row above the bar
-// and the palette show the one list; the editor mode loads the decals as class 0 (Vid_Read).
+// The decals: the Decals tool's list (GroupDecals of game/editor/palette.tsv - the 61 class-8 VIDs of
+// objects.res, which build.py checks the list against, ordered by land), in its order: the row above the
+// bar shows it as DECORATIONS (not a group of the palette, where each decal stands in its land's group);
+// the editor mode loads the decals as class 0 (Vid_Read).
 void find_decals() {
     if (!g_decals.empty()) return;
     g_decals = panel_group_nvids("GroupDecals");
@@ -3596,6 +3597,117 @@ void copy_unit_state(uint8_t* o) {
     }
 }
 
+// ---- the polar rats ----
+//
+// The game's polar rats (517, "goes up the hill") are l16's three, and each lives by a command stack of
+// its own that the map holds: a loop (ACT_CYCLE_STACK n, the bottom entry: the n entries above it run
+// again; the stack runs from its top) of walks (ACT_MOVE x, y, z), ACT_STOP, pauses, the animation 9 and
+// ACT_CHANGE_VID - it walks up the ice hill as 517, turns into 518 ("slides down the hill") or 519 ("on
+// its belly") and slides down, plays 9, stands a second and is a 517 again. A 517 made without a stack
+// stands (its STAND is one frame), so the palette's rat stood. A rat placed in the editor gets the stack
+// of one of l16's rats (the three in turn) moved to where it stands, and before the map is saved (also
+// for Run the level) the route of a rat with one of those stacks is put where the rat stands now, so a
+// rat moved in the editor takes its route along; l16's own rats stand where their routes begin and keep
+// them as they are. 518 and 519 are its looks while sliding (not in the palette); 511-514 are the bears
+// of the generator 505, made and removed by its script (F505_0, `bear`).
+constexpr int VID_POLAR_RAT = 517, VID_RAT_SLIDING = 518, VID_RAT_BELLY = 519;
+constexpr int ACT_MOVE = 33;
+struct RatCommand {
+    int act, v1, v2, v3;
+};
+struct RatRoute {
+    int x, y, z;   // where the rat stands on l16
+    std::vector<RatCommand> commands;   // the map's order: the bottom of the stack first
+};
+const RatRoute& rat_route(int k) {
+    static const RatRoute routes[] = {
+        {2240, 907, 4, {{71, 12, 0, 0}, {33, 2240, 907, 4}, {62, 517, 0, 0}, {40, 1000, 0, 0}, {9, 0, 0, 0}, {39, 0, 0, 0},
+                        {33, 2367, 812, 12}, {9, 0, 0, 0}, {62, 518, 0, 0}, {33, 2130, 616, 43}, {33, 2026, 523, 4},
+                        {33, 1986, 577, 4}, {33, 2057, 757, 4}}},
+        {2115, 501, 4, {{71, 14, 0, 0}, {33, 2115, 501, 0}, {33, 2183, 523, 4}, {33, 2319, 601, 4}, {33, 2399, 709, 4},
+                        {62, 517, 0, 0}, {40, 1000, 0, 0}, {9, 0, 0, 0}, {39, 0, 0, 0}, {33, 2393, 827, 4}, {9, 0, 0, 0},
+                        {62, 518, 0, 0}, {33, 2117, 602, 35}, {33, 2061, 583, 17}, {33, 2014, 546, 4}}},
+        {2584, 748, 4, {{71, 24, 0, 0}, {33, 2584, 748, 4}, {33, 2578, 859, 4}, {62, 517, 0, 0}, {40, 1000, 0, 0},
+                        {9, 0, 0, 0}, {39, 0, 0, 0}, {33, 2390, 794, 4}, {9, 0, 0, 0}, {62, 518, 0, 0},
+                        {33, 2200, 619, 43}, {33, 1987, 539, 4}, {33, 1952, 632, 4}, {33, 2059, 780, 4},
+                        {33, 2310, 919, 4}, {62, 517, 0, 0}, {40, 1000, 0, 0}, {9, 0, 0, 0}, {39, 0, 0, 0},
+                        {33, 2364, 821, 5}, {9, 0, 0, 0}, {62, 519, 0, 0}, {33, 2151, 614, 44}, {33, 2011, 506, 4},
+                        {33, 2205, 510, 4}, {40, 10000, 0, 0}}},
+    };
+    return routes[k % 3];
+}
+
+bool is_rat(uint8_t* o) {
+    const int n = nvid_of(o);
+    return n == VID_POLAR_RAT || n == VID_RAT_SLIDING || n == VID_RAT_BELLY;
+}
+
+// The rat's stack is route k's moved by (dx, dy, dz): true and the move, or false.
+bool rat_route_of(uint8_t* o, int k, int& dx, int& dy, int& dz) {
+    const RatRoute& r = rat_route(k);
+    const int count = at<int>(o + O_COMMANDS, LIST_COMMANDS_COUNT);
+    const int* items = at<int*>(o + O_COMMANDS, LIST_COMMANDS_ITEMS);
+    if (!items || count != static_cast<int>(r.commands.size())) return false;
+    bool first = true;
+    for (int i = 0; i < count; ++i) {
+        const RatCommand& c = r.commands[i];
+        const int* e = items + 4 * i;
+        if (e[0] != c.act) return false;
+        if (c.act != ACT_MOVE) {
+            if (e[1] != c.v1 || e[2] != c.v2 || e[3] != c.v3) return false;
+            continue;
+        }
+        if (first) dx = e[1] - c.v1, dy = e[2] - c.v2, dz = e[3] - c.v3, first = false;
+        else if (e[1] - c.v1 != dx || e[2] - c.v2 != dy || e[3] - c.v3 != dz) return false;
+    }
+    return !first;
+}
+
+// Gives a rat route k with its start where the rat stands.
+void give_rat_route(uint8_t* o, int k) {
+    const RatRoute& r = rat_route(k);
+    const int dx = static_cast<int>(std::lround(at<float>(o, O_X))) - r.x;
+    const int dy = static_cast<int>(std::lround(at<float>(o, O_Y))) - r.y;
+    const int dz = static_cast<int>(std::lround(at<float>(o, O_Z))) - r.z;
+    act(o, ACT_CLEAR_COMMANDS);
+    for (const RatCommand& c : r.commands) {
+        const bool move = c.act == ACT_MOVE;
+        reinterpret_cast<Push_t>(COMMAND_PUSH)(o + O_COMMANDS, nullptr, c.act, c.v1 + (move ? dx : 0),
+                                               c.v2 + (move ? dy : 0), c.v3 + (move ? dz : 0));
+    }
+}
+
+// A rat placed: the next of the three routes (by how many rats the map has besides it).
+void place_rat(uint8_t* o) {
+    if (nvid_of(o) != VID_POLAR_RAT || at<int>(o + O_COMMANDS, LIST_COMMANDS_COUNT) > 0) return;
+    int others = 0;
+    for_each_object([&](uint8_t* s) { others += s != o && is_rat(s); });
+    give_rat_route(o, others);
+    patch::log("edit: polar rat at %.0f,%.0f - the route of l16's rat %d from there", at<float>(o, O_X), at<float>(o, O_Y),
+               others % 3 + 1);
+}
+
+// Before a save: each rat with one of the routes has it begin where the rat stands.
+void rats_before_save() {
+    unsigned moved = 0;
+    for_each_object([&](uint8_t* o) {
+        if (!is_rat(o)) return;
+        for (int k = 0; k < 3; ++k) {
+            int dx = 0, dy = 0, dz = 0;
+            if (!rat_route_of(o, k, dx, dy, dz)) continue;
+            const RatRoute& r = rat_route(k);
+            if (dx != static_cast<int>(std::lround(at<float>(o, O_X))) - r.x ||
+                dy != static_cast<int>(std::lround(at<float>(o, O_Y))) - r.y ||
+                dz != static_cast<int>(std::lround(at<float>(o, O_Z))) - r.z) {
+                give_rat_route(o, k);
+                ++moved;
+            }
+            return;
+        }
+    });
+    if (moved) patch::log("edit: %u polar rats moved - their routes moved with them for the save", moved);
+}
+
 float track_distance(float x, float y) {
     float best = 1e9f;
     for_each_object([&](uint8_t* r) {
@@ -3615,6 +3727,7 @@ uint8_t* create(int nvid, float x, float y, float z, int direction, int army) {
     copy_unit_state(o);
     faction_behave(o);
     if (nvid == VID_MINE) act(o, ACT_SET_BEHAVE, 0);   // unarmed: F086_0 arms it in play (mines, below)
+    place_rat(o);   // a polar rat walks and slides as l16's (the polar rats, above)
     return o;
 }
 
@@ -9986,7 +10099,7 @@ void check_step(int by) {
 
 // The effects that draw nothing on a held level: the generators (their picture is vid\generator.vid,
 // empty), which make their bubbles, circles, smoke, sparks, fire, bears only while the level runs - the
-// palette's Effects but the lights, and the Water tool's circles; and of the palette's UNUSED group the
+// palette's Effects but the lights, and the Water tool's circles; and of the ones no mission places the
 // generators of empty pictures (sparks 101, meteor rings 432, the volcano's eruption 532, the fireworks
 // 550/552/554, acid smoke 560/561) and the tornado (421, its parts are made while it runs). In the editor
 // (never in play) each has a mark where it stands, so it is seen, picked and deleted (issue #13: "no
@@ -11297,7 +11410,7 @@ std::string helps_status() {
 // and edge. A group that does not fit beside the others goes into a row above. A click on a button
 // sets it; the rows are not the map (nothing under them is painted or picked). While an object of the
 // palette is to be placed (the All objects and Vehicles entries, the Decals entry) the row is the quick
-// strip of the palette's chosen group - for decals the DECORATIONS group -: GROUP n / m:, each object
+// strip of the palette's chosen group - for decals after [ ] the Decals tool's list, DECORATIONS -: GROUP n / m:, each object
 // its palette icon (VID 944: its own picture fitted into a 40 px cell; the chosen one framed, the one
 // under the mouse named right above it), as many as the view's width takes, the rest on pages behind <
 // and > (the page follows [ and ], which step through the strip); a click picks the object.
@@ -11386,7 +11499,7 @@ OptionGroup option_edge(bool& hard) {
 
 void choose_decal(int k);   // the Decals tool's decal, below
 
-// The strip's list: the group chosen in the All objects palette (the decals: DECORATIONS), or for
+// The strip's list: the group chosen in the All objects palette (after [ ]: the decals, DECORATIONS), or for
 // the Vehicles entry every vehicle, group after group.
 struct Strip {
     std::vector<int> nvids, armies;
@@ -14610,6 +14723,7 @@ void edit_end_strokes(const char* why) { end_strokes(why); }
 
 void edit_before_save() {
     end_strokes("the map saved");   // the saved map has no half of a stroke
+    rats_before_save();
     unsigned kept = 0;
     for (uint8_t* c : all_cars()) {
         if (!(at<uint32_t>(c, E_FLAGS) & 1)) continue;
