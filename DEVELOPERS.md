@@ -87,7 +87,7 @@ Paragraphs: The level is held; The menu; Saving; Starting it and going back; Bac
 
 Sections: "Editor mode" (continued).
 
-Paragraphs: Editing objects; Placing over objects, the track as a help; Placing helps: the grid, onto the track, the height, the turn, scattering; Copy, paste, duplicate; The history's limits; Laying track; The track's joints; The network's answer; Snap; Check the track; What the joints cost a frame; The ground under rising rails; Debug keys.
+Paragraphs: Editing objects; Placing over objects, the track as a help; Placing helps: the grid, onto the track, the height, the turn, scattering; Copy, paste, duplicate; The history's limits; Laying track; The track's joints; The network's answer; Snap; Check the track; What the joints cost a frame; The ground under rising rails; Laying bridges; ONTO BRIDGES; Debug keys.
 
 ### [editor-mission.md](docs/dev/editor-mission.md) (~58 KB)
 
@@ -105,7 +105,7 @@ Paragraphs: Ground, gravel bed, decals; The relief and the heights of objects; A
 
 Sections: "Editor mode" (continued).
 
-Paragraphs: Map exchange; The texts of the editor; Clickable texts; The Help and Menu buttons; The help's search; The search's socket in every window; The frame's sockets; The bar's tools and the army placed; The bar's upper row and its markers; The minimap in the editor; Ctrl+R; No window menu; Full screen, 1920 x 1080; The interface's size in the editor; Zoom in the editor; The frame and the profiler.
+Paragraphs: Map exchange; The texts of the editor; Clickable texts; The Help and Menu buttons; The help's search; The search's socket in every window; The frame's sockets; The bar's tools and the army placed; The bar's Bridges; The bar's upper row and its markers; The minimap in the editor; Ctrl+R; No window menu; Full screen, 1920 x 1080; The interface's size in the editor; Zoom in the editor; The frame and the profiler.
 
 ### [changes.md](docs/dev/changes.md) (~43 KB)
 

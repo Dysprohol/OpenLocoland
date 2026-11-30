@@ -48,8 +48,8 @@ Delete (2), Track (3, below), the Push line tool (4, below), the factory 102 (5)
 palette, below) - and the strip above the ground's tools, the rarer things placed and the two panels
 last: Ground height, Paint the ground, Water and lava, Region (below), the mine 165 (army 1, placed
 as the fort is: onto the track, with the missions' guns in its sockets; its icon the atlas' grey
-picture of it), a money crate (VID 169, army 3), Vehicles (the cars' palette, below), an empty slot
-(free for later; the decals are the Decals tool's list - the 61 decals of `objects.res`,
+picture of it), a money crate (VID 169, army 3), Vehicles (the cars' palette, below), Bridges ("Laying
+bridges" below; until 2026-11-30 an empty slot; the decals are the Decals tool's list - the 61 decals of `objects.res`,
 `GroupDecals` of `game/editor/palette.tsv`, the strip above the bar's DECORATIONS, not a group of the
 palette; [ and ] from any tool put the All objects entry and its strip on it, `choose_decal` -, and a section of track is
 deleted with the Delete tool's Shift+click), Train arrivals (a panel, "Train arrivals" below) and
@@ -497,6 +497,71 @@ the 8 rails added and the GRID unchanged (the ground there is flat); played with
 `SANDBOX_DRIVE_TEST` driving the reinforcement to points on the loop: it went from the main line
 through the first junction onto the loop, round to the second junction and back - `error.log`
 without `R_DOT`, `R_MAP` or `RAIL` lines.
+**Laying bridges** (the strip's BRIDGES, after Vehicles - its icon two arches of 776, VID 958 frame 0; `editor_bridges.cpp`
+the bridges and the chains' arithmetic, `editor_edit.cpp` "the Bridges tool"; the maintainer's wish of 2026-11-30: "bridges
+should have their own laying mode, at the same heights, like the track, with fewer turns: joining by dragging for every
+type"). A bridge of the missions is a row of pieces of one VID in one look at one height, each the piece's own step along
+its line after the one before; the tool lays such rows. Its row above the bar: BRIDGE: the six bridges as pictures (the
+look across, in colour, in the palette's cell; B steps, Shift+B back), TURN: the chosen bridge's four looks as pictures (R /
+E), HEIGHT: AT THE TRACK (N; on) and - n + (PgUp / PgDn by 4, Shift by 16, Home 0) - the pictures are VID 958 (frames 1-6
+the bridges, 7 + bridge * 4 + look the looks; `patch_data.make_editor_bridges` from the bridges' own sprites, enlarged for
+the interface's size as VID 939). A press starts a chain, a drag along the look's line adds a piece for every step of it
+(either way; the drag's length projected on the line, rounded), the preview draws the pieces as they will lie, and letting
+go lays them as one step of the history ("bridges"); a click alone lays one. Where the press is: within `BRIDGE_JOIN` (24
+px on the screen) of where the next piece of a chain of the same VID would stand, nothing there yet, the chain goes on from
+there in its look and at its height (a mission's bridge or an earlier drag); with AT THE TRACK within `SNAP_REACH` (30 px)
+of a rail link (`track_spot`, as ONTO TRACK), on the link's line with the deck's top at the rails' level - the rail points'
+height - 10 + 4 - the deck - and in the look along the link where the bridge has one (within 8 degrees; a curve's chord has
+none: the look chosen, the status line says so); else where the cursor is, on the ground and the height set above it. Shift
+leaves the chain and the track out. Nothing is refused but a piece in a factory's door (as Place) - the others are laid and
+the status line says how many were left out -, and one drag lays at most 200 pieces. Pieces on flat ground at the track's
+level stand under the ground (their pillars hidden): a valley under them, the Water tool's basin or Ground height, shows
+them, as the missions' rivers do.
+
+The steps, map px along the look's line (x right, y down the screen), and where they come from - the missions' chains (all
+of them: the 776s of l05, l09, l12, l13 and l15, the three 906 of l09, l06's 184s; neighbours of one VID and look), or the
+pictures: the deck's top (the depth picture's flat or gently curved top) end to end, the step the longest with no gap at
+the joint, the missions' small overlap of 776 kept for its twin 777; every one checked in the game (below):
+
+| VID | across | down to the right | up and down | up to the right | deck's top above z | rails on it |
+|---|---|---|---|---|---|---|
+| 776 arched bridge | frame 0, 63.75, 0 (l05: 4 chains of 5, 63-64) | 1, 47.33, 33.33 (l12, l13: 46-48 x 33-34, two thirds of a diagonal rail) | 2, 0, 45 (picture) | 3, 47.33, -33.33 (l09, l13, l15) | 85 (the missions' rails 81 above it) | yes |
+| 777 brick arch bridge | 0, 62, 0 | 1, 44, 31 | 2, 0, 42 | 3, 44, -31 | 88 (picture) | yes |
+| 191 bridge span | 2, 59, 0 | 3, 44, 31 | 0, 0, 42 | 1, 44, -31 | 18 (picture) | yes |
+| 907 lattice bridge | 2, 114, 0 | 3, 80, 56 | 0, 0, 82 | 1, 80, -56 | 38 (its middle; a footway rising to it) | no |
+| 906 paved bridge | 0, 132, 0 (the end posts side by side) | 1, 87.5, 61.5 | 2, 0, 92 | 3, 87.5, -61.5 (l09's three: 87-88 x 61-62) | 46 (its middle; a humped road) | no |
+| 184 footbridge | 1, 25, 0 (l06) | 3, 25, 17 (l06) | 0, 0, 17 (l06) | 2, 25, -17 (l06) | 18 | no |
+
+All six chain in all four looks. The footbridge has the rails' 37 frames at a small size (its pieces on the rails' lattice
+at 25 x 17, as l06 lays them): its four straight looks chain; its eight curves and its ramps turn or climb, so they do not
+make a row of one look - they stay the Place tool's. The heights of the decks: 776 from the missions (every one of the
+133 stands 81 under its rails - the points 91); the others from the depth pictures (1024 + 8 a pixel of height; 776's
+flat top reads 87.5, 2.5 above where the missions' rails stand, which the others are read with). The Place tool's ONTO
+TRACK keeps its own table (`ON_LINE`: 777 91 and 191 21 below the points, 3 less deep than the decks read here).
+
+**ONTO BRIDGES** (the Track tool's row after SNAP: ON / OFF, on by default; `bridge_line_start`, `BridgeRun`,
+`on_bridge_deck`). Over the deck of a rail bridge (776, 777, 191; the cursor within `DECK_REACH`, 14 px on the screen, of a
+piece's deck drawn at its top - half a step each side of its middle) a new line starts on the deck's line at the deck's level,
+and a run aimed at a deck goes to the deck's line under the cursor at the deck's level (from there the line keeps that
+level), so the rails lie on the bridge; a rail laid on a deck gets no gravel bed (its decal hung under the deck as a slab of
+gravel). The lattice bridge and the paved bridge are not rails' bridges - their decks rise to the middle, flat rails would
+stand through them - and the footbridge is the swamp's planks: lines over them keep their level. OFF: the rails keep the
+line's level. The hooks in the Track code, so the tool's own changes there merge apart: `TrackStep::bridge`, the first lines
+of `next_step` (the run's mouse and level through `BridgeRun`), one line of `lay_step` (the deck's level kept) and the bed's
+line there (`on_bridge_deck`), `start_line`'s start (`bridge_line_start`) and `draw_track`'s start and status (the same, and
+"onto the bridge's deck").
+
+Checked in the rig (2026-11-30, the sandbox, Polish, 1024 x 768): every bridge in its four looks dragged 3 steps (the
+footbridge 6) on flat ground and every joint looked at enlarged - no gap, no step; each set undone, four steps
+(`build\rig\bridges-1`); 776 at the track along the bottom main line - 6 pieces at 150-468.75, z -15 as the missions' -,
+the Water tool's river under it, saved and run with `SANDBOX_DRIVE_TEST`: the reinforcement drove over it (80 -> 294,1375
+between 6 and 9 s, a shot with the train on the deck), and free 776, 777, 191 with lines along their decks: ON - rails at
+z 151, 154, 84 (deck - 4) with no beds -, OFF - at the ground's 66 (`bridges-2`, `-3`, `-5`); lines over 907 and 906 stay at
+66 with their beds (`bridges-5`); the saved map holds exactly the pieces laid (`map_tool.py` over `onto.map`: 18 bridge
+objects at the logged places); a click lays one and a drag pressed at its end goes on from it at 1123.75 (`bridges-8`);
+the row and the bar at twice the interface's size (`bridges-4`); the preview during a drag and help page 37 (`bridges-6`,
+`-7`). Not seen: Shift's press (by the code only), a chain on a mission's own bridge.
+
 **Debug keys.** With `DebugMode=1` in `Locoland.cfg` the game has its keys (`GameWorld_Run`).
 While the level is held only O (ground height grid and object debug, World flags 0x8800) gets
 the debug drawing called at all (flag 0x8000), after which H (object numbers, GameWorld flag 4; but

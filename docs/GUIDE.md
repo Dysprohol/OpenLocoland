@@ -974,8 +974,16 @@ and must not be a folder of the game (`l01`-`l20`, `sandbox`, `template`, `scrip
 | 0 | All objects | the palette |
 
 **The strip** (above the bar, left to right): Ground height, Paint the ground, Water and lava, Region,
-Mining plant, Money crate, Vehicles, an empty slot, Train arrivals, Mission settings - the ground's
+Mining plant, Money crate, Vehicles, Bridges, Train arrivals, Mission settings - the ground's
 tools, the rarer things placed, the two panels last.
+
+**Bridges** (the strip, after Vehicles; help page 37): press and drag along the bridge's line - the pieces
+join end to end at one height, one undo step; a click lays one piece. Its row picks the bridge (B), its
+turn (R / E: only the four ways that bridge has) and the height: **AT THE TRACK** (N) puts a chain that
+starts near a track on the track's line with its deck at the rails' level, otherwise the height set (PgUp
+/ PgDn). A press at the end of a bridge goes on from it. Over flat ground a bridge at the track's level
+stands in the ground; lay water under it (Water and lava) or lower the ground. The Track tool's
+**ONTO BRIDGES** (on by default) lays rails over the deck of an arched bridge or a span onto it.
 
 **Keys:**
 

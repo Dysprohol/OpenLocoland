@@ -968,8 +968,16 @@ gry (`l01`-`l20`, `sandbox`, `template`, `script`, `outro`).
 | 0 | Wszystkie obiekty | paleta |
 
 **Listwa** (nad paskiem, od lewej): Wysokosc terenu, Malowanie terenu, Woda i lawa, Region, Kopalnia,
-Skrzynka z pieniedzmi, Pojazdy, puste miejsce, Przyjazdy pociagow, Ustawienia misji - narzędzia terenu,
+Skrzynka z pieniedzmi, Pojazdy, Mosty, Przyjazdy pociagow, Ustawienia misji - narzędzia terenu,
 rzadziej stawiane rzeczy, na końcu dwa panele.
+
+**Mosty** (listwa, za Pojazdami; strona pomocy 37): wciśnij i ciągnij wzdłuż linii mostu - kawałki łączą
+się końcami na jednej wysokości, jeden krok cofania; kliknięcie kładzie jeden kawałek. Rząd wybiera most
+(B), jego obrót (R / E: tylko cztery kierunki, które ten most ma) i wysokość: **PRZY TORZE** (N) kładzie
+łańcuch zaczęty blisko toru na linii toru, z pomostem na wysokości szyn, a poza tym na ustawionej wysokości
+(PgUp / PgDn). Wciśnięcie przy końcu mostu go przedłuża. Na płaskim terenie most na wysokości toru stoi w
+ziemi; połóż pod nim wodę (Woda i lawa) albo obniż teren. **NA MOSTY** w narzędziu Tory (domyślnie
+włączone) kładzie szyny nad pomostem mostu łukowego albo przęsła na ten pomost.
 
 **Klawisze:**
 

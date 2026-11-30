@@ -789,7 +789,8 @@ How a map maker uses the larger ones (the maintainer's follow-up, 2026-11-29; ch
 against new): the steam works 877 has three looks, and R / E step through them one by one (directions 0,
 85, 170, then 0 again: `turn_step` by its nDir), the swamp dome 824 through its eight (0, 32 ... 224); the
 brick arch 777 - the size and the four looks of the missions' white arch 776 - and the truss span 191 go
-ONTO THE TRACK (N) as 776 does (`ON_LINE`: their top under the rail points, 91 and 21 below them; on
+ONTO THE TRACK (N) as 776 does (the Bridges tool lays rows of them, `editor-objects.md` "Laying bridges"; `ON_LINE`:
+their top under the rail points, 91 and 21 below them; on
 l05's bridge 777 came to z -15 as its 776 arches, before at the rails' level, 66, standing through the
 deck); a raised ground pillar (623 earth, 624 stone, 628 minerals: 50 x 50 x 80, five looks) picked while
 the grid is off sets the grid to its 50 px, so Ctrl+G lays a wall of them side by side, Q draws each look
