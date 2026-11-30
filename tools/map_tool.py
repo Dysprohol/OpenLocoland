@@ -2822,7 +2822,7 @@ def new_ground(folder, width, height, tile=256, level=70):
 # ------------------------------------------------------------------ paint ----
 #
 # The picture of a map painted as the editor's Paint tool paints it (src/LocoFix/editor_ground.cpp,
-# DEVELOPERS.md "The ground's picture, water, regions" and "The gravel bed in the Paint tool"): the
+# DEVELOPERS.md "The ground's picture, water, regions" and "The gravel bed in the Track tool"): the
 # textures are the 128 x 128 patches that the game folder's editor\textures.tsv names in the campaign
 # grounds, laid mirrored at the pixel's place, so the editor's pipette names them; a dab blends a
 # texture into a circle with the brush's soft, grainy edge; the gravel bed's band is laid along each
@@ -2832,7 +2832,8 @@ def new_ground(folder, width, height, tile=256, level=70):
 PATCH = 128
 BED_KINDS = {612: "meadow", 615: "ice", 616: "volcanic", 617: "desert"}
 BED_U0, BED_U, BED_V0, BED_V, BED_SEGMENTS, BED_RISE, BED_WIDTH = 45, 60, 52, 36, 16, 7, 28
-BED_RAILS = (610, 611)                  # the plain and destroyed rails (a swamp rail has its embankment)
+BED_RAILS = {610: 0, 611: 0, 613: 8, 614: 8}   # the plain and ice rails and their destroyed (a swamp rail has its
+                                                # embankment): how much higher than the rail a plain rail of its line stands
 
 
 def ground_picture(path):
@@ -3049,7 +3050,7 @@ def paint_map(folder, game, bed=612, seed=7):
             x, y = float(o["x"]) - left, float(o["y"]) - float(o["z"]) - top + 10
             for dx in (-36, 0, 36):
                 paint_dab(pixels, w, h, x + dx, y, 72, textures[PAINT_EARTH])
-    rails = [(float(o["x"]) - left, float(o["y"]) - top, float(o["z"]), int(o["direction"]))
+    rails = [(float(o["x"]) - left, float(o["y"]) - top, float(o["z"]) + BED_RAILS[int(o["nvid"])], int(o["direction"]))
              for o in objects if int(o["nvid"]) in BED_RAILS]
     paint_bed(pixels, w, h, rails, bed_patch(game, bed))
     rgb565_image(pixels.tobytes(), w, h).save(os.path.join(vid, "ground.png"))
@@ -3671,7 +3672,7 @@ def track_problems(rails, report=None):
 # rail_way asks at a rail end whether a train going toward it finds a link on within 0x20 of its way;
 # network_report is track_report with that answer (what check-track prints and the editor's marks show).
 
-RAIL_ALTITUDE_OF = {610: 10, 611: 10, 600: 7, 601: 7}   # Vid.altitude: the height of a rail's points over it
+RAIL_ALTITUDE_OF = {610: 10, 611: 10, 600: 7, 601: 7, 613: 18, 614: 18}   # Vid.altitude: the height of a rail's points over it
 _CORDIC = (64, 37, 19, 10, 5, 2, 1)                      # Math_DirectionOfVector's table (0x47e094)
 
 
@@ -3855,8 +3856,9 @@ def rail_objects(model, nvids=RAIL_ALTITUDE_OF):
 
 
 # The rail kinds and how much lower their points stand than a plain rail's at the same z: the swamp
-# rails' (600, its destroyed 601) stand 7 over them, not 10 (the editor's map_rails does the same).
-RAIL_KINDS = {610: 0, 611: 0, 600: -3, 601: -3}
+# rails' (600, its destroyed 601) stand 7 over them, not 10, the ice rails' (613, 614) 18 (the editor's
+# map_rails does the same).
+RAIL_KINDS = {610: 0, 611: 0, 600: -3, 601: -3, 613: 8, 614: 8}
 
 
 def every_rail(model):

@@ -87,6 +87,7 @@ int draw_vid_army(int army);   // army_colours.cpp: the army whose colours Graph
 const char* object_name(int nvid);  // editor_panel.cpp: the palette's names of the objects
 bool palette_state(int nvid, int& behave, std::vector<short>& items);   // editor_panel.cpp
 int palette_icon(int nvid);                                             // editor_panel.cpp
+int palette_first_frame();                                              // editor_panel.cpp
 uint8_t* minimap_editor_frame(int& size, int screen_w);   // minimap.cpp: the held editor's minimap
 void minimap_editor_rect(float left, float top, int size, const uint8_t* frame, float& l, float& t, float& w, float& h);
 void minimap_editor_draw(float l, float t, float w, float h, int size);
@@ -684,6 +685,7 @@ void restore_region(uint8_t* o, const State& s) {
 // (pos_relink) - after the deletion and after an undo or redo of it.
 
 uint8_t*& rail_node(uint8_t* r, int i) { return at<uint8_t*>(r, i ? R_NODE1 : R_NODE0); }
+bool destroyed_rail(int nvid);   // the kinds of rail, below
 
 void rail_take_out(uint8_t* r) {
     uint8_t* n0 = rail_node(r, 0);
@@ -702,7 +704,7 @@ void rail_take_out(uint8_t* r) {
         remove_link(n0, nullptr, n1);
         remove_link(n1, nullptr, n0);
     }
-    // the points other rails keep: broken only while a destroyed rail (611, 601) still uses one
+    // the points other rails keep: broken only while a destroyed rail (611, 601, 614) still uses one
     std::vector<uint8_t*> kept;
     for (uint8_t* n : {n0, n1})
         if (n && at<int>(n, DOT_REF_COUNT) > 1) kept.push_back(n);
@@ -713,7 +715,7 @@ void rail_take_out(uint8_t* r) {
     for (uint8_t* n : kept) {
         int broken = 0;
         for_each_object([&](uint8_t* o) {
-            if (o != r && class_of(o) == B_RAIL && (nvid_of(o) == 611 || nvid_of(o) == 601) &&
+            if (o != r && class_of(o) == B_RAIL && destroyed_rail(nvid_of(o)) &&
                 (rail_node(o, 0) == n || rail_node(o, 1) == n))
                 broken = 1;
         });
@@ -1426,6 +1428,11 @@ constexpr int BEDS[] = {612, 615, 616, 617};
 constexpr float BED_DEPTH = 18;
 int g_bed = 612;   // the bed of new track, 0 none (B in the Track tool)
 
+int rail_altitude(int nvid);   // the kinds of rail, below
+// How far under a rail its bed lies: BED_DEPTH under a plain rail; under a rail whose points stand higher over
+// it (the ice rail 613: 18, not 10) that much less, so the bed lies under the line where it lies under plain rails.
+float bed_depth(uint8_t* r) { return BED_DEPTH - static_cast<float>(rail_altitude(nvid_of(r)) - rail::ALTITUDE); }
+
 // a bed, or the embankment under a swamp rail (VID 602, below), which goes with its rail the same way
 bool is_bed(int nvid) { return std::find(std::begin(BEDS), std::end(BEDS), nvid) != std::end(BEDS) || nvid == 602; }
 
@@ -1439,7 +1446,7 @@ uint8_t* bed_of(uint8_t* r) {
         if (removed(o) || !is_bed(nvid_of(o)) || std::fabs(at<float>(o, O_X) - at<float>(r, O_X)) >= 1 ||
             std::fabs(at<float>(o, O_Y) - at<float>(r, O_Y)) >= 1 || at<int>(o, O_DIRECTION) != at<int>(r, O_DIRECTION))
             return;
-        const float depth = nvid_of(o) == 602 ? 28.0f : BED_DEPTH;
+        const float depth = nvid_of(o) == 602 ? 28.0f : bed_depth(r);
         const float d = std::fabs(at<float>(r, O_Z) - depth - at<float>(o, O_Z));
         if (d < best) {
             best = d;
@@ -1644,7 +1651,7 @@ int g_picked_nvid[2] = {0, 0}, g_picked_army[2] = {0, 0};
 bool is_palette(const Entry& e) { return e.nvid == PALETTE_NVID || e.nvid == VEHICLES_NVID; }
 int palette_of(const Entry& e) { return e.nvid == VEHICLES_NVID ? 1 : 0; }
 bool is_decal(int nvid);   // the decals, below
-int bed_kind_of(int nvid);   // the gravel bed in the Paint tool, below: a bed's kind (BEDS' order), -1 not a bed
+int bed_kind_of(int nvid);   // the gravel bed in the Track tool, below: a bed's kind (BEDS' order), -1 not a bed
 void bed_picked(int nvid);   // ... a bed picked in the Decals strip or the palette: the kind of the swap
 
 // The Decals tool's decal: the All objects entry's object when that is a decal, else the one [ and ]
@@ -1795,6 +1802,7 @@ bool on_bar(float x, float y) {
 }
 
 void close_context();   // the context panel, below
+void clear_ground_status();   // the brushes' status line, below
 
 void choose_entry(int i) {
     if (i < 0 || i >= ENTRY_COUNT || ENTRIES[i].icon < 0) return;
@@ -1804,14 +1812,15 @@ void choose_entry(int i) {
     }
     end_strokes("the tool changed");
     end_line();
+    clear_ground_status();
     g_push_started = false;
     const bool again = g_entry == i;
     g_entry = i;
     close_context();   // an object's panel goes with the tool it was opened in
     if (is_palette(entry())) panel_open_palette(entry().nvid == VEHICLES_NVID);   // pick an object there
-    if (tool() == Tool::Decals && is_palette(entry()) && bed_kind_of(decal_nvid()) >= 0) {   // a bed: the swap
+    if (tool() == Tool::Decals && is_palette(entry()) && bed_kind_of(decal_nvid()) >= 0) {   // a bed (Track's PAINT BED): no pick
         g_selection.clear();
-        bed_picked(decal_nvid());
+        g_picked_nvid[0] = 0;
     } else if (tool() == Tool::Decals && is_palette(entry())) {   // the All objects entry with a decal: the brush
         g_selection.clear();
         MESSAGE("MsgDecal", "decal: %s (VID %d)", object_name(decal_nvid()) ? object_name(decal_nvid()) : "?", decal_nvid());
@@ -4378,8 +4387,10 @@ void duplicate() {
 //
 // The kinds of rail (V): the plain one (610), the swamp's (600: on an embankment, VID 602, 28 below
 // it, over the swamp's ground - l06-l08 - which is left as it is; its points stand 7 above it, not
-// 10), and the destroyed ones of both (611, 601: the death VIDs of the others; Rail_Action marks
-// their points broken - trains slow down there and the repair car mends them as it passes). A
+// 10), the ice rails (613: rails on light trestles, their points 18 above it - no mission has them,
+// the engine treats them as any rail), and the destroyed ones of the three (611, 601, 614: the death
+// VIDs of the others; Rail_Action marks their points broken - trains slow down there and the repair
+// car mends them as it passes). A rail's points stand its VID's altitude above it (rail_altitude). A
 // ramp (PgUp: the next rail climbs, PgDn: it descends) is the same shape in a frame of the groups 1
 // or 2, which raise one of its points by sizeZ 11 (rail_rules.h): the line goes on 11 higher or
 // lower and the ground under the ramp slopes with it; its bed is the bed VID in the same direction
@@ -4395,9 +4406,12 @@ std::set<rail::Cell> g_line_cells;
 std::map<rail::Cell, short> g_line_original;
 int g_line_nvid = VID_RAIL;
 
-constexpr int RAIL_KINDS[] = {610, 600, 611, 601};
-const char* const RAIL_KIND_KEYS[] = {"RailPlain", "RailSwamp", "RailDestroyed", "RailSwampDestroyed"};
-const char* const RAIL_KIND_NAMES[] = {"plain", "swamp", "destroyed", "destroyed swamp"};
+// The Track tool's row shows them in this order, each its icon: frames 0-5 of the palette's icons (VID 944,
+// tools/patch_data.py RAIL_ICON_KINDS, the same order).
+constexpr int RAIL_KINDS[] = {610, 600, 611, 601, 613, 614};
+constexpr int RAIL_KIND_COUNT = static_cast<int>(sizeof RAIL_KINDS / sizeof RAIL_KINDS[0]);
+const char* const RAIL_KIND_KEYS[] = {"RailPlain", "RailSwamp", "RailDestroyed", "RailSwampDestroyed", "RailIce", "RailIceDestroyed"};
+const char* const RAIL_KIND_NAMES[] = {"plain", "swamp", "destroyed", "destroyed swamp", "ice", "destroyed ice"};
 constexpr int VID_EMBANKMENT = 602;
 constexpr float EMBANKMENT_DEPTH = 28;
 constexpr int SWAMP_LIFT = 29;   // a new swamp line: its level above the ground (the rails 28 above it)
@@ -4417,13 +4431,68 @@ Raise g_raise_ground = Raise::Off;
 constexpr int RAISE_RING = 3;
 
 bool swamp_rail(int nvid) { return nvid == 600 || nvid == 601; }
-bool destroyed_rail(int nvid) { return nvid == 611 || nvid == 601; }
-int rail_altitude(int nvid) { return swamp_rail(nvid) ? 7 : rail::ALTITUDE; }
+bool destroyed_rail(int nvid) { return nvid == 611 || nvid == 601 || nvid == 614; }
+constexpr size_t V_ALTITUDE = 0x60;
+// The height of a rail's points over it: its VID's altitude (Rail_Action) - 10 plain, 7 swamp, 18 ice.
+int rail_altitude(int nvid) {
+    if (uint8_t* v = vid_by_number(nvid)) return static_cast<int>(at<float>(v, V_ALTITUDE));
+    return swamp_rail(nvid) ? 7 : rail::ALTITUDE;
+}
+// A kind of rail's icon in VID 944 (its place in RAIL_KINDS), -1 when the atlas has none.
+int rail_icon(int nvid) {
+    for (int k = 0; k < RAIL_KIND_COUNT; ++k)
+        if (RAIL_KINDS[k] == nvid) return k < palette_first_frame() ? k : -1;
+    return -1;
+}
 const char* rail_kind_name(int nvid) {
-    for (int k = 0; k < 4; ++k)
+    for (int k = 0; k < RAIL_KIND_COUNT; ++k)
         if (RAIL_KINDS[k] == nvid) return ui_text(RAIL_KIND_KEYS[k], RAIL_KIND_NAMES[k]);
     return "?";
 }
+// The Track tool's row as two choices (the maintainer's design of 2026-11-30): RAIL whole or destroyed, UNDER IT nothing,
+// a gravel bed (g_bed, 0 off - B switches it, the kind kept in g_bed_kind), the swamp's wooden supports (600 / 601 with
+// the supports 602 laid under them) or the ice trestles (613 / 614: the trestles are drawn in the rail's own picture).
+// The old four kinds: plain = whole + nothing or a bed, swamp = whole + supports, destroyed = destroyed + nothing or a
+// bed, destroyed swamp = destroyed + supports.
+enum class Under { Nothing, Bed, Swamp, Ice };
+bool ice_rail(int nvid) { return nvid == 613 || nvid == 614; }
+int rail_family(int nvid) { return swamp_rail(nvid) ? 600 : ice_rail(nvid) ? 613 : 610; }   // the whole kind of its family
+int rail_of_family(int family, bool destroyed) { return destroyed ? (family == 600 ? 601 : family == 613 ? 614 : 611) : family; }
+Under under_rail() {
+    const int nvid = RAIL_KINDS[g_rail_kind];
+    return swamp_rail(nvid) ? Under::Swamp : ice_rail(nvid) ? Under::Ice : g_bed ? Under::Bed : Under::Nothing;
+}
+void set_bed_kind(int k);
+int bed_kind_now();
+const char* bed_kind_label(int k);
+const char* bed_kind_name(int k);
+void rail_kind_message();
+void choose_rail(int nvid) {
+    for (int k = 0; k < RAIL_KIND_COUNT; ++k)
+        if (RAIL_KINDS[k] == nvid) g_rail_kind = k;
+}
+void set_rail(bool destroyed) {
+    choose_rail(rail_of_family(rail_family(RAIL_KINDS[g_rail_kind]), destroyed));
+    rail_kind_message();
+}
+// UNDER IT: a bed of kind `bed` (-1: the last one), nothing (the bed off, its kind kept), the supports, the trestles.
+void set_under(Under u, int bed = -1) {
+    const bool destroyed = destroyed_rail(RAIL_KINDS[g_rail_kind]);
+    choose_rail(rail_of_family(u == Under::Swamp ? 600 : u == Under::Ice ? 613 : 610, destroyed));
+    if (u == Under::Bed) set_bed_kind(bed >= 0 ? bed : bed_kind_now());
+    if (u == Under::Nothing) g_bed = 0;
+    rail_kind_message();
+}
+
+// What new rails are now: their kind and VID and what goes under them.
+void rail_kind_message() {
+    const int nvid = RAIL_KINDS[g_rail_kind];
+    MESSAGE("MsgRailUnder", "track: %s rails (VID %d), under them: %s", rail_kind_name(nvid), nvid,
+            swamp_rail(nvid) ? ui_text("WordSwampSupports", "the swamp's wooden supports (602)")
+            : ice_rail(nvid) ? ui_text("WordIceTrestles", "the ice trestles (part of the rails' picture)")
+            : g_bed ? bed_kind_name(bed_kind_of(g_bed)) : ui_text("WordNone", "none"));
+}
+
 // The z of a rail of the line (its points stand at the line's level + 6, whatever the VID's altitude).
 float line_rail_z(int nvid) { return g_line_level + 6.0f - rail_altitude(nvid); }
 
@@ -4498,7 +4567,6 @@ struct TrackJoints {
 
 // ---- the rail network as loading builds it (rail_net.h) ----
 constexpr uintptr_t RAIL_LIFT_SET = 0x4a9d80, RAIL_LIFT0 = 0x4a9d84, RAIL_LIFT1 = 0x4a9d94;   // Rail_Action's ramp tables
-constexpr size_t V_ALTITUDE = 0x60;
 
 // What Rail_Action reads of a rail VID; the ramp tables as the engine's first rail filled them (or will).
 rail::RailVid rail_vid(uint8_t* v) {
@@ -5080,7 +5148,7 @@ void start_line() {
     g_line = {p};
     if (uint8_t* r = rail_ending_at(rails, p, &g_line_level)) {
         g_line_level_known = true;
-        for (int k = 0; k < 4; ++k)   // the line goes on in the rail's kind
+        for (int k = 0; k < RAIL_KIND_COUNT; ++k)   // the line goes on in the rail's kind
             if (RAIL_KINDS[k] == nvid_of(r)) g_rail_kind = k;
     } else {
         // the ground under the line's first rail decides its level (map_tool.py track); until
@@ -5196,9 +5264,10 @@ void lay_step() {
             else it->after = g.after;
         }
         made.push_back(r);
-        const int bed = swamp ? VID_EMBANKMENT : g_bed;   // its gravel bed, or the swamp rail's embankment
+        // its gravel bed, the swamp rail's wooden supports, or nothing under the ice trestles
+        const int bed = swamp ? VID_EMBANKMENT : ice_rail(g_line_nvid) ? 0 : g_bed;
         if (bed)
-            if (uint8_t* b = create(bed, at<float>(r, O_X), at<float>(r, O_Y), at<float>(r, O_Z) - (swamp ? EMBANKMENT_DEPTH : BED_DEPTH),
+            if (uint8_t* b = create(bed, at<float>(r, O_X), at<float>(r, O_Y), at<float>(r, O_Z) - (swamp ? EMBANKMENT_DEPTH : bed_depth(r)),
                                     at<int>(r, O_DIRECTION), 0))
                 made.push_back(b);
         g_line.push_back(to);
@@ -6085,9 +6154,13 @@ int g_water_kind = 0;           // Water: WATER_KINDS (W)
 int g_paint_radius = 40;        // px, + and -
 int g_paint_strength = 5;       // Paint: how much of the texture a pass lays (1-5: a fifth to all of it)
 bool g_paint_hard = false;      // Paint: the brush's edge soft or hard
-bool g_paint_bed = false;       // Paint: the gravel bed along the track instead of a texture
-bool g_paint_objects = true;    // Paint, GRAVEL BED: LAYS: OBJECTS - the game's bed objects swapped under the rails (true) - or BAND, painted into the picture
+bool g_track_bed = false;       // Track: PAINT BED - the gravel bed painted along the track instead of rails laid
+bool g_paint_objects = true;    // PAINT BED: LAYS: OBJECTS - the game's bed objects swapped under the rails (true) - or BAND, painted into the picture
+// The Track tool's second mode (until 2026-11-30 the Paint tool's GRAVEL BED mode, moved as it was: the same
+// brush, strokes and history steps): the gravel bed painted along the rails the brush goes over.
+bool bed_painting() { return tool() == Tool::Track && g_track_bed; }
 int g_bed_kind = 0;             // its kind (BEDS' order) - the same as the bed of new track (B)
+int bed_kind_now() { return g_bed_kind; }
 int g_bed_width = BED_WIDTH;    // the band's width (px)
 constexpr int MIN_PAINT_RADIUS = 8, MAX_PAINT_RADIUS = 200, PAINT_STEP = 8, WATER_BED = 25;
 constexpr int MIN_BED_WIDTH = 8, MAX_BED_WIDTH = 64, BED_WIDTH_STEP = 4;
@@ -6155,10 +6228,11 @@ bool ground_paintable(bool quiet) {
     return true;
 }
 
-// ---- the gravel bed in the Paint tool ----
+// ---- the gravel bed in the Track tool ----
 //
-// The Paint tool's GRAVEL BED mode lays the bed of the track under the rails the brush goes over
-// (their line within the brush; the plain and destroyed rails - a swamp rail has its embankment): on
+// The Track tool's PAINT BED mode (the Paint tool's GRAVEL BED mode until 2026-11-30) lays the bed of the track
+// under the rails the brush goes over (their line within the brush; the plain and ice rails and their destroyed -
+// a swamp rail has its embankment): on
 // a picture of the map's own the band of the kind is painted into it (ground_bed: centred on each
 // rail's line, along its curve or ramp, joined to the rails beside it) and the decal beds of those
 // rails go - the band is their bed now, so it is not there twice; on a campaign terrain (its lNN.vid
@@ -6167,9 +6241,17 @@ bool ground_paintable(bool quiet) {
 // or takes the decals away. UNDER THE WHOLE TRACK does the same for every rail of the map. A stroke
 // or the button is one step of the history.
 
-bool plain_rail(uint8_t* o) { return !removed(o) && class_of(o) == B_RAIL && (nvid_of(o) == 610 || nvid_of(o) == 611); }
+// the rails with a gravel bed: the plain and the ice ones and their destroyed (a swamp rail has its embankment)
+bool plain_rail(uint8_t* o) {
+    const int n = nvid_of(o);
+    return !removed(o) && class_of(o) == B_RAIL && (n == 610 || n == 611 || n == 613 || n == 614);
+}
 
-BedRail bed_rail(uint8_t* o) { return {at<float>(o, O_X), at<float>(o, O_Y), at<float>(o, O_Z), at<int>(o, O_DIRECTION)}; }
+// a rail as the bed sees it: at the height a plain rail of the same line has (an ice rail stands 8 lower)
+BedRail bed_rail(uint8_t* o) {
+    return {at<float>(o, O_X), at<float>(o, O_Y), at<float>(o, O_Z) + static_cast<float>(rail_altitude(nvid_of(o)) - rail::ALTITUDE),
+            at<int>(o, O_DIRECTION)};
+}
 
 int bed_kind_of(int nvid) {
     const int* b = std::find(std::begin(BEDS), std::end(BEDS), nvid);
@@ -6208,9 +6290,24 @@ void set_bed_kind(int k) {
 bool bed_brush() { return tool() == Tool::Decals && bed_kind_of(decal_nvid()) >= 0; }
 float bed_brush_reach() { return (std::max)(8.0f * g_radius, 12.0f); }   // the Decals brush's circle
 
+// The Track tool in its PAINT BED mode (a bed picked in the palette or the strip, the pipette on a bed).
+void choose_entry(int i);
+void enter_bed_painting() {
+    if (tool() != Tool::Track)
+        for (int i = 0; i < ENTRY_COUNT; ++i)
+            if (ENTRIES[i].tool == Tool::Track) choose_entry(i);
+    end_line();
+    g_track_bed = true;
+}
+
+// A bed picked in the palette or the Decals strip: the Track tool's PAINT BED with the bed objects of its kind (before
+// 2026-11-30 the Decals strip's own bed brush, the same swap); the All objects entry keeps no bed picked.
 void bed_picked(int nvid) {
+    g_picked_nvid[0] = 0;
+    enter_bed_painting();
+    g_paint_objects = true;
     set_bed_kind(bed_kind_of(nvid));
-    MESSAGE("MsgBedBrush", "gravel bed: %s - click / drag on the track gives the rails this bed, Shift takes it away",
+    MESSAGE("MsgBedPicked", "Track - PAINT BED: %s - drag along the rails: their beds, Shift: away",
             bed_kind_label(g_bed_kind));
 }
 
@@ -6230,7 +6327,7 @@ void lay_bed(uint8_t* r) {
         if (nvid_of(b) == BEDS[g_bed_kind] || bed_kind_of(nvid_of(b)) < 0) return;
         take_bed(r);
     }
-    if (uint8_t* b = create(BEDS[g_bed_kind], at<float>(r, O_X), at<float>(r, O_Y), at<float>(r, O_Z) - BED_DEPTH, at<int>(r, O_DIRECTION), 0))
+    if (uint8_t* b = create(BEDS[g_bed_kind], at<float>(r, O_X), at<float>(r, O_Y), at<float>(r, O_Z) - bed_depth(r), at<int>(r, O_DIRECTION), 0))
         g_gstroke.made.push_back(b);
 }
 
@@ -6447,7 +6544,7 @@ void start_land(float sx, float sy) {
 }
 
 void start_ground_stroke(bool water, bool erase = false) {
-    if (!water && g_paint_bed && g_paint_objects) {   // LAYS: OBJECTS - the bed objects swapped, the picture untouched
+    if (!water && bed_painting() && g_paint_objects) {   // LAYS: OBJECTS - the bed objects swapped, the picture untouched
         g_gstroke = GroundStroke();
         g_gstroke.active = true;
         stroke_timing_begin();
@@ -6461,7 +6558,7 @@ void start_ground_stroke(bool water, bool erase = false) {
     stroke_timing_begin();
     g_gstroke.water = water;
     g_gstroke.erase = erase || shift_down();
-    if (!water && g_paint_bed) start_bed(g_gstroke.erase, false);
+    if (!water && bed_painting()) start_bed(g_gstroke.erase, false);
     if (water) {
         g_gstroke.kind = g_water_kind;
         const WaterKind& k = WATER_KINDS[g_water_kind];
@@ -6821,7 +6918,7 @@ void bed_pipette(float x, float y, int texture) {
         message_by([] { return std::string(ui_text("MsgBedNoneHere", "no gravel bed here")); });
         return;
     }
-    g_paint_bed = true;
+    enter_bed_painting();
     set_bed_kind(kind);
     MESSAGE("MsgBedTaken", "gravel bed: %s (taken from %s)", bed_kind_name(kind),
             decal ? ui_text("WordBedDecal", "the decal") : ui_text("WordBedPicture", "the picture"));
@@ -9611,11 +9708,11 @@ void end_strokes(const char* why) {
 // object's height, is for the Select tool.
 bool brush_tool() {
     const Tool t = tool();
-    return t == Tool::Height || t == Tool::Decals || t == Tool::Paint || t == Tool::Water || scatter_place();
+    return t == Tool::Height || t == Tool::Decals || t == Tool::Paint || t == Tool::Water || scatter_place() || bed_painting();
 }
 
 void brush_size(int steps) {
-    if (tool() == Tool::Paint || tool() == Tool::Water) {
+    if (tool() == Tool::Paint || tool() == Tool::Water || bed_painting()) {
         g_paint_radius = (std::max)(MIN_PAINT_RADIUS, (std::min)(MAX_PAINT_RADIUS, g_paint_radius + steps * PAINT_STEP));
         MESSAGE("MsgBrushSize", "brush %d px", g_paint_radius);
     } else {
@@ -10752,6 +10849,8 @@ void draw_enemy_trains() {
 // green 60-80, red high; the track's cells, which it leaves alone, grey). The
 // Decals tool: the circle it scatters in, and the decal to place at the cursor.
 std::string g_ground_status;
+// A tool or a mode chosen: the last one's line goes (it stayed while the mouse was on the bar, which draws no brush).
+void clear_ground_status() { g_ground_status.clear(); }
 
 // The colour of a ground level: blue below 65, green about 70 (the new maps' level), red above 75.
 uint32_t level_colour(int z) {
@@ -10989,10 +11088,10 @@ void draw_paint_tool() {
              my + r * std::sin(a) + 1.5f, erase ? 0xe0ff4040 : 0xe0ffffff);
     }
     char text[400];
-    if (tool() == Tool::Paint && g_paint_bed) {
+    if (bed_painting()) {
         draw_bed_reach(mx, my, r, erase);
         std::snprintf(text, sizeof text,
-                      ui_format("StatusBed", "Paint - GRAVEL BED (dotted: where it goes): %s ([ ]), width %d px, brush %d px (Ctrl+wheel), strength %d, edge %s - %s; the right button puts the original back"),
+                      ui_format("StatusBed", "Track - PAINT BED (dotted: where it goes): %s ([ ]), width %d px, brush %d px (Ctrl+wheel), strength %d, edge %s - %s; the right button puts the original back"),
                       bed_kind_name(g_bed_kind), g_bed_width, g_paint_radius, g_paint_strength,
                       g_paint_hard ? ui_text("WordHard", "hard") : ui_text("WordSoft", "soft"),
                       g_paint_objects ? ui_text("WordBedDecals", "decals under the rails") : ui_text("WordBedPainted", "painted into the picture"));
@@ -11724,16 +11823,16 @@ const char* hint_of(Tool t) {
     switch (t) {
     case Tool::Select: return ui_text("HintSelect", "click: select, drag: move, right: its panel, R / E: turn");
     case Tool::Delete: return ui_text("HintDelete", "click / drag: delete, Shift+click on a rail: its section");
-    case Tool::Track: return ui_text("HintTrack", "click: start / end, Ctrl+wheel: ramp, V: kind, middle: delete a rail");
+    case Tool::Track:
+        return g_track_bed ? ui_text("HintBed", "drag along the rails: gravel bed, right: original back")
+                           : ui_text("HintTrack", "click: start / end, Ctrl+wheel: ramp, V: kind, middle: delete a rail");
     case Tool::Place: return ui_text("HintPlace", "click: place, R / E: turn, Shift: where the cursor is");
     case Tool::Decals:
         return bed_brush() ? ui_text("HintBedBrush", "click / drag on the track: this gravel bed, Shift: beds away")
                            : ui_text("HintDecals", "click / drag: scatter, R / E: turn, [ ]: decal, Shift: take away");
     case Tool::PushLine: return ui_text("HintPushLine", "click: begin, click: end; on a line: Del, T, R, B, drag an end");
     case Tool::Height: return ui_text("HintHeight", "drag: the mode, right: lower, M: mode, Alt+click: level");
-    case Tool::Paint:
-        return g_paint_bed ? ui_text("HintBed", "drag along the rails: gravel bed, right: original back")
-                           : ui_text("HintPaint", "drag: paint, right: original back, Alt+click: pipette");
+    case Tool::Paint: return ui_text("HintPaint", "drag: paint, right: original back, Alt+click: pipette");
     case Tool::Water: return ui_text("HintWater", "drag: water, Shift: take away, W: kind");
     case Tool::Region:
         return g_region_kind ? ui_text("HintSheet", "drag: the sheet's tiles there, Shift+drag: away, LEVEL - +")
@@ -11847,8 +11946,9 @@ struct OptionItem {
     UiText text;            // a button or a label
     std::string value;      // or a number shown as it is
     int swatch = -1;        // or the colour of a texture (Paint)
-    int rail = 0;           // or a kind of rail, its own straight (the Track tool)
+    int rail = 0;           // or a kind of rail, its icon (the Track tool)
     int object = 0;         // or an object of the strip, its palette icon (-1 an empty cell)
+    int icon = -1;          // a text button's picture before its words: a frame of VID 944 (a kind of water)
     bool lit = false, button = false;
     std::function<void()> act;
     const char* tip = nullptr;   // a text button's tip above it (draw_row_tip), as the pictures have their names
@@ -11869,8 +11969,7 @@ constexpr float SWATCH = 15;
 
 bool strip_tool() { return tool() == Tool::Decals || (tool() == Tool::Place && is_palette(entry())); }
 bool options_tool() { return tool() == Tool::Height || tool() == Tool::Paint || tool() == Tool::Water || tool() == Tool::Track || tool() == Tool::Region || strip_tool(); }
-constexpr float RAIL_ICON = 71;   // a straight rail across (VID 610 ... 71 x 50)
-constexpr float DECAL_ICON = 40;  // a palette icon (VID 944)
+constexpr float DECAL_ICON = 40;  // a palette icon (VID 944), also a kind of rail's
 int g_strip_page = 0;             // the page of the strip above the bar
 int g_strip_shown = -1;           // the object the page was last set for
 std::string g_strip_name;         // the group the page was last set for
@@ -11883,6 +11982,31 @@ OptionItem option_button(UiText text, bool lit, std::function<void()> act) {
     i.act = std::move(act);
     return i;
 }
+
+// A text button with a picture of what it chooses before its words (VID 944's frame `icon`, -1: none).
+OptionItem option_icon(int icon, UiText text, bool lit, std::function<void()> act) {
+    OptionItem i = option_button(text, lit, std::move(act));
+    i.icon = icon;
+    return i;
+}
+
+// A kind of water's icon in VID 944 (after the kinds of rail: tools/patch_data.py WATER_ICON_KINDS, the order of
+// WATER_KINDS), -1 when the atlas has none.
+int water_icon(int k) {
+    const int frame = RAIL_KIND_COUNT + k;
+    return k >= 0 && k < WATER_KIND_COUNT && frame < palette_first_frame() ? frame : -1;
+}
+
+}  // namespace
+
+// The icon of a water tile's VID (Mission settings' rising liquid, editor_mission_panel.cpp), -1 when none.
+int water_tile_icon(int nvid) {
+    for (int k = 0; k < WATER_KIND_COUNT; ++k)
+        if (WATER_KINDS[k].nvid == nvid) return water_icon(k);
+    return -1;
+}
+
+namespace {
 
 OptionItem option_label(UiText text) {
     OptionItem i;
@@ -12067,7 +12191,7 @@ std::vector<OptionGroup> texture_groups() {
 // in the map): TURN 0 / 90 / 180 / 270 degrees clockwise (R / E) and LAYING side by side or mirrored - a
 // game texture starts at 0 and mirrored (as the game lays it), an own picture at 0 and side by side.
 bool texture_turning() {
-    if (tool() != Tool::Paint || g_paint_bed) return false;
+    if (tool() != Tool::Paint) return false;
     const std::vector<GroundTexture>& t = ground_textures();
     return g_texture >= 0 && g_texture < static_cast<int>(t.size()) && t[g_texture].available;
 }
@@ -12110,6 +12234,49 @@ std::vector<OptionGroup> texture_lay_groups() {
                    option_button({"OptMirrored", "MIRRORED"}, lay.mirrored, laying(true))}};
 }
 
+// The Track tool's PAINT BED (until 2026-11-30 the Paint tool's GRAVEL BED mode, its rows as they were there): the
+// game's bed objects (the four beds as their pictures, the chosen one framed - the same kind LAY TRACK's row and B
+// give new track) or the band painted into the picture, its kind, the brush's size (the band: its strength and
+// edge), UNDER THE WHOLE TRACK.
+void bed_groups(std::vector<OptionGroup>& groups) {
+    groups.push_back({option_label({"OptBedLays", "LAYS:"}),
+                      option_button({"OptBedObjects", "OBJECTS"}, g_paint_objects, [] {
+                          g_paint_objects = true;
+                          MESSAGE("MsgBedObjects", "paint: the bed objects of the game (%s) swapped under the rails the brush goes over", bed_kind_name(g_bed_kind));
+                      }),
+                      option_button({"OptBedBand", "BAND"}, !g_paint_objects, [] {
+                          g_paint_objects = false;
+                          MESSAGE("MsgBedBand", "paint: a band of gravel (%s) painted into the picture under the rails the brush goes over", bed_kind_name(g_bed_kind));
+                      })});
+    OptionGroup kinds{option_label({"OptBedKind", "KIND:"})};
+    const UiText NAMES[BED_KINDS] = {{"OptBedMeadow", "MEADOW"}, {"OptBedIce", "ICE"}, {"OptBedVolcanic", "VOLCANIC"},
+                                     {"OptBedDesert", "DESERT"}};
+    for (int k = 0; k < BED_KINDS; ++k) {
+        if (!g_paint_objects && !ground_bed_kinds()[k].available) continue;
+        OptionItem i = option_button(NAMES[k], g_bed_kind == k, [k] {
+            set_bed_kind(k);
+            MESSAGE("MsgBedKind", "gravel bed: %s (VID %d, also under new track)", bed_kind_name(k), BEDS[k]);
+        });
+        if (g_paint_objects) {   // its own picture instead of the name
+            i.text = UiText{nullptr, ""};
+            i.object = BEDS[k];
+        }
+        kinds.push_back(i);
+    }
+    groups.push_back(kinds);
+    if (!g_paint_objects)
+        groups.push_back(option_number({"OptBedWidth", "WIDTH:"}, g_bed_width, MIN_BED_WIDTH, MAX_BED_WIDTH, BED_WIDTH_STEP,
+                                       "MsgBedWidth", "gravel bed: %d px wide"));
+    groups.push_back(option_number({"OptSize", "SIZE:"}, g_paint_radius, MIN_PAINT_RADIUS, MAX_PAINT_RADIUS, PAINT_STEP,
+                                   "MsgBrushSize", "brush %d px"));
+    if (!g_paint_objects) {   // the objects have no strength or edge
+        groups.push_back(option_number({"OptStrength", "STRENGTH:"}, g_paint_strength, MIN_STRENGTH, MAX_STRENGTH, 1, "MsgStrength",
+                                       "strength %d"));
+        groups.push_back(option_edge(g_paint_hard));
+    }
+    groups.push_back({option_button({"OptBedWhole", "UNDER THE WHOLE TRACK"}, false, [] { bed_whole_track(); })});
+}
+
 std::vector<OptionGroup> option_groups() {
     std::vector<OptionGroup> groups;
     if (strip_tool()) {
@@ -12147,36 +12314,57 @@ std::vector<OptionGroup> option_groups() {
                                            "the object to place: %d above the ground (PgUp / PgDn, Home: on the ground)"));
         return groups;
     }
-    if (tool() == Tool::Track) {   // the kinds of rail (V cycles them) and the next rail's ramp (the wheel, PgUp / PgDn)
+    if (tool() == Tool::Track) {   // its mode, then LAY TRACK's or PAINT BED's rows
+        groups.push_back({option_label({"OptTrackMode", "MODE:"}),
+                          option_button({"OptLayTrack", "LAY TRACK"}, !g_track_bed, [] {
+                              end_strokes("the mode changed");
+                              clear_ground_status();
+                              g_track_bed = false;
+                              MESSAGE("MsgLayTrack", "Track - LAY TRACK: %s rails", rail_kind_name(RAIL_KINDS[g_rail_kind]));
+                          }),
+                          option_button({"OptPaintBed", "PAINT BED"}, g_track_bed, [] {
+                              end_line();
+                              g_track_bed = true;
+                              MESSAGE("MsgBedMode", "Track - PAINT BED: the gravel bed (%s) under the rails the brush goes over", bed_kind_name(g_bed_kind));
+                          })});
+        if (g_track_bed) {
+            bed_groups(groups);
+            return groups;
+        }
+        // LAY TRACK (the maintainer's design of 2026-11-30, "track should be just track"): RAIL - whole or destroyed -
+        // and UNDER IT - nothing, a gravel bed, the swamp's wooden supports or the ice trestles -, the two together one
+        // of RAIL_KINDS (V cycles those) and the bed of new track; then the next rail's ramp (the wheel, PgUp / PgDn)
         OptionGroup kinds{option_label({"OptRailKind", "RAIL:"})};
-        for (int k = 0; k < 4; ++k) {
+        for (bool destroyed : {false, true}) {
             OptionItem i;
-            i.rail = RAIL_KINDS[k];
-            i.lit = g_rail_kind == k;
+            i.rail = rail_of_family(rail_family(RAIL_KINDS[g_rail_kind]), destroyed);
+            i.lit = destroyed_rail(RAIL_KINDS[g_rail_kind]) == destroyed;
             i.button = true;
-            i.act = [k] {
-                g_rail_kind = k;
-                MESSAGE("MsgRailKind", "track: %s rails (VID %d)", rail_kind_name(RAIL_KINDS[g_rail_kind]), RAIL_KINDS[g_rail_kind]);
-            };
+            i.act = [destroyed] { set_rail(destroyed); };
             kinds.push_back(i);
         }
         groups.push_back(kinds);
-        OptionGroup beds{option_label({"OptTrackBed", "GRAVEL BED:"})};   // under new rails (B cycles them): the decals' own pictures
-        for (int k = 0; k < BED_KINDS; ++k) {
+        const Under under = under_rail();
+        OptionGroup beds{option_label({"OptUnderRail", "UNDER IT:"})};
+        beds.push_back(option_button({"OptBedNone", "NONE"}, under == Under::Nothing, [] { set_under(Under::Nothing); }));
+        for (int k = 0; k < BED_KINDS; ++k) {   // the beds: the decals' own pictures
             OptionItem i;
             i.object = BEDS[k];
-            i.lit = g_bed == BEDS[k];
+            i.lit = under == Under::Bed && g_bed == BEDS[k];
             i.button = true;
-            i.act = [k] {
-                set_bed_kind(k);
-                MESSAGE("MsgBed", "gravel bed of new track: %s", bed_kind_label(g_bed_kind));
-            };
+            i.act = [k] { set_under(Under::Bed, k); };
             beds.push_back(i);
         }
-        beds.push_back(option_button({"OptBedNone", "NONE"}, g_bed == 0, [] {
-            g_bed = 0;
-            MESSAGE("MsgBed", "gravel bed of new track: %s", ui_text("WordNone", "none"));
-        }));
+        for (Under u : {Under::Swamp, Under::Ice}) {   // the kinds' icons: the rails on the supports, on the trestles
+            OptionItem i;
+            i.rail = rail_of_family(u == Under::Swamp ? 600 : 613, destroyed_rail(RAIL_KINDS[g_rail_kind]));
+            i.lit = under == u;
+            i.button = true;
+            i.act = [u] { set_under(u); };
+            i.tip = u == Under::Swamp ? ui_text("TipUnderSwamp", "the swamp's wooden supports: the rails 600 / 601 on the supports 602")
+                                      : ui_text("TipUnderIce", "ice trestles: the rails 613 / 614, the trestles part of their picture");
+            beds.push_back(i);
+        }
         groups.push_back(beds);
         groups.push_back({option_label({"OptNextRail", "RAILS GO:"}), option_button({"OptRailUp", "UP"}, g_ramp > 0, [] { set_ramp(1); }),
                           option_button({"OptRailFlat", "FLAT"}, g_ramp == 0, [] { set_ramp(0); }),
@@ -12203,7 +12391,7 @@ std::vector<OptionGroup> option_groups() {
                                 {"OptSheetSwamp2", "SWAMP 2"}, {"OptSheetLava", "LAVA"}};
         OptionGroup kinds{option_label({"OptWaterKind", "KIND:"})};
         for (int k = 0; k < WATER_KIND_COUNT; ++k)
-            kinds.push_back(option_button(KINDS[k], g_water_kind == k, [k] {
+            kinds.push_back(option_icon(water_icon(k), KINDS[k], g_water_kind == k, [k] {
                 g_water_kind = k;
                 MESSAGE("MsgWaterKind", "water: %s (VID %d)", ui_text(WATER_KINDS[k].key, WATER_KINDS[k].english), WATER_KINDS[k].nvid);
             }));
@@ -12221,7 +12409,7 @@ std::vector<OptionGroup> option_groups() {
         const UiText KINDS[] = {{"OptSheetLight", "LIGHT WATER"}, {"OptSheetDark", "DARK WATER"}, {"OptSheetSwamp", "SWAMP"},
                                 {"OptSheetSwamp2", "SWAMP 2"}, {"OptSheetLava", "LAVA"}};
         for (int k = 1; k <= WATER_KIND_COUNT; ++k)
-            makes.push_back(option_button(KINDS[k - 1], g_region_kind == k, [k] {
+            makes.push_back(option_icon(water_icon(k - 1), KINDS[k - 1], g_region_kind == k, [k] {
                 g_region_kind = k;
                 const int level = water_level_of(WATER_KINDS[k - 1].nvid);
                 MESSAGE("MsgMakesSheet", "Region tool: a sheet of %s (VID %d)%s", ui_text(WATER_KINDS[k - 1].key, WATER_KINDS[k - 1].english),
@@ -12271,61 +12459,14 @@ std::vector<OptionGroup> option_groups() {
                               g_track_covered = true;
                               MESSAGE("MsgTrackCovered", "ground: the brush changes the track's cells too (the terrain may cover the rails)");
                           })});
-    } else {
-        // two things: painting a texture anywhere, or laying the gravel bed along the rails - the mode
-        // first, then only that mode's options (the textures, or the bed's kind and width)
-        groups.push_back({option_label({"OptPaintMode", "MODE:"}), option_button({"OptPaintTexture", "TEXTURE"}, !g_paint_bed, [] {
-                              g_paint_bed = false;
-                              MESSAGE("MsgTexture", "texture: %s", ground_texture_name(g_texture));
-                          }),
-                          option_button({"OptBed", "GRAVEL BED"}, g_paint_bed, [] {
-                              g_paint_bed = true;
-                              MESSAGE("MsgBedMode", "paint: the gravel bed (%s) under the rails the brush goes over", bed_kind_name(g_bed_kind));
-                          })});
-        if (!g_paint_bed) {
-            for (OptionGroup& g : texture_groups()) groups.push_back(std::move(g));
-            for (OptionGroup& g : texture_lay_groups()) groups.push_back(std::move(g));
-        }
-        if (g_paint_bed) {
-            // the game's bed objects (the four beds as their pictures, the chosen one framed - the same
-            // kind the Track tool's row and B give new track) or the band painted into the picture
-            groups.push_back({option_label({"OptBedLays", "LAYS:"}),
-                              option_button({"OptBedObjects", "OBJECTS"}, g_paint_objects, [] {
-                                  g_paint_objects = true;
-                                  MESSAGE("MsgBedObjects", "paint: the bed objects of the game (%s) swapped under the rails the brush goes over", bed_kind_name(g_bed_kind));
-                              }),
-                              option_button({"OptBedBand", "BAND"}, !g_paint_objects, [] {
-                                  g_paint_objects = false;
-                                  MESSAGE("MsgBedBand", "paint: a band of gravel (%s) painted into the picture under the rails the brush goes over", bed_kind_name(g_bed_kind));
-                              })});
-            OptionGroup kinds{option_label({"OptBedKind", "KIND:"})};
-            const UiText NAMES[BED_KINDS] = {{"OptBedMeadow", "MEADOW"}, {"OptBedIce", "ICE"}, {"OptBedVolcanic", "VOLCANIC"},
-                                             {"OptBedDesert", "DESERT"}};
-            for (int k = 0; k < BED_KINDS; ++k) {
-                if (!g_paint_objects && !ground_bed_kinds()[k].available) continue;
-                OptionItem i = option_button(NAMES[k], g_bed_kind == k, [k] {
-                    set_bed_kind(k);
-                    MESSAGE("MsgBedKind", "gravel bed: %s (VID %d, also under new track)", bed_kind_name(k), BEDS[k]);
-                });
-                if (g_paint_objects) {   // its own picture instead of the name
-                    i.text = UiText{nullptr, ""};
-                    i.object = BEDS[k];
-                }
-                kinds.push_back(i);
-            }
-            groups.push_back(kinds);
-            if (!g_paint_objects)
-                groups.push_back(option_number({"OptBedWidth", "WIDTH:"}, g_bed_width, MIN_BED_WIDTH, MAX_BED_WIDTH, BED_WIDTH_STEP,
-                                               "MsgBedWidth", "gravel bed: %d px wide"));
-        }
+    } else {   // Paint: the textures (the gravel bed is the Track tool's PAINT BED)
+        for (OptionGroup& g : texture_groups()) groups.push_back(std::move(g));
+        for (OptionGroup& g : texture_lay_groups()) groups.push_back(std::move(g));
         groups.push_back(option_number({"OptSize", "SIZE:"}, g_paint_radius, MIN_PAINT_RADIUS, MAX_PAINT_RADIUS, PAINT_STEP,
                                        "MsgBrushSize", "brush %d px"));
-        if (!(g_paint_bed && g_paint_objects)) {   // the objects have no strength or edge
-            groups.push_back(option_number({"OptStrength", "STRENGTH:"}, g_paint_strength, MIN_STRENGTH, MAX_STRENGTH, 1, "MsgStrength",
-                                           "strength %d"));
-            groups.push_back(option_edge(g_paint_hard));
-        }
-        if (g_paint_bed) groups.push_back({option_button({"OptBedWhole", "UNDER THE WHOLE TRACK"}, false, [] { bed_whole_track(); })});
+        groups.push_back(option_number({"OptStrength", "STRENGTH:"}, g_paint_strength, MIN_STRENGTH, MAX_STRENGTH, 1, "MsgStrength",
+                                       "strength %d"));
+        groups.push_back(option_edge(g_paint_hard));
     }
     return groups;
 }
@@ -12338,8 +12479,8 @@ std::string option_text(const OptionItem& i) {
 
 float option_width(const OptionItem& i, float cw) {
     if (i.swatch >= 0) return SWATCH + 5;
-    if (i.rail) return RAIL_ICON + 8;
-    if (i.object) return DECAL_ICON + 4;
+    if (i.icon >= 0) return DECAL_ICON + 4 + option_text(i).size() * cw + cw;
+    if (i.rail || i.object) return DECAL_ICON + 4;
     return option_text(i).size() * cw + cw;
 }
 
@@ -12459,19 +12600,7 @@ void draw_options() {
                 if ((pass == 2) == software_vid(nvid)) draw_screen(nvid, frame, px, py, OPTION_STEP + 1);
             };
             const bool hover = i.button && m.x >= x && m.x < x + iw && m.y >= cy - SLOT / 2 && m.y < cy + SLOT / 2;
-            if (i.rail) {   // the rail's own straight across; the chosen one framed
-                const float l = x + 2, r = x + iw - 4, t0 = cy - SLOT / 2 + 4, b0 = cy + SLOT / 2 - 4;
-                if (pass == 1 && (i.lit || hover)) {
-                    const uint32_t c = i.lit ? 0xfff0e080 : 0xc0f0e080;
-                    fill(graphics(), nullptr, l, t0, r, t0 + 2, c);
-                    fill(graphics(), nullptr, l, b0 - 2, r, b0, c);
-                    fill(graphics(), nullptr, l, t0, l + 2, b0, c);
-                    fill(graphics(), nullptr, r - 2, t0, r, b0, c);
-                }
-                const float mx = (l + r) / 2;
-                if (uint8_t* rv = vid_by_number(i.rail)) picture(i.rail, frame_for(rv, rail::DIRECTION[1]), mx, cy);
-            } else if (i.object < 0) {   // an empty cell of the last page
-            } else if (i.object) {   // its palette icon (its own picture fitted into the cell); the chosen one framed
+            if (i.rail || i.object > 0) {   // its icon (its own picture fitted into the cell); the chosen one framed
                 const float mx = x + iw / 2, h = DECAL_ICON / 2 + 2;
                 if (pass == 1 && (i.lit || hover)) {
                     const uint32_t c = i.lit ? 0xfff0e080 : 0xc0f0e080;
@@ -12480,9 +12609,10 @@ void draw_options() {
                     fill(graphics(), nullptr, mx - h, cy - h, mx - h + 2, cy + h, c);
                     fill(graphics(), nullptr, mx + h - 2, cy - h, mx + h, cy + h, c);
                 }
-                const int icon = palette_icon(i.object);
+                const int icon = i.rail ? rail_icon(i.rail) : palette_icon(i.object);
                 if (icon >= 0 && vid_by_number(VID_PALETTE_ICONS)) picture(VID_PALETTE_ICONS, icon, mx, cy);
-                else if (uint8_t* dv = vid_by_number(i.object)) picture(i.object, frame_for(dv, 0), mx, cy + DECAL_ICON / 4);
+                else if (uint8_t* dv = vid_by_number(i.rail ? i.rail : i.object)) picture(i.rail ? i.rail : i.object, frame_for(dv, 0), mx, cy + DECAL_ICON / 4);
+            } else if (i.object < 0) {   // an empty cell of the last page
             } else if (i.swatch >= 0) {   // its mean colour (pass 1); its click box below, in pass 2 like every button's
                 if (pass == 1) {
                     const std::vector<GroundTexture>& t = ground_textures();
@@ -12493,11 +12623,25 @@ void draw_options() {
                     fill(graphics(), nullptr, l, t0, l + SWATCH, t0 + SWATCH, 0xff000000 | rgb);
                 }
             } else {
+                float tx = x;   // the words; after the picture of a button that has one, framed with them
+                if (i.icon >= 0) {
+                    const float mx = x + 2 + DECAL_ICON / 2, h = DECAL_ICON / 2 + 2;
+                    if (pass == 1 && (i.lit || hover)) {
+                        const uint32_t c = i.lit ? 0xfff0e080 : 0xc0f0e080;
+                        fill(graphics(), nullptr, mx - h, cy - h, mx + h, cy - h + 2, c);
+                        fill(graphics(), nullptr, mx - h, cy + h - 2, mx + h, cy + h, c);
+                        fill(graphics(), nullptr, mx - h, cy - h, mx - h + 2, cy + h, c);
+                        fill(graphics(), nullptr, mx + h - 2, cy - h, mx + h, cy + h, c);
+                    }
+                    if (vid_by_number(VID_PALETTE_ICONS)) picture(VID_PALETTE_ICONS, i.icon, mx, cy);
+                    tx = x + DECAL_ICON + 4;
+                }
+                const float tw = iw - (tx - x);
                 const std::string text = option_text(i);
-                if (pass == 2) draw_text(i.lit || hover ? CONTEXT_FONT_LIT : CONTEXT_FONT_VID, x, cy - ch / 2, text.c_str(), false, OPTION_STEP);
+                if (pass == 2) draw_text(i.lit || hover ? CONTEXT_FONT_LIT : CONTEXT_FONT_VID, tx, cy - ch / 2, text.c_str(), false, OPTION_STEP);
                 // what is set: underlined - a button's words, not its brackets (iw: the text and a character)
-                const float inner = i.button ? iw / (text.size() + 1) : 0;
-                if (pass == 1 && i.lit) fill(graphics(), nullptr, x + inner, cy + ch / 2 + 1, x + iw - 8 - inner, cy + ch / 2 + 3, 0xe0f0e080);
+                const float inner = i.button ? tw / (text.size() + 1) : 0;
+                if (pass == 1 && i.lit) fill(graphics(), nullptr, tx + inner, cy + ch / 2 + 1, tx + tw - 8 - inner, cy + ch / 2 + 3, 0xe0f0e080);
             }
             if (pass == 2 && i.button) g_option_hits.push_back({x - 2, cy - SLOT / 2, x + iw, cy + SLOT / 2, i.act, i.object, i.rail, i.tip});
         });
@@ -12522,6 +12666,8 @@ const char* rail_kind_tip(int nvid) {
     case 600: return ui_text("TipRailSwamp", "swamp rails, on an embankment over the swamp");
     case 611: return ui_text("TipRailDestroyed", "destroyed rails: trains go slowly there until the repair car mends them");
     case 601: return ui_text("TipRailSwampDestroyed", "destroyed swamp rails: trains go slowly there until the repair car mends them");
+    case 613: return ui_text("TipRailIce", "ice rails, on light trestles");
+    case 614: return ui_text("TipRailIceDestroyed", "destroyed ice rails: trains go slowly there until the repair car mends them");
     default: return nullptr;
     }
 }
@@ -14135,6 +14281,10 @@ void draw_overlay() {
                     }
                 }
             }
+        } else if (bed_painting()) {
+            began = ground_clock();
+            draw_paint_tool();
+            g_frame_times.tool += ground_clock() - began;
         } else if (tool() == Tool::Track) {
             draw_track();
         } else if (tool() == Tool::PushLine) {
@@ -14390,7 +14540,7 @@ void draw_interface() {
     SoftwareLock locked(vid_by_number(FONT_TIPS) != nullptr);   // the status lines are text only: one lock for all of them (above); not for the GDI text without the font
     if (!ui_in_window()) draw_mine_labels();   // the mines' labels in the same lock (draw_mines)
     status_line(v.l, v.t, status);
-    if (tool() == Tool::Track) status_line(v.l, v.t + LINE_HEIGHT, g_track_status.c_str());
+    if (tool() == Tool::Track && !g_track_bed) status_line(v.l, v.t + LINE_HEIGHT, g_track_status.c_str());
     if (tool() == Tool::PushLine) status_line(v.l, v.t + LINE_HEIGHT, g_push_status.c_str());
     if (g_arrival_pick != ArrivalPick::None) status_line(v.l, v.t + LINE_HEIGHT, g_arrival_status.c_str());
     const int under = strip_under_mouse();   // an object of the strip under the mouse
@@ -14403,7 +14553,7 @@ void draw_interface() {
         else
             status_line(v.l, v.t + LINE_HEIGHT,
                         ui_printf(ui_format("StatusStripHover", "%s: %s, VID %d - a click picks it"), strip().name.c_str(), name ? name : "?", under).c_str());
-    } else if (tool() == Tool::Height || tool() == Tool::Decals || tool() == Tool::Paint || tool() == Tool::Water) {
+    } else if (tool() == Tool::Height || tool() == Tool::Decals || tool() == Tool::Paint || tool() == Tool::Water || bed_painting()) {
         status_line(v.l, v.t + LINE_HEIGHT, g_ground_status.c_str());
     }
     if (tool() == Tool::Region && !sheet_kind())
@@ -14428,13 +14578,14 @@ void draw_interface() {
         status_line(v.l, v.t + LINE_HEIGHT,
                     ui_printf(ui_format("StatusLift", "height above the ground: %d (PgUp / PgDn, Shift by 16; Home: on the ground)"),
                               static_cast<int>(std::lround(lift_of(g_selection[0])))).c_str());
-    if (tool() == Tool::Track) {
+    if (tool() == Tool::Track && !g_track_bed) {
         char bed[200];
         std::snprintf(bed, sizeof bed, ui_format("StatusRailLevel", "rail (V): %s, level %d, every rail %s (Ctrl+wheel, PgUp / PgDn), gravel bed (B): %s"),
                       rail_kind_name(RAIL_KINDS[g_rail_kind]), track_level(),
                       g_ramp > 0 ? ui_text("WordClimbs", "climbs") : g_ramp < 0 ? ui_text("WordDescends", "descends")
                                                                      : ui_text("WordFlat", "flat"),
                       swamp_rail(RAIL_KINDS[g_rail_kind]) ? ui_text("WordEmbankment", "the embankment")
+                      : ice_rail(RAIL_KINDS[g_rail_kind]) ? ui_text("WordTrestles", "the trestles")
                       : g_bed && bed_kind_of(g_bed) >= 0 ? bed_kind_name(bed_kind_of(g_bed))
                       : g_bed ? std::to_string(g_bed).c_str() : ui_text("WordNone", "none"));
         const std::string ground = std::string(bed) + ui_printf(ui_format("StatusRaiseGround", ", the ground under rising rails (G): %s"), raise_name());
@@ -14629,6 +14780,15 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
             patch::log("edit: stroke: scatter VID %d begun at %ld,%ld", g_stroke.nvid, g_mouse.x, g_mouse.y);
         } else if (tool() == Tool::Place) {
             place(g_mouse);
+        } else if (bed_painting() && alt_down()) {   // the pipette: the bed there
+            float px, py;
+            mouse_on_map(px, py);
+            bed_pipette(px, py, ground_paintable(true) ? ground_texture_at(px, py) : -1);
+        } else if (bed_painting()) {   // PAINT BED: the Paint tool's stroke, as it was there
+            start_ground_stroke(false);
+            ground_step(true);
+            if (!g_test) SetCapture(window);
+            if (g_gstroke.active) patch::log("edit: stroke: %s begun at %ld,%ld", stroke_kind(), g_mouse.x, g_mouse.y);
         } else if (tool() == Tool::Track) {   // a click starts a section, the next lays it and ends it
             if (g_line.empty()) start_line();
             else {
@@ -14647,7 +14807,7 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
             float px, py;
             mouse_on_map(px, py);
             const int t = ground_paintable(true) ? ground_texture_at(px, py) : -1;
-            if (g_paint_bed || t >= BED_TEXTURE || (t < 0 && on_bed_band(px, py))) {
+            if (t >= BED_TEXTURE || (t < 0 && on_bed_band(px, py))) {   // a bed: the Track tool's PAINT BED takes it
                 bed_pipette(px, py, t);
             } else if (t >= 0) {
                 g_texture = t;
@@ -14763,7 +14923,7 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
             g_push_started = false;   // the begin is dropped first
             return true;
         }
-        if ((tool() == Tool::Height || tool() == Tool::Paint || tool() == Tool::Water) &&
+        if ((tool() == Tool::Height || tool() == Tool::Paint || tool() == Tool::Water || bed_painting()) &&
             !mouse_on_bar() && !mouse_on_options()) {
             // the right button stays with these tools (Esc leaves them): Raise lowers, the brushes of
             // the picture put the original back
@@ -14906,7 +15066,7 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
             MESSAGE("MsgBrush", "ground: %s", brush_name());
         } else if (brush_tool() && (w == VK_OEM_PLUS || w == VK_ADD || w == VK_OEM_MINUS || w == VK_SUBTRACT)) {
             brush_size(w == VK_OEM_PLUS || w == VK_ADD ? 1 : -1);
-        } else if (tool() == Tool::Paint && g_paint_bed && (w == VK_OEM_4 || w == VK_OEM_6)) {
+        } else if (bed_painting() && (w == VK_OEM_4 || w == VK_OEM_6)) {
             set_bed_kind((g_bed_kind + (w == VK_OEM_6 ? 1 : BED_KINDS - 1)) % BED_KINDS);
             MESSAGE("MsgBedKind", "gravel bed: %s (VID %d, also under new track)", bed_kind_name(g_bed_kind), BEDS[g_bed_kind]);
         } else if (tool() == Tool::Paint && (w == VK_OEM_4 || w == VK_OEM_6)) {
@@ -14925,8 +15085,8 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
             g_spacing = (std::max)(MIN_SPACING, (std::min)(MAX_SPACING, g_spacing + (w == VK_OEM_PERIOD ? SPACING_STEP : -SPACING_STEP)));
             MESSAGE("MsgSpacing", "spacing %d px", g_spacing);
         } else if (tool() == Tool::Track && w == 'V') {
-            g_rail_kind = (g_rail_kind + 1) % 4;
-            MESSAGE("MsgRailKind", "track: %s rails (VID %d)", rail_kind_name(RAIL_KINDS[g_rail_kind]), RAIL_KINDS[g_rail_kind]);
+            g_rail_kind = (g_rail_kind + 1) % RAIL_KIND_COUNT;
+            rail_kind_message();
         } else if (tool() == Tool::Track && (w == VK_PRIOR || w == VK_NEXT)) {
             const int want = w == VK_PRIOR ? 1 : -1;
             set_ramp(g_ramp == want ? 0 : want);
@@ -14940,10 +15100,8 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
             g_show_heights = !g_show_heights;
             MESSAGE("MsgHeights", "ground heights everywhere (H): %s", g_show_heights ? ui_text("WordOn", "on") : ui_text("WordOff", "off"));
         } else if (tool() == Tool::Track && w == 'B') {
-            const int* at_bed = std::find(std::begin(BEDS), std::end(BEDS), g_bed);
-            g_bed = g_bed == 0 ? BEDS[0] : (at_bed + 1 == std::end(BEDS) ? 0 : *(at_bed + 1));
-            if (g_bed) set_bed_kind(bed_kind_of(g_bed));   // the Paint tool's and the Decals strip's bed the same
-            MESSAGE("MsgBed", "gravel bed of new track: %s", g_bed ? bed_kind_label(bed_kind_of(g_bed)) : ui_text("WordNone", "none"));
+            // the bed's switch: on (the kind last chosen, also onto plain rails from the supports or trestles) or off
+            set_under(under_rail() == Under::Bed ? Under::Nothing : Under::Bed);
         }
         else if ((w == VK_DELETE || w == 'T') && g_selection.empty() && g_push_selected >= 0) {   // a push line selected
             push_change(static_cast<int>(w));
@@ -14979,11 +15137,22 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
         } else if (w == VK_OEM_4 || w == VK_OEM_6) {   // the next / previous object of the strip above the bar
             const Strip s = strip();
             const int n = static_cast<int>(s.nvids.size());
+            // past the beds: a bed picked is the Track tool's PAINT BED (bed_picked), a click on its icon, not a step
             if (is_palette(entry()) && n) {   // the palette's group
-                const int k = strip_index(s);
-                strip_pick(s, k < 0 ? 0 : (k + (w == VK_OEM_6 ? 1 : n - 1)) % n);
+                int k = strip_index(s);
+                for (int tries = 0; tries < n; ++tries) {
+                    k = k < 0 ? 0 : (k + (w == VK_OEM_6 ? 1 : n - 1)) % n;
+                    if (bed_kind_of(s.nvids[k]) < 0) break;
+                }
+                if (bed_kind_of(s.nvids[k]) < 0) strip_pick(s, k);
             } else if (!g_decals.empty()) {   // the decals
-                choose_decal((g_decal + (w == VK_OEM_6 ? 1 : static_cast<int>(g_decals.size()) - 1)) % static_cast<int>(g_decals.size()));
+                const int m = static_cast<int>(g_decals.size());
+                int k = g_decal;
+                for (int tries = 0; tries < m; ++tries) {
+                    k = (k + (w == VK_OEM_6 ? 1 : m - 1)) % m;
+                    if (bed_kind_of(g_decals[k]) < 0) break;
+                }
+                if (bed_kind_of(g_decals[k]) < 0) choose_decal(k);
             }
         } else if (w >= '0' && w <= '9') {
             choose_entry((static_cast<int>(w - '0') + 9) % 10);
@@ -15000,7 +15169,7 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
                (tool() != Tool::Track && tool() != Tool::PushLine && std::strchr("nNqQ", static_cast<int>(w))) ||
                (tool() == Tool::Track && (w == 'g' || w == 'G')) ||
                ((tool() == Tool::Place || tool() == Tool::Decals) && (w == 'x' || w == 'X')) ||
-               ((tool() == Tool::Paint || tool() == Tool::Water) && std::strchr("+-=", static_cast<int>(w))) ||
+               ((tool() == Tool::Paint || tool() == Tool::Water || bed_painting()) && std::strchr("+-=", static_cast<int>(w))) ||
                (tool() == Tool::Water && (w == 'w' || w == 'W')) ||
                (tool() == Tool::Track && std::strchr("bBvV", static_cast<int>(w)));
     }

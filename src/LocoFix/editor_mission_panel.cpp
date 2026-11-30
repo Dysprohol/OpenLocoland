@@ -58,6 +58,7 @@ void panel_frame(int picture_vid, const char* title);
 void panel_picture(float& x, float& y);
 void panel_open_arrivals();
 int palette_icon(int nvid);
+int water_tile_icon(int nvid);   // editor_edit.cpp: a water kind's icon in VID 944
 const char* object_name(int nvid);
 // editor.cpp: a Windows dialog over the game (GDI mode, the cursor shown)
 bool editor_dialog(const std::function<bool(HWND)>& show);
@@ -968,6 +969,17 @@ float draw_world_page(float y) {
     return y;
 }
 
+// The rising liquid chosen: a kind the map has starts from its sheet's level.
+void choose_liquid(int nvid) {
+    MissionValues v{{MS_FLOOD_KIND, std::to_wstring(nvid)}};
+    const int level = map_water_level(nvid);
+    if (level >= 0) {
+        v[MS_FLOOD_FROM] = std::to_wstring(level);
+        if (value_of(MS_FLOOD_TO) <= level) v[MS_FLOOD_TO] = std::to_wstring((std::min)(FLOOD_MAX_Z, level + 30));
+    }
+    change_row(R_LIQUID, v);
+}
+
 float draw_water_page(float y) {
     float x = label(y, R_FLOOD);
     yes_no(x, y, R_FLOOD, MS_FLOOD);
@@ -976,22 +988,38 @@ float draw_water_page(float y) {
     // its settings: chosen only while it is on (shown dim otherwise, as the old dialog's boxes were greyed)
     x = label(y, R_LIQUID, 2);
     const int nvid = value_of(MS_FLOOD_KIND);
-    for (const Liquid& k : LIQUIDS) {
-        const std::string words = ui_upper(text(k.name));
-        if (!on) {
-            if (k.nvid == nvid) g_rows.put(x, y, words);
-            continue;
-        }
-        x = choice(x, y, words, k.nvid == nvid, [k] {   // a kind the map has: from its sheet's level
-            MissionValues v{{MS_FLOOD_KIND, std::to_wstring(k.nvid)}};
-            const int level = map_water_level(k.nvid);
-            if (level >= 0) {
-                v[MS_FLOOD_FROM] = std::to_wstring(level);
-                if (value_of(MS_FLOOD_TO) <= level) v[MS_FLOOD_TO] = std::to_wstring((std::min)(FLOOD_MAX_Z, level + 30));
+    // the kinds as pictures of their tiles (VID 944, as the Water tool's row shows them): the chosen one's name on the
+    // label's row, the pictures on a band under it (from wrap_x: five do not fit after the label), the chosen one
+    // framed, each named over it under the mouse; as words when the atlas has no such pictures
+    bool pictures = true;
+    for (const Liquid& k : LIQUIDS) pictures = pictures && water_tile_icon(k.nvid) >= 0;
+    if (pictures) {
+        for (const Liquid& k : LIQUIDS)
+            if (k.nvid == nvid) g_rows.put(x, y, ui_upper(text(k.name)));
+        const float cy = y + ROW / 2 + ICON / 2;
+        float ix = wrap_x();
+        for (const Liquid& k : LIQUIDS) {
+            const bool set = k.nvid == nvid;
+            if (!on && !set) continue;
+            const float cx = ix + ICON / 2;
+            edit_draw_picture(VID_ICONS, water_tile_icon(k.nvid), cx, cy, STEP - 1);
+            if (set || (on && g_rows.hover(ix, cy - ICON / 2, ix + ICON, cy + ICON / 2))) edit_draw_picture(VID_FRAME, 0, cx, cy, STEP);
+            if (on) {
+                g_rows.area(ix, cy - ICON / 2, ix + ICON, cy + ICON / 2, [k] { choose_liquid(k.nvid); });
+                g_rows.tip(ix, cy - ICON / 2, ix + ICON, cy + ICON / 2, ui_upper(text(k.name)), true);
             }
-            change_row(R_LIQUID, v);
-        });
-    }
+            ix += ICON;
+        }
+        y += ICON;
+    } else
+        for (const Liquid& k : LIQUIDS) {
+            const std::string words = ui_upper(text(k.name));
+            if (!on) {
+                if (k.nvid == nvid) g_rows.put(x, y, words);
+                continue;
+            }
+            x = choice(x, y, words, k.nvid == nvid, [k] { choose_liquid(k.nvid); });
+        }
     y += ROW;
     struct Num {
         int row, setting, little, big, min, max;
