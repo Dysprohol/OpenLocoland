@@ -35,7 +35,7 @@ const std::vector<Kind> KINDS = {
     {184, "footbridge",
      {{1, 25, 0, true, Axis::Across}, {3, 25, 17, true, Axis::DownRight},
       {0, 0, 17, true, Axis::Down}, {2, 25, -17, true, Axis::UpRight}},
-     18, false},   // the swamp's planks: the rails' 12 shapes small, its four straight ones chain
+     18, false},   // the swamp's planks: the rails' 12 shapes small - the editor lays them as a path (any of the 12)
 };
 }  // namespace
 

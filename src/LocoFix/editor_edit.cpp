@@ -4860,17 +4860,18 @@ std::vector<rail::Point> run_to_cursor(const std::vector<rail::Rail>& rails, rai
 // its line after the one before (editor_bridges.cpp: the arched bridge 776 and its brick twin 777, the bridge
 // span 191, the lattice bridge 907, the paved bridge 906, the swamp's footbridge 184). Its row above the bar
 // picks the bridge (B steps through them), its look - only the four the bridge has to chain, as pictures (R / E)
-// - and its height: AT THE TRACK (N; on by default) or the height set (PgUp / PgDn by 4, Shift by 16, Home: on
-// the ground). A press starts the chain and a drag along the look's line lays one piece more for every step of
-// it (either way; the preview shows them as they will lie); letting go lays them as one step of the history, a
-// click alone lays one. Where the press is:
+// - and its height (N steps through them, BridgeHeight below): AT THE TRACK (the default), ABOVE GROUND, ON THE
+// GROUND, and - n + more on top of it (PgUp / PgDn by 4, Shift by 16, Home: none). A press starts the chain and a
+// drag along the look's line lays one piece more for every step of it (either way; the preview shows them as
+// they will lie); letting go lays them as one step of the history, a click alone lays one. The footbridge is
+// laid as a path instead ("the footbridge's path" below). Where the press is:
 //  - near the free end of a chain of the same bridge (BRIDGE_JOIN px on the screen from where its next piece
 //    would stand, nothing standing there): the chain goes on from there, in its look and at its height - a
 //    missions' bridge or an earlier drag;
 //  - with AT THE TRACK, near a rail link (SNAP_REACH, as ONTO TRACK): on the link's line, its deck under the
 //    rails at their level (776: the missions' 91 below the rail points), in the look along the link when the
 //    bridge has one (a curve's link: the look chosen);
-//  - else where the cursor is, on the ground and the height set above it.
+//  - else where the cursor is, at the height chosen (ABOVE GROUND for AT THE TRACK away from a track).
 // Shift leaves the chain and the track out. Nothing is refused but a piece in a factory's door (as Place:
 // the factory deletes what stands there when it builds a unit) - the rest are laid and the status line says how
 // many were left out; a drag of more than MAX_PIECES lays that many.
@@ -4886,15 +4887,25 @@ constexpr float DECK_REACH = 14;    // px on the screen: the cursor this near a 
 constexpr float LOOK_ALONG = 8;     // degrees: a track's link along a look's line
 int g_bridge_kind = 0;
 int g_bridge_look[8] = {};          // each bridge's look chosen
-bool g_bridge_track = true;         // AT THE TRACK
-int g_bridge_lift = 0;              // the height set: above the ground
+// HEIGHT (N steps through them): AT THE TRACK - near a track on its line at the rails' level, elsewhere as ABOVE
+// GROUND; ABOVE GROUND - the pillars on the ground (a bridge's chain at the lowest ground under its pieces' feet,
+// so none of them hangs in the air; a footbridge's pieces each on its own ground, over water floating on it);
+// ON THE GROUND - the chain at one height, the ground (a footbridge: the water) where the press is. The pictures'
+// feet are at the piece's z (their depth pictures: 0-1.5 px above it), so a piece at the ground's z stands on it.
+enum class BridgeHeight { Track, Above, Ground };
+BridgeHeight g_bridge_height = BridgeHeight::Track;
+int g_bridge_lift = 0;              // - n +: more on top of the height chosen
 bool g_track_bridges = true;        // the Track tool's ONTO BRIDGES
 std::string g_bridge_status;
+constexpr int VID_FOOTBRIDGE = 184;
+// l06: its 74 footbridges stand at z 30 over its swamp water's tiles at 17 - 13 above the water's level
+constexpr float FOOTBRIDGE_FLOAT = 13;
 
 void draw_vid(uint8_t* v, int frame, float x, float y, float z);   // below
 void fill_diamond(float x, float y, float r, uint32_t argb);
 int frame_for(uint8_t* v, int direction);
 const bridges::Kind& bridge_kind() { return bridges::kinds()[g_bridge_kind]; }
+bool footbridge() { return bridge_kind().nvid == VID_FOOTBRIDGE; }
 int bridge_dirs(const bridges::Kind& k) {
     uint8_t* v = vid_by_number(k.nvid);
     return v ? (std::max)(1, at<int>(v, V_ND_DIR)) : 4;
@@ -4914,6 +4925,13 @@ const char* look_name(bridges::Axis a) {
     default: return ui_text("LookUpRight", "up to the right");
     }
 }
+const char* height_name(BridgeHeight h) {
+    switch (h) {
+    case BridgeHeight::Track: return ui_text("WordBridgeAtTrack", "at the track");
+    case BridgeHeight::Above: return ui_text("WordBridgeAbove", "above the ground");
+    default: return ui_text("WordBridgeOnGround", "on the ground");
+    }
+}
 
 bool bridge_piece_at(int nvid, float x, float y) {
     bool found = false;
@@ -4923,29 +4941,148 @@ bool bridge_piece_at(int nvid, float x, float y) {
     return found;
 }
 
-enum class BridgeHow { Free, Shift, Track, Chain };
+// The water's tiles of the map (WATER_KINDS: 128 px squares on the 128 grid, each at its kind's level).
+struct WaterTile {
+    float x, y, z;
+};
+std::vector<WaterTile> water_tiles() {
+    std::vector<WaterTile> out;
+    for_each_object([&](uint8_t* o) {
+        if (is_water_tile(nvid_of(o))) out.push_back({at<float>(o, O_X), at<float>(o, O_Y), at<float>(o, O_Z)});
+    });
+    return out;
+}
+
+// What a piece stands on at a map point: a footbridge over water (a tile there, its level above the ground) floats
+// FOOTBRIDGE_FLOAT above the water's level, elsewhere a piece stands on the ground - a bridge's the lowest under its
+// feet (its middle and its two ends, half a step each way; over water the water's bottom).
+float piece_base(const bridges::Kind& k, int look, float x, float y, const std::vector<WaterTile>& water) {
+    uint8_t* v = vid_by_number(k.nvid);
+    const float ground = ground_z(v, x, y);
+    if (k.nvid == VID_FOOTBRIDGE) {
+        for (const WaterTile& t : water)
+            if (std::fabs(t.x - x) < 64 && std::fabs(t.y - y) < 64 && t.z > ground) return t.z + FOOTBRIDGE_FLOAT;
+        return ground;
+    }
+    const bridges::Look& l = k.looks[look];
+    return (std::min)({ground, ground_z(v, x - l.dx / 2, y - l.dy / 2), ground_z(v, x + l.dx / 2, y + l.dy / 2)});
+}
+
+enum class BridgeHow { Above, Ground, Track, Chain };
 struct BridgeStart {
     float x = 0, y = 0, z = 0;   // the first piece
     int look = 0;
-    BridgeHow how = BridgeHow::Free;
+    BridgeHow how = BridgeHow::Above;
     bool along = true;           // on the track: the look runs along its link
+    bool shift = false;          // Shift held: the chain and the track left out
+    std::vector<rail::Rail> before;   // a footbridge's path: the piece it goes on from (in the rails' plane), or none
 };
 
-// Where a press would start a chain (above).
+// The footbridge's path (the maintainer's wish of 2026-11-30: "a mode like the track"): the footbridge 184 has the
+// rails' 37 frames at a smaller size - its 12 flat ones the rails' 12 shapes, each piece on the rails' lattice of 25
+// x 17 (l06 lays its 74 so, curves too). A press and a drag lay a path as the Track tool lays a line: in the rails'
+// plane (the map stretched by FOOT_SX, FOOT_SY to the rails' 71 x 50) its steps are the Track tool's own
+// (run_to_cursor, rail::plan: a straight or a curve from the step before), each piece the frame of the rail the
+// track would lay there. The pieces are objects, not rails: no joints, no network, no beds.
+constexpr double FOOT_SX = rail::HALF_X / 12.5, FOOT_SY = rail::HALF_Y / 8.5;
+rail::Point foot_plane(float x, float y) { return {rail::round3(x * FOOT_SX), rail::round3(y * FOOT_SY)}; }
+
+// The Track tool's line, for the footbridge's run: run_to_cursor takes the way on from the line's last step.
+struct LineAs {
+    std::vector<rail::Point> line;
+    std::vector<rail::Vec> ends;
+    LineAs(const std::vector<rail::Point>& p, const std::vector<rail::Vec>& e) : line(g_line), ends(g_line_ends) {
+        g_line = p;
+        g_line_ends = e;
+    }
+    ~LineAs() {
+        g_line = line;
+        g_line_ends = ends;
+    }
+    LineAs(const LineAs&) = delete;
+    LineAs& operator=(const LineAs&) = delete;
+};
+
+rail::Plan foot_plan(const std::vector<rail::Rail>& before, const std::vector<rail::Point>& points, bool lay) {
+    return rail::plan(before, points, {}, rail::ANY_Z, true, lay, 0);
+}
+
+// The steps from the path's end toward the cursor (in the plane), as the Track tool's click would lay them; a cursor
+// within a step: that one step, when it goes on from the step before (no reversing, no sharp turn).
+std::vector<rail::Point> foot_run(const std::vector<rail::Rail>& before, const std::vector<rail::Point>& points, rail::Point mouse) {
+    std::vector<rail::Vec> ends;
+    const rail::Plan p = foot_plan(before, points, true);
+    for (size_t k = 0; k < p.segments.size(); ++k) {
+        const rail::Segment& s = p.segments[k];
+        const rail::Point to = points[k + 1];
+        ends.push_back(rail::close(s.end0.x, to.x) && rail::close(s.end0.y, to.y) ? rail::ENDS[s.shape][0] : rail::ENDS[s.shape][1]);
+    }
+    // a cursor near the straight line the path is heading along is taken onto it: the run goes on straight instead
+    // of weaving between the lattice's lines a half step apart (the lattice point nearest to a cursor moved along a
+    // line is now on one side of it, now on the other)
+    if (!ends.empty()) {
+        const double ux = ends.back().x * rail::HALF_X, uy = ends.back().y * rail::HALF_Y, len = std::hypot(ux, uy);
+        const double rx = mouse.x - points.back().x, ry = mouse.y - points.back().y;
+        const double along = (rx * ux + ry * uy) / len, across = std::fabs(rx * uy - ry * ux) / len;
+        if (along > 0 && across < 1.5 * rail::HALF_Y) mouse = {points.back().x + ux / len * along, points.back().y + uy / len * along};
+    }
+    std::vector<rail::Point> run;
+    {
+        const LineAs as(points, ends);
+        run = run_to_cursor(before, points.back(), mouse, rail::ANY_Z);
+    }
+    if (run.size() == 2) {   // the near case: any step of the lattice - kept only when it goes on
+        std::vector<rail::Point> all = points;
+        all.push_back(run[1]);
+        if (foot_plan(before, all, false).error != rail::Error::None) run.resize(1);
+    }
+    return run;
+}
+
+// Where a press would start a chain (above): a chain's free end, the track, or the cursor.
 BridgeStart bridge_start() {
     const bridges::Kind& k = bridge_kind();
     BridgeStart s;
     s.look = g_bridge_look[g_bridge_kind];
+    s.shift = shift_down();
     float sx, sy;
     mouse_on_map(sx, sy);
-    if (!shift_down()) {
+    if (!s.shift) {
         float best = BRIDGE_JOIN;
         for_each_object([&](uint8_t* o) {
             if (nvid_of(o) != k.nvid) return;
+            const float ox = at<float>(o, O_X), oy = at<float>(o, O_Y), oz = at<float>(o, O_Z);
+            if (k.nvid == VID_FOOTBRIDGE) {   // a footbridge's path goes on from a piece's free end, along it
+                const int frame = frame_of(bridge_dirs(k), at<int>(o, O_DIRECTION));
+                if (frame < 0 || frame >= rail::SHAPES) return;
+                const rail::Point c = foot_plane(ox, oy);
+                const rail::Rail r = {c.x, c.y, frame};
+                for (int i = 0; i < 2; ++i) {
+                    const rail::Point e = rail::end_of(r, i);
+                    const float ex = static_cast<float>(e.x / FOOT_SX), ey = static_cast<float>(e.y / FOOT_SY);
+                    const float d = std::hypot(ex - sx, ey - oz - sy);
+                    if (d >= best) continue;
+                    bool taken = false;   // another piece ends there: not a free end
+                    for_each_object([&](uint8_t* q) {
+                        if (taken || q == o || nvid_of(q) != VID_FOOTBRIDGE) return;
+                        const int f = frame_of(bridge_dirs(k), at<int>(q, O_DIRECTION));
+                        if (f < 0 || f >= rail::SHAPES) return;
+                        const rail::Point qc = foot_plane(at<float>(q, O_X), at<float>(q, O_Y));
+                        for (int j = 0; j < 2; ++j) {
+                            const rail::Point qe = rail::end_of({qc.x, qc.y, f}, j);
+                            if (std::fabs(qe.x - e.x) < 1 && std::fabs(qe.y - e.y) < 1) taken = true;
+                        }
+                    });
+                    if (taken) continue;
+                    best = d;
+                    s.x = ex, s.y = ey, s.z = oz, s.how = BridgeHow::Chain;
+                    s.before = {r};
+                }
+                return;
+            }
             const int look = piece_look(o, k);
             if (look < 0) return;
             const bridges::Look& l = k.looks[look];
-            const float ox = at<float>(o, O_X), oy = at<float>(o, O_Y), oz = at<float>(o, O_Z);
             for (int side = -1; side <= 1; side += 2) {
                 const float cx = ox + side * l.dx, cy = oy + side * l.dy;
                 const float d = std::hypot(cx - sx, cy - oz - sy);
@@ -4955,11 +5092,11 @@ BridgeStart bridge_start() {
             }
         });
         if (s.how == BridgeHow::Chain) return s;
-        if (g_bridge_track) {
+        if (g_bridge_height == BridgeHeight::Track) {
             const TrackSpot spot = track_spot(sx, sy, SNAP_REACH);
             if (spot.found) {
                 // the deck's top at the rails' level: the points' height - 10 + 4
-                s.x = spot.x, s.y = spot.y, s.z = spot.z - rail::ALTITUDE + 4 - k.deck;
+                s.x = spot.x, s.y = spot.y, s.z = spot.z - rail::ALTITUDE + 4 - k.deck + g_bridge_lift;
                 s.how = BridgeHow::Track;
                 if (spot.from && spot.to) {
                     const int along = bridges::look_along(k, static_cast<float>(at<int>(spot.to, DOT_X) - at<int>(spot.from, DOT_X)),
@@ -4971,27 +5108,46 @@ BridgeStart bridge_start() {
             }
         }
     }
-    map_point(g_mouse, vid_by_number(k.nvid), s.x, s.y, s.z);
-    s.z += g_bridge_lift;
-    s.how = shift_down() ? BridgeHow::Shift : BridgeHow::Free;
+    // the cursor: what it stands on there under the cursor's screen point
+    float ground = 0;
+    map_point(g_mouse, vid_by_number(k.nvid), s.x, s.y, ground);
+    const float base = piece_base(k, s.look, s.x, s.y, water_tiles());
+    s.y += base - ground;   // its foot under the cursor (a footbridge over water: its level, not the bottom's)
+    s.z = base + g_bridge_lift;
+    s.how = g_bridge_height == BridgeHeight::Ground ? BridgeHow::Ground : BridgeHow::Above;
     return s;
 }
 
 struct BridgeDrag {
     bool active = false;
     BridgeStart start;
-    float bx = 0, by = 0;   // the cursor's map point on the screen
+    float bx = 0, by = 0;              // the cursor's map point on the screen
+    std::vector<rail::Point> path;     // a footbridge's path: its points (the rails' plane), the start first
 } g_bridge_drag;
 
 bool bridge_drag_on() { return g_bridge_drag.active; }
 
+// A footbridge's path: the cursor in the plane at the path's height.
+rail::Point foot_mouse(const BridgeDrag& d) { return foot_plane(d.bx, d.by + d.start.z); }
+
+void move_bridge_drag() {
+    mouse_on_map(g_bridge_drag.bx, g_bridge_drag.by);
+    if (!footbridge() || g_bridge_drag.path.empty()) return;
+    // the steps toward the cursor kept as it goes on, all but the last (which follows the cursor)
+    const rail::Point m = foot_mouse(g_bridge_drag);
+    if (distance(g_bridge_drag.path.back(), m) <= std::hypot(2 * rail::HALF_X, 2 * rail::HALF_Y)) return;
+    const std::vector<rail::Point> run = foot_run(g_bridge_drag.start.before, g_bridge_drag.path, m);
+    for (size_t i = 1; i + 1 < run.size() && g_bridge_drag.path.size() <= static_cast<size_t>(bridges::MAX_PIECES); ++i)
+        g_bridge_drag.path.push_back(run[i]);
+}
+
 void start_bridge_drag() {
+    g_bridge_drag = BridgeDrag();
     g_bridge_drag.active = true;
     g_bridge_drag.start = bridge_start();
     mouse_on_map(g_bridge_drag.bx, g_bridge_drag.by);
+    if (footbridge()) g_bridge_drag.path = {foot_plane(g_bridge_drag.start.x, g_bridge_drag.start.y)};
 }
-
-void move_bridge_drag() { mouse_on_map(g_bridge_drag.bx, g_bridge_drag.by); }
 
 // The drag under way, or the one a press would begin (its one piece).
 BridgeDrag bridge_shown() {
@@ -5000,12 +5156,57 @@ BridgeDrag bridge_shown() {
     d.start = bridge_start();
     d.bx = d.start.x;
     d.by = d.start.y - d.start.z;
+    if (footbridge()) d.path = {foot_plane(d.start.x, d.start.y)};   // at a free end: the piece a click lays there
     return d;
 }
 
-// The pieces of a drag: the cursor's screen point at the chain's height.
-std::vector<bridges::Piece> bridge_pieces(const BridgeDrag& d, bool* cut = nullptr) {
-    return bridges::chain(bridge_kind().looks[d.start.look], d.start.x, d.start.y, d.bx, d.by + d.start.z, bridges::MAX_PIECES, cut);
+// A piece to lay: its place, its direction, its height.
+struct BridgePiece {
+    float x, y, z;
+    int direction;
+};
+
+// The pieces of a drag: a chain along the look's line to the cursor's screen point at the chain's height, or a
+// footbridge's path - its steps and the run toward the cursor (none of a click: the one piece of the look). Their
+// heights: one for the chain (the track's, a chain's it goes on from, ON THE GROUND's), or ABOVE GROUND's - a
+// bridge's chain at the lowest ground under its pieces, a footbridge's pieces each on what it stands on.
+std::vector<BridgePiece> bridge_pieces(const BridgeDrag& d, bool* cut = nullptr) {
+    const bridges::Kind& k = bridge_kind();
+    std::vector<BridgePiece> out;
+    std::vector<rail::Point> path = d.path;
+    if (!path.empty()) {
+        if (path.size() > 1 || distance(path.back(), foot_mouse(d)) > rail::HALF_X) {
+            const std::vector<rail::Point> run = foot_run(d.start.before, path, foot_mouse(d));
+            path.insert(path.end(), run.begin() + 1, run.end());
+        } else if (!d.start.before.empty()) {   // a click at a footbridge's free end: the straight piece going on
+            const std::vector<rail::Vec> e = rail::ends_at(d.start.before, path[0], rail::ANY_Z);
+            if (!e.empty())
+                path.push_back({rail::round3(path[0].x + 2 * e[0].x * rail::HALF_X), rail::round3(path[0].y + 2 * e[0].y * rail::HALF_Y)});
+        }
+    }
+    if (path.size() >= 2) {
+        const rail::Plan p = foot_plan(d.start.before, path, true);
+        for (const rail::Segment& s : p.segments)
+            out.push_back({static_cast<float>(s.x / FOOT_SX), static_cast<float>(s.y / FOOT_SY), d.start.z, rail::DIRECTION[s.shape]});
+        if (cut) *cut = out.size() >= static_cast<size_t>(bridges::MAX_PIECES);
+        if (out.size() > static_cast<size_t>(bridges::MAX_PIECES)) out.resize(bridges::MAX_PIECES);
+    } else if (d.start.before.empty()) {   // a click elsewhere: the look's one piece (a path going nowhere from a free end: none)
+        const int direction = bridge_direction(k, d.start.look);
+        for (const bridges::Piece& p : bridges::chain(k.looks[d.start.look], d.start.x, d.start.y, d.bx, d.by + d.start.z,
+                                                      bridges::MAX_PIECES, cut))
+            out.push_back({p.x, p.y, d.start.z, direction});
+    }
+    if (d.start.how == BridgeHow::Above) {
+        const std::vector<WaterTile> water = water_tiles();
+        float low = 1e9f;
+        for (BridgePiece& p : out) {
+            p.z = piece_base(k, d.start.look, p.x, p.y, water) + g_bridge_lift;
+            low = (std::min)(low, p.z);
+        }
+        if (k.nvid != VID_FOOTBRIDGE)
+            for (BridgePiece& p : out) p.z = low;   // a bridge's deck stays one: its pillars on the lowest ground
+    }
+    return out;
 }
 
 // Let go: the pieces laid, one step of the history; any other end (a tool, a panel, Alt+Tab) lays nothing.
@@ -5025,16 +5226,20 @@ void end_bridge_drag(bool lay) {
         return;
     }
     bool cut = false;
-    const std::vector<bridges::Piece> pieces = bridge_pieces(d, &cut);
-    const int direction = bridge_direction(k, d.start.look);
+    const std::vector<BridgePiece> pieces = bridge_pieces(d, &cut);
     std::vector<uint8_t*> made;
     unsigned door = 0;
-    for (const bridges::Piece& p : pieces) {
+    float low = 1e9f, high = -1e9f;
+    for (const BridgePiece& p : pieces) {
         if (factory_door(v, p.x, p.y, nullptr)) {
             ++door;
             continue;
         }
-        if (uint8_t* o = create(k.nvid, p.x, p.y, d.start.z, direction, 0)) made.push_back(o);
+        if (uint8_t* o = create(k.nvid, p.x, p.y, p.z, p.direction, 0)) {
+            made.push_back(o);
+            low = (std::min)(low, p.z);
+            high = (std::max)(high, p.z);
+        }
     }
     if (!made.empty()) {
         std::vector<State> before = states(made);
@@ -5042,14 +5247,20 @@ void end_bridge_drag(bool lay) {
         commit({"OpBridges", "bridges"}, made, before);
     }
     const bridges::Look& l = k.looks[d.start.look];
-    MESSAGE("MsgBridges", "bridges: %s, %u pieces laid (VID %d, %s, %.2f,%.2f apart) at z %.0f%s%s", bridge_name(k),
-            static_cast<unsigned>(made.size()), k.nvid, look_name(l.axis), l.dx, l.dy, d.start.z,
+    const bool path = k.nvid == VID_FOOTBRIDGE && !d.path.empty() && (d.path.size() >= 2 || !d.start.before.empty() || pieces.size() > 1);
+    MESSAGE("MsgBridges", "bridges: %s, %u pieces laid (VID %d, %s) at z %s%s%s", bridge_name(k), static_cast<unsigned>(made.size()), k.nvid,
+            path ? ui_text("WordFootPath", "a path on the rails' lattice") : ui_printf(ui_format("WordBridgeLook", "%s, %.2f,%.2f apart"), look_name(l.axis), l.dx, l.dy).c_str(),
+            made.empty() ? "-" : low == high ? ui_printf("%.0f", low).c_str() : ui_printf("%.0f-%.0f", low, high).c_str(),
             door ? ui_printf(ui_format("MsgBridgesDoor", " - %u left out: a factory's door (the factory deletes what stands there)"), door).c_str() : "",
             cut ? ui_printf(ui_format("MsgBridgesCut", " - at most %d at once"), bridges::MAX_PIECES).c_str() : "");
     if (!pieces.empty())
-        patch::log("edit: bridges: from %.2f,%.2f to %.2f,%.2f, direction %d, %s", pieces.front().x, pieces.front().y, pieces.back().x,
-                   pieces.back().y, direction,
-                   d.start.how == BridgeHow::Chain ? "going on from a chain" : d.start.how == BridgeHow::Track ? "at the track" : "where the cursor is");
+        patch::log("edit: bridges: from %.2f,%.2f to %.2f,%.2f, %s, %s, height %s", pieces.front().x, pieces.front().y, pieces.back().x,
+                   pieces.back().y, path ? "a footbridge path" : "a chain",
+                   d.start.how == BridgeHow::Chain ? "going on from a chain" : d.start.how == BridgeHow::Track ? "at the track" : "where the cursor is",
+                   d.start.how == BridgeHow::Above ? "above the ground" : d.start.how == BridgeHow::Ground ? "on the ground" : "the chain's");
+    for (size_t i = 0; g_test && i < pieces.size(); ++i)
+        patch::log("edit: bridges: piece %u at %.2f,%.2f z %.1f direction %d", static_cast<unsigned>(i), pieces[i].x, pieces[i].y, pieces[i].z,
+                   pieces[i].direction);
 }
 
 void set_bridge_kind(int k) {
@@ -5064,15 +5275,17 @@ void set_bridge_look(int look) {
     MESSAGE("MsgBridgeLook", "bridges: %s - a piece every %.2f,%.2f px", look_name(l.axis), l.dx, l.dy);
 }
 
-void set_bridge_track(bool on) {
-    g_bridge_track = on;
-    MESSAGE("MsgBridgeTrack", "bridges at the track (N): %s", on ? ui_text("WordBridgeTrackOn", "on - near a track, on its line at its level")
-                                                               : ui_text("WordBridgeTrackOff", "off - where the cursor is, at the height set"));
+void set_bridge_height(BridgeHeight h) {
+    g_bridge_height = h;
+    MESSAGE("MsgBridgeHeight", "bridges: height %s (N)%s", height_name(h),
+            h == BridgeHeight::Track   ? ui_text("WordBridgeTrackMeans", " - near a track on its line at the rails' level, elsewhere above the ground")
+            : h == BridgeHeight::Above ? ui_text("WordBridgeAboveMeans", " - the pillars on the ground; a footbridge over water floats on it")
+                                       : ui_text("WordBridgeGroundMeans", " - one height, the ground where the press is"));
 }
 
 void set_bridge_lift(int lift) {
     g_bridge_lift = (std::max)(-512, (std::min)(400, lift));
-    MESSAGE("MsgBridgeLift", "bridges: %d above the ground where no track is near (PgUp / PgDn, Home: on the ground)", g_bridge_lift);
+    MESSAGE("MsgBridgeLift", "bridges: %d more on top of the height chosen (PgUp / PgDn, Home: none)", g_bridge_lift);
 }
 
 void set_track_bridges(bool on) {
@@ -5086,7 +5299,7 @@ bool bridge_key(WPARAM w) {
     const int step = shift_down() ? 16 : 4;
     if (w == 'R' || w == 'E') set_bridge_look(g_bridge_look[g_bridge_kind] + (w == 'R' ? 1 : -1));
     else if (w == 'B') set_bridge_kind(g_bridge_kind + (shift_down() ? -1 : 1));
-    else if (w == 'N') set_bridge_track(!g_bridge_track);
+    else if (w == 'N') set_bridge_height(static_cast<BridgeHeight>((static_cast<int>(g_bridge_height) + 1) % 3));
     else if (w == VK_PRIOR || w == VK_NEXT) set_bridge_lift(g_bridge_lift + (w == VK_PRIOR ? step : -step));
     else if (w == VK_HOME) set_bridge_lift(0);
     else return false;
@@ -5094,7 +5307,7 @@ bool bridge_key(WPARAM w) {
 }
 
 // The preview: the pieces as they will lie, a diamond where the chain begins (green: going on from a chain,
-// yellow: on the track); the status line says what a press and a drag do.
+// yellow: on the track); the status line says what a press and a drag do, and the height chosen.
 void draw_bridge_tool() {
     uint8_t* w = world();
     const float cam_x = at<float>(w, W_CAMERA_X), cam_y = at<float>(w, W_CAMERA_Y);
@@ -5106,29 +5319,39 @@ void draw_bridge_tool() {
     }
     const BridgeDrag d = bridge_shown();
     bool cut = false;
-    const std::vector<bridges::Piece> pieces = bridge_pieces(d, &cut);
-    const int frame = frame_for(v, bridge_direction(k, d.start.look));
-    for (const bridges::Piece& p : pieces) draw_vid(v, frame, p.x - cam_x, p.y - cam_y, d.start.z);
+    const std::vector<BridgePiece> pieces = bridge_pieces(d, &cut);
+    for (const BridgePiece& p : pieces) draw_vid(v, frame_for(v, p.direction), p.x - cam_x, p.y - cam_y, p.z);
     if (d.start.how == BridgeHow::Chain || d.start.how == BridgeHow::Track) {
         const float x = d.start.x - cam_x, y = d.start.y - d.start.z - k.deck - cam_y;
         fill_diamond(x, y, 7, 0xd0000000);
         fill_diamond(x, y, 5, d.start.how == BridgeHow::Chain ? 0xf020e020 : 0xf0f0d020);
     }
     const bridges::Look& l = k.looks[d.start.look];
+    const std::string height = ui_printf(ui_format("BridgeHeightIs", "height %s (N)%s"), height_name(g_bridge_height),
+                                         g_bridge_lift ? ui_printf(ui_format("BridgeLiftIs", " + %d (PgUp / PgDn)"), g_bridge_lift).c_str() : "");
     const std::string where =
         d.start.how == BridgeHow::Chain ? ui_text("BridgeWhereChain", "goes on from the bridge's end, at its height")
         : d.start.how == BridgeHow::Track
             ? std::string(ui_text("BridgeWhereTrack", "on the track's line, its deck at the rails' level")) +
                   (d.start.along ? "" : ui_text("BridgeWhereCurve", " (the track turns here: the turn chosen)"))
-        : d.start.how == BridgeHow::Shift ? ui_printf(ui_format("BridgeWhereShift", "where the cursor is (Shift), %d above the ground"), g_bridge_lift)
-                                          : ui_printf(ui_format("BridgeWhereFree", "where the cursor is, %d above the ground (PgUp / PgDn)"), g_bridge_lift);
+        : d.start.how == BridgeHow::Ground
+            ? ui_text("BridgeWhereGround", "where the cursor is, one height: the ground there")
+            : k.nvid == VID_FOOTBRIDGE ? ui_text("BridgeWhereFoot", "where the cursor is, each piece on the ground, over water on it")
+                                       : ui_text("BridgeWhereAbove", "where the cursor is, its pillars on the lowest ground under it");
+    const std::string shift = d.start.shift ? ui_text("BridgeWhereShiftNote", " (Shift)") : "";
     if (g_bridge_drag.active)
-        g_bridge_status = ui_printf(ui_format("StatusBridgeDrag", "Bridges: %s, %u pieces, %s, %.2f,%.2f px apart - let go to lay them%s"),
-                                    bridge_name(k), static_cast<unsigned>(pieces.size()), look_name(l.axis), l.dx, l.dy,
-                                    cut ? ui_printf(ui_format("StatusBridgeCut", " (at most %d at once)"), bridges::MAX_PIECES).c_str() : "");
+        g_bridge_status = ui_printf(ui_format("StatusBridgeDrag", "Bridges: %s, %u pieces, %s, %s - let go to lay them%s"), bridge_name(k),
+                                    static_cast<unsigned>(pieces.size()),
+                                    k.nvid == VID_FOOTBRIDGE ? ui_text("WordFootPath", "a path on the rails' lattice")
+                                                             : ui_printf(ui_format("WordBridgeLook", "%s, %.2f,%.2f apart"), look_name(l.axis), l.dx, l.dy).c_str(),
+                                    height.c_str(), cut ? ui_printf(ui_format("StatusBridgeCut", " (at most %d at once)"), bridges::MAX_PIECES).c_str() : "");
     else
-        g_bridge_status = ui_printf(ui_format("StatusBridge", "Bridges: %s, %s (R / E), %s - drag along its line for a chain, a click lays one"),
-                                    bridge_name(k), look_name(l.axis), where.c_str());
+        g_bridge_status = ui_printf(ui_format("StatusBridge", "Bridges: %s, %s, %s - %s%s - %s"), bridge_name(k),
+                                    k.nvid == VID_FOOTBRIDGE ? ui_text("WordFootDraw", "draw its path as a track")
+                                                             : ui_printf(ui_format("WordBridgeTurn", "%s (R / E)"), look_name(l.axis)).c_str(),
+                                    height.c_str(), where.c_str(), shift.c_str(),
+                                    k.nvid == VID_FOOTBRIDGE ? ui_text("WordFootHow", "drag: a path, a click lays one")
+                                                             : ui_text("WordBridgeHow", "drag along its line for a chain, a click lays one"));
 }
 
 // ONTO BRIDGES: the deck of a rail bridge under a screen point of the map (the camera plus the mouse) - the
@@ -5201,7 +5424,9 @@ struct BridgeRun {
     bool known, on = false;
     explicit BridgeRun(rail::Point& mouse) : level(g_line_level), known(g_line_level_known) {
         int deck = g_line_level;
-        if (!bridge_aim(mouse, deck)) return;
+        // a ramp (RAILS GO: UP / DOWN) climbs by its own steps: the last one up to a deck ends at its edge, and
+        // taking the deck's level there broke the climb in two (a run of 2026-11-30 stopped the train there)
+        if (g_ramp || !bridge_aim(mouse, deck)) return;
         on = true;
         g_line_level = deck;
         g_line_level_known = true;
@@ -12684,10 +12909,14 @@ std::vector<OptionGroup> bridge_groups() {
     }
     groups.push_back(looks);
     OptionGroup height{option_label({"OptBridgeHeight", "HEIGHT:"}),
-                       option_button({"OptBridgeAtTrack", "AT THE TRACK"}, g_bridge_track, [] { set_bridge_track(!g_bridge_track); }),
+                       option_button({"OptBridgeAtTrack", "AT THE TRACK"}, g_bridge_height == BridgeHeight::Track, [] { set_bridge_height(BridgeHeight::Track); }),
+                       option_button({"OptBridgeAbove", "ABOVE GROUND"}, g_bridge_height == BridgeHeight::Above, [] { set_bridge_height(BridgeHeight::Above); }),
+                       option_button({"OptBridgeOnGround", "ON THE GROUND"}, g_bridge_height == BridgeHeight::Ground, [] { set_bridge_height(BridgeHeight::Ground); }),
                        option_button({nullptr, "-"}, false, [] { set_bridge_lift(g_bridge_lift - 4); }), option_value(g_bridge_lift),
                        option_button({nullptr, "+"}, false, [] { set_bridge_lift(g_bridge_lift + 4); })};
     height[1].tip = ui_text("TipBridgeAtTrack", "near a track: on its line, the deck at the rails' level (N)");
+    height[2].tip = ui_text("TipBridgeAbove", "the pillars on the ground under the chain; a footbridge over water floats on it (N)");
+    height[3].tip = ui_text("TipBridgeOnGround", "one height for the chain: the ground where the press is (N)");
     groups.push_back(height);
     return groups;
 }

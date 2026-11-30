@@ -34,7 +34,7 @@ struct Kind {
 const std::vector<Kind>& kinds();
 const Kind* kind_of(int nvid);
 int kind_index(int nvid);                   // -1: not a bridge
-int look_of_frame(const Kind& k, int frame);   // the look showing that frame, -1 none (a footbridge's curve)
+int look_of_frame(const Kind& k, int frame);   // the look showing that frame, -1 none (a footbridge's curve or ramp)
 
 struct Piece {
     float x, y;
