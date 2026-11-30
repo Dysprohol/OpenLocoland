@@ -1017,6 +1017,8 @@ tools, the rarer things placed, the two panels last.
   Steam (any language).
 - **Where are my maps?** In `maps\` of the game folder (C:\Users\<you>\Games\OpenLocoland), one folder each;
   the custom maps page lists every one of them by itself (`maps\custom.lst` is the game's own list of them).
+  **Game folder** in the launcher (the window before the game, beside Report a problem) opens that folder in
+  Explorer - with `maps\`, `mods\` and `music\` in it.
 - **Something went wrong.** Start the game and click **Report a problem** in the launcher (the window
   before the game): it puts a zip with the game's logs on your desktop and asks whether to open
   GitHub's page for a new problem report in your browser. Write there what happened and how to make it

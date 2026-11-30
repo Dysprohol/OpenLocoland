@@ -54,6 +54,7 @@ constexpr char REG_KEY[] = "SOFTWARE\\Gromada\\Locoland";   // RegPath in Locola
 constexpr char REG_PLAYERS[] = "SOFTWARE\\Gromada\\Locoland\\Players";
 constexpr wchar_t NEW_ISSUE_URL[] = L"https://github.com/Dysprohol/OpenLocoland/issues/new";
 constexpr int ID_REPORT = 1140;
+constexpr int ID_FOLDER = 1141;   // "Game folder" beside it: the game's folder in Explorer (maps, mods, music)
 constexpr UINT WM_REPORT_PLACE = WM_APP + 44;   // posted at WM_INITDIALOG: every row is placed by then
 constexpr UINT_PTR TIMER_OFFER = 0x5C3D;       // the question after a crash, once the launcher shows
 constexpr size_t MAX_FILE_BYTES = 4u << 20;     // a bigger log goes into the zip as its last 4 MB
@@ -742,41 +743,63 @@ RECT dialog_rect(HWND dialog, int x, int y, int w, int h) {
     return r;
 }
 
-// The button's label in the chosen language, and its width: as wide as the label (at least OK's), up to OK.
+// The buttons' labels in the chosen language (their places are add_button's).
 void relabel(HWND dialog) {
-    HWND button = GetDlgItem(dialog, ID_REPORT), ok = GetDlgItem(dialog, IDOK);
-    if (!button || !ok) return;
-    const std::wstring text = launcher_text("report_problem", L"Report a problem");
-    SetWindowTextW(button, text.c_str());
-    RECT b, o;
-    GetWindowRect(button, &b);
-    GetWindowRect(ok, &o);
-    MapWindowPoints(nullptr, dialog, reinterpret_cast<POINT*>(&b), 2);
-    MapWindowPoints(nullptr, dialog, reinterpret_cast<POINT*>(&o), 2);
-    const RECT gap = dialog_rect(dialog, 0, 0, 4, 0);
-    const int room = o.left - gap.right - b.left;
-    const int width = min(room, max(static_cast<int>(o.right - o.left), text_width(button, text) + 2 * gap.right));
-    SetWindowPos(button, nullptr, 0, 0, width, b.bottom - b.top, SWP_NOMOVE | SWP_NOZORDER);
+    if (HWND button = GetDlgItem(dialog, ID_REPORT)) SetWindowTextW(button, launcher_text("report_problem", L"Report a problem").c_str());
+    if (HWND folder = GetDlgItem(dialog, ID_FOLDER)) SetWindowTextW(folder, launcher_text("open_folder", L"Game folder").c_str());
 }
 
-// At the left of OK and Cancel, on their line, once every module has moved them to their place.
+// The game's folder (the exe's) in Explorer - its maps, mods and music (a player's idea on the project's Discord,
+// 2026-11-30). Under Wine, Wine's own explorer opens it.
+void open_game_folder(HWND dialog) {
+    wchar_t exe[MAX_PATH] = {};
+    const DWORD n = GetModuleFileNameW(nullptr, exe, MAX_PATH);
+    std::wstring folder(exe, n);
+    const size_t slash = folder.find_last_of(L"\\/");
+    if (slash != std::wstring::npos) folder.resize(slash);
+    const INT_PTR r = reinterpret_cast<INT_PTR>(ShellExecuteW(dialog, L"open", folder.c_str(), nullptr, nullptr, SW_SHOWNORMAL));
+    patch::log("report: the game's folder opened - %s", r > 32 ? "yes" : "failed");
+}
+
+// A row of their own above OK and Cancel, once every module has moved those to their place: the dialog grows by
+// one row, OK and Cancel go down by it, and Report a problem and Game folder share their old line, half each, from
+// the dialog's left margin to Cancel's right edge (the launcher is narrow: beside OK there was no room for two).
 void add_button(HWND dialog) {
-    HWND ok = GetDlgItem(dialog, IDOK);
+    HWND ok = GetDlgItem(dialog, IDOK), cancel = GetDlgItem(dialog, IDCANCEL);
     if (!ok || GetDlgItem(dialog, ID_REPORT)) return;
-    RECT o;
+    RECT o, c;
     GetWindowRect(ok, &o);
     MapWindowPoints(nullptr, dialog, reinterpret_cast<POINT*>(&o), 2);
-    const RECT left = dialog_rect(dialog, 7, 0, 0, 0);
+    c = o;
+    if (cancel) {
+        GetWindowRect(cancel, &c);
+        MapWindowPoints(nullptr, dialog, reinterpret_cast<POINT*>(&c), 2);
+    }
+    const RECT left = dialog_rect(dialog, 7, 0, 0, 0), gap = dialog_rect(dialog, 0, 0, 4, 4);
+    const int h = o.bottom - o.top, step = h + gap.bottom;
+    // the dialog one row taller, OK and Cancel one row lower
+    RECT d;
+    GetWindowRect(dialog, &d);
+    SetWindowPos(dialog, nullptr, 0, 0, d.right - d.left, d.bottom - d.top + step, SWP_NOMOVE | SWP_NOZORDER);
+    SetWindowPos(ok, nullptr, o.left, o.top + step, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
+    if (cancel) SetWindowPos(cancel, nullptr, c.left, c.top + step, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
     LOGFONTW font = {};
     GetObjectW(reinterpret_cast<HGDIOBJ>(SendMessageW(dialog, WM_GETFONT, 0, 0)), sizeof font, &font);
     lstrcpyW(font.lfFaceName, L"Microsoft Sans Serif");   // as update_check.cpp: the TrueType face has every pack's letters
     g_font = CreateFontIndirectW(&font);
-    HWND button = CreateWindowExW(0, L"BUTTON", L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, left.left, o.top,
-                                  o.right - o.left, o.bottom - o.top, dialog, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_REPORT)),
-                                  reinterpret_cast<HINSTANCE>(GetWindowLongPtrW(dialog, GWLP_HINSTANCE)), nullptr);
-    SendMessageW(button, WM_SETFONT, reinterpret_cast<WPARAM>(g_font), FALSE);
-    // in the tab order before OK
+    const int whole = max(c.right, o.right) - left.left, half = (whole - gap.right) / 2;
+    auto make = [&](int id, int x, int w) {
+        HWND b = CreateWindowExW(0, L"BUTTON", L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, x, o.top, w, h, dialog,
+                                 reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),
+                                 reinterpret_cast<HINSTANCE>(GetWindowLongPtrW(dialog, GWLP_HINSTANCE)), nullptr);
+        SendMessageW(b, WM_SETFONT, reinterpret_cast<WPARAM>(g_font), FALSE);
+        return b;
+    };
+    HWND button = make(ID_REPORT, left.left, half);
+    HWND folder = make(ID_FOLDER, left.left + whole - half, half);
+    // in the tab order before OK: Report a problem, then Game folder
     SetWindowPos(button, GetWindow(ok, GW_HWNDPREV), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+    SetWindowPos(folder, button, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
     relabel(dialog);
 }
 
@@ -795,6 +818,10 @@ INT_PTR CALLBACK launcher_proc(HWND dialog, UINT m, WPARAM w, LPARAM l) {
     if (m == WM_COMMAND && LOWORD(w) == ID_REPORT && HIWORD(w) == BN_CLICKED) {
         patch::log("report: the button");
         make_report(dialog);
+        return TRUE;
+    }
+    if (m == WM_COMMAND && LOWORD(w) == ID_FOLDER && HIWORD(w) == BN_CLICKED) {
+        open_game_folder(dialog);
         return TRUE;
     }
     if (m == WM_REPORT_PLACE) {

@@ -40,7 +40,7 @@ release pre-releases included and names one "(test version)"; without it a playe
 is offered the next release as anyone else (`update_version.h`: v0.2.12 < v0.2.13-beta.1 < v0.2.13).
 Nothing is updated by itself.
 
-**Problem reports.** "Zgłoś problem" / "Report a problem" at the left of OK in the launcher writes
+**Problem reports.** Beside it, "Folder gry" / "Game folder" (a player's idea on the project's Discord, 2026-11-30) opens the game's folder in Explorer, for one's maps, mods and music (`report.cpp`, `open_game_folder`). "Zgłoś problem" / "Report a problem" at the left of OK in the launcher writes
 `OpenLocoland-report-<date>.zip` to the desktop - the logs of `logs\` (this start's and the previous
 run's `LocoFix.log`, a crash's, `error.log`, Setup's `install.log`, the edition's line and, for a copy no
 edition matches, its file list) and a summary of the version, the copy of the game, Windows, the

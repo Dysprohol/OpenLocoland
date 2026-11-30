@@ -1012,6 +1012,8 @@ rzadziej stawiane rzeczy, na końcu dwa panele.
   przez Steam (w dowolnym języku).
 - **Gdzie są moje mapy?** W `maps\` folderu gry (C:\Users\<ty>\Games\OpenLocoland), każda w swoim folderze;
   strona własnych map sama pokazuje każdą z nich (`maps\custom.lst` to własna lista gry).
+  **Folder gry** w okienku startowym (obok Zgłoś problem) otwiera ten folder w Eksploratorze - są w nim
+  `maps\`, `mods\` i `music\`.
 - **Coś poszło nie tak.** Uruchom grę i kliknij **Zgłoś problem** w okienku startowym: na pulpicie
   pojawi się plik zip z logami gry, a gra zapyta, czy otworzyć w przeglądarce stronę GitHuba do
   zgłoszenia problemu. Opisz tam, co się stało i jak to powtórzyć, i dołącz plik zip. W zipie są logi z
