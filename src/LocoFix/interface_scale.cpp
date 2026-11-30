@@ -56,8 +56,8 @@ constexpr int VIDS[] = {450, 938, 455, 456, 457, 458, 459, 463, 469, 497, 498, 4
                         // the editor's own (its interface size, below): icons, Help and Menu buttons, palette icons,
                         // the panels' device, pictures, lamp and buttons, the titles' and the lit menu font
                         939, 942, 943, 944, 466, 484, 486, 472, 475, 476, 477, 3, 7,
-                        // the palette's search field and magnifier (editor_panel.cpp)
-                        946, 947};
+                        // the palette's search field and magnifier, the windows' sockets (editor_panel.cpp)
+                        946, 947, 948};
 constexpr int COUNT = sizeof VIDS / sizeof VIDS[0];
 constexpr int PLAY_COUNT = 23;   // the play interface's are the first ones
 // The panels' device (VID 466, 1024 x 768, mostly empty) is enlarged only round its middle: its bigger copies

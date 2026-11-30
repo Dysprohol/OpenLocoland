@@ -357,8 +357,9 @@ INTERFACE_VIDS = (450, 938, 455, 456, 457, 458, 459, 463, 469, 497, 498, 499, 50
                   # buttons, the palette's icons, the panels' device, pictures, lamp and buttons, the titles' font
                   # and the lit menu font
                   939, 942, 943, 944, 466, 484, 486, 472, 475, 476, 477, 3, 7,
-                  # the palette's search field and magnifier (make_editor_search)
-                  946, 947)
+                  # the palette's search field and magnifier (make_editor_search), the windows' sockets
+                  # (make_editor_sockets)
+                  946, 947, 948)
 INTERFACE_BOX_ONLY = (502, 503)   # vid\empty.vid: nothing drawn, only their box (the money and speed tips) grows
 # The panels' device (vid\466back.vid, 1024 x 768) is mostly empty round its middle 579 x 479: its bigger copies
 # are only this much of it, centred (so drawn at the same place), 2.8 instead of 7 million pixels at three times.
@@ -1491,6 +1492,121 @@ def make_editor_search(vid_folder, plate_output, lens_output):
                     px[x, y] = (r_ * a_ // 255, g_ * a_ // 255, b_ * a_ // 255, 255) if a_ >= 64 else (0, 0, 0, 0)
             frames.append(small)
         _search_sprite(os.path.join(work, "lens"), frames, lens_output)
+        return True
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+# The seven sockets down the left of the editor's windows (LocoFix editor_panel.cpp, "the frame's sockets"):
+# vid\948sockets.vid, VID 948, a texture like the pause menu's buttons (vid\471butt.vid, VID 471) it is cut
+# from. VID 471 has seven pictures (its directions: the briefing's notes, restart, options, ?, the face of the
+# credits, the door of ABORT GAME, the play arrow of CONTINUE GAME) in five looks (its animations: STAND the
+# normal button, STOP_MOVE the page that is open, GO and START_MOVE the two under the mouse, OPEN off).
+# VID 948 has SOCKET_PICTURES pictures in SOCKET_LOOKS looks, frame = picture * SOCKET_LOOKS + look: the
+# notes, restart (the editor's undo), options, ?, the door and the arrow of VID 471, then the flag of the
+# main menu's buttons (vid\467butt.vid, its direction 1) in the four armies' colours - the game's green as
+# it is, the enemy's red, the neutrals' yellow, the pirates' grey: its green disc and sign recoloured by their
+# brightness (a pixel of brightness `light` gets the colour itself, so the lit sign stays apart from the lit
+# disc), the brass rim kept (the game's own army shift on the green button turns red into orange).
+# The looks: 0 normal (STAND), 1 the chosen (STOP_MOVE), 2 under the mouse (GO), 3 off (OPEN).
+SOCKET_FROM_471 = (0, 1, 2, 3, 5, 6)   # VID 471's directions, the pictures 0-5
+SOCKET_FLAG_DIRECTION = 1              # VID 467's flag
+SOCKET_ARMY_COLOURS = (None, ((225, 45, 30), 175), ((235, 205, 40), 175), ((105, 105, 105), 140))   # (colour, light)
+SOCKET_ANIMATIONS = (0, 1, 2, 4)       # STAND, STOP_MOVE, GO, OPEN of VIDs 467/471 (OPEN is their fifth)
+SOCKET_PICTURES = len(SOCKET_FROM_471) + len(SOCKET_ARMY_COLOURS)
+SOCKET_LOOKS = len(SOCKET_ANIMATIONS)
+SOCKET_TILE = 35                       # the buttons' tiles, 35 px, the disc's rim 15 px from the middle
+
+
+def _army_flag(tile, colour):
+    """`tile` (a button, RGBA) with its disc in `colour` = (rgb, light) by its brightness: a pixel as bright as
+    `light` gets rgb; the rim and the light edge round it as they are. None: as it is."""
+    if colour is None:
+        return tile
+    tile = tile.copy()
+    px = tile.load()
+    (tr, tg, tb), light = colour
+    middle = (SOCKET_TILE - 1) / 2
+    for y in range(tile.height):
+        for x in range(tile.width):
+            r, g, b, a = px[x, y]
+            if (x - middle) ** 2 + (y - middle) ** 2 > 15.2 ** 2 or (r > 200 and g > 200 and b > 150):
+                continue
+            k = (0.3 * r + 0.59 * g + 0.11 * b) / light
+            px[x, y] = (min(255, int(tr * k)), min(255, int(tg * k)), min(255, int(tb * k)), a)
+    return tile
+
+
+# The off look: the buttons' own (OPEN, the pause menu's disabled ones) is as bright as the normal one, only
+# blurred - side by side in the editor's sockets the two could not be told apart (seen in the test rig), so
+# its disc is a dark grey here.
+SOCKET_OFF = ((100, 100, 100), 143)
+
+
+def make_editor_sockets(vid_folder, output):
+    """Writes `output` (vid\\948sockets.vid) from vid\\471butt.vid and vid\\467butt.vid. Returns False (and
+    writes nothing) when they are not the images this expects."""
+    import csv
+    import json
+    import shutil
+    import tempfile
+    from PIL import Image
+    import map_tool
+
+    work = tempfile.mkdtemp(prefix="editorsockets_")
+    try:
+        tiles_of, sheets, metas = {}, {}, {}
+        for name in ("471butt", "467butt"):
+            path = os.path.join(vid_folder, name + ".vid")
+            if not os.path.isfile(path):
+                return False
+            folder = os.path.join(work, name)
+            map_tool.unpack(path, folder)
+            meta = json.load(open(os.path.join(folder, "vid.json"), encoding="utf-8"))
+            if meta["kind"] != "texture" or meta["frameCount"] != 35 or meta.get("textures") != 1:
+                return False
+            with open(os.path.join(folder, "tiles.tsv"), encoding="utf-8") as f:
+                tiles_of[name] = list(csv.DictReader((l for l in f if not l.startswith("#")), delimiter="\t"))
+            sheets[name] = Image.open(os.path.join(folder, "texture_000.png")).convert("RGBA")
+            metas[name] = meta
+
+        def tile(name, frame):
+            t = tiles_of[name][frame]
+            x, y, w, h = (int(t[k]) for k in ("offsetX", "offsetY", "width", "height"))
+            if (w, h) != (SOCKET_TILE, SOCKET_TILE):
+                raise ValueError("a tile of another size")
+            return sheets[name].crop((x, y, x + w, y + h))
+
+        frames = []   # (image, the model's tile row for its place)
+        try:
+            for picture in range(SOCKET_PICTURES):
+                for animation in SOCKET_ANIMATIONS:
+                    if picture < len(SOCKET_FROM_471):
+                        name, frame, colour = "471butt", animation * 7 + SOCKET_FROM_471[picture], None
+                    else:
+                        name, frame = "467butt", animation * 7 + SOCKET_FLAG_DIRECTION
+                        colour = SOCKET_ARMY_COLOURS[picture - len(SOCKET_FROM_471)]
+                    image = (_army_flag(tile(name, frame), SOCKET_OFF) if animation == SOCKET_ANIMATIONS[-1]
+                             else _army_flag(tile(name, frame), colour))
+                    frames.append((image, tiles_of[name][frame]))
+        except ValueError:
+            return False
+        per_row = 256 // SOCKET_TILE
+        sheet = Image.new("RGBA", (256, 256), (0, 0, 0, 0))
+        folder = os.path.join(work, "471butt")
+        header = list(tiles_of["471butt"][0].keys())
+        with open(os.path.join(folder, "tiles.tsv"), "w", encoding="utf-8", newline="\n") as f:
+            f.write("\t".join(header) + "\n")
+            for k, (image, model) in enumerate(frames):
+                ox, oy = k % per_row * SOCKET_TILE, k // per_row * SOCKET_TILE
+                sheet.paste(image, (ox, oy))
+                row = dict(model, tile=k, texture=0, offsetX=ox, offsetY=oy, next=0)
+                row["unknown_00"] = tiles_of["471butt"][0]["unknown_00"] if k == 0 else "0x00000000"
+                f.write("\t".join(str(row[c]) for c in header) + "\n")
+        sheet.save(os.path.join(folder, "texture_000.png"))
+        meta = dict(metas["471butt"], frameCount=len(frames))
+        json.dump(meta, open(os.path.join(folder, "vid.json"), "w", encoding="utf-8"), indent=2)
+        map_tool.pack(folder, output)
         return True
     finally:
         shutil.rmtree(work, ignore_errors=True)
