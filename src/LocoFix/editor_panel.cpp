@@ -2139,11 +2139,11 @@ bool tip_box(POINT m, float* box, const char*& sides) {
         sides = "lrba";
         return circle(socket_place(socket_at(m)), SOCKET_R + 5);   // with its brass ring
     }
-    if (g_panel == Panel::Palette && on_lens(m)) {
+    if (g_panel != Panel::None && on_lens(m)) {   // every window has the magnifier (grey where it does not search)
         sides = "rlab";
         return circle({d.x + LENS_X, d.y + LENS_Y}, LENS_R + 2);
     }
-    if (g_panel == Panel::Palette && on_field(m)) {
+    if (window_searches() && on_field(m)) {   // the field: the palette's and the help's
         sides = "barl";
         return set(d.x + FIELD_X - FIELD_W / 2, d.y + FIELD_Y - FIELD_H / 2, d.x + FIELD_X + FIELD_W / 2, d.y + FIELD_Y + FIELD_H / 2);
     }
