@@ -276,6 +276,21 @@ for that draw and puts it back. Checked in the rig (2026-11-30, the sandbox, Eng
 chosen with the marker, on the game's, the red, the yellow and the black side; a fort placed with OURS chosen
 ("placed VID 162 ... army 0", its flag green) and A stepping the army of the next one.
 
+**The minimap in the editor** (`editor_edit.cpp` "the minimap", `minimap.cpp` "the held editor's minimap"). The
+held level has no state bar, so it had no minimap; the editor now draws the game's, where and as big as play has it
+(engine.md "The minimap"): the frame's picture - VID 464, at the editor's interface size its bigger copies 950 and
+951 as far as the screen keeps the frame clear of the bar's controls, play's rule - in the view's bottom right
+corner as `Player_ShowStateBar` places it, and in it the engine's `Minimap_Draw` on a `Minimap` of that rectangle
+(`minimap_editor_draw`): `Minimap_Draw` needs no bar - it reads the rail network's points, the objects' map and the
+camera -, and through LocoFix's hooks the rectangle's opening, the dots' size, each army in the colour it shows on
+this map (the player's side too) and the points without a lock work as in play. A left click in it puts the view's
+middle at that map point (`SetPosition`, at once: the held level runs no scroll effect, so not play's mode 2); the
+right button, an order in play, does nothing here; over it no tool acts (`on_bar`). Checked in the rig (2026-11-30,
+the sandbox): the frame and the dots (the player's and the enemy's buildings, the rails, the view's part lit) at the
+normal size and at twice, the side's colours, and a click moving the view ("edit: minimap click, the view's middle
+at ..."). Not checked: under a zoom of the wheel (the editor's interface pass; `Minimap_Draw` then takes the engine's
+own way, as play's minimap there), three times on 2560 x 1440.
+
 **Ctrl+R** runs the level or holds it again (Options > Run the level): the bar and its buttons are
 not there while the level runs. With the launcher's FPS counter on, the counter shows the mission's time beside the
 frames while the level runs - "60 FPS   2:35", m:ss, h:mm:ss past an hour (`draw_fps_counter` in

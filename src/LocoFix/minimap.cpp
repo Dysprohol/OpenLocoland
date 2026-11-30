@@ -752,6 +752,44 @@ void minimap_bounds(void* player) {
     if (bottom < wanted) bottom = wanted;
 }
 
+// ---- the held editor's minimap (editor_edit.cpp "the minimap") ----
+//
+// The held level has no state bar (the editor releases it, editor.md "The level is held"), so nothing builds
+// the frame's object 73 nor calls Minimap_Draw. Minimap_Draw itself needs no bar: it reads the rail network's
+// points, the objects' map and the camera, and takes its rectangle from the Minimap it is called on - so the
+// editor draws the frame's picture where Player_ShowStateBar puts it and calls it the same way (through the
+// hooks above: the rectangle's sizes, the dots, the sides' colours, the points without a lock). The frame of
+// size `size` (1-3: VID 464, 950, 951 - the editor's interface size, as far as the screen keeps it clear of the
+// bar's controls, as in play): its VID, or nullptr when it is not there or not that many times the original.
+uint8_t* minimap_editor_frame(int& size, int screen_w) {
+    if (!g_installed || !world()) return nullptr;
+    while (size > 1 && !fits(size, size, screen_w)) --size;
+    for (; size >= 1; --size) {
+        const int nvid = size == 1 ? VID_MINIMAP : VID_MINIMAP_BIG[size - 2];
+        if (nvid >= vid_count() || !vid_slot(nvid) || !vid_slot(VID_MINIMAP)) continue;
+        uint8_t* v = vid_slot(nvid);
+        if (at<short>(v, 0x2a6) == size * at<short>(vid_slot(VID_MINIMAP), 0x2a6)) return v;
+    }
+    size = 1;
+    return nullptr;
+}
+
+// The rectangle inside a frame of `size` whose picture's top-left is at (left, top): Minimap_PlaceOver's, ours.
+void minimap_editor_rect(float left, float top, int size, const uint8_t* frame, float& l, float& t, float& w, float& h) {
+    l = left + OPENING_LEFT * size;
+    t = top + OPENING_TOP * size;
+    w = static_cast<float>(at<short>(const_cast<uint8_t*>(frame), 0x2a6) - OPENING_LESS_W * size);
+    h = static_cast<float>(at<short>(const_cast<uint8_t*>(frame), 0x2a8) - OPENING_LESS_H * size);
+}
+
+// The map drawn into that rectangle, as the state bar draws it every frame.
+void minimap_editor_draw(float l, float t, float w, float h, int size) {
+    if (!g_installed || !world()) return;
+    Minimap m = {0, l, t, w, h};
+    g_size = size;
+    reinterpret_cast<MinimapDraw_t>(MINIMAP_DRAW)(&m, nullptr);
+}
+
 void install_minimap() {
     // mov eax,[ecx] / push esi / mov esi,[esp+8]
     const uint8_t place_start[] = {0x8B, 0x01, 0x56, 0x8B, 0x74, 0x24, 0x08};

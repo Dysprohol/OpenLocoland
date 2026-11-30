@@ -764,8 +764,9 @@ the engine's own room (the bar's height less 2) leaves the corner hidden in the 
 with no strip below the map; there
 the engine draws what it draws outside a map: the edge of the map's ground (flat lava on mission
 13, water on mission 8) or black (mission 17); at the original size the bounds are the engine's
-own. The held editor shows no minimap: it releases the state bar
-(`Player_ReleaseLevel`) and draws its own bar; Run the level has the game's. The dots of armies 0 and 1
+own. The held editor releases the state bar
+(`Player_ReleaseLevel`) and draws its own bar, and its minimap through the same `Minimap_Draw` (editor-ui.md "The
+minimap in the editor"); Run the level has the game's. The dots of armies 0 and 1
 are colours of the exe (ours 0x4a95e0, planes and balloons the constant 0xff00ffd2; the enemy's 0x4a95d4, its
 planes and balloons 0x4a95c8), of armies 2 and 3 0x4a95a0; `Minimap_Draw`'s six loads of armies 0 and 1
 read LocoFix's copies (`side_colours`) and its two of armies 2 and 3 are a call (`other_army_color`): each

@@ -86,6 +86,9 @@ void army_gamma_from_script(uint32_t v, uint32_t& darken, uint32_t& brighten);  
 const char* object_name(int nvid);  // editor_panel.cpp: the palette's names of the objects
 bool palette_state(int nvid, int& behave, std::vector<short>& items);   // editor_panel.cpp
 int palette_icon(int nvid);                                             // editor_panel.cpp
+uint8_t* minimap_editor_frame(int& size, int screen_w);   // minimap.cpp: the held editor's minimap
+void minimap_editor_rect(float left, float top, int size, const uint8_t* frame, float& l, float& t, float& w, float& h);
+void minimap_editor_draw(float l, float t, float w, float h, int size);
 void editor_stop_music();                                              // editor.cpp: StopMusic and the name taken away
 void panel_open_palette(bool vehicles);   // editor_panel.cpp: All objects, or the vehicles
 int panel_palette_army(int which);   // editor_panel.cpp: the palette's army row, -1 the missions'
@@ -148,6 +151,7 @@ constexpr uintptr_t CURSOR_SET = 0x4256b0;
 
 // World
 constexpr size_t W_CAMERA_X = 0x44, W_CAMERA_Y = 0x48, W_LAYERS = 0x4c, W_VID_COUNT = 0x290, W_VIDS = 0x294;
+constexpr size_t W_MAP_WIDTH = 0x28, W_MAP_HEIGHT = 0x2c;   // World.mapWidth, mapHeight (floats)
 constexpr size_t W_VTABLE_CREATE = 0x20, W_RESOURCE_PATH = 0x1c, W_LEVEL_FILE = 0x14;
 constexpr int LAYERS = 16;
 constexpr size_t LIST_SIZE = 0x10, LIST_COUNT = 0x04, LIST_ITEMS = 0x0c;
@@ -1768,10 +1772,11 @@ int bar_entry_at(float x, float y) {
     return -1;
 }
 
-// Over the bar: its base across the view, or the strip.
+// Over the bar: its base across the view, the strip, or the minimap.
+bool on_minimap(float x, float y);
 bool on_bar(float x, float y) {
     const Box b = bar();
-    if (y >= b.t) return true;
+    if (y >= b.t || on_minimap(x, y)) return true;
     float cx, cy;
     entry_cell(SLOTS, cx, cy);
     return y >= cy - SLOT / 2 && x >= cx - SLOT / 2 && x < cx - SLOT / 2 + STRIP_WIDTH;
@@ -11122,6 +11127,68 @@ void draw_bar() {
     if (hover >= 0 && hover != g_entry) frame(hover, 2, 0xd0f0f0e0);
 }
 
+// ---- the minimap ----
+//
+// The game's minimap in the held editor's bar, at the same place and size as in play (engine.md "The minimap"):
+// the frame's picture (VID 464, at the editor's interface size its bigger copies 950 / 951 as far as the screen
+// keeps it clear of the bar's controls) in the view's bottom right corner, where Player_ShowStateBar puts it,
+// and in it the engine's own Minimap_Draw (minimap.cpp: the rail network's points, the units, buildings and
+// factories by army in the colours they show on this map, the view's part brightened). A left click in it puts
+// the view's middle there, as Minimap_Click does in play (SetPosition, here at once - the held level runs no
+// scroll effect); the right button, an order in play, does nothing here. Over it no tool acts (on_bar).
+struct MinimapPlace {
+    uint8_t* frame = nullptr;
+    int size = 1;
+    float left = 0, top = 0, w = 0, h = 0;   // the frame's picture, in the view's pixels
+    float ml = 0, mt = 0, mw = 0, mh = 0;    // the map's rectangle in it
+};
+MinimapPlace minimap_place() {
+    MinimapPlace p;
+    const Box u = ui_view();
+    const float s = static_cast<float>(g_ui);
+    const Box v{u.l * s, u.t * s, u.r * s, u.b * s};
+    p.size = g_ui;
+    p.frame = minimap_editor_frame(p.size, static_cast<int>(v.r - v.l));
+    if (!p.frame) return p;
+    const short w = at<short>(p.frame, 0x2a6), h = at<short>(p.frame, 0x2a8);
+    p.w = w;
+    p.h = h;
+    p.left = std::floor(v.r - w / 2) - static_cast<float>(w / 2);   // the engine's: its middle at right - width / 2
+    p.top = std::floor(v.b - h / 2) - static_cast<float>(h / 2);
+    minimap_editor_rect(p.left, p.top, p.size, p.frame, p.ml, p.mt, p.mw, p.mh);
+    return p;
+}
+
+// Over the frame (the interface's screen).
+bool on_minimap(float x, float y) {
+    const MinimapPlace p = minimap_place();
+    const float s = static_cast<float>(g_ui);
+    return p.frame && x * s >= p.left && x * s < p.left + p.w && y * s >= p.top && y * s < p.top + p.h;
+}
+
+void draw_minimap() {
+    const MinimapPlace p = minimap_place();
+    if (!p.frame) return;
+    const float z = FRONT + 4;
+    draw_vid(p.frame, 0, p.left + p.w / 2, p.top + p.h / 2 + z, z);
+    minimap_editor_draw(p.ml, p.mt, p.mw, p.mh, p.size);
+}
+
+// A left click on the frame: true when it was there (inside the map's rectangle the view moves there).
+bool minimap_click(POINT m) {
+    const MinimapPlace p = minimap_place();
+    const float s = static_cast<float>(g_ui), x = m.x * s, y = m.y * s;
+    if (!p.frame || x < p.left || x >= p.left + p.w || y < p.top || y >= p.top + p.h) return false;
+    if (x >= p.ml && x < p.ml + p.mw && y >= p.mt && y < p.mt + p.mh) {
+        uint8_t* w = world();
+        const float mx = (x - p.ml) * at<float>(w, W_MAP_WIDTH) / p.mw, my = (y - p.mt) * at<float>(w, W_MAP_HEIGHT) / p.mh;
+        using SetPosition_t = void(__fastcall*)(void* world, void* edx, float x, float y, int mode);
+        reinterpret_cast<SetPosition_t>(0x41c680)(w, nullptr, mx, my, 0);   // SetPosition: the view's middle there
+        patch::log("edit: minimap click, the view's middle at %d, %d", static_cast<int>(mx), static_cast<int>(my));
+    }
+    return true;
+}
+
 // ---- the editor's music ----
 //
 // A held level plays nothing (its script does not run, and the way back from Run the level stops the
@@ -13918,6 +13985,7 @@ void draw_interface() {
     prof::Lap lap;
     double began = ground_clock();
     draw_bar();
+    draw_minimap();
     g_frame_times.bar += ground_clock() - began;
     lap.to(prof::ED_BAR);
     began = ground_clock();
@@ -14173,6 +14241,7 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
     case WM_LBUTTONDOWN: {
         take_mouse(l);
         if (context_click(ui_mouse())) return true;   // the open context panel
+        if (minimap_click(ui_mouse())) return true;   // the minimap
         const int i = mouse_entry();
         if (i >= 0) {
             if (ENTRIES[i].tool == Tool::Settings) editor_mission_settings();
