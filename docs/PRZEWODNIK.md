@@ -640,7 +640,9 @@ pociągiem raz o czasie wymaga mapy z przyjazdami (starsze mapy: PRZESTAW w pane
 ### 7. Wróg
 
 - **Fortyfikacja** (klawisz 7, wroga): staje **na torze** - to brama, przez którą przejeżdżają pociągi - i
-  obraca się na każdy kierunek jak inne obiekty (`R`, `E`, Ctrl+kółko), razem ze swoimi działami; w misjach stoi wzdłuż toru. Jest od razu uzbrojona: jej panel (prawy przycisk) ustawia działo w każdym
+  sama obraca się wzdłuż swojego toru, na prostych, skosach i łukach, do najbliższego z ośmiu kierunków, razem ze
+  swoimi działami, tak jak stoją fortyfikacje w misjach (`R`, `E` obracają ją na drugą stronę przy stawianiu; postawioną
+  nadal obracasz na każdy kierunek `R`, `E`, Ctrl+kółkiem). Kopalnia robi to samo. Jest od razu uzbrojona: jej panel (prawy przycisk) ustawia działo w każdym
   gnieździe - działo albo rakiety. Samej fortyfikacji nie da się zniszczyć; jej działa tak.
 - **Wszystkie obiekty** (klawisz 0) otwiera paletę z obiektami gry według tematów (łąka, las, pustynia,
   lód, wulkan, bagno, park, piraci, miasto, przemysł, kolej, flagi i skrzynie, wraki, jednostki
@@ -789,7 +791,8 @@ jego temat.
 **Pomoce przy stawianiu** (rząd nad paskiem, gdy coś stawiasz; na początku wszystkie wyłączone; strona
 pomocy 30): **SIATKA** (`Ctrl+G`) stawia na punktach siatki o wybranym rozmiarze to, co stawiasz, i to, co
 przeciągasz w Zaznacz - części mostów, latarnie i płoty w rzędzie; **NA TOR** (`N`) kładzie obiekt, który znajdzie się blisko szyny, na jej linii, most
-łukowy na jego wysokości pod szynami jak w misjach (obracasz go `R` `E`); **WYSOKOSC** (`PgUp` / `PgDn`,
+łukowy na jego wysokości pod szynami; obiekt sam obraca się wzdłuż toru (`R` `E` obracają go na drugą stronę), most
+łukowy tak jak w misjach; **WYSOKOSC** (`PgUp` / `PgDn`,
 `Home`) ustawia wysokość przed postawieniem, podgląd ją pokazuje; **OBROT: LOSOWY** (`Q`) obraca każdy
 obiekt inaczej, podgląd pokazuje następny obrót (`R` `E` losują inny); **STAWIAJ: POJEDYNCZO / ROZRZUC**
 (`X`), osobno dla każdego obiektu i zapamiętane na następny raz: trawa, krzaki i podobne rozrzucają się przy przeciąganiu, reszta idzie

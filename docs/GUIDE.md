@@ -644,7 +644,9 @@ that runs arrivals (older maps: CONVERT in the Arrivals panel).
 ### 7. The enemy
 
 - **Fort** (key 7, the enemy's): it goes **onto the track** - it is a gate the trains drive through - and
-  turns every way as other objects (`R`, `E`, Ctrl+wheel), its guns with it; the missions' forts stand along their track. It comes armed: its panel (right button) sets the gun in each socket - a cannon or
+  turns along its track by itself, on straights, diagonals and curves alike, to the nearest of its eight directions, its
+  guns with it, as the missions' forts stand (`R`, `E` turn it round while you place it; a placed fort still turns every
+  way with `R`, `E`, Ctrl+wheel). The mining plant does the same. It comes armed: its panel (right button) sets the gun in each socket - a cannon or
   missiles. The fort itself cannot be destroyed; its guns can.
 - **All objects** (key 0) opens the palette with the game's objects by theme (meadow, forest, desert,
   ice, volcanic, swamp, park, pirates, city, industry, railway, flags and crates, wrecks, units and
@@ -793,7 +795,8 @@ while one of them is to be placed the row above the bar shows its theme the same
 **Placing helps** (a row above the strip while something is to be placed, all off at first; help page
 30): **GRID** (`Ctrl+G`) puts what you place, and what you drag in Select, on the points of a grid of
 the size you choose - bridge parts, lamps and fences in a row; **ONTO TRACK** (`N`) puts an object that comes near a rail onto its
-line, an arched bridge at its height under the rails as in the missions (turn it with `R` `E`);
+line, turned along the track by itself (`R` `E` turn it round), an arched bridge at its height under the rails and
+turned as in the missions;
 **HEIGHT** (`PgUp` / `PgDn`, `Home`) sets the height before you place, the preview shows it; **TURN:
 RANDOM** (`Q`) turns each object differently, the preview showing the next turn (`R` `E` draw another);
 **PLACE: ONE / SCATTER** (`X`), chosen per object and remembered for the next time: grass, bushes and the like scatter on a drag, the rest

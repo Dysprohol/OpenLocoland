@@ -120,9 +120,14 @@ third line names them; each is a key as well, and all start off (as before):
   - all 133 of l05, l09, l12, l13 and l15 lie within 45 px of a rail at the rail's z - 81 (the points' height
   - 91; z -15 under rails at 66), and a placed one matches (a click on l02's line at z 0 put it at -81). Its brick twin 777 (the same size and
   looks, on no mission's map) goes the same way, and the truss span 191 with its top under the rails too (21
-  below the points). The turn stays the one chosen: the missions'
-  bridges follow no one rule of direction against their rails (on straights across 0, on l09's diagonals
-  160 and 192), so R / E turn it. Shift places where the cursor is.
+  below the points). Since 2026-11-30 the link turns what goes onto it (the maintainer's "for all of them,
+  smoothly to every direction, automatically"): along the link under it - a straight's, a diagonal's or a
+  curve's chord where the point falls - to the nearest of the VID's own directions (nDir; `along_track`), R / E
+  only choosing the way (round), as the fort and the mining plant ("On the track"); an object of one direction
+  stays as it is. The arched bridges 776 and 777 (four looks) are turned by the missions' table instead, since
+  their 133 lie by the kind of link, not by its angle: 0 on every horizontal link, 64 on a diagonal falling to the
+  right, 192 on one rising (`bridge_direction`); on a vertical link (no mission has one) and the truss span 191
+  (none lies on a link's line) keep the turn chosen. Shift places where the cursor is.
 - **HEIGHT** before placing (PgUp / PgDn by 4, Shift by 16, Home 0; the row's HEIGHT: - n +, -512 to
   400): the preview stands at that height above the ground and so do the objects placed (and the decals
   of the Decals tool) until it is changed; not for the VIDs the game always puts on the ground, the cars,

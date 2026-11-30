@@ -3252,6 +3252,8 @@ void turn_texture(int steps);
 //  - a factory and a repair point are turned by their track (dragged along it), and so is a
 //    factory, repair point or crate to place; rails are not turned (the Track tool lays them again),
 //  - in the Paint tool's TEXTURE mode the chosen texture's laying, a quarter turn (R right, E left).
+bool placed_along_track(int& direction);   // where the object to place goes, below
+
 void turn(int steps) {
     if (texture_turning()) {
         turn_texture(steps);
@@ -3313,6 +3315,12 @@ void turn(int steps) {
             return;
         }
         const int dirs = v ? (std::max)(1, at<int>(v, V_ND_DIR)) : 8;
+        int along = 0;
+        if (dirs > 1 && placed_along_track(along)) {   // turned by the track it goes onto (a fort, a mining plant, ONTO THE TRACK): round
+            g_place_direction = (along + 128) & 255;
+            MESSAGE("MsgDirection", "direction %d", g_place_direction);
+            return;
+        }
         if (on_track_vid(place_nvid()) && place_nvid() != VID_FORT && place_nvid() != VID_MINE_BUILDING &&
             dirs > 1) {   // turned as chosen where it stays free (Shift, no track near); a fort, a mining plant: any way
 
@@ -3984,6 +3992,19 @@ bool flag_slot_near(int nvid, float x, float y, float sx, float sy, uint8_t*& ho
 }
 
 int to_step(int direction, int dirs);   // changes of the selection, below
+int exact_direction(float dx, float dy);   // gates on the track, below
+int along_track(int along, int wanted, int dirs);
+// The arched bridges under the rails, 776 and its brick twin 777 (four looks): the missions' 133 (l05, l09, l12, l13,
+// l15) are not turned along or across their link by its angle but by its kind - every one on a horizontal link 0,
+// on a diagonal falling to the right (links of 89-90 or 217) 64, on one rising (39 or 167) 192 -, so ONTO THE TRACK
+// gives them that; on a vertical link (no mission has one) and for the truss span 191 (none lies on a link's line)
+// the turn stays the one chosen.
+bool bridge_vid(int nvid) { return nvid == 776 || nvid == 777 || nvid == 191; }
+int bridge_direction(int nvid, int along) {
+    if (nvid == 191) return -1;
+    const int way = along & 127;
+    return way >= 48 && way <= 80 ? 0 : way > 80 && way <= 112 ? 64 : way >= 16 && way < 48 ? 192 : -1;
+}
 
 PlacePlan plan_place(POINT p, int nvid, uint8_t* v) {
     PlacePlan pl;
@@ -4036,6 +4057,18 @@ PlacePlan plan_place(POINT p, int nvid, uint8_t* v) {
             pl.y = spot.y;
             pl.z = spot.z - below;
             pl.how = Placed::Track;
+            // turned by the link under it, as the track's buildings: along it to the nearest of its own directions (R / E
+            // the way), an arched bridge by the missions' table (bridge_direction)
+            if (dirs > 1 && spot.to && spot.from) {
+                const int along = exact_direction(static_cast<float>(at<int>(spot.to, DOT_X) - at<int>(spot.from, DOT_X)),
+                                                  static_cast<float>(at<int>(spot.to, DOT_Y) - at<int>(spot.from, DOT_Y)));
+                if (bridge_vid(nvid)) {
+                    const int bridge = bridge_direction(nvid, along);
+                    if (bridge >= 0) pl.direction = bridge;
+                } else {
+                    pl.direction = along_track(along, pl.direction, dirs);
+                }
+            }
         }
     }
     // the height set before placing (PgUp / PgDn / Home), not for what the track or a flag decides
@@ -4046,6 +4079,19 @@ PlacePlan plan_place(POINT p, int nvid, uint8_t* v) {
     }
     pl.ok = true;
     return pl;
+}
+
+// Whether the object to place goes onto the track at the cursor turned along it (a fort, a mining plant, anything with
+// ONTO THE TRACK), and its direction there: R / E turn it round along the track, as a repair point to place.
+bool placed_along_track(int& direction) {
+    uint8_t* v = vid_by_number(place_nvid());
+    if (!v || shift_down() || bridge_vid(place_nvid()) ||
+        (on_track_vid(place_nvid()) && place_nvid() != VID_FORT && place_nvid() != VID_MINE_BUILDING))
+        return false;
+    const PlacePlan pl = plan_place(g_mouse, place_nvid(), v);
+    if (!pl.ok || pl.how != Placed::Track) return false;
+    direction = pl.direction;
+    return true;
 }
 
 // What the status line says of the plan (the cursor's place).
@@ -8102,24 +8148,67 @@ bool rail_line_spot(float x, float y, float reach, bool diagonal, float& sx, flo
     return found;
 }
 
-// A fort on the line of the nearest straight track, turned the way the author chose (`wanted`, a step of its
-// eight directions - R / E and Ctrl+wheel turn it every way, as other objects); a mining plant (165) the same
-// way: 29 of the missions' 30 stand 0-6 px from a straight rail's line, along it as the forts (l18's nine
-// with its track through them, l14's sixteen in rows), and F165_0 / F162_0 let a train of another army take
-// it from within 75 px. Before, the track turned it along itself, R / E only round on it (by 128) and away
-// from it by 32 - placing, turning and dragging each did it another way (reported 2026-11-26).
+// The way a map vector points (0 up the screen, 64 right), 0-255 to the unit - direction_of rounds to 32.
+int exact_direction(float dx, float dy) {
+    const float a = std::atan2(dx, -dy) * 128.0f / 3.14159265f;
+    return (static_cast<int>(std::lround(a)) % 256 + 256) % 256;
+}
+
+// The point of a rail link (any: a straight's, a diagonal's, a curve's chord between its points) nearest to the
+// map point (x, y) within `reach`, and the way the link runs there (one of its two ways).
+bool link_spot(float x, float y, float reach, float& sx, float& sy, int& along) {
+    float best = reach;
+    bool found = false;
+    for (uint8_t* d : rail_dots())
+        for (int k = 0; k < dot_links(d); ++k) {
+            uint8_t* o = dot_link(d, k);
+            if (!o || o < d) continue;   // each link once
+            const float ax = dot_wx(d), ay = dot_wy(d), vx = dot_wx(o) - ax, vy = dot_wy(o) - ay;
+            const float len2 = vx * vx + vy * vy;
+            if (len2 <= 0) continue;
+            const float t = (std::max)(0.0f, (std::min)(1.0f, ((x - ax) * vx + (y - ay) * vy) / len2));
+            const float px = ax + t * vx, py = ay + t * vy;
+            const float dist = std::hypot(px - x, py - y);
+            if (dist < best) {
+                best = dist;
+                found = true;
+                sx = px;
+                sy = py;
+                along = exact_direction(vx, vy);
+            }
+        }
+    return found;
+}
+
+// An object turned along the track: the link's way `along` or the other, whichever is nearer to `wanted` (R / E;
+// a tie - `wanted` across the track - the smaller), as the nearest of the VID's `dirs` directions.
+int along_track(int along, int wanted, int dirs) {
+    const int a = along & 255, b = (along + 128) & 255;
+    const int ga = direction_gap(a, wanted), gb = direction_gap(b, wanted);
+    return to_step(ga < gb ? a : gb < ga ? b : (std::min)(a, b), (std::max)(1, dirs));
+}
+
+// A fort (162) on the track's line, turned along the link under it; a mining plant (165) the same way. Measured
+// over the 20 missions: all 20 forts and 29 of the 30 mining plants stand 0-6 px from a rail link's line (l18's nine
+// plants with its track through them, l14's sixteen in rows), each turned along that link to the nearest of its
+// eight directions - one way or the other (forts of 0 and 128 on north-south links, 32 / 160 and 96 / 224 on the
+// diagonals, whose links run at 39 and 90) - and F165_0 / F162_0 let a train of another army take it from within
+// 75 px. So the track turns it (the maintainer's decision of 2026-11-30, "as the repair point"): along the nearest
+// link of any kind - straight, diagonal, a curve's chord where the point falls - to the nearest of the VID's own
+// directions (nDir: eight for both); `wanted` (R / E) only picks the way. Before, it went onto a straight rail's line
+// only and kept the direction chosen by hand (2026-11-26), so over a diagonal track the gate stood across the rails.
 Snap snap_fort(float x, float y, int wanted, int nvid) {
     Snap s;
     int along;
-    if (!rail_line_spot(x, y, 60, false, s.x, s.y, along)) {
+    if (!link_spot(x, y, 60, s.x, s.y, along)) {
         s.reason = nvid == VID_MINE_BUILDING
-                       ? UiText{"SnapMinePlant", "a mining plant stands on the track as the forts - no straight track near"}
-                       : UiText{"SnapFort", "a fort stands on the track, a gate the trains drive through - no straight track near"};
+                       ? UiText{"SnapMinePlant", "a mining plant stands on the track as the forts - no track near"}
+                       : UiText{"SnapFort", "a fort stands on the track, a gate the trains drive through - no track near"};
         return s;
     }
+    uint8_t* v = vid_by_number(nvid);
     s.ok = true;
-    (void)along;
-    s.direction = to_step(wanted, 8);
+    s.direction = along_track(along, wanted, v ? at<int>(v, V_ND_DIR) : 8);
     return s;
 }
 
