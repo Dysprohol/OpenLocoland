@@ -1,6 +1,6 @@
 # OpenLocoland - player's guide
 
-Version 0.2.12; the map editor is still work in progress. [Polish version: PRZEWODNIK.md](PRZEWODNIK.md)
+Version 0.2.14; the map editor is still work in progress. [Polish version: PRZEWODNIK.md](PRZEWODNIK.md)
 
 **OpenLocoland** is an unofficial, fan-made new edition of **Locoland** (Gromada / ESDigital
 Games, 2003): the original game runs with fixes for today's Windows, a few improvements, a page
@@ -247,7 +247,7 @@ What you see:
   settings. Off at first; the editor remembers whether it played and which file. **QUICK TEST, NO
   SAVE** and **PLAY THE SAVED MAP** play the map's own music.
 - **The ? and menu buttons** at the left end of the bar (where the game has its pause button).
-  **?** (or F1) opens the help: 33 pages with everything of this chapter in short. It starts on
+  **?** (or F1) opens the help: 35 pages with everything of this chapter in short. It starts on
   its **contents**: the categories - BASICS; TRACK AND TRAINS; OBJECTS; MISSION, SAVING; GROUND;
   ARRIVALS, FACTORIES - on the left, the pages of the one under the mouse on the right - a click opens
   one. A page has its category for the title and its number (5 / 33); the arrows, Page Up / Down and

@@ -1,6 +1,6 @@
 # OpenLocoland - przewodnik gracza
 
-Wersja 0.2.12; edytor map jest wciąż w budowie. [English version: GUIDE.md](GUIDE.md)
+Wersja 0.2.14; edytor map jest wciąż w budowie. [English version: GUIDE.md](GUIDE.md)
 
 **OpenLocoland** to nieoficjalna, fanowska nowa edycja gry **Locoland** (Gromada / ESDigital
 Games, 2003): oryginalna gra działa z poprawkami dla dzisiejszego Windowsa, kilkoma ulepszeniami,
@@ -246,7 +246,7 @@ Co widać:
   początku wyłączona; edytor pamięta, czy grała i który plik. **TEST BEZ ZAPISU** i **ZAGRAJ
   ZAPISANA MAPE** grają własną muzykę mapy.
 - **Przyciski ? i menu** na lewym końcu paska (tam, gdzie gra ma przycisk pauzy). **?** (albo F1)
-  otwiera pomoc: 33 strony z tym, co jest w tym rozdziale, w skrócie. Zaczyna się od **spisu
+  otwiera pomoc: 35 stron z tym, co jest w tym rozdziale, w skrócie. Zaczyna się od **spisu
   treści**: kategorie (PODSTAWY, TORY I POCIAGI, OBIEKTY, MISJA I ZAPIS, TEREN, PRZYJAZDY I FABRYKI)
   po lewej, strony tej pod myszą po prawej - kliknięcie otwiera stronę. Strona ma swoją kategorię za
   tytuł i swój numer (5 / 33); strzałki, Page Up / Down i kółko zmieniają strony, a **SPIS TRESCI**,
