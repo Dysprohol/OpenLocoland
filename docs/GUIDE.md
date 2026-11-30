@@ -836,7 +836,16 @@ EDITOR or YES) and the end of the level (won or lost).
 
 ### 10. Mission settings and texts
 
-Menu → **MISSION SETTINGS** (or the gear in the strip):
+Menu → **MISSION SETTINGS** (or the gear in the strip) opens a window in the game's own frame. Its pages -
+MISSION, BRIEFING, PLAYER, ENEMY, WORLD, WATER, MUSIC and SCRIPT - are listed down its left; a click (or Up /
+Down) shows one. A choice is clicked, the one set is lit and underlined; a number has `[-]` and `[+]` (with
+Shift a bigger step; held down, it goes on counting); a line - the title, the header, the water's warning - is
+clicked and typed, Enter keeps it. There is no OK: each change is one step you can undo (`Ctrl+Z`, or the
+round Undo button on the window's left), and **BACK TO THE MAP** closes the window. A value that cannot be used
+is refused, and the window says why above the page's title. To find a setting, type a word of it (in your
+language or in English, accents or not): the window lists the settings that have it, with their pages, and
+Enter or a click goes to the page with that setting lit; Esc clears the search. The settings:
+
 
 - **Title** on the custom maps page and the **briefing's header** - always the map's name in capitals,
   shown here but not changed here: to change them, give the map another name (**RENAME OR DELETE**
@@ -859,19 +868,19 @@ Menu → **MISSION SETTINGS** (or the gear in the strip):
   side the bar and the list are a bright yellow, so the queue's darker yellow tiles stand out; on the black side the bar
   and the list are a dark purple and the selected train glows grey, so they can be seen. The path's dots
   keep their colours, which are the orders (move green, attack red);
-- **Music, played in turn** - a list of files of the game's `music` folder: choose a file in the
-  drop-down and **Add** it (after the one chosen in the list, or at the end), **Remove**, **Up** and
-  **Down** change the list; the level plays them from the first, again and again, one file plays on, and
+- **Music, played in turn** - a list of files of the game's `music` folder: each file's row has `[^]` and
+  `[V]` to move it and `[X]` to take it out; **+ ADD...** lists the folder's files, and a click adds one after
+  the file chosen in the list (a click on a file of the list chooses it) or at the end; the level plays them from the first, again and again, one file plays on, and
   an empty list means no music (`mus00` is the victory's music);
 - **Enemy attackers at once** - how many enemy trains attack together;
 - **Train arrivals** - their count and the button to their panel (step 5); a map made with an older
   version has the **player's reinforcement waves** and **their train** (VIDs, e.g. `5,20`) here
   until it is converted;
-- **Enemy trains at the start**, one a line: `type x y` (it fights from there) or `type x1 y1 x2 y2`
-  (it patrols between two points of the track). The types are `light_`, `medium_`, `hard_`,
-  `very_hard_`, `diff_` or `defence_` with `gun`, `mortair`, `rocket`, `air`, `fire` or `desant`, e.g.
-  `light_gun`. The points are screen points: the **Push line** tool shows the track's point under the
-  cursor in the status line;
+- **Start trains** - the enemy's trains there when the mission starts: **+ NEW**, then a click on the
+  track puts one there (the authors' light gun train; **TEMPLATE...** gives it another of their trains),
+  **FIGHTS** (it fights from its point) or **PATROLS** (then a click on the track for the other end of its
+  patrol), **PICK** picks its point again and **X** takes it away. While a point is picked the window steps
+  aside; the right button or Esc bring it back without one;
 - **Enemy factory's plan**: how many trains it has; **Plan...** opens an enemy factory's panel, where
   they are set;
 - **Rising water, as in mission 15** - the map's water (or swamp, or lava) rises from the **level** you
@@ -880,19 +889,20 @@ Menu → **MISSION SETTINGS** (or the gear in the strip):
   **Rain with it** brings the mission's rain from 10 s before it rises until the top, and a **warning**
   text comes as a message 10 s before. Units and trains under the water drown as in the mission, and the
   enemy's trains run from it to track it does not reach and keep off the track under it (yours may still
-  drive in). OK lays the liquid's sheet over the whole map at
+  drive in). Closing the window lays the liquid's sheet over the whole map at
   the start level, so it can rise everywhere. In the editor **F** shows what the end level floods: blue the
   ground it covers, red marks on the rails and units under it, green where the enemy's trains will go;
 - **Objectives**, the **win** and **loss** texts and the **briefing** (a line `---` starts the next
-  page). They are written in capitals, 44 characters a line, when the map is saved;
-- **The editor writes the map's script** - ticked as it comes. The editor keeps its settings in marked
+  page): the window shows their first lines, and **EDIT...** opens a box over the game to write one - OK
+  keeps the text, Cancel leaves it. They are written in capitals, 44 characters a line, when the map is saved;
+- **The editor writes the map's script** (SCRIPT) - YES as it comes. The editor keeps its settings in marked
   blocks of the map's script (`<name>.lgc`): the lines from `// <editor>`, `// <editor main>`,
   `// <editor arrivals>` and `// <editor tact>` to their `// </editor ...>` lines. It writes only those
   blocks; whatever you write outside them stays. A script without the blocks is left alone, but saved
-  under a new name it gets them. If you write the whole script yourself, untick the box: the script
+  under a new name it gets them. If you write the whole script yourself, choose **NO**: the script
   gets the line `// <editor off>` at its next save (you can also type it in yourself), and from then
   on no save, save under a new name or quick test writes anything into it - nor into the texts; the
-  settings in this window are only shown, and the status line says so. Tick it again and the editor
+  settings in this window are only shown, and the status line says so. **YES** again and the editor
   writes its blocks as before.
 
 The mission is **won** when the enemy had units and has none left (its trains, its factory, the

@@ -19,7 +19,8 @@ saved - the rest of the file, the mission's own code, stays as it is:
 - `// <editor main>` ... `// </editor main>` in `main()`'s `iff(1)` block: the `SetPushLine`
   calls.
 
-File > Mission settings... (or the gear of the bar's strip) shows them in a Windows dialog -
+File > Mission settings... (or the gear of the bar's strip) shows them - in a window of the editor's own since v0.2.14
+("The window's pages" below), until then in a Windows dialog -
 the title on the custom maps page and the briefing's header (read-only for a custom map and the new
 map without a name: they are the map's name, which Rename changes; editable for POLIGON, the
 template and the campaign), money at the start (`SetMoney(0, MONEY)`
@@ -112,6 +113,54 @@ page, and writes a text the language pack has a copy of (the sandbox's,
 `lang\<code>\maps\sandbox\`) into that copy - the game reads it instead of the root's, so an edit
 written to the root never showed.
 
+**The window's pages** (v0.2.14, the maintainer's choice of 2026-11-30, "proposal C"; `editor_mission_panel.cpp`, the
+model `mission_values` / `mission_change` in `editor_mission.cpp`). The dialog had grown to about 30 rows on one crowded
+page, and a Windows dialog cannot let the map be clicked: Mission settings is now a window of the editor's own, one of
+editor_panel.cpp's panels like the Arrivals panel - the menu device with its seven sockets (Mission settings' own lit,
+a click on it does nothing; Help opens page 9), the menu page (VID 484), the menu font. Its pages - MISSION (title,
+header, objectives, win, loss), BRIEFING, PLAYER (side, money, the arrivals or the authors' reinforcement and its train),
+ENEMY (the start trains, the factory's plan, the attackers at once), WORLD (time of day, weather, how often, lightning,
+fliers), WATER (the rising water), MUSIC and SCRIPT - are a list down the left as the palette's groups (`MissionPage...`
+keys; the chosen one lit and underlined, Up / Down or the wheel over the list turn them), "n / 8" on the strip, and the
+chosen page's rows on the right: a label (its column as wide as the page's longest label of up to 16 characters, a
+longer one has its values on the next row) and clickable choices that go on under the label when the row is full - the
+player's side with a square of its colour; numbers as `[-] n [+]` (Shift a big step; held 0.4 s they step every 70 ms,
+the whole hold one step of the history); the title, header and the water's warning typed in the window (a click, the
+keys, Enter or a click elsewhere keeps it, Esc leaves it; not editable where they are the map's name); the four long
+texts as their first lines and EDIT..., a small Windows box over the game (`text_box`: the prototype's green colours -
+`WM_CTLCOLOR...`, owner-drawn OK / Cancel -, the text an Edit 1001 so test step `O` can drive it; OK writes it back as
+one step, Cancel leaves it). The start trains are a list of three a page (name and `[X]`; `[TEMPLATE...]` - the authors'
+templates -, `[FIGHTS]` / `[PATROLS]`; the point and `[PICK]`): `+ NEW` and `PICK` let the window step aside and take a
+rail point on the map as the Arrivals panel's PICK does (`edit_pick_mission`, `mission_panel_point`; PATROLS picks the
+patrol's other end; the right button or Esc come back without one). The music: a row a file with `[^] [V] [X]`, a click on
+a file chooses it, `+ ADD...` a page of the music folder's files - a click adds one after the chosen. Every change goes
+through `mission_change`, which fills the old dialog's boxes (`current_fields`), puts the new values in and reads them
+with `apply_fields` - the same reading, ranges and messages as the dialog's OK and the test file (step M, whose keys are
+unchanged) -: a value it refuses changes nothing, the window turns to the page the message is about (by the English
+message's start) and shows it above the title, the status line in full, `LocoFix.log` "mission window: refused - ...".
+There is no OK: each change is one step of the editor's history (`edit_commit_settings`: the whole Mission and the
+script choice before and after, `mission_settings_state`; Undo, Ctrl+Z and the Undo socket take it back, and the
+armies' colours follow the side), and BACK TO THE MAP, Esc or the right button close the window - closing lays the
+rising water's sheet when the water changed while it was open (`edit_flood_sheet`, a step of its own, as the dialog's OK
+did; also before a PICK lets the window step aside). Typing finds the settings (the search; the palette's field under
+the window and its magnifier VID 947 in the round socket, drawn by the window itself): the settings whose label or
+choices - and the old dialog's longer label - have every word typed at a word's start, in the pack's language or in
+English, any case, with or without accents (`FoldStringW`, Polish l with stroke as l), the
+ones whose label has them first, in the pages' order; they are listed with their pages in place of the page, Up / Down
+choose, Enter or a click goes to the page with the setting's label lit and underlined (until the next click), Esc or the
+right button clear the search. A save writes the script and texts exactly as before: the window only changes what the
+dialog's OK changed. The prototype's Windows dialog in pages (`mission_dialog`) is gone - nothing needs it; File >
+Mission settings, the Menu panel's row, the bar's gear and the socket open the window. Test mode: the window's rows are
+recorded as the Arrivals panel's (`mission_panel_rows`; steps H, G and T read and click them). Checked in the test rig
+(POLIGON, 1024 x 768 and the editor interface twice as big at 1920 x 1080, Polish and English; German and Hungarian
+pages for the labels' fit): every page; a long text edited in its box; a start train's point and its patrol's other
+end picked on the map; a music file added, moved up and the move undone by the Undo socket; the water's end level
+lowered to its start - refused with the old message on the WATER page; money held on `[+]` - 300 to 1050 in one step;
+"deszcz" / "rain" found on WORLD and WATER, Enter to WEATHER lit, "qqq" NOTHING FOUND; a map saved after settings
+made in the window and the same settings given to the prototype's dialog (step M and its OK) saved: the same `.lgc`,
+texts and briefing byte for byte (the `.map` differs between any two runs in the objects' animation state); step M
+on the new build saves the same `.lgc` too. The 20 missions were not run (nothing they play changed).
+
 **The player's side** (2026-11-29, after SHEN-KA-DOO, which plays the enemy's side by swapping the colours
 of armies 0 and 1 in a function of its own; `game/maps/script/armyside.lgc`, `editor_mission.cpp`,
 `army_colours.cpp`). The row "Player's side:" of Mission settings (right column, under the fliers) chooses
@@ -190,7 +239,7 @@ long down, then the wait again), **rain with it** (l15's rain and sound from 10 
 and a **warning** (a text of the map, `flood.txt`, shown as a message 10 s before it rises - as `PrintObjectives`
 prints the objectives -, in capitals, 44 characters a line, like the other texts). A map that has a sheet starts
 from it: the first kind it has, at its level, 30 levels up; a kind chosen that the map has takes its level as
-the start. OK puts the kind's sheet at the start level (laid again there, as LEVEL - + does) and lays its tiles
+the start. Closing the window (until v0.2.14 the dialog's OK) puts the kind's sheet at the start level (laid again there, as LEVEL - + does) and lays its tiles
 over every 128 px square that has no water tile - also over the rows past the map's bottom edge the risen sheet is
 drawn over (a tile at level z is drawn z px higher, so a sheet over the map alone leaves the bottom `to` px of
 the picture dry at the end level) - and the kind's splash region where the map has none (`edit_flood_sheet`, one
@@ -234,8 +283,8 @@ engine's own test, the ground's picture lower than the level, `ground_level_at`,
 tiles cover once risen), a red mark on every rail and every unit or building with hp under the end level (the
 drowning's own test, the object's z), and a green one with its name at the enemy's refuge; F again, a level
 loaded or a new map turns it off. Only the overlay - nothing of it is in play. The key is said where the
-water is set, since nothing else on the screen names it: Mission settings has it on a bold line of its own under
-the water's rows (`MissionFloodKey`; at the end of the grey note nobody read it), and after an OK that changed
+water is set, since nothing else on the screen names it: Mission settings has it as the WATER page's last row
+(`MwFloodKey`; in the old dialog a bold line, at the end of the grey note nobody read it), and after the window closed having changed
 the water's settings the status line's message starts with it (`MsgFloodSheet` when the sheet was laid or
 moved, `MsgFloodSet` when only numbers changed - before, a change that laid nothing said nothing).
 
@@ -376,8 +425,7 @@ no text file (`objectives.txt` ...): in place the file is left as it is, a save 
 the level's copy get it byte for byte from the map the editor stands on (`save_map` passes it as `from`;
 a copy written only when its bytes differ). The settings, push lines, orders and plans of such a map are
 shown, not saved (`mission_managed()` is false, so the Push line tool says why and the building lines are
-not taken or given, CONVERT is refused with `ArrOwnScript`); the dialog's last line says so while the box is
-unticked, the status line when the map is loaded and on every save ("saved as ... - its script as it was").
+not taken or given, CONVERT is refused with `ArrOwnScript`); the SCRIPT page's note says so while it is NO, the status line when the map is loaded and on every save ("saved as ... - its script as it was").
 The paths in the script are the author's: a copy under a new name still names the old folder's files where
 the script does. Ticking it again takes the line out at the next save, and the blocks are written as before
 (the push lines of `main()`'s block were read as the editor's all the while). Rename and Import under another
@@ -867,7 +915,7 @@ The engine drives a train whatever the locomotive's place (checked in play: 20,5
 to their points), so the only rule is a locomotive somewhere in the train.
 
 **The panel** (the strip's Train arrivals entry, a click on an arrival's entry or point on the map, the marker's
-panel, Mission settings' Arrivals... button, which keeps the dialog's settings as OK does) is drawn
+panel, Mission settings' ARRIVALS... on its PLAYER page) is drawn
 in editor_panel.cpp's frame, in three screens. The list: each arrival in two rows of plain words
 (number, army, entry, the first car's name and the number of cars; when and how often), a click
 opening it, + NEW (ours, a locomotive and two gun cars, at the entry of the one chosen), COPY n and

@@ -85,6 +85,13 @@ void factory_add_car(int nvid);
 bool factory_back();   // the templates -> the queue; false at the queue
 bool factory_has_back();
 void factory_open(void* factory);
+// editor_mission_panel.cpp: the Mission settings window
+void mission_panel_open();
+void mission_panel_draw(POINT mouse);
+bool mission_panel_message(UINT m, WPARAM w, POINT mouse);   // true when the window took it
+void mission_panel_closed();   // the window closed (not stepped aside for a pick)
+void mission_panel_reset();
+const char* mission_panel_tip(POINT mouse);
 bool edit_arrival_picking();   // editor_edit.cpp: a point for the Arrivals panel is being picked
 void edit_fill(float l, float t, float r, float b, uint32_t argb);
 bool edit_escape();            // editor_edit.cpp: Esc ends what is under way there (true when it did)
@@ -145,7 +152,7 @@ const Command COMMANDS[] = {
 constexpr int COMMAND_COUNT = sizeof COMMANDS / sizeof COMMANDS[0];
 constexpr int ROWS = 8;
 
-enum class Panel { None, Help, Menu, Palette, Arrivals, Factory };
+enum class Panel { None, Help, Menu, Palette, Arrivals, Factory, Mission };
 Panel g_panel = Panel::None;
 // the Vehicles palette adds a car to the train of this panel (Arrivals, Factory) and goes back there
 Panel g_for_train = Panel::None;
@@ -1314,6 +1321,7 @@ const char* search_hint() {
 }
 
 void draw_search(POINT m) {
+    if (g_panel == Panel::Mission) return;   // Mission settings draws its own search (editor_mission_panel.cpp)
     const Place d = device();
     if (!window_searches()) {
         edit_draw_picture(VID_SEARCH_LENS, LENS_OFF, d.x + LENS_X, d.y + LENS_Y, STEP + 2);
@@ -1339,6 +1347,8 @@ void draw_search(POINT m) {
 // ---- input ----
 
 void open(Panel panel) {
+    if (g_panel == Panel::Mission && panel != Panel::Mission) mission_panel_closed();
+    if (panel == Panel::Mission && g_panel != Panel::Mission) mission_panel_open();
     g_panel = panel;
     if (panel == Panel::Help) {   // on the contents, at the category of the page last read, no search
         load_pages();
@@ -1350,7 +1360,8 @@ void open(Panel panel) {
     }
     if (panel != Panel::Palette) g_for_train = Panel::None;
     patch::log("panel: %s", panel == Panel::Help ? "help" : panel == Panel::Menu ? "menu" : panel == Panel::Palette ? "palette"
-                            : panel == Panel::Arrivals ? "arrivals" : panel == Panel::Factory ? "factory" : "closed");
+                            : panel == Panel::Arrivals ? "arrivals" : panel == Panel::Factory ? "factory"
+                            : panel == Panel::Mission ? "mission settings" : "closed");
 }
 
 // The help's page (-1 the contents, before the first page).
@@ -1462,6 +1473,7 @@ int window_help_page() {
                        : g_panel == Panel::Arrivals ? "maps\\edithelp13.txt"   // TRAIN ARRIVALS
                        : g_panel == Panel::Factory  ? "maps\\edithelp14.txt"   // WHAT A FACTORY BUILDS
                        : g_panel == Panel::Menu     ? "maps\\edithelp10.txt"   // SAVING AND PLAYING (the Menu panel's commands)
+                       : g_panel == Panel::Mission  ? "maps\\edithelp9.txt"    // THE MISSION
                                                     : nullptr;
     if (!file) return -1;
     load_pages();
@@ -1492,6 +1504,7 @@ int socket_frame(int i, POINT m) {
         if (!over) look = LOOK_CHOSEN;
     }
     if (i == SOCKET_HELP && g_panel == Panel::Help) look = LOOK_CHOSEN;
+    if (i == SOCKET_MISSION && g_panel == Panel::Mission && !over) look = LOOK_CHOSEN;   // its own window
     return picture * SOCKET_LOOKS + look;
 }
 
@@ -1513,7 +1526,8 @@ void socket_click(HWND window, int i) {
     if (!socket_on(i)) return;
     patch::log("panel: socket %d", i + 1);
     switch (i) {
-    case SOCKET_MISSION:   // the dialog; the window closes as the Menu panel's row closes it
+    case SOCKET_MISSION:   // the window of Mission settings (this window closes first, as the Menu panel's row closes it)
+        if (g_panel == Panel::Mission) break;
         open(Panel::None);
         post_command(window, ID_MISSION);
         break;
@@ -1616,6 +1630,9 @@ void panel_draw_open(POINT m) {
             const Place p = picture();
             edit_draw_picture(VID_PREVIOUS, 0, p.x + PREVIOUS_X, p.y + BUTTONS_Y, STEP + 2);
         }
+    } else if (g_panel == Panel::Mission) {
+        mission_panel_draw(m);
+        draw_close(m);
     } else if (g_panel == Panel::Factory) {
         factory_draw(m);
         draw_close(m);
@@ -1643,6 +1660,8 @@ const char* panel_tip(POINT m) {
     if (on_circle(m, help_button(), HELP_R)) return ui_text("ButtonHelp", "Help (F1)");
     if (on_circle(m, menu_button(), MENU_R)) return ui_text("ButtonMenu", "Menu");
     if (g_panel != Panel::None && socket_at(m) >= 0) return socket_tip(socket_at(m));
+    if (g_panel == Panel::Mission)
+        if (const char* tip = mission_panel_tip(m)) return tip;
     if (window_searches() && (on_lens(m) || on_field(m))) return search_hint();
     if (g_panel != Panel::None && on_lens(m)) return ui_text("SearchNone", "Search: this window has none");
     if (g_panel == Panel::Menu) {
@@ -1712,9 +1731,14 @@ bool panel_message(HWND window, UINT m, WPARAM w, POINT mouse) {
         return true;
     }
     // the Arrivals panel's changes are steps of the editor's history: Ctrl+Z / Ctrl+Y go there
-    if ((g_panel == Panel::Arrivals || g_panel == Panel::Factory) && (m == WM_KEYDOWN || m == WM_KEYUP) &&
+    if ((g_panel == Panel::Arrivals || g_panel == Panel::Factory || g_panel == Panel::Mission) && (m == WM_KEYDOWN || m == WM_KEYUP) &&
         (w == VK_CONTROL || ((w == 'Z' || w == 'Y') && GetKeyState(VK_CONTROL) < 0)))
         return false;
+    // the Mission settings window first (its rows, typing, its pages); the sockets, BACK TO THE MAP, Esc to close
+    // and the right button below as in every window
+    if (g_panel == Panel::Mission && !(m == WM_LBUTTONDOWN && (on_close(mouse) || socket_at(mouse) >= 0)) &&
+        mission_panel_message(m, w, mouse))
+        return true;
     switch (m) {
     case WM_LBUTTONDOWN:
         if (on_circle(mouse, help_button(), HELP_R)) open(g_panel == Panel::Help ? Panel::None : Panel::Help);
@@ -1903,6 +1927,7 @@ void panel_set_palette_army(int which, int army) { g_palette_army[which & 1] = a
 
 // A level goes (editor.cpp's edit_reset): no panel over the next one.
 void panel_reset() {
+    if (g_panel == Panel::Mission) mission_panel_reset();
     g_panel = Panel::None;
     g_for_train = Panel::None;
 }
@@ -1991,6 +2016,9 @@ void panel_open_vehicles_for_train(bool factory) {
 
 // The Arrivals panel (editor_arrivals.cpp): the bar's entry 0, a reinforcement's panel, Mission settings.
 void panel_open_arrivals() { open(Panel::Arrivals); }
+
+// The Mission settings window (editor_mission_panel.cpp): File > Mission settings, the bar's gear, the frame's socket.
+void panel_open_mission() { open(Panel::Mission); }
 
 // A factory's panel (editor_factory.cpp): the factory's object panel.
 void panel_open_factory(void* factory) {
@@ -2143,7 +2171,7 @@ bool tip_box(POINT m, float* box, const char*& sides) {
         sides = "rlab";
         return circle({d.x + LENS_X, d.y + LENS_Y}, LENS_R + 2);
     }
-    if (window_searches() && on_field(m)) {   // the field: the palette's and the help's
+    if ((window_searches() || g_panel == Panel::Mission) && on_field(m)) {   // the field: the palette's and the help's
         sides = "barl";
         return set(d.x + FIELD_X - FIELD_W / 2, d.y + FIELD_Y - FIELD_H / 2, d.x + FIELD_X + FIELD_W / 2, d.y + FIELD_Y + FIELD_H / 2);
     }

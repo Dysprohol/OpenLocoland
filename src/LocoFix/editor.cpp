@@ -109,8 +109,7 @@ void edit_touch();
 void edit_flood_sheet(bool changed);   // editor_edit.cpp: the rising water's sheet over the map at its start level; `changed`: its settings were
 void edit_assign_orders();   // editor_edit.cpp
 void edit_commit_mission(const ArrivalsState& arrivals_before, const FactoryState& factories_before);
-void panel_open_arrivals();   // editor_panel.cpp
-void edit_open_enemy_factory();   // editor_edit.cpp: the panel of the map's first enemy factory
+void panel_open_mission();   // editor_panel.cpp: the Mission settings window (editor_mission_panel.cpp)
 bool edit_open_factory_at(float x, float y);   // editor_edit.cpp: the panel of the factory at a map point
 int edit_interface_scale();                     // editor_edit.cpp: the editor's interface size now
 bool zoom_view_split();                         // zoom_view.cpp: a zoom's view in effect (the interface in the window)
@@ -119,6 +118,7 @@ void zoom_editor_restore(double z, float x, float y);
 void logical_to_window(POINT& p);                // screen_scaling.cpp
 const PanelRows& factory_rows();                // editor_factory.cpp: what the panel's last frame drew (test mode)
 const PanelRows& arrivals_rows();               // editor_arrivals.cpp: the same of the Arrivals panel
+const PanelRows& mission_panel_rows();          // editor_mission_panel.cpp: the same of the Mission settings window
 bool edit_test_pick(int nvid, int army);   // editor_edit.cpp: test mode - the palette object to place
 void new_map_dialog(HWND owner);                // editor_newmap.cpp
 bool new_map_for_test(const std::string& text);  // editor_newmap.cpp
@@ -1568,23 +1568,8 @@ void handle_command(HWND window, int id) {
             if (!map_size_dialog(window, w, h)) return;
         }
         resize_current(window, w, h);
-    } else if (id == ID_MISSION) {
-        if (!g_held) return;
-        bool arrivals = false, plan = false;
-        const ArrivalsState arrivals_before = mission_arrivals();
-        const FactoryState factories_before = mission_factories();
-        const Flood flood_before = mission_flood();
-        {
-            DialogScope scope;
-            if (mission_dialog(window, &arrivals, &plan)) {
-                edit_touch();
-                edit_army_colours();   // the player's side
-                edit_commit_mission(arrivals_before, factories_before);   // the queue is in the history too
-                edit_flood_sheet(!(mission_flood() == flood_before));   // the rising water's sheet (a step of its own)
-            }
-        }
-        if (arrivals) panel_open_arrivals();   // its Arrivals... button
-        if (plan) edit_open_enemy_factory();   // its Plan... button
+    } else if (id == ID_MISSION) {   // the in-game window (its changes are steps of the history)
+        if (g_held) panel_open_mission();
     } else if (id == ID_EXPORT) {
         export_current(window, "");
     } else if (id == ID_IMPORT) {
@@ -1726,7 +1711,9 @@ LRESULT CALLBACK editor_wndproc(HWND window, UINT m, WPARAM w, LPARAM l) {
                 // the factory or the Arrivals panel's last frame, as PanelRows recorded it (recording is on
                 // in test mode): every text and choice with its box - or the middle of the n-th one,
                 // (y << 16) | x, for test_game.ps1 to click there as the mouse would (0: none)
-                const PanelRows& panel = factory_rows().fresh() ? factory_rows() : arrivals_rows();
+                const PanelRows& panel = factory_rows().fresh()        ? factory_rows()
+                                         : mission_panel_rows().fresh() ? mission_panel_rows()
+                                                                        : arrivals_rows();
                 if (!panel.fresh()) {   // not drawn now: its boxes are an old frame's
                     patch::log("panel rows: neither the factory panel nor the Arrivals panel is open");
                     return 0;
@@ -1957,6 +1944,16 @@ void editor_level_loaded(void* w) {
             }
         }
     }
+}
+
+// editor_mission_panel.cpp: a Windows dialog over the game (the long texts' box of Mission settings), shown by
+// `show` with the game's window as its owner, as File's dialogs are (GDI mode, the cursor shown).
+bool editor_dialog(const std::function<bool(HWND)>& show) {
+    uint8_t* w = world();
+    HWND window = w ? *reinterpret_cast<HWND*>(w + WORLD_HWND) : nullptr;
+    if (!window) return false;
+    DialogScope scope;
+    return show(window);
 }
 
 // editor_edit.cpp: the bar's Mission settings entry.

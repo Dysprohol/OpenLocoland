@@ -1047,6 +1047,15 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       the door socket (Back to the menu) asks "Back to the menu?" also with nothing to save; and a train's cars in the
       Arrivals panel and a factory's entry keep + CAR and TEMPLATE... while a car is picked, its < n >, + AFTER and
       REMOVE in a column of their own.
+  88. Mission settings as a window in the game's own frame (editor-mission.md "The window's pages"; the maintainer's
+      choice of 2026-11-30): the Windows dialog of some 30 crowded rows is now a window like Train arrivals, its
+      settings on eight pages (mission, briefing, player, enemy, world, water, music, script). Choices are clicked,
+      numbers have - and + (Shift a bigger step, held they go on counting), the title and the water's warning are
+      typed in the window, the four long texts open a small text box over the game. The enemy's start trains are a
+      list whose points are picked on the map (they were screen coordinates typed in), the music a list with up,
+      down and remove and a page of the music folder's files. Every change is a step of Undo; a wrong value is
+      refused with the dialog's old message on its page; typing finds a setting by its words. What a save writes
+      is unchanged.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

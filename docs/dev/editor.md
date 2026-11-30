@@ -76,7 +76,7 @@ front of the game's:
   and Ctrl+R running it; the template loaded, Ctrl+S proposing `map1.map` with its reason,
 - File > New...: a new map in its own folder, on a campaign map's terrain or a meadow (below),
 - File > Map size...: the map's size (below),
-- File > Mission settings...: the mission's settings and texts in a dialog (below),
+- File > Mission settings...: the mission's settings and texts in a window of eight pages (editor-mission.md),
 - Rename or delete (the Menu panel's RENAME OR DELETE, id 40018): the map's folder renamed, or moved
   to the Recycle Bin ("Map files" in the data section),
 - File > Play the map: the game starts again in normal mode on the current map (the one last

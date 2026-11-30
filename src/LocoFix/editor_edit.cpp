@@ -122,12 +122,16 @@ bool panel_open();
 int edit_time_step();   // the panels' - + of a time: 10 s, Shift 1 s (below)
 void panel_reset();
 void panel_open_arrivals();         // editor_panel.cpp: the Arrivals panel (editor_arrivals.cpp)
+void panel_open_mission();          // editor_panel.cpp: the Mission settings window (editor_mission_panel.cpp)
+bool mission_panel_point(int x, int y, int z, bool second);   // editor_mission_panel.cpp: a start train's point picked
+std::string mission_panel_pick_status(int x, int y);           // and the status line while it is picked
 void arrivals_reset();
 void factory_reset();   // editor_factory.cpp
 int arrivals_selected();
 void arrivals_select(int i);
 void panel_open_factory(void* factory);   // editor_panel.cpp: a factory's panel (editor_factory.cpp)
 void edit_commit_arrivals(const UiText& what, const ArrivalsState& before);   // below
+void edit_army_colours();   // below: the armies' colours after the player's side changed
 bool edit_arrivals_track_gone(ArrivalsState& s);                                 // below
 void edit_commit_factories(const UiText& what, const FactoryState& before);
 
@@ -818,6 +822,7 @@ struct Operation {
     FactoryState factories_before, factories_after;
     bool start = false;                  // the script's start trains changed (CONVERT made trains of them)
     std::vector<EnemyTrain> start_before, start_after;
+    std::shared_ptr<const void> settings_before, settings_after;   // Mission settings (the window) changed
 };
 
 std::vector<Operation> g_undo, g_redo;
@@ -969,6 +974,10 @@ void undo(bool redo) {
     if (op.arrivals) mission_arrivals() = redo ? op.arrivals_after : op.arrivals_before;
     if (op.factories) mission_factories() = redo ? op.factories_after : op.factories_before;
     if (op.start) mission_start() = redo ? op.start_after : op.start_before;
+    if (op.settings_before) {   // Mission settings: the player's side may have changed with them
+        mission_settings_restore(redo ? op.settings_after : op.settings_before);
+        edit_army_colours();
+    }
     to.push_back(op);
     g_dirty = true;
     select(nullptr);
@@ -9174,6 +9183,10 @@ void merge_steps(unsigned n, const UiText& what) {
             merged.start = true;
             merged.start_after = op.start_after;
         }
+        if (op.settings_before) {
+            if (!merged.settings_before) merged.settings_before = op.settings_before;
+            merged.settings_after = op.settings_after;
+        }
     }
     g_undo.resize(g_undo.size() - n);
     g_undo.push_back(merged);
@@ -12420,6 +12433,7 @@ bool options_click(POINT m) {
 enum class ArrivalPick { None, Entry, Point, Second };
 ArrivalPick g_arrival_pick = ArrivalPick::None;
 int g_pick_queue = -1;            // the pick is for this train of the enemy's factory queue
+bool g_pick_mission = false;      // ... for a start train of the Mission settings window (mission_panel_point)
 uint8_t* g_pick_factory = nullptr;   // whose panel comes back after it
 std::string g_arrival_status;
 constexpr float ENTRY_INSIDE = 50;   // the entry line ends this far inside the map
@@ -12438,6 +12452,11 @@ uint8_t* cursor_dot() {
 
 // Back to the panel the pick was made for.
 void back_to_panel() {
+    if (g_pick_mission) {
+        g_pick_mission = false;
+        panel_open_mission();
+        return;
+    }
     if (g_pick_queue >= 0 && g_pick_factory && !removed(g_pick_factory)) panel_open_factory(g_pick_factory);
     else panel_open_arrivals();
     g_pick_queue = -1;
@@ -12467,7 +12486,28 @@ void pick_queue_at(uint8_t* d) {
     back_to_panel();
 }
 
+// A start train's point for the Mission settings window: its file takes it, and says whether a patrol's other end
+// comes next.
+void pick_mission_at(uint8_t* d) {
+    const ArrivalPick what = g_arrival_pick;
+    g_arrival_pick = ArrivalPick::None;
+    if (d) {
+        const POINT p = dot_screen(d);
+        if (mission_panel_point(p.x, p.y, at<int>(d, DOT_Z), what == ArrivalPick::Second)) {
+            g_arrival_pick = ArrivalPick::Second;
+            return;
+        }
+    } else {
+        MESSAGE("MsgPushNoTrack", "push line: the map has no track");
+    }
+    back_to_panel();
+}
+
 void pick_arrival_at(uint8_t* d) {
+    if (g_pick_mission) {
+        pick_mission_at(d);
+        return;
+    }
     if (g_pick_queue >= 0) {
         pick_queue_at(d);
         return;
@@ -12558,7 +12598,8 @@ void draw_arrivals() {
         if (uint8_t* d = cursor_dot()) {
             const POINT p = dot_screen(d);
             square(p.x, p.y, 5, 0xe000ffff);
-            g_arrival_status = g_pick_queue >= 0
+            g_arrival_status = g_pick_mission ? mission_panel_pick_status(p.x, p.y)
+                               : g_pick_queue >= 0
                                    ? ui_printf(ui_format("StatusQueuePick", "Factory train %d: rail point %d,%d - click it; the right "
                                                                             "button or Esc go back to the panel"),
                                                g_pick_queue + 1, p.x, p.y)
@@ -14884,6 +14925,7 @@ void edit_reset() {
     g_context = nullptr;
     g_arrival_pick = ArrivalPick::None;
     g_pick_queue = -1;
+    g_pick_mission = false;
     g_pick_factory = nullptr;
     ground_reset();
     g_grid_original.clear();
@@ -15439,6 +15481,8 @@ void edit_message_text(const char* key, const char* english) { message_by([&] { 
 // editor.cpp: the map was saved as `map`.
 void edit_message_saved(const std::string& map) { MESSAGE("MsgSaved", "saved as %s", map.c_str()); }
 void edit_message_line(const std::string& text) { message_by([&] { return text; }); }
+// A message made twice, in the pack's language for the status line and in English for LocoFix.log.
+void edit_message_built(const std::function<std::string()>& build) { message_by(build); }
 // editor.cpp: a message with a size in it (a map loaded that is big, or too big to paint).
 void edit_message_size(const char* key, const char* english, int w, int h) { MESSAGE(key, english, w, h); }
 
@@ -15728,6 +15772,8 @@ void edit_commit_mission(const ArrivalsState& arrivals_before, const FactoryStat
 int edit_object_army(void* o) { return army_of(static_cast<uint8_t*>(o)); }
 // The step of a time's - and + in the panels: 10 s, with Shift held 1 s (issue #13).
 int edit_time_step() { return shift_down() ? 1 : 10; }
+// Shift held (also as the test steps press it): the Mission settings window's big steps of - +.
+bool edit_shift_down() { return shift_down(); }
 bool edit_object_gone(void* o) { return !o || removed(static_cast<uint8_t*>(o)); }
 void edit_object_place(void* o, int& x, int& y) {
     x = static_cast<int>(std::lround(at<float>(o, O_X)));
@@ -15820,6 +15866,7 @@ void edit_pick_queue_point(void* factory, int train) {
     panel_reset();
     g_context = nullptr;
     g_pick_queue = train;
+    g_pick_mission = false;
     g_pick_factory = static_cast<uint8_t*>(factory);
     g_arrival_pick = ArrivalPick::Point;
     MESSAGE("MsgQueuePick", "factory train %d: click the rail point of its task", train + 1);
@@ -15847,12 +15894,37 @@ void edit_pick_arrival(int what) {
     panel_reset();
     g_context = nullptr;
     g_pick_queue = -1;
+    g_pick_mission = false;
     g_arrival_pick = what == 1 ? ArrivalPick::Entry : ArrivalPick::Point;
     MESSAGE("MsgArrivalPick", "arrival %d: click the rail point of its %s", arrivals_selected() + 1,
             what == 1 ? ui_text("WordEntry", "entry") : ui_text("WordPoint", "point"));
 }
 
 bool edit_arrival_picking() { return g_arrival_pick != ArrivalPick::None; }
+
+// The Mission settings window's PICK (editor_mission_panel.cpp): the next click on the map takes a rail point for a
+// start train - `second` its patrol's other end -, the window steps aside until then; the right button or Esc go
+// back to it without one.
+void edit_pick_mission(bool second) {
+    panel_reset();
+    g_context = nullptr;
+    g_pick_queue = -1;
+    g_pick_mission = true;
+    g_arrival_pick = second ? ArrivalPick::Second : ArrivalPick::Point;
+}
+
+// A change of Mission settings (the window) as one step of the history: they were `before`.
+void edit_commit_settings(const UiText& what, const std::shared_ptr<const void>& before) {
+    Operation op{what, {}, {}, false, {}, {}};
+    op.settings_before = before;
+    op.settings_after = mission_settings_state();
+    g_undo.push_back(op);
+    g_redo.clear();
+    trim_history();
+    g_dirty = true;
+    edit_army_colours();   // the player's side
+    MESSAGE("MsgMissionSetting", "mission settings: %s", what.get());
+}
 
 // Esc in the editor, before the Menu panel would open: it ends what is under way - an object's or a
 // line's panel, a line of track being laid, a push line's begin picked, a train's point being picked

@@ -33,10 +33,10 @@
 // with its name as its title: the "// title:" line and BRIEF_HEADER are written as the name in
 // capitals on every save (one name; Mission settings shows them read-only).
 //
-// File > Mission settings... edits all of it in a Windows dialog (built in memory, Unicode, the
-// game in GDI mode as for the file dialogs - editor.cpp).
+// File > Mission settings... edits all of it in an in-game window (editor_mission_panel.cpp) through
+// mission_values / mission_change, which read and check the settings as the old Windows dialog's boxes did
+// (apply_fields - the test file of test step M too); each change is a step of the editor's history.
 #include "patch.h"
-#include "dialog_template.h"
 #include "editor_mission.h"
 #include "editor_text.h"
 #include "custom_maps.h"
@@ -3552,14 +3552,17 @@ bool parse_patrol(const std::string& raw, TrainPatrol& out) {
                        &out.x, &out.y, &r, &out.to_x, &out.to_y) == 6;
 }
 
-// ---- the dialog ----
+// ---- the settings (the in-game window, editor_mission_panel.cpp; the test file) ----
 
+// The settings' ids (editor_mission.h MissionSetting): the old dialog's boxes', which the test file's keys and
+// apply_fields still use.
 enum : int {
-    IDC_TITLE = 100, IDC_HEADER, IDC_MONEY, IDC_TIME, IDC_RAIN, IDC_NUKE, IDC_LIMIT, IDC_WAVES, IDC_TRAIN, IDC_START,
-    IDC_QUEUE, IDC_OBJECTIVES, IDC_WIN, IDC_LOSE, IDC_BRIEF, IDC_ARRIVALS, IDC_WEATHER, IDC_PLAN, IDC_MUSIC,
-    IDC_MUSIC_FILE, IDC_MUSIC_ADD, IDC_MUSIC_REMOVE, IDC_MUSIC_UP, IDC_MUSIC_DOWN, IDC_FLIES, IDC_FLY_COUNT,
-    IDC_WRITES, IDC_SCRIPT_NOTE, IDC_SIDE, IDC_FLOOD, IDC_FLOOD_KIND, IDC_FLOOD_FROM, IDC_FLOOD_TO, IDC_FLOOD_START,
-    IDC_FLOOD_TIME, IDC_FLOOD_REPEAT, IDC_FLOOD_RAIN, IDC_FLOOD_TEXT, IDC_FLOOD_KEY
+    IDC_TITLE = MS_TITLE, IDC_HEADER = MS_HEADER, IDC_MONEY = MS_MONEY, IDC_TIME = MS_TIME, IDC_RAIN = MS_RAIN, IDC_NUKE = MS_NUKE,
+    IDC_LIMIT = MS_LIMIT, IDC_WAVES = MS_WAVES, IDC_TRAIN = MS_TRAIN, IDC_START = MS_START, IDC_QUEUE = MS_QUEUE,
+    IDC_OBJECTIVES = MS_OBJECTIVES, IDC_WIN = MS_WIN, IDC_LOSE = MS_LOSE, IDC_BRIEF = MS_BRIEF, IDC_WEATHER = MS_WEATHER,
+    IDC_MUSIC = MS_MUSIC, IDC_FLIES = MS_FLIES, IDC_FLY_COUNT = MS_FLY_COUNT, IDC_SIDE = MS_SIDE, IDC_FLOOD = MS_FLOOD,
+    IDC_FLOOD_KIND = MS_FLOOD_KIND, IDC_FLOOD_FROM = MS_FLOOD_FROM, IDC_FLOOD_TO = MS_FLOOD_TO, IDC_FLOOD_START = MS_FLOOD_START,
+    IDC_FLOOD_TIME = MS_FLOOD_TIME, IDC_FLOOD_REPEAT = MS_FLOOD_REPEAT, IDC_FLOOD_RAIN = MS_FLOOD_RAIN, IDC_FLOOD_TEXT = MS_FLOOD_TEXT
 };
 // The rising water's kinds of liquid: the sheets the editor lays (editor_edit.cpp WATER_KINDS), by their texts.
 struct FloodKind {
@@ -3577,9 +3580,6 @@ constexpr int FLOOD_MAX_Z = 400;   // the highest level of a flood (the editor's
 // The field IDC_FLIES holds the VID (0 none), IDC_FLY_COUNT their number; written as MUXI and MUXI_NVID.
 const int FLY_KINDS[] = {0, 268, 416, 422};
 constexpr int FLY_MAX = 50;   // the missions have 2-20
-bool g_open_arrivals = false;   // the dialog ended with its Arrivals... button
-bool g_open_plan = false;       // ... or its Plan... button (the enemy factory's panel)
-
 // The line under the texts: what a save does with the script (`own`: the box "The editor writes the
 // map's script" unticked).
 std::wstring script_note(bool own) {
@@ -3768,13 +3768,6 @@ std::vector<std::wstring> brief_pages(const std::wstring& text) {
     return pages;
 }
 
-std::wstring item_text(HWND dialog, int id) {
-    HWND item = GetDlgItem(dialog, id);
-    std::wstring text(GetWindowTextLengthW(item) + 1, L'\0');
-    text.resize(GetWindowTextW(item, &text[0], static_cast<int>(text.size())));
-    return text;
-}
-
 // The fliers as the script has them: the kind's VID (0 none: MUXI 0) and their number.
 int mission_fly_count(const Mission& m) {
     auto it = m.settings.find("MUXI");
@@ -3899,71 +3892,7 @@ std::string music_list(const std::vector<std::string>& music) {
     return out;
 }
 
-std::wstring music_list_text(HWND dialog) {
-    std::wstring out;
-    const LRESULT n = SendDlgItemMessageW(dialog, IDC_MUSIC, LB_GETCOUNT, 0, 0);
-    for (LRESULT i = 0; i < n; ++i) {
-        wchar_t name[64] = L"";
-        if (SendDlgItemMessageW(dialog, IDC_MUSIC, LB_GETTEXTLEN, i, 0) < 64)
-            SendDlgItemMessageW(dialog, IDC_MUSIC, LB_GETTEXT, i, reinterpret_cast<LPARAM>(name));
-        if (*name) out += (out.empty() ? L"" : L", ") + std::wstring(name);
-    }
-    return out;
-}
-
-// Remove, Up and Down need a file chosen in the list (Up not the first, Down not the last), Add room.
-void music_buttons(HWND dialog) {
-    const LRESULT n = SendDlgItemMessageW(dialog, IDC_MUSIC, LB_GETCOUNT, 0, 0);
-    const LRESULT i = SendDlgItemMessageW(dialog, IDC_MUSIC, LB_GETCURSEL, 0, 0);
-    EnableWindow(GetDlgItem(dialog, IDC_MUSIC_ADD), n < MUSIC_MAX);
-    EnableWindow(GetDlgItem(dialog, IDC_MUSIC_REMOVE), i >= 0);
-    EnableWindow(GetDlgItem(dialog, IDC_MUSIC_UP), i > 0);
-    EnableWindow(GetDlgItem(dialog, IDC_MUSIC_DOWN), i >= 0 && i + 1 < n);
-}
-
-// The list's buttons: Add puts the drop-down's file after the one chosen (or at the end), Remove takes
-// the chosen out, Up and Down move it; true when the command was one of them.
-bool music_command(HWND dialog, int id, int code) {
-    HWND list = GetDlgItem(dialog, IDC_MUSIC);
-    const LRESULT n = SendMessageW(list, LB_GETCOUNT, 0, 0);
-    const LRESULT i = SendMessageW(list, LB_GETCURSEL, 0, 0);
-    auto text_of = [&](LRESULT k) {
-        wchar_t name[64] = L"";
-        if (SendMessageW(list, LB_GETTEXTLEN, k, 0) < 64) SendMessageW(list, LB_GETTEXT, k, reinterpret_cast<LPARAM>(name));
-        return std::wstring(name);
-    };
-    if (id == IDC_MUSIC && code == LBN_SELCHANGE) {
-        music_buttons(dialog);
-        return true;
-    }
-    if (id == IDC_MUSIC_ADD && code == BN_CLICKED) {
-        const LRESULT f = SendDlgItemMessageW(dialog, IDC_MUSIC_FILE, CB_GETCURSEL, 0, 0);
-        wchar_t name[64] = L"";
-        if (f >= 0 && n < MUSIC_MAX && SendDlgItemMessageW(dialog, IDC_MUSIC_FILE, CB_GETLBTEXTLEN, f, 0) < 64) {
-            SendDlgItemMessageW(dialog, IDC_MUSIC_FILE, CB_GETLBTEXT, f, reinterpret_cast<LPARAM>(name));
-            const LRESULT at = i >= 0 ? i + 1 : n;
-            SendMessageW(list, LB_INSERTSTRING, at, reinterpret_cast<LPARAM>(name));
-            SendMessageW(list, LB_SETCURSEL, at, 0);
-        }
-    } else if (id == IDC_MUSIC_REMOVE && code == BN_CLICKED) {
-        if (i < 0) return true;
-        SendMessageW(list, LB_DELETESTRING, i, 0);
-        if (n > 1) SendMessageW(list, LB_SETCURSEL, (std::min)(i, n - 2), 0);
-    } else if ((id == IDC_MUSIC_UP || id == IDC_MUSIC_DOWN) && code == BN_CLICKED) {
-        const LRESULT to = id == IDC_MUSIC_UP ? i - 1 : i + 1;
-        if (i < 0 || to < 0 || to >= n) return true;
-        const std::wstring name = text_of(i);
-        SendMessageW(list, LB_DELETESTRING, i, 0);
-        SendMessageW(list, LB_INSERTSTRING, to, reinterpret_cast<LPARAM>(name.c_str()));
-        SendMessageW(list, LB_SETCURSEL, to, 0);
-    } else {
-        return false;
-    }
-    music_buttons(dialog);
-    return true;
-}
-
-// The rising water as the dialog and a test file start with it: the mission's, or - not set yet - over the map's
+// The rising water as the window and a test file start with it: the mission's, or - not set yet - over the map's
 // own sheet (the first kind it has, at its level), 30 levels up.
 Flood flood_shown(const Mission& m) {
     Flood f = m.flood;
@@ -3978,165 +3907,7 @@ Flood flood_shown(const Mission& m) {
     return f;
 }
 
-// The rising water's boxes are used only while its box is ticked.
-void flood_boxes(HWND dialog) {
-    const bool on = IsDlgButtonChecked(dialog, IDC_FLOOD) == BST_CHECKED;
-    for (int id = IDC_FLOOD_KIND; id <= IDC_FLOOD_TEXT; ++id) EnableWindow(GetDlgItem(dialog, id), on);
-}
-
-INT_PTR CALLBACK mission_proc(HWND dialog, UINT m, WPARAM w, LPARAM) {
-    Mission& s = g_mission;
-    static HFONT key_font = nullptr;   // the bold of the preview key's line
-    if (m == WM_DESTROY && key_font) {
-        DeleteObject(key_font);
-        key_font = nullptr;
-        return FALSE;
-    }
-    if (m == WM_INITDIALOG) {
-        {   // the preview key's line in the dialog's font, bold
-            LOGFONTW lf{};
-            const HFONT font = reinterpret_cast<HFONT>(SendMessageW(dialog, WM_GETFONT, 0, 0));
-            if (font && GetObjectW(font, sizeof lf, &lf)) {
-                lf.lfWeight = FW_BOLD;
-                key_font = CreateFontIndirectW(&lf);
-                if (key_font) SendDlgItemMessageW(dialog, IDC_FLOOD_KEY, WM_SETFONT, reinterpret_cast<WPARAM>(key_font), FALSE);
-            }
-        }
-        {   // the rising water
-            const Flood f = flood_shown(s);
-            CheckDlgButton(dialog, IDC_FLOOD, f.on ? BST_CHECKED : BST_UNCHECKED);
-            for (const FloodKind& k : FLOOD_KINDS) {
-                const LRESULT i = SendDlgItemMessageW(dialog, IDC_FLOOD_KIND, CB_ADDSTRING, 0,
-                                                      reinterpret_cast<LPARAM>(ui_wtext(k.key, k.english).c_str()));
-                SendDlgItemMessageW(dialog, IDC_FLOOD_KIND, CB_SETITEMDATA, i, k.nvid);
-                if (k.nvid == f.nvid) SendDlgItemMessageW(dialog, IDC_FLOOD_KIND, CB_SETCURSEL, i, 0);
-            }
-            SetDlgItemInt(dialog, IDC_FLOOD_FROM, f.from, TRUE);
-            SetDlgItemInt(dialog, IDC_FLOOD_TO, f.to, TRUE);
-            SetDlgItemInt(dialog, IDC_FLOOD_START, f.start, TRUE);
-            SetDlgItemInt(dialog, IDC_FLOOD_TIME, f.time, TRUE);
-            CheckDlgButton(dialog, IDC_FLOOD_REPEAT, f.repeat ? BST_CHECKED : BST_UNCHECKED);
-            CheckDlgButton(dialog, IDC_FLOOD_RAIN, f.rain ? BST_CHECKED : BST_UNCHECKED);
-            SetDlgItemTextW(dialog, IDC_FLOOD_TEXT, f.text.c_str());
-            flood_boxes(dialog);
-        }
-        SetDlgItemTextW(dialog, IDC_TITLE, s.title.c_str());
-        SetDlgItemTextW(dialog, IDC_HEADER, s.header.c_str());
-        SetDlgItemInt(dialog, IDC_MONEY, s.money, TRUE);
-        for (const std::wstring& t : {ui_wtext("TimeDay", "day"), ui_wtext("TimeEvening", "evening"),
-                                      ui_wtext("TimeNight", "night"), ui_wtext("TimeMorning", "morning")})
-            SendDlgItemMessageW(dialog, IDC_TIME, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(t.c_str()));
-        SendDlgItemMessageW(dialog, IDC_TIME, CB_SETCURSEL, s.daytime - 1, 0);
-        for (const std::wstring& t : {ui_wtext("WeatherRain", "rain"), ui_wtext("WeatherSnow", "snow"),
-                                      ui_wtext("WeatherClouds", "clouds"), ui_wtext("WeatherStorm", "storm clouds"),
-                                      ui_wtext("WeatherMeteorites", "meteorites")})
-            SendDlgItemMessageW(dialog, IDC_WEATHER, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(t.c_str()));
-        SendDlgItemMessageW(dialog, IDC_WEATHER, CB_SETCURSEL, s.weather, 0);
-        for (const std::wstring& t : {ui_wtext("RainNever", "never"), ui_wtext("RainSometimes", "now and then"),
-                                      ui_wtext("RainAlways", "all the time")})
-            SendDlgItemMessageW(dialog, IDC_RAIN, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(t.c_str()));
-        SendDlgItemMessageW(dialog, IDC_RAIN, CB_SETCURSEL, s.rain, 0);
-        CheckDlgButton(dialog, IDC_NUKE, s.nuke ? BST_CHECKED : BST_UNCHECKED);
-        for (const std::wstring& t : {ui_wtext("SideGreen", "green (the game's)"), ui_wtext("SideRed", "red (the enemy's colour)"),
-                                      ui_wtext("SideYellow", "yellow (the neutrals' colour)"),
-                                      ui_wtext("SideBlack", "black (the pirates' colour)")})
-            SendDlgItemMessageW(dialog, IDC_SIDE, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(t.c_str()));
-        SendDlgItemMessageW(dialog, IDC_SIDE, CB_SETCURSEL, s.side, 0);
-        SendDlgItemMessageW(dialog, IDC_SIDE, CB_SETDROPPEDWIDTH, 240, 0);   // the longer names in full, opened
-        {   // the fliers: none, the three kinds by the game's names (and a kind of its own a script may have)
-            const int kind = mission_fly_kind(s);
-            std::vector<int> kinds(std::begin(FLY_KINDS), std::end(FLY_KINDS));
-            if (std::find(kinds.begin(), kinds.end(), kind) == kinds.end()) kinds.push_back(kind);
-            for (int v : kinds) {
-                const char* name = v ? object_name(v) : nullptr;
-                const std::wstring t = !v ? ui_wtext("FliesNone", "none")
-                                     : name ? ui_wide(name)
-                                            : ui_wide(ui_printf("VID %d", v));
-                const LRESULT i = SendDlgItemMessageW(dialog, IDC_FLIES, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(t.c_str()));
-                SendDlgItemMessageW(dialog, IDC_FLIES, CB_SETITEMDATA, i, v);
-                if (v == kind) SendDlgItemMessageW(dialog, IDC_FLIES, CB_SETCURSEL, i, 0);
-            }
-            SetDlgItemInt(dialog, IDC_FLY_COUNT, kind ? mission_fly_count(s) : 5, FALSE);
-        }
-        // the level's list as it plays, and the files of music\ (the menu's left out) to add from
-        for (const std::string& name : s.music)
-            SendDlgItemMessageW(dialog, IDC_MUSIC, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(widen(name).c_str()));
-        const std::vector<std::string> files = mission_music_files();
-        for (const std::string& name : files)
-            SendDlgItemMessageW(dialog, IDC_MUSIC_FILE, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(widen(name).c_str()));
-        SendDlgItemMessageW(dialog, IDC_MUSIC_FILE, CB_SETCURSEL, 0, 0);
-        music_buttons(dialog);
-        SetDlgItemInt(dialog, IDC_LIMIT, s.factories.ai.limit, TRUE);
-        SetDlgItemInt(dialog, IDC_WAVES, s.reinforcements, TRUE);
-        SetDlgItemTextW(dialog, IDC_TRAIN, widen(s.train).c_str());
-        SetDlgItemTextW(dialog, IDC_START, train_lines(s.start).c_str());
-        SetDlgItemTextW(dialog, IDC_OBJECTIVES, s.objectives.c_str());
-        SetDlgItemTextW(dialog, IDC_WIN, s.win.c_str());
-        SetDlgItemTextW(dialog, IDC_LOSE, s.lose.c_str());
-        SetDlgItemTextW(dialog, IDC_BRIEF, brief_text(s.brief).c_str());
-        CheckDlgButton(dialog, IDC_WRITES, g_own_script ? BST_UNCHECKED : BST_CHECKED);
-        return TRUE;
-    }
-    if (m != WM_COMMAND) return FALSE;
-    if (LOWORD(w) == IDC_FLOOD && HIWORD(w) == BN_CLICKED) {
-        flood_boxes(dialog);
-        return TRUE;
-    }
-    if (LOWORD(w) == IDC_FLOOD_KIND && HIWORD(w) == CBN_SELCHANGE) {   // a kind the map has: its sheet's level to start from
-        const LRESULT k = SendDlgItemMessageW(dialog, IDC_FLOOD_KIND, CB_GETCURSEL, 0, 0);
-        const int level = k >= 0 ? map_water_level(static_cast<int>(SendDlgItemMessageW(dialog, IDC_FLOOD_KIND, CB_GETITEMDATA, k, 0))) : -1;
-        if (level >= 0) SetDlgItemInt(dialog, IDC_FLOOD_FROM, level, TRUE);
-        return TRUE;
-    }
-    if (LOWORD(w) == IDC_WRITES && HIWORD(w) == BN_CLICKED) {   // the note says what a save will do
-        SetDlgItemTextW(dialog, IDC_SCRIPT_NOTE, script_note(IsDlgButtonChecked(dialog, IDC_WRITES) != BST_CHECKED).c_str());
-        return TRUE;
-    }
-    if (LOWORD(w) == IDCANCEL) {
-        EndDialog(dialog, 0);
-        return TRUE;
-    }
-    if (music_command(dialog, LOWORD(w), HIWORD(w))) return TRUE;
-    if (LOWORD(w) != IDOK && LOWORD(w) != IDC_ARRIVALS && LOWORD(w) != IDC_PLAN) return FALSE;
-    Fields fields;
-    for (int id = IDC_TITLE; id <= IDC_BRIEF; ++id)
-        if (GetDlgItem(dialog, id)) fields[id] = item_text(dialog, id);
-    fields[IDC_TIME] = std::to_wstring(SendDlgItemMessageW(dialog, IDC_TIME, CB_GETCURSEL, 0, 0) + 1);
-    fields[IDC_RAIN] = std::to_wstring(SendDlgItemMessageW(dialog, IDC_RAIN, CB_GETCURSEL, 0, 0));
-    fields[IDC_WEATHER] = std::to_wstring(SendDlgItemMessageW(dialog, IDC_WEATHER, CB_GETCURSEL, 0, 0));
-    fields[IDC_NUKE] = IsDlgButtonChecked(dialog, IDC_NUKE) == BST_CHECKED ? L"1" : L"0";
-    fields[IDC_SIDE] = std::to_wstring((std::max)(0, static_cast<int>(SendDlgItemMessageW(dialog, IDC_SIDE, CB_GETCURSEL, 0, 0))));
-    {
-        const LRESULT k = SendDlgItemMessageW(dialog, IDC_FLIES, CB_GETCURSEL, 0, 0);
-        fields[IDC_FLIES] = std::to_wstring(k >= 0 ? static_cast<int>(SendDlgItemMessageW(dialog, IDC_FLIES, CB_GETITEMDATA, k, 0)) : 0);
-        fields[IDC_FLY_COUNT] = item_text(dialog, IDC_FLY_COUNT);
-    }
-    fields[IDC_MUSIC] = music_list_text(dialog);
-    {   // the rising water
-        const LRESULT k = SendDlgItemMessageW(dialog, IDC_FLOOD_KIND, CB_GETCURSEL, 0, 0);
-        fields[IDC_FLOOD] = IsDlgButtonChecked(dialog, IDC_FLOOD) == BST_CHECKED ? L"1" : L"0";
-        fields[IDC_FLOOD_KIND] = std::to_wstring(k >= 0 ? static_cast<int>(SendDlgItemMessageW(dialog, IDC_FLOOD_KIND, CB_GETITEMDATA, k, 0)) : 204);
-        for (int id : {IDC_FLOOD_FROM, IDC_FLOOD_TO, IDC_FLOOD_START, IDC_FLOOD_TIME, IDC_FLOOD_TEXT}) fields[id] = item_text(dialog, id);
-        fields[IDC_FLOOD_REPEAT] = IsDlgButtonChecked(dialog, IDC_FLOOD_REPEAT) == BST_CHECKED ? L"1" : L"0";
-        fields[IDC_FLOOD_RAIN] = IsDlgButtonChecked(dialog, IDC_FLOOD_RAIN) == BST_CHECKED ? L"1" : L"0";
-    }
-    Mission n = s;
-    const std::string error = apply_fields(fields, n);
-    if (!error.empty()) {
-        MessageBoxW(dialog, ui_wide(error).c_str(), ui_wtext("MissionTitle", "Mission settings").c_str(), MB_OK | MB_ICONWARNING);
-        return TRUE;
-    }
-    s = n;
-    const bool own = IsDlgButtonChecked(dialog, IDC_WRITES) != BST_CHECKED;
-    if (own != g_own_script)
-        patch::log("mission: the editor %s the script from the next save", own ? "no longer writes" : "writes");
-    g_own_script = own;
-    g_open_arrivals = LOWORD(w) == IDC_ARRIVALS;   // the settings as OK keeps them, then the panel
-    g_open_plan = LOWORD(w) == IDC_PLAN;
-    EndDialog(dialog, 1);
-    return TRUE;
-}
-// The boxes as the dialog starts with them.
+// The settings as the window shows them and a test file starts from (the old dialog's boxes).
 Fields current_fields() {
     const Mission& s = g_mission;
     Fields f = {{IDC_TITLE, s.title},
@@ -4158,7 +3929,7 @@ Fields current_fields() {
             {IDC_WIN, s.win},
             {IDC_LOSE, s.lose},
             {IDC_BRIEF, brief_text(s.brief)}};
-    if (g_arrivals.on) {   // as the dialog has them
+    if (g_arrivals.on) {   // the Arrivals panel has them
         f.erase(IDC_WAVES);
         f.erase(IDC_TRAIN);
     }
@@ -4176,6 +3947,66 @@ Fields current_fields() {
 }
 
 }  // namespace
+
+// ---- Mission settings: the in-game window (editor_mission_panel.cpp) ----
+
+MissionValues mission_values() { return current_fields(); }
+
+std::wstring mission_value(int setting) {
+    const Fields f = current_fields();
+    const auto it = f.find(setting);
+    return it == f.end() ? std::wstring() : it->second;
+}
+
+// The values given over the ones now, read as the old dialog's OK read its boxes (apply_fields: the same
+// numbers, choices, lists and messages); taken only when nothing is wrong.
+std::string mission_change(const MissionValues& values, std::string* english) {
+    Fields f = current_fields();
+    for (const auto& v : values) f[v.first] = v.second;
+    Mission n = g_mission;
+    const std::string error = apply_fields(f, n);
+    if (english) {
+        const bool was = ui_english(true);
+        Mission e = g_mission;
+        *english = apply_fields(f, e);
+        ui_english(was);
+    }
+    if (!error.empty()) return error;
+    g_mission = n;
+    return "";
+}
+
+bool mission_titled_by_name() { return titled_by_name(); }
+
+void mission_set_own_script(bool own) {
+    if (own != g_own_script) patch::log("mission: the editor %s the script from the next save", own ? "no longer writes" : "writes");
+    g_own_script = own;
+}
+
+std::wstring mission_script_note(bool own) { return script_note(own); }
+std::string mission_type_name(const std::string& token) { return type_name(token); }
+std::string mission_type_token(int type) { return type_token_of(type); }
+int mission_type_number(const std::string& token) { return type_number_of(token); }
+std::wstring mission_start_text(const std::vector<EnemyTrain>& trains) { return train_lines(trains); }
+Flood mission_flood_shown() { return flood_shown(g_mission); }
+
+// A step of the editor's history keeps the settings before and after it: the whole Mission (its factories' AI
+// knobs too) and whether the editor writes the script.
+namespace {
+struct SettingsState {
+    Mission mission;
+    bool own_script;
+};
+}  // namespace
+
+std::shared_ptr<const void> mission_settings_state() { return std::make_shared<SettingsState>(SettingsState{g_mission, g_own_script}); }
+
+void mission_settings_restore(const std::shared_ptr<const void>& state) {
+    if (!state) return;
+    const SettingsState& s = *static_cast<const SettingsState*>(state.get());
+    g_mission = s.mission;
+    g_own_script = s.own_script;
+}
 
 // The script's start trains (editor_edit.cpp's CONVERT makes trains of the map of them; the history
 // keeps them), and the cars of a train type as this map's script has them (its own this_trainNN,
@@ -4427,135 +4258,6 @@ bool Arrival::operator==(const Arrival& o) const {
            every == o.every && times == o.times && cond == o.cond && cond_n == o.cond_n && earlier == o.earlier &&
            task == o.task && tx == o.tx && ty == o.ty && tz == o.tz && tx2 == o.tx2 && ty2 == o.ty2 && raid == o.raid &&
            message == o.message;
-}
-
-bool mission_dialog(HWND owner, bool* open_arrivals, bool* open_plan) {
-    using namespace dialog;
-    // the trains' rows on the left as they were; the map's name on top of them, the money, the time
-    // and the weather in a column on the right, each with its label in full words
-    DialogTemplate t(ui_wtext("MissionTitle", "Mission settings").c_str(), 620, 412);
-    const DWORD label = SS_LEFT;
-    // a custom map's title and header are its name (Rename changes them): shown, not edited
-    const DWORD named = titled_by_name() ? ES_READONLY : 0;
-    t.item(STATIC, ui_wtext("MissionMapTitle", "Title on the custom maps page:").c_str(), -1, label, 8, 8, 150, 8);
-    t.item(EDIT, L"", IDC_TITLE, LINE | named, 160, 6, 252, 12);
-    t.item(STATIC, ui_wtext("MissionHeader", "Briefing header:").c_str(), -1, label, 8, 26, 150, 8);
-    t.item(EDIT, L"", IDC_HEADER, LINE | named, 160, 24, 252, 12);
-    const short cx = 424, cw = 188;   // the column on the right
-    t.item(STATIC, ui_wtext("MissionMoney", "Money at the start:").c_str(), -1, label, cx, 8, 100, 8);
-    t.item(EDIT, L"", IDC_MONEY, LINE | ES_NUMBER, cx + 104, 6, cw - 104, 12);
-    t.item(STATIC, ui_wtext("MissionStartAt", "Time of day at the start:").c_str(), -1, label, cx, 26, 100, 8);
-    t.item(COMBOBOX, L"", IDC_TIME, CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL, cx + 104, 24, cw - 104, 80);
-    t.item(STATIC, ui_wtext("MissionDayNote", "Then it goes on: day, evening, night, morning, 5 minutes each.").c_str(), -1,
-           label, cx, 40, cw, 16);
-    t.item(STATIC, ui_wtext("MissionWeather", "Weather:").c_str(), -1, label, cx, 64, 100, 8);
-    t.item(COMBOBOX, L"", IDC_WEATHER, CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL, cx + 104, 62, cw - 104, 90);
-    t.item(STATIC, ui_wtext("MissionRain", "How often:").c_str(), -1, label, cx, 82, 100, 8);
-    t.item(COMBOBOX, L"", IDC_RAIN, CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL, cx + 104, 80, cw - 104, 60);
-    t.item(STATIC, ui_wtext("MissionWeatherNote", "Now and then: it comes and goes, about half a minute each. Clouds "
-                                                  "and storm clouds pass over the map.").c_str(),
-           -1, label, cx, 96, cw, 24);
-    t.item(BUTTON, ui_wtext("MissionLightning", "Lightning").c_str(), IDC_NUKE, BS_AUTOCHECKBOX | WS_TABSTOP, cx, 124, cw, 12);
-    t.item(STATIC, ui_wtext("MissionLightningNote", "Flashes in a clear sky; with rain, only while it rains; none with "
-                                                    "snow, clouds or meteorites.").c_str(),
-           -1, label, cx, 138, cw, 24);
-    t.item(STATIC, ui_wtext("MissionAttackers", "Enemy attackers at once:").c_str(), -1, label, cx, 170, 150, 8);
-    t.item(EDIT, L"", IDC_LIMIT, LINE | ES_NUMBER, cx + 156, 168, cw - 156, 12);
-    // the level's music: a list it plays in turn (none: silence), a file of music\ to add, the buttons
-    t.item(STATIC, ui_wtext("MissionMusic", "Music, played in turn:").c_str(), -1, label, cx, 188, cw, 8);
-    t.item(LISTBOX, L"", IDC_MUSIC, LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | WS_VSCROLL | WS_BORDER | WS_TABSTOP, cx, 198, 96, 58);
-    t.item(COMBOBOX, L"", IDC_MUSIC_FILE, CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL, cx + 100, 198, cw - 100, 120);
-    t.item(BUTTON, ui_wtext("MissionMusicAdd", "Add").c_str(), IDC_MUSIC_ADD, BS_PUSHBUTTON | WS_TABSTOP, cx + 100, 214, 42, 12);
-    t.item(BUTTON, ui_wtext("MissionMusicRemove", "Remove").c_str(), IDC_MUSIC_REMOVE, BS_PUSHBUTTON | WS_TABSTOP, cx + 146, 214, 42, 12);
-    t.item(BUTTON, ui_wtext("MissionMusicUp", "Up").c_str(), IDC_MUSIC_UP, BS_PUSHBUTTON | WS_TABSTOP, cx + 100, 230, 42, 12);
-    t.item(BUTTON, ui_wtext("MissionMusicDown", "Down").c_str(), IDC_MUSIC_DOWN, BS_PUSHBUTTON | WS_TABSTOP, cx + 146, 230, 42, 12);
-    t.item(STATIC, ui_wtext("MissionMusicNote", "From the first, again and again; one file plays on, an empty list "
-                                                "means no music. mus00 is the victory's.").c_str(),
-           -1, label, cx, 260, cw, 24);
-    t.item(STATIC, ui_wtext("MissionFlies", "Fliers over the map:").c_str(), -1, label, cx, 290, 76, 8);
-    t.item(COMBOBOX, L"", IDC_FLIES, CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL, cx + 78, 288, 76, 70);
-    t.item(EDIT, L"", IDC_FLY_COUNT, LINE | ES_NUMBER, cx + 158, 288, cw - 158, 12);
-    // the player's side: the colours of army 0 and the army whose colour it takes (armyside.lgc); the player is
-    // army 0 either way
-    t.item(STATIC, ui_wtext("MissionSide", "Player's side:").c_str(), -1, label, cx, 308, 76, 8);
-    t.item(COMBOBOX, L"", IDC_SIDE, CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL, cx + 78, 306, cw - 78, 60);
-    if (g_arrivals.on) {   // the trains that arrive: the Arrivals panel
-        t.item(STATIC,
-               ui_wide(ui_printf(ui_format("MissionArrivals", "Train arrivals: %u - set in the Arrivals panel (the row above the bar)"),
-                                 static_cast<unsigned>(g_arrivals.list.size())))
-                   .c_str(),
-               -1, label, 8, 44, 300, 8);
-        t.item(BUTTON, ui_wtext("MissionOpenArrivals", "Arrivals...").c_str(), IDC_ARRIVALS, BS_PUSHBUTTON | WS_TABSTOP, 332, 42, 80, 12);
-    } else {
-        t.item(STATIC, ui_wtext("MissionWaves", "Player's reinforcement waves:").c_str(), -1, label, 8, 44, 102, 8);
-        t.item(EDIT, L"", IDC_WAVES, LINE | ES_NUMBER, 112, 42, 24, 12);
-        t.item(STATIC, ui_wtext("MissionTrain", "its train (VIDs, e.g. 5,20):").c_str(), -1, label, 146, 44, 92, 8);
-        t.item(EDIT, L"", IDC_TRAIN, LINE, 238, 42, 174, 12);
-    }
-    t.item(STATIC,
-           ui_wtext("MissionStartTrains", "Enemy trains at the start, one a line: type x y (fights from there), or type "
-                                          "x1 y1 x2 y2 (patrols between two rail points; screen coordinates - the Push "
-                                          "line tool shows the point under the cursor):").c_str(),
-           -1, label, 8, 60, 404, 16);
-    t.item(EDIT, L"", IDC_START, MULTILINE, 8, 78, 404, 34);
-    // the enemy factory's plan: its panel's (the right button on an enemy factory)
-    int enemy = 0;
-    for (const FactoryTrain& q : g_mission.factories.queue) enemy += !q.factory && !(q.fx || q.fy);
-    t.item(STATIC,
-           ui_wide(ui_printf(ui_format("MissionPlan", "Enemy factory's plan: %d trains - set in an enemy factory's panel "
-                                                      "(its right button), with the AI's settings"),
-                             enemy))
-               .c_str(),
-           -1, label, 8, 118, 324, 16);
-    t.item(BUTTON, ui_wtext("MissionOpenPlan", "Plan...").c_str(), IDC_PLAN, BS_PUSHBUTTON | WS_TABSTOP, 332, 120, 80, 12);
-    t.item(STATIC,
-           ui_wtext("MissionTypes", "Types: light_, medium_, hard_, very_hard_, diff_ or defence_ with gun, mortair, "
-                                    "rocket, air, fire or desant (e.g. light_gun).").c_str(),
-           -1, label, 8, 158, 404, 8);
-    t.item(STATIC, ui_wtext("MissionObjectives", "Objectives:").c_str(), -1, label, 8, 172, 200, 8);
-    t.item(EDIT, L"", IDC_OBJECTIVES, MULTILINE, 8, 182, 200, 30);
-    t.item(STATIC, ui_wtext("MissionWin", "Win:").c_str(), -1, label, 8, 216, 200, 8);
-    t.item(EDIT, L"", IDC_WIN, MULTILINE, 8, 226, 200, 24);
-    t.item(STATIC, ui_wtext("MissionLose", "Lose:").c_str(), -1, label, 8, 254, 200, 8);
-    t.item(EDIT, L"", IDC_LOSE, MULTILINE, 8, 264, 200, 24);
-    t.item(STATIC, ui_wtext("MissionBrief", "Briefing (a line --- starts the next page):").c_str(), -1, label, 214, 172, 198, 8);
-    t.item(EDIT, L"", IDC_BRIEF, MULTILINE, 214, 182, 198, 106);
-    t.item(STATIC, script_note(g_own_script).c_str(), IDC_SCRIPT_NOTE, label, 8, 290, 404, 16);
-    // the author's own script: unticked, a save writes nothing into it (the line OWN_MARK keeps the choice)
-    t.item(BUTTON, ui_wtext("MissionWritesScript", "The editor writes the map's script (its marked blocks)").c_str(), IDC_WRITES,
-           BS_AUTOCHECKBOX | WS_TABSTOP, 8, 312, 404, 12);
-    // the rising water (mission 15's flood): on, the kind, the levels, when and how long, again and again, rain, the
-    // warning - a row under the texts, across
-    t.item(BUTTON, ui_wtext("MissionFlood", "Rising water, as in mission 15").c_str(), IDC_FLOOD, BS_AUTOCHECKBOX | WS_TABSTOP, 8, 332, 150, 12);
-    t.item(STATIC, ui_wtext("MissionFloodKind", "Liquid:").c_str(), -1, label, 162, 334, 40, 8);
-    t.item(COMBOBOX, L"", IDC_FLOOD_KIND, CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL, 204, 332, 92, 80);
-    t.item(STATIC, ui_wtext("MissionFloodFrom", "Level from:").c_str(), -1, label, 304, 334, 50, 8);
-    t.item(EDIT, L"", IDC_FLOOD_FROM, LINE | ES_NUMBER, 356, 332, 24, 12);
-    t.item(STATIC, ui_wtext("MissionFloodTo", "to:").c_str(), -1, label, 384, 334, 16, 8);
-    t.item(EDIT, L"", IDC_FLOOD_TO, LINE | ES_NUMBER, 402, 332, 24, 12);
-    t.item(STATIC, ui_wtext("MissionFloodStart", "Rises after (s):").c_str(), -1, label, 8, 352, 70, 8);
-    t.item(EDIT, L"", IDC_FLOOD_START, LINE | ES_NUMBER, 80, 350, 30, 12);
-    t.item(STATIC, ui_wtext("MissionFloodTime", "for (s):").c_str(), -1, label, 116, 352, 40, 8);
-    t.item(EDIT, L"", IDC_FLOOD_TIME, LINE | ES_NUMBER, 158, 350, 30, 12);
-    t.item(BUTTON, ui_wtext("MissionFloodRepeat", "Then falls and comes again").c_str(), IDC_FLOOD_REPEAT, BS_AUTOCHECKBOX | WS_TABSTOP,
-           196, 350, 130, 12);
-    t.item(BUTTON, ui_wtext("MissionFloodRain", "Rain with it").c_str(), IDC_FLOOD_RAIN, BS_AUTOCHECKBOX | WS_TABSTOP, 330, 350, 96, 12);
-    t.item(STATIC, ui_wtext("MissionFloodText", "Warning, 10 s before:").c_str(), -1, label, 8, 370, 110, 8);
-    t.item(EDIT, L"", IDC_FLOOD_TEXT, LINE, 120, 368, 306, 12);
-    // the preview's key on a line of its own, in bold (mission_proc): at the end of the note nobody found it
-    t.item(STATIC, ui_wtext("MissionFloodKey", "The preview of what the water floods: the F key in the editor (on / off)").c_str(),
-           IDC_FLOOD_KEY, label, 8, 384, 418, 8);
-    t.item(STATIC, ui_wtext("MissionFloodNote", "Units under the water drown, the enemy's trains run to track it does not reach. OK lays "
-                                                "the liquid's sheet over the whole map at the start level.").c_str(),
-           -1, label, 8, 394, 418, 16);
-    t.item(BUTTON, ui_wtext("ButtonOk", "OK").c_str(), IDOK, BS_DEFPUSHBUTTON | WS_TABSTOP, 504, 392, 50, 14);
-    t.item(BUTTON, ui_wtext("ButtonCancel", "Cancel").c_str(), IDCANCEL, BS_PUSHBUTTON | WS_TABSTOP, 562, 392, 50, 14);
-    g_open_arrivals = g_open_plan = false;
-    const INT_PTR result = DialogBoxIndirectParamW(GetModuleHandleW(nullptr), t.get(), owner, mission_proc, 0);
-    if (result == 1) patch::log("mission: settings changed");
-    if (open_arrivals) *open_arrivals = result == 1 && g_open_arrivals;
-    if (open_plan) *open_plan = result == 1 && g_open_plan;
-    return result == 1;
 }
 
 // The author's own script saved with `map`: written only when it is not there byte for byte as the

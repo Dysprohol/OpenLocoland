@@ -2,6 +2,8 @@
 // in the editor's blocks of the map's script.
 #pragma once
 #include <windows.h>
+#include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -89,10 +91,6 @@ bool mission_managed();
 bool mission_own_script();
 // After a level is loaded in editor mode: reads the mission of the map's script.
 void mission_load(const std::string& map);
-// File > Mission settings...: true when the settings were changed; `open_arrivals` true when it
-// ended with its Arrivals... button (a map whose arrivals the editor runs), `open_plan` with its
-// Plan... button (the enemy factory's panel).
-bool mission_dialog(HWND owner, bool* open_arrivals = nullptr, bool* open_plan = nullptr);
 // After the map was saved as `map`: its script (a new map gets one), the texts and its entry
 // on the custom maps page. `from`: the map the editor stood on (the author's own script is copied
 // from its script as it is).
@@ -325,3 +323,41 @@ void mission_ai_use(int& patrols, int& posts, int& start_trains, int& queue_trai
 // The level's music the editor can choose (Mission settings, the editor's player): the files of the
 // game's music\ folder but the menu's (musicmenu.ogg), by name - mus00.ogg ... mus11.ogg.
 std::vector<std::string> mission_music_files();
+
+// ---- Mission settings: the in-game window (editor_mission_panel.cpp) ----
+//
+// The settings as text values by these ids - the form the old dialog's boxes and the test file (M) have them in
+// (editor_mission.cpp current_fields / apply_fields): a number, a choice's number, a line or a text with CRLF
+// line ends; MS_START the start trains a line each ("light_gun x y" / "light_gun x1 y1 x2 y2"), MS_MUSIC the
+// files separated by commas, MS_BRIEF the briefing's pages between "---" lines, MS_TRAIN the VIDs separated by
+// commas. MS_WAVES and MS_TRAIN are there only on a map that does not run arrivals.
+enum MissionSetting : int {
+    MS_TITLE = 100, MS_HEADER, MS_MONEY, MS_TIME, MS_RAIN, MS_NUKE, MS_LIMIT, MS_WAVES, MS_TRAIN, MS_START,
+    MS_QUEUE, MS_OBJECTIVES, MS_WIN, MS_LOSE, MS_BRIEF, MS_WEATHER = 116, MS_MUSIC = 118, MS_FLIES = 124, MS_FLY_COUNT,
+    MS_SIDE = 128, MS_FLOOD, MS_FLOOD_KIND, MS_FLOOD_FROM, MS_FLOOD_TO, MS_FLOOD_START, MS_FLOOD_TIME, MS_FLOOD_REPEAT,
+    MS_FLOOD_RAIN, MS_FLOOD_TEXT
+};
+using MissionValues = std::map<int, std::wstring>;
+// Every setting's value now.
+MissionValues mission_values();
+std::wstring mission_value(int setting);
+// Sets the values given, the others staying, by the same rules as the old dialog's OK and the test file: ""
+// when they were taken, else the message why not (in the pack's language; `english` gets it in English for
+// the log) and nothing changes.
+std::string mission_change(const MissionValues& values, std::string* english = nullptr);
+// The custom map's title and header are its name (Rename changes them): shown, not typed.
+bool mission_titled_by_name();
+// The author's own script ("The editor writes the map's script" off) and the note on what a save does.
+void mission_set_own_script(bool own);
+std::wstring mission_script_note(bool own);
+// A start train's type as the test file and the window name it (ATT_LIGHT_GUN -> light_gun) and the ATT_
+// name of a template's type; the start trains as MS_START's text.
+std::string mission_type_name(const std::string& token);
+std::string mission_type_token(int type);
+int mission_type_number(const std::string& token);
+std::wstring mission_start_text(const std::vector<EnemyTrain>& trains);
+// The settings as they are now, for the editor's history (one step: before and after), and set back.
+std::shared_ptr<const void> mission_settings_state();
+void mission_settings_restore(const std::shared_ptr<const void>& state);
+// The rising water as the window starts with it: the mission's, or - not on yet - over the map's own sheet.
+Flood mission_flood_shown();

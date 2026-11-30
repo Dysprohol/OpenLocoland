@@ -832,7 +832,17 @@ EDYTORA albo TAK) i koniec poziomu (wygrana albo przegrana).
 
 ### 10. Ustawienia misji i teksty
 
-Menu → **USTAWIENIA MISJI** (albo zębatka na listwie):
+Menu → **USTAWIENIA MISJI** (albo zębatka na listwie) otwiera okno w ramie samej gry. Jego strony - MISJA,
+ODPRAWA, GRACZ, WROG, SWIAT, WODA, MUZYKA i SKRYPT - są wypisane po lewej; kliknięcie (albo strzałki w górę /
+w dół) pokazuje stronę. Wybór się klika, ustawiony jest podświetlony i podkreślony; liczba ma `[-]` i `[+]`
+(z Shift większy krok; przytrzymane liczą dalej); linię - tytuł, nagłówek, ostrzeżenie przed wodą - klika się
+i pisze, Enter ją zatwierdza. Nie ma OK: każda zmiana to jeden krok do cofnięcia (`Ctrl+Z` albo okrągły
+przycisk cofania po lewej stronie okna), a **WROC DO MAPY** zamyka okno. Wartość, której nie da się użyć,
+zostaje odrzucona, a okno mówi dlaczego nad tytułem strony. Żeby znaleźć ustawienie, wpisz jego słowo (po
+polsku albo po angielsku, z polskimi literami albo bez): okno wypisuje ustawienia, które je mają, z ich
+stronami, a Enter albo kliknięcie przechodzi na stronę z tym ustawieniem podświetlonym; Esc czyści
+szukanie. Ustawienia:
+
 
 - **Tytuł** na stronie własnych map i **nagłówek odprawy** - zawsze nazwa mapy wielkimi literami,
   widoczne tutaj, ale nie zmienia się ich tutaj: żeby je zmienić, daj mapie inną nazwę (**ZMIEN NAZWE /
@@ -855,18 +865,18 @@ Menu → **USTAWIENIA MISJI** (albo zębatka na listwie):
   jaskrawożółte, żeby ciemniejsze żółte pola kolejki fabryki się od nich odróżniały; po czarnej pasek i lista są ciemnofioletowe,
   a zaznaczony pociąg świeci szaro, żeby było je widać. Kropki ścieżki zostają w swoich kolorach,
   bo to rozkazy (jazda zielone, atak czerwone);
-- **muzyka, grana po kolei** - lista plików z folderu `music` gry: wybierz plik z listy rozwijanej i
-  **dodaj** go (za plikiem wybranym na liście albo na końcu), **usuń**, **w górę** i **w dół** zmieniają
-  listę; poziom gra je od pierwszego, w kółko, jeden plik gra bez końca, a pusta lista to brak muzyki
+- **muzyka, grana po kolei** - lista plików z folderu `music` gry: wiersz każdego pliku ma `[^]` i `[V]`
+  do przesuwania i `[X]` do usunięcia; **+ DODAJ...** wypisuje pliki folderu, a kliknięcie dodaje plik za
+  wybranym na liście (kliknięcie pliku na liście go wybiera) albo na końcu; poziom gra je od pierwszego, w kółko, jeden plik gra bez końca, a pusta lista to brak muzyki
   (`mus00` to muzyka zwycięstwa);
 - **atakujących naraz** - ile pociągów wroga atakuje jednocześnie;
 - **przyjazdy pociągów** - ich liczba i przycisk do ich panelu (krok 5); mapa ze starszej wersji ma tu
   **fale posiłków gracza** i **ich pociąg** (numery, np. `5,20`), dopóki nie zostanie przestawiona;
-- **pociągi wroga na początku**, jeden w linii: `typ x y` (walczy stamtąd) albo `typ x1 y1 x2 y2`
-  (patroluje między dwoma punktami toru). Typy to `light_`, `medium_`, `hard_`, `very_hard_`, `diff_`
-  albo `defence_` z `gun`, `mortair`, `rocket`, `air`, `fire` albo `desant`, np. `light_gun`. Punkty są
-  punktami ekranu: narzędzie **Linia jednokierunkowa** pokazuje w wierszu stanu punkt toru pod
-  kursorem;
+- **pociągi na początku** - pociągi wroga, które są na mapie od startu misji: **+ NOWY**, potem
+  kliknięcie na torze stawia tam jeden (lekki pociąg z działami autorów; **SZABLON...** daje mu inny z ich
+  pociągów), **WALCZY** (walczy ze swojego punktu) albo **PATROLUJE** (potem kliknięcie na torze na drugi
+  koniec patrolu), **WSKAZ** wskazuje jego punkt od nowa, a **X** go usuwa. Na czas wskazywania punktu okno
+  się usuwa; prawy przycisk albo Esc przywracają je bez punktu;
 - **plan fabryki wroga**: ile ma pociągów; **Plan...** otwiera panel fabryki wroga, gdzie się je
   ustawia;
 - **Przypływ wody, jak w misji 15** - woda mapy (albo bagno, albo lawa) rośnie od podanego **poziomu** do
@@ -874,20 +884,21 @@ Menu → **USTAWIENIA MISJI** (albo zębatka na listwie):
   wraca**, opada równie wolno i wraca, jak w misji 15; **Z deszczem** sprowadza deszcz misji od 10 s przed
   przypływem do szczytu, a tekst **ostrzeżenia** przychodzi jako wiadomość 10 s wcześniej. Jednostki i
   pociągi pod wodą toną jak w misji, a pociągi wroga uciekają przed nią na tor, do którego nie dochodzi,
-  i nie wjeżdżają na tory pod wodą (twoje mogą). OK
+  i nie wjeżdżają na tory pod wodą (twoje mogą). Zamknięcie okna
   kładzie taflę cieczy na całej mapie na poziomie początkowym, żeby mogła rosnąć wszędzie. W edytorze **F**
   pokazuje, co zaleje poziom końcowy: na niebiesko teren, czerwone znaki na szynach i jednostkach pod wodą,
   zielony tam, dokąd pojadą pociągi wroga;
 - **zadania**, teksty **zwycięstwa** i **porażki** oraz **odprawa** (linia `---` zaczyna następną
-  stronę). Przy zapisie mapy są zapisywane wielkimi literami, po 44 znaki w linii;
-- **Edytor zapisuje skrypt mapy** - zaznaczone na start. Edytor trzyma swoje ustawienia w oznaczonych
+  stronę): okno pokazuje ich pierwsze linie, a **EDYTUJ...** otwiera okienko nad grą do pisania - OK
+  zostawia tekst, Anuluj go nie zmienia. Przy zapisie mapy są zapisywane wielkimi literami, po 44 znaki w linii;
+- **Edytor zapisuje skrypt** (SKRYPT) - TAK na start. Edytor trzyma swoje ustawienia w oznaczonych
   blokach skryptu mapy (`<nazwa>.lgc`): w liniach od `// <editor>`, `// <editor main>`,
   `// <editor arrivals>` i `// <editor tact>` do ich linii `// </editor ...>`. Zapisuje tylko te bloki;
   to, co napiszesz poza nimi, zostaje. Skrypt bez bloków zostaje nietknięty, ale zapisany pod nową
-  nazwą dostaje je. Jeśli cały skrypt piszesz sam, odznacz to pole: przy następnym zapisie skrypt
+  nazwą dostaje je. Jeśli cały skrypt piszesz sam, wybierz **NIE**: przy następnym zapisie skrypt
   dostaje linię `// <editor off>` (możesz ją też wpisać sam) i od tej pory żaden zapis, zapis pod nową
   nazwą ani test bez zapisu nic w nim nie zmienia - ani w tekstach; ustawienia w tym oknie są tylko
-  pokazane, a wiersz stanu mówi to wprost. Zaznacz je znowu, a edytor zapisuje swoje bloki jak
+  pokazane, a wiersz stanu mówi to wprost. Znowu **TAK**, a edytor zapisuje swoje bloki jak
   wcześniej.
 
 Misja jest **wygrana**, gdy wróg miał jednostki i nie zostało mu żadnej (pociągi, fabryka, działa

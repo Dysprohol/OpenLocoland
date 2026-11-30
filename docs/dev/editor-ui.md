@@ -217,10 +217,11 @@ A"). The device has seven round black sockets down its left side, where the game
 its buttons (VID 471 at `BTN_X` 288, `BTN_Y` 223, `BTN_DY` 47 of its 1024 x 768 screen with the device in its
 middle: 224 px left of the device's middle, from 161 px above it, 47 px apart). In every editor window drawn in the
 device - Help, Menu, All objects, Vehicles, Train arrivals, a factory's panel - they hold the same seven, from the
-top: **Mission settings** (the dialog, as the Menu panel's row: the window closes and the command is posted),
+top: **Mission settings** (its window, as the Menu panel's row: the window closes and the command is posted; in the
+Mission settings window itself it is lit as the open page and does nothing),
 **Undo** (`ID_UNDO` posted, the window stays: the Arrivals and factory panels show the step undone; off while the
 history has nothing to undo, `edit_can_undo`), **Options** (always off, below), **Help** (the Help panel on the
-window's page - All objects and Vehicles page 8, Train arrivals 13, a factory 14, Menu 10 - as the bar's ? opens
+window's page - All objects and Vehicles page 8, Train arrivals 13, a factory 14, Menu 10, Mission settings 9 - as the bar's ? opens
 it; in the help itself it is lit as the pause menu lights the page that is open, and a click goes to the contents),
 **the army** (below), **Back to the menu** (`ID_BACK`, as the Menu panel's BACK TO THE MENU: the editor's own
 question whether to save the changes comes first - and with nothing to save a plain "Back to the menu?" Yes / No in
@@ -334,8 +335,8 @@ custom maps page), Undo, Run the level and Ctrl+R back (the log: "the level runs
 Not there yet: moving train cars, placing new cars (only the reinforcement point), ramps (rail frame
 groups 1 and 2), painting the ground's picture itself, crossings of new track with old
 (`RailMap_FindCrossings` runs when a level loads, so a crossing laid in the editor counts after
-the map is loaded again), more object types in the bar, picking patrol points with the mouse (the
-dialog takes their coordinates).
+the map is loaded again), more object types in the bar (the start trains' points are picked on the map in Mission settings' window since
+v0.2.14).
 
 **No window menu.** The editor leaves the exe's menu (AppMenu) out of the window class
 (`RegisterClassA_editor` in `editor.cpp`), so its window has no menu bar: the Menu panel of the bar has every
