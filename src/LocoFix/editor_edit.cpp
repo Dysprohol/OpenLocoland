@@ -83,6 +83,7 @@ void zoom_editor_reset();
 void zoom_editor_settle();                      // a glide under way to its step at once
 double zoom_relative();
 void army_gamma_from_script(uint32_t v, uint32_t& darken, uint32_t& brighten);   // army_colours.cpp
+int draw_vid_army(int army);   // army_colours.cpp: the army whose colours Graphics_DrawVid draws in
 const char* object_name(int nvid);  // editor_panel.cpp: the palette's names of the objects
 bool palette_state(int nvid, int& behave, std::vector<short>& items);   // editor_panel.cpp
 int palette_icon(int nvid);                                             // editor_panel.cpp
@@ -5985,8 +5986,9 @@ void lay_pipe_line() {
 }
 
 void draw_vid(uint8_t* v, int frame, float x, float y, float z);   // below
+void draw_vid_in(uint8_t* v, int frame, float x, float y, float z, int army);   // below
 
-// The preview of the line being dragged: its pieces as they will lie.
+// The preview of the line being dragged: its pieces as they will lie (in army 0, as lay_pipe_line makes them).
 void draw_pipe_line() {
     uint8_t* v = vid_by_number(VID_PIPE);
     if (!v) return;
@@ -5994,7 +5996,7 @@ void draw_pipe_line() {
     const float cam_x = at<float>(w, W_CAMERA_X), cam_y = at<float>(w, W_CAMERA_Y);
     const float lift = vid_liftable(v) ? static_cast<float>(g_place_lift) : 0.0f;
     for (const PipePiece& p : pipe_pieces(g_pipe.ax, g_pipe.ay, g_pipe.bx, g_pipe.by))
-        draw_vid(v, p.frame, p.x - cam_x, p.y - cam_y, ground_z(v, p.x, p.y) + lift);
+        draw_vid_in(v, p.frame, p.x - cam_x, p.y - cam_y, ground_z(v, p.x, p.y) + lift, 0);
 }
 
 void end_decal_stroke() {
@@ -9720,6 +9722,40 @@ void draw_vid(uint8_t* v, int frame, float x, float y, float z) {
     }
 }
 
+// The same in the colours of army `army` (0-3): Graphics_DrawVid's stand-in object carries that army while the engine
+// draws it, so the picture takes the palette an object of that army has on this map (army_colours.cpp, engine.md
+// "Shared pictures and the armies' colours"). draw_vid alone draws the VID's default army's colours.
+void draw_vid_in(uint8_t* v, int frame, float x, float y, float z, int army) {
+    const int before = draw_vid_army(army);
+    draw_vid(v, frame, x, y, z);
+    draw_vid_army(before);
+}
+
+int frame_for(uint8_t* v, int direction);   // below
+
+// An object's picture turned to `direction` with what the engine links to it, each in army `army`: Object_CreateLinked
+// (0x44aaf0) makes the VID's link (Vid+0x5c, unless it has VID_NOT_CREATE_AS_CHILD, +0x418) at the link offset
+// (+0x4c, +0x50, +0x54) turned by the direction's tables, facing the same way and in its parent's army, and that one its
+// own link the same way - a building's flag (175: the fort's, the mining plant's; the factory's and the repair point's
+// on the light they link). Graphics_DrawVid draws only the picture of its stand-in, so a preview drew those buildings
+// with a bare flagpole. Coordinates as draw_vid's (the view's, z the depth).
+constexpr size_t V_LINK_OFFSET = 0x4c, V_LINK = 0x5c, V_NOT_CREATE_AS_CHILD = 0x418;
+constexpr uintptr_t TURN_SIN = 0x47c894, TURN_COS = 0x47cc94, TURN_Y_OF_X = 0x47d094, TURN_Y_OF_Y = 0x47d494;   // 256 floats each
+void draw_linked_in(uint8_t* v, int direction, float x, float y, float z, int army) {
+    for (int depth = 0; v && depth < 4; ++depth) {
+        draw_vid_in(v, frame_for(v, direction), x, y, z, army);
+        uint8_t* link = at<uint8_t*>(v, V_LINK);
+        if (!link || at<int>(link, V_NOT_CREATE_AS_CHILD)) break;
+        const int b = direction & 0xff;
+        const float ox = at<float>(v, V_LINK_OFFSET), oy = at<float>(v, V_LINK_OFFSET + 4);
+        const auto table = [b](uintptr_t t) { return reinterpret_cast<const float*>(t)[b]; };
+        x += table(TURN_COS) * ox + table(TURN_SIN) * oy;
+        y += table(TURN_Y_OF_X) * ox - table(TURN_Y_OF_Y) * oy;
+        z += at<float>(v, V_LINK_OFFSET + 8);
+        v = link;
+    }
+}
+
 // In front of the scene, as Unit_Draw draws the health bars (depth about 1900).
 constexpr float FRONT = 1900;
 void draw_front(uint8_t* v, int frame, float x, float y) { draw_vid(v, frame, x, y + FRONT, FRONT); }
@@ -10768,9 +10804,9 @@ void draw_ground_tool(bool heights) {
         if (!scatter) grid_snap(px, py);
         draw_grid_near(x, y);
         if (pipe_line_on()) draw_pipe_line();   // the pipeline's line being dragged: its pieces
-        else if (v && !shift_down())
-            draw_vid(v, frame_for(v, to_step(g_random_turn ? g_random_direction : g_place_direction, at<int>(v, V_ND_DIR))), px - cam_x, py - cam_y,
-                     ground_z(v, px, py) + (vid_liftable(v) ? g_place_lift : 0));
+        else if (v && !shift_down())   // in army 0, the decals' (Stroke.army)
+            draw_vid_in(v, frame_for(v, to_step(g_random_turn ? g_random_direction : g_place_direction, at<int>(v, V_ND_DIR))), px - cam_x, py - cam_y,
+                        ground_z(v, px, py) + (vid_liftable(v) ? g_place_lift : 0), 0);
         const char* name = object_name(decal_nvid());
         std::snprintf(text, sizeof text,
                       ui_format("StatusDecals", "Decals: %s, VID %d ([ ]), direction %d (R / E), radius %d (Ctrl+wheel, + -), spacing %d px (< >) - Shift takes away"),
@@ -13775,7 +13811,7 @@ void draw_mine_labels() {
             return on_bar(x, y) || on_options(x, y);
         };
         if ((at<uint32_t>(o, O_FLAGS) & 0x8000) && !covered(sx, sy) && !covered(sx, sy - 12) && !covered(sx, sy + 12))
-            draw_vid(vid_of(o), 0, sx, at<float>(o, O_Y) - cam_y, at<float>(o, O_Z));
+            draw_vid_in(vid_of(o), 0, sx, at<float>(o, O_Y) - cam_y, at<float>(o, O_Z), army_of(o));
         const bool marker = nvid_of(o) == VID_MINE_MARKER;
         const int army = marker ? 1 : army_of(o);
         const std::string label = ui_printf(marker ? ui_format("MapMineMarker", "MINE 1 IN 3: %s") : ui_format("MapMine", "MINE: %s"),
@@ -13939,8 +13975,9 @@ void draw_overlay() {
             uint8_t* v = vid_by_number(place_nvid());
             const CarPlan p = plan_car(g_mouse);
             g_place_status.clear();
-            if (p.ok) {
-                draw_vid(v, frame_for(v, p.direction), p.spot.x - cam_x, p.spot.y - cam_y, p.spot.z);
+            if (p.ok) {   // in the army it takes: the train's it couples to, else the one chosen (place_car)
+                draw_linked_in(v, p.direction, p.spot.x - cam_x, p.spot.y - cam_y, p.spot.z,
+                               p.couple_to ? army_of(p.couple_to) : place_army());
                 if (p.couple_to) {
                     circle(p.couple_to, 1);
                     g_place_status = ui_printf(ui_format("StatusCarCouples", "%s: coupled to the train of VID %d"), place_label(),
@@ -13979,7 +14016,8 @@ void draw_overlay() {
                     for (const PieceChoice& c : slot_vids(slot))
                         if (c.nvid == nvid) dz = c.dz;
                     const float fx = at<float>(pl.flag_host, O_X) + slot.dx, fy = at<float>(pl.flag_host, O_Y) + slot.dy;
-                    draw_vid(v, frame_for(v, slot.direction), fx - cam_x, fy - cam_y, at<float>(pl.flag_host, O_Z) + dz);
+                    draw_linked_in(v, slot.direction, fx - cam_x, fy - cam_y, at<float>(pl.flag_host, O_Z) + dz,
+                                   piece_army(slot, place_army()));   // as set_piece makes it
                     circle(pl.flag_host, 1);
                 } else if (pl.ok) {
                     float gx, gy;
@@ -13989,18 +14027,22 @@ void draw_overlay() {
                     const int made = pl.how == Placed::Pole ? VID_FLAGPOLE : nvid;
                     uint8_t* mv = vid_by_number(made);
                     const int md = pl.how == Placed::Pole ? 0 : direction;
-                    if (mv) draw_vid(mv, frame_for(mv, md), x - cam_x, y - cam_y, z);
+                    // each part in the army place() gives it: the object and its guns the one placed, the pieces theirs
+                    const int army = place_army();
+                    if (mv) draw_linked_in(mv, md, x - cam_x, y - cam_y, z, army);
                     const std::vector<Socket> sockets = sockets_of(made, md);
                     const std::vector<int> fit = default_fit(made);
                     for (size_t i = 0; i < sockets.size() && i < fit.size(); ++i)
                         if (uint8_t* gun = vid_by_number(fit[i]))
-                            draw_vid(gun, frame_for(gun, md), x + sockets[i].dx - cam_x, y + sockets[i].dy - cam_y, z + sockets[i].dz);
+                            draw_linked_in(gun, md, x + sockets[i].dx - cam_x, y + sockets[i].dy - cam_y, z + sockets[i].dz, army);
                     for (const Piece& piece : pieces_of_kind(made, md)) {
                         const int pn = pl.how == Placed::Pole ? nvid : piece.nvid;
                         float dz = piece.dz;
                         for (const PieceChoice& c : slot_vids(piece))
                             if (c.nvid == pn) dz = c.dz;
-                        if (uint8_t* pv = vid_by_number(pn)) draw_vid(pv, frame_for(pv, piece.direction), x + piece.dx - cam_x, y + piece.dy - cam_y, z + dz);
+                        if (uint8_t* pv = vid_by_number(pn))
+                            draw_linked_in(pv, piece.direction, x + piece.dx - cam_x, y + piece.dy - cam_y, z + dz,
+                                           piece_army(piece, army));
                     }
                 }
             }

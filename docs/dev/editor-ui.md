@@ -270,6 +270,16 @@ lamp beside it ("The bar's upper row and its markers"; the maintainer's choice o
 the icons of these entries in the army's colour, and he wanted the colour on the markers only). Checked in the rig
 (2026-11-30, the sandbox, English): a fort placed with OURS chosen ("placed VID 162 ... army 0", its flag green) and A
 stepping the army of the next one ("army 1 (enemy)").
+The preview at the cursor shows the colours of the army the object will be placed with (the maintainer's wish of
+2026-11-30; until then it was drawn in the colours of the VID's default army, whatever army was chosen): the object
+and its default guns in `place_army()` with what the engine links to each (`draw_linked_in`, as `Object_CreateLinked`
+makes it: the fort's, the mining plant's, the factory's and the repair point's flag - the preview showed a bare
+flagpole before, `Graphics_DrawVid` drawing only its stand-in's own picture - and a gun carriage's gun), its pieces (a fort's or the mining plant's parts, a flag and its flagpole)
+in the army `make_piece` gives them (`piece_army`: the faction's pieces the host's, the others army 0), a flag into a
+slot as `set_piece` makes it, a car in the army of the train it couples to or else the one chosen, the Decals tool's
+decals and the pipeline's pieces in army 0 (what they are placed with), and the mines' hidden pictures in their own
+army. Drawn by the engine's own palettes (engine.md "Shared pictures and the armies' colours": `draw_vid_in`), so on a
+map whose player took another side's colour the preview follows it as the placed objects do (OURS red on a red-side map).
 
 **The bar's upper row and its markers** (`editor_edit.cpp` "the bar's upper row"; the maintainer's choice of
 2026-11-30). The strip of entries 10-19 floated over the map with nothing round it; it now stands in the bar's own

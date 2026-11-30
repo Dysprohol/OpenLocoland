@@ -1,5 +1,6 @@
 // The armies' colours: shared pictures keep the colours they were given, and which side's colour each
-// army shows (for what the engine colours by army itself: the minimap's dots).
+// army shows (for what the engine colours by army itself: the minimap's dots), and a picture drawn by
+// Graphics_DrawVid in a chosen army's colours (the editor's Place previews: "a picture drawn in an army's colours").
 //
 // Where a side's colour comes from (DEVELOPERS.md "The armies' colours", editor-ground.md). The
 // mission script gives every unit's VID one colour shift per army (`SetVid(nvid, VID_GAMMA + army,
@@ -288,10 +289,69 @@ void install_highlights() {
     patch::write_call(OTHER_HIGHLIGHT, nullptr, 0, reinterpret_cast<void*>(&other_highlight_stub), sizeof other);
 }
 
+// ---- a picture drawn in an army's colours ----
+//
+// Graphics_DrawVid (0x411a00: the health bars, the loading frame, the editor's previews) draws a picture through a
+// stand-in object on its stack: Object_Construct with no parent gives it the army of the VID's weapon (its default
+// army), and the VID's DrawObject (SpriteVid_Draw for the software sprites) picks the palette of the object's army
+// (Object+0x28 bits 10-11) - so a preview showed the VID's default army's colours, whatever army it would be placed
+// with. The call of DrawObject (0x411bbf: mov ecx,edi / mov [esp+0x10c],ebx / call [edx+0xc], the stand-in pushed)
+// goes through draw_object: with an army asked for (draw_vid_army) the stand-in carries that army while it is drawn,
+// and its own afterwards (the constructor counted it in its VID's army, the destructor uncounts it by its flags).
+// The engine paints the palettes, so the picture shows what an object of that army shows on this map (a map whose
+// player took another side's colour too), and a VID with no per-army palettes looks the same in every army.
+constexpr uintptr_t DRAW_VID_DRAW_OBJECT = 0x411bbf;
+constexpr int O_FLAGS = 0x28;
+constexpr uint32_t ARMY_BITS = 0xc00;
+int g_draw_army = -1;   // -1: the VID's own (the engine's)
+
+using DrawObject_t = void(__fastcall*)(uint8_t* vid, void* edx, uint8_t* object);
+void __fastcall draw_object(uint8_t* vid, uint8_t* object) {
+    const auto draw = reinterpret_cast<DrawObject_t>(at<void**>(vid, 0)[3]);   // Vid vtable slot 3, DrawObject
+    if (g_draw_army < 0) {
+        draw(vid, nullptr, object);
+        return;
+    }
+    uint32_t& flags = at<uint32_t>(object, O_FLAGS);
+    const uint32_t own = flags & ARMY_BITS;
+    flags = (flags & ~ARMY_BITS) | (static_cast<uint32_t>(g_draw_army & 3) << 10);
+    draw(vid, nullptr, object);
+    flags = (flags & ~ARMY_BITS) | own;
+}
+// In place of `mov ecx,edi / mov [esp+0x10c],ebx / call [edx+0xc]`: the store kept, then this with the stand-in on
+// the stack (the VID in edi); it pops the stand-in as the thiscall did.
+__declspec(naked) void draw_object_stub() {
+    __asm {
+        mov ecx, edi
+        mov edx, [esp + 4]
+        call draw_object
+        ret 4
+    }
+}
+
+void install_draw_army() {
+    const uint8_t call[] = {0x8B, 0xCF, 0x89, 0x9C, 0x24, 0x0C, 0x01, 0x00, 0x00, 0xFF, 0x52, 0x0C};
+    if (!patch::check(DRAW_VID_DRAW_OBJECT, call, sizeof call)) {
+        patch::log("skipped the pictures in an army's colours: unexpected bytes");
+        return;
+    }
+    const uint8_t store[] = {0x89, 0x9C, 0x24, 0x0C, 0x01, 0x00, 0x00};   // mov [esp+0x10c],ebx (moved 2 bytes up)
+    patch::write_call(DRAW_VID_DRAW_OBJECT, store, sizeof store, reinterpret_cast<void*>(&draw_object_stub), sizeof call);
+}
+
 }  // namespace
+
+// The army (0-3) whose colours Graphics_DrawVid draws the next pictures in, -1 each VID's own default (the engine's);
+// returns the one set before.
+int draw_vid_army(int army) {
+    const int before = g_draw_army;
+    g_draw_army = army >= 0 ? (army & 3) : -1;
+    return before;
+}
 
 void install_army_colours() {
     install_highlights();
+    install_draw_army();
     // sub esp,8 / push ebx / push ebp / mov ebp,ecx
     const uint8_t start[] = {0x83, 0xEC, 0x08, 0x53, 0x55, 0x8B, 0xE9};
     g_set_gamma = reinterpret_cast<SetGamma_t>(

@@ -234,7 +234,8 @@ Co widać:
   rodzaj szyny i rampę dla Torów, tekstury albo podsypkę dla Malowania terenu, listę wagonów dla
   Pojazdów, obiekty tematu dla Wszystkich obiektów.
   Fabryka, Punkt naprawczy, Fortyfikacja i Kopalnia stawiają armię wybraną w rzędzie armii palety (A albo klik w
-  znacznik z flagą nad gałkami; JAK W MISJACH: każde swoją) - flaga pokazuje tę armię w kolorze, jaki ma na tej mapie.
+  znacznik z flagą nad gałkami; JAK W MISJACH: każde swoją) - flaga pokazuje tę armię w kolorze, jaki ma na tej mapie,
+  a podgląd przy kursorze pokazuje obiekt, jego działa i części w kolorach tej armii.
   Obok niej lampka pokazuje stronę gracza na mapie (klik: Ustawienia misji). W prawym dolnym rogu
   jest minimapa gry; klik w nią przesuwa tam widok.
 

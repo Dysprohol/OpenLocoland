@@ -477,7 +477,17 @@ from the sharer that was given that army's colours last. `SpriteVid_Draw` (0x450
 the palette of its army (Object+0x28 bits 10-11), or - when the object has a colour shift of its own
 (`Object_SetGamma` 0x448a20, ObjectExtra +0x18: the highlight of the player's flagman and of the object
 under the cursor, "The state bar" below) - the original palette with that shift and the light, without the
-army's colour.
+army's colour. A picture drawn with no object behind it - `Graphics_DrawVid` (0x411a00: the health bars, the
+loading frame, the editor's previews) - goes the same way: it builds a stand-in object on its stack
+(`Object_Construct` with no parent, which gives it the army of the VID's weapon, the VID's default army) and calls
+the VID's DrawObject (vtable slot 3, `SpriteVid_Draw` for the software sprites) on it, so the picture shows its
+default army's colours; the call takes no palette or army of its own. LocoFix (`army_colours.cpp`
+`draw_vid_army`) replaces that call (0x411bbf: `mov ecx,edi` / `mov [esp+0x10c],ebx` / `call [edx+0xc]`, the
+store kept, the call ours): with an army asked for, the stand-in carries it in its flags while it is drawn and its
+own again afterwards (the constructor counted it in its VID's army and the destructor uncounts it by its flags).
+The engine still picks and paints the palette, so the picture is what an object of that army shows on this map -
+on a map whose player took another side's colour too -, and a VID with no per-army palettes looks the same in every
+army. The editor's Place previews use it (editor-ui.md "The bar's tools and the army placed").
 
 ## Trains and rails
 
