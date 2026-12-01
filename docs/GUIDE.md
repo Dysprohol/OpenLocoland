@@ -1111,8 +1111,9 @@ guns). It is **lost** when the player has no units left and no factory.
 
 ### 11. Play it
 
-Menu → **PLAY THE SAVED MAP**. The game starts again with your saved map as a mission: the briefing in
-the Esc menu, the reinforcement arriving, the enemy attacking. When it ends, the game comes back to the
+Menu → **PLAY THE SAVED MAP**. The game starts again the way a player starts your map from the custom
+maps page: first its briefing (the title, its pages and the start button - check that your text fits), then
+the play as a mission: the briefing in the Esc menu, the reinforcement arriving, the enemy attacking. When it ends, the game comes back to the
 editor on your map. To go back at once, press Esc and click **BACK TO THE EDITOR** (on the briefing's
 page, and on the exit button's page, ABORT GAME, too). Unsaved changes are asked about first.
 

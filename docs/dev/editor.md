@@ -79,9 +79,9 @@ front of the game's:
 - File > Mission settings...: the mission's settings and texts in a window of eight pages (editor-mission.md),
 - Rename or delete (the Menu panel's RENAME OR DELETE, id 40018): the map's folder renamed, or moved
   to the Recycle Bin ("Map files" in the data section),
-- File > Play the map: the game starts again in normal mode on the current map (the one last
-  loaded or saved), to play what was edited, and comes back to the editor when the map is left
-  for the main menu; File > Back to the menu: the same to the main menu (both below),
+- File > Play the map: the game starts again in normal mode at the current map's briefing (the one
+  last loaded or saved), as a player starts it from the custom maps page, to play what was edited,
+  and comes back to the editor when the map is left for the main menu; File > Back to the menu: the same to the main menu (both below),
 - File > About (Alt+F10) and File > Exit (Alt+F4); with edits not saved, Load, Play, Back, Exit
   and closing the window ask whether to save them first,
 - Edit: Undo (Ctrl+Z), Redo (Ctrl+Y), Delete (Del), Turn right (R), Turn left (E), Next army
@@ -160,7 +160,18 @@ up). Play the map adds `--return-editor`: when the played map is left for the ma
 screen of a win or a loss, or "exit to the main menu" of the Esc menu - the next level loaded is
 `maps\menu.map`), the game starts again in editor mode on that map (`restart_level_loading`,
 from the `Level_Load` wrapper of `frame_limit.cpp`); the Esc menu's restart of the map does not
-count. In editor mode already, `StartEditorMode` just loads the map. Without LocoFix the extern
+count. Since 2026-12-01 (GitHub issue #23 point 6: "Play map should start with the briefing menu before actually
+playing the map - this allows to check anything written in the briefing fits correctly") Play the map starts the
+game on `maps\menu.map` with `--return-editor --briefing <map>` (`restart.cpp`): the menu asks LocoFix
+`EditorBriefing()` (extern 210, `menu.lgc.patch`) at its start - once, so a later visit of the menu does not open it
+again - and with a player chosen it opens that map's briefing as the custom maps page does (`active_map`,
+`brief_list`, `CustomMapTitle(folder)`, extern 211, `SetMenuBriefState(-1)`): the title, the briefing's pages and
+the start button, whose Load plays the map; its back arrow leads to the custom maps page as there. The way back to
+the editor is then the menu loading after a map was played (the menu loaded first does not count); with no player
+yet the menu asks for one first, as at any start, and the briefing is not opened. Run the level (Ctrl+R) stays the
+quick test without the briefing (checked in the rig with a player in the Players key: a new map, Play the map ->
+the menu on its briefing, PLAYTEST and its text, START -> the map played -> Esc, BACK TO THE EDITOR -> the editor
+on the map; with no player the menu asked for one first). In editor mode already, `StartEditorMode` just loads the map. Without LocoFix the extern
 is unknown ("Unknown extern" in the log) and the entry does nothing. Checked through the menu
 (player screen, the arrow to the custom page, a click on "EDYTOR MAP" -> the template map held
 in the editor; File > Back to the menu -> the main menu) and from a script (a mission calling

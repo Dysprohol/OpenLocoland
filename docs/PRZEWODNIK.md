@@ -1083,8 +1083,9 @@ fortyfikacji). Jest **przegrana**, gdy graczowi nie zostało żadnej jednostki a
 
 ### 11. Zagraj
 
-Menu → **ZAGRAJ ZAPISANA MAPE** uruchamia grę od nowa z twoją zapisaną mapą jako misją: z odprawą w
-menu Esc, posiłkami i atakującym wrogiem. Gdy misja się skończy, gra wraca do edytora na twoją mapę.
+Menu → **ZAGRAJ ZAPISANA MAPE** uruchamia grę od nowa tak, jak zacznie ją gracz ze strony map
+własnych: najpierw odprawa twojej mapy (tytuł, jej strony i przycisk startu - możesz sprawdzić, czy tekst
+się mieści), potem gra jako misja: z odprawą w menu Esc, posiłkami i atakującym wrogiem. Gdy misja się skończy, gra wraca do edytora na twoją mapę.
 Żeby wrócić od razu, naciśnij `Esc` i kliknij **WROC DO EDYTORA** (na stronie z odprawą albo na
 stronie WYJDZ Z GRY). O niezapisane zmiany edytor najpierw zapyta.
 

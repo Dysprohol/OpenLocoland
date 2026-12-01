@@ -46,6 +46,7 @@
 std::string map_ground_image_of(const std::string& map_bytes);                // editor_newmap.cpp
 bool set_map_ground_image(const std::string& map, const std::string& image);  // editor_newmap.cpp
 bool editor_mode_on();                                                         // editor.cpp
+std::string restart_briefing_take();                                           // restart.cpp: EditorBriefing()
 
 namespace {
 
@@ -56,6 +57,7 @@ constexpr size_t TITLE_LENGTH = 24;   // the page's row (editor_mission.cpp writ
 constexpr size_t MESSAGE_WIDTH = 44;  // characters of the menu font in a line under the list (8 px each)
 constexpr DWORD QUIET_MS = 3000;      // a folder renamed or copied by hand is brought in line after this
 constexpr int EXTERN_LIST = 204, EXTERN_CHANGED = 205, EXTERN_PROBLEM = 206, EXTERN_SCRIPT_ERROR = 209;
+constexpr int EXTERN_EDITOR_BRIEFING = 210, EXTERN_TITLE = 211;   // EditorBriefing(), CustomMapTitle(string folder)
 constexpr uintptr_t SCRIPT_PUSH_INT = 0x442700;      // void __thiscall Script_PushInt(Script*, int)
 constexpr uintptr_t SCRIPT_PUSH_STRING = 0x442550;   // void __thiscall Script_PushString(Script*, char** text): a copy
 constexpr uintptr_t CRT_NEW = 0x456b11;
@@ -683,6 +685,15 @@ bool custom_maps_extern(uint8_t* world, int function) {
     }
     if (function == EXTERN_PROBLEM) {   // CustomMapProblem(string folder): "" or why it cannot be opened
         std::string text = custom_map_problem(pop_text(world), true);
+        char* p = &text[0];
+        if (text.empty()) p = const_cast<char*>("");
+        reinterpret_cast<PushString_t>(SCRIPT_PUSH_STRING)(script, nullptr, &p);
+        return true;
+    }
+    if (function == EXTERN_EDITOR_BRIEFING || function == EXTERN_TITLE) {
+        // EditorBriefing(): the map File > Play the map plays (restart.cpp --briefing), once - the menu opens its
+        // briefing; CustomMapTitle(folder): the title the page gives a map, over that briefing
+        std::string text = function == EXTERN_TITLE ? custom_map_title(pop_text(world)) : restart_briefing_take();
         char* p = &text[0];
         if (text.empty()) p = const_cast<char*>("");
         reinterpret_cast<PushString_t>(SCRIPT_PUSH_STRING)(script, nullptr, &p);

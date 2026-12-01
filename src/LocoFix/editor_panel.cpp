@@ -1676,8 +1676,8 @@ const char* panel_tip(POINT m) {
         if (on_hints(m))
             return ui_text("TipHints", "A few words beside the cursor when it rests: the keys of the tool; a click turns them off or on");
         if (row >= 0 && COMMANDS[row].id == ID_PLAY)
-            return ui_text("TipPlay", "Play the saved map: starts the game anew on the saved map (asks to save first) and comes back "
-                                      "to the editor");
+            return ui_text("TipPlay", "Play the saved map: the game starts again at the map's briefing, as a player sees it, and "
+                                      "then the play (asks to save first); at the end you are back in the editor");
     }
     return window_tip(m);
 }

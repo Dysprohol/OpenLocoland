@@ -1101,6 +1101,10 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       little higher or lower at random, up to a number the map maker sets; and the Delete tool has a filter row - TAKES:
       everything, one kind (Alt+click picks it), the rails, the plants and decor, the buildings, the units and trains or
       the effects, and ARMY: one side's - so a sweep takes only that. Help page 38 in the six packs.
+  93. File > Play the map starts at the map's briefing (editor.md "Starting it and going back"; GitHub issue #23 point
+      6): the game starts again at the main menu, which opens the map's briefing as the custom maps page does - its
+      title, pages and start button - and the start button plays it; before, the map was loaded straight into play, and
+      the author never saw the briefing a player sees. The way back to the editor is as before.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

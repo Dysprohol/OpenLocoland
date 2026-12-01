@@ -80,7 +80,7 @@ bool level_save_succeeded();   // level_save.cpp
 void vid_check_all();   // editor_newmap.cpp, the test build
 #endif
 void editor_feed_sound(bool on);   // below: the sound while a modal loop runs
-bool restart_game(bool editor, const std::string& map, bool back_to_editor);   // restart.cpp
+bool restart_game(bool editor, const std::string& map, bool back_to_editor, const std::string& briefing = "");   // restart.cpp
 // editor_edit.cpp: editing the objects of the held level
 bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l);
 void edit_command(int id);
@@ -1591,7 +1591,9 @@ void handle_command(HWND window, int id) {
         }
         if (!script_compiles(window, script_of(game_path(current_map())), "")) return;
         g_playing = true;   // the map stays for the game that plays it
-        g_playing = restart_game(false, current_map(), true);   // back here when it ends
+        // at the main menu on the map's briefing, as a player starts it from the custom maps page (issue #23
+        // point 6: the author sees the briefing's text as it will be shown); back here when it ends
+        g_playing = restart_game(false, "maps\\menu.map", true, current_map());
     } else if (id == ID_BACK) {
         if (!(nothing_to_save() ? ask_back(window) : ask_save(window))) return;
         leave_map("");

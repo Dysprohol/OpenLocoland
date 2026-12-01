@@ -28,6 +28,16 @@
 //   extern BackToEditor() 203;       // the game starts again in editor mode on it (2: the editor
 //                                    // holds the level again)
 //
+// --briefing <map> with it (File > Play the map since 2026-12-01, GitHub issue #23 point 6): the game starts at the
+// main menu (--test-map maps\menu.map) and the menu opens the map's briefing as the custom maps page does - its
+// title, its pages and the start button -, so the author sees what a player will see before the play; the
+// menu asks for it once:
+//
+//   extern EditorBriefing() 210;              // the folder of the map to brief, "" when there is none
+//   extern CustomMapTitle(string folder) 211;   // the title the custom maps page gives that map
+//
+// With it the menu's first load is not the way back: the editor comes back when the menu loads after a
+// map was played (the briefing's own way back to the custom maps page stays in the menu).
 // Either way the menu's `return` flag (Players key: 2 after a custom map, so the main menu opens on
 // the custom maps page; the menu sets it back to 1 when it starts) gets the value it had before the
 // map was played - the menu does not start on the way back, and the next start of the game would
@@ -50,7 +60,7 @@ int interface_max_for_window();                   // interface_scale.cpp
 int interface_editor_max_for_window();            // interface_scale.cpp: the same for the editor's interface
 bool custom_maps_extern(uint8_t* world, int function);   // custom_maps.cpp: 204-206, the custom maps page
 bool script_safety_extern(uint8_t* world, int function);   // script_safety.cpp: Exec, files and registry of a map's script
-bool restart_game(bool editor, const std::string& map, bool back_to_editor = false);
+bool restart_game(bool editor, const std::string& map, bool back_to_editor = false, const std::string& briefing = "");
 
 namespace {
 
@@ -81,6 +91,9 @@ CallExtern_t g_call_extern = nullptr;
 DialogBoxParamA_t g_dialog_box = nullptr;
 bool g_no_launcher = false;
 bool g_return_editor = false;   // --return-editor
+std::string g_briefing;         // --briefing <map>: the map whose briefing the menu opens (asked once)
+bool g_briefing_asked = false;
+bool g_map_played = false;      // with --briefing: a map other than the menu has been loaded
 std::string g_played;           // the map played, the first one loaded
 std::string g_return_flag;      // the menu's `return` before the map was played ("" when there was none)
 bool g_return_flag_known = false;
@@ -165,13 +178,14 @@ int __fastcall CallExtern_restart(uint8_t* world, void* edx, int function) {
 
 // Starts the game again - in editor mode or not, on a map or (empty) at the main menu - and
 // closes this one. Returns false when the new game could not be started.
-bool restart_game(bool editor, const std::string& map, bool back_to_editor) {
+bool restart_game(bool editor, const std::string& map, bool back_to_editor, const std::string& briefing) {
     char exe[MAX_PATH];
     GetModuleFileNameA(nullptr, exe, MAX_PATH);
     std::string command = std::string("\"") + exe + "\"";
     if (editor) command += " --editor";
     if (!map.empty()) command += " --test-map \"" + map + "\"";
     if (back_to_editor) command += " --return-editor";
+    if (!briefing.empty()) command += " --briefing \"" + briefing + "\"";
     command += script_error_switch();   // a map's script stopped this game: the next one says why
     command += " --no-launcher --after " + std::to_string(GetCurrentProcessId());
     STARTUPINFOA startup = {sizeof startup};
@@ -204,6 +218,17 @@ void restart_after_script_error() {
     }
 }
 
+// EditorBriefing() (custom_maps.cpp, extern 210): the folder of --briefing's map, the first time it is asked;
+// "" after that and without the switch.
+std::string restart_briefing_take() {
+    if (g_briefing_asked || g_briefing.empty()) return "";
+    g_briefing_asked = true;
+    const size_t first = g_briefing.find('\\'), last = g_briefing.find_last_of('\\');
+    const std::string folder = first != std::string::npos && last > first ? g_briefing.substr(first + 1, last - first - 1) : "";
+    patch::log("restart: the menu opens the briefing of %s", g_briefing.c_str());
+    return folder;
+}
+
 // The first thing DllMain does: with --after <pid>, wait for that game to end.
 void restart_wait() {
     std::string pid;
@@ -223,6 +248,8 @@ void install_restart() {
     if (!g_waited.empty()) patch::log("restart: waited for the old game %s", g_waited.c_str());
     g_no_launcher = patch::take_switch("--no-launcher");
     g_return_editor = patch::take_switch("--return-editor");
+    patch::take_switch("--briefing", nullptr, &g_briefing);
+    if (g_return_editor && !g_briefing.empty()) g_played = g_briefing;   // the map played, not the menu loaded first
     if (g_return_editor) g_return_flag_known = true, read_return_flag(g_return_flag);   // before the map's script sets it
     g_dialog_box = *reinterpret_cast<DialogBoxParamA_t*>(IAT_DialogBoxParamA);
     void* dialog_box = reinterpret_cast<void*>(&DialogBoxParamA_restart);
@@ -242,6 +269,13 @@ void log_graphics_backend();   // options.cpp: which Direct3D dgVoodoo draws wit
 void restart_level_loading(const char* map) {
     log_graphics_backend();
     if (!g_return_editor || !map) return;
+    const size_t length = std::strlen(map);
+    const bool menu = length >= 8 && lstrcmpiA(map + length - 8, "menu.map") == 0;
+    if (!g_briefing.empty()) {   // started at the menu on the map's briefing: back once the menu loads after a play
+        if (!menu) g_map_played = true;
+        else if (g_map_played) back_to_editor();
+        return;
+    }
     if (g_played.empty()) {
         g_played = map;
         return;
