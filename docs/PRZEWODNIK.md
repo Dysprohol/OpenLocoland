@@ -2,14 +2,14 @@
 
 Wersja 0.2.14; edytor map jest wciąż w budowie. [English version: GUIDE.md](GUIDE.md)
 
-**OpenLocoland** to nieoficjalna, fanowska nowa edycja gry **Locoland** (Gromada / ESDigital
-Games, 2003): oryginalna gra działa z poprawkami dla dzisiejszego Windowsa, kilkoma ulepszeniami,
-stroną własnych map w menu i **edytorem map** wbudowanym w grę. Projekt nie jest związany z
+**OpenLocoland** to nieoficjalna, fanowska nowa edycja gry **Locoland** (Gromada / ESDigital Games,
+2003). To oryginalna gra z poprawkami dla dzisiejszego Windowsa i kilkoma ulepszeniami. Do tego
+dochodzi strona własnych map w menu i **edytor map** wbudowany w grę. Projekt nie jest związany z
 właścicielami praw do Locolandu.
 
-Paczka **nie zawiera** gry. Potrzebny jest twój własny **Locoland ze Steama**: instalator bierze
-z niego pliki gry i składa OpenLocoland w osobnym folderze. Instalacja Steama się nie zmienia -
-oryginał nadal uruchomisz ze Steama.
+Paczka **nie zawiera** gry. Potrzebujesz własnego **Locolanda ze Steama**: instalator bierze z niego
+pliki gry i składa OpenLocoland w osobnym folderze. Instalacja ze Steama się nie zmienia: oryginał
+dalej uruchomisz ze Steama.
 
 Spis treści:
 
@@ -24,941 +24,1109 @@ Spis treści:
 
 ## 1. Instalacja, aktualizacja, odinstalowanie
 
-Potrzebne są: Windows 10 lub 11 i Locoland zainstalowany przez Steam (w dowolnym języku).
+Potrzebujesz Windowsa 10 lub 11 i Locolanda zainstalowanego przez Steam (w dowolnym języku).
 
-**Instalacja.** Uruchom `Setup.exe`. Instalator znajdzie twojego Locolanda ze Steama i
-zainstaluje OpenLocoland w `C:\Users\<ty>\Games\OpenLocoland` (można wybrać inny folder). Tworzy skróty:
+**Instalacja.** Uruchom `Setup.exe`. Instalator sam znajdzie twojego Locolanda ze Steama i
+zainstaluje OpenLocoland w `C:\Users\<ty>\Games\OpenLocoland`; możesz wybrać inny folder. Na
+pulpicie i w menu Start zrobi dwa skróty (każde z tych miejsc możesz w nim odznaczyć):
 - **Locoland** - gra,
-- **Locoland - edytor map** - edytor na pustej mapie,
+- **Locoland - edytor map** - edytor na pustej mapie.
 
-na pulpicie i w menu Start (instalator może ich nie tworzyć).
+**Język gry.** Lista w instalatorze pokazuje wszystkie języki gry. Wybrać możesz języki swojej kopii
+ze Steama i fanowskie tłumaczenia oznaczone **(nieoficjalne)** (czeski), które instalator zbuduje na
+dowolnym twoim języku.
 
-**Język gry.** Lista w instalatorze pokazuje wszystkie języki gry. Wybrać można języki twojej kopii
-ze Steama oraz fanowskie tłumaczenia oznaczone **(nieoficjalne)** (czeski), które instalator
-zbuduje na dowolnym języku, jaki masz. Jeśli masz czeskie wydanie gry (płyta „Steamland”), umieść
-jego folder o nazwie `Steamland` obok folderu gry ze Steama - albo wskaż go jako folder Steama, gdy
-nie masz kopii ze Steama: instalator użyje wtedy jego własnych tekstów i czcionek dla czeskiego. Pozostałe są wyszarzone, a obok jest wiersz, który pobiera
-je ze Steama (np. `download_depot 352130 352132` dla niemieckiego): wpisz go w konsoli Steama
-(`steam://open/console` w pasku adresu przeglądarki albo w Win+R), poczekaj, aż Steam go pobierze,
-i uruchom instalator ponownie - zostawi wybrany język i doda nowy. Instalator wybiera język
-Windowsa, gdy się da, inaczej angielski, a inaczej język twojej kopii ze Steama; zmienisz go na liście.
+Masz czeskie wydanie gry z płyty („Steamland”)? Połóż jego folder `Steamland` obok folderu gry ze
+Steama. Jeśli nie masz kopii ze Steama, wskaż go zamiast folderu Steama. Instalator weźmie wtedy do
+czeskiego jego własne teksty i czcionki.
+
+Pozostałe języki są wyszarzone. Obok każdego jest polecenie, które pobiera go ze Steama, np.
+`download_depot 352130 352132` dla niemieckiego. Wpisz je w konsoli Steama (otworzysz ją, wpisując
+`steam://open/console` w pasku adresu przeglądarki albo w oknie Win+R). Poczekaj, aż Steam skończy
+pobierać, i uruchom instalator jeszcze raz. Zostawi wybrany język i doda nowy.
+
+Na początku instalator wybiera język Windowsa. Jeśli się nie da - angielski, a jeśli i tego nie ma -
+język twojej kopii ze Steama. Zmienisz go na liście.
 
 ![Lista języków w instalatorze](img/setup-languages-pl.jpg)
 
-Folder gry jest samodzielny: są w nim twoje mapy, tabele wyników i logi. Profil gracza (imię,
-wygrane misje, wyniki, ustawienia dźwięku) jest zapisany w rejestrze twojego użytkownika Windows,
-tak jak w oryginale.
+Folder gry jest samodzielny: są w nim twoje mapy, tabele wyników i logi. Profil gracza (imię, wygrane
+misje, wyniki, ustawienia dźwięku) jest, jak w oryginale, w rejestrze twojego użytkownika Windows.
 
-**Aktualizacja.** Uruchom nowszy `Setup.exe` i wciśnij **Aktualizuj**: znajdzie zainstalowaną grę i skopiuje tylko to, co się zmieniło. Twoje mapy (w `maps\` folderu gry), twoje tekstury (w `mods\textures\`, zob. [własne tekstury](#5-edytor-map)) i twój profil zostają.
+**Aktualizacja.** Uruchom nowszy `Setup.exe` i kliknij **Aktualizuj**. Instalator znajdzie
+zainstalowaną grę i skopiuje tylko to, co się zmieniło. Twoje mapy (w `maps\` folderu gry), twoje
+tekstury (w `mods\textures\`, zob. [własne tekstury](#5-edytor-map)) i twój profil zostają.
 
-Twoja wersja jest napisana drobnym drukiem w prawym dolnym rogu menu głównego (i w tytule okienka
-startowego oraz okna gry). Czy jest nowsza wersja, sprawdzisz przyciskiem **Sprawdź aktualizacje** w okienku startowym (zob.
+Swoją wersję widzisz drobnym drukiem w prawym dolnym rogu menu głównego oraz w tytule okienka startowego
+i okna gry.
+
+Czy jest nowsza wersja, sprawdzisz przyciskiem **Sprawdź aktualizacje** w okienku startowym (zob.
 [pierwsze uruchomienie](#2-pierwsze-uruchomienie)). Okienko pyta stronę projektu na GitHubie i
-odpowiada „Masz aktualną wersję” albo „Jest nowa wersja ...”; wtedy **Pobierz** zapisuje nowy
-`Setup.exe` w folderze Pobrane, a **Uruchom Setup** uruchamia go (po pytaniu) i zamyka grę, żeby
-instalator mógł ją zaktualizować - Windows może zapytać, czy uruchomić pobrany program, jak po
-pobraniu przeglądarką. Link **GitHub** otwiera zamiast tego stronę wydań w przeglądarce (prawy
-przycisk myszy kopiuje adres). **przy starcie** jest domyślnie włączone: okienko sprawdza przy
-otwarciu, najwyżej raz dziennie i bez żadnego okna - tylko w swojej linijce, która bez połączenia
-spokojnie mówi, że sprawdzanie pominięto; odznacz pole obok przycisku, żeby je wyłączyć (zapisuje się
-od razu). **Także wersje testowe** pod przyciskiem (domyślnie wyłączone) proponuje też wersje
-testowe - wydania publikowane przed wersją, żeby ją wypróbować; mają za numerem „(wersja testowa)”.
-Bez tego pola dostajesz tylko zwykłe wydania, a po zainstalowanej wersji testowej i tak zostanie ci
-zaproponowane jej zwykłe wydanie. Nic nie jest pobierane ani instalowane bez twojego kliknięcia.
-Gdy przycisk nie może dosięgnąć GitHuba (brak internetu albo projekt się przeniósł), okienko mówi o tym i
-podaje adres projektu z pliku `update.txt` w folderze gry - późniejszy Setup może ten plik zmienić,
-ty też.
+odpowiada „Masz aktualną wersję” albo „Jest nowa wersja ...”. Wtedy:
+- **Pobierz** zapisuje nowy `Setup.exe` w folderze Pobrane.
+- **Uruchom Setup** uruchamia go (najpierw zapyta) i zamyka grę, żeby instalator mógł ją
+  zaktualizować. Windows może zapytać, czy uruchomić pobrany program, tak samo jak po pobraniu
+  czegoś przeglądarką.
+- Link **GitHub** otwiera zamiast tego stronę wydań w przeglądarce. Prawy przycisk myszy kopiuje
+  adres.
+
+Gdy pole **przy starcie** obok przycisku jest zaznaczone (domyślnie tak), okienko sprawdza samo przy
+otwarciu, najwyżej raz dziennie. Nie otwiera przy tym żadnego okna, tylko pisze wynik w swojej
+linijce; bez połączenia spokojnie pisze, że sprawdzanie pominięto. Zmiana pola zapisuje się od razu.
+
+Pole **Także wersje testowe** pod przyciskiem (domyślnie odznaczone) dokłada wersje testowe: wydania
+publikowane przed wersją, żeby ją wypróbować, z dopiskiem „(wersja testowa)”. Bez tego pola dostajesz
+tylko zwykłe wydania, a po wersji testowej i tak zostanie ci zaproponowane jej zwykłe wydanie.
+
+Gdy GitHub nie odpowiada (nie ma internetu albo projekt się przeniósł), okienko mówi o tym i podaje
+adres projektu z pliku `update.txt` w folderze gry. Ten plik może zmienić późniejszy Setup albo ty.
 
 **Prywatność.** Sprawdzanie aktualizacji to jedyna część OpenLocoland, która łączy się z internetem.
-Co robi:
-- pyta GitHuba (`https://api.github.com/repos/Dysprohol/OpenLocoland/releases/latest`), które wydanie
-  jest najnowsze - gdy wciśniesz **Sprawdź aktualizacje**, a przy zaznaczonym **przy starcie** także
-  przy otwarciu okienka startowego, najwyżej raz dziennie (gdy nie dostało odpowiedzi, próbuje znowu
-  przy następnym otwarciu); przy zaznaczonym **Także wersje testowe** pyta zamiast tego o listę wydań
-  (`.../releases?per_page=10`) i wysyła to samo;
-- zapytanie niesie tylko nazwę programu i wersję (np. `OpenLocoland/v0.2.12`) - żadnego imienia,
-  identyfikatora ani nic o twoim komputerze czy grach; GitHub widzi twój adres IP, jak każda strona;
-- to, co znalazło - data i najnowsza wersja - zostaje w rejestrze Windows (linijka „Ostatnie
-  sprawdzenie ...” pod przyciskiem); nic więcej nie jest wysyłane;
-- **Pobierz** ściąga z GitHuba `Setup.exe` wydania do folderu Pobrane i sprawdza jego rozmiar oraz,
-  gdy GitHub go podaje, SHA-256 z danymi wydania; nic nie jest pobierane ani uruchamiane bez twojego kliknięcia.
+Oto dokładnie, co robi:
+- Pyta GitHuba (`https://api.github.com/repos/Dysprohol/OpenLocoland/releases/latest`), które wydanie
+  jest najnowsze. Robi to, gdy klikniesz **Sprawdź aktualizacje**, a przy zaznaczonym **przy starcie**
+  także przy otwarciu okienka startowego, najwyżej raz dziennie (bez odpowiedzi próbuje znowu przy
+  następnym otwarciu).
+- Przy zaznaczonym **Także wersje testowe** pyta zamiast tego o listę wydań (`.../releases?per_page=10`)
+  i wysyła to samo.
+- Zapytanie niesie tylko nazwę programu i wersję (np. `OpenLocoland/v0.2.12`). Nie ma w nim imienia,
+  identyfikatora ani niczego o twoim komputerze czy grach. GitHub widzi twój adres IP, jak każda strona.
+- To, co znalazło - datę i najnowszą wersję - zapisuje w rejestrze Windows (to linijka „Ostatnie
+  sprawdzenie ...” pod przyciskiem). Nic więcej nie jest wysyłane.
+- **Pobierz** ściąga z GitHuba `Setup.exe` tego wydania do folderu Pobrane. Sprawdza jego rozmiar, a
+  gdy GitHub go podaje, także SHA-256 z danych wydania. Nic nie jest pobierane ani uruchamiane bez
+  twojego kliknięcia.
 
-Odznacz **przy starcie**, żeby wyłączyć samoczynne sprawdzanie; przycisk dalej działa, kiedy chcesz.
-Setup nie łączy się z internetem: jego link **GitHub** tylko otwiera przeglądarkę, gdy go klikniesz.
+Odznacz **przy starcie**, a okienko przestanie sprawdzać samo; przycisk dalej działa. Sam Setup nie
+łączy się z internetem: jego link **GitHub** tylko otwiera przeglądarkę, gdy go klikniesz.
 
-**Odinstalowanie.** Uruchom `Setup.exe` i wciśnij **Odinstaluj**: usuwa skróty i folder gry ze wszystkim, co w nim jest (OpenLocoland nie figuruje w „Aplikacjach” Windows). Gra ze Steama zostaje bez zmian. Jeśli chcesz zachować swoje
-mapy, skopiuj je najpierw (każda to folder w `maps\`, zob. [udostępnianie mapy](#13-zapis-eksport-i-udostępnianie)), a także
-swoje obrazki z `mods\textures\`.
+**Odinstalowanie.** Uruchom `Setup.exe` i kliknij **Odinstaluj**. Instalator usunie skróty i folder
+gry ze wszystkim, co w nim jest (OpenLocoland nie figuruje w „Aplikacjach” Windows). Gra ze Steama
+zostaje bez zmian. Jeśli chcesz zachować swoje mapy, najpierw je skopiuj - każda to
+folder w `maps\` (zob. [udostępnianie mapy](#13-zapis-eksport-i-udostępnianie)). Skopiuj też swoje
+obrazki z `mods\textures\`.
 
 ## 2. Pierwsze uruchomienie
 
-Gra startuje okienkiem startowym (z obrazkiem Locolandu):
+Gra zaczyna od okienka startowego z obrazkiem Locolandu:
 
 ![Okienko startowe](img/launcher-update-pl.jpg)
 
-- **Rozdzielczość** - oprócz 640 x 480 ... 1024 x 768 lista ma tryby panoramiczne, które mieszczą się
-  na twoim ekranie (od 1280 x 720 do rozdzielczości twojego ekranu). Większych trybów nie ma: na pełnym
-  ekranie część obrazu byłaby poza zasięgiem myszy.
-- **Pełny ekran** - pole pod obrazkiem. Gdy nie jest zaznaczone, gra działa w **oknie** (okno
-  pamięta swoje miejsce).
-- **Język** - lista obok: języki, które masz (polski, angielski, ...; fanowskie tłumaczenie jest
-  oznaczone „(nieoficjalne)”). Napisy okienka zmieniają się razem z nim. Jeśli wybranego języka już
-  nie ma, gra startuje po angielsku, a bez angielskiego w języku twojej kopii ze Steama.
-- **Licznik FPS** i **Limit FPS** - wiersz pod rozdzielczością: mały licznik u góry ekranu i ile
-  klatek na sekundę rysuje gra (domyślnie 60; ∞ = bez limitu). W szybkim teście mapy w edytorze
-  (TEST BEZ ZAPISU, Ctrl+R) obok licznika jest czas misji.
+- **Rozdzielczość** - poza trybami od 640 x 480 do 1024 x 768 lista ma tryby panoramiczne od 1280 x 720
+  do rozdzielczości twojego ekranu. Większych nie ma, bo na pełnym ekranie część obrazu byłaby poza
+  zasięgiem myszy.
+- **Pełny ekran** - pole pod obrazkiem. Gdy jest odznaczone, gra działa w **oknie**, a okno pamięta,
+  gdzie stało.
+- **Język** - lista obok z językami, które masz (polski, angielski, ...; fanowskie tłumaczenie ma
+  dopisek „(nieoficjalne)”). Napisy okienka zmieniają się razem z wyborem. Jeśli
+  wybranego języka już nie ma, gra startuje po angielsku, a bez angielskiego - w języku twojej kopii
+  ze Steama.
+- **Licznik FPS** i **Limit FPS** - wiersz pod rozdzielczością: mały licznik klatek u góry ekranu i ile
+  klatek na sekundę rysuje gra (domyślnie 60; ∞ to bez limitu). W szybkim teście mapy w edytorze (TEST
+  BEZ ZAPISU, `Ctrl+R`) obok licznika widać czas misji.
 - **Kody twórców** i **Wszystkie misje** - dwa dodatki, domyślnie wyłączone: klawisze twórców gry i
-  wszystkie misje otwarte od początku (prawdziwe postępy zostają nietknięte).
-- **Grafika** - sposób rysowania obrazu: **Automatycznie** (domyślnie) pasuje do większości komputerów. Jeśli
-  część obrazków wychodzi biała - grunt, ikony paska - wybierz **DirectX 12** (pomogło na karcie AMD) albo
-  **DirectX 11**. Działa od naciśnięcia OK, a aktualizacja go nie zmienia.
-- **Sprawdź aktualizacje** - wiersz nad OK: czy jest nowsza wersja OpenLocoland, zob.
-  [aktualizacja](#1-instalacja-aktualizacja-odinstalowanie).
+  wszystkie misje otwarte od początku (twoje prawdziwe postępy zostają nietknięte).
+- **Grafika** - sposób rysowania obrazu. **Automatycznie** (domyślnie) pasuje do większości
+  komputerów. Jeśli część obrazu wychodzi biała, np. grunt albo ikony paska, wybierz **DirectX 12**
+  (pomogło na karcie AMD) albo **DirectX 11**. Zmiana działa od kliknięcia OK, a aktualizacja jej nie
+  rusza.
+- **Sprawdź aktualizacje** - wiersz nad OK. Sprawdza, czy jest nowsza wersja OpenLocoland (zob.
+  [aktualizacja](#1-instalacja-aktualizacja-odinstalowanie)).
 
-Wybór jest zapamiętany. Filmy na początku są pomijane: gra otwiera się na ekranie gracza. Utwórz
-gracza (albo wybierz swojego) - pojawi się mapa strategiczna z 20 misjami kampanii.
+Okienko zapamiętuje wybór. Filmy na początku są pomijane i gra otwiera się na ekranie gracza. Utwórz
+gracza albo wybierz swojego, a zobaczysz mapę strategiczną z 20 misjami kampanii.
 
 ## 3. Co nowego w grze
 
-Misje grają się tak jak zawsze. Co się zmieniło:
+Misje grają się tak jak zawsze. Oto, co się zmieniło:
 
-- **Okno albo pełny ekran, dowolna rozdzielczość.** Obszar gry w oknie ma dokładnie wybraną
-  rozdzielczość, obraz i mysz zgadzają się w oknie, a okno startuje na środku ekranu (i nie wraca
-  już poza ekran, gdy grę zamknięto zminimalizowaną).
-- **Ekrany panoramiczne.** Na dużym ekranie widać więcej mapy, a interfejs jest przy krawędziach.
-  Misja 1 (mapa 1024 x 768) i menu są powiększane do wysokości okna. Obiekty i cienie są rysowane na
-  całym ekranie.
+- **Okno albo pełny ekran, dowolna rozdzielczość.** W oknie obszar gry ma dokładnie wybraną
+  rozdzielczość, a obraz i mysz się zgadzają. Okno startuje na środku ekranu i nie ucieka poza ekran
+  po zamknięciu gry zminimalizowanej.
+- **Ekrany panoramiczne.** Na dużym ekranie widać więcej mapy, a interfejs trzyma się krawędzi. Misja 1
+  (mapa 1024 x 768) i menu są powiększane do wysokości okna. Obiekty i cienie rysują się na całym
+  ekranie.
 
   ![Misja w 1920 x 1080](img/widescreen-mission.jpg)
 
-- **Pasek stanu na całą szerokość.** Na szerokim ekranie pasek na dole biegnie od krawędzi do
-  krawędzi zamiast kończyć się na środku.
-- **Większy interfejs.** W ustawieniach gry (Ustawienia w menu głównym i w menu pod Esc w misji)
-  **WIELKOSC INTERFEJSU** powiększa dwa albo trzy razy pasek na dole, jego numery i napisy, pieniądze,
-  minimapę, komunikaty, podpowiedzi pod myszą i kursor; sama mapa zostaje tak samo ostra. Póki ta
-  strona jest otwarta, na dole ekranu widać pasek i minimapę tak duże i tam, gdzie staną w misji. Do wyboru są tylko wielkości, na które ekran ma
-  miejsce: dwa razy na ekranie co najmniej 960 pikseli wysokim i 1328 szerokim (np. 1920 x 1080), trzy
-  razy od 1440 wysokości i 1992 szerokości (np. 2560 x 1440). Zmienia się, gdy wracasz
-  do gry albo zaczynasz misję. Misja 1 to mała mapa, którą gra i tak powiększa na cały ekran, więc
-  jej pasek zostaje, jaki był.
-- **Wielkość minimapy.** **WIELKOSC MINIMAPY** na tej samej stronie: **JAK INTERFEJS** (domyślnie)
-  albo normalna, dwa lub trzy razy większa niezależnie od interfejsu. Póki ta strona jest otwarta, w
-  prawym dolnym rogu ekranu widać ramkę minimapy tak dużą i tam, gdzie stanie w misji. Na ekranie za
-  wąskim na wybraną wielkość minimapa jest tak duża, jak się zmieści (róg pokazuje właśnie tę).
-  Minimapa większa niż interfejs pozwala przesunąć widok trochę dalej w dół, za dolną krawędź mapy -
-  widać tam wtedy pas, a minimapa niczego z mapy nie zasłania; przy wielkości interfejsu pasa nie ma.
-  Kliknięcie w minimapę dalej przenosi tam, gdzie się kliknęło, a jasna ramka, która pokazuje, na co
-  patrzysz, nie wychodzi poza nią i nawet na ogromnej mapie nie robi się tak mała, że nie da się jej
-  znaleźć.
-- **Drugi rząd w panelu fabryki.** Fabryka może budować do 14 rodzajów wagonów (klawisze F1 - F12,
-  `[` i `]`), ale jej panel pokazywał dziesięć. Jedenasty i dalsze są teraz w drugim rzędzie nad
+- **Pasek stanu na całą szerokość.** Na szerokim ekranie dolny pasek biegnie od krawędzi do krawędzi,
+  a nie urywa się w połowie.
+- **Większy interfejs.** W ustawieniach gry (Ustawienia w menu głównym i w menu pod Esc w misji) jest
+  **WIELKOSC INTERFEJSU**. Powiększa dwa albo trzy razy dolny pasek z jego numerami i napisami,
+  pieniądze, minimapę, komunikaty, podpowiedzi pod myszą i kursor. Sama mapa zostaje tak samo ostra.
+  Póki strona ustawień jest otwarta, na dole ekranu widać pasek i minimapę tak, jak staną w misji.
+
+  Do wyboru są tylko wielkości, na które twój ekran ma miejsce. Dwa razy - na ekranie co najmniej 1328
+  pikseli szerokim i 960 wysokim (np. 1920 x 1080), trzy razy - od 1992 x 1440 (np. 2560 x 1440).
+  Zmiana działa, gdy wracasz do gry albo zaczynasz misję. Misję 1, małą mapę, gra i tak powiększa na
+  cały ekran, więc jej pasek zostaje taki, jaki był.
+- **Wielkość minimapy.** Na tej samej stronie jest **WIELKOSC MINIMAPY**: **JAK INTERFEJS** (domyślnie)
+  albo normalna, dwa lub trzy razy większa, niezależnie od interfejsu. Póki strona jest otwarta, w
+  prawym dolnym rogu ekranu widać ramkę minimapy w tej wielkości. Jeśli ekran jest za wąski na wybraną
+  wielkość, minimapa jest tak duża, jak się zmieści, i właśnie taką pokazuje róg.
+
+  Gdy minimapa jest większa niż interfejs, widok da się przesunąć trochę dalej w dół, za krawędź mapy.
+  Widać tam wtedy pas, za to minimapa niczego z mapy nie zasłania. Jasna ramka widoku nie wychodzi
+  poza minimapę i nawet na ogromnej mapie łatwo ją znaleźć.
+- **Drugi rząd w panelu fabryki.** Fabryka może budować do 14 rodzajów wagonów (klawisze F1 - F12, `[`
+  i `]`), ale jej panel pokazywał tylko dziesięć. Jedenasty i kolejne są teraz w drugim rzędzie nad
   pierwszym i można je klikać.
-- **Panel fabryki na bieżąco.** Wagon, na który przybyło pieniędzy przy otwartym panelu (albo którego
-  limit się zwolnił), zostawał szary, a jego kliknięcie i klawisz nic nie robiły, dopóki fabryki nie
-  wybrało się na nowo; teraz rozjaśnia się, gdy tylko można go zbudować, a wagon dodany do listy pojawia
-  się od razu.
+- **Panel fabryki na bieżąco.** Dawniej wagon zostawał szary, choć przy otwartym panelu przybyło
+  pieniędzy albo zwolnił się jego limit, i nie dało się go zbudować, dopóki nie wybrałeś fabryki od
+  nowa. Teraz rozjaśnia się, gdy tylko można go zbudować, a wagon dodany do listy pojawia się od razu.
 - **Lista fabryki w kolorze gracza.** Wagony, które fabryka może zbudować, były czerwonawe obok
-  zielonego paska stanu; teraz są zielone jak pasek (na własnej mapie, na której gracz ma kolor innej
-  strony, w tym kolorze).
-- **Własne jednostki świecą pod kursorem w kolorze gracza.** Każdy obiekt pod myszą, który nie był wroga,
-  świecił tak samo bladożółto, twój jak neutralnych; twoje świecą teraz bladozielono (jaśniej niż
-  zaznaczony pociąg), neutralnych dalej żółto, a wroga czerwono.
+  zielonego paska stanu. Teraz są zielone jak pasek (na własnej mapie - w kolorze gracza).
+- **Twoje jednostki świecą pod kursorem w kolorze gracza.** Dotąd twoje i neutralne świeciły pod
+  myszą tak samo bladożółto. Teraz twoje świecą bladozielono (jaśniej niż zaznaczony pociąg),
+  neutralne dalej żółto, a wrogie czerwono.
 - **Środkowy przycisk myszy** przeciąga mapę, także w misjach.
-- **Przybliżanie i oddalanie kółkiem myszy.** W misji obrót kółka od siebie przybliża mapę (do trzech
-  razy), obrót do siebie pokazuje jej więcej (aż mapa wypełni ekran - nic poza jej brzegami), po trochu z każdym
-  ząbkiem i płynnie; przybliżony obraz zostaje ostry. Punkt pod kursorem zostaje na miejscu, a pasek, minimapa, komunikaty i kursor zachowują swój
-  rozmiar. Nie nad interfejsem ani w menu; w edytorze też, nad mapą. Oddalony widok rysuje się dłużej, więc gra działa
-  wtedy wolniej; przybliżony szybciej.
-- **Stała liczba klatek** (domyślnie 60) zamiast zajmowania przez grę całego rdzenia procesora.
-- **Postępy przechodzą z oryginału.** Profil z oryginału (wygrane misje, wyniki, ustawienia) jest
-  przejmowany przy pierwszym uruchomieniu OpenLocoland.
-- **Poprawki** awarii i błędów oryginału: awaria, gdy punkt naprawczy przejmował wagon wroga,
-  awarie niektórych skryptów misji, rodzaj wagonu, którego fabryka nigdy nie mogła zbudować, mysz
-  utykająca na dole ekranu na drugim monitorze po lewej lub nad głównym, brakujące dźwięki, działo
-  fortyfikacji wysuwające się z dołu w każdym kierunku i inne.
-- **Tłumaczenia** są uzupełnione (polskie i angielskie): brakujące podpowiedzi i nazwy jednostek.
+- **Przybliżanie i oddalanie kółkiem myszy.** W misji obróć kółko od siebie, żeby przybliżyć mapę
+  (najwyżej trzy razy), a do siebie, żeby zobaczyć jej więcej - aż wypełni ekran. Widok zmienia się
+  płynnie, po trochu na ząbek, a przybliżony obraz zostaje ostry. Punkt pod kursorem zostaje na
+  miejscu, a pasek, minimapa, komunikaty i kursor nie zmieniają wielkości. Nie działa nad interfejsem
+  ani w menu; w edytorze działa nad mapą. Oddalony widok rysuje się dłużej, więc gra działa wtedy
+  wolniej, a przybliżony szybciej.
+- **Stała liczba klatek** (domyślnie 60), więc gra nie zajmuje już całego rdzenia procesora.
+- **Postępy przechodzą z oryginału.** Przy pierwszym uruchomieniu OpenLocoland przejmuje profil z
+  oryginału: wygrane misje, wyniki i ustawienia.
+- **Poprawki** części awarii i błędów oryginału, m.in.: awaria, gdy punkt naprawczy przejmował
+  wagon wroga, awarie niektórych skryptów misji, rodzaj wagonu, którego fabryka nigdy nie mogła
+  zbudować, mysz utykająca na dole ekranu przy drugim monitorze po lewej albo nad głównym, brakujące
+  dźwięki i działo fortyfikacji wysuwające się z dołu bez względu na kierunek.
+- **Tłumaczenia** (polskie i angielskie) są uzupełnione o brakujące podpowiedzi i nazwy jednostek.
   Mina (ładunek wybuchowy, **Mina**) i kopalnia (budynek, **Kopalnia**) mają wreszcie osobne nazwy.
 
 ## 4. Własne mapy i POLIGON
 
-Mapa strategiczna ma **drugą stronę**: przycisk `►►►` w jej prawym dolnym rogu prowadzi do
-**WLASNE MAPY**, `◄◄◄` z powrotem do kampanii.
+Mapa strategiczna ma **drugą stronę**. Przycisk `►►►` w jej prawym dolnym rogu prowadzi do **WLASNE
+MAPY**, a `◄◄◄` wraca do kampanii.
 
 ![Strona własnych map](img/custom-maps-pl.jpg)
 
-- **EDYTOR MAP** (pierwszy wiersz) uruchamia edytor - zob. [edytor map](#5-edytor-map).
-- Pod nim są własne mapy: te dołączone do gry i te, które zrobisz albo dostaniesz od znajomych -
-  każdy folder mapy w `maps\` folderu gry, znaleziony sam (folder skopiowany albo usunięty pojawia się
-  lub znika nawet przy otwartej stronie). Długa lista się przewija - strzałki obok niej, kółko myszy,
-  klawisze w górę i w dół.
-- Mapa, której nie da się otworzyć (jej folder zniknął, brak obrazu terenu albo skryptu), mówi dlaczego
-  w wierszu pod listą.
+- **EDYTOR MAP** w pierwszym wierszu uruchamia edytor (zob. [edytor map](#5-edytor-map)).
+- Pod nim są własne mapy: te dołączone do gry i te, które zrobisz albo dostaniesz od znajomych. Gra
+  sama znajduje każdy folder mapy w `maps\` swojego folderu. Skopiowany albo usunięty folder pojawia
+  się lub znika nawet przy otwartej stronie. Długą listę przewiniesz strzałkami obok niej, kółkiem
+  myszy albo klawiszami w górę i w dół.
+- Jeśli mapy nie da się otworzyć (jej folder zniknął, brakuje obrazu terenu albo skryptu), wiersz pod
+  listą mówi dlaczego.
 - Kliknięcie mapy pokazuje jej odprawę; **URUCHOM GRE** gra ją jak misję kampanii.
-- Młotek i klucz na prawo od tytułu mapy (**Edytuj mape**) otwierają tę mapę w edytorze.
+- Młotek i klucz na prawo od tytułu mapy (**Edytuj mape**) otwierają ją w edytorze.
 
 ![POLIGON](img/poligon-pl.jpg)
 
-**POLIGON** to gotowa misja zrobiona tymi samymi narzędziami co w edytorze: wróg zbudował bastion
-na wschodzie - bramy strzegą dwa działa fortyfikacji, za nią stoi jego fabryka i punkt naprawczy, a
-z fabryki co jakiś czas wyjeżdżają nowe pociągi. Przebij się i zniszcz je. Pociągi wroga patrolują
-jego linie, a pętla toru na wschód od dolnej linii daje miejsce na manewry.
+**POLIGON** to gotowa misja, zrobiona tymi samymi narzędziami, które masz w edytorze. Wróg zbudował na
+wschodzie bastion. Bramy pilnują dwa działa fortyfikacji, a za nią stoją jego fabryka i punkt
+naprawczy. Z fabryki co jakiś czas wyjeżdżają nowe pociągi. Przebij się i zniszcz je. Pociągi wroga
+patrolują jego linie, a pętla toru na wschód od dolnej linii daje miejsce na manewry.
 
-Własna mapa nie jest misją kampanii: jej wygranie nie odblokowuje misji, nie dodaje do wyniku
-kampanii, stopnia ani galerii chwały. Ma własną tabelę wyników, „ponów misję” w menu Esc gra ją od
-nowa, a po niej menu wraca na stronę własnych map.
+Własna mapa nie jest misją kampanii. Jej wygranie nie odblokowuje misji i nie liczy się do wyniku
+kampanii, stopnia ani galerii chwały. Mapa ma własną tabelę wyników. „Ponów misję” w menu pod Esc
+zaczyna ją od nowa, a gdy się skończy, menu wraca na stronę własnych map.
 
 ## 5. Edytor map
 
-Edytor to własny tryb edycji silnika, w którym autorzy robili swoje mapy i którego gra nigdy nie
-udostępniła: co postawisz, to gra zagra. Otworzysz w nim każdą mapę - nową, POLIGON albo misję
-kampanii (mapę kampanii zapisz pod własną nazwą, zanim zaczniesz ją zmieniać; POLIGON i szablon
-też - każda aktualizacja gry zapisuje je od nowa, więc edytor zawsze zapisuje je pod nową nazwą,
-proponując np. `poligon1`).
+W edytorze autorzy robili swoje mapy, ale gra nigdy go graczom nie udostępniła. Co w nim postawisz,
+to gra zagra. Otworzysz w nim każdą mapę: nową, POLIGON albo misję kampanii. Misję kampanii zapisz pod
+własną nazwą, zanim zaczniesz ją zmieniać. POLIGON i szablon każda aktualizacja zapisuje od nowa, więc
+edytor zawsze zapisuje je pod nową nazwą (proponuje np. `poligon1`).
 
-**Uruchamianie:** **EDYTOR MAP** na stronie własnych map - gra uruchamia się od nowa w edytorze, na
-nowej pustej mapie: 2048 x 1536, trawa, jeszcze bez nazwy (NOWA MAPA). Skrót na pulpicie **Locoland -
-edytor map** od razu otwiera taką mapę. `Ctrl+S` (albo Menu → **ZAPISZ MAPE**) ją zapisuje: za
-pierwszym razem pyta o nazwę - wpisz np. `most_1`, a mapa trafi do własnego folderu
-`maps\most_1\most_1.map` i na stronę własnych map. Nigdy niezapisana nowa mapa znika, gdy ją opuścisz
-(inna mapa, powrót do menu, wyjście), więc wypróbowanie edytora niczego nie zostawia.
+**Uruchamianie.** Kliknij **EDYTOR MAP** na stronie własnych map. Gra uruchomi się od nowa w edytorze,
+na nowej pustej mapie: 2048 x 1536, trawa, jeszcze bez nazwy (NOWA MAPA). Skrót **Locoland - edytor
+map** na pulpicie od razu otwiera taką mapę.
+
+`Ctrl+S` (albo Menu → **ZAPISZ MAPE**) zapisuje mapę. Za pierwszym razem zapyta o nazwę. Wpisz np.
+`most_1`, a mapa trafi do własnego folderu `maps\most_1\most_1.map` i na stronę własnych map. Nowa
+mapa, której ani razu nie zapisałeś, znika, gdy ją opuścisz, więc próba edytora nic nie zostawia.
 
 ![Edytor](img/editor-factory-pl.jpg)
 
 Co widać:
 
-- **Mapę** tak, jak ją zrobiono, w bezruchu: poziom jest *wstrzymany* - nic się nie rusza, żaden
-  skrypt nie działa. Poza mapą jest przyciemniona siatka, a krawędź mapy ma ramkę (można przewinąć
-  300 px poza krawędź, więcej przy większym **INTERFEJSIE EDYTORA**: tory biegną tam dalej).
-- **Pasek** na dole w wyglądzie paska stanu gry: narzędzia 1 - 0 w jego gniazdach, kolejne na
-  **listwie** nad nim. Wybrane jest w ramce. Nad listwą wybrane narzędzie ma swój **rząd** ustawień:
-  rodzaj szyny i rampę albo podsypkę dla Torów, tekstury dla Malowania terenu, listę wagonów dla
-  Pojazdów, obiekty tematu dla Wszystkich obiektów.
-  Fabryka, Punkt naprawczy, Fortyfikacja i Kopalnia stawiają armię wybraną w rzędzie armii palety (A albo klik w
-  znacznik z flagą nad gałkami; JAK W MISJACH: każde swoją) - flaga pokazuje tę armię w kolorze, jaki ma na tej mapie,
-  a podgląd przy kursorze pokazuje obiekt, jego działa i części w kolorach tej armii.
-  Obok niej lampka pokazuje stronę gracza na mapie (klik: Ustawienia misji). W prawym dolnym rogu
-  jest minimapa gry; klik w nią przesuwa tam widok.
+- **Mapę** taką, jaką ją zrobiono, w bezruchu: nic się nie rusza i żaden skrypt nie działa. Wokół mapy
+  jest przyciemniona siatka, a krawędź ma ramkę. Widok przewiniesz 300 px poza krawędź (więcej, gdy
+  powiększysz **INTERFEJS EDYTORA**), bo tory mogą biec tam dalej.
+- **Pasek** na dole, podobny do paska stanu gry. Narzędzia 1 - 0 siedzą w jego gniazdach, a kolejne na
+  **listwie** nad nim. Wybrane narzędzie ma ramkę, a nad listwą swój **rząd** ustawień: rodzaj szyny i
+  rampę albo podsypkę dla Torów, tekstury dla Malowania terenu, listę wagonów dla Pojazdów, obiekty
+  tematu dla Wszystkich obiektów.
+
+  Fabryka, Punkt naprawczy, Fortyfikacja i Kopalnia stawiają armię wybraną w rzędzie armii palety.
+  Zmienisz ją klawiszem `A` albo kliknięciem znacznika z flagą nad gałkami (JAK W MISJACH: każdy
+  obiekt swoją). Flaga ma kolor tej armii na tej mapie, a podgląd przy kursorze pokazuje obiekt, jego
+  działa i części w jej kolorach. Obok flagi lampka pokazuje stronę gracza (kliknięcie otwiera
+  Ustawienia misji). W prawym dolnym rogu jest minimapa; kliknięcie w nią przesuwa tam widok.
 
   ![Rząd narzędzia Tory nad paskiem](img/track-row-pl.jpg)
 
-- **Wiersz stanu** u góry: narzędzie (albo to pod myszą), liczba kroków do cofnięcia i ponowienia,
-  „nie zapisano” i ostatni komunikat - dlaczego czegoś nie da się zrobić, zawsze jest napisane tutaj.
-- **Podpowiedzi**: gdy kursor chwilę stoi, kilka słów obok niego podaje klawisze narzędzia, np. dla
-  Torów „klik: początek / koniec, Ctrl+kółko: rampa, V: rodzaj”; następny ruch je zabiera. Nad przyciskiem
-  albo wierszem - pozycje paska, okrągłe przyciski okna, wiersze okien, lupa palety - to, co robi, stoi
-  tuż obok niego (wiersz stanu też to mówi). **PODPOWIEDZI POD KURSOREM** na górze panelu Menu je
-  wyłącza i włącza.
+- **Wiersz stanu** u góry: narzędzie (albo to, co jest pod myszą), ile kroków można cofnąć i ponowić,
+  „nie zapisano” i ostatni komunikat. Gdy czegoś nie da się zrobić, tu przeczytasz dlaczego.
+- **Podpowiedzi.** Gdy kursor chwilę postoi, obok pojawiają się klawisze narzędzia, np. dla Torów „klik:
+  poczatek / koniec, Ctrl+kolko: rampa, V: rodzaj, srodkowy: usun szyne”. Ruch myszą je chowa. Nad
+  przyciskiem albo wierszem (pozycje paska, okrągłe przyciski okien, wiersze okien, lupa palety) tuż
+  obok pojawia się to, co on robi; wiersz stanu mówi to samo. **PODPOWIEDZI POD KURSOREM** na górze
+  panelu Menu je wyłącza i włącza.
 - **Muzyka** w prawym górnym rogu: nazwa pliku, `|<` poprzedni, `>` gra go podczas edycji (`||`
-  zatrzymuje), `>|` następny - żeby przesłuchać muzykę gry i wybrać muzykę mapy w Ustawieniach misji. Na
-  początku wyłączona; edytor pamięta, czy grała i który plik. **TEST BEZ ZAPISU** i **ZAGRAJ
-  ZAPISANA MAPE** grają własną muzykę mapy.
-- **Przyciski ? i menu** na lewym końcu paska (tam, gdzie gra ma przycisk pauzy). **?** (albo F1)
-  otwiera pomoc: 36 stron z tym, co jest w tym rozdziale, w skrócie. Zaczyna się od **spisu
-  treści**: kategorie (PODSTAWY, TORY I POCIAGI, OBIEKTY, MISJA I ZAPIS, TEREN, PRZYJAZDY I FABRYKI)
-  po lewej, strony tej pod myszą po prawej - kliknięcie otwiera stronę. Strona ma swoją kategorię za
-  tytuł i swój numer (5 / 36); strzałki, Page Up / Down i kółko zmieniają strony, a **SPIS TRESCI**,
-  `Esc` albo prawy przycisk wracają do spisu.
-  **Żeby coś znaleźć, wpisz słowo** (albo najpierw kliknij lupę w prawym dolnym rogu okna): pole pod
-  oknem je pokazuje, a pomoc wypisuje strony, które mają każde wpisane słowo - w tytule albo w tekście,
-  wielkimi literami czy nie, z polskimi znakami czy bez, po polsku albo po angielsku -, najlepsze
-  najpierw, każdą z wierszem, w którym jest słowo. `Góra` / `Dół` i `Enter` albo kliknięcie otwierają
-  stronę ze znalezionymi słowami podświetlonymi i podkreślonymi; `Esc` wraca do listy, a `Esc` na niej
-  czyści szukanie.
+  zatrzymuje), `>|` następny - żeby przesłuchać muzykę gry przed wyborem muzyki mapy w Ustawieniach
+  misji. Na początku wyłączona; edytor pamięta, czy grała i co. **TEST BEZ ZAPISU** i **ZAGRAJ
+  ZAPISANA MAPE** grają już muzykę samej mapy.
+- **Przyciski ? i menu** na lewym końcu paska, tam, gdzie gra ma przycisk pauzy.
+
+  **?** (albo `F1`) otwiera pomoc: 37 stron, które mówią w skrócie to, co ten rozdział. Na początku
+  jest **spis treści**: po lewej kategorie (PODSTAWY, TORY I POCIAGI, OBIEKTY, MISJA I ZAPIS, TEREN,
+  PRZYJAZDY I FABRYKI), po prawej strony tej pod myszą; kliknięcie otwiera stronę. Strona ma za
+  tytułem kategorię i numer (5 / 37). Strony zmieniasz strzałkami, `PgUp` / `PgDn` i kółkiem, a do
+  spisu wracasz przez **SPIS TRESCI**, `Esc` albo prawy przycisk.
+
+  **Żeby coś znaleźć, po prostu pisz** (albo najpierw kliknij lupę w prawym dolnym rogu okna). Pomoc
+  wypisze strony, które mają każde wpisane słowo, w tytule albo w tekście, najlepsze na górze, każdą z
+  wierszem, w którym jest słowo. Wielkie litery i polskie znaki nie mają znaczenia, a pisać możesz po
+  polsku albo po angielsku. Stronę otworzysz klawiszami w górę i w dół i `Enter` albo kliknięciem;
+  znalezione słowa są na niej podświetlone i podkreślone. `Esc` wraca do listy, a na liście czyści
+  szukanie.
 
   ![Spis treści pomocy](img/help-contents-pl.jpg)
 
   ![Strona pomocy](img/editor-help-pl.jpg)
 
-  **Przycisk menu** otwiera menu edytora ze wszystkimi poleceniami - **NOWA MAPA**, **WCZYTAJ MAPE**,
-  **ZAPISZ MAPE**, **EKSPORT MAPY**, **IMPORT MAPY**, **ZMIEN NAZWE / USUN**, **USTAWIENIA MISJI**, **ROZMIAR MAPY**, **ZAGRAJ
-  ZAPISANA MAPE**, **COFNIJ**, **PONOW**, **SPRAWDZ TORY**, **TEST BEZ ZAPISU**, **POWROT DO MENU**, **WYJDZ Z GRY**;
-  wiersz stanu mówi, co robi to pod myszą. Otwiera je też `Esc`, gdy żaden panel nie jest otwarty i
-  nic nie jest w toku.
+  **Przycisk menu** otwiera menu edytora ze wszystkimi poleceniami: **NOWA MAPA**, **WCZYTAJ MAPE**,
+  **ZAPISZ MAPE**, **EKSPORT MAPY**, **IMPORT MAPY**, **ZMIEN NAZWE / USUN**, **USTAWIENIA MISJI**,
+  **ROZMIAR MAPY**, **ZAGRAJ ZAPISANA MAPE**, **COFNIJ**, **PONOW**, **SPRAWDZ TORY**, **TEST BEZ
+  ZAPISU**, **POWROT DO MENU**, **WYJDZ Z GRY**. Wiersz stanu mówi, co robi polecenie pod myszą. Menu
+  otwiera też `Esc`, gdy żaden panel nie jest otwarty i nic nie jest w toku.
 
   ![Menu edytora](img/editor-menu-pl.jpg)
 
-  Każde okno edytora (pomoc, menu, Wszystkie obiekty, Pojazdy, Przyjazdy pociągów, panel fabryki) ma po
-  lewej te same **siedem okrągłych przycisków**, tam, gdzie menu gry pod Esc ma swoje; od góry:
-  **ustawienia misji**, **cofnij**, opcje (zawsze ciemne: ustawienia gry są w menu głównym albo pod `Esc`,
-  gdy mapa działa w **TEST BEZ ZAPISU**), **pomoc** do tego okna, **armia**, **powrót do menu** (najpierw
-  pyta: czy zapisać zmiany, a gdy nie ma czego zapisać - czy na pewno wrócić) i **powrót do mapy**. Przycisk armii to flaga w kolorze, jaki ta armia ma na tej
-  mapie; kliknięcie przechodzi JAK W MISJACH, NASI, WROG, NEUTRALNI, PIRACI - to ten sam wybór co wiersz
-  **ARMIA** okna (w Przyjazdach pociągów **KTO** przyjazdu). Ciemny przycisk nic w tym oknie nie robi; to,
-  co robi ten pod myszą, pojawia się obok niego. Okrągłe gniazdo w prawym dolnym rogu ma **lupę** szukania - we
-  Wszystkich obiektach, Pojazdach i pomocy; w Przyjazdach pociągów, panelu fabryki i menu, które nie
-  szukają, jest szara i przygaszona, bez pola pod oknem.
+  Każde okno edytora (pomoc, menu, Wszystkie obiekty, Pojazdy, Przyjazdy pociągów, panel fabryki) ma
+  po lewej te same **siedem okrągłych przycisków**, tam, gdzie menu gry pod Esc ma swoje. Od góry:
+  **ustawienia misji**, **cofnij**, opcje (zawsze ciemny: ustawienia gry są w menu głównym, a w **TEST
+  BEZ ZAPISU** pod `Esc`), **pomoc** do tego okna, **armia**, **powrót do menu** (najpierw pyta, czy
+  zapisać zmiany, a gdy nie ma czego - czy na pewno wrócić) i **powrót do mapy**. Przycisk armii to
+  flaga w kolorze tej armii na tej mapie. Kliknięcie przełącza JAK W MISJACH, NASI, WROG, NEUTRALNI,
+  PIRACI - tak samo jak wiersz **ARMIA** okna (w Przyjazdach pociągów **KTO** przyjazdu).
 
-**Większy edytor:** **INTERFEJS EDYTORA** w ustawieniach gry (pod **WIELKOSC INTERFEJSU**) powiększa
-dwa albo trzy razy pasek edytora, jego wiersze, wiersz stanu, podpowiedzi, przyciski ? i menu oraz każdy
-panel, niezależnie od interfejsu samej gry; mapa zostaje tak ostra jak wcześniej. Wybór jest taki jak dla
-gry (dwa razy od 1920 x 1080, trzy razy od 2560 x 1440) i działa przy następnym rysowaniu edytora.
-**TEST BEZ ZAPISU** pokazuje pasek gry w wielkości gry.
+  Ciemny przycisk nic w danym oknie nie robi, a to, co robi przycisk pod myszą, pojawia się obok niego.
+  W prawym dolnym rogu okna jest okrągłe gniazdo z **lupą** szukania - we Wszystkich obiektach,
+  Pojazdach i pomocy. W Przyjazdach pociągów, panelu fabryki i menu nic się nie szuka, więc lupa jest
+  tam szara i przygaszona, a pod oknem nie ma pola.
 
-**Poruszanie się:** krawędź ekranu, klawisze strzałek albo przeciąganie środkowym przyciskiem myszy.
+**Większy edytor.** **INTERFEJS EDYTORA** w ustawieniach gry (pod **WIELKOSC INTERFEJSU**) powiększa
+dwa albo trzy razy pasek edytora z jego wierszami, wiersz stanu, podpowiedzi, przyciski ? i menu oraz
+każdy panel, niezależnie od interfejsu gry; mapa zostaje tak samo ostra. Wielkości są te same co w
+grze (dwa razy od 1920 x 1080, trzy razy od 2560 x 1440), a zmianę widać od razu. **TEST BEZ ZAPISU**
+pokazuje pasek gry w wielkości ustawionej dla gry.
 
-**Powiększenie:** kółko myszy nad mapą pokazuje więcej mapy (aż do całej, gdy się mieści) albo ją przybliża
-(do trzech razy), a punkt pod kursorem zostaje na miejscu, jak w misji; `Ctrl+0` wraca do 100 %. To, co kółko
-robiło dotąd dla narzędzi - obrót, rozmiar pędzla, rampa Torów, promień rozrzucania - jest teraz pod
-Ctrl+kółkiem (Shift+kółko i klawisze jak dotąd); nad paskiem i jego wierszami kółko nic nie robi, a w otwartym
-panelu (pomoc, paleta) zmienia strony jak dotąd. Wiersz stanu mówi, jakie jest powiększenie. Pasek, wiersze, panele i wiersz stanu zachowują swoją
-wielkość; wszystko na mapie - zaznaczanie, przeciąganie, narzędzia - działa jak wcześniej. Oddalony widok
-edytor rysuje dłużej, więc działa wolniej. Test poziomu zaczyna się w powiększeniu samej gry, a po powrocie
-wraca twoje.
+**Poruszanie się.** Przewijasz mapę, podjeżdżając myszą do krawędzi ekranu, klawiszami strzałek albo
+przeciągając ją środkowym przyciskiem myszy.
 
-**Własne tekstury** (pierwsza obsługa modów). Włóż obrazki do folderu `mods\textures\` w folderze gry
-(Setup go zakłada, z notką), a **Malowanie terenu** ma je po teksturach gry, za **WLASNE:**, w kolejności
-nazw plików; nazwą pod myszą i w wierszu stanu jest nazwa pliku. PNG, BMP albo JPEG, od 8 x 8 do
-1024 x 1024 pikseli, najwyżej 32 obrazki i razem 4 miliony pikseli (na przykład szesnaście po 512 x 512);
-mały powtarza się częściej - 128 x 128 do 256 x 256 to mniej więcej skala gry.
-Obrazek kładzie się obok siebie taki, jaki jest, każda kopia prosto (żeby teren nie miał szwów, użyj obrazka zrobionego do kafelkowania).
-**OBROT** (0, 90, 180, 270; także R i E) i **UKLADANIE** (**OBOK SIEBIE** albo **LUSTRZANIE**) w rzędzie ustawiają, jak kładzie się wybrana tekstura - także tekstury gry, które zaczynają lustrzanie, jak zawsze.
-Przezroczystość PNG jest zachowana: przezroczyste części zostawiają teren taki, jaki był, półprzezroczyste mieszają się z nim.
-Plik `_README.txt` w tym folderze, w języku twojej gry, mówi to wszystko; Setup zapisuje go od nowa przy każdej aktualizacji.
-Edytor czyta
-folder, gdy pierwszy raz potrzebuje tekstur, więc po dodaniu obrazków uruchom grę ponownie. Obrazek, którego
-nie może wziąć (uszkodzony, za mały, za duży, o jeden za dużo), pomija: rząd mówi **POMINIETE:** i ile
-(wiersz stanu też), a `logs\LocoFix.log` które i dlaczego. To, co namalujesz, trafia do obrazu terenu samej mapy, więc
-zapisana albo wyeksportowana mapa wygląda tak samo na każdym komputerze, bez twoich obrazków. Aktualizacje
-przez Setup nie ruszają twoich obrazków w tym folderze. Używaj tylko obrazków, do których masz prawo - własnych albo takich,
-których licencja pozwala umieścić je w mapie, którą udostępniasz.
+**Powiększenie.** Kółko myszy nad mapą oddala widok (aż do całej mapy, jeśli się mieści) albo go
+przybliża (najwyżej trzy razy). Punkt pod kursorem zostaje na miejscu, jak w misji. `Ctrl+0` wraca do
+100 %, a wiersz stanu podaje powiększenie. Pasek, panele i wiersz stanu nie zmieniają wielkości, a
+narzędzia działają na mapie tak samo. Oddalony widok edytor rysuje dłużej, więc działa wtedy wolniej.
+Test mapy zaczyna się w powiększeniu gry, a po powrocie wraca twoje.
+
+Obrót, rozmiar pędzla, rampa Torów i promień rozrzucania są pod Ctrl+kółkiem; Shift+kółko i klawisze
+działają jak zawsze. Nad paskiem i jego wierszami kółko nic nie robi, a w otwartym panelu (pomoc,
+paleta) przewraca strony.
+
+**Własne tekstury** (pierwszy krok w stronę modów). Włóż obrazki do folderu `mods\textures\` w
+folderze gry (Setup zakłada go razem z notką). **Malowanie terenu** pokaże je za teksturami gry, po
+napisie **WLASNE:**, w kolejności nazw plików; nazwę pliku widać pod myszą i w wierszu stanu. Zasady:
+- PNG, BMP albo JPEG, od 8 x 8 do 1024 x 1024 pikseli,
+- najwyżej 32 obrazki i razem 4 miliony pikseli (np. szesnaście po 512 x 512),
+- mały obrazek powtarza się częściej; 128 x 128 do 256 x 256 to mniej więcej skala gry.
+
+Obrazek kładzie się obok siebie, taki, jaki jest, każda kopia prosto. Żeby teren nie miał szwów, użyj
+obrazka zrobionego do kafelkowania. W rzędzie **OBROT** (0, 90, 180, 270; także `R` i `E`) i
+**UKLADANIE** (**OBOK SIEBIE** albo **LUSTRZANIE**) ustawiają, jak kładzie się wybrana tekstura, także
+tekstura gry (te zaczynają, jak zawsze, od lustrzanego). Przezroczystość PNG jest zachowana:
+przezroczyste miejsca zostawiają teren bez zmian, a półprzezroczyste mieszają się z nim.
+
+Wszystko to mówi też plik `_README.txt` w tym folderze, w języku twojej gry (Setup zapisuje go od nowa
+przy każdej aktualizacji). Edytor czyta folder wtedy, gdy pierwszy raz potrzebuje tekstur, więc po
+dodaniu obrazków uruchom grę ponownie. Obrazek, którego nie może wziąć (uszkodzony, za mały, za duży, o
+jeden za dużo), pomija. Rząd pokazuje wtedy **POMINIETE:** i ile ich jest (wiersz stanu też), a plik
+`logs\LocoFix.log` mówi, które i dlaczego.
+
+To, co namalujesz, trafia do obrazu terenu samej mapy. Zapisana albo wyeksportowana mapa wygląda więc
+tak samo na każdym komputerze, także bez twoich obrazków. Aktualizacje przez Setup nie ruszają twoich
+obrazków w tym folderze. Używaj tylko obrazków, do których masz prawo: własnych albo takich, których
+licencja pozwala umieścić je w mapie, którą udostępniasz.
 
 **Podstawy edycji** (narzędzie Zaznacz, klawisz 1):
 
 | Czynność | Jak |
 |---|---|
-| zaznaczenie | kliknij obiekt (wagon lub jednostka przed każdym innym obiektem, one przed szynami; najmniejszy z nich pod kursorem); oznacza go kółko |
-| przesunięcie | przeciągnij go |
+| zaznaczenie | kliknij obiekt; zaznaczony ma wokół kółko. Gdy pod kursorem jest kilka rzeczy, najpierw liczą się wagony i jednostki, potem inne obiekty, na końcu szyny, a spośród nich najmniejsza |
+| przesunięcie | przeciągnij obiekt |
 | obrót | R / E albo Ctrl+kółko |
-| wyżej / niżej | PgUp / PgDn o 4 (z Shift o 16) albo Shift+kółko, od 512 pod ziemią do 400 nad nią; Home stawia z powrotem na ziemi - wiersz stanu pokazuje wysokość nad ziemią |
-| zmiana armii | A: nasi, wróg, neutralni, piraci - flagi zmieniają kolor (przy stawianiu A ustala armię następnego obiektu) |
-| usunięcie | Del (Shift+Del: cały pociąg); narzędzie Usun: kliknięcie, albo przeciągnięcie z wciśniętym przyciskiem usuwa wszystko, nad czym przejdzie kursor (jeden krok cofania); Shift+klik: cały odcinek toru |
-| cofnij / ponów | Ctrl+Z / Ctrl+Y - każdą zmianę; pamięta ostatnie 500 kroków |
-| panel obiektu | prawy przycisk myszy na nim |
+| wyżej / niżej | PgUp / PgDn o 4 (z Shiftem o 16) albo Shift+kółko, od 512 pod ziemią do 400 nad nią. Home stawia obiekt z powrotem na ziemi. Wysokość nad ziemią widać w wierszu stanu |
+| zmiana armii | A: nasi, wróg, neutralni, piraci; flagi zmieniają kolor. Przy stawianiu A wybiera armię następnego obiektu |
+| usunięcie | Del (Shift+Del: cały pociąg). Narzędzie Usun: kliknij obiekt albo przeciągnij z wciśniętym przyciskiem, a zniknie wszystko, nad czym przejdzie kursor (jeden krok cofania). Shift+klik: cały odcinek toru |
+| cofnij / ponów | Ctrl+Z / Ctrl+Y - każdą zmianę, do 500 ostatnich kroków |
+| panel obiektu | prawy przycisk myszy na obiekcie |
 
-**Stawianie.** Obiekt staje tam, gdzie go postawisz, także na innych obiektach. Przy szynie fabryka,
-punkt naprawczy, fortyfikacja, kopalnia, semafor, skrzynka z pieniędzmi, wrak i pirackie urządzenia
-toru przyciągają się do toru tak, jak stoją w misjach - podgląd pokazuje gdzie, a wiersz stanu mówi
-"na tor"; z wciśniętym **Shiftem** albo z dala od toru obiekt zostaje tam, gdzie kursor, obrócony tak,
-jak wybrałeś (fabryka ani punkt naprawczy nie dostają tam linii, semafor też nie). **Mina** staje tylko na
-punkcie toru. Nic nie staje we **wrotach fabryki** (w jej środku): fabryka usuwa to, co tam stoi, gdy
-buduje wagon. **Flaga** powiewa na własnym maszcie tam, gdzie ją postawisz, z wiatrem jak wszystkie flagi
-w misjach; z Shiftem nad masztem albo dworcem trafia na niego w miejsce jego flagi. R / E obracają
-flagę masztu, Shift+R / E flagę dworca.
+**Stawianie.** Obiekt staje tam, gdzie go postawisz, także na innych obiektach. Fabryka, punkt
+naprawczy, fortyfikacja, kopalnia, semafor, skrzynka z pieniędzmi, wrak i pirackie urządzenia toru
+postawione blisko szyny przyciągają się do toru tak, jak stoją w misjach; podgląd pokazuje gdzie, a
+wiersz stanu mówi „na tor”. Z **Shiftem** albo z dala od toru obiekt zostaje pod kursorem, obrócony
+tak, jak wybrałeś (fabryka, punkt naprawczy ani semafor nie dostają wtedy linii).
 
-**Panel obiektu** (prawy przycisk) ma jego armię, obrót, wysokość (niżej, wyżej, na ziemi) i usuwanie, kolor semafora i linię przy
-nim, a dla fortyfikacji, kopalni i cytadeli - działo w każdym gnieździe (puste, działo albo
-rakiety; gdy panel jest otwarty, gniazda są ponumerowane na murze, a kliknięcie działa otwiera panel
-jego budowli). Prawy przycisk gdzie indziej albo Esc go zamyka. W każdym panelu - obiektu,
-przyjazdów, fabryki - wiersz stanu u góry mówi, co robi wiersz panelu pod myszą, a to, co można
-kliknąć, jest w nawiasach, [TAK]; pozostałe napisy mówią, czym jest wiersz albo co jest ustawione.
+- **Mina** staje tylko na punkcie toru.
+- We **wrotach fabryki** (w jej środku) nic nie stanie: fabryka usuwa to, co tam stoi, gdy buduje
+  wagon.
+- **Flaga** powiewa na własnym maszcie, z wiatrem, jak flagi w misjach. Z Shiftem postawiona nad masztem
+  albo dworcem trafia na niego, w miejsce jego flagi. `R` / `E` obracają flagę masztu, a `Shift+R` /
+  `Shift+E` flagę dworca.
+
+**Panel obiektu** (prawy przycisk) ma armię, obrót, wysokość (niżej, wyżej, na ziemi) i usuwanie.
+Semafor ma tu też kolor i linię, a fortyfikacja, kopalnia i cytadela - działo w każdym gnieździe
+(puste, działo albo rakiety). Gdy panel jest otwarty, gniazda są ponumerowane na murze, a kliknięcie
+działa otwiera panel jego budowli. Prawy przycisk gdzie indziej albo `Esc` zamyka panel.
+
+W każdym panelu (obiektu, przyjazdów, fabryki) wiersz stanu u góry mówi, co robi wiersz panelu pod
+myszą. To, co można kliknąć, jest w nawiasach, np. [TAK]. Pozostałe napisy mówią, czym jest wiersz
+albo co jest ustawione.
 
 ![Panel fortyfikacji](img/editor-fort-panel-pl.jpg)
 
 ## 6. Samouczek: twoja pierwsza misja
 
-Zrobimy małą misję: pociąg gracza przyjeżdża zza zachodniej krawędzi, gracz ma fabrykę i punkt
-naprawczy, wróg ma na linii fortyfikację z dwoma działami i patrolujący pociąg. Misja jest wygrana,
-gdy wrogowi nie zostanie żadna jednostka.
+Zrobimy małą misję. Pociąg gracza przyjeżdża zza zachodniej krawędzi mapy, a gracz ma fabrykę i punkt
+naprawczy. Wróg ma na linii fortyfikację z dwoma działami i pociąg na patrolu. Misja jest wygrana, gdy
+wrogowi nie zostanie żadna jednostka.
 
 ### 1. Nowa mapa
 
-Edytor startuje na pustej mapie 2048 x 1536 z trawą - możesz zrobić misję od razu na niej i zapisać
-ją pod własną nazwą (`Ctrl+S` za pierwszym razem o nią pyta, np. `most_1`). Dla innego terenu albo
-rozmiaru: przycisk menu → **NOWA MAPA**:
+Edytor startuje na pustej mapie 2048 x 1536 z trawą. Możesz zrobić misję od razu na niej i zapisać ją
+pod własną nazwą (`Ctrl+S` za pierwszym razem o nią zapyta, np. `most_1`). Jeśli chcesz inny teren
+albo rozmiar, kliknij przycisk menu → **NOWA MAPA**:
 
 ![Okno Nowa mapa](img/new-map-pl.jpg)
 
-- **Nazwa** - nazwa mapy, która jest też jej folderem w `maps\` (np. `most_1`: mapa to
-  `maps\most_1\most_1.map`). Do 64 liter angielskich, cyfr, spacji i znaków dozwolonych w nazwach
-  plików Windows.
-- **Teren** - *pusta mapa* z jednej tekstury (trawa, piasek, śnieg, skała ... - płaska i goła, do
+- **Nazwa** - nazwa mapy, a zarazem jej folderu w `maps\` (dla `most_1` mapa to
+  `maps\most_1\most_1.map`). Do 64 znaków: litery angielskie, cyfry, spacje i znaki dozwolone w
+  nazwach plików Windows.
+- **Teren** - *pusta mapa* z jednej tekstury (trawa, piasek, śnieg, skała ...; płaska i goła, do
   malowania), *łąka* albo teren jednej z map kampanii.
-- **Rozmiar** - dla pustej mapy albo łąki: od 512 do 4096 px w każdą stronę co 256 (`-` i `+`), a w
-  całości najwyżej 4096 x 3072 (szersza mapa musi być niższa: edytor trzyma obraz terenu w pamięci,
-  a gra ma 2 GB), albo gotowy: 1024 x 768 (mała, jak misja 1), 2048 x 1536 (większość misji),
-  3072 x 2304 (duża). Linijka pod gotowymi rozmiarami mówi, kiedy mapa jest duża (w całości ponad
-  3072 x 2304: malując ją, zapisuj często) albo za duża. Na początek weź 2048 x 1536.
+- **Rozmiar** - dla pustej mapy albo łąki od 512 do 4096 px w każdą stronę, co 256 (`-` i `+`), ale
+  powierzchnia najwyżej taka jak 4096 x 3072: szersza mapa musi być niższa. Możesz też wziąć gotowy
+  rozmiar: 1024 x 768 (mała, jak misja 1), 2048 x 1536 (jak większość misji) albo 3072 x 2304 (duża).
+  Linijka pod gotowymi rozmiarami ostrzega, gdy mapa jest duża (większa niż 3072 x 2304 - malując ją,
+  zapisuj często) albo za duża. Na początek weź 2048 x 1536.
 
-OK - edytor otwiera nową mapę. Ma już skrypt misji i teksty zrobione z szablonu; uzupełnisz je w
-kroku 10. (**ROZMIAR MAPY** w menu zmienia rozmiar później: mniejsza mapa traci teren i obiekty za
-nową krawędzią - tor może biec jeszcze 300 px dalej, poza zasięgiem wzroku.)
+Kliknij OK, a edytor otworzy nową mapę. Ma już skrypt misji i teksty zrobione z szablonu; uzupełnisz
+je w kroku 10. Rozmiar zmienisz później przez **ROZMIAR MAPY** w menu. Mniejsza mapa traci teren i
+obiekty za nową krawędzią; tor może biec jeszcze 300 px dalej, poza zasięgiem wzroku.
 
 ### 2. Pomaluj teren
 
-**Malowanie terenu** z listwy: jego rząd przycisków nad paskiem ma tekstury (trawa, jasna trawa,
-ściółka, piasek, pustynia, śnieg, lód, skała, ciemna skała, lawa, bagno, dno jeziora, trawnik, bujna
-trawa, wysoka trawa, sucha trawa, jesienna trawa, suche zarośla, torfowisko, kamienne płyty,
-sucha glina, rumowisko, zaspa - wzięte z map kampanii, każda podpisana nad sobą pod
-myszą -, łąkę - teren nowej mapy *łąka*, który nigdy się nie powtarza i styka się z tym terenem bez
-szwu; nie ma OBROTU ani UKLADANIA -; potem twoje własne, jeśli jakieś dodałeś, zob. [własne tekstury](#5-edytor-map); `[` i `]` też je
-wybierają), **ROZMIAR** (8 - 200 px; także Ctrl+kółko), **SILA** (ile
-pokrywa jedno pociągnięcie: mniejsza pozwala mieszać tekstury) i **KRAWEDZ** miękką albo twardą. Maluj
-przeciągając lewym przyciskiem; prawy (albo Shift+przeciąganie) przywraca oryginalny obraz; Alt+klik
-pobiera teksturę spod kursora (także z obrazu pomalowanego i zapisanego wcześniej). Pociągnięcie zaczęte
-na mapie trwa też pod paskiem i jego wierszami, aż puścisz przycisk. Namaluj
-piaszczystą drogę tam, gdzie pobiegną tory, i kilka plam innych tekstur. Pomalowany obraz zapisuje
-się razem z mapą.
+Wybierz **Malowanie terenu** z listwy. Jego rząd nad paskiem ma:
+- tekstury wzięte z map kampanii: trawa, jasna trawa, runo leśne, piasek, pustynia, śnieg, lód, skała,
+  ciemna skała, lawa, bagno, dno jeziora, trawnik, bujna trawa, wysoka trawa, sucha trawa, jesienna
+  trawa, suche zarośla, torfowisko, kamienne płyty, sucha glina, rumowisko, zaspa. Gdy najedziesz na
+  którąś myszą, nad nią pojawia się jej nazwa,
+- **łąkę** - teren nowej mapy *łąka*, który nigdy się nie powtarza i styka się z takim samym terenem
+  bez szwu (nie ma dla niej OBROTU ani UKLADANIA),
+- twoje własne tekstury, jeśli jakieś dodałeś (zob. [własne tekstury](#5-edytor-map)).
+
+Tekstury wybierają też `[` i `]`. Dalej w rzędzie są **ROZMIAR** (8 - 200 px; także Ctrl+kółko),
+**SILA** (ile pokrywa jedno pociągnięcie; słabszym zmieszasz tekstury) i **KRAWEDZ** miękka albo twarda.
+Maluj, przeciągając z lewym przyciskiem. Prawy przycisk (albo Shift+przeciąganie) przywraca oryginalny
+obraz. Alt+klik pobiera teksturę spod kursora, także z obrazu pomalowanego i zapisanego wcześniej.
+Pociągnięcie zaczęte na mapie trwa też nad paskiem, dopóki nie puścisz przycisku. Namaluj piaszczystą
+drogę tam, gdzie pobiegną tory, i kilka plam innych tekstur. Pomalowany obraz zapisuje się razem z mapą.
 
 ### 3. Woda, bagno, lawa
 
-**Woda i lawa** z listwy: w rzędzie **RODZAJ** (jasna woda, ciemna woda, bagno, bagno 2, lawa; `W` je przełącza) i **ROZMIAR**; przeciągaj, żeby ją położyć. Przeciągnięcie jednym rodzajem po drugim podmienia go w całych kwadratach 128 px - jeden rodzaj na kwadrat, tak gra rysuje wodę -; kwadraty, które pociągnięcie podmieni, są obrysowane, zanim zaczniesz malować. Prawy przycisk albo Shift zabiera każdą wodę - na mapie zapisanej wcześniej i na jeziorach samych misji oddaje suchy ląd tak wysoki jak teren wokół, w kolorach pobliskiego gruntu. Obniża teren
-w nieckę z brzegiem, kładzie powierzchnię wody i dodaje jej efekty (kręgi na wodzie, bąble, wybuchy
-lawy) oraz region, w którym wybuchy rozpryskują wodę. Shift+przeciąganie ją usuwa. Jeden rodzaj
-wody ma na mapie jeden poziom, tak jak w misjach. Robot piechoty, który wejdzie w lawę - poniżej
-jej poziomu tam, gdzie lawa przykrywa teren - ginie; woda nikomu nie szkodzi, chyba że skrypt mapy
-tak postanowi (misje 11, 16 i 17).
+Wybierz **Woda i lawa** z listwy. W jej rzędzie są **RODZAJ** (jasna woda, ciemna woda, bagno, bagno 2,
+lawa; `W` je przełącza) i **ROZMIAR**. Przeciągaj, żeby położyć wodę. Narzędzie obniża teren w nieckę
+z brzegiem, kładzie powierzchnię wody i dodaje jej efekty (kręgi na wodzie, bąble, wybuchy lawy) oraz
+region, w którym wybuchy rozpryskują wodę.
 
-Drugi sposób to **Region jasnej wody** (Wszystkie obiekty, temat **Efekty**): prostokąt wody o prostych
-brzegach, bez brzegu terenu i bez efektów - sadzawka, zalana łąka albo dalsza część tafli jeziora.
-Postawiony leży 2 poziomy nad najwyższym terenem pod nim, więc jego wodę widać nad terenem; postawiony
-nad jeziorem jasnej wody z narzędzia wody bierze poziom tego jeziora (jedna tafla). Jego rozmiar
-zmienia się o całe kafle wody (128 px). Co wybrać: jezioro, rzeka albo lawa z brzegiem - narzędzie
-Woda i lawa; płaska tafla jasnej wody - region.
+- Jeden rodzaj wody ma na całej mapie jeden poziom, tak jak w misjach.
+- Gra rysuje wodę w kwadratach 128 px, po jednym rodzaju na kwadrat, więc przeciągnięcie jednym
+  rodzajem po drugim podmienia go w całych kwadratach (przed malowaniem są obrysowane).
+- Prawy przycisk albo Shift+przeciąganie zabiera każdą wodę, także na mapie zapisanej wcześniej i na
+  jeziorach samych misji. Zostaje suchy ląd, tak wysoki jak teren wokół, w kolorach pobliskiego
+  gruntu.
 
-Trzeci sposób jest taki jak w misjach (strona pomocy 32): rząd **TWORZY** narzędzia **Region** - jasna
-woda, ciemna woda, bagno, bagno 2 albo lawa. Przeciągnięcie kładzie taflę tej wody na prostokącie na
-jednym poziomie (nową tuż nad terenem), Shift+przeciągnięcie ją zabiera, **CALA MAPA** kładzie ją wszędzie
-pod terenem, a **POZIOM** `-` `+` podnoszą albo obniżają całą taflę. Widać ją tylko tam, gdzie teren jest
-niżej niż jej poziom: obniż teren pod nią Wysokością terenu, żeby zrobić jezioro albo jamę z lawą
-(trzymaj ją 5 poziomów albo więcej pod terenem tam, gdzie ma jej nie być widać), albo podnieś taflę,
-żeby zalać teren. Skrypt mapy może ją podnosić i obniżać w czasie gry, jak powódź w misji 15 - **Przypływ
-wody** w Ustawieniach misji dopisuje to sam (krok 10).
+Robot piechoty, który wejdzie w lawę (poniżej jej poziomu, tam gdzie lawa przykrywa teren), ginie.
+Woda nikomu nie szkodzi, chyba że tak postanowi skrypt mapy (misje 11, 16 i 17).
 
-Narzędzie **Wysokosc terenu** kształtuje teren swoim rzędem przycisków nad paskiem: tryb -
-**PODNIES/OBNIZ** (lewy przycisk podnosi, prawy obniża), **WYROWNAJ**, **WYGLADZ**, **RAMPA** (przeciągnij
-z jednego punktu do drugiego: równy spadek między ich poziomami, np. podjazd na płaskowyż) i
-**NIEROWNOSCI** (lekkie losowe nierówności); **ROZMIAR** (także Ctrl+kółko), **SILA** (jak szybko działa) i
-**KRAWEDZ** miękka albo twarda (twarda: urwiska i płaskowyże). Shift wyrównuje, a Ctrl wygładza na
-jeden ruch bez zmiany trybu; `M` przełącza tryby. Pędzel działa dalej, gdy trzymasz go w miejscu, a
-poziom pod kursorem zawsze widać w wierszu stanu. Obraz terenu idzie za
-wysokościami: wzgórze widać jako wzgórze z cieniem i zasłania to, co stoi za nim, w edytorze i w grze
-(obraz zapisuje się z mapą; na terenie misji kampanii staje się własnym obrazem mapy). Poziomice co
-4 poziomy pokazują wysokości, gdy narzędzie jest wybrane; `H` pokazuje je przy każdym narzędziu.
-**Wyrównywanie** bierze poziom miejsca, w którym zaczynasz - zacznij na torze, żeby zrobić płaskowyż
-na wysokości toru - albo poziom pobrany przez Alt+klik. Obiekty zostają na ziemi; torów i terenu tuż przy nich narzędzie nie rusza - **TORY: NIE ZASLANIANE**
-w jego wierszu -, więc szyny zostają widoczne w wykopie; **ZASLANIANE** pozwala pędzlowi zmieniać i je,
-a teren może przykryć szyny.
+Drugi sposób to **Region jasnej wody** (Wszystkie obiekty, temat **EFEKTY**): prostokąt wody o prostych
+brzegach, bez brzegu terenu i bez efektów - na sadzawkę, zalaną łąkę albo dalszą część tafli jeziora.
+Leży 2 poziomy nad najwyższym terenem pod nim, więc jego wodę widać. Postawiony nad jeziorem jasnej wody
+z narzędzia Woda i lawa bierze jego poziom i tworzy z nim jedną taflę. Jego rozmiar zmienia się o całe
+kafle wody (128 px). Co wybrać? Jezioro, rzekę albo lawę z brzegiem zrób narzędziem Woda i lawa, płaską
+taflę jasnej wody - regionem.
 
-Obiekt może też stać wyżej albo niżej sam: zaznacz go i naciśnij `PgUp` / `PgDn` (albo Shift+kółko,
-albo WYSOKOSC w jego panelu) - od 512 pod ziemią (zagłębiony w nią) do 400 nad nią; `Home` stawia go z powrotem na ziemi. Wagony i szyny zostają na torach.
-Kilka jednostek i dział gra zawsze sama stawia na ziemi; wiersz stanu to mówi.
+Trzeci sposób jest taki, jak robiły to misje (strona pomocy 32). W narzędziu **Region** rząd
+**TWORZY** ma jasną wodę, ciemną wodę, bagno, bagno 2 i lawę:
+- przeciągnięcie kładzie taflę tej wody na prostokącie, na jednym poziomie (nową tuż nad terenem),
+- Shift+przeciągnięcie ją zabiera,
+- **CALA MAPA** kładzie ją wszędzie, pod terenem,
+- **POZIOM** `-` `+` obniżają albo podnoszą całą taflę.
+
+Taflę widać tylko tam, gdzie teren jest niżej niż jej poziom. Żeby zrobić jezioro albo jamę z lawą,
+obniż pod nią teren narzędziem Wysokosc terenu. Tam, gdzie ma jej nie być widać, trzymaj ją co
+najmniej 5 poziomów pod terenem. Możesz też podnieść taflę i zalać teren. Skrypt mapy może ją podnosić
+i obniżać w czasie gry, jak powódź w misji 15; **Przypływ wody** w Ustawieniach misji dopisze to sam
+(krok 10).
+
+Narzędzie **Wysokosc terenu** kształtuje teren. W jego rzędzie nad paskiem wybierasz tryb:
+- **PODNIES/OBNIZ** - lewy przycisk podnosi, prawy obniża,
+- **WYROWNAJ**,
+- **WYGLADZ**,
+- **RAMPA** - przeciągnij z jednego punktu do drugiego, a dostaniesz równy spadek między ich
+  poziomami, np. podjazd na płaskowyż,
+- **NIEROWNOSCI** - lekkie, losowe nierówności.
+
+Są tam też **ROZMIAR** (także Ctrl+kółko), **SILA** (jak szybko pędzel działa) i **KRAWEDZ** miękka
+albo twarda (twarda robi urwiska i płaskowyże). `M` przełącza tryby, a Shift wyrównuje i Ctrl wygładza
+na jeden ruch. Pędzel trzymany w miejscu działa dalej. Poziom pod kursorem widać w wierszu stanu.
+
+Obraz terenu idzie za wysokościami. Wzgórze wygląda jak wzgórze, z cieniem, i zasłania to, co stoi za
+nim, w edytorze i w grze. Obraz zapisuje się z mapą; na terenie misji kampanii staje się własnym
+obrazem mapy. Gdy narzędzie jest wybrane, poziomice co 4 poziomy pokazują wysokości. `H` pokazuje je
+przy każdym narzędziu.
+
+**Wyrównywanie** bierze poziom miejsca, w którym zaczynasz ruch, albo poziom pobrany przez Alt+klik.
+Zacznij na torze, a zrobisz płaskowyż na wysokości toru. Obiekty zostają na ziemi. Torów i terenu tuż
+przy nich narzędzie nie rusza (w jego rzędzie **TORY: NIE ZASLANIANE**), więc szyny zostają widoczne w
+wykopie. Przy **ZASLANIANE** pędzel zmienia i ten teren, a wtedy teren może przykryć szyny.
+
+Sam obiekt podniesiesz albo zagłębisz klawiszami `PgUp` / `PgDn` (albo Shift+kółkiem, albo
+WYSOKOSC w panelu): od 512 pod ziemią do 400 nad nią; `Home` stawia go z powrotem na ziemi. Wagony i
+szyny zostają na torach, a kilka jednostek i dział gra zawsze stawia na ziemi (wiersz stanu to powie).
 
 ### 4. Główna linia
 
-**Tory** (klawisz 3). Kliknij, żeby zacząć odcinek - na końcu szyny mapy albo gdziekolwiek - a
-następne kliknięcie kładzie go w stronę kursora - **jedną szynę**, gdy kursor jest blisko początku,
-a cały **ciąg** prostych i łuków w jego stronę, gdy jest dalej - i kończy go; kolejne kliknięcie
-zaczyna nowy odcinek (na końcu szyny w promieniu 20 px, więc dalszy ciąg to jedno kliknięcie więcej).
-Prawy przycisk (albo Esc) anuluje zaczęty odcinek, a kliknięcie kółkiem myszy usuwa szynę pod kursorem (Ctrl+Z ją
-przywraca). Podgląd zawsze pokazuje szyny, które kliknięcie położy; narzędzie kładzie to, co
-klikniesz - na innym torze, przez jego styki, ślepy koniec, ostry skręt, tę samą szynę jeszcze raz.
-Nie zostanie położona tylko 7. szyna w jednym punkcie (gra pozwala na 6): jej końce są **czerwone**,
-a wiersz stanu to mówi. Dobrze wiedzieć:
+**Tory** (klawisz 3). Kliknij, żeby zacząć odcinek: na końcu szyny albo gdziekolwiek. Drugie
+kliknięcie kładzie tor w stronę kursora i kończy odcinek: **jedną szynę**, gdy kursor jest blisko
+początku, a dalej - cały **ciąg** prostych i łuków. Kolejne kliknięcie zaczyna nowy odcinek i łapie
+się końca szyny w promieniu 20 px, więc dalszy ciąg to tylko jedno kliknięcie więcej. Prawy przycisk
+(albo `Esc`) anuluje zaczęty odcinek, a kliknięcie kółkiem usuwa szynę pod kursorem (`Ctrl+Z` ją
+przywraca).
 
-- krok to 71 x 50 px albo jego połowa (siatka torów);
-- skręt zawsze przez **łuk** (prosta szyna nie łączy się wprost ze skośną); ostrzejszy skręt zostanie
-  położony, ale pociągi zawracają w tym miejscu;
-- **rozjazd**: zacznij nową linię w punkcie istniejącej - odgałęzienie to prosta szyna i łuk o tym
-  samym środku, **rozjazd Y** jak w misjach;
-- **skrzyżowanie**: połóż linię w poprzek dowolnego toru, także przez punkt, w którym stykają się jego
-  szyny; pociągi je przejeżdżają, ale nie skręcą tam na drugi tor. Strona 23 pomocy opisuje siatkę.
+Podgląd zawsze pokazuje szyny, które położy kliknięcie. Narzędzie kładzie to, co klikniesz: na innym
+torze, przez jego styki, ślepy koniec, ostry skręt, nawet tę samą szynę drugi raz. Nie położy tylko
+siódmej szyny w jednym punkcie (gra pozwala na sześć): jej końce są wtedy **czerwone**, a wiersz stanu
+mówi dlaczego. Dobrze wiedzieć:
 
-**Styki.** Dwie szyny łączą się tylko tam, gdzie ich końce spotykają się zwrócone w przeciwne strony na
-tej samej wysokości, więc tor może wyglądać na połączony, choć nie jest. W narzędziu Tory każdy koniec
-toru ma mały **żółty** znak - bocznica, linia za krawędzią mapy - a **czerwony** pokazuje miejsce, gdzie
-tor wygląda na połączony, ale nie jest, albo gdzie pociągi mogą tylko zawrócić: koniec kilka pikseli od
-innej szyny, szyny stykające się na dwóch wysokościach albo pod kątem, V (dwie szyny z jednego punktu i
-nic dalej), koniec, który tylko dotyka boku innej szyny. Znaki pytają sieć torów, którą gra buduje, gdy
-mapa rusza, więc mówią, gdzie pociągi jadą dalej, a nie tylko jak tor wygląda. Trzeci wiersz stanu je liczy. Gdy kładziesz linię, koniec podglądu jest **zielony** tam, gdzie
-kliknięcie połączy się z torem, a **pomarańczowy** tam, gdzie skończy się przy szynie bez połączenia; wiersz
-stanu mówi dlaczego. **PRZYCIAGANIE: WL.** w rzędzie (domyślnie) kładzie ostatnie szyny takiego
-kliknięcia od nowa, tak żeby jego koniec trafił w pobliski koniec szyny i się z nim połączył - podgląd to
-pokazuje; **WYL.** kładzie szyny dokładnie tak, jak klikniesz, dla torów, które mają zostać osobno.
-Menu -> **SPRAWDZ TORY** przechodzi po kolei przez miejsca do sprawdzenia - kamera na każdym, żółty pierścień
-wokół i wiersz mówiący, co jest nie tak; `J` następne, `Shift+J` poprzednie, `Esc` koniec. Strona 33 pomocy
-to podsumowuje.
+- Krok to 71 x 50 px albo jego połowa (siatka torów).
+- Skręca się zawsze przez **łuk**, bo prosta szyna nie łączy się wprost ze skośną. Ostrzejszy skręt
+  zostanie położony, ale pociągi będą w tym miejscu zawracać.
+- **Rozjazd**: zacznij nową linię w punkcie istniejącej. Odgałęzienie to prosta szyna i łuk o tym
+  samym środku - **rozjazd Y**, jak w misjach.
+- **Skrzyżowanie**: połóż linię w poprzek dowolnego toru, także przez punkt, w którym stykają się jego
+  szyny. Pociągi przez nie przejadą, ale nie skręcą tam na drugi tor. Siatkę opisuje strona 23 pomocy.
 
-Główną linię połóż tak, jak robią to misje: **zza zachodniej krawędzi** (przewiń nad siatkę) przez
-mapę, żeby pociągi przyjeżdżały i odjeżdżały poza widokiem. Potem bocznica na fabrykę: odgałęzienie
-od linii przez Y, prosty odcinek kończący się **ślepym końcem**.
+**Styki.** Dwie szyny łączą się tylko tam, gdzie ich końce spotykają się na tej samej wysokości,
+zwrócone do siebie. Tor może więc wyglądać na połączony, choć nie jest. W narzędziu Tory każdy koniec
+toru ma mały znak:
+- **żółty** - zwykły koniec: bocznica, linia za krawędzią mapy,
+- **czerwony** - tor wygląda na połączony, ale nie jest, albo pociągi mogą tu tylko zawrócić: koniec
+  kilka pikseli od innej szyny, szyny stykające się na dwóch wysokościach albo pod kątem, V (dwie
+  szyny z jednego punktu i nic dalej), koniec, który tylko dotyka boku innej szyny.
 
-Rząd nad paskiem zaczyna się od dwóch trybów narzędzia Tory, **KLADZ TORY** i **MALUJ PODSYPKE** (niżej). Rząd
-KLADZ TORY ma dwa wybory, każdy w obrazkach. **SZYNA** to same szyny: zwykłe, bagienne (cienkie szyny bez
-podkładów) albo lodowe (szyny na lekkich kozłach), całe albo zniszczone. **POD NIMI** to to, co leży pod szynami:
-nic, podsypka (łąka, lód, wulkan, pustynia), drewniane podpory bagna albo most (łukowy, ceglany albo przęsło).
-Oba wybory łączysz dowolnie - zwykłe szyny na podporach, gołe szyny bagienne, bagienne na podsypce - a obrazki
-pokazują, co dostaniesz: każda podsypka i podpory z kawałkiem szyny na wierzchu. Podgląd w czasie kładzenia też
-pokazuje to, co pójdzie pod szyny. Linia na podporach stoi nad ziemią jak linie bagienne w misjach; zaczęta nad
-wodą stoi nad wodą. Kliknięcie w koniec szyny prowadzi tor dalej tak, jaki jest (te same szyny i to samo pod
-nimi); przed następnym kliknięciem możesz jeszcze zmienić oba wybory. Z mostem pod szynami kawałki mostu idą pod
-proste odcinki, połączone końcami, a szyny leżą na pomoście; łuki i rampy zostają bez mostu (wiersz stanu podaje,
-ile ich jest). Rząd pokazuje wtedy też **WYSOKOSC** mostu, jak w narzędziu Mosty: na wysokości toru most widać
-tam, gdzie pod szynami jest dolina albo woda. Szyny i ich most to jedno cofnięcie. `V` przełącza sześć zwykłych
-rodzajów (zwykłe na podsypce, bagienne na podporach, lodowe i zniszczone), a wiersz stanu nazywa wynik. Rząd
-ustawia też, czy szyny idą w górę, płasko albo w dół: `PgUp` / `PgDn` albo Ctrl+kółko sprawiają, że każda kładziona szyna wznosi się albo opada o stopień po poprzedniej, dopóki tego nie zmienisz (rampy na
-wyższy teren: każda rampa to 11 poziomów; wiersz stanu pokazuje poziom). Szyny na ziemi mają teren
-tuż nad sobą (wzgórze na ich drodze zostaje ścięte do nich); rampa albo podniesiona linia zostawia teren
-pod sobą taki, jaki był, i stoi na podsypce, która wygląda jak nasyp - chyba że w rzędzie **TEREN POD
-WZNOSZACYMI SZYNAMI** (albo `G`) jest **LAGODNIE** lub **OSTRO**: wtedy teren pod wznoszącymi się szynami
-jest podnoszony, z szerokim albo krótkim stokiem (jedno cofnięcie razem z szyną). Linię na wzgórze najpierw wprowadź po rampach, potem podnieś teren
-wokół jej końca i wyrównaj go, zaczynając na torze. `B` włącza i wyłącza podsypkę pod nowymi szynami (rodzaj zostaje). Kliknięcie
-kółkiem, Del albo narzędzie Usun usuwa szynę; Shift+klik narzędziem Usun usuwa cały odcinek.
+Znaki pokazują, gdzie pociągi naprawdę pojadą dalej, a nie tylko jak tor wygląda. Trzeci wiersz stanu
+je liczy.
 
-**Podsypka.** Podsypka to obiekt gry pod każdą szyną, jak w większości misji. Nowe tory dostają
-podsypkę wybraną w rzędzie narzędzia Tory, **POD NIMI** (łąka, lód, wulkan, pustynia albo brak; `B`
-ją włącza i wyłącza). Żeby podmienić podsypkę pod gotowym torem - zwykłą na wulkaniczną - **Tory**
-→ **TRYB: MALUJ PODSYPKE** → **KLADZIE: OBIEKTY**: wybierz obrazek podsypki w rzędzie i przeciągnij wzdłuż
-szyn - kropki pokazują, które szyny pędzel sięga - a dostają tę podsypkę zamiast dotychczasowej;
-prawy przycisk albo Shift zabiera ich podsypkę (także luźną, zostawioną przez starszą wersję
-edytora), **POD CALA MAPA** podmienia pod każdą szyną naraz. Nic nie zostaje luzem na ziemi, obraz
-terenu nie jest ruszany. (Podsypka wybrana w palecie - temat **Kolej** - albo na listwie dekoracji otwiera
-MALUJ PODSYPKE z tą podsypką. Malowanie terenu maluje już tylko tekstury.)
+Gdy kładziesz linię, koniec podglądu jest **zielony** tam, gdzie kliknięcie połączy się z torem, a
+**pomarańczowy** tam, gdzie skończy się przy szynie bez połączenia; wiersz stanu mówi dlaczego.
+**PRZYCIAGANIE: WL.** w rzędzie (domyślnie) kładzie ostatnie szyny takiego kliknięcia od nowa, tak żeby
+koniec trafił w pobliski koniec szyny i się z nim połączył; podgląd to pokazuje. **WYL.** kładzie szyny
+dokładnie tak, jak klikniesz - dla torów, które mają zostać osobno.
 
-**KLADZIE: PAS** to co innego: wmalowuje pas żwiru w obraz terenu pod szynami, po których przejdzie
-pędzel, tak jak zrobiły to trzy misje zamiast kłaść obiekty: **RODZAJ**, **SZEROKOSC** (28 px, jak w
-misjach), **ROZMIAR**, **SILA**, **KRAWEDZ**; pas idzie wzdłuż łuków, rozjazdów i ramp, obiekty
-podsypki tych szyn zostają. Prawy przycisk przywraca oryginalny obraz, Alt+klik pobiera rodzaj,
+Menu → **SPRAWDZ TORY** prowadzi po kolei przez miejsca do sprawdzenia: kamera staje na każdym, wokół
+jest żółty pierścień, a wiersz mówi, co jest nie tak. `J` - następne, `Shift+J` - poprzednie, `Esc` -
+koniec. Podsumowanie jest na stronie 33 pomocy.
+
+Główną linię połóż jak w misjach: **zza zachodniej krawędzi** (przewiń widok nad siatkę) przez mapę,
+żeby pociągi przyjeżdżały i odjeżdżały poza zasięgiem wzroku. Potem zrób bocznicę na fabrykę:
+odgałęzienie od linii przez Y i prosty odcinek zakończony **ślepym końcem**.
+
+Rząd nad paskiem zaczyna się od dwóch trybów narzędzia Tory: **KLADZ TORY** i **MALUJ PODSYPKE** (o nim
+niżej). W trybie KLADZ TORY wybierasz dwie rzeczy, obie na obrazkach:
+- **SZYNA** - same szyny: zwykłe, bagienne (cienkie, bez podkładów) albo lodowe (na lekkich kozłach),
+  całe albo zniszczone,
+- **POD NIMI** - to, co leży pod szynami: nic, podsypka (łąka, lód, wulkan, pustynia), drewniane
+  podpory bagna albo most (łukowy, ceglany albo przęsło).
+
+Oba wybory łączysz dowolnie: zwykłe szyny na podporach, gołe szyny bagienne, bagienne na podsypce.
+Obrazki (podsypki i podpory z kawałkiem szyny na wierzchu) i podgląd pokazują, co dostaniesz.
+
+- Linia na podporach stoi nad ziemią jak linie bagienne w misjach, a zaczęta nad wodą stoi nad wodą.
+- Kliknięcie w koniec szyny prowadzi tor dalej taki, jaki jest (przed następnym kliknięciem możesz
+  jeszcze zmienić oba wybory).
+- Gdy pod szynami jest most, jego kawałki idą pod proste odcinki, połączone końcami, a szyny leżą na
+  pomoście. Łuki i rampy zostają bez mostu (wiersz stanu podaje, ile ich jest). Rząd pokazuje wtedy
+  też **WYSOKOSC** mostu, jak w narzędziu Mosty. Most na wysokości toru widać tam, gdzie pod szynami
+  jest dolina albo woda. Szyny razem z mostem to jedno cofnięcie.
+- `V` przełącza sześć zwykłych rodzajów (zwykłe na podsypce, bagienne na podporach, lodowe i
+  zniszczone), a wiersz stanu nazywa wynik.
+
+W rzędzie ustawiasz też, czy szyny idą w górę, płasko czy w dół. Po `PgUp` / `PgDn` albo Ctrl+kółku
+każda kolejna szyna wznosi się albo opada o stopień względem poprzedniej, dopóki tego nie zmienisz.
+Tak robi się rampy na wyższy teren. Każda rampa to 11 poziomów, a wiersz stanu pokazuje poziom.
+
+Szyny na ziemi mają teren tuż nad sobą: wzgórze na ich drodze zostaje ścięte do ich wysokości. Rampa
+albo podniesiona linia zostawia teren pod sobą taki, jaki był, i stoi na podsypce, która wygląda jak
+nasyp. Możesz to zmienić w rzędzie **TEREN POD WZNOSZACYMI SZYNAMI** (albo klawiszem `G`). Przy
+**LAGODNIE** albo **OSTRO** teren pod wznoszącymi się szynami zostaje podniesiony, z szerokim albo
+krótkim stokiem; cofasz to razem z szyną. Linię na wzgórze najpierw wprowadź po rampach, potem podnieś
+teren wokół jej końca i wyrównaj go, zaczynając na torze.
+
+Szynę usuwa kliknięcie kółkiem, `Del` albo narzędzie Usun. Shift+klik narzędziem Usun usuwa cały
+odcinek.
+
+**Podsypka.** Pod każdą szyną leży podsypka, jak w większości misji. Nowe tory dostają tę wybraną w
+**POD NIMI** (łąka, lód, wulkan, pustynia albo brak); `B` ją włącza i wyłącza, a rodzaj zostaje.
+
+Żeby podmienić podsypkę pod gotowym torem, np. zwykłą na wulkaniczną, wybierz **Tory** → **TRYB:
+MALUJ PODSYPKE** → **KLADZIE: OBIEKTY**. Kliknij obrazek podsypki w rzędzie i przeciągnij wzdłuż szyn.
+Szyny, których sięga pędzel (pokazują je kropki), dostają nową podsypkę. Prawy przycisk albo Shift
+zabiera podsypkę, także luźną, zostawioną przez starszą wersję edytora. **POD CALA MAPA** podmienia
+ją pod każdą szyną naraz. Nic nie zostaje luzem na ziemi, a obraz terenu jest nietknięty.
+
+Podsypka wybrana w palecie (temat **KOLEJ**) albo w rzędzie dekoracji też otwiera MALUJ PODSYPKE z tą
+podsypką. Malowanie terenu maluje już tylko tekstury.
+
+**KLADZIE: PAS** działa inaczej: wmalowuje pas żwiru w obraz terenu pod szynami, nad którymi przejdzie
+pędzel. Tak zrobiły to trzy misje, zamiast kłaść obiekty. Ustawiasz **RODZAJ**, **SZEROKOSC** (28 px,
+jak w misjach), **ROZMIAR**, **SILA** i **KRAWEDZ**. Pas idzie wzdłuż łuków, rozjazdów i ramp, a
+podsypka tych szyn zostaje. Prawy przycisk przywraca oryginalny obraz, Alt+klik pobiera rodzaj, a
 **POD CALA MAPA** maluje pas pod każdą szyną mapy naraz. Jedno pociągnięcie to jedno cofnięcie.
 
 ![Podsypka pod rozjazdem](img/paint-bed-pl.jpg)
 
 ### 5. Przyjazdy pociągów
 
-**Przyjazdy pociagow** (listwa) otwiera panel z pociągami, które w czasie misji wjeżdżają na mapę -
-pociąg gracza na start, posiłki, fale wroga. Najpierw jest ich lista, każdy przyjazd w dwóch wierszach
-zwykłych słów („1. NASI, WJAZD 1: Lokomotywa + WAGONY: 1”, „NA POCZATKU, RAZ”); kliknięcie otwiera
-przyjazd, **+ NOWY** tworzy nowy, **KOPIUJ n** i **USUN n** dotyczą ostatnio otwartego.
+**Przyjazdy pociagow** (na listwie) otwiera panel z pociągami, które w czasie misji wjeżdżają na mapę:
+pociąg gracza na start, posiłki, fale wroga. Najpierw widzisz ich listę, każdy przyjazd w dwóch
+wierszach zwykłych słów („1. NASI, WJAZD 1: Lokomotywa + WAGONY: 1”, „NA POCZATKU, RAZ”). Kliknięcie
+otwiera przyjazd, **+ NOWY** tworzy nowy, a **KOPIUJ n** i **USUN n** działają na ostatnio otwartym.
 
 ![Lista przyjazdów](img/arrivals-pl.jpg)
 
-W przyjeździe każdy wiersz to jedna rzecz (nowy to pociąg naszych, który jedzie do punktu):
+Otwarty przyjazd ma po wierszu na każdą sprawę (nowy to pociąg naszych, który jedzie do punktu):
 
-- **KTO** - nasi, wróg, neutralni albo piraci;
-- **SKLAD** - w kolejności pociągu. Z lewej to, co dotyczy całego pociągu: **+ WAGON** dodaje na koniec
-  z palety Pojazdy, **SZABLON...** pokazuje listę składów autorów z nazwami. Kliknięcie wagonu go wybiera
-  (drugie: żaden), a z prawej są jego przyciski: **< n >** go przesuwa (n to jego miejsce), **+ ZA NIM**
-  dodaje wagon tuż za nim, **USUN** go zabiera - wszystkie naraz. Przytrzymaj wagon (albo **+ WAGON**,
-  **+ ZA NIM**), a nad nim otworzą się jednostki: puść na jednej, by wstawić ją w miejsce tego wagonu
-  (albo dodać). Lokomotywa może stać w dowolnym miejscu
-  składu;
-- **WJAZD** - **WSKAZ**, potem kliknij główną linię **za zachodnią krawędzią**, co najmniej dwa
-  wagony od końca toru: tam powstaje pociąg, wagon za wagonem (bez świateł na wjeździe cały pociąg
-  stoi za nim), i rusza, gdy jest cały;
-- **KIEDY** - **NA POCZATKU**, **PO** czasie, **GDY GRACZ NIE MA POCIAGU** albo **GDY GRACZ ZAPLACI**
-  kwotę (te dwa **NIE WCZESNIEJ NIZ** po czasie);
-- **POWTORZ** - **RAZ**, ileś **RAZY** albo **BEZ KONCA**, **CO** tyle sekund;
+- **KTO** - nasi, wróg, neutralni albo piraci.
+- **SKLAD** - wagony w kolejności pociągu. Z lewej są przyciski dla całego pociągu: **+ WAGON** dodaje
+  wagon z palety Pojazdy na koniec, a **SZABLON...** pokazuje listę składów autorów z nazwami.
+  Kliknięcie wagonu go wybiera (drugie odznacza), a z prawej są wtedy jego przyciski: **< n >** przesuwa
+  go (n to jego miejsce), **+ ZA NIM** dodaje wagon tuż za nim, **USUN** go zabiera. Przytrzymaj wagon
+  (albo **+ WAGON** czy **+ ZA NIM**), a nad nim otworzą się jednostki; puść przycisk na jednej, żeby
+  wstawić ją w miejsce wagonu albo dodać. Lokomotywa może stać w dowolnym miejscu składu.
+- **WJAZD** - kliknij **WSKAZ**, a potem główną linię **za zachodnią krawędzią**, co najmniej dwa wagony
+  od końca toru. Tam pociąg powstaje, wagon za wagonem, i rusza, gdy jest cały. Jeśli na wjeździe nie
+  ma świateł, cały pociąg stoi za nim.
+- **KIEDY** - **NA POCZATKU**, **PO** jakimś czasie, **GDY GRACZ NIE MA POCIAGU** albo **GDY GRACZ
+  ZAPLACI** podaną kwotę. Dwa ostatnie mają jeszcze **NIE WCZESNIEJ NIZ** po jakimś czasie.
+- **POWTORZ** - **RAZ**, ileś **RAZY** albo **BEZ KONCA**, **CO** tyle sekund.
 - **POTEM** - pociąg naszych, neutralnych i piratów **STOI**, **JEDZIE DO PUNKTU** albo **PATROLUJE**
-  między dwoma punktami; wroga **ATAKUJE**, **PILNUJE PUNKTU** albo **PATROLUJE** (robi to AI gry).
-  Punkty **WSKAZ** na torze, poza główną linią;
-- **KOMUNIKAT** u góry po prawej, **TAK** albo **NIE** („przybyły posiłki”, dla naszych i wroga).
+  między dwoma punktami. Pociąg wroga **ATAKUJE**, **PILNUJE PUNKTU** albo **PATROLUJE** (robi to AI
+  gry). Punkty wskazujesz przyciskiem **WSKAZ** na torze, poza główną linią.
+- **KOMUNIKAT** u góry po prawej: **TAK** albo **NIE** - czy gra ogłosi „przybyły posiłki” (dla naszych
+  i wroga).
 
-Pasek nad tytułem podaje prawdziwy problem z przyciskiem, który go naprawia - brak wjazdu (**WSKAZ
-WJAZD**), brak świateł na wjeździe (**POSTAW SWIATLA**: para semaforów w pierwszym miejscu w mapie i ich
-linia, która wpycha pociąg - linia wjazdu i jej światła to jedno, jak w misjach) albo światła na drodze
-bez linii do nich (**LINIA DO SWIATEL**), brak lokomotywy w składzie, brak punktu. Fala czeka, gdy na wjeździe stoi pociąg. Strzałka na dole po lewej, Esc albo prawy przycisk
-wracają do listy; kliknięcie wjazdu albo punktu na mapie otwiera jego przyjazd, a wjazd przeciągnięty narzędziem
-Zaznacz przesuwa się po torze - każdy przyjazd z niego przybywa z miejsca, gdzie go puścisz. Każdą zmianę cofa
-Ctrl+Z. Mapy ze starszej wersji zachowują swoje posiłki i pociągi startowe wroga ze skryptu (widać je
-jako znaczniki na torze; kliknięcie znacznika otwiera ten panel), dopóki w panelu nie wybierzesz
-**PRZESTAW NA PRZYJAZDY**: pociągi startowe stają wtedy na mapie jako zwykłe pociągi z rozkazami
-(patrol albo atak), które edytuje się jak każdy pociąg.
+Pasek nad tytułem pokazuje prawdziwy problem razem z przyciskiem, który go naprawia:
+- brak wjazdu - **WSKAZ WJAZD**,
+- brak świateł na wjeździe - **POSTAW SWIATLA** stawia parę semaforów w pierwszym miejscu na mapie i
+  ich linię, która wpycha pociąg (linia wjazdu i jej światła to jedno, jak w misjach),
+- światła na drodze, ale bez linii do nich - **LINIA DO SWIATEL**,
+- brak lokomotywy w składzie albo brak punktu.
+
+Fala czeka, dopóki na wjeździe stoi pociąg. Do listy wracasz strzałką na dole po lewej, `Esc` albo
+prawym przyciskiem. Kliknięcie wjazdu albo punktu na mapie otwiera jego przyjazd. Wjazd przeciągnięty
+narzędziem Zaznacz przesuwa się po torze, a każdy przyjazd z niego przybywa z miejsca, gdzie go puścisz.
+Każdą zmianę cofa `Ctrl+Z`.
+
+Mapy ze starszej wersji zachowują posiłki i pociągi startowe wroga ze swojego skryptu (widać je jako
+znaczniki na torze; kliknięcie znacznika otwiera ten panel), dopóki w panelu nie wybierzesz **PRZESTAW
+NA PRZYJAZDY**. Wtedy pociągi startowe stają na mapie jako zwykłe pociągi z rozkazami (patrol albo
+atak), które edytujesz jak każdy pociąg.
 
 ### 6. Fabryka, punkt naprawczy, linie jednokierunkowe i semafory
 
-**Fabryka** (klawisz 5) i **Punkt naprawczy** (klawisz 6) stają tam, gdzie stawiali je autorzy -
-podgląd pokazuje gdzie; z dala od toru albo z Shiftem zostają tam, gdzie kursor, bez linii:
+**Fabryka** (klawisz 5) i **Punkt naprawczy** (klawisz 6) stają tam, gdzie stawiali je autorzy, a
+podgląd pokazuje gdzie. Z dala od toru albo z Shiftem zostają pod kursorem, bez linii.
 
-- **fabryka** na **ślepym końcu bocznicy**, obrócona wyjazdem na zewnątrz. Dostaje swoją **linię
-  wyjazdu**: linię jednokierunkową wzdłuż bocznicy (zbudowane wagony pojawiają się w fabryce i są
-  wypychane) i czerwony semafor przy niej;
-- **punkt naprawczy** na **prostym odcinku** toru, obrócony wzdłuż niego jak brama. Dostaje linię
-  jednokierunkową przez siebie (pociągi są przez niego przepychane, a każdy wagon naprawiany) i
-  swoje semafory. `R` albo `E` (albo **OBROT: ZAWROC** w jego panelu) obraca go na torze:
-  linia biegnie wtedy w drugą stronę, a semafory zamieniają się miejscami.
+- **Fabryka** staje na **ślepym końcu bocznicy**, wyjazdem na zewnątrz. Dostaje swoją **linię
+  wyjazdu**: linię jednokierunkową wzdłuż bocznicy i czerwony semafor przy niej. Zbudowane wagony
+  pojawiają się w fabryce i ta linia je wypycha.
+- **Punkt naprawczy** staje na **prostym odcinku** toru, wzdłuż niego, jak brama. Dostaje linię
+  jednokierunkową przez siebie i swoje semafory. Pociągi są przez niego przepychane, a każdy wagon
+  zostaje naprawiony. `R` albo `E` (albo **OBROT: ZAWROC** w jego panelu) zawraca go na torze: linia
+  biegnie wtedy w drugą stronę, a semafory zamieniają się miejscami.
 
-Przeciągnięcie przenosi je razem z linią i semaforami na najbliższe właściwe miejsce (upuszczone z dala od toru
-albo z Shiftem: tam, gdzie upuszczone); usunięcie usuwa też linię i semafory. Jego semafory to te
-na końcach jego linii, także przesunięty bliżej albo wzdłuż linii - również w mapie wczytanej z
-pliku; po jednym w swoim kolorze, zwróconym do swoich pociągów, na każdym końcu. Jego linia to ta, którą
-zrobił dla niego edytor, albo linia, która przez niego biegnie: wychodzi z fabryki z jej ślepego końca - na
-przykład linia wyjazdu z końcem przeciągniętym na drugą odnogę rozjazdu, żeby pociągi wyjeżdżały tamtędy - albo
-idzie przez tor punktu naprawczego. Taka linia liczy się w grze jako linia budynku (jego pociągi, przejęcie), ale
-przesunięcie albo usunięcie budynku zostawia ją na miejscu razem z jej semaforami; budynek, przez który biegnie
-linia, nie dostaje drugiej. Panel linii ma wiersz **BUDYNKU: TAK / NIE** (`B`): NIE robi z niej linię żadnego
-budynku. W misji otwartej tak, jak jest, linie
-należą do skryptu misji: przesunięcie budynku nie zmienia żadnej linii ani semafora - zapisz najpierw
-misję pod nową nazwą. Każdy inny semafor - odsunięty daleko, w innym kolorze, obrócony w drugą stronę, drugi na tym samym końcu - nie należy do budynku i zostaje tam, gdzie go postawiłeś.
-**Bloker** (kozioł oporowy, w grupie KOLEJ we Wszystkich obiektach) stawia się swobodnie i obraca
-R / E jak każdy obiekt: ustaw go sam na końcu toru.
+Przeciągnięty budynek przenosi się razem z linią i semaforami na najbliższe właściwe miejsce
+(upuszczony z dala od toru albo z Shiftem - tam, gdzie go upuścisz). Usunięcie budynku usuwa też jego
+linię i semafory.
 
-**Linie jednokierunkowe** (**Linia jednokierunkowa**, klawisz 4): linia na torze, na którą żaden
-pociąg nie wjedzie pod prąd - tak misje oznaczają wjazd na mapę, wyjazd, fabryki i punkty naprawcze.
-Kliknij jej początek i koniec na torze - na mapie linia ma kreskę na początku i strzałki w stronę,
-w którą biegnie, a mysz nad nią mówi, co robi; potem na zaznaczonej linii - wiersz stanu podaje jej początek, koniec i to, co robi; także narzędziem
-Zaznacz kliknięcie kreski lub strzałki linii ją zaznacza, a prawy przycisk otwiera jej panel - `T` włącza albo wyłącza
-pchanie, `R` ją odwraca, `S` stawia jej semafory, `B` robi z niej linię jej budynku albo żadnego, Del ją
-usuwa. Przeciągnięcie kreski albo strzałki linii przenosi ten koniec na inny punkt toru (semafory idą z nim);
-punkt, do którego nie prowadzi tor od drugiego końca, zostawia linię tak, jak była. Zrób dwie:
+Jego semafory to te na końcach jego linii, po jednym na końcu, w jego kolorze, zwrócone do jego
+pociągów - także przesunięte bliżej albo wzdłuż linii i także w mapie wczytanej z pliku. Każdy inny
+(odsunięty daleko, w innym kolorze, obrócony w drugą stronę, drugi na tym samym końcu) do budynku nie
+należy i zostaje tam, gdzie go postawiłeś.
 
-- **wjazd na mapę**: od końca głównej linii za krawędzią na mapę, z pchaniem - jeśli zrobiło go
-  **POSTAW SWIATLA** przyjazdu (krok 5), już jest;
-- **wyjazd z mapy** na drugim końcu, krótki i skierowany w głąb mapy, bez pchania - żeby żaden
-  pociąg nie wyjechał poza mapę.
+Jego linia to ta, którą zrobił dla niego edytor, albo linia, która przez niego biegnie: z fabryki od
+jej ślepego końca albo przez tor punktu naprawczego. Na przykład linia wyjazdu z końcem przeciągniętym
+na drugą odnogę rozjazdu, żeby pociągi wyjeżdżały tamtędy. Taka linia liczy się w grze jako linia
+budynku (jego pociągi, przejęcie), ale przesunięcie albo usunięcie budynku zostawia ją na miejscu, z
+jej semaforami. Budynek, przez który biegnie linia, nie dostaje drugiej. Panel linii ma wiersz
+**BUDYNKU: TAK / NIE** (`B`); NIE robi z niej linię niczyją.
 
-**Semafory** (klawisze 8 zielony, 9 czerwony) są tylko znakami - pokazują kierunek linii
-jednokierunkowych i stoją obok toru, po prawej stronie pociągów, na które patrzą, jak w misjach:
-staje po tej stronie toru, którą wskażesz (`R` / `E` albo Ctrl+kółko: po drugiej), a na postawionym `R` / `E`
-obracają go - przechodzi na drugą stronę toru, do pociągów jadących w drugą stronę; wiersz stanu i jego
-panel (DLA POCIAGOW) mówią, dla których jest. `T` zmienia kolor. Postawiony semafor od razu dostaje własną linię
-jednokierunkową, tak jak mają je semafory misji, a podgląd ją pokazuje: wjazd przez **zielony** semafor jest rysowany na zielono, zatrzymanie przy **czerwonym** - krótkim czerwonym znakiem przed nim, kończącym się przy nim:
-**zielony** wpuszcza pociągi, na które patrzy (linia biegnie od nich i przepycha je obok niego),
-**czerwony** zatrzymuje je przy sobie (linia biegnie zza niego, a pod prąd nie wolno). Zielony i
-czerwony naprzeciw siebie po dwóch stronach toru dzielą jedną linię - to wjazd na mapę, jeśli postawisz
-je tam, gdzie wchodzi główna linia. Obrót, `T` albo przesunięcie zmieniają linię, usunięcie semafora
-ją usuwa (chyba że ma ją jeszcze drugi z pary). Semafor postawiony przy końcu innej linii należy do niej i własnej nie dostaje;
-`L` (zielony) i `Shift+L` (czerwony) i tak dają zaznaczonemu semaforowi własną linię, a wiersz LINIA
-jego panelu ją zabiera (BRAK).
+W misji otwartej bez zmian linie należą do skryptu misji i przesunięcie budynku żadnej nie zmienia.
+Najpierw zapisz misję pod nową nazwą.
 
-**Co buduje fabryka**: prawy przycisk na fabryce, **CO BUDUJE...**. Dla twojej fabryki (i neutralnej,
-której lista będzie twoja po jej zdobyciu) kliknij jednostki, które może budować - zachowują kolejność i
-klawisze gry F1-F12, [ i ]; dla ostatnio klikniętej **NA LISCIE** ustawia, od kiedy (od początku albo po
-czasie), a **NAJWYZEJ** - ile ich gracz może mieć. W grze pokazuje to panel fabryki: wagon z limitem ma
-licznik w lewym dolnym rogu ikony (`1/2`: jeden z dwóch dozwolonych jest na mapie albo w kolejce
-fabryki; po osiągnięciu limitu wagon jest szary), a wagon, który przyjdzie później, stoi za pozostałymi,
-szary, z pozostałym czasem (`1:30`); podpowiedź pod kursorem mówi to samo słowami.
+**Bloker** (kozioł oporowy, w grupie KOLEJ we Wszystkich obiektach) stawiasz swobodnie i obracasz
+`R` / `E` jak każdy obiekt. Ustaw go sam na końcu toru.
 
-**Co fabryka buduje ze skryptu - jej plan**: fabryka wroga pokazuje pociągi, które buduje jego AI (AI ma
-tylko wróg), a druga zakładka **BUDOWANE POCIAGI** twojej, neutralnej albo pirackiej - pociągi, które
-skrypt mapy każe jej zbudować. Ich lista i ekran każdego, jak w panelu przyjazdów: **POCIAG** (jego
-wagony po kolei - lokomotywa gdziekolwiek -, **+ WAGON**, **SZABLON...** pociągi autorów), **KIEDY**
-(**O CZASIE**, **PO INNYM** - tyle po zrobieniu pociągu przed nim na liście - albo **GDY** zachodzi
-warunek, np. gracz ma mniej pociągów niż n, nie przed czasem), **POWTORZ** (raz, n razy albo bez końca,
-co tyle - **PO OSTATNIM** albo **PO STRACIE**) i **POTEM** (wroga atakuje, pilnuje punktu albo patroluje; pozostałych stoi, jedzie
-do punktu albo patroluje). Pociąg twój, neutralnych albo piratów powstaje wagon po wagonie, gdy fabryka
-jest wolna, a jego strona ma pieniądze na następny wagon (cena pod każdym), niezależnie od listy fabryki,
-i tylko wtedy, gdy na **wyjeździe** fabryki nie stoi żaden pociąg - na jej linii wyjazdowej albo tuż za
-końcem linii, tam gdzie wyjedzie nowy pociąg (lista mówi wtedy **POCIAG NA JEJ WYJEZDZIE: PLAN CZEKA**);
-pociągi zaparkowane obok fabryki jej nie wstrzymują. Mapa zapisana przed v0.2.13 ma swój stary skrypt,
-który czekał, gdy jakikolwiek pociąg stał blisko fabryki, dopóki nie zapisze się jej znowu w edytorze.
-Wróg buduje po jednym, gdy atakuje mniej jego pociągów, niż pozwala **AI...**. **AI...** ma pozostałe
-ustawienia wroga od autorów, każde z linijką opisu: czy stracony pociąg startowy jest budowany na nowo i
-po jakim czasie, wypady pociągów startowych, od kiedy są wypady i ile trwają, mądry atak oraz to, czy
-jego działa strzelają do pociągów neutralnych (**POCIAGI NEUTR.: STRZELA** albo **GDY OBERWIE**). Wszystko poza
-pociągiem raz o czasie wymaga mapy z przyjazdami (starsze mapy: PRZESTAW w panelu przyjazdów).
+**Linie jednokierunkowe** (**Linia jednokierunkowa**, klawisz 4). To linia na torze, na którą żaden
+pociąg nie wjedzie pod prąd. Tak misje oznaczają wjazd na mapę, wyjazd, fabryki i punkty naprawcze.
+
+Kliknij jej początek, a potem koniec na torze. Na mapie linia ma kreskę na początku i strzałki w
+stronę, w którą biegnie; mysz nad nią mówi, co robi, a wiersz stanu opisuje zaznaczoną. Zaznaczysz ją
+też narzędziem Zaznacz, klikając kreskę albo strzałkę; prawy przycisk otwiera jej panel. Na
+zaznaczonej linii `T` włącza albo wyłącza pchanie, `R` ją odwraca, `S` stawia jej semafory, `B` robi z
+niej linię jej budynku albo niczyją, a `Del` ją usuwa.
+
+Przeciągnij kreskę albo strzałkę, żeby przenieść ten koniec na inny punkt toru; semafory idą razem z
+nim. Jeśli od drugiego końca nie prowadzi tam tor, linia zostaje taka, jaka była. Zrób dwie linie:
+
+- **wjazd na mapę** - od końca głównej linii za krawędzią do środka mapy, z pchaniem. Jeśli zrobił go
+  już przycisk **POSTAW SWIATLA** w przyjeździe (krok 5), to już jest,
+- **wyjazd z mapy** na drugim końcu - krótki, skierowany w głąb mapy, bez pchania. Dzięki niemu żaden
+  pociąg nie wyjedzie poza mapę.
+
+**Semafory** (klawisze 8 - zielony, 9 - czerwony) są tylko znakami. Pokazują kierunek linii
+jednokierunkowych i stoją obok toru, po prawej stronie pociągów, na które patrzą, jak w misjach.
+Semafor staje po tej stronie toru, którą wskażesz (`R` / `E` albo Ctrl+kółko: po drugiej), a
+postawiony `R` / `E` przenoszą na drugą stronę, do pociągów jadących w przeciwnym kierunku. Dla których
+jest, mówią wiersz stanu i jego panel (DLA POCIAGOW). `T` zmienia kolor.
+
+Postawiony semafor od razu dostaje własną linię jednokierunkową, tak jak semafory w misjach. Podgląd
+ją pokazuje:
+- **zielony** wpuszcza pociągi, na które patrzy. Jego linia biegnie od nich i przepycha je obok niego;
+  podgląd rysuje ją na zielono,
+- **czerwony** zatrzymuje je przy sobie. Jego linia biegnie zza niego i pod prąd nie da się nią
+  jechać; podgląd rysuje krótki czerwony znak przed nim, kończący się przy nim.
+
+Zielony i czerwony naprzeciw siebie, po dwóch stronach toru, dzielą jedną linię. Postawione tam, gdzie
+wchodzi główna linia, robią wjazd na mapę. Obrót, `T` albo przesunięcie zmieniają linię semafora, a
+usunięcie semafora ją usuwa (chyba że ma ją jeszcze drugi z pary). Semafor postawiony przy końcu innej
+linii należy do niej i własnej linii nie dostaje. `L` (zielony) i `Shift+L` (czerwony) dają jednak
+zaznaczonemu semaforowi własną linię, a wiersz LINIA w jego panelu ją zabiera (BRAK).
+
+**Co buduje fabryka.** Kliknij fabrykę prawym przyciskiem i wybierz **CO BUDUJE...**. Dla twojej
+fabryki (i neutralnej, której lista będzie twoja, gdy ją zdobędziesz) kliknij jednostki, które może
+budować. Zachowują kolejność i klawisze gry F1-F12, `[` i `]`. Dla ostatnio klikniętej **NA LISCIE**
+ustawia, od kiedy jest na liście (od początku albo po czasie), a **NAJWYZEJ** - ile takich gracz może
+mieć.
+
+W grze widać to w panelu fabryki. Wagon z limitem ma licznik w lewym dolnym rogu ikony (`1/2`: jeden
+z dwóch dozwolonych jest na mapie albo w kolejce), a po wyczerpaniu limitu jest szary. Wagon, który
+dojdzie do listy później, stoi za pozostałymi, szary, z pozostałym czasem (`1:30`). Podpowiedź pod
+kursorem mówi to samo słowami.
+
+**Plan fabryki, czyli co buduje ze skryptu.** Fabryka wroga pokazuje pociągi, które buduje jego AI (AI
+ma tylko wróg). Twoja, neutralna albo piracka fabryka ma drugą zakładkę, **BUDOWANE POCIAGI**: pociągi,
+które każe jej zbudować skrypt mapy. Lista i ekran każdego pociągu wyglądają jak w panelu przyjazdów:
+- **POCIAG** - jego wagony po kolei (lokomotywa może być gdziekolwiek), **+ WAGON** i **SZABLON...**
+  z pociągami autorów,
+- **KIEDY** - **O CZASIE**, **PO INNYM** (tyle po zrobieniu pociągu, który jest przed nim na liście)
+  albo **GDY** zachodzi warunek, np. gracz ma mniej pociągów niż n, ale nie przed podanym czasem,
+- **POWTORZ** - raz, n razy albo bez końca, co tyle - **PO OSTATNIM** albo **PO STRACIE**,
+- **POTEM** - pociąg wroga atakuje, pilnuje punktu albo patroluje, a pozostałe stoją, jadą do punktu
+  albo patrolują.
+
+Pociąg twój, neutralnych albo piratów powstaje wagon po wagonie, niezależnie od listy fabryki. Dzieje
+się to, gdy fabryka jest wolna, a jego strona ma pieniądze na następny wagon (cena jest pod każdym).
+Musi też być wolny **wyjazd** fabryki: na jej linii wyjazdowej ani tuż za jej końcem, tam gdzie wyjedzie
+nowy pociąg, nie może nic stać. Lista mówi wtedy **POCIAG NA JEJ WYJEZDZIE: PLAN CZEKA**. Pociągi
+zaparkowane obok fabryki nie przeszkadzają. Mapa zapisana przed v0.2.13 ma swój stary skrypt, który
+czekał, gdy jakikolwiek pociąg stał blisko fabryki - dopóki nie zapiszesz jej znowu w edytorze.
+
+Wróg buduje po jednym pociągu, gdy atakuje mniej jego pociągów, niż pozwala **AI...**. W **AI...** są
+pozostałe ustawienia wroga od autorów, każde z linijką opisu:
+- czy stracony pociąg startowy jest budowany na nowo i po jakim czasie,
+- wypady pociągów startowych, od kiedy są i ile trwają,
+- mądry atak,
+- czy jego działa strzelają do pociągów neutralnych (**POCIAGI NEUTR.: STRZELA** albo **GDY OBERWIE**).
+
+Wszystko poza jednym pociągiem o podanym czasie wymaga mapy z przyjazdami (starszą mapę przestawisz
+przyciskiem PRZESTAW w panelu przyjazdów).
 
 ![Plan fabryki wroga](img/factory-plan-pl.jpg)
 
 ### 7. Wróg
 
-- **Fortyfikacja** (klawisz 7, wroga): staje **na torze** - to brama, przez którą przejeżdżają pociągi - i
-  sama obraca się wzdłuż swojego toru, na prostych, skosach i łukach, do najbliższego z ośmiu kierunków, razem ze
-  swoimi działami, tak jak stoją fortyfikacje w misjach (`R`, `E` obracają ją na drugą stronę przy stawianiu; postawioną
-  nadal obracasz na każdy kierunek `R`, `E`, Ctrl+kółkiem). Kopalnia robi to samo. Jest od razu uzbrojona: jej panel (prawy przycisk) ustawia działo w każdym
-  gnieździe - działo albo rakiety. Samej fortyfikacji nie da się zniszczyć; jej działa tak.
-- **Wszystkie obiekty** (klawisz 0) otwiera paletę z obiektami gry według tematów (łąka, las, pustynia,
-  lód, wulkan, bagno, park, piraci, miasto, przemysł, kolej, flagi i skrzynie, wraki, jednostki
-  i stworzenia, efekty, inne) - każdy obiekt w jednym temacie, dekoracja w temacie swojego terenu,
-  obiekty, których nie ma w żadnej misji, razem z resztą swojego terenu albo rodzaju, a w **INNE** to,
-  co nie pasuje do żadnego terenu (zielone metalowe zakłady bagienne, biały pałac, słupy ziemi, kamienia
-  i minerałów). Nie ma w niej latarni dziennej i nocnej, zniszczonej fabryki ani zjeżdżającego szczura
-  polarnego: gra robi je sama (latarnia z tematu kolej świeci w nocy). **Szczur polarny** postawiony
-  z palety chodzi i zjeżdża po zboczu w kółko, jak szczury z misji 16 - jego trasa zaczyna się tam,
-  gdzie go postawisz, i przesuwa się razem z nim; najlepiej wygląda na lodowym wzgórzu, jak tam.
-  Ceglany łuk mostu i przęsło kratowe stają na torze pod szynami klawiszem `N` (NA TOR), jak biały
-  łuk z misji; słupy ziemi, kamienia i minerałów ustawiają siatkę na 50 px, więc `Ctrl+G` stawia je
-  jeden przy drugim, a `Q` daje każdemu losowy wygląd. Efekt, którego przy edycji nie widać, ma w palecie
-  ikonę z niebieskim znacznikiem edytora i swoim numerem VID. **Rurociąg** (przemysł) kładzie się linią:
-  przeciągnij od jej początku do końca; linia zaczęta na końcu poprzedniej idzie od niego dalej,
-  więc zakręt to kilka linii jedna po drugiej.
-  Kliknij jeden, potem postaw go na mapie. Żeby znaleźć obiekt, pisz przy otwartej palecie: jego numer
-  VID albo część nazwy (Backspace cofa literę) - strona pokazuje to, co pasuje, Enter bierze pierwszy,
-  Esc czyści wyszukiwanie. Wiersz **ARMIA**
-  pod ikonami ustala, czyj będzie - JAK W MISJACH, NASI, WROG, NEUTRALNI albo PIRACI (paleta Pojazdy
-  zaczyna od naszych); `A` przy stawianiu robi to samo. Są tu **kopalnia** (jedno gniazdo na
-  działo; staje na torze jak fortyfikacja, tak jak 29 z 30 kopalń w misjach), cytadela, mury, budynki, roboty. **Wrak** (spalony wóz
-  albo wagon) postawiony albo przeciągnięty przy szynie staje na torze, wzdłuż niego (`R` go
-  odwraca), tak jak w misjach; gdzie indziej zostaje tam, gdzie go postawisz. W grze pociąg najeżdża
-  na niego i go miażdży - wrak pociągu nie zatrzymuje.
+- **Fortyfikacja** (klawisz 7, wroga) staje **na torze** - to brama, przez którą przejeżdżają pociągi.
+  Sama obraca się z działami wzdłuż toru, na prostych, skosach i łukach, do najbliższego z ośmiu
+  kierunków, jak fortyfikacje w misjach. Przy stawianiu `R` i `E` obracają ją na drugą stronę, a
+  postawioną obrócisz w każdym kierunku `R`, `E` albo Ctrl+kółkiem. Kopalnia obraca się tak samo.
+  Fortyfikacja jest od razu uzbrojona; w jej panelu (prawy przycisk) ustawiasz działo albo rakiety w
+  każdym gnieździe. Samej fortyfikacji nie da się zniszczyć, jej działa tak.
+- **Wszystkie obiekty** (klawisz 0) otwiera paletę z obiektami gry podzielonymi na 16 tematów: LAKA,
+  LAS, PUSTYNIA, LOD, WULKAN, BAGNO, PARK, PIRACI, MIASTO, PRZEMYSL, KOLEJ, „FLAGI, SKRZYNIE”, WRAKI,
+  „JEDNOSTKI, ISTOTY”, EFEKTY i INNE. Każdy obiekt jest w jednym temacie (dekoracja - w temacie swojego
+  terenu), także taki, którego nie ma w żadnej misji. W **INNE** jest to, co nie pasuje do żadnego
+  terenu: zielone metalowe zakłady bagienne, biały pałac, słupy ziemi, kamienia i minerałów.
+
+  Kliknij obiekt, a potem postaw go na mapie. Żeby go znaleźć, pisz przy otwartej palecie jego numer
+  VID albo część nazwy (Backspace cofa literę): strona pokaże to, co pasuje, `Enter` weźmie pierwszy, a
+  `Esc` czyści szukanie. Wiersz **ARMIA** pod ikonami ustala, czyj będzie obiekt: JAK W MISJACH,
+  NASI, WROG, NEUTRALNI albo PIRACI (paleta Pojazdy zaczyna od naszych). `A` przy stawianiu robi to
+  samo.
+
+  Warto wiedzieć:
+  - Są w niej **kopalnia** (jedno gniazdo na działo; staje na torze jak fortyfikacja, tak jak 29 z 30
+    kopalń w misjach), cytadela, mury, budynki i roboty.
+  - Nie ma w niej latarni dziennej i nocnej, zniszczonej fabryki ani zjeżdżającego arktycznego
+    szczura: te gra robi sama. Latarnia z tematu KOLEJ świeci w nocy.
+  - **Arktyczny szczur** z palety chodzi i zjeżdża po zboczu w kółko, jak szczury z misji 16. Jego
+    trasa zaczyna się tam, gdzie go postawisz, i idzie za nim. Najlepiej wygląda na oblodzonym wzgórzu.
+  - Ceglany łuk mostu i przęsło kratowe z `N` (NA TOR) trafiają pod szyny, jak biały łuk z misji.
+  - Słupy ziemi, kamienia i minerałów ustawiają siatkę na 50 px, więc z `Ctrl+G` staną jeden przy
+    drugim, a `Q` daje każdemu losowy wygląd.
+  - Efekt, którego przy edycji nie widać, ma w palecie ikonę z niebieskim znacznikiem edytora i swoim
+    numerem VID.
+  - **Rurociąg** (PRZEMYSL) kładzie się linią: przeciągnij od jej początku do końca. Linia zaczęta na
+    końcu poprzedniej idzie od niego dalej, więc zakręt to kilka linii jedna po drugiej.
+  - **Wrak** (spalony wóz albo wagon) postawiony albo przeciągnięty przy szynie staje na torze, wzdłuż
+    niego, jak w misjach (`R` go odwraca); gdzie indziej zostaje tam, gdzie go postawisz. W grze pociąg
+    najeżdża na wrak i go miażdży, więc wrak go nie zatrzyma.
 
   ![Wszystkie obiekty](img/editor-palette-pl.jpg)
 
-- **Cytadela** (piraci): staje nad **ukośnym torem**, razem z wieżą, kratami bramy i świdrami, jako
-  jeden obiekt. W grze,
-  dopóki stoi jej wieża, brama zatrzymuje i rani wszystko z innej armii niż wieża, co podjedzie
-  blisko (poza neutralnymi); bez wieży jest niegroźna.
-- **Charybda** (bagno): staje **na torze** - tor biegnie przez jej paszczę -, z okiem, zębami i
-  działami, jako jeden obiekt. Wciąga pociągi innych armii, które ją mijają, a twoje zjada; jej działa
-  śpią, dopóki jej nie zranisz. Zabij jej
-  oko, żeby ją zniszczyć.
-- **Gniazdo much** (jednostki i stworzenia): jego panel wybiera **ZIELONE, FALAMI** (fale zielonych
-  much) albo **SZARE, NA STRAZY** (szare muchy, gdy twoje pociągi podjadą blisko, rój, gdy je
-  zniszczysz).
-- **Mina** (jednostki i stworzenia): staje na punkcie toru, w armii z wiersza palety. Edytor oznacza
-  każdą minę jej armią (MINA: WROG); w grze widzi ją tylko jej armia - pociąg innej armii ją odpala,
-  jej własne pociągi zatrzymują się przed nią (gdy poziom ruszy, mina zamyka im swój punkt toru).
+- **Cytadela** (PIRACI) staje nad **ukośnym torem**, razem z wieżą, kratami bramy i świdrami, jako
+  jeden obiekt. W grze, dopóki stoi jej wieża, brama zatrzymuje i rani wszystko, co podjedzie blisko,
+  a nie należy do armii wieży (poza neutralnymi). Bez wieży jest niegroźna.
+- **Charybda** (BAGNO) staje **na torze**, tak że tor biegnie przez jej paszczę; oko, zęby i działa to
+  jeden obiekt. Wciąga pociągi innych armii, które ją mijają, a twoje zjada. Jej działa śpią, dopóki jej
+  nie zranisz. Żeby ją zniszczyć, zabij jej oko.
+- **Gniazdo much** (JEDNOSTKI, ISTOTY): w jego panelu wybierasz **ZIELONE, FALAMI** (fale zielonych
+  much) albo **SZARE, NA STRAZY** (szare muchy, gdy twoje pociągi podjadą blisko, a cały rój, gdy
+  zniszczysz gniazdo).
+- **Mina** (JEDNOSTKI, ISTOTY) staje na punkcie toru, w armii wybranej w wierszu palety. Edytor
+  podpisuje każdą minę jej armią (MINA: WROG). W grze minę widzi tylko jej armia. Pociąg innej armii
+  ją odpala, a jej własne pociągi zatrzymują się przed nią (gdy mapa ruszy, mina zamyka im swój punkt
+  toru).
 
-- **Pociągi**: **Pojazdy** z listwy otwierają wagony - lokomotywy, wagony bojowe, zaopatrzenie
-  (wóz z amunicją, pojazd naprawczy, cysterny), wagony cywilne, przeszkody; rząd nad paskiem pokazuje
-  je wszystkie, grupa po grupie (strzałki przewracają strony, `[` `]` przechodzą po kolei, napis podaje
-  grupę wybranego wagonu i jego numer, np. WAGONY BOJOWE 5 / 23). Wagon staje na torze
-  pod kursorem (gdy blisko są dwa tory - na bliższym); postawiony przy końcu pociągu na tym torze
-  dołącza się do niego. Zrób pociąg wroga: wybierz **WROG**
-  w wierszu **ARMIA** palety (albo `A` przy stawianiu, albo `A` na postawionym pociągu), potem
-  lokomotywa i działo. `U` odczepia przed zaznaczonym wagonem, `Shift+U` za nim (nic się nie przesuwa), `C` doczepia do pociągu spotkanego wzdłuż tego samego toru
-  (nie do pociągu na torze obok), `R` zawraca pociąg, `E` obraca jeden wagon w jego miejscu
-  (lokomotywa tyłem w środku pociągu, działo na końcu), przeciąganie kładzie pociąg na torze pod
-  kursorem - gdy się tam nie mieści (za krótki ślepy tor, inny pociąg), zostaje, a wiersz stanu mówi
-  dlaczego. Pociąg bez **lokomotywy** nie pojedzie. Mała **Lokomotywa** piratów (VID 5) to znacznik gry,
-  gdzie przybywają posiłki na mapie z falami posiłków: gra zabiera ją na starcie mapy (tylko jedną, jeśli jest
-  ich więcej - wiersz stanu mówi, którą, gdy ją zaznaczysz), a wiersz stanu mówi to przy stawianiu jej albo przy zmianie jej armii na piratów.
-  Na mapie zrobionej w edytorze bez fal zostaje jako pociąg, gdy stoi na mapie (za krawędzią mapy, gdzie
-  misje trzymają swoje, i tak znika), a w innej armii zostaje; misja kampanii otwarta taka, jaka jest,
+- **Pociągi.** **Pojazdy** z listwy otwierają wagony: lokomotywy, wagony bojowe, zaopatrzenie (wóz z
+  amunicją, pojazd naprawczy, cysterny), wagony cywilne i przeszkody. Rząd nad paskiem pokazuje je
+  wszystkie, grupa po grupie. Strzałki przewracają strony, `[` `]` przechodzą po kolei, a napis podaje
+  grupę wybranego wagonu i jego numer, np. WAGONY BOJOWE 5 / 23.
+
+  Wagon staje na torze pod kursorem (gdy blisko są dwa tory - na bliższym), a postawiony przy końcu
+  pociągu na tym samym torze dołącza się do niego. Zrób pociąg wroga: wybierz **WROG** w wierszu
+  **ARMIA** palety (albo naciśnij `A` przy stawianiu lub na postawionym pociągu) i postaw lokomotywę i
+  działo. Pociąg bez **lokomotywy** nie pojedzie. Na zaznaczonym wagonie:
+  - `U` odczepia przed nim, `Shift+U` za nim (nic się przy tym nie przesuwa),
+  - `C` doczepia go do pociągu spotkanego wzdłuż tego samego toru (nie na torze obok),
+  - `R` zawraca pociąg, a `E` obraca jeden wagon w miejscu (lokomotywa tyłem w środku, działo na końcu),
+  - przeciąganie kładzie pociąg na torze pod kursorem. Gdy się tam nie mieści (za krótki ślepy tor,
+    inny pociąg), zostaje, a wiersz stanu mówi dlaczego.
+
+  Mała piracka **Lokomotywa** (VID 5) to dla gry znacznik miejsca, gdzie na mapie z falami posiłków
+  przybywają posiłki. Gra zabiera ją na starcie mapy (tylko jedną, gdy jest ich więcej - zaznacz ją, a
+  wiersz stanu powie którą). Wiersz stanu przypomina o tym, gdy ją stawiasz albo dajesz jej armię
+  piratów. Na mapie z edytora bez fal zostaje zwykłym pociągiem, jeśli stoi na mapie (za krawędzią,
+  gdzie misje trzymają swoje, i tak znika); w innej armii też zostaje. Misja kampanii otwarta bez zmian
   nadal ją traci, a PRZESTAW NA PRZYJAZDY zabiera ją jako znacznik autorów.
 
   ![Rząd Pojazdów nad paskiem](img/vehicles-strip-pl.jpg)
 
-- **Patrol**: panel pociągu (prawy przycisk) → ROZKAZY: **PATROL...**, potem kliknij drugi koniec na
-  torze. Pociąg jeździ tam i z powrotem między miejscem, gdzie stoi, a tym punktem. Wskaż go w mapie:
-  za wjazd na mapę, na którego linię jednokierunkową żaden pociąg nie wjedzie pod prąd, pociąg nie
-  pojedzie - wiersz stanu to mówi.
-- Więcej pociągów wroga: kolejne pociągi na mapie z rozkazami, przyjazdy wroga (krok 5) i pociągi,
-  które buduje jego fabryka - jej plan (krok 6). Do tych ostatnich wróg potrzebuje fabryki: postaw ją
-  (klawisz 5) na własnym ślepym końcu i `A` na wroga.
-- **Skrzynka z pieniedzmi** (listwa) leży na torze: jednostka gracza, która ją zbierze, dostaje 100.
+- **Patrol.** W panelu pociągu (prawy przycisk) wybierz ROZKAZY: **PATROL...** i kliknij drugi koniec
+  trasy na torze. Pociąg będzie jeździł tam i z powrotem między miejscem, gdzie stoi, a tym punktem.
+  Wskaż punkt na mapie: za wjazd pociąg nie pojedzie, bo jego linii nikt nie przejedzie pod prąd
+  (wiersz stanu to powie).
+- **Więcej pociągów wroga**: kolejne pociągi z rozkazami, przyjazdy wroga (krok 5) i plan jego
+  fabryki (krok 6). Do planu wróg potrzebuje fabryki: postaw ją (klawisz 5) na osobnym ślepym końcu i
+  naciśnij `A`, żeby była wroga.
+- **Skrzynka z pieniedzmi** (listwa) leży na torze. Jednostka gracza, która ją zbierze, dostaje 100.
 
-**Panel pociągu** (prawy przycisk na jednym z jego wagonów) - poza armią, obrotem, odczepianiem i
-usuwaniem mapa z przyjazdami daje mu te wiersze (mapa ze starszej wersji ma sam **PATROL**, dopóki w
-panelu Przyjazdy nie wybierzesz **PRZESTAW NA PRZYJAZDY**):
+**Panel pociągu** otwierasz prawym przyciskiem na dowolnym jego wagonie. Poza armią, obrotem,
+odczepianiem i usuwaniem na mapie z przyjazdami ma on te wiersze (mapa ze starszej wersji ma tylko
+**PATROL**, dopóki w panelu Przyjazdy nie wybierzesz **PRZESTAW NA PRZYJAZDY**):
 
-- **ROZKAZY: JEDZ DO...** punktu albo **PATROL...** między miejscem, gdzie pociąg stoi, a punktem, i
+- **ROZKAZY: JEDZ DO...** punktu albo **PATROL...** między miejscem, gdzie pociąg stoi, a punktem oraz
   **WALKA: ATAK**, **PILNUJ...** punktu albo **OBSZAR...** - dla pociągu każdej armii; punkt to
-  kliknięcie na torze. ATAK, PILNUJ i PATROL wroga to zadania jego AI (z wagonem z działem - jego AI z
-  samej lokomotywy robi taran); u pozostałych ATAK poluje na najbliższy wrogi pociąg, jeden po drugim,
-  a PILNUJ jedzie na punkt i go trzyma (bierze wrogi pociąg w promieniu 150 px).
-- **OBSZAR...** jest inny: pociąg nie jedzie nigdzie - stoi tam, gdzie stoi, i broni strefy wokół
-  klikniętego punktu (gdziekolwiek na mapie, także z dala od pociągu). Gdy wrogi pociąg wjedzie do
-  strefy albo zbliży się do niej na 120 px, pociąg rusza i atakuje najbliższego; wiersz **OBSZAR**
-  ustawia promień (- 300 PX +) i **WRACA** (na swoje miejsce, gdy cel zginie albo odjedzie 240 px za
-  strefę) albo **SCIGA** (za celem, aż zginie, potem na swoje miejsce). Zaznaczony pociąg pokazuje swoją
-  strefę jako okrąg i kropkowaną linię od siebie do jej środka. Wrogi - według zasad mapy: neutralni nie
-  zaczynają walki.
-- Pociąg, który przejmie inna strona (w grze: jego lokomotywa zniszczona, twoja lokomotywa sprzęga się
-  z jego wagonami), traci rozkaz na dobre - potem robi tylko to, co każe mu nowa strona.
-- **CEL: WSKAZ...** i kliknięcie jednostki albo budynku innej armii (fortyfikacja: jedno z jej dział) -
-  pociąg atakuje go po starcie poziomu zamiast innego rozkazu; pociąg wroga przechodzi potem do swojego
-  AI, pozostałe stają. **START: OD RAZU** albo **PO n S** wstrzymuje rozkaz do tego czasu; `-` `+` zmieniają go o 10 s,
-  z `Shift` o 1 s (tak samo wszystkie czasy panelu Przyjazdy i planu fabryki).
-- **ODBUDOWA: NIE / RAZ / 3 RAZY / ZAWSZE** i **ODBUDOWA ZA** (sekundy po stracie), dla pociągu wroga,
-  neutralnych albo piratów z rozkazem: gdy jego lokomotywa zostanie zniszczona albo przejęta, AI wroga
-  (w pierwszej wolnej fabryce) albo najbliższa fabryka jego armii buduje ten sam pociąg i daje mu ten
-  sam rozkaz (pociąg, który pilnował obszaru, polował albo strzegł punktu, najpierw wraca tam, gdzie stał
-  stracony). Nie dla twoich pociągów. Pociąg piratów potrzebuje lokomotywy 10: piracką lokomotywę 5
-  skrypty zabierają na starcie (oznacza posiłki).
-- **NA CZERWONYM: STAJE** (jak każdy pociąg) albo **JEDZIE** - wtedy każdy pociąg tej armii może jechać
-  linią jednokierunkową pod prąd, tam gdzie twoje pociągi i pociągi wroga są zatrzymywane (wyjazd z
-  poziomu wypuszcza go też poza mapę, na ukryty tor) - ale nie linią fabryki pod jej bramę. Jedna
+  kliknięcie na torze. ATAK, PILNUJ i PATROL wroga robi jego AI (z wagonem z działem; z samej
+  lokomotywy AI robi taran). U innych armii ATAK poluje na najbliższy wrogi pociąg, jeden po drugim, a
+  PILNUJ jedzie na punkt i go trzyma (bierze wrogi pociąg w promieniu 150 px).
+- **OBSZAR...** działa inaczej: pociąg stoi tam, gdzie stoi, i broni strefy wokół klikniętego punktu
+  (gdziekolwiek na mapie, także z dala od pociągu). Gdy wrogi pociąg wjedzie do strefy albo zbliży się
+  do niej na 120 px, pociąg rusza i atakuje najbliższego. Wiersz **OBSZAR** ustawia promień (- 300 PX +)
+  i to, co potem: **WRACA** na miejsce, gdy cel zginie albo odjedzie 240 px za strefę, albo **SCIGA**
+  cel, aż zginie, i dopiero wraca. Zaznaczony pociąg pokazuje strefę jako okrąg i kropkowaną linię do
+  jej środka. Kto jest wrogi, mówią zasady mapy: neutralni nie zaczynają walki.
+- Pociąg, który przejmie inna strona (w grze: jego lokomotywa zniszczona, a twoja lokomotywa sprzęga
+  się z jego wagonami), traci rozkaz na dobre. Potem robi już tylko to, co każe mu nowa strona.
+- **CEL: WSKAZ...** i kliknięcie jednostki albo budynku innej armii (przy fortyfikacji jednego z jej
+  dział): pociąg atakuje go po starcie poziomu zamiast innego rozkazu, a potem pociąg wroga przechodzi
+  pod swoje AI, a pozostałe stają. **START: OD RAZU** albo **PO n S** wstrzymuje rozkaz do tego
+  czasu. `-` i `+` zmieniają czas o 10 s, a z `Shift` o 1 s; tak samo działają wszystkie czasy w panelu
+  Przyjazdy i w planie fabryki.
+- **ODBUDOWA: NIE / RAZ / 3 RAZY / ZAWSZE** i **ODBUDOWA ZA** (sekundy po stracie) - dla pociągu wroga,
+  neutralnych albo piratów z rozkazem. Gdy jego lokomotywa zostanie zniszczona albo przejęta, AI wroga
+  (w pierwszej wolnej fabryce) albo najbliższa fabryka jego armii buduje ten sam pociąg z tym samym
+  rozkazem; pociąg z rozkazem OBSZAR, ATAK albo PILNUJ najpierw wraca tam, gdzie stał stracony. Nie
+  dla twoich pociągów. Pociąg piratów musi mieć do tego Mocną lokomotywę (VID 10), bo małą piracką
+  Lokomotywę (VID 5) skrypty zabierają na starcie jako znacznik posiłków.
+- **NA CZERWONYM: STAJE** (jak każdy pociąg) albo **JEDZIE**: każdy pociąg tej armii jedzie wtedy pod
+  prąd linią jednokierunkową, na której twoje pociągi i pociągi wroga stają, a wyjazd z poziomu
+  wypuszcza go też poza mapę, na ukryty tor. Tylko linią fabryki pod jej bramę nie wjedzie. To jedna
   zasada dla całej armii.
-- **STRZELA: SAMO** albo **NA ROZKAZ** - ten wiersz ma każda uzbrojona jednostka (neutralna: **W
-  ODPOWIEDZI** albo **NIGDY**).
+- **STRZELA: SAMO** albo **NA ROZKAZ** - ten wiersz ma każda uzbrojona jednostka. Neutralna ma do
+  wyboru **W ODPOWIEDZI** albo **NIGDY**.
 
 ![Panel pociągu](img/train-panel-pl.jpg)
 
 ![Pociąg pilnujący obszaru](img/area-watch-pl.jpg)
 
 Pociąg stojący na linii, która pcha (wyjazd z fabryki, tor punktu naprawczego, linia semafora), na
-starcie poziomu jedzie do końca tej linii i tam zaczyna rozkaz. Punkt, do którego pociąg nie dojedzie -
-za linią jednokierunkową, na którą nie może wjechać - edytor podaje przy wydaniu rozkazu i w opisie
-wiersza ROZKAZY w wierszu stanu: w grze taki pociąg dojeżdża do linii i staje.
+starcie poziomu dojeżdża do końca tej linii i dopiero tam zaczyna rozkaz. Gdy punkt leży za linią
+jednokierunkową, na którą pociąg nie może wjechać, edytor mówi to przy wydaniu rozkazu i w opisie
+wiersza ROZKAZY. W grze taki pociąg dojeżdża do linii i staje.
 
-**Armie.** Na mapie edytora neutralni (armia 2) nigdy nie strzelają pierwsi: gdy ktoś trafi neutralne
-działo, fortyfikację albo pociąg, ono i neutralni, którzy to widzą, odpowiadają tylko tej stronie - do
-końca misji, a ona może wtedy strzelać do nich. Piraci (armia 3) walczą ze wszystkimi stronami, a
-wszyscy z nimi. Panel jednostki neutralnych albo piratów zmienia to dla całej jej armii: **W WALCE:
-ODPOWIADA NAPASTNIKOM** (zwyczaj neutralnych) albo **WSZYSCY** (zwyczaj piratów). Dla ciebie piraci
-są wrogiem w obu przypadkach: ciemnoszarzy na minimapie, nad nimi kursor ataku, a prawy klik z pociągiem ich
-atakuje. Misje kampanii mają dawne zasady gry. Neutralną fabrykę przejmujesz tam, gdzie przejmują ją misje kampanii: gdy twój pociąg
-dojedzie do jej świateł, na końcu jej linii wyjazdowej, gdzie zatrzymują się wjeżdżające pociągi - na
-mniej więcej 90 px od nich, więc przejmuje ją też pociąg przejeżdżający tak blisko, jak w misjach (albo
-na mniej więcej 100 px od budynku); neutralny punkt naprawczy - gdy twój pociąg wjedzie na jego linię
-albo podjedzie do niego. Przejmują je tylko twoje pociągi i zostają twoje. Mapa zrobiona przed tą wersją
-przejmuje je tak po ponownym zapisaniu w edytorze. Fortyfikację albo kopalnię - gdy nie ma już ich dział.
+**Armie.** Na mapie z edytora neutralni (armia 2) nigdy nie strzelają pierwsi. Gdy ktoś trafi neutralne
+działo, fortyfikację albo pociąg, ono i neutralni, którzy to widzą, odpowiadają ogniem tylko tej
+stronie, do końca misji. Ta strona może wtedy strzelać do nich. Piraci (armia 3) walczą ze wszystkimi,
+a wszyscy z nimi. Panel jednostki neutralnych albo piratów zmienia to dla całej jej armii: **W WALCE:
+ODPOWIADA NAPASTNIKOM** (zwyczaj neutralnych) albo **WSZYSCY** (zwyczaj piratów). Dla ciebie piraci są
+wrogiem w obu przypadkach: na minimapie są ciemnoszarzy, nad nimi masz kursor ataku, a prawy klik z
+zaznaczonym pociągiem ich atakuje. Misje kampanii mają dawne zasady gry.
 
-Pamiętaj o zasadzie gry: fabryka, punkt naprawczy i fortyfikacja stoją **na torze albo tuż przy
-nim**.
+Neutralną fabrykę przejmujesz jak w misjach kampanii: gdy twój pociąg dojedzie do jej świateł na końcu
+linii wyjazdowej, gdzie zatrzymują się wjeżdżające pociągi. Wystarczy około 90 px od nich (albo około
+100 px od budynku), więc przejmuje ją też pociąg przejeżdżający tak blisko jak w misjach. Neutralny
+punkt naprawczy przejmujesz, gdy twój pociąg wjedzie na jego linię albo podjedzie do niego. Przejmują je
+tylko twoje pociągi i potem zostają już twoje. Mapa zrobiona przed tą wersją przejmuje je tak dopiero po
+ponownym zapisaniu w edytorze. Fortyfikację albo kopalnię przejmujesz, gdy nie mają już dział.
+
+Pamiętaj o zasadzie gry: fabryka, punkt naprawczy i fortyfikacja stoją **na torze albo tuż przy nim**.
 
 ### 8. Ozdoby
 
-**Dekoracje**: trawa, krzaki, kwiaty, kamienie, bruk, podsypki (zmieniają podsypkę torów, zob.
-„Podsypka” wyżej), wraki... - we Wszystkich obiektach każda w temacie swojego terenu, a wszystkie
-na jednej liście, **DEKORACJE**, którą `[` `]` z dowolnego narzędzia kładą na rząd nad paskiem.
-Rząd nad paskiem pokazuje temat (jego strzałki zmieniają strony); nazwa tej pod wskaźnikiem pokazuje
-się nad nią, kliknięcie tam wybiera jedną, tak samo `[` `]`. Kliknięcie
-na mapie stawia jedną tak, jak ją widać (`R` `E` ją obracają), przeciąganie rozrzuca je w promieniu
-(Ctrl+kółko, `+` `-`) w losowych wyglądach, nigdy bliżej niż odstęp (`<` `>`). Shift+przeciąganie je zbiera.
-Dekoracja wybrana w dowolnym temacie **Wszystkich obiektów** stawia się tak samo. Drzewa, domy i reszta
-też są we Wszystkich obiektach, a gdy jeden z nich ma być postawiony, rząd nad paskiem pokazuje tak samo
-jego temat.
+**Dekoracje** to trawa, krzaki, kwiaty, kamienie, bruk, podsypki (one zmieniają podsypkę torów, zob.
+„Podsypka” wyżej), wraki... We Wszystkich obiektach każda jest w temacie swojego terenu, a wszystkie
+razem są na jednej liście, **DEKORACJE**. `[` `]` w dowolnym narzędziu kładą ją na rząd nad paskiem.
 
-**Pomoce przy stawianiu** (rząd nad paskiem, gdy coś stawiasz; na początku wszystkie wyłączone; strona
-pomocy 30): **SIATKA** (`Ctrl+G`) stawia na punktach siatki o wybranym rozmiarze to, co stawiasz, i to, co
-przeciągasz w Zaznacz - części mostów, latarnie i płoty w rzędzie; **NA TOR** (`N`) kładzie obiekt, który znajdzie się blisko szyny, na jej linii, most
-łukowy na jego wysokości pod szynami; obiekt sam obraca się wzdłuż toru (`R` `E` obracają go na drugą stronę), most
-łukowy tak jak w misjach; **WYSOKOSC** (`PgUp` / `PgDn`,
-`Home`) ustawia wysokość przed postawieniem, podgląd ją pokazuje; **OBROT: LOSOWY** (`Q`) obraca każdy
-obiekt inaczej, podgląd pokazuje następny obrót (`R` `E` losują inny); **STAWIAJ: POJEDYNCZO / ROZRZUC**
-(`X`), osobno dla każdego obiektu i zapamiętane na następny raz: trawa, krzaki i podobne rozrzucają się przy przeciąganiu, reszta idzie
-pojedynczo (dekoracja wraku już się nie rozrzuca), a drzewo albo kwiat też można rozrzucać.
+Rząd pokazuje temat (strzałki zmieniają strony), nad dekoracją pod wskaźnikiem widać jej nazwę, a
+kliknięcie wybiera ją, tak jak `[` `]`. Kliknięcie na mapie stawia jedną dekorację tak, jak ją widać
+(`R` `E` ją obracają). Przeciąganie rozrzuca je w promieniu (Ctrl+kółko, `+` `-`) w losowych wyglądach,
+nigdy bliżej niż ustawiony odstęp (`<` `>`). Shift+przeciąganie je zbiera.
 
-**Kopiuj i wstaw**: `Ctrl+C` kopiuje zaznaczony obiekt (fort z działami), `Ctrl+V` wstawia kopię pod
-wskaźnikiem, `Ctrl+D` obok oryginału - każde to jedno cofnięcie. Szyn i wagonów się nie kopiuje, a
-skopiowana fabryka albo semafor nie ma własnej linii, dopóki nie przeciągniesz jej na tor.
+Dekoracja wybrana we **Wszystkich obiektach** stawia się tak samo. Gdy stamtąd stawiasz drzewo, dom
+czy co innego, rząd nad paskiem też pokazuje jego temat.
 
-**Zestawy z misji** (Wszystkie obiekty): to, co autorzy zawsze stawiali razem, jest jednym obiektem, a
-jego panel wybiera część - słup graniczny ze świdrem (cały albo złamany), wyjście z poziomu z jego
-szczytem, maszt albo dworzec z flagą, kominy z dymem albo poświatą, szyb naftowy, basen. **Zgniatacz**
-(piraci) stoi w poprzek toru i co 25 sekund gryzie wszystko poza swoją armią; jego panel mówi, kiedy
-staje - gdy padną wieże jego armii, albo nigdy. **Scylla** (bagno) na ukośnym torze gryzie każdego co
-15 sekund. Gdy padną wieże piratów, świdry się łamią. **Region** (listwa): przeciągnij jego prostokąt; jego panel ustawia mgłę (mgła, pył,
-opar, poświata) i rozpryski, nad nim albo nad całą mapą; stworzenie postawione w środku trzyma się go. W narzędziach Zaznacz, Usuń i Region widać przerywaną ramkę każdego regionu z małym **uchwytem** pośrodku: klik w uchwyt zaznacza region, nawet gdy stoją w nim inne obiekty, przeciągnięcie za niego go przesuwa, prawy przycisk otwiera jego panel (także w Zaznacz); klik w środku, gdzie nic innego nie stoi, też go zaznacza (narzędzie Usuń i `Del` go usuwają). Efekty, które podczas edycji nie mają obrazka - bąbelki, kręgi na wodzie, dym, iskry, ogień - mają w miejscu, gdzie stoją, mały błękitny znacznik (tylko w edytorze, nie w grze), więc widać je, da się je zaznaczyć i usunąć.
-Mgła (wiersz **NAD** osobno) jest najgęstsza nisko, obiekty z niej wystają: nad regionem przybiera
-kształt zagłębienia (dna jeziora), na płaskim terenie to zabarwiony prostokąt; **NAD: CALA MAPA** robi z
-niej mgiełkę nad całym widokiem, jak w misjach 7, 13 i 18 (zamienia też wybuchy regionu w pluski na całej
-mapie). **WYGLAD MGLY** wybiera, jak mgłę widać: **ROZJASNIA** dodaje swój kolor (na ciemny grunt - na
-śniegu i piasku jest niewidoczna) albo **PRZYCIEMNIA** zabiera światło, jak mgły misji 1 i 7 (na jasny
-grunt; widoczny odcień jest wtedy odwrotnością koloru mgły: różowy opar barwi śnieg na zielono).
-Wybór **PYL** albo **OPAR** ustawia PRZYCIEMNIA, jak w misjach 1 i 7, **MGIELKA** albo **LUNA** -
+**Pomoce przy stawianiu** są w rzędzie nad paskiem, gdy coś stawiasz (strona pomocy 30); na początku
+wyłączone.
+- **SIATKA** (`Ctrl+G`) stawia na punktach siatki o wybranym rozmiarze to, co stawiasz, i to, co
+  przeciągasz w Zaznacz - części mostów, latarnie i płoty w rzędzie.
+- **NA TOR** (`N`) kładzie obiekt blisko szyny na jej linii, obrócony wzdłuż toru (`R` `E`: na drugą
+  stronę), a most łukowy pod szynami, na ich wysokości, jak w misjach.
+- **WYSOKOSC** (`PgUp` / `PgDn`, `Home`) ustawia wysokość przed postawieniem; podgląd ją pokazuje.
+- **OBROT: LOSOWY** (`Q`) obraca każdy obiekt inaczej; podgląd pokazuje następny obrót, `R` `E`
+  losują inny.
+- **STAWIAJ: POJEDYNCZO / ROZRZUC** (`X`) - osobno dla każdego obiektu i zapamiętane na następny raz.
+  Trawa, krzaki i podobne rozrzucają się przy przeciąganiu, reszta idzie pojedynczo (dekoracja wraku
+  już się nie rozrzuca). Drzewo albo kwiat też możesz rozrzucać.
+
+**Kopiuj i wstaw.** `Ctrl+C` kopiuje zaznaczony obiekt (fortyfikację razem z działami), `Ctrl+V`
+wstawia kopię pod wskaźnikiem, a `Ctrl+D` obok oryginału. Każde z nich to jedno cofnięcie. Szyn i
+wagonów się nie kopiuje. Skopiowana fabryka albo semafor nie ma własnej linii, dopóki nie przeciągniesz
+jej na tor.
+
+**Zestawy z misji** (Wszystkie obiekty). To, co autorzy zawsze stawiali razem, jest tu jednym obiektem,
+a jego panel wybiera część: słup graniczny ze świdrem (cały albo złamany), wyjście z poziomu z jego
+szczytem, maszt albo dworzec z flagą, kominy z dymem albo poświatą, szyb naftowy, basen.
+- **Zgniatacz** (PIRACI) stoi w poprzek toru i co 25 sekund gryzie wszystko poza swoją armią. Jego
+  panel mówi, kiedy staje: gdy padną wieże jego armii albo nigdy.
+- **Scylla** (BAGNO) na ukośnym torze gryzie każdego co 15 sekund.
+- Gdy padną wieże piratów, świdry się łamią.
+
+**Region** (listwa): przeciągnij jego prostokąt. Jego panel ustawia mgłę (mgła, pył, opar, poświata) i
+rozpryski, nad nim albo nad całą mapą. Stworzenie postawione w środku regionu trzyma się go.
+
+W narzędziach Zaznacz, Usun i Region widać przerywaną ramkę każdego regionu z małym **uchwytem**
+pośrodku. Kliknięcie uchwytu zaznacza region, nawet gdy stoją w nim inne obiekty, przeciągnięcie go
+przesuwa, a prawy przycisk otwiera panel (także w Zaznacz). Kliknięcie w regionie tam, gdzie nic nie
+stoi, też go zaznacza; narzędzie Usun i `Del` go usuwają.
+
+Efekty, które w edytorze nie mają obrazka (bąbelki, kręgi na wodzie, dym, iskry, ogień), mają w swoim
+miejscu mały błękitny znacznik, widoczny tylko w edytorze. Dzięki niemu efekt zaznaczysz i usuniesz.
+
+Mgła (wiersz **NAD** jest osobno) jest najgęstsza nisko, a obiekty z niej wystają. Nad regionem
+przybiera kształt zagłębienia, np. dna jeziora; na płaskim terenie to zabarwiony prostokąt. **NAD:
+CALA MAPA** robi z niej mgiełkę nad całym widokiem, jak w misjach 7, 13 i 18, a wybuchy regionu
+zamienia w pluski na całej mapie.
+
+**WYGLAD MGLY** wybiera, jak mgłę widać:
+- **ROZJASNIA** dodaje swój kolor - na ciemny grunt; na śniegu i piasku jej nie widać.
+- **PRZYCIEMNIA** zabiera światło, jak mgły misji 1 i 7 - na jasny grunt. Widać wtedy odwrotność
+  koloru mgły: różowy opar barwi śnieg na zielono.
+
+**PYL** albo **OPAR** ustawiają PRZYCIEMNIA, jak w misjach 1 i 7, a **MGIELKA** albo **LUNA** -
 ROZJASNIA; potem możesz to zmienić.
-**RUCH MGLY** mówi, co mgła robi: **STOI**, **NARASTA NA STARCIE** (podnosi się raz od dołu po
-wczytaniu mapy - około pół sekundy na każdy poziom wysokości - i zostaje; edytor pokazuje narastanie, gdy
-to wybierzesz) albo **PULSUJE** (wzbiera i opada, dopóki mapa działa: **PULS: WOLNY, ZWYKLY, SZYBKI** - raz
-na 12, 6 albo 3 sekundy czasu gry). Temat **Efekty** we Wszystkich obiektach ma region
-jasnej wody i region z kręgami w deszczu; wodę widać tylko tam, gdzie teren pod nią jest niżej niż
-region, więc region jasnej wody stawia się nad terenem (zob. 3. Woda, bagno, lawa).
+
+**RUCH MGLY** mówi, co mgła robi:
+- **STOI**,
+- **NARASTA NA STARCIE** - podnosi się raz od dołu po wczytaniu mapy (około pół sekundy na poziom
+  wysokości) i zostaje; edytor pokaże narastanie, gdy to wybierzesz,
+- **PULSUJE** - wzbiera i opada, dopóki mapa działa. **PULS: WOLNY, ZWYKLY, SZYBKI** to raz na 12, 6
+  albo 3 sekundy czasu gry.
+
+Temat **EFEKTY** we Wszystkich obiektach ma też region jasnej wody (zob. krok 3) i region z kręgami w
+deszczu.
 
 ### 9. Zobacz, jak działa
 
-Menu → **TEST BEZ ZAPISU** (albo `Ctrl+R`): mapa działa w edytorze taka, jaka jest teraz, zapisana czy
-nie, tak jak w grze - pociągi jeżdżą, działa strzelają, przyjeżdżają pociągi z panelu Przyjazdy. Nic
-nie pyta i nic się nie zapisuje: mapa działa z ukrytej kopii, więc pliki twojej mapy zostają, jakie
-były (wynik zdobyty w teście nie trafia na listę najlepszych). `Ctrl+R` wraca do edytora z mapą taką, jak przed
-uruchomieniem - niezapisane zmiany dalej niezapisane, `Ctrl+Z` cofa je jak przedtem -, tak samo menu gry
-pod `Esc` (WROC DO EDYTORA na stronie, którą Esc otwiera, tej z odprawą, albo WYJDZ Z GRY → WROC DO
-EDYTORA albo TAK) i koniec poziomu (wygrana albo przegrana).
+Menu → **TEST BEZ ZAPISU** (albo `Ctrl+R`) uruchamia mapę w edytorze taką, jaka jest teraz, zapisaną
+czy nie, tak jak w grze: pociągi jeżdżą, działa strzelają, przyjeżdżają pociągi z panelu Przyjazdy.
+Nic nie pyta i nic się nie zapisuje, bo mapa działa z ukrytej kopii; wynik z testu nie trafia na listę
+najlepszych.
+
+`Ctrl+R` wraca do edytora, do mapy takiej, jak przed uruchomieniem; niezapisane zmiany są dalej
+niezapisane, a `Ctrl+Z` cofa je jak przedtem. Tak samo wraca menu gry pod `Esc` (WROC DO EDYTORA na
+stronie z odprawą albo WYJDZ Z GRY → WROC DO EDYTORA albo TAK) i koniec poziomu, wygrana czy przegrana.
 
 ### 10. Ustawienia misji i teksty
 
-Menu → **USTAWIENIA MISJI** (albo zębatka na listwie) otwiera okno w ramie samej gry. Jego strony - MISJA,
-ODPRAWA, GRACZ, WROG, SWIAT, WODA, MUZYKA i SKRYPT - są wypisane po lewej; kliknięcie (albo strzałki w górę /
-w dół) pokazuje stronę. Wybór się klika, ustawiony jest podświetlony i podkreślony; liczba ma `[-]` i `[+]`
-(z Shift większy krok; przytrzymane liczą dalej); linię - tytuł, nagłówek, ostrzeżenie przed wodą - klika się
-i pisze, Enter ją zatwierdza. Nie ma OK: każda zmiana to jeden krok do cofnięcia (`Ctrl+Z` albo okrągły
-przycisk cofania po lewej stronie okna), a **WROC DO MAPY** zamyka okno. Wartość, której nie da się użyć,
-zostaje odrzucona, a okno mówi dlaczego nad tytułem strony. Żeby znaleźć ustawienie, wpisz jego słowo (po
-polsku albo po angielsku, z polskimi literami albo bez): okno wypisuje ustawienia, które je mają, z ich
-stronami, a Enter albo kliknięcie przechodzi na stronę z tym ustawieniem podświetlonym; Esc czyści
-szukanie. Ustawienia:
+Menu → **USTAWIENIA MISJI** (albo zębatka na listwie) otwiera okno w ramie samej gry. Jego strony -
+MISJA, ODPRAWA, GRACZ, WROG, SWIAT, WODA, MUZYKA i SKRYPT - są wypisane po lewej. Kliknij stronę (albo
+użyj strzałek w górę i w dół), żeby ją zobaczyć.
 
+- Wybór się klika; ustawiony jest podświetlony i podkreślony.
+- Liczba ma `[-]` i `[+]`. Z Shiftem krok jest większy, a przytrzymane liczą dalej.
+- Linię tekstu (tytuł, nagłówek, ostrzeżenie przed wodą) klikasz i piszesz; `Enter` ją zatwierdza.
 
-- **Tytuł** na stronie własnych map i **nagłówek odprawy** - zawsze nazwa mapy wielkimi literami,
-  widoczne tutaj, ale nie zmienia się ich tutaj: żeby je zmienić, daj mapie inną nazwę (**ZMIEN NAZWE /
-  USUN** w Menu albo zapis pod inną nazwą);
-- **pieniądze na początku** - nowa mapa zaczyna z 0: daj graczowi trochę (np. 1000), inaczej fabryka
-  niczego nie zbuduje; **pora dnia na początku** (dzień, wieczór, noc, ranek - potem płynie dalej,
-  po 5 minut);
-- **pogoda** - deszcz, śnieg, chmury, chmury burzowe albo meteoryty - i **jak często**: nigdy, od czasu
-  do czasu (przychodzi i odchodzi, mniej więcej co pół minuty) albo cały czas;
-- **błyskawice** - błyska przy czystym niebie; z deszczem tylko, gdy pada; przy śniegu, chmurach i
-  meteorytach nie ma ich;
-- **latające nad mapą** - brak albo muchosmoki, ptaki lub zimowe szerszenie z misji i ile ich: gdy jest
-  ich mniej, następny przylatuje zza krawędzi mapy, jak w misjach; kliknięcie, które go rozgniata, daje
-  graczowi 1 pieniądz. Można je też postawić ręcznie (jednostki w palecie);
-- **strona gracza** - zielona, jak w grze, albo kolor innej strony: czerwona (wroga), żółta
+Nie ma przycisku OK. Każda zmiana to jeden krok do cofnięcia (`Ctrl+Z` albo okrągły przycisk cofania po
+lewej stronie okna), a **WROC DO MAPY** zamyka okno. Wartość, której nie da się użyć, zostaje
+odrzucona, a okno mówi dlaczego nad tytułem strony.
+
+Żeby znaleźć ustawienie, wpisz jego słowo, po polsku albo po angielsku, z polskimi literami albo bez.
+Okno wypisze ustawienia, które je mają, razem z ich stronami. `Enter` albo kliknięcie przenosi na
+stronę z tym ustawieniem podświetlonym, a `Esc` czyści szukanie.
+
+Ustawienia:
+
+- **Tytuł** na stronie własnych map i **nagłówek odprawy** to zawsze nazwa mapy wielkimi literami.
+  Widać je tutaj, ale nie zmienisz ich tutaj. Żeby je zmienić, daj mapie inną nazwę (**ZMIEN NAZWE /
+  USUN** w Menu albo zapis pod inną nazwą).
+- **Pieniądze na początku** - nowa mapa zaczyna z 0. Daj graczowi trochę (np. 1000), inaczej fabryka
+  niczego nie zbuduje.
+- **Pora dnia na początku** - dzień, wieczór, noc albo ranek; potem pory zmieniają się co 5 minut.
+- **Pogoda** - deszcz, śnieg, chmury, chmury burzowe albo meteoryty - i **jak często**: nigdy, od czasu
+  do czasu (przychodzi i odchodzi, mniej więcej co pół minuty) albo cały czas.
+- **Błyskawice** - błyska przy czystym niebie, a z deszczem tylko wtedy, gdy pada. Przy śniegu,
+  chmurach i meteorytach ich nie ma.
+- **Latające nad mapą** - nic albo muchosmoki, ptaki lub zimowe szerszenie z misji, i ile ich ma być.
+  Gdy jest ich mniej, następny przylatuje zza krawędzi mapy, jak w misjach. Kliknięcie, które go
+  rozgniata, daje graczowi 1 pieniądz. Możesz je też postawić ręcznie (są wśród jednostek w palecie).
+- **Strona gracza** - zielona, jak w grze, albo kolor innej strony: czerwona (wroga), żółta
   (neutralnych) lub czarna (piratów). Jednostki, flagi, pasek stanu i lista fabryki gracza biorą ten
-  kolor, a ta strona zieleń; pozostałe strony zostają w swoich (minimapa i poświata zaznaczonego
-  pociągu też, a własna jednostka pod kursorem świeci jaśniejszym odcieniem koloru gracza). Jednostki
-  gracza zostają jego; zmieniają się tylko kolory. Po żółtej stronie pasek i lista są
-  jaskrawożółte, żeby ciemniejsze żółte pola kolejki fabryki się od nich odróżniały; po czarnej pasek i lista są ciemnofioletowe,
-  a zaznaczony pociąg świeci szaro, żeby było je widać. Kropki ścieżki zostają w swoich kolorach,
-  bo to rozkazy (jazda zielone, atak czerwone);
-- **muzyka, grana po kolei** - lista plików z folderu `music` gry: wiersz każdego pliku ma `[^]` i `[V]`
-  do przesuwania i `[X]` do usunięcia; **+ DODAJ...** wypisuje pliki folderu, a kliknięcie dodaje plik za
-  wybranym na liście (kliknięcie pliku na liście go wybiera) albo na końcu; poziom gra je od pierwszego, w kółko, jeden plik gra bez końca, a pusta lista to brak muzyki
-  (`mus00` to muzyka zwycięstwa);
-- **atakujących naraz** - ile pociągów wroga atakuje jednocześnie;
-- **przyjazdy pociągów** - ich liczba i przycisk do ich panelu (krok 5); mapa ze starszej wersji ma tu
-  **fale posiłków gracza** i **ich pociąg** (numery, np. `5,20`), dopóki nie zostanie przestawiona;
-- **pociągi na początku** - pociągi wroga, które są na mapie od startu misji: **+ NOWY**, potem
-  kliknięcie na torze stawia tam jeden (lekki pociąg z działami autorów; **SZABLON...** daje mu inny z ich
-  pociągów), **WALCZY** (walczy ze swojego punktu) albo **PATROLUJE** (potem kliknięcie na torze na drugi
-  koniec patrolu), **WSKAZ** wskazuje jego punkt od nowa, a **X** go usuwa. Na czas wskazywania punktu okno
-  się usuwa; prawy przycisk albo Esc przywracają je bez punktu;
-- **plan fabryki wroga**: ile ma pociągów; **Plan...** otwiera panel fabryki wroga, gdzie się je
-  ustawia;
-- **Przypływ wody, jak w misji 15** - woda mapy (albo bagno, albo lawa) rośnie od podanego **poziomu** do
-  wyższego: zaczyna **po** tylu sekundach i rośnie **przez** tyle, potem zostaje - albo, z **Potem opada i
-  wraca**, opada równie wolno i wraca, jak w misji 15; **Z deszczem** sprowadza deszcz misji od 10 s przed
-  przypływem do szczytu, a tekst **ostrzeżenia** przychodzi jako wiadomość 10 s wcześniej. Jednostki i
-  pociągi pod wodą toną jak w misji, a pociągi wroga uciekają przed nią na tor, do którego nie dochodzi,
-  i nie wjeżdżają na tory pod wodą (twoje mogą). Zamknięcie okna
-  kładzie taflę cieczy na całej mapie na poziomie początkowym, żeby mogła rosnąć wszędzie. W edytorze **F**
-  pokazuje, co zaleje poziom końcowy: na niebiesko teren, czerwone znaki na szynach i jednostkach pod wodą,
-  zielony tam, dokąd pojadą pociągi wroga;
-- **zadania**, teksty **zwycięstwa** i **porażki** oraz **odprawa** (linia `---` zaczyna następną
-  stronę): okno pokazuje ich pierwsze linie, a **EDYTUJ...** otwiera okienko nad grą do pisania - OK
-  zostawia tekst, Anuluj go nie zmienia. Przy zapisie mapy są zapisywane wielkimi literami, po 44 znaki w linii;
-- **Edytor zapisuje skrypt** (SKRYPT) - TAK na start. Edytor trzyma swoje ustawienia w oznaczonych
-  blokach skryptu mapy (`<nazwa>.lgc`): w liniach od `// <editor>`, `// <editor main>`,
-  `// <editor arrivals>` i `// <editor tact>` do ich linii `// </editor ...>`. Zapisuje tylko te bloki;
-  to, co napiszesz poza nimi, zostaje. Skrypt bez bloków zostaje nietknięty, ale zapisany pod nową
-  nazwą dostaje je. Jeśli cały skrypt piszesz sam, wybierz **NIE**: przy następnym zapisie skrypt
-  dostaje linię `// <editor off>` (możesz ją też wpisać sam) i od tej pory żaden zapis, zapis pod nową
-  nazwą ani test bez zapisu nic w nim nie zmienia - ani w tekstach; ustawienia w tym oknie są tylko
-  pokazane, a wiersz stanu mówi to wprost. Znowu **TAK**, a edytor zapisuje swoje bloki jak
-  wcześniej.
+  kolor, a tamta strona dostaje zieleń; pozostałe zostają w swoich kolorach (minimapa i poświata
+  zaznaczonego pociągu też, a twoja jednostka pod kursorem świeci jaśniejszym odcieniem koloru
+  gracza). Zmieniają się tylko kolory, jednostki gracza są dalej jego. Przy żółtej stronie pasek i
+  lista są jaskrawożółte, żeby odróżniały się od nich ciemniejsze żółte pola kolejki fabryki. Przy
+  czarnej są ciemnofioletowe, a zaznaczony pociąg świeci szaro, żeby było je widać. Kropki ścieżki to
+  rozkazy, więc mają swoje kolory (jazda zielone, atak czerwone).
+- **Muzyka, grana po kolei** - lista plików z folderu `music` gry. Plik przesuwasz `[^]` i `[V]`,
+  a usuwasz `[X]`. **+ DODAJ...** wypisuje pliki z folderu; kliknięcie dodaje plik za wybranym na
+  liście (klik na liście wybiera) albo na końcu. Poziom gra je po kolei, w kółko; jeden plik gra bez
+  końca, a pusta lista to cisza. `mus00` to muzyka zwycięstwa.
+- **Atakujących naraz** - ile pociągów wroga atakuje jednocześnie.
+- **Przyjazdy pociągów** - ich liczba i przycisk do ich panelu (krok 5). Mapa ze starszej wersji ma tu
+  **fale posiłków gracza** i **ich pociąg** (numery, np. `5,20`), dopóki jej nie przestawisz.
+- **Pociągi na początku** - pociągi wroga na mapie od startu misji. **+ NOWY** i kliknięcie na torze
+  stawia lekki pociąg z działami autorów (**SZABLON...** daje mu inny z ich pociągów). Pociąg **WALCZY**
+  ze swojego punktu albo **PATROLUJE** (kliknij wtedy na torze drugi koniec patrolu). **WSKAZ** wskazuje
+  punkt od nowa, **X** usuwa pociąg. Na czas wskazywania okno znika; prawy przycisk albo `Esc` przywraca
+  je bez punktu.
+- **Plan fabryki wroga** - ile ma pociągów. **Plan...** otwiera panel fabryki wroga, w którym je
+  ustawiasz.
+- **Przypływ wody, jak w misji 15** - woda mapy (albo bagno, albo lawa) rośnie od podanego **poziomu**
+  do wyższego. Zaczyna **po** tylu sekundach i rośnie **przez** tyle, a potem zostaje. Z **Potem opada i
+  wraca** opada równie wolno i wraca, jak w misji 15. **Z deszczem** sprowadza deszcz od 10 s przed
+  przypływem do jego szczytu, a tekst **ostrzeżenia** przychodzi jako wiadomość 10 s wcześniej.
 
-Misja jest **wygrana**, gdy wróg miał jednostki i nie zostało mu żadnej (pociągi, fabryka, działa
-fortyfikacji), a **przegrana**, gdy graczowi nie zostało żadnej jednostki ani fabryki.
+  Jednostki i pociągi pod wodą toną jak w misji. Pociągi wroga uciekają na tor, do którego woda nie
+  dochodzi, i nie wjeżdżają na tory pod wodą (twoje mogą). Zamknięcie okna kładzie taflę cieczy na
+  całej mapie, na poziomie początkowym, żeby mogła rosnąć wszędzie. W edytorze **F** pokazuje, co zaleje
+  poziom końcowy: teren na niebiesko, czerwone znaki na szynach i jednostkach pod wodą i zielony tam,
+  dokąd pojadą pociągi wroga.
+- **Zadania**, teksty **zwycięstwa** i **porażki** oraz **odprawa** (linia `---` zaczyna następną
+  stronę). Okno pokazuje ich pierwsze linie, a **EDYTUJ...** otwiera nad grą okienko do pisania (OK
+  zostawia tekst, Anuluj go nie zmienia). Przy zapisie mapy teksty są zapisywane wielkimi literami, po
+  44 znaki w linii.
+- **Edytor zapisuje skrypt** (strona SKRYPT) - na start TAK. Edytor trzyma swoje ustawienia w
+  oznaczonych blokach skryptu mapy (`<nazwa>.lgc`): od linii `// <editor>`, `// <editor main>`,
+  `// <editor arrivals>` i `// <editor tact>` do ich linii `// </editor ...>`. Zapisuje tylko te bloki,
+  a to, co napiszesz poza nimi, zostaje. Skrypt bez bloków zostaje nietknięty, ale zapisany pod nową
+  nazwą dostaje je.
+
+  Jeśli cały skrypt piszesz sam, wybierz **NIE**. Przy następnym zapisie skrypt dostanie linię
+  `// <editor off>` (możesz ją też wpisać sam). Od tej pory żaden zapis, zapis pod nową nazwą ani test
+  bez zapisu nie zmienia w nim nic, w tekstach też. Ustawienia w tym oknie są wtedy tylko pokazane, a
+  wiersz stanu mówi to wprost. Po powrocie do **TAK** edytor znowu zapisuje swoje bloki.
+
+Misja jest **wygrana**, gdy wróg miał jednostki i nie zostało mu żadnej (pociągów, fabryki, dział
+fortyfikacji). Jest **przegrana**, gdy graczowi nie zostało żadnej jednostki ani fabryki.
 
 ### 11. Zagraj
 
-Menu → **ZAGRAJ ZAPISANA MAPE**: gra uruchamia się od nowa z twoją zapisaną mapą jako misją - odprawa w menu Esc,
-przybywające posiłki, atakujący wróg. Gdy się skończy, gra wraca do edytora na twoją mapę; żeby
-wrócić od razu, naciśnij Esc i kliknij **WROC DO EDYTORA** (na stronie z odprawą, a także na stronie
-przycisku wyjścia, WYJDZ Z GRY). O niezapisane zmiany najpierw pyta.
+Menu → **ZAGRAJ ZAPISANA MAPE** uruchamia grę od nowa z twoją zapisaną mapą jako misją: z odprawą w
+menu Esc, posiłkami i atakującym wrogiem. Gdy misja się skończy, gra wraca do edytora na twoją mapę.
+Żeby wrócić od razu, naciśnij `Esc` i kliknij **WROC DO EDYTORA** (na stronie z odprawą albo na
+stronie WYJDZ Z GRY). O niezapisane zmiany edytor najpierw zapyta.
 
-Mapa, której skrypt (jej plik `.lgc` poprawiany ręcznie) ma błąd, na którym kompilator skryptów gry się
-zatrzymuje, nie uruchamia się - ani TEST BEZ ZAPISU, ani ZAGRAJ ZAPISANA MAPE: edytor zostaje na mapie i
-podaje błąd - plik, wiersz i co jest nie tak - w wierszu stanu i w komunikacie (wcześniej gra się
-zamykała). Otwarta w edytorze, taka mapa jest pokazana bez skryptu i wiersz stanu to mówi. Popraw skrypt
-i spróbuj ponownie. Uruchomiona ze strony **WLASNE MAPY** menu głównego (albo od nowa z jej menu Esc)
-taka mapa też nie zamyka gry: gra wraca na tę stronę, która podaje błąd pod listą - tak samo skrypt,
-który zatrzymuje grę w trakcie mapy: gra uruchamia się wtedy od nowa na tej stronie.
+Mapa z błędem w skrypcie (w jej pliku `.lgc` poprawianym ręcznie), przez który gra nie może wczytać
+skryptu, się nie uruchomi - ani w TEST BEZ ZAPISU, ani w ZAGRAJ ZAPISANA MAPE. Edytor zostaje na mapie
+i podaje błąd (plik, wiersz i co jest nie tak) w wierszu stanu i w komunikacie; dawniej gra się wtedy
+zamykała. Otwarta w edytorze, taka mapa jest pokazana bez skryptu, a wiersz stanu to mówi. Popraw
+skrypt i spróbuj jeszcze raz.
+
+Uruchomiona ze strony **WLASNE MAPY** (albo od nowa z jej menu Esc) taka mapa też nie zamyka gry: gra
+wraca na tę stronę, a błąd widać pod listą. Tak samo przy skrypcie, który zatrzymuje grę w trakcie
+mapy: gra uruchamia się wtedy od nowa na tej stronie.
 
 ### 12. Zapisz
 
-`Ctrl+S` zapisuje mapę do jej pliku; mapa, która go jeszcze nie ma (mapa kampanii, nowa mapa), pyta
-o nazwę - tak samo POLIGON i szablon, które aktualizacja by nadpisała (okno proponuje `poligon1`,
-`map1` ..., a jego tytuł mówi dlaczego). Menu → **ZAPISZ MAPE** (Alt+F2) pyta zawsze - żeby zapisać pod inną nazwą. Mapa zapisana jako
-`maps\<nazwa>\<nazwa>.map` zapisuje się ze skryptem i tekstami i pojawia na stronie **WLASNE MAPY**
-pod swoją nazwą wielkimi literami (dwie mapy, których nazwy dają ten sam tytuł, widać jako NAZWA i
-NAZWA 2). Otworzysz ją znowu przez **WCZYTAJ MAPE** (Alt+F3). Każdy zapis pokazuje na chwilę
-duże **ZAPISANO** z plikiem mapy na środku widoku, z kliknięciem menu.
+`Ctrl+S` zapisuje mapę do jej pliku. Jeśli mapa go jeszcze nie ma (mapa kampanii, nowa mapa), edytor
+zapyta o nazwę; tak samo przy POLIGONIE i szablonie, które aktualizacja by nadpisała (okno proponuje
+`poligon1`, `map1` ..., a jego tytuł mówi dlaczego). Menu → **ZAPISZ MAPE** (Alt+F2) pyta zawsze - tak
+zapiszesz mapę pod inną nazwą.
+
+Mapa zapisana jako `maps\<nazwa>\<nazwa>.map` zapisuje się ze skryptem i tekstami i pojawia się na
+stronie **WLASNE MAPY** pod swoją nazwą, wielkimi literami (dwie mapy, których nazwy dają ten sam
+tytuł, widać jako NAZWA i NAZWA 2). Otworzysz ją znowu przez **WCZYTAJ MAPE** (Alt+F3). Po każdym zapisie
+na środku widoku pojawia się na chwilę duże **ZAPISANO** z nazwą pliku mapy, z dźwiękiem kliknięcia
+menu.
 
 ### 13. Zapis, eksport i udostępnianie
 
-**Eksport:** Menu → **EKSPORT MAPY** pakuje bieżącą mapę - mapę, jej pomalowany teren, skrypt, teksty i odprawę - do jednego pliku `.zip`; okno zapisu otwiera się na Pulpicie. Najpierw zapisz zmiany (edytor to proponuje). Map kampanii i pustego szablonu nie da się eksportować.
+**Eksport.** Menu → **EKSPORT MAPY** pakuje bieżącą mapę - mapę, jej pomalowany teren, skrypt, teksty i
+odprawę - do jednego pliku `.zip`; okno zapisu otwiera się na Pulpicie. Najpierw zapisz zmiany (edytor
+to zaproponuje). Map kampanii i pustego szablonu nie da się eksportować.
 
-**Import:** Menu → **IMPORT MAPY** bierze taki `.zip` (także spakowany ponownie przez Windows) i dodaje mapę na stronę **WLASNE MAPY**. Gdy masz już mapę o tej nazwie, edytor pyta: **Tak** nadpisuje twoją, **Nie** zostawia obie (nowa dostaje nazwę `<nazwa>_2`), **Anuluj** przerywa. Potem proponuje otworzyć mapę w edytorze.
+**Import.** Menu → **IMPORT MAPY** bierze taki `.zip` (także spakowany ponownie przez Windows) i dodaje
+mapę na stronę **WLASNE MAPY**. Gdy masz już mapę o tej nazwie, edytor zapyta: **Tak** nadpisuje twoją,
+**Nie** zostawia obie (nowa dostaje nazwę `<nazwa>_2`), a **Anuluj** przerywa. Potem zaproponuje
+otwarcie mapy w edytorze.
 
-Mapa to jej folder: `maps\<nazwa>\` w folderze gry zawiera mapę (`<nazwa>.map`), jej pomalowany teren
-(`<nazwa>.vid`), skrypt (`<nazwa>.lgc`) i teksty. Żeby dać ją znajomemu ręcznie: wyślij cały folder;
-znajomy wkłada go do `maps\` swojego folderu gry i mapa jest na stronie własnych map. Folder
+Mapa to po prostu jej folder: `maps\<nazwa>\` w folderze gry ma mapę (`<nazwa>.map`), jej pomalowany
+teren (`<nazwa>.vid`), skrypt (`<nazwa>.lgc`) i teksty. Żeby dać mapę znajomemu ręcznie, wyślij mu cały
+folder; on wkłada go do `maps\` w swoim folderze gry i mapa jest na stronie własnych map. Folder
 przemianowany w Eksploratorze też działa: gra sama zmienia nazwy plików w środku na nazwę folderu.
 
-**Zmiana nazwy i usuwanie:** Menu → **ZMIEN NAZWE / USUN** daje mapie nową nazwę (jej folder i pliki
-idą za nią, tak samo tytuł na stronie własnych map i nagłówek odprawy, stary folder trafia do Kosza) albo ją usuwa (po pytaniu, do Kosza). Nazwa może mieć do 64
-liter angielskich, cyfr, spacji i znaków dozwolonych w nazwach plików Windows i nie może być folderem
-gry (`l01`-`l20`, `sandbox`, `template`, `script`, `outro`).
+**Zmiana nazwy i usuwanie.** Menu → **ZMIEN NAZWE / USUN** daje mapie nową nazwę (folder, pliki, tytuł
+na stronie własnych map i nagłówek odprawy idą za nią, a stary folder trafia do Kosza) albo ją usuwa, po
+pytaniu, do Kosza. Nazwa może mieć do 64 znaków: litery angielskie, cyfry, spacje i znaki dozwolone w
+nazwach plików Windows. Nie może to być nazwa folderu gry (`l01`-`l20`, `sandbox`, `template`, `script`,
+`outro`).
 
 ## 7. Klawisze i narzędzia edytora
 
@@ -967,9 +1135,9 @@ gry (`l01`-`l20`, `sandbox`, `template`, `script`, `outro`).
 | Klawisz | Narzędzie | |
 |---|---|---|
 | 1 | Zaznacz | zaznaczanie, przeciąganie, obrót, armia, panel |
-| 2 | Usun | kliknięcie usuwa; przeciągnięcie z wciśniętym przyciskiem usuwa wszystko po drodze (jeden krok cofania); Shift+klik na szynie: jej odcinek |
-| 3 | Tory | kładzie szyny (V rodzaj, PgUp/PgDn albo Ctrl+kółko rampa, B podsypka); MALUJ PODSYPKE maluje podsypkę wzdłuż nich |
-| 4 | Linia jednokierunkowa | linia na torze w jedną stronę |
+| 2 | Usun | kliknięcie usuwa; przeciągnięcie z wciśniętym przyciskiem usuwa wszystko po drodze (jeden krok cofania); Shift+klik na szynie: cały jej odcinek |
+| 3 | Tory | kładzie szyny (V: rodzaj, PgUp / PgDn albo Ctrl+kółko: rampa, B: podsypka); MALUJ PODSYPKE maluje podsypkę wzdłuż nich |
+| 4 | Linia jednokierunkowa | linia na torze, po której jedzie się w jedną stronę |
 | 5 | Fabryka | na ślepym końcu, z linią wyjazdu |
 | 6 | Punkt naprawczy | na prostym odcinku, z linią |
 | 7 | Fortyfikacja | na torze, uzbrojona |
@@ -977,53 +1145,56 @@ gry (`l01`-`l20`, `sandbox`, `template`, `script`, `outro`).
 | 0 | Wszystkie obiekty | paleta |
 
 **Listwa** (nad paskiem, od lewej): Wysokosc terenu, Malowanie terenu, Woda i lawa, Region, Kopalnia,
-Skrzynka z pieniedzmi, Pojazdy, Mosty, Przyjazdy pociagow, Ustawienia misji - narzędzia terenu,
-rzadziej stawiane rzeczy, na końcu dwa panele.
+Skrzynka z pieniedzmi, Pojazdy, Mosty, Przyjazdy pociagow, Ustawienia misji: narzędzia terenu, rzadziej
+stawiane rzeczy, na końcu dwa panele.
 
-**Mosty** (listwa, za Pojazdami; strona pomocy 37): wciśnij i ciągnij wzdłuż linii mostu - kawałki łączą
-się końcami na jednej wysokości, jeden krok cofania; kliknięcie kładzie jeden kawałek. Rząd wybiera most
-(B), jego obrót (R / E: tylko cztery kierunki, które ten most ma) i wysokość (N): **PRZY TORZE** kładzie
-łańcuch zaczęty blisko toru na linii toru, z pomostem na wysokości szyn (gdzie indziej nad ziemią), **NAD
-ZIEMIĄ** stawia filary na najniższej ziemi pod nim (nad wodą pomost stoi wyraźnie nad wodą, jak mosty na rzekach
-w misjach, a filary sięgają dna), **NA ZIEMI** trzyma go na wysokości
-ziemi tam, gdzie wciśniesz; - + (PgUp / PgDn) podnosi go wyżej. Wciśnięcie przy końcu mostu go przedłuża.
-**Kładkę** rysuje się jak tor - także z łukami - i unosi się na wodzie. Na płaskim terenie most na wysokości toru stoi w
-ziemi; połóż pod nim wodę (Woda i lawa) albo obniż teren. **NA MOSTY** w narzędziu Tory (domyślnie
-włączone) kładzie szyny nad pomostem mostu łukowego albo przęsła na ten pomost.
+**Mosty** (listwa, za Pojazdami; strona pomocy 37). Wciśnij przycisk i ciągnij wzdłuż linii mostu:
+kawałki łączą się końcami na jednej wysokości, w jednym kroku cofania. Kliknięcie kładzie jeden kawałek.
+W rzędzie wybierasz most (`B`), obrót (`R` / `E`; tylko cztery kierunki, które ten most ma) i
+wysokość (`N`):
+- **PRZY TORZE** kładzie łańcuch zaczęty blisko toru na linii toru, z pomostem na wysokości szyn
+  (gdzie indziej - nad ziemią),
+- **NAD ZIEMIA** stawia filary na najniższej ziemi pod mostem; nad wodą pomost stoi wyraźnie wyżej,
+  jak mosty na rzekach w misjach, a filary sięgają dna,
+- **NA ZIEMI** trzyma most na wysokości ziemi w miejscu, gdzie wciśniesz przycisk.
+
+`-` `+` (`PgUp` / `PgDn`) podnoszą most wyżej. Wciśnięcie przy końcu mostu go przedłuża. **Kładkę**
+rysuje się jak tor, także z łukami; unosi się na wodzie. Na płaskim terenie most na wysokości toru
+stoi w ziemi, więc połóż pod nim wodę (Woda i lawa) albo obniż teren. **NA MOSTY** w narzędziu Tory
+(domyślnie włączone) kładzie szyny biegnące nad pomostem mostu łukowego albo przęsła na ten pomost.
 
 **Klawisze:**
 
-| Klawisz | |
+| Klawisz | Co robi |
 |---|---|
 | kółko | powiększenie nad mapą; nad paskiem i jego wierszami nic; w pomocy i palecie: strony |
-| Ctrl+0 | powiększenie z powrotem 100 % |
-| R / E, Ctrl+kółko | obrót: o krok kierunków obiektu (R w prawo, E w lewo); zawrócenie pociągu (E: tylko zaznaczonego wagonu), wraku na torze, semafora przy torze, a w narzędziu Linia jednokierunkowa linii; fabrykę i punkt naprawczy obraca ich tor (strona pomocy 15) |
+| Ctrl+0 | powiększenie z powrotem na 100 % |
+| R / E, Ctrl+kółko | obrót o jeden kierunek obiektu (R w prawo, E w lewo); zawraca pociąg (E: tylko zaznaczony wagon), wrak na torze, semafor przy torze, a w narzędziu Linia jednokierunkowa linię. Fabryka i punkt naprawczy stoją wzdłuż swojego toru; punkt naprawczy R / E zawraca (strona pomocy 15) |
 | A | następna armia; przy stawianiu: armia następnego obiektu |
 | T | semafor czerwony / zielony; na linii: pchanie tak / nie |
 | L / Shift+L | linia przy zaznaczonym semaforze: wpuszcza / zatrzymuje |
-| Del / Shift+Del | usuń / cały pociąg albo odcinek |
+| Del / Shift+Del | usuń / usuń cały pociąg albo odcinek |
 | Ctrl+Z / Ctrl+Y | cofnij / ponów |
-| U / Shift+U / C | odczep przed wagonem / za nim, doczep go (do pociągu na jego torze) |
-| `[` `]` | następny obiekt rzędu nad paskiem, tekstura |
+| U / Shift+U / C | odczep przed wagonem / za nim / doczep go (do pociągu na jego torze) |
+| `[` `]` | następny obiekt w rzędzie nad paskiem, następna tekstura |
 | `<` `>` | odstęp dekoracji |
 | Ctrl+kółko, `+` `-` | rozmiar pędzla (Wysokosc terenu, Dekoracje, Malowanie, Woda), promień rozrzucania |
 | Shift+kółko | zaznaczony obiekt wyżej / niżej o 4 |
 | M | Wysokosc terenu: następny tryb (podnieś/obniż, wyrównaj, wygładź, rampa, nierówności) |
-| H | wysokości terenu (poziomice) przy każdym narzędziu |
-| B | podsypka nowych torów |
+| H | poziomice terenu przy każdym narzędziu |
+| B | podsypka pod nowymi torami; na zaznaczonej linii: linia jej budynku albo niczyja |
 | V | rodzaj nowych szyn |
-| PgUp / PgDn | zaznaczony obiekt wyżej / niżej o 4 (Shift: o 16); przy stawianiu: wysokość obiektu do postawienia; narzędzie Tory: następna szyna wznosi się / opada (także Ctrl+kółko) |
-| Home | zaznaczony obiekt z powrotem na ziemi; przy stawianiu: obiekt do postawienia na ziemi |
+| PgUp / PgDn | zaznaczony obiekt wyżej / niżej o 4 (z Shiftem o 16); przy stawianiu: wysokość obiektu; narzędzie Tory: następna szyna wznosi się / opada (także Ctrl+kółko) |
+| Home | zaznaczony obiekt z powrotem na ziemi; przy stawianiu: obiekt stanie na ziemi |
 | Ctrl+C / Ctrl+V / Ctrl+D | kopiuj zaznaczony obiekt / wstaw go pod wskaźnikiem / powiel obok oryginału |
-| Ctrl+G | stawianie na siatce (jej rozmiar w rzędzie) |
+| Ctrl+G | stawianie na siatce (jej rozmiar jest w rzędzie) |
 | N | stawianie na linii pobliskiego toru |
 | J / Shift+J | Sprawdź tory (menu): następne / poprzednie miejsce |
-| Q | stawianie: obrót jak widać albo losowy |
+| Q | stawianie: obrót taki, jak widać, albo losowy |
 | X | stawianie: pojedynczo albo rozrzut przeciąganiem (dla wybranego obiektu) |
 | G | narzędzie Tory: teren pod wznoszącymi się szynami bez zmian / podniesiony łagodnie / ostro |
 | W | woda, bagno albo lawa |
 | S | semafory zaznaczonej linii (narzędzie Linia jednokierunkowa) |
-| B | zaznaczona linia: linia jej budynku albo żadnego |
 | Shift (z pędzlem) | usuwanie |
 | Esc, prawy przycisk | powrót do Zaznacz; anulowanie zaczętego odcinka toru; zamknięcie panelu. Esc, gdy nic nie jest w toku: menu edytora |
 | środkowy przycisk | przeciąganie mapy; w narzędziu Tory kliknięcie usuwa szynę pod kursorem (także na rozjeździe) |
@@ -1034,21 +1205,22 @@ włączone) kładzie szyny nad pomostem mostu łukowego albo przęsła na ten po
 
 ## 8. Pytania i problemy
 
-- **Gra się nie uruchamia albo instalator nie znajduje Locolandu.** Locoland musi być zainstalowany
+- **Gra się nie uruchamia albo instalator nie znajduje Locolanda.** Locoland musi być zainstalowany
   przez Steam (w dowolnym języku).
-- **Gdzie są moje mapy?** W `maps\` folderu gry (C:\Users\<ty>\Games\OpenLocoland), każda w swoim folderze;
-  strona własnych map sama pokazuje każdą z nich (`maps\custom.lst` to własna lista gry).
-  **Folder gry** w okienku startowym (obok Zgłoś problem) otwiera ten folder w Eksploratorze - są w nim
-  `maps\`, `mods\` i `music\`.
-- **Coś poszło nie tak.** Uruchom grę i kliknij **Zgłoś problem** w okienku startowym: na pulpicie
+- **Gdzie są moje mapy?** W `maps\` folderu gry (C:\Users\<ty>\Games\OpenLocoland), każda w swoim
+  folderze; strona własnych map sama je znajduje (`maps\custom.lst` to własna lista gry). **Folder
+  gry** w okienku startowym (obok Zgłoś problem) otwiera ten folder, z `maps\`, `mods\` i `music\`, w
+  Eksploratorze.
+- **Coś poszło nie tak.** Uruchom grę i kliknij **Zgłoś problem** w okienku startowym. Na pulpicie
   pojawi się plik zip z logami gry, a gra zapyta, czy otworzyć w przeglądarce stronę GitHuba do
-  zgłoszenia problemu. Opisz tam, co się stało i jak to powtórzyć, i dołącz plik zip. W zipie są logi z
-  `logs\` folderu gry i podsumowanie (wersja OpenLocoland, twoja kopia gry, Windows, karta graficzna i jej
-  sterownik, ustawienia); nigdy twoja nazwa - folder użytkownika jest zapisany jako `<user>` - ani zapisy
-  gry czy mapy. Nic nie jest wysyłane samo. Po awarii okienko startowe samo to zaproponuje, raz. Bez
-  GitHuba wyślij zip na Discordzie projektu.
-- **Pełny ekran.** Działa, ale sprawdzony jest tryb okna; jeśli ekran zostaje czarny, odznacz „pełny
-  ekran” w okienku startowym.
+  zgłoszenia problemu. Opisz tam, co się stało i jak to powtórzyć, i dołącz zip.
+
+  W zipie są logi z `logs\` folderu gry i podsumowanie: wersja OpenLocoland, twoja kopia gry, Windows,
+  karta graficzna i jej sterownik, ustawienia. Nie ma w nim twojej nazwy (folder użytkownika jest
+  zapisany jako `<user>`) ani zapisów gry czy map. Nic nie jest wysyłane samo. Po awarii okienko
+  startowe samo to zaproponuje, raz. Bez GitHuba wyślij zip na Discordzie projektu.
+- **Pełny ekran.** Działa, ale lepiej sprawdzony jest tryb okna. Jeśli ekran zostaje czarny, odznacz
+  „Pełny ekran” w okienku startowym.
 
 ---
 
