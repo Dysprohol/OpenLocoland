@@ -29,7 +29,7 @@
 #include "patch.h"
 
 #include <algorithm>
-#include <set>
+#include <map>
 
 namespace {
 
@@ -106,10 +106,15 @@ bool held_now(uint8_t* o, int& frame, int& animation) {
     return v && animation == at<int>(o, O_ANIMATION) && animation < ANI_DEATH && !at<int>(v, V_CAN_MOVE);
 }
 
-// The first tick of each object with the command after a level is loaded, in LocoFix.log: held or why not.
-std::set<uint8_t*> g_told;
+// Each object with the command after a level is loaded, in LocoFix.log: held or why not, at its first tick
+// and whenever that changes (64 lines a level at most).
+std::map<uint8_t*, bool> g_told;
+int g_told_lines = 0;
 void tell(uint8_t* o, bool now) {
-    if (g_told.size() > 64 || !g_told.insert(o).second) return;
+    const auto known = g_told.find(o);
+    if (known != g_told.end() && known->second == now) return;
+    g_told[o] = now;
+    if (++g_told_lines > 64) return;
     const int i = hold_index(o);
     uint8_t* v = at<uint8_t*>(o, O_VID);
     patch::log("frozen: VID %d at %.0f,%.0f %s - animation %d, the command's %d, frame %d (%d-%d), canMove %d", v ? at<int>(v, 4) : -1,
@@ -121,7 +126,7 @@ void tell(uint8_t* o, bool now) {
 int __fastcall Update_held(uint8_t* o, void* edx) {
     int frame, animation;
     const bool held = held_now(o, frame, animation) && show(o, frame, animation);
-    if (hold_index(o) >= 0) tell(o, held);
+    if (hold_index(o) >= 0 || (!g_told.empty() && g_told.count(o))) tell(o, held);
     if (!held) return g_update(o, edx);
     const uint32_t now = game_time(), created = at<uint32_t>(o, O_CREATE_TIME);
     at<uint32_t>(o, O_CREATE_TIME) = now;   // the engine's own: nothing of the frames this tick
@@ -192,6 +197,7 @@ void refresh(uint8_t* o) {
 void frozen_level_loaded(void* w) {
     if (!w || !g_update) return;
     g_told.clear();
+    g_told_lines = 0;
     int count = 0;
     for (int layer = 0; layer < LAYERS; ++layer) {
         uint8_t* list = static_cast<uint8_t*>(w) + W_LAYERS + layer * W_LIST_SIZE;
