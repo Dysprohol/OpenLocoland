@@ -19,7 +19,7 @@ Setup cannot tell - the box says the game stays as in its files) and the two opt
 in the same window removes it. The player's guide is `docs/PRZEWODNIK.md` / `docs/GUIDE.md`.
 
 **Options** (off by default; chosen in Setup and as two boxes in the game's launcher window,
-under the frame limit - the launcher's choice counts from that start on, nothing is reinstalled):
+under the language - the launcher's choice counts from that start on, nothing is reinstalled):
 
 - **Cheats** ("Kody twórców" / "Cheat keys"): the developer keys of the original game -
   h repair, W win, B create units, A change army, K destroy the enemy, M money, # a big train
@@ -29,6 +29,11 @@ under the frame limit - the launcher's choice counts from that start on, nothing
   stays as it was, and a win advances it only when the mission won is the next one in line (as
   always in normal play, where a later mission cannot be played) - so turning the option off
   shows the real progress again. The missions' scores are saved as before.
+
+The launcher is a wide window since 2026-12 (`launcher_layout.cpp`): the picture on the left, the
+settings in a column on the right in three parts split by a line - the picture (full screen,
+resolution, graphics, FPS counter, frame limit), the game (language and the two boxes above), the
+updates - and Report a problem, Game folder, OK and Cancel in one row at the bottom.
 
 **Updates.** "Sprawdź aktualizacje" / "Check for updates" in the launcher asks GitHub for the latest
 release; a newer one than the running version is offered with its Setup.exe, downloaded into the
@@ -40,7 +45,7 @@ release pre-releases included and names one "(test version)"; without it a playe
 is offered the next release as anyone else (`update_version.h`: v0.2.12 < v0.2.13-beta.1 < v0.2.13).
 Nothing is updated by itself.
 
-**Problem reports.** Beside it, "Folder gry" / "Game folder" (a player's idea on the project's Discord, 2026-11-30) opens the game's folder in Explorer, for one's maps, mods and music (`report.cpp`, `open_game_folder`). "Zgłoś problem" / "Report a problem" at the left of OK in the launcher writes
+**Problem reports.** Beside it, "Folder gry" / "Game folder" (a player's idea on the project's Discord, 2026-11-30) opens the game's folder in Explorer, for one's maps, mods and music (`report.cpp`, `open_game_folder`). "Zgłoś problem" / "Report a problem" at the bottom left of the launcher writes
 `OpenLocoland-report-<date>.zip` to the desktop - the logs of `logs\` (this start's and the previous
 run's `LocoFix.log`, a crash's, `error.log`, Setup's `install.log`, the edition's line and, for a copy no
 edition matches, its file list) and a summary of the version, the copy of the game, Windows, the

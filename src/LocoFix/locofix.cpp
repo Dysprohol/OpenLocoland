@@ -65,6 +65,7 @@ void install_dpi_awareness();
 void install_test_registry();
 void install_dpi_launcher();
 void install_report();
+void install_launcher_layout();
 void log_summary();
 void install_surface_log();
 void install_crash_marker();
@@ -238,6 +239,7 @@ BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID) {
         install_report();   // the launcher's Report a problem, the masked error.log header (report.cpp)
         install_surface_log();   // surfaces the game cannot make or lock, in LocoFix.log (surface_log.cpp)
         install_dpi_launcher();   // after update_check: the start window opens unaware (dpi_aware.cpp)
+        install_launcher_layout();   // the launcher's layout: its rows moved into place, the last launcher hook (launcher_layout.cpp)
     } else if (reason == DLL_PROCESS_DETACH) {
         frame_limit_exit();
     }

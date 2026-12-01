@@ -926,18 +926,32 @@ void place(HWND dialog, HWND control, int x, int width) {
     SetWindowPos(control, nullptr, x, r.top, width, r.bottom - r.top, SWP_NOZORDER);
 }
 
+RECT rect_in(HWND dialog, HWND control) {
+    RECT r;
+    GetWindowRect(control, &r);
+    MapWindowPoints(nullptr, dialog, reinterpret_cast<POINT*>(&r), 2);
+    return r;
+}
+
 // The check button as wide as its label (at least 86 dialog units) and the box after it; the box
-// "Include pre-releases" under the button as wide as its label (up to the row's end).
+// "Include pre-releases" under the button as wide as its label (up to the row's end). The row starts
+// where the button is and ends where the GitHub link ends (7 and 180 dialog units as add_update_row
+// places them; launcher_layout.cpp moves the row into the window's right column).
 void fit_row(HWND dialog) {
     HWND check = GetDlgItem(dialog, ID_CHECK), box = GetDlgItem(dialog, ID_AT_START);
-    const RECT row = dialog_rect(dialog, 7, 0, 86, 0), gap = dialog_rect(dialog, 0, 0, 4, 0);
-    const RECT tick = dialog_rect(dialog, 0, 0, 14, 0), link = dialog_rect(dialog, 153, 0, 27, 0);
-    const int width = max(static_cast<int>(row.right - row.left), text_width(check) + 2 * gap.right);
+    const RECT least = dialog_rect(dialog, 7, 0, 86, 0), gap = dialog_rect(dialog, 0, 0, 4, 0);
+    const RECT tick = dialog_rect(dialog, 0, 0, 14, 0), link = rect_in(dialog, GetDlgItem(dialog, ID_LINK));
+    const RECT row = rect_in(dialog, check);
+    const int width = max(static_cast<int>(least.right - least.left), text_width(check) + 2 * gap.right);
     place(dialog, check, row.left, width);
     const int x = row.left + width + gap.right;
-    place(dialog, box, x, min(tick.right + text_width(box), static_cast<int>(link.left) - x));
+    // the box ends at the link when the link is on its row
+    const int end = link.top < row.bottom && link.bottom > row.top ? link.left : link.right;
+    place(dialog, box, x, min(tick.right + text_width(box), end - x));
     HWND pre = GetDlgItem(dialog, ID_PRERELEASES);
-    place(dialog, pre, row.left, min(tick.right + text_width(pre), static_cast<int>(link.right) - row.left));
+    const RECT line = rect_in(dialog, pre);
+    const int pre_end = link.top < line.bottom && link.bottom > line.top ? link.left : link.right;
+    place(dialog, pre, row.left, min(tick.right + text_width(pre), pre_end - row.left));
 }
 
 // The result line and the button beside it for the state, in the chosen language (also
@@ -1336,6 +1350,11 @@ INT_PTR WINAPI DialogBoxParamA_update(HINSTANCE instance, LPCSTR name, HWND pare
 }
 
 }  // namespace
+
+// The update rows fitted again where they stand now (launcher_layout.cpp, after it has moved them).
+void update_rows_fit(HWND dialog) {
+    set_texts(dialog);
+}
 
 // After restart.cpp: we take over its DialogBoxParamA entry and call it in turn (it skips the
 // launcher for a restarted game, which then checks nothing); language.cpp's launcher proc wraps

@@ -764,6 +764,7 @@ void open_game_folder(HWND dialog) {
 // A row of their own above OK and Cancel, once every module has moved those to their place: the dialog grows by
 // one row, OK and Cancel go down by it, and Report a problem and Game folder share their old line, half each, from
 // the dialog's left margin to Cancel's right edge (the launcher is narrow: beside OK there was no room for two).
+// launcher_layout.cpp then widens the window and puts all four in one row.
 void add_button(HWND dialog) {
     HWND ok = GetDlgItem(dialog, IDOK), cancel = GetDlgItem(dialog, IDCANCEL);
     if (!ok || GetDlgItem(dialog, ID_REPORT)) return;

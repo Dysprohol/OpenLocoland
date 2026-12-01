@@ -111,29 +111,32 @@ it is. To keep your own maps, copy them somewhere first (each one is a folder in
 
 ## 2. The first start
 
-The game starts with its launcher, the window with the Locoland picture:
+The game starts with its launcher, the window with the Locoland picture. The settings are on the right
+of the picture, in three parts - the picture, the game, the updates - and the buttons are along the bottom:
 
 ![The launcher](img/launcher-update-en.jpg)
 
-- **Resolution** - besides 640 x 480 to 1024 x 768, the list has the widescreen modes that fit your
-  screen, from 1280 x 720 up to your screen's own resolution. Nothing bigger is offered: in full
-  screen, part of the picture would be out of the mouse's reach.
-- **Full screen** - the box under the picture. Untick it and the game runs in a **window**. The window
+- **Resolution** - the list at the top right. Besides 640 x 480 to 1024 x 768, it has the widescreen
+  modes that fit your screen, from 1280 x 720 up to your screen's own resolution. Nothing bigger is
+  offered: in full screen, part of the picture would be out of the mouse's reach.
+- **Full screen** - the box to its left. Untick it and the game runs in a **window**. The window
   remembers where it was.
-- **Language** - the list next to it, with the languages you have (Polish, English, ...). A fan
+- **Graphics** - the list under the resolution: how the picture is drawn. **Automatic**, the default,
+  is right for most computers. If some pictures come out white, like the ground or the bar's icons, pick
+  **DirectX 12** (it helped on an AMD card) or **DirectX 11**. It takes effect when you press OK, and an
+  update keeps it.
+- **FPS counter** and **Frame limit** - the row under Graphics. The counter is a small number at the top
+  of the screen. The limit is how many frames a second the game draws: 60 at first, ∞ means no limit. In
+  the editor's quick test (QUICK TEST, NO SAVE, Ctrl+R) the counter also shows the mission's time.
+- **Language** - the list in the middle part, with the languages you have (Polish, English, ...). A fan
   translation is marked "(unofficial)". The launcher's own labels change with it. If the language you
   chose is gone, the game starts in English, or in your Steam copy's language if it has no English.
-- **FPS counter** and **Frame limit** - the row under the resolution. The counter is a small number at
-  the top of the screen. The limit is how many frames a second the game draws: 60 at first, ∞ means no
-  limit. In the editor's quick test (QUICK TEST, NO SAVE, Ctrl+R) the counter also shows the mission's
-  time.
-- **Cheat keys** and **All missions** - two extras, off at first: the developers' keys, and every
-  mission open from the start (your real progress is not touched).
-- **Graphics** - how the picture is drawn. **Automatic**, the default, is right for most computers. If
-  some pictures come out white, like the ground or the bar's icons, pick **DirectX 12** (it helped on an
-  AMD card) or **DirectX 11**. It takes effect when you press OK, and an update keeps it.
-- **Check for updates** - the row above OK. It tells you whether there is a newer OpenLocoland, see
+- **Cheat keys** and **All missions** - under the language, two extras, off at first: the developers'
+  keys, and every mission open from the start (your real progress is not touched).
+- **Check for updates** - the last part on the right. It tells you whether there is a newer OpenLocoland, see
   [updating](#1-installing-updating-uninstalling).
+- **Report a problem** and **Game folder** - bottom left, see [questions and problems](#8-questions-and-problems); **OK**
+  starts the game, **Cancel** closes the launcher.
 
 The launcher remembers your choices. The intro movies are skipped, so the game opens on the player's
 screen. Make a player, or pick yours, and the strategic map with the campaign's 20 missions comes up.

@@ -108,30 +108,33 @@ obrazki z `mods\textures\`.
 
 ## 2. Pierwsze uruchomienie
 
-Gra zaczyna od okienka startowego z obrazkiem Locolandu:
+Gra zaczyna od okienka startowego z obrazkiem Locolandu. Ustawienia są na prawo od obrazka, w trzech
+częściach - obraz, gra, aktualizacje - a przyciski na dole:
 
 ![Okienko startowe](img/launcher-update-pl.jpg)
 
-- **Rozdzielczość** - poza trybami od 640 x 480 do 1024 x 768 lista ma tryby panoramiczne od 1280 x 720
-  do rozdzielczości twojego ekranu. Większych nie ma, bo na pełnym ekranie część obrazu byłaby poza
-  zasięgiem myszy.
-- **Pełny ekran** - pole pod obrazkiem. Gdy jest odznaczone, gra działa w **oknie**, a okno pamięta,
+- **Rozdzielczość** - lista na górze po prawej. Poza trybami od 640 x 480 do 1024 x 768 ma tryby
+  panoramiczne od 1280 x 720 do rozdzielczości twojego ekranu. Większych nie ma, bo na pełnym ekranie
+  część obrazu byłaby poza zasięgiem myszy.
+- **Pełny ekran** - pole na lewo od niej. Gdy jest odznaczone, gra działa w **oknie**, a okno pamięta,
   gdzie stało.
-- **Język** - lista obok z językami, które masz (polski, angielski, ...; fanowskie tłumaczenie ma
-  dopisek „(nieoficjalne)”). Napisy okienka zmieniają się razem z wyborem. Jeśli
+- **Grafika** - lista pod rozdzielczością: sposób rysowania obrazu. **Automatycznie** (domyślnie) pasuje
+  do większości komputerów. Jeśli część obrazu wychodzi biała, np. grunt albo ikony paska, wybierz
+  **DirectX 12** (pomogło na karcie AMD) albo **DirectX 11**. Zmiana działa od kliknięcia OK, a
+  aktualizacja jej nie rusza.
+- **Licznik FPS** i **Limit FPS** - wiersz pod Grafiką: mały licznik klatek u góry ekranu i ile klatek
+  na sekundę rysuje gra (domyślnie 60; ∞ to bez limitu). W szybkim teście mapy w edytorze (TEST BEZ
+  ZAPISU, `Ctrl+R`) obok licznika widać czas misji.
+- **Język** - lista w środkowej części, z językami, które masz (polski, angielski, ...; fanowskie
+  tłumaczenie ma dopisek „(nieoficjalne)”). Napisy okienka zmieniają się razem z wyborem. Jeśli
   wybranego języka już nie ma, gra startuje po angielsku, a bez angielskiego - w języku twojej kopii
   ze Steama.
-- **Licznik FPS** i **Limit FPS** - wiersz pod rozdzielczością: mały licznik klatek u góry ekranu i ile
-  klatek na sekundę rysuje gra (domyślnie 60; ∞ to bez limitu). W szybkim teście mapy w edytorze (TEST
-  BEZ ZAPISU, `Ctrl+R`) obok licznika widać czas misji.
-- **Kody twórców** i **Wszystkie misje** - dwa dodatki, domyślnie wyłączone: klawisze twórców gry i
-  wszystkie misje otwarte od początku (twoje prawdziwe postępy zostają nietknięte).
-- **Grafika** - sposób rysowania obrazu. **Automatycznie** (domyślnie) pasuje do większości
-  komputerów. Jeśli część obrazu wychodzi biała, np. grunt albo ikony paska, wybierz **DirectX 12**
-  (pomogło na karcie AMD) albo **DirectX 11**. Zmiana działa od kliknięcia OK, a aktualizacja jej nie
-  rusza.
-- **Sprawdź aktualizacje** - wiersz nad OK. Sprawdza, czy jest nowsza wersja OpenLocoland (zob.
+- **Kody twórców** i **Wszystkie misje** - pod językiem, dwa dodatki, domyślnie wyłączone: klawisze
+  twórców gry i wszystkie misje otwarte od początku (twoje prawdziwe postępy zostają nietknięte).
+- **Sprawdź aktualizacje** - ostatnia część po prawej. Sprawdza, czy jest nowsza wersja OpenLocoland (zob.
   [aktualizacja](#1-instalacja-aktualizacja-odinstalowanie)).
+- **Zgłoś problem** i **Folder gry** - na dole po lewej, zob. [pytania i problemy](#8-pytania-i-problemy);
+  **OK** uruchamia grę, **Anuluj** zamyka okienko.
 
 Okienko zapamiętuje wybór. Filmy na początku są pomijane i gra otwiera się na ekranie gracza. Utwórz
 gracza albo wybierz swojego, a zobaczysz mapę strategiczną z 20 misjami kampanii.

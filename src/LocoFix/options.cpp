@@ -1,7 +1,8 @@
 // Player options of the launcher: "Cheats" (the developer keys) and "All missions" (every
 // mission of the campaign's strategic map playable). Both are off by default; the launcher gets
-// a row of two boxes under the frame limit, OK saves them in the registry next to the game's
-// settings (Cheats, UnlockMissions; DWORD 0/1) and the installer writes their first values.
+// a row of two boxes under the frame limit (launcher_layout.cpp moves the rows into place), OK
+// saves them in the registry next to the game's settings (Cheats, UnlockMissions; DWORD 0/1) and
+// the installer writes their first values.
 //
 // The scripts read the options at compile time, which is every level load: two files of ours
 // in maps\script hold the "off" state - cheats.lgc defines nothing (the original game, whose

@@ -1081,6 +1081,19 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       lays the Bridges tool's pieces under the straights, the rails on the deck, curves and ramps left without (the
       status line counts them), one undo with the rails; and a bridge over water has its deck 34 over the water's level,
       the middle of the missions' river bridges (l09 30, l15 38), its pillars down in the bed.
+  91. the launcher's layout (`launcher_layout.cpp`; setup.md "Options"; the maintainer's choice of three trial
+      layouts, 2026-12-01): the window is wider, the picture on the left and the settings in a column on the right
+      in three parts split by an etched line - the picture (full screen, resolution, graphics, FPS counter, frame
+      limit), the game (language, cheat keys, all missions) and the updates (the check, at start, GitHub, test
+      versions, the result line and its Download) - with Report a problem, Game folder, OK and Cancel in one row at
+      the bottom; before, every row was stacked under the picture in a window as narrow as it (287 x 571 pixels at
+      100 %, now 555 x 344). Only the places change: each control is still its module's window, handled and saved
+      there; the modules place their rows as before and this one moves them once all are placed (after
+      report.cpp's buttons) and again on a change of language. The Tab key follows the reading order - it went
+      Report, Game folder, OK, Cancel, the resolution, ... - and no longer stops on the template's fields
+      patch_exe.py moved out of the window, where Space could tick "Don't show this dialog" unseen (they keep
+      their state; the game reads them). update_check.cpp fits its row from where its controls stand rather than
+      from fixed places (the same places for its own row). The language list no longer runs 1 unit into the picture.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
