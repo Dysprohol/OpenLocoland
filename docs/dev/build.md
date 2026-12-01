@@ -311,7 +311,7 @@ written `<user>` - and the user's name where it is a folder of a path - in every
 header's exe path, the VID converter's temporary files under `%TEMP%`), and in Setup's `install.log`
 (`installer.mask_user`). The launcher's **Report a problem** puts these files - `LocoFix.log`,
 `LocoFix-previous.log`, `LocoFix-crash.log`, `error.log` and the dated error logs newer than it (this run's, a crashed run's),
-`install.log`, `edition.txt`, `edition-report.tsv` and `summary.txt`, the summary as it is then - into
+`install.log`, `edition.txt`, `edition-report.tsv`, `mods.txt` (what each mod did, mods.md) and `summary.txt`, the summary as it is then - into
 `OpenLocoland-report-<date>.zip` on the desktop, each text masked again (a log of an older version), the
 last 4 MB of a bigger file; no game file, save or map. It asks before it opens GitHub's new issue page in
 the browser, and then opens the zip's folder with the zip selected (opened first, Explorer hid the question); the page's text is filled with the version, the edition's

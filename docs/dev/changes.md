@@ -1123,6 +1123,12 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       and meadow start at a level of the user's choice, 0 to 200 (70 as before by default), the GRID and the
       picture's depth both at it; a map grown by Map size gets the new meadow at the height of its nearest cells
       (it was 70 whatever the cells).
+  97. mods (mods.md): folders of `mods\` with a mod.ini add object types (numbers 1600-1999),
+      weapons and sounds (+1, +2 ...) or change the game's, with their names per language and a place in the
+      editor's palette (group MODS); LocoFix applies them over the game's own objects.res, which stays as it is,
+      into mods\.merged\objects.res; a mod with a mistake or a conflict with an earlier one is left out whole and
+      `logs\mods.txt` says why; the launcher's new row Mods switches them all off. First mod:
+      `examples/mods/mortar-test`, Charybdis's mortar as a gun of its own.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

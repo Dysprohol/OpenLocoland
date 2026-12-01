@@ -71,6 +71,12 @@ Sections: "Data formats".
 
 Paragraphs: Container; objects.res; Editing objects.res; Map; Demo; Editing maps and images; New maps; A map to play; The custom maps page; Map files; Rename or delete; The ground of a map; A picture painted as the editor paints; Editing a map.
 
+### [mods.md](docs/dev/mods.md) (~12 KB)
+
+Sections: "Mods".
+
+Paragraphs: What a mod may carry; A mod's folder; The tables; The editor's palette; Several mods together; Switching mods off; Checking a mod without the game; The test mod: a mortar of its own; A picture of one's own; How the game applies mods.
+
 ### [engine.md](docs/dev/engine.md) (~41 KB)
 
 Sections: "Rendering"; "Script machine"; "Support library"; "Pictures and animations"; "Trains and rails"; "Player and the state bar".
