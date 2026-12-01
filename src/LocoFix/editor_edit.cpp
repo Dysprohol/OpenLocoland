@@ -59,6 +59,7 @@
 #include "editor_ground.h"
 #include "editor_mission.h"
 #include "editor_text.h"
+#include "frozen.h"
 #include "ground.h"
 #include "rail_net.h"
 #include "rail_rules.h"
@@ -306,6 +307,7 @@ constexpr int VID_POST_HALO = 154;
 
 void set_direction(uint8_t* o, int direction) {
     reinterpret_cast<SetInt_t>(OBJECT_SET_DIRECTION)(o, nullptr, direction);
+    frozen::refresh(o);   // a held animation shows its frame in the new direction
     uint8_t* halo = at<uint8_t*>(o, O_LINK);
     if (at<int>(vid_of(o), V_NVID) == VID_SEMAPHORE && halo && at<int>(vid_of(halo), V_NVID) == VID_POST_HALO)
         reinterpret_cast<SetInt_t>(OBJECT_SET_DIRECTION)(halo, nullptr, direction);
@@ -444,6 +446,8 @@ struct State {
     // a factory: its build list (Unit.items, the order of its F keys)
     bool factory = false;
     std::vector<short> items;
+    // its animation held on a frame (frozen.h; the frame within the animation), -1 not held
+    int frozen = -1;
 };
 
 // ---- regions ----
@@ -654,6 +658,7 @@ State state_of(uint8_t* o) {
         s.unit = true;
         s.behave = at<int>(o, O_BEHAVE);
     }
+    s.frozen = frozen::held(o);
     if (nvid_of(o) == VID_DEPOT) {
         s.factory = true;
         const short* items = at<short*>(o, O_ITEMS);
@@ -781,6 +786,7 @@ void apply(uint8_t* o, const State& s) {
     if (car && s.present && s.car) restore_car(o, s);
     if (s.present && s.region && is_region(o)) restore_region(o, s);
     if (s.present && s.unit && at<int>(o, O_BEHAVE) != s.behave) act(o, ACT_SET_BEHAVE, s.behave);
+    if (s.present && s.frozen != frozen::held(o)) frozen::hold(o, s.frozen);
     if (s.present && s.factory && state_of(o).items != s.items) {
         act(o, ACT_DELETE_ALL_ITEM);
         for (short n : s.items) act(o, ACT_ADD_ITEM, n);
@@ -14747,6 +14753,39 @@ void mine_from_marker(uint8_t* marker) {
     MESSAGE("MsgMineMade", "the marker is now a mine of army 1 (%s)", army_name(1));
 }
 
+// ---- frozen animations ----
+//
+// FROZEN: NO / YES in the panel of an object whose picture moves (GitHub issue #21, idea 4): its animation
+// held on one frame - a mill that does not turn, a broken pump -, chosen with FRAME: - +, in the editor,
+// in Run the level and in the played map (frozen.cpp: a command of its own stack, saved with the map).
+// For the objects that stand - not units, buildings, cars, rails or regions, not a VID that moves - whose
+// animation has more than one frame and whose stack has no other command (a red semaphore's is its colour).
+constexpr size_t V_CAN_MOVE = 0x410;
+bool can_freeze(uint8_t* o) {
+    if (!o || removed(o) || is_unit_class(class_of(o)) || class_of(o) == B_RAIL || is_region(o) || at<int>(vid_of(o), V_CAN_MOVE))
+        return false;
+    const int commands = at<int>(o + O_COMMANDS, LIST_COMMANDS_COUNT);
+    return frozen::frames(o) > 1 && commands == (frozen::held(o) >= 0 ? 1 : 0);
+}
+
+// Holds the object on `frame` of its animation (-1 lets it go), one step of the history.
+void set_frozen(uint8_t* o, int frame) {
+    if (frozen::held(o) == frame) return;
+    const std::vector<State> before = states({o});
+    frozen::hold(o, frame);
+    commit({"OpFrozen", "frozen animation"}, {o}, before);
+    if (frame >= 0)
+        MESSAGE("MsgFrozen", "VID %d stands still on frame %d of %d, in the game too", nvid_of(o), frame + 1, frozen::frames(o));
+    else
+        MESSAGE("MsgUnfrozen", "VID %d moves again", nvid_of(o));
+}
+
+// FRAME's - and +: the frame before or after, round.
+void step_frozen(uint8_t* o, int by) {
+    const int n = frozen::frames(o), now = frozen::held(o);
+    if (n > 0 && now >= 0) set_frozen(o, ((now + by) % n + n) % n);
+}
+
 std::vector<ContextRow> context_rows(uint8_t* o) {
     std::vector<ContextRow> rows;
     const int nvid = nvid_of(o);
@@ -14936,6 +14975,23 @@ std::vector<ContextRow> context_rows(uint8_t* o) {
                         {{{"CtxLiftDown", "LOWER"}, false, [] { lift(-LIFT_STEP, false); }},
                          {{"CtxLiftUp", "RAISE"}, false, [] { lift(LIFT_STEP, false); }},
                          {{"CtxOnGround", "ON THE GROUND"}, std::lround(lift_of(o)) == 0, [] { lift(0, true); }}}});
+    if (can_freeze(o)) {
+        const int held = frozen::held(o);
+        rows.push_back({{"CtxFrozen", "FROZEN:"},
+                        {{{"CtxFrozenNo", "NO"}, held < 0, [o] { set_frozen(o, -1); }},
+                         {{"CtxFrozenYes", "YES"}, held >= 0, [o] { if (frozen::held(o) < 0) set_frozen(o, frozen::shown(o)); }}},
+                        {"TipFrozen", "Frozen: the object's picture stops on one frame (FRAME: - + picks it), in the editor and in the "
+                                      "game - a mill that does not turn, a broken pump. It can still be shot to pieces"}});
+        if (held >= 0) {
+            static std::string frame_text;   // the panel's rows are built again for every frame drawn
+            frame_text = ui_printf(ui_format("CtxFrameOf", "%d OF %d"), held + 1, frozen::frames(o));
+            rows.push_back({{"CtxFrame", "FRAME:"},
+                            {{{nullptr, "-"}, false, [o] { step_frozen(o, -1); }},
+                             {{nullptr, frame_text.c_str()}, true, nullptr},
+                             {{nullptr, "+"}, false, [o] { step_frozen(o, 1); }}},
+                            {"TipFrame", "Frame: which picture of its animation the frozen object shows"}});
+        }
+    }
     if (nvid == VID_SEMAPHORE) {
         const bool is_red = red(o);
         rows.push_back({{"CtxColour", "COLOUR (T):"},

@@ -39,6 +39,7 @@ void test_map_check(void* world);
 void editor_level_loading(void* world);
 const char* editor_level_redirect(const char* map);
 void editor_level_loaded(void* world);
+void frozen_level_loaded(void* world);   // frozen.cpp
 void restart_level_loading(const char* map);   // restart.cpp
 void factions_level_loading(const char* map);  // factions.cpp
 void red_lights_level_loading(const char* map);  // red_lights.cpp
@@ -177,6 +178,7 @@ int __fastcall LevelLoad_measured(void* world, void* edx, const char* name) {
     sound_volumes_level_loading(map);
     const int result = g_level_load(world, edx, map);
     test_map_check(world);
+    frozen_level_loaded(world);
     editor_level_loaded(world);
     return result;
 }
