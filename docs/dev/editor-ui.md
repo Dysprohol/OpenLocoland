@@ -130,7 +130,9 @@ page finds it, Rename or delete, the names), placing - the track as a help, over
 44 characters a line - the ESC pairs not counted, so a line with lit words is longer in the file - and 14
 lines, ESC 7 / ESC 2 switch to the lit font VID 7 and back to VID 2; the pages were checked against the editor
 and made clearer on 2026-11-30: copy and paste moved to page 3, the ground under rising rails to 23, page 31 became
-the windows' page, 36 is new, and the keys are written alike - `PGUP / PGDN`, `R / E, CTRL+WHEEL`, `PAGE n`):
+the windows' page, 36 is new, and the keys are written alike - `PGUP / PGDN`, `R / E, CTRL+WHEEL`, `PAGE n`; on
+2026-12-01 every page was written again in plain words, as one person explains to another - the maintainer's wish,
+after Danetry's Czech and the game's own hints - and the Czech, German, Hungarian and Russian packs got all 37):
 English in `game/maps/` (the fallback of every pack) and the others in `lang/<code>/game/editor/`; the files are
 opened through the game's own `CreateFileA` import, so the chosen pack's copies are read. Help opens on
 its **contents**, built from the pages' first lines and the categories of `edithelp.lst`: a line of the
