@@ -9,8 +9,9 @@
 // whole), written as <name>.vid the way
 // map_tool.py ground lays a ground out (a 256 x 256 R5G6B5 texture per tile, column by column, each
 // followed by its height texture), on the structure of mission 1's map with the size set, its GRID
-// flat at 70, the picture's height that of a campaign ground at 70 (FLAT_PICTURE_HEIGHT) and the
-// ground object in the middle (the picture is drawn centred on it). Either way the map gets the
+// flat at the level chosen (70 by default, 0 - 200; GitHub issue #21), the picture's height that of a
+// campaign ground at that level (picture_height) and the ground object in the middle (the picture is
+// drawn centred on it). Either way the map gets the
 // template's script (maps\template\template.lgc, with the editor's blocks) and texts under its
 // own name, and the editor loads it; File > Mission settings and Save do the rest.
 //
@@ -47,6 +48,13 @@ namespace {
 
 constexpr int GROUND_NVID = 1024;
 constexpr short FLAT_LEVEL = 70;   // the level of a generated ground (rails at 66, as the missions)
+// The levels File > New offers for a generated ground (GitHub issue #21, idea 1). The picture is drawn in
+// screen coordinates (y - z) and the view in play stops at the map's top edge, so the top `level` px of
+// the map's ground stand above it, out of sight, and the picture's last `level` rows show ground past the
+// map's bottom edge - as on the campaign's maps, whose plains lie at 0 - 160 (l15's south at 144, l17's
+// north edge at 136). 200 keeps that band under a sixth of the smallest map's height and leaves the
+// Ground height tool (0 - 400) room both ways; 0 leaves the Water tool no depth to dig.
+constexpr int NEW_LEVEL_MIN = 0, NEW_LEVEL_MAX = 200, NEW_LEVEL_STEP = 10;
 constexpr int TILE = 256;
 constexpr uint32_t CHUNK_FLAGS = 0x80000000;
 constexpr size_t OBJ_IMAGE_AFTER_NAME = 0x26c;   // the image file name in an OBJ record, after the name
@@ -592,7 +600,7 @@ bool read_ground_whole(const std::string& path, Picture& p) {
 // picture of `old` where it reaches, elsewhere a meadow - or, with `sample` (a texture's 128 x 128,
 // editor_ground.cpp), that texture alone: an empty map's ground.
 std::string ground_vid_whole(int width, int height, uint32_t seed, const Picture* old = nullptr,
-                       const std::vector<uint16_t>* sample = nullptr) {
+                       const std::vector<uint16_t>* sample = nullptr, int level = FLAT_LEVEL) {
     const int columns = width / TILE, rows = height / TILE, count = columns * rows;
     std::string head;
     put16(head, 0x35);    // imageFlags: textures, height textures, tiles as ints
@@ -620,7 +628,7 @@ std::string ground_vid_whole(int width, int height, uint32_t seed, const Picture
             for (int x = 0; x < TILE; ++x) {
                 const int px = x0 + x, py = y0 + y;
                 put16(surf, old && px < old->width && py < old->height ? old->heights[static_cast<size_t>(py) * old->width + px]
-                                                                        : FLAT_PICTURE_HEIGHT);
+                                                                        : picture_height(level));
             }
         const int32_t tile[9] = {0, 2 * k, 0, 0, TILE, TILE, x0, y0, (k + 1) % count};
         tiles.append(reinterpret_cast<const char*>(tile), sizeof tile);
@@ -882,9 +890,9 @@ void set_size(std::vector<Chunk>& chunks, int w, int h, bool centre, short flat 
 }
 
 // The chunks of `source` with only the ground object; `image`, when given, becomes the ground's
-// image (a new one of the size `w` x `h`, the GRID flat at FLAT_LEVEL).
+// image (a new one of the size `w` x `h`, the GRID flat at `level`).
 bool new_map_chunks(const std::string& source, const std::string& image, int w, int h, std::vector<Chunk>& out,
-                    std::string& error) {
+                    std::string& error, int level = FLAT_LEVEL) {
     std::vector<Chunk> chunks;
     if (!read_res(read_file(source), "MAP ", chunks)) {
         error = ui_printf(ui_format("NewNotMap", "%s is not a map of the game"), source.c_str());
@@ -938,16 +946,16 @@ bool new_map_chunks(const std::string& source, const std::string& image, int w, 
         error = ui_printf(ui_format("NewNoGround", "%s has no ground object"), source.c_str());
         return false;
     }
-    if (!image.empty()) set_size(chunks, w, h, true, FLAT_LEVEL);
+    if (!image.empty()) set_size(chunks, w, h, true, static_cast<short>(level));
     out = chunks;
     return true;
 }
 
 // Makes maps\<name>\: the map (a campaign terrain, or a meadow of w x h - or an empty map, a plain
-// ground of the texture `sample`), the template's script and texts, titled `title` (the name in
-// capitals by default). Returns the map's path, or empty with `error`.
+// ground of the texture `sample` - flat at `level`), the template's script and texts, titled `title` (the
+// name in capitals by default). Returns the map's path, or empty with `error`.
 std::string make_map(const std::string& name, bool generated, const Terrain& terrain, int w, int h, std::string& error,
-                     const std::vector<uint16_t>* sample = nullptr, const std::string& title = "") {
+                     const std::vector<uint16_t>* sample = nullptr, const std::string& title = "", int level = FLAT_LEVEL) {
     char number[8];
     std::snprintf(number, sizeof number, "l%02d", generated ? 1 : terrain.mission);
     const std::string folder = "maps\\" + name, map = folder + "\\" + name + ".map";
@@ -962,7 +970,8 @@ std::string make_map(const std::string& name, bool generated, const Terrain& ter
     }
     const std::string image = generated ? folder + "\\" + name + ".vid" : "";
     std::vector<Chunk> chunks;
-    if (!new_map_chunks(source, image, w, h, chunks, error)) return "";
+    if (generated && (level < NEW_LEVEL_MIN || level > NEW_LEVEL_MAX)) level = FLAT_LEVEL;
+    if (!new_map_chunks(source, image, w, h, chunks, error, level)) return "";
     CreateDirectoryA(folder.c_str(), nullptr);
     // the ground (a meadow, or one texture laid as a plain ground) written a tile at a time; out of
     // memory or not written, nothing of the new map stays
@@ -976,9 +985,9 @@ std::string make_map(const std::string& name, bool generated, const Terrain& ter
                 image, w, h,
                 [&](int px, int py, uint16_t& colour, uint16_t& height) {
                     colour = textured ? plain(*sample, px, py) : meadow(px, py, seed);
-                    height = FLAT_PICTURE_HEIGHT;
+                    height = picture_height(level);
                 },
-                WHOLE(ground_vid_whole(w, h, seed, nullptr, sample)));
+                WHOLE(ground_vid_whole(w, h, seed, nullptr, sample, level)));
             if (!written) error = ui_printf(ui_format("NewNotWritten", "%s could not be written"), image.c_str());
         }
         if (written && !write_file(map, write_res("MAP ", chunks))) {
@@ -1007,9 +1016,10 @@ std::string make_map(const std::string& name, bool generated, const Terrain& ter
     for (const char* text : {"objectives.txt", "win.txt", "loose.txt", "brief.txt"})
         write_file(folder + "\\" + text, read_file(language_file(std::string(TEMPLATE_FOLDER) + text)));   // the pack's texts
     write_file(folder + "\\brief.lst", folder + "\\brief.txt");
-    patch::log("new map: %s from %s%s (%dx%d)", map.c_str(), source.c_str(),
+    patch::log("new map: %s from %s%s (%dx%d%s)", map.c_str(), source.c_str(),
                sample ? ", an empty ground of one texture" : generated ? ", a generated ground" : "",
-               generated ? w : terrain.width, generated ? h : terrain.height);
+               generated ? w : terrain.width, generated ? h : terrain.height,
+               generated ? (", the ground at level " + std::to_string(level)).c_str() : "");
     return map;
 }
 
@@ -1031,6 +1041,16 @@ bool ground_place(std::vector<Chunk>& chunks, float& x, float& y) {
     return false;
 }
 
+// The level of the GRID `grid` (gw x gh cells, the record of a map's GRID) nearest to the picture's pixel
+// px, py - the level set_size gives a new cell -, FLAT_LEVEL without a GRID.
+int nearest_level(const std::string& grid, int gw, int gh, int px, int py) {
+    if (gw <= 0 || gh <= 0) return FLAT_LEVEL;
+    const size_t o = (static_cast<size_t>((std::min)((std::max)(py, 0) / 8, gh - 1)) * gw + (std::min)((std::max)(px, 0) / 8, gw - 1)) * 2;
+    short z = FLAT_LEVEL;
+    if (o + 2 <= grid.size()) std::memcpy(&z, &grid[o], 2);
+    return z;
+}
+
 // Where the top-left corner of a ground picture of w x h drawn centred on (gx, gy) lies on the map.
 void picture_corner(float gx, float gy, int w, int h, int& ox, int& oy) {
     ox = static_cast<int>(std::lround(gx - w / 2.0f));
@@ -1039,9 +1059,9 @@ void picture_corner(float gx, float gy, int w, int h, int& ox, int& oy) {
 
 #if LOCOFIX_SAVE_TEST
 // The part w x h of the map from its top-left corner of a ground picture drawn centred on (gx, gy),
-// as a picture of its own; where the old one does not reach, a meadow at the flat ground's height
-// (the test build's whole way; resize_map_file writes the same pixels a tile at a time).
-Picture picture_on_map(const Picture& old, float gx, float gy, int w, int h, uint32_t seed) {
+// as a picture of its own; where the old one does not reach, a meadow at the height of the GRID's nearest
+// cell (the test build's whole way; resize_map_file writes the same pixels a tile at a time).
+Picture picture_on_map(const Picture& old, float gx, float gy, int w, int h, uint32_t seed, const std::string& grid, int gw, int gh) {
     const int ox = static_cast<int>(std::lround(gx - old.width / 2.0f)), oy = static_cast<int>(std::lround(gy - old.height / 2.0f));
     Picture p;
     p.width = w;
@@ -1057,7 +1077,7 @@ Picture picture_on_map(const Picture& old, float gx, float gy, int w, int h, uin
                 p.heights[to] = old.heights[static_cast<size_t>(sy) * old.width + sx];
             } else {
                 p.pixels[to] = meadow(x, y, seed);
-                p.heights[to] = FLAT_PICTURE_HEIGHT;
+                p.heights[to] = picture_height(nearest_level(grid, gw, gh, x, y));
             }
         }
     return p;
@@ -1110,6 +1130,11 @@ bool resize_map_file(const std::string& map, int w, int h, std::string& error) {
         const uint32_t seed = MEADOW_SEED;
         int ox, oy;
         picture_corner(gx, gy, old.width, old.height, ox, oy);
+        // the meadow beyond the old picture at the height of the GRID's cells there (set_size gives a new cell
+        // the old one nearest to it): a map made at another level than 70 grows at its own (GitHub issue #21)
+        Chunk* grid_chunk = chunk(chunks, "GRID");
+        const std::string old_grid = grid_chunk ? grid_chunk->records[0] : std::string();
+        const int ogw = ow / 8, ogh = oh / 8;
         const bool written = write_ground(
             image_temp, w, h,
             [&](int px, int py, uint16_t& colour, uint16_t& height) {
@@ -1119,11 +1144,11 @@ bool resize_map_file(const std::string& map, int w, int h, std::string& error) {
                     height = old.heights[static_cast<size_t>(sy) * old.width + sx];
                 } else {
                     colour = meadow(px, py, seed);
-                    height = FLAT_PICTURE_HEIGHT;
+                    height = picture_height(nearest_level(old_grid, ogw, ogh, px, py));
                 }
             },
             WHOLE([&] {
-                const Picture cut = picture_on_map(old, gx, gy, w, h, seed);
+                const Picture cut = picture_on_map(old, gx, gy, w, h, seed, old_grid, ogw, ogh);
                 return ground_vid_whole(w, h, seed, &cut);
             }()));
         if (!written) {
@@ -1366,7 +1391,8 @@ namespace {
 enum : int {
     IDC_NAME = 100, IDC_GROUND, IDC_WIDTH, IDC_HEIGHT, IDC_W_MINUS, IDC_W_PLUS, IDC_H_MINUS, IDC_H_PLUS, IDC_SIZE_INFO,
     IDC_SIZE_NOTE,   // the line under the presets: a big map, or one too big as a whole
-    IDC_PRESET = 120   // IDC_PRESET + i: the presets
+    IDC_PRESET = 120,   // IDC_PRESET + i: the presets
+    IDC_LEVEL = 130, IDC_L_MINUS, IDC_L_PLUS, IDC_LEVEL_INFO   // File > New: the ground's height
 };
 constexpr int CAMPAIGN_COUNT = static_cast<int>(sizeof CAMPAIGN / sizeof CAMPAIGN[0]);
 constexpr int MEADOW = CAMPAIGN_COUNT;      // Choice.ground: 0-19 a mission's terrain, 20 the meadow,
@@ -1381,6 +1407,7 @@ struct Choice {
     std::string name;
     int ground = EMPTY;
     int width = 2048, height = 1536;
+    int level = FLAT_LEVEL;   // the ground's height (an empty map, a meadow)
 };
 
 int clamp_size(int v) { return (std::max)(MIN_SIZE, (std::min)(MAX_SIZE, (v + TILE / 2) / TILE * TILE)); }
@@ -1482,9 +1509,11 @@ bool read_size(HWND dialog, int& w, int& h) {
     return false;
 }
 
-// The size row is for an empty map and the meadow; a mission's terrain has its size.
+// The size row is for an empty map and the meadow; a mission's terrain has its size - and its heights.
 void enable_size(HWND dialog, bool on) {
     for (int id = IDC_WIDTH; id <= IDC_SIZE_NOTE; ++id)
+        if (HWND item = GetDlgItem(dialog, id)) EnableWindow(item, on);
+    for (int id = IDC_LEVEL; id <= IDC_LEVEL_INFO; ++id)
         if (HWND item = GetDlgItem(dialog, id)) EnableWindow(item, on);
     for (int i = 0; i < PRESET_COUNT; ++i)
         if (HWND item = GetDlgItem(dialog, IDC_PRESET + i)) EnableWindow(item, on);
@@ -1498,6 +1527,24 @@ int chosen_ground(HWND dialog) {
 void add_ground(HWND dialog, const std::wstring& text, int ground) {
     const LRESULT i = SendDlgItemMessageW(dialog, IDC_GROUND, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(text.c_str()));
     SendDlgItemMessageW(dialog, IDC_GROUND, CB_SETITEMDATA, i, ground);
+}
+
+// File > New's ground height: the number typed, false (and a box saying what it may be) when it is none.
+bool read_level(HWND dialog, int& level) {
+    BOOL ok = FALSE;
+    const int v = static_cast<int>(GetDlgItemInt(dialog, IDC_LEVEL, &ok, FALSE));
+    if (ok && v >= NEW_LEVEL_MIN && v <= NEW_LEVEL_MAX) {
+        level = v;
+        return true;
+    }
+    patch::log("new map: the ground's height refused - %d", v);
+    MessageBoxW(dialog,
+                ui_wide(ui_printf(ui_format("NewLevelBad", "The ground's height is a number from %d to %d. The missions' plains lie at "
+                                                           "about 70, the height a new map has unless you change it."),
+                                  NEW_LEVEL_MIN, NEW_LEVEL_MAX))
+                    .c_str(),
+                ui_wtext("NewTitle", "New map").c_str(), MB_OK | MB_ICONWARNING);
+    return false;
 }
 
 INT_PTR CALLBACK new_map_proc(HWND dialog, UINT m, WPARAM w, LPARAM l) {
@@ -1519,10 +1566,19 @@ INT_PTR CALLBACK new_map_proc(HWND dialog, UINT m, WPARAM w, LPARAM l) {
         SendDlgItemMessageW(dialog, IDC_GROUND, CB_SETCURSEL, 0, 0);
         SetDlgItemInt(dialog, IDC_WIDTH, 2048, FALSE);
         SetDlgItemInt(dialog, IDC_HEIGHT, 1536, FALSE);
+        SetDlgItemInt(dialog, IDC_LEVEL, FLAT_LEVEL, FALSE);
         show_size(dialog);
         return TRUE;
     }
     if (m != WM_COMMAND) return FALSE;
+    if (LOWORD(w) == IDC_L_MINUS || LOWORD(w) == IDC_L_PLUS) {   // a step of 10 within the limits
+        BOOL ok = FALSE;
+        const int v = static_cast<int>(GetDlgItemInt(dialog, IDC_LEVEL, &ok, FALSE));
+        const int to = (std::max)(NEW_LEVEL_MIN, (std::min)(NEW_LEVEL_MAX, (ok ? v : FLAT_LEVEL) + (LOWORD(w) == IDC_L_PLUS ? NEW_LEVEL_STEP
+                                                                                                                      : -NEW_LEVEL_STEP)));
+        SetDlgItemInt(dialog, IDC_LEVEL, to, FALSE);
+        return TRUE;
+    }
     if (LOWORD(w) == IDC_GROUND && HIWORD(w) == CBN_SELCHANGE) {
         g_size_row = chosen_ground(dialog) >= MEADOW;
         enable_size(dialog, g_size_row);
@@ -1546,6 +1602,7 @@ INT_PTR CALLBACK new_map_proc(HWND dialog, UINT m, WPARAM w, LPARAM l) {
     choice->name = name;
     choice->ground = chosen_ground(dialog);
     if (choice->ground >= MEADOW && !read_size(dialog, choice->width, choice->height)) return TRUE;
+    if (choice->ground >= MEADOW && !read_level(dialog, choice->level)) return TRUE;
     EndDialog(dialog, 1);
     return TRUE;
 }
@@ -1556,7 +1613,7 @@ void create(const Choice& c, HWND owner) {
     std::vector<uint16_t> sample;
     if (c.ground >= EMPTY && !ground_texture_sample(c.ground - EMPTY, sample)) sample.clear();
     std::string error;
-    const std::string map = make_map(c.name, generated, t, c.width, c.height, error, sample.empty() ? nullptr : &sample);
+    const std::string map = make_map(c.name, generated, t, c.width, c.height, error, sample.empty() ? nullptr : &sample, "", c.level);
     if (map.empty()) {
         patch::log("new map: %s", error.c_str());
         if (owner) ui_message_box(owner, error.c_str(), ui_text("NewTitle", "New map"), MB_OK | MB_ICONWARNING);
@@ -1592,17 +1649,25 @@ INT_PTR CALLBACK size_proc(HWND dialog, UINT m, WPARAM w, LPARAM l) {
 // File > New... (editor.cpp runs it as a dialog of the game; the Menu panel's New map too).
 void new_map_dialog(HWND owner) {
     using namespace dialog;
-    DialogTemplate t(ui_wtext("NewTitle", "New map").c_str(), 300, 152);
+    DialogTemplate t(ui_wtext("NewTitle", "New map").c_str(), 300, 172);
     t.item(STATIC, ui_wtext("NewFolder", "Name (its folder in maps\\):").c_str(), -1, SS_LEFT, 8, 10, 150, 8);
     t.item(EDIT, L"", IDC_NAME, LINE, 160, 8, 132, 12);
     t.item(STATIC, ui_wtext("NewGround", "Ground:").c_str(), -1, SS_LEFT, 8, 30, 40, 8);
     t.item(COMBOBOX, L"", IDC_GROUND, CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL, 50, 28, 242, 200);
     t.item(STATIC, ui_wtext("NewSize", "Size (an empty map, a meadow):").c_str(), -1, SS_LEFT, 8, 48, 284, 8);
     size_items(t, 8, 60);
+    // the ground's height (GitHub issue #21): the level the whole ground starts at
+    t.item(STATIC, ui_wtext("NewLevel", "Ground height:").c_str(), -1, SS_LEFT, 8, 108, 84, 8);
+    t.item(EDIT, L"", IDC_LEVEL, LINE | ES_NUMBER, 94, 106, 26, 12);
+    t.item(BUTTON, L"-", IDC_L_MINUS, BS_PUSHBUTTON | WS_TABSTOP, 122, 106, 12, 12);
+    t.item(BUTTON, L"+", IDC_L_PLUS, BS_PUSHBUTTON | WS_TABSTOP, 136, 106, 12, 12);
+    t.item(STATIC,
+           ui_wide(ui_printf(ui_format("NewLevelInfo", "%d - %d; the missions' plains about 70"), NEW_LEVEL_MIN, NEW_LEVEL_MAX)).c_str(),
+           IDC_LEVEL_INFO, SS_LEFT, 152, 108, 140, 8);
     t.item(STATIC, ui_wtext("NewGroundNote", "An empty map is flat and bare, one texture to paint over; a mission's terrain stays the game's own picture.").c_str(),
-           -1, SS_LEFT, 8, 106, 284, 16);
-    t.item(BUTTON, ui_wtext("ButtonOk", "OK").c_str(), IDOK, BS_DEFPUSHBUTTON | WS_TABSTOP, 184, 130, 50, 14);
-    t.item(BUTTON, ui_wtext("ButtonCancel", "Cancel").c_str(), IDCANCEL, BS_PUSHBUTTON | WS_TABSTOP, 242, 130, 50, 14);
+           -1, SS_LEFT, 8, 126, 284, 16);
+    t.item(BUTTON, ui_wtext("ButtonOk", "OK").c_str(), IDOK, BS_DEFPUSHBUTTON | WS_TABSTOP, 184, 150, 50, 14);
+    t.item(BUTTON, ui_wtext("ButtonCancel", "Cancel").c_str(), IDCANCEL, BS_PUSHBUTTON | WS_TABSTOP, 242, 150, 50, 14);
     g_from_w = g_from_h = 0;   // a new map grows from nothing: the bound holds
     g_size_row = true;         // the first ground is an empty map
     Choice c;
@@ -1631,17 +1696,19 @@ std::string make_start_map() {
     return "";
 }
 
-// Test mode (editor.cpp's WM_COPYDATA 40043): "<name> <ground> [<width> <height>]" without the dialog
-// - ground 0-19 a mission's terrain, 20 the meadow, 21 + k an empty map of texture k.
+// Test mode (editor.cpp's WM_COPYDATA 40043): "<name> <ground> [<width> <height> [<level>]]" without the
+// dialog - ground 0-19 a mission's terrain, 20 the meadow, 21 + k an empty map of texture k; the level of
+// the ground (70 by default).
 bool new_map_for_test(const std::string& text) {
     char name[64] = "";
-    int ground = 0, w = 2048, h = 1536;
-    if (std::sscanf(text.c_str(), "%63s %d %d %d", name, &ground, &w, &h) < 2 || !valid_name(name)) return false;
+    int ground = 0, w = 2048, h = 1536, level = FLAT_LEVEL;
+    if (std::sscanf(text.c_str(), "%63s %d %d %d %d", name, &ground, &w, &h, &level) < 2 || !valid_name(name)) return false;
     Choice c;
     c.name = name;
     c.ground = ground;
     c.width = w;
     c.height = h;
+    c.level = level;
     const bool english = ui_english(true);   // LocoFix.log in English
     create(c, nullptr);
     ui_english(english);

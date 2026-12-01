@@ -46,7 +46,8 @@
 #           Z<w>:<h> resizes the map (editor test mode: File > Map size);
 #           E<zip> exports the map, I<zip>|overwrite|rename|ask imports one (File > Export / Import map);
 #           R<name> renames the map, X deletes it (editor test mode: Rename or delete without the dialog);
-#           N<name>:<line>[:<w>:<h>] makes a new map (editor test mode: File > New, line = the dialog's ground);
+#           N<name>:<line>[:<w>:<h>[:<level>]] makes a new map (editor test mode: File > New, line = the dialog's ground,
+#           level = its ground height, 70 by default);
 #           j<x>:<y> / J<x>:<y> only press / only let go the left button there;
 #           K<code> / U<code> only press / only let go a key (K16,l...,U16 drags with Shift held);
 #           r<code>:<n> the key's auto-repeat: n more presses as Windows sends them while it is held (K16,r39:5,U16);
