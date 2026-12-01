@@ -1054,6 +1054,31 @@ void ground_stroke_begin() {
     g_shade_start = g_shade;
 }
 
+// The light of the picture's own relief at pixel (px, py): the ground's light (Grid::light's model) of the heights
+// its height texture holds there. A campaign picture has relief drawn into it that the GRID does not have - l13's
+// lava spikes stand up to 140 levels over flat cells, their light painted into the picture's colours - and its
+// height texture carries that relief (the depth the sprites are drawn against). The neighbours 2 px away on the
+// screen give the slope: across, as it is; up the screen, a row up is a step of ground of 1 + its rise, so the
+// slope along the ground is the screen's over that (a face toward the viewer stays readable). A neighbour of
+// another surface (beyond a spike's outline) would give a cliff: the slopes are held to 3 levels a pixel.
+float picture_relief_light(int px, int py) {
+    auto z = [](int x, int y) {
+        x = (std::max)(0, (std::min)(g_w - 1, x));
+        y = (std::max)(0, (std::min)(g_h - 1, y));
+        return (static_cast<int>(g_heights[static_cast<size_t>(y) * g_w + x]) - 1026) / 8.0f;
+    };
+    const float sx = (z(px + 2, py) - z(px - 2, py)) / 4, sy = (z(px, py + 2) - z(px, py - 2)) / 4;
+    const float dx = (std::max)(-3.0f, (std::min)(3.0f, sx));
+    const float dy = (std::max)(-3.0f, (std::min)(3.0f, sy / (std::max)(0.25f, 1 + sy)));
+    const float lx = -0.42f, ly = -0.50f, lz = 0.76f;
+    const float n = std::sqrt(dx * dx + dy * dy + 1);
+    return 0.5f + 0.5f * (std::max)(0.0f, (-dx * lx - dy * ly + lz) / n) / lz;
+}
+
+// Where the picture's height texture stands more than this many levels over (or under) the GRID's ground the pixel
+// shows, the relief is the picture's own: painting lights the texture from the height texture, not the GRID.
+constexpr float PICTURE_RELIEF = 2;
+
 void ground_paint(float x, float y, float radius, int texture, bool restore, float strength, bool hard, const short* grid, int gw,
                   int gh) {
     read_textures();
@@ -1073,9 +1098,15 @@ void ground_paint(float x, float y, float radius, int texture, bool restore, flo
         // the texture lit as the relief lights the ground there (the point the pixel shows: its
         // screen row plus its height texel's level): painted flat, a hill or a slope lost its shading;
         // the land gets it lit for the GRID the land is kept for
-        const float gx = px + g_left + 0.5f, gy = py + g_top + (g_heights[i] - 1026) / 8.0f;
-        if (land) land_paint(px, py, i, restore || !grid ? c : lit(c, land_light().light(gx, gy)), a);
-        if (!restore && grid) c = lit(c, ground.light(gx, gy));
+        // (issue #20 point 10): where the picture has relief of its own - drawn into it, the GRID flat there, as l13's
+        // lava spikes - the texture is lit from the picture's height texture instead (picture_relief_light), so a spike
+        // painted over keeps its light and shade; it came out flat, as a cut-out. Elsewhere, as before
+        const float pz = (g_heights[i] - 1026) / 8.0f;
+        const float gx = px + g_left + 0.5f, gy = py + g_top + pz;
+        const bool relief = grid && !restore && std::fabs(pz - ground.at(gx, gy)) > PICTURE_RELIEF;
+        const float relief_light = relief ? picture_relief_light(px, py) : 1.0f;
+        if (land) land_paint(px, py, i, restore || !grid ? c : lit(c, relief ? relief_light : land_light().light(gx, gy)), a);
+        if (!restore && grid) c = lit(c, relief ? relief_light : ground.light(gx, gy));
         g_pixels[i] = blend(g_pixels[i], c, a);
         if (restore) g_heights[i] = static_cast<uint16_t>(g_heights[i] + (g_original_heights[i] - g_heights[i]) * a);
         if (a >= 0.5f) g_textures_of[i] = restore || alpha < 255 ? NO_TEXTURE : static_cast<uint8_t>(texture);
