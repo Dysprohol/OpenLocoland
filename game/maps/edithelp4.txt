@@ -1,14 +1,14 @@
 KEYS
 
-TOOLS OF THE BAR        1-9, 0
-TURN (PAGE 15)          R / E, CTRL+WHEEL
-NEXT ARMY               A
-SEMAPHORE RED / GREEN   T
-PUSH LINE AT SEMAPHORE  L / SHIFT+L
-RAISE / LOWER AN OBJECT PGUP / PGDN
-BACK ON THE GROUND      HOME
-NEXT DECAL / SPACING    [ ] / < >
-GRAVEL BED ON / OFF     B
-SAVE THE MAP            CTRL+S
-QUICK TEST / STOP       CTRL+R
-HELP                    F1
+TOOLS OF THE BAR        1-9, 0
+TURN (PAGE 15)          R / E, CTRL+WHEEL
+NEXT ARMY               A
+SEMAPHORE RED / GREEN   T
+PUSH LINE AT SEMAPHORE  L / SHIFT+L
+RAISE / LOWER AN OBJECT PGUP / PGDN
+BACK ON THE GROUND      HOME
+NEXT DECAL / SPACING    [ ] / < >
+GRAVEL BED ON / OFF     B
+SAVE THE MAP            CTRL+S
+QUICK TEST / STOP       CTRL+R
+HELP                    F1

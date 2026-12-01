@@ -1,14 +1,14 @@
 BILLENTYÛK
 
-A SÁV ESZKÖZEI          1-9, 0
-FORGATÁS (15. OLDAL)    R / E, CTRL+GÖRGÕ
-KÖVETKEZÕ SEREG         A
-SZEMAFOR PIROS / ZÖLD   T
-SZAKASZ A SZEMAFORNÁL   L / SHIFT+L
-OBJEKTUM FEL / LE       PGUP / PGDN
-VISSZA A TALAJRA        HOME
-KÖV. DÍSZÍTÉS / TÉRKÖZ  [ ] / < >
-KAVICSÁGY BE / KI       B
-TÉRKÉP MENTÉSE          CTRL+S
-GYORS TESZT / LEÁLLÍTÁS CTRL+R
-SÚGÓ                    F1
+A SÁV ESZKÖZEI          1-9, 0
+FORGATÁS (15. OLDAL)    R / E, CTRL+GÖRGÕ
+KÖVETKEZÕ SEREG         A
+SZEMAFOR PIROS / ZÖLD   T
+SZAKASZ A SZEMAFORNÁL   L / SHIFT+L
+OBJEKTUM FEL / LE       PGUP / PGDN
+VISSZA A TALAJRA        HOME
+KÖV. DÍSZÍTÉS / TÉRKÖZ  [ ] / < >
+KAVICSÁGY BE / KI       B
+TÉRKÉP MENTÉSE          CTRL+S
+GYORS TESZT / LEÁLLÍTÁS CTRL+R
+SÚGÓ                    F1

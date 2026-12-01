@@ -1,14 +1,14 @@
 KLAWISZE
 
-NARZÊDZIA PASKA         1-9, 0
-OBRÓÆ (STR. 15)         R / E, CTRL+KÓ£KO
-NASTÊPNA ARMIA          A
-SEMAFOR CZERW./ZIELONY  T
-LINIA PRZY SEMAFORZE    L / SHIFT+L
-PODNIEŒ / OPUŒÆ OBIEKT  PGUP / PGDN
-Z POWROTEM NA ZIEMIÊ    HOME
-DEKORACJA / ODSTÊP      [ ] / < >
-PODSYPKA W£. / WY£.     B
-ZAPISZ MAPÊ             CTRL+S
-TEST / KONIEC TESTU     CTRL+R
-POMOC                   F1
+NARZÊDZIA PASKA         1-9, 0
+OBRÓÆ (STR. 15)         R / E, CTRL+KÓ£KO
+NASTÊPNA ARMIA          A
+SEMAFOR CZERW./ZIELONY  T
+LINIA PRZY SEMAFORZE    L / SHIFT+L
+PODNIEŒ / OPUŒÆ OBIEKT  PGUP / PGDN
+Z POWROTEM NA ZIEMIÊ    HOME
+DEKORACJA / ODSTÊP      [ ] / < >
+PODSYPKA W£. / WY£.     B
+ZAPISZ MAPÊ             CTRL+S
+TEST / KONIEC TESTU     CTRL+R
+POMOC                   F1
