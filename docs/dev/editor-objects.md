@@ -7,9 +7,9 @@ with the engine's own pieces (scripts and object updates are off, so nothing els
 
 | Action | Keys and mouse | How |
 |---|---|---|
-| select | a click on an object (by class, `pick_class`: the train cars and units - every Unit class, the guns of the sockets and their hosts - before any other object, those before the rails, a region's inside last; within a class the smallest box under the cursor, so a small decoration beside or under a car no longer takes its click - since 2026-11-05, before the smallest box of all won; a gun in a socket still gives its host; a region inside its rectangle only when not even a rail is - on its frame as any object; since 2026-11-05, before only the frame took it, so a region was hard to pick or delete; the Delete tool's click and sweep and the Region tool's right button, which opens its panel, the same; never picked: the interface's objects - sprite types U_MENU, U_CANNON, U_SPRITE with VID flag 0x800 -, the flat light spots (the glows 311, 365, 555, 361, size z 1, up to 200 px wide, which would take the clicks all round the campaign maps' lanterns and chimneys), the gravel beds and the Water tool's tiles; until 2026-11-25 every VID with the flag 0x800 was left out, taken for the interface's, but it means "drawn in its own colours" and map objects have it too: the lava stream 801 (issue #20.13), the lantern plant 216, the golem 409 and the golden gear 835 could be placed but not selected again - now they are, as the mine 86 was) | the selection circle VID 460 ("Select Unit Circle", its outline frame) is drawn under it and the guns in its sockets |
+| select | a click on an object (by class, `pick_class`: the train cars and units - every Unit class, the guns of the sockets and their hosts - before any other object, those before the rails, a region's inside last; within a class the smallest box under the cursor, so a small decoration beside or under a car no longer takes its click - since 2026-11-05, before the smallest box of all won; a gun in a socket still gives its host; a region inside its rectangle only when not even a rail is - on its frame as any object; since 2026-11-05, before only the frame took it, so a region was hard to pick or delete; the Delete tool's click and sweep and the Region tool's right button, which opens its panel, the same; never picked: the interface's objects - sprite types U_MENU, U_CANNON, U_SPRITE with VID flag 0x800 -, the flat light spots (the glows 311, 365, 555, 361, size z 1, up to 200 px wide, which would take the clicks all round the campaign maps' lanterns and chimneys), the gravel beds and the Water tool's tiles; until 2026-11-25 every VID with the flag 0x800 was left out, taken for the interface's, but it means "drawn in its own colours" and map objects have it too: the lava stream 801 (issue #20.13), the lantern plant 216, the golem 409 and the golden gear 835 could be placed but not selected again - now they are, as the mine 86 was) | the selection circle VID 460 ("Select Unit Circle", its outline frame) is drawn under it and the guns in its sockets; the status line says "selected VID n at x,y,z ..." - z (the object's own height, as the messages of a move and a placing give it) since 2026-12-01 (GitHub issue #26 point 6: it gave x and y only) |
 | its panel | the right button on an object (Select tool) | the object's panel (below): army, turn, delete, a semaphore's colour and line, the gun in each socket |
-| move | drag a selected object | `Object_MoveTo` (what `ACT_CHANGE_COOR` 63 calls); the height follows the ground (`World_GetGroundZForVid`), keeping the object's own height above it |
+| move | drag a selected object; or Shift+arrows, a pixel a press (Ctrl+Shift: 8) - "A nudge" below | `Object_MoveTo` (what `ACT_CHANGE_COOR` 63 calls); the height follows the ground (`World_GetGroundZForVid`), keeping the object's own height above it |
 | height | PgUp / PgDn by 4 (Shift: 16) or Shift+wheel, Home back on the ground; HEIGHT: LOWER / RAISE / ON THE GROUND in its panel | the object and its guns `Object_MoveTo` by the change of its height above the ground (z less `World_GetGroundZForVid` under it), -512 to 400 (the missions' maps have objects down to 448 below the ground - l17's VID 199, the Blue druse VID 280 to 254 on l16, most maps' deepest 50-160; it was -32 until issue #21; an object wholly under the surface is not drawn, as in the game, and is still picked where it stands); shown in the status line ("height above the ground: N") and after "selected"; saved as its SPR z ("The relief and the heights of objects" below) |
 | turn | R / E, Ctrl+wheel, Edit > Turn right / left or the panel's TURN | by what is turned (`turn` in `editor_edit.cpp`, help page 15): `Object_SetDirection` by one of the VID's `nDir` directions, R right and E left - the guns in its sockets go to their new places, a semaphore's lamp halo (VID 154) is turned with it so the light spot it links (155) moves with it, a decal's directions are its looks, an object of one direction (the citadel, a crate, a region) says so; turned round, R and E alike - a train (`Train_Reverse`), a wreck on the track, a post beside a track (across the track, below), in the Push line tool the selected line; turned by its track - a factory, a repair point (drag it along the track; the panel's TURN row says BY ITS TRACK); a rail is not turned (laid again), and the Track tool turns nothing. Before placing, R / E turn the preview: a step of the VID's directions (the direction placed is one of its frames: a direction left from an object of more directions is rounded to them), round for a car or a post, and an object the track turns says so. A step is one look - frame k of nDir at the direction k * 256 / nDir, the one the engine turns that frame back into (`to_step`, `turn_step`), for the preview and for a selected object alike (a wreck on the track still goes exactly round) - and the preview, the Decals tool's too, draws the look placed. Before (GitHub issue #20, the pipeline VID 627) a step was 256 / nDir added and rounded to its multiples: for an nDir that does not divide 256 (627 and the embankments 37, the barrels 888 13) the Decals tool's preview showed one look and a click placed the one before it (627 from direction 0: the 4th, 5th, 11th, 12th ... press of R; 888 nearly every press), and a press sometimes kept the look. Checked in the rig: 14 presses of R with 627 and 888, each look placed beside the last, the saved map's directions those of the looks shown; a selected 627 turned a look per press (before, the 4th press kept the look); the fence 626 (8 directions), placed and selected, turned as before |
 | army | A (0 -> 1 -> 2 -> 3: ours, enemy, neutral, pirates) | `ACT_SET_ARMY` 97; the armies' colours as in play (below) |
@@ -148,11 +148,53 @@ third line names them; each is a key as well, and all start off (as before):
   first where the preview shows it, then 1 + the radius of them a step in the circle (Ctrl+wheel, + and
   -, the row's SIZE), none nearer than the spacing (< >, SPACING) to one of the same VID, each in a look at
   random; Shift takes that VID away in the circle; one step of the history.
+- **RANDOM HEIGHT: OFF / ON - n +** (GitHub issue #23 point 5, "a random height offset within small user defined
+  bounds, when placing bushes with scatter"; `g_random_lift_on`, `g_random_lift_range`, `random_lift_for`): for an object
+  that scatters (PLACE: SCATTER, the decals of the ground's cover and the plain objects of the Place tool) and can be
+  lifted, each one scattered stands at HEIGHT plus a whole number drawn from -n to +n (1-64, 8 at first; the row's - and +
+  turn it on). It works as TURN: RANDOM does: the first one of a stroke, where the preview stands, takes the number drawn
+  in advance - the preview shows it - and the next is drawn after it; each of the others of the stroke its own. Off, or
+  for what is placed one by one, nothing changes. `LocoFix.log` lists the heights a stroke gave ("edit: random height
+  +-n over h: above the ground ..."). Checked in the rig: 27 flowers scattered at +-16 stood from 13 below to 14 above
+  the ground, one undo took them away.
 Checked in the game on a copy of mission 2: the arched bridge snapped onto the left line (1029,724,-81),
 Ctrl+G and two flowers (220) on the grid (1216,832 and 1216,864), PgUp three times - the next one 12 above
 the ground -, Q - placed at direction 16, R drew 28 -, X and a drag scattering 20 flowers, a cart
 wreckage decal (93) dragged placing 1, round bushes (936) dragged scattering 15, PgUp on a selected fort
 in the Select tool lifting it by 4, each undone.
+
+**A nudge** (`editor_edit.cpp` "a nudge: Shift+arrows", `nudge`; GitHub issue #23 point 4: "Shift+Arrow keys to move the
+selected object on the X / Y axes - in case the grid is not optimal"). With an object selected (in Select, or the one just
+placed), Shift and an arrow move it one pixel of the map that way, Ctrl+Shift and an arrow 8 (a cell of the ground); without
+a selection the arrows scroll as before. It moves as a drag dropped with Shift does: where it is put, keeping its height
+above the ground, a host's guns and pieces riding on it, a region's fog with its height - and not snapped onto a track or
+the grid. Each press is a step of the history; a key held down, whose repeats Windows sends with bit 30 of the message
+(the key was down before), adds to the step of its first press (`merge_steps`), so one Ctrl+Z takes a long nudge back.
+Not nudged, with a line saying so: a train's car (it moves along its track), a rail, a mine (on a rail point), and the
+factory, the repair point and the semaphore - their push lines are found by where they stand, and a pixel off they would
+no longer meet them; dragged, they find their place on the track. Checked in the rig on l02: a decoration nudged by
+two presses and then a key held for ten - three steps of the history, one Ctrl+Z took the ten back; a fort placed and
+nudged with its two guns; a rail refused with its line; the build before scrolled the view instead.
+
+**The Delete tool's filter** (`editor_edit.cpp` "the Delete tool's filter", `delete_takes`, `delete_groups`; a suggestion of
+paulevs on the Discord: "with a filter you will be able to remove specific VID types (rails, bushes, enemies, etc)").
+The Delete tool has a row above the bar: TAKES: ALL (as before) / THIS KIND / RAILS / PLANTS, DECOR / BUILDINGS / UNITS,
+TRAINS / EFFECTS and ARMY: ALL / OURS / ENEMY / NEUTRAL / PIRATES, the two together (the enemy's units). The click, the
+sweep and the circle under the cursor take only what the filter lets through - `pick` gets the filter and passes over what
+it leaves out, so a bush under a fort is taken when the fort is not; a gun or a piece is judged by its host, which it goes
+with. THIS KIND is one VID: Alt+click on an object takes its kind (whatever the filter, as a pipette), its picture stands
+after the button; chosen with none yet, the first object deleted gives it. The kinds: RAILS - the rails (their beds go
+with them, Shift+click a section as before); UNITS, TRAINS - the cars, every unit class but the buildings (units, robots,
+creatures, flyers, the balloon, the mines and money crates the game counts as units) and the guns; BUILDINGS - the classes
+BUILDING and DEPO (the factory, the repair point, the fort, the mining plant) and the other hosts of guns or pieces (the
+citadel, Charybdis, the crusher, Scylla); EFFECTS - the palette's group EFFECTS, every region and the flat light spots;
+PLANTS, DECOR - the rest (plants, trees, stones, the lands' decorations, the decals, the semaphores). An army is asked only
+of what has one in play (cars, units, buildings and hosts, guns): with an army chosen the rails, plants and effects stay.
+The status line's second line says what it takes ("Delete takes only: ...") while a filter is set. The filter lasts while
+the game runs. Checked in the rig on l02: RAILS and a sweep across the station - only the 10 rails under it; Shift+click
+there - the section; PLANTS, DECOR - 13 plants and decorations, none of the rails and buildings; BUILDINGS with OURS and
+then ENEMY over a fort of each - only that army's fort with its two guns; Alt+click on a decoration, then a sweep - only
+that VID; each undone.
 
 **Copy, paste, duplicate** (`editor_edit.cpp` "copy, paste, duplicate"). Ctrl+C copies the selection - the
 object with its guns in their sockets and its pieces (`group_of`) -, Ctrl+V puts a copy with its first

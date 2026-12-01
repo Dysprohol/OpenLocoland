@@ -1534,12 +1534,14 @@ int pick_class(uint8_t* o, float x, float y) {
 // else is under the point, the glow whose middle is within GLOW_PICK px of it is picked: so a light laid by
 // hand can be selected, moved and deleted again (paulevs, 2026-11-25: lights could not be removed).
 constexpr float GLOW_PICK = 16;
-uint8_t* pick_glow(float x, float y) {
+using PickFilter = bool (*)(uint8_t* o);   // what a pick may take (the Delete tool's filter), nullptr: anything
+uint8_t* pick_glow(float x, float y, PickFilter accept = nullptr) {
     uint8_t* best = nullptr;
     float best_d = GLOW_PICK * GLOW_PICK;
     for_each_object([&](uint8_t* o) {
         uint8_t* v = vid_of(o);
         if (!v || removed(o) || at<uint8_t*>(o, O_UPLINK)) return;
+        if (accept && !accept(o)) return;
         const uint32_t type = at<uint32_t>(v, V_SPRITE_TYPE);
         if (!(at<uint32_t>(v, V_FLAGS) & VID_SCREEN) || (type & (U_MENU | U_CANNON | U_SPRITE)) || at<float>(v, V_SIZE_Z) > 1) return;
         const Box b = box_of(o);
@@ -1560,8 +1562,10 @@ uint8_t* pick_glow(float x, float y) {
 // object, and inside its rectangle only when nothing else is there (the smallest region holding the
 // point): a click or the Delete tool takes it anywhere inside, while a region over the whole map does
 // not swallow the objects in it. Select, the Delete tool (click and sweep), a drag, the right button's
-// panel and the hover cursor all ask this.
-uint8_t* pick(float x, float y) {
+// panel and the hover cursor all ask this. With `accept` (the Delete tool's filter) only what it takes -
+// a gun or a piece by its host, which is what goes with it - is picked; the rest is passed over, so a bush
+// under a fort is taken when the filter leaves the fort out.
+uint8_t* pick(float x, float y, PickFilter accept = nullptr) {
     uint8_t* best = nullptr;
     float best_area = 0;
     int best_class = 4;
@@ -1569,6 +1573,10 @@ uint8_t* pick(float x, float y) {
         if (!pickable(o)) return;
         const Box b = box_of(o);
         if (!b.contains(x, y)) return;
+        if (accept) {
+            uint8_t* host = host_of(o);
+            if (!accept(host ? host : o)) return;
+        }
         const int k = pick_class(o, x, y);
         const float area = (b.r - b.l) * (b.b - b.t);
         if (!best || k < best_class || (k == best_class && area < best_area)) {
@@ -1577,7 +1585,7 @@ uint8_t* pick(float x, float y) {
             best_class = k;
         }
     });
-    if (!best) best = pick_glow(x, y);
+    if (!best) best = pick_glow(x, y, accept);
     if (!best) return nullptr;
     if (uint8_t* host = host_of(best)) return host;
     return best;
@@ -2000,14 +2008,15 @@ void select(uint8_t* o) {
     g_selection = o ? group_of(o) : std::vector<uint8_t*>();
     if (tool() != Tool::PushLine) g_push_selected = -1;   // a line selected in the Select tool
     if (o && is_marker(o)) {   // its parking army 3 is not what it is in play
-        MESSAGE("MsgSelectedMarker", "selected the reinforcement's point locomotive at %.0f,%.0f - in play: %s", at<float>(o, O_X),
-                at<float>(o, O_Y), marker_in_play().get());
+        MESSAGE("MsgSelectedMarker", "selected the reinforcement's point locomotive at %.0f,%.0f,%.0f - in play: %s", at<float>(o, O_X),
+                at<float>(o, O_Y), at<float>(o, O_Z), marker_in_play().get());
         return;
     }
     if (o)
         message_by([&] {
-            std::string text = ui_printf(ui_format("MsgSelected", "selected VID %d at %.0f,%.0f direction %d army %d (%s)%s"), nvid_of(o),
-                                         at<float>(o, O_X), at<float>(o, O_Y), at<int>(o, O_DIRECTION), army_of(o),
+            // x, y and z, as the messages of a move and a placing (GitHub issue #26 point 6: z was missing)
+            std::string text = ui_printf(ui_format("MsgSelected", "selected VID %d at %.0f,%.0f,%.0f direction %d army %d (%s)%s"), nvid_of(o),
+                                         at<float>(o, O_X), at<float>(o, O_Y), at<float>(o, O_Z), at<int>(o, O_DIRECTION), army_of(o),
                                          army_name(army_of(o)), red(o) ? ui_text("WordRedSuffix", " red") : "");
             if (post_on_track(o)) text += ui_printf(ui_format("MsgPostFor", ", for the trains going %s"), way_name(at<int>(o, O_DIRECTION)));
             if (liftable(o))
@@ -3862,6 +3871,14 @@ constexpr float SNAP_REACH = 30;
 int g_place_lift = 0;
 bool g_random_turn = false;
 int g_random_direction = 0;      // the turn drawn for the next object
+// RANDOM HEIGHT (GitHub issue #23 point 5: "a random height offset within small user defined bounds, when
+// placing bushes with scatter"): what scatters gets its height above the ground (HEIGHT) plus a whole number
+// drawn from -range to +range; the first one of a stroke, where the preview stands, the one drawn in
+// advance (the preview shows it, as TURN: RANDOM's), each of the others its own. Off at first.
+bool g_random_lift_on = false;
+int g_random_lift_range = 8;
+constexpr int MIN_RANDOM_LIFT = 1, MAX_RANDOM_LIFT = 64, RANDOM_LIFT_STEP = 1;
+int g_random_lift = 0;           // drawn for the next object
 constexpr char MUSIC_KEY[] = "SOFTWARE\\Gromada\\Locoland";   // LocoFix's settings (RegPath of Locoland.cfg)
 // X: the choice made for a VID where it is not its class's default - kept between runs of the game
 // (issue #6) as EditorScatter next to EditorHints: "<vid>:<0|1>" separated by spaces
@@ -3887,6 +3904,11 @@ void grid_snap(float& x, float& y) {
 }
 
 void roll_turn() { g_random_direction = random_below(256); }
+int random_lift_draw() { return random_below(2 * g_random_lift_range + 1) - g_random_lift_range; }
+void roll_lift() { g_random_lift = random_lift_draw(); }
+bool scatter_on(int nvid);
+// RANDOM HEIGHT applies to what is scattered (PLACE: SCATTER) and can be lifted
+bool random_lift_for(int nvid) { return g_random_lift_on && scatter_on(nvid); }
 
 // A VID whose height above the ground can be set (the height of an object, above).
 bool vid_liftable(uint8_t* v) {
@@ -4087,6 +4109,7 @@ PlacePlan plan_place(POINT p, int nvid, uint8_t* v) {
     }
     // the height set before placing (PgUp / PgDn / Home), not for what the track or a flag decides
     if (g_place_lift && vid_liftable(v) && turn_free(nvid) && !wreck_vid(nvid)) pl.z += g_place_lift;
+    if (random_lift_for(nvid) && vid_liftable(v) && turn_free(nvid) && !wreck_vid(nvid)) pl.z += g_random_lift;   // RANDOM HEIGHT's next
     if (pl.how != Placed::Slot && factory_door(pl.how == Placed::Pole ? vid_by_number(VID_FLAGPOLE) : v, pl.x, pl.y, nullptr)) {
         pl.why = {"PlaceDoor", "the factory's door - the factory deletes what stands there when it builds a unit"};
         return pl;
@@ -6771,7 +6794,8 @@ void decal_step(bool first) {
     const bool scatter = !first && g_radius > 0;   // a click: one at the cursor
     const bool one_by_one = !scatter_on(nvid);    // placed as shown, wherever the others are
     const int count = scatter ? 1 + g_radius : 1;
-    const float lift = vid_liftable(v) ? static_cast<float>(g_place_lift) : 0.0f;
+    const bool lift_ok = vid_liftable(v);
+    const float lift = lift_ok ? static_cast<float>(g_place_lift) : 0.0f;
     int placed = 0;
     for (int tries = 0; placed < count && tries < count * 4; ++tries) {
         float px = x, py = y;
@@ -6790,7 +6814,9 @@ void decal_step(bool first) {
         // the look shown (R / E) or drawn (Q), or - scattered - one of its looks at random
         int direction = dirs <= 1 ? 0 : scatter ? random_below(dirs) * 256 / dirs
                                                 : to_step(g_random_turn ? g_random_direction : g_place_direction, dirs);
-        float pz = ground_z(v, px, py) + lift;
+        // RANDOM HEIGHT: the first one where the preview shows it, the others drawn each
+        const float spread = random_lift_for(nvid) && lift_ok ? static_cast<float>(scatter ? random_lift_draw() : g_random_lift) : 0.0f;
+        float pz = (std::max)(static_cast<float>(MIN_LIFT), (std::min)(static_cast<float>(MAX_LIFT), lift + spread)) + ground_z(v, px, py);
         if (!decal && !scatter) {   // an object's first one: where the preview shows it (the grid, the track)
             const PlacePlan pl = plan_place(g_mouse, nvid, v);
             px = pl.x, py = pl.y, pz = pl.z, direction = pl.direction;
@@ -6801,6 +6827,7 @@ void decal_step(bool first) {
         }
     }
     if (!scatter && placed && g_random_turn) roll_turn();
+    if (!scatter && placed && g_random_lift_on) roll_lift();   // the next first one: another height, shown
     if (first && placed == 0)
         MESSAGE("MsgDecalTaken", "a decal is nearer than %d px here - the spacing (< >) keeps them apart", g_spacing);
 }
@@ -6953,6 +6980,12 @@ void end_decal_stroke() {
     if (!g_stroke.made.empty() && !is_decal(nvid)) g_selection = {g_stroke.made.back()};
     MESSAGE("MsgDecals", "decals: %u placed (VID %d), %u taken away", static_cast<unsigned>(g_stroke.made.size()), nvid,
             static_cast<unsigned>(g_stroke.erased.size()));
+    if (random_lift_for(nvid) && !g_stroke.made.empty()) {   // RANDOM HEIGHT: the heights they got, for the log
+        std::string lifts;
+        for (uint8_t* o : g_stroke.made)
+            lifts += " " + std::to_string(static_cast<int>(std::lround(at<float>(o, O_Z) - ground_z(vid_of(o), at<float>(o, O_X), at<float>(o, O_Y)))));
+        patch::log("edit: random height +-%d over %d: above the ground%s", g_random_lift_range, g_place_lift, lifts.c_str());
+    }
 }
 
 // ---- the ground's picture: Paint, Water, Region ----
@@ -10205,10 +10238,124 @@ void merge_steps(unsigned n, const UiText& what) {
     g_undo.push_back(merged);
 }
 
+// ---- the Delete tool's filter ----
+//
+// A suggestion of paulevs on the Discord (2026-11): "with a filter you will be able to remove specific VID
+// types (rails, bushes, enemies, etc)". The Delete tool's row: TAKES: ALL (as before) / THIS KIND (one VID:
+// Alt+click on an object takes its kind, as a pipette; chosen with no kind yet, the first object clicked
+// gives it) / RAILS / PLANTS, DECOR / BUILDINGS / UNITS, TRAINS / EFFECTS, and ARMY: ALL / OURS / ENEMY /
+// NEUTRAL / PIRATES - the two together (the enemy's units). The click, the sweep and the circle under the
+// cursor take only what the filter lets through (pick's `accept`): what it leaves out is passed over as if
+// it were not there. A gun or a piece is judged by its host, which it goes with. The kinds:
+//  - RAILS: the rails (their beds go with them); Shift+click a section, as before;
+//  - UNITS, TRAINS: the cars of the trains, the units, robots, creatures, flyers, the balloon, the mines
+//    and money crates (the game's units), the guns;
+//  - BUILDINGS: the game's buildings (the factory, the repair point, the fort, the mining plant) and the
+//    other hosts of guns or pieces (the citadel, Charybdis, the crusher, Scylla);
+//  - EFFECTS: the palette's group EFFECTS (generators, fire, smoke, the regions), every region and the flat
+//    light spots;
+//  - PLANTS, DECOR: all the rest - plants, trees, stones, the lands' decorations, the decals, the posts.
+// An army is asked only of what has one in play (the units, the cars, the buildings and hosts, the guns):
+// with an army chosen the rails, plants and effects are left alone.
+enum class DelKind { All, ThisKind, Rails, Decor, Buildings, Units, Effects };
+DelKind g_del_kind = DelKind::All;
+int g_del_vid = 0;     // THIS KIND's VID, 0 none yet
+int g_del_army = -1;   // -1 any army
+
+bool effect_vid(int nvid) {
+    static std::vector<int> effects;
+    static bool loaded = false;
+    if (!loaded) {
+        loaded = true;
+        effects = panel_group_nvids("GroupEffects");
+    }
+    return std::find(effects.begin(), effects.end(), nvid) != effects.end();
+}
+
+bool has_army(uint8_t* o) {
+    const int c = class_of(o), nvid = nvid_of(o);
+    return is_car(o) || is_unit_class(c) || is_gun(nvid) || !sockets_of(nvid, 0).empty() || !pieces_of_kind(nvid, 0).empty();
+}
+
+DelKind kind_of(uint8_t* o) {
+    const int c = class_of(o), nvid = nvid_of(o);
+    if (c == B_RAIL) return DelKind::Rails;
+    if (c == B_BUILDING || c == B_DEPO || !sockets_of(nvid, 0).empty() || !pieces_of_kind(nvid, 0).empty()) return DelKind::Buildings;
+    if (is_car(o) || is_unit_class(c) || is_gun(nvid)) return DelKind::Units;
+    uint8_t* v = vid_of(o);
+    const bool glow = (at<uint32_t>(v, V_FLAGS) & VID_SCREEN) && at<float>(v, V_SIZE_Z) <= 1;
+    if (is_region(o) || glow || effect_vid(nvid)) return DelKind::Effects;
+    return DelKind::Decor;
+}
+
+// What the filter lets the Delete tool take (pick's accept).
+bool delete_takes(uint8_t* o) {
+    if (g_del_army >= 0 && (!has_army(o) || army_of(o) != g_del_army)) return false;
+    switch (g_del_kind) {
+    case DelKind::All: return true;
+    case DelKind::ThisKind: return !g_del_vid || nvid_of(o) == g_del_vid;   // none yet: the first click gives it
+    default: return kind_of(o) == g_del_kind;
+    }
+}
+
+bool delete_filtered() { return g_del_kind != DelKind::All || g_del_army >= 0; }
+PickFilter delete_filter() { return delete_filtered() ? delete_takes : nullptr; }
+
+UiText del_kind_word(DelKind k) {
+    switch (k) {
+    case DelKind::Rails: return {"WordDelRails", "rails"};
+    case DelKind::Decor: return {"WordDelDecor", "plants and decorations"};
+    case DelKind::Buildings: return {"WordDelBuildings", "buildings"};
+    case DelKind::Units: return {"WordDelUnits", "units and trains"};
+    case DelKind::Effects: return {"WordDelEffects", "effects"};
+    default: return {"WordDelAll", "everything"};
+    }
+}
+
+// The filter in words, for the status line and the messages: "rails", "VID 936 (Round bush)", "units and trains of the enemy".
+std::string delete_filter_text() {
+    std::string kind;
+    if (g_del_kind == DelKind::ThisKind && g_del_vid) {
+        const char* name = object_name(g_del_vid);
+        kind = name ? ui_printf(ui_format("WordDelVid", "VID %d (%s)"), g_del_vid, name) : ui_printf("VID %d", g_del_vid);
+    } else if (g_del_kind == DelKind::ThisKind) {
+        kind = ui_text("WordDelNoKind", "this kind - Alt+click an object to choose it, or the first click gives it");
+    } else {
+        kind = del_kind_word(g_del_kind).get();
+    }
+    if (g_del_army >= 0) kind += ui_printf(ui_format("WordDelOfArmy", " of army %d (%s)"), g_del_army, army_name(g_del_army));
+    return kind;
+}
+
+void set_delete_kind(DelKind k) {
+    g_del_kind = k;
+    MESSAGE("MsgDeleteFilter", "Delete takes: %s", delete_filter_text().c_str());
+}
+
+void set_delete_army(int army) {
+    g_del_army = army;
+    MESSAGE("MsgDeleteFilter", "Delete takes: %s", delete_filter_text().c_str());
+}
+
+// Alt+click in the Delete tool: the kind of the object under the cursor (whatever the filter), THIS KIND.
+void delete_pipette(float x, float y) {
+    uint8_t* o = pick(x, y);
+    if (!o) {
+        MESSAGE("MsgDeleteNoKind", "Delete: no object here to take its kind from");
+        return;
+    }
+    g_del_vid = nvid_of(o);
+    set_delete_kind(DelKind::ThisKind);
+}
+
 // What a click of the Delete tool at the map point takes, and its deletion (one step of the history).
 bool delete_at(float x, float y) {
-    uint8_t* o = pick(x, y);
+    uint8_t* o = pick(x, y, delete_filter());
     if (!o) return false;
+    if (g_del_kind == DelKind::ThisKind && !g_del_vid) {   // THIS KIND chosen with none yet: the first one clicked gives it
+        g_del_vid = nvid_of(o);
+        MESSAGE("MsgDeleteFilter", "Delete takes: %s", delete_filter_text().c_str());
+    }
     const std::vector<uint8_t*> chosen = shift_down() && class_of(o) == B_RAIL ? section_of(o)
                                          : is_car(o) && !shift_down()          ? std::vector<uint8_t*>{o}
                                                                                : group_of(o);
@@ -10251,6 +10398,56 @@ void end_sweep() {
     if (s.steps < 2) return;   // a click: its own step and message
     merge_steps(s.steps, {"OpDeleteSweep", "delete (a sweep)"});
     MESSAGE("MsgDeletedSweep", "deleted %u objects in one sweep (one step of the history)", s.objects);
+}
+
+// ---- a nudge: Shift+arrows ----
+//
+// GitHub issue #23 point 4: "Shift+Arrow keys to move the selected object on the X / Y axes - objects that should
+// look like on a grid, in case the grid is not optimal for that". Shift+an arrow moves the selection one pixel of
+// the map that way (Ctrl+Shift: 8, a cell of the ground), the way a drag dropped with Shift does - where it is put,
+// at its height above the ground, a host's guns and pieces with it, a region's fog with its height. Each press is
+// a step of the history; a key held down (its repeats) adds to the step of its first press, so a long nudge is
+// undone at once. Not nudged: the cars (a train moves along its track: drag it), the rails (laid again), the
+// mines (on a rail point) and the track's objects with lines of their own - the factory, the repair point and
+// the semaphores, whose push lines would no longer meet them (dragged, they find their place on the track).
+size_t g_nudge_mark = 0;                 // g_undo's size after the last nudge's step
+std::vector<uint8_t*> g_nudge_objects;   // what it moved
+
+// The arrow `key` with Shift held, the selection to move; `repeat` the key held down.
+void nudge(WPARAM key, bool repeat, bool big) {
+    if (g_selection.empty()) return;
+    uint8_t* o = g_selection[0];
+    const int nvid = nvid_of(o);
+    if (is_car(o) || !movable(o) || on_its_point(nvid) || nvid == VID_DEPOT || nvid == VID_WORKSHOP || nvid == VID_SEMAPHORE) {
+        MESSAGE("MsgNudgeNot", "VID %d is not nudged with Shift+arrows (a car, a rail, a mine, or a factory, repair point or semaphore keeps to its track) - drag it", nvid);
+        return;
+    }
+    const float step = big ? 8.0f : 1.0f;
+    const float dx = key == VK_LEFT ? -step : key == VK_RIGHT ? step : 0, dy = key == VK_UP ? -step : key == VK_DOWN ? step : 0;
+    const std::vector<uint8_t*> objects = g_selection;
+    const std::vector<State> before = states(objects);
+    std::vector<float> lift;
+    for (uint8_t* m : objects) lift.push_back(at<float>(m, O_Z) - ground_z(vid_of(m), at<float>(m, O_X), at<float>(m, O_Y)));
+    for (size_t i = 0; i < objects.size(); ++i) {
+        uint8_t* m = objects[i];
+        const float x = before[i].x + dx, y = before[i].y + dy;
+        // a gun in its socket or a piece rides on its host (as continue_drag)
+        const bool rider = i > 0 && (is_gun(nvid_of(m)) || is_piece(nvid_of(m)));
+        const float z = rider ? at<float>(objects[0], O_Z) + (before[i].z - before[0].z) : ground_z(vid_of(m), x, y) + lift[i];
+        reinterpret_cast<MoveTo_t>(OBJECT_MOVE_TO)(m, nullptr, x, y, z);
+        if (is_region(m) && before[i].region && before[i].fog_high > before[i].fog_low && !(before[i].region_flags & 8)) {
+            const int dz = static_cast<int>(std::lround(at<float>(m, O_Z) - before[i].z));   // its fog with its height (end_drag)
+            if (dz) set_region_fog(m, before[i].fog_low + dz, before[i].fog_high + dz, before[i].fog_colour);
+        }
+    }
+    const bool join = repeat && !g_undo.empty() && g_undo.size() == g_nudge_mark && g_redo.empty() && g_nudge_objects == objects &&
+                      g_undo.back().what.key && std::strcmp(g_undo.back().what.key, "OpNudge") == 0;
+    commit({"OpNudge", "nudge"}, objects, before);
+    if (join) merge_steps(2, {"OpNudge", "nudge"});
+    g_nudge_mark = g_undo.size();
+    g_nudge_objects = objects;
+    MESSAGE("MsgNudged", "moved VID %d to %.0f,%.0f,%.0f (Shift+arrows; a key held down is one undo)",
+            nvid, at<float>(o, O_X), at<float>(o, O_Y), at<float>(o, O_Z));
 }
 
 // The button that holds the stroke, the drag or the sweep under way (VK_LBUTTON / VK_RBUTTON, 0 none):
@@ -11843,7 +12040,7 @@ void draw_ground_tool(bool heights) {
         if (pipe_line_on()) draw_pipe_line();   // the pipeline's line being dragged: its pieces
         else if (v && !shift_down())   // in army 0, the decals' (Stroke.army)
             draw_vid_in(v, frame_for(v, to_step(g_random_turn ? g_random_direction : g_place_direction, at<int>(v, V_ND_DIR))), px - cam_x, py - cam_y,
-                        ground_z(v, px, py) + (vid_liftable(v) ? g_place_lift : 0), 0);
+                        ground_z(v, px, py) + (vid_liftable(v) ? g_place_lift + (random_lift_for(decal_nvid()) ? g_random_lift : 0) : 0), 0);
         const char* name = object_name(decal_nvid());
         std::snprintf(text, sizeof text,
                       ui_format("StatusDecals", "Decals: %s, VID %d ([ ]), direction %d (R / E), radius %d (Ctrl+wheel, + -), spacing %d px (< >) - Shift takes away"),
@@ -12671,7 +12868,7 @@ void set_hints(bool on) {
 const char* hint_of(Tool t) {
     switch (t) {
     case Tool::Select: return ui_text("HintSelect", "click: select, drag: move, right: its panel, R / E: turn");
-    case Tool::Delete: return ui_text("HintDelete", "click / drag: delete, Shift+click on a rail: its section");
+    case Tool::Delete: return ui_text("HintDelete", "click / drag: delete, Shift+click on a rail: its section, Alt+click: its kind");
     case Tool::Track:
         return g_track_bed ? ui_text("HintBed", "drag along the rails: gravel bed, right: original back")
                            : ui_text("HintTrack", "click: start / end, Ctrl+wheel: ramp, V: kind, middle: delete a rail");
@@ -12819,7 +13016,7 @@ constexpr int OPTION_STEP = 3, CONTEXT_FONT_VID = 2, CONTEXT_FONT_LIT = 7;   // 
 constexpr float SWATCH = 15;
 
 bool strip_tool() { return tool() == Tool::Decals || (tool() == Tool::Place && is_palette(entry())); }
-bool options_tool() { return tool() == Tool::Height || tool() == Tool::Paint || tool() == Tool::Water || tool() == Tool::Track || tool() == Tool::Region || tool() == Tool::Bridges || strip_tool(); }
+bool options_tool() { return tool() == Tool::Delete || tool() == Tool::Height || tool() == Tool::Paint || tool() == Tool::Water || tool() == Tool::Track || tool() == Tool::Region || tool() == Tool::Bridges || strip_tool(); }
 constexpr float DECAL_ICON = 40;  // a palette icon (VID 944), also a kind of rail's
 int g_strip_page = 0;             // the page of the strip above the bar
 int g_strip_shown = -1;           // the object the page was last set for
@@ -13184,6 +13381,58 @@ OptionGroup track_bridges_group() {
     return g;
 }
 
+// The Delete tool's row: TAKES: ALL / THIS KIND / RAILS / PLANTS, DECOR / BUILDINGS / UNITS, TRAINS / EFFECTS
+// and ARMY: ALL / OURS / ENEMY / NEUTRAL / PIRATES (the Delete tool's filter, above).
+std::vector<OptionGroup> delete_groups() {
+    OptionGroup kinds{option_label({"OptDelTakes", "TAKES:"})};
+    const struct {
+        DelKind kind;
+        const char* key;
+        const char* english;
+        const char* tip_key;
+        const char* tip;
+    } KINDS[] = {
+        {DelKind::All, "OptDelAll", "ALL", "TipDelAll", "everything under the cursor, as before"},
+        {DelKind::ThisKind, "OptDelThisKind", "THIS KIND", "TipDelThisKind", "one kind of object only: Alt+click an object to choose it"},
+        {DelKind::Rails, "OptDelRails", "RAILS", "TipDelRails", "rails only (Shift+click: a whole section)"},
+        {DelKind::Decor, "OptDelDecor", "PLANTS, DECOR", "TipDelDecor", "plants, trees, stones, decorations and decals"},
+        {DelKind::Buildings, "OptDelBuildings", "BUILDINGS", "TipDelBuildings", "factories, repair points, forts, mining plants, citadels"},
+        {DelKind::Units, "OptDelUnits", "UNITS, TRAINS", "TipDelUnits", "units, robots, creatures and the cars of the trains"},
+        {DelKind::Effects, "OptDelEffects", "EFFECTS", "TipDelEffects", "fire, smoke, generators, regions and light spots"},
+    };
+    for (const auto& k : KINDS) {
+        const DelKind kind = k.kind;
+        OptionItem i = option_button({k.key, k.english}, g_del_kind == kind, [kind] { set_delete_kind(kind); });
+        if (kind == DelKind::ThisKind && g_del_vid) {   // the kind chosen, its picture
+            static std::string named;
+            const char* name = object_name(g_del_vid);
+            named = ui_printf(ui_format("TipDelVid", "VID %d (%s) - Alt+click another object to change it"), g_del_vid,
+                              name ? name : ui_printf("VID %d", g_del_vid).c_str());
+            i.tip = named.c_str();
+        } else {
+            i.tip = ui_text(k.tip_key, k.tip);
+        }
+        kinds.push_back(i);
+        if (kind == DelKind::ThisKind && g_del_vid && palette_icon(g_del_vid) >= 0) {
+            OptionItem icon;
+            icon.object = g_del_vid;
+            icon.lit = g_del_kind == DelKind::ThisKind;
+            icon.button = true;
+            icon.act = [] { set_delete_kind(DelKind::ThisKind); };
+            kinds.push_back(icon);
+        }
+    }
+    OptionGroup armies{option_label({"OptDelArmy", "ARMY:"}),
+                       option_button({"OptDelAnyArmy", "ALL"}, g_del_army < 0, [] { set_delete_army(-1); })};
+    armies.back().tip = ui_text("TipDelAnyArmy", "any army, and what has none");
+    const UiText ARMIES[] = {{"CtxOurs", "OURS"}, {"CtxEnemy", "ENEMY"}, {"CtxNeutral", "NEUTRAL"}, {"CtxPirates", "PIRATES"}};
+    for (int a = 0; a < 4; ++a) {
+        armies.push_back(option_button(ARMIES[a], g_del_army == a, [a] { set_delete_army(a); }));
+        armies.back().tip = ui_text("TipDelArmy", "only what belongs to this army: units, trains, buildings and their guns");
+    }
+    return {kinds, armies};
+}
+
 std::vector<OptionGroup> option_groups() {
     std::vector<OptionGroup> groups;
     if (strip_tool()) {
@@ -13219,6 +13468,35 @@ std::vector<OptionGroup> option_groups() {
         if (vid_liftable(v))
             groups.push_back(option_number({"OptHeight", "HEIGHT:"}, g_place_lift, MIN_LIFT, MAX_LIFT, LIFT_STEP, "MsgPlaceLift",
                                            "the object to place: %d above the ground (PgUp / PgDn, Home: on the ground)"));
+        if (vid_liftable(v) && scatter_on(nvid) && turn_free(nvid) && !wreck_vid(nvid)) {   // RANDOM HEIGHT: OFF / ON - n +
+            auto said = [] {
+                if (g_random_lift_on)
+                    MESSAGE("MsgRandomLift", "random height of what is scattered: up to %d above or below HEIGHT", g_random_lift_range);
+                else
+                    MESSAGE("MsgRandomLiftOff", "random height of what is scattered: %s", ui_text("WordOff", "off"));
+            };
+            OptionGroup random{option_label({"OptRandomLift", "RANDOM HEIGHT:"}),
+                               option_button({"OptOff", "OFF"}, !g_random_lift_on, [said] { g_random_lift_on = false; g_random_lift = 0; said(); }),
+                               option_button({"OptOn", "ON"}, g_random_lift_on, [said] { g_random_lift_on = true; roll_lift(); said(); })};
+            random[1].tip = ui_text("TipRandomLiftOff", "every object scattered stands at HEIGHT");
+            random[2].tip = ui_text("TipRandomLiftOn", "every object scattered a little higher or lower, at random, up to the number beside it");
+            OptionItem value;
+            value.value = ui_printf("+-%d", g_random_lift_range);
+            random.push_back(option_button({nullptr, "-"}, false, [said] {
+                g_random_lift_range = (std::max)(MIN_RANDOM_LIFT, g_random_lift_range - RANDOM_LIFT_STEP);
+                g_random_lift_on = true;
+                roll_lift();
+                said();
+            }));
+            random.push_back(value);
+            random.push_back(option_button({nullptr, "+"}, false, [said] {
+                g_random_lift_range = (std::min)(MAX_RANDOM_LIFT, g_random_lift_range + RANDOM_LIFT_STEP);
+                g_random_lift_on = true;
+                roll_lift();
+                said();
+            }));
+            groups.push_back(random);
+        }
         return groups;
     }
     if (tool() == Tool::Track) {   // its mode, then LAY TRACK's or PAINT BED's rows
@@ -13312,6 +13590,7 @@ std::vector<OptionGroup> option_groups() {
         return groups;
     }
     if (tool() == Tool::Bridges) return bridge_groups();
+    if (tool() == Tool::Delete) return delete_groups();
     if (tool() == Tool::Water) {   // the kind of water (W cycles it) and the brush's size
         const UiText KINDS[] = {{"OptSheetLight", "LIGHT WATER"}, {"OptSheetDark", "DARK WATER"}, {"OptSheetSwamp", "SWAMP"},
                                 {"OptSheetSwamp2", "SWAMP 2"}, {"OptSheetLava", "LAVA"}};
@@ -15133,7 +15412,7 @@ void draw_overlay() {
         draw_track();   // the line's next rails stay in sight with the cursor over the bar too
     if (!over_bar && g_mouse.x >= 0 && !panel_open()) {
         if (tool() == Tool::Delete) {
-            if (uint8_t* o = pick(mx, my)) {
+            if (uint8_t* o = pick(mx, my, delete_filter())) {
                 const bool section = shift_down() && class_of(o) == B_RAIL;
                 for (uint8_t* d : section ? section_of(o) : is_car(o) && !shift_down() ? std::vector<uint8_t*>{o} : group_of(o))
                     circle(d, 0);
@@ -15504,9 +15783,13 @@ void draw_interface() {
                     ui_printf(ui_format("StatusSheet", "Region - a sheet of %s: drag lays its tiles there (Shift+drag: away), level %s (LEVEL - +); it shows where the ground is lower than its level"),
                               ui_text(k->key, k->english), level >= 0 ? std::to_string(level).c_str() : ui_text("WordNewSheetLong", "new: just over the ground under it")).c_str());
     }
-    if (tool() == Tool::Delete)
+    if (tool() == Tool::Delete && !delete_filtered())
         status_line(v.l, v.t + LINE_HEIGHT,
                     ui_text("StatusDelete", "Delete: a click or a drag deletes the objects under the cursor; Shift+click on a rail deletes its section, up to a junction or an end"));
+    else if (tool() == Tool::Delete)   // the filter (TAKES, ARMY) set: what it takes
+        status_line(v.l, v.t + LINE_HEIGHT,
+                    ui_printf(ui_format("StatusDeleteFilter", "Delete takes only: %s - the rest under the cursor stays (TAKES: ALL takes everything again)"),
+                              delete_filter_text().c_str()).c_str());
     if (tool() == Tool::Place && !g_place_status.empty() && !under)
         status_line(v.l, v.t + LINE_HEIGHT, g_place_status.c_str());
     const bool helps = (tool() == Tool::Place && !nothing_picked() && place_nvid() > 0 &&
@@ -15794,6 +16077,8 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
             } else {
                 push_click(static_cast<int>(px), static_cast<int>(py));
             }
+        } else if (tool() == Tool::Delete && alt_down()) {   // the pipette: THIS KIND, the kind of the object there
+            delete_pipette(x, y);
         } else if (tool() == Tool::Delete) {   // a click, and a sweep while the button is held
             start_sweep(g_mouse);
             if (!g_test) SetCapture(window);
@@ -15967,7 +16252,10 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
         if (m == WM_KEYUP) return w != VK_CONTROL && w != VK_SHIFT && (w < VK_LEFT || w > VK_DOWN);
         const bool ctrl = g_ctrl || GetKeyState(VK_CONTROL) < 0;
         const bool placing = (tool() == Tool::Place && !nothing_picked()) || (tool() == Tool::Decals && !bed_brush());
-        if (ctrl && w == '0') zoom_editor_reset();   // the level's own zoom again (zoom.cpp)
+        if (shift_down() && w >= VK_LEFT && w <= VK_DOWN) {   // Shift+arrows: a nudge of the selection
+            if (g_selection.empty() || tool() == Tool::Track || tool() == Tool::PushLine || g_drag.active) return false;   // the arrows scroll
+            nudge(w, (l & (1 << 30)) != 0, ctrl);
+        } else if (ctrl && w == '0') zoom_editor_reset();   // the level's own zoom again (zoom.cpp)
         else if (ctrl && w == 'Z') undo(false);
         else if (ctrl && w == 'Y') undo(true);
         else if (ctrl && w == 'C') copy_selection();

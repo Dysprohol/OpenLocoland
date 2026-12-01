@@ -360,12 +360,12 @@ licencja pozwala umieścić je w mapie, którą udostępniasz.
 
 | Czynność | Jak |
 |---|---|
-| zaznaczenie | kliknij obiekt; zaznaczony ma wokół kółko. Gdy pod kursorem jest kilka rzeczy, najpierw liczą się wagony i jednostki, potem inne obiekty, na końcu szyny, a spośród nich najmniejsza |
-| przesunięcie | przeciągnij obiekt |
+| zaznaczenie | kliknij obiekt; zaznaczony ma wokół kółko. Gdy pod kursorem jest kilka rzeczy, najpierw liczą się wagony i jednostki, potem inne obiekty, na końcu szyny, a spośród nich najmniejsza. Wiersz stanu podaje jego położenie x, y i wysokość z |
+| przesunięcie | przeciągnij obiekt. Shift+strzałki przesuwają go o piksel, Ctrl+Shift+strzałki o 8 - gdy siatka nie pasuje. Przytrzymany klawisz to jeden krok cofania. Wagonu, szyny, miny, fabryki, punktu naprawczego i semafora tak nie przesuniesz: trzymają się toru, przeciągnij je |
 | obrót | R / E albo Ctrl+kółko |
 | wyżej / niżej | PgUp / PgDn o 4 (z Shiftem o 16) albo Shift+kółko, od 512 pod ziemią do 400 nad nią. Home stawia obiekt z powrotem na ziemi. Wysokość nad ziemią widać w wierszu stanu |
 | zmiana armii | A: nasi, wróg, neutralni, piraci; flagi zmieniają kolor. Przy stawianiu A wybiera armię następnego obiektu |
-| usunięcie | Del (Shift+Del: cały pociąg). Narzędzie Usun: kliknij obiekt albo przeciągnij z wciśniętym przyciskiem, a zniknie wszystko, nad czym przejdzie kursor (jeden krok cofania). Shift+klik: cały odcinek toru |
+| usunięcie | Del (Shift+Del: cały pociąg). Narzędzie Usun: kliknij obiekt albo przeciągnij z wciśniętym przyciskiem, a zniknie wszystko, nad czym przejdzie kursor (jeden krok cofania). Shift+klik: cały odcinek toru. Rząd nad paskiem to filtr: **BIERZE** wszystko albo tylko szyny, rośliny i ozdoby, budynki, jednostki i pociągi, efekty, albo **TEN RODZAJ** (Alt+klik na obiekcie go wybiera); **ARMIA** zawęża to do jednostek i budynków jednej strony. Reszta pod kursorem zostaje |
 | cofnij / ponów | Ctrl+Z / Ctrl+Y - każdą zmianę, do 500 ostatnich kroków |
 | panel obiektu | prawy przycisk myszy na obiekcie |
 
@@ -937,6 +937,8 @@ wyłączone.
 - **STAWIAJ: POJEDYNCZO / ROZRZUC** (`X`) - osobno dla każdego obiektu i zapamiętane na następny raz.
   Trawa, krzaki i podobne rozrzucają się przy przeciąganiu, reszta idzie pojedynczo (dekoracja wraku
   już się nie rozrzuca). Drzewo albo kwiat też możesz rozrzucać.
+- **LOSOWA WYSOKOSC** - przy rozrzucaniu stawia każdy obiekt trochę wyżej albo niżej niż WYSOKOSC, losowo, najwyżej
+  o liczbę obok (`-` `+`). Podgląd pokazuje wysokość następnego.
 
 **Kopiuj i wstaw.** `Ctrl+C` kopiuje zaznaczony obiekt (fortyfikację razem z działami), `Ctrl+V`
 wstawia kopię pod wskaźnikiem, a `Ctrl+D` obok oryginału. Każde z nich to jedno cofnięcie. Szyn i

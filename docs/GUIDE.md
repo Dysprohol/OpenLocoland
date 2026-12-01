@@ -371,12 +371,12 @@ licence lets you put them into a map you share.
 
 | Action | How |
 |---|---|
-| select | click an object; a circle marks it. A car or unit is picked before other objects, and those before the rails; of them, the smallest under the cursor |
-| move | drag it |
+| select | click an object; a circle marks it. A car or unit is picked before other objects, and those before the rails; of them, the smallest under the cursor. The status line gives its place, x, y and the height z |
+| move | drag it. Shift+arrows move it a pixel, Ctrl+Shift+arrows 8, for when the grid does not suit; a key held down is one undo. A car, a rail, a mine, a factory, a repair point and a semaphore keep to the track: drag those |
 | turn | R / E or Ctrl+wheel |
 | raise / lower | PgUp / PgDn by 4 (with Shift by 16), or Shift+wheel: from 512 below the ground to 400 above. Home puts it back on the ground. The status line shows its height above the ground |
 | change its army | A: ours, enemy, neutral, pirates; the flags change colour. While placing, A sets the army of the next object |
-| delete | Del (Shift+Del: a whole train). The Delete tool: click, or drag with the button held to delete everything the cursor passes over (one undo step); Shift+click deletes a whole section of track |
+| delete | Del (Shift+Del: a whole train). The Delete tool: click, or drag with the button held to delete everything the cursor passes over (one undo step); Shift+click deletes a whole section of track. The row above the bar is a filter: **TAKES** everything, or only the rails, the plants and decor, the buildings, the units and trains, the effects, or **THIS KIND** (Alt+click an object to choose it); **ARMY** keeps it to one side's units and buildings. The rest under the cursor stays |
 | undo / redo | Ctrl+Z / Ctrl+Y, for every change; the last 500 steps are kept |
 | its panel | the right mouse button on it |
 
@@ -970,6 +970,8 @@ in All objects too, and while one is to be placed the row above the bar shows it
 - **PLACE: ONE / SCATTER** (`X`), chosen for each object and remembered for next time. Grass, bushes
   and the like scatter on a drag, the rest go one at a time, and a wreck decal no longer scatters. A
   tree or a flower can be scattered too.
+- **RANDOM HEIGHT** puts each object you scatter a little higher or lower than HEIGHT, at random, by up to the number
+  beside it (`-` `+`). The preview shows the next one's height.
 
 **Copy and paste.** `Ctrl+C` copies the selected object (a fort with its guns). `Ctrl+V` puts a copy
 under the pointer, `Ctrl+D` one beside it; each is one undo. Rails and train cars are not copied. A

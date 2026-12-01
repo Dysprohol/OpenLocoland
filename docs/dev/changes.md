@@ -1094,6 +1094,13 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       patch_exe.py moved out of the window, where Space could tick "Don't show this dialog" unseen (they keep
       their state; the game reads them). update_check.cpp fits its row from where its controls stand rather than
       from fixed places (the same places for its own row). The language list no longer runs 1 unit into the picture.
+  92. small wishes of the players for the editor (editor-objects.md "Editing objects", "Placing helps ...", "A nudge",
+      "The Delete tool's filter"; GitHub issues #26 point 6 and #23 points 4 and 5, a Discord suggestion of paulevs; the
+      maintainer's yes of 2026-12-01): a selected object's status line gives its z with x and y; Shift+arrows move the
+      selection a pixel (Ctrl+Shift 8), a key held down one undo; scattering has RANDOM HEIGHT, each object scattered a
+      little higher or lower at random, up to a number the map maker sets; and the Delete tool has a filter row - TAKES:
+      everything, one kind (Alt+click picks it), the rails, the plants and decor, the buildings, the units and trains or
+      the effects, and ARMY: one side's - so a sweep takes only that. Help page 38 in the six packs.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
