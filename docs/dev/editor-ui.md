@@ -121,12 +121,12 @@ pictures (22 px right of the device's middle, 18 up), the title in the menu titl
 the text in the menu font (VID 2), the page arrows (VIDs 475/476) and the start button (VID 477)
 with "back to the map". **Help** (the ? button or F1) shows the editor's help pages the way the
 game shows its own (`maps\menu4.lst` -> `menu41.txt` ...): `maps\edithelp.lst` lists
-`maps\edithelp1.txt` ... `edithelp38.txt` - in the order a new user needs them: what the editor
+`maps\edithelp1.txt` ... `edithelp39.txt` - in the order a new user needs them: what the editor
 is (the bar, the status line, the two buttons), the bar's tools, selecting and placing (the mouse,
 undo), the keys, laying track, trains, the object's panel, all objects and decals, the mission,
 saving and playing, the ground (height, paint, water, regions, map size), the ground tools' rows,
 then the train arrivals and the orders (13, 14) turning (15) and the citadel, Charybdis, fly nests, mines, the polar rat, the robots on parade and the pipeline (16), a factory's plan (17), the crusher, Scylla and the decorations' sets (18), the gravel bed (19), the neutrals and the pirates (20), the map files (21: a map is its folder, the
-page finds it, Rename or delete, the names), placing - the track as a help, overlaps, flags (22), the rails' lattice and the ramps with the ground under rising rails (23), the placing helps (30: the grid, onto the track, the height, the turn, scattering), the windows' round buttons and their search (31), sheets of water (32), the track's joints (33), the map's own script (34), rising water (35) and the Paint tool's textures, the meadow, one's own and the depth repair on load (36), the Bridges tool and ONTO BRIDGES (37), the Delete tool's filter, the nudge with Shift+arrows and RANDOM HEIGHT (38, 2026-12-01) - in the format of those pages (CP1250, CRLF, the first line the page's title, at most
+page finds it, Rename or delete, the names), placing - the track as a help, overlaps, flags (22), the rails' lattice and the ramps with the ground under rising rails (23), the placing helps (30: the grid, onto the track, the height, the turn, scattering), the windows' round buttons and their search (31), sheets of water (32), the track's joints (33), the map's own script (34), rising water (35) and the Paint tool's textures, the meadow, one's own and the depth repair on load (36), the Bridges tool and ONTO BRIDGES (37), the Delete tool's filter, the nudge with Shift+arrows and RANDOM HEIGHT (38, 2026-12-01), more about objects - a frozen animation, the depth, copying to another editor, a new map's ground height (39; GitHub issue #21: English and Polish, the other packs show the English page) - in the format of those pages (CP1250, CRLF, the first line the page's title, at most
 44 characters a line - the ESC pairs not counted, so a line with lit words is longer in the file - and 14
 lines, ESC 7 / ESC 2 switch to the lit font VID 7 and back to VID 2; the pages were checked against the editor
 and made clearer on 2026-11-30: copy and paste moved to page 3, the ground under rising rails to 23, page 31 became
@@ -140,9 +140,9 @@ list is the page's file, the `[Editor]` key of its category and the category's E
 tab-separated (`maps\edithelp5.txt<TAB>HelpCatTrack<TAB>TRACK AND TRAINS`); the categories come in
 the order of their first pages, a page keeps its number (its line), and a line with the file alone is
 in the category of the page before - so a new page is one line of the list, with a category of its
-own (a new `HelpCat...` key in the six packs) or an existing one. Six now, six pages each but TRACK AND TRAINS, so every
+own (a new `HelpCat...` key in the six packs) or an existing one. Six now, six pages each but TRACK AND TRAINS and OBJECTS, so every
 title but those keeps its two lines: BASICS (1-4, 15, 31), TRACK AND TRAINS (5, 6, 23, 24, 28, 33, 37 - seven since the
-Bridges tool's page of 2026-11-30, its titles one line each), OBJECTS (7, 8, 16, 18, 22, 30, 38 - seven since page 38, its titles one line each),
+Bridges tool's page of 2026-11-30, its titles one line each), OBJECTS (7, 8, 16, 18, 22, 30, 38, 39 - eight since pages 38 and 39, its titles one line each),
 MISSION, SAVING (9, 10, 20, 21, 29, 34), GROUND (11, 12, 19, 32, 35, 36), ARRIVALS, FACTORIES (13, 14, 17, 25, 26,
 27) - until 2026-11-30 MISSION, SAVING had seven (35 there), and its titles were cut to one line. The contents has a row for every page of a category and no
 second page. Six rows of two lines fill the panel's height above the bottom strip; until 2026-11-25 a category of

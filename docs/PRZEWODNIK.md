@@ -275,10 +275,10 @@ Co widać:
   ZAPISANA MAPE** grają już muzykę samej mapy.
 - **Przyciski ? i menu** na lewym końcu paska, tam, gdzie gra ma przycisk pauzy.
 
-  **?** (albo `F1`) otwiera pomoc: 37 stron, które mówią w skrócie to, co ten rozdział. Na początku
+  **?** (albo `F1`) otwiera pomoc: 39 stron, które mówią w skrócie to, co ten rozdział. Na początku
   jest **spis treści**: po lewej kategorie (PODSTAWY, TORY I POCIAGI, OBIEKTY, MISJA I ZAPIS, TEREN,
   PRZYJAZDY I FABRYKI), po prawej strony tej pod myszą; kliknięcie otwiera stronę. Strona ma za
-  tytułem kategorię i numer (5 / 37). Strony zmieniasz strzałkami, `PgUp` / `PgDn` i kółkiem, a do
+  tytułem kategorię i numer (5 / 39). Strony zmieniasz strzałkami, `PgUp` / `PgDn` i kółkiem, a do
   spisu wracasz przez **SPIS TRESCI**, `Esc` albo prawy przycisk.
 
   **Żeby coś znaleźć, po prostu pisz** (albo najpierw kliknij lupę w prawym dolnym rogu okna). Pomoc
@@ -367,6 +367,7 @@ licencja pozwala umieścić je w mapie, którą udostępniasz.
 | zmiana armii | A: nasi, wróg, neutralni, piraci; flagi zmieniają kolor. Przy stawianiu A wybiera armię następnego obiektu |
 | usunięcie | Del (Shift+Del: cały pociąg). Narzędzie Usun: kliknij obiekt albo przeciągnij z wciśniętym przyciskiem, a zniknie wszystko, nad czym przejdzie kursor (jeden krok cofania). Shift+klik: cały odcinek toru. Rząd nad paskiem to filtr: **BIERZE** wszystko albo tylko szyny, rośliny i ozdoby, budynki, jednostki i pociągi, efekty, albo **TEN RODZAJ** (Alt+klik na obiekcie go wybiera); **ARMIA** zawęża to do jednostek i budynków jednej strony. Reszta pod kursorem zostaje |
 | cofnij / ponów | Ctrl+Z / Ctrl+Y - każdą zmianę, do 500 ostatnich kroków |
+| kopiuj / wstaw / obok | Ctrl+C / Ctrl+V / Ctrl+D. Ctrl+V wstawia kopię pod kursorem. Skopiowane rzeczy trafiają też do schowka Windows, więc wstawisz je w drugim edytorze, uruchomionym obok, na innej mapie: fortyfikację z działami, zamrożony młyn, cokolwiek skopiowałeś |
 | panel obiektu | prawy przycisk myszy na obiekcie |
 
 **Stawianie.** Obiekt staje tam, gdzie go postawisz, także na innych obiektach. Fabryka, punkt
@@ -383,6 +384,10 @@ tak, jak wybrałeś (fabryka, punkt naprawczy ani semafor nie dostają wtedy lin
   `Shift+E` flagę dworca.
 
 **Panel obiektu** (prawy przycisk) ma armię, obrót, wysokość (niżej, wyżej, na ziemi) i usuwanie.
+Coś, co się rusza - wiatrak, pompa wiatrowa, pompa naftowa, fontanna, flaga - ma jeszcze **ZAMROZONY**:
+ustaw go na **TAK**, a stanie w miejscu, a **KLATKA** `-` / `+` wybiera, który obrazek ruchu zostanie
+na ekranie. Tak samo stoi potem w grze, jak zepsuta pompa albo młyn bez wiatru, i dalej można go
+zniszczyć.
 Semafor ma tu też kolor i linię, a fortyfikacja, kopalnia i cytadela - działo w każdym gnieździe
 (puste, działo albo rakiety). Gdy panel jest otwarty, gniazda są ponumerowane na murze, a kliknięcie
 działa otwiera panel jego budowli. Prawy przycisk gdzie indziej albo `Esc` zamyka panel.
@@ -417,6 +422,11 @@ albo rozmiar, kliknij przycisk menu → **NOWA MAPA**:
   rozmiar: 1024 x 768 (mała, jak misja 1), 2048 x 1536 (jak większość misji) albo 3072 x 2304 (duża).
   Linijka pod gotowymi rozmiarami ostrzega, gdy mapa jest duża (większa niż 3072 x 2304 - malując ją,
   zapisuj często) albo za duża. Na początek weź 2048 x 1536.
+- **Wysokość terenu** - dla pustej mapy albo łąki: na jakiej wysokości zaczyna cały teren, od 0 do 200
+  (`-` i `+` co 10). 70 mają równiny w misjach i tyle dostaniesz, jeśli nic nie zmienisz. Zacznij
+  wyżej, gdy chcesz kopać doliny, rzeki i głębokie jeziora, niżej, gdy mapa będzie głównie z gór,
+  które usypiesz. O mniej więcej tyle samo chowa się w grze górny skraj mapy, więc nie idź wyżej, niż
+  trzeba.
 
 Kliknij OK, a edytor otworzy nową mapę. Ma już skrypt misji i teksty zrobione z szablonu; uzupełnisz
 je w kroku 10. Rozmiar zmienisz później przez **ROZMIAR MAPY** w menu. Mniejsza mapa traci teren i

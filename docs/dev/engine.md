@@ -411,6 +411,38 @@ series of single screen grabs plays as an animation. The `.z`/`.Z` class reads L
 `ZBuf` format - a 16-byte header with the magic 0x6675425a ("ZBuf"), then RLE frames decoded by
 `PictureZ_ReadFrame` (0x429290).
 
+**Frozen animations** (`src/LocoFix/frozen.cpp`; GitHub issue #21, idea 4). An object's frame moves in
+`Object_Update` (0x446700): on every `frameSpeed` tick of its VID the frame goes one on and wraps from
+`lastFrame` to `firstFrame`, and only `Object_SetAnimation` and `Object_SetDirection` set that range, from the
+VID's per-animation tables (`animFirstFrame[ani]` + the direction's index x `animFrameCount[ani]`); the
+primitives' update (`Primitive_Update`, a jump to `Object_AdvanceFrame` 0x44b4b0) does the same. So the
+engine has no hold of one object's frame: a script's `Action(unit, ANI_...)` holds an animation, not a frame,
+and `SetVidData(nvid, VID_FRAME_SPEED, ...)` slows every object of the VID; a map's own VID (OBJ) with a
+one-frame STAND would hold it without our code, but the object would be another VID for the scripts (its
+`F<nvid>_DESTROY`, the counts of a VID) and for the editor. The hold is therefore a command of the object's own
+stack, saved with the map as the red semaphore's `10,0,0,0` is (MAP_RULES.md 7): `170,<frame>,<animation>,
+2054124102` (ACT 170 is no act of the engine's; the last number "Froz", 0x7a6f7246). It stays at the bottom
+of the stack - `Level_Save` writes it (ACT_SAVE), a load reads it back - and while the object has it and shows
+that animation, LocoFix's hook at `Object_Update`'s entry puts `frame`, `firstFrame` and `lastFrame` on the held
+frame of the object's direction and lets the update run with the object's `createTime` set to the game's
+time: the engine's own "nothing more this tick" of an object's first tick, after its movement and the
+children it puts out on a timer (the generators' children with flag 0x80) and before the frame, the
+animation's children, script and sound of its first frame, the timer and the command stack - none of which a
+standing picture should repeat (with `firstFrame` = `frame` every tick they would come every 71 ms instead of
+once a cycle). Only for a VID that does not move (`Vid.canMove` 0, whose `Move` does nothing), below
+ANI_DEATH; the hook at `Object_AdvanceFrame` leaves a primitive's frame where it is held. Any other animation
+runs as before: a frozen windmill shot to pieces dies as any - its DEATH child, which for the windmill 173 and the wind pump 172 is a new windmill or pump in its place (the authors' way of keeping them), comes and moves, not held. When a level is loaded
+(`frozen_level_loaded`, after `Level_Load`) every held object shows its frame at once, for the editor's held
+level, which runs no update. Without LocoFix the engine takes the command at the end of the animation's
+first cycle as any command, logs an act it does not have (`Object_Action`) and the object moves as before.
+`LocoFix.log` says for each object with the command whether its first tick after a load held it, and when that
+changes ("frozen: VID 173 at 400,450 held - animation 0, ..."). Checked in the test rig (a meadow at level 150, two
+windmills 173, one frozen on frame 2 of 6 with FRAME: - +): in Run the level and in the played map the frozen
+one's pixels are the same from second to second while the other's change; saved and loaded in the editor it shows
+the same frame, pixel for pixel; in play a script line's `AskPlace(173, ...)` at its place gives it back (it still
+takes its place) and `Action(u, ACT_DAMAGE, 1000)` at 40 s kills it - "NOT held - animation 15", and its DEATH
+child, a new windmill, turns.
+
 **Screenshots** are TGAs: `Graphics_SaveScreenshot` builds a `Picture` of the screen size, draws the
 HUD text into it with `Picture_SetColor` (0x413120) and writes it with `PictureImpl_SaveTga`
 (0x4279d0) to `Screens\<date> <time>.tga` - an 18-byte header, the rows from the bottom up, 24-bit

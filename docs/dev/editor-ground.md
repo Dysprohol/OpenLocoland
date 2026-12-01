@@ -304,7 +304,21 @@ hill; `test_missions.ps1` all 20, `test_rail_rules.py` 3000 of 3000.
 `maps\` and its ground: an empty map - a plain ground of one of the painting's textures (grass,
 sand, snow, rock ...; the 128 px sample laid mirrored, its brightness varied in soft patches so the
 repeat does not show), flat at 70, nothing on it, ready to paint -, a meadow, or the terrain of one of
-the 20 campaign maps (its size with it). An empty map or a meadow is 512 to 4096 px a side in
+the 20 campaign maps (its size with it). An empty map or a meadow has a **ground height** too (GitHub issue
+#21, idea 1; the row under the presets, - and + by 10, `NEW_LEVEL_MIN` / `NEW_LEVEL_MAX`): the level the whole
+GRID starts at, 70 by default (the missions' plains: rails at 66), 0 to 200; the picture's depth is made at it
+(`picture_height`: 1026 + 8 a level), so raising and lowering with Ground height work from there and the
+objects placed stand on it. Why not more: the picture is drawn in screen coordinates (a ground point at y - z),
+and the view in play stops at the map's top edge, so the top `level` px of the map's ground stand above it, out
+of sight, while the picture's last `level` rows show ground past the bottom edge - at 70 as on every map until
+now, and as the campaign's maps have it (their plains lie at 0 - 160: l15's south at 144, l17's north edge at
+136); at 200 that band is under a sixth of the smallest map's height (512), and the Ground height tool (0 - 400)
+keeps room both ways. The map's frame stays the map's footprint at z 0, so the ground stands `level` px above
+it. The Water tool lowers its bed 25 under the ground, down to 0: at a level under 25 a lake is shallower. A
+number out of the range is refused with `NewLevelBad`; the test step `N<name>:<line>:<w>:<h>:<level>` sets it. Checked in the test rig (Polish, 1x): a 1024 x
+768 meadow at 150 - the load's depth check 632,832 of 632,832 pixels at their ground, the test step Y 0 of 7744
+off; a windmill placed on it stands at z 150, a rock with the Place tool's HEIGHT at -512 at -362; a fort placed
+at y 120 stands above the map's frame in the editor and is out of sight in the played map (the view at its top). An empty map or a meadow is 512 to 4096 px a side in
 steps of 256 (the ground's tile; the camera, the GRID and the ground's tiles handle that), and at most
 4096 x 3072 as a whole (12.6 million pixels: the bound on the area, "How big a map can be"): - and +
 beside the width and the height step by 256 within the sides' limits, five buttons set the campaign's sizes
@@ -338,7 +352,9 @@ then the map is saved, its file is resized - HEAD's size, the GRID (a new cell g
 the old cell nearest to it) - and loaded again (not undone). Growing gives the map a ground image of
 its own: the old picture with its heights (read from its texture tiles: the map's own or the
 campaign's) and a meadow beyond it (one field with a meadow made since 2026-11-29, so the two meet
-without a line), the ground object moving to the middle. Cropping cuts the same
+without a line) at the height of the GRID's cell nearest to it - the one set_size gives the new cells -
+(`nearest_level`; until issue #21 at 70 whatever the cells, which a map made higher or lower would have
+shown as a seam of depth), the ground object moving to the middle. Cropping cuts the same
 way: the map gets an image of its own of exactly the new size - the old picture with its heights
 where it lay on the map (drawn centred on the ground object) up to the new edge - and the ground
 object goes to the middle, so nothing of the old ground is drawn past the edge; before, the image was
@@ -587,7 +603,14 @@ applies it as one step of the history, the right button elsewhere closes it. Its
 TRAINS: the way they go, the other way turns it round), its colour and what its own line does (STOPS THEM / LETS THEM IN, or NONE;
 L / Shift+L), a row for each socket of a fort, a mining plant or a citadel
 (empty, a tower with a cannon 110, a missile tower 115; the citadel's the pirates' tower 117), and
-delete. A neutral object (army 2) and a pirate one (army 3) have a row IN A FIGHT, which says what
+delete. An object whose picture moves - its animation more than one frame, a VID that does not move,
+not a unit, building, car, rail or region, no other command in its stack: the windmill 173, the wind pump
+172, the oil pump 630, the gears 834 and 835, the fountains, the flags, the conveyor 166, the mine crane
+167, the generators' circles and bubbles, 34 of the palette - has FROZEN: NO / YES after HEIGHT (GitHub
+issue #21, idea 4; `can_freeze`, `set_frozen`): YES holds it on the frame it shows, and FRAME: - n OF m +
+steps the frame round, each one step of the history, kept by copy, paste and undo (`State.frozen`), the
+held frame shown again after a turn (`set_direction`); in the game it stands still too, and a frozen object
+that is shot to pieces still plays its death (engine.md "Frozen animations"). A neutral object (army 2) and a pirate one (army 3) have a row IN A FIGHT, which says what
 it does by the rules of the map (MAP_RULES.md 6c, `faction_rows`). On a map of the editor (its
 settings have `FACTIONS 1`, LocoFix fix 33): a neutral one ONLY WHOEVER ATTACKS IT and, armed (a gun,
 a fort's guns, a train with a turret), IT FIRES: WHEN ATTACKED or NEVER - its behave's bit 1,

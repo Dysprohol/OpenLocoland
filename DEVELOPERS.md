@@ -75,7 +75,7 @@ Paragraphs: Container; objects.res; Editing objects.res; Map; Demo; Editing maps
 
 Sections: "Rendering"; "Script machine"; "Support library"; "Pictures and animations"; "Trains and rails"; "Player and the state bar".
 
-Paragraphs: Locks under dgVoodoo; Lost surfaces; The fog buffer; The rain; The lights; Loading; Language; Values and variables; Calls from the engine; Command stacks and the forms of an object; Bytecode; What a map's script may do; String; The error log; CRC32; `File`; The ini file and the registry; `Picture`; `PictureImpl`; Three ways to animate; Screenshots; The VID converter; Compressed frames; The coder; The model; Shared pictures and the armies' colours; The rail network; A train; Commands; Driving; How the cars follow; Repair car and arsenal; Factories; The balloon; One Player per army; The flagman; The state bar; The minimap; The interface's size; Zoom; Panels; The factory panels; Messages.
+Paragraphs: Locks under dgVoodoo; Lost surfaces; The fog buffer; The rain; The lights; Loading; Language; Values and variables; Calls from the engine; Command stacks and the forms of an object; Bytecode; What a map's script may do; String; The error log; CRC32; `File`; The ini file and the registry; `Picture`; `PictureImpl`; Three ways to animate; Frozen animations; Screenshots; The VID converter; Compressed frames; The coder; The model; Shared pictures and the armies' colours; The rail network; A train; Commands; Driving; How the cars follow; Repair car and arsenal; Factories; The balloon; One Player per army; The flagman; The state bar; The minimap; The interface's size; Zoom; Panels; The factory panels; Messages.
 
 ### [editor.md](docs/dev/editor.md) (~24 KB)
 
@@ -87,7 +87,7 @@ Paragraphs: The level is held; The menu; Saving; Starting it and going back; Bac
 
 Sections: "Editor mode" (continued).
 
-Paragraphs: Editing objects; Placing over objects, the track as a help; Placing helps: the grid, onto the track, the height, the turn, scattering; A nudge; The Delete tool's filter; Copy, paste, duplicate; The history's limits; Laying track; The track's joints; The network's answer; Snap; Check the track; What the joints cost a frame; The ground under rising rails; Laying bridges; The bridges' heights; The footbridge's path; ONTO BRIDGES and ramps; ONTO BRIDGES; A bridge under the track; Debug keys.
+Paragraphs: Editing objects; Placing over objects, the track as a help; Placing helps: the grid, onto the track, the height, the turn, scattering; A nudge; The Delete tool's filter; Copy, paste, duplicate; Between two editors; The history's limits; Laying track; The track's joints; The network's answer; Snap; Check the track; What the joints cost a frame; The ground under rising rails; Laying bridges; The bridges' heights; The footbridge's path; ONTO BRIDGES and ramps; ONTO BRIDGES; A bridge under the track; Debug keys.
 
 ### [editor-mission.md](docs/dev/editor-mission.md) (~58 KB)
 

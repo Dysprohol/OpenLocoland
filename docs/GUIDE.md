@@ -281,10 +281,10 @@ What you see:
   in Mission settings. It is off at first; the editor remembers whether it played and which file.
   **QUICK TEST, NO SAVE** and **PLAY THE SAVED MAP** play the map's own music.
 - **The ? and menu buttons**, at the left end of the bar, where the game has its pause button.
-  **?** (or F1) opens the help: 37 pages with everything in this chapter, in short. It opens on its
+  **?** (or F1) opens the help: 39 pages with everything in this chapter, in short. It opens on its
   **contents**: the categories on the left (BASICS; TRACK AND TRAINS; OBJECTS; MISSION, SAVING;
   GROUND; ARRIVALS, FACTORIES), and the pages of the one under the mouse on the right. Click a page to
-  open it. Its title is its category, with its number (5 / 37). The arrows, `PgUp` / `PgDn` and the
+  open it. Its title is its category, with its number (5 / 39). The arrows, `PgUp` / `PgDn` and the
   wheel turn the pages; **CONTENTS**, `Esc` or the right button go back to the contents.
   **To find something, just type a word** (or click the magnifier at the bottom right first). The
   field under the window shows it, and the help lists the pages that have every word you typed, best
@@ -378,6 +378,7 @@ licence lets you put them into a map you share.
 | change its army | A: ours, enemy, neutral, pirates; the flags change colour. While placing, A sets the army of the next object |
 | delete | Del (Shift+Del: a whole train). The Delete tool: click, or drag with the button held to delete everything the cursor passes over (one undo step); Shift+click deletes a whole section of track. The row above the bar is a filter: **TAKES** everything, or only the rails, the plants and decor, the buildings, the units and trains, the effects, or **THIS KIND** (Alt+click an object to choose it); **ARMY** keeps it to one side's units and buildings. The rest under the cursor stays |
 | undo / redo | Ctrl+Z / Ctrl+Y, for every change; the last 500 steps are kept |
+| copy / paste / beside | Ctrl+C / Ctrl+V / Ctrl+D. Ctrl+V puts the copy where the cursor is. What you copy also goes to the Windows clipboard, so you can paste it in a second editor running next to this one, on another map: a fort with its guns, a frozen windmill, whatever you copied |
 | its panel | the right mouse button on it |
 
 **Placing.** An object goes where you put it, over other objects too. Near a rail, a factory, a
@@ -395,7 +396,10 @@ over a flagpole or a station it goes onto it, replacing the flag there. R / E tu
 Shift+R / E a station's.
 
 The **object's panel** (right button) has its army, turning, its height (lower, raise, on the ground)
-and delete. A semaphore's panel also has its colour and its line. A fort, a mining plant or a citadel
+and delete. Something whose picture moves - a windmill, a wind pump, an oil pump, a fountain, a flag -
+also has **FROZEN**: set it to **YES** and it stands still, and **FRAME** `-` / `+` picks which picture of
+its movement it shows. It stays like that in the game too, a broken pump or a mill with no wind, and
+it can still be shot to pieces. A semaphore's panel also has its colour and its line. A fort, a mining plant or a citadel
 has the gun in each socket: empty, a cannon or missiles. While the panel is open, the sockets are
 numbered on the wall, and a click on a gun opens its host's panel. The right button elsewhere, or Esc,
 closes it.
@@ -430,6 +434,11 @@ Menu button → **NEW MAP**:
   (small, like mission 1), 2048 x 1536 (most missions), 3072 x 2304 (big). The line under the presets
   warns you when a map is big (over 3072 x 2304 as a whole: save often while you paint it) or too
   big. Take 2048 x 1536 for a start.
+- **Ground height** - for an empty map or a meadow: the height of the whole ground at the start, from 0
+  to 200 (`-` and `+` by 10). 70 is what the missions' plains have and what you get if you leave it.
+  Start higher when you want to dig valleys, rivers and deep lakes, lower when the map is mostly hills
+  you will raise. The top of the map is hidden by about as much in the game, so do not go higher than
+  you need.
 
 Press OK and the editor opens the new map. It already has a mission script and texts made from the
 template; you will fill them in at step 10.

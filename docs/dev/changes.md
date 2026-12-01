@@ -1105,6 +1105,24 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       6): the game starts again at the main menu, which opens the map's briefing as the custom maps page does - its
       title, pages and start button - and the start button plays it; before, the map was loaded straight into play, and
       the author never saw the briefing a player sees. The way back to the editor is as before.
+  94. a frozen animation (`frozen.cpp`; engine.md "Frozen animations", editor-ground.md "The object's panel, the
+      guns' sockets, the palette"; GitHub issue #21, idea 4): the panel of an object whose picture moves - a windmill,
+      a pump, a fountain, a flag, 34 of the palette - has FROZEN: NO / YES and FRAME: - +, and the object stands on
+      that frame in the editor, in Run the level and in the played map. The engine has no hold of one object's frame,
+      so it is a command of the object's own stack, saved with the map (170,frame,animation,"Froz"), and LocoFix's
+      hook at Object_Update runs a held object's tick as the engine runs an object's first one: no frame, no children,
+      script or sound of the animation's frames, its timed children still; any other animation - its death when shot
+      to pieces - runs as before. Without LocoFix the engine drops the command after the first cycle and the object
+      moves.
+  95. copy and paste between two editors (editor-objects.md "Between two editors"; GitHub issue #21, idea 3): Ctrl+C
+      puts the copy on the Windows clipboard too, in a format of its own with its version and as text, so Ctrl+V
+      pastes it in another game's editor running beside this one - VIDs, places, heights, turns, armies, a post's red,
+      a region's size and kind, a unit's behave, a factory's list, a frozen frame, the guns and pieces with their
+      host; a clipboard of another version is refused, a VID the other game does not have is left out and named.
+  96. a new map's ground height (editor-ground.md "A new map"; GitHub issue #21, idea 1): File > New's empty map
+      and meadow start at a level of the user's choice, 0 to 200 (70 as before by default), the GRID and the
+      picture's depth both at it; a map grown by Map size gets the new meadow at the height of its nearest cells
+      (it was 70 whatever the cells).
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
