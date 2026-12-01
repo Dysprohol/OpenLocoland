@@ -12265,9 +12265,16 @@ struct SoftwareLock {
 // front than the one under it (Graphics_DrawVid: the depth is z).
 // The VID may be hidden (VID flag 0x400: Player_HideStateBar hides the side tiles with the bar,
 // status_bar.cpp), which the drawing skips, so it is shown for the call.
+void draw_screen_vid(uint8_t* v, int frame, float x, float y, int step);   // below
+
 void draw_screen(int nvid, int frame, float x, float y, int step) {
     const int s = drawn_scale();   // the interface at its scale: the bigger copy, the place times the scale
-    uint8_t* v = s > 1 ? interface_vid(nvid, s) : vid_by_number(nvid);
+    draw_screen_vid(s > 1 ? interface_vid(nvid, s) : vid_by_number(nvid), frame, x, y, step);
+}
+
+// The same with the VID already the one of the interface's scale (a text's shadow, below).
+void draw_screen_vid(uint8_t* v, int frame, float x, float y, int step) {
+    const int s = drawn_scale();
     if (!v) return;
     x *= static_cast<float>(s);
     y *= static_cast<float>(s);
@@ -12289,6 +12296,35 @@ float draw_text(int font, float x, float y, const char* text, bool right = false
     SoftwareLock locked;   // one lock for the whole text, not one a character (a no-op when locked already)
     for (const unsigned char* c = reinterpret_cast<const unsigned char*>(text); *c; ++c, x += w)
         if (*c >= 0x20 && *c < frames) draw_screen(font, *c, x + w / 2, y + h / 2, step);
+    return x;
+}
+
+// A text on the rows' see-through plate (draw_options, draw_context) with a shadow under it, so it reads over any
+// ground the map shows through (paulevs's suggestion on the project's Discord, taken 2026-12-01): the same text
+// in a near-black copy of its font one pixel right and one down - one pixel of the font, so s screen pixels at
+// the interface's size s, as crisp as the letters. The copy is made when the game is assembled, as the price
+// font's for the factory list's counters (tools/patch_data.py SHADOW_FONTS: VIDs 1203-1205, the menu font's
+// characters at x1, x2, x3 in a dark grey that is not the fonts' transparent black, every language pack's font
+// too); the lit font (VID 7) has the menu font's characters in another colour, so one copy serves both. Not the
+// engine's colour shift (the armies' gamma: it would give the fonts per-army palettes the game's own texts are
+// drawn with too) nor the characters' masks filled by hand (the frames decoded again): a copy is a second text
+// drawn under the same lock. A build without the copy (or another font) draws the text alone, as draw_text.
+constexpr int SHADOW_MENU_FONT = 1203;
+float draw_text_shadowed(int font, float x, float y, const char* text, int step) {
+    uint8_t* v = vid_by_number(font);
+    uint8_t* shadow = font == 2 || font == 7 ? vid_by_number(SHADOW_MENU_FONT + drawn_scale() - 1) : nullptr;
+    if (!v || !shadow) return draw_text(font, x, y, text, false, step);
+    const float w = at<float>(v, V_SIZE_X), h = at<float>(v, V_SIZE_Y);
+    const short frames = at<short>(v, V_FRAME_COUNT), shadows = at<short>(shadow, V_FRAME_COUNT);
+    SoftwareLock locked;   // the shadow and the text under one lock
+    // A space is skipped, the text's as its shadow's: the menu fonts' space is empty (every language pack's), and each
+    // character is a picture's call - the rows' texts are a fifth spaces, so the shadow costs that much less.
+    const unsigned char* const chars = reinterpret_cast<const unsigned char*>(text);
+    float sx = x + 1;
+    for (const unsigned char* c = chars; *c; ++c, sx += w)
+        if (*c > 0x20 && *c < shadows) draw_screen_vid(shadow, *c, sx + w / 2, y + 1 + h / 2, step);
+    for (const unsigned char* c = chars; *c; ++c, x += w)
+        if (*c > 0x20 && *c < frames) draw_screen(font, *c, x + w / 2, y + h / 2, step);
     return x;
 }
 
@@ -13853,7 +13889,7 @@ void draw_options() {
                 }
                 const float tw = iw - (tx - x);
                 const std::string text = option_text(i);
-                if (pass == 2) draw_text(i.lit || hover ? CONTEXT_FONT_LIT : CONTEXT_FONT_VID, tx, cy - ch / 2, text.c_str(), false, OPTION_STEP);
+                if (pass == 2) draw_text_shadowed(i.lit || hover ? CONTEXT_FONT_LIT : CONTEXT_FONT_VID, tx, cy - ch / 2, text.c_str(), OPTION_STEP);
                 // what is set: underlined - a button's words, not its brackets (iw: the text and a character)
                 const float inner = i.button ? tw / (text.size() + 1) : 0;
                 if (pass == 1 && i.lit) fill(graphics(), nullptr, tx + inner, cy + ch / 2 + 1, tx + tw - 8 - inner, cy + ch / 2 + 3, 0xe0f0e080);
@@ -15176,7 +15212,7 @@ void draw_context() {
         const float ry = y + r * CONTEXT_ROW;
         rows_plate({x, ry, x + CONTEXT_WIDTH, ry + CONTEXT_ROW});   // the rows' dark plate (the rows' look)
         if (r == 0) {
-            draw_text(CONTEXT_LIT, x + 10, ry + (CONTEXT_ROW - ch) / 2, title, false, CONTEXT_STEP + 1);
+            draw_text_shadowed(CONTEXT_LIT, x + 10, ry + (CONTEXT_ROW - ch) / 2, title, CONTEXT_STEP + 1);
             continue;
         }
         const ContextRow& row = rows[r - 1];
@@ -15189,13 +15225,13 @@ void draw_context() {
         auto line_top = [&](int l) { return top + l * gap; };
         auto box_top = [&](int l) { return lines == 1 || l == 0 ? ry : line_top(l) - 2; };
         auto box_bottom = [&](int l) { return lines == 1 || l == lines - 1 ? ry + CONTEXT_ROW : line_top(l) + ch + 2; };
-        draw_text(CONTEXT_FONT, x + 10, line_top(0), row.label.get(), false, CONTEXT_STEP + 1);
+        draw_text_shadowed(CONTEXT_FONT, x + 10, line_top(0), row.label.get(), CONTEXT_STEP + 1);
         for (const ContextPiece& p : pieces) {
             const Choice& choice = row.choices[p.choice];
             const float ty = line_top(p.line), width = p.text.size() * cw;
             const float t = box_top(p.line), b = box_bottom(p.line);
             const bool hover = choice.act && m.x >= p.x - 3 && m.x < p.x + width + 3 && m.y >= t && m.y < b;
-            draw_text(choice.current || hover ? CONTEXT_LIT : CONTEXT_FONT, p.x, ty, p.text.c_str(), false, CONTEXT_STEP + 1);
+            draw_text_shadowed(choice.current || hover ? CONTEXT_LIT : CONTEXT_FONT, p.x, ty, p.text.c_str(), CONTEXT_STEP + 1);
             if (choice.current) {   // what is set: underlined - a choice's words, not its brackets
                 const float inner = choice.act ? cw : 0;
                 ui_fill(graphics(), nullptr, p.x + inner, ty + ch + 1, p.x + width - inner, ty + ch + 3, 0xe0f0e080);

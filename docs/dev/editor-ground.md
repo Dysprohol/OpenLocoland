@@ -980,7 +980,22 @@ middle, 76 px long in a 71 px cell (past the frame at both sides), the destroyed
 a short broken curve, and at twice or three times the sprite stayed at its own size in a frame twice as big (a
 rail VID has no bigger copy). While the Ground height, the Paint or the Water tool is chosen, a row of buttons stands above the bar's strip (Water: KIND - the five of `WATER_KINDS`, W cycles them, each a picture of its tile before its name, frames 6-10 of VID 944, `patch_data.WATER_ICON_KINDS`: the middle 80 px of the tile's first frame filling the cell, the chosen one framed and underlined; the Region tool's MAKES: the same pictures before the sheets' names, since 2026-11-30 - and SIZE, since 2026-11-06; before, the kind was W's alone): the depot
 a dark plate the map shows through, with a thin brass edge (the maintainer's choice of 2026-11-30, voted for on the project's Discord among the windows' green glass, the bar's brass and this; it took the place of the depot panel's strip, VID 497, and is behind an object's panel too), as long as the row, centred on the view, the menu font (VID 2; VID 7 lit
-for what is set and what is under the mouse, the set choice underlined). Ground height: the modes
+for what is set and what is under the mouse, the set choice underlined; every text on the plate - here and on an
+object's panel - has a shadow under it, the same text one pixel right and one down in a near-black copy of the font,
+so it reads over light ground, snow and water as over dark ground: paulevs's suggestion on the project's Discord, taken
+on 2026-12-01, `draw_text_shadowed`. The copy is made when the game is assembled, as the factory list's outline font
+(changes.md 67): VIDs 1203, 1204, 1205 are the menu font's characters at the interface's three sizes in dark grey
+16,16,16 - black is the fonts' transparent colour -, every language pack's font too (`patch_data.SHADOW_FONTS`); the
+lit font has the same characters in another colour, so it uses them as well, and at twice or three times the
+shadow is one pixel of the bigger font, two or three of the screen. A copy rather than the engine's colour shift
+(the armies' gamma, which would add per-army palettes to the font's VIDs and change how the game's own texts are
+painted) or the characters' masks filled by hand (decoding the frames again): drawn in the same lock as the text,
+it costs a second text and nothing else, and a space - empty in the menu fonts - is drawn neither as a character
+nor as a shadow. Measured with the frame profiler in the test rig (2026-12-01, 1920 x 1080, l11 / l18 / l07, the
+rows' part `ed-rows`, medians of 2 s windows, four views each, other jobs running beside): Track 8.1 -> 8.6 ms
+at the normal size and 17.1 -> 18.8 at twice, Paint 4.2 -> 4.8 and 9.2 -> 10.1, Bridges 2.4 -> 2.7 and 5.1 -> 5.5;
+the frames' rate within the runs' noise. The set choice's underline (a Direct3D fill) has no shadow. A build without
+the copy draws the texts alone). Ground height: the modes
 RAISE/LOWER, FLATTEN, SMOOTH, RAMP, ROUGH, SIZE - n +, STRENGTH - n +, EDGE SOFT / HARD; Paint: a
 swatch of each texture (until 2026-11-30 after a MODE: TEXTURE / GRAVEL BED, the bed now the Track tool's) (its mean colour, the chosen one framed, its
 name right above it under the mouse as the strip's icons have theirs - since 2026-11-20; the player's
