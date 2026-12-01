@@ -1,0 +1,4 @@
+# The mortar: Charybdis's mortar (VID 258) as an object of its own - its picture and its shell (342),
+# its own weapon (+1, weapons.tsv) - placed by itself in the editor and fighting on its own.
+nvid	name	spriteType	spriteClass	flags	moveMask	sizeX	sizeY	sizeZ	maxHp	speed	speedZ	acceleration	deceleration	rotateTime	weaponIndex	damageRadius	damage	linkOffsetX	linkOffsetY	linkOffsetZ	linkNvid	altitude	unknown_54	nDir	gammaR	gammaG	gammaB	gammaA	scaleX	scaleY	scaleZ	imageFile
+1600	mortar-test mortar	0x4	UNIT	0x40	0x17	10	10	20	40	0	0	100	100	999999	+1	5	5	0	0	0	0	0		1	0	0	0	0	1	1	1	vid\258.vid

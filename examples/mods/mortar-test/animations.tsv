@@ -1,0 +1,18 @@
+# Its animations: those of VID 258 - FIGHT throws the shell 342 from 25 px up, DEATH leaves the dead mortar 259.
+nvid	anim	frames	sfx	childForward	childSide	childZ	childNvid	childCount
+1600	STAND	1	0	0	0	0	0	1
+1600	STOP_MOVE	0	0	0	0	0	0	1
+1600	GO	0	0	20	19	0	0	2
+1600	START_MOVE	0	0	0	0	0	0	1
+1600	L_ROTATE	0	0	20	19	0	0	2
+1600	R_ROTATE	0	0	20	19	0	0	2
+1600	OPEN	0	0	0	0	0	0	1
+1600	CLOSE	0	0	0	0	0	0	1
+1600	FIGHT	7	52	0	0	25	342	1
+1600	SALUT	0	0	0	0	0	0	1
+1600	STAND_OPEN	0	0	0	0	0	0	1
+1600	LOAD	0	0	0	0	0	0	1
+1600	UNLOAD	0	0	0	0	0	0	1
+1600	WOUND	0	0	0	0	25	0	1
+1600	BIRTH	0	0	0	0	0	0	1
+1600	DEATH	0	103	0	0	0	259	1

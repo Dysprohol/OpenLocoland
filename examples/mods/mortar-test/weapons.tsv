@@ -1,0 +1,4 @@
+# Its weapon, new (+1): Charybdis's mortar's (26) with a shorter reach and reload - seen at 700 px, fired at
+# 600, every 6 s; unlimited shells; behave 1: it fires by itself.
+index	kind	flags	length	mass	power	detectRange	battleRange	aim	reloadTime	buildTime	lifeTime	ammo	army	behave	iconFrame	priority	unknown_40
++1	4	0x1	48	13	0	700	600	150	6000	5000	999999	999999	0	1	15	1	0
