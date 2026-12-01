@@ -49,6 +49,7 @@
 #           N<name>:<line>[:<w>:<h>] makes a new map (editor test mode: File > New, line = the dialog's ground);
 #           j<x>:<y> / J<x>:<y> only press / only let go the left button there;
 #           K<code> / U<code> only press / only let go a key (K16,l...,U16 drags with Shift held);
+#           r<code>:<n> the key's auto-repeat: n more presses as Windows sends them while it is held (K16,r39:5,U16);
 #           C<code> the character with that code (WM_CHAR: C77 = 'M', a developer key);
 #           A<seconds> Alt+Tab away from the game (real keys), a screenshot of its window
 #           (<Shot>_<n>_away.png), and Alt+Tab back after that many seconds;
@@ -548,6 +549,10 @@ if ($Steps) {
       $down = $Matches[1] -eq 'K'
       [void][W]::PostMessage($game, $(if ($down) { 0x0100 } else { 0x0101 }), [IntPtr][int]$Matches[2], [IntPtr]$(if ($down) { 1 } else { 0xC0000001 }))
       "Key $($Matches[2]) " + $(if ($down) { "down" } else { "up" })
+    } elseif ($vk -cmatch '^r(\d+):(\d+)$') {
+      # the auto-repeat of a held key: WM_KEYDOWN with bit 30 (the key was down before) set
+      for ($i = 0; $i -lt [int]$Matches[2]; $i++) { [void][W]::PostMessage($game, 0x0100, [IntPtr][int]$Matches[1], [IntPtr]0x40000001); Start-Sleep -Milliseconds 40 }
+      "Key $($Matches[1]) repeated $($Matches[2]) times"
     } elseif ($vk -cmatch '^Z(\d+):(\d+)$') {
       # editor test mode: File > Map size without the dialogs
       $r = [W]::Command($game, 40044, "$($Matches[1]) $($Matches[2])")
