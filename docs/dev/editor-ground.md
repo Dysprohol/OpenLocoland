@@ -1290,15 +1290,19 @@ first: TURN and LAYING below), and since 2026-11-29 the meadow after them (below
 campaign pictures draw some of it into the picture alone, the GRID flat there, and the picture's height texture carries
 it (the depth the sprites are drawn against) - l13's lava spikes stand up to 140 levels over flat cells (the test step
 `Y`). Lit from the GRID, such a spike painted over came out flat, a cut-out of the new texture (the issue's own
-screenshots were of these). Since 2026-12-01 a pixel whose height texture stands more than 2 levels off the GRID's ground
-it shows is lit from the height texture instead (`picture_relief_light`: the same light as the GRID's - from the upper
-left, half of it ambient - of the slope its neighbours 2 px away give, up the screen taken along the ground, held to 3
-levels a pixel at a surface's outline); everywhere else the GRID's light as before. The game itself keeps no light of
-the ground apart from the colours (the authors painted it in); the height texture is the one relief it holds. Checked in
-the rig: Dark rock painted over two of l13's spikes - before flat and black, now lit on their left and shaded on their
-right; undo gives the picture back; on a new meadow sand painted over flat ground and a raised hill gives the same pixels
-as the build before outside the hill (the hill itself, raised by a held press, came out a level apart between the two
-runs). The pipette's reading of a picture painted in another session matches a texture's sample within a step, so on a slope it may not name the texture there. New rows go at the end of the table: the Water tool's
+screenshots were of these). Since 2026-12-01 a pixel whose height texture stands more than 2 levels off the GRID's ground it
+shows takes the light the picture drew there instead (`picture_shading`): its brightness in the picture as loaded
+against the mean of the same surface around it (the pixels within 6 px whose height is within 20 levels of its own -
+the spike, not the lava beside it), held to 0.4-1.8, so the spike keeps its lit side, its shaded side and its drawn
+detail in the new texture's colour; everywhere else the GRID's light as before. The height texture alone cannot give
+that light: it holds such relief as a depth per row (a spike is about one level across its width, as a sprite's
+depth), so its slope tells no lit side from a shaded one - a first try lit from it (05f051e) gave every spike one flat
+light, and so had the build before, which read the GRID 140 px below the pixel (where its ground point would be at the
+picture's height) and got the shore's slope there. The game keeps no light of the ground apart from the colours (the
+authors painted it in). Checked in the rig: Sand painted over two of l13's spikes - before (and with 05f051e) a flat
+olive cut-out, now a sand spike with its drawn form; undo gives the picture back; on a new meadow sand painted over flat
+ground and a raised hill gives the same pixels as the build before outside the hill (the hill itself, raised by a held
+press, came out a level apart between the two runs). The pipette's reading of a picture painted in another session matches a texture's sample within a step, so on a slope it may not name the texture there. New rows go at the end of the table: the Water tool's
 beds name rows 10-12 by their place. The 13 added were picked from all 20 grounds - every 128 px
 window scored for how even it is, the candidates looked at mirrored as the brush lays them, against
 the 12 and each other: plain surfaces only (no object, shadow, rail, road edge or lit hilltop in the
