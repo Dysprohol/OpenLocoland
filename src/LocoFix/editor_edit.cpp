@@ -4300,6 +4300,16 @@ void place(POINT p) {
 // links - a factory or repair point pasted gets no push line, a post no line of its own (the track's
 // objects snap when they are dragged onto it). Not copied: rails (the Track tool lays them) and train
 // cars (they stand on their rails).
+//
+// The copy goes onto the Windows clipboard as well (GitHub issue #21, idea 3), so Ctrl+V pastes it in
+// another game's editor running beside this one: in a format of its own (`clip_bytes`, "OpenLocoland
+// editor objects": a header with its version and every object as Clip holds it - its VID and class, its
+// place from the first object, its height above the ground, turn, army, a post's red, a region's size and
+// kind, a unit's behave, a factory's list, a frozen frame, the host of a gun or piece) and as text, a line
+// an object, for a look at what was copied. Ctrl+V takes the clipboard's objects when it has them, else
+// this game's last copy (something else copied since, in another program). A clipboard of another version
+// of the format or not whole is refused with a message, and a VID this game does not have, or has as
+// another class (a changed objects.res), is left out and named.
 struct Clip {
     int nvid;
     float dx, dy, lift;   // from the first object; its height above the ground
@@ -4340,9 +4350,190 @@ bool clip_of(const std::vector<uint8_t*>& objects, std::vector<Clip>& clip) {
     return !clip.empty();
 }
 
+// The clipboard's format: "OLOB", its version, the copying game's process, the count, then per object
+// the fields below (little-endian, ints and floats of 4 bytes) and its factory list.
+constexpr uint32_t CLIP_MAGIC = 0x424f4c4f, CLIP_VERSION = 1;
+constexpr uint32_t CLIP_MAX_OBJECTS = 4096, CLIP_MAX_ITEMS = 256;
+UINT clip_format() {
+    static const UINT format = RegisterClipboardFormatA("OpenLocoland editor objects");
+    return format;
+}
+
+HWND game_window() { return world() ? at<HWND>(world(), 0x214) : nullptr; }   // World.hwnd
+
+struct ClipWriter {
+    std::string bytes;
+    template <typename T> void put(T v) { bytes.append(reinterpret_cast<const char*>(&v), sizeof v); }
+};
+struct ClipReader {
+    const std::string& bytes;
+    size_t pos = 0;
+    bool ok = true;
+    template <typename T> T get() {
+        T v{};
+        if (pos + sizeof v > bytes.size()) ok = false;
+        else std::memcpy(&v, bytes.data() + pos, sizeof v);
+        pos += sizeof v;
+        return v;
+    }
+};
+
+std::string clip_bytes(const std::vector<Clip>& clip) {
+    ClipWriter w;
+    w.put(CLIP_MAGIC);
+    w.put(CLIP_VERSION);
+    w.put(static_cast<uint32_t>(GetCurrentProcessId()));
+    w.put(static_cast<uint32_t>(clip.size()));
+    for (const Clip& c : clip) {
+        const State& st = c.state;
+        uint8_t* v = vid_by_number(c.nvid);
+        w.put(static_cast<int32_t>(c.nvid));
+        w.put(static_cast<int32_t>(v ? at<int>(v, V_CLASS) : -1));
+        w.put(c.dx);
+        w.put(c.dy);
+        w.put(c.lift);
+        w.put(static_cast<int32_t>(c.host));
+        w.put(st.z);
+        w.put(static_cast<int32_t>(st.direction));
+        w.put(static_cast<int32_t>(st.army));
+        w.put(static_cast<uint8_t>(st.red));
+        w.put(static_cast<uint8_t>(st.region));
+        w.put(static_cast<uint8_t>(st.unit));
+        w.put(static_cast<uint8_t>(st.factory));
+        w.put(st.region_w);
+        w.put(st.region_h);
+        w.put(st.region_flags);
+        w.put(st.fog_colour);
+        w.put(static_cast<int32_t>(st.fog_low));
+        w.put(static_cast<int32_t>(st.fog_high));
+        w.put(static_cast<int32_t>(st.splash));
+        w.put(static_cast<int32_t>(st.behave));
+        w.put(static_cast<int32_t>(st.frozen));
+        w.put(static_cast<uint32_t>(st.items.size()));
+        for (short n : st.items) w.put(static_cast<int16_t>(n));
+    }
+    return w.bytes;
+}
+
+// The text form: what was copied, a line an object.
+std::wstring clip_text(const std::vector<Clip>& clip) {
+    std::wstring text = L"OpenLocoland editor objects\r\n";
+    for (const Clip& c : clip) {
+        wchar_t line[160];
+        std::swprintf(line, 160, L"VID %d at %+.0f,%+.0f, %.0f above the ground, direction %d, army %d%ls%ls\r\n", c.nvid, c.dx, c.dy, c.lift,
+                      c.state.direction, c.state.army, c.host >= 0 ? L", in its host" : L"", c.state.frozen >= 0 ? L", frozen" : L"");
+        text += line;
+    }
+    return text;
+}
+
+// Puts the copy onto the clipboard; false when Windows would not take it.
+bool clip_to_clipboard(const std::vector<Clip>& clip) {
+    const std::string bytes = clip_bytes(clip);
+    const std::wstring text = clip_text(clip);
+    if (!clip_format() || !OpenClipboard(game_window())) return false;
+    EmptyClipboard();
+    bool ok = false;
+    if (HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, bytes.size())) {
+        std::memcpy(GlobalLock(memory), bytes.data(), bytes.size());
+        GlobalUnlock(memory);
+        ok = SetClipboardData(clip_format(), memory) != nullptr;
+        if (!ok) GlobalFree(memory);
+    }
+    if (HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, (text.size() + 1) * sizeof(wchar_t))) {
+        std::memcpy(GlobalLock(memory), text.c_str(), (text.size() + 1) * sizeof(wchar_t));
+        GlobalUnlock(memory);
+        if (!SetClipboardData(CF_UNICODETEXT, memory)) GlobalFree(memory);
+    }
+    CloseClipboard();
+    return ok;
+}
+
+// The clipboard's objects: 1 read into `clip` (`other`: copied in another game), 0 none there, -1 there
+// but refused (the message said why).
+int clip_from_clipboard(std::vector<Clip>& clip, bool& other) {
+    if (!clip_format() || !IsClipboardFormatAvailable(clip_format()) || !OpenClipboard(game_window())) return 0;
+    std::string bytes;
+    if (HANDLE memory = GetClipboardData(clip_format())) {
+        if (const void* data = GlobalLock(memory)) {
+            bytes.assign(static_cast<const char*>(data), GlobalSize(memory));
+            GlobalUnlock(memory);
+        }
+    }
+    CloseClipboard();
+    ClipReader r{bytes};
+    const uint32_t magic = r.get<uint32_t>(), version = r.get<uint32_t>(), process = r.get<uint32_t>(), count = r.get<uint32_t>();
+    if (!r.ok || magic != CLIP_MAGIC || version != CLIP_VERSION) {
+        patch::log("edit: the clipboard's objects refused - format %08X version %u, this editor reads version %u", magic, version,
+                   CLIP_VERSION);
+        MESSAGE("MsgClipVersion", "the clipboard holds objects of another version of the editor (%u, this one reads %u) - nothing pasted",
+                version, CLIP_VERSION);
+        return -1;
+    }
+    other = process != GetCurrentProcessId();
+    std::vector<Clip> read;
+    std::string left_out;
+    for (uint32_t i = 0; i < count && i < CLIP_MAX_OBJECTS && r.ok; ++i) {
+        Clip c{};
+        State& st = c.state;
+        c.nvid = r.get<int32_t>();
+        const int vid_class = r.get<int32_t>();
+        c.dx = r.get<float>();
+        c.dy = r.get<float>();
+        c.lift = r.get<float>();
+        c.host = r.get<int32_t>();
+        st.z = r.get<float>();
+        st.direction = r.get<int32_t>();
+        st.army = r.get<int32_t>() & 3;
+        st.red = r.get<uint8_t>() != 0;
+        st.region = r.get<uint8_t>() != 0;
+        st.unit = r.get<uint8_t>() != 0;
+        st.factory = r.get<uint8_t>() != 0;
+        st.region_w = r.get<float>();
+        st.region_h = r.get<float>();
+        st.region_flags = r.get<uint32_t>();
+        st.fog_colour = r.get<uint32_t>();
+        st.fog_low = r.get<int32_t>();
+        st.fog_high = r.get<int32_t>();
+        st.splash = r.get<int32_t>();
+        st.behave = r.get<int32_t>();
+        st.frozen = r.get<int32_t>();
+        const uint32_t items = r.get<uint32_t>();
+        if (items > CLIP_MAX_ITEMS) r.ok = false;
+        for (uint32_t k = 0; k < items && r.ok; ++k) st.items.push_back(r.get<int16_t>());
+        if (!r.ok) break;
+        st.present = true;
+        uint8_t* v = vid_by_number(c.nvid);
+        if (!v || at<int>(v, V_CLASS) != vid_class || !std::isfinite(c.dx) || !std::isfinite(c.dy) || !std::isfinite(c.lift) ||
+            !std::isfinite(st.z)) {   // not this game's VID
+            left_out += (left_out.empty() ? "" : ", ") + std::to_string(c.nvid);
+            c.nvid = -1;   // kept for the hosts' indices, not made
+        }
+        read.push_back(c);
+    }
+    if (!r.ok || read.size() != count || count == 0) {
+        patch::log("edit: the clipboard's objects refused - %u objects announced, %u whole", count, static_cast<unsigned>(read.size()));
+        MESSAGE("MsgClipBroken", "the clipboard's objects are not whole - nothing pasted");
+        return -1;
+    }
+    for (Clip& c : read)
+        if (c.host < -1 || c.host >= static_cast<int>(read.size())) c.host = -1;
+    for (Clip& c : read)   // a gun or a piece goes with its host
+        if (c.host >= 0 && read[c.host].nvid < 0) c.nvid = -1;
+    if (!left_out.empty()) {
+        patch::log("edit: the clipboard's VIDs %s are not this game's - left out", left_out.c_str());
+        MESSAGE("MsgClipVids", "VID %s of the clipboard is not in this game - left out", left_out.c_str());
+    }
+    clip = read;
+    return 1;
+}
+
 void copy_selection() {
     if (!clip_of(g_selection, g_clip)) return;
-    MESSAGE("MsgCopied", "copied VID %d%s - Ctrl+V puts it where the cursor is", g_clip[0].nvid,
+    const bool shared = clip_to_clipboard(g_clip);
+    patch::log("edit: copy - %u objects%s", static_cast<unsigned>(g_clip.size()),
+               shared ? ", on the clipboard too" : ", the clipboard would not take them");
+    MESSAGE("MsgCopied", "copied VID %d%s - Ctrl+V puts it where the cursor is, in another editor too", g_clip[0].nvid,
             g_clip.size() > 1 ? ui_printf(ui_format("MsgAndMore", " and %u more"), static_cast<unsigned>(g_clip.size() - 1)).c_str() : "");
 }
 
@@ -4351,7 +4542,7 @@ void paste_at(const std::vector<Clip>& clip, float x, float y, const UiText& wha
     std::vector<uint8_t*> made, made_of(clip.size(), nullptr);   // made_of: by the clip's index
     for (size_t ci = 0; ci < clip.size(); ++ci) {
         const Clip& c = clip[ci];
-        uint8_t* v = vid_by_number(c.nvid);
+        uint8_t* v = c.nvid >= 0 ? vid_by_number(c.nvid) : nullptr;
         if (!v) continue;
         const float px = x + c.dx, py = y + c.dy;
         const float pz = c.state.region ? c.state.z : ground_z(v, px, py) + (vid_liftable(v) ? c.lift : 0.0f);
@@ -4366,7 +4557,7 @@ void paste_at(const std::vector<Clip>& clip, float x, float y, const UiText& wha
         made_of[ci] = o;
     }
     for (size_t ci = 0; ci < clip.size(); ++ci)
-        if (clip[ci].host >= 0) own_part(made_of[ci], made_of[clip[ci].host]);
+        if (clip[ci].host >= 0 && made_of[ci] && made_of[clip[ci].host]) own_part(made_of[ci], made_of[clip[ci].host]);
     if (made.empty()) {
         MESSAGE("MsgNotCreated", "VID %d could not be created", clip[0].nvid);
         return;
@@ -4385,14 +4576,24 @@ void paste_at(const std::vector<Clip>& clip, float x, float y, const UiText& wha
 }
 
 void paste() {
-    if (g_clip.empty()) {
+    std::vector<Clip> clip;
+    bool other = false;
+    const int shared = clip_from_clipboard(clip, other);
+    if (shared < 0) return;
+    if (shared == 0) clip = g_clip;   // nothing of ours on the clipboard: this game's last copy
+    if (clip.empty()) {
         MESSAGE("MsgPasteNothing", "nothing copied yet (Ctrl+C copies the selected object)");
         return;
     }
+    if (shared && other) patch::log("edit: paste - %u objects from the clipboard, copied in another game", static_cast<unsigned>(clip.size()));
+    // the first object made stands where the cursor is (the copy's first may have been left out)
+    size_t first = 0;
+    while (first < clip.size() && clip[first].nvid < 0) ++first;
+    if (first == clip.size()) return;   // every VID left out (said)
     float x, y, z;
-    map_point(g_mouse, vid_by_number(g_clip[0].nvid), x, y, z);
+    map_point(g_mouse, vid_by_number(clip[first].nvid), x, y, z);
     grid_snap(x, y);
-    paste_at(g_clip, x, y, {"OpPaste", "paste"});
+    paste_at(clip, x - clip[first].dx, y - clip[first].dy, {"OpPaste", "paste"});
 }
 
 void duplicate() {
