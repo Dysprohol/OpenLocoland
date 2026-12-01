@@ -1,14 +1,14 @@
 KLÁVESY
 
-NÁSTROJE LIŠTY          1-9, 0
-OTOÈIT (STRANA 15)      R / E, CTRL+KOLEÈKO
-DALSÍ ARMÁDA            A
-NÁVÌSTIDLO ÈERV./ZELENÉ T
-ÚSEK U NÁVÌSTIDLA       L / SHIFT+L
-VÝŠKA OBJEKTU           PGUP / PGDN
-ZPÌT NA ZEM             HOME
-DEKORACE / ROZESTUP     [ ] / < >
-ŠTÌRKOVÉ LOŽE TRATI     B
-ULOŽIT MAPU             CTRL+S
-SPUSTIT / ZASTAVIT      CTRL+R
-NÁPOVÌDA                F1
+NÁSTROJE LIŠTY          1-9, 0
+OTOÈIT (STRANA 15)      R / E, CTRL+KOLEÈKO
+DALŠÍ ARMÁDA            A
+NÁVÌSTIDLO ÈERV./ZELENÉ T
+ÚSEK U NÁVÌSTIDLA       L / SHIFT+L
+VÝŠKA OBJEKTU           PGUP / PGDN
+ZPÌT NA ZEM             HOME
+DEKORACE / ROZESTUP     [ ] / < >
+ŠTÌRKOVÉ LOŽE ZAP./VYP. B
+ULOŽIT MAPU             CTRL+S
+TEST / ZASTAVIT         CTRL+R
+NÁPOVÌDA                F1
