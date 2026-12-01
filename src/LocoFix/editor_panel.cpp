@@ -49,6 +49,7 @@
 // Back to the map ("the frame's sockets" below; DEVELOPERS.md "The frame's sockets").
 #include "patch.h"
 #include "editor_text.h"
+#include "mods.h"
 
 #include <algorithm>
 #include <cmath>
@@ -494,8 +495,21 @@ void load_palette() {
             g_all_groups.push_back(o.group);
         g_palette.push_back(o);
     }
-    patch::log("panel: palette of %u objects in %u groups", static_cast<unsigned>(g_palette.size()),
-               static_cast<unsigned>(g_all_groups.size()));
+    // the object types of the mods in use (mods.cpp): their palette.tsv's group, else MODS, after the game's groups
+    unsigned modded = 0;
+    for (const ModPaletteObject& m : mods_palette()) {
+        PaletteObject o;
+        o.group = m.group;
+        o.nvid = m.nvid;
+        o.army = m.army;
+        o.english = m.english;
+        o.frame = -1;   // no icon in VID 944: the palette draws the object's own first picture
+        if (std::find(g_all_groups.begin(), g_all_groups.end(), o.group) == g_all_groups.end()) g_all_groups.push_back(o.group);
+        g_palette.push_back(o);
+        ++modded;
+    }
+    patch::log("panel: palette of %u objects in %u groups (%u of mods)", static_cast<unsigned>(g_palette.size()),
+               static_cast<unsigned>(g_all_groups.size()), modded);
 }
 
 extern "C" void reset_palette_cache() {
@@ -1252,6 +1266,7 @@ void draw_palette(POINT m) {
         if (k >= static_cast<int>(objects.size())) break;
         const Place c = cell_place(i);
         if (objects[k]->frame >= 0) edit_draw_picture(VID_PALETTE_ICONS, objects[k]->frame, c.x, c.y, STEP + 2);
+        else if (objects[k]->nvid >= MOD_FIRST_NVID) edit_draw_picture(objects[k]->nvid, 0, c.x, c.y, STEP + 2);   // a mod's
         if (objects[k] == hover) edit_draw_picture(VID_FRAME, 0, c.x, c.y, STEP + 3);
     }
     // under the icons, broken at spaces into lines of NAME_RIGHT: the name of the one under the mouse (and its
