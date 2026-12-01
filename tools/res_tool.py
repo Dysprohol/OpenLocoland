@@ -3,6 +3,7 @@ r"""objects.res as editable tables: unpack to TSV files, pack back, apply partia
     python tools\res_tool.py unpack <objects.res> <folder>
     python tools\res_tool.py pack <folder> <objects.res>
     python tools\res_tool.py apply <objects.res> <override folder> <output objects.res>
+    python tools\res_tool.py mods <objects.res> <mods folder> <output objects.res>
 
 unpack writes one TSV per table (UTF-8, tab-separated, a header row of column names):
 
@@ -25,6 +26,7 @@ cell keeps the value. A row with an nvid not in objects.res adds a new object ty
 columns it leaves out are 0 / empty); a row with the next free index adds a weapon or a
 sound. build.py applies game/objects.override/ this way (see DEVELOPERS.md "Data formats").
 """
+import copy
 import decimal
 import math
 import os
@@ -459,8 +461,370 @@ def apply(res_path, folder, output):
     return changed
 
 
+# -------------------------------------------------------------------- mods ---
+#
+# The player's mods (docs/dev/mods.md): each folder of <game>\mods with a mod.ini holds TSV files
+# like the overrides above, applied on top of the game's objects.res in the order of the folders'
+# names. LocoFix (src/LocoFix/mods_merge.h) does the same when the game starts; this is the same
+# rule in Python, for a modder's check without the game and for tools/test_mods.py, which compares
+# the two. Differences from `apply`: a new object type takes a number of MOD_FIRST..MOD_LAST; a new
+# weapon or sound is written +1, +2 ... (the mod's first, second ... new one, wherever it lands),
+# and weaponIndex / sfx may name it so; imageFile and the sounds' files name a file of the mod's
+# own folder when it has one there (vid\my.vid -> mods\<folder>\vid\my.vid); a value another mod
+# set differently, or an object type another mod added, is a conflict: the later mod is not
+# applied at all, nor is a mod with an error, and the report says why.
+
+MOD_FIRST, MOD_LAST = 1600, 1999
+MOD_TABLES = ["objects", "animations", "weapons", "sounds", "constants"]   # the order a mod's files are applied in
+KINDS = {"objects": dict([("name", "t")] + OBJ_HEAD + OBJ_TAIL + [("imageFile", "t")]),
+         "animations": dict(OBJ_ANIM),
+         "weapons": dict(WEAPON),
+         "constants": {"value": "i"},
+         "sounds": dict([("param", "p")] + [(f"file{i + 1}", "t") for i in range(SOUND_FILES)])}
+MOD_KEYS = {"objects": ["nvid"], "animations": ["nvid", "anim"], "weapons": ["index"], "sounds": ["index"],
+            "constants": ["index"]}
+SPACE = " \t\r\n\v\f"
+
+
+class ModConflict(Exception):
+    def __init__(self, other, what):
+        super().__init__(what)
+        self.other, self.what = other, what
+
+
+def read_mod_ini(path):
+    """The [mod] section of a mod.ini (UTF-8): {key: value}, keys in lower case."""
+    out, section = {}, ""
+    with open(path, encoding="utf-8-sig", errors="replace") as f:
+        for line in f:
+            line = line.strip(SPACE)
+            if not line or line[0] in ";#":
+                continue
+            if line.startswith("["):
+                section = line.strip("[ ]").lower()
+            elif "=" in line and section == "mod":
+                k, v = line.split("=", 1)
+                out[k.strip(SPACE).lower()] = v.strip(SPACE)
+    return out
+
+
+def mod_folders(mods_dir):
+    """The mods of a mods folder: its subfolders with a mod.ini (not those starting with . or _),
+    in the order of their names, case ignored."""
+    if not os.path.isdir(mods_dir):
+        return []
+    names = [n for n in os.listdir(mods_dir) if n[:1] not in (".", "_") and
+             os.path.isfile(os.path.join(mods_dir, n, "mod.ini"))]
+    return sorted(names, key=lambda n: (n.lower(), n))
+
+
+def good_folder_name(name):
+    return bool(name) and all(c.isascii() and (c.isalnum() or c in "-_") for c in name)
+
+
+def mod_int(text):
+    """parse_int as mods_merge.h has it (no _ in numbers); None when it is not one."""
+    t = text.strip(SPACE).lower()
+    neg = t.startswith("-")
+    if neg:
+        t = t[1:]
+    if t.startswith("+"):
+        t = t[1:]
+    base = 10
+    if len(t) > 2 and t.startswith("0x"):
+        base, t = 16, t[2:]
+    digits = "0123456789abcdef"[:base]
+    if not t or any(c not in digits for c in t):
+        return None
+    v = min(int(t, base), 0x1ffffffff)
+    return -v if neg else v
+
+
+def mod_cell(kind, text):
+    """The bytes of a cell as mods_merge.h's cell_bytes; ValueError with its words."""
+    if kind == "t":
+        try:
+            return text.encode(ENCODING)
+        except UnicodeEncodeError:
+            raise ValueError("a letter the game's code page (1251) does not have") from None
+    if kind == "p":
+        v = mod_int(text)
+        if v is None:
+            raise ValueError("not a number")
+        if not 0 <= v <= 255:
+            raise ValueError("is a byte, 0-255")
+        return bytes([v])
+    if kind[0] == "b":
+        n, h = int(kind[1:]), text.replace(" ", "")
+        if not h:
+            return bytes(n)
+        if len(h) % 2 or any(mod_int("0x" + h[i:i + 2]) is None for i in range(0, len(h), 2)):
+            raise ValueError("not hex bytes")
+        raw = bytes.fromhex(h)
+        if len(raw) != n:
+            raise ValueError(f"needs {n} bytes in hex")
+        return raw
+    if kind == "f":
+        t = text.strip(SPACE)
+        if t.lower().startswith("0x"):
+            v = mod_int(t)
+            if v is None or not -0x80000000 <= v <= 0xffffffff:
+                raise ValueError("not a number")
+            return struct.pack("<I", v & 0xffffffff)
+        try:
+            if not t or "_" in t:
+                raise ValueError
+            d = float(t)
+        except ValueError:
+            raise ValueError("not a number") from None
+        if math.isfinite(d) and abs(d) > 3.4028235677973366e38:
+            raise ValueError("too big for a float")
+        return struct.pack("<f", d)
+    if kind == "c":
+        names = {v: k for k, v in CLASSES.items()}
+        v = names[text.upper()] if text.upper() in names else mod_int(text)
+        if v is None:
+            raise ValueError("not a class (UNIT, OBJECT ...) nor a number")
+    else:
+        v = mod_int(text)
+        if v is None:
+            raise ValueError("not a number")
+    if not -0x80000000 <= v <= 0xffffffff:
+        raise ValueError("does not fit in 32 bits")
+    return struct.pack("<I", v & 0xffffffff)
+
+
+def mod_anim(text):
+    t = text.strip(SPACE).upper()
+    if t.startswith("ANI_"):
+        t = t[4:]
+    if t in ANIMATIONS:
+        return ANIMATIONS.index(t)
+    v = mod_int(t)
+    return v if v is not None and "X" not in t and 0 <= v <= 16 else None
+
+
+def plus_number(text):
+    """N of a cell "+N", else None."""
+    t = text.strip(SPACE)
+    return int(t[1:]) if len(t) > 1 and t[0] == "+" and t[1:].isascii() and t[1:].isdigit() else None
+
+
+class ModState:
+    """The tables in bytes, as mods_merge.h keeps them, and who set what."""
+
+    def __init__(self, data):
+        read_tables(data)   # the same checks as unpack
+        chunks = {c[0]: c[3] for c in read_chunks(data)}
+        self.objects = []   # [nvid, name, fixed bytearray, image]
+        for rec in chunks[b"OBJ "]:
+            nvid = struct.unpack_from("<i", rec, 0)[0]
+            name, o = cstring(rec, 4)
+            fixed = bytearray(rec[o:o + 0x26c])
+            image, _ = cstring(rec, o + 0x26c)
+            self.objects.append([nvid, name, fixed, image])
+        self.constants = bytearray(chunks[b"CNST"][0])
+        self.weapons = [bytearray(r) for r in chunks[b"WEAP"]]
+        self.sounds = []
+        for rec in chunks[b"SFX "]:
+            files, o = [], 1
+            for _ in range(SOUND_FILES):
+                s, o = cstring(rec, o)
+                files.append(s)
+            self.sounds.append([rec[0], files])
+        self.owners = {}   # "table|key|column" -> (mod, bytes)
+        self.added = {}    # nvid -> the mod that added it
+
+    def data(self):
+        obj = [struct.pack("<i", n) + name + b"\0" + bytes(fixed) + image + b"\0" for n, name, fixed, image in self.objects]
+        sfx = [bytes([p]) + b"".join(f + b"\0" for f in files) for p, files in self.sounds]
+        return write_chunks([(b"OBJ ", 0x80000000, 0, obj), (b"CNST", 0x80000000, 0, [bytes(self.constants)]),
+                             (b"WEAP", 0x80000000, 0, [bytes(w) for w in self.weapons]), (b"SFX ", 0x80000000, 0, sfx)])
+
+
+OBJ_OFFSETS = {}
+_at = 0
+for _c, _k in OBJ_HEAD:
+    OBJ_OFFSETS[_c] = _at
+    _at += int(_k[1:]) if _k[0] == "b" else 4
+for _i, (_c, _k) in enumerate(OBJ_TAIL):
+    OBJ_OFFSETS[_c] = 0x250 + 4 * _i
+ANIM_FIELDS = {c: i for i, (c, _) in enumerate(OBJ_ANIM)}
+WEAPON_OFFSETS = {c: 4 * i for i, (c, _) in enumerate(WEAPON)}
+
+
+def apply_mod(st, folder, name, new_objects):
+    """One mod applied to the ModState `st` (in place), as mods_merge.h's apply_mod. Returns (new
+    objects, new weapons, new sounds, values); raises DataError or ModConflict."""
+    base_w, base_s = len(st.weapons), len(st.sounds)
+    new = {"weapons": 0, "sounds": 0}
+    plus_used = {"weapons": 0, "sounds": 0}
+    counts_objects, values = 0, 0
+    present = {n.lower(): n for n in os.listdir(folder)}
+    for table in MOD_TABLES:
+        fname = table + ".tsv"
+        if fname not in present:
+            continue
+        path = os.path.join(folder, present[fname])
+        try:
+            columns, rows = load_tsv(path)
+        except DataError as e:
+            raise DataError(str(e).replace(path, fname)) from None
+        kinds, keys = KINDS[table], MOD_KEYS[table]
+        for c in columns:
+            if c not in keys and c not in kinds:
+                raise DataError(f"{fname}: no column {c} in {table}")
+        for k in keys:
+            if k not in columns:
+                raise DataError(f"{fname}: the key column {k} is missing")
+        for n, row in rows:
+            at = f"{fname}:{n}"
+            anim = 0
+            if table in ("objects", "animations"):
+                key = mod_int(row["nvid"])
+                if key is None:
+                    raise DataError(f"{at}: nvid {row['nvid']} is not a number")
+                if table == "animations":
+                    anim = mod_anim(row["anim"])
+                    if anim is None:
+                        raise DataError(f"{at}: animation is 0-16 or an ANI_ name")
+                if key in st.added and st.added[key] != name:
+                    raise ModConflict(st.added[key], f"both add object {key}" if table == "objects"
+                                      else f"object {key} is that mod's")
+                found = [o for o in st.objects if o[0] == key]
+                obj = found[-1] if found else None
+                if obj is None:
+                    if table == "animations":
+                        raise DataError(f"{at}: no object {key}")
+                    if not MOD_FIRST <= key <= MOD_LAST:
+                        raise DataError(f"{at}: a new object takes a number from {MOD_FIRST} to {MOD_LAST}, not {key}")
+                    obj = [key, b"", bytearray(0x26c), b""]
+                    st.objects.append(obj)
+                    st.added[key] = name
+                    new_objects.append(key)
+                    counts_objects += 1
+                key_text = f"{key}" + (f"|{ANIMATIONS[anim]}" if table == "animations" else "")
+            elif table in ("weapons", "sounds"):
+                k = row["index"].strip(SPACE)
+                records = st.weapons if table == "weapons" else st.sounds
+                base = base_w if table == "weapons" else base_s
+                p = plus_number(k)
+                if p is not None:
+                    if p != new[table] + 1:
+                        raise DataError(f"{at}: new {table} are +1, +2 ... in order, not {k}")
+                    key = len(records)
+                    records.append(bytearray(0x44) if table == "weapons" else [0, [b""] * SOUND_FILES])
+                    new[table] += 1
+                else:
+                    key = mod_int(k)
+                    if key is None or not 0 <= key < len(records) or key >= base:
+                        raise DataError(f"{at}: no {table[:-1]} {k} in the game (a new one is +1, +2 ...)")
+                key_text = str(key)
+            else:
+                count = len(st.constants) // 4
+                key = mod_int(row["index"])
+                if key is None or not 0 <= key < count:
+                    raise DataError(f"{at}: no constant {row['index'].strip(SPACE)} (0-{count - 1})")
+                key_text = str(key)
+            for c in columns:
+                if c in keys or row[c] == "":
+                    continue
+                text = row[c]
+                if (table, c) in (("objects", "weaponIndex"), ("animations", "sfx")):
+                    p = plus_number(text)
+                    if p is not None:
+                        if p < 1:
+                            raise DataError(f"{at}: {c} '{row[c]}': +N counts from +1")
+                        what = "weapons" if c == "weaponIndex" else "sounds"
+                        plus_used[what] = max(plus_used[what], p)
+                        text = str((base_w if what == "weapons" else base_s) + p - 1)
+                if kinds[c] == "t" and c != "name" and text:
+                    rel = text.replace("/", "\\")
+                    if os.path.isfile(os.path.join(folder, rel)):
+                        text = "mods\\" + os.path.basename(folder) + "\\" + rel
+                try:
+                    raw = mod_cell(kinds[c], text)
+                except ValueError as e:
+                    raise DataError(f"{at}: {c} '{row[c]}': {e}") from None
+                okey = f"{table}|{key_text}|{c}"
+                owner = st.owners.get(okey)
+                if owner and owner[0] != name:
+                    if owner[1] != raw:
+                        raise ModConflict(owner[0], f"{table} {key_text.replace('|', ' ')} {c}")
+                else:
+                    st.owners[okey] = (name, raw)
+                if table == "objects":
+                    if c == "name":
+                        obj[1] = raw
+                    elif c == "imageFile":
+                        obj[3] = raw
+                    else:
+                        o = OBJ_OFFSETS[c]
+                        obj[2][o:o + len(raw)] = raw
+                elif table == "animations":
+                    o = 0x74 + (ANIM_FIELDS[c] * 17 + anim) * 4
+                    obj[2][o:o + 4] = raw
+                elif table == "weapons":
+                    o = WEAPON_OFFSETS[c]
+                    st.weapons[key][o:o + 4] = raw
+                elif table == "sounds":
+                    if c == "param":
+                        st.sounds[key][0] = raw[0]
+                    else:
+                        files = list(st.sounds[key][1])
+                        files[int(c[4:]) - 1] = raw
+                        st.sounds[key][1] = files
+                else:
+                    st.constants[key * 4:key * 4 + 4] = raw
+                values += 1
+    for what in ("weapons", "sounds"):
+        if plus_used[what] > new[what]:
+            raise DataError(f"+{plus_used[what]} names a new {what[:-1]} the mod does not add "
+                            f"({what}.tsv adds {new[what]})")
+    return counts_objects, new["weapons"], new["sounds"], values
+
+
+def apply_mods(data, mods_dir):
+    """(objects.res bytes with the mods, report lines "<folder>: ...", [(folder, object types it
+    added)] of the mods applied) - the bytes are None when no mod was applied."""
+    st = ModState(data)
+    report, applied = [], []
+    for folder in mod_folders(mods_dir):
+        path = os.path.join(mods_dir, folder)
+        enabled = read_mod_ini(os.path.join(path, "mod.ini")).get("enabled")
+        if not good_folder_name(folder):
+            report.append(f"{folder}: not loaded - the folder's name may have only letters a-z, digits, - and _")
+            continue
+        if enabled is not None and enabled.strip(SPACE) == "0":
+            report.append(f"{folder}: off (enabled=0 in its mod.ini)")
+            continue
+        trial = copy.deepcopy(st)
+        added = []
+        try:
+            o, w, s, v = apply_mod(trial, path, folder, added)
+        except ModConflict as e:
+            report.append(f"{folder}: not loaded - conflict with {e.other}: {e.what}")
+            continue
+        except DataError as e:
+            report.append(f"{folder}: not loaded - {e}")
+            continue
+        st = trial
+        applied.append((folder, added))
+        report.append(f"{folder}: on - {o} new objects, {w} new weapons, {s} new sounds, {v} values")
+    return (st.data() if applied else None), report, applied
+
+
+def mods(res_path, mods_dir, output):
+    """Writes `output`: `res_path` with the mods of `mods_dir` (nothing when none applies);
+    returns the report."""
+    data, report, _ = apply_mods(open(res_path, "rb").read(), mods_dir)
+    if data is not None:
+        open(output, "wb").write(data)
+    return report
+
+
 def main(argv):
-    commands = {"unpack": (unpack, 2), "pack": (pack, 2), "apply": (apply, 3)}
+    commands = {"unpack": (unpack, 2), "pack": (pack, 2), "apply": (apply, 3), "mods": (mods, 3)}
     if len(argv) < 1 or argv[0] not in commands or len(argv) - 1 != commands[argv[0]][1]:
         sys.exit(__doc__.split("\n\n")[1])
     fn = commands[argv[0]][0]
@@ -472,6 +836,8 @@ def main(argv):
         print(", ".join(f"{t}.tsv {len(r)} rows" for t, r in result.items()))
     elif argv[0] == "apply":
         print(f"{result} values changed")
+    elif argv[0] == "mods":
+        print("\n".join(result) if result else "no mods (no folder with a mod.ini)")
 
 
 if __name__ == "__main__":
