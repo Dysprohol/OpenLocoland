@@ -171,7 +171,9 @@ the editor is then the menu loading after a map was played (the menu loaded firs
 yet the menu asks for one first, as at any start, and the briefing is not opened. Run the level (Ctrl+R) stays the
 quick test without the briefing (checked in the rig with a player in the Players key: a new map, Play the map ->
 the menu on its briefing, PLAYTEST and its text, START -> the map played -> Esc, BACK TO THE EDITOR -> the editor
-on the map; with no player the menu asked for one first). In editor mode already, `StartEditorMode` just loads the map. Without LocoFix the extern
+on the map; with no player the menu asked for one first; and through the end of a mission: a map of our locomotive
+under an enemy fort - the briefing, the play, the loss page, Enter, the menu loaded and the editor back on the map - and
+of our fort over an enemy locomotive - the win page and the editor back the same way). In editor mode already, `StartEditorMode` just loads the map. Without LocoFix the extern
 is unknown ("Unknown extern" in the log) and the entry does nothing. Checked through the menu
 (player screen, the arrow to the custom page, a click on "EDYTOR MAP" -> the template map held
 in the editor; File > Back to the menu -> the main menu) and from a script (a mission calling
