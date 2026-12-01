@@ -108,7 +108,16 @@ and the tester's "how do I change an object's height" had no answer either. Now:
   map's first rows of ground had no texel of their own) or near the bottom edge raised - takes the
   picture's rows mirrored at its edge, as a hidden point takes the hiding ground's: until 2026-11-20
   the first or last row was repeated, vertical streaks along the edge (issue #20, 1; checked: a lower
-  stroke at the top edge of a new meadow, the streaks gone). Measured with the test step `Y` ("the picture's depth", every pixel
+  stroke at the top edge of a new meadow, the streaks gone). The walk goes on past the map's first and last row of
+  ground (the GRID read at its edge row there), down to the picture's rows that no ground reaches - under a map's bottom
+  edge, as many rows as the ground there stands high; such a point is drawn unlit since 2026-12-01: lit, it took the
+  light of the edge row's slope across, so ground lowered at the bottom edge drew a dark band with straight sides from
+  the hollow down to the frame - the edge's light smeared down every row (the maintainer, issue #20 point 1: "the
+  smearing at the top of the map and at the bottom"; checked in the rig on a new meadow of 4096 x 3072, the ground
+  lowered at its bottom edge: the band before, the hollow's own slope now, and undo gives the picture back; the top
+  edge's pits as before. The other edges and the corners of a 1024 x 768 meadow and of l01, lowered, raised, flattened
+  and smoothed at 1x and 200 %, showed no other smear; ground raised at the top edge is cut at the frame - the picture
+  has no rows above the map's first). Measured with the test step `Y` ("the picture's depth", every pixel
   where the cells show against the GRID's ground seen there) on a new meadow in the test rig, the
   same steps on the build before and after: a hill raised, a line of track laid across it, the hill
   flattened from the track and smoothed - 811 pixels up to 22 levels off, now 0; a raise, a lower

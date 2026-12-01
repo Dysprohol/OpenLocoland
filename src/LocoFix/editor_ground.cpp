@@ -1390,6 +1390,7 @@ void ground_relief(const short* from, const short* to, int gw, int gh, int cx0, 
         }
     }
     const Grid lit_for{land ? g_shade.data() : to, gw, gh};
+    const float map_h = static_cast<float>(gh) * 8;   // the ground's points are 0 <= y < map_h
     // the cells around the changed ones too: the heights between the middles and the light use them
     cx0 = (std::max)(0, cx0 - 2);
     cy0 = (std::max)(0, cy0 - 2);
@@ -1483,6 +1484,13 @@ void ground_relief(const short* from, const short* to, int gw, int gh, int cx0, 
                                               ? shown[static_cast<size_t>(row - o_lo)]
                                               : y;
                     const float zs = f.at(fx, shown_y);
+                    // a point beyond the map's first or last row of ground (the walk goes on past them, the
+                    // GRID read at its edge row there): no ground of its own, the picture's rows the ground
+                    // does not reach - drawn unlit. Lit as the edge row's slope across, every such row took the
+                    // edge's light: ground lowered at the map's bottom edge drew a dark band with straight
+                    // sides from the hollow down to the frame (issue #20, 1: "the smearing at the top and at
+                    // the bottom")
+                    const bool beyond = y < 0 || y >= map_h;
                     float light;
                     int height;
                     const bool seen = !off && s_old <= old_top + 0.5f;
@@ -1490,7 +1498,7 @@ void ground_relief(const short* from, const short* to, int gw, int gh, int cx0, 
                         // seen in the start picture: its texel relit by the new slope, its height
                         // texel moved from the shown point's level to the new one (a picture's own fine
                         // relief kept)
-                        light = std::fabs(zt - zf) < 0.01f ? 1.0f : t.light(fx, y) / f.light(fx, shown_y);
+                        light = std::fabs(zt - zf) < 0.01f || beyond ? 1.0f : t.light(fx, y) / f.light(fx, shown_y);
                         height = static_cast<int>(std::lround(g_stroke_heights[src] + 8 * (zt - zs)));
                     } else {
                         // hidden there (behind ground in front that the stroke brought down): the texel
@@ -1498,7 +1506,7 @@ void ground_relief(const short* from, const short* to, int gw, int gh, int cx0, 
                         // taken out, and the height is this ground's own - the hiding ground's height
                         // texel kept here stood over the rails and objects laid on this ground and hid
                         // them, and showed as its shaded patches
-                        light = t.light(fx, y) / f.light(fx, shown_y);
+                        light = beyond ? 1.0f : t.light(fx, y) / f.light(fx, shown_y);
                         height = static_cast<int>(std::lround(1026 + 8 * zt));
                     }
                     const int py = static_cast<int>(std::floor(r - g_top));
@@ -1512,7 +1520,7 @@ void ground_relief(const short* from, const short* to, int gw, int gh, int cx0, 
                     const long long j = land && !(seen && std::fabs(zt - zf) < 0.01f) ? land_index(px, fx, y) : -1;
                     if (j >= 0)
                         g_pixels[i] = lit(g_land[static_cast<size_t>(j)],
-                                          (std::max)(0.55f, (std::min)(1.4f, lit_for.light(fx, y) / b.light(fx, y))));
+                                          beyond ? 1.0f : (std::max)(0.55f, (std::min)(1.4f, lit_for.light(fx, y) / b.light(fx, y))));
                     else
                         g_pixels[i] = lit(g_stroke_pixels[src], (std::max)(0.55f, (std::min)(1.4f, light)));
                     g_heights[i] = static_cast<uint16_t>((std::max)(0, (std::min)(65535, height)));
