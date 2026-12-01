@@ -375,7 +375,10 @@ _crops = {}   # an enlarged picture's name (lower case) -> its crop, from add_in
 # where the price's white font alone was hard to read: a dark copy of that font draws an outline round each. VID 8
 # (the price's font) at x1, x2, x3 -> VIDs 1200, 1201, 1202, its characters in SHADOW_COLOUR (not black: black is
 # the font's transparent background), from the same picture as the font of that size (enlarge_font).
-SHADOW_FONTS = {8: 1200}
+# The editor's texts on the rows' see-through plate (LocoFix editor_edit.cpp draw_text_shadowed) have a shadow one
+# font pixel right and down: VID 2 (the menu font) at x1, x2, x3 -> VIDs 1203, 1204, 1205; the lit menu font (VID 7)
+# has the same characters in another colour, so it shares them.
+SHADOW_FONTS = {8: 1200, 2: 1203}
 SHADOW_COLOUR = (16, 16, 16)   # dark, and not 0 at 16 bits a pixel (5-6-5), where it would turn transparent
 _shadows = set()   # the dark copies' file names (lower case, no folder), from add_interface_rows
 TEXTURE_MAX = 256   # the biggest texture the engine loads at 16 bits a pixel (GroundVid_LoadImage)
