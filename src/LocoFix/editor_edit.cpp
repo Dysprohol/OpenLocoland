@@ -146,6 +146,8 @@ void edit_army_colours();   // below: the armies' colours after the player's sid
 bool edit_arrivals_track_gone(ArrivalsState& s);                                 // below
 void edit_commit_factories(const UiText& what, const FactoryState& before);
 
+bool ask_whole_map(HWND window, const std::string& text);   // editor.cpp: Yes / No, No the default
+
 namespace {
 
 constexpr uintptr_t G_WORLD = 0x4a9d38;
@@ -933,7 +935,7 @@ struct BakeFollow {
 BakeFollow g_bake_follow;
 uint32_t g_serial = 0;
 bool ground_paintable(bool quiet);   // the ground's picture, below
-bool bake_new(uint8_t* o);   // a new object's shadow baked when it may be (bakes_by_default, the Select tool's row, below)
+bool bake_new(uint8_t* o);   // a new object's shadow baked if BAKE_NEW_OBJECTS (off: by choice; the Select tool's row, below)
 
 void bake_follow_box(int x0, int y0, int x1, int y1) {
     if (!g_bake_follow.on || g_bake_follow.x1 < g_bake_follow.x0) {
@@ -5084,7 +5086,7 @@ struct Copy {
     // arrival's, a plan's, a start train's) - mirrored with the copy, so those points follow (not on the clipboard)
     std::vector<ClipEnd> marks;
     // each object's baked shadow known (its state's `baked`): false for a copy from an editor whose clipboard did
-    // not hold them - its objects are baked as new ones (bake_new)
+    // not hold them - its objects are as new ones (bake_new: live, unless BAKE_NEW_OBJECTS)
     bool baked_known = true;
 };
 Copy g_clip;
@@ -15787,13 +15789,13 @@ std::vector<OptionGroup> delete_groups() {
     return {kinds, armies};
 }
 
-// The Select tool's row: what a box takes, and the mirror (of the selection; with nothing selected, of the copy).
-// ---- what is baked by default ----
+// ---- what stands still for good ----
 //
-// A new object's shadow goes into the ground when it is placed (the maintainer's choice of 2026-12-02: the plants', the
-// stones', the ground pillars' islands without the stacks of dark discs) - but only an object whose shadow nothing in
-// play can move or take away, so that a baked shadow is never left behind on the ground. What the rule takes, from
-// objects.res (editor-ground.md "Baked by default" lists the kinds):
+// The objects whose shadow nothing in play can move or take away, so that a baked shadow is never left behind on the
+// ground: what INTO THE GROUND with nothing selected bakes on the whole map (bake_map, below). Baking is the author's
+// choice: placed objects cast their live shadows, as in the game (the maintainer's word of 2026-12-02 evening, after a
+// day of a default bake - BAKE_NEW_OBJECTS keeps that way at hand). What the rule takes, from objects.res
+// (editor-ground.md "Baked shadows of the whole map" lists the kinds):
 //   - the classes B_TERRAIN and B_OBJECT, sprite types U_TERRAIN and U_OBJECT only - no unit, building, train car,
 //     gun, region, rail or a gun's turret;
 //   - a picture with a shadow (shadow_bake::casts), not a decal;
@@ -15812,12 +15814,12 @@ std::vector<OptionGroup> delete_groups() {
 // land, the three ground pillars (623, 624, 628), the volcanic rocks, the fence, the railway lamp and the oil pipes.
 // A map's own script could still take one away (it can find any object): the help says so; LIVE gives an object its
 // own shadow back.
-constexpr bool BAKE_NEW_OBJECTS = true;   // the one switch: false - new objects cast their own shadows, as before
+constexpr bool BAKE_NEW_OBJECTS = false;   // true: a placed object the rule takes has its shadow baked at once
 constexpr uint32_t VFLAG_CRATE = 0x20, VFLAG_IN_OBJECT_MAP = 0x40, VFLAG_DEAD = 0x2000, VFLAG_BOBBING = 0x10000;
 constexpr int ANIMATIONS = 17;   // Vid.animFrames, frames a direction of each animation (formats.md "objects.res")
 constexpr size_t V_CHILD_NVID = 0x1bc;   // Vid.childNvid[17]: the object each animation makes
 
-bool bakes_by_default(uint8_t* o) {
+bool still_for_good(uint8_t* o) {
     uint8_t* v = o ? vid_of(o) : nullptr;
     if (!v || removed(o) || class_of(o) > 1) return false;   // B_TERRAIN 0, B_OBJECT 1
     if (at<uint32_t>(v, V_SPRITE_TYPE) & ~3u) return false;  // U_TERRAIN 1, U_OBJECT 2
@@ -15832,10 +15834,11 @@ bool bakes_by_default(uint8_t* o) {
            pieces_of_kind(nvid, 0).empty();
 }
 
-// A new object's shadow baked when the rule takes it (and the ground's picture can be painted): its mark now, the
-// picture with the commit of its step (bake_follow_note) - a stroke or a scatter of hundreds is one bake at its end.
+// With BAKE_NEW_OBJECTS, a new object's shadow baked when the rule takes it (and the ground's picture can be painted): its
+// mark now, the picture with the commit of its step (bake_follow_note) - a stroke or a scatter of hundreds is one bake
+// at its end. Off (the maintainer's choice), it does nothing and a new object casts its own shadow.
 bool bake_new(uint8_t* o) {
-    if (!BAKE_NEW_OBJECTS || !bakes_by_default(o) || !ground_paintable(true)) return false;
+    if (!BAKE_NEW_OBJECTS || !still_for_good(o) || !ground_paintable(true)) return false;
     shadow_bake::set(o, true);
     return true;
 }
@@ -15844,18 +15847,30 @@ bool bake_new(uint8_t* o) {
 // cast live again (baked shadows, above). Only what stands still for good: the plants, stones and decorations (the
 // classes B_TERRAIN and B_OBJECT); units, buildings and vehicles keep their live shadows - they move, turn or can be
 // destroyed in play, and a baked shadow would stay behind. Objects that cast no shadow are passed over, and so are the
-// decals (the engine paints them into the ground in play, with no shadow). With nothing selected it is the whole map:
-// INTO THE GROUND bakes every object the default rule takes (bakes_by_default - an old map's plants at once), LIVE
-// gives every baked object of the map its own shadow back.
+// decals (the engine paints them into the ground in play, with no shadow). With nothing selected it is the whole map,
+// after a Yes to a question that says so (ask_whole_map, editor.cpp; one step, one undo): INTO THE GROUND bakes every
+// object that stands still for good (still_for_good - a map's plants and stones at once), LIVE gives every baked
+// object of the map its own shadow back.
 void bake_map(bool on) {
     if (!ground_paintable(false)) return;   // it said why
     std::vector<uint8_t*> objects;
     for_each_object([&](uint8_t* o) {
-        if (!removed(o) && shadow_bake::is(o) != on && (on ? bakes_by_default(o) : true)) objects.push_back(o);
+        if (!removed(o) && shadow_bake::is(o) != on && (on ? still_for_good(o) : true)) objects.push_back(o);
     });
     if (objects.empty()) {
         if (on) MESSAGE("MsgBakeMapNone", "nothing on the map to bake - every plant, stone and still decoration has its shadow in the ground already");
         else MESSAGE("MsgUnbakeMapNone", "no shadow of the map is in the ground");
+        return;
+    }
+    const unsigned count = static_cast<unsigned>(objects.size());
+    const std::string question =
+        on ? ui_printf(ui_format("AskBakeMap", "Nothing is selected. Put the shadows of all %u plants, stones and still decorations of the whole "
+                                               "map into the ground?\n\nUnits, buildings, vehicles and what moves keep their own. It is one step: "
+                                               "Ctrl+Z undoes it."), count)
+           : ui_printf(ui_format("AskUnbakeMap", "Nothing is selected. Give all %u objects of the whole map whose shadows are in the ground "
+                                                 "their own shadows again?\n\nIt is one step: Ctrl+Z undoes it."), count);
+    if (!ask_whole_map(game_window(), question)) {
+        patch::log("edit: the map's shadows %s - not asked for (No to the question)", on ? "into the ground" : "live again");
         return;
     }
     std::map<int, int> kinds;   // for the log: which VIDs, how many of each
@@ -15917,6 +15932,8 @@ void bake_selected(bool on) {
                 static_cast<unsigned>(objects.size()));
 }
 
+// The Select tool's row: what a box takes, the mirror (of the selection; with nothing selected, of the copy) and the
+// shadows (of the selection; with nothing selected, of the whole map, after a question).
 std::vector<OptionGroup> select_groups() {
     auto takes = [](bool track) {
         return [track] {
@@ -15936,9 +15953,10 @@ std::vector<OptionGroup> select_groups() {
     OptionGroup shadows{option_label({"OptShadows", "SHADOWS:"}),
                         option_button({"OptShadowsBake", "INTO THE GROUND"}, false, [] { bake_selected(true); }),
                         option_button({"OptShadowsLive", "LIVE"}, false, [] { bake_selected(false); })};
-    shadows[1].tip = ui_text("TipShadowsBake", "the selected plants' and stones' shadows painted into the ground: one even shade where they "
-                                               "overlap, and the objects cast none of their own");
-    shadows[2].tip = ui_text("TipShadowsLive", "the selected objects cast their own shadows again, and the ground under them is as it was");
+    shadows[1].tip = ui_text("TipShadowsBake", "the selected plants' and stones' shadows into the ground, one even shade - with nothing selected, "
+                                               "the whole map's (it asks first)");
+    shadows[2].tip = ui_text("TipShadowsLive", "the selected objects cast their own shadows again - with nothing selected, the whole map's "
+                                               "(it asks first)");
     return {box, mirrored, shadows};
 }
 

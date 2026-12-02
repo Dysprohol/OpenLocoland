@@ -1286,11 +1286,10 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       that they cast none of their own; **LIVE** gives them back. Painting keeps the shade, moving the ground
       reshapes it, moving or deleting a baked object takes its shadow along, all of it one step of the history.
       Units, buildings and vehicles keep their live shadows. The original game, without LocoFix, draws the
-      objects' own shadows over the baked ones (the ground there darker twice). Since the maintainer's word of
-      2026-12-02 this is the default: a plant, stone, ground pillar or still decoration placed in the editor
-      (a click, a stroke, a scatter, a paste from an editor that did not say) is baked at once, by one rule
-      (editor-ground.md "Baked by default"); with nothing selected the two buttons act on the whole map.
-      Maps opened are not changed.
+      objects' own shadows over the baked ones (the ground there darker twice). Baking is the author's choice:
+      placed objects cast their live shadows, as in the game. With nothing selected the two buttons act on the
+      whole map after a question (editor-ground.md "Baked shadows of the whole map"), one undo step. Maps
+      opened are not changed.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

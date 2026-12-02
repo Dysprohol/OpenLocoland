@@ -1008,17 +1008,18 @@ nie namalowano. Rozkazy, przyjazdy i plany, które wskazują na odbijany tor, id
 i to, co namalowane na ziemi, zostają, jak były. Gdy nic nie jest zaznaczone, odbija się kopia i `Ctrl+V` wstawi ją taką. Odbicie cofasz jednym
 cofnięciem.
 
-**Cienie w terenie.** Tam, gdzie gęsto stoją rośliny albo kamienie, ich cienie nakładałyby się na
-siebie w ciemne plamy. Dlatego postawiona roślina, kamień czy słup ziemi dostaje cień wpisany w teren:
-jeden równy cień tam, gdzie cienie zachodzą na siebie, a sam obiekt własnego już nie rzuca. Jednostki,
-budynki, pociągi i wszystko, co się rusza, ma animację albo da się zniszczyć, zostają z własnymi
-cieniami. Malowanie terenu zostawia cień, podniesiony albo obniżony teren dostaje go na nowo, a obiekt,
-który przesuniesz albo usuniesz, zabiera swój cień ze sobą. W wierszu narzędzia Zaznacz **CIENIE: NA
-ZYWO** oddaje zaznaczonym własne cienie, a **W TEREN** je wpisuje; gdy nic nie zaznaczysz, oba działają
-na całą mapę - starsza mapa ma żywe cienie, dopóki o to nie poprosisz. Wpisany cień leży tylko na ziemi:
-krzak obok takiego drzewa nie jest już przez nie przyciemniony, a gdy skrypt mapy usunie taki obiekt,
-jego cień zostanie. Gra bez OpenLocoland rysuje oba cienie, więc ziemia jest tam ciemniejsza. Jedno
-cofnięcie zabiera wszystko z powrotem.
+**Cienie w terenie.** Postawione obiekty rzucają własne cienie, jak w grze. Tam, gdzie gęsto stoją
+rośliny albo kamienie, te cienie nakładają się na siebie w ciemne plamy; jeśli chcesz, zaznacz je
+(ramka bierze wiele) i kliknij **CIENIE: W TEREN** w wierszu narzędzia Zaznacz: ich cienie zostaną
+wpisane w teren, jeden równy cień tam, gdzie zachodzą na siebie, a same obiekty własnych już nie
+rzucają. **NA ZYWO** oddaje im własne cienie. Gdy nic nie zaznaczysz, oba przyciski działają na całą
+mapę (W TEREN bierze rośliny, kamienie i inne nieruchome ozdoby); edytor najpierw pyta, podając liczbę
+obiektów, a całość to jeden krok cofania. Jednostki, budynki, pociągi i wszystko, co się rusza, ma
+animację albo da się zniszczyć, zostają z własnymi cieniami. Malowanie terenu zostawia cień, podniesiony
+albo obniżony teren dostaje go na nowo, a obiekt, który przesuniesz albo usuniesz, zabiera swój cień ze
+sobą. Wpisany cień leży tylko na ziemi, nie na innych obiektach: krzak obok takiego drzewa nie jest już
+przez nie przyciemniony, a gdy skrypt mapy usunie taki obiekt, jego cień zostanie. Gra bez OpenLocoland
+rysuje oba cienie, więc ziemia jest tam ciemniejsza.
 
 **Zestawy z misji** (Wszystkie obiekty). To, co autorzy zawsze stawiali razem, jest tu jednym obiektem,
 a jego panel wybiera część: słup graniczny ze świdrem (cały albo złamany), wyjście z poziomu z jego
