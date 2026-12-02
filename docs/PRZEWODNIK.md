@@ -279,10 +279,10 @@ Co widać:
   ZAPISANA MAPE** grają już muzykę samej mapy.
 - **Przyciski ? i menu** na lewym końcu paska, tam, gdzie gra ma przycisk pauzy.
 
-  **?** (albo `F1`) otwiera pomoc: 42 strony, które mówią w skrócie to, co ten rozdział. Na początku
+  **?** (albo `F1`) otwiera pomoc: 43 strony, które mówią w skrócie to, co ten rozdział. Na początku
   jest **spis treści**: po lewej kategorie (PODSTAWY, TORY I POCIAGI, OBIEKTY, MISJA I ZAPIS, TEREN,
   PRZYJAZDY I FABRYKI), po prawej strony tej pod myszą; kliknięcie otwiera stronę. Strona ma za
-  tytułem kategorię i numer (5 / 42). Strony zmieniasz strzałkami, `PgUp` / `PgDn` i kółkiem, a do
+  tytułem kategorię i numer (5 / 43). Strony zmieniasz strzałkami, `PgUp` / `PgDn` i kółkiem, a do
   spisu wracasz przez **SPIS TRESCI**, `Esc` albo prawy przycisk.
 
   **Żeby coś znaleźć, po prostu pisz** (albo najpierw kliknij lupę w prawym dolnym rogu okna). Pomoc
@@ -960,10 +960,21 @@ wyłączone.
 - **Skrzynka z pieniędzmi** staje na najbliższym punkcie toru, stopień nad szynami. Z jej **NA TOR: WYL.**
   (`N`) zostaje tam, gdzie ją kładziesz, na ziemi obok toru, jak niektóre skrzynki w misjach.
 
-**Kopiuj i wstaw.** `Ctrl+C` kopiuje zaznaczony obiekt (fortyfikację razem z działami), `Ctrl+V`
-wstawia kopię pod wskaźnikiem, a `Ctrl+D` obok oryginału. Każde z nich to jedno cofnięcie. Szyn i
-wagonów się nie kopiuje. Skopiowana fabryka albo semafor nie ma własnej linii, dopóki nie przeciągniesz
-jej na tor.
+**Kopiuj i wstaw.** `Ctrl+C` kopiuje to, co zaznaczone (fortyfikację razem z działami), `Ctrl+V`
+wstawia kopię pod wskaźnikiem, a `Ctrl+D` obok oryginału. Każde z nich to jedno cofnięcie. Szyny też
+się kopiują, razem z podsypką, stojącymi na nich pociągami i liniami jednokierunkowymi między nimi:
+ustaw w wierszu narzędzia Zaznacz **RAMKA BIERZE: TAKZE TORY**, a ramka weźmie także szyny. Wagon
+kopiuje się tylko razem z szynami, na których stoi. Skopiowana fabryka albo semafor bez swojego toru
+nie ma własnej linii, dopóki nie przeciągniesz jej na tor.
+
+**Odbicie lustrzane.** `Ctrl+M` odbija to, co zaznaczone, w miejscu, lewą stronę z prawą, a
+`Ctrl+Shift+M` górę z dołem. To samo robią wiersz **LUSTRO** narzędzia Zaznacz i **ODBIJ ZAZNACZONE**
+w Menu. Zaznaczony tor układa się na nowo w lustrze i dalej się łączy - szyny, zwrotnice, podsypka,
+most pod nimi, linie jednokierunkowe między jego punktami - a pociągi jadą razem z nim. Obiekty
+obracają się w drugą stronę. Co ma tylko jeden obrazek, tylko się przesuwa: obrazki gry są namalowane
+razem ze światłem, więc lustrzanego nie ma. Teren, woda i to, co namalowane na ziemi, zostają, jak
+były. Gdy nic nie jest zaznaczone, odbija się kopia i `Ctrl+V` wstawi ją taką. Odbicie cofasz jednym
+cofnięciem.
 
 **Zestawy z misji** (Wszystkie obiekty). To, co autorzy zawsze stawiali razem, jest tu jednym obiektem,
 a jego panel wybiera część: słup graniczny ze świdrem (cały albo złamany), wyjście z poziomu z jego
@@ -1213,6 +1224,7 @@ stoi w ziemi, więc połóż pod nim wodę (Woda i lawa) albo obniż teren. **NA
 | PgUp / PgDn | zaznaczony obiekt wyżej / niżej o 4 (z Shiftem o 16); przy stawianiu: wysokość obiektu; narzędzie Tory: następna szyna wznosi się / opada (także Ctrl+kółko) |
 | Home | zaznaczony obiekt z powrotem na ziemi; przy stawianiu: obiekt stanie na ziemi |
 | Ctrl+C / Ctrl+V / Ctrl+D | kopiuj zaznaczony obiekt / wstaw go pod wskaźnikiem / powiel obok oryginału |
+| Ctrl+M / Ctrl+Shift+M | odbij zaznaczone lewo-prawo / góra-dół (gdy nic nie zaznaczono: kopię, do Ctrl+V) |
 | Ctrl+G | stawianie na siatce (jej rozmiar jest w rzędzie) |
 | N | stawianie na linii pobliskiego toru |
 | J / Shift+J | Sprawdź tory (menu): następne / poprzednie miejsce |

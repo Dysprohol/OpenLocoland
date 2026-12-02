@@ -41,6 +41,7 @@
 // Keys: click selects (the bar picks a tool), drag moves, R / E or the wheel turn, A changes
 // the army (0-3), T switches a semaphore red / green, PgUp / PgDn / Home (Shift+wheel) set the
 // object's height above the ground, H shows the ground's heights everywhere, Del deletes, Ctrl+Z / Ctrl+Y undo / redo,
+// Ctrl+C / V / D copy, paste and duplicate, Ctrl+M mirrors the selection (Shift: top-bottom; "the track in a copy; the mirror"),
 // 1-0 pick the entries of the bar, [ and ] the decal to place, Esc or the right button go back
 // to selecting; the Delete section entry of the strip deletes a rail's section with a click.
 // The Push line tool of the strip (below, "push lines") picks two rail points for a line and
@@ -56,6 +57,7 @@
 #include "profile.h"
 #include "soft_overlay.h"
 #include "editor_bridges.h"
+#include "editor_mirror.h"
 #include "editor_ground.h"
 #include "editor_mission.h"
 #include "editor_text.h"
@@ -216,7 +218,7 @@ constexpr int VID_BAR = 450, VID_BAR_SIDE = 938, VID_STRIP = 497, VID_SLOT_FRAME
 constexpr short DEPOT_UNITS[] = {5, 10, 20, 25, 80, 85, 45, 30, 35, 82, 97, 90, 75, 62};
 // menu ids of editor.cpp's Edit menu
 constexpr int ID_UNDO = 40030, ID_REDO = 40031, ID_DELETE = 40032, ID_ROTATE_RIGHT = 40033, ID_ROTATE_LEFT = 40034,
-              ID_ARMY = 40035, ID_SEMAPHORE = 40036, ID_CHECK_TRACK = 40037;
+              ID_ARMY = 40035, ID_SEMAPHORE = 40036, ID_CHECK_TRACK = 40037, ID_MIRROR = 40038, ID_MIRROR_DOWN = 40039;
 
 using DrawScene_t = void(__fastcall*)(void* g, void* edx, int draw);
 using DrawVid_t = void(__fastcall*)(void* g, void* edx, void* vid, int frame, float x, float y, float z);
@@ -966,8 +968,20 @@ void undo(bool redo) {
     auto is_car_change = [](const Change& c) { return class_of(c.object) == B_ENGINE; };
     for (const Change& c : op.changes)
         if (is_car_change(c) && !(redo ? c.after : c.before).present) apply(c.object, redo ? c.after : c.before);
+    // a step that takes rails away and lays others (a mirror): a car that stands on them before and after it
+    // leaves its points first too, and forgets them - restore_car finds its points again by their places
+    const bool rails_change = std::any_of(op.changes.begin(), op.changes.end(), [](const Change& c) { return class_of(c.object) == B_RAIL; });
     for (const Change& c : op.changes)
-        if (!is_car_change(c)) apply(c.object, redo ? c.after : c.before);
+        if (rails_change && is_car_change(c) && (redo ? c.after : c.before).present && !removed(c.object)) {
+            car_call(ENGINE_LEAVE_DOTS, c.object);
+            std::memset(c.object + E_FRONT_DOT, 0, 16);
+            std::memset(c.object + E_REAR_DOT, 0, 16);
+        }
+    // what goes before what comes: the rails a mirror laid are taken out before the ones it took away are laid
+    // again - both at once could give a point more links than the engine keeps, and it drops the 7th for good
+    for (int going = 1; going >= 0; --going)
+        for (const Change& c : op.changes)
+            if (!is_car_change(c) && !(redo ? c.after : c.before).present == (going == 1)) apply(c.object, redo ? c.after : c.before);
     for (const Change& c : op.changes)
         if (is_car_change(c) && (redo ? c.after : c.before).present) apply(c.object, redo ? c.after : c.before);
     // a car taken away or put back (ACT_UNDO_REMOVE / INSERT) unlinks or relinks its neighbours:
@@ -2128,6 +2142,10 @@ struct Drag {
 // one object another way (a click without Ctrl, a placing, a paste of one, an object's panel) leaves it behind.
 std::vector<uint8_t*> g_several;
 std::vector<uint8_t*> g_several_with;   // g_selection when g_several was made
+// The Select tool's BOX TAKES: OBJECTS / TRACK TOO (its row; kept while the game runs): a box takes the rails
+// whose middle is in it as well - for a copy or a mirror of a piece of the map with its track. Off, as before, a
+// box over a line leaves its rails (no drag moves them).
+bool g_box_track = false;
 
 void set_several(const std::vector<uint8_t*>& roots, uint8_t* first) {
     g_several = roots;
@@ -3618,8 +3636,13 @@ void select_several(const std::vector<uint8_t*>& roots, uint8_t* first) {
     }
     set_several(roots, first);
     if (tool() != Tool::PushLine) g_push_selected = -1;
-    MESSAGE("MsgSelectedSeveral", "selected %u objects - drag or Shift+arrows: move; Del: delete; Ctrl+C: copy; Ctrl+click: one in or out",
-            static_cast<unsigned>(roots.size()));
+    const unsigned rails = static_cast<unsigned>(std::count_if(roots.begin(), roots.end(), [](uint8_t* o) { return class_of(o) == B_RAIL; }));
+    if (rails)
+        MESSAGE("MsgSelectedTrack", "selected %u objects, %u rails among them - Ctrl+M: mirror (Shift: top-bottom); Ctrl+C: copy; Del: delete",
+                static_cast<unsigned>(roots.size()), rails);
+    else
+        MESSAGE("MsgSelectedSeveral", "selected %u objects - drag or Shift+arrows: move; Del: delete; Ctrl+C: copy; Ctrl+click: one in or out",
+                static_cast<unsigned>(roots.size()));
 }
 
 // The roots selected now: a selection of several's, or the one selected object.
@@ -3678,7 +3701,7 @@ void finish_box(float x, float y) {
         if (!v || removed(o) || at<uint8_t*>(o, O_UPLINK)) return;
         const uint32_t type = at<uint32_t>(v, V_SPRITE_TYPE);
         const bool glow = (at<uint32_t>(v, V_FLAGS) & VID_SCREEN) && !(type & (U_MENU | U_CANNON | U_SPRITE)) && at<float>(v, V_SIZE_Z) <= 1;
-        if ((!pickable(o) && !glow) || class_of(o) == B_RAIL) return;
+        if ((!pickable(o) && !glow) || (class_of(o) == B_RAIL && !g_box_track)) return;
         if (is_region(o)) {
             const Box r = box_of(o);
             if (r.l + REGION_BORDER < b.l || r.r - REGION_BORDER > b.r || r.t + REGION_BORDER < b.t || r.b - REGION_BORDER > b.b) return;
@@ -3688,11 +3711,12 @@ void finish_box(float x, float y) {
         if (uint8_t* host = host_of(o)) o = host;
         if (std::find(roots.begin(), roots.end(), o) == roots.end()) roots.push_back(o);
     });
-    patch::log("edit: box %.0f,%.0f - %.0f,%.0f: %u objects in it%s", b.l, b.t, b.r, b.b, static_cast<unsigned>(roots.size() - had),
-               add ? " (Ctrl: added)" : "");
+    patch::log("edit: box %.0f,%.0f - %.0f,%.0f: %u objects in it%s%s", b.l, b.t, b.r, b.b, static_cast<unsigned>(roots.size() - had),
+               add ? " (Ctrl: added)" : "", g_box_track ? " (the rails too)" : "");
     if (roots.empty()) {
         select(nullptr);
-        MESSAGE("MsgBoxEmpty", "nothing selected - no object stands in the box (the rails are not taken)");
+        if (g_box_track) MESSAGE("MsgBoxEmptyTrack", "nothing selected - no object or rail has its middle in the box");
+        else MESSAGE("MsgBoxEmpty", "nothing selected - no object stands in the box (the rails are not taken)");
         return;
     }
     // the one the panel and the keys act on: what was, or the one nearest to the box's middle
@@ -4843,10 +4867,16 @@ void place(POINT p) {
 // Ctrl+V puts a copy where the cursor is (on the grid when it is on), Ctrl+D one beside the original
 // (its width and 8 px to the right; whole steps of the grid when it is on), each one step of the history,
 // the copy selected in the Select tool. A copy has the original's VID, turn, army, height above the
-// ground, a post's red, a region's size and kind, a unit's behave and a factory's build list; not its
-// links - a factory or repair point pasted gets no push line, a post no line of its own (the track's
-// objects snap when they are dragged onto it). Not copied: rails (the Track tool lays them) and train
-// cars (they stand on their rails).
+// ground, a post's red, a region's size and kind, a unit's behave and a factory's build list.
+//
+// Track is copied too (the player's wish of the Discord, 2026-12: "mirror a selection of rails and / or
+// entities" needs it): a rail with its bed or supports, the train cars standing with both ends on the copied
+// rails (coupled as they were) and the push lines between points of the copied rails. A paste lays the rails
+// through the Track tool's own pieces ("the track in a copy; the mirror", below): onto the lattice of the
+// map's rails, one by one in the map's order, the ground under them by the Track tool's rule. A factory, a
+// repair point or a post pasted without its track still gets no line of its own (dragged onto the track it
+// snaps and gets one); pasted with its track and its line it has it. A car without the rails under it is not
+// copied (it stands on its rails).
 //
 // The copy goes onto the Windows clipboard as well (GitHub issue #21, idea 3), so Ctrl+V pastes it in
 // another game's editor running beside this one: in a format of its own (`clip_bytes`, "OpenLocoland
@@ -4857,50 +4887,193 @@ void place(POINT p) {
 // this game's last copy (something else copied since, in another program). A clipboard of another version
 // of the format or not whole is refused with a message, and a VID this game does not have, or has as
 // another class (a changed objects.res), is left out and named.
+// A rail point of the copy's own track: the end `end` (0 or 1 of the shape's rail::ENDS) of the rail that is
+// the copy's object `rail`; -1 none. A car's ends, a post's rail point and a push line's ends are kept so: the
+// copy's rails are laid anew, and their points are the new rails' (rail_end_dot) wherever those lie.
+struct ClipEnd {
+    int rail = -1, end = 0;
+};
+struct ClipLine {   // a push line between two points of the copy's rails
+    ClipEnd b, e;
+    int flag = 0, no_building = 0;
+};
 struct Clip {
     int nvid;
     float dx, dy, lift;   // from the first object; its height above the ground
     State state;
-    int host = -1;        // a gun or piece of a host copied with it: that host's index in the clip
+    int host = -1;        // a gun or piece of a host copied with it, a bed of a copied rail: that one's index in the copy
+    bool level = false;   // it keeps its height from the copy's first rail, not from the ground (keeps_level)
+    int order = 0;        // a rail: its turn among the map's rails - they are laid in it, as loading links them
+    ClipEnd front, front_to, rear, rear_to;   // a car: its two ends' rail points and the points their links lead to
+    int prev = -1, next = -1;                 // and its couplings, the copy's indices
+    ClipEnd post;                             // a post beside the copy's track: its rail point
+    ClipEnd order_at;                         // a car with an order to a point of the copy's rails (a mirror in place)
 };
-std::vector<Clip> g_clip;
+struct Copy {
+    std::vector<Clip> objects;
+    std::vector<ClipLine> lines;
+};
+Copy g_clip;
 
-UiText why_not_copied(uint8_t* o) {
-    if (class_of(o) == B_RAIL) return {"MsgCopyRail", "a rail is not copied - the Track tool lays track"};
-    if (is_car(o)) return {"MsgCopyCar", "a train car is not copied - it stands on its rails (Vehicles places one)"};
-    return {};
+int clip_class(const Clip& c) {
+    uint8_t* v = c.nvid >= 0 ? vid_by_number(c.nvid) : nullptr;
+    return v ? at<int>(v, V_CLASS) : -1;
+}
+bool clip_rail(const Clip& c) { return clip_class(c) == B_RAIL; }
+bool clip_car(const Clip& c) { return clip_class(c) == B_ENGINE; }
+bool clip_bed(const Copy& k, size_t i) {
+    const Clip& c = k.objects[i];
+    return c.host >= 0 && c.host < static_cast<int>(k.objects.size()) && is_bed(c.nvid) && clip_rail(k.objects[c.host]);
+}
+int first_rail(const Copy& k) {
+    for (size_t i = 0; i < k.objects.size(); ++i)
+        if (clip_rail(k.objects[i])) return static_cast<int>(i);
+    return -1;
+}
+bool copy_has_track(const Copy& k) {
+    for (const Clip& c : k.objects)
+        if (clip_rail(c) || clip_car(c)) return true;
+    return !k.lines.empty();
 }
 
-bool clip_of(const std::vector<uint8_t*>& objects, std::vector<Clip>& clip) {
-    clip.clear();
-    if (objects.empty() || removed(objects[0])) {
-        MESSAGE("MsgCopyNothing", "nothing selected to copy (Select: a click on an object)");
-        return false;
-    }
-    const UiText why = why_not_copied(objects[0]);
-    if (why.english[0]) {
-        MESSAGE("MsgCopyNot", "VID %d: %s", nvid_of(objects[0]), why.get());
-        return false;
-    }
-    const float bx = at<float>(objects[0], O_X), by = at<float>(objects[0], O_Y);
+// A rail as the track's rules see it (map_rails): its shape and the heights of its two points.
+rail::Rail rail_shape_of(int nvid, double x, double y, double z, int direction) {
+    return rail::rail_of(x, y, z + rail_altitude(nvid) - rail::ALTITUDE, direction);
+}
+
+// Which end (0 or 1 of rail::ENDS) of a rail of the map its point `node` is: the one it lies nearer to (the
+// engine puts a rail's two points a quarter of its sprite from its middle, toward each end).
+int rail_end_of_node(uint8_t* r, int node) {
+    uint8_t* d = rail_node(r, node);
+    if (!d) return node;
+    const rail::Rail q = rail_shape_of(nvid_of(r), at<float>(r, O_X), at<float>(r, O_Y), at<float>(r, O_Z), at<int>(r, O_DIRECTION));
+    const rail::Point a = rail::end_of(q, 0), b = rail::end_of(q, 1);
+    return std::hypot(a.x - at<int>(d, DOT_X), a.y - at<int>(d, DOT_Y)) <= std::hypot(b.x - at<int>(d, DOT_X), b.y - at<int>(d, DOT_Y)) ? 0 : 1;
+}
+
+// The rail point at an end of a rail of the map.
+uint8_t* rail_end_dot(uint8_t* r, int end) {
+    if (!r || removed(r) || class_of(r) != B_RAIL) return nullptr;
+    for (int n = 0; n < 2; ++n)
+        if (rail_node(r, n) && rail_end_of_node(r, n) == end) return rail_node(r, n);
+    return nullptr;
+}
+
+// What stands by the track's height, not the ground's: the rails and their beds, a bridge's pieces under them,
+// the track's own objects and a wreck on the rails. In a copy with rails these keep their height from the rails
+// (the copy's track is laid as one piece, at one rise); everything else stands as high above the ground as it did.
+bool keeps_level(uint8_t* o) {
+    const int nvid = nvid_of(o);
+    return class_of(o) == B_RAIL || is_bed(nvid) || bridges::kind_of(nvid) || on_track_vid(nvid) || wreck_on_track(o);
+}
+
+uint8_t* post_dot(uint8_t* o);   // posts, below
+// the copy's track and the mirror (below, "the track in a copy; the mirror")
+void copy_lines(const std::map<uint8_t*, ClipEnd>& points, Copy& copy, std::vector<int>* sources);
+ClipEnd order_point(uint8_t* car, const std::map<uint8_t*, ClipEnd>& points);
+void paste_at(const Copy& copy, float x, float y, const UiText& what);
+
+// The copy of `chosen` (the first one its first object: a paste puts it at the cursor): each object as Clip
+// holds it, a rail with its bed after it, the cars that stand with both ends on the copied rails (`cars_left`:
+// the others, left out), the push lines between points of the copied rails. `sources`: the map's object of each
+// of the copy's, `line_sources`: the mission's line of each of its lines (a mirror in place moves those).
+bool clip_of(const std::vector<uint8_t*>& chosen, Copy& copy, std::vector<uint8_t*>* sources = nullptr, std::vector<int>* line_sources = nullptr,
+             unsigned* cars_left = nullptr) {
+    copy = Copy();
+    if (sources) sources->clear();
+    if (line_sources) line_sources->clear();
+    if (cars_left) *cars_left = 0;
     std::vector<uint8_t*> kept;
-    for (uint8_t* o : objects)
-        if (!removed(o)) {
-            clip.push_back({nvid_of(o), at<float>(o, O_X) - bx, at<float>(o, O_Y) - by, lift_of(o), state_of(o)});
-            kept.push_back(o);
+    std::vector<int> bed_host;   // a bed's rail, by its place in `kept`
+    std::set<uint8_t*> seen, dots;
+    for (uint8_t* o : chosen) {
+        if (!o || removed(o) || !seen.insert(o).second) continue;
+        kept.push_back(o);
+        bed_host.push_back(-1);
+        if (class_of(o) != B_RAIL) continue;
+        for (int n = 0; n < 2; ++n)
+            if (rail_node(o, n)) dots.insert(rail_node(o, n));
+        if (uint8_t* b = bed_of(o); b && seen.insert(b).second) {
+            kept.push_back(b);
+            bed_host.push_back(static_cast<int>(kept.size()) - 2);
         }
-    for (size_t i = 0; i < kept.size(); ++i)   // the copy's guns and pieces are the copied host's
-        if (uint8_t* host = host_of(kept[i])) {
-            const auto k = std::find(kept.begin(), kept.end(), host);
-            if (k != kept.end()) clip[i].host = static_cast<int>(k - kept.begin());
+    }
+    // a car goes with the rails under it: both its ends on the copied rails' points
+    auto stands = [&](uint8_t* car) {
+        for (size_t e : {E_FRONT_DOT, E_REAR_DOT}) {
+            uint8_t* d = at<uint8_t*>(car, e);
+            if (!d || !dots.count(d) || !dots.count(pos_target(car + e))) return false;
         }
-    return !clip.empty();
+        return true;
+    };
+    for (size_t i = kept.size(); i-- > 0;)
+        if (is_car(kept[i]) && !stands(kept[i])) {
+            kept.erase(kept.begin() + static_cast<std::ptrdiff_t>(i));
+            bed_host.erase(bed_host.begin() + static_cast<std::ptrdiff_t>(i));
+            for (int& h : bed_host)
+                if (h > static_cast<int>(i)) --h;
+            if (cars_left) ++*cars_left;
+        }
+    if (kept.empty()) return false;
+    std::map<uint8_t*, int> index;
+    std::map<uint8_t*, ClipEnd> points;
+    std::map<uint8_t*, int> rank;   // the rails in the map's order
+    {
+        int n = 0;
+        for_each_object([&](uint8_t* o) {
+            if (class_of(o) == B_RAIL) rank[o] = n++;
+        });
+    }
+    int rail0 = -1;
+    for (size_t i = 0; i < kept.size(); ++i) {
+        index[kept[i]] = static_cast<int>(i);
+        if (class_of(kept[i]) != B_RAIL) continue;
+        if (rail0 < 0) rail0 = static_cast<int>(i);
+        for (int n = 0; n < 2; ++n)
+            if (uint8_t* d = rail_node(kept[i], n)) points.emplace(d, ClipEnd{static_cast<int>(i), rail_end_of_node(kept[i], n)});
+    }
+    auto point = [&](uint8_t* d) {
+        const auto it = points.find(d);
+        return it == points.end() ? ClipEnd{} : it->second;
+    };
+    const float bx = at<float>(kept[0], O_X), by = at<float>(kept[0], O_Y);
+    for (size_t i = 0; i < kept.size(); ++i) {
+        uint8_t* o = kept[i];
+        Clip c{nvid_of(o), at<float>(o, O_X) - bx, at<float>(o, O_Y) - by, lift_of(o), state_of(o)};
+        if (bed_host[i] >= 0) {
+            c.host = bed_host[i];
+        } else if (uint8_t* host = host_of(o)) {   // the copy's guns and pieces are the copied host's
+            const auto k = index.find(host);
+            if (k != index.end()) c.host = k->second;
+        }
+        c.level = rail0 >= 0 && (bed_host[i] >= 0 || (c.host < 0 && keeps_level(o)));
+        if (class_of(o) == B_RAIL) c.order = rank[o];
+        if (is_car(o)) {
+            c.front = point(at<uint8_t*>(o, E_FRONT_DOT));
+            c.front_to = point(pos_target(o + E_FRONT_DOT));
+            c.rear = point(at<uint8_t*>(o, E_REAR_DOT));
+            c.rear_to = point(pos_target(o + E_REAR_DOT));
+            if (const auto k = index.find(car_prev(o)); car_prev(o) && k != index.end()) c.prev = k->second;
+            if (const auto k = index.find(car_next(o)); car_next(o) && k != index.end()) c.next = k->second;
+            c.order_at = order_point(o, points);
+        }
+        if (nvid_of(o) == VID_SEMAPHORE && rail0 >= 0)
+            if (uint8_t* d = post_dot(o)) c.post = point(d);
+        copy.objects.push_back(c);
+    }
+    if (rail0 >= 0) copy_lines(points, copy, line_sources);
+    if (sources) *sources = kept;
+    return true;
 }
 
 // The clipboard's format: "OLOB", its version, the copying game's process, the count, then per object
-// the fields below (little-endian, ints and floats of 4 bytes) and its factory list.
-constexpr uint32_t CLIP_MAGIC = 0x424f4c4f, CLIP_VERSION = 1;
-constexpr uint32_t CLIP_MAX_OBJECTS = 4096, CLIP_MAX_ITEMS = 256;
+// the fields below (little-endian, ints and floats of 4 bytes) and its factory list. Version 1 holds objects
+// only. A copy with track in it - rails, cars or push lines - is version 2, which an editor of version 1
+// refuses whole (it would lay the rails as loose objects): after each object's fields of version 1 its `level`,
+// a rail's turn, a car's ends, couplings, flags and its place along its links, a post's rail point; after the
+// objects the push lines.
+constexpr uint32_t CLIP_MAGIC = 0x424f4c4f, CLIP_VERSION = 1, CLIP_VERSION_TRACK = 2;
+constexpr uint32_t CLIP_MAX_OBJECTS = 4096, CLIP_MAX_ITEMS = 256, CLIP_MAX_LINES = 1024;
 UINT clip_format() {
     static const UINT format = RegisterClipboardFormatA("OpenLocoland editor objects");
     return format;
@@ -4911,6 +5084,10 @@ HWND game_window() { return world() ? at<HWND>(world(), 0x214) : nullptr; }   //
 struct ClipWriter {
     std::string bytes;
     template <typename T> void put(T v) { bytes.append(reinterpret_cast<const char*>(&v), sizeof v); }
+    void put_end(const ClipEnd& e) {
+        put(static_cast<int32_t>(e.rail));
+        put(static_cast<int32_t>(e.end));
+    }
 };
 struct ClipReader {
     const std::string& bytes;
@@ -4923,15 +5100,22 @@ struct ClipReader {
         pos += sizeof v;
         return v;
     }
+    ClipEnd get_end() {
+        ClipEnd e;
+        e.rail = get<int32_t>();
+        e.end = get<int32_t>() ? 1 : 0;
+        return e;
+    }
 };
 
-std::string clip_bytes(const std::vector<Clip>& clip) {
+std::string clip_bytes(const Copy& copy) {
+    const bool track = copy_has_track(copy);
     ClipWriter w;
     w.put(CLIP_MAGIC);
-    w.put(CLIP_VERSION);
+    w.put(track ? CLIP_VERSION_TRACK : CLIP_VERSION);
     w.put(static_cast<uint32_t>(GetCurrentProcessId()));
-    w.put(static_cast<uint32_t>(clip.size()));
-    for (const Clip& c : clip) {
+    w.put(static_cast<uint32_t>(copy.objects.size()));
+    for (const Clip& c : copy.objects) {
         const State& st = c.state;
         uint8_t* v = vid_by_number(c.nvid);
         w.put(static_cast<int32_t>(c.nvid));
@@ -4958,26 +5142,49 @@ std::string clip_bytes(const std::vector<Clip>& clip) {
         w.put(static_cast<int32_t>(st.frozen));
         w.put(static_cast<uint32_t>(st.items.size()));
         for (short n : st.items) w.put(static_cast<int16_t>(n));
+        if (!track) continue;
+        w.put(static_cast<uint8_t>(c.level));
+        w.put(static_cast<int32_t>(c.order));
+        w.put_end(c.front);
+        w.put_end(c.front_to);
+        w.put_end(c.rear);
+        w.put_end(c.rear_to);
+        w.put(static_cast<int32_t>(c.prev));
+        w.put(static_cast<int32_t>(c.next));
+        w.put_end(c.post);
+        w.put(static_cast<uint32_t>(st.car_flags & 1));   // it stands backwards on its ends
+        w.put(static_cast<int32_t>(st.front[POS_DISTANCE / 4]));
+        w.put(static_cast<int32_t>(st.rear[POS_DISTANCE / 4]));
+    }
+    if (track) {
+        w.put(static_cast<uint32_t>(copy.lines.size()));
+        for (const ClipLine& l : copy.lines) {
+            w.put_end(l.b);
+            w.put_end(l.e);
+            w.put(static_cast<int32_t>(l.flag));
+            w.put(static_cast<int32_t>(l.no_building));
+        }
     }
     return w.bytes;
 }
 
 // The text form: what was copied, a line an object.
-std::wstring clip_text(const std::vector<Clip>& clip) {
+std::wstring clip_text(const Copy& copy) {
     std::wstring text = L"OpenLocoland editor objects\r\n";
-    for (const Clip& c : clip) {
+    for (const Clip& c : copy.objects) {
         wchar_t line[160];
         std::swprintf(line, 160, L"VID %d at %+.0f,%+.0f, %.0f above the ground, direction %d, army %d%ls%ls\r\n", c.nvid, c.dx, c.dy, c.lift,
                       c.state.direction, c.state.army, c.host >= 0 ? L", in its host" : L"", c.state.frozen >= 0 ? L", frozen" : L"");
         text += line;
     }
+    if (!copy.lines.empty()) text += L"push lines: " + std::to_wstring(copy.lines.size()) + L"\r\n";
     return text;
 }
 
 // Puts the copy onto the clipboard; false when Windows would not take it.
-bool clip_to_clipboard(const std::vector<Clip>& clip) {
-    const std::string bytes = clip_bytes(clip);
-    const std::wstring text = clip_text(clip);
+bool clip_to_clipboard(const Copy& copy) {
+    const std::string bytes = clip_bytes(copy);
+    const std::wstring text = clip_text(copy);
     if (!clip_format() || !OpenClipboard(game_window())) return false;
     EmptyClipboard();
     bool ok = false;
@@ -4996,9 +5203,9 @@ bool clip_to_clipboard(const std::vector<Clip>& clip) {
     return ok;
 }
 
-// The clipboard's objects: 1 read into `clip` (`other`: copied in another game), 0 none there, -1 there
+// The clipboard's objects: 1 read into `copy` (`other`: copied in another game), 0 none there, -1 there
 // but refused (the message said why).
-int clip_from_clipboard(std::vector<Clip>& clip, bool& other) {
+int clip_from_clipboard(Copy& copy, bool& other) {
     if (!clip_format() || !IsClipboardFormatAvailable(clip_format()) || !OpenClipboard(game_window())) return 0;
     std::string bytes;
     if (HANDLE memory = GetClipboardData(clip_format())) {
@@ -5010,15 +5217,16 @@ int clip_from_clipboard(std::vector<Clip>& clip, bool& other) {
     CloseClipboard();
     ClipReader r{bytes};
     const uint32_t magic = r.get<uint32_t>(), version = r.get<uint32_t>(), process = r.get<uint32_t>(), count = r.get<uint32_t>();
-    if (!r.ok || magic != CLIP_MAGIC || version != CLIP_VERSION) {
-        patch::log("edit: the clipboard's objects refused - format %08X version %u, this editor reads version %u", magic, version,
-                   CLIP_VERSION);
+    if (!r.ok || magic != CLIP_MAGIC || (version != CLIP_VERSION && version != CLIP_VERSION_TRACK)) {
+        patch::log("edit: the clipboard's objects refused - format %08X version %u, this editor reads versions %u and %u", magic, version,
+                   CLIP_VERSION, CLIP_VERSION_TRACK);
         MESSAGE("MsgClipVersion", "the clipboard holds objects of another version of the editor (%u, this one reads %u) - nothing pasted",
-                version, CLIP_VERSION);
+                version, CLIP_VERSION_TRACK);
         return -1;
     }
+    const bool track = version == CLIP_VERSION_TRACK;
     other = process != GetCurrentProcessId();
-    std::vector<Clip> read;
+    Copy read;
     std::string left_out;
     for (uint32_t i = 0; i < count && i < CLIP_MAX_OBJECTS && r.ok; ++i) {
         Clip c{};
@@ -5048,6 +5256,20 @@ int clip_from_clipboard(std::vector<Clip>& clip, bool& other) {
         const uint32_t items = r.get<uint32_t>();
         if (items > CLIP_MAX_ITEMS) r.ok = false;
         for (uint32_t k = 0; k < items && r.ok; ++k) st.items.push_back(r.get<int16_t>());
+        if (track && r.ok) {
+            c.level = r.get<uint8_t>() != 0;
+            c.order = r.get<int32_t>();
+            c.front = r.get_end();
+            c.front_to = r.get_end();
+            c.rear = r.get_end();
+            c.rear_to = r.get_end();
+            c.prev = r.get<int32_t>();
+            c.next = r.get<int32_t>();
+            c.post = r.get_end();
+            st.car_flags = r.get<uint32_t>() & 1;
+            st.front[POS_DISTANCE / 4] = r.get<int32_t>();
+            st.rear[POS_DISTANCE / 4] = r.get<int32_t>();
+        }
         if (!r.ok) break;
         st.present = true;
         uint8_t* v = vid_by_number(c.nvid);
@@ -5056,123 +5278,129 @@ int clip_from_clipboard(std::vector<Clip>& clip, bool& other) {
             left_out += (left_out.empty() ? "" : ", ") + std::to_string(c.nvid);
             c.nvid = -1;   // kept for the hosts' indices, not made
         }
-        read.push_back(c);
+        read.objects.push_back(c);
     }
-    if (!r.ok || read.size() != count || count == 0) {
-        patch::log("edit: the clipboard's objects refused - %u objects announced, %u whole", count, static_cast<unsigned>(read.size()));
+    if (track && r.ok && read.objects.size() == count) {
+        const uint32_t lines = r.get<uint32_t>();
+        if (lines > CLIP_MAX_LINES) r.ok = false;
+        for (uint32_t i = 0; i < lines && r.ok; ++i) {
+            ClipLine l;
+            l.b = r.get_end();
+            l.e = r.get_end();
+            l.flag = r.get<int32_t>();
+            l.no_building = r.get<int32_t>() ? 1 : 0;
+            read.lines.push_back(l);
+        }
+    }
+    if (!r.ok || read.objects.size() != count || count == 0) {
+        patch::log("edit: the clipboard's objects refused - %u objects announced, %u whole", count, static_cast<unsigned>(read.objects.size()));
         MESSAGE("MsgClipBroken", "the clipboard's objects are not whole - nothing pasted");
         return -1;
     }
-    for (Clip& c : read)
-        if (c.host < -1 || c.host >= static_cast<int>(read.size())) c.host = -1;
-    for (Clip& c : read)   // a gun or a piece goes with its host
-        if (c.host >= 0 && read[c.host].nvid < 0) c.nvid = -1;
+    // every index into the copy within it, a rail point only on one of its rails
+    const int n = static_cast<int>(read.objects.size());
+    auto inside = [&](int& i) {
+        if (i < -1 || i >= n) i = -1;
+    };
+    auto on_rail = [&](ClipEnd& e) {
+        if (e.rail < 0 || e.rail >= n || !clip_rail(read.objects[e.rail])) e = ClipEnd();
+    };
+    for (Clip& c : read.objects) {
+        inside(c.host);
+        inside(c.prev);
+        inside(c.next);
+        for (ClipEnd* e : {&c.front, &c.front_to, &c.rear, &c.rear_to, &c.post}) on_rail(*e);
+    }
+    for (ClipLine& l : read.lines) {
+        on_rail(l.b);
+        on_rail(l.e);
+    }
+    for (Clip& c : read.objects)   // a gun or a piece goes with its host, a bed with its rail
+        if (c.host >= 0 && read.objects[c.host].nvid < 0) c.nvid = -1;
     if (!left_out.empty()) {
         patch::log("edit: the clipboard's VIDs %s are not this game's - left out", left_out.c_str());
         MESSAGE("MsgClipVids", "VID %s of the clipboard is not in this game - left out", left_out.c_str());
     }
-    clip = read;
+    copy = read;
     return 1;
 }
 
 // What a copy of the selection takes: its object and group, or a selection of several's objects with theirs,
-// the one clicked last first (the paste puts it at the cursor) - not the rails and the cars among them
-// (`left`: how many of those).
-std::vector<uint8_t*> copied_objects(unsigned& left) {
-    left = 0;
+// the one clicked last first (the paste puts it at the cursor).
+std::vector<uint8_t*> copied_objects() {
     const std::vector<uint8_t*> roots = several();
-    if (roots.empty()) return g_selection;
-    std::vector<uint8_t*> kept;
-    for (uint8_t* r : roots)
-        if (why_not_copied(r).english[0]) ++left;
-        else kept.push_back(r);
-    return several_objects(kept, false);
+    return roots.empty() ? g_selection : several_objects(roots, false);
+}
+
+// The copy of the selection into `copy`; false, with the reason in the status line, when there is nothing to copy.
+bool copy_selected(Copy& copy, unsigned& cars_left) {
+    const std::vector<uint8_t*> objects = copied_objects();
+    if (objects.empty() || removed(objects[0])) {
+        MESSAGE("MsgCopyNothing", "nothing selected to copy (Select: a click on an object)");
+        return false;
+    }
+    if (!clip_of(objects, copy, nullptr, nullptr, &cars_left)) {
+        MESSAGE("MsgCopyCarsAlone", "a train car is copied with the rails it stands on - select them too (BOX TAKES: TRACK TOO)");
+        return false;
+    }
+    return true;
+}
+
+// "copied ..." for the status line: what the copy holds.
+std::string copy_summary(const Copy& copy) {
+    unsigned rails = 0, cars = 0, others = 0;
+    for (size_t i = 0; i < copy.objects.size(); ++i) {
+        const Clip& c = copy.objects[i];
+        if (clip_rail(c)) ++rails;
+        else if (clip_car(c)) ++cars;
+        else if (c.host < 0) ++others;   // a host's guns and pieces are its part, a bed its rail's
+    }
+    std::string text;
+    auto add = [&](const std::string& part) { text += (text.empty() ? "" : ", ") + part; };
+    if (others) add(ui_printf(ui_format("MsgCopyObjects", "%u objects"), others));
+    if (rails) add(ui_printf(ui_format("MsgCopyRails", "%u rails"), rails));
+    if (cars) add(ui_printf(ui_format("MsgCopyCars", "%u train cars"), cars));
+    if (!copy.lines.empty()) add(ui_printf(ui_format("MsgCopyLines", "%u push lines"), static_cast<unsigned>(copy.lines.size())));
+    return text;
 }
 
 void copy_selection() {
     unsigned left = 0;
-    const std::vector<uint8_t*> objects = copied_objects(left);
-    if (objects.empty() && left) {
-        MESSAGE("MsgCopyNoneOfSeveral", "none of the %u selected objects is copied (rails and train cars are not)", left);
-        return;
-    }
-    if (!clip_of(objects, g_clip)) return;
+    Copy copy;
+    if (!copy_selected(copy, left)) return;
+    g_clip = copy;
     const bool shared = clip_to_clipboard(g_clip);
-    patch::log("edit: copy - %u objects%s%s", static_cast<unsigned>(g_clip.size()),
-               shared ? ", on the clipboard too" : ", the clipboard would not take them", left ? " (rails or cars of the selection left out)" : "");
-    if (!several().empty())
-        MESSAGE("MsgCopiedSeveral", "copied %u objects%s - Ctrl+V puts them where the cursor is, in another editor too",
-                static_cast<unsigned>(several().size() - left),   // the selected ones, a host's guns and pieces its part
-                left ? ui_printf(ui_format("MsgCopyLeftOut", " (%u rails or train cars left out)"), left).c_str() : "");
+    patch::log("edit: copy - %u objects, %u push lines%s%s", static_cast<unsigned>(g_clip.objects.size()), static_cast<unsigned>(g_clip.lines.size()),
+               shared ? ", on the clipboard too" : ", the clipboard would not take them", left ? " (cars off the copied rails left out)" : "");
+    if (!several().empty() || copy_has_track(g_clip))
+        MESSAGE("MsgCopiedTrack", "copied %s%s - Ctrl+V puts them where the cursor is, in another editor too", copy_summary(g_clip).c_str(),
+                left ? ui_printf(ui_format("MsgCopyCarsLeft", " (%u train cars left out: they stand on rails that are not copied)"), left).c_str() : "");
     else
-        MESSAGE("MsgCopied", "copied VID %d%s - Ctrl+V puts it where the cursor is, in another editor too", g_clip[0].nvid,
-                g_clip.size() > 1 ? ui_printf(ui_format("MsgAndMore", " and %u more"), static_cast<unsigned>(g_clip.size() - 1)).c_str() : "");
+        MESSAGE("MsgCopied", "copied VID %d%s - Ctrl+V puts it where the cursor is, in another editor too", g_clip.objects[0].nvid,
+                g_clip.objects.size() > 1 ? ui_printf(ui_format("MsgAndMore", " and %u more"), static_cast<unsigned>(g_clip.objects.size() - 1)).c_str()
+                                          : "");
 }
 
-// The clip with its first object at the map point x, y.
-void paste_at(const std::vector<Clip>& clip, float x, float y, const UiText& what) {
-    std::vector<uint8_t*> made, made_of(clip.size(), nullptr);   // made_of: by the clip's index
-    for (size_t ci = 0; ci < clip.size(); ++ci) {
-        const Clip& c = clip[ci];
-        uint8_t* v = c.nvid >= 0 ? vid_by_number(c.nvid) : nullptr;
-        if (!v) continue;
-        const float px = x + c.dx, py = y + c.dy;
-        const float pz = c.state.region ? c.state.z : ground_z(v, px, py) + (vid_liftable(v) ? c.lift : 0.0f);
-        uint8_t* o = create(c.nvid, px, py, pz, c.state.direction, c.state.army);
-        if (!o) continue;
-        State st = c.state;
-        st.x = px, st.y = py, st.z = pz;
-        st.present = true;
-        st.car = false;
-        apply(o, st);
-        made.push_back(o);
-        made_of[ci] = o;
+// The copy to paste: the clipboard's objects when it holds them - this game's own copy too, the same bytes -,
+// else this game's last copy (something else copied since, in another program). False: nothing, or refused (said).
+bool copy_to_paste(Copy& copy, bool quiet = false) {
+    bool other = false;
+    const int shared = clip_from_clipboard(copy, other);
+    if (shared < 0) return false;
+    if (shared == 0) copy = g_clip;   // nothing of ours on the clipboard: this game's last copy
+    if (copy.objects.empty()) {
+        if (!quiet) MESSAGE("MsgPasteNothing", "nothing copied yet (Ctrl+C copies the selected object)");
+        return false;
     }
-    for (size_t ci = 0; ci < clip.size(); ++ci)
-        if (clip[ci].host >= 0 && made_of[ci] && made_of[clip[ci].host]) own_part(made_of[ci], made_of[clip[ci].host]);
-    if (made.empty()) {
-        MESSAGE("MsgNotCreated", "VID %d could not be created", clip[0].nvid);
-        return;
-    }
-    std::vector<State> before = states(made);
-    for (State& b : before) b.present = false;
-    commit(what, made, before);
-    std::vector<uint8_t*> roots;   // the copy's objects that are no gun or piece of a host copied with them
-    for (size_t ci = 0; ci < clip.size(); ++ci)
-        if (made_of[ci] && (clip[ci].host < 0 || !made_of[clip[ci].host])) roots.push_back(made_of[ci]);
-    // as placed: the ground under a building at its height - under each building of a copy of several, a cell
-    // under two of them keeping its height before the first and after the last
-    std::vector<GridChange> grid;
-    for (uint8_t* r : roots) {
-        if (class_of(r) != B_BUILDING && class_of(r) != B_DEPO) continue;
-        for (const GridChange& g : flatten_under(r)) {
-            const auto k = std::find_if(grid.begin(), grid.end(), [&](const GridChange& e) { return e.cx == g.cx && e.cy == g.cy; });
-            if (k == grid.end()) grid.push_back(g);
-            else k->after = g.after;
-        }
-    }
-    if (!grid.empty()) {
-        g_undo.back().grid = grid;
-        step_paint(relief_for(g_undo.back().grid));
-    }
-    choose_entry(0);   // Select: the copy can be dragged at once
-    g_selection = group_of(made[0]);
-    if (roots.size() >= 2) set_several(roots, made[0]);   // a copy of several: all of it selected
-    MESSAGE("MsgPasted", "pasted VID %d at %.0f,%.0f%s", nvid_of(made[0]), at<float>(made[0], O_X), at<float>(made[0], O_Y),
-            made.size() > 1 ? ui_printf(ui_format("MsgAndMore", " and %u more"), static_cast<unsigned>(made.size() - 1)).c_str() : "");
+    if (shared && other)
+        patch::log("edit: paste - %u objects from the clipboard, copied in another game", static_cast<unsigned>(copy.objects.size()));
+    return true;
 }
 
 void paste() {
-    std::vector<Clip> clip;
-    bool other = false;
-    const int shared = clip_from_clipboard(clip, other);
-    if (shared < 0) return;
-    if (shared == 0) clip = g_clip;   // nothing of ours on the clipboard: this game's last copy
-    if (clip.empty()) {
-        MESSAGE("MsgPasteNothing", "nothing copied yet (Ctrl+C copies the selected object)");
-        return;
-    }
-    if (shared && other) patch::log("edit: paste - %u objects from the clipboard, copied in another game", static_cast<unsigned>(clip.size()));
+    Copy copy;
+    if (!copy_to_paste(copy)) return;
+    const std::vector<Clip>& clip = copy.objects;
     // the first object made stands where the cursor is (the copy's first may have been left out)
     size_t first = 0;
     while (first < clip.size() && clip[first].nvid < 0) ++first;
@@ -5180,18 +5408,14 @@ void paste() {
     float x, y, z;
     map_point(g_mouse, vid_by_number(clip[first].nvid), x, y, z);
     grid_snap(x, y);
-    paste_at(clip, x - clip[first].dx, y - clip[first].dy, {"OpPaste", "paste"});
+    paste_at(copy, x - clip[first].dx, y - clip[first].dy, {"OpPaste", "paste"});
 }
 
 void duplicate() {
-    std::vector<Clip> clip;
+    Copy copy;
     unsigned left = 0;
-    const std::vector<uint8_t*> objects = copied_objects(left);
-    if (objects.empty() && left) {
-        MESSAGE("MsgCopyNoneOfSeveral", "none of the %u selected objects is copied (rails and train cars are not)", left);
-        return;
-    }
-    if (!clip_of(objects, clip)) return;
+    if (!copy_selected(copy, left)) return;
+    const std::vector<Clip>& clip = copy.objects;
     // beside the original: its width and 8 px to the right - a copy of several beside all of it
     float from = 0, to = 0;
     for (const Clip& c : clip) {
@@ -5202,7 +5426,7 @@ void duplicate() {
     }
     float dx = (std::max)(16.0f, to - from + 8);
     if (g_grid_on && g_grid_size > 1) dx = std::ceil(dx / g_grid_size) * g_grid_size;
-    paste_at(clip, clip[0].state.x + dx, clip[0].state.y, {"OpDuplicate", "duplicate"});
+    paste_at(copy, clip[0].state.x + dx, clip[0].state.y, {"OpDuplicate", "duplicate"});
 }
 
 // ---- the track ----
@@ -6798,6 +7022,76 @@ void start_line() {
     MESSAGE("MsgTrackFrom", "track: a line from %.1f,%.1f", p.x, p.y);
 }
 
+// The ground under a rail to lay, as the Track tool changes it (the changes are returned, not made): only where
+// the rail lies on it or under it - the cells it crosses whose ground was at most FLAT_SLACK below its
+// level, or above it (a cutting), go to the level (along a ramp sloping with it), the cells
+// around them half way. A rail above the ground (a ramp's climb, a raised line, a dip under a
+// line) leaves the ground as it was: the authors' pictures have the embankment painted in, and
+// here the bed (its decal, or the Paint tool's GRAVEL BED band, which follows the rail's height)
+// gives it - raising the GRID made a ridge in the picture's relief with ragged edges (the
+// user's rule of 2026-11-05) - unless `raise` says to lift it (G, the row's GROUND UNDER RISING RAILS).
+// The rail goes from `from` at `level` to `to`, `ramp` (-1, 0, 1) times rail::RAMP higher there. `line_cells`
+// and `original` are the line's so far - the cells its rails cross and every cell's height before the line -,
+// so rails laid one after another flatten as map_tool.py track does for the whole track. The Track tool's
+// steps and the rails of a paste or a mirror (lay_copy_rails) share it.
+std::vector<GridChange> rail_ground(const rail::Segment& seg, rail::Point from, rail::Point to, int level, int ramp, Raise raise_mode,
+                                    std::set<rail::Cell>& line_cells, std::map<rail::Cell, short>& line_original) {
+    auto level_at = [&](const rail::Cell& c) {
+        const double ux = to.x - from.x, uy = to.y - from.y, len2 = ux * ux + uy * uy;
+        double t = len2 > 0 ? ((c.first * 8 + 4 - from.x) * ux + (c.second * 8 + 4 - from.y) * uy) / len2 : 0;
+        t = (std::max)(0.0, (std::min)(1.0, t));
+        return static_cast<short>(level + std::lround(ramp * rail::RAMP * t));
+    };
+    std::set<rail::Cell> cells, buffer;
+    rail::cells({seg}, grid_width(), grid_height(), cells, buffer);
+    auto original = [&](const rail::Cell& c) {
+        auto it = line_original.find(c);
+        if (it == line_original.end()) it = line_original.emplace(c, ground_cell(c.first, c.second)).first;
+        return it->second;
+    };
+    auto on_ground = [&](const rail::Cell& c) { return original(c) >= level_at(c) - FLAT_SLACK; };
+    const bool raise = raise_mode != Raise::Off;
+    std::vector<GridChange> here;
+    std::vector<rail::Cell> raised;   // crossed cells under the rail lifted to it (G)
+    for (const rail::Cell& c : cells) {
+        original(c);
+        line_cells.insert(c);
+        if (!on_ground(c) && !raise) continue;   // the rail above the ground: it stays
+        if (!on_ground(c)) raised.push_back(c);
+        const short before = ground_cell(c.first, c.second);
+        if (before != level_at(c)) here.push_back({c.first, c.second, before, level_at(c)});
+    }
+    for (const rail::Cell& c : buffer) {
+        if (line_cells.count(c)) continue;   // a cell of the track stays at its level
+        if (!on_ground(c) && !raise) continue;
+        const short before = ground_cell(c.first, c.second);
+        const short after = static_cast<short>(rail::ramp(original(c), level_at(c)));
+        if (before != after && (on_ground(c) || after > before)) here.push_back({c.first, c.second, before, after});
+    }
+    if (raise_mode == Raise::Soft) {   // the slope round the raised cells
+        std::map<rail::Cell, short> slope;
+        for (const rail::Cell& c : raised)
+            for (int dy = -RAISE_RING; dy <= RAISE_RING; ++dy)
+                for (int dx = -RAISE_RING; dx <= RAISE_RING; ++dx) {
+                    const rail::Cell n{c.first + dx, c.second + dy};
+                    if (n.first < 0 || n.second < 0 || n.first >= grid_width() || n.second >= grid_height() || line_cells.count(n) ||
+                        buffer.count(n))
+                        continue;
+                    const float d = std::hypot(static_cast<float>(dx), static_cast<float>(dy));
+                    if (d > RAISE_RING + 0.5f) continue;
+                    const float t = 1 - d / (RAISE_RING + 1.5f), w = t * t * (3 - 2 * t);
+                    const short base = original(n);
+                    const short want = static_cast<short>(std::lround(base + (level_at(c) - base) * w));
+                    if (want > base && want > (slope.count(n) ? slope[n] : base)) slope[n] = want;
+                }
+        for (const auto& n : slope) {
+            const short before = ground_cell(n.first.first, n.first.second);
+            if (n.second > before) here.push_back({n.first.first, n.first.second, before, n.second});
+        }
+    }
+    return here;
+}
+
 void lay_step() {
     const std::vector<RailObject> rails = map_rails();
     const TrackStep s = next_step(rails);
@@ -6826,69 +7120,9 @@ void lay_step() {
         const rail::Segment& seg = s.segments[k];
         const rail::Point from = s.points[k], to = s.points[k + 1];
         const int ramp = g_ramp;
-        // the ground (not under rails on the swamp's supports: they stand on it as it is): only where the rail
-        // lies on it or under it - the cells it crosses whose ground was at most FLAT_SLACK below its
-        // level, or above it (a cutting), go to the level (along a ramp sloping with it), the cells
-        // around them half way. A rail above the ground (a ramp's climb, a raised line, a dip under a
-        // line) leaves the ground as it was: the authors' pictures have the embankment painted in, and
-        // here the bed (its decal, or the Paint tool's GRAVEL BED band, which follows the rail's height)
-        // gives it - raising the GRID made a ridge in the picture's relief with ragged edges (the
-        // user's rule of 2026-11-05).
-        auto level_at = [&](const rail::Cell& c) {
-            const double ux = to.x - from.x, uy = to.y - from.y, len2 = ux * ux + uy * uy;
-            double t = len2 > 0 ? ((c.first * 8 + 4 - from.x) * ux + (c.second * 8 + 4 - from.y) * uy) / len2 : 0;
-            t = (std::max)(0.0, (std::min)(1.0, t));
-            return static_cast<short>(g_line_level + std::lround(ramp * rail::RAMP * t));
-        };
-        std::set<rail::Cell> cells, buffer;
-        rail::cells({seg}, grid_width(), grid_height(), cells, buffer);
-        auto original = [&](const rail::Cell& c) {
-            auto it = g_line_original.find(c);
-            if (it == g_line_original.end()) it = g_line_original.emplace(c, ground_cell(c.first, c.second)).first;
-            return it->second;
-        };
-        auto on_ground = [&](const rail::Cell& c) { return original(c) >= level_at(c) - FLAT_SLACK; };
-        const bool raise = g_raise_ground != Raise::Off;
+        // the ground under it (rail_ground) - not under rails on the swamp's supports: they stand on it as it is
         std::vector<GridChange> here;
-        if (!supports) {
-            std::vector<rail::Cell> raised;   // crossed cells under the rail lifted to it (G)
-            for (const rail::Cell& c : cells) {
-                original(c);
-                g_line_cells.insert(c);
-                if (!on_ground(c) && !raise) continue;   // the rail above the ground: it stays
-                if (!on_ground(c)) raised.push_back(c);
-                const short before = ground_cell(c.first, c.second);
-                if (before != level_at(c)) here.push_back({c.first, c.second, before, level_at(c)});
-            }
-            for (const rail::Cell& c : buffer) {
-                if (g_line_cells.count(c)) continue;   // a cell of the track stays at its level
-                if (!on_ground(c) && !raise) continue;
-                const short before = ground_cell(c.first, c.second);
-                const short after = static_cast<short>(rail::ramp(original(c), level_at(c)));
-                if (before != after && (on_ground(c) || after > before)) here.push_back({c.first, c.second, before, after});
-            }
-            if (g_raise_ground == Raise::Soft) {   // the slope round the raised cells
-                std::map<rail::Cell, short> slope;
-                for (const rail::Cell& c : raised)
-                    for (int dy = -RAISE_RING; dy <= RAISE_RING; ++dy)
-                        for (int dx = -RAISE_RING; dx <= RAISE_RING; ++dx) {
-                            const rail::Cell n{c.first + dx, c.second + dy};
-                            if (n.first < 0 || n.second < 0 || n.first >= grid_width() || n.second >= grid_height() || g_line_cells.count(n) ||
-                                buffer.count(n))
-                                continue;
-                            const float d = std::hypot(static_cast<float>(dx), static_cast<float>(dy));
-                            if (d > RAISE_RING + 0.5f) continue;
-                            const float t = 1 - d / (RAISE_RING + 1.5f), w = t * t * (3 - 2 * t);
-                            const short base = original(n);
-                            const short want = static_cast<short>(std::lround(base + (level_at(c) - base) * w));
-                            if (want > base && want > (slope.count(n) ? slope[n] : base)) slope[n] = want;
-                        }
-                for (const auto& n : slope) {
-                    const short before = ground_cell(n.first.first, n.first.second);
-                    if (n.second > before) here.push_back({n.first.first, n.first.second, before, n.second});
-                }
-            }
-        }
+        if (!supports) here = rail_ground(seg, from, to, g_line_level, ramp, g_raise_ground, g_line_cells, g_line_original);
         for (const GridChange& g : here) set_ground_cell(g.cx, g.cy, g.after);
         const float z = line_rail_z(g_line_nvid) - (ramp < 0 ? rail::RAMP : 0);
         uint8_t* r = create(g_line_nvid, static_cast<float>(seg.x), static_cast<float>(seg.y), z, step_direction(seg, from, ramp), 0);
@@ -10989,6 +11223,886 @@ void give_building_line(uint8_t* o) {
 // each is one step of the history as it stands; the brush's repeat timer stops.
 HWND g_window = nullptr;   // the window of the timer
 
+// ---- the track in a copy; the mirror ----
+//
+// A player's wish of the Discord (2026-12, "Ability to mirror a selection of rails and/or entities": "select a
+// part of a map, and mirror it either as clipboard contents or what is already selected"). Ctrl+M mirrors the
+// selection left-right, Ctrl+Shift+M top-bottom, the Select tool's row MIRROR and the Menu's MIRROR the same;
+// with nothing selected it is the copy that is mirrored, so the next Ctrl+V pastes it so.
+//
+// One arithmetic for both (mirror_copy, editor_mirror.h): the selection is taken as a copy (clip_of) - every
+// object's place from the first one, its turn, a rail's shape, a car's ends and a push line's ends as points of
+// the copy's rails -, the copy is mirrored around its first object, and then
+//  - a paste makes it anew where the cursor is (paste_at),
+//  - a mirror in place puts it back onto the selection (mirror_selection): the first object where the mirror of
+//    the selection's middle puts it - with rails in it the middle of the rails' ends, so the mirrored rails lie
+//    on the same lattice and a line through the selection meets the track again at both ends; the objects move
+//    there and turn (they stay the objects they were: a factory keeps its plan, a train its order), the rails
+//    are taken away and laid again in their mirrored shapes, the cars are put on the new rails' points, the push
+//    lines' ends go to the new points.
+// The rails are laid as the Track tool lays them (lay_copy_rails): World CreateObject one by one, in the order
+// the map had them, so Rail_Construct links them as loading would; the ground under them by the Track tool's
+// rule (rail_ground); their beds or supports as they lay. What stands on mirrored rails goes with them, selected
+// or not, as it goes with deleted rails: a train with every car on them is mirrored, the cars of a train that
+// stands only partly on them are taken away (said), the money crates and mines on their points move with the points.
+// A post beside mirrored track is put across it: the engine's posts stand to the right of their trains, and a
+// mirror alone would leave it on their left, its light and its line no longer its own.
+//
+// What a mirror cannot do, said in the status line where it happens: an object with one look keeps its picture
+// (the pictures are painted with their light, there is no mirrored one - it only moves); the ground, its
+// picture, the water and the beds painted into it are not the selection's; a line of the mission's script is not
+// the editor's to move; an arrival's or an order's point elsewhere stays where it is.
+
+// The push lines whose two ends are points of the copy's rails (clip_of).
+void copy_lines(const std::map<uint8_t*, ClipEnd>& points, Copy& copy, std::vector<int>* sources) {
+    const std::vector<PushLine>& lines = mission_push_lines();
+    for (size_t i = 0; i < lines.size(); ++i) {
+        const Trace t = trace(lines[i]);
+        if (t.error || t.path.empty()) continue;
+        const auto b = points.find(t.path.front()), e = points.find(t.path.back());
+        if (b == points.end() || e == points.end()) continue;
+        copy.lines.push_back({b->second, e->second, lines[i].flag, lines[i].no_building});
+        if (sources) sources->push_back(static_cast<int>(i));
+    }
+}
+
+// A car's order to a rail point of the copy's rails: that point (a mirror in place takes the order along).
+ClipEnd order_point(uint8_t* car, const std::map<uint8_t*, ClipEnd>& points) {
+    Order o;
+    if (!order_of(car, o) || o.target || (!o.x && !o.y)) return {};
+    uint8_t* d = nearest_dot(o.x, o.y);
+    if (!d || std::abs(dot_screen(d).x - o.x) > 4 || std::abs(dot_screen(d).y - o.y) > 4) return {};
+    const auto it = points.find(d);
+    return it == points.end() ? ClipEnd{} : it->second;
+}
+
+struct LaidCopy {
+    std::vector<uint8_t*> of;       // by the copy's index: the rail or bed made, nullptr none
+    std::vector<uint8_t*> made;     // in the order made
+    std::vector<GridChange> grid;   // the ground under them
+    unsigned refused = 0;           // rails a point of 6 links kept out
+};
+
+// The copy's rails laid with its first object at (x, y), each `rise` higher than it was: one by one in the
+// map's order through World CreateObject, as the Track tool lays a rail (Rail_Construct links it to the rails
+// at its ends), the ground under it by the Track tool's rule - not under rails on the swamp's supports -, its
+// bed or supports with it. The one rail not laid is one that would give a point a 7th link, the engine's limit.
+LaidCopy lay_copy_rails(const Copy& copy, float x, float y, float rise) {
+    const std::vector<Clip>& clip = copy.objects;
+    LaidCopy laid;
+    laid.of.assign(clip.size(), nullptr);
+    std::vector<int> order, bed(clip.size(), -1);
+    for (size_t i = 0; i < clip.size(); ++i) {
+        if (clip[i].nvid < 0) continue;
+        if (clip_rail(clip[i])) order.push_back(static_cast<int>(i));
+        else if (clip_bed(copy, i)) bed[static_cast<size_t>(clip[i].host)] = static_cast<int>(i);
+    }
+    std::stable_sort(order.begin(), order.end(), [&](int a, int b) { return clip[a].order < clip[b].order; });
+    std::vector<rail::Rail> there = rails_of(map_rails());
+    std::set<rail::Cell> line_cells;
+    std::map<rail::Cell, short> original;
+    for (int i : order) {
+        const Clip& c = clip[static_cast<size_t>(i)];
+        const float px = x + c.dx, py = y + c.dy, pz = c.state.z + rise;
+        const rail::Rail q = rail_shape_of(c.nvid, px, py, pz, c.state.direction);
+        there.push_back(q);
+        bool over = false;
+        for (int e = 0; e < 2 && !over; ++e)
+            for (const rail::JointPoint& j : rail::point_links(there, rail::end_of(q, e)))
+                if (j.z == rail::height_of(q, e) && j.links > rail::MAX_LINKS) over = true;
+        if (over) {
+            there.pop_back();
+            ++laid.refused;
+            patch::log("edit: a rail of the copy at %.1f,%.1f not laid - a point there already has 6 rails", px, py);
+            continue;
+        }
+        const int b = bed[static_cast<size_t>(i)];
+        std::vector<GridChange> here;
+        if (b < 0 || clip[static_cast<size_t>(b)].nvid != VID_EMBANKMENT) {
+            const bool down = q.z0 > q.z1;   // a ramp: from its lower end up
+            const rail::Point e0 = rail::end_of(q, 0), e1 = rail::end_of(q, 1);
+            const rail::Point from = down ? e1 : e0, to = down ? e0 : e1;
+            const rail::Segment seg{from, to, q.x, q.y, q.shape, e0, e1, q.z0, q.z1};
+            // its points stand 6 over its level (line_rail_z)
+            here = rail_ground(seg, from, to, (std::min)(q.z0, q.z1) - 6, q.z0 != q.z1 ? 1 : 0, Raise::Off, line_cells, original);
+        }
+        for (const GridChange& g : here) set_ground_cell(g.cx, g.cy, g.after);
+        uint8_t* r = create(c.nvid, px, py, pz, c.state.direction, 0);
+        if (!r) {
+            for (const GridChange& g : here) set_ground_cell(g.cx, g.cy, g.before);
+            there.pop_back();
+            continue;
+        }
+        for (const GridChange& g : here) {   // a cell an earlier rail changed keeps that one's "before"
+            auto it = std::find_if(laid.grid.begin(), laid.grid.end(), [&](const GridChange& o) { return o.cx == g.cx && o.cy == g.cy; });
+            if (it == laid.grid.end()) laid.grid.push_back(g);
+            else it->after = g.after;
+        }
+        laid.of[static_cast<size_t>(i)] = r;
+        laid.made.push_back(r);
+        if (g_test)
+            patch::log("edit: rail of the copy: VID %d shape %d at %.1f,%.1f z %.0f direction %d (points %d, %d), %u cells of ground%s", c.nvid, q.shape,
+                       px, py, pz, c.state.direction, q.z0, q.z1, static_cast<unsigned>(here.size()), b >= 0 ? ", its bed" : "");
+        if (b < 0) continue;
+        const Clip& under = clip[static_cast<size_t>(b)];
+        if (uint8_t* o = create(under.nvid, x + under.dx, y + under.dy, under.state.z + rise, under.state.direction, 0)) {
+            laid.of[static_cast<size_t>(b)] = o;
+            laid.made.push_back(o);
+        }
+    }
+    return laid;
+}
+
+int link_to(uint8_t* dot, uint8_t* other) {
+    for (int k = 0; k < links_of(dot); ++k)
+        if (at<uint8_t*>(link_at(dot, k), LINK_DOT) == other) return k;
+    return -1;
+}
+
+uint8_t* copy_dot(const ClipEnd& e, const std::vector<uint8_t*>& of) {
+    return e.rail >= 0 && e.rail < static_cast<int>(of.size()) ? rail_end_dot(of[static_cast<size_t>(e.rail)], e.end) : nullptr;
+}
+
+// A car's two ends put onto the points the copy's rails have now, as far along their links as they were
+// (Engine_UpdatePosition then stands it between them, turned along them). False when a point or a link is not
+// there (a rail of the copy was not laid).
+bool put_car_ends(uint8_t* car, const Clip& c, const std::vector<uint8_t*>& of) {
+    uint8_t* ends[2] = {copy_dot(c.front, of), copy_dot(c.rear, of)};
+    uint8_t* to[2] = {copy_dot(c.front_to, of), copy_dot(c.rear_to, of)};
+    const int* was[2] = {c.state.front, c.state.rear};
+    int pos[2][4];
+    for (int e = 0; e < 2; ++e) {
+        if (!ends[e] || !to[e]) return false;
+        const int link = link_to(ends[e], to[e]);
+        if (link < 0) return false;
+        const int length = at<int>(link_at(ends[e], link), LINK_LENGTH);
+        pos[e][POS_DOT / 4] = static_cast<int>(reinterpret_cast<uintptr_t>(ends[e]));
+        pos[e][POS_DISTANCE / 4] = (std::max)(0, (std::min)(length, was[e][POS_DISTANCE / 4]));
+        pos[e][2] = 0;   // RailPos.fraction
+        pos[e][POS_LINK / 4] = link;
+    }
+    std::memcpy(car + E_FRONT_DOT, pos[0], sizeof pos[0]);
+    std::memcpy(car + E_REAR_DOT, pos[1], sizeof pos[1]);
+    car_call(ENGINE_UPDATE_POSITION, car);
+    return true;
+}
+
+// Where a copy with rails goes: moved by less than a step so that its rails lie on the lattice of the map's
+// rails (the lattice of the map's rail end nearest to its first rail's; a map without rails: where it is), and
+// `rise`, how much higher its track stands than it did: its first rail as high above the ground as it was -
+// or, where an end of one of its rails then meets a rail end of the map the opposite way, at that end's height,
+// so the copy joins the track there.
+void track_place(const Copy& copy, int rail0, float& x, float& y, float& rise) {
+    const Clip& c = copy.objects[static_cast<size_t>(rail0)];
+    const std::vector<RailObject> rails = map_rails();
+    if (!rails.empty()) {
+        const rail::Point ref = rail::end_of(rail_shape_of(c.nvid, x + c.dx, y + c.dy, c.state.z, c.state.direction), 0);
+        rail::Point origin = ref;
+        double best = 1e18;
+        for (const RailObject& r : rails)
+            for (int i = 0; i < 2; ++i) {
+                const rail::Point e = rail::end_of(r.rail, i);
+                if (distance(e, ref) < best) {
+                    best = distance(e, ref);
+                    origin = e;
+                }
+            }
+        x += static_cast<float>(origin.x + std::round((ref.x - origin.x) / rail::HALF_X) * rail::HALF_X - ref.x);
+        y += static_cast<float>(origin.y + std::round((ref.y - origin.y) / rail::HALF_Y) * rail::HALF_Y - ref.y);
+    }
+    rise = std::round(ground_z(vid_by_number(c.nvid), x + c.dx, y + c.dy) + c.lift - c.state.z);
+    double nearest = 1e18;
+    float join = rise;
+    for (const Clip& k : copy.objects) {
+        if (k.nvid < 0 || !clip_rail(k)) continue;
+        const rail::Rail q = rail_shape_of(k.nvid, x + k.dx, y + k.dy, k.state.z, k.state.direction);
+        for (int e = 0; e < 2; ++e) {
+            const rail::Point p = rail::end_of(q, e);
+            for (const RailObject& r : rails)
+                for (int i = 0; i < 2; ++i) {
+                    const rail::Point m = rail::end_of(r.rail, i);
+                    if (!rail::close(p.x, m.x) || !rail::close(p.y, m.y) || !(rail::ENDS[q.shape][e] == rail::ENDS[r.rail.shape][i].opposite())) continue;
+                    const float want = static_cast<float>(rail::height_of(r.rail, i) - rail::height_of(q, e));
+                    if (std::fabs(want - rise) < nearest) {
+                        nearest = std::fabs(want - rise);
+                        join = want;
+                    }
+                }
+        }
+    }
+    if (join != rise) patch::log("edit: the copy's track meets a rail end of the map - laid %+.0f to join it there (the ground alone: %+.0f)", join, rise);
+    rise = join;
+}
+
+// The copy with its first object at the map point x, y.
+void paste_at(const Copy& copy, float x, float y, const UiText& what) {
+    const std::vector<Clip>& clip = copy.objects;
+    const int rail0 = first_rail(copy);
+    float rise = 0;
+    if (rail0 >= 0) track_place(copy, rail0, x, y, rise);
+    bool any_car = false;
+    for (const Clip& c : clip) any_car |= c.nvid >= 0 && clip_car(c);
+    const std::vector<uint8_t*> cars_were = any_car ? all_cars() : std::vector<uint8_t*>();
+    const std::vector<State> cars_before = states(cars_were);
+    const std::vector<PushLine> lines_before = mission_push_lines();
+    LaidCopy laid;
+    if (rail0 >= 0) laid = lay_copy_rails(copy, x, y, rise);
+    laid.of.resize(clip.size(), nullptr);
+    std::vector<uint8_t*>& made_of = laid.of;   // by the clip's index
+    std::vector<uint8_t*> made = laid.made;
+    for (size_t ci = 0; ci < clip.size(); ++ci) {
+        const Clip& c = clip[ci];
+        uint8_t* v = c.nvid >= 0 ? vid_by_number(c.nvid) : nullptr;
+        if (!v || clip_rail(c) || clip_bed(copy, ci) || clip_car(c)) continue;
+        const float px = x + c.dx, py = y + c.dy;
+        float pz = c.state.region ? c.state.z : ground_z(v, px, py) + (vid_liftable(v) ? c.lift : 0.0f);
+        if (c.level && rail0 >= 0) pz = c.state.z + rise;   // by the track's height
+        // a gun or a piece rides on its host (on a slope the ground under a mining plant's gun is not the plant's)
+        if (c.host >= 0 && made_of[static_cast<size_t>(c.host)])
+            pz = at<float>(made_of[static_cast<size_t>(c.host)], O_Z) + c.state.z - clip[static_cast<size_t>(c.host)].state.z;
+        uint8_t* o = create(c.nvid, px, py, pz, c.state.direction, c.state.army);
+        if (!o) continue;
+        State st = c.state;
+        st.x = px, st.y = py, st.z = pz;
+        st.present = true;
+        st.car = false;
+        apply(o, st);
+        made.push_back(o);
+        made_of[ci] = o;
+        if (g_test)
+            patch::log("edit: paste: VID %d at %.1f,%.1f,%.1f direction %d army %d%s", c.nvid, px, py, pz, at<int>(o, O_DIRECTION), army_of(o),
+                       c.host >= 0 ? " (on its host)" : "");
+    }
+    for (size_t ci = 0; ci < clip.size(); ++ci)
+        if (clip[ci].host >= 0 && made_of[ci] && made_of[static_cast<size_t>(clip[ci].host)] && !clip_bed(copy, ci))
+            own_part(made_of[ci], made_of[static_cast<size_t>(clip[ci].host)]);
+    // the cars onto the new rails' points, coupled as they were
+    unsigned cars_out = 0;
+    if (any_car) {
+        for (uint8_t* k : cars_were) car_call(ENGINE_LEAVE_DOTS, k);   // Engine_PutOnRails couples only where it is told
+        for (size_t ci = 0; ci < clip.size(); ++ci) {
+            const Clip& c = clip[ci];
+            if (c.nvid < 0 || !clip_car(c)) continue;
+            uint8_t* d = copy_dot(c.front, made_of);
+            uint8_t* o = d ? create(c.nvid, dot_wx(d), dot_wy(d), static_cast<float>(at<int>(d, DOT_Z)), c.state.direction, c.state.army) : nullptr;
+            if (!o) {
+                ++cars_out;
+                continue;
+            }
+            unlink_car(o);
+            car_call(ENGINE_LEAVE_DOTS, o);
+            at<uint32_t>(o, E_FLAGS) = (at<uint32_t>(o, E_FLAGS) & ~1u) | (c.state.car_flags & 1);   // backwards on its ends, or not
+            if (!put_car_ends(o, c, made_of)) {
+                act(o, ACT_UNDO_REMOVE);   // taken away as a deletion does it, not kept in the history
+                ++cars_out;
+                continue;
+            }
+            if (c.state.unit && at<int>(o, O_BEHAVE) != c.state.behave) act(o, ACT_SET_BEHAVE, c.state.behave);
+            made.push_back(o);
+            made_of[ci] = o;
+        }
+        for (size_t ci = 0; ci < clip.size(); ++ci) {
+            const Clip& c = clip[ci];
+            if (c.nvid < 0 || !clip_car(c) || !made_of[ci]) continue;
+            car_prev(made_of[ci]) = c.prev >= 0 && clip_car(clip[static_cast<size_t>(c.prev)]) ? made_of[static_cast<size_t>(c.prev)] : nullptr;
+            car_next(made_of[ci]) = c.next >= 0 && clip_car(clip[static_cast<size_t>(c.next)]) ? made_of[static_cast<size_t>(c.next)] : nullptr;
+        }
+        occupy_all();
+    }
+    // the push lines between the new rails' points (on a map whose lines are the editor's)
+    unsigned lines_made = 0;
+    if (mission_managed())
+        for (const ClipLine& l : copy.lines) {
+            uint8_t* b = copy_dot(l.b, made_of);
+            uint8_t* e = copy_dot(l.e, made_of);
+            if (!b || !e || b == e) continue;
+            const POINT p = dot_screen(b), q = dot_screen(e);
+            const PushLine line{p.x, p.y, q.x, q.y, l.flag, l.no_building};
+            if (trace(line).error) continue;   // no way between them (a rail of the copy was not laid)
+            mission_push_lines().push_back(line);
+            ++lines_made;
+        }
+    if (made.empty()) {
+        MESSAGE("MsgNotCreated", "VID %d could not be created", clip[0].nvid);
+        return;
+    }
+    std::vector<uint8_t*> objects = made;
+    std::vector<State> before = states(made);
+    for (State& b : before) b.present = false;
+    for (size_t i = 0; i < cars_were.size(); ++i) {   // the map's cars left their points and took them again
+        objects.push_back(cars_were[i]);
+        before.push_back(cars_before[i]);
+    }
+    commit(what, objects, before);
+    std::vector<uint8_t*> roots;   // the copy's objects that are no gun or piece of a host copied with them, no bed of a rail
+    for (size_t ci = 0; ci < clip.size(); ++ci)
+        if (made_of[ci] && (clip[ci].host < 0 || !made_of[static_cast<size_t>(clip[ci].host)])) roots.push_back(made_of[ci]);
+    // as placed: the ground under the rails, and under a building at its height - under each building of a copy
+    // of several, a cell under two of them keeping its height before the first and after the last
+    std::vector<GridChange> grid = laid.grid;
+    for (uint8_t* r : roots) {
+        if (class_of(r) != B_BUILDING && class_of(r) != B_DEPO) continue;
+        for (const GridChange& g : flatten_under(r)) {
+            const auto k = std::find_if(grid.begin(), grid.end(), [&](const GridChange& e) { return e.cx == g.cx && e.cy == g.cy; });
+            if (k == grid.end()) grid.push_back(g);
+            else k->after = g.after;
+        }
+    }
+    if (!grid.empty()) {
+        g_undo.back().grid = grid;
+        step_paint(relief_for(g_undo.back().grid));
+    }
+    if (lines_made) {
+        Operation& op = g_undo.back();
+        op.lines = true;
+        op.lines_before = lines_before;
+        op.lines_after = mission_push_lines();
+    }
+    choose_entry(0);   // Select: the copy can be dragged at once
+    uint8_t* first = nullptr;   // the copy's first object made: the one the panel and the keys act on
+    for (size_t ci = 0; ci < clip.size() && !first; ++ci)
+        if (made_of[ci] && std::find(roots.begin(), roots.end(), made_of[ci]) != roots.end()) first = made_of[ci];
+    if (!first) first = made[0];
+    g_selection = group_of(first);
+    g_several.clear();
+    if (roots.size() >= 2) set_several(roots, first);   // a copy of several: all of it selected
+    if (rail0 >= 0 || any_car) {
+        unsigned rails = 0, cars = 0;
+        for (size_t ci = 0; ci < clip.size(); ++ci) {
+            rails += made_of[ci] && clip_rail(clip[ci]);
+            cars += made_of[ci] && clip_car(clip[ci]);
+        }
+        std::string notes;
+        if (laid.refused) notes += ui_printf(ui_format("MsgRailsRefused", " - %u rails not laid: a point there already has 6 rails"), laid.refused);
+        if (cars_out) notes += ui_printf(ui_format("MsgCarsNotPut", " - %u train cars left out: no rails under them"), cars_out);
+        MESSAGE("MsgPastedTrack", "pasted %u objects at %.0f,%.0f: %u rails, %u train cars, %u push lines among them%s",
+                static_cast<unsigned>(roots.size()), at<float>(first, O_X), at<float>(first, O_Y), rails, cars, lines_made, notes.c_str());
+        return;
+    }
+    MESSAGE("MsgPasted", "pasted VID %d at %.0f,%.0f%s", nvid_of(made[0]), at<float>(made[0], O_X), at<float>(made[0], O_Y),
+            made.size() > 1 ? ui_printf(ui_format("MsgAndMore", " and %u more"), static_cast<unsigned>(made.size() - 1)).c_str() : "");
+}
+
+// ---- the look in the mirror, by the pictures ----
+//
+// A direction is not the same angle for every object: the mining plant (165) has its tower to the left at
+// direction 0 and to the right at 128, a bridge's four looks cover half a turn, a decoration's "directions" may
+// be looks of its own. So where an object's pictures are one per direction, the mirrored look is found from them:
+// left-right it is the look whose picture is the nearest to this one's turned over (the pixels both have against
+// the pixels either has; the look the angle alone gives - 256 - direction - wins when it is as good, so a round
+// thing turns as its angle says, and a set of looks with no mirror image among them keeps the look it has).
+// Top-bottom is that look turned half round - a mirror top-bottom is a mirror left-right and half a turn -
+// unless the looks cover only half a turn (look k and look k + n / 2 as wide as each other in a full turn: the
+// same thing seen from the other side; of different widths when they are a quarter turn apart).
+struct LookMask {
+    bool ok = false;
+    int w = 0, h = 0, l = 0, r = -1;   // the image's size; the columns that have pixels
+    std::vector<uint8_t> px;
+};
+
+LookMask look_mask(uint8_t* v, int frame) {
+    LookMask m;
+    if (!v || at<uintptr_t>(v, 0) != SPRITE_VID_16) return m;
+    const uint16_t flags = at<uint16_t>(v, V_IMAGE_FLAGS);
+    if (!(flags & 1)) return m;
+    const int stride = (flags & 0xb) == 0xb ? 1 : !(flags & 8) ? 2 : (flags & 4) ? 3 : 1;   // sprite_frame's
+    const int frames = at<short>(v, V_FRAME_COUNT), size = at<int>(v, SV_DATA_SIZE);
+    const int* offsets = at<int*>(v, SV_FRAME_OFFSETS);
+    const uint8_t* data = at<uint8_t*>(v, SV_DATA);
+    if (!offsets || !data || frame < 0 || frame >= frames || size <= 0 || offsets[frame] < 0 || offsets[frame] + 2 > size) return m;
+    const uint8_t* p = data + offsets[frame];
+    const uint8_t* end = data + size;
+    short n, top, count;
+    std::memcpy(&n, p, 2);
+    if (n < 0 || p + 2 + 6 * n + 4 > end) return m;
+    p += 2 + 6 * n;
+    std::memcpy(&top, p, 2);
+    std::memcpy(&count, p + 2, 2);
+    p += 4;
+    m.w = at<short>(v, V_IMAGE_WIDTH);
+    m.h = at<short>(v, V_IMAGE_HEIGHT);
+    if (m.w <= 0 || m.h <= 0 || m.w > 2048 || m.h > 2048 || top < 0 || count <= 0 || top + count > m.h) return m;
+    m.px.assign(static_cast<size_t>(m.w) * m.h, 0);
+    m.l = m.w;
+    for (int row = 0; row < count; ++row)
+        for (int col = 0;;) {
+            if (p + 2 > end) return LookMask();
+            const int skip = p[0], run = p[1];
+            p += 2;
+            if (!skip && !run) break;
+            col += skip;
+            for (int c = col; c < col + run && c < m.w; ++c) {
+                m.px[static_cast<size_t>(top + row) * m.w + c] = 1;
+                m.l = (std::min)(m.l, c), m.r = (std::max)(m.r, c);
+            }
+            p += static_cast<size_t>(run) * stride;
+            col += run;
+            if (col > m.w + 256) return LookMask();
+        }
+    m.ok = m.r >= m.l;
+    return m;
+}
+
+// How much of `b` is `a` turned over left-right: the pixels both have against the pixels either has (the image's
+// middle column is the object's place; a column either way for the widths that have no middle).
+float mirror_match(const LookMask& a, const LookMask& b) {
+    if (!a.ok || !b.ok || a.w != b.w || a.h != b.h) return 0;
+    float best = 0;
+    for (int shift = -1; shift <= 1; ++shift) {
+        unsigned both = 0, either = 0;
+        for (int y = 0; y < a.h; ++y) {
+            const uint8_t* ra = &a.px[static_cast<size_t>(y) * a.w];
+            const uint8_t* rb = &b.px[static_cast<size_t>(y) * a.w];
+            for (int x = 0; x < a.w; ++x) {
+                const int xb = a.w - 1 - x + shift;
+                const unsigned av = ra[x], bv = xb >= 0 && xb < a.w ? rb[xb] : 0;
+                both += av & bv;
+                either += av | bv;
+            }
+        }
+        if (either) best = (std::max)(best, static_cast<float>(both) / static_cast<float>(either));
+    }
+    return best;
+}
+
+// The look (0 .. nDir - 1) that look `frame` of a VID is in the mirror, by its pictures; -1 when they do not say
+// (not a picture a look, an animation in its frames, a frame that does not read).
+int look_in_mirror(int nvid, int frame, mirror::Axis a) {
+    static std::map<std::tuple<int, int, int>, int> memo;
+    const auto key = std::make_tuple(nvid, frame, static_cast<int>(a));
+    if (const auto it = memo.find(key); it != memo.end()) return it->second;
+    int& answer = memo[key];
+    answer = -1;
+    uint8_t* v = vid_by_number(nvid);
+    const int dirs = v ? at<int>(v, V_ND_DIR) : 0;
+    if (dirs < 2 || dirs > 64 || at<short>(v, V_FRAME_COUNT) != dirs || frame < 0 || frame >= dirs) return answer;
+    std::vector<LookMask> looks;
+    for (int k = 0; k < dirs; ++k) looks.push_back(look_mask(v, k));
+    if (!looks[static_cast<size_t>(frame)].ok) return answer;
+    const int by_angle = frame_of(dirs, mirror::direction(direction_of_frame(frame, dirs), mirror::Axis::LeftRight));
+    std::vector<float> match;
+    for (int k = 0; k < dirs; ++k) match.push_back(mirror_match(looks[static_cast<size_t>(frame)], looks[static_cast<size_t>(k)]));
+    const int best = static_cast<int>(std::max_element(match.begin(), match.end()) - match.begin());
+    int lr = match[static_cast<size_t>(by_angle)] >= match[static_cast<size_t>(best)] - 0.02f ? by_angle : best;
+    if (match[static_cast<size_t>(lr)] < 0.5f) lr = frame;   // no mirror image among its looks: the look it has
+    patch::log("edit: mirror: VID %d look %d of %d left-right is look %d by its pictures (%.2f; by its angle look %d, %.2f)", nvid, frame, dirs, lr,
+               match[static_cast<size_t>(lr)], by_angle, match[static_cast<size_t>(by_angle)]);
+    if (a == mirror::Axis::LeftRight) return answer = lr;
+    if (dirs % 2) return answer = frame_of(dirs, direction_of_frame(lr, dirs) + 128);
+    bool half_turn = false;   // the looks cover half a turn: k and k + n / 2 are a quarter turn apart
+    for (int k = 0; k < dirs / 2; ++k) {
+        const LookMask& p = looks[static_cast<size_t>(k)];
+        const LookMask& q = looks[static_cast<size_t>(k + dirs / 2)];
+        if (!p.ok || !q.ok) continue;
+        const int wp = p.r - p.l + 1, wq = q.r - q.l + 1;
+        if (std::abs(wp - wq) > (std::max)(3, (std::max)(wp, wq) / 10)) half_turn = true;
+    }
+    return answer = half_turn ? lr : (lr + dirs / 2) % dirs;
+}
+
+// The direction of an object of `nvid` turned to `direction`, in the mirror - the look that faces the mirrored
+// way: the rails and what has their 37 frames (the beds, the swamp's supports, the pipeline, the footbridge) by
+// their shapes; a bridge by the line its look lies along (across and down stay, the two diagonals change
+// places); what the track or its own way turns - a unit, a post, a factory, a repair point - by its angle; a
+// host of guns to the turn whose sockets are the mirrored ones; the rest by its pictures (look_in_mirror), else
+// by its angle. `one`: it has one look only - nothing to turn.
+int mirrored_direction(int nvid, int direction, mirror::Axis a, bool* one = nullptr) {
+    if (one) *one = false;
+    uint8_t* v = vid_by_number(nvid);
+    const int dirs = v ? (std::max)(1, at<int>(v, V_ND_DIR)) : 1;
+    if (dirs == rail::FRAMES) return mirror::rail_direction(direction, a);
+    if (const bridges::Kind* k = bridges::kind_of(nvid)) {
+        const int look = bridges::look_of_frame(*k, frame_of(dirs, direction));
+        if (look >= 0) {
+            bridges::Axis want = k->looks[look].axis;
+            if (want == bridges::Axis::DownRight) want = bridges::Axis::UpRight;
+            else if (want == bridges::Axis::UpRight) want = bridges::Axis::DownRight;
+            for (const bridges::Look& l : k->looks)
+                if (l.axis == want) return direction_of_frame(l.frame, dirs);
+        }
+    }
+    if (dirs <= 1) {
+        if (one) *one = true;
+        return direction;
+    }
+    if (nvid == VID_CRUSHER)   // its form by its track, its end kept in the direction's low bits (crusher_end)
+        return (to_step(mirror::direction(direction & ~63, a), dirs) & ~63) + (direction & 63);
+    const int by_angle = to_step(mirror::direction(to_step(direction, dirs), a), dirs);
+    const int c = at<int>(v, V_CLASS);
+    if (nvid == VID_SEMAPHORE || nvid == VID_DEPOT || nvid == VID_WORKSHOP || nvid == VID_SCYLLA || c == B_ENGINE || c == B_UNIT || c == B_AVIA ||
+        c == B_CIV_ROBOT || c == B_CREATURE || c == B_BALLOON)
+        return by_angle;
+    if (const std::vector<Socket> sockets = sockets_of(nvid, direction); !sockets.empty()) {
+        const bool lr = a == mirror::Axis::LeftRight;
+        auto apart = [&](int d) {   // how far d's sockets are from this turn's, mirrored
+            const std::vector<Socket> there = sockets_of(nvid, d);
+            float sum = there.size() == sockets.size() ? 0.0f : 1000.0f;
+            for (const Socket& s : sockets) {
+                float nearest = 1000;
+                for (const Socket& t : there) nearest = (std::min)(nearest, std::hypot((lr ? -s.dx : s.dx) - t.dx, (lr ? s.dy : -s.dy) - t.dy));
+                sum += nearest;
+            }
+            return sum;
+        };
+        int best = by_angle;
+        float best_apart = apart(by_angle);
+        for (int k = 0; k < dirs; ++k)
+            if (const float d = apart(direction_of_frame(k, dirs)); d < best_apart - 1.5f) {
+                best_apart = d;
+                best = direction_of_frame(k, dirs);
+            }
+        return best;
+    }
+    const int look = look_in_mirror(nvid, frame_of(dirs, direction), a);
+    return look >= 0 ? direction_of_frame(look, dirs) : by_angle;
+}
+
+// The copy in the mirror, around its first object: every place from it turned over, every turn the mirrored
+// one, a rail's point the mirrored rail's (its two ends may change places), a post beside the copy's track put
+// across it (the mirror of where it would stand on the other side: to the right of its trains again), a gun to
+// its host's socket and a piece to its slot for the host's new turn. `one`: the objects of one look, which only move.
+void mirror_copy(Copy& copy, mirror::Axis a, unsigned* one = nullptr) {
+    std::vector<Clip>& clip = copy.objects;
+    const bool lr = a == mirror::Axis::LeftRight;
+    if (one) *one = 0;
+    std::vector<int> shape(clip.size(), -1);   // the rails' shapes before the mirror
+    for (size_t i = 0; i < clip.size(); ++i)
+        if (clip[i].nvid >= 0 && clip_rail(clip[i]) && mirror::rail_frame(clip[i].state.direction) < 3 * rail::SHAPES)
+            shape[i] = mirror::rail_frame(clip[i].state.direction) % rail::SHAPES;
+    auto turn_end = [&](ClipEnd& e) {
+        if (e.rail >= 0 && e.rail < static_cast<int>(clip.size()) && shape[static_cast<size_t>(e.rail)] >= 0)
+            e.end = mirror::rail_end(shape[static_cast<size_t>(e.rail)], e.end, a);
+    };
+    for (Clip& c : clip) {   // the posts across their track: over the line through its rail point (a quarter of the rail from its middle) along the rail
+        if (c.nvid < 0 || c.post.rail < 0 || c.post.rail >= static_cast<int>(clip.size()) || shape[static_cast<size_t>(c.post.rail)] < 0) continue;
+        const Clip& r = clip[static_cast<size_t>(c.post.rail)];
+        const rail::Vec* ends = rail::ENDS[shape[static_cast<size_t>(c.post.rail)]];
+        const float px = r.dx + ends[c.post.end].x * static_cast<float>(rail::HALF_X) / 2, py = r.dy + ends[c.post.end].y * static_cast<float>(rail::HALF_Y) / 2;
+        float ux = (ends[1].x - ends[0].x) * static_cast<float>(rail::HALF_X), uy = (ends[1].y - ends[0].y) * static_cast<float>(rail::HALF_Y);
+        const float length = std::hypot(ux, uy);
+        if (length <= 0) continue;
+        ux /= length, uy /= length;
+        const float along = (c.dx - px) * ux + (c.dy - py) * uy;   // kept; what it stands off the line is turned over
+        c.dx = 2 * (px + along * ux) - c.dx;
+        c.dy = 2 * (py + along * uy) - c.dy;
+    }
+    for (size_t i = 0; i < clip.size(); ++i) {
+        Clip& c = clip[i];
+        if (lr) c.dx = -c.dx;
+        else c.dy = -c.dy;
+        if (c.nvid < 0) continue;
+        bool single = false;
+        c.state.direction = mirrored_direction(c.nvid, c.state.direction, a, &single);
+        if (one && single && !c.state.region && c.host < 0 && !clip_car(c)) ++*one;
+        for (ClipEnd* e : {&c.front, &c.front_to, &c.rear, &c.rear_to, &c.post, &c.order_at}) turn_end(*e);
+    }
+    for (ClipLine& l : copy.lines) {
+        turn_end(l.b);
+        turn_end(l.e);
+    }
+    for (size_t i = 0; i < clip.size(); ++i) {
+        Clip& c = clip[i];
+        if (c.nvid < 0 || c.host < 0 || c.host >= static_cast<int>(clip.size()) || clip_bed(copy, i)) continue;
+        const Clip& h = clip[static_cast<size_t>(c.host)];
+        if (h.nvid < 0) continue;
+        float best = 1e18f;
+        if (is_gun(c.nvid)) {
+            Socket to{};
+            for (const Socket& s : sockets_of(h.nvid, h.state.direction)) {
+                const float d = std::hypot(c.dx - h.dx - s.dx, c.dy - h.dy - s.dy);
+                if (d < best) {
+                    best = d;
+                    to = s;
+                }
+            }
+            if (best > 1e17f) continue;
+            c.dx = h.dx + to.dx;
+            c.dy = h.dy + to.dy;
+            c.state.z = h.state.z + to.dz;
+            c.state.direction = h.state.direction;
+            continue;
+        }
+        const Piece* to = nullptr;
+        float to_dz = 0;
+        for (const Piece& p : pieces_of_kind(h.nvid, h.state.direction))
+            for (const PieceChoice& choice : slot_vids(p)) {
+                const float d = std::hypot(c.dx - h.dx - p.dx, c.dy - h.dy - p.dy);
+                if (choice.nvid == c.nvid && d < best) {
+                    best = d;
+                    to = &p;
+                    to_dz = choice.dz;
+                }
+            }
+        if (!to) continue;
+        c.dx = h.dx + to->dx;
+        c.dy = h.dy + to->dy;
+        c.state.z = h.state.z + to_dz;
+        if (c.nvid < 770 || c.nvid > 774) c.state.direction = to->direction;   // a flag keeps its own turn, mirrored
+    }
+}
+
+UiText mirror_word(mirror::Axis a) {
+    return a == mirror::Axis::LeftRight ? UiText{"WordMirrorLeftRight", "left-right"} : UiText{"WordMirrorTopBottom", "top-bottom"};
+}
+
+std::string one_look_note(unsigned one) {
+    return one ? ui_printf(ui_format("MsgMirrorOneLook", " - %u of them have one look only: moved, their pictures as they are"), one) : std::string();
+}
+
+// With nothing selected: the copy mirrored - Ctrl+V pastes it so, in another editor too (it is put on the
+// clipboard again).
+void mirror_clipboard(mirror::Axis a) {
+    Copy copy;
+    if (!copy_to_paste(copy, true)) {
+        MESSAGE("MsgMirrorNothing", "nothing to mirror - select objects or track first (or copy them: then the copy is mirrored for Ctrl+V)");
+        return;
+    }
+    unsigned one = 0;
+    mirror_copy(copy, a, &one);
+    g_clip = copy;
+    const bool shared = clip_to_clipboard(g_clip);
+    patch::log("edit: mirror - the copy of %u objects mirrored %s%s", static_cast<unsigned>(g_clip.objects.size()), mirror_word(a).english,
+               shared ? ", on the clipboard too" : ", the clipboard would not take it");
+    MESSAGE("MsgMirroredCopy", "the copy mirrored %s (%s) - Ctrl+V pastes it so%s", mirror_word(a).get(), copy_summary(g_clip).c_str(),
+            one_look_note(one).c_str());
+}
+
+// Ctrl+M, Ctrl+Shift+M, the Select tool's MIRROR, the Menu's MIRROR: the selection mirrored where it stands,
+// one step of the history (above); with nothing selected, the copy.
+void mirror_selection(mirror::Axis a) {
+    const std::vector<uint8_t*> roots = selected_roots();
+    if (roots.empty()) {
+        mirror_clipboard(a);
+        return;
+    }
+    end_strokes("mirror");
+    end_line();
+    const bool lr = a == mirror::Axis::LeftRight;
+    std::vector<uint8_t*> rails, chosen;   // the selected rails; all the mirror takes, the one clicked last first
+    std::set<uint8_t*> dots;               // the selected rails' points
+    for (uint8_t* o : several_objects(roots, false)) {
+        if (is_car(o)) continue;   // a train goes with its rails (below)
+        chosen.push_back(o);
+        if (class_of(o) != B_RAIL) continue;
+        rails.push_back(o);
+        for (int n = 0; n < 2; ++n)
+            if (rail_node(o, n)) dots.insert(rail_node(o, n));
+    }
+    // what stands on the selected rails: a train with every car on them is mirrored with them, the cars of one
+    // standing only partly on them go (as with deleted rails); the money crates and mines on their points move
+    auto on = [&](uint8_t* d) { return d && dots.count(d) > 0; };
+    auto touches = [&](uint8_t* c) {
+        return on(at<uint8_t*>(c, E_FRONT_DOT)) || on(pos_target(c + E_FRONT_DOT)) || on(at<uint8_t*>(c, E_REAR_DOT)) || on(pos_target(c + E_REAR_DOT));
+    };
+    auto whole = [&](uint8_t* c) {
+        return on(at<uint8_t*>(c, E_FRONT_DOT)) && on(pos_target(c + E_FRONT_DOT)) && on(at<uint8_t*>(c, E_REAR_DOT)) && on(pos_target(c + E_REAR_DOT));
+    };
+    std::vector<uint8_t*> ride, doomed;
+    if (!rails.empty()) {
+        std::set<uint8_t*> asked;
+        for (uint8_t* c : all_cars()) {
+            if (asked.count(c) || !touches(c)) continue;
+            const std::vector<uint8_t*> train = train_of(c);
+            const bool all = std::all_of(train.begin(), train.end(), whole);
+            for (uint8_t* k : train) {
+                if (!asked.insert(k).second) continue;
+                if (all) ride.push_back(k);
+                else if (touches(k)) doomed.push_back(k);
+            }
+        }
+        for_each_object([&](uint8_t* o) {
+            if (removed(o) || (nvid_of(o) != VID_CRATE && !on_its_point(nvid_of(o))) || std::find(chosen.begin(), chosen.end(), o) != chosen.end()) return;
+            for (uint8_t* d : dots)
+                if (std::hypot(dot_wx(d) - at<float>(o, O_X), dot_wy(d) - at<float>(o, O_Y)) < 6) {
+                    chosen.push_back(o);
+                    return;
+                }
+        });
+    }
+    unsigned cars_stay = 0;   // selected cars whose rails are not mirrored
+    for (uint8_t* r : roots)
+        cars_stay += is_car(r) && std::find(ride.begin(), ride.end(), r) == ride.end() && std::find(doomed.begin(), doomed.end(), r) == doomed.end();
+    std::vector<uint8_t*> list = chosen;
+    list.insert(list.end(), ride.begin(), ride.end());
+    Copy piece;
+    std::vector<uint8_t*> src;
+    std::vector<int> line_src;
+    if (list.empty() || !clip_of(list, piece, &src, &line_src)) {
+        MESSAGE("MsgMirrorCarsAlone", "a train is mirrored with the rails it stands on - select them too (BOX TAKES: TRACK TOO)");
+        return;
+    }
+    // the mirror's axis: through the middle of the rails' ends (the mirrored rails on the same lattice), or of the objects
+    double lo_x = 1e18, hi_x = -1e18, lo_y = 1e18, hi_y = -1e18;
+    auto span = [&](double x, double y) {
+        lo_x = (std::min)(lo_x, x), hi_x = (std::max)(hi_x, x);
+        lo_y = (std::min)(lo_y, y), hi_y = (std::max)(hi_y, y);
+    };
+    for (uint8_t* r : rails) {
+        const rail::Rail q = rail_shape_of(nvid_of(r), at<float>(r, O_X), at<float>(r, O_Y), at<float>(r, O_Z), at<int>(r, O_DIRECTION));
+        for (int e = 0; e < 2; ++e) span(rail::end_of(q, e).x, rail::end_of(q, e).y);
+    }
+    if (rails.empty())
+        for (uint8_t* r : roots)
+            if (!is_car(r)) span(at<float>(r, O_X), at<float>(r, O_Y));
+    const float ax = at<float>(src[0], O_X), ay = at<float>(src[0], O_Y);
+    const float ox = lr ? static_cast<float>(lo_x + hi_x - ax) : ax, oy = lr ? ay : static_cast<float>(lo_y + hi_y - ay);
+    unsigned one = 0;
+    mirror_copy(piece, a, &one);
+
+    std::vector<uint8_t*> touched = src;   // the step's objects: the mirrored, the cars that go, every other car
+    touched.insert(touched.end(), doomed.begin(), doomed.end());
+    const size_t staying = touched.size();
+    if (!rails.empty())
+        for (uint8_t* c : all_cars())
+            if (std::find(touched.begin(), touched.end(), c) == touched.end()) touched.push_back(c);
+    const std::vector<State> before = states(touched);
+    const std::vector<PushLine> lines_before = mission_push_lines();
+    const ArrivalsState arrivals_before = mission_arrivals();
+    std::vector<POINT> ok_before = rails.empty() ? std::vector<POINT>() : lines_ok();   // the lines' ends before the rails go
+    auto take_away = [&](size_t i) {
+        State gone = before[i];
+        gone.present = false;
+        apply(touched[i], gone);
+    };
+    // the cars leave their points before the rails under them go (RailDot_Release deletes a point no rail uses)
+    for (size_t i = src.size(); i < staying; ++i) take_away(i);
+    for (uint8_t* c : src)
+        if (is_car(c)) {
+            car_call(ENGINE_LEAVE_DOTS, c);
+            std::memset(c + E_FRONT_DOT, 0, 16);
+            std::memset(c + E_REAR_DOT, 0, 16);
+        }
+    for (size_t i = 0; i < src.size(); ++i)
+        if (class_of(src[i]) == B_RAIL || clip_bed(piece, i)) take_away(i);
+    for (size_t i = staying; i < touched.size(); ++i) {   // the cars elsewhere find their links again
+        pos_relink(touched[i] + E_FRONT_DOT, before[i].front_to);
+        pos_relink(touched[i] + E_REAR_DOT, before[i].rear_to);
+    }
+    LaidCopy laid;
+    if (!rails.empty()) laid = lay_copy_rails(piece, ox, oy, 0);
+    laid.of.resize(src.size(), nullptr);
+    // the objects to their mirrored places, turned: a host first, its guns and pieces after it
+    for (size_t i = 0; i < src.size(); ++i) {
+        const Clip& c = piece.objects[i];
+        uint8_t* o = src[i];
+        if (class_of(o) == B_RAIL || clip_bed(piece, i) || is_car(o)) continue;
+        const float px = ox + c.dx, py = oy + c.dy;
+        float pz = ground_z(vid_of(o), px, py) + c.lift;   // as a drag: as high above the ground as it was
+        if (c.host >= 0) pz = at<float>(src[static_cast<size_t>(c.host)], O_Z) + c.state.z - piece.objects[static_cast<size_t>(c.host)].state.z;
+        else if (is_region(o) || c.level) pz = before[i].z;   // a region's level; what stands by the track's height
+        reinterpret_cast<MoveTo_t>(OBJECT_MOVE_TO)(o, nullptr, px, py, pz);
+        // turned - or only its linked object brought along (a post's halo, a building's flag: Object_SetDirection puts it there)
+        if (c.state.direction != at<int>(o, O_DIRECTION) || at<uint8_t*>(o, O_LINK)) set_direction(o, c.state.direction);
+        if (g_test)
+            patch::log("edit: mirror: VID %d at %.1f,%.1f,%.1f direction %d -> %.1f,%.1f,%.1f direction %d%s", nvid_of(o), before[i].x, before[i].y,
+                       before[i].z, before[i].direction, at<float>(o, O_X), at<float>(o, O_Y), at<float>(o, O_Z), at<int>(o, O_DIRECTION),
+                       c.host >= 0 ? " (on its host)" : "");
+    }
+    // the trains onto the new rails' points, their orders to those points with them
+    unsigned cars_lost = 0;
+    for (size_t i = 0; i < src.size(); ++i) {
+        if (!is_car(src[i])) continue;
+        const Clip& c = piece.objects[i];
+        if (!put_car_ends(src[i], c, laid.of)) {
+            take_away(i);
+            ++cars_lost;
+            continue;
+        }
+        Order order;
+        if (uint8_t* d = copy_dot(c.order_at, laid.of); d && order_of(src[i], order)) {
+            order.x = dot_screen(d).x, order.y = dot_screen(d).y, order.z = at<int>(d, DOT_Z);
+            set_order(src[i], true, order);
+        }
+    }
+    if (!rails.empty()) occupy_all();
+    // the push lines of the mirrored rails to their new points; the others that lost their way go
+    unsigned script_lines = 0, lines_gone = 0;
+    if (!rails.empty()) {
+        std::vector<PushLine>& lines = mission_push_lines();
+        for (size_t k = 0; k < piece.lines.size(); ++k) {
+            const size_t at_line = static_cast<size_t>(line_src[k]);
+            uint8_t* b = copy_dot(piece.lines[k].b, laid.of);
+            uint8_t* e = copy_dot(piece.lines[k].e, laid.of);
+            if (!b || !e || at_line >= lines.size()) continue;
+            const POINT p = dot_screen(b), q = dot_screen(e);
+            lines[at_line].bx = p.x, lines[at_line].by = p.y, lines[at_line].ex = q.x, lines[at_line].ey = q.y;
+            const Trace t = trace(lines[at_line]);   // where it is now is where it is to stay
+            if (!t.error && !t.path.empty() && 2 * at_line + 1 < ok_before.size()) {
+                ok_before[2 * at_line] = dot_screen(t.path.front());
+                ok_before[2 * at_line + 1] = dot_screen(t.path.back());
+            }
+        }
+        lines_gone = remove_broken_lines(ok_before, script_lines);
+    }
+    // one step of the history: the old rails first, in the map's order - an undo lays them again in it
+    std::vector<size_t> turn(touched.size());
+    for (size_t i = 0; i < turn.size(); ++i) turn[i] = i;
+    auto old_rail = [&](size_t i) { return i < src.size() && class_of(src[i]) == B_RAIL; };
+    std::stable_sort(turn.begin(), turn.end(), [&](size_t l, size_t r) {
+        if (old_rail(l) != old_rail(r)) return old_rail(l);
+        return old_rail(l) && piece.objects[l].order < piece.objects[r].order;
+    });
+    std::vector<uint8_t*> objects;
+    std::vector<State> was;
+    for (size_t i : turn) {
+        objects.push_back(touched[i]);
+        was.push_back(before[i]);
+    }
+    for (uint8_t* m : laid.made) {
+        objects.push_back(m);
+        was.push_back(state_of(m));
+        was.back().present = false;
+    }
+    commit({"OpMirror", "mirror"}, objects, was);
+    Operation& op = g_undo.back();
+    if (!laid.grid.empty()) {
+        op.grid = laid.grid;
+        step_paint(relief_for(op.grid));
+    }
+    if (!(mission_push_lines() == lines_before)) {
+        op.lines = true;
+        op.lines_before = lines_before;
+        op.lines_after = mission_push_lines();
+    }
+    if (!rails.empty() && edit_arrivals_track_gone(mission_arrivals())) {
+        op.arrivals = true;
+        op.arrivals_before = arrivals_before;
+        op.arrivals_after = mission_arrivals();
+    }
+    // selected as it was: the new rails for the old
+    std::vector<uint8_t*> now;
+    uint8_t* first = nullptr;
+    for (uint8_t* r : roots) {
+        uint8_t* o = r;
+        if (class_of(r) == B_RAIL) {
+            const auto k = std::find(src.begin(), src.end(), r);
+            o = k == src.end() ? nullptr : laid.of[static_cast<size_t>(k - src.begin())];
+        }
+        if (!o || removed(o)) continue;
+        now.push_back(o);
+        if (!g_selection.empty() && r == g_selection[0]) first = o;
+    }
+    const float cx = static_cast<float>(lo_x + hi_x) / 2, cy = static_cast<float>(lo_y + hi_y) / 2;
+    patch::log("edit: mirror %s around %s %.2f: %u objects of the selection, %u rails laid (%u refused), %u cars on them, %u cars taken away, "
+               "%u push lines moved, %u gone, %u cells of ground",
+               mirror_word(a).english, lr ? "x" : "y", lr ? cx : cy, static_cast<unsigned>(src.size()),
+               static_cast<unsigned>(std::count_if(laid.made.begin(), laid.made.end(), [](uint8_t* o) { return class_of(o) == B_RAIL; })), laid.refused,
+               static_cast<unsigned>(ride.size()) - cars_lost, static_cast<unsigned>(doomed.size()) + cars_lost,
+               static_cast<unsigned>(piece.lines.size()), lines_gone, static_cast<unsigned>(laid.grid.size()));
+    if (now.empty()) select(nullptr);
+    else select_several(now, first ? first : now[0]);
+    std::string notes = one_look_note(one);
+    if (laid.refused) notes += ui_printf(ui_format("MsgRailsRefused", " - %u rails not laid: a point there already has 6 rails"), laid.refused);
+    if (!doomed.empty() || cars_lost)
+        notes += ui_printf(ui_format("MsgMirrorCarsGone", " - %u train cars taken away: their train stood only partly on the mirrored rails"),
+                           static_cast<unsigned>(doomed.size()) + cars_lost);
+    if (cars_stay) notes += ui_printf(ui_format("MsgMirrorCarsStay", " - %u train cars stay: a train is mirrored with the rails under it"), cars_stay);
+    if (lines_gone || script_lines)
+        notes += ui_printf(ui_format("MsgMirrorLinesGone", " - %u push lines lost their way and went, %u of the script have none now"), lines_gone,
+                           script_lines);
+    MESSAGE("MsgMirrored", "mirrored %s: %s%s", mirror_word(a).get(), copy_summary(piece).c_str(), notes.c_str());
+}
+
 // ---- the Delete tool's sweep ----
 //
 // While the left button is held in the Delete tool every object the cursor passes over goes, as the
@@ -13746,7 +14860,7 @@ void set_hints(bool on) {
 // The few words of a tool (its key tips).
 const char* hint_of(Tool t) {
     switch (t) {
-    case Tool::Select: return ui_text("HintSelect", "click: select, drag: move, right: its panel, R / E: turn");
+    case Tool::Select: return ui_text("HintSelect", "click: select, drag: move, right: its panel, R / E: turn, Ctrl+M: mirror");
     case Tool::Delete: return ui_text("HintDelete", "click / drag: delete, Shift+click on a rail: its section, Alt+click: its kind");
     case Tool::Track:
         return g_track_bed ? ui_text("HintBed", "drag along the rails: gravel bed, right: original back")
@@ -13897,7 +15011,7 @@ constexpr float SWATCH = 15;
 bool strip_tool() { return tool() == Tool::Decals || (tool() == Tool::Place && is_palette(entry())); }
 // The bar's Money crate: the placing helps' rows without a strip (its own ONTO TRACK, HEIGHT, ...).
 bool crate_entry() { return tool() == Tool::Place && entry().nvid == VID_CRATE; }
-bool options_tool() { return crate_entry() || tool() == Tool::Delete || tool() == Tool::Height || tool() == Tool::Paint || tool() == Tool::Water || tool() == Tool::Track || tool() == Tool::Region || tool() == Tool::Bridges || strip_tool(); }
+bool options_tool() { return crate_entry() || tool() == Tool::Select || tool() == Tool::Delete || tool() == Tool::Height || tool() == Tool::Paint || tool() == Tool::Water || tool() == Tool::Track || tool() == Tool::Region || tool() == Tool::Bridges || strip_tool(); }
 constexpr float DECAL_ICON = 40;  // a palette icon (VID 944), also a kind of rail's
 int g_strip_page = 0;             // the page of the strip above the bar
 int g_strip_shown = -1;           // the object the page was last set for
@@ -14314,6 +15428,26 @@ std::vector<OptionGroup> delete_groups() {
     return {kinds, armies};
 }
 
+// The Select tool's row: what a box takes, and the mirror (of the selection; with nothing selected, of the copy).
+std::vector<OptionGroup> select_groups() {
+    auto takes = [](bool track) {
+        return [track] {
+            g_box_track = track;
+            if (track) MESSAGE("MsgBoxTakesTrack", "a box takes the rails in it too (their middle in the box) - for a copy or a mirror with the track");
+            else MESSAGE("MsgBoxTakesObjects", "a box takes the objects in it, not the rails");
+        };
+    };
+    OptionGroup box{option_label({"OptBoxTakes", "BOX TAKES:"}), option_button({"OptBoxObjects", "OBJECTS"}, !g_box_track, takes(false)),
+                    option_button({"OptBoxTrack", "TRACK TOO"}, g_box_track, takes(true))};
+    box[2].tip = ui_text("TipBoxTrack", "a box takes the rails in it as well - to copy or mirror a piece of the map with its track");
+    OptionGroup mirrored{option_label({"OptMirror", "MIRROR:"}),
+                         option_button({"OptMirrorLeftRight", "LEFT-RIGHT"}, false, [] { mirror_selection(mirror::Axis::LeftRight); }),
+                         option_button({"OptMirrorTopBottom", "TOP-BOTTOM"}, false, [] { mirror_selection(mirror::Axis::TopBottom); })};
+    mirrored[1].tip = ui_text("TipMirrorLeftRight", "Ctrl+M: the selection mirrored left-right - with nothing selected, the copy for Ctrl+V");
+    mirrored[2].tip = ui_text("TipMirrorTopBottom", "Ctrl+Shift+M: the selection mirrored top-bottom - with nothing selected, the copy for Ctrl+V");
+    return {box, mirrored};
+}
+
 std::vector<OptionGroup> option_groups() {
     std::vector<OptionGroup> groups;
     if (strip_tool() || crate_entry()) {
@@ -14474,6 +15608,7 @@ std::vector<OptionGroup> option_groups() {
     }
     if (tool() == Tool::Bridges) return bridge_groups();
     if (tool() == Tool::Delete) return delete_groups();
+    if (tool() == Tool::Select) return select_groups();
     if (tool() == Tool::Water) {   // the kind of water (W cycles it) and the brush's size
         const UiText KINDS[] = {{"OptSheetLight", "LIGHT WATER"}, {"OptSheetDark", "DARK WATER"}, {"OptSheetSwamp", "SWAMP"},
                                 {"OptSheetSwamp2", "SWAMP 2"}, {"OptSheetLava", "LAVA"}};
@@ -16296,8 +17431,8 @@ void draw_several(float cam_x, float cam_y) {
         last_steps = g_undo.size();
         objects = several_objects(roots, false);
     }
-    for (uint8_t* o : objects)
-        if (!removed(o) && std::find(g_selection.begin(), g_selection.end(), o) == g_selection.end()) circle(o, 1);
+    for (uint8_t* o : objects)   // (a rail has its own mark, below)
+        if (!removed(o) && class_of(o) != B_RAIL && std::find(g_selection.begin(), g_selection.end(), o) == g_selection.end()) circle(o, 1);
     FillBatch batch;
     auto corners = [&](Box b, uint32_t c) {
         b = {b.l - cam_x, b.t - cam_y, b.r - cam_x, b.b - cam_y};
@@ -16316,6 +17451,18 @@ void draw_several(float cam_x, float cam_y) {
         }
     };
     for (uint8_t* o : roots) {   // on what its picture shows (its frame's pixels), else its box
+        if (class_of(o) == B_RAIL) {   // a rail: three marks along it, its two ends and its middle (a box over a line took a hundred of them)
+            const rail::Rail q = rail_shape_of(nvid_of(o), at<float>(o, O_X), at<float>(o, O_Y), at<float>(o, O_Z), at<int>(o, O_DIRECTION));
+            const uint32_t colour = !g_selection.empty() && o == g_selection[0] ? 0xffffffff : 0xf0f0e060;
+            for (int k = 0; k < 3; ++k) {
+                const rail::Point e = k < 2 ? rail::end_of(q, k) : rail::Point{q.x, q.y};
+                const float sx = static_cast<float>(e.x) - cam_x, sy = static_cast<float>(e.y) - at<float>(o, O_Z) - cam_y;
+                const float r = k < 2 ? 2.0f : 3.0f;
+                fill_rect(sx - r - 1, sy - r - 1, sx + r + 1, sy + r + 1, 0xc0000000);
+                fill_rect(sx - r, sy - r, sx + r, sy + r, colour);
+            }
+            continue;
+        }
         SpriteFrame f;
         Box b;
         if (is_region(o) || !sprite_frame(o, f) || !frame_pixels_box(f, 2, b)) b = box_of(o);
@@ -17285,6 +18432,7 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
         else if (ctrl && w == 'C') copy_selection();
         else if (ctrl && w == 'V') paste();
         else if (ctrl && w == 'D') duplicate();
+        else if (ctrl && w == 'M') mirror_selection(shift_down() ? mirror::Axis::TopBottom : mirror::Axis::LeftRight);
         else if (ctrl && w == 'G') {
             g_grid_on = !g_grid_on;
             MESSAGE("MsgGrid", "placing on a grid of %d px (Ctrl+G): %s", g_grid_size, g_grid_on ? ui_text("WordOn", "on") : ui_text("WordOff", "off"));
@@ -17417,6 +18565,7 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
     }
     case WM_CHAR:   // the debug keys of the game are characters (DebugMode): ours are not for it
         return std::strchr("rReEaAtTlLuUcChHfF[]0123456789\x1b\x1a\x19", static_cast<int>(w)) != nullptr ||
+               (w == '\r' && ctrl_down()) ||   // Ctrl+M (the mirror) comes as the character of Enter
                (tool() == Tool::PushLine && (w == 's' || w == 'S')) ||
                ((tool() == Tool::Height || tool() == Tool::Decals) && std::strchr("+-=mM", static_cast<int>(w))) ||
                ((tool() == Tool::Decals || scatter_place()) && std::strchr("+-=,.<>", static_cast<int>(w))) ||
@@ -17445,6 +18594,8 @@ void edit_command(int id) {
     else if (id == ID_ARMY) next_army();
     else if (id == ID_SEMAPHORE) toggle_semaphore();
     else if (id == ID_CHECK_TRACK) check_track_start();
+    else if (id == ID_MIRROR) mirror_selection(mirror::Axis::LeftRight);
+    else if (id == ID_MIRROR_DOWN) mirror_selection(mirror::Axis::TopBottom);
 }
 
 // A level goes away (or comes): its objects with it, and everything the editor kept of it - the

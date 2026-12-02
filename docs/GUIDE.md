@@ -285,10 +285,10 @@ What you see:
   in Mission settings. It is off at first; the editor remembers whether it played and which file.
   **QUICK TEST, NO SAVE** and **PLAY THE SAVED MAP** play the map's own music.
 - **The ? and menu buttons**, at the left end of the bar, where the game has its pause button.
-  **?** (or F1) opens the help: 42 pages with everything in this chapter, in short. It opens on its
+  **?** (or F1) opens the help: 43 pages with everything in this chapter, in short. It opens on its
   **contents**: the categories on the left (BASICS; TRACK AND TRAINS; OBJECTS; MISSION, SAVING;
   GROUND; ARRIVALS, FACTORIES), and the pages of the one under the mouse on the right. Click a page to
-  open it. Its title is its category, with its number (5 / 42). The arrows, `PgUp` / `PgDn` and the
+  open it. Its title is its category, with its number (5 / 43). The arrows, `PgUp` / `PgDn` and the
   wheel turn the pages; **CONTENTS**, `Esc` or the right button go back to the contents.
   **To find something, just type a word** (or click the magnifier at the bottom right first). The
   field under the window shows it, and the help lists the pages that have every word you typed, best
@@ -993,9 +993,21 @@ in All objects too, and while one is to be placed the row above the bar shows it
   **ONTO TRACK: OFF** (`N`) it stays where you put it, on the ground beside the track, as some of the
   missions' crates lie.
 
-**Copy and paste.** `Ctrl+C` copies the selected object (a fort with its guns). `Ctrl+V` puts a copy
-under the pointer, `Ctrl+D` one beside it; each is one undo. Rails and train cars are not copied. A
-copied factory or semaphore has no push line of its own until you drag it onto the track.
+**Copy and paste.** `Ctrl+C` copies what is selected (a fort with its guns). `Ctrl+V` puts a copy
+under the pointer, `Ctrl+D` one beside it; each is one undo. Rails are copied too, with their beds, the
+trains standing on them and the one-way lines between them: set **BOX TAKES: TRACK TOO** in the Select
+tool's row, and a box takes the rails in it as well. A train car is copied only with the rails under
+it. A copied factory or semaphore without its track has no push line of its own until you drag it onto
+the track.
+
+**Mirroring.** `Ctrl+M` turns what is selected over left to right, where it stands; `Ctrl+Shift+M`
+turns it top to bottom. The Select tool's **MIRROR** row and the Menu's **MIRROR THE SELECTED** do the
+same. Selected track is laid again mirrored and stays joined - rails, switches, beds, the bridge under
+them, the one-way lines between its points - and the trains on it come along. Things turn to face the
+other way. What has only one picture just moves: the game's pictures are painted with their light, so
+there is no mirrored one. The ground, the water and what is painted into the ground stay as they are.
+With nothing selected the copy is mirrored instead, and `Ctrl+V` pastes it so. One undo takes a mirror
+back.
 
 **Sets of the missions** (All objects). What the authors always put together is one object, and its
 panel chooses the part: the border post with its corkscrew (whole or broken), the level exit with its
@@ -1244,6 +1256,7 @@ arched bridge or a span onto it.
 | PgUp / PgDn | the selected object up / down by 4 (Shift: 16); while placing: the height of the object to place; Track tool: the next rail climbs / descends (Ctrl+wheel too) |
 | Home | the selected object back on the ground; while placing: the object to place on the ground |
 | Ctrl+C / Ctrl+V / Ctrl+D | copy the selected object / paste it under the pointer / duplicate it beside the original |
+| Ctrl+M / Ctrl+Shift+M | mirror what is selected left-right / top-bottom (with nothing selected: the copy, for Ctrl+V) |
 | Ctrl+G | place on a grid (its size in the row) |
 | N | place onto a nearby track's line |
 | J / Shift+J | Check the track (in the menu): the next place / the one before |

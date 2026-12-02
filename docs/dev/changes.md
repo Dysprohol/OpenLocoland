@@ -1150,6 +1150,15 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       or left out by name on another computer; the launcher's new row Mods switches them all off. First mod:
       `examples/mods/mortar-test`, Charybdis's mortar as a gun of its own and a mortar car with a turning gun made
       in Blender.
+  100. mirroring in the editor, and track in a copy (editor-objects.md "Mirroring"; a player's wish of the Discord,
+      2026-12): Ctrl+M mirrors the selection left-right where it stands, Ctrl+Shift+M top-bottom (the Select tool's
+      row MIRROR, the Menu's MIRROR THE SELECTED); with nothing selected the copy is mirrored for the next Ctrl+V.
+      The Select tool's BOX TAKES: TRACK TOO lets a box take rails; Ctrl+C / V / D now take rails with their beds, the
+      trains standing on them and the push lines between their points, laid through the Track tool's own pieces.
+      Mirrored track is laid again in its mirrored shapes and stays joined, ramps, supports and the bridge under it
+      with it; objects take the look that faces the mirrored way, guns go to their host's mirrored sockets, a post
+      is put across its track; an object of one look only moves. One step of the history. Help page 43 in the six
+      packs.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

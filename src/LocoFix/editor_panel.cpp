@@ -133,7 +133,7 @@ constexpr int STEP = 10;   // in front of the bar (its parts are steps 0-4)
 // the window menu's commands (editor.cpp)
 constexpr int ID_LOAD = 40001, ID_SAVE = 40002, ID_EXIT = 40004, ID_RUN = 40010, ID_BACK = 40011, ID_PLAY = 40012,
               ID_MISSION = 40013, ID_NEW = 40014, ID_RESIZE = 40015, ID_EXPORT = 40016, ID_IMPORT = 40017, ID_FILES = 40018, ID_UNDO = 40030,
-              ID_REDO = 40031, ID_CHECK_TRACK = 40037;
+              ID_REDO = 40031, ID_CHECK_TRACK = 40037, ID_MIRROR = 40038;
 
 using CreateFileA_t = HANDLE(WINAPI*)(LPCSTR, DWORD, DWORD, LPSECURITY_ATTRIBUTES, DWORD, DWORD, HANDLE);
 
@@ -142,7 +142,7 @@ struct Command {
     const char* english;
     int id;
 };
-// two columns, of eight and seven: the file, then playing, editing (Check the track, issue #7) and leaving
+// two columns of eight: the file, then playing, editing (Check the track, issue #7; the mirror) and leaving
 const Command COMMANDS[] = {
     {"PanelNew", "NEW MAP", ID_NEW},          {"PanelLoad", "LOAD MAP", ID_LOAD},
     {"PanelSave", "SAVE MAP", ID_SAVE},       {"PanelExport", "EXPORT MAP", ID_EXPORT},
@@ -150,7 +150,7 @@ const Command COMMANDS[] = {
     {"PanelMission", "MISSION SETTINGS", ID_MISSION}, {"PanelMapSize", "MAP SIZE", ID_RESIZE},
     {"PanelPlay", "PLAY THE SAVED MAP", ID_PLAY}, {"PanelUndo", "UNDO", ID_UNDO},
     {"PanelRedo", "REDO", ID_REDO},           {"PanelCheckTrack", "CHECK THE TRACK", ID_CHECK_TRACK},
-    {"PanelRun", "QUICK TEST, NO SAVE", ID_RUN},
+    {"PanelMirror", "MIRROR THE SELECTED", ID_MIRROR}, {"PanelRun", "QUICK TEST, NO SAVE", ID_RUN},
     {"PanelBack", "BACK TO THE MENU", ID_BACK}, {"PanelExit", "EXIT THE GAME", ID_EXIT},
 };
 constexpr int COMMAND_COUNT = sizeof COMMANDS / sizeof COMMANDS[0];
@@ -1690,6 +1690,9 @@ const char* panel_tip(POINT m) {
                                      "back to the edits");
         if (row >= 0 && COMMANDS[row].id == ID_CHECK_TRACK)
             return ui_text("TipCheckTrack", "Check the track: the places where rails look joined but are not, one by one - J the next, Esc done");
+        if (row >= 0 && COMMANDS[row].id == ID_MIRROR)
+            return ui_text("TipMirror", "Mirror (Ctrl+M): what is selected, left-right - its rails, trains and lines with it; Ctrl+Shift+M "
+                                        "top-bottom; with nothing selected, the copy for Ctrl+V");
         if (row >= 0 && COMMANDS[row].id == ID_FILES)
             return ui_text("TipFiles", "Rename the map (its folder and files) or delete it");
         if (on_hints(m))
