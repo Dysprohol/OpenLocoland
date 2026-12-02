@@ -920,6 +920,7 @@ void end_line();
 bool on_track_vid(int nvid);
 bool snap(int nvid, float& x, float& y, int& direction, UiText& reason);
 float crate_height(float x, float y, float ground);   // a money crate on a rail point, below
+extern bool g_crate_on_track;                         // its ONTO TRACK (placing helps, below)
 // A mine and the authors' marker of one go onto a rail point or nowhere: in play F086_0 closes the
 // rail point nearest to the mine for its army (SetSemaphore takes the nearest one however far it is),
 // and TrainsTact makes a marker such a mine.
@@ -2071,6 +2072,13 @@ void select(uint8_t* o) {
 // after it, so undo and redo put every train back as it was.
 
 constexpr float CAR_REACH = 40, COUPLE_REACH = 70, CAR_OVERLAP = 30;
+// 2026-12-02 (the maintainer: a car placed next to a train sometimes stayed alone; every car to be
+// coupled at the train's ends too): a car placed looks for a train's free end up to PLACE_COUPLE_REACH
+// along the rails (two cars' length, COUPLE_REACH was under one and a half), and when none is met there
+// but the cursor is within END_SNAP px of a train's free end on the screen, the car goes to that end -
+// the train meant, not a spot on a track beside it; the panel's COUPLE and C bring the train met first
+// from a free end up to COUPLE_FAR along the rails (the other train is laid behind it, as before).
+constexpr float PLACE_COUPLE_REACH = 140, END_SNAP = 60, COUPLE_FAR = 300;
 
 std::vector<uint8_t*> all_cars() {
     std::vector<uint8_t*> out;
@@ -2440,15 +2448,59 @@ struct CarPlan {
 // there either way within COUPLE_REACH (rail_walk; before 2026-11-05 the nearest end by the straight
 // line, which could be a train on a parallel track: the new car was then laid over there). A car of a
 // train standing on the same link (its points) in the way refuses the spot; one on another track does not.
+struct FreeEnd {
+    uint8_t* car = nullptr;
+    float sx = 0, sy = 0;   // the end's point on the screen (map x, y - z)
+    float d = 1e9f;         // from the screen point asked
+};
+bool end_point(uint8_t* c, bool front, float& x, float& y, float& z);
+// The free end of a train (the end of an end car away from its neighbour; a lone car's either) nearest
+// to the screen point (sx, sy) - the train a car placed there is meant for.
+FreeEnd nearest_free_end(float sx, float sy) {
+    FreeEnd best;
+    for (uint8_t* c : all_cars()) {
+        if (car_prev(c) && car_next(c)) continue;
+        uint8_t* n = car_next(c) ? car_next(c) : car_prev(c);
+        float e[2][3];
+        if (!end_point(c, true, e[0][0], e[0][1], e[0][2]) || !end_point(c, false, e[1][0], e[1][1], e[1][2])) continue;
+        for (int k = 0; k < 2; ++k) {
+            if (n && std::hypot(e[k][0] - at<float>(n, O_X), e[k][1] - at<float>(n, O_Y)) <
+                         std::hypot(e[1 - k][0] - at<float>(n, O_X), e[1 - k][1] - at<float>(n, O_Y)))
+                continue;   // the end toward its neighbour
+            const float ex = e[k][0], ey = e[k][1] - e[k][2], d = std::hypot(ex - sx, ey - sy);
+            if (d < best.d) best = {c, ex, ey, d};
+        }
+    }
+    return best;
+}
+
+CarPlan plan_car_at(float sx, float sy);
+extern bool g_random_turn;   // the placing helps' TURN (below)
+extern int g_random_direction;
+void roll_turn();
 CarPlan plan_car(POINT mouse) {
-    CarPlan p;
     uint8_t* w = world();
-    p.spot = track_spot(at<float>(w, W_CAMERA_X) + mouse.x, at<float>(w, W_CAMERA_Y) + mouse.y, CAR_REACH);
+    const float sx = at<float>(w, W_CAMERA_X) + mouse.x, sy = at<float>(w, W_CAMERA_Y) + mouse.y;
+    CarPlan p = plan_car_at(sx, sy);
+    if (p.couple_to) return p;
+    const FreeEnd e = nearest_free_end(sx, sy);   // none met along the rails: the end the cursor is at
+    if (e.car && e.d <= END_SNAP) {
+        CarPlan at_end = plan_car_at(e.sx, e.sy);
+        if (at_end.ok && at_end.couple_to) return at_end;
+    }
+    return p;
+}
+
+CarPlan plan_car_at(float sx, float sy) {
+    CarPlan p;
+    p.spot = track_spot(sx, sy, CAR_REACH);
     if (!p.spot.found) {
         p.why = {"WhyCarTrack", "a car stands on the rails - no track under the cursor"};
         return p;
     }
-    p.direction = (p.spot.direction + (g_place_direction >= 128 ? 128 : 0)) & 255;
+    // the way along the track: the one shown (R / E), or with TURN: RANDOM (Q) the one drawn - a car's turn is
+    // only which way along its rails it faces
+    p.direction = (p.spot.direction + ((g_random_turn ? g_random_direction : g_place_direction) >= 128 ? 128 : 0)) & 255;
     if (factory_door(vid_by_number(place_nvid()), p.spot.x, p.spot.y, nullptr)) {   // Depo_ReleaseUnit would delete it
         p.why = {"PlaceDoor", "the factory's door - the factory deletes what stands there when it builds a unit"};
         return p;
@@ -2464,7 +2516,7 @@ CarPlan plan_car(POINT mouse) {
             return p;
         }
     }
-    const WalkHit hit = rail_walk(spot_starts(p.spot), COUPLE_REACH, cars);
+    const WalkHit hit = rail_walk(spot_starts(p.spot), PLACE_COUPLE_REACH, cars);
     if (hit.car && is_end(hit.car)) {
         p.couple_to = hit.car;
         p.couple_cost = hit.cost;
@@ -2648,6 +2700,7 @@ void place_car(POINT mouse) {
     }
     occupy_all();
     commit_cars({"OpCar", "car"}, cars, before, o);
+    if (g_random_turn) roll_turn();   // the next car's way drawn anew (the preview shows it)
     g_selection = group_of(o);
     const size_t length = train_of(o).size();
     if (refused.english[0]) MESSAGE("MsgCarNotCoupled", "placed VID %d alone - not coupled: %s", nvid, refused.get());
@@ -2689,10 +2742,36 @@ void uncouple(uint8_t* c, bool behind) {
     else MESSAGE("MsgUncoupled", "uncoupled in front of the car: a train of %u cars ahead, this car in a train of %u", ahead, rest);
 }
 
+// BOTH SIDES (the panel): a car in the middle taken out of its train - the couplings in front of it and
+// behind it come apart in one step of the history: the cars ahead a train, this car alone, the cars
+// behind another train; nothing is laid again.
+void uncouple_both(uint8_t* c) {
+    if (!is_car(c) || !car_prev(c) || !car_next(c)) {
+        uncouple(c, car_next(c) != nullptr);
+        return;
+    }
+    const std::vector<uint8_t*> cars = all_cars();
+    const std::vector<State> before = states(cars);
+    uint8_t* front = car_prev(c);
+    uint8_t* back = car_next(c);
+    car_next(front) = nullptr;
+    car_prev(c) = car_next(c) = nullptr;
+    car_prev(back) = nullptr;
+    occupy_all();
+    commit_cars({"OpUncouple", "uncouple"}, cars, before);
+    g_selection = group_of(c);
+    const unsigned ahead = static_cast<unsigned>(train_of(front).size()), rest = static_cast<unsigned>(train_of(back).size());
+    patch::log("edit: VID %d taken out of its train (between VID %d and VID %d): trains of %u, 1 and %u cars", nvid_of(c),
+               nvid_of(front), nvid_of(back), ahead, rest);
+    MESSAGE("MsgUncoupledBoth", "uncoupled on both sides: a train of %u cars ahead, this car alone, a train of %u cars behind", ahead, rest);
+}
+
 // The other train C couples to: the free end met first walking the rails from a free end of the car
 // within COUPLE_REACH (rail_walk) - a train on a parallel track or across is not reached; nullptr when
 // none is. `front`: met from the car's front end; `path`: the points walked to it.
-uint8_t* coupling_partner(uint8_t* c, bool* front, float* cost, std::vector<uint8_t*>* path) {
+// `side`: -1 either free end, 0 only the end on the train's head side (no car in front of it; a lone car:
+// its front), 1 only the other; `reach` along the rails.
+uint8_t* coupling_partner(uint8_t* c, bool* front, float* cost, std::vector<uint8_t*>* path, int side = -1, float reach = COUPLE_REACH) {
     if (!is_car(c) || !is_end(c)) return nullptr;
     const std::vector<uint8_t*> own = train_of(c);
     std::vector<uint8_t*> others;
@@ -2701,7 +2780,8 @@ uint8_t* coupling_partner(uint8_t* c, bool* front, float* cost, std::vector<uint
     uint8_t* best = nullptr;
     float best_cost = 0;
     for (const EndStart& st : end_starts(c)) {
-        const WalkHit hit = rail_walk({st.start}, COUPLE_REACH, others);
+        if (side >= 0 && st.front != (side == 0)) continue;
+        const WalkHit hit = rail_walk({st.start}, reach, others);
         if (hit.car && is_end(hit.car) && (!best || hit.cost < best_cost)) {
             best = hit.car;
             best_cost = hit.cost;
@@ -2713,7 +2793,7 @@ uint8_t* coupling_partner(uint8_t* c, bool* front, float* cost, std::vector<uint
     return best;
 }
 
-uint8_t* coupling_partner(uint8_t* c) { return coupling_partner(c, nullptr, nullptr, nullptr); }
+uint8_t* coupling_partner(uint8_t* c, int side = -1) { return coupling_partner(c, nullptr, nullptr, nullptr, side, COUPLE_FAR); }
 
 // The nearest free end of another train by the straight line (only for the log: what the old rule
 // would have coupled).
@@ -2729,18 +2809,18 @@ uint8_t* nearest_end_by_line(uint8_t* c, float& d) {
     return best;
 }
 
-void couple(uint8_t* c) {
+void couple(uint8_t* c, int side = -1) {
     bool from_front = false;
     float cost = 0;
     std::vector<uint8_t*> path;
-    uint8_t* e = coupling_partner(c, &from_front, &cost, &path);
+    uint8_t* e = coupling_partner(c, &from_front, &cost, &path, side, COUPLE_FAR);
     if (!e) {
         float d = 0;
         uint8_t* line = is_car(c) ? nearest_end_by_line(c, d) : nullptr;
         patch::log("edit: couple VID %d: no free end along the rails within %d px (by the straight line: %s %.0f px)", nvid_of(c),
-                   static_cast<int>(COUPLE_REACH), line ? ui_printf("VID %d", nvid_of(line)).c_str() : "none", line ? d : 0.0f);
+                   static_cast<int>(COUPLE_FAR), line ? ui_printf("VID %d", nvid_of(line)).c_str() : "none", line ? d : 0.0f);
         MESSAGE("MsgNoPartner", "C couples an end car to the end of another train along the track within %d px - none here",
-                static_cast<int>(COUPLE_REACH));
+                static_cast<int>(COUPLE_FAR));
         return;
     }
     const std::vector<uint8_t*> cars = all_cars();
@@ -3198,8 +3278,14 @@ void end_drag() {
 void resnap_on_track(uint8_t* o, float x, float y, int direction, const UiText& what, bool free) {
     UiText why;
     if (on_its_point(nvid_of(o))) free = false;   // a mine: onto a rail point or not at all
-    const bool shift = free && shift_down();
-    const bool snapped = !shift && snap(nvid_of(o), x, y, direction, why);
+    const bool crate = nvid_of(o) == VID_CRATE;
+    const bool loose = free && crate && !g_crate_on_track;   // the crate's ONTO TRACK: OFF
+    const bool shift = free && shift_down() && !loose;
+    // a crate keeps how much higher it stood than its rail point's +5 or the ground (CRATE_LIFT, HEIGHT)
+    const float crate_extra = crate ? at<float>(o, O_Z) - crate_height(at<float>(o, O_X), at<float>(o, O_Y),
+                                                                       ground_z(vid_of(o), at<float>(o, O_X), at<float>(o, O_Y)))
+                                    : 0.0f;
+    const bool snapped = !shift && !loose && snap(nvid_of(o), x, y, direction, why);
     if (!snapped && !free) {
         MESSAGE("MsgStays", "%s - it stays where it was", why.get());
         return;
@@ -3219,7 +3305,8 @@ void resnap_on_track(uint8_t* o, float x, float y, int direction, const UiText& 
         apply(objects[i], gone);
     }
     float z = ground_z(vid_of(o), x, y);
-    if (snapped && nvid_of(o) == VID_CRATE) z = crate_height(x, y, z);   // above the rails, as the missions' crates
+    if (snapped && crate) z = crate_height(x, y, z);   // above the rails, as the missions' crates
+    z += crate_extra;
     reinterpret_cast<MoveTo_t>(OBJECT_MOVE_TO)(o, nullptr, x, y, z);
     set_direction(o, direction);
     remake_own_line(o, own);
@@ -3233,7 +3320,8 @@ void resnap_on_track(uint8_t* o, float x, float y, int direction, const UiText& 
     g_selection = group_of(o);
     if (!snapped)
         MESSAGE("MsgMovedFree", "moved VID %d to %.0f,%.0f - where it was dropped%s%s", nvid_of(o), x, y,
-                shift ? ui_text("WordShiftSuffix", " (Shift)") : ": ", shift ? "" : why.get());
+                shift ? ui_text("WordShiftSuffix", " (Shift)") : loose ? ui_text("WordLooseSuffix", " (ONTO TRACK: OFF)") : ": ",
+                shift || loose ? "" : why.get());
     else if (nvid_of(o) == VID_DEPOT || nvid_of(o) == VID_WORKSHOP) give_building_line(o);
     else MESSAGE("MsgMovedTrack", "moved VID %d to %.0f,%.0f direction %d", nvid_of(o), x, y, direction);
 }
@@ -3874,6 +3962,26 @@ int g_grid_size = 32;
 constexpr int MIN_GRID = 4, MAX_GRID = 256, GRID_STEP = 4;
 bool g_snap_track = false;
 constexpr float SNAP_REACH = 30;
+// The money crate's own ONTO TRACK (N while it is the object to place, the row's OFF / ON): ON at first,
+// onto the rail point nearest to the cursor (snap_crate), as 37 of the missions' 45 crates lie; OFF lays
+// it loose where the cursor is, on the ground, as the other 8 lie (l04's four 24-32 px beside the track,
+// l05's two 16-18 px, l07's and l18's one each) - the authors put crates off the track too. Before
+// 2026-12-02 the crate was one of the track's objects only: the row's OFF did nothing for it, Shift alone
+// laid it loose. A drag of a crate follows the same choice.
+bool g_crate_on_track = true;
+// A crate placed stands a height step (LIFT_STEP) higher than the rail point's +5 or the ground: at +5
+// over the point its box sank into the rails' sleepers to the eye (the maintainer, 2026-12-02) - l17's
+// crates stand +9 over theirs, as this gives. HEIGHT (PgUp / PgDn) adds to it.
+constexpr int CRATE_LIFT = LIFT_STEP;
+bool& snap_choice(int nvid) { return nvid == VID_CRATE ? g_crate_on_track : g_snap_track; }
+void set_snap_track(int nvid, bool on) {
+    snap_choice(nvid) = on;
+    if (nvid == VID_CRATE)
+        MESSAGE("MsgCrateTrack", "money crate (N): %s", on ? ui_text("WordCrateOnTrack", "onto the rail point nearest to the cursor")
+                                                           : ui_text("WordCrateLoose", "loose, where the cursor is"));
+    else
+        MESSAGE("MsgSnapTrack", "objects onto a nearby track's line (N): %s", on ? ui_text("WordOn", "on") : ui_text("WordOff", "off"));
+}
 int g_place_lift = 0;
 bool g_random_turn = false;
 int g_random_direction = 0;      // the turn drawn for the next object
@@ -3913,8 +4021,10 @@ void roll_turn() { g_random_direction = random_below(256); }
 int random_lift_draw() { return random_below(2 * g_random_lift_range + 1) - g_random_lift_range; }
 void roll_lift() { g_random_lift = random_lift_draw(); }
 bool scatter_on(int nvid);
-// RANDOM HEIGHT applies to what is scattered (PLACE: SCATTER) and can be lifted
-bool random_lift_for(int nvid) { return g_random_lift_on && scatter_on(nvid); }
+// RANDOM HEIGHT applies to every object placed that can be lifted (own_height), one by one or scattered:
+// until 2026-12-02 only to what was scattered (PLACE: SCATTER) - the maintainer: every object at random
+// heights and turns
+bool random_lift_for(int) { return g_random_lift_on; }
 
 // A VID whose height above the ground can be set (the height of an object, above).
 bool vid_liftable(uint8_t* v) {
@@ -3970,10 +4080,17 @@ bool scatter_on(int nvid) {
     return it != g_scatter.end() ? it->second : ground_cover(nvid);
 }
 
-// A turn of its own for the object to place (not one the track or a flag's wind gives).
-bool turn_free(int nvid) { return !on_track_vid(nvid) && !is_flag(nvid); }
+// A turn of its own for the object to place (not one the track or a flag's wind gives) - and so its own
+// HEIGHT and RANDOM HEIGHT. The money crate is one of the track's objects but the track gives it only its
+// place: its turn and height are the map maker's (the missions' crates face 0, 32, 71 or 96).
+bool turn_free(int nvid) { return (!on_track_vid(nvid) || nvid == VID_CRATE) && !is_flag(nvid); }
 
-enum class Placed { As, Track, Shift, Far, Slot, Pole };
+// A height of its own for the object to place (HEIGHT, RANDOM HEIGHT): one that can be lifted whose place
+// the track or a flag's pole does not decide - the rows show only what applies (before 2026-12-02 HEIGHT
+// stood in the row for a flag, a wreck and the track's objects too and did nothing for them).
+bool own_height(int nvid, uint8_t* v) { return vid_liftable(v) && turn_free(nvid) && !wreck_vid(nvid); }
+
+enum class Placed { As, Track, Shift, Far, Slot, Pole, Loose };
 
 struct PlacePlan {
     bool ok = false;
@@ -4075,6 +4192,8 @@ PlacePlan plan_place(POINT p, int nvid, uint8_t* v) {
         int direction = nvid == VID_SEMAPHORE ? post_facing_for(x, y) : pl.direction;
         if (free && !on_its_point(nvid)) {
             pl.how = Placed::Shift;
+        } else if (nvid == VID_CRATE && !g_crate_on_track) {   // its ONTO TRACK: OFF - loose, on the ground
+            pl.how = Placed::Loose;
         } else if (snap(nvid, x, y, direction, pl.missing)) {
             pl.how = Placed::Track;
             pl.x = x;
@@ -4113,9 +4232,10 @@ PlacePlan plan_place(POINT p, int nvid, uint8_t* v) {
             }
         }
     }
+    if (nvid == VID_CRATE) pl.z += CRATE_LIFT;   // a step over its rail point or the ground
     // the height set before placing (PgUp / PgDn / Home), not for what the track or a flag decides
-    if (g_place_lift && vid_liftable(v) && turn_free(nvid) && !wreck_vid(nvid)) pl.z += g_place_lift;
-    if (random_lift_for(nvid) && vid_liftable(v) && turn_free(nvid) && !wreck_vid(nvid)) pl.z += g_random_lift;   // RANDOM HEIGHT's next
+    if (g_place_lift && own_height(nvid, v)) pl.z += g_place_lift;
+    if (random_lift_for(nvid) && own_height(nvid, v)) pl.z += g_random_lift;   // RANDOM HEIGHT's next
     if (pl.how != Placed::Slot && factory_door(pl.how == Placed::Pole ? vid_by_number(VID_FLAGPOLE) : v, pl.x, pl.y, nullptr)) {
         pl.why = {"PlaceDoor", "the factory's door - the factory deletes what stands there when it builds a unit"};
         return pl;
@@ -4143,6 +4263,7 @@ std::string plan_status(const PlacePlan& pl) {
     switch (pl.how) {
     case Placed::Track: return ui_printf(ui_format("StatusSnapTrack", "%s: onto the track (Shift: where the cursor is)"), place_label());
     case Placed::Shift: return ui_printf(ui_format("StatusPlaceFree", "%s: where the cursor is (Shift)"), place_label());
+    case Placed::Loose: return ui_printf(ui_format("StatusPlaceLoose", "%s: where the cursor is, off the track (ONTO TRACK: OFF, N)"), place_label());
     case Placed::Far: return ui_printf(ui_format("StatusPlaceFar", "%s: where the cursor is - %s"), place_label(), pl.missing.get());
     case Placed::Slot:
         return ui_printf(ui_format("StatusFlagSlot", "%s: onto the %s (Shift)"), place_label(),
@@ -4249,6 +4370,7 @@ void place(POINT p) {
     for (State& s : before) s.present = false;
     commit({"OpPlace", "place"}, objects, before);
     if (g_random_turn) roll_turn();   // the next one turned anew (the preview shows it)
+    if (g_random_lift_on) roll_lift();   // and at another height
     g_selection = group_of(o);   // the new one is selected (L on a post, A, Del)
     // a building: the ground under it at its height, the ring around half way (map_tool.py place)
     if (class_of(o) == B_BUILDING || class_of(o) == B_DEPO) {
@@ -4286,6 +4408,7 @@ void place(POINT p) {
             on_track                  ? ui_text("MsgOnTrack", " - on the track")
             : pl.how == Placed::Far   ? ui_text("MsgPlacedFar", " - no track near it: where the cursor is")
             : pl.how == Placed::Shift ? ui_text("MsgPlacedFree", " - where the cursor is (Shift)")
+            : pl.how == Placed::Loose ? ui_text("MsgPlacedLoose", " - where the cursor is, off the track (ONTO TRACK: OFF)")
             : pl.how == Placed::Pole  ? ui_text("MsgFlagOwnPole", " - a flagpole with the flag")
                                       : "");
 }
@@ -6560,10 +6683,21 @@ std::shared_ptr<PaintPatch> relief_for(const std::vector<GridChange>& changes) {
 }
 
 // The cell under the cursor (on the ground) and its world point.
+// The cell under the cursor (x, y: the map point the cursor shows). The picture's last rows above the
+// map's frame show the ground past its last row of cells - as many rows as the ground stands high there
+// (70 on a new map): the edge row's ground going on, the GRID read at that row. The cursor there showed a
+// point past the map, so the Ground height tool had no cell under it: "the ground here 0", Shift's
+// Flatten and the ramp began at level 0 and dug a pit with a dark wall down to the frame, Alt+click took
+// no level and the brush hardly reached the edge (the maintainer, 2026-12-02: "the bottom of the map still
+// shows damaged ground"). That band is the last row's ground, so its cell is the last row's; x and y stay
+// the point shown (a decal is laid where the cursor is).
 rail::Cell cursor_cell(float& x, float& y) {
     float z;
     map_point(g_mouse, vid_by_number(VID_SEMAPHORE), x, y, z);
-    return {static_cast<int>(std::floor(x / 8)), static_cast<int>(std::floor(y / 8))};
+    rail::Cell c{static_cast<int>(std::floor(x / 8)), static_cast<int>(std::floor(y / 8))};
+    const int gh = grid() ? grid_height() : 0;
+    if (gh > 0 && c.second >= gh && y - z < gh * 8.0f) c.second = gh - 1;   // the band above the frame
+    return c;
 }
 
 // The Ground height tool and the track (its row's TRACK: NOT COVERED / COVERED): by default the cells
@@ -13210,7 +13344,7 @@ std::string helps_status() {
     const int nvid = helps_nvid();
     std::string t = ui_printf(ui_format("StatusHelps", "grid (Ctrl+G): %s, onto track (N): %s, height %d (PgUp / PgDn, Home), turn (Q): %s"),
                               g_grid_on ? ui_printf("%d px", g_grid_size).c_str() : ui_text("WordOff", "off"),
-                              g_snap_track ? ui_text("WordOn", "on") : ui_text("WordOff", "off"), g_place_lift,
+                              snap_choice(tool() == Tool::Place ? nvid : 0) ? ui_text("WordOn", "on") : ui_text("WordOff", "off"), g_place_lift,
                               g_random_turn ? ui_text("WordRandom", "at random") : ui_text("WordAsShown", "as shown (R / E)"));
     if (scatter_able(nvid))
         t += ui_printf(ui_format("StatusScatter", ", X: %s"), scatter_on(nvid) ? ui_printf(ui_format("WordScatterRadius", "scatter, radius %d, spacing %d px"), g_radius, g_spacing).c_str()
@@ -13259,7 +13393,9 @@ constexpr int OPTION_STEP = 3, CONTEXT_FONT_VID = 2, CONTEXT_FONT_LIT = 7;   // 
 constexpr float SWATCH = 15;
 
 bool strip_tool() { return tool() == Tool::Decals || (tool() == Tool::Place && is_palette(entry())); }
-bool options_tool() { return tool() == Tool::Delete || tool() == Tool::Height || tool() == Tool::Paint || tool() == Tool::Water || tool() == Tool::Track || tool() == Tool::Region || tool() == Tool::Bridges || strip_tool(); }
+// The bar's Money crate: the placing helps' rows without a strip (its own ONTO TRACK, HEIGHT, ...).
+bool crate_entry() { return tool() == Tool::Place && entry().nvid == VID_CRATE; }
+bool options_tool() { return crate_entry() || tool() == Tool::Delete || tool() == Tool::Height || tool() == Tool::Paint || tool() == Tool::Water || tool() == Tool::Track || tool() == Tool::Region || tool() == Tool::Bridges || strip_tool(); }
 constexpr float DECAL_ICON = 40;  // a palette icon (VID 944), also a kind of rail's
 int g_strip_page = 0;             // the page of the strip above the bar
 int g_strip_shown = -1;           // the object the page was last set for
@@ -13678,8 +13814,8 @@ std::vector<OptionGroup> delete_groups() {
 
 std::vector<OptionGroup> option_groups() {
     std::vector<OptionGroup> groups;
-    if (strip_tool()) {
-        groups.push_back(strip_group());
+    if (strip_tool() || crate_entry()) {
+        if (strip_tool()) groups.push_back(strip_group());
         if (bed_brush() || nothing_picked()) return groups;
         // the placing helps (above the strip: the strip takes the row's width)
         const int nvid = helps_nvid();
@@ -13689,10 +13825,12 @@ std::vector<OptionGroup> option_groups() {
         for (OptionItem& i : option_number({nullptr, ""}, g_grid_size, MIN_GRID, MAX_GRID, GRID_STEP, "MsgGridSize", "grid %d px"))
             if (i.button || !i.value.empty()) grid.push_back(i);
         groups.push_back(grid);
-        if (tool() == Tool::Place)
+        if (tool() == Tool::Place) {   // the money crate's own (g_crate_on_track), the others' one
+            const bool on = snap_choice(nvid);
             groups.push_back({option_label({"OptSnapTrack", "ONTO TRACK:"}),
-                              option_button({"OptOff", "OFF"}, !g_snap_track, [] { g_snap_track = false; MESSAGE("MsgSnapTrack", "objects onto a nearby track's line (N): %s", ui_text("WordOff", "off")); }),
-                              option_button({"OptOn", "ON"}, g_snap_track, [] { g_snap_track = true; MESSAGE("MsgSnapTrack", "objects onto a nearby track's line (N): %s", ui_text("WordOn", "on")); })});
+                              option_button({"OptOff", "OFF"}, !on, [nvid] { set_snap_track(nvid, false); }),
+                              option_button({"OptOn", "ON"}, on, [nvid] { set_snap_track(nvid, true); })});
+        }
         if (scatter_able(nvid)) {
             const bool on = scatter_on(nvid);
             groups.push_back({option_label({"OptPlaceHow", "PLACE:"}),
@@ -13708,21 +13846,21 @@ std::vector<OptionGroup> option_groups() {
             groups.push_back({option_label({"OptTurn", "TURN:"}),
                               option_button({"OptAsShown", "AS SHOWN"}, !g_random_turn, [] { g_random_turn = false; MESSAGE("MsgRandomTurn", "turn of the objects placed (Q): %s", ui_text("WordAsShown", "as shown (R / E)")); }),
                               option_button({"OptRandom", "RANDOM"}, g_random_turn, [] { g_random_turn = true; roll_turn(); MESSAGE("MsgRandomTurn", "turn of the objects placed (Q): %s", ui_text("WordRandom", "at random")); })});
-        if (vid_liftable(v))
+        if (own_height(nvid, v))
             groups.push_back(option_number({"OptHeight", "HEIGHT:"}, g_place_lift, MIN_LIFT, MAX_LIFT, LIFT_STEP, "MsgPlaceLift",
                                            "the object to place: %d above the ground (PgUp / PgDn, Home: on the ground)"));
-        if (vid_liftable(v) && scatter_on(nvid) && turn_free(nvid) && !wreck_vid(nvid)) {   // RANDOM HEIGHT: OFF / ON - n +
+        if (own_height(nvid, v)) {   // RANDOM HEIGHT: OFF / ON - n +, one by one or scattered
             auto said = [] {
                 if (g_random_lift_on)
-                    MESSAGE("MsgRandomLift", "random height of what is scattered: up to %d above or below HEIGHT", g_random_lift_range);
+                    MESSAGE("MsgRandomLift", "random height of what is placed: up to %d above or below HEIGHT", g_random_lift_range);
                 else
-                    MESSAGE("MsgRandomLiftOff", "random height of what is scattered: %s", ui_text("WordOff", "off"));
+                    MESSAGE("MsgRandomLiftOff", "random height of what is placed: %s", ui_text("WordOff", "off"));
             };
             OptionGroup random{option_label({"OptRandomLift", "RANDOM HEIGHT:"}),
                                option_button({"OptOff", "OFF"}, !g_random_lift_on, [said] { g_random_lift_on = false; g_random_lift = 0; said(); }),
                                option_button({"OptOn", "ON"}, g_random_lift_on, [said] { g_random_lift_on = true; roll_lift(); said(); })};
-            random[1].tip = ui_text("TipRandomLiftOff", "every object scattered stands at HEIGHT");
-            random[2].tip = ui_text("TipRandomLiftOn", "every object scattered a little higher or lower, at random, up to the number beside it");
+            random[1].tip = ui_text("TipRandomLiftOff", "every object placed stands at HEIGHT");
+            random[2].tip = ui_text("TipRandomLiftOn", "every object placed a little higher or lower, at random, up to the number beside it");
             OptionItem value;
             value.value = ui_printf("+-%d", g_random_lift_range);
             random.push_back(option_button({nullptr, "-"}, false, [said] {
@@ -15091,12 +15229,19 @@ std::vector<ContextRow> context_rows(uint8_t* o) {
         red_light_row(o, rows);
         ContextRow train{{"CtxTrain", "TRAIN:"}, {{{"CtxReverse", "TURN ROUND (R)"}, false, [o] { reverse_train(o); }}}};
         if (car_prev(o) || car_next(o)) train.choices.push_back({{"CtxTurnCar", "TURN CAR (E)"}, false, [o] { turn_car(o); }});
-        if (coupling_partner(o)) train.choices.push_back({{"CtxCouple", "COUPLE (C)"}, false, [o] { couple(o); }});
         rows.push_back(train);
+        // every coupling the car has comes apart (both: it alone), every free end couples to the train met
+        // first along the rails from it (2026-12-02: the first car of a train showed only BEHIND IT - its
+        // front end has no coupling to undo; there it can couple now)
         ContextRow apart{{"CtxUncoupleRow", "UNCOUPLE:"}, {}};
         if (car_prev(o)) apart.choices.push_back({{"CtxUncoupleFront", "IN FRONT OF IT (U)"}, false, [o] { uncouple(o, false); }});
         if (car_next(o)) apart.choices.push_back({{"CtxUncoupleBehind", "BEHIND IT (SHIFT+U)"}, false, [o] { uncouple(o, true); }});
+        if (car_prev(o) && car_next(o)) apart.choices.push_back({{"CtxUncoupleBoth", "BOTH SIDES"}, false, [o] { uncouple_both(o); }});
         if (!apart.choices.empty()) rows.push_back(apart);
+        ContextRow join{{"CtxCoupleRow", "COUPLE (C):"}, {}};
+        if (!car_prev(o) && coupling_partner(o, 0)) join.choices.push_back({{"CtxCoupleFront", "IN FRONT OF IT"}, false, [o] { couple(o, 0); }});
+        if (!car_next(o) && coupling_partner(o, 1)) join.choices.push_back({{"CtxCoupleBehind", "BEHIND IT"}, false, [o] { couple(o, 1); }});
+        if (!join.choices.empty()) rows.push_back(join);
         Order order;
         const bool has = train_order(o, order);
         auto pick = [o](int task) {
@@ -15363,8 +15508,9 @@ const LabelTip LABEL_TIPS[] = {
     {"CtxArmy", "TipCtxArmy", "Army: whose it is - ours, the enemy's, the neutrals' or the pirates' (A)"},
     {"CtxNeutralFight", "TipCtxFight", "In a fight: whom it fights by the rules of the map"},
     {"CtxFires", "TipCtxFires", "It fires: whether its guns fire on their own"},
-    {"CtxTrain", "TipCtxTrain", "Train: turn it round (R), turn this car alone (E), couple to the train along the track (C)"},
-    {"CtxUncoupleRow", "TipCtxUncouple", "Uncouple: in front of this car (U - it and the cars behind it are a new train) or behind it (Shift+U - the cars behind it); nothing moves"},
+    {"CtxTrain", "TipCtxTrain", "Train: turn it round (R), turn this car alone (E)"},
+    {"CtxUncoupleRow", "TipCtxUncouple", "Uncouple: in front of this car (U - it and the cars behind it are a new train) or behind it (Shift+U - the cars behind it), or on both sides (it alone); nothing moves"},
+    {"CtxCoupleRow", "TipCtxCouple", "Couple: at a free end, the train met first along the track from it comes and couples there (C - the nearer end)"},
     {"CtxDelete", "TipCtxDelete", "Delete: this object (Del) - a car, or its whole train (Shift+Del)"},
     {"CtxTurn", "TipCtxTurn", "Turn: R / E or Ctrl+wheel"},
     {"CtxPostFor", "TipCtxPostFor", "For trains: the way the trains this post is for go - the other way turns it round"},
@@ -16561,8 +16707,8 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
         } else if (!ctrl && w == 'J' && g_check_on) {   // Check the track: the next place (Shift: the one before)
             check_step(shift_down() ? -1 : 1);
         } else if (!ctrl && w == 'N' && tool() != Tool::Track && tool() != Tool::PushLine) {
-            g_snap_track = !g_snap_track;
-            MESSAGE("MsgSnapTrack", "objects onto a nearby track's line (N): %s", g_snap_track ? ui_text("WordOn", "on") : ui_text("WordOff", "off"));
+            const int nvid = tool() == Tool::Place ? place_nvid() : 0;
+            set_snap_track(nvid, !snap_choice(nvid));
         } else if (!ctrl && w == 'Q' && tool() != Tool::Track && tool() != Tool::PushLine) {
             g_random_turn = !g_random_turn;
             roll_turn();
