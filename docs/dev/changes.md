@@ -1159,6 +1159,18 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       normal one too, from the level's load on: the size chosen, at the window's edges. The map itself is shown as
       before - whole, as big as the window takes, black beside it, the wheel going in from there. The menus and
       the intro are as before; so is every map as big as the window or bigger, and a 1024 x 768 window.
+  101. mirroring in the editor, and track in a copy (editor-objects.md "Mirroring"; a player's wish of the Discord,
+      2026-12): Ctrl+M mirrors the selection left-right where it stands, Ctrl+Shift+M top-bottom (the Select tool's
+      row MIRROR, the Menu's MIRROR THE SELECTED); with nothing selected the copy is mirrored for the next Ctrl+V.
+      The Select tool's BOX TAKES: TRACK TOO lets a box take rails; Ctrl+C / V / D now take rails with their beds, the
+      trains standing on them and the push lines between their points, laid through the Track tool's own pieces.
+      Mirrored track is laid again in its mirrored shapes and stays joined, ramps, supports and the bridge under it
+      with it; objects take the look that faces the mirrored way, guns go to their host's mirrored sockets, a post
+      is put across its track; an object whose pictures have no mirrored look is drawn turned over by the engine's
+      own sprite code from mirrored frames (mirrored.cpp; the mark is saved with the map and works in play); trains'
+      orders, arrivals', plans' and start trains' points follow the mirrored track. One step of the history. Not
+      mirrored: the ground (its heights, picture and the water that shows through it), and top-bottom the picture of
+      an object that has one only. Help page 43 in the six packs.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

@@ -215,8 +215,9 @@ wish of 2026-12-02). In the Select
 tool Ctrl+click puts an object into the selection or takes it out, and a drag from a point with nothing under it
 draws a box: let go, what stands in it is selected - an object whose foot (x, y - z) is in it, a gun or a piece by its
 host, a region whose whole rectangle is in it, a hand-laid light by its middle; with Ctrl held the box adds to the
-selection. A box of a few pixels is a click on the ground (nothing selected). The rails are not taken by a box: the
-track is laid and deleted with the Track and the Delete tools. Each object selected has its circle and corner marks
+selection. A box of a few pixels is a click on the ground (nothing selected). The rails are not taken by a box - the
+track is laid and deleted with the Track and the Delete tools - unless the row's BOX TAKES is TRACK TOO ("Mirroring"
+below). Each object selected has its circle and corner marks
 round what its picture shows (its frame's pixels, not the image, which is often far wider), the one clicked last white and the others yellow; the status line says how many. A drag of any
 of them, or Shift+arrows (Ctrl+Shift 8), moves them all by the same step, keeping their places to each other, as one
 object is moved (the height above the ground kept, the guns and pieces riding with their hosts, a region's fog);
@@ -224,7 +225,8 @@ one step of the history, one Ctrl+Z. What does not move alone does not move with
 many stayed: a train's car, a rail, a mine (VID 86, on a rail point), the factory (102), the repair point (104) and the
 semaphore - their places on the track matter; move them one by one. Del deletes them all in one step (a car only
 itself; Shift+Del with a car its whole train, as before). Ctrl+C copies them all - the guns and pieces with their
-hosts, not the cars and rails (named in the line) -, Ctrl+V pastes them with the first one at the cursor and the
+hosts, the rails with their beds and the cars standing on copied rails ("Mirroring" below; until then the cars and
+rails were left out) -, Ctrl+V pastes them with the first one at the cursor and the
 others where they stood from it, Ctrl+D beside the group (its whole width + 8 px), also into another editor (the
 clipboard's format holds a list since its first version, unchanged); the copy is selected as several. A click on
 one object, a level change, an undo or a selection of one ends it. Checked in the rig on the template map: a plant
@@ -259,10 +261,10 @@ object at the map point under the cursor (on the grid when it is on), Ctrl+D one
 and the copy is selected in the Select tool so it can be dragged at once. A copy keeps the original's
 VID, turn, army, height above the ground, a post's red, a region's size, flags, fog and splash, a unit's
 behave and a factory's build list (its `State`, put on the new object through `apply`); a building gets
-its footprint flattened as a placed one. It does not keep links: a pasted factory or repair point has no
-push line and a post no line of its own (dragged onto the track they snap and get them), and rails (the
-Track tool lays track) and train cars (they stand on their rails) are not copied - the status line says
-so. Checked: a fort placed across mission 2's line, copied with its two guns, pasted and duplicated
+its footprint flattened as a placed one. A factory, repair point or post pasted without its track has no
+line of its own (dragged onto the track it snaps and gets one); rails, the cars on them and the push lines
+between their points are copied since the mirror ("Mirroring" below; before, rails and cars were left out),
+and a car alone, without the rails under it, is not - the status line says so. Checked: a fort placed across mission 2's line, copied with its two guns, pasted and duplicated
 (each "and 2 more"), both undone. Several selected are copied together ("Several objects at once" above).
 
 **Between two editors** (GitHub issue #21, idea 3; `clip_bytes`, `clip_from_clipboard`). Ctrl+C puts the copy on the
@@ -283,6 +285,127 @@ once (Polish): an enemy fort turned to 32 and raised by 12 copied with its two g
 other game on a meadow at 100 - "paste - 3 objects from the clipboard, copied in another game", the fort turned the
 same, 12 above its ground, its guns in their sockets; a windmill frozen on frame 2 of 6 pasted there as FROZEN: YES,
 FRAME: 2 OF 6; a clipboard of the format's version 99 refused ("another version of the editor", nothing pasted).
+
+**Mirroring** (`editor_edit.cpp` "the track in a copy; the mirror", `mirror_selection`, `mirror_copy`, `mirrored_direction`,
+`lay_copy_rails`, `paste_at`; the arithmetic in `editor_mirror.h`; a player's wish of the Discord, 2026-12: "Ability to
+mirror a selection of rails and/or entities - select a part of a map, and mirror it either as clipboard contents or what
+is already selected"). **Ctrl+M** mirrors the selection left-right where it stands, **Ctrl+Shift+M** top-bottom; the Select
+tool's row MIRROR: LEFT-RIGHT / TOP-BOTTOM and the Menu's MIRROR THE SELECTED (left-right; the Menu has two columns of
+eight now) do the same. With nothing selected the copy is mirrored instead - this game's last copy or the clipboard's,
+put on the clipboard again -, so the next Ctrl+V pastes it mirrored around the cursor. One step of the history each.
+- **Rails in a selection.** The Select tool's row BOX TAKES: OBJECTS / TRACK TOO (`g_box_track`, off at first, kept while
+  the game runs): with TRACK TOO a box takes the rails whose middle is in it as well (Ctrl+click took a rail before too).
+  A selected rail shows three small marks, its ends and its middle. Rails still do not move with a drag.
+- **Track in a copy.** Ctrl+C takes rails now, each with its bed or supports, the cars that stand with both ends on the
+  copied rails (coupled as they were) and the push lines whose two ends are points of the copied rails. A car's ends, a
+  post's rail point and a line's ends are kept as "end 0 or 1 of the copy's rail n" (`ClipEnd`), not as places: the
+  rails are laid anew and their points are the new rails'. A paste lays the rails with `lay_copy_rails` - World
+  `CreateObject` one by one in the order the map had them, as the Track tool's `lay_step` does and loading links them,
+  the ground under each by the Track tool's own rule (`rail_ground`, taken out of `lay_step` for both: the cells a rail
+  lying on the ground crosses to its level, the ring half way; nothing under rails on the supports or above the ground),
+  a rail that would give a point a 7th link left out and counted - moved by less than a step onto the lattice of the
+  map's rails (`track_place`: the map's rail end nearest to its first rail's), its first rail as high above the ground
+  as it was, or, where an end of one of its rails meets a rail end of the map the opposite way, at that end's height, so
+  the piece joins the track there. What stands by the track's height keeps its height from the rails (`keeps_level`: a
+  bridge's pieces, the track's own objects, a wreck on the rails), everything else its height above the ground, a gun or
+  a piece its height from its host (on a slope a pasted mining plant's gun stood at its own ground's height before). The
+  cars are made on the new rails' points (`put_car_ends`) and coupled; the lines are added on a map whose lines are the
+  editor's. A car without its rails is not copied. The clipboard's format is version 2 when the copy holds track (an
+  older editor refuses it whole rather than lay the rails as loose objects) and version 1 as before when it does not.
+- **A mirror in place** takes the selection as such a copy, mirrors it (`mirror_copy`) and puts it back onto the same
+  objects: the axis through the middle of the selected rails' ends (so the mirrored rails lie on the same lattice, and a
+  line through the selection meets the track again at both ends), without rails through the middle of the objects. The
+  objects move and turn - they stay the objects they were, a factory keeps its plan and a train its order -, keeping
+  their height above the ground as a drag does (a region its level, what stands by the track its height). The selected
+  rails are taken away and laid again in their mirrored shapes, in the map's order; a ramp stays raised at the same
+  end. A train with every car on the selected rails is mirrored with them, selected or not (its ends put on the new
+  rails' points, an order to a point of those rails taken along); the cars of a train standing only partly on them go,
+  as with deleted rails; the money crates and mines on their points move with the points. The push lines between points of
+  the selected rails go to the new points (a building's line stays its own: the repair point's `through` line after
+  either mirror); a line with one end elsewhere that lost its way goes, the script's are counted. A post beside mirrored
+  track is put across it (turned over the line through its rail point along the rail): the engine's posts stand to the
+  right of their trains, and a plain mirror would leave it on their left, no longer the owner of its line. `undo` now
+  applies a step's removals before its insertions (the mirrored rails out before the old ones in - both at once could
+  give a point a 7th link, which the engine drops for good) and takes a car that stands on changing rails off its
+  points first.
+- **The mirrored look** (`mirrored_look`). A direction is not the same angle for every object, so: the rails and
+  what has their 37 frames (beds, the supports, the pipeline, the footbridge) by their shapes - each of the 12 shapes
+  is the mirror image of another, `mirror::rail_shape` finds it from `rail::ENDS` -; a bridge by the line its look lies
+  along (`editor_bridges.h`: across and down stay, the two diagonals change places, either mirror); units, cars, posts,
+  the factory and the repair point by their angle (256 - d left-right, 128 - d top-bottom: 0 is up the screen, clockwise),
+  as the engine and the track turn them; a host of guns to the turn whose sockets are the mirrored ones (the mining
+  plant's tower is to the left at direction 0: left-right it becomes 128, not 0); the rest by their pictures
+  (`looks_in_mirror`: the first frame of the standing animation in each direction, the pixels a look turned over has
+  in common with another against the pixels either has): the look that is this one's mirror image where the VID has
+  one (0.8 and more of the pixels; the look itself from 0.97, a picture the same both ways) - the authors' own picture
+  of it, lit as every picture is -, top-bottom that look turned half round, or not turned where the looks cover half a
+  turn only (look k and look k + n / 2 of different widths: the fence 626). The guns go to their host's sockets and the
+  pieces to their slots for its new turn.
+- **Drawn turned over** (`mirrored.cpp`, `mirrored.h`). An object of one picture, of looks that are kinds of it and not
+  turns (a tree's five shapes: no look is another's mirror image), or whose look has no mirror image among the others
+  has no look that faces the other way. Left-right it is marked and drawn turned over by the engine's own sprite code:
+  the mark is a command of the object's stack saved with the map ({171, 0, 0, "Mirr"}, as a frozen animation's hold),
+  and the four functions of SpriteVid's vtable that read an object's frame - the draw 0x450f10, the shadow 0x451df0,
+  the bake into the ground 0x4520f0 (a decal in play), the height mark 0x44fb60 - go through wrappers that put the
+  offsets of a mirrored copy of the VID's frames into the VID for the call (each row's runs and pixels the other way
+  round, the shadow's points turned over in the other order; made when the first marked object of a VID is drawn; the
+  offsets counted from the VID's own data, so its palettes - the armies' colours, the scene's light - stay the ones in
+  use). The picture's own light is turned over with it. In play the engine would take the command at the end of an
+  animation's cycle and drop it (and Object_Update deletes an object whose death has played, so nothing is put back
+  after an update): when a level is loaded to be played the marked objects go into a list of mirrored.cpp's and their
+  commands out of the stacks. A turned host has its sockets and its pieces' slots on its other side (`sockets_at`,
+  `kinds_of`), its linked object (the VID's link) at the mirrored offset; the editor's picking and marks read the frame
+  as it is drawn (`mirrored::frame`); the state, the history, the copy and the clipboard (version 2) carry the mark.
+  A second mirror takes the mark off again.
+- **The mission's points follow.** What the mission holds by map points goes with what the points stand on: a train's
+  order - its rail point, the object it is to attack (the order's VID at its place), the area a mirrored train watches -,
+  an arrival's entry and task points, a factory plan's points and a start train's points go to the new places of the
+  rail points of the mirrored rails (kept as the copy's `marks`, mirrored with it), every train's, not only the
+  mirrored ones'; a factory keeps its plan and its later units (they hold the factory, not its place); a polar rat's
+  route is turned over with it (`rat_route_code`: which of l16's three and turned over which ways, kept in the object's
+  state, so an undo, a paste and a save give it the route from where it stands).
+- **What it cannot do** (the status line says the counts):
+  - top-bottom, an object of one picture (or of kinds, not turns) keeps its picture as it is: that mirror shows its far
+    side - what was its back -, which is not painted; its left is still its left, so the picture as it is is the
+    nearest one, and a turned-over draw would be further from it;
+  - the ground is not mirrored: its heights, its picture (the painted textures, a gravel bed painted into it, the
+    lowered beds of water and lava) and so the water and lava that show through it - the sheets' tiles lie on a grid of
+    128 px over the whole area and show wherever the picture is lower than their level. A selection is objects, not an
+    area; the picture is the ground as it is seen at a slant, with its light painted in, and editor_ground.cpp keeps
+    four more layers in step with it (the original it restores to, the painted textures, the land's own colours laid
+    out by the GRID it was read with, the GRID whose light it shows). Left-right the picture's rectangle could be
+    turned over exactly (its light with it); top-bottom it cannot - ground hidden behind a slope is not in the picture
+    and the slopes' light would point the wrong way - and would have to be drawn again from the land;
+  - a line of the mission's own script (a map whose script the editor does not write) is not the editor's to move: it
+    is counted in the status line; saved under a new name the lines become the editor's.
+
+Checked in the rig (2026-12-02, the sandbox and three missions, English and Polish, 1024 x 768; `build\rig\m2` - `m12`
+of the branch's build): a box with TRACK TOO over the sandbox's junctions and passing loop - 28 rails and the enemy's
+train of 3 - mirrored left-right (the train on the mirrored loop, "track joints" 0 to look at, 10 ends of track for the
+4 before: the six ends the box cut), undone (4 ends again) and redone, then top-bottom, undone; the same box with the
+repair point, its `through` line and its post: after either mirror the line is the repair point's again at the mirrored
+places, the post beside it on the right of its trains, undone; a mining plant turned to 96 (left-right 32, top-bottom
+160, its gun in the mirrored socket), a fort with its two guns, a unit (112 -> 144 / 16), the fence 626 and the
+high-rise 898 (their looks by their pictures), a wreck (look 13 -> 19 of 32), the arched and the lattice bridge (64 <->
+192), the pipeline (a raised curve, frame 14 -> 15 / 27), copied, the copy mirrored top-bottom and pasted, undone; the
+junction copied and pasted, the copy mirrored and pasted beside it, the train with the six rails under it copied and
+pasted (3 cars on the new rails), all undone to 181 rails and 4 ends; after the left-right mirror a locomotive of ours
+placed on the main line and, in Run the level, sent with the right button up the mirrored branch: it drove through the
+mirrored junction and stood at 1384,1228 on the branch (the test command `D`), Check the track "nothing to report"; on
+l09 the double-track arched bridge over the river with 19 rails and 77 objects mirrored top-bottom (the bridge's pieces
+in the other diagonal's look under the mirrored rails), on l06 the junction on the swamp's supports (19 rails, 0 to
+look at), on l11 a piece with ramps (13 rails, 0 at two heights; one V at the cut). The turned-over draw (`build\rig\n1`
+- `n3`): a citadel with its gun and six pieces, an oil derrick with its glow, a dandelion tree, a lantern plant, the
+high-rise, the fence 626 and a fort - left-right the citadel, the tree and the plant drawn turned over (the citadel's
+pieces on its other side), the fence look 1 -> 3 and the fort by its sockets; saved and loaded again ("8 objects of the
+map are drawn turned over"), Run the level (the plant turned over in play, with its shadow, error.log as before);
+top-bottom the tree, the plant and the citadel kept their pictures ("8 objects of one picture keep it"); left-right
+twice gave every object its first look and place again; the turned citadel copied and pasted, mirrored again; the
+junctions' box once more: "1 of the mission's points followed". Not checked: a paste of track into another game's
+editor (the format's version 2 is read by the same code as this game's own copy), the 7th-link refusal, a drive over
+mirrored ramps and supports (their joints are the network's answer only), an arrival's, a plan's and an attack order's
+points after a mirror (the one point that followed was the sandbox's own), a polar rat, a decal turned over baked into
+the ground in play.
 
 **The history's limits** (`editor_edit.cpp`, "object state and the undo history"). Undoing and
 redoing far crashed the editor: a train car's state kept the pointers to the rail points its two ends
@@ -531,8 +654,8 @@ of a new line from ground 70 to a rail at 70): before, green and laid at 80 (two
 "meets a rail at another height", laid the same; a start on the bump whose first rail lies on flat ground: green,
 laid at 70 and joined (orange before); a new line on flat ground: green as before.
 
-**Check the track** (the Menu's CHECK THE TRACK, after REDO - the Menu has two columns of eight and seven
-now; `check_track_start`, `check_step`). What `check-track` lists - rails laid twice, points of more than 6
+**Check the track** (the Menu's CHECK THE TRACK, after REDO - the Menu had two columns of eight and seven
+then, of eight since the mirror's row; `check_track_start`, `check_step`). What `check-track` lists - rails laid twice, points of more than 6
 links, joints at two heights, V's, rails meeting at an angle, near misses: `track_report` without the ends
 of track - in its order, one at a time: the camera centred on the place (World `SetPosition`, as far as
 the held level's view goes past the map's edge), a yellow ring with a dark rim round it (`draw_track_marks`,
