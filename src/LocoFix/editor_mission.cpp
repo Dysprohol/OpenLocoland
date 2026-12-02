@@ -66,6 +66,7 @@ int map_water_z();   // editor_edit.cpp: the level of the map's water for WATER_
 int map_water_level(int nvid);   // editor_edit.cpp: the level of the map's sheet of a kind (its tiles' VID), -1 none
 int map_flood_region(int nvid);  // editor_edit.cpp: the VID of a kind's splash region (752 or 751)
 bool map_flood_refuge(int& x, int& y);   // editor_edit.cpp: where the enemy's trains run from the rising water
+int map_mine_chances();   // editor_edit.cpp: the mines whose chance is not ALWAYS
 
 namespace {
 
@@ -3439,6 +3440,64 @@ std::vector<std::string> settings_block(const Mission& m, const ArrivalsState& a
     return out;
 }
 
+// The mines' chances (a mine's panel, CHANCE: - editor_edit.cpp, "a mine's chance") in main()'s iff(1), the block
+// "// <editor main>", written when the map has a mine whose chance is not ALWAYS: on the script's first frame, before
+// the briefing closes and before the game's TrainsTact(), each mine of the map rolls once and is taken away when it loses -
+// the authors' way for their markers is the other way round (TrainsTact makes a mine where the roll passes), but a
+// marker of the missions is not told from one of ours by anything the map keeps (their directions and armies are
+// any), so the editor's mine is a mine, its chance its direction: 0 always (not rolled), 128 one time in three as
+// TrainsTact's !Random(2), 1-100 the percent's rest (it stays when Random(99) - 0 to 99 - is that much or more).
+// Destroy takes a mine away quietly - the repair car's way (F086_0): no explosion, only F086_DESTROY, which opens its
+// rail point (SetSemaphore 0); the rail network's semaphore is the mines' alone (MAP_RULES.md 7), so that matters
+// only for a mine that stays on the same point and was armed already: such points are closed again for their army.
+// Each roll and the count of each army's mines after them go to the log (error.log: "MINE ...", "MINES ...").
+std::vector<std::string> mine_block(const std::string& indent) {
+    static const char* const LINES[] = {
+        "// the mines' chances (a mine's panel: CHANCE) - each mine rolls once and goes when it loses (its direction:",
+        "// 128 one time in three, 1-100 a chance of 100 less it in a hundred); a point left open is closed again",
+        "{",
+        "  int ed_mine,ed_mine_d,ed_mine_gone,ed_mine_rolled,ed_mine_left;",
+        "  ed_mine_rolled=0;",
+        "  ed_mine_left=0;",
+        "  for( ed_mine=FirstUnit(U_UNIT); ed_mine; ed_mine=NextUnit() )",
+        "    if( GetUnitVid(ed_mine)==86 )",
+        "    {",
+        "      ed_mine_d=GetDirection(ed_mine);",
+        "      if( ed_mine_d==128 || (ed_mine_d>0 && ed_mine_d<=100) )",
+        "      {",
+        "        ed_mine_rolled++;",
+        "        ed_mine_gone=0;",
+        "        if( ed_mine_d==128 )",
+        "        {",
+        "          if( Random(2) )",
+        "            ed_mine_gone=1;",
+        "        }",
+        "        else if( Random(99)<ed_mine_d )",
+        "          ed_mine_gone=1;",
+        "        if( ed_mine_gone )",
+        "        {",
+        "          Log(\"MINE at \"+itoa(GetX(ed_mine))+\",\"+itoa(GetY(ed_mine))+\" army \"+itoa(Action(ed_mine,ACT_GET_ARMY))+\" chance \"+itoa(ed_mine_d)+\" goes\");",
+        "          Destroy(ed_mine);",
+        "        }",
+        "        else",
+        "        {",
+        "          Log(\"MINE at \"+itoa(GetX(ed_mine))+\",\"+itoa(GetY(ed_mine))+\" army \"+itoa(Action(ed_mine,ACT_GET_ARMY))+\" chance \"+itoa(ed_mine_d)+\" stays\");",
+        "          ed_mine_left++;",
+        "        }",
+        "      }",
+        "    }",
+        "  for( ed_mine=FirstUnit(U_UNIT); ed_mine; ed_mine=NextUnit() )",
+        "    if( GetUnitVid(ed_mine)==86 )",
+        "      if( Action(ed_mine,ACT_GET_BEHAVE)&BEH_AGGRESSIVE )",
+        "        SetSemaphore(GetX(ed_mine),GetY(ed_mine)-GetZ(ed_mine),Action(ed_mine,ACT_GET_ARMY)+4,0);",
+        "  Log(\"MINES \"+itoa(ed_mine_left)+\" of \"+itoa(ed_mine_rolled)+\" rolled stay; the armies' mines: \"+itoa(GetVid(86,VID_COUNT0))+\" \"+itoa(GetVid(86,VID_COUNT1))+\" \"+itoa(GetVid(86,VID_COUNT2))+\" \"+itoa(GetVid(86,VID_COUNT3)));",
+        "}",
+    };
+    std::vector<std::string> out;
+    for (const char* l : LINES) out.push_back(indent + l);
+    return out;
+}
+
 std::vector<std::string> push_block(const std::string& indent) {
     std::vector<std::string> out;
     // the player's side after InitDefault (its SetArmyGamma gives the game's colours): armyside.lgc, which defines
@@ -3461,6 +3520,10 @@ std::vector<std::string> push_block(const std::string& indent) {
         std::snprintf(line, sizeof line, "PatrolEngine(FindNearestSprite(GETSPRITE_VID+%d, %d, %d, 20), %d, %d);", p.nvid, p.x,
                       p.y, p.to_x, p.to_y);
         out.push_back(indent + line);
+    }
+    if (map_mine_chances() > 0) {
+        const std::vector<std::string> mines = mine_block(indent);
+        out.insert(out.end(), mines.begin(), mines.end());
     }
     return out;
 }
@@ -4404,8 +4467,18 @@ static void own_script_save(const std::string& map, const std::string& from) {
 }
 
 void mission_save(const std::string& map, const std::string& from) {
+    // a mine's chance is rolled by the editor's block of main() (mine_block): a script the editor does not write
+    // (the author's own, a campaign mission's) has none - the map's mines are then always there, which is said
+    auto mines_not_written = [&](const char* why) {
+        if (const int n = map_mine_chances(); n > 0) {
+            patch::log("mission: %s - the chances of %d mines are not written", why, n);
+            edit_message_text("MsgMinesNotWritten",
+                              "saved without the mines' chances: the editor does not write this map's script - its mines are always there");
+        }
+    };
     if (g_own_script) {
         own_script_save(map, from);
+        mines_not_written("the author's own script");
         return;
     }
     const std::string script = script_of(map);
@@ -4435,6 +4508,7 @@ void mission_save(const std::string& map, const std::string& from) {
     const Blocks b = find_blocks(lines);
     if (!b.found()) {
         patch::log("mission: %s has no editor blocks, its settings are not written", script.c_str());
+        mines_not_written("no editor blocks");
         // only its title and header lines follow the map's name
         const std::string retitled = own_name(map).empty() ? text : custom_map_retitled(text, own_name(map));
         if (retitled != disk && write_file(script, retitled) && retitled != text)

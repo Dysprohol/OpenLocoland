@@ -880,7 +880,11 @@ older map gets the rest with CONVERT in the Arrivals panel.
 - **Mine** (units and creatures). It goes onto a rail point, in the palette row's army. The editor
   marks every mine with its army (MINE: ENEMY). In the game only its own army sees it: a train of
   another army sets it off, and its own trains stop in front of it (the mine closes its rail point to
-  them once the level runs).
+  them once the level runs). Its panel's **CHANCE** row says how often the mine is there when the level
+  starts: ALWAYS, 1 IN 3, 1 IN 2 or OWN, with the percent in the PERCENT row (- + by 5, by 1 with Shift).
+  Each mine rolls on its own, and the ones that lose are gone before anyone sees them; there is no script
+  to write, the editor adds the roll when it saves the map. The label on the map shows the chance
+  (MINE 1 IN 2: ENEMY).
 
 - **Trains.** The strip's **Vehicles** opens the cars: locomotives, combat cars, supply cars
   (ammunition, repair car, tankers), civil cars, obstacles. The row above the bar shows them group

@@ -944,6 +944,41 @@ form 2`), both biting in the quick test (`CRUSHERS bite` at 25 s, the drums clos
 track); the status line's warning of a map without a tower of its army was seen whole after the
 placing in Polish and English. Factory chimneys (880) from the palette on POLIGON, played in the
 quick test: the smoke (291) rose from them, a long plume drifting with the wind.
+**A mine's chance** (`editor_edit.cpp`, "a mine's chance"; `editor_mission.cpp`, `mine_block`; MAP_RULES.md 6b; the
+players' question on Discord of 2026-12-02 - a chance of one's own for the enemy's mines, which a start script could
+give by taking some away at random -, the maintainer's wish that the editor do it for the map maker). A mine's
+panel has **CHANCE:** ALWAYS (the default: every mine placed, every mine of the missions), 1 IN 3, 1 IN 2 and OWN,
+and below it, but for 1 IN 3, **PERCENT:** - n % + (5 a click, 1 with Shift, onto the step's grid; OWN from another
+choice starts at 25 %; - and + reach ALWAYS at 100 % and 1 IN 2 at 50 %, which the row then lights). The choice
+takes every mine and marker selected with the panel's one (`set_mine_chance`), one step of the history; the status
+line says it ("mine: chance 1 IN 2 - rolled when the level starts"). The label on the map shows it: MINE: ENEMY,
+MINE 1 IN 3: ENEMY, MINE 1 IN 2: ENEMY, MINE 30%: PIRATES (`draw_mine_labels`). A marker's panel has the row too,
+at 1 IN 3 (the game's); another choice makes it an enemy mine with that chance in its place (the marker's MAKE IT: A
+MINE is ALWAYS). The palette keeps the one mine: placed, it is ALWAYS, and its panel is the only step to a
+chance - a second palette entry for "a mine one time in three" would only save one click and add a thing to
+explain. The chance is kept as the mine's direction (`mine_chance`, `mine_direction`: 0 always, 128 one time in
+three, 1-100 the percent's rest), as the fly nest's kind: a mine has one direction (nDir 1), so its picture is
+frame 0 whatever it is and the game's scripts read nothing of it (only the roll), R / E refuse it ("one direction only"), the mirror keeps it (one
+look), the snap onto a rail point and a drag keep it, copy and paste carry it in the clip's state (also between
+two editors), Ctrl+Z puts it back, and the map file, its export and import keep the direction as they always did;
+a placed mine gets 0 (`to_step` of one direction). Saving writes the roll into main()'s `iff(1)` (the block
+"// <editor main>", after the push lines) when the map has a mine that is not ALWAYS (`map_mine_chances`); a map
+without one gets no new lines. A script the editor does not write (the campaign's, one with "// <editor off>")
+gets no roll and the status line says so on saving (MsgMinesNotWritten: its mines are always there). Why a real mine
+taken away rather than the authors' placeholder made a mine, and what `Destroy` does to a mine: MAP_RULES.md 6b.
+Checked in the game (rig, 2026-12-02, English): a test map with 20 mines - 4 ALWAYS, 4 at 0 %, 6 at 1 IN 2 (armies
+0-3), 3 at 1 IN 3, 3 at 30 % - saved in the editor (its script had no roll before, has it after, and compiles),
+then played 8 times: the block's error.log line "MINES k of 16 rolled stay" gave k = 4, 7, 5, 6, 7, 7, 5, 5, and the
+armies' mine counts the same line reads (`GetVid(86, VID_COUNT0..3)`) always summed to k + 4; over the first 6 plays
+the 0 % mines went 24 times of 24, the 1 IN 2 ones stayed 19 of 36, the 1 IN 3 ones 9 of 18, the 30 % ones 8 of 18.
+The panel showed CHANCE with 1 IN 2 lit and PERCENT - 50 % +; the labels MINE 1 IN 2: ENEMY, MINE 30%: PIRATES,
+MINE 1 IN 3: ENEMY, MINE 0%: ENEMY, and the same after the map was loaded again. A 30 % mine copied and pasted
+onto the track came out MINE 30%: ENEMY, mirrored (one object) kept it, two undos took the mirror and the paste
+away. l05 opened in the editor and left unsaved: its map file unchanged; a marker's panel had IN PLAY: AN ENEMY
+MINE ONE TIME IN THREE and CHANCE with 1 IN 3 lit. l05 played 5 times with a probe line after its `TrainsTact()`
+(in the box's copy only): its 4 markers counted, none left, the enemy's mines 0, 1, 1, 1, 0 and `mines_on`
+0000, 0001, 0010, 0100, 0000 - the game's own roll, as before. Not checked in the game: copy and paste between
+two editors, export and import, and a mine with a chance exploding under a train.
 **Flags** (MAP_RULES.md 6c; `plan_place`, "where the object to place goes"). The palette's FLAGS,
 CRATES group had the flagpole (769, with its flag 770) and the five flags as loose objects: a flag
 picked went onto the ground at the direction last used - 0, its cloth seen edge on like a stick -,

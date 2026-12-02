@@ -861,7 +861,10 @@ przyciskiem PRZESTAW w panelu przyjazdów).
 - **Mina** (JEDNOSTKI, ISTOTY) staje na punkcie toru, w armii wybranej w wierszu palety. Edytor
   podpisuje każdą minę jej armią (MINA: WROG). W grze minę widzi tylko jej armia. Pociąg innej armii
   ją odpala, a jej własne pociągi zatrzymują się przed nią (gdy mapa ruszy, mina zamyka im swój punkt
-  toru).
+  toru). Wiersz **SZANSA** w jej panelu mówi, jak często mina jest na miejscu, kiedy poziom się zaczyna:
+  ZAWSZE, 1 NA 3, 1 NA 2 albo WLASNA, z procentem w wierszu PROCENT (- + po 5, z Shiftem po 1). Każda mina
+  losuje sama, te, które przegrają, znikają, zanim ktokolwiek je zobaczy; skryptu nie trzeba pisać,
+  edytor dopisuje losowanie przy zapisie. Podpis na mapie pokazuje szansę (MINA 1 NA 2: WROG).
 
 - **Pociągi.** **Pojazdy** z listwy otwierają wagony: lokomotywy, wagony bojowe, zaopatrzenie (wóz z
   amunicją, pojazd naprawczy, cysterny), wagony cywilne i przeszkody. Rząd nad paskiem pokazuje je

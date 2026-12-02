@@ -17888,7 +17888,7 @@ void set_nest_kind(uint8_t* o, bool guard) {
 // enemy mine one time in three and deletes them all. The editor places the mine itself, in the army
 // chosen (the palette's row), on the rail point nearest within 40 px - a mine works on the track -
 // and marks every mine and marker with its army, since the engine hides a mine of another army than
-// the player's in the editor too; a marker's panel makes it a mine.
+// the player's in the editor too; a marker's panel makes it a mine. Each mine has a chance (below).
 void mine_from_marker(uint8_t* marker) {
     std::vector<uint8_t*> objects{marker};
     std::vector<State> before = states(objects);
@@ -17905,6 +17905,100 @@ void mine_from_marker(uint8_t* marker) {
     commit({"OpMine", "mine"}, objects, before);
     g_context = nullptr;
     MESSAGE("MsgMineMade", "the marker is now a mine of army 1 (%s)", army_name(1));
+}
+
+// A mine's chance (the maintainer's wish of 2026-12-02, after the players' question on Discord: a chance of the map
+// maker's own for the enemy's mines, with no script to write): how often the mine is there when the level starts,
+// each mine rolling on its own - its panel's CHANCE: ALWAYS, 1 IN 3 (the roll of the authors' markers, Random(2)),
+// 1 IN 2 or OWN with PERCENT: - n % +. Kept as the mine's direction, which a mine does not show (nDir 1) and which
+// the turn (refused: one direction), the mirror (kept: one look), the snap onto a rail point, copy and paste (also
+// between two editors), the history and the map file keep as they are: 0 always - every mine placed from the
+// palette, l12's -, 100 less the percent for 0-99 %, 128 one time in three. Any army, any number of mines: the
+// script's block that the editor writes into main()'s iff(1) when the map has such a mine (editor_mission.cpp,
+// mine_block) rolls each one as the level starts, before the game's TrainsTact(), and takes away those that lose.
+// A marker stays the authors' (the game's 1 in 3 through TrainsTact, the first five of a map, the enemy's, the AI's
+// repair car mines its place again); a chance of another kind chosen on its panel makes it an enemy mine with it.
+constexpr int MINE_ONE_IN_THREE = 128, MINE_OWN_FIRST = 25, MINE_STEP = 5;
+
+// In percent; -1 one time in three (a marker, or a mine of direction 128).
+int mine_chance(uint8_t* o) {
+    if (nvid_of(o) == VID_MINE_MARKER) return -1;
+    const int d = at<int>(o, O_DIRECTION);
+    if (d == MINE_ONE_IN_THREE) return -1;
+    return d >= 1 && d <= 100 ? 100 - d : 100;
+}
+
+int mine_direction(int chance) { return chance < 0 ? MINE_ONE_IN_THREE : chance >= 100 ? 0 : 100 - (std::max)(0, chance); }
+
+// The chance as the panel and the status line say it: ALWAYS, 1 IN 3, 1 IN 2, 25 %.
+std::string chance_text(int chance) {
+    if (chance < 0) return ui_text("CtxChanceThird", "1 IN 3");
+    if (chance >= 100) return ui_text("CtxChanceAlways", "ALWAYS");
+    if (chance == 50) return ui_text("CtxChanceHalf", "1 IN 2");
+    return ui_printf(ui_format("CtxChancePercent", "%d %%"), chance);
+}
+
+// The chance of the mine o - and of every mine and marker selected with it -, one step of the history; a marker
+// given another chance than its 1 in 3 becomes a mine of the enemy's (as MAKE IT: A MINE) with that chance.
+void set_mine_chance(uint8_t* o, int chance) {
+    const bool selected = std::find(g_selection.begin(), g_selection.end(), o) != g_selection.end();
+    std::vector<uint8_t*> targets;
+    for (uint8_t* s : selected ? g_selection : std::vector<uint8_t*>{o})
+        if (s && !removed(s) && (nvid_of(s) == VID_MINE || nvid_of(s) == VID_MINE_MARKER) && mine_chance(s) != chance)
+            targets.push_back(s);
+    if (targets.empty()) return;
+    std::vector<uint8_t*> objects = targets;
+    std::vector<State> before = states(objects);
+    std::vector<uint8_t*> now;   // the selection after: the mines made from markers in their places
+    bool made = false;
+    for (size_t i = 0; i < targets.size(); ++i) {
+        uint8_t* s = targets[i];
+        if (nvid_of(s) == VID_MINE) {
+            set_direction(s, mine_direction(chance));
+            now.push_back(s);
+            continue;
+        }
+        State gone = before[i];
+        gone.present = false;
+        apply(s, gone);
+        if (uint8_t* m = create(VID_MINE, at<float>(s, O_X), at<float>(s, O_Y), at<float>(s, O_Z), mine_direction(chance), 1)) {
+            objects.push_back(m);
+            State none = state_of(m);
+            none.present = false;
+            before.push_back(none);
+            now.push_back(m);
+            made = true;
+        }
+    }
+    commit({"OpMineChance", "mine chance"}, objects, before);
+    if (made) {   // the panel's marker is gone
+        g_selection = now;
+        g_context = nullptr;
+    }
+    const std::string text = chance_text(chance);
+    if (now.size() == 1)
+        MESSAGE("MsgMineChance", "mine: chance %s - rolled when the level starts", text.c_str());
+    else
+        MESSAGE("MsgMinesChance", "%u mines: chance %s - each rolled on its own when the level starts", static_cast<unsigned>(now.size()),
+                text.c_str());
+}
+
+// PERCENT: - +: 5 percent a click (Shift: 1), onto the step's grid.
+void step_mine_chance(uint8_t* o, int sign) {
+    const int chance = mine_chance(o);
+    if (chance < 0) return;
+    const int step = shift_down() ? 1 : MINE_STEP;
+    const int next = sign > 0 ? (chance / step + 1) * step : ((chance + step - 1) / step - 1) * step;
+    set_mine_chance(o, (std::max)(0, (std::min)(100, next)));
+}
+
+// The mines whose chance is not ALWAYS (editor_mission.cpp writes their roll into the script when there is one).
+int mine_chances() {
+    int n = 0;
+    for_each_object([&](uint8_t* o) {
+        if (!removed(o) && nvid_of(o) == VID_MINE && mine_chance(o) != 100) ++n;
+    });
+    return n;
 }
 
 // ---- frozen animations ----
@@ -18208,6 +18302,29 @@ std::vector<ContextRow> context_rows(uint8_t* o) {
     if (nvid == VID_MINE_MARKER) {
         rows.push_back({{"CtxInPlay", "IN PLAY:"}, {{{"CtxMarkerPlay", "AN ENEMY MINE ONE TIME IN THREE"}, true, nullptr}}});
         rows.push_back({{"CtxMakeIt", "MAKE IT:"}, {{{"CtxMakeMine", "A MINE"}, false, [o] { mine_from_marker(o); }}}});
+    }
+    if (nvid == VID_MINE || nvid == VID_MINE_MARKER) {   // how often it is there (a mine's chance, above)
+        const int chance = mine_chance(o);
+        const bool own = chance >= 0 && chance != 100 && chance != 50;
+        rows.push_back({{"CtxMineChance", "CHANCE:"},
+                        {{{"CtxChanceAlways", "ALWAYS"}, chance == 100, [o] { set_mine_chance(o, 100); }},
+                         {{"CtxChanceThird", "1 IN 3"}, chance < 0, [o] { set_mine_chance(o, -1); }},
+                         {{"CtxChanceHalf", "1 IN 2"}, chance == 50, [o] { set_mine_chance(o, 50); }},
+                         {{"CtxChanceOwn", "OWN"}, own, [o] {
+                              const int c = mine_chance(o);
+                              if (c < 0 || c == 100 || c == 50) set_mine_chance(o, MINE_OWN_FIRST);
+                          }}},
+                        {"TipMineChance", "Chance: how often the mine is there when the level starts - each mine rolls on its own, "
+                                          "the ones that lose are taken away. 1 in 3 is the roll of the authors' markers"}});
+        if (chance >= 0) {
+            static std::string percent_text;   // the panel's rows are built again for every frame drawn
+            percent_text = ui_printf(ui_format("CtxChancePercent", "%d %%"), chance);
+            rows.push_back({{"CtxPercent", "PERCENT:"},
+                            {{{nullptr, "-"}, false, [o] { step_mine_chance(o, -1); }},
+                             {{nullptr, percent_text.c_str()}, true, nullptr},
+                             {{nullptr, "+"}, false, [o] { step_mine_chance(o, 1); }}},
+                            {"TipMinePercent", "Percent: the mine's chance of its own - 5 a click, 1 with Shift"}});
+        }
     }
     if (nvid == VID_DEPOT)
         rows.push_back({{"CtxFactory", "FACTORY:"},
@@ -18518,8 +18635,12 @@ void draw_mine_labels() {
             draw_vid_in(vid_of(o), 0, sx, at<float>(o, O_Y) - cam_y, at<float>(o, O_Z), army_of(o));
         const bool marker = nvid_of(o) == VID_MINE_MARKER;
         const int army = marker ? 1 : army_of(o);
-        const std::string label = ui_printf(marker ? ui_format("MapMineMarker", "MINE 1 IN 3: %s") : ui_format("MapMine", "MINE: %s"),
-                                            ui_text(ARMY_CHOICE_KEYS[army], ARMY_CHOICES[army]));
+        const char* army_text = ui_text(ARMY_CHOICE_KEYS[army], ARMY_CHOICES[army]);
+        const int chance = mine_chance(o);   // its chance (a mine's chance) - a marker's 1 in 3
+        const std::string label = chance < 0     ? ui_printf(ui_format("MapMineMarker", "MINE 1 IN 3: %s"), army_text)
+                                  : chance == 100 ? ui_printf(ui_format("MapMine", "MINE: %s"), army_text)
+                                  : chance == 50  ? ui_printf(ui_format("MapMineHalf", "MINE 1 IN 2: %s"), army_text)
+                                                  : ui_printf(ui_format("MapMinePercent", "MINE %d%%: %s"), chance, army_text);
         uint8_t* font = vid_by_number(FONT_TIPS);
         const float cw = font ? at<float>(font, V_SIZE_X) : 6, ch = font ? at<float>(font, V_SIZE_Y) : 12;
         const float lx = sx + 15, ty = sy - 6;
@@ -19220,6 +19341,10 @@ void __fastcall DrawScene_editor(void* g, void* edx, int draw) {
 }
 
 }  // namespace
+
+// The map's mines with a chance other than ALWAYS - editor_mission.cpp writes their roll into the script when there
+// is one (a mine's chance).
+int map_mine_chances() { return mine_chances(); }
 
 // The cursor over the editor's own interface (the bar, the rows, an object's panel, the music player): the wheel
 // there zooms nothing - as in play over the bar.
