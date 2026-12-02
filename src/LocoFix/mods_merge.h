@@ -5,11 +5,15 @@
 //
 // A mod is a folder of <game>\mods with a mod.ini; its objects.tsv, animations.tsv, weapons.tsv,
 // sounds.tsv and constants.tsv (UTF-8, res_tool's columns, only the rows and columns it changes) are
-// applied in that order, the mods in the order of their folders' names. A new object type takes a number
-// of MOD_FIRST..MOD_LAST; a new weapon or sound is written +1, +2 ... and weaponIndex / sfx may name it so;
-// imageFile and the sounds' files name a file of the mod's own folder when it has one there. A value
-// another mod set differently, or an object type another mod added, is a conflict: the later mod is not
-// applied at all, nor is a mod with an error; the report says which and why.
+// applied in that order, the mods in the order of their folders' names, each after the mods its requires=
+// names. A mod names what it adds (an object type, a weapon, a sound) and the merge numbers it: new object
+// types get free numbers of POOL_FIRST..POOL_LAST, kept from one merge to the next in numbers.tsv, new
+// weapons and sounds the next indices; a cell that refers to one takes a number (the game's), a name (the
+// mod's own) or mod:name (a required mod's). imageFile and the sounds' files name a file of the mod's own
+// folder when it has one there. A value another mod set differently is a conflict (unless that mod is in this one's
+// requires=) - new things never are -;
+// the later mod is not applied at all, nor is a mod with an error, nor a mod that needs one of those; the
+// report says which and why.
 #pragma once
 
 #include <windows.h>
@@ -26,7 +30,7 @@
 
 namespace mods_merge {
 
-constexpr int MOD_FIRST = 1600, MOD_LAST = 1999;   // as mods.h and tools/res_tool.py
+constexpr int POOL_FIRST = 1300, POOL_LAST = 2047;   // the numbers new object types get (World.vids ends at 0x7ff); as mods.h, res_tool.py
 constexpr size_t OBJ_FIXED = 0x26c, OBJ_ANIMS = 0x74;
 constexpr int SOUND_FILES = 8;
 
@@ -525,21 +529,65 @@ inline std::vector<std::string> mod_folders(const std::string& mods_dir) {
 
 // ---- applying ----
 
+// A name of a mod's object, weapon or sound: a letter or _ first, then letters, digits, _ - .
+inline bool good_id(const std::string& n) {
+    if (n.empty() || !((n[0] >= 'a' && n[0] <= 'z') || (n[0] >= 'A' && n[0] <= 'Z') || n[0] == '_')) return false;
+    for (char c : n)
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.')) return false;
+    return true;
+}
+
+// numbers.tsv: mod:name, number - in its order (lines starting with # and other numbers left out).
+inline std::vector<std::pair<std::string, int>> read_numbers(const std::string& path) {
+    std::vector<std::pair<std::string, int>> out;
+    std::string text;
+    if (!read_file(path, text)) return out;
+    if (text.compare(0, 3, "\xEF\xBB\xBF") == 0) text.erase(0, 3);
+    size_t a = 0;
+    while (a < text.size()) {
+        size_t b = text.find('\n', a);
+        if (b == std::string::npos) b = text.size();
+        std::string line = text.substr(a, b - a);
+        a = b + 1;
+        while (!line.empty() && line.back() == '\r') line.pop_back();
+        const size_t tab = line.find('\t');
+        if (tab == std::string::npos || line[0] == '#') continue;
+        const std::string name = line.substr(0, tab);
+        std::string rest = line.substr(tab + 1);
+        const size_t tab2 = rest.find('\t');
+        if (tab2 != std::string::npos) rest = rest.substr(0, tab2);
+        long long n = 0;
+        if (name.find(':') != std::string::npos && parse_int(rest, n) && n >= POOL_FIRST && n <= POOL_LAST)
+            out.emplace_back(name, static_cast<int>(n));
+    }
+    return out;
+}
+
+inline std::string numbers_text(const std::vector<std::pair<std::string, int>>& numbers) {
+    std::string out = "# The numbers the mods' object types got (mods.md): mod:name, number. Kept, so a map saved here\n"
+                      "# finds its objects again; a number is never given to another name.\n";
+    for (const auto& [name, n] : numbers) out += name + "\t" + std::to_string(n) + "\n";
+    return out;
+}
+
 struct Owner {
     std::string mod;
     std::string bytes;
 };
 struct State {
     Res res;
-    std::map<std::string, Owner> owners;   // "table|key|column" -> the mod that set it, with the value
-    std::map<int, std::string> added;      // object types the mods added -> the mod
+    std::vector<int> game_objects;              // the numbers of objects.res's own types
+    size_t game_weapons = 0, game_sounds = 0;
+    std::map<std::string, Owner> owners;        // "table|key|column" -> the mod that set it, with the value
+    std::map<std::string, int> ids[3];          // objects, weapons, sounds: "mod:name" -> number, of the mods applied
+    std::vector<std::pair<std::string, int>> numbers;   // the table: mod:name -> number, kept and added to
 };
 
 struct ModResult {
     std::string folder;
     std::string line;   // the report's line, after "<folder>: "
     bool applied = false;
-    std::vector<int> objects;   // the object types it added
+    std::vector<std::pair<std::string, int>> objects;   // the object types it added: name, number
 };
 
 inline const Column* find_column(const Column* columns, size_t n, const std::string& name) {
@@ -548,131 +596,229 @@ inline const Column* find_column(const Column* columns, size_t n, const std::str
     return nullptr;
 }
 
+inline int table_of(const std::string& t) { return t == "objects" ? 0 : t == "weapons" ? 1 : 2; }
+
+// The number a new object type gets: its own from the table, else the lowest free one of the pool.
+inline bool number_of(State& st, const std::string& full, int& out, std::string& why) {
+    for (const auto& [name, n] : st.numbers)
+        if (name == full) {
+            out = n;
+            return true;
+        }
+    for (int n = POOL_FIRST; n <= POOL_LAST; ++n) {
+        bool used = std::find(st.game_objects.begin(), st.game_objects.end(), n) != st.game_objects.end();
+        for (const auto& e : st.numbers) used = used || e.second == n;
+        if (!used) {
+            st.numbers.emplace_back(full, n);
+            out = n;
+            return true;
+        }
+    }
+    why = "no free object number for " + full + " (the numbers " + std::to_string(POOL_FIRST) + "-" + std::to_string(POOL_LAST) +
+          " are all taken)";
+    return false;
+}
+
+// A key as the report says it: mod:name for a mod's object, weapon or sound, else the number.
+inline std::string shown_of(const State& st, int table, long long number) {
+    for (const auto& [name, n] : st.ids[table])
+        if (n == number) return name;
+    return std::to_string(number);
+}
+
+// The number a cell names: a number as it is; a name - this mod's own (`own`, its new ones of that table);
+// mod:name - one of a required mod's. False and `why` when it names nothing.
+inline bool resolve(const State& st, int table, const std::string& text, const std::string& name, const std::vector<std::string>& requires,
+                    const std::map<std::string, int>& own, long long& out, std::string& why) {
+    std::string t = trim(text);
+    if (parse_int(t, out)) return true;
+    const std::string what = table == 0 ? "object" : table == 1 ? "weapon" : "sound";
+    const size_t colon = t.find(':');
+    if (colon != std::string::npos) {
+        const std::string mod = t.substr(0, colon), id = t.substr(colon + 1);
+        if (mod == name) {
+            t = id;
+        } else {
+            if (std::find(requires.begin(), requires.end(), mod) == requires.end()) {
+                why = "names " + t + ", but " + mod + " is not in requires= of its mod.ini";
+                return false;
+            }
+            const auto it = st.ids[table].find(t);
+            if (it == st.ids[table].end()) {
+                why = "no " + what + " " + id + " in " + mod;
+                return false;
+            }
+            out = it->second;
+            return true;
+        }
+    }
+    if (!good_id(t)) {
+        why = "not a number nor a name";
+        return false;
+    }
+    const auto it = own.find(t);
+    if (it == own.end()) {
+        why = "no " + what + " " + t + " in this mod";
+        return false;
+    }
+    out = it->second;
+    return true;
+}
+
 // One mod applied to `st` (in place); false with `fail` set when it has an error or a conflict.
-inline bool apply_mod(State& st, const std::string& folder, const std::string& name, int counts[4], Failure& fail,
-                      std::vector<int>& new_objects) {
+inline bool apply_mod(State& st, const std::string& folder, const std::string& name, const std::vector<std::string>& requires,
+                      int counts[4], Failure& fail, std::vector<std::pair<std::string, int>>& new_objects) {
     const char* const TABLES[] = {"objects", "animations", "weapons", "sounds", "constants"};
-    const size_t base_w = st.res.weapons.size(), base_s = st.res.sounds.size();
-    int new_w = 0, new_s = 0, plus_w = 0, plus_s = 0, values = 0;
-    counts[0] = counts[1] = counts[2] = counts[3] = 0;
+    struct File {
+        std::string table;
+        Tsv tsv;
+        const Column* columns;
+        size_t ncol;
+        std::vector<std::string> keys;
+    };
+    std::vector<File> files;
     for (const char* table : TABLES) {
         const std::string t = table, file = t + ".tsv", path = folder + "\\" + file;
         if (!is_file(path)) continue;
-        Tsv tsv;
-        if (!read_tsv(path, file, tsv, fail.text)) return false;
-        const Column* columns = t == "objects" ? OBJECT_COLUMNS : t == "animations" ? ANIM_COLUMNS : t == "weapons" ? WEAPON_COLUMNS
-                              : t == "sounds" ? SOUND_COLUMNS : CONSTANT_COLUMNS;
-        const size_t ncol = t == "objects" ? std::size(OBJECT_COLUMNS) : t == "animations" ? std::size(ANIM_COLUMNS)
-                          : t == "weapons" ? std::size(WEAPON_COLUMNS) : t == "sounds" ? std::size(SOUND_COLUMNS) : 1;
-        std::vector<std::string> keys = t == "objects" ? std::vector<std::string>{"nvid"}
-                                      : t == "animations" ? std::vector<std::string>{"nvid", "anim"} : std::vector<std::string>{"index"};
-        for (const std::string& c : tsv.columns) {
-            const bool key = std::find(keys.begin(), keys.end(), c) != keys.end();
-            if (!key && !find_column(columns, ncol, c)) {
+        File f;
+        f.table = t;
+        if (!read_tsv(path, file, f.tsv, fail.text)) return false;
+        f.columns = t == "objects" ? OBJECT_COLUMNS : t == "animations" ? ANIM_COLUMNS : t == "weapons" ? WEAPON_COLUMNS
+                  : t == "sounds" ? SOUND_COLUMNS : CONSTANT_COLUMNS;
+        f.ncol = t == "objects" ? std::size(OBJECT_COLUMNS) : t == "animations" ? std::size(ANIM_COLUMNS)
+               : t == "weapons" ? std::size(WEAPON_COLUMNS) : t == "sounds" ? std::size(SOUND_COLUMNS) : 1;
+        f.keys = t == "objects" ? std::vector<std::string>{"nvid"} : t == "animations" ? std::vector<std::string>{"nvid", "anim"}
+                                                                   : std::vector<std::string>{"index"};
+        for (const std::string& c : f.tsv.columns)
+            if (std::find(f.keys.begin(), f.keys.end(), c) == f.keys.end() && !find_column(f.columns, f.ncol, c)) {
                 fail.text = file + ": no column " + c + " in " + t;
                 return false;
             }
-        }
-        for (const std::string& k : keys)
-            if (std::find(tsv.columns.begin(), tsv.columns.end(), k) == tsv.columns.end()) {
+        for (const std::string& k : f.keys)
+            if (std::find(f.tsv.columns.begin(), f.tsv.columns.end(), k) == f.tsv.columns.end()) {
                 fail.text = file + ": the key column " + k + " is missing";
                 return false;
             }
-        const auto col = [&](const std::vector<std::string>& cells, const std::string& c) -> const std::string& {
-            return cells[std::find(tsv.columns.begin(), tsv.columns.end(), c) - tsv.columns.begin()];
-        };
-        for (const auto& [line, cells] : tsv.rows) {
+        files.push_back(std::move(f));
+    }
+    const auto col_of = [](const Tsv& tsv, const std::string& c) {
+        return static_cast<size_t>(std::find(tsv.columns.begin(), tsv.columns.end(), c) - tsv.columns.begin());
+    };
+    // the mod's own new objects, weapons and sounds: the names in their key column, numbered first, so any row can
+    // name any of them
+    std::map<std::string, int> own[3];
+    for (const char* table : {"objects", "weapons", "sounds"}) {
+        const std::string t = table;
+        for (const File& f : files) {
+            if (f.table != t) continue;
+            const size_t k = col_of(f.tsv, f.keys[0]);
+            for (const auto& [line, cells] : f.tsv.rows) {
+                const std::string id = trim(cells[k]);
+                long long n = 0;
+                if (parse_int(id, n) || id.find(':') != std::string::npos) continue;
+                if (!good_id(id)) {
+                    fail.text = t + ".tsv:" + std::to_string(line) + ": " + f.keys[0] + " '" + id + "' is not a number nor a name";
+                    return false;
+                }
+                auto& names = own[table_of(t)];
+                if (names.count(id)) continue;
+                if (t == "objects") {
+                    int number = 0;
+                    if (!number_of(st, name + ":" + id, number, fail.text)) return false;
+                    names[id] = number;
+                    Object ob;
+                    ob.nvid = number;
+                    ob.fixed.assign(OBJ_FIXED, '\0');
+                    st.res.objects.push_back(ob);
+                    new_objects.emplace_back(id, number);
+                } else if (t == "weapons") {
+                    names[id] = static_cast<int>(st.res.weapons.size());
+                    st.res.weapons.push_back(std::string(0x44, '\0'));
+                } else {
+                    names[id] = static_cast<int>(st.res.sounds.size());
+                    st.res.sounds.push_back(Sound());
+                }
+            }
+        }
+    }
+    int values = 0;
+    for (const File& f : files) {
+        const std::string& t = f.table;
+        const std::string file = t + ".tsv";
+        const int ref = t == "animations" ? 0 : table_of(t);
+        for (const auto& [line, cells] : f.tsv.rows) {
             const std::string at = file + ":" + std::to_string(line);
             long long key = 0;
             int anim = 0;
-            // the row it changes, or a new one
-            Object* object = nullptr;
-            std::string* weapon = nullptr;
-            Sound* sound = nullptr;
-            std::string key_text;
-            if (t == "objects" || t == "animations") {
-                if (!parse_int(col(cells, "nvid"), key)) {
-                    fail.text = at + ": nvid " + col(cells, "nvid") + " is not a number";
+            std::string why;
+            const std::string& key_cell = cells[col_of(f.tsv, f.keys[0])];
+            if (t != "constants") {
+                if (!resolve(st, ref, key_cell, name, requires, own[ref], key, why)) {
+                    fail.text = at + ": " + why;
                     return false;
                 }
-                if (t == "animations" && !anim_index(col(cells, "anim"), anim)) {
+                if (t == "animations" && !anim_index(cells[col_of(f.tsv, "anim")], anim)) {
                     fail.text = at + ": animation is 0-16 or an ANI_ name";
                     return false;
                 }
-                const auto other = st.added.find(static_cast<int>(key));
-                if (other != st.added.end() && other->second != name) {
-                    fail.other = other->second;
-                    fail.text = t == "objects" ? "both add object " + std::to_string(key) : "object " + std::to_string(key) + " is that mod's";
+            } else {
+                const size_t n = st.res.constants.size() / 4;
+                if (!parse_int(key_cell, key) || key < 0 || key >= static_cast<long long>(n)) {
+                    fail.text = at + ": no constant " + trim(key_cell) + " (0-" + std::to_string(n - 1) + ")";
                     return false;
                 }
+            }
+            long long ignored = 0;
+            const bool numeric = parse_int(key_cell, ignored);
+            Object* object = nullptr;
+            std::string* weapon = nullptr;
+            Sound* sound = nullptr;
+            if (t == "objects" || t == "animations") {
                 for (Object& ob : st.res.objects)
                     if (ob.nvid == key) object = &ob;
-                if (!object) {
-                    if (t == "animations") {
-                        fail.text = at + ": no object " + std::to_string(key);
-                        return false;
-                    }
-                    if (key < MOD_FIRST || key > MOD_LAST) {
-                        fail.text = at + ": a new object takes a number from " + std::to_string(MOD_FIRST) + " to " +
-                                    std::to_string(MOD_LAST) + ", not " + std::to_string(key);
-                        return false;
-                    }
-                    Object ob;
-                    ob.nvid = static_cast<int32_t>(key);
-                    ob.fixed.assign(OBJ_FIXED, '\0');
-                    st.res.objects.push_back(ob);
-                    object = &st.res.objects.back();
-                    st.added[static_cast<int>(key)] = name;
-                    new_objects.push_back(static_cast<int>(key));
-                    ++counts[0];
+                if (!object || (numeric && std::find(st.game_objects.begin(), st.game_objects.end(), key) == st.game_objects.end())) {
+                    fail.text = at + ": no object " + std::to_string(key) + " in the game (a mod's object is named, not numbered)";
+                    return false;
                 }
-                key_text = std::to_string(key) + (t == "animations" ? std::string("|") + ANIMATIONS[anim] : "");
             } else if (t == "weapons" || t == "sounds") {
-                const std::string k = trim(col(cells, "index"));
                 const size_t count = t == "weapons" ? st.res.weapons.size() : st.res.sounds.size();
-                const size_t base = t == "weapons" ? base_w : base_s;
-                int& added = t == "weapons" ? new_w : new_s;
-                if (k.size() > 1 && k[0] == '+' && k.find_first_not_of("0123456789", 1) == std::string::npos) {
-                    if (std::atoi(k.c_str() + 1) != added + 1) {
-                        fail.text = at + ": new " + t + " are +1, +2 ... in order, not " + k;
-                        return false;
-                    }
-                    key = static_cast<long long>(count);
-                    if (t == "weapons") st.res.weapons.push_back(std::string(0x44, '\0'));
-                    else st.res.sounds.push_back(Sound());
-                    ++added;
-                } else if (!parse_int(k, key) || key < 0 || key >= static_cast<long long>(count) || key >= static_cast<long long>(base)) {
-                    fail.text = at + ": no " + t.substr(0, t.size() - 1) + " " + k + " in the game (a new one is +1, +2 ...)";
+                const size_t game = t == "weapons" ? st.game_weapons : st.game_sounds;
+                if (key < 0 || key >= static_cast<long long>(count) || (numeric && key >= static_cast<long long>(game))) {
+                    fail.text = at + ": no " + t.substr(0, t.size() - 1) + " " + std::to_string(key) +
+                                " in the game (a mod's is named, not numbered)";
                     return false;
                 }
                 if (t == "weapons") weapon = &st.res.weapons[static_cast<size_t>(key)];
                 else sound = &st.res.sounds[static_cast<size_t>(key)];
-                key_text = std::to_string(key);
-            } else {
-                const size_t n = st.res.constants.size() / 4;
-                if (!parse_int(col(cells, "index"), key) || key < 0 || key >= static_cast<long long>(n)) {
-                    fail.text = at + ": no constant " + trim(col(cells, "index")) + " (0-" + std::to_string(n - 1) + ")";
-                    return false;
-                }
-                key_text = std::to_string(key);
             }
-            for (size_t ci = 0; ci < tsv.columns.size(); ++ci) {
-                const std::string& c = tsv.columns[ci];
-                if (std::find(keys.begin(), keys.end(), c) != keys.end() || cells[ci].empty()) continue;
-                const Column* column = find_column(columns, ncol, c);
+            std::string shown = std::to_string(key);
+            if (t != "constants") {
+                bool mine = false;
+                for (const auto& [id, n] : own[ref])
+                    if (n == key && !mine) {
+                        shown = name + ":" + id;
+                        mine = true;
+                    }
+                if (!mine) shown = shown_of(st, ref, key);
+            }
+            const std::string key_text = std::to_string(key) + (t == "animations" ? std::string("|") + ANIMATIONS[anim] : "");
+            for (size_t ci = 0; ci < f.tsv.columns.size(); ++ci) {
+                const std::string& c = f.tsv.columns[ci];
+                if (std::find(f.keys.begin(), f.keys.end(), c) != f.keys.end() || cells[ci].empty()) continue;
+                const Column* column = find_column(f.columns, f.ncol, c);
                 std::string text = cells[ci];
-                // +N: the mod's new weapon / sound
-                const bool plus_column = (t == "objects" && c == "weaponIndex") || (t == "animations" && c == "sfx");
-                const std::string tt = trim(text);
-                if (plus_column && tt.size() > 1 && tt[0] == '+' && tt.find_first_not_of("0123456789", 1) == std::string::npos) {
-                    const int n = std::atoi(tt.c_str() + 1);
-                    if (n < 1) {
-                        fail.text = at + ": " + c + " '" + cells[ci] + "': +N counts from +1";
+                // a cell that names an object, a weapon or a sound
+                const int names_table = (t == "objects" && c == "linkNvid") || (t == "animations" && c == "childNvid") ? 0
+                                      : t == "objects" && c == "weaponIndex"                                        ? 1
+                                      : t == "animations" && c == "sfx"                                             ? 2
+                                                                                                                    : -1;
+                if (names_table >= 0) {
+                    long long n = 0;
+                    if (!resolve(st, names_table, text, name, requires, own[names_table], n, why)) {
+                        fail.text = at + ": " + c + " '" + cells[ci] + "': " + why;
                         return false;
                     }
-                    if (c == "weaponIndex") plus_w = (std::max)(plus_w, n);
-                    else plus_s = (std::max)(plus_s, n);
-                    text = std::to_string((c == "weaponIndex" ? base_w : base_s) + n - 1);
+                    text = std::to_string(n);
                 }
                 if (column->kind == 't' && c != "name" && !text.empty()) {   // a file of the mod's own folder
                     std::string rel = text;
@@ -683,19 +829,18 @@ inline bool apply_mod(State& st, const std::string& folder, const std::string& n
                         text = "mods\\" + folder.substr(slash == std::string::npos ? 0 : slash + 1) + "\\" + rel;
                     }
                 }
-                std::string raw, why;
+                std::string raw;
                 if (!cell_bytes(column->kind, column->size, text, raw, why)) {
                     fail.text = at + ": " + c + " '" + cells[ci] + "': " + why;
                     return false;
                 }
                 const std::string okey = t + "|" + key_text + "|" + c;
                 const auto owner = st.owners.find(okey);
-                if (owner != st.owners.end() && owner->second.mod != name) {
+                if (owner != st.owners.end() && owner->second.mod != name &&
+                    std::find(requires.begin(), requires.end(), owner->second.mod) == requires.end()) {   // a mod may change what it requires
                     if (owner->second.bytes != raw) {
                         fail.other = owner->second.mod;
-                        std::string what = key_text;
-                        std::replace(what.begin(), what.end(), '|', ' ');
-                        fail.text = t + " " + what + " " + c;
+                        fail.text = t + " " + shown + (t == "animations" ? std::string(" ") + ANIMATIONS[anim] : "") + " " + c;
                         return false;
                     }
                 } else {
@@ -720,51 +865,113 @@ inline bool apply_mod(State& st, const std::string& folder, const std::string& n
             }
         }
     }
-    if (plus_w > new_w || plus_s > new_s) {
-        const bool w = plus_w > new_w;
-        fail.text = "+" + std::to_string(w ? plus_w : plus_s) + " names a new " + (w ? "weapon" : "sound") + " the mod does not add (" +
-                    (w ? "weapons" : "sounds") + ".tsv adds " + std::to_string(w ? new_w : new_s) + ")";
-        return false;
-    }
-    counts[1] = new_w;
-    counts[2] = new_s;
+    for (int i = 0; i < 3; ++i)
+        for (const auto& [id, n] : own[i]) st.ids[i][name + ":" + id] = n;
+    counts[0] = static_cast<int>(own[0].size());
+    counts[1] = static_cast<int>(own[1].size());
+    counts[2] = static_cast<int>(own[2].size());
     counts[3] = values;
     return true;
 }
 
-// Every mod of `mods_dir` on top of `res`: the report's results, one per mod folder; `res` holds the mods
-// that applied.
-inline std::vector<ModResult> apply_mods(Res& res, const std::string& mods_dir) {
-    std::vector<ModResult> out;
+inline std::vector<std::string> split_list(const std::string& s) {
+    std::vector<std::string> out;
+    size_t a = 0;
+    while (a <= s.size()) {
+        size_t b = s.find(',', a);
+        if (b == std::string::npos) b = s.size();
+        const std::string item = trim(s.substr(a, b - a));
+        if (!item.empty()) out.push_back(item);
+        a = b + 1;
+    }
+    return out;
+}
+
+// Every mod of `mods_dir` on top of `res`, each after the mods its requires= names: the report's results, one per
+// mod folder in the folders' order, and `applied` the mods applied in the order they were; `res` holds the mods that
+// applied and `numbers` (the table of an earlier merge, whose numbers stay) the numbers of every name now.
+inline std::vector<ModResult> apply_mods(Res& res, const std::string& mods_dir, std::vector<std::pair<std::string, int>>& numbers,
+                                         std::vector<std::string>* applied_order = nullptr) {
     State st;
     st.res = res;
-    for (const std::string& folder : mod_folders(mods_dir)) {
-        ModResult r;
+    for (const Object& ob : res.objects) st.game_objects.push_back(ob.nvid);
+    st.game_weapons = res.weapons.size();
+    st.game_sounds = res.sounds.size();
+    st.numbers = numbers;
+    const std::vector<std::string> folders = mod_folders(mods_dir);
+    std::map<std::string, ModResult> results;
+    std::vector<std::pair<std::string, std::vector<std::string>>> pending;
+    std::vector<std::string> failed, applied;
+    for (const std::string& folder : folders) {
+        ModResult& r = results[folder];
         r.folder = folder;
-        const std::string path = mods_dir + "\\" + folder;
-        const auto ini = read_mod_ini(path + "\\mod.ini");
+        const auto ini = read_mod_ini(mods_dir + "\\" + folder + "\\mod.ini");
         const auto enabled = ini.find("enabled");
+        const auto requires = ini.find("requires");
         if (!good_folder_name(folder)) {
             r.line = "not loaded - the folder's name may have only letters a-z, digits, - and _";
+            failed.push_back(folder);
         } else if (enabled != ini.end() && trim(enabled->second) == "0") {
             r.line = "off (enabled=0 in its mod.ini)";
+            failed.push_back(folder);
         } else {
-            State trial = st;
-            Failure fail;
-            int counts[4];
-            if (!apply_mod(trial, path, folder, counts, fail, r.objects)) {
-                r.objects.clear();
-                r.line = fail.other.empty() ? "not loaded - " + fail.text : "not loaded - conflict with " + fail.other + ": " + fail.text;
-            } else {
-                st = std::move(trial);
-                r.applied = true;
-                r.line = "on - " + std::to_string(counts[0]) + " new objects, " + std::to_string(counts[1]) + " new weapons, " +
-                         std::to_string(counts[2]) + " new sounds, " + std::to_string(counts[3]) + " values";
-            }
+            pending.emplace_back(folder, requires != ini.end() ? split_list(requires->second) : std::vector<std::string>());
         }
-        out.push_back(r);
     }
+    const auto has = [](const std::vector<std::string>& v, const std::string& s) { return std::find(v.begin(), v.end(), s) != v.end(); };
+    while (!pending.empty()) {
+        bool progress = false;
+        for (size_t i = 0; i < pending.size() && !progress; ++i) {
+            const auto [folder, requires] = pending[i];
+            ModResult& r = results[folder];
+            std::string missing, down;
+            for (const std::string& q : requires) {
+                if (missing.empty() && !has(folders, q)) missing = q;
+                if (down.empty() && has(failed, q)) down = q;
+            }
+            bool ready = true;
+            for (const std::string& q : requires) ready = ready && has(applied, q);
+            if (!missing.empty() || !down.empty()) {
+                r.line = !missing.empty() ? "not loaded - needs the mod " + missing + ", which is not in the mods folder"
+                                          : "not loaded - needs the mod " + down + ", which is not loaded";
+                failed.push_back(folder);
+            } else if (ready) {
+                State trial = st;
+                Failure fail;
+                int counts[4];
+                std::vector<std::pair<std::string, int>> added;
+                if (!apply_mod(trial, mods_dir + "\\" + folder, folder, requires, counts, fail, added)) {
+                    r.line = fail.other.empty() ? "not loaded - " + fail.text : "not loaded - conflict with " + fail.other + ": " + fail.text;
+                    failed.push_back(folder);
+                } else {
+                    st = std::move(trial);
+                    r.applied = true;
+                    r.objects = added;
+                    applied.push_back(folder);
+                    r.line = "on - " + std::to_string(counts[0]) + " new objects, " + std::to_string(counts[1]) + " new weapons, " +
+                             std::to_string(counts[2]) + " new sounds, " + std::to_string(counts[3]) + " values";
+                }
+            } else {
+                continue;
+            }
+            pending.erase(pending.begin() + static_cast<long>(i));
+            progress = true;
+        }
+        if (!progress) {
+            for (const auto& [folder, requires] : pending) {
+                std::string list;
+                for (const std::string& q : requires) list += (list.empty() ? "" : ", ") + q;
+                results[folder].line = "not loaded - its requires= go round in a circle (" + list + ")";
+                failed.push_back(folder);
+            }
+            pending.clear();
+        }
+    }
+    std::vector<ModResult> out;
+    for (const std::string& folder : folders) out.push_back(results[folder]);
     res = std::move(st.res);
+    numbers = st.numbers;
+    if (applied_order) *applied_order = applied;
     return out;
 }
 
