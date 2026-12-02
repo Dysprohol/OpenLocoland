@@ -40,6 +40,7 @@
 
 void editor_feed_sound(bool on);   // editor.cpp: the music goes on while a message box is open
 std::string editor_obj_source(const std::string& level);   // editor.cpp: the map a run's copy stands for
+void mods_map_saved(const std::string& map);   // mods.cpp: <map>.mods, the mods' objects it holds
 
 namespace {
 
@@ -191,6 +192,7 @@ void __fastcall LevelSave_safe(uint8_t* world, void* edx, char* name) {
         return;
     }
     g_last_save_ok = true;
+    mods_map_saved(target);
     WIN32_FILE_ATTRIBUTE_DATA data = {};
     GetFileAttributesExA(target.c_str(), GetFileExInfoStandard, &data);
     patch::log("level save: %s (%lu bytes%s)", target.c_str(), data.nFileSizeLow,

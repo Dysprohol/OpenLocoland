@@ -55,6 +55,7 @@ bool editor_mode_on();                            // editor.cpp
 bool editor_level_running();                      // editor.cpp: Run the level is on in the editor's game
 void editor_hold_level();                         // editor.cpp: ... and the level is held again
 int recalc_grid_z_extern(uint8_t* world);         // ground.cpp
+bool mods_extern(uint8_t* world, int function);   // mods.cpp: ModVehicle(n), 220
 int mouse_wheel_extern(uint8_t* world);           // menu_input.cpp
 int interface_max_for_window();                   // interface_scale.cpp
 int interface_editor_max_for_window();            // interface_scale.cpp: the same for the editor's interface
@@ -151,6 +152,7 @@ int __fastcall CallExtern_restart(uint8_t* world, void* edx, int function) {
         return 0;
     }
     if (custom_maps_extern(world, function)) return 0;
+    if (mods_extern(world, function)) return 0;
     if (function == EXTERN_PLAYED_FROM_EDITOR) {
         const int how = g_return_editor && !g_played.empty() ? 1 : editor_level_running() ? 2 : 0;
         reinterpret_cast<PushInt_t>(SCRIPT_PUSH_INT)(world + WORLD_SCRIPT, nullptr, how);
