@@ -148,16 +148,20 @@ just like the game's own icons. If you want to draw your own, save it as `icons\
 `objects.tsv`, so `icons\car.png` for `car`): any size, square, transparent where the dark cell should show.
 The example gives the car its own icon and lets the game make the mortar's, so you can see both.
 
-**A sound** is a WAV of your own in the mod's `wav\` folder, named in `sounds.tsv` and then used by name in
-`animations.tsv`. The example's gun has its own shot:
+**A sound.** The easiest is one of the game's own, by its number: the example's car gun fires with the sound
+of Charybdis's big mortar (52) - its `FIGHT` row in `animations.tsv` has `52` in the `sfx` column, where the
+game's mortar car has its own shot (9). Look the numbers up in the unpacked `sounds.tsv`.
+
+A sound of your own is a WAV in your mod's `wav\` folder (22050 Hz, 16 bit, mono, like the game's), named in
+your `sounds.tsv`:
 
 ```
 index	param	file1
-gun_shot	50	wav\mortar_gun.wav
+gun_shot	50	wav\my_shot.wav
 ```
 
-and its `FIGHT` row in `animations.tsv` has `gun_shot` where the game's gun has its shot. Use 22050 Hz, 16 bit,
-mono, like the game's sounds. (The example's shot was made by a small script, `model\make_shot_sound.py`.)
+and then used by that name in an animation's `sfx` column. If the game cannot find the file,
+`logs\error.log` names it.
 
 ## Switching mods on and off, and when something goes wrong
 
@@ -176,7 +180,7 @@ mono, like the game's sounds. (The example's shot was made by a small script, `m
 ## Ideas that work well today
 
 - **A new train car with its own gun** - like the example: a game car's platform, a gun on it, a picture
-  rendered in Blender, its own shot sound, a price.
+  rendered in Blender, a shot sound (one of the game's or your own), a price.
 - **A rebalance** - ranges, reload times, hit points, build times (prices), shells. One small table each.
 - **New guns and defences for map makers** - a gun standing alone for the enemy, with different range and
   power, placed from the editor's palette.

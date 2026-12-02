@@ -1003,6 +1003,41 @@ std::vector<int> mods_cars() {
     return out;
 }
 
+// ---- the sound log, for tests ----
+//
+// With the environment's LOCOFIX_SOUND_LOG=1 (the test rig sets it), LocoFix.log gets a line for each sound an
+// object plays (Object_PlaySfx 0x44a7e0: an animation's sound - a shot, a burst - and the engine's own), the
+// object's type and the sound's number and file, at most once a second for the same pair: to check in a test
+// which sound a mod's object really plays. Off otherwise: nothing is hooked.
+
+using PlaySfx_t = void(__fastcall*)(uint8_t* object, void* edx, int nsfx);
+PlaySfx_t g_play_sfx = nullptr;   // the trampoline: the game's Object_PlaySfx
+
+void __fastcall Object_PlaySfx_logged(uint8_t* object, void* edx, int nsfx) {
+    constexpr size_t OBJECT_VID = 0x1c, VID_NVID = 0x4;
+    static std::map<std::pair<int, int>, DWORD> last;
+    const uint8_t* vid = object ? *reinterpret_cast<uint8_t**>(object + OBJECT_VID) : nullptr;
+    const int nvid = vid ? *reinterpret_cast<const int*>(vid + VID_NVID) : -1;
+    const DWORD now = GetTickCount();
+    DWORD& when = last[{nvid, nsfx}];
+    if (!when || now - when >= 1000) {
+        when = now ? now : 1;
+        std::string file;   // the sound's first file as the merged table names it (with mods in use)
+        if (in_use() && nsfx >= 0 && nsfx < static_cast<int>(g_res.sounds.size())) file = g_res.sounds[nsfx].files[0];
+        patch::log("sound: VID %d plays %d%s%s", nvid, nsfx, file.empty() ? "" : " ", file.c_str());
+    }
+    g_play_sfx(object, edx, nsfx);
+}
+
+void install_sound_log() {
+    char value[8] = "";
+    if (!GetEnvironmentVariableA("LOCOFIX_SOUND_LOG", value, sizeof value) || value[0] != '1') return;
+    static const uint8_t expected[] = {0xd9, 0x41, 0x34, 0xd8, 0x61, 0x38};   // fld [ecx+34h]; fsub [ecx+38h]
+    g_play_sfx = reinterpret_cast<PlaySfx_t>(
+        patch::hook(0x44a7e0, expected, sizeof expected, reinterpret_cast<void*>(&Object_PlaySfx_logged), "Object_PlaySfx (sound log)"));
+    if (g_play_sfx) patch::log("sound: the sound log is on (LOCOFIX_SOUND_LOG)");
+}
+
 // After options.cpp: takes its CreateFileA and DialogBoxParamA entries (and language.cpp's
 // GetPrivateProfileStringA) and calls them in turn; restart.cpp, update_check.cpp and report.cpp take
 // the launcher after it, so their rows and buttons come under this row.
@@ -1024,4 +1059,5 @@ void install_mods() {
     patch::write(IAT_DialogBoxParamA, &dialog_box, sizeof dialog_box);
     add_launcher_label(ID_MODS, "mods");
     add_launcher_relabel(&relabel);
+    install_sound_log();
 }

@@ -264,7 +264,7 @@ mortar about 18 px across, 16 down). It lands within a few dozen pixels of its a
 90 px of a Charybdis until it wakes; a mortar of another type standing elsewhere is not touched, so nothing of
 Charybdis is needed for it to fight.
 
-The mod has three object types, two weapons and a sound:
+The mod has three object types and two weapons:
 
 - `mortar`: that mortar standing by itself, with a weapon of its own (`mortar`: weapon 26 seen at 700 px,
   fired at 600, every 6 s), the same picture, shell and death; in MODS, placed as the enemy's with AS IN THE
@@ -274,12 +274,22 @@ The mod has three object types, two weapons and a sound:
   `car_gun`, 11 px up) -, in the Vehicles' combat cars.
 - `car_gun`: the gun, turning toward its target as the game's car guns do (VID 26's data: 32 directions),
   throwing Charybdis's shell, with a weapon of its own (`car_gun`: VID 26's weapon 5 - 20 shells, refilled
-  by the ammo car - seen at 700 px, fired at 600, every 6 s), a picture of its own, `vid\mortar_gun.vid`, and a
-  shot of its own: `gun_shot` in `sounds.tsv`, `wav\mortar_gun.wav` (22050 Hz, 16 bit, mono, as the game's
-  sounds), named in the gun's `FIGHT` row instead of the game's shot (9). It was made from numbers alone by
-  `model\make_shot_sound.py` (needs numpy) - a deep thump, a crack, the living barrel's wet squelch, a ring of
-  the armour - so it is the mod's own work as its picture is. The second column of `sounds.tsv` is the game's
-  unidentified byte; 50 is what the game's gun shots have.
+  by the ammo car - seen at 700 px, fired at 600, every 6 s) and a picture of its own: `vid\mortar_gun.vid`.
+  It fires with Charybdis's mortar's shot, as the standing mortar does (the maintainer's choice): sound 52,
+  `wav\big_mortar.wav`, the game's own, named by its number in the gun's `FIGHT` row instead of the game's
+  mortar car's shot (9, `shot2.wav`). The shell is Charybdis's (342), so its flight and its burst (342's
+  `DEATH`: sound 11) are Charybdis's too.
+
+**A mod's own sound** is a WAV in the mod's `wav\` folder (22050 Hz, 16 bit, mono, as the game's), a row of
+`sounds.tsv` with a name (`gun_shot	50	wav\my_shot.wav`; the second column is the game's unidentified byte, 50 as
+its gun shots), and that name in an animation's `sfx` cell. The game opens it from the mod's folder when it
+starts - with the file taken away, `logs\error.log` says `Couldn't open 'wav\my_shot.wav'` (tried in the rig with
+a test shot of the mod's own, 2026-12-02).
+
+**Which sound an object plays**, for a test: with the environment variable `LOCOFIX_SOUND_LOG=1`, LocoFix
+hooks `Object_PlaySfx` (0x44a7e0: an animation's sound, a shot, a burst, and the engine's own) and logs each
+one - `sound: VID 1302 plays 52 wav\big_mortar.wav` - once a second at most for the same type and sound. Off,
+nothing is hooked.
 
 Charybdis's mortar cannot be that gun's picture: it has one direction. The gun's picture was made in Blender
 for the mod, a mix of the two the maintainer chose: the game's car mortar's riveted olive armour - a tall drum,
