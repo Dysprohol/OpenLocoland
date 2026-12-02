@@ -1135,6 +1135,18 @@ const std::vector<int>& mods_colour_followers(int nvid) {
 // Whether a number is a mod's object type now (the palette draws its icon itself).
 bool mods_object(int nvid) { return in_use() && g_names.count(nvid) != 0; }
 
+std::string mods_name_of(int nvid) {
+    const auto it = in_use() ? g_names.find(nvid) : g_names.end();
+    return it == g_names.end() ? std::string() : it->second.id;
+}
+
+int mods_number_of(const std::string& name) {
+    if (in_use())
+        for (const auto& [nvid, n] : g_names)
+            if (n.id == name) return nvid;
+    return -1;
+}
+
 std::vector<ModPaletteObject> mods_palette() {
     return in_use() ? g_palette : std::vector<ModPaletteObject>();
 }

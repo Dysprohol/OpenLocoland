@@ -603,7 +603,8 @@ meant to stay apart.
 
 Menu → **CHECK THE TRACK** takes you through the places to look at, one by one. The camera goes to
 each, with a yellow ring round it and a line saying what is wrong. `J` goes to the next, `Shift+J` to
-the one before, and `Esc` when you are done. Help page 33 sums it up.
+the one before, and `Esc` when you are done. When there is nothing to look at, a box in the middle of
+the screen says the track is fine. Help page 33 sums it up.
 
 Now lay the main line the way the missions do: from **past the west edge** (scroll out over the grid)
 across the map, so trains come and go out of sight. Then make a spur for the factory: a branch off the
@@ -1025,15 +1026,16 @@ in All objects too, and while one is to be placed the row above the bar shows it
   missions' crates lie.
 
 **Copy and paste.** `Ctrl+C` copies what is selected (a fort with its guns). `Ctrl+V` puts a copy
-under the pointer, `Ctrl+D` one beside it; each is one undo. Rails are copied too, with their beds, the
-trains standing on them and the one-way lines between them: set **BOX TAKES: TRACK TOO** in the Select
-tool's row, and a box takes the rails in it as well. A train car is copied only with the rails under
-it. A copied factory or semaphore without its track has no push line of its own until you drag it onto
+under the pointer, `Ctrl+D` one beside it; each is one undo. A train takes the rails it stands on by
+itself: pasted onto a track it goes onto that track (as many cars as the track holds), pasted on open
+ground it brings its rails along. Rails you select are copied too, with their beds, the trains standing
+on them and the one-way lines between them. A box over nothing but rails takes them; to take the rails
+along with the objects in a box, set **BOX TAKES: WITH RAILS** in the Select tool's row. A copied factory or semaphore without its track has no push line of its own until you drag it onto
 the track.
 
 **Mirroring.** `Ctrl+M` turns what is selected over left to right, where it stands; `Ctrl+Shift+M`
 turns it top to bottom. The Select tool's **MIRROR** row and the Menu's **MIRROR THE SELECTED** do the
-same. Selected track is laid again mirrored and stays joined - rails, switches, beds, the bridge under
+same. A selected train brings the rails it stands on. Selected track is laid again mirrored and stays joined - rails, switches, beds, the bridge under
 them, the one-way lines between its points - and the trains on it come along. Things turn to face the
 other way; a thing with only one picture is drawn turned over, in the editor and in play. Top to
 bottom such a thing keeps its picture: that mirror would show its far side, which is not painted. Orders,

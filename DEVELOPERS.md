@@ -93,7 +93,7 @@ Paragraphs: The level is held; The menu; Saving; Starting it and going back; Bac
 
 Sections: "Editor mode" (continued).
 
-Paragraphs: Editing objects; Placing over objects, the track as a help; Placing helps: the grid, onto the track, the height, the turn, scattering; A nudge; The picture under the cursor; Several objects at once; The Delete tool's filter; Copy, paste, duplicate; Between two editors; Mirroring; The history's limits; Laying track; The track's joints; The network's answer; Snap; Check the track; What the joints cost a frame; The ground under rising rails; Laying bridges; The bridges' heights; The footbridge's path; ONTO BRIDGES and ramps; ONTO BRIDGES; A bridge under the track; Debug keys.
+Paragraphs: Editing objects; Placing over objects, the track as a help; Placing helps: the grid, onto the track, the height, the turn, scattering; A nudge; The picture under the cursor; Several objects at once; The Delete tool's filter; Copy, paste, duplicate; Between two editors; A train and the rails under it; Mirroring; The history's limits; Laying track; The track's joints; The network's answer; Snap; Check the track; What the joints cost a frame; The ground under rising rails; Laying bridges; The bridges' heights; The footbridge's path; ONTO BRIDGES and ramps; ONTO BRIDGES; A bridge under the track; Debug keys.
 
 ### [editor-mission.md](docs/dev/editor-mission.md) (~58 KB)
 

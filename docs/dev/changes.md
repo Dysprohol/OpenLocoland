@@ -1290,6 +1290,18 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       placed objects cast their live shadows, as in the game. With nothing selected the two buttons act on the
       whole map after a question (editor-ground.md "Baked shadows of the whole map"), one undo step. Maps
       opened are not changed.
+  112. a train copied, pasted, duplicated and mirrored in the editor with no switch to set (editor-objects.md "A
+      train and the rails under it"): selected cars bring the rails under their train and the bridge pieces under
+      those by themselves. Ctrl+V on a track puts the train onto that track (as many cars as the track holds, from
+      the locomotive's end), on open ground it comes with its rails; Ctrl+D aims the same way beside the original.
+      The train keeps its order of cars, coupling, directions, army, the cars' settings and its order; a mod's car
+      is copied by its mod's name, so another game with the mod pastes it too. A box with only rails in it takes
+      them. Before, the copy and the mirror refused a car without its rails selected.
+  113. a dragged selection of several in the editor takes everything along (editor-objects.md "Several objects at
+      once"): a press on any selected object or within its marks drags the whole selection; a train goes onto the
+      track where it is let go (or along its own track to the nearest point), a factory, post or mine to the track
+      there, and with rails selected the track moves as one block with what stands on it. One undo. Before, the
+      cars, rails and buildings of the track stayed where they were.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
