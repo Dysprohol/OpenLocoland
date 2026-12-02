@@ -1266,7 +1266,7 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       ground back as before, and a hill lowered or flattened no longer leaves dark dots along its old crest. A map's
       own picture saved by an earlier editor keeps the light it was drawn with (marked in its picture's head), new
       maps and the missions' grounds take the sun.
-  103. overlapping shadows as one shade, the player's choice (`shadow_stencil.cpp`, engine.md "Shadows"): a row
+  110. overlapping shadows as one shade, the player's choice (`shadow_stencil.cpp`, engine.md "Shadows"): a row
       of ours on the game's settings page, **OVERLAPPING SHADOWS** (arrows VIDs 959/960, `MergedShadows` "1" of
       the Players key; absent or "0" = as the original, the default). The engine draws a shadow as a volume that
       multiplies the ground by 0.643, so where two shadows meet the ground is darkened twice (x 0.41): a row of
