@@ -72,6 +72,8 @@ struct LockCaller {   // the locks by the code that took them (its return addres
 LockCaller g_lock_callers[16];
 int64_t g_light_frame = 0, g_light_sum = 0;   // the time in Graphics_DrawLight (part of d3d)
 int64_t g_zcopy_frame = 0, g_zcopy_sum = 0;   // the time in Graphics_CopyDepthToZBuffer (part of scene-rest)
+int64_t g_stage_sum[PUT_STAGES] = {};   // the overlay's stages since the last report (add_put_stage)
+const char* const STAGE_NAMES[PUT_STAGES] = {"draw2", "collect", "scan", "box", "rects", "cut", "back", "key", "clear", "mm-put", "mm-all"};
 
 // Every lock of the back and the depth buffer (surface_lock / surface_unlock), since the last report.
 constexpr size_t G_DEPTH_BUFFER = 0xbf8, G_BACK_BUFFER = 0xc04;
@@ -177,6 +179,11 @@ void report(int64_t t) {
     at += std::snprintf(line + at, sizeof line - at, "; puts by part:");
     for (int p = 0; p < PARTS; ++p)
         if (g_part_puts[p]) at += std::snprintf(line + at, sizeof line - at, " %s %.1f", NAMES[p], g_part_puts[p] * per);
+    at += std::snprintf(line + at, sizeof line - at, "; in puts:");
+    for (int k = 0; k < PUT_STAGES; ++k) {
+        at += std::snprintf(line + at, sizeof line - at, " %s %.2f", STAGE_NAMES[k], ms(g_stage_sum[k]) * per);
+        g_stage_sum[k] = 0;
+    }
     at += std::snprintf(line + at, sizeof line - at, "; locks by caller:");
     for (auto& c : g_lock_callers)
         if (c.count) {
@@ -251,6 +258,8 @@ void surface_unlock(void* surface, int64_t ticks) {
     if (surface == *reinterpret_cast<void* const*>(g + G_BACK_BUFFER)) g_bb.unlock_ticks += ticks;
     else if (surface == *reinterpret_cast<void* const*>(g + G_DEPTH_BUFFER)) g_z.unlock_ticks += ticks;
 }
+void add_put_stage(PutStage stage, int64_t ticks) { g_stage_sum[stage] += ticks; }
+
 int64_t locks() { return g_frame_count[LOCKS]; }
 void add_locks(Part part, int64_t n) { g_part_locks[part] += n; }
 int64_t put_count() { return g_frame_count[PUTS]; }

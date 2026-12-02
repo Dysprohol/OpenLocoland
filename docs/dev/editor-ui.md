@@ -517,7 +517,11 @@ panels), the present and the frame limiter's wait add their own, and the rest of
 locks, the objects listed and drawn (and drawn only by the engine's "below the view" rule), the objects
 the editor walked, the locks a frame, `puts` (software pixels put on the picture without a lock:
 `soft_overlay.cpp`, the messages of fix 59 and the editor's overlay of fix 61 - each a Blt of its own, also
-between two halves of a scene), the locks by part and `puts by part`; then the time in `Graphics_DrawLight` and the
+between two halves of a scene), the locks by part and `puts by part`, and `in puts`: the overlay's ms a frame by
+stage - `draw2` its pictures drawn twice, `collect` the pixels found, `scan` the key chosen, `box` the pixels
+written into their surface, `rects` the 2 x 2 blocks worked out, `cut` and `back` the copies through the 16-bit
+texture, `key` the colour-keyed Blt of the pixels, `clear` the passes filled again, `mm-put` the minimap's two
+batches of points put and `mm-all` its whole `Minimap_Draw` (minimap.cpp); then the time in `Graphics_DrawLight` and the
 lights a frame (`in lights`, `lights`: it is part of `d3d`) and the locks by the code that took them
 (`locks by caller`: the return address in the exe, how many a frame and their ms - in play 0x40F294 and
 0x40F2CE are the sprites' back and depth buffer, 0x40F39E the depth buffer again after the depth copy,

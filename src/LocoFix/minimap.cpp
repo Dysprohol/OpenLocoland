@@ -76,6 +76,7 @@
 // In the campaign army 3 is the money crates and the reinforcements' point locomotive: the engine's colour.
 #include "patch.h"
 #include "perf.h"
+#include "profile.h"
 #include <ddraw.h>
 #include <cstdlib>
 #include <vector>
@@ -374,7 +375,10 @@ void put_points() {
     if (!g_points.count) return;
     uint8_t* g = graphics();
     auto* back = at<IDirectDrawSurface7*>(g, 0xc04);
-    if (!at<void*>(g, 0x208) && !put_by_gpu(g, back)) {
+    const int64_t began = prof::on() ? prof::now() : 0;
+    const bool by_gpu = !at<void*>(g, 0x208) && put_by_gpu(g, back);
+    if (began) prof::add_put_stage(prof::PS_MINIMAP_PUT, prof::now() - began);
+    if (!at<void*>(g, 0x208) && !by_gpu) {
         DDSURFACEDESC2 d = {};
         d.dwSize = sizeof d;
         if (SUCCEEDED(back->Lock(nullptr, &d, 0, nullptr))) {   // Graphics_PutPoint's lock
@@ -517,8 +521,10 @@ void __fastcall minimap_draw(Minimap* m, void* edx) {
     }
     g_points.count = 0;
     g_points.on = true;
+    const int64_t began = prof::on() ? prof::now() : 0;
     g_minimap_draw(m, edx);
     put_points();   // the dots
+    if (began) prof::add_put_stage(prof::PS_MINIMAP_DRAW, prof::now() - began);
     g_points.on = false;
 }
 

@@ -12,6 +12,16 @@
 
 namespace soft_overlay {
 
+struct Stage {   // the profiler's time of an overlay stage (prof::add_put_stage)
+    int64_t t = prof::on() ? prof::now() : 0;
+    void to(prof::PutStage stage) {
+        if (!t) return;
+        const int64_t n = prof::now();
+        prof::add_put_stage(stage, n - t);
+        t = n;
+    }
+};
+
 namespace {
 
 constexpr uint16_t FILL[2] = {0x0000, 0xFFFF};
@@ -73,6 +83,8 @@ bool Overlay::make(int w, int h) {
 // the passes' changes lie in the box: clear() refills only the box, not the whole rows the passes wrote to. The
 // same pixels, values and box as before; perf::off(104) (test command 40061): the rows whole, a pixel at a time.
 bool Overlay::collect() {
+    Stage stage;
+    struct End { Stage& s; ~End() { s.to(prof::PS_COLLECT); } } end{stage};
     const int w = w_, h = h_;
     left_ = w;
     top_ = h;
@@ -196,7 +208,9 @@ IDirectDrawSurface7* Overlay::box_surface(IDirectDrawSurface7* back, int w, int 
     return s;
 }
 
-bool Overlay::put(uint8_t* g, IDirectDrawSurface7* back) {    if (!ensure_surfaces(back)) return false;
+bool Overlay::put(uint8_t* g, IDirectDrawSurface7* back) {
+    if (!ensure_surfaces(back)) return false;
+    Stage stage;
     prof::count(prof::PUTS, 1);
     const int w = w_;
     const int bl = (std::max)(left_ - 1, 0), bt = (std::max)(top_ - 1, 0);
@@ -214,6 +228,7 @@ bool Overlay::put(uint8_t* g, IDirectDrawSurface7* back) {    if (!ensure_surfac
     uint16_t key = 0xF81F;
     while (used[key >> 3] & (1 << (key & 7))) ++key;
     // the pixels drawn into a surface of their box's size, from its top left
+    stage.to(prof::PS_SCAN);
     IDirectDrawSurface7* box = box_surface(back, right_ + 1 - left_, bottom_ + 1 - top_);
     DDSURFACEDESC2 d = {};
     d.dwSize = sizeof d;
@@ -226,6 +241,7 @@ bool Overlay::put(uint8_t* g, IDirectDrawSurface7* back) {    if (!ensure_surfac
         }
     }
     box->Unlock(nullptr);
+    stage.to(prof::PS_BOX);
     // the blocks: a drawn pixel (x, y) marks (x - 1 .. x, y - 1 .. y); rows of runs, a run that goes on from
     // the row above with the same columns makes that rectangle taller
     static std::vector<RECT> rects;
@@ -278,16 +294,20 @@ bool Overlay::put(uint8_t* g, IDirectDrawSurface7* back) {    if (!ensure_surfac
     RECT drawn = {left_, top_, right_ + 1, bottom_ + 1};
     RECT from = {0, 0, right_ + 1 - left_, bottom_ + 1 - top_};
     if (FAILED(box->SetColorKey(DDCKEY_SRCBLT, &ck)) || FAILED(blocks_->SetClipList(rgn, 0))) return false;
+    stage.to(prof::PS_RECTS);
     device_scene(g, 6);
     bool ok = SUCCEEDED(cut_->Blt(&area, back, &area, DDBLT_WAIT, nullptr));
+    stage.to(prof::PS_CUT);
     if (ok && SUCCEEDED(back->SetClipper(blocks_))) {
         ok = SUCCEEDED(back->Blt(&area, cut_, &area, DDBLT_WAIT, nullptr));
         back->SetClipper(nullptr);
     } else {
         ok = false;
     }
+    stage.to(prof::PS_BACK);
     if (ok) ok = SUCCEEDED(back->Blt(&drawn, box, &from, DDBLT_KEYSRC | DDBLT_WAIT, nullptr));
     device_scene(g, 5);
+    stage.to(prof::PS_KEY);
     return ok;
 }
 
@@ -299,6 +319,7 @@ void Overlay::write_into(uint16_t* bits, int pitch) const {
 }
 
 void Overlay::clear() {
+    Stage stage;
     uint16_t* a = pass_[0].bits;
     uint16_t* b = pass_[1].bits;
     if (!whole_rows_) {   // fix 104: the box alone (see collect)
@@ -318,6 +339,7 @@ void Overlay::clear() {
     }
     for (Watched& p : pass_)   // the refill's own writes are no drawing
         ResetWriteWatch(p.bits, p.size);
+    stage.to(prof::PS_CLEAR);
 }
 
 }  // namespace soft_overlay

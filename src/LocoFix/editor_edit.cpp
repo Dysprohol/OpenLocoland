@@ -13043,11 +13043,13 @@ bool draw(uint8_t* v, int frame, float x, float y, float z) {
     const bool sw = software(v);
     if (sw && twice(v) && install(g)) {
         soft_overlay::Overlay& o = *g_current;
+        const int64_t began = prof::on() ? prof::now() : 0;
         for (int k = 0; k < 2; ++k) {
             at<void*>(g, BACK_BITS) = o.pass(k);
             reinterpret_cast<DrawVid_t>(DRAW_VID)(g, nullptr, v, frame, x, y, z);
         }
         at<void*>(g, BACK_BITS) = o.pass(0);
+        if (began) prof::add_put_stage(prof::PS_DRAW, prof::now() - began);
         if (g_scopes == 0) flush();   // a picture of its own: the engine locked and unlocked around it
         return true;
     }
