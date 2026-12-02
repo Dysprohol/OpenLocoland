@@ -215,9 +215,9 @@ wish of 2026-12-02). In the Select
 tool Ctrl+click puts an object into the selection or takes it out, and a drag from a point with nothing under it
 draws a box: let go, what stands in it is selected - an object whose foot (x, y - z) is in it, a gun or a piece by its
 host, a region whose whole rectangle is in it, a hand-laid light by its middle; with Ctrl held the box adds to the
-selection. A box of a few pixels is a click on the ground (nothing selected). The rails are not taken by a box - the
-track is laid and deleted with the Track and the Delete tools - unless the row's BOX TAKES is TRACK TOO ("Mirroring"
-below). Each object selected has its circle and corner marks
+selection. A box of a few pixels is a click on the ground (nothing selected). A box over objects and a line leaves the
+line's rails unless the row's BOX TAKES is TRACK TOO ("Mirroring" below); a box with nothing in it but rails takes them,
+whatever the row says (it was drawn for them: "only rails: taken" in the log). Each object selected has its circle and corner marks
 round what its picture shows (its frame's pixels, not the image, which is often far wider), the one clicked last white and the others yellow; the status line says how many. A drag of any
 of them, or Shift+arrows (Ctrl+Shift 8), moves them all by the same step, keeping their places to each other, as one
 object is moved (the height above the ground kept, the guns and pieces riding with their hosts, a region's fog);
@@ -225,8 +225,7 @@ one step of the history, one Ctrl+Z. What does not move alone does not move with
 many stayed: a train's car, a rail, a mine (VID 86, on a rail point), the factory (102), the repair point (104) and the
 semaphore - their places on the track matter; move them one by one. Del deletes them all in one step (a car only
 itself; Shift+Del with a car its whole train, as before). Ctrl+C copies them all - the guns and pieces with their
-hosts, the rails with their beds and the cars standing on copied rails ("Mirroring" below; until then the cars and
-rails were left out) -, Ctrl+V pastes them with the first one at the cursor and the
+hosts, the rails with their beds, a train with the rails under it ("A train and the rails under it" below) -, Ctrl+V pastes them with the first one at the cursor and the
 others where they stood from it, Ctrl+D beside the group (its whole width + 8 px), also into another editor (the
 clipboard's format holds a list since its first version, unchanged); the copy is selected as several. A click on
 one object, a level change, an undo or a selection of one ends it. Checked in the rig on the template map: a plant
@@ -264,7 +263,7 @@ behave and a factory's build list (its `State`, put on the new object through `a
 its footprint flattened as a placed one. A factory, repair point or post pasted without its track has no
 line of its own (dragged onto the track it snaps and gets one); rails, the cars on them and the push lines
 between their points are copied since the mirror ("Mirroring" below; before, rails and cars were left out),
-and a car alone, without the rails under it, is not - the status line says so. Checked: a fort placed across mission 2's line, copied with its two guns, pasted and duplicated
+and a train takes the rails it stands on by itself ("A train and the rails under it" below). Checked: a fort placed across mission 2's line, copied with its two guns, pasted and duplicated
 (each "and 2 more"), both undone. Several selected are copied together ("Several objects at once" above).
 
 **Between two editors** (GitHub issue #21, idea 3; `clip_bytes`, `clip_from_clipboard`). Ctrl+C puts the copy on the
@@ -279,12 +278,72 @@ at the cursor (the grid when it is on), one step of the history, the copy select
 objects when it has them - its own copy too, the same bytes - and this game's last copy when the clipboard holds
 something else since. A clipboard of another version of the format or cut short is refused ("the clipboard holds
 objects of another version of the editor", "... not whole") and nothing is pasted; a VID this game does not have,
-or has as another class (an objects.res of a mod), is left out and named, its guns with it. Train orders are not
-in it, as the copy has none: cars are not copied. Checked in the test rig with two games of two folders running at
+or has as another class (an objects.res of a mod), is left out and named, its guns with it. After the lists comes a
+tail ("OLX1", `CLIP_MORE`; an older editor stops before it and pastes the rest as before): per object a byte of flags
+(1: a rail or bridge piece taken for a train, 2: a train's order follows), the order (task, point, target, wait,
+radius, chase, a factory's rebuild), the order's rail point as an end of a copied rail, and the mod's name of a mod's
+VID ("folder:id", `mods_name_of`) - a mod's VIDs are numbered when the game starts and the same car can have another
+number in another game, so the paste asks for the name (`mods_number_of`) before it checks the VID. Checked in the test rig with two games of two folders running at
 once (Polish): an enemy fort turned to 32 and raised by 12 copied with its two guns on a meadow at 70, pasted in the
 other game on a meadow at 100 - "paste - 3 objects from the clipboard, copied in another game", the fort turned the
 same, 12 above its ground, its guns in their sockets; a windmill frozen on frame 2 of 6 pasted there as FROZEN: YES,
 FRAME: 2 OF 6; a clipboard of the format's version 99 refused ("another version of the editor", nothing pasted).
+
+**A train and the rails under it** (`editor_edit.cpp` "what a train stands on", `rails_under`, `decks_under`,
+`with_track_for_cars`, `put_copy_train`, `paste_orders`; the maintainer's report of 2026-12-02: a locomotive, a platform
+car and two mortar cars of a mod selected, Ctrl+C refused "select them too (BOX TAKES: TRACK TOO)", Ctrl+V "nothing
+copied yet", the mirror the same - "nothing happened"). The editor's tools refuse only what the engine cannot do, so a
+selected car now brings what it stands on by itself, for Ctrl+C, Ctrl+D and the mirror alike, with no switch to set:
+- **What is under a train.** The way along its track from one end to the other: the rail points of its cars (each
+  end's point and the one its link leads to) joined by the shortest way through the links (`dot_path`), every rail whose
+  own link is a step of that way, and at either end the rail beyond the joint the last car stands on (the one going on
+  most straight). A junction's other branch, which only shares a point with the way, is not taken. With the rails come
+  their beds (as `clip_of` always took them) and the pieces of a rail bridge whose deck carries them (`decks_under`, the
+  test of `deck_bridge_under`). In the copy these are marked as the train's (`Clip.for_cars`); the status line says
+  "N train cars with the M rails under them". Only cars standing on no rail at all are left out, and the copy or the
+  mirror is refused only when every selected car is such ("the selected train cars stand on no rails").
+- **Where Ctrl+V puts a train.** Both ways, by what is under the cursor. On a track - the train's first car's place from
+  the cursor is within the placing's reach (`track_spot`, 40 px) of a rail - the train goes onto that track and the
+  rails it brought are left out: the cars are made at the spot and laid along the track as a drag of a train lays them
+  (`put_copy_train`, `move_train`'s way: one car first, the others coupled behind and in front, the order turned when it
+  comes out the wrong way, each car's backward flag as it was, `lay_problem` asked). The car under the cursor is tried
+  first, then the first and the last car, each also turned round; where the track is too short for all of them, the
+  cars from the locomotive's end that fit are put and the line says how many did not ("N train cars did not fit: a car
+  would stand past the end of the track"); only when not even one car fits is nothing pasted, with the reason ("the
+  train is not put onto this track here: ..." - another train in the way, the end of the track). Elsewhere, on open
+  ground, the train comes with its rails, laid as copied track is (`lay_copy_rails`), and stands on them. A rail of the
+  copy lying exactly where the same rail already lies (the same VID, look and place within 1 px) is not laid twice: the
+  map's rail is used. A copy of track the user selected (rails not the train's) always lays its rails as before.
+- **Ctrl+D** puts the copy beside the original by the cars' width (the rails under them do not count) and aims it like
+  a paste: beside a train standing on a long line it goes onto the same line, to the left when the right has no track.
+- **What the train keeps.** The cars' order, their coupling and which way each stands, the army, each car's settings
+  (its `State`), and the train's order: a point of the copied rails goes to the new rails' point (`ClipEnd order_at`), an
+  area to the same place from the train, an attack as it was, a target while that object still stands there, other
+  points where they lie on the track; an order whose point is not on this map's track is left out and counted. A mod's
+  car is copied by its mod's name, so it pastes in another game with the same mod as that game's car.
+- **The mirror** takes the rails under the selected cars and their bridge pieces into the selection (`mirror_selection`),
+  so the train is turned with the track it stands on; on a curve the way is cut at the train's ends, as a box would cut
+  it. Another train standing partly on those rails loses its cars as before ("taken away").
+- A new check in `lay_problem`, for the paste and a drag of a train alike: a car whose middle is more than
+  `CAR_PAST_END` (12 px) from the middle of its two rail ends hangs past a dead end; it is refused as "the track from there is too short for the train (a dead end)".
+- Nudging with Shift+arrows stays refused for the cars, the rails and the buildings on the track (the maintainer's
+  decision), with a shorter line: "Shift+arrows do not move VID %d: it keeps to the track". So does a drag of several
+  that holds them: those stay, and the line says how many.
+
+Checked in the rig (2026-12-02, English, `buildig	2` - `t7` of the branch's build): on the sandbox the enemy's
+train of 3 selected with a box and copied ("3 train cars with the 3 rails under them"), pasted on open ground (3 rails
+laid, the train on them), pasted onto the main line ("pasted onto the track"), Ctrl+D beside it on the same line,
+mirrored left-right and top-bottom on its own rails, each undone; a train of ours of four - a locomotive, a gun car and
+two mortar cars of `examples/mods/mortar-test` - built in the editor, selected with Ctrl+clicks and with a box, copied,
+pasted on open ground and onto another line, its duplicate gone left onto the track where the right had none; pasted
+onto a short piece of track: "2 laid, 2 left out", the locomotive and the gun car kept; in Run the level the pasted train
+driven with the right button along the line, the mod's cars shown as "Charybdis mortar car"; the enemy's train pasted
+onto another line kept its patrol ("keeps its order: task 4"), pasted into l09 it was left out ("its point is not on
+this map's track"); on l09's double-track arched bridge our train of four with the mod's cars mirrored left-right with
+the 3 rails and 4 bridge pieces under it (all 4 cars on the mirrored rails), undone, and a train pasted onto the
+bridge's other track; at 1920 x 1080 on the sandbox the box, both mirrors, the copy, a paste on open ground and Ctrl+D,
+each undone. Not checked: a paste into another game's editor with the mod (the name is in the clipboard's tail, read by
+the same code), a train on a ramp, an order's point on the train's own rails after a paste with its rails.
 
 **Mirroring** (`editor_edit.cpp` "the track in a copy; the mirror", `mirror_selection`, `mirror_copy`, `mirrored_direction`,
 `lay_copy_rails`, `paste_at`; the arithmetic in `editor_mirror.h`; a player's wish of the Discord, 2026-12: "Ability to
@@ -295,7 +354,9 @@ eight now) do the same. With nothing selected the copy is mirrored instead - thi
 put on the clipboard again -, so the next Ctrl+V pastes it mirrored around the cursor. One step of the history each.
 - **Rails in a selection.** The Select tool's row BOX TAKES: OBJECTS / TRACK TOO (`g_box_track`, off at first, kept while
   the game runs): with TRACK TOO a box takes the rails whose middle is in it as well (Ctrl+click took a rail before too).
-  A selected rail shows three small marks, its ends and its middle. Rails still do not move with a drag.
+  A selected rail shows three small marks, its ends and its middle. Rails still do not move with a drag. A box with
+  only rails in it takes them with the row at OBJECTS too, and a train takes its rails by itself: the row widens a
+  selection, it is never needed for an action.
 - **Track in a copy.** Ctrl+C takes rails now, each with its bed or supports, the cars that stand with both ends on the
   copied rails (coupled as they were) and the push lines whose two ends are points of the copied rails. A car's ends, a
   post's rail point and a line's ends are kept as "end 0 or 1 of the copy's rail n" (`ClipEnd`), not as places: the
@@ -310,7 +371,7 @@ put on the clipboard again -, so the next Ctrl+V pastes it mirrored around the c
   bridge's pieces, the track's own objects, a wreck on the rails), everything else its height above the ground, a gun or
   a piece its height from its host (on a slope a pasted mining plant's gun stood at its own ground's height before). The
   cars are made on the new rails' points (`put_car_ends`) and coupled; the lines are added on a map whose lines are the
-  editor's. A car without its rails is not copied. The clipboard's format is version 2 when the copy holds track (an
+  editor's. A car is copied with the rails under its train (below). The clipboard's format is version 2 when the copy holds track (an
   older editor refuses it whole rather than lay the rails as loose objects) and version 1 as before when it does not.
 - **A mirror in place** takes the selection as such a copy, mirrors it (`mirror_copy`) and puts it back onto the same
   objects: the axis through the middle of the selected rails' ends (so the mirrored rails lie on the same lattice, and a
@@ -318,7 +379,8 @@ put on the clipboard again -, so the next Ctrl+V pastes it mirrored around the c
   objects move and turn - they stay the objects they were, a factory keeps its plan and a train its order -, keeping
   their height above the ground as a drag does (a region its level, what stands by the track its height). The selected
   rails are taken away and laid again in their mirrored shapes, in the map's order; a ramp stays raised at the same
-  end. A train with every car on the selected rails is mirrored with them, selected or not (its ends put on the new
+  end. A selected car brings the rails under its train and the bridge pieces under those (`rails_under`,
+  `decks_under`, below). A train with every car on the mirrored rails is mirrored with them, selected or not (its ends put on the new
   rails' points, an order to a point of those rails taken along); the cars of a train standing only partly on them go,
   as with deleted rails; the money crates and mines on their points move with the points. The push lines between points of
   the selected rails go to the new points (a building's line stays its own: the repair point's `through` line after

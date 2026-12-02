@@ -26,6 +26,11 @@ bool mods_extern(unsigned char* world, int function);
 // Whether a number is a mod's object type now (its number comes from the merge: mods_merge.h, numbers.tsv).
 bool mods_object(int nvid);
 
+// A mod's object type by its name, mod:name (the folder and the name in its objects.tsv), which every game numbers its
+// own way: the editor's clipboard carries the name, so a paste in another game finds its own number. Empty / -1: none.
+std::string mods_name_of(int nvid);
+int mods_number_of(const std::string& name);
+
 // The frame of a mod's type's icon in the editor's palette atlas (VID 944 and its copies), -1 when it has none there.
 int mods_palette_frame(int nvid);
 
