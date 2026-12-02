@@ -446,7 +446,6 @@ bool vehicle_group(const std::string& g) { return g.compare(0, sizeof VEHICLE_GR
 int g_group_of[2] = {0, 0}, g_palette_page = 0;   // the group chosen in each palette (0 All objects, 1 Vehicles)
 int& group_index() { return g_group_of[g_vehicles ? 1 : 0]; }
 constexpr int VID_PALETTE_ICONS = 944, VID_FRAME = 456, PALETTE_COLUMNS = 4, PALETTE_ROWS = 3;
-constexpr int VID_STATE_ICONS = 455;   // the state bar's icons (a mod's unit or car in the palette)
 // The palette's window (from the picture's middle; its light inner field is about -182..186 by -84..114):
 // the groups down the left, LIST_ROWS rows LIST_DY apart that scroll (the frame's green tube is their gauge),
 // the icons on the right, under them the name of the one under the mouse (or the search's Enter), and across
@@ -507,7 +506,7 @@ void load_palette() {
         o.nvid = m.nvid;
         o.army = m.army;
         o.english = m.english;
-        o.frame = -1;   // no icon in VID 944: the palette draws the object's own first picture
+        o.frame = -1;   // its icon is added to VID 944 as the game opens objects.res (palette_icon asks mods.cpp)
         if (std::find(g_all_groups.begin(), g_all_groups.end(), o.group) == g_all_groups.end()) g_all_groups.push_back(o.group);
         g_palette.push_back(o);
         ++modded;
@@ -1269,8 +1268,7 @@ void draw_palette(POINT m) {
         const int k = g_palette_page * per + i;
         if (k >= static_cast<int>(objects.size())) break;
         const Place c = cell_place(i);
-        if (objects[k]->frame >= 0) edit_draw_picture(VID_PALETTE_ICONS, objects[k]->frame, c.x, c.y, STEP + 2);
-        else palette_draw_icon(objects[k]->nvid, c.x, c.y, STEP + 2);   // a mod's
+        palette_draw_icon(objects[k]->nvid, c.x, c.y, STEP + 2);
         if (objects[k] == hover) edit_draw_picture(VID_FRAME, 0, c.x, c.y, STEP + 3);
     }
     // under the icons, broken at spaces into lines of NAME_RIGHT: the name of the one under the mouse (and its
@@ -1887,6 +1885,8 @@ bool panel_message(HWND window, UINT m, WPARAM w, POINT mouse) {
 // save (Run the level loads the level first), in front of everything and taking no input. The
 // menus' click (SFX 24, PlaySFX(24) of menu.lgc) sounds with it. Play the map starts the game again
 // right after its save, so only the click is heard there.
+// The same box says other short news of the editor (`panel_notice`): CHECK THE TRACK with nothing to report
+// ("THE TRACK IS FINE" and what was checked), for a little longer.
 
 namespace {
 constexpr uintptr_t G_SOUND = 0x5d3a54, PLAY_SFX = 0x4447e0;   // g_sound; PlaySFX(g_sound, nsfx, 0, 0)
@@ -1896,6 +1896,8 @@ constexpr DWORD SAVED_TIME = 1500, SAVED_FADE = 400;
 constexpr float SAVED_PAD_X = 28, SAVED_PAD_Y = 14, SAVED_GAP = 8;
 bool g_saved_new = false;   // to be shown from the next frame drawn
 DWORD g_saved_at = 0;       // the frame it was first drawn, 0 when not shown
+DWORD g_saved_time = SAVED_TIME;
+std::string g_saved_title;  // empty: SAVED
 std::string g_saved_file;
 }  // namespace
 
@@ -1903,7 +1905,18 @@ std::string g_saved_file;
 // which saves nothing for the user).
 void panel_saved(const std::string& file) {
     g_saved_new = true;
+    g_saved_title.clear();
+    g_saved_time = SAVED_TIME;
     g_saved_file = file;
+    if (void* sound = *reinterpret_cast<void**>(G_SOUND)) reinterpret_cast<PlaySfx_t>(PLAY_SFX)(sound, nullptr, SFX_CLICK, 0, 0);
+}
+
+// Another short news in the save's box: `title` in the menu titles' font, `line` under it, for `time` ms.
+void panel_notice(const std::string& title, const std::string& line, DWORD time) {
+    g_saved_new = true;
+    g_saved_title = title;
+    g_saved_time = time;
+    g_saved_file = line;
     if (void* sound = *reinterpret_cast<void**>(G_SOUND)) reinterpret_cast<PlaySfx_t>(PLAY_SFX)(sound, nullptr, SFX_CLICK, 0, 0);
 }
 
@@ -1915,11 +1928,11 @@ void panel_draw_saved() {
     }
     if (!g_saved_at) return;
     const DWORD age = GetTickCount() - g_saved_at;
-    if (age >= SAVED_TIME) {
+    if (age >= g_saved_time) {
         g_saved_at = 0;
         return;
     }
-    const char* saved = ui_text("SavedNotice", "SAVED");
+    const char* saved = g_saved_title.empty() ? ui_text("SavedNotice", "SAVED") : g_saved_title.c_str();
     float tw, th, w, h;
     edit_font_size(FONT_TITLE, tw, th);
     edit_font_size(FONT_TEXT, w, h);
@@ -1927,7 +1940,7 @@ void panel_draw_saved() {
     const float height = th + (g_saved_file.empty() ? 0 : SAVED_GAP + h) + 2 * SAVED_PAD_Y;
     const Place d = device();
     const float l = d.x - width / 2, t = d.y - height / 2, r = d.x + width / 2, b = d.y + height / 2;
-    const float fade = age + SAVED_FADE > SAVED_TIME ? static_cast<float>(SAVED_TIME - age) / SAVED_FADE : 1.0f;
+    const float fade = age + SAVED_FADE > g_saved_time ? static_cast<float>(g_saved_time - age) / SAVED_FADE : 1.0f;
     const uint32_t box = static_cast<uint32_t>(0xd0 * fade) << 24, edge = static_cast<uint32_t>(0xf0 * fade) << 24 | 0xf0e080;
     if (editor_level_held()) {
         edit_fill(l, t, r, b, box);
@@ -2070,12 +2083,8 @@ const char* object_name(int nvid) {
     return ui_unit_name(nvid);
 }
 
-int edit_unit_icon(int nvid);   // editor_edit.cpp
-
-// An object's icon centred at (x, y): its frame of VID 944. A mod's type with an icon has it there too, added
-// after the game's frames as the state bar's (mods_palette_frame); one without - its icon not written, the
-// atlas not read - the state bar's icon of a unit or a car (VID 455, which the editor draws tinted, unlike the
-// palette's own) or else its own first frame. False when nothing was drawn.
+// An object's icon centred at (x, y): its frame of VID 944 (palette_icon); a mod's type without one there - its icon
+// not written, the atlas not read - its own first picture. False when nothing was drawn.
 bool palette_draw_icon(int nvid, float x, float y, int step) {
     const int frame = palette_icon(nvid);
     if (frame >= 0) {
@@ -2083,22 +2092,27 @@ bool palette_draw_icon(int nvid, float x, float y, int step) {
         return true;
     }
     if (!mods_object(nvid)) return false;
-    const int own = mods_palette_frame(nvid);   // a mod's icon in the palette's atlas, drawn as the game's are
-    if (own >= 0) {
-        edit_draw_picture(VID_PALETTE_ICONS, own, x, y, step);
-        return true;
-    }
-    const int icon = edit_unit_icon(nvid);
-    edit_draw_picture(icon >= 0 ? VID_STATE_ICONS : nvid, icon >= 0 ? icon : 0, x, y, step);
+    edit_draw_picture(nvid, 0, x, y, step);
     return true;
 }
 
-// The frame of an object's icon in VID 944, or -1 when the palette has none.
+// The one place the editor finds an object's icon, for every panel, row and strip that shows one: its frame of VID
+// 944, the game's objects' made by the build (patch_data.py make_editor_palette: a car's is its state bar icon), a
+// mod's type's added after them as the game opens objects.res (mods.cpp, from the same icon as its state bar's);
+// -1 when it has none there.
 int palette_icon(int nvid) {
     load_palette();
     for (const PaletteObject& o : g_palette)
-        if (o.nvid == nvid) return o.frame;
-    return -1;
+        if (o.nvid == nvid && o.frame >= 0) return o.frame;
+    return mods_palette_frame(nvid);
+}
+
+// Whether the palette offers the VID (a mod's object too) - what an author can place.
+bool palette_has(int nvid) {
+    load_palette();
+    for (const PaletteObject& o : g_palette)
+        if (o.nvid == nvid) return true;
+    return false;
 }
 
 // The first frame of VID 944 the objects' icons take: the frames before it are the Track tool's kinds of rail, the

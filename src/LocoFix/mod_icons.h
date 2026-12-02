@@ -364,6 +364,41 @@ inline Picture own_icon(const Picture& own, int size) {
     return icon;
 }
 
+// The editor palette's look of a type that is not a car, `size` px: as the build draws the game's objects there
+// (patch_data.py make_editor_palette cell_of) - its own first picture in colour, cut to what is drawn, fitted into
+// the cell's middle 34 of 40 (enlarged at most twice), centred on the cell. A car shows its state bar icon there.
+constexpr int PALETTE_ART = 34;
+inline Picture palette_cell(const Picture& picture, int size) {
+    Picture icon = cell(size);
+    int l = picture.w, t = picture.h, r = -1, b = -1;
+    for (int y = 0; y < picture.h; ++y)
+        for (int x = 0; x < picture.w; ++x)
+            if (picture.at(x, y) >> 24) l = (std::min)(l, x), t = (std::min)(t, y), r = (std::max)(r, x), b = (std::max)(b, y);
+    if (r < l) return icon;
+    const float k = size / 40.0f, w = static_cast<float>(r + 1 - l), h = static_cast<float>(b + 1 - t);
+    const float scale = (std::min)((std::min)(PALETTE_ART * k / w, PALETTE_ART * k / h), 2 * k);
+    const float ox = (size - w * scale) / 2, oy = (size - h * scale) / 2;
+    for (int y = 0; y < size; ++y)
+        for (int x = 0; x < size; ++x) {
+            float c[4] = {};
+            for (int j = 0; j < 4; ++j)
+                for (int i = 0; i < 4; ++i) {
+                    float s[4];
+                    sample(picture, l + (x + (i + 0.5f) / 4 - ox) / scale - 0.5f, t + (y + (j + 0.5f) / 4 - oy) / scale - 0.5f, s);
+                    for (int m = 0; m < 4; ++m) c[m] += s[m] / 16;
+                }
+            if (c[3] <= 0) continue;
+            const uint32_t u = icon.at(x, y);
+            uint32_t rgb[3];
+            for (int m = 0; m < 3; ++m) {
+                const float under = static_cast<float>((u >> (16 - 8 * m)) & 255);
+                rgb[m] = static_cast<uint32_t>((std::min)(255.0f, c[m] + under * (1 - c[3])) + 0.5f);
+            }
+            icon.at(x, y) = 0xff000000u | rgb[0] << 16 | rgb[1] << 8 | rgb[2];
+        }
+    return icon;
+}
+
 // ---- the atlas ----
 
 // The frame count and the cell size of an icon atlas's bytes (a texture picture whose every frame is one tile); false
@@ -436,7 +471,9 @@ inline std::string atlas_with(const std::string& data, const std::vector<Picture
 // ---- which types get an icon, and from what ----
 
 // The direction (of 256) the made icon shows a type in, as the game's own icons show its units: turned toward the
-// viewer, its front to the lower left - a car and the gun on it the same way.
+// viewer, its front to the lower left, and the gun on a car turned the same way, its barrel looking out of the icon
+// at the viewer - the icon the maintainer chose for the example's car (2026-12-02; a gun turned an eighth further, its
+// barrel up to the left across the car, was not what he asked for).
 constexpr int ICON_DIRECTION = 160;
 constexpr int ICON_GUN_DIRECTION = 160;
 const int ICON_ATLASES[] = {455, 1102, 1152};   // the atlas and its copies at two and three times (patch_data.py)
@@ -561,11 +598,14 @@ inline std::vector<IconPlan> plan_icons(mods_merge::Res& res, size_t game_weapon
     return plans;
 }
 
-// The icon of a planned type, `size` px: the mod's own picture (`load` reads it: a PNG with its alpha) or, without one
-// or when it cannot be read, the one made from the type's picture; `note` says what was used and why.
+// The icon of a planned type, `size` px - the one place every icon of a mod's type is made, for every atlas: the
+// mod's own picture (`load` reads it: a PNG with its alpha) or, without one or when it cannot be read, the one made
+// from the type's picture; `note` says what was used and why. `palette`: for the editor palette's atlas, where a type
+// that is not a car (`car` false) shows its own first picture in colour instead of the made icon, as the game's do.
 inline Picture icon_of(const mods_merge::Res& res, const IconPlan& plan, int size,
                        const std::function<bool(const std::string&, std::string&)>& read,
-                       const std::function<bool(const std::string&, Picture&, std::string&)>& load, std::string& note) {
+                       const std::function<bool(const std::string&, Picture&, std::string&)>& load, std::string& note,
+                       bool palette = false, bool car = true) {
     std::string why;
     if (!plan.own.empty()) {
         Picture own;
@@ -574,6 +614,15 @@ inline Picture icon_of(const mods_merge::Res& res, const IconPlan& plan, int siz
             return own_icon(own, size);
         }
         note = plan.own + " cannot be used (" + why + "), ";
+    }
+    if (palette && !car) {
+        const mods_merge::Object* ob = object_of(res, plan.nvid);
+        std::string data;
+        Picture first;
+        if (ob && read(ob->image, data) && sprite_frame(data, 0, first, why)) {
+            note += "its first picture, in colour";
+            return palette_cell(first, size);
+        }
     }
     std::vector<Layer> layers;
     if (!icon_layers(res, plan.nvid, read, layers, why)) {

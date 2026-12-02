@@ -26,7 +26,7 @@
 #           e.g. c40010 for Options > Run the level - not one that opens a dialog;
 #           Q<file> types the file into the game's open file dialog (File > Load / Save, the
 #           editor's Menu panel) and presses OK, Q alone presses Cancel, Q#<id> the button of that id
-#           of a question box (6 Yes, 7 No, 2 Cancel; the editor asks only with LOCOFIX_TEST_ASK=1)
+#           of a question box (6 Yes, 7 No, 2 Cancel; the editor asks only with -Ask, LOCOFIX_TEST_ASK=1)
 #           (a screenshot of the dialog comes first, <Shot>_<n>_dialog.png); O<text> / O the same with a box of
 #           the editor's own (an Edit 1001 and OK / Cancel: Mission settings' long texts), which a quiet run can drive;
 #           V<x>:<y> puts the top-left of the view at that map point and the test cursor in the
@@ -97,7 +97,7 @@
 # If the full screen box is disabled and the test should run in a window, the game is
 # closed without clicking OK - so the display mode is not switched.
 param([string]$Exe = (Join-Path (Split-Path (Split-Path $PSScriptRoot)) "Locoland\Locoland.exe"), [int]$Wait = 60, [string]$Shot = "", [int]$ClickOk = 0, [switch]$Screen, [int]$SetFull = -1, [string]$Steps = "", [string]$WaitFor = "", [int]$LogWait = 60, [string]$Language = "", [string]$Map = "", [switch]$LastShotOnly, [switch]$Menu, [switch]$Editor, [switch]$Visible,
-      [string]$Resolution = "1024x768", [int]$Cheats = 0, [int]$UnlockMissions = 0, [int]$FrameLimit = 60, [int]$FpsCounter = 0, [string]$Reg = "", [switch]$ResetTestKey, [string]$TestScreen = "", [string]$PickMode = "", [string]$TestDpi = "")
+      [string]$Resolution = "1024x768", [int]$Cheats = 0, [int]$UnlockMissions = 0, [int]$FrameLimit = 60, [int]$FpsCounter = 0, [string]$Reg = "", [switch]$ResetTestKey, [string]$TestScreen = "", [string]$PickMode = "", [string]$TestDpi = "", [switch]$Ask)
 Add-Type @"
 using System; using System.Runtime.InteropServices; using System.Text;
 public class W {
@@ -215,11 +215,12 @@ $logs = Join-Path $dir "logs"   # the game's error logs and LocoFix.log (build.p
 # the bottom), so a game started later from the same PowerShell session is not in test mode - and so not on
 # the test key, where its progress would look gone and what is played would be saved.
 $envBefore = @{}
-foreach ($n in "LOCOFIX_TEST", "LOCOFIX_QUIET", "LOCOFIX_TEST_KEY", "LOCOFIX_TEST_SCREEN", "LOCOFIX_TEST_DPI") {
+foreach ($n in "LOCOFIX_TEST", "LOCOFIX_QUIET", "LOCOFIX_TEST_KEY", "LOCOFIX_TEST_SCREEN", "LOCOFIX_TEST_DPI", "LOCOFIX_TEST_ASK") {
   $envBefore[$n] = [Environment]::GetEnvironmentVariable($n, "Process") }
 try {
 $env:LOCOFIX_TEST = "1"
 if ($quiet) { $env:LOCOFIX_QUIET = "1" } else { Remove-Item Env:LOCOFIX_QUIET -ErrorAction SilentlyContinue }
+if ($Ask) { $env:LOCOFIX_TEST_ASK = "1" } else { Remove-Item Env:LOCOFIX_TEST_ASK -ErrorAction SilentlyContinue }   # -Ask: the editor asks its questions
 # The game's settings for the run, in the test key: in test mode LocoFix opens
 # HKCU\SOFTWARE\Gromada\Locoland-test wherever the game or LocoFix opens HKCU\SOFTWARE\Gromada\Locoland
 # (test_registry.cpp), so the player's own key on this computer is never read or written by a test and

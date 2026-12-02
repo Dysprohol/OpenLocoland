@@ -93,7 +93,7 @@ Paragraphs: The level is held; The menu; Saving; Starting it and going back; Bac
 
 Sections: "Editor mode" (continued).
 
-Paragraphs: Editing objects; Placing over objects, the track as a help; Placing helps: the grid, onto the track, the height, the turn, scattering; A nudge; The picture under the cursor; Several objects at once; The Delete tool's filter; Copy, paste, duplicate; Between two editors; Mirroring; The history's limits; Laying track; The track's joints; The network's answer; Snap; Check the track; What the joints cost a frame; The ground under rising rails; Laying bridges; The bridges' heights; The footbridge's path; ONTO BRIDGES and ramps; ONTO BRIDGES; A bridge under the track; Debug keys.
+Paragraphs: Editing objects; Placing over objects, the track as a help; Placing helps: the grid, onto the track, the height, the turn, scattering; A nudge; The picture under the cursor; Several objects at once; The Delete tool's filter; Copy, paste, duplicate; Between two editors; A train and the rails under it; Mirroring; The history's limits; Laying track; The track's joints; The network's answer; Snap; Check the track; What the joints cost a frame; The ground under rising rails; Laying bridges; The bridges' heights; The footbridge's path; ONTO BRIDGES and ramps; ONTO BRIDGES; A bridge under the track; Debug keys.
 
 ### [editor-mission.md](docs/dev/editor-mission.md) (~58 KB)
 
@@ -105,7 +105,7 @@ Paragraphs: Mission settings and push lines; The window's pages; The player's si
 
 Sections: "Editor mode" (continued).
 
-Paragraphs: Ground, gravel bed, decals; The relief and the heights of objects; A new map; How big a map can be; The map's frame; The armies' colours; On the track; The object's panel, the guns' sockets, the palette; The palette's groups and search; The palette's window; The polar rats; The pipeline's line; Wholes, fly nests and mines; Flags; The rows of the ground's tools; The gravel bed in the Track tool; Wrecks on the track; Trains, the vehicles' palette, patrols; The golden gear and its family; On the train's own track; Rail kinds and ramps; The ground's picture, water, regions; Paint the ground; The player's own textures; Regions, reviewed; Regions' handles, effects' marks; A fog that rises or pulses; Sheets of water and lava; Shadows baked into the ground.
+Paragraphs: Ground, gravel bed, decals; The relief and the heights of objects; A new map; How big a map can be; The map's frame; The armies' colours; On the track; The object's panel, the guns' sockets, the palette; The palette's groups and search; The palette's window; The polar rats; The pipeline's line; Wholes, fly nests and mines; Flags; The rows of the ground's tools; The gravel bed in the Track tool; Wrecks on the track; Trains, the vehicles' palette, patrols; The golden gear and its family; On the train's own track; Rail kinds and ramps; The ground's picture, water, regions; Paint the ground; The player's own textures; Regions, reviewed; Regions' handles, effects' marks; A fog that rises or pulses; Sheets of water and lava; Shadows baked into the ground; Baked shadows of the whole map.
 
 ### [editor-ui.md](docs/dev/editor-ui.md) (~26 KB)
 

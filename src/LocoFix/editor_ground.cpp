@@ -138,6 +138,7 @@ std::vector<uint8_t> g_land_kept;   // a square of the land kept by this stroke
 std::vector<int> g_land_tiles;      // which, in order
 std::vector<uint16_t> g_land_before;   // their colours before the stroke, LAND_TILE x LAND_TILE each (cut at the edges)
 bool g_prepare_failed = false;   // the last ground_prepare ran out of memory
+bool g_stroke_shadows = false;   // the stroke is the baked shadows' own (ground_shadows*): its end makes them again for nothing
 bool g_stroke_lost = false;      // the last ground_stroke_end had no memory for its patch
 // ground_too_big's answer for the level's map (read once)
 std::string g_size_map;
@@ -814,7 +815,10 @@ int redo_shadows(int x0, int y0, int x1, int y1) {
             const size_t i = static_cast<size_t>(y) * g_w + x;
             const uint8_t want = mask[static_cast<size_t>(y - y0) * w + (x - x0)];
             if (want == g_shaded[i]) continue;
-            g_pixels[i] = want ? lit(g_pixels[i], BAKED_SHADE) : unlit(g_pixels[i], BAKED_SHADE);
+            if (want) g_pixels[i] = lit(g_pixels[i], BAKED_SHADE);
+            else   // the picture's own colour when it is the one under the shade (dividing back can be a step off it)
+                g_pixels[i] = i < g_original_pixels.size() && lit(g_original_pixels[i], BAKED_SHADE) == g_pixels[i] ? g_original_pixels[i]
+                                                                                                       : unlit(g_pixels[i], BAKED_SHADE);
             g_shaded[i] = want;
             ++changed;
             cx0 = (std::min)(cx0, x);
@@ -1135,6 +1139,7 @@ bool ground_texture_sample(int texture, std::vector<uint16_t>& patch) {
 void ground_stroke_begin() {
     if (!g_ready) return;
     g_stroke = true;
+    g_stroke_shadows = false;
     g_stroke_pixels = g_pixels;
     g_stroke_heights = g_heights;
     g_stroke_textures = g_textures_of;
@@ -1713,7 +1718,7 @@ std::shared_ptr<PaintPatch> ground_stroke_end() {
     std::shared_ptr<PaintPatch> p;
     // the baked shadows over what the stroke changed, as they fall now (a brush keeps them, the relief moves the ground
     // under them); within the stroke's rectangle, which this does not grow
-    if (g_x1 >= g_x0) redo_shadows(g_x0, g_y0, g_x1, g_y1);
+    if (g_x1 >= g_x0 && !g_stroke_shadows) redo_shadows(g_x0, g_y0, g_x1, g_y1);
     if (g_x1 >= g_x0) {
         // the rectangle before and after: each vector allocated to its size at once (the history counts
         // the sizes - grown by push_back they held up to half as much again)
@@ -1837,7 +1842,45 @@ void ground_apply(const PaintPatch& p, bool after) {
 int ground_shadows(int x0, int y0, int x1, int y1) {
     if (!g_stroke) return 0;
     const int l = static_cast<int>(std::floor(g_left)), t = static_cast<int>(std::floor(g_top));
+    g_stroke_shadows = true;
     return redo_shadows(x0 - l - 1, y0 - t - 1, x1 - l + 1, y1 - t + 1);
+}
+
+int ground_shadows_add(const std::vector<uint8_t*>& objects) {
+    if (!g_stroke || !g_ready || g_shaded.size() != g_pixels.size()) return 0;
+    g_stroke_shadows = true;
+    int changed = 0, cx0 = g_w, cy0 = g_h, cx1 = -1, cy1 = -1;
+    std::vector<uint8_t> mask;
+    for (uint8_t* o : objects) {
+        int x0, y0, x1, y1;
+        if (!shadow_bake::box(o, g_left, g_top, x0, y0, x1, y1)) continue;
+        x0 = (std::max)(0, x0 - 1);
+        y0 = (std::max)(0, y0 - 1);
+        x1 = (std::min)(g_w - 1, x1 + 1);
+        y1 = (std::min)(g_h - 1, y1 + 1);
+        if (x1 < x0 || y1 < y0) continue;
+        const int w = x1 - x0 + 1;
+        mask.assign(static_cast<size_t>(w) * (y1 - y0 + 1), 0);
+        shadow_bake::add(o, g_heights.data(), g_w, g_h, g_left, g_top, x0, y0, x1, y1, mask.data());
+        for (int y = y0; y <= y1; ++y)
+            for (int x = x0; x <= x1; ++x) {
+                const size_t i = static_cast<size_t>(y) * g_w + x;
+                if (!mask[static_cast<size_t>(y - y0) * w + (x - x0)] || g_shaded[i]) continue;
+                g_pixels[i] = lit(g_pixels[i], BAKED_SHADE);
+                g_shaded[i] = 1;
+                ++changed;
+                cx0 = (std::min)(cx0, x);
+                cy0 = (std::min)(cy0, y);
+                cx1 = (std::max)(cx1, x);
+                cy1 = (std::max)(cy1, y);
+            }
+    }
+    if (changed) {
+        touch(cx0, cy0);
+        touch(cx1, cy1);
+        upload(cx0, cy0, cx1 + 1, cy1 + 1);
+    }
+    return changed;
 }
 
 void ground_shadows_known() {

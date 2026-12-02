@@ -356,7 +356,7 @@ packs (the English page in the four, whole). The 20 missions were left to the co
 
 **A car to bring** (2026-12-02, the maintainer's wish of that day - a map where the red side quietly carries the
 golden gear across the map, or guards it to its goal; `editor_mission.cpp` `delivery_tact`, `editor_mission_panel.cpp`
-the page TRANSPORT, help page 45; changes.md 112). Mission settings' page TRANSPORT: A CAR TO BRING YES / NO; THE CAR
+the page TRANSPORT, help page 45; changes.md 114). Mission settings' page TRANSPORT: A CAR TO BRING YES / NO; THE CAR
 `< VID n >` with its name under it - any kind of car: the mods' cars first (the example mod `gear-car`'s gear platform,
 mods.md "The second example: the gear platform"), then the player's cars of the Vehicles palette (`hold_units`) and
 the map's own if another; YES with no kind chosen takes the first; THE PLACE, a

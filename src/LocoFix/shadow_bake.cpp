@@ -8,7 +8,8 @@
 // where they are not behind what the z-buffer holds, its faces away lighten the same way: ground inside the volume
 // keeps one darkening. Here the same strip is laid over the ground's picture in software against the picture's own
 // depth (the z-buffer's ground is that depth): a pixel is under the shadow where more faces toward the viewer than
-// away from it pass there. The trees' sway (VID flag 0x10000) is left out: the shadow as the tree stands still.
+// away from it pass there. The plants have one still frame (no plant or stone of objects.res sways or bobs; VID
+// flag 0x10000, bobbing, is on none of them): the baked shadow is the live one.
 //
 // The mark is a command of the object's own stack, as mirrored.cpp's: {ACT_SHADOW_BAKED 172, 0, 0, MAGIC}, saved
 // with the map; in play it goes out of the stack into a list here before the engine can see it. A marked object's
