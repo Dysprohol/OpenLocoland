@@ -11623,11 +11623,14 @@ void paste_at(const Copy& copy, float x, float y, const UiText& what) {
             rails += made_of[ci] && clip_rail(clip[ci]);
             cars += made_of[ci] && clip_car(clip[ci]);
         }
-        std::string notes;
-        if (laid.refused) notes += ui_printf(ui_format("MsgRailsRefused", " - %u rails not laid: a point there already has 6 rails"), laid.refused);
-        if (cars_out) notes += ui_printf(ui_format("MsgCarsNotPut", " - %u train cars left out: no rails under them"), cars_out);
+        auto notes = [&] {   // (asked once in the pack's language and once in English, for the log)
+            std::string text;
+            if (laid.refused) text += ui_printf(ui_format("MsgRailsRefused", " - %u rails not laid: a point there already has 6 rails"), laid.refused);
+            if (cars_out) text += ui_printf(ui_format("MsgCarsNotPut", " - %u train cars left out: no rails under them"), cars_out);
+            return text;
+        };
         MESSAGE("MsgPastedTrack", "pasted %u objects at %.0f,%.0f: %u rails, %u train cars, %u push lines among them%s",
-                static_cast<unsigned>(roots.size()), at<float>(first, O_X), at<float>(first, O_Y), rails, cars, lines_made, notes.c_str());
+                static_cast<unsigned>(roots.size()), at<float>(first, O_X), at<float>(first, O_Y), rails, cars, lines_made, notes().c_str());
         return;
     }
     MESSAGE("MsgPasted", "pasted VID %d at %.0f,%.0f%s", nvid_of(made[0]), at<float>(made[0], O_X), at<float>(made[0], O_Y),
@@ -12295,16 +12298,19 @@ void mirror_selection(mirror::Axis a) {
                static_cast<unsigned>(piece.lines.size()), lines_gone, followed, static_cast<unsigned>(laid.grid.size()));
     if (now.empty()) select(nullptr);
     else select_several(now, first ? first : now[0]);
-    std::string notes = one_look_note(one);
-    if (laid.refused) notes += ui_printf(ui_format("MsgRailsRefused", " - %u rails not laid: a point there already has 6 rails"), laid.refused);
-    if (!doomed.empty() || cars_lost)
-        notes += ui_printf(ui_format("MsgMirrorCarsGone", " - %u train cars taken away: their train stood only partly on the mirrored rails"),
-                           static_cast<unsigned>(doomed.size()) + cars_lost);
-    if (cars_stay) notes += ui_printf(ui_format("MsgMirrorCarsStay", " - %u train cars stay: a train is mirrored with the rails under it"), cars_stay);
-    if (lines_gone || script_lines)
-        notes += ui_printf(ui_format("MsgMirrorLinesGone", " - %u push lines lost their way and went, %u of the script have none now"), lines_gone,
-                           script_lines);
-    MESSAGE("MsgMirrored", "mirrored %s: %s%s", mirror_word(a).get(), copy_summary(piece).c_str(), notes.c_str());
+    auto notes = [&] {   // (asked once in the pack's language and once in English, for the log)
+        std::string text = one_look_note(one);
+        if (laid.refused) text += ui_printf(ui_format("MsgRailsRefused", " - %u rails not laid: a point there already has 6 rails"), laid.refused);
+        if (!doomed.empty() || cars_lost)
+            text += ui_printf(ui_format("MsgMirrorCarsGone", " - %u train cars taken away: their train stood only partly on the mirrored rails"),
+                              static_cast<unsigned>(doomed.size()) + cars_lost);
+        if (cars_stay) text += ui_printf(ui_format("MsgMirrorCarsStay", " - %u train cars stay: a train is mirrored with the rails under it"), cars_stay);
+        if (lines_gone || script_lines)
+            text += ui_printf(ui_format("MsgMirrorLinesGone", " - %u push lines lost their way and went, %u of the script have none now"), lines_gone,
+                              script_lines);
+        return text;
+    };
+    MESSAGE("MsgMirrored", "mirrored %s: %s%s", mirror_word(a).get(), copy_summary(piece).c_str(), notes().c_str());
 }
 
 // ---- the Delete tool's sweep ----
