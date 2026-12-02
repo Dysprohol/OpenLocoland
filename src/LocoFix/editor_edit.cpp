@@ -122,6 +122,7 @@ void interface_cursor_scale(int s);   // interface_texts.cpp
 // editor_panel.cpp: the Help and Menu buttons of the bar and their panels
 void panel_draw(POINT mouse);
 void panel_draw_saved();
+void panel_notice(const std::string& title, const std::string& line, DWORD time);   // editor_panel.cpp: the save's box
 const char* panel_tip(POINT mouse);
 bool panel_on_help(POINT mouse);   // the bar's Help and Menu buttons under the mouse
 bool panel_on_menu(POINT mouse);
@@ -2260,7 +2261,7 @@ struct Drag {
 // one object another way (a click without Ctrl, a placing, a paste of one, an object's panel) leaves it behind.
 std::vector<uint8_t*> g_several;
 std::vector<uint8_t*> g_several_with;   // g_selection when g_several was made
-// The Select tool's BOX TAKES: OBJECTS / TRACK TOO (its row; kept while the game runs): a box takes the rails
+// The Select tool's BOX TAKES: OBJECTS / WITH RAILS (its row; kept while the game runs): a box takes the rails
 // whose middle is in it as well - for a copy or a mirror of a piece of the map with its track. Off, a box over
 // objects and a line leaves its rails (no drag moves them); a box over rails alone takes them anyway, and a train
 // takes the rails under it by itself (rails_under) - the option is never needed for an action, it only widens one.
@@ -3794,7 +3795,7 @@ void toggle_selected(uint8_t* o) {
 // A box drawn with the left button in the Select tool from a point with nothing under it: let go, what stands in
 // it is selected - an object whose place (its foot on the screen: x, y - z) is in the box, a gun or a piece by its
 // host, a region whose whole rectangle is in it, a hand-laid light by its middle -, with Ctrl held added to what
-// was selected. The rails only with BOX TAKES: TRACK TOO, or when the box holds nothing else (it was drawn for
+// was selected. The rails only with BOX TAKES: WITH RAILS, or when the box holds nothing else (it was drawn for
 // them); otherwise a box over objects and a line leaves the line's rails, which no drag moves. A box of a few pixels
 // is a click on the ground: nothing selected.
 struct SelectBox {
@@ -14136,7 +14137,9 @@ std::string joints_status() {
 // turns "onto the track" on and off in every tool but Track and Push line), also while a panel is open,
 // and Esc ends it (before it would end the tool). A view: no step of the history. The list is taken again
 // at every J, so a place mended meanwhile is gone and J goes on from where it was. A map with nothing to
-// report says so and starts nothing.
+// report says so in the status line and in the box the save shows ("THE TRACK IS FINE", how many rails were
+// checked; the maintainer's wish of 2026-12-02), and starts nothing. With places to look at the box is not
+// shown: the view is centred on the first and its ring would be under it - the status line counts them.
 constexpr uintptr_t SET_POSITION = 0x41c680;   // World SetPosition: the centre of the view, clamped
 using SetPosition_t = void(__fastcall*)(void* world, void* edx, float x, float y, int mode);
 
@@ -14195,6 +14198,10 @@ void check_track_start() {
         g_check_on = false;
         g_check_status.clear();
         MESSAGE("MsgCheckNothing", "check the track: nothing to report - every rail end joins the track or ends it, no rail is laid twice");
+        panel_notice(ui_text("CheckFineTitle", "THE TRACK IS FINE"),
+                     ui_printf(ui_format("CheckFineLine", "%d rails checked: every joint holds, no rail is laid twice"),
+                               static_cast<int>(map_rails().size())),
+                     2500);
         return;
     }
     g_check_on = true;
@@ -16329,13 +16336,15 @@ std::vector<OptionGroup> select_groups() {
     auto takes = [](bool track) {
         return [track] {
             g_box_track = track;
-            if (track) MESSAGE("MsgBoxTakesTrack", "a box takes the rails in it too (their middle in the box) - for a copy or a mirror with the track");
-            else MESSAGE("MsgBoxTakesObjects", "a box takes the objects in it, not the rails");
+            if (track) MESSAGE("MsgBoxTakesTrack", "a box takes the rails in it along with the objects - to copy, mirror or move a piece of the map with its track");
+            else MESSAGE("MsgBoxTakesObjects", "a box takes the objects in it and leaves the rails (a box of rails alone takes them, a train brings its own)");
         };
     };
     OptionGroup box{option_label({"OptBoxTakes", "BOX TAKES:"}), option_button({"OptBoxObjects", "OBJECTS"}, !g_box_track, takes(false)),
-                    option_button({"OptBoxTrack", "TRACK TOO"}, g_box_track, takes(true))};
-    box[2].tip = ui_text("TipBoxTrack", "a box takes the rails in it as well - to copy or mirror a piece of the map with its track");
+                    option_button({"OptBoxTrack", "WITH RAILS"}, g_box_track, takes(true))};
+    box[1].tip = ui_text("TipBoxObjects", "objects only: a box over objects and track leaves the rails (rails alone it takes; a train brings its own)");
+    box[2].tip = ui_text("TipBoxTrack", "with rails: a box takes the rails in it along with the objects - to copy, mirror or move a piece of the map "
+                                        "with its track");
     OptionGroup mirrored{option_label({"OptMirror", "MIRROR:"}),
                          option_button({"OptMirrorLeftRight", "LEFT-RIGHT"}, false, [] { mirror_selection(mirror::Axis::LeftRight); }),
                          option_button({"OptMirrorTopBottom", "TOP-BOTTOM"}, false, [] { mirror_selection(mirror::Axis::TopBottom); })};

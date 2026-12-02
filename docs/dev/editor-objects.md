@@ -216,7 +216,7 @@ tool Ctrl+click puts an object into the selection or takes it out, and a drag fr
 draws a box: let go, what stands in it is selected - an object whose foot (x, y - z) is in it, a gun or a piece by its
 host, a region whose whole rectangle is in it, a hand-laid light by its middle; with Ctrl held the box adds to the
 selection. A box of a few pixels is a click on the ground (nothing selected). A box over objects and a line leaves the
-line's rails unless the row's BOX TAKES is TRACK TOO ("Mirroring" below); a box with nothing in it but rails takes them,
+line's rails unless the row's BOX TAKES is WITH RAILS ("Mirroring" below); a box with nothing in it but rails takes them,
 whatever the row says (it was drawn for them: "only rails: taken" in the log). Each object selected has its circle and corner marks
 round what its picture shows (its frame's pixels, not the image, which is often far wider), the one clicked last white and the others yellow; the status line says how many. A drag of any
 of them, or Shift+arrows (Ctrl+Shift 8), moves them all by the same step, keeping their places to each other, as one
@@ -352,8 +352,10 @@ is already selected"). **Ctrl+M** mirrors the selection left-right where it stan
 tool's row MIRROR: LEFT-RIGHT / TOP-BOTTOM and the Menu's MIRROR THE SELECTED (left-right; the Menu has two columns of
 eight now) do the same. With nothing selected the copy is mirrored instead - this game's last copy or the clipboard's,
 put on the clipboard again -, so the next Ctrl+V pastes it mirrored around the cursor. One step of the history each.
-- **Rails in a selection.** The Select tool's row BOX TAKES: OBJECTS / TRACK TOO (`g_box_track`, off at first, kept while
-  the game runs): with TRACK TOO a box takes the rails whose middle is in it as well (Ctrl+click took a rail before too).
+- **Rails in a selection.** The Select tool's row BOX TAKES: OBJECTS / WITH RAILS (`g_box_track`, off at first, kept while
+  the game runs; WITH RAILS was TRACK TOO until the maintainer's test of 2026-12-02, who could not find the switch nor
+  tell what it did: each button has its hint now, OBJECTS saying that rails alone and a train's rails are taken
+  anyway): with WITH RAILS a box takes the rails whose middle is in it as well (Ctrl+click took a rail before too).
   A selected rail shows three small marks, its ends and its middle. Rails still do not move with a drag. A box with
   only rails in it takes them with the row at OBJECTS too, and a train takes its rails by itself: the row widens a
   selection, it is never needed for an action.
@@ -730,7 +732,11 @@ no game key either (the debug keys are O, H, G, I, P, ~, R, E). Esc ends the che
 before (a panel, a line or a push line under way) and before it would leave the tool; a level change ends
 it too. The list is taken again at every J, so a place mended meanwhile is gone and J goes on from where it
 stood. A map with nothing to report says "check the track: nothing to report - every rail end joins the
-track or ends it, no rail is laid twice" and starts nothing. A view: no step of the history. Checked in
+track or ends it, no rail is laid twice" and starts nothing; since the maintainer's wish of 2026-12-02 ("should
+it not say the track is fine, in a box like the save's?") the save's box (`panel_notice`, the SAVED notice made
+general) says it too for 2.5 s: "THE TRACK IS FINE" and under it "181 rails checked: every joint holds, no rail is
+laid twice". With places to look at there is no box: the view is centred on the first and its ring would be under
+the box - the status line counts them ("check the track: 2 places to look at"). A view: no step of the history. Checked in
 the game: The Factory - 2 places, the rails laid twice at 852,1025 and 1065,1025, `check-track`'s two in
 its order (its dead end 1739.5,725 is linked in the game, above), J round and back, J with Help open,
 Esc; l01 - "nothing to report"; `tjtest` - 43 places in `check-track`'s order (1775,125 twice, 35.5,100 at

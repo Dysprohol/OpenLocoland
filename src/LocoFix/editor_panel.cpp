@@ -1887,6 +1887,8 @@ bool panel_message(HWND window, UINT m, WPARAM w, POINT mouse) {
 // save (Run the level loads the level first), in front of everything and taking no input. The
 // menus' click (SFX 24, PlaySFX(24) of menu.lgc) sounds with it. Play the map starts the game again
 // right after its save, so only the click is heard there.
+// The same box says other short news of the editor (`panel_notice`): CHECK THE TRACK with nothing to report
+// ("THE TRACK IS FINE" and what was checked), for a little longer.
 
 namespace {
 constexpr uintptr_t G_SOUND = 0x5d3a54, PLAY_SFX = 0x4447e0;   // g_sound; PlaySFX(g_sound, nsfx, 0, 0)
@@ -1896,6 +1898,8 @@ constexpr DWORD SAVED_TIME = 1500, SAVED_FADE = 400;
 constexpr float SAVED_PAD_X = 28, SAVED_PAD_Y = 14, SAVED_GAP = 8;
 bool g_saved_new = false;   // to be shown from the next frame drawn
 DWORD g_saved_at = 0;       // the frame it was first drawn, 0 when not shown
+DWORD g_saved_time = SAVED_TIME;
+std::string g_saved_title;  // empty: SAVED
 std::string g_saved_file;
 }  // namespace
 
@@ -1903,7 +1907,18 @@ std::string g_saved_file;
 // which saves nothing for the user).
 void panel_saved(const std::string& file) {
     g_saved_new = true;
+    g_saved_title.clear();
+    g_saved_time = SAVED_TIME;
     g_saved_file = file;
+    if (void* sound = *reinterpret_cast<void**>(G_SOUND)) reinterpret_cast<PlaySfx_t>(PLAY_SFX)(sound, nullptr, SFX_CLICK, 0, 0);
+}
+
+// Another short news in the save's box: `title` in the menu titles' font, `line` under it, for `time` ms.
+void panel_notice(const std::string& title, const std::string& line, DWORD time) {
+    g_saved_new = true;
+    g_saved_title = title;
+    g_saved_time = time;
+    g_saved_file = line;
     if (void* sound = *reinterpret_cast<void**>(G_SOUND)) reinterpret_cast<PlaySfx_t>(PLAY_SFX)(sound, nullptr, SFX_CLICK, 0, 0);
 }
 
@@ -1915,11 +1930,11 @@ void panel_draw_saved() {
     }
     if (!g_saved_at) return;
     const DWORD age = GetTickCount() - g_saved_at;
-    if (age >= SAVED_TIME) {
+    if (age >= g_saved_time) {
         g_saved_at = 0;
         return;
     }
-    const char* saved = ui_text("SavedNotice", "SAVED");
+    const char* saved = g_saved_title.empty() ? ui_text("SavedNotice", "SAVED") : g_saved_title.c_str();
     float tw, th, w, h;
     edit_font_size(FONT_TITLE, tw, th);
     edit_font_size(FONT_TEXT, w, h);
@@ -1927,7 +1942,7 @@ void panel_draw_saved() {
     const float height = th + (g_saved_file.empty() ? 0 : SAVED_GAP + h) + 2 * SAVED_PAD_Y;
     const Place d = device();
     const float l = d.x - width / 2, t = d.y - height / 2, r = d.x + width / 2, b = d.y + height / 2;
-    const float fade = age + SAVED_FADE > SAVED_TIME ? static_cast<float>(SAVED_TIME - age) / SAVED_FADE : 1.0f;
+    const float fade = age + SAVED_FADE > g_saved_time ? static_cast<float>(g_saved_time - age) / SAVED_FADE : 1.0f;
     const uint32_t box = static_cast<uint32_t>(0xd0 * fade) << 24, edge = static_cast<uint32_t>(0xf0 * fade) << 24 | 0xf0e080;
     if (editor_level_held()) {
         edit_fill(l, t, r, b, box);

@@ -589,7 +589,8 @@ dokładnie tak, jak klikniesz - dla torów, które mają zostać osobno.
 
 Menu → **SPRAWDZ TORY** prowadzi po kolei przez miejsca do sprawdzenia: kamera staje na każdym, wokół
 jest żółty pierścień, a wiersz mówi, co jest nie tak. `J` - następne, `Shift+J` - poprzednie, `Esc` -
-koniec. Podsumowanie jest na stronie 33 pomocy.
+koniec. Gdy nie ma czego sprawdzać, okienko na środku ekranu mówi, że tory są w porządku. Podsumowanie
+jest na stronie 33 pomocy.
 
 Główną linię połóż jak w misjach: **zza zachodniej krawędzi** (przewiń widok nad siatkę) przez mapę,
 żeby pociągi przyjeżdżały i odjeżdżały poza zasięgiem wzroku. Potem zrób bocznicę na fabrykę:
@@ -992,15 +993,17 @@ wyłączone.
   (`N`) zostaje tam, gdzie ją kładziesz, na ziemi obok toru, jak niektóre skrzynki w misjach.
 
 **Kopiuj i wstaw.** `Ctrl+C` kopiuje to, co zaznaczone (fortyfikację razem z działami), `Ctrl+V`
-wstawia kopię pod wskaźnikiem, a `Ctrl+D` obok oryginału. Każde z nich to jedno cofnięcie. Szyny też
-się kopiują, razem z podsypką, stojącymi na nich pociągami i liniami jednokierunkowymi między nimi:
-ustaw w wierszu narzędzia Zaznacz **RAMKA BIERZE: TAKZE TORY**, a ramka weźmie także szyny. Wagon
-kopiuje się tylko razem z szynami, na których stoi. Skopiowana fabryka albo semafor bez swojego toru
+wstawia kopię pod wskaźnikiem, a `Ctrl+D` obok oryginału. Każde z nich to jedno cofnięcie. Pociąg sam
+zabiera szyny, na których stoi: wklejony na tor staje na tym torze (tyle wagonów, ile się zmieści),
+wklejony na pusty teren przynosi swoje szyny. Zaznaczone szyny też się kopiują, razem z podsypką,
+stojącymi na nich pociągami i liniami jednokierunkowymi między nimi. Ramka nad samymi szynami bierze
+szyny; żeby ramka brała szyny razem z obiektami, ustaw w wierszu narzędzia Zaznacz **RAMKA BIERZE: Z
+SZYNAMI**. Skopiowana fabryka albo semafor bez swojego toru
 nie ma własnej linii, dopóki nie przeciągniesz jej na tor.
 
 **Odbicie lustrzane.** `Ctrl+M` odbija to, co zaznaczone, w miejscu, lewą stronę z prawą, a
 `Ctrl+Shift+M` górę z dołem. To samo robią wiersz **LUSTRO** narzędzia Zaznacz i **ODBIJ ZAZNACZONE**
-w Menu. Zaznaczony tor układa się na nowo w lustrze i dalej się łączy - szyny, zwrotnice, podsypka,
+w Menu. Zaznaczony pociąg zabiera szyny, na których stoi. Zaznaczony tor układa się na nowo w lustrze i dalej się łączy - szyny, zwrotnice, podsypka,
 most pod nimi, linie jednokierunkowe między jego punktami - a pociągi jadą razem z nim. Obiekty
 obracają się w drugą stronę, a to, co ma tylko jeden obrazek, jest rysowane odwrócone - w edytorze i w
 grze. Przy odbiciu góra-dół taki obiekt zostaje ze swoim obrazkiem: lustro pokazałoby jego tył, a tego
