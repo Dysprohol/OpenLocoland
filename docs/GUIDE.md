@@ -194,6 +194,10 @@ The missions play as they always did. Here is what changed:
   edge, so a strip shows there and the minimap covers nothing of the map (at the interface's own size
   there is no strip). A click on the minimap still takes you where you clicked. The bright frame that
   shows what you are looking at stays inside it and never gets too small to find, even on a huge map.
+- **Shadows over each other.** **OVERLAPPING SHADOWS**, on the same page. In the original, where two
+  shadows meet the ground gets darker than under one: a row of trees or a clump of bushes leaves a stack
+  of dark patches on the ground. **ONE SHADE** makes them one even shadow, as dark as under a single
+  object. It is **AS THE ORIGINAL** at first. The change shows at once, in the Esc menu of a mission too.
 - **A second row in the factory panel.** A factory can build up to 14 kinds of cars (keys F1 - F12,
   `[` and `]`), but its panel only showed ten. The 11th and the rest now show in a second row above
   the first, and you can click them.
