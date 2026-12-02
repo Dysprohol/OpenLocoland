@@ -210,7 +210,8 @@ Points g_points;
 IDirectDrawSurface7* g_overlay = nullptr;   // system memory, the rectangle's size: the points
 IDirectDrawSurface7* g_cut = nullptr;       // a 16-bit texture: the picture's colour cut as a lock's copy cuts it
 IDirectDrawClipper* g_blocks = nullptr;     // the 2 x 2 blocks of a batch
-int g_overlay_w = 0, g_overlay_h = 0, g_cut_w = 0, g_cut_h = 0;
+IDirectDrawSurface7* g_mask = nullptr;      // system memory, the blocks' area twice: fix 107's mask
+int g_overlay_w = 0, g_overlay_h = 0, g_cut_w = 0, g_cut_h = 0, g_mask_w = 0, g_mask_h = 0;
 bool g_failure_logged = false;
 
 // The engine's 16-bit colour of a point (Graphics_PutPoint: the shifts and masks of the 16-bit format).
@@ -354,7 +355,40 @@ bool put_by_gpu(uint8_t* g, IDirectDrawSurface7* back) {
     DDCOLORKEY ck = {key, key};
     RECT area = {bl, bt, bl + bw, bt + bh}, cut = {0, 0, bw, bh};
     RECT to = {g_points.left, g_points.top, g_points.left + w, g_points.top + h}, from = {0, 0, w, h};
-    if (FAILED(g_overlay->SetColorKey(DDCKEY_SRCBLT, &ck)) || FAILED(g_blocks->SetClipList(rgn, 0))) return false;
+    if (FAILED(g_overlay->SetColorKey(DDCKEY_SRCBLT, &ck))) return false;
+    if (!perf::off(107)) {   // the blocks without a clip list, as soft_overlay.cpp's fix 106 (see there)
+        constexpr uint16_t THROUGH = 0x0001;
+        constexpr uint16_t KEYS[2] = {0xF81F, 0x07E0};
+        if (!ensure_surface(g_mask, g_mask_w, g_mask_h, back, bw, 2 * bh, DDSCAPS_OFFSCREENPLAIN | DDSCAPS_SYSTEMMEMORY) ||
+            FAILED(g_mask->Lock(nullptr, &d, DDLOCK_WAIT | DDLOCK_WRITEONLY, nullptr)))
+            return false;
+        for (int j = 0; j < bh; ++j) {
+            auto* r0 = reinterpret_cast<uint16_t*>(static_cast<uint8_t*>(d.lpSurface) + j * d.lPitch);
+            auto* r1 = reinterpret_cast<uint16_t*>(static_cast<uint8_t*>(d.lpSurface) + (bh + j) * d.lPitch);
+            const uint8_t* m = &mask[static_cast<size_t>(j) * bw];
+            for (int i = 0; i < bw; ++i) {
+                r0[i] = m[i] ? THROUGH : KEYS[0];
+                r1[i] = m[i] ? THROUGH : KEYS[1];
+            }
+        }
+        g_mask->Unlock(nullptr);
+        DDCOLORKEY through = {THROUGH, THROUGH};
+        if (FAILED(g_mask->SetColorKey(DDCKEY_SRCBLT, &through))) return false;
+        device_scene(g, 6);
+        bool ok = true;
+        for (int round = 0; round < 2 && ok; ++round) {
+            RECT part = {0, round * bh, bw, round * bh + bh};
+            DDCOLORKEY k = {KEYS[round], KEYS[round]};
+            ok = SUCCEEDED(g_cut->Blt(&cut, back, &area, DDBLT_WAIT, nullptr)) &&
+                 SUCCEEDED(g_cut->Blt(&cut, g_mask, &part, DDBLT_KEYSRC | DDBLT_WAIT, nullptr)) &&
+                 SUCCEEDED(g_cut->SetColorKey(DDCKEY_SRCBLT, &k)) &&
+                 SUCCEEDED(back->Blt(&area, g_cut, &cut, DDBLT_KEYSRC | DDBLT_WAIT, nullptr));
+        }
+        if (ok) ok = SUCCEEDED(back->Blt(&to, g_overlay, &from, DDBLT_KEYSRC | DDBLT_WAIT, nullptr));
+        device_scene(g, 5);
+        return ok;
+    }
+    if (FAILED(g_blocks->SetClipList(rgn, 0))) return false;
     device_scene(g, 6);
     bool ok = SUCCEEDED(g_cut->Blt(&cut, back, &area, DDBLT_WAIT, nullptr));
     if (ok && SUCCEEDED(back->SetClipper(g_blocks))) {
