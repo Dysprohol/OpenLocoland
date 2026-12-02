@@ -411,7 +411,11 @@ copies the whole surface each time, so window-sized surfaces made a 1024x768 pic
 map is 1024x768 too, so the menu follows the same rule. Menus drawn for 1024x768 inside a bigger logical screen (the Esc menu in a big
 mission, background VID 466) get their centre stretched. The mouse is mapped back in
 `WM_NCHITTEST`, and the snapshot of the fade-in effect (`Effect` 5) gets the unstretched
-picture.
+picture. Beside the main menu's picture (VID 465, also the end screens' and the intro board's)
+the bars are not black: LocoFix draws the wall of the menu's machine there (`draw_menu_wall`,
+`menu_version.cpp`), `vid\465wide.bmp` - two wings of 448 x 768, made by
+`patch_data.make_menu_background` from the wall at the picture's right edge, mirrored, its two pipes
+going on and darkening outwards - stretched as the picture is; a bar wider than a wing ends black.
 
 The result: at 1920x1080 mission 1 and the menus are 1024x768 stretched to 1440x1080, the
 other missions use the whole 1920x1080 with the interface at the window edges (the map

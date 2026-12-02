@@ -160,7 +160,10 @@ commands' arguments - on the computer that saved the map they stay right, since 
 **Switching mods off.** The launcher's row under Cheat keys and All missions: the box **Mods** (ticked by
 default) and beside it the names of the mods in use. Unticked, the game starts as if there were no mods -
 the game's own objects.res, the names and the palette as they were, and a map's mods' objects left out as
-above. Deleting a mod's folder does the same for that one mod.
+above. Deleting a mod's folder does the same for that one mod. The main menu's MODS page (the cog in
+OpenLocoland's column) lists the mods found, each in use, off or not loaded, through LocoFix's script
+functions `ModCount()`, `ModName(n)` and `ModState(n)` (externs 221-223, `mods.cpp`; formats.md "The
+OPENLOCOLAND page"); it only shows them.
 
 **Checking a mod without the game.** `res_tool.py mods` applies a mods folder exactly as the game does and
 prints the same report with the numbers (the merged file is for a look with `unpack`; the game makes its

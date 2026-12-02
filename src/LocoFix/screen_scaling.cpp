@@ -32,6 +32,8 @@
 void draw_fps_counter(IDirectDrawSurface7* back_buffer, const RECT& picture, double scale);
 // menu_version.cpp: the version in the main menu, on the final picture
 void draw_menu_version(IDirectDrawSurface7* target, const RECT& window, const RECT& picture);
+// menu_version.cpp: the wall beyond the sides of the menu's picture, in the bars
+void draw_menu_wall(IDirectDrawSurface7* target, const RECT& window, const RECT& picture);
 // zoom.cpp: a level is about to load (the zoom goes back to 1)
 void zoom_level_loading();
 // zoom_view.cpp: a zoom's frame - the stretch of the world and the interface drawn after it at the window's size
@@ -428,6 +430,7 @@ int __cdecl scale_frame(uint8_t* g, int present) {
         return 0;
     }
     clear_bars(picture, window, s.target);
+    draw_menu_wall(picture, window, s.target);
     picture->Blt(&s.target, g_copy, nullptr, DDBLT_WAIT, nullptr);
     draw_menu_version(picture, window, s.target);
     g_last_frame_scaled = true;

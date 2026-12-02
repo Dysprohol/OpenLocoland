@@ -205,13 +205,21 @@ Misje grają się tak jak zawsze. Oto, co się zmieniło:
 
 ## 4. Własne mapy i POLIGON
 
-Mapa strategiczna ma **drugą stronę**. Przycisk `►►►` w jej prawym dolnym rogu prowadzi do **WLASNE
-MAPY**, a `◄◄◄` wraca do kampanii.
+Na lewo od przycisków menu stoi krótka kolumna z czterema kolejnymi, przyciskami OpenLocoland, od góry:
+
+- **OL** otwiera stronę **OPENLOCOLAND**: **WLASNE MAPY** i **WLASNE KAMPANIE**, na kampanie zrobione
+  przez graczy (na razie żadnej nie ma i strona to mówi).
+- Młotek i klucz (**Edytor map**) uruchamia edytor (zob. [edytor map](#5-edytor-map)).
+- Dwie strzałki (**Gra wieloosobowa**) to praca w toku, więc na razie przycisk jest wyłączony.
+- Zębatka (**Mody**) otwiera stronę **MODY**: mody, które gra znalazła w swoim folderze `mods` przy
+  starcie, zapaloną lampkę przy każdym w użyciu, a przy pozostałych, czy są wyłączone (pole **Mody** w
+  okienku startowym), czy nie dało się ich wczytać (`logs\mods.txt` mówi dlaczego).
 
 ![Strona własnych map](img/custom-maps-pl.jpg)
 
-- **EDYTOR MAP** w pierwszym wierszu uruchamia edytor (zob. [edytor map](#5-edytor-map)).
-- Pod nim są własne mapy: te dołączone do gry i te, które zrobisz albo dostaniesz od znajomych. Gra
+Na stronie **WLASNE MAPY**:
+
+- Są tu własne mapy: te dołączone do gry i te, które zrobisz albo dostaniesz od znajomych. Gra
   sama znajduje każdy folder mapy w `maps\` swojego folderu. Skopiowany albo usunięty folder pojawia
   się lub znika nawet przy otwartej stronie. Długą listę przewiniesz strzałkami obok niej, kółkiem
   myszy albo klawiszami w górę i w dół.
@@ -238,7 +246,9 @@ to gra zagra. Otworzysz w nim każdą mapę: nową, POLIGON albo misję kampanii
 własną nazwą, zanim zaczniesz ją zmieniać. POLIGON i szablon każda aktualizacja zapisuje od nowa, więc
 edytor zawsze zapisuje je pod nową nazwą (proponuje np. `poligon1`).
 
-**Uruchamianie.** Kliknij **EDYTOR MAP** na stronie własnych map. Gra uruchomi się od nowa w edytorze,
+**Uruchamianie.** Kliknij młotek i klucz w krótkiej kolumnie na lewo od przycisków menu
+(**Edytor map**). Gra uruchomi się
+od nowa w edytorze,
 na nowej pustej mapie: 2048 x 1536, trawa, jeszcze bez nazwy (NOWA MAPA). Skrót **Locoland - edytor
 map** na pulpicie od razu otwiera taką mapę.
 
