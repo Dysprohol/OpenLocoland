@@ -116,7 +116,7 @@ LocoFix opens `cheats_on.lgc` (`#define KEYS_ENABLE 1`) in its place when the op
 choice counts from that start on. The keys are read from `WM_CHAR` (`Mouse.key`, script `GetKey()`),
 so W, B, A, K, M are the capital letters (Shift). In the build mode (Shift+B, then a letter: a vehicle at the pointer) the vehicles of the mods
 in use have a box of their own beside the list, a line to click for each, the digits 1-9 for a page's first nine
-(`game/maps/script/dokeys.lgc.patch`, LocoFix's externs 220-223; mods.md "The cheat keys").
+(`game/maps/script/dokeys.lgc.patch`, LocoFix's externs 220-223 and 227; mods.md "The cheat keys").
 
 **Languages.** The language versions differ only in data files: `strings.ini`, `fonts\*.bmp`,
 `vid\logo.bmp`, `maps\*.txt` and `maps\lNN\*.txt` (briefings, objectives, win/lose

@@ -162,7 +162,10 @@ Cyrillic in Russian). The script (`game/maps/script/dokeys.lgc.patch`) asks Loco
 numbers differ between computers - `ModVehicle(n)` (220) the n-th, `ModVehicles()` (221) how many - and for the
 pointer on the screen, `MouseScreenX()` and `MouseScreenY()` (222, 223: the engine's `Mouse` + 0x10 and + 0x14,
 floats, in the pixels of the scripts' texts), and finds the line under it: the box's top is the game list's, its
-lines 12 px (font 12), the vehicles from its fourth line.
+lines 12 px (font 12), the vehicles from its fourth line. The box is as wide as its longest line needs - of all its
+pages, so it keeps one width while they turn - but at least 27 letters (the game's list) and at most 48 (288 px,
+which still fit right of the middle on an 800 pixels wide screen); a longer name loses its end. The script asks
+its width in pixels, `ModBoxWidth()` (227), for the clicks.
 
 **Several mods together.** The mods are applied in the order of their folders' names, each after the mods
 its `requires=` names. New objects, weapons and sounds never collide. Changes can: when a mod sets a value
