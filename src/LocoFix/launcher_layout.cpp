@@ -31,7 +31,7 @@ constexpr int ID_LANGUAGE = 1100, ID_LANGUAGE_LABEL = 1101;                     
 constexpr int ID_COUNTER = 1110, ID_LIMIT_LABEL = 1111, ID_LIMIT = 1112;             // frame_limit.cpp
 constexpr int ID_CHEATS = 1120, ID_UNLOCK = 1121, ID_GRAPHICS_LABEL = 1122, ID_GRAPHICS = 1123;   // options.cpp
 constexpr int ID_CHECK = 1130, ID_AT_START = 1131, ID_LINK = 1132, ID_STATUS = 1133, ID_GET = 1134,
-              ID_PRERELEASES = 1135;                                                 // update_check.cpp
+              ID_PRERELEASES = 1135, ID_VERSION = 1136, ID_COPY = 1137;                // update_check.cpp
 constexpr int ID_REPORT = 1140, ID_FOLDER = 1141;                                    // report.cpp
 constexpr int ID_MODS = 1160, ID_MODS_STATUS = 1161;                                // mods.cpp
 constexpr int ID_LINE_1 = 1150, ID_LINE_2 = 1151;                                    // ours: the lines
@@ -40,7 +40,7 @@ const int OFF_SCREEN[] = {1000, 1006, 1007, 1008, 1009, 1010, 1012};
 // in dialog units: the template's margin and picture, the column right of it, the parts' heights
 constexpr int MARGIN = 7, PICTURE_W = 171, PICTURE_H = 158;
 constexpr int COLUMN_X = 186, COLUMN_W = 173, SPLIT = 80;   // SPLIT: where the column's second half starts
-constexpr int PICTURE_ROWS = 40, GAME_ROWS = 40, UPDATE_ROWS = 53;
+constexpr int PICTURE_ROWS = 40, GAME_ROWS = 40, UPDATE_ROWS = 68;
 
 using DialogBoxParamA_t = INT_PTR(WINAPI*)(HINSTANCE, LPCSTR, HWND, DLGPROC, LPARAM);
 DialogBoxParamA_t g_dialog_box = nullptr;   // dpi_aware.cpp's hook, or report.cpp's
@@ -112,9 +112,13 @@ void game_rows(HWND d, int x, int y, int w) {
     align(d, ID_LANGUAGE_LABEL, SS_LEFT);
 }
 
-// the check button, the box and GitHub; test versions under them; the result line and Download under
-// that (update_rows_fit then fits the button and the boxes to their labels)
+// OpenLocoland's version and Copy; the check button, the box and GitHub under them; test versions under
+// those; the result line and Download under that (update_rows_fit then fits the button, the boxes and
+// Copy to their labels)
 void update_rows(HWND d, int x, int y, int w) {
+    put(d, ID_VERSION, x, y + 2, w - 44, 9);
+    put(d, ID_COPY, x + w - 40, y, 40, 12);
+    y += 15;
     put(d, ID_CHECK, x, y, 86, 13);
     put(d, ID_AT_START, x + 90, y + 2, 55, 10);
     put(d, ID_LINK, x + w - 27, y + 3, 27, 9);
@@ -192,7 +196,7 @@ void size_window(HWND d, int w, int h, bool centre) {
 // The Tab key's order: the windows' order in the dialog.
 void tab_order(HWND d, HWND picture) {
     static const int ORDER[] = {ID_FULL_SCREEN, ID_RESOLUTION, ID_GRAPHICS_LABEL, ID_GRAPHICS, ID_COUNTER, ID_LIMIT_LABEL, ID_LIMIT,
-                                ID_LINE_1, ID_LANGUAGE_LABEL, ID_LANGUAGE, ID_CHEATS, ID_UNLOCK, ID_MODS, ID_MODS_STATUS, ID_LINE_2, ID_CHECK, ID_AT_START,
+                                ID_LINE_1, ID_LANGUAGE_LABEL, ID_LANGUAGE, ID_CHEATS, ID_UNLOCK, ID_MODS, ID_MODS_STATUS, ID_LINE_2, ID_VERSION, ID_COPY, ID_CHECK, ID_AT_START,
                                 ID_LINK, ID_PRERELEASES, ID_STATUS, ID_GET, ID_REPORT, ID_FOLDER, IDOK, IDCANCEL};
     std::vector<HWND> order = {picture};
     for (int id : ORDER) order.push_back(GetDlgItem(d, id));

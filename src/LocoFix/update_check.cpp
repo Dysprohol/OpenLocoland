@@ -52,6 +52,7 @@
 // the choice in a test.
 #include "patch.h"
 #include "update_version.h"
+#include "version_text.h"
 #include "zip_read.h"
 #include <bcrypt.h>
 #include <shellapi.h>
@@ -96,14 +97,19 @@ constexpr int ID_LINK = 1132;
 constexpr int ID_STATUS = 1133;
 constexpr int ID_GET = 1134;
 constexpr int ID_PRERELEASES = 1135;
+constexpr int ID_VERSION = 1136;   // "OpenLocoland version: v0.2.14-beta.2", above the row
+constexpr int ID_COPY = 1137;      // its Copy
 constexpr int ID_MENU_OPEN = 1;
 constexpr int ID_MENU_COPY = 2;
-constexpr int ROW_Y = 250;        // dialog units: under the options' rows (options.cpp, 208 and the graphics row 222) and the mods' (mods.cpp, 236)
+constexpr int VERSION_LINE = 15;  // the version line and Copy above the row, this much higher
+constexpr int ROW_Y = 250 + VERSION_LINE;        // dialog units: under the options' rows (options.cpp, 208 and the graphics row 222) and the mods' (mods.cpp, 236)
 constexpr int BOX_LINE = 15;      // the box "Include pre-releases", under the button
 constexpr int STATUS_LINE = 28;   // the result line and its button, under that box
-constexpr int ROW_HEIGHT = 56;    // dialog units added to the launcher: the buttons, the box and three lines
+constexpr int ROW_HEIGHT = 56 + VERSION_LINE;   // dialog units added to the launcher: the version, the buttons, the box and three lines
 constexpr UINT WM_UPDATE_DONE = WM_APP + 40;       // a check or a download ended: lParam its Result
 constexpr UINT WM_UPDATE_PROGRESS = WM_APP + 41;   // bytes downloaded (wParam) of (lParam)
+constexpr UINT_PTR TIMER_COPIED = 0x5C3D;   // "Copied" on the Copy button for COPIED_MS
+constexpr UINT COPIED_MS = 2000;
 constexpr UINT_PTR TIMER_CHECK = 0x5C3C;   // the check's 5 s: WinHTTP's own timeouts let a connection
                                            // to a host that does not answer take 8 s
 
@@ -138,6 +144,7 @@ unsigned long long g_done = 0, g_total = 0;
 volatile LONG g_cancel = 0;              // the dialog is gone or the download was cancelled
 bool g_at_start = true;                  // UpdateCheckAtStart: on unless the player turned it off
 bool g_prereleases = false;              // UpdatePrereleases: off unless the player turned it on
+bool g_copied = false;                   // the Copy button says "Copied" (TIMER_COPIED)
 bool g_auto = false;                     // the check under way or last done began as the launcher opened
 std::string g_last;                      // UpdateLastCheck
 DLGPROC g_launcher_proc = nullptr;
@@ -954,11 +961,39 @@ void fit_row(HWND dialog) {
     place(dialog, pre, row.left, min(tick.right + text_width(pre), pre_end - row.left));
 }
 
+// The version line: "OpenLocoland version: v0.2.14-beta.2" (version_text.h) and Copy at its end, as wide as its
+// label; the line up to the button. A build's tail does not fit after the long label in every language:
+// then the short one, "Version: v0.2.14-beta.2 (32-gc0f81e9b)", and when not even that fits (Russian's
+// wide Copy) the version alone, so the whole version stays readable.
+void version_line(HWND dialog) {
+    HWND line = GetDlgItem(dialog, ID_VERSION), copy = GetDlgItem(dialog, ID_COPY);
+    if (!line || !copy) return;
+    // the button as wide as the longer of its two labels, so it does not change under the mouse
+    const std::wstring copy_label = launcher_text("copy", L"Copy"), copied = launcher_text("copied", L"Copied");
+    SetWindowTextW(copy, copied.c_str());
+    int width = text_width(copy);
+    SetWindowTextW(copy, copy_label.c_str());
+    width = max(width, text_width(copy));
+    if (g_copied) SetWindowTextW(copy, copied.c_str());
+    const RECT least = dialog_rect(dialog, 0, 0, 40, 0), gap = dialog_rect(dialog, 0, 0, 4, 0);
+    const RECT link = rect_in(dialog, GetDlgItem(dialog, ID_LINK)), r = rect_in(dialog, line), c = rect_in(dialog, copy);
+    width = max(static_cast<int>(least.right), width + 2 * static_cast<int>(gap.right));
+    SetWindowPos(copy, nullptr, link.right - width, c.top, width, c.bottom - c.top, SWP_NOZORDER);
+    const int room = link.right - width - gap.right - r.left;
+    SetWindowPos(line, nullptr, r.left, r.top, room, r.bottom - r.top, SWP_NOZORDER);
+    const std::wstring version = widen(shown_version());
+    SetWindowTextW(line, fill(launcher_text("version", L"OpenLocoland version: %1"), version).c_str());
+    if (text_width(line) > room)
+        SetWindowTextW(line, fill(launcher_text("version_short", L"Version: %1"), version).c_str());
+    if (text_width(line) > room) SetWindowTextW(line, version.c_str());
+}
+
 // The result line and the button beside it for the state, in the chosen language (also
 // language.cpp's relabel callback, which has set the labels).
 void set_texts(HWND dialog) {
     if (!GetDlgItem(dialog, ID_STATUS)) return;
     fit_row(dialog);
+    version_line(dialog);
     const std::wstring version = widen(LOCOFIX_VERSION);
     // the release a check found, said to be a test version when it is a pre-release
     const std::wstring tag = g_release.prerelease
@@ -1196,6 +1231,11 @@ void add_update_row(HWND dialog) {
     font.lfUnderline = TRUE;
     g_link_font = CreateFontIndirectW(&font);
 
+    add_control(dialog, L"STATIC", L"", SS_LEFT | SS_NOPREFIX | SS_ENDELLIPSIS, dialog_rect(dialog, 7, ROW_Y - VERSION_LINE + 3, 130, 9),
+                ID_VERSION);
+    add_control(dialog, L"BUTTON", L"Copy", WS_TABSTOP | BS_PUSHBUTTON, dialog_rect(dialog, 140, ROW_Y - VERSION_LINE, 40, 12),
+                ID_COPY);
+    patch::log("launcher: OpenLocoland %s", LOCOFIX_VERSION);
     add_control(dialog, L"BUTTON", L"Check for updates", WS_TABSTOP | BS_PUSHBUTTON,
                 dialog_rect(dialog, 7, ROW_Y, 86, 13), ID_CHECK);
     HWND box = add_control(dialog, L"BUTTON", L"at start", WS_TABSTOP | BS_AUTOCHECKBOX,
@@ -1233,6 +1273,14 @@ INT_PTR CALLBACK launcher_proc(HWND dialog, UINT m, WPARAM w, LPARAM l) {
     case WM_COMMAND:
         if (LOWORD(w) == ID_CHECK && HIWORD(w) == BN_CLICKED) {
             start_check(dialog);
+            return TRUE;
+        }
+        if (LOWORD(w) == ID_COPY && HIWORD(w) == BN_CLICKED) {   // the whole version, as LOCOFIX_VERSION has it
+            copy_text(dialog, L"OpenLocoland " + widen(LOCOFIX_VERSION));
+            patch::log("launcher: the version copied (OpenLocoland %s)", LOCOFIX_VERSION);
+            g_copied = true;
+            version_line(dialog);
+            SetTimer(dialog, TIMER_COPIED, COPIED_MS, nullptr);
             return TRUE;
         }
         if (LOWORD(w) == ID_GET && HIWORD(w) == BN_CLICKED) {
@@ -1291,6 +1339,12 @@ INT_PTR CALLBACK launcher_proc(HWND dialog, UINT m, WPARAM w, LPARAM l) {
         return TRUE;
     }
     case WM_TIMER:
+        if (w == TIMER_COPIED) {
+            KillTimer(dialog, TIMER_COPIED);
+            g_copied = false;
+            version_line(dialog);
+            return TRUE;
+        }
         if (w != TIMER_CHECK) break;
         KillTimer(dialog, TIMER_CHECK);
         if (g_state == State::checking) {

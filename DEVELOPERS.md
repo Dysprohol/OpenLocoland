@@ -53,7 +53,7 @@ a new section or bold lead is added to this list.
 
 Sections: "Quick start"; "Repository layout".
 
-Paragraphs: Players; Options; Updates; Problem reports; Developers; Languages.
+Paragraphs: Players; Options; The version a player reads; Updates; Problem reports; Developers; Languages.
 
 ### [build.md](docs/dev/build.md) (~19 KB)
 

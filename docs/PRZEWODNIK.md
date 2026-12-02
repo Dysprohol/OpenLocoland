@@ -57,8 +57,11 @@ misje, wyniki, ustawienia dźwięku) jest, jak w oryginale, w rejestrze twojego 
 zainstalowaną grę i skopiuje tylko to, co się zmieniło. Twoje mapy (w `maps\` folderu gry), twoje
 tekstury (w `mods\textures\`, zob. [własne tekstury](#5-edytor-map)) i twój profil zostają.
 
-Swoją wersję widzisz drobnym drukiem w prawym dolnym rogu menu głównego oraz w tytule okienka startowego
-i okna gry.
+Swoją wersję widzisz drobnym drukiem w prawym dolnym rogu menu głównego, w tytule okienka startowego
+i okna gry („OpenLocoland v0.2.14”) oraz w osobnym wierszu nad **Sprawdź aktualizacje** w okienku
+startowym. **Kopiuj** obok tego wiersza wkłada całą wersję do schowka, gotową do wklejenia w zgłoszeniu
+problemu. Numeru samej gry (1.02) nie ma już nigdzie: jest taki sam u wszystkich i nic nie mówi
+o twoim OpenLocoland.
 
 Czy jest nowsza wersja, sprawdzisz przyciskiem **Sprawdź aktualizacje** w okienku startowym (zob.
 [pierwsze uruchomienie](#2-pierwsze-uruchomienie)). Okienko pyta stronę projektu na GitHubie i

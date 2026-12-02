@@ -58,8 +58,11 @@ registry, as the original kept it.
 what changed. Your own maps (in `maps\` of the game folder), your own textures (in `mods\textures\`,
 see [your own textures](#5-the-map-editor)) and your profile stay as they are.
 
-The version you have is written small in the bottom right corner of the main menu, and in the title
-of the launcher and of the game's window.
+The version you have is written small in the bottom right corner of the main menu, in the title of
+the launcher and of the game's window ("OpenLocoland v0.2.14"), and on its own line above **Check for
+updates** in the launcher. **Copy** beside that line puts the whole version on the clipboard, ready to
+paste into a problem report. The original game's own number (1.02) is not shown anywhere: it is the
+same for everyone and says nothing about your OpenLocoland.
 
 To see whether there is a newer one, press **Check for updates** in the launcher (see
 [the first start](#2-the-first-start)). It asks the project's page on GitHub and says "You have the

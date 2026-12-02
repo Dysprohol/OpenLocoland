@@ -369,7 +369,8 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       `menuend.lgc` (the win and `InstantWin`, the root's and the `lang/pl`, `lang/en` patches)
       only when the mission won is the next one in line (`defle==LEVEL`; the original's
       `defle<=LEVEL` would let a later mission won while unlocked move it forward). The launcher's
-      caption also shows the version (`LOCOFIX_VERSION`, "Release"). Checked in the game: with
+      caption shows the version (since 2026-12 only "OpenLocoland v0.2.x", setup.md "The version a
+      player reads"). Checked in the game: with
       Cheats on M gives the money (300 -> 1000) and W wins mission 2, with it off neither does;
       with All missions on a test player of progress 3 sees all 20 dots playable, plays mission 10
       and wins it (W): the score `s1l9` is saved and the progress stays 3; with it off the map
@@ -577,8 +578,9 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       screen (mission 1: 1024 px wide) takes twice at most and is stretched as before. The choice is
       `MinimapSize` of the Players key, written by the script next to the sound settings ("1"-"3";
       absent = the normal size, so Setup writes nothing), read each time the bar is built,
-  43. the version in the main menu (`menu_version.cpp`): "OpenLocoland v0.2.x" (`LOCOFIX_VERSION`,
-      "OpenLocoland dev" for a build of `build.py`) in the menu's own font (VID 2,
+  43. the version in the main menu (`menu_version.cpp`): "OpenLocoland v0.2.x" (`version_text.h`:
+      `LOCOFIX_VERSION`, a build's git tail in brackets after the release, "OpenLocoland dev" for a build
+      of `build.py`) in the menu's own font (VID 2,
       `fonts\font8x13.bmp`) at half its brightness, in the bottom right corner of the window - in
       the black bar beside the menu's picture on a wide screen (under it on a 5:4 one), on a 4:3
       screen in the picture's own bottom right corner, where the menu's wall has only its dark rim

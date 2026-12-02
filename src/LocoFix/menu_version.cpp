@@ -7,8 +7,8 @@
 // copy it to memory and back (the main menu fell from 438 to 200 fps at 1920x1080 and from 432 to
 // 138 at 2560x1440 with the version drawn that way).
 //
-// On the main menu: "OpenLocoland v0.2.x" (LOCOFIX_VERSION, "OpenLocoland dev" for a build of
-// build.py) in the menu's own font - VID 2, fonts\font8x13.bmp, the green 8 x 13 letters of the
+// On the main menu: "OpenLocoland v0.2.x" (version_text.h: the release first, a build's tail in brackets;
+// "OpenLocoland dev" for a build of build.py) in the menu's own font - VID 2, fonts\font8x13.bmp, the green 8 x 13 letters of the
 // menu's lists - at half its brightness, so the version can be seen in full screen too (the
 // launcher's caption and the window's title bar have it, options.cpp and screen_scaling.cpp). It goes
 // into the window's corner when a bar there has room for it (beside the picture on a wide screen,
@@ -39,6 +39,7 @@
 // window wider than its stretched picture, the bars are not black: draw_menu_wall puts the wall going on
 // there, vid\465wide.bmp (patch_data.make_menu_background), before the picture and the version.
 #include "patch.h"
+#include "version_text.h"
 #include <ddraw.h>
 #include <vector>
 
@@ -346,7 +347,7 @@ void load_once() {
     // wall right of it, each WALL_WING px wide at the picture's own scale
     g_wall.picture = bmp_picture(patch::game_folder() + "vid\\465wide.bmp");
     if (g_wall.picture.w != 2 * WALL_WING || g_wall.picture.h != MENU_HEIGHT) g_wall.picture = {};
-    g_version.picture = text_picture(std::string("OpenLocoland ") + LOCOFIX_VERSION,
+    g_version.picture = text_picture(openlocoland_title(),
                                      patch::game_folder() + "fonts\\font8x13.bmp", 50);
     for (int k = 0; k < 3; ++k) {
         char name[64];
@@ -456,8 +457,10 @@ void draw_menu_version(IDirectDrawSurface7* target, const RECT& window, const RE
     const int w = g_version.picture.w * size, h = g_version.picture.h * size;
     const bool right_bar = window.right - picture.right >= w + 2 * margin;
     const bool bottom_bar = window.bottom - picture.bottom >= h + 2 * margin;
+    // never left of the window: the text reads from its start (the release) on any width
+    const int left = window.left + margin;
     if (right_bar || bottom_bar)
-        g_version.draw(target, window.right - margin - w, window.bottom - margin - h, size);
+        g_version.draw(target, max(left, static_cast<int>(window.right) - margin - w), window.bottom - margin - h, size);
     else
-        g_version.draw(target, picture.right - margin - w, picture.bottom - margin - h, size);
+        g_version.draw(target, max(left, static_cast<int>(picture.right) - margin - w), picture.bottom - margin - h, size);
 }

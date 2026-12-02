@@ -35,6 +35,17 @@ settings in a column on the right in three parts split by a line - the picture (
 resolution, graphics, FPS counter, frame limit), the game (language and the two boxes above), the
 updates - and Report a problem, Game folder, OK and Cancel in one row at the bottom.
 
+**The version a player reads** (`version_text.h`, 2026-12). Asked for their version, a player
+answered "1.02": the titles were the original exe's "Locoland v 1.02" with ours after it. Now the
+launcher's and the game window's titles and the main menu's corner read only "OpenLocoland
+v0.2.14-beta.2", the release first; a build after a tag keeps git describe's tail in brackets after
+it, "OpenLocoland v0.2.14-beta.2 (32-gc0f81e9b)", and a build of build.py says "OpenLocoland dev".
+The top line of the launcher's update part repeats it ("OpenLocoland version: ..."; a build's tail
+that does not fit there gets the short "Version: ...", and in Russian, beside its wide button, the
+version alone) with **Copy** at its end, which puts "OpenLocoland " and `LOCOFIX_VERSION` as it is
+on the clipboard (the button reads "Copied" for two seconds; the log gets "launcher: the version
+copied"). Locoland.exe and its file version (2.5.0.1, the original's) stay as they are.
+
 **Updates.** "Sprawdź aktualizacje" / "Check for updates" in the launcher asks GitHub for the latest
 release; a newer one than the running version is offered with its Setup.exe, downloaded into the
 Downloads folder and started on a click (LocoFix fix 33) - on the folder the game is installed in, as
@@ -51,6 +62,8 @@ run's `LocoFix.log`, a crash's, `error.log`, Setup's `install.log`, the edition'
 edition matches, its file list) and a summary of the version, the copy of the game, Windows, the
 processor, the memory, the display adapters with their drivers, dgVoodoo2's settings and the game's
 own; no game file, no save, no map, and the user's folder written `<user>` everywhere (build.md "Logs").
+A player who only needs to say which version they have presses **Copy** on the launcher's version line
+and pastes it (see "The version a player reads" above).
 It asks whether to open GitHub's page for a new issue, with the version, the edition, Windows' build and the
 card already in its text, and opens the zip's folder with the zip selected; the player attaches the zip there. Nothing is sent by itself. After a crash the next start's launcher offers the same once.
 
