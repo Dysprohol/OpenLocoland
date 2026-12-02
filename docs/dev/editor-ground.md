@@ -1821,3 +1821,54 @@ In the game the lava kills an infantry robot (VID 70) that walks into it, wherev
 covers its place dies with the game's death and the explosion on lava (LocoFix `lava_robots.cpp`, changes.md 66);
 a sheet kept under the ground is harmless there, as it is hidden. The water stays as it was: only the scripts of
 missions 11, 16 and 17 harm units below their `WATER_Z`.
+
+**Shadows baked into the ground** (2026-12-02; the Select tool's **SHADOWS: INTO THE GROUND / LIVE**;
+`src/LocoFix/shadow_bake.cpp`, `editor_ground.cpp` and `editor_edit.cpp` "baked shadows"). A wish of the Discord:
+islands built of hundreds of bushes with rock sides, where the bushes' shadows overlap into a stack of dark discs
+(GitHub #17 asks for the objects themselves in the ground's picture, see below). The selected objects' shadows are
+drawn into the ground's picture as the engine draws them: the same strip as `SpriteVid_DrawShadow` (engine.md
+"Shadows") laid over the picture in software against the picture's own depth (the z-buffer's ground is that
+depth), a pixel shaded where more of the strip's faces toward the viewer than away from it pass there - the
+volume's ground. The shade is the engine's, x 164/255, once wherever shadows overlap (as fix 103's ONE SHADE, which
+the player may have off). Only what stands still for good is baked: the classes `B_TERRAIN` and `B_OBJECT` (plants,
+stones, decorations); units, buildings and vehicles keep their live shadows - they move, turn or can be destroyed
+in play, and a baked shadow would stay behind (the status line says how many were left so); a decal is passed over
+(the engine paints it into the ground in play, with no shadow; editor.md "`Vid_Read`"). Each baked object gets a
+mark, the command {172, 0, 0, "Bakd"} in its command stack as `mirrored.h`'s, saved with the map; LocoFix draws no
+shadow of its own for a marked object (in play the marks go out of the stacks before the engine sees them). LIVE
+takes the marks away and the shade with them.
+
+The editor keeps which pixels carry a baked shadow (a byte a pixel, in the strokes' patches too) and keeps it true:
+- the brushes keep the shade: a texture or the gravel bed painted where a baked shadow lies is painted in it
+  (darkened the same), and the right button or Shift puts the original back in it too;
+- the ground moved (Ground height, the Water tool, a building's flattening, the depth repair): the end of every
+  stroke shades the pixels it changed again from the baked objects and the picture's new depth - a shadow over a
+  raised hill takes its new shape, ground laid anew has it where it falls;
+- a baked object moved, turned, mirrored, deleted or put back, or its mark put on or taken away: the shadows over
+  where it stood and where it stands are made again from the baked objects, as a part of that step (its picture
+  patch, merged with one the step has; the Delete tool's sweep merges its steps' patches) - one undo takes both
+  back. It is done once the step is complete (a caller may add to it): at the next step, undo, save, Run the
+  level or frame. While a baked object is dragged its shadow stays where it was until the button is let go;
+- baking again is never shade on shade - a pixel is shaded or not, and the shade comes out by dividing it back
+  (exact for a pixel shaded here: the darkened channel, divided and darkened again, is the same value);
+- a map loaded: its picture has the baked shadows in it; the editor finds their pixels from the marked objects and
+  takes them as the ground without them for the picture's original and the ground's own colours (divided back).
+In the original game, without LocoFix, the mark is a command it does not know and drops: the object casts its own
+shadow over the baked one, and the ground under it is darkened twice. Limits: the shadow is the object's frame as it
+stood when baked (a tree's sway, VID flag 0x10000, is not in it); it falls on the ground only (a live shadow also
+darkens a sprite standing in it); a baked shadow would stay if a map's script took its object away.
+Checked in the game (1920 x 1080, l02, the rig): 15 trees baked, undone, done again, saved and loaded back (the same
+12531 px found again), and in Run the level their marks kept out of the engine's way; three dandelion trees placed on
+the yard's sand, baked - the shade the same as their live shadows -, grass painted across it (the shade kept on
+the grass), the ground raised and flattened under one (its shadow made again), the three moved (the shadows went
+along, nothing left where they stood) and undone, one deleted (its shadow gone) and undone, redone - each undo
+gives the picture back to the pixel; l04 in play with the old and the new build: the ground and the plants the same.
+
+The objects themselves in the ground's picture (#17) are the engine's own way with the decals:
+`GroundVid_BakeObject` (0x453420) has `SpriteVid_DrawIntoTile` (0x4520f0) draw the object's frame into every tile it
+overlaps - the colour texture and the D16 height texture both (it locks the two), with the object's depth - and the
+object goes. The editor could do the same for any sprite (and keep it in its picture): what is baked is no longer an
+object (not selected, moved or deleted any more - only painted over), nothing of it is lost in the original game (it
+is the picture), and the frame has fewer objects to draw. Whether a train still passes behind a baked rock depends on
+that depth: a picture with a depth per pixel (imageFlags 2, 1 and 8, as a building's) writes its own heights, one
+without writes one depth for the whole sprite - to be measured before it is offered.

@@ -27,6 +27,7 @@
 // for the GRID the picture was read with), not from the picture as the stroke found it.
 #include "patch.h"
 #include "editor_ground.h"
+#include "shadow_bake.h"
 #include "editor_text.h"
 #include "rail_rules.h"
 
@@ -54,6 +55,7 @@ bool write_ground_picture(const std::string& image, int w, int h, const std::vec
                           const std::vector<uint16_t>& heights, uint16_t frame_speed);
 bool read_sprite_frame(const std::string& image, int frame, int& w, int& h, std::vector<uint32_t>& argb);
 void edit_message_text(const char* key, const char* english);   // editor_edit.cpp: a line of the status strip
+void editor_baked_objects(std::vector<uint8_t*>& out);           // editor_edit.cpp: the objects whose shadows are baked
 
 namespace {
 
@@ -107,6 +109,8 @@ std::vector<uint16_t> g_pixels, g_heights, g_original_pixels, g_original_heights
 // the stroke: the picture before it and the rectangle it changed
 std::vector<uint16_t> g_stroke_pixels, g_stroke_heights;
 std::vector<uint8_t> g_textures_of, g_stroke_textures;   // the texture painted on each pixel (NO_TEXTURE: the original)
+// a pixel whose colour has an object's baked shadow in it (1; shadow_bake.h, "baked shadows" below), and the stroke's copy
+std::vector<uint8_t> g_shaded, g_stroke_shaded;
 bool g_stroke = false;
 // The land: the ground's own colours, as the picture showed them when it was read and as the Paint
 // tool painted them since - not the Water tool's bed, which is the water's look, and not the relief's
@@ -764,6 +768,68 @@ uint16_t lit(uint16_t c, float f) {
     return static_cast<uint16_t>((r << 11) | (g << 5) | b);
 }
 
+// ---- baked shadows ----
+//
+// An object's shadow baked into the picture (the editor's Bake, editor_edit.cpp; shadow_bake.h) darkens the pixels it
+// falls on as the engine's shadow darkens the ground: the front faces' colour 0xa4 multiplies it (164/255), once
+// wherever shadows overlap. g_shaded says which pixels have it. The brushes keep it: what they paint there is darkened
+// the same (a texture painted under a rock's baked shadow is in its shadow), the ground they lay anew (the relief, the
+// Water tool's right button) comes without it, and at the end of every stroke the pixels it changed are shaded again
+// from the baked objects and the depth as they are now (ground_stroke_end): ground raised or lowered under a shadow
+// takes the shadow's new shape. The shade is taken out by dividing (exact for a pixel shaded here: rounded back, the
+// darkened channel gives the same value again).
+constexpr float BAKED_SHADE = 164 / 255.0f;
+
+uint16_t unlit(uint16_t c, float f) {
+    const int r = (std::min)(31, static_cast<int>((c >> 11) / f + 0.5f)), g = (std::min)(63, static_cast<int>(((c >> 5) & 63) / f + 0.5f)),
+              b = (std::min)(31, static_cast<int>((c & 31) / f + 0.5f));
+    return static_cast<uint16_t>((r << 11) | (g << 5) | b);
+}
+
+// The colour c a brush lays on pixel i, with the pixel's baked shadow.
+uint16_t shade_kept(size_t i, uint16_t c) { return i < g_shaded.size() && g_shaded[i] ? lit(c, BAKED_SHADE) : c; }
+
+// The baked shadows of the picture's rectangle x0..x1, y0..y1 (px, both in) made anew: each pixel shaded where a baked
+// object's shadow falls now, unshaded where none does. Within a stroke (its step has the change). How many changed.
+int redo_shadows(int x0, int y0, int x1, int y1) {
+    x0 = (std::max)(0, x0);
+    y0 = (std::max)(0, y0);
+    x1 = (std::min)(g_w - 1, x1);
+    y1 = (std::min)(g_h - 1, y1);
+    if (!g_ready || x1 < x0 || y1 < y0 || g_shaded.size() != g_pixels.size()) return 0;
+    std::vector<uint8_t*> baked;
+    editor_baked_objects(baked);
+    const int w = x1 - x0 + 1, h = y1 - y0 + 1;
+    if (baked.empty()) {   // nothing to shade: only a shade left of an object gone
+        bool any = false;
+        for (int y = y0; y <= y1 && !any; ++y)
+            for (int x = x0; x <= x1 && !any; ++x) any = g_shaded[static_cast<size_t>(y) * g_w + x] != 0;
+        if (!any) return 0;
+    }
+    std::vector<uint8_t> mask(static_cast<size_t>(w) * h, 0);
+    for (uint8_t* o : baked) shadow_bake::add(o, g_heights.data(), g_w, g_h, g_left, g_top, x0, y0, x1, y1, mask.data());
+    int changed = 0, cx0 = x1, cy0 = y1, cx1 = x0, cy1 = y0;
+    for (int y = y0; y <= y1; ++y)
+        for (int x = x0; x <= x1; ++x) {
+            const size_t i = static_cast<size_t>(y) * g_w + x;
+            const uint8_t want = mask[static_cast<size_t>(y - y0) * w + (x - x0)];
+            if (want == g_shaded[i]) continue;
+            g_pixels[i] = want ? lit(g_pixels[i], BAKED_SHADE) : unlit(g_pixels[i], BAKED_SHADE);
+            g_shaded[i] = want;
+            ++changed;
+            cx0 = (std::min)(cx0, x);
+            cy0 = (std::min)(cy0, y);
+            cx1 = (std::max)(cx1, x);
+            cy1 = (std::max)(cy1, y);
+        }
+    if (changed) {
+        touch(cx0, cy0);
+        touch(cx1, cy1);
+        upload(cx0, cy0, cx1 + 1, cy1 + 1);
+    }
+    return changed;
+}
+
 template <typename V> void release(V& v) { V().swap(v); }   // clear() keeps the memory
 
 // ---- the land ----
@@ -875,8 +941,8 @@ void ground_shade_follow(int cx, int cy, int level) {
     g_land_light[static_cast<size_t>(cy) * g_land_gw + cx] = static_cast<short>(level);
 }
 
-// The picture and everything kept of it: 13 bytes a pixel (the picture, its heights, their originals,
-// the texture of each pixel, and the stroke's copy of them, reserved here so that a stroke never asks
+// The picture and everything kept of it: 15 bytes a pixel (the picture, its heights, their originals,
+// the texture of each pixel, its baked shadow, and the stroke's copy of them, reserved here so that a stroke never asks
 // for that much memory again). Out of memory, all of it is given back and the tools stay off. Then
 // the land, 2 bytes a pixel more, which the tools can do without.
 bool ground_prepare(const std::string& map, float x, float y, void* vid, const short* grid, int gw, int gh, std::string& why,
@@ -893,11 +959,13 @@ bool ground_prepare(const std::string& map, float x, float y, void* vid, const s
         }
         const size_t n = g_pixels.size();
         g_textures_of.assign(n, NO_TEXTURE);
+        g_shaded.assign(n, 0);
         g_original_pixels = g_pixels;
         g_original_heights = g_heights;
         g_stroke_pixels.reserve(n);
         g_stroke_heights.reserve(n);
         g_stroke_textures.reserve(n);
+        g_stroke_shaded.reserve(n);
     } catch (const std::bad_alloc&) {
         const int w = g_w, h = g_h;
         ground_reset();
@@ -984,6 +1052,8 @@ void ground_reset() {
     release(g_stroke_heights);
     release(g_textures_of);
     release(g_stroke_textures);
+    release(g_shaded);
+    release(g_stroke_shaded);
     release(g_land);
     release(g_land_grid);
     release(g_land_light);
@@ -1068,6 +1138,7 @@ void ground_stroke_begin() {
     g_stroke_pixels = g_pixels;
     g_stroke_heights = g_heights;
     g_stroke_textures = g_textures_of;
+    g_stroke_shaded = g_shaded;
     g_x0 = 0;
     g_x1 = -1;
     for (int t : g_land_tiles) g_land_kept[t] = 0;
@@ -1136,7 +1207,7 @@ void ground_paint(float x, float y, float radius, int texture, bool restore, flo
         const float relief_light = relief ? picture_shading(px, py) : 1.0f;
         if (land) land_paint(px, py, i, restore || !grid ? c : lit(c, relief ? relief_light : land_light().light(gx, gy)), a);
         if (!restore && grid) c = lit(c, relief ? relief_light : ground.light(gx, gy));
-        g_pixels[i] = blend(g_pixels[i], c, a);
+        g_pixels[i] = blend(g_pixels[i], shade_kept(i, c), a);
         if (restore) g_heights[i] = static_cast<uint16_t>(g_heights[i] + (g_original_heights[i] - g_heights[i]) * a);
         if (a >= 0.5f) g_textures_of[i] = restore || alpha < 255 ? NO_TEXTURE : static_cast<uint8_t>(texture);
     }, hard);
@@ -1267,7 +1338,7 @@ void ground_bed(const std::vector<BedRail>& rails, size_t paint, int kind, float
                     const size_t i = static_cast<size_t>(py) * g_w + px;
                     if (restore) {
                         land_paint(px, py, i, g_original_pixels[i], a);
-                        g_pixels[i] = blend(g_pixels[i], g_original_pixels[i], a);
+                        g_pixels[i] = blend(g_pixels[i], shade_kept(i, g_original_pixels[i]), a);
                         if (a >= 0.5f) g_textures_of[i] = NO_TEXTURE;
                     } else {
                         const int v = (std::min)(BED_V - 1, static_cast<int>(d / hw * BED_V));
@@ -1275,7 +1346,7 @@ void ground_bed(const std::vector<BedRail>& rails, size_t paint, int kind, float
                         if (u < 0) u += 2 * BED_U;
                         if (u >= BED_U) u = 2 * BED_U - 1 - u;
                         land_paint(px, py, i, patch[static_cast<size_t>(v) * BED_U + u], a);
-                        g_pixels[i] = blend(g_pixels[i], patch[static_cast<size_t>(v) * BED_U + u], a);
+                        g_pixels[i] = blend(g_pixels[i], shade_kept(i, patch[static_cast<size_t>(v) * BED_U + u]), a);
                         if (a >= 0.5f) g_textures_of[i] = static_cast<uint8_t>(BED_TEXTURE + kind);
                     }
                     px0 = (std::min)(px0, px);
@@ -1418,12 +1489,13 @@ void ground_lower(float x, float y, float radius, int bed, int texture, bool res
             // ring once lava was taken away - issue #20, 12), its height by the brush's edge as before
             g_heights[i] = static_cast<uint16_t>(g_heights[i] + (g_original_heights[i] - g_heights[i]) * w);
             g_pixels[i] = made ? g_original_pixels[i] : land_at_original(px, py, i);
+            g_shaded[i] = 0;   // the ground's own colour: the stroke's end shades it again where a shadow falls
             if (w >= 0.5f) g_textures_of[i] = NO_TEXTURE;
             return;
         }
         const float lowered = g_heights[i] + (bed_height - g_heights[i]) * w;
         if (lowered < g_heights[i]) g_heights[i] = static_cast<uint16_t>(lowered);
-        if (tex) g_pixels[i] = blend(g_pixels[i], sample(g_textures[texture], px, py, first_lay(g_textures[texture])), w * 0.85f);
+        if (tex) g_pixels[i] = blend(g_pixels[i], shade_kept(i, sample(g_textures[texture], px, py, first_lay(g_textures[texture]))), w * 0.85f);
         if (tex && w * 0.85f >= 0.5f) g_textures_of[i] = static_cast<uint8_t>(texture);
     });
 }
@@ -1585,11 +1657,15 @@ void ground_relief(const short* from, const short* to, int gw, int gh, int cx0, 
                     // kept pixel holds, is lower than its point, never higher.
                     const bool kept = seen && std::fabs(zt - zf) < 0.01f && g_stroke_heights[src] <= 1026 + 8 * zt + 16;
                     const long long j = land && !kept ? land_index(px, fx, y) : -1;
+                    // (a baked shadow: the land has none, a pixel of the stroke's start has its own; the stroke's end
+                    // shades them as the shadows fall on the new ground)
                     if (j >= 0)
                         g_pixels[i] = lit(g_land[static_cast<size_t>(j)],
                                           beyond ? 1.0f : (std::max)(0.55f, (std::min)(1.4f, lit_for.light(fx, y) / b.light(fx, y))));
                     else
                         g_pixels[i] = lit(g_stroke_pixels[src], (std::max)(0.55f, (std::min)(1.4f, light)));
+                    if (g_shaded.size() == g_pixels.size())
+                        g_shaded[i] = j < 0 && g_stroke_shaded.size() == g_shaded.size() ? g_stroke_shaded[src] : 0;
                     g_heights[i] = static_cast<uint16_t>((std::max)(0, (std::min)(65535, height)));
                     if (g_stroke_textures.size() == g_textures_of.size()) g_textures_of[i] = g_stroke_textures[src];
                     py0 = (std::min)(py0, py);
@@ -1622,6 +1698,8 @@ bool campaign_ground_image(const std::string& image) {
 
 bool ground_own() { return g_ready && (g_painted || !campaign_ground_image(g_image)); }
 
+bool ground_in_stroke() { return g_stroke; }
+
 bool ground_stroke_lost() {   // asked once: the answer is taken
     const bool lost = g_stroke_lost;
     g_stroke_lost = false;
@@ -1633,6 +1711,9 @@ std::shared_ptr<PaintPatch> ground_stroke_end() {
     if (!g_stroke) return nullptr;
     g_stroke = false;
     std::shared_ptr<PaintPatch> p;
+    // the baked shadows over what the stroke changed, as they fall now (a brush keeps them, the relief moves the ground
+    // under them); within the stroke's rectangle, which this does not grow
+    if (g_x1 >= g_x0) redo_shadows(g_x0, g_y0, g_x1, g_y1);
     if (g_x1 >= g_x0) {
         // the rectangle before and after: each vector allocated to its size at once (the history counts
         // the sizes - grown by push_back they held up to half as much again)
@@ -1650,6 +1731,8 @@ std::shared_ptr<PaintPatch> ground_stroke_end() {
             p->height_after.resize(n);
             p->texture_before.resize(n);
             p->texture_after.resize(n);
+            p->shaded_before.resize(n);
+            p->shaded_after.resize(n);
             size_t k = 0;
             for (int y = 0; y < p->h; ++y)
                 for (int x = 0; x < p->w; ++x, ++k) {
@@ -1660,6 +1743,8 @@ std::shared_ptr<PaintPatch> ground_stroke_end() {
                     p->height_after[k] = g_heights[i];
                     p->texture_before[k] = g_stroke_textures.empty() ? NO_TEXTURE : g_stroke_textures[i];
                     p->texture_after[k] = g_textures_of[i];
+                    p->shaded_before[k] = g_stroke_shaded.size() == g_shaded.size() ? g_stroke_shaded[i] : 0;
+                    p->shaded_after[k] = g_shaded.size() > i ? g_shaded[i] : 0;
                 }
             // the land's squares the stroke changed, before and after
             p->land_tiles = g_land_tiles;
@@ -1710,6 +1795,7 @@ std::shared_ptr<PaintPatch> ground_stroke_end() {
     g_stroke_pixels.clear();
     g_stroke_heights.clear();
     g_stroke_textures.clear();
+    g_stroke_shaded.clear();
     for (int t : g_land_tiles) g_land_kept[t] = 0;
     g_land_tiles.clear();
     g_land_before.clear();
@@ -1724,6 +1810,7 @@ void ground_apply(const PaintPatch& p, bool after) {
             g_pixels[i] = after ? p.colour_after[k] : p.colour_before[k];
             g_heights[i] = after ? p.height_after[k] : p.height_before[k];
             if (k < p.texture_after.size()) g_textures_of[i] = after ? p.texture_after[k] : p.texture_before[k];
+            if (k < p.shaded_after.size() && i < g_shaded.size()) g_shaded[i] = after ? p.shaded_after[k] : p.shaded_before[k];
         }
     // the land's squares
     if (land_on() && p.land_before.size() == p.land_after.size()) {
@@ -1745,6 +1832,99 @@ void ground_apply(const PaintPatch& p, bool after) {
     }
     upload(p.x, p.y, p.x + p.w, p.y + p.h);
     g_painted = true;
+}
+
+int ground_shadows(int x0, int y0, int x1, int y1) {
+    if (!g_stroke) return 0;
+    const int l = static_cast<int>(std::floor(g_left)), t = static_cast<int>(std::floor(g_top));
+    return redo_shadows(x0 - l - 1, y0 - t - 1, x1 - l + 1, y1 - t + 1);
+}
+
+void ground_shadows_known() {
+    if (!g_ready || g_shaded.size() != g_pixels.size()) return;
+    std::vector<uint8_t*> baked;
+    editor_baked_objects(baked);
+    std::fill(g_shaded.begin(), g_shaded.end(), uint8_t(0));
+    if (baked.empty()) return;
+    for (uint8_t* o : baked) shadow_bake::add(o, g_heights.data(), g_w, g_h, g_left, g_top, 0, 0, g_w - 1, g_h - 1, g_shaded.data());
+    // the picture read has them: its original and the ground's own colours are the ground without them
+    const bool land = g_land.size() == g_pixels.size();
+    size_t n = 0;
+    for (size_t i = 0; i < g_shaded.size(); ++i) {
+        if (!g_shaded[i]) continue;
+        ++n;
+        if (g_original_pixels[i] == g_pixels[i]) g_original_pixels[i] = unlit(g_pixels[i], BAKED_SHADE);
+        if (land && g_land[i] == g_pixels[i]) g_land[i] = unlit(g_pixels[i], BAKED_SHADE);
+    }
+    patch::log("ground: %u objects' shadows are baked into the picture (%u px)", static_cast<unsigned>(baked.size()), static_cast<unsigned>(n));
+}
+
+std::shared_ptr<PaintPatch> ground_merge_patches(const std::vector<std::shared_ptr<PaintPatch>>& patches) {
+    if (!g_ready) return nullptr;
+    int x0 = g_w, y0 = g_h, x1 = -1, y1 = -1;
+    for (const auto& q : patches) {
+        if (!q || q->w <= 0 || q->h <= 0) continue;
+        x0 = (std::min)(x0, q->x);
+        y0 = (std::min)(y0, q->y);
+        x1 = (std::max)(x1, q->x + q->w - 1);
+        y1 = (std::max)(y1, q->y + q->h - 1);
+    }
+    if (x1 < x0 || y1 < y0) return nullptr;
+    auto p = std::make_shared<PaintPatch>();
+    p->x = x0;
+    p->y = y0;
+    p->w = x1 - x0 + 1;
+    p->h = y1 - y0 + 1;
+    const size_t n = static_cast<size_t>(p->w) * p->h;
+    p->colour_after.resize(n);
+    p->height_after.resize(n);
+    p->texture_after.resize(n);
+    p->shaded_after.resize(n);
+    for (int y = 0; y < p->h; ++y)
+        for (int x = 0; x < p->w; ++x) {
+            const size_t i = static_cast<size_t>(y0 + y) * g_w + x0 + x, k = static_cast<size_t>(y) * p->w + x;
+            p->colour_after[k] = g_pixels[i];
+            p->height_after[k] = g_heights[i];
+            p->texture_after[k] = g_textures_of[i];
+            p->shaded_after[k] = i < g_shaded.size() ? g_shaded[i] : 0;
+        }
+    p->colour_before = p->colour_after;
+    p->height_before = p->height_after;
+    p->texture_before = p->texture_after;
+    p->shaded_before = p->shaded_after;
+    // the land's squares and the light's cells of the one patch that has them (a stroke's; the shadows' own have none)
+    for (const auto& q : patches)
+        if (q && (!q->land_tiles.empty() || !q->shade_before.empty())) {
+            if (!p->land_tiles.empty() || !p->shade_before.empty()) {
+                patch::log("ground: two strokes' land merged into one step - the second's is not undone with it");
+                break;
+            }
+            p->land_tiles = q->land_tiles;
+            p->land_before = q->land_before;
+            p->land_after = q->land_after;
+            p->shade_x = q->shade_x;
+            p->shade_y = q->shade_y;
+            p->shade_w = q->shade_w;
+            p->shade_h = q->shade_h;
+            p->shade_before = q->shade_before;
+            p->shade_after = q->shade_after;
+        }
+    // before: each pixel as the earliest step that changed it had it
+    std::vector<uint8_t> done(n, 0);
+    for (const auto& q : patches) {
+        if (!q) continue;
+        for (int y = 0; y < q->h; ++y)
+            for (int x = 0; x < q->w; ++x) {
+                const size_t k = static_cast<size_t>(q->y + y - y0) * p->w + (q->x + x - x0), j = static_cast<size_t>(y) * q->w + x;
+                if (done[k]) continue;
+                done[k] = 1;
+                p->colour_before[k] = q->colour_before[j];
+                p->height_before[k] = q->height_before[j];
+                if (j < q->texture_before.size()) p->texture_before[k] = q->texture_before[j];
+                if (j < q->shaded_before.size()) p->shaded_before[k] = q->shaded_before[j];
+            }
+    }
+    return p;
 }
 
 int ground_level_at(float x, float y) {

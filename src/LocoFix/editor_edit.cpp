@@ -64,6 +64,7 @@
 #include "frozen.h"
 #include "ground.h"
 #include "mirrored.h"
+#include "shadow_bake.h"
 #include "rail_net.h"
 #include "rail_rules.h"
 #include <windowsx.h>
@@ -454,6 +455,8 @@ struct State {
     int frozen = -1;
     // drawn turned over left to right (mirrored.h): the mirror of an object whose pictures have no mirrored look
     bool mirrored = false;
+    // its shadow baked into the ground's picture (shadow_bake.h, "baked shadows" below)
+    bool baked = false;
     // a polar rat's route (rat_route_code), -1 none
     int rat = -1;
 };
@@ -670,6 +673,7 @@ State state_of(uint8_t* o) {
     }
     s.frozen = frozen::held(o);
     s.mirrored = mirrored::is(o);
+    s.baked = shadow_bake::is(o);
     s.rat = rat_route_code(o);
     if (nvid_of(o) == VID_DEPOT) {
         s.factory = true;
@@ -800,6 +804,7 @@ void apply(uint8_t* o, const State& s) {
     if (s.present && s.unit && at<int>(o, O_BEHAVE) != s.behave) act(o, ACT_SET_BEHAVE, s.behave);
     if (s.present && s.frozen != frozen::held(o)) frozen::hold(o, s.frozen);
     if (s.present && s.mirrored != mirrored::is(o)) mirrored::set(o, s.mirrored);
+    if (s.present && s.baked != shadow_bake::is(o)) shadow_bake::set(o, s.baked);
     if (s.present && s.rat >= 0 && s.rat != rat_route_code(o)) give_rat_route_code(o, s.rat);   // its route, from where it stands (a save moves it along)
     if (s.present && s.factory && state_of(o).items != s.items) {
         act(o, ACT_DELETE_ALL_ITEM);
@@ -848,13 +853,14 @@ struct Operation {
     bool start = false;                  // the script's start trains changed (CONVERT made trains of them)
     std::vector<EnemyTrain> start_before, start_after;
     std::shared_ptr<const void> settings_before, settings_after;   // Mission settings (the window) changed
+    uint32_t serial = 0;   // commit's number of the step (the baked shadows that follow it, below)
 };
 
 std::vector<Operation> g_undo, g_redo;
 bool g_dirty = false;
 
 // The history is bounded: a stroke of the ground's tools keeps the picture's rectangle it changed
-// before and after (10 bytes a pixel - a stroke across a big map tens of MB), and the game runs in
+// before and after (12 bytes a pixel - a stroke across a big map tens of MB), and the game runs in
 // 2 GB. At most HISTORY_STEPS steps and HISTORY_BYTES of them are kept, the oldest going first.
 constexpr size_t HISTORY_STEPS = 500, HISTORY_BYTES = 256u << 20;
 bool g_history_full = false;   // the oldest steps have gone (logged once a level)
@@ -866,7 +872,8 @@ size_t op_bytes(const Operation& op) {
         const PaintPatch& p = *op.paint;
         n += (p.colour_before.size() + p.height_before.size() + p.colour_after.size() + p.height_after.size()) *
                  sizeof(uint16_t) +
-             p.texture_before.size() + p.texture_after.size() + p.land_tiles.size() * sizeof(int) +
+             p.texture_before.size() + p.texture_after.size() + p.shaded_before.size() + p.shaded_after.size() +
+             p.land_tiles.size() * sizeof(int) +
              (p.land_before.size() + p.land_after.size()) * sizeof(uint16_t) +
              (p.shade_before.size() + p.shade_after.size()) * sizeof(short);
     }
@@ -903,10 +910,84 @@ template <typename F> void message_by(F build) {
 }
 #define MESSAGE(key, english, ...) message_by([&] { return ui_printf(ui_format(key, english), __VA_ARGS__); })
 
+// ---- baked shadows ----
+//
+// An object's shadow can be baked into the ground's picture (the Select tool's SHADOWS: INTO THE GROUND; shadow_bake.h,
+// editor_ground.h ground_shadows): the object gets a mark that the map saves, casts no shadow of its own, and the
+// picture is darkened where its shadow falls - one even shade where shadows overlap. Whatever changes such an object -
+// moved, turned, mirrored, deleted, put back, the mark put on or taken away - the picture follows: the shadows over
+// where it stood and where it stands are made anew from the baked objects as they are then. That is a part of the
+// step that changed the object (its picture patch, merged with a patch the step has), done when the step is complete:
+// a caller of commit may still add to the step (a building's ground, a stroke's patch), so it is done at the next
+// commit, undo, save, Run the level or frame, whichever comes first (bake_follow_flush).
+struct BakeFollow {
+    bool on = false;
+    int x0 = 0, y0 = 0, x1 = -1, y1 = -1;   // the map's screen coordinates
+    uint32_t serial = 0;                     // the step it belongs to
+};
+BakeFollow g_bake_follow;
+uint32_t g_serial = 0;
+bool ground_paintable(bool quiet);   // the ground's picture, below
+
+void bake_follow_box(int x0, int y0, int x1, int y1) {
+    if (!g_bake_follow.on || g_bake_follow.x1 < g_bake_follow.x0) {
+        g_bake_follow.x0 = x0;
+        g_bake_follow.y0 = y0;
+        g_bake_follow.x1 = x1;
+        g_bake_follow.y1 = y1;
+    } else {
+        g_bake_follow.x0 = (std::min)(g_bake_follow.x0, x0);
+        g_bake_follow.y0 = (std::min)(g_bake_follow.y0, y0);
+        g_bake_follow.x1 = (std::max)(g_bake_follow.x1, x1);
+        g_bake_follow.y1 = (std::max)(g_bake_follow.y1, y1);
+    }
+    g_bake_follow.on = true;
+}
+
+// The step `op` changed an object whose shadow is or was baked: where it stood and where it stands noted.
+void bake_follow_note(const Operation& op) {
+    for (const Change& c : op.changes) {
+        const State &a = c.before, &b = c.after;
+        if (!a.baked && !b.baked) continue;
+        if (a.present == b.present && a.baked == b.baked && a.x == b.x && a.y == b.y && a.z == b.z && a.direction == b.direction &&
+            a.mirrored == b.mirrored)
+            continue;
+        uint8_t* vid = vid_of(c.object);
+        // another turn has another frame: the box widened by half the picture's size (Vid +0x2a6, +0x2a8, its width and height)
+        const int margin = vid ? (std::max)(at<short>(vid, 0x2a6), at<short>(vid, 0x2a8)) / 2 + 2 : 64;
+        int x0, y0, x1, y1;
+        const float place[3] = {a.x, a.y, a.z};
+        if (shadow_bake::box(c.object, 0, 0, x0, y0, x1, y1, place)) bake_follow_box(x0 - margin, y0 - margin, x1 + margin, y1 + margin);
+        if (shadow_bake::box(c.object, 0, 0, x0, y0, x1, y1)) bake_follow_box(x0, y0, x1, y1);
+        g_bake_follow.serial = op.serial;
+    }
+}
+
+// The noted baked shadows into the picture, a part of their step (when it is still the last one; else - its picture
+// gone with no memory for it - the picture follows without a step).
+void bake_follow_flush() {
+    if (!g_bake_follow.on) return;
+    const BakeFollow f = g_bake_follow;
+    g_bake_follow = BakeFollow();
+    if (ground_in_stroke() || !ground_paintable(true)) return;
+    ground_stroke_begin();
+    const int changed = ground_shadows(f.x0, f.y0, f.x1, f.y1);
+    std::shared_ptr<PaintPatch> patch = ground_stroke_end();
+    if (ground_stroke_lost()) patch.reset();
+    if (!patch) return;
+    patch::log("edit: baked shadows follow the step - %d px of the picture shaded or unshaded", changed);
+    if (g_undo.empty() || g_undo.back().serial != f.serial) return;
+    Operation& op = g_undo.back();
+    op.paint = op.paint ? ground_merge_patches({op.paint, patch}) : patch;
+}
+
 // Records what `objects` were (`before`) and are now as one step of the history.
 void commit(const UiText& what, const std::vector<uint8_t*>& objects, const std::vector<State>& before) {
+    bake_follow_flush();   // the step before has its shadows first
     Operation op{what, {}, {}, false, {}, {}};
+    op.serial = ++g_serial;
     for (size_t i = 0; i < objects.size(); ++i) op.changes.push_back({objects[i], before[i], state_of(objects[i])});
+    bake_follow_note(op);
     g_undo.push_back(op);
     g_redo.clear();
     trim_history();
@@ -964,6 +1045,7 @@ void undo(bool redo) {
     // ground as it is now, so an undo in its middle (Ctrl+Z with the button held) took back the step
     // before it, and the stroke's own undo later brought that step back with nothing left to undo
     end_strokes(redo ? "redo" : "undo");
+    bake_follow_flush();   // the last step complete, with its baked shadows
     auto& from = redo ? g_redo : g_undo;
     auto& to = redo ? g_undo : g_redo;
     if (from.empty()) {
@@ -8195,6 +8277,7 @@ bool ground_paintable(bool quiet) {
         MESSAGE("MsgGroundNot", "the ground's picture cannot be read (%s)", why.empty() ? "no ground object" : why.c_str());
         return false;
     }
+    ground_shadows_known();   // the pixels the baked shadows of the map's objects are in
     return true;
 }
 
@@ -12336,9 +12419,11 @@ Sweep g_sweep;
 // after, the push lines, arrivals, factories and start trains from the first step that changed them to
 // the last.
 void merge_steps(unsigned n, const UiText& what) {
+    bake_follow_flush();   // the last step's baked shadows in its patch first
     if (n < 2 || g_undo.size() < n) return;
     Operation merged{what, {}, {}, false, {}, {}};
     std::map<uint8_t*, size_t> index;
+    std::vector<std::shared_ptr<PaintPatch>> paints;   // the steps' pictures (a deleted baked object's shadow)
     for (size_t k = g_undo.size() - n; k < g_undo.size(); ++k) {
         const Operation& op = g_undo[k];
         for (const Change& c : op.changes) {
@@ -12351,6 +12436,7 @@ void merge_steps(unsigned n, const UiText& what) {
             }
         }
         for (const GridChange& g : op.grid) merged.grid.push_back(g);
+        if (op.paint) paints.push_back(op.paint);
         if (op.lines) {
             if (!merged.lines) merged.lines_before = op.lines_before;
             merged.lines = true;
@@ -12376,6 +12462,8 @@ void merge_steps(unsigned n, const UiText& what) {
             merged.settings_after = op.settings_after;
         }
     }
+    if (paints.size() == 1) merged.paint = paints[0];
+    else if (paints.size() > 1 && ground_paintable(true)) merged.paint = ground_merge_patches(paints);
     g_undo.resize(g_undo.size() - n);
     g_undo.push_back(merged);
 }
@@ -15641,6 +15729,54 @@ std::vector<OptionGroup> delete_groups() {
 }
 
 // The Select tool's row: what a box takes, and the mirror (of the selection; with nothing selected, of the copy).
+// The Select tool's SHADOWS: INTO THE GROUND / LIVE - the selected objects' shadows baked into the ground's picture, or
+// cast live again (baked shadows, above). Only what stands still for good: the plants, stones and decorations (the
+// classes B_TERRAIN and B_OBJECT); units, buildings and vehicles keep their live shadows - they move, turn or can be
+// destroyed in play, and a baked shadow would stay behind. Objects that cast no shadow are passed over, and so are the
+// decals (the engine paints them into the ground in play, with no shadow).
+void bake_selected(bool on) {
+    std::vector<uint8_t*> chosen = several();
+    if (chosen.empty()) chosen = g_selection;
+    if (chosen.empty()) {
+        MESSAGE("MsgBakeNothing", "nothing selected - select the objects first (a box takes many)");
+        return;
+    }
+    if (!ground_paintable(false)) return;   // it said why
+    std::vector<uint8_t*> objects;
+    unsigned live = 0, already = 0;
+    for (uint8_t* o : chosen) {
+        // (a decal is painted into the ground in play and casts no shadow there: nothing to bake - editor.md "Vid_Read")
+        if (!shadow_bake::casts(o) || is_decal(nvid_of(o))) continue;
+        if (class_of(o) > 1) {   // B_TERRAIN 0, B_OBJECT 1 (re/types.txt)
+            ++live;
+            continue;
+        }
+        if (shadow_bake::is(o) == on) {
+            ++already;
+            continue;
+        }
+        objects.push_back(o);
+    }
+    const std::string kept = live ? ui_printf(ui_format("MsgBakeLiveKept", " - %u units, buildings or vehicles keep their own shadows "
+                                                                          "(they move or can be destroyed)"), live)
+                                  : std::string();
+    if (objects.empty()) {
+        if (on) MESSAGE("MsgBakeNone", "no shadow to bake among the selected (%u already in the ground)%s", already, kept.c_str());
+        else MESSAGE("MsgUnbakeNone", "none of the selected has its shadow in the ground");
+        return;
+    }
+    const std::vector<State> before = states(objects);
+    for (uint8_t* o : objects) shadow_bake::set(o, on);
+    commit(on ? UiText{"OpBake", "shadows into the ground"} : UiText{"OpUnbake", "shadows live again"}, objects, before);
+    bake_follow_flush();
+    if (on)
+        MESSAGE("MsgBaked", "%u shadows baked into the ground - one even shade where they overlap; these objects cast none of their own now%s",
+                static_cast<unsigned>(objects.size()), kept.c_str());
+    else
+        MESSAGE("MsgUnbaked", "%u objects cast their own shadows again - the ground under them is as before",
+                static_cast<unsigned>(objects.size()));
+}
+
 std::vector<OptionGroup> select_groups() {
     auto takes = [](bool track) {
         return [track] {
@@ -15657,7 +15793,13 @@ std::vector<OptionGroup> select_groups() {
                          option_button({"OptMirrorTopBottom", "TOP-BOTTOM"}, false, [] { mirror_selection(mirror::Axis::TopBottom); })};
     mirrored[1].tip = ui_text("TipMirrorLeftRight", "Ctrl+M: the selection mirrored left-right - with nothing selected, the copy for Ctrl+V");
     mirrored[2].tip = ui_text("TipMirrorTopBottom", "Ctrl+Shift+M: the selection mirrored top-bottom - with nothing selected, the copy for Ctrl+V");
-    return {box, mirrored};
+    OptionGroup shadows{option_label({"OptShadows", "SHADOWS:"}),
+                        option_button({"OptShadowsBake", "INTO THE GROUND"}, false, [] { bake_selected(true); }),
+                        option_button({"OptShadowsLive", "LIVE"}, false, [] { bake_selected(false); })};
+    shadows[1].tip = ui_text("TipShadowsBake", "the selected plants' and stones' shadows painted into the ground: one even shade where they "
+                                               "overlap, and the objects cast none of their own");
+    shadows[2].tip = ui_text("TipShadowsLive", "the selected objects cast their own shadows again, and the ground under them is as it was");
+    return {box, mirrored, shadows};
 }
 
 std::vector<OptionGroup> option_groups() {
@@ -18219,6 +18361,7 @@ void draw_map_frame() {
 void __fastcall DrawScene_editor(void* g, void* edx, int draw) {
     const bool held = editor_level_held() && draw;
     prof::Lap lap;
+    if (held) bake_follow_flush();   // a step's baked shadows (commit) before the frame shows it
     relief_flush();   // the strokes' changes since the last frame: into the picture and its textures
     ground_flush();
     lap.to(prof::ED_FLUSH);
@@ -18817,6 +18960,7 @@ void edit_command(int id) {
 // view; the tool goes back to Select. Only the brushes' settings and the palette (objects.res) stay.
 void edit_reset() {
     if (g_window) KillTimer(g_window, HEIGHT_TIMER);
+    g_bake_follow = BakeFollow();   // the shadows of a step of the level that goes
     g_stroke = Stroke();
     g_entry = 0;
     g_place_direction = 0;
@@ -19166,6 +19310,7 @@ void edit_end_strokes(const char* why) { end_strokes(why); }
 
 void edit_before_save() {
     end_strokes("the map saved");   // the saved map has no half of a stroke
+    bake_follow_flush();
     rats_before_save();
     unsigned kept = 0;
     for (uint8_t* c : all_cars()) {
@@ -19231,7 +19376,7 @@ void keep_position(const int* pos, const std::set<uint8_t*>& dots) {
 }
 
 // editor.cpp's Save out of memory: how many steps the history holds, and all of them dropped when the
-// player says so (a stroke's step keeps its rectangle before and after, 10 bytes a pixel).
+// player says so (a stroke's step keeps its rectangle before and after, 12 bytes a pixel).
 unsigned edit_history_steps() { return static_cast<unsigned>(g_undo.size() + g_redo.size()); }
 void edit_drop_history() {
     const unsigned steps = edit_history_steps();
@@ -19241,6 +19386,7 @@ void edit_drop_history() {
 }
 
 void edit_keep_history() {
+    bake_follow_flush();
     g_kept.clear();
     g_kept_dots.clear();
     for_each_object([](uint8_t* o) {
@@ -20293,4 +20439,13 @@ bool edit_arrivals_track_gone(ArrivalsState& s) {
         }
     }
     return changed;
+}
+
+// editor_ground.cpp's baked shadows: the objects of the level whose shadows are in the picture (not the deleted ones).
+void editor_baked_objects(std::vector<uint8_t*>& out) {
+    out.clear();
+    if (!world()) return;
+    for_each_object([&](uint8_t* o) {
+        if (shadow_bake::is(o)) out.push_back(o);
+    });
 }

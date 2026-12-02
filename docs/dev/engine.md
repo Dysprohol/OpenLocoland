@@ -161,7 +161,8 @@ two volumes over one pixel make x 0.41 and an outline that winds over itself x 1
 own blend (`Graphics_SetBlend` 0x40f000 always sets both factors; only `ALPHABLENDENABLE` is remembered, in the
 flag 0x4000). LocoFix's choice of one shade draws the loop's strips into a mask instead and darkens the picture
 once from it (fix 103 in `changes.md`); it leaves the device as the loop does: the blend `DESTCOLOR, ONE`, no
-texture, every other state it touches put back.
+texture, every other state it touches put back. The editor can bake the same volumes into the ground's picture (fix 104,
+editor-ground.md "Shadows baked into the ground"); a marked object's own shadow is then not drawn.
 
 Worth knowing when changing it: `Graphics_Init` always clears the flags 0x10 (Windows
 cursor drawn with GDI), 0x20 (software device) and 0x40 (triple buffering), so those paths

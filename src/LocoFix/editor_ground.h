@@ -16,6 +16,7 @@ struct PaintPatch {
     int x = 0, y = 0, w = 0, h = 0;
     std::vector<uint16_t> colour_before, height_before, colour_after, height_after;
     std::vector<uint8_t> texture_before, texture_after;   // the painted texture of each pixel (NO_TEXTURE: the original)
+    std::vector<uint8_t> shaded_before, shaded_after;     // whether a baked shadow is in the pixel (ground_shadows)
     // the ground's own colours the stroke changed (editor_ground.cpp, "the land"): its squares of
     // LAND_TILE px, each before and after
     std::vector<int> land_tiles;
@@ -164,6 +165,8 @@ std::shared_ptr<PaintPatch> ground_stroke_end();
 // The last ground_stroke_end had no memory for the patch (it said so in the status line): the caller
 // keeps no step of the history for the stroke. Asked once (the answer is taken).
 bool ground_stroke_lost();
+// A stroke is under way (between ground_stroke_begin and ground_stroke_end).
+bool ground_in_stroke();
 // The picture's changes into the live image's textures: the brushes and the relief only note the
 // rectangle they changed, and a frame writes it once (a texture locked once a frame, not once a dab).
 void ground_flush();
@@ -180,6 +183,21 @@ bool ground_own();
 bool campaign_ground_image(const std::string& image);
 // Undo / redo of a stroke.
 void ground_apply(const PaintPatch& patch, bool after);
+// Objects' shadows baked into the picture (shadow_bake.h; editor-ground.md "Shadows baked into the ground"). Which
+// objects are baked editor_edit.cpp says (editor_baked_objects: the marked ones of the level, not the deleted). A
+// baked pixel is darkened as the engine's shadow darkens the ground, once however many shadows fall on it; the
+// brushes keep it there, and every stroke's end shades the pixels it changed again from the baked objects and the
+// depth as they are then. ground_shadows (inside a stroke): the pixels of the rectangle x0..x1, y0..y1 (the map's
+// screen coordinates, as shadow_bake::box gives them with left = top = 0) shaded where a baked shadow falls now and
+// unshaded where none does; how many changed. ground_shadows_known (once the picture is read, ground_prepare):
+// which pixels of it have a baked shadow, from the marked objects - the picture read has them, so its original and
+// the ground's own colours there are taken as the ground without them.
+int ground_shadows(int x0, int y0, int x1, int y1);
+void ground_shadows_known();
+// Several steps' patches as one (the history's merge_steps, a step and its baked shadows): the rectangle of all of
+// them, before as the earliest patch of a pixel had it, after as the picture is now; the land's squares and the light
+// cells of the one patch that has them (a stroke's - the shadows' own have none).
+std::shared_ptr<PaintPatch> ground_merge_patches(const std::vector<std::shared_ptr<PaintPatch>>& patches);
 // The picture's height at a screen point of the map (0 outside).
 int ground_level_at(float x, float y);
 // Its height texel there as it is (1026 + 8 a level), -1 outside or when the picture is not read.

@@ -29,6 +29,7 @@
 // is saved from the editor only, where the commands are in the stacks.
 #include "mirrored.h"
 #include "patch.h"
+#include "shadow_bake.h"
 
 #include <algorithm>
 #include <cstring>
@@ -241,6 +242,7 @@ void __fastcall Draw_turned(uint8_t* vid, void* edx, uint8_t* obj) {
     reinterpret_cast<Draw_t>(SPRITE_VID_DRAW)(vid, edx, obj);
 }
 void __fastcall Shadow_turned(uint8_t* vid, void* edx, uint8_t* obj) {
+    if (shadow_bake::is(obj)) return;   // its shadow is in the ground's picture (shadow_bake.cpp)
     const Turned turned(vid, obj);
     reinterpret_cast<Draw_t>(SPRITE_VID_SHADOW)(vid, edx, obj);
 }
