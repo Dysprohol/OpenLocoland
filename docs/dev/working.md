@@ -415,7 +415,12 @@ picture.
 
 The result: at 1920x1080 mission 1 and the menus are 1024x768 stretched to 1440x1080, the
 other missions use the whole 1920x1080 with the interface at the window edges (the map
-fills it). In full screen dgVoodoo scales the chosen mode to the monitor
+fills it). Since 2026-12-02 only the map of a small level is stretched: its interface is drawn
+after the stretch, at the window's pixels and at the window's edges (the bar across the bottom,
+the minimap and the money plate in the corners, the objectives at the left edge - over the
+black beside the map where there is some), because drawn in the logical screen it was 1.4
+times the size chosen and changed its size and place at the wheel's first notch ("Zoom with
+the wheel", engine.md "Zoom", a small map). The menus' scenes are stretched whole as before. In full screen dgVoodoo scales the chosen mode to the monitor
 (`ScalingMode = stretched_ar`).
 
 The launcher offers only modes that fit the screen (`resolutions.cpp`): no wider and no taller than
@@ -480,7 +485,12 @@ and zoomed out filtered. Border and arrow scrolling are as fast on the screen at
 zoom. The wheel does nothing over the interface, in a menu, while paused and while the scripts hold the camera
 (an intro); the editor's held level has its own (editor-ui.md "Zoom in the editor"), and a level the editor runs
 (Run the level) zooms as a mission does; a menu keeps the zoom and looks as at zoom 1; a level change goes back to the
-level's own zoom. At the level's own zoom nothing of it runs: the frame is the game's as before (checked
+level's own zoom. On a map smaller than the window (mission 1 on a wide screen, a small custom map) the
+level's own zoom shows the whole map as big as the window takes, the wheel goes only in from there, and the
+interface is drawn apart at that zoom too, from the level's load on - at the size chosen and at the window's
+edges, the same at every step (until 2026-12-02 it was stretched with the map there, 1.4 times on 1920 x 1080,
+and jumped to its own size and to the window's edges at the first notch; engine.md "Zoom", a small map). At the
+own zoom of a map as big as the window or bigger nothing of it runs: the frame is the game's as before (checked
 against the build before it at 1920x1080: the bar's dumps the same, the interface's pixels the same, the
 frame rate not lower). The cost of a frame follows the logical pixels, plus the interface's pass (about
 3.5 ms at 1920x1080, 6.5 at 2560x1440). In the test rig (its virtual adapter, mission 13, frame limit 60,

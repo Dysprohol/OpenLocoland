@@ -6,8 +6,20 @@
 // screen size, view and clips, the mouse mapped in WM_NCHITTEST), so the camera's limits, culling, edge
 // scrolling and world picking work in it as ever. The picture is stretched z times into the middle of the window
 // (bars round it when the map is smaller than the window's view: the whole-map view); the interface is drawn
-// after that, at the window's size. At the level's own zoom (1, or a small map's own stretch) nothing of this is
-// on: the frame is the game's as before.
+// after that, at the window's size. At the level's own zoom of a map as big as the window or bigger nothing of this
+// is on: the frame is the game's as before.
+//
+// A SMALL MAP. A map smaller than the window on an axis has a logical screen of its own size, stretched to the
+// window (screen_scaling.cpp: mission 1's 1024x768 is shown 1.40625 times on 1920x1080). Until 2026-12-02 its
+// interface was drawn in that screen and stretched with it - 1.4 times the size chosen, whatever was chosen, laid out
+// in the map's part of the window - and at the first notch of the wheel it went to the window's pixels and layout:
+// it changed its size and place with the zoom. So such a level's own zoom is a view from its load on
+// (zoom_view_level_loaded, g_own_view): the same logical screen, the same nearest stretch into the same part of the
+// window, and the interface in the second pass at the window's size, laid out in the window - the size chosen on
+// the settings page at every zoom. The whole map smaller than the window: it is shown as big as the window takes
+// (its own zoom, black beside or below it), the wheel only goes in from there, and the bar, the minimap and the
+// plate stand at the window's edges, over the black where there is some. The menus' scenes (the intro, the main
+// menu: old-format maps) keep their stretched screen.
 //
 // THE TWO PASSES. The interface is every object of class FRAME or TEXT (Frame_Construct 0x40c4d0 adds them to
 // World.menu: the state bar, the minimap's frame, the money plate, messages, the mouse tip, script texts such as
@@ -76,6 +88,7 @@ bool status_bar_rebuild(uint8_t* player);     // status_bar.cpp
 void status_bar_room(uint8_t* player);
 void interface_messages_rescale();            // interface_texts.cpp
 bool editor_level_held();                     // editor.cpp
+bool level_current_format(const char* map);   // editor.cpp: a mission or a custom map, not a menu's scene
 void edit_interface_pass();                   // editor_edit.cpp: the editor's interface, at the window's size
 int __cdecl whole_layer_filter(const uint8_t* object);   // below
 
@@ -121,6 +134,7 @@ void** vtable(void* com) { return *reinterpret_cast<void***>(com); }
 
 bool g_installed = false;
 bool g_view = false;        // a zoom view is in effect (not the level's own screen)
+bool g_own_view = false;    // the level's own zoom is a view too: a map smaller than the window ("A small map")
 bool g_menu = false;        // a menu is up: its screen, one pass
 double g_z = 1.0;           // the view's factor
 int g_view_w = 0, g_view_h = 0, g_surface_w = 0, g_surface_h = 0;
@@ -921,8 +935,9 @@ void zoom_view_layout_end(void* token) {
     delete f;
 }
 
-// status_bar.cpp / minimap.cpp: map pixels per window pixel of the interface's height (the camera's room below
-// the map is the bar's height in map pixels), 1 at the level's own screen.
+// status_bar.cpp / minimap.cpp / camera.cpp: map pixels per window pixel of the interface's height (the camera's
+// room below the map is the bar's height in map pixels, the editor's margin past the map its bar's and rows'), 1 at
+// the level's own screen.
 double zoom_view_room() { return g_view ? 1.0 / g_z : 1.0; }
 
 // screen_scaling.cpp, after Direct3D's EndScene of a split frame: the stretch of `source` (the logical picture
@@ -1044,7 +1059,8 @@ bool zoom_view_apply(double z, double surface_z) {
     if (!g_installed || !world() || !graphics()) return false;
     const bool was_view = g_view;
     uint8_t* player = at<uint8_t*>(world(), 0x220);   // World.players[0], the human
-    if (std::fabs(z - zoom_view_base()) < 1e-6) {
+    const bool own = std::fabs(z - zoom_view_base()) < 1e-6;
+    if (own && !g_own_view) {
         if (!screen_set_view(1, 1, 0, 0, nullptr)) return false;
         g_view = false;
         g_menu = false;
@@ -1075,6 +1091,7 @@ bool zoom_view_apply(double z, double surface_z) {
             if (!was_view || screen_zoom_view()) return false;   // the view before stays
             // no surfaces for the new view nor the old: the level's own screen came back - its interface too
             g_view = false;
+            g_own_view = false;
             g_menu = false;
             g_z = zoom_view_base();
             move_interface(false);
@@ -1091,7 +1108,8 @@ bool zoom_view_apply(double z, double surface_z) {
         g_surface_w = sw;
         g_surface_h = sh;
         g_target = target;
-        const bool whole = std::fabs(z - std::round(z)) < 1e-6 && z >= 1.0;   // 2, 3: exact big pixels
+        // 2, 3: exact big pixels; a small map's own zoom: the stretch its screen has always had (screen_scaling.cpp)
+        const bool whole = (std::fabs(z - std::round(z)) < 1e-6 && z >= 1.0) || own;
         g_filtered = g_filter_setting == 1 || (g_filter_setting == 2 && !whole);
         g_sharp = g_filtered && g_filter_setting == 2 ? sharp_scale(z, w, h) : 1;
         g_sharp_grow = g_sharp > 1 && std::fabs(z - surface_z) < 1e-9;   // a step reached, not a glide's frame
@@ -1159,6 +1177,7 @@ void zoom_view_restored() {
     }
     patch::log("zoom: no surfaces for the view after the loss - the level's own zoom");
     g_view = false;
+    g_own_view = false;
     g_menu = false;
     g_z = zoom_view_base();
     move_interface(false);
@@ -1169,10 +1188,52 @@ void zoom_view_restored() {
 // zoom.cpp: a level is loading - its own screen again (screen_scaling.cpp does the surfaces).
 void zoom_view_level_loading() {
     g_view = false;
+    g_own_view = false;
     g_menu = false;
     g_z = 1.0;
     g_minimap_pending = false;
     g_brighten_pending = false;
+}
+
+// screen_scaling.cpp, right after a level is loaded and has its screen: A SMALL MAP (see the top). The level's own
+// zoom becomes a view - the same logical screen and the same stretch into the same part of the window, drawn in two
+// passes - so nothing is on the screen yet that was laid out for the stretched screen: no object is moved, no bar
+// built again. Not for the menus' scenes (the old-format maps: the intro, the main menu), which are laid out for
+// their 1024x768 screen and stretched whole, as ever.
+void zoom_view_level_loaded() {
+    if (!g_installed || !world() || !graphics()) return;
+    int bw = 0, bh = 0;
+    screen_base_size(bw, bh);
+    if (bw <= 0 || bh <= 0 || (bw == window_w() && bh == window_h())) return;   // the window's own screen
+    const char* map = at<const char*>(world(), 0x14);   // World.levelFile
+    if (!level_current_format(map)) return;
+    const double z = zoom_view_base();
+    int w, h;
+    zoom_view_size(z, w, h);
+    const int tw = (std::min)(static_cast<int>(std::lround(w * z)), window_w());
+    const int th = (std::min)(static_cast<int>(std::lround(h * z)), window_h());
+    RECT target;
+    target.left = (window_w() - tw) / 2;
+    target.top = (window_h() - th) / 2;
+    target.right = target.left + tw;
+    target.bottom = target.top + th;
+    if (!screen_set_view(w, h, w, h, &target)) {
+        patch::log("zoom: no view for the small map's own screen - its interface is stretched with it");
+        return;
+    }
+    fog_buffer_cover(w, h);
+    g_view = g_own_view = true;
+    g_menu = false;
+    g_z = z;
+    g_view_w = g_surface_w = w;
+    g_view_h = g_surface_h = h;
+    g_target = target;
+    g_filtered = g_filter_setting == 1;   // the stretch this screen has always had: nearest
+    g_sharp = 1;
+    g_sharp_grow = false;
+    patch::log("zoom: a map smaller than the window - its own screen %dx%d is a view at %d/1000, the interface at the "
+               "window's size",
+               w, h, static_cast<int>(z * 1000 + 0.5));
 }
 
 void install_zoom_view() {

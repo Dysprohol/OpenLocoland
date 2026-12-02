@@ -285,6 +285,13 @@ bool current_format(const char* map) {
     return found;
 }
 
+}  // namespace
+
+// zoom_view.cpp: a level of the game (a mission, a custom map) as opposed to the menus' scenes.
+bool level_current_format(const char* map) { return map && current_format(map); }
+
+namespace {
+
 void hold_level(uint8_t* w, bool hold) {
     g_held = hold;
     if (hold) {

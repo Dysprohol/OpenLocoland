@@ -1150,6 +1150,15 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       or left out by name on another computer; the launcher's new row Mods switches them all off. First mod:
       `examples/mods/mortar-test`, Charybdis's mortar as a gun of its own and a mortar car with a turning gun made
       in Blender.
+  100. the interface keeps its size on a small map (`zoom_view.cpp` "A small map", `screen_scaling.cpp`; engine.md
+      "The interface's size", "Zoom"; reported on Discord for v0.2.14-beta.2, 2026-12-01): on a map smaller than
+      the window - mission 1 on a wide screen, a small custom map - the bar, the minimap, the texts and the
+      editor's interface were drawn inside the map's picture and stretched with it (1.4 times on 1920 x 1080,
+      whatever INTERFACE SIZE said), and at the first notch of the wheel they went to the size chosen and to the
+      window's edges: the interface resized with the zoom. Now it is drawn apart from the map at every zoom, the
+      normal one too, from the level's load on: the size chosen, at the window's edges. The map itself is shown as
+      before - whole, as big as the window takes, black beside it, the wheel going in from there. The menus and
+      the intro are as before; so is every map as big as the window or bigger, and a 1024 x 768 window.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
