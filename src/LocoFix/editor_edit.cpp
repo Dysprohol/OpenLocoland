@@ -94,6 +94,7 @@ int draw_vid_army(int army);   // army_colours.cpp: the army whose colours Graph
 const char* object_name(int nvid);  // editor_panel.cpp: the palette's names of the objects
 bool palette_state(int nvid, int& behave, std::vector<short>& items);   // editor_panel.cpp
 int palette_icon(int nvid);                                             // editor_panel.cpp
+bool palette_has(int nvid);                                             // editor_panel.cpp: the palette offers it
 int palette_first_frame();                                              // editor_panel.cpp
 uint8_t* minimap_editor_frame(int& size, int screen_w);   // minimap.cpp: the held editor's minimap
 void minimap_editor_rect(float left, float top, int size, const uint8_t* frame, float& l, float& t, float& w, float& h);
@@ -924,10 +925,15 @@ struct BakeFollow {
     bool on = false;
     int x0 = 0, y0 = 0, x1 = -1, y1 = -1;   // the map's screen coordinates
     uint32_t serial = 0;                     // the step it belongs to
+    // the step only added baked shadows (objects placed or put back with them, marks put on): those objects, whose
+    // shadows are added each over its own box (ground_shadows_add) - not every baked shadow of the rectangle again
+    std::vector<uint8_t*> added;
+    bool other = false;
 };
 BakeFollow g_bake_follow;
 uint32_t g_serial = 0;
 bool ground_paintable(bool quiet);   // the ground's picture, below
+bool bake_new(uint8_t* o);   // a new object's shadow baked when it may be (bakes_by_default, the Select tool's row, below)
 
 void bake_follow_box(int x0, int y0, int x1, int y1) {
     if (!g_bake_follow.on || g_bake_follow.x1 < g_bake_follow.x0) {
@@ -952,6 +958,10 @@ void bake_follow_note(const Operation& op) {
         if (a.present == b.present && a.baked == b.baked && a.x == b.x && a.y == b.y && a.z == b.z && a.direction == b.direction &&
             a.mirrored == b.mirrored)
             continue;
+        const bool adds = b.present && b.baked &&
+                          (!a.present || (!a.baked && a.x == b.x && a.y == b.y && a.z == b.z && a.direction == b.direction && a.mirrored == b.mirrored));
+        if (adds) g_bake_follow.added.push_back(c.object);
+        else g_bake_follow.other = true;
         uint8_t* vid = vid_of(c.object);
         // another turn has another frame: the box widened by half the picture's size (Vid +0x2a6, +0x2a8, its width and height)
         const int margin = vid ? (std::max)(at<short>(vid, 0x2a6), at<short>(vid, 0x2a8)) / 2 + 2 : 64;
@@ -966,21 +976,29 @@ void bake_follow_note(const Operation& op) {
 // The noted baked shadows into the picture, a part of their step (when it is still the last one; else - its picture
 // gone with no memory for it - the picture follows without a step).
 void bake_follow_flush() {
-    if (!g_bake_follow.on) return;
+    if (!g_bake_follow.on) {
+        if (g_bake_follow.other || !g_bake_follow.added.empty()) g_bake_follow = BakeFollow();   // nothing with a shadow noted
+        return;
+    }
     const BakeFollow f = g_bake_follow;
     g_bake_follow = BakeFollow();
     if (ground_in_stroke() || !ground_paintable(true)) return;
     LARGE_INTEGER t0, t1, hz;
     QueryPerformanceCounter(&t0);
     ground_stroke_begin();
-    const int changed = ground_shadows(f.x0, f.y0, f.x1, f.y1);
+    const bool adds = !f.other && !f.added.empty();
+    const int changed = adds ? ground_shadows_add(f.added) : ground_shadows(f.x0, f.y0, f.x1, f.y1);
     std::shared_ptr<PaintPatch> patch = ground_stroke_end();
     QueryPerformanceCounter(&t1);
     QueryPerformanceFrequency(&hz);
     if (ground_stroke_lost()) patch.reset();
     if (!patch) return;
-    patch::log("edit: baked shadows follow the step - %d px of the picture shaded or unshaded, %d x %d px looked at, in %.0f ms", changed,
-               f.x1 - f.x0, f.y1 - f.y0, (t1.QuadPart - t0.QuadPart) * 1000.0 / static_cast<double>(hz.QuadPart));
+    if (adds)
+        patch::log("edit: baked shadows follow the step - %u objects' shadows added, %d px of the picture shaded, in %.0f ms",
+                   static_cast<unsigned>(f.added.size()), changed, (t1.QuadPart - t0.QuadPart) * 1000.0 / static_cast<double>(hz.QuadPart));
+    else
+        patch::log("edit: baked shadows follow the step - %d px of the picture shaded or unshaded, %d x %d px looked at, in %.0f ms", changed,
+                   f.x1 - f.x0, f.y1 - f.y0, (t1.QuadPart - t0.QuadPart) * 1000.0 / static_cast<double>(hz.QuadPart));
     if (g_undo.empty() || g_undo.back().serial != f.serial) return;
     Operation& op = g_undo.back();
     op.paint = op.paint ? ground_merge_patches({op.paint, patch}) : patch;
@@ -1310,6 +1328,20 @@ const std::vector<Piece>& pieces_of_kind(int host, int direction = 0, bool turne
 }
 
 const std::vector<Piece>& kinds_of(uint8_t* host) { return pieces_of_kind(nvid_of(host), at<int>(host, O_DIRECTION), mirrored::is(host)); }
+
+// A VID that is a piece of a whole (in some slot of some whole, any of the slot's choices): the missions' scripts and
+// the engine swap or take away such pieces (a corkscrew broken, Charybdis's eye dead).
+bool whole_piece_vid(int nvid) {
+    static std::set<int> pieces;
+    if (pieces.empty())
+        for (int host : WHOLES)
+            for (int frame = 0; frame < whole_frames(host); ++frame)
+                for (const Piece& p : make_pieces(host, frame)) {
+                    pieces.insert(p.nvid);
+                    for (const PieceChoice& c : p.choices) pieces.insert(c.nvid);
+                }
+    return pieces.count(nvid) != 0;
+}
 
 // The sockets of a host turned to `direction`, on the other side of it when it is drawn turned over.
 std::vector<Socket> sockets_as(int nvid, int direction, bool turned) {
@@ -4935,6 +4967,7 @@ void place(POINT p) {
     }
     objects.push_back(o);
     if (entry().red) set_red(o, true);
+    bake_new(o);   // a plant's, a stone's shadow into the ground (with the step's commit)
     std::pair<int, int> water = {-1, -1};
     if (is_region(o)) {   // a region from the palette: a rectangle to start with, sized in its panel
         // the light water's picture is tiled in whole 128 px tiles from the rectangle's top-left corner
@@ -5050,6 +5083,9 @@ struct Copy {
     // a mirror in place: the rail points of the copy's rails that the mission's own points stand on (an order's, an
     // arrival's, a plan's, a start train's) - mirrored with the copy, so those points follow (not on the clipboard)
     std::vector<ClipEnd> marks;
+    // each object's baked shadow known (its state's `baked`): false for a copy from an editor whose clipboard did
+    // not hold them - its objects are baked as new ones (bake_new)
+    bool baked_known = true;
 };
 Copy g_clip;
 
@@ -5214,8 +5250,10 @@ bool clip_of(const std::vector<uint8_t*>& chosen, Copy& copy, std::vector<uint8_
 // only. A copy with track in it - rails, cars or push lines - or with an object drawn turned over is version
 // 2, which an editor of version 1 refuses whole (it would lay the rails as loose objects): after each object's
 // fields of version 1 its `level`, a rail's turn, a car's ends, couplings, flags and its place along its links,
-// a post's rail point, whether it is drawn turned over; after the objects the push lines.
-constexpr uint32_t CLIP_MAGIC = 0x424f4c4f, CLIP_VERSION = 1, CLIP_VERSION_TRACK = 2;
+// a post's rail point, whether it is drawn turned over; after the objects the push lines. At the very end, in
+// both versions, "BAKD" and a byte an object, 1 when its shadow is baked into the ground: an editor that does not
+// know it stops reading before it (it reads the count's objects and the lines, and nothing checks what follows).
+constexpr uint32_t CLIP_MAGIC = 0x424f4c4f, CLIP_VERSION = 1, CLIP_VERSION_TRACK = 2, CLIP_BAKED = 0x444b4142;
 constexpr uint32_t CLIP_MAX_OBJECTS = 4096, CLIP_MAX_ITEMS = 256, CLIP_MAX_LINES = 1024;
 UINT clip_format() {
     static const UINT format = RegisterClipboardFormatA("OpenLocoland editor objects");
@@ -5310,6 +5348,8 @@ std::string clip_bytes(const Copy& copy) {
             w.put(static_cast<int32_t>(l.no_building));
         }
     }
+    w.put(CLIP_BAKED);
+    for (const Clip& c : copy.objects) w.put(static_cast<uint8_t>(c.state.baked));
     return w.bytes;
 }
 
@@ -5438,6 +5478,15 @@ int clip_from_clipboard(Copy& copy, bool& other) {
             l.flag = r.get<int32_t>();
             l.no_building = r.get<int32_t>() ? 1 : 0;
             read.lines.push_back(l);
+        }
+    }
+    // the baked shadows, when the copying editor wrote them (Windows may hand over more bytes than were put: the tag decides)
+    read.baked_known = false;
+    if (r.ok && read.objects.size() == count && r.pos + 4 + count <= bytes.size()) {
+        ClipReader b = r;
+        if (b.get<uint32_t>() == CLIP_BAKED) {
+            for (Clip& c : read.objects) c.state.baked = b.get<uint8_t>() == 1;
+            read.baked_known = b.ok;
         }
     }
     if (!r.ok || read.objects.size() != count || count == 0) {
@@ -8022,6 +8071,7 @@ void decal_step(bool first) {
             px = pl.x, py = pl.y, pz = pl.z, direction = pl.direction;
         }
         if (uint8_t* o = create(nvid, px, py, pz, direction, g_stroke.army)) {
+            bake_new(o);   // baked when the stroke's step is committed: once for the stroke, not each frame
             g_stroke.made.push_back(o);
             ++placed;
         }
@@ -8142,8 +8192,10 @@ void lay_pipe_line() {
         return;
     }
     for (const PipePiece& p : pieces)
-        if (uint8_t* o = create(VID_PIPE, p.x, p.y, ground_z(v, p.x, p.y) + lift, direction_of_frame(p.frame, at<int>(v, V_ND_DIR)), 0))
+        if (uint8_t* o = create(VID_PIPE, p.x, p.y, ground_z(v, p.x, p.y) + lift, direction_of_frame(p.frame, at<int>(v, V_ND_DIR)), 0)) {
+            bake_new(o);
             g_stroke.made.push_back(o);
+        }
     g_pipe_end_known = true;
     g_pipe_end_x = g_pipe.bx;
     g_pipe_end_y = g_pipe.by;
@@ -11605,6 +11657,8 @@ void paste_at(const Copy& copy, float x, float y, const UiText& what) {
         st.x = px, st.y = py, st.z = pz;
         st.present = true;
         st.car = false;
+        if (!copy.baked_known) st.baked = bake_new(o);   // from an editor that did not say: as a new object
+        else if (st.baked && !ground_paintable(true)) st.baked = false;   // no picture to bake into: its own shadow
         apply(o, st);
         made.push_back(o);
         made_of[ci] = o;
@@ -15734,16 +15788,97 @@ std::vector<OptionGroup> delete_groups() {
 }
 
 // The Select tool's row: what a box takes, and the mirror (of the selection; with nothing selected, of the copy).
+// ---- what is baked by default ----
+//
+// A new object's shadow goes into the ground when it is placed (the maintainer's choice of 2026-12-02: the plants', the
+// stones', the ground pillars' islands without the stacks of dark discs) - but only an object whose shadow nothing in
+// play can move or take away, so that a baked shadow is never left behind on the ground. What the rule takes, from
+// objects.res (editor-ground.md "Baked by default" lists the kinds):
+//   - the classes B_TERRAIN and B_OBJECT, sprite types U_TERRAIN and U_OBJECT only - no unit, building, train car,
+//     gun, region, rail or a gun's turret;
+//   - a picture with a shadow (shadow_bake::casts), not a decal;
+//   - no hit points (Vid.maxHp 0): nothing can destroy it;
+//   - one still frame: no animation but ANI_STAND, of one frame a direction (a flag, a fountain, a gear, a fire);
+//   - no animation that makes another object (Vid.childNvid, VID_CHILD): the generators of smoke and sparks, and
+//     the ruins that a dying turns back into a building (the repair point's 105 makes a 104);
+//   - none of the VID flags VFLAG_IN_OBJECT_MAP (0x40: the engine finds it by its place - walls, the buildings of
+//     the decor, bridges, platforms), VFLAG_CRATE (0x20: the money crates a train picks up, and one ice stone),
+//     VFLAG_DEAD (0x2000: the dead forts' guns and depot, Charybdis's dead pieces, the dead anthill, lanterns -
+//     what the missions put in place of something destroyed) and VFLAG_BOBBING (0x10000: it bobs up and down);
+//   - not a flat light spot, not a wreck, a flag, an effect of the palette's EFFECTS, a whole or a piece of one
+//     (the engine and the missions' scripts swap and take away a whole's pieces);
+//   - one the palette offers (palette_has): what only the missions place (the volcano's plug 531) stays live.
+// That leaves 65 kinds of objects.res: the trees, bushes, flowers, cacti, mushrooms, crystals and stones of every
+// land, the three ground pillars (623, 624, 628), the volcanic rocks, the fence, the railway lamp and the oil pipes.
+// A map's own script could still take one away (it can find any object): the help says so; LIVE gives an object its
+// own shadow back.
+constexpr bool BAKE_NEW_OBJECTS = true;   // the one switch: false - new objects cast their own shadows, as before
+constexpr uint32_t VFLAG_CRATE = 0x20, VFLAG_IN_OBJECT_MAP = 0x40, VFLAG_DEAD = 0x2000, VFLAG_BOBBING = 0x10000;
+constexpr int ANIMATIONS = 17;   // Vid.animFrames, frames a direction of each animation (formats.md "objects.res")
+constexpr size_t V_CHILD_NVID = 0x1bc;   // Vid.childNvid[17]: the object each animation makes
+
+bool bakes_by_default(uint8_t* o) {
+    uint8_t* v = o ? vid_of(o) : nullptr;
+    if (!v || removed(o) || class_of(o) > 1) return false;   // B_TERRAIN 0, B_OBJECT 1
+    if (at<uint32_t>(v, V_SPRITE_TYPE) & ~3u) return false;  // U_TERRAIN 1, U_OBJECT 2
+    const int nvid = nvid_of(o);
+    if (is_decal(nvid) || !shadow_bake::casts(o) || at<int>(v, V_MAX_HP) > 0) return false;
+    const uint32_t flags = at<uint32_t>(v, V_FLAGS);
+    if (flags & (VFLAG_CRATE | VFLAG_IN_OBJECT_MAP | VFLAG_DEAD | VFLAG_BOBBING)) return false;
+    if ((flags & VID_SCREEN) && at<float>(v, V_SIZE_Z) <= 1) return false;   // a flat light spot
+    for (int a = 0; a < ANIMATIONS; ++a)
+        if (at<int>(v, V_ANIM_FRAMES + 4 * a) > (a == ANI_STAND ? 1 : 0) || at<int>(v, V_CHILD_NVID + 4 * a) != 0) return false;
+    return palette_has(nvid) && !wreck_vid(nvid) && !is_flag(nvid) && !effect_vid(nvid) && !whole_piece_vid(nvid) && sockets_of(nvid, 0).empty() &&
+           pieces_of_kind(nvid, 0).empty();
+}
+
+// A new object's shadow baked when the rule takes it (and the ground's picture can be painted): its mark now, the
+// picture with the commit of its step (bake_follow_note) - a stroke or a scatter of hundreds is one bake at its end.
+bool bake_new(uint8_t* o) {
+    if (!BAKE_NEW_OBJECTS || !bakes_by_default(o) || !ground_paintable(true)) return false;
+    shadow_bake::set(o, true);
+    return true;
+}
+
 // The Select tool's SHADOWS: INTO THE GROUND / LIVE - the selected objects' shadows baked into the ground's picture, or
 // cast live again (baked shadows, above). Only what stands still for good: the plants, stones and decorations (the
 // classes B_TERRAIN and B_OBJECT); units, buildings and vehicles keep their live shadows - they move, turn or can be
 // destroyed in play, and a baked shadow would stay behind. Objects that cast no shadow are passed over, and so are the
-// decals (the engine paints them into the ground in play, with no shadow).
+// decals (the engine paints them into the ground in play, with no shadow). With nothing selected it is the whole map:
+// INTO THE GROUND bakes every object the default rule takes (bakes_by_default - an old map's plants at once), LIVE
+// gives every baked object of the map its own shadow back.
+void bake_map(bool on) {
+    if (!ground_paintable(false)) return;   // it said why
+    std::vector<uint8_t*> objects;
+    for_each_object([&](uint8_t* o) {
+        if (!removed(o) && shadow_bake::is(o) != on && (on ? bakes_by_default(o) : true)) objects.push_back(o);
+    });
+    if (objects.empty()) {
+        if (on) MESSAGE("MsgBakeMapNone", "nothing on the map to bake - every plant, stone and still decoration has its shadow in the ground already");
+        else MESSAGE("MsgUnbakeMapNone", "no shadow of the map is in the ground");
+        return;
+    }
+    std::map<int, int> kinds;   // for the log: which VIDs, how many of each
+    for (uint8_t* o : objects) ++kinds[nvid_of(o)];
+    std::string listed;
+    for (const auto& k : kinds) listed += ui_printf(" %d x%d", k.first, k.second);
+    patch::log("edit: the map's shadows %s - VIDs%s", on ? "into the ground" : "live again", listed.c_str());
+    const std::vector<State> before = states(objects);
+    for (uint8_t* o : objects) shadow_bake::set(o, on);
+    commit(on ? UiText{"OpBakeMap", "the map's shadows into the ground"} : UiText{"OpUnbakeMap", "the map's shadows live again"}, objects, before);
+    bake_follow_flush();
+    if (on)
+        MESSAGE("MsgBakedMap", "%u shadows of the map baked into the ground - the plants, stones and still decorations; units, buildings, "
+                               "vehicles and what moves keep their own", static_cast<unsigned>(objects.size()));
+    else
+        MESSAGE("MsgUnbakedMap", "%u objects of the map cast their own shadows again", static_cast<unsigned>(objects.size()));
+}
+
 void bake_selected(bool on) {
     std::vector<uint8_t*> chosen = several();
     if (chosen.empty()) chosen = g_selection;
     if (chosen.empty()) {
-        MESSAGE("MsgBakeNothing", "nothing selected - select the objects first (a box takes many)");
+        bake_map(on);
         return;
     }
     if (!ground_paintable(false)) return;   // it said why

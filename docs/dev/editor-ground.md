@@ -1855,7 +1855,7 @@ The editor keeps which pixels carry a baked shadow (a byte a pixel, in the strok
   takes them as the ground without them for the picture's original and the ground's own colours (divided back).
 In the original game, without LocoFix, the mark is a command it does not know and drops: the object casts its own
 shadow over the baked one, and the ground under it is darkened twice. Limits: the shadow is the object's frame as it
-stood when baked (a tree's sway, VID flag 0x10000, is not in it); it falls on the ground only (a live shadow also
+stood when baked (the plants and stones have one still frame: none of them sways or bobs); it falls on the ground only (a live shadow also
 darkens a sprite standing in it); a baked shadow would stay if a map's script took its object away.
 Checked in the game (1920 x 1080, l02, the rig): 15 trees baked, undone, done again, saved and loaded back (the same
 12531 px found again), and in Run the level their marks kept out of the engine's way; three dandelion trees placed on
@@ -1872,6 +1872,53 @@ live shadows also fall on the neighbouring pillars and darken their lower parts;
 block comes out lighter (9 % of its pixels, 2-3 of 255 on average): for a dense block ONE SHADE keeps that
 shading. 210 pillars bake in about 0.1 s; a frame of Run the level costs the same as before (60 fps, the shadows'
 pass 0.6 ms either way).
+
+**Baked by default** (2026-12-02, the maintainer's word after the pillars' test: "daj domyślnie wypalenie";
+`editor_edit.cpp` "what is baked by default"). An object placed in the editor whose shadow nothing in play can move
+or take away has it baked at once, with no click more: a click of the Place tool, a stroke or a scatter of the
+Decals' way (one bake when the stroke's step is committed, not one a frame), the pipeline's pieces, and a paste
+from an editor whose clipboard did not hold the marks. One function decides (`bakes_by_default`) and one switch
+turns the default off (`BAKE_NEW_OBJECTS`). It takes an object that is:
+- of the class `B_TERRAIN` or `B_OBJECT` and the sprite types `U_TERRAIN` / `U_OBJECT` only - never a unit, a
+  building, a train car, a gun, a region, a rail or a turret;
+- drawn with a shadow (`shadow_bake::casts`) and not a decal;
+- without hit points (`Vid.maxHp` 0): nothing destroys it;
+- one still frame: no animation but `ANI_STAND`, of one frame a direction - not a flag, a fountain, a gear, a pump,
+  a fire, a fan, a crane, a firework, a light spot that pulses;
+- no animation that makes another object (`Vid.childNvid`, +0x1bc): not a generator of smoke or sparks, not a ruin
+  that a dying turns back into a building (the repair point's ruin 105 makes a 104);
+- without the VID flags 0x40 (the object map: the engine finds it by its place - walls, the decor's buildings,
+  bridges, platforms, towers, pipes of the buildings, signs), 0x20 (the money crates, and one ice stone, 283),
+  0x2000 (the dead forts' guns, the dead depot, Charybdis's dead pieces, the dead anthill, lanterns - what the
+  missions put in the place of something destroyed) and 0x10000 (bobbing);
+- not a flat light spot, a wreck, a flag, one of the palette's EFFECTS, a whole or a piece of one (the citadel's
+  corkscrews, Charybdis's parts, a level exit's top - the engine and the missions' scripts swap and take those);
+- offered by the palette (`palette_has`, a mod's object too): what only the missions place stays live (the
+  volcano's plug 531, which a volcano's script may blow away).
+Of the 264 kinds of class TERRAIN and OBJECT in objects.res that leaves 65: the trees, bushes, flowers, cacti,
+mushrooms, crystals, icicles and stones of the forest, swamp, meadow, desert, ice and park lands, the three ground
+pillars (623, 624, 628), the volcanic rocks (292), the fence (626), the railway lamp (151) and the oil pipes (632).
+Left live: 47 kinds with hit points (the decor's buildings among them), 66 of the object map, 43 animated, 20 that
+make another object, 12 of other sprite types, 4 crates, 3 wholes or pieces, 2 effects and 2 the palette does not
+offer. A map's own script can still find any object and take it away - its baked shadow would
+stay (the help says so); LIVE gives an object its own shadow back. The choice by hand stays wider: INTO THE GROUND
+with a selection bakes any selected object of the two classes, the author's call.
+With nothing selected, the Select tool's two buttons act on the whole map: INTO THE GROUND bakes every object the
+rule takes - an older map's plants at once, one step -, LIVE gives every baked object of the map its shadow back.
+A map is never changed by being opened: its objects keep the marks they were saved with, so an older map, and every
+original mission, keeps its live shadows. A map on a campaign's ground picture takes the picture as its own at the
+first baked shadow, as at the first stroke of paint. The clipboard carries the marks (after everything else, "BAKD"
+and a byte an object, which an older editor does not read): a copy, a paste and a duplicate keep each object's
+choice, in another editor too. There is no setting for the author: LIVE and the map-wide buttons cover the other way.
+Speed: a step that only adds baked objects (a click, a stroke's step, a paste) shades just their own shadows over
+what is already shaded (`ground_shadows_add`), and the stroke's end does not redo the picture after it
+(`g_stroke_shadows`); any other step (a move, a turn, a delete, the ground raised under them) redoes the rectangle
+from the marks. Unshading puts back the picture's own pixel when shading it gives the pixel shown, so a move there
+and back ends on the same picture, not one colour step off. Measured in the rig (1920x1080, 2026-12-02): a click
+1-9 ms; a scatter stroke of about 66 bushes 6-23 ms; a nudge of 383 baked bushes 80-107 ms a step; a delete of 383
+6 ms; a paste of 71 objects 15 ms; the whole of mission 2 baked (541 objects) in 123 ms and made live in 39 ms, back
+to the identical picture; 396 baked bushes run the level at 60 fps. At 1024x768 the row and both hints fit whole (the hints are kept
+under 150 letters for that: a longer one is cut at the view's edge).
 
 The objects themselves in the ground's picture (#17) are the engine's own way with the decals:
 `GroundVid_BakeObject` (0x453420) has `SpriteVid_DrawIntoTile` (0x4520f0) draw the object's frame into every tile it

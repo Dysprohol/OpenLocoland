@@ -193,6 +193,10 @@ void ground_apply(const PaintPatch& patch, bool after);
 // which pixels of it have a baked shadow, from the marked objects - the picture read has them, so its original and
 // the ground's own colours there are taken as the ground without them.
 int ground_shadows(int x0, int y0, int x1, int y1);
+// ground_shadows_add (inside a stroke): only `objects`' shadows added, each over its own box - the shadows of new
+// objects when nothing else changed (placing, a scatter): the same pixels as ground_shadows, since a pixel is shaded
+// when any baked shadow falls on it, without going over every baked object in a wide rectangle; how many changed.
+int ground_shadows_add(const std::vector<uint8_t*>& objects);
 void ground_shadows_known();
 // Several steps' patches as one (the history's merge_steps, a step and its baked shadows): the rectangle of all of
 // them, before as the earliest patch of a pixel had it, after as the picture is now; the land's squares and the light
