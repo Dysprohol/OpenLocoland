@@ -88,8 +88,7 @@ and the tester's "how do I change an object's height" had no answer either. Now:
   back (the ground's world y from the bottom of the screen up, by the stretches between the cells'
   middles, 8 px, the height linear along each), every pixel gets the first ground point that reaches it - raised ground shows higher and hides what is behind
   it, lowered ground may be hidden by the ground in front -, that point's texel from where the old
-  heights showed it, lightened or darkened by the new slope against the old one (light from the upper
-  left, half of it ambient: a steep face toward the viewer stays readable), and its height texel
+  heights showed it, lightened or darkened by the new slope against the old one (*the light* below), and its height texel
   raised by 8 a level. The old picture's rows are walked too (`shown`: the ground point each row
   showed): a point's texel is the one of the two rows around its old screen row whose point is nearest
   to it, its height texel moved from that point's level to its own new one - on a slope seen at a
@@ -221,6 +220,30 @@ and the tester's "how do I change an object's height" had no answer either. Now:
   picture's heights where it paints, MAP_RULES.md 2). Chosen over an overlay alone because it shows
   in the game too: the hill is in the saved picture, the objects stand on what is seen, the depth hides
   what is behind it; the cost is a picture of the map's own (a few MB) once the ground is shaped.
+- *The light* (`Grid::light`, since 2026-12-02). The sun is where the engine's shadows put it:
+  `SpriteVid_DrawShadow` throws a point of height h to x + 0.35 h, y - 0.7 h on the ground, to the right of the
+  object and behind it, so the light comes from the left and from the viewer's side, 52 degrees high - toward
+  (-0.35, 0.7, 1). Half of the light is ambient (a face turned away from the sun stays readable: 0.5 of flat
+  ground's), the other half falls with the angle to the sun; flat ground is 1. The campaign's pictures agree:
+  measured over the 20 missions (each picture's brightness, against the mean of its 97 px around, at the
+  middle of every sloped GRID cell it shows, fitted to a light of every azimuth and height), 15 are lit best
+  from the viewer's side at azimuth 90-120 degrees (90: straight from the front), 60-70 degrees high - the
+  strongest l03, l04, l07, l08, l13 -, with about as much of it ambient. Until then the editor lit from the
+  upper left and behind (-0.42, -0.50, 0.76): the face of a hill toward the viewer, the one a player sees best,
+  came out dark and the hill looked like a pit. A picture lit that way keeps it - otherwise flattening an old
+  hill would divide its old light by the new one and leave the hill's ghost: the picture's HEAD carries the
+  model (frameSpeed 72 for the sun, 71 as before, in what the campaign's grounds and the earlier editor wrote;
+  nothing reads it for a ground), and the editor takes the sun for a 72, a campaign ground (the authors' light
+  only) and a picture whose GRID is flat (no light of the editor's in it); else it keeps the old light and says
+  so in `LocoFix.log` ("lit by an earlier editor"). New maps, Map size of a campaign ground and every save of a
+  picture lit from the sun write 72. With the sun the far side of a hill's crest is its darkest part, and a
+  pre-existing slip showed: lowering a hill left the ground just behind its old crest (hidden by it by less
+  than the half pixel the walk allows for "seen") with the crest's pixel, an arc of dots along the old outline
+  that flattening kept; a point the stroke left whose texel stands more than 2 levels over it now takes its land
+  like a moved one. Checked in the test rig (1024 x 768, the build before and after): a hill of radius 8 raised
+  on a new meadow, lowered and flattened - the hill lit on its face toward the viewer and shaded behind and to
+  the right, the lowered place without dots, the flattened place within 20 of the start picture in every pixel
+  (as before); saved, loaded, a second hill raised beside it, played (Run the level) - both lit alike.
 - *Off the map.* The engine's `GetGroundZ` (0x420ec0; `World_GetGroundZForVid` calls it for every class
   but 7, which clamps its footprint itself) reads the GRID without bounds (`BUGS.md`, Quirks), and the
   editor asked it for points off the map - the cursor's point over the black area beyond the map's edge

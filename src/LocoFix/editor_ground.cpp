@@ -49,9 +49,9 @@
 // editor_newmap.cpp
 std::string map_ground_image(const std::string& map);
 bool read_ground_picture(const std::string& image, int& w, int& h, std::vector<uint16_t>& pixels,
-                         std::vector<uint16_t>& heights);
+                         std::vector<uint16_t>& heights, uint16_t* frame_speed = nullptr);
 bool write_ground_picture(const std::string& image, int w, int h, const std::vector<uint16_t>& pixels,
-                          const std::vector<uint16_t>& heights);
+                          const std::vector<uint16_t>& heights, uint16_t frame_speed);
 bool read_sprite_frame(const std::string& image, int frame, int& w, int& h, std::vector<uint32_t>& argb);
 void edit_message_text(const char* key, const char* english);   // editor_edit.cpp: a line of the status strip
 
@@ -715,6 +715,22 @@ template <typename F> void each_pixel(float x, float y, float radius, F f, bool 
 // Between the cells' middles the heights are interpolated (the engine stands an object on its cell's
 // height, which is the value at the middle).
 
+// The relief's light. The engine's sun is where its shadows say: SpriteVid_DrawShadow throws a point of height h
+// to x + 0.35 h, y - 0.7 h on the ground (right of the object and behind it), so the light comes from the left,
+// from the viewer's side, high - toward (-0.35, 0.7, 1), 52 degrees over the ground. The campaign's pictures
+// agree: their brightness against the slope of their GRID fits a light from that side best in 15 of the 20
+// (azimuth 90-120 degrees, 60-70 high; strongest in l03, l04, l07, l08, l13), and as strong as the editor's
+// (half ambient). Until 2026-12-02 the editor lit from the upper left and behind (-0.42, -0.50, 0.76): the
+// face of a hill toward the viewer, the one seen best, came out dark - a raised hill looked like a pit. A
+// picture the editor lit that way (a map's own picture saved before, frameSpeed 71 in its HEAD) keeps that
+// light, so that flattening an old hill takes away the light it was drawn with; a picture lit from the sun has
+// frameSpeed 72 (editor_newmap.cpp GROUND_SPEED_LIT), and so has every new map. A campaign ground and a
+// picture whose GRID is flat have no light of the editor's in them and take the sun.
+constexpr float SUN[3] = {-0.2756f, 0.5513f, 0.7875f};
+constexpr uint16_t GROUND_SPEED = 71, GROUND_SPEED_LIT = 72;   // editor_newmap.cpp
+constexpr float OLD_LIGHT[3] = {-0.42f, -0.50f, 0.76f};
+bool g_light_lit = true;
+
 struct Grid {
     const short* z;
     int w, h;
@@ -731,13 +747,13 @@ struct Grid {
         const float bottom = cell(x0, y0 + 1) + (cell(x0 + 1, y0 + 1) - cell(x0, y0 + 1)) * tx;
         return top + (bottom - top) * ty;
     }
-    // the light on the ground at a point: from the upper left of the screen and high, half of it
-    // ambient (a steep face toward the viewer stays readable), 1 on flat ground
+    // the light on the ground at a point (see "the relief's light" below), half of it ambient (a face turned
+    // from the sun stays readable), 1 on flat ground
     float light(float x, float y) const {
         const float dx = (at(x + 4, y) - at(x - 4, y)) / 8, dy = (at(x, y + 4) - at(x, y - 4)) / 8;
-        const float lx = -0.42f, ly = -0.50f, lz = 0.76f;
+        const float* l = g_light_lit ? SUN : OLD_LIGHT;
         const float n = std::sqrt(dx * dx + dy * dy + 1);
-        return 0.5f + 0.5f * (std::max)(0.0f, (-dx * lx - dy * ly + lz) / n) / lz;
+        return 0.5f + 0.5f * (std::max)(0.0f, (-dx * l[0] - dy * l[1] + l[2]) / n) / l[2];
     }
 };
 
@@ -868,9 +884,10 @@ bool ground_prepare(const std::string& map, float x, float y, void* vid, const s
     no_memory = false;
     if (g_ready) return true;
     const std::string image = map_ground_image(map);
+    uint16_t frame_speed = 0;
     try {
         memory_test_point("prepare");
-        if (image.empty() || !read_ground_picture(image, g_w, g_h, g_pixels, g_heights)) {
+        if (image.empty() || !read_ground_picture(image, g_w, g_h, g_pixels, g_heights, &frame_speed)) {
             why = image.empty() ? map : image;
             return false;
         }
@@ -895,6 +912,11 @@ bool ground_prepare(const std::string& map, float x, float y, void* vid, const s
     g_top = y - g_h / 2.0f;
     g_vid = static_cast<uint8_t*>(vid);
     g_ready = true;
+    // the relief's light: the sun, but for a picture the editor lit before from the upper left
+    bool flat = true;
+    for (int i = 1; grid && i < gw * gh && flat; ++i) flat = grid[i] == grid[0];
+    g_light_lit = frame_speed == GROUND_SPEED_LIT || campaign_ground_image(image) || flat;
+    if (!g_light_lit) patch::log("ground: %s was lit by an earlier editor (from the upper left) - its relief keeps that light", image.c_str());
     // the land (2 bytes a pixel more): without the memory for it the tools work, the relief drawing
     // from the picture as before
     if (grid && gw > 0 && gh > 0) {
@@ -1555,7 +1577,14 @@ void ground_relief(const short* from, const short* to, int gw, int gh, int cx0, 
                     // slope it had there (so brought back to the land's GRID it is the land again);
                     // ground it left where it was keeps its pixel (the bed painted along a water's
                     // shore stays while the water is there)
-                    const long long j = land && !(seen && std::fabs(zt - zf) < 0.01f) ? land_index(px, fx, y) : -1;
+                    // A point the stroke left whose texel stands more than 2 levels over it is not the point's own:
+                    // the crest of a hill in front hid it by less than the half pixel `seen` allows (the hill's
+                    // outline, the row just under its top) - it takes its land too. Kept, a hill lowered left an arc
+                    // of its crest's pixels along its old outline (lit from the sun, the crest's far side is the
+                    // darkest of the hill: dark dots that a flattening kept). The Water tool's bed, which only a
+                    // kept pixel holds, is lower than its point, never higher.
+                    const bool kept = seen && std::fabs(zt - zf) < 0.01f && g_stroke_heights[src] <= 1026 + 8 * zt + 16;
+                    const long long j = land && !kept ? land_index(px, fx, y) : -1;
                     if (j >= 0)
                         g_pixels[i] = lit(g_land[static_cast<size_t>(j)],
                                           beyond ? 1.0f : (std::max)(0.55f, (std::min)(1.4f, lit_for.light(fx, y) / b.light(fx, y))));
@@ -1920,5 +1949,5 @@ std::string ground_save_image(const std::string& map) {
 
 bool ground_write(const std::string& file) {
     memory_test_point("save");
-    return g_ready && write_ground_picture(file, g_w, g_h, g_pixels, g_heights);
+    return g_ready && write_ground_picture(file, g_w, g_h, g_pixels, g_heights, g_light_lit ? GROUND_SPEED_LIT : GROUND_SPEED);
 }
