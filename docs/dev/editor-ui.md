@@ -515,7 +515,9 @@ locks, the depth copy, shadows, weather) and `Surface_Lock`; the overlay's parts
 panels), the present and the frame limiter's wait add their own, and the rest of the frame is
 "other". Every ~2 s `LocoFix.log` gets a `profile:` line: fps, avg/max ms of every part, the time in
 locks, the objects listed and drawn (and drawn only by the engine's "below the view" rule), the objects
-the editor walked, the locks a frame and the locks by part; then the time in `Graphics_DrawLight` and the
+the editor walked, the locks a frame, `puts` (software pixels put on the picture without a lock:
+`soft_overlay.cpp`, the messages of fix 59 and the editor's overlay of fix 61 - each a Blt of its own, also
+between two halves of a scene), the locks by part and `puts by part`; then the time in `Graphics_DrawLight` and the
 lights a frame (`in lights`, `lights`: it is part of `d3d`) and the locks by the code that took them
 (`locks by caller`: the return address in the exe, how many a frame and their ms - in play 0x40F294 and
 0x40F2CE are the sprites' back and depth buffer, 0x40F39E the depth buffer again after the depth copy,

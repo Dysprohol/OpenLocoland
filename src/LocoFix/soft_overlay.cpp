@@ -4,6 +4,7 @@
 #include "soft_overlay.h"
 #include "patch.h"
 #include "perf.h"
+#include "profile.h"
 #include <ddraw.h>
 #include <algorithm>
 #include <cstring>
@@ -168,6 +169,7 @@ IDirectDrawSurface7* Overlay::box_surface(IDirectDrawSurface7* back, int w, int 
 }
 
 bool Overlay::put(uint8_t* g, IDirectDrawSurface7* back) {    if (!ensure_surfaces(back)) return false;
+    prof::count(prof::PUTS, 1);
     const int w = w_;
     const int bl = (std::max)(left_ - 1, 0), bt = (std::max)(top_ - 1, 0);
     const int br = right_ + 1, bb = bottom_ + 1;   // exclusive
