@@ -108,7 +108,7 @@ key (F1 ... ], `Player_SetPanel` picks the label by number). The price is the bu
 `buildTime` / 1000 - of the gun on a car when it has one (`Vid_GetBuildTimeSec`), else of the type itself -, and the
 factory takes it from the money (`Player_CanAfford`, `Depo_AddToQueue`). The editor's factory panel offers the cars of
 the mods in use after the game's units (its two rows widen up to nine icons, so four of them fit), without a key.
-The test mod's car costs 45 (its gun's weapon is built in 45 s), the game's mortar car 30.
+The test mod's car costs 40 (its gun's weapon is built in 40 s), the game's mortar car 30.
 
 **Icons.** The state bar, a factory's panel, the editor's palette, factory panel and Train arrivals show a unit by a
 frame of the game's icon atlas (VID 455, `vid\455icon.vid`: 54 cells of 40 x 40 px; the bigger interface's copies
@@ -122,8 +122,8 @@ own or its gun's) and is not itself the gun of another of its types:
   colours stay as they are, but the state bar tints its icons with the armies' colours as it tints the game's, so
   a grey picture like the game's looks most at home.
 - Without one, LocoFix makes it from the type's own picture: its standing frame (`STAND`, the first frame of
-  its direction) turned to the left as the game's icons show its cars and guns, and the type linked on it (a
-  car's gun, at its `linkOffset`) drawn over it in the same direction; cut to what is drawn, fitted inside
+  its direction) turned as the game's icons show its units - toward the viewer, its front to the lower left -, and
+  the type linked on it (a car's gun, at its `linkOffset`) drawn over it, turned the same way; cut to what is drawn, fitted inside
   the cell, in grey stretched from the picture's darkest to its lightest and a little sharpened, on the cell's
   dark ground with the gold frame - as the game's own cells are. A type whose picture is not a sprite this reads
   (a texture picture, compressed frames) keeps the icon of the weapon it took, unless the mod gives one.
@@ -141,7 +141,9 @@ up to 128 frames that comes back as the same frame: 74 icons for all the mods in
 its weapon's icon. With mods off, or an atlas that cannot be read, nothing changes.
 
 The test mod's mortar car and mortar have no `icons\` - theirs are made: the car with its gun on it, the
-barrel up to the left, and the mortar.
+barrel toward the viewer, and the mortar. (A round gun as big as this one hides most of its car from that height;
+the game's own icons were drawn apart, from a lower view - a mod that wants its car's side seen gives an
+`icons\<name>.png`.)
 
 **The cheat keys.** With the launcher's Cheats on, the developers' build mode (Shift+B, then a letter: a vehicle at
 the pointer) makes the mods' vehicles too: the digits 1-9, in the order of the mods and of their palette.tsv, and the
@@ -245,7 +247,9 @@ The mod has three object types and two weapons:
 Charybdis's mortar cannot be that gun's picture: it has one direction. The gun's picture was made in Blender
 for the mod, a mix of the two the maintainer chose: the game's car mortar's riveted olive armour - a tall drum,
 a round armoured pot with a hatch's dome and side boxes - holding a living barrel like Charybdis's mortar - a
-mottled ochre bulb, a short neck and a flared lip, hollow, tilted 45 degrees. Its frames are those of VID 26's
+mottled ochre bulb, a short neck and a flared lip, hollow, tilted 55 degrees - as big as the game's car guns
+(about 37 x 42 px) and its shell thrown from the barrel's mouth (`FIGHT`: 17 px forward, 0 aside, 29 up). Its
+frames are those of VID 26's
 row: `STAND` in 32 directions, then `FIGHT`, 6 steps a direction, as the game's car guns fire - the barrel
 jerks back and returns, a flash lights the whole gun (strongest in the second and third steps), and the
 living barrel squeezes the shell out, its lip opening, then swells back and settles. `model\` holds how it was
@@ -281,7 +285,7 @@ points; beside the enemy's trains (the test copy's mortars at 2000 hit points, s
 destroy them first) a hit took 25 of an enemy locomotive's; with the launcher's box off, and with the mod's
 folder deleted, the same map loads and plays without them. The mortar car: in the Vehicles palette, coupled
 behind our locomotive in the editor, its train patrolling by its order, its gun (the mod's own picture) firing
-Charybdis's shells onto the enemy's train; in the editor's factory panel, and built in play for 45 (the money
+Charybdis's shells onto the enemy's train; in the editor's factory panel, and built in play for 45, its price then (the money
 300 -> 255); the cheat build mode's list names it with its number, and its digit 1 makes one at the pointer.
 The numbers: on the first start 1300, 1301, 1302 in `numbers.tsv`; the saved map's `modtest.mods` names its car;
 on a copy whose table had given 1300 and 1301 to other names the map opened renumbered (the car 1303, its gun
@@ -289,9 +293,12 @@ on a copy whose table had given 1300 and 1301 to other names the map opened renu
 picture of a mod's own (a test block, `mods\cube-test\vid\kostka.vid`) is opened from the mod's folder and
 placed. The launcher's row shows the mods in use, unticked keeps them off, and a mod with a mistake shows
 "1 not loaded - see logs\mods.txt"; `mods.txt` is in the problem report's zip. The icons (2026-12-02): the mortar car's made icon
-(its gun on it) in the editor's factory panel, in the game's factory panel with its price 45 and on the state
+(its gun on it) in the editor's factory panel, in the game's factory panel with its price and on the state
 bar among its train's cars, tinted as the game's icons are, at 1024 x 768 and at 1920 x 1080 with the interface
-twice its size (the 80 px atlas); the mouse tip over it names it, the game's icons beside it keep theirs.
+twice its size (the 80 px atlas); the mouse tip over it names it, the game's icons beside it keep theirs. A mod's
+own `icons\car.png` (a test picture) took its place in both, named the same. The gun's shots counted by its
+ammo in 100 s of a fight: 6 shots, 6 shells by its barrel, 2 hits on the enemy's locomotive (125 -> 75) before
+that train left its range; the enemy's two game mortar cars took 90 from ours in that time.
 
 **How the game applies mods** (`src/LocoFix/mods.cpp`, `mods_merge.h`). As LocoFix starts it reads the
 game folder's `objects.res` - the file Setup built, which stays as it is - and applies the mods in use
