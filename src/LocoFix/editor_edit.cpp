@@ -17032,6 +17032,18 @@ bool edit_font_size(int font, float& w, float& h) {
     h = v ? at<float>(v, V_SIZE_Y) : 13;
     return v != nullptr;
 }
+// The state bar's icon of a unit or a car (a frame of VID 455), as the build takes it for the palette's icons:
+// the iconFrame of its turret's weapon (the linked VID's, when it has a weapon), else of its own; -1 for a type
+// of another class or without a weapon (editor_panel.cpp: a mod's types, which have no icon in VID 944).
+int edit_unit_icon(int nvid) {
+    constexpr size_t V_WEAPON_INDEX = 0x40, V_WEAPON = 0x404, W_ICON_FRAME = 0x38;
+    uint8_t* v = vid_by_number(nvid);
+    if (!v || (at<int>(v, V_CLASS) != B_UNIT && at<int>(v, V_CLASS) != B_ENGINE)) return -1;
+    uint8_t* link = at<uint8_t*>(v, V_LINK);
+    for (uint8_t* t : {link, v})
+        if (t && at<int>(t, V_WEAPON_INDEX) != 0 && at<uint8_t*>(t, V_WEAPON)) return at<int>(at<uint8_t*>(t, V_WEAPON), W_ICON_FRAME);
+    return -1;
+}
 void edit_view_box(float& l, float& t, float& r, float& b) {   // the interface's screen
     const Box v = ui_view();
     l = v.l, t = v.t, r = v.r, b = v.b;

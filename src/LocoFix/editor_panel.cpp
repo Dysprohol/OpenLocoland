@@ -60,6 +60,9 @@
 #include <string>
 #include <vector>
 
+// below: an object's icon, a mod's too, and its frame of VID 944
+bool palette_draw_icon(int nvid, float x, float y, int step);
+int palette_icon(int nvid);
 // editor_edit.cpp: drawing in front of the scene, the view and the bar
 void edit_draw_picture(int nvid, int frame, float x, float y, int step);
 float edit_draw_text(int font, float x, float y, const char* text, int step);
@@ -443,6 +446,7 @@ bool vehicle_group(const std::string& g) { return g.compare(0, sizeof VEHICLE_GR
 int g_group_of[2] = {0, 0}, g_palette_page = 0;   // the group chosen in each palette (0 All objects, 1 Vehicles)
 int& group_index() { return g_group_of[g_vehicles ? 1 : 0]; }
 constexpr int VID_PALETTE_ICONS = 944, VID_FRAME = 456, PALETTE_COLUMNS = 4, PALETTE_ROWS = 3;
+constexpr int VID_STATE_ICONS = 455;   // the state bar's icons (a mod's unit or car in the palette)
 // The palette's window (from the picture's middle; its light inner field is about -182..186 by -84..114):
 // the groups down the left, LIST_ROWS rows LIST_DY apart that scroll (the frame's green tube is their gauge),
 // the icons on the right, under them the name of the one under the mouse (or the search's Enter), and across
@@ -1266,7 +1270,7 @@ void draw_palette(POINT m) {
         if (k >= static_cast<int>(objects.size())) break;
         const Place c = cell_place(i);
         if (objects[k]->frame >= 0) edit_draw_picture(VID_PALETTE_ICONS, objects[k]->frame, c.x, c.y, STEP + 2);
-        else if (objects[k]->nvid >= MOD_FIRST_NVID) edit_draw_picture(objects[k]->nvid, 0, c.x, c.y, STEP + 2);   // a mod's
+        else palette_draw_icon(objects[k]->nvid, c.x, c.y, STEP + 2);   // a mod's
         if (objects[k] == hover) edit_draw_picture(VID_FRAME, 0, c.x, c.y, STEP + 3);
     }
     // under the icons, broken at spaces into lines of NAME_RIGHT: the name of the one under the mouse (and its
@@ -2061,6 +2065,23 @@ const char* object_name(int nvid) {
             return *name ? name : nullptr;
         }
     return ui_unit_name(nvid);
+}
+
+int edit_unit_icon(int nvid);   // editor_edit.cpp
+
+// An object's icon centred at (x, y): its frame of VID 944; for a mod's type, which has none there, the state
+// bar's icon of a unit or a car (VID 455, the iconFrame of its turret's weapon, as the build makes the palette's
+// icons of the game's) or else its own first frame. False when nothing was drawn.
+bool palette_draw_icon(int nvid, float x, float y, int step) {
+    const int frame = palette_icon(nvid);
+    if (frame >= 0) {
+        edit_draw_picture(VID_PALETTE_ICONS, frame, x, y, step);
+        return true;
+    }
+    if (!mods_object(nvid)) return false;
+    const int icon = edit_unit_icon(nvid);
+    edit_draw_picture(icon >= 0 ? VID_STATE_ICONS : nvid, icon >= 0 ? icon : 0, x, y, step);
+    return true;
 }
 
 // The frame of an object's icon in VID 944, or -1 when the palette has none.
