@@ -1179,6 +1179,15 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       ground back as before, and a hill lowered or flattened no longer leaves dark dots along its old crest. A map's
       own picture saved by an earlier editor keeps the light it was drawn with (marked in its picture's head), new
       maps and the missions' grounds take the sun.
+  103. overlapping shadows as one shade, the player's choice (`shadow_stencil.cpp`, engine.md "Shadows"): a row
+      of ours on the game's settings page, **OVERLAPPING SHADOWS** (arrows VIDs 959/960, `MergedShadows` "1" of
+      the Players key; absent or "0" = as the original, the default). The engine draws a shadow as a volume that
+      multiplies the ground by 0.643, so where two shadows meet the ground is darkened twice (x 0.41): a row of
+      trees or bushes built into ground shows a stack of dark discs. With the choice on, the same volumes, drawn
+      the same way against the same depth, go into a mask of ours, and the ground is darkened once wherever the
+      mask says a volume is - as under a single shadow. A change shows at once (the Esc menu's page too); off,
+      the picture is the original's. Its cost at 1920 x 1080 is within the measure's noise (the frame's Direct3D
+      time 0.93 ms against 0.92 on the test rig),
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

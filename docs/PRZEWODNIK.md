@@ -175,6 +175,10 @@ Misje grają się tak jak zawsze. Oto, co się zmieniło:
   Gdy minimapa jest większa niż interfejs, widok da się przesunąć trochę dalej w dół, za krawędź mapy.
   Widać tam wtedy pas, za to minimapa niczego z mapy nie zasłania. Jasna ramka widoku nie wychodzi
   poza minimapę i nawet na ogromnej mapie łatwo ją znaleźć.
+- **Cienie na sobie.** Na tej samej stronie jest **NAKLADANIE CIENI**. W oryginale, gdzie dwa cienie
+  na siebie zachodzą, ziemia robi się ciemniejsza niż pod jednym: rząd drzew albo kępa krzaków zostawia
+  na ziemi stos ciemnych plam. **JEDEN CIEN** robi z nich jeden równy cień, tak ciemny jak pod jednym
+  obiektem. Domyślnie jest **JAK W ORYGINALE**. Zmianę widać od razu, także w menu Esc w misji.
 - **Drugi rząd w panelu fabryki.** Fabryka może budować do 14 rodzajów wagonów (klawisze F1 - F12, `[`
   i `]`), ale jej panel pokazywał tylko dziesięć. Jedenasty i kolejne są teraz w drugim rzędzie nad
   pierwszym i można je klikać.
