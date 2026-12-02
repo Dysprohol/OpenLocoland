@@ -39,6 +39,10 @@ nvid	name	spriteType	spriteClass	flags	moveMask	sizeX	sizeY	sizeZ	maxHp	speed	sp
 # nothing: vid\481logo.vid, a sprite with only the logo's pixels drawn, made by build.py from
 # tools/icon/openlocoland_logo.png (patch_data.make_logo_board)
 481																			vid\481logo.vid
+# VID 949: OpenLocoland's four buttons in the second column of the main menu (menu.lgc) - OpenLocoland's page,
+# the map editor, multiplayer (work in progress, always off), the mods - the game's buttons (VID 467) with signs of
+# our own, four directions in VID 467's five looks; their mouse tips MenuVid949Dir0-3 (patch_data.make_menu_buttons)
+949	Menu OpenLocoland buttons	0x400	FRAME	0x2800	0xf	40	40	0	0	0	0	999999	999999	2500	4	1	1	1	vid\949olbutt.vid
 # VID 950 and 951: the minimap's frame (VID 464) enlarged two and three times for high screens (LocoFix
 # minimap.cpp), its menu box with it - vid\464x2.vid and vid\464x3.vid, made by build.py from vid\464map.vid
 # (patch_data.make_minimap_frames)

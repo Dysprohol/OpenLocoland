@@ -870,26 +870,40 @@ void mods_map_saved(const std::string& map) {
 
 // The script functions of dokeys.lgc's build mode: ModVehicle(int n) (extern 220) the number of the n-th vehicle of the
 // mods in use (1 the first), 0 when there is none; ModVehicles() (221) how many there are; MouseScreenX() and
-// MouseScreenY() (222, 223) the cursor on the screen, in the scripts' texts' pixels. True when it was one of them.
+// MouseScreenY() (222, 223) the cursor on the screen, in the scripts' texts' pixels. For the main menu's MODS page
+// (game/maps/menu.lgc.patch), the mod folders as logs\mods.txt lists them: ModCount() (224) how many, ModName(int n)
+// (225) the n-th's name (1 the first; mod.ini's name= in the language pack's code page, a letter it has not as "?"),
+// ModState(int n) (226) 1 in use, 0 not loaded (a mistake or a conflict: logs\mods.txt says why), 2 the launcher's box
+// Mods not ticked. True when it was one of them.
 bool mods_extern(uint8_t* world, int function) {
     constexpr int EXTERN_MOD_VEHICLE = 220, EXTERN_MOD_VEHICLES = 221, EXTERN_MOUSE_X = 222, EXTERN_MOUSE_Y = 223;
+    constexpr int EXTERN_MOD_COUNT = 224, EXTERN_MOD_NAME = 225, EXTERN_MOD_STATE = 226;
     constexpr size_t MOUSE_SCREEN_X = 0x240, MOUSE_SCREEN_Y = 0x244;   // floats: the cursor on the (logical) screen
-    using PushInt_t = void(__fastcall*)(uint8_t* script, void* edx, int value);
-    constexpr uintptr_t SCRIPT_PUSH_INT = 0x442700;   // void __thiscall Script_PushInt(Script*, int)
+    constexpr uintptr_t SCRIPT_PUSH_INT = 0x442700;      // void __thiscall Script_PushInt(Script*, int)
+    constexpr uintptr_t SCRIPT_PUSH_STRING = 0x442550;   // void __thiscall Script_PushString(Script*, char** text): a copy
     constexpr size_t WORLD_SCRIPT = 0x14c, WORLD_SCRIPT_COUNT = 0x150, WORLD_SCRIPT_VALUES = 0x158;
     struct Value {
         uint8_t flags;   // 1 text, 2 int
-        uint8_t reserved[3];
+        uint8_t pad[3];
         int32_t value;
         char* text;
     };
-    if (function == EXTERN_MOD_VEHICLES || function == EXTERN_MOUSE_X || function == EXTERN_MOUSE_Y) {
-        const int value = function == EXTERN_MOD_VEHICLES ? static_cast<int>(mods_cars().size())
-                                                          : static_cast<int>(*reinterpret_cast<float*>(world + (function == EXTERN_MOUSE_X ? MOUSE_SCREEN_X : MOUSE_SCREEN_Y)));
-        reinterpret_cast<PushInt_t>(SCRIPT_PUSH_INT)(world + WORLD_SCRIPT, nullptr, value);
+    if (function < EXTERN_MOD_VEHICLE || function > EXTERN_MOD_STATE) return false;
+    using PushInt_t = void(__fastcall*)(uint8_t* script, void* edx, int value);
+    using PushString_t = void(__fastcall*)(uint8_t* script, void* edx, char** text);
+    const auto push_int = [&](int v) { reinterpret_cast<PushInt_t>(SCRIPT_PUSH_INT)(world + WORLD_SCRIPT, nullptr, v); };
+    if (function == EXTERN_MOD_VEHICLES) {
+        push_int(static_cast<int>(mods_cars().size()));
         return true;
     }
-    if (function != EXTERN_MOD_VEHICLE) return false;
+    if (function == EXTERN_MOUSE_X || function == EXTERN_MOUSE_Y) {
+        push_int(static_cast<int>(*reinterpret_cast<float*>(world + (function == EXTERN_MOUSE_X ? MOUSE_SCREEN_X : MOUSE_SCREEN_Y))));
+        return true;
+    }
+    if (function == EXTERN_MOD_COUNT) {
+        push_int(static_cast<int>(g_mods.size()));
+        return true;
+    }
     int32_t& count = *reinterpret_cast<int32_t*>(world + WORLD_SCRIPT_COUNT);
     auto* values = *reinterpret_cast<Value**>(world + WORLD_SCRIPT_VALUES);
     int n = 0;
@@ -897,9 +911,19 @@ bool mods_extern(uint8_t* world, int function) {
         const Value& top = values[--count];
         n = (top.flags & 1) && top.text ? std::atoi(top.text) : top.value;
     }
+    if (function == EXTERN_MOD_NAME || function == EXTERN_MOD_STATE) {
+        const Mod* mod = n >= 1 && n <= static_cast<int>(g_mods.size()) ? &g_mods[n - 1] : nullptr;
+        if (function == EXTERN_MOD_NAME) {
+            std::string text = mod ? narrow(wide(mod->name, CP_UTF8), language_codepage()) : std::string();
+            char* p = text.empty() ? const_cast<char*>("") : &text[0];
+            reinterpret_cast<PushString_t>(SCRIPT_PUSH_STRING)(world + WORLD_SCRIPT, nullptr, &p);
+        } else {
+            push_int(!mod ? 0 : !g_enabled ? 2 : mod->applied ? 1 : 0);
+        }
+        return true;
+    }
     const std::vector<int> cars = mods_cars();
-    const int nvid = n >= 1 && n <= static_cast<int>(cars.size()) ? cars[n - 1] : 0;
-    reinterpret_cast<PushInt_t>(SCRIPT_PUSH_INT)(world + WORLD_SCRIPT, nullptr, nvid);
+    push_int(n >= 1 && n <= static_cast<int>(cars.size()) ? cars[n - 1] : 0);
     return true;
 }
 

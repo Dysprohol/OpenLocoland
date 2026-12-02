@@ -209,13 +209,21 @@ The missions play as they always did. Here is what changed:
 
 ## 4. Custom maps and POLIGON
 
-The strategic map has a **second page**. The `►►►` button at its bottom right takes you to
-**CUSTOM MAPS**, and `◄◄◄` takes you back to the campaign.
+Left of the menu's buttons stands a short column with four more, OpenLocoland's own, from the top:
+
+- **OL** opens the **OPENLOCOLAND** page: **CUSTOM MAPS** and **CUSTOM CAMPAIGNS**, for campaigns made
+  by players (there are none yet, and the page says so).
+- The hammer and wrench (**Map editor**) starts the editor, see [the map editor](#5-the-map-editor).
+- The two arrows (**Multiplayer**) are a work in progress, so the button is off for now.
+- The cog (**Mods**) opens the **MODS** page: the mods the game found in its `mods` folder when it
+  started, a lit lamp beside each one in use, and for the others whether they are off (the launcher's
+  **Mods** box) or could not be loaded (`logs\mods.txt` tells you why).
 
 ![The custom maps page](img/custom-maps-en.jpg)
 
-- **MAP EDITOR**, the first row, starts the editor. See [the map editor](#5-the-map-editor).
-- Below it are the custom maps: the ones that came with the game, and the ones you make or get from
+On the **CUSTOM MAPS** page:
+
+- The custom maps are the ones that came with the game, and the ones you make or get from
   friends. Every map folder in `maps\` of the game folder is found by itself. A folder you copy in or
   delete appears or goes even while the page is open. A long list scrolls with the arrows beside it,
   the mouse wheel, or the up and down keys.
@@ -245,7 +253,9 @@ Save a campaign map under a name of its own before you change it. Every update o
 POLIGON and the template again, so the editor always saves them under a new name, proposing e.g.
 `poligon1`.
 
-**Starting it.** Click **MAP EDITOR** on the custom maps page. The game starts again in the editor, on
+**Starting it.** Click the hammer and wrench in the short column left of the menu's buttons
+(**Map editor**). The game
+starts again in the editor, on
 a new empty map of 2048 x 1536 grass with no name yet (NEW MAP). The desktop shortcut **Locoland -
 map editor** takes you straight there.
 

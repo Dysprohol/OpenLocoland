@@ -87,6 +87,7 @@ import patch_data  # noqa: E402
 import patch_exe  # noqa: E402
 import patch_text  # noqa: E402
 import res_tool  # noqa: E402
+import thanks  # noqa: E402
 from safe_path import safe_relpath  # noqa: E402
 
 STEAM = languages.STEAM
@@ -95,6 +96,7 @@ TARGET = os.path.join(os.path.dirname(REPO), "Locoland")
 SKIPPED = {"steam.exe", "steam.cfg", "steam_appid.txt",
            "objects.res"}               # objects.res is written with the fix (patch_data.py)
 FORT_CANNON = os.path.join("vid", "110.vid")   # written with the fix (patch_data.py)
+MENU_BACKGROUND = os.path.join("vid", "465back.vid")   # written with the side column (patch_data.py)
 SKIPPED_DIRS = {"video"}                # intros (the outro is a scene in maps/outro)
 # the root of the game in Steam: the files and folders of the original; anything else there was
 # added by the player (a DirectDraw wrapper, its settings...) and is not used
@@ -794,7 +796,7 @@ def build(steam, target, locofix=None, captured=None, progress=None, version=Non
             # the repository's files and the patched ones come later (a patch reads the Steam original)
             if os.path.normcase(path) in from_repo:
                 continue
-            if os.path.normcase(path) == FORT_CANNON:
+            if os.path.normcase(path) in (FORT_CANNON, MENU_BACKGROUND):
                 continue
             dst = os.path.join(a.target, path)
             if player_data(path) and os.path.exists(dst):
@@ -843,6 +845,11 @@ def build(steam, target, locofix=None, captured=None, progress=None, version=Non
     root = "en" if english else root_language(a.steam)
     if root:
         copied[0] += write(os.path.join(a.target, ROOT_LANGUAGE), (root + "\r\n").encode())
+    # the thanks pages after the menu's Credits, from lang/thanks.txt: English in the root, each built
+    # pack's own where the file has its words (tools/thanks.py)
+    built = [code for code in languages.packs() if os.path.isdir(os.path.join(a.target, "lang", code))]
+    for path, data in thanks.pages_files(built).items():
+        copied[0] += write(os.path.join(a.target, path), data)
 
     done(0.75)
     for f in DGVOODOO:
@@ -879,6 +886,12 @@ def build(steam, target, locofix=None, captured=None, progress=None, version=Non
     if not generate(copied, lambda path: patch_data.fix_fort_cannon(os.path.join(a.steam, FORT_CANNON), path),
                     os.path.join(a.target, FORT_CANNON)):
         print(f"{FORT_CANNON}: unknown layout, copied without the fix")
+    menu_column = generate(copied, lambda back, wide: patch_data.make_menu_background(os.path.join(a.steam, "vid"), back,
+                                                                                      wide),
+                           os.path.join(a.target, MENU_BACKGROUND), os.path.join(vid, "465wide.bmp"))
+    if not menu_column:
+        copy(os.path.join(a.steam, MENU_BACKGROUND), os.path.join(a.target, MENU_BACKGROUND), copied)
+        print(f"{MENU_BACKGROUND}: unknown picture, copied without OpenLocoland's column and the wide wall")
     if not generate(copied, lambda path: patch_data.make_status_bar_sides(os.path.join(a.steam, "vid", "450sbar.vid"),
                                                                           path), os.path.join(vid, "450side.vid")):
         print("vid\\450sbar.vid: unknown layout, no side tiles for the state bar")
@@ -919,6 +932,12 @@ def build(steam, target, locofix=None, captured=None, progress=None, version=Non
     if not generate(copied, lambda path: patch_data.make_custom_edit_icon(os.path.join(a.steam, "vid"), path),
                     os.path.join(vid, "945edit.vid")):
         print("vid: unknown images, no edit icon for the custom maps page")
+    # the side column's buttons only on the side column (without them the menu works as before: menu.lgc ol_buttons)
+    if not menu_column:
+        print("vid: no OpenLocoland buttons for the main menu (no side column for them)")
+    elif not generate(copied, lambda path: patch_data.make_menu_buttons(os.path.join(a.steam, "vid"), path),
+                      os.path.join(vid, "949olbutt.vid")):
+        print("vid: unknown images, no OpenLocoland buttons for the main menu")
     if not generate(copied, lambda plate, lens: patch_data.make_editor_search(os.path.join(a.steam, "vid"), plate, lens),
                     os.path.join(vid, "946search.vid"), os.path.join(vid, "947lens.vid")):
         print("vid: unknown images, no search field for the editor's palette")
