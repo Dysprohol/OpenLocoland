@@ -63,6 +63,7 @@
 #include "editor_text.h"
 #include "frozen.h"
 #include "ground.h"
+#include "mirrored.h"
 #include "rail_net.h"
 #include "rail_rules.h"
 #include <windowsx.h>
@@ -451,6 +452,8 @@ struct State {
     std::vector<short> items;
     // its animation held on a frame (frozen.h; the frame within the animation), -1 not held
     int frozen = -1;
+    // drawn turned over left to right (mirrored.h): the mirror of an object whose pictures have no mirrored look
+    bool mirrored = false;
 };
 
 // ---- regions ----
@@ -662,6 +665,7 @@ State state_of(uint8_t* o) {
         s.behave = at<int>(o, O_BEHAVE);
     }
     s.frozen = frozen::held(o);
+    s.mirrored = mirrored::is(o);
     if (nvid_of(o) == VID_DEPOT) {
         s.factory = true;
         const short* items = at<short*>(o, O_ITEMS);
@@ -790,6 +794,7 @@ void apply(uint8_t* o, const State& s) {
     if (s.present && s.region && is_region(o)) restore_region(o, s);
     if (s.present && s.unit && at<int>(o, O_BEHAVE) != s.behave) act(o, ACT_SET_BEHAVE, s.behave);
     if (s.present && s.frozen != frozen::held(o)) frozen::hold(o, s.frozen);
+    if (s.present && s.mirrored != mirrored::is(o)) mirrored::set(o, s.mirrored);
     if (s.present && s.factory && state_of(o).items != s.items) {
         act(o, ACT_DELETE_ALL_ITEM);
         for (short n : s.items) act(o, ACT_ADD_ITEM, n);
@@ -1189,15 +1194,38 @@ std::vector<Piece> make_pieces(int host, int frame) {
 }
 
 // The pieces of a whole's kind for the host's direction (none for the other VIDs).
-const std::vector<Piece>& pieces_of_kind(int host, int direction = 0) {
-    static std::map<std::pair<int, int>, std::vector<Piece>> table;
-    const std::pair<int, int> key{host, frame_of(whole_frames(host), direction)};
+struct Look;
+Look mirrored_look(int nvid, Look now, mirror::Axis a, bool* no_far_side);   // the mirror, below
+int mirrored_piece_direction(int nvid, int direction);
+
+// `turned`: of a host drawn turned over (mirrored.h) - each slot on the other side of it, a piece's turn the
+// one its mirror image has.
+const std::vector<Piece>& pieces_of_kind(int host, int direction = 0, bool turned = false) {
+    static std::map<std::tuple<int, int, bool>, std::vector<Piece>> table;
+    const std::tuple<int, int, bool> key{host, frame_of(whole_frames(host), direction), turned};
     auto it = table.find(key);
-    if (it == table.end()) it = table.emplace(key, make_pieces(key.first, key.second)).first;
+    if (it == table.end()) {
+        std::vector<Piece> pieces = make_pieces(host, std::get<1>(key));
+        if (turned)
+            for (Piece& p : pieces) {
+                p.dx = -p.dx;
+                p.direction = mirrored_piece_direction(p.nvid, p.direction);
+            }
+        it = table.emplace(key, pieces).first;
+    }
     return it->second;
 }
 
-const std::vector<Piece>& kinds_of(uint8_t* host) { return pieces_of_kind(nvid_of(host), at<int>(host, O_DIRECTION)); }
+const std::vector<Piece>& kinds_of(uint8_t* host) { return pieces_of_kind(nvid_of(host), at<int>(host, O_DIRECTION), mirrored::is(host)); }
+
+// The sockets of a host turned to `direction`, on the other side of it when it is drawn turned over.
+std::vector<Socket> sockets_as(int nvid, int direction, bool turned) {
+    std::vector<Socket> sockets = sockets_of(nvid, direction);
+    if (turned)
+        for (Socket& s : sockets) s.dx = -s.dx;
+    return sockets;
+}
+std::vector<Socket> sockets_at(uint8_t* host, int direction) { return sockets_as(nvid_of(host), direction, mirrored::is(host)); }
 
 // The VIDs a slot holds and their heights over the host.
 std::vector<PieceChoice> slot_vids(const Piece& p) {
@@ -1274,7 +1302,7 @@ std::vector<Held> held_near(float x, float y) {
             claims.push_back({std::lround(2 * std::sqrt(dx * dx + dy * dy + dz * dz)), own != g_part_host.end() && own->second == h.o,
                               h.rank, slot + (gun ? 0 : 100), p.rank, {h.o, gun, slot, p.o}});
         };
-        const std::vector<Socket> sockets = sockets_of(nvid_of(h.o), at<int>(h.o, O_DIRECTION));
+        const std::vector<Socket> sockets = sockets_at(h.o, at<int>(h.o, O_DIRECTION));
         for (size_t i = 0; i < sockets.size(); ++i)
             for (const Near& p : parts) {
                 const float dx = at<float>(p.o, O_X) - hx - sockets[i].dx, dy = at<float>(p.o, O_Y) - hy - sockets[i].dy;
@@ -1583,12 +1611,8 @@ bool sprite_frame(uint8_t* o, SpriteFrame& f) {
     const uint16_t flags = at<uint16_t>(v, V_IMAGE_FLAGS);
     if (!(flags & 1)) return false;
     f.stride = (flags & 0xb) == 0xb ? 1 : !(flags & 8) ? 2 : (flags & 4) ? 3 : 1;
-    const int frame = at<int>(o, O_FRAME), frames = at<short>(v, V_FRAME_COUNT), size = at<int>(v, SV_DATA_SIZE);
-    const int* offsets = at<int*>(v, SV_FRAME_OFFSETS);
-    const uint8_t* data = at<uint8_t*>(v, SV_DATA);
-    if (!offsets || !data || frame < 0 || frame >= frames || size <= 0 || offsets[frame] < 0 || offsets[frame] + 2 > size) return false;
-    const uint8_t* p = data + offsets[frame];
-    f.end = data + size;
+    const uint8_t* p = mirrored::frame(o, &f.end);   // as it is drawn: turned over for an object marked so
+    if (!p || p + 2 > f.end) return false;
     short n, top, count;
     std::memcpy(&n, p, 2);
     if (n < 0 || p + 2 + 6 * n + 4 > f.end) return false;
@@ -3517,7 +3541,7 @@ void end_drag() {
             const std::vector<uint8_t*> guns = guns_on(o);   // in their sockets before the turn
             const std::vector<uint8_t*> pieces = pieces_on(o);
             reinterpret_cast<SetInt_t>(OBJECT_SET_DIRECTION)(o, nullptr, direction);
-            const std::vector<Socket> sockets = sockets_of(nvid_of(o), direction);
+            const std::vector<Socket> sockets = sockets_at(o, direction);
             for (size_t i = 0; i < guns.size() && i < sockets.size(); ++i)
                 if (guns[i]) {
                     reinterpret_cast<MoveTo_t>(OBJECT_MOVE_TO)(guns[i], nullptr, x + sockets[i].dx, y + sockets[i].dy,
@@ -3941,7 +3965,7 @@ void turn(int steps) {
     const int direction = turn_round ? (at<int>(o, O_DIRECTION) + dirs / 2 * (256 / dirs)) & 255 : turn_step(at<int>(o, O_DIRECTION), steps, dirs);
     set_direction(o, direction);
     arrange_pieces(o, pieces);   // a station's flag to its ridge, a chimney's smoke to its top
-    const std::vector<Socket> sockets = sockets_of(nvid_of(o), direction);
+    const std::vector<Socket> sockets = sockets_at(o, direction);
     for (size_t i = 0; i < guns.size() && i < sockets.size(); ++i) {   // each gun to its socket's new place
         if (!guns[i]) continue;
         const float x = at<float>(o, O_X) + sockets[i].dx, y = at<float>(o, O_Y) + sockets[i].dy;
@@ -4935,6 +4959,12 @@ bool copy_has_track(const Copy& k) {
         if (clip_rail(c) || clip_car(c)) return true;
     return !k.lines.empty();
 }
+// What the clipboard's first version cannot hold: track, or an object drawn turned over.
+bool copy_needs_more(const Copy& k) {
+    for (const Clip& c : k.objects)
+        if (c.state.mirrored) return true;
+    return copy_has_track(k);
+}
 
 // A rail as the track's rules see it (map_rails): its shape and the heights of its two points.
 rail::Rail rail_shape_of(int nvid, double x, double y, double z, int direction) {
@@ -5068,10 +5098,10 @@ bool clip_of(const std::vector<uint8_t*>& chosen, Copy& copy, std::vector<uint8_
 
 // The clipboard's format: "OLOB", its version, the copying game's process, the count, then per object
 // the fields below (little-endian, ints and floats of 4 bytes) and its factory list. Version 1 holds objects
-// only. A copy with track in it - rails, cars or push lines - is version 2, which an editor of version 1
-// refuses whole (it would lay the rails as loose objects): after each object's fields of version 1 its `level`,
-// a rail's turn, a car's ends, couplings, flags and its place along its links, a post's rail point; after the
-// objects the push lines.
+// only. A copy with track in it - rails, cars or push lines - or with an object drawn turned over is version
+// 2, which an editor of version 1 refuses whole (it would lay the rails as loose objects): after each object's
+// fields of version 1 its `level`, a rail's turn, a car's ends, couplings, flags and its place along its links,
+// a post's rail point, whether it is drawn turned over; after the objects the push lines.
 constexpr uint32_t CLIP_MAGIC = 0x424f4c4f, CLIP_VERSION = 1, CLIP_VERSION_TRACK = 2;
 constexpr uint32_t CLIP_MAX_OBJECTS = 4096, CLIP_MAX_ITEMS = 256, CLIP_MAX_LINES = 1024;
 UINT clip_format() {
@@ -5109,7 +5139,7 @@ struct ClipReader {
 };
 
 std::string clip_bytes(const Copy& copy) {
-    const bool track = copy_has_track(copy);
+    const bool track = copy_needs_more(copy);
     ClipWriter w;
     w.put(CLIP_MAGIC);
     w.put(track ? CLIP_VERSION_TRACK : CLIP_VERSION);
@@ -5155,6 +5185,7 @@ std::string clip_bytes(const Copy& copy) {
         w.put(static_cast<uint32_t>(st.car_flags & 1));   // it stands backwards on its ends
         w.put(static_cast<int32_t>(st.front[POS_DISTANCE / 4]));
         w.put(static_cast<int32_t>(st.rear[POS_DISTANCE / 4]));
+        w.put(static_cast<uint8_t>(st.mirrored));
     }
     if (track) {
         w.put(static_cast<uint32_t>(copy.lines.size()));
@@ -5269,6 +5300,7 @@ int clip_from_clipboard(Copy& copy, bool& other) {
             st.car_flags = r.get<uint32_t>() & 1;
             st.front[POS_DISTANCE / 4] = r.get<int32_t>();
             st.rear[POS_DISTANCE / 4] = r.get<int32_t>();
+            st.mirrored = r.get<uint8_t>() != 0;
         }
         if (!r.ok) break;
         st.present = true;
@@ -11665,52 +11697,74 @@ float mirror_match(const LookMask& a, const LookMask& b) {
     return best;
 }
 
-// The look (0 .. nDir - 1) that look `frame` of a VID is in the mirror, by its pictures; -1 when they do not say
-// (not a picture a look, an animation in its frames, a frame that does not read).
-int look_in_mirror(int nvid, int frame, mirror::Axis a) {
-    static std::map<std::tuple<int, int, int>, int> memo;
-    const auto key = std::make_tuple(nvid, frame, static_cast<int>(a));
+// What a VID's pictures say of look `frame` (0 .. nDir - 1) in a mirror left-right: `lr` the look that is its
+// mirror image (-1: none of its looks is - the look itself drawn turned over is, mirrored.h), `half_turn` that
+// its looks cover half a turn only; `ok` false when the pictures do not say (no software sprite, a frame that
+// does not read). The picture of a look is the first frame of the VID's standing animation in that direction.
+struct MirrorLooks {
+    bool ok = false, half_turn = false;
+    int lr = -1;
+};
+constexpr size_t V_ANIM_FIRST = 0x2ac, V_ANIM_COUNT = 0x2f0;   // Vid: each animation's first frame and its frames a direction
+constexpr float MIRROR_LOOK = 0.8f;   // a look is another's mirror image from this much of their pixels in common
+constexpr float MIRROR_SAME = 0.97f;  // and its own (a picture the same both ways) from this much
+
+MirrorLooks looks_in_mirror(int nvid, int frame) {
+    static std::map<std::pair<int, int>, MirrorLooks> memo;
+    const auto key = std::make_pair(nvid, frame);
     if (const auto it = memo.find(key); it != memo.end()) return it->second;
-    int& answer = memo[key];
-    answer = -1;
+    MirrorLooks& answer = memo[key];
     uint8_t* v = vid_by_number(nvid);
     const int dirs = v ? at<int>(v, V_ND_DIR) : 0;
-    if (dirs < 2 || dirs > 64 || at<short>(v, V_FRAME_COUNT) != dirs || frame < 0 || frame >= dirs) return answer;
+    if (dirs < 2 || dirs > 64 || frame < 0 || frame >= dirs) return answer;
+    const int first = at<int>(v, V_ANIM_FIRST), each = (std::max)(1, at<int>(v, V_ANIM_COUNT));
     std::vector<LookMask> looks;
-    for (int k = 0; k < dirs; ++k) looks.push_back(look_mask(v, k));
+    for (int k = 0; k < dirs; ++k) looks.push_back(look_mask(v, first + k * each));
     if (!looks[static_cast<size_t>(frame)].ok) return answer;
+    answer.ok = true;
     const int by_angle = frame_of(dirs, mirror::direction(direction_of_frame(frame, dirs), mirror::Axis::LeftRight));
     std::vector<float> match;
     for (int k = 0; k < dirs; ++k) match.push_back(mirror_match(looks[static_cast<size_t>(frame)], looks[static_cast<size_t>(k)]));
     const int best = static_cast<int>(std::max_element(match.begin(), match.end()) - match.begin());
-    int lr = match[static_cast<size_t>(by_angle)] >= match[static_cast<size_t>(best)] - 0.02f ? by_angle : best;
-    if (match[static_cast<size_t>(lr)] < 0.5f) lr = frame;   // no mirror image among its looks: the look it has
-    patch::log("edit: mirror: VID %d look %d of %d left-right is look %d by its pictures (%.2f; by its angle look %d, %.2f)", nvid, frame, dirs, lr,
-               match[static_cast<size_t>(lr)], by_angle, match[static_cast<size_t>(by_angle)]);
-    if (a == mirror::Axis::LeftRight) return answer = lr;
-    if (dirs % 2) return answer = frame_of(dirs, direction_of_frame(lr, dirs) + 128);
-    bool half_turn = false;   // the looks cover half a turn: k and k + n / 2 are a quarter turn apart
-    for (int k = 0; k < dirs / 2; ++k) {
+    const int lr = match[static_cast<size_t>(by_angle)] >= match[static_cast<size_t>(best)] - 0.02f ? by_angle : best;
+    if (match[static_cast<size_t>(lr)] >= (lr == frame ? MIRROR_SAME : MIRROR_LOOK)) answer.lr = lr;
+    for (int k = 0; dirs % 2 == 0 && k < dirs / 2; ++k) {   // k and k + n / 2 of different widths: a quarter turn apart
         const LookMask& p = looks[static_cast<size_t>(k)];
         const LookMask& q = looks[static_cast<size_t>(k + dirs / 2)];
         if (!p.ok || !q.ok) continue;
         const int wp = p.r - p.l + 1, wq = q.r - q.l + 1;
-        if (std::abs(wp - wq) > (std::max)(3, (std::max)(wp, wq) / 10)) half_turn = true;
+        if (std::abs(wp - wq) > (std::max)(3, (std::max)(wp, wq) / 10)) answer.half_turn = true;
     }
-    return answer = half_turn ? lr : (lr + dirs / 2) % dirs;
+    patch::log("edit: mirror: VID %d look %d of %d - left-right %s (look %d matches %.2f; by its angle look %d, %.2f)%s", nvid, frame, dirs,
+               answer.lr >= 0 ? "another look of it" : "the look itself drawn turned over", lr, match[static_cast<size_t>(lr)], by_angle,
+               match[static_cast<size_t>(by_angle)], answer.half_turn ? ", its looks cover half a turn" : "");
+    return answer;
 }
 
-// The direction of an object of `nvid` turned to `direction`, in the mirror - the look that faces the mirrored
-// way: the rails and what has their 37 frames (the beds, the swamp's supports, the pipeline, the footbridge) by
-// their shapes; a bridge by the line its look lies along (across and down stay, the two diagonals change
-// places); what the track or its own way turns - a unit, a post, a factory, a repair point - by its angle; a
-// host of guns to the turn whose sockets are the mirrored ones; the rest by its pictures (look_in_mirror), else
-// by its angle. `one`: it has one look only - nothing to turn.
-int mirrored_direction(int nvid, int direction, mirror::Axis a, bool* one = nullptr) {
-    if (one) *one = false;
+// How an object looks: the direction it is turned to, and whether its picture is drawn turned over (mirrored.h).
+struct Look {
+    int direction = 0;
+    bool turned = false;
+};
+
+// The look of an object of `nvid` in the mirror - the one that faces the mirrored way:
+//  - the rails and what has their 37 frames (the beds, the swamp's supports, the pipeline, the footbridge) by
+//    their shapes; a bridge by the line its look lies along (across and down stay, the two diagonals change places);
+//  - what the track or its own way turns - a unit, a car, a post, a factory, a repair point - by its angle;
+//  - a host of guns with several looks to the turn whose sockets are the mirrored ones;
+//  - the rest by its pictures (looks_in_mirror): the look that is this one's mirror image where it has one - the
+//    authors' own picture of it, lit as every picture is -, else the look it has drawn turned over; an object of
+//    one look is drawn turned over. Top-bottom is the left-right look turned half round where the looks have a
+//    half turn among them.
+// `no_far_side`: an object of one look mirrored top-bottom - that mirror shows the side the picture does not
+// have (what was its back), so the picture stays as it is: its left is still its left.
+Look mirrored_look(int nvid, Look now, mirror::Axis a, bool* no_far_side = nullptr) {
+    if (no_far_side) *no_far_side = false;
     uint8_t* v = vid_by_number(nvid);
     const int dirs = v ? (std::max)(1, at<int>(v, V_ND_DIR)) : 1;
-    if (dirs == rail::FRAMES) return mirror::rail_direction(direction, a);
+    const int direction = now.direction;
+    const bool lr = a == mirror::Axis::LeftRight;
+    if (dirs == rail::FRAMES) return {mirror::rail_direction(direction, a), now.turned};
     if (const bridges::Kind* k = bridges::kind_of(nvid)) {
         const int look = bridges::look_of_frame(*k, frame_of(dirs, direction));
         if (look >= 0) {
@@ -11718,22 +11772,23 @@ int mirrored_direction(int nvid, int direction, mirror::Axis a, bool* one = null
             if (want == bridges::Axis::DownRight) want = bridges::Axis::UpRight;
             else if (want == bridges::Axis::UpRight) want = bridges::Axis::DownRight;
             for (const bridges::Look& l : k->looks)
-                if (l.axis == want) return direction_of_frame(l.frame, dirs);
+                if (l.axis == want) return {direction_of_frame(l.frame, dirs), now.turned};
         }
     }
+    const bool can_turn = v && mirrored::can(v);
     if (dirs <= 1) {
-        if (one) *one = true;
-        return direction;
+        if (lr) return {direction, can_turn ? !now.turned : now.turned};
+        if (no_far_side) *no_far_side = can_turn;
+        return now;
     }
     if (nvid == VID_CRUSHER)   // its form by its track, its end kept in the direction's low bits (crusher_end)
-        return (to_step(mirror::direction(direction & ~63, a), dirs) & ~63) + (direction & 63);
+        return {(to_step(mirror::direction(direction & ~63, a), dirs) & ~63) + (direction & 63), now.turned};
     const int by_angle = to_step(mirror::direction(to_step(direction, dirs), a), dirs);
     const int c = at<int>(v, V_CLASS);
     if (nvid == VID_SEMAPHORE || nvid == VID_DEPOT || nvid == VID_WORKSHOP || nvid == VID_SCYLLA || c == B_ENGINE || c == B_UNIT || c == B_AVIA ||
         c == B_CIV_ROBOT || c == B_CREATURE || c == B_BALLOON)
-        return by_angle;
+        return {by_angle, now.turned};
     if (const std::vector<Socket> sockets = sockets_of(nvid, direction); !sockets.empty()) {
-        const bool lr = a == mirror::Axis::LeftRight;
         auto apart = [&](int d) {   // how far d's sockets are from this turn's, mirrored
             const std::vector<Socket> there = sockets_of(nvid, d);
             float sum = there.size() == sockets.size() ? 0.0f : 1000.0f;
@@ -11751,11 +11806,19 @@ int mirrored_direction(int nvid, int direction, mirror::Axis a, bool* one = null
                 best_apart = d;
                 best = direction_of_frame(k, dirs);
             }
-        return best;
+        return {best, now.turned};
     }
-    const int look = look_in_mirror(nvid, frame_of(dirs, direction), a);
-    return look >= 0 ? direction_of_frame(look, dirs) : by_angle;
+    const int frame = frame_of(dirs, direction);
+    const MirrorLooks looks = looks_in_mirror(nvid, frame);
+    if (!looks.ok) return {by_angle, now.turned};
+    // half a turn on from a look, where the looks have it (a top-bottom mirror is a left-right one and half a turn)
+    auto half_on = [&](int k) { return lr || looks.half_turn ? k : dirs % 2 ? frame_of(dirs, direction_of_frame(k, dirs) + 128) : (k + dirs / 2) % dirs; };
+    if (now.turned) return {direction_of_frame(half_on(frame), dirs), false};   // the mirror of a picture turned over is the picture
+    if (looks.lr >= 0) return {direction_of_frame(half_on(looks.lr), dirs), false};
+    return {direction_of_frame(half_on(frame), dirs), can_turn};
 }
+
+int mirrored_piece_direction(int nvid, int direction) { return mirrored_look(nvid, {direction, false}, mirror::Axis::LeftRight, nullptr).direction; }
 
 // The copy in the mirror, around its first object: every place from it turned over, every turn the mirrored
 // one, a rail's point the mirrored rail's (its two ends may change places), a post beside the copy's track put
@@ -11791,9 +11854,11 @@ void mirror_copy(Copy& copy, mirror::Axis a, unsigned* one = nullptr) {
         if (lr) c.dx = -c.dx;
         else c.dy = -c.dy;
         if (c.nvid < 0) continue;
-        bool single = false;
-        c.state.direction = mirrored_direction(c.nvid, c.state.direction, a, &single);
-        if (one && single && !c.state.region && c.host < 0 && !clip_car(c)) ++*one;
+        bool no_far_side = false;
+        const Look look = mirrored_look(c.nvid, {c.state.direction, c.state.mirrored}, a, &no_far_side);
+        c.state.direction = look.direction;
+        c.state.mirrored = look.turned;
+        if (one && no_far_side && !c.state.region) ++*one;
         for (ClipEnd* e : {&c.front, &c.front_to, &c.rear, &c.rear_to, &c.post, &c.order_at}) turn_end(*e);
     }
     for (ClipLine& l : copy.lines) {
@@ -11808,7 +11873,7 @@ void mirror_copy(Copy& copy, mirror::Axis a, unsigned* one = nullptr) {
         float best = 1e18f;
         if (is_gun(c.nvid)) {
             Socket to{};
-            for (const Socket& s : sockets_of(h.nvid, h.state.direction)) {
+            for (const Socket& s : sockets_as(h.nvid, h.state.direction, h.state.mirrored)) {
                 const float d = std::hypot(c.dx - h.dx - s.dx, c.dy - h.dy - s.dy);
                 if (d < best) {
                     best = d;
@@ -11824,7 +11889,7 @@ void mirror_copy(Copy& copy, mirror::Axis a, unsigned* one = nullptr) {
         }
         const Piece* to = nullptr;
         float to_dz = 0;
-        for (const Piece& p : pieces_of_kind(h.nvid, h.state.direction))
+        for (const Piece& p : pieces_of_kind(h.nvid, h.state.direction, h.state.mirrored))
             for (const PieceChoice& choice : slot_vids(p)) {
                 const float d = std::hypot(c.dx - h.dx - p.dx, c.dy - h.dy - p.dy);
                 if (choice.nvid == c.nvid && d < best) {
@@ -11837,7 +11902,12 @@ void mirror_copy(Copy& copy, mirror::Axis a, unsigned* one = nullptr) {
         c.dx = h.dx + to->dx;
         c.dy = h.dy + to->dy;
         c.state.z = h.state.z + to_dz;
-        if (c.nvid < 770 || c.nvid > 774) c.state.direction = to->direction;   // a flag keeps its own turn, mirrored
+        // a piece whose slot gives its turn takes it (a turned host's table has the mirrored turns, pieces_of_kind):
+        // the look it had is then the slot's own, so drawn as it is. A flag keeps its own turn, mirrored above
+        if ((c.nvid < 770 || c.nvid > 774) && !h.state.mirrored) {
+            c.state.direction = to->direction;
+            c.state.mirrored = false;
+        }
     }
 }
 
@@ -11846,7 +11916,8 @@ UiText mirror_word(mirror::Axis a) {
 }
 
 std::string one_look_note(unsigned one) {
-    return one ? ui_printf(ui_format("MsgMirrorOneLook", " - %u of them have one look only: moved, their pictures as they are"), one) : std::string();
+    return one ? ui_printf(ui_format("MsgMirrorFarSide", " - %u objects of one picture keep it: top-bottom would show their far side, which is not painted"), one)
+               : std::string();
 }
 
 // With nothing selected: the copy mirrored - Ctrl+V pastes it so, in another editor too (it is put on the
@@ -11993,10 +12064,11 @@ void mirror_selection(mirror::Axis a) {
         reinterpret_cast<MoveTo_t>(OBJECT_MOVE_TO)(o, nullptr, px, py, pz);
         // turned - or only its linked object brought along (a post's halo, a building's flag: Object_SetDirection puts it there)
         if (c.state.direction != at<int>(o, O_DIRECTION) || at<uint8_t*>(o, O_LINK)) set_direction(o, c.state.direction);
+        if (c.state.mirrored != mirrored::is(o)) mirrored::set(o, c.state.mirrored);
         if (g_test)
-            patch::log("edit: mirror: VID %d at %.1f,%.1f,%.1f direction %d -> %.1f,%.1f,%.1f direction %d%s", nvid_of(o), before[i].x, before[i].y,
-                       before[i].z, before[i].direction, at<float>(o, O_X), at<float>(o, O_Y), at<float>(o, O_Z), at<int>(o, O_DIRECTION),
-                       c.host >= 0 ? " (on its host)" : "");
+            patch::log("edit: mirror: VID %d at %.1f,%.1f,%.1f direction %d%s -> %.1f,%.1f,%.1f direction %d%s%s", nvid_of(o), before[i].x, before[i].y,
+                       before[i].z, before[i].direction, before[i].mirrored ? " turned over" : "", at<float>(o, O_X), at<float>(o, O_Y),
+                       at<float>(o, O_Z), at<int>(o, O_DIRECTION), mirrored::is(o) ? " turned over" : "", c.host >= 0 ? " (on its host)" : "");
     }
     // the trains onto the new rails' points, their orders to those points with them
     unsigned cars_lost = 0;
@@ -16605,7 +16677,7 @@ void red_light_row(uint8_t* o, std::vector<ContextRow>& rows) {
 
 // The gun `nvid` (0: none) into socket `i` of the host: the old one goes, the new one comes.
 void set_socket(uint8_t* host, size_t i, int nvid) {
-    const std::vector<Socket> sockets = sockets_of(nvid_of(host), at<int>(host, O_DIRECTION));
+    const std::vector<Socket> sockets = sockets_at(host, at<int>(host, O_DIRECTION));
     const std::vector<uint8_t*> guns = guns_on(host);
     const int army = faction_of(host);   // before the old gun goes
     if (i >= sockets.size()) return;
@@ -17359,7 +17431,7 @@ void draw_mine_labels() {
 // SOCKET 1, SOCKET 2), an empty one framed.
 void draw_sockets() {
     if (!g_context || removed(g_context)) return;
-    const std::vector<Socket> sockets = sockets_of(nvid_of(g_context), at<int>(g_context, O_DIRECTION));
+    const std::vector<Socket> sockets = sockets_at(g_context, at<int>(g_context, O_DIRECTION));
     if (sockets.empty()) return;
     uint8_t* w = world();
     const std::vector<uint8_t*> guns = guns_on(g_context);
