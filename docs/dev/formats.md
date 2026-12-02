@@ -420,7 +420,8 @@ read it), the up and down keys and Page Up / Page Down. The entries come from `m
 from the folders of `maps\` each time the page is made (the script language cannot list a folder:
 "Map files" below); the menu shows what the list holds. A map shows its
 briefing pages (`maps\<folder>\brief.lst`) under its title, with a previous button back to the
-list on the first page, and the start button loads `maps\<folder>\<folder>.map` the way a
+list on the first page (a page file longer than the box's 14 lines goes on to the next page, as in the
+Esc menu: editor.md "Back to the editor", `briefing_pages.cpp`), and the start button loads `maps\<folder>\<folder>.map` the way a
 campaign mission starts. The column's MAP EDITOR button (and "EDYTOR MAP" without the column)
 calls `StartEditor(map)` in `menu.lgc`, the one place the menu starts the editor from: fade, music off, then LocoFix's `StartEditorMode` (extern 200)
 starts the game again in editor mode on `maps\template\template.map`, which opens as a new empty

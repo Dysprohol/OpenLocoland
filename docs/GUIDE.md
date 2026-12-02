@@ -1171,7 +1171,8 @@ The settings:
 - **Objectives**, the **win** and **loss** texts and the **briefing** (a line `---` starts the
   briefing's next page). The window shows their first lines, and **EDIT...** opens a box over the game
   to write one: OK keeps the text, Cancel leaves it. When the map is saved, they are written in
-  capitals, 44 characters a line.
+  capitals, 44 characters a line. A briefing page holds 14 lines; a longer one goes on to the next
+  page by itself.
 - **The editor writes the map's script** (SCRIPT) - YES at first; this is for map makers who write
   scripts by hand. The editor keeps its settings in marked blocks of the map's script (`<name>.lgc`):
   the lines from `// <editor>`, `// <editor main>`, `// <editor arrivals>` and `// <editor tact>` to

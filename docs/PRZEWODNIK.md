@@ -1141,7 +1141,7 @@ Ustawienia:
 - **Zadania**, teksty **zwycięstwa** i **porażki** oraz **odprawa** (linia `---` zaczyna następną
   stronę). Okno pokazuje ich pierwsze linie, a **EDYTUJ...** otwiera nad grą okienko do pisania (OK
   zostawia tekst, Anuluj go nie zmienia). Przy zapisie mapy teksty są zapisywane wielkimi literami, po
-  44 znaki w linii.
+  44 znaki w linii. Strona odprawy mieści 14 linii; dłuższa sama przechodzi na następną stronę.
 - **Edytor zapisuje skrypt** (strona SKRYPT) - na start TAK. Edytor trzyma swoje ustawienia w
   oznaczonych blokach skryptu mapy (`<nazwa>.lgc`): od linii `// <editor>`, `// <editor main>`,
   `// <editor arrivals>` i `// <editor tact>` do ich linii `// </editor ...>`. Zapisuje tylko te bloki,
