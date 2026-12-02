@@ -136,7 +136,8 @@ of the picture, in three parts - the picture, the game, the updates - and the bu
 - **Mods** - the row under them. Mods are folders you put into the game's `mods` folder; they add new
   things to the game, like a gun of its own in the editor. The box switches them all on or off (on at
   first), and beside it are the names of the mods in use. If one could not be loaded, it says so there,
-  and `logs\mods.txt` in the game folder tells you why. Untick the box and the game is as it was.
+  and `logs\mods.txt` in the game folder tells you why. Untick the box and the game is as it was. To make
+  a mod of your own: [Your first mod](MODDING.md).
 - **Check for updates** - the last part on the right. It tells you whether there is a newer OpenLocoland, see
   [updating](#1-installing-updating-uninstalling).
 - **Report a problem** and **Game folder** - bottom left, see [questions and problems](#8-questions-and-problems); **OK**

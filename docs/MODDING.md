@@ -1,0 +1,204 @@
+# Your first mod
+
+This is a walk-through for players who want to change Locoland or add something of their own to it. Mod
+support in OpenLocoland is new and still a work in progress: what is here works and was tried in the game,
+and the end of this page says plainly what a mod cannot do yet. The full technical reference, with every
+detail, is [dev/mods.md](dev/mods.md).
+
+## What a mod is
+
+A mod is a folder inside the game's `mods` folder (next to `Locoland.exe`). Inside it are a few small text
+tables and, if you like, pictures, icons and sounds you made yourself. When the game starts, it reads every
+mod folder and applies them on top of the game's own data, without changing any of the game's files. Take
+the folder out, or untick **Mods** in the launcher, and the game is exactly as it was.
+
+A mod can:
+
+- **change the game's own values** - a gun's range, how often it fires, how many shells it carries, how long
+  a factory takes to build something (that is also its price), hit points, speeds, sizes, a few of the
+  game's constants such as the shells' gravity;
+- **add new things** - a gun standing on its own, a new train car with a gun on it, a decoration for map
+  makers - each starting from one of the game's objects and changed as you want;
+- **give them pictures of its own** (a `.vid` sprite, the game's picture format - the example shows how to
+  render one in Blender), **icons** (a PNG), **sounds** (a WAV) and **names** in every language of the game.
+
+What a mod adds shows up everywhere the game's own things do: in the map editor's palette, in a factory's
+panel with its price, on the state bar, in the train arrivals of the editor, and in the developers' cheat
+build mode.
+
+## What you need
+
+- OpenLocoland installed (the game folder Setup made).
+- A text editor that saves plain text as UTF-8 and keeps tab characters (Notepad++, VS Code, or Windows
+  Notepad). The tables are columns separated by **tabs**, not spaces.
+- To look up the game's own values: the OpenLocoland source from GitHub (the green **Code** button,
+  **Download ZIP**) and Python 3. Its `tools\res_tool.py` unpacks the game's data into tables you can read.
+  The example mod is in the same download, in `examples\mods\mortar-test`.
+
+## Step 1: try the example
+
+Copy `examples\mods\mortar-test` into the game's `mods` folder, so that you have
+`mods\mortar-test\mod.ini`. Start the game. Then:
+
+- The cog in the main menu's left column opens the **MODS** page: "Mortar test" should say **IN USE**.
+- In the map editor, the palette has a new group **MODS** with the Mortar, and the Vehicles' combat cars have
+  the **Charybdis mortar car**.
+- Place the car behind a locomotive, or put a mortar near the enemy, press **Run the level** and watch them
+  fire: the shells fly in a high arc, like the big Charybdis mortars in mission 6.
+- Click a factory in the editor: its panel offers the car after the game's own units, for 40. A factory you
+  give it builds it in the game.
+
+That is the whole idea. Everything below is how to make your own.
+
+## Step 2: a mod that changes one number
+
+Let's make the game's mortar cars fire twice as often. Make a folder `mods\faster-mortars` (a mod's folder
+name may use only small letters a-z, digits, `-` and `_`) with two files.
+
+`mod.ini`:
+
+```ini
+[mod]
+name=Faster mortars
+version=1.0
+author=your name
+description=The mortar cars fire twice as often.
+```
+
+`weapons.tsv` (the gap between the columns is one **tab**):
+
+```
+index	reloadTime
+5	2500
+```
+
+That is all. Weapon 5 is the mortar car's gun, and `reloadTime` is in milliseconds (the game has 5000).
+A table needs only its key column (`index` here) and the columns you change; a row only for what you change.
+
+Start the game: the MODS page lists "Faster mortars". If something is wrong, it says **NOT LOADED** - then
+open `logs\mods.txt` in the game folder. It says, for each mod, what it did or exactly why not, with the
+file and the line.
+
+**Where do the numbers come from?** Unpack the game's data once and look:
+
+```
+python tools\res_tool.py unpack "<game folder>\objects.res" my-unpacked
+```
+
+`my-unpacked` then holds `objects.tsv` (every object type: hit points, size, speed, its weapon, its
+picture), `weapons.tsv` (range, reload, shells, build time), `animations.tsv` (what an animation throws and
+which sound it plays), `sounds.tsv` and `constants.tsv`. Open them in a spreadsheet program to read them
+comfortably. [dev/formats.md](dev/formats.md) explains the columns.
+
+## Step 3: something new
+
+A new thing starts from one of the game's rows, copied into your table, with a **name** instead of a
+number in the first column. The game gives it a free number when it starts (you never pick numbers, so
+two mods never fight over one). Here is a part of the example's `objects.tsv` - the mortar standing alone,
+made from Charybdis's mortar (the game's object 258):
+
+```
+nvid	name	spriteType	spriteClass	...	maxHp	...	weaponIndex	...	imageFile
+mortar	mortar-test mortar	0x4	UNIT	...	40	...	mortar	...	vid\258.vid
+```
+
+- `weaponIndex` says `mortar` - a weapon the mod defines itself in its `weapons.tsv`, also by name.
+- `imageFile` is `vid\258.vid`, the game's own picture: a mod names the game's files, it never copies them.
+- A cell that points at something takes a number (one of the game's: `342` is Charybdis's shell), a name
+  (one of yours: `car_gun`) or `othermod:name` (one of another mod's, which you then list in `requires=` in
+  your `mod.ini`).
+
+**Names for the player** go into `lang\<language>\strings.ini` of your mod, UTF-8:
+
+```ini
+[Units]
+mortar=Mortar
+car=Charybdis mortar car
+```
+
+Languages are `en`, `pl`, `de`, `cs`, `hu`, `ru`. A language you leave out shows the English name.
+
+**Where it shows in the editor** is up to `palette.tsv`: empty puts it into the MODS group, a group name
+such as `GroupTrainCombat` puts a car among the combat cars (and into train arrivals), `-` hides it (a car's
+gun, a wreck). The third column is the side it is placed for in the editor's AS IN THE MISSIONS (0 yours,
+1 the enemy, 2 neutral, 3 pirates).
+
+## Step 4: pictures, icons and sounds of your own
+
+**A picture.** Put your `.vid` into your mod's `vid\` folder and name it in `imageFile`
+(`vid\mortar_gun.vid`): a file in the mod's folder wins over the game folder. The game's pictures are
+renders of 3D models from a fixed camera, and a picture needs its frames in a fixed order (directions,
+animations, steps), the height of every pixel and the outline points for the shadow. The example's
+`model\` folder has the whole way from Blender to the game: `render_mortar_gun.py` builds the model and
+renders every frame, `to_vid.py` turns the renders into the game's layout, and `map_tool.py pack` writes the
+`.vid`:
+
+```
+blender -b --factory-startup -P examples\mods\mortar-test\model\render_mortar_gun.py -- <folder> 100
+python examples\mods\mortar-test\model\to_vid.py <folder> <sprite folder> 224
+python tools\map_tool.py pack <sprite folder> mods\my-mod\vid\my_gun.vid
+```
+
+Change the model in the script (or the `.blend` beside it) and render again. [dev/mods.md](dev/mods.md)
+"A picture of one's own" has the camera, the light and the frame order the game expects.
+
+**An icon** (the state bar, a factory's panel, the editor) is optional. Without one, the game makes it for
+you from the picture: the object turned toward you, in grey, on the game's dark cell with the gold frame,
+just like the game's own icons. If you want to draw your own, save it as `icons\<name>.png` (the name from
+`objects.tsv`, so `icons\car.png` for `car`): any size, square, transparent where the dark cell should show.
+The example gives the car its own icon and lets the game make the mortar's, so you can see both.
+
+**A sound** is a WAV of your own in the mod's `wav\` folder, named in `sounds.tsv` and then used by name in
+`animations.tsv`. The example's gun has its own shot:
+
+```
+index	param	file1
+gun_shot	50	wav\mortar_gun.wav
+```
+
+and its `FIGHT` row in `animations.tsv` has `gun_shot` where the game's gun has its shot. Use 22050 Hz, 16 bit,
+mono, like the game's sounds. (The example's shot was made by a small script, `model\make_shot_sound.py`.)
+
+## Switching mods on and off, and when something goes wrong
+
+- **The launcher's Mods box** switches all mods on or off. Beside it are the names of the mods in use.
+- **One mod**: add `enabled=0` to its `mod.ini`, or take its folder out of `mods`.
+- **The MODS page** (the cog in the main menu) lists every mod: IN USE, OFF or NOT LOADED.
+- **`logs\mods.txt`** in the game folder says why a mod was not loaded: a column that does not exist, a value
+  that is not a number, a name it does not define, a mod it needs but does not have. A mod with a mistake is
+  left out whole, never half applied, so the game keeps working.
+- **Two mods changing the same value** differently: the later one (folders go in alphabetical order) is left
+  out, and `mods.txt` says which value they fought over. If your mod is meant to build on another one, put
+  that one's folder name into `requires=`.
+- **Maps** you save with mods' things in them remember which mod each thing came from. On a computer without
+  that mod, the map still opens - the mod's things are just left out, and `mods.txt` says which ones.
+
+## Ideas that work well today
+
+- **A new train car with its own gun** - like the example: a game car's platform, a gun on it, a picture
+  rendered in Blender, its own shot sound, a price.
+- **A rebalance** - ranges, reload times, hit points, build times (prices), shells. One small table each.
+- **New guns and defences for map makers** - a gun standing alone for the enemy, with different range and
+  power, placed from the editor's palette.
+- **Decorations for map makers** - a new look for a building or a rock, with your own picture.
+- **Sounds** - new shots and explosions for your own things.
+
+Better to wait with: anything that needs new behaviour (see below), and mods' trains in a map's train
+arrivals or factory plans if the map is meant for other players (their numbers in the map's script are not
+yet carried over to other computers).
+
+## What a mod cannot do yet
+
+- **No new behaviour.** A mod is data, not code: what a thing does comes from the kind of object it copies
+  (a gun, a car, a building) and the game's engine. No scripts of its own.
+- **No new working buildings.** A new building looks and fights as you make it, but a second factory or
+  repair point of a mod's own is not one to the missions' scripts (not tried yet).
+- **Not a map or a campaign.** Maps are shared as maps - the editor exports them, with their own textures.
+- **Not music, the menus or the interface's pictures.**
+- **A limit on numbers:** 748 new object types for all mods together, and 74 made or own icons.
+
+## Sharing your mod
+
+Zip the folder and share it. Only your own work may be in it: your tables, your pictures, your sounds, your
+texts - never one of the game's files, nor a changed copy of one (a mod names the game's files instead, the
+player has them already). That keeps mods free to share, as OpenLocoland itself is.

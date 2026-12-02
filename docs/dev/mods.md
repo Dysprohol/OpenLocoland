@@ -7,12 +7,21 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
 A mod changes the game's object types or adds new ones - a gun, a building, a car - without touching
 the game's own files. It is a folder in the game's `mods\` folder; the game picks it up at its next start
 and the launcher can switch all mods off again. This part is for modders first (what goes into a mod),
-then for us (how the game applies it).
+then for us (how the game applies it). A friendlier first walk-through, for players who want to try:
+[MODDING.md](../MODDING.md).
 
 **What a mod may carry.** Only its author's own work: tables of values, the author's own pictures and
 sounds, texts. Never a file of the game - not a copied `.vid`, `.wav` or `objects.res`, not a changed
 copy of one. A mod that needs one of the game's pictures names it (`vid\258.vid`); the player has the
 file already. The same rule as for OpenLocoland itself ("Distribution" in [release.md](release.md)).
+
+**What a mod cannot do yet.** A mod is data: the types' values, pictures, sounds, icons and names. It
+cannot bring new behaviour - no scripts of its own (what a type does comes from its class and the engine's
+code, and the missions' scripts know the game's types by number); a new building is a copy of an existing
+class (a gun, a decoration, a tower ...) and keeps that class's work, but a second factory or repair point of
+a mod's own is not one to the scripts, which look for VIDs 102 and 104 (not tried). Not in a mod either: maps
+and campaigns (a map is shared as a map, the editor's export; its folder can hold the map's own textures),
+music, the interface's pictures and the menus, new languages (those are `lang\` packs: TRANSLATING.md).
 
 **A mod's folder** (`<game>\mods\<name>\`; the name is the mod's id: letters a-z, digits, `-` and `_`):
 
@@ -206,6 +215,10 @@ use gets -1, which the game's loader skips ("this vid not exist") instead of mak
 `LocoFix.log` and `logs\mods.txt` name the mod and its objects. Not put right: numbers a map's script holds
 (the editor's orders, arrivals, unlocks and limits write VIDs into its blocks), a region's VID and the
 commands' arguments - on the computer that saved the map they stay right, since a name keeps its number.
+When the map opens renumbered and its script's editor blocks name one of the old numbers, `logs\mods.txt` says
+so with the numbers ("its script names the old numbers ... - they are not renumbered"): the map's author opens it
+in the editor and sets those trains, orders or unlocks again. A map made with mods' objects for other players is
+safest with only mods' objects that are placed (they are renumbered), not with mods' trains in its arrivals.
 
 **Switching mods off.** The launcher's row under Cheat keys and All missions: the box **Mods** (ticked by
 default) and beside it the names of the mods in use. Unticked, the game starts as if there were no mods -
@@ -213,7 +226,8 @@ the game's own objects.res, the names and the palette as they were, and a map's 
 above. Deleting a mod's folder does the same for that one mod. The main menu's MODS page (the cog in
 OpenLocoland's column) lists the mods found, each in use, off or not loaded, through LocoFix's script
 functions `ModCount()`, `ModName(n)` and `ModState(n)` (externs 224-226, `mods.cpp`; formats.md "The
-OPENLOCOLAND page"); it only shows them.
+OPENLOCOLAND page"); it only shows them. A mod switched off by `enabled=0` in its own mod.ini is listed as not
+loaded (`logs\mods.txt`: "off (enabled=0 in its mod.ini)").
 
 **Checking a mod without the game.** `res_tool.py mods` applies a mods folder exactly as the game does and
 prints the same report with the numbers (the merged file is for a look with `unpack`; the game makes its
@@ -250,7 +264,7 @@ mortar about 18 px across, 16 down). It lands within a few dozen pixels of its a
 90 px of a Charybdis until it wakes; a mortar of another type standing elsewhere is not touched, so nothing of
 Charybdis is needed for it to fight.
 
-The mod has three object types and two weapons:
+The mod has three object types, two weapons and a sound:
 
 - `mortar`: that mortar standing by itself, with a weapon of its own (`mortar`: weapon 26 seen at 700 px,
   fired at 600, every 6 s), the same picture, shell and death; in MODS, placed as the enemy's with AS IN THE
@@ -260,7 +274,12 @@ The mod has three object types and two weapons:
   `car_gun`, 11 px up) -, in the Vehicles' combat cars.
 - `car_gun`: the gun, turning toward its target as the game's car guns do (VID 26's data: 32 directions),
   throwing Charybdis's shell, with a weapon of its own (`car_gun`: VID 26's weapon 5 - 20 shells, refilled
-  by the ammo car - seen at 700 px, fired at 600, every 6 s) and a picture of its own: `vid\mortar_gun.vid`.
+  by the ammo car - seen at 700 px, fired at 600, every 6 s), a picture of its own, `vid\mortar_gun.vid`, and a
+  shot of its own: `gun_shot` in `sounds.tsv`, `wav\mortar_gun.wav` (22050 Hz, 16 bit, mono, as the game's
+  sounds), named in the gun's `FIGHT` row instead of the game's shot (9). It was made from numbers alone by
+  `model\make_shot_sound.py` (needs numpy) - a deep thump, a crack, the living barrel's wet squelch, a ring of
+  the armour - so it is the mod's own work as its picture is. The second column of `sounds.tsv` is the game's
+  unidentified byte; 50 is what the game's gun shots have.
 
 Charybdis's mortar cannot be that gun's picture: it has one direction. The gun's picture was made in Blender
 for the mod, a mix of the two the maintainer chose: the game's car mortar's riveted olive armour - a tall drum,
