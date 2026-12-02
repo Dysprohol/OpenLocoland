@@ -357,11 +357,13 @@ packs (the English page in the four, whole). The 20 missions were left to the co
 **A car to bring** (2026-12-02, the maintainer's wish of that day - a map where the red side quietly carries the
 golden gear across the map, or guards it to its goal; `editor_mission.cpp` `delivery_tact`, `editor_mission_panel.cpp`
 the page TRANSPORT, help page 45; changes.md 112). Mission settings' page TRANSPORT: A CAR TO BRING YES / NO; THE CAR
-`< VID n >` with its name under it - the golden gear car (961, editor-ground.md "The golden gear car") first, then the
-player's cars of the Vehicles palette (`hold_units`, the mods' cars too) and the map's own if another; THE PLACE, a
+`< VID n >` with its name under it - any kind of car: the mods' cars first (the example mod `gear-car`'s gear platform,
+mods.md "The second example: the gear platform"), then the player's cars of the Vehicles palette (`hold_units`) and
+the map's own if another; YES with no kind chosen takes the first; THE PLACE, a
 rail point picked on the map as the start trains' points are (PICK; YES without a place starts the pick at once),
 in screen coordinates; WITHIN 20-400 px (60; - + 10, Shift 50); LOST WITH IT YES / NO. The settings' block gets
-`DELIVERY`, `DELIVERY_NVID`, `DELIVERY_X`, `DELIVERY_Y`, `DELIVERY_R`, `DELIVERY_LOSE` and the variables of its
+`DELIVERY`, `DELIVERY_NVID` (a mod's car by its mod's name, `1300/*gear-car:platform*/` - mods.md "Maps with
+mods' objects": put right on another computer, -1 there without the mod, and the rule then rests), `DELIVERY_X`, `DELIVERY_Y`, `DELIVERY_R`, `DELIVERY_LOSE` and the variables of its
 state, main()'s block "// <editor tact>" the lines of `delivery_tact` (beside the arrivals' call and the water's;
 a map without the block gets one after TrainsTact(), as for the water); with no place yet nothing is written and the
 status line says so. Twice a second (`OneTimeInHalfSecond`) the player's cars of the kind are counted
@@ -379,7 +381,10 @@ night and lights) is not built; its options are in the notes of this round. Chec
 1920 x 1080; the window also at 1024 x 768 in Polish): the page set by clicks (YES, the pick on the track, `<` `>`
 through the cars and back), saved and loaded with the settings read back, Run the level - the train driven to the
 place won (the log's "DELIVERY: VID 961 brought to ... - won", the flash, VICTORY), driven into the enemy lost when
-its gear cars died (DEFEAT); a map made so, exported and imported again, both ways.
+its gear cars died (DEFEAT); a map made so, exported and imported again, both ways. Again with the gear platform of the
+example mod (VID 1300 on that install; sandbox, 1920 x 1080): YES took it as the first kind, the script got
+`#define DELIVERY_NVID 1300/*gear-car:platform*/`, the game opened it by name ("1 mods' numbers by name, all as they
+are here") and the train driven to the place won ("DELIVERY: VID 1300 brought to 958,961 - won").
 
 **A building's line** (2026-11-17, the maintainer's request and decision; `editor_edit.cpp`
 `line_buildings`, `LineDrag`, `set_line_building`). A factory's exit line is two points, and the engine

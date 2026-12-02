@@ -252,13 +252,21 @@ of mods' objects it holds and whose they are (`1301<tab>mortar-test:car`). When 
 one and a number there now stands for something else - the map came from another computer, or its mod is
 not in use -, it opens a copy in `mods\.merged\maps\` with the numbers put right; an object of a mod not in
 use gets -1, which the game's loader skips ("this vid not exist") instead of making another object of it, and
-`LocoFix.log` and `logs\mods.txt` name the mod and its objects. Not put right: numbers a map's script holds
-(the editor's orders, arrivals, unlocks and limits write VIDs into its blocks), a region's VID and the
-commands' arguments - on the computer that saved the map they stay right, since a name keeps its number.
-When the map opens renumbered and its script's editor blocks name one of the old numbers, `logs\mods.txt` says
-so with the numbers ("its script names the old numbers ... - they are not renumbered"): the map's author opens it
-in the editor and sets those trains, orders or unlocks again. A map made with mods' objects for other players is
-safest with only mods' objects that are placed (they are renumbered), not with mods' trains in its arrivals.
+`LocoFix.log` and `logs\mods.txt` name the mod and its objects.
+
+**A mod's type in a map's script.** The editor writes a mod's type into the script's blocks - an order's train,
+a target, an arrival's or a plan's cars, an unlock, a limit, a price, the car to bring - as its number with the
+mod's name of it in a comment right after: `1300/*gear-car:platform*/` (`vid_ref`, `editor_mission.cpp`; it reads
+such a number back by the name, `to_int`). When the game opens a script (any `.lgc`: the map's and what it
+includes - the same file hook), every number followed by such a comment is put right (`script_copy`, `mods.cpp`):
+the number that name has now, `-1` when its mod is not in use (the car to bring then rests: `DELIVERY_NVID>0`). A
+script that changes so opens as a copy, `mods\.merged\scripts\<its path>`; `logs\mods.txt` says how many numbers
+it named and which it put right ("maps\x\x.lgc: 1 mods' numbers by name, put right: gear-car:platform 1300 ->
+1304"). An author's own code may write a mod's type the same way. Still not put right: a plain number of a map
+saved before the names were written (when the map opens renumbered and its editor blocks hold one of the old
+numbers without a name, `logs\mods.txt` says so - "its script names the old numbers ... - they are not
+renumbered": the author opens the map in the editor and saves it once, which writes the names), a region's VID and
+the commands' arguments a map stores with its objects.
 
 **Switching mods off.** The launcher's row under Cheat keys and All missions: the box **Mods** (ticked by
 default) and beside it the names of the mods in use. Unticked, the game starts as if there were no mods -

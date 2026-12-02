@@ -31,3 +31,9 @@ int mods_palette_frame(int nvid);
 
 // level_save.cpp, after a map was saved: the table of the mods' objects it holds, beside it (<map>.mods).
 void mods_map_saved(const std::string& map);
+
+// A mod's type as a map's script names it (mods.cpp "a map's script"): "folder:name" of a mod's type in use, else "".
+std::string mods_id(int nvid);
+
+// The number a mod's type ("folder:name") has now, -1 when its mod is not in use.
+int mods_number(const std::string& id);

@@ -865,9 +865,10 @@ przyciskiem PRZESTAW w panelu przyjazdów).
 - **Pociągi.** **Pojazdy** z listwy otwierają wagony: lokomotywy, wagony bojowe, zaopatrzenie (wóz z
   amunicją, pojazd naprawczy, cysterny), wagony cywilne i przeszkody. Rząd nad paskiem pokazuje je
   wszystkie, grupa po grupie. Strzałki przewracają strony, `[` `]` przechodzą po kolei, a napis podaje
-  grupę wybranego wagonu i jego numer, np. WAGONY BOJOWE 5 / 23. Wśród zaopatrzenia jest **wóz ze złotą
-  zębatką**: platforma ze złotą zębatką, którą wróg ukradł w kampanii. Gdy wóz zginie, zębatka przepada
-  w błysku; strona TRANSPORT w Ustawieniach misji może z jej dowiezienia zrobić cel misji.
+  grupę wybranego wagonu i jego numer, np. WAGONY BOJOWE 5 / 23. Do tych grup trafiają też wagony z modów.
+  Przykładowy mod `gear-car` (w `examples\mods`, skopiowany do folderu `mods` gry) dodaje do zaopatrzenia
+  **platformę z zębatką**: platformę ze złotą zębatką, którą wróg ukradł w kampanii. Gdy zginie, zębatka
+  przepada w błysku; strona TRANSPORT w Ustawieniach misji może z jej dowiezienia zrobić cel misji.
 
   Wagon staje na torze pod kursorem (gdy blisko są dwa tory - na bliższym), a postawiony blisko końca
   pociągu na tym samym torze (do dwóch długości wagonu wzdłuż toru) albo tuż obok jego ostatniego wagonu
@@ -1139,8 +1140,8 @@ Ustawienia:
   poziom końcowy: teren na niebiesko, czerwone znaki na szynach i jednostkach pod wodą i zielony tam,
   dokąd pojadą pociągi wroga.
 - **Wagon do dowiezienia** (TRANSPORT) - jeszcze jeden sposób na wygraną: dowieźć wagon wybranego
-  rodzaju na jego miejsce. **WAGON** - **<** **>** przechodzą przez rodzaje, najpierw **wóz ze złotą
-  zębatką**; wystarczy dowolny taki wagon gracza. **MIEJSCE** - **WSKAŻ**, potem klik na torze, gdzie
+  rodzaju na jego miejsce. **WAGON** - **<** **>** przechodzą przez rodzaje, najpierw wagony z
+  modów; wystarczy dowolny taki wagon gracza. **MIEJSCE** - **WSKAŻ**, potem klik na torze, gdzie
   wagon ma dojechać (TAK bez miejsca od razu o nie prosi). **W PROMIENIU** - jak blisko miejsca musi
   podjechać. **PRZEGRANA Z NIM** - TAK: misja przegrana, gdy ostatni taki wagon zostanie zniszczony
   albo zabrany przez wroga. Pokonanie wroga nadal też wygrywa. Napisz w zadaniach, dokąd jechać, i

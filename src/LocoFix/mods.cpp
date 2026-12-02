@@ -638,8 +638,9 @@ std::string map_copy(const std::string& rel) {
     }
     std::fclose(f);
     map_line(rel + ": opened renumbered (" + std::to_string(moved) + " numbers changed, " + std::to_string(dropped) + " left out)");
-    // The map's script is not renumbered: the editor's blocks (orders, arrivals, a factory's plan, unlocks, limits)
-    // hold VIDs as plain numbers among others. Say so when one of the old numbers stands in them.
+    // A number of the script's editor blocks written with its mod's name ("1300/*mod:name*/") is put right as the
+    // script opens (script_copy); a plain one - a map saved before the names were written - is not: say so when one of
+    // the old numbers stands in them.
     std::string script;
     if (mods_merge::read_file(g_folder + rel.substr(0, rel.size() - 4) + ".lgc", script)) {
         std::set<int> seen;
@@ -659,6 +660,7 @@ std::string map_copy(const std::string& rel) {
                     while (j < line.size() && std::isdigit(static_cast<unsigned char>(line[j]))) ++j;
                     const bool word = (i == 0 || !(std::isalnum(static_cast<unsigned char>(line[i - 1])) || line[i - 1] == '_')) &&
                                       (j == line.size() || !(std::isalnum(static_cast<unsigned char>(line[j])) || line[j] == '_'));
+                    if (line.compare(j, 2, "/*") == 0) { i = j; continue; }   // by name: put right as the script opens
                     if (word && j - i <= 4 && change.count(std::atoi(line.substr(i, j - i).c_str()))) seen.insert(std::atoi(line.substr(i, j - i).c_str()));
                     i = j;
                 }
@@ -672,6 +674,89 @@ std::string map_copy(const std::string& rel) {
     }
     out = copy;
     return out;
+}
+
+// ---- a map's script ----
+//
+// A map's script may name a mod's object type, and its number is not the same on every computer. So the editor writes
+// such a number with the type's name in a comment right after it - "1300/*gear-car:platform*/" - and when the game
+// opens a script (a map's .lgc, or a file it includes) the number before every such comment is put right: the number
+// that name has now, -1 when its mod is not in use. The script then reads as written everywhere. The copy is
+// mods\.merged\scripts\<the path, flattened>; a script with no such comment is opened as it is. An author's own code
+// may use the same form.
+
+// The number a mod's name ("folder:name") has now, -1 when its mod is not in use.
+int number_now(const std::string& id) {
+    if (in_use())
+        for (const auto& [nvid, n] : g_names)
+            if (n.id == id) return nvid;
+    return -1;
+}
+
+std::map<std::string, std::string> g_script_seen;   // a script's path (lower case) -> what was last said of it
+
+// The script `data` with the numbers of mods' names put right; `changed` the names whose number differed.
+std::string renumber_script(const std::string& data, std::vector<std::string>& changed, int& count) {
+    std::string out;
+    size_t at = 0;
+    for (size_t c = data.find("/*"); c != std::string::npos; c = data.find("/*", c + 2)) {
+        size_t d = c;
+        while (d > at && std::isdigit(static_cast<unsigned char>(data[d - 1]))) --d;
+        if (d == c) continue;
+        if (d > at && data[d - 1] == '-') --d;
+        if (d > 0 && (std::isalnum(static_cast<unsigned char>(data[d - 1])) || data[d - 1] == '_')) continue;
+        const size_t e = data.find("*/", c + 2);
+        if (e == std::string::npos) break;
+        const std::string id = data.substr(c + 2, e - c - 2);
+        const size_t colon = id.find(':');
+        if (colon == std::string::npos || !mods_merge::good_folder_name(id.substr(0, colon)) || !mods_merge::good_id(id.substr(colon + 1)))
+            continue;
+        const std::string was = data.substr(d, c - d), now = std::to_string(number_now(id));
+        out += data.substr(at, d - at) + now;
+        at = c;
+        ++count;
+        if (was != now && std::find(changed.begin(), changed.end(), id + " " + was + " -> " + now) == changed.end())
+            changed.push_back(id + " " + was + " -> " + now);
+    }
+    if (at == 0) return data;
+    return out + data.substr(at);
+}
+
+// The script to open for `rel` (relative to the game folder): a copy with mods' numbers put right, or "" for itself.
+std::string script_copy(const std::string& rel) {
+    std::string data;
+    if (!mods_merge::read_file(g_folder + rel, data) || data.find("*/") == std::string::npos) return "";
+    std::vector<std::string> changed;
+    int count = 0;
+    const std::string renumbered = renumber_script(data, changed, count);
+    if (count == 0) return "";
+    std::string said = std::to_string(count) + " mods' numbers";
+    for (const std::string& c : changed) said += ", " + c;
+    std::string& seen = g_script_seen[lower_path(rel)];
+    if (seen != said) {
+        seen = said;
+        map_line(rel + ": " + (changed.empty() ? std::to_string(count) + " mods' numbers by name, all as they are here"
+                                                 : said.substr(0, said.find(',')) + " by name, put right: " + said.substr(said.find(',') + 2)));
+    }
+    if (changed.empty()) return "";
+    std::string flat = lower_path(rel);
+    for (char& ch : flat)
+        if (ch == '\\' || ch == ':') ch = '_';
+    CreateDirectoryA((g_folder + "mods").c_str(), nullptr);
+    CreateDirectoryA((g_folder + "mods\\.merged").c_str(), nullptr);
+    CreateDirectoryA((g_folder + "mods\\.merged\\scripts").c_str(), nullptr);
+    const std::string copy = g_folder + "mods\\.merged\\scripts\\" + flat;
+    std::string before;
+    if (!(mods_merge::read_file(copy, before) && before == renumbered)) {
+        FILE* f = std::fopen(copy.c_str(), "wb");
+        if (!f || std::fwrite(renumbered.data(), 1, renumbered.size(), f) != renumbered.size()) {
+            if (f) std::fclose(f);
+            map_line(rel + ": the renumbered copy of the script could not be written - it is opened as it is");
+            return "";
+        }
+        std::fclose(f);
+    }
+    return copy;
 }
 
 // ---- the cheat keys' build mode ----
@@ -822,6 +907,10 @@ HANDLE WINAPI CreateFileA_mods(LPCSTR name, DWORD access, DWORD share, LPSECURIT
         const std::string rel = relative_of(name);
         if (!rel.empty() && ends_with_map(rel)) {
             const std::string copy = map_copy(rel);
+            if (!copy.empty()) return g_create_file(copy.c_str(), access, share, security, disposition, flags, template_file);
+        }
+        if (rel.size() > 4 && lower_path(rel.substr(rel.size() - 4)) == ".lgc") {   // mods' numbers by name
+            const std::string copy = script_copy(rel);
             if (!copy.empty()) return g_create_file(copy.c_str(), access, share, security, disposition, flags, template_file);
         }
         if (const int page = in_use() ? build_mode_page_of(rel) : 0) {
@@ -1157,3 +1246,10 @@ void mods_level_loaded(void* world) {
         if (*destroy == -1) *destroy = *reinterpret_cast<const int*>(game + 0x3fc);
     }
 }
+
+std::string mods_id(int nvid) {
+    const auto n = g_names.find(nvid);
+    return in_use() && n != g_names.end() ? n->second.id : std::string();
+}
+
+int mods_number(const std::string& id) { return number_now(id); }

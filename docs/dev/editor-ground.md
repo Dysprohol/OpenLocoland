@@ -1226,33 +1226,14 @@ with tubs). Saved, a car's SPRD is the missions' 40 bytes - both `RailPos` and t
 front and behind -, its couplings the same both ways as in all 20 missions (checked over the 197
 cars).
 
-**The golden gear car** (2026-12-02, an idea of paulevs's test map, whose script carried the gear over a car every
-frame; `game/objects.override`, `game/maps/script/gearcar.lgc`, `tools/patch_data.py` `add_own_icons`; changes.md
-112). VID 961 is a copy of the plain car (VID 15: `vid\015wheel.vid`, 32 directions, its speed and 50 hit points, its 17
-animations with the death's sound and wreck) whose link (`linkNvid` 962, 14 px up) carries the gear as the armed cars
-carry their guns: `Object_CreateLinked` makes it with the car at the offset turned by the car's direction,
-`Object_SetDirection` turns it, `Object_MoveTo` moves the chain with the car (its height too) and `Object_Destruct`
-deletes it - nothing of the script's every frame, and a save keeps only the car (a linked object is not saved,
-formats.md "Map"; the load makes it again). VID 962 is the campaign's golden gear (835: `vid\835.vid` and its turn of
-32 frames) as the car's part: sprite type 0x400 as the guns (no gun seeks it), no grid flag 0x40, its own colours by
-night (0x800), and 0 hit points as 835 has - nothing shoots it off the car, so the repair car never has a gear to
-rebuild (`Engine_RepairCar` rebuilds a missing turret) and the gear goes only with its car. 962 carries 963, the
-gear's halo (558's picture) with the chimney's light spot (555) linked under it - the glow paulevs gave it; 835 and
-558 themselves are unchanged, so mission 20's gear is as it was. The car's death runs `F961_15` (the event of its
-death animation, bound at the level's load by the VID's three digits): two explosions (533, 353) where the gear was,
-then the flash and the quake of the nuclear mortar's death (`F345_15`). No picture of the game shows a car with the
-gear, so `add_own_icons` makes its state bar icon at build time as `mod_icons.h` makes a mod's - the car's and the
-gear's pictures in the bar's direction, grey, sharpened, on the bar's own ground - into a free cell of
-`vid\455icon.vid` (frame 54; the twice and three times bigger copies follow), and gives the car a copy of its weapon
-whose `iconFrame` is that cell (weapon 55: the bar takes a car's icon from its weapon); the palette's atlas takes the
-same icon. The Vehicles palette's SUPPLY group places it; its name is in the packs' `[Units]`. The gear alone (835),
-its pedestals (832 open, 833 closed - 833 is the state a click on 832 turns it to, `F832_9`, so the palette lists
-832 alone), the gear temple (803) and the gear house (806) stay as the palette had them; a standalone 558 (All
-objects only) shows nothing at ground level, as it is only the gear's halo. Checked in the test rig (POLIGON, 1920 x
-1080 and 1024 x 768): placed behind a locomotive and coupled, driven over the line and the loop with the gear
-following, the icon on the bar, the enemy's fire killing the cars - the explosions, the flash and the quake, the
-gears gone with them, nothing left -, saved and loaded with one gear a car. Not checked: a ramp or a bridge (the
-engine moves the link as it moves the guns there), the repair point.
+**The golden gear and its family** (2026-12-02). The campaign's golden gear (VID 835: `vid\835.vid`, a turn of 32
+frames, its halo 558 linked on it), its pedestals (832 open, 833 closed - 833 is the state a click on 832 turns it to,
+`F832_9`, so the palette lists 832 alone), the gear temple (803) and the gear house (806) are placed from the palette
+as the game has them; a standalone 558 (All objects only) shows nothing at ground level, as it is only the gear's
+halo. The campaign places the gear in mission 20 alone (by an open pedestal), the pedestal in missions 1 and 20, the
+gear houses in 2, 3, 5 and 9; it never puts the gear on a car, and its plain platform car (VID 15) stands on none of
+its maps. A car carrying the gear is the example mod `gear-car` ([mods.md](mods.md) "The second example: the gear
+platform"), not a type of the game's: both are the game's own objects joined as a mod joins a car and its gun.
 
 **On the train's own track** (2026-11-05). What the editor does to a train never takes a car onto a
 neighbouring track. R, E and U lay nothing again (the log says "rail points the same" / "ends kept").

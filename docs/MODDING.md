@@ -207,9 +207,9 @@ and then used by that name in an animation's `sfx` column. If the game cannot fi
 - **Decorations for map makers** - a new look for a building or a rock, with your own picture.
 - **Sounds** - new shots and explosions for your own things.
 
-Better to wait with: anything that needs new behaviour (see below), and mods' trains in a map's train
-arrivals or factory plans if the map is meant for other players (their numbers in the map's script are not
-yet carried over to other computers).
+Better to wait with anything that needs new behaviour (see below). A map that uses a mod's cars in its train
+arrivals, orders or factory plans works on other computers too when it was saved with this version of the editor:
+the script names those cars by their mod, and the game finds their numbers there.
 
 ## What a mod cannot do yet
 

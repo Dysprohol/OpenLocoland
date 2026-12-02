@@ -122,7 +122,8 @@ struct Flood {
 const Flood& mission_flood();
 
 // A car to bring (Mission settings' TRANSPORT page; editor-mission.md "A car to bring"): the golden gear's
-// transport of paulevs's test map as a rule of the mission. Won when a car of VID `nvid` of the player's (army 0,
+// transport of paulevs's test map as a rule of the mission, for any kind of car - a mod's too, named in the script
+// by its mod (vid_ref), so the rule holds on another computer. Won when a car of VID `nvid` of the player's (army 0,
 // whatever side's colours it shows) stands within `radius` px of the point x, y - a rail point picked on the map, in
 // screen coordinates (y less the height), as the capture's points are -; with `lose`, lost when the player had such
 // a car and has none left (destroyed, or coupled into another army's train). The map's own rules stay: destroying
@@ -130,7 +131,7 @@ const Flood& mission_flood();
 // only with a place picked.
 struct Delivery {
     bool on = false;
-    int nvid = 961;      // the golden gear car (game/objects.override)
+    int nvid = 0;        // the kind of car: any, a mod's too (0: none yet - the panel takes the first it offers)
     int x = 0, y = 0;    // 0, 0: no place yet
     int radius = 60;
     bool lose = true;

@@ -41,6 +41,7 @@
 #include "editor_text.h"
 #include "custom_maps.h"
 #include "zip_read.h"
+#include "mods.h"
 
 #include <algorithm>
 #include <cctype>
@@ -397,9 +398,20 @@ bool music_name_ok(const std::string& name) {
     return true;
 }
 
+// An object type for the script: its number, and for a mod's type its name in a comment after it
+// ("1300/*gear-car:platform*/"), which mods.cpp puts right as the game opens the script on another computer.
+std::string vid_ref(int nvid) {
+    const std::string id = mods_id(nvid);
+    return std::to_string(nvid) + (id.empty() ? "" : "/*" + id + "*/");
+}
+
 int to_int(const std::string& s, int fallback = 0) {
-    const std::string t = trim(s);
+    std::string t = trim(s);
     if (t.empty()) return fallback;
+    const size_t c = t.find("/*");   // a mod's type by name (vid_ref): the number it has here
+    if (c != std::string::npos && c > 0 && t.size() >= c + 4 && t.compare(t.size() - 2, 2, "*/") == 0 &&
+        t.find(':', c) != std::string::npos)
+        return mods_number(t.substr(c + 2, t.size() - c - 4));
     char* end = nullptr;
     const long v = std::strtol(t.c_str(), &end, 0);
     return end && *end == '\0' ? static_cast<int>(v) : fallback;
@@ -2865,7 +2877,7 @@ Mission read_mission(const Parsed& p, bool block, const std::string& map) {
     if (to_int(get("DELIVERY", "0")) != 0) {   // a car to bring
         Delivery& d = m.delivery;
         d.on = true;
-        d.nvid = to_int(get("DELIVERY_NVID", "961"), 961);
+        d.nvid = to_int(get("DELIVERY_NVID", "0"));
         d.x = to_int(get("DELIVERY_X", "0"));
         d.y = to_int(get("DELIVERY_Y", "0"));
         d.radius = (std::max)(DELIVERY_MIN_R, (std::min)(DELIVERY_MAX_R, to_int(get("DELIVERY_R", "60"), 60)));
@@ -3018,7 +3030,7 @@ std::vector<std::string> settings_block(const Mission& m, const ArrivalsState& a
         // a car to bring: delivery_tact in the block "// <editor tact>" reads these and keeps its state in the variables
         const Delivery& d = m.delivery;
         define("DELIVERY", "1");
-        define("DELIVERY_NVID", std::to_string(d.nvid));
+        define("DELIVERY_NVID", vid_ref(d.nvid));
         define("DELIVERY_X", std::to_string(d.x));
         define("DELIVERY_Y", std::to_string(d.y));
         define("DELIVERY_R", std::to_string(d.radius));
@@ -3103,7 +3115,7 @@ std::vector<std::string> settings_block(const Mission& m, const ArrivalsState& a
         used.insert(type);
         own[cars] = type;
         std::vector<std::string> list;
-        for (int c : cars) list.push_back(std::to_string(c));
+        for (int c : cars) list.push_back(vid_ref(c));
         list.push_back("0");
         array("this_train" + std::to_string(type), list);
         return std::to_string(type);
@@ -3241,8 +3253,8 @@ std::vector<std::string> settings_block(const Mission& m, const ArrivalsState& a
         for (const FactoryTrain& t : q)   // the prices of the cars the runner orders (PlanPrice)
             if (t.fx || t.fy)
                 for (int c : t.cars)
-                    if (std::find(price_vids.begin(), price_vids.end(), std::to_string(c)) == price_vids.end()) {
-                        price_vids.push_back(std::to_string(c));
+                    if (std::find(price_vids.begin(), price_vids.end(), vid_ref(c)) == price_vids.end()) {
+                        price_vids.push_back(vid_ref(c));
                         prices.push_back(std::to_string(unit_price(c)));
                     }
         define("PRICES", std::to_string(prices.size()));
@@ -3337,7 +3349,7 @@ std::vector<std::string> settings_block(const Mission& m, const ArrivalsState& a
             items.push_back("0");
             array(name, items);
         };
-        texts("order_vid", [](const Ordered& o) { return std::to_string(o.order.nvid); });
+        texts("order_vid", [](const Ordered& o) { return vid_ref(o.order.nvid); });
         texts("order_x", [](const Ordered& o) { return std::to_string(o.order.x); });
         texts("order_y", [](const Ordered& o) { return std::to_string(o.order.y); });
         texts("order_task", [](const Ordered& o) { return o.task; });
@@ -3349,7 +3361,7 @@ std::vector<std::string> settings_block(const Mission& m, const ArrivalsState& a
         texts("order_from_x", [](const Ordered& o) { return std::to_string(o.order.from_line ? o.order.from_x : 0); });
         texts("order_from_y", [](const Ordered& o) { return std::to_string(o.order.from_line ? o.order.from_y : 0); });
         texts("order_from_z", [](const Ordered& o) { return std::to_string(o.order.from_line ? o.order.from_z : 0); });
-        texts("order_tvid", [](const Ordered& o) { return std::to_string(o.order.task == TASK_TARGET ? o.order.target : 0); });
+        texts("order_tvid", [](const Ordered& o) { return o.order.task == TASK_TARGET ? vid_ref(o.order.target) : std::string("0"); });
         // the area's radius and chase: TASK_AREA's own; the others' hunt the whole map and chase, guard 150 px
         texts("order_radius", [](const Ordered& o) {
             return std::to_string(o.task == "-5" ? o.order.radius : o.task == "-6" ? 30000 : o.task == "-7" ? 150 : 0);
@@ -3373,10 +3385,16 @@ std::vector<std::string> settings_block(const Mission& m, const ArrivalsState& a
         };
         columns("unlock_x", f.unlocks.size(), [&](size_t i) { return f.unlocks[i].x; });
         columns("unlock_y", f.unlocks.size(), [&](size_t i) { return f.unlocks[i].y; });
-        columns("unlock_vid", f.unlocks.size(), [&](size_t i) { return f.unlocks[i].nvid; });
+        auto vid_columns = [&](const char* name, size_t n, const std::function<int(size_t)>& of) {
+            std::vector<std::string> items;
+            for (size_t i = 0; i < n; ++i) items.push_back(vid_ref(of(i)));
+            items.push_back("0");
+            array(name, items);
+        };
+        vid_columns("unlock_vid", f.unlocks.size(), [&](size_t i) { return f.unlocks[i].nvid; });
         columns("unlock_time", f.unlocks.size(), [&](size_t i) { return f.unlocks[i].time; });
         columns("limit_army", f.limits.size(), [&](size_t i) { return f.limits[i].army; });
-        columns("limit_vid", f.limits.size(), [&](size_t i) { return f.limits[i].nvid; });
+        vid_columns("limit_vid", f.limits.size(), [&](size_t i) { return f.limits[i].nvid; });
         columns("limit_max", f.limits.size(), [&](size_t i) { return f.limits[i].max; });
         // the factories' plans (PlanTact of the runner); the prices of their cars
         auto plan = [&](const char* name, const std::function<std::string(size_t)>& of) {
@@ -3575,11 +3593,12 @@ std::vector<std::string> flood_tact(const std::string& indent) {
 // for such a car of army 0, not dying (its animation below ANI_DEATH), whose GetX, GetY - GetZ lies within
 // DELIVERY_R of DELIVERY_X, DELIVERY_Y: then the game's own Win() (menuend.lgc: its fanfare and flash, the win
 // text). With DELIVERY_LOSE the game's Loose() once the player had such a car and has none left. Only the
-// scripts' own functions, as flood_tact.
+// scripts' own functions, as flood_tact. A mod's car is named by its mod (vid_ref): on a computer without that mod
+// DELIVERY_NVID opens as -1 and the rule rests.
 std::vector<std::string> delivery_tact(const std::string& indent) {
     static const char* const LINES[] = {
         "// a car to bring (Mission settings' TRANSPORT) - written by the map editor",
-        "if( OneTimeInHalfSecond() )",
+        "if( DELIVERY_NVID>0 && OneTimeInHalfSecond() )",
         "{",
         "  delivery_left=GetVid(DELIVERY_NVID,VID_COUNT0);",
         "  if( delivery_left )",
@@ -3931,8 +3950,8 @@ std::string apply_fields(const Fields& f, Mission& n) {
         d.on = get(IDC_DELIVERY) == L"1";
         d.lose = get(IDC_DELIVERY_LOSE) != L"0";
         int vid = d.nvid, x = d.x, y = d.y, r = d.radius;
-        if ((!number(IDC_DELIVERY_VID, vid) || vid <= 0 || vid >= 1000) && error.empty())
-            error = ui_text("ErrDeliveryVid", "A car to bring: a VID of a car (1-999)");
+        if (d.on && (!number(IDC_DELIVERY_VID, vid) || vid <= 0 || vid > 2047) && error.empty())
+            error = ui_text("ErrDeliveryVid", "A car to bring: pick the kind of car");
         if ((!number(IDC_DELIVERY_X, x) || !number(IDC_DELIVERY_Y, y) || x < 0 || y < 0) && error.empty())
             error = ui_text("ErrDeliveryPlace", "A car to bring: its place, a point of the map");
         if ((!number(IDC_DELIVERY_RADIUS, r) || r < DELIVERY_MIN_R || r > DELIVERY_MAX_R) && error.empty())

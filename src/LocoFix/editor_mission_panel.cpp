@@ -1074,10 +1074,11 @@ float draw_water_page(float y) {
     return y + ROW;
 }
 
-// The car to bring (Delivery): the kinds of car the row steps through - the golden gear car, then the player's cars of
-// the Vehicles palette (hold_units: the locomotives, the cars, the mods' cars), and the map's own if it is another.
+// The car to bring (Delivery): the kinds of car the row steps through - the mods' cars first (a car made to be carried
+// is most likely one of them: the gear platform of examples/mods/gear-car), then the player's cars of the Vehicles
+// palette (hold_units: the locomotives, the cars), and the map's own if it is another.
 std::vector<int> delivery_cars() {
-    std::vector<int> list = {961};
+    std::vector<int> list = mods_cars();
     for (int v : hold_units())
         if (std::find(list.begin(), list.end(), v) == list.end()) list.push_back(v);
     const int now = value_of(MS_DELIVERY_VID);
@@ -1089,7 +1090,10 @@ float draw_transport_page(float y) {
     float x = label(y, R_DELIVERY);
     const bool on = flag_of(MS_DELIVERY);
     x = choice(x, y, text(YES), on, [] {
-        change_row(R_DELIVERY, {{MS_DELIVERY, L"1"}});
+        if (value_of(MS_DELIVERY_VID) <= 0)   // no kind yet: the first the row offers
+            change_row(R_DELIVERY, {{MS_DELIVERY, L"1"}, {MS_DELIVERY_VID, std::to_wstring(delivery_cars().front())}});
+        else
+            change_row(R_DELIVERY, {{MS_DELIVERY, L"1"}});
         if (!value_of(MS_DELIVERY_X) && !value_of(MS_DELIVERY_Y)) pick(PICK_DELIVERY, false);   // no place yet: pick it at once
     });
     choice(x, y, text(NO), !on, [] { change_row(R_DELIVERY, {{MS_DELIVERY, L"0"}}); });
