@@ -66,7 +66,8 @@ the name count from the byte after its 0):
 
 Objects with the same image file share it (`Clone`). The image (`.vid`, type `VID `) has
 `HEAD` (one record of 10 bytes: u16 imageFlags, u16 frameSpeed in ms, s16 frameCount, s16
-width, s16 height), then chunks by the VID class that imageFlags pick (the 545 images of the
+width, s16 height; a map's ground has 71 there, which nothing reads - the editor writes 72 into a picture whose
+relief it lights from the engine's sun, editor-ground.md "The relief and the heights of objects"), then chunks by the VID class that imageFlags pick (the 545 images of the
 game: 368 sprites with a palette, 32 without, 137 texture images, 8 colour boxes):
 
 - 0x80 colour boxes (`ColorVid`): `DATA`, one record with a uint ARGB colour per frame.

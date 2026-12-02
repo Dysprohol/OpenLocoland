@@ -1258,6 +1258,14 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       one run: the bar 2.2 -> 1.6 ms a frame with the Select tool, the palette window's part 7.5 -> 5.9 ms, an
       object's panel and the bar 0.9 ms less; held frames the same to the pixel both ways. Test command `c40065`
       switches it.
+  109. the relief's light from the engine's sun (editor-ground.md "The relief and the heights of objects", *The
+      light*): ground raised or lowered in the editor is lit from the left and from the viewer's side, high - where
+      the engine's own shadows say the sun is, and where the missions' painted pictures have it -, so a hill shows
+      its lit face toward the viewer and its shaded side behind and to the right. Until now it was lit from behind,
+      and the face of a hill seen best came out dark: a raised hill looked like a pit. Flattening gives the flat
+      ground back as before, and a hill lowered or flattened no longer leaves dark dots along its old crest. A map's
+      own picture saved by an earlier editor keeps the light it was drawn with (marked in its picture's head), new
+      maps and the missions' grounds take the sun.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
