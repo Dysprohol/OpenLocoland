@@ -1,24 +1,650 @@
---- maps/script/dokeys.lgc
-+++ maps/script/dokeys.lgc
-@@ -6,4 +6,9 @@
- int aidebug_mode=0;
- int ai_log_debugmode=0;
-+// LocoFix's ModVehicle (src/LocoFix/mods.cpp, extern number 220): the number of the n-th vehicle of the mods in use
-+// (1 the first), 0 when there is none - the build mode's digits 1-9 make them (docs/dev/mods.md "The cheat keys")
-+extern ModVehicle(int n) 220;
-+int BuildModVid=0;
+--- dokeys.orig
++++ dokeys.orig
+@@ -1,289 +1,358 @@
+-#define SCR_X  72              //коорд от центра помощи по строительству
+-#define SCR_Y 167              //коорд от центра помощи по строительству
+-
+-#include "maps\script\explode.lgc"//создание составов по шаблонам
+-int BuildModeText1=0,BuildModeText2=0,BuildModeText3=0,BuildModeText4=0,BuildModeText5=0,BuildUnit=0,BuildTime=0;
+-int aidebug_mode=0;
+-int ai_log_debugmode=0;
+-DoKeys()
+-{
+-  int i;
+-  if(!BuildMode){
+-#ifdef KEYS_ENABLE
+-     if(KEYS_ENABLE){
+-        //if(GetKey()==KEY_SET_FADE) Effect(eff_fade,0);//Затемнение
+-        //if(GetKey()==KEY_SET_NUKE) {Effect(eff_nuke,0x6633aa);PlaySFX(5);}//Молния
+-        //if(GetKey()==KEY_SET_SQUALL) { SetEnvironment(ENV_SQUALL);PlaySFX(4); }//Порыв ветра
+-        //if(GetKey()==KEY_SET_QUAKE)  { Quake(3000,1);}//Землетрясение
+-        if(GetKey()==KEY_REPAIR) Action(Flagman(0),act_repair,0,0);//Починить юнит
+-        if(GetKey()==KEY_SET_MONEY) SetMoney(0,1000);
+-        if(GetKey()==KEY_EXPLOSION) Explode();
+-        if(GetKey()==KEY_VICTORY) Win();
+-        if(GetKey()==KEY_CREATE_BIG_TRAIN) 
+-        {
+-            Action(CreateSprite(75,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,0);
+-            Action(CreateSprite(75,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,0);
+-            Action(CreateSprite(45,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,0);
+-            Action(CreateSprite(25,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,0);
+-            Action(CreateSprite(45,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,0);
+-            Action(CreateSprite(25,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,0);
+-            Action(CreateSprite(45,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,0);
+-            Action(CreateSprite(25,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,0);
+-            Action(CreateSprite(85,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,0);
+-            Action(CreateSprite(80,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,0);
+-            Action(CreateSprite(85,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,0);
+-            Action(CreateSprite(80,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,0);
+-            Action(CreateSprite(85,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,0);
+-            Action(CreateSprite(80,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,0);
+-            Action(CreateSprite(85,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,0);
+-            Action(CreateSprite(80,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,0);
+-        }
+-        if(GetKey()==KEY_KILLEM_ALL){
+-           for( i=FirstUnit(U_UNIT); i; i=NextUnit())
+-             if(Action(i,ACT_GET_ARMY)==1) Action(i,ACT_DAMAGE,3000);
+-        }
+-        static string Buffer="";
+-        if(GetKey()==KEY_SHOW_AIDEBUG) aidebug_mode=~aidebug_mode;
+-        if(GetKey()==KEY_CHANGE_ARMY) //переключение армии по кругу
+-        {
+-          Action(Flagman(0),act_setarmy,Action(Flagman(0),act_getarmy,0,0) ^ 1,0);
+-
+-        }
+-        if(GetKey()==KEY_BUILD_MODE)
+-        {
+-           BuildMode=1;
+-           BuildModeText1=PrintFile(ScreenX()/2-SCR_X,ScreenY()/2-SCR_Y,0,
+-           "maps\\shiftb.txt",12);
+-        }
+-     }
+-#endif
+-     if(GetKey()==KEY_UNIT_DELETE || GetKey()==KEY_UNIT_DELETE+32) 
+-     {
+-          Action(Flagman(0),act_death,0,0);//убить юнит
+-     }
+-     if(GetKey()==KEY_TRAIN_DELETE)
+-     {
+-       //убить состав
+-       int ii;
+-       for(ii=Action(Flagman(0),ACT_FIRST_ENGINE);ii;ii=Action(ii,ACT_NEXT_ENGINE))
+-         Action(ii,act_death,0,0);
+-     }
+-     if(GetKey()==KEY_OBJECTIVES || GetKey()==KEY_OBJECTIVES+32) PrintObjectives();
+-     if(GetKey()==KEY_STATEBAR)
+-     {
+-           if(!GetRegStateBar()) 
+-           {
+-              SetStateBar(1);
+-              SetRegStateBar(1);
+-           }
+-           else
+-           {
+-              SetStateBar(0);
+-              SetRegStateBar(0);
+-           }
+-     }
+-  }
+-  else
+-  {
+-    int GX,GY;
+-    GX=GetInputX();
+-    GY=GetInputY();
+-    
+-    if(GetKey()==27) 
+-    {
+-       BuildMode=0;
+-       Destroy(BuildModeText1);
+-    } 
+-    else if(GetKey()=='a')//Engine 1
+-    {
+-       BuildUnit=Create(5,GX,GY+GetGroundZ(GX,GY)+10,GetGroundZ(GX,GY)+10);
+-       BuildMode=0;
+-       Destroy(BuildModeText1);
+-    }
+-    else if(GetKey()=='b')
+-    {
+-       BuildUnit=Create(10,GX,GY+GetGroundZ(GX,GY)+10,GetGroundZ(GX,GY)+10);
+-       BuildMode=0;
+-       Destroy(BuildModeText1);
+-    }
+-    else if(GetKey()=='c')
+-    {
+-       BuildUnit=Create(20,GX,GY+GetGroundZ(GX,GY)+10,GetGroundZ(GX,GY)+10);
+-       BuildMode=0;
+-       Destroy(BuildModeText1);
+-    }
+-    else if(GetKey()=='d')
+-    {
+-       BuildUnit=Create(25,GX,GY+GetGroundZ(GX,GY)+10,GetGroundZ(GX,GY)+10);
+-       BuildMode=0;
+-       Destroy(BuildModeText1);
+-    }
+-    else if(GetKey()=='e')
+-    {
+-       BuildUnit=Create(30,GX,GY+GetGroundZ(GX,GY)+10,GetGroundZ(GX,GY)+10);
+-       BuildMode=0;
+-       Destroy(BuildModeText1);
+-    }
+-    else if(GetKey()=='f')
+-    {
+-       BuildUnit=Create(35,GX,GY+GetGroundZ(GX,GY)+10,GetGroundZ(GX,GY)+10);
+-       BuildMode=0;
+-       Destroy(BuildModeText1);
+-    }
+-    else if(GetKey()=='g')
+-    {
+-       BuildUnit=Create(45,GX,GY+GetGroundZ(GX,GY)+10,GetGroundZ(GX,GY)+10);
+-       BuildMode=0;
+-       Destroy(BuildModeText1);
+-    }
+-    else if(GetKey()=='h')
+-    {
+-       BuildUnit=Create(50,GX,GY+GetGroundZ(GX,GY)+10,GetGroundZ(GX,GY)+10);
+-       BuildMode=0;
+-       Destroy(BuildModeText1);
+-    }
+-    else if(GetKey()=='i')
+-    {
+-       BuildUnit=Create(55,GX,GY+GetGroundZ(GX,GY)+10,GetGroundZ(GX,GY)+10);
+-       BuildMode=0;
+-       Destroy(BuildModeText1);
+-    }
+-    else if(GetKey()=='j')
+-    {
+-       BuildUnit=Create(60,GX,GY+GetGroundZ(GX,GY)+10,GetGroundZ(GX,GY)+10);
+-       BuildMode=0;
+-       Destroy(BuildModeText1);
+-    }
+-    else if(GetKey()=='k')
+-    {
+-       BuildUnit=Create(62,GX,GY+GetGroundZ(GX,GY)+10,GetGroundZ(GX,GY)+10);
+-       BuildMode=0;
+-       Destroy(BuildModeText1);
+-    }
+-    else if(GetKey()=='l')
+-    {
+-       BuildUnit=Create(65,GX,GY+GetGroundZ(GX,GY)+10,GetGroundZ(GX,GY)+80);
+-       BuildMode=0;
+-       Destroy(BuildModeText1);
+-    }
+-    else if(GetKey()=='m')
+-    {
+-       BuildUnit=Create(70,GX,GY+GetGroundZ(GX,GY)+10,GetGroundZ(GX,GY)+10);
+-       BuildMode=0;
+-       Destroy(BuildModeText1);
+-    }
+-    else if(GetKey()=='n')
+-    {
+-       BuildUnit=Create(72,GX,GY+GetGroundZ(GX,GY)+10,GetGroundZ(GX,GY)+10);
+-       BuildMode=0;
+-       Destroy(BuildModeText1);
+-    }
+-    else if(GetKey()=='o')
+-    {
+-       BuildUnit=Create(75,GX,GY+GetGroundZ(GX,GY)+10,GetGroundZ(GX,GY)+10);
+-       BuildMode=0;
+-       Destroy(BuildModeText1);
+-    }
+-    else if(GetKey()=='p')
+-    {
+-       BuildUnit=Create(77,GX,GY+GetGroundZ(GX,GY)+10,GetGroundZ(GX,GY)+10);
+-       BuildMode=0;
+-       Destroy(BuildModeText1);
+-    }
+-    else if(GetKey()=='q')
+-    {
+-       BuildUnit=Create(80,GX,GY+GetGroundZ(GX,GY)+10,GetGroundZ(GX,GY)+10);
+-       BuildMode=0;
+-       Destroy(BuildModeText1);
+-    }
+-    else if(GetKey()=='r')
+-    {
+-       BuildUnit=Create(82,GX,GY+GetGroundZ(GX,GY)+10,GetGroundZ(GX,GY)+10);
+-       BuildMode=0;
+-       Destroy(BuildModeText1);
+-    }
+-    else if(GetKey()=='s')
+-    {
+-       BuildUnit=Create(85,GX,GY+GetGroundZ(GX,GY)+10,GetGroundZ(GX,GY)+10);
+-       BuildMode=0;
+-       Destroy(BuildModeText1);
+-    }
+-    else if(GetKey()=='t')
+-    {
+-       BuildUnit=Create(86,GX,GY+GetGroundZ(GX,GY)+10,GetGroundZ(GX,GY)+10);
+-       Action(BuildUnit,act_setarmy,0,0);
+-       BuildMode=0;
+-       Destroy(BuildModeText1);
+-    }
+-    else if(GetKey()=='T')
+-    {
+-       BuildUnit=Create(86,GX,GY+GetGroundZ(GX,GY)+10,GetGroundZ(GX,GY)+10);
+-       Action(BuildUnit,act_setarmy,1,0);
+-       BuildMode=0;
+-       Destroy(BuildModeText1);
+-    }
+-    else if(GetKey()=='u')
+-    {
+-       BuildUnit=Create(90,GX,GY+GetGroundZ(GX,GY)+10,GetGroundZ(GX,GY)+10);
+-       BuildMode=0;
+-       Destroy(BuildModeText1);
+-    }
+-    else if(GetKey()=='v')
+-    {
+-       BuildUnit=Create(95,GX,GY+GetGroundZ(GX,GY)+10,GetGroundZ(GX,GY)+10);
+-       BuildMode=0;
+-       Destroy(BuildModeText1);
+-    }
+-    else if(GetKey()=='w')
+-    {
+-       BuildUnit=Create(97,GX,GY+GetGroundZ(GX,GY)+10,GetGroundZ(GX,GY)+10);
+-       BuildMode=0;
+-       Destroy(BuildModeText1);
+-    }
+-    else if(GetKey()=='x')
+-    {
+-       BuildUnit=Create(351,GX,GY+GetGroundZ(GX,GY)+10,GetGroundZ(GX,GY)+10);
+-       BuildMode=0;
+-       Destroy(BuildModeText1);
+-    }
+-    else if(GetKey()=='y')
+-    {
+-       BuildUnit=Create(40,GX,GY+GetGroundZ(GX,GY)+140,GetGroundZ(GX,GY)+140);
+-       BuildMode=0;
+-       Destroy(BuildModeText1);
+-    }
+-    else if(GetKey()=='z')
+-    {
+-       BuildUnit=Create(545,GX,GY+GetGroundZ(GX,GY),GetGroundZ(GX,GY));
+-       BuildMode=0;
+-       Destroy(BuildModeText1);
+-    }
+-  }
+-}                             
+-int PrintDebug_text=0;
+-int PrintDebug_strnum=0;
+-string PrintDebug_alltext;
+-string PrintDebug_oldtext;
+-PrintDebug(string s)
+-{
+-#ifdef DRAW_LOGIC_DEBUG
+-    if( DRAW_LOGIC_DEBUG )
+-    {
+-       iff(1){
+-         PrintDebug_alltext="";
+-         PrintDebug_oldtext="";
+-       }
+-       if(s != PrintDebug_oldtext)
+-       {
+-          PrintDebug_alltext=itoa(PrintDebug_strnum)+" "+s+"\n\r"+PrintDebug_alltext;
+-          Log("LOGIC::PrintDebug: time: "+itoa(GetTime())+": "+s);
+-       }
+-       else PrintDebug_strnum--;
+-       PrintDebug_oldtext=s;
+-       if(strlen(PrintDebug_alltext)>255) PrintDebug_alltext="";
+-       PrintDebug_strnum++;
+-       if(PrintDebug_text) {Destroy(PrintDebug_text);PrintDebug_text=0;}
+-       if(aidebug_mode) PrintDebug_text=PrintText(30,300,0,PrintDebug_alltext,9);
+-    }
+-#endif
+-}
++#define SCR_X  72              //коорд от центра помощи по строительству
++#define SCR_Y 167              //коорд от центра помощи по строительству
 +
- DoKeys()
- {
-@@ -95,4 +100,11 @@
-        Destroy(BuildModeText1);
-     } 
-+    else if(GetKey()>='1' && GetKey()<='9' && ModVehicle(GetKey()-'0'))//a vehicle of a mod
++#include "maps\script\explode.lgc"//создание составов по шаблонам
++int BuildModeText1=0,BuildModeText2=0,BuildModeText3=0,BuildModeText4=0,BuildModeText5=0,BuildUnit=0,BuildTime=0;
++int aidebug_mode=0;
++int ai_log_debugmode=0;
++// LocoFix (src/LocoFix/mods.cpp): ModVehicle(n) the number of the n-th vehicle of the mods in use (1 the first), 0
++// when there is none; ModVehicles() how many there are; MouseScreenX/Y() the cursor on the screen. The build mode
++// lists them in a box of their own beside the game's, a page at a time (docs/dev/mods.md "The cheat keys")
++extern ModVehicle(int n) 220;
++extern ModVehicles() 221;
++extern MouseScreenX() 222;
++extern MouseScreenY() 223;
++#define MOD_ROWS  26   // the mods' box: the vehicles on a page (maps\shiftb_mods<page>.txt, written by LocoFix)
++#define MOD_X     96   // its left edge from the screen's middle (the game's box: -SCR_X), its top the game box's
++#define MOD_W    210   // its width: 35 letters of font 12 (the game's box: 27)
++#define MOD_LINE  12   // the font's line
++#define MOD_FIRST  3   // the first vehicle's line (the box's edge, its title and a blank line above)
++int BuildModVid=0,BuildModPage=0,BuildModX=0,BuildModY=0,BuildModHeld=1;
++
++BuildModShow()//the mods' box at its page
++{
++  if(BuildModeText2){Destroy(BuildModeText2);BuildModeText2=0;}
++  if(ModVehicles()>0)
++    BuildModeText2=PrintFile(ScreenX()/2+MOD_X,ScreenY()/2-SCR_Y,0,"maps\\shiftb_mods"+itoa(BuildModPage+1)+".txt",12);
++}
++BuildModMake(int n,int x,int y)//the n-th vehicle of the mods at x,y; the build mode ends
++{
++  BuildModVid=ModVehicle(n);
++  if(!BuildModVid) return 0;
++  BuildUnit=Create(BuildModVid,x,y+GetGroundZ(x,y)+10,GetGroundZ(x,y)+10);
++  BuildMode=0;
++  Destroy(BuildModeText1);
++  return 1;
++}
++BuildModTurn(int step)//the mods' box a page on or back
++{
++  if(BuildModPage+step<0 || (BuildModPage+step)*MOD_ROWS>=ModVehicles()) return 0;
++  BuildModPage=BuildModPage+step;
++  BuildModShow();
++  return 1;
++}
++BuildModClick()//a click: a vehicle of the box's page at the point the mode was opened at, or a page on or back
++{
++  int x,y,row,rows;
++  x=MouseScreenX()-(ScreenX()/2+MOD_X);
++  y=MouseScreenY()-(ScreenY()/2-SCR_Y)-MOD_FIRST*MOD_LINE;
++  if(x<0 || x>=MOD_W || y<0) return 0;
++  row=y/MOD_LINE;
++  rows=ModVehicles()-BuildModPage*MOD_ROWS;
++  if(rows>MOD_ROWS) rows=MOD_ROWS;
++  if(row<rows) return BuildModMake(BuildModPage*MOD_ROWS+row+1,BuildModX,BuildModY);
++  if(row==rows+1 && ModVehicles()>MOD_ROWS)//the pages' line
++  {
++    if(x<MOD_W/2) return BuildModTurn(-1);
++    return BuildModTurn(1);
++  }
++  return 0;
++}
++
++DoKeys()
++{
++  int i;
++  if(!BuildMode){
++#ifdef KEYS_ENABLE
++     if(KEYS_ENABLE){
++        //if(GetKey()==KEY_SET_FADE) Effect(eff_fade,0);//Затемнение
++        //if(GetKey()==KEY_SET_NUKE) {Effect(eff_nuke,0x6633aa);PlaySFX(5);}//Молния
++        //if(GetKey()==KEY_SET_SQUALL) { SetEnvironment(ENV_SQUALL);PlaySFX(4); }//Порыв ветра
++        //if(GetKey()==KEY_SET_QUAKE)  { Quake(3000,1);}//Землетрясение
++        if(GetKey()==KEY_REPAIR) Action(Flagman(0),act_repair,0,0);//Починить юнит
++        if(GetKey()==KEY_SET_MONEY) SetMoney(0,1000);
++        if(GetKey()==KEY_EXPLOSION) Explode();
++        if(GetKey()==KEY_VICTORY) Win();
++        if(GetKey()==KEY_CREATE_BIG_TRAIN) 
++        {
++            Action(CreateSprite(75,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,0);
++            Action(CreateSprite(75,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,0);
++            Action(CreateSprite(45,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,0);
++            Action(CreateSprite(25,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,0);
++            Action(CreateSprite(45,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,0);
++            Action(CreateSprite(25,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,0);
++            Action(CreateSprite(45,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,0);
++            Action(CreateSprite(25,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,0);
++            Action(CreateSprite(85,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,0);
++            Action(CreateSprite(80,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,0);
++            Action(CreateSprite(85,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,0);
++            Action(CreateSprite(80,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,0);
++            Action(CreateSprite(85,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,0);
++            Action(CreateSprite(80,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,0);
++            Action(CreateSprite(85,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,0);
++            Action(CreateSprite(80,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,0);
++        }
++        if(GetKey()==KEY_KILLEM_ALL){
++           for( i=FirstUnit(U_UNIT); i; i=NextUnit())
++             if(Action(i,ACT_GET_ARMY)==1) Action(i,ACT_DAMAGE,3000);
++        }
++        static string Buffer="";
++        if(GetKey()==KEY_SHOW_AIDEBUG) aidebug_mode=~aidebug_mode;
++        if(GetKey()==KEY_CHANGE_ARMY) //переключение армии по кругу
++        {
++          Action(Flagman(0),act_setarmy,Action(Flagman(0),act_getarmy,0,0) ^ 1,0);
++
++        }
++        if(GetKey()==KEY_BUILD_MODE)
++        {
++           BuildMode=1;
++           BuildModeText1=PrintFile(ScreenX()/2-SCR_X,ScreenY()/2-SCR_Y,0,
++           "maps\\shiftb.txt",12);
++           BuildModX=GetInputX();
++           BuildModY=GetInputY();
++           BuildModPage=0;
++           BuildModHeld=1;
++           BuildModShow();
++        }
++     }
++#endif
++     if(GetKey()==KEY_UNIT_DELETE || GetKey()==KEY_UNIT_DELETE+32) 
++     {
++          Action(Flagman(0),act_death,0,0);//убить юнит
++     }
++     if(GetKey()==KEY_TRAIN_DELETE)
++     {
++       //убить состав
++       int ii;
++       for(ii=Action(Flagman(0),ACT_FIRST_ENGINE);ii;ii=Action(ii,ACT_NEXT_ENGINE))
++         Action(ii,act_death,0,0);
++     }
++     if(GetKey()==KEY_OBJECTIVES || GetKey()==KEY_OBJECTIVES+32) PrintObjectives();
++     if(GetKey()==KEY_STATEBAR)
++     {
++           if(!GetRegStateBar()) 
++           {
++              SetStateBar(1);
++              SetRegStateBar(1);
++           }
++           else
++           {
++              SetStateBar(0);
++              SetRegStateBar(0);
++           }
++     }
++  }
++  else
++  {
++    int GX,GY;
++    GX=GetInputX();
++    GY=GetInputY();
++    
++    if(GetKey()==27) 
 +    {
-+       BuildModVid=ModVehicle(GetKey()-'0');
-+       BuildUnit=Create(BuildModVid,GX,GY+GetGroundZ(GX,GY)+10,GetGroundZ(GX,GY)+10);
++       BuildMode=0;
++       Destroy(BuildModeText1);
++    } 
++    else if(GetKey()>='1' && GetKey()<='9')//a vehicle of a mod: that line of the box's page, at the cursor
++    {
++       BuildModMake(BuildModPage*MOD_ROWS+GetKey()-'0',GX,GY);
++    }
++    else if(GetKey()==VK_PRIOR) BuildModTurn(-1);
++    else if(GetKey()==VK_NEXT) BuildModTurn(1);
++    else if(GetKey()=='a')//Engine 1
++    {
++       BuildUnit=Create(5,GX,GY+GetGroundZ(GX,GY)+10,GetGroundZ(GX,GY)+10);
 +       BuildMode=0;
 +       Destroy(BuildModeText1);
 +    }
-     else if(GetKey()=='a')//Engine 1
-     {
++    else if(GetKey()=='b')
++    {
++       BuildUnit=Create(10,GX,GY+GetGroundZ(GX,GY)+10,GetGroundZ(GX,GY)+10);
++       BuildMode=0;
++       Destroy(BuildModeText1);
++    }
++    else if(GetKey()=='c')
++    {
++       BuildUnit=Create(20,GX,GY+GetGroundZ(GX,GY)+10,GetGroundZ(GX,GY)+10);
++       BuildMode=0;
++       Destroy(BuildModeText1);
++    }
++    else if(GetKey()=='d')
++    {
++       BuildUnit=Create(25,GX,GY+GetGroundZ(GX,GY)+10,GetGroundZ(GX,GY)+10);
++       BuildMode=0;
++       Destroy(BuildModeText1);
++    }
++    else if(GetKey()=='e')
++    {
++       BuildUnit=Create(30,GX,GY+GetGroundZ(GX,GY)+10,GetGroundZ(GX,GY)+10);
++       BuildMode=0;
++       Destroy(BuildModeText1);
++    }
++    else if(GetKey()=='f')
++    {
++       BuildUnit=Create(35,GX,GY+GetGroundZ(GX,GY)+10,GetGroundZ(GX,GY)+10);
++       BuildMode=0;
++       Destroy(BuildModeText1);
++    }
++    else if(GetKey()=='g')
++    {
++       BuildUnit=Create(45,GX,GY+GetGroundZ(GX,GY)+10,GetGroundZ(GX,GY)+10);
++       BuildMode=0;
++       Destroy(BuildModeText1);
++    }
++    else if(GetKey()=='h')
++    {
++       BuildUnit=Create(50,GX,GY+GetGroundZ(GX,GY)+10,GetGroundZ(GX,GY)+10);
++       BuildMode=0;
++       Destroy(BuildModeText1);
++    }
++    else if(GetKey()=='i')
++    {
++       BuildUnit=Create(55,GX,GY+GetGroundZ(GX,GY)+10,GetGroundZ(GX,GY)+10);
++       BuildMode=0;
++       Destroy(BuildModeText1);
++    }
++    else if(GetKey()=='j')
++    {
++       BuildUnit=Create(60,GX,GY+GetGroundZ(GX,GY)+10,GetGroundZ(GX,GY)+10);
++       BuildMode=0;
++       Destroy(BuildModeText1);
++    }
++    else if(GetKey()=='k')
++    {
++       BuildUnit=Create(62,GX,GY+GetGroundZ(GX,GY)+10,GetGroundZ(GX,GY)+10);
++       BuildMode=0;
++       Destroy(BuildModeText1);
++    }
++    else if(GetKey()=='l')
++    {
++       BuildUnit=Create(65,GX,GY+GetGroundZ(GX,GY)+10,GetGroundZ(GX,GY)+80);
++       BuildMode=0;
++       Destroy(BuildModeText1);
++    }
++    else if(GetKey()=='m')
++    {
++       BuildUnit=Create(70,GX,GY+GetGroundZ(GX,GY)+10,GetGroundZ(GX,GY)+10);
++       BuildMode=0;
++       Destroy(BuildModeText1);
++    }
++    else if(GetKey()=='n')
++    {
++       BuildUnit=Create(72,GX,GY+GetGroundZ(GX,GY)+10,GetGroundZ(GX,GY)+10);
++       BuildMode=0;
++       Destroy(BuildModeText1);
++    }
++    else if(GetKey()=='o')
++    {
++       BuildUnit=Create(75,GX,GY+GetGroundZ(GX,GY)+10,GetGroundZ(GX,GY)+10);
++       BuildMode=0;
++       Destroy(BuildModeText1);
++    }
++    else if(GetKey()=='p')
++    {
++       BuildUnit=Create(77,GX,GY+GetGroundZ(GX,GY)+10,GetGroundZ(GX,GY)+10);
++       BuildMode=0;
++       Destroy(BuildModeText1);
++    }
++    else if(GetKey()=='q')
++    {
++       BuildUnit=Create(80,GX,GY+GetGroundZ(GX,GY)+10,GetGroundZ(GX,GY)+10);
++       BuildMode=0;
++       Destroy(BuildModeText1);
++    }
++    else if(GetKey()=='r')
++    {
++       BuildUnit=Create(82,GX,GY+GetGroundZ(GX,GY)+10,GetGroundZ(GX,GY)+10);
++       BuildMode=0;
++       Destroy(BuildModeText1);
++    }
++    else if(GetKey()=='s')
++    {
++       BuildUnit=Create(85,GX,GY+GetGroundZ(GX,GY)+10,GetGroundZ(GX,GY)+10);
++       BuildMode=0;
++       Destroy(BuildModeText1);
++    }
++    else if(GetKey()=='t')
++    {
++       BuildUnit=Create(86,GX,GY+GetGroundZ(GX,GY)+10,GetGroundZ(GX,GY)+10);
++       Action(BuildUnit,act_setarmy,0,0);
++       BuildMode=0;
++       Destroy(BuildModeText1);
++    }
++    else if(GetKey()=='T')
++    {
++       BuildUnit=Create(86,GX,GY+GetGroundZ(GX,GY)+10,GetGroundZ(GX,GY)+10);
++       Action(BuildUnit,act_setarmy,1,0);
++       BuildMode=0;
++       Destroy(BuildModeText1);
++    }
++    else if(GetKey()=='u')
++    {
++       BuildUnit=Create(90,GX,GY+GetGroundZ(GX,GY)+10,GetGroundZ(GX,GY)+10);
++       BuildMode=0;
++       Destroy(BuildModeText1);
++    }
++    else if(GetKey()=='v')
++    {
++       BuildUnit=Create(95,GX,GY+GetGroundZ(GX,GY)+10,GetGroundZ(GX,GY)+10);
++       BuildMode=0;
++       Destroy(BuildModeText1);
++    }
++    else if(GetKey()=='w')
++    {
++       BuildUnit=Create(97,GX,GY+GetGroundZ(GX,GY)+10,GetGroundZ(GX,GY)+10);
++       BuildMode=0;
++       Destroy(BuildModeText1);
++    }
++    else if(GetKey()=='x')
++    {
++       BuildUnit=Create(351,GX,GY+GetGroundZ(GX,GY)+10,GetGroundZ(GX,GY)+10);
++       BuildMode=0;
++       Destroy(BuildModeText1);
++    }
++    else if(GetKey()=='y')
++    {
++       BuildUnit=Create(40,GX,GY+GetGroundZ(GX,GY)+140,GetGroundZ(GX,GY)+140);
++       BuildMode=0;
++       Destroy(BuildModeText1);
++    }
++    else if(GetKey()=='z')
++    {
++       BuildUnit=Create(545,GX,GY+GetGroundZ(GX,GY),GetGroundZ(GX,GY));
++       BuildMode=0;
++       Destroy(BuildModeText1);
++    }
++    i=GetInputState()&INPUT_LCLICK;//the left button pressed now, not held since the box came
++    if(BuildMode && i && !BuildModHeld) BuildModClick();
++    BuildModHeld=i;
++    if(!BuildMode && BuildModeText2){Destroy(BuildModeText2);BuildModeText2=0;}
++  }
++}                             
++int PrintDebug_text=0;
++int PrintDebug_strnum=0;
++string PrintDebug_alltext;
++string PrintDebug_oldtext;
++PrintDebug(string s)
++{
++#ifdef DRAW_LOGIC_DEBUG
++    if( DRAW_LOGIC_DEBUG )
++    {
++       iff(1){
++         PrintDebug_alltext="";
++         PrintDebug_oldtext="";
++       }
++       if(s != PrintDebug_oldtext)
++       {
++          PrintDebug_alltext=itoa(PrintDebug_strnum)+" "+s+"\n\r"+PrintDebug_alltext;
++          Log("LOGIC::PrintDebug: time: "+itoa(GetTime())+": "+s);
++       }
++       else PrintDebug_strnum--;
++       PrintDebug_oldtext=s;
++       if(strlen(PrintDebug_alltext)>255) PrintDebug_alltext="";
++       PrintDebug_strnum++;
++       if(PrintDebug_text) {Destroy(PrintDebug_text);PrintDebug_text=0;}
++       if(aidebug_mode) PrintDebug_text=PrintText(30,300,0,PrintDebug_alltext,9);
++    }
++#endif
++}

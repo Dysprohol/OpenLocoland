@@ -116,7 +116,8 @@ VIDs 1102 and 1152, 80 and 120 px), the frame its weapon's `iconFrame` names - o
 weapon, else its own. A mod's type gets a frame of its own there, every type the mod adds that has a weapon (its
 own or its gun's) and is not itself the gun of another of its types:
 
-- `icons\<name>.png` in the mod's folder, `<name>` the type's name in `objects.tsv` (`icons\car.png`), is its icon:
+- `icons\<name>.png` in the mod's folder, `<name>` the type's name in `objects.tsv` (`icons\car.png`), is its icon
+  (optional - without one the icon is made, below):
   any size from 8 to 1024 px, square is best (it is fitted inside the cell's gold frame, centred), transparent
   where the cell's dark ground should show. A PNG with an alpha channel; BMP and JPEG are read too, opaque. Its
   colours stay as they are, but the state bar tints its icons with the armies' colours as it tints the game's, so
@@ -140,17 +141,28 @@ and what it was made of. The limit: the state bar turns a frame into a direction
 up to 128 frames that comes back as the same frame: 74 icons for all the mods in use, after which a type keeps
 its weapon's icon. With mods off, or an atlas that cannot be read, nothing changes.
 
-The test mod's mortar car and mortar have no `icons\` - theirs are made: the car with its gun on it, the
-barrel toward the viewer, and the mortar. (A round gun as big as this one hides most of its car from that height;
-the game's own icons were drawn apart, from a lower view - a mod that wants its car's side seen gives an
-`icons\<name>.png`.)
+The test mod shows both: its mortar car has `icons\car.png`, and its mortar has none, so the game makes the
+mortar's. The car's picture is the made icon itself, without the cell - the car with its gun on it, the barrel
+toward the viewer, grey on a see-through ground - written by `test_mod_icons.exe <game> <out> <number> cutout`
+(`<number>.tga`, 120 x 120, saved as PNG): a start for a mod's own icon, to paint over. (A round gun as big as this
+one hides most of its car from that height; the game's own icons were drawn apart, from a lower view - a mod that
+wants its car's side seen draws it so in its `icons\<name>.png`.)
 
 **The cheat keys.** With the launcher's Cheats on, the developers' build mode (Shift+B, then a letter: a vehicle at
-the pointer) makes the mods' vehicles too: the digits 1-9, in the order of the mods and of their palette.tsv, and the
-mode's list on the screen gets a line for each with its name (`maps\shiftb.txt` of the chosen language, extended by
-LocoFix as the game opens it). A mod puts a vehicle there by giving it a vehicles' group in its palette.tsv; the
-script asks LocoFix for its number (`ModVehicle(n)`, `game/maps/script/dokeys.lgc.patch`), as numbers differ between
-computers.
+the pointer) makes the mods' vehicles too. They have a box of their own to the right of the game's list (which stays
+as it is), in its style: a line each - its digit, its number, its name - in the order of the mods and of their
+palette.tsv, 26 to a page, as many pages as there are vehicles. A click on a line makes that vehicle where the
+pointer was when Shift+B was pressed; the digits 1-9 make the page's first nine at the pointer, as the letters do;
+Page Up and Page Down, or a click on the left or right half of the box's last line (`< PgUp  1/3  PgDn >`, there
+when there is more than one page), turn the pages. Esc, a letter or a vehicle made closes both boxes. A mod puts a
+vehicle there by giving it a vehicles' group in its palette.tsv. The box's pages are `maps\shiftb_mods<page>.txt`,
+which LocoFix writes as the game opens them (`mods\.merged\shiftb_mods<page>.txt`; the title from the chosen
+language's `build_mode_mods`, in the list font's letters: the names without diacritics, as the game's list has them,
+Cyrillic in Russian). The script (`game/maps/script/dokeys.lgc.patch`) asks LocoFix for the vehicles' numbers, as
+numbers differ between computers - `ModVehicle(n)` (220) the n-th, `ModVehicles()` (221) how many - and for the
+pointer on the screen, `MouseScreenX()` and `MouseScreenY()` (222, 223: the engine's `Mouse` + 0x10 and + 0x14,
+floats, in the pixels of the scripts' texts), and finds the line under it: the box's top is the game list's, its
+lines 12 px (font 12), the vehicles from its fourth line.
 
 **Several mods together.** The mods are applied in the order of their folders' names, each after the mods
 its `requires=` names. New objects, weapons and sounds never collide. Changes can: when a mod sets a value
@@ -298,7 +310,12 @@ bar among its train's cars, tinted as the game's icons are, at 1024 x 768 and at
 twice its size (the 80 px atlas); the mouse tip over it names it, the game's icons beside it keep theirs. A mod's
 own `icons\car.png` (a test picture) took its place in both, named the same. The gun's shots counted by its
 ammo in 100 s of a fight: 6 shots, 6 shells by its barrel, 2 hits on the enemy's locomotive (125 -> 75) before
-that train left its range; the enemy's two game mortar cars took 90 from ours in that time.
+that train left its range; the enemy's two game mortar cars took 90 from ours in that time. The cheat build mode's box
+(2026-12-02, English and Polish): beside the game's list, the car's line clicked made it on the track nearest the
+point Shift+B was pressed at, at 1024 x 768 and at 1920 x 1080 with the interface twice its size (the boxes at the
+normal size, as the game's list); with 27 copies of the mod (28 cars) two pages, Page Down and a click on the pages'
+line's halves turned them, the digit 1 on page 2 made its first car at the pointer. The example mod's own
+`icons\car.png` was used for the car and the mortar's icon made, as `mods.txt` says.
 
 **How the game applies mods** (`src/LocoFix/mods.cpp`, `mods_merge.h`). As LocoFix starts it reads the
 game folder's `objects.res` - the file Setup built, which stays as it is - and applies the mods in use

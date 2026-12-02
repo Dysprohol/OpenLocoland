@@ -575,55 +575,83 @@ std::string map_copy(const std::string& rel) {
 //
 // The developers' build mode (dokeys.lgc, Shift+B with the cheat keys on, then a letter: a vehicle at the cursor) has
 // every letter taken. The mods' vehicles - the types their palette.tsv puts into a vehicles' group, in the mods'
-// order - take the digits 1-9 there (game/maps/script/dokeys.lgc.patch asks ModVehicle(n) for the number, which is
-// not the same on every computer), and the mode's list on the screen (maps\shiftb.txt in the chosen language) gets a
-// line for each of them, in the list's own box, named as the player sees them.
+// order - get a box of their own beside the game's list (game/maps/script/dokeys.lgc.patch), as many as there are, a
+// page of BUILD_ROWS at a time: a click on a line makes that vehicle where the cursor was when Shift+B was pressed,
+// the digits 1-9 the page's first nine at the cursor, Page Up / Page Down or a click on the box's last line turn the
+// pages. The script asks ModVehicle(n) for the number (not the same on every computer) and opens the page as
+// maps\shiftb_mods<page>.txt, which is written here, in the game list's own box and font, named as the player sees
+// them. The game's list (maps\shiftb.txt) stays as it is.
 
-std::string g_shiftb;   // the list with the mods' vehicles, written once (empty: the game's own list)
+constexpr int BUILD_ROWS = 26;    // dokeys.lgc.patch's MOD_ROWS
+constexpr int BUILD_WIDTH = 33;   // the letters between the box's sides (35 with them: dokeys.lgc.patch's MOD_W; the game's list 27)
 
-std::string build_mode_list(const std::string& rel) {
-    if (!g_shiftb.empty()) return g_shiftb;
+// A text in the list's font (shiftb.bmp, font 12): the Russian pack's has Cyrillic, the others only the plain letters,
+// so their names are written without diacritics, as the game's own list does ("Mozdzierz").
+std::string build_list_text(const std::string& utf8) {
+    if (language_codepage() == 1251) return narrow(wide(utf8, CP_UTF8), 1251);
+    const std::wstring w = wide(utf8, CP_UTF8);
+    std::wstring folded(w.size() * 3 + 1, L'\0');
+    folded.resize(FoldStringW(MAP_COMPOSITE, w.c_str(), static_cast<int>(w.size()), &folded[0], static_cast<int>(folded.size())));
+    std::string out;
+    for (wchar_t c : folded) {
+        if (c == L'\x0142' || c == L'\x0141') c = c == L'\x0142' ? L'l' : L'L';   // l with stroke: no composite
+        if (c < 128) out += static_cast<char>(c);
+    }
+    return out;
+}
+
+// The box's line: its sides (\x80, \x81) round BUILD_WIDTH letters.
+std::string build_list_line(std::string text) {
+    text.resize(BUILD_WIDTH, ' ');
+    return "\x80" + text + "\x81\r\n";
+}
+
+// The page (1 the first) of the mods' box, written once to mods\.merged\shiftb_mods<page>.txt; empty when there is no
+// such page.
+std::string build_mode_page(int page) {
+    static std::map<int, std::string> written;
+    if (written.count(page)) return written[page];
     const std::vector<int> cars = mods_cars();
-    if (cars.empty()) return {};
-    std::string text;
-    if (!mods_merge::read_file(language_file(rel), text) && !mods_merge::read_file(g_folder + rel, text)) return {};
-    const size_t last = text.find_last_of('\n');   // the box's bottom line follows it
-    if (last == std::string::npos) return {};
-    std::string lines;
-    for (size_t k = 0; k < cars.size() && k < 9; ++k) {
+    const int pages = (static_cast<int>(cars.size()) + BUILD_ROWS - 1) / BUILD_ROWS;
+    if (page < 1 || page > pages) return {};
+    const std::string title = build_list_text(narrow(launcher_text("build_mode_mods", L"MODS: CLICK OR 1-9"), CP_UTF8));
+    std::string text = "\x82" + std::string(BUILD_WIDTH, '\x83') + "\x84\r\n" + build_list_line(title) + build_list_line("");
+    for (int k = (page - 1) * BUILD_ROWS; k < static_cast<int>(cars.size()) && k < page * BUILD_ROWS; ++k) {
         const ObjectName& n = g_names[cars[k]];
-        const std::string utf8 = !n.chosen.empty() ? n.chosen : n.english;
-        std::string name;
-        if (utf8.empty()) {
-            name = n.own;
-        } else if (language_codepage() == 1251) {   // the list's font (shiftb.bmp) has Cyrillic: the game's list is Russian
-            name = narrow(wide(utf8, CP_UTF8), 1251);
-        } else {   // ... but no other letters of the packs: their lists are written without diacritics, as "Mozdzierz"
-            const std::wstring w = wide(utf8, CP_UTF8);
-            std::wstring folded(w.size() * 3 + 1, L'\0');
-            folded.resize(FoldStringW(MAP_COMPOSITE, w.c_str(), static_cast<int>(w.size()), &folded[0], static_cast<int>(folded.size())));
-            for (wchar_t c : folded) {
-                if (c == L'\x0142' || c == L'\x0141') c = c == L'\x0142' ? L'l' : L'L';   // l with stroke: no composite
-                if (c < 128) name += static_cast<char>(c);
-            }
-        }
-        // the game's lines: \x80, the key, the type's number in the list's digits (\x90 is 0), the name, \x81 - 27 wide
+        const std::string name = !n.chosen.empty() ? build_list_text(n.chosen) : !n.english.empty() ? build_list_text(n.english) : n.own;
+        // as the game's lines: the key, the type's number in the list's digits (\x90 is 0), the name
         std::string number;
         for (char c : std::to_string(cars[k])) number += static_cast<char>(0x90 + (c - '0'));
-        name.resize(22 - number.size(), ' ');   // 19 beside the game's three digits
-        lines += std::string("\x80") + static_cast<char>('1' + k) + " " + number + " " + name + "\x81\r\n";
+        const int row = k - (page - 1) * BUILD_ROWS;
+        text += build_list_line(std::string(1, row < 9 ? static_cast<char>('1' + row) : ' ') + " " + number + " " + name);
     }
-    text.insert(last + 1, lines);
-    const std::string path = g_folder + "mods\\.merged\\shiftb.txt";
+    if (pages > 1) {   // the pages' line: its left half turns back, its right half on (dokeys.lgc.patch)
+        const std::string where = std::to_string(page) + "/" + std::to_string(pages);
+        std::string line = "< PgUp";
+        line += std::string((BUILD_WIDTH - 12 - static_cast<int>(where.size())) / 2, ' ') + where;
+        line.resize(BUILD_WIDTH - 6, ' ');
+        text += build_list_line("") + build_list_line(line + "PgDn >");
+    }
+    text += "\x85" + std::string(BUILD_WIDTH, '\x86') + "\x87";
+    const std::string path = g_folder + "mods\\.merged\\shiftb_mods" + std::to_string(page) + ".txt";
     CreateDirectoryA((g_folder + "mods\\.merged").c_str(), nullptr);
     FILE* f = std::fopen(path.c_str(), "wb");
     if (!f) return {};
     std::fwrite(text.data(), 1, text.size(), f);
     std::fclose(f);
-    patch::log("mods: the build mode's list with %u vehicles of mods (digits 1-%u)", static_cast<unsigned>((std::min)(cars.size(), size_t{9})),
-               static_cast<unsigned>((std::min)(cars.size(), size_t{9})));
-    g_shiftb = path;
-    return g_shiftb;
+    if (page == 1)
+        patch::log("mods: the build mode's box of %u vehicles of mods, %d page(s)", static_cast<unsigned>(cars.size()), pages);
+    return written[page] = path;
+}
+
+// The page a script opens as maps\shiftb_mods<page>.txt, 0 for another file.
+int build_mode_page_of(const std::string& rel) {
+    const std::string lower = lower_path(rel), head = "maps\\shiftb_mods";
+    long long page = 0;
+    if (lower.size() <= head.size() + 4 || lower.compare(0, head.size(), head) != 0 || lower.compare(lower.size() - 4, 4, ".txt") != 0 ||
+        !mods_merge::parse_int(lower.substr(head.size(), lower.size() - head.size() - 4), page) || page < 1 || page > 1000)
+        return 0;
+    return static_cast<int>(page);
 }
 
 // ---- files ----
@@ -670,8 +698,8 @@ HANDLE WINAPI CreateFileA_mods(LPCSTR name, DWORD access, DWORD share, LPSECURIT
             const std::string copy = map_copy(rel);
             if (!copy.empty()) return g_create_file(copy.c_str(), access, share, security, disposition, flags, template_file);
         }
-        if (in_use() && lower_path(rel) == "maps\\shiftb.txt") {
-            const std::string list = build_mode_list(rel);
+        if (const int page = in_use() ? build_mode_page_of(rel) : 0) {
+            const std::string list = build_mode_page(page);
             if (!list.empty()) return g_create_file(list.c_str(), access, share, security, disposition, flags, template_file);
         }
     }
@@ -840,10 +868,13 @@ void mods_map_saved(const std::string& map) {
     patch::log("mods: %s - %u objects of mods (%s)", table_of_map(rel).c_str(), static_cast<unsigned>(held.size()), text.c_str() + text.find('\n') + 1);
 }
 
-// The script's ModVehicle(int n) (extern 220): the number of the n-th vehicle of the mods in use (1 the first), 0 when
-// there is none - for dokeys.lgc's build mode. True when it was that function.
+// The script functions of dokeys.lgc's build mode: ModVehicle(int n) (extern 220) the number of the n-th vehicle of the
+// mods in use (1 the first), 0 when there is none; ModVehicles() (221) how many there are; MouseScreenX() and
+// MouseScreenY() (222, 223) the cursor on the screen, in the scripts' texts' pixels. True when it was one of them.
 bool mods_extern(uint8_t* world, int function) {
-    constexpr int EXTERN_MOD_VEHICLE = 220;
+    constexpr int EXTERN_MOD_VEHICLE = 220, EXTERN_MOD_VEHICLES = 221, EXTERN_MOUSE_X = 222, EXTERN_MOUSE_Y = 223;
+    constexpr size_t MOUSE_SCREEN_X = 0x240, MOUSE_SCREEN_Y = 0x244;   // floats: the cursor on the (logical) screen
+    using PushInt_t = void(__fastcall*)(uint8_t* script, void* edx, int value);
     constexpr uintptr_t SCRIPT_PUSH_INT = 0x442700;   // void __thiscall Script_PushInt(Script*, int)
     constexpr size_t WORLD_SCRIPT = 0x14c, WORLD_SCRIPT_COUNT = 0x150, WORLD_SCRIPT_VALUES = 0x158;
     struct Value {
@@ -852,6 +883,12 @@ bool mods_extern(uint8_t* world, int function) {
         int32_t value;
         char* text;
     };
+    if (function == EXTERN_MOD_VEHICLES || function == EXTERN_MOUSE_X || function == EXTERN_MOUSE_Y) {
+        const int value = function == EXTERN_MOD_VEHICLES ? static_cast<int>(mods_cars().size())
+                                                          : static_cast<int>(*reinterpret_cast<float*>(world + (function == EXTERN_MOUSE_X ? MOUSE_SCREEN_X : MOUSE_SCREEN_Y)));
+        reinterpret_cast<PushInt_t>(SCRIPT_PUSH_INT)(world + WORLD_SCRIPT, nullptr, value);
+        return true;
+    }
     if (function != EXTERN_MOD_VEHICLE) return false;
     int32_t& count = *reinterpret_cast<int32_t*>(world + WORLD_SCRIPT_COUNT);
     auto* values = *reinterpret_cast<Value**>(world + WORLD_SCRIPT_VALUES);
@@ -862,7 +899,6 @@ bool mods_extern(uint8_t* world, int function) {
     }
     const std::vector<int> cars = mods_cars();
     const int nvid = n >= 1 && n <= static_cast<int>(cars.size()) ? cars[n - 1] : 0;
-    using PushInt_t = void(__fastcall*)(uint8_t* script, void* edx, int value);
     reinterpret_cast<PushInt_t>(SCRIPT_PUSH_INT)(world + WORLD_SCRIPT, nullptr, nvid);
     return true;
 }
