@@ -310,10 +310,10 @@ Co widać:
   ZAPISANA MAPE** grają już muzykę samej mapy.
 - **Przyciski ? i menu** na lewym końcu paska, tam, gdzie gra ma przycisk pauzy.
 
-  **?** (albo `F1`) otwiera pomoc: 44 strony, które mówią w skrócie to, co ten rozdział. Na początku
+  **?** (albo `F1`) otwiera pomoc: 45 stron, które mówią w skrócie to, co ten rozdział. Na początku
   jest **spis treści**: po lewej kategorie (PODSTAWY, TORY I POCIAGI, OBIEKTY, MISJA I ZAPIS, TEREN,
   PRZYJAZDY I FABRYKI), po prawej strony tej pod myszą; kliknięcie otwiera stronę. Strona ma za
-  tytułem kategorię i numer (5 / 44). Strony zmieniasz strzałkami, `PgUp` / `PgDn` i kółkiem, a do
+  tytułem kategorię i numer (5 / 45). Strony zmieniasz strzałkami, `PgUp` / `PgDn` i kółkiem, a do
   spisu wracasz przez **SPIS TRESCI**, `Esc` albo prawy przycisk.
 
   **Żeby coś znaleźć, po prostu pisz** (albo najpierw kliknij lupę w prawym dolnym rogu okna). Pomoc
