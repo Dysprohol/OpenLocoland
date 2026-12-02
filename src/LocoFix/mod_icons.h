@@ -1,0 +1,608 @@
+// Icons of the mods' object types (docs/dev/mods.md "Icons"): the state bar, a factory's panel, a train's window and the
+// editor show a unit by a frame of the game's icon atlas (VID 455, vid\455icon.vid, 40 x 40 cells; its copies for the
+// interface at two and three times, VIDs 1102 and 1152, 80 and 120), the frame its weapon's iconFrame names (of the
+// gun on a car when it has one). A mod's type gets a frame of its own there: the mod's own picture
+// (icons\<name>.png) or one made from the type's own picture - its standing frame, a car with its gun on it - in the
+// game's look: grey on the dark cell with the gold edge. This header holds the pictures' side, nothing of the game
+// running: reading a sprite .vid's frame, making the icon, adding frames to an atlas file (tools/test_mod_icons.cpp
+// uses it alone); mods.cpp gives the types their frames and serves the atlases.
+#pragma once
+
+#include "mods_merge.h"
+
+#include <wincodec.h>
+
+#include <cmath>
+#include <functional>
+#include <tuple>
+
+namespace mod_icons {
+
+// A picture, 0xAARRGGBB a pixel, row by row.
+struct Picture {
+    int w = 0, h = 0;
+    std::vector<uint32_t> px;
+    uint32_t& at(int x, int y) { return px[static_cast<size_t>(y) * w + x]; }
+    uint32_t at(int x, int y) const { return px[static_cast<size_t>(y) * w + x]; }
+};
+
+inline Picture blank(int w, int h) {
+    Picture p;
+    p.w = w;
+    p.h = h;
+    p.px.assign(static_cast<size_t>(w) * h, 0);
+    return p;
+}
+
+// ---- the RES container of a .vid (formats.md "Container"): chunks of records ----
+
+struct Chunk {
+    std::string id;
+    uint32_t flags = 0x80000000u, extra = 0;
+    std::vector<std::string> records;
+};
+
+inline bool read_chunks(const std::string& data, const char* kind, std::vector<Chunk>& out) {
+    if (data.size() < 12 || data.compare(0, 4, "RES ") != 0 || data.compare(8, 4, kind) != 0) return false;
+    size_t o = 12;
+    while (o + 12 <= data.size()) {
+        Chunk c;
+        c.id = data.substr(o, 4);
+        const uint32_t size = mods_merge::u32(data, o + 4), flags = mods_merge::u32(data, o + 8);
+        const size_t end = o + 8 + size;
+        if (end > data.size()) return false;
+        uint32_t count = flags;
+        size_t r = o + 12;
+        if (flags & 0x80000000u) {
+            c.flags = flags;
+            c.extra = mods_merge::u32(data, o + 12);
+            count = mods_merge::u32(data, o + 16);
+            r = o + 20;
+        } else {
+            c.flags = 0;
+        }
+        for (uint32_t i = 0; i < count; ++i) {
+            if (r + 4 > end || r + 4 + mods_merge::u32(data, r) > end) return false;
+            const uint32_t n = mods_merge::u32(data, r);
+            c.records.push_back(data.substr(r + 4, n));
+            r += 4 + n;
+        }
+        out.push_back(std::move(c));
+        o = end + (size & 1);
+    }
+    return true;
+}
+
+inline std::string write_chunks(const std::vector<Chunk>& chunks, const char* kind) {
+    std::string body;
+    uint32_t unpadded = 4;
+    for (size_t i = 0; i < chunks.size(); ++i) {
+        const Chunk& c = chunks[i];
+        std::string payload = c.flags & 0x80000000u ? mods_merge::le32(c.flags) + mods_merge::le32(c.extra) +
+                                                          mods_merge::le32(static_cast<uint32_t>(c.records.size()))
+                                                    : mods_merge::le32(static_cast<uint32_t>(c.records.size()));
+        for (const std::string& r : c.records) payload += mods_merge::le32(static_cast<uint32_t>(r.size())) + r;
+        body += c.id + mods_merge::le32(static_cast<uint32_t>(payload.size())) + payload;
+        unpadded += 8 + static_cast<uint32_t>(payload.size());
+        if ((payload.size() & 1) && i + 1 < chunks.size()) body += '\0';
+    }
+    return std::string("RES ") + mods_merge::le32(unpadded) + kind + body;
+}
+
+inline const Chunk* find(const std::vector<Chunk>& chunks, const char* id) {
+    for (const Chunk& c : chunks)
+        if (c.id == id) return &c;
+    return nullptr;
+}
+
+inline uint16_t s16(const std::string& s, size_t o) { return static_cast<uint16_t>(static_cast<uint8_t>(s[o]) | static_cast<uint8_t>(s[o + 1]) << 8); }
+
+inline uint32_t from_565(uint16_t v) {
+    const uint32_t r = (v >> 11) & 31, g = (v >> 5) & 63, b = v & 31;
+    return 0xff000000u | ((r * 255 + 15) / 31) << 16 | ((g * 255 + 31) / 63) << 8 | (b * 255 + 15) / 31;
+}
+inline uint16_t to_565(uint32_t c) {
+    const uint32_t r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+    return static_cast<uint16_t>(((r * 31 + 127) / 255) << 11 | ((g * 63 + 127) / 255) << 5 | (b * 31 + 127) / 255);
+}
+
+// ---- a sprite .vid's frame (formats.md "objects.res": the image) ----
+
+// Frame `frame` of a sprite picture file's bytes; false and `why` when it is not one this reads (a texture picture,
+// compressed frames, a short record).
+inline bool sprite_frame(const std::string& data, int frame, Picture& out, std::string& why) {
+    std::vector<Chunk> chunks;
+    if (!read_chunks(data, "VID ", chunks)) {
+        why = "not a picture file";
+        return false;
+    }
+    const Chunk* head = find(chunks, "HEAD");
+    const Chunk* frames = find(chunks, "DATA");
+    if (!head || head->records.empty() || head->records[0].size() < 10 || !frames) {
+        why = "no HEAD or DATA";
+        return false;
+    }
+    const std::string& h = head->records[0];
+    const uint16_t flags = s16(h, 0);
+    const int w = static_cast<int16_t>(s16(h, 6)), ht = static_cast<int16_t>(s16(h, 8));
+    if (flags & (0x20 | 0x80)) {
+        why = "a texture picture, not a sprite";
+        return false;
+    }
+    if (flags & 0x100) {
+        why = "compressed frames";
+        return false;
+    }
+    uint32_t palette[256] = {};
+    const bool indexed = (flags & 8) != 0, heights = (flags & 4) != 0;
+    if (indexed) {
+        const Chunk* pal = find(chunks, "PAL ");
+        if (!pal || pal->records.empty()) {
+            why = "no palette";
+            return false;
+        }
+        const std::string& p = pal->records[0];
+        const bool bgra = (flags & 0x10) != 0;
+        for (int i = 0; i < 256; ++i) {
+            if (bgra && p.size() >= 1024) {
+                palette[i] = 0xff000000u | static_cast<uint8_t>(p[i * 4 + 2]) << 16 | static_cast<uint8_t>(p[i * 4 + 1]) << 8 |
+                             static_cast<uint8_t>(p[i * 4]);
+            } else if (p.size() >= 768) {
+                palette[i] = 0xff000000u | static_cast<uint8_t>(p[i * 3]) << 16 | static_cast<uint8_t>(p[i * 3 + 1]) << 8 |
+                             static_cast<uint8_t>(p[i * 3 + 2]);
+            }
+        }
+    }
+    for (int hops = 0; hops < 8; ++hops) {   // a record of 2 bytes reuses an earlier frame
+        if (frame < 0 || frame >= static_cast<int>(frames->records.size())) {
+            why = "no frame " + std::to_string(frame);
+            return false;
+        }
+        const std::string& rec = frames->records[frame];
+        if (rec.size() == 2) {
+            frame = static_cast<int16_t>(s16(rec, 0));
+            continue;
+        }
+        out = blank(w, ht);
+        if (rec.size() < 6) {
+            why = "a short frame";
+            return false;
+        }
+        size_t o = 4;
+        const int points = static_cast<int16_t>(s16(rec, o));
+        o += 2 + static_cast<size_t>(points) * 6;
+        if (o + 4 > rec.size()) {
+            why = "a short frame";
+            return false;
+        }
+        const int top = static_cast<int16_t>(s16(rec, o)), rows = static_cast<int16_t>(s16(rec, o + 2));
+        o += 4;
+        for (int y = top; y < top + rows; ++y) {
+            int x = 0;
+            for (;;) {
+                if (o + 2 > rec.size()) {
+                    why = "a short frame";
+                    return false;
+                }
+                const int skip = static_cast<uint8_t>(rec[o]), count = static_cast<uint8_t>(rec[o + 1]);
+                o += 2;
+                if (skip == 0 && count == 0) break;
+                x += skip;
+                if (heights) o += static_cast<size_t>(count) * 2;
+                for (int k = 0; k < count; ++k, ++x) {
+                    uint32_t c;
+                    if (indexed) {
+                        if (o >= rec.size()) return why = "a short frame", false;
+                        c = palette[static_cast<uint8_t>(rec[o++])];
+                    } else {
+                        if (o + 2 > rec.size()) return why = "a short frame", false;
+                        c = from_565(s16(rec, o));
+                        o += 2;
+                    }
+                    if (x >= 0 && x < w && y >= 0 && y < ht) out.at(x, y) = c;
+                }
+            }
+        }
+        return true;
+    }
+    why = "frames that reuse each other in a circle";
+    return false;
+}
+
+// ---- the icon ----
+
+// A layer of the made icon: a sprite frame drawn with its middle at (dx, dy) from the type's place.
+struct Layer {
+    Picture picture;
+    float dx = 0, dy = 0;
+};
+
+// The bilinear colour of a picture at (x, y), premultiplied (0..255 each) into `c`.
+inline void sample(const Picture& p, float x, float y, float c[4]) {
+    c[0] = c[1] = c[2] = c[3] = 0;
+    const int x0 = static_cast<int>(std::floor(x)), y0 = static_cast<int>(std::floor(y));
+    const float fx = x - x0, fy = y - y0;
+    for (int j = 0; j < 2; ++j)
+        for (int i = 0; i < 2; ++i) {
+            const int xi = x0 + i, yi = y0 + j;
+            if (xi < 0 || yi < 0 || xi >= p.w || yi >= p.h) continue;
+            const float wgt = (i ? fx : 1 - fx) * (j ? fy : 1 - fy);
+            const uint32_t v = p.at(xi, yi);
+            const float a = (v >> 24) / 255.0f;
+            c[0] += wgt * a * ((v >> 16) & 255);
+            c[1] += wgt * a * ((v >> 8) & 255);
+            c[2] += wgt * a * (v & 255);
+            c[3] += wgt * a;
+        }
+}
+
+// The cell every icon stands on, `size` px, as the atlas's are: near black with darker lines along its edges, a gold
+// frame on its four sides as thick as the size is times 40 (neighbouring cells show it twice as wide).
+inline Picture cell(int size) {
+    Picture c = blank(size, size);
+    const int line = (std::max)(1, size / 40);
+    for (int y = 0; y < size; ++y)
+        for (int x = 0; x < size; ++x) {
+            const int edge = (std::min)((std::min)(x, y), (std::min)(size - 1 - x, size - 1 - y)) / line;
+            const uint32_t v = edge < 5 && (y / line) % 2 == 1 ? 8 : 16;
+            c.at(x, y) = 0xff000000u | v << 16 | v << 8 | v;
+        }
+    for (int i = 0; i < size; ++i)
+        for (int t = 0; t < line; ++t) c.at(i, t) = c.at(t, i) = c.at(i, size - 1 - t) = c.at(size - 1 - t, i) = 0xffe7d38cu;
+    for (int t = 0; t < line; ++t)
+        for (int u = 0; u < line; ++u) c.at(t, u) = c.at(size - 1 - t, u) = c.at(t, size - 1 - u) = c.at(size - 1 - t, size - 1 - u) = 0xffd6c394u;
+    return c;
+}
+
+// The icon made from a type's own picture, `size` px: the layers (its standing frame, the gun of a car over it) put
+// together, cut to what is drawn, fitted inside the cell's frame, in grey (the state bar colours its icons) a little
+// sharpened and stretched from the picture's darkest to its lightest - as the game's icons are, light metal grey on
+// the dark cell.
+inline Picture made_icon(const std::vector<Layer>& layers, int size) {
+    // the layers' bounds, from the type's place
+    float l = 1e9f, t = 1e9f, r = -1e9f, b = -1e9f;
+    for (const Layer& ly : layers)
+        for (int y = 0; y < ly.picture.h; ++y)
+            for (int x = 0; x < ly.picture.w; ++x)
+                if (ly.picture.at(x, y) >> 24) {
+                    const float px = ly.dx + x - ly.picture.w / 2.0f, py = ly.dy + y - ly.picture.h / 2.0f;
+                    l = (std::min)(l, px), t = (std::min)(t, py), r = (std::max)(r, px + 1), b = (std::max)(b, py + 1);
+                }
+    Picture icon = cell(size);
+    if (r <= l || b <= t) return icon;
+    const float scale = (size - 2.0f * (std::max)(1, size / 40)) / (std::max)(r - l, b - t);
+    const float ox = (size - (r - l) * scale) / 2, oy = (size - (b - t) * scale) / 2;
+    // the grey of every drawn pixel (4 x 4 samples a pixel), and its darkest and lightest
+    std::vector<float> grey(static_cast<size_t>(size) * size, -1), cover(static_cast<size_t>(size) * size, 0);
+    std::vector<float> seen;
+    for (int y = 0; y < size; ++y)
+        for (int x = 0; x < size; ++x) {
+            float sum[4] = {};
+            for (int j = 0; j < 4; ++j)
+                for (int i = 0; i < 4; ++i) {
+                    const float mx = l + (x + (i + 0.5f) / 4 - ox) / scale, my = t + (y + (j + 0.5f) / 4 - oy) / scale;
+                    float top[4] = {};
+                    for (const Layer& ly : layers) {   // the later layer over the earlier
+                        float c[4];
+                        sample(ly.picture, mx - ly.dx + ly.picture.w / 2.0f - 0.5f, my - ly.dy + ly.picture.h / 2.0f - 0.5f, c);
+                        for (int k = 0; k < 3; ++k) top[k] = c[k] + top[k] * (1 - c[3]);
+                        top[3] = c[3] + top[3] * (1 - c[3]);
+                    }
+                    for (int k = 0; k < 4; ++k) sum[k] += top[k] / 16;
+                }
+            if (sum[3] < 0.02f) continue;
+            const float g = (0.30f * sum[0] + 0.59f * sum[1] + 0.11f * sum[2]) / sum[3];
+            grey[static_cast<size_t>(y) * size + x] = g;
+            cover[static_cast<size_t>(y) * size + x] = (std::min)(1.0f, sum[3]);
+            seen.push_back(g);
+        }
+    if (seen.empty()) return icon;
+    // a little sharper, as the game's icons are drawn: each grey away from its neighbours' mean
+    std::vector<float> sharp = grey;
+    for (int y = 1; y + 1 < size; ++y)
+        for (int x = 1; x + 1 < size; ++x) {
+            const float g = grey[static_cast<size_t>(y) * size + x];
+            if (g < 0) continue;
+            float sum = 0;
+            int n = 0;
+            for (int j = -1; j <= 1; ++j)
+                for (int i = -1; i <= 1; ++i) {
+                    const float v = grey[static_cast<size_t>(y + j) * size + x + i];
+                    if (v >= 0) sum += v, ++n;
+                }
+            sharp[static_cast<size_t>(y) * size + x] = g + 0.8f * (g - sum / n);
+        }
+    grey = sharp;
+    seen.clear();
+    for (float g : grey)
+        if (g >= 0) seen.push_back(g);
+    std::sort(seen.begin(), seen.end());
+    const float lo = seen[seen.size() * 2 / 100], hi = seen[seen.size() * 98 / 100];
+    for (int y = 0; y < size; ++y)
+        for (int x = 0; x < size; ++x) {
+            const float g = grey[static_cast<size_t>(y) * size + x];
+            if (g < 0) continue;
+            const float n = (std::max)(0.0f, (std::min)(1.0f, (g - lo) / (std::max)(1.0f, hi - lo)));
+            const float v = 40 + 215 * std::pow(n, 0.85f), a = cover[static_cast<size_t>(y) * size + x];
+            const uint32_t under = icon.at(x, y) & 255;
+            const uint32_t o = static_cast<uint32_t>(v * a + under * (1 - a) + 0.5f);
+            const int line = (std::max)(1, size / 40);
+            if (y >= line && x >= line && y < size - line && x < size - line) icon.at(x, y) = 0xff000000u | o << 16 | o << 8 | o;
+        }
+    return icon;
+}
+
+// A mod's own icon picture (any size) fitted inside the cell's frame, `size` px: drawn over the cell's ground where it
+// is not opaque, its colours as they are.
+inline Picture own_icon(const Picture& own, int size) {
+    Picture icon = cell(size);
+    if (own.w <= 0 || own.h <= 0) return icon;
+    const int line = (std::max)(1, size / 40);
+    const float scale = static_cast<float>(size - 2 * line) / (std::max)(own.w, own.h);
+    const float ox = (size - own.w * scale) / 2, oy = (size - own.h * scale) / 2;
+    for (int y = line; y < size - line; ++y)
+        for (int x = line; x < size - line; ++x) {
+            float c[4] = {};
+            for (int j = 0; j < 4; ++j)
+                for (int i = 0; i < 4; ++i) {
+                    float s[4];
+                    sample(own, (x + (i + 0.5f) / 4 - ox) / scale - 0.5f, (y + (j + 0.5f) / 4 - oy) / scale - 0.5f, s);
+                    for (int k = 0; k < 4; ++k) c[k] += s[k] / 16;
+                }
+            const uint32_t u = icon.at(x, y);
+            uint32_t rgb[3];
+            for (int k = 0; k < 3; ++k) {
+                const float under = static_cast<float>((u >> (16 - 8 * k)) & 255);
+                rgb[k] = static_cast<uint32_t>((std::min)(255.0f, c[k] + under * (1 - c[3])) + 0.5f);
+            }
+            icon.at(x, y) = 0xff000000u | rgb[0] << 16 | rgb[1] << 8 | rgb[2];
+        }
+    return icon;
+}
+
+// ---- the atlas ----
+
+// The frame count and the cell size of an icon atlas's bytes (a texture picture whose every frame is one tile); false
+// for another kind of picture.
+inline bool atlas_info(const std::string& data, int& frames, int& cell_size) {
+    std::vector<Chunk> chunks;
+    if (!read_chunks(data, "VID ", chunks)) return false;
+    const Chunk* head = find(chunks, "HEAD");
+    const Chunk* tiles = find(chunks, "DATA");
+    if (!head || head->records.empty() || !tiles || tiles->records.size() != 1) return false;
+    const uint16_t flags = s16(head->records[0], 0);
+    if (!(flags & 0x20) || (flags & (4 | 8))) return false;
+    const size_t tile = flags & 0x10 ? 36 : 20;
+    frames = static_cast<int16_t>(s16(head->records[0], 4));
+    if (tiles->records[0].size() != static_cast<size_t>(frames) * tile || frames <= 0) return false;   // one tile a frame
+    cell_size = flags & 0x10 ? static_cast<int>(mods_merge::u32(tiles->records[0], 16)) : static_cast<int16_t>(s16(tiles->records[0], 12));
+    return cell_size > 0;
+}
+
+// The atlas's bytes with `icons` (each cell_size square) added as its next frames, each on a texture of its own - the
+// smallest power of two that holds it, 16-bit as the atlas's are; empty when the atlas is not one atlas_info reads.
+inline std::string atlas_with(const std::string& data, const std::vector<Picture>& icons) {
+    int frames = 0, size = 0;
+    if (!atlas_info(data, frames, size)) return {};
+    std::vector<Chunk> chunks;
+    read_chunks(data, "VID ", chunks);
+    Chunk* head = nullptr;
+    Chunk* surf = nullptr;
+    Chunk* tiles = nullptr;
+    for (Chunk& c : chunks) {
+        if (c.id == "HEAD") head = &c;
+        if (c.id == "SURF") surf = &c;
+        if (c.id == "DATA") tiles = &c;
+    }
+    if (!surf || surf->records.size() != 1) return {};
+    const uint16_t flags = s16(head->records[0], 0);
+    std::string& s = surf->records[0];
+    int textures = static_cast<int16_t>(s16(s, 0));
+    int side = 1;
+    while (side < size) side *= 2;
+    for (const Picture& icon : icons) {
+        std::string pixels(static_cast<size_t>(side) * side * 2, '\0');
+        for (int y = 0; y < size && y < icon.h; ++y)
+            for (int x = 0; x < size && x < icon.w; ++x) {
+                const uint16_t c = to_565(icon.at(x, y)), v = c ? c : 0x0841;   // black (0) would be see-through
+                pixels[(static_cast<size_t>(y) * side + x) * 2] = static_cast<char>(v & 255);
+                pixels[(static_cast<size_t>(y) * side + x) * 2 + 1] = static_cast<char>(v >> 8);
+            }
+        const uint16_t wh = static_cast<uint16_t>(side);
+        s += std::string(reinterpret_cast<const char*>(&wh), 2) + std::string(reinterpret_cast<const char*>(&wh), 2) +
+             mods_merge::le32(static_cast<uint32_t>(pixels.size())) + pixels;
+        if (flags & 0x10) {
+            tiles->records[0] += mods_merge::le32(0) + mods_merge::le32(static_cast<uint32_t>(textures)) + mods_merge::le32(0) +
+                                 mods_merge::le32(0) + mods_merge::le32(static_cast<uint32_t>(size)) +
+                                 mods_merge::le32(static_cast<uint32_t>(size)) + mods_merge::le32(0) + mods_merge::le32(0) +
+                                 mods_merge::le32(0);
+        } else {
+            const uint16_t v[8] = {static_cast<uint16_t>(textures), 0, 0, static_cast<uint16_t>(size), static_cast<uint16_t>(size), 0, 0, 0};
+            tiles->records[0] += mods_merge::le32(0) + std::string(reinterpret_cast<const char*>(v), 16);
+        }
+        ++textures;
+    }
+    const uint16_t count = static_cast<uint16_t>(textures);
+    s.replace(0, 2, reinterpret_cast<const char*>(&count), 2);
+    const uint16_t total = static_cast<uint16_t>(frames + icons.size());
+    head->records[0].replace(4, 2, reinterpret_cast<const char*>(&total), 2);
+    return write_chunks(chunks, "VID ");
+}
+
+// ---- which types get an icon, and from what ----
+
+constexpr int ICON_DIRECTION = 192;   // of 256: turned to the left, as the game's icons show its cars and guns
+const int ICON_ATLASES[] = {455, 1102, 1152};   // the atlas and its copies at two and three times (patch_data.py)
+// The state bar turns an icon's frame into a direction of the atlas's type (frame * 256 / nDir) and back (with the
+// rounding 128 / nDir), so the types' nDir grows with the frames: up to 128 that comes back as the same frame, above
+// it not - 128 frames at most, 74 for the mods after the game's 54.
+constexpr int MOST_FRAMES = 128;
+
+// A mod's type that gets an icon of its own: frame `frame` of every atlas.
+struct IconPlan {
+    int nvid = 0;
+    std::string folder, id;   // the mod's folder and its name of the type
+    int frame = 0;
+    std::string own;          // the mod's own icon picture (relative to the game folder), when it has one
+};
+
+inline int fixed_int(const mods_merge::Object& ob, int offset) { return static_cast<int>(mods_merge::u32(ob.fixed, offset)); }
+inline void set_fixed_int(mods_merge::Object& ob, int offset, int v) { mods_merge::put32(ob.fixed, offset, static_cast<uint32_t>(v)); }
+inline mods_merge::Object* object_of(mods_merge::Res& res, int nvid) {
+    for (mods_merge::Object& ob : res.objects)
+        if (ob.nvid == nvid) return &ob;
+    return nullptr;
+}
+inline const mods_merge::Object* object_of(const mods_merge::Res& res, int nvid) {
+    for (const mods_merge::Object& ob : res.objects)
+        if (ob.nvid == nvid) return &ob;
+    return nullptr;
+}
+
+// The frame of a type's picture that its icon is made of: its standing frame (STAND is the first animation, its
+// frames per direction first) turned to ICON_DIRECTION.
+inline int icon_frame_of(const mods_merge::Object& ob) {
+    const int dirs = (std::max)(1, fixed_int(ob, 0x70)), stand = (std::max)(1, fixed_int(ob, static_cast<int>(mods_merge::OBJ_ANIMS)));
+    return ((ICON_DIRECTION + 128 / dirs) & 255) * dirs / 256 * stand;
+}
+
+// The layers of a type's made icon: its own picture and, over it, the one linked on it (a car's gun), each read
+// through `read` (a picture's name in objects.res -> its bytes). False with `why` when a picture cannot be read.
+inline bool icon_layers(const mods_merge::Res& res, int nvid, const std::function<bool(const std::string&, std::string&)>& read,
+                        std::vector<Layer>& layers, std::string& why) {
+    const mods_merge::Object* ob = object_of(res, nvid);
+    if (!ob) return why = "no such type", false;
+    std::string data;
+    Layer base;
+    if (!read(ob->image, data)) return why = ob->image + " cannot be read", false;
+    if (!sprite_frame(data, icon_frame_of(*ob), base.picture, why)) return why = ob->image + ": " + why, false;
+    layers.push_back(std::move(base));
+    const int link = fixed_int(*ob, 0x4c);
+    const mods_merge::Object* gun = link > 0 ? object_of(res, link) : nullptr;
+    if (gun && read(gun->image, data)) {
+        Layer top;
+        std::string gun_why;
+        if (sprite_frame(data, icon_frame_of(*gun), top.picture, gun_why)) {
+            // the link's place on the type: forward, side, up (linkOffsetX/Y/Z), turned with it and seen from the
+            // game's camera - forward and side shortened to three quarters on the screen's height
+            float lx, ly, lz;
+            std::memcpy(&lx, &ob->fixed[0x40], 4);
+            std::memcpy(&ly, &ob->fixed[0x44], 4);
+            std::memcpy(&lz, &ob->fixed[0x48], 4);
+            const float a = ICON_DIRECTION * 6.2831853f / 256;
+            top.dx = lx * std::cos(a) - ly * std::sin(a);
+            top.dy = (lx * std::sin(a) + ly * std::cos(a)) * 0.75f - lz;
+            layers.push_back(std::move(top));
+        }
+    }
+    return true;
+}
+
+// The types the applied mods added (`added`: folder, the mod's name of the type, its number, in the mods' order) that
+// get an icon of their own, frames `first`, `first` + 1, ... of the atlases, and their weapons' iconFrame set to it.
+// A type shows the icon of its link's weapon (a car's gun) when the link has one, else its own weapon's - the engine's
+// rule; a type with neither has no icon to show (none of the game's does), and a type linked on another of the mod's
+// types (the car's gun) is shown as that one. The icon's weapon gets a copy of its own, added after the others, when
+// it is a weapon of the game or of another type that gets another icon; a car whose gun is the game's gets none (it
+// shows that gun's icon). `exists` says whether a file (relative to the game folder) is there: a mod's own icon is
+// icons\<name>.png in its folder. `readable` says whether the made icon's picture can be read (a picture this reads
+// - a type whose picture is not gets no icon of its own, unless the mod gives one). At most `most` types get one.
+inline std::vector<IconPlan> plan_icons(mods_merge::Res& res, size_t game_weapons,
+                                        const std::vector<std::tuple<std::string, std::string, int>>& added, int first,
+                                        int most, const std::function<bool(const std::string&)>& exists,
+                                        const std::function<bool(int)>& readable) {
+    std::vector<IconPlan> plans;
+    std::vector<int> links;   // the types linked on the mods' types
+    for (const auto& [folder, id, nvid] : added) {
+        const mods_merge::Object* ob = object_of(res, nvid);
+        if (ob && fixed_int(*ob, 0x4c) > 0) links.push_back(fixed_int(*ob, 0x4c));
+    }
+    std::map<int, int> weapon_frame;   // a weapon index -> the frame given to it
+    for (const auto& [folder, id, nvid] : added) {
+        mods_merge::Object* ob = object_of(res, nvid);
+        if (!ob || std::find(links.begin(), links.end(), nvid) != links.end() || static_cast<int>(plans.size()) >= most) continue;
+        mods_merge::Object* holder = ob;   // the type whose weapon carries the icon
+        const int link = fixed_int(*ob, 0x4c);
+        mods_merge::Object* gun = link > 0 ? object_of(res, link) : nullptr;
+        if (gun && fixed_int(*gun, 0x34) >= 0 && fixed_int(*gun, 0x34) < static_cast<int>(res.weapons.size())) holder = gun;
+        int weapon = fixed_int(*holder, 0x34);
+        if (weapon < 0 || weapon >= static_cast<int>(res.weapons.size())) continue;
+        bool holder_is_mods = false;
+        for (const auto& a : added) holder_is_mods = holder_is_mods || std::get<2>(a) == holder->nvid;
+        IconPlan p;
+        p.nvid = nvid;
+        p.folder = folder;
+        p.id = id;
+        p.frame = first + static_cast<int>(plans.size());
+        const std::string own = "mods\\" + folder + "\\icons\\" + id + ".png";
+        if (exists(own)) p.own = own;
+        if (p.own.empty() && !readable(nvid)) continue;
+        if (static_cast<size_t>(weapon) < game_weapons || weapon_frame.count(weapon)) {
+            if (!holder_is_mods) continue;   // the game's gun on a mod's car: its icon stays
+            res.weapons.push_back(res.weapons[weapon]);
+            weapon = static_cast<int>(res.weapons.size()) - 1;
+            set_fixed_int(*holder, 0x34, weapon);
+        }
+        mods_merge::put32(res.weapons[weapon], 0x38, static_cast<uint32_t>(p.frame));
+        weapon_frame[weapon] = p.frame;
+        plans.push_back(p);
+    }
+    return plans;
+}
+
+// The icon of a planned type, `size` px: the mod's own picture (`load` reads it: a PNG with its alpha) or, without one
+// or when it cannot be read, the one made from the type's picture; `note` says what was used and why.
+inline Picture icon_of(const mods_merge::Res& res, const IconPlan& plan, int size,
+                       const std::function<bool(const std::string&, std::string&)>& read,
+                       const std::function<bool(const std::string&, Picture&, std::string&)>& load, std::string& note) {
+    std::string why;
+    if (!plan.own.empty()) {
+        Picture own;
+        if (load(plan.own, own, why)) {
+            note = "its own picture " + plan.own;
+            return own_icon(own, size);
+        }
+        note = plan.own + " cannot be used (" + why + "), ";
+    }
+    std::vector<Layer> layers;
+    if (!icon_layers(res, plan.nvid, read, layers, why)) {
+        note += "no picture: " + why;
+        return cell(size);
+    }
+    note += layers.size() > 1 ? "made from its picture and its link's" : "made from its picture";
+    return made_icon(layers, size);
+}
+
+// ---- a mod's own picture ----
+
+constexpr int OWN_MIN = 8, OWN_MAX = 1024;   // the sides an own icon picture may have, px
+
+// A picture file (PNG with its alpha, BMP...: whatever Windows' WIC reads; its first frame), through `wic` (the caller
+// has COM started). False with `why`; the size is checked before the pixels are decoded.
+inline bool load_picture(IWICImagingFactory* wic, const std::wstring& path, Picture& out, std::string& why) {
+    IWICBitmapDecoder* decoder = nullptr;
+    IWICBitmapFrameDecode* frame = nullptr;
+    IWICFormatConverter* converter = nullptr;
+    UINT w = 0, h = 0;
+    bool ok = false;
+    if (!wic || FAILED(wic->CreateDecoderFromFilename(path.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, &decoder)))
+        why = "not a picture Windows can read";
+    else if (FAILED(decoder->GetFrame(0, &frame)) || FAILED(frame->GetSize(&w, &h)))
+        why = "no picture in it";
+    else if (w < static_cast<UINT>(OWN_MIN) || h < static_cast<UINT>(OWN_MIN) || w > static_cast<UINT>(OWN_MAX) || h > static_cast<UINT>(OWN_MAX))
+        why = std::to_string(w) + " x " + std::to_string(h) + " px, not " + std::to_string(OWN_MIN) + " to " + std::to_string(OWN_MAX);
+    else if (FAILED(wic->CreateFormatConverter(&converter)) ||
+             FAILED(converter->Initialize(frame, GUID_WICPixelFormat32bppBGRA, WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeCustom)))
+        why = "its colours cannot be read";
+    else {
+        out = blank(static_cast<int>(w), static_cast<int>(h));
+        ok = SUCCEEDED(converter->CopyPixels(nullptr, w * 4, w * h * 4, reinterpret_cast<BYTE*>(out.px.data())));   // BGRA = 0xAARRGGBB
+        if (!ok) why = "its pixels cannot be decoded";
+    }
+    if (converter) converter->Release();
+    if (frame) frame->Release();
+    if (decoder) decoder->Release();
+    return ok;
+}
+
+}  // namespace mod_icons

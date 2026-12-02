@@ -26,6 +26,7 @@ mods\mortar-test\
   constants.tsv            the game's constants (optional; gravity, repair speed ...)
   palette.tsv              where the editor shows the new types (optional)
   vid\*.vid                the mod's own pictures (optional)
+  icons\<name>.png         a type's own icon for the state bar, the factory and the editor (optional)
   wav\*.wav                the mod's own sounds (optional)
   lang\<code>\strings.ini  the new types' names, one file per language (en, pl, de, cs, hu, ru)
 ```
@@ -87,8 +88,7 @@ there too (`other-mod:thing`, with `requires=`), since its number is not the sam
   The chosen language's file first, then English, then the `name` column.
 
 **The editor's palette.** Every new type of a mod in use is in the palette, in the group MODS by default,
-named as above (the search finds it by name or number), its icon the state bar's one of its weapon (its
-turret's for a car) or else its own first frame. `palette.tsv` can put a type into another group - a car
+named as above (the search finds it by name or number), with its icon (below, "Icons"). `palette.tsv` can put a type into another group - a car
 into one of the Vehicles' groups (`GroupTrainCombat`, `GroupTrainSupply` ...), where Train arrivals offers
 it too, also in its click-and-hold strip -, leave one out (`-`: a car's gun, a dead form) and give it the
 army it is placed in with AS IN THE MISSIONS (0 ours, 1 the enemy's, 2 neutral, 3 pirates; 0 by default):
@@ -109,6 +109,39 @@ key (F1 ... ], `Player_SetPanel` picks the label by number). The price is the bu
 factory takes it from the money (`Player_CanAfford`, `Depo_AddToQueue`). The editor's factory panel offers the cars of
 the mods in use after the game's units (its two rows widen up to nine icons, so four of them fit), without a key.
 The test mod's car costs 45 (its gun's weapon is built in 45 s), the game's mortar car 30.
+
+**Icons.** The state bar, a factory's panel, the editor's palette, factory panel and Train arrivals show a unit by a
+frame of the game's icon atlas (VID 455, `vid\455icon.vid`: 54 cells of 40 x 40 px; the bigger interface's copies
+VIDs 1102 and 1152, 80 and 120 px), the frame its weapon's `iconFrame` names - of the gun on a car when that has a
+weapon, else its own. A mod's type gets a frame of its own there, every type the mod adds that has a weapon (its
+own or its gun's) and is not itself the gun of another of its types:
+
+- `icons\<name>.png` in the mod's folder, `<name>` the type's name in `objects.tsv` (`icons\car.png`), is its icon:
+  any size from 8 to 1024 px, square is best (it is fitted inside the cell's gold frame, centred), transparent
+  where the cell's dark ground should show. A PNG with an alpha channel; BMP and JPEG are read too, opaque. Its
+  colours stay as they are, but the state bar tints its icons with the armies' colours as it tints the game's, so
+  a grey picture like the game's looks most at home.
+- Without one, LocoFix makes it from the type's own picture: its standing frame (`STAND`, the first frame of
+  its direction) turned to the left as the game's icons show its cars and guns, and the type linked on it (a
+  car's gun, at its `linkOffset`) drawn over it in the same direction; cut to what is drawn, fitted inside
+  the cell, in grey stretched from the picture's darkest to its lightest and a little sharpened, on the cell's
+  dark ground with the gold frame - as the game's own cells are. A type whose picture is not a sprite this reads
+  (a texture picture, compressed frames) keeps the icon of the weapon it took, unless the mod gives one.
+
+The icons are made once, when the game opens `objects.res` (after the launcher), at the three sizes, and
+added to the atlases as their next frames (one small texture each, at 16 bits as the atlas's): the merged
+`objects.res` names the atlases `mods\.merged\455icon.vid`, `455iconx2.vid`, `455iconx3.vid`, written only
+when their bytes change; the game's own files stay as they are. The type's weapon gets that frame as its
+`iconFrame` - a copy of the weapon, added after the others, when it is one of the game's or another type's
+(a car whose gun is the game's own keeps that gun's icon: give it a gun of its own). The mouse tip over such an
+icon (`[MouseTips] MenuVid455Dir<frame>`) is the type's name. `logs\mods.txt` says which frame each type got
+and what it was made of. The limit: the state bar turns a frame into a direction of the atlas's type (frame x 256
+/ nDir) and back, so the atlas types' `nDir` grows with the frames (50 in the game, the frames it reaches), and
+up to 128 frames that comes back as the same frame: 74 icons for all the mods in use, after which a type keeps
+its weapon's icon. With mods off, or an atlas that cannot be read, nothing changes.
+
+The test mod's mortar car and mortar have no `icons\` - theirs are made: the car with its gun on it, the
+barrel up to the left, and the mortar.
 
 **The cheat keys.** With the launcher's Cheats on, the developers' build mode (Shift+B, then a letter: a vehicle at
 the pointer) makes the mods' vehicles too: the digits 1-9, in the order of the mods and of their palette.tsv, and the
@@ -170,6 +203,11 @@ own); with a fourth argument it reads and writes a number table as the game does
 python tools\res_tool.py mods <game>\objects.res <game>\mods merged.res [numbers.tsv]
 python tools\res_tool.py unpack merged.res merged
 ```
+
+The icons the game would make, without it: `tools\test_mod_icons.cpp` (built with `cl /EHsc /std:c++17`, as
+`test_mods.py` builds its program) applies `<game>\mods`, plans the icons as LocoFix does and writes each icon at
+40, 80 and 120 px as a BMP and the three merged atlases into a folder, after checking that an atlas written back
+with nothing added is its own bytes: `test_mod_icons.exe <game> <folder>`.
 
 **The test mod: a mortar of its own** (`examples/mods/mortar-test`, copied into `<game>\mods\` to try it).
 A request on the project's Discord was a mod with a mortar firing Charybdis's shells. Charybdis (VID 254,
@@ -250,7 +288,10 @@ on a copy whose table had given 1300 and 1301 to other names the map opened renu
 1400, the factory's list too) and played; with mods off its car was left out and `mods.txt` named the mod. A
 picture of a mod's own (a test block, `mods\cube-test\vid\kostka.vid`) is opened from the mod's folder and
 placed. The launcher's row shows the mods in use, unticked keeps them off, and a mod with a mistake shows
-"1 not loaded - see logs\mods.txt"; `mods.txt` is in the problem report's zip.
+"1 not loaded - see logs\mods.txt"; `mods.txt` is in the problem report's zip. The icons (2026-12-02): the mortar car's made icon
+(its gun on it) in the editor's factory panel, in the game's factory panel with its price 45 and on the state
+bar among its train's cars, tinted as the game's icons are, at 1024 x 768 and at 1920 x 1080 with the interface
+twice its size (the 80 px atlas); the mouse tip over it names it, the game's icons beside it keep theirs.
 
 **How the game applies mods** (`src/LocoFix/mods.cpp`, `mods_merge.h`). As LocoFix starts it reads the
 game folder's `objects.res` - the file Setup built, which stays as it is - and applies the mods in use
@@ -263,7 +304,10 @@ goes through the same hook (`map_copy`: its `<map>.mods`, the renumbered copy), 
 (`level_save.cpp`) writes the table after a save (`mods_map_saved`). The `[Units]` names of the new types are
 answered in front of the game's `GetPrivateProfileStringA` of `strings.ini`, the palette appends
 `mods_palette()` to `editor\palette.tsv`'s objects, the Arrivals' strip `mods_cars()` to the game's units, and
-the icons come from `palette_draw_icon` (`editor_panel.cpp`) for every panel that shows a unit. The launcher's
+the icons come from `palette_draw_icon` (`editor_panel.cpp`) for every panel that shows a unit. The types'
+icons are planned in the merge (`plan_icons`, `mod_icons.h`: the frames, the weapons' `iconFrame`, the atlas
+types' pictures and `nDir`) and made as the game opens `objects.res` (`write_icons`); should an atlas not be
+written, the game gets the merged file without them. The launcher's
 row is the registry's `Mods` (DWORD, 1 when missing) next to the other options, placed by
 `launcher_layout.cpp`. `tools/res_tool.py mods` is the same rule in Python, and `tools/test_mods.py` compares
 the two - the bytes, the report, the types each mod added with their numbers and the number table - on 21

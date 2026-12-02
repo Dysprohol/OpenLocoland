@@ -18,6 +18,7 @@
 // the group MODS and army 0 by default.
 #include "patch.h"
 
+#include "mod_icons.h"
 #include "mods.h"
 #include "mods_merge.h"
 
@@ -70,6 +71,19 @@ std::map<int, ObjectName> g_names;              // the mods' object types in use
 std::vector<std::pair<std::string, int>> g_numbers;   // numbers.tsv: every mod:name -> number given so far
 std::map<int, int> g_classes;                   // the spriteClass of every type, of the merged data (the maps' SPRD)
 std::vector<ModPaletteObject> g_palette;
+
+// The mods' types' icons (mod_icons.h): which types get a frame of the atlases, and the atlases the merged
+// objects.res names instead of the game's (mods\.merged\455icon.vid...), written as the game opens objects.res.
+struct Atlas {
+    std::string image;    // the game's picture of the atlas type (vid\455icon.vid)
+    std::string merged;   // the merged one, relative to the game folder
+};
+mods_merge::Res g_res;                          // the merged objects.res, for making the icons
+std::vector<mod_icons::IconPlan> g_icons;
+std::vector<Atlas> g_atlases;
+std::vector<std::string> g_icon_notes;          // what each icon was made of, for logs\mods.txt
+std::string g_merged_plain;                     // the merged objects.res without the icons: when an atlas cannot be written
+std::vector<std::string> g_order;               // the mods applied, in the order they were
 
 bool read_enabled() {
     HKEY key;
@@ -159,6 +173,115 @@ void read_palette(const Mod& mod, const std::string& path) {
     }
 }
 
+bool read_game_file(const std::string& rel, std::string& out) {   // a picture the game would open: the pack's copy first
+    const std::string path = language_file(rel);
+    return mods_merge::read_file(path.size() > 1 && path[1] == ':' ? path : g_folder + path, out);
+}
+
+// The icons' plan: the types of the mods applied that get a frame of the atlases (mod_icons.h plan_icons), the
+// atlas types' pictures pointed at the merged atlases and their nDir raised to the frames. Nothing when an atlas
+// cannot be read or the three do not have the same frames: the types keep the icons of the weapons they took.
+void plan_icons(mods_merge::Res& res, size_t game_weapons, const std::vector<mods_merge::ModResult>& results) {
+    int frames = -1;
+    std::vector<Atlas> atlases;
+    for (int nvid : mod_icons::ICON_ATLASES) {
+        const mods_merge::Object* ob = mod_icons::object_of(res, nvid);
+        std::string data;
+        int n = 0, size = 0;
+        if (!ob) continue;   // an edition without the bigger interface's copies
+        if (!read_game_file(ob->image, data) || !mod_icons::atlas_info(data, n, size) || (frames >= 0 && n != frames)) {
+            patch::log("mods: the icon atlas %s cannot be read or differs from the others - no icons for the mods' types",
+                       ob->image.c_str());
+            return;
+        }
+        frames = n;
+        atlases.push_back({ob->image, "mods\\.merged\\" + ob->image.substr(ob->image.find_last_of("\\/") + 1)});
+    }
+    if (frames < 0 || frames >= mod_icons::MOST_FRAMES) return;
+    std::vector<std::tuple<std::string, std::string, int>> added;
+    for (const std::string& folder : g_order)
+        for (const mods_merge::ModResult& r : results)
+            if (r.folder == folder && r.applied)
+                for (const auto& [id, nvid] : r.objects) added.emplace_back(folder, id, nvid);
+    const auto exists = [](const std::string& rel) { return mods_merge::is_file(g_folder + rel); };
+    const auto readable = [&res](int nvid) {
+        std::vector<mod_icons::Layer> layers;
+        std::string why;
+        return mod_icons::icon_layers(res, nvid, read_game_file, layers, why);
+    };
+    g_icons = mod_icons::plan_icons(res, game_weapons, added, frames, mod_icons::MOST_FRAMES - frames, exists, readable);
+    if (g_icons.empty()) return;
+    for (mods_merge::Object& ob : res.objects)
+        for (const Atlas& a : atlases)
+            if (_stricmp(ob.image.c_str(), a.image.c_str()) == 0) {
+                ob.image = a.merged;
+                mod_icons::set_fixed_int(ob, 0x70, frames + static_cast<int>(g_icons.size()));   // nDir: every frame
+            }
+    g_atlases = atlases;
+}
+
+// The merged atlases in mods\.merged\ (each written only when its bytes change), as the game opens objects.res -
+// outside the loader's lock, for the mods' own icon pictures (WIC). False when one cannot be made or written.
+bool write_icons() {
+    if (g_icons.empty()) return true;
+    IWICImagingFactory* wic = nullptr;
+    bool com = false;
+    for (const mod_icons::IconPlan& p : g_icons)
+        if (!p.own.empty() && !wic) {
+            com = SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE));
+            if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic)))) wic = nullptr;
+            break;
+        }
+    const auto load = [wic](const std::string& rel, mod_icons::Picture& p, std::string& why) {
+        if (!wic) return why = "Windows' picture reader (WIC) is not available", false;
+        const std::string path = g_folder + rel;
+        return mod_icons::load_picture(wic, wide(path, CP_ACP), p, why);
+    };
+    bool ok = true;
+    g_icon_notes.assign(g_icons.size(), std::string());
+    for (const Atlas& a : g_atlases) {
+        std::string data;
+        int frames = 0, size = 0;
+        if (!read_game_file(a.image, data) || !mod_icons::atlas_info(data, frames, size)) {
+            ok = false;
+            break;
+        }
+        std::vector<mod_icons::Picture> icons;
+        for (size_t i = 0; i < g_icons.size(); ++i) {
+            std::string note;
+            icons.push_back(mod_icons::icon_of(g_res, g_icons[i], size, read_game_file, load, note));
+            if (g_icon_notes[i].empty()) g_icon_notes[i] = note;
+        }
+        const std::string merged = mod_icons::atlas_with(data, icons), path = g_folder + a.merged;
+        std::string old;
+        if (merged.empty()) {
+            ok = false;
+            break;
+        }
+        if (mods_merge::read_file(path, old) && old == merged) continue;
+        CreateDirectoryA((g_folder + "mods\\.merged").c_str(), nullptr);
+        FILE* f = std::fopen((path + ".new").c_str(), "wb");
+        const bool written = f && std::fwrite(merged.data(), 1, merged.size(), f) == merged.size();
+        if (f) std::fclose(f);
+        if (!written || !MoveFileExA((path + ".new").c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+            DeleteFileA((path + ".new").c_str());
+            ok = false;
+            break;
+        }
+    }
+    if (wic) wic->Release();
+    if (com) CoUninitialize();
+    if (!ok) {
+        patch::log("mods: the icon atlases could not be written - the mods' types keep their weapons' icons");
+        g_merged = g_merged_plain;
+        g_icons.clear();
+        return false;
+    }
+    for (size_t i = 0; i < g_icons.size(); ++i)
+        patch::log("mods: icon %d for %s:%s (%s)", g_icons[i].frame, g_icons[i].folder.c_str(), g_icons[i].id.c_str(), g_icon_notes[i].c_str());
+    return true;
+}
+
 void merge() {
     std::string data, why;
     mods_merge::Res res;
@@ -173,7 +296,8 @@ void merge() {
     const std::string numbers_path = g_folder + "mods\\.merged\\numbers.tsv";
     g_numbers = mods_merge::read_numbers(numbers_path);
     const std::string numbers_before = mods_merge::numbers_text(g_numbers);
-    const std::vector<mods_merge::ModResult> results = mods_merge::apply_mods(res, g_folder + "mods", g_numbers);
+    const size_t game_weapons = res.weapons.size();
+    const std::vector<mods_merge::ModResult> results = mods_merge::apply_mods(res, g_folder + "mods", g_numbers, &g_order);
     // the table goes on from merge to merge: a name keeps its number, so a map saved here finds its objects again
     if (mods_merge::numbers_text(g_numbers) != numbers_before) {
         CreateDirectoryA((g_folder + "mods\\.merged").c_str(), nullptr);
@@ -200,7 +324,12 @@ void merge() {
         g_mods.push_back(m);
         any = any || r.applied;
     }
-    if (any) g_merged = mods_merge::write_res(res);
+    if (any) {
+        g_merged_plain = mods_merge::write_res(res);
+        plan_icons(res, game_weapons, results);
+        g_merged = mods_merge::write_res(res);
+        g_res = res;
+    }
     for (const mods_merge::Object& ob : res.objects) g_classes[ob.nvid] = static_cast<int>(mods_merge::u32(ob.fixed, 4));
     for (const Mod& m : g_mods) {
         if (!m.applied) continue;
@@ -264,6 +393,9 @@ void write_report(bool used) {
     for (const auto& [nvid, n] : g_names)
         std::fprintf(f, "%s = %d: %s\r\n", n.id.c_str(), nvid,
                      !n.chosen.empty() ? n.chosen.c_str() : !n.english.empty() ? n.english.c_str() : "(no name in its lang\\)");
+    for (size_t i = 0; i < g_icons.size(); ++i)
+        std::fprintf(f, "icon %d: %s:%s, %s\r\n", g_icons[i].frame, g_icons[i].folder.c_str(), g_icons[i].id.c_str(),
+                     i < g_icon_notes.size() ? g_icon_notes[i].c_str() : "");
     std::fclose(f);
 }
 
@@ -515,6 +647,11 @@ bool is_objects_res(const char* name) {
 HANDLE WINAPI CreateFileA_mods(LPCSTR name, DWORD access, DWORD share, LPSECURITY_ATTRIBUTES security, DWORD disposition,
                                DWORD flags, HANDLE template_file) {
     if (disposition == OPEN_EXISTING && is_objects_res(name)) {
+        static bool icons_done = false;
+        if (!icons_done && in_use()) {
+            icons_done = true;
+            write_icons();
+        }
         const bool used = in_use() && write_merged();
         static bool told = false;
         if (!told) {
@@ -550,10 +687,25 @@ bool is_strings_ini(const char* file) {
     return n >= 11 && _stricmp(file + n - 11, "strings.ini") == 0 && (n == 11 || file[n - 12] == '\\' || file[n - 12] == '/');
 }
 
+// The tip over a state bar's icon of a mod's type ([MouseTips] MenuVid455Dir<frame>, the frame its icon has; the
+// bigger interface's copies 1102, 1152 the same): the type's name, as [Units] gives it.
+int tip_type(LPCSTR app, LPCSTR key) {
+    if (_stricmp(app, "MouseTips") != 0 || g_icons.empty()) return -1;
+    for (int atlas : mod_icons::ICON_ATLASES) {
+        const std::string head = "MenuVid" + std::to_string(atlas) + "Dir";
+        long long frame = 0;
+        if (_strnicmp(key, head.c_str(), head.size()) == 0 && mods_merge::parse_int(key + head.size(), frame))
+            for (const mod_icons::IconPlan& p : g_icons)
+                if (p.frame == frame) return p.nvid;
+    }
+    return -1;
+}
+
 DWORD WINAPI GetPrivateProfileStringA_mods(LPCSTR app, LPCSTR key, LPCSTR def, LPSTR out, DWORD size, LPCSTR file) {
-    if (in_use() && app && key && out && size > 0 && _stricmp(app, "Units") == 0 && is_strings_ini(file)) {
-        long long nvid = 0;
-        const auto it = mods_merge::parse_int(key, nvid) ? g_names.find(static_cast<int>(nvid)) : g_names.end();
+    const int tip = in_use() && app && key && is_strings_ini(file) ? tip_type(app, key) : -1;
+    if (in_use() && app && key && out && size > 0 && (tip >= 0 || _stricmp(app, "Units") == 0) && is_strings_ini(file)) {
+        long long nvid = tip;
+        const auto it = tip >= 0 || mods_merge::parse_int(key, nvid) ? g_names.find(static_cast<int>(nvid)) : g_names.end();
         if (it != g_names.end()) {
             const ObjectName& n = it->second;
             const std::string text = !n.chosen.empty()  ? narrow(wide(n.chosen, CP_UTF8), language_codepage())
