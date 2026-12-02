@@ -1123,6 +1123,14 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       and meadow start at a level of the user's choice, 0 to 200 (70 as before by default), the GRID and the
       picture's depth both at it; a map grown by Map size gets the new meadow at the height of its nearest cells
       (it was 70 whatever the cells).
+  97. picking by the picture, and several objects at once in the editor (editor-objects.md "The picture under the
+      cursor", "Several objects at once"; the maintainer's wishes of 2026-12-02): a click takes the object whose
+      picture is under the cursor - read pixel by pixel as the engine draws it, the one on top where two overlap,
+      a click again on the same spot the next one there - so a bush beside or under a mining plant is no longer
+      lost to the plant's box. Ctrl+click adds or takes out an object, a box dragged from empty ground selects what
+      stands in it (not the rails); the selected move together (a drag, Shift+arrows), are deleted together and
+      copied together (also into another editor), each one step of the history. Cars, rails, mines, factories,
+      repair points and semaphores stay where they are when the others move. Help page 40 in the six packs.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

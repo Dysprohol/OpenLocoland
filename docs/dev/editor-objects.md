@@ -7,7 +7,7 @@ with the engine's own pieces (scripts and object updates are off, so nothing els
 
 | Action | Keys and mouse | How |
 |---|---|---|
-| select | a click on an object (by class, `pick_class`: the train cars and units - every Unit class, the guns of the sockets and their hosts - before any other object, those before the rails, a region's inside last; within a class the smallest box under the cursor, so a small decoration beside or under a car no longer takes its click - since 2026-11-05, before the smallest box of all won; a gun in a socket still gives its host; a region inside its rectangle only when not even a rail is - on its frame as any object; since 2026-11-05, before only the frame took it, so a region was hard to pick or delete; the Delete tool's click and sweep and the Region tool's right button, which opens its panel, the same; never picked: the interface's objects - sprite types U_MENU, U_CANNON, U_SPRITE with VID flag 0x800 -, the flat light spots (the glows 311, 365, 555, 361, size z 1, up to 200 px wide, which would take the clicks all round the campaign maps' lanterns and chimneys), the gravel beds and the Water tool's tiles; until 2026-11-25 every VID with the flag 0x800 was left out, taken for the interface's, but it means "drawn in its own colours" and map objects have it too: the lava stream 801 (issue #20.13), the lantern plant 216, the golem 409 and the golden gear 835 could be placed but not selected again - now they are, as the mine 86 was) | the selection circle VID 460 ("Select Unit Circle", its outline frame) is drawn under it and the guns in its sockets; the status line says "selected VID n at x,y,z ..." - z (the object's own height, as the messages of a move and a placing give it) since 2026-12-01 (GitHub issue #26 point 6: it gave x and y only) |
+| select | a click on an object (by class, `pick_class`: the train cars and units - every Unit class and the guns of the sockets - before any other object, those before the rails, a region's inside last; within a class the picture under the cursor - "The picture under the cursor" below; since 2026-12-02, before the smallest box under the cursor, and the hosts of guns with the units, so a bush beside a mining plant was hard to take; a gun in a socket still gives its host; a region inside its rectangle only when not even a rail is - on its frame as any object; since 2026-11-05, before only the frame took it, so a region was hard to pick or delete; the Delete tool's click and sweep and the Region tool's right button, which opens its panel, the same; never picked: the interface's objects - sprite types U_MENU, U_CANNON, U_SPRITE with VID flag 0x800 -, the flat light spots (the glows 311, 365, 555, 361, size z 1, up to 200 px wide, which would take the clicks all round the campaign maps' lanterns and chimneys), the gravel beds and the Water tool's tiles; until 2026-11-25 every VID with the flag 0x800 was left out, taken for the interface's, but it means "drawn in its own colours" and map objects have it too: the lava stream 801 (issue #20.13), the lantern plant 216, the golem 409 and the golden gear 835 could be placed but not selected again - now they are, as the mine 86 was) | the selection circle VID 460 ("Select Unit Circle", its outline frame) is drawn under it and the guns in its sockets; the status line says "selected VID n at x,y,z ..." - z (the object's own height, as the messages of a move and a placing give it) since 2026-12-01 (GitHub issue #26 point 6: it gave x and y only) |
 | its panel | the right button on an object (Select tool) | the object's panel (below): army, turn, delete, a semaphore's colour and line, the gun in each socket, FROZEN: NO / YES and FRAME: - + for an object whose picture moves (engine.md "Frozen animations") |
 | move | drag a selected object; or Shift+arrows, a pixel a press (Ctrl+Shift: 8) - "A nudge" below | `Object_MoveTo` (what `ACT_CHANGE_COOR` 63 calls); the height follows the ground (`World_GetGroundZForVid`), keeping the object's own height above it |
 | height | PgUp / PgDn by 4 (Shift: 16) or Shift+wheel, Home back on the ground; HEIGHT: LOWER / RAISE / ON THE GROUND in its panel | the object and its guns `Object_MoveTo` by the change of its height above the ground (z less `World_GetGroundZForVid` under it), -512 to 400 (the missions' maps have objects down to 448 below the ground - l17's VID 199, the Blue druse VID 280 to 254 on l16, most maps' deepest 50-160; it was -32 until issue #21; an object wholly under the surface is not drawn, as in the game, and is still picked where it stands. Measured again per kind on 2026-12-01, z less the GRID cell under the object's point over the 20 maps: plants to 78 below (the dandelion tree 224 on l05, the reeds 217 70, the icicle 872 180 on l16), rocks to 169 (the Blue druse 280, the volcanic rocks 292 126 - 179 of their 630 deeper than 32 -, the ice rock 283 93, the meadow stone 227 75, the ore heap 177 94), buildings to 81 (the high-rise 898 on l20; the factory, the fort and the repair point to 20), the decals (class 8) among them, the water sheets deepest - the dark water 199 448, the light 204 137; so -512 stays, for the panel's LOWER, PgDn and the Place tool's and the scattering's HEIGHT alike); shown in the status line ("height above the ground: N") and after "selected"; saved as its SPR z ("The relief and the heights of objects" below) |
@@ -176,6 +176,48 @@ no longer meet them; dragged, they find their place on the track. Checked in the
 two presses and then a key held for ten - three steps of the history, one Ctrl+Z took the ten back; a fort placed and
 nudged with its two guns; a rail refused with its line; the build before scrolled the view instead.
 
+**The picture under the cursor** (`editor_edit.cpp` "the picture under the cursor", `sprite_frame`, `frame_hit`,
+`picks_at`; the maintainer's report of 2026-12-02: a bush beside or partly under a mining plant was hard to select,
+the plant's box took the click). The engine has no test of a picture's pixels: `GetSpriteScr` (0x41fe80) takes the
+smallest box. So the editor reads the frame the way `SpriteVid_Draw` draws it - its place (x less half the image's
+width, y - z less half its height, plus the frame's top row), its rows of runs and their pixels of 1, 2 or 3 bytes by
+the VID's flags - and an object is under the cursor where its picture has a pixel within 2 px of it (a thin pole or a
+post can be hit); what has no such picture (a light, a mark of the editor's own) or a frame that does not read keeps
+its box. Of the pictures with a pixel right under the cursor the one on top is taken first, as the engine's depth test
+leaves it on the screen: each pixel is drawn with the object's z * 8 (0x3fff more with the VID flag 0x8000), 0x400
+more for the flat kinds or the pixel's own depth for the kind 1 | 8 | 4 (a building's pixels carry their height), and
+the larger depth stays. That is not the order of y: a bush standing lower on the screen than a mining plant's middle
+can be hidden behind it, and a click on the plant there takes the plant, not the hidden bush. Then those only near
+the cursor or with a box, the smallest first. A click again on the same spot (within 4 px, let go where pressed) in
+the Select tool takes the next object there, round to the first (`click_again`); a press there and a drag moves the
+selected one as before. The Delete tool, its sweep, the right button's panel and the hover circle ask the same.
+Checked in the rig on the template map: a mining plant with a bush hidden behind its body and one whose leaves show
+beside its left tower - a click on the leaves took the bush, a click on the plant's body over the hidden bush took the
+plant, a click again there the hidden bush, once more the plant.
+
+**Several objects at once** (`editor_edit.cpp` "a selection of several", "several selected: Ctrl+click, a box ...",
+`set_several`, `several_objects`, `finish_box`, `toggle_selected`, `delete_several`, `draw_several`; the maintainer's
+wish of 2026-12-02). In the Select
+tool Ctrl+click puts an object into the selection or takes it out, and a drag from a point with nothing under it
+draws a box: let go, what stands in it is selected - an object whose foot (x, y - z) is in it, a gun or a piece by its
+host, a region whose whole rectangle is in it, a hand-laid light by its middle; with Ctrl held the box adds to the
+selection. A box of a few pixels is a click on the ground (nothing selected). The rails are not taken by a box: the
+track is laid and deleted with the Track and the Delete tools. Each object selected has its circle and corner marks
+round what its picture shows (its frame's pixels, not the image, which is often far wider), the one clicked last white and the others yellow; the status line says how many. A drag of any
+of them, or Shift+arrows (Ctrl+Shift 8), moves them all by the same step, keeping their places to each other, as one
+object is moved (the height above the ground kept, the guns and pieces riding with their hosts, a region's fog);
+one step of the history, one Ctrl+Z. What does not move alone does not move with them either, and the line says how
+many stayed: a train's car, a rail, a mine (VID 86, on a rail point), the factory (102), the repair point (104) and the
+semaphore - their places on the track matter; move them one by one. Del deletes them all in one step (a car only
+itself; Shift+Del with a car its whole train, as before). Ctrl+C copies them all - the guns and pieces with their
+hosts, not the cars and rails (named in the line) -, Ctrl+V pastes them with the first one at the cursor and the
+others where they stood from it, Ctrl+D beside the group (its whole width + 8 px), also into another editor (the
+clipboard's format holds a list since its first version, unchanged); the copy is selected as several. A click on
+one object, a level change, an undo or a selection of one ends it. Checked in the rig on the template map: a plant
+and a bush by Ctrl+click, dragged together (+40,+20, one undo), a box over the plant and two bushes, Shift+arrows,
+Ctrl+C and Ctrl+V of the three, Ctrl+D beside them, Del of the pasted ones, Ctrl+click taking one out, each undone.
+Not checked: a paste of several into another game's editor (the clipboard's format did not change).
+
 **The Delete tool's filter** (`editor_edit.cpp` "the Delete tool's filter", `delete_takes`, `delete_groups`; a suggestion of
 paulevs on the Discord: "with a filter you will be able to remove specific VID types (rails, bushes, enemies, etc)").
 The Delete tool has a row above the bar: TAKES: ALL (as before) / THIS KIND / RAILS / PLANTS, DECOR / BUILDINGS / UNITS,
@@ -207,7 +249,7 @@ its footprint flattened as a placed one. It does not keep links: a pasted factor
 push line and a post no line of its own (dragged onto the track they snap and get them), and rails (the
 Track tool lays track) and train cars (they stand on their rails) are not copied - the status line says
 so. Checked: a fort placed across mission 2's line, copied with its two guns, pasted and duplicated
-(each "and 2 more"), both undone.
+(each "and 2 more"), both undone. Several selected are copied together ("Several objects at once" above).
 
 **Between two editors** (GitHub issue #21, idea 3; `clip_bytes`, `clip_from_clipboard`). Ctrl+C puts the copy on the
 Windows clipboard too, so Ctrl+V pastes it in another game's editor running beside this one - two games of two
