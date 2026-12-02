@@ -62,6 +62,10 @@ constexpr int MARGIN = 8;              // px from the window's (or the picture's
 constexpr uint32_t KEY_BLACK = 0, KEY_MAGENTA = 0xff00ff;   // patch_data.PREVIEW_KEY
 constexpr int VID_MENU_BACKGROUND = 465;   // the metal wall: the main menu, the end screens, the intro
 constexpr int WALL_WING = 448;             // patch_data.MENU_WING
+constexpr uintptr_t G_GRAPHICS = 0x4a9a14;
+constexpr uintptr_t G_REAL_TIME = 0x4a9d68;   // timeGetTime() at the start of the step (the effects' clock)
+constexpr int EFFECT_START = 0xb20, EFFECT_DURATION = 0xb60;   // Graphics.effectStart[16], effectDuration[16]
+constexpr int EFF_ALPHAAPPEAR = 5, EFF_FADE = 3, EFF_FADE_IN = 9, EFF_FADE_OUT = 10;
 
 int vid_count(int nvid) {
     auto* world = *reinterpret_cast<uint8_t**>(G_WORLD);
@@ -156,13 +160,15 @@ Picture bmp_picture(const std::string& path) {
 
 const GUID IID_DirectDraw7_ = {0x15e65ec0, 0x3b9c, 0x11d2, {0xb9, 0x2f, 0x00, 0x60, 0x97, 0x97, 0xea, 0x5b}};
 
-// One channel of 0xRRGGBB (shift 16, 8, 0) into the bits of `mask`.
+// One channel of 0xRRGGBB (shift 16, 8, 0) into the bits of `mask`, rounded to the nearest step: cut down,
+// a 16-bit screen loses a step of every channel - the menu's wall beside its picture came out about a fifth
+// darker than the picture's own pixels of the same colours.
 uint32_t channel(uint32_t rgb, int shift, uint32_t mask) {
     if (!mask) return 0;
     int low = 0, bits = 0;
     while (!(mask >> low & 1)) ++low;
     while (low + bits < 32 && (mask >> (low + bits) & 1)) ++bits;
-    const uint32_t v = (rgb >> shift & 0xff) * ((1u << bits) - 1) / 255;
+    const uint32_t v = ((rgb >> shift & 0xff) * ((1u << bits) - 1) + 127) / 255;
     return v << low & mask;
 }
 
@@ -173,11 +179,15 @@ uint32_t convert(uint32_t rgb, const DDPIXELFORMAT& f) {
 // A Picture made into a surface once (`size` times, pixel by pixel) and put on with one keyed Blt.
 struct Overlay {
     Picture picture;
+    const Picture* source = nullptr;   // another Overlay's picture, made `dim` / 256 as bright
+    int dim = 256;
     bool loaded = false;
     IDirectDrawSurface7* surface = nullptr;
     int size = 0;
     DDPIXELFORMAT format = {};
     int failures = 0;
+
+    const Picture& pic() const { return source ? *source : picture; }
 
     void release() {
         if (surface) surface->Release();
@@ -191,10 +201,15 @@ struct Overlay {
         if (FAILED(surface->Lock(nullptr, &desc, DDLOCK_WAIT | DDLOCK_WRITEONLY, nullptr))) return false;
         const DDPIXELFORMAT& f = desc.ddpfPixelFormat;
         const int bytes = static_cast<int>(f.dwRGBBitCount) / 8;
-        for (int y = 0; y < picture.h * size; ++y) {
+        const Picture& p = pic();
+        for (int y = 0; y < p.h * size; ++y) {
             auto* row = static_cast<uint8_t*>(desc.lpSurface) + static_cast<size_t>(y) * desc.lPitch;
-            for (int x = 0; x < picture.w * size; ++x) {
-                const uint32_t v = convert(picture.pixels[static_cast<size_t>(y / size) * picture.w + x / size], f);
+            for (int x = 0; x < p.w * size; ++x) {
+                uint32_t c = p.pixels[static_cast<size_t>(y / size) * p.w + x / size];
+                if (dim < 256)
+                    c = ((c >> 16 & 0xff) * dim + 128) / 256 << 16 | ((c >> 8 & 0xff) * dim + 128) / 256 << 8 |
+                        ((c & 0xff) * dim + 128) / 256;
+                const uint32_t v = convert(c, f);
                 if (bytes == 2) reinterpret_cast<uint16_t*>(row)[x] = static_cast<uint16_t>(v);
                 else if (bytes == 4) reinterpret_cast<uint32_t*>(row)[x] = v;
             }
@@ -204,7 +219,8 @@ struct Overlay {
     }
 
     IDirectDrawSurface7* ready(IDirectDrawSurface7* target, int wanted) {
-        if (failures >= 3 || picture.pixels.empty()) return nullptr;
+        const Picture& p = pic();
+        if (failures >= 3 || p.pixels.empty()) return nullptr;
         DDPIXELFORMAT f = {};
         f.dwSize = sizeof f;
         if (FAILED(target->GetPixelFormat(&f))) return nullptr;
@@ -219,10 +235,10 @@ struct Overlay {
         DDSURFACEDESC2 desc = {};
         desc.dwSize = sizeof desc;
         desc.dwFlags = DDSD_CAPS | DDSD_WIDTH | DDSD_HEIGHT | DDSD_PIXELFORMAT | DDSD_CKSRCBLT;
-        desc.dwWidth = picture.w * wanted;
-        desc.dwHeight = picture.h * wanted;
+        desc.dwWidth = p.w * wanted;
+        desc.dwHeight = p.h * wanted;
         desc.ddpfPixelFormat = f;
-        desc.ddckCKSrcBlt.dwColorSpaceLowValue = desc.ddckCKSrcBlt.dwColorSpaceHighValue = convert(picture.key, f);
+        desc.ddckCKSrcBlt.dwColorSpaceLowValue = desc.ddckCKSrcBlt.dwColorSpaceHighValue = convert(p.key, f);
         desc.ddsCaps.dwCaps = DDSCAPS_OFFSCREENPLAIN | DDSCAPS_VIDEOMEMORY;
         HRESULT hr = dd->CreateSurface(&desc, &surface, nullptr);
         if (FAILED(hr)) {
@@ -287,6 +303,40 @@ Overlay g_preview[3];   // the minimap's frame at sizes 1-3
 Overlay g_bar[3];       // the bottom of the screen with the state bar, for the interface's sizes 1-3
 Overlay g_strip;        // "a strip shows under the map"
 Overlay g_wall;         // the wall beyond the menu picture's sides (vid\465wide.bmp)
+constexpr int WALL_STEPS = 16;
+Overlay g_dim_wall[WALL_STEPS - 1];   // the same, 1/16 ... 15/16 as bright, while a fade runs
+
+void release_dim_walls() {
+    for (Overlay& o : g_dim_wall) o.release();
+}
+
+// How much of its light the game's picture keeps under the screen effects running now, 0 ... 256: the
+// darkening of EFF_FADE (3; to black over 4/9 of its time, black, back over the last 4/9), EFF_FADE_IN (9; to
+// black over 4/5) and EFF_FADE_OUT (10; from black), each Graphics_DarkenRect by the value Graphics_DrawEffects
+// computes, and EFF_ALPHAAPPEAR (5), the snapshot of the screen before (the loading's black) over the picture,
+// going from whole to nothing over its time.
+int fade_light() {
+    auto* g = *reinterpret_cast<uint8_t**>(G_GRAPHICS);
+    if (!g) return 256;
+    const uint32_t now = *reinterpret_cast<uint32_t*>(G_REAL_TIME);
+    const auto* start = reinterpret_cast<const uint32_t*>(g + EFFECT_START);
+    const auto* length = reinterpret_cast<const uint32_t*>(g + EFFECT_DURATION);
+    auto running = [&](int e, uint32_t& t, uint32_t& d) {
+        if (!start[e]) return false;
+        t = now - start[e];
+        d = length[e];
+        return d > 0 && t < d;
+    };
+    double keep = 1.0;
+    uint32_t t = 0, d = 0;
+    auto darken = [&](uint64_t v) { keep *= 1.0 - (v > 255 ? 255 : static_cast<double>(v)) / 255.0; };
+    if (running(EFF_FADE, t, d))
+        darken(t < d * 4 / 9 ? t * 0x900ull / (d * 4ull) : t > d * 5 / 9 ? (d - t) * 0x900ull / (d * 4ull) : 255);
+    if (running(EFF_FADE_IN, t, d)) darken(t < d * 4 / 5 ? t * 0x500ull / (d * 4ull) : 255);
+    if (running(EFF_FADE_OUT, t, d)) darken((d - t) * 0x100ull / d);
+    if (running(EFF_ALPHAAPPEAR, t, d)) keep *= static_cast<double>(t) / d;
+    return static_cast<int>(keep * 256 + 0.5);
+}
 
 void load_once() {
     static bool done = false;
@@ -328,11 +378,32 @@ void load_once() {
 // is the background, the bars left and right of it get the wall going on (patch_data.make_menu_background),
 // stretched as the picture is - at most WALL_WING px of the picture's scale each side (21:9 is covered), black
 // beyond. The in-mission menu (VID 466) is its machine on black and keeps its black bars.
+//
+// The game's screen effects darken its own picture only (Graphics_DrawEffects, on the 4:3 frame before it is
+// stretched), so the wall beside it follows them here - the menu comes up out of black (Effect(eff_alphaappear)
+// in menu.lgc, after the black of the loading) and goes to black (eff_fade before the editor or a mission) with
+// the wall beside it, not before or after it: fade_light, and the wall drawn from one of WALL_STEPS darker
+// copies (made as the fade reaches them, given up when it ends).
 void draw_menu_wall(IDirectDrawSurface7* target, const RECT& window, const RECT& picture) {
-    if (!target || vid_count(VID_MENU_BACKGROUND) <= 0) return;
+    if (!target || vid_count(VID_MENU_BACKGROUND) <= 0) return release_dim_walls();
     load_once();
     const int th = picture.bottom - picture.top;
     if (g_wall.picture.pixels.empty() || th <= 0) return;
+    const int light = fade_light();
+    const int step = (light * WALL_STEPS + 128) / 256;   // 0 black ... WALL_STEPS the wall itself
+    static const bool testing = GetEnvironmentVariableA("LOCOFIX_TEST", nullptr, 0) > 0;
+    static int logged = -1;
+    if (testing && step != logged) {   // for the test rig: the wall follows the game's fade
+        patch::log("menu wall: %d/%d light at %u ms", step, WALL_STEPS, *reinterpret_cast<uint32_t*>(G_REAL_TIME));
+        logged = step;
+    }
+    if (step >= WALL_STEPS) release_dim_walls();
+    if (step <= 0) return;
+    Overlay& wall = step >= WALL_STEPS ? g_wall : g_dim_wall[step - 1];
+    if (&wall != &g_wall && !wall.source) {
+        wall.source = &g_wall.picture;
+        wall.dim = step * 256 / WALL_STEPS;
+    }
     const int left = picture.left - window.left, right = window.right - picture.right;
     for (int side = 0; side < 2; ++side) {
         int bar = side ? right : left;
@@ -346,7 +417,7 @@ void draw_menu_wall(IDirectDrawSurface7* target, const RECT& window, const RECT&
                              : RECT{picture.left - bar, picture.top, picture.left, picture.bottom};
         const RECT part = side ? RECT{WALL_WING, 0, WALL_WING + from, MENU_HEIGHT}
                                : RECT{WALL_WING - from, 0, WALL_WING, MENU_HEIGHT};
-        g_wall.stretch(target, to, part);
+        wall.stretch(target, to, part);
     }
 }
 

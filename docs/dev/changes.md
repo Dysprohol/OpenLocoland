@@ -1179,11 +1179,12 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       a page of its own with CUSTOM MAPS (no longer the strategic map's second page; its editor row gives way to a
       seventh map row) and CUSTOM CAMPAIGNS (none yet, the page says so); MAP EDITOR starts the editor;
       MULTIPLAYER is a work in progress, always off; MODS opens a page listing the mods found, in use, off or not
-      loaded (LocoFix externs 221-223). The thanks pages follow the game's own Credits, open with the author's own
+      loaded (LocoFix externs 224-226). The thanks pages follow the game's own Credits, open with the author's own
       words and are written from one list, `lang/thanks.txt`, which the README's "Thanks" comes from too
       (`tools/thanks.py`; `check_lang.py` checks that every page fits). Credits, Help and the campaigns page turn
       with Page Up / Page Down and the wheel too. In a window wider than the menu's picture the black bars beside it
-      are the machine's wall, its pipes going on. Without VID 949 (button pictures the build did not know) the menu
+      are the machine's wall going on from each edge with no line or step of light, fading in and out with the
+      picture (working.md "Resolutions and widescreen"). Without VID 949 (button pictures the build did not know) the menu
       is as before.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
