@@ -4,15 +4,35 @@
 #include "soft_overlay.h"
 #include "patch.h"
 #include "perf.h"
+#include "profile.h"
 #include <ddraw.h>
 #include <algorithm>
 #include <cstring>
+#include <emmintrin.h>
 
 namespace soft_overlay {
 
+struct Stage {   // the profiler's time of an overlay stage (prof::add_put_stage)
+    int64_t t = prof::on() ? prof::now() : 0;
+    void to(prof::PutStage stage) {
+        if (!t) return;
+        const int64_t n = prof::now();
+        prof::add_put_stage(stage, n - t);
+        t = n;
+    }
+};
+
 namespace {
 
+
 constexpr uint16_t FILL[2] = {0x0000, 0xFFFF};
+
+// 8 pixels: `inside` where the 8 flags at f are set, `outside` elsewhere (fix 108)
+inline __m128i pick8(const uint8_t* f, __m128i inside, __m128i outside) {
+    const __m128i flags = _mm_loadl_epi64(reinterpret_cast<const __m128i*>(f));
+    const __m128i off = _mm_cmpeq_epi16(_mm_unpacklo_epi8(flags, flags), _mm_setzero_si128());
+    return _mm_or_si128(_mm_andnot_si128(off, inside), _mm_and_si128(off, outside));
+}
 
 template <typename T> T& at(void* base, size_t offset) { return *reinterpret_cast<T*>(static_cast<uint8_t*>(base) + offset); }
 
@@ -65,7 +85,14 @@ bool Overlay::make(int w, int h) {
     return true;
 }
 
+// Fix 104: the drawn pixels found 8 at a time (SSE2: a group where neither pass changed a value is passed over
+// at once), and set_ written only where a pixel was drawn - it is all 0 outside the last box, which clear() empties.
+// Every pixel a pass changed is a drawn one (the other pass, filled with another value, tells it apart), so all
+// the passes' changes lie in the box: clear() refills only the box, not the whole rows the passes wrote to. The
+// same pixels, values and box as before; perf::off(104) (test command 40061): the rows whole, a pixel at a time.
 bool Overlay::collect() {
+    Stage stage;
+    struct End { Stage& s; ~End() { s.to(prof::PS_COLLECT); } } end{stage};
     const int w = w_, h = h_;
     left_ = w;
     top_ = h;
@@ -82,14 +109,40 @@ bool Overlay::collect() {
     }
     uint16_t* a = pass_[0].bits;
     uint16_t* b = pass_[1].bits;
+    const bool groups = !perf::off(104);
+    whole_rows_ = !groups;
+    fast_ = groups && !perf::off(108);
+    if (fast_) std::memset(used_, 0, sizeof used_);
+    const __m128i fill0 = _mm_set1_epi16(static_cast<short>(FILL[0])), fill1 = _mm_set1_epi16(static_cast<short>(FILL[1]));
     for (int y = 0; y < h; ++y) {
         if (!rows_[y]) continue;
         const size_t r = static_cast<size_t>(y) * w;
-        for (int x = 0; x < w; ++x) {
+        int x = 0;
+        if (groups) {
+            for (; x + 8 <= w; x += 8) {
+                const __m128i va = _mm_loadu_si128(reinterpret_cast<const __m128i*>(a + r + x));
+                const __m128i vb = _mm_loadu_si128(reinterpret_cast<const __m128i*>(b + r + x));
+                const __m128i same = _mm_and_si128(_mm_cmpeq_epi16(va, fill0), _mm_cmpeq_epi16(vb, fill1));
+                if (_mm_movemask_epi8(same) == 0xFFFF) continue;   // none of the 8 drawn (set_ is 0 there already)
+                for (int i = x; i < x + 8; ++i) {
+                    const bool drawn = a[r + i] != FILL[0] || b[r + i] != FILL[1];
+                    if (!drawn) continue;
+                    set_[r + i] = 1;
+                    if (a[r + i] == FILL[0]) a[r + i] = b[r + i];   // the first pass wrote FILL[0] itself
+                    used_[a[r + i] >> 3] |= static_cast<uint8_t>(1 << (a[r + i] & 7));
+                    left_ = (std::min)(left_, i);
+                    right_ = (std::max)(right_, i);
+                    top_ = (std::min)(top_, y);
+                    bottom_ = (std::max)(bottom_, y);
+                }
+            }
+        }
+        for (; x < w; ++x) {
             const bool drawn = a[r + x] != FILL[0] || b[r + x] != FILL[1];
             set_[r + x] = drawn;
             if (!drawn) continue;
             if (a[r + x] == FILL[0]) a[r + x] = b[r + x];   // the first pass wrote FILL[0] itself
+            used_[a[r + x] >> 3] |= static_cast<uint8_t>(1 << (a[r + x] & 7));
             left_ = (std::min)(left_, x);
             right_ = (std::max)(right_, x);
             top_ = (std::min)(top_, y);
@@ -141,12 +194,12 @@ bool Overlay::ensure_surfaces(IDirectDrawSurface7* back) {
 // has dgVoodoo upload the whole surface - a screen-sized one, as fix 59 had, cost 1.2 ms a Blt at 1920 x 1080 in the
 // test rig, one of the box's size 0.02 ms. Up to 8 kept, the one used longest ago made anew. perf::off(60) (test
 // commands 40053, 40056, 40057): one of the screen's size, as before.
-IDirectDrawSurface7* Overlay::box_surface(IDirectDrawSurface7* back, int w, int h) {
+IDirectDrawSurface7* Overlay::box_surface(IDirectDrawSurface7* back, int w, int h, std::vector<Box>& boxes) {
     const bool whole = perf::off(60);
     w = whole ? w_ : (std::min)((w + 63) / 64 * 64, w_);
     h = whole ? h_ : (std::min)((h + 31) / 32 * 32, h_);
     ++uses_;
-    for (Box& b : boxes_)
+    for (Box& b : boxes)
         if (b.w == w && b.h == h) {
             if (b.s->IsLost() == DDERR_SURFACELOST && FAILED(b.s->Restore())) return nullptr;
             b.used = uses_;
@@ -158,44 +211,69 @@ IDirectDrawSurface7* Overlay::box_surface(IDirectDrawSurface7* back, int w, int 
     make_surface(dd, back, s, w, h, DDSCAPS_OFFSCREENPLAIN | DDSCAPS_SYSTEMMEMORY);
     dd->Release();
     if (!s) return nullptr;
-    if (boxes_.size() >= 8) {
-        auto oldest = std::min_element(boxes_.begin(), boxes_.end(), [](const Box& a, const Box& b) { return a.used < b.used; });
+    if (boxes.size() >= 8) {
+        auto oldest = std::min_element(boxes.begin(), boxes.end(), [](const Box& a, const Box& b) { return a.used < b.used; });
         oldest->s->Release();
-        boxes_.erase(oldest);
+        boxes.erase(oldest);
     }
-    boxes_.push_back({w, h, s, uses_});
+    boxes.push_back({w, h, s, uses_});
     return s;
 }
 
-bool Overlay::put(uint8_t* g, IDirectDrawSurface7* back) {    if (!ensure_surfaces(back)) return false;
+bool Overlay::put(uint8_t* g, IDirectDrawSurface7* back) {
+    if (!ensure_surfaces(back)) return false;
+    Stage stage;
+    prof::count(prof::PUTS, 1);
     const int w = w_;
     const int bl = (std::max)(left_ - 1, 0), bt = (std::max)(top_ - 1, 0);
     const int br = right_ + 1, bb = bottom_ + 1;   // exclusive
     // the overlay: the pixels drawn, a key no one of them has elsewhere
-    static uint8_t used[0x10000 / 8];
-    std::memset(used, 0, sizeof used);
+    // (fix 108: collect noted the colours as it found the pixels)
+    static uint8_t scanned[0x10000 / 8];
+    const uint8_t* used = used_;
     const uint16_t* value = pass_[0].bits;
-    for (int y = top_; y <= bottom_; ++y)
-        for (int x = left_; x <= right_; ++x)
-            if (set_[static_cast<size_t>(y) * w + x]) {
-                const uint16_t v = value[static_cast<size_t>(y) * w + x];
-                used[v >> 3] |= static_cast<uint8_t>(1 << (v & 7));
-            }
+    if (!fast_) {
+        std::memset(scanned, 0, sizeof scanned);
+        for (int y = top_; y <= bottom_; ++y)
+            for (int x = left_; x <= right_; ++x)
+                if (set_[static_cast<size_t>(y) * w + x]) {
+                    const uint16_t v = value[static_cast<size_t>(y) * w + x];
+                    scanned[v >> 3] |= static_cast<uint8_t>(1 << (v & 7));
+                }
+        used = scanned;
+    }
     uint16_t key = 0xF81F;
     while (used[key >> 3] & (1 << (key & 7))) ++key;
     // the pixels drawn into a surface of their box's size, from its top left
-    IDirectDrawSurface7* box = box_surface(back, right_ + 1 - left_, bottom_ + 1 - top_);
+    stage.to(prof::PS_SCAN);
+    IDirectDrawSurface7* box = box_surface(back, right_ + 1 - left_, bottom_ + 1 - top_, boxes_);
     DDSURFACEDESC2 d = {};
     d.dwSize = sizeof d;
     if (!box || FAILED(box->Lock(nullptr, &d, DDLOCK_WAIT | DDLOCK_WRITEONLY, nullptr))) return false;
+    const __m128i keys = _mm_set1_epi16(static_cast<short>(key));
     for (int y = top_; y <= bottom_; ++y) {
         auto* row = reinterpret_cast<uint16_t*>(static_cast<uint8_t*>(d.lpSurface) + (y - top_) * d.lPitch);
-        for (int x = left_; x <= right_; ++x) {
-            const size_t k = static_cast<size_t>(y) * w + x;
-            row[x - left_] = set_[k] ? value[k] : key;
-        }
+        const size_t r = static_cast<size_t>(y) * w;
+        int x = left_;
+        if (fast_)   // fix 108: 8 at a time
+            for (; x + 8 <= right_ + 1; x += 8)
+                _mm_storeu_si128(reinterpret_cast<__m128i*>(row + x - left_),
+                                 pick8(&set_[r + x], _mm_loadu_si128(reinterpret_cast<const __m128i*>(value + r + x)), keys));
+        for (; x <= right_; ++x) row[x - left_] = set_[r + x] ? value[r + x] : key;
     }
     box->Unlock(nullptr);
+    stage.to(prof::PS_BOX);
+    RECT drawn = {left_, top_, right_ + 1, bottom_ + 1};
+    RECT from = {0, 0, right_ + 1 - left_, bottom_ + 1 - top_};
+    DDCOLORKEY ck = {key, key};
+    if (FAILED(box->SetColorKey(DDCKEY_SRCBLT, &ck))) return false;
+    if (!perf::off(106)) {
+        if (!blocks_by_keys(g, back, bl, bt, br, bb, stage)) return false;
+        const bool ok = SUCCEEDED(back->Blt(&drawn, box, &from, DDBLT_KEYSRC | DDBLT_WAIT, nullptr));
+        device_scene(g, 5);
+        stage.to(prof::PS_KEY);
+        return ok;
+    }
     // the blocks: a drawn pixel (x, y) marks (x - 1 .. x, y - 1 .. y); rows of runs, a run that goes on from
     // the row above with the same columns makes that rectangle taller
     static std::vector<RECT> rects;
@@ -243,22 +321,106 @@ bool Overlay::put(uint8_t* g, IDirectDrawSurface7* back) {    if (!ensure_surfac
     rgn->rdh.nRgnSize = static_cast<DWORD>(rects.size() * sizeof(RECT));
     rgn->rdh.rcBound = {bl, bt, br, bb};
     std::memcpy(rgn->Buffer, rects.data(), rects.size() * sizeof(RECT));
-    DDCOLORKEY ck = {key, key};
     RECT area = {bl, bt, br, bb};
-    RECT drawn = {left_, top_, right_ + 1, bottom_ + 1};
-    RECT from = {0, 0, right_ + 1 - left_, bottom_ + 1 - top_};
-    if (FAILED(box->SetColorKey(DDCKEY_SRCBLT, &ck)) || FAILED(blocks_->SetClipList(rgn, 0))) return false;
+    if (FAILED(blocks_->SetClipList(rgn, 0))) return false;
+    stage.to(prof::PS_RECTS);
     device_scene(g, 6);
     bool ok = SUCCEEDED(cut_->Blt(&area, back, &area, DDBLT_WAIT, nullptr));
+    stage.to(prof::PS_CUT);
     if (ok && SUCCEEDED(back->SetClipper(blocks_))) {
         ok = SUCCEEDED(back->Blt(&area, cut_, &area, DDBLT_WAIT, nullptr));
         back->SetClipper(nullptr);
     } else {
         ok = false;
     }
+    stage.to(prof::PS_BACK);
     if (ok) ok = SUCCEEDED(back->Blt(&drawn, box, &from, DDBLT_KEYSRC | DDBLT_WAIT, nullptr));
     device_scene(g, 5);
+    stage.to(prof::PS_KEY);
     return ok;
+}
+
+// Fix 106: the 2 x 2 blocks cut to 16 bits without a clip list. A clipped Blt costs dgVoodoo a draw for each
+// rectangle of the list, and the blocks of text are thousands of rectangles: in the test rig 1.5 ms a frame of the
+// editor's Select tool and 5-6 ms with the palette window open went to that one Blt. Instead the area is copied
+// through the 16-bit texture whole, a mask (system memory, the area's size) marks every pixel outside the blocks
+// in it with a key colour by a colour-keyed Blt (the blocks' pixels in the mask are transparent), and the texture
+// goes back onto the picture with that key: only the blocks change, to their 16-bit colour. A block whose 16-bit
+// colour is the key itself would be left as it was, so it is done twice with two different keys: whatever the
+// first left out has the first key's colour, which is not the second's - after both every block is cut, the rest
+// untouched, the same pixels as the clip list's. Called inside the device's scene ended (left so).
+bool Overlay::blocks_by_keys(uint8_t* g, IDirectDrawSurface7* back, int bl, int bt, int br, int bb, Stage& stage) {
+    constexpr uint16_t THROUGH = 0x0001;                 // the mask's pixels of the blocks: its own key
+    constexpr uint16_t KEYS[2] = {0xF81F, 0x07E0};       // the two rounds' keys outside them
+    const int aw = br - bl, ah = bb - bt;
+    IDirectDrawSurface7* mask = box_surface(back, aw, 2 * ah, masks_);
+    DDSURFACEDESC2 d = {};
+    d.dwSize = sizeof d;
+    if (!mask || FAILED(mask->Lock(nullptr, &d, DDLOCK_WAIT | DDLOCK_WRITEONLY, nullptr))) return false;
+    // a pixel (x, y) of the area is in a block when one of (x .. x + 1, y .. y + 1) was drawn
+    static std::vector<uint8_t> below;   // per column: drawn at y or y + 1 (16 more: fix 108 reads 8 past j + 1)
+    below.assign(static_cast<size_t>(aw) + 17, 0);
+    const int w = w_;
+    for (int i = 0; i < ah; ++i) {
+        const int y = bt + i;
+        std::fill(below.begin(), below.end(), static_cast<uint8_t>(0));
+        for (int dy = 0; dy < 2; ++dy) {
+            const int sy = y + dy;
+            if (sy < top_ || sy > bottom_) continue;
+            const uint8_t* row = &set_[static_cast<size_t>(sy) * w];
+            int x = left_;
+            if (fast_)   // fix 108: 16 at a time
+                for (; x + 16 <= right_ + 1; x += 16) {
+                    auto* to = reinterpret_cast<__m128i*>(&below[x - bl]);
+                    _mm_storeu_si128(to, _mm_or_si128(_mm_loadu_si128(to), _mm_loadu_si128(reinterpret_cast<const __m128i*>(row + x))));
+                }
+            for (; x <= right_; ++x) below[x - bl] |= row[x];
+        }
+        auto* r0 = reinterpret_cast<uint16_t*>(static_cast<uint8_t*>(d.lpSurface) + i * d.lPitch);
+        auto* r1 = reinterpret_cast<uint16_t*>(static_cast<uint8_t*>(d.lpSurface) + (ah + i) * d.lPitch);
+        int j = 0;
+        if (fast_) {   // fix 108: 8 at a time - a block where the flag of j or of j + 1 is set
+            const __m128i through = _mm_set1_epi16(static_cast<short>(THROUGH));
+            const __m128i k0 = _mm_set1_epi16(static_cast<short>(KEYS[0])), k1 = _mm_set1_epi16(static_cast<short>(KEYS[1]));
+            for (; j + 8 <= aw; j += 8) {
+                uint8_t either[8];
+                _mm_storel_epi64(reinterpret_cast<__m128i*>(either),
+                                 _mm_or_si128(_mm_loadl_epi64(reinterpret_cast<const __m128i*>(&below[j])),
+                                              _mm_loadl_epi64(reinterpret_cast<const __m128i*>(&below[j + 1]))));
+                _mm_storeu_si128(reinterpret_cast<__m128i*>(r0 + j), pick8(either, through, k0));
+                _mm_storeu_si128(reinterpret_cast<__m128i*>(r1 + j), pick8(either, through, k1));
+            }
+        }
+        for (; j < aw; ++j) {
+            const bool block = below[j] | below[j + 1];
+            r0[j] = block ? THROUGH : KEYS[0];
+            r1[j] = block ? THROUGH : KEYS[1];
+        }
+    }
+    mask->Unlock(nullptr);
+    DDCOLORKEY through = {THROUGH, THROUGH};
+    if (FAILED(mask->SetColorKey(DDCKEY_SRCBLT, &through))) return false;
+    stage.to(prof::PS_RECTS);
+    device_scene(g, 6);
+    RECT area = {bl, bt, br, bb};
+    for (int round = 0; round < 2; ++round) {
+        RECT part = {0, round * ah, aw, round * ah + ah};
+        DDCOLORKEY key = {KEYS[round], KEYS[round]};
+        if (FAILED(cut_->Blt(&area, back, &area, DDBLT_WAIT, nullptr)) ||
+            FAILED(cut_->Blt(&area, mask, &part, DDBLT_KEYSRC | DDBLT_WAIT, nullptr)) ||
+            FAILED(cut_->SetColorKey(DDCKEY_SRCBLT, &key))) {
+            device_scene(g, 5);
+            return false;
+        }
+        stage.to(prof::PS_CUT);
+        const bool ok = SUCCEEDED(back->Blt(&area, cut_, &area, DDBLT_KEYSRC | DDBLT_WAIT, nullptr));
+        stage.to(prof::PS_BACK);
+        if (!ok) {
+            device_scene(g, 5);
+            return false;
+        }
+    }
+    return true;
 }
 
 void Overlay::write_into(uint16_t* bits, int pitch) const {
@@ -269,16 +431,27 @@ void Overlay::write_into(uint16_t* bits, int pitch) const {
 }
 
 void Overlay::clear() {
+    Stage stage;
     uint16_t* a = pass_[0].bits;
     uint16_t* b = pass_[1].bits;
-    for (int y = 0; y < h_ && y < static_cast<int>(rows_.size()); ++y)
-        if (rows_[y]) {
-            std::fill(a + static_cast<size_t>(y) * w_, a + static_cast<size_t>(y + 1) * w_, FILL[0]);
-            std::fill(b + static_cast<size_t>(y) * w_, b + static_cast<size_t>(y + 1) * w_, FILL[1]);
-            std::fill(set_.begin() + static_cast<size_t>(y) * w_, set_.begin() + static_cast<size_t>(y + 1) * w_, static_cast<uint8_t>(0));
+    if (!whole_rows_) {   // fix 104: the box alone (see collect)
+        for (int y = top_; y <= bottom_ && right_ >= left_; ++y) {
+            const size_t r = static_cast<size_t>(y) * w_;
+            std::fill(a + r + left_, a + r + right_ + 1, FILL[0]);
+            std::fill(b + r + left_, b + r + right_ + 1, FILL[1]);
+            std::fill(set_.begin() + r + left_, set_.begin() + r + right_ + 1, static_cast<uint8_t>(0));
         }
+    } else {
+        for (int y = 0; y < h_ && y < static_cast<int>(rows_.size()); ++y)
+            if (rows_[y]) {
+                std::fill(a + static_cast<size_t>(y) * w_, a + static_cast<size_t>(y + 1) * w_, FILL[0]);
+                std::fill(b + static_cast<size_t>(y) * w_, b + static_cast<size_t>(y + 1) * w_, FILL[1]);
+                std::fill(set_.begin() + static_cast<size_t>(y) * w_, set_.begin() + static_cast<size_t>(y + 1) * w_, static_cast<uint8_t>(0));
+            }
+    }
     for (Watched& p : pass_)   // the refill's own writes are no drawing
         ResetWriteWatch(p.bits, p.size);
+    stage.to(prof::PS_CLEAR);
 }
 
 }  // namespace soft_overlay

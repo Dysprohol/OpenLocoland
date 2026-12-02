@@ -1184,7 +1184,53 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       (`tools/thanks.py`; `check_lang.py` checks that every page fits). Credits, Help and the campaigns page turn
       with Page Up / Page Down and the wheel too. In a window wider than the menu's picture the black bars beside it
       are the machine's wall, its pipes going on. Without VID 949 (button pictures the build did not know) the menu
-      is as before.
+      is as before,
+  103. the world's layer lists compacted while the game's clock stands still (`layer_lists.cpp`, `BUGS.md` F39,
+      engine.md "Rendering"): an object that leaves the world leaves a null slot in its layer list, and `Game_Step`
+      closes the gaps only on a step whose game time is a multiple of 4 ms. A paused game (script `Pause(1)`, the
+      editor's held level) keeps its clock still, so on 3 clocks of 4 the lists were never compacted while it
+      lasted - and `Graphics_DrawVid` adds and removes an object of its own for every picture it draws (each
+      character of the editor's texts, a preview, a health bar). The editor got slower the longer it stayed open:
+      in the test rig on mission 11 with an object's panel open, from 20 000 slots walked a frame to 10 million a
+      minute later and the frame from 33 to 41 ms in 30 s. After every frame whose clock did not move the lists are
+      compacted the way `Game_Step` does it (the objects keep their order, so every picture is the same); the
+      frame stays at 33 ms. Test command `c40060` switches it,
+  104. the software puts found and refilled in their box (`soft_overlay.cpp`, fixes 59 and 61): every put of the messages' or
+      the editor overlay's pixels scanned the whole rows its two passes wrote to, a pixel at a time, and filled those rows
+      whole again - at 1920 x 1080 a row is 1920 pixels, and the palette window's puts wrote hundreds of rows. Now 8 pixels
+      are compared at a time (SSE2), a group nothing drew is passed over, and only the box of the pixels drawn is filled again
+      (every pixel a pass changed is one of them). In the test rig, the editor on mission 13 at 1920 x 1080: the palette's
+      part 11.6 -> 10.6 ms a frame, the Select tool's frame 16.4 -> 15.6 ms; held frames the same to the pixel both ways.
+      Test command `c40061` switches it,
+  105. no pass over the script stack for a picture's stand-in (`script_refs.cpp`, fix 63): after every object's destructor
+      fix 63 looks through the whole script stack for values that held it. `Graphics_DrawVid` draws every picture through an
+      object of its own made on the thread's stack (a health bar, a preview, each character of the editor's texts), which
+      was never in the world, so no script value can hold it: the pass is left out for an object on the stack. In the test
+      rig 2-2.5 % of an editor frame before; with the palette open the frame 0.7-2.4 ms less (the rig's spread). Nothing
+      a script sees changes. Test command `c40062` switches it,
+  106. the 2 x 2 blocks of a software put cut to 16 bits without a clip list (`soft_overlay.cpp`, fixes 59 and 61;
+      engine.md "Locks under dgVoodoo"): a put copied its area through a 16-bit texture and back through a clip list of
+      the blocks around the pixels drawn, and dgVoodoo draws such a Blt once for every rectangle of the list - the
+      blocks of text are thousands. Now the texture gets a mask first: every pixel outside the blocks takes a key
+      colour (a colour-keyed Blt from a surface of the area's size), and the texture goes back onto the picture with
+      that key, so only the blocks change, to their 16-bit colour. A block whose 16-bit colour is the key itself
+      would stay as it was, so it is done twice with two keys: what the first leaves out has the first key's colour,
+      not the second's. In the test rig, the held editor on mission 13 at 1920 x 1080, switched in one run: the
+      copy back 1.5 -> 0.04 ms a frame with the Select tool (the rows above the bar 1.55 -> 0.28 ms), the palette
+      window's part 10.8 -> 6.0 ms (26 -> 42 frames a second), an object's panel 5.5 -> 2.05 ms; held frames the
+      same to the pixel both ways. Test command `c40063` switches it,
+  107. the minimap's points the same way (`minimap.cpp`, fix 58): its two batches a frame, the rail points and the
+      dots, went back through a clip list of their blocks too; now through the keyed mask of 106. In the test rig,
+      the held editor on mission 13 at 1920 x 1080: the minimap 1.6 -> 0.55 ms a frame (its two puts 1.25 -> 0.15
+      ms); in play on mission 13 (a held frame, 106 and 107 together) the minimap's puts 0.95 -> 0.15 ms and the
+      frame's CPU time about 2.5 ms less (the next frame's sprites' lock waits less); held frames the same to the
+      pixel both ways, in the editor and in play. Test command `c40064` switches it,
+  108. a put's own loops faster (`soft_overlay.cpp`): the colours of the pixels drawn (for the key no pixel has) are
+      noted while `collect` finds them, not in a pass of their own over the box, and the box's pixels and the mask of
+      106 are written 8 at a time (SSE2). In the test rig, the held editor on mission 13 at 1920 x 1080, switched in
+      one run: the bar 2.2 -> 1.6 ms a frame with the Select tool, the palette window's part 7.5 -> 5.9 ms, an
+      object's panel and the bar 0.9 ms less; held frames the same to the pixel both ways. Test command `c40065`
+      switches it.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

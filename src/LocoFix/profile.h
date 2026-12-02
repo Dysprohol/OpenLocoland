@@ -22,6 +22,7 @@ enum Part {
     ED_ARRIVALS,  // the arrivals' markers
     ED_TOOL,      // the tool under the cursor: pick / hover, the place preview, the brushes, the cursor
     ED_BAR,       // the bar
+    ED_MINIMAP,   // the minimap in the held editor's bar
     ED_ROWS,      // the rows above the bar
     ED_STATUS,    // the status lines
     ED_PANELS,    // the music player, sockets, context panel, row tip, hint, the Help / Menu panels
@@ -39,6 +40,7 @@ enum Counter {
     ED_ITERATED,    // objects the editor's for_each_object walked this frame
     LOCKS,          // Surface_Lock calls (the back and the depth buffer for software drawing)
     LIGHTS,         // Graphics_DrawLight calls (the lights of colour-box VIDs, layer 8)
+    PUTS,           // software pixels put on the picture without a lock (soft_overlay.cpp: messages, the editor's overlay)
     COUNTERS
 };
 
@@ -48,22 +50,32 @@ int64_t now();
 void add(Part part, int64_t ticks);
 int64_t locks();                      // the locks of this frame so far
 void add_locks(Part part, int64_t n);  // ... of them taken in a part
+int64_t put_count();                   // the puts of this frame so far (soft_overlay.cpp)
+void add_put_count(Part part, int64_t n);  // ... of them made in a part
 void count(Counter counter, int n);
+// The overlay's time by its stage (soft_overlay.cpp, editor_edit.cpp's soft::): what a put costs where.
+enum PutStage { PS_DRAW, PS_COLLECT, PS_SCAN, PS_BOX, PS_RECTS, PS_CUT, PS_BACK, PS_KEY, PS_CLEAR, PS_MINIMAP_PUT, PS_MINIMAP_DRAW, PUT_STAGES };
+void add_put_stage(PutStage stage, int64_t ticks);
 int current_layer();   // the layer World_DrawLayer draws now, -1 outside it
 
 // Ticks from the last mark to now go to a part.
 struct Lap {
-    int64_t t, l = 0;
+    int64_t t, l = 0, u = 0;
     Lap() : t(g_on ? now() : 0) {
-        if (t) l = locks();
+        if (t) {
+            l = locks();
+            u = put_count();
+        }
     }
     void to(Part part) {
         if (!t) return;
-        const int64_t n = now(), k = locks();
+        const int64_t n = now(), k = locks(), q = put_count();
         add(part, n - t);
         add_locks(part, k - l);
+        add_put_count(part, q - u);
         t = n;
         l = k;
+        u = q;
     }
 };
 
