@@ -1,7 +1,9 @@
 // The host side of tools/test_mods.py: src/LocoFix/mods_merge.h alone, on files.
 //
-//     test_mods.exe <objects.res> <mods folder> <output objects.res> [<numbers.tsv in> <numbers.tsv out>]
+//     test_mods.exe <objects.res> <mods folder> <output objects.res> [<numbers.tsv in> <numbers.tsv out>] [--maps <maps folder>]
 //
+// With --maps, the mods the maps of that folder bring along too (mods_merge.h mod_sources), and a "note: ..." line for
+// each copy of a mod left out.
 // Prints the report, one "<folder>: <line>" per mod folder, then "added <folder>: <name>=<number> ..." for each mod
 // applied in the order applied; writes the output only when a mod was applied, and the number table when asked.
 // Exit code 2 when objects.res cannot be read.
@@ -10,6 +12,11 @@
 #include <cstdio>
 
 int main(int argc, char** argv) {
+    std::string maps;
+    if (argc >= 6 && std::string(argv[argc - 2]) == "--maps") {
+        maps = argv[argc - 1];
+        argc -= 2;
+    }
     if (argc != 4 && argc != 6) {
         std::fprintf(stderr, "usage: test_mods <objects.res> <mods folder> <output> [<numbers in> <numbers out>]\n");
         return 2;
@@ -23,8 +30,11 @@ int main(int argc, char** argv) {
     std::vector<std::pair<std::string, int>> numbers;
     if (argc == 6) numbers = mods_merge::read_numbers(argv[4]);
     std::vector<std::string> order;
-    const std::vector<mods_merge::ModResult> results = mods_merge::apply_mods(res, argv[2], numbers, &order);
+    std::vector<std::string> notes;
+    const std::vector<mods_merge::ModSource> sources = mods_merge::mod_sources(argv[2], maps, notes);
+    const std::vector<mods_merge::ModResult> results = mods_merge::apply_mods(res, sources, numbers, &order);
     for (const auto& r : results) std::printf("%s: %s\n", r.folder.c_str(), r.line.c_str());
+    for (const std::string& n : notes) std::printf("note: %s\n", n.c_str());
     for (const std::string& folder : order)
         for (const auto& r : results)
             if (r.folder == folder) {

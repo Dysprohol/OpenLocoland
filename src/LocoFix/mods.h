@@ -37,3 +37,15 @@ std::string mods_id(int nvid);
 
 // The number a mod's type ("folder:name") has now, -1 when its mod is not in use.
 int mods_number(const std::string& id);
+
+// The folder of the mod `id` (mod.ini's folder name) as this game found it, relative to the game folder - mods\<id>, or
+// maps\<map>\mods\<id> for one a map brought along - or "" when there is none.
+std::string mods_folder_of(const std::string& id);
+
+// The mods the map `map` (maps\<name>\<name>.map) needs, as their folders (mods_folder_of): those of its <map>.mods table
+// and of its scripts' tags (1300/*gear-car:platform*/), and those their mod.ini's requires= names; for File > Export map.
+std::vector<std::string> mods_of_map(const std::string& map);
+
+// Whether the next start would take other mods, or other copies of them, than this one did - after a map was imported
+// with mods of its own (they are found as the game starts).
+bool mods_found_again_differ();

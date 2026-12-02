@@ -3,7 +3,7 @@ r"""objects.res as editable tables: unpack to TSV files, pack back, apply partia
     python tools\res_tool.py unpack <objects.res> <folder>
     python tools\res_tool.py pack <folder> <objects.res>
     python tools\res_tool.py apply <objects.res> <override folder> <output objects.res>
-    python tools\res_tool.py mods <objects.res> <mods folder> <output objects.res> [<numbers.tsv>]
+    python tools\res_tool.py mods <objects.res> <mods folder> <output objects.res> [<numbers.tsv>] [--maps <maps folder>]
 
 unpack writes one TSV per table (UTF-8, tab-separated, a header row of column names):
 
@@ -525,6 +525,64 @@ def mod_folders(mods_dir):
     return sorted(names, key=lambda n: (n.lower(), n))
 
 
+def mod_folders_any(folder):
+    """The subfolders of a folder (not those starting with . or _), by name, case ignored first."""
+    if not os.path.isdir(folder):
+        return []
+    names = [n for n in os.listdir(folder) if n[:1] not in (".", "_") and os.path.isdir(os.path.join(folder, n))]
+    return sorted(names, key=lambda n: (n.lower(), n))
+
+
+def version_of(v):
+    """mod.ini's version= as numbers: "1.10" -> [1, 10]; a part's leading digits, 0 without (as mods_merge.h)."""
+    out = []
+    for part in v.split("."):
+        digits = ""
+        for c in part[:9]:
+            if not c.isascii() or not c.isdigit():
+                break
+            digits += c
+        out.append(int(digits) if digits else 0)
+    while len(out) > 1 and out[-1] == 0:
+        out.pop()
+    return out
+
+
+def mod_sources(mods_dir, maps_dir=None):
+    r"""The mods to apply, as mods_merge.h's mod_sources: [(id, path, rel, map)] of mods_dir and of maps_dir\<map>\mods
+    (every map folder that holds <map>.map) - one copy of each id: the newest version=, the one of mods\ when as new,
+    else the first map's - in the order of their ids; and the notes on the copies left."""
+    every = [(i, os.path.join(mods_dir, i), "mods\\" + i, "") for i in mod_folders(mods_dir)] if mods_dir else []
+    if maps_dir:
+        for m in mod_folders_any(maps_dir):
+            if not os.path.isfile(os.path.join(maps_dir, m, m + ".map")):
+                continue
+            every += [(i, os.path.join(maps_dir, m, "mods", i), "maps\\" + m + "\\mods\\" + i, m)
+                      for i in mod_folders(os.path.join(maps_dir, m, "mods"))]
+    out, notes = [], []
+
+    def where(src):
+        return "the one of mods\\" if not src[3] else f"the one with the map {src[3]}"
+
+    def copy_of(src):
+        return "its copy in mods\\" if not src[3] else f"its copy with the map {src[3]}"
+    for src in every:
+        k = next((n for n, o in enumerate(out) if o[0].lower() == src[0].lower()), None)
+        if k is None:
+            out.append(src)
+            continue
+        a = read_mod_ini(os.path.join(out[k][1], "mod.ini")).get("version", "").strip(SPACE)
+        b = read_mod_ini(os.path.join(src[1], "mod.ini")).get("version", "").strip(SPACE)
+        newer = version_of(b) > version_of(a)
+        kept, left = (src, out[k]) if newer else (out[k], src)
+        same = f" (the same version{' ' + a if a else ''})"
+        notes.append(f"{kept[0]}: {copy_of(left)} is not used - {where(kept)} is" +
+                     (same if a == b else f" (version {b if newer else a}, that one {a if newer else b})"))
+        if newer:
+            out[k] = src
+    return sorted(out, key=lambda o: (o[0].lower(), o[0])), notes
+
+
 def good_folder_name(name):
     return bool(name) and all(c.isascii() and (c.isalnum() or c in "-_") for c in name)
 
@@ -721,7 +779,7 @@ def resolve(st, table, text, name, requires, own):
     return own[t]
 
 
-def apply_mod(st, folder, name, requires, new_objects):
+def apply_mod(st, folder, name, requires, new_objects, rel_folder=None):
     """One mod applied to the ModState `st` (in place), as mods_merge.h's apply_mod. Returns (new
     objects, new weapons, new sounds, values); raises DataError or ModConflict."""
     present = {n.lower(): n for n in os.listdir(folder)}
@@ -812,7 +870,7 @@ def apply_mod(st, folder, name, requires, new_objects):
                     if kinds[c] == "t" and c != "name" and text:
                         rel = text.replace("/", "\\")
                         if os.path.isfile(os.path.join(folder, rel)):
-                            text = "mods\\" + os.path.basename(folder) + "\\" + rel
+                            text = (rel_folder or "mods\\" + os.path.basename(folder)) + "\\" + rel
                     raw = mod_cell(kinds[c], text)
                 except ValueError as e:
                     raise DataError(f"{at}: {c} '{row[c]}': {e}") from None
@@ -854,14 +912,16 @@ def apply_mod(st, folder, name, requires, new_objects):
     return len(own["objects"]), len(own["weapons"]), len(own["sounds"]), values
 
 
-def apply_mods(data, mods_dir, numbers=()):
+def apply_mods(data, mods_dir, numbers=(), maps_dir=None):
     """(objects.res bytes with the mods, report lines "<folder>: ..." in the folders' order, [(folder, [(name,
     number)])] of the mods applied in the order applied, the number table [(mod:name, number)]) - the bytes are
     None when no mod was applied. `numbers`: the table of an earlier merge, whose numbers stay."""
     st = ModState(data, numbers)
     lines, applied, pending, failed = {}, [], [], set()
-    for folder in mod_folders(mods_dir):
-        ini = read_mod_ini(os.path.join(mods_dir, folder, "mod.ini"))
+    sources, notes = mod_sources(mods_dir, maps_dir)
+    source = {s[0]: s for s in sources}
+    for folder in source:
+        ini = read_mod_ini(os.path.join(source[folder][1], "mod.ini"))
         enabled = ini.get("enabled")
         if not good_folder_name(folder):
             lines[folder] = "not loaded - the folder's name may have only letters a-z, digits, - and _"
@@ -887,7 +947,7 @@ def apply_mods(data, mods_dir, numbers=()):
                 trial = copy.deepcopy(st)
                 added = []
                 try:
-                    o, w, s, v = apply_mod(trial, os.path.join(mods_dir, folder), folder, requires, added)
+                    o, w, s, v = apply_mod(trial, source[folder][1], folder, requires, added, source[folder][2])
                     st = trial
                     applied.append((folder, added))
                     lines[folder] = f"on - {o} new objects, {w} new weapons, {s} new sounds, {v} values"
@@ -907,8 +967,8 @@ def apply_mods(data, mods_dir, numbers=()):
                 lines[folder] = f"not loaded - its requires= go round in a circle ({', '.join(requires)})"
                 failed.add(folder)
             pending = []
-    report = [f"{f}: {lines[f]}" for f in mod_folders(mods_dir) if f in lines]
-    return (st.data() if applied else None), report, applied, [tuple(e) for e in st.numbers]
+    report = [f"{f}: {lines[f]}" + (f" - with the map {source[f][3]}" if source[f][3] else "") for f in source if f in lines]
+    return (st.data() if applied else None), report + [f"note: {n}" for n in notes], applied, [tuple(e) for e in st.numbers]
 
 
 def write_numbers(path, numbers):
@@ -919,10 +979,10 @@ def write_numbers(path, numbers):
             f.write(f"{full}\t{n}\n")
 
 
-def mods(res_path, mods_dir, output, numbers_path=None):
+def mods(res_path, mods_dir, output, numbers_path=None, maps_dir=None):
     """Writes `output`: `res_path` with the mods of `mods_dir` (nothing when none applies), and with `numbers_path`
     reads and writes the number table there; returns the report and the numbers."""
-    data, report, applied, numbers = apply_mods(open(res_path, "rb").read(), mods_dir, read_numbers(numbers_path))
+    data, report, applied, numbers = apply_mods(open(res_path, "rb").read(), mods_dir, read_numbers(numbers_path), maps_dir)
     if data is not None:
         open(output, "wb").write(data)
     if numbers_path:
@@ -931,6 +991,11 @@ def mods(res_path, mods_dir, output, numbers_path=None):
 
 
 def main(argv):
+    maps_dir = None
+    if argv[:1] == ["mods"] and "--maps" in argv[:-1]:   # the maps folder: the mods the maps bring along too
+        at = argv.index("--maps")
+        maps_dir = argv[at + 1]
+        argv = argv[:at] + argv[at + 2:]
     commands = {"unpack": (unpack, 2), "pack": (pack, 2), "apply": (apply, 3), "mods": (mods, 3)}
     if argv[:1] == ["mods"] and len(argv) == 5:   # the optional numbers.tsv
         commands["mods"] = (mods, 4)
@@ -938,7 +1003,7 @@ def main(argv):
         sys.exit(__doc__.split("\n\n")[1])
     fn = commands[argv[0]][0]
     try:
-        result = fn(*argv[1:])
+        result = fn(*argv[1:], **({"maps_dir": maps_dir} if maps_dir else {}))
     except DataError as e:
         sys.exit(f"error: {e}")
     if argv[0] == "unpack":

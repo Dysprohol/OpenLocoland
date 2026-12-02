@@ -14,10 +14,17 @@
 // the files that carry the old name (<old>.map, .lgc, .vid) and the paths in the script, the lists
 // and the map's ground record (maps\<old>\ -> maps\<new>\). Only the files of the map's own folder
 // are read from the package, by their names alone, so nothing is written outside maps\<new>\.
+//
+// The mods a map brings along (maps\<name>\mods\<id>\, docs/dev/mods.md) travel with it as <name>/mods/<id>/...: the
+// export packs that folder and the mods the map needs from elsewhere (its <map>.mods table, its scripts' tags, their
+// requires=: mods.cpp's mods_of_map) under mods/<id>/ too. A mod is data only, so only data files go in and come out
+// (mod_data_file: tables, texts, pictures, sounds), and every part of such a path is checked (safe_part): nothing of
+// it is written outside maps\<new>\mods\.
 #include "patch.h"
 #include "editor_exchange.h"
 #include "zip_read.h"
 #include "custom_maps.h"
+#include "mods.h"
 
 #include <algorithm>
 #include <cctype>
@@ -248,6 +255,106 @@ std::string folder_part(const std::string& path) {
     return slash == std::string::npos ? "" : path.substr(0, slash + 1);
 }
 
+// ---- the mods a map brings along ----
+
+// A file a mod may hold: its tables and texts, pictures and sounds - data, nothing that runs.
+bool mod_data_file(const std::string& name) {
+    static const char* const kinds[] = {".ini", ".tsv", ".txt", ".vid", ".png", ".bmp", ".jpg", ".jpeg", ".wav"};
+    const std::string l = lower(name);
+    for (const char* k : kinds) {
+        const size_t n = std::strlen(k);
+        if (l.size() > n && l.compare(l.size() - n, n, k) == 0) return true;
+    }
+    return false;
+}
+
+// One part of a mod file's path as a package names it: a plain name of a file or folder, never "..", a drive, a
+// device of Windows (con, nul ...) or a name Windows would change (a trailing dot or space).
+bool safe_part(const std::string& part) {
+    if (part.empty() || part.size() > 64 || part == "." || part == ".." || part.back() == '.' || part.back() == ' ') return false;
+    for (char c : part)
+        if (static_cast<unsigned char>(c) < 32 || std::strchr("<>:\"|?*\\/", c)) return false;
+    static const char* const devices[] = {"con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8",
+                                          "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9"};
+    const std::string stem = lower(part.substr(0, part.find('.')));
+    for (const char* d : devices)
+        if (stem == d) return false;
+    return true;
+}
+
+// A package's path of a mod's file below the map's folder ("mods/gear-car/vid/835.vid", either slash) as the map's
+// folder holds it ("mods\gear-car\vid\835.vid"), or "" when it is not one: mods\<id>\<at most 4 folders>\<a data file>.
+std::string mod_file_path(const std::string& path) {
+    std::vector<std::string> parts;
+    size_t a = 0;
+    while (a <= path.size()) {
+        size_t b = path.find_first_of("/\\", a);
+        if (b == std::string::npos) b = path.size();
+        parts.push_back(path.substr(a, b - a));
+        a = b + 1;
+    }
+    if (parts.size() < 3 || parts.size() > 7 || lower(parts[0]) != "mods" || !mod_data_file(parts.back())) return "";
+    std::string out;
+    for (const std::string& p : parts) {
+        if (!safe_part(p)) return "";
+        out += (out.empty() ? "" : "\\") + p;
+    }
+    return out;
+}
+
+// Every data file under the folder `disk` (a game path) as package entries named `in_zip`/..., at most 5 folders deep.
+void pack_mod_tree(const std::string& disk, const std::string& in_zip, std::vector<Entry>& entries, int depth = 0) {
+    WIN32_FIND_DATAA f;
+    HANDLE h = FindFirstFileA((disk + "\\*").c_str(), &f);
+    if (h == INVALID_HANDLE_VALUE) return;
+    do {
+        const std::string file = f.cFileName;
+        if (file == "." || file == ".." || !safe_part(file)) continue;
+        if (f.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+            if (depth < 5 && !(f.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) pack_mod_tree(disk + "\\" + file, in_zip + "/" + file, entries, depth + 1);
+        } else if (mod_data_file(file)) {
+            entries.push_back({in_zip + "/" + file, read_file(disk + "\\" + file)});
+        }
+    } while (FindNextFileA(h, &f));
+    FindClose(h);
+}
+
+// Every file under maps\<map>\mods (`disk`) as the package's files ("mods\<id>\..."), for a renamed or copied map.
+void read_mod_tree(const std::string& disk, const std::string& rel, std::vector<PackageFile>& files, int depth = 0) {
+    WIN32_FIND_DATAA f;
+    HANDLE h = FindFirstFileA((disk + "\\*").c_str(), &f);
+    if (h == INVALID_HANDLE_VALUE) return;
+    do {
+        const std::string file = f.cFileName;
+        if (file == "." || file == "..") continue;
+        if (f.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+            if (depth < 6 && !(f.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) read_mod_tree(disk + "\\" + file, rel + "\\" + file, files, depth + 1);
+        } else {
+            files.push_back({rel + "\\" + file, read_file(disk + "\\" + file)});
+        }
+    } while (FindNextFileA(h, &f));
+    FindClose(h);
+}
+
+// The folder maps\<map>\mods and all it holds, gone (an imported map over an old one).
+void remove_mod_tree(const std::string& disk, int depth = 0) {
+    WIN32_FIND_DATAA f;
+    HANDLE h = FindFirstFileA((disk + "\\*").c_str(), &f);
+    if (h != INVALID_HANDLE_VALUE) {
+        do {
+            const std::string file = f.cFileName;
+            if (file == "." || file == "..") continue;
+            if (f.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+                if (depth < 8 && !(f.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) remove_mod_tree(disk + "\\" + file, depth + 1);
+            } else {
+                DeleteFileA((disk + "\\" + file).c_str());
+            }
+        } while (FindNextFileA(h, &f));
+        FindClose(h);
+    }
+    RemoveDirectoryA(disk.c_str());
+}
+
 bool campaign_image(const std::string& image) {   // maps\lNN\lNN.vid of the game
     const std::string l = lower(image);
     return l.size() == 16 && l.compare(0, 6, "maps\\l") == 0 && std::isdigit(static_cast<unsigned char>(l[6])) &&
@@ -295,6 +402,16 @@ bool exchange_export(const std::string& map, const std::string& zip, std::string
         entries.push_back({name + "/" + name + ".vid", picture});
         map_bytes = map_with_ground_image(map_bytes, folder + name + ".vid");
     }
+    // the mods it brings along, and those it needs from elsewhere (mods\<id>, another map's): as mods/<id>/...
+    pack_mod_tree(folder + "mods", name + "/mods", entries);
+    for (const std::string& rel : mods_of_map(map)) {
+        const std::string id = base_name(rel);
+        bool packed = starts_with_ci(rel, folder);
+        for (const Entry& e : entries) packed |= starts_with_ci(e.name, name + "/mods/" + id + "/");
+        if (packed) continue;
+        pack_mod_tree(rel, name + "/mods/" + id, entries);
+        patch::log("exchange: %s needs the mod %s - packed along from %s", map.c_str(), id.c_str(), rel.c_str());
+    }
     entries.insert(entries.begin(), {name + "/" + base_name(map), map_bytes});
     if (!write_file(zip, write_zip(entries))) {
         error = zip + " cannot be written";
@@ -321,8 +438,17 @@ bool exchange_read(const std::string& zip, Package& p, std::string& error) {
     }
     const std::string dir = folder_part(map_entry);
     p.name = base_name(map_entry).substr(0, base_name(map_entry).size() - 4);
-    for (const Entry& e : entries)
-        if (folder_part(e.name) == dir) p.files.push_back({base_name(e.name), e.data});
+    int left = 0;
+    for (const Entry& e : entries) {
+        if (folder_part(e.name) == dir) {
+            p.files.push_back({base_name(e.name), e.data});
+        } else if (starts_with_ci(e.name, dir + "mods/") && e.name.back() != '/' && e.name.back() != '\\') {
+            const std::string path = mod_file_path(e.name.substr(dir.size()));   // a mod it brings along: data only
+            if (!path.empty()) p.files.push_back({path, e.data});
+            else ++left;
+        }
+    }
+    if (left) patch::log("exchange: %s - %d files of its mods left out (not a mod's data file, or a name that is not safe)", zip.c_str(), left);
     for (const PackageFile& e : p.files) {
         if (lower(e.name) == lower(p.name + ".map")) p.ground = map_ground_image_of(e.data);
         if (lower(e.name) == lower(p.name + ".lgc")) {
@@ -366,6 +492,10 @@ std::vector<PackageFile> exchange_renamed(const Package& p, const std::string& n
     for (const PackageFile& e : p.files) own_ground |= !p.ground.empty() && lower(e.name) == lower(base_name(p.ground));
     std::vector<PackageFile> out;
     for (const PackageFile& e : p.files) {
+        if (starts_with_ci(e.name, "mods\\")) {   // a mod it brings along: its own, as it is
+            out.push_back(e);
+            continue;
+        }
         std::string file = e.name;
         if (starts_with_ci(file, p.name + ".")) file = name + file.substr(p.name.size());
         std::string data = e.data;
@@ -391,7 +521,7 @@ std::vector<PackageFile> exchange_renamed(const Package& p, const std::string& n
 // names and paths renamed from the package's name. Returns the map's path, empty with `error`.
 std::string exchange_install(const Package& p, const std::string& name, bool overwrite, std::string& error) {
     const std::string folder = "maps\\" + name + "\\";
-    if (overwrite) {   // the old map's files (not its subfolders - a map has none)
+    if (overwrite) {   // the old map's files and the mods it brought along (no other subfolder of it)
         WIN32_FIND_DATAA f;
         HANDLE h = FindFirstFileA((folder + "*").c_str(), &f);
         if (h != INVALID_HANDLE_VALUE) {
@@ -400,12 +530,13 @@ std::string exchange_install(const Package& p, const std::string& name, bool ove
             while (FindNextFileA(h, &f));
             FindClose(h);
         }
+        remove_mod_tree(folder + "mods");
     }
     CreateDirectoryA(folder.c_str(), nullptr);
     std::string map;
     for (const PackageFile& e : exchange_renamed(p, name)) {
         if (lower(e.name) == lower(name + ".map")) map = folder + e.name;
-        if (!write_file(folder + e.name, e.data)) {
+        if (!exchange_write(folder, e)) {
             error = folder + e.name + " cannot be written";
             return "";
         }
@@ -440,7 +571,26 @@ bool exchange_read_folder(const std::string& folder, const std::string& name, Pa
         p.files.push_back({f.cFileName, data});
     } while (FindNextFileA(h, &f));
     FindClose(h);
+    read_mod_tree(folder + "\\mods", "mods", p.files);   // the mods it brings along go with it
     return true;
+}
+
+bool exchange_write(const std::string& folder, const PackageFile& f) {
+    std::string dir = folder;
+    if (!dir.empty() && dir.back() != '\\') dir += '\\';
+    if (starts_with_ci(f.name, "mods\\")) {   // a mod's file: its folders first, every part a plain name
+        size_t at = 0;
+        for (size_t slash = f.name.find('\\'); slash != std::string::npos; slash = f.name.find('\\', at)) {
+            const std::string part = f.name.substr(at, slash - at);
+            if (!safe_part(part)) return false;
+            CreateDirectoryA((dir + f.name.substr(0, slash)).c_str(), nullptr);
+            at = slash + 1;
+        }
+        if (!safe_part(f.name.substr(at))) return false;
+    } else if (f.name.find_first_of("/\\:") != std::string::npos) {
+        return false;
+    }
+    return write_file(dir + f.name, f.data);
 }
 
 bool exchange_campaign_ground(const Package& p) { return p.ground.empty() || campaign_image(p.ground); }

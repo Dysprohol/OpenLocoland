@@ -1296,7 +1296,10 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       right as it opens the script, so such a rule, an order or an arrival of a mod's car holds on another
       computer. A mod's new type can take the game's script events of one of its types (`events.tsv`). The
       example mod `gear-car` puts the campaign's golden gear on the game's platform car, with its glow; destroyed,
-      the gear is lost with a flash and a quake.
+      the gear is lost with a flash and a quake. A map can bring the mods it needs in its own folder
+      (`maps\<map>\mods\<id>\`, mods.md "Mods a map brings along"): found as the game starts, one copy of
+      each (the newest version), on even with the launcher's Mods box off, packed by the map's export and
+      unpacked by its import as data only.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

@@ -21,10 +21,12 @@ code, and the missions' scripts know the game's types by number; a type can take
 game's types, "A type's script events" below); a new building is a copy of an existing
 class (a gun, a decoration, a tower ...) and keeps that class's work, but a second factory or repair point of
 a mod's own is not one to the scripts, which look for VIDs 102 and 104 (not tried). Not in a mod either: maps
-and campaigns (a map is shared as a map, the editor's export; its folder can hold the map's own textures),
+and campaigns (a map is shared as a map, the editor's export; its folder can hold the map's own textures
+and the mods it needs),
 music, the interface's pictures and the menus, new languages (those are `lang\` packs: TRANSLATING.md).
 
-**A mod's folder** (`<game>\mods\<name>\`; the name is the mod's id: letters a-z, digits, `-` and `_`):
+**A mod's folder** (`<game>\mods\<name>\`, or `<game>\maps\<map>\mods\<name>\` for one a map brings along -
+"Mods a map brings along" below; the name is the mod's id: letters a-z, digits, `-` and `_`):
 
 ```
 mods\mortar-test\
@@ -268,10 +270,38 @@ numbers without a name, `logs\mods.txt` says so - "its script names the old numb
 renumbered": the author opens the map in the editor and saves it once, which writes the names), a region's VID and
 the commands' arguments a map stores with its objects.
 
+**Mods a map brings along.** A map's folder may hold the mods it needs: `maps\<map>\mods\<id>\`, each laid out
+exactly as a mod of `mods\` (mod.ini, the tables, `lang\`, its own pictures and sounds), for a map that should
+be whole wherever it goes - a mission with a car of its own, say. Nothing to install: as LocoFix starts it
+looks into every map folder that holds `<map>.map` and applies the mods there with those of `mods\`
+(`mods_merge::mod_sources`, `res_tool.py mod_sources`, the same rules). There is one copy of each id: when the
+same mod is in `mods\` and with a map, or with two maps, the newest `version=` of mod.ini is used (compared
+number by number: 1.10 is newer than 1.9), the one of `mods\` when they are as new, else the first map's by
+name; `logs\mods.txt` names each copy left and why ("gear-car: its copy with the map gearcar is not used - the
+one of mods\ is (the same version 1.0)"), and the report's line of a map's copy ends "- with the map
+gearcar". Two different mods are two mods, whoever brought them: a value both change is a conflict as
+always. The cost is in the 748 numbers: a map's mod takes its numbers as the game starts, whether its map is
+played or not, as a mod of `mods\` does; the same mod in two places takes them once. Collecting them at the
+start is the simple way and the correct one: the game reads objects.res once, before any map, so a mod
+cannot come in later with its map (merging when a map opens would mean reading every type again in a
+running game). The launcher's box **Mods** unticked keeps a map's mods: as the game opens objects.res
+it merges again with only the maps' copies (numbered as before), and the mods of `mods\` are listed as off;
+a map needs its mods to be whole. The MODS page lists a map's mod as "Gear platform (with the map gearcar)"
+(`ModWithMap` of `[Editor]`, every pack). Its script finds its types by their names, as above, so the map's
+numbers and its script are put right on another computer too. A map's mod is data, as every mod: the editor's
+export packs `maps\<map>\mods\` and the mods the map needs from elsewhere (its `<map>.mods` table, its
+scripts' `/*mod:name*/` tags and what their `requires=` names: `mods_of_map`) as `<map>/mods/<id>/...`, data
+files only (`.ini .tsv .txt .vid .png .bmp .jpg .jpeg .wav`); the import takes only such files, every part of
+their paths a plain name (no `..`, no drive, no device name, no link followed), into `maps\<new>\mods\`, and
+on Overwrite only the old map's files and its `mods\` folder go (`editor_exchange.cpp`). A map imported with
+mods this run has not merged is opened only after a new start (the editor asks and starts the game again on
+it): opened at once, its objects of those mods would be left out - and lost at its next save. Rename and copy
+of a map take its `mods\` folder along.
+
 **Switching mods off.** The launcher's row under Cheat keys and All missions: the box **Mods** (ticked by
-default) and beside it the names of the mods in use. Unticked, the game starts as if there were no mods -
-the game's own objects.res, the names and the palette as they were, and a map's mods' objects left out as
-above. Deleting a mod's folder does the same for that one mod. The main menu's MODS page (the cog in
+default) and beside it the names of the mods in use. Unticked, the game starts as if there were no mods in
+`mods\` - the game's own objects.res, the names and the palette as they were, and a map's mods' objects left
+out as above - but the mods the maps bring along stay in use (above). Deleting a mod's folder does the same for that one mod. The main menu's MODS page (the cog in
 OpenLocoland's column) lists the mods found, each in use, off or not loaded, through LocoFix's script
 functions `ModCount()`, `ModName(n)` and `ModState(n)` (externs 224-226, `mods.cpp`; formats.md "The
 OPENLOCOLAND page"); it only shows them. A mod switched off by `enabled=0` in its own mod.ini is listed as not
@@ -279,10 +309,11 @@ loaded (`logs\mods.txt`: "off (enabled=0 in its mod.ini)").
 
 **Checking a mod without the game.** `res_tool.py mods` applies a mods folder exactly as the game does and
 prints the same report with the numbers (the merged file is for a look with `unpack`; the game makes its
-own); with a fourth argument it reads and writes a number table as the game does:
+own); with a fourth argument it reads and writes a number table as the game does, and with `--maps` it takes
+the mods the maps bring along too (and says which copies it left):
 
 ```
-python tools\res_tool.py mods <game>\objects.res <game>\mods merged.res [numbers.tsv]
+python tools\res_tool.py mods <game>\objects.res <game>\mods merged.res [numbers.tsv] [--maps <game>\maps]
 python tools\res_tool.py unpack merged.res merged
 ```
 
@@ -448,4 +479,6 @@ row is the registry's `Mods` (DWORD, 1 when missing) next to the other options, 
 `launcher_layout.cpp`. `tools/res_tool.py mods` is the same rule in Python, and `tools/test_mods.py` compares
 the two - the bytes, the report, the types each mod added with their numbers and the number table - on 21
 cases (names and `requires=`, conflicts, errors, the number table kept, a full pool, new weapons and sounds, a
-mod's own files, odd values) and on each mod of `examples/mods/`.
+mod's own files, odd values), on each mod of `examples/mods/`, and on 4 cases of mods the maps bring along (a
+map's copy alone, a tie with `mods\`, a newer copy with a map, a mod folder whose map is gone: which copy, the
+notes, the picture's path).

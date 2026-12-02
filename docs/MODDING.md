@@ -218,9 +218,28 @@ the script names those cars by their mod, and the game finds their numbers there
   one of its objects, taken over with `events.tsv`.
 - **No new working buildings.** A new building looks and fights as you make it, but a second factory or
   repair point of a mod's own is not one to the missions' scripts (not tried yet).
-- **Not a map or a campaign.** Maps are shared as maps - the editor exports them, with their own textures.
+- **Not a map or a campaign.** Maps are shared as maps - the editor exports them, with their own textures
+  and the mods they bring along (above).
 - **Not music, the menus or the interface's pictures.**
 - **A limit on numbers:** 748 new object types for all mods together, and 74 made or own icons.
+
+## A map that brings its mod along
+
+Made a map that needs your mod, a mission with a car of your own? Put the mod into the map's folder, in a
+`mods` folder of its own: `maps\mymap\mods\gear-car\`, laid out just as in `mods\`. The game finds it by
+itself as it starts, so whoever gets the map gets the car too, with nothing to install. The map editor's
+**Export map** packs it along (and any mod the map uses from your `mods\` folder), and **Import map** puts it
+back where it belongs.
+
+If the same mod is also in `mods\`, or comes with two maps, the game uses one copy only: the one with the
+higher `version=` in mod.ini, and the one in `mods\` when both are the same. `logs\mods.txt` says which copy
+was left out, so raise the version when you change a mod you share with a map. A mod that comes with a map
+stays on even when the launcher's **Mods** box is off, because the map needs it, and the MODS page in the
+menu shows it as "with the map ...".
+
+Two things to keep in mind: the mod takes its object numbers as the game starts, whether its map is played
+or not, and only data travels with a map - tables, texts, pictures and sounds. After importing a map with a
+mod that is new to your game, the game has to start again before the map opens; the editor offers to do it.
 
 ## Sharing your mod
 
