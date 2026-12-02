@@ -1158,6 +1158,184 @@ DECALS_GROUP = "GroupDecals"   # the group that lists every decal (spriteClass 8
 STATE_BAR_ICON_NOT_ITS_OWN = {"56"}
 
 
+# Our own car types that get an icon of their own in the state bar's atlas (vid\455icon.vid, VID 455), made by the
+# build from the game's pictures as LocoFix makes a mod's (src/LocoFix/mod_icons.h made_icon, docs/dev/mods.md
+# "Icons"): the type's standing frame turned toward the viewer (direction 160, its front to the lower left) with the
+# object linked on it drawn over it at its linkOffset, cut to what is drawn, fitted inside the cell, in grey stretched
+# from its darkest to its lightest and a little sharpened, on the atlas's own dark cell with the gold frame. Each is
+# added as the atlas's next frame - in a free 40 x 40 place of its texture -, the type gets a copy of its weapon with
+# that iconFrame, and the atlas's types (455 and its copies 1102, 1152) an nDir of the frames, so the state bar's
+# frame -> direction -> frame comes back the same (mod_icons.h MOST_FRAMES); the editor's palette copies the cell as
+# it copies every car's. The golden gear car (961, game/objects.override): the platform with the golden gear on it.
+OWN_ICONS = (961,)
+ICON_ATLAS = 455
+ICON_DIRECTION = 160
+
+
+def _made_icon(layers, ground):
+    """mod_icons.h made_icon for the build: `layers` [(RGBA picture, dx, dy)] - each drawn with its middle (dx, dy)
+    from the type's place, the later over the earlier - on `ground` (the atlas's cell, RGB). Returns the cell."""
+    from PIL import Image
+    size = ground.size[0]
+    line = max(1, size // 40)
+    boxes = []
+    for picture, dx, dy in layers:
+        box = picture.getchannel("A").getbbox()
+        if box:
+            boxes.append((dx + box[0] - picture.size[0] / 2.0, dy + box[1] - picture.size[1] / 2.0,
+                          dx + box[2] - picture.size[0] / 2.0, dy + box[3] - picture.size[1] / 2.0))
+    cell = ground.convert("RGB").copy()
+    if not boxes:
+        return cell
+    l, t = min(b[0] for b in boxes), min(b[1] for b in boxes)
+    r, b = max(b[2] for b in boxes), max(b[3] for b in boxes)
+    canvas = Image.new("RGBA", (int(r - l + 1), int(b - t + 1)))
+    for picture, dx, dy in layers:
+        canvas.alpha_composite(picture, (int(round(dx - picture.size[0] / 2.0 - l)), int(round(dy - picture.size[1] / 2.0 - t))))
+    canvas = canvas.crop(canvas.getchannel("A").getbbox())
+    scale = (size - 2.0 * line) / max(canvas.size)
+    w, h = max(1, round(canvas.size[0] * scale)), max(1, round(canvas.size[1] * scale))
+    small = canvas.resize((w, h), SHRINK)
+    ox, oy = (size - w) // 2, (size - h) // 2
+    px = small.load()
+    grey, cover = {}, {}
+    for y in range(h):
+        for x in range(w):
+            cr, cg, cb, ca = px[x, y]
+            if ca < 5:
+                continue
+            grey[x, y] = 0.30 * cr + 0.59 * cg + 0.11 * cb
+            cover[x, y] = ca / 255.0
+    if not grey:
+        return cell
+    sharp = {}
+    for (x, y), g in grey.items():   # a little sharper: each grey away from its neighbours' mean
+        near = [grey[x + i, y + j] for j in (-1, 0, 1) for i in (-1, 0, 1) if (x + i, y + j) in grey]
+        sharp[x, y] = g + 0.8 * (g - sum(near) / len(near))
+    seen = sorted(sharp.values())
+    lo, hi = seen[len(seen) * 2 // 100], seen[len(seen) * 98 // 100]
+    out = cell.load()
+    for (x, y), g in sharp.items():
+        cx, cy = x + ox, y + oy
+        if not (line <= cx < size - line and line <= cy < size - line):
+            continue
+        n = max(0.0, min(1.0, (g - lo) / max(1.0, hi - lo)))
+        v, a = 40 + 215 * n ** 0.85, cover[x, y]
+        under = out[cx, cy]
+        out[cx, cy] = tuple(int(v * a + u * (1 - a) + 0.5) for u in under)
+    return cell
+
+
+def _own_icon_cells(game_folder, tables, work):
+    """{nvid: its icon cell} of OWN_ICONS whose pictures can be read, from the objects of `tables` (objects.res with
+    game/objects.override) and the pictures and the atlas of `game_folder`."""
+    import math
+    objects = {r["nvid"].strip(): r for r in tables["objects"]}
+    stands = {}
+    for a in tables["animations"]:
+        if a["anim"].strip() == "STAND":
+            stands[a["nvid"].strip()] = max(1, int(a["frames"]))
+    background = _image_frame(os.path.join(game_folder, "vid", "455icon.vid"), ATLAS_BACKGROUND, work)
+    if background is None:
+        return {}
+    size = background.size[0]
+    ground = background.copy()   # the cell's dark ground and gold frame, as make_editor_palette's
+    strip = background.crop((1, 1, 7, size - 1))
+    for x in range(1, size - 1, strip.size[0]):
+        ground.paste(strip.crop((0, 0, min(strip.size[0], size - 1 - x), strip.size[1])), (x, 1))
+
+    def frame_of(o):   # mod_icons.h icon_frame_of: the standing frame turned to ICON_DIRECTION
+        dirs = max(1, int(o["nDir"]))
+        return ((ICON_DIRECTION + 128 // dirs) & 255) * dirs // 256 * stands.get(o["nvid"].strip(), 1)
+
+    cells = {}
+    for nvid in OWN_ICONS:
+        o = objects.get(str(nvid))
+        base = _image_frame(os.path.join(game_folder, o["imageFile"]), frame_of(o), work) if o else None
+        if base is None:
+            continue
+        layers = [(base, 0.0, 0.0)]
+        gun = objects.get(o["linkNvid"].strip())
+        top = _image_frame(os.path.join(game_folder, gun["imageFile"]), frame_of(gun), work) if gun else None
+        if top is not None:   # its place on the type: forward, side, up, turned with it, seen from the game's camera
+            lx, ly, lz = (float(o[c]) for c in ("linkOffsetX", "linkOffsetY", "linkOffsetZ"))
+            a = ICON_DIRECTION * 2 * math.pi / 256
+            layers.append((top, lx * math.cos(a) - ly * math.sin(a), (lx * math.sin(a) + ly * math.cos(a)) * 0.75 - lz))
+        cells[nvid] = _made_icon(layers, ground)
+    return cells
+
+
+def add_own_icons(game_folder, objects_res, atlas_output=None):
+    """Gives OWN_ICONS their icons (see there): with `atlas_output`, writes the atlas - `game_folder`'s
+    vid\\455icon.vid with the icons as its next frames - there; otherwise changes `objects_res` (in place, objects.res
+    with game/objects.override): a copy of each type's weapon with the icon's frame, the atlas's nDir. The frames are
+    the same both ways. Returns the number of icons, 0 when none can be made (nothing written or changed)."""
+    import csv
+    import json
+    import shutil
+    import tempfile
+    import map_tool
+    import res_tool
+    tables = res_tool.read_tables(open(objects_res, "rb").read())
+    work = tempfile.mkdtemp(prefix="own_icons_")
+    try:
+        cells = _own_icon_cells(game_folder, tables, work)
+        atlas = os.path.join(work, "atlas")
+        map_tool.unpack(os.path.join(game_folder, "vid", "455icon.vid"), atlas)
+        meta = json.load(open(os.path.join(atlas, "vid.json"), encoding="utf-8"))
+        with open(os.path.join(atlas, "tiles.tsv"), encoding="utf-8") as f:
+            header = f.readline().rstrip("\n").split("\t")
+            tiles = list(csv.DictReader(f, fieldnames=header, delimiter="\t"))
+        if not cells or meta.get("kind") != "texture" or meta["frameCount"] != len(tiles):
+            return 0
+        size = int(meta["width"])
+        # free places of the textures: the 40 x 40 grid places no tile of the atlas uses
+        free = []
+        for k in range(int(meta["textures"])):
+            sheet = os.path.join(atlas, "texture_%03d.png" % k)
+            from PIL import Image
+            w, h = Image.open(sheet).size
+            used = {(int(t["offsetX"]), int(t["offsetY"])) for t in tiles if int(t["texture"]) == k}
+            free += [(k, x, y) for y in range(0, h - size + 1, size) for x in range(0, w - size + 1, size)
+                     if (x, y) not in used]
+        order = [n for n in OWN_ICONS if n in cells][:len(free)]
+        if not order:
+            return 0
+        first = len(tiles)
+        if atlas_output is None:
+            objects = {r["nvid"].strip(): r for r in tables["objects"]}
+            weapons = tables["weapons"]
+            for i, nvid in enumerate(order):
+                o = objects[str(nvid)]
+                own = next(w for w in weapons if w["index"].strip() == o["weaponIndex"].strip())
+                weapon = dict(own, index=str(len(weapons)), iconFrame=str(first + i))
+                weapons.append(weapon)
+                o["weaponIndex"] = weapon["index"]
+            objects[str(ICON_ATLAS)]["nDir"] = str(max(int(objects[str(ICON_ATLAS)]["nDir"]), first + len(order)))
+            open(objects_res, "wb").write(res_tool.write_tables(tables))
+            return len(order)
+        from PIL import Image
+        for i, nvid in enumerate(order):
+            k, x, y = free[i]
+            sheet = os.path.join(atlas, "texture_%03d.png" % k)
+            image = Image.open(sheet)
+            image.paste(cells[nvid].convert(image.mode), (x, y))
+            image.save(sheet)
+            tiles.append(dict(tiles[1], tile=str(first + i), unknown_00="0x00000000", texture=str(k), offsetX=str(x),
+                              offsetY=str(y), width=str(size), height=str(size), x="0", y="0", next="0"))
+        with open(os.path.join(atlas, "tiles.tsv"), "w", encoding="utf-8", newline="\n") as f:
+            f.write("\t".join(header) + "\n")
+            for t in tiles:
+                f.write("\t".join(t[c] for c in header) + "\n")
+        meta["frameCount"] = len(tiles)
+        with open(os.path.join(atlas, "vid.json"), "w", encoding="utf-8") as f:
+            json.dump(meta, f, indent=2)
+        map_tool.pack(atlas, atlas_output)
+        return len(order)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
 def _image_frame(path, frame, work):
     """Frame `frame` of the image file `path` as RGBA - a sprite's (following a frame that reuses
     another) or a one-tile texture's (black not drawn) - or None."""

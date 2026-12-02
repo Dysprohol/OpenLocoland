@@ -1,0 +1,18 @@
+// OpenLocoland: the golden gear car (VID 961; docs/dev/editor-ground.md "The golden gear car").
+//
+// The car carries the campaign's golden gear as its linked object (VID 962, with its halo and light, VIDs 963 and
+// 555): the engine makes, turns and moves the gear with the car and takes it away with the car. This is what the
+// loss of the gear looks like: when the car dies (its DEATH animation, 15) the explosions a building dies with (533),
+// a ring of smoke (353), a white flash over the screen and the ground shaking - the flash and the quake the game
+// gives VID 345 (F345_15, ai_default_event.lgc). The engine calls F<nvid>_<animation> for every object of that VID.
+F961_15(int unit)
+{
+  int x,y,z;
+  x=GetX(unit);
+  y=GetY(unit);
+  z=GetZ(unit);
+  CreateSprite(533,x,y,z+20);
+  CreateSprite(353,x,y,z+20);
+  Effect(eff_nuke,0x7F7F7F);
+  Quake(1300,0);
+}

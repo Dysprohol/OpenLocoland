@@ -2,7 +2,7 @@
 # own type (VID 450) with four directions - the left tile repeated, the left one next to the
 # bar, the right one next to the bar, the right one repeated (0, 64, 128, 192) - whose image
 # vid\450side.vid build.py cuts from vid\450sbar.vid (patch_data.make_status_bar_sides)
-nvid	name	spriteType	spriteClass	flags	moveMask	sizeX	sizeY	sizeZ	maxHp	speed	speedZ	acceleration	deceleration	rotateTime	nDir	scaleX	scaleY	scaleZ	imageFile
+nvid	name	spriteType	spriteClass	flags	moveMask	sizeX	sizeY	sizeZ	maxHp	speed	speedZ	acceleration	deceleration	rotateTime	nDir	scaleX	scaleY	scaleZ	imageFile	weaponIndex	damageRadius	damage	linkOffsetX	linkOffsetY	linkOffsetZ	linkNvid
 938	Statebar side	0x400	FRAME	0x2800	0xf	106	60	0	0	0	0	999999	999999	2500	4	1	1	1	vid\450side.vid
 # VID 939: the icons of LocoFix's editor bar (editor_edit.cpp) that the state bar's atlas (VID 455)
 # has no icon for, a texture like VID 455 with one frame per direction; build.py makes
@@ -73,3 +73,13 @@ nvid	name	spriteType	spriteClass	flags	moveMask	sizeX	sizeY	sizeZ	maxHp	speed	sp
 # day's gamma leaves them as by day and lava glows at night too (GroundVid_Draw adds the world's gamma
 # to a VID's own unless its flags have 0x800)
 293	лава	0x1	SPRITE	0x1010800	0xf	128	128	0	0	0	0	999999	999999	2500	1	1	1	1	vid\293.vid
+# VIDs 961-963: the golden gear car (an idea of paulevs's test map; docs/dev/editor-ground.md "The golden gear car").
+# 961 is a platform car as VID 15 (its picture, size, mass, power and weapon 3) carrying the golden gear as its linked
+# object (linkNvid 962, 14 px up), as an armed car carries its gun: the engine makes, turns and moves the gear with the
+# car and deletes it with the car. 962 is the campaign's golden gear (VID 835, its picture and turning) as the car's
+# part - sprite type 0x400 as the cars' guns, so nothing takes it for a target or a building, no map grid flag (0x40),
+# its own colours by night too (0x800) - carrying 963, the gear's halo (VID 558) with the chimney's light spot (VID 555)
+# linked under it, the gear's glow paulevs gave it; VID 835 and 558 themselves stay as the campaign has them.
+961	Golden gear car	0x4	ENGINE	0x40	0x8	30	20	20	50	20	0	100	100	2500	32	1	1	1	vid\015wheel.vid	3	5	5	0	0	14	962
+962	Golden gear on a car	0x400	OBJECT	0x800	0xf	20	20	27	0	0	0	100	100	2500	1	1	1	1	vid\835.vid	0	0	0	0	-5	12	963
+963	Golden gear halo on a car	0x2	SPRITE	0x12800	0x0	5	5	2	0	0	0	0	0	999999	1	1	1	1	vid\558.vid	0	0	0	0	5	-12	555

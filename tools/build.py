@@ -97,6 +97,7 @@ SKIPPED = {"steam.exe", "steam.cfg", "steam_appid.txt",
            "objects.res"}               # objects.res is written with the fix (patch_data.py)
 FORT_CANNON = os.path.join("vid", "110.vid")   # written with the fix (patch_data.py)
 MENU_BACKGROUND = os.path.join("vid", "465back.vid")   # written with the side column (patch_data.py)
+ICON_ATLAS = os.path.join("vid", "455icon.vid")   # written with our own cars' icons (patch_data.add_own_icons)
 SKIPPED_DIRS = {"video"}                # intros (the outro is a scene in maps/outro)
 # the root of the game in Steam: the files and folders of the original; anything else there was
 # added by the player (a DirectDraw wrapper, its settings...) and is not used
@@ -796,7 +797,7 @@ def build(steam, target, locofix=None, captured=None, progress=None, version=Non
             # the repository's files and the patched ones come later (a patch reads the Steam original)
             if os.path.normcase(path) in from_repo:
                 continue
-            if os.path.normcase(path) in (FORT_CANNON, MENU_BACKGROUND):
+            if os.path.normcase(path) in (FORT_CANNON, MENU_BACKGROUND, ICON_ATLAS):
                 continue
             dst = os.path.join(a.target, path)
             if player_data(path) and os.path.exists(dst):
@@ -873,6 +874,7 @@ def build(steam, target, locofix=None, captured=None, progress=None, version=Non
     def make_objects_res(path):
         missing = patch_data.fix_objects_res(os.path.join(a.steam, "objects.res"), os.path.join(a.target, "wav"), path)
         changed = res_tool.apply(path, override, path) if os.path.isdir(override) else None
+        patch_data.add_own_icons(a.steam, path)   # our cars' icons: their weapons' frames (the atlas below)
         return missing, changed, patch_data.add_interface_rows(path)
     try:
         missing, changed, interface = generate(copied, make_objects_res, os.path.join(a.target, "objects.res"))
@@ -882,6 +884,11 @@ def build(steam, target, locofix=None, captured=None, progress=None, version=Non
         print(f"objects.res: {len(missing)} sounds without a file -> wav\\null.wav")
     if changed is not None:
         print(f"objects.res: {changed} values changed by game/{OBJECTS_OVERRIDE}")
+    # the state bar's icon atlas with our own cars' icons as its next frames (the frames objects.res gave them above)
+    if not generate(copied, lambda path: patch_data.add_own_icons(a.steam, os.path.join(a.target, "objects.res"), path),
+                    os.path.join(a.target, ICON_ATLAS)):
+        copy(os.path.join(a.steam, ICON_ATLAS), os.path.join(a.target, ICON_ATLAS), copied)
+        print(f"{ICON_ATLAS}: unknown layout, copied without our cars' icons")
     vid = os.path.join(a.target, "vid")
     if not generate(copied, lambda path: patch_data.fix_fort_cannon(os.path.join(a.steam, FORT_CANNON), path),
                     os.path.join(a.target, FORT_CANNON)):
@@ -910,8 +917,8 @@ def build(steam, target, locofix=None, captured=None, progress=None, version=Non
     if not generate(copied, lambda path: patch_data.make_editor_icons(os.path.join(a.steam, "vid"), path),
                     os.path.join(vid, "939edit.vid")):
         print("vid: unknown images, no icons for the editor bar")
-    if not generate(copied, lambda tsv, image: patch_data.make_editor_palette(
-            a.steam, os.path.join(game, EDITOR_DATA, "palette.tsv"), tsv, image),
+    if not generate(copied, lambda tsv, image: patch_data.make_editor_palette(   # the assembled game: our types and icons
+            a.target, os.path.join(game, EDITOR_DATA, "palette.tsv"), tsv, image),
             os.path.join(a.target, "editor", "palette.tsv"), os.path.join(vid, "944pal.vid")):
         print("vid: unknown images, no palette for the editor")
     # the ground painting's textures: where to sample them in the player's campaign grounds
