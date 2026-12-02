@@ -83,6 +83,8 @@ struct Atlas {
 mods_merge::Res g_res;                          // the merged objects.res, for making the icons
 std::vector<mod_icons::IconPlan> g_icons;
 std::vector<Atlas> g_atlases;
+std::vector<Atlas> g_palette_atlases;           // the editor's palette atlas and its copies, merged the same way
+int g_palette_first = -1;                       // the first frame of the mods' icons in them, -1 with none
 std::vector<std::string> g_icon_notes;          // what each icon was made of, for logs\mods.txt
 std::string g_merged_plain;                     // the merged objects.res without the icons: when an atlas cannot be written
 std::vector<std::string> g_order;               // the mods applied, in the order they were
@@ -220,6 +222,29 @@ void plan_icons(mods_merge::Res& res, size_t game_weapons, const std::vector<mod
                 mod_icons::set_fixed_int(ob, 0x70, frames + static_cast<int>(g_icons.size()));   // nDir: every frame
             }
     g_atlases = atlases;
+    // the editor's palette atlas: the same icons after its frames (all three with as many, else none there - the
+    // editor then draws the mods' icons from the state bar's atlas)
+    int palette_frames = -1;
+    std::vector<Atlas> palette;
+    for (int nvid : mod_icons::PALETTE_ATLASES) {
+        const mods_merge::Object* ob = mod_icons::object_of(res, nvid);
+        std::string data;
+        int n = 0, size = 0;
+        if (!ob) continue;
+        if (!read_game_file(ob->image, data) || !mod_icons::atlas_info(data, n, size) || (palette_frames >= 0 && n != palette_frames)) {
+            patch::log("mods: the palette's atlas %s cannot be read or differs from the others - the editor draws the mods' icons "
+                       "from the state bar's", ob->image.c_str());
+            return;
+        }
+        palette_frames = n;
+        palette.push_back({ob->image, "mods\\.merged\\" + ob->image.substr(ob->image.find_last_of("\\/") + 1)});
+    }
+    if (palette_frames < 0) return;
+    for (mods_merge::Object& ob : res.objects)
+        for (const Atlas& a : palette)
+            if (_stricmp(ob.image.c_str(), a.image.c_str()) == 0) ob.image = a.merged;
+    g_palette_atlases = palette;
+    g_palette_first = palette_frames;
 }
 
 // The merged atlases in mods\.merged\ (each written only when its bytes change), as the game opens objects.res -
@@ -241,7 +266,9 @@ bool write_icons() {
     };
     bool ok = true;
     g_icon_notes.assign(g_icons.size(), std::string());
-    for (const Atlas& a : g_atlases) {
+    std::vector<Atlas> all = g_atlases;
+    all.insert(all.end(), g_palette_atlases.begin(), g_palette_atlases.end());
+    for (const Atlas& a : all) {
         std::string data;
         int frames = 0, size = 0;
         if (!read_game_file(a.image, data) || !mod_icons::atlas_info(data, frames, size)) {
@@ -277,6 +304,7 @@ bool write_icons() {
         patch::log("mods: the icon atlases could not be written - the mods' types keep their weapons' icons");
         g_merged = g_merged_plain;
         g_icons.clear();
+        g_palette_first = -1;
         return false;
     }
     for (size_t i = 0; i < g_icons.size(); ++i)
@@ -987,6 +1015,14 @@ bool mods_extern(uint8_t* world, int function) {
     const std::vector<int> cars = mods_cars();
     push_int(n >= 1 && n <= static_cast<int>(cars.size()) ? cars[n - 1] : 0);
     return true;
+}
+
+// The frame of a mod's type's icon in the editor's palette atlas (VID 944), -1 when it has none there.
+int mods_palette_frame(int nvid) {
+    if (!in_use() || g_palette_first < 0) return -1;
+    for (size_t i = 0; i < g_icons.size(); ++i)
+        if (g_icons[i].nvid == nvid) return g_palette_first + static_cast<int>(i);
+    return -1;
 }
 
 // Whether a number is a mod's object type now (the palette draws its icon itself).

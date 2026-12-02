@@ -141,7 +141,13 @@ own or its gun's) and is not itself the gun of another of its types:
 The icons are made once, when the game opens `objects.res` (after the launcher), at the three sizes, and
 added to the atlases as their next frames (one small texture each, at 16 bits as the atlas's): the merged
 `objects.res` names the atlases `mods\.merged\455icon.vid`, `455iconx2.vid`, `455iconx3.vid`, written only
-when their bytes change; the game's own files stay as they are. The type's weapon gets that frame as its
+when their bytes change; the game's own files stay as they are. The editor shows the game's icons from its
+own palette atlas (VID 944, `vid\944pal.vid`, and its copies 1126 and 1176 for the bigger interface:
+`patch_data.py make_editor_palette` copies the units' cells of 455 into it), which it draws as they are, while
+455 drawn in the editor comes out tinted green. So the same icons are added to 944 and its copies too
+(`mods\.merged\944pal.vid`, `944palx2.vid`, `944palx3.vid`), and the editor's palette, factory panel, Train
+arrivals and mission panel draw a mod's icon from there, as they draw the game's (`mods_palette_frame`); only
+when that atlas cannot be read does the editor fall back to 455. The type's weapon gets that frame as its
 `iconFrame` - a copy of the weapon, added after the others, when it is one of the game's or another type's
 (a car whose gun is the game's own keeps that gun's icon: give it a gun of its own). The mouse tip over such an
 icon (`[MouseTips] MenuVid455Dir<frame>`) is the type's name. `logs\mods.txt` says which frame each type got
