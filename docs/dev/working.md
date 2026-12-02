@@ -175,7 +175,8 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
   only stops the clock - the objects are updated with no time going by, nothing moves, and what the update
   draws (the minimap) is drawn every frame. `c40053` switches LocoFix's cheaper drawing (`perf.h`: the fixes
   from 54 on) off and on again, `c40056` only the fixes from 56 on (the locks of the picture), so a run can time
-  them apart from the lights' 54 and 55, and `c40057` only the fixes from 60 on (the third round).
+  them apart from the lights' 54 and 55, and `c40057` only the fixes from 60 on (the third round); from fix 102
+  on each fix has a command of its own, `c40060` + (fix - 102) (`perf.h`: `c40060` fix 102).
   Shots after each step (the game's own) of a held level, both ways, compared pixel by pixel - each shot of
   one way must equal a shot of the other - show that a change draws the same picture; a level running with
   `c40053` every few seconds gives both ways' `profile:` lines under the same conditions.

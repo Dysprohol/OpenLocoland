@@ -1171,6 +1171,16 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       orders, arrivals', plans' and start trains' points follow the mirrored track. One step of the history. Not
       mirrored: the ground (its heights, picture and the water that shows through it), and top-bottom the picture of
       an object that has one only. Help page 43 in the six packs.
+  102. the world's layer lists compacted while the game's clock stands still (`layer_lists.cpp`, `BUGS.md` F39,
+      engine.md "Rendering"): an object that leaves the world leaves a null slot in its layer list, and `Game_Step`
+      closes the gaps only on a step whose game time is a multiple of 4 ms. A paused game (script `Pause(1)`, the
+      editor's held level) keeps its clock still, so on 3 clocks of 4 the lists were never compacted while it
+      lasted - and `Graphics_DrawVid` adds and removes an object of its own for every picture it draws (each
+      character of the editor's texts, a preview, a health bar). The editor got slower the longer it stayed open:
+      in the test rig on mission 11 with an object's panel open, from 20 000 slots walked a frame to 10 million a
+      minute later and the frame from 33 to 41 ms in 30 s. After every frame whose clock did not move the lists are
+      compacted the way `Game_Step` does it (the objects keep their order, so every picture is the same); the
+      frame stays at 33 ms. Test command `c40060` switches it,
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
