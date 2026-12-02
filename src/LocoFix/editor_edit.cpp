@@ -2247,6 +2247,7 @@ struct Drag {
     bool moved = false;
     bool several = false;      // the objects of a selection of several (g_several)
     std::vector<int> ride;     // with `several`: a gun's or a piece's host among `objects`, -1 none
+    float dx = 0, dy = 0;      // with `several`: the step of the drag so far (on the grid when it is on)
 } g_drag;
 
 // ---- a selection of several ----
@@ -3484,8 +3485,8 @@ std::vector<uint8_t*> several_objects(std::vector<uint8_t*> roots, bool moving, 
 void start_drag(POINT p) {
     g_drag = Drag();
     if (const std::vector<uint8_t*> roots = several(); !roots.empty()) {   // a selection of several: all that moves, together
+        // what moves with the cursor; the cars, the rails and what keeps to the track go where it is let go (drop_several)
         g_drag.objects = several_objects(roots, true, &g_drag.ride);
-        if (g_drag.objects.empty()) return;   // only cars, rails, factories ...: nothing to drag
         g_drag.several = true;
         g_drag.active = true;
         g_drag.start = p;
@@ -3509,13 +3510,15 @@ void continue_drag(POINT p) {
     float dx = static_cast<float>(p.x - g_drag.start.x), dy = static_cast<float>(p.y - g_drag.start.y);
     if (!g_drag.moved && std::fabs(dx) + std::fabs(dy) < 3) return;   // a click, not a drag
     g_drag.moved = true;
-    {   // the grid (Ctrl+G) as for placing: the first object to its nearest point, the others (its guns, pieces) with it
+    if (!g_drag.before.empty()) {   // the grid (Ctrl+G) as for placing: the first object to its nearest point, the others (its guns, pieces) with it
         const State& s = g_drag.before[0];
         float gx = s.x + dx, gy = s.y + dy;
         grid_snap(gx, gy);
         dx = gx - s.x;
         dy = gy - s.y;
     }
+    g_drag.dx = dx;
+    g_drag.dy = dy;
     for (size_t i = 0; i < g_drag.objects.size(); ++i) {
         uint8_t* o = g_drag.objects[i];
         const State& s = g_drag.before[i];
@@ -3542,6 +3545,8 @@ void continue_drag(POINT p) {
     }
 }
 
+void drop_several(float dx, float dy);   // a drag of several let go, below (the mirror's machinery)
+
 // A region's fog goes with the region's height (end_drag, nudge): the objects moved from `before`.
 void move_region_fogs(const std::vector<uint8_t*>& objects, const std::vector<State>& before) {
     for (size_t i = 0; i < objects.size(); ++i) {
@@ -3561,7 +3566,7 @@ void end_drag() {
         // a drag whose objects all end where they began - back to the start, or less than half a cell of
         // the grid from a grid point (continue_drag snaps them) - is a click: no step of the history and
         // nothing "not saved" (before, OpMove was committed with no change and the redo cleared)
-        bool same = true;
+        bool same = !g_drag.several || (std::fabs(g_drag.dx) < 0.5f && std::fabs(g_drag.dy) < 0.5f);
         for (size_t i = 0; i < g_drag.objects.size() && same; ++i) {
             const State& s = g_drag.before[i];
             uint8_t* o = g_drag.objects[i];
@@ -3576,17 +3581,8 @@ void end_drag() {
             return;
         }
     }
-    if (g_drag.active && g_drag.moved && g_drag.several) {   // a selection of several: where it was dropped, as Shift+arrows put it
-        unsigned stay = 0;
-        const std::vector<uint8_t*> roots = several();
-        several_objects(roots, true, nullptr, &stay);
-        move_region_fogs(g_drag.objects, g_drag.before);
-        commit({"OpMove", "move"}, g_drag.objects, g_drag.before);
-        const float dx = at<float>(g_drag.objects[0], O_X) - g_drag.before[0].x, dy = at<float>(g_drag.objects[0], O_Y) - g_drag.before[0].y;
-        // the objects selected that moved (a host's guns and pieces are its part, as in "selected %u objects")
-        MESSAGE("MsgMovedSeveral", "moved %u objects by %+.0f,%+.0f%s", static_cast<unsigned>(roots.size() - stay), dx, dy,
-                stay ? ui_printf(ui_format("MsgSeveralStay", " - %u stay: they keep to the track"),
-                                 stay).c_str() : "");
+    if (g_drag.active && g_drag.moved && g_drag.several) {   // a selection of several: all of it where it was let go
+        drop_several(g_drag.dx, g_drag.dy);
         g_drag = Drag();
         if (!g_test && GetCapture()) ReleaseCapture();
         return;
@@ -3766,7 +3762,7 @@ void select_several(const std::vector<uint8_t*>& roots, uint8_t* first) {
         MESSAGE("MsgSelectedTrack", "selected %u objects, %u rails among them - Ctrl+M: mirror (Shift: top-bottom); Ctrl+C: copy; Del: delete",
                 static_cast<unsigned>(roots.size()), rails);
     else
-        MESSAGE("MsgSelectedSeveral", "selected %u objects - drag or Shift+arrows: move; Del: delete; Ctrl+C: copy; Ctrl+click: one in or out",
+        MESSAGE("MsgSelectedSeveral", "selected %u objects - drag: move them all; Shift+arrows: nudge what is off the track; Del: delete; Ctrl+C: copy; Ctrl+click: one in or out",
                 static_cast<unsigned>(roots.size()));
 }
 
@@ -12605,14 +12601,22 @@ void mirror_clipboard(mirror::Axis a) {
 
 // Ctrl+M, Ctrl+Shift+M, the Select tool's MIRROR, the Menu's MIRROR: the selection mirrored where it stands,
 // one step of the history (above); with nothing selected, the copy.
-void mirror_selection(mirror::Axis a) {
+// `shift`, not null: the selection moved by shift->dx, dy instead of mirrored - a drag of several with rails in it
+// (drop_several): the rails laid again at the new place, on the map's lattice by the nearest rail end as a paste
+// puts them (track_place), the trains on them, what stands by them and the lines between their points with them.
+struct Shift {
+    float dx = 0, dy = 0;
+};
+void transform_selection(mirror::Axis a, const Shift* shift) {
     const std::vector<uint8_t*> roots = selected_roots();
     if (roots.empty()) {
-        mirror_clipboard(a);
+        if (!shift) mirror_clipboard(a);
         return;
     }
-    end_strokes("mirror");
-    end_line();
+    if (!shift) {   // (a drag lets go itself)
+        end_strokes("mirror");
+        end_line();
+    }
     const bool lr = a == mirror::Axis::LeftRight;
     std::vector<uint8_t*> rails, chosen;   // the selected rails; all the mirror takes, the one clicked last first
     std::set<uint8_t*> dots;               // the selected rails' points
@@ -12701,7 +12705,8 @@ void mirror_selection(mirror::Axis a) {
         for (uint8_t* r : roots)
             if (!is_car(r)) span(at<float>(r, O_X), at<float>(r, O_Y));
     const float ax = at<float>(src[0], O_X), ay = at<float>(src[0], O_Y);
-    const float ox = lr ? static_cast<float>(lo_x + hi_x - ax) : ax, oy = lr ? ay : static_cast<float>(lo_y + hi_y - ay);
+    float ox = lr ? static_cast<float>(lo_x + hi_x - ax) : ax, oy = lr ? ay : static_cast<float>(lo_y + hi_y - ay);
+    if (shift) ox = ax + shift->dx, oy = ay + shift->dy;
     // what the mission holds by map points follows what it points at: a train's order (its rail point, the object
     // it is to attack, the area a mirrored train watches), an arrival's entry and task points, a factory plan's
     // and a start train's points - each on a rail point of the mirrored rails goes to that point's new place
@@ -12755,7 +12760,7 @@ void mirror_selection(mirror::Axis a) {
         follow(train.x2, train.y2, nullptr);
     }
     unsigned one = 0;
-    mirror_copy(piece, a, &one);
+    if (!shift) mirror_copy(piece, a, &one);
 
     std::vector<uint8_t*> touched = src;   // the step's objects: the mirrored, the cars that go, every other car
     touched.insert(touched.end(), doomed.begin(), doomed.end());
@@ -12786,7 +12791,10 @@ void mirror_selection(mirror::Axis a) {
         pos_relink(touched[i] + E_REAR_DOT, before[i].rear_to);
     }
     LaidCopy laid;
-    if (!rails.empty()) laid = lay_copy_rails(piece, ox, oy, 0);
+    float rise = 0;   // a shift: the rails onto the lattice (and joined at a rail end there), as high above the ground as they were
+    if (shift && !rails.empty())
+        if (const int r0 = first_rail(piece); r0 >= 0) track_place(piece, r0, ox, oy, rise);
+    if (!rails.empty()) laid = lay_copy_rails(piece, ox, oy, rise);
     laid.of.resize(src.size(), nullptr);
     // the objects to their mirrored places, turned: a host first, its guns and pieces after it
     for (size_t i = 0; i < src.size(); ++i) {
@@ -12796,6 +12804,7 @@ void mirror_selection(mirror::Axis a) {
         const float px = ox + c.dx, py = oy + c.dy;
         float pz = ground_z(vid_of(o), px, py) + c.lift;   // as a drag: as high above the ground as it was
         if (c.host >= 0) pz = at<float>(src[static_cast<size_t>(c.host)], O_Z) + c.state.z - piece.objects[static_cast<size_t>(c.host)].state.z;
+        else if (shift && c.level && !is_region(o)) pz = c.state.z + rise;   // moved: by the track's new height
         else if (is_region(o) || c.level) pz = before[i].z;   // a region's level; what stands by the track's height
         reinterpret_cast<MoveTo_t>(OBJECT_MOVE_TO)(o, nullptr, px, py, pz);
         // turned - or only its linked object brought along (a post's halo, a building's flag: Object_SetDirection puts it there)
@@ -12839,7 +12848,10 @@ void mirror_selection(mirror::Axis a) {
     for (uint8_t* car : areas) {   // the area a mirrored train watches: its middle in the mirror (a screen point and its height)
         const auto order = g_patrols.find(car);
         if (order == g_patrols.end()) continue;
-        if (lr) order->second.x = static_cast<int>(std::lround(lo_x + hi_x - order->second.x));
+        if (shift) {
+            order->second.x += static_cast<int>(std::lround(ox - ax));
+            order->second.y += static_cast<int>(std::lround(oy - ay));
+        } else if (lr) order->second.x = static_cast<int>(std::lround(lo_x + hi_x - order->second.x));
         else order->second.y = static_cast<int>(std::lround(lo_y + hi_y - (order->second.y + order->second.z) - order->second.z));
         ++followed;
     }
@@ -12881,7 +12893,7 @@ void mirror_selection(mirror::Axis a) {
         was.push_back(state_of(m));
         was.back().present = false;
     }
-    commit({"OpMirror", "mirror"}, objects, was);
+    commit(shift ? UiText{"OpMove", "move"} : UiText{"OpMirror", "mirror"}, objects, was);
     Operation& op = g_undo.back();
     if (!laid.grid.empty()) {
         op.grid = laid.grid;
@@ -12922,6 +12934,14 @@ void mirror_selection(mirror::Axis a) {
         if (!g_selection.empty() && r == g_selection[0]) first = o;
     }
     const float cx = static_cast<float>(lo_x + hi_x) / 2, cy = static_cast<float>(lo_y + hi_y) / 2;
+    if (shift)
+        patch::log("edit: moved with the track by %+.1f,%+.1f (dragged %+.1f,%+.1f): %u objects, %u rails laid (%u refused), %u cars on them, "
+                   "%u cars taken away, %u push lines moved, %u gone, %u of the mission's points followed, %u cells of ground",
+                   ox - ax, oy - ay, shift->dx, shift->dy, static_cast<unsigned>(src.size()),
+                   static_cast<unsigned>(std::count_if(laid.made.begin(), laid.made.end(), [](uint8_t* o) { return class_of(o) == B_RAIL; })),
+                   laid.refused, static_cast<unsigned>(ride.size()) - cars_lost, static_cast<unsigned>(doomed.size()) + cars_lost,
+                   static_cast<unsigned>(piece.lines.size()), lines_gone, followed, static_cast<unsigned>(laid.grid.size()));
+    else
     patch::log("edit: mirror %s around %s %.2f: %u objects of the selection, %u rails laid (%u refused), %u cars on them, %u cars taken away, "
                "%u push lines moved, %u gone, %u of the mission's points followed, %u cells of ground",
                mirror_word(a).english, lr ? "x" : "y", lr ? cx : cy, static_cast<unsigned>(src.size()),
@@ -12942,7 +12962,99 @@ void mirror_selection(mirror::Axis a) {
                               script_lines);
         return text;
     };
-    MESSAGE("MsgMirrored", "mirrored %s: %s%s", mirror_word(a).get(), copy_summary(piece).c_str(), notes().c_str());
+    if (shift)
+        MESSAGE("MsgMovedBlock", "moved with the track by %+.0f,%+.0f: %s%s", ox - ax, oy - ay, copy_summary(piece).c_str(), notes().c_str());
+    else
+        MESSAGE("MsgMirrored", "mirrored %s: %s%s", mirror_word(a).get(), copy_summary(piece).c_str(), notes().c_str());
+}
+
+void mirror_selection(mirror::Axis a) { transform_selection(a, nullptr); }
+
+// The rail point of the track `c` stands on (what its links reach) nearest to the screen point sx, sy.
+uint8_t* nearest_own_dot(uint8_t* c, float sx, float sy) {
+    uint8_t* start = at<uint8_t*>(c, E_FRONT_DOT);
+    if (!start) return nullptr;
+    std::set<uint8_t*> seen{start};
+    std::vector<uint8_t*> open{start};
+    uint8_t* best = nullptr;
+    float nearest = 1e30f;
+    while (!open.empty() && seen.size() < 20000) {
+        uint8_t* d = open.back();
+        open.pop_back();
+        const POINT p = dot_screen(d);
+        const float e = std::hypot(static_cast<float>(p.x) - sx, static_cast<float>(p.y) - sy);
+        if (e < nearest) nearest = e, best = d;
+        for (int k = 0; k < links_of(d); ++k)
+            if (uint8_t* n = at<uint8_t*>(link_at(d, k), LINK_DOT); n && seen.insert(n).second) open.push_back(n);
+    }
+    return best;
+}
+
+// A drag of a selection of several let go `dx`, `dy` from where it began (the maintainer's test of 2026-12-02: a box
+// over his train, a drag, and only the one car under the cursor took its train along; before, the cars, rails and
+// what keeps to the track stayed where they were while the line said "drag: move"). What moves with the cursor has
+// moved already. With rails in the selection all of it moves as one block, the rails laid again at the new place with
+// the trains on them (transform_selection's shift). Without rails each selected train goes where a dragged car goes
+// (move_train: onto the track near its car's new place), or, with no track there, along its own track to the point
+// nearest to that place; a factory, repair point, semaphore, mine or money crate as when dragged alone
+// (resnap_on_track: onto the track near its new place, with its line). One step of the history.
+void drop_several(float dx, float dy) {
+    const std::vector<uint8_t*> roots = several();
+    if (std::any_of(roots.begin(), roots.end(), [](uint8_t* o) { return class_of(o) == B_RAIL; })) {
+        for (size_t i = 0; i < g_drag.objects.size(); ++i) apply(g_drag.objects[i], g_drag.before[i]);   // all of it from where it was
+        const Shift shift{dx, dy};
+        transform_selection(mirror::Axis::LeftRight, &shift);
+        return;
+    }
+    const size_t steps = g_undo.size();
+    unsigned moved = 0, trains = 0, own = 0, stay = 0, bound = 0;
+    if (!g_drag.objects.empty()) {
+        move_region_fogs(g_drag.objects, g_drag.before);
+        commit({"OpMove", "move"}, g_drag.objects, g_drag.before);
+    }
+    for (uint8_t* r : roots) moved += moves_with_several(r);
+    std::set<uint8_t*> done;   // one car of each train
+    for (uint8_t* r : roots) {
+        if (!is_car(r) || removed(r) || done.count(r)) continue;   // (r: the train's car to lay it by, below)
+        const std::vector<uint8_t*> train = train_of(r);
+        done.insert(train.begin(), train.end());
+        // the car the drag took, when it is of this train: that one goes where the cursor was let go
+        if (!g_selection.empty() && std::find(train.begin(), train.end(), g_selection[0]) != train.end()) r = g_selection[0];
+        const float sx = at<float>(r, O_X) + dx, sy = at<float>(r, O_Y) - at<float>(r, O_Z) + dy;
+        const std::vector<uint8_t*> cars = all_cars();
+        const std::vector<State> before = states(cars);
+        bool ok = move_train(r, sx, sy), along = false;
+        if (!ok)
+            if (uint8_t* d = nearest_own_dot(r, sx, sy)) {
+                const POINT p = dot_screen(d);
+                ok = along = move_train(r, static_cast<float>(p.x), static_cast<float>(p.y));
+            }
+        if (!ok) {
+            ++stay;
+            continue;
+        }
+        commit_cars({"OpMoveTrain", "move train"}, cars, before);
+        ++(along ? own : trains);
+    }
+    for (uint8_t* r : roots) {   // what keeps to the track, as when dragged alone
+        if (is_car(r) || removed(r) || moves_with_several(r)) continue;
+        const size_t had = g_undo.size();
+        resnap_on_track(r, at<float>(r, O_X) + dx, at<float>(r, O_Y) + dy, at<int>(r, O_DIRECTION), {"OpMove", "move"}, true);
+        ++(g_undo.size() > had ? bound : stay);
+    }
+    merge_steps(static_cast<unsigned>(g_undo.size() - steps), {"OpMove", "move"});
+    patch::log("edit: drag of several by %+.0f,%+.0f: %u objects moved, %u trains onto the track there, %u along their own track, "
+               "%u by the track there, %u stay", dx, dy, moved, trains, own, bound, stay);
+    auto parts = [&] {
+        std::string text;
+        if (moved) text += ui_printf(ui_format("MsgDragObjects", " - %u objects"), moved);
+        if (trains) text += ui_printf(ui_format("MsgDragTrains", " - %u trains onto the track there"), trains);
+        if (own) text += ui_printf(ui_format("MsgDragOwnTrack", " - %u trains along their own track (no track there)"), own);
+        if (bound) text += ui_printf(ui_format("MsgDragBound", " - %u factories, posts or mines to the track there"), bound);
+        if (stay) text += ui_printf(ui_format("MsgDragStay", " - %u stay where they were (no room on the track)"), stay);
+        return text;
+    };
+    MESSAGE("MsgDraggedSeveral", "moved the selection by %+.0f,%+.0f%s", dx, dy, parts().c_str());
 }
 
 // ---- the Delete tool's sweep ----
@@ -18331,8 +18443,17 @@ struct OverlayDrawing {   // the overlay of this frame being drawn (track_joints
     ~OverlayDrawing() { g_overlay_drawing = false; }
 };
 
+// The box a selected object's corner marks are drawn on: what its picture shows (its frame's pixels), else its box.
+Box marked_box(uint8_t* o) {
+    SpriteFrame f;
+    Box b;
+    if (is_region(o) || !sprite_frame(o, f) || !frame_pixels_box(f, 2, b)) b = box_of(o);
+    return b;
+}
+
 // A selection of several: every object's circle (the one of the selection's, as for one object) and the corners of
 // its picture's box, bright, with a dark edge so they show on light ground; the box being drawn in the Select tool.
+// While it is dragged, the marks of what goes only when let go (cars, rails, what keeps to the track) show where.
 void draw_several(float cam_x, float cam_y) {
     const std::vector<uint8_t*> roots = several();
     static std::vector<uint8_t*> last_roots, objects;   // the groups found again when the selection or the map changed
@@ -18362,21 +18483,22 @@ void draw_several(float cam_x, float cam_y) {
         }
     };
     for (uint8_t* o : roots) {   // on what its picture shows (its frame's pixels), else its box
+        const bool later = g_drag.active && g_drag.several && g_drag.moved && !moves_with_several(o);
+        const float lx = later ? g_drag.dx : 0, ly = later ? g_drag.dy : 0;
         if (class_of(o) == B_RAIL) {   // a rail: three marks along it, its two ends and its middle (a box over a line took a hundred of them)
             const rail::Rail q = rail_shape_of(nvid_of(o), at<float>(o, O_X), at<float>(o, O_Y), at<float>(o, O_Z), at<int>(o, O_DIRECTION));
             const uint32_t colour = !g_selection.empty() && o == g_selection[0] ? 0xffffffff : 0xf0f0e060;
             for (int k = 0; k < 3; ++k) {
                 const rail::Point e = k < 2 ? rail::end_of(q, k) : rail::Point{q.x, q.y};
-                const float sx = static_cast<float>(e.x) - cam_x, sy = static_cast<float>(e.y) - at<float>(o, O_Z) - cam_y;
+                const float sx = static_cast<float>(e.x) - cam_x + lx, sy = static_cast<float>(e.y) - at<float>(o, O_Z) - cam_y + ly;
                 const float r = k < 2 ? 2.0f : 3.0f;
                 fill_rect(sx - r - 1, sy - r - 1, sx + r + 1, sy + r + 1, 0xc0000000);
                 fill_rect(sx - r, sy - r, sx + r, sy + r, colour);
             }
             continue;
         }
-        SpriteFrame f;
-        Box b;
-        if (is_region(o) || !sprite_frame(o, f) || !frame_pixels_box(f, 2, b)) b = box_of(o);
+        Box b = marked_box(o);
+        b = {b.l + lx, b.t + ly, b.r + lx, b.b + ly};
         corners(b, !g_selection.empty() && o == g_selection[0] ? 0xffffffff : 0xf0f0e060);
     }
     if (g_box.active) {
@@ -19152,6 +19274,12 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
             uint8_t* member = nullptr;   // one of a selection of several under the cursor
             for (uint8_t* h : here)
                 if (!member && std::find(roots.begin(), roots.end(), h) != roots.end()) member = h;
+            if (!member && select_tool && !ctrl_down())   // beside a member's picture but within its marks: still the selection
+                for (uint8_t* r : roots)
+                    if (!member && class_of(r) != B_RAIL) {
+                        const Box b = marked_box(r);
+                        if (x >= b.l - 3 && x <= b.r + 3 && y >= b.t - 3 && y <= b.b + 3) member = r;
+                    }
             uint8_t* chosen = roots.empty() && !g_selection.empty() && std::find(here.begin(), here.end(), g_selection[0]) != here.end()
                                   ? g_selection[0] : nullptr;   // the one selected, under the cursor
             const bool again = std::hypot(x - g_last_click_x, y - g_last_click_y) <= AGAIN_REACH;

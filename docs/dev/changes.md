@@ -1294,6 +1294,11 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       The train keeps its order of cars, coupling, directions, army, the cars' settings and its order; a mod's car
       is copied by its mod's name, so another game with the mod pastes it too. A box with only rails in it takes
       them. Before, the copy and the mirror refused a car without its rails selected.
+  113. a dragged selection of several in the editor takes everything along (editor-objects.md "Several objects at
+      once"): a press on any selected object or within its marks drags the whole selection; a train goes onto the
+      track where it is let go (or along its own track to the nearest point), a factory, post or mine to the track
+      there, and with rails selected the track moves as one block with what stands on it. One undo. Before, the
+      cars, rails and buildings of the track stayed where they were.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

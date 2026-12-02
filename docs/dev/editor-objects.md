@@ -219,11 +219,34 @@ selection. A box of a few pixels is a click on the ground (nothing selected). A 
 line's rails unless the row's BOX TAKES is WITH RAILS ("Mirroring" below); a box with nothing in it but rails takes them,
 whatever the row says (it was drawn for them: "only rails: taken" in the log). Each object selected has its circle and corner marks
 round what its picture shows (its frame's pixels, not the image, which is often far wider), the one clicked last white and the others yellow; the status line says how many. A drag of any
-of them, or Shift+arrows (Ctrl+Shift 8), moves them all by the same step, keeping their places to each other, as one
-object is moved (the height above the ground kept, the guns and pieces riding with their hosts, a region's fog);
-one step of the history, one Ctrl+Z. What does not move alone does not move with them either, and the line says how
-many stayed: a train's car, a rail, a mine (VID 86, on a rail point), the factory (102), the repair point (104) and the
-semaphore - their places on the track matter; move them one by one. Del deletes them all in one step (a car only
+of them moves them all by the same step, keeping their places to each other, as one object is moved (the height above
+the ground kept, the guns and pieces riding with their hosts, a region's fog); one step of the history, one Ctrl+Z.
+A press on a selected object, or within the corner marks round its picture, takes the whole selection (before, a press
+just beside a car's pixels started a box and the selection fell back to nothing, then to the one car: the maintainer's
+test of 2026-12-02, "and dragging the selected objects?"). What keeps to the track goes where the drag is let go
+(`drop_several`; their marks move with the cursor meanwhile):
+- with rails in the selection everything moves as one block: the rails are taken up and laid again at the new place
+  by the mirror's machinery with a shift instead of a mirror (`transform_selection`), put on the map's lattice by the
+  nearest rail end as a paste puts them (`track_place`) and as high above the ground as they were; the trains on them,
+  the factories, posts, mines and crates by them and the push lines between their points go with them; "moved with
+  the track by +71,+50: ...";
+- without rails each selected train is laid where a dragged car goes (`move_train`): the car the drag took, else a
+  selected car of that train, onto the track near its new place, the others coupled along the track as they were; with
+  no track there, along its own track to the point nearest to that place (`nearest_own_dot`) - so a train never leaves
+  the rails and never hangs in the air; only where even that has no room it stays, and the line says so;
+- a factory, repair point, semaphore, mine or money crate without its rails goes as when dragged alone
+  (`resnap_on_track`): onto the track near its new place, with its line made anew, or where it was let go when there is
+  none;
+- all of it one step of the history (`merge_steps`); the line says what went where: "moved the selection by +215,+260 -
+  2 objects - 1 trains along their own track (no track there)".
+Shift+arrows (Ctrl+Shift 8) still move only what is off the track; the cars, the rails and what keeps to the track
+stay, and the line says how many (the maintainer's decision). Checked in the rig on the sandbox (`buildig	10`,
+`t11`, English, 1024 x 768): a train of four with two mod cars boxed and dragged by its third car onto the line down to
+the fort - "1 trains onto the track there", the car taken at the cursor; with two trees boxed as well, dragged there
+(the trees moved by the drag, the train on the line) and onto open ground (the train along its own track to the
+nearest point); with WITH RAILS a box over the train, the trees and the junction beside them (9 rails) dragged one
+step of the lattice (+71,+50): all of it laid again there, the train on its rails; each undone in one step. The
+painted gravel bed of the ground stays where the rails were (the ground is not moved, as with the mirror). Del deletes them all in one step (a car only
 itself; Shift+Del with a car its whole train, as before). Ctrl+C copies them all - the guns and pieces with their
 hosts, the rails with their beds, a train with the rails under it ("A train and the rails under it" below) -, Ctrl+V pastes them with the first one at the cursor and the
 others where they stood from it, Ctrl+D beside the group (its whole width + 8 px), also into another editor (the
@@ -327,8 +350,8 @@ selected car now brings what it stands on by itself, for Ctrl+C, Ctrl+D and the 
 - A new check in `lay_problem`, for the paste and a drag of a train alike: a car whose middle is more than
   `CAR_PAST_END` (12 px) from the middle of its two rail ends hangs past a dead end; it is refused as "the track from there is too short for the train (a dead end)".
 - Nudging with Shift+arrows stays refused for the cars, the rails and the buildings on the track (the maintainer's
-  decision), with a shorter line: "Shift+arrows do not move VID %d: it keeps to the track". So does a drag of several
-  that holds them: those stay, and the line says how many.
+  decision), with a shorter line: "Shift+arrows do not move VID %d: it keeps to the track". A drag of several moves
+  them ("Several objects at once" above).
 
 Checked in the rig (2026-12-02, English, `buildig	2` - `t7` of the branch's build): on the sandbox the enemy's
 train of 3 selected with a box and copied ("3 train cars with the 3 rails under them"), pasted on open ground (3 rails
