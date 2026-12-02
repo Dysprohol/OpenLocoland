@@ -350,7 +350,14 @@ that train left its range; the enemy's two game mortar cars took 90 from ours in
 point Shift+B was pressed at, at 1024 x 768 and at 1920 x 1080 with the interface twice its size (the boxes at the
 normal size, as the game's list); with 27 copies of the mod (28 cars) two pages, Page Down and a click on the pages'
 line's halves turned them, the digit 1 on page 2 made its first car at the pointer. The example mod's own
-`icons\car.png` was used for the car and the mortar's icon made, as `mods.txt` says.
+`icons\car.png` was used for the car and the mortar's icon made, as `mods.txt` says. Later the same day: the box
+widened to the Polish name (37 letters) and stopped at 48 for a longer one, its line clicked at the far right made
+the car; in the game's factory panel the example's own `icons\car.png`, its tip in Polish, German, Hungarian and
+Russian, and the Russian box in Cyrillic; ordered there, the car was charged (40) and built - the queue went down
+and a car of its type was made (its "unit created" sound) - but it was not seen leaving onto the track. The sound
+log: the standing mortar (the enemy's, by our car) and the car's gun both played 52 (`big_mortar.wav`) at their
+shots, their shells' bursts 11; a mod's own test sound was opened from its folder (with the file taken away,
+`error.log` named it).
 
 **How the game applies mods** (`src/LocoFix/mods.cpp`, `mods_merge.h`). As LocoFix starts it reads the
 game folder's `objects.res` - the file Setup built, which stays as it is - and applies the mods in use
