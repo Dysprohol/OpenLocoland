@@ -47,14 +47,31 @@ on the clipboard (the button reads "Copied" for two seconds; the log gets "launc
 copied"). Locoland.exe and its file version (2.5.0.1, the original's) stay as they are.
 
 **Updates.** "Sprawdź aktualizacje" / "Check for updates" in the launcher asks GitHub for the latest
-release; a newer one than the running version is offered with its Setup.exe, downloaded into the
-Downloads folder and started on a click (LocoFix fix 33) - on the folder the game is installed in, as
-Setup started by itself opens on the existing install too; the box "przy starcie" / "at start" next to
-it (on by default; unticked, it stays off) checks as the launcher opens, at most once a day. The box
-"Także wersje testowe" / "Include pre-releases" under the button (off by default) takes the newest
-release pre-releases included and names one "(test version)"; without it a player on a pre-release
-is offered the next release as anyone else (`update_version.h`: v0.2.12 < v0.2.13-beta.1 < v0.2.13).
-Nothing is updated by itself.
+release (LocoFix fix 33) and always answers in a box as well as on its line: a newer version as the
+question "New version v0.2.13 is out (you have v0.2.12). Download and install it now?" with Yes /
+Later (the buttons named in the pack's language by a hook, not Windows' Yes / No), anything else as
+a plain message. Yes downloads its Setup.exe into the Downloads folder (size, SHA-256, the zone
+mark) and starts it with `--target` this game's folder, and the game closes; Later leaves Download
+(then Run Setup, which asks first) on the line. Three boxes under the button, each with a
+one-sentence hint (a tooltip: what it does and what it does not), kept as soon as they are clicked:
+"Sprawdzaj aktualizacje przy starcie" / "Check for updates at start" (`UpdateCheckAtStart`, on by
+default) checks as the launcher opens, at most once a day, and asks the same question once per
+version found (`UpdateAsked`, the tag asked about; after that only the line says it; no connection
+gives no box, only a calm line); "Pobieraj aktualizacje automatycznie" / "Download updates
+automatically" (`UpdateAutoDownload`, off by default: `AUTO_DOWNLOAD_DEFAULT` in `update_check.cpp`,
+the one place) downloads a newer version found at start in the background instead and then asks
+"Version v0.2.13 is downloaded. Install it now?"; "Także wersje testowe" / "Include pre-releases"
+(off by default) takes the newest release pre-releases included and names one "(test version)";
+without it a player on a pre-release is offered the next release as anyone else (`update_version.h`:
+v0.2.12 < v0.2.13-beta.1 < v0.2.13). The automatic download follows that box as the check does.
+Nothing installs without a Yes, and the launcher never waits for the network: OK starts the game at
+any time and stops a download. With no check under way the line names both versions, "You have
+v0.2.14-beta.2. Latest: v0.2.14-beta.2 (checked today)." LocoFix.log gets a line for every step: the
+settings, asked, the answer, downloaded, declined. A test against a stand-in release:
+`LOCOFIX_UPDATE_TEST=<file.json>` (a saved or hand-written API answer with a higher `tag_name`, its
+Setup a `file:///` address; changes.md item 33 has the steps) on a game built with a numbered
+LocoFix (`build_locofix.build(dir, version=...)`, then `build.py --locofix`); in test mode the
+settings live in the test key.
 
 **Problem reports.** Beside it, "Folder gry" / "Game folder" (a player's idea on the project's Discord, 2026-11-30) opens the game's folder in Explorer, for one's maps, mods and music (`report.cpp`, `open_game_folder`). "Zgłoś problem" / "Report a problem" at the bottom left of the launcher writes
 `OpenLocoland-report-<date>.zip` to the desktop - the logs of `logs\` (this start's and the previous

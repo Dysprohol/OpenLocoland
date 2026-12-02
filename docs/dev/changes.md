@@ -483,7 +483,26 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       version", no Download; with v0.2.13 out - offered with the box off and on, and to the build
       after the beta tag; the beta with the box on and only the beta listed - "the latest version";
       the launcher's row with the box in Polish, English and Russian looked at in its screenshots,
-      and missions 1, 2 and 8 loading after its OK,
+      and missions 1, 2 and 8 loading after its OK.
+      Since 2026-12 (the maintainer's "clear updates") the button always answers in a box too, and a
+      newer version is a question, "New version ... is out (you have ...). Download and install it
+      now?", Yes / Later (named in the pack's language by a CBT hook); Yes downloads and starts
+      Setup with `--target` at once. The check at start asks once per version (`UpdateAsked`); the
+      box "Download updates automatically" (`UpdateAutoDownload`, off: `AUTO_DOWNLOAD_DEFAULT`)
+      downloads it in the background instead and then asks "Version ... is downloaded. Install it
+      now?". "at start" became "Check for updates at start", the three boxes stand under the button,
+      each with a tooltip hint (comctl32 loaded by LocoFix: the exe does not load it), and the idle
+      line names both versions ("You have ... Latest: ... (checked today)."). A question waits until
+      the launcher is on the screen (a dialog shows itself only once its first messages are done; a
+      saved test answer came before it). Checked 2026-12-02 in the rig with a DLL built as
+      v0.2.14-beta.2 against a saved answer v0.2.14 (file:/// Setup): the question at start and
+      Later (the line keeps Download, UpdateAsked written); the next start no box, "was asked about
+      before"; the button asks again; the line "You have v0.2.14-beta.2. Latest: v0.2.14 (checked
+      today)" and "(checked 2026-11-30)"; the automatic download (size, SHA-256, zone mark,
+      Downloads) then the install question, Later leaving Run Setup; an unreachable host - no box at
+      start, the calm line, the button's box with the notice; Yes - downloaded, Setup started with
+      --target the game's folder, the game closed; English and Polish. The hints are registered (3
+      tools) but the rig's cursor did not bring one up: not seen,
   34. the neutrals and the pirates of an editor map (`factions.cpp`, MAP_RULES.md 6d): on a map
       whose script has `#define FACTIONS 1` (the editor writes it, read from `<map>.lgc` in the
       `Level_Load` wrapper of `frame_limit.cpp`) the army test of `Object_FindTarget` (0x449f7b ...

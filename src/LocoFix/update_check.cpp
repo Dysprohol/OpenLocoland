@@ -1,6 +1,20 @@
-// "Check for updates" in the launcher: a row under the options' with the button, a box to check at
-// the start (on by default, at most once a day), a link to the project's releases on GitHub and a
-// line with the result.
+// "Check for updates" in the launcher: the button and a link to the project's releases on GitHub,
+// under them three boxes - "Check for updates at start" (on by default, at most once a day), "Download
+// updates automatically" (off by default: AUTO_DOWNLOAD_DEFAULT) and "Include pre-releases" - each with
+// a hint (a tooltip: what it does and what it does not), and a line with the result.
+//
+// What a player sees (the maintainer's "idiot-proof", 2026-12): the button always answers in a box as
+// well as on the line - a newer version as a question "New version v0.2.13 is out (you have v0.2.12).
+// Download and install it now?" (Yes / Later; Yes downloads and then starts Setup at once), anything
+// else as a plain message. The check at start asks the same question once per version found
+// (UpdateAsked: the tag asked about; later the line alone says it). With "Download updates
+// automatically" ticked the check at start downloads the newer version's Setup in the background
+// instead (the same checks as Download: size, SHA-256, the zone mark, the Downloads folder) and then
+// asks "Version v0.2.13 is downloaded. Install it now?" - Yes starts Setup with --target and the game
+// closes. Nothing is installed without a Yes, and the launcher never waits for the network (the check
+// and the download are threads of their own; OK starts the game at any time and stops a download).
+// With no check today the line names both versions: "You have v0.2.14-beta.2. Latest: v0.2.14-beta.2
+// (checked today)." Every step - asked, answered, downloaded, declined - is a line of LocoFix.log.
 //
 // The check asks GitHub's API for the latest release - WinHTTP in a thread of its own, the answer
 // awaited 5 s, so the launcher never waits - and reads its tag, its page and the Setup.exe it holds.
@@ -19,8 +33,9 @@
 // update the install. Nothing is downloaded without a click: the check runs from the button or, with
 // the box ticked (the default: no value in the registry is on; the player's choice is saved as soon as
 // the box is clicked), as the launcher opens - at most once a day (not when UpdateLastCheck is today's)
-// and without a window: only the line, which says calmly when there was no connection; the link opens
-// the page in the browser, its right button copies the address.
+// and, when nothing new is found or there is no connection, without a window: only the line, which
+// says calmly when there was no connection; the link opens the page in the browser, its right button
+// copies the address.
 //
 // When GitHub cannot be reached (no network, the repository gone) the line shows the notice of
 // update.txt in the game folder - a line per language pack code, en= for the others - or the
@@ -55,6 +70,7 @@
 #include "version_text.h"
 #include "zip_read.h"
 #include <bcrypt.h>
+#include <commctrl.h>
 #include <shellapi.h>
 #include <shlobj.h>
 #include <winhttp.h>
@@ -79,6 +95,11 @@ constexpr char REG_KEY[] = "SOFTWARE\\Gromada\\Locoland";   // RegPath in Locola
 constexpr char REG_AT_START[] = "UpdateCheckAtStart";
 constexpr char REG_LAST[] = "UpdateLastCheck";               // "<date> <tag>"
 constexpr char REG_PRERELEASES[] = "UpdatePrereleases";      // the box "Include pre-releases"
+constexpr char REG_AUTO_DOWNLOAD[] = "UpdateAutoDownload";   // the box "Download updates automatically"
+constexpr char REG_ASKED[] = "UpdateAsked";                  // the tag the launcher last asked about
+// "Download updates automatically" when the registry has no value (a new install, a player who never
+// clicked the box): off. The one place that says so.
+constexpr bool AUTO_DOWNLOAD_DEFAULT = false;
 constexpr wchar_t API_URL[] = L"https://api.github.com/repos/Dysprohol/OpenLocoland/releases/latest";
 constexpr wchar_t RELEASES_API_URL[] = L"https://api.github.com/repos/Dysprohol/OpenLocoland/releases?per_page=10";
 constexpr wchar_t RELEASES_URL[] = L"https://github.com/Dysprohol/OpenLocoland/releases";
@@ -99,15 +120,20 @@ constexpr int ID_GET = 1134;
 constexpr int ID_PRERELEASES = 1135;
 constexpr int ID_VERSION = 1136;   // "OpenLocoland version: v0.2.14-beta.2", above the row
 constexpr int ID_COPY = 1137;      // its Copy
+constexpr int ID_AUTO_DOWNLOAD = 1138;   // the box "Download updates automatically"
 constexpr int ID_MENU_OPEN = 1;
 constexpr int ID_MENU_COPY = 2;
 constexpr int VERSION_LINE = 15;  // the version line and Copy above the row, this much higher
 constexpr int ROW_Y = 250 + VERSION_LINE;        // dialog units: under the options' rows (options.cpp, 208 and the graphics row 222) and the mods' (mods.cpp, 236)
-constexpr int BOX_LINE = 15;      // the box "Include pre-releases", under the button
-constexpr int STATUS_LINE = 28;   // the result line and its button, under that box
-constexpr int ROW_HEIGHT = 56 + VERSION_LINE;   // dialog units added to the launcher: the version, the buttons, the box and three lines
+constexpr int BOX_LINE = 15;      // the first box ("Check for updates at start"), under the button
+constexpr int BOX_STEP = 12;      // the next box this much lower
+constexpr int STATUS_LINE = BOX_LINE + 3 * BOX_STEP + 1;   // the result line and its button, under the boxes
+constexpr int ROW_HEIGHT = STATUS_LINE + 28 + VERSION_LINE;   // dialog units added to the launcher: the version, the button, the boxes and three lines
 constexpr UINT WM_UPDATE_DONE = WM_APP + 40;       // a check or a download ended: lParam its Result
 constexpr UINT WM_UPDATE_PROGRESS = WM_APP + 41;   // bytes downloaded (wParam) of (lParam)
+constexpr UINT WM_UPDATE_ASK = WM_APP + 42;        // a question or a result in a box: wParam an Ask
+enum Ask : WPARAM { ASK_DOWNLOAD = 1, ASK_INSTALL, ASK_RESULT };
+constexpr UINT_PTR TIMER_ASK = 0x5C3E;      // a question waits for the launcher to be on the screen
 constexpr UINT_PTR TIMER_COPIED = 0x5C3D;   // "Copied" on the Copy button for COPIED_MS
 constexpr UINT COPIED_MS = 2000;
 constexpr UINT_PTR TIMER_CHECK = 0x5C3C;   // the check's 5 s: WinHTTP's own timeouts let a connection
@@ -146,7 +172,13 @@ bool g_at_start = true;                  // UpdateCheckAtStart: on unless the pl
 bool g_prereleases = false;              // UpdatePrereleases: off unless the player turned it on
 bool g_copied = false;                   // the Copy button says "Copied" (TIMER_COPIED)
 bool g_auto = false;                     // the check under way or last done began as the launcher opened
+bool g_auto_download = AUTO_DOWNLOAD_DEFAULT;   // UpdateAutoDownload
+bool g_download_auto = false;            // the download under way began by itself: its end asks to install
+bool g_install_after = false;            // the download under way ends in Setup: the player said Yes
 std::string g_last;                      // UpdateLastCheck
+std::string g_asked;                     // UpdateAsked
+HWND g_hints = nullptr;                  // the boxes' hints (a tooltip window)
+WPARAM g_waiting_ask = 0;                // the question waiting for the launcher (TIMER_ASK)
 DLGPROC g_launcher_proc = nullptr;
 HFONT g_font = nullptr, g_link_font = nullptr;   // the row's font, underlined for the link
 
@@ -161,12 +193,13 @@ std::wstring widen(const std::string& s) {
     return w;
 }
 
-// `text` with %1 and %2 replaced by `a` and `b`.
-std::wstring fill(const std::wstring& text, const std::wstring& a, const std::wstring& b = {}) {
+// `text` with %1, %2 and %3 replaced by `a`, `b` and `c`.
+std::wstring fill(const std::wstring& text, const std::wstring& a, const std::wstring& b = {}, const std::wstring& c = {}) {
     std::wstring out;
     for (size_t i = 0; i < text.size(); ++i) {
-        if (text[i] == L'%' && i + 1 < text.size() && (text[i + 1] == L'1' || text[i + 1] == L'2')) {
-            out += text[++i] == L'1' ? a : b;
+        if (text[i] == L'%' && i + 1 < text.size() && text[i + 1] >= L'1' && text[i + 1] <= L'3') {
+            const wchar_t n = text[++i];
+            out += n == L'1' ? a : n == L'2' ? b : c;
             continue;
         }
         out += text[i];
@@ -189,6 +222,16 @@ void read_settings() {
     if (RegQueryValueExA(key, REG_PRERELEASES, nullptr, &type, reinterpret_cast<BYTE*>(&value), &size) == ERROR_SUCCESS &&
         type == REG_DWORD)
         g_prereleases = value != 0;
+    // no value is AUTO_DOWNLOAD_DEFAULT
+    size = sizeof value;
+    if (RegQueryValueExA(key, REG_AUTO_DOWNLOAD, nullptr, &type, reinterpret_cast<BYTE*>(&value), &size) == ERROR_SUCCESS &&
+        type == REG_DWORD)
+        g_auto_download = value != 0;
+    char asked[64] = {};
+    size = sizeof asked - 1;
+    if (RegQueryValueExA(key, REG_ASKED, nullptr, &type, reinterpret_cast<BYTE*>(asked), &size) == ERROR_SUCCESS &&
+        type == REG_SZ)
+        g_asked = asked;
     char last[64] = {};
     size = sizeof last - 1;
     if (RegQueryValueExA(key, REG_LAST, nullptr, &type, reinterpret_cast<BYTE*>(last), &size) == ERROR_SUCCESS &&
@@ -940,25 +983,17 @@ RECT rect_in(HWND dialog, HWND control) {
     return r;
 }
 
-// The check button as wide as its label (at least 86 dialog units) and the box after it; the box
-// "Include pre-releases" under the button as wide as its label (up to the row's end). The row starts
-// where the button is and ends where the GitHub link ends (7 and 180 dialog units as add_update_row
-// places them; launcher_layout.cpp moves the row into the window's right column).
+// The check button as wide as its label (at least 86 dialog units); the three boxes under it each as
+// wide as its label, up to the row's end - where the GitHub link ends (180 dialog units as
+// add_update_row places it; launcher_layout.cpp moves the row into the window's right column).
 void fit_row(HWND dialog) {
-    HWND check = GetDlgItem(dialog, ID_CHECK), box = GetDlgItem(dialog, ID_AT_START);
+    HWND check = GetDlgItem(dialog, ID_CHECK);
     const RECT least = dialog_rect(dialog, 7, 0, 86, 0), gap = dialog_rect(dialog, 0, 0, 4, 0);
     const RECT tick = dialog_rect(dialog, 0, 0, 14, 0), link = rect_in(dialog, GetDlgItem(dialog, ID_LINK));
     const RECT row = rect_in(dialog, check);
-    const int width = max(static_cast<int>(least.right - least.left), text_width(check) + 2 * gap.right);
-    place(dialog, check, row.left, width);
-    const int x = row.left + width + gap.right;
-    // the box ends at the link when the link is on its row
-    const int end = link.top < row.bottom && link.bottom > row.top ? link.left : link.right;
-    place(dialog, box, x, min(tick.right + text_width(box), end - x));
-    HWND pre = GetDlgItem(dialog, ID_PRERELEASES);
-    const RECT line = rect_in(dialog, pre);
-    const int pre_end = link.top < line.bottom && link.bottom > line.top ? link.left : link.right;
-    place(dialog, pre, row.left, min(tick.right + text_width(pre), pre_end - row.left));
+    place(dialog, check, row.left, max(static_cast<int>(least.right - least.left), text_width(check) + 2 * static_cast<int>(gap.right)));
+    for (int id : {ID_AT_START, ID_AUTO_DOWNLOAD, ID_PRERELEASES})
+        if (HWND box = GetDlgItem(dialog, id)) place(dialog, box, row.left, min(tick.right + text_width(box), link.right - row.left));
 }
 
 // The version line: "OpenLocoland version: v0.2.14-beta.2" (version_text.h) and Copy at its end, as wide as its
@@ -988,23 +1023,43 @@ void version_line(HWND dialog) {
     if (text_width(line) > room) SetWindowTextW(line, version.c_str());
 }
 
+// Today as UpdateLastCheck writes it: "2026-12-02".
+std::string today() {
+    SYSTEMTIME now;
+    GetLocalTime(&now);
+    char date[16];
+    std::snprintf(date, sizeof date, "%04u-%02u-%02u", now.wYear, now.wMonth, now.wDay);
+    return date;
+}
+
+// The release a check found, said to be a test version when it is a pre-release.
+std::wstring found_tag() {
+    return g_release.prerelease ? fill(launcher_text("update_prerelease", L"%1 (test version)"), widen(g_release.tag))
+                                : widen(g_release.tag);
+}
+
+bool downloadable() {
+    return !g_release.setup_url.empty() || g_release.use_zip;
+}
+
 // The result line and the button beside it for the state, in the chosen language (also
 // language.cpp's relabel callback, which has set the labels).
 void set_texts(HWND dialog) {
     if (!GetDlgItem(dialog, ID_STATUS)) return;
     fit_row(dialog);
     version_line(dialog);
-    const std::wstring version = widen(LOCOFIX_VERSION);
-    // the release a check found, said to be a test version when it is a pre-release
-    const std::wstring tag = g_release.prerelease
-                                 ? fill(launcher_text("update_prerelease", L"%1 (test version)"), widen(g_release.tag))
-                                 : widen(g_release.tag);
+    const std::wstring version = widen(shown_version()), tag = found_tag();
     std::wstring status, button;
     switch (g_state) {
-    case State::idle:
-        if (g_last.size() > 11)
-            status = fill(launcher_text("update_last", L"Last check %1: the latest version was %2."),
-                          widen(g_last.substr(0, 10)), widen(g_last.substr(11)));
+    case State::idle:   // the last check's answer, with both versions
+        if (g_last.size() > 11) {
+            const std::string date = g_last.substr(0, 10);
+            status = date == today()
+                         ? fill(launcher_text("update_have_today", L"You have %1. Latest: %2 (checked today)."), version,
+                                widen(g_last.substr(11)))
+                         : fill(launcher_text("update_have", L"You have %1. Latest: %2 (checked %3)."), version,
+                                widen(g_last.substr(11)), widen(date));
+        }
         break;
     case State::checking:
         status = launcher_text("update_checking", L"Checking for updates...");
@@ -1014,15 +1069,14 @@ void set_texts(HWND dialog) {
         break;
     case State::newer:
         status = fill(launcher_text("update_new", L"New version %1 is available (you have %2)."), tag, version);
-        if (!g_release.setup_url.empty() || g_release.use_zip) button = launcher_text("update_download", L"Download");
+        if (downloadable()) button = launcher_text("update_download", L"Download");
         break;
     case State::dev:
         status = fill(launcher_text("update_dev", L"The latest version is %1 (this build: %2)."), tag, version);
         break;
     case State::unreachable:
         // the check at the start without a connection is no error: a calm line, not update.txt's notice
-        status = g_auto ? launcher_text("update_offline_start",
-                                        L"No connection - the check at start was skipped; the box beside turns it off.")
+        status = g_auto ? launcher_text("update_offline_start", L"No connection, so the check at start was skipped.")
                         : unreachable_notice();
         break;
     case State::downloading:
@@ -1060,6 +1114,48 @@ void set_texts(HWND dialog) {
     EnableWindow(GetDlgItem(dialog, ID_CHECK), g_state != State::checking && g_state != State::downloading);
     // the box is not changed under a check or a download it began
     EnableWindow(GetDlgItem(dialog, ID_PRERELEASES), g_state != State::checking && g_state != State::downloading);
+}
+
+// The boxes' hints: one sentence each, what the box does and what it does not, in the chosen language
+// (asked for as the tooltip comes up: TTN_GETDISPINFOW).
+std::wstring hint(int id) {
+    switch (id) {
+    case ID_AT_START:
+        return launcher_text("hint_at_start", L"Looks for a new version when this window opens (once a day at most) and asks you about it; nothing is downloaded or installed without your Yes.");
+    case ID_AUTO_DOWNLOAD:
+        return launcher_text("hint_auto_download", L"A new version found at start is downloaded in the background, then you are asked whether to install it; nothing is installed by itself.");
+    case ID_PRERELEASES:
+        return launcher_text("hint_prereleases", L"Also offers test versions, released early so people can try them; without it you get only the stable releases.");
+    }
+    return {};
+}
+
+// A tooltip window over the three boxes: comctl32's, loaded here (the game's exe does not load it); no
+// hints when it cannot be had.
+void add_hints(HWND dialog) {
+    HMODULE comctl = LoadLibraryW(L"comctl32.dll");
+    using Init = BOOL(WINAPI*)(const INITCOMMONCONTROLSEX*);
+    const Init init = comctl ? reinterpret_cast<Init>(GetProcAddress(comctl, "InitCommonControlsEx")) : nullptr;
+    const INITCOMMONCONTROLSEX classes = {sizeof classes, ICC_WIN95_CLASSES};
+    if (!init || !init(&classes)) {
+        patch::log("launcher: no hints - comctl32 cannot be loaded");
+        return;
+    }
+    g_hints = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, nullptr, WS_POPUP | TTS_ALWAYSTIP | TTS_NOPREFIX,
+                              CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, dialog, nullptr,
+                              reinterpret_cast<HINSTANCE>(GetWindowLongPtrW(dialog, GWLP_HINSTANCE)), nullptr);
+    if (!g_hints) return;
+    SendMessageW(g_hints, TTM_SETMAXTIPWIDTH, 0, dialog_rect(dialog, 0, 0, 200, 0).right);
+    SendMessageW(g_hints, TTM_SETDELAYTIME, TTDT_AUTOPOP, 30000);
+    for (int id : {ID_AT_START, ID_AUTO_DOWNLOAD, ID_PRERELEASES}) {
+        TTTOOLINFOW tool = {};
+        tool.cbSize = TTTOOLINFOW_V2_SIZE;   // comctl32 5 too (the exe has no manifest for 6)
+        tool.uFlags = TTF_IDISHWND | TTF_SUBCLASS;
+        tool.hwnd = dialog;
+        tool.uId = reinterpret_cast<UINT_PTR>(GetDlgItem(dialog, id));
+        tool.lpszText = LPSTR_TEXTCALLBACKW;
+        SendMessageW(g_hints, TTM_ADDTOOLW, 0, reinterpret_cast<LPARAM>(&tool));
+    }
 }
 
 void start_check(HWND dialog, bool automatic = false) {
@@ -1132,11 +1228,8 @@ void shell_open(HWND dialog, const std::wstring& file) {
     patch::log("update: the link %ls %s", file.c_str(), opened > 32 ? "opened" : "did not open");
 }
 
-void run_setup(HWND dialog) {
-    const std::wstring question = launcher_text(
-        "update_run_question",
-        L"Setup starts now and the game closes, so Setup can update it. Your maps, scores and progress stay. Go on?");
-    if (MessageBoxW(dialog, question.c_str(), L"OpenLocoland", MB_YESNO | MB_ICONQUESTION) != IDYES) return;
+// Setup started with --target and the game closed (the player has said Yes).
+void start_setup(HWND dialog) {
     const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
     // Setup is told which install to update (--target, the game's folder: up to v0.2.10 it was started
     // without arguments and opened on the default folder); a zip's Setup starts in its own folder
@@ -1164,6 +1257,119 @@ void run_setup(HWND dialog) {
     patch::log("update: Setup %ls%s%ls %s", g_file.c_str(), arguments.empty() ? "" : " ", arguments.c_str(),
                started > 32 ? "started, the game closes" : "did not start");
     if (started > 32) PostMessageW(dialog, WM_COMMAND, IDCANCEL, 0);
+}
+
+// Run Setup: a question first.
+void run_setup(HWND dialog) {
+    const std::wstring question = launcher_text(
+        "update_run_question",
+        L"Setup starts now and the game closes, so Setup can update it. Your maps, scores and progress stay. Go on?");
+    if (MessageBoxW(dialog, question.c_str(), L"OpenLocoland", MB_YESNO | MB_ICONQUESTION) != IDYES) {
+        patch::log("update: Run Setup - the answer: no");
+        return;
+    }
+    start_setup(dialog);
+}
+
+// A question box whose buttons say Yes and Later in the chosen language (not Windows' Yes and No): a
+// hook names them as the box comes up.
+HHOOK g_box_hook = nullptr;
+std::wstring g_box_yes, g_box_later;
+
+LRESULT CALLBACK box_hook(int code, WPARAM w, LPARAM l) {
+    if (code == HCBT_ACTIVATE) {
+        const HWND box = reinterpret_cast<HWND>(w);
+        SetDlgItemTextW(box, IDYES, g_box_yes.c_str());
+        SetDlgItemTextW(box, IDNO, g_box_later.c_str());
+        UnhookWindowsHookEx(g_box_hook);
+        g_box_hook = nullptr;
+        return 0;
+    }
+    return CallNextHookEx(g_box_hook, code, w, l);
+}
+
+bool ask_yes_later(HWND dialog, const std::wstring& text) {
+    g_box_yes = launcher_text("update_yes", L"Yes");
+    g_box_later = launcher_text("update_later", L"Later");
+    g_box_hook = SetWindowsHookExW(WH_CBT, box_hook, nullptr, GetCurrentThreadId());
+    const int answer = MessageBoxW(dialog, text.c_str(), L"OpenLocoland", MB_YESNO | MB_ICONQUESTION);
+    if (g_box_hook) {
+        UnhookWindowsHookEx(g_box_hook);
+        g_box_hook = nullptr;
+    }
+    return answer == IDYES;
+}
+
+// The version asked about is not asked about again by the check at start.
+void remember_asked() {
+    g_asked = g_release.tag;
+    save_setting(REG_ASKED, REG_SZ, g_asked.c_str(), static_cast<DWORD>(g_asked.size() + 1));
+}
+
+// After a check: the button's always answers in a box; the one at start asks about a newer version once
+// (or, with the box ticked, downloads it first), else only the line.
+void after_check(HWND dialog) {
+    if (!g_auto) {
+        PostMessageW(dialog, WM_UPDATE_ASK, g_state == State::newer && downloadable() ? ASK_DOWNLOAD : ASK_RESULT, 0);
+        return;
+    }
+    if (g_state != State::newer || !downloadable()) return;
+    if (g_asked == g_release.tag) {
+        patch::log("update: %s was asked about before - only the line", g_release.tag.c_str());
+        return;
+    }
+    if (g_auto_download) {
+        patch::log("update: downloading %s by itself (\"Download updates automatically\" ticked)", g_release.tag.c_str());
+        g_download_auto = true;
+        start_download(dialog);
+        set_texts(dialog);
+        return;
+    }
+    PostMessageW(dialog, WM_UPDATE_ASK, ASK_DOWNLOAD, 0);
+}
+
+void ask_now(HWND dialog, WPARAM what) {
+    // the dialog's window comes up only once its first messages are done: a quick answer (a saved
+    // test answer, a fast network) would put the question on an empty screen
+    if (!IsWindowVisible(dialog)) {
+        g_waiting_ask = what;
+        SetTimer(dialog, TIMER_ASK, 100, nullptr);
+        return;
+    }
+    if (what == ASK_RESULT) {   // the button: what the line says, in a box
+        wchar_t line[512] = {};
+        GetDlgItemTextW(dialog, ID_STATUS, line, 512);
+        patch::log("update check: the result shown in a box (the button)");
+        MessageBoxW(dialog, line, L"OpenLocoland", MB_OK | (g_state == State::unreachable ? MB_ICONWARNING : MB_ICONINFORMATION));
+        return;
+    }
+    // the line has moved on meanwhile (a check, the box "Include pre-releases"): nothing to ask
+    if (g_state != (what == ASK_DOWNLOAD ? State::newer : State::downloaded)) return;
+    remember_asked();
+    const std::wstring note = launcher_text(
+        "update_install_note", L"Setup starts and the game closes. Your maps, scores and progress stay.");
+    if (what == ASK_DOWNLOAD) {
+        patch::log("update: asked whether to download and install %s", g_release.tag.c_str());
+        const std::wstring question = fill(launcher_text("update_ask", L"New version %1 is out (you have %2). Download and install it now?"),
+                                           found_tag(), widen(shown_version()));
+        if (!ask_yes_later(dialog, question + L"\n\n" + note)) {
+            patch::log("update: the answer - later (the line keeps Download)");
+            return;
+        }
+        patch::log("update: the answer - yes: downloading, then Setup");
+        g_install_after = true;
+        start_download(dialog);
+        set_texts(dialog);
+        return;
+    }
+    patch::log("update: asked whether to install the downloaded %s", g_release.tag.c_str());
+    const std::wstring question = fill(launcher_text("update_ask_install", L"Version %1 is downloaded. Install it now?"), found_tag());
+    if (!ask_yes_later(dialog, question + L"\n\n" + note)) {
+        patch::log("update: the answer - later (the line keeps Run Setup)");
+        return;
+    }
+    patch::log("update: the answer - yes: Setup starts");
+    start_setup(dialog);
 }
 
 void copy_text(HWND dialog, const std::wstring& text) {
@@ -1238,30 +1444,33 @@ void add_update_row(HWND dialog) {
     patch::log("launcher: OpenLocoland %s", LOCOFIX_VERSION);
     add_control(dialog, L"BUTTON", L"Check for updates", WS_TABSTOP | BS_PUSHBUTTON,
                 dialog_rect(dialog, 7, ROW_Y, 86, 13), ID_CHECK);
-    HWND box = add_control(dialog, L"BUTTON", L"at start", WS_TABSTOP | BS_AUTOCHECKBOX,
-                           dialog_rect(dialog, 97, ROW_Y + 2, 55, 10), ID_AT_START);
+    HWND box = add_control(dialog, L"BUTTON", L"Check for updates at start", WS_TABSTOP | BS_AUTOCHECKBOX,
+                           dialog_rect(dialog, 7, ROW_Y + BOX_LINE, 173, 10), ID_AT_START);
     SendMessageW(box, BM_SETCHECK, g_at_start ? BST_CHECKED : BST_UNCHECKED, 0);
+    HWND automatic = add_control(dialog, L"BUTTON", L"Download updates automatically", WS_TABSTOP | BS_AUTOCHECKBOX,
+                                 dialog_rect(dialog, 7, ROW_Y + BOX_LINE + BOX_STEP, 173, 10), ID_AUTO_DOWNLOAD);
+    SendMessageW(automatic, BM_SETCHECK, g_auto_download ? BST_CHECKED : BST_UNCHECKED, 0);
     HWND link = add_control(dialog, L"STATIC", L"GitHub", SS_NOTIFY | SS_RIGHT | SS_NOPREFIX,
                             dialog_rect(dialog, 153, ROW_Y + 3, 27, 9), ID_LINK);
     SendMessageW(link, WM_SETFONT, reinterpret_cast<WPARAM>(g_link_font), FALSE);
     HWND pre = add_control(dialog, L"BUTTON", L"Include pre-releases", WS_TABSTOP | BS_AUTOCHECKBOX,
-                           dialog_rect(dialog, 7, ROW_Y + BOX_LINE, 173, 10), ID_PRERELEASES);
+                           dialog_rect(dialog, 7, ROW_Y + BOX_LINE + 2 * BOX_STEP, 173, 10), ID_PRERELEASES);
     SendMessageW(pre, BM_SETCHECK, g_prereleases ? BST_CHECKED : BST_UNCHECKED, 0);
     add_control(dialog, L"STATIC", L"", SS_LEFT | SS_NOPREFIX, dialog_rect(dialog, 7, ROW_Y + STATUS_LINE + 1, 173, 26),
                 ID_STATUS);
     add_control(dialog, L"BUTTON", L"", WS_TABSTOP | BS_PUSHBUTTON,
                 dialog_rect(dialog, 124, ROW_Y + STATUS_LINE, 56, 13), ID_GET);
+    add_hints(dialog);
     set_texts(dialog);
+    patch::log("update settings: check at start %s, download automatically %s, pre-releases %s; asked about %s",
+               g_at_start ? "on" : "off", g_auto_download ? "on" : "off", g_prereleases ? "on" : "off",
+               g_asked.empty() ? "nothing yet" : g_asked.c_str());
     if (!g_at_start) {
         patch::log("update check at start: off (the player's choice)");
         return;
     }
     // once a day at most: the date of the last answer is today's (the button always checks)
-    SYSTEMTIME now;
-    GetLocalTime(&now);
-    char today[16];
-    std::snprintf(today, sizeof today, "%04u-%02u-%02u", now.wYear, now.wMonth, now.wDay);
-    if (g_last.compare(0, 10, today) == 0) {
+    if (g_last.compare(0, 10, today()) == 0) {
         patch::log("update check at start: skipped - already checked today (%s)", g_last.c_str());
         return;
     }
@@ -1297,7 +1506,14 @@ INT_PTR CALLBACK launcher_proc(HWND dialog, UINT m, WPARAM w, LPARAM l) {
             patch::log("update check at start: %s (saved)", g_at_start ? "on" : "off");
             return TRUE;
         }
-        if (LOWORD(w) == ID_PRERELEASES && HIWORD(w) == BN_CLICKED) {   // saved at once, as the box above
+        if (LOWORD(w) == ID_AUTO_DOWNLOAD && HIWORD(w) == BN_CLICKED) {   // saved at once, as the box above
+            g_auto_download = IsDlgButtonChecked(dialog, ID_AUTO_DOWNLOAD) == BST_CHECKED;
+            const DWORD on = g_auto_download;
+            save_setting(REG_AUTO_DOWNLOAD, REG_DWORD, &on, sizeof on);
+            patch::log("update, download automatically: %s (saved)", g_auto_download ? "on" : "off");
+            return TRUE;
+        }
+        if (LOWORD(w) == ID_PRERELEASES && HIWORD(w) == BN_CLICKED) {   // saved at once, as the boxes above
             g_prereleases = IsDlgButtonChecked(dialog, ID_PRERELEASES) == BST_CHECKED;
             const DWORD on = g_prereleases;
             save_setting(REG_PRERELEASES, REG_DWORD, &on, sizeof on);
@@ -1322,23 +1538,52 @@ INT_PTR CALLBACK launcher_proc(HWND dialog, UINT m, WPARAM w, LPARAM l) {
         break;
     case WM_UPDATE_DONE: {
         Result* result = reinterpret_cast<Result*>(l);
+        bool asking = false, install = false, ask_install = false;
         if (!result->download) {
             KillTimer(dialog, TIMER_CHECK);
-            // an answer after the 5 s still counts, unless it is no answer
-            if (g_state == State::checking || (g_state == State::unreachable && result->ok)) checked(*result);
+            // an answer after the 5 s still counts, unless it is no answer; only one in time asks
+            asking = g_state == State::checking;
+            if (asking || (g_state == State::unreachable && result->ok)) checked(*result);
         }
         else if (result->ok) {
             g_state = State::downloaded;
             g_file = result->path;
             g_shown = result->shown;
             g_folder = result->folder;
+            install = g_install_after;
+            ask_install = !install && g_download_auto;
+            patch::log("update: %s downloaded%s", g_release.tag.c_str(),
+                       install ? " - Setup starts (the player said Yes)" : ask_install ? " by itself - asking to install" : "");
         }
-        else g_state = g_cancel ? State::newer : State::failed;
+        else {
+            g_state = g_cancel ? State::newer : State::failed;
+            patch::log("update: the download of %s %s", g_release.tag.c_str(), g_cancel ? "was cancelled" : "failed");
+        }
+        if (result->download) g_install_after = g_download_auto = false;
         delete result;
         set_texts(dialog);
+        if (asking) after_check(dialog);
+        if (install) start_setup(dialog);
+        if (ask_install) PostMessageW(dialog, WM_UPDATE_ASK, ASK_INSTALL, 0);
+        return TRUE;
+    }
+    case WM_UPDATE_ASK:
+        ask_now(dialog, w);
+        return TRUE;
+    case WM_NOTIFY: {   // a box's hint as its tooltip comes up
+        NMTTDISPINFOW* info = reinterpret_cast<NMTTDISPINFOW*>(l);
+        if (!g_hints || info->hdr.hwndFrom != g_hints || info->hdr.code != TTN_GETDISPINFOW) break;
+        static std::wstring text;
+        text = hint(GetDlgCtrlID(reinterpret_cast<HWND>(info->hdr.idFrom)));
+        info->lpszText = &text[0];
         return TRUE;
     }
     case WM_TIMER:
+        if (w == TIMER_ASK) {
+            KillTimer(dialog, TIMER_ASK);
+            if (g_waiting_ask) ask_now(dialog, g_waiting_ask);
+            return TRUE;
+        }
         if (w == TIMER_COPIED) {
             KillTimer(dialog, TIMER_COPIED);
             g_copied = false;
@@ -1351,6 +1596,7 @@ INT_PTR CALLBACK launcher_proc(HWND dialog, UINT m, WPARAM w, LPARAM l) {
             patch::log("update check: no answer in %lu ms", TIMEOUT_MS);
             g_state = State::unreachable;
             set_texts(dialog);
+            if (!g_auto) PostMessageW(dialog, WM_UPDATE_ASK, ASK_RESULT, 0);   // the button: a box too
         }
         return TRUE;
     case WM_UPDATE_PROGRESS:
@@ -1383,6 +1629,8 @@ INT_PTR CALLBACK launcher_proc(HWND dialog, UINT m, WPARAM w, LPARAM l) {
         break;
     case WM_DESTROY:
         g_cancel = 1;   // a download still going stops and removes its part
+        if (g_state == State::downloading) patch::log("update: the launcher closed - the download stops");
+        g_hints = nullptr;   // the dialog's own popup: gone with it
         break;
     }
     const INT_PTR result = g_launcher_proc(dialog, m, w, l);
@@ -1420,6 +1668,7 @@ void install_update_check() {
     patch::write(IAT_DialogBoxParamA, &dialog_box, sizeof dialog_box);
     add_launcher_label(ID_CHECK, "check_updates");
     add_launcher_label(ID_AT_START, "check_at_start");
+    add_launcher_label(ID_AUTO_DOWNLOAD, "check_auto_download");
     add_launcher_label(ID_PRERELEASES, "check_prereleases");
     add_launcher_relabel(&set_texts);
 }
