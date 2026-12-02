@@ -1187,7 +1187,7 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       the same way against the same depth, go into a mask of ours, and the ground is darkened once wherever the
       mask says a volume is - as under a single shadow. A change shows at once (the Esc menu's page too); off,
       the picture is the original's. Its cost at 1920 x 1080 is within the measure's noise (the frame's Direct3D
-      time 0.93 ms against 0.92 on the test rig),
+      time 0.93 ms against 0.92 on the test rig).
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
