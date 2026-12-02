@@ -73,6 +73,8 @@ std::map<int, ObjectName> g_names;              // the mods' object types in use
 std::vector<std::pair<std::string, int>> g_numbers;   // numbers.tsv: every mod:name -> number given so far
 std::map<int, int> g_classes;                   // the spriteClass of every type, of the merged data (the maps' SPRD)
 std::vector<ModPaletteObject> g_palette;
+std::map<int, int> g_events;                    // events.tsv: a mod's type -> the game's type whose script events it takes
+std::vector<std::string> g_event_notes;         // for logs\mods.txt
 
 // The mods' types' icons (mod_icons.h): which types get a frame of the atlases, and the atlases the merged
 // objects.res names instead of the game's (mods\.merged\455icon.vid...), written as the game opens objects.res.
@@ -174,6 +176,41 @@ void read_palette(const Mod& mod, const std::string& path) {
                                                     : mod.folder + ":" + id;
         g_palette.push_back({nvid, row != rows.end() && !row->second.first.empty() ? row->second.first : "GroupMods",
                              row != rows.end() ? (std::max)(0, (std::min)(3, row->second.second)) : 0, english});
+    }
+}
+
+// A mod's events.tsv: nvid (the mod's name of a type it adds), events (one of the game's types, by number). The map's
+// script binds F<nvid>_<ANI> and F<nvid>_DESTROY by the type's number, and a mod's numbers are not known to any
+// script; so a type named here takes the game type's handlers it has none of its own for (mods_level_loaded) - a copy
+// of VID 345 keeps its flash and quake (F345_15). A row that names something else is left out and said in mods.txt.
+void read_events(const Mod& mod, const std::string& path, size_t game_types) {
+    mods_merge::Tsv tsv;
+    std::string why;
+    if (!mods_merge::is_file(path + "\\events.tsv")) return;
+    if (!mods_merge::read_tsv(path + "\\events.tsv", "events.tsv", tsv, why)) {
+        g_event_notes.push_back(mod.folder + ": events.tsv left out - " + why);
+        return;
+    }
+    const auto at = [&](const char* c) { return static_cast<size_t>(std::find(tsv.columns.begin(), tsv.columns.end(), c) - tsv.columns.begin()); };
+    const size_t n = at("nvid"), e = at("events");
+    for (const auto& [line, cells] : tsv.rows) {
+        const std::string where = mod.folder + ": events.tsv line " + std::to_string(line);
+        if (n >= cells.size() || e >= cells.size()) {
+            g_event_notes.push_back(where + " left out - it needs the columns nvid and events");
+            continue;
+        }
+        const std::string id = mods_merge::trim(cells[n]);
+        int nvid = -1;
+        for (const auto& [name, number] : mod.objects)
+            if (name == id) nvid = number;
+        long long from = -1;
+        if (nvid < 0) g_event_notes.push_back(where + " left out - " + id + " is not a type this mod adds");
+        else if (!mods_merge::parse_int(cells[e], from) || from < 0 || static_cast<size_t>(from) >= game_types)
+            g_event_notes.push_back(where + " left out - events must be one of the game's types, by number");
+        else {
+            g_events[nvid] = static_cast<int>(from);
+            g_event_notes.push_back(mod.folder + ":" + id + " takes the script events of VID " + std::to_string(from));
+        }
     }
 }
 
@@ -327,6 +364,8 @@ void merge() {
     g_numbers = mods_merge::read_numbers(numbers_path);
     const std::string numbers_before = mods_merge::numbers_text(g_numbers);
     const size_t game_weapons = res.weapons.size();
+    size_t game_types = 0;   // the game's numbers end below the pool, OpenLocoland's own included
+    for (const mods_merge::Object& ob : res.objects) game_types = (std::max)(game_types, static_cast<size_t>(ob.nvid) + 1);
     const std::vector<mods_merge::ModResult> results = mods_merge::apply_mods(res, g_folder + "mods", g_numbers, &g_order);
     // the table goes on from merge to merge: a name keeps its number, so a map saved here finds its objects again
     if (mods_merge::numbers_text(g_numbers) != numbers_before) {
@@ -377,6 +416,7 @@ void merge() {
                 if (ob.nvid == nvid) n.own = ob.name;
         }
         read_palette(m, path);
+        read_events(m, path, game_types);
     }
 }
 
@@ -426,6 +466,7 @@ void write_report(bool used) {
     for (size_t i = 0; i < g_icons.size(); ++i)
         std::fprintf(f, "icon %d: %s:%s, %s\r\n", g_icons[i].frame, g_icons[i].folder.c_str(), g_icons[i].id.c_str(),
                      i < g_icon_notes.size() ? g_icon_notes[i].c_str() : "");
+    for (const std::string& note : g_event_notes) std::fprintf(f, "%s\r\n", note.c_str());
     std::fclose(f);
 }
 
@@ -1096,4 +1137,23 @@ void install_mods() {
     add_launcher_label(ID_MODS, "mods");
     add_launcher_relabel(&relabel);
     install_sound_log();
+}
+
+// frame_limit.cpp's Level_Load wrapper, after a level loaded (its script bound F<nvid>_<ANI>): each type of events.tsv
+// takes the handlers of its game type that it has none of its own for. Vid.animScript (+0x3b8, 17 of them) and
+// destroyScript (+0x3fc) hold the script's function, -1 for none.
+void mods_level_loaded(void* world) {
+    if (!world || !in_use() || g_events.empty()) return;
+    uint8_t** vids = reinterpret_cast<uint8_t**>(static_cast<uint8_t*>(world) + 0x294);
+    for (const auto& [nvid, from] : g_events) {
+        uint8_t* to = vids[nvid];
+        const uint8_t* game = vids[from];
+        if (!to || !game) continue;
+        int* mine = reinterpret_cast<int*>(to + 0x3b8);
+        const int* theirs = reinterpret_cast<const int*>(game + 0x3b8);
+        for (int i = 0; i < 17; ++i)
+            if (mine[i] == -1) mine[i] = theirs[i];
+        int* destroy = reinterpret_cast<int*>(to + 0x3fc);
+        if (*destroy == -1) *destroy = *reinterpret_cast<const int*>(game + 0x3fc);
+    }
 }

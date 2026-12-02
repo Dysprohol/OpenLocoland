@@ -123,6 +123,25 @@ such as `GroupTrainCombat` puts a car among the combat cars (and into train arri
 gun, a wreck). The third column is the side it is placed for in the editor's AS IN THE MISSIONS (0 yours,
 1 the enemy, 2 neutral, 3 pirates).
 
+**Something riding on a car.** A car carries one thing linked on it (`linkNvid`, lifted by `linkOffsetZ`), and
+that thing can carry another: the game turns and moves them all with the car and takes them away with it. A gun is
+one such thing, but anything can ride: the second example, `examples\mods\gear-car`, puts the campaign's golden
+gear on the game's platform car, with its shine and a patch of light on the ground under it. The thing that rides
+gets sprite type `0x400`, no weapon and 0 hit points, so it is never a target on its own.
+
+**What happens when it dies.** A row of `animations.tsv` says what an animation throws (`childNvid`): a car's
+`DEATH` throws its explosion. Some of the game's effects - the white flash and the shaking ground of the nuclear
+blast - are in the game's scripts, tied to the game's own object numbers. An `events.tsv` lets one of your things
+take them over from one of the game's:
+
+```
+nvid	events
+burst	345
+```
+
+The gear platform dies throwing `burst`, a plain explosion of yours that takes the nuclear blast's (345) flash and
+quake, but none of its damage.
+
 ## Step 4: pictures, icons and sounds of your own
 
 **A picture.** Put your `.vid` into your mod's `vid\` folder and name it in `imageFile`
@@ -179,6 +198,7 @@ and then used by that name in an animation's `sfx` column. If the game cannot fi
 
 ## Ideas that work well today
 
+- **A car carrying something** - a load, a light, the golden gear (the `gear-car` example).
 - **A new train car with its own gun** - like the example: a game car's platform, a gun on it, a picture
   rendered in Blender, a shot sound (one of the game's or your own), a price.
 - **A rebalance** - ranges, reload times, hit points, build times (prices), shells. One small table each.
@@ -194,7 +214,8 @@ yet carried over to other computers).
 ## What a mod cannot do yet
 
 - **No new behaviour.** A mod is data, not code: what a thing does comes from the kind of object it copies
-  (a gun, a car, a building) and the game's engine. No scripts of its own.
+  (a gun, a car, a building) and the game's engine. No scripts of its own - only the game's own script events of
+  one of its objects, taken over with `events.tsv`.
 - **No new working buildings.** A new building looks and fights as you make it, but a second factory or
   repair point of a mod's own is not one to the missions' scripts (not tried yet).
 - **Not a map or a campaign.** Maps are shared as maps - the editor exports them, with their own textures.

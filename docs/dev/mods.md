@@ -17,7 +17,8 @@ file already. The same rule as for OpenLocoland itself ("Distribution" in [relea
 
 **What a mod cannot do yet.** A mod is data: the types' values, pictures, sounds, icons and names. It
 cannot bring new behaviour - no scripts of its own (what a type does comes from its class and the engine's
-code, and the missions' scripts know the game's types by number); a new building is a copy of an existing
+code, and the missions' scripts know the game's types by number; a type can take the scripts' events of one of the
+game's types, "A type's script events" below); a new building is a copy of an existing
 class (a gun, a decoration, a tower ...) and keeps that class's work, but a second factory or repair point of
 a mod's own is not one to the scripts, which look for VIDs 102 and 104 (not tried). Not in a mod either: maps
 and campaigns (a map is shared as a map, the editor's export; its folder can hold the map's own textures),
@@ -34,6 +35,7 @@ mods\mortar-test\
   sounds.tsv               sounds: new ones (named) or changes (optional)
   constants.tsv            the game's constants (optional; gravity, repair speed ...)
   palette.tsv              where the editor shows the new types (optional)
+  events.tsv               the game's script events a new type takes (optional)
   vid\*.vid                the mod's own pictures (optional)
   icons\<name>.png         a type's own icon for the state bar, the factory and the editor (optional)
   wav\*.wav                the mod's own sounds (optional)
@@ -110,6 +112,38 @@ car_gun	-	0
 ```
 
 The group is a key of `game/editor/palette.tsv`; empty is MODS.
+
+**A thing riding on a car.** A car carries one type linked on it (`linkNvid`, at `linkOffsetX/Y/Z` from the car's
+middle: forward, aside, up), and that type may carry one of its own, and so on: the engine makes the chain with the car,
+turns and moves every link with it in its 32 directions, on ramps and bridges, and deletes it with the car. The game's
+armed cars link their gun so; nothing makes the link a gun but its data. A thing that is not a gun - a load, a light -
+is a type of sprite type `0x400` (the cars' guns' type: nothing takes it for a target or a building on its own) with
+no weapon (`weaponIndex` 0) and 0 hit points (as the game's decorations: never shot off the car, so the repair point
+has nothing to rebuild on it); it shows its picture's `STAND` frames, turning if it has more than one. A light riding
+along is one more link: the game's halos and patches of light (VID 558, the gear's shine; VID 555, the big chimney's
+light on the ground) linked under the thing, with an offset that brings them down to the ground (`linkOffsetZ`
+below 0). The example `gear-car` links the golden gear on the platform car and its halo and light under the gear.
+
+**A type's script events** (`events.tsv`, LocoFix only: `mods.cpp`). What the game does when one of its objects is
+born, fires, is hit or dies is partly in the scripts: a level binds the functions `F<nvid>_<ANI>` and
+`F<nvid>_DESTROY` of its script by the type's number (engine.md "Calls from the engine"), and no script knows a mod's
+numbers. A new type can take those of one of the game's types instead:
+
+```
+nvid	events
+burst	345
+```
+
+After a level loaded (`mods_level_loaded`, from frame_limit.cpp's Level_Load wrapper) each type named there gets that
+game type's handlers it has none of its own for (`Vid.animScript`, `destroyScript`). The game's handlers are in
+`maps\script\ai_default_event.lgc`: VID 345, the nuclear blast, flashes the screen white and shakes the ground when
+it ends (`F345_15`), VID 431 only shakes it, the factory and the repair point (102, 104) run their own work - a mod
+picks the type whose events it wants, and its own data (a copy of 332, a plain explosion, with no damage) decides
+the rest. It is the scripts' events only: what the engine does by the type's class comes from the type's own row.
+`logs\mods.txt` names each binding, or why a row was left out (a type the mod does not add, a number that is not one
+of the game's types). The example `gear-car`'s platform dies throwing `burst`, a copy of the explosion 332 with the
+explosions of a building's death (533) in its `BIRTH` and VID 345's events: the gear is lost with a blast, a white
+flash and the ground shaking, without the nuclear blast's damage.
 
 **In a factory.** A factory builds what its build list holds (a unit's items in the map), and any type can stand
 there: the engine shows it in the factory's panel with its icon and price, and only the game's own 14 units get a
