@@ -451,6 +451,7 @@ void merge() {
         g_mods.push_back(m);
         any = any || r.applied;
     }
+    g_followers.clear();   // a merge with no mod applied leaves no follower of an earlier one
     if (any) {
         plan_colours(res, results);
         g_merged_plain = mods_merge::write_res(res);

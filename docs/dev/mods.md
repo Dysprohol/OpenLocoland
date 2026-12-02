@@ -134,9 +134,8 @@ own or its gun's) and is not itself the gun of another of its types:
   a grey picture like the game's looks most at home.
 - Without one, LocoFix makes it from the type's own picture: its standing frame (`STAND`, the first frame of
   its direction) turned as the game's icons show its units - toward the viewer, its front to the lower left -, and
-  the type linked on it (a car's gun, at its `linkOffset`) drawn over it, turned an eighth further (its barrel up to
-  the left across the car, as the game's car icons show their guns; turned the car's way, the test mod's round
-  mortar looked straight out of the icon and hid the car); cut to what is drawn, fitted inside the cell, in grey
+  the type linked on it (a car's gun, at its `linkOffset`) drawn over it, turned the same way (the test mod's
+  mortar looks out of the icon at the viewer, the icon the maintainer chose for it); cut to what is drawn, fitted inside the cell, in grey
   stretched from the picture's darkest to its lightest and a little sharpened, on the cell's dark ground with the
   gold frame - as the game's own cells are. A type whose picture is not a sprite this reads (a texture picture,
   compressed frames) keeps the icon of the weapon it took, unless the mod gives one.

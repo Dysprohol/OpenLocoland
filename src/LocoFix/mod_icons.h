@@ -471,11 +471,11 @@ inline std::string atlas_with(const std::string& data, const std::vector<Picture
 // ---- which types get an icon, and from what ----
 
 // The direction (of 256) the made icon shows a type in, as the game's own icons show its units: turned toward the
-// viewer, its front to the lower left; the gun on a car turned an eighth further, its barrel up to the left across
-// the car, as the game's car icons show their guns (turned the car's way, a mortar's barrel looked straight out of
-// the icon and hid the car under it).
+// viewer, its front to the lower left, and the gun on a car turned the same way, its barrel looking out of the icon
+// at the viewer - the icon the maintainer chose for the example's car (2026-12-02; a gun turned an eighth further, its
+// barrel up to the left across the car, was not what he asked for).
 constexpr int ICON_DIRECTION = 160;
-constexpr int ICON_GUN_DIRECTION = 192;
+constexpr int ICON_GUN_DIRECTION = 160;
 const int ICON_ATLASES[] = {455, 1102, 1152};   // the atlas and its copies at two and three times (patch_data.py)
 // The editor's palette atlas (VID 944, vid\944pal.vid, patch_data.py make_editor_palette) and its copies: the editor draws
 // the game's objects from it - a car's cell there is its state bar cell, copied - so a mod's type gets the same icon there
