@@ -55,7 +55,7 @@ bool editor_mode_on();                            // editor.cpp
 bool editor_level_running();                      // editor.cpp: Run the level is on in the editor's game
 void editor_hold_level();                         // editor.cpp: ... and the level is held again
 int recalc_grid_z_extern(uint8_t* world);         // ground.cpp
-bool mods_extern(uint8_t* world, int function);   // mods.cpp: ModVehicle(n), 220
+bool mods_extern(uint8_t* world, int function);   // mods.cpp: ModVehicle(n) 220, ModVehicles() 221, MouseScreenX/Y() 222-223, ModCount() 224, ModName(n) 225, ModState(n) 226
 int mouse_wheel_extern(uint8_t* world);           // menu_input.cpp
 int interface_max_for_window();                   // interface_scale.cpp
 int interface_editor_max_for_window();            // interface_scale.cpp: the same for the editor's interface

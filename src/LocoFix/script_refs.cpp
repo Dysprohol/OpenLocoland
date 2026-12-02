@@ -106,14 +106,14 @@ void __fastcall object_destruct(uint8_t* object, void* edx) {
 
     g_destruct(object, edx);
 
-    // Fix 104: an object made on this thread's stack - Graphics_DrawVid's stand-in for each picture it draws (a health
+    // Fix 105: an object made on this thread's stack - Graphics_DrawVid's stand-in for each picture it draws (a health
     // bar, a preview, each character of the editor's texts) - never was in the world, so no script value can hold it:
     // the pass over the whole script stack is left out for it (2-2.5 % of an editor frame in the test rig, a pass of
-    // the stack for every character). perf::off(104) (test command 40062): the pass for it too.
+    // the stack for every character). perf::off(105) (test command 40062): the pass for it too.
     const NT_TIB* tib = reinterpret_cast<const NT_TIB*>(NtCurrentTeb());
     const uintptr_t at_object = reinterpret_cast<uintptr_t>(object);
     if (at_object >= reinterpret_cast<uintptr_t>(tib->StackLimit) && at_object < reinterpret_cast<uintptr_t>(tib->StackBase) &&
-        !perf::off(104))
+        !perf::off(105))
         return;
 
     uint8_t* world = *reinterpret_cast<uint8_t**>(G_WORLD);

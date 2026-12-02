@@ -1,4 +1,4 @@
-// The world's layer lists compacted while the game's clock stands still (fix 102; engine.md "Rendering",
+// The world's layer lists compacted while the game's clock stands still (fix 103; engine.md "Rendering",
 // BUGS.md F39).
 //
 // An object leaving the world leaves a null slot in its layer list (World_RemoveObject 0x41fcd0 clears it,
@@ -15,7 +15,7 @@
 // After every frame whose clock did not move, the lists are compacted the way Game_Step compacts them: the
 // objects slide down over the gaps in their order, the count shrinks (the array is kept; Game_Step frees an
 // empty one, which changes nothing a list's reader sees). Nothing else changes: the same objects in the same
-// order, so every walk and every picture is the same. perf::off(102) (test command 40060): the engine's way.
+// order, so every walk and every picture is the same. perf::off(103) (test command 40060): the engine's way.
 #include "patch.h"
 #include "perf.h"
 #include <cstdint>
@@ -40,7 +40,7 @@ void layer_lists_frame_end() {
     const bool still = g_known && now == g_last_time;
     g_last_time = now;
     g_known = true;
-    if (!w || !still || (now & 3) == 0 || perf::off(102)) return;   // Game_Step compacts them on such a step itself
+    if (!w || !still || (now & 3) == 0 || perf::off(103)) return;   // Game_Step compacts them on such a step itself
     for (int layer = 0; layer < LAYERS; ++layer) {
         uint8_t* list = w + W_LAYERS + layer * LIST_SIZE;
         int& count = *reinterpret_cast<int*>(list + LIST_COUNT);

@@ -175,8 +175,8 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
   only stops the clock - the objects are updated with no time going by, nothing moves, and what the update
   draws (the minimap) is drawn every frame. `c40053` switches LocoFix's cheaper drawing (`perf.h`: the fixes
   from 54 on) off and on again, `c40056` only the fixes from 56 on (the locks of the picture), so a run can time
-  them apart from the lights' 54 and 55, and `c40057` only the fixes from 60 on (the third round); from fix 102
-  on each fix has a command of its own, `c40060` + (fix - 102) (`perf.h`: `c40060` fix 102).
+  them apart from the lights' 54 and 55, and `c40057` only the fixes from 60 on (the third round); from fix 103
+  on each fix has a command of its own, `c40060` + (fix - 103) (`perf.h`: `c40060` fix 103).
   Shots after each step (the game's own) of a held level, both ways, compared pixel by pixel - each shot of
   one way must equal a shot of the other - show that a change draws the same picture; a level running with
   `c40053` every few seconds gives both ways' `profile:` lines under the same conditions.
@@ -412,7 +412,11 @@ copies the whole surface each time, so window-sized surfaces made a 1024x768 pic
 map is 1024x768 too, so the menu follows the same rule. Menus drawn for 1024x768 inside a bigger logical screen (the Esc menu in a big
 mission, background VID 466) get their centre stretched. The mouse is mapped back in
 `WM_NCHITTEST`, and the snapshot of the fade-in effect (`Effect` 5) gets the unstretched
-picture.
+picture. Beside the main menu's picture (VID 465, also the end screens' and the intro board's)
+the bars are not black: LocoFix draws the wall of the menu's machine there (`draw_menu_wall`,
+`menu_version.cpp`), `vid\465wide.bmp` - two wings of 448 x 768, made by
+`patch_data.make_menu_background` from the wall at the picture's right edge, mirrored, its two pipes
+going on and darkening outwards - stretched as the picture is; a bar wider than a wing ends black.
 
 The result: at 1920x1080 mission 1 and the menus are 1024x768 stretched to 1440x1080, the
 other missions use the whole 1920x1080 with the interface at the window edges (the map

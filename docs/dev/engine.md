@@ -35,7 +35,7 @@ object leaving the world leaves a null slot (`World_RemoveObject`), and `Game_St
 their order, on a step whose game time is a multiple of 4 ms. `Graphics_DrawVid` draws a picture through an object
 of its own made on its stack, which adds itself to a layer list and leaves its slot empty again - each health bar,
 each character of the editor's texts. A paused game's clock stands still, so LocoFix compacts the lists itself
-after a frame whose clock did not move (`layer_lists.cpp`, fix 102, `BUGS.md` F39).
+after a frame whose clock did not move (`layer_lists.cpp`, fix 103, `BUGS.md` F39).
 
 **Locks under dgVoodoo.** The engine draws in 16-bit colour, but dgVoodoo draws the back buffer in 32-bit
 colour. A lock of the back buffer waits for the GPU to finish what was drawn and gives the CPU a 16-bit copy (each

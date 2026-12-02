@@ -64,8 +64,8 @@ POINT g_cursor = {0, 0};   // screen coordinates
 // c40054 only stops the clock: the objects are updated with no time going by, so nothing moves, and what the
 // update draws (the state bar's minimap) is drawn every frame - its picture the same too. c40056 switches only the
 // fixes from 56 on (the locks of the picture; perf.h), so their part of a frame can be timed apart from the lights';
-// c40057 only the fixes from 60 on (the third round); c40060 + n one fix of the fourth round alone, fix 102 + n
-// (perf.h: c40060 fix 102, c40061 fix 103 ...).
+// c40057 only the fixes from 60 on (the third round); c40060 + n one fix of the fourth round alone, fix 103 + n
+// (perf.h: c40060 fix 103, c40061 fix 104 ...).
 constexpr UINT TEST_FREEZE = 40052, TEST_PERF = 40053, TEST_CLOCK = 40054, TEST_PERF_LOCKS = 40056, TEST_PERF_ROUND3 = 40057,
                TEST_PERF_ROUND4 = 40060;
 constexpr uintptr_t G_WORLD = 0x4a9d38, WORLD_PAUSE = 0x41fc20, WORLD_RESUME = 0x41fc40;

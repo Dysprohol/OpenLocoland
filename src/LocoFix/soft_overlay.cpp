@@ -67,11 +67,11 @@ bool Overlay::make(int w, int h) {
     return true;
 }
 
-// Fix 103: the drawn pixels found 8 at a time (SSE2: a group where neither pass changed a value is passed over
+// Fix 104: the drawn pixels found 8 at a time (SSE2: a group where neither pass changed a value is passed over
 // at once), and set_ written only where a pixel was drawn - it is all 0 outside the last box, which clear() empties.
 // Every pixel a pass changed is a drawn one (the other pass, filled with another value, tells it apart), so all
 // the passes' changes lie in the box: clear() refills only the box, not the whole rows the passes wrote to. The
-// same pixels, values and box as before; perf::off(103) (test command 40061): the rows whole, a pixel at a time.
+// same pixels, values and box as before; perf::off(104) (test command 40061): the rows whole, a pixel at a time.
 bool Overlay::collect() {
     const int w = w_, h = h_;
     left_ = w;
@@ -89,7 +89,7 @@ bool Overlay::collect() {
     }
     uint16_t* a = pass_[0].bits;
     uint16_t* b = pass_[1].bits;
-    const bool groups = !perf::off(103);
+    const bool groups = !perf::off(104);
     whole_rows_ = !groups;
     const __m128i fill0 = _mm_set1_epi16(static_cast<short>(FILL[0])), fill1 = _mm_set1_epi16(static_cast<short>(FILL[1]));
     for (int y = 0; y < h; ++y) {
@@ -301,7 +301,7 @@ void Overlay::write_into(uint16_t* bits, int pitch) const {
 void Overlay::clear() {
     uint16_t* a = pass_[0].bits;
     uint16_t* b = pass_[1].bits;
-    if (!whole_rows_) {   // fix 103: the box alone (see collect)
+    if (!whole_rows_) {   // fix 104: the box alone (see collect)
         for (int y = top_; y <= bottom_ && right_ >= left_; ++y) {
             const size_t r = static_cast<size_t>(y) * w_;
             std::fill(a + r + left_, a + r + right_ + 1, FILL[0]);

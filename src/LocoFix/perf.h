@@ -9,9 +9,9 @@ namespace perf {
 inline bool g_original = false;   // true: the engine's own code (test mode only)
 inline bool g_locks_original = false;   // true: the engine's own code for the fixes from 56 on (test mode only)
 inline bool g_round3_original = false;   // true: the engine's own code for the fixes from 60 on (test mode only)
-// The fourth round (fixes 102 on): each fix alone, test command 40060 + (fix - 102), so each is timed and its
+// The fourth round (fixes 103 on): each fix alone, test command 40060 + (fix - 103), so each is timed and its
 // picture compared by itself. true: that fix's old way (test mode only).
-constexpr int ROUND4_FIRST = 102, ROUND4_COUNT = 8;
+constexpr int ROUND4_FIRST = 103, ROUND4_COUNT = 8;
 inline bool g_round4_original[ROUND4_COUNT] = {};
 inline bool off(int fix) {
     return g_original || (fix >= 56 && g_locks_original) || (fix >= 60 && g_round3_original) ||

@@ -196,7 +196,7 @@ void __fastcall EndScene_limited(uint8_t* g, void* edx, int present) {
     count_frame();
     prof::frame_end();
     zoom_after_frame();
-    layer_lists_frame_end();   // layer_lists.cpp: the lists compacted when the clock stood still (fix 102)
+    layer_lists_frame_end();   // layer_lists.cpp: the lists compacted when the clock stood still (fix 103)
 }
 
 // ---- settings ----

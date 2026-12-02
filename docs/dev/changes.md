@@ -1171,7 +1171,21 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       orders, arrivals', plans' and start trains' points follow the mirrored track. One step of the history. Not
       mirrored: the ground (its heights, picture and the water that shows through it), and top-bottom the picture of
       an object that has one only. Help page 43 in the six packs.
-  102. the world's layer lists compacted while the game's clock stands still (`layer_lists.cpp`, `BUGS.md` F39,
+  102. OpenLocoland's place in the main menu (formats.md "The OPENLOCOLAND page", "The custom maps page"; working.md
+      "Resolutions and widescreen"; the maintainer's wishes of 2026-12-02): a short second column of the menu's
+      machine left of the game's, level with its top - made of the picture's own column, lit as the wall it stands
+      on, the valve's pipe going on into the game's column - with four buttons of the game's look (VID 949, the
+      game's button with a sign of our own in all five looks, mouse tips in the six packs), top to bottom: OL opens
+      a page of its own with CUSTOM MAPS (no longer the strategic map's second page; its editor row gives way to a
+      seventh map row) and CUSTOM CAMPAIGNS (none yet, the page says so); MAP EDITOR starts the editor;
+      MULTIPLAYER is a work in progress, always off; MODS opens a page listing the mods found, in use, off or not
+      loaded (LocoFix externs 221-223). The thanks pages follow the game's own Credits, open with the author's own
+      words and are written from one list, `lang/thanks.txt`, which the README's "Thanks" comes from too
+      (`tools/thanks.py`; `check_lang.py` checks that every page fits). Credits, Help and the campaigns page turn
+      with Page Up / Page Down and the wheel too. In a window wider than the menu's picture the black bars beside it
+      are the machine's wall, its pipes going on. Without VID 949 (button pictures the build did not know) the menu
+      is as before,
+  103. the world's layer lists compacted while the game's clock stands still (`layer_lists.cpp`, `BUGS.md` F39,
       engine.md "Rendering"): an object that leaves the world leaves a null slot in its layer list, and `Game_Step`
       closes the gaps only on a step whose game time is a multiple of 4 ms. A paused game (script `Pause(1)`, the
       editor's held level) keeps its clock still, so on 3 clocks of 4 the lists were never compacted while it
@@ -1181,19 +1195,19 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       minute later and the frame from 33 to 41 ms in 30 s. After every frame whose clock did not move the lists are
       compacted the way `Game_Step` does it (the objects keep their order, so every picture is the same); the
       frame stays at 33 ms. Test command `c40060` switches it,
-  103. the software puts found and refilled in their box (`soft_overlay.cpp`, fixes 59 and 61): every put of the messages' or
+  104. the software puts found and refilled in their box (`soft_overlay.cpp`, fixes 59 and 61): every put of the messages' or
       the editor overlay's pixels scanned the whole rows its two passes wrote to, a pixel at a time, and filled those rows
       whole again - at 1920 x 1080 a row is 1920 pixels, and the palette window's puts wrote hundreds of rows. Now 8 pixels
       are compared at a time (SSE2), a group nothing drew is passed over, and only the box of the pixels drawn is filled again
       (every pixel a pass changed is one of them). In the test rig, the editor on mission 13 at 1920 x 1080: the palette's
       part 11.6 -> 10.6 ms a frame, the Select tool's frame 16.4 -> 15.6 ms; held frames the same to the pixel both ways.
       Test command `c40061` switches it,
-  104. no pass over the script stack for a picture's stand-in (`script_refs.cpp`, fix 63): after every object's destructor
+  105. no pass over the script stack for a picture's stand-in (`script_refs.cpp`, fix 63): after every object's destructor
       fix 63 looks through the whole script stack for values that held it. `Graphics_DrawVid` draws every picture through an
       object of its own made on the thread's stack (a health bar, a preview, each character of the editor's texts), which
       was never in the world, so no script value can hold it: the pass is left out for an object on the stack. In the test
       rig 2-2.5 % of an editor frame before; with the palette open the frame 0.7-2.4 ms less (the rig's spread). Nothing
-      a script sees changes. Test command `c40062` switches it,
+      a script sees changes. Test command `c40062` switches it.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
