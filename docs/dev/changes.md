@@ -653,7 +653,7 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       (`interface_texts.cpp`, engine.md "The interface's size"): the message lines in the bigger fonts
       (red, yellow and green too) with their click strips and spacing times the scale, the mouse tip in
       the bigger font beside the cursor while the bar is up, and the Windows cursors loaded bigger with their
-      hot spots in proportion (as many times bigger until fix 112, 1.5 and 2 times since),
+      hot spots in proportion (as many times bigger until fix 116, 1.5 and 2 times since),
   49. the settings page's preview (`menu_version.cpp`): while the page is open the bottom of the window
       shows the state bar at the interface's size the game would use there, across the window, and the
       minimap's frame at its size on it in the corner - one picture where they will stand, following a
