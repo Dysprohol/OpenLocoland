@@ -470,6 +470,23 @@ however far -, unarmed (behave 0, as `F086_14` makes one; the map's mines too wh
 so that `F086_0` arms it and closes its point when the level runs; every mine and marker is marked on the map with its army
 (MINE: ENEMY, MINE 1 IN 3: ENEMY), the editor's drawing only - in play the engine hides it from the
 other armies; a marker's panel makes it a mine. The palette has the mine, not the marker.
+**[editor]** **A mine's chance** (editor-ground.md "A mine's chance"): each mine's panel has CHANCE: ALWAYS (the
+default; every mine of the missions and every one placed before), 1 IN 3 (`!Random(2)`, the markers' roll), 1 IN
+2 or OWN with PERCENT: - n % + - any army, any number of mines, each rolled on its own. The map keeps it as the
+mine's direction, which a mine does not show (nDir 1: the frame `((direction + dirHalfStep) & 255) * nDir >> 8` is
+0 whatever it is): 0 always, 128 one time in three, 1-100 the percent's rest (100 - percent). When the map has
+such a mine, the block the editor writes into `main()`'s `iff(1)` ("// <editor main>") rolls each one as the
+level starts - on the script's first frame, before the briefing closes and before `TrainsTact()` - and
+`Destroy`s those that lose: the repair car's way of taking a mine (`F086_0`), no explosion, only `F086_DESTROY`
+(`SetSemaphore(x, y - z, 0, 0)`, the point opened - the rail network's semaphore is the mines' alone, 7), after
+which the points of the mines that stay and are armed already are closed for their army again (two mines on
+one point). Not the authors' way of a placeholder made a mine where the roll passes: a marker of the missions is
+not told from one of ours by anything the map keeps - the 23 markers' directions are 0-225 and their armies 0 or
+1 - so an editor's mine is a real mine in the editor, in the map file and in play when it stays. The markers stay
+the game's: `TrainsTact` rolls them (the first five), the enemy's AI repair car mines their places again later
+(`mines_x` / `mines_on`, `SetMine`) - an editor's mine has neither -, and a marker given another chance on its
+panel becomes an enemy mine with it. A script the editor does not write (a campaign mission, the author's own)
+gets no roll: its mines are always there, which the status line says on saving.
 
 ## 6c. Sets of the decorations
 

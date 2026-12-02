@@ -1334,6 +1334,16 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       until the player moves it (a file dialog grows to its remembered size after it shows: it is kept in the middle).
       Their size and fonts stay Windows' own. At 1024 x 768 with the interface at its normal size the cursor is
       what it was; the file dialogs are centred there too.
+  117. a mine's chance in the editor (`editor_edit.cpp`, `editor_mission.cpp`, editor-ground.md "A mine's chance",
+      MAP_RULES.md 6b; the players' question on Discord of 2026-12-02): a mine's panel has a CHANCE row - ALWAYS
+      (as before, the default), 1 IN 3, 1 IN 2 or a percent of the map maker's own (PERCENT: - +) -, for a mine of
+      any army and any number of mines; the label on the map shows it (MINE 1 IN 2: ENEMY). When the map is saved,
+      the editor writes the roll into the map's script itself: as the level starts each such mine rolls on its own,
+      and the ones that lose are taken away before anyone sees them, quietly (the way a repair car takes a mine),
+      their rail points open again. The chance is kept in the mine's direction, which a mine does not show, so
+      save and load, copy and paste, mirror, undo, export and import carry it. The missions' mine markers stay the
+      game's: one time in three by the game's own script, and their maps and scripts as they were; a marker's
+      row can turn it into a mine with another chance. Help page 16 says it in all six packs.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
