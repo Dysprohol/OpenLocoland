@@ -18056,9 +18056,10 @@ void draw_interface() {
     prof::Lap lap;
     double began = ground_clock();
     draw_bar();
+    lap.to(prof::ED_BAR);
     draw_minimap();
     g_frame_times.bar += ground_clock() - began;
-    lap.to(prof::ED_BAR);
+    lap.to(prof::ED_MINIMAP);
     began = ground_clock();
     draw_options();
     g_frame_times.options += ground_clock() - began;

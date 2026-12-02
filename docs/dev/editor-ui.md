@@ -511,7 +511,7 @@ to `FrameLimit` turns on a per-frame profiler for the run, in the editor and in 
 bool test per measuring point. It hooks `World_DrawLayer` (the layers 0-1 ground, 2-4 software
 sprites, 5-10 Direct3D), the call of `Graphics_DrawScene` in `GameWorld_Run` (the rest of the scene:
 locks, the depth copy, shadows, weather) and `Surface_Lock`; the overlay's parts (`prof::Lap` in
-`draw_overlay`: heights, marks, regions, push lines, enemy trains, arrivals, tool, bar, rows, status,
+`draw_overlay`: heights, marks, regions, push lines, enemy trains, arrivals, tool, bar, the minimap in the bar (`ed-minimap`), rows, status,
 panels), the present and the frame limiter's wait add their own, and the rest of the frame is
 "other". Every ~2 s `LocoFix.log` gets a `profile:` line: fps, avg/max ms of every part, the time in
 locks, the objects listed and drawn (and drawn only by the engine's "below the view" rule), the objects

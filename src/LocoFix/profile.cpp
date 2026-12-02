@@ -47,7 +47,7 @@ constexpr char REG_KEY[] = "SOFTWARE\\Gromada\\Locoland";
 constexpr double REPORT_SECONDS = 2.0;
 
 const char* const NAMES[PARTS] = {"ground", "sprites", "d3d", "scene-rest", "ed-flush", "ed-frame", "ed-heights",
-                                  "ed-marks", "ed-regions", "ed-lines", "ed-trains", "ed-arrivals", "ed-tool", "ed-bar", "ed-rows", "ed-status", "ed-panels", "present", "wait"};
+                                  "ed-marks", "ed-regions", "ed-lines", "ed-trains", "ed-arrivals", "ed-tool", "ed-bar", "ed-minimap", "ed-rows", "ed-status", "ed-panels", "present", "wait"};
 const char* const COUNTER_NAMES[COUNTERS] = {"listed2-4", "drawn2-4", "below2-4", "listed", "drawn", "ed-iterated", "locks", "lights", "puts"};
 
 int64_t g_frequency = 1;

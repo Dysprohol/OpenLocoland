@@ -22,6 +22,7 @@ enum Part {
     ED_ARRIVALS,  // the arrivals' markers
     ED_TOOL,      // the tool under the cursor: pick / hover, the place preview, the brushes, the cursor
     ED_BAR,       // the bar
+    ED_MINIMAP,   // the minimap in the held editor's bar
     ED_ROWS,      // the rows above the bar
     ED_STATUS,    // the status lines
     ED_PANELS,    // the music player, sockets, context panel, row tip, hint, the Help / Menu panels
