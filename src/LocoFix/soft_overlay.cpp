@@ -8,6 +8,7 @@
 #include <ddraw.h>
 #include <algorithm>
 #include <cstring>
+#include <emmintrin.h>
 
 namespace soft_overlay {
 
@@ -66,6 +67,11 @@ bool Overlay::make(int w, int h) {
     return true;
 }
 
+// Fix 103: the drawn pixels found 8 at a time (SSE2: a group where neither pass changed a value is passed over
+// at once), and set_ written only where a pixel was drawn - it is all 0 outside the last box, which clear() empties.
+// Every pixel a pass changed is a drawn one (the other pass, filled with another value, tells it apart), so all
+// the passes' changes lie in the box: clear() refills only the box, not the whole rows the passes wrote to. The
+// same pixels, values and box as before; perf::off(103) (test command 40061): the rows whole, a pixel at a time.
 bool Overlay::collect() {
     const int w = w_, h = h_;
     left_ = w;
@@ -83,10 +89,32 @@ bool Overlay::collect() {
     }
     uint16_t* a = pass_[0].bits;
     uint16_t* b = pass_[1].bits;
+    const bool groups = !perf::off(103);
+    whole_rows_ = !groups;
+    const __m128i fill0 = _mm_set1_epi16(static_cast<short>(FILL[0])), fill1 = _mm_set1_epi16(static_cast<short>(FILL[1]));
     for (int y = 0; y < h; ++y) {
         if (!rows_[y]) continue;
         const size_t r = static_cast<size_t>(y) * w;
-        for (int x = 0; x < w; ++x) {
+        int x = 0;
+        if (groups) {
+            for (; x + 8 <= w; x += 8) {
+                const __m128i va = _mm_loadu_si128(reinterpret_cast<const __m128i*>(a + r + x));
+                const __m128i vb = _mm_loadu_si128(reinterpret_cast<const __m128i*>(b + r + x));
+                const __m128i same = _mm_and_si128(_mm_cmpeq_epi16(va, fill0), _mm_cmpeq_epi16(vb, fill1));
+                if (_mm_movemask_epi8(same) == 0xFFFF) continue;   // none of the 8 drawn (set_ is 0 there already)
+                for (int i = x; i < x + 8; ++i) {
+                    const bool drawn = a[r + i] != FILL[0] || b[r + i] != FILL[1];
+                    if (!drawn) continue;
+                    set_[r + i] = 1;
+                    if (a[r + i] == FILL[0]) a[r + i] = b[r + i];   // the first pass wrote FILL[0] itself
+                    left_ = (std::min)(left_, i);
+                    right_ = (std::max)(right_, i);
+                    top_ = (std::min)(top_, y);
+                    bottom_ = (std::max)(bottom_, y);
+                }
+            }
+        }
+        for (; x < w; ++x) {
             const bool drawn = a[r + x] != FILL[0] || b[r + x] != FILL[1];
             set_[r + x] = drawn;
             if (!drawn) continue;
@@ -273,12 +301,21 @@ void Overlay::write_into(uint16_t* bits, int pitch) const {
 void Overlay::clear() {
     uint16_t* a = pass_[0].bits;
     uint16_t* b = pass_[1].bits;
-    for (int y = 0; y < h_ && y < static_cast<int>(rows_.size()); ++y)
-        if (rows_[y]) {
-            std::fill(a + static_cast<size_t>(y) * w_, a + static_cast<size_t>(y + 1) * w_, FILL[0]);
-            std::fill(b + static_cast<size_t>(y) * w_, b + static_cast<size_t>(y + 1) * w_, FILL[1]);
-            std::fill(set_.begin() + static_cast<size_t>(y) * w_, set_.begin() + static_cast<size_t>(y + 1) * w_, static_cast<uint8_t>(0));
+    if (!whole_rows_) {   // fix 103: the box alone (see collect)
+        for (int y = top_; y <= bottom_ && right_ >= left_; ++y) {
+            const size_t r = static_cast<size_t>(y) * w_;
+            std::fill(a + r + left_, a + r + right_ + 1, FILL[0]);
+            std::fill(b + r + left_, b + r + right_ + 1, FILL[1]);
+            std::fill(set_.begin() + r + left_, set_.begin() + r + right_ + 1, static_cast<uint8_t>(0));
         }
+    } else {
+        for (int y = 0; y < h_ && y < static_cast<int>(rows_.size()); ++y)
+            if (rows_[y]) {
+                std::fill(a + static_cast<size_t>(y) * w_, a + static_cast<size_t>(y + 1) * w_, FILL[0]);
+                std::fill(b + static_cast<size_t>(y) * w_, b + static_cast<size_t>(y + 1) * w_, FILL[1]);
+                std::fill(set_.begin() + static_cast<size_t>(y) * w_, set_.begin() + static_cast<size_t>(y + 1) * w_, static_cast<uint8_t>(0));
+            }
+    }
     for (Watched& p : pass_)   // the refill's own writes are no drawing
         ResetWriteWatch(p.bits, p.size);
 }

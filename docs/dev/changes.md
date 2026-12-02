@@ -1181,6 +1181,13 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       minute later and the frame from 33 to 41 ms in 30 s. After every frame whose clock did not move the lists are
       compacted the way `Game_Step` does it (the objects keep their order, so every picture is the same); the
       frame stays at 33 ms. Test command `c40060` switches it,
+  103. the software puts found and refilled in their box (`soft_overlay.cpp`, fixes 59 and 61): every put of the messages' or
+      the editor overlay's pixels scanned the whole rows its two passes wrote to, a pixel at a time, and filled those rows
+      whole again - at 1920 x 1080 a row is 1920 pixels, and the palette window's puts wrote hundreds of rows. Now 8 pixels
+      are compared at a time (SSE2), a group nothing drew is passed over, and only the box of the pixels drawn is filled again
+      (every pixel a pass changed is one of them). In the test rig, the editor on mission 13 at 1920 x 1080: the palette's
+      part 11.6 -> 10.6 ms a frame, the Select tool's frame 16.4 -> 15.6 ms; held frames the same to the pixel both ways.
+      Test command `c40061` switches it,
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
