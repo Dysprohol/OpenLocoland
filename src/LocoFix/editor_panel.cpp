@@ -2072,9 +2072,10 @@ const char* object_name(int nvid) {
 
 int edit_unit_icon(int nvid);   // editor_edit.cpp
 
-// An object's icon centred at (x, y): its frame of VID 944; for a mod's type, which has none there, the state
-// bar's icon of a unit or a car (VID 455, the iconFrame of its turret's weapon, as the build makes the palette's
-// icons of the game's) or else its own first frame. False when nothing was drawn.
+// An object's icon centred at (x, y): its frame of VID 944. A mod's type with an icon has it there too, added
+// after the game's frames as the state bar's (mods_palette_frame); one without - its icon not written, the
+// atlas not read - the state bar's icon of a unit or a car (VID 455, which the editor draws tinted, unlike the
+// palette's own) or else its own first frame. False when nothing was drawn.
 bool palette_draw_icon(int nvid, float x, float y, int step) {
     const int frame = palette_icon(nvid);
     if (frame >= 0) {
@@ -2082,6 +2083,11 @@ bool palette_draw_icon(int nvid, float x, float y, int step) {
         return true;
     }
     if (!mods_object(nvid)) return false;
+    const int own = mods_palette_frame(nvid);   // a mod's icon in the palette's atlas, drawn as the game's are
+    if (own >= 0) {
+        edit_draw_picture(VID_PALETTE_ICONS, own, x, y, step);
+        return true;
+    }
     const int icon = edit_unit_icon(nvid);
     edit_draw_picture(icon >= 0 ? VID_STATE_ICONS : nvid, icon >= 0 ? icon : 0, x, y, step);
     return true;
