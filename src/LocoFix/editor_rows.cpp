@@ -1,6 +1,7 @@
 // Rows of choices of the editor's game-style panels (editor_rows.h).
 #include "editor_rows.h"
 #include "editor_text.h"
+#include "mods.h"
 
 #include <algorithm>
 #include <cstring>
@@ -13,6 +14,7 @@ bool edit_font_size(int font, float& w, float& h);
 void edit_fill(float l, float t, float r, float b, uint32_t argb);
 // editor_panel.cpp
 int palette_icon(int nvid);
+bool palette_draw_icon(int nvid, float x, float y, int step);   // editor_panel.cpp: its icon, a mod's too
 const char* object_name(int nvid);
 
 bool PanelRows::record = false;
@@ -160,8 +162,15 @@ bool PanelRows::click(POINT m) {
 namespace {
 constexpr int VID_ICONS = 944, VID_FRAME = 456;   // the palette's icons, the lit frame round one
 constexpr float ICON = 41;
-// The units the click-and-hold strip offers: the game's factory units in their order (F1 ... ]).
-const std::vector<int> HOLD_UNITS = {5, 10, 20, 25, 80, 85, 45, 30, 35, 82, 97, 90, 75, 62};
+// The units the click-and-hold strip offers: the game's factory units in their order (F1 ... ])., then the mods' cars (mods.cpp)
+const std::vector<int>& hold_units() {
+    static const std::vector<int> units = [] {
+        std::vector<int> u = {5, 10, 20, 25, 80, 85, 45, 30, 35, 82, 97, 90, 75, 62};
+        for (int car : mods_cars()) u.push_back(car);
+        return u;
+    }();
+    return units;
+}
 }  // namespace
 
 float draw_train_cars(PanelRows& rows, float left, float label, float right, float y, const TrainCars& t) {
@@ -190,7 +199,7 @@ float draw_train_cars(PanelRows& rows, float left, float label, float right, flo
     if (static_cast<size_t>(n) < max_cars) {   // a click opens the Vehicles palette; held, the units' strip adds the one let go on
         text_tip(left, y + ROW, add, ui_text("TipCarAdd", "Adds a car at the train's end: the Vehicles palette; held, the units - let go on one"));
         const auto palette = t.palette;
-        rows.hold_text(left, y + ROW, add, [palette] { palette(-1); }, HOLD_UNITS, [change, max_cars](int v) {
+        rows.hold_text(left, y + ROW, add, [palette] { palette(-1); }, hold_units(), [change, max_cars](int v) {
             change([v, max_cars](std::vector<int>& c) {
                 if (c.size() < max_cars) c.push_back(v);
             });
@@ -231,7 +240,7 @@ float draw_train_cars(PanelRows& rows, float left, float label, float right, flo
                                car + 1));
             const auto palette = t.palette;
             const int at = car + 1;
-            rows.hold_text(rx, y + ROW, after, [palette, at] { palette(at); }, HOLD_UNITS, [change, max_cars, at, &car](int v) {
+            rows.hold_text(rx, y + ROW, after, [palette, at] { palette(at); }, hold_units(), [change, max_cars, at, &car](int v) {
                 change([v, max_cars, at, &car](std::vector<int>& c) {
                     if (c.size() >= max_cars || at > static_cast<int>(c.size())) return;
                     c.insert(c.begin() + at, v);
@@ -269,9 +278,7 @@ float draw_train_cars(PanelRows& rows, float left, float label, float right, flo
     }
     for (int i = first; i < n && i < first + shown; ++i) {
         const float cx = x + ICON / 2;
-        const int frame = palette_icon(t.cars[i]);
-        if (frame >= 0) edit_draw_picture(VID_ICONS, frame, cx, cy, PanelRows::STEP - 1);
-        else rows.put(x + 4, cy, std::to_string(t.cars[i]));
+        if (!palette_draw_icon(t.cars[i], cx, cy, PanelRows::STEP - 1)) rows.put(x + 4, cy, std::to_string(t.cars[i]));
         if (i == car || rows.hover(x, cy - ICON / 2, x + ICON, cy + ICON / 2)) edit_draw_picture(VID_FRAME, 0, cx, cy, PanelRows::STEP);
         const char* name = object_name(t.cars[i]);
         tip(x, cy - ICON / 2, x + ICON, cy + ICON / 2,
@@ -279,7 +286,7 @@ float draw_train_cars(PanelRows& rows, float left, float label, float right, flo
                                               "to put it here"),
                       i + 1, n, name ? name : "?", t.cars[i]));
         rows.hold_area(x, cy - ICON / 2, x + ICON, cy + ICON / 2, [i, &car] { car = car == i ? -1 : i; },   // picked, or none again
-                       HOLD_UNITS, [change, i](int v) {   // held: swapped for the unit let go on
+                       hold_units(), [change, i](int v) {   // held: swapped for the unit let go on
                            change([i, v](std::vector<int>& c) {
                                if (i < static_cast<int>(c.size())) c[i] = v;
                            });

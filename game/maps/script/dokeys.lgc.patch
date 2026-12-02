@@ -1,0 +1,24 @@
+--- maps/script/dokeys.lgc
++++ maps/script/dokeys.lgc
+@@ -6,4 +6,9 @@
+ int aidebug_mode=0;
+ int ai_log_debugmode=0;
++// LocoFix's ModVehicle (src/LocoFix/mods.cpp, extern number 220): the number of the n-th vehicle of the mods in use
++// (1 the first), 0 when there is none - the build mode's digits 1-9 make them (docs/dev/mods.md "The cheat keys")
++extern ModVehicle(int n) 220;
++int BuildModVid=0;
++
+ DoKeys()
+ {
+@@ -95,4 +100,11 @@
+        Destroy(BuildModeText1);
+     } 
++    else if(GetKey()>='1' && GetKey()<='9' && ModVehicle(GetKey()-'0'))//a vehicle of a mod
++    {
++       BuildModVid=ModVehicle(GetKey()-'0');
++       BuildUnit=Create(BuildModVid,GX,GY+GetGroundZ(GX,GY)+10,GetGroundZ(GX,GY)+10);
++       BuildMode=0;
++       Destroy(BuildModeText1);
++    }
+     else if(GetKey()=='a')//Engine 1
+     {

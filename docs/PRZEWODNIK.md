@@ -131,6 +131,10 @@ częściach - obraz, gra, aktualizacje - a przyciski na dole:
   ze Steama.
 - **Kody twórców** i **Wszystkie misje** - pod językiem, dwa dodatki, domyślnie wyłączone: klawisze
   twórców gry i wszystkie misje otwarte od początku (twoje prawdziwe postępy zostają nietknięte).
+- **Mody** - wiersz pod nimi. Mody to foldery, które wkładasz do folderu `mods` gry; dodają do gry nowe
+  rzeczy, na przykład osobne działo w edytorze. Pole włącza albo wyłącza je wszystkie (na początku są
+  włączone), a obok widać nazwy modów w użyciu. Jeśli któregoś nie dało się wczytać, też to tam widać,
+  a `logs\mods.txt` w folderze gry mówi dlaczego. Odznacz pole, a gra będzie taka jak wcześniej.
 - **Sprawdź aktualizacje** - ostatnia część po prawej. Sprawdza, czy jest nowsza wersja OpenLocoland (zob.
   [aktualizacja](#1-instalacja-aktualizacja-odinstalowanie)).
 - **Zgłoś problem** i **Folder gry** - na dole po lewej, zob. [pytania i problemy](#8-pytania-i-problemy);

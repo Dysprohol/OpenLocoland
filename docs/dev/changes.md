@@ -1141,6 +1141,15 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       stands in it (not the rails); the selected move together (a drag, Shift+arrows), are deleted together and
       copied together (also into another editor), each one step of the history. Cars, rails, mines, factories,
       repair points and semaphores stay where they are when the others move. Help page 42 in the six packs.
+  99. mods (mods.md): folders of `mods\` with a mod.ini add object types, weapons and sounds - named, the
+      game numbering them at its start (object types 1300-2047, a name keeping its number) - or change the game's,
+      with their names per language and a place in the editor's palette (MODS, or the Vehicles' groups and Train
+      arrivals for a car); `requires=` lets one mod build on another; LocoFix applies them over the game's own
+      objects.res, which stays as it is, into mods\.merged\objects.res; a mod with a mistake or a conflict is left
+      out whole and `logs\mods.txt` says why; a saved map keeps `<map>.mods`, so its mods' objects are renumbered
+      or left out by name on another computer; the launcher's new row Mods switches them all off. First mod:
+      `examples/mods/mortar-test`, Charybdis's mortar as a gun of its own and a mortar car with a turning gun made
+      in Blender.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

@@ -26,6 +26,7 @@
 #include "patch.h"
 #include "editor_mission.h"
 #include "editor_rows.h"
+#include "mods.h"
 #include "editor_text.h"
 
 #include <algorithm>
@@ -56,6 +57,7 @@ void panel_picture(float& x, float& y);
 void panel_open_vehicles_for_train(bool factory);
 void panel_open_arrivals();
 int palette_icon(int nvid);
+bool palette_draw_icon(int nvid, float x, float y, int step);   // editor_panel.cpp: its icon, a mod's too
 const char* object_name(int nvid);
 // depot_rows.cpp
 int unit_price(int nvid);
@@ -87,6 +89,19 @@ constexpr uint32_t LINE_DARK = 0x90000000, LINE_LIGHT = 0x40f0e080;   // the lin
 constexpr int UNITS[] = {5, 10, 20, 25, 80, 85, 45, 30, 35, 82, 97, 90, 75, 62};   // the game's list, F1 ... ]
 const char* const KEYS[] = {"F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12", "[", "]"};
 constexpr int UNIT_COUNT = sizeof UNITS / sizeof UNITS[0];
+constexpr int MOST_COLUMNS = 9;   // the list's two rows widen from 7 to this for the mods' cars (no third row fits)
+
+// What the build list offers: the game's units, then the cars of the mods in use (mods.cpp) as far as two rows of
+// MOST_COLUMNS hold - the engine lists any unit in a factory, the game's own with their keys, the others without.
+const std::vector<int>& units() {
+    static const std::vector<int> all = [] {
+        std::vector<int> u(std::begin(UNITS), std::end(UNITS));
+        for (int car : mods_cars())
+            if (static_cast<int>(u.size()) < 2 * MOST_COLUMNS) u.push_back(car);
+        return u;
+    }();
+    return all;
+}
 constexpr int MAX_CARS = 16;   // the AI builds and takes a train of ARR_LENGTH (16) cars (ai_events.lgc, TrainsTactFunctions.lgc)
 
 // What the panel offers - only what was seen working in play (DEVELOPERS.md, the factories).
@@ -370,23 +385,24 @@ void draw_list() {
         note(ROW_NOTE, 2, ui_text("FactoryListNote", "A CLICK PUTS A UNIT IN THE LIST OR TAKES IT OUT"));
     int key = 0;
     const float icons = row_y(ROW_ICONS) - ROW / 2 + ICONS_GAP + ICON / 2;   // the first row's middle
-    for (int i = 0; i < UNIT_COUNT; ++i) {
-        const int nvid = UNITS[i];
-        const float x = g_px + LEFT + (i % 7) * ICON + ICON / 2, y = icons + (i / 7) * ICON;
+    const std::vector<int>& list = units();
+    const int columns = (std::max)(7, static_cast<int>(list.size() + 1) / 2);
+    for (int i = 0; i < static_cast<int>(list.size()); ++i) {
+        const int nvid = list[i];
+        const float x = g_px + LEFT + (i % columns) * ICON + ICON / 2, y = icons + (i / columns) * ICON;
         const bool in = std::find(items.begin(), items.end(), nvid) != items.end();
         const int later = later_of(nvid);
-        const int frame = palette_icon(nvid);
-        if (frame >= 0) edit_draw_picture(VID_ICONS, frame, x, y, STEP - 1);
+        palette_draw_icon(nvid, x, y, STEP - 1);
         if (!in && later < 0) edit_fill(x - 20, y - 20, x + 20, y + 20, 0xa0000000);   // not built: dim
         if (i == g_chosen || g_rows.hover(x - 20, y - 20, x + 20, y + 20)) edit_draw_picture(VID_FRAME, 0, x, y, STEP);
-        if (in) put(x - 18, y + 13, KEYS[(std::min)(key++, UNIT_COUNT - 1)]);
+        if (in && i < UNIT_COUNT) put(x - 18, y + 13, KEYS[(std::min)(key++, UNIT_COUNT - 1)]);   // a mod's car: no key
         else if (later >= 0) put(x - 18, y + 13, seconds(later));
         g_rows.area(x - 20, y - 20, x + 20, y + 20, [i, in, later] {
             g_chosen = i;
-            set_unit(UNITS[i], !(in || later >= 0), 0, {"OpFactoryList", "factory build list"});
+            set_unit(units()[i], !(in || later >= 0), 0, {"OpFactoryList", "factory build list"});
         }, ("unit " + std::to_string(nvid)).c_str());
     }
-    const int nvid = UNITS[g_chosen];
+    const int nvid = units()[(std::min)(g_chosen, static_cast<int>(units().size()) - 1)];
     const bool in = std::find(items.begin(), items.end(), nvid) != items.end(), later = later_of(nvid) >= 0;
     const float chosen = row_y(ROW_CHOSEN), from = row_y(ROW_CHOSEN + 1), most = row_y(ROW_CHOSEN + 2), why = row_y(ROW_CHOSEN + 3);
     float x = label(chosen, "FactoryChosen", "CHOSEN:");
@@ -975,8 +991,7 @@ void factory_draw(POINT m) {
     // the click-and-hold strip of a car or + CAR held down: over everything of the panel
     edit_texts_flush();   // the strip comes over the rows' texts (they are queued: editor_edit.cpp)
     const int under = g_rows.draw_hold(ICON, g_px + LEFT - 20, g_px + LEFT + WIDTH * g_cw + 20, [](int vid, float cx, float cy, bool lit) {
-        const int frame = palette_icon(vid);
-        if (frame >= 0) edit_draw_picture(VID_ICONS, frame, cx, cy, STEP - 1);
+        palette_draw_icon(vid, cx, cy, STEP - 1);
         if (lit) edit_draw_picture(VID_FRAME, 0, cx, cy, STEP);
     });
     g_hold_tip = under ? ui_printf(ui_format("TipHoldUnit", "%s (VID %d): let go to put it here"), unit_name(under), under) : std::string();

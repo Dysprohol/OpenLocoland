@@ -114,7 +114,9 @@ the `lang/pl`, `lang/en` patches) includes `maps\script\cheats.lgc`, which defin
 LocoFix opens `cheats_on.lgc` (`#define KEYS_ENABLE 1`) in its place when the option is on
 (`options.cpp`, fix 30 below); the scripts are compiled at every level load, so the launcher's
 choice counts from that start on. The keys are read from `WM_CHAR` (`Mouse.key`, script `GetKey()`),
-so W, B, A, K, M are the capital letters (Shift).
+so W, B, A, K, M are the capital letters (Shift). In the build mode (Shift+B, then a letter: a vehicle at the pointer) the digits 1-9 make the
+vehicles of the mods in use (`game/maps/script/dokeys.lgc.patch`, LocoFix's `ModVehicle(n)`, extern 220), and its list
+on the screen names them (mods.md "The cheat keys").
 
 **Languages.** The language versions differ only in data files: `strings.ini`, `fonts\*.bmp`,
 `vid\logo.bmp`, `maps\*.txt` and `maps\lNN\*.txt` (briefings, objectives, win/lose
@@ -311,7 +313,7 @@ written `<user>` - and the user's name where it is a folder of a path - in every
 header's exe path, the VID converter's temporary files under `%TEMP%`), and in Setup's `install.log`
 (`installer.mask_user`). The launcher's **Report a problem** puts these files - `LocoFix.log`,
 `LocoFix-previous.log`, `LocoFix-crash.log`, `error.log` and the dated error logs newer than it (this run's, a crashed run's),
-`install.log`, `edition.txt`, `edition-report.tsv` and `summary.txt`, the summary as it is then - into
+`install.log`, `edition.txt`, `edition-report.tsv`, `mods.txt` (what each mod did, mods.md) and `summary.txt`, the summary as it is then - into
 `OpenLocoland-report-<date>.zip` on the desktop, each text masked again (a log of an older version), the
 last 4 MB of a bigger file; no game file, save or map. It asks before it opens GitHub's new issue page in
 the browser, and then opens the zip's folder with the zip selected (opened first, Explorer hid the question); the page's text is filled with the version, the edition's

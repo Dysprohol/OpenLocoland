@@ -23,7 +23,7 @@
 // - The launcher gets "Report a problem" at the left of OK and Cancel: it writes a zip to the desktop
 //   (OpenLocoland-report-<date>.zip: LocoFix.log, the previous run's LocoFix-previous.log, a crash's
 //   LocoFix-crash.log, error.log and the dated error logs newer than it (this run's, a crashed run's), Setup's install.log, edition.txt,
-//   edition-report.tsv and summary.txt - the summary as it is now; every text with the user's folder
+//   edition-report.tsv, the mods' mods.txt and summary.txt - the summary as it is now; every text with the user's folder
 //   masked; no game file, no save, no map), asks whether to open GitHub's page for a new issue and then opens
 //   the zip's folder with the zip selected (an Explorer window opened first hid the question); the page's text is filled
 //   with the version, the edition, Windows' build and the display adapters - no name, no path. Nothing is sent by itself:
@@ -661,7 +661,7 @@ void make_report(HWND dialog) {
     files.emplace_back("summary.txt", patch::mask_user(summary));
     std::vector<std::string> names = {"LocoFix.log", "LocoFix-previous.log", "LocoFix-crash.log", "error.log"};
     for (const std::string& dated : dated_error_logs()) names.push_back(dated);
-    for (const char* n : {"install.log", "edition.txt", "edition-report.tsv"}) names.push_back(n);
+    for (const char* n : {"install.log", "edition.txt", "edition-report.tsv", "mods.txt"}) names.push_back(n);   // mods.txt: mods.cpp
     for (const std::string& name : names) {
         if (GetFileAttributesA((logs + name).c_str()) == INVALID_FILE_ATTRIBUTES) continue;
         bool cut = false;

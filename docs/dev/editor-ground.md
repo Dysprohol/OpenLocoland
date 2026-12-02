@@ -692,7 +692,8 @@ enemy robot.
 issues #19 and #26 point 8). All objects has 16 groups - MEADOW, FOREST, DESERT, ICE, VOLCANIC, SWAMP,
 PARK, PIRATES, CITY, INDUSTRY, RAILWAY, FLAGS AND CRATES, WRECKS, UNITS AND CREATURES, EFFECTS, OTHERS -
 and each object stands in one of them (the maintainer's review of 2026-11-30, which did away with the
-groups UNUSED and DECORATIONS). The rule: an object goes to the land or the kind it belongs to - the
+groups UNUSED and DECORATIONS). The mods in use add their own object types after
+them, in the group MODS or the one their `palette.tsv` names ([mods.md](mods.md)). The rule: an object goes to the land or the kind it belongs to - the
 data's own name says it for most (`лес` forest, `пустыня` desert, `болото` swamp, `парк` park,
 `пираты` pirates); a generator that is part of a land's set stands with that land (the swamp's
 bubbles 206 and 414, its circles 337 and the lantern plant's light 311 in SWAMP, the lava eruptions
