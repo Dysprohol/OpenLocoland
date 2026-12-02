@@ -281,7 +281,7 @@ What you see:
   in Mission settings. It is off at first; the editor remembers whether it played and which file.
   **QUICK TEST, NO SAVE** and **PLAY THE SAVED MAP** play the map's own music.
 - **The ? and menu buttons**, at the left end of the bar, where the game has its pause button.
-  **?** (or F1) opens the help: 39 pages with everything in this chapter, in short. It opens on its
+  **?** (or F1) opens the help: 41 pages with everything in this chapter, in short. It opens on its
   **contents**: the categories on the left (BASICS; TRACK AND TRAINS; OBJECTS; MISSION, SAVING;
   GROUND; ARRIVALS, FACTORIES), and the pages of the one under the mouse on the right. Click a page to
   open it. Its title is its category, with its number (5 / 39). The arrows, `PgUp` / `PgDn` and the
@@ -850,12 +850,16 @@ older map gets the rest with CONVERT in the Arrivals panel.
   (ammunition, repair car, tankers), civil cars, obstacles. The row above the bar shows them group
   after group: its arrows turn the pages, `[` `]` step through them, and its label names the chosen
   car's group and number, e.g. COMBAT CARS 5 / 23.
-  A car goes on the track under the cursor (where two tracks are near, the nearer one). Next to a
-  train's end on that track, it is coupled to it.
+  A car goes on the track under the cursor (where two tracks are near, the nearer one). Near a
+  train's end on that track (up to two cars' length along it), or dropped right beside the train's last car, it
+  is coupled to it.
   Make the enemy's train: choose **ENEMY** in the palette's **ARMY** row (or `A` while placing, or `A`
   on the placed train), then place a locomotive and a gun car.
-  - `U` uncouples in front of the selected car, `Shift+U` behind it; nothing moves.
-  - `C` couples it to the train met along the same track (not one on a parallel track).
+  - `U` uncouples in front of the selected car, `Shift+U` behind it; nothing moves. The car's panel (right
+    click) also has **BOTH SIDES**, and then the car stands alone.
+  - `C` couples it to the train met along the same track (not one on a parallel track). The panel's
+    **COUPLE** row offers it at each free end of the car - in front of it or behind it -, so the first and
+    the last car of a train can be coupled too.
   - `R` turns the train round, `E` one car in its place (a locomotive backwards in the middle, a gun car
     at the end).
   - A drag lays the train on the track under the cursor. When it does not fit there (a dead end too
@@ -979,8 +983,11 @@ in All objects too, and while one is to be placed the row above the bar shows it
 - **PLACE: ONE / SCATTER** (`X`), chosen for each object and remembered for next time. Grass, bushes
   and the like scatter on a drag, the rest go one at a time, and a wreck decal no longer scatters. A
   tree or a flower can be scattered too.
-- **RANDOM HEIGHT** puts each object you scatter a little higher or lower than HEIGHT, at random, by up to the number
-  beside it (`-` `+`). The preview shows the next one's height.
+- **RANDOM HEIGHT** puts each object you place, one or scattered, a little higher or lower than HEIGHT, at random,
+  by up to the number beside it (`-` `+`). The preview shows the next one's height.
+- The **money crate** goes onto the nearest point of the track, a step above the rails. With its
+  **ONTO TRACK: OFF** (`N`) it stays where you put it, on the ground beside the track, as some of the
+  missions' crates lie.
 
 **Copy and paste.** `Ctrl+C` copies the selected object (a fort with its guns). `Ctrl+V` puts a copy
 under the pointer, `Ctrl+D` one beside it; each is one undo. Rails and train cars are not copied. A

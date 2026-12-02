@@ -1123,6 +1123,16 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       and meadow start at a level of the user's choice, 0 to 200 (70 as before by default), the GRID and the
       picture's depth both at it; a map grown by Map size gets the new meadow at the height of its nearest cells
       (it was 70 whatever the cells).
+  97. placing and coupling in the editor (editor-objects.md "Placing helps ...", editor-ground.md "Trains, the
+      vehicles' palette, patrols", "The relief and the heights of objects"; the maintainer's wishes of 2026-12-02): the
+      cursor over the band of ground under the map's bottom edge works on the last row, so Flatten, Alt+click, raise
+      and lower there no longer dig a pit to 0 with a dark wall down to the frame; RANDOM HEIGHT is offered for every
+      object placed, not only scattered, and wherever the engine lets the object stand off the ground; the money
+      crate stands one height step higher on its rail point and, with its own ONTO TRACK: OFF, lies loose where the
+      cursor is, as eight of the missions' crates do; a car placed couples to a train's end up to two cars' length
+      along the rails, or to the end beside the cursor; the car's panel offers UNCOUPLE: BOTH SIDES and a COUPLE (C)
+      row for each free end, so the first and last cars of a train can be coupled and uncoupled too. Help pages 38,
+      40 and 41 in the six packs.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

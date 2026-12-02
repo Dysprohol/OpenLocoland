@@ -131,7 +131,21 @@ third line names them; each is a key as well, and all start off (as before):
 - **HEIGHT** before placing (PgUp / PgDn by 4, Shift by 16, Home 0; the row's HEIGHT: - n +, -512 to
   400): the preview stands at that height above the ground and so do the objects placed (and the decals
   of the Decals tool) until it is changed; not for the VIDs the game always puts on the ground, the cars,
-  regions, flags and the track's objects. Before, PgUp / PgDn worked only on the object just placed (the
+  regions, flags and the track's objects (`own_height`: the VID can be lifted, its turn is its own, not a wreck).
+  **RANDOM HEIGHT** (the row under it: OFF / ON, - n +) adds to it a random amount up to the number, up or down,
+  drawn for each object placed - in PLACE: ONE as in SCATTER since 2026-12-02 (the maintainer: "every object at
+  random heights"; before, only scattering had the row). A sweep of the palette's 466 objects in the test rig: 295
+  get TURN, HEIGHT and RANDOM HEIGHT, 58 of one look HEIGHT and RANDOM HEIGHT; the cars (22) get TURN only - a random
+  way along the rails -, as they stand on the rails; the VIDs with the engine's flag 0x200 (keeps the object on the
+  ground: units 70, 72, 74, 77, 79, 517 and others, the swamp 414) and the regions (their own level) get no height,
+  the 5 wrecks and the track's objects neither turn nor height - the track decides them.
+  The **money crate** (VID 169, one of the track's objects) has its own ONTO TRACK row (N while it is the one
+  to place; `g_crate_on_track`): ON puts it on the rail point nearest the cursor as before, now one step of HEIGHT
+  (4) higher - the missions' 45 crates stand 5, 7 or 9 over their point, the editor's at 5 looked sunk into the
+  rails -, OFF places it loose where the cursor is, on the ground (`Placed::Loose`), as the missions have 8 of them
+  beside the track (l04 four 24 - 32 px away, l05 two at 16 - 18, l07 one at 30, l18 one at 6.6); a drag keeps the
+  choice. HEIGHT and RANDOM HEIGHT lift it either way (it has one look, so no TURN). The bar's Money crate shows the
+  row too (`crate_entry`). Before, PgUp / PgDn worked only on the object just placed (the
   selection); they still do in the Select tool.
 - **TURN: AS SHOWN / RANDOM** (Q): the next turn is drawn in advance (`roll_turn`), so the preview
   shows it, and drawn again after each placing; R / E draw another. For the objects whose turn is theirs
