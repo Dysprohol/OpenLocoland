@@ -369,7 +369,8 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       `menuend.lgc` (the win and `InstantWin`, the root's and the `lang/pl`, `lang/en` patches)
       only when the mission won is the next one in line (`defle==LEVEL`; the original's
       `defle<=LEVEL` would let a later mission won while unlocked move it forward). The launcher's
-      caption also shows the version (`LOCOFIX_VERSION`, "Release"). Checked in the game: with
+      caption shows the version (since 2026-12 only "OpenLocoland v0.2.x", setup.md "The version a
+      player reads"). Checked in the game: with
       Cheats on M gives the money (300 -> 1000) and W wins mission 2, with it off neither does;
       with All missions on a test player of progress 3 sees all 20 dots playable, plays mission 10
       and wins it (W): the score `s1l9` is saved and the progress stays 3; with it off the map
@@ -482,7 +483,31 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       version", no Download; with v0.2.13 out - offered with the box off and on, and to the build
       after the beta tag; the beta with the box on and only the beta listed - "the latest version";
       the launcher's row with the box in Polish, English and Russian looked at in its screenshots,
-      and missions 1, 2 and 8 loading after its OK,
+      and missions 1, 2 and 8 loading after its OK.
+      Since 2026-12 (the maintainer's "clear updates") the button always answers in a box too, and a
+      newer version is a question, "New version ... is out (you have ...). Download and install it
+      now?", Yes / Later (named in the pack's language by a CBT hook); Yes downloads and starts
+      Setup with `--target` at once. The check at start asks once per version (`UpdateAsked`); the
+      box "Download updates automatically" (`UpdateAutoDownload`, off: `AUTO_DOWNLOAD_DEFAULT`)
+      downloads it in the background instead and then asks "Version ... is downloaded. Install it
+      now?". "at start" became "Check for updates at start", the three boxes stand under the button,
+      each with a tooltip hint (comctl32 loaded by LocoFix: the exe does not load it), and the idle
+      line names both versions ("You have ... Latest: ... (checked today)."). A question waits until
+      the launcher is on the screen (a dialog shows itself only once its first messages are done; a
+      saved test answer came before it). Checked 2026-12-02 in the rig with a DLL built as
+      v0.2.14-beta.2 against a saved answer v0.2.14 (file:/// Setup): the question at start and
+      Later (the line keeps Download, UpdateAsked written); the next start no box, "was asked about
+      before"; the button asks again; the line "You have v0.2.14-beta.2. Latest: v0.2.14 (checked
+      today)" and "(checked 2026-11-30)"; the automatic download (size, SHA-256, zone mark,
+      Downloads) then the install question, Later leaving Run Setup; an unreachable host - no box at
+      start, the calm line, the button's box with the notice; Yes - downloaded, Setup started with
+      --target the game's folder, the game closed; English and Polish. The hints are registered (3
+      tools) but the rig's cursor did not bring one up: not seen. End to end the same day: v0.2.12
+      installed by its Setup (--silent), its LocoFix.dll swapped for this updater, a stand-in
+      release whose Setup was v0.2.13's from CI; the question at start, Yes, the download, Setup's
+      window on that install (Steam found through its registry), Update - "Gotowe. OpenLocoland
+      v0.2.13 jest w ...", LocoFix.dll then v0.2.13. Windows' download warning did not come up in
+      the sandbox,
   34. the neutrals and the pirates of an editor map (`factions.cpp`, MAP_RULES.md 6d): on a map
       whose script has `#define FACTIONS 1` (the editor writes it, read from `<map>.lgc` in the
       `Level_Load` wrapper of `frame_limit.cpp`) the army test of `Object_FindTarget` (0x449f7b ...
@@ -577,8 +602,9 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       screen (mission 1: 1024 px wide) takes twice at most and is stretched as before. The choice is
       `MinimapSize` of the Players key, written by the script next to the sound settings ("1"-"3";
       absent = the normal size, so Setup writes nothing), read each time the bar is built,
-  43. the version in the main menu (`menu_version.cpp`): "OpenLocoland v0.2.x" (`LOCOFIX_VERSION`,
-      "OpenLocoland dev" for a build of `build.py`) in the menu's own font (VID 2,
+  43. the version in the main menu (`menu_version.cpp`): "OpenLocoland v0.2.x" (`version_text.h`:
+      `LOCOFIX_VERSION`, a build's git tail in brackets after the release, "OpenLocoland dev" for a build
+      of `build.py`) in the menu's own font (VID 2,
       `fonts\font8x13.bmp`) at half its brightness, in the bottom right corner of the window - in
       the black bar beside the menu's picture on a wide screen (under it on a 5:4 one), on a 4:3
       screen in the picture's own bottom right corner, where the menu's wall has only its dark rim
@@ -1179,12 +1205,13 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       a page of its own with CUSTOM MAPS (no longer the strategic map's second page; its editor row gives way to a
       seventh map row) and CUSTOM CAMPAIGNS (none yet, the page says so); MAP EDITOR starts the editor;
       MULTIPLAYER is a work in progress, always off; MODS opens a page listing the mods found, in use, off or not
-      loaded (LocoFix externs 221-223). The thanks pages follow the game's own Credits, open with the author's own
+      loaded (LocoFix externs 224-226). The thanks pages follow the game's own Credits, open with the author's own
       words and are written from one list, `lang/thanks.txt`, which the README's "Thanks" comes from too
       (`tools/thanks.py`; `check_lang.py` checks that every page fits). Credits, Help and the campaigns page turn
       with Page Up / Page Down and the wheel too. In a window wider than the menu's picture the black bars beside it
-      are the machine's wall, its pipes going on. Without VID 949 (button pictures the build did not know) the menu
-      is as before,
+      are the machine's wall going on from each edge with no line or step of light, fading in and out with the
+      picture (working.md "Resolutions and widescreen"). Without VID 949 (button pictures the build did not know) the menu
+      is as before.
   103. the world's layer lists compacted while the game's clock stands still (`layer_lists.cpp`, `BUGS.md` F39,
       engine.md "Rendering"): an object that leaves the world leaves a null slot in its layer list, and `Game_Step`
       closes the gaps only on a step whose game time is a multiple of 4 ms. A paused game (script `Pause(1)`, the

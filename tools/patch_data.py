@@ -2101,11 +2101,19 @@ def _resign(disc, sign, area):
 # The left pipe at the height of its last socket runs into it.
 #
 # And vid\465wide.bmp, the wall beyond the picture's sides on a wide screen (LocoFix screen_scaling.cpp
-# draws the menus 4:3 in the middle, stretched): MENU_WING px each side, at the picture's scale - the
-# right one the clean wall at the picture's right edge (MENU_DONOR, the same rows, so the plates' seams
-# go on) laid mirrored over and over, the rows of the pipe there (MENU_PIPE_ROWS) taken MENU_PIPE_SHIFT
-# rows higher, darker outward (MENU_WING_DARK at its end); the left one its mirror image. One 24-bit BMP,
-# 2 * MENU_WING x 768: the left wing, then the right one.
+# draws the menus 4:3 in the middle, stretched): MENU_WING px each side, at the picture's scale, made so the
+# wall goes on across the picture's edge with no line (_menu_wings): next to each edge the picture's own
+# wall there (its last MENU_EDGE_STRIP columns, which hold no pipe, mirrored at the edge and on), giving
+# way over MENU_EDGE_BLEND px to a wider wall - the clean wall at the picture's right edge (MENU_DONOR)
+# laid mirrored over and over, the rows of the pipe there (MENU_PIPE_ROWS) taken MENU_PIPE_SHIFT rows
+# higher; for the left wing its mirror image - lit row by row as that edge is (the light smoothed over
+# MENU_LIGHT_ROWS rows, so a shadow's band at the edge is not carried out); a plate's seam that meets the
+# edge (a row MENU_SEAM_STEP off its neighbours there) goes on the whole way. Darker outward, from the
+# edge's own light to MENU_WING_DARK of it at the wing's end. The pipe the picture ends flat just short of
+# its right edge (MENU_PIPE_BAND) runs on, in the picture and over the right wing, so it goes on out of the
+# window rather than stopping in the middle of the wall. One 24-bit BMP, 2 * MENU_WING x 768: the
+# left wing, then the right one. (LocoFix rounds its colours to the screen's, so the edge meets the
+# picture's own pixels exactly.)
 MENU_COLUMN = (236, 327)          # the game's column, from the wall left of it to the screen's frame
 MENU_COLUMN_FRONT = 246           # its left edge
 MENU_SOCKET = (288, 225, 47)      # its first socket's middle and the step down to the next
@@ -2130,6 +2138,17 @@ MENU_DONOR = (930, 1015)
 MENU_PIPE_ROWS = (416, 464)
 MENU_PIPE_SHIFT = 52
 MENU_WING_DARK = 0.6
+MENU_EDGE_STRIP = 9               # the columns at each edge of the picture with no pipe in any row
+MENU_EDGE_BLEND = 40              # px over which the edge's own wall gives way to the wider one
+MENU_LIGHT_ROWS = 48
+MENU_SEAM_STEP = 5
+# the pipe at the right edge, which the picture ends flat MENU_PIPE_END px in (cut off with the wall going on
+# past it): its rows with its shadow (y0, y1; MENU_PIPE_FEATHER rows at each end blended into the wall) and a
+# straight piece of it (x0, x1), laid mirrored and on from x1 - over the picture's last columns and the wing
+MENU_PIPE_BAND = (422, 482)
+MENU_PIPE_FEATHER = 3
+MENU_PIPE_STRAIGHT = (960, 1012)
+MENU_PIPE_END = 1015
 # what is not wall on the left half, for _wall_light: the column, the screen, the pipes, the valves
 MENU_NOT_WALL = ((236, 160, 340, 570), (320, 170, 800, 610), (0, 305, 250, 360), (0, 415, 250, 465),
                  (0, 340, 125, 768), (215, 385, 252, 490), (240, 160, 415, 210), (60, 690, 330, 768))
@@ -2154,6 +2173,89 @@ def _wall_light(image):
         for x in range(image.width):
             o[x, y] = l[x, y] * 255.0 / w[x, y] if w[x, y] > 8 else 0.0
     return out
+
+
+def _pipe_on(px, x, y):
+    """The colour at column x (>= MENU_PIPE_STRAIGHT[1], past the picture's edge too) and row y of the right
+    pipe running on: its straight piece mirrored and on."""
+    s0, s1 = MENU_PIPE_STRAIGHT
+    k = (x - s1) % (2 * (s1 - s0))
+    return px[s1 - 1 - k if k < s1 - s0 else s0 + (k - (s1 - s0)), y]
+
+
+def _pipe_weight(y):
+    """How much of row y is the running pipe (0 outside MENU_PIPE_BAND, rising over its feather rows)."""
+    y0, y1 = MENU_PIPE_BAND
+    if not y0 <= y < y1:
+        return 0.0
+    return min(1.0, (y - y0 + 1) / (MENU_PIPE_FEATHER + 1), (y1 - y) / (MENU_PIPE_FEATHER + 1))
+
+
+def _run_pipe_on(image):
+    """The right pipe run on from MENU_PIPE_END to the picture's edge, in `image` (RGB) itself."""
+    px = image.load()
+    for y in range(*MENU_PIPE_BAND):
+        a = _pipe_weight(y)
+        for x in range(MENU_PIPE_END, image.width):
+            o, p = px[x, y], _pipe_on(px, x, y)
+            px[x, y] = tuple(round(o[i] + (p[i] - o[i]) * a) for i in range(3))
+
+
+def _menu_wings(image, lit=None):
+    """The wings of vid\\465wide.bmp for the menu's picture `image` (RGB; its light measured on `lit`, the
+    picture before the pipe was run on, when given): an RGB image 2 * MENU_WING x its height, the left wing
+    (its edge at the right) and the right one (its edge at the left)."""
+    from PIL import Image
+    px = image.load()
+    lx = (lit or image).load()
+    w, h = image.size
+    d0, d1 = MENU_DONOR
+    donor_w = d1 - d0
+
+    def smooth(values, radius):
+        out = []
+        for i in range(len(values)):
+            part = values[max(0, i - radius):i + radius + 1]
+            out.append(sum(part) / len(part))
+        return out
+
+    def wide(x, y):   # the wider wall x px out from the edge: the donor mirrored at its right end and on
+        k = x % (2 * donor_w)
+        dx = d1 - 1 - k if k < donor_w else d0 + (k - donor_w)
+        return px[dx, y - MENU_PIPE_SHIFT if MENU_PIPE_ROWS[0] <= y < MENU_PIPE_ROWS[1] else y]
+
+    both = Image.new("RGB", (2 * MENU_WING, h))
+    out = both.load()
+    for side in (0, 1):
+        def own(x, y, p=px):   # the edge's own wall x px out: its last columns mirrored at the edge and on
+            k = x % (2 * MENU_EDGE_STRIP)
+            j = k if k < MENU_EDGE_STRIP else 2 * MENU_EDGE_STRIP - 1 - k
+            return p[w - 1 - j, y] if side else p[j, y]
+
+        edge = [sum(sum(own(x, y, lx)) for x in range(MENU_EDGE_STRIP)) / (3.0 * MENU_EDGE_STRIP) for y in range(h)]
+        around = smooth(edge, 8)
+        seam = [abs(edge[y] - around[y]) >= MENU_SEAM_STEP for y in range(h)]
+        seam = [any(seam[max(0, y - 1):y + 2]) for y in range(h)]
+        # the wider wall made the edge's colour row by row, channel by channel (the two edges' walls differ in
+        # hue too: the left one greener, the right one redder)
+        light = [smooth([sum(own(x, y, lx)[i] for x in range(MENU_EDGE_STRIP)) / MENU_EDGE_STRIP for y in range(h)],
+                        MENU_LIGHT_ROWS // 2) for i in range(3)]
+        theirs = [smooth([sum(wide(x, y)[i] for x in range(MENU_EDGE_BLEND)) / MENU_EDGE_BLEND for y in range(h)],
+                         MENU_LIGHT_ROWS // 2) for i in range(3)]
+        for y in range(h):
+            gain = [light[c][y] / theirs[c][y] if theirs[c][y] > 1 else 1.0 for c in range(3)]
+            pipe = _pipe_weight(y) if side and lit is not None else 0.0
+            for x in range(MENU_WING):
+                a = 0.0 if seam[y] else min(1.0, x / MENU_EDGE_BLEND)
+                o, f = own(x, y, lx if pipe else px), wide(x, y)
+                c = [o[i] + (f[i] * gain[i] - o[i]) * a for i in range(3)]
+                if pipe:   # the right pipe on, over the wall the wing has there
+                    p = _pipe_on(px, w + x, y)
+                    c = [c[i] + (p[i] - c[i]) * pipe for i in range(3)]
+                dark = 1.0 - (1.0 - MENU_WING_DARK) * x / (MENU_WING - 1)
+                out[MENU_WING + x if side else MENU_WING - 1 - x, y] = tuple(
+                    min(255, max(0, round(c[i] * dark))) for i in range(3))
+    return both
 
 
 def make_menu_background(vid_folder, background_output, wide_output):
@@ -2241,29 +2343,14 @@ def make_menu_background(vid_folder, background_output, wide_output):
         for y in range(p0, p1):
             for x in range(e0, e1):
                 o[x, y] = px[MENU_STRAIGHT + (x - e0) % (MENU_STRAIGHT_W), y]
+        _run_pipe_on(out)   # the right pipe on to the edge, so it goes on into the wall beyond it
         result = sheet.copy()
         result.paste(out, (0, 0))
         result.putalpha(sheet.getchannel("A"))
         result.save(os.path.join(folder, "frames.png"))
         map_tool.pack(folder, background_output)
 
-        # the wings
-        d0, d1 = MENU_DONOR
-        donor_w = d1 - d0
-        wing = Image.new("RGB", (MENU_WING, 768))
-        w = wing.load()
-        for y in range(768):
-            src_y = y - MENU_PIPE_SHIFT if MENU_PIPE_ROWS[0] <= y < MENU_PIPE_ROWS[1] else y
-            for x in range(MENU_WING):
-                k = x % (2 * donor_w)
-                dx = d1 - 1 - k if k < donor_w else d0 + (k - donor_w)   # mirrored at the picture's edge, and on
-                dark = 1.0 - (1.0 - MENU_WING_DARK) * x / (MENU_WING - 1)
-                r, g, b = px[dx, src_y]
-                w[x, y] = (round(r * dark), round(g * dark), round(b * dark))
-        both = Image.new("RGB", (2 * MENU_WING, 768))
-        both.paste(wing.transpose(Image.FLIP_LEFT_RIGHT), (0, 0))
-        both.paste(wing, (MENU_WING, 0))
-        both.save(wide_output, "BMP")
+        _menu_wings(out, image).save(wide_output, "BMP")
         return True
     finally:
         shutil.rmtree(work, ignore_errors=True)
