@@ -893,9 +893,12 @@ tip (`MouseTip_Update`, font VID 6, 5 px right of and 10 px above the cursor) is
 font with those offsets times the scale while the bar is up in play (its place laid out again the engine's
 way - flipped below the cursor at the top, held at the right edge - so a bigger tip stays on the screen); the menus and the held editor keep
 the normal one. The cursors (`Cursor_Show`, Windows `.ani` files through `LoadCursorFromFileA` at the
-system's size) are loaded with `LoadImage` s times the system's cursor size - Windows scales the
-picture and its hot spot together (the arrow's 6,5 of 32 x 32 is 18,15 of 96 x 96) - while the play
-bar is up at that scale, and at the normal size again when the bar is hidden or given up (the menus,
+system's size; every one is a 32 x 32 picture) are loaded with `LoadImage` bigger - Windows scales the
+picture and its hot spot together - while the play bar is up at that scale: not s times but 1.5 times at
+twice and 2 times at three times (48 and 64 px; the arrow's hot spot 6,5 of 32 x 32 is 12,10 of 64 x 64),
+never smaller than the system's cursor (`SM_CXCURSOR`, 48 at a Windows scale of 150 %), so the two scales
+are not multiplied. Until 2026-12-02 they were s times, 96 x 96 at three times, and the maintainer found the
+cursor huge at 2560 x 1440 (changes.md fix 116). They are loaded at the normal size again when the bar is hidden or given up (the menus,
 the end screens, the held editor, TAB), as the mouse tip. A size changed in the Esc menu clears the
 message lines still on the screen at the next message (moved by the new step they would overlap, and a
 click would find a line never written). The list takes its numbers from the last bar's scale, so with the

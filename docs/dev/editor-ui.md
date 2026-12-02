@@ -384,7 +384,11 @@ v0.2.10, where full screen is a screen-size window (`FullscreenAttributes = fake
 list had without Cancel has had one since 2026-10-22 - its id 2 found and clicked in the game, the dialog
 closed with no map made); the
 palette's list of categories starts right under its title and ends close to the bottom strip; the
-grid's points of the placing helps are faint on bright ground. 2560 x 1440 is not checked.
+grid's points of the placing helps are faint on bright ground. At 2560 x 1440 (2026-12-02, the rig, the interface
+at 1 and 3, in a window and in full screen) the same dialogs were whole and readable, in Windows' own fonts on the
+game's monitor, but Load, Save and Import opened at the top-left corner of the game's window, which there is the
+corner of the screen; since then every window the game opens with an owner stands in the middle of it until the
+player moves it (`dialog_place.cpp`, changes.md fix 116).
 
 **The interface's size in the editor** (`editor_edit.cpp` "the editor's interface size", `interface_scale.cpp`
 `interface_editor_scale`). The editor's own interface - the bar and its strip, the rows above it, the status

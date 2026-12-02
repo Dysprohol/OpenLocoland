@@ -652,8 +652,8 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
   48. the messages, the objectives, the mouse tip and the cursor at the interface's size
       (`interface_texts.cpp`, engine.md "The interface's size"): the message lines in the bigger fonts
       (red, yellow and green too) with their click strips and spacing times the scale, the mouse tip in
-      the bigger font beside the cursor while the bar is up, and the Windows cursors loaded as many times
-      bigger with their hot spots in proportion,
+      the bigger font beside the cursor while the bar is up, and the Windows cursors loaded bigger with their
+      hot spots in proportion (as many times bigger until fix 112, 1.5 and 2 times since),
   49. the settings page's preview (`menu_version.cpp`): while the page is open the bottom of the window
       shows the state bar at the interface's size the game would use there, across the window, and the
       minimap's frame at its size on it in the corner - one picture where they will stand, following a
@@ -1321,6 +1321,19 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       (`maps\<map>\mods\<id>\`, mods.md "Mods a map brings along"): found as the game starts, one copy of
       each (the newest version), on even with the launcher's Mods box off, packed by the map's export and
       unpacked by its import as data only.
+  116. a smaller cursor at a bigger interface, and the Windows windows in the middle of the game (`interface_texts.cpp`,
+      `dialog_place.cpp`, engine.md "The interface's size"; the maintainer's report of 2026-12-02 at 2560 x 1440,
+      "a huge cursor and the windows from Windows"): the game's cursors (32 x 32 pictures) were loaded as many
+      times bigger as the interface, 96 x 96 at three times - the arrow 54 px tall against Windows' 19. They grow
+      slower now, 1.5 and 2 times at two and three times the interface (48 and 64 px), never smaller than the
+      system's own cursor, so a Windows scale above 100 % and the interface's size are not multiplied; the hot spot
+      goes with the picture. The editor's file dialogs (File > Load, Save, Export, Import) opened at the top-left
+      corner of the game's window - at 2560 x 1440 the corner of the screen; every window the game opens over
+      itself with an owner (the file dialogs, the question and message boxes, New map, Map size, the long texts
+      of Mission settings) now stands in the middle of the window that owns it, inside its monitor's work area,
+      until the player moves it (a file dialog grows to its remembered size after it shows: it is kept in the middle).
+      Their size and fonts stay Windows' own. At 1024 x 768 with the interface at its normal size the cursor is
+      what it was; the file dialogs are centred there too.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
