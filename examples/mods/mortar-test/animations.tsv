@@ -29,10 +29,12 @@ car	WOUND	0	0	0	0	8	300	1
 car	DEATH	0	20	0	0	10	332	1
 # The gun's: those of VID 26, its FIGHT throwing Charybdis's shell (342) instead of the game's mortar shell (307),
 # from the barrel's mouth: 17 px forward, in the middle, 29 px up (VID 26's barrel is at its side: 6, 18, 24).
+# Its shot sounds as Charybdis's mortar's (52, wav\big_mortar.wav, the game's own: named by its number), not as
+# the game's mortar car (9, shot2.wav); the shell's flight and burst are 342's own, as Charybdis's.
 car_gun	STAND	1	0	0	0	0	0	1
 car_gun	GO	0	0	20	19	0	0	2
 car_gun	L_ROTATE	0	0	20	19	0	0	2
 car_gun	R_ROTATE	0	0	20	19	0	0	2
-car_gun	FIGHT	6	9	17	0	29	342	1
+car_gun	FIGHT	6	52	17	0	29	342	1
 car_gun	WOUND	0	0	0	0	15	300	1
 car_gun	DEATH	0	20	0	0	10	332	1

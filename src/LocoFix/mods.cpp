@@ -22,9 +22,11 @@
 #include "mods.h"
 #include "mods_merge.h"
 
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <map>
+#include <set>
 
 void add_launcher_label(int id, const char* key);                        // language.cpp
 std::wstring launcher_text(const char* key, const wchar_t* fallback);    // language.cpp
@@ -567,6 +569,38 @@ std::string map_copy(const std::string& rel) {
     }
     std::fclose(f);
     map_line(rel + ": opened renumbered (" + std::to_string(moved) + " numbers changed, " + std::to_string(dropped) + " left out)");
+    // The map's script is not renumbered: the editor's blocks (orders, arrivals, a factory's plan, unlocks, limits)
+    // hold VIDs as plain numbers among others. Say so when one of the old numbers stands in them.
+    std::string script;
+    if (mods_merge::read_file(g_folder + rel.substr(0, rel.size() - 4) + ".lgc", script)) {
+        std::set<int> seen;
+        bool inside = false;
+        size_t at = 0;
+        while (at < script.size()) {
+            size_t end = script.find('\n', at);
+            if (end == std::string::npos) end = script.size();
+            const std::string line = script.substr(at, end - at);
+            at = end + 1;
+            if (line.find("// <editor") != std::string::npos) inside = true;
+            else if (line.find("// </editor") != std::string::npos) inside = false;
+            else if (inside)
+                for (size_t i = 0; i < line.size();) {
+                    if (!std::isdigit(static_cast<unsigned char>(line[i]))) { ++i; continue; }
+                    size_t j = i;
+                    while (j < line.size() && std::isdigit(static_cast<unsigned char>(line[j]))) ++j;
+                    const bool word = (i == 0 || !(std::isalnum(static_cast<unsigned char>(line[i - 1])) || line[i - 1] == '_')) &&
+                                      (j == line.size() || !(std::isalnum(static_cast<unsigned char>(line[j])) || line[j] == '_'));
+                    if (word && j - i <= 4 && change.count(std::atoi(line.substr(i, j - i).c_str()))) seen.insert(std::atoi(line.substr(i, j - i).c_str()));
+                    i = j;
+                }
+        }
+        if (!seen.empty()) {
+            std::string list;
+            for (int n : seen) list += (list.empty() ? "" : ", ") + std::to_string(n);
+            map_line(rel + ": its script names the old numbers " + list + " (the editor's orders, arrivals, factory plans, " +
+                     "unlocks or limits) - they are not renumbered; open the map in the editor and set those again");
+        }
+    }
     out = copy;
     return out;
 }
@@ -582,8 +616,11 @@ std::string map_copy(const std::string& rel) {
 // maps\shiftb_mods<page>.txt, which is written here, in the game list's own box and font, named as the player sees
 // them. The game's list (maps\shiftb.txt) stays as it is.
 
-constexpr int BUILD_ROWS = 26;    // dokeys.lgc.patch's MOD_ROWS
-constexpr int BUILD_WIDTH = 33;   // the letters between the box's sides (35 with them: dokeys.lgc.patch's MOD_W; the game's list 27)
+constexpr int BUILD_ROWS = 26;            // dokeys.lgc.patch's MOD_ROWS
+constexpr int BUILD_LETTER = 6;           // font 12's letter, in pixels
+constexpr int BUILD_FEWEST = 25;          // the letters between the box's sides at least (27 with them: the game's list)
+constexpr int BUILD_MOST = 46;            // and at most: 48 with them, 288 pixels, which still fit on an 800 pixels wide
+                                          // screen right of the middle plus dokeys.lgc.patch's MOD_X (96)
 
 // A text in the list's font (shiftb.bmp, font 12): the Russian pack's has Cyrillic, the others only the plain letters,
 // so their names are written without diacritics, as the game's own list does ("Mozdzierz").
@@ -600,9 +637,36 @@ std::string build_list_text(const std::string& utf8) {
     return out;
 }
 
-// The box's line: its sides (\x80, \x81) round BUILD_WIDTH letters.
+// The title of the mods' box, in the list's letters.
+std::string build_list_title() {
+    return build_list_text(narrow(launcher_text("build_mode_mods", L"MODS: CLICK OR 1-9"), CP_UTF8));
+}
+
+// The k-th vehicle's line (0 the first) as the game's lines: the key (on a page's first nine), the type's number in the
+// list's digits (\x90 is 0), the name as the player sees it.
+std::string build_list_vehicle(const std::vector<int>& cars, int k) {
+    const ObjectName& n = g_names[cars[k]];
+    const std::string name = !n.chosen.empty() ? build_list_text(n.chosen) : !n.english.empty() ? build_list_text(n.english) : n.own;
+    std::string number;
+    for (char c : std::to_string(cars[k])) number += static_cast<char>(0x90 + (c - '0'));
+    const int row = k % BUILD_ROWS;
+    return std::string(1, row < 9 ? static_cast<char>('1' + row) : ' ') + " " + number + " " + name;
+}
+
+// The letters between the box's sides: as many as its longest line needs (of every page, so the box keeps one width
+// when the pages turn), between BUILD_FEWEST and BUILD_MOST - a longer name loses its end.
+int build_list_width() {
+    static int width = 0;
+    if (width) return width;
+    const std::vector<int> cars = mods_cars();
+    size_t longest = build_list_title().size();
+    for (int k = 0; k < static_cast<int>(cars.size()); ++k) longest = (std::max)(longest, build_list_vehicle(cars, k).size());
+    return width = static_cast<int>((std::min)((std::max)(longest, static_cast<size_t>(BUILD_FEWEST)), static_cast<size_t>(BUILD_MOST)));
+}
+
+// The box's line: its sides (\x80, \x81) round build_list_width() letters.
 std::string build_list_line(std::string text) {
-    text.resize(BUILD_WIDTH, ' ');
+    text.resize(build_list_width(), ' ');
     return "\x80" + text + "\x81\r\n";
 }
 
@@ -612,27 +676,19 @@ std::string build_mode_page(int page) {
     static std::map<int, std::string> written;
     if (written.count(page)) return written[page];
     const std::vector<int> cars = mods_cars();
-    const int pages = (static_cast<int>(cars.size()) + BUILD_ROWS - 1) / BUILD_ROWS;
+    const int pages = (static_cast<int>(cars.size()) + BUILD_ROWS - 1) / BUILD_ROWS, width = build_list_width();
     if (page < 1 || page > pages) return {};
-    const std::string title = build_list_text(narrow(launcher_text("build_mode_mods", L"MODS: CLICK OR 1-9"), CP_UTF8));
-    std::string text = "\x82" + std::string(BUILD_WIDTH, '\x83') + "\x84\r\n" + build_list_line(title) + build_list_line("");
-    for (int k = (page - 1) * BUILD_ROWS; k < static_cast<int>(cars.size()) && k < page * BUILD_ROWS; ++k) {
-        const ObjectName& n = g_names[cars[k]];
-        const std::string name = !n.chosen.empty() ? build_list_text(n.chosen) : !n.english.empty() ? build_list_text(n.english) : n.own;
-        // as the game's lines: the key, the type's number in the list's digits (\x90 is 0), the name
-        std::string number;
-        for (char c : std::to_string(cars[k])) number += static_cast<char>(0x90 + (c - '0'));
-        const int row = k - (page - 1) * BUILD_ROWS;
-        text += build_list_line(std::string(1, row < 9 ? static_cast<char>('1' + row) : ' ') + " " + number + " " + name);
-    }
+    std::string text = "\x82" + std::string(width, '\x83') + "\x84\r\n" + build_list_line(build_list_title()) + build_list_line("");
+    for (int k = (page - 1) * BUILD_ROWS; k < static_cast<int>(cars.size()) && k < page * BUILD_ROWS; ++k)
+        text += build_list_line(build_list_vehicle(cars, k));
     if (pages > 1) {   // the pages' line: its left half turns back, its right half on (dokeys.lgc.patch)
         const std::string where = std::to_string(page) + "/" + std::to_string(pages);
         std::string line = "< PgUp";
-        line += std::string((BUILD_WIDTH - 12 - static_cast<int>(where.size())) / 2, ' ') + where;
-        line.resize(BUILD_WIDTH - 6, ' ');
+        line += std::string((width - 12 - static_cast<int>(where.size())) / 2, ' ') + where;
+        line.resize(width - 6, ' ');
         text += build_list_line("") + build_list_line(line + "PgDn >");
     }
-    text += "\x85" + std::string(BUILD_WIDTH, '\x86') + "\x87";
+    text += "\x85" + std::string(width, '\x86') + "\x87";
     const std::string path = g_folder + "mods\\.merged\\shiftb_mods" + std::to_string(page) + ".txt";
     CreateDirectoryA((g_folder + "mods\\.merged").c_str(), nullptr);
     FILE* f = std::fopen(path.c_str(), "wb");
@@ -640,7 +696,8 @@ std::string build_mode_page(int page) {
     std::fwrite(text.data(), 1, text.size(), f);
     std::fclose(f);
     if (page == 1)
-        patch::log("mods: the build mode's box of %u vehicles of mods, %d page(s)", static_cast<unsigned>(cars.size()), pages);
+        patch::log("mods: the build mode's box of %u vehicles of mods, %d page(s), %d letters wide", static_cast<unsigned>(cars.size()),
+                   pages, width + 2);
     return written[page] = path;
 }
 
@@ -870,14 +927,15 @@ void mods_map_saved(const std::string& map) {
 
 // The script functions of dokeys.lgc's build mode: ModVehicle(int n) (extern 220) the number of the n-th vehicle of the
 // mods in use (1 the first), 0 when there is none; ModVehicles() (221) how many there are; MouseScreenX() and
-// MouseScreenY() (222, 223) the cursor on the screen, in the scripts' texts' pixels. For the main menu's MODS page
+// MouseScreenY() (222, 223) the cursor on the screen, in the scripts' texts' pixels; ModBoxWidth() (227) the mods' box's
+// width in pixels (it follows the names). For the main menu's MODS page
 // (game/maps/menu.lgc.patch), the mod folders as logs\mods.txt lists them: ModCount() (224) how many, ModName(int n)
 // (225) the n-th's name (1 the first; mod.ini's name= in the language pack's code page, a letter it has not as "?"),
 // ModState(int n) (226) 1 in use, 0 not loaded (a mistake or a conflict: logs\mods.txt says why), 2 the launcher's box
 // Mods not ticked. True when it was one of them.
 bool mods_extern(uint8_t* world, int function) {
     constexpr int EXTERN_MOD_VEHICLE = 220, EXTERN_MOD_VEHICLES = 221, EXTERN_MOUSE_X = 222, EXTERN_MOUSE_Y = 223;
-    constexpr int EXTERN_MOD_COUNT = 224, EXTERN_MOD_NAME = 225, EXTERN_MOD_STATE = 226;
+    constexpr int EXTERN_MOD_COUNT = 224, EXTERN_MOD_NAME = 225, EXTERN_MOD_STATE = 226, EXTERN_MOD_BOX_WIDTH = 227;
     constexpr size_t MOUSE_SCREEN_X = 0x240, MOUSE_SCREEN_Y = 0x244;   // floats: the cursor on the (logical) screen
     constexpr uintptr_t SCRIPT_PUSH_INT = 0x442700;      // void __thiscall Script_PushInt(Script*, int)
     constexpr uintptr_t SCRIPT_PUSH_STRING = 0x442550;   // void __thiscall Script_PushString(Script*, char** text): a copy
@@ -888,7 +946,7 @@ bool mods_extern(uint8_t* world, int function) {
         int32_t value;
         char* text;
     };
-    if (function < EXTERN_MOD_VEHICLE || function > EXTERN_MOD_STATE) return false;
+    if (function < EXTERN_MOD_VEHICLE || function > EXTERN_MOD_BOX_WIDTH) return false;
     using PushInt_t = void(__fastcall*)(uint8_t* script, void* edx, int value);
     using PushString_t = void(__fastcall*)(uint8_t* script, void* edx, char** text);
     const auto push_int = [&](int v) { reinterpret_cast<PushInt_t>(SCRIPT_PUSH_INT)(world + WORLD_SCRIPT, nullptr, v); };
@@ -898,6 +956,10 @@ bool mods_extern(uint8_t* world, int function) {
     }
     if (function == EXTERN_MOUSE_X || function == EXTERN_MOUSE_Y) {
         push_int(static_cast<int>(*reinterpret_cast<float*>(world + (function == EXTERN_MOUSE_X ? MOUSE_SCREEN_X : MOUSE_SCREEN_Y))));
+        return true;
+    }
+    if (function == EXTERN_MOD_BOX_WIDTH) {
+        push_int((build_list_width() + 2) * BUILD_LETTER);
         return true;
     }
     if (function == EXTERN_MOD_COUNT) {
@@ -941,6 +1003,41 @@ std::vector<int> mods_cars() {
     return out;
 }
 
+// ---- the sound log, for tests ----
+//
+// With the environment's LOCOFIX_SOUND_LOG=1 (the test rig sets it), LocoFix.log gets a line for each sound an
+// object plays (Object_PlaySfx 0x44a7e0: an animation's sound - a shot, a burst - and the engine's own), the
+// object's type and the sound's number and file, at most once a second for the same pair: to check in a test
+// which sound a mod's object really plays. Off otherwise: nothing is hooked.
+
+using PlaySfx_t = void(__fastcall*)(uint8_t* object, void* edx, int nsfx);
+PlaySfx_t g_play_sfx = nullptr;   // the trampoline: the game's Object_PlaySfx
+
+void __fastcall Object_PlaySfx_logged(uint8_t* object, void* edx, int nsfx) {
+    constexpr size_t OBJECT_VID = 0x1c, VID_NVID = 0x4;
+    static std::map<std::pair<int, int>, DWORD> last;
+    const uint8_t* vid = object ? *reinterpret_cast<uint8_t**>(object + OBJECT_VID) : nullptr;
+    const int nvid = vid ? *reinterpret_cast<const int*>(vid + VID_NVID) : -1;
+    const DWORD now = GetTickCount();
+    DWORD& when = last[{nvid, nsfx}];
+    if (!when || now - when >= 1000) {
+        when = now ? now : 1;
+        std::string file;   // the sound's first file as the merged table names it (with mods in use)
+        if (in_use() && nsfx >= 0 && nsfx < static_cast<int>(g_res.sounds.size())) file = g_res.sounds[nsfx].files[0];
+        patch::log("sound: VID %d plays %d%s%s", nvid, nsfx, file.empty() ? "" : " ", file.c_str());
+    }
+    g_play_sfx(object, edx, nsfx);
+}
+
+void install_sound_log() {
+    char value[8] = "";
+    if (!GetEnvironmentVariableA("LOCOFIX_SOUND_LOG", value, sizeof value) || value[0] != '1') return;
+    static const uint8_t expected[] = {0xd9, 0x41, 0x34, 0xd8, 0x61, 0x38};   // fld [ecx+34h]; fsub [ecx+38h]
+    g_play_sfx = reinterpret_cast<PlaySfx_t>(
+        patch::hook(0x44a7e0, expected, sizeof expected, reinterpret_cast<void*>(&Object_PlaySfx_logged), "Object_PlaySfx (sound log)"));
+    if (g_play_sfx) patch::log("sound: the sound log is on (LOCOFIX_SOUND_LOG)");
+}
+
 // After options.cpp: takes its CreateFileA and DialogBoxParamA entries (and language.cpp's
 // GetPrivateProfileStringA) and calls them in turn; restart.cpp, update_check.cpp and report.cpp take
 // the launcher after it, so their rows and buttons come under this row.
@@ -962,4 +1059,5 @@ void install_mods() {
     patch::write(IAT_DialogBoxParamA, &dialog_box, sizeof dialog_box);
     add_launcher_label(ID_MODS, "mods");
     add_launcher_relabel(&relabel);
+    install_sound_log();
 }
