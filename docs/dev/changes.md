@@ -1188,6 +1188,12 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       (every pixel a pass changed is one of them). In the test rig, the editor on mission 13 at 1920 x 1080: the palette's
       part 11.6 -> 10.6 ms a frame, the Select tool's frame 16.4 -> 15.6 ms; held frames the same to the pixel both ways.
       Test command `c40061` switches it,
+  104. no pass over the script stack for a picture's stand-in (`script_refs.cpp`, fix 63): after every object's destructor
+      fix 63 looks through the whole script stack for values that held it. `Graphics_DrawVid` draws every picture through an
+      object of its own made on the thread's stack (a health bar, a preview, each character of the editor's texts), which
+      was never in the world, so no script value can hold it: the pass is left out for an object on the stack. In the test
+      rig 2-2.5 % of an editor frame before; with the palette open the frame 0.7-2.4 ms less (the rig's spread). Nothing
+      a script sees changes. Test command `c40062` switches it,
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
