@@ -1,0 +1,3 @@
+# The burst takes the nuclear blast's script events (F345_15: the white flash and the quake).
+nvid	events
+burst	345

@@ -320,6 +320,28 @@ The mod has three object types and two weapons:
   mortar car's shot (9, `shot2.wav`). The shell is Charybdis's (342), so its flight and its burst (342's
   `DEATH`: sound 11) are Charybdis's too.
 
+**The second example: the gear platform** (`examples/mods/gear-car`; the idea from a test map of paulevs's, where a
+script carried the gear on a platform car frame by frame). Nothing drawn anew - every picture is the game's own:
+
+- `platform`: the game's platform car (VID 15, "Bogie": its picture, size, 50 hit points and weapon 3, the car's
+  length, mass and power) with `gear` linked on it 14 px up, in the Vehicles' Supply group; named Gear platform /
+  Platforma z zębatką / Zahnradplattform / Plošina s ozubeným kolem / Fogaskerekes platform / Платформа с шестерёнкой.
+  Its icon is made (the car with the gear on it). Its `DEATH` throws `burst` instead of the plain explosion.
+- `gear`: the campaign's golden gear (VID 835: its picture, 32 frames of turning) as a thing riding on the car
+  ("A thing riding on a car"), carrying `halo`.
+- `halo`: the gear's shine (VID 558), with the big chimney's patch of light (VID 555) linked under it, on the ground.
+- `burst`: the gear lost - the explosion 332's picture and debris, the explosions of a building's death (533) when it
+  is born, and VID 345's script events (`events.tsv`): a white flash and the ground shaking.
+- `colours.tsv` keeps the gear and its halo golden in every army (`own`; the armies' colours rule of the mods).
+
+The platform VID 15 itself stays as it is; the campaign never places it (none of the 20 maps, factory lists or
+scripts has it), and the golden gear stands only in mission 20. Checked in the rig (2026-12-02, sandbox, 1920 x
+1080): two gear platforms coupled behind a locomotive in the editor, each with its turning gear, its shine and the
+light under it; run, driven into the enemy's train and shot at, the gear riding with each car; a car destroyed - a
+blast, the explosions, the white flash over the screen and the ground's sound - and its gear gone with it; the
+made icon on the state bar among the train's cars; `logs\mods.txt`: 4 types, "icon 54: gear-car:platform, made
+from its picture and its link's", "gear-car:burst takes the script events of VID 345".
+
 **A mod's own sound** is a WAV in the mod's `wav\` folder (22050 Hz, 16 bit, mono, as the game's), a row of
 `sounds.tsv` with a name (`gun_shot	50	wav\my_shot.wav`; the second column is the game's unidentified byte, 50 as
 its gun shots), and that name in an animation's `sfx` cell. The game opens it from the mod's folder when it
