@@ -502,7 +502,12 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       Downloads) then the install question, Later leaving Run Setup; an unreachable host - no box at
       start, the calm line, the button's box with the notice; Yes - downloaded, Setup started with
       --target the game's folder, the game closed; English and Polish. The hints are registered (3
-      tools) but the rig's cursor did not bring one up: not seen,
+      tools) but the rig's cursor did not bring one up: not seen. End to end the same day: v0.2.12
+      installed by its Setup (--silent), its LocoFix.dll swapped for this updater, a stand-in
+      release whose Setup was v0.2.13's from CI; the question at start, Yes, the download, Setup's
+      window on that install (Steam found through its registry), Update - "Gotowe. OpenLocoland
+      v0.2.13 jest w ...", LocoFix.dll then v0.2.13. Windows' download warning did not come up in
+      the sandbox,
   34. the neutrals and the pirates of an editor map (`factions.cpp`, MAP_RULES.md 6d): on a map
       whose script has `#define FACTIONS 1` (the editor writes it, read from `<map>.lgc` in the
       `Level_Load` wrapper of `frame_limit.cpp`) the army test of `Object_FindTarget` (0x449f7b ...
