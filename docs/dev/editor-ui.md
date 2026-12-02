@@ -121,7 +121,7 @@ pictures (22 px right of the device's middle, 18 up), the title in the menu titl
 the text in the menu font (VID 2), the page arrows (VIDs 475/476) and the start button (VID 477)
 with "back to the map". **Help** (the ? button or F1) shows the editor's help pages the way the
 game shows its own (`maps\menu4.lst` -> `menu41.txt` ...): `maps\edithelp.lst` lists
-`maps\edithelp1.txt` ... `edithelp41.txt` - in the order a new user needs them: what the editor
+`maps\edithelp1.txt` ... `edithelp42.txt` - in the order a new user needs them: what the editor
 is (the bar, the status line, the two buttons), the bar's tools, selecting and placing (the mouse,
 undo), the keys, laying track, trains, the object's panel, all objects and decals, the mission,
 saving and playing, the ground (height, paint, water, regions, map size), the ground tools' rows,
@@ -141,8 +141,8 @@ tab-separated (`maps\edithelp5.txt<TAB>HelpCatTrack<TAB>TRACK AND TRAINS`); the 
 the order of their first pages, a page keeps its number (its line), and a line with the file alone is
 in the category of the page before - so a new page is one line of the list, with a category of its
 own (a new `HelpCat...` key in the six packs) or an existing one. Six now, six pages each but TRACK AND TRAINS and OBJECTS, so every
-title but those keeps its two lines: BASICS (1-4, 15, 31), TRACK AND TRAINS (5, 6, 23, 24, 28, 33, 37 - seven since the
-Bridges tool's page of 2026-11-30, its titles one line each), OBJECTS (7, 8, 16, 18, 22, 30, 38, 39 - eight since pages 38 and 39, its titles one line each),
+title but those keeps its two lines: BASICS (1-4, 15, 31), TRACK AND TRAINS (5, 6, 23, 24, 28, 33, 37, 40 - eight since the coupling page of 2026-12-02, seven since the
+Bridges tool's page of 2026-11-30, its titles one line each), OBJECTS (7, 8, 16, 18, 22, 30, 38, 39, 41, 42 - ten since pages 41 and 42 of 2026-12-02, its titles one line each),
 MISSION, SAVING (9, 10, 20, 21, 29, 34), GROUND (11, 12, 19, 32, 35, 36), ARRIVALS, FACTORIES (13, 14, 17, 25, 26,
 27) - until 2026-11-30 MISSION, SAVING had seven (35 there), and its titles were cut to one line. The contents has a row for every page of a category and no
 second page. Six rows of two lines fill the panel's height above the bottom strip; until 2026-11-25 a category of

@@ -281,10 +281,10 @@ What you see:
   in Mission settings. It is off at first; the editor remembers whether it played and which file.
   **QUICK TEST, NO SAVE** and **PLAY THE SAVED MAP** play the map's own music.
 - **The ? and menu buttons**, at the left end of the bar, where the game has its pause button.
-  **?** (or F1) opens the help: 41 pages with everything in this chapter, in short. It opens on its
+  **?** (or F1) opens the help: 42 pages with everything in this chapter, in short. It opens on its
   **contents**: the categories on the left (BASICS; TRACK AND TRAINS; OBJECTS; MISSION, SAVING;
   GROUND; ARRIVALS, FACTORIES), and the pages of the one under the mouse on the right. Click a page to
-  open it. Its title is its category, with its number (5 / 39). The arrows, `PgUp` / `PgDn` and the
+  open it. Its title is its category, with its number (5 / 42). The arrows, `PgUp` / `PgDn` and the
   wheel turn the pages; **CONTENTS**, `Esc` or the right button go back to the contents.
   **To find something, just type a word** (or click the magnifier at the bottom right first). The
   field under the window shows it, and the help lists the pages that have every word you typed, best
