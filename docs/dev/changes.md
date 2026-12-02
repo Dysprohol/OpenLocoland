@@ -1224,7 +1224,13 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       the held editor on mission 13 at 1920 x 1080: the minimap 1.6 -> 0.55 ms a frame (its two puts 1.25 -> 0.15
       ms); in play on mission 13 (a held frame, 106 and 107 together) the minimap's puts 0.95 -> 0.15 ms and the
       frame's CPU time about 2.5 ms less (the next frame's sprites' lock waits less); held frames the same to the
-      pixel both ways, in the editor and in play. Test command `c40064` switches it.
+      pixel both ways, in the editor and in play. Test command `c40064` switches it,
+  108. a put's own loops faster (`soft_overlay.cpp`): the colours of the pixels drawn (for the key no pixel has) are
+      noted while `collect` finds them, not in a pass of their own over the box, and the box's pixels and the mask of
+      106 are written 8 at a time (SSE2). In the test rig, the held editor on mission 13 at 1920 x 1080, switched in
+      one run: the bar 2.2 -> 1.6 ms a frame with the Select tool, the palette window's part 7.5 -> 5.9 ms, an
+      object's panel and the bar 0.9 ms less; held frames the same to the pixel both ways. Test command `c40065`
+      switches it.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

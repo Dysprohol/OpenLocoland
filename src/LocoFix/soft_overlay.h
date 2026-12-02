@@ -52,6 +52,8 @@ private:
     int w_ = 0, h_ = 0;
     std::vector<uint8_t> set_;   // w x h: drawn
     std::vector<uint8_t> rows_;  // h: written by a pass
+    bool fast_ = false;          // fix 108 (collect noted the colours in used_; the loops 8 or 16 at a time)
+    uint8_t used_[0x10000 / 8] = {};
     bool whole_rows_ = true;     // collect() wrote set_ over whole rows (perf::off(104)): clear() empties them
     int left_ = 0, top_ = 0, right_ = -1, bottom_ = -1;   // the drawn pixels' box
     struct Box {   // system memory: the pixels drawn, the size of their box (rounded up)

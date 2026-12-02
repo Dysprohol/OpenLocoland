@@ -27,6 +27,13 @@ namespace {
 
 constexpr uint16_t FILL[2] = {0x0000, 0xFFFF};
 
+// 8 pixels: `inside` where the 8 flags at f are set, `outside` elsewhere (fix 108)
+inline __m128i pick8(const uint8_t* f, __m128i inside, __m128i outside) {
+    const __m128i flags = _mm_loadl_epi64(reinterpret_cast<const __m128i*>(f));
+    const __m128i off = _mm_cmpeq_epi16(_mm_unpacklo_epi8(flags, flags), _mm_setzero_si128());
+    return _mm_or_si128(_mm_andnot_si128(off, inside), _mm_and_si128(off, outside));
+}
+
 template <typename T> T& at(void* base, size_t offset) { return *reinterpret_cast<T*>(static_cast<uint8_t*>(base) + offset); }
 
 IDirectDraw7* ddraw_of(IDirectDrawSurface7* s) {
@@ -104,6 +111,8 @@ bool Overlay::collect() {
     uint16_t* b = pass_[1].bits;
     const bool groups = !perf::off(104);
     whole_rows_ = !groups;
+    fast_ = groups && !perf::off(108);
+    if (fast_) std::memset(used_, 0, sizeof used_);
     const __m128i fill0 = _mm_set1_epi16(static_cast<short>(FILL[0])), fill1 = _mm_set1_epi16(static_cast<short>(FILL[1]));
     for (int y = 0; y < h; ++y) {
         if (!rows_[y]) continue;
@@ -120,6 +129,7 @@ bool Overlay::collect() {
                     if (!drawn) continue;
                     set_[r + i] = 1;
                     if (a[r + i] == FILL[0]) a[r + i] = b[r + i];   // the first pass wrote FILL[0] itself
+                    used_[a[r + i] >> 3] |= static_cast<uint8_t>(1 << (a[r + i] & 7));
                     left_ = (std::min)(left_, i);
                     right_ = (std::max)(right_, i);
                     top_ = (std::min)(top_, y);
@@ -132,6 +142,7 @@ bool Overlay::collect() {
             set_[r + x] = drawn;
             if (!drawn) continue;
             if (a[r + x] == FILL[0]) a[r + x] = b[r + x];   // the first pass wrote FILL[0] itself
+            used_[a[r + x] >> 3] |= static_cast<uint8_t>(1 << (a[r + x] & 7));
             left_ = (std::min)(left_, x);
             right_ = (std::max)(right_, x);
             top_ = (std::min)(top_, y);
@@ -217,15 +228,20 @@ bool Overlay::put(uint8_t* g, IDirectDrawSurface7* back) {
     const int bl = (std::max)(left_ - 1, 0), bt = (std::max)(top_ - 1, 0);
     const int br = right_ + 1, bb = bottom_ + 1;   // exclusive
     // the overlay: the pixels drawn, a key no one of them has elsewhere
-    static uint8_t used[0x10000 / 8];
-    std::memset(used, 0, sizeof used);
+    // (fix 108: collect noted the colours as it found the pixels)
+    static uint8_t scanned[0x10000 / 8];
+    const uint8_t* used = used_;
     const uint16_t* value = pass_[0].bits;
-    for (int y = top_; y <= bottom_; ++y)
-        for (int x = left_; x <= right_; ++x)
-            if (set_[static_cast<size_t>(y) * w + x]) {
-                const uint16_t v = value[static_cast<size_t>(y) * w + x];
-                used[v >> 3] |= static_cast<uint8_t>(1 << (v & 7));
-            }
+    if (!fast_) {
+        std::memset(scanned, 0, sizeof scanned);
+        for (int y = top_; y <= bottom_; ++y)
+            for (int x = left_; x <= right_; ++x)
+                if (set_[static_cast<size_t>(y) * w + x]) {
+                    const uint16_t v = value[static_cast<size_t>(y) * w + x];
+                    scanned[v >> 3] |= static_cast<uint8_t>(1 << (v & 7));
+                }
+        used = scanned;
+    }
     uint16_t key = 0xF81F;
     while (used[key >> 3] & (1 << (key & 7))) ++key;
     // the pixels drawn into a surface of their box's size, from its top left
@@ -234,12 +250,16 @@ bool Overlay::put(uint8_t* g, IDirectDrawSurface7* back) {
     DDSURFACEDESC2 d = {};
     d.dwSize = sizeof d;
     if (!box || FAILED(box->Lock(nullptr, &d, DDLOCK_WAIT | DDLOCK_WRITEONLY, nullptr))) return false;
+    const __m128i keys = _mm_set1_epi16(static_cast<short>(key));
     for (int y = top_; y <= bottom_; ++y) {
         auto* row = reinterpret_cast<uint16_t*>(static_cast<uint8_t*>(d.lpSurface) + (y - top_) * d.lPitch);
-        for (int x = left_; x <= right_; ++x) {
-            const size_t k = static_cast<size_t>(y) * w + x;
-            row[x - left_] = set_[k] ? value[k] : key;
-        }
+        const size_t r = static_cast<size_t>(y) * w;
+        int x = left_;
+        if (fast_)   // fix 108: 8 at a time
+            for (; x + 8 <= right_ + 1; x += 8)
+                _mm_storeu_si128(reinterpret_cast<__m128i*>(row + x - left_),
+                                 pick8(&set_[r + x], _mm_loadu_si128(reinterpret_cast<const __m128i*>(value + r + x)), keys));
+        for (; x <= right_; ++x) row[x - left_] = set_[r + x] ? value[r + x] : key;
     }
     box->Unlock(nullptr);
     stage.to(prof::PS_BOX);
@@ -338,8 +358,8 @@ bool Overlay::blocks_by_keys(uint8_t* g, IDirectDrawSurface7* back, int bl, int 
     d.dwSize = sizeof d;
     if (!mask || FAILED(mask->Lock(nullptr, &d, DDLOCK_WAIT | DDLOCK_WRITEONLY, nullptr))) return false;
     // a pixel (x, y) of the area is in a block when one of (x .. x + 1, y .. y + 1) was drawn
-    static std::vector<uint8_t> below;   // per column: drawn at y or y + 1
-    below.assign(static_cast<size_t>(aw) + 1, 0);
+    static std::vector<uint8_t> below;   // per column: drawn at y or y + 1 (16 more: fix 108 reads 8 past j + 1)
+    below.assign(static_cast<size_t>(aw) + 17, 0);
     const int w = w_;
     for (int i = 0; i < ah; ++i) {
         const int y = bt + i;
@@ -348,11 +368,30 @@ bool Overlay::blocks_by_keys(uint8_t* g, IDirectDrawSurface7* back, int bl, int 
             const int sy = y + dy;
             if (sy < top_ || sy > bottom_) continue;
             const uint8_t* row = &set_[static_cast<size_t>(sy) * w];
-            for (int x = left_; x <= right_; ++x) below[x - bl] |= row[x];
+            int x = left_;
+            if (fast_)   // fix 108: 16 at a time
+                for (; x + 16 <= right_ + 1; x += 16) {
+                    auto* to = reinterpret_cast<__m128i*>(&below[x - bl]);
+                    _mm_storeu_si128(to, _mm_or_si128(_mm_loadu_si128(to), _mm_loadu_si128(reinterpret_cast<const __m128i*>(row + x))));
+                }
+            for (; x <= right_; ++x) below[x - bl] |= row[x];
         }
         auto* r0 = reinterpret_cast<uint16_t*>(static_cast<uint8_t*>(d.lpSurface) + i * d.lPitch);
         auto* r1 = reinterpret_cast<uint16_t*>(static_cast<uint8_t*>(d.lpSurface) + (ah + i) * d.lPitch);
-        for (int j = 0; j < aw; ++j) {
+        int j = 0;
+        if (fast_) {   // fix 108: 8 at a time - a block where the flag of j or of j + 1 is set
+            const __m128i through = _mm_set1_epi16(static_cast<short>(THROUGH));
+            const __m128i k0 = _mm_set1_epi16(static_cast<short>(KEYS[0])), k1 = _mm_set1_epi16(static_cast<short>(KEYS[1]));
+            for (; j + 8 <= aw; j += 8) {
+                uint8_t either[8];
+                _mm_storel_epi64(reinterpret_cast<__m128i*>(either),
+                                 _mm_or_si128(_mm_loadl_epi64(reinterpret_cast<const __m128i*>(&below[j])),
+                                              _mm_loadl_epi64(reinterpret_cast<const __m128i*>(&below[j + 1]))));
+                _mm_storeu_si128(reinterpret_cast<__m128i*>(r0 + j), pick8(either, through, k0));
+                _mm_storeu_si128(reinterpret_cast<__m128i*>(r1 + j), pick8(either, through, k1));
+            }
+        }
+        for (; j < aw; ++j) {
             const bool block = below[j] | below[j + 1];
             r0[j] = block ? THROUGH : KEYS[0];
             r1[j] = block ? THROUGH : KEYS[1];
