@@ -1222,8 +1222,9 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
   107. the minimap's points the same way (`minimap.cpp`, fix 58): its two batches a frame, the rail points and the
       dots, went back through a clip list of their blocks too; now through the keyed mask of 106. In the test rig,
       the held editor on mission 13 at 1920 x 1080: the minimap 1.6 -> 0.55 ms a frame (its two puts 1.25 -> 0.15
-      ms), the same in play wherever the minimap is drawn; held frames the same to the pixel both ways. Test command
-      `c40064` switches it.
+      ms); in play on mission 13 (a held frame, 106 and 107 together) the minimap's puts 0.95 -> 0.15 ms and the
+      frame's CPU time about 2.5 ms less (the next frame's sprites' lock waits less); held frames the same to the
+      pixel both ways, in the editor and in play. Test command `c40064` switches it.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
