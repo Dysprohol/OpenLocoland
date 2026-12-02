@@ -29,10 +29,11 @@ car	WOUND	0	0	0	0	8	300	1
 car	DEATH	0	20	0	0	10	332	1
 # The gun's: those of VID 26, its FIGHT throwing Charybdis's shell (342) instead of the game's mortar shell (307),
 # from the barrel's mouth: 17 px forward, in the middle, 29 px up (VID 26's barrel is at its side: 6, 18, 24).
+# Its shot's sound is the mod's own (gun_shot, sounds.tsv), not the game's shot2.wav (9).
 car_gun	STAND	1	0	0	0	0	0	1
 car_gun	GO	0	0	20	19	0	0	2
 car_gun	L_ROTATE	0	0	20	19	0	0	2
 car_gun	R_ROTATE	0	0	20	19	0	0	2
-car_gun	FIGHT	6	9	17	0	29	342	1
+car_gun	FIGHT	6	gun_shot	17	0	29	342	1
 car_gun	WOUND	0	0	0	0	15	300	1
 car_gun	DEATH	0	20	0	0	10	332	1

@@ -1,0 +1,4 @@
+# The mortar car gun's shot, the mod's own sound: wav\mortar_gun.wav (made by model\make_shot_sound.py).
+# param: the game's own byte for its sounds (not yet known what it does); 50 as the game's gun shot (shot2.wav).
+index	param	file1
+gun_shot	50	wav\mortar_gun.wav
