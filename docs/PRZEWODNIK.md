@@ -313,7 +313,7 @@ Co widać:
   **?** (albo `F1`) otwiera pomoc: 44 strony, które mówią w skrócie to, co ten rozdział. Na początku
   jest **spis treści**: po lewej kategorie (PODSTAWY, TORY I POCIAGI, OBIEKTY, MISJA I ZAPIS, TEREN,
   PRZYJAZDY I FABRYKI), po prawej strony tej pod myszą; kliknięcie otwiera stronę. Strona ma za
-  tytułem kategorię i numer (5 / 43). Strony zmieniasz strzałkami, `PgUp` / `PgDn` i kółkiem, a do
+  tytułem kategorię i numer (5 / 44). Strony zmieniasz strzałkami, `PgUp` / `PgDn` i kółkiem, a do
   spisu wracasz przez **SPIS TRESCI**, `Esc` albo prawy przycisk.
 
   **Żeby coś znaleźć, po prostu pisz** (albo najpierw kliknij lupę w prawym dolnym rogu okna). Pomoc

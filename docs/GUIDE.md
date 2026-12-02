@@ -319,7 +319,7 @@ What you see:
   **?** (or F1) opens the help: 44 pages with everything in this chapter, in short. It opens on its
   **contents**: the categories on the left (BASICS; TRACK AND TRAINS; OBJECTS; MISSION, SAVING;
   GROUND; ARRIVALS, FACTORIES), and the pages of the one under the mouse on the right. Click a page to
-  open it. Its title is its category, with its number (5 / 43). The arrows, `PgUp` / `PgDn` and the
+  open it. Its title is its category, with its number (5 / 44). The arrows, `PgUp` / `PgDn` and the
   wheel turn the pages; **CONTENTS**, `Esc` or the right button go back to the contents.
   **To find something, just type a word** (or click the magnifier at the bottom right first). The
   field under the window shows it, and the help lists the pages that have every word you typed, best

@@ -1279,7 +1279,7 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       mask says a volume is - as under a single shadow. A change shows at once (the Esc menu's page too); off,
       the picture is the original's. Its cost at 1920 x 1080 is within the measure's noise (the frame's Direct3D
       time 0.93 ms against 0.92 on the test rig).
-  104. shadows baked into the ground in the editor (editor-ground.md "Shadows baked into the ground",
+  111. shadows baked into the ground in the editor (editor-ground.md "Shadows baked into the ground",
       `shadow_bake.cpp`): the Select tool's **SHADOWS: INTO THE GROUND** paints the selected plants' and stones'
       shadows into the map's own ground picture - the engine's shadow volume laid over the picture against its
       depth, one even shade where they overlap - and marks the objects (a command of theirs, saved with the map) so
