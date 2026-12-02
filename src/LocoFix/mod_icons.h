@@ -431,7 +431,10 @@ inline std::string atlas_with(const std::string& data, const std::vector<Picture
 
 // ---- which types get an icon, and from what ----
 
-constexpr int ICON_DIRECTION = 192;   // of 256: turned to the left, as the game's icons show its cars and guns
+// The direction (of 256) the made icon shows a type in, as the game's own icons show its units: turned toward the
+// viewer, its front to the lower left - a car and the gun on it the same way.
+constexpr int ICON_DIRECTION = 160;
+constexpr int ICON_GUN_DIRECTION = 160;
 const int ICON_ATLASES[] = {455, 1102, 1152};   // the atlas and its copies at two and three times (patch_data.py)
 // The state bar turns an icon's frame into a direction of the atlas's type (frame * 256 / nDir) and back (with the
 // rounding 128 / nDir), so the types' nDir grows with the frames: up to 128 that comes back as the same frame, above
@@ -461,35 +464,35 @@ inline const mods_merge::Object* object_of(const mods_merge::Res& res, int nvid)
 
 // The frame of a type's picture that its icon is made of: its standing frame (STAND is the first animation, its
 // frames per direction first) turned to ICON_DIRECTION.
-inline int icon_frame_of(const mods_merge::Object& ob) {
+inline int icon_frame_of(const mods_merge::Object& ob, int direction = ICON_DIRECTION) {
     const int dirs = (std::max)(1, fixed_int(ob, 0x70)), stand = (std::max)(1, fixed_int(ob, static_cast<int>(mods_merge::OBJ_ANIMS)));
-    return ((ICON_DIRECTION + 128 / dirs) & 255) * dirs / 256 * stand;
+    return ((direction + 128 / dirs) & 255) * dirs / 256 * stand;
 }
 
 // The layers of a type's made icon: its own picture and, over it, the one linked on it (a car's gun), each read
 // through `read` (a picture's name in objects.res -> its bytes). False with `why` when a picture cannot be read.
 inline bool icon_layers(const mods_merge::Res& res, int nvid, const std::function<bool(const std::string&, std::string&)>& read,
-                        std::vector<Layer>& layers, std::string& why) {
+                        std::vector<Layer>& layers, std::string& why, int direction = ICON_DIRECTION, int gun_direction = ICON_GUN_DIRECTION) {
     const mods_merge::Object* ob = object_of(res, nvid);
     if (!ob) return why = "no such type", false;
     std::string data;
     Layer base;
     if (!read(ob->image, data)) return why = ob->image + " cannot be read", false;
-    if (!sprite_frame(data, icon_frame_of(*ob), base.picture, why)) return why = ob->image + ": " + why, false;
+    if (!sprite_frame(data, icon_frame_of(*ob, direction), base.picture, why)) return why = ob->image + ": " + why, false;
     layers.push_back(std::move(base));
     const int link = fixed_int(*ob, 0x4c);
     const mods_merge::Object* gun = link > 0 ? object_of(res, link) : nullptr;
     if (gun && read(gun->image, data)) {
         Layer top;
         std::string gun_why;
-        if (sprite_frame(data, icon_frame_of(*gun), top.picture, gun_why)) {
+        if (sprite_frame(data, icon_frame_of(*gun, gun_direction), top.picture, gun_why)) {
             // the link's place on the type: forward, side, up (linkOffsetX/Y/Z), turned with it and seen from the
             // game's camera - forward and side shortened to three quarters on the screen's height
             float lx, ly, lz;
             std::memcpy(&lx, &ob->fixed[0x40], 4);
             std::memcpy(&ly, &ob->fixed[0x44], 4);
             std::memcpy(&lz, &ob->fixed[0x48], 4);
-            const float a = ICON_DIRECTION * 6.2831853f / 256;
+            const float a = direction * 6.2831853f / 256;
             top.dx = lx * std::cos(a) - ly * std::sin(a);
             top.dy = (lx * std::sin(a) + ly * std::cos(a)) * 0.75f - lz;
             layers.push_back(std::move(top));

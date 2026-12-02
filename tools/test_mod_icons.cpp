@@ -10,6 +10,7 @@
 #include "../src/LocoFix/mod_icons.h"
 
 #include <cstdio>
+#include <cstdlib>
 
 #pragma comment(lib, "windowscodecs.lib")
 #pragma comment(lib, "ole32.lib")
@@ -46,8 +47,8 @@ std::string bmp(const mod_icons::Picture& p) {
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc != 3) {
-        std::fprintf(stderr, "usage: test_mod_icons <game folder> <output folder>\n");
+    if (argc != 3 && argc != 5) {
+        std::fprintf(stderr, "usage: test_mod_icons <game folder> <output folder> [<type number> <direction>:<gun's>,...]\n");
         return 2;
     }
     const std::string game = std::string(argv[1]) + "\\", out = std::string(argv[2]) + "\\";
@@ -90,6 +91,20 @@ int main(int argc, char** argv) {
         atlases.emplace_back(ob->image, bytes);
     }
     if (atlases.empty()) return 2;
+    if (argc == 5) {   // one type's made icon in other directions, to compare: <number>_<direction>_<gun's>.bmp
+        CreateDirectoryA(argv[2], nullptr);
+        for (const std::string& pair : mods_merge::split_list(argv[4])) {
+            int d = mod_icons::ICON_DIRECTION, g = mod_icons::ICON_GUN_DIRECTION;
+            std::sscanf(pair.c_str(), "%d:%d", &d, &g);
+            std::vector<mod_icons::Layer> layers;
+            if (!mod_icons::icon_layers(res, std::atoi(argv[3]), read, layers, why, d, g)) {
+                std::printf("%s: %s\n", pair.c_str(), why.c_str());
+                continue;
+            }
+            write_file(out + argv[3] + "_" + std::to_string(d) + "_" + std::to_string(g) + ".bmp", bmp(mod_icons::made_icon(layers, 40)));
+        }
+        return 0;
+    }
     const auto exists = [&](const std::string& rel) { return mods_merge::is_file(game + rel); };
     const auto readable = [&](int nvid) {
         std::vector<mod_icons::Layer> layers;
