@@ -38,6 +38,15 @@ only the OpenLocoland logo's pixels drawn (tools/icon/openlocoland_logo.png cut 
 logo_letters), so the board is the logo on the game's black and nothing else;
 game/objects.override points VID 481 at it.
 
+vid\\465back.vid and vid\\465wide.bmp, the main menu's picture: make_menu_background gives the
+machine a short second column of four sockets left of the game's own, level with its top, made
+of that column's own pieces and lit as the wall it stands on, and draws the wall beyond the
+picture's sides (two wings, mirrored, the pipes going on) for LocoFix to put in the bars of a wide
+window (menu_version.cpp). vid\\949olbutt.vid, the column's buttons: make_menu_buttons takes the
+game's round menu button (VID 467) in its five looks, without its sign, and draws a sign of our
+own on it - OpenLocoland, the map editor, multiplayer, the mods - for VID 949 (game/objects.override;
+docs/dev/formats.md "The OPENLOCOLAND page").
+
 objects.res layout: "RES " + size, "DATA", then chunks (4-character name + size).
 SFX is the last chunk: entry count, then entries [length u32][data], where data is a
 parameter byte, zero-terminated file names and parameter bytes.
@@ -2078,6 +2087,464 @@ def _resign(disc, sign, area):
             if c == "#":
                 o[ox + col, oy + row] = colour
     return out
+
+
+# The main menu's background (vid\465back.vid, VID 465: the metal wall with the machine, 1024 x 768; the
+# main menu, the end screens and the intro show it): make_menu_background writes it with a second, short
+# column of MENU_SIDE_SOCKETS sockets left of the game's own seven, level with its top - OpenLocoland's
+# buttons (menu.lgc) - built from the game's column itself: its top (the cap with its pipe and valve, and
+# the first socket), a middle socket, the last socket and the foot, MENU_SIDE_SHIFT px to the left and
+# behind it (the game's column stays in front). Its wall is faded into the picture's (MENU_SIDE_FADE px at
+# its left, at its foot), and it is lit as the wall where it stands: the picture's light falls off to the
+# left, so each of its pixels is darkened by the wall's light there over the wall's light where it was
+# taken (_wall_light: the wall's brightness without the machine, the pipes and the valves, smoothed).
+# The left pipe at the height of its last socket runs into it.
+#
+# And vid\465wide.bmp, the wall beyond the picture's sides on a wide screen (LocoFix screen_scaling.cpp
+# draws the menus 4:3 in the middle, stretched): MENU_WING px each side, at the picture's scale, made so the
+# wall goes on across the picture's edge with no line (_menu_wings): next to each edge the picture's own
+# wall there (its last MENU_EDGE_STRIP columns, which hold no pipe, mirrored at the edge and on), giving
+# way over MENU_EDGE_BLEND px to a wider wall - the clean wall at the picture's right edge (MENU_DONOR)
+# laid mirrored over and over, the rows of the pipe there (MENU_PIPE_ROWS) taken MENU_PIPE_SHIFT rows
+# higher; for the left wing its mirror image - lit row by row as that edge is (the light smoothed over
+# MENU_LIGHT_ROWS rows, so a shadow's band at the edge is not carried out); a plate's seam that meets the
+# edge (a row MENU_SEAM_STEP off its neighbours there) goes on the whole way. Darker outward, from the
+# edge's own light to MENU_WING_DARK of it at the wing's end. The pipe the picture ends flat just short of
+# its right edge (MENU_PIPE_BAND) runs on, in the picture and over the right wing, so it goes on out of the
+# window rather than stopping in the middle of the wall. One 24-bit BMP, 2 * MENU_WING x 768: the
+# left wing, then the right one. (LocoFix rounds its colours to the screen's, so the edge meets the
+# picture's own pixels exactly.)
+MENU_COLUMN = (236, 327)          # the game's column, from the wall left of it to the screen's frame
+MENU_COLUMN_FRONT = 246           # its left edge
+MENU_SOCKET = (288, 225, 47)      # its first socket's middle and the step down to the next
+MENU_SIDE_SHIFT = 80
+MENU_SIDE_SOCKETS = 4
+MENU_SIDE_PIECES = ((160, 246), (293, 340), (481, 562))   # the top, a middle socket, the last and the foot
+MENU_SIDE_FADE = 18               # its foot's shadow fades into the wall
+MENU_EDGE_SCAN = (238, 262)       # where a row of the game's column begins: searched from here
+MENU_EDGE_LIGHT = 1.4             # brighter than the wall by this
+MENU_EDGE_RIM = 2                 # its dark rim, left of that
+MENU_PIPES_IN = 247               # in the rows of the pipes that run into it, from its own edge
+MENU_PIPES_IN_ROWS = ((305, 360), (415, 468))
+# the top of the game's column: the valve (its wheel, its tee with the pipe through it and the stub down into
+# the cap; x0, x1, y0, y1), the pipe's rows, and the elbow from the cap up and to the right (x0, x1) - the
+# side column's pipe runs on above the cap to the elbow, which becomes a tee
+MENU_VALVE = (305, 333, 168, 199)
+MENU_PIPE = (180, 195)
+MENU_ELBOW = (283, 305)
+MENU_STRAIGHT, MENU_STRAIGHT_W = 336, 24   # a straight piece of that pipe, right of the valve
+MENU_WING = 448
+MENU_DONOR = (930, 1015)
+MENU_PIPE_ROWS = (416, 464)
+MENU_PIPE_SHIFT = 52
+MENU_WING_DARK = 0.6
+MENU_EDGE_STRIP = 9               # the columns at each edge of the picture with no pipe in any row
+MENU_EDGE_BLEND = 40              # px over which the edge's own wall gives way to the wider one
+MENU_LIGHT_ROWS = 48
+MENU_SEAM_STEP = 5
+# the pipe at the right edge, which the picture ends flat MENU_PIPE_END px in (cut off with the wall going on
+# past it): its rows with its shadow (y0, y1; MENU_PIPE_FEATHER rows at each end blended into the wall) and a
+# straight piece of it (x0, x1), laid mirrored and on from x1 - over the picture's last columns and the wing
+MENU_PIPE_BAND = (422, 482)
+MENU_PIPE_FEATHER = 3
+MENU_PIPE_STRAIGHT = (960, 1012)
+MENU_PIPE_END = 1015
+# what is not wall on the left half, for _wall_light: the column, the screen, the pipes, the valves
+MENU_NOT_WALL = ((236, 160, 340, 570), (320, 170, 800, 610), (0, 305, 250, 360), (0, 415, 250, 465),
+                 (0, 340, 125, 768), (215, 385, 252, 490), (240, 160, 415, 210), (60, 690, 330, 768))
+
+
+def _wall_light(image):
+    """The light on the wall of the menu's picture (RGB): its brightness where it is wall, spread over the
+    rest and smoothed, as an L image of floats (mode F)."""
+    from PIL import Image, ImageDraw, ImageFilter
+    lum = image.convert("L")
+    mask = Image.new("L", image.size, 255)
+    d = ImageDraw.Draw(mask)
+    for box in MENU_NOT_WALL:
+        d.rectangle(box, fill=0)
+    radius = 28
+    weight = mask.filter(ImageFilter.GaussianBlur(radius))
+    light = Image.composite(lum, Image.new("L", image.size, 0), mask).filter(ImageFilter.GaussianBlur(radius))
+    w, l = weight.load(), light.load()
+    out = Image.new("F", image.size)
+    o = out.load()
+    for y in range(image.height):
+        for x in range(image.width):
+            o[x, y] = l[x, y] * 255.0 / w[x, y] if w[x, y] > 8 else 0.0
+    return out
+
+
+def _pipe_on(px, x, y):
+    """The colour at column x (>= MENU_PIPE_STRAIGHT[1], past the picture's edge too) and row y of the right
+    pipe running on: its straight piece mirrored and on."""
+    s0, s1 = MENU_PIPE_STRAIGHT
+    k = (x - s1) % (2 * (s1 - s0))
+    return px[s1 - 1 - k if k < s1 - s0 else s0 + (k - (s1 - s0)), y]
+
+
+def _pipe_weight(y):
+    """How much of row y is the running pipe (0 outside MENU_PIPE_BAND, rising over its feather rows)."""
+    y0, y1 = MENU_PIPE_BAND
+    if not y0 <= y < y1:
+        return 0.0
+    return min(1.0, (y - y0 + 1) / (MENU_PIPE_FEATHER + 1), (y1 - y) / (MENU_PIPE_FEATHER + 1))
+
+
+def _run_pipe_on(image):
+    """The right pipe run on from MENU_PIPE_END to the picture's edge, in `image` (RGB) itself."""
+    px = image.load()
+    for y in range(*MENU_PIPE_BAND):
+        a = _pipe_weight(y)
+        for x in range(MENU_PIPE_END, image.width):
+            o, p = px[x, y], _pipe_on(px, x, y)
+            px[x, y] = tuple(round(o[i] + (p[i] - o[i]) * a) for i in range(3))
+
+
+def _menu_wings(image, lit=None):
+    """The wings of vid\\465wide.bmp for the menu's picture `image` (RGB; its light measured on `lit`, the
+    picture before the pipe was run on, when given): an RGB image 2 * MENU_WING x its height, the left wing
+    (its edge at the right) and the right one (its edge at the left)."""
+    from PIL import Image
+    px = image.load()
+    lx = (lit or image).load()
+    w, h = image.size
+    d0, d1 = MENU_DONOR
+    donor_w = d1 - d0
+
+    def smooth(values, radius):
+        out = []
+        for i in range(len(values)):
+            part = values[max(0, i - radius):i + radius + 1]
+            out.append(sum(part) / len(part))
+        return out
+
+    def wide(x, y):   # the wider wall x px out from the edge: the donor mirrored at its right end and on
+        k = x % (2 * donor_w)
+        dx = d1 - 1 - k if k < donor_w else d0 + (k - donor_w)
+        return px[dx, y - MENU_PIPE_SHIFT if MENU_PIPE_ROWS[0] <= y < MENU_PIPE_ROWS[1] else y]
+
+    both = Image.new("RGB", (2 * MENU_WING, h))
+    out = both.load()
+    for side in (0, 1):
+        def own(x, y, p=px):   # the edge's own wall x px out: its last columns mirrored at the edge and on
+            k = x % (2 * MENU_EDGE_STRIP)
+            j = k if k < MENU_EDGE_STRIP else 2 * MENU_EDGE_STRIP - 1 - k
+            return p[w - 1 - j, y] if side else p[j, y]
+
+        edge = [sum(sum(own(x, y, lx)) for x in range(MENU_EDGE_STRIP)) / (3.0 * MENU_EDGE_STRIP) for y in range(h)]
+        around = smooth(edge, 8)
+        seam = [abs(edge[y] - around[y]) >= MENU_SEAM_STEP for y in range(h)]
+        seam = [any(seam[max(0, y - 1):y + 2]) for y in range(h)]
+        # the wider wall made the edge's colour row by row, channel by channel (the two edges' walls differ in
+        # hue too: the left one greener, the right one redder)
+        light = [smooth([sum(own(x, y, lx)[i] for x in range(MENU_EDGE_STRIP)) / MENU_EDGE_STRIP for y in range(h)],
+                        MENU_LIGHT_ROWS // 2) for i in range(3)]
+        theirs = [smooth([sum(wide(x, y)[i] for x in range(MENU_EDGE_BLEND)) / MENU_EDGE_BLEND for y in range(h)],
+                         MENU_LIGHT_ROWS // 2) for i in range(3)]
+        for y in range(h):
+            gain = [light[c][y] / theirs[c][y] if theirs[c][y] > 1 else 1.0 for c in range(3)]
+            pipe = _pipe_weight(y) if side and lit is not None else 0.0
+            for x in range(MENU_WING):
+                a = 0.0 if seam[y] else min(1.0, x / MENU_EDGE_BLEND)
+                o, f = own(x, y, lx if pipe else px), wide(x, y)
+                c = [o[i] + (f[i] * gain[i] - o[i]) * a for i in range(3)]
+                if pipe:   # the right pipe on, over the wall the wing has there
+                    p = _pipe_on(px, w + x, y)
+                    c = [c[i] + (p[i] - c[i]) * pipe for i in range(3)]
+                dark = 1.0 - (1.0 - MENU_WING_DARK) * x / (MENU_WING - 1)
+                out[MENU_WING + x if side else MENU_WING - 1 - x, y] = tuple(
+                    min(255, max(0, round(c[i] * dark))) for i in range(3))
+    return both
+
+
+def make_menu_background(vid_folder, background_output, wide_output):
+    """Writes `background_output` (vid\\465back.vid) and `wide_output` (vid\\465wide.bmp) from vid\\465back.vid
+    in `vid_folder`. Returns False (and writes nothing) when it is not the picture this expects."""
+    import json
+    import shutil
+    import tempfile
+    from PIL import Image
+    import map_tool
+
+    path = os.path.join(vid_folder, "465back.vid")
+    if not os.path.isfile(path):
+        return False
+    work = tempfile.mkdtemp(prefix="menuback_")
+    try:
+        folder = os.path.join(work, "465")
+        map_tool.unpack(path, folder)
+        meta = json.load(open(os.path.join(folder, "vid.json"), encoding="utf-8"))
+        if meta["kind"] != "sprite" or (meta["width"], meta["height"]) != (1024, 768) or meta["frameCount"] != 1:
+            return False
+        sheet = Image.open(os.path.join(folder, "frames.png")).convert("RGBA")
+        image = sheet.convert("RGB")
+        px = image.load()
+        sx, sy, step = MENU_SOCKET
+        for k in range(7):   # the seven sockets: dark holes in a bright rim, where menu.lgc puts the buttons
+            hole = sum(px[sx, sy + k * step]) / 3
+            rim = max(sum(px[sx + dx, sy + k * step]) / 3 for dx in range(-19, -12))
+            if hole > 70 or rim < hole + 60:
+                return False
+
+        # the side column
+        x0, x1 = MENU_COLUMN
+        pieces = [MENU_SIDE_PIECES[0]] + [MENU_SIDE_PIECES[1]] * (MENU_SIDE_SOCKETS - 2) + [MENU_SIDE_PIECES[2]]
+        column = Image.new("RGB", (x1 - x0, sum(b - a for a, b in pieces)))
+        rows = []   # the picture's row each row of the column comes from
+        for a, b in pieces:
+            column.paste(image.crop((x0, a, x1, b)), (0, len(rows)))
+            rows += range(a, b)
+        light = _wall_light(image).load()
+        left, top = x0 - MENU_SIDE_SHIFT, MENU_SIDE_PIECES[0][0]
+        width = MENU_COLUMN_FRONT - left   # the part left of the game's column, which stays in front
+        out = image.copy()
+        o, c = out.load(), column.load()
+        fade_y = MENU_SIDE_FADE
+        # the column's own left edge in each row: the first pixel brighter than the wall (the pipes that run into
+        # the game's column are not searched), its dark rim with it, the lowest of the row and its neighbours (no
+        # notches); left of it the picture's wall stays, so the pipe that runs into the side column meets it
+        found = []
+        for y in range(column.height):
+            s0 = MENU_PIPES_IN if any(a <= rows[y] < b for a, b in MENU_PIPES_IN_ROWS) else MENU_EDGE_SCAN[0]
+            found.append(next((x - x0 for x in range(s0, MENU_EDGE_SCAN[1])
+                               if sum(px[x, rows[y]]) / 3 > MENU_EDGE_LIGHT * max(light[x, rows[y]], 1)),
+                              MENU_COLUMN_FRONT - x0))
+        for y in range(column.height):
+            edge = min(found[max(0, y - 1):y + 2]) - MENU_EDGE_RIM
+            for x in range(max(0, edge - 1), width):
+                here, there = light[left + x, top + y], light[x0 + x, rows[y]]
+                k = min(1.0, here / there) if there > 1 else 1.0
+                a = (0.5 if x < edge else 1.0) * min(1.0, (column.height - 1 - y) / fade_y)
+                r, g, b = c[x, y]
+                pr, pg, pb = o[left + x, top + y]
+                o[left + x, top + y] = (round(pr + (r * k - pr) * a), round(pg + (g * k - pg) * a),
+                                        round(pb + (b * k - pb) * a))
+        # its top pipe on to the game's column, above that column's cap: the rest of its valve (the wheel and the
+        # tee, whole) and then the pipe alone, as far as the game's column's top
+        def side(x, y, plain=0.0):
+            r, g, b = px[x0 + x, rows[y]]
+            here, there = light[left + x, top + y], light[x0 + x, rows[y]]
+            k = min(1.0, here / there) if there > 1 else 1.0
+            k += (1.0 - k) * plain
+            o[left + x, top + y] = (round(r * k), round(g * k), round(b * k))
+        v0, v1, vy0, vy1 = MENU_VALVE
+        for y in range(vy0 - top, vy1 - top):
+            for x in range(width, v1 - MENU_SIDE_SHIFT - left):
+                side(x, y)
+        p0, p1 = MENU_PIPE
+        a0, a1 = v1 - MENU_SIDE_SHIFT - left, MENU_ELBOW[0] - left
+        for y in range(p0 - top, p1 - top):
+            for x in range(a0, a1):
+                side(x, y, (x - a0) / (a1 - a0))   # its light into the game's pipe's at the joint
+        # and the game's column's elbow (its pipe up from the cap and to the right) becomes a joint: the straight
+        # pipe right of the valve runs through it both ways, its leg from the cap meeting it from below
+        e0, e1 = MENU_ELBOW
+        for y in range(p0, p1):
+            for x in range(e0, e1):
+                o[x, y] = px[MENU_STRAIGHT + (x - e0) % (MENU_STRAIGHT_W), y]
+        _run_pipe_on(out)   # the right pipe on to the edge, so it goes on into the wall beyond it
+        result = sheet.copy()
+        result.paste(out, (0, 0))
+        result.putalpha(sheet.getchannel("A"))
+        result.save(os.path.join(folder, "frames.png"))
+        map_tool.pack(folder, background_output)
+
+        _menu_wings(out, image).save(wide_output, "BMP")
+        return True
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+# OpenLocoland's four buttons in the side column of the main menu (menu.lgc; vid\949olbutt.vid, VID 949, a
+# texture like the game's buttons, vid\467butt.vid, VID 467, it is made from): the game's disc in its five
+# looks (VID 467's animations STAND, STOP_MOVE - the page that is open -, GO under the mouse, START_MOVE,
+# OPEN off), with the sign taken away - each look's disc is the middle value of its seven buttons', pixel by
+# pixel, so no sign is left - and a sign of ours drawn on in the colour of that look's sign (the "?" button's,
+# by the pixels that differ most from the bare disc; the off look's sign blurred as the game's are):
+# direction 0 OpenLocoland's page (the OL of its logo with the bar under the letters), 1 the map editor (a
+# hammer and a wrench crossed), 2 multiplayer (two arrows, one each way; work in progress, always off), 3
+# the mods (a cog) - all drawn here in the signs' lines. frame = look * 4 + direction, as VID 467's frames
+# are look * 7 + direction.
+MENU_SIGNS = ("ol", "editor", "multi", "mods")   # the directions, top to bottom
+MENU_BUTTONS = len(MENU_SIGNS)
+MENU_SIGNS_OFF = ("multi",)   # drawn off in every look: not there yet, but its mouse tip shows (menu.lgc)
+MENU_BUTTON_LOOKS = 5
+MENU_BUTTON_TILE = 35
+MENU_SIGN_LIT = 0.06     # the share of the "?" button's pixels taken as its sign
+MENU_OLD_SIGN = 60       # a pixel this near the sign's colour (the sum of the three differences) is a sign's
+MENU_DISC_INSIDE = 10.5  # the disc inside the ring round its sign, px from its middle
+MENU_SIGN_OFF = 0.6      # the off look's sign, as dark as its disc times this
+MENU_SIGN_SCALE = 4      # the signs drawn this many times as big, then reduced: soft edges as the game's
+
+
+def _menu_sign(name):
+    """The coverage (L, MENU_BUTTON_TILE square: 255 the sign, 0 the disc) of one of the side column's signs,
+    as the game's signs are drawn: lines about two pixels wide with soft edges (drawn MENU_SIGN_SCALE times
+    as big and reduced), open shapes, not much ink - so they sit in the disc as the game's do."""
+    from PIL import Image, ImageDraw
+    n, k = MENU_BUTTON_TILE, MENU_SIGN_SCALE
+    big = Image.new("L", (n * k, n * k), 0)
+    d = ImageDraw.Draw(big)
+
+    def at(points):   # a pixel's middle, in the big picture
+        return [((x + 0.5) * k, (y + 0.5) * k) for x, y in points]
+
+    def line(points, width=2.0):
+        d.line(at(points), fill=255, width=round(width * k), joint="curve")
+
+    def ring(x0, y0, x1, y1, width=2.0):
+        (a0, b0), (a1, b1) = at([(x0, y0), (x1, y1)])
+        d.ellipse((a0, b0, a1, b1), outline=255, width=round(width * k))
+
+    if name == "multi":    # two arrows, one each way
+        line([(9, 12), (24, 12)])
+        d.polygon(at([(27, 12), (23, 9), (23, 15)]), fill=255)
+        line([(11, 22), (26, 22)])
+        d.polygon(at([(8, 22), (12, 19), (12, 25)]), fill=255)
+    elif name == "mods":   # a cog: its ring and eight short teeth
+        import math
+        ring(11, 11, 23, 23)
+        for t in range(8):
+            a = t * math.pi / 4
+            line([(17 + 6.5 * math.cos(a), 17 + 6.5 * math.sin(a)), (17 + 9.5 * math.cos(a), 17 + 9.5 * math.sin(a))], 2.5)
+    elif name == "editor":   # a hammer and a wrench crossed
+        line([(11, 24), (19, 16)])                          # the wrench's handle
+        ring(18, 8, 26, 16)                                 # its ring
+        d.polygon(at([(22.5, 6), (29, 6), (29, 12.5)]), fill=0)   # its open jaw
+        line([(24, 24), (14, 14)])                          # the hammer's handle
+        line([(9, 14), (14, 9)], 3.0)                       # its head
+    else:                  # OL: the O's top right corner cut as in the logo, a bar under each letter
+        # (all of it within MENU_DISC_INSIDE of the middle, as the game's signs keep off the disc's rim)
+        line([(10, 10), (13.5, 10), (15.5, 12), (15.5, 21), (10, 21), (10, 10)])
+        line([(19, 10), (19, 21), (24, 21)])
+        line([(10, 24), (15.5, 24)])
+        line([(19, 24), (24, 24)])
+    return big.resize((n, n), Image.BOX)
+
+
+def make_menu_buttons(vid_folder, output):
+    """Writes `output` (vid\\949olbutt.vid) from vid\\467butt.vid and vid\\455icon.vid in `vid_folder`. Returns
+    False (and writes nothing) when they are not the images this expects."""
+    import csv
+    import json
+    import shutil
+    import tempfile
+    from PIL import Image, ImageFilter
+    import map_tool
+
+    work = tempfile.mkdtemp(prefix="menubuttons_")
+    try:
+        folders = {}
+        for name in ("467butt", "455icon"):
+            path = os.path.join(vid_folder, name + ".vid")
+            if not os.path.isfile(path):
+                return False
+            folders[name] = os.path.join(work, name)
+            map_tool.unpack(path, folders[name])
+        meta = json.load(open(os.path.join(folders["467butt"], "vid.json"), encoding="utf-8"))
+        atlas = json.load(open(os.path.join(folders["455icon"], "vid.json"), encoding="utf-8"))
+        if (meta["kind"] != "texture" or meta["frameCount"] != 35 or meta.get("textures") != 1
+                or atlas["kind"] != "texture" or (atlas["width"], atlas["height"]) != (40, 40)):
+            return False
+
+        def table(folder):
+            with open(os.path.join(folder, "tiles.tsv"), encoding="utf-8") as f:
+                return list(csv.DictReader((l for l in f if not l.startswith("#")), delimiter="\t"))
+        tiles = table(folders["467butt"])
+        sheet = Image.open(os.path.join(folders["467butt"], "texture_000.png")).convert("RGBA")
+        n = MENU_BUTTON_TILE
+
+        def tile(frame):
+            t = tiles[frame]
+            x, y, w, h = (int(t[c]) for c in ("offsetX", "offsetY", "width", "height"))
+            if (w, h) != (n, n):
+                raise ValueError("a tile of another size")
+            return sheet.crop((x, y, x + n, y + n))
+        signs = [_menu_sign(s) for s in MENU_SIGNS]
+
+        frames = []   # (image, VID 467's tile row of that look, for its place)
+        try:
+            for look in range(MENU_BUTTON_LOOKS):
+                discs = [tile(look * 7 + d) for d in range(7)]
+                ps = [d.load() for d in discs]
+                middle = Image.new("RGBA", (n, n))
+                b = middle.load()
+                for yy in range(n):
+                    for xx in range(n):
+                        b[xx, yy] = tuple(sorted(p[xx, yy][c] for p in ps)[3] for c in range(4))
+                q = discs[4].load()   # the "?" button: its sign is what differs most from the middle disc
+                diff = sorted(((sum(abs(q[xx, yy][c] - b[xx, yy][c]) for c in range(3)), q[xx, yy][:3])
+                               for yy in range(n) for xx in range(n) if q[xx, yy][3]), reverse=True)
+                lit = sorted((c for _, c in diff[:max(1, int(len(diff) * MENU_SIGN_LIT))]), key=sum)
+                disc = sum(sum(b[xx, n // 2][:3]) for xx in range(8, n - 8)) / (n - 16)
+                if look == MENU_BUTTON_LOOKS - 1:   # off: a dim sign, darker than its disc, blurred
+                    colour = tuple(round(sum(b[xx, n // 2][i] for xx in range(8, n - 8)) / (n - 16) * MENU_SIGN_OFF)
+                                   for i in range(3))
+                    old_sign = lambda v: sum(v[:3]) < disc * 0.8
+                elif sum(lit[len(lit) // 2]) > disc:   # a lit sign: its brightest green
+                    colour = lit[len(lit) * 9 // 10][:3]
+                    old_sign = lambda v: sum(abs(v[i] - colour[i]) for i in range(3)) < MENU_OLD_SIGN
+                else:   # a dark sign: its darkest, as the game's unlit signs read (its middle is the edges' mix)
+                    colour = lit[len(lit) // 10][:3]
+                    old_sign = lambda v: sum(abs(v[i] - colour[i]) for i in range(3)) < MENU_OLD_SIGN
+                # the bare disc: the middle of the seven, and where signs overlapped so much that it still holds
+                # some (in the disc's middle), filled from around, from the outside in
+                bare = middle
+                b = bare.load()
+                c0 = (n - 1) / 2
+                left = {(xx, yy) for yy in range(n) for xx in range(n)
+                        if (xx - c0) ** 2 + (yy - c0) ** 2 <= MENU_DISC_INSIDE ** 2 and old_sign(b[xx, yy])}
+                left |= {(xx + dx, yy + dy) for xx, yy in left for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))}
+                while left:
+                    done = {}
+                    for xx, yy in left:
+                        near = [b[xx + dx, yy + dy] for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))
+                                if (xx + dx, yy + dy) not in left]
+                        if near:
+                            done[xx, yy] = tuple(sum(v[i] for v in near) // len(near) for i in range(4))
+                    if not done:
+                        break
+                    for xy, v in done.items():
+                        b[xy] = v
+                    left -= set(done)
+                for sign in signs:
+                    cover = sign.filter(ImageFilter.GaussianBlur(1.0)) if look == MENU_BUTTON_LOOKS - 1 else sign
+                    image = bare.copy()
+                    o, s = image.load(), cover.load()
+                    for yy in range(n):
+                        for xx in range(n):
+                            a = s[xx, yy] / 255
+                            if a and o[xx, yy][3]:
+                                o[xx, yy] = tuple(round(o[xx, yy][i] + (colour[i] - o[xx, yy][i]) * a)
+                                                  for i in range(3)) + (o[xx, yy][3],)
+                    frames.append((image, tiles[look * 7]))
+        except ValueError:
+            return False
+        for d, name in enumerate(MENU_SIGNS):   # a button not there yet: the off look in every look
+            if name in MENU_SIGNS_OFF:
+                off = frames[(MENU_BUTTON_LOOKS - 1) * MENU_BUTTONS + d][0]
+                for look in range(MENU_BUTTON_LOOKS - 1):
+                    frames[look * MENU_BUTTONS + d] = (off, frames[look * MENU_BUTTONS + d][1])
+        per_row = 256 // n
+        out = Image.new("RGBA", (256, 256), (0, 0, 0, 0))
+        folder = folders["467butt"]
+        header = list(tiles[0].keys())
+        with open(os.path.join(folder, "tiles.tsv"), "w", encoding="utf-8", newline="\n") as f:
+            f.write("\t".join(header) + "\n")
+            for k, (image, model) in enumerate(frames):
+                ox, oy = k % per_row * n, k // per_row * n
+                out.paste(image, (ox, oy))
+                row = dict(model, tile=k, texture=0, offsetX=ox, offsetY=oy, next=0)
+                row["unknown_00"] = tiles[0]["unknown_00"] if k == 0 else "0x00000000"
+                f.write("\t".join(str(row[c]) for c in header) + "\n")
+        out.save(os.path.join(folder, "texture_000.png"))
+        json.dump(dict(meta, frameCount=len(frames)), open(os.path.join(folder, "vid.json"), "w", encoding="utf-8"),
+                  indent=2)
+        map_tool.pack(folder, output)
+        return True
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
 
 
 def _frame_ref(frame):

@@ -30,6 +30,13 @@ per frame. Movies (`PlayMovie`) play through DirectShow in a 640x480 child windo
 game; while one plays the frame is not presented. Debug overlays use `Graphics_DrawLine` /
 `Graphics_DrawRect` (2x2 points in the back buffer) and `Graphics_Printf` (GDI text).
 
+The objects drawn are the world's 16 layer lists (`World.layers`, `ObjectList`): `ObjectList_Add` appends, an
+object leaving the world leaves a null slot (`World_RemoveObject`), and `Game_Step` closes the gaps, the objects in
+their order, on a step whose game time is a multiple of 4 ms. `Graphics_DrawVid` draws a picture through an object
+of its own made on its stack, which adds itself to a layer list and leaves its slot empty again - each health bar,
+each character of the editor's texts. A paused game's clock stands still, so LocoFix compacts the lists itself
+after a frame whose clock did not move (`layer_lists.cpp`, fix 103, `BUGS.md` F39).
+
 **Locks under dgVoodoo.** The engine draws in 16-bit colour, but dgVoodoo draws the back buffer in 32-bit
 colour. A lock of the back buffer waits for the GPU to finish what was drawn and gives the CPU a 16-bit copy (each
 channel cut to its top 5 or 6 bits); at the unlock dgVoodoo puts back from that copy only around what the CPU

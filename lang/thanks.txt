@@ -1,0 +1,92 @@
+; OpenLocoland's thanks - the one list that the game's thanks pages and the README's "Thanks" are
+; made from (tools/thanks.py: the pages after the game's own Credits when the game is built, the
+; README's section with --readme). Nicks only, and only what each person really gave. UTF-8.
+;
+; [thanks]: the entries, in the order shown, one per line: kind | nick | what they gave (English)
+;   author  the nick of the project's author (kept as written in the opening words; not an entry)
+;   credit  the pages after the opening: what they gave, the nick under it
+;   thanks  the last pages, under their heading: the nick and what they gave on one line
+;           (the nick * is a line for many people: the words alone)
+; [en]: "title", the heading of the opening page and of the credits' pages; "opening", the author's
+; own words on the first page (edit them here); "thanks_to", the heading of the last pages. Braces
+; mark words shown white; a nick keeps its letters, everything else on the pages is in capitals, as
+; in the game's Credits. Words longer than a page go on to the next page under the same heading.
+;
+; [<language code>]: the same in a language pack's language - "title", "opening", "thanks_to", the
+; entries' words under "<kind> <nick>" - for the pack's own pages (lang\<code>\maps\ of the game).
+; What a pack does not have here is shown in English. Nicks are never translated.
+
+[thanks]
+author | Dysprohol |
+credit | Danetry | the Czech translation of OpenLocoland
+credit | JohnVitoScaletta | the Czech fan translation of the game
+credit | just_Martin | the logo, the trailer and the official YouTube channel
+credit | owczar | the map Shen-Ka-Doo
+thanks | spacenerdy | for the Discord server about the game Locoland
+thanks | owczar | for supporting the project
+thanks | * | {everyone} who reported bugs and sent ideas on GitHub and Discord
+
+[en]
+title = OpenLocoland - thanks
+opening = I, {Dysprohol}, the author of OpenLocoland, would like to thank everyone who helped along the way: with translations, pictures, maps, bug reports, ideas and a kind word. This project would not be the same without you. And of course I thank each of the game's original developers for creating it.
+thanks_to = OpenLocoland - thanks also to:
+
+[pl]
+title = OpenLocoland - podziękowania
+opening = Ja, {Dysprohol}, autor projektu OpenLocoland, chciałbym podziękować wszystkim, którzy pomogli po drodze: tłumaczeniami, grafiką, mapami, zgłoszeniami błędów, pomysłami i dobrym słowem. Bez was ten projekt nie byłby taki sam. I oczywiście dziękuję każdemu z oryginalnych developerów gry za jej stworzenie.
+thanks_to = OpenLocoland - dziękuję też:
+credit Danetry = czeskie tłumaczenie OpenLocoland
+credit JohnVitoScaletta = czeskie fanowskie tłumaczenie gry
+credit just_Martin = logo, zwiastun i oficjalny kanał na YouTube
+credit owczar = mapa Shen-Ka-Doo
+thanks spacenerdy = za serwer Discord o grze Locoland
+thanks owczar = za wspieranie projektu
+thanks * = {wszystkim}, którzy zgłaszali błędy i przysyłali pomysły na GitHubie i Discordzie
+
+[cs]
+title = OpenLocoland - poděkování
+opening = Já, {Dysprohol}, autor projektu OpenLocoland, bych rád poděkoval všem, kdo po cestě pomohli: překlady, grafikou, mapami, hlášením chyb, nápady i laskavým slovem. Bez vás by tento projekt nebyl stejný. A samozřejmě děkuji každému z původních vývojářů hry za to, že ji vytvořili.
+thanks_to = OpenLocoland - děkuji také:
+credit Danetry = český překlad OpenLocoland
+credit JohnVitoScaletta = český fanouškovský překlad hry
+credit just_Martin = logo, trailer a oficiální kanál na YouTube
+credit owczar = mapa Shen-Ka-Doo
+thanks spacenerdy = za Discord server o hře Locoland
+thanks owczar = za podporu projektu
+thanks * = {všem}, kdo hlásili chyby a posílali nápady na GitHubu a Discordu
+
+[de]
+title = OpenLocoland - Danksagung
+opening = Ich, {Dysprohol}, der Autor von OpenLocoland, möchte allen danken, die unterwegs geholfen haben: mit Übersetzungen, Bildern, Karten, Fehlerberichten, Ideen und einem freundlichen Wort. Ohne euch wäre dieses Projekt nicht dasselbe. Und natürlich danke ich jedem der ursprünglichen Entwickler des Spiels dafür, dass sie es geschaffen haben.
+thanks_to = OpenLocoland - Dank auch an:
+credit Danetry = tschechische Übersetzung von OpenLocoland
+credit JohnVitoScaletta = tschechische Fan-Übersetzung des Spiels
+credit just_Martin = Logo, Trailer und offizieller YouTube-Kanal
+credit owczar = Karte Shen-Ka-Doo
+thanks spacenerdy = für den Discord-Server über das Spiel Locoland
+thanks owczar = für die Unterstützung des Projekts
+thanks * = {alle}, die Fehler gemeldet und Ideen geschickt haben, auf GitHub und Discord
+
+[hu]
+title = OpenLocoland - köszönet
+opening = Én, {Dysprohol}, az OpenLocoland szerzője, szeretnék köszönetet mondani mindenkinek, aki segített az úton: fordításokkal, képekkel, térképekkel, hibajelentésekkel, ötletekkel és egy kedves szóval. Nélkületek ez a projekt nem lenne ugyanaz. És természetesen köszönöm a játék minden eredeti fejlesztőjének, hogy megalkották.
+thanks_to = OpenLocoland - köszönet még:
+credit Danetry = az OpenLocoland cseh fordítása
+credit JohnVitoScaletta = a játék cseh rajongói fordítása
+credit just_Martin = a logó, az előzetes és a hivatalos YouTube-csatorna
+credit owczar = a Shen-Ka-Doo térkép
+thanks spacenerdy = a Locoland játékról szóló Discord-szerverért
+thanks owczar = a projekt támogatásáért
+thanks * = {mindenkinek}, aki hibát jelentett és ötletet küldött a GitHubon és a Discordon
+
+[ru]
+title = OpenLocoland - благодарности
+opening = Я, {Dysprohol}, автор проекта OpenLocoland, хочу поблагодарить всех, кто помогал на этом пути: переводами, графикой, картами, сообщениями об ошибках, идеями и добрым словом. Без вас этот проект не был бы прежним. И, конечно, я благодарю каждого из оригинальных разработчиков игры за то, что они ее создали.
+thanks_to = OpenLocoland - спасибо также:
+credit Danetry = чешский перевод OpenLocoland
+credit JohnVitoScaletta = чешский любительский перевод игры
+credit just_Martin = логотип, трейлер и официальный канал на YouTube
+credit owczar = карта Shen-Ka-Doo
+thanks spacenerdy = за сервер Discord об игре Locoland
+thanks owczar = за поддержку проекта
+thanks * = {всем}, кто сообщал об ошибках и присылал идеи на GitHub и в Discord

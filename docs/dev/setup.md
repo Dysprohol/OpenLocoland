@@ -35,15 +35,43 @@ settings in a column on the right in three parts split by a line - the picture (
 resolution, graphics, FPS counter, frame limit), the game (language and the two boxes above), the
 updates - and Report a problem, Game folder, OK and Cancel in one row at the bottom.
 
+**The version a player reads** (`version_text.h`, 2026-12). Asked for their version, a player
+answered "1.02": the titles were the original exe's "Locoland v 1.02" with ours after it. Now the
+launcher's and the game window's titles and the main menu's corner read only "OpenLocoland
+v0.2.14-beta.2", the release first; a build after a tag keeps git describe's tail in brackets after
+it, "OpenLocoland v0.2.14-beta.2 (32-gc0f81e9b)", and a build of build.py says "OpenLocoland dev".
+The top line of the launcher's update part repeats it ("OpenLocoland version: ..."; a build's tail
+that does not fit there gets the short "Version: ...", and in Russian, beside its wide button, the
+version alone) with **Copy** at its end, which puts "OpenLocoland " and `LOCOFIX_VERSION` as it is
+on the clipboard (the button reads "Copied" for two seconds; the log gets "launcher: the version
+copied"). Locoland.exe and its file version (2.5.0.1, the original's) stay as they are.
+
 **Updates.** "Sprawdź aktualizacje" / "Check for updates" in the launcher asks GitHub for the latest
-release; a newer one than the running version is offered with its Setup.exe, downloaded into the
-Downloads folder and started on a click (LocoFix fix 33) - on the folder the game is installed in, as
-Setup started by itself opens on the existing install too; the box "przy starcie" / "at start" next to
-it (on by default; unticked, it stays off) checks as the launcher opens, at most once a day. The box
-"Także wersje testowe" / "Include pre-releases" under the button (off by default) takes the newest
-release pre-releases included and names one "(test version)"; without it a player on a pre-release
-is offered the next release as anyone else (`update_version.h`: v0.2.12 < v0.2.13-beta.1 < v0.2.13).
-Nothing is updated by itself.
+release (LocoFix fix 33) and always answers in a box as well as on its line: a newer version as the
+question "New version v0.2.13 is out (you have v0.2.12). Download and install it now?" with Yes /
+Later (the buttons named in the pack's language by a hook, not Windows' Yes / No), anything else as
+a plain message. Yes downloads its Setup.exe into the Downloads folder (size, SHA-256, the zone
+mark) and starts it with `--target` this game's folder, and the game closes; Later leaves Download
+(then Run Setup, which asks first) on the line. Three boxes under the button, each with a
+one-sentence hint (a tooltip: what it does and what it does not), kept as soon as they are clicked:
+"Sprawdzaj aktualizacje przy starcie" / "Check for updates at start" (`UpdateCheckAtStart`, on by
+default) checks as the launcher opens, at most once a day, and asks the same question once per
+version found (`UpdateAsked`, the tag asked about; after that only the line says it; no connection
+gives no box, only a calm line); "Pobieraj aktualizacje automatycznie" / "Download updates
+automatically" (`UpdateAutoDownload`, off by default: `AUTO_DOWNLOAD_DEFAULT` in `update_check.cpp`,
+the one place) downloads a newer version found at start in the background instead and then asks
+"Version v0.2.13 is downloaded. Install it now?"; "Także wersje testowe" / "Include pre-releases"
+(off by default) takes the newest release pre-releases included and names one "(test version)";
+without it a player on a pre-release is offered the next release as anyone else (`update_version.h`:
+v0.2.12 < v0.2.13-beta.1 < v0.2.13). The automatic download follows that box as the check does.
+Nothing installs without a Yes, and the launcher never waits for the network: OK starts the game at
+any time and stops a download. With no check under way the line names both versions, "You have
+v0.2.14-beta.2. Latest: v0.2.14-beta.2 (checked today)." LocoFix.log gets a line for every step: the
+settings, asked, the answer, downloaded, declined. A test against a stand-in release:
+`LOCOFIX_UPDATE_TEST=<file.json>` (a saved or hand-written API answer with a higher `tag_name`, its
+Setup a `file:///` address; changes.md item 33 has the steps) on a game built with a numbered
+LocoFix (`build_locofix.build(dir, version=...)`, then `build.py --locofix`); in test mode the
+settings live in the test key.
 
 **Problem reports.** Beside it, "Folder gry" / "Game folder" (a player's idea on the project's Discord, 2026-11-30) opens the game's folder in Explorer, for one's maps, mods and music (`report.cpp`, `open_game_folder`). "Zgłoś problem" / "Report a problem" at the bottom left of the launcher writes
 `OpenLocoland-report-<date>.zip` to the desktop - the logs of `logs\` (this start's and the previous
@@ -51,6 +79,8 @@ run's `LocoFix.log`, a crash's, `error.log`, Setup's `install.log`, the edition'
 edition matches, its file list) and a summary of the version, the copy of the game, Windows, the
 processor, the memory, the display adapters with their drivers, dgVoodoo2's settings and the game's
 own; no game file, no save, no map, and the user's folder written `<user>` everywhere (build.md "Logs").
+A player who only needs to say which version they have presses **Copy** on the launcher's version line
+and pastes it (see "The version a player reads" above).
 It asks whether to open GitHub's page for a new issue, with the version, the edition, Windows' build and the
 card already in its text, and opens the zip's folder with the zip selected; the player attaches the zip there. Nothing is sent by itself. After a crash the next start's launcher offers the same once.
 
@@ -180,7 +210,7 @@ For working on the engine, generate the local reverse-engineering output (not in
 |---|---|
 | `game/` | Our files for the game folder (`Locoland.cfg`, `dgVoodoo.conf`) and changes to original files as `<file>.patch` (`maps/logo.lgc.patch`, `maps/menu.lgc.patch`) - same structure as the game folder; `maps/script/cheats.lgc`, `unlock.lgc` and their `_on` variants are the launcher's options (LocoFix fix 30); `update.txt` is the launcher's notice when the update check cannot reach GitHub (fix 33). `objects.override/` would hold changed values of `objects.res` (see "Editing objects.res"), `maps.override/<map>/` changed objects of a map (`l11`: a rail of mission 11, `BUGS.md` F21) and `maps.new/<map>/` whole new maps (see "Editing maps and images"); `maps.new/template` (the empty template) and `maps.new/sandbox` (the one to play) at the moment, and `run_map.cmd` - a double-click at the game starts the sample map, `run_map <map>` any map; `edit_map.cmd` the same in editor mode (see "Editor mode"); these two are developer helpers, copied only by `build.py --dev`. |
 | `examples/` | Examples for modders, not installed by Setup: `mods/mortar-test/`, a mod with a mortar gun and a mortar car of its own, and in its `model/` how the car gun's picture was made in Blender (see [mods.md](mods.md)); copied into a game's `mods\` folder to try it, and used by `tools/test_mods.py`. |
-| `docs/` | The player's guide for the release, in Polish and English only (the German, Hungarian and Russian players get the English one): `PRZEWODNIK.md` (Polish) and `GUIDE.md` (English) - installing, what is new in the game, the custom maps page, the map editor with a tutorial and its keys - and a few screenshots of the game in `docs/img/`. Version 0.2.9; keep the guides in step with the in-game help pages (`maps/edithelp*.txt`) and "Editor mode" below. |
+| `docs/` | The player's guide for the release, in Polish and English only (the German, Hungarian and Russian players get the English one): `PRZEWODNIK.md` (Polish) and `GUIDE.md` (English) - installing, what is new in the game, the custom maps page, the map editor with a tutorial and its keys - and a few screenshots of the game in `docs/img/`; `MODDING.md`, "Your first mod", a walk-through for players who make mods (English; the reference is `docs/dev/mods.md`). Version 0.2.9; keep the guides in step with the in-game help pages (`maps/edithelp*.txt`) and "Editor mode" below. |
 | `lang/<code>/` | Our translation work for each language pack (`cs`, `de`, `en`, `hu`, `pl`, `ru`): `language.ini` (the launcher's name and labels, `codepage`, `base` for a translation Steam does not ship) and in `game/` the texts by kind, each assembled into its place in `<game>\lang\<code>\` (`languages.pack_path`): `game/strings.override.ini` -> `strings.ini` (changes to the captured file), `game/briefings/<map>/` -> `maps\<map>\` (the missions', POLIGON's and the template's texts), `game/menus/menu*.txt` -> `maps\` (the menu's pages), `game/editor/edithelp*.txt` -> `maps\` (the editor's help pages), `game/scripts/*.lgc.patch` -> `maps\script\` and `game/scripts/shiftb.txt.patch` -> `maps\` (the developer mode); and in `fonts/` a pack's own letters, `<font>.png` pasted into the captured `fonts\<font>*.bmp` (`tools/font_cells.py`, Czech - see "Languages"). A pack ships only what it changes; the rest comes from its capture. `lang/_template/` is the starting point of a new translation (a placeholder for every file and `README.md` notes per folder) and not a pack: `languages.packs()` leaves out folders starting with `_`, and no `README.md` is shipped. Each pack's texts are in its code page (CP1250/1251/1252); format details in `docs/TRANSLATING.md` and `tools/patch_text.py`. |
 | `docs/dev/` | This developer documentation, one file per area; `DEVELOPERS.md` is its index. |
 | `.github/workflows/ci.yml` | CI on every push and pull request: builds `LocoFix.dll` (MSVC x86) and runs the tests that need no copy of the game. |

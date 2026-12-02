@@ -13,8 +13,8 @@
 // touched: the menu shows the later missions playable while the stored progress (l<player> under
 // Players) stays what it was, and menuend.lgc advances it only for the next mission in line.
 //
-// The launcher's caption also gets the OpenLocoland version (LOCOFIX_VERSION, set by
-// tools/release.py; "dev" for a build of build.py).
+// The launcher's caption is the OpenLocoland version (version_text.h: LOCOFIX_VERSION, set by tools/release.py,
+// "dev" for a build of build.py; the release first) in place of the exe's "Locoland v 1.02".
 //
 // Graphics, a second row: how dgVoodoo2 draws - Automatic (dgVoodoo's own choice, `bestavailable`: Direct3D 11
 // on the machines we know), DirectX 11 or DirectX 12. A reporter's AMD Radeon RX 580 (Discord, 2026-11-27) drew the
@@ -26,6 +26,7 @@
 // puts the file back on an update, the registry keeps the choice. LocoFix.log says which Direct3D the game drew
 // with (the d3d11 / d3d12 DLLs loaded once the first level loads).
 #include "patch.h"
+#include "version_text.h"
 
 #include <cstdio>
 #include <string>
@@ -234,11 +235,8 @@ void add_launcher_row(HWND dialog) {
     SendMessageW(list, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"DirectX 12"));
     SendMessageW(list, CB_SETCURSEL, g_graphics, 0);
 
-    wchar_t caption[256] = {};
-    GetWindowTextW(dialog, caption, 200);
-    wchar_t text[300];
-    wsprintfW(text, L"%s - OpenLocoland %hs", caption, LOCOFIX_VERSION);
-    SetWindowTextW(dialog, text);
+    // the caption is OpenLocoland's version alone (version_text.h), not the exe's "Locoland v 1.02"
+    SetWindowTextA(dialog, openlocoland_title().c_str());
 }
 
 void read_launcher_row(HWND dialog) {

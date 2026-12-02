@@ -58,28 +58,41 @@ registry, as the original kept it.
 what changed. Your own maps (in `maps\` of the game folder), your own textures (in `mods\textures\`,
 see [your own textures](#5-the-map-editor)) and your profile stay as they are.
 
-The version you have is written small in the bottom right corner of the main menu, and in the title
-of the launcher and of the game's window.
+The version you have is written small in the bottom right corner of the main menu, in the title of
+the launcher and of the game's window ("OpenLocoland v0.2.14"), and on its own line above **Check for
+updates** in the launcher. **Copy** beside that line puts the whole version on the clipboard, ready to
+paste into a problem report. The original game's own number (1.02) is not shown anywhere: it is the
+same for everyone and says nothing about your OpenLocoland.
 
 To see whether there is a newer one, press **Check for updates** in the launcher (see
-[the first start](#2-the-first-start)). It asks the project's page on GitHub and says "You have the
-latest version" or "New version ... is available". Then:
-- **Download** saves the new `Setup.exe` in your Downloads folder.
-- **Run Setup** starts it, after asking you, and closes the game so Setup can update it. Windows may
-  ask whether to run a downloaded program, as after any browser download.
+[the first start](#2-the-first-start)). It asks the project's page on GitHub and always tells you
+what it found in a small window. When there is a new version, it asks: "New version v0.2.15 is out
+(you have v0.2.14). Download and install it now?"
+- **Yes** downloads the new `Setup.exe` into your Downloads folder and starts it. The game closes so
+  Setup can update it; your maps, scores and progress stay. Windows may ask whether to run a
+  downloaded program, as after any browser download.
+- **Later** leaves it for now. The line under the button keeps **Download**, and after it **Run
+  Setup**, for whenever you want.
 - The **GitHub** link opens the releases page in your browser instead (right-click it to copy the
   address).
 
-Nothing is downloaded or installed until you click.
+Nothing is installed without your Yes.
 
-With **at start** ticked (it is at first), the launcher checks by itself as it opens, at most once a
-day. It opens no window, only writes its line, which says calmly when there is no connection. Untick
-the box beside the button to turn it off; that is kept at once.
+Under the button there are three boxes. Rest the mouse on one to read what it does.
+- **Check for updates at start** (ticked at first): the launcher checks by itself as it opens, at
+  most once a day. When it finds a new version it asks you the same question, once for that version;
+  after that only the line under the button mentions it. With no connection it shows no window, the
+  line just says the check was skipped.
+- **Download updates automatically** (off at first): a new version found at start is downloaded in
+  the background, with the same checks, and then the launcher asks "Version ... is downloaded.
+  Install it now?". It still installs nothing by itself, and you can start the game while it
+  downloads (that stops the download).
+- **Include pre-releases** (off at first): tick it to be offered test versions too: releases put
+  out before a version so people can try it, marked "(test version)" after their number. Without it
+  you get only stable releases. A test version you installed is followed by its stable release as
+  usual.
 
-**Include pre-releases**, under the button, is off at first. Tick it to be offered test versions too:
-releases put out before a version so people can try it, marked "(test version)" after their number.
-Without it you get only stable releases. A test version you installed is followed by its stable
-release as usual.
+The boxes are kept as soon as you click them.
 
 If the button cannot reach GitHub (no internet, or the project has moved), the launcher says so and
 shows the project's address, which it takes from `update.txt` in the game folder. A later Setup may
@@ -88,20 +101,23 @@ change that file, and so may you.
 **Privacy.** The update check is the only part of OpenLocoland that goes online. This is all it does:
 - It asks GitHub which release is the latest, at
   `https://api.github.com/repos/Dysprohol/OpenLocoland/releases/latest`. It asks when you press
-  **Check for updates**. With **at start** ticked, it also asks when the launcher opens, at most once a
-  day. If it got no answer, it tries again the next time the launcher opens.
+  **Check for updates**. With **Check for updates at start** ticked, it also asks when the launcher
+  opens, at most once a day. If it got no answer, it tries again the next time the launcher opens.
 - With **Include pre-releases** ticked, it asks for the list of releases instead, at
   `https://api.github.com/repos/Dysprohol/OpenLocoland/releases?per_page=10`, and sends the same.
 - The request carries only the program's name and version, for example `OpenLocoland/v0.2.14`. No
   name, no ID, nothing about your computer or your games. GitHub sees your IP address, as any website
   does.
-- What it found, the date and the latest version, is kept in your Windows registry. That is the line
-  "Last check ..." under the button. Nothing else is sent.
-- **Download** fetches the release's `Setup.exe` from GitHub into your Downloads folder. It checks the
-  file's size and, when GitHub gives it, its SHA-256 against the release's. Nothing is downloaded or
-  started until you click.
+- What it found, the date and the latest version, is kept in your Windows registry, with the
+  version it last asked you about. That is the line "You have ... Latest: ..." under the button.
+  Nothing else is sent.
+- **Yes** or **Download** fetches the release's `Setup.exe` from GitHub into your Downloads folder.
+  So does the check at start when **Download updates automatically** is ticked. It checks the file's
+  size and, when GitHub gives it, its SHA-256 against the release's. Nothing is started without your
+  Yes.
 
-To turn the automatic check off, untick **at start**. The button still works whenever you want it.
+To turn the automatic check off, untick **Check for updates at start**. The button still works
+whenever you want it.
 Setup itself does not go online: its **GitHub** link only opens your browser when you click it.
 
 **Uninstalling.** Run `Setup.exe` and press **Uninstall**. It removes the shortcuts and the game
@@ -136,7 +152,8 @@ of the picture, in three parts - the picture, the game, the updates - and the bu
 - **Mods** - the row under them. Mods are folders you put into the game's `mods` folder; they add new
   things to the game, like a gun of its own in the editor. The box switches them all on or off (on at
   first), and beside it are the names of the mods in use. If one could not be loaded, it says so there,
-  and `logs\mods.txt` in the game folder tells you why. Untick the box and the game is as it was.
+  and `logs\mods.txt` in the game folder tells you why. Untick the box and the game is as it was. To make
+  a mod of your own: [Your first mod](MODDING.md).
 - **Check for updates** - the last part on the right. It tells you whether there is a newer OpenLocoland, see
   [updating](#1-installing-updating-uninstalling).
 - **Report a problem** and **Game folder** - bottom left, see [questions and problems](#8-questions-and-problems); **OK**
@@ -213,13 +230,21 @@ The missions play as they always did. Here is what changed:
 
 ## 4. Custom maps and POLIGON
 
-The strategic map has a **second page**. The `►►►` button at its bottom right takes you to
-**CUSTOM MAPS**, and `◄◄◄` takes you back to the campaign.
+Left of the menu's buttons stands a short column with four more, OpenLocoland's own, from the top:
+
+- **OL** opens the **OPENLOCOLAND** page: **CUSTOM MAPS** and **CUSTOM CAMPAIGNS**, for campaigns made
+  by players (there are none yet, and the page says so).
+- The hammer and wrench (**Map editor**) starts the editor, see [the map editor](#5-the-map-editor).
+- The two arrows (**Multiplayer**) are a work in progress, so the button is off for now.
+- The cog (**Mods**) opens the **MODS** page: the mods the game found in its `mods` folder when it
+  started, a lit lamp beside each one in use, and for the others whether they are off (the launcher's
+  **Mods** box) or could not be loaded (`logs\mods.txt` tells you why).
 
 ![The custom maps page](img/custom-maps-en.jpg)
 
-- **MAP EDITOR**, the first row, starts the editor. See [the map editor](#5-the-map-editor).
-- Below it are the custom maps: the ones that came with the game, and the ones you make or get from
+On the **CUSTOM MAPS** page:
+
+- The custom maps are the ones that came with the game, and the ones you make or get from
   friends. Every map folder in `maps\` of the game folder is found by itself. A folder you copy in or
   delete appears or goes even while the page is open. A long list scrolls with the arrows beside it,
   the mouse wheel, or the up and down keys.
@@ -249,7 +274,9 @@ Save a campaign map under a name of its own before you change it. Every update o
 POLIGON and the template again, so the editor always saves them under a new name, proposing e.g.
 `poligon1`.
 
-**Starting it.** Click **MAP EDITOR** on the custom maps page. The game starts again in the editor, on
+**Starting it.** Click the hammer and wrench in the short column left of the menu's buttons
+(**Map editor**). The game
+starts again in the editor, on
 a new empty map of 2048 x 1536 grass with no name yet (NEW MAP). The desktop shortcut **Locoland -
 map editor** takes you straight there.
 
@@ -292,7 +319,7 @@ What you see:
   **?** (or F1) opens the help: 44 pages with everything in this chapter, in short. It opens on its
   **contents**: the categories on the left (BASICS; TRACK AND TRAINS; OBJECTS; MISSION, SAVING;
   GROUND; ARRIVALS, FACTORIES), and the pages of the one under the mouse on the right. Click a page to
-  open it. Its title is its category, with its number (5 / 43). The arrows, `PgUp` / `PgDn` and the
+  open it. Its title is its category, with its number (5 / 44). The arrows, `PgUp` / `PgDn` and the
   wheel turn the pages; **CONTENTS**, `Esc` or the right button go back to the contents.
   **To find something, just type a word** (or click the magnifier at the bottom right first). The
   field under the window shows it, and the help lists the pages that have every word you typed, best

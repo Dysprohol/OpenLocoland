@@ -7,12 +7,21 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
 A mod changes the game's object types or adds new ones - a gun, a building, a car - without touching
 the game's own files. It is a folder in the game's `mods\` folder; the game picks it up at its next start
 and the launcher can switch all mods off again. This part is for modders first (what goes into a mod),
-then for us (how the game applies it).
+then for us (how the game applies it). A friendlier first walk-through, for players who want to try:
+[MODDING.md](../MODDING.md).
 
 **What a mod may carry.** Only its author's own work: tables of values, the author's own pictures and
 sounds, texts. Never a file of the game - not a copied `.vid`, `.wav` or `objects.res`, not a changed
 copy of one. A mod that needs one of the game's pictures names it (`vid\258.vid`); the player has the
 file already. The same rule as for OpenLocoland itself ("Distribution" in [release.md](release.md)).
+
+**What a mod cannot do yet.** A mod is data: the types' values, pictures, sounds, icons and names. It
+cannot bring new behaviour - no scripts of its own (what a type does comes from its class and the engine's
+code, and the missions' scripts know the game's types by number); a new building is a copy of an existing
+class (a gun, a decoration, a tower ...) and keeps that class's work, but a second factory or repair point of
+a mod's own is not one to the scripts, which look for VIDs 102 and 104 (not tried). Not in a mod either: maps
+and campaigns (a map is shared as a map, the editor's export; its folder can hold the map's own textures),
+music, the interface's pictures and the menus, new languages (those are `lang\` packs: TRANSLATING.md).
 
 **A mod's folder** (`<game>\mods\<name>\`; the name is the mod's id: letters a-z, digits, `-` and `_`):
 
@@ -132,7 +141,13 @@ own or its gun's) and is not itself the gun of another of its types:
 The icons are made once, when the game opens `objects.res` (after the launcher), at the three sizes, and
 added to the atlases as their next frames (one small texture each, at 16 bits as the atlas's): the merged
 `objects.res` names the atlases `mods\.merged\455icon.vid`, `455iconx2.vid`, `455iconx3.vid`, written only
-when their bytes change; the game's own files stay as they are. The type's weapon gets that frame as its
+when their bytes change; the game's own files stay as they are. The editor shows the game's icons from its
+own palette atlas (VID 944, `vid\944pal.vid`, and its copies 1126 and 1176 for the bigger interface:
+`patch_data.py make_editor_palette` copies the units' cells of 455 into it), which it draws as they are, while
+455 drawn in the editor comes out tinted green. So the same icons are added to 944 and its copies too
+(`mods\.merged\944pal.vid`, `944palx2.vid`, `944palx3.vid`), and the editor's palette, factory panel, Train
+arrivals and mission panel draw a mod's icon from there, as they draw the game's (`mods_palette_frame`); only
+when that atlas cannot be read does the editor fall back to 455. The type's weapon gets that frame as its
 `iconFrame` - a copy of the weapon, added after the others, when it is one of the game's or another type's
 (a car whose gun is the game's own keeps that gun's icon: give it a gun of its own). The mouse tip over such an
 icon (`[MouseTips] MenuVid455Dir<frame>`) is the type's name. `logs\mods.txt` says which frame each type got
@@ -162,7 +177,10 @@ Cyrillic in Russian). The script (`game/maps/script/dokeys.lgc.patch`) asks Loco
 numbers differ between computers - `ModVehicle(n)` (220) the n-th, `ModVehicles()` (221) how many - and for the
 pointer on the screen, `MouseScreenX()` and `MouseScreenY()` (222, 223: the engine's `Mouse` + 0x10 and + 0x14,
 floats, in the pixels of the scripts' texts), and finds the line under it: the box's top is the game list's, its
-lines 12 px (font 12), the vehicles from its fourth line.
+lines 12 px (font 12), the vehicles from its fourth line. The box is as wide as its longest line needs - of all its
+pages, so it keeps one width while they turn - but at least 27 letters (the game's list) and at most 48 (288 px,
+which still fit right of the middle on an 800 pixels wide screen); a longer name loses its end. The script asks
+its width in pixels, `ModBoxWidth()` (227), for the clicks.
 
 **Several mods together.** The mods are applied in the order of their folders' names, each after the mods
 its `requires=` names. New objects, weapons and sounds never collide. Changes can: when a mod sets a value
@@ -203,11 +221,19 @@ use gets -1, which the game's loader skips ("this vid not exist") instead of mak
 `LocoFix.log` and `logs\mods.txt` name the mod and its objects. Not put right: numbers a map's script holds
 (the editor's orders, arrivals, unlocks and limits write VIDs into its blocks), a region's VID and the
 commands' arguments - on the computer that saved the map they stay right, since a name keeps its number.
+When the map opens renumbered and its script's editor blocks name one of the old numbers, `logs\mods.txt` says
+so with the numbers ("its script names the old numbers ... - they are not renumbered"): the map's author opens it
+in the editor and sets those trains, orders or unlocks again. A map made with mods' objects for other players is
+safest with only mods' objects that are placed (they are renumbered), not with mods' trains in its arrivals.
 
 **Switching mods off.** The launcher's row under Cheat keys and All missions: the box **Mods** (ticked by
 default) and beside it the names of the mods in use. Unticked, the game starts as if there were no mods -
 the game's own objects.res, the names and the palette as they were, and a map's mods' objects left out as
-above. Deleting a mod's folder does the same for that one mod.
+above. Deleting a mod's folder does the same for that one mod. The main menu's MODS page (the cog in
+OpenLocoland's column) lists the mods found, each in use, off or not loaded, through LocoFix's script
+functions `ModCount()`, `ModName(n)` and `ModState(n)` (externs 224-226, `mods.cpp`; formats.md "The
+OPENLOCOLAND page"); it only shows them. A mod switched off by `enabled=0` in its own mod.ini is listed as not
+loaded (`logs\mods.txt`: "off (enabled=0 in its mod.ini)").
 
 **Checking a mod without the game.** `res_tool.py mods` applies a mods folder exactly as the game does and
 prints the same report with the numbers (the merged file is for a look with `unpack`; the game makes its
@@ -255,6 +281,21 @@ The mod has three object types and two weapons:
 - `car_gun`: the gun, turning toward its target as the game's car guns do (VID 26's data: 32 directions),
   throwing Charybdis's shell, with a weapon of its own (`car_gun`: VID 26's weapon 5 - 20 shells, refilled
   by the ammo car - seen at 700 px, fired at 600, every 6 s) and a picture of its own: `vid\mortar_gun.vid`.
+  It fires with Charybdis's mortar's shot, as the standing mortar does (the maintainer's choice): sound 52,
+  `wav\big_mortar.wav`, the game's own, named by its number in the gun's `FIGHT` row instead of the game's
+  mortar car's shot (9, `shot2.wav`). The shell is Charybdis's (342), so its flight and its burst (342's
+  `DEATH`: sound 11) are Charybdis's too.
+
+**A mod's own sound** is a WAV in the mod's `wav\` folder (22050 Hz, 16 bit, mono, as the game's), a row of
+`sounds.tsv` with a name (`gun_shot	50	wav\my_shot.wav`; the second column is the game's unidentified byte, 50 as
+its gun shots), and that name in an animation's `sfx` cell. The game opens it from the mod's folder when it
+starts - with the file taken away, `logs\error.log` says `Couldn't open 'wav\my_shot.wav'` (tried in the rig with
+a test shot of the mod's own, 2026-12-02).
+
+**Which sound an object plays**, for a test: with the environment variable `LOCOFIX_SOUND_LOG=1`, LocoFix
+hooks `Object_PlaySfx` (0x44a7e0: an animation's sound, a shot, a burst, and the engine's own) and logs each
+one - `sound: VID 1302 plays 52 wav\big_mortar.wav` - once a second at most for the same type and sound. Off,
+nothing is hooked.
 
 Charybdis's mortar cannot be that gun's picture: it has one direction. The gun's picture was made in Blender
 for the mod, a mix of the two the maintainer chose: the game's car mortar's riveted olive armour - a tall drum,
@@ -315,7 +356,14 @@ that train left its range; the enemy's two game mortar cars took 90 from ours in
 point Shift+B was pressed at, at 1024 x 768 and at 1920 x 1080 with the interface twice its size (the boxes at the
 normal size, as the game's list); with 27 copies of the mod (28 cars) two pages, Page Down and a click on the pages'
 line's halves turned them, the digit 1 on page 2 made its first car at the pointer. The example mod's own
-`icons\car.png` was used for the car and the mortar's icon made, as `mods.txt` says.
+`icons\car.png` was used for the car and the mortar's icon made, as `mods.txt` says. Later the same day: the box
+widened to the Polish name (37 letters) and stopped at 48 for a longer one, its line clicked at the far right made
+the car; in the game's factory panel the example's own `icons\car.png`, its tip in Polish, German, Hungarian and
+Russian, and the Russian box in Cyrillic; ordered there, the car was charged (40) and built - the queue went down
+and a car of its type was made (its "unit created" sound) - but it was not seen leaving onto the track. The sound
+log: the standing mortar (the enemy's, by our car) and the car's gun both played 52 (`big_mortar.wav`) at their
+shots, their shells' bursts 11; a mod's own test sound was opened from its folder (with the file taken away,
+`error.log` named it).
 
 **How the game applies mods** (`src/LocoFix/mods.cpp`, `mods_merge.h`). As LocoFix starts it reads the
 game folder's `objects.res` - the file Setup built, which stays as it is - and applies the mods in use

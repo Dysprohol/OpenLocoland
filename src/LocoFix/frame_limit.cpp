@@ -48,6 +48,7 @@ void factions_level_loading(const char* map);  // factions.cpp
 void red_lights_level_loading(const char* map);  // red_lights.cpp
 const char* custom_maps_level_guard(const char* map);   // custom_maps.cpp: a map that is not there - the menu
 void zoom_after_frame();   // zoom.cpp: the wheel's zoom changes the screen between two frames
+void layer_lists_frame_end();   // layer_lists.cpp: the world's layer lists compacted while the clock stands still
 void sound_volumes_level_loading(const char* map);   // sound_volumes.cpp
 bool editor_level_running();   // editor.cpp: the editor's Run the level (Ctrl+R) is on
 
@@ -197,6 +198,7 @@ void __fastcall EndScene_limited(uint8_t* g, void* edx, int present) {
     count_frame();
     prof::frame_end();
     zoom_after_frame();
+    layer_lists_frame_end();   // layer_lists.cpp: the lists compacted when the clock stood still (fix 103)
 }
 
 // ---- settings ----

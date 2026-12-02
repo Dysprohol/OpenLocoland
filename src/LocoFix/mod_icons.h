@@ -440,6 +440,10 @@ inline std::string atlas_with(const std::string& data, const std::vector<Picture
 constexpr int ICON_DIRECTION = 160;
 constexpr int ICON_GUN_DIRECTION = 160;
 const int ICON_ATLASES[] = {455, 1102, 1152};   // the atlas and its copies at two and three times (patch_data.py)
+// The editor's palette atlas (VID 944, vid\944pal.vid, patch_data.py make_editor_palette) and its copies: the editor draws
+// the game's objects from it - a car's cell there is its state bar cell, copied - so a mod's type gets the same icon there
+// too, drawn as the game's (from VID 455 the editor drew it in other colours). Its frames are drawn by number (nDir 1).
+const int PALETTE_ATLASES[] = {944, 1126, 1176};
 // The state bar turns an icon's frame into a direction of the atlas's type (frame * 256 / nDir) and back (with the
 // rounding 128 / nDir), so the types' nDir grows with the frames: up to 128 that comes back as the same frame, above
 // it not - 128 frames at most, 74 for the mods after the game's 54.

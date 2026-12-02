@@ -15,8 +15,9 @@ captured (the Czech edition), against that capture's fonts with only their empty
 For every pack this checks what we ship in lang/<code>/ (game/strings.override.ini, the texts of
 game/briefings, game/menus and game/editor)
 and, for English, the root texts every pack falls back to (game/maps/*.txt, the texts of
-game/maps.new/<map>/): that each text is valid in the code page and that each character has
-a picture in the fonts that draw such texts -
+game/maps.new/<map>/), and the thanks pages build.py writes from lang/thanks.txt (tools/thanks.py):
+that each text is valid in the code page and that each character has a picture in the fonts that
+draw such texts -
 
     strings.override.ini   font8x13 (VID 2), font8x13light (7), font-Mousetips (6); the
                            headers also font-MainMenuTitles (3): the menu's and the
@@ -25,6 +26,9 @@ a picture in the fonts that draw such texts -
                            editor's panels' (the titles, the palette's Group*)
     maps\*.txt             font8x13 (2) and font8x13light (7), objectives.txt font8x13
                            and the messages' font-Objectives (14)
+
+- and that our own menu pages (the thanks pages, the campaigns page) fit the menu's page: at
+most 14 lines of at most 44 characters (thanks.LINES, thanks.WIDTH).
 
 A pack without a capture (captured/<code>/ or the installer's, see languages.CAPTURED) is checked against its code
 page only, and the command to download its Steam depot is printed; `--fonts <code>` checks
@@ -41,6 +45,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, "tools"))
 import font_cells  # noqa: E402
 import languages  # noqa: E402
+import thanks  # noqa: E402
 from safe_path import safe_relpath  # noqa: E402
 
 FONT_FILES = {2: "font8x13.bmp", 3: "font-MainMenuTitles.bmp", 6: "font-Mousetips.bmp",
@@ -123,18 +128,51 @@ def map_texts(path, data=None, label=None):
     label = label or safe_relpath(path, REPO)
     used = OBJECTIVES_FONTS if os.path.basename(path).lower() == "objectives.txt" else MAP_TEXT_FONTS
     for n, line in enumerate(data.split(b"\n"), 1):
-        line = line.rstrip(b"\r")
-        # ESC + a font number switches the font of a help page
-        clean = bytearray()
-        i = 0
-        while i < len(line):
-            if line[i] == ESC:
-                i += 2
-                continue
-            clean.append(line[i])
-            i += 1
-        out.append((f"{label}:{n}", bytes(clean), used))
+        out.append((f"{label}:{n}", visible(line.rstrip(b"\r")), used))
     return out
+
+
+def visible(line):
+    """A text line's bytes without its font switches (ESC + a font number, as on a help page)."""
+    clean = bytearray()
+    i = 0
+    while i < len(line):
+        if line[i] == ESC:
+            i += 2
+            continue
+        clean.append(line[i])
+        i += 1
+    return bytes(clean)
+
+
+def menu_pages(code):
+    """(where, bytes) of the menu pages of our own the pack shows: the thanks pages build.py writes
+    from lang/thanks.txt and the campaigns page (game/maps/campaign*.txt, English and every pack's
+    fallback; lang/<code>/game/menus/campaign*.txt)."""
+    out = []
+    for rel, data in thanks.pages_files([code]).items():
+        if rel.endswith(".txt") and (rel.startswith("lang") or code == "en"):
+            out.append((f"lang/thanks.txt ({code}: {os.path.basename(rel)})", data))
+    folder = os.path.join(REPO, "game", "maps") if code == "en" else os.path.join(REPO, "lang", code, "game", "menus")
+    for path in sorted(glob.glob(os.path.join(folder, "campaign*.txt"))):
+        out.append((safe_relpath(path, REPO), open(path, "rb").read()))
+    return out
+
+
+def page_problems(code):
+    """What of menu_pages(code) does not fit the menu's page: more than thanks.LINES lines (the
+    page's button bar is under them) or a line of more than thanks.WIDTH characters (past the
+    page's field), font switches not counted."""
+    problems = []
+    for where, data in menu_pages(code):
+        lines = data.rstrip(b"\r\n").split(b"\n") if data.strip() else []
+        if len(lines) > thanks.LINES:
+            problems.append(f"{where}: {len(lines)} lines, a menu page holds {thanks.LINES}")
+        for n, line in enumerate(lines, 1):
+            width = len(visible(line.rstrip(b"\r")))
+            if width > thanks.WIDTH:
+                problems.append(f"{where}:{n}: {width} characters, a menu page's line holds {thanks.WIDTH}")
+    return problems
 
 
 def texts(code):
@@ -154,6 +192,10 @@ def texts(code):
         files += glob.glob(os.path.join(REPO, "game", "maps.new", "*", "*.txt"))
     for path in files:
         out += map_texts(path)
+    # the thanks pages build.py writes from lang/thanks.txt (tools/thanks.py): the pack's own, the root's English
+    for rel, data in thanks.pages_files([code]).items():
+        if rel.endswith(".txt") and (rel.startswith("lang") or code == "en"):
+            out += map_texts(rel, data, f"lang/thanks.txt ({code}: {os.path.basename(rel)})")
     return out
 
 
@@ -291,6 +333,7 @@ def check_fonts(code, captured, font_code=None, depot_note=True):
     for (vid, byte, char, what), places in sorted(missing.items()):
         problems.append(f"{char!r} (0x{byte:02X}) {what} in {FONT_FILES[vid]} (VID {vid}): "
                         f"{len(places)} line(s), e.g. {places[0]}")
+    problems += page_problems(code)
     if len(fonts) != len(FONT_FILES):
         status = "code page only - not captured"
     else:

@@ -5,23 +5,41 @@
 +#include "maps\script\unlock.lgc"   // option_unlock_all: the launcher's All missions option (LocoFix)
 +#include "maps\script\optfields.lgc"   // LocoFix's own fields on the settings page (the minimap's size)
  #define R_GAMMA 0
-@@ -50,2 +52,24 @@
+@@ -50,2 +52,59 @@
  #define MENU_EXIT     6
-+#define MENU_CUSTOM   7     // custom maps: the second page of the strategic map
++#define MENU_CUSTOM   7     // custom maps: from the OPENLOCOLAND page (or the strategic map's second page)
++#define MENU_MODULE   8     // the OPENLOCOLAND page: the side column's first button
++#define MENU_CAMPAIGNS 9    // campaigns: a text page of the OPENLOCOLAND page
++#define MENU_MODS     10    // the mods: the side column's last button
 +
-+// The custom maps page: the map editor on its first row and under it the maps of CUSTOM_LIST,
-+// two lines per map: its folder in maps\ (the map is maps\<folder>\<folder>.map, its briefing
-+// pages maps\<folder>\brief.lst) and the title shown in the list and over the briefing. LocoFix
-+// writes the list from the folders of maps\ each time the page is made (ListCustomMaps) and
-+// tells when maps\ changed while it is open (CustomMapsChanged): the page is made again. The
-+// list has any length: CUSTOM_ROWS of it are shown and it scrolls - the arrows beside it, the
-+// mouse wheel, the up and down keys and Page Up / Page Down.
++// OpenLocoland's buttons: a short second column of the menu's machine, left of the game's own and
++// level with its top (the picture's column: tools/patch_data.py make_menu_background), with four
++// buttons of the game's look (VID 949, tools/patch_data.py make_menu_buttons): the OPENLOCOLAND
++// page (custom maps, campaigns), the map editor, multiplayer - work in progress: drawn off in
++// every look, its mouse tip shown, a click doing nothing - and the MODS page. Without VID 949 (a game whose button pictures tools/build.py did not
++// know) there are none and the menu is as before: the custom maps page is the strategic map's
++// second page, with the map editor on its first row.
++#define OL_BUTTONS    949
++#define OL_BUTTONS_N  4
++#define OL_BTN_X      208   // BTN_X less the side column's shift (MENU_SIDE_SHIFT of patch_data.py)
++#define OL_MODULE     0     // the buttons' directions, top to bottom
++#define OL_EDITOR     1
++#define OL_MULTI      2
++#define OL_MODS       3
++
++// The custom maps page: the maps of CUSTOM_LIST, two lines per map: its folder in maps\ (the map
++// is maps\<folder>\<folder>.map, its briefing pages maps\<folder>\brief.lst) and the title shown
++// in the list and over the briefing (without the side column the map editor is on the page's
++// first row, above them). LocoFix writes the list from the folders of maps\ each time the page
++// is made (ListCustomMaps) and tells when maps\ changed while it is open (CustomMapsChanged): the
++// page is made again. The list has any length: custom_rows_max of it are shown and it scrolls -
++// the arrows beside it, the mouse wheel, the up and down keys and Page Up / Page Down.
 +#define CUSTOM_LIST   "maps\\custom.lst"
-+#define CUSTOM_ROWS   6     // map rows shown
-+#define CUSTOM_EDITOR 6     // the entry number of the editor (= CUSTOM_ROWS)
++#define CUSTOM_ROWS   7     // map rows shown at most (one less under the editor's row)
++#define CUSTOM_EDITOR 7     // the entry number of the editor's row (= CUSTOM_ROWS)
 +#define CUSTOM_X     -160   // the lamp of a row, from the centre of the picture
-+#define CUSTOM_EDIT_Y -60   // the editor's row
-+#define CUSTOM_Y     -28    // the first map row
++#define CUSTOM_EDIT_Y -60   // the editor's row, or the first map row without it
++#define CUSTOM_Y     -28    // the first map row under the editor's
 +#define CUSTOM_DY     24    // between the map rows
 +#define CUSTOM_ARROW_X 165  // the scroll arrows, beside the first and the last map row
 +#define CUSTOM_UP     940   // the difficulty arrows of the player list (VID 447/448) as types of
@@ -29,36 +47,119 @@
 +#define CUSTOM_EDIT   945   // the "edit the map" icon right of a map's title (game/objects.override)
 +#define CUSTOM_EDIT_X 140   // its place, from the centre of the picture
 +#define CUSTOM_MSG_Y  106   // the line under the list: why a map could not be opened
++
++// The OPENLOCOLAND page: rows of lamps as the custom maps page's - CUSTOM MAPS and CAMPAIGNS (the
++// players' own campaigns, when there are any). A click, or up / down / the wheel and Enter, opens a
++// row. The thanks are in Credits alone: its pages after the game's own (THANKS_LIST, written by
++// tools/thanks.py from the one list of lang/thanks.txt).
++#define HUB_ROWS      2
++#define HUB_CUSTOM    0
++#define HUB_CAMPAIGNS 1
++// The MODS page: the folders of mods\ with a mod.ini, as LocoFix found them when the game started
++// (ModCount, ModName, ModState: src/LocoFix/mods.cpp, externs 224-226) - a lit lamp for a mod in
++// use, its name and its state; MODS_ROWS at a time, scrolled as the custom maps page's list.
++#define MODS_ROWS     7
++#define MODS_STATE_X  70    // the state's column, from the centre of the picture
++#define HUB_Y        -60    // the first row
++#define CREDITS_LIST  "maps\\menu5.lst"
++#define THANKS_LIST   "maps\\thanks.lst"
++#define CAMPAIGN_LIST "maps\\campaign.lst"   // the CAMPAIGNS page: none yet, it says so
  
-@@ -88,2 +112,12 @@
+@@ -88,2 +147,21 @@
  string load_list;
 +int custommenu_created=0,custom_count=0,custom_top=0,custom_shown=0;
-+string custom_folder[6];   // the maps shown: custom_top ... custom_top+custom_shown-1 of the list
-+string custom_title[6];
++string custom_folder[7];   // the maps shown: custom_top ... custom_top+custom_shown-1 of the list
++string custom_title[7];
 +string custom_selected;    // the folder of the map whose briefing is shown
 +string custom_msg;         // why the map last picked could not be opened, on the page's last line
 +int custom_msg_text=0;
 +int custom_msg_long=0;     // custom_msg is a map's script error: three lines, the list one row shorter
-+int custom_rows=6;         // the map rows shown now: CUSTOM_ROWS, or one less under a script error
-+int custom_text[]={0,0,0,0,0,0,0};   // their texts and the editor's
++int custom_rows=7;         // the map rows shown now: custom_rows_max, or one less under a script error
++int custom_rows_max=7;     // CUSTOM_ROWS, one less with the editor's row (no side column)
++int custom_y=-60;          // the first map row: CUSTOM_EDIT_Y, CUSTOM_Y under the editor's row
++int custom_text[]={0,0,0,0,0,0,0,0};   // their texts and the editor's
++int ol_buttons=0;          // the side column's buttons are there (VID 949)
++int hubmenu_created=0,hub_row=-1;   // the OPENLOCOLAND page; hub_row: the row the keys chose
++int hub_text[]={0,0};
++int modsmenu_created=0,mods_count=0,mods_top=0,mods_msg_text=0;   // the MODS page
++int mods_text[]={0,0,0,0,0,0,0};
++int mods_state_text[]={0,0,0,0,0,0,0};
++int wheel=0,page_step=0;   // the mouse wheel in this frame; a text page turned by Page Up / Down or the wheel
 +string brief_list,brief_title;   // the briefing SetMenuBriefState shows
  #include "maps\script\maps_create.lgc"
-@@ -154,2 +188,6 @@
+@@ -129,2 +207,33 @@
+ }
++// The pages of THANKS_LIST, 0 without it.
++ThanksCount()
++{
++   int f;
++   f=FOpen(THANKS_LIST);
++   if(!f) return 0;
++   FClose(f);
++   return GetCountFromList(THANKS_LIST);
++}
++// The pages of text page num: Credits goes on with the thanks pages.
++MenuPageCount(int num)
++{
++   int n;
++   if(num==MENU_CAMPAIGNS) return GetCountFromList(CAMPAIGN_LIST);
++   n=GetCountFromList("maps\\menu"+itoa(num)+".lst");
++   if(num==MENU_CREDITS) n=n+ThanksCount();
++   return n;
++}
++// Credits' page curr_page: the game's own, then the thanks pages.
++CreditsPage()
++{
++   int n,p;
++   string s;
++   n=GetCountFromList(CREDITS_LIST);
++   if(curr_page<n) return GetFileFromList(CREDITS_LIST);
++   p=curr_page;
++   curr_page=curr_page-n;
++   s=GetFileFromList(THANKS_LIST);
++   curr_page=p;
++   return s;
++}
+ SetMenuState(int num){
+@@ -147,12 +256,22 @@
      }
-+    if(num==MENU_LEVELS)
+-    if(num==MENU_HELP || num==MENU_CREDITS) //|| num==MENU_HISCORES)
++    if(num==MENU_HELP || num==MENU_CREDITS || num==MENU_CAMPAIGNS) //|| num==MENU_HISCORES)
+     {
+-      if(curr_page>0) 
++      if(curr_page>0 || num==MENU_CAMPAIGNS)   // the campaigns' first page goes back to the OPENLOCOLAND page
+         menu_prev=MenuCreate(475,0,X-151,Y+131,30);
+-      if(GetCountFromList("maps\\menu"+itoa(num)+".lst")-1>curr_page)
++      if(MenuPageCount(num)-1>curr_page)
+         menu_next=MenuCreate(476,0,X+152,Y+131,30);
+     }
++    if(num==MENU_LEVELS && !ol_buttons)   // without the side column the custom maps page is its second
 +      menu_next=MenuCreate(476,0,X+152,Y+131,30);
 +    if(num==MENU_CUSTOM)
 +      menu_prev=MenuCreate(475,0,X-151,Y+131,30);
      if(num==MENU_USER ) menu_brief_text=PrintFile(X-175,Y-70+100,100,GetFileFromList("maps\\menu"+itoa(num)+".lst"),2);
-@@ -191,4 +229,14 @@
+     else 
+-    if(num==MENU_HELP || num==MENU_CREDITS || num==MENU_EXIT)
++    if(num==MENU_CREDITS)
++       menu_brief_text=PrintFile(X-175,Y-70+100,100,CreditsPage(),2);
++    else 
++    if(num==MENU_CAMPAIGNS)
++       menu_brief_text=PrintFile(X-175,Y-70+100,100,GetFileFromList(CAMPAIGN_LIST),2);
++    else 
++    if(num==MENU_HELP || num==MENU_EXIT)
+        menu_brief_text=PrintFile(X-175,Y-70+100,100,GetFileFromList("maps\\menu"+itoa(num)+".lst"),2);
+@@ -191,4 +310,17 @@
      }
 -    menu_pict=MenuCreate(482+num,0,X,Y,10);
 -    menu_brief_head=PrintText(X+BREIF_HEAD_X,Y+BREIF_HEAD_Y,BREIF_HEAD_Z,GetString("strings","MenuHeader"+itoa(num)),3);
-+    if(num==MENU_CUSTOM)
++    if(num==MENU_CUSTOM || num==MENU_MODULE || num==MENU_CAMPAIGNS || num==MENU_MODS)
 +    {
 +      menu_pict=MenuCreate(484,0,X,Y,10);   // an empty picture with the button bar
 +      s=GetString("strings","MenuHeader"+itoa(num));
-+      if(s=="") s="CUSTOM MAPS";
++      if(s=="" && num==MENU_CUSTOM) s="CUSTOM MAPS";
++      if(s=="" && num==MENU_MODULE) s="OPENLOCOLAND";
++      if(s=="" && num==MENU_CAMPAIGNS) s="CUSTOM CAMPAIGNS";
++      if(s=="" && num==MENU_MODS) s="MODS";
 +    }
 +    else
 +    {
@@ -67,14 +168,14 @@
 +    }
 +    menu_brief_head=PrintText(X+BREIF_HEAD_X,Y+BREIF_HEAD_Y,BREIF_HEAD_Z,s,3);
    }
-@@ -198,2 +246,6 @@
+@@ -198,2 +330,6 @@
  SetMenuBriefState(int num){
 +  if(num>0){
 +    brief_list="maps\\l"+sprintf("%02i",num)+"\\brief.lst";
 +    brief_title=GetString("strings","MapHeader"+itoa(num));
 +  }
    if (menu_pict!=-1) Destroy(menu_pict);
-@@ -208,5 +260,5 @@
+@@ -208,5 +344,5 @@
    menu_start_text=PrintTextAtCenter(X,Y+131+100,100,GetString("strings","MenuBriefGo"),2);
 -  if(curr_page>0) 
 +  if(curr_page>0 || num<0)   // a custom map goes back to the list from its first page
@@ -82,19 +183,52 @@
 -  if(GetCountFromList("maps\\l"+sprintf("%02i",num)+"\\brief.lst")-1>curr_page)
 +  if(GetCountFromList(brief_list)-1>curr_page)
      menu_next=MenuCreate(476,0,X+152,Y+131,30);
-@@ -214,4 +266,4 @@
+@@ -214,4 +350,4 @@
      menu_pict=MenuCreate(501,0,X,Y,10);
 -    menu_brief_text=PrintFile(X-175,Y-70+100,100,GetFileFromList("maps\\l"+sprintf("%02i",num)+"\\brief.lst"),2);
 -    menu_brief_head=PrintText(X+BREIF_HEAD_X,Y+BREIF_HEAD_Y,BREIF_HEAD_Z,GetString("strings","MapHeader"+itoa(num)),3);
 +    menu_brief_text=PrintFile(X-175,Y-70+100,100,GetFileFromList(brief_list),2);
 +    menu_brief_head=PrintText(X+BREIF_HEAD_X,Y+BREIF_HEAD_Y,BREIF_HEAD_Z,brief_title,3);
    }
-@@ -277,3 +329,3 @@
+@@ -228,2 +364,3 @@
+ DisableButtons(){
++  int j;
+   MenuAction(467,0,act_menudisable);
+@@ -235,10 +372,25 @@
+   MenuAction(467,6,act_menustanddown);
++  for (j=0;j<OL_BUTTONS_N;j++)
++    MenuAction(OL_BUTTONS,j,act_menudisable);
+ }
++// The button of page i lit, the others not: the game's for its pages, the side column's OL for
++// the OPENLOCOLAND page and its custom maps and campaigns (custom maps: the strategic map's
++// without the side column), its last for the MODS page; multiplayer always off.
+ EnableButtons(int i){
+-  int j;
++  int j,k;
++  k=i;
++  if(i==MENU_CUSTOM && !ol_buttons) k=MENU_LEVELS;
+   for (j=0;j<7;j++)
+-    if (j==i) 
+-      MenuAction(467,i,act_menustandup);
++    if (j==k)
++      MenuAction(467,j,act_menustandup);
+     else 
+       MenuAction(467,j,act_menustanddown);
++  k=-1;
++  if(i==MENU_CUSTOM || i==MENU_MODULE || i==MENU_CAMPAIGNS) k=OL_MODULE;
++  if(i==MENU_MODS) k=OL_MODS;
++  for (j=0;j<OL_BUTTONS_N;j++)
++    if (j==k && j!=OL_MULTI)
++      MenuAction(OL_BUTTONS,j,act_menustandup);
++    else 
++      MenuAction(OL_BUTTONS,j,act_menustanddown);
+ //w  MenuAction(467,MENU_OPTIONS,act_menudisable);
+@@ -277,3 +429,3 @@
      {
 -      if (k<j) Action(MenuCreate(468,j,X+xmaps[j],Y+ymaps[j],20),act_menudisable,0,0);
 +      if (k<j && !option_unlock_all) Action(MenuCreate(468,j,X+xmaps[j],Y+ymaps[j],20),act_menudisable,0,0);
        else 
-@@ -285,2 +337,199 @@
+@@ -285,2 +437,373 @@
    levelmenu_created=1;
 +}
 +KillCustomMenu()
@@ -105,7 +239,7 @@
 +    Genocide(CUSTOM_UP);
 +    Genocide(CUSTOM_DOWN);
 +    Genocide(CUSTOM_EDIT);
-+    for(j=0;j<=CUSTOM_ROWS;j++)
++    for(j=0;j<=CUSTOM_EDITOR;j++)
 +    {
 +      if(custom_text[j]) Destroy(custom_text[j]);
 +      custom_text[j]=0;
@@ -119,7 +253,7 @@
 +CustomMenuRowY(int j)
 +{
 +  if(j==CUSTOM_EDITOR) return CUSTOM_EDIT_Y;
-+  return CUSTOM_Y+j*CUSTOM_DY;
++  return custom_y+j*CUSTOM_DY;
 +}
 +// LocoFix's custom maps (src/LocoFix/custom_maps.cpp, extern numbers 204-206, free in export.lgc):
 +// ListCustomMaps() writes CUSTOM_LIST from the folders of maps\ that hold <folder>.map,
@@ -137,7 +271,7 @@
 +// the map, so the author sees the briefing before the play; CustomMapTitle(folder) (211) its title on this page.
 +extern EditorBriefing() 210;
 +extern CustomMapTitle(string folder) 211;
-+// Reads the list: counts its maps (custom_count) and keeps the CUSTOM_ROWS of them from
++// Reads the list: counts its maps (custom_count) and keeps the custom_rows of them from
 +// custom_top on (custom_shown), keeping custom_top within the list.
 +ReadCustomList()
 +{
@@ -182,13 +316,16 @@
 +  int j;
 +  string s;
 +  if(custommenu_created) KillCustomMenu();
-+  custom_rows=CUSTOM_ROWS;
-+  if(custom_msg_long && custom_msg!="") custom_rows=CUSTOM_ROWS-1;
++  custom_rows=custom_rows_max;
++  if(custom_msg_long && custom_msg!="") custom_rows=custom_rows_max-1;
 +  ReadCustomList();
 +  GetRCX(MAIN_X);GetRCY(MAIN_Y);
-+  s=GetString("strings","MenuCustomEditor");
-+  if(s=="") s="MAP EDITOR";
-+  CustomMenuRowCreate(CUSTOM_EDITOR,s);
++  if(!ol_buttons)   // the side column's first button is the editor
++  {
++    s=GetString("strings","MenuCustomEditor");
++    if(s=="") s="MAP EDITOR";
++    CustomMenuRowCreate(CUSTOM_EDITOR,s);
++  }
 +  for(j=0;j<custom_shown;j++)
 +  {
 +    CustomMenuRowCreate(j,custom_title[j]);
@@ -199,7 +336,7 @@
 +  if(custom_top+custom_shown<custom_count)
 +    MenuCreate(CUSTOM_DOWN,0,X+CUSTOM_ARROW_X,Y+CustomMenuRowY(custom_rows-1),20);
 +  if(custom_msg!="")
-+    custom_msg_text=PrintText(X+CUSTOM_X-12,Y+CUSTOM_MSG_Y-(CUSTOM_ROWS-custom_rows)*CUSTOM_DY+100,100,custom_msg,2);
++    custom_msg_text=PrintText(X+CUSTOM_X-12,Y+CUSTOM_MSG_Y-(custom_rows_max-custom_rows)*CUSTOM_DY+100,100,custom_msg,2);
 +  custommenu_created=1;
 +}
 +// Moves the list by n maps (up when negative) and shows it again.
@@ -224,7 +361,7 @@
 +  GetRCX(MAIN_X);GetRCY(MAIN_Y);
 +  if(x<X+CUSTOM_X-12 || x>X+CUSTOM_EDIT_X-12) return -1;
 +  for(j=0;j<=CUSTOM_EDITOR;j++)
-+    if(j<custom_shown || j==CUSTOM_EDITOR)
++    if(j<custom_shown || (j==CUSTOM_EDITOR && !ol_buttons))
 +    {
 +      row_y=Y+CustomMenuRowY(j);
 +      if(y>=row_y-CUSTOM_DY/2 && y<row_y+CUSTOM_DY/2) return j;
@@ -293,25 +430,209 @@
 +  KillCustomMenu();
 +  SetMenuBriefState(-1);
 +  return 0;
++}
++// The OPENLOCOLAND page (MENU_MODULE).
++KillHubMenu()
++{
++  int j;
++  if(hubmenu_created){
++    Genocide(472);
++    for(j=0;j<HUB_ROWS;j++)
++    {
++      if(hub_text[j]) Destroy(hub_text[j]);
++      hub_text[j]=0;
++    }
++  }
++  hubmenu_created=0;
++}
++HubRowName(int j)
++{
++  string s;
++  s=GetString("strings","MenuModuleRow"+itoa(j));
++  if(s!="") return s;
++  if(j==HUB_CUSTOM) return "CUSTOM MAPS";
++  return "CUSTOM CAMPAIGNS";
++}
++// Its rows: the lit lamps of the custom maps page; the row the keys chose white.
++CreateHubMenu()
++{
++  int j,f;
++  if(hubmenu_created) KillHubMenu();
++  GetRCX(MAIN_X);GetRCY(MAIN_Y);
++  for(j=0;j<HUB_ROWS;j++)
++  {
++    Action(MenuCreate(472,0,X+CUSTOM_X,Y+HUB_Y+j*CUSTOM_DY,20),act_menustandup,0,0);
++    f=2;
++    if(j==hub_row) f=7;
++    hub_text[j]=PrintText(X+CUSTOM_X+16,Y+HUB_Y+j*CUSTOM_DY-6+100,100,HubRowName(j),f);
++  }
++  hubmenu_created=1;
++}
++// The row under the point (x, y) of the screen, or -1.
++HubRowAt(int x,int y)
++{
++  int j,row_y;
++  GetRCX(MAIN_X);GetRCY(MAIN_Y);
++  if(x<X+CUSTOM_X-12 || x>X+CUSTOM_EDIT_X) return -1;
++  for(j=0;j<HUB_ROWS;j++)
++  {
++    row_y=Y+HUB_Y+j*CUSTOM_DY;
++    if(y>=row_y-CUSTOM_DY/2 && y<row_y+CUSTOM_DY/2) return j;
++  }
++  return -1;
++}
++// The OPENLOCOLAND page, from its button or back from one of its pages.
++OpenHubMenu()
++{
++  curr_page=0;
++  brief_exists=0;
++  SetMenuState(MENU_MODULE);
++  CreateHubMenu();
++  EnableButtons(MENU_MODULE);
++}
++// The custom maps page, from the OPENLOCOLAND page.
++OpenCustomMenu()
++{
++  custom_msg="";
++  custom_msg_long=0;
++  curr_page=0;
++  brief_exists=0;
++  SetMenuState(MENU_CUSTOM);
++  CreateCustomMenu();
++  EnableButtons(MENU_CUSTOM);
++}
++// Row j of the OPENLOCOLAND page.
++HubSelect(int j)
++{
++  PlaySFX(24);
++  KillHubMenu();
++  if(j==HUB_CUSTOM) OpenCustomMenu();
++  else
++  {
++    curr_page=0;
++    SetMenuState(MENU_CAMPAIGNS);
++    EnableButtons(MENU_CAMPAIGNS);
++  }
++}
++// The MODS page (MENU_MODS).
++extern ModCount() 224;
++extern ModName(int n) 225;
++extern ModState(int n) 226;
++KillModsMenu()
++{
++  int j;
++  if(modsmenu_created){
++    Genocide(472);
++    Genocide(CUSTOM_UP);
++    Genocide(CUSTOM_DOWN);
++    for(j=0;j<MODS_ROWS;j++)
++    {
++      if(mods_text[j]) Destroy(mods_text[j]);
++      mods_text[j]=0;
++      if(mods_state_text[j]) Destroy(mods_state_text[j]);
++      mods_state_text[j]=0;
++    }
++    if(mods_msg_text) Destroy(mods_msg_text);
++    mods_msg_text=0;
++  }
++  modsmenu_created=0;
++}
++// A text of the page: the pack's, else the English.
++ModsText(string key,string english)
++{
++  string s;
++  s=GetString("strings",key);
++  if(s=="") s=english;
++  return s;
++}
++CreateModsMenu()
++{
++  int j,n,state,off,left;
++  string s;
++  if(modsmenu_created) KillModsMenu();
++  mods_count=ModCount();
++  if(mods_top>mods_count-MODS_ROWS) mods_top=mods_count-MODS_ROWS;
++  if(mods_top<0) mods_top=0;
++  GetRCX(MAIN_X);GetRCY(MAIN_Y);
++  off=0;
++  left=0;
++  for(n=1;n<=mods_count;n++)
++  {
++    state=ModState(n);
++    if(state==2) off=1;
++    if(state==0) left=1;
++  }
++  for(j=0;j<MODS_ROWS && mods_top+j<mods_count;j++)
++  {
++    n=mods_top+j+1;
++    state=ModState(n);
++    if(state==1)
++    {
++      Action(MenuCreate(472,0,X+CUSTOM_X,Y+CUSTOM_EDIT_Y+j*CUSTOM_DY,20),act_menustandup,0,0);
++      s=ModsText("MenuModInUse","IN USE");
++    }
++    else if(state==2) s=ModsText("MenuModOff","OFF");
++    else s=ModsText("MenuModNotLoaded","NOT LOADED");
++    mods_text[j]=PrintText(X+CUSTOM_X+16,Y+CUSTOM_EDIT_Y+j*CUSTOM_DY-6+100,100,ModName(n),2);
++    mods_state_text[j]=PrintText(X+MODS_STATE_X,Y+CUSTOM_EDIT_Y+j*CUSTOM_DY-6+100,100,s,2);
++  }
++  if(mods_top>0)
++    MenuCreate(CUSTOM_UP,0,X+CUSTOM_ARROW_X,Y+CUSTOM_EDIT_Y,20);
++  if(mods_top+MODS_ROWS<mods_count)
++    MenuCreate(CUSTOM_DOWN,0,X+CUSTOM_ARROW_X,Y+CUSTOM_EDIT_Y+(MODS_ROWS-1)*CUSTOM_DY,20);
++  // the page's last line: what to do when there are none, are off or one was left out
++  s="";
++  if(mods_count==0) s=ModsText("MenuModsNone","NO MODS IN THE MODS FOLDER.");
++  else if(off) s=ModsText("MenuModsOff","MODS ARE OFF IN THE LAUNCHER.");
++  else if(left) s=ModsText("MenuModsWhy","WHY NOT LOADED: SEE LOGS, MODS.TXT.");
++  if(s!="")
++    mods_msg_text=PrintText(X+CUSTOM_X-12,Y+CUSTOM_MSG_Y+100,100,s,2);
++  modsmenu_created=1;
++}
++ModsMenuScroll(int n)
++{
++  int top;
++  top=mods_top;
++  mods_top=mods_top+n;
++  if(mods_top>mods_count-MODS_ROWS) mods_top=mods_count-MODS_ROWS;
++  if(mods_top<0) mods_top=0;
++  if(mods_top!=top)
++  {
++    PlaySFX(24);
++    CreateModsMenu();
++  }
  }
-@@ -414,2 +663,3 @@
+@@ -414,2 +937,3 @@
      Genocide(508);
 +    OptFieldsKill();
  
-@@ -440,2 +690,3 @@
+@@ -440,2 +964,3 @@
    MenuCreate(496,1,X+MENU_OPTIONS_SHIFT_X+72+99,Y+MENU_OPTIONS_SHIFT_Y+9,20);
 +  OptFieldsCreate(X,Y,20,300);
    optionsmenu_created=1;
-@@ -598,4 +849,17 @@
+@@ -592,2 +1117,12 @@
+       }
++      for (i=0;i<OL_BUTTONS_N;i++){
++        GetRCX(OL_BTN_X);GetRCY(BTN_Y+BTN_DY*i);
++        MenuCreate(OL_BUTTONS,i,X,Y,20);
++      }
++      ol_buttons=GetVid(OL_BUTTONS,VID_COUNT)>0;
++      if(!ol_buttons)
++      {
++        custom_rows_max=CUSTOM_ROWS-1;
++        custom_y=CUSTOM_Y;
++      }
+       GetRCX(BAR_X);GetRCY(BAR_Y);
+@@ -598,4 +1133,17 @@
        maps_def();
 +      custom_msg=CustomMapScriptError();   // a custom map's script failed: LocoFix brought the game back here
 +      custom_msg_long=custom_msg!="";
        if (defpl>-1){
-+        custom_selected=EditorBriefing();   // the map played from the editor: its briefing first
 -        if(!GetReg("SOFTWARE\\Gromada\\steam\\Players","return","0")){
++        custom_selected=EditorBriefing();   // the map played from the editor: its briefing first
 +        if(custom_selected!="")
 +        {
-+           EnableButtons(0);
++           EnableButtons(MENU_CUSTOM);
 +           SetMenuState(MENU_CUSTOM);
 +           active_map="maps\\"+custom_selected+"\\"+custom_selected+".map";
 +           brief_list="maps\\"+custom_selected+"\\brief.lst";
@@ -321,21 +642,79 @@
 +        }
 +        else if(custom_msg=="" && !GetReg("SOFTWARE\\Gromada\\steam\\Players","return","0")){
             EnableButtons(0);
-@@ -603,2 +867,8 @@
+@@ -603,2 +1151,8 @@
             CreateUserMenu();
 +        }
 +        else if(custom_msg!="" || GetReg("SOFTWARE\\Gromada\\steam\\Players","return","0")=="2")
 +        {
-+           EnableButtons(0);
++           EnableButtons(MENU_CUSTOM);
 +           SetMenuState(MENU_CUSTOM);
 +           CreateCustomMenu();
          }
-@@ -668,5 +938,22 @@
+@@ -648,8 +1202,18 @@
+         mvid=MenuVid(); i=MenuDir();
++        wheel=GetMouseWheel();
+         if( GetKey()==VK_ESCAPE )
+-          { mvid=467; i=MENU_EXIT; }//exit при нажатии Esc
++        { 
++          // the OPENLOCOLAND page's own pages back to it
++          if((menu_state==MENU_CAMPAIGNS || (menu_state==MENU_CUSTOM && ol_buttons)) && !brief_exists) { mvid=OL_BUTTONS; i=OL_MODULE; }
++          else { mvid=467; i=MENU_EXIT; }//exit при нажатии Esc
++        }
+         if( GetKey()==VK_TAB )
+         { 
++           // the game's pages, then the side column's OPENLOCOLAND and MODS (here 7 and 8)
++           k=MENU_EXIT;
++           if(ol_buttons) k=MENU_EXIT+2;
+            mvid=467; 
+            i=menu_state;
++           if(i==MENU_CUSTOM || i==MENU_MODULE || i==MENU_CAMPAIGNS) i=MENU_EXIT+1;
++           if(i==MENU_MODS) i=MENU_EXIT+2;
+            do{
+@@ -657,3 +1221,3 @@
+                {
+-                  if (--i<0) i=MENU_EXIT;
++                  if (--i<0) i=k;
+                }
+@@ -661,18 +1225,72 @@
+                {
+-                  if (++i>MENU_EXIT) i=0;
++                  if (++i>k) i=0;
+                }
++               if(i==MENU_EXIT+1) l=Action(MenuFind(OL_BUTTONS,OL_MODULE),ACT_GET_ANIMATION);
++               else if(i==MENU_EXIT+2) l=Action(MenuFind(OL_BUTTONS,OL_MODS),ACT_GET_ANIMATION);
++               else l=Action(MenuFind(467,i),ACT_GET_ANIMATION);
+            }
+-           while (Action(MenuFind(467,i),ACT_GET_ANIMATION)==act_menudisable)
++           while (l==act_menudisable)
++           if(i==MENU_EXIT+1) { mvid=OL_BUTTONS; i=OL_MODULE; }
++           if(i==MENU_EXIT+2) { mvid=OL_BUTTONS; i=OL_MODS; }
+         }
+-        if(mvid==475 || (GetKey()==VK_LEFT && GetVid(475,VID_COUNT)>0)) //Предыдущая страница
++        // a text page turns with Page Up / Page Down and the wheel too
++        page_step=0;
++        if(!brief_exists && (menu_state==MENU_HELP || menu_state==MENU_CREDITS || menu_state==MENU_CAMPAIGNS))
++        { 
++          if((GetKey()==VK_PRIOR || wheel>0) && curr_page>0) page_step=-1;
++          if(GetKey()==VK_NEXT || wheel<0) page_step=1;
++        }
++        if(mvid==475 || ((GetKey()==VK_LEFT || page_step<0) && GetVid(475,VID_COUNT)>0)) //Предыдущая страница
          {
 -            if(curr_page){ curr_page--;PlaySFX(24);}
 -            if(brief_exists) SetMenuBriefState(brief_state);
 -            else SetMenuState(menu_state);
-+            if(!brief_exists && menu_state==MENU_CUSTOM)
++            if(!brief_exists && menu_state==MENU_CUSTOM && ol_buttons)
++            {
++               PlaySFX(24);
++               KillCustomMenu();
++               OpenHubMenu();
++            }
++            else if(!brief_exists && menu_state==MENU_CAMPAIGNS && !curr_page)
++            {
++               PlaySFX(24);
++               OpenHubMenu();
++            }
++            else if(!brief_exists && menu_state==MENU_CUSTOM)
 +            {
 +               PlaySFX(24);
 +               KillCustomMenu();
@@ -356,12 +735,13 @@
 +               else SetMenuState(menu_state);
 +            }
          }
-@@ -674,5 +961,17 @@
+-        if(mvid==476 || (GetKey()==VK_RIGHT && GetVid(476,VID_COUNT)>0)) //Следующая страница
++        if(mvid==476 || ((GetKey()==VK_RIGHT || page_step>0) && GetVid(476,VID_COUNT)>0)) //Следующая страница
          {
 -            if(GetCountFromList(load_list)-1>curr_page){ curr_page++;PlaySFX(24);}
 -            if(brief_exists) SetMenuBriefState(brief_state);
 -            else SetMenuState(menu_state);
-+            if(!brief_exists && menu_state==MENU_LEVELS)
++            if(!brief_exists && menu_state==MENU_LEVELS && !ol_buttons)
 +            {
 +               PlaySFX(24);
 +               KillLevelMenu();
@@ -372,12 +752,14 @@
 +            }
 +            else
 +            {
-+               if(GetCountFromList(load_list)-1>curr_page){ curr_page++;PlaySFX(24);}
++               if(brief_exists) k=GetCountFromList(load_list);
++               else k=MenuPageCount(menu_state);
++               if(k-1>curr_page){ curr_page++;PlaySFX(24);}
 +               if(brief_exists) SetMenuBriefState(brief_state);
 +               else SetMenuState(menu_state);
 +            }
          }
-@@ -687,2 +986,11 @@
+@@ -687,2 +1305,11 @@
              }
 +           else if(brief_exists && brief_state<0 && CustomMapProblem(custom_selected)!="")
 +           {
@@ -389,11 +771,42 @@
 +              CreateCustomMenu();
 +           }
             else
-@@ -715,2 +1023,3 @@
+@@ -708,3 +1335,27 @@
+         //при нажатии на текст брифинга, при нажатии ' ' или Enter в брифинге
+-        if( mvid==467 ){
++        if( mvid==OL_BUTTONS && i!=OL_MULTI ){
++          PlaySFX(24);
++          if(i==OL_EDITOR)
++          {
++            StartEditor("maps\\template\\template.map");
++            return;
++          }
++          KillLevelMenu();
++          KillCustomMenu();
++          KillHubMenu();
++          KillModsMenu();
++          KillOptionsMenu();
++          KillUserMenu();
++          if(i==OL_MODS)
++          {
++            curr_page=0;
++            brief_exists=0;
++            mods_top=0;
++            SetMenuState(MENU_MODS);
++            CreateModsMenu();
++            EnableButtons(MENU_MODS);
++          }
++          else if(i==OL_MODULE) OpenHubMenu();
++        }
++        else if( mvid==467 ){
+           PlaySFX(24);
+@@ -715,2 +1366,5 @@
            KillLevelMenu();
 +          KillCustomMenu();
++          KillHubMenu();
++          KillModsMenu();
            KillOptionsMenu();
-@@ -738,2 +1047,24 @@
+@@ -738,2 +1392,47 @@
            }
 +        }
 +        else if (menu_state==MENU_CUSTOM && !brief_exists){
@@ -409,16 +822,39 @@
 +            k=-1;
 +          }
 +          else if(mclick==1) k=CustomMenuEntryAt(GetScreenInputX(),GetScreenInputY());
-+          l=GetMouseWheel();
-+          if(l) CustomMenuScroll(-l);
++          if(wheel) CustomMenuScroll(-wheel);
 +          if(GetKey()==VK_UP) CustomMenuScroll(-1);
 +          if(GetKey()==VK_DOWN) CustomMenuScroll(1);
 +          if(GetKey()==VK_PRIOR) CustomMenuScroll(-custom_rows);
 +          if(GetKey()==VK_NEXT) CustomMenuScroll(custom_rows);
 +          if(k>-1)
 +            if(CustomMenuSelect(k,0)) return;
++        }
++        else if (menu_state==MENU_MODS && !brief_exists){
++          if(mvid==CUSTOM_UP) ModsMenuScroll(-1);
++          else if(mvid==CUSTOM_DOWN) ModsMenuScroll(1);
++          if(wheel) ModsMenuScroll(-wheel);
++          if(GetKey()==VK_UP) ModsMenuScroll(-1);
++          if(GetKey()==VK_DOWN) ModsMenuScroll(1);
++          if(GetKey()==VK_PRIOR) ModsMenuScroll(-MODS_ROWS);
++          if(GetKey()==VK_NEXT) ModsMenuScroll(MODS_ROWS);
++        }
++        else if (menu_state==MENU_MODULE && !brief_exists){
++          k=-1;
++          if(mclick==1) k=HubRowAt(GetScreenInputX(),GetScreenInputY());
++          l=hub_row;
++          if(GetKey()==VK_UP || wheel>0) { if(--l<0) l=HUB_ROWS-1; }
++          if(GetKey()==VK_DOWN || wheel<0) { if(++l>=HUB_ROWS) l=0; }
++          if(l!=hub_row)
++          {
++            PlaySFX(24);
++            hub_row=l;
++            CreateHubMenu();
++          }
++          if((GetKey()==VK_RETURN || GetKey()==VK_SPACE) && hub_row>-1) k=hub_row;
++          if(k>-1) HubSelect(k);
          }
-@@ -950,2 +1281,3 @@
+@@ -950,2 +1649,3 @@
           mvid=MenuVid(); i=MenuDir();
 +         OptFieldsClick(mvid);
           if(mvid==495)

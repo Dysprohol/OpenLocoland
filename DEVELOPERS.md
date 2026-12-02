@@ -53,7 +53,7 @@ a new section or bold lead is added to this list.
 
 Sections: "Quick start"; "Repository layout".
 
-Paragraphs: Players; Options; Updates; Problem reports; Developers; Languages.
+Paragraphs: Players; Options; The version a player reads; Updates; Problem reports; Developers; Languages.
 
 ### [build.md](docs/dev/build.md) (~19 KB)
 
@@ -69,13 +69,13 @@ Sections: "The Czech edition of the game"; "What it is"; "The same as Steam"; "W
 
 Sections: "Data formats".
 
-Paragraphs: Container; objects.res; Editing objects.res; Map; Demo; Editing maps and images; New maps; A map to play; The custom maps page; Map files; Rename or delete; The ground of a map; A picture painted as the editor paints; Editing a map.
+Paragraphs: Container; objects.res; Editing objects.res; Map; Demo; Editing maps and images; New maps; A map to play; The custom maps page; The OPENLOCOLAND page; Map files; Rename or delete; The ground of a map; A picture painted as the editor paints; Editing a map.
 
 ### [mods.md](docs/dev/mods.md) (~23 KB)
 
 Sections: "Mods".
 
-Paragraphs: What a mod may carry; A mod's folder; The tables; Names, not numbers; The mod's own files; Names for the player; The editor's palette; In a factory; Icons; The cheat keys; Several mods together; The numbers and their limit; Maps with mods' objects; Switching mods off; Checking a mod without the game; The test mod: a mortar of its own; A picture of one's own; Checked in the test rig; How the game applies mods.
+Paragraphs: What a mod may carry; What a mod cannot do yet; A mod's folder; The tables; Names, not numbers; The mod's own files; Names for the player; The editor's palette; In a factory; Icons; The cheat keys; Several mods together; The numbers and their limit; Maps with mods' objects; Switching mods off; Checking a mod without the game; The test mod: a mortar of its own; A mod's own sound; Which sound an object plays; A picture of one's own; Checked in the test rig; How the game applies mods.
 
 ### [engine.md](docs/dev/engine.md) (~41 KB)
 

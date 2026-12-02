@@ -57,26 +57,40 @@ misje, wyniki, ustawienia dźwięku) jest, jak w oryginale, w rejestrze twojego 
 zainstalowaną grę i skopiuje tylko to, co się zmieniło. Twoje mapy (w `maps\` folderu gry), twoje
 tekstury (w `mods\textures\`, zob. [własne tekstury](#5-edytor-map)) i twój profil zostają.
 
-Swoją wersję widzisz drobnym drukiem w prawym dolnym rogu menu głównego oraz w tytule okienka startowego
-i okna gry.
+Swoją wersję widzisz drobnym drukiem w prawym dolnym rogu menu głównego, w tytule okienka startowego
+i okna gry („OpenLocoland v0.2.14”) oraz w osobnym wierszu nad **Sprawdź aktualizacje** w okienku
+startowym. **Kopiuj** obok tego wiersza wkłada całą wersję do schowka, gotową do wklejenia w zgłoszeniu
+problemu. Numeru samej gry (1.02) nie ma już nigdzie: jest taki sam u wszystkich i nic nie mówi
+o twoim OpenLocoland.
 
 Czy jest nowsza wersja, sprawdzisz przyciskiem **Sprawdź aktualizacje** w okienku startowym (zob.
-[pierwsze uruchomienie](#2-pierwsze-uruchomienie)). Okienko pyta stronę projektu na GitHubie i
-odpowiada „Masz aktualną wersję” albo „Jest nowa wersja ...”. Wtedy:
-- **Pobierz** zapisuje nowy `Setup.exe` w folderze Pobrane.
-- **Uruchom Setup** uruchamia go (najpierw zapyta) i zamyka grę, żeby instalator mógł ją
-  zaktualizować. Windows może zapytać, czy uruchomić pobrany program, tak samo jak po pobraniu
-  czegoś przeglądarką.
+[pierwsze uruchomienie](#2-pierwsze-uruchomienie)). Okienko pyta stronę projektu na GitHubie i zawsze
+mówi w małym okienku, co znalazło. Gdy jest nowa wersja, pyta: „Jest nowa wersja v0.2.15 (masz
+v0.2.14). Pobrać ją i zainstalować teraz?”
+- **Tak** pobiera nowy `Setup.exe` do folderu Pobrane i go uruchamia. Gra się zamyka, żeby instalator
+  mógł ją zaktualizować; twoje mapy, wyniki i postępy zostają. Windows może zapytać, czy uruchomić
+  pobrany program, tak samo jak po pobraniu czegoś przeglądarką.
+- **Później** zostawia to na potem. Linijka pod przyciskiem dalej ma **Pobierz**, a po pobraniu
+  **Uruchom Setup**, kiedy tylko zechcesz.
 - Link **GitHub** otwiera zamiast tego stronę wydań w przeglądarce. Prawy przycisk myszy kopiuje
   adres.
 
-Gdy pole **przy starcie** obok przycisku jest zaznaczone (domyślnie tak), okienko sprawdza samo przy
-otwarciu, najwyżej raz dziennie. Nie otwiera przy tym żadnego okna, tylko pisze wynik w swojej
-linijce; bez połączenia spokojnie pisze, że sprawdzanie pominięto. Zmiana pola zapisuje się od razu.
+Bez twojego „Tak” nic się nie instaluje.
 
-Pole **Także wersje testowe** pod przyciskiem (domyślnie odznaczone) dokłada wersje testowe: wydania
-publikowane przed wersją, żeby ją wypróbować, z dopiskiem „(wersja testowa)”. Bez tego pola dostajesz
-tylko zwykłe wydania, a po wersji testowej i tak zostanie ci zaproponowane jej zwykłe wydanie.
+Pod przyciskiem są trzy pola. Przytrzymaj nad którymś myszkę, a zobaczysz, co robi.
+- **Sprawdzaj aktualizacje przy starcie** (domyślnie zaznaczone): okienko sprawdza samo przy
+  otwarciu, najwyżej raz dziennie. Gdy znajdzie nową wersję, zadaje to samo pytanie, raz dla danej
+  wersji; potem wspomina o niej już tylko linijka pod przyciskiem. Bez połączenia nie otwiera żadnego
+  okna, a linijka spokojnie mówi, że sprawdzenie pominięto.
+- **Pobieraj aktualizacje automatycznie** (domyślnie odznaczone): nowa wersja znaleziona przy starcie
+  pobiera się w tle, z tymi samymi sprawdzeniami, a potem okienko pyta „Wersja ... jest już pobrana.
+  Zainstalować ją teraz?”. Samo dalej nic nie instaluje, a grę możesz uruchomić w trakcie pobierania
+  (to je przerywa).
+- **Także wersje testowe** (domyślnie odznaczone) dokłada wersje testowe: wydania publikowane przed
+  wersją, żeby ją wypróbować, z dopiskiem „(wersja testowa)”. Bez tego pola dostajesz tylko zwykłe
+  wydania, a po wersji testowej i tak zostanie ci zaproponowane jej zwykłe wydanie.
+
+Zmiana pola zapisuje się od razu.
 
 Gdy GitHub nie odpowiada (nie ma internetu albo projekt się przeniósł), okienko mówi o tym i podaje
 adres projektu z pliku `update.txt` w folderze gry. Ten plik może zmienić późniejszy Setup albo ty.
@@ -84,20 +98,22 @@ adres projektu z pliku `update.txt` w folderze gry. Ten plik może zmienić pó�
 **Prywatność.** Sprawdzanie aktualizacji to jedyna część OpenLocoland, która łączy się z internetem.
 Oto dokładnie, co robi:
 - Pyta GitHuba (`https://api.github.com/repos/Dysprohol/OpenLocoland/releases/latest`), które wydanie
-  jest najnowsze. Robi to, gdy klikniesz **Sprawdź aktualizacje**, a przy zaznaczonym **przy starcie**
-  także przy otwarciu okienka startowego, najwyżej raz dziennie (bez odpowiedzi próbuje znowu przy
-  następnym otwarciu).
+  jest najnowsze. Robi to, gdy klikniesz **Sprawdź aktualizacje**, a przy zaznaczonym **Sprawdzaj
+  aktualizacje przy starcie** także przy otwarciu okienka startowego, najwyżej raz dziennie (bez
+  odpowiedzi próbuje znowu przy następnym otwarciu).
 - Przy zaznaczonym **Także wersje testowe** pyta zamiast tego o listę wydań (`.../releases?per_page=10`)
   i wysyła to samo.
 - Zapytanie niesie tylko nazwę programu i wersję (np. `OpenLocoland/v0.2.12`). Nie ma w nim imienia,
   identyfikatora ani niczego o twoim komputerze czy grach. GitHub widzi twój adres IP, jak każda strona.
-- To, co znalazło - datę i najnowszą wersję - zapisuje w rejestrze Windows (to linijka „Ostatnie
-  sprawdzenie ...” pod przyciskiem). Nic więcej nie jest wysyłane.
-- **Pobierz** ściąga z GitHuba `Setup.exe` tego wydania do folderu Pobrane. Sprawdza jego rozmiar, a
-  gdy GitHub go podaje, także SHA-256 z danych wydania. Nic nie jest pobierane ani uruchamiane bez
-  twojego kliknięcia.
+- To, co znalazło - datę i najnowszą wersję - zapisuje w rejestrze Windows, razem z wersją, o którą
+  ostatnio pytało (to linijka „Masz ... Najnowsza: ...” pod przyciskiem). Nic więcej nie jest
+  wysyłane.
+- **Tak** albo **Pobierz** ściąga z GitHuba `Setup.exe` tego wydania do folderu Pobrane; przy
+  zaznaczonym **Pobieraj aktualizacje automatycznie** robi to też sprawdzenie przy starcie. Sprawdza
+  rozmiar pliku, a gdy GitHub go podaje, także SHA-256 z danych wydania. Nic nie jest uruchamiane bez
+  twojego „Tak”.
 
-Odznacz **przy starcie**, a okienko przestanie sprawdzać samo; przycisk dalej działa. Sam Setup nie
+Odznacz **Sprawdzaj aktualizacje przy starcie**, a okienko przestanie sprawdzać samo; przycisk dalej działa. Sam Setup nie
 łączy się z internetem: jego link **GitHub** tylko otwiera przeglądarkę, gdy go klikniesz.
 
 **Odinstalowanie.** Uruchom `Setup.exe` i kliknij **Odinstaluj**. Instalator usunie skróty i folder
@@ -135,6 +151,7 @@ częściach - obraz, gra, aktualizacje - a przyciski na dole:
   rzeczy, na przykład osobne działo w edytorze. Pole włącza albo wyłącza je wszystkie (na początku są
   włączone), a obok widać nazwy modów w użyciu. Jeśli któregoś nie dało się wczytać, też to tam widać,
   a `logs\mods.txt` w folderze gry mówi dlaczego. Odznacz pole, a gra będzie taka jak wcześniej.
+  Jak zrobić własny mod: [Your first mod](MODDING.md) (po angielsku).
 - **Sprawdź aktualizacje** - ostatnia część po prawej. Sprawdza, czy jest nowsza wersja OpenLocoland (zob.
   [aktualizacja](#1-instalacja-aktualizacja-odinstalowanie)).
 - **Zgłoś problem** i **Folder gry** - na dole po lewej, zob. [pytania i problemy](#8-pytania-i-problemy);
@@ -209,13 +226,21 @@ Misje grają się tak jak zawsze. Oto, co się zmieniło:
 
 ## 4. Własne mapy i POLIGON
 
-Mapa strategiczna ma **drugą stronę**. Przycisk `►►►` w jej prawym dolnym rogu prowadzi do **WLASNE
-MAPY**, a `◄◄◄` wraca do kampanii.
+Na lewo od przycisków menu stoi krótka kolumna z czterema kolejnymi, przyciskami OpenLocoland, od góry:
+
+- **OL** otwiera stronę **OPENLOCOLAND**: **WLASNE MAPY** i **WLASNE KAMPANIE**, na kampanie zrobione
+  przez graczy (na razie żadnej nie ma i strona to mówi).
+- Młotek i klucz (**Edytor map**) uruchamia edytor (zob. [edytor map](#5-edytor-map)).
+- Dwie strzałki (**Gra wieloosobowa**) to praca w toku, więc na razie przycisk jest wyłączony.
+- Zębatka (**Mody**) otwiera stronę **MODY**: mody, które gra znalazła w swoim folderze `mods` przy
+  starcie, zapaloną lampkę przy każdym w użyciu, a przy pozostałych, czy są wyłączone (pole **Mody** w
+  okienku startowym), czy nie dało się ich wczytać (`logs\mods.txt` mówi dlaczego).
 
 ![Strona własnych map](img/custom-maps-pl.jpg)
 
-- **EDYTOR MAP** w pierwszym wierszu uruchamia edytor (zob. [edytor map](#5-edytor-map)).
-- Pod nim są własne mapy: te dołączone do gry i te, które zrobisz albo dostaniesz od znajomych. Gra
+Na stronie **WLASNE MAPY**:
+
+- Są tu własne mapy: te dołączone do gry i te, które zrobisz albo dostaniesz od znajomych. Gra
   sama znajduje każdy folder mapy w `maps\` swojego folderu. Skopiowany albo usunięty folder pojawia
   się lub znika nawet przy otwartej stronie. Długą listę przewiniesz strzałkami obok niej, kółkiem
   myszy albo klawiszami w górę i w dół.
@@ -242,7 +267,9 @@ to gra zagra. Otworzysz w nim każdą mapę: nową, POLIGON albo misję kampanii
 własną nazwą, zanim zaczniesz ją zmieniać. POLIGON i szablon każda aktualizacja zapisuje od nowa, więc
 edytor zawsze zapisuje je pod nową nazwą (proponuje np. `poligon1`).
 
-**Uruchamianie.** Kliknij **EDYTOR MAP** na stronie własnych map. Gra uruchomi się od nowa w edytorze,
+**Uruchamianie.** Kliknij młotek i klucz w krótkiej kolumnie na lewo od przycisków menu
+(**Edytor map**). Gra uruchomi się
+od nowa w edytorze,
 na nowej pustej mapie: 2048 x 1536, trawa, jeszcze bez nazwy (NOWA MAPA). Skrót **Locoland - edytor
 map** na pulpicie od razu otwiera taką mapę.
 
@@ -286,7 +313,7 @@ Co widać:
   **?** (albo `F1`) otwiera pomoc: 44 strony, które mówią w skrócie to, co ten rozdział. Na początku
   jest **spis treści**: po lewej kategorie (PODSTAWY, TORY I POCIAGI, OBIEKTY, MISJA I ZAPIS, TEREN,
   PRZYJAZDY I FABRYKI), po prawej strony tej pod myszą; kliknięcie otwiera stronę. Strona ma za
-  tytułem kategorię i numer (5 / 43). Strony zmieniasz strzałkami, `PgUp` / `PgDn` i kółkiem, a do
+  tytułem kategorię i numer (5 / 44). Strony zmieniasz strzałkami, `PgUp` / `PgDn` i kółkiem, a do
   spisu wracasz przez **SPIS TRESCI**, `Esc` albo prawy przycisk.
 
   **Żeby coś znaleźć, po prostu pisz** (albo najpierw kliknij lupę w prawym dolnym rogu okna). Pomoc

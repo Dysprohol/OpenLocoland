@@ -1,4 +1,4 @@
-// Overlapping shadows as one shade (docs/dev/changes.md item 103).
+// Overlapping shadows as one shade (docs/dev/changes.md item 110).
 //
 // SpriteVid_DrawShadow (0x451df0) draws an object's shadow as a shadow volume: a strip from the frame's
 // outline at its height down to the outline's projection on the ground, drawn twice with the z test

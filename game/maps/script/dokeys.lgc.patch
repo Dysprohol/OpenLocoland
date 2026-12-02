@@ -1,6 +1,6 @@
---- dokeys.orig
-+++ dokeys.orig
-@@ -1,289 +1,358 @@
+--- dokeys.lgc
++++ dokeys.lgc
+@@ -1,289 +1,359 @@
 -#define SCR_X  72              //коорд от центра помощи по строительству
 -#define SCR_Y 167              //коорд от центра помощи по строительству
 -
@@ -298,15 +298,16 @@
 +int aidebug_mode=0;
 +int ai_log_debugmode=0;
 +// LocoFix (src/LocoFix/mods.cpp): ModVehicle(n) the number of the n-th vehicle of the mods in use (1 the first), 0
-+// when there is none; ModVehicles() how many there are; MouseScreenX/Y() the cursor on the screen. The build mode
++// when there is none; ModVehicles() how many there are; MouseScreenX/Y() the cursor on the screen; ModBoxWidth() the
++// box's width in pixels, as long as the longest name needs, within limits. The build mode
 +// lists them in a box of their own beside the game's, a page at a time (docs/dev/mods.md "The cheat keys")
 +extern ModVehicle(int n) 220;
 +extern ModVehicles() 221;
 +extern MouseScreenX() 222;
 +extern MouseScreenY() 223;
++extern ModBoxWidth() 227;
 +#define MOD_ROWS  26   // the mods' box: the vehicles on a page (maps\shiftb_mods<page>.txt, written by LocoFix)
 +#define MOD_X     96   // its left edge from the screen's middle (the game's box: -SCR_X), its top the game box's
-+#define MOD_W    210   // its width: 35 letters of font 12 (the game's box: 27)
 +#define MOD_LINE  12   // the font's line
 +#define MOD_FIRST  3   // the first vehicle's line (the box's edge, its title and a blank line above)
 +int BuildModVid=0,BuildModPage=0,BuildModX=0,BuildModY=0,BuildModHeld=1;
@@ -338,14 +339,14 @@
 +  int x,y,row,rows;
 +  x=MouseScreenX()-(ScreenX()/2+MOD_X);
 +  y=MouseScreenY()-(ScreenY()/2-SCR_Y)-MOD_FIRST*MOD_LINE;
-+  if(x<0 || x>=MOD_W || y<0) return 0;
++  if(x<0 || x>=ModBoxWidth() || y<0) return 0;
 +  row=y/MOD_LINE;
 +  rows=ModVehicles()-BuildModPage*MOD_ROWS;
 +  if(rows>MOD_ROWS) rows=MOD_ROWS;
 +  if(row<rows) return BuildModMake(BuildModPage*MOD_ROWS+row+1,BuildModX,BuildModY);
 +  if(row==rows+1 && ModVehicles()>MOD_ROWS)//the pages' line
 +  {
-+    if(x<MOD_W/2) return BuildModTurn(-1);
++    if(x<ModBoxWidth()/2) return BuildModTurn(-1);
 +    return BuildModTurn(1);
 +  }
 +  return 0;

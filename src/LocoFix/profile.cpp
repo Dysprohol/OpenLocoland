@@ -47,8 +47,8 @@ constexpr char REG_KEY[] = "SOFTWARE\\Gromada\\Locoland";
 constexpr double REPORT_SECONDS = 2.0;
 
 const char* const NAMES[PARTS] = {"ground", "sprites", "d3d", "scene-rest", "ed-flush", "ed-frame", "ed-heights",
-                                  "ed-marks", "ed-regions", "ed-lines", "ed-trains", "ed-arrivals", "ed-tool", "ed-bar", "ed-rows", "ed-status", "ed-panels", "present", "wait"};
-const char* const COUNTER_NAMES[COUNTERS] = {"listed2-4", "drawn2-4", "below2-4", "listed", "drawn", "ed-iterated", "locks", "lights"};
+                                  "ed-marks", "ed-regions", "ed-lines", "ed-trains", "ed-arrivals", "ed-tool", "ed-bar", "ed-minimap", "ed-rows", "ed-status", "ed-panels", "present", "wait"};
+const char* const COUNTER_NAMES[COUNTERS] = {"listed2-4", "drawn2-4", "below2-4", "listed", "drawn", "ed-iterated", "locks", "lights", "puts"};
 
 int64_t g_frequency = 1;
 int64_t g_frame[PARTS] = {};       // this frame
@@ -58,6 +58,7 @@ int64_t g_frame_count[COUNTERS] = {};
 int64_t g_count_sum[COUNTERS] = {};
 int64_t g_other_sum = 0, g_other_max = 0, g_total_max = 0;
 int64_t g_lock_frame = 0, g_lock_sum = 0;
+int64_t g_part_puts[PARTS] = {};   // since the last report
 int64_t g_part_locks[PARTS] = {};   // since the last report   // the time inside Surface_Lock (part of the parts above)
 int64_t g_last_frame = 0, g_report_start = 0;
 int g_frames = 0;
@@ -71,6 +72,8 @@ struct LockCaller {   // the locks by the code that took them (its return addres
 LockCaller g_lock_callers[16];
 int64_t g_light_frame = 0, g_light_sum = 0;   // the time in Graphics_DrawLight (part of d3d)
 int64_t g_zcopy_frame = 0, g_zcopy_sum = 0;   // the time in Graphics_CopyDepthToZBuffer (part of scene-rest)
+int64_t g_stage_sum[PUT_STAGES] = {};   // the overlay's stages since the last report (add_put_stage)
+const char* const STAGE_NAMES[PUT_STAGES] = {"draw2", "collect", "scan", "box", "rects", "cut", "back", "key", "clear", "mm-put", "mm-all"};
 
 // Every lock of the back and the depth buffer (surface_lock / surface_unlock), since the last report.
 constexpr size_t G_DEPTH_BUFFER = 0xbf8, G_BACK_BUFFER = 0xc04;
@@ -173,6 +176,14 @@ void report(int64_t t) {
     at += std::snprintf(line + at, sizeof line - at, "; locks by part:");
     for (int p = 0; p < PARTS; ++p)
         if (g_part_locks[p]) at += std::snprintf(line + at, sizeof line - at, " %s %.1f", NAMES[p], g_part_locks[p] * per);
+    at += std::snprintf(line + at, sizeof line - at, "; puts by part:");
+    for (int p = 0; p < PARTS; ++p)
+        if (g_part_puts[p]) at += std::snprintf(line + at, sizeof line - at, " %s %.1f", NAMES[p], g_part_puts[p] * per);
+    at += std::snprintf(line + at, sizeof line - at, "; in puts:");
+    for (int k = 0; k < PUT_STAGES; ++k) {
+        at += std::snprintf(line + at, sizeof line - at, " %s %.2f", STAGE_NAMES[k], ms(g_stage_sum[k]) * per);
+        g_stage_sum[k] = 0;
+    }
     at += std::snprintf(line + at, sizeof line - at, "; locks by caller:");
     for (auto& c : g_lock_callers)
         if (c.count) {
@@ -190,7 +201,7 @@ void report(int64_t t) {
         }
     g_bb = g_z = {};
     patch::log("%s", line);
-    for (int p = 0; p < PARTS; ++p) g_part_locks[p] = 0;
+    for (int p = 0; p < PARTS; ++p) g_part_locks[p] = g_part_puts[p] = 0;
     for (int p = 0; p < PARTS; ++p) g_sum[p] = g_max[p] = 0;
     for (int c = 0; c < COUNTERS; ++c) g_count_sum[c] = 0;
     g_other_sum = g_other_max = g_total_max = 0;
@@ -247,8 +258,12 @@ void surface_unlock(void* surface, int64_t ticks) {
     if (surface == *reinterpret_cast<void* const*>(g + G_BACK_BUFFER)) g_bb.unlock_ticks += ticks;
     else if (surface == *reinterpret_cast<void* const*>(g + G_DEPTH_BUFFER)) g_z.unlock_ticks += ticks;
 }
+void add_put_stage(PutStage stage, int64_t ticks) { g_stage_sum[stage] += ticks; }
+
 int64_t locks() { return g_frame_count[LOCKS]; }
 void add_locks(Part part, int64_t n) { g_part_locks[part] += n; }
+int64_t put_count() { return g_frame_count[PUTS]; }
+void add_put_count(Part part, int64_t n) { g_part_puts[part] += n; }
 void count(Counter counter, int n) {
     if (g_on) g_frame_count[counter] += n;
 }
