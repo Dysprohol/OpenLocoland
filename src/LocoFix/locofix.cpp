@@ -21,6 +21,7 @@ void install_view_culling();
 void install_profile();
 void install_birth_animation();
 void install_frozen();
+void install_mirrored();
 void install_adopt_command();
 void install_lava_robots();
 void install_train_fold();
@@ -197,6 +198,7 @@ BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID) {
         install_profile();
         install_birth_animation();
         install_frozen();   // objects held on a frame of their animation (frozen.cpp)
+        install_mirrored();   // objects drawn turned over left to right (mirrored.cpp)
         install_adopt_command();
         install_lava_robots();
         install_train_fold();

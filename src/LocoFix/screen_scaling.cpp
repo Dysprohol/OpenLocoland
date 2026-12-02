@@ -8,8 +8,11 @@
 //
 // So after each level load the game gets a logical screen of min(window, map) on each
 // axis: it renders into the top-left part of the back buffer exactly as it would at that
-// resolution, interface included. Before the frame is presented that part is stretched
-// over the window keeping its proportions. The same goes for menus drawn for 1024x768
+// resolution. Before the frame is presented that part is stretched
+// over the window keeping its proportions. The interface of such a level (a mission, a
+// custom map) is drawn after the stretch, at the window's pixels - the level's screen is a
+// zoom's view from its load on, zoom_view.cpp "A small map"; drawn in the logical screen it
+// was stretched with the map and changed its size when the wheel was turned. The same stretch goes for menus drawn for 1024x768
 // inside a bigger logical screen (background VID 465 in the main menu and end screens,
 // 466 in the in-mission menu): while such a background exists, the 1024x768 centre is
 // stretched instead.
@@ -32,8 +35,12 @@
 void draw_fps_counter(IDirectDrawSurface7* back_buffer, const RECT& picture, double scale);
 // menu_version.cpp: the version in the main menu, on the final picture
 void draw_menu_version(IDirectDrawSurface7* target, const RECT& window, const RECT& picture);
+// menu_version.cpp: the wall beyond the sides of the menu's picture, in the bars
+void draw_menu_wall(IDirectDrawSurface7* target, const RECT& window, const RECT& picture);
 // zoom.cpp: a level is about to load (the zoom goes back to 1)
 void zoom_level_loading();
+// zoom_view.cpp: a level is loaded and has its screen (a map smaller than the window: its own zoom is a view)
+void zoom_view_level_loaded();
 // zoom_view.cpp: a zoom's frame - the stretch of the world and the interface drawn after it at the window's size
 bool zoom_view_present(uint8_t* g, IDirectDrawSurface7* back_buffer, IDirectDrawSurface7* picture, const RECT& source,
                        const RECT& target, const RECT& window);
@@ -248,6 +255,7 @@ int __fastcall LevelLoad_hook(void* world, void* edx, const char* name) {
     }
     g_base_w = g_logical_w;
     g_base_h = g_logical_h;
+    zoom_view_level_loaded();   // a map smaller than the window: its interface drawn apart, at the window's size
     return result;
 }
 
@@ -428,6 +436,7 @@ int __cdecl scale_frame(uint8_t* g, int present) {
         return 0;
     }
     clear_bars(picture, window, s.target);
+    draw_menu_wall(picture, window, s.target);
     picture->Blt(&s.target, g_copy, nullptr, DDBLT_WAIT, nullptr);
     draw_menu_version(picture, window, s.target);
     g_last_frame_scaled = true;

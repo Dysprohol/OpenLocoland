@@ -34,6 +34,10 @@
 // - mission 1, whose logical screen is stretched - has the normal size, stretched; the preview shows a
 // big map's.) In the Esc menu the engine has the bar hidden and given up while the menu is open, so the
 // real bar cannot show the change behind it; it is built with the new size when the menu closes.
+//
+// Beside the metal wall of the main menu (VID 465, also the end screens' and the intro board's), in a
+// window wider than its stretched picture, the bars are not black: draw_menu_wall puts the wall going on
+// there, vid\465wide.bmp (patch_data.make_menu_background), before the picture and the version.
 #include "patch.h"
 #include <ddraw.h>
 #include <vector>
@@ -56,6 +60,8 @@ constexpr int MENU_HEIGHT = 768;
 constexpr int CELL_W = 9, CELL_H = 14, GLYPH_W = 8, GLYPH_H = 13;
 constexpr int MARGIN = 8;              // px from the window's (or the picture's) edges, times the size
 constexpr uint32_t KEY_BLACK = 0, KEY_MAGENTA = 0xff00ff;   // patch_data.PREVIEW_KEY
+constexpr int VID_MENU_BACKGROUND = 465;   // the metal wall: the main menu, the end screens, the intro
+constexpr int WALL_WING = 448;             // patch_data.MENU_WING
 
 int vid_count(int nvid) {
     auto* world = *reinterpret_cast<uint8_t**>(G_WORLD);
@@ -235,6 +241,22 @@ struct Overlay {
         return surface;
     }
 
+    // Puts the part `part` of the picture (at its own size) stretched over `to`.
+    void stretch(IDirectDrawSurface7* target, RECT to, RECT part) {
+        IDirectDrawSurface7* s = ready(target, 1);
+        if (!s) return;
+        const HRESULT hr = s->IsLost() == DDERR_SURFACELOST ? DDERR_SURFACELOST
+                                                            : target->Blt(&to, s, &part, DDBLT_WAIT, nullptr);
+        if (SUCCEEDED(hr)) {
+            failures = 0;
+        } else if (hr == DDERR_SURFACELOST) {
+            if (FAILED(s->Restore()) || !fill()) release();
+        } else {
+            release();
+            if (++failures == 3) patch::log("menu wall: cannot draw (%08X)", static_cast<unsigned>(hr));
+        }
+    }
+
     // Puts the picture with its top left at (x, y).
     void draw(IDirectDrawSurface7* target, int x, int y, int wanted) {
         draw_part(target, x, y, wanted, 0, picture.w * wanted);
@@ -264,11 +286,16 @@ Overlay g_version;
 Overlay g_preview[3];   // the minimap's frame at sizes 1-3
 Overlay g_bar[3];       // the bottom of the screen with the state bar, for the interface's sizes 1-3
 Overlay g_strip;        // "a strip shows under the map"
+Overlay g_wall;         // the wall beyond the menu picture's sides (vid\465wide.bmp)
 
 void load_once() {
     static bool done = false;
     if (done) return;
     done = true;
+    // vid\465wide.bmp (patch_data.make_menu_background): the wall left of the background's picture, then the
+    // wall right of it, each WALL_WING px wide at the picture's own scale
+    g_wall.picture = bmp_picture(patch::game_folder() + "vid\\465wide.bmp");
+    if (g_wall.picture.w != 2 * WALL_WING || g_wall.picture.h != MENU_HEIGHT) g_wall.picture = {};
     g_version.picture = text_picture(std::string("OpenLocoland ") + LOCOFIX_VERSION,
                                      patch::game_folder() + "fonts\\font8x13.bmp", 50);
     for (int k = 0; k < 3; ++k) {
@@ -296,6 +323,32 @@ void load_once() {
 }
 
 }  // namespace
+
+// screen_scaling.cpp, after the bars around the stretched menu are cleared: while the metal wall (VID 465)
+// is the background, the bars left and right of it get the wall going on (patch_data.make_menu_background),
+// stretched as the picture is - at most WALL_WING px of the picture's scale each side (21:9 is covered), black
+// beyond. The in-mission menu (VID 466) is its machine on black and keeps its black bars.
+void draw_menu_wall(IDirectDrawSurface7* target, const RECT& window, const RECT& picture) {
+    if (!target || vid_count(VID_MENU_BACKGROUND) <= 0) return;
+    load_once();
+    const int th = picture.bottom - picture.top;
+    if (g_wall.picture.pixels.empty() || th <= 0) return;
+    const int left = picture.left - window.left, right = window.right - picture.right;
+    for (int side = 0; side < 2; ++side) {
+        int bar = side ? right : left;
+        if (bar <= 0) continue;
+        int from = (bar * MENU_HEIGHT + th - 1) / th;   // its width in the picture's pixels
+        if (from > WALL_WING) {
+            from = WALL_WING;
+            bar = WALL_WING * th / MENU_HEIGHT;
+        }
+        const RECT to = side ? RECT{picture.right, picture.top, picture.right + bar, picture.bottom}
+                             : RECT{picture.left - bar, picture.top, picture.left, picture.bottom};
+        const RECT part = side ? RECT{WALL_WING, 0, WALL_WING + from, MENU_HEIGHT}
+                               : RECT{WALL_WING - from, 0, WALL_WING, MENU_HEIGHT};
+        g_wall.stretch(target, to, part);
+    }
+}
 
 // screen_scaling.cpp, before the frame is presented: `target` holds the final picture of the
 // window `window`, the menu's 1024x768 picture (stretched or not) at `picture`.

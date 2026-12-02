@@ -209,13 +209,21 @@ The missions play as they always did. Here is what changed:
 
 ## 4. Custom maps and POLIGON
 
-The strategic map has a **second page**. The `►►►` button at its bottom right takes you to
-**CUSTOM MAPS**, and `◄◄◄` takes you back to the campaign.
+Left of the menu's buttons stands a short column with four more, OpenLocoland's own, from the top:
+
+- **OL** opens the **OPENLOCOLAND** page: **CUSTOM MAPS** and **CUSTOM CAMPAIGNS**, for campaigns made
+  by players (there are none yet, and the page says so).
+- The hammer and wrench (**Map editor**) starts the editor, see [the map editor](#5-the-map-editor).
+- The two arrows (**Multiplayer**) are a work in progress, so the button is off for now.
+- The cog (**Mods**) opens the **MODS** page: the mods the game found in its `mods` folder when it
+  started, a lit lamp beside each one in use, and for the others whether they are off (the launcher's
+  **Mods** box) or could not be loaded (`logs\mods.txt` tells you why).
 
 ![The custom maps page](img/custom-maps-en.jpg)
 
-- **MAP EDITOR**, the first row, starts the editor. See [the map editor](#5-the-map-editor).
-- Below it are the custom maps: the ones that came with the game, and the ones you make or get from
+On the **CUSTOM MAPS** page:
+
+- The custom maps are the ones that came with the game, and the ones you make or get from
   friends. Every map folder in `maps\` of the game folder is found by itself. A folder you copy in or
   delete appears or goes even while the page is open. A long list scrolls with the arrows beside it,
   the mouse wheel, or the up and down keys.
@@ -245,7 +253,9 @@ Save a campaign map under a name of its own before you change it. Every update o
 POLIGON and the template again, so the editor always saves them under a new name, proposing e.g.
 `poligon1`.
 
-**Starting it.** Click **MAP EDITOR** on the custom maps page. The game starts again in the editor, on
+**Starting it.** Click the hammer and wrench in the short column left of the menu's buttons
+(**Map editor**). The game
+starts again in the editor, on
 a new empty map of 2048 x 1536 grass with no name yet (NEW MAP). The desktop shortcut **Locoland -
 map editor** takes you straight there.
 
@@ -285,10 +295,10 @@ What you see:
   in Mission settings. It is off at first; the editor remembers whether it played and which file.
   **QUICK TEST, NO SAVE** and **PLAY THE SAVED MAP** play the map's own music.
 - **The ? and menu buttons**, at the left end of the bar, where the game has its pause button.
-  **?** (or F1) opens the help: 39 pages with everything in this chapter, in short. It opens on its
+  **?** (or F1) opens the help: 43 pages with everything in this chapter, in short. It opens on its
   **contents**: the categories on the left (BASICS; TRACK AND TRAINS; OBJECTS; MISSION, SAVING;
   GROUND; ARRIVALS, FACTORIES), and the pages of the one under the mouse on the right. Click a page to
-  open it. Its title is its category, with its number (5 / 39). The arrows, `PgUp` / `PgDn` and the
+  open it. Its title is its category, with its number (5 / 43). The arrows, `PgUp` / `PgDn` and the
   wheel turn the pages; **CONTENTS**, `Esc` or the right button go back to the contents.
   **To find something, just type a word** (or click the magnifier at the bottom right first). The
   field under the window shows it, and the help lists the pages that have every word you typed, best
@@ -854,12 +864,16 @@ older map gets the rest with CONVERT in the Arrivals panel.
   (ammunition, repair car, tankers), civil cars, obstacles. The row above the bar shows them group
   after group: its arrows turn the pages, `[` `]` step through them, and its label names the chosen
   car's group and number, e.g. COMBAT CARS 5 / 23.
-  A car goes on the track under the cursor (where two tracks are near, the nearer one). Next to a
-  train's end on that track, it is coupled to it.
+  A car goes on the track under the cursor (where two tracks are near, the nearer one). Near a
+  train's end on that track (up to two cars' length along it), or dropped right beside the train's last car, it
+  is coupled to it.
   Make the enemy's train: choose **ENEMY** in the palette's **ARMY** row (or `A` while placing, or `A`
   on the placed train), then place a locomotive and a gun car.
-  - `U` uncouples in front of the selected car, `Shift+U` behind it; nothing moves.
-  - `C` couples it to the train met along the same track (not one on a parallel track).
+  - `U` uncouples in front of the selected car, `Shift+U` behind it; nothing moves. The car's panel (right
+    click) also has **BOTH SIDES**, and then the car stands alone.
+  - `C` couples it to the train met along the same track (not one on a parallel track). The panel's
+    **COUPLE** row offers it at each free end of the car - in front of it or behind it -, so the first and
+    the last car of a train can be coupled too.
   - `R` turns the train round, `E` one car in its place (a locomotive backwards in the middle, a gun car
     at the end).
   - A drag lays the train on the track under the cursor. When it does not fit there (a dead end too
@@ -983,12 +997,29 @@ in All objects too, and while one is to be placed the row above the bar shows it
 - **PLACE: ONE / SCATTER** (`X`), chosen for each object and remembered for next time. Grass, bushes
   and the like scatter on a drag, the rest go one at a time, and a wreck decal no longer scatters. A
   tree or a flower can be scattered too.
-- **RANDOM HEIGHT** puts each object you scatter a little higher or lower than HEIGHT, at random, by up to the number
-  beside it (`-` `+`). The preview shows the next one's height.
+- **RANDOM HEIGHT** puts each object you place, one or scattered, a little higher or lower than HEIGHT, at random,
+  by up to the number beside it (`-` `+`). The preview shows the next one's height.
+- The **money crate** goes onto the nearest point of the track, a step above the rails. With its
+  **ONTO TRACK: OFF** (`N`) it stays where you put it, on the ground beside the track, as some of the
+  missions' crates lie.
 
-**Copy and paste.** `Ctrl+C` copies the selected object (a fort with its guns). `Ctrl+V` puts a copy
-under the pointer, `Ctrl+D` one beside it; each is one undo. Rails and train cars are not copied. A
-copied factory or semaphore has no push line of its own until you drag it onto the track.
+**Copy and paste.** `Ctrl+C` copies what is selected (a fort with its guns). `Ctrl+V` puts a copy
+under the pointer, `Ctrl+D` one beside it; each is one undo. Rails are copied too, with their beds, the
+trains standing on them and the one-way lines between them: set **BOX TAKES: TRACK TOO** in the Select
+tool's row, and a box takes the rails in it as well. A train car is copied only with the rails under
+it. A copied factory or semaphore without its track has no push line of its own until you drag it onto
+the track.
+
+**Mirroring.** `Ctrl+M` turns what is selected over left to right, where it stands; `Ctrl+Shift+M`
+turns it top to bottom. The Select tool's **MIRROR** row and the Menu's **MIRROR THE SELECTED** do the
+same. Selected track is laid again mirrored and stays joined - rails, switches, beds, the bridge under
+them, the one-way lines between its points - and the trains on it come along. Things turn to face the
+other way; a thing with only one picture is drawn turned over, in the editor and in play. Top to
+bottom such a thing keeps its picture: that mirror would show its far side, which is not painted. Orders,
+arrivals and plans that point at the mirrored track go with it. The ground, the water and what is painted
+into the ground stay as they are.
+With nothing selected the copy is mirrored instead, and `Ctrl+V` pastes it so. One undo takes a mirror
+back.
 
 **Sets of the missions** (All objects). What the authors always put together is one object, and its
 panel chooses the part: the border post with its corkscrew (whole or broken), the level exit with its
@@ -1237,6 +1268,7 @@ arched bridge or a span onto it.
 | PgUp / PgDn | the selected object up / down by 4 (Shift: 16); while placing: the height of the object to place; Track tool: the next rail climbs / descends (Ctrl+wheel too) |
 | Home | the selected object back on the ground; while placing: the object to place on the ground |
 | Ctrl+C / Ctrl+V / Ctrl+D | copy the selected object / paste it under the pointer / duplicate it beside the original |
+| Ctrl+M / Ctrl+Shift+M | mirror what is selected left-right / top-bottom (with nothing selected: the copy, for Ctrl+V) |
 | Ctrl+G | place on a grid (its size in the row) |
 | N | place onto a nearby track's line |
 | J / Shift+J | Check the track (in the menu): the next place / the one before |

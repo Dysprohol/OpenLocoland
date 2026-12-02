@@ -1123,7 +1123,25 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       and meadow start at a level of the user's choice, 0 to 200 (70 as before by default), the GRID and the
       picture's depth both at it; a map grown by Map size gets the new meadow at the height of its nearest cells
       (it was 70 whatever the cells).
-  97. mods (mods.md): folders of `mods\` with a mod.ini add object types, weapons and sounds - named, the
+  97. placing and coupling in the editor (editor-objects.md "Placing helps ...", editor-ground.md "Trains, the
+      vehicles' palette, patrols", "The relief and the heights of objects"; the maintainer's wishes of 2026-12-02): the
+      cursor over the band of ground under the map's bottom edge works on the last row, so Flatten, Alt+click, raise
+      and lower there no longer dig a pit to 0 with a dark wall down to the frame; RANDOM HEIGHT is offered for every
+      object placed, not only scattered, and wherever the engine lets the object stand off the ground; the money
+      crate stands one height step higher on its rail point and, with its own ONTO TRACK: OFF, lies loose where the
+      cursor is, as eight of the missions' crates do; a car placed couples to a train's end up to two cars' length
+      along the rails, or to the end beside the cursor; the car's panel offers UNCOUPLE: BOTH SIDES and a COUPLE (C)
+      row for each free end, so the first and last cars of a train can be coupled and uncoupled too. Help pages 38,
+      40 and 41 in the six packs.
+  98. picking by the picture, and several objects at once in the editor (editor-objects.md "The picture under the
+      cursor", "Several objects at once"; the maintainer's wishes of 2026-12-02): a click takes the object whose
+      picture is under the cursor - read pixel by pixel as the engine draws it, the one on top where two overlap,
+      a click again on the same spot the next one there - so a bush beside or under a mining plant is no longer
+      lost to the plant's box. Ctrl+click adds or takes out an object, a box dragged from empty ground selects what
+      stands in it (not the rails); the selected move together (a drag, Shift+arrows), are deleted together and
+      copied together (also into another editor), each one step of the history. Cars, rails, mines, factories,
+      repair points and semaphores stay where they are when the others move. Help page 42 in the six packs.
+  99. mods (mods.md): folders of `mods\` with a mod.ini add object types, weapons and sounds - named, the
       game numbering them at its start (object types 1300-2047, a name keeping its number) - or change the game's,
       with their names per language and a place in the editor's palette (MODS, or the Vehicles' groups and Train
       arrivals for a car); `requires=` lets one mod build on another; LocoFix applies them over the game's own
@@ -1132,6 +1150,41 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       or left out by name on another computer; the launcher's new row Mods switches them all off. First mod:
       `examples/mods/mortar-test`, Charybdis's mortar as a gun of its own and a mortar car with a turning gun made
       in Blender.
+  100. the interface keeps its size on a small map (`zoom_view.cpp` "A small map", `screen_scaling.cpp`; engine.md
+      "The interface's size", "Zoom"; reported on Discord for v0.2.14-beta.2, 2026-12-01): on a map smaller than
+      the window - mission 1 on a wide screen, a small custom map - the bar, the minimap, the texts and the
+      editor's interface were drawn inside the map's picture and stretched with it (1.4 times on 1920 x 1080,
+      whatever INTERFACE SIZE said), and at the first notch of the wheel they went to the size chosen and to the
+      window's edges: the interface resized with the zoom. Now it is drawn apart from the map at every zoom, the
+      normal one too, from the level's load on: the size chosen, at the window's edges. The map itself is shown as
+      before - whole, as big as the window takes, black beside it, the wheel going in from there. The menus and
+      the intro are as before; so is every map as big as the window or bigger, and a 1024 x 768 window.
+  101. mirroring in the editor, and track in a copy (editor-objects.md "Mirroring"; a player's wish of the Discord,
+      2026-12): Ctrl+M mirrors the selection left-right where it stands, Ctrl+Shift+M top-bottom (the Select tool's
+      row MIRROR, the Menu's MIRROR THE SELECTED); with nothing selected the copy is mirrored for the next Ctrl+V.
+      The Select tool's BOX TAKES: TRACK TOO lets a box take rails; Ctrl+C / V / D now take rails with their beds, the
+      trains standing on them and the push lines between their points, laid through the Track tool's own pieces.
+      Mirrored track is laid again in its mirrored shapes and stays joined, ramps, supports and the bridge under it
+      with it; objects take the look that faces the mirrored way, guns go to their host's mirrored sockets, a post
+      is put across its track; an object whose pictures have no mirrored look is drawn turned over by the engine's
+      own sprite code from mirrored frames (mirrored.cpp; the mark is saved with the map and works in play); trains'
+      orders, arrivals', plans' and start trains' points follow the mirrored track. One step of the history. Not
+      mirrored: the ground (its heights, picture and the water that shows through it), and top-bottom the picture of
+      an object that has one only. Help page 43 in the six packs.
+  102. OpenLocoland's place in the main menu (formats.md "The OPENLOCOLAND page", "The custom maps page"; working.md
+      "Resolutions and widescreen"; the maintainer's wishes of 2026-12-02): a short second column of the menu's
+      machine left of the game's, level with its top - made of the picture's own column, lit as the wall it stands
+      on, the valve's pipe going on into the game's column - with four buttons of the game's look (VID 949, the
+      game's button with a sign of our own in all five looks, mouse tips in the six packs), top to bottom: OL opens
+      a page of its own with CUSTOM MAPS (no longer the strategic map's second page; its editor row gives way to a
+      seventh map row) and CUSTOM CAMPAIGNS (none yet, the page says so); MAP EDITOR starts the editor;
+      MULTIPLAYER is a work in progress, always off; MODS opens a page listing the mods found, in use, off or not
+      loaded (LocoFix externs 221-223). The thanks pages follow the game's own Credits, open with the author's own
+      words and are written from one list, `lang/thanks.txt`, which the README's "Thanks" comes from too
+      (`tools/thanks.py`; `check_lang.py` checks that every page fits). Credits, Help and the campaigns page turn
+      with Page Up / Page Down and the wheel too. In a window wider than the menu's picture the black bars beside it
+      are the machine's wall, its pipes going on. Without VID 949 (button pictures the build did not know) the menu
+      is as before.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

@@ -11,7 +11,8 @@
 //      window's size (two passes) - and zoom_view_between_frames gives a menu its screen while it is up.
 //
 // A zoom z is window pixels per map pixel; the level's own zoom is 1 (or a small map's own stretch: mission 1 at
-// 1920x1080 is 1.40625). The steps are a ladder of 12 % a notch with the level's own zoom on it: inward own x
+// 1920x1080 is 1.40625 - and that one is drawn as a view too, the interface apart, so the interface is the same
+// at every step: zoom_view.cpp "A small map"). The steps are a ladder of 12 % a notch with the level's own zoom on it: inward own x
 // 1.12^k up to 3 (the last step 3 itself; a step within 3 % of a whole zoom is that zoom - 2 instead of 1.974 -,
 // whose picture is exact big pixels), outward own / 1.12^k while the view is within the map, then the farthest
 // view when that shows at least 3 % more than the last of them (a step within half a notch of it is left out, the
@@ -37,7 +38,8 @@
 // under way. Ctrl+0 puts the level's own zoom back (zoom_editor_reset). Run the level loads a level (its own zoom),
 // which zooms with the game's own wheel as a mission does (editor_zoom: the editor's way only while a level is held);
 // coming back, editor.cpp asks for the editor's zoom again (zoom_editor_restore). The editor's camera margin past the
-// map is in map pixels, so camera.cpp takes it times zoom_ratio().
+// map is in map pixels, so camera.cpp takes it times the map pixels a window pixel of the interface is
+// (zoom_view_room).
 //
 // A change is made between two frames, right after one is presented (frame_limit.cpp's wrapper of
 // Graphics_EndScene). A step is reached in a glide of GLIDE_MS (220 ms; the test key's ZoomGlide in test mode, 0 =
@@ -423,10 +425,6 @@ void zoom_editor_settle() {
 
 // The zoom against the level's own: 1 at its own zoom, 2 at twice as big, 0.5 at half (the editor's status line).
 double zoom_relative() { return g_made && g_steps[g_own] > 0 ? g_zoom / g_steps[g_own] : 1.0; }
-
-// Map pixels per pixel of the level's own screen: 1 at its own zoom, 2 zoomed out to 1/2 (camera.cpp: the
-// editor's margin past the map is that many times its own).
-double zoom_ratio() { return 1.0 / zoom_relative(); }
 
 // editor.cpp, Run the level: the zoom the editor had and the view's middle (map point), asked for again by
 // zoom_editor_restore when the editor is back.

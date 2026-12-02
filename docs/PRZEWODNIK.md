@@ -205,13 +205,21 @@ Misje grają się tak jak zawsze. Oto, co się zmieniło:
 
 ## 4. Własne mapy i POLIGON
 
-Mapa strategiczna ma **drugą stronę**. Przycisk `►►►` w jej prawym dolnym rogu prowadzi do **WLASNE
-MAPY**, a `◄◄◄` wraca do kampanii.
+Na lewo od przycisków menu stoi krótka kolumna z czterema kolejnymi, przyciskami OpenLocoland, od góry:
+
+- **OL** otwiera stronę **OPENLOCOLAND**: **WLASNE MAPY** i **WLASNE KAMPANIE**, na kampanie zrobione
+  przez graczy (na razie żadnej nie ma i strona to mówi).
+- Młotek i klucz (**Edytor map**) uruchamia edytor (zob. [edytor map](#5-edytor-map)).
+- Dwie strzałki (**Gra wieloosobowa**) to praca w toku, więc na razie przycisk jest wyłączony.
+- Zębatka (**Mody**) otwiera stronę **MODY**: mody, które gra znalazła w swoim folderze `mods` przy
+  starcie, zapaloną lampkę przy każdym w użyciu, a przy pozostałych, czy są wyłączone (pole **Mody** w
+  okienku startowym), czy nie dało się ich wczytać (`logs\mods.txt` mówi dlaczego).
 
 ![Strona własnych map](img/custom-maps-pl.jpg)
 
-- **EDYTOR MAP** w pierwszym wierszu uruchamia edytor (zob. [edytor map](#5-edytor-map)).
-- Pod nim są własne mapy: te dołączone do gry i te, które zrobisz albo dostaniesz od znajomych. Gra
+Na stronie **WLASNE MAPY**:
+
+- Są tu własne mapy: te dołączone do gry i te, które zrobisz albo dostaniesz od znajomych. Gra
   sama znajduje każdy folder mapy w `maps\` swojego folderu. Skopiowany albo usunięty folder pojawia
   się lub znika nawet przy otwartej stronie. Długą listę przewiniesz strzałkami obok niej, kółkiem
   myszy albo klawiszami w górę i w dół.
@@ -238,7 +246,9 @@ to gra zagra. Otworzysz w nim każdą mapę: nową, POLIGON albo misję kampanii
 własną nazwą, zanim zaczniesz ją zmieniać. POLIGON i szablon każda aktualizacja zapisuje od nowa, więc
 edytor zawsze zapisuje je pod nową nazwą (proponuje np. `poligon1`).
 
-**Uruchamianie.** Kliknij **EDYTOR MAP** na stronie własnych map. Gra uruchomi się od nowa w edytorze,
+**Uruchamianie.** Kliknij młotek i klucz w krótkiej kolumnie na lewo od przycisków menu
+(**Edytor map**). Gra uruchomi się
+od nowa w edytorze,
 na nowej pustej mapie: 2048 x 1536, trawa, jeszcze bez nazwy (NOWA MAPA). Skrót **Locoland - edytor
 map** na pulpicie od razu otwiera taką mapę.
 
@@ -279,10 +289,10 @@ Co widać:
   ZAPISANA MAPE** grają już muzykę samej mapy.
 - **Przyciski ? i menu** na lewym końcu paska, tam, gdzie gra ma przycisk pauzy.
 
-  **?** (albo `F1`) otwiera pomoc: 39 stron, które mówią w skrócie to, co ten rozdział. Na początku
+  **?** (albo `F1`) otwiera pomoc: 43 strony, które mówią w skrócie to, co ten rozdział. Na początku
   jest **spis treści**: po lewej kategorie (PODSTAWY, TORY I POCIAGI, OBIEKTY, MISJA I ZAPIS, TEREN,
   PRZYJAZDY I FABRYKI), po prawej strony tej pod myszą; kliknięcie otwiera stronę. Strona ma za
-  tytułem kategorię i numer (5 / 39). Strony zmieniasz strzałkami, `PgUp` / `PgDn` i kółkiem, a do
+  tytułem kategorię i numer (5 / 43). Strony zmieniasz strzałkami, `PgUp` / `PgDn` i kółkiem, a do
   spisu wracasz przez **SPIS TRESCI**, `Esc` albo prawy przycisk.
 
   **Żeby coś znaleźć, po prostu pisz** (albo najpierw kliknij lupę w prawym dolnym rogu okna). Pomoc
@@ -836,12 +846,16 @@ przyciskiem PRZESTAW w panelu przyjazdów).
   wszystkie, grupa po grupie. Strzałki przewracają strony, `[` `]` przechodzą po kolei, a napis podaje
   grupę wybranego wagonu i jego numer, np. WAGONY BOJOWE 5 / 23.
 
-  Wagon staje na torze pod kursorem (gdy blisko są dwa tory - na bliższym), a postawiony przy końcu
-  pociągu na tym samym torze dołącza się do niego. Zrób pociąg wroga: wybierz **WROG** w wierszu
+  Wagon staje na torze pod kursorem (gdy blisko są dwa tory - na bliższym), a postawiony blisko końca
+  pociągu na tym samym torze (do dwóch długości wagonu wzdłuż toru) albo tuż obok jego ostatniego wagonu
+  dołącza się do niego. Zrób pociąg wroga: wybierz **WROG** w wierszu
   **ARMIA** palety (albo naciśnij `A` przy stawianiu lub na postawionym pociągu) i postaw lokomotywę i
   działo. Pociąg bez **lokomotywy** nie pojedzie. Na zaznaczonym wagonie:
-  - `U` odczepia przed nim, `Shift+U` za nim (nic się przy tym nie przesuwa),
-  - `C` doczepia go do pociągu spotkanego wzdłuż tego samego toru (nie na torze obok),
+  - `U` odczepia przed nim, `Shift+U` za nim (nic się przy tym nie przesuwa); panel wagonu (prawy klik)
+    ma jeszcze **Z OBU STRON** i wtedy wagon zostaje sam,
+  - `C` doczepia go do pociągu spotkanego wzdłuż tego samego toru (nie na torze obok); wiersz **DOCZEP**
+    w panelu daje to przy każdym wolnym końcu wagonu, przed nim albo za nim, więc doczepisz też pierwszy
+    i ostatni wagon pociągu,
   - `R` zawraca pociąg, a `E` obraca jeden wagon w miejscu (lokomotywa tyłem w środku, działo na końcu),
   - przeciąganie kładzie pociąg na torze pod kursorem. Gdy się tam nie mieści (za krótki ślepy tor,
     inny pociąg), zostaje, a wiersz stanu mówi dlaczego.
@@ -951,13 +965,27 @@ wyłączone.
 - **STAWIAJ: POJEDYNCZO / ROZRZUC** (`X`) - osobno dla każdego obiektu i zapamiętane na następny raz.
   Trawa, krzaki i podobne rozrzucają się przy przeciąganiu, reszta idzie pojedynczo (dekoracja wraku
   już się nie rozrzuca). Drzewo albo kwiat też możesz rozrzucać.
-- **LOSOWA WYSOKOSC** - przy rozrzucaniu stawia każdy obiekt trochę wyżej albo niżej niż WYSOKOSC, losowo, najwyżej
-  o liczbę obok (`-` `+`). Podgląd pokazuje wysokość następnego.
+- **LOSOWA WYSOKOSC** stawia każdy obiekt, pojedynczo czy rozrzucany, trochę wyżej albo niżej niż WYSOKOSC, losowo,
+  najwyżej o liczbę obok (`-` `+`). Podgląd pokazuje wysokość następnego.
+- **Skrzynka z pieniędzmi** staje na najbliższym punkcie toru, stopień nad szynami. Z jej **NA TOR: WYL.**
+  (`N`) zostaje tam, gdzie ją kładziesz, na ziemi obok toru, jak niektóre skrzynki w misjach.
 
-**Kopiuj i wstaw.** `Ctrl+C` kopiuje zaznaczony obiekt (fortyfikację razem z działami), `Ctrl+V`
-wstawia kopię pod wskaźnikiem, a `Ctrl+D` obok oryginału. Każde z nich to jedno cofnięcie. Szyn i
-wagonów się nie kopiuje. Skopiowana fabryka albo semafor nie ma własnej linii, dopóki nie przeciągniesz
-jej na tor.
+**Kopiuj i wstaw.** `Ctrl+C` kopiuje to, co zaznaczone (fortyfikację razem z działami), `Ctrl+V`
+wstawia kopię pod wskaźnikiem, a `Ctrl+D` obok oryginału. Każde z nich to jedno cofnięcie. Szyny też
+się kopiują, razem z podsypką, stojącymi na nich pociągami i liniami jednokierunkowymi między nimi:
+ustaw w wierszu narzędzia Zaznacz **RAMKA BIERZE: TAKZE TORY**, a ramka weźmie także szyny. Wagon
+kopiuje się tylko razem z szynami, na których stoi. Skopiowana fabryka albo semafor bez swojego toru
+nie ma własnej linii, dopóki nie przeciągniesz jej na tor.
+
+**Odbicie lustrzane.** `Ctrl+M` odbija to, co zaznaczone, w miejscu, lewą stronę z prawą, a
+`Ctrl+Shift+M` górę z dołem. To samo robią wiersz **LUSTRO** narzędzia Zaznacz i **ODBIJ ZAZNACZONE**
+w Menu. Zaznaczony tor układa się na nowo w lustrze i dalej się łączy - szyny, zwrotnice, podsypka,
+most pod nimi, linie jednokierunkowe między jego punktami - a pociągi jadą razem z nim. Obiekty
+obracają się w drugą stronę, a to, co ma tylko jeden obrazek, jest rysowane odwrócone - w edytorze i w
+grze. Przy odbiciu góra-dół taki obiekt zostaje ze swoim obrazkiem: lustro pokazałoby jego tył, a tego
+nie namalowano. Rozkazy, przyjazdy i plany, które wskazują na odbijany tor, idą razem z nim. Teren, woda
+i to, co namalowane na ziemi, zostają, jak były. Gdy nic nie jest zaznaczone, odbija się kopia i `Ctrl+V` wstawi ją taką. Odbicie cofasz jednym
+cofnięciem.
 
 **Zestawy z misji** (Wszystkie obiekty). To, co autorzy zawsze stawiali razem, jest tu jednym obiektem,
 a jego panel wybiera część: słup graniczny ze świdrem (cały albo złamany), wyjście z poziomu z jego
@@ -1207,6 +1235,7 @@ stoi w ziemi, więc połóż pod nim wodę (Woda i lawa) albo obniż teren. **NA
 | PgUp / PgDn | zaznaczony obiekt wyżej / niżej o 4 (z Shiftem o 16); przy stawianiu: wysokość obiektu; narzędzie Tory: następna szyna wznosi się / opada (także Ctrl+kółko) |
 | Home | zaznaczony obiekt z powrotem na ziemi; przy stawianiu: obiekt stanie na ziemi |
 | Ctrl+C / Ctrl+V / Ctrl+D | kopiuj zaznaczony obiekt / wstaw go pod wskaźnikiem / powiel obok oryginału |
+| Ctrl+M / Ctrl+Shift+M | odbij zaznaczone lewo-prawo / góra-dół (gdy nic nie zaznaczono: kopię, do Ctrl+V) |
 | Ctrl+G | stawianie na siatce (jej rozmiar jest w rzędzie) |
 | N | stawianie na linii pobliskiego toru |
 | J / Shift+J | Sprawdź tory (menu): następne / poprzednie miejsce |

@@ -18,7 +18,9 @@ std::vector<ModPaletteObject> mods_palette();
 // panel's click-and-hold strip after the game's units.
 std::vector<int> mods_cars();
 
-// The script's ModVehicle(n) (extern 220, restart.cpp's dispatch): true when `function` was it.
+// The script's ModVehicle(n), ModVehicles(), MouseScreenX/Y(), ModBoxWidth() (externs 220-223, 227) and ModCount(), ModName(n),
+// ModState(n) (224-226; restart.cpp's dispatch):
+// true when `function` was one of them.
 bool mods_extern(unsigned char* world, int function);
 
 // Whether a number is a mod's object type now (its number comes from the merge: mods_merge.h, numbers.tsv).

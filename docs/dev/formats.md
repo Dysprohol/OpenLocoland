@@ -397,15 +397,18 @@ maps\<name>\<name>.map` in the game folder starts it the same way by hand, after
 (window or full screen as chosen there); in a `build.py --dev` build `run_map.cmd` does that too:
 a double-click starts the sample, `run_map maps\<name>\<name>.map` any map.
 
-**The custom maps page** (`game/maps/menu.lgc.patch`). The strategic map of the main menu has
-a second page, "WLASNE MAPY" / "CUSTOM MAPS": the page buttons of the briefings (VID 476 next,
-VID 475 previous; also the arrow keys) lead from the map of the campaign to it and back. It
+**The custom maps page** (`game/maps/menu.lgc.patch`). "WLASNE MAPY" / "CUSTOM MAPS" opens from
+the first row of the OPENLOCOLAND page (below); its previous button (VID 475, also the left arrow
+key) and Esc go back to that page. Without the column (no VID 949: "The OPENLOCOLAND page") it is the strategic map's second
+page as it was first made: the page buttons of the briefings (VID 476 next, VID 475 previous;
+also the arrow keys) lead from the map of the campaign to it and back. It
 uses only graphics of the game: the empty picture with the button bar (VID 484, like the help
 pages) and, for each entry, the lamp of the in-game strategic map (VID 472, the mission dots
 VID 468 would show the name of a campaign mission as their mouse tip) with its title in the
-menu font; a click on a row (lamp or title) picks it. "EDYTOR MAP" / "MAP EDITOR" (keys
-`MenuHeader7` and `MenuCustomEditor` of `strings.ini`; without them the English text is shown) is
-the first row, and under it six rows of the list of maps, which has any length and scrolls: the
+menu font; a click on a row (lamp or title) picks it. Seven rows show the list of maps (title:
+`MenuHeader7` of `strings.ini`; without it the English text is shown); without the column
+"EDYTOR MAP" / "MAP EDITOR" (`MenuCustomEditor`) is the first row and six rows of the list are
+under it. The list has any length and scrolls: the
 up and down arrows beside it (the arrows of the player list's difficulty, VID 447/448, as types of
 their own, VIDs 940/941 in `game/objects.override`, so their mouse tips say "Przewin liste w
 gore/dol" - `MenuVid940AllDir`/`MenuVid941AllDir` - and not the difficulty's; each shows only when
@@ -417,8 +420,8 @@ from the folders of `maps\` each time the page is made (the script language cann
 "Map files" below); the menu shows what the list holds. A map shows its
 briefing pages (`maps\<folder>\brief.lst`) under its title, with a previous button back to the
 list on the first page, and the start button loads `maps\<folder>\<folder>.map` the way a
-campaign mission starts. "EDYTOR MAP" calls `StartEditor(map)` in `menu.lgc`, the one place the
-menu starts the editor from: fade, music off, then LocoFix's `StartEditorMode` (extern 200)
+campaign mission starts. The column's MAP EDITOR button (and "EDYTOR MAP" without the column)
+calls `StartEditor(map)` in `menu.lgc`, the one place the menu starts the editor from: fade, music off, then LocoFix's `StartEditorMode` (extern 200)
 starts the game again in editor mode on `maps\template\template.map`, which opens as a new empty
 map (see "Editor mode", "The map the editor starts on"). Each map row has an "edit the map" icon
 right of its title (VID 945, `Custom maps edit`: the hammer and the wrench of the state bar's atlas,
@@ -445,6 +448,74 @@ page opening at the menu's start when the flag matches, and - with the player da
 HKCU (`BUGS.md` F15) - the return: after the sandbox, "Wyjdz do menu glownego" of its Esc menu
 opens the main menu on the custom maps page, and so does a new start of the game straight
 into `maps\menu.map` after a run of the sandbox (the flag 2 read from the registry).
+
+**The OPENLOCOLAND page** (`game/maps/menu.lgc.patch`). OpenLocoland's own part of the main
+menu, made to look like part of the original. The menu's picture (VID 465, `vid\465back.vid`)
+gets a short second column of the machine left of the game's own, level with its top, with four
+sockets (`patch_data.make_menu_background`, at build time from the player's picture: its top with
+the first socket, the third socket's piece twice and the last socket with the foot, 80 px to the left,
+each row from where the game's column's left edge really is - no chips of the wall it was cut from
+-, its light scaled to the wall it now stands on; the valve beside its top is copied whole and its
+pipe runs on into the game's column, whose elbow there becomes a straight pipe). A picture it does
+not know is copied as it is. The four buttons are VID 949 (`Menu OpenLocoland buttons`,
+`vid\949olbutt.vid`, `patch_data.make_menu_buttons`): the game's round button (VID 467) without its
+sign - each look's disc the median of its seven directions, the sign's pixels filled in from around
+-, with a sign of our own drawn in its colour (the brightest for the lit looks, the darkest for the
+unlit, dim and blurred for the disabled one; lines about two pixels wide with soft edges, drawn four
+times as big and reduced, all inside the disc's rim, as the game's signs), top to bottom: direction 0
+an "OL", 1 a hammer and a wrench, 2 two arrows, 3 a cog; the five looks (STAND, STOP_MOVE open page,
+GO under the mouse with the game's click sound, START_MOVE, OPEN off) are the game's, one frame
+each, frame = look * 4 + direction. Their mouse tips are `MenuVid949Dir0`-`3` of `[MouseTips]`. OL
+opens this page, MAP EDITOR starts the editor on the template, MULTIPLAYER is a work in progress: its
+frames are the off look in every look (`MENU_SIGNS_OFF`) but it is not disabled - a disabled button
+shows no mouse tip - so its tip says so and a click does nothing; MODS opens the MODS page (below); the button of the page shown is lit as the game's are
+(`EnableButtons`: 467 for the game's pages, 949 direction 0 for this page, its custom maps and
+campaigns, 3 for the MODS page), all are off with no player, and Tab goes on from EXIT to OL and
+MODS. The menu's states 8 (`MENU_MODULE`), 9 (`MENU_CAMPAIGNS`) and 10 (`MENU_MODS`) are ours, with
+titles `MenuHeader8`-`10`.
+
+The page is the custom maps page's empty picture (VID 484) with two rows of lit lamps (VID 472):
+CUSTOM MAPS and CUSTOM CAMPAIGNS (`MenuModuleRow0`-`1`), the players' own maps and, later, their own
+campaigns. A click on a row opens it; up and down (or the wheel) choose a row, shown
+white, and Enter or Space opens it. CAMPAIGNS is a text page (`maps\campaign.lst`, its pages
+`maps\campaign1.txt`: English in `game/maps/`, the packs' in `lang/<code>/game/menus/`) that says
+there are none yet; its previous button and Esc go back to this page. The thanks are in Credits
+alone, not on this page: `maps\thanks.lst` lists the thanks pages after `maps\menu5.lst`'s
+(`CreditsPage`, `MenuPageCount`), so they turn like Credits' and the previous button goes on into
+the game's credits. They are written at build time by `tools/thanks.py` from `lang/thanks.txt`, the
+one list of thanks - the author's opening words (the first page, edited there), then the nicks and
+what each gave, in English and in the packs' languages (what a language does not have is English;
+words longer than a page go on to the next one) - which the README's "Thanks" is printed from too
+(`tools/thanks.py --readme`): pages of the game's own format, at most 14 lines of 44 characters,
+CRLF, the pack's code page, the nicks white (ESC 07 ... ESC 02) and in their own letters, the
+rest in capitals; English in the root's `maps\`, a pack's own in `lang\<code>\maps\`.
+`check_lang.py` checks their letters against the packs' fonts, and their lines and widths, and the
+campaigns page's, against the page. Credits, Help and the campaigns page also turn with Page Up /
+Page Down and the mouse wheel.
+
+The MODS page (`MENU_MODS`) lists the mods LocoFix found when the game started (the folders of
+`mods\` with a `mod.ini`: `src/LocoFix/mods.cpp`, `docs/dev/mods.md`) through three
+script functions of LocoFix: `ModCount()` (extern 224), `ModName(n)` (225, the n-th mod's name in
+the pack's code page) and `ModState(n)` (226: 1 in use, 0 not loaded, 2 not loaded because the
+launcher's Mods box is off). Each row is the custom maps page's: a lit lamp for a mod in use, its
+name, and its state at `MODS_STATE_X` (`MenuModInUse`, `MenuModOff`, `MenuModNotLoaded`); seven rows
+at a time, scrolled by the arrows (VIDs 940/941), the wheel, up / down and Page Up / Page Down. The
+page's last line says what to do when there are none (`MenuModsNone`), when they are off
+(`MenuModsOff`) or when one was not loaded (`MenuModsWhy`: `logs\mods.txt` says why). The page only
+shows; mods are switched in the launcher.
+
+Campaigns are not played yet. A proposal for their files, so a campaign can be one folder like a
+custom map: `maps\<campaign>\campaign.ini` in place of `<campaign>.map` - its title per language
+and `maps=` the folders of its maps in order - with each map a custom map in a subfolder
+(`maps\<campaign>\<map>\<map>.map`, its script, texts and `brief.lst` as now), the campaign's own
+first pages in `maps\<campaign>\brief.lst`, and each player's progress in the registry next to
+the campaign's (`c<player>_<campaign>`: the maps won). The page would list the folders that hold a
+`campaign.ini` as the custom maps page lists maps (LocoFix writes the list). Nothing of it is
+built.
+
+Without VID 949 (`patch_data.make_menu_buttons` refuses button pictures it does not know; `build.py`
+says so) the menu has no column buttons and works as before the page: the custom maps page is the
+strategic map's second page with its editor row (`ol_buttons` in `menu.lgc`).
 
 **Map files** (`src/LocoFix/custom_maps.cpp`). A custom map is a folder of `maps\` that holds
 `<folder>.map` - with its script `<folder>.lgc`, its texts, `brief.lst` and, with a picture of its
