@@ -1245,7 +1245,11 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       not the second's. In the test rig, the held editor on mission 13 at 1920 x 1080, switched in one run: the
       copy back 1.5 -> 0.04 ms a frame with the Select tool (the rows above the bar 1.55 -> 0.28 ms), the palette
       window's part 10.8 -> 6.0 ms (26 -> 42 frames a second), an object's panel 5.5 -> 2.05 ms; held frames the
-      same to the pixel both ways. Test command `c40063` switches it,
+      same to the pixel both ways. The mask holds the two rounds one above the other, so it can be up to twice the
+      screen's height: it is never cut to the screen's size (cut, a box taller than half the screen - the cheats'
+      Shift+B list in a 1600 x 900 window - wrote past its end and the game crashed, found on a test build), and
+      every surface a put writes is checked against what it must hold first (too small: that put goes the engine's
+      way, once in `LocoFix.log`). Test command `c40063` switches it,
   107. the minimap's points the same way (`minimap.cpp`, fix 58): its two batches a frame, the rail points and the
       dots, went back through a clip list of their blocks too; now through the keyed mask of 106. In the test rig,
       the held editor on mission 13 at 1920 x 1080: the minimap 1.6 -> 0.55 ms a frame (its two puts 1.25 -> 0.15

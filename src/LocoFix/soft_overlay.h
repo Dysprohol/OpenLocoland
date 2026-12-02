@@ -63,7 +63,7 @@ private:
     };
     std::vector<Box> boxes_;
     std::vector<Box> masks_;   // fix 106: the blocks' masks, two rounds one above the other
-    IDirectDrawSurface7* box_surface(IDirectDrawSurface7* back, int w, int h, std::vector<Box>& boxes);
+    IDirectDrawSurface7* box_surface(IDirectDrawSurface7* back, int w, int h, std::vector<Box>& boxes, bool mask = false);
     bool blocks_by_keys(uint8_t* g, IDirectDrawSurface7* back, int bl, int bt, int br, int bb, Stage& stage);
     unsigned uses_ = 0;
     IDirectDrawSurface7* cut_ = nullptr;       // a 16-bit texture: the picture's colour cut as a lock's copy cuts it
