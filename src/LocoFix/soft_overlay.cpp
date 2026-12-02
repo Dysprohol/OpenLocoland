@@ -24,6 +24,7 @@ struct Stage {   // the profiler's time of an overlay stage (prof::add_put_stage
 
 namespace {
 
+
 constexpr uint16_t FILL[2] = {0x0000, 0xFFFF};
 
 template <typename T> T& at(void* base, size_t offset) { return *reinterpret_cast<T*>(static_cast<uint8_t*>(base) + offset); }
@@ -182,12 +183,12 @@ bool Overlay::ensure_surfaces(IDirectDrawSurface7* back) {
 // has dgVoodoo upload the whole surface - a screen-sized one, as fix 59 had, cost 1.2 ms a Blt at 1920 x 1080 in the
 // test rig, one of the box's size 0.02 ms. Up to 8 kept, the one used longest ago made anew. perf::off(60) (test
 // commands 40053, 40056, 40057): one of the screen's size, as before.
-IDirectDrawSurface7* Overlay::box_surface(IDirectDrawSurface7* back, int w, int h) {
+IDirectDrawSurface7* Overlay::box_surface(IDirectDrawSurface7* back, int w, int h, std::vector<Box>& boxes) {
     const bool whole = perf::off(60);
     w = whole ? w_ : (std::min)((w + 63) / 64 * 64, w_);
     h = whole ? h_ : (std::min)((h + 31) / 32 * 32, h_);
     ++uses_;
-    for (Box& b : boxes_)
+    for (Box& b : boxes)
         if (b.w == w && b.h == h) {
             if (b.s->IsLost() == DDERR_SURFACELOST && FAILED(b.s->Restore())) return nullptr;
             b.used = uses_;
@@ -199,12 +200,12 @@ IDirectDrawSurface7* Overlay::box_surface(IDirectDrawSurface7* back, int w, int 
     make_surface(dd, back, s, w, h, DDSCAPS_OFFSCREENPLAIN | DDSCAPS_SYSTEMMEMORY);
     dd->Release();
     if (!s) return nullptr;
-    if (boxes_.size() >= 8) {
-        auto oldest = std::min_element(boxes_.begin(), boxes_.end(), [](const Box& a, const Box& b) { return a.used < b.used; });
+    if (boxes.size() >= 8) {
+        auto oldest = std::min_element(boxes.begin(), boxes.end(), [](const Box& a, const Box& b) { return a.used < b.used; });
         oldest->s->Release();
-        boxes_.erase(oldest);
+        boxes.erase(oldest);
     }
-    boxes_.push_back({w, h, s, uses_});
+    boxes.push_back({w, h, s, uses_});
     return s;
 }
 
@@ -229,7 +230,7 @@ bool Overlay::put(uint8_t* g, IDirectDrawSurface7* back) {
     while (used[key >> 3] & (1 << (key & 7))) ++key;
     // the pixels drawn into a surface of their box's size, from its top left
     stage.to(prof::PS_SCAN);
-    IDirectDrawSurface7* box = box_surface(back, right_ + 1 - left_, bottom_ + 1 - top_);
+    IDirectDrawSurface7* box = box_surface(back, right_ + 1 - left_, bottom_ + 1 - top_, boxes_);
     DDSURFACEDESC2 d = {};
     d.dwSize = sizeof d;
     if (!box || FAILED(box->Lock(nullptr, &d, DDLOCK_WAIT | DDLOCK_WRITEONLY, nullptr))) return false;
@@ -242,6 +243,17 @@ bool Overlay::put(uint8_t* g, IDirectDrawSurface7* back) {
     }
     box->Unlock(nullptr);
     stage.to(prof::PS_BOX);
+    RECT drawn = {left_, top_, right_ + 1, bottom_ + 1};
+    RECT from = {0, 0, right_ + 1 - left_, bottom_ + 1 - top_};
+    DDCOLORKEY ck = {key, key};
+    if (FAILED(box->SetColorKey(DDCKEY_SRCBLT, &ck))) return false;
+    if (!perf::off(106)) {
+        if (!blocks_by_keys(g, back, bl, bt, br, bb, stage)) return false;
+        const bool ok = SUCCEEDED(back->Blt(&drawn, box, &from, DDBLT_KEYSRC | DDBLT_WAIT, nullptr));
+        device_scene(g, 5);
+        stage.to(prof::PS_KEY);
+        return ok;
+    }
     // the blocks: a drawn pixel (x, y) marks (x - 1 .. x, y - 1 .. y); rows of runs, a run that goes on from
     // the row above with the same columns makes that rectangle taller
     static std::vector<RECT> rects;
@@ -289,11 +301,8 @@ bool Overlay::put(uint8_t* g, IDirectDrawSurface7* back) {
     rgn->rdh.nRgnSize = static_cast<DWORD>(rects.size() * sizeof(RECT));
     rgn->rdh.rcBound = {bl, bt, br, bb};
     std::memcpy(rgn->Buffer, rects.data(), rects.size() * sizeof(RECT));
-    DDCOLORKEY ck = {key, key};
     RECT area = {bl, bt, br, bb};
-    RECT drawn = {left_, top_, right_ + 1, bottom_ + 1};
-    RECT from = {0, 0, right_ + 1 - left_, bottom_ + 1 - top_};
-    if (FAILED(box->SetColorKey(DDCKEY_SRCBLT, &ck)) || FAILED(blocks_->SetClipList(rgn, 0))) return false;
+    if (FAILED(blocks_->SetClipList(rgn, 0))) return false;
     stage.to(prof::PS_RECTS);
     device_scene(g, 6);
     bool ok = SUCCEEDED(cut_->Blt(&area, back, &area, DDBLT_WAIT, nullptr));
@@ -309,6 +318,70 @@ bool Overlay::put(uint8_t* g, IDirectDrawSurface7* back) {
     device_scene(g, 5);
     stage.to(prof::PS_KEY);
     return ok;
+}
+
+// Fix 106: the 2 x 2 blocks cut to 16 bits without a clip list. A clipped Blt costs dgVoodoo a draw for each
+// rectangle of the list, and the blocks of text are thousands of rectangles: in the test rig 1.5 ms a frame of the
+// editor's Select tool and 5-6 ms with the palette window open went to that one Blt. Instead the area is copied
+// through the 16-bit texture whole, a mask (system memory, the area's size) marks every pixel outside the blocks
+// in it with a key colour by a colour-keyed Blt (the blocks' pixels in the mask are transparent), and the texture
+// goes back onto the picture with that key: only the blocks change, to their 16-bit colour. A block whose 16-bit
+// colour is the key itself would be left as it was, so it is done twice with two different keys: whatever the
+// first left out has the first key's colour, which is not the second's - after both every block is cut, the rest
+// untouched, the same pixels as the clip list's. Called inside the device's scene ended (left so).
+bool Overlay::blocks_by_keys(uint8_t* g, IDirectDrawSurface7* back, int bl, int bt, int br, int bb, Stage& stage) {
+    constexpr uint16_t THROUGH = 0x0001;                 // the mask's pixels of the blocks: its own key
+    constexpr uint16_t KEYS[2] = {0xF81F, 0x07E0};       // the two rounds' keys outside them
+    const int aw = br - bl, ah = bb - bt;
+    IDirectDrawSurface7* mask = box_surface(back, aw, 2 * ah, masks_);
+    DDSURFACEDESC2 d = {};
+    d.dwSize = sizeof d;
+    if (!mask || FAILED(mask->Lock(nullptr, &d, DDLOCK_WAIT | DDLOCK_WRITEONLY, nullptr))) return false;
+    // a pixel (x, y) of the area is in a block when one of (x .. x + 1, y .. y + 1) was drawn
+    static std::vector<uint8_t> below;   // per column: drawn at y or y + 1
+    below.assign(static_cast<size_t>(aw) + 1, 0);
+    const int w = w_;
+    for (int i = 0; i < ah; ++i) {
+        const int y = bt + i;
+        std::fill(below.begin(), below.end(), static_cast<uint8_t>(0));
+        for (int dy = 0; dy < 2; ++dy) {
+            const int sy = y + dy;
+            if (sy < top_ || sy > bottom_) continue;
+            const uint8_t* row = &set_[static_cast<size_t>(sy) * w];
+            for (int x = left_; x <= right_; ++x) below[x - bl] |= row[x];
+        }
+        auto* r0 = reinterpret_cast<uint16_t*>(static_cast<uint8_t*>(d.lpSurface) + i * d.lPitch);
+        auto* r1 = reinterpret_cast<uint16_t*>(static_cast<uint8_t*>(d.lpSurface) + (ah + i) * d.lPitch);
+        for (int j = 0; j < aw; ++j) {
+            const bool block = below[j] | below[j + 1];
+            r0[j] = block ? THROUGH : KEYS[0];
+            r1[j] = block ? THROUGH : KEYS[1];
+        }
+    }
+    mask->Unlock(nullptr);
+    DDCOLORKEY through = {THROUGH, THROUGH};
+    if (FAILED(mask->SetColorKey(DDCKEY_SRCBLT, &through))) return false;
+    stage.to(prof::PS_RECTS);
+    device_scene(g, 6);
+    RECT area = {bl, bt, br, bb};
+    for (int round = 0; round < 2; ++round) {
+        RECT part = {0, round * ah, aw, round * ah + ah};
+        DDCOLORKEY key = {KEYS[round], KEYS[round]};
+        if (FAILED(cut_->Blt(&area, back, &area, DDBLT_WAIT, nullptr)) ||
+            FAILED(cut_->Blt(&area, mask, &part, DDBLT_KEYSRC | DDBLT_WAIT, nullptr)) ||
+            FAILED(cut_->SetColorKey(DDCKEY_SRCBLT, &key))) {
+            device_scene(g, 5);
+            return false;
+        }
+        stage.to(prof::PS_CUT);
+        const bool ok = SUCCEEDED(back->Blt(&area, cut_, &area, DDBLT_KEYSRC | DDBLT_WAIT, nullptr));
+        stage.to(prof::PS_BACK);
+        if (!ok) {
+            device_scene(g, 5);
+            return false;
+        }
+    }
+    return true;
 }
 
 void Overlay::write_into(uint16_t* bits, int pitch) const {

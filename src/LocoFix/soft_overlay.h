@@ -18,6 +18,8 @@ struct IDirectDrawClipper;
 
 namespace soft_overlay {
 
+struct Stage;   // soft_overlay.cpp: the profiler's time of a stage
+
 class Overlay {
 public:
     explicit Overlay(const char* name) : name_(name) {}
@@ -44,7 +46,6 @@ private:
     };
     bool ensure_surfaces(IDirectDrawSurface7* back);
     bool make_surface(void* dd, IDirectDrawSurface7* back, IDirectDrawSurface7*& s, int w, int h, DWORD caps);
-    IDirectDrawSurface7* box_surface(IDirectDrawSurface7* back, int w, int h);
 
     const char* name_;
     Watched pass_[2];
@@ -59,6 +60,9 @@ private:
         unsigned used;
     };
     std::vector<Box> boxes_;
+    std::vector<Box> masks_;   // fix 106: the blocks' masks, two rounds one above the other
+    IDirectDrawSurface7* box_surface(IDirectDrawSurface7* back, int w, int h, std::vector<Box>& boxes);
+    bool blocks_by_keys(uint8_t* g, IDirectDrawSurface7* back, int bl, int bt, int br, int bb, Stage& stage);
     unsigned uses_ = 0;
     IDirectDrawSurface7* cut_ = nullptr;       // a 16-bit texture: the picture's colour cut as a lock's copy cuts it
     IDirectDrawClipper* blocks_ = nullptr;
