@@ -18,6 +18,7 @@
 // the group MODS and army 0 by default.
 #include "patch.h"
 
+#include "mod_icons.h"
 #include "mods.h"
 #include "mods_merge.h"
 
@@ -70,6 +71,19 @@ std::map<int, ObjectName> g_names;              // the mods' object types in use
 std::vector<std::pair<std::string, int>> g_numbers;   // numbers.tsv: every mod:name -> number given so far
 std::map<int, int> g_classes;                   // the spriteClass of every type, of the merged data (the maps' SPRD)
 std::vector<ModPaletteObject> g_palette;
+
+// The mods' types' icons (mod_icons.h): which types get a frame of the atlases, and the atlases the merged
+// objects.res names instead of the game's (mods\.merged\455icon.vid...), written as the game opens objects.res.
+struct Atlas {
+    std::string image;    // the game's picture of the atlas type (vid\455icon.vid)
+    std::string merged;   // the merged one, relative to the game folder
+};
+mods_merge::Res g_res;                          // the merged objects.res, for making the icons
+std::vector<mod_icons::IconPlan> g_icons;
+std::vector<Atlas> g_atlases;
+std::vector<std::string> g_icon_notes;          // what each icon was made of, for logs\mods.txt
+std::string g_merged_plain;                     // the merged objects.res without the icons: when an atlas cannot be written
+std::vector<std::string> g_order;               // the mods applied, in the order they were
 
 bool read_enabled() {
     HKEY key;
@@ -159,6 +173,115 @@ void read_palette(const Mod& mod, const std::string& path) {
     }
 }
 
+bool read_game_file(const std::string& rel, std::string& out) {   // a picture the game would open: the pack's copy first
+    const std::string path = language_file(rel);
+    return mods_merge::read_file(path.size() > 1 && path[1] == ':' ? path : g_folder + path, out);
+}
+
+// The icons' plan: the types of the mods applied that get a frame of the atlases (mod_icons.h plan_icons), the
+// atlas types' pictures pointed at the merged atlases and their nDir raised to the frames. Nothing when an atlas
+// cannot be read or the three do not have the same frames: the types keep the icons of the weapons they took.
+void plan_icons(mods_merge::Res& res, size_t game_weapons, const std::vector<mods_merge::ModResult>& results) {
+    int frames = -1;
+    std::vector<Atlas> atlases;
+    for (int nvid : mod_icons::ICON_ATLASES) {
+        const mods_merge::Object* ob = mod_icons::object_of(res, nvid);
+        std::string data;
+        int n = 0, size = 0;
+        if (!ob) continue;   // an edition without the bigger interface's copies
+        if (!read_game_file(ob->image, data) || !mod_icons::atlas_info(data, n, size) || (frames >= 0 && n != frames)) {
+            patch::log("mods: the icon atlas %s cannot be read or differs from the others - no icons for the mods' types",
+                       ob->image.c_str());
+            return;
+        }
+        frames = n;
+        atlases.push_back({ob->image, "mods\\.merged\\" + ob->image.substr(ob->image.find_last_of("\\/") + 1)});
+    }
+    if (frames < 0 || frames >= mod_icons::MOST_FRAMES) return;
+    std::vector<std::tuple<std::string, std::string, int>> added;
+    for (const std::string& folder : g_order)
+        for (const mods_merge::ModResult& r : results)
+            if (r.folder == folder && r.applied)
+                for (const auto& [id, nvid] : r.objects) added.emplace_back(folder, id, nvid);
+    const auto exists = [](const std::string& rel) { return mods_merge::is_file(g_folder + rel); };
+    const auto readable = [&res](int nvid) {
+        std::vector<mod_icons::Layer> layers;
+        std::string why;
+        return mod_icons::icon_layers(res, nvid, read_game_file, layers, why);
+    };
+    g_icons = mod_icons::plan_icons(res, game_weapons, added, frames, mod_icons::MOST_FRAMES - frames, exists, readable);
+    if (g_icons.empty()) return;
+    for (mods_merge::Object& ob : res.objects)
+        for (const Atlas& a : atlases)
+            if (_stricmp(ob.image.c_str(), a.image.c_str()) == 0) {
+                ob.image = a.merged;
+                mod_icons::set_fixed_int(ob, 0x70, frames + static_cast<int>(g_icons.size()));   // nDir: every frame
+            }
+    g_atlases = atlases;
+}
+
+// The merged atlases in mods\.merged\ (each written only when its bytes change), as the game opens objects.res -
+// outside the loader's lock, for the mods' own icon pictures (WIC). False when one cannot be made or written.
+bool write_icons() {
+    if (g_icons.empty()) return true;
+    IWICImagingFactory* wic = nullptr;
+    bool com = false;
+    for (const mod_icons::IconPlan& p : g_icons)
+        if (!p.own.empty() && !wic) {
+            com = SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE));
+            if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic)))) wic = nullptr;
+            break;
+        }
+    const auto load = [wic](const std::string& rel, mod_icons::Picture& p, std::string& why) {
+        if (!wic) return why = "Windows' picture reader (WIC) is not available", false;
+        const std::string path = g_folder + rel;
+        return mod_icons::load_picture(wic, wide(path, CP_ACP), p, why);
+    };
+    bool ok = true;
+    g_icon_notes.assign(g_icons.size(), std::string());
+    for (const Atlas& a : g_atlases) {
+        std::string data;
+        int frames = 0, size = 0;
+        if (!read_game_file(a.image, data) || !mod_icons::atlas_info(data, frames, size)) {
+            ok = false;
+            break;
+        }
+        std::vector<mod_icons::Picture> icons;
+        for (size_t i = 0; i < g_icons.size(); ++i) {
+            std::string note;
+            icons.push_back(mod_icons::icon_of(g_res, g_icons[i], size, read_game_file, load, note));
+            if (g_icon_notes[i].empty()) g_icon_notes[i] = note;
+        }
+        const std::string merged = mod_icons::atlas_with(data, icons), path = g_folder + a.merged;
+        std::string old;
+        if (merged.empty()) {
+            ok = false;
+            break;
+        }
+        if (mods_merge::read_file(path, old) && old == merged) continue;
+        CreateDirectoryA((g_folder + "mods\\.merged").c_str(), nullptr);
+        FILE* f = std::fopen((path + ".new").c_str(), "wb");
+        const bool written = f && std::fwrite(merged.data(), 1, merged.size(), f) == merged.size();
+        if (f) std::fclose(f);
+        if (!written || !MoveFileExA((path + ".new").c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+            DeleteFileA((path + ".new").c_str());
+            ok = false;
+            break;
+        }
+    }
+    if (wic) wic->Release();
+    if (com) CoUninitialize();
+    if (!ok) {
+        patch::log("mods: the icon atlases could not be written - the mods' types keep their weapons' icons");
+        g_merged = g_merged_plain;
+        g_icons.clear();
+        return false;
+    }
+    for (size_t i = 0; i < g_icons.size(); ++i)
+        patch::log("mods: icon %d for %s:%s (%s)", g_icons[i].frame, g_icons[i].folder.c_str(), g_icons[i].id.c_str(), g_icon_notes[i].c_str());
+    return true;
+}
+
 void merge() {
     std::string data, why;
     mods_merge::Res res;
@@ -173,7 +296,8 @@ void merge() {
     const std::string numbers_path = g_folder + "mods\\.merged\\numbers.tsv";
     g_numbers = mods_merge::read_numbers(numbers_path);
     const std::string numbers_before = mods_merge::numbers_text(g_numbers);
-    const std::vector<mods_merge::ModResult> results = mods_merge::apply_mods(res, g_folder + "mods", g_numbers);
+    const size_t game_weapons = res.weapons.size();
+    const std::vector<mods_merge::ModResult> results = mods_merge::apply_mods(res, g_folder + "mods", g_numbers, &g_order);
     // the table goes on from merge to merge: a name keeps its number, so a map saved here finds its objects again
     if (mods_merge::numbers_text(g_numbers) != numbers_before) {
         CreateDirectoryA((g_folder + "mods\\.merged").c_str(), nullptr);
@@ -200,7 +324,12 @@ void merge() {
         g_mods.push_back(m);
         any = any || r.applied;
     }
-    if (any) g_merged = mods_merge::write_res(res);
+    if (any) {
+        g_merged_plain = mods_merge::write_res(res);
+        plan_icons(res, game_weapons, results);
+        g_merged = mods_merge::write_res(res);
+        g_res = res;
+    }
     for (const mods_merge::Object& ob : res.objects) g_classes[ob.nvid] = static_cast<int>(mods_merge::u32(ob.fixed, 4));
     for (const Mod& m : g_mods) {
         if (!m.applied) continue;
@@ -264,6 +393,9 @@ void write_report(bool used) {
     for (const auto& [nvid, n] : g_names)
         std::fprintf(f, "%s = %d: %s\r\n", n.id.c_str(), nvid,
                      !n.chosen.empty() ? n.chosen.c_str() : !n.english.empty() ? n.english.c_str() : "(no name in its lang\\)");
+    for (size_t i = 0; i < g_icons.size(); ++i)
+        std::fprintf(f, "icon %d: %s:%s, %s\r\n", g_icons[i].frame, g_icons[i].folder.c_str(), g_icons[i].id.c_str(),
+                     i < g_icon_notes.size() ? g_icon_notes[i].c_str() : "");
     std::fclose(f);
 }
 
@@ -443,55 +575,83 @@ std::string map_copy(const std::string& rel) {
 //
 // The developers' build mode (dokeys.lgc, Shift+B with the cheat keys on, then a letter: a vehicle at the cursor) has
 // every letter taken. The mods' vehicles - the types their palette.tsv puts into a vehicles' group, in the mods'
-// order - take the digits 1-9 there (game/maps/script/dokeys.lgc.patch asks ModVehicle(n) for the number, which is
-// not the same on every computer), and the mode's list on the screen (maps\shiftb.txt in the chosen language) gets a
-// line for each of them, in the list's own box, named as the player sees them.
+// order - get a box of their own beside the game's list (game/maps/script/dokeys.lgc.patch), as many as there are, a
+// page of BUILD_ROWS at a time: a click on a line makes that vehicle where the cursor was when Shift+B was pressed,
+// the digits 1-9 the page's first nine at the cursor, Page Up / Page Down or a click on the box's last line turn the
+// pages. The script asks ModVehicle(n) for the number (not the same on every computer) and opens the page as
+// maps\shiftb_mods<page>.txt, which is written here, in the game list's own box and font, named as the player sees
+// them. The game's list (maps\shiftb.txt) stays as it is.
 
-std::string g_shiftb;   // the list with the mods' vehicles, written once (empty: the game's own list)
+constexpr int BUILD_ROWS = 26;    // dokeys.lgc.patch's MOD_ROWS
+constexpr int BUILD_WIDTH = 33;   // the letters between the box's sides (35 with them: dokeys.lgc.patch's MOD_W; the game's list 27)
 
-std::string build_mode_list(const std::string& rel) {
-    if (!g_shiftb.empty()) return g_shiftb;
+// A text in the list's font (shiftb.bmp, font 12): the Russian pack's has Cyrillic, the others only the plain letters,
+// so their names are written without diacritics, as the game's own list does ("Mozdzierz").
+std::string build_list_text(const std::string& utf8) {
+    if (language_codepage() == 1251) return narrow(wide(utf8, CP_UTF8), 1251);
+    const std::wstring w = wide(utf8, CP_UTF8);
+    std::wstring folded(w.size() * 3 + 1, L'\0');
+    folded.resize(FoldStringW(MAP_COMPOSITE, w.c_str(), static_cast<int>(w.size()), &folded[0], static_cast<int>(folded.size())));
+    std::string out;
+    for (wchar_t c : folded) {
+        if (c == L'\x0142' || c == L'\x0141') c = c == L'\x0142' ? L'l' : L'L';   // l with stroke: no composite
+        if (c < 128) out += static_cast<char>(c);
+    }
+    return out;
+}
+
+// The box's line: its sides (\x80, \x81) round BUILD_WIDTH letters.
+std::string build_list_line(std::string text) {
+    text.resize(BUILD_WIDTH, ' ');
+    return "\x80" + text + "\x81\r\n";
+}
+
+// The page (1 the first) of the mods' box, written once to mods\.merged\shiftb_mods<page>.txt; empty when there is no
+// such page.
+std::string build_mode_page(int page) {
+    static std::map<int, std::string> written;
+    if (written.count(page)) return written[page];
     const std::vector<int> cars = mods_cars();
-    if (cars.empty()) return {};
-    std::string text;
-    if (!mods_merge::read_file(language_file(rel), text) && !mods_merge::read_file(g_folder + rel, text)) return {};
-    const size_t last = text.find_last_of('\n');   // the box's bottom line follows it
-    if (last == std::string::npos) return {};
-    std::string lines;
-    for (size_t k = 0; k < cars.size() && k < 9; ++k) {
+    const int pages = (static_cast<int>(cars.size()) + BUILD_ROWS - 1) / BUILD_ROWS;
+    if (page < 1 || page > pages) return {};
+    const std::string title = build_list_text(narrow(launcher_text("build_mode_mods", L"MODS: CLICK OR 1-9"), CP_UTF8));
+    std::string text = "\x82" + std::string(BUILD_WIDTH, '\x83') + "\x84\r\n" + build_list_line(title) + build_list_line("");
+    for (int k = (page - 1) * BUILD_ROWS; k < static_cast<int>(cars.size()) && k < page * BUILD_ROWS; ++k) {
         const ObjectName& n = g_names[cars[k]];
-        const std::string utf8 = !n.chosen.empty() ? n.chosen : n.english;
-        std::string name;
-        if (utf8.empty()) {
-            name = n.own;
-        } else if (language_codepage() == 1251) {   // the list's font (shiftb.bmp) has Cyrillic: the game's list is Russian
-            name = narrow(wide(utf8, CP_UTF8), 1251);
-        } else {   // ... but no other letters of the packs: their lists are written without diacritics, as "Mozdzierz"
-            const std::wstring w = wide(utf8, CP_UTF8);
-            std::wstring folded(w.size() * 3 + 1, L'\0');
-            folded.resize(FoldStringW(MAP_COMPOSITE, w.c_str(), static_cast<int>(w.size()), &folded[0], static_cast<int>(folded.size())));
-            for (wchar_t c : folded) {
-                if (c == L'\x0142' || c == L'\x0141') c = c == L'\x0142' ? L'l' : L'L';   // l with stroke: no composite
-                if (c < 128) name += static_cast<char>(c);
-            }
-        }
-        // the game's lines: \x80, the key, the type's number in the list's digits (\x90 is 0), the name, \x81 - 27 wide
+        const std::string name = !n.chosen.empty() ? build_list_text(n.chosen) : !n.english.empty() ? build_list_text(n.english) : n.own;
+        // as the game's lines: the key, the type's number in the list's digits (\x90 is 0), the name
         std::string number;
         for (char c : std::to_string(cars[k])) number += static_cast<char>(0x90 + (c - '0'));
-        name.resize(22 - number.size(), ' ');   // 19 beside the game's three digits
-        lines += std::string("\x80") + static_cast<char>('1' + k) + " " + number + " " + name + "\x81\r\n";
+        const int row = k - (page - 1) * BUILD_ROWS;
+        text += build_list_line(std::string(1, row < 9 ? static_cast<char>('1' + row) : ' ') + " " + number + " " + name);
     }
-    text.insert(last + 1, lines);
-    const std::string path = g_folder + "mods\\.merged\\shiftb.txt";
+    if (pages > 1) {   // the pages' line: its left half turns back, its right half on (dokeys.lgc.patch)
+        const std::string where = std::to_string(page) + "/" + std::to_string(pages);
+        std::string line = "< PgUp";
+        line += std::string((BUILD_WIDTH - 12 - static_cast<int>(where.size())) / 2, ' ') + where;
+        line.resize(BUILD_WIDTH - 6, ' ');
+        text += build_list_line("") + build_list_line(line + "PgDn >");
+    }
+    text += "\x85" + std::string(BUILD_WIDTH, '\x86') + "\x87";
+    const std::string path = g_folder + "mods\\.merged\\shiftb_mods" + std::to_string(page) + ".txt";
     CreateDirectoryA((g_folder + "mods\\.merged").c_str(), nullptr);
     FILE* f = std::fopen(path.c_str(), "wb");
     if (!f) return {};
     std::fwrite(text.data(), 1, text.size(), f);
     std::fclose(f);
-    patch::log("mods: the build mode's list with %u vehicles of mods (digits 1-%u)", static_cast<unsigned>((std::min)(cars.size(), size_t{9})),
-               static_cast<unsigned>((std::min)(cars.size(), size_t{9})));
-    g_shiftb = path;
-    return g_shiftb;
+    if (page == 1)
+        patch::log("mods: the build mode's box of %u vehicles of mods, %d page(s)", static_cast<unsigned>(cars.size()), pages);
+    return written[page] = path;
+}
+
+// The page a script opens as maps\shiftb_mods<page>.txt, 0 for another file.
+int build_mode_page_of(const std::string& rel) {
+    const std::string lower = lower_path(rel), head = "maps\\shiftb_mods";
+    long long page = 0;
+    if (lower.size() <= head.size() + 4 || lower.compare(0, head.size(), head) != 0 || lower.compare(lower.size() - 4, 4, ".txt") != 0 ||
+        !mods_merge::parse_int(lower.substr(head.size(), lower.size() - head.size() - 4), page) || page < 1 || page > 1000)
+        return 0;
+    return static_cast<int>(page);
 }
 
 // ---- files ----
@@ -515,6 +675,11 @@ bool is_objects_res(const char* name) {
 HANDLE WINAPI CreateFileA_mods(LPCSTR name, DWORD access, DWORD share, LPSECURITY_ATTRIBUTES security, DWORD disposition,
                                DWORD flags, HANDLE template_file) {
     if (disposition == OPEN_EXISTING && is_objects_res(name)) {
+        static bool icons_done = false;
+        if (!icons_done && in_use()) {
+            icons_done = true;
+            write_icons();
+        }
         const bool used = in_use() && write_merged();
         static bool told = false;
         if (!told) {
@@ -533,8 +698,8 @@ HANDLE WINAPI CreateFileA_mods(LPCSTR name, DWORD access, DWORD share, LPSECURIT
             const std::string copy = map_copy(rel);
             if (!copy.empty()) return g_create_file(copy.c_str(), access, share, security, disposition, flags, template_file);
         }
-        if (in_use() && lower_path(rel) == "maps\\shiftb.txt") {
-            const std::string list = build_mode_list(rel);
+        if (const int page = in_use() ? build_mode_page_of(rel) : 0) {
+            const std::string list = build_mode_page(page);
             if (!list.empty()) return g_create_file(list.c_str(), access, share, security, disposition, flags, template_file);
         }
     }
@@ -550,10 +715,25 @@ bool is_strings_ini(const char* file) {
     return n >= 11 && _stricmp(file + n - 11, "strings.ini") == 0 && (n == 11 || file[n - 12] == '\\' || file[n - 12] == '/');
 }
 
+// The tip over a state bar's icon of a mod's type ([MouseTips] MenuVid455Dir<frame>, the frame its icon has; the
+// bigger interface's copies 1102, 1152 the same): the type's name, as [Units] gives it.
+int tip_type(LPCSTR app, LPCSTR key) {
+    if (_stricmp(app, "MouseTips") != 0 || g_icons.empty()) return -1;
+    for (int atlas : mod_icons::ICON_ATLASES) {
+        const std::string head = "MenuVid" + std::to_string(atlas) + "Dir";
+        long long frame = 0;
+        if (_strnicmp(key, head.c_str(), head.size()) == 0 && mods_merge::parse_int(key + head.size(), frame))
+            for (const mod_icons::IconPlan& p : g_icons)
+                if (p.frame == frame) return p.nvid;
+    }
+    return -1;
+}
+
 DWORD WINAPI GetPrivateProfileStringA_mods(LPCSTR app, LPCSTR key, LPCSTR def, LPSTR out, DWORD size, LPCSTR file) {
-    if (in_use() && app && key && out && size > 0 && _stricmp(app, "Units") == 0 && is_strings_ini(file)) {
-        long long nvid = 0;
-        const auto it = mods_merge::parse_int(key, nvid) ? g_names.find(static_cast<int>(nvid)) : g_names.end();
+    const int tip = in_use() && app && key && is_strings_ini(file) ? tip_type(app, key) : -1;
+    if (in_use() && app && key && out && size > 0 && (tip >= 0 || _stricmp(app, "Units") == 0) && is_strings_ini(file)) {
+        long long nvid = tip;
+        const auto it = tip >= 0 || mods_merge::parse_int(key, nvid) ? g_names.find(static_cast<int>(nvid)) : g_names.end();
         if (it != g_names.end()) {
             const ObjectName& n = it->second;
             const std::string text = !n.chosen.empty()  ? narrow(wide(n.chosen, CP_UTF8), language_codepage())
@@ -688,10 +868,13 @@ void mods_map_saved(const std::string& map) {
     patch::log("mods: %s - %u objects of mods (%s)", table_of_map(rel).c_str(), static_cast<unsigned>(held.size()), text.c_str() + text.find('\n') + 1);
 }
 
-// The script's ModVehicle(int n) (extern 220): the number of the n-th vehicle of the mods in use (1 the first), 0 when
-// there is none - for dokeys.lgc's build mode. True when it was that function.
+// The script functions of dokeys.lgc's build mode: ModVehicle(int n) (extern 220) the number of the n-th vehicle of the
+// mods in use (1 the first), 0 when there is none; ModVehicles() (221) how many there are; MouseScreenX() and
+// MouseScreenY() (222, 223) the cursor on the screen, in the scripts' texts' pixels. True when it was one of them.
 bool mods_extern(uint8_t* world, int function) {
-    constexpr int EXTERN_MOD_VEHICLE = 220;
+    constexpr int EXTERN_MOD_VEHICLE = 220, EXTERN_MOD_VEHICLES = 221, EXTERN_MOUSE_X = 222, EXTERN_MOUSE_Y = 223;
+    constexpr size_t MOUSE_SCREEN_X = 0x240, MOUSE_SCREEN_Y = 0x244;   // floats: the cursor on the (logical) screen
+    using PushInt_t = void(__fastcall*)(uint8_t* script, void* edx, int value);
     constexpr uintptr_t SCRIPT_PUSH_INT = 0x442700;   // void __thiscall Script_PushInt(Script*, int)
     constexpr size_t WORLD_SCRIPT = 0x14c, WORLD_SCRIPT_COUNT = 0x150, WORLD_SCRIPT_VALUES = 0x158;
     struct Value {
@@ -700,6 +883,12 @@ bool mods_extern(uint8_t* world, int function) {
         int32_t value;
         char* text;
     };
+    if (function == EXTERN_MOD_VEHICLES || function == EXTERN_MOUSE_X || function == EXTERN_MOUSE_Y) {
+        const int value = function == EXTERN_MOD_VEHICLES ? static_cast<int>(mods_cars().size())
+                                                          : static_cast<int>(*reinterpret_cast<float*>(world + (function == EXTERN_MOUSE_X ? MOUSE_SCREEN_X : MOUSE_SCREEN_Y)));
+        reinterpret_cast<PushInt_t>(SCRIPT_PUSH_INT)(world + WORLD_SCRIPT, nullptr, value);
+        return true;
+    }
     if (function != EXTERN_MOD_VEHICLE) return false;
     int32_t& count = *reinterpret_cast<int32_t*>(world + WORLD_SCRIPT_COUNT);
     auto* values = *reinterpret_cast<Value**>(world + WORLD_SCRIPT_VALUES);
@@ -710,7 +899,6 @@ bool mods_extern(uint8_t* world, int function) {
     }
     const std::vector<int> cars = mods_cars();
     const int nvid = n >= 1 && n <= static_cast<int>(cars.size()) ? cars[n - 1] : 0;
-    using PushInt_t = void(__fastcall*)(uint8_t* script, void* edx, int value);
     reinterpret_cast<PushInt_t>(SCRIPT_PUSH_INT)(world + WORLD_SCRIPT, nullptr, nvid);
     return true;
 }

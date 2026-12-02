@@ -744,7 +744,9 @@ shows: 0-9 the number of the bar slot (VID 4), 10-19 the texts (VID 8), 20 the m
 after them, fix 22; the side tiles of fix 23 are separate objects, not in this list). `Player_UpdateStateBar` runs every
 frame and picks the frame of each icon with `Object_SetDirection` (0x100 = a full turn): hp and ammo
 from `Object_GetHp255`/`Unit_GetAmmo255`, the behaviour from `Unit_GetBehaveIndicator`, the type from
-the `iconFrame` of the unit's weapon (`StateBar_SetUnitType`/`StateBar_SetVidType`), the number from
+the `iconFrame` of the unit's weapon (`StateBar_SetUnitType`/`StateBar_SetVidType`: the direction
+iconFrame x 256 / the nDir of VID 455's type, 50 in `objects.res`, so of the atlas's 54 frames 0-49 are reached;
+turned back with `dirHalfStep` it is the same frame for an nDir up to 128 - mods.md "Icons"), the number from
 the bar slot (a train car uses `Unit.slotNumber`, below 1 the last frame = no number). It also draws
 the minimap (`Minimap_Draw`; a click on it moves the camera) and prints money (object 77) and the
 game speed (76).

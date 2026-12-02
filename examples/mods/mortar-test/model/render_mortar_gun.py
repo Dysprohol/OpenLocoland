@@ -6,7 +6,7 @@
 #
 # The game's car mortar crossed with Charybdis's living mortar: an armoured olive turret on a riveted drum, drawn
 # like the game's car guns (VID 21, 26), holding a living barrel like Charybdis's (VID 258) - a mottled ochre bulb,
-# neck and flared lip - tilted 45 degrees. The frames come out in the game's
+# neck and flared lip - tilted 55 degrees. The frames come out in the game's
 # order for a row with nDir 32, STAND 1 and FIGHT 6 (the game's car gun VID 26 has the same): STAND in the 32
 # directions (frames 0-31), then FIGHT, direction by direction, its 6 steps each (32 + 6 * direction + step) - the
 # barrel's recoil and the muzzle's flash. For every frame two PNGs: color_NNN.png (RGBA) and height_NNN.png (16-bit grey, (world Z + 1) /
@@ -31,7 +31,7 @@ FIGHT = [(-2.0, 0.6, 0.86, 1.15), (-4.0, 1.0, 0.82, 1.25), (-3.0, 0.9, 0.92, 1.1
          (-1.0, 0.3, 1.03, 0.97), (0.0, 0.1, 1.0, 1.0)]
 THETA = math.radians(40.5)
 LIGHT = Vector((-0.49, -0.35, 0.80))                    # toward the light: left, toward the viewer, up
-TILT = math.radians(45)
+TILT = math.radians(55)
 os.makedirs(OUT, exist_ok=True)
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -119,7 +119,7 @@ SOOT = material("soot", (0.02, 0.02, 0.02), 0.0, 0.9)
 
 pivot = bpy.data.objects.new("pivot", None)
 sc.collection.objects.link(pivot)
-SCALE = 1.2   # the model below in px; the game's car guns are about 45 px across with the barrel
+SCALE = 1.05   # the model below in px: about 37 x 42 px seen from above, as the game's car guns (VID 21, 26)
 pivot.scale = (SCALE, SCALE, SCALE)
 
 
@@ -167,13 +167,13 @@ for x in (-13.5, 13.5):
         add(bpy.context.object, OLIVE)
 # the cheeks that hold the barrel's trunnion
 for x in (-9, 9):
-    box((6, 13, 13), (x, 2, 19), OLIVE, 1.6)
+    box((6, 13, 11), (x, 2, 17), OLIVE, 1.6)
 
-# the barrel: a pivot at the trunnion, tilted 45 degrees forward (north), recoiling along its own axis
+# the barrel: a pivot at the trunnion, tilted 55 degrees forward (north), recoiling along its own axis
 trunnion = bpy.data.objects.new("trunnion", None)
 sc.collection.objects.link(trunnion)
 trunnion.parent = pivot
-trunnion.location = (0, 2, 20)
+trunnion.location = (0, 2, 18)
 trunnion.rotation_euler = (-TILT, 0, 0)   # the barrel's axis (local +Z) leans toward +Y, north; local +Y is its underside
 slide = bpy.data.objects.new("slide", None)
 sc.collection.objects.link(slide)
