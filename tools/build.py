@@ -136,6 +136,7 @@ ORIGINAL_SHA256 = {
     os.path.join("maps", "script", "basefunctions.lgc"): "a0ee8eb3865434c423a71b0df701ab8ec142ff0515cdafe05415f243dbd41397",
     os.path.join("maps", "script", "constants.lgc"): "4313d929e4ea9c082c246cc9dc0e5b75eb687deb8f9c4df9cad6913d27a3d72c",
     os.path.join("maps", "script", "debug_functions.lgc"): "c425230d5851b7c776cfaa2e025e8f498d20c88f1dea1b49daa9b0b2725f8c0f",
+    os.path.join("maps", "script", "dokeys.lgc"): "1eae42e74a6fea781b903da5115bfc5f24b1bf85954a931a49a48c24e660d76b",
     os.path.join("maps", "script", "export.lgc"): "1ff2bf46926dec161a461cf83d54cf293062fe03f9749300f66f1eca7414a6be",
     os.path.join("maps", "script", "header.lgc"): "369e60aa8b7027bf44ba95b943a0c0e7334d939ddb110456171463310a7efe6e",
     os.path.join("maps", "script", "initdefault.lgc"): "779bde2e9aa2606818647da9a1de590ad14b8d10a4b35afaaa49871779fb0f04",
@@ -165,6 +166,7 @@ FEATURES = {
     os.path.join("maps", "script", "menuend.lgc"): "custom_play",
     os.path.join("maps", "script", "menutact.lgc"): "esc_menu",
     os.path.join("maps", "script", "constants.lgc"): "cheats",
+    os.path.join("maps", "script", "dokeys.lgc"): "cheats",
     os.path.join("maps", "script", "debug_functions.lgc"): "dev_texts",
     os.path.join("maps", "script", "trainstactfunctions.lgc"): "dev_texts",
 }
