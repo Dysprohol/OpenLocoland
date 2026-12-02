@@ -289,7 +289,7 @@ What you see:
   in Mission settings. It is off at first; the editor remembers whether it played and which file.
   **QUICK TEST, NO SAVE** and **PLAY THE SAVED MAP** play the map's own music.
 - **The ? and menu buttons**, at the left end of the bar, where the game has its pause button.
-  **?** (or F1) opens the help: 43 pages with everything in this chapter, in short. It opens on its
+  **?** (or F1) opens the help: 44 pages with everything in this chapter, in short. It opens on its
   **contents**: the categories on the left (BASICS; TRACK AND TRAINS; OBJECTS; MISSION, SAVING;
   GROUND; ARRIVALS, FACTORIES), and the pages of the one under the mouse on the right. Click a page to
   open it. Its title is its category, with its number (5 / 43). The arrows, `PgUp` / `PgDn` and the
@@ -1014,6 +1014,15 @@ arrivals and plans that point at the mirrored track go with it. The ground, the 
 into the ground stay as they are.
 With nothing selected the copy is mirrored instead, and `Ctrl+V` pastes it so. One undo takes a mirror
 back.
+
+**Shadows in the ground.** Where many plants or stones stand close, their shadows pile up into dark
+patches. Select them (a box takes many) and click **SHADOWS: INTO THE GROUND** in the Select tool's row:
+their shadows are painted into the ground, one even shade where they overlap, and the objects cast none
+of their own any more. Painting the ground keeps the shade, ground you raise or lower gets it anew, and
+an object you move or delete takes its shadow along. **LIVE** gives them their own shadows back. Units,
+buildings and trains keep their live shadows - they move or can be destroyed. A painted shadow lies on
+the ground only: a bush beside a baked tree is no longer darkened by it. The game without OpenLocoland
+draws both shadows, so the ground there is darker. One undo takes it back.
 
 **Sets of the missions** (All objects). What the authors always put together is one object, and its
 panel chooses the part: the border post with its corkscrew (whole or broken), the level exit with its

@@ -283,7 +283,7 @@ Co widać:
   ZAPISANA MAPE** grają już muzykę samej mapy.
 - **Przyciski ? i menu** na lewym końcu paska, tam, gdzie gra ma przycisk pauzy.
 
-  **?** (albo `F1`) otwiera pomoc: 43 strony, które mówią w skrócie to, co ten rozdział. Na początku
+  **?** (albo `F1`) otwiera pomoc: 44 strony, które mówią w skrócie to, co ten rozdział. Na początku
   jest **spis treści**: po lewej kategorie (PODSTAWY, TORY I POCIAGI, OBIEKTY, MISJA I ZAPIS, TEREN,
   PRZYJAZDY I FABRYKI), po prawej strony tej pod myszą; kliknięcie otwiera stronę. Strona ma za
   tytułem kategorię i numer (5 / 43). Strony zmieniasz strzałkami, `PgUp` / `PgDn` i kółkiem, a do
@@ -980,6 +980,16 @@ grze. Przy odbiciu góra-dół taki obiekt zostaje ze swoim obrazkiem: lustro po
 nie namalowano. Rozkazy, przyjazdy i plany, które wskazują na odbijany tor, idą razem z nim. Teren, woda
 i to, co namalowane na ziemi, zostają, jak były. Gdy nic nie jest zaznaczone, odbija się kopia i `Ctrl+V` wstawi ją taką. Odbicie cofasz jednym
 cofnięciem.
+
+**Cienie w terenie.** Tam, gdzie gęsto stoją rośliny albo kamienie, ich cienie nakładają się na siebie
+w ciemne plamy. Zaznacz je (ramka bierze wiele naraz) i kliknij **CIENIE: W TEREN** w wierszu narzędzia
+Zaznacz: ich cienie wpiszą się w teren, jeden równy cień tam, gdzie zachodzą na siebie, a same obiekty
+przestaną rzucać własne. Malowanie terenu zostawia cień, podniesiony albo obniżony teren dostaje go na
+nowo, a obiekt, który przesuniesz albo usuniesz, zabiera swój cień ze sobą. **NA ZYWO** oddaje im
+własne cienie. Jednostki, budynki i pociągi zostają z żywymi cieniami - ruszają się albo można je
+zniszczyć. Wpisany cień leży tylko na ziemi: krzak obok takiego drzewa nie jest już przez nie
+przyciemniony. Gra bez OpenLocoland rysuje oba cienie, więc ziemia jest tam ciemniejsza. Jedno
+cofnięcie zabiera wszystko z powrotem.
 
 **Zestawy z misji** (Wszystkie obiekty). To, co autorzy zawsze stawiali razem, jest tu jednym obiektem,
 a jego panel wybiera część: słup graniczny ze świdrem (cały albo złamany), wyjście z poziomu z jego
