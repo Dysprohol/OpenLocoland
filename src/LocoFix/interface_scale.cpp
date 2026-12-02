@@ -23,10 +23,13 @@
 //     about an eighth of the screen's height (960 and 1440 until 2026-11-25: a 1600 x 900 game had no bigger
 //     bar, though it fits; the editor keeps 960 and 1440, its panels must fit), and the minimap at the same scale clear of the bar's
 //     controls (they end 228 px right of the middle at the normal size, the frame is 104 px wide);
-//   - the screen is the game's logical one: a map smaller than the window (mission 1) is drawn at
-//     that size and stretched (screen_scaling.cpp), its bar with it - so mission 1's 1024x768 gets the
-//     normal size, already shown 1.4 times (1920x1080) or 1.9 times (2560x1440) by the stretch; where a
-//     stretched screen still has room, the scale is the chosen one divided by the stretch, rounded;
+//   - the screen is the one the bar is laid out in. That is the window also on a map smaller than the
+//     window (mission 1): its logical screen is the map's, stretched to the window (screen_scaling.cpp),
+//     but the interface is drawn apart at the window's pixels from the level's load on (zoom_view.cpp
+//     "A small map"), so it has the size chosen there too - until 2026-12-02 the bar was stretched with
+//     the map, 1.4 times on 1920x1080, and took the size chosen only once the wheel was turned. Only
+//     where that view cannot be made is the bar still stretched with a small map's screen: the scale is
+//     then the chosen one divided by the stretch, rounded;
 //   - an edition whose pictures the build could not enlarge keeps the normal size (each VID's picture
 //     must really be that many times its original's).
 // The settings page offers only what fits the window (script function 207 InterfaceSizeMax()).
@@ -287,8 +290,9 @@ int editor_chosen() {
 }
 }  // namespace
 
-// The editor's scale for its screen now (the game's logical screen, stretched to the window for a small map; under
-// the editor's zoom the window's, where its interface is drawn then - zoom_view.cpp).
+// The editor's scale for its screen now: the window's wherever its interface is drawn at the window's pixels -
+// under the editor's zoom and, at every zoom, on a map smaller than the window (zoom_view.cpp) -, else the game's
+// logical screen.
 int interface_editor_scale() {
     static int last = 1, last_want = 1;
     const float* screen = reinterpret_cast<float*>(graphics() + 0x20c);

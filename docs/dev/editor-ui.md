@@ -389,7 +389,8 @@ can be drawn twice or three times as big, with a size of its own: **EDITOR INTER
 settings page under **INTERFACE SIZE** (`EditorInterfaceScale` "1"-"3" in the Players key, absent =
 normal; arrows VIDs 956/957, script function 208 `EditorInterfaceSizeMax()`). It is used as far as the
 editor's screen takes it, by the play interface's rule (twice from 960 px of height and 1328 of width,
-three times from 1440 and 1992; a small map's stretched logical screen divides it by the stretch), and
+three times from 1440 and 1992; the screen is the window also on a map smaller than the window, where the
+editor's interface is drawn at the window's pixels at every zoom - "Zoom in the editor"), and
 only when the bigger copies of the editor's own pictures are there too; it is read at most 4 times a
 second, so a change shows when the editor is drawn next. How: the interface is laid out in a screen of
 the view's size divided by the scale (`ui_view`) by the same numbers as at the normal size, and its
@@ -453,14 +454,19 @@ held level has no interface objects). Not memory of ours for the depth, as play'
 `Graphics_DrawVid` locks the back buffer itself for a picture drawn outside a lock and unlocks the back and the
 depth buffer after it, so the window's own depth surface came in, never cleared there - the texts of earlier
 frames kept the rows' strip and a panel's device out of their letters (the map showed through as old text), and
-that surface stayed locked, so back at 100 % its locks failed ("surface busy") and the frames lost pictures. Under a zoom the interface's screen is the window's (`ui_view`), its scale is
+that surface stayed locked, so back at 100 % its locks failed ("surface busy") and the frames lost pictures. A map smaller than the window
+(a new 1024 x 768 map on 1920 x 1080) is drawn this way at 100 % too, from its load on (engine.md "Zoom", a small
+map): its logical screen is the map's, stretched to the window, and the editor's interface drawn in it was 1.4
+times the size chosen until the wheel was turned, then the size chosen, at the window's edges (until 2026-12-02). Under a zoom - and on a small map at every zoom - the interface's screen is the window's (`ui_view`), its scale is
 chosen for the window (`interface_editor_scale`), and its mouse is the message's own window point
 (`g_win_mouse`, `ui_mouse`, `ui_of`) divided by the scale; everything on the map keeps the logical mouse
 (`g_mouse`): picking, drags, the tools, the regions' handles, the edge scrolling. The two places that put
 the interface by a map point convert it (`map_to_ui`): an object's panel beside the object and the mines'
 labels' test against the bar; the mines' labels and the socket numbers of an object's panel are drawn with
 the map then. The camera's margin past the map (camera.cpp, 300 px times the interface's size) is in map
-pixels, times `zoom_ratio()` (at the normal size 600 at 1/2, 150 at 2). Run the level loads its level at its own zoom,
+pixels, times the map pixels a window pixel of the interface is (`zoom_view_room()`: at the normal size 600 at
+1/2, 150 at 2; on a small map, stretched at 100 % too, 213 of a 1024 x 768 map on 1920 x 1080 - 300 px of the
+window, as on a big map). Run the level loads its level at its own zoom,
 and the running level zooms with the plain wheel as a mission does (the game's own wheel, play's refusals: over the
 bar, in a menu, paused); editor.cpp keeps the editor's zoom and the view's middle (`zoom_editor_kept`) and asks for
 it again when the editor holds the map again (`zoom_editor_restore`, after the next frame). The editor's way of the
