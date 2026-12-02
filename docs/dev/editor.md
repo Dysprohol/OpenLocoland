@@ -199,13 +199,22 @@ question, next to YES, EXIT TO MAIN MENU; a click on the row (the lamp or the te
 screen point on the click's frame, as the custom page does) starts the game again in editor mode on
 the map. Since v0.2.13 the menu's first page - the one Esc opens, with the map's title, its briefing
 and CONTINUE GAME - has the row too, so the way back is one click from Esc; the click does what the exit
-page's does. Its place depends on the page (`EditorRowOnBriefing`): a briefing's page is printed from
-a file (the editor writes 44 letters a line, so do the missions), and when the page has at most 10
-lines (its file's lines, a longer one counted as more) the row is where the exit page has it, under
-the text; a longer page puts it at the right of the title's line, when the title (18 pixels a letter
-in its font, 8 the row's) leaves room for it, else at the right of the text box's bottom, under the
-page's thirteenth line - only a page of 14 lines with a long title would have its last line under the
-row. The places are from the page's middle, so the row moves and scales with the 1024 x 768 menu at
+page's does. It has one place, which the text never reaches: the text box's last line (14 lines above the
+button bar), at its right, just over the bar. The engine does not wrap or cut a text (`Text_Draw`, 0x40c660:
+a line end goes one line down), so a page file of 14 lines filled the box and its last line ran under the row
+(the maintainer's test of 2026-12-02: Shen-Ka-Doo's one page of 14 lines, its "GLORY!" beside the row), and a
+longer one ran on over the bar. Now LocoFix gives the menus the pages as the screen shows them
+(`briefing_pages.cpp`, three script functions free in `export.lgc`: `BriefingPages(list, lines) 212`,
+`BriefingPageFile(list, page, lines) 213` and `BriefingPageText(list, page, lines) 214`): a page file that
+fits is one page, printed from its file as before; a longer one goes on to the next page, as the game's
+briefings are cut into files, its pieces printed as texts (`PrintText` of the lines). With the row a page
+holds 13 lines, without it 14 - the custom maps page's briefing too (`game/maps/menu.lgc.patch`), and a
+campaign mission played from the menu, whose pages fit, is printed as it was. Until 2026-12-02 the row had
+three places (under a page of at most 10 lines, beside a title that left room, else at the bottom). Seen in
+the rig: Run the level of Shen-Ka-Doo in English at 1024 x 768 - 13 lines, the row alone on the last line,
+the next page's button in the bar (with the row 2 pixels higher than now, where the lamp's glow touched the
+13th line); the rest is checked on the combined build. The
+places are from the page's middle, so the row moves and scales with the 1024 x 768 menu at
 every resolution and interface size; the click is tested on the row's own box (the lamp and the text's
 length). The keys of the menu are as they were (Enter and Space continue the game). Checked in Polish
 and English at 1024 x 768 and 1920 x 1080 (interface size 2): Run the level of the template (the row

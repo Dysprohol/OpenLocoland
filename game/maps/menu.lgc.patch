@@ -65,7 +65,7 @@
 +#define THANKS_LIST   "maps\\thanks.lst"
 +#define CAMPAIGN_LIST "maps\\campaign.lst"   // the CAMPAIGNS page: none yet, it says so
  
-@@ -88,2 +147,21 @@
+@@ -88,2 +147,28 @@
  string load_list;
 +int custommenu_created=0,custom_count=0,custom_top=0,custom_shown=0;
 +string custom_folder[7];   // the maps shown: custom_top ... custom_top+custom_shown-1 of the list
@@ -86,8 +86,15 @@
 +int mods_state_text[]={0,0,0,0,0,0,0};
 +int wheel=0,page_step=0;   // the mouse wheel in this frame; a text page turned by Page Up / Down or the wheel
 +string brief_list,brief_title;   // the briefing SetMenuBriefState shows
++// The briefing's pages as the screen shows them (src/LocoFix/briefing_pages.cpp): its box holds BRIEF_LINES
++// lines above the button bar, a page file longer than that goes on to the next page.
++extern BriefingPages(string list,int lines) 212;
++extern BriefingPageFile(string list,int page,int lines) 213;
++extern BriefingPageText(string list,int page,int lines) 214;
++#define BRIEF_LINES 14
++int brief_pages=0;
  #include "maps\script\maps_create.lgc"
-@@ -129,2 +207,33 @@
+@@ -129,2 +214,33 @@
  }
 +// The pages of THANKS_LIST, 0 without it.
 +ThanksCount()
@@ -121,7 +128,7 @@
 +   return s;
 +}
  SetMenuState(int num){
-@@ -147,12 +256,22 @@
+@@ -147,12 +263,22 @@
      }
 -    if(num==MENU_HELP || num==MENU_CREDITS) //|| num==MENU_HISCORES)
 +    if(num==MENU_HELP || num==MENU_CREDITS || num==MENU_CAMPAIGNS) //|| num==MENU_HISCORES)
@@ -148,7 +155,7 @@
 +    else 
 +    if(num==MENU_HELP || num==MENU_EXIT)
         menu_brief_text=PrintFile(X-175,Y-70+100,100,GetFileFromList("maps\\menu"+itoa(num)+".lst"),2);
-@@ -191,4 +310,17 @@
+@@ -191,4 +317,17 @@
      }
 -    menu_pict=MenuCreate(482+num,0,X,Y,10);
 -    menu_brief_head=PrintText(X+BREIF_HEAD_X,Y+BREIF_HEAD_Y,BREIF_HEAD_Z,GetString("strings","MenuHeader"+itoa(num)),3);
@@ -168,33 +175,39 @@
 +    }
 +    menu_brief_head=PrintText(X+BREIF_HEAD_X,Y+BREIF_HEAD_Y,BREIF_HEAD_Z,s,3);
    }
-@@ -198,2 +330,6 @@
+@@ -198,2 +337,7 @@
  SetMenuBriefState(int num){
++  string s;
 +  if(num>0){
 +    brief_list="maps\\l"+sprintf("%02i",num)+"\\brief.lst";
 +    brief_title=GetString("strings","MapHeader"+itoa(num));
 +  }
    if (menu_pict!=-1) Destroy(menu_pict);
-@@ -208,5 +344,5 @@
+@@ -208,5 +352,8 @@
    menu_start_text=PrintTextAtCenter(X,Y+131+100,100,GetString("strings","MenuBriefGo"),2);
 -  if(curr_page>0) 
 +  if(curr_page>0 || num<0)   // a custom map goes back to the list from its first page
      menu_prev=MenuCreate(475,0,X-151,Y+131,30);
 -  if(GetCountFromList("maps\\l"+sprintf("%02i",num)+"\\brief.lst")-1>curr_page)
-+  if(GetCountFromList(brief_list)-1>curr_page)
++  brief_pages=BriefingPages(brief_list,BRIEF_LINES);
++  if(curr_page>brief_pages-1) curr_page=brief_pages-1;
++  if(curr_page<0) curr_page=0;
++  if(brief_pages-1>curr_page)
      menu_next=MenuCreate(476,0,X+152,Y+131,30);
-@@ -214,4 +350,4 @@
+@@ -214,4 +361,6 @@
      menu_pict=MenuCreate(501,0,X,Y,10);
 -    menu_brief_text=PrintFile(X-175,Y-70+100,100,GetFileFromList("maps\\l"+sprintf("%02i",num)+"\\brief.lst"),2);
 -    menu_brief_head=PrintText(X+BREIF_HEAD_X,Y+BREIF_HEAD_Y,BREIF_HEAD_Z,GetString("strings","MapHeader"+itoa(num)),3);
-+    menu_brief_text=PrintFile(X-175,Y-70+100,100,GetFileFromList(brief_list),2);
++    s=BriefingPageFile(brief_list,curr_page,BRIEF_LINES);   // a whole page file as the game prints it
++    if(s!="") menu_brief_text=PrintFile(X-175,Y-70+100,100,s,2);
++    else menu_brief_text=PrintText(X-175,Y-70+100,100,BriefingPageText(brief_list,curr_page,BRIEF_LINES),2);
 +    menu_brief_head=PrintText(X+BREIF_HEAD_X,Y+BREIF_HEAD_Y,BREIF_HEAD_Z,brief_title,3);
    }
-@@ -228,2 +364,3 @@
+@@ -228,2 +377,3 @@
  DisableButtons(){
 +  int j;
    MenuAction(467,0,act_menudisable);
-@@ -235,10 +372,25 @@
+@@ -235,10 +385,25 @@
    MenuAction(467,6,act_menustanddown);
 +  for (j=0;j<OL_BUTTONS_N;j++)
 +    MenuAction(OL_BUTTONS,j,act_menudisable);
@@ -223,12 +236,12 @@
 +    else 
 +      MenuAction(OL_BUTTONS,j,act_menustanddown);
  //w  MenuAction(467,MENU_OPTIONS,act_menudisable);
-@@ -277,3 +429,3 @@
+@@ -277,3 +442,3 @@
      {
 -      if (k<j) Action(MenuCreate(468,j,X+xmaps[j],Y+ymaps[j],20),act_menudisable,0,0);
 +      if (k<j && !option_unlock_all) Action(MenuCreate(468,j,X+xmaps[j],Y+ymaps[j],20),act_menudisable,0,0);
        else 
-@@ -285,2 +437,373 @@
+@@ -285,2 +450,373 @@
    levelmenu_created=1;
 +}
 +KillCustomMenu()
@@ -602,15 +615,15 @@
 +    CreateModsMenu();
 +  }
  }
-@@ -414,2 +937,3 @@
+@@ -414,2 +950,3 @@
      Genocide(508);
 +    OptFieldsKill();
  
-@@ -440,2 +964,3 @@
+@@ -440,2 +977,3 @@
    MenuCreate(496,1,X+MENU_OPTIONS_SHIFT_X+72+99,Y+MENU_OPTIONS_SHIFT_Y+9,20);
 +  OptFieldsCreate(X,Y,20,300);
    optionsmenu_created=1;
-@@ -592,2 +1117,12 @@
+@@ -592,2 +1130,12 @@
        }
 +      for (i=0;i<OL_BUTTONS_N;i++){
 +        GetRCX(OL_BTN_X);GetRCY(BTN_Y+BTN_DY*i);
@@ -623,7 +636,7 @@
 +        custom_y=CUSTOM_Y;
 +      }
        GetRCX(BAR_X);GetRCY(BAR_Y);
-@@ -598,4 +1133,17 @@
+@@ -598,4 +1146,17 @@
        maps_def();
 +      custom_msg=CustomMapScriptError();   // a custom map's script failed: LocoFix brought the game back here
 +      custom_msg_long=custom_msg!="";
@@ -642,7 +655,7 @@
 +        }
 +        else if(custom_msg=="" && !GetReg("SOFTWARE\\Gromada\\steam\\Players","return","0")){
             EnableButtons(0);
-@@ -603,2 +1151,8 @@
+@@ -603,2 +1164,8 @@
             CreateUserMenu();
 +        }
 +        else if(custom_msg!="" || GetReg("SOFTWARE\\Gromada\\steam\\Players","return","0")=="2")
@@ -651,7 +664,7 @@
 +           SetMenuState(MENU_CUSTOM);
 +           CreateCustomMenu();
          }
-@@ -648,8 +1202,18 @@
+@@ -648,8 +1215,18 @@
          mvid=MenuVid(); i=MenuDir();
 +        wheel=GetMouseWheel();
          if( GetKey()==VK_ESCAPE )
@@ -671,12 +684,12 @@
 +           if(i==MENU_CUSTOM || i==MENU_MODULE || i==MENU_CAMPAIGNS) i=MENU_EXIT+1;
 +           if(i==MENU_MODS) i=MENU_EXIT+2;
             do{
-@@ -657,3 +1221,3 @@
+@@ -657,3 +1234,3 @@
                 {
 -                  if (--i<0) i=MENU_EXIT;
 +                  if (--i<0) i=k;
                 }
-@@ -661,18 +1225,72 @@
+@@ -661,18 +1238,72 @@
                 {
 -                  if (++i>MENU_EXIT) i=0;
 +                  if (++i>k) i=0;
@@ -752,14 +765,14 @@
 +            }
 +            else
 +            {
-+               if(brief_exists) k=GetCountFromList(load_list);
++               if(brief_exists) k=brief_pages;
 +               else k=MenuPageCount(menu_state);
 +               if(k-1>curr_page){ curr_page++;PlaySFX(24);}
 +               if(brief_exists) SetMenuBriefState(brief_state);
 +               else SetMenuState(menu_state);
 +            }
          }
-@@ -687,2 +1305,11 @@
+@@ -687,2 +1318,11 @@
              }
 +           else if(brief_exists && brief_state<0 && CustomMapProblem(custom_selected)!="")
 +           {
@@ -771,7 +784,7 @@
 +              CreateCustomMenu();
 +           }
             else
-@@ -708,3 +1335,27 @@
+@@ -708,3 +1348,27 @@
          //при нажатии на текст брифинга, при нажатии ' ' или Enter в брифинге
 -        if( mvid==467 ){
 +        if( mvid==OL_BUTTONS && i!=OL_MULTI ){
@@ -800,13 +813,13 @@
 +        }
 +        else if( mvid==467 ){
            PlaySFX(24);
-@@ -715,2 +1366,5 @@
+@@ -715,2 +1379,5 @@
            KillLevelMenu();
 +          KillCustomMenu();
 +          KillHubMenu();
 +          KillModsMenu();
            KillOptionsMenu();
-@@ -738,2 +1392,47 @@
+@@ -738,2 +1405,47 @@
            }
 +        }
 +        else if (menu_state==MENU_CUSTOM && !brief_exists){
@@ -854,7 +867,7 @@
 +          if((GetKey()==VK_RETURN || GetKey()==VK_SPACE) && hub_row>-1) k=hub_row;
 +          if(k>-1) HubSelect(k);
          }
-@@ -950,2 +1649,3 @@
+@@ -950,2 +1662,3 @@
           mvid=MenuVid(); i=MenuDir();
 +         OptFieldsClick(mvid);
           if(mvid==495)

@@ -1302,6 +1302,12 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       track where it is let go (or along its own track to the nearest point), a factory, post or mine to the track
       there, and with rails selected the track moves as one block with what stands on it. One undo. Before, the
       cars, rails and buildings of the track stayed where they were.
+  114. a briefing longer than its box goes on to the next page (`briefing_pages.cpp`, editor.md "Back to the
+      editor"): the engine prints a page file whole and its box holds 14 lines, so a longer page ran over the
+      button bar, and the Esc menu's BACK TO THE EDITOR row, on the box's last line, had a 14-line page's last
+      line under it. The menus now ask LocoFix for the pages as the screen shows them (script functions 212-214):
+      a file that fits is printed as before, a longer one is cut into pages of 14 lines, 13 with the row,
+      which now always has that one place.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
