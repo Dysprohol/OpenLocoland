@@ -1873,12 +1873,23 @@ block comes out lighter (9 % of its pixels, 2-3 of 255 on average): for a dense 
 shading. 210 pillars bake in about 0.1 s; a frame of Run the level costs the same as before (60 fps, the shadows'
 pass 0.6 ms either way).
 
-**Baked by default** (2026-12-02, the maintainer's word after the pillars' test: "daj domyślnie wypalenie";
-`editor_edit.cpp` "what is baked by default"). An object placed in the editor whose shadow nothing in play can move
-or take away has it baked at once, with no click more: a click of the Place tool, a stroke or a scatter of the
-Decals' way (one bake when the stroke's step is committed, not one a frame), the pipeline's pieces, and a paste
-from an editor whose clipboard did not hold the marks. One function decides (`bakes_by_default`) and one switch
-turns the default off (`BAKE_NEW_OBJECTS`). It takes an object that is:
+**Baked shadows of the whole map** (2026-12-02; `editor_edit.cpp` "what stands still for good"). For one day of
+2026-12-02 a placed object's shadow was baked by default (the maintainer's "daj domyślnie wypalenie" after the pillars'
+test); the same evening, after a talk with a player, he went back: "default will stay as it is in game". Placed objects
+cast their live shadows; baking is the author's choice with the Select row's buttons. What that day added stays as a
+choice:
+- With nothing selected, INTO THE GROUND bakes every object of the map that stands still for good and LIVE gives every
+  baked object its own shadow back. Both change the whole map at one click, so the editor first asks (`ask_whole_map`,
+  `editor.cpp`: the Yes / No box of "Back to the menu?", No the default so that Enter or a stray click does not say
+  yes; the question says how many objects and that Ctrl+Z undoes it), and the change is one step of the history.
+  Tests are not asked unless `test_game.ps1 -Ask` (LOCOFIX_TEST_ASK=1).
+- One function decides what the whole map's bake takes (`still_for_good`), and one switch would bake a placed object
+  at once again (`BAKE_NEW_OBJECTS`, false; with it, a click, a stroke or a scatter of the Decals' way, the pipeline's
+  pieces and a paste from an editor whose clipboard did not hold the marks bake the objects the rule takes).
+- The clipboard carries the marks (after everything else, "BAKD" and a byte an object, which an older editor does not
+  read): a copy, a paste and a duplicate keep each object's choice, in another editor too.
+- Maps saved during that day keep the marks their objects were saved with.
+The rule takes an object that is:
 - of the class `B_TERRAIN` or `B_OBJECT` and the sprite types `U_TERRAIN` / `U_OBJECT` only - never a unit, a
   building, a train car, a gun, a region, a rail or a turret;
 - drawn with a shadow (`shadow_bake::casts`) and not a decal;
@@ -1898,27 +1909,23 @@ turns the default off (`BAKE_NEW_OBJECTS`). It takes an object that is:
 Of the 264 kinds of class TERRAIN and OBJECT in objects.res that leaves 65: the trees, bushes, flowers, cacti,
 mushrooms, crystals, icicles and stones of the forest, swamp, meadow, desert, ice and park lands, the three ground
 pillars (623, 624, 628), the volcanic rocks (292), the fence (626), the railway lamp (151) and the oil pipes (632).
-Left live: 47 kinds with hit points (the decor's buildings among them), 66 of the object map, 43 animated, 20 that
-make another object, 12 of other sprite types, 4 crates, 3 wholes or pieces, 2 effects and 2 the palette does not
-offer. A map's own script can still find any object and take it away - its baked shadow would
-stay (the help says so); LIVE gives an object its own shadow back. The choice by hand stays wider: INTO THE GROUND
-with a selection bakes any selected object of the two classes, the author's call.
-With nothing selected, the Select tool's two buttons act on the whole map: INTO THE GROUND bakes every object the
-rule takes - an older map's plants at once, one step -, LIVE gives every baked object of the map its shadow back.
-A map is never changed by being opened: its objects keep the marks they were saved with, so an older map, and every
-original mission, keeps its live shadows. A map on a campaign's ground picture takes the picture as its own at the
-first baked shadow, as at the first stroke of paint. The clipboard carries the marks (after everything else, "BAKD"
-and a byte an object, which an older editor does not read): a copy, a paste and a duplicate keep each object's
-choice, in another editor too. There is no setting for the author: LIVE and the map-wide buttons cover the other way.
-Speed: a step that only adds baked objects (a click, a stroke's step, a paste) shades just their own shadows over
-what is already shaded (`ground_shadows_add`), and the stroke's end does not redo the picture after it
-(`g_stroke_shadows`); any other step (a move, a turn, a delete, the ground raised under them) redoes the rectangle
-from the marks. Unshading puts back the picture's own pixel when shading it gives the pixel shown, so a move there
-and back ends on the same picture, not one colour step off. Measured in the rig (1920x1080, 2026-12-02): a click
-1-9 ms; a scatter stroke of about 66 bushes 6-23 ms; a nudge of 383 baked bushes 80-107 ms a step; a delete of 383
-6 ms; a paste of 71 objects 15 ms; the whole of mission 2 baked (541 objects) in 123 ms and made live in 39 ms, back
-to the identical picture; 396 baked bushes run the level at 60 fps. At 1024x768 the row and both hints fit whole (the hints are kept
-under 150 letters for that: a longer one is cut at the view's edge).
+The trees do not sway (one frame). Left live: 47 kinds with hit points (the decor's buildings among them), 66 of the
+object map, 43 animated, 20 that make another object, 12 of other sprite types, 4 crates, 3 wholes or pieces, 2
+effects and 2 the palette does not offer. A map's own script can still find any object and take it away - its baked
+shadow would stay (the help says so). The choice by hand stays wider: INTO THE GROUND with a selection bakes any
+selected object of the two classes, the author's call. A map is never changed by being opened. A map on a campaign's
+ground picture takes the picture as its own at the first baked shadow, as at the first stroke of paint.
+A baked shadow lies on the ground only (it is the ground's picture): an object beside a baked one is not darkened by
+it, which a live shadow does. A player's wish of the same talk, not decided: a choice to switch a chosen sprite's
+shadow off altogether.
+Speed: a step that only adds baked objects (a paste) shades just their own shadows over what is already shaded
+(`ground_shadows_add`), and a stroke's end does not redo the picture after it (`g_stroke_shadows`); any other step (a
+move, a turn, a delete, the ground raised under them) redoes the rectangle from the marks. Unshading puts back the
+picture's own pixel when shading it gives the pixel shown, so a move there and back ends on the same picture, not one
+colour step off. Measured in the rig (1920x1080, 2026-12-02): a nudge of 383 baked bushes 76-107 ms a step; a delete
+of 383 6 ms; a paste of 71 objects 15 ms; the whole of mission 2 baked (541 objects) in 123 ms and made live in 39 ms,
+back to the identical picture; 396 baked bushes run the level at 60 fps. At 1024x768 the row and both hints fit whole
+(a hint longer than about 165 letters is cut at the view's edge).
 
 The objects themselves in the ground's picture (#17) are the engine's own way with the decals:
 `GroundVid_BakeObject` (0x453420) has `SpriteVid_DrawIntoTile` (0x4520f0) draw the object's frame into every tile it

@@ -1210,6 +1210,19 @@ bool ask_back(HWND window) {
            IDYES;
 }
 
+}  // namespace
+
+// The Select tool's SHADOWS buttons with nothing selected change every object of the map at one click: a plain Yes / No
+// first, with the count, No the default so that Enter does not say yes (editor-ground.md "Baked shadows of the whole
+// map"). Tests are never asked (LOCOFIX_TEST_ASK=1 asks them).
+bool ask_whole_map(HWND window, const std::string& text) {
+    if (!asks()) return true;
+    DialogScope scope;
+    return ui_message_box(window, text.c_str(), ui_text("AskSaveTitle", "Editor"), MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) == IDYES;
+}
+
+namespace {
+
 // File > Map size: the objects outside the new size go (asked first), the map is saved and its file
 // resized (editor_newmap.cpp), then loaded again. A campaign map or the template is not resized in
 // place: it is saved under a name of its own first. The editor's new map gets its name first.
