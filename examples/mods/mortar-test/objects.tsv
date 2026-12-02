@@ -1,4 +1,11 @@
 # The mortar: Charybdis's mortar (VID 258) as an object of its own - its picture and its shell (342),
-# its own weapon (+1, weapons.tsv) - placed by itself in the editor and fighting on its own.
+# its own weapon (`mortar` in weapons.tsv) - placed by itself in the editor and fighting on its own.
 nvid	name	spriteType	spriteClass	flags	moveMask	sizeX	sizeY	sizeZ	maxHp	speed	speedZ	acceleration	deceleration	rotateTime	weaponIndex	damageRadius	damage	linkOffsetX	linkOffsetY	linkOffsetZ	linkNvid	altitude	unknown_54	nDir	gammaR	gammaG	gammaB	gammaA	scaleX	scaleY	scaleZ	imageFile
-1600	mortar-test mortar	0x4	UNIT	0x40	0x17	10	10	20	40	0	0	100	100	999999	+1	5	5	0	0	0	0	0		1	0	0	0	0	1	1	1	vid\258.vid
+mortar	mortar-test mortar	0x4	UNIT	0x40	0x17	10	10	20	40	0	0	100	100	999999	mortar	5	5	0	0	0	0	0		1	0	0	0	0	1	1	1	vid\258.vid
+# The mortar car: the game's mortar car (VID 25, a platform) with a gun of its own linked on it (car_gun); its
+# length, mass and power are the car's weapon 3, as the game's armed cars have.
+car	mortar-test car	0x4	ENGINE	0x40	0x8	48	32	20	50	100	0	100	100	2500	3	5	5	0	0	11	car_gun	0		32	0	0	0	0	1	1	1	vid\015wheel.vid
+# The car's gun: the game's mortar's data (VID 26: 32 directions, it turns toward its target) with a picture of the
+# mod's own (vid\mortar_gun.vid, made in Blender: model\), throwing
+# Charybdis's shell (342) with a weapon of its own (car_gun in weapons.tsv).
+car_gun	mortar-test car gun	0x400	OBJECT	0x0	0xf	48	42	30	150	100	0	100	100	2500	car_gun	0	0	0	0	0	0	0		32	0	0	0	0	1	1	1	vid\mortar_gun.vid
