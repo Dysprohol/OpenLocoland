@@ -454,7 +454,11 @@ struct State {
     int frozen = -1;
     // drawn turned over left to right (mirrored.h): the mirror of an object whose pictures have no mirrored look
     bool mirrored = false;
+    // a polar rat's route (rat_route_code), -1 none
+    int rat = -1;
 };
+int rat_route_code(uint8_t* o);   // the polar rats, below
+void give_rat_route_code(uint8_t* o, int code);
 
 // ---- regions ----
 //
@@ -666,6 +670,7 @@ State state_of(uint8_t* o) {
     }
     s.frozen = frozen::held(o);
     s.mirrored = mirrored::is(o);
+    s.rat = rat_route_code(o);
     if (nvid_of(o) == VID_DEPOT) {
         s.factory = true;
         const short* items = at<short*>(o, O_ITEMS);
@@ -795,6 +800,7 @@ void apply(uint8_t* o, const State& s) {
     if (s.present && s.unit && at<int>(o, O_BEHAVE) != s.behave) act(o, ACT_SET_BEHAVE, s.behave);
     if (s.present && s.frozen != frozen::held(o)) frozen::hold(o, s.frozen);
     if (s.present && s.mirrored != mirrored::is(o)) mirrored::set(o, s.mirrored);
+    if (s.present && s.rat >= 0 && s.rat != rat_route_code(o)) give_rat_route_code(o, s.rat);   // its route, from where it stands (a save moves it along)
     if (s.present && s.factory && state_of(o).items != s.items) {
         act(o, ACT_DELETE_ALL_ITEM);
         for (short n : s.items) act(o, ACT_ADD_ITEM, n);
@@ -4272,8 +4278,9 @@ bool is_rat(uint8_t* o) {
     return n == VID_POLAR_RAT || n == VID_RAT_SLIDING || n == VID_RAT_BELLY;
 }
 
-// The rat's stack is route k's moved by (dx, dy, dz): true and the move, or false.
-bool rat_route_of(uint8_t* o, int k, int& dx, int& dy, int& dz) {
+// The rat's stack is route k's - turned over left-right (fx -1) and top-bottom (fy -1) by the editor's mirror -
+// moved by (dx, dy, dz): true and the move, or false.
+bool rat_route_of(uint8_t* o, int k, int& dx, int& dy, int& dz, int fx = 1, int fy = 1) {
     const RatRoute& r = rat_route(k);
     const int count = at<int>(o + O_COMMANDS, LIST_COMMANDS_COUNT);
     const int* items = at<int*>(o + O_COMMANDS, LIST_COMMANDS_ITEMS);
@@ -4287,24 +4294,43 @@ bool rat_route_of(uint8_t* o, int k, int& dx, int& dy, int& dz) {
             if (e[1] != c.v1 || e[2] != c.v2 || e[3] != c.v3) return false;
             continue;
         }
-        if (first) dx = e[1] - c.v1, dy = e[2] - c.v2, dz = e[3] - c.v3, first = false;
-        else if (e[1] - c.v1 != dx || e[2] - c.v2 != dy || e[3] - c.v3 != dz) return false;
+        if (first) dx = e[1] - fx * c.v1, dy = e[2] - fy * c.v2, dz = e[3] - c.v3, first = false;
+        else if (e[1] - fx * c.v1 != dx || e[2] - fy * c.v2 != dy || e[3] - c.v3 != dz) return false;
     }
     return !first;
 }
 
-// Gives a rat route k with its start where the rat stands.
-void give_rat_route(uint8_t* o, int k) {
+// Gives a rat route k - turned over as fx, fy say - with its start where the rat stands.
+void give_rat_route(uint8_t* o, int k, int fx = 1, int fy = 1) {
     const RatRoute& r = rat_route(k);
-    const int dx = static_cast<int>(std::lround(at<float>(o, O_X))) - r.x;
-    const int dy = static_cast<int>(std::lround(at<float>(o, O_Y))) - r.y;
+    const int dx = static_cast<int>(std::lround(at<float>(o, O_X))) - fx * r.x;
+    const int dy = static_cast<int>(std::lround(at<float>(o, O_Y))) - fy * r.y;
     const int dz = static_cast<int>(std::lround(at<float>(o, O_Z))) - r.z;
+    const bool turned = mirrored::is(o);   // the mark is a command too (mirrored.h)
     act(o, ACT_CLEAR_COMMANDS);
     for (const RatCommand& c : r.commands) {
         const bool move = c.act == ACT_MOVE;
-        reinterpret_cast<Push_t>(COMMAND_PUSH)(o + O_COMMANDS, nullptr, c.act, c.v1 + (move ? dx : 0),
-                                               c.v2 + (move ? dy : 0), c.v3 + (move ? dz : 0));
+        reinterpret_cast<Push_t>(COMMAND_PUSH)(o + O_COMMANDS, nullptr, c.act, move ? fx * c.v1 + dx : c.v1, move ? fy * c.v2 + dy : c.v2,
+                                               c.v3 + (move ? dz : 0));
     }
+    if (turned) mirrored::set(o, true);
+}
+
+// A rat's route as a number: which of l16's three (k), and turned over which ways - k * 4 + (left-right: 1) +
+// (top-bottom: 2); -1 none of them. An object's state keeps it, so an undo, a paste and a mirror give the rat
+// the route again from where it then stands.
+bool is_rat(uint8_t* o);
+int rat_route_code(uint8_t* o) {
+    if (!is_rat(o)) return -1;
+    for (int k = 0; k < 3; ++k)
+        for (int f = 0; f < 4; ++f) {
+            int dx = 0, dy = 0, dz = 0;
+            if (rat_route_of(o, k, dx, dy, dz, f & 1 ? -1 : 1, f & 2 ? -1 : 1)) return k * 4 + f;
+        }
+    return -1;
+}
+void give_rat_route_code(uint8_t* o, int code) {
+    if (code >= 0) give_rat_route(o, code / 4, code & 1 ? -1 : 1, code & 2 ? -1 : 1);
 }
 
 // A rat placed: the next of the three routes (by how many rats the map has besides it).
@@ -4336,17 +4362,16 @@ void rats_before_save() {
     unsigned moved = 0;
     for_each_object([&](uint8_t* o) {
         if (!is_rat(o)) return;
-        for (int k = 0; k < 3; ++k) {
-            int dx = 0, dy = 0, dz = 0;
-            if (!rat_route_of(o, k, dx, dy, dz)) continue;
-            const RatRoute& r = rat_route(k);
-            if (dx != static_cast<int>(std::lround(at<float>(o, O_X))) - r.x ||
-                dy != static_cast<int>(std::lround(at<float>(o, O_Y))) - r.y ||
-                dz != static_cast<int>(std::lround(at<float>(o, O_Z))) - r.z) {
-                give_rat_route(o, k);
-                ++moved;
-            }
-            return;
+        const int code = rat_route_code(o);
+        if (code < 0) return;
+        const int k = code / 4, fx = code & 1 ? -1 : 1, fy = code & 2 ? -1 : 1;
+        int dx = 0, dy = 0, dz = 0;
+        rat_route_of(o, k, dx, dy, dz, fx, fy);
+        const RatRoute& r = rat_route(k);
+        if (dx != static_cast<int>(std::lround(at<float>(o, O_X))) - fx * r.x || dy != static_cast<int>(std::lround(at<float>(o, O_Y))) - fy * r.y ||
+            dz != static_cast<int>(std::lround(at<float>(o, O_Z))) - r.z) {
+            give_rat_route(o, k, fx, fy);
+            ++moved;
         }
     });
     if (moved) patch::log("edit: %u polar rats moved - their routes moved with them for the save", moved);
@@ -4931,11 +4956,13 @@ struct Clip {
     ClipEnd front, front_to, rear, rear_to;   // a car: its two ends' rail points and the points their links lead to
     int prev = -1, next = -1;                 // and its couplings, the copy's indices
     ClipEnd post;                             // a post beside the copy's track: its rail point
-    ClipEnd order_at;                         // a car with an order to a point of the copy's rails (a mirror in place)
 };
 struct Copy {
     std::vector<Clip> objects;
     std::vector<ClipLine> lines;
+    // a mirror in place: the rail points of the copy's rails that the mission's own points stand on (an order's, an
+    // arrival's, a plan's, a start train's) - mirrored with the copy, so those points follow (not on the clipboard)
+    std::vector<ClipEnd> marks;
 };
 Copy g_clip;
 
@@ -4962,7 +4989,7 @@ bool copy_has_track(const Copy& k) {
 // What the clipboard's first version cannot hold: track, or an object drawn turned over.
 bool copy_needs_more(const Copy& k) {
     for (const Clip& c : k.objects)
-        if (c.state.mirrored) return true;
+        if (c.state.mirrored || c.state.rat > 0) return true;
     return copy_has_track(k);
 }
 
@@ -5000,7 +5027,6 @@ bool keeps_level(uint8_t* o) {
 uint8_t* post_dot(uint8_t* o);   // posts, below
 // the copy's track and the mirror (below, "the track in a copy; the mirror")
 void copy_lines(const std::map<uint8_t*, ClipEnd>& points, Copy& copy, std::vector<int>* sources);
-ClipEnd order_point(uint8_t* car, const std::map<uint8_t*, ClipEnd>& points);
 void paste_at(const Copy& copy, float x, float y, const UiText& what);
 
 // The copy of `chosen` (the first one its first object: a paste puts it at the cursor): each object as Clip
@@ -5008,7 +5034,7 @@ void paste_at(const Copy& copy, float x, float y, const UiText& what);
 // the others, left out), the push lines between points of the copied rails. `sources`: the map's object of each
 // of the copy's, `line_sources`: the mission's line of each of its lines (a mirror in place moves those).
 bool clip_of(const std::vector<uint8_t*>& chosen, Copy& copy, std::vector<uint8_t*>* sources = nullptr, std::vector<int>* line_sources = nullptr,
-             unsigned* cars_left = nullptr) {
+             unsigned* cars_left = nullptr, std::map<uint8_t*, ClipEnd>* rail_points = nullptr) {
     copy = Copy();
     if (sources) sources->clear();
     if (line_sources) line_sources->clear();
@@ -5085,7 +5111,6 @@ bool clip_of(const std::vector<uint8_t*>& chosen, Copy& copy, std::vector<uint8_
             c.rear_to = point(pos_target(o + E_REAR_DOT));
             if (const auto k = index.find(car_prev(o)); car_prev(o) && k != index.end()) c.prev = k->second;
             if (const auto k = index.find(car_next(o)); car_next(o) && k != index.end()) c.next = k->second;
-            c.order_at = order_point(o, points);
         }
         if (nvid_of(o) == VID_SEMAPHORE && rail0 >= 0)
             if (uint8_t* d = post_dot(o)) c.post = point(d);
@@ -5093,6 +5118,7 @@ bool clip_of(const std::vector<uint8_t*>& chosen, Copy& copy, std::vector<uint8_
     }
     if (rail0 >= 0) copy_lines(points, copy, line_sources);
     if (sources) *sources = kept;
+    if (rail_points) *rail_points = points;
     return true;
 }
 
@@ -5186,6 +5212,7 @@ std::string clip_bytes(const Copy& copy) {
         w.put(static_cast<int32_t>(st.front[POS_DISTANCE / 4]));
         w.put(static_cast<int32_t>(st.rear[POS_DISTANCE / 4]));
         w.put(static_cast<uint8_t>(st.mirrored));
+        w.put(static_cast<int32_t>(st.rat));
     }
     if (track) {
         w.put(static_cast<uint32_t>(copy.lines.size()));
@@ -5301,6 +5328,8 @@ int clip_from_clipboard(Copy& copy, bool& other) {
             st.front[POS_DISTANCE / 4] = r.get<int32_t>();
             st.rear[POS_DISTANCE / 4] = r.get<int32_t>();
             st.mirrored = r.get<uint8_t>() != 0;
+            st.rat = r.get<int32_t>();
+            if (st.rat < -1 || st.rat >= 12) st.rat = -1;
         }
         if (!r.ok) break;
         st.present = true;
@@ -11298,16 +11327,6 @@ void copy_lines(const std::map<uint8_t*, ClipEnd>& points, Copy& copy, std::vect
     }
 }
 
-// A car's order to a rail point of the copy's rails: that point (a mirror in place takes the order along).
-ClipEnd order_point(uint8_t* car, const std::map<uint8_t*, ClipEnd>& points) {
-    Order o;
-    if (!order_of(car, o) || o.target || (!o.x && !o.y)) return {};
-    uint8_t* d = nearest_dot(o.x, o.y);
-    if (!d || std::abs(dot_screen(d).x - o.x) > 4 || std::abs(dot_screen(d).y - o.y) > 4) return {};
-    const auto it = points.find(d);
-    return it == points.end() ? ClipEnd{} : it->second;
-}
-
 struct LaidCopy {
     std::vector<uint8_t*> of;       // by the copy's index: the rail or bed made, nullptr none
     std::vector<uint8_t*> made;     // in the order made
@@ -11858,13 +11877,15 @@ void mirror_copy(Copy& copy, mirror::Axis a, unsigned* one = nullptr) {
         const Look look = mirrored_look(c.nvid, {c.state.direction, c.state.mirrored}, a, &no_far_side);
         c.state.direction = look.direction;
         c.state.mirrored = look.turned;
+        if (c.state.rat >= 0) c.state.rat ^= lr ? 1 : 2;   // a polar rat's route, turned over with it
         if (one && no_far_side && !c.state.region) ++*one;
-        for (ClipEnd* e : {&c.front, &c.front_to, &c.rear, &c.rear_to, &c.post, &c.order_at}) turn_end(*e);
+        for (ClipEnd* e : {&c.front, &c.front_to, &c.rear, &c.rear_to, &c.post}) turn_end(*e);
     }
     for (ClipLine& l : copy.lines) {
         turn_end(l.b);
         turn_end(l.e);
     }
+    for (ClipEnd& e : copy.marks) turn_end(e);
     for (size_t i = 0; i < clip.size(); ++i) {
         Clip& c = clip[i];
         if (c.nvid < 0 || c.host < 0 || c.host >= static_cast<int>(clip.size()) || clip_bed(copy, i)) continue;
@@ -11998,7 +12019,8 @@ void mirror_selection(mirror::Axis a) {
     Copy piece;
     std::vector<uint8_t*> src;
     std::vector<int> line_src;
-    if (list.empty() || !clip_of(list, piece, &src, &line_src)) {
+    std::map<uint8_t*, ClipEnd> rail_points;
+    if (list.empty() || !clip_of(list, piece, &src, &line_src, nullptr, &rail_points)) {
         MESSAGE("MsgMirrorCarsAlone", "a train is mirrored with the rails it stands on - select them too (BOX TAKES: TRACK TOO)");
         return;
     }
@@ -12017,18 +12039,69 @@ void mirror_selection(mirror::Axis a) {
             if (!is_car(r)) span(at<float>(r, O_X), at<float>(r, O_Y));
     const float ax = at<float>(src[0], O_X), ay = at<float>(src[0], O_Y);
     const float ox = lr ? static_cast<float>(lo_x + hi_x - ax) : ax, oy = lr ? ay : static_cast<float>(lo_y + hi_y - ay);
+    // what the mission holds by map points follows what it points at: a train's order (its rail point, the object
+    // it is to attack, the area a mirrored train watches), an arrival's entry and task points, a factory plan's
+    // and a start train's points - each on a rail point of the mirrored rails goes to that point's new place
+    const ArrivalsState arrivals_before = mission_arrivals();
+    const FactoryState factories_before = mission_factories();
+    const std::vector<EnemyTrain> start_before = mission_start();
+    struct Follow {
+        int* x;
+        int* y;
+        int* z;
+        size_t mark;
+    };
+    std::vector<Follow> follows;
+    auto follow = [&](int& x, int& y, int* z) {
+        if (rail_points.empty() || (!x && !y)) return;
+        uint8_t* d = nearest_dot(x, y);
+        if (!d || std::abs(dot_screen(d).x - x) > 4 || std::abs(dot_screen(d).y - y) > 4) return;
+        const auto it = rail_points.find(d);
+        if (it == rail_points.end()) return;
+        piece.marks.push_back(it->second);
+        follows.push_back({&x, &y, z, piece.marks.size() - 1});
+    };
+    std::vector<std::pair<uint8_t*, uint8_t*>> targets;   // a car whose order is to attack a mirrored object, that object
+    std::vector<uint8_t*> areas;                           // the mirrored trains' cars that watch an area
+    for (auto& [car, order] : g_patrols) {
+        if (removed(car)) continue;
+        if (order.task == TASK_AREA) {
+            if (std::find(ride.begin(), ride.end(), car) != ride.end()) areas.push_back(car);
+        } else if (order.target) {
+            for (uint8_t* o : src)
+                if (nvid_of(o) == order.target && std::fabs(at<float>(o, O_X) - order.x) < 12 &&
+                    std::fabs(at<float>(o, O_Y) - at<float>(o, O_Z) - order.y) < 12) {
+                    targets.push_back({car, o});
+                    break;
+                }
+        } else {
+            follow(order.x, order.y, &order.z);
+        }
+    }
+    for (Arrival& arrival : mission_arrivals().list) {
+        if (arrival.entry) follow(arrival.x, arrival.y, &arrival.z);
+        follow(arrival.tx, arrival.ty, &arrival.tz);
+        follow(arrival.tx2, arrival.ty2, nullptr);
+    }
+    for (FactoryTrain& train : mission_factories().queue) {
+        follow(train.tx, train.ty, &train.tz);
+        follow(train.tx2, train.ty2, nullptr);
+    }
+    for (EnemyTrain& train : mission_start()) {
+        follow(train.x1, train.y1, nullptr);
+        follow(train.x2, train.y2, nullptr);
+    }
     unsigned one = 0;
     mirror_copy(piece, a, &one);
 
     std::vector<uint8_t*> touched = src;   // the step's objects: the mirrored, the cars that go, every other car
     touched.insert(touched.end(), doomed.begin(), doomed.end());
     const size_t staying = touched.size();
-    if (!rails.empty())
+    if (!rails.empty() || !targets.empty())   // (a car's order is part of its state: an order that follows is undone with the step)
         for (uint8_t* c : all_cars())
             if (std::find(touched.begin(), touched.end(), c) == touched.end()) touched.push_back(c);
     const std::vector<State> before = states(touched);
     const std::vector<PushLine> lines_before = mission_push_lines();
-    const ArrivalsState arrivals_before = mission_arrivals();
     std::vector<POINT> ok_before = rails.empty() ? std::vector<POINT>() : lines_ok();   // the lines' ends before the rails go
     auto take_away = [&](size_t i) {
         State gone = before[i];
@@ -12065,6 +12138,7 @@ void mirror_selection(mirror::Axis a) {
         // turned - or only its linked object brought along (a post's halo, a building's flag: Object_SetDirection puts it there)
         if (c.state.direction != at<int>(o, O_DIRECTION) || at<uint8_t*>(o, O_LINK)) set_direction(o, c.state.direction);
         if (c.state.mirrored != mirrored::is(o)) mirrored::set(o, c.state.mirrored);
+        if (c.state.rat >= 0) give_rat_route_code(o, c.state.rat);
         if (g_test)
             patch::log("edit: mirror: VID %d at %.1f,%.1f,%.1f direction %d%s -> %.1f,%.1f,%.1f direction %d%s%s", nvid_of(o), before[i].x, before[i].y,
                        before[i].z, before[i].direction, before[i].mirrored ? " turned over" : "", at<float>(o, O_X), at<float>(o, O_Y),
@@ -12080,13 +12154,32 @@ void mirror_selection(mirror::Axis a) {
             ++cars_lost;
             continue;
         }
-        Order order;
-        if (uint8_t* d = copy_dot(c.order_at, laid.of); d && order_of(src[i], order)) {
-            order.x = dot_screen(d).x, order.y = dot_screen(d).y, order.z = at<int>(d, DOT_Z);
-            set_order(src[i], true, order);
-        }
     }
     if (!rails.empty()) occupy_all();
+    // the mission's points to the new places of what they stand on
+    unsigned followed = 0;
+    for (const Follow& f : follows)
+        if (uint8_t* d = copy_dot(piece.marks[f.mark], laid.of)) {
+            *f.x = dot_screen(d).x;
+            *f.y = dot_screen(d).y;
+            if (f.z) *f.z = at<int>(d, DOT_Z);
+            ++followed;
+        }
+    for (const auto& [car, target] : targets) {
+        const auto order = g_patrols.find(car);
+        if (order == g_patrols.end() || removed(target)) continue;
+        order->second.x = static_cast<int>(std::lround(at<float>(target, O_X)));
+        order->second.y = static_cast<int>(std::lround(at<float>(target, O_Y) - at<float>(target, O_Z)));
+        order->second.z = static_cast<int>(std::lround(at<float>(target, O_Z)));
+        ++followed;
+    }
+    for (uint8_t* car : areas) {   // the area a mirrored train watches: its middle in the mirror (a screen point and its height)
+        const auto order = g_patrols.find(car);
+        if (order == g_patrols.end()) continue;
+        if (lr) order->second.x = static_cast<int>(std::lround(lo_x + hi_x - order->second.x));
+        else order->second.y = static_cast<int>(std::lround(lo_y + hi_y - (order->second.y + order->second.z) - order->second.z));
+        ++followed;
+    }
     // the push lines of the mirrored rails to their new points; the others that lost their way go
     unsigned script_lines = 0, lines_gone = 0;
     if (!rails.empty()) {
@@ -12136,10 +12229,21 @@ void mirror_selection(mirror::Axis a) {
         op.lines_before = lines_before;
         op.lines_after = mission_push_lines();
     }
-    if (!rails.empty() && edit_arrivals_track_gone(mission_arrivals())) {
+    if (!rails.empty()) edit_arrivals_track_gone(mission_arrivals());   // an entry or a task point whose rail point went and did not come back
+    if (!(mission_arrivals() == arrivals_before)) {
         op.arrivals = true;
         op.arrivals_before = arrivals_before;
         op.arrivals_after = mission_arrivals();
+    }
+    if (!(mission_factories() == factories_before)) {
+        op.factories = true;
+        op.factories_before = factories_before;
+        op.factories_after = mission_factories();
+    }
+    if (!(mission_start() == start_before)) {
+        op.start = true;
+        op.start_before = start_before;
+        op.start_after = mission_start();
     }
     // selected as it was: the new rails for the old
     std::vector<uint8_t*> now;
@@ -12156,11 +12260,11 @@ void mirror_selection(mirror::Axis a) {
     }
     const float cx = static_cast<float>(lo_x + hi_x) / 2, cy = static_cast<float>(lo_y + hi_y) / 2;
     patch::log("edit: mirror %s around %s %.2f: %u objects of the selection, %u rails laid (%u refused), %u cars on them, %u cars taken away, "
-               "%u push lines moved, %u gone, %u cells of ground",
+               "%u push lines moved, %u gone, %u of the mission's points followed, %u cells of ground",
                mirror_word(a).english, lr ? "x" : "y", lr ? cx : cy, static_cast<unsigned>(src.size()),
                static_cast<unsigned>(std::count_if(laid.made.begin(), laid.made.end(), [](uint8_t* o) { return class_of(o) == B_RAIL; })), laid.refused,
                static_cast<unsigned>(ride.size()) - cars_lost, static_cast<unsigned>(doomed.size()) + cars_lost,
-               static_cast<unsigned>(piece.lines.size()), lines_gone, static_cast<unsigned>(laid.grid.size()));
+               static_cast<unsigned>(piece.lines.size()), lines_gone, followed, static_cast<unsigned>(laid.grid.size()));
     if (now.empty()) select(nullptr);
     else select_several(now, first ? first : now[0]);
     std::string notes = one_look_note(one);
