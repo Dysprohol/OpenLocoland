@@ -257,8 +257,9 @@ inline Picture cell(int size) {
 // The icon made from a type's own picture, `size` px: the layers (its standing frame, the gun of a car over it) put
 // together, cut to what is drawn, fitted inside the cell's frame, in grey (the state bar colours its icons) a little
 // sharpened and stretched from the picture's darkest to its lightest - as the game's icons are, light metal grey on
-// the dark cell.
-inline Picture made_icon(const std::vector<Layer>& layers, int size) {
+// the dark cell. `cutout`: the type alone on a see-through ground, without the cell (test_mod_icons writes it as the
+// start of an icon picture of a mod's own).
+inline Picture made_icon(const std::vector<Layer>& layers, int size, bool cutout = false) {
     // the layers' bounds, from the type's place
     float l = 1e9f, t = 1e9f, r = -1e9f, b = -1e9f;
     for (const Layer& ly : layers)
@@ -268,7 +269,7 @@ inline Picture made_icon(const std::vector<Layer>& layers, int size) {
                     const float px = ly.dx + x - ly.picture.w / 2.0f, py = ly.dy + y - ly.picture.h / 2.0f;
                     l = (std::min)(l, px), t = (std::min)(t, py), r = (std::max)(r, px + 1), b = (std::max)(b, py + 1);
                 }
-    Picture icon = cell(size);
+    Picture icon = cutout ? blank(size, size) : cell(size);
     if (r <= l || b <= t) return icon;
     const float scale = (size - 2.0f * (std::max)(1, size / 40)) / (std::max)(r - l, b - t);
     const float ox = (size - (r - l) * scale) / 2, oy = (size - (b - t) * scale) / 2;
@@ -327,7 +328,10 @@ inline Picture made_icon(const std::vector<Layer>& layers, int size) {
             const uint32_t under = icon.at(x, y) & 255;
             const uint32_t o = static_cast<uint32_t>(v * a + under * (1 - a) + 0.5f);
             const int line = (std::max)(1, size / 40);
-            if (y >= line && x >= line && y < size - line && x < size - line) icon.at(x, y) = 0xff000000u | o << 16 | o << 8 | o;
+            if (cutout) {
+                const uint32_t grey_v = static_cast<uint32_t>(v + 0.5f);
+                icon.at(x, y) = static_cast<uint32_t>(a * 255 + 0.5f) << 24 | grey_v << 16 | grey_v << 8 | grey_v;
+            } else if (y >= line && x >= line && y < size - line && x < size - line) icon.at(x, y) = 0xff000000u | o << 16 | o << 8 | o;
         }
     return icon;
 }

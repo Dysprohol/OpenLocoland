@@ -1,7 +1,7 @@
 // The icons of mods' types (src/LocoFix/mod_icons.h) on files, without the game: what LocoFix does when the game
 // opens objects.res, written to a folder to look at.
 //
-//     test_mod_icons.exe <game folder> <output folder>
+//     test_mod_icons.exe <game folder> <output folder> [<type number> <direction>:<gun's>,... | cutout]
 //
 // Applies the mods of <game folder>\mods to its objects.res, gives their types icons as LocoFix does, and writes to
 // the output folder the three atlases with them (as the game would open them) and each icon at every size as a BMP
@@ -91,6 +91,29 @@ int main(int argc, char** argv) {
         atlases.emplace_back(ob->image, bytes);
     }
     if (atlases.empty()) return 2;
+    if (argc == 5 && std::string(argv[4]) == "cutout") {   // the made icon without its cell, 120 px: <number>.tga
+        CreateDirectoryA(argv[2], nullptr);
+        std::vector<mod_icons::Layer> layers;
+        if (!mod_icons::icon_layers(res, std::atoi(argv[3]), read, layers, why)) {
+            std::printf("%s: %s\n", argv[3], why.c_str());
+            return 2;
+        }
+        const mod_icons::Picture p = mod_icons::made_icon(layers, 120, true);
+        std::string tga("\0\0\x02\0\0\0\0\0\0\0\0\0", 12);   // uncompressed true colour, from the top left
+        tga += static_cast<char>(p.w & 255);
+        tga += static_cast<char>(p.w >> 8);
+        tga += static_cast<char>(p.h & 255);
+        tga += static_cast<char>(p.h >> 8);
+        tga += "\x20\x28";   // 32 bits, 8 of them alpha, the first row on top
+        for (int y = 0; y < p.h; ++y)
+            for (int x = 0; x < p.w; ++x) {
+                const uint32_t c = p.at(x, y);
+                for (int k = 0; k < 4; ++k) tga += static_cast<char>((c >> (8 * k)) & 255);   // B G R A
+            }
+        write_file(out + argv[3] + ".tga", tga);
+        std::printf("%s.tga: %d x %d\n", argv[3], p.w, p.h);
+        return 0;
+    }
     if (argc == 5) {   // one type's made icon in other directions, to compare: <number>_<direction>_<gun's>.bmp
         CreateDirectoryA(argv[2], nullptr);
         for (const std::string& pair : mods_merge::split_list(argv[4])) {
