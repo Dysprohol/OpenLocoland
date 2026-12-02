@@ -970,12 +970,17 @@ void bake_follow_flush() {
     const BakeFollow f = g_bake_follow;
     g_bake_follow = BakeFollow();
     if (ground_in_stroke() || !ground_paintable(true)) return;
+    LARGE_INTEGER t0, t1, hz;
+    QueryPerformanceCounter(&t0);
     ground_stroke_begin();
     const int changed = ground_shadows(f.x0, f.y0, f.x1, f.y1);
     std::shared_ptr<PaintPatch> patch = ground_stroke_end();
+    QueryPerformanceCounter(&t1);
+    QueryPerformanceFrequency(&hz);
     if (ground_stroke_lost()) patch.reset();
     if (!patch) return;
-    patch::log("edit: baked shadows follow the step - %d px of the picture shaded or unshaded", changed);
+    patch::log("edit: baked shadows follow the step - %d px of the picture shaded or unshaded, %d x %d px looked at, in %.0f ms", changed,
+               f.x1 - f.x0, f.y1 - f.y0, (t1.QuadPart - t0.QuadPart) * 1000.0 / static_cast<double>(hz.QuadPart));
     if (g_undo.empty() || g_undo.back().serial != f.serial) return;
     Operation& op = g_undo.back();
     op.paint = op.paint ? ground_merge_patches({op.paint, patch}) : patch;

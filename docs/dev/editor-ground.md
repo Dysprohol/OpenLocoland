@@ -1863,6 +1863,15 @@ the yard's sand, baked - the shade the same as their live shadows -, grass paint
 the grass), the ground raised and flattened under one (its shadow made again), the three moved (the shadows went
 along, nothing left where they stood) and undone, one deleted (its shadow gone) and undone, redone - each undo
 gives the picture back to the pixel; l04 in play with the old and the new build: the ground and the plants the same.
+The ground pillars (623 earth, 624 stone, 628 minerals - the pieces players build islands of) were checked on maps
+made for it: each of the three in its five looks alone, in blocks of one kind and in a block mixing them, and 300
+earth pillars in one block. All of them bake (class TERRAIN, no flag against a shadow, not decals); alone, a baked
+shadow is the live one to a few pixels at its edge, in every look; at a block's edge the original's stacked dark
+discs (each pillar's shadow over the others') become one even shade, as with ONE SHADE live. Inside a block the
+live shadows also fall on the neighbouring pillars and darken their lower parts; baked, those parts are lit - the
+block comes out lighter (9 % of its pixels, 2-3 of 255 on average): for a dense block ONE SHADE keeps that
+shading. 210 pillars bake in about 0.1 s; a frame of Run the level costs the same as before (60 fps, the shadows'
+pass 0.6 ms either way).
 
 The objects themselves in the ground's picture (#17) are the engine's own way with the decals:
 `GroundVid_BakeObject` (0x453420) has `SpriteVid_DrawIntoTile` (0x4520f0) draw the object's frame into every tile it
