@@ -27,6 +27,21 @@ namespace {
 
 constexpr uint16_t FILL[2] = {0x0000, 0xFFFF};
 
+// A locked surface big enough for w x h 16-bit pixels from its top left. Fix 106's mask once came out lower than its
+// two rounds (cut to the screen's height): a box taller than half the screen - the cheats' Shift+B list in a
+// 1600 x 900 window - wrote past the surface's end and the game crashed. Whatever the cause, a surface too small
+// now makes the put fail (the pixels go the engine's way, into a lock) and LocoFix.log says so once.
+bool holds(const DDSURFACEDESC2& d, int w, int h) {
+    if (static_cast<int>(d.dwWidth) >= w && static_cast<int>(d.dwHeight) >= h && d.lPitch >= w * 2) return true;
+    static bool told = false;
+    if (!told) {
+        told = true;
+        patch::log("soft overlay: a surface of %ux%u for %dx%d pixels - put the engine's way", static_cast<unsigned>(d.dwWidth),
+                   static_cast<unsigned>(d.dwHeight), w, h);
+    }
+    return false;
+}
+
 // 8 pixels: `inside` where the 8 flags at f are set, `outside` elsewhere (fix 108)
 inline __m128i pick8(const uint8_t* f, __m128i inside, __m128i outside) {
     const __m128i flags = _mm_loadl_epi64(reinterpret_cast<const __m128i*>(f));
@@ -194,10 +209,12 @@ bool Overlay::ensure_surfaces(IDirectDrawSurface7* back) {
 // has dgVoodoo upload the whole surface - a screen-sized one, as fix 59 had, cost 1.2 ms a Blt at 1920 x 1080 in the
 // test rig, one of the box's size 0.02 ms. Up to 8 kept, the one used longest ago made anew. perf::off(60) (test
 // commands 40053, 40056, 40057): one of the screen's size, as before.
-IDirectDrawSurface7* Overlay::box_surface(IDirectDrawSurface7* back, int w, int h, std::vector<Box>& boxes) {
-    const bool whole = perf::off(60);
-    w = whole ? w_ : (std::min)((w + 63) / 64 * 64, w_);
-    h = whole ? h_ : (std::min)((h + 31) / 32 * 32, h_);
+// A mask of fix 106 (`mask`) holds two rounds one above the other - up to twice the screen's height: its size is
+// never cut to the screen's, nor made the screen's by perf::off(60) (a box always fits the screen).
+IDirectDrawSurface7* Overlay::box_surface(IDirectDrawSurface7* back, int w, int h, std::vector<Box>& boxes, bool mask) {
+    const bool whole = perf::off(60) && !mask;
+    w = whole ? w_ : mask ? (w + 63) / 64 * 64 : (std::min)((w + 63) / 64 * 64, w_);
+    h = whole ? h_ : mask ? (h + 31) / 32 * 32 : (std::min)((h + 31) / 32 * 32, h_);
     ++uses_;
     for (Box& b : boxes)
         if (b.w == w && b.h == h) {
@@ -250,6 +267,10 @@ bool Overlay::put(uint8_t* g, IDirectDrawSurface7* back) {
     DDSURFACEDESC2 d = {};
     d.dwSize = sizeof d;
     if (!box || FAILED(box->Lock(nullptr, &d, DDLOCK_WAIT | DDLOCK_WRITEONLY, nullptr))) return false;
+    if (!holds(d, right_ + 1 - left_, bottom_ + 1 - top_)) {   // never written past its end (see holds)
+        box->Unlock(nullptr);
+        return false;
+    }
     const __m128i keys = _mm_set1_epi16(static_cast<short>(key));
     for (int y = top_; y <= bottom_; ++y) {
         auto* row = reinterpret_cast<uint16_t*>(static_cast<uint8_t*>(d.lpSurface) + (y - top_) * d.lPitch);
@@ -353,10 +374,14 @@ bool Overlay::blocks_by_keys(uint8_t* g, IDirectDrawSurface7* back, int bl, int 
     constexpr uint16_t THROUGH = 0x0001;                 // the mask's pixels of the blocks: its own key
     constexpr uint16_t KEYS[2] = {0xF81F, 0x07E0};       // the two rounds' keys outside them
     const int aw = br - bl, ah = bb - bt;
-    IDirectDrawSurface7* mask = box_surface(back, aw, 2 * ah, masks_);
+    IDirectDrawSurface7* mask = box_surface(back, aw, 2 * ah, masks_, true);
     DDSURFACEDESC2 d = {};
     d.dwSize = sizeof d;
     if (!mask || FAILED(mask->Lock(nullptr, &d, DDLOCK_WAIT | DDLOCK_WRITEONLY, nullptr))) return false;
+    if (!holds(d, aw, 2 * ah)) {
+        mask->Unlock(nullptr);
+        return false;
+    }
     // a pixel (x, y) of the area is in a block when one of (x .. x + 1, y .. y + 1) was drawn
     static std::vector<uint8_t> below;   // per column: drawn at y or y + 1 (16 more: fix 108 reads 8 past j + 1)
     below.assign(static_cast<size_t>(aw) + 17, 0);
