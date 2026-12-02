@@ -1287,6 +1287,14 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       reshapes it, moving or deleting a baked object takes its shadow along, all of it one step of the history.
       Units, buildings and vehicles keep their live shadows. The original game, without LocoFix, draws the
       objects' own shadows over the baked ones (the ground there darker twice).
+  112. the golden gear car and a car to bring (editor-ground.md "The golden gear car", editor-mission.md "A car
+      to bring"; an idea of paulevs's test map): VID 961, a platform car carrying the campaign's golden gear with
+      its glow, linked on as an armed car carries its gun, so the engine turns, moves and deletes it with the car;
+      destroyed, the gear is lost with a flash and a quake. Its state bar icon is made at build time in the style
+      of the game's own. The editor places it from the Vehicles palette (SUPPLY). Mission settings' new
+      **TRANSPORT** page adds a way to win: a car of a chosen kind of the player's brought to a place picked on
+      the track - the game's own victory -, and, if asked, the game's own defeat when the last such car is
+      destroyed or taken. Help page 45.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
