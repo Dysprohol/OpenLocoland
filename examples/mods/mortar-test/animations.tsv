@@ -1,0 +1,38 @@
+# Its animations: those of VID 258 - FIGHT throws the shell 342 from 25 px up, DEATH leaves the dead mortar 259.
+nvid	anim	frames	sfx	childForward	childSide	childZ	childNvid	childCount
+mortar	STAND	1	0	0	0	0	0	1
+mortar	STOP_MOVE	0	0	0	0	0	0	1
+mortar	GO	0	0	20	19	0	0	2
+mortar	START_MOVE	0	0	0	0	0	0	1
+mortar	L_ROTATE	0	0	20	19	0	0	2
+mortar	R_ROTATE	0	0	20	19	0	0	2
+mortar	OPEN	0	0	0	0	0	0	1
+mortar	CLOSE	0	0	0	0	0	0	1
+mortar	FIGHT	7	52	0	0	25	342	1
+mortar	SALUT	0	0	0	0	0	0	1
+mortar	STAND_OPEN	0	0	0	0	0	0	1
+mortar	LOAD	0	0	0	0	0	0	1
+mortar	UNLOAD	0	0	0	0	0	0	1
+mortar	WOUND	0	0	0	0	25	0	1
+mortar	BIRTH	0	0	0	0	0	0	1
+mortar	DEATH	0	103	0	0	0	259	1
+# The car's animations: those of VID 25 (the wheels, the smoke when hit, the wreck).
+car	STAND	1	0	0	0	0	0	1
+car	GO	0	0	20	19	0	0	2
+car	L_ROTATE	0	0	20	19	0	0	2
+car	R_ROTATE	0	0	20	19	0	0	2
+car	FIGHT	0	0	0	0	-1	0	1
+car	SALUT	0	99	0	0	0	0	1
+car	LOAD	0	14	0	0	0	0	1
+car	UNLOAD	0	16	0	0	0	0	1
+car	WOUND	0	0	0	0	8	300	1
+car	DEATH	0	20	0	0	10	332	1
+# The gun's: those of VID 26, its FIGHT throwing Charybdis's shell (342) instead of the game's mortar shell (307),
+# from the barrel's mouth: 17 px forward, in the middle, 29 px up (VID 26's barrel is at its side: 6, 18, 24).
+car_gun	STAND	1	0	0	0	0	0	1
+car_gun	GO	0	0	20	19	0	0	2
+car_gun	L_ROTATE	0	0	20	19	0	0	2
+car_gun	R_ROTATE	0	0	20	19	0	0	2
+car_gun	FIGHT	6	9	17	0	29	342	1
+car_gun	WOUND	0	0	0	0	15	300	1
+car_gun	DEATH	0	20	0	0	10	332	1

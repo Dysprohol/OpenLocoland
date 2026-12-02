@@ -71,6 +71,12 @@ Sections: "Data formats".
 
 Paragraphs: Container; objects.res; Editing objects.res; Map; Demo; Editing maps and images; New maps; A map to play; The custom maps page; Map files; Rename or delete; The ground of a map; A picture painted as the editor paints; Editing a map.
 
+### [mods.md](docs/dev/mods.md) (~23 KB)
+
+Sections: "Mods".
+
+Paragraphs: What a mod may carry; A mod's folder; The tables; Names, not numbers; The mod's own files; Names for the player; The editor's palette; In a factory; Icons; The cheat keys; Several mods together; The numbers and their limit; Maps with mods' objects; Switching mods off; Checking a mod without the game; The test mod: a mortar of its own; A picture of one's own; Checked in the test rig; How the game applies mods.
+
 ### [engine.md](docs/dev/engine.md) (~41 KB)
 
 Sections: "Rendering"; "Script machine"; "Support library"; "Pictures and animations"; "Trains and rails"; "Player and the state bar".
@@ -87,7 +93,7 @@ Paragraphs: The level is held; The menu; Saving; Starting it and going back; Bac
 
 Sections: "Editor mode" (continued).
 
-Paragraphs: Editing objects; Placing over objects, the track as a help; Placing helps: the grid, onto the track, the height, the turn, scattering; A nudge; The Delete tool's filter; Copy, paste, duplicate; Between two editors; The history's limits; Laying track; The track's joints; The network's answer; Snap; Check the track; What the joints cost a frame; The ground under rising rails; Laying bridges; The bridges' heights; The footbridge's path; ONTO BRIDGES and ramps; ONTO BRIDGES; A bridge under the track; Debug keys.
+Paragraphs: Editing objects; Placing over objects, the track as a help; Placing helps: the grid, onto the track, the height, the turn, scattering; A nudge; The picture under the cursor; Several objects at once; The Delete tool's filter; Copy, paste, duplicate; Between two editors; Mirroring; The history's limits; Laying track; The track's joints; The network's answer; Snap; Check the track; What the joints cost a frame; The ground under rising rails; Laying bridges; The bridges' heights; The footbridge's path; ONTO BRIDGES and ramps; ONTO BRIDGES; A bridge under the track; Debug keys.
 
 ### [editor-mission.md](docs/dev/editor-mission.md) (~58 KB)
 

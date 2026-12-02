@@ -45,7 +45,7 @@ constexpr int ID_RESOLUTION = 1001;
 constexpr int ID_GRAPHICS_LABEL = 1122;
 constexpr int ID_GRAPHICS = 1123;
 constexpr int ROW_Y = 208;        // dialog units: under the frame limit's row (frame_limit.cpp, 194)
-constexpr int GRAPHICS_Y = 222;   // the graphics row under it (update_check.cpp's rows follow at 236)
+constexpr int GRAPHICS_Y = 222;   // the graphics row under it (mods.cpp's row follows at 236, update_check.cpp's at 250)
 constexpr int ROW_HEIGHT = 28;    // dialog units added to the launcher: the two rows
 
 // dgVoodoo2's OutputAPI for GraphicsApi 0, 1, 2

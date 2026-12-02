@@ -1,12 +1,12 @@
 // The launcher's layout (the maintainer's choice of three trial layouts, 2026-12-01): a wider window,
 // the picture on the left, the settings in a column on the right in three parts split by an etched
 // line - the picture (full screen, resolution, graphics, FPS counter, frame limit), the game
-// (language, cheat keys, all missions) and the updates (the check, at start, GitHub, test versions,
+// (language, cheat keys, all missions, the mods' box and line) and the updates (the check, at start, GitHub, test versions,
 // the result line with its Download) - and Report a problem, Game folder, OK and Cancel in one row
 // at the bottom. Before, the window was as narrow as the picture, with every row stacked under it.
 //
 // Only the places of the controls change: each stays the window its module made (language.cpp,
-// frame_limit.cpp, options.cpp, update_check.cpp, report.cpp), and the module still handles it and
+// frame_limit.cpp, options.cpp, mods.cpp, update_check.cpp, report.cpp), and the module still handles it and
 // its setting. Those modules place their rows under the picture as they always did; this one moves
 // them all once every module has placed its own and report.cpp its buttons (a posted message, posted
 // again until the buttons are there), and again on a change of language, whose labels have other
@@ -33,13 +33,14 @@ constexpr int ID_CHEATS = 1120, ID_UNLOCK = 1121, ID_GRAPHICS_LABEL = 1122, ID_G
 constexpr int ID_CHECK = 1130, ID_AT_START = 1131, ID_LINK = 1132, ID_STATUS = 1133, ID_GET = 1134,
               ID_PRERELEASES = 1135;                                                 // update_check.cpp
 constexpr int ID_REPORT = 1140, ID_FOLDER = 1141;                                    // report.cpp
+constexpr int ID_MODS = 1160, ID_MODS_STATUS = 1161;                                // mods.cpp
 constexpr int ID_LINE_1 = 1150, ID_LINE_2 = 1151;                                    // ours: the lines
 const int OFF_SCREEN[] = {1000, 1006, 1007, 1008, 1009, 1010, 1012};
 
 // in dialog units: the template's margin and picture, the column right of it, the parts' heights
 constexpr int MARGIN = 7, PICTURE_W = 171, PICTURE_H = 158;
 constexpr int COLUMN_X = 186, COLUMN_W = 173, SPLIT = 80;   // SPLIT: where the column's second half starts
-constexpr int PICTURE_ROWS = 40, GAME_ROWS = 26, UPDATE_ROWS = 53;
+constexpr int PICTURE_ROWS = 40, GAME_ROWS = 40, UPDATE_ROWS = 53;
 
 using DialogBoxParamA_t = INT_PTR(WINAPI*)(HINSTANCE, LPCSTR, HWND, DLGPROC, LPARAM);
 DialogBoxParamA_t g_dialog_box = nullptr;   // dpi_aware.cpp's hook, or report.cpp's
@@ -106,6 +107,8 @@ void game_rows(HWND d, int x, int y, int w) {
     put(d, ID_LANGUAGE, x + SPLIT, y, w - SPLIT, 80);
     put(d, ID_CHEATS, x, y + 16, SPLIT - 3, 10);
     put(d, ID_UNLOCK, x + SPLIT, y + 16, w - SPLIT, 10);
+    put(d, ID_MODS, x, y + 30, 44, 10);   // the box, its line beside it: the mods in use
+    put(d, ID_MODS_STATUS, x + 46, y + 31, w - 46, 8);
     align(d, ID_LANGUAGE_LABEL, SS_LEFT);
 }
 
@@ -189,7 +192,7 @@ void size_window(HWND d, int w, int h, bool centre) {
 // The Tab key's order: the windows' order in the dialog.
 void tab_order(HWND d, HWND picture) {
     static const int ORDER[] = {ID_FULL_SCREEN, ID_RESOLUTION, ID_GRAPHICS_LABEL, ID_GRAPHICS, ID_COUNTER, ID_LIMIT_LABEL, ID_LIMIT,
-                                ID_LINE_1, ID_LANGUAGE_LABEL, ID_LANGUAGE, ID_CHEATS, ID_UNLOCK, ID_LINE_2, ID_CHECK, ID_AT_START,
+                                ID_LINE_1, ID_LANGUAGE_LABEL, ID_LANGUAGE, ID_CHEATS, ID_UNLOCK, ID_MODS, ID_MODS_STATUS, ID_LINE_2, ID_CHECK, ID_AT_START,
                                 ID_LINK, ID_PRERELEASES, ID_STATUS, ID_GET, ID_REPORT, ID_FOLDER, IDOK, IDCANCEL};
     std::vector<HWND> order = {picture};
     for (int id : ORDER) order.push_back(GetDlgItem(d, id));

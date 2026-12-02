@@ -50,6 +50,7 @@ void panel_frame(int picture_vid, const char* title);
 void panel_picture(float& x, float& y);
 void panel_open_vehicles_for_train(bool factory);
 int palette_icon(int nvid);
+bool palette_draw_icon(int nvid, float x, float y, int step);   // editor_panel.cpp: its icon, a mod's too
 const char* object_name(int nvid);
 
 namespace {
@@ -656,8 +657,7 @@ void arrivals_draw(POINT m) {
     // the click-and-hold strip of a car or + CAR held down: over everything of the panel
     edit_texts_flush();   // the strip comes over the rows' texts (they are queued: editor_edit.cpp)
     const int under = g_rows.draw_hold(ICON, g_px + LEFT - 20, g_px + LEFT + WIDTH * g_cw + 20, [](int vid, float cx, float cy, bool lit) {
-        const int frame = palette_icon(vid);
-        if (frame >= 0) edit_draw_picture(VID_ICONS, frame, cx, cy, STEP - 1);
+        palette_draw_icon(vid, cx, cy, STEP - 1);
         if (lit) edit_draw_picture(VID_FRAME, 0, cx, cy, STEP);
     });
     g_hold_tip = under ? ui_printf(ui_format("TipHoldUnit", "%s (VID %d): let go to put it here"), (object_name(under) ? object_name(under) : "?"), under) : std::string();

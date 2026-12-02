@@ -49,6 +49,7 @@
 // Back to the map ("the frame's sockets" below; DEVELOPERS.md "The frame's sockets").
 #include "patch.h"
 #include "editor_text.h"
+#include "mods.h"
 
 #include <algorithm>
 #include <cmath>
@@ -59,6 +60,9 @@
 #include <string>
 #include <vector>
 
+// below: an object's icon, a mod's too, and its frame of VID 944
+bool palette_draw_icon(int nvid, float x, float y, int step);
+int palette_icon(int nvid);
 // editor_edit.cpp: drawing in front of the scene, the view and the bar
 void edit_draw_picture(int nvid, int frame, float x, float y, int step);
 float edit_draw_text(int font, float x, float y, const char* text, int step);
@@ -129,7 +133,7 @@ constexpr int STEP = 10;   // in front of the bar (its parts are steps 0-4)
 // the window menu's commands (editor.cpp)
 constexpr int ID_LOAD = 40001, ID_SAVE = 40002, ID_EXIT = 40004, ID_RUN = 40010, ID_BACK = 40011, ID_PLAY = 40012,
               ID_MISSION = 40013, ID_NEW = 40014, ID_RESIZE = 40015, ID_EXPORT = 40016, ID_IMPORT = 40017, ID_FILES = 40018, ID_UNDO = 40030,
-              ID_REDO = 40031, ID_CHECK_TRACK = 40037;
+              ID_REDO = 40031, ID_CHECK_TRACK = 40037, ID_MIRROR = 40038;
 
 using CreateFileA_t = HANDLE(WINAPI*)(LPCSTR, DWORD, DWORD, LPSECURITY_ATTRIBUTES, DWORD, DWORD, HANDLE);
 
@@ -138,7 +142,7 @@ struct Command {
     const char* english;
     int id;
 };
-// two columns, of eight and seven: the file, then playing, editing (Check the track, issue #7) and leaving
+// two columns of eight: the file, then playing, editing (Check the track, issue #7; the mirror) and leaving
 const Command COMMANDS[] = {
     {"PanelNew", "NEW MAP", ID_NEW},          {"PanelLoad", "LOAD MAP", ID_LOAD},
     {"PanelSave", "SAVE MAP", ID_SAVE},       {"PanelExport", "EXPORT MAP", ID_EXPORT},
@@ -146,7 +150,7 @@ const Command COMMANDS[] = {
     {"PanelMission", "MISSION SETTINGS", ID_MISSION}, {"PanelMapSize", "MAP SIZE", ID_RESIZE},
     {"PanelPlay", "PLAY THE SAVED MAP", ID_PLAY}, {"PanelUndo", "UNDO", ID_UNDO},
     {"PanelRedo", "REDO", ID_REDO},           {"PanelCheckTrack", "CHECK THE TRACK", ID_CHECK_TRACK},
-    {"PanelRun", "QUICK TEST, NO SAVE", ID_RUN},
+    {"PanelMirror", "MIRROR THE SELECTED", ID_MIRROR}, {"PanelRun", "QUICK TEST, NO SAVE", ID_RUN},
     {"PanelBack", "BACK TO THE MENU", ID_BACK}, {"PanelExit", "EXIT THE GAME", ID_EXIT},
 };
 constexpr int COMMAND_COUNT = sizeof COMMANDS / sizeof COMMANDS[0];
@@ -442,6 +446,7 @@ bool vehicle_group(const std::string& g) { return g.compare(0, sizeof VEHICLE_GR
 int g_group_of[2] = {0, 0}, g_palette_page = 0;   // the group chosen in each palette (0 All objects, 1 Vehicles)
 int& group_index() { return g_group_of[g_vehicles ? 1 : 0]; }
 constexpr int VID_PALETTE_ICONS = 944, VID_FRAME = 456, PALETTE_COLUMNS = 4, PALETTE_ROWS = 3;
+constexpr int VID_STATE_ICONS = 455;   // the state bar's icons (a mod's unit or car in the palette)
 // The palette's window (from the picture's middle; its light inner field is about -182..186 by -84..114):
 // the groups down the left, LIST_ROWS rows LIST_DY apart that scroll (the frame's green tube is their gauge),
 // the icons on the right, under them the name of the one under the mouse (or the search's Enter), and across
@@ -494,8 +499,21 @@ void load_palette() {
             g_all_groups.push_back(o.group);
         g_palette.push_back(o);
     }
-    patch::log("panel: palette of %u objects in %u groups", static_cast<unsigned>(g_palette.size()),
-               static_cast<unsigned>(g_all_groups.size()));
+    // the object types of the mods in use (mods.cpp): their palette.tsv's group, else MODS, after the game's groups
+    unsigned modded = 0;
+    for (const ModPaletteObject& m : mods_palette()) {
+        PaletteObject o;
+        o.group = m.group;
+        o.nvid = m.nvid;
+        o.army = m.army;
+        o.english = m.english;
+        o.frame = -1;   // no icon in VID 944: the palette draws the object's own first picture
+        if (std::find(g_all_groups.begin(), g_all_groups.end(), o.group) == g_all_groups.end()) g_all_groups.push_back(o.group);
+        g_palette.push_back(o);
+        ++modded;
+    }
+    patch::log("panel: palette of %u objects in %u groups (%u of mods)", static_cast<unsigned>(g_palette.size()),
+               static_cast<unsigned>(g_all_groups.size()), modded);
 }
 
 extern "C" void reset_palette_cache() {
@@ -1252,6 +1270,7 @@ void draw_palette(POINT m) {
         if (k >= static_cast<int>(objects.size())) break;
         const Place c = cell_place(i);
         if (objects[k]->frame >= 0) edit_draw_picture(VID_PALETTE_ICONS, objects[k]->frame, c.x, c.y, STEP + 2);
+        else palette_draw_icon(objects[k]->nvid, c.x, c.y, STEP + 2);   // a mod's
         if (objects[k] == hover) edit_draw_picture(VID_FRAME, 0, c.x, c.y, STEP + 3);
     }
     // under the icons, broken at spaces into lines of NAME_RIGHT: the name of the one under the mouse (and its
@@ -1671,6 +1690,9 @@ const char* panel_tip(POINT m) {
                                      "back to the edits");
         if (row >= 0 && COMMANDS[row].id == ID_CHECK_TRACK)
             return ui_text("TipCheckTrack", "Check the track: the places where rails look joined but are not, one by one - J the next, Esc done");
+        if (row >= 0 && COMMANDS[row].id == ID_MIRROR)
+            return ui_text("TipMirror", "Mirror (Ctrl+M): what is selected, left-right - its rails, trains and lines with it; Ctrl+Shift+M "
+                                        "top-bottom; with nothing selected, the copy for Ctrl+V");
         if (row >= 0 && COMMANDS[row].id == ID_FILES)
             return ui_text("TipFiles", "Rename the map (its folder and files) or delete it");
         if (on_hints(m))
@@ -2046,6 +2068,23 @@ const char* object_name(int nvid) {
             return *name ? name : nullptr;
         }
     return ui_unit_name(nvid);
+}
+
+int edit_unit_icon(int nvid);   // editor_edit.cpp
+
+// An object's icon centred at (x, y): its frame of VID 944; for a mod's type, which has none there, the state
+// bar's icon of a unit or a car (VID 455, the iconFrame of its turret's weapon, as the build makes the palette's
+// icons of the game's) or else its own first frame. False when nothing was drawn.
+bool palette_draw_icon(int nvid, float x, float y, int step) {
+    const int frame = palette_icon(nvid);
+    if (frame >= 0) {
+        edit_draw_picture(VID_PALETTE_ICONS, frame, x, y, step);
+        return true;
+    }
+    if (!mods_object(nvid)) return false;
+    const int icon = edit_unit_icon(nvid);
+    edit_draw_picture(icon >= 0 ? VID_STATE_ICONS : nvid, icon >= 0 ? icon : 0, x, y, step);
+    return true;
 }
 
 // The frame of an object's icon in VID 944, or -1 when the palette has none.

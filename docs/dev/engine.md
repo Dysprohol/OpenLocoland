@@ -744,7 +744,9 @@ shows: 0-9 the number of the bar slot (VID 4), 10-19 the texts (VID 8), 20 the m
 after them, fix 22; the side tiles of fix 23 are separate objects, not in this list). `Player_UpdateStateBar` runs every
 frame and picks the frame of each icon with `Object_SetDirection` (0x100 = a full turn): hp and ammo
 from `Object_GetHp255`/`Unit_GetAmmo255`, the behaviour from `Unit_GetBehaveIndicator`, the type from
-the `iconFrame` of the unit's weapon (`StateBar_SetUnitType`/`StateBar_SetVidType`), the number from
+the `iconFrame` of the unit's weapon (`StateBar_SetUnitType`/`StateBar_SetVidType`: the direction
+iconFrame x 256 / the nDir of VID 455's type, 50 in `objects.res`, so of the atlas's 54 frames 0-49 are reached;
+turned back with `dirHalfStep` it is the same frame for an nDir up to 128 - mods.md "Icons"), the number from
 the bar slot (a train car uses `Unit.slotNumber`, below 1 the last frame = no number). It also draws
 the minimap (`Minimap_Draw`; a click on it moves the camera) and prints money (object 77) and the
 game speed (76).
@@ -843,8 +845,14 @@ built. The choice is `InterfaceScale` "1"-"3" of the Players key (a row of ours 
 which offers only what the window takes: script function 207 `InterfaceSizeMax()`), read when the bar
 is built and used only as far as the game's screen takes it: twice from 960 px of height and 1328 of
 width, three times from 1440 and 1992 (the bar at most about a tenth of the screen's height, and the
-minimap at the same scale clear of the bar's controls); a small map's logical screen (mission 1, 1024 x
-768, stretched by `screen_scaling.cpp`) keeps the normal size, already shown bigger by the stretch. A
+minimap at the same scale clear of the bar's controls). The screen is the window also on a map smaller than
+the window (mission 1's 1024 x 768, whose logical screen `screen_scaling.cpp` stretches to the window): its
+interface is drawn apart from the map, at the window's pixels and in the window's layout, by the zoom's two
+passes from the level's load on ("Zoom", a small map) - until 2026-12-02 it was drawn in the logical screen and
+stretched with it, 1.4 times the size chosen on 1920 x 1080 whatever was chosen, and went to the chosen size at
+the wheel's first notch (reported on Discord for v0.2.14-beta.2: the interface resized with the zoom). Only
+where that view cannot be made (the zoom's hooks off, no surfaces) the interface is still stretched with the
+screen and takes the size chosen divided by the stretch. A
 texture the engine loads is at most 256 x 256 at 16 bits (`GroundVid_LoadImage` unpacks it into a
 buffer of 0x20008 bytes - a bigger one overruns it), so the enlarged texture pictures (the icon atlas
 455, the buttons 498/499, the message strip 449) have their tiles packed anew into sheets of that size.
@@ -894,7 +902,18 @@ under the cursor stays under it. In play the zoom goes out only until the map fi
 and `SetPosition`'s limits keep it there, as at the level's own zoom - nothing beyond the map's edges is shown
 (issue #24; before, the last steps out were within the map on one axis only and the whole map, with black
 beside or below the map); the held editor goes out to the whole map, its camera past the edges anyway (editor-ground.md
-"The map's frame"). The frame is drawn in two passes. The interface is every object of class
+"The map's frame"). A small map - smaller than the window on an axis, so its logical screen is the map's and
+`screen_scaling.cpp` stretches it to the window (mission 1 on 1920 x 1080: 1024 x 768 shown 1.40625 times, black
+beside it) - has its own zoom as a view from its load on (`zoom_view_level_loaded`, `g_own_view`): the same
+logical screen and the same nearest-pixel stretch into the same part of the window as before, the interface in
+the second pass at the window's size and in the window's layout, so it has the size chosen at every zoom and
+does not move or resize when the wheel is turned. The scripts get the window's size from the first call
+(`ScreenX`, `ScreenY`), nothing is moved or built again. The whole map is then on the screen as big as the
+window takes, the wheel goes only in from there (the farthest view is the map filling the window, which is
+closer than that), and the bar, the minimap and the money plate stand at the window's edges, over the black
+where the map leaves some. Not the menus' scenes (the old-format maps `logo.map` and `menu.map`: the intro and
+the main menu, laid out for their 1024 x 768 screen and stretched whole) - `level_current_format` in editor.cpp
+tells them apart. The frame is drawn in two passes. The interface is every object of class
 FRAME (10) or TEXT (0x13): `Frame_Construct` (0x40c4d0) puts each on `World.menu`, and a text's constructor
 calls it (`GameWorld_CreateObject` case 0x13) - the bar, the minimap's frame, the money plate, the messages,
 the mouse tip and the scripts' texts (`PrintFile` is `CreateTextFromFile`; l01's

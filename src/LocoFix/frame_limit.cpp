@@ -40,6 +40,8 @@ void editor_level_loading(void* world);
 const char* editor_level_redirect(const char* map);
 void editor_level_loaded(void* world);
 void frozen_level_loaded(void* world);   // frozen.cpp
+void mirrored_level_loaded(void* world, bool held);   // mirrored.cpp
+bool editor_level_held();                // editor.cpp
 void restart_level_loading(const char* map);   // restart.cpp
 void factions_level_loading(const char* map);  // factions.cpp
 void red_lights_level_loading(const char* map);  // red_lights.cpp
@@ -180,6 +182,7 @@ int __fastcall LevelLoad_measured(void* world, void* edx, const char* name) {
     test_map_check(world);
     frozen_level_loaded(world);
     editor_level_loaded(world);
+    mirrored_level_loaded(world, editor_level_held());
     return result;
 }
 

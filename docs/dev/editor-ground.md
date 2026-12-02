@@ -117,7 +117,17 @@ and the tester's "how do I change an object's height" had no answer either. Now:
   lowered at its bottom edge: the band before, the hollow's own slope now, and undo gives the picture back; the top
   edge's pits as before. The other edges and the corners of a 1024 x 768 meadow and of l01, lowered, raised, flattened
   and smoothed at 1x and 200 %, showed no other smear; ground raised at the top edge is cut at the frame - the picture
-  has no rows above the map's first). Measured with the test step `Y` ("the picture's depth", every pixel
+  has no rows above the map's first). The cursor over that band under the bottom edge - the ground past the GRID's
+  last row, drawn there as high as the edge stands - takes the last row since 2026-12-02 (`cursor_cell`: a cell past
+  the GRID whose screen row is still above the frame, y - z < the map's height): before, the map point under it lay
+  past the GRID, so a stroke started there read the ground as 0 - Flatten and Alt+click levelled to 0 and dug a pit
+  with a dark wall down to the frame, raise and lower reached only the few cells their circle had inside the map
+  (25 of 100 on a 2048 x 1536 meadow, 1 on l15) and the status line said "the ground here 0" (the maintainer, 2026-12-02:
+  "the bottom of the map still shows damaged ground"). Checked in the test rig on new meadows of 1024 x 768,
+  2048 x 1536 and 4096 x 3072, the build before and after: Flatten from the band goes to the edge's 70, Alt+click
+  takes 70, lower and raise reach their whole circle (100 / 100 cells on 2048 x 1536), no pit and no band; raise
+  and lower right at the last rows never left a band themselves (the picture compared pixel by pixel).
+  Measured with the test step `Y` ("the picture's depth", every pixel
   where the cells show against the GRID's ground seen there) on a new meadow in the test rig, the
   same steps on the build before and after: a hill raised, a line of track laid across it, the hill
   flattened from the track and smoothed - 811 pixels up to 22 levels off, now 0; a raise, a lower
@@ -682,7 +692,8 @@ enemy robot.
 issues #19 and #26 point 8). All objects has 16 groups - MEADOW, FOREST, DESERT, ICE, VOLCANIC, SWAMP,
 PARK, PIRATES, CITY, INDUSTRY, RAILWAY, FLAGS AND CRATES, WRECKS, UNITS AND CREATURES, EFFECTS, OTHERS -
 and each object stands in one of them (the maintainer's review of 2026-11-30, which did away with the
-groups UNUSED and DECORATIONS). The rule: an object goes to the land or the kind it belongs to - the
+groups UNUSED and DECORATIONS). The mods in use add their own object types after
+them, in the group MODS or the one their `palette.tsv` names ([mods.md](mods.md)). The rule: an object goes to the land or the kind it belongs to - the
 data's own name says it for most (`лес` forest, `пустыня` desert, `болото` swamp, `парк` park,
 `пираты` pirates); a generator that is part of a land's set stands with that land (the swamp's
 bubbles 206 and 414, its circles 337 and the lantern plant's light 311 in SWAMP, the lava eruptions
@@ -1144,13 +1155,21 @@ y - z; where two tracks are within reach, the nearer one), facing along it - R t
 other way -, created there so that `Engine_Construct` (`Engine_PutOnRails`) puts its two ends on the
 rails (`keep_on_spot`: PutOnRails takes the rail point nearest in 3D, which beside a crossing may be
 the other track's - then the car is put again nearer the spot's point); next to a train's free end met
-along the rails within 70 px it is coupled behind it (`Engine_AttachToTrain`) and takes its army, on
-a car in the middle of a train on the same link it is refused. The selected car's train: U uncouples
+along the rails within 140 px (two cars' length; 70 until 2026-12-02, so a car put a little short of the end
+stood alone) it is coupled behind it (`Engine_AttachToTrain`) and takes its army, on
+a car in the middle of a train on the same link it is refused; where no end is met that way and the cursor is within
+60 px on the screen of a train's free end (`nearest_free_end`: a car standing beside the end, on another link or
+where the cursor's own link leads nowhere), the car is placed at that end and coupled there. The selected car's train: U uncouples
 the car from the car in front (the car and those behind it are a new train), Shift+U from the car
 behind it (the car and those in front stay, the rest is the new train) - nothing is laid again: every
 car keeps its place and ends; the panel's UNCOUPLE row shows IN FRONT OF IT (U) / BEHIND IT (SHIFT+U)
-only where there is a coupling -, C couples an end car
-to the free end of another train met along the rails (the other train is laid behind it car by car,
+only where there is a coupling, and a car in the middle BOTH SIDES too (`uncouple_both`: the car alone, one step of
+the history) -, C couples an end car
+to the free end of another train met along the rails within 300 px (`COUPLE_FAR`; 70 until 2026-12-02) - the
+panel's COUPLE (C) row shows IN FRONT OF IT / BEHIND IT for each free end of the car that has such a train
+(`coupling_partner` by the end; until 2026-12-02 COUPLE sat in the TRAIN row with no end to choose, and the first car
+of a train - a gun, VID 20, in the maintainer's report - showed only UNCOUPLE: BEHIND IT, its front end having no
+coupling to undo; a missile launcher in the middle showed both) - (the other train is laid behind it car by car,
 keeping each car's look, and takes its army), R turns the train round - `Train_Reverse` swaps its head
 and every car's ends and toggles every car's "stands backwards" flag (engineFlags bit 0), which keeps
 each car facing the way it was (nothing turned on the screen, a lone car neither); the editor toggles

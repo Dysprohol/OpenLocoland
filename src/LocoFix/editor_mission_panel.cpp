@@ -29,6 +29,7 @@
 #include "editor_mission.h"
 #include "editor_rows.h"
 #include "editor_text.h"
+#include "mods.h"
 
 #include <algorithm>
 #include <cmath>
@@ -58,6 +59,7 @@ void panel_frame(int picture_vid, const char* title);
 void panel_picture(float& x, float& y);
 void panel_open_arrivals();
 int palette_icon(int nvid);
+bool palette_draw_icon(int nvid, float x, float y, int step);   // editor_panel.cpp: its icon, a mod's too
 int water_tile_icon(int nvid);   // editor_edit.cpp: a water kind's icon in VID 944
 const char* object_name(int nvid);
 // editor.cpp: a Windows dialog over the game (GDI mode, the cursor shown)
@@ -79,8 +81,15 @@ constexpr int WIDTH = 46;      // characters a row (the Arrivals panel's)
 constexpr int LABEL = 14;      // the labels' column, characters
 constexpr int MUSIC_MAX = 30, FLY_MAX = 50, FLOOD_MAX_Z = 400;
 constexpr DWORD REPEAT_AFTER = 400, REPEAT_EVERY = 70;   // ms: a held [-] / [+] steps again
-// the units the click-and-hold strip of [+ CAR] offers (the Arrivals panel's)
-const std::vector<int> HOLD_UNITS = {5, 10, 20, 25, 80, 85, 45, 30, 35, 82, 97, 90, 75, 62};
+// the units the click-and-hold strip of [+ CAR] offers (the Arrivals panel's), then the mods' cars (mods.cpp)
+const std::vector<int>& hold_units() {
+    static const std::vector<int> units = [] {
+        std::vector<int> u = {5, 10, 20, 25, 80, 85, 45, 30, 35, 82, 97, 90, 75, 62};
+        for (int car : mods_cars()) u.push_back(car);
+        return u;
+    }();
+    return units;
+}
 
 enum Page { PAGE_MISSION, PAGE_BRIEF, PAGE_PLAYER, PAGE_ENEMY, PAGE_WORLD, PAGE_WATER, PAGE_MUSIC, PAGE_SCRIPT, PAGES };
 struct Word {
@@ -767,9 +776,7 @@ float draw_train(float y) {
     const int shown = (std::max)(1, static_cast<int>((right_x() - ix) / ICON));
     for (int i = 0; i < n && i < shown; ++i) {
         const float cx = ix + ICON / 2;
-        const int frame = palette_icon(cars[i]);
-        if (frame >= 0) edit_draw_picture(VID_ICONS, frame, cx, cy, STEP - 1);
-        else g_rows.put(ix + 4, cy, std::to_string(cars[i]));
+        if (!palette_draw_icon(cars[i], cx, cy, STEP - 1)) g_rows.put(ix + 4, cy, std::to_string(cars[i]));
         if (i == g_car || g_rows.hover(ix, cy - ICON / 2, ix + ICON, cy + ICON / 2)) edit_draw_picture(VID_FRAME, 0, cx, cy, STEP);
         g_rows.area(ix, cy - ICON / 2, ix + ICON, cy + ICON / 2, [i] { g_car = g_car == i ? -1 : i; });
         ix += ICON;
@@ -782,7 +789,7 @@ float draw_train(float y) {
                              c.push_back(c.empty() ? 5 : c.back());
                              set_train(c);
                          },
-                         HOLD_UNITS, [](int v) {
+                         hold_units(), [](int v) {
                              std::vector<int> c = train_cars();
                              c.push_back(v);
                              set_train(c);
@@ -1313,8 +1320,7 @@ void mission_panel_draw(POINT m) {
     // the click-and-hold strip of [+ CAR] (the reinforcement's train), over everything of the window
     edit_texts_flush();
     const int under = g_rows.draw_hold(ICON, g_px + LEFT - 20, right_x() + 20, [](int vid, float cx, float cy, bool lit) {
-        const int frame = palette_icon(vid);
-        if (frame >= 0) edit_draw_picture(VID_ICONS, frame, cx, cy, STEP - 1);
+        palette_draw_icon(vid, cx, cy, STEP - 1);
         if (lit) edit_draw_picture(VID_FRAME, 0, cx, cy, STEP);
     });
     g_hold_tip = under ? ui_printf(ui_format("TipHoldUnit", "%s (VID %d): let go to put it here"), (object_name(under) ? object_name(under) : "?"), under)

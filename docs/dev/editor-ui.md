@@ -121,12 +121,12 @@ pictures (22 px right of the device's middle, 18 up), the title in the menu titl
 the text in the menu font (VID 2), the page arrows (VIDs 475/476) and the start button (VID 477)
 with "back to the map". **Help** (the ? button or F1) shows the editor's help pages the way the
 game shows its own (`maps\menu4.lst` -> `menu41.txt` ...): `maps\edithelp.lst` lists
-`maps\edithelp1.txt` ... `edithelp39.txt` - in the order a new user needs them: what the editor
+`maps\edithelp1.txt` ... `edithelp42.txt` - in the order a new user needs them: what the editor
 is (the bar, the status line, the two buttons), the bar's tools, selecting and placing (the mouse,
 undo), the keys, laying track, trains, the object's panel, all objects and decals, the mission,
 saving and playing, the ground (height, paint, water, regions, map size), the ground tools' rows,
 then the train arrivals and the orders (13, 14) turning (15) and the citadel, Charybdis, fly nests, mines, the polar rat, the robots on parade and the pipeline (16), a factory's plan (17), the crusher, Scylla and the decorations' sets (18), the gravel bed (19), the neutrals and the pirates (20), the map files (21: a map is its folder, the
-page finds it, Rename or delete, the names), placing - the track as a help, overlaps, flags (22), the rails' lattice and the ramps with the ground under rising rails (23), the placing helps (30: the grid, onto the track, the height, the turn, scattering), the windows' round buttons and their search (31), sheets of water (32), the track's joints (33), the map's own script (34), rising water (35) and the Paint tool's textures, the meadow, one's own and the depth repair on load (36), the Bridges tool and ONTO BRIDGES (37), the Delete tool's filter, the nudge with Shift+arrows and RANDOM HEIGHT (38, 2026-12-01), more about objects - a frozen animation, the depth, copying to another editor, a new map's ground height (39; GitHub issue #21: English and Polish, the other packs show the English page) - in the format of those pages (CP1250, CRLF, the first line the page's title, at most
+page finds it, Rename or delete, the names), placing - the track as a help, overlaps, flags (22), the rails' lattice and the ramps with the ground under rising rails (23), the placing helps (30: the grid, onto the track, the height, the turn, scattering), the windows' round buttons and their search (31), sheets of water (32), the track's joints (33), the map's own script (34), rising water (35) and the Paint tool's textures, the meadow, one's own and the depth repair on load (36), the Bridges tool and ONTO BRIDGES (37), the Delete tool's filter, the nudge with Shift+arrows and RANDOM HEIGHT (38, 2026-12-01), more about objects - a frozen animation, the depth, copying to another editor, a new map's ground height (39; GitHub issue #21: English and Polish, the other packs show the English page), coupling cars at both ends and placing a car near a train (40, 2026-12-02), the money crate on and off the track and RANDOM HEIGHT and TURN: RANDOM for every object (41, 2026-12-02; both in all six packs) - in the format of those pages (CP1250, CRLF, the first line the page's title, at most
 44 characters a line - the ESC pairs not counted, so a line with lit words is longer in the file - and 14
 lines, ESC 7 / ESC 2 switch to the lit font VID 7 and back to VID 2; the pages were checked against the editor
 and made clearer on 2026-11-30: copy and paste moved to page 3, the ground under rising rails to 23, page 31 became
@@ -141,8 +141,8 @@ tab-separated (`maps\edithelp5.txt<TAB>HelpCatTrack<TAB>TRACK AND TRAINS`); the 
 the order of their first pages, a page keeps its number (its line), and a line with the file alone is
 in the category of the page before - so a new page is one line of the list, with a category of its
 own (a new `HelpCat...` key in the six packs) or an existing one. Six now, six pages each but TRACK AND TRAINS and OBJECTS, so every
-title but those keeps its two lines: BASICS (1-4, 15, 31), TRACK AND TRAINS (5, 6, 23, 24, 28, 33, 37 - seven since the
-Bridges tool's page of 2026-11-30, its titles one line each), OBJECTS (7, 8, 16, 18, 22, 30, 38, 39 - eight since pages 38 and 39, its titles one line each),
+title but those keeps its two lines: BASICS (1-4, 15, 31), TRACK AND TRAINS (5, 6, 23, 24, 28, 33, 37, 40 - eight since the coupling page of 2026-12-02, seven since the
+Bridges tool's page of 2026-11-30, its titles one line each), OBJECTS (7, 8, 16, 18, 22, 30, 38, 39, 41, 42 - ten since pages 41 and 42 of 2026-12-02, its titles one line each),
 MISSION, SAVING (9, 10, 20, 21, 29, 34), GROUND (11, 12, 19, 32, 35, 36), ARRIVALS, FACTORIES (13, 14, 17, 25, 26,
 27) - until 2026-11-30 MISSION, SAVING had seven (35 there), and its titles were cut to one line. The contents has a row for every page of a category and no
 second page. Six rows of two lines fill the panel's height above the bottom strip; until 2026-11-25 a category of
@@ -389,7 +389,8 @@ can be drawn twice or three times as big, with a size of its own: **EDITOR INTER
 settings page under **INTERFACE SIZE** (`EditorInterfaceScale` "1"-"3" in the Players key, absent =
 normal; arrows VIDs 956/957, script function 208 `EditorInterfaceSizeMax()`). It is used as far as the
 editor's screen takes it, by the play interface's rule (twice from 960 px of height and 1328 of width,
-three times from 1440 and 1992; a small map's stretched logical screen divides it by the stretch), and
+three times from 1440 and 1992; the screen is the window also on a map smaller than the window, where the
+editor's interface is drawn at the window's pixels at every zoom - "Zoom in the editor"), and
 only when the bigger copies of the editor's own pictures are there too; it is read at most 4 times a
 second, so a change shows when the editor is drawn next. How: the interface is laid out in a screen of
 the view's size divided by the scale (`ui_view`) by the same numbers as at the normal size, and its
@@ -453,14 +454,19 @@ held level has no interface objects). Not memory of ours for the depth, as play'
 `Graphics_DrawVid` locks the back buffer itself for a picture drawn outside a lock and unlocks the back and the
 depth buffer after it, so the window's own depth surface came in, never cleared there - the texts of earlier
 frames kept the rows' strip and a panel's device out of their letters (the map showed through as old text), and
-that surface stayed locked, so back at 100 % its locks failed ("surface busy") and the frames lost pictures. Under a zoom the interface's screen is the window's (`ui_view`), its scale is
+that surface stayed locked, so back at 100 % its locks failed ("surface busy") and the frames lost pictures. A map smaller than the window
+(a new 1024 x 768 map on 1920 x 1080) is drawn this way at 100 % too, from its load on (engine.md "Zoom", a small
+map): its logical screen is the map's, stretched to the window, and the editor's interface drawn in it was 1.4
+times the size chosen until the wheel was turned, then the size chosen, at the window's edges (until 2026-12-02). Under a zoom - and on a small map at every zoom - the interface's screen is the window's (`ui_view`), its scale is
 chosen for the window (`interface_editor_scale`), and its mouse is the message's own window point
 (`g_win_mouse`, `ui_mouse`, `ui_of`) divided by the scale; everything on the map keeps the logical mouse
 (`g_mouse`): picking, drags, the tools, the regions' handles, the edge scrolling. The two places that put
 the interface by a map point convert it (`map_to_ui`): an object's panel beside the object and the mines'
 labels' test against the bar; the mines' labels and the socket numbers of an object's panel are drawn with
 the map then. The camera's margin past the map (camera.cpp, 300 px times the interface's size) is in map
-pixels, times `zoom_ratio()` (at the normal size 600 at 1/2, 150 at 2). Run the level loads its level at its own zoom,
+pixels, times the map pixels a window pixel of the interface is (`zoom_view_room()`: at the normal size 600 at
+1/2, 150 at 2; on a small map, stretched at 100 % too, 213 of a 1024 x 768 map on 1920 x 1080 - 300 px of the
+window, as on a big map). Run the level loads its level at its own zoom,
 and the running level zooms with the plain wheel as a mission does (the game's own wheel, play's refusals: over the
 bar, in a menu, paused); editor.cpp keeps the editor's zoom and the view's middle (`zoom_editor_kept`) and asks for
 it again when the editor holds the map again (`zoom_editor_restore`, after the next frame). The editor's way of the
