@@ -11723,6 +11723,9 @@ float mirror_match(const LookMask& a, const LookMask& b) {
 struct MirrorLooks {
     bool ok = false, half_turn = false;
     int lr = -1;
+    // its looks are one thing turned round: some look is another's mirror image. False: they are kinds of it (a
+    // tree's five shapes) or looks with no mirror among them - nothing to turn to, as with one picture
+    bool turning = false;
 };
 constexpr size_t V_ANIM_FIRST = 0x2ac, V_ANIM_COUNT = 0x2f0;   // Vid: each animation's first frame and its frames a direction
 constexpr float MIRROR_LOOK = 0.8f;   // a look is another's mirror image from this much of their pixels in common
@@ -11745,7 +11748,10 @@ MirrorLooks looks_in_mirror(int nvid, int frame) {
     std::vector<float> match;
     for (int k = 0; k < dirs; ++k) match.push_back(mirror_match(looks[static_cast<size_t>(frame)], looks[static_cast<size_t>(k)]));
     const int best = static_cast<int>(std::max_element(match.begin(), match.end()) - match.begin());
-    const int lr = match[static_cast<size_t>(by_angle)] >= match[static_cast<size_t>(best)] - 0.02f ? by_angle : best;
+    int lr = match[static_cast<size_t>(by_angle)] >= match[static_cast<size_t>(best)] - 0.02f ? by_angle : best;
+    if (lr == frame && match[static_cast<size_t>(frame)] < MIRROR_SAME)   // not the same both ways: the best of its other looks
+        for (int k = 0; k < dirs; ++k)
+            if (k != frame && (lr == frame || match[static_cast<size_t>(k)] > match[static_cast<size_t>(lr)])) lr = k;
     if (match[static_cast<size_t>(lr)] >= (lr == frame ? MIRROR_SAME : MIRROR_LOOK)) answer.lr = lr;
     for (int k = 0; dirs % 2 == 0 && k < dirs / 2; ++k) {   // k and k + n / 2 of different widths: a quarter turn apart
         const LookMask& p = looks[static_cast<size_t>(k)];
@@ -11754,9 +11760,26 @@ MirrorLooks looks_in_mirror(int nvid, int frame) {
         const int wp = p.r - p.l + 1, wq = q.r - q.l + 1;
         if (std::abs(wp - wq) > (std::max)(3, (std::max)(wp, wq) / 10)) answer.half_turn = true;
     }
-    patch::log("edit: mirror: VID %d look %d of %d - left-right %s (look %d matches %.2f; by its angle look %d, %.2f)%s", nvid, frame, dirs,
+    // one thing turned round, or kinds of it: is any look another's mirror image (every pair of up to 16 looks, of
+    // more only each look and the one its angle gives)
+    static std::map<int, bool> turning_of;
+    auto known = turning_of.find(nvid);
+    if (known == turning_of.end()) {
+        bool turning = false;
+        for (int k = 0; k < dirs && !turning; ++k) {
+            if (!looks[static_cast<size_t>(k)].ok) continue;
+            const int angle = frame_of(dirs, mirror::direction(direction_of_frame(k, dirs), mirror::Axis::LeftRight));
+            for (int j = 0; j < dirs && !turning; ++j)
+                if (j != k && (dirs <= 16 || j == angle) && mirror_match(looks[static_cast<size_t>(k)], looks[static_cast<size_t>(j)]) >= MIRROR_LOOK)
+                    turning = true;
+        }
+        known = turning_of.emplace(nvid, turning).first;
+    }
+    answer.turning = known->second;
+    patch::log("edit: mirror: VID %d look %d of %d - left-right %s (look %d matches %.2f; by its angle look %d, %.2f)%s%s", nvid, frame, dirs,
                answer.lr >= 0 ? "another look of it" : "the look itself drawn turned over", lr, match[static_cast<size_t>(lr)], by_angle,
-               match[static_cast<size_t>(by_angle)], answer.half_turn ? ", its looks cover half a turn" : "");
+               match[static_cast<size_t>(by_angle)], answer.half_turn ? ", its looks cover half a turn" : "",
+               answer.turning ? "" : ", its looks are kinds of it, not turns");
     return answer;
 }
 
@@ -11830,6 +11853,11 @@ Look mirrored_look(int nvid, Look now, mirror::Axis a, bool* no_far_side = nullp
     const int frame = frame_of(dirs, direction);
     const MirrorLooks looks = looks_in_mirror(nvid, frame);
     if (!looks.ok) return {by_angle, now.turned};
+    if (!looks.turning) {   // kinds of a thing, not turns of it: as an object of one picture
+        if (lr) return {direction, looks.lr == frame ? now.turned : can_turn ? !now.turned : now.turned};
+        if (no_far_side) *no_far_side = can_turn;
+        return now;
+    }
     // half a turn on from a look, where the looks have it (a top-bottom mirror is a left-right one and half a turn)
     auto half_on = [&](int k) { return lr || looks.half_turn ? k : dirs % 2 ? frame_of(dirs, direction_of_frame(k, dirs) + 128) : (k + dirs / 2) % dirs; };
     if (now.turned) return {direction_of_frame(half_on(frame), dirs), false};   // the mirror of a picture turned over is the picture

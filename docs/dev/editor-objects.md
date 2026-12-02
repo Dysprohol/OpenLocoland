@@ -328,22 +328,56 @@ put on the clipboard again -, so the next Ctrl+V pastes it mirrored around the c
   applies a step's removals before its insertions (the mirrored rails out before the old ones in - both at once could
   give a point a 7th link, which the engine drops for good) and takes a car that stands on changing rails off its
   points first.
-- **The mirrored look** (`mirrored_direction`). A direction is not the same angle for every object, so: the rails and
+- **The mirrored look** (`mirrored_look`). A direction is not the same angle for every object, so: the rails and
   what has their 37 frames (beds, the supports, the pipeline, the footbridge) by their shapes - each of the 12 shapes
   is the mirror image of another, `mirror::rail_shape` finds it from `rail::ENDS` -; a bridge by the line its look lies
   along (`editor_bridges.h`: across and down stay, the two diagonals change places, either mirror); units, cars, posts,
   the factory and the repair point by their angle (256 - d left-right, 128 - d top-bottom: 0 is up the screen, clockwise),
   as the engine and the track turn them; a host of guns to the turn whose sockets are the mirrored ones (the mining
   plant's tower is to the left at direction 0: left-right it becomes 128, not 0); the rest by their pictures
-  (`look_in_mirror`, for a VID with one picture a direction): the look whose pixels match this one's turned over best
-  (the angle's look when it is as good; the look it has when none matches), top-bottom that look turned half round -
-  or not turned, where the looks cover half a turn only (look k and look k + n / 2 of different widths). The guns go to
-  their host's sockets and the pieces to their slots for its new turn.
-- **What it does not do** (the status line says the counts): an object with one look keeps its picture - the pictures
-  are painted with their light, there is no mirrored one - and only moves; the ground's heights and picture, the water
-  and a bed painted into the picture are not the selection's and stay (the Track tool's PAINT BED paints a new one); a
-  set of two looks of a square building cannot be told a half turn from a full one (taken as full); an arrival's
-  entry or task point on rails that went is dropped as with deleted rails; the script's own lines are not moved.
+  (`looks_in_mirror`: the first frame of the standing animation in each direction, the pixels a look turned over has
+  in common with another against the pixels either has): the look that is this one's mirror image where the VID has
+  one (0.8 and more of the pixels; the look itself from 0.97, a picture the same both ways) - the authors' own picture
+  of it, lit as every picture is -, top-bottom that look turned half round, or not turned where the looks cover half a
+  turn only (look k and look k + n / 2 of different widths: the fence 626). The guns go to their host's sockets and the
+  pieces to their slots for its new turn.
+- **Drawn turned over** (`mirrored.cpp`, `mirrored.h`). An object of one picture, of looks that are kinds of it and not
+  turns (a tree's five shapes: no look is another's mirror image), or whose look has no mirror image among the others
+  has no look that faces the other way. Left-right it is marked and drawn turned over by the engine's own sprite code:
+  the mark is a command of the object's stack saved with the map ({171, 0, 0, "Mirr"}, as a frozen animation's hold),
+  and the four functions of SpriteVid's vtable that read an object's frame - the draw 0x450f10, the shadow 0x451df0,
+  the bake into the ground 0x4520f0 (a decal in play), the height mark 0x44fb60 - go through wrappers that put the
+  offsets of a mirrored copy of the VID's frames into the VID for the call (each row's runs and pixels the other way
+  round, the shadow's points turned over in the other order; made when the first marked object of a VID is drawn; the
+  offsets counted from the VID's own data, so its palettes - the armies' colours, the scene's light - stay the ones in
+  use). The picture's own light is turned over with it. In play the engine would take the command at the end of an
+  animation's cycle and drop it (and Object_Update deletes an object whose death has played, so nothing is put back
+  after an update): when a level is loaded to be played the marked objects go into a list of mirrored.cpp's and their
+  commands out of the stacks. A turned host has its sockets and its pieces' slots on its other side (`sockets_at`,
+  `kinds_of`), its linked object (the VID's link) at the mirrored offset; the editor's picking and marks read the frame
+  as it is drawn (`mirrored::frame`); the state, the history, the copy and the clipboard (version 2) carry the mark.
+  A second mirror takes the mark off again.
+- **The mission's points follow.** What the mission holds by map points goes with what the points stand on: a train's
+  order - its rail point, the object it is to attack (the order's VID at its place), the area a mirrored train watches -,
+  an arrival's entry and task points, a factory plan's points and a start train's points go to the new places of the
+  rail points of the mirrored rails (kept as the copy's `marks`, mirrored with it), every train's, not only the
+  mirrored ones'; a factory keeps its plan and its later units (they hold the factory, not its place); a polar rat's
+  route is turned over with it (`rat_route_code`: which of l16's three and turned over which ways, kept in the object's
+  state, so an undo, a paste and a save give it the route from where it stands).
+- **What it cannot do** (the status line says the counts):
+  - top-bottom, an object of one picture (or of kinds, not turns) keeps its picture as it is: that mirror shows its far
+    side - what was its back -, which is not painted; its left is still its left, so the picture as it is is the
+    nearest one, and a turned-over draw would be further from it;
+  - the ground is not mirrored: its heights, its picture (the painted textures, a gravel bed painted into it, the
+    lowered beds of water and lava) and so the water and lava that show through it - the sheets' tiles lie on a grid of
+    128 px over the whole area and show wherever the picture is lower than their level. A selection is objects, not an
+    area; the picture is the ground as it is seen at a slant, with its light painted in, and editor_ground.cpp keeps
+    four more layers in step with it (the original it restores to, the painted textures, the land's own colours laid
+    out by the GRID it was read with, the GRID whose light it shows). Left-right the picture's rectangle could be
+    turned over exactly (its light with it); top-bottom it cannot - ground hidden behind a slope is not in the picture
+    and the slopes' light would point the wrong way - and would have to be drawn again from the land;
+  - a line of the mission's own script (a map whose script the editor does not write) is not the editor's to move: it
+    is counted in the status line; saved under a new name the lines become the editor's.
 
 Checked in the rig (2026-12-02, the sandbox and three missions, English and Polish, 1024 x 768; `build\rig\m2` - `m12`
 of the branch's build): a box with TRACK TOO over the sandbox's junctions and passing loop - 28 rails and the enemy's
@@ -360,9 +394,18 @@ placed on the main line and, in Run the level, sent with the right button up the
 mirrored junction and stood at 1384,1228 on the branch (the test command `D`), Check the track "nothing to report"; on
 l09 the double-track arched bridge over the river with 19 rails and 77 objects mirrored top-bottom (the bridge's pieces
 in the other diagonal's look under the mirrored rails), on l06 the junction on the swamp's supports (19 rails, 0 to
-look at), on l11 a piece with ramps (13 rails, 0 at two heights; one V at the cut). Not checked: a paste of track into
-another game's editor (the format's version 2 is read by the same code as this game's own copy), a train's order after a
-mirror, the 7th-link refusal, a drive over mirrored ramps and supports (their joints are the network's answer only).
+look at), on l11 a piece with ramps (13 rails, 0 at two heights; one V at the cut). The turned-over draw (`build\rig\n1`
+- `n3`): a citadel with its gun and six pieces, an oil derrick with its glow, a dandelion tree, a lantern plant, the
+high-rise, the fence 626 and a fort - left-right the citadel, the tree and the plant drawn turned over (the citadel's
+pieces on its other side), the fence look 1 -> 3 and the fort by its sockets; saved and loaded again ("8 objects of the
+map are drawn turned over"), Run the level (the plant turned over in play, with its shadow, error.log as before);
+top-bottom the tree, the plant and the citadel kept their pictures ("8 objects of one picture keep it"); left-right
+twice gave every object its first look and place again; the turned citadel copied and pasted, mirrored again; the
+junctions' box once more: "1 of the mission's points followed". Not checked: a paste of track into another game's
+editor (the format's version 2 is read by the same code as this game's own copy), the 7th-link refusal, a drive over
+mirrored ramps and supports (their joints are the network's answer only), an arrival's, a plan's and an attack order's
+points after a mirror (the one point that followed was the sandbox's own), a polar rat, a decal turned over baked into
+the ground in play.
 
 **The history's limits** (`editor_edit.cpp`, "object state and the undo history"). Undoing and
 redoing far crashed the editor: a train car's state kept the pointers to the rail points its two ends

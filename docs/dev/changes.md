@@ -1157,8 +1157,11 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       trains standing on them and the push lines between their points, laid through the Track tool's own pieces.
       Mirrored track is laid again in its mirrored shapes and stays joined, ramps, supports and the bridge under it
       with it; objects take the look that faces the mirrored way, guns go to their host's mirrored sockets, a post
-      is put across its track; an object of one look only moves. One step of the history. Help page 43 in the six
-      packs.
+      is put across its track; an object whose pictures have no mirrored look is drawn turned over by the engine's
+      own sprite code from mirrored frames (mirrored.cpp; the mark is saved with the map and works in play); trains'
+      orders, arrivals', plans' and start trains' points follow the mirrored track. One step of the history. Not
+      mirrored: the ground (its heights, picture and the water that shows through it), and top-bottom the picture of
+      an object that has one only. Help page 43 in the six packs.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

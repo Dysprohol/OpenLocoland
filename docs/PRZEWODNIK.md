@@ -971,9 +971,10 @@ nie ma własnej linii, dopóki nie przeciągniesz jej na tor.
 `Ctrl+Shift+M` górę z dołem. To samo robią wiersz **LUSTRO** narzędzia Zaznacz i **ODBIJ ZAZNACZONE**
 w Menu. Zaznaczony tor układa się na nowo w lustrze i dalej się łączy - szyny, zwrotnice, podsypka,
 most pod nimi, linie jednokierunkowe między jego punktami - a pociągi jadą razem z nim. Obiekty
-obracają się w drugą stronę. Co ma tylko jeden obrazek, tylko się przesuwa: obrazki gry są namalowane
-razem ze światłem, więc lustrzanego nie ma. Teren, woda i to, co namalowane na ziemi, zostają, jak
-były. Gdy nic nie jest zaznaczone, odbija się kopia i `Ctrl+V` wstawi ją taką. Odbicie cofasz jednym
+obracają się w drugą stronę, a to, co ma tylko jeden obrazek, jest rysowane odwrócone - w edytorze i w
+grze. Przy odbiciu góra-dół taki obiekt zostaje ze swoim obrazkiem: lustro pokazałoby jego tył, a tego
+nie namalowano. Rozkazy, przyjazdy i plany, które wskazują na odbijany tor, idą razem z nim. Teren, woda
+i to, co namalowane na ziemi, zostają, jak były. Gdy nic nie jest zaznaczone, odbija się kopia i `Ctrl+V` wstawi ją taką. Odbicie cofasz jednym
 cofnięciem.
 
 **Zestawy z misji** (Wszystkie obiekty). To, co autorzy zawsze stawiali razem, jest tu jednym obiektem,

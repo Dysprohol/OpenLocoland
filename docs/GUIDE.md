@@ -1004,8 +1004,10 @@ the track.
 turns it top to bottom. The Select tool's **MIRROR** row and the Menu's **MIRROR THE SELECTED** do the
 same. Selected track is laid again mirrored and stays joined - rails, switches, beds, the bridge under
 them, the one-way lines between its points - and the trains on it come along. Things turn to face the
-other way. What has only one picture just moves: the game's pictures are painted with their light, so
-there is no mirrored one. The ground, the water and what is painted into the ground stay as they are.
+other way; a thing with only one picture is drawn turned over, in the editor and in play. Top to
+bottom such a thing keeps its picture: that mirror would show its far side, which is not painted. Orders,
+arrivals and plans that point at the mirrored track go with it. The ground, the water and what is painted
+into the ground stay as they are.
 With nothing selected the copy is mirrored instead, and `Ctrl+V` pastes it so. One undo takes a mirror
 back.
 
