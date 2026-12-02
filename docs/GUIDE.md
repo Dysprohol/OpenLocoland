@@ -886,6 +886,10 @@ older map gets the rest with CONVERT in the Arrivals panel.
   (ammunition, repair car, tankers), civil cars, obstacles. The row above the bar shows them group
   after group: its arrows turn the pages, `[` `]` step through them, and its label names the chosen
   car's group and number, e.g. COMBAT CARS 5 / 23.
+  Cars from mods join these groups too. The example mod `gear-car` (in `examples\mods`, copied into the
+  game's `mods` folder) adds the **gear platform** to the supply cars: a platform carrying the golden
+  gear the enemy stole in the campaign. If it is destroyed, the gear is lost with a flash; Mission
+  settings' TRANSPORT can make bringing it somewhere the mission's goal.
   A car goes on the track under the cursor (where two tracks are near, the nearer one). Near a
   train's end on that track (up to two cars' length along it), or dropped right beside the train's last car, it
   is coupled to it.
@@ -1172,6 +1176,13 @@ The settings:
   Closing the window lays the liquid's sheet over the whole map at the start level, so it can rise
   everywhere. In the editor, **F** shows what the end level floods: blue the ground it covers, red
   marks on the rails and units under it, green where the enemy's trains will go.
+- **A car to bring** (TRANSPORT) - one more way to win: bring a car of the kind you choose to its
+  place. **THE CAR** - **<** **>** go through the kinds, the mods' cars first; any of the
+  player's cars of that kind will do. **THE PLACE** - **PICK**, then click the track where it is to
+  arrive (YES without a place asks for it at once). **WITHIN** - how near the place it must come.
+  **LOST WITH IT** - YES: the mission is lost when the last such car is destroyed or taken by the
+  enemy. Beating the enemy still wins too. Say in the objectives where to go, and put something at
+  the place so the player sees it.
 - **Objectives**, the **win** and **loss** texts and the **briefing** (a line `---` starts the
   briefing's next page). The window shows their first lines, and **EDIT...** opens a box over the game
   to write one: OK keeps the text, Cancel leaves it. When the map is saved, they are written in

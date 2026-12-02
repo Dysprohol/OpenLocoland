@@ -1,0 +1,19 @@
+# The platform's animations: VID 15's (the sparks when hit), but its DEATH throws the gear's loss (burst) instead of
+# the plain explosion (332).
+nvid	anim	frames	sfx	childForward	childSide	childZ	childNvid	childCount
+platform	STAND	1	0	0	0	0	0	1
+platform	GO	0	0	20	19	0	0	2
+platform	L_ROTATE	0	0	20	19	0	0	2
+platform	R_ROTATE	0	0	20	19	0	0	2
+platform	FIGHT	0	0	0	0	-1	0	1
+platform	SALUT	0	99	0	0	0	0	1
+platform	LOAD	0	14	0	0	0	0	1
+platform	UNLOAD	0	16	0	0	0	0	1
+platform	WOUND	0	0	0	0	8	300	1
+platform	DEATH	0	20	0	0	20	burst	1
+# The gear turning (VID 835's 32 frames) and the halo's shine (VID 558's 6).
+gear	STAND	32	0	0	0	0	0	1
+halo	STAND	6	0	0	0	0	0	1
+# The burst: VID 332's 13 frames of fire; born, it throws the explosions of a building's death (533).
+burst	BIRTH	0	0	0	0	0	533	1
+burst	DEATH	13	0	0	0	0	0	1

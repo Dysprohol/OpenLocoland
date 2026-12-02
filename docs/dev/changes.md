@@ -1308,6 +1308,19 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       line under it. The menus now ask LocoFix for the pages as the screen shows them (script functions 212-214):
       a file that fits is printed as before, a longer one is cut into pages of 14 lines, 13 with the row,
       which now always has that one place.
+  115. a car to bring, and the gear platform as an example mod (editor-mission.md "A car to bring", mods.md "The
+      second example: the gear platform", "A type's script events", "Maps with mods' objects"; an idea of
+      paulevs's test map): Mission settings' new **TRANSPORT** page adds a way to win: a car of a chosen kind of
+      the player's - any kind, a mod's too - brought to a place picked on the track (the game's own victory),
+      and, if asked, the game's own defeat when the last such car is destroyed or taken. Help page 45. A map's
+      script names a mod's object type by its mod (`1300/*gear-car:platform*/`), and the game puts the number
+      right as it opens the script, so such a rule, an order or an arrival of a mod's car holds on another
+      computer. A mod's new type can take the game's script events of one of its types (`events.tsv`). The
+      example mod `gear-car` puts the campaign's golden gear on the game's platform car, with its glow; destroyed,
+      the gear is lost with a flash and a quake. A map can bring the mods it needs in its own folder
+      (`maps\<map>\mods\<id>\`, mods.md "Mods a map brings along"): found as the game starts, one copy of
+      each (the newest version), on even with the launcher's Mods box off, packed by the map's export and
+      unpacked by its import as data only.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

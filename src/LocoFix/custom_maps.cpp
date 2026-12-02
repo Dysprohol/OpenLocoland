@@ -572,7 +572,7 @@ bool custom_map_rename(const std::string& from, const std::string& to, bool remo
         return false;
     }
     for (const PackageFile& f : files)
-        if (!write_file(new_dir + "\\" + f.name, f.data) || read_file(new_dir + "\\" + f.name) != f.data) {
+        if (!exchange_write(new_dir, f) || read_file(new_dir + "\\" + f.name) != f.data) {
             remove_files(new_dir);   // the old folder stays as it was
             error = ui_printf(ui_format("RenameFailed", "The map could not be renamed: %s"), (new_dir + "\\" + f.name + " cannot be written").c_str());
             return false;

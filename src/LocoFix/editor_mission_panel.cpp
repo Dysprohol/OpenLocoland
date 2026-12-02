@@ -91,21 +91,22 @@ const std::vector<int>& hold_units() {
     return units;
 }
 
-enum Page { PAGE_MISSION, PAGE_BRIEF, PAGE_PLAYER, PAGE_ENEMY, PAGE_WORLD, PAGE_WATER, PAGE_MUSIC, PAGE_SCRIPT, PAGES };
+enum Page { PAGE_MISSION, PAGE_BRIEF, PAGE_PLAYER, PAGE_ENEMY, PAGE_WORLD, PAGE_WATER, PAGE_TRANSPORT, PAGE_MUSIC, PAGE_SCRIPT, PAGES };
 struct Word {
     const char* key;
     const char* english;
 };
 const Word PAGE_NAMES[PAGES] = {{"MissionPageMission", "MISSION"}, {"MissionPageBrief", "BRIEFING"}, {"MissionPagePlayer", "PLAYER"},
                                 {"MissionPageEnemy", "ENEMY"},     {"MissionPageWorld", "WORLD"},    {"MissionPageWater", "WATER"},
-                                {"MissionPageMusic", "MUSIC"},     {"MissionPageScript", "SCRIPT"}};
+                                {"MissionPageTransport", "TRANSPORT"}, {"MissionPageMusic", "MUSIC"}, {"MissionPageScript", "SCRIPT"}};
 
 // Every setting of the window: its page, its label, the words of its choices and of the old dialog's label (for
 // the search), and what the status line says while the mouse is over its row.
 enum Row {
     R_TITLE, R_HEADER, R_OBJECTIVES, R_WIN, R_LOSE, R_BRIEF, R_SIDE, R_MONEY, R_ARRIVALS, R_WAVES, R_TRAIN, R_START, R_PLAN,
     R_ATTACKERS, R_TIME, R_WEATHER, R_RAIN, R_NUKE, R_FLIERS, R_FLY_COUNT, R_FLOOD, R_LIQUID, R_FROM, R_TO, R_AFTER, R_FOR,
-    R_REPEAT, R_RAIN_WITH, R_WARNING, R_PREVIEW, R_MUSIC, R_SCRIPT, ROWS
+    R_REPEAT, R_RAIN_WITH, R_WARNING, R_PREVIEW, R_MUSIC, R_SCRIPT, R_DELIVERY, R_DELIVERY_CAR, R_DELIVERY_PLACE, R_DELIVERY_RADIUS,
+    R_DELIVERY_LOSE, ROWS
 };
 struct RowInfo {
     int row, page;
@@ -196,6 +197,18 @@ const std::vector<RowInfo>& rows() {
         {R_SCRIPT, PAGE_SCRIPT, {"MwWrites", "THE EDITOR WRITES THE SCRIPT"},
          {{"MissionWritesScript", "The editor writes the map's script (its marked blocks)"}},
          {"MwTipWrites", "No: the author's own script - a save writes nothing into it, also under a new name"}},
+        // a car to bring (Delivery, editor_mission.h): the rows' order is the enum's
+        {R_DELIVERY, PAGE_TRANSPORT, {"MwDelivery", "A CAR TO BRING"}, {{"MissionDelivery", "Bring a car to a place: the mission is won"}},
+         {"MwTipDelivery", "Won when a car of this kind of the player's reaches the place - the enemy's defeat still wins too"}},
+        {R_DELIVERY_CAR, PAGE_TRANSPORT, {"MwDeliveryCar", "THE CAR"}, {{"MissionDeliveryCar", "The car to bring:"}},
+         {"MwTipDeliveryCar", "< >: the kind of car, the golden gear car first; any of the player's of that kind will do"}},
+        {R_DELIVERY_PLACE, PAGE_TRANSPORT, {"MwDeliveryPlace", "THE PLACE"}, {{"MissionDeliveryPlace", "Its place on the map:"}},
+         {"MwTipDeliveryPlace", "PICK, then a click on the track where the car is to arrive; the right button or Esc come back"}},
+        {R_DELIVERY_RADIUS, PAGE_TRANSPORT, {"MwDeliveryRadius", "WITHIN"}, {{"MissionDeliveryRadius", "Arrived within (px):"}},
+         {"MwTipDeliveryRadius", "- +: 10 px, with Shift 50 px; how near the place the car must come"}},
+        {R_DELIVERY_LOSE, PAGE_TRANSPORT, {"MwDeliveryLose", "LOST WITH IT"},
+         {{"MissionDeliveryLose", "The mission is lost when the last such car is destroyed or taken"}},
+         {"MwTipDeliveryLose", "YES: the player loses when no such car of theirs is left - destroyed, or coupled into the enemy's train"}},
     };
     return list;
 }
@@ -241,7 +254,8 @@ bool g_holding = false;
 Repeat g_hold;
 DWORD g_hold_since = 0, g_hold_last = 0;
 
-// a start train's point picked on the map
+// a start train's point picked on the map (or the car to bring's place: PICK_DELIVERY)
+constexpr int PICK_DELIVERY = -2;
 struct Pick {
     int train = -1;      // -1: a new train
     bool second = false; // the patrol's other end next
@@ -359,6 +373,7 @@ int error_page(const std::string& english) {
     };
     static const ErrorPage LIST[] = {{"Money:", PAGE_PLAYER},           {"Reinforcement waves:", PAGE_PLAYER}, {"Fliers:", PAGE_WORLD},
                                      {"Music:", PAGE_MUSIC},            {"Rising water:", PAGE_WATER},         {"The title", PAGE_MISSION},
+                                     {"A car to bring", PAGE_TRANSPORT},
                                      {"Enemy attackers", PAGE_ENEMY},   {"Enemy trains", PAGE_ENEMY},          {"At most ten", PAGE_ENEMY}};
     for (const ErrorPage& e : LIST)
         if (english.compare(0, std::strlen(e.start), e.start) == 0) return e.page;
@@ -869,7 +884,8 @@ void pick(int train, bool patrol) {
         if (!(mission_flood() == g_flood_at_open)) edit_flood_sheet(true);
         g_open = false;
     }
-    if (train < 0) patch::log("mission window: pick a point for a new start train");
+    if (train == PICK_DELIVERY) patch::log("mission window: pick the place of the car to bring");
+    else if (train < 0) patch::log("mission window: pick a point for a new start train");
     else patch::log("mission window: pick a point for start train %d%s", train + 1, patrol ? " (its patrol's other end)" : "");
     edit_pick_mission(patrol);
 }
@@ -1055,6 +1071,69 @@ float draw_water_page(float y) {
     typed_line(x, y, MS_FLOOD_TEXT, 44, on);
     y += ROW;
     label(y, R_PREVIEW, 1, false);
+    return y + ROW;
+}
+
+// The car to bring (Delivery): the kinds of car the row steps through - the mods' cars first (a car made to be carried
+// is most likely one of them: the gear platform of examples/mods/gear-car), then the player's cars of the Vehicles
+// palette (hold_units: the locomotives, the cars), and the map's own if it is another.
+std::vector<int> delivery_cars() {
+    std::vector<int> list = mods_cars();
+    for (int v : hold_units())
+        if (std::find(list.begin(), list.end(), v) == list.end()) list.push_back(v);
+    const int now = value_of(MS_DELIVERY_VID);
+    if (now > 0 && std::find(list.begin(), list.end(), now) == list.end()) list.push_back(now);
+    return list;
+}
+
+float draw_transport_page(float y) {
+    float x = label(y, R_DELIVERY);
+    const bool on = flag_of(MS_DELIVERY);
+    x = choice(x, y, text(YES), on, [] {
+        if (value_of(MS_DELIVERY_VID) <= 0)   // no kind yet: the first the row offers
+            change_row(R_DELIVERY, {{MS_DELIVERY, L"1"}, {MS_DELIVERY_VID, std::to_wstring(delivery_cars().front())}});
+        else
+            change_row(R_DELIVERY, {{MS_DELIVERY, L"1"}});
+        if (!value_of(MS_DELIVERY_X) && !value_of(MS_DELIVERY_Y)) pick(PICK_DELIVERY, false);   // no place yet: pick it at once
+    });
+    choice(x, y, text(NO), !on, [] { change_row(R_DELIVERY, {{MS_DELIVERY, L"0"}}); });
+    y += ROW;
+    // the car: < VID n > on the label's row, its name on the next (a name does not fit after the label)
+    x = label(y, R_DELIVERY_CAR, 2);
+    const int vid = value_of(MS_DELIVERY_VID);
+    const char* name = object_name(vid);
+    const std::string vid_text = ui_printf("VID %d", vid);
+    if (on) {
+        const std::vector<int> cars = delivery_cars();
+        const int at = static_cast<int>(std::find(cars.begin(), cars.end(), vid) - cars.begin());
+        const int n = static_cast<int>(cars.size());
+        auto to = [cars, at, n](int by) {
+            return [cars, at, n, by] { change_row(R_DELIVERY_CAR, {{MS_DELIVERY_VID, std::to_wstring(cars[((at + by) % n + n) % n])}}); };
+        };
+        x = g_rows.put(x, y, "<", false, to(-1));
+        x = g_rows.put(x, y, vid_text);
+        g_rows.put(x, y, ">", false, to(1));
+    } else {
+        g_rows.put(x, y, vid_text);
+    }
+    y += ROW;
+    g_rows.put(wrap_x(), y, fit(ui_upper(name ? name : "?"), wrap_x()));
+    y += ROW;
+    // the place: x, y and PICK
+    x = label(y, R_DELIVERY_PLACE);
+    const int px = value_of(MS_DELIVERY_X), py = value_of(MS_DELIVERY_Y);
+    const std::string place = px || py ? ui_printf("%d, %d", px, py) : ui_text("MwDeliveryNoPlace", "NONE YET");
+    x = g_rows.put(x, y, place, on && !px && !py);
+    if (on) g_rows.put(x, y, ui_text("ArrPick", "PICK"), false, [] { pick(PICK_DELIVERY, false); });
+    y += ROW;
+    x = label(y, R_DELIVERY_RADIUS);
+    const std::string radius = ui_printf("%d PX", value_of(MS_DELIVERY_RADIUS));
+    if (on) number(x, y, R_DELIVERY_RADIUS, MS_DELIVERY_RADIUS, radius, 10, 50, DELIVERY_MIN_R, DELIVERY_MAX_R);
+    else g_rows.put(x, y, radius);
+    y += ROW;
+    x = label(y, R_DELIVERY_LOSE);
+    if (on) yes_no(x, y, R_DELIVERY_LOSE, MS_DELIVERY_LOSE);
+    else g_rows.put(x, y, text(flag_of(MS_DELIVERY_LOSE) ? YES : NO));
     return y + ROW;
 }
 
@@ -1303,6 +1382,7 @@ void mission_panel_draw(POINT m) {
         case PAGE_ENEMY: draw_enemy_page(y); break;
         case PAGE_WORLD: draw_world_page(y); break;
         case PAGE_WATER: draw_water_page(y); break;
+        case PAGE_TRANSPORT: draw_transport_page(y); break;
         case PAGE_MUSIC: draw_music_page(y); break;
         default: draw_script_page(y); break;
         }
@@ -1477,6 +1557,12 @@ void mission_panel_reset() {
 // true when the patrol's other end is to be picked next.
 bool mission_panel_point(int x, int y, int z, bool second) {
     (void)z;
+    if (g_pick.train == PICK_DELIVERY) {   // the car to bring's place
+        change_row(R_DELIVERY_PLACE, {{MS_DELIVERY_X, std::to_wstring(x)}, {MS_DELIVERY_Y, std::to_wstring(y)}, {MS_DELIVERY, L"1"}});
+        g_pick.train = -1;
+        patch::log("mission window: the car to bring's place %d,%d", x, y);
+        return false;
+    }
     std::vector<EnemyTrain> list = mission_start();
     if (g_pick.train < 0) {   // + NEW: the train at its point (the authors' light gun train; TEMPLATE... another)
         EnemyTrain t;
@@ -1509,6 +1595,8 @@ bool mission_panel_point(int x, int y, int z, bool second) {
 
 // The status line while a start train's point is picked.
 std::string mission_panel_pick_status(int x, int y) {
+    if (g_pick.train == PICK_DELIVERY)
+        return ui_printf(ui_format("MwPickDelivery", "The car to bring: its place, rail point %d,%d - click it; the right button or Esc go back"), x, y);
     if (g_pick.train < 0)
         return ui_printf(ui_format("MwPickNew", "New start train: rail point %d,%d - click it; the right button or Esc go back to the window"), x, y);
     return ui_printf(ui_format(g_pick.second ? "MwPickSecond" : "MwPickFirst",

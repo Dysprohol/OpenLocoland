@@ -3,7 +3,8 @@
 // bytes and the same report. Nothing of the game here - only the file's layout - so the test builds it
 // alone.
 //
-// A mod is a folder of <game>\mods with a mod.ini; its objects.tsv, animations.tsv, weapons.tsv,
+// A mod is a folder of <game>\mods with a mod.ini (or of maps\<map>\mods, a mod the map brings along:
+// mod_sources); its objects.tsv, animations.tsv, weapons.tsv,
 // sounds.tsv and constants.tsv (UTF-8, res_tool's columns, only the rows and columns it changes) are
 // applied in that order, the mods in the order of their folders' names, each after the mods its requires=
 // names. A mod names what it adds (an object type, a weapon, a sound) and the merge numbers it: new object
@@ -508,6 +509,24 @@ inline bool good_folder_name(const std::string& n) {
     return true;
 }
 
+// The subfolders of a folder, not those starting with . or _, by name (case ignored first).
+inline std::vector<std::string> mod_folders_any(const std::string& dir) {
+    std::vector<std::string> out;
+    WIN32_FIND_DATAA fd;
+    HANDLE h = FindFirstFileA((dir + "\\*").c_str(), &fd);
+    if (h == INVALID_HANDLE_VALUE) return out;
+    do {
+        const std::string n = fd.cFileName;
+        if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && !n.empty() && n[0] != '.' && n[0] != '_') out.push_back(n);
+    } while (FindNextFileA(h, &fd));
+    FindClose(h);
+    std::sort(out.begin(), out.end(), [](const std::string& a, const std::string& b) {
+        const std::string la = lower(a), lb = lower(b);
+        return la != lb ? la < lb : a < b;
+    });
+    return out;
+}
+
 // The mods of a mods folder: its subfolders with a mod.ini, not those starting with . or _, by name.
 inline std::vector<std::string> mod_folders(const std::string& mods_dir) {
     std::vector<std::string> out;
@@ -523,6 +542,70 @@ inline std::vector<std::string> mod_folders(const std::string& mods_dir) {
     std::sort(out.begin(), out.end(), [](const std::string& a, const std::string& b) {
         const std::string la = lower(a), lb = lower(b);
         return la != lb ? la < lb : a < b;
+    });
+    return out;
+}
+
+// A mod to apply: its id (the folder's name), its folder, the folder as a game path (what a picture of its own is
+// named by in objects.res: mods\<id>, maps\<map>\mods\<id>), and the map it came with ("" for one of mods\).
+struct ModSource {
+    std::string id, path, rel, map;
+};
+
+// mod.ini's version= as numbers: "1.10" -> {1, 10}; a part's leading digits, 0 without.
+inline std::vector<long long> version_of(const std::string& v) {
+    std::vector<long long> out;
+    size_t a = 0;
+    while (a <= v.size()) {
+        size_t b = v.find('.', a);
+        if (b == std::string::npos) b = v.size();
+        long long n = 0;
+        for (size_t i = a; i < b && i - a < 9 && std::isdigit(static_cast<unsigned char>(v[i])); ++i) n = n * 10 + (v[i] - '0');
+        out.push_back(n);
+        a = b + 1;
+    }
+    while (out.size() > 1 && out.back() == 0) out.pop_back();
+    return out;
+}
+
+// The mods to apply: those of `mods_dir` and those that maps bring along - maps_dir\<map>\mods\<id>\, the same layout,
+// for every map folder that holds <map>.map (none when maps_dir is empty; with mods_dir empty, only the maps'). One copy of each id: the newest version=,
+// the one of mods\ when they are as new, else the first map's; `notes` says which copies were left and why. In the
+// order of their ids, as mod_folders orders them.
+inline std::vector<ModSource> mod_sources(const std::string& mods_dir, const std::string& maps_dir, std::vector<std::string>& notes) {
+    std::vector<ModSource> all;
+    if (!mods_dir.empty())   // none of the mods folder: only the maps' (the launcher's box Mods not ticked)
+        for (const std::string& id : mod_folders(mods_dir)) all.push_back({id, mods_dir + "\\" + id, "mods\\" + id, ""});
+    if (!maps_dir.empty())
+        for (const std::string& map : mod_folders_any(maps_dir)) {
+            if (!is_file(maps_dir + "\\" + map + "\\" + map + ".map")) continue;
+            for (const std::string& id : mod_folders(maps_dir + "\\" + map + "\\mods"))
+                all.push_back({id, maps_dir + "\\" + map + "\\mods\\" + id, "maps\\" + map + "\\mods\\" + id, map});
+        }
+    std::vector<ModSource> out;
+    for (const ModSource& m : all) {
+        size_t k = 0;
+        while (k < out.size() && lower(out[k].id) != lower(m.id)) ++k;
+        if (k == out.size()) {
+            out.push_back(m);
+            continue;
+        }
+        const auto ini_a = read_mod_ini(out[k].path + "\\mod.ini"), ini_b = read_mod_ini(m.path + "\\mod.ini");
+        const auto va = ini_a.find("version"), vb = ini_b.find("version");
+        const std::string a = va != ini_a.end() ? trim(va->second) : "", b = vb != ini_b.end() ? trim(vb->second) : "";
+        const auto where = [](const ModSource& s) { return s.map.empty() ? std::string("the one of mods\\") : "the one with the map " + s.map; };
+        const auto copy = [](const ModSource& s) { return s.map.empty() ? std::string("its copy in mods\\") : "its copy with the map " + s.map; };
+        const bool newer = version_of(b) > version_of(a);
+        const ModSource& kept = newer ? m : out[k];
+        const ModSource& left = newer ? out[k] : m;
+        notes.push_back(kept.id + ": " + copy(left) + " is not used - " + where(kept) + " is" +
+                        (a == b ? " (the same version" + (a.empty() ? std::string("") : " " + a) + ")"
+                                : " (version " + (newer ? b : a) + ", that one " + (newer ? a : b) + ")"));
+        if (newer) out[k] = m;
+    }
+    std::sort(out.begin(), out.end(), [](const ModSource& x, const ModSource& y) {
+        const std::string lx = lower(x.id), ly = lower(y.id);
+        return lx != ly ? lx < ly : x.id < y.id;
     });
     return out;
 }
@@ -585,6 +668,7 @@ struct State {
 
 struct ModResult {
     std::string folder;
+    std::string map;    // the map it came with ("" for one of the mods folder)
     std::string line;   // the report's line, after "<folder>: "
     bool applied = false;
     std::vector<std::pair<std::string, int>> objects;   // the object types it added: name, number
@@ -667,7 +751,7 @@ inline bool resolve(const State& st, int table, const std::string& text, const s
 
 // One mod applied to `st` (in place); false with `fail` set when it has an error or a conflict.
 inline bool apply_mod(State& st, const std::string& folder, const std::string& name, const std::vector<std::string>& requires,
-                      int counts[4], Failure& fail, std::vector<std::pair<std::string, int>>& new_objects) {
+                      int counts[4], Failure& fail, std::vector<std::pair<std::string, int>>& new_objects, const std::string& rel_folder = "") {
     const char* const TABLES[] = {"objects", "animations", "weapons", "sounds", "constants"};
     struct File {
         std::string table;
@@ -826,7 +910,8 @@ inline bool apply_mod(State& st, const std::string& folder, const std::string& n
                         if (ch == '/') ch = '\\';
                     if (is_file(folder + "\\" + rel)) {
                         const size_t slash = folder.find_last_of('\\');
-                        text = "mods\\" + folder.substr(slash == std::string::npos ? 0 : slash + 1) + "\\" + rel;
+                        text = (rel_folder.empty() ? "mods\\" + folder.substr(slash == std::string::npos ? 0 : slash + 1) : rel_folder) +
+                               "\\" + rel;
                     }
                 }
                 std::string raw;
@@ -890,7 +975,7 @@ inline std::vector<std::string> split_list(const std::string& s) {
 // Every mod of `mods_dir` on top of `res`, each after the mods its requires= names: the report's results, one per
 // mod folder in the folders' order, and `applied` the mods applied in the order they were; `res` holds the mods that
 // applied and `numbers` (the table of an earlier merge, whose numbers stay) the numbers of every name now.
-inline std::vector<ModResult> apply_mods(Res& res, const std::string& mods_dir, std::vector<std::pair<std::string, int>>& numbers,
+inline std::vector<ModResult> apply_mods(Res& res, const std::vector<ModSource>& sources, std::vector<std::pair<std::string, int>>& numbers,
                                          std::vector<std::string>* applied_order = nullptr) {
     State st;
     st.res = res;
@@ -898,14 +983,20 @@ inline std::vector<ModResult> apply_mods(Res& res, const std::string& mods_dir, 
     st.game_weapons = res.weapons.size();
     st.game_sounds = res.sounds.size();
     st.numbers = numbers;
-    const std::vector<std::string> folders = mod_folders(mods_dir);
+    std::vector<std::string> folders;
+    std::map<std::string, const ModSource*> source;
+    for (const ModSource& m : sources) {
+        folders.push_back(m.id);
+        source[m.id] = &m;
+    }
     std::map<std::string, ModResult> results;
     std::vector<std::pair<std::string, std::vector<std::string>>> pending;
     std::vector<std::string> failed, applied;
     for (const std::string& folder : folders) {
         ModResult& r = results[folder];
         r.folder = folder;
-        const auto ini = read_mod_ini(mods_dir + "\\" + folder + "\\mod.ini");
+        r.map = source[folder]->map;
+        const auto ini = read_mod_ini(source[folder]->path + "\\mod.ini");
         const auto enabled = ini.find("enabled");
         const auto requires = ini.find("requires");
         if (!good_folder_name(folder)) {
@@ -940,7 +1031,7 @@ inline std::vector<ModResult> apply_mods(Res& res, const std::string& mods_dir, 
                 Failure fail;
                 int counts[4];
                 std::vector<std::pair<std::string, int>> added;
-                if (!apply_mod(trial, mods_dir + "\\" + folder, folder, requires, counts, fail, added)) {
+                if (!apply_mod(trial, source[folder]->path, folder, requires, counts, fail, added, source[folder]->rel)) {
                     r.line = fail.other.empty() ? "not loaded - " + fail.text : "not loaded - conflict with " + fail.other + ": " + fail.text;
                     failed.push_back(folder);
                 } else {
@@ -968,11 +1059,23 @@ inline std::vector<ModResult> apply_mods(Res& res, const std::string& mods_dir, 
         }
     }
     std::vector<ModResult> out;
-    for (const std::string& folder : folders) out.push_back(results[folder]);
+    for (const std::string& folder : folders) {
+        ModResult r = results[folder];
+        if (!r.map.empty()) r.line += " - with the map " + r.map;
+        out.push_back(r);
+    }
     res = std::move(st.res);
     numbers = st.numbers;
     if (applied_order) *applied_order = applied;
     return out;
+}
+
+
+// The mods of `mods_dir` alone (no maps' own).
+inline std::vector<ModResult> apply_mods(Res& res, const std::string& mods_dir, std::vector<std::pair<std::string, int>>& numbers,
+                                         std::vector<std::string>* applied_order = nullptr) {
+    std::vector<std::string> notes;
+    return apply_mods(res, mod_sources(mods_dir, "", notes), numbers, applied_order);
 }
 
 }  // namespace mods_merge

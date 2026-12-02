@@ -42,6 +42,7 @@ void editor_level_loaded(void* world);
 void frozen_level_loaded(void* world);   // frozen.cpp
 void mirrored_level_loaded(void* world, bool held);   // mirrored.cpp
 void shadow_bake_level_loaded(void* world, bool held);   // shadow_bake.cpp
+void mods_level_loaded(void* world);   // mods.cpp
 bool editor_level_held();                // editor.cpp
 void restart_level_loading(const char* map);   // restart.cpp
 void factions_level_loading(const char* map);  // factions.cpp
@@ -182,6 +183,7 @@ int __fastcall LevelLoad_measured(void* world, void* edx, const char* name) {
     sound_volumes_level_loading(map);
     const int result = g_level_load(world, edx, map);
     test_map_check(world);
+    mods_level_loaded(world);
     frozen_level_loaded(world);
     editor_level_loaded(world);
     mirrored_level_loaded(world, editor_level_held());

@@ -1226,6 +1226,15 @@ with tubs). Saved, a car's SPRD is the missions' 40 bytes - both `RailPos` and t
 front and behind -, its couplings the same both ways as in all 20 missions (checked over the 197
 cars).
 
+**The golden gear and its family** (2026-12-02). The campaign's golden gear (VID 835: `vid\835.vid`, a turn of 32
+frames, its halo 558 linked on it), its pedestals (832 open, 833 closed - 833 is the state a click on 832 turns it to,
+`F832_9`, so the palette lists 832 alone), the gear temple (803) and the gear house (806) are placed from the palette
+as the game has them; a standalone 558 (All objects only) shows nothing at ground level, as it is only the gear's
+halo. The campaign places the gear in mission 20 alone (by an open pedestal), the pedestal in missions 1 and 20, the
+gear houses in 2, 3, 5 and 9; it never puts the gear on a car, and its plain platform car (VID 15) stands on none of
+its maps. A car carrying the gear is the example mod `gear-car` ([mods.md](mods.md) "The second example: the gear
+platform"), not a type of the game's: both are the game's own objects joined as a mod joins a car and its gun.
+
 **On the train's own track** (2026-11-05). What the editor does to a train never takes a car onto a
 neighbouring track. R, E and U lay nothing again (the log says "rail points the same" / "ends kept").
 C and a placed car find their partner by walking the rail links (`rail_walk`) from the car's free end -

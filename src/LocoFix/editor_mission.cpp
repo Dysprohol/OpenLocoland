@@ -41,6 +41,7 @@
 #include "editor_text.h"
 #include "custom_maps.h"
 #include "zip_read.h"
+#include "mods.h"
 
 #include <algorithm>
 #include <cctype>
@@ -112,7 +113,9 @@ const char* const OWN[] = {"CUSTOM_MAP", "MONEY", "START_DAYNIGHT", "RAIN", "NUK
                            // the rising water (Mission settings; l15's names and ours)
                            "FLOOD", "FLOOD_FROM", "FLOOD_TO", "FLOOD_START", "FLOOD_TIME", "FLOOD_REPEAT", "FLOOD_RAIN",
                            "FLOOD_NVID", "FLOOD_REGION_NVID", "FLOOD_REGION_Z", "FLOOD_WARNING", "FLOOD_SAVE_X", "FLOOD_SAVE_Y",
-                           "FLOOD_FILE", "FLOOD_Z1", "FLOOD_Z2", "FLOOD_SHUT", "FLOOD_ARMY", "FLOOD_GATES"};
+                           "FLOOD_FILE", "FLOOD_Z1", "FLOOD_Z2", "FLOOD_SHUT", "FLOOD_ARMY", "FLOOD_GATES",
+                           // a car to bring (Mission settings' TRANSPORT)
+                           "DELIVERY", "DELIVERY_NVID", "DELIVERY_X", "DELIVERY_Y", "DELIVERY_R", "DELIVERY_LOSE"};
 constexpr int POSTS = 10;               // ATA_STAND0 ... ATA_STAND9
 
 // the train types of TrainsTactDeclares.lgc (ATT_<size>_<kind>)
@@ -143,6 +146,7 @@ struct Mission {
     std::vector<std::pair<std::string, std::string>> extra;   // other defines of the block
     std::vector<int> plan_armies;   // writing: the army of each plan entry's factory (mission_save)
     Flood flood;   // the rising water (editor_mission.h)
+    Delivery delivery;   // a car to bring (editor_mission.h)
 };
 
 Mission g_mission;
@@ -394,9 +398,20 @@ bool music_name_ok(const std::string& name) {
     return true;
 }
 
+// An object type for the script: its number, and for a mod's type its name in a comment after it
+// ("1300/*gear-car:platform*/"), which mods.cpp puts right as the game opens the script on another computer.
+std::string vid_ref(int nvid) {
+    const std::string id = mods_id(nvid);
+    return std::to_string(nvid) + (id.empty() ? "" : "/*" + id + "*/");
+}
+
 int to_int(const std::string& s, int fallback = 0) {
-    const std::string t = trim(s);
+    std::string t = trim(s);
     if (t.empty()) return fallback;
+    const size_t c = t.find("/*");   // a mod's type by name (vid_ref): the number it has here
+    if (c != std::string::npos && c > 0 && t.size() >= c + 4 && t.compare(t.size() - 2, 2, "*/") == 0 &&
+        t.find(':', c) != std::string::npos)
+        return mods_number(t.substr(c + 2, t.size() - c - 4));
     char* end = nullptr;
     const long v = std::strtol(t.c_str(), &end, 0);
     return end && *end == '\0' ? static_cast<int>(v) : fallback;
@@ -2859,6 +2874,15 @@ Mission read_mission(const Parsed& p, bool block, const std::string& map) {
             f.text.erase(std::unique(f.text.begin(), f.text.end(), [](wchar_t x, wchar_t y) { return x == L' ' && y == L' '; }), f.text.end());
         }
     }
+    if (to_int(get("DELIVERY", "0")) != 0) {   // a car to bring
+        Delivery& d = m.delivery;
+        d.on = true;
+        d.nvid = to_int(get("DELIVERY_NVID", "0"));
+        d.x = to_int(get("DELIVERY_X", "0"));
+        d.y = to_int(get("DELIVERY_Y", "0"));
+        d.radius = (std::max)(DELIVERY_MIN_R, (std::min)(DELIVERY_MAX_R, to_int(get("DELIVERY_R", "60"), 60)));
+        d.lose = to_int(get("DELIVERY_LOSE", "1"), 1) != 0;
+    }
     m.reinforcements = to_int(get("PLAYER_REINFORCEMENT", "1"), 1);
     AiKnobs& ai = m.factories.ai;
     ai.limit = to_int(get("LIMIT_ATACKERS", "2"), 2);
@@ -3002,6 +3026,19 @@ std::vector<std::string> settings_block(const Mission& m, const ArrivalsState& a
         define("WATER_Z", std::to_string(wz));
         patch::log("mission: WATER_Z %d - a unit below the water takes damage every second (gametact.lgc)", wz);
     }
+    if (m.delivery.on && (m.delivery.x || m.delivery.y)) {
+        // a car to bring: delivery_tact in the block "// <editor tact>" reads these and keeps its state in the variables
+        const Delivery& d = m.delivery;
+        define("DELIVERY", "1");
+        define("DELIVERY_NVID", vid_ref(d.nvid));
+        define("DELIVERY_X", std::to_string(d.x));
+        define("DELIVERY_Y", std::to_string(d.y));
+        define("DELIVERY_R", std::to_string(d.radius));
+        define("DELIVERY_LOSE", d.lose ? "1" : "0");
+        out.push_back("int delivery_had=0,delivery_left=0,delivery_unit=0,delivery_u=0,delivery_dx=0,delivery_dy=0;");
+        patch::log("mission: a car to bring - VID %d to %d,%d within %d px%s", d.nvid, d.x, d.y, d.radius,
+                   d.lose ? ", lost with the last of them" : "");
+    }
     const AiKnobs& ai = m.factories.ai;
     const std::map<std::string, int> knobs = {{"RENEW_TIMEOUT", ai.renew_wait}, {"FIRSTCONTACTTIME", ai.raid_length},
                                               {"FIRSTATTACKTIME", ai.raids_from}, {"STG_DESTROY_TIME", ai.all_attack}};
@@ -3078,7 +3115,7 @@ std::vector<std::string> settings_block(const Mission& m, const ArrivalsState& a
         used.insert(type);
         own[cars] = type;
         std::vector<std::string> list;
-        for (int c : cars) list.push_back(std::to_string(c));
+        for (int c : cars) list.push_back(vid_ref(c));
         list.push_back("0");
         array("this_train" + std::to_string(type), list);
         return std::to_string(type);
@@ -3216,8 +3253,8 @@ std::vector<std::string> settings_block(const Mission& m, const ArrivalsState& a
         for (const FactoryTrain& t : q)   // the prices of the cars the runner orders (PlanPrice)
             if (t.fx || t.fy)
                 for (int c : t.cars)
-                    if (std::find(price_vids.begin(), price_vids.end(), std::to_string(c)) == price_vids.end()) {
-                        price_vids.push_back(std::to_string(c));
+                    if (std::find(price_vids.begin(), price_vids.end(), vid_ref(c)) == price_vids.end()) {
+                        price_vids.push_back(vid_ref(c));
                         prices.push_back(std::to_string(unit_price(c)));
                     }
         define("PRICES", std::to_string(prices.size()));
@@ -3312,7 +3349,7 @@ std::vector<std::string> settings_block(const Mission& m, const ArrivalsState& a
             items.push_back("0");
             array(name, items);
         };
-        texts("order_vid", [](const Ordered& o) { return std::to_string(o.order.nvid); });
+        texts("order_vid", [](const Ordered& o) { return vid_ref(o.order.nvid); });
         texts("order_x", [](const Ordered& o) { return std::to_string(o.order.x); });
         texts("order_y", [](const Ordered& o) { return std::to_string(o.order.y); });
         texts("order_task", [](const Ordered& o) { return o.task; });
@@ -3324,7 +3361,7 @@ std::vector<std::string> settings_block(const Mission& m, const ArrivalsState& a
         texts("order_from_x", [](const Ordered& o) { return std::to_string(o.order.from_line ? o.order.from_x : 0); });
         texts("order_from_y", [](const Ordered& o) { return std::to_string(o.order.from_line ? o.order.from_y : 0); });
         texts("order_from_z", [](const Ordered& o) { return std::to_string(o.order.from_line ? o.order.from_z : 0); });
-        texts("order_tvid", [](const Ordered& o) { return std::to_string(o.order.task == TASK_TARGET ? o.order.target : 0); });
+        texts("order_tvid", [](const Ordered& o) { return o.order.task == TASK_TARGET ? vid_ref(o.order.target) : std::string("0"); });
         // the area's radius and chase: TASK_AREA's own; the others' hunt the whole map and chase, guard 150 px
         texts("order_radius", [](const Ordered& o) {
             return std::to_string(o.task == "-5" ? o.order.radius : o.task == "-6" ? 30000 : o.task == "-7" ? 150 : 0);
@@ -3348,10 +3385,16 @@ std::vector<std::string> settings_block(const Mission& m, const ArrivalsState& a
         };
         columns("unlock_x", f.unlocks.size(), [&](size_t i) { return f.unlocks[i].x; });
         columns("unlock_y", f.unlocks.size(), [&](size_t i) { return f.unlocks[i].y; });
-        columns("unlock_vid", f.unlocks.size(), [&](size_t i) { return f.unlocks[i].nvid; });
+        auto vid_columns = [&](const char* name, size_t n, const std::function<int(size_t)>& of) {
+            std::vector<std::string> items;
+            for (size_t i = 0; i < n; ++i) items.push_back(vid_ref(of(i)));
+            items.push_back("0");
+            array(name, items);
+        };
+        vid_columns("unlock_vid", f.unlocks.size(), [&](size_t i) { return f.unlocks[i].nvid; });
         columns("unlock_time", f.unlocks.size(), [&](size_t i) { return f.unlocks[i].time; });
         columns("limit_army", f.limits.size(), [&](size_t i) { return f.limits[i].army; });
-        columns("limit_vid", f.limits.size(), [&](size_t i) { return f.limits[i].nvid; });
+        vid_columns("limit_vid", f.limits.size(), [&](size_t i) { return f.limits[i].nvid; });
         columns("limit_max", f.limits.size(), [&](size_t i) { return f.limits[i].max; });
         // the factories' plans (PlanTact of the runner); the prices of their cars
         auto plan = [&](const char* name, const std::function<std::string(size_t)>& of) {
@@ -3543,6 +3586,51 @@ std::vector<std::string> flood_tact(const std::string& indent) {
     return out;
 }
 
+// A car to bring (Delivery, editor_mission.h) in main(), after TrainsTact() (the block "// <editor tact>"): twice a
+// second, the player's cars of DELIVERY_NVID are counted (GetVid's VID_COUNT0, as the template's reinforcement
+// counts its locomotives) and the engine's box round the place walked as CaptureTrain walks it - map coordinates,
+// reaching 400 px further down, since a car stands that much lower on the screen than on the map by its height -
+// for such a car of army 0, not dying (its animation below ANI_DEATH), whose GetX, GetY - GetZ lies within
+// DELIVERY_R of DELIVERY_X, DELIVERY_Y: then the game's own Win() (menuend.lgc: its fanfare and flash, the win
+// text). With DELIVERY_LOSE the game's Loose() once the player had such a car and has none left. Only the
+// scripts' own functions, as flood_tact. A mod's car is named by its mod (vid_ref): on a computer without that mod
+// DELIVERY_NVID opens as -1 and the rule rests.
+std::vector<std::string> delivery_tact(const std::string& indent) {
+    static const char* const LINES[] = {
+        "// a car to bring (Mission settings' TRANSPORT) - written by the map editor",
+        "if( DELIVERY_NVID>0 && OneTimeInHalfSecond() )",
+        "{",
+        "  delivery_left=GetVid(DELIVERY_NVID,VID_COUNT0);",
+        "  if( delivery_left )",
+        "    delivery_had=1;",
+        "  delivery_unit=0;",
+        "  for( delivery_u=FirstInBox(DELIVERY_X-DELIVERY_R,DELIVERY_Y-DELIVERY_R,DELIVERY_X+DELIVERY_R,DELIVERY_Y+DELIVERY_R+400);"
+        " delivery_u; delivery_u=NextInBox() )",
+        "    if( !delivery_unit && GetUnitVid(delivery_u)==DELIVERY_NVID )",
+        "      if( Action(delivery_u,act_getarmy,0,0)==0 && GetAnimation(delivery_u)<ANI_DEATH )",
+        "      {",
+        "        delivery_dx=GetX(delivery_u)-DELIVERY_X;",
+        "        delivery_dy=GetY(delivery_u)-GetZ(delivery_u)-DELIVERY_Y;",
+        "        if( delivery_dx*delivery_dx+delivery_dy*delivery_dy<=DELIVERY_R*DELIVERY_R )",
+        "          delivery_unit=delivery_u;",
+        "      }",
+        "  if( delivery_unit )",
+        "  {",
+        "    Log(\"DELIVERY: VID \"+itoa(DELIVERY_NVID)+\" brought to \"+itoa(DELIVERY_X)+\",\"+itoa(DELIVERY_Y)+\" - won\");",
+        "    Win();",
+        "  }",
+        "  else if( DELIVERY_LOSE && delivery_had && !delivery_left )",
+        "  {",
+        "    Log(\"DELIVERY: no VID \"+itoa(DELIVERY_NVID)+\" of the player's left - lost\");",
+        "    Loose();",
+        "  }",
+        "}",
+    };
+    std::vector<std::string> out;
+    for (const char* line : LINES) out.push_back(indent + line);
+    return out;
+}
+
 bool parse_patrol(const std::string& raw, TrainPatrol& out) {
     const std::string code = code_of(raw);
     const size_t at = code.find("PatrolEngine(FindNearestSprite(GETSPRITE_VID+");
@@ -3562,7 +3650,9 @@ enum : int {
     IDC_OBJECTIVES = MS_OBJECTIVES, IDC_WIN = MS_WIN, IDC_LOSE = MS_LOSE, IDC_BRIEF = MS_BRIEF, IDC_WEATHER = MS_WEATHER,
     IDC_MUSIC = MS_MUSIC, IDC_FLIES = MS_FLIES, IDC_FLY_COUNT = MS_FLY_COUNT, IDC_SIDE = MS_SIDE, IDC_FLOOD = MS_FLOOD,
     IDC_FLOOD_KIND = MS_FLOOD_KIND, IDC_FLOOD_FROM = MS_FLOOD_FROM, IDC_FLOOD_TO = MS_FLOOD_TO, IDC_FLOOD_START = MS_FLOOD_START,
-    IDC_FLOOD_TIME = MS_FLOOD_TIME, IDC_FLOOD_REPEAT = MS_FLOOD_REPEAT, IDC_FLOOD_RAIN = MS_FLOOD_RAIN, IDC_FLOOD_TEXT = MS_FLOOD_TEXT
+    IDC_FLOOD_TIME = MS_FLOOD_TIME, IDC_FLOOD_REPEAT = MS_FLOOD_REPEAT, IDC_FLOOD_RAIN = MS_FLOOD_RAIN, IDC_FLOOD_TEXT = MS_FLOOD_TEXT,
+    IDC_DELIVERY = MS_DELIVERY, IDC_DELIVERY_VID = MS_DELIVERY_VID, IDC_DELIVERY_X = MS_DELIVERY_X, IDC_DELIVERY_Y = MS_DELIVERY_Y,
+    IDC_DELIVERY_RADIUS = MS_DELIVERY_RADIUS, IDC_DELIVERY_LOSE = MS_DELIVERY_LOSE
 };
 // The rising water's kinds of liquid: the sheets the editor lays (editor_edit.cpp WATER_KINDS), by their texts.
 struct FloodKind {
@@ -3855,6 +3945,23 @@ std::string apply_fields(const Fields& f, Mission& n) {
         }
         n.flood = w;
     }
+    if (f.count(IDC_DELIVERY)) {   // a car to bring: on without a place is kept (the save writes it once it has one)
+        Delivery d = n.delivery;
+        d.on = get(IDC_DELIVERY) == L"1";
+        d.lose = get(IDC_DELIVERY_LOSE) != L"0";
+        int vid = d.nvid, x = d.x, y = d.y, r = d.radius;
+        if (d.on && (!number(IDC_DELIVERY_VID, vid) || vid <= 0 || vid > 2047) && error.empty())
+            error = ui_text("ErrDeliveryVid", "A car to bring: pick the kind of car");
+        if ((!number(IDC_DELIVERY_X, x) || !number(IDC_DELIVERY_Y, y) || x < 0 || y < 0) && error.empty())
+            error = ui_text("ErrDeliveryPlace", "A car to bring: its place, a point of the map");
+        if ((!number(IDC_DELIVERY_RADIUS, r) || r < DELIVERY_MIN_R || r > DELIVERY_MAX_R) && error.empty())
+            error = ui_printf(ui_format("ErrDeliveryRadius", "A car to bring: within %d-%d px of its place"), DELIVERY_MIN_R, DELIVERY_MAX_R);
+        d.nvid = vid;
+        d.x = x;
+        d.y = y;
+        d.radius = r;
+        n.delivery = d;
+    }
     if (!number(IDC_LIMIT, n.factories.ai.limit) && error.empty()) error = ui_text("ErrAttackers", "Enemy attackers at once: a number");
     if (f.count(IDC_WAVES)) {   // a map whose arrivals the editor runs has the Arrivals panel instead
         if (!number(IDC_WAVES, n.reinforcements) && error.empty()) error = ui_text("ErrWaves", "Reinforcement waves: a number");
@@ -3943,6 +4050,13 @@ Fields current_fields() {
     f[IDC_FLOOD_REPEAT] = w.repeat ? L"1" : L"0";
     f[IDC_FLOOD_RAIN] = w.rain ? L"1" : L"0";
     f[IDC_FLOOD_TEXT] = w.text;
+    const Delivery& d = s.delivery;   // a car to bring
+    f[IDC_DELIVERY] = d.on ? L"1" : L"0";
+    f[IDC_DELIVERY_VID] = std::to_wstring(d.nvid);
+    f[IDC_DELIVERY_X] = std::to_wstring(d.x);
+    f[IDC_DELIVERY_Y] = std::to_wstring(d.y);
+    f[IDC_DELIVERY_RADIUS] = std::to_wstring(d.radius);
+    f[IDC_DELIVERY_LOSE] = d.lose ? L"1" : L"0";
     return f;
 }
 
@@ -4071,6 +4185,9 @@ void mission_load(const std::string& map) {
         patch::log("mission: rising water read - VID %d from level %d to %d, %d s after the start, over %d s%s%s%s", f.nvid, f.from, f.to,
                    f.start, f.time, f.repeat ? ", again and again" : "", f.rain ? ", with rain" : "", f.text.empty() ? "" : ", a warning");
     }
+    if (g_mission.delivery.on)
+        patch::log("mission: a car to bring read - VID %d to %d,%d within %d px%s", g_mission.delivery.nvid, g_mission.delivery.x,
+                   g_mission.delivery.y, g_mission.delivery.radius, g_mission.delivery.lose ? ", lost with the last of them" : "");
     patch::log("mission: %s (%s) - %s%s, %u push lines of the editor, %u of the script, %u start trains, %u in the queue, %s",
                script_of(map).c_str(), file_stamp(text).c_str(), g_managed ? "an editor mission" : "no editor blocks",
                g_own_script ? " - the author's own script, the editor writes nothing into it" : "",
@@ -4113,6 +4230,7 @@ std::string mission_arrivals_refusal() {
 }
 const std::vector<TrainTemplate>& mission_train_templates() { return templates(); }
 const Flood& mission_flood() { return g_mission.flood; }
+const Delivery& mission_delivery() { return g_mission.delivery; }
 
 // The authors' trains as the game's scripts have them, for the panels' TEMPLATE... lists: every
 // int this_trainNN[] of maps\script\TrainsTactDeclares.lgc (with the name of the ATT_ define before
@@ -4367,6 +4485,7 @@ void mission_save(const std::string& map, const std::string& from) {
     // main()'s block after TrainsTact(): the arrivals' call and the rising water (flood_tact); a map that runs no
     // arrivals gets the block for the water alone, and keeps it (emptied) when the water is taken away
     const bool tact_block = b.tact_open >= 0 && b.tact_close > b.tact_open;
+    const bool delivery = g_mission.delivery.on && (g_mission.delivery.x || g_mission.delivery.y);   // a car to bring, with its place
     const bool can_tact = tact_block || (b.header >= 0 && b.trains_tact > b.header);
     auto tact = [&](const std::string& indent) {
         std::vector<std::string> lines;
@@ -4375,8 +4494,19 @@ void mission_save(const std::string& map, const std::string& from) {
             const std::vector<std::string> water = flood_tact(indent);
             lines.insert(lines.end(), water.begin(), water.end());
         }
+        if (delivery) {
+            const std::vector<std::string> car = delivery_tact(indent);
+            lines.insert(lines.end(), car.begin(), car.end());
+        }
         return lines;
     };
+    if (delivery && !can_tact) {
+        patch::log("mission: %s has no TrainsTact(); after header.lgc - its car to bring is not written", script.c_str());
+        edit_message_text("MsgDeliveryNotWritten", "saved without the car to bring: the script has no TrainsTact();");
+    } else if (g_mission.delivery.on && !delivery) {
+        patch::log("mission: the car to bring has no place yet - not written");
+        edit_message_text("MsgDeliveryNoPlace", "saved without the car to bring: pick its place first (Mission settings, TRANSPORT)");
+    }
     if (g_mission.flood.on && !can_tact) {
         patch::log("mission: %s has no TrainsTact(); after header.lgc - its rising water is not written", script.c_str());
         edit_message_text("MsgFloodNotWritten", "saved without the rising water: the script has no TrainsTact();");
@@ -4394,7 +4524,7 @@ void mission_save(const std::string& map, const std::string& from) {
     }
     if (tact_block) {
         splices.push_back({b.tact_open, b.tact_close, tact(indent_of(b.tact_open))});
-    } else if (can_tact && (arrivals.on || g_mission.flood.on)) {
+    } else if (can_tact && (arrivals.on || g_mission.flood.on || delivery)) {
         const std::string indent = indent_of(b.trains_tact);
         std::vector<std::string> block{indent + TACT_OPEN};
         const std::vector<std::string> body = tact(indent);
@@ -4557,7 +4687,8 @@ static bool plan_of_line(const std::string& text, FactoryTrain& t) {
 // lines "key: value" with the keys title, header, money, time (1-4), rain (0-2), weather (0-4), nuke (0/1),
 // side (the player's side: 0 the game's green, 1 red, 2 yellow, 3 black), the rising water's flood (0/1),
 // flood_kind (its tiles' VID: 204, 199, 205, 229, 293), flood_from, flood_to (levels), flood_start, flood_time (s),
-// flood_repeat, flood_rain (0/1) and flood_text (the warning),
+// flood_repeat, flood_rain (0/1) and flood_text (the warning), a car to bring's delivery (0/1), delivery_vid,
+// delivery_x, delivery_y (its place, screen coordinates), delivery_radius (px) and delivery_lose (0/1),
 // music (the files of music\ the level plays in turn, separated by commas, e.g. mus05.ogg, mus07.ogg;
 // empty: none), limit,
 // waves, train, start and queue (a line per train), objectives, win, lose and brief ("\n" in a
@@ -4576,7 +4707,9 @@ bool mission_settings_from_file(const std::string& path) {
         {"win", IDC_WIN}, {"lose", IDC_LOSE}, {"brief", IDC_BRIEF}, {"music", IDC_MUSIC},
         {"flies", IDC_FLIES}, {"flies_count", IDC_FLY_COUNT}, {"flood", IDC_FLOOD}, {"flood_kind", IDC_FLOOD_KIND},
         {"flood_from", IDC_FLOOD_FROM}, {"flood_to", IDC_FLOOD_TO}, {"flood_start", IDC_FLOOD_START}, {"flood_time", IDC_FLOOD_TIME},
-        {"flood_repeat", IDC_FLOOD_REPEAT}, {"flood_rain", IDC_FLOOD_RAIN}, {"flood_text", IDC_FLOOD_TEXT}};
+        {"flood_repeat", IDC_FLOOD_REPEAT}, {"flood_rain", IDC_FLOOD_RAIN}, {"flood_text", IDC_FLOOD_TEXT},
+        {"delivery", IDC_DELIVERY}, {"delivery_vid", IDC_DELIVERY_VID}, {"delivery_x", IDC_DELIVERY_X}, {"delivery_y", IDC_DELIVERY_Y},
+        {"delivery_radius", IDC_DELIVERY_RADIUS}, {"delivery_lose", IDC_DELIVERY_LOSE}};
     Fields fields = current_fields();
     std::map<int, bool> cleared;
     ArrivalsState arrivals = g_arrivals;

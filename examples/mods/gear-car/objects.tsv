@@ -1,0 +1,17 @@
+# The gear platform: the game's platform car (VID 15: its picture, size, hit points, and weapon 3, which holds a car's
+# length, mass and power) with the golden gear linked on it, 14 px up - as an armed car carries its gun, so the
+# engine makes, turns and moves the gear with the car and takes it away with the car.
+nvid	name	spriteType	spriteClass	flags	moveMask	sizeX	sizeY	sizeZ	maxHp	speed	speedZ	acceleration	deceleration	rotateTime	weaponIndex	damageRadius	damage	linkOffsetX	linkOffsetY	linkOffsetZ	linkNvid	altitude	unknown_54	nDir	gammaR	gammaG	gammaB	gammaA	scaleX	scaleY	scaleZ	imageFile
+platform	gear-car platform	0x4	ENGINE	0x40	0x8	30	20	20	50	20	0	100	100	2500	3	5	5	0	0	14	gear	0		32	0	0	0	0	1	1	1	vid\015wheel.vid
+# The gear: the campaign's golden gear (VID 835: its picture, its 32 frames of turning) as a part of the car - sprite
+# type 0x400, as the cars' guns are, so nothing takes it for a target or a building on its own; no weapon, never
+# fires; 0 hit points, as VID 835 has, so it is never shot off the car and the repair point has nothing to rebuild.
+# It carries its halo as VID 835 carries VID 558.
+gear	gear-car gear	0x400	OBJECT	0x800	0xf	20	20	27	0	0	0	100	100	2500	0	0	0	0	-5	12	halo	0		1	0	0	0	0	1	1	1	vid\835.vid
+# The halo: VID 558, the gear's shine, with the patch of light of the big chimney (VID 555) linked under it, on the
+# ground below the car.
+halo	gear-car halo	0x2	SPRITE	0x12800	0x0	5	5	2	0	0	0	0	0	999999	0	0	0	0	5	-12	555	0		1	0	0	0	0	1	1	1	vid\558.vid
+# The gear lost: what the car's death throws. The game's explosion of a unit (VID 332: its picture, its debris) that
+# also sets off the explosions a building dies with (VID 533) and takes the script events of the nuclear blast
+# (VID 345, events.tsv): the white flash and the ground shaking - without the blast's damage.
+burst	gear-car burst	0x200	CANNON	0x2800	0x0	16	12	12	0	0	0	999999	999999	2500	0	0	0	0	0	0	0	0		1	0	0	0	0	1	1	1	vid\309expl.vid

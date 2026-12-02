@@ -18,6 +18,7 @@
 // the group MODS and army 0 by default.
 #include "patch.h"
 
+#include "editor_text.h"
 #include "mod_icons.h"
 #include "mods.h"
 #include "mods_merge.h"
@@ -51,6 +52,9 @@ constexpr char MERGED[] = "mods\\.merged\\objects.res";
 
 struct Mod {
     std::string folder;
+    std::string map;    // the map whose folder brought it (maps\<map>\mods\<folder>); empty for one of the mods folder
+    std::string rel;    // its folder, relative to the game folder
+    bool off = false;   // one of the mods folder while the launcher's box Mods is not ticked
     std::string name;   // mod.ini's name= (UTF-8), else the folder
     std::string line;   // the report's line
     bool applied = false;
@@ -66,6 +70,8 @@ struct ObjectName {
 
 std::string g_folder;   // the game folder, with a trailing backslash
 bool g_enabled = true;  // the launcher's box
+bool g_maps_only = false;   // the merge holds only the mods the maps bring along (the box not ticked)
+std::vector<std::string> g_source_notes;        // which copies of a mod were left (mods_merge::mod_sources)
 std::vector<Mod> g_mods;
 std::string g_merged;   // objects.res with the mods; empty when no mod applies
 std::string g_problem;  // objects.res could not be read
@@ -73,6 +79,8 @@ std::map<int, ObjectName> g_names;              // the mods' object types in use
 std::vector<std::pair<std::string, int>> g_numbers;   // numbers.tsv: every mod:name -> number given so far
 std::map<int, int> g_classes;                   // the spriteClass of every type, of the merged data (the maps' SPRD)
 std::vector<ModPaletteObject> g_palette;
+std::map<int, int> g_events;                    // events.tsv: a mod's type -> the game's type whose script events it takes
+std::vector<std::string> g_event_notes;         // for logs\mods.txt
 
 // The mods' types' icons (mod_icons.h): which types get a frame of the atlases, and the atlases the merged
 // objects.res names instead of the game's (mods\.merged\455icon.vid...), written as the game opens objects.res.
@@ -177,6 +185,41 @@ void read_palette(const Mod& mod, const std::string& path) {
     }
 }
 
+// A mod's events.tsv: nvid (the mod's name of a type it adds), events (one of the game's types, by number). The map's
+// script binds F<nvid>_<ANI> and F<nvid>_DESTROY by the type's number, and a mod's numbers are not known to any
+// script; so a type named here takes the game type's handlers it has none of its own for (mods_level_loaded) - a copy
+// of VID 345 keeps its flash and quake (F345_15). A row that names something else is left out and said in mods.txt.
+void read_events(const Mod& mod, const std::string& path, size_t game_types) {
+    mods_merge::Tsv tsv;
+    std::string why;
+    if (!mods_merge::is_file(path + "\\events.tsv")) return;
+    if (!mods_merge::read_tsv(path + "\\events.tsv", "events.tsv", tsv, why)) {
+        g_event_notes.push_back(mod.folder + ": events.tsv left out - " + why);
+        return;
+    }
+    const auto at = [&](const char* c) { return static_cast<size_t>(std::find(tsv.columns.begin(), tsv.columns.end(), c) - tsv.columns.begin()); };
+    const size_t n = at("nvid"), e = at("events");
+    for (const auto& [line, cells] : tsv.rows) {
+        const std::string where = mod.folder + ": events.tsv line " + std::to_string(line);
+        if (n >= cells.size() || e >= cells.size()) {
+            g_event_notes.push_back(where + " left out - it needs the columns nvid and events");
+            continue;
+        }
+        const std::string id = mods_merge::trim(cells[n]);
+        int nvid = -1;
+        for (const auto& [name, number] : mod.objects)
+            if (name == id) nvid = number;
+        long long from = -1;
+        if (nvid < 0) g_event_notes.push_back(where + " left out - " + id + " is not a type this mod adds");
+        else if (!mods_merge::parse_int(cells[e], from) || from < 0 || static_cast<size_t>(from) >= game_types)
+            g_event_notes.push_back(where + " left out - events must be one of the game's types, by number");
+        else {
+            g_events[nvid] = static_cast<int>(from);
+            g_event_notes.push_back(mod.folder + ":" + id + " takes the script events of VID " + std::to_string(from));
+        }
+    }
+}
+
 // ---- the armies' colours of the mods' types (docs/dev/mods.md "The armies' colours") ----
 //
 // An army's colour is a shift of a picture's whole palette that the scripts give each VID by its number
@@ -221,7 +264,8 @@ void plan_colours(mods_merge::Res& res, const std::vector<mods_merge::ModResult>
     };
     for (const mods_merge::ModResult& r : results) {
         if (!r.applied) continue;
-        const std::string path = g_folder + "mods\\" + r.folder + "\\colours.tsv";
+        // a mod a map brings along has it in the map's folder
+        const std::string path = g_folder + (r.map.empty() ? "mods\\" + r.folder : "maps\\" + r.map + "\\mods\\" + r.folder) + "\\colours.tsv";
         std::map<std::string, std::string> rows;
         mods_merge::Tsv tsv;
         std::string why;
@@ -236,7 +280,8 @@ void plan_colours(mods_merge::Res& res, const std::vector<mods_merge::ModResult>
         for (const auto& [id, nvid] : r.objects) {
             mods_merge::Object* ob = mod_icons::object_of(res, nvid);
             if (!ob) continue;
-            const bool own_picture = _strnicmp(ob->image.c_str(), "mods\\", 5) == 0;
+            const std::string folder = r.map.empty() ? "mods\\" : "maps\\" + r.map + "\\mods\\";   // its own files' folder
+            const bool own_picture = _strnicmp(ob->image.c_str(), folder.c_str(), folder.size()) == 0;
             const auto row = rows.find(id);
             const std::string value = row != rows.end() ? row->second : "";
             long long source = 0;
@@ -296,13 +341,26 @@ void plan_icons(mods_merge::Res& res, size_t game_weapons, const std::vector<mod
         for (const mods_merge::ModResult& r : results)
             if (r.folder == folder && r.applied)
                 for (const auto& [id, nvid] : r.objects) added.emplace_back(folder, id, nvid);
-    const auto exists = [](const std::string& rel) { return mods_merge::is_file(g_folder + rel); };
+    // a mod a map brings along has its files in maps\<map>\mods\<folder>, where mod_icons looks in mods\<folder>
+    std::map<std::string, std::string> kept;
+    for (const mods_merge::ModResult& r : results)
+        if (!r.map.empty()) kept[r.folder] = "maps\\" + r.map + "\\mods\\" + r.folder;
+    const auto real = [&kept](const std::string& rel) {
+        for (const auto& [folder, path] : kept) {
+            const std::string from = "mods\\" + folder + "\\";
+            if (_strnicmp(rel.c_str(), from.c_str(), from.size()) == 0) return path + rel.substr(from.size() - 1);
+        }
+        return rel;
+    };
+    const auto exists = [&real](const std::string& rel) { return mods_merge::is_file(g_folder + real(rel)); };
     const auto readable = [&res](int nvid) {
         std::vector<mod_icons::Layer> layers;
         std::string why;
         return mod_icons::icon_layers(res, nvid, read_game_file, layers, why);
     };
     g_icons = mod_icons::plan_icons(res, game_weapons, added, frames, mod_icons::MOST_FRAMES - frames, exists, readable);
+    for (mod_icons::IconPlan& p : g_icons)
+        if (!p.own.empty()) p.own = real(p.own);
     if (g_icons.empty()) return;
     for (mods_merge::Object& ob : res.objects)
         for (const Atlas& a : atlases)
@@ -409,7 +467,8 @@ bool write_icons() {
     return true;
 }
 
-void merge() {
+// maps_only: only the mods the maps bring along (the launcher's box Mods not ticked); the others are listed as off.
+void merge(bool maps_only = false) {
     std::string data, why;
     mods_merge::Res res;
     if (!mods_merge::read_file(g_folder + "objects.res", data)) {
@@ -424,7 +483,18 @@ void merge() {
     g_numbers = mods_merge::read_numbers(numbers_path);
     const std::string numbers_before = mods_merge::numbers_text(g_numbers);
     const size_t game_weapons = res.weapons.size();
-    const std::vector<mods_merge::ModResult> results = mods_merge::apply_mods(res, g_folder + "mods", g_numbers, &g_order);
+    size_t game_types = 0;   // the game's numbers end below the pool, OpenLocoland's own included
+    for (const mods_merge::Object& ob : res.objects) game_types = (std::max)(game_types, static_cast<size_t>(ob.nvid) + 1);
+    g_source_notes.clear();
+    // maps_only: the maps' copies alone choose among themselves; the mods folder's are listed as off
+    const std::vector<mods_merge::ModSource> sources =
+        mods_merge::mod_sources(maps_only ? std::string() : g_folder + "mods", g_folder + "maps", g_source_notes);
+    std::vector<mods_merge::ModSource> off;
+    if (maps_only) {
+        std::vector<std::string> ignored;
+        off = mods_merge::mod_sources(g_folder + "mods", std::string(), ignored);
+    }
+    const std::vector<mods_merge::ModResult> results = mods_merge::apply_mods(res, sources, g_numbers, &g_order);
     // the table goes on from merge to merge: a name keeps its number, so a map saved here finds its objects again
     if (mods_merge::numbers_text(g_numbers) != numbers_before) {
         CreateDirectoryA((g_folder + "mods\\.merged").c_str(), nullptr);
@@ -439,17 +509,31 @@ void merge() {
         }
     }
     bool any = false;
+    const auto named = [](Mod& m) {
+        const auto ini = mods_merge::read_mod_ini(g_folder + m.rel + "\\mod.ini");
+        const auto name = ini.find("name");
+        m.name = name != ini.end() && !name->second.empty() ? name->second : m.folder;
+    };
     for (const mods_merge::ModResult& r : results) {
         Mod m;
         m.folder = r.folder;
+        m.map = r.map;
+        m.rel = r.map.empty() ? "mods\\" + r.folder : "maps\\" + r.map + "\\mods\\" + r.folder;
         m.line = r.line;
         m.applied = r.applied;
         m.objects = r.objects;
-        const auto ini = mods_merge::read_mod_ini(g_folder + "mods\\" + r.folder + "\\mod.ini");
-        const auto name = ini.find("name");
-        m.name = name != ini.end() && !name->second.empty() ? name->second : r.folder;
+        named(m);
         g_mods.push_back(m);
         any = any || r.applied;
+    }
+    for (const mods_merge::ModSource& s : off) {
+        Mod m;
+        m.folder = s.id;
+        m.rel = s.rel;
+        m.off = true;
+        m.line = "off - the launcher's box Mods is not ticked";
+        named(m);
+        g_mods.push_back(m);
     }
     g_followers.clear();   // a merge with no mod applied leaves no follower of an earlier one
     if (any) {
@@ -462,7 +546,7 @@ void merge() {
     for (const mods_merge::Object& ob : res.objects) g_classes[ob.nvid] = static_cast<int>(mods_merge::u32(ob.fixed, 4));
     for (const Mod& m : g_mods) {
         if (!m.applied) continue;
-        const std::string path = g_folder + "mods\\" + m.folder;
+        const std::string path = g_folder + m.rel;
         const auto chosen = read_units(path + "\\lang\\" + language_code() + "\\strings.ini");
         const auto english = read_units(path + "\\lang\\en\\strings.ini");
         for (const auto& [id, nvid] : m.objects) {
@@ -476,10 +560,35 @@ void merge() {
                 if (ob.nvid == nvid) n.own = ob.name;
         }
         read_palette(m, path);
+        read_events(m, path, game_types);
     }
 }
 
-bool in_use() { return g_enabled && !g_merged.empty(); }
+bool in_use() { return (g_enabled || g_maps_only) && !g_merged.empty(); }
+
+// The launcher's box Mods not ticked, as the game opens objects.res: merged again with only the mods the maps bring
+// along (a map needs them to be whole), numbered as before (numbers.tsv); nothing when no map brings one.
+void merge_maps_only() {
+    g_maps_only = true;
+    g_mods.clear();
+    g_merged.clear();
+    g_merged_plain.clear();
+    g_names.clear();
+    g_classes.clear();
+    g_palette.clear();
+    g_events.clear();
+    g_event_notes.clear();
+    g_icons.clear();
+    g_atlases.clear();
+    g_palette_atlases.clear();
+    g_palette_first = -1;
+    g_icon_notes.clear();
+    g_order.clear();
+    g_res = mods_merge::Res();
+    merge(true);
+    patch::log("mods: the launcher's box Mods is not ticked - %s",
+               g_merged.empty() ? "no map brings a mod" : "only the mods the maps bring along are used");
+}
 
 // mods\.merged\objects.res with the merged bytes (written only when they differ); false when it fails.
 bool write_merged() {
@@ -513,18 +622,22 @@ bool write_merged() {
 void write_report(bool used) {
     FILE* f = std::fopen((patch::log_folder() + "mods.txt").c_str(), "wb");
     if (!f) return;
-    std::fprintf(f, "Mods of this game - the folders of mods\\ with a mod.ini, in the order they are applied.\r\n");
+    std::fprintf(f, "Mods of this game - the folders of mods\\ with a mod.ini, and of maps\\<map>\\mods\\ (the mods a map brings "
+                    "along), in the order they are applied.\r\n");
     if (!g_problem.empty()) std::fprintf(f, "None applied: %s.\r\n", g_problem.c_str());
     else if (g_mods.empty()) std::fprintf(f, "No mods.\r\n");
-    else std::fprintf(f, "The launcher's box Mods is %s; the game %s.\r\n", g_enabled ? "ticked" : "not ticked",
+    else std::fprintf(f, "The launcher's box Mods is %s%s; the game %s.\r\n", g_enabled ? "ticked" : "not ticked",
+                      g_enabled ? "" : " (the mods the maps bring along are used all the same)",
                       used ? "uses " "mods\\.merged\\objects.res" : "uses its own objects.res");
     for (const Mod& m : g_mods) std::fprintf(f, "%s: %s\r\n", m.folder.c_str(), m.line.c_str());
+    for (const std::string& note : g_source_notes) std::fprintf(f, "%s\r\n", note.c_str());
     for (const auto& [nvid, n] : g_names)
         std::fprintf(f, "%s = %d: %s\r\n", n.id.c_str(), nvid,
                      !n.chosen.empty() ? n.chosen.c_str() : !n.english.empty() ? n.english.c_str() : "(no name in its lang\\)");
     for (size_t i = 0; i < g_icons.size(); ++i)
         std::fprintf(f, "icon %d: %s:%s, %s\r\n", g_icons[i].frame, g_icons[i].folder.c_str(), g_icons[i].id.c_str(),
                      i < g_icon_notes.size() ? g_icon_notes[i].c_str() : "");
+    for (const std::string& note : g_event_notes) std::fprintf(f, "%s\r\n", note.c_str());
     std::fclose(f);
 }
 
@@ -696,8 +809,9 @@ std::string map_copy(const std::string& rel) {
     }
     std::fclose(f);
     map_line(rel + ": opened renumbered (" + std::to_string(moved) + " numbers changed, " + std::to_string(dropped) + " left out)");
-    // The map's script is not renumbered: the editor's blocks (orders, arrivals, a factory's plan, unlocks, limits)
-    // hold VIDs as plain numbers among others. Say so when one of the old numbers stands in them.
+    // A number of the script's editor blocks written with its mod's name ("1300/*mod:name*/") is put right as the
+    // script opens (script_copy); a plain one - a map saved before the names were written - is not: say so when one of
+    // the old numbers stands in them.
     std::string script;
     if (mods_merge::read_file(g_folder + rel.substr(0, rel.size() - 4) + ".lgc", script)) {
         std::set<int> seen;
@@ -717,6 +831,7 @@ std::string map_copy(const std::string& rel) {
                     while (j < line.size() && std::isdigit(static_cast<unsigned char>(line[j]))) ++j;
                     const bool word = (i == 0 || !(std::isalnum(static_cast<unsigned char>(line[i - 1])) || line[i - 1] == '_')) &&
                                       (j == line.size() || !(std::isalnum(static_cast<unsigned char>(line[j])) || line[j] == '_'));
+                    if (line.compare(j, 2, "/*") == 0) { i = j; continue; }   // by name: put right as the script opens
                     if (word && j - i <= 4 && change.count(std::atoi(line.substr(i, j - i).c_str()))) seen.insert(std::atoi(line.substr(i, j - i).c_str()));
                     i = j;
                 }
@@ -730,6 +845,89 @@ std::string map_copy(const std::string& rel) {
     }
     out = copy;
     return out;
+}
+
+// ---- a map's script ----
+//
+// A map's script may name a mod's object type, and its number is not the same on every computer. So the editor writes
+// such a number with the type's name in a comment right after it - "1300/*gear-car:platform*/" - and when the game
+// opens a script (a map's .lgc, or a file it includes) the number before every such comment is put right: the number
+// that name has now, -1 when its mod is not in use. The script then reads as written everywhere. The copy is
+// mods\.merged\scripts\<the path, flattened>; a script with no such comment is opened as it is. An author's own code
+// may use the same form.
+
+// The number a mod's name ("folder:name") has now, -1 when its mod is not in use.
+int number_now(const std::string& id) {
+    if (in_use())
+        for (const auto& [nvid, n] : g_names)
+            if (n.id == id) return nvid;
+    return -1;
+}
+
+std::map<std::string, std::string> g_script_seen;   // a script's path (lower case) -> what was last said of it
+
+// The script `data` with the numbers of mods' names put right; `changed` the names whose number differed.
+std::string renumber_script(const std::string& data, std::vector<std::string>& changed, int& count) {
+    std::string out;
+    size_t at = 0;
+    for (size_t c = data.find("/*"); c != std::string::npos; c = data.find("/*", c + 2)) {
+        size_t d = c;
+        while (d > at && std::isdigit(static_cast<unsigned char>(data[d - 1]))) --d;
+        if (d == c) continue;
+        if (d > at && data[d - 1] == '-') --d;
+        if (d > 0 && (std::isalnum(static_cast<unsigned char>(data[d - 1])) || data[d - 1] == '_')) continue;
+        const size_t e = data.find("*/", c + 2);
+        if (e == std::string::npos) break;
+        const std::string id = data.substr(c + 2, e - c - 2);
+        const size_t colon = id.find(':');
+        if (colon == std::string::npos || !mods_merge::good_folder_name(id.substr(0, colon)) || !mods_merge::good_id(id.substr(colon + 1)))
+            continue;
+        const std::string was = data.substr(d, c - d), now = std::to_string(number_now(id));
+        out += data.substr(at, d - at) + now;
+        at = c;
+        ++count;
+        if (was != now && std::find(changed.begin(), changed.end(), id + " " + was + " -> " + now) == changed.end())
+            changed.push_back(id + " " + was + " -> " + now);
+    }
+    if (at == 0) return data;
+    return out + data.substr(at);
+}
+
+// The script to open for `rel` (relative to the game folder): a copy with mods' numbers put right, or "" for itself.
+std::string script_copy(const std::string& rel) {
+    std::string data;
+    if (!mods_merge::read_file(g_folder + rel, data) || data.find("*/") == std::string::npos) return "";
+    std::vector<std::string> changed;
+    int count = 0;
+    const std::string renumbered = renumber_script(data, changed, count);
+    if (count == 0) return "";
+    std::string said = std::to_string(count) + " mods' numbers";
+    for (const std::string& c : changed) said += ", " + c;
+    std::string& seen = g_script_seen[lower_path(rel)];
+    if (seen != said) {
+        seen = said;
+        map_line(rel + ": " + (changed.empty() ? std::to_string(count) + " mods' numbers by name, all as they are here"
+                                                 : said.substr(0, said.find(',')) + " by name, put right: " + said.substr(said.find(',') + 2)));
+    }
+    if (changed.empty()) return "";
+    std::string flat = lower_path(rel);
+    for (char& ch : flat)
+        if (ch == '\\' || ch == ':') ch = '_';
+    CreateDirectoryA((g_folder + "mods").c_str(), nullptr);
+    CreateDirectoryA((g_folder + "mods\\.merged").c_str(), nullptr);
+    CreateDirectoryA((g_folder + "mods\\.merged\\scripts").c_str(), nullptr);
+    const std::string copy = g_folder + "mods\\.merged\\scripts\\" + flat;
+    std::string before;
+    if (!(mods_merge::read_file(copy, before) && before == renumbered)) {
+        FILE* f = std::fopen(copy.c_str(), "wb");
+        if (!f || std::fwrite(renumbered.data(), 1, renumbered.size(), f) != renumbered.size()) {
+            if (f) std::fclose(f);
+            map_line(rel + ": the renumbered copy of the script could not be written - it is opened as it is");
+            return "";
+        }
+        std::fclose(f);
+    }
+    return copy;
 }
 
 // ---- the cheat keys' build mode ----
@@ -860,6 +1058,7 @@ HANDLE WINAPI CreateFileA_mods(LPCSTR name, DWORD access, DWORD share, LPSECURIT
                                DWORD flags, HANDLE template_file) {
     if (disposition == OPEN_EXISTING && is_objects_res(name)) {
         static bool icons_done = false;
+        if (!icons_done && !g_enabled && !g_maps_only) merge_maps_only();
         if (!icons_done && in_use()) {
             icons_done = true;
             write_icons();
@@ -880,6 +1079,10 @@ HANDLE WINAPI CreateFileA_mods(LPCSTR name, DWORD access, DWORD share, LPSECURIT
         const std::string rel = relative_of(name);
         if (!rel.empty() && ends_with_map(rel)) {
             const std::string copy = map_copy(rel);
+            if (!copy.empty()) return g_create_file(copy.c_str(), access, share, security, disposition, flags, template_file);
+        }
+        if (rel.size() > 4 && lower_path(rel.substr(rel.size() - 4)) == ".lgc") {   // mods' numbers by name
+            const std::string copy = script_copy(rel);
             if (!copy.empty()) return g_create_file(copy.c_str(), access, share, security, disposition, flags, template_file);
         }
         if (const int page = in_use() ? build_mode_page_of(rel) : 0) {
@@ -1104,10 +1307,16 @@ bool mods_extern(uint8_t* world, int function) {
         const Mod* mod = n >= 1 && n <= static_cast<int>(g_mods.size()) ? &g_mods[n - 1] : nullptr;
         if (function == EXTERN_MOD_NAME) {
             std::string text = mod ? narrow(wide(mod->name, CP_UTF8), language_codepage()) : std::string();
+            if (mod && !mod->map.empty()) {   // a mod a map brings along: "Gear platform (with the map gearcar)"
+                text += " ";
+                char with[160];
+                std::snprintf(with, sizeof with, ui_format("ModWithMap", "(with the map %s)"), mod->map.c_str());
+                text += with;
+            }
             char* p = text.empty() ? const_cast<char*>("") : &text[0];
             reinterpret_cast<PushString_t>(SCRIPT_PUSH_STRING)(world + WORLD_SCRIPT, nullptr, &p);
         } else {
-            push_int(!mod ? 0 : !g_enabled ? 2 : mod->applied ? 1 : 0);
+            push_int(!mod ? 0 : mod->off || (!g_enabled && mod->map.empty()) ? 2 : mod->applied ? 1 : 0);
         }
         return true;
     }
@@ -1201,6 +1410,7 @@ void install_mods() {
     g_enabled = read_enabled();
     merge();
     for (const Mod& m : g_mods) patch::log("mods: %s: %s", m.folder.c_str(), m.line.c_str());
+    for (const std::string& note : g_source_notes) patch::log("mods: %s", note.c_str());
     if (!g_problem.empty()) patch::log("mods: %s - no mods", g_problem.c_str());
 
     g_create_file = *reinterpret_cast<CreateFileA_t*>(IAT_CreateFileA);
@@ -1215,4 +1425,97 @@ void install_mods() {
     add_launcher_label(ID_MODS, "mods");
     add_launcher_relabel(&relabel);
     install_sound_log();
+}
+
+// frame_limit.cpp's Level_Load wrapper, after a level loaded (its script bound F<nvid>_<ANI>): each type of events.tsv
+// takes the handlers of its game type that it has none of its own for. Vid.animScript (+0x3b8, 17 of them) and
+// destroyScript (+0x3fc) hold the script's function, -1 for none.
+void mods_level_loaded(void* world) {
+    if (!world || !in_use() || g_events.empty()) return;
+    uint8_t** vids = reinterpret_cast<uint8_t**>(static_cast<uint8_t*>(world) + 0x294);
+    for (const auto& [nvid, from] : g_events) {
+        uint8_t* to = vids[nvid];
+        const uint8_t* game = vids[from];
+        if (!to || !game) continue;
+        int* mine = reinterpret_cast<int*>(to + 0x3b8);
+        const int* theirs = reinterpret_cast<const int*>(game + 0x3b8);
+        for (int i = 0; i < 17; ++i)
+            if (mine[i] == -1) mine[i] = theirs[i];
+        int* destroy = reinterpret_cast<int*>(to + 0x3fc);
+        if (*destroy == -1) *destroy = *reinterpret_cast<const int*>(game + 0x3fc);
+    }
+}
+
+std::string mods_id(int nvid) {
+    const auto n = g_names.find(nvid);
+    return in_use() && n != g_names.end() ? n->second.id : std::string();
+}
+
+int mods_number(const std::string& id) { return number_now(id); }
+
+std::string mods_folder_of(const std::string& id) {
+    for (const Mod& m : g_mods)
+        if (_stricmp(m.folder.c_str(), id.c_str()) == 0) return m.rel;
+    return {};
+}
+
+std::vector<std::string> mods_of_map(const std::string& map) {
+    std::vector<std::string> ids, out;
+    const auto add = [&ids](const std::string& id) {
+        for (const std::string& known : ids)
+            if (_stricmp(known.c_str(), id.c_str()) == 0) return;
+        if (!id.empty()) ids.push_back(id);
+    };
+    std::string text;
+    if (mods_merge::read_file(g_folder + table_of_map(map), text)) {   // "1300<tab>gear-car:platform"
+        size_t a = 0;
+        while (a < text.size()) {
+            size_t b = text.find('\n', a);
+            if (b == std::string::npos) b = text.size();
+            const std::string line = text.substr(a, b - a);
+            a = b + 1;
+            const size_t tab = line.find('\t'), colon = line.find(':');
+            if (!line.empty() && line[0] != '#' && tab != std::string::npos && colon != std::string::npos && colon > tab)
+                add(mods_merge::trim(line.substr(tab + 1, colon - tab - 1)));
+        }
+    }
+    const size_t slash = map.find_last_of("\\/");
+    const std::string folder = slash == std::string::npos ? std::string() : map.substr(0, slash + 1);
+    WIN32_FIND_DATAA f;
+    HANDLE h = FindFirstFileA((g_folder + folder + "*.lgc").c_str(), &f);
+    if (h != INVALID_HANDLE_VALUE) {
+        do {   // the scripts' tags: 1300/*gear-car:platform*/
+            if ((f.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || !mods_merge::read_file(g_folder + folder + f.cFileName, text)) continue;
+            for (size_t at = text.find("/*"); at != std::string::npos; at = text.find("/*", at + 2)) {
+                const size_t end = text.find("*/", at + 2);
+                if (!at || !std::isdigit(static_cast<unsigned char>(text[at - 1])) || end == std::string::npos) continue;
+                const std::string tag = text.substr(at + 2, end - at - 2);
+                const size_t colon = tag.find(':');
+                if (colon != std::string::npos && colon > 0 && end - at < 200) add(tag.substr(0, colon));
+            }
+        } while (FindNextFileA(h, &f));
+        FindClose(h);
+    }
+    for (size_t i = 0; i < ids.size(); ++i) {   // and what they need: requires= of their mod.ini
+        const std::string rel = mods_folder_of(ids[i]);
+        if (rel.empty()) continue;
+        out.push_back(rel);
+        const auto ini = mods_merge::read_mod_ini(g_folder + rel + "\\mod.ini");
+        const auto requires = ini.find("requires");
+        if (requires != ini.end())
+            for (const std::string& id : mods_merge::split_list(requires->second)) add(id);
+    }
+    return out;
+}
+
+bool mods_found_again_differ() {
+    if (!g_problem.empty()) return false;
+    std::vector<std::string> notes;
+    std::set<std::string> now, next;
+    for (const Mod& m : g_mods) now.insert(lower_path(m.rel));
+    for (const mods_merge::ModSource& s : mods_merge::mod_sources(g_maps_only ? std::string() : g_folder + "mods", g_folder + "maps", notes))
+        next.insert(lower_path(s.rel));
+    if (g_maps_only)   // the mods folder's, listed as off
+        for (const mods_merge::ModSource& s : mods_merge::mod_sources(g_folder + "mods", std::string(), notes)) next.insert(lower_path(s.rel));
+    return now != next;
 }

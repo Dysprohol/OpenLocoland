@@ -17,13 +17,16 @@ file already. The same rule as for OpenLocoland itself ("Distribution" in [relea
 
 **What a mod cannot do yet.** A mod is data: the types' values, pictures, sounds, icons and names. It
 cannot bring new behaviour - no scripts of its own (what a type does comes from its class and the engine's
-code, and the missions' scripts know the game's types by number); a new building is a copy of an existing
+code, and the missions' scripts know the game's types by number; a type can take the scripts' events of one of the
+game's types, "A type's script events" below); a new building is a copy of an existing
 class (a gun, a decoration, a tower ...) and keeps that class's work, but a second factory or repair point of
 a mod's own is not one to the scripts, which look for VIDs 102 and 104 (not tried). Not in a mod either: maps
-and campaigns (a map is shared as a map, the editor's export; its folder can hold the map's own textures),
+and campaigns (a map is shared as a map, the editor's export; its folder can hold the map's own textures
+and the mods it needs),
 music, the interface's pictures and the menus, new languages (those are `lang\` packs: TRANSLATING.md).
 
-**A mod's folder** (`<game>\mods\<name>\`; the name is the mod's id: letters a-z, digits, `-` and `_`):
+**A mod's folder** (`<game>\mods\<name>\`, or `<game>\maps\<map>\mods\<name>\` for one a map brings along -
+"Mods a map brings along" below; the name is the mod's id: letters a-z, digits, `-` and `_`):
 
 ```
 mods\mortar-test\
@@ -34,6 +37,7 @@ mods\mortar-test\
   sounds.tsv               sounds: new ones (named) or changes (optional)
   constants.tsv            the game's constants (optional; gravity, repair speed ...)
   palette.tsv              where the editor shows the new types (optional)
+  events.tsv               the game's script events a new type takes (optional)
   colours.tsv              which army colours the new types wear (optional)
   vid\*.vid                the mod's own pictures (optional)
   icons\<name>.png         a type's own icon for the state bar, the factory and the editor (optional)
@@ -111,6 +115,38 @@ car_gun	-	0
 ```
 
 The group is a key of `game/editor/palette.tsv`; empty is MODS.
+
+**A thing riding on a car.** A car carries one type linked on it (`linkNvid`, at `linkOffsetX/Y/Z` from the car's
+middle: forward, aside, up), and that type may carry one of its own, and so on: the engine makes the chain with the car,
+turns and moves every link with it in its 32 directions, on ramps and bridges, and deletes it with the car. The game's
+armed cars link their gun so; nothing makes the link a gun but its data. A thing that is not a gun - a load, a light -
+is a type of sprite type `0x400` (the cars' guns' type: nothing takes it for a target or a building on its own) with
+no weapon (`weaponIndex` 0) and 0 hit points (as the game's decorations: never shot off the car, so the repair point
+has nothing to rebuild on it); it shows its picture's `STAND` frames, turning if it has more than one. A light riding
+along is one more link: the game's halos and patches of light (VID 558, the gear's shine; VID 555, the big chimney's
+light on the ground) linked under the thing, with an offset that brings them down to the ground (`linkOffsetZ`
+below 0). The example `gear-car` links the golden gear on the platform car and its halo and light under the gear.
+
+**A type's script events** (`events.tsv`, LocoFix only: `mods.cpp`). What the game does when one of its objects is
+born, fires, is hit or dies is partly in the scripts: a level binds the functions `F<nvid>_<ANI>` and
+`F<nvid>_DESTROY` of its script by the type's number (engine.md "Calls from the engine"), and no script knows a mod's
+numbers. A new type can take those of one of the game's types instead:
+
+```
+nvid	events
+burst	345
+```
+
+After a level loaded (`mods_level_loaded`, from frame_limit.cpp's Level_Load wrapper) each type named there gets that
+game type's handlers it has none of its own for (`Vid.animScript`, `destroyScript`). The game's handlers are in
+`maps\script\ai_default_event.lgc`: VID 345, the nuclear blast, flashes the screen white and shakes the ground when
+it ends (`F345_15`), VID 431 only shakes it, the factory and the repair point (102, 104) run their own work - a mod
+picks the type whose events it wants, and its own data (a copy of 332, a plain explosion, with no damage) decides
+the rest. It is the scripts' events only: what the engine does by the type's class comes from the type's own row.
+`logs\mods.txt` names each binding, or why a row was left out (a type the mod does not add, a number that is not one
+of the game's types). The example `gear-car`'s platform dies throwing `burst`, a copy of the explosion 332 with the
+explosions of a building's death (533) in its `BIRTH` and VID 345's events: the gear is lost with a blast, a white
+flash and the ground shaking, without the nuclear blast's damage.
 
 **In a factory.** A factory builds what its build list holds (a unit's items in the map), and any type can stand
 there: the engine shows it in the factory's panel with its icon and price, and only the game's own 14 units get a
@@ -272,18 +308,54 @@ of mods' objects it holds and whose they are (`1301<tab>mortar-test:car`). When 
 one and a number there now stands for something else - the map came from another computer, or its mod is
 not in use -, it opens a copy in `mods\.merged\maps\` with the numbers put right; an object of a mod not in
 use gets -1, which the game's loader skips ("this vid not exist") instead of making another object of it, and
-`LocoFix.log` and `logs\mods.txt` name the mod and its objects. Not put right: numbers a map's script holds
-(the editor's orders, arrivals, unlocks and limits write VIDs into its blocks), a region's VID and the
-commands' arguments - on the computer that saved the map they stay right, since a name keeps its number.
-When the map opens renumbered and its script's editor blocks name one of the old numbers, `logs\mods.txt` says
-so with the numbers ("its script names the old numbers ... - they are not renumbered"): the map's author opens it
-in the editor and sets those trains, orders or unlocks again. A map made with mods' objects for other players is
-safest with only mods' objects that are placed (they are renumbered), not with mods' trains in its arrivals.
+`LocoFix.log` and `logs\mods.txt` name the mod and its objects.
+
+**A mod's type in a map's script.** The editor writes a mod's type into the script's blocks - an order's train,
+a target, an arrival's or a plan's cars, an unlock, a limit, a price, the car to bring - as its number with the
+mod's name of it in a comment right after: `1300/*gear-car:platform*/` (`vid_ref`, `editor_mission.cpp`; it reads
+such a number back by the name, `to_int`). When the game opens a script (any `.lgc`: the map's and what it
+includes - the same file hook), every number followed by such a comment is put right (`script_copy`, `mods.cpp`):
+the number that name has now, `-1` when its mod is not in use (the car to bring then rests: `DELIVERY_NVID>0`). A
+script that changes so opens as a copy, `mods\.merged\scripts\<its path>`; `logs\mods.txt` says how many numbers
+it named and which it put right ("maps\x\x.lgc: 1 mods' numbers by name, put right: gear-car:platform 1300 ->
+1304"). An author's own code may write a mod's type the same way. Still not put right: a plain number of a map
+saved before the names were written (when the map opens renumbered and its editor blocks hold one of the old
+numbers without a name, `logs\mods.txt` says so - "its script names the old numbers ... - they are not
+renumbered": the author opens the map in the editor and saves it once, which writes the names), a region's VID and
+the commands' arguments a map stores with its objects.
+
+**Mods a map brings along.** A map's folder may hold the mods it needs: `maps\<map>\mods\<id>\`, each laid out
+exactly as a mod of `mods\` (mod.ini, the tables, `lang\`, its own pictures and sounds), for a map that should
+be whole wherever it goes - a mission with a car of its own, say. Nothing to install: as LocoFix starts it
+looks into every map folder that holds `<map>.map` and applies the mods there with those of `mods\`
+(`mods_merge::mod_sources`, `res_tool.py mod_sources`, the same rules). There is one copy of each id: when the
+same mod is in `mods\` and with a map, or with two maps, the newest `version=` of mod.ini is used (compared
+number by number: 1.10 is newer than 1.9), the one of `mods\` when they are as new, else the first map's by
+name; `logs\mods.txt` names each copy left and why ("gear-car: its copy with the map gearcar is not used - the
+one of mods\ is (the same version 1.0)"), and the report's line of a map's copy ends "- with the map
+gearcar". Two different mods are two mods, whoever brought them: a value both change is a conflict as
+always. The cost is in the 748 numbers: a map's mod takes its numbers as the game starts, whether its map is
+played or not, as a mod of `mods\` does; the same mod in two places takes them once. Collecting them at the
+start is the simple way and the correct one: the game reads objects.res once, before any map, so a mod
+cannot come in later with its map (merging when a map opens would mean reading every type again in a
+running game). The launcher's box **Mods** unticked keeps a map's mods: as the game opens objects.res
+it merges again with only the maps' copies (numbered as before), and the mods of `mods\` are listed as off;
+a map needs its mods to be whole. The MODS page lists a map's mod as "Gear platform (with the map gearcar)"
+(`ModWithMap` of `[Editor]`, every pack). Its script finds its types by their names, as above, so the map's
+numbers and its script are put right on another computer too. A map's mod is data, as every mod: the editor's
+export packs `maps\<map>\mods\` and the mods the map needs from elsewhere (its `<map>.mods` table, its
+scripts' `/*mod:name*/` tags and what their `requires=` names: `mods_of_map`) as `<map>/mods/<id>/...`, data
+files only (`.ini .tsv .txt .vid .png .bmp .jpg .jpeg .wav`); the import takes only such files, every part of
+their paths a plain name (no `..`, no drive, no device name, no link followed), into `maps\<new>\mods\`, and
+on Overwrite only the old map's files and its `mods\` folder go (`editor_exchange.cpp`). A map imported with
+mods this run has not merged is opened only after a new start (the editor asks and starts the game again on
+it): opened at once, its objects of those mods would be left out - and lost at its next save. Rename and copy
+of a map take its `mods\` folder along.
 
 **Switching mods off.** The launcher's row under Cheat keys and All missions: the box **Mods** (ticked by
-default) and beside it the names of the mods in use. Unticked, the game starts as if there were no mods -
-the game's own objects.res, the names and the palette as they were, and a map's mods' objects left out as
-above. Deleting a mod's folder does the same for that one mod. The main menu's MODS page (the cog in
+default) and beside it the names of the mods in use. Unticked, the game starts as if there were no mods in
+`mods\` - the game's own objects.res, the names and the palette as they were, and a map's mods' objects left
+out as above - but the mods the maps bring along stay in use (above). Deleting a mod's folder does the same for that one mod. The main menu's MODS page (the cog in
 OpenLocoland's column) lists the mods found, each in use, off or not loaded, through LocoFix's script
 functions `ModCount()`, `ModName(n)` and `ModState(n)` (externs 224-226, `mods.cpp`; formats.md "The
 OPENLOCOLAND page"); it only shows them. A mod switched off by `enabled=0` in its own mod.ini is listed as not
@@ -291,10 +363,11 @@ loaded (`logs\mods.txt`: "off (enabled=0 in its mod.ini)").
 
 **Checking a mod without the game.** `res_tool.py mods` applies a mods folder exactly as the game does and
 prints the same report with the numbers (the merged file is for a look with `unpack`; the game makes its
-own); with a fourth argument it reads and writes a number table as the game does:
+own); with a fourth argument it reads and writes a number table as the game does, and with `--maps` it takes
+the mods the maps bring along too (and says which copies it left):
 
 ```
-python tools\res_tool.py mods <game>\objects.res <game>\mods merged.res [numbers.tsv]
+python tools\res_tool.py mods <game>\objects.res <game>\mods merged.res [numbers.tsv] [--maps <game>\maps]
 python tools\res_tool.py unpack merged.res merged
 ```
 
@@ -339,6 +412,28 @@ The mod has three object types and two weapons:
   `wav\big_mortar.wav`, the game's own, named by its number in the gun's `FIGHT` row instead of the game's
   mortar car's shot (9, `shot2.wav`). The shell is Charybdis's (342), so its flight and its burst (342's
   `DEATH`: sound 11) are Charybdis's too.
+
+**The second example: the gear platform** (`examples/mods/gear-car`; the idea from a test map of paulevs's, where a
+script carried the gear on a platform car frame by frame). Nothing drawn anew - every picture is the game's own:
+
+- `platform`: the game's platform car (VID 15, "Bogie": its picture, size, 50 hit points and weapon 3, the car's
+  length, mass and power) with `gear` linked on it 14 px up, in the Vehicles' Supply group; named Gear platform /
+  Platforma z zębatką / Zahnradplattform / Plošina s ozubeným kolem / Fogaskerekes platform / Платформа с шестерёнкой.
+  Its icon is made (the car with the gear on it). Its `DEATH` throws `burst` instead of the plain explosion.
+- `gear`: the campaign's golden gear (VID 835: its picture, 32 frames of turning) as a thing riding on the car
+  ("A thing riding on a car"), carrying `halo`.
+- `halo`: the gear's shine (VID 558), with the big chimney's patch of light (VID 555) linked under it, on the ground.
+- `burst`: the gear lost - the explosion 332's picture and debris, the explosions of a building's death (533) when it
+  is born, and VID 345's script events (`events.tsv`): a white flash and the ground shaking.
+- `colours.tsv` keeps the gear and its halo golden in every army (`own`; the armies' colours rule of the mods).
+
+The platform VID 15 itself stays as it is; the campaign never places it (none of the 20 maps, factory lists or
+scripts has it), and the golden gear stands only in mission 20. Checked in the rig (2026-12-02, sandbox, 1920 x
+1080): two gear platforms coupled behind a locomotive in the editor, each with its turning gear, its shine and the
+light under it; run, driven into the enemy's train and shot at, the gear riding with each car; a car destroyed - a
+blast, the explosions, the white flash over the screen and the ground's sound - and its gear gone with it; the
+made icon on the state bar among the train's cars; `logs\mods.txt`: 4 types, "icon 54: gear-car:platform, made
+from its picture and its link's", "gear-car:burst takes the script events of VID 345".
 
 **A mod's own sound** is a WAV in the mod's `wav\` folder (22050 Hz, 16 bit, mono, as the game's), a row of
 `sounds.tsv` with a name (`gun_shot	50	wav\my_shot.wav`; the second column is the game's unidentified byte, 50 as
@@ -438,4 +533,6 @@ row is the registry's `Mods` (DWORD, 1 when missing) next to the other options, 
 `launcher_layout.cpp`. `tools/res_tool.py mods` is the same rule in Python, and `tools/test_mods.py` compares
 the two - the bytes, the report, the types each mod added with their numbers and the number table - on 21
 cases (names and `requires=`, conflicts, errors, the number table kept, a full pool, new weapons and sounds, a
-mod's own files, odd values) and on each mod of `examples/mods/`.
+mod's own files, odd values), on each mod of `examples/mods/`, and on 4 cases of mods the maps bring along (a
+map's copy alone, a tie with `mods\`, a newer copy with a map, a mod folder whose map is gone: which copy, the
+notes, the picture's path).

@@ -68,6 +68,7 @@
 #include "editor_mission.h"
 #include "editor_rows.h"
 #include "editor_text.h"
+#include "mods.h"
 #include "script_check.h"
 #include <shobjidl.h>
 #include <cctype>
@@ -1419,14 +1420,25 @@ bool import_package(HWND window, const std::string& zip_given, Import mode) {
     const std::string title = custom_map_title(name);   // its name's (custom_maps.h: one name)
     patch::log("exchange: imported %s as %s (%s)%s", zip.c_str(), map.c_str(), title.c_str(),
                exchange_campaign_ground(p) ? ", on a campaign terrain" : ", with its own ground");
-    bool open = !asks();
+    // mods it brought that this run has not taken in (the game finds them as it starts): opened only after a new start,
+    // or its objects of those mods would be left out of it - and lost at its next save
+    const bool new_mods = mods_found_again_differ();
+    if (new_mods) patch::log("exchange: %s brought mods along - they come with the next start of the game", map.c_str());
+    bool open = !asks() && !new_mods;
     if (asks())
         open = ask(window,
-                   ui_printf(ui_format("ImportDone", "The map is imported as %s (%s) and is on the custom maps page. Open it in the "
-                                                     "editor now?"),
-                             map.c_str(), title.c_str()),
+                   new_mods ? ui_printf(ui_format("ImportDoneMods", "The map is imported as %s (%s) and is on the custom maps page. "
+                                                                    "It brings mods along, which the game takes in as it starts. "
+                                                                    "Start the game again and open the map in the editor now?"),
+                                        map.c_str(), title.c_str())
+                            : ui_printf(ui_format("ImportDone", "The map is imported as %s (%s) and is on the custom maps page. Open it "
+                                                                "in the editor now?"),
+                                        map.c_str(), title.c_str()),
                    MB_YESNO | MB_ICONQUESTION) == IDYES;
-    if (open && ask_save(window)) load_map(map);
+    if (open && ask_save(window)) {
+        if (new_mods) restart_game(true, map, false);
+        else load_map(map);
+    }
     return true;
 }
 

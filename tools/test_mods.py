@@ -160,6 +160,29 @@ CASES = {
 }
 
 
+def own_vid(name, version):
+    """A mod with a picture of its own (vid\\own.vid) and the version given."""
+    return {"mod.ini": f"[mod]\nname={name}\nversion={version}\n", "objects.tsv": mortar().replace("vid\\258.vid", "vid\\own.vid"),
+            "vid/own.vid": b"not a picture"}
+
+
+# Mods the maps bring along (maps\<map>\mods\<id>\): case -> ({"mods": {folder: files}, "maps": {map: {folder: files}}},
+# {folder: the start of its report line}, [the notes' starts], the imageFile expected for 1300 or None)
+MAP_CASES = {
+    "map-only": ({"mods": {}, "maps": {"m1": {"g": own_vid("G", "1.0")}}},
+                 {"g": "on - 1 new objects, 0 new weapons, 0 new sounds, 12 values - with the map m1"}, [], r"maps\m1\mods\g\vid\own.vid"),
+    "map-tie": ({"mods": {"g": own_vid("G", "1.0")}, "maps": {"m1": {"g": own_vid("G", "1.0")}}},
+                {"g": "on - 1 new objects"}, ["g: its copy with the map m1 is not used - the one of mods\\ is (the same version 1.0)"],
+                r"mods\g\vid\own.vid"),
+    "map-newer": ({"mods": {"g": own_vid("G", "1.0")}, "maps": {"m1": {"g": own_vid("G", "1.0")}, "m2": {"g": own_vid("G", "1.10")}}},
+                  {"g": "on - 1 new objects, 0 new weapons, 0 new sounds, 12 values - with the map m2"},
+                  ["g: its copy with the map m1 is not used - the one of mods\\ is (the same version 1.0)",
+                   "g: its copy in mods\\ is not used - the one with the map m2 is (version 1.10, that one 1.0)"],
+                  r"maps\m2\mods\g\vid\own.vid"),
+    "map-no-map": ({"mods": {}, "maps": {"m1": {"g": own_vid("G", "1.0")}}}, {}, [], None),
+}
+
+
 def build_test_host():
     os.makedirs(OUT_DIR, exist_ok=True)
     source = os.path.join(HERE, "test_mods.cpp")
@@ -192,7 +215,7 @@ def write_case(folder, mods):
                 f.write(data)
 
 
-def run_case(res_path, mods_dir, work, numbers):
+def run_case(res_path, mods_dir, work, numbers, maps_dir=None):
     """(report lines, added lines, bytes or None, number table text) of both."""
     out_c, out_py = os.path.join(work, "c.res"), os.path.join(work, "py.res")
     num_in, num_c, num_py = (os.path.join(work, n) for n in ("numbers-in.tsv", "numbers-c.tsv", "numbers-py.tsv"))
@@ -201,13 +224,14 @@ def run_case(res_path, mods_dir, work, numbers):
             os.remove(p)
     with open(num_in, "w", encoding="utf-8", newline="\n") as f:
         f.write(numbers or "")
-    r = subprocess.run([TEST_EXE, res_path, mods_dir, out_c, num_in, num_c], capture_output=True, text=True, encoding="utf-8")
+    r = subprocess.run([TEST_EXE, res_path, mods_dir, out_c, num_in, num_c] + (["--maps", maps_dir] if maps_dir else []),
+                       capture_output=True, text=True, encoding="utf-8")
     if r.returncode != 0:
         raise SystemExit(f"test_mods.exe failed: {r.stderr}")
     lines = r.stdout.splitlines()
     c = ([l for l in lines if not l.startswith("added ")], [l for l in lines if l.startswith("added ")],
          open(out_c, "rb").read() if os.path.exists(out_c) else None, open(num_c, "rb").read())
-    data, report, applied, table = res_tool.apply_mods(open(res_path, "rb").read(), mods_dir, res_tool.read_numbers(num_in))
+    data, report, applied, table = res_tool.apply_mods(open(res_path, "rb").read(), mods_dir, res_tool.read_numbers(num_in), maps_dir)
     res_tool.write_numbers(num_py, table)
     py = (report, [f"added {f}:" + "".join(f" {n}={v}" for n, v in added) for f, added in applied], data, open(num_py, "rb").read())
     return c, py
@@ -271,6 +295,38 @@ def main(argv):
         for line in py[0] + py[1]:
             print("    " + line)
         failures += bool(problems)
+    for case, (layout, expected, notes, image) in MAP_CASES.items():
+        game = os.path.join(work, case)
+        if os.path.isdir(game):
+            shutil.rmtree(game)
+        write_case(os.path.join(game, "mods"), layout["mods"])
+        os.makedirs(os.path.join(game, "mods"), exist_ok=True)
+        for m, mods in layout["maps"].items():
+            write_case(os.path.join(game, "maps", m, "mods"), mods)
+            if case != "map-no-map":
+                with open(os.path.join(game, "maps", m, m + ".map"), "wb") as f:
+                    f.write(b"MAP")
+        c, py = run_case(res_path, os.path.join(game, "mods"), work, None, os.path.join(game, "maps"))
+        problems = []
+        if c[0] != py[0]:
+            problems.append("reports differ:\n  C++:    " + "\n          ".join(c[0]) + "\n  Python: " + "\n          ".join(py[0]))
+        if c[1] != py[1] or c[2] != py[2] or c[3] != py[3]:
+            problems.append("added, bytes or number tables differ")
+        got = {l.split(": ", 1)[0]: l.split(": ", 1)[1] for l in py[0] if not l.startswith("note: ")}
+        for folder, start in expected.items():
+            if not got.get(folder, "").startswith(start):
+                problems.append(f"{folder}: expected '{start}...', got '{got.get(folder)}'")
+        if set(got) != set(expected):
+            problems.append(f"folders {sorted(got)}, expected {sorted(expected)}")
+        if [l[len("note: "):] for l in py[0] if l.startswith("note: ")] != notes:
+            problems.append(f"notes {[l for l in py[0] if l.startswith('note: ')]}")
+        if image and py[2] and next(r["imageFile"] for r in res_tool.read_tables(py[2])["objects"] if r["nvid"] == "1300") != image:
+            problems.append("the mod's own picture is not named by its folder")
+        print(f"{case}: {'ok' if not problems else 'FAILED'}" + "".join("\n  " + p for p in problems))
+        for line in py[0] + py[1]:
+            print("    " + line)
+        failures += bool(problems)
+        cases[case] = None
     print(f"{len(cases) - failures} of {len(cases)} cases agree")
     return 1 if failures else 0
 

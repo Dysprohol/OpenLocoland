@@ -120,6 +120,27 @@ struct Flood {
     }
 };
 const Flood& mission_flood();
+
+// A car to bring (Mission settings' TRANSPORT page; editor-mission.md "A car to bring"): the golden gear's
+// transport of paulevs's test map as a rule of the mission, for any kind of car - a mod's too, named in the script
+// by its mod (vid_ref), so the rule holds on another computer. Won when a car of VID `nvid` of the player's (army 0,
+// whatever side's colours it shows) stands within `radius` px of the point x, y - a rail point picked on the map, in
+// screen coordinates (y less the height), as the capture's points are -; with `lose`, lost when the player had such
+// a car and has none left (destroyed, or coupled into another army's train). The map's own rules stay: destroying
+// the enemy still wins, losing every unit still loses. Written into the block "// <editor tact>" (delivery_tact)
+// only with a place picked.
+struct Delivery {
+    bool on = false;
+    int nvid = 0;        // the kind of car: any, a mod's too (0: none yet - the panel takes the first it offers)
+    int x = 0, y = 0;    // 0, 0: no place yet
+    int radius = 60;
+    bool lose = true;
+    bool operator==(const Delivery& o) const {
+        return on == o.on && nvid == o.nvid && x == o.x && y == o.y && radius == o.radius && lose == o.lose;
+    }
+};
+const Delivery& mission_delivery();
+constexpr int DELIVERY_MIN_R = 20, DELIVERY_MAX_R = 400;
 // A link of the rail network the rising water closes to the enemy's trains (editor-mission.md "Rising water"): the
 // script's SetSemaphore(x, y, 5, 0) - x, y a screen point where the engine's lookup finds exactly the link's two
 // points - once the water stands FLOOD_SHUT levels over `level`, the higher of the two points' z (where a car on it
@@ -335,7 +356,7 @@ enum MissionSetting : int {
     MS_TITLE = 100, MS_HEADER, MS_MONEY, MS_TIME, MS_RAIN, MS_NUKE, MS_LIMIT, MS_WAVES, MS_TRAIN, MS_START,
     MS_QUEUE, MS_OBJECTIVES, MS_WIN, MS_LOSE, MS_BRIEF, MS_WEATHER = 116, MS_MUSIC = 118, MS_FLIES = 124, MS_FLY_COUNT,
     MS_SIDE = 128, MS_FLOOD, MS_FLOOD_KIND, MS_FLOOD_FROM, MS_FLOOD_TO, MS_FLOOD_START, MS_FLOOD_TIME, MS_FLOOD_REPEAT,
-    MS_FLOOD_RAIN, MS_FLOOD_TEXT
+    MS_FLOOD_RAIN, MS_FLOOD_TEXT, MS_DELIVERY, MS_DELIVERY_VID, MS_DELIVERY_X, MS_DELIVERY_Y, MS_DELIVERY_RADIUS, MS_DELIVERY_LOSE
 };
 using MissionValues = std::map<int, std::wstring>;
 // Every setting's value now.
