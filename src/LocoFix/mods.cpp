@@ -177,6 +177,95 @@ void read_palette(const Mod& mod, const std::string& path) {
     }
 }
 
+// ---- the armies' colours of the mods' types (docs/dev/mods.md "The armies' colours") ----
+//
+// An army's colour is a shift of a picture's whole palette that the scripts give each VID by its number
+// (setarmygamma.lgc, armyside.lgc: SetVid(nvid, VID_GAMMA + army, ...)), and VIDs of one picture file share it
+// (army_colours.cpp). A mod's type that uses one of the game's pictures therefore wears what the game's type of that
+// picture wears. A picture of the mod's own is named by no script: its type follows a VID of the game - each colour
+// the game gives that VID, army_colours.cpp gives it too, the player's side swap and the night's light included.
+// colours.tsv (nvid, colours) chooses: empty or "army" - the locomotive's (VID 5: every unit of the scripts' lists
+// wears its colours) for a type of a class the game colours or linked on one (a car's gun), none for any other; a
+// number - that VID's; "own" - none,
+// and a game's picture is then loaded apart from the game's types (its name spelled otherwise), so no script's
+// colour of theirs reaches it - the golden gear on a car of any army stays golden.
+constexpr int COLOUR_SOURCE = 5;
+std::map<int, std::vector<int>> g_followers;   // a VID of the game -> the mods' types that wear its colours
+
+bool coloured_class(int c) { return c == 2 || c == 4 || c == 5 || c == 21 || c == 26; }   // UNIT AVIA CANNON ENGINE BALLOON
+
+bool read_game_file(const std::string& rel, std::string& out);
+
+// Whether a picture file is a sprite with a palette (imageFlags 8): the only kind an army's colour shifts.
+bool palette_sprite(const std::string& image) {
+    std::string data;
+    std::vector<mod_icons::Chunk> chunks;
+    if (!read_game_file(image, data) || !mod_icons::read_chunks(data, "VID ", chunks)) return false;
+    const mod_icons::Chunk* head = mod_icons::find(chunks, "HEAD");
+    if (!head || head->records.empty() || head->records[0].size() < 2) return false;
+    const uint16_t flags = mod_icons::s16(head->records[0], 0);
+    return (flags & 8) && !(flags & (0x20 | 0x80));
+}
+
+void plan_colours(mods_merge::Res& res, const std::vector<mods_merge::ModResult>& results) {
+    g_followers.clear();
+    // a type the game colours by its class, or one linked on such a type (a car's gun: class OBJECT, as the game's
+    // gun 26, which the scripts colour with its car)
+    std::set<int> parts;
+    for (const mods_merge::Object& ob : res.objects)
+        if (coloured_class(static_cast<int>(mods_merge::u32(ob.fixed, 4))) && mods_merge::u32(ob.fixed, 0x4c) > 0)
+            parts.insert(static_cast<int>(mods_merge::u32(ob.fixed, 0x4c)));
+    const auto coloured = [&](int nvid) {
+        const mods_merge::Object* ob = mod_icons::object_of(res, nvid);
+        return ob && (coloured_class(static_cast<int>(mods_merge::u32(ob->fixed, 4))) || parts.count(nvid) != 0);
+    };
+    for (const mods_merge::ModResult& r : results) {
+        if (!r.applied) continue;
+        const std::string path = g_folder + "mods\\" + r.folder + "\\colours.tsv";
+        std::map<std::string, std::string> rows;
+        mods_merge::Tsv tsv;
+        std::string why;
+        if (mods_merge::is_file(path) && mods_merge::read_tsv(path, "colours.tsv", tsv, why)) {
+            const auto col = [&](const char* c) { return static_cast<size_t>(std::find(tsv.columns.begin(), tsv.columns.end(), c) - tsv.columns.begin()); };
+            const size_t n = col("nvid"), v = col("colours");
+            for (const auto& [line, cells] : tsv.rows)
+                if (n < cells.size()) rows[mods_merge::trim(cells[n])] = v < cells.size() ? mods_merge::trim(cells[v]) : "";
+        } else if (!why.empty()) {
+            patch::log("mods: %s - %s", r.folder.c_str(), why.c_str());
+        }
+        for (const auto& [id, nvid] : r.objects) {
+            mods_merge::Object* ob = mod_icons::object_of(res, nvid);
+            if (!ob) continue;
+            const bool own_picture = _strnicmp(ob->image.c_str(), "mods\\", 5) == 0;
+            const auto row = rows.find(id);
+            const std::string value = row != rows.end() ? row->second : "";
+            long long source = 0;
+            const auto follow = [&](int vid) {   // only a palette sprite takes an army's colour
+                if (palette_sprite(ob->image)) g_followers[vid].push_back(nvid);
+                else patch::log("mods: %s:%s - %s is not a sprite with a palette: it keeps its own colours in every army",
+                                r.folder.c_str(), id.c_str(), ob->image.c_str());
+            };
+            if (_stricmp(value.c_str(), "own") == 0) {
+                if (!own_picture && !ob->image.empty()) {
+                    const size_t slash = ob->image.find_last_of('\\');
+                    ob->image.insert(slash == std::string::npos ? 0 : slash + 1, ".\\");   // the same file, not shared
+                }
+                patch::log("mods: %s:%s keeps its own colours in every army", r.folder.c_str(), id.c_str());
+            } else if (value.empty() || _stricmp(value.c_str(), "army") == 0) {
+                if (own_picture && coloured(nvid)) follow(COLOUR_SOURCE);
+            } else if (mods_merge::parse_int(value, source) && source > 0 && source < 1300) {
+                if (own_picture) follow(static_cast<int>(source));
+                else patch::log("mods: %s:%s - colours.tsv: its picture is the game's %s, so it wears the colours that "
+                                "picture has (%s ignored)", r.folder.c_str(), id.c_str(), ob->image.c_str(), value.c_str());
+            } else {
+                patch::log("mods: %s:%s - colours.tsv: \"%s\" is not army, own or a VID of the game - it wears the army's",
+                           r.folder.c_str(), id.c_str(), value.c_str());
+                if (own_picture && coloured(nvid)) follow(COLOUR_SOURCE);
+            }
+        }
+    }
+}
+
 bool read_game_file(const std::string& rel, std::string& out) {   // a picture the game would open: the pack's copy first
     const std::string path = language_file(rel);
     return mods_merge::read_file(path.size() > 1 && path[1] == ':' ? path : g_folder + path, out);
@@ -268,7 +357,14 @@ bool write_icons() {
     g_icon_notes.assign(g_icons.size(), std::string());
     std::vector<Atlas> all = g_atlases;
     all.insert(all.end(), g_palette_atlases.begin(), g_palette_atlases.end());
-    for (const Atlas& a : all) {
+    const auto car = [](int nvid) {   // a car of the Vehicles palette: its palette cell is its state bar icon
+        for (const ModPaletteObject& p : g_palette)
+            if (p.nvid == nvid) return p.group.rfind("GroupTrain", 0) == 0;
+        return false;
+    };
+    for (size_t k = 0; k < all.size(); ++k) {
+        const Atlas& a = all[k];
+        const bool palette = k >= g_atlases.size();
         std::string data;
         int frames = 0, size = 0;
         if (!read_game_file(a.image, data) || !mod_icons::atlas_info(data, frames, size)) {
@@ -278,8 +374,9 @@ bool write_icons() {
         std::vector<mod_icons::Picture> icons;
         for (size_t i = 0; i < g_icons.size(); ++i) {
             std::string note;
-            icons.push_back(mod_icons::icon_of(g_res, g_icons[i], size, read_game_file, load, note));
+            icons.push_back(mod_icons::icon_of(g_res, g_icons[i], size, read_game_file, load, note, palette, car(g_icons[i].nvid)));
             if (g_icon_notes[i].empty()) g_icon_notes[i] = note;
+            else if (palette && k == g_atlases.size() && note != g_icon_notes[i]) g_icon_notes[i] += "; in the editor's palette " + note;
         }
         const std::string merged = mod_icons::atlas_with(data, icons), path = g_folder + a.merged;
         std::string old;
@@ -355,6 +452,7 @@ void merge() {
         any = any || r.applied;
     }
     if (any) {
+        plan_colours(res, results);
         g_merged_plain = mods_merge::write_res(res);
         plan_icons(res, game_weapons, results);
         g_merged = mods_merge::write_res(res);
@@ -1023,6 +1121,14 @@ int mods_palette_frame(int nvid) {
     for (size_t i = 0; i < g_icons.size(); ++i)
         if (g_icons[i].nvid == nvid) return g_palette_first + static_cast<int>(i);
     return -1;
+}
+
+// The mods' types that wear the army colours of the game's VID `nvid` (plan_colours), none with mods off.
+const std::vector<int>& mods_colour_followers(int nvid) {
+    static const std::vector<int> none;
+    if (!in_use()) return none;
+    const auto it = g_followers.find(nvid);
+    return it != g_followers.end() ? it->second : none;
 }
 
 // Whether a number is a mod's object type now (the palette draws its icon itself).

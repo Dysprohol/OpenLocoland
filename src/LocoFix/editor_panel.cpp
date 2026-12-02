@@ -446,7 +446,6 @@ bool vehicle_group(const std::string& g) { return g.compare(0, sizeof VEHICLE_GR
 int g_group_of[2] = {0, 0}, g_palette_page = 0;   // the group chosen in each palette (0 All objects, 1 Vehicles)
 int& group_index() { return g_group_of[g_vehicles ? 1 : 0]; }
 constexpr int VID_PALETTE_ICONS = 944, VID_FRAME = 456, PALETTE_COLUMNS = 4, PALETTE_ROWS = 3;
-constexpr int VID_STATE_ICONS = 455;   // the state bar's icons (a mod's unit or car in the palette)
 // The palette's window (from the picture's middle; its light inner field is about -182..186 by -84..114):
 // the groups down the left, LIST_ROWS rows LIST_DY apart that scroll (the frame's green tube is their gauge),
 // the icons on the right, under them the name of the one under the mouse (or the search's Enter), and across
@@ -507,7 +506,7 @@ void load_palette() {
         o.nvid = m.nvid;
         o.army = m.army;
         o.english = m.english;
-        o.frame = -1;   // no icon in VID 944: the palette draws the object's own first picture
+        o.frame = -1;   // its icon is added to VID 944 as the game opens objects.res (palette_icon asks mods.cpp)
         if (std::find(g_all_groups.begin(), g_all_groups.end(), o.group) == g_all_groups.end()) g_all_groups.push_back(o.group);
         g_palette.push_back(o);
         ++modded;
@@ -1269,8 +1268,7 @@ void draw_palette(POINT m) {
         const int k = g_palette_page * per + i;
         if (k >= static_cast<int>(objects.size())) break;
         const Place c = cell_place(i);
-        if (objects[k]->frame >= 0) edit_draw_picture(VID_PALETTE_ICONS, objects[k]->frame, c.x, c.y, STEP + 2);
-        else palette_draw_icon(objects[k]->nvid, c.x, c.y, STEP + 2);   // a mod's
+        palette_draw_icon(objects[k]->nvid, c.x, c.y, STEP + 2);
         if (objects[k] == hover) edit_draw_picture(VID_FRAME, 0, c.x, c.y, STEP + 3);
     }
     // under the icons, broken at spaces into lines of NAME_RIGHT: the name of the one under the mouse (and its
@@ -2070,12 +2068,8 @@ const char* object_name(int nvid) {
     return ui_unit_name(nvid);
 }
 
-int edit_unit_icon(int nvid);   // editor_edit.cpp
-
-// An object's icon centred at (x, y): its frame of VID 944. A mod's type with an icon has it there too, added
-// after the game's frames as the state bar's (mods_palette_frame); one without - its icon not written, the
-// atlas not read - the state bar's icon of a unit or a car (VID 455, which the editor draws tinted, unlike the
-// palette's own) or else its own first frame. False when nothing was drawn.
+// An object's icon centred at (x, y): its frame of VID 944 (palette_icon); a mod's type without one there - its icon
+// not written, the atlas not read - its own first picture. False when nothing was drawn.
 bool palette_draw_icon(int nvid, float x, float y, int step) {
     const int frame = palette_icon(nvid);
     if (frame >= 0) {
@@ -2083,22 +2077,19 @@ bool palette_draw_icon(int nvid, float x, float y, int step) {
         return true;
     }
     if (!mods_object(nvid)) return false;
-    const int own = mods_palette_frame(nvid);   // a mod's icon in the palette's atlas, drawn as the game's are
-    if (own >= 0) {
-        edit_draw_picture(VID_PALETTE_ICONS, own, x, y, step);
-        return true;
-    }
-    const int icon = edit_unit_icon(nvid);
-    edit_draw_picture(icon >= 0 ? VID_STATE_ICONS : nvid, icon >= 0 ? icon : 0, x, y, step);
+    edit_draw_picture(nvid, 0, x, y, step);
     return true;
 }
 
-// The frame of an object's icon in VID 944, or -1 when the palette has none.
+// The one place the editor finds an object's icon, for every panel, row and strip that shows one: its frame of VID
+// 944, the game's objects' made by the build (patch_data.py make_editor_palette: a car's is its state bar icon), a
+// mod's type's added after them as the game opens objects.res (mods.cpp, from the same icon as its state bar's);
+// -1 when it has none there.
 int palette_icon(int nvid) {
     load_palette();
     for (const PaletteObject& o : g_palette)
-        if (o.nvid == nvid) return o.frame;
-    return -1;
+        if (o.nvid == nvid && o.frame >= 0) return o.frame;
+    return mods_palette_frame(nvid);
 }
 
 // The first frame of VID 944 the objects' icons take: the frames before it are the Track tool's kinds of rail, the

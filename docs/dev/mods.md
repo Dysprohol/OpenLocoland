@@ -34,6 +34,7 @@ mods\mortar-test\
   sounds.tsv               sounds: new ones (named) or changes (optional)
   constants.tsv            the game's constants (optional; gravity, repair speed ...)
   palette.tsv              where the editor shows the new types (optional)
+  colours.tsv              which army colours the new types wear (optional)
   vid\*.vid                the mod's own pictures (optional)
   icons\<name>.png         a type's own icon for the state bar, the factory and the editor (optional)
   wav\*.wav                the mod's own sounds (optional)
@@ -133,35 +134,89 @@ own or its gun's) and is not itself the gun of another of its types:
   a grey picture like the game's looks most at home.
 - Without one, LocoFix makes it from the type's own picture: its standing frame (`STAND`, the first frame of
   its direction) turned as the game's icons show its units - toward the viewer, its front to the lower left -, and
-  the type linked on it (a car's gun, at its `linkOffset`) drawn over it, turned the same way; cut to what is drawn, fitted inside
-  the cell, in grey stretched from the picture's darkest to its lightest and a little sharpened, on the cell's
-  dark ground with the gold frame - as the game's own cells are. A type whose picture is not a sprite this reads
-  (a texture picture, compressed frames) keeps the icon of the weapon it took, unless the mod gives one.
+  the type linked on it (a car's gun, at its `linkOffset`) drawn over it, turned an eighth further (its barrel up to
+  the left across the car, as the game's car icons show their guns; turned the car's way, the test mod's round
+  mortar looked straight out of the icon and hid the car); cut to what is drawn, fitted inside the cell, in grey
+  stretched from the picture's darkest to its lightest and a little sharpened, on the cell's dark ground with the
+  gold frame - as the game's own cells are. A type whose picture is not a sprite this reads (a texture picture,
+  compressed frames) keeps the icon of the weapon it took, unless the mod gives one.
 
-The icons are made once, when the game opens `objects.res` (after the launcher), at the three sizes, and
-added to the atlases as their next frames (one small texture each, at 16 bits as the atlas's): the merged
-`objects.res` names the atlases `mods\.merged\455icon.vid`, `455iconx2.vid`, `455iconx3.vid`, written only
-when their bytes change; the game's own files stay as they are. The editor shows the game's icons from its
-own palette atlas (VID 944, `vid\944pal.vid`, and its copies 1126 and 1176 for the bigger interface:
-`patch_data.py make_editor_palette` copies the units' cells of 455 into it), which it draws as they are, while
-455 drawn in the editor comes out tinted green. So the same icons are added to 944 and its copies too
-(`mods\.merged\944pal.vid`, `944palx2.vid`, `944palx3.vid`), and the editor's palette, factory panel, Train
-arrivals and mission panel draw a mod's icon from there, as they draw the game's (`mods_palette_frame`); only
-when that atlas cannot be read does the editor fall back to 455. The type's weapon gets that frame as its
-`iconFrame` - a copy of the weapon, added after the others, when it is one of the game's or another type's
-(a car whose gun is the game's own keeps that gun's icon: give it a gun of its own). The mouse tip over such an
-icon (`[MouseTips] MenuVid455Dir<frame>`) is the type's name. `logs\mods.txt` says which frame each type got
-and what it was made of. The limit: the state bar turns a frame into a direction of the atlas's type (frame x 256
-/ nDir) and back, so the atlas types' `nDir` grows with the frames (50 in the game, the frames it reaches), and
-up to 128 frames that comes back as the same frame: 74 icons for all the mods in use, after which a type keeps
-its weapon's icon. With mods off, or an atlas that cannot be read, nothing changes.
+**One icon, every place.** A mod's type's icon is made in one place (`mod_icons.h` `icon_of`: the own picture or the
+made one, as above) once, when the game opens `objects.res` (after the launcher), and added to every atlas that
+shows units, as their next frames (one small texture each, at 16 bits as the atlas's), at that atlas's size:
 
-The test mod shows both: its mortar car has `icons\car.png`, and its mortar has none, so the game makes the
-mortar's. The car's picture is the made icon itself, without the cell - the car with its gun on it, the barrel
-toward the viewer, grey on a see-through ground - written by `test_mod_icons.exe <game> <out> <number> cutout`
-(`<number>.tga`, 120 x 120, saved as PNG): a start for a mod's own icon, to paint over. (A round gun as big as this
-one hides most of its car from that height; the game's own icons were drawn apart, from a lower view - a mod that
-wants its car's side seen draws it so in its `icons\<name>.png`.)
+- the game's icon atlas, VID 455 and its copies 1102 / 1152: the merged `objects.res` names
+  `mods\.merged\455icon.vid`, `455iconx2.vid`, `455iconx3.vid`. The type's weapon gets that frame as its
+  `iconFrame` - a copy of the weapon, added after the others, when it is one of the game's or another type's (a car
+  whose gun is the game's own keeps that gun's icon: give it a gun of its own). Everything in the game that shows
+  a unit draws it from there by that frame, as it draws the game's: the state bar, a factory's panel, its build
+  list and queue, a train's window. The mouse tip over such an icon (`[MouseTips] MenuVid455Dir<frame>`) is the
+  type's name.
+- the editor's palette atlas, VID 944 (`vid\944pal.vid`, made by the build: `patch_data.py make_editor_palette`) and
+  its copies 1126 / 1176: `mods\.merged\944pal.vid`, `944palx2.vid`, `944palx3.vid`. 455 drawn in the editor comes
+  out tinted green, so the editor never draws it; it draws every object's icon from 944. The build puts there, for
+  a car of the Vehicles groups, its state bar cell as it is (the game's icons pixel for pixel), and for any other
+  object its own first picture in colour on the dark cell; a mod's type gets the same there: a car of the Vehicles
+  groups (its `palette.tsv` group `GroupTrain...`) its icon of 455, anything else its own first picture in colour on
+  the cell (`palette_cell`, as the build's) - its own PNG, when it has one, in both.
+
+In the editor one function finds an object's icon (`editor_panel.cpp` `palette_icon`: the build's frame, else
+the mods' frame, `mods_palette_frame`), and every place that shows one goes through it: the palette window, the
+Vehicles strip over the bar and its click-and-hold, the factory panel, Train arrivals, the mission panel, the
+Delete tool's filter. A mod's type without a frame there (the atlas could not be read) shows its own first picture.
+The Shift+B box and the menu's MODS page show names, no icons.
+
+`logs\mods.txt` says which frame each type got and what it was made of. All the atlases are written only when
+their bytes change; the game's own files stay as they are. The limit: the state bar turns a frame into a direction
+of the atlas's type (frame x 256 / nDir) and back, so the atlas types' `nDir` grows with the frames (50 in the
+game, the frames it reaches), and up to 128 frames that comes back as the same frame: 74 icons for all the mods in
+use, after which a type keeps its weapon's icon. With mods off, or an atlas that cannot be read, nothing changes.
+
+The game's own Vehicles all have an icon of the game's atlas (the Bogie, VID 15, its frame 13, the flat
+platform). Two share one there, as in the game: the Anti-air Gun (30) shows the icon of 27 (frame 19), and the
+Explosive Tank (56) the Passenger Car's (31) - in the palette 56 shows its own picture instead
+(`STATE_BAR_ICON_NOT_ITS_OWN`); 99 draws nothing.
+
+The test mod lets the game make both its icons: the mortar's (a unit: grey in the game, its picture in colour in
+the editor's All objects) and the mortar car's (the car with the gun on it, in both). An own picture is shown by
+the docs, not by the example: a picture made from the made icon would carry the game's platform car.
+
+**The armies' colours.** The game has no army-coloured parts in its pictures: an army's colour is a shift of a
+sprite's whole palette (engine.md "Shared pictures and the armies' colours"), which the scripts give each VID by its
+number (`setarmygamma.lgc` SetArmyGamma, `armyside.lgc` SetPlayerSide: `SetVid(nvid, VID_GAMMA + army, ...)`), and
+VIDs that use one picture file share it. So:
+
+- a mod's type that uses one of the game's pictures (`imageFile` `vid\...` of the game) wears what the game's types
+  of that picture wear, in every army - the test mod's car (`vid\015wheel.vid`, the game's carriages' wheels) as
+  the game's cars; its standing mortar (`vid\258.vid`) as Charybdis's mortar, which no script colours;
+- a type with a picture of its own (`mods\<folder>\...`) is named by no script, so LocoFix colours it: it follows a
+  VID of the game - whatever colour any script gives that VID for an army, `army_colours.cpp` gives the follower
+  too (`mods_colour_followers`, from `mods.cpp` `plan_colours`), the player's side swap (editor-mission.md "The
+  player's side") included; the map's light (night, rain) changes it as any picture. By default it follows the
+  locomotive (VID 5: every unit of the scripts' lists wears its colours) when its class is one the game colours
+  (UNIT, AVIA, CANNON, ENGINE, BALLOON) or it is linked on a type of such a class (a car's gun, class OBJECT as the
+  game's gun 26, which the scripts colour with its car), else nothing. Only a sprite with a palette (imageFlags 8, as the example's
+  `to_vid.py` writes it) can take a colour; another picture keeps its own, said once in `LocoFix.log`;
+- `colours.tsv` chooses per type, by the mod's name of it:
+
+```
+nvid	colours
+car_gun	army
+gear	own
+```
+
+  empty or `army` - the default above; a VID number of the game - that VID's colours (only for a picture of its
+  own: a game's picture wears its own); `own` - its own colours in every army. A game's picture is then loaded apart
+  from the game's types (its name in the merged `objects.res` spelled `vid\.\<file>`: the same file, not shared), so
+  no colour a script gives the game's VID reaches it: the golden gear (VID 835's picture) on a car of any army stays
+  golden, and keeps the map's light. The car under it still wears the army's colours: the switch is per type, and a
+  linked part is a type of its own.
+
+A modder who wants a part of a car to keep its colours therefore makes it a type of its own, linked on the car
+(`linkNvid`), with `own` - there is no mask of army-coloured pixels to draw.
+
+The icons follow the game's own: the state bar's and the factory panel's (VID 455, with the mods' icons in it)
+are tinted by the scripts per army (the bar's colours), the editor's palette atlas (VID 944) is drawn as it is.
 
 **The cheat keys.** With the launcher's Cheats on, the developers' build mode (Shift+B, then a letter: a vehicle at
 the pointer) makes the mods' vehicles too. They have a box of their own to the right of the game's list (which stays
