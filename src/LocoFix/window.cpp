@@ -2,6 +2,8 @@
 // game area.
 #include "patch.h"
 
+void dialogs_follow_game();   // dialog_place.cpp
+
 namespace {
 
 // Addresses in Steam.exe (see re/symbols.csv).
@@ -98,6 +100,7 @@ HWND WINAPI create_window(DWORD ex_style, LPCSTR cls, LPCSTR title, DWORD style,
         }
     }
     HWND window = CreateWindowExA(ex_style, cls, title, style, x, y, width, height, parent, menu, inst, param);
+    if (window) dialogs_follow_game();   // the Windows windows over the game in its middle (dialog_place.cpp)
     if (window && (style & WS_CAPTION) && !g_kept.window) {
         g_kept = {window, area_width, area_height, style, ex_style, has_menu, nullptr};
         g_kept.previous = reinterpret_cast<WNDPROC>(

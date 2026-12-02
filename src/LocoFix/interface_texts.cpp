@@ -20,10 +20,14 @@
 // menus (a 1024x768 picture stretched to the window) and the held editor keep the normal tip.
 //
 // The cursor: the game loads Windows cursors from cursores\*.ani (Cursor_Show, LoadCursorFromFileA - the system's
-// cursor size). While the play bar is up at a bigger scale they are loaded s times the system's size (LoadImage;
-// Windows scales the picture and its hot spot together, so a click still lands on the point the cursor shows);
-// when the bar is hidden or given up (menus, end screens, the held editor, TAB) they are loaded at the normal
-// size again, as the mouse tip is normal there.
+// cursor size; every one of them is a 32 x 32 picture). While the play bar is up at a bigger scale they are loaded
+// bigger (LoadImage; Windows scales the picture and its hot spot together, so a click still lands on the point the
+// cursor shows), but not s times: 1.5 times at twice and 2 times at three times the size (48 and 64 px for the
+// 32 px pictures). Until 2026-12-02 they were s times the system's size, 96 x 96 at three times - the arrow 54 px
+// tall against Windows' 19 at 2560 x 1440, "a huge cursor" (the maintainer's report). Never smaller than the
+// system's own cursor (SM_CXCURSOR: 48 at a Windows scale of 150 %), so Windows' scale and the interface's are not
+// multiplied. When the bar is hidden or given up (menus, end screens, TAB) they are loaded at the normal size
+// again, as the mouse tip is normal there; the held editor sets its own interface size (editor_edit.cpp).
 #include "patch.h"
 
 int interface_scale();                         // interface_scale.cpp
@@ -189,16 +193,25 @@ void __fastcall mouse_tip(uint8_t* tip, void* edx, uint8_t* mouse) {
 int g_cursor_scale = 1;    // the scale the cursors were loaded at
 int g_cursor_wanted = 1;   // the play bar's scale while it is up, else 1 (interface_cursor_scale)
 
+constexpr int CURSOR_ART = 32;   // the size of every picture of the cursors (cursores, *.ani)
+
+// The cursor's size in pixels at the interface's scale s: the pictures' 32 px times 1, 1.5, 2 (s 1, 2, 3), at
+// least the system's cursor size.
+int cursor_pixels(int s, int system) {
+    const int art = s >= 3 ? CURSOR_ART * 2 : s == 2 ? CURSOR_ART * 3 / 2 : CURSOR_ART;
+    return art > system ? art : system;
+}
+
 HCURSOR WINAPI load_cursor(LPCSTR path) {
     const int s = g_cursor_wanted;
     g_cursor_scale = s;
-    if (s > 1) {
-        const int w = GetSystemMetrics(SM_CXCURSOR) * s, h = GetSystemMetrics(SM_CYCURSOR) * s;
-        if (HANDLE big = LoadImageA(nullptr, path, IMAGE_CURSOR, w, h, LR_LOADFROMFILE))
+    const int system = GetSystemMetrics(SM_CXCURSOR), size = cursor_pixels(s, system);
+    if (s > 1 && size != system) {
+        if (HANDLE big = LoadImageA(nullptr, path, IMAGE_CURSOR, size, size, LR_LOADFROMFILE))
             return static_cast<HCURSOR>(big);
         // (cursores\small-nomove.ani is named by the game and shipped by no edition: the system's arrow then)
         if (GetFileAttributesA(path) != INVALID_FILE_ATTRIBUTES)
-            patch::log("interface: the cursor %s could not be loaded %d times bigger", path, s);
+            patch::log("interface: the cursor %s could not be loaded at %d px", path, size);
     }
     return LoadCursorFromFileA(path);
 }
