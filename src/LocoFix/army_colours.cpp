@@ -49,6 +49,7 @@
 // a lighter shade of the player's colour instead, on every side (other_highlight), the neutrals' and the
 // pirates' still CNST 22. A map with the game's colours gets the engine's flagman and enemy glows exactly. The
 // four loads become calls of ours (the registers they clear after them, as before).
+#include "mods.h"
 #include "patch.h"
 
 #include <cstdint>
@@ -120,6 +121,8 @@ uint8_t* last_painted(uint8_t* vid) {
 
 bool same(const Gamma& a, const Gamma& b) { return a.darken == b.darken && a.brighten == b.brighten; }
 
+uint8_t* vid_by_number(int nvid);
+
 void __fastcall sprite_set_gamma(uint8_t* vid, void* edx, Gamma* gamma, unsigned army) {
     if (army == LIGHT && (at<uint16_t>(vid, V_IMAGE_FLAGS) & PER_ARMY) && at<uint8_t*>(vid, V_NEXT_SHARED) != vid) {
         // the engine's own for this flag: slot 7 for each army with the VID's own colours - here only for the
@@ -143,6 +146,12 @@ void __fastcall sprite_set_gamma(uint8_t* vid, void* edx, Gamma* gamma, unsigned
     }
     if (army < LIGHT) g_given[vid].when[army] = ++g_clock;
     g_set_gamma(vid, edx, gamma, army);
+    if (army < LIGHT)   // the mods' types with pictures of their own that wear this VID's colours (mods.cpp plan_colours)
+        for (int follower : mods_colour_followers(nvid_of(vid)))
+            if (uint8_t* f = vid_by_number(follower); f && f != vid) {
+                g_given[f].when[army] = ++g_clock;
+                g_set_gamma(f, edx, gamma, army);
+            }
 }
 
 uint8_t* vid_by_number(int nvid) {

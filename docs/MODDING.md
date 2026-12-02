@@ -146,7 +146,21 @@ Change the model in the script (or the `.blend` beside it) and render again. [de
 you from the picture: the object turned toward you, in grey, on the game's dark cell with the gold frame,
 just like the game's own icons. If you want to draw your own, save it as `icons\<name>.png` (the name from
 `objects.tsv`, so `icons\car.png` for `car`): any size, square, transparent where the dark cell should show.
-The example gives the car its own icon and lets the game make the mortar's, so you can see both.
+The example lets the game make both its icons: the car shows with its gun on it. Whichever it is, the same
+icon is used everywhere: on the state bar, in a factory's panel, in a train's window and all over the editor.
+
+**The armies' colours.** In Locoland an army's colour is laid over a whole picture: the enemy's trains are red,
+the neutrals' yellow, the pirates' dark. A picture of your own (a `.vid` with a palette, as the example's
+`to_vid.py` makes) for a unit, a car, a gun or a part linked on one of them wears them by itself, like the game's
+units - the example car's gun does. A thing that uses one of the game's pictures wears what that picture wears in the
+game: the example's standing mortar has Charybdis's picture, which the game leaves the same in every army, and so
+does the mortar. If a part must keep its own colours in every army - a
+golden gear on a car - make it a type of its own, linked on the car, and add a `colours.tsv`:
+
+```
+nvid	colours
+gear	own
+```
 
 **A sound.** The easiest is one of the game's own, by its number: the example's car gun fires with the sound
 of Charybdis's big mortar (52) - its `FIGHT` row in `animations.tsv` has `52` in the `sfx` column, where the

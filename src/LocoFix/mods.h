@@ -29,5 +29,9 @@ bool mods_object(int nvid);
 // The frame of a mod's type's icon in the editor's palette atlas (VID 944 and its copies), -1 when it has none there.
 int mods_palette_frame(int nvid);
 
+// The mods' types that wear the army colours of the game's VID `nvid` (a picture of their own: mods.cpp plan_colours);
+// army_colours.cpp gives them every colour the scripts give that VID.
+const std::vector<int>& mods_colour_followers(int nvid);
+
 // level_save.cpp, after a map was saved: the table of the mods' objects it holds, beside it (<map>.mods).
 void mods_map_saved(const std::string& map);
