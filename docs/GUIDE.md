@@ -1042,14 +1042,16 @@ into the ground stay as they are.
 With nothing selected the copy is mirrored instead, and `Ctrl+V` pastes it so. One undo takes a mirror
 back.
 
-**Shadows in the ground.** Where many plants or stones stand close, their shadows pile up into dark
-patches. Select them (a box takes many) and click **SHADOWS: INTO THE GROUND** in the Select tool's row:
-their shadows are painted into the ground, one even shade where they overlap, and the objects cast none
-of their own any more. Painting the ground keeps the shade, ground you raise or lower gets it anew, and
-an object you move or delete takes its shadow along. **LIVE** gives them their own shadows back. Units,
-buildings and trains keep their live shadows - they move or can be destroyed. A painted shadow lies on
-the ground only: a bush beside a baked tree is no longer darkened by it. The game without OpenLocoland
-draws both shadows, so the ground there is darker. One undo takes it back.
+**Shadows in the ground.** Where many plants or stones stand close, their shadows would pile up into dark
+patches. So a plant, a stone or a ground pillar you place gets its shadow painted into the ground: one
+even shade where shadows overlap, and the object casts none of its own. Units, buildings, trains, and
+whatever moves, is animated or can be destroyed keep their own shadows. Painting the ground keeps the
+shade, ground you raise or lower gets it anew, and an object you move or delete takes its shadow along.
+In the Select tool's row, **SHADOWS: LIVE** gives the selected objects their own shadows back and
+**INTO THE GROUND** paints them in; with nothing selected, both work on the whole map - an older map
+keeps its live shadows until you ask. A painted shadow lies on the ground only: a bush beside a baked
+tree is no longer darkened by it, and if the map's own script removes such an object, its shadow stays.
+The game without OpenLocoland draws both shadows, so the ground there is darker. One undo takes it back.
 
 **Sets of the missions** (All objects). What the authors always put together is one object, and its
 panel chooses the part: the border post with its corkscrew (whole or broken), the level exit with its

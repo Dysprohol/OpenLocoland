@@ -2101,6 +2101,14 @@ int palette_icon(int nvid) {
     return -1;
 }
 
+// Whether the palette offers the VID (a mod's object too) - what an author can place.
+bool palette_has(int nvid) {
+    load_palette();
+    for (const PaletteObject& o : g_palette)
+        if (o.nvid == nvid) return true;
+    return false;
+}
+
 // The first frame of VID 944 the objects' icons take: the frames before it are the Track tool's kinds of rail, the
 // Water tool's kinds and the Track tool's UNDER IT (tools/patch_data.py RAIL_ICON_KINDS, WATER_ICON_KINDS,
 // UNDER_ICON_KINDS); 0 for an atlas made before those (no rail icons in it).
