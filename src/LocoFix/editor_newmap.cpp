@@ -214,10 +214,16 @@ uint16_t meadow(int x, int y, uint32_t seed) {
 // its level (the slope of a gravel bed) as the campaign's grounds do.
 constexpr uint16_t FLAT_PICTURE_HEIGHT = 1586;
 
+// A ground image's frameSpeed (HEAD; a ground has one frame and nothing reads it): 71 in the campaign's grounds and in
+// every picture the editor wrote until 2026-12-02; 72 marks a picture whose relief the editor lights from the engine's
+// sun (editor_ground.cpp, "the relief's light").
+constexpr uint16_t GROUND_SPEED = 71, GROUND_SPEED_LIT = 72;
+
 // A ground's picture: its colours (R5G6B5) and heights, row by row.
 struct Picture {
     int width = 0, height = 0;
     std::vector<uint16_t> pixels, heights;
+    uint16_t frame_speed = GROUND_SPEED_LIT;
 };
 
 // ---- a ground image read and written a tile at a time ----
@@ -340,6 +346,7 @@ bool read_ground_tiles(const std::string& path, Picture& p) {
         return false;
     uint16_t flags, w, h;
     std::memcpy(&flags, &head[0], 2);
+    std::memcpy(&p.frame_speed, &head[2], 2);
     std::memcpy(&w, &head[6], 2);
     std::memcpy(&h, &head[8], 2);
     if (!(flags & 0x20)) return false;
@@ -465,7 +472,7 @@ private:
 // packs it - byte for byte -, written into `path`: map_tool.py ground's layout (256 x 256 R5G6B5
 // textures column by column, each with its height texture, imageFlags 0x35), the colour and the
 // height of every pixel from `pixel(px, py, colour, height)`. False when the file could not be written.
-template <typename F> bool write_ground_vid(const std::string& path, int width, int height, F pixel) {
+template <typename F> bool write_ground_vid(const std::string& path, int width, int height, uint16_t frame_speed, F pixel) {
     memory_test_point("write");
     const int columns = width / TILE, rows = height / TILE, count = columns * rows;
     const uint32_t texture_bytes = TILE * TILE * 2;
@@ -489,7 +496,7 @@ template <typename F> bool write_ground_vid(const std::string& path, int width, 
     out.put("VID ", 4);
     chunk("HEAD", head_size);
     out.put16(0x35);   // imageFlags: textures, height textures, tiles as ints
-    out.put16(71);     // frameSpeed
+    out.put16(frame_speed);
     out.put16(1);      // frameCount
     out.put16(static_cast<uint16_t>(width));
     out.put16(static_cast<uint16_t>(height));
@@ -542,6 +549,7 @@ bool read_ground_whole(const std::string& path, Picture& p) {
     if (head.size() < 10 || surf.size() < 2) return false;
     uint16_t flags, w, h;
     std::memcpy(&flags, &head[0], 2);
+    std::memcpy(&p.frame_speed, &head[2], 2);
     std::memcpy(&w, &head[6], 2);
     std::memcpy(&h, &head[8], 2);
     if (!(flags & 0x20)) return false;
@@ -604,7 +612,7 @@ std::string ground_vid_whole(int width, int height, uint32_t seed, const Picture
     const int columns = width / TILE, rows = height / TILE, count = columns * rows;
     std::string head;
     put16(head, 0x35);    // imageFlags: textures, height textures, tiles as ints
-    put16(head, 71);      // frameSpeed
+    put16(head, old ? old->frame_speed : GROUND_SPEED_LIT);   // frameSpeed
     put16(head, 1);       // frameCount
     put16(head, static_cast<uint16_t>(width));
     put16(head, static_cast<uint16_t>(height));
@@ -682,8 +690,9 @@ bool read_ground(const std::string& path, Picture& p) {
 #else
 #define WHOLE(...) [] { return std::string(); }
 #endif
-template <typename F, typename W> bool write_ground(const std::string& path, int width, int height, F pixel, W whole) {
-    const bool ok = write_ground_vid(path, width, height, pixel);
+template <typename F, typename W>
+bool write_ground(const std::string& path, int width, int height, uint16_t frame_speed, F pixel, W whole) {
+    const bool ok = write_ground_vid(path, width, height, frame_speed, pixel);
 #if LOCOFIX_SAVE_TEST
     if (ok && vid_compare()) compare_written(path, whole());
 #else
@@ -982,7 +991,7 @@ std::string make_map(const std::string& name, bool generated, const Terrain& ter
             const uint32_t seed = MEADOW_SEED;
             const bool textured = sample && sample->size() == 128 * 128;
             written = write_ground(
-                image, w, h,
+                image, w, h, GROUND_SPEED_LIT,   // a new map: lit as the editor lights the relief now
                 [&](int px, int py, uint16_t& colour, uint16_t& height) {
                     colour = textured ? plain(*sample, px, py) : meadow(px, py, seed);
                     height = picture_height(level);
@@ -1135,8 +1144,10 @@ bool resize_map_file(const std::string& map, int w, int h, std::string& error) {
         Chunk* grid_chunk = chunk(chunks, "GRID");
         const std::string old_grid = grid_chunk ? grid_chunk->records[0] : std::string();
         const int ogw = ow / 8, ogh = oh / 8;
+        // the light the editor gives the picture's relief goes with it; a campaign ground has none of the editor's
+        const uint16_t frame_speed = campaign_ground_image(old_image) ? GROUND_SPEED_LIT : old.frame_speed;
         const bool written = write_ground(
-            image_temp, w, h,
+            image_temp, w, h, frame_speed,
             [&](int px, int py, uint16_t& colour, uint16_t& height) {
                 const int sx = px - ox, sy = py - oy;
                 if (px < w && py < h && sx >= 0 && sy >= 0 && sx < old.width && sy < old.height) {
@@ -1148,7 +1159,8 @@ bool resize_map_file(const std::string& map, int w, int h, std::string& error) {
                 }
             },
             WHOLE([&] {
-                const Picture cut = picture_on_map(old, gx, gy, w, h, seed, old_grid, ogw, ogh);
+                Picture cut = picture_on_map(old, gx, gy, w, h, seed, old_grid, ogw, ogh);
+                cut.frame_speed = frame_speed;
                 return ground_vid_whole(w, h, seed, &cut);
             }()));
         if (!written) {
@@ -1191,9 +1203,10 @@ std::string map_ground_image(const std::string& map) {
 
 // A ground image's picture: its colours (R5G6B5) and heights, row by row.
 bool read_ground_picture(const std::string& image, int& w, int& h, std::vector<uint16_t>& pixels,
-                         std::vector<uint16_t>& heights) {
+                         std::vector<uint16_t>& heights, uint16_t* frame_speed) {
     Picture p;
     if (!read_ground(image, p)) return false;
+    if (frame_speed) *frame_speed = p.frame_speed;
     w = p.width;
     h = p.height;
     pixels.swap(p.pixels);
@@ -1271,10 +1284,10 @@ bool read_sprite_frame(const std::string& image, int frame, int& w, int& h, std:
 // Written a tile at a time straight from `pixels` and `heights` (the whole ground_vid_whole's bytes:
 // the size cut to whole tiles, every pixel of it inside the picture).
 bool write_ground_picture(const std::string& image, int w, int h, const std::vector<uint16_t>& pixels,
-                          const std::vector<uint16_t>& heights) {
+                          const std::vector<uint16_t>& heights, uint16_t frame_speed) {
     if (w <= 0 || h <= 0 || pixels.size() < static_cast<size_t>(w) * h || heights.size() < static_cast<size_t>(w) * h) return false;
     return write_ground(
-        image, w - w % TILE, h - h % TILE,
+        image, w - w % TILE, h - h % TILE, frame_speed,
         [&](int px, int py, uint16_t& colour, uint16_t& height) {
             const size_t i = static_cast<size_t>(py) * w + px;
             colour = pixels[i];
@@ -1286,6 +1299,7 @@ bool write_ground_picture(const std::string& image, int w, int h, const std::vec
             p.height = h;
             p.pixels = pixels;
             p.heights = heights;
+            p.frame_speed = frame_speed;
             return ground_vid_whole(w - w % TILE, h - h % TILE, 0, &p);
         }()));
 }
@@ -1360,7 +1374,7 @@ void vid_check_all() {
             if (!read_ground(image, p)) continue;   // compared too: both refuse it
             const std::string out = "maps\\_vidcheck.tmp";
             std::vector<uint16_t> pixels = p.pixels, heights = p.heights;
-            write_ground_picture(out, p.width, p.height, pixels, heights);
+            write_ground_picture(out, p.width, p.height, pixels, heights, p.frame_speed);
             // an image the editor wrote (any version: the layout of File > New's grounds) comes out
             // as the very file it was read from
             const bool same = read_file(out) == read_file(image);

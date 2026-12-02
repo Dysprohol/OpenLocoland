@@ -30,6 +30,13 @@ per frame. Movies (`PlayMovie`) play through DirectShow in a 640x480 child windo
 game; while one plays the frame is not presented. Debug overlays use `Graphics_DrawLine` /
 `Graphics_DrawRect` (2x2 points in the back buffer) and `Graphics_Printf` (GDI text).
 
+The objects drawn are the world's 16 layer lists (`World.layers`, `ObjectList`): `ObjectList_Add` appends, an
+object leaving the world leaves a null slot (`World_RemoveObject`), and `Game_Step` closes the gaps, the objects in
+their order, on a step whose game time is a multiple of 4 ms. `Graphics_DrawVid` draws a picture through an object
+of its own made on its stack, which adds itself to a layer list and leaves its slot empty again - each health bar,
+each character of the editor's texts. A paused game's clock stands still, so LocoFix compacts the lists itself
+after a frame whose clock did not move (`layer_lists.cpp`, fix 103, `BUGS.md` F39).
+
 **Locks under dgVoodoo.** The engine draws in 16-bit colour, but dgVoodoo draws the back buffer in 32-bit
 colour. A lock of the back buffer waits for the GPU to finish what was drawn and gives the CPU a 16-bit copy (each
 channel cut to its top 5 or 6 bits); at the unlock dgVoodoo puts back from that copy only around what the CPU
@@ -140,6 +147,21 @@ steps by a few levels with it (invisible in motion; it shows in pixel comparison
 Its cost under dgVoodoo was mostly not the fill but the reuse of the two textures: one locked again while
 the GPU still draws it makes the next draw wait for the GPU and upload it (LocoFix fixes 54 and 55 in
 `changes.md`).
+
+**Shadows** (`src/LocoFix/shadow_stencil.cpp`). `SpriteVid_DrawShadow` (0x451df0) makes an object's shadow from
+its frame's outline (up to 256 points: x, y and the height): a strip of triangles from the outline at its height
+to its projection on the ground, x + 0.35 h, y - 0.7 h (the sun stands left of the viewer and in front, high). The
+strip is drawn twice with the z test `GREATEREQUAL` against the hardware z-buffer, z writes off, no texture: its
+faces toward the viewer (cull 3) in 0xa4a4a4 blended `ZERO, SRCCOLOR` (the picture x 0.643), then its faces away
+(cull 2) in 0x8f8f8f blended `DESTCOLOR, ONE` (x 1.56). On ground inside the volume only the first passes the
+test, so it ends x 0.643; a sprite standing in the volume (a trunk inside its own tree's shadow) can pass only
+the second and ends x 1.56. It is a shadow volume that counts by multiplying the colour instead of a stencil, so
+two volumes over one pixel make x 0.41 and an outline that winds over itself x 1.56. The shadows are drawn in
+`Graphics_DrawScene` after layers 5-7, in their own loop (0x40f455 to 0x40f534), and the next drawing sets its
+own blend (`Graphics_SetBlend` 0x40f000 always sets both factors; only `ALPHABLENDENABLE` is remembered, in the
+flag 0x4000). LocoFix's choice of one shade draws the loop's strips into a mask instead and darkens the picture
+once from it (fix 103 in `changes.md`); it leaves the device as the loop does: the blend `DESTCOLOR, ONE`, no
+texture, every other state it touches put back.
 
 Worth knowing when changing it: `Graphics_Init` always clears the flags 0x10 (Windows
 cursor drawn with GDI), 0x20 (software device) and 0x40 (triple buffering), so those paths

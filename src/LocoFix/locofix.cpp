@@ -26,6 +26,7 @@ void install_adopt_command();
 void install_lava_robots();
 void install_train_fold();
 void install_shadow_leak();
+void install_shadow_stencil();
 void install_unit_limit();
 void install_factions();
 void install_red_lights();
@@ -229,6 +230,7 @@ BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID) {
         // hook in turn, so test mode supplies the virtual cursor and screen scaling maps it.
         install_test_mode();
         install_screen_scaling();
+        install_shadow_stencil();   // overlapping shadows as one shade, the settings page's choice (shadow_stencil.cpp)
         install_zoom();   // after screen scaling: the zoom's view draws through it (zoom.cpp, zoom_view.cpp)
         install_lost_surfaces();
         install_fog_buffer();

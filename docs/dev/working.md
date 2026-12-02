@@ -175,7 +175,8 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
   only stops the clock - the objects are updated with no time going by, nothing moves, and what the update
   draws (the minimap) is drawn every frame. `c40053` switches LocoFix's cheaper drawing (`perf.h`: the fixes
   from 54 on) off and on again, `c40056` only the fixes from 56 on (the locks of the picture), so a run can time
-  them apart from the lights' 54 and 55, and `c40057` only the fixes from 60 on (the third round).
+  them apart from the lights' 54 and 55, and `c40057` only the fixes from 60 on (the third round); from fix 103
+  on each fix has a command of its own, `c40060` + (fix - 103) (`perf.h`: `c40060` fix 103).
   Shots after each step (the game's own) of a held level, both ways, compared pixel by pixel - each shot of
   one way must equal a shot of the other - show that a change draws the same picture; a level running with
   `c40053` every few seconds gives both ways' `profile:` lines under the same conditions.
@@ -414,8 +415,18 @@ mission, background VID 466) get their centre stretched. The mouse is mapped bac
 picture. Beside the main menu's picture (VID 465, also the end screens' and the intro board's)
 the bars are not black: LocoFix draws the wall of the menu's machine there (`draw_menu_wall`,
 `menu_version.cpp`), `vid\465wide.bmp` - two wings of 448 x 768, made by
-`patch_data.make_menu_background` from the wall at the picture's right edge, mirrored, its two pipes
-going on and darkening outwards - stretched as the picture is; a bar wider than a wing ends black.
+`patch_data.make_menu_background` (`_menu_wings`): next to each edge that edge's own wall mirrored, so
+the first columns beyond the edge are the picture's last ones and no line shows, giving way over 40 px to
+the wall at the picture's right edge, mirrored and on, made the edge's colour row by row and channel by
+channel (the left edge's wall is greener, the right one's redder), a plate's seam that meets the edge going
+on the whole way, darkening outwards - stretched as the picture is; a bar wider than a wing ends black.
+The pipe the picture ends flat 9 px short of its right edge runs on to the edge and across the right wing
+(`_run_pipe_on`, a straight piece of it mirrored and on): cut off in the middle of the wall it looked
+broken. That is the one change at 1024x768, where there are no wings: the pipe reaches the picture's edge. LocoFix rounds the wing's colours to the screen's 16 bits (cut down, every channel lost a
+step and the wing came out about a fifth darker than the picture beside it: 20.6 against 25 at the seam in
+a 1614 px window). The game's fades darken only its 4:3 picture, so the wall follows them: the menu's
+appearing out of the loading's black (`Effect` 5) and the fades to black (3, 9, 10) are read from the
+engine's effect clock (`fade_light`) and the wall is drawn from one of 16 darker copies while one runs.
 
 The result: at 1920x1080 mission 1 and the menus are 1024x768 stretched to 1440x1080, the
 other missions use the whole 1920x1080 with the interface at the window edges (the map

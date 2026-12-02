@@ -369,7 +369,8 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       `menuend.lgc` (the win and `InstantWin`, the root's and the `lang/pl`, `lang/en` patches)
       only when the mission won is the next one in line (`defle==LEVEL`; the original's
       `defle<=LEVEL` would let a later mission won while unlocked move it forward). The launcher's
-      caption also shows the version (`LOCOFIX_VERSION`, "Release"). Checked in the game: with
+      caption shows the version (since 2026-12 only "OpenLocoland v0.2.x", setup.md "The version a
+      player reads"). Checked in the game: with
       Cheats on M gives the money (300 -> 1000) and W wins mission 2, with it off neither does;
       with All missions on a test player of progress 3 sees all 20 dots playable, plays mission 10
       and wins it (W): the score `s1l9` is saved and the progress stays 3; with it off the map
@@ -482,7 +483,31 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       version", no Download; with v0.2.13 out - offered with the box off and on, and to the build
       after the beta tag; the beta with the box on and only the beta listed - "the latest version";
       the launcher's row with the box in Polish, English and Russian looked at in its screenshots,
-      and missions 1, 2 and 8 loading after its OK,
+      and missions 1, 2 and 8 loading after its OK.
+      Since 2026-12 (the maintainer's "clear updates") the button always answers in a box too, and a
+      newer version is a question, "New version ... is out (you have ...). Download and install it
+      now?", Yes / Later (named in the pack's language by a CBT hook); Yes downloads and starts
+      Setup with `--target` at once. The check at start asks once per version (`UpdateAsked`); the
+      box "Download updates automatically" (`UpdateAutoDownload`, off: `AUTO_DOWNLOAD_DEFAULT`)
+      downloads it in the background instead and then asks "Version ... is downloaded. Install it
+      now?". "at start" became "Check for updates at start", the three boxes stand under the button,
+      each with a tooltip hint (comctl32 loaded by LocoFix: the exe does not load it), and the idle
+      line names both versions ("You have ... Latest: ... (checked today)."). A question waits until
+      the launcher is on the screen (a dialog shows itself only once its first messages are done; a
+      saved test answer came before it). Checked 2026-12-02 in the rig with a DLL built as
+      v0.2.14-beta.2 against a saved answer v0.2.14 (file:/// Setup): the question at start and
+      Later (the line keeps Download, UpdateAsked written); the next start no box, "was asked about
+      before"; the button asks again; the line "You have v0.2.14-beta.2. Latest: v0.2.14 (checked
+      today)" and "(checked 2026-11-30)"; the automatic download (size, SHA-256, zone mark,
+      Downloads) then the install question, Later leaving Run Setup; an unreachable host - no box at
+      start, the calm line, the button's box with the notice; Yes - downloaded, Setup started with
+      --target the game's folder, the game closed; English and Polish. The hints are registered (3
+      tools) but the rig's cursor did not bring one up: not seen. End to end the same day: v0.2.12
+      installed by its Setup (--silent), its LocoFix.dll swapped for this updater, a stand-in
+      release whose Setup was v0.2.13's from CI; the question at start, Yes, the download, Setup's
+      window on that install (Steam found through its registry), Update - "Gotowe. OpenLocoland
+      v0.2.13 jest w ...", LocoFix.dll then v0.2.13. Windows' download warning did not come up in
+      the sandbox,
   34. the neutrals and the pirates of an editor map (`factions.cpp`, MAP_RULES.md 6d): on a map
       whose script has `#define FACTIONS 1` (the editor writes it, read from `<map>.lgc` in the
       `Level_Load` wrapper of `frame_limit.cpp`) the army test of `Object_FindTarget` (0x449f7b ...
@@ -577,8 +602,9 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       screen (mission 1: 1024 px wide) takes twice at most and is stretched as before. The choice is
       `MinimapSize` of the Players key, written by the script next to the sound settings ("1"-"3";
       absent = the normal size, so Setup writes nothing), read each time the bar is built,
-  43. the version in the main menu (`menu_version.cpp`): "OpenLocoland v0.2.x" (`LOCOFIX_VERSION`,
-      "OpenLocoland dev" for a build of `build.py`) in the menu's own font (VID 2,
+  43. the version in the main menu (`menu_version.cpp`): "OpenLocoland v0.2.x" (`version_text.h`:
+      `LOCOFIX_VERSION`, a build's git tail in brackets after the release, "OpenLocoland dev" for a build
+      of `build.py`) in the menu's own font (VID 2,
       `fonts\font8x13.bmp`) at half its brightness, in the bottom right corner of the window - in
       the black bar beside the menu's picture on a wide screen (under it on a 5:4 one), on a 4:3
       screen in the picture's own bottom right corner, where the menu's wall has only its dark rim
@@ -1179,12 +1205,76 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       a page of its own with CUSTOM MAPS (no longer the strategic map's second page; its editor row gives way to a
       seventh map row) and CUSTOM CAMPAIGNS (none yet, the page says so); MAP EDITOR starts the editor;
       MULTIPLAYER is a work in progress, always off; MODS opens a page listing the mods found, in use, off or not
-      loaded (LocoFix externs 221-223). The thanks pages follow the game's own Credits, open with the author's own
+      loaded (LocoFix externs 224-226). The thanks pages follow the game's own Credits, open with the author's own
       words and are written from one list, `lang/thanks.txt`, which the README's "Thanks" comes from too
       (`tools/thanks.py`; `check_lang.py` checks that every page fits). Credits, Help and the campaigns page turn
       with Page Up / Page Down and the wheel too. In a window wider than the menu's picture the black bars beside it
-      are the machine's wall, its pipes going on. Without VID 949 (button pictures the build did not know) the menu
+      are the machine's wall going on from each edge with no line or step of light, fading in and out with the
+      picture (working.md "Resolutions and widescreen"). Without VID 949 (button pictures the build did not know) the menu
       is as before.
+  103. the world's layer lists compacted while the game's clock stands still (`layer_lists.cpp`, `BUGS.md` F39,
+      engine.md "Rendering"): an object that leaves the world leaves a null slot in its layer list, and `Game_Step`
+      closes the gaps only on a step whose game time is a multiple of 4 ms. A paused game (script `Pause(1)`, the
+      editor's held level) keeps its clock still, so on 3 clocks of 4 the lists were never compacted while it
+      lasted - and `Graphics_DrawVid` adds and removes an object of its own for every picture it draws (each
+      character of the editor's texts, a preview, a health bar). The editor got slower the longer it stayed open:
+      in the test rig on mission 11 with an object's panel open, from 20 000 slots walked a frame to 10 million a
+      minute later and the frame from 33 to 41 ms in 30 s. After every frame whose clock did not move the lists are
+      compacted the way `Game_Step` does it (the objects keep their order, so every picture is the same); the
+      frame stays at 33 ms. Test command `c40060` switches it,
+  104. the software puts found and refilled in their box (`soft_overlay.cpp`, fixes 59 and 61): every put of the messages' or
+      the editor overlay's pixels scanned the whole rows its two passes wrote to, a pixel at a time, and filled those rows
+      whole again - at 1920 x 1080 a row is 1920 pixels, and the palette window's puts wrote hundreds of rows. Now 8 pixels
+      are compared at a time (SSE2), a group nothing drew is passed over, and only the box of the pixels drawn is filled again
+      (every pixel a pass changed is one of them). In the test rig, the editor on mission 13 at 1920 x 1080: the palette's
+      part 11.6 -> 10.6 ms a frame, the Select tool's frame 16.4 -> 15.6 ms; held frames the same to the pixel both ways.
+      Test command `c40061` switches it,
+  105. no pass over the script stack for a picture's stand-in (`script_refs.cpp`, fix 63): after every object's destructor
+      fix 63 looks through the whole script stack for values that held it. `Graphics_DrawVid` draws every picture through an
+      object of its own made on the thread's stack (a health bar, a preview, each character of the editor's texts), which
+      was never in the world, so no script value can hold it: the pass is left out for an object on the stack. In the test
+      rig 2-2.5 % of an editor frame before; with the palette open the frame 0.7-2.4 ms less (the rig's spread). Nothing
+      a script sees changes. Test command `c40062` switches it,
+  106. the 2 x 2 blocks of a software put cut to 16 bits without a clip list (`soft_overlay.cpp`, fixes 59 and 61;
+      engine.md "Locks under dgVoodoo"): a put copied its area through a 16-bit texture and back through a clip list of
+      the blocks around the pixels drawn, and dgVoodoo draws such a Blt once for every rectangle of the list - the
+      blocks of text are thousands. Now the texture gets a mask first: every pixel outside the blocks takes a key
+      colour (a colour-keyed Blt from a surface of the area's size), and the texture goes back onto the picture with
+      that key, so only the blocks change, to their 16-bit colour. A block whose 16-bit colour is the key itself
+      would stay as it was, so it is done twice with two keys: what the first leaves out has the first key's colour,
+      not the second's. In the test rig, the held editor on mission 13 at 1920 x 1080, switched in one run: the
+      copy back 1.5 -> 0.04 ms a frame with the Select tool (the rows above the bar 1.55 -> 0.28 ms), the palette
+      window's part 10.8 -> 6.0 ms (26 -> 42 frames a second), an object's panel 5.5 -> 2.05 ms; held frames the
+      same to the pixel both ways. Test command `c40063` switches it,
+  107. the minimap's points the same way (`minimap.cpp`, fix 58): its two batches a frame, the rail points and the
+      dots, went back through a clip list of their blocks too; now through the keyed mask of 106. In the test rig,
+      the held editor on mission 13 at 1920 x 1080: the minimap 1.6 -> 0.55 ms a frame (its two puts 1.25 -> 0.15
+      ms); in play on mission 13 (a held frame, 106 and 107 together) the minimap's puts 0.95 -> 0.15 ms and the
+      frame's CPU time about 2.5 ms less (the next frame's sprites' lock waits less); held frames the same to the
+      pixel both ways, in the editor and in play. Test command `c40064` switches it,
+  108. a put's own loops faster (`soft_overlay.cpp`): the colours of the pixels drawn (for the key no pixel has) are
+      noted while `collect` finds them, not in a pass of their own over the box, and the box's pixels and the mask of
+      106 are written 8 at a time (SSE2). In the test rig, the held editor on mission 13 at 1920 x 1080, switched in
+      one run: the bar 2.2 -> 1.6 ms a frame with the Select tool, the palette window's part 7.5 -> 5.9 ms, an
+      object's panel and the bar 0.9 ms less; held frames the same to the pixel both ways. Test command `c40065`
+      switches it.
+  109. the relief's light from the engine's sun (editor-ground.md "The relief and the heights of objects", *The
+      light*): ground raised or lowered in the editor is lit from the left and from the viewer's side, high - where
+      the engine's own shadows say the sun is, and where the missions' painted pictures have it -, so a hill shows
+      its lit face toward the viewer and its shaded side behind and to the right. Until now it was lit from behind,
+      and the face of a hill seen best came out dark: a raised hill looked like a pit. Flattening gives the flat
+      ground back as before, and a hill lowered or flattened no longer leaves dark dots along its old crest. A map's
+      own picture saved by an earlier editor keeps the light it was drawn with (marked in its picture's head), new
+      maps and the missions' grounds take the sun.
+  110. overlapping shadows as one shade, the player's choice (`shadow_stencil.cpp`, engine.md "Shadows"): a row
+      of ours on the game's settings page, **OVERLAPPING SHADOWS** (arrows VIDs 959/960, `MergedShadows` "1" of
+      the Players key; absent or "0" = as the original, the default). The engine draws a shadow as a volume that
+      multiplies the ground by 0.643, so where two shadows meet the ground is darkened twice (x 0.41): a row of
+      trees or bushes built into ground shows a stack of dark discs. With the choice on, the same volumes, drawn
+      the same way against the same depth, go into a mask of ours, and the ground is darkened once wherever the
+      mask says a volume is - as under a single shadow. A change shows at once (the Esc menu's page too); off,
+      the picture is the original's. Its cost at 1920 x 1080 is within the measure's noise (the frame's Direct3D
+      time 0.93 ms against 0.92 on the test rig),
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

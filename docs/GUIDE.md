@@ -58,28 +58,41 @@ registry, as the original kept it.
 what changed. Your own maps (in `maps\` of the game folder), your own textures (in `mods\textures\`,
 see [your own textures](#5-the-map-editor)) and your profile stay as they are.
 
-The version you have is written small in the bottom right corner of the main menu, and in the title
-of the launcher and of the game's window.
+The version you have is written small in the bottom right corner of the main menu, in the title of
+the launcher and of the game's window ("OpenLocoland v0.2.14"), and on its own line above **Check for
+updates** in the launcher. **Copy** beside that line puts the whole version on the clipboard, ready to
+paste into a problem report. The original game's own number (1.02) is not shown anywhere: it is the
+same for everyone and says nothing about your OpenLocoland.
 
 To see whether there is a newer one, press **Check for updates** in the launcher (see
-[the first start](#2-the-first-start)). It asks the project's page on GitHub and says "You have the
-latest version" or "New version ... is available". Then:
-- **Download** saves the new `Setup.exe` in your Downloads folder.
-- **Run Setup** starts it, after asking you, and closes the game so Setup can update it. Windows may
-  ask whether to run a downloaded program, as after any browser download.
+[the first start](#2-the-first-start)). It asks the project's page on GitHub and always tells you
+what it found in a small window. When there is a new version, it asks: "New version v0.2.15 is out
+(you have v0.2.14). Download and install it now?"
+- **Yes** downloads the new `Setup.exe` into your Downloads folder and starts it. The game closes so
+  Setup can update it; your maps, scores and progress stay. Windows may ask whether to run a
+  downloaded program, as after any browser download.
+- **Later** leaves it for now. The line under the button keeps **Download**, and after it **Run
+  Setup**, for whenever you want.
 - The **GitHub** link opens the releases page in your browser instead (right-click it to copy the
   address).
 
-Nothing is downloaded or installed until you click.
+Nothing is installed without your Yes.
 
-With **at start** ticked (it is at first), the launcher checks by itself as it opens, at most once a
-day. It opens no window, only writes its line, which says calmly when there is no connection. Untick
-the box beside the button to turn it off; that is kept at once.
+Under the button there are three boxes. Rest the mouse on one to read what it does.
+- **Check for updates at start** (ticked at first): the launcher checks by itself as it opens, at
+  most once a day. When it finds a new version it asks you the same question, once for that version;
+  after that only the line under the button mentions it. With no connection it shows no window, the
+  line just says the check was skipped.
+- **Download updates automatically** (off at first): a new version found at start is downloaded in
+  the background, with the same checks, and then the launcher asks "Version ... is downloaded.
+  Install it now?". It still installs nothing by itself, and you can start the game while it
+  downloads (that stops the download).
+- **Include pre-releases** (off at first): tick it to be offered test versions too: releases put
+  out before a version so people can try it, marked "(test version)" after their number. Without it
+  you get only stable releases. A test version you installed is followed by its stable release as
+  usual.
 
-**Include pre-releases**, under the button, is off at first. Tick it to be offered test versions too:
-releases put out before a version so people can try it, marked "(test version)" after their number.
-Without it you get only stable releases. A test version you installed is followed by its stable
-release as usual.
+The boxes are kept as soon as you click them.
 
 If the button cannot reach GitHub (no internet, or the project has moved), the launcher says so and
 shows the project's address, which it takes from `update.txt` in the game folder. A later Setup may
@@ -88,20 +101,23 @@ change that file, and so may you.
 **Privacy.** The update check is the only part of OpenLocoland that goes online. This is all it does:
 - It asks GitHub which release is the latest, at
   `https://api.github.com/repos/Dysprohol/OpenLocoland/releases/latest`. It asks when you press
-  **Check for updates**. With **at start** ticked, it also asks when the launcher opens, at most once a
-  day. If it got no answer, it tries again the next time the launcher opens.
+  **Check for updates**. With **Check for updates at start** ticked, it also asks when the launcher
+  opens, at most once a day. If it got no answer, it tries again the next time the launcher opens.
 - With **Include pre-releases** ticked, it asks for the list of releases instead, at
   `https://api.github.com/repos/Dysprohol/OpenLocoland/releases?per_page=10`, and sends the same.
 - The request carries only the program's name and version, for example `OpenLocoland/v0.2.14`. No
   name, no ID, nothing about your computer or your games. GitHub sees your IP address, as any website
   does.
-- What it found, the date and the latest version, is kept in your Windows registry. That is the line
-  "Last check ..." under the button. Nothing else is sent.
-- **Download** fetches the release's `Setup.exe` from GitHub into your Downloads folder. It checks the
-  file's size and, when GitHub gives it, its SHA-256 against the release's. Nothing is downloaded or
-  started until you click.
+- What it found, the date and the latest version, is kept in your Windows registry, with the
+  version it last asked you about. That is the line "You have ... Latest: ..." under the button.
+  Nothing else is sent.
+- **Yes** or **Download** fetches the release's `Setup.exe` from GitHub into your Downloads folder.
+  So does the check at start when **Download updates automatically** is ticked. It checks the file's
+  size and, when GitHub gives it, its SHA-256 against the release's. Nothing is started without your
+  Yes.
 
-To turn the automatic check off, untick **at start**. The button still works whenever you want it.
+To turn the automatic check off, untick **Check for updates at start**. The button still works
+whenever you want it.
 Setup itself does not go online: its **GitHub** link only opens your browser when you click it.
 
 **Uninstalling.** Run `Setup.exe` and press **Uninstall**. It removes the shortcuts and the game
@@ -178,6 +194,10 @@ The missions play as they always did. Here is what changed:
   edge, so a strip shows there and the minimap covers nothing of the map (at the interface's own size
   there is no strip). A click on the minimap still takes you where you clicked. The bright frame that
   shows what you are looking at stays inside it and never gets too small to find, even on a huge map.
+- **Shadows over each other.** **OVERLAPPING SHADOWS**, on the same page. In the original, where two
+  shadows meet the ground gets darker than under one: a row of trees or a clump of bushes leaves a stack
+  of dark patches on the ground. **ONE SHADE** makes them one even shadow, as dark as under a single
+  object. It is **AS THE ORIGINAL** at first. The change shows at once, in the Esc menu of a mission too.
 - **A second row in the factory panel.** A factory can build up to 14 kinds of cars (keys F1 - F12,
   `[` and `]`), but its panel only showed ten. The 11th and the rest now show in a second row above
   the first, and you can click them.

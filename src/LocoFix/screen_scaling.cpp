@@ -28,6 +28,7 @@
 // counter (frame_limit.cpp) is drawn on the final picture, or with logical-sized surfaces
 // on the logical one, stretched with it.
 #include "patch.h"
+#include "version_text.h"
 #include <ddraw.h>
 #include <windowsx.h>
 
@@ -515,13 +516,9 @@ bool to_logical(POINT& p) {
 }
 
 LRESULT CALLBACK scaling_wndproc(HWND window, UINT m, WPARAM w, LPARAM l) {
-    if (m == WM_CREATE) {   // the game window's title gets the OpenLocoland version after the game's own
-        const LRESULT r = CallWindowProcA(g_game_wndproc, window, m, w, l);   // ("Locoland v 1.02"), as the launcher's caption has it
-        char title[256] = {};
-        GetWindowTextA(window, title, 200);
-        char text[300];
-        wsprintfA(text, "%s - OpenLocoland %s", title, LOCOFIX_VERSION);
-        SetWindowTextA(window, text);
+    if (m == WM_CREATE) {   // the game window's title is OpenLocoland's version alone (version_text.h), not the
+        const LRESULT r = CallWindowProcA(g_game_wndproc, window, m, w, l);   // exe's "Locoland v 1.02", as the launcher's
+        SetWindowTextA(window, openlocoland_title().c_str());
         return r;
     }
     if (m == WM_NCHITTEST) {
