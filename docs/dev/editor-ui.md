@@ -528,7 +528,8 @@ sprites, 5-10 Direct3D), the call of `Graphics_DrawScene` in `GameWorld_Run` (th
 locks, the depth copy, shadows, weather) and `Surface_Lock`; the overlay's parts (`prof::Lap` in
 `draw_overlay`: heights, marks, regions, push lines, enemy trains, arrivals, tool, bar, the minimap in the bar (`ed-minimap`), rows, status,
 panels), the present and the frame limiter's wait add their own, and the rest of the frame is
-"other". Every ~2 s `LocoFix.log` gets a `profile:` line: fps, avg/max ms of every part, the time in
+"other". Every ~2 s `LocoFix.log` gets a `profile:` line: fps, the whole frame's median and 95th percentile (`frame med
+... p95 ...`: a stutter shows there and not in the average; since 2026-12-03), avg/max ms of every part, the time in
 locks, the objects listed and drawn (and drawn only by the engine's "below the view" rule), the objects
 the editor walked, the locks a frame, `puts` (software pixels put on the picture without a lock:
 `soft_overlay.cpp`, the messages of fix 59 and the editor's overlay of fix 61 - each a Blt of its own, also
@@ -576,6 +577,13 @@ in full screen 58-60 fps with Select, Paint and Ground height (0-1.5 ms to spare
 locks themselves, ~8 ms at 1920 x 1080: the engine's own three and the overlay's mines' labels, bar,
 status lines and rows, each a sync with the GPU of 1-2 ms there; fewer would need the overlay's
 software pictures drawn together, which changes what is drawn over what.
+A stroke of the ground's brushes (Paint, Water, the Track tool's PAINT BED, Ground height) writes a line of its own to
+`LocoFix.log` in test mode, or when its frames took over 20 ms on average (`stroke_timing_end`): its steps, frames
+and fps, the frames' median and worst time from one frame's start to the next (`frame med ... max ...`, since
+2026-12-03), the relief's, the textures' and the brush's own time, and a frame's parts. `test_game.ps1`'s step
+`g<x>:<y>-<x>:<y>:<ms>[:<period>[:<l|r|n>[:<every>]]]` waves the cursor back and forth between two points with a
+button held (n: none), a move every 8 ms as a 125 Hz mouse sends them - or, `<every>` 0, a fixed number of moves on
+a fixed path, the same in every run (a byte comparison of what a fast stroke saves).
 
 Measured again on 2026-11-11 (issue #9: "FPS drops from 70 to 22 upon opening ESC menu"; the to-do's 56-58 fps
 on The Factory at 1920 x 1080). The Menu panel cost 11.5-12 ms a frame at 1024 x 768 on POLIGON (0.13 without

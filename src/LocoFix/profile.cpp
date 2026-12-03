@@ -28,6 +28,7 @@
 // (sampler.cpp) at the first frame.
 #include "profile.h"
 #include "patch.h"
+#include <algorithm>
 #include <cstdio>
 #include <intrin.h>
 
@@ -62,6 +63,8 @@ int64_t g_part_puts[PARTS] = {};   // since the last report
 int64_t g_part_locks[PARTS] = {};   // since the last report   // the time inside Surface_Lock (part of the parts above)
 int64_t g_last_frame = 0, g_report_start = 0;
 int g_frames = 0;
+constexpr int KEPT_FRAMES = 1024;   // the frames' whole times since the last report, for its median and 95th percentile
+int64_t g_totals[KEPT_FRAMES] = {};
 int g_layer = -1;
 int g_level = 0;   // 1 the lines, 2 also the sampler (sampler.cpp)
 
@@ -165,7 +168,12 @@ double ms(int64_t ticks) { return ticks * 1000.0 / g_frequency; }
 void report(int64_t t) {
     const double seconds = static_cast<double>(t - g_report_start) / g_frequency;
     char line[4096];   // a line is about 1000 characters
-    int at = std::snprintf(line, sizeof line, "profile: %.1f fps, %d frames; ms avg/max:", g_frames / seconds, g_frames);
+    // the frame's whole time: its median and 95th percentile (a stutter shows in them, not in the average)
+    const int kept = (std::min)(g_frames, KEPT_FRAMES);
+    std::sort(g_totals, g_totals + kept);
+    const double median = kept ? ms(g_totals[kept / 2]) : 0, p95 = kept ? ms(g_totals[kept * 95 / 100]) : 0;
+    int at = std::snprintf(line, sizeof line, "profile: %.1f fps, %d frames; frame med %.1f p95 %.1f ms; ms avg/max:", g_frames / seconds,
+                           g_frames, median, p95);
     const double per = 1.0 / g_frames;
     for (int p = 0; p < PARTS; ++p)
         at += std::snprintf(line + at, sizeof line - at, " %s %.2f/%.1f", NAMES[p], ms(g_sum[p]) * per, ms(g_max[p]));
@@ -289,6 +297,7 @@ void frame_end() {
         g_lock_sum += g_lock_frame;
         g_light_sum += g_light_frame;
         g_zcopy_sum += g_zcopy_frame;
+        if (g_frames < KEPT_FRAMES) g_totals[g_frames] = total;
         ++g_frames;
     }
     for (int p = 0; p < PARTS; ++p) g_frame[p] = 0;

@@ -55,7 +55,10 @@
 #           A<seconds> Alt+Tab away from the game (real keys), a screenshot of its window
 #           (<Shot>_<n>_away.png), and Alt+Tab back after that many seconds;
 #           ^<code> a key with Ctrl (^90 = Ctrl+Z), +<code> with Shift, l<x>:<y>-<x>:<y> a drag with the left
-#           button (moving an object in the editor), b<x>:<y>-<x>:<y> the same with the right button, x<seconds> follows the game when it starts
+#           button (moving an object in the editor), b<x>:<y>-<x>:<y> the same with the right button,
+#           g<x>:<y>-<x>:<y>:<ms>[:<period>[:<l|r|n>[:<every>]]] a fast drag back and forth between the two points for
+#           <ms> ms (a brush waved over the map; n: only the mouse moved, no button; <every> 0: <ms> moves on a fixed
+#           path, the same in every run), x<seconds> follows the game when it starts
 #           again (LocoFix restart.cpp: StartEditorMode, File > Play the map / Back to the
 #           menu) - the test goes on with the new process of the same exe
 # -Editor   start the game in editor mode (LocoFix --editor; the File menu, decals as objects)
@@ -628,6 +631,32 @@ if ($Steps) {
       Start-Sleep -Milliseconds 50
       [void][W]::PostMessage($game, 0x8001, [IntPtr]$(if ($Matches[1] -ceq 'j') { 0x0201 } else { 0x0202 }), [IntPtr](($y -shl 16) -bor $x))
       "Left button $(if ($Matches[1] -ceq 'j') { 'down' } else { 'up' }) at ${x},${y}"
+    } elseif ($vk -cmatch '^g(\d+):(\d+)-(\d+):(\d+):(\d+)(?::(\d+))?(?::([lrn]))?(?::(\d+))?$') {
+      # a fast drag back and forth (a brush waved over the map): g<x0>:<y0>-<x1>:<y1>:<ms>[:<period>[:<l|r|n>[:<every>]]] -
+      # the button pressed at the first point (l left, the default; r right; n none: the mouse only moved), the cursor
+      # going to the second point and back every <period> ms (800) for <ms> ms, a move every <every> ms (8: a 125 Hz
+      # mouse; 0: a fixed path - <ms> moves, <period> moves there and back), the button let go where the cursor is then;
+      # the moves sent and their rate are printed
+      $x0, $y0, $x1, $y1 = [int]$Matches[1], [int]$Matches[2], [int]$Matches[3], [int]$Matches[4]
+      $total = [int]$Matches[5]; $period = if ($Matches[6]) { [int]$Matches[6] } else { 800 }
+      $button = if ($Matches[7]) { $Matches[7] } else { 'l' }; $every = if ($Matches[8]) { [int]$Matches[8] } else { 8 }
+      $down, $up = if ($button -eq 'r') { 0x0204, 0x0205 } else { 0x0201, 0x0202 }
+      [void][W]::PostMessage($game, 0x8001, [IntPtr]0x0200, [IntPtr](($y0 -shl 16) -bor $x0))
+      Start-Sleep -Milliseconds 150
+      if ($button -ne 'n') { [void][W]::PostMessage($game, 0x8001, [IntPtr]$down, [IntPtr](($y0 -shl 16) -bor $x0)) }
+      # <every> 0: the same places in every run - <ms> moves, <period> moves a way there and back, 1 ms apart
+      $clock = [Diagnostics.Stopwatch]::StartNew(); $moves = 0; $x = $x0; $y = $y0
+      while ($(if ($every -eq 0) { $moves -lt $total } else { $clock.ElapsedMilliseconds -lt $total })) {
+        $phase = if ($every -eq 0) { ($moves % $period) / $period } else { ($clock.ElapsedMilliseconds % $period) / $period }
+        $f = if ($phase -lt 0.5) { 2 * $phase } else { 2 - 2 * $phase }
+        $x = $x0 + [int](($x1 - $x0) * $f); $y = $y0 + [int](($y1 - $y0) * $f)
+        [void][W]::PostMessage($game, 0x8001, [IntPtr]0x0200, [IntPtr](($y -shl 16) -bor $x)); $moves++
+        [Threading.Thread]::Sleep([Math]::Max(1, $every))
+      }
+      $spent = $clock.ElapsedMilliseconds
+      Start-Sleep -Milliseconds 50
+      if ($button -ne 'n') { [void][W]::PostMessage($game, 0x8001, [IntPtr]$up, [IntPtr](($y -shl 16) -bor $x)) }
+      "Wave ${x0},${y0} - ${x1},${y1} ($button): $moves moves in $spent ms ($([Math]::Round($moves * 1000.0 / [Math]::Max(1, $spent))) a second)"
     } elseif ($vk -match '^l(\d+):(\d+)-(\d+):(\d+)$') {
       # left button drag: press at the first point, move to the second in 10 steps, release
       $x0, $y0, $x1, $y1 = [int]$Matches[1], [int]$Matches[2], [int]$Matches[3], [int]$Matches[4]

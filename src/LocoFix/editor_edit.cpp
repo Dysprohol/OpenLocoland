@@ -8186,12 +8186,22 @@ constexpr UINT_PTR HEIGHT_TIMER = 0x4c48;
 struct FrameTimes {
     int frames = 0;
     double began = 0, scene = 0, contours = 0, tool = 0, bar = 0, options = 0;
+    double last = 0;            // the last frame's start
+    std::vector<float> gaps;    // the time from each frame's start to the next one's (ms): a stutter is in their worst
 } g_frame_times;
 
 void stroke_timing_begin() {
     g_frame_times = FrameTimes();
-    g_frame_times.began = ground_clock();
+    g_frame_times.began = g_frame_times.last = ground_clock();
+    g_frame_times.gaps.reserve(1024);
     ground_times(true);
+}
+
+// A frame of the editor begins (DrawScene_editor): the time since the last one, for the stroke's line.
+void stroke_timing_frame() {
+    const double t = ground_clock();
+    if (g_frame_times.gaps.size() < 4096) g_frame_times.gaps.push_back(static_cast<float>(t - g_frame_times.last));
+    g_frame_times.last = t;
 }
 
 // A stroke's log line (a test, or a stroke whose frames were slow - over 20 ms a frame).
@@ -8201,10 +8211,14 @@ void stroke_timing_end(const char* what, int steps) {
     const GroundTimes t = ground_times(true);
     if (!g_test && (f.frames == 0 || ms / f.frames <= 20)) return;
     const double per = f.frames ? 1.0 / f.frames : 0;
-    patch::log("editor: %s stroke: %d steps, %d frames in %.0f ms (%.0f fps); relief %.0f ms (%d), textures %.0f ms (%d writes, %d locks), "
-               "brush %.0f ms (%d); a frame: scene %.1f, contours %.1f, tool %.1f, bar %.1f, rows %.1f ms",
-               what, steps, f.frames, ms, f.frames * 1000 / (std::max)(1.0, ms), t.relief, t.reliefs, t.upload, t.uploads, t.locks,
-               t.paint, t.paints, f.scene * per, f.contours * per, f.tool * per, f.bar * per, f.options * per);
+    // the frames' times (from one frame's start to the next): the middle one and the worst - a stutter is the worst
+    std::vector<float> gaps = f.gaps;
+    std::sort(gaps.begin(), gaps.end());
+    const double median = gaps.empty() ? 0 : gaps[gaps.size() / 2], worst = gaps.empty() ? 0 : gaps.back();
+    patch::log("editor: %s stroke: %d steps, %d frames in %.0f ms (%.0f fps, frame med %.1f max %.1f ms); relief %.0f ms (%d), textures %.0f ms "
+               "(%d writes, %d locks), brush %.0f ms (%d); a frame: scene %.1f, contours %.1f, tool %.1f, bar %.1f, rows %.1f ms",
+               what, steps, f.frames, ms, f.frames * 1000 / (std::max)(1.0, ms), median, worst, t.relief, t.reliefs, t.upload, t.uploads,
+               t.locks, t.paint, t.paints, f.scene * per, f.contours * per, f.tool * per, f.bar * per, f.options * per);
 }
 int g_spacing = 16;   // Decals: the least distance between two decals, px (< and >)
 constexpr int MIN_SPACING = 4, MAX_SPACING = 64, SPACING_STEP = 4;
@@ -20322,6 +20336,7 @@ void __fastcall DrawScene_editor(void* g, void* edx, int draw) {
     const soft::Window soft_window;   // the overlay's software pictures without a lock (fix 61)
     if (held) {
         ++g_frame_times.frames;
+        stroke_timing_frame();
         prof::Lap frame;
         draw_map_frame();
         frame.to(prof::ED_FRAME);
