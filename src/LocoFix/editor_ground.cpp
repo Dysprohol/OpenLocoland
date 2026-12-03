@@ -15,8 +15,9 @@
 // a 128 x 128 patch of a maps\lNN\lNN.vid for each, laid mirrored so it tiles without seams); nothing
 // of the pictures is in the repository; then File > New's meadow, drawn at each pixel as a new map's
 // ground is (ground_meadow); after them come the player's own pictures of the folder
-// mods\textures (read_own_textures). A painted pixel is the texture's colour, so the map's own image
-// carries it and needs neither the campaign grounds nor the pictures on another computer. A stroke
+// mods\textures and of each mod in use's textures\ (read_own_textures). A painted pixel is the texture's
+// colour, so the map's own image carries it and needs neither the campaign grounds nor the pictures (nor
+// the mod they came with) on another computer. A stroke
 // keeps the rectangle it changed before and after (PaintPatch, one step of the history). A map made on a campaign terrain keeps pointing at the
 // player's lNN.vid until it is painted; then it gets <name>.vid of its own when saved.
 //
@@ -30,6 +31,7 @@
 #include "shadow_bake.h"
 #include "editor_text.h"
 #include "rail_rules.h"
+#include "mods.h"
 
 #include <ddraw.h>
 #include <wincodec.h>
@@ -85,17 +87,29 @@ std::vector<GroundTexture> g_texture_infos;
 bool g_textures_read = false;
 
 // The player's own textures: the pictures of the game folder's mods\textures\ (PNG, BMP or JPEG, read
-// with Windows' own WIC), after the game's in the row, by name; each laid side by side as it is at first (a
+// with Windows' own WIC), then those of each mod in use's own textures\ folder (mods\<id>\textures\, or
+// maps\<map>\mods\<id>\textures\ for a mod a map brings along; mods.h mods_in_use, in the order the mods
+// were applied), after the game's in the row, by name in each folder - a mod's named <id>:<file name>, so
+// two mods' files never clash; each laid side by side as it is at first (a
 // plain repeat at its own size, every copy upright; the game's start mirrored - ground_texture_lay), a PNG's
 // transparency kept (a transparent pixel paints nothing, a half transparent one blends by its alpha; BMP
 // and JPEG are opaque). A picture that cannot be read, is too small or too big, or would go past the
-// count or the memory they may take all together is left out, with a line in LocoFix.log and the
-// count in the Paint tool's row and status line - never more than that.
+// count or the memory its folder may take is left out, with a line in LocoFix.log (a mod's also in
+// logs\mods.txt) and the count in the Paint tool's row and status line - never more than that.
+//
+// The limits: mods\textures keeps its own (32 pictures, 4 million pixels), whatever the mods bring; the
+// mods have a pool of their own beside it (64 pictures, 4 million pixels for all of them), and one mod may
+// take at most a quarter of it (16 pictures, a million pixels: one 1024 x 1024, or sixteen 256 x 256), so
+// neither one mod nor all of them can push the player's own pictures out, and one big mod leaves room for
+// three more. Together 16 MB at most (2 bytes a pixel) in the 32-bit game's memory, and 24 + 32 + 64 = 120
+// textures, under BED_TEXTURE (a pixel's texture is a byte).
 const wchar_t OWN_FOLDER[] = L"mods\\textures";
 const wchar_t OWN_README[] = L"_README.txt";   // the folder's note, build.py's OWN_README: skipped without a word
 constexpr int OWN_MIN = 8, OWN_MAX = 1024;           // px a side
-constexpr int OWN_COUNT = 32;                        // pictures at most
+constexpr int OWN_COUNT = 32;                        // pictures at most (mods\textures)
 constexpr size_t OWN_PIXELS = size_t(4) << 20;       // all of them together (8 MB at 2 bytes a pixel)
+constexpr int MODS_COUNT = 64, MOD_COUNT = 16;       // the mods' pictures: all mods together, one mod
+constexpr size_t MODS_PIXELS = size_t(4) << 20, MOD_PIXELS = size_t(1) << 20;
 constexpr unsigned long long OWN_FILE = 32ull << 20; // a file's bytes at most
 int g_own_skipped = 0;
 
@@ -249,86 +263,172 @@ bool picture_name(const std::wstring& name) {
     return ext == L"png" || ext == L"bmp" || ext == L"jpg" || ext == L"jpeg";
 }
 
-void read_own_textures() {
-    std::vector<std::wstring> names;
+// A folder of own pictures: mods\textures, or a mod's textures\ (`id` and `title` its own).
+struct OwnFolder {
+    std::wstring path;     // relative to the game folder
+    std::string where;     // the same for the log
+    std::string id, title;
+    std::vector<std::wstring> names;   // its pictures, by name (case ignored)
+    std::vector<unsigned long long> sizes;
+};
+
+// What a folder's pictures may take: a count and pixels, each with the reason a picture past it is left out for.
+struct OwnPool {
+    int count, max_count;
+    size_t pixels, max_pixels;
+    std::string too_many, too_big;
+};
+
+std::string utf8_of(const std::wstring& w) {
+    if (w.empty()) return {};
+    const int n = WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()), nullptr, 0, nullptr, nullptr);
+    std::string s(n > 0 ? n : 0, '\0');
+    if (n > 0) WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()), &s[0], n, nullptr, nullptr);
+    return s;
+}
+
+// A line of a mod's textures for logs\mods.txt (UTF-8): "<id>: textures\<file> ...".
+void mod_note(const OwnFolder& f, const std::wstring& name, const std::string& what) {
+    if (!f.id.empty()) mods_report_add(f.id + ": textures\\" + utf8_of(name) + " " + what);
+}
+
+void list_own_folder(OwnFolder& folder) {
     WIN32_FIND_DATAW f;
-    HANDLE find = FindFirstFileW((std::wstring(OWN_FOLDER) + L"\\*").c_str(), &f);
+    HANDLE find = FindFirstFileW((folder.path + L"\\*").c_str(), &f);
     if (find == INVALID_HANDLE_VALUE) return;   // no folder, or nothing in it
+    std::vector<std::wstring> names;
     std::vector<unsigned long long> sizes;
     do {
         if ((f.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || _wcsicmp(f.cFileName, OWN_README) == 0) continue;
         if (!picture_name(f.cFileName)) {
-            patch::log("ground: mods\\textures\\%s is not a PNG, BMP or JPEG picture - left alone",
+            patch::log("ground: %s\\%s is not a PNG, BMP or JPEG picture - left alone", folder.where.c_str(),
                        ui_narrow(f.cFileName).c_str());
+            mod_note(folder, f.cFileName, "is not a PNG, BMP or JPEG picture - left alone");
             continue;
         }
         names.push_back(f.cFileName);
         sizes.push_back((static_cast<unsigned long long>(f.nFileSizeHigh) << 32) | f.nFileSizeLow);
     } while (FindNextFileW(find, &f));
     FindClose(find);
-    if (names.empty()) return;
     std::vector<size_t> order(names.size());
     for (size_t i = 0; i < order.size(); ++i) order[i] = i;
     std::sort(order.begin(), order.end(), [&](size_t a, size_t b) { return _wcsicmp(names[a].c_str(), names[b].c_str()) < 0; });
+    for (size_t i : order) {
+        folder.names.push_back(names[i]);
+        folder.sizes.push_back(sizes[i]);
+    }
+}
+
+void read_own_textures() {
+    std::vector<OwnFolder> folders(1);
+    folders[0].path = OWN_FOLDER;
+    folders[0].where = "mods\\textures";
+    for (const ModFolder& m : mods_in_use()) {   // the mods in use, in their order; none while they are off
+        OwnFolder f;
+        f.where = m.rel + "\\textures";
+        const int n = MultiByteToWideChar(CP_ACP, 0, f.where.c_str(), -1, nullptr, 0);
+        if (n <= 1) continue;
+        f.path.resize(n - 1);
+        MultiByteToWideChar(CP_ACP, 0, f.where.c_str(), -1, &f.path[0], n);
+        f.id = m.id;
+        f.title = m.title;
+        folders.push_back(f);
+    }
+    size_t total = 0;
+    for (OwnFolder& f : folders) {
+        list_own_folder(f);
+        total += f.names.size();
+    }
+    if (!total) return;
 
     const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
     IWICImagingFactory* wic = nullptr;
     if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic)))) {
-        patch::log("ground: Windows' picture reader (WIC) is not available - the %u pictures of mods\\textures are left out",
-                   static_cast<unsigned>(names.size()));
-        g_own_skipped = static_cast<int>(names.size());
+        patch::log("ground: Windows' picture reader (WIC) is not available - the %u own pictures are left out",
+                   static_cast<unsigned>(total));
+        for (const OwnFolder& f : folders)
+            for (const std::wstring& name : f.names) mod_note(f, name, "left out: Windows' picture reader (WIC) is not available");
+        g_own_skipped = static_cast<int>(total);
     } else {
-        size_t pixels_used = 0;
-        int taken = 0;
-        for (size_t i : order) {
-            const std::string shown = ui_narrow(names[i]);
-            auto skip = [&](const std::string& why) {
-                patch::log("ground: mods\\textures\\%s left out: %s", shown.c_str(), why.c_str());
-                ++g_own_skipped;
-            };
-            if (taken >= OWN_COUNT || g_textures.size() >= BED_TEXTURE) {
-                skip("more than " + std::to_string(OWN_COUNT) + " pictures (the first ones by name are used)");
-                continue;
-            }
-            if (sizes[i] > OWN_FILE) {
-                skip("the file is bigger than " + std::to_string(OWN_FILE >> 20) + " MB");
-                continue;
-            }
-            Texture t;
-            std::string why;
-            try {
-                if (!decode_picture(wic, std::wstring(OWN_FOLDER) + L"\\" + names[i], t.w, t.h, t.patch, t.alpha, why)) {
-                    skip(why);
+        OwnPool shared{0, OWN_COUNT, 0, OWN_PIXELS,
+                       "more than " + std::to_string(OWN_COUNT) + " pictures (the first ones by name are used)",
+                       "the pictures before it take all the room there is for them (" + std::to_string(OWN_PIXELS >> 20) +
+                           " million pixels together)"};
+        OwnPool mods{0, MODS_COUNT, 0, MODS_PIXELS,
+                     "the mods before it took the " + std::to_string(MODS_COUNT) + " pictures all mods may have together",
+                     "the mods' pictures before it take all the room there is for them (" + std::to_string(MODS_PIXELS >> 20) +
+                         " million pixels for all mods together)"};
+        for (const OwnFolder& folder : folders) {
+            OwnPool mod{0, MOD_COUNT, 0, MOD_PIXELS,
+                        "more than " + std::to_string(MOD_COUNT) + " pictures of one mod (the first ones by name are used)",
+                        "the mod's pictures before it take all the room one mod has (" + std::to_string(MOD_PIXELS >> 20) +
+                            " million pixels)"};
+            std::vector<OwnPool*> pools;
+            if (folder.id.empty()) pools = {&shared};
+            else pools = {&mod, &mods};
+            for (size_t i = 0; i < folder.names.size(); ++i) {
+                const std::string shown = ui_narrow(folder.names[i]);
+                auto skip = [&](const std::string& why) {
+                    patch::log("ground: %s\\%s left out: %s", folder.where.c_str(), shown.c_str(), why.c_str());
+                    mod_note(folder, folder.names[i], "left out: " + why);
+                    ++g_own_skipped;
+                };
+                std::string full;
+                for (const OwnPool* p : pools)
+                    if (full.empty() && p->count >= p->max_count) full = p->too_many;
+                if (full.empty() && g_textures.size() >= BED_TEXTURE) full = "the editor has no more room for textures";
+                if (!full.empty()) {
+                    skip(full);
                     continue;
                 }
-            } catch (const std::bad_alloc&) {
-                skip("not enough memory to read it");
-                continue;
+                if (folder.sizes[i] > OWN_FILE) {
+                    skip("the file is bigger than " + std::to_string(OWN_FILE >> 20) + " MB");
+                    continue;
+                }
+                Texture t;
+                std::string why;
+                try {
+                    if (!decode_picture(wic, folder.path + L"\\" + folder.names[i], t.w, t.h, t.patch, t.alpha, why)) {
+                        skip(why);
+                        continue;
+                    }
+                } catch (const std::bad_alloc&) {
+                    skip("not enough memory to read it");
+                    continue;
+                }
+                for (const OwnPool* p : pools)
+                    if (full.empty() && p->pixels + t.patch.size() > p->max_pixels) full = p->too_big;
+                if (!full.empty()) {
+                    skip(full);
+                    continue;
+                }
+                for (OwnPool* p : pools) {
+                    ++p->count;
+                    p->pixels += t.patch.size();
+                }
+                // the swatch's colour: the average of what it paints (a pixel weighed by its alpha)
+                uint64_t r = 0, g = 0, bl = 0, n = 0;
+                for (size_t k = 0; k < t.patch.size(); ++k) {
+                    const uint16_t c = t.patch[k];
+                    const uint64_t a = t.alpha.empty() ? 1 : t.alpha[k];
+                    r += (c >> 11) * a;
+                    g += ((c >> 5) & 63) * a;
+                    bl += (c & 31) * a;
+                    n += a;
+                }
+                if (n) t.info.mean = static_cast<uint16_t>(((r / n) << 11) | ((g / n) << 5) | (bl / n));
+                t.info.english = folder.id.empty() ? shown : folder.id + ":" + shown;   // its file's name, a mod's id before it
+                t.info.mod = folder.title;
+                t.info.own = t.info.available = t.sampled = true;
+                t.lay.mirrored = false;   // side by side at first, every copy upright
+                g_textures.push_back(std::move(t));
+                const Texture& added = g_textures.back();
+                patch::log("ground: %s\\%s: %d x %d px%s - %s", folder.where.c_str(), shown.c_str(), added.w, added.h,
+                           added.alpha.empty() ? "" : ", with transparency", added.info.english.c_str());
+                mod_note(folder, folder.names[i],
+                         std::to_string(added.w) + " x " + std::to_string(added.h) + " px: the texture " + folder.id + ":" +
+                             utf8_of(folder.names[i]) + " of the editor's Paint tool");
             }
-            if (pixels_used + t.patch.size() > OWN_PIXELS) {
-                skip("the pictures before it take all the room there is for them (" + std::to_string(OWN_PIXELS >> 20) +
-                     " million pixels together)");
-                continue;
-            }
-            pixels_used += t.patch.size();
-            // the swatch's colour: the average of what it paints (a pixel weighed by its alpha)
-            uint64_t r = 0, g = 0, bl = 0, n = 0;
-            for (size_t k = 0; k < t.patch.size(); ++k) {
-                const uint16_t c = t.patch[k];
-                const uint64_t a = t.alpha.empty() ? 1 : t.alpha[k];
-                r += (c >> 11) * a;
-                g += ((c >> 5) & 63) * a;
-                bl += (c & 31) * a;
-                n += a;
-            }
-            if (n) t.info.mean = static_cast<uint16_t>(((r / n) << 11) | ((g / n) << 5) | (bl / n));
-            t.info.english = shown;   // its file's name
-            t.info.own = t.info.available = t.sampled = true;
-            t.lay.mirrored = false;   // side by side at first, every copy upright
-            g_textures.push_back(std::move(t));
-            ++taken;
-            patch::log("ground: mods\\textures\\%s: %d x %d px%s", shown.c_str(), g_textures.back().w, g_textures.back().h,
-                       g_textures.back().alpha.empty() ? "" : ", with transparency");
         }
     }
     release_com(wic);
@@ -419,7 +519,7 @@ void read_textures() {
     const size_t game = g_textures.size();
     read_own_textures();
     for (const Texture& t : g_textures) g_texture_infos.push_back(t.info);
-    patch::log("ground: %u textures (%u of the game's, %u of mods\\textures, %d pictures there left out)",
+    patch::log("ground: %u textures (%u of the game's, %u own of mods\\textures and the mods' textures, %d own pictures left out)",
                static_cast<unsigned>(g_textures.size()), static_cast<unsigned>(game),
                static_cast<unsigned>(g_textures.size() - game), g_own_skipped);
 }

@@ -394,6 +394,10 @@ when you come back you get yours again.
 The folder's `_README.txt`, in your game's language, says all this. Setup writes it again at every
 update, but never touches your pictures.
 
+A mod can bring textures too, in a `textures` folder of its own (`mods\<the mod>\textures\`). They come
+after yours, named after the mod and the file (`grass-pack:grass.png`), and the hint by the cursor says
+which mod a texture is from. With the launcher's **Mods** box off they are not there ([MODDING.md](MODDING.md)).
+
 The editor reads the folder when it first needs the textures, so start the game again after adding
 pictures. A picture it cannot take (broken, too small, too big, one too many) is left out: the row and
 the status line say **LEFT OUT:** and how many, and `logs\LocoFix.log` says which and why.

@@ -1589,7 +1589,7 @@ shows as it was painted. Checked in the game (Polish, 1920 x 1080 full screen, P
 moved painted again with a 104 px brush - no blob or ring repeating in them - and, the map saved and
 loaded again, all 23 named by Alt+click from the picture ("texture: Sand (taken from the picture)" ...).
 **The player's own textures** (`editor_ground.cpp` `read_own_textures`, since 2026-11-20 - the first
-mod support): the pictures of the game folder's `mods\textures\` - PNG, BMP or JPEG (`.png`, `.bmp`,
+mod support; since 2026-12-03 also a mod's own, below): the pictures of the game folder's `mods\textures\` - PNG, BMP or JPEG (`.png`, `.bmp`,
 `.jpg`, `.jpeg`; read with Windows' own WIC, its first frame), any size from 8 x 8 to 1024 x 1024 px -
 come after the game's in the row, behind OWN: (`OptOwnTextures`), in the order of their file names
 (case ignored), each named by its file's name (with the extension, in the pack's code page). An own
@@ -1650,6 +1650,29 @@ makes; the four pictures, a subfolder with one of them and an edited note put in
 Setup again over it (an update, the language kept): the pictures and the subfolder untouched (the same
 SHA-256), the note written again (the one file it put in), and the installed editor reading the four
 with no LEFT OUT and no line about the note.
+*A mod's own* (since 2026-12-03, mods.md "A mod's ground textures"): after the pictures of `mods\textures\` come those
+of each mod in use's `textures\` folder (`mods\<id>\textures\`, `maps\<map>\mods\<id>\textures\` for a map's mod;
+`mods.cpp` `mods_in_use`, in the order the mods were applied), read the same way, behind the same OWN: and counted in
+the same LEFT OUT:, each named `<id>:<file name>` (`GroundTexture::english`; the mod's name in `GroundTexture::mod`,
+for the swatch's tip and the hint's "from the mod ..."). `mods\textures\` keeps the limits above for itself; the mods
+share 64 pictures and 4 million pixels, a mod at most 16 and a million (`MODS_COUNT`, `MODS_PIXELS`, `MOD_COUNT`,
+`MOD_PIXELS`), and each mod's pictures, taken or left out, are named in `logs\mods.txt` too. The painted pixels are
+the map's, as for every texture: the map needs the mod no more. Checked in the game (the test rig, English, the
+template map, 2026-12-03): `mods\textures\stripes.png` (green), two
+texture-only mods `tex-a` and `tex-b` with a `stripes.png` each (red 64 x 64, blue 96 x 96), a map's mod `tex-c`
+(`dots.png`) and the example mortar-test's `shelled_earth.png`, with a broken PNG, a text file and a 2048 x 16 picture
+among them - at 1024 x 768 the row OWN: with five swatches and LEFT OUT: 2, the tips "stripes.png", "tex-a:stripes.png -
+from the mod Texture pack A", "tex-b:stripes.png - from the mod Texture pack B", the hint's second line "from the mod
+Texture pack A"; each painted in a band with the hard edge, Alt+click naming each ("texture: tex-a:stripes.png (taken
+from the picture)"), saved, and the saved `textest.vid`'s picture read with `map_tool.py`: all 28121 pixels inside
+each band exactly the texture as laid side by side; loaded again the same, the pipette naming all five from the
+picture; Run the level and the map played showed the same bands; with `tex-a` off (`enabled=0`) the map opened with
+its red band as painted, the row without its swatch and the pipette calling that band the original; with the
+launcher's box Mods off only `mods\textures\` and the map's `tex-c` in the row; at 1920 x 1080 the row on one line,
+`tex-b` painted and named. With more (a mod of two 1024 x 1024, one of 17 small pictures, three of 16): 65 own
+swatches in two rows at 1024 x 768, LEFT OUT: 9 - "tex-k: textures\big2.png left out: the mod's pictures before it
+take all the room one mod has (1 million pixels)", "tex-m1: textures\p17.png left out: more than 16 pictures of one
+mod", five of `tex-m4` past the 64.
 **TURN and LAYING** (since 2026-11-20): while a texture is painted the row has TURN: 0 90 180 270
 (`OptTurn`; R and E turn it a quarter clockwise and back, `turn` -> `turn_texture` - in the Paint
 tool's TEXTURE mode they turn nothing else, not an object still selected) and LAYING: SIDE BY SIDE /

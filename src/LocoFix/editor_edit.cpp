@@ -16740,6 +16740,10 @@ void draw_hint() {
     // map uses")
     std::vector<std::string> mods;
     if (tool() == Tool::Place && !nothing_picked()) mods.push_back(mods_title_of(place_nvid()));
+    if (tool() == Tool::Paint) {   // a mod's texture to paint with
+        const std::vector<GroundTexture>& t = ground_textures();
+        if (g_texture >= 0 && g_texture < static_cast<int>(t.size())) mods.push_back(t[g_texture].mod);
+    }
     if (tool() == Tool::Select)
         for (uint8_t* o : g_selection) {
             const std::string mod = removed(o) ? std::string() : mods_title_of(nvid_of(o));
@@ -17017,15 +17021,25 @@ OptionGroup strip_group() {
 // it under the mouse as the strip's icons have theirs), cut into groups no wider than the view takes,
 // as even as they can be, so the layout puts each on a row of its own when they do not fit beside the
 // others, and no row runs off the view (the game's 25 are 500 px: one row even at 640 x 480 or at three
-// times on 2560 x 1440; up to 32 own pictures after them can take two). The player's own pictures
-// (mods\textures) follow in groups of their own, the first labelled OWN:, then LEFT OUT: n when any
-// picture there could not be taken.
+// times on 2560 x 1440; up to 32 + 64 own pictures after them take as many rows as they need). The player's own
+// pictures (mods\textures, then each mod's textures\) follow in groups of their own, the first labelled OWN:, then
+// LEFT OUT: n when any picture there could not be taken. A mod's swatch is named <id>:<file> above it and
+// "from the mod ..." after that, as the hint names a mod's object.
 std::vector<OptionGroup> texture_groups() {
     std::vector<OptionGroup> groups;
     const std::vector<GroundTexture>& t = ground_textures();
     std::vector<int> game, own;
     for (int k = 0; k < static_cast<int>(t.size()); ++k)
         if (t[k].available) (t[k].own ? own : game).push_back(k);
+    // the swatches' tips, made once (the textures and the language stay while the game runs; a tip is a pointer)
+    static std::vector<std::string> tips;
+    if (tips.size() != t.size()) {
+        tips.assign(t.size(), std::string());
+        for (size_t k = 0; k < t.size(); ++k)
+            tips[k] = t[k].mod.empty() ? ground_texture_name(static_cast<int>(k))
+                                       : std::string(ground_texture_name(static_cast<int>(k))) + " - " +
+                                             ui_printf(ui_format("HintFromMod", "from the mod %s"), t[k].mod.c_str());
+    }
     float cw = 8;
     if (uint8_t* font = vid_by_number(CONTEXT_FONT_VID)) cw = at<float>(font, V_SIZE_X);
     const Box v = ui_view();
@@ -17045,7 +17059,7 @@ std::vector<OptionGroup> texture_groups() {
                 i.swatch = k;
                 i.lit = g_texture == k;
                 i.button = true;
-                i.tip = ground_texture_name(k);
+                i.tip = tips[k].c_str();
                 i.act = [k] {
                     g_texture = k;
                     MESSAGE("MsgTexture", "texture: %s", ground_texture_name(g_texture));

@@ -386,6 +386,10 @@ dodaniu obrazków uruchom grę ponownie. Obrazek, którego nie może wziąć (us
 jeden za dużo), pomija. Rząd pokazuje wtedy **POMINIETE:** i ile ich jest (wiersz stanu też), a plik
 `logs\LocoFix.log` mówi, które i dlaczego.
 
+Tekstury może też przynieść mod, we własnym folderze `textures` (`mods\<mod>\textures\`). Pojawiają się
+za twoimi, nazwane nazwą moda i pliku (`grass-pack:grass.png`), a podpowiedź przy kursorze mówi, z którego
+są moda. Przy wyłączonym w launcherze polu **Mods** ich nie ma ([MODDING.md](MODDING.md)).
+
 To, co namalujesz, trafia do obrazu terenu samej mapy. Zapisana albo wyeksportowana mapa wygląda więc
 tak samo na każdym komputerze, także bez twoich obrazków. Aktualizacje przez Setup nie ruszają twoich
 obrazków w tym folderze. Używaj tylko obrazków, do których masz prawo: własnych albo takich, których
