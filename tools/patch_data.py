@@ -1724,6 +1724,66 @@ def make_custom_edit_icon(vid_folder, output):
         shutil.rmtree(work, ignore_errors=True)
 
 
+# The way of a players' campaign's map page (menu.lgc CreateCampMenu, VID 971): direction 0 a dot of the way,
+# 1-20 the ring of a place not made yet - drawn here in the light green of the way on the game's own campaign
+# map (vid\482menu.vid), soft-edged as that line is; the container is the mission point's (vid\468.vid: 20 x 20
+# frames, a 12 x 12 tile at 4, 4), nothing of its picture kept.
+CAMPAIGN_WAY_COLOUR = (100, 196, 24)
+CAMPAIGN_WAY_FRAMES = 21
+
+
+def make_campaign_way(vid_folder, output):
+    """Writes `output` (vid\\971way.vid) in the container of vid\\468.vid of `vid_folder`. False (nothing
+    written) when that is not the image this expects."""
+    import csv
+    import json
+    import shutil
+    import tempfile
+    from PIL import Image, ImageDraw
+    import map_tool
+
+    path = os.path.join(vid_folder, "468.vid")
+    if not os.path.isfile(path):
+        return False
+    work = tempfile.mkdtemp(prefix="campaignway_")
+    try:
+        folder = os.path.join(work, "468")
+        map_tool.unpack(path, folder)
+        meta = json.load(open(os.path.join(folder, "vid.json"), encoding="utf-8"))
+        if meta["kind"] != "texture" or (meta["width"], meta["height"]) != (20, 20):
+            return False
+
+        def soft(draw_shape):   # drawn four times as big and reduced: soft edges
+            big = Image.new("L", (48, 48), 0)
+            draw_shape(ImageDraw.Draw(big))
+            alpha = big.resize((12, 12), Image.LANCZOS)
+            image = Image.new("RGBA", (12, 12), CAMPAIGN_WAY_COLOUR + (0,))
+            image.putalpha(alpha)
+            return image
+
+        dot = soft(lambda d: d.ellipse((16, 16, 31, 31), fill=255))
+        ring = soft(lambda d: d.ellipse((5, 5, 42, 42), outline=255, width=6))
+        sheet = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
+        sheet.paste(dot, (0, 0))
+        sheet.paste(ring, (16, 0))
+        sheet.save(os.path.join(folder, "texture_000.png"))
+        with open(os.path.join(folder, "tiles.tsv"), encoding="utf-8") as f:
+            rows = list(csv.DictReader((l for l in f if not l.startswith("#")), delimiter="\t"))
+        header = list(rows[0].keys())
+        with open(os.path.join(folder, "tiles.tsv"), "w", encoding="utf-8", newline="\n") as f:
+            f.write("\t".join(header) + "\n")
+            for k in range(CAMPAIGN_WAY_FRAMES):
+                row = {"tile": k, "unknown_00": rows[0]["unknown_00"] if k == 0 else "0x00000000", "texture": 0,
+                       "offsetX": 0 if k == 0 else 16, "offsetY": 0, "width": 12, "height": 12, "x": 4, "y": 4, "next": 0}
+                f.write("\t".join(str(row[c]) for c in header) + "\n")
+        meta.update(frameCount=CAMPAIGN_WAY_FRAMES, textures=1)
+        json.dump(meta, open(os.path.join(folder, "vid.json"), "w", encoding="utf-8"), indent=2)
+        map_tool.pack(folder, output)
+        return True
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
 # The palette's search (LocoFix editor_panel.cpp): its field, a brass plate with one long green read-out
 # under the menu device's window (vid\946search.vid, VID 946), and the magnifier in the device's round
 # socket at the window's bottom right (vid\947lens.vid, VID 947). The plate is the state bar's money plate

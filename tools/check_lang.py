@@ -161,7 +161,7 @@ def menu_pages(code):
 # number " 2 ", before the state's column: 25), "BY" before a mission's author (after " 1 " and a title of up to
 # 11 letters: 6), a mission won in the state's column (8, before the edit icon), one whose map is not there (12:
 # no icon, to the picture's edge).
-CAMPAIGN_WIDTHS = {"MenuCampaignsNone": 44, "MenuCampaignMissingWhy": 44, "MenuCampaignLockedWhy": 44,
+CAMPAIGN_WIDTHS = {"MenuCampaignsNone": 44, "MenuCampaignNotMadeWhy": 44, "MenuCampaignLockedWhy": 44,
                    "MenuCampaignProgress": 44 - 8, "MenuCampaignNotMade": 25, "MenuCampaignBy": 6,
                    "MenuCampaignWon": 8, "MenuCampaignMissing": 12}
 

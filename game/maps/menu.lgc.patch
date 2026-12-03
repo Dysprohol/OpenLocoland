@@ -5,7 +5,7 @@
 +#include "maps\script\unlock.lgc"   // option_unlock_all: the launcher's All missions option (LocoFix)
 +#include "maps\script\optfields.lgc"   // LocoFix's own fields on the settings page (the minimap's size)
  #define R_GAMMA 0
-@@ -50,2 +52,87 @@
+@@ -50,2 +52,97 @@
  #define MENU_EXIT     6
 +#define MENU_CUSTOM   7     // custom maps: from the OPENLOCOLAND page (or the strategic map's second page)
 +#define MENU_MODULE   8     // the OPENLOCOLAND page: the side column's first button
@@ -65,26 +65,36 @@
 +#define THANKS_LIST   "maps\\thanks.lst"
 +// The CUSTOM CAMPAIGNS page: the players' campaigns (docs/dev/formats.md "Campaigns") - a folder of maps\
 +// with a campaign.ini, its maps in subfolders. LocoFix finds them and reads their files (CampaignCount ...,
-+// src/LocoFix/campaigns.cpp, externs 232-236). The page lists the campaigns, a row each; a click (or up /
-+// down and Enter) opens one: its places in order, CAMP_ROWS of them at most - a mission's number, title and
-+// author (a lit lamp when it can be played: the first, and each one after a mission won; unlit further on),
-+// or "not made yet"; a mission won and one whose map is not there say so on the right, and the edit icon of
-+// the custom maps page opens a mission's map in the editor. A mission opens its
-+// briefing, whose start button loads it as a custom map is loaded; its script (initdefault.lgc) marks the
-+// level as the campaign's, a win records the player's progress, c<player>_<campaign> = the places won in
-+// order (menuend.lgc), and the menu comes back on the campaign's page (the return flag 3). The previous
-+// button, the left arrow and Esc go back: from a campaign to the list, from the list to the OPENLOCOLAND page.
++// src/LocoFix/campaigns.cpp, externs 232-238). The page lists the campaigns, a row each; a click (or up /
++// down and Enter) opens one as the game's strategic map shows its missions: a point a mission on a way
++// across the page (CAMP_POINT: VID 468's looks - won, the next one lit, not open yet - and the way's dots,
++// CAMP_WAY), laid out by LocoFix from the number of missions, up to CAMP_PAGE a page; a place not made yet is a
++// ring of the way's colour (CAMP_RING). The points' mouse tips name the missions (LocoFix answers them, CampaignShown);
++// the page's lines under the map say the mission chosen - the mouse over its point, up / down - with its
++// author and state, the edit icon that opens its map in the editor, and the progress. A click on a point (or
++// Enter on the one chosen) opens the mission's briefing, whose start button loads it as a custom map is
++// loaded; its script (initdefault.lgc) marks the level as the campaign's, a win records the player's
++// progress, c<player>_<campaign> = the places won in order (menuend.lgc), and the menu comes back on the
++// campaign's page (the return flag 3). The previous button, the left arrow and Esc go back - a page of the
++// map, then the list, then the OPENLOCOLAND page; the next button, the right arrow and Page Down turn on.
 +#define CAMP_ROWS     10
-+#define CAMP_Y       -66    // the first row, from the centre of the picture
++#define CAMP_Y       -66    // the list: the first row, from the centre of the picture
 +#define CAMP_DY       18    // between the rows
 +#define CAMP_STATE_X  84    // the state's column
-+#define CAMP_EDIT_X  160    // the edit icon
++#define CAMP_EDIT_X  160    // the edit icon, on the line of the mission chosen
 +#define CAMP_MSG_Y   106    // the page's last line (CUSTOM_MSG_Y)
++#define CAMP_INFO_Y   88    // the line of the mission chosen
++#define CAMP_POINT   970    // a mission's point (game/objects.override)
++#define CAMP_WAY     971    // the way between the points (never the item under the cursor)
++#define CAMP_RING    972    // a place not made yet: a ring of the way's colour, directions 1-20
++#define CAMP_PAGE     20    // points a page, as the game's map
 +#define CAMP_PLAYERS  "SOFTWARE\\Gromada\\steam\\Players"
 +extern CampaignOfLevel() 232;
 +extern CampaignCount() 234;
 +extern CampaignPlaces(int n) 235;
 +extern CampaignText(int n,int m,int what) 236;
++extern CampaignLayout(int n,int i,int what) 237;   // 0 pages, 1 / 2 a point's x / y, 4 the way's dots of a page, 5 / 6 one's x / y
++extern CampaignShown(int n,int page,int won) 238;   // the map page shown, for its points' mouse tips (0: none)
 +CampaignFolder(int n) { return CampaignText(n,0,0); }
 +CampaignTitle(int n) { return CampaignText(n,0,1); }
 +CampaignMission(int n,int m) { return CampaignText(n,m,2); }   // the folder of its map, "" for a place not made
@@ -93,7 +103,7 @@
 +CampaignMissionProblem(int n,int m) { return CampaignText(n,m,5); }   // why it cannot be played, "" when it can
 +CampaignMissionMap(int n,int m) { return CampaignText(n,m,6); }
  
-@@ -88,2 +175,32 @@
+@@ -88,2 +185,36 @@
  string load_list;
 +int custommenu_created=0,custom_count=0,custom_top=0,custom_shown=0;
 +string custom_folder[7];   // the maps shown: custom_top ... custom_top+custom_shown-1 of the list
@@ -113,7 +123,11 @@
 +int campmenu_created=0,camp_count=0,camp_open=0,camp_row=-1,camp_places=0,camp_mission=0,camp_msg_text=0;   // CUSTOM CAMPAIGNS
 +int camp_text[]={0,0,0,0,0,0,0,0,0,0};
 +int camp_state_text[]={0,0,0,0,0,0,0,0,0,0};
-+string camp_msg;   // why the row last picked cannot be played, on the page's last line
++string camp_msg;   // why the mission last picked cannot be played, on the page's last line
++int camp_page=0,camp_pages=1,camp_sel=0,camp_won=0,camp_first=1;   // the map page: its page, the mission chosen, the places won
++int camp_px[]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};   // the points of the page on the screen (-9999 none)
++int camp_py[]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
++int camp_info_text=0,camp_info_state=0,camp_edit=0;
 +int mods_text[]={0,0,0,0,0,0,0};
 +int mods_state_text[]={0,0,0,0,0,0,0};
 +int wheel=0,page_step=0;   // the mouse wheel in this frame; a text page turned by Page Up / Down or the wheel
@@ -126,7 +140,7 @@
 +#define BRIEF_LINES 14
 +int brief_pages=0;
  #include "maps\script\maps_create.lgc"
-@@ -129,2 +246,32 @@
+@@ -129,2 +260,32 @@
  }
 +// The pages of THANKS_LIST, 0 without it.
 +ThanksCount()
@@ -159,7 +173,7 @@
 +   return s;
 +}
  SetMenuState(int num){
-@@ -147,12 +294,21 @@
+@@ -147,12 +308,21 @@
      }
 +    if(num==MENU_CAMPAIGNS)   // back: from a campaign to the list, from the list to the OPENLOCOLAND page
 +      menu_prev=MenuCreate(475,0,X-151,Y+131,30);
@@ -184,7 +198,7 @@
 +    else 
 +    if(num==MENU_HELP || num==MENU_EXIT)
         menu_brief_text=PrintFile(X-175,Y-70+100,100,GetFileFromList("maps\\menu"+itoa(num)+".lst"),2);
-@@ -191,4 +347,18 @@
+@@ -191,4 +361,18 @@
      }
 -    menu_pict=MenuCreate(482+num,0,X,Y,10);
 -    menu_brief_head=PrintText(X+BREIF_HEAD_X,Y+BREIF_HEAD_Y,BREIF_HEAD_Z,GetString("strings","MenuHeader"+itoa(num)),3);
@@ -205,7 +219,7 @@
 +    }
 +    menu_brief_head=PrintText(X+BREIF_HEAD_X,Y+BREIF_HEAD_Y,BREIF_HEAD_Z,s,3);
    }
-@@ -198,2 +368,7 @@
+@@ -198,2 +382,7 @@
  SetMenuBriefState(int num){
 +  string s;
 +  if(num>0){
@@ -213,7 +227,7 @@
 +    brief_title=GetString("strings","MapHeader"+itoa(num));
 +  }
    if (menu_pict!=-1) Destroy(menu_pict);
-@@ -208,5 +383,8 @@
+@@ -208,5 +397,8 @@
    menu_start_text=PrintTextAtCenter(X,Y+131+100,100,GetString("strings","MenuBriefGo"),2);
 -  if(curr_page>0) 
 +  if(curr_page>0 || num<0)   // a custom map goes back to the list from its first page
@@ -224,7 +238,7 @@
 +  if(curr_page<0) curr_page=0;
 +  if(brief_pages-1>curr_page)
      menu_next=MenuCreate(476,0,X+152,Y+131,30);
-@@ -214,4 +392,6 @@
+@@ -214,4 +406,6 @@
      menu_pict=MenuCreate(501,0,X,Y,10);
 -    menu_brief_text=PrintFile(X-175,Y-70+100,100,GetFileFromList("maps\\l"+sprintf("%02i",num)+"\\brief.lst"),2);
 -    menu_brief_head=PrintText(X+BREIF_HEAD_X,Y+BREIF_HEAD_Y,BREIF_HEAD_Z,GetString("strings","MapHeader"+itoa(num)),3);
@@ -233,11 +247,11 @@
 +    else menu_brief_text=PrintText(X-175,Y-70+100,100,BriefingPageText(brief_list,curr_page,BRIEF_LINES),2);
 +    menu_brief_head=PrintText(X+BREIF_HEAD_X,Y+BREIF_HEAD_Y,BREIF_HEAD_Z,brief_title,3);
    }
-@@ -228,2 +408,3 @@
+@@ -228,2 +422,3 @@
  DisableButtons(){
 +  int j;
    MenuAction(467,0,act_menudisable);
-@@ -235,10 +416,25 @@
+@@ -235,10 +430,25 @@
    MenuAction(467,6,act_menustanddown);
 +  for (j=0;j<OL_BUTTONS_N;j++)
 +    MenuAction(OL_BUTTONS,j,act_menudisable);
@@ -266,12 +280,12 @@
 +    else 
 +      MenuAction(OL_BUTTONS,j,act_menustanddown);
  //w  MenuAction(467,MENU_OPTIONS,act_menudisable);
-@@ -277,3 +473,3 @@
+@@ -277,3 +487,3 @@
      {
 -      if (k<j) Action(MenuCreate(468,j,X+xmaps[j],Y+ymaps[j],20),act_menudisable,0,0);
 +      if (k<j && !option_unlock_all) Action(MenuCreate(468,j,X+xmaps[j],Y+ymaps[j],20),act_menudisable,0,0);
        else 
-@@ -285,2 +481,574 @@
+@@ -285,2 +495,659 @@
    levelmenu_created=1;
 +}
 +KillCustomMenu()
@@ -483,12 +497,28 @@
 +  if(s=="") s=english;
 +  return s;
 +}
++// The lines of the mission chosen away.
++CampInfoKill()
++{
++  if(camp_info_text) Destroy(camp_info_text);
++  camp_info_text=0;
++  if(camp_info_state) Destroy(camp_info_state);
++  camp_info_state=0;
++  if(camp_edit) Destroy(camp_edit);
++  camp_edit=0;
++  if(camp_msg_text) Destroy(camp_msg_text);
++  camp_msg_text=0;
++}
 +KillCampMenu()
 +{
 +  int j;
 +  if(campmenu_created){
 +    Genocide(472);
-+    Genocide(CUSTOM_EDIT);
++    Genocide(CAMP_POINT);
++    Genocide(CAMP_WAY);
++    Genocide(CAMP_RING);
++    CampInfoKill();
++    CampaignShown(0,0,0);
 +    for(j=0;j<CAMP_ROWS;j++)
 +    {
 +      if(camp_text[j]) Destroy(camp_text[j]);
@@ -522,9 +552,43 @@
 +  camp_text[j]=PrintText(X+CUSTOM_X+16,Y+CAMP_Y+j*CAMP_DY-6+100,100,s,f);
 +  if(state!="") camp_state_text[j]=PrintText(X+CAMP_STATE_X,Y+CAMP_Y+j*CAMP_DY-6+100,100,state,2);
 +}
++// The lines under the map: the mission chosen - its number, title and author, whether it is won or missing,
++// the edit icon of its map - and the progress, or why the mission last picked cannot be played.
++CampInfo()
++{
++  int m;
++  string s,t,state;
++  CampInfoKill();
++  GetRCX(MAIN_X);GetRCY(MAIN_Y);
++  m=camp_sel;
++  if(m>=1 && m<=camp_places)
++  {
++    s=sprintf("%2i ",m);
++    state="";
++    if(CampaignMission(camp_open,m)=="") s=s+CampText("MenuCampaignNotMade","NOT MADE YET");
++    else
++    {
++      s=s+CampaignMissionTitle(camp_open,m);
++      t=CampaignMissionAuthor(camp_open,m);
++      if(t!="") s=s+" "+CampText("MenuCampaignBy","BY")+" "+t;
++      if(CampaignMissionProblem(camp_open,m)!="") state=CampText("MenuCampaignMissing","NOT THERE");
++      else
++      {
++        if(m<=camp_won) state=CampText("MenuCampaignWon","WON");
++        camp_edit=MenuCreate(CUSTOM_EDIT,0,X+CAMP_EDIT_X,Y+CAMP_INFO_Y,20);
++        Action(camp_edit,act_menustandup,0,0);
++      }
++    }
++    camp_info_text=PrintText(X+CUSTOM_X-12,Y+CAMP_INFO_Y-6+100,100,s,2);
++    if(state!="") camp_info_state=PrintText(X+CAMP_STATE_X,Y+CAMP_INFO_Y-6+100,100,state,2);
++  }
++  s=camp_msg;
++  if(s=="") s=CampText("MenuCampaignProgress","MISSIONS WON:")+" "+itoa(camp_won)+" / "+itoa(camp_places);
++  camp_msg_text=PrintText(X+CUSTOM_X-12,Y+CAMP_MSG_Y+100,100,s,2);
++}
 +CreateCampMenu()
 +{
-+  int j,m,won,missing;
++  int j,k,m,x,y,won,missing;
 +  string s,t;
 +  if(campmenu_created) KillCampMenu();
 +  GetRCX(MAIN_X);GetRCY(MAIN_Y);
@@ -543,36 +607,76 @@
 +  else
 +  {
 +    camp_places=CampaignPlaces(camp_open);
-+    won=CampWon(camp_open);
-+    missing=0;
-+    for(j=0;j<CAMP_ROWS && j<camp_places;j++)
++    camp_pages=CampaignLayout(camp_open,0,0);
++    camp_won=CampWon(camp_open);
++    if(camp_sel<1 || camp_sel>camp_places)   // the mission to play next is chosen first
 +    {
-+      m=j+1;
-+      s=sprintf("%2i ",m);
-+      if(CampaignMission(camp_open,m)=="")
-+        CampRow(j,-1,s+CampText("MenuCampaignNotMade","NOT MADE YET"),"",0);
-+      else
++      camp_sel=camp_won+1;
++      if(camp_sel>camp_places) camp_sel=camp_places;
++      camp_page=CampaignLayout(camp_open,camp_sel,3);
++    }
++    if(camp_page>camp_pages-1) camp_page=camp_pages-1;
++    if(camp_page<0) camp_page=0;
++    CampaignShown(camp_open,camp_page,camp_won);
++    k=CampaignLayout(camp_open,camp_page,4);   // the way first, the points over it
++    for(j=0;j<k;j++)
++      MenuCreate(CAMP_WAY,0,X+CampaignLayout(camp_open,camp_page*1000+j,5),Y+CampaignLayout(camp_open,camp_page*1000+j,6),20);
++    camp_first=CampaignLayout(camp_open,camp_page,7);   // the pages share the missions evenly, CAMP_PAGE at most
++    k=CampaignLayout(camp_open,camp_page,8);
++    for(j=0;j<CAMP_PAGE;j++)
++    {
++      m=camp_first+j;
++      camp_px[j]=-9999;
++      if(j<k && m<=camp_places)
 +      {
-+        s=s+CampaignMissionTitle(camp_open,m);
-+        t=CampaignMissionAuthor(camp_open,m);
-+        if(t!="") s=s+" "+CampText("MenuCampaignBy","BY")+" "+t;
-+        if(CampaignMissionProblem(camp_open,m)!="")
-+        {
-+          missing=1;
-+          CampRow(j,-1,s,CampText("MenuCampaignMissing","NOT THERE"),0);
-+        }
-+        else if(m<=won) CampRow(j,1,s,CampText("MenuCampaignWon","WON"),1);
-+        else if(m==won+1) CampRow(j,1,s,"",1);
-+        else CampRow(j,0,s,"",1);   // not open yet: an unlit lamp
++        x=X+CampaignLayout(camp_open,m,1);
++        y=Y+CampaignLayout(camp_open,m,2);
++        camp_px[j]=x;
++        camp_py[j]=y;
++        // the game's looks (CreateLevelMenu): won as it stands, the next one lit, the others off
++        if(CampaignMission(camp_open,m)=="") MenuCreate(CAMP_RING,j+1,x,y,20);   // not made yet: a ring
++        else if(CampaignMissionProblem(camp_open,m)!="" || m>camp_won+1) Action(MenuCreate(CAMP_POINT,j,x,y,20),act_menudisable,0,0);
++        else if(m<=camp_won) MenuCreate(CAMP_POINT,j,x,y,20);
++        else Action(MenuCreate(CAMP_POINT,j,x,y,20),act_menustandup,0,0);
 +      }
 +    }
-+    s=camp_msg;
-+    if(s=="" && missing) s=CampText("MenuCampaignMissingWhy","A MAP OF THIS CAMPAIGN IS NOT IN ITS FOLDER.");
-+    if(s=="") s=CampText("MenuCampaignProgress","MISSIONS WON:")+" "+itoa(won)+" / "+itoa(camp_places);
++    if(camp_page<camp_pages-1) { if(!menu_next) menu_next=MenuCreate(476,0,X+152,Y+131,30); }
++    else if(menu_next) { Destroy(menu_next); menu_next=0; }
++    campmenu_created=1;
++    CampInfo();
++    return;
 +  }
 +  if(s!="")
 +    camp_msg_text=PrintText(X+CUSTOM_X-12,Y+CAMP_MSG_Y+100,100,s,2);
 +  campmenu_created=1;
++}
++// Mission m chosen: its lines (and its page when it is on another).
++CampChoose(int m)
++{
++  if(m<1) m=camp_places;
++  if(m>camp_places) m=1;
++  if(m==camp_sel) return;
++  camp_sel=m;
++  camp_msg="";
++  if(CampaignLayout(camp_open,m,3)!=camp_page)
++  {
++    camp_page=CampaignLayout(camp_open,m,3);
++    CreateCampMenu();
++  }
++  else CampInfo();
++}
++// The map turned by n pages.
++CampTurn(int n)
++{
++  int p;
++  p=camp_page+n;
++  if(p<0 || p>camp_pages-1) return 0;
++  PlaySFX(24);
++  camp_page=p;
++  camp_sel=CampaignLayout(camp_open,camp_page,7);
++  camp_msg="";
++  CreateCampMenu();
++  return 1;
 +}
 +// The page, on the list (n 0) or on campaign n.
 +OpenCampMenu(int n)
@@ -582,6 +686,8 @@
 +  brief_exists=0;
 +  camp_open=n;
 +  camp_row=-1;
++  camp_sel=0;
++  camp_page=0;
 +  SetMenuState(MENU_CAMPAIGNS);
 +  CreateCampMenu();
 +  EnableButtons(MENU_CAMPAIGNS);
@@ -611,60 +717,53 @@
 +  }
 +  return -1;
 +}
-+// The row whose edit icon is at the y of the screen, or -1.
-+CampEditAt(int y)
++// The edit icon of the mission chosen: its map in the editor (as the custom maps page's icon; the editor saves
++// a campaign's map only under a name of its own). Returns 1 when the menu is left.
++CampEdit()
 +{
-+  int j,row_y;
-+  GetRCX(MAIN_X);GetRCY(MAIN_Y);
-+  for(j=0;j<CAMP_ROWS && j<camp_places;j++)
-+  {
-+    row_y=Y+CAMP_Y+j*CAMP_DY;
-+    if(y>=row_y-CAMP_DY/2 && y<row_y+CAMP_DY/2) return j;
-+  }
-+  return -1;
-+}
-+// The edit icon of row j of a campaign: its mission's map in the editor (as the custom maps page's icon;
-+// the editor saves a campaign's map only under a name of its own). Returns 1 when the menu is left.
-+CampEdit(int j)
-+{
-+  int m;
-+  m=j+1;
-+  if(!camp_open || CampaignMission(camp_open,m)=="") return 0;
++  if(!camp_open || CampaignMission(camp_open,camp_sel)=="") return 0;
 +  PlaySFX(24);
-+  camp_msg=CampaignMissionProblem(camp_open,m);
++  camp_msg=CampaignMissionProblem(camp_open,camp_sel);
 +  if(camp_msg!="")
 +  {
-+    CreateCampMenu();
++    CampInfo();
 +    return 0;
 +  }
-+  StartEditor(CampaignMissionMap(camp_open,m));
++  StartEditor(CampaignMissionMap(camp_open,camp_sel));
 +  return 1;
 +}
-+// Row j: on the list it opens its campaign, in a campaign a mission that can be played opens its briefing.
++// The point of the page at the point (x, y) of the screen: its index on the page, or -1.
++CampPointAt(int x,int y)
++{
++  int j;
++  for(j=0;j<CAMP_PAGE;j++)
++    if(camp_px[j]>-9999 && x>=camp_px[j]-10 && x<=camp_px[j]+10 && y>=camp_py[j]-10 && y<=camp_py[j]+10) return j;
++  return -1;
++}
++// Row j of the list: its campaign opens.
 +CampSelect(int j)
 +{
-+  int m,won;
-+  string f;
 +  camp_msg="";
-+  if(!camp_open)
++  if(j<camp_count)
 +  {
-+    if(j<camp_count)
-+    {
-+      PlaySFX(24);
-+      OpenCampMenu(j+1);
-+    }
-+    return;
++    PlaySFX(24);
++    OpenCampMenu(j+1);
 +  }
-+  m=j+1;
++}
++// Mission m of the campaign open: its briefing when it can be played, else the reason on the page's last line.
++CampMission(int m)
++{
++  string f;
++  CampChoose(m);
 +  f=CampaignMission(camp_open,m);
-+  if(f=="") return;   // not made yet
-+  camp_msg=CampaignMissionProblem(camp_open,m);
-+  won=CampWon(camp_open);
-+  if(camp_msg=="" && m>won+1) camp_msg=CampText("MenuCampaignLockedWhy","WIN THE MISSION BEFORE IT FIRST.");
++  camp_msg="";
++  if(f=="") camp_msg=CampText("MenuCampaignNotMadeWhy","THIS MISSION IS NOT MADE YET.");
++  if(camp_msg=="") camp_msg=CampaignMissionProblem(camp_open,m);
++  if(camp_msg=="" && m>camp_won+1) camp_msg=CampText("MenuCampaignLockedWhy","WIN THE MISSION BEFORE IT FIRST.");
 +  PlaySFX(24);
 +  if(camp_msg!="")
 +  {
-+    CreateCampMenu();
++    CampInfo();
 +    return;
 +  }
 +  camp_mission=m;
@@ -846,20 +945,20 @@
 +    CreateModsMenu();
 +  }
  }
-@@ -373,2 +1141,4 @@
+@@ -373,2 +1240,4 @@
       DelReg("SOFTWARE\\Gromada\\steam\\Players","pstatebar"+itoa(num));
 +     for(i=CampaignCount();i>0;i--)   // the players' campaigns' progress
 +        DelReg(CAMP_PLAYERS,"c"+itoa(num)+"_"+CampaignFolder(i));
       if(num==GetReg("SOFTWARE\\Gromada\\steam\\Players","pd","-1"))
-@@ -414,2 +1184,3 @@
+@@ -414,2 +1283,3 @@
      Genocide(508);
 +    OptFieldsKill();
  
-@@ -440,2 +1211,3 @@
+@@ -440,2 +1310,3 @@
    MenuCreate(496,1,X+MENU_OPTIONS_SHIFT_X+72+99,Y+MENU_OPTIONS_SHIFT_Y+9,20);
 +  OptFieldsCreate(X,Y,20,300);
    optionsmenu_created=1;
-@@ -592,2 +1364,12 @@
+@@ -592,2 +1463,12 @@
        }
 +      for (i=0;i<OL_BUTTONS_N;i++){
 +        GetRCX(OL_BTN_X);GetRCY(BTN_Y+BTN_DY*i);
@@ -872,7 +971,7 @@
 +        custom_y=CUSTOM_Y;
 +      }
        GetRCX(BAR_X);GetRCY(BAR_Y);
-@@ -598,4 +1380,27 @@
+@@ -598,4 +1479,27 @@
        maps_def();
 +      custom_msg=CustomMapScriptError();   // a custom map's script failed: LocoFix brought the game back here
 +      custom_msg_long=custom_msg!="";
@@ -901,7 +1000,7 @@
 +        }
 +        else if(custom_msg=="" && !GetReg("SOFTWARE\\Gromada\\steam\\Players","return","0")){
             EnableButtons(0);
-@@ -603,2 +1408,8 @@
+@@ -603,2 +1507,8 @@
             CreateUserMenu();
 +        }
 +        else if(custom_msg!="" || GetReg("SOFTWARE\\Gromada\\steam\\Players","return","0")=="2")
@@ -910,7 +1009,7 @@
 +           SetMenuState(MENU_CUSTOM);
 +           CreateCustomMenu();
          }
-@@ -648,8 +1459,19 @@
+@@ -648,8 +1558,19 @@
          mvid=MenuVid(); i=MenuDir();
 +        wheel=GetMouseWheel();
          if( GetKey()==VK_ESCAPE )
@@ -931,12 +1030,12 @@
 +           if(i==MENU_CUSTOM || i==MENU_MODULE || i==MENU_CAMPAIGNS) i=MENU_EXIT+1;
 +           if(i==MENU_MODS) i=MENU_EXIT+2;
             do{
-@@ -657,3 +1479,3 @@
+@@ -657,3 +1578,3 @@
                 {
 -                  if (--i<0) i=MENU_EXIT;
 +                  if (--i<0) i=k;
                 }
-@@ -661,18 +1483,85 @@
+@@ -661,18 +1582,90 @@
                 {
 -                  if (++i>MENU_EXIT) i=0;
 +                  if (++i>k) i=0;
@@ -971,9 +1070,12 @@
 +            }
 +            else if(!brief_exists && menu_state==MENU_CAMPAIGNS && camp_open)
 +            {
-+               PlaySFX(24);
-+               camp_msg="";
-+               OpenCampMenu(0);
++               if(!CampTurn(-1))   // the map's first page: back to the list
++               {
++                 PlaySFX(24);
++                 camp_msg="";
++                 OpenCampMenu(0);
++               }
 +            }
 +            else if(!brief_exists && menu_state==MENU_CAMPAIGNS)
 +            {
@@ -986,6 +1088,7 @@
 +               PlaySFX(24);
 +               camp_msg="";
 +               OpenCampMenu(camp_open);
++               CampChoose(camp_mission);
 +            }
 +            else if(!brief_exists && menu_state==MENU_CUSTOM)
 +            {
@@ -1014,7 +1117,8 @@
 -            if(GetCountFromList(load_list)-1>curr_page){ curr_page++;PlaySFX(24);}
 -            if(brief_exists) SetMenuBriefState(brief_state);
 -            else SetMenuState(menu_state);
-+            if(!brief_exists && menu_state==MENU_LEVELS && !ol_buttons)
++            if(!brief_exists && menu_state==MENU_CAMPAIGNS && camp_open) CampTurn(1);
++            else if(!brief_exists && menu_state==MENU_LEVELS && !ol_buttons)
 +            {
 +               PlaySFX(24);
 +               KillLevelMenu();
@@ -1032,7 +1136,7 @@
 +               else SetMenuState(menu_state);
 +            }
          }
-@@ -687,2 +1576,16 @@
+@@ -687,2 +1680,16 @@
              }
 +           else if(brief_exists && brief_state==-2 && CampaignMissionProblem(camp_open,camp_mission)!="")
 +           {
@@ -1049,7 +1153,7 @@
 +              CreateCustomMenu();
 +           }
             else
-@@ -708,3 +1611,28 @@
+@@ -708,3 +1715,28 @@
          //при нажатии на текст брифинга, при нажатии ' ' или Enter в брифинге
 -        if( mvid==467 ){
 +        if( mvid==OL_BUTTONS && i!=OL_MULTI ){
@@ -1079,14 +1183,14 @@
 +        }
 +        else if( mvid==467 ){
            PlaySFX(24);
-@@ -715,2 +1643,6 @@
+@@ -715,2 +1747,6 @@
            KillLevelMenu();
 +          KillCustomMenu();
 +          KillHubMenu();
 +          KillModsMenu();
 +          KillCampMenu();
            KillOptionsMenu();
-@@ -738,2 +1670,76 @@
+@@ -738,2 +1774,88 @@
            }
 +        }
 +        else if (menu_state==MENU_CUSTOM && !brief_exists){
@@ -1119,20 +1223,32 @@
 +          if(GetKey()==VK_PRIOR) ModsMenuScroll(-MODS_ROWS);
 +          if(GetKey()==VK_NEXT) ModsMenuScroll(MODS_ROWS);
 +        }
-+        else if (menu_state==MENU_CAMPAIGNS && !brief_exists){
-+          k=-1;
++        else if (menu_state==MENU_CAMPAIGNS && !brief_exists && camp_open){
++          // the map page: the mouse over a point chooses it, a click opens it; up / down and the wheel choose,
++          // Enter or Space opens the one chosen, Page Up / Page Down turn the map's pages
 +          if(CustomMapsChanged()) CreateCampMenu();   // a folder copied in, removed or renamed meanwhile
-+          if(mvid==CUSTOM_EDIT && camp_open)
++          k=CampPointAt(GetScreenInputX(),GetScreenInputY());
++          if(k>-1) CampChoose(camp_first+k);
++          if(mvid==CUSTOM_EDIT)
 +          {
-+            k=CampEditAt(GetScreenInputY());
-+            if(k>-1)
-+              if(CampEdit(k)) return;
-+            k=-1;
++            if(CampEdit()) return;
 +          }
-+          else if(mclick==1) k=CampRowAt(GetScreenInputX(),GetScreenInputY());
++          else if(mvid==CAMP_POINT) CampMission(camp_first+i);
++          else if(mvid==CAMP_RING && i>0) CampMission(camp_first+i-1);
++          else if(mclick==1 && k>-1) CampMission(camp_first+k);
++          if(GetKey()==VK_UP || wheel>0) { PlaySFX(24); CampChoose(camp_sel-1); }
++          if(GetKey()==VK_DOWN || wheel<0) { PlaySFX(24); CampChoose(camp_sel+1); }
++          if(GetKey()==VK_PRIOR) CampTurn(-1);
++          if(GetKey()==VK_NEXT) CampTurn(1);
++          if(GetKey()==VK_RETURN || GetKey()==VK_SPACE) CampMission(camp_sel);
++        }
++        else if (menu_state==MENU_CAMPAIGNS && !brief_exists){
++          // the list of the campaigns: rows as the OPENLOCOLAND page's
++          k=-1;
++          if(CustomMapsChanged()) CreateCampMenu();
++          if(mclick==1) k=CampRowAt(GetScreenInputX(),GetScreenInputY());
 +          l=camp_row;
 +          j=camp_count;
-+          if(camp_open) j=camp_places;
 +          if(j>CAMP_ROWS) j=CAMP_ROWS;
 +          if(j>0)
 +          {
@@ -1163,7 +1279,7 @@
 +          if((GetKey()==VK_RETURN || GetKey()==VK_SPACE) && hub_row>-1) k=hub_row;
 +          if(k>-1) HubSelect(k);
          }
-@@ -950,2 +1956,3 @@
+@@ -950,2 +2072,3 @@
           mvid=MenuVid(); i=MenuDir();
 +         OptFieldsClick(mvid);
           if(mvid==495)

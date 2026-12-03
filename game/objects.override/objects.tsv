@@ -73,3 +73,13 @@ nvid	name	spriteType	spriteClass	flags	moveMask	sizeX	sizeY	sizeZ	maxHp	speed	sp
 # day's gamma leaves them as by day and lava glows at night too (GroundVid_Draw adds the world's gamma
 # to a VID's own unless its flags have 0x800)
 293	лава	U_Terrain	B_Sprite	P_Gamma|P_Wave|P_OnePhase	0xf	128	128	0	0	0	0	999999	999999	2500	1	1	1	1	vid\293.vid
+# VID 970 and 971: the map page of a players' campaign (menu.lgc CreateCampMenu, LocoFix campaigns.cpp) - 970 the
+# game's mission point (VID 468, its picture and looks: won, the next one lit, not open yet) as a type of its own,
+# so its mouse tips name the campaign's missions (LocoFix answers [MouseTips] MenuVid970Dir<n>); 971 the way
+# between the points (its direction 0, a dot; moveMask 0: the menu never takes it for the item under the
+# cursor, Menu_Update, so it cannot hide a point's tip) and 972 the ring of a place not made yet (its
+# directions 1-20, its tip says so) - both vid\971way.vid, drawn by build.py (patch_data.make_campaign_way)
+# in the colour of the game map's way
+970	Campaign point	U_Sprite	B_Frame	P_Gamma|P_SkipMapEd	0xf	30	30	0	0	0	0	999999	999999	2500	20	1	1	1	vid\468.vid
+971	Campaign way	U_Sprite	B_Frame	P_Gamma|P_SkipMapEd	0x0	20	20	0	0	0	0	999999	999999	2500	21	1	1	1	vid\971way.vid
+972	Campaign place not made	U_Sprite	B_Frame	P_Gamma|P_SkipMapEd	0xf	20	20	0	0	0	0	999999	999999	2500	21	1	1	1	vid\971way.vid

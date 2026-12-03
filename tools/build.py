@@ -975,6 +975,9 @@ def build(steam, target, locofix=None, captured=None, progress=None, version=Non
     if not generate(copied, lambda path: patch_data.make_custom_edit_icon(os.path.join(a.steam, "vid"), path),
                     os.path.join(vid, "945edit.vid")):
         print("vid: unknown images, no edit icon for the custom maps page")
+    if not generate(copied, lambda path: patch_data.make_campaign_way(os.path.join(a.steam, "vid"), path),
+                    os.path.join(vid, "971way.vid")):
+        print("vid: unknown images, no way for the campaigns' map page")
     # the side column's buttons only on the side column (without them the menu works as before: menu.lgc ol_buttons)
     if not menu_column:
         print("vid: no OpenLocoland buttons for the main menu (no side column for them)")

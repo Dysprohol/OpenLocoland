@@ -265,13 +265,16 @@ W grze jest jedna: **Alternative Story**. Planowanych jest około dziesięciu mi
 gotowa: **Shen-Ka-Doo** autorstwa owczar, w której prowadzisz szturm na stolicę Shen. Pozostałe
 miejsca mówią na razie „JESZCZE NIE ZROBIONA”.
 
-- Kliknij kampanię (albo wybierz ją strzałkami w górę i w dół i naciśnij Enter), żeby zobaczyć jej
-  misje. Zapalona lampka znaczy, że możesz w nią zagrać: pierwsza misja i każda po wygranej.
-- Kliknij misję, przeczytaj odprawę i naciśnij **URUCHOM GRE**. Wygrana misja ma napis **WYGRANA**
-  i otwiera następną. Po przegranej albo wyjściu wracasz na stronę kampanii i możesz spróbować jeszcze raz.
+- Kliknij kampanię (albo wybierz ją strzałkami w górę i w dół i naciśnij Enter). Otwiera się jak
+  mapa, taka jak mapa strategiczna samej gry: każda misja to punkt na drodze przez mapę. Zielone punkty
+  są wygrane, zapalony to misja do zagrania teraz, pozostałe czekają, aż wygrasz poprzednią. Kółko to
+  misja jeszcze nie zrobiona. Najedź na misję, żeby zobaczyć jej nazwę i autora; kampania z więcej niż
+  dwudziestoma misjami ma kilka stron, przewracanych strzałkami na dole albo Page Up / Page Down.
+- Kliknij misję, przeczytaj odprawę i naciśnij **URUCHOM GRE**. Po wygranej jej punkt robi się zielony,
+  a następny się zapala. Po przegranej albo wyjściu wracasz na mapę kampanii i możesz spróbować jeszcze raz.
 - Każdy gracz ma w każdej kampanii własne postępy. Dwudziestu misji gry, ich wyników ani twojego
   stopnia to nie zmienia.
-- Młotek i klucz obok misji otwierają jej mapę w edytorze. Edytor zapisze ją tylko pod nową nazwą,
+- Młotek i klucz w linii pod mapą otwierają mapę wybranej misji w edytorze. Edytor zapisze ją tylko pod nową nazwą,
   więc kampania zostaje taka, jaka była.
 - Kampania to folder w `maps\` z plikiem `campaign.ini` i mapami w podfolderach. Gdy brakuje którejś
   mapy, jej misja to mówi, a reszta kampanii działa dalej.

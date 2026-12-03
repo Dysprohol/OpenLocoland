@@ -45,3 +45,11 @@ nvid	anim	frames	sfx	childForward	childSide	childZ	childNvid	childCount
 960	STAND	1	0	0	0	0	0	1
 # VID 958, the Bridges tool's pictures: one frame, the others drawn by number
 958	STAND	1	0	0	0	0	0	1
+# VID 970, the campaign map's point: VID 468's looks; VIDs 971 and 972, its way and rings: one frame a direction
+970	STAND	1	0	0	0	0	0	1
+970	STOP_MOVE	1	0	0	0	0	0	1
+970	GO	3	23	0	0	0	0	1
+970	START_MOVE	3	23	0	0	0	0	1
+970	OPEN	1	0	0	0	0	0	1
+971	STAND	1	0	0	0	0	0	1
+972	STAND	1	0	0	0	0	0	1

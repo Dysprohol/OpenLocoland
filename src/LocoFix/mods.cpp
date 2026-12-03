@@ -36,6 +36,7 @@ void add_launcher_relabel(void (*relabel)(HWND dialog));                 // lang
 std::string language_code();                                             // language.cpp
 std::string language_file(const std::string& path);                      // language.cpp
 unsigned language_codepage();                                            // language.cpp
+bool campaigns_tip(const char* app, const char* key, std::string& out);   // campaigns.cpp: the campaign map's points
 
 namespace {
 
@@ -1241,6 +1242,13 @@ int tip_type(LPCSTR app, LPCSTR key) {
 }
 
 DWORD WINAPI GetPrivateProfileStringA_mods(LPCSTR app, LPCSTR key, LPCSTR def, LPSTR out, DWORD size, LPCSTR file) {
+    std::string campaign_tip;   // a point of a campaign's map page: its mission (campaigns.cpp)
+    if (app && key && out && size > 0 && is_strings_ini(file) && campaigns_tip(app, key, campaign_tip)) {
+        const DWORD copied = (std::min)(static_cast<DWORD>(campaign_tip.size()), size - 1);
+        std::memcpy(out, campaign_tip.data(), copied);
+        out[copied] = '\0';
+        return copied;
+    }
     const int tip = in_use() && app && key && is_strings_ini(file) ? tip_type(app, key) : -1;
     if (in_use() && app && key && out && size > 0 && (tip >= 0 || _stricmp(app, "Units") == 0) && is_strings_ini(file)) {
         long long nvid = tip;

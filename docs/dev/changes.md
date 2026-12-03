@@ -1582,9 +1582,12 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       `menuend.lgc.patch`; the maintainer, 2026-12-03: the first mission of the campaign Alternative Story, the map
       Shen-Ka-Doo by owczar, properly fixed, about ten missions planned). CUSTOM CAMPAIGNS of the OPENLOCOLAND
       page was a text page saying there were none; it lists the campaigns - a folder of `maps\` with a
-      `campaign.ini`, its maps in subfolders - and opens one: its places in order, each mission with its author,
-      a lit lamp for one that can be played, WON for one won, NOT MADE YET for a place without a map, NOT THERE
-      for a map missing from its folder (the rest of the campaign plays). A mission starts from its briefing as a
+      `campaign.ini`, its maps in subfolders - and opens one as the game's strategic map shows its missions
+      (the maintainer's wish of the same evening): a point a mission on a way across the page, laid out from the
+      number of missions (up to 100, 20 a page, the pages sharing them evenly), with the game's looks - won,
+      the next one lit, not open yet - a ring for a place not made yet, the mission and its author in the
+      point's mouse tip and on the line under the map with the editor's icon, NOT THERE for a map missing from
+      its folder (the rest of the campaign plays). A mission starts from its briefing as a
       custom map; its win sets the player's progress `c<player>_<campaign>` beside the game's values (the
       game's campaign, scores, rank and hall of fame untouched) and opens the next mission; a win, a loss or
       Esc's exit come back to the campaign's page. A deleted player's progress goes with it. The game ships

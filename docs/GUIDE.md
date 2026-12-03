@@ -269,13 +269,16 @@ missions. The game comes with one: **Alternative Story**. About ten missions are
 one is ready - **Shen-Ka-Doo** by owczar, where you lead the assault on the Shen's capital. The other
 places say "NOT MADE YET" for now.
 
-- Click a campaign (or choose it with the up and down keys and press Enter) to see its missions. A lit
-  lamp means you can play it: the first mission, and each one after a mission you have won.
-- Click a mission to read its briefing, then **START GAME**. Win it and it says **WON**; the next one
-  opens. Lose or leave and you are back on the campaign's page, ready to try again.
+- Click a campaign (or choose it with the up and down keys and press Enter). It opens as a map, like
+  the game's own strategic map: each mission is a point on a way across it. Green points are won, the
+  lit one is the mission to play next, the others wait until you win the one before. A ring is a
+  mission that is not made yet. Point at a mission to see its name and author; a campaign with more
+  than twenty missions has more pages, turned with the arrows at the bottom or Page Up / Page Down.
+- Click a mission to read its briefing, then **START GAME**. Win it and its point turns green; the
+  next one lights up. Lose or leave and you are back on the campaign's map, ready to try again.
 - Each player has their own progress in each campaign. The game's twenty missions, their scores and
   your rank are not touched by it.
-- The hammer and wrench beside a mission opens its map in the editor. The editor saves it only under
+- The hammer and wrench on the line under the map opens the chosen mission's map in the editor. The editor saves it only under
   a new name, so the campaign stays as it is.
 - A campaign is a folder in `maps\` with a `campaign.ini` in it and its maps in subfolders. If a map is
   missing, its mission says so and the rest of the campaign still works.

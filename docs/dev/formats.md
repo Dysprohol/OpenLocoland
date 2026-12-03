@@ -528,29 +528,55 @@ name in capitals, as a custom map's title), `CampaignMissionAuthor(n, m)` (4: th
 white - ESC 07 ... ESC 02 around it, as the thanks pages show nicks; the engine's `Text_Draw` takes ESC and
 a font VID in any text), `CampaignMissionProblem(n, m)` (5: why it cannot be played - `map_folder_problem`,
 the custom maps page's checks: not there, no ground image, no script ...) and `CampaignMissionMap(n, m)`
-(6: its `.map`). An extern's number is a byte of the bytecode (0x41-0xfe) and `export.lgc` declares most of
+(6: its `.map`); the map page's `CampaignLayout(n, i, what)` (237) and `CampaignShown(n, page, won)` (238)
+below. An extern's number is a byte of the bytecode (0x41-0xfe) and `export.lgc` declares most of
 65-254 for the engine: 232-238 are free, 240-254 the engine's own (`FirstTrain` 240, `SetPushLine` 243 ...).
 A first build took 240-250 and the menu's script stopped at its start ("'return' stack error", then a
 crash in `Script_CallFunction`): the engine's `FirstTrain` answered there, not LocoFix.
 
-The page (`MENU_CAMPAIGNS`, `CreateCampMenu`) is the custom maps page's picture with rows of its lamps,
-`CAMP_ROWS` (10) of them 18 px apart from `CAMP_Y`: first the campaigns, each with its title and the
-player's places won of all (`1 / 10`); a click on a row, or up / down / the wheel (the row chosen white)
-and Enter or Space, opens one. The page's header is then the campaign's title and the rows its places in
-order: the number, the mission's title and `BY` (`MenuCampaignBy`) with the author - a lit lamp for a
-mission that can be played (the first, and each one after a mission won), `WON` (`MenuCampaignWon`) at
-`CAMP_STATE_X` for one won, an unlit lamp for one further on, `NOT THERE` (`MenuCampaignMissing`) and no
-lamp for a mission whose map is not in its folder, and `NOT MADE YET` (`MenuCampaignNotMade`) alone for a
-place without a map. A mission whose map is there has the custom maps page's edit icon (VID 945, at
-`CAMP_EDIT_X`), which opens it in the editor (`CampEdit`, `StartEditor`). The last line (`CAMP_MSG_Y`)
-gives the progress (`MenuCampaignProgress`: MISSIONS WON: 1 / 10), or why a row cannot be opened (`MenuCampaignMissingWhy`, `MenuCampaignLockedWhy`, a problem of
-`CampaignMissionProblem`), or that there are no campaigns (`MenuCampaignsNone`); `check_lang.py` checks
-each text against its place (`CAMPAIGN_WIDTHS`). A mission opens its briefing (`maps\<campaign>\<map>\
-brief.lst`, `SetMenuBriefState(-2)`, paged as a custom map's), the previous button on its first page goes
-back to the campaign, and the start button loads the map as a custom map is loaded; a map gone meanwhile
-sends the page back with the reason. The previous button, the left arrow and Esc go back from a campaign
-to the list and from the list to the OPENLOCOLAND page; the page is made again when `maps\` changes while
-it is open (`CustomMapsChanged`).
+The page (`MENU_CAMPAIGNS`, `CreateCampMenu`) is the custom maps page's picture (VID 484). First it lists
+the campaigns, rows of the custom maps page's lamps `CAMP_DY` (18) px apart from `CAMP_Y`, each with its title
+and the player's places won of all (`1 / 10`); a click on a row, or up / down / the wheel (the row chosen white)
+and Enter or Space, opens one. A campaign opens as the game's strategic map shows its twenty missions
+(`CreateLevelMenu`: the picture VID 482 with the way and its dots painted in, a point VID 468 of direction n on
+each dot at `xmaps` / `ymaps` of `maps_create.lgc`, drawn by hand; won as it stands - green -, the next one lit
+- `act_menustandup` -, the others off - `act_menudisable` -, the mission's name as the mouse tip
+`MenuVid468Dir<n>`, a click opening its briefing). The header is the campaign's title, and its missions are
+points on a way across the page, laid out by LocoFix from their number (`CampaignLayout`, extern 237,
+`campaigns.cpp` `page_points`, `page_route`):
+- a page holds at most `PAGE_POINTS` (20, as the game's map); more places take as few pages as hold them,
+  sharing the places evenly (21-40: two pages, 41-60: three ... 100: five of 20; 24 places 12 and 12, 41 places
+  14, 14 and 13), so no page is a stub of one or two;
+- a page's points lie in rows of at most five from the bottom of the area (x -150 to 150, y -62 to 58 from the
+  picture's centre, above the page's two lines) up, each row the other way than the one before, the points of a
+  row evenly apart and every other one 9 px up or down - one row in the middle for five or fewer;
+- the way runs through them in order, a Catmull-Rom curve, drawn as dots every 5 px (VID 971 - `moveMask` 0, so the menu never takes a dot for the item under
+  the cursor (`Menu_Update`: the first item whose box holds it, of the highest z) and none hides a point's tip; the
+  game map's way's light green, `patch_data.make_campaign_way` - no picture of the game) that stop 10 px
+  short of each point, so it turns at a row's end as the game's map's way does.
+The points are VID 970, VID 468 as a type of its own (its picture and looks) so their mouse tips are the
+campaign's: LocoFix answers `[MouseTips] MenuVid970Dir<n>` (`campaigns_tip`, the hook of
+GetPrivateProfileStringA of `mods.cpp`; the engine asks for a tip each time it shows one,
+`World_GetMouseTipText`) with the mission's number, title and author (`CampaignTipBy`: "Mission 1: SHEN-KA-DOO,
+by owczar") and whether it is won, not open yet or missing its map - the menu tells LocoFix what it shows
+(`CampaignShown`, extern 238: the campaign, its page, the places won). States: won as the game's (`MenuCreate`),
+the next one lit, one further on or whose map is not in its folder off; a place not made yet is a ring of
+the way's colour (VID 972, its tip "not made yet"), not a point. Under the map two lines: the
+mission chosen - the mouse over its point, up / down / the wheel, Enter or Space opens it - with its number,
+title, `BY` (`MenuCampaignBy`) and the author, `WON` or `NOT THERE` at `CAMP_STATE_X` and the custom maps
+page's edit icon (VID 945, at `CAMP_EDIT_X`) that opens its map in the editor (`CampEdit`, `StartEditor`); then
+the progress (`MenuCampaignProgress`: MISSIONS WON: 1 / 10) or why the mission last picked cannot be played
+(`MenuCampaignNotMadeWhy`, `MenuCampaignLockedWhy`, a problem of `CampaignMissionProblem`), or on the list that
+there are none (`MenuCampaignsNone`); `check_lang.py` checks each text against its place (`CAMPAIGN_WIDTHS`).
+More pages turn as the briefings' do: the next button (VID 476), the right arrow and Page Down on, the previous
+button, the left arrow, Page Up and Esc back - from the first page to the list, from the list to the
+OPENLOCOLAND page. A click on a point (or Enter) opens its mission's briefing (`maps\<campaign>\<map>\brief.lst`,
+`SetMenuBriefState(-2)`, paged as a custom map's), whose previous button on its first page goes back to the
+map with that mission chosen, and the start button loads the map as a custom map is loaded; a map gone
+meanwhile sends the page back with the reason. The page is made again when `maps\` changes while it is open
+(`CustomMapsChanged`). `campaign.ini` may give a mission's own point (`point<n>=x,y`, from the picture's centre,
+-190 to 190 and -82 to 78), which the way then passes through; a picture of the campaign's own instead of the
+empty page (`picture=`) is kept for later and not read yet.
 
 A mission knows it is a campaign's from its path. Every level's load passes LocoFix's
 `custom_maps_level_guard` (the `Level_Load` wrapper), which looks the path up (`campaigns_level_loading`:
@@ -573,8 +599,8 @@ editor opens a campaign's map as a custom map (File > Load, the edit tools, Run 
 as a map of the game (`game_folder_map`: `campaign_map_path`): Ctrl+S proposes a name of its own, it is
 not exported, renamed or deleted, and a campaign folder's name is not a name for a new map
 (`map_name_problem`, `NameCampaign`). Not built: a campaign's own first pages (a `brief.lst` of the
-campaign folder), editing a campaign in the editor, and more than `CAMP_ROWS` places or campaigns on
-the page (the page shows the first ten).
+campaign folder), editing a campaign in the editor, a campaign's own picture (`picture=`), more than 100
+places (`MAX_PLACES`) and more than ten campaigns on the list (it shows the first ten).
 
 **A ground on a campaign mission's ground** (`map_tool.py cut-base`). A map started in the editor on a
 mission of the game keeps part of that mission's ground picture as it was: owczar's Shen-Ka-Doo began on
