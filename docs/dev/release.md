@@ -23,7 +23,7 @@ from their own Steam copy, as `build.py` does it for a developer.
    `LOCOFIX_VERSION`, into `build\release\LocoFix`) - the player gets it prebuilt. It carries a
    Windows version resource (`build_locofix.version_rc`, compiled with `rc.exe`; the file's
    Properties > Details): ProductName and CompanyName "OpenLocoland" - the project, never a person -,
-   FileDescription "OpenLocoland fixes and map editor for Locoland", FileVersion and ProductVersion
+   FileDescription "OpenLocoland - an open, maintained version of Locoland: fixes, map editor, mods", FileVersion and ProductVersion
    the version, its numbers as Setup's (below; `build_locofix.version_numbers`), OriginalFilename
    `LocoFix.dll` and Setup's copyright line (`build_locofix.COPYRIGHT`). A `build.py` build has no
    version: "dev", 0.0.0.0,

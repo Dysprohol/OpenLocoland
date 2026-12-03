@@ -61,7 +61,7 @@ def version_rc(ver):
     """The resource script of LocoFix.dll's version resource for the version `ver`."""
     numbers = ",".join(str(n) for n in version_numbers(ver))
     strings = [("CompanyName", "OpenLocoland"),
-               ("FileDescription", "OpenLocoland fixes and map editor for Locoland"),
+               ("FileDescription", "OpenLocoland - an open, maintained version of Locoland: fixes, map editor, mods"),
                ("FileVersion", ver),
                ("InternalName", "LocoFix"),
                ("LegalCopyright", COPYRIGHT),
