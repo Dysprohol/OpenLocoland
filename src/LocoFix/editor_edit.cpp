@@ -7124,20 +7124,7 @@ UnderPieces bridge_under_run(const std::vector<rail::Segment>& segs, const std::
     return out;
 }
 
-// The rail bridge whose deck a rail lies on (its z 4 under the deck's top), 0 none.
-int deck_bridge_under(uint8_t* r) {
-    int found = 0;
-    for_each_object([&](uint8_t* o) {
-        const bridges::Kind* k = bridges::kind_of(nvid_of(o));
-        if (found || !k || !k->rails || removed(o)) return;
-        const int look = piece_look(o, *k);
-        if (look < 0 || std::fabs(at<float>(o, O_Z) + k->deck - 4 - (at<float>(r, O_Z) + rail_altitude(nvid_of(r)) - rail::ALTITUDE)) > 2) return;
-        if (bridges::from_deck(k->looks[look], at<float>(o, O_X), at<float>(o, O_Y), at<float>(r, O_X), at<float>(r, O_Y)) < DECK_REACH) found = k->nvid;
-    });
-    return found;
-}
-
-// The pieces of the rail bridges whose decks the rails lie on (deck_bridge_under's rule), each once.
+// The pieces of the rail bridges whose decks the rails lie on (a rail's z 4 under the deck's top), each once.
 std::vector<uint8_t*> decks_under(const std::vector<uint8_t*>& rails) {
     std::vector<uint8_t*> out;
     if (rails.empty()) return out;
@@ -7156,24 +7143,10 @@ std::vector<uint8_t*> decks_under(const std::vector<uint8_t*>& rails) {
     return out;
 }
 
-// A line going on from a rail goes on as the rail is (start_line): RAIL its kind, UNDER IT what lies under it - its bed,
-// the supports, the bridge whose deck it is on, or nothing.
-void go_on_as(uint8_t* r) {
-    choose_rail(nvid_of(r));
-    uint8_t* b = bed_of(r);
-    if (b && nvid_of(b) == VID_EMBANKMENT) g_under = Under::Supports;
-    else if (b && bed_kind_of(nvid_of(b)) >= 0) {
-        g_under = Under::Bed;
-        g_bed_on = true;
-        set_bed_kind(bed_kind_of(nvid_of(b)));
-    } else if (const int deck = deck_bridge_under(r)) {
-        g_under = Under::Bridge;
-        for (int k = 0; k < RAIL_BRIDGE_COUNT; ++k)
-            if (RAIL_BRIDGES[k] == deck) g_under_bridge = k;
-    } else
-        g_under = Under::Nothing;
-    rail_kind_message();
-}
+// A line going on from a rail keeps the RAIL and UNDER IT the row shows: the tool lays what was chosen. Until
+// 2026-12-03 it went on as the rail was (its kind, and its bed, supports or bridge under it), so a kind chosen
+// for the next stretch jumped back to the lying track's at the click on its end (the maintainer: "it should not
+// jump to the one that already lies and that I join - it should lay what I chose").
 
 // ---- snap (issue #7) ----
 //
@@ -7483,9 +7456,8 @@ void start_line() {
     if (on_deck) {
         g_line_level = deck;
         g_line_level_known = true;
-    } else if (uint8_t* r = rail_ending_at(rails, p, &g_line_level)) {
+    } else if (rail_ending_at(rails, p, &g_line_level)) {
         g_line_level_known = true;
-        go_on_as(r);   // the line goes on as the rail is: its kind and what lies under it
     } else {
         // the ground under the line's first rail decides its level (map_tool.py track); until
         // it is laid, the ground at the point stands in for the preview

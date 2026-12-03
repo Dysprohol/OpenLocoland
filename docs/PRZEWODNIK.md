@@ -607,8 +607,8 @@ Oba wybory łączysz dowolnie: zwykłe szyny na podporach, gołe szyny bagienne,
 Obrazki (podsypki i podpory z kawałkiem szyny na wierzchu) i podgląd pokazują, co dostaniesz.
 
 - Linia na podporach stoi nad ziemią jak linie bagienne w misjach, a zaczęta nad wodą stoi nad wodą.
-- Kliknięcie w koniec szyny prowadzi tor dalej taki, jaki jest (przed następnym kliknięciem możesz
-  jeszcze zmienić oba wybory).
+- Kliknięcie w koniec szyny prowadzi tor dalej od tego miejsca: narzędzie kładzie to, co masz wybrane,
+  bez względu na to, z czego jest tor, do którego się dołączasz.
 - Gdy pod szynami jest most, jego kawałki idą pod proste odcinki, połączone końcami, a szyny leżą na
   pomoście. Łuki i rampy zostają bez mostu (wiersz stanu podaje, ile ich jest). Rząd pokazuje wtedy
   też **WYSOKOSC** mostu, jak w narzędziu Mosty. Most na wysokości toru widać tam, gdzie pod szynami

@@ -1333,9 +1333,9 @@ ice trestles as its last two choices and they chose the rail: whole on the suppo
 trestles the ice rail, and the supports went under swamp rails only; before the row, the six kinds were V's. V still
 steps through the six (`RAIL_KINDS`: plain, swamp, destroyed, destroyed swamp, ice, destroyed ice), each with its
 usual UNDER IT (`usual_under`: the plain and destroyed rails the bed as B left it, the swamp ones the supports, the
-ice ones nothing), so V gives what it gave before. A click on a rail's end goes on as that track is (`go_on_as`): RAIL
-the rail's kind, as before, and UNDER IT what lies under it - its bed, the supports, the rail bridge whose deck it is
-on, or nothing; the row shows it, and both can be changed before the click that lays. The row's pictures, V and B
+ice ones nothing), so V gives what it gave before. A click on a rail's end keeps RAIL and UNDER IT as the row shows them: the tool lays what was chosen
+(until 2026-12-03 the line went on as that track was - RAIL the rail's kind, UNDER IT what lay under it -, so a kind
+chosen for the next stretch jumped back to the lying track's at the click; the maintainer's report). The row's pictures, V and B
 name the result in the status line ("track: plain rails (VID 610), under them: the swamp's wooden supports (602)").
 The supports lie 35 under the rail points whatever the rail (`SUPPORTS_UNDER_POINTS`, `supports_depth`): 28 under a
 swamp rail as l06-l08 have them, 25 under a plain one, 17 under an ice one, so the deck is in the same place under the

@@ -621,8 +621,8 @@ The two mix freely (plain rails on the supports, bare swamp rails, swamp rails o
 pictures and the preview show what you get.
 A line on the supports stands above the ground, like the swamp lines in the missions; started over
 water, it stands above the water.
-Click the end of a rail and the tool goes on the way that track is, rails and what is under them. You
-can still change either choice before the next click.
+Click the end of a rail to go on from it: the tool lays what you have chosen, whatever the track you
+join is made of.
 
 With a bridge under the rails, its pieces go end to end under the straight stretches, with the rails
 on the deck. Curves and ramps get no bridge (the status line says how many). The row then also shows
