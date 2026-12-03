@@ -11,7 +11,19 @@
 
 #include <cstdio>
 
+// test_mods.exe --map-mods <mods folder> <maps folder> <map>: the mods the map uses (mods_merge.h map_mods), a line
+// "use <id> <the copy's folder as a game path, - when none> <why>" each, then "left <id>" for each of its own left out.
+int map_mods_main(char** argv) {
+    std::vector<std::string> notes;
+    const auto sources = mods_merge::mod_sources(argv[2], argv[3], notes);
+    const mods_merge::MapMods m = mods_merge::map_mods(std::string(argv[3]) + "\\" + argv[4], argv[4], sources);
+    for (const auto& u : m.used) std::printf("use %s %s %s\n", u.id.c_str(), u.found ? u.source.rel.c_str() : "-", u.why.c_str());
+    for (const std::string& id : m.left) std::printf("left %s\n", id.c_str());
+    return 0;
+}
+
 int main(int argc, char** argv) {
+    if (argc == 5 && std::string(argv[1]) == "--map-mods") return map_mods_main(argv);
     std::string maps;
     if (argc >= 6 && std::string(argv[argc - 2]) == "--maps") {
         maps = argv[argc - 1];

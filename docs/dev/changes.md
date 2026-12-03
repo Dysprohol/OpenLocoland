@@ -1464,6 +1464,16 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       written with the names. A table's header also takes RESTool's column names where they are the same single
       field (`MaxHP`, `NWeapon`). The constants page says for each bit and each column whether the engine confirms
       its meaning.
+  132. the mods a map really uses (`mods_merge.h` `map_mods`, `tools/res_tool.py`, `mods.cpp`, `editor.cpp`,
+      `editor_exchange.cpp`, mods.md "The mods a map uses"; the maintainer's request of 2026-12-03): Export map packed
+      whatever lay in the map's mods folder - a mod tried once and thrown out went along with every copy of the map -
+      and nothing in the editor said which mod a thing came from. Now every save works out the mods the map uses: those
+      with an object on it, those its script names (the car to bring, a factory's list, an arrival ...), and what they
+      require. The status line and the SAVED box name them, with one more line when one of them is nowhere as files;
+      nothing is asked. The export packs exactly those, each once, from its newest copy, and its message names the mods
+      of the map's folder it left out (they stay in the folder). A mod that only changes the game's values is never
+      packed by itself; put into the map's folder by hand, it is kept. An object's panel, the hint under the cursor and
+      the palette name the mod a thing comes from. In all six packs.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

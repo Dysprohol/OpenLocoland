@@ -1290,6 +1290,11 @@ void draw_palette(POINT m) {
     if (hover) {
         add(name_of(*hover), FONT_LIT);
         add("(VID " + std::to_string(hover->nvid) + ")", FONT_LIT, true);
+        const std::string mod = mods_title_of(hover->nvid);   // a mod's type: which mod, on a line of its own
+        if (!mod.empty()) {
+            words.push_back({"\n", FONT_TEXT});
+            add(ui_printf(ui_format("PaletteFromMod", "mod: %s"), mod.c_str()), FONT_TEXT);
+        }
     } else if (searching && objects.empty()) {
         add(ui_text("PaletteNothingFound", "NOTHING FOUND"), FONT_TEXT);
     } else if (searching) {
@@ -1298,6 +1303,11 @@ void draw_palette(POINT m) {
     }
     float x = p.x + GRID_X, y = p.y + NAME_Y;
     for (const auto& word : words) {
+        if (word.first == "\n") {   // the next line
+            x = p.x + GRID_X;
+            y += NAME_DY;
+            continue;
+        }
         const float ww = text_width(word.second, word.first.c_str());
         if (x > p.x + GRID_X && x + ww > p.x + NAME_RIGHT) {
             x = p.x + GRID_X;
@@ -1899,6 +1909,9 @@ DWORD g_saved_at = 0;       // the frame it was first drawn, 0 when not shown
 DWORD g_saved_time = SAVED_TIME;
 std::string g_saved_title;  // empty: SAVED
 std::string g_saved_file;
+std::vector<std::string> g_saved_more;   // the lines under the file: the mods the map uses, a mod found nowhere
+constexpr DWORD SAVED_MODS_TIME = 2500, SAVED_WARNING_TIME = 4000;
+constexpr size_t SAVED_LINE_CHARS = 72;   // a longer list of mods ends in "..." (the status line has it whole)
 }  // namespace
 
 // editor.cpp's save_map: the map was saved into `file` (not Run the level's copy in its scratch folder,
@@ -1908,7 +1921,20 @@ void panel_saved(const std::string& file) {
     g_saved_title.clear();
     g_saved_time = SAVED_TIME;
     g_saved_file = file;
+    g_saved_more.clear();
     if (void* sound = *reinterpret_cast<void**>(G_SOUND)) reinterpret_cast<PlaySfx_t>(PLAY_SFX)(sound, nullptr, SFX_CLICK, 0, 0);
+}
+
+// After panel_saved: the mods the saved map uses ("uses mods: ...") and the warning of a mod that is nowhere as files,
+// under the file - the box stays longer, longer still with a warning to read. Empty: no line.
+void panel_saved_lines(const std::string& mods, const std::string& warning) {
+    const auto add = [](const std::string& line, DWORD time) {
+        if (line.empty()) return;
+        g_saved_more.push_back(line.size() > SAVED_LINE_CHARS ? line.substr(0, SAVED_LINE_CHARS - 3) + "..." : line);
+        g_saved_time = (std::max)(g_saved_time, time);
+    };
+    add(mods, SAVED_MODS_TIME);
+    add(warning, SAVED_WARNING_TIME);
 }
 
 // Another short news in the save's box: `title` in the menu titles' font, `line` under it, for `time` ms.
@@ -1917,6 +1943,7 @@ void panel_notice(const std::string& title, const std::string& line, DWORD time)
     g_saved_title = title;
     g_saved_time = time;
     g_saved_file = line;
+    g_saved_more.clear();
     if (void* sound = *reinterpret_cast<void**>(G_SOUND)) reinterpret_cast<PlaySfx_t>(PLAY_SFX)(sound, nullptr, SFX_CLICK, 0, 0);
 }
 
@@ -1936,8 +1963,10 @@ void panel_draw_saved() {
     float tw, th, w, h;
     edit_font_size(FONT_TITLE, tw, th);
     edit_font_size(FONT_TEXT, w, h);
-    const float width = (std::max)(text_width(FONT_TITLE, saved), text_width(FONT_TEXT, g_saved_file.c_str())) + 2 * SAVED_PAD_X;
-    const float height = th + (g_saved_file.empty() ? 0 : SAVED_GAP + h) + 2 * SAVED_PAD_Y;
+    float widest = (std::max)(text_width(FONT_TITLE, saved), text_width(FONT_TEXT, g_saved_file.c_str()));
+    for (const std::string& line : g_saved_more) widest = (std::max)(widest, text_width(FONT_TEXT, line.c_str()));
+    const float width = widest + 2 * SAVED_PAD_X;
+    const float height = th + (g_saved_file.empty() ? 0 : SAVED_GAP + h) + g_saved_more.size() * h + 2 * SAVED_PAD_Y;
     const Place d = device();
     const float l = d.x - width / 2, t = d.y - height / 2, r = d.x + width / 2, b = d.y + height / 2;
     const float fade = age + SAVED_FADE > g_saved_time ? static_cast<float>(g_saved_time - age) / SAVED_FADE : 1.0f;
@@ -1953,6 +1982,9 @@ void panel_draw_saved() {
     if (!g_saved_file.empty())
         edit_draw_text(FONT_TEXT, d.x - text_width(FONT_TEXT, g_saved_file.c_str()) / 2, t + SAVED_PAD_Y + th + SAVED_GAP,
                        g_saved_file.c_str(), SAVED_STEP);
+    for (size_t i = 0; i < g_saved_more.size(); ++i)   // the mods the map uses, under the file
+        edit_draw_text(FONT_TEXT, d.x - text_width(FONT_TEXT, g_saved_more[i].c_str()) / 2,
+                       t + SAVED_PAD_Y + th + (g_saved_file.empty() ? 0 : SAVED_GAP + h) + i * h, g_saved_more[i].c_str(), SAVED_STEP);
 }
 
 // The army the palette's row sets for what it places (0 All objects, 1 Vehicles; -1: the one the

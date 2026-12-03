@@ -1548,59 +1548,55 @@ std::string mods_id(int nvid) {
 
 int mods_number(const std::string& id) { return number_now(id); }
 
-std::string mods_folder_of(const std::string& id) {
-    for (const Mod& m : g_mods)
-        if (_stricmp(m.folder.c_str(), id.c_str()) == 0) return m.rel;
-    return {};
+namespace {
+
+// A mod's name as the editor shows it: mod.ini's name= (UTF-8) in the language pack's code page, and its folder's name
+// after it when another of `all` (folder, name=) has the same name - two mods called "Test" are told apart.
+std::string shown_mod_name(const std::string& id, const std::string& name, const std::vector<std::pair<std::string, std::string>>& all) {
+    bool twin = false;
+    for (const auto& [other, other_name] : all)
+        twin = twin || (_stricmp(other.c_str(), id.c_str()) != 0 && mods_merge::lower(other_name) == mods_merge::lower(name));
+    const std::string shown = narrow(wide(name.empty() ? id : name, CP_UTF8), language_codepage());
+    return twin ? shown + " (" + id + ")" : shown;
 }
 
-std::vector<std::string> mods_of_map(const std::string& map) {
-    std::vector<std::string> ids, out;
-    const auto add = [&ids](const std::string& id) {
-        for (const std::string& known : ids)
-            if (_stricmp(known.c_str(), id.c_str()) == 0) return;
-        if (!id.empty()) ids.push_back(id);
-    };
-    std::string text;
-    if (mods_merge::read_file(g_folder + table_of_map(map), text)) {   // "1300<tab>gear-car:platform"
-        size_t a = 0;
-        while (a < text.size()) {
-            size_t b = text.find('\n', a);
-            if (b == std::string::npos) b = text.size();
-            const std::string line = text.substr(a, b - a);
-            a = b + 1;
-            const size_t tab = line.find('\t'), colon = line.find(':');
-            if (!line.empty() && line[0] != '#' && tab != std::string::npos && colon != std::string::npos && colon > tab)
-                add(mods_merge::trim(line.substr(tab + 1, colon - tab - 1)));
-        }
+std::string ini_name(const std::string& path) {
+    const auto ini = mods_merge::read_mod_ini(path + "\\mod.ini");
+    const auto name = ini.find("name");
+    return name != ini.end() ? name->second : std::string();
+}
+
+}  // namespace
+
+MapModsUse mods_map_use(const std::string& map) {
+    MapModsUse out;
+    const size_t slash = map.find_last_of("\\/"), dot = map.find_last_of('.');
+    if (slash == std::string::npos || dot == std::string::npos || dot < slash) return out;
+    std::vector<std::string> notes;   // the files as they are now: a mod copied into a folder after the start counts
+    const std::vector<mods_merge::ModSource> sources = mods_merge::mod_sources(g_folder + "mods", g_folder + "maps", notes);
+    const mods_merge::MapMods m = mods_merge::map_mods(g_folder + map.substr(0, slash), map.substr(slash + 1, dot - slash - 1), sources);
+    std::vector<std::pair<std::string, std::string>> all;
+    for (const mods_merge::ModSource& s : sources) all.emplace_back(s.id, ini_name(s.path));
+    for (const mods_merge::MapMod& u : m.used) {
+        std::string name = u.id;
+        for (const auto& [id, n] : all)
+            if (_stricmp(id.c_str(), u.id.c_str()) == 0 && !n.empty()) name = n;
+        out.used.push_back({u.id, shown_mod_name(u.id, name, all), u.found ? u.source.rel : std::string(), u.why});
     }
-    const size_t slash = map.find_last_of("\\/");
-    const std::string folder = slash == std::string::npos ? std::string() : map.substr(0, slash + 1);
-    WIN32_FIND_DATAA f;
-    HANDLE h = FindFirstFileA((g_folder + folder + "*.lgc").c_str(), &f);
-    if (h != INVALID_HANDLE_VALUE) {
-        do {   // the scripts' tags: 1300/*gear-car:platform*/
-            if ((f.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || !mods_merge::read_file(g_folder + folder + f.cFileName, text)) continue;
-            for (size_t at = text.find("/*"); at != std::string::npos; at = text.find("/*", at + 2)) {
-                const size_t end = text.find("*/", at + 2);
-                if (!at || !std::isdigit(static_cast<unsigned char>(text[at - 1])) || end == std::string::npos) continue;
-                const std::string tag = text.substr(at + 2, end - at - 2);
-                const size_t colon = tag.find(':');
-                if (colon != std::string::npos && colon > 0 && end - at < 200) add(tag.substr(0, colon));
-            }
-        } while (FindNextFileA(h, &f));
-        FindClose(h);
-    }
-    for (size_t i = 0; i < ids.size(); ++i) {   // and what they need: requires= of their mod.ini
-        const std::string rel = mods_folder_of(ids[i]);
-        if (rel.empty()) continue;
-        out.push_back(rel);
-        const auto ini = mods_merge::read_mod_ini(g_folder + rel + "\\mod.ini");
-        const auto requires = ini.find("requires");
-        if (requires != ini.end())
-            for (const std::string& id : mods_merge::split_list(requires->second)) add(id);
-    }
+    out.left = m.left;
     return out;
+}
+
+std::string mods_title_of(int nvid) {
+    const auto n = in_use() ? g_names.find(nvid) : g_names.end();
+    if (n == g_names.end()) return {};
+    std::vector<std::pair<std::string, std::string>> all;
+    std::string name;
+    for (const Mod& m : g_mods) {
+        all.emplace_back(m.folder, m.name);
+        if (m.folder == n->second.folder && m.applied) name = m.name;
+    }
+    return shown_mod_name(n->second.folder, name, all);
 }
 
 bool mods_found_again_differ() {

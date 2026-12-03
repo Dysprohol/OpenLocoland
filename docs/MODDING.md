@@ -258,6 +258,20 @@ itself as it starts, so whoever gets the map gets the car too, with nothing to i
 **Export map** packs it along (and any mod the map uses from your `mods\` folder), and **Import map** puts it
 back where it belongs.
 
+You don't have to keep that folder tidy by hand. Each time you save, the editor works out which mods the map
+really uses - those with an object on the map, those its mission settings name (a factory's list, an arrival,
+the car to bring ...) and the mods those need - and names them on the status line and in the SAVED box; if one
+of them can't be found as files anywhere, it says so there too. The export packs exactly those, from wherever
+the newest copy is, and leaves out a mod lying in the map's folder that nothing on the map uses (it stays in
+your folder; the export's message names it). The editor also tells you which mod a thing comes from: the
+first row of its panel, the hint under the cursor while you place it or have it selected, and the palette's
+line under the icons.
+
+One kind of mod it can't see: a mod that only changes the game's own values (a gun's range, a building's hit
+points) and adds nothing of its own leaves no trace on the map. Such a mod is never packed by itself - it
+would change every map of whoever imports yours. If your map really needs it, put it into the map's `mods`
+folder yourself: a mod there that adds no object type is always kept.
+
 If the same mod is also in `mods\`, or comes with two maps, the game uses one copy only: the one with the
 higher `version=` in mod.ini, and the one in `mods\` when both are the same. `logs\mods.txt` says which copy
 was left out, so raise the version when you change a mod you share with a map. A mod that comes with a map

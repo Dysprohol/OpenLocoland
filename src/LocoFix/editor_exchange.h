@@ -14,8 +14,11 @@ struct Package {
     std::vector<PackageFile> files;
 };
 
-// Packs the saved map `map` (maps\<name>\<name>.map) and its folder - not the high scores - into `zip`.
-bool exchange_export(const std::string& map, const std::string& zip, std::string& error, int& files);
+struct MapModsUse;   // mods.h
+
+// Packs the saved map `map` (maps\<name>\<name>.map) and its folder - not the high scores - into `zip`, with exactly the
+// mods it uses; `mods` (when given) gets those and the mods of its folder left out.
+bool exchange_export(const std::string& map, const std::string& zip, std::string& error, int& files, MapModsUse* mods = nullptr);
 // Reads a package; false (with `error`) when it is not a map's.
 bool exchange_read(const std::string& zip, Package& p, std::string& error);
 // Unpacks it into maps\<name>\ (renamed from its own name when they differ; `overwrite`: the old
