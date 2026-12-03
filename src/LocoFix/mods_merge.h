@@ -1376,6 +1376,7 @@ struct State {
     std::map<std::string, Owner> owners;        // "table|key|column" -> the mod that set it, with the value
     std::map<std::string, int> ids[3];          // objects, weapons, sounds: "mod:name" -> number, of the mods applied
     std::vector<std::pair<std::string, int>> numbers;   // the table: mod:name -> number, kept and added to
+    std::vector<std::string> standing;          // the last mod's new types given STAND 1 (apply_mod), for its report line
 };
 
 struct ModResult {
@@ -1701,6 +1702,23 @@ inline bool apply_mod(State& st, const std::string& folder, const std::string& n
             }
         }
     }
+    // A new type with no frames in any of its 17 animations - a type made only in objects.tsv, without an animation row -
+    // stands in STAND 1, one frame a direction: the engine shows a type with none in its frame 0 whichever way it is
+    // turned (Vid_Read leaves every animation 0 frames a direction, Object_SetDirection adds the direction times that),
+    // while its picture holds a look for each of its nDir directions (docs/dev/mods.md "Turning, shadow and where the
+    // object stands"; a modder's tree of nDir 5 on Discord, 2026-12-03, kept frame 0 once placed). Of nDir 1 it is the
+    // same frame 0 as before. Not an owner's value: a mod that requires this one may give the type its animations.
+    st.standing.clear();
+    for (const auto& [id, n] : own[0])
+        for (Object& ob : st.res.objects) {
+            if (ob.nvid != n) continue;
+            bool frames = false;
+            for (size_t a = 0; a < 17; ++a) frames = frames || u32(ob.fixed, OBJ_ANIMS + a * 4) != 0;
+            if (!frames) {
+                put32(ob.fixed, OBJ_ANIMS, 1);
+                st.standing.push_back(id);
+            }
+        }
     for (int i = 0; i < 3; ++i)
         for (const auto& [id, n] : own[i]) st.ids[i][name + ":" + id] = n;
     counts[0] = static_cast<int>(own[0].size());
@@ -1792,6 +1810,9 @@ inline std::vector<ModResult> apply_mods(Res& res, const std::vector<ModSource>&
                     applied.push_back(folder);
                     r.line = "on - " + std::to_string(counts[0]) + " new objects, " + std::to_string(counts[1]) + " new weapons, " +
                              std::to_string(counts[2]) + " new sounds, " + std::to_string(counts[3]) + " values";
+                    for (size_t k = 0; k < st.standing.size(); ++k)
+                        r.line += (k ? ", " : " - no animation rows, so STAND 1 (a frame a direction): ") + st.standing[k];
+                    st.standing.clear();
                 }
             } else {
                 continue;

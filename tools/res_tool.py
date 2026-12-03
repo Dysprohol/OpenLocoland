@@ -963,6 +963,7 @@ class ModState:
         self.owners = {}     # "table|key|column" -> (mod, bytes)
         self.ids = {"objects": {}, "weapons": {}, "sounds": {}}   # "mod:name" -> number, of the mods applied
         self.numbers = [list(e) for e in numbers]   # the table: [mod:name, number], kept and added to
+        self.standing = []   # the last mod's new types given STAND 1 (apply_mod), for its report line
 
     def data(self):
         obj = [struct.pack("<i", n) + name + b"\0" + bytes(fixed) + image + b"\0" for n, name, fixed, image in self.objects]
@@ -1165,6 +1166,14 @@ def apply_mod(st, folder, name, requires, new_objects, rel_folder=None):
                 else:
                     st.constants[key * 4:key * 4 + 4] = raw
                 values += 1
+    # a new type with no frames in any of its 17 animations stands in STAND 1, one frame a direction, as mods_merge.h
+    # apply_mod gives it (the engine shows a type with none in frame 0 whichever way it is turned)
+    st.standing = []
+    for k, v in sorted(own["objects"].items()):   # in the names' order, as mods_merge.h's map
+        obj = [o for o in st.objects if o[0] == v][-1]
+        if not any(obj[2][0x74:0x74 + 17 * 4]):
+            obj[2][0x74:0x78] = struct.pack("<i", 1)
+            st.standing.append(k)
     for table in own:
         for k, v in own[table].items():
             st.ids[table][f"{name}:{k}"] = v
@@ -1210,6 +1219,9 @@ def apply_mods(data, mods_dir, numbers=(), maps_dir=None):
                     st = trial
                     applied.append((folder, added))
                     lines[folder] = f"on - {o} new objects, {w} new weapons, {s} new sounds, {v} values"
+                    if st.standing:
+                        lines[folder] += " - no animation rows, so STAND 1 (a frame a direction): " + ", ".join(st.standing)
+                    st.standing = []
                 except ModConflict as e:
                     lines[folder] = f"not loaded - conflict with {e.other}: {e.what}"
                     failed.add(folder)

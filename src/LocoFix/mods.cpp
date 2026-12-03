@@ -22,6 +22,7 @@
 #include "mod_icons.h"
 #include "mods.h"
 #include "mods_merge.h"
+#include "vid_shadow.h"
 
 #include <cctype>
 #include <cstdio>
@@ -672,6 +673,62 @@ bool write_merged() {
     return true;
 }
 
+// ---- the shadows of the mods' own pictures (vid_shadow.h; docs/dev/mods.md "Turning, shadow and where the object stands") ----
+//
+// A picture a mod brings that has no shadow points in any frame but its pixels' heights gets points made by the rule of
+// the game's own sprites; the made copy is mods\.merged\shadows\<mod>\<its path in the mod> (written only when its bytes
+// change), and when the game opens the mod's file it is given that copy (CreateFileA_mods) - the mod's file stays as it
+// is, and the merged objects.res still names it. A picture with points of its own, or none and no heights, is opened as
+// it is; logs\mods.txt says which got points and which cannot cast a shadow.
+std::map<std::string, std::string> g_shadow_copies;   // lower_path(a mod's picture, relative) -> its copy, relative
+std::vector<std::string> g_shadow_notes;               // for logs\mods.txt
+
+std::string lower_path(std::string p);   // maps, below
+
+void make_shadows() {
+    g_shadow_copies.clear();
+    g_shadow_notes.clear();
+    std::set<std::string> seen;
+    for (const Mod& m : g_mods) {
+        if (!m.applied) continue;
+        const std::string from = lower_path(m.rel + "\\");
+        for (const mods_merge::Object& ob : g_res.objects) {
+            const std::string image = lower_path(ob.image);
+            if (image.compare(0, from.size(), from) != 0 || !seen.insert(image).second) continue;
+            const std::string rest = ob.image.substr(from.size());
+            const auto name = g_names.find(ob.nvid);
+            const std::string who = (name != g_names.end() ? name->second.id : m.folder) + ": its picture " + rest;
+            std::string data, made, why;
+            int frames = 0;
+            if (!mods_merge::read_file(g_folder + ob.image, data)) continue;   // the game says so (error.log)
+            const vid_shadow::Kind kind = vid_shadow::with_shadow(data, made, frames, why);
+            if (kind == vid_shadow::Kind::NoHeights) {
+                g_shadow_notes.push_back(who + " has no shadow points and " + why + " - it casts no shadow");
+                continue;
+            }
+            if (kind != vid_shadow::Kind::Made) continue;
+            const std::string copy = "mods\\.merged\\shadows\\" + m.folder + "\\" + rest, path = g_folder + copy;
+            std::string old;
+            if (!mods_merge::read_file(path, old) || old != made) {
+                for (size_t slash = path.find('\\', g_folder.size()); slash != std::string::npos; slash = path.find('\\', slash + 1))
+                    CreateDirectoryA(path.substr(0, slash).c_str(), nullptr);
+                FILE* f = std::fopen((path + ".new").c_str(), "wb");
+                const bool written = f && std::fwrite(made.data(), 1, made.size(), f) == made.size();
+                if (f) std::fclose(f);
+                if (!written || !MoveFileExA((path + ".new").c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+                    DeleteFileA((path + ".new").c_str());
+                    g_shadow_notes.push_back(who + " has no shadow points - they were made but " + copy + " could not be written");
+                    continue;
+                }
+            }
+            g_shadow_copies[image] = copy;
+            g_shadow_notes.push_back(who + " has no shadow points - made from its pixels' heights for " + std::to_string(frames) +
+                                     " frames (" + copy + ")");
+        }
+    }
+    for (const std::string& note : g_shadow_notes) patch::log("mods: %s", note.c_str());
+}
+
 // logs\mods.txt: what each mod folder gave, as the game opens objects.res.
 void write_report(bool used) {
     FILE* f = std::fopen((patch::log_folder() + "mods.txt").c_str(), "wb");
@@ -693,6 +750,7 @@ void write_report(bool used) {
                      i < g_icon_notes.size() ? g_icon_notes[i].c_str() : "");
     for (const std::string& note : g_event_notes) std::fprintf(f, "%s\r\n", note.c_str());
     for (const std::string& note : g_build_notes) std::fprintf(f, "%s\r\n", note.c_str());
+    for (const std::string& note : g_shadow_notes) std::fprintf(f, "%s\r\n", note.c_str());
     std::fclose(f);
 }
 
@@ -1116,6 +1174,7 @@ HANDLE WINAPI CreateFileA_mods(LPCSTR name, DWORD access, DWORD share, LPSECURIT
         if (!icons_done && !g_enabled && !g_maps_only) merge_maps_only();
         if (!icons_done && in_use()) {
             icons_done = true;
+            make_shadows();
             write_icons();
         }
         const bool used = in_use() && write_merged();
@@ -1132,6 +1191,11 @@ HANDLE WINAPI CreateFileA_mods(LPCSTR name, DWORD access, DWORD share, LPSECURIT
     }
     if (disposition == OPEN_EXISTING && name && !g_folder.empty()) {   // a map with mods' objects: numbered as now
         const std::string rel = relative_of(name);
+        if (!g_shadow_copies.empty() && in_use()) {   // a mod's picture given shadow points (make_shadows)
+            const auto copy = g_shadow_copies.find(lower_path(rel));
+            if (copy != g_shadow_copies.end())
+                return g_create_file((g_folder + copy->second).c_str(), access, share, security, disposition, flags, template_file);
+        }
         if (!rel.empty() && ends_with_map(rel)) {
             const std::string copy = map_copy(rel);
             if (!copy.empty()) return g_create_file(copy.c_str(), access, share, security, disposition, flags, template_file);

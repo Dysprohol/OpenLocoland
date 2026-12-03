@@ -204,6 +204,7 @@ constexpr size_t V_DIR_HALF_STEP = 0x340;
 // Vid
 constexpr size_t V_NVID = 0x04, V_CLASS = 0x10, V_FLAGS = 0x14, V_SIZE_X = 0x1c, V_SIZE_Y = 0x20, V_SIZE_Z = 0x24, V_MAX_HP = 0x28;
 constexpr size_t V_ND_DIR = 0x64, V_ANIM_FRAMES = 0x68, V_MOVE_MASK = 0x18, V_FRAME_COUNT = 0x2a4;
+constexpr size_t V_ANIM_FIRST = 0x2ac, V_ANIM_COUNT = 0x2f0;   // each animation's first frame and its frames a direction (Vid_Read)
 constexpr size_t V_SPRITE_TYPE = 0x0c;   // U_... of export.lgc
 constexpr uint32_t U_MENU = 16, U_CANNON = 512, U_SPRITE = 1024;
 // VID flag 0x800: drawn in its own colours, without the scene's gamma (pickable, below); the name is older
@@ -3967,6 +3968,7 @@ void turn_texture(int steps);
 //    "turning"); with nothing selected in the Select tool, the copy for Ctrl+V,
 //  - in the Paint tool's TEXTURE mode the chosen texture's laying, a quarter turn (R right, E left).
 bool placed_along_track(int& direction);   // where the object to place goes, below
+int looks_of(uint8_t* v);                   // the looks a VID shows as it turns (frame_for), below
 bool turn_block(int steps);                 // a selection with rails or of several: a quarter turn of all of it ("the mirror")
 void turn_clipboard(int quarters);         // nothing selected: the copy for Ctrl+V
 
@@ -3990,7 +3992,7 @@ void turn(int steps) {
     }
     if (tool() == Tool::Decals) {   // the decal to place: a step of its looks, as the Place tool's preview
         uint8_t* v = vid_by_number(decal_nvid());
-        const int dirs = v ? (std::max)(1, at<int>(v, V_ND_DIR)) : 1;
+        const int dirs = v ? looks_of(v) : 1;
         if (dirs <= 1) {
             MESSAGE("MsgOneDirection", "VID %d has one direction only", decal_nvid());
             return;
@@ -4029,7 +4031,7 @@ void turn(int steps) {
             MESSAGE("MsgRepairRound", "repair point: the line through it runs the other way (direction %d)", g_place_direction);
             return;
         }
-        const int dirs = v ? (std::max)(1, at<int>(v, V_ND_DIR)) : 8;
+        const int dirs = v ? looks_of(v) : 8;
         int along = 0;
         if (dirs > 1 && placed_along_track(along)) {   // turned by the track it goes onto (a fort, a mining plant, ONTO THE TRACK): round
             g_place_direction = (along + 128) & 255;
@@ -4095,7 +4097,7 @@ void turn(int steps) {
         }
     }
     const bool turn_round = wreck_on_track(o);   // a wreck on the track: round, along the track as it stood
-    const int dirs = (std::max)(1, at<int>(vid_of(o), V_ND_DIR));
+    const int dirs = looks_of(vid_of(o));
     if (dirs <= 1) {
         MESSAGE("MsgOneDirection", "VID %d has one direction only", nvid_of(o));
         return;
@@ -12868,7 +12870,6 @@ struct MirrorLooks {
     // tree's five shapes) or looks with no mirror among them - nothing to turn to, as with one picture
     bool turning = false;
 };
-constexpr size_t V_ANIM_FIRST = 0x2ac, V_ANIM_COUNT = 0x2f0;   // Vid: each animation's first frame and its frames a direction
 constexpr float MIRROR_LOOK = 0.8f;   // a look is another's mirror image from this much of their pixels in common
 constexpr float MIRROR_SAME = 0.97f;  // and its own (a picture the same both ways) from this much
 
@@ -14678,13 +14679,26 @@ void draw_linked_in(uint8_t* v, int direction, float x, float y, float z, int ar
 constexpr float FRONT = 1900;
 void draw_front(uint8_t* v, int frame, float x, float y) { draw_vid(v, frame, x, y + FRONT, FRONT); }
 
-// An object's look at a direction: animation 0 (ANI_STAND), the frame of that direction.
-// The frame index as the engine computes it (Vid.dirHalfStep, 128 / nDir for most VIDs, 170
-// for the rails: Rail_Action).
+// An object's look at a direction: animation 0 (ANI_STAND), the first frame of that direction, exactly as
+// Object_SetDirection (0x448660) picks it - the animation's first frame (Vid.animFirstFrame) plus the direction's
+// index times the animation's frames a direction (Vid.animFrameCount, both made by Vid_Read: a type with no STAND
+// frames borrows the count of its first animation that has some, and one with no frames at all has 0 - every
+// direction then shows the same frame). The direction's index uses Vid.dirHalfStep (128 / nDir for most VIDs, 170
+// for the rails: Rail_Action). Before 2026-12-03 this took the table's STAND frames (Vid.animFrames, at least 1)
+// instead: for a type with none - a mod's type without an animation row - the preview turned through the looks
+// while the placed object kept frame 0 (a modder's tree on Discord); every game type the palette offers has its
+// STAND frames, so their looks are as before.
 int frame_for(uint8_t* v, int direction) {
     const int dirs = (std::max)(1, at<int>(v, V_ND_DIR));
-    const int index = ((direction + at<int>(v, V_DIR_HALF_STEP)) & 255) * dirs / 256;
-    return index * (std::max)(1, at<int>(v, V_ANIM_FRAMES));
+    const int index = ((direction + at<int>(v, V_DIR_HALF_STEP)) & 255) * dirs >> 8;
+    return at<int>(v, V_ANIM_FIRST) + index * at<int>(v, V_ANIM_COUNT);
+}
+
+// How many looks a VID shows as it turns: nDir, or 1 when its standing frames do not change with the direction
+// (frame_for: no frames a direction) - R / E then say "one direction only", as for a VID of one direction.
+int looks_of(uint8_t* v) {
+    if (!v) return 1;
+    return at<int>(v, V_ANIM_COUNT) > 0 ? (std::max)(1, at<int>(v, V_ND_DIR)) : 1;
 }
 
 // Untextured pre-transformed vertices drawn the way Graphics_FillRect (0x412cd0) draws its rectangle:

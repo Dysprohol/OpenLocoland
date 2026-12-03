@@ -1508,6 +1508,25 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       is the picture taken back down (x 0.643: 1.56 x 0.643 = 1.004, the engine's own pair). Every other pixel stays
       the original's, the stacked darkening included. With SHARED SHADOWS on, the mask's lightening is not used: the
       one shade only darkens. LOCOFIX_SHADOW_CLAMP=0 leaves the original's lightening (for comparing).
+  137. a mod's object turns as the cursor showed it (`mods_merge.h` `apply_mod`, `tools/res_tool.py`, `editor_edit.cpp`
+      `frame_for`, `looks_of`; mods.md "Turning, shadow and where the object stands"; a modder's tree on Discord,
+      2026-12-03: "object has rotation in editor on mouse, but after placement it got its frame set to 0"). A new type
+      made only in `objects.tsv` has no animation rows, so its `STAND` has 0 frames a direction and the engine shows
+      frame 0 whatever way it is turned; the editor's picture under the cursor counted at least one frame a direction
+      and turned through the looks. Now the merge gives a new type with no frames in any animation `STAND 1` (one frame
+      a direction, as the game's trees have; `logs\mods.txt` says so), and the preview and R / E take the engine's own
+      tables, so what the cursor shows is what is placed, saved, loaded again and played. The game's own objects look as
+      before: of its 760 types with a picture, only 14 shells and pieces of debris that the editor never offers would
+      have been drawn differently. Checked in the rig with a test tree of five looks (mods.md "Turning, shadow and
+      where the object stands"): placed in all five, saved, loaded and played the same.
+  138. shadows for a mod's picture without them (`vid_shadow.h`, `mods.cpp` `make_shadows`, `tools/test_vid_shadow.cpp`;
+      the same modder: "how are shadows configured?"). The engine draws a shadow only from outline points stored in each
+      frame of a `.vid`; a picture from a tool that does not write them casts none. When a mod's own picture has no
+      points but has its pixels' heights, LocoFix makes them as the game's own pictures have them (every third outline
+      pixel, at its height) and gives the game that copy (`mods\.merged\shadows\`); the mod's file stays as it is. On
+      the game's own pictures with their points taken away, the made ones fall where the authors' are in 284 of 288. A
+      picture without heights still casts none, and `logs\mods.txt` says which is which. In the rig the test trees cast
+      their shadows in the editor and in play.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
