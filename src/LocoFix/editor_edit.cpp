@@ -4595,7 +4595,8 @@ constexpr float SNAP_REACH = 30;
 // it loose where the cursor is, on the ground, as the other 8 lie (l04's four 24-32 px beside the track,
 // l05's two 16-18 px, l07's and l18's one each) - the authors put crates off the track too. Before
 // 2026-12-02 the crate was one of the track's objects only: the row's OFF did nothing for it, Shift alone
-// laid it loose. A drag of a crate follows the same choice.
+// laid it loose. A drag of a crate follows the same choice; with a crate selected in the Select tool N switches it,
+// and the crate's panel has its row (2026-12-03). ON reaches SNAP_REACH (snap_crate), farther the crate lies loose.
 bool g_crate_on_track = true;
 // A crate placed stands a height step (LIFT_STEP) higher than the rail point's +5 or the ground: at +5
 // over the point its box sank into the rails' sleepers to the eye (the maintainer, 2026-12-02) - l17's
@@ -4605,8 +4606,8 @@ bool& snap_choice(int nvid) { return nvid == VID_CRATE ? g_crate_on_track : g_sn
 void set_snap_track(int nvid, bool on) {
     snap_choice(nvid) = on;
     if (nvid == VID_CRATE)
-        MESSAGE("MsgCrateTrack", "money crate (N): %s", on ? ui_text("WordCrateOnTrack", "onto the rail point nearest to the cursor")
-                                                           : ui_text("WordCrateLoose", "loose, where the cursor is"));
+        MESSAGE("MsgCrateTrack", "money crate (N): %s", on ? ui_text("WordCrateOnTrack", "onto the nearest rail point within 30 px")
+                                                           : ui_text("WordCrateLoose", "loose, where it is put"));
     else
         MESSAGE("MsgSnapTrack", "objects onto a nearby track's line (N): %s", on ? ui_text("WordOn", "on") : ui_text("WordOff", "off"));
 }
@@ -10762,11 +10763,14 @@ float crate_height(float x, float y, float ground) {
     return d ? static_cast<float>(at<int>(d, DOT_Z)) + CRATE_ABOVE_POINT : ground;
 }
 
+// The rail point nearest to (x, y) within the placing helps' reach (SNAP_REACH, 30 px, as ONTO TRACK's): farther
+// than that the crate lies where it is put, on the ground - the maintainer's report of 2026-12-03, a crate he moved
+// jumped onto the track "from too far away" (the reach was 80 px).
 Snap snap_crate(float x, float y) {
     Snap s;
-    uint8_t* d = point_near(x, y, 1, 80);
+    uint8_t* d = point_near(x, y, 1, SNAP_REACH);
     if (!d) {
-        s.reason = {"SnapCrate", "a money crate lies on the track - no track near"};
+        s.reason = {"SnapCrate", "no rail point near: it lies on the ground"};
         return s;
     }
     s.ok = true;
@@ -18230,6 +18234,12 @@ std::vector<ContextRow> context_rows(uint8_t* o) {
                         {{{"CtxLiftDown", "LOWER"}, false, [] { lift(-LIFT_STEP, false); }},
                          {{"CtxLiftUp", "RAISE"}, false, [] { lift(LIFT_STEP, false); }},
                          {{"CtxOnGround", "ON THE GROUND"}, std::lround(lift_of(o)) == 0, [] { lift(0, true); }}}});
+    if (nvid == VID_CRATE)   // its own ONTO TRACK (N), which a drag of it follows: onto a rail point within reach, or loose
+        rows.push_back({{"OptSnapTrack", "ONTO TRACK:"},
+                        {{{"OptOff", "OFF"}, !g_crate_on_track, [] { set_snap_track(VID_CRATE, false); }},
+                         {{"OptOn", "ON"}, g_crate_on_track, [] { set_snap_track(VID_CRATE, true); }}},
+                        {"TipCrateTrack", "Onto track: ON - a crate placed or dragged goes onto the nearest rail point within 30 px (farther, "
+                                          "it lies where it is put); OFF - it lies where it is put. N switches it"}});
     if (can_freeze(o)) {
         const int held = frozen::held(o);
         rows.push_back({{"CtxFrozen", "FROZEN:"},
@@ -19761,7 +19771,11 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
         } else if (!ctrl && w == 'J' && g_check_on) {   // Check the track: the next place (Shift: the one before)
             check_step(shift_down() ? -1 : 1);
         } else if (!ctrl && w == 'N' && tool() != Tool::Track && tool() != Tool::PushLine) {
-            const int nvid = tool() == Tool::Place ? place_nvid() : 0;
+            // the crate's own choice while a crate is the object to place, or selected in the Select tool (a drag
+            // follows it); the placing helps' ONTO TRACK else
+            const bool crate_selected = tool() == Tool::Select && std::any_of(g_selection.begin(), g_selection.end(),
+                                                                               [](uint8_t* o) { return nvid_of(o) == VID_CRATE; });
+            const int nvid = crate_selected ? VID_CRATE : tool() == Tool::Place ? place_nvid() : 0;
             set_snap_track(nvid, !snap_choice(nvid));
         } else if (!ctrl && w == 'Q' && tool() != Tool::Track && tool() != Tool::PushLine) {
             g_random_turn = !g_random_turn;

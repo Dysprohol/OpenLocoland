@@ -147,6 +147,15 @@ third line names them; each is a key as well, and all start off (as before):
   choice. HEIGHT and RANDOM HEIGHT lift it either way (it has one look, so no TURN). The bar's Money crate shows the
   row too (`crate_entry`). Before, PgUp / PgDn worked only on the object just placed (the
   selection); they still do in the Select tool.
+  ON reaches as far as the placing helps' ONTO TRACK (`SNAP_REACH`, 30 px; `snap_crate`): a crate placed or dropped
+  farther from a rail point lies there on the ground, and the status line says so plainly ("no rail point near: it
+  lies on the ground"), not as a refusal. Before 2026-12-03 the reach was 80 px, and a crate the maintainer moved
+  jumped onto the track "from too far away"; his words then, "it was meant not to snap to the track, as a toggle",
+  are the choice above, now reachable where a crate is handled: with a crate selected in the Select tool N switches
+  it (before, N there switched the other objects' ONTO TRACK, which a crate does not follow), and the crate's panel
+  has the row too (ONTO TRACK: OFF / ON, `TipCrateTrack`). The status line says which it is: "onto the nearest rail
+  point within 30 px" or "loose, where it is put". It stays ON at first: 37 of the missions' 45 crates lie on rail
+  points, and his earlier wish (changes.md 97) asked for the choice, not for OFF.
 - **TURN: AS SHOWN / RANDOM** (Q): the next turn is drawn in advance (`roll_turn`), so the preview
   shows it, and drawn again after each placing; R / E draw another. For the objects whose turn is theirs
   (not the track's objects or a flag in the wind).

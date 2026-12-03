@@ -1355,6 +1355,13 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       still make the player's copy and stay; the same name saves in place. When a file of the old folder is in
       use, the new map is whole and open and the editor says what is left and where. Help page 21 (and 34, a
       script without the editor's blocks now stays as it is under a new name) in all six packs.
+  119. the money crate and the track (`editor_edit.cpp` `snap_crate`, editor-objects.md "Placing helps ..."; the
+      maintainer's report of 2026-12-03 with a picture: a crate he moved jumped onto the track "from too far
+      away"): a crate placed or dragged goes onto a rail point only within the placing helps' reach, 30 px (it was
+      80); farther it lies where it is put, on the ground, and the status line says so plainly. The crate's own
+      ONTO TRACK choice is now reachable where a crate is handled: with a crate selected in the Select tool N
+      switches it, and the crate's panel has the row (OFF / ON) - before, N there switched the other objects'
+      choice, which a crate does not follow. ON stays the default.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
