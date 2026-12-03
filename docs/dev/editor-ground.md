@@ -2028,6 +2028,29 @@ of 383 6 ms; a paste of 71 objects 15 ms; the whole of mission 2 baked (541 obje
 back to the identical picture; 396 baked bushes run the level at 60 fps. At 1024x768 the row and both hints fit whole
 (a hint longer than about 165 letters is cut at the view's edge).
 
+**Baked shadows and the objects in them** (a proposal of 2026-12-03, not done). What a bake shades: the ground's
+picture only - the ground, its painted textures, the gravel bed's band, and in play the decals the engine paints
+into it. What it does not: anything drawn as an object over the ground - a plant or stone beside the baked one, a
+building, a unit, a train, and the flat objects some maps lay over the picture (a player's floating islands of
+2026-12-03 stand on clouds that are objects: their islands' baked shade never reaches the clouds, while live
+shadows, one shade or not, darken them). A baked object casts no live shadow, so nothing above the ground gets its
+shade. Ways to keep the one even shade without losing it on objects:
+- the bake left to the original, the baked objects live again under LocoFix: at a level's load (editor and play)
+  the baked shade is divided back out of the picture from the marks - exact, the editor does it already for its
+  own picture (mission 2's 541 objects in 39 ms) - and the marked objects draw their volumes every frame into the
+  one-shade mask of fix 110, whatever the setting: one shade among them, on the ground and on objects alike.
+  Saved maps keep their marks and picture and need nothing; their ground looks as now and their objects gain the
+  shade. The cost is the one-shade mask's: on the rig, l02 at 1920 x 1080, the rest of the scene (where the
+  shadows are) 4.9-5.3 ms a frame with SHARED SHADOWS against 4.1-5.2 ms without, 60 fps either way; a map
+  of only baked objects pays just their strips. Without LocoFix nothing changes;
+- the ground marked in the frame (a stencil bit set where the ground is drawn) and the baked volumes drawn live
+  only where it is not set: needs a z-buffer with stencil from dgVoodoo (not checked) and a hook on every ground
+  draw;
+- the bake as a layer of its own compared by depth per pixel: the z-buffer read in a pixel stage, which Direct3D 7
+  cannot do - a matter for the drawing on the graphics card planned for v0.2.15.
+The first is the one that fits today's engine; it changes what a bake means under LocoFix (the shadows are drawn,
+not painted), so it waits for the maintainer's word.
+
 The objects themselves in the ground's picture (#17) are the engine's own way with the decals:
 `GroundVid_BakeObject` (0x453420) has `SpriteVid_DrawIntoTile` (0x4520f0) draw the object's frame into every tile it
 overlaps - the colour texture and the D16 height texture both (it locks the two), with the object's depth - and the
