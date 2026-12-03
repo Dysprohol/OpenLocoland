@@ -467,7 +467,11 @@ constexpr float LENS_X = 257, LENS_Y = 136, LENS_R = 15;
 constexpr float FIELD_X = 112, FIELD_Y = 162, FIELD_W = 252, FIELD_H = 25, FIELD_TEXT = 12;
 constexpr int VID_SEARCH_FIELD = 946, VID_SEARCH_LENS = 947;
 // the army chosen in each palette (0 All objects, 1 Vehicles); -1: the one the missions give it
-int g_palette_army[2] = {-1, 0};
+// The army placed: ONE choice for everything the editor places with an army - both palettes, the bar's
+// buildings, the bar's marker, A - so it never changes by itself when another tool is taken (the maintainer,
+// 2026-12-03; until then the Vehicles palette kept a row of its own, OURS at the start, beside All objects').
+// -1: as in the missions (each object the army the missions give it; the vehicles ours).
+int g_palette_army = -1;
 const char* const ARMY_KEYS[] = {"CtxOurs", "CtxEnemy", "CtxNeutral", "CtxPirates"};
 const char* const ARMY_WORDS[] = {"OURS", "ENEMY", "NEUTRAL", "PIRATES"};
 
@@ -1205,7 +1209,7 @@ std::vector<ArmyChoice> army_choices() {
         out.push_back({army, text, x, y, tw});
         x += tw + w;
     };
-    if (!g_vehicles) put(-1, ui_clickable(ui_text("PaletteArmyMissions", "AS IN THE MISSIONS")));
+    put(-1, ui_clickable(ui_text("PaletteArmyMissions", "AS IN THE MISSIONS")));
     for (int a = 0; a < 4; ++a) put(a, ui_clickable(ui_text(ARMY_KEYS[a], ARMY_WORDS[a])));
     return out;
 }
@@ -1321,7 +1325,7 @@ void draw_palette(POINT m) {
         edit_draw_text(FONT_TEXT, p.x + ARMY_X, p.y + ARMY_Y, ui_text("CtxArmy", "ARMY:"), STEP + 3);
         const ArmyChoice* over = army_at(m, armies);
         for (const ArmyChoice& c : armies) {
-            const bool chosen = g_palette_army[g_vehicles ? 1 : 0] == c.army;
+            const bool chosen = g_palette_army == c.army;
             edit_draw_text(chosen || &c == over ? FONT_LIT : FONT_TEXT, c.x, c.y, c.text.c_str(), STEP + 3);
             if (chosen) edit_fill(c.x + w, c.y + h + 1, c.x + c.w - w, c.y + h + 3, 0xe0f0e080);   // its words, not the brackets
         }
@@ -1469,7 +1473,7 @@ int socket_at(POINT m) {
 // The army the window's socket shows and steps: the palette's army row (-1 as in the missions), an
 // arrival's WHO; NO_ARMY where the window has none (Help, Menu, a factory, the Arrivals list).
 int window_army() {
-    if (g_panel == Panel::Palette) return g_palette_army[g_vehicles ? 1 : 0];
+    if (g_panel == Panel::Palette) return g_palette_army;
     if (g_panel == Panel::Arrivals) return arrivals_army() >= 0 ? arrivals_army() : NO_ARMY;
     return NO_ARMY;
 }
@@ -1478,8 +1482,8 @@ int window_army() {
 // round again - the row's own choices in its order.
 void step_army() {
     if (g_panel == Panel::Palette) {
-        int& army = g_palette_army[g_vehicles ? 1 : 0];
-        army = army >= 3 ? (g_vehicles ? 0 : -1) : army + 1;
+        int& army = g_palette_army;
+        army = army >= 3 ? -1 : army + 1;
         patch::log("panel: palette army %d (the socket)", army);
     } else if (g_panel == Panel::Arrivals) {
         arrivals_step_army();
@@ -1791,7 +1795,7 @@ bool panel_message(HWND window, UINT m, WPARAM w, POINT mouse) {
             if (on_palette_previous(mouse)) --g_palette_page;
             else if (on_palette_next(mouse)) ++g_palette_page;
             else if (const ArmyChoice* a = army_at(mouse, army_choices())) {
-                g_palette_army[g_vehicles ? 1 : 0] = a->army;
+                g_palette_army = a->army;
                 patch::log("panel: palette army %d", a->army);
             } else if (group_at(mouse) >= 0) {
                 group_index() = group_at(mouse);
@@ -1989,8 +1993,8 @@ void panel_draw_saved() {
 
 // The army the palette's row sets for what it places (0 All objects, 1 Vehicles; -1: the one the
 // missions give the object), and A in the Place tool setting it.
-int panel_palette_army(int which) { return g_palette_army[which & 1]; }
-void panel_set_palette_army(int which, int army) { g_palette_army[which & 1] = army; }
+int panel_palette_army(int) { return g_palette_army; }   // one for both palettes (`which` kept for the callers)
+void panel_set_palette_army(int, int army) { g_palette_army = army; }
 
 // A level goes (editor.cpp's edit_reset): no panel over the next one.
 void panel_reset() {

@@ -1681,9 +1681,19 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       from 70 to 66. No new texts: the row and its words are the ones the other objects have. ON THE GROUND and
       Home put the level back at the ground's (82 to 70 in the rig, the fog 50-80 again), a fog over the whole map
       moves the same way, and a map saved and opened again has the region as it was set (level 78, fog 58-88; the
-      mist seen in Run the level). The splash region of a sheet of water or lava takes the sheet with it: in
-      mission 15, PgUp on its region moved the region from 22 to 26 and the 430 tiles of light water from 21 to
-      25, one step of the history.
+      mist seen in Run the level). The splash region of water or lava takes its water with it: in mission 15,
+      PgUp on the sheet's region moved the region from 22 to 26 and the 430 tiles of light water from 21 to 25;
+      on POLIGON a lake dragged with the Water and lava tool (9 tiles, 8 bubble generators, its region over the
+      lake only) went from 50 to 54 to 58 and back to 54 with PgUp / PgDn on its region - the tiles, the
+      generators and the region together -, each one step of the history.
+  156. one army for everything placed in the editor (`editor_panel.cpp` `g_palette_army`; editor-ui.md "The bar's
+      tools and the army placed"; the maintainer, 2026-12-03). The Vehicles palette kept an army row of its own
+      (OURS at the start) beside the row of All objects, which the bar's factory, repair point, fort and mining
+      plant follow, so the army placed changed by itself when one went from vehicles to another tool or back.
+      There is one choice now for both palettes, the bar's buildings, the bar's marker and A; the Vehicles palette
+      offers AS IN THE MISSIONS as well (its vehicles are ours then). In the test rig: the neutrals chosen with A
+      while the Fort was the tool were the army of the mortar car picked next in Vehicles ("place: Mortar (VID
+      25), army 2 (neutral)"), and the car picked AS IN THE MISSIONS was placed as ours.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

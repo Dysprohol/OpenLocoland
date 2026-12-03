@@ -938,7 +938,9 @@ przyciskiem PRZESTAW w panelu przyjazdów).
   dołącza się do niego - jeśli pociąg jest tej armii, którą wybrałeś dla wagonu; przy pociągu innej armii wagon
   stoi osobno, w wybranej armii. Zrób pociąg wroga: wybierz **WROG** w wierszu
   **ARMIA** palety (albo naciśnij `A` przy stawianiu lub na postawionym pociągu) i postaw lokomotywę i
-  działo. Pociąg bez **lokomotywy** nie pojedzie. Na zaznaczonym wagonie:
+  działo. Wybrana armia jest jedna dla wszystkiego, co stawiasz - obu palet oraz fabryki, punktu
+  naprawczego, fortu i kopalni z paska - i zostaje, gdy bierzesz inne narzędzie; **JAK W MISJACH** daje
+  każdemu obiektowi armię, jaką ma w misjach (pojazdom naszą). Pociąg bez **lokomotywy** nie pojedzie. Na zaznaczonym wagonie:
   - `U` odczepia przed nim, `Shift+U` za nim (nic się przy tym nie przesuwa); panel wagonu (prawy klik)
     ma jeszcze **Z OBU STRON** i wtedy wagon zostaje sam,
   - `C` doczepia go do pociągu spotkanego wzdłuż tego samego toru (nie na torze obok); wiersz **DOCZEP**
@@ -1138,8 +1140,9 @@ zamienia w pluski na całej mapie.
 **WYSOKOSC**: **WYZEJ** i **NIZEJ** przesuwają poziom regionu razem z jego mgłą, o cztery poziomy na
 kliknięcie (PgUp i PgDn na zaznaczonym regionie robią to samo), a **NA ZIEMI** (Home) stawia go z
 powrotem na poziomie ziemi pod nim. Przydaje się, gdy mgła leży za głęboko i jej nie widać albo wisi
-za wysoko. Prostokąt zostaje na ekranie tam, gdzie był. Region, który należy do tafli wody albo lawy,
-zabiera ze sobą całą taflę, tak jak POZIOM - + wody.
+za wysoko. Prostokąt zostaje na ekranie tam, gdzie był. Region wody albo lawy - jeziora zrobionego
+narzędziem Woda i lawa tak samo jak tafli - zabiera ze sobą swoją wodę, razem z bąbelkami i dymem na
+niej: tak podnosi się i opuszcza jezioro.
 
 **WYGLAD MGLY** wybiera, jak mgłę widać:
 - **ROZJASNIA** dodaje swój kolor - na ciemny grunt; na śniegu i piasku jej nie widać.

@@ -268,7 +268,11 @@ panel - which the project does not want (player options live on the game's setti
 
 **The bar's tools and the army placed** (`editor_edit.cpp` "the bar"; the maintainer's wish of 2026-11-30).
 The bar's entries that place a side's building - Factory (5), Repair point (6), Fort (7) and the strip's Mining
-plant - place the army chosen for placing: the All objects palette's army row (its socket, A in the Place tool,
+plant - place the army chosen for placing, which is ONE choice for everything the editor places with an army
+(`editor_panel.cpp` `g_palette_army`; the maintainer, 2026-12-03: "always from one source for everything, so that
+it does not change the army on me when I switch to another tool" - until then the Vehicles palette kept a row of
+its own, OURS at the start, beside All objects' row, and going from one to the other changed the army; the
+Vehicles palette offers AS IN THE MISSIONS too now, which gives its vehicles ours): the palettes' army row (its socket, A in the Place tool,
 the bar's flag marker below); AS IN THE MISSIONS leaves each its own (the fort and the mining plant the enemy's, the
 factory and the repair point ours) - until then these four always placed their own and only the palettes' entries
 followed the row. The money crate stays army 3 (what the game makes of a crate) and the posts are no side's. The

@@ -958,7 +958,10 @@ older map gets the rest with CONVERT in the Arrivals panel.
   is coupled to it - when the train is of the army chosen for the car; by a train of another army the car stands
   alone, in the army you chose.
   Make the enemy's train: choose **ENEMY** in the palette's **ARMY** row (or `A` while placing, or `A`
-  on the placed train), then place a locomotive and a gun car.
+  on the placed train), then place a locomotive and a gun car. The army you choose is one for everything
+  you place - both palettes and the bar's factory, repair point, fort and mining plant - and stays when
+  you take another tool; **AS IN THE MISSIONS** gives each object the army the missions give it (vehicles:
+  ours).
   - `U` uncouples in front of the selected car, `Shift+U` behind it; nothing moves. The car's panel (right
     click) also has **BOTH SIDES**, and then the car stands alone.
   - `C` couples it to the train met along the same track (not one on a parallel track). The panel's
@@ -1170,8 +1173,9 @@ whole view, as in missions 7, 13 and 18, and turns a region's explosions into sp
 - **HEIGHT**: **RAISE** and **LOWER** move the region's level, and its fog with it, four levels a click
   (PgUp and PgDn on the selected region do the same); **ON THE GROUND** (Home) puts it back at the level
   of the ground under it. Use it when the fog lies too deep to be seen or floats too high. The rectangle
-  stays where it is on the screen. The region that belongs to a sheet of water or lava takes the whole
-  sheet along, as LEVEL - + of the water does.
+  stays where it is on the screen. The region of water or lava - a lake made with the Water and lava tool
+  as much as a sheet - takes its water along, with the bubbles and smoke on it: this is how you raise or
+  lower a lake.
 - **FOG LOOK**: **LIGHTENS** adds its colour (for dark ground; on snow or sand it cannot be seen).
   **DARKENS** takes light away, as the fogs of missions 1 and 7 do (for bright ground; the tint you see
   is then the opposite of the fog's colour, so a pink haze turns the snow green). Choosing **DUST** or

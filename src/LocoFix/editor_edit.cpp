@@ -10249,19 +10249,43 @@ void region_level(uint8_t* o, int by) {
     const int level = static_cast<int>(std::lround(at<float>(o, O_Z)));
     by = (std::max)(-level, (std::min)(MAX_Z - level, by));
     if (!by) return;
-    // the splash region of a sheet of water or lava: the sheet is the level, so its tiles go too (laid again a
-    // level higher, as LEVEL - + of the Water tool does) - the region alone would leave the water behind
+    // the splash region of water or lava - a lake of the Water tool (its region over the painted water) as much as
+    // a sheet (its region over the whole map): the water is the level, so its tiles go too (laid again a level
+    // higher, as LEVEL - + of the Water tool does) and the bubbles and smoke lying on it - the region alone left
+    // the water behind (the maintainer, 2026-12-03, on a lake: "it does not raise the water or lava yet?"). The
+    // water that belongs to the region is the kind of its splashes whose level is the region's, the rule by which
+    // the Water tool finds a lake's region.
     std::vector<const WaterKind*> kinds;
-    for (const WaterKind& k : WATER_KINDS)
-        if (sheet_region(k) == o && !sheet_tiles(k.nvid).empty()) kinds.push_back(&k);
+    if (const int splash = region_splash(o))
+        for (const WaterKind& k : WATER_KINDS) {
+            const int water = water_level_of(k.nvid);
+            if (k.splash == splash && water >= 0 && std::abs(water - level) < 2 && water + by >= 0 && water + by <= MAX_Z)
+                kinds.push_back(&k);
+        }
     if (!kinds.empty()) {
         const size_t steps = g_undo.size();
-        for (size_t i = 0; i < kinds.size(); ++i) sheet_level_kind(kinds[i], by, i == 0);
+        std::vector<uint8_t*> with;   // the generators on the water (made a level above it), then the region
+        for (const WaterKind* k : kinds) {
+            const int water = water_level_of(k->nvid);
+            for_each_object([&](uint8_t* e) {
+                if (removed(e) || (nvid_of(e) != k->effect && (!k->second || nvid_of(e) != k->second))) return;
+                if (std::fabs(at<float>(e, O_Z) - (water + 1)) < 2 && std::find(with.begin(), with.end(), e) == with.end()) with.push_back(e);
+            });
+        }
+        const unsigned effects = static_cast<unsigned>(with.size());
+        for (const WaterKind* k : kinds) sheet_level_kind(k, by, false);
+        with.push_back(o);
+        const std::vector<State> before = states(with);
+        for (uint8_t* e : with)
+            reinterpret_cast<MoveTo_t>(OBJECT_MOVE_TO)(e, nullptr, at<float>(e, O_X), at<float>(e, O_Y) + by, at<float>(e, O_Z) + by);
+        if (at<int>(o, RG_HIGH) > at<int>(o, RG_LOW))
+            set_region_fog(o, at<int>(o, RG_LOW) + by, at<int>(o, RG_HIGH) + by, at<uint32_t>(o, RG_COLOUR));
+        commit({"OpSheetLevel", "level of the water"}, with, before);
         const unsigned made = static_cast<unsigned>(g_undo.size() - steps);
         if (made > 1) merge_steps(made, {"OpSheetLevel", "level of the water"});
-        patch::log("edit: region VID %d of %u sheet(s) level %d -> %d with its water (VID %d now at %d)", nvid_of(o),
-                   static_cast<unsigned>(kinds.size()), level, static_cast<int>(std::lround(at<float>(o, O_Z))), kinds[0]->nvid,
-                   water_level_of(kinds[0]->nvid));
+        patch::log("edit: region VID %d level %d -> %d with its water: %u kind(s), VID %d now at %d, %u effects on it", nvid_of(o),
+                   level, static_cast<int>(std::lround(at<float>(o, O_Z))), static_cast<unsigned>(kinds.size()), kinds[0]->nvid,
+                   water_level_of(kinds[0]->nvid), effects);
         return;
     }
     region_change(o, [o, by] {
@@ -16358,7 +16382,7 @@ bool marker_click(POINT m) {
     switch (marker_at(static_cast<float>(m.x), static_cast<float>(m.y))) {
     case 1: {
         const int row = marker_row(), army = panel_palette_army(row);
-        const int next = army >= 3 ? (row == 1 ? 0 : -1) : army + 1;
+        const int next = army >= 3 ? -1 : army + 1;   // one army placed for every tool (editor_panel.cpp g_palette_army)
         panel_set_palette_army(row, next);
         patch::log("edit: the army placed %d (the bar's marker)", next);
         return true;
