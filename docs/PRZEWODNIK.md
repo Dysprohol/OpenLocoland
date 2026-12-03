@@ -658,10 +658,12 @@ odcinek.
 
 Żeby podmienić podsypkę pod gotowym torem, np. zwykłą na wulkaniczną, wybierz **Tory** → **TRYB:
 MALUJ PODSYPKE** → **KLADZIE: OBIEKTY**. Kliknij obrazek podsypki w rzędzie i przeciągnij wzdłuż szyn.
-Szyny, których sięga pędzel (pokazują je kropki), dostają nową podsypkę. Przeciąganie prawym
-przyciskiem (albo z Shiftem) zabiera podsypkę spod pędzla, więc kawałek toru może znów zostać bez niej;
-jedno przeciągnięcie to jedno cofnięcie. **POD CALA MAPA** podmienia ją pod każdą szyną naraz. Nic nie
-zostaje luzem na ziemi, a obraz terenu jest nietknięty. Jeśli prawy przycisk nic nie znajduje, to
+Szyny, których sięga pędzel (pokazują je kropki), dostają nową podsypkę. Żeby podsypkę zabrać, wybierz
+**BRAK**, pierwszy wybór w **RODZAJ**, i przeciągnij wzdłuż szyn (kropki robią się czerwone): podsypka
+spod pędzla znika, więc kawałek toru może znów zostać bez niej. Przeciąganie prawym przyciskiem (albo z
+Shiftem) robi to samo, jakikolwiek rodzaj jest wybrany; jedno przeciągnięcie to jedno cofnięcie.
+**POD CALA MAPA** podmienia ją pod każdą szyną naraz, a z BRAK zabiera ją spod wszystkich. Nic nie
+zostaje luzem na ziemi, a obraz terenu jest nietknięty. Jeśli zabieranie nic nie znajduje, to
 podsypka jest tam wmalowana w teren: zabierzesz ją w **KLADZIE: PAS**.
 
 Podsypka wybrana w palecie (temat **KOLEJ**) albo w rzędzie dekoracji to zwykła dekoracja (zob.
@@ -670,8 +672,9 @@ Podsypka wybrana w palecie (temat **KOLEJ**) albo w rzędzie dekoracji to zwykł
 **KLADZIE: PAS** działa inaczej: wmalowuje pas żwiru w obraz terenu pod szynami, nad którymi przejdzie
 pędzel. Tak zrobiły to trzy misje, zamiast kłaść obiekty. Ustawiasz **RODZAJ**, **SZEROKOSC** (28 px,
 jak w misjach), **ROZMIAR**, **SILA** i **KRAWEDZ**. Pas idzie wzdłuż łuków, rozjazdów i ramp, a
-podsypka tych szyn zostaje. Prawy przycisk przywraca oryginalny obraz, Alt+klik pobiera rodzaj, a
-**POD CALA MAPA** maluje pas pod każdą szyną mapy naraz. Jedno pociągnięcie to jedno cofnięcie.
+podsypka tych szyn zostaje. Prawy przycisk albo przeciąganie z wybranym **BRAK** przywraca oryginalny
+obraz, Alt+klik pobiera rodzaj, a **POD CALA MAPA** maluje pas pod każdą szyną mapy naraz (z BRAK
+przywraca oryginał pod wszystkimi). Jedno pociągnięcie to jedno cofnięcie.
 
 ![Podsypka pod rozjazdem](img/paint-bed-pl.jpg)
 

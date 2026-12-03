@@ -1432,6 +1432,14 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       in the editor since ONTO BRIDGES. It is laid at that rail's height now, the one drawn nearest the cursor where rails
       of two heights end at a point, and the preview judges the run's start as well as its end: orange there, and the
       status line says so, when the start will not join the rail it begins on.
+  129. NONE among PAINT BED's kinds (`editor_edit.cpp`, editor-ground.md "The gravel bed in the Track tool"; the
+      maintainer's question of 2026-12-03, "wasn't there meant to be a NONE here too?"): the bed could be taken
+      away only with the right button or Shift, which the row did not show. KIND: now starts with [NONE], as LAY
+      TRACK's UNDER IT does; with it a drag of the left button takes the bed away along the rails - the bed objects
+      with LAYS: OBJECTS, the original picture back with LAYS: BAND - and UNDER THE WHOLE TRACK takes it away under
+      every rail of the map, one undo step. The dots of the preview turn red, and the hint and the status line say
+      "the bed away". The right button does what it did, whatever the kind. NONE belongs to this row only: the bed
+      LAY TRACK's UNDER IT, B and V give new track stays as it was. Help page 19 names NONE in all six packs.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

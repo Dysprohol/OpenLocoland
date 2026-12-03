@@ -49,7 +49,8 @@ A bed at a rail's place and direction (within 1 px, as `bed_of` finds it) is tha
 leaves it out (`rails_bed`: the rails' places walked once a frame and after a change of the history) and
 it goes with the rail; a bed placed by hand right at a rail's place is the rail's too - the two cannot be
 told apart, which the maintainer accepted. The swamp's supports (602) are never picked. The track's bed
-is swapped in the Track tool's PAINT BED (below) and nowhere else. From 2026-11-06 to 2026-12-03 a bed
+is swapped, or taken away (its KIND: NONE, or the right button), in the Track tool's PAINT BED (below) and
+nowhere else. From 2026-11-06 to 2026-12-03 a bed
 picked in the strip or the palette was the swap of the track's bed (`bed_brush`, a stroke of the Paint
 tool's GRAVEL BED in the Decals brush's circle), from 2026-11-30 the Track tool's PAINT BED, the editor
 switching tools for it; until 2026-11-06 a click dropped one at the cursor beside the rail's own bed, which
@@ -1221,7 +1222,28 @@ over its main line took nothing (its bed is painted), ICE laid under 16 rails, a
 ("16 taken away"), undo brought them back (`buildigb-bed-before`); after it (`bb-bed-after2`): the hint
 "right: beds away" and the new status line, ICE under 16 rails, a right drag over half of them "9 taken away" with the
 rail points the same before and after (`D`), undo and redo, a right drag over the painted branch "no bed objects under
-the brush ...", and LAYS: BAND as before - 13 rails painted, the right button's original back over 9, both undone. The Track tool's row shows the four beds as pictures (GRAVEL BED: ..., NONE;
+the brush ...", and LAYS: BAND as before - 13 rails painted, the right button's original back over 9, both undone.
+Taking away still had no place in the row, and the maintainer asked for one (2026-12-03: "wasn't there meant to be
+a NONE here too?", LAY TRACK's UNDER IT has one): KIND: starts with [NONE] since then (`g_bed_away`, the row's
+`OptBedNone`, its tip `TipBedNone`), and [ ] step through NONE and the four kinds in the row's order. With NONE
+the left button's stroke is the right button's (`start_ground_stroke` sets `erase`): the bed objects under the
+brush away with OBJECTS, the original picture back in the band with BAND; UNDER THE WHOLE TRACK takes every
+rail's bed object away (`take_bed`) or puts the original back under every rail (`ground_bed` restoring), one
+step of the history, and a whole-track sweep that finds no bed object says so (`MsgBedNoneOnTrack`). The
+preview's dots and the brush's circle turn red, as with Shift, without the kind's colour beside the brush; the
+hint says "drag along the rails: the bed away" (`HintBedAway`, `HintBedAwayBand` adds "original back"), the
+status line starts with what a drag does (`StatusBedAway`, `StatusBedAwayBand`), and choosing NONE, LAYS: or
+PAINT BED with it says it in the message line (`MsgBedAway`, `MsgBedAwayBand`). The right button does what it
+did whatever the kind. NONE is PAINT BED's own: `g_bed_kind` (and `g_bed`, the bed of new track) stays as it
+was, so LAY TRACK's UNDER IT, B and V are not changed by it; choosing a kind again (a click, [ ], Alt+click)
+leaves NONE. Checked in the test rig on the sandbox (`bn-none-en`, `bn-none-pl`, `bn-none-pl2`): the row with [NONE] first, lit when chosen, in English and Polish (BRAK); ICE laid under 16
+rails, LAY TRACK's UNDER IT showing ice; NONE and a left drag over part of them "6 taken away", the rail points
+the same before and after (`D`), undo and redo; UNDER THE WHOLE TRACK with NONE "181 rails, ... 10 taken away"
+(the rest), undone; LAY TRACK's UNDER IT still ice afterwards; ICE chosen and a right drag "5 taken away", undone;
+LAYS: BAND, a band painted over 13 rails, [ [ to NONE and a left drag "8 rails, painted into the picture" with
+the original picture back under it, undone; an ice band over 21 rails, then NONE and UNDER THE WHOLE TRACK "181
+rails, painted into the picture" with the original picture back along all of it, undone - the band back
+(`bn-band-whole-ice`). The Track tool's row shows the four beds as pictures (GRAVEL BED: ..., NONE;
 the same `g_bed` B cycles) so the bed of new track is chosen by sight. Before, the strip's beds
 painted the band where the picture was the map's own and the band took the decals away, which looked
 like a dummy bed to the maintainer, and the swap sat among the decorations instead of beside the

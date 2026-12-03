@@ -8908,6 +8908,11 @@ bool g_paint_objects = true;    // PAINT BED: LAYS: OBJECTS - the game's bed obj
 bool bed_painting() { return tool() == Tool::Track && g_track_bed; }
 int g_bed_kind = 0;             // its kind (BEDS' order) - the same as the bed of new track (B)
 int bed_kind_now() { return g_bed_kind; }
+// PAINT BED's KIND: NONE (2026-12-03, the maintainer: "wasn't there meant to be a NONE here too?"): the left button
+// takes the bed away as the right one does. A choice of this row only - g_bed_kind stays as it was, so LAY TRACK's
+// UNDER IT, B and V keep their bed.
+bool g_bed_away = false;
+bool bed_taking_away() { return bed_painting() && g_bed_away; }
 int g_bed_width = BED_WIDTH;    // the band's width (px)
 constexpr int MIN_PAINT_RADIUS = 8, MAX_PAINT_RADIUS = 200, PAINT_STEP = 8, WATER_BED = 25;
 constexpr int MIN_BED_WIDTH = 8, MAX_BED_WIDTH = 64, BED_WIDTH_STEP = 4;
@@ -8924,6 +8929,7 @@ struct GroundStroke {
     std::map<int, int> levels;               // Water: each kind's level on the map at the start (its tiles' VID -> level, -1 none)
     std::vector<uint8_t*> made;              // Water: the tiles made; the bed: the decals laid
     bool gravel = false, decals = false;     // the gravel bed's band; laid as decals (a campaign terrain)
+    bool whole = false;                      // the bed: UNDER THE WHOLE TRACK, not a stroke
     std::vector<uint8_t*> rails;             // the bed: the map's plain rails
     std::set<uint8_t*> bedded;               // ... those the stroke went over
     std::vector<std::pair<uint8_t*, State>> taken;   // ... the decals taken away (as they were)
@@ -8985,8 +8991,8 @@ bool ground_paintable(bool quiet) {
 // rails go - the band is their bed now, so it is not there twice; on a campaign terrain (its lNN.vid
 // not yet the map's own) the decal of the kind is laid under each instead, as the Track tool lays it
 // (a decal of another kind replaced). The right button puts the original picture back in the band,
-// or takes the decals away. UNDER THE WHOLE TRACK does the same for every rail of the map. A stroke
-// or the button is one step of the history.
+// or takes the decals away; so does the left one with KIND: NONE. UNDER THE WHOLE TRACK does the same for every
+// rail of the map. A stroke or the button is one step of the history.
 
 // the rails with a gravel bed: the plain and the ice ones and their destroyed (a swamp rail has its embankment)
 bool plain_rail(uint8_t* o) {
@@ -9262,7 +9268,7 @@ void start_ground_stroke(bool water, bool erase = false) {
         g_gstroke = GroundStroke();
         g_gstroke.active = true;
         stroke_timing_begin();
-        g_gstroke.erase = erase || shift_down();
+        g_gstroke.erase = erase || shift_down() || g_bed_away;   // KIND: NONE - the left button takes away too
         start_bed(g_gstroke.erase, true);
         return;
     }
@@ -9271,7 +9277,7 @@ void start_ground_stroke(bool water, bool erase = false) {
     g_gstroke.active = true;
     stroke_timing_begin();
     g_gstroke.water = water;
-    g_gstroke.erase = erase || shift_down();
+    g_gstroke.erase = erase || shift_down() || (!water && bed_taking_away());
     if (!water && bed_painting()) start_bed(g_gstroke.erase, false);
     if (water) {
         g_gstroke.kind = g_water_kind;
@@ -9578,7 +9584,10 @@ void end_ground_stroke() {
         }
     }
     if (g_gstroke.gravel && g_gstroke.decals && g_gstroke.erase && objects.empty()) {   // nothing to take: say why
-        MESSAGE("MsgBedNoneTaken", "gravel bed: no bed objects under the brush - a bed painted into the ground goes with LAYS: BAND");
+        if (g_gstroke.whole)
+            MESSAGE("MsgBedNoneOnTrack", "gravel bed: no bed objects under the track - a bed painted into the ground goes with LAYS: BAND");
+        else
+            MESSAGE("MsgBedNoneTaken", "gravel bed: no bed objects under the brush - a bed painted into the ground goes with LAYS: BAND");
         return;
     }
     if (!paint && objects.empty() && g_gstroke.grid_before.empty()) return;
@@ -9638,6 +9647,7 @@ void bed_pipette(float x, float y, int texture) {
     }
     enter_bed_painting();
     set_bed_kind(kind);
+    g_bed_away = false;
     MESSAGE("MsgBedTaken", "gravel bed: %s (taken from %s)", bed_kind_name(kind),
             decal ? ui_text("WordBedDecal", "the decal") : ui_text("WordBedPicture", "the picture"));
 }
@@ -9651,16 +9661,20 @@ bool on_bed_band(float x, float y) {
     return on;
 }
 
-// UNDER THE WHOLE TRACK: the bed under every plain rail of the map, one step of the history.
+// UNDER THE WHOLE TRACK: the bed under every plain rail of the map, one step of the history. With KIND: NONE it
+// takes the bed away instead: each rail's bed object (OBJECTS), the original picture back in the band (BAND).
 void bed_whole_track() {
+    const bool away = g_bed_away;
     if (g_paint_objects) {   // the bed object of the kind under every plain rail
         g_gstroke = GroundStroke();
         g_gstroke.active = true;
+        g_gstroke.whole = true;
         stroke_timing_begin();
-        start_bed(false, true);
+        start_bed(away, true);
         for (uint8_t* o : g_gstroke.rails) {
             g_gstroke.bedded.insert(o);
-            lay_bed(o);
+            if (away) take_bed(o);
+            else lay_bed(o);
         }
         end_ground_stroke();
         return;
@@ -9668,8 +9682,9 @@ void bed_whole_track() {
     if (!ground_paintable(false)) return;
     g_gstroke = GroundStroke();
     g_gstroke.active = true;
+    g_gstroke.whole = true;
     stroke_timing_begin();
-    start_bed(false, false);
+    start_bed(away, false);
     ground_stroke_begin();
     std::vector<BedRail> all;
     for (uint8_t* o : g_gstroke.rails) {
@@ -9678,7 +9693,7 @@ void bed_whole_track() {
     }
     if (!all.empty())
         ground_bed(all, all.size(), g_bed_kind, static_cast<float>(g_bed_width), g_paint_strength / static_cast<float>(MAX_STRENGTH),
-                   g_paint_hard, false);
+                   g_paint_hard, away);
     end_ground_stroke();
 }
 
@@ -15659,6 +15674,7 @@ void draw_bed_reach(float mx, float my, float r, bool erase) {
             }
         }
     });
+    if (g_bed_away) return;   // KIND: NONE - no kind's colour, the dots red
     const uint16_t c = ground_bed_kinds()[g_bed_kind].mean;
     const uint32_t rgb = ((c >> 11) << 19) | (((c >> 5) & 63) << 10) | ((c & 31) << 3);
     fill(graphics(), nullptr, mx + r + 4, my - 8, mx + r + 20, my + 8, 0xff000000);
@@ -15670,7 +15686,7 @@ void draw_bed_reach(float mx, float my, float r, bool erase) {
 void draw_paint_tool() {
     const auto fill = reinterpret_cast<FillRect_t>(FILL_RECT);
     const float mx = static_cast<float>(g_mouse.x), my = static_cast<float>(g_mouse.y), r = static_cast<float>(g_paint_radius);
-    const bool erase = shift_down();
+    const bool erase = shift_down() || bed_taking_away();   // PAINT BED's KIND: NONE takes away as Shift does
     // Water: the squares a dab at the cursor would take from another kind (water_dab_squares, the rule
     // ground_dab replaces by; in a stroke its own squares, level and kind), each outlined where that
     // kind's tile lies - on the 128 grid at its level, on its water -, before and during a stroke; none
@@ -15719,7 +15735,15 @@ void draw_paint_tool() {
     char text[400];
     if (bed_painting()) {
         draw_bed_reach(mx, my, r, erase);
-        if (g_paint_objects)   // the objects: no width, strength or edge; the right button takes them away
+        if (g_bed_away && g_paint_objects)   // KIND: NONE - the left button takes away as the right one (what it does first: the line is long)
+            std::snprintf(text, sizeof text,
+                          ui_format("StatusBedAway", "Track - PAINT BED: NONE - drag along the rails: the bed objects away (dotted: where); [ ]: a kind, brush %d px (Ctrl+wheel)"),
+                          g_paint_radius);
+        else if (g_bed_away)
+            std::snprintf(text, sizeof text,
+                          ui_format("StatusBedAwayBand", "Track - PAINT BED: NONE - drag along the rails: the bed away, original back (dotted: where); [ ]: a kind, width %d px, brush %d px (Ctrl+wheel), strength %d, edge %s"),
+                          g_bed_width, g_paint_radius, g_paint_strength, g_paint_hard ? ui_text("WordHard", "hard") : ui_text("WordSoft", "soft"));
+        else if (g_paint_objects)   // the objects: no width, strength or edge; the right button takes them away
             std::snprintf(text, sizeof text,
                           ui_format("StatusBedObjects", "Track - PAINT BED (dotted: where it goes): %s ([ ]), brush %d px (Ctrl+wheel) - %s; the right button takes the beds away"),
                           bed_kind_name(g_bed_kind), g_paint_radius, ui_text("WordBedDecals", "decals under the rails"));
@@ -16496,6 +16520,10 @@ const char* hint_of(Tool t) {
     case Tool::Track:
         // PAINT BED: the right button takes the bed objects away (OBJECTS) or puts the original picture back (BAND); until
         // 2026-12-03 both said "original back", and the maintainer took the objects for not removable
+        // KIND: NONE: the left button takes away too
+        if (g_track_bed && g_bed_away)
+            return g_paint_objects ? ui_text("HintBedAway", "drag along the rails: the bed away")
+                                   : ui_text("HintBedAwayBand", "drag along the rails: the bed away, original back");
         return g_track_bed ? (g_paint_objects ? ui_text("HintBedObjects", "drag along the rails: gravel bed, right: beds away")
                                               : ui_text("HintBed", "drag along the rails: gravel bed, right: original back"))
                : !g_line.empty() ? ui_text("HintTrackLine", "click: lay, R / E: another way, right: cancel, middle: delete a rail")
@@ -16931,27 +16959,43 @@ std::vector<OptionGroup> texture_lay_groups() {
                    option_button({"OptMirrored", "MIRRORED"}, lay.mirrored, laying(true))}};
 }
 
+// What PAINT BED's KIND: NONE does now (the row's NONE, LAYS: and [ ] say it).
+void bed_away_message() {
+    if (g_paint_objects) MESSAGE("MsgBedAway", "gravel bed: none - a drag along the rails takes the bed objects away");
+    else MESSAGE("MsgBedAwayBand", "gravel bed: none - a drag along the rails takes the band away, the original picture back");
+}
+
 // The Track tool's PAINT BED (until 2026-11-30 the Paint tool's GRAVEL BED mode, its rows as they were there): the
-// game's bed objects (the four beds as their pictures, the chosen one framed - the same kind LAY TRACK's row and B
-// give new track) or the band painted into the picture, its kind, the brush's size (the band: its strength and
+// game's bed objects (NONE, then the four beds as their pictures, the chosen one framed - the same kind LAY TRACK's
+// row and B give new track) or the band painted into the picture, its kind, the brush's size (the band: its strength and
 // edge), UNDER THE WHOLE TRACK.
 void bed_groups(std::vector<OptionGroup>& groups) {
     groups.push_back({option_label({"OptBedLays", "LAYS:"}),
                       option_button({"OptBedObjects", "OBJECTS"}, g_paint_objects, [] {
                           g_paint_objects = true;
-                          MESSAGE("MsgBedObjects", "paint: the bed objects of the game (%s) swapped under the rails the brush goes over", bed_kind_name(g_bed_kind));
+                          if (g_bed_away) bed_away_message();
+                          else MESSAGE("MsgBedObjects", "paint: the bed objects of the game (%s) swapped under the rails the brush goes over", bed_kind_name(g_bed_kind));
                       }),
                       option_button({"OptBedBand", "BAND"}, !g_paint_objects, [] {
                           g_paint_objects = false;
-                          MESSAGE("MsgBedBand", "paint: a band of gravel (%s) painted into the picture under the rails the brush goes over", bed_kind_name(g_bed_kind));
+                          if (g_bed_away) bed_away_message();
+                          else MESSAGE("MsgBedBand", "paint: a band of gravel (%s) painted into the picture under the rails the brush goes over", bed_kind_name(g_bed_kind));
                       })});
+    // KIND: NONE first, as LAY TRACK's UNDER IT has it: the left button takes the bed away (PAINT BED's own choice:
+    // the kind below stays what LAY TRACK's row, B and V give new track)
     OptionGroup kinds{option_label({"OptBedKind", "KIND:"})};
+    kinds.push_back(option_button({"OptBedNone", "NONE"}, g_bed_away, [] {
+        g_bed_away = true;
+        bed_away_message();
+    }));
+    kinds.back().tip = ui_text("TipBedNone", "no bed: a drag along the rails takes it away");
     const UiText NAMES[BED_KINDS] = {{"OptBedMeadow", "MEADOW"}, {"OptBedIce", "ICE"}, {"OptBedVolcanic", "VOLCANIC"},
                                      {"OptBedDesert", "DESERT"}};
     for (int k = 0; k < BED_KINDS; ++k) {
         if (!g_paint_objects && !ground_bed_kinds()[k].available) continue;
-        OptionItem i = option_button(NAMES[k], g_bed_kind == k, [k] {
+        OptionItem i = option_button(NAMES[k], !g_bed_away && g_bed_kind == k, [k] {
             set_bed_kind(k);
+            g_bed_away = false;
             MESSAGE("MsgBedKind", "gravel bed: %s (VID %d, also under new track)", bed_kind_name(k), BEDS[k]);
         });
         if (g_paint_objects) {   // its own picture instead of the name
@@ -17335,7 +17379,8 @@ std::vector<OptionGroup> option_groups() {
                           option_button({"OptPaintBed", "PAINT BED"}, g_track_bed, [] {
                               end_line();
                               g_track_bed = true;
-                              MESSAGE("MsgBedMode", "Track - PAINT BED: the gravel bed (%s) under the rails the brush goes over", bed_kind_name(g_bed_kind));
+                              if (g_bed_away) bed_away_message();
+                              else MESSAGE("MsgBedMode", "Track - PAINT BED: the gravel bed (%s) under the rails the brush goes over", bed_kind_name(g_bed_kind));
                           })});
         if (g_track_bed) {
             bed_groups(groups);
@@ -20111,7 +20156,9 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
             start_ground_stroke(false);
             ground_step(true);
             if (!g_test) SetCapture(window);
-            if (g_gstroke.active) patch::log("edit: stroke: %s begun at %ld,%ld", stroke_kind(), g_mouse.x, g_mouse.y);
+            if (g_gstroke.active)
+                patch::log("edit: stroke: %s%s begun at %ld,%ld", stroke_kind(), g_bed_away ? " (KIND: NONE - taken away)" : "", g_mouse.x,
+                           g_mouse.y);
         } else if (tool() == Tool::Bridges) {   // a chain from the press to the release
             start_bridge_drag();
             if (!g_test) SetCapture(window);
@@ -20430,8 +20477,16 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
         } else if (brush_tool() && (w == VK_OEM_PLUS || w == VK_ADD || w == VK_OEM_MINUS || w == VK_SUBTRACT)) {
             brush_size(w == VK_OEM_PLUS || w == VK_ADD ? 1 : -1);
         } else if (bed_painting() && (w == VK_OEM_4 || w == VK_OEM_6)) {
-            set_bed_kind((g_bed_kind + (w == VK_OEM_6 ? 1 : BED_KINDS - 1)) % BED_KINDS);
-            MESSAGE("MsgBedKind", "gravel bed: %s (VID %d, also under new track)", bed_kind_name(g_bed_kind), BEDS[g_bed_kind]);
+            // the row's order, NONE first: ] from NONE to the first kind, [ to the last, and back to NONE past the ends
+            const bool next = w == VK_OEM_6;
+            if (!g_bed_away && (next ? g_bed_kind == BED_KINDS - 1 : g_bed_kind == 0)) {
+                g_bed_away = true;
+                bed_away_message();
+            } else {
+                set_bed_kind(g_bed_away ? (next ? 0 : BED_KINDS - 1) : g_bed_kind + (next ? 1 : -1));
+                g_bed_away = false;
+                MESSAGE("MsgBedKind", "gravel bed: %s (VID %d, also under new track)", bed_kind_name(g_bed_kind), BEDS[g_bed_kind]);
+            }
         } else if (tool() == Tool::Paint && (w == VK_OEM_4 || w == VK_OEM_6)) {
             const std::vector<GroundTexture>& t = ground_textures();   // the row's order, past those not available
             const int n = static_cast<int>(t.size());
