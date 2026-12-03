@@ -7315,12 +7315,15 @@ bool doubles_a_rail(const std::vector<rail::Rail>& there, const rail::Plan& plan
 // the run's last end among `there` and the run's rails before it) naming what is wrong where it does not
 // (rail::truthful). Before, the look alone answered: green where the run's end only came near another rail's
 // point. `level`: the ground level the run's first rail is laid at (plan_laid). The network is left as it was.
-rail::End run_end_state(const std::vector<rail::Rail>& there, const std::vector<rail::Segment>& segs, const std::vector<rail::Point>& points,
-                        int level, rail::Point to) {
-    if (segs.empty()) return rail::End::Loose;
+// The same question at one end `to` of the run's rail `index` (its last one: run_end_state; its first one, where the
+// line starts on a lying rail: run_start_state).
+rail::End run_joint_state(const std::vector<rail::Rail>& there, const std::vector<rail::Segment>& segs, const std::vector<rail::Point>& points,
+                          int level, size_t index, rail::Point to) {
+    if (segs.empty() || index >= segs.size()) return rail::End::Loose;
     std::vector<rail::Rail> with = there;
-    for (size_t k = 0; k + 1 < segs.size(); ++k) with.push_back({segs[k].x, segs[k].y, segs[k].shape, segs[k].z0, segs[k].z1});
-    const rail::Segment& last = segs.back();
+    for (size_t k = 0; k < segs.size(); ++k)
+        if (k != index) with.push_back({segs[k].x, segs[k].y, segs[k].shape, segs[k].z0, segs[k].z1});
+    const rail::Segment& last = segs[index];
     const bool at0 = rail::close(last.end0.x, to.x) && rail::close(last.end0.y, to.y);
     const rail::Vec end = rail::ENDS[last.shape][at0 ? 0 : 1];
     const int z = at0 ? last.z0 : last.z1;
@@ -7340,12 +7343,28 @@ rail::End run_end_state(const std::vector<rail::Rail>& there, const std::vector<
     for (size_t k = 0; k < segs.size() && k < points.size(); ++k) {
         const float rail_z = static_cast<float>(level + static_cast<int>(k) * g_ramp * rail::RAMP) + 6.0f - rail_altitude(nvid) -
                              (g_ramp < 0 ? rail::RAMP : 0);
-        laid = net.lay(static_cast<float>(segs[k].x), static_cast<float>(segs[k].y), rail_z, step_direction(segs[k], points[k], g_ramp), v);
+        const std::pair<int, int> one =
+            net.lay(static_cast<float>(segs[k].x), static_cast<float>(segs[k].y), rail_z, step_direction(segs[k], points[k], g_ramp), v);
+        if (k == index) laid = one;
     }
     const rail::Way way = at0 ? net.way(laid.first, laid.second) : net.way(laid.second, laid.first);
     net.back_to(mark);
     const bool reached = (look == rail::End::Linked || look == rail::End::Sharp) && way == rail::Way::None && rail::reaches(with, to, end, z, -1);
     return rail::truthful(look, way, others, reached);
+}
+
+rail::End run_end_state(const std::vector<rail::Rail>& there, const std::vector<rail::Segment>& segs, const std::vector<rail::Point>& points,
+                        int level, rail::Point to) {
+    return run_joint_state(there, segs, points, level, segs.empty() ? 0 : segs.size() - 1, to);
+}
+
+// The run's start where the line starts on a lying rail - its end or its middle (2026-12-03, the maintainer's report
+// "the tracks, in spite of the snap being shown, did not join": a line going on from a rail's end over a bridge's deck
+// was laid at the deck's level, 4 under the rail, and the preview judged only the run's far end). Loose elsewhere.
+rail::End run_start_state(const std::vector<rail::Rail>& there, const std::vector<rail::Segment>& segs, const std::vector<rail::Point>& points,
+                          int level) {
+    if (segs.empty() || points.empty()) return rail::End::Loose;
+    return run_joint_state(there, segs, points, level, 0, points[0]);
 }
 
 // Only the rail end (or middle) the cursor points at, or one about as near it, is aimed at (the round of 2026-12-03): on
@@ -14656,6 +14675,7 @@ struct RunEnd {
     rail::Point at = {};
     int z = 0;
     double px = 0;
+    rail::End start = rail::End::Linked;   // the run's start, where the line starts on a lying rail (run_start_state)
 };
 
 RunEnd run_end_now(const std::vector<RailObject>& rails, const TrackStep& s);
@@ -14666,11 +14686,13 @@ RunEnd run_end(const std::vector<RailObject>& rails, const TrackStep& s) {
         bool valid = false;
         uint64_t rails = 0;
         int level = 0, ramp = 0, kind = 0;
+        bool on_rail = false;
         std::vector<rail::Point> points;
         RunEnd end;
     } memo;
     const uint64_t signature = track_joints().signature;
     if (memo.valid && memo.rails == signature && memo.level == s.level && memo.ramp == g_ramp && memo.kind == g_rail_kind &&
+        memo.on_rail == g_line_on_rail &&
         memo.points.size() == s.points.size() &&
         std::equal(s.points.begin(), s.points.end(), memo.points.begin(),
                    [](const rail::Point& a, const rail::Point& b) { return rail::close(a.x, b.x) && rail::close(a.y, b.y); }))
@@ -14680,6 +14702,7 @@ RunEnd run_end(const std::vector<RailObject>& rails, const TrackStep& s) {
     memo.level = s.level;
     memo.ramp = g_ramp;
     memo.kind = g_rail_kind;
+    memo.on_rail = g_line_on_rail;
     memo.points = s.points;
     memo.end = run_end_now(rails, s);
     return memo.end;
@@ -14694,6 +14717,7 @@ RunEnd run_end_now(const std::vector<RailObject>& rails, const TrackStep& s) {
     out.z = at0 ? last.z0 : last.z1;
     std::vector<rail::Rail> there = rails_of(rails);
     out.state = run_end_state(there, s.segments, s.points, s.level, s.to);
+    if (g_line_on_rail) out.start = run_start_state(there, s.segments, s.points, s.level);
     for (size_t k = 0; k + 1 < s.segments.size(); ++k)
         there.push_back({s.segments[k].x, s.segments[k].y, s.segments[k].shape, s.segments[k].z0, s.segments[k].z1});
     out.px = 1e9;
@@ -14785,12 +14809,22 @@ void draw_track() {
         fill_diamond(ex, ey, 10, 0xd0000000);
         fill_diamond(ex, ey, 7, dot);
     }
+    if (s.valid && end.start != rail::End::Linked) {   // a start on a lying rail that will not join it: orange there too
+        const float bx = static_cast<float>(s.points[0].x) - cam_x, by = static_cast<float>(s.points[0].y) - z - cam_y;
+        fill_diamond(bx, by, 10, 0xd0000000);
+        fill_diamond(bx, by, 7, 0xf0ff9010);
+    }
     const std::string words = !s.valid ? std::string(s.reason.get())
                               : s.snapped ? ui_printf(ui_format("RunEndSnapped", "ok, snapped: the end meets the rail end at %.1f,%.1f and joins it (green)"),
                                                       s.to.x, s.to.y)
                                           : run_end_words(end);
     std::snprintf(text, sizeof text, ui_format("StatusTrackSection", "Track: %.1f,%.1f -> %.1f,%.1f %s"),
                   g_line.back().x, g_line.back().y, s.to.x, s.to.y, words.c_str());
+    if (s.valid && end.start != rail::End::Linked)
+        std::snprintf(text + std::strlen(text), sizeof text - std::strlen(text), "%s",
+                      end.start == rail::End::Heights
+                          ? ui_text("RunStartHeights", " - but the start is at another height than the rail it begins on - not joined (orange)")
+                          : ui_text("RunStartNot", " - but the start does not join the rail it begins on (orange)"));
     if (s.bridge) std::snprintf(text + std::strlen(text), sizeof text - std::strlen(text), "%s", ui_text("StatusRunDeck", " - onto the bridge's deck, at its level"));
     if (bridge.bare)
         std::snprintf(text + std::strlen(text), sizeof text - std::strlen(text), "%s",
