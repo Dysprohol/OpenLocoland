@@ -3906,8 +3906,10 @@ def track_objects(folder, points, nvid=610, z=None, clear=False, shapes=None,
     removes the old rails of the same VID first. The track flattens the terrain where it
     lies on it or under it: an 8x8 grid cell crossed by a rail whose ground is at most
     FLAT_SLACK below the track height, or above it (a cutting), takes the track height, and
-    such cells of the one-cell buffer around the track are ramped half way toward it, so
-    there are no vertical cliffs under the track. A rail above the ground (a raised track,
+    so do such cells of the one-cell buffer around them; such cells of the ring after that
+    are ramped half way toward it, so the track lies on ground at its height three cells
+    wide (the gravel bed's embankment shows evenly, a cutting does not hide a rail) and
+    there are no vertical cliffs under it (the editor's rail_ground, since 2026-12-03). A rail above the ground (a raised track,
     `--z` over the terrain) leaves the ground under it as it is - the gravel bed gives the
     embankment's look; the editor's Track tool does the same (editor_edit.cpp FLAT_SLACK).
     Returns the number of rails added."""
@@ -3945,15 +3947,23 @@ def track_objects(folder, points, nvid=610, z=None, clear=False, shapes=None,
             track_level = grid[int(first[3]) // 8][int(first[2]) // 8]
     segments = plan_track(rails, points, shapes, track_level - 4 + RAIL_ALTITUDE)
 
-    # flatten where the track lies on the ground or under it: a crossed cell takes the
-    # track height, a cell of the one-cell buffer is ramped half way toward it; a cell more
-    # than FLAT_SLACK below the track (the rail above the ground) is left as it is
+    # flatten where the track lies on the ground or under it: a crossed cell and a cell of
+    # the one-cell buffer take the track height, a cell of the ring after it is ramped half
+    # way toward it; a cell more than FLAT_SLACK below the track (the rail above the ground)
+    # is left as it is
     track_cells_, buffer = track_cells(segments, width, height)
+    outer = set()
+    for cx, cy in buffer:
+        for dy in (-1, 0, 1):
+            for dx in (-1, 0, 1):
+                n = (cx + dx, cy + dy)
+                if 0 <= n[0] < width and 0 <= n[1] < height and n not in track_cells_ and n not in buffer:
+                    outer.add(n)
     new_grid = [row[:] for row in grid]
-    for cx, cy in track_cells_:
+    for cx, cy in track_cells_ | buffer:
         if grid[cy][cx] >= track_level - FLAT_SLACK:
             new_grid[cy][cx] = track_level
-    for cx, cy in buffer:
+    for cx, cy in outer:
         original = grid[cy][cx]
         if original >= track_level - FLAT_SLACK:
             new_grid[cy][cx] = original + (track_level - original) // 2

@@ -1247,7 +1247,20 @@ a NONE here too?", LAY TRACK's UNDER IT has one): KIND: starts with [NONE] since
 the left button's stroke is the right button's (`start_ground_stroke` sets `erase`): the bed objects under the
 brush away with OBJECTS, the original picture back in the band with BAND; UNDER THE WHOLE TRACK takes every
 rail's bed object away (`take_bed`) or puts the original back under every rail (`ground_bed` restoring), one
-step of the history, and a whole-track sweep that finds no bed object says so (`MsgBedNoneOnTrack`). The
+step of the history, and a whole-track sweep that finds no bed object says so (`MsgBedNoneOnTrack`). LEVEL THE
+GROUND UNDER IT, beside it in the row (`level_under_track`, since 2026-12-03), is for track laid before: the ground under
+every rail of the map put the way a line is laid now (`rail_ground` with HARD: the cells a rail crosses and the ring round
+them at its level, raised where the rail stands above them, the next ring half way), rails on the swamp's supports and on a
+bridge's deck left out, one step of the history, the picture following, and the message says how many cells under how many
+rails. The gravel bed is an embankment drawn 18 under its rail and against the ground's depth, in play as in the editor:
+over ground at the rails' level its top shows as a narrow band, over lower ground more of its slope, and on ground that
+changes cell by cell - the one cell wide strip of the old rule, a soft flatten's edge - its edge is torn into bites and
+points, at the bends too (the maintainer's "tracks can fall out a little on the bends"). Checked in the test rig on his map
+of 10:18 (`build\rig\g2-level2-his`, three views): 5422 cells under 217 rails, the torn edges and the points at the bends
+gone, the beds an even band; undo gave the map back. With the old rule only (`g2-level-his`, without raising) 2302 cells
+under 204 rails, and the rails standing over the ground kept their torn embankments. All eight curves laid with a bed on
+level ground (`g2-curves*`, both rules) show no point at either end: the point is not the bed's own picture nor its place
+(under the rail's place and direction, 18 below, as the missions have it), it is the ground under it. The
 preview's dots and the brush's circle turn red, as with Shift, without the kind's colour beside the brush; the
 hint says "drag along the rails: the bed away" (`HintBedAway`, `HintBedAwayBand` adds "original back"), the
 status line starts with what a drag does (`StatusBedAway`, `StatusBedAwayBand`), and choosing NONE, LAYS: or

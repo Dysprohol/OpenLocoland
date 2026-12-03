@@ -1451,6 +1451,13 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       line no longer shows its embankment torn into bites along diagonals and curves. A Ground height stroke that
       leaves the track's cells as they are (TRACK: NOT COVERED) says so in the status line, with how many. The
       editor's texts MsgBedObjects and MsgBedBand, missing in every pack, are there now.
+  131. the ground under laid track levelled by hand (`editor_edit.cpp` `level_under_track`, `tools/map_tool.py`
+      `track`, editor-ground.md "The gravel bed in the Track tool"; the maintainer's map of 2026-12-03, "tracks can fall
+      out a little on the bends"): PAINT BED's row has LEVEL THE GROUND UNDER IT - the ground under every rail of the map
+      put at the rails' level the way new track lays it since 130 (raised where a rail stands over it), one undo step,
+      the message saying how many cells. Gravel beds over ground that changed cell by cell showed their embankment torn
+      and sticking out at the bends; after it they are an even band. Laid on level ground, all eight curves' beds end
+      flush - the points were the ground's, not the beds'. map_tool.py's `track` lays the ground the same way.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
