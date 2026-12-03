@@ -20,7 +20,9 @@ cannot bring new behaviour - no scripts of its own (what a type does comes from 
 code, and the missions' scripts know the game's types by number; a type can take the scripts' events of one of the
 game's types, "A type's script events" below); a new building is a copy of an existing
 class (a gun, a decoration, a tower ...) and keeps that class's work, but a second factory or repair point of
-a mod's own is not one to the scripts, which look for VIDs 102 and 104 (not tried). Not in a mod either: maps
+a mod's own is not one to the scripts, which look for VIDs 102 and 104 (not tried). The scripts' other lists of
+the game's numbers leave a mod's types out as well ("A mod's gun car in a fight" below: the units counted for a
+won or lost level, the hit points by the difficulty, the score). Not in a mod either: maps
 and campaigns (a map is shared as a map, the editor's export; its folder can hold the map's own textures
 and the mods it needs),
 music, the interface's pictures and the menus, new languages (those are `lang\` packs: TRANSLATING.md).
@@ -590,6 +592,46 @@ light under it; run, driven into the enemy's train and shot at, the gear riding 
 blast, the explosions, the white flash over the screen and the ground's sound - and its gear gone with it; the
 made icon on the state bar among the train's cars; `logs\mods.txt`: 4 types, "icon 54: gear-car:platform, made
 from its picture and its link's", "gear-car:burst takes the script events of VID 345".
+
+**A mod's gun car in a fight** (2026-12-03; the maintainer: "the modded gun does not go on shelling when it is
+given an order by hand"). What a car and its gun do in a fight is the engine's, by the types' data alone: the order
+of the player's mouse (`Player_HandleMouse` 0x4313c0: ACT_ATTACK on a unit, ACT_COOR_ATTACK on a point) becomes the
+train's COM_ENGINE_ATTACK / ONEATTACK (`Engine_SetTrainCommand` 0x4078f0), the train drives to its guns' shortest
+`battleRange` (`Train_GetAttackRange` 0x4086e0), each car keeps its gun's command in line with it and fires
+(`Engine_UpdateAttack` 0x408040, `Object_UpdateAttack` 0x44b4f0: turned to the goal, `reloadTime` + 5000 ms between
+shots, one of the weapon's `ammo` a shot), and with nothing ordered the gun picks targets by itself while its car's
+behave has bit 0 (`beh_aggressive`, from the gun's weapon as the car is made, `Unit_Construct` 0x44c0a0). The only
+type numbers this code asks for are 35 (the airship cart), 45 (the arsenal), 82, 85, 97, 104 and 351 - no gun car or
+gun; the scripts have no events of 25 or 26 (`F25_...`, `F26_...`). The refills too go by the data: the arsenal car
+(`Engine_UpdateArsenal` 0x407e00) and the repair point (ACT_REPAIR: the gun's weapon's `ammo`) fill whichever car
+misses the most. Measured in the rig (`build` of `claude/round6`, the sandbox's terrain and rails, 1920 x 1080; a
+target of a test mod that never fires back, 30000 hit points, army 1; the shots counted by the sound log,
+`LOCOFIX_SOUND_LOG`: VID 26 plays 9 at a shot, the example's gun 52), a train of an engine and the game's mortar car
+(VID 25) beside one of an engine and the example's mortar car, each against its own target:
+
+| case | the game's car (reload 5 s) | the example's car (reload 6 s) |
+| --- | --- | --- |
+| no order, the target 350 px away | 20 shots, one every 5-6 s, then out of shells | 20, one every 6 s, then out of shells |
+| ordered by hand (the engine selected), the target 350 px away | 20, the same | not measured (the test's click missed this train) |
+| ordered by hand, the target about 1000 px away: the train drives up, stops, fires | 20 from 79 s on | 19 in the 125 s after its order, firing when the run ended |
+| ordered by hand with the gun car selected instead of the engine, the target about 1000 px away | 20 | 18 when the run ended, still firing |
+| ordered by hand on an enemy train (an engine and a gun car) 750 px away | 19 shots until both cars were destroyed | 14 until both were destroyed (25 a hit, the game's shell 10) |
+| no order, an arsenal car (VID 45) behind the mortar car | 46 in 240 s, never out of shells | 39 in 240 s, never out of shells |
+
+So the example's gun goes on shelling after an order as the game's does, and both stop when their 20 shells are spent
+until the arsenal car or the repair point fills them. What the maintainer saw was not reproduced; his logs of
+2026-12-02/03 hold no session of a mortar car of the mod in a fight. Not tried: an order on a moving train, several
+of the mod's cars in one train, SHEN-KA-DOO's script.
+
+What does go by number, in the scripts (`maps\script\`), and leaves a mod's types out: `NoArmyUnits` (basefunctions.lgc)
+counts a side's units by `ARMY0_NVID_ARRAY` / `ARMY1_NVID_ARRAY` of constants.lgc for a won or lost level (a train of
+the mod's cars counts by its engine; the example's standing mortar alone is no unit there); InitDefault gives the
+types of `DIFF_NVID_ARRAY` their hit points by the difficulty (`SetHpCoeff`), so a mod's car keeps its own at every
+difficulty; `SCORE_NVID_ARRAY` gives the points of a kill; ai_events.lgc weighs the AI's guns by `GetVid(20, 25, 30,
+35, 80, VID_COUNT0)`; the armies' colours of setarmygamma.lgc and armyside.lgc are LocoFix's to give ("The armies'
+colours" above). None of them is about firing. Making a mod's type count as the game's type it is built on in these
+lists would be a rule of LocoFix's beside events.tsv (the script's `GetVid(nvid, VID_COUNTn)` and `SetHpCoeff` of a
+game's type taking its mods' types with it) - not built.
 
 **A mod's own sound** is a WAV in the mod's `wav\` folder (22050 Hz, 16 bit, mono, as the game's), a row of
 `sounds.tsv` with a name (`gun_shot	50	wav\my_shot.wav`; the second column is the game's unidentified byte, 50 as
