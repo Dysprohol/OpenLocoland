@@ -20,6 +20,8 @@
 
 #include <windows.h>
 
+#include "vid_sizes.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -1377,12 +1379,15 @@ struct State {
     std::map<std::string, int> ids[3];          // objects, weapons, sounds: "mod:name" -> number, of the mods applied
     std::vector<std::pair<std::string, int>> numbers;   // the table: mod:name -> number, kept and added to
     std::vector<std::string> standing;          // the last mod's new types given STAND 1 (apply_mod), for its report line
+    std::vector<std::string> notes;             // the last mod's lines of its types' sizes taken from their pictures (apply_mod)
+    std::string game_folder;                    // where the game's own pictures are ("" - not looked at)
 };
 
 struct ModResult {
     std::string folder;
     std::string map;    // the map it came with ("" for one of the mods folder)
     std::string line;   // the report's line, after "<folder>: "
+    std::vector<std::string> notes;   // the report's lines after it: "<mod>:<type>: sizes ... from its picture ..."
     bool applied = false;
     std::vector<std::pair<std::string, int>> objects;   // the object types it added: name, number
 };
@@ -1566,6 +1571,15 @@ inline bool apply_mod(State& st, const std::string& folder, const std::string& n
         }
     }
     int values = 0;
+    // the mod's new types: which of sizeX, sizeY, sizeZ the mod gives (bits 1, 2, 4) and the picture each names, for
+    // the sizes it leaves out (an empty cell, or a number below 0 such as -1), measured from that picture below
+    struct Picture {
+        std::string path;    // to read ("" when there is none to look at)
+        std::string shown;   // as the report names it
+        bool own = false;    // in the mod's folder (else the game's)
+    };
+    std::map<long long, int> sizes_given;
+    std::map<long long, Picture> pictures;
     for (const File& f : files) {
         const std::string& t = f.table;
         const std::string& file = f.file;
@@ -1619,8 +1633,8 @@ inline bool apply_mod(State& st, const std::string& folder, const std::string& n
                 else sound = &st.res.sounds[static_cast<size_t>(key)];
             }
             std::string shown = std::to_string(key);
+            bool mine = false;   // one of this mod's new things
             if (t != "constants") {
-                bool mine = false;
                 for (const auto& [id, n] : own[ref])
                     if (n == key && !mine) {
                         shown = name + ":" + id;
@@ -1651,14 +1665,28 @@ inline bool apply_mod(State& st, const std::string& folder, const std::string& n
                     }
                     text = std::to_string(n);
                 }
+                // a size of one of the mod's new types: below 0 (-1) is not a size but "measure it", as an empty cell
+                const int axis = t != "objects" || !mine ? -1 : c == "sizeX" ? 0 : c == "sizeY" ? 1 : c == "sizeZ" ? 2 : -1;
+                if (axis >= 0) {
+                    std::string probe, ignored;
+                    float v = 0;
+                    if (cell_bytes('f', 4, text, probe, ignored)) std::memcpy(&v, probe.data(), 4);
+                    if (v < 0) continue;
+                    sizes_given[key] |= 1 << axis;
+                }
                 if (column->kind == 't' && c != "name" && !text.empty()) {   // a file of the mod's own folder
                     std::string rel = text;
                     for (char& ch : rel)
                         if (ch == '/') ch = '\\';
+                    const bool picture = t == "objects" && mine && c == "imageFile";
                     if (is_file(folder + "\\" + rel)) {
+                        if (picture) pictures[key] = {folder + "\\" + rel, rel, true};
                         const size_t slash = folder.find_last_of('\\');
                         text = (rel_folder.empty() ? "mods\\" + folder.substr(slash == std::string::npos ? 0 : slash + 1) : rel_folder) +
                                "\\" + rel;
+                    } else if (picture) {
+                        const std::string& g = st.game_folder;
+                        pictures[key] = {g.empty() ? "" : g + (g.back() == '\\' || g.back() == '/' ? "" : "\\") + rel, rel, false};
                     }
                 }
                 std::string raw;
@@ -1719,6 +1747,46 @@ inline bool apply_mod(State& st, const std::string& folder, const std::string& n
                 st.standing.push_back(id);
             }
         }
+    // A new type's sizes the mod leaves out are measured from its picture (vid_sizes.h; docs/dev/mods.md "Sizes from the
+    // picture"), each of the three on its own, in the looks it stands in: its nDir directions, the frames a direction of
+    // its first animation with frames apart. A picture that cannot be measured leaves the game's bush's 30 20 30. Not
+    // an owner's value, as STAND 1: a mod that requires this one may give the sizes. A line each in the report.
+    st.notes.clear();
+    const size_t ndir_at = static_cast<size_t>(find_column(OBJECT_COLUMNS, std::size(OBJECT_COLUMNS), "nDir")->offset);
+    for (const auto& [id, n] : own[0]) {
+        const int given = sizes_given.count(n) ? sizes_given[n] : 0;
+        if (given == 7) continue;
+        Object* ob = nullptr;
+        for (Object& o : st.res.objects)
+            if (o.nvid == n) ob = &o;
+        int step = 0;
+        for (size_t a = 0; a < 17 && !step; ++a) step = static_cast<int>(u32(ob->fixed, OBJ_ANIMS + a * 4));
+        vid_sizes::Sizes s;
+        std::string why, data;
+        bool measured = false;
+        const auto p = pictures.find(n);
+        if (p == pictures.end()) why = "it names no picture (imageFile)";
+        else if (p->second.path.empty() || !read_file(p->second.path, data)) why = "no such file";
+        else measured = vid_sizes::measure(data, static_cast<int>(u32(ob->fixed, ndir_at)), step, s, why);
+        const int value[3] = {s.x, s.y, s.z};
+        const char* const names[3] = {"sizeX", "sizeY", "sizeZ"};
+        std::string list;
+        for (int a = 0; a < 3; ++a) {
+            if (given & (1 << a)) continue;
+            const float v = static_cast<float>(value[a]);
+            std::memcpy(&ob->fixed[0x10 + 4 * static_cast<size_t>(a)], &v, 4);
+            list += (list.empty() ? "" : ", ") + std::string(names[a]) + " " + std::to_string(value[a]);
+        }
+        if (!given) list = "sizes " + std::to_string(s.x) + " " + std::to_string(s.y) + " " + std::to_string(s.z);
+        std::string note = name + ":" + id + ": " + list;
+        if (measured) {
+            note += std::string(" from ") + (p->second.own ? "its picture " : "the game's picture ") + p->second.shown;
+            if (!s.heights && !(given & 4)) note += " (no heights of its pixels: sizeZ is how far it reaches above its middle)";
+        } else {
+            note += " (a bush's) - " + (p == pictures.end() ? why : "its picture " + p->second.shown + " cannot be measured: " + why);
+        }
+        st.notes.push_back(note);
+    }
     for (int i = 0; i < 3; ++i)
         for (const auto& [id, n] : own[i]) st.ids[i][name + ":" + id] = n;
     counts[0] = static_cast<int>(own[0].size());
@@ -1745,9 +1813,10 @@ inline std::vector<std::string> split_list(const std::string& s) {
 // mod folder in the folders' order, and `applied` the mods applied in the order they were; `res` holds the mods that
 // applied and `numbers` (the table of an earlier merge, whose numbers stay) the numbers of every name now.
 inline std::vector<ModResult> apply_mods(Res& res, const std::vector<ModSource>& sources, std::vector<std::pair<std::string, int>>& numbers,
-                                         std::vector<std::string>* applied_order = nullptr) {
+                                         std::vector<std::string>* applied_order = nullptr, const std::string& game_folder = "") {
     State st;
     st.res = res;
+    st.game_folder = game_folder;
     for (const Object& ob : res.objects) st.game_objects.push_back(ob.nvid);
     st.game_weapons = res.weapons.size();
     st.game_sounds = res.sounds.size();
@@ -1813,6 +1882,8 @@ inline std::vector<ModResult> apply_mods(Res& res, const std::vector<ModSource>&
                     for (size_t k = 0; k < st.standing.size(); ++k)
                         r.line += (k ? ", " : " - no animation rows, so STAND 1 (a frame a direction): ") + st.standing[k];
                     st.standing.clear();
+                    r.notes = st.notes;
+                    st.notes.clear();
                 }
             } else {
                 continue;
@@ -1845,9 +1916,9 @@ inline std::vector<ModResult> apply_mods(Res& res, const std::vector<ModSource>&
 
 // The mods of `mods_dir` alone (no maps' own).
 inline std::vector<ModResult> apply_mods(Res& res, const std::string& mods_dir, std::vector<std::pair<std::string, int>>& numbers,
-                                         std::vector<std::string>* applied_order = nullptr) {
+                                         std::vector<std::string>* applied_order = nullptr, const std::string& game_folder = "") {
     std::vector<std::string> notes;
-    return apply_mods(res, mod_sources(mods_dir, "", notes), numbers, applied_order);
+    return apply_mods(res, mod_sources(mods_dir, "", notes), numbers, applied_order, game_folder);
 }
 
 }  // namespace mods_merge

@@ -10,7 +10,8 @@ mods of examples\mods, merges each case with both on top of objects.res (default
 build\game\objects.res, a game build.py made) and compares the report lines, the object types each mod
 added with their numbers, the number table and the bytes written. Mods in RESTool's files (RT_CASES,
 restool_cases): the same, the game's own data written as those files and read back, the whole game as such
-a mod, each example mod in that form. Exits with 1 on a difference or when a case's report is not the one
+a mod, each example mod in that form. Sizes a new type leaves out, measured from its picture (SIZE_CASES): the
+report word for word and the sizes in the merged file. Exits with 1 on a difference or when a case's report is not the one
 expected.
 """
 import os
@@ -187,6 +188,75 @@ CASES = {
                        "R_ROTATE, OPEN, CLOSE, FIGHT, SALUT, STAND_OPEN, LOAD, UNLOAD, WOUND, BIRTH, DEATH, DEATH2, BUILD, HIT, "
                        "LINK, LAZY, CLASH",
                   "b": "not loaded - animations.tsv:2: no object 1700 in the game"}, None),
+}
+
+
+def sprite(looks, flags=0xd, width=40, height=80):
+    """A sprite .vid's bytes for the sizes' cases (not a picture of the game): a frame per look, each a block of
+    `w` x `h` drawn pixels standing on the middle row of the box (the object's place), x from 4, its pixels' height half
+    their rows above the middle (with flags 0xd; 0x9 has no heights). Measured: the width w, the tallest pixel h // 2,
+    or without heights h (the rows above the middle)."""
+    foot = height // 2
+    frames = []
+    for w, h in looks:
+        rec = struct.pack("<hhh", 0, foot - h, h + 1)   # no shadow points, the first row, the rows
+        for y in range(foot - h, foot + 1):
+            rec += bytes([4, w]) + (b"".join(struct.pack("<H", 1024 + 8 * ((foot - y) // 2)) for _ in range(w)) if flags & 4 else b"")
+            rec += bytes([7]) * w + b"\0\0"
+        frames.append(struct.pack("<I", len(rec)) + rec)
+    head = struct.pack("<HHhhh", flags, 71, len(frames), width, height)
+    return res_tool.write_chunks([(b"HEAD", 0x80000000, 0, [head]), (b"PAL ", 0x80000000, 0, [bytes(768)]),
+                                  (b"DATA", 0x80000000, 0, frames)], b"VID ")
+
+
+# A mod's new types without sizes (docs/dev/mods.md "Sizes from the picture"): case -> (its mods, the report lines
+# expected, {type: (sizeX, sizeY, sizeZ) in the merged file}); the game's types named by number
+DASHES_B = b";" + b"-" * 25
+SIZE_HEAD = "nvid\tspriteType\tspriteClass\tflags\tsizeX\tsizeY\tsizeZ\tnDir\timageFile\n"
+SIZE_LOOKS = [(10, 20), (30, 60), (20, 40), (50, 30), (40, 10)]   # widths 10-50: the lower median 30; heights 20-60: 30
+SIZE_CASES = {
+    "sizes": ({"a": mod("A", objects__tsv=SIZE_HEAD +
+                        "kept\t2\tOBJECT\t1\t384\t384\t384\t5\tvid\\tree.vid\n"     # given: kept
+                        "empty\t2\tOBJECT\t1\t\t\t\t5\tvid\\tree.vid\n"             # all three measured
+                        "minus\t2\tOBJECT\t1\t-1\t-1.0\t-1\t5\tvid/tree.vid\n"      # -1 the same as empty
+                        "one\t2\tOBJECT\t1\t0\t-1\t\t5\tvid\\tree.vid\n"            # sizeX 0 given, the others measured
+                        "steps\t2\tOBJECT\t1\t\t\t\t3\tvid\\tree.vid\n"             # STAND 2: the looks are frames 0, 2, 4
+                        "flat\t2\tOBJECT\t1\t\t\t\t5\tvid\\flat.vid\n"              # no heights: sizeZ the rows above
+                        "game\t2\tOBJECT\t1\t\t\t\t1\tvid\\258.vid\n"               # the game's picture
+                        "lost\t2\tOBJECT\t1\t\t\t\t1\tvid\\nothing.vid\n"           # no such file
+                        "junk\t2\tOBJECT\t1\t\t\t\t1\tvid\\junk.vid\n"              # not a picture
+                        "nopic\t2\tOBJECT\t1\t\t\t9\t1\t\n"                         # no picture at all
+                        "258\t\t\t\t\t\t\t\t\n"                                     # a game's type: an empty cell no change
+                        "259\t\t\t\t-1\t\t\t\t\n",                                  # ... and -1 written as it is
+                        animations__tsv="nvid\tanim\tframes\nsteps\tSTAND\t2\n",
+                        **{"vid/tree.vid": sprite(SIZE_LOOKS), "vid/flat.vid": sprite(SIZE_LOOKS, 0x9),
+                           "vid/junk.vid": b"RES not a picture"})},
+              ["a: on - 10 new objects, 0 new weapons, 0 new sounds, 56 values - no animation rows, so STAND 1 (a frame a direction): "
+               "empty, flat, game, junk, kept, lost, minus, nopic, one",
+               "a:empty: sizes 30 20 15 from its picture vid\\tree.vid",
+               "a:flat: sizes 30 20 30 from its picture vid\\flat.vid (no heights of its pixels: sizeZ is how far it reaches above "
+               "its middle)",
+               "a:game: sizes 22 15 28 from the game's picture vid\\258.vid",
+               "a:junk: sizes 30 20 30 (a bush's) - its picture vid\\junk.vid cannot be measured: not a picture file",
+               "a:lost: sizes 30 20 30 (a bush's) - its picture vid\\nothing.vid cannot be measured: no such file",
+               "a:minus: sizes 30 20 15 from its picture vid\\tree.vid",
+               "a:nopic: sizeX 30, sizeY 20 (a bush's) - it names no picture (imageFile)",
+               "a:one: sizeY 20, sizeZ 15 from its picture vid\\tree.vid",
+               "a:steps: sizes 20 13 10 from its picture vid\\tree.vid"],
+              {"kept": (384, 384, 384), "empty": (30, 20, 15), "minus": (30, 20, 15), "one": (0, 20, 15), "steps": (20, 13, 10),
+               "flat": (30, 20, 30), "game": (22, 15, 28), "lost": (30, 20, 30), "junk": (30, 20, 30), "nopic": (30, 20, 9),
+               "258": (10, 10, 20), "259": (-1, None, None)}),
+    "sizes-restool": ({"r": mod("R", OBJ__ini=b"".join(l + b"\r\n" for l in [
+                          DASHES_B, b"NVid=tree", b"SpriteClass=B_Object", b"SizeXYZ=", b"NoDir=5", b"VidName=vid\\tree.vid",
+                          DASHES_B, b"NVid=part", b"SizeXYZ=-1 47 -1", b"NoDir=5", b"VidName=vid\\tree.vid",
+                          DASHES_B, b"NVid=whole", b"SizeXYZ=71 47 80", b"NoDir=5", b"VidName=vid\\tree.vid",
+                          DASHES_B, b"NVid=258", b"SizeXYZ=", b"MaxHP=41"]),
+                                  **{"vid/tree.vid": sprite(SIZE_LOOKS)})},
+                      ["r: on - 3 new objects, 0 new weapons, 0 new sounds, 12 values - no animation rows, so STAND 1 (a frame a "
+                       "direction): part, tree, whole",
+                       "r:part: sizeX 30, sizeZ 15 from its picture vid\\tree.vid",
+                       "r:tree: sizes 30 20 15 from its picture vid\\tree.vid"],
+                      {"tree": (30, 20, 15), "part": (30, 47, 15), "whole": (71, 47, 80), "258": (10, 10, 20)}),
 }
 
 
@@ -522,8 +592,8 @@ USE_CASES = {
 def build_test_host():
     os.makedirs(OUT_DIR, exist_ok=True)
     source = os.path.join(HERE, "test_mods.cpp")
-    header = os.path.join(REPO, "src", "LocoFix", "mods_merge.h")
-    if os.path.isfile(TEST_EXE) and os.path.getmtime(TEST_EXE) >= max(os.path.getmtime(source), os.path.getmtime(header)):
+    headers = [os.path.join(REPO, "src", "LocoFix", h) for h in ("mods_merge.h", "vid_sizes.h")]
+    if os.path.isfile(TEST_EXE) and os.path.getmtime(TEST_EXE) >= max(os.path.getmtime(f) for f in [source] + headers):
         return
     bat = vcvars32()
     if not bat:
@@ -567,10 +637,35 @@ def run_case(res_path, mods_dir, work, numbers, maps_dir=None):
     lines = r.stdout.splitlines()
     c = ([l for l in lines if not l.startswith("added ")], [l for l in lines if l.startswith("added ")],
          open(out_c, "rb").read() if os.path.exists(out_c) else None, open(num_c, "rb").read())
-    data, report, applied, table = res_tool.apply_mods(open(res_path, "rb").read(), mods_dir, res_tool.read_numbers(num_in), maps_dir)
+    data, report, applied, table = res_tool.apply_mods(open(res_path, "rb").read(), mods_dir, res_tool.read_numbers(num_in), maps_dir,
+                                                       os.path.dirname(os.path.abspath(res_path)))
     res_tool.write_numbers(num_py, table)
     py = (report, [f"added {f}:" + "".join(f" {n}={v}" for n, v in added) for f, added in applied], data, open(num_py, "rb").read())
     return c, py
+
+
+def size_case(res_path, work, case, mods, expected, sizes):
+    """One case of SIZE_CASES: the report exactly as expected, by both alike, and the sizes in the merged file."""
+    mods_dir = os.path.join(work, case)
+    write_case(mods_dir, mods)
+    c, py = run_case(res_path, mods_dir, work, None)
+    problems = []
+    gap = "\n          "
+    if c != py:
+        problems.append("C++ and Python differ:\n  C++:    " + gap.join(c[0] + c[1]) + "\n  Python: " + gap.join(py[0] + py[1]))
+    if py[0] != expected:
+        problems.append("expected:" + gap + gap.join(expected))
+    numbers = dict(part.split("=") for line in py[1] for part in line.split(": ", 1)[1].split())
+    objects = {r["nvid"]: r for r in res_tool.read_tables(py[2])["objects"]} if py[2] else {}
+    for name, want in sizes.items():
+        row = objects.get(numbers.get(name, name))
+        got = tuple(float(row[a]) for a in ("sizeX", "sizeY", "sizeZ")) if row else None
+        if got is None or any(w is not None and w != g for w, g in zip(want, got)):
+            problems.append(f"{name}: sizes {got}, expected {want}")
+    print(f"{case}: {'ok' if not problems else 'FAILED'}" + "".join("\n  " + p for p in problems))
+    for line in py[0] + py[1]:
+        print("    " + line)
+    return not problems
 
 
 def use_case(work, case, layout, expected):
@@ -639,7 +734,7 @@ def main(argv):
             problems.append("the bytes differ" if c[2] and py[2] else f"one wrote nothing (C++ {c[2] is not None}, Python {py[2] is not None})")
         if c[3] != py[3]:
             problems.append("the number tables differ")
-        got = {l.split(": ", 1)[0]: l.split(": ", 1)[1] for l in py[0]}
+        got = {l.split(": ", 1)[0]: l.split(": ", 1)[1] for l in py[0] if ":" not in l.split(": ", 1)[0]}   # not a type's sizes
         for folder, start in expected.items():
             if not got.get(folder, "").startswith(start):
                 problems.append(f"{folder}: expected '{start}...', got '{got.get(folder)}'")
@@ -685,7 +780,7 @@ def main(argv):
             problems.append("reports differ:\n  C++:    " + "\n          ".join(c[0]) + "\n  Python: " + "\n          ".join(py[0]))
         if c[1] != py[1] or c[2] != py[2] or c[3] != py[3]:
             problems.append("added, bytes or number tables differ")
-        got = {l.split(": ", 1)[0]: l.split(": ", 1)[1] for l in py[0] if not l.startswith("note: ")}
+        got = {l.split(": ", 1)[0]: l.split(": ", 1)[1] for l in py[0] if not l.startswith("note: ") and ":" not in l.split(": ", 1)[0]}
         for folder, start in expected.items():
             if not got.get(folder, "").startswith(start):
                 problems.append(f"{folder}: expected '{start}...', got '{got.get(folder)}'")
@@ -699,6 +794,9 @@ def main(argv):
         for line in py[0] + py[1]:
             print("    " + line)
         failures += bool(problems)
+        cases[case] = None
+    for case, (mods, expected, sizes) in SIZE_CASES.items():
+        failures += not size_case(res_path, work, case, mods, expected, sizes)
         cases[case] = None
     count, failed = restool_cases(res_path, work, sample)
     cases.update((f"restool {i}", None) for i in range(count))

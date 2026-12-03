@@ -61,7 +61,7 @@ int main(int argc, char** argv) {
     const size_t game_weapons = res.weapons.size();
     std::vector<std::pair<std::string, int>> numbers;
     std::vector<std::string> order;
-    const auto results = mods_merge::apply_mods(res, game + "mods", numbers, &order);
+    const auto results = mods_merge::apply_mods(res, game + "mods", numbers, &order, game);
     std::vector<std::tuple<std::string, std::string, int>> added;
     for (const std::string& folder : order)
         for (const auto& r : results)

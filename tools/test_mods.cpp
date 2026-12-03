@@ -4,7 +4,8 @@
 //
 // With --maps, the mods the maps of that folder bring along too (mods_merge.h mod_sources), and a "note: ..." line for
 // each copy of a mod left out.
-// Prints the report, one "<folder>: <line>" per mod folder, then "added <folder>: <name>=<number> ..." for each mod
+// Prints the report, one "<folder>: <line>" per mod folder (each followed by its lines of the sizes taken from its types'
+// pictures, "<folder>:<type>: sizes ..."), then "added <folder>: <name>=<number> ..." for each mod
 // applied in the order applied; writes the output only when a mod was applied, and the number table when asked.
 // Exit code 2 when objects.res cannot be read.
 #include "../src/LocoFix/mods_merge.h"
@@ -44,8 +45,14 @@ int main(int argc, char** argv) {
     std::vector<std::string> order;
     std::vector<std::string> notes;
     const std::vector<mods_merge::ModSource> sources = mods_merge::mod_sources(argv[2], maps, notes);
-    const std::vector<mods_merge::ModResult> results = mods_merge::apply_mods(res, sources, numbers, &order);
-    for (const auto& r : results) std::printf("%s: %s\n", r.folder.c_str(), r.line.c_str());
+    const std::string res_path = argv[1];   // the game's own pictures are beside its objects.res
+    const size_t slash = res_path.find_last_of("\\/");
+    const std::string game = slash == std::string::npos ? "." : res_path.substr(0, slash);
+    const std::vector<mods_merge::ModResult> results = mods_merge::apply_mods(res, sources, numbers, &order, game);
+    for (const auto& r : results) {
+        std::printf("%s: %s\n", r.folder.c_str(), r.line.c_str());
+        for (const std::string& note : r.notes) std::printf("%s\n", note.c_str());
+    }
     for (const std::string& n : notes) std::printf("note: %s\n", n.c_str());
     for (const std::string& folder : order)
         for (const auto& r : results)

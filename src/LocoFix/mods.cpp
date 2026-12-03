@@ -58,6 +58,7 @@ struct Mod {
     bool off = false;   // one of the mods folder while the launcher's box Mods is not ticked
     std::string name;   // mod.ini's name= (UTF-8), else the folder
     std::string line;   // the report's line
+    std::vector<std::string> notes;   // the report's lines after it (its types' sizes taken from their pictures)
     bool applied = false;
     std::vector<std::pair<std::string, int>> objects;   // the object types it added: name, number
 };
@@ -547,7 +548,7 @@ void merge(bool maps_only = false) {
         std::vector<std::string> ignored;
         off = mods_merge::mod_sources(g_folder + "mods", std::string(), ignored);
     }
-    const std::vector<mods_merge::ModResult> results = mods_merge::apply_mods(res, sources, g_numbers, &g_order);
+    const std::vector<mods_merge::ModResult> results = mods_merge::apply_mods(res, sources, g_numbers, &g_order, g_folder);
     // the table goes on from merge to merge: a name keeps its number, so a map saved here finds its objects again
     if (mods_merge::numbers_text(g_numbers) != numbers_before) {
         CreateDirectoryA((g_folder + "mods\\.merged").c_str(), nullptr);
@@ -573,6 +574,7 @@ void merge(bool maps_only = false) {
         m.map = r.map;
         m.rel = r.map.empty() ? "mods\\" + r.folder : "maps\\" + r.map + "\\mods\\" + r.folder;
         m.line = r.line;
+        m.notes = r.notes;
         m.applied = r.applied;
         m.objects = r.objects;
         named(m);
@@ -740,7 +742,10 @@ void write_report(bool used) {
     else std::fprintf(f, "The launcher's box Mods is %s%s; the game %s.\r\n", g_enabled ? "ticked" : "not ticked",
                       g_enabled ? "" : " (the mods the maps bring along are used all the same)",
                       used ? "uses " "mods\\.merged\\objects.res" : "uses its own objects.res");
-    for (const Mod& m : g_mods) std::fprintf(f, "%s: %s\r\n", m.folder.c_str(), m.line.c_str());
+    for (const Mod& m : g_mods) {
+        std::fprintf(f, "%s: %s\r\n", m.folder.c_str(), m.line.c_str());
+        for (const std::string& note : m.notes) std::fprintf(f, "%s\r\n", note.c_str());
+    }
     for (const std::string& note : g_source_notes) std::fprintf(f, "%s\r\n", note.c_str());
     for (const auto& [nvid, n] : g_names)
         std::fprintf(f, "%s = %d: %s\r\n", n.id.c_str(), nvid,
@@ -1568,7 +1573,10 @@ void install_mods() {
     g_folder = patch::game_folder();
     g_enabled = read_enabled();
     merge();
-    for (const Mod& m : g_mods) patch::log("mods: %s: %s", m.folder.c_str(), m.line.c_str());
+    for (const Mod& m : g_mods) {
+        patch::log("mods: %s: %s", m.folder.c_str(), m.line.c_str());
+        for (const std::string& note : m.notes) patch::log("mods: %s", note.c_str());
+    }
     for (const std::string& note : g_source_notes) patch::log("mods: %s", note.c_str());
     if (!g_problem.empty()) patch::log("mods: %s - no mods", g_problem.c_str());
 

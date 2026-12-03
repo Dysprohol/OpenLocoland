@@ -964,6 +964,8 @@ class ModState:
         self.ids = {"objects": {}, "weapons": {}, "sounds": {}}   # "mod:name" -> number, of the mods applied
         self.numbers = [list(e) for e in numbers]   # the table: [mod:name, number], kept and added to
         self.standing = []   # the last mod's new types given STAND 1 (apply_mod), for its report line
+        self.notes = []      # the last mod's lines of its types' sizes taken from their pictures (apply_mod)
+        self.game_dir = None   # where the game's own pictures are (None: not looked at)
 
     def data(self):
         obj = [struct.pack("<i", n) + name + b"\0" + bytes(fixed) + image + b"\0" for n, name, fixed, image in self.objects]
@@ -1027,6 +1029,118 @@ def resolve(st, table, text, name, requires, own):
     return own[t]
 
 
+SIZES_DEFAULT = (30, 20, 30)   # a picture that cannot be measured: the game's bushes' (936)
+
+
+def picture_sizes(data, n_dir, step):
+    """(sizeX, sizeY, sizeZ, heights) a sprite picture's bytes give a type of `n_dir` directions whose looks are `step`
+    frames apart - mods_merge.h's vid_sizes.h, rule for rule (docs/dev/mods.md "Sizes from the picture"): in each look
+    (the first frame of a direction) the drawn pixels' width, and the tallest pixel's height (depth / 8 - 128, imageFlags
+    1 | 4 | 8) or, without heights, how far the drawn rows reach above the middle of the picture's box; sizeX the lower
+    median of the widths, sizeY two thirds of it, sizeZ the lower median of the heights, each at least 1. ValueError
+    with the reason when it cannot tell."""
+    def u32(b, o):
+        return struct.unpack_from("<I", b, o)[0]
+
+    def s16(b, o):
+        return struct.unpack_from("<h", b, o)[0]
+
+    def u16(b, o):
+        return struct.unpack_from("<H", b, o)[0]
+    if len(data) < 12 or data[:4] != b"RES " or data[8:12] != b"VID ":
+        raise ValueError("not a picture file")
+    head = frames = None
+    o = 12
+    while o + 12 <= len(data):
+        cid, size, flags = data[o:o + 4], u32(data, o + 4), u32(data, o + 8)
+        if size > len(data) - o - 8:
+            raise ValueError("not a picture file")
+        end, count, r = o + 8 + size, flags, o + 12
+        if flags & 0x80000000:
+            if o + 20 > len(data):
+                raise ValueError("not a picture file")
+            count, r = u32(data, o + 16), o + 20
+        records = []
+        for _ in range(count):
+            if r + 4 > end or u32(data, r) > end - r - 4:
+                raise ValueError("not a picture file")
+            records.append(data[r + 4:r + 4 + u32(data, r)])
+            r += 4 + u32(data, r)
+        if cid == b"HEAD" and head is None and records:
+            head = records[0]
+        elif cid == b"DATA" and frames is None:
+            frames = records
+        o = end + (size & 1)
+    if head is None or frames is None or len(head) < 10:
+        raise ValueError("no HEAD or DATA")
+    flags, h = u16(head, 0), s16(head, 8)
+    if flags & (0x20 | 0x80):
+        raise ValueError("a texture picture, not a sprite")
+    if flags & 0x100:
+        raise ValueError("compressed frames")
+    heights = flags & 0xf == 0xd
+    pixel = (1 if flags & 8 else 2) + (2 if flags & 4 else 0)
+
+    def look(frame):
+        for _ in range(8):   # a frame of size 2 reuses another (its number after the size)
+            if not 0 <= frame < len(frames):
+                return None
+            rec = frames[frame]
+            if len(rec) == 6 and u32(rec, 0) == 2:
+                frame = s16(rec, 4)
+                continue
+            if len(rec) < 6 or s16(rec, 4) < 0:
+                return None
+            at = 6 + s16(rec, 4) * 6
+            if at + 4 > len(rec):
+                return None
+            first, rows = s16(rec, at), s16(rec, at + 2)
+            at += 4
+            if rows < 0:
+                return None
+            x0 = y0 = z = 0
+            x1 = -1
+            for y in range(rows):
+                x = 0
+                while True:
+                    if at + 2 > len(rec):
+                        return None
+                    skip, cnt = rec[at], rec[at + 1]
+                    at += 2
+                    if not skip and not cnt:
+                        break
+                    x += skip
+                    if at + cnt * pixel > len(rec):
+                        return None
+                    if cnt:
+                        if x1 < x0:
+                            x0, x1, y0 = x, x + cnt - 1, first + y
+                        else:
+                            x0, x1, y0 = min(x0, x), max(x1, x + cnt - 1), min(y0, first + y)
+                        if heights:
+                            for k in range(cnt):
+                                z = max(z, u16(rec, at + 2 * k) // 8 - 128)
+                    at += cnt * pixel
+                    x += cnt
+            if x1 < x0:
+                return None
+            return x1 - x0 + 1, z, max(0, int(h / 2) - y0)
+        return None
+    widths, tops = [], []
+    for k in range(min(max(n_dir, 1), len(frames))):
+        m = look(k * step) if 0 <= k * step < len(frames) else None
+        if m:
+            widths.append(m[0])
+            tops.append(m[1] if heights else m[2])
+    if not widths:
+        raise ValueError("no drawn pixels in its frames")
+
+    def lower_median(v):
+        return sorted(v)[(len(v) - 1) // 2]
+    x = max(1, lower_median(widths))
+    return x, max(1, (2 * x + 1) // 3), max(1, lower_median(tops)), heights
+
+
 def apply_mod(st, folder, name, requires, new_objects, rel_folder=None):
     """One mod applied to the ModState `st` (in place), as mods_merge.h's apply_mod. Returns (new
     objects, new weapons, new sounds, values); raises DataError or ModConflict."""
@@ -1081,6 +1195,10 @@ def apply_mod(st, folder, name, requires, new_objects, rel_folder=None):
                 own[table][t] = len(records)
                 records.append(bytearray(0x44) if table == "weapons" else [0, [b""] * SOUND_FILES])
     values = 0
+    # the mod's new types: which of sizeX, sizeY, sizeZ the mod gives (bits 1, 2, 4) and the picture each names
+    # ((path or "", as the report names it, in the mod's folder)), for the sizes it leaves out (an empty cell, or a
+    # number below 0 such as -1), measured from that picture below
+    sizes_given, pictures = {}, {}
     for table, fname, columns, rows, where in parts:
         kinds, keys = KINDS[table], MOD_KEYS[table]
         for ri, (n, row) in enumerate(rows):
@@ -1116,6 +1234,7 @@ def apply_mod(st, folder, name, requires, new_objects, rel_folder=None):
             if table != "constants":
                 shown = {v: f"{name}:{k}" for k, v in own[ref].items()}.get(key, st.shown(ref, key))
             key_text = f"{key}" + (f"|{ANIMATIONS[anim]}" if table == "animations" else "")
+            mine = table == "objects" and key in own["objects"].values()   # one of this mod's new types
             for c in columns:
                 if c in keys or (row[c] == "" and c not in given):
                     continue
@@ -1125,10 +1244,24 @@ def apply_mod(st, folder, name, requires, new_objects, rel_folder=None):
                     if (table, c) in REFERENCES:
                         ref = REFERENCES[(table, c)]
                         text = str(resolve(st, ref, text, name, requires, own[ref]))
+                    # a size of one of the mod's new types: below 0 (-1) is not a size but "measure it", as an empty cell
+                    if mine and c in ("sizeX", "sizeY", "sizeZ"):
+                        try:
+                            v = struct.unpack("<f", mod_cell("f", text))[0]
+                        except ValueError:
+                            v = 0
+                        if v < 0:
+                            continue
+                        sizes_given[key] = sizes_given.get(key, 0) | 1 << ("sizeX", "sizeY", "sizeZ").index(c)
                     if kinds[c] == "t" and c != "name" and text:
                         rel = text.replace("/", "\\")
+                        picture = mine and c == "imageFile"
                         if os.path.isfile(os.path.join(folder, rel)):
+                            if picture:
+                                pictures[key] = (os.path.join(folder, rel), rel, True)
                             text = (rel_folder or "mods\\" + os.path.basename(folder)) + "\\" + rel
+                        elif picture:
+                            pictures[key] = (os.path.join(st.game_dir, rel) if st.game_dir else "", rel, False)
                     raw = mod_cell(kinds[c], text)
                 except ValueError as e:
                     raise DataError(f"{cat}: {label} '{row[c]}': {e}") from None
@@ -1174,18 +1307,62 @@ def apply_mod(st, folder, name, requires, new_objects, rel_folder=None):
         if not any(obj[2][0x74:0x74 + 17 * 4]):
             obj[2][0x74:0x78] = struct.pack("<i", 1)
             st.standing.append(k)
+    # a new type's sizes the mod leaves out, measured from its picture (picture_sizes), each of the three on its own -
+    # as mods_merge.h apply_mod; a line each in the report
+    st.notes = []
+    for k, v in sorted(own["objects"].items()):
+        given = sizes_given.get(v, 0)
+        if given == 7:
+            continue
+        obj = [o for o in st.objects if o[0] == v][-1]
+        step = next((n for n in struct.unpack_from("<17i", obj[2], 0x74) if n), 0)
+        n_dir = struct.unpack_from("<i", obj[2], OBJ_OFFSETS["nDir"])[0]
+        sizes, heights, why, measured = SIZES_DEFAULT, False, "", False
+        p = pictures.get(v)
+        if p is None:
+            why = "it names no picture (imageFile)"
+        else:
+            try:
+                data = open(p[0], "rb").read() if p[0] else None
+            except OSError:
+                data = None
+            if data is None:
+                why = "no such file"
+            else:
+                try:
+                    *sizes, heights = picture_sizes(data, n_dir, step)
+                    measured = True
+                except ValueError as e:
+                    why = str(e)
+        names = ("sizeX", "sizeY", "sizeZ")
+        listed = []
+        for a in range(3):
+            if not given & 1 << a:
+                obj[2][0x10 + 4 * a:0x14 + 4 * a] = struct.pack("<f", float(sizes[a]))
+                listed.append(f"{names[a]} {sizes[a]}")
+        note = f"{name}:{k}: " + (", ".join(listed) if given else "sizes %d %d %d" % tuple(sizes))
+        if measured:
+            note += (" from its picture " if p[2] else " from the game's picture ") + p[1]
+            if not heights and not given & 4:
+                note += " (no heights of its pixels: sizeZ is how far it reaches above its middle)"
+        else:
+            note += " (a bush's) - " + (why if p is None else f"its picture {p[1]} cannot be measured: {why}")
+        st.notes.append(note)
     for table in own:
         for k, v in own[table].items():
             st.ids[table][f"{name}:{k}"] = v
     return len(own["objects"]), len(own["weapons"]), len(own["sounds"]), values
 
 
-def apply_mods(data, mods_dir, numbers=(), maps_dir=None):
-    """(objects.res bytes with the mods, report lines "<folder>: ..." in the folders' order, [(folder, [(name,
-    number)])] of the mods applied in the order applied, the number table [(mod:name, number)]) - the bytes are
-    None when no mod was applied. `numbers`: the table of an earlier merge, whose numbers stay."""
+def apply_mods(data, mods_dir, numbers=(), maps_dir=None, game_dir=None):
+    """(objects.res bytes with the mods, report lines "<folder>: ..." in the folders' order (each followed by its lines
+    of the sizes taken from its types' pictures, "<folder>:<type>: sizes ..."), [(folder, [(name, number)])] of the mods
+    applied in the order applied, the number table [(mod:name, number)]) - the bytes are None when no mod was applied.
+    `numbers`: the table of an earlier merge, whose numbers stay; `game_dir`: the game folder, whose pictures a mod's
+    type may name (None: they are not looked at)."""
     st = ModState(data, numbers)
-    lines, applied, pending, failed = {}, [], [], set()
+    st.game_dir = game_dir
+    lines, applied, pending, failed, notes_of = {}, [], [], set(), {}
     sources, notes = mod_sources(mods_dir, maps_dir)
     source = {s[0]: s for s in sources}
     for folder in source:
@@ -1222,6 +1399,7 @@ def apply_mods(data, mods_dir, numbers=(), maps_dir=None):
                     if st.standing:
                         lines[folder] += " - no animation rows, so STAND 1 (a frame a direction): " + ", ".join(st.standing)
                     st.standing = []
+                    notes_of[folder], st.notes = st.notes, []
                 except ModConflict as e:
                     lines[folder] = f"not loaded - conflict with {e.other}: {e.what}"
                     failed.add(folder)
@@ -1238,7 +1416,8 @@ def apply_mods(data, mods_dir, numbers=(), maps_dir=None):
                 lines[folder] = f"not loaded - its requires= go round in a circle ({', '.join(requires)})"
                 failed.add(folder)
             pending = []
-    report = [f"{f}: {lines[f]}" + (f" - with the map {source[f][3]}" if source[f][3] else "") for f in source if f in lines]
+    report = [line for f in source if f in lines
+              for line in [f"{f}: {lines[f]}" + (f" - with the map {source[f][3]}" if source[f][3] else "")] + notes_of.get(f, [])]
     return (st.data() if applied else None), report + [f"note: {n}" for n in notes], applied, [tuple(e) for e in st.numbers]
 
 
@@ -1253,7 +1432,8 @@ def write_numbers(path, numbers):
 def mods(res_path, mods_dir, output, numbers_path=None, maps_dir=None):
     """Writes `output`: `res_path` with the mods of `mods_dir` (nothing when none applies), and with `numbers_path`
     reads and writes the number table there; returns the report and the numbers."""
-    data, report, applied, numbers = apply_mods(open(res_path, "rb").read(), mods_dir, read_numbers(numbers_path), maps_dir)
+    data, report, applied, numbers = apply_mods(open(res_path, "rb").read(), mods_dir, read_numbers(numbers_path), maps_dir,
+                                                os.path.dirname(os.path.abspath(res_path)))
     if data is not None:
         open(output, "wb").write(data)
     if numbers_path:
