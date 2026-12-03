@@ -2288,6 +2288,14 @@ struct Drag {
     std::vector<int> ride;     // with `several`: a gun's or a piece's host among `objects`, -1 none
     float dx = 0, dy = 0;      // with `several`: the step of the drag so far (on the grid when it is on)
 } g_drag;
+// The picture of a drag of several (below, "the picture of a drag"): what the drop will do, shown while the button is
+// held. Begun at the drag's first move (before anything moves), ended when it is let go or cancelled.
+void drag_show_begin();
+void drag_show_end();
+bool drag_shown(uint8_t* o, float& x, float& y, float& z);   // shown elsewhere now: where (else false, x, y, z kept)
+bool drag_hidden(const uint8_t* o);                          // not drawn by the engine now (shown elsewhere, or going)
+bool drag_line_shift(int index, float& dx, float& dy);       // a push line shown moved with the track: by how much
+bool drag_line_gone(int index);                              // a push line that loses its way at the drop: not drawn
 
 // ---- a selection of several ----
 //
@@ -3375,6 +3383,7 @@ void turn_car(uint8_t* c) {
 // it is kept only when lay_problem finds nothing (every car on a point the walk from the spot reaches,
 // none folded back at a dead end, none over another train), else every car is put back where it was and
 // `why` says why. False (nothing changed) then and off the track.
+bool g_trial = false;   // the picture of a drag tries the trains' places (below): no line in the log for each try
 bool move_train(uint8_t* c, float sx, float sy, UiText* why = nullptr) {
     const TrackSpot spot = track_spot(sx, sy, CAR_REACH);
     if (!spot.found) {
@@ -3412,11 +3421,13 @@ bool move_train(uint8_t* c, float sx, float sy, UiText* why = nullptr) {
         allowed.push_back(spot.to);
         problem = train_of(c).size() != train.size() ? UiText{"WhyLayOff", "a car would stand off the rails"} : lay_problem(train, allowed);
     }
-    std::string laid;
-    for (uint8_t* t : train) laid += ui_printf(" [%d: %s]", nvid_of(t), car_dots_text(t).c_str());
-    patch::log("edit: move train of %u (VID %d, car %u) to the link %s - %s, %.1f px from the cursor (the next link apart %.1f px): %s;%s",
-               static_cast<unsigned>(train.size()), nvid_of(c), static_cast<unsigned>(k + 1), dot_name(spot.from).c_str(),
-               dot_name(spot.to).c_str(), spot.gap, spot.next, problem.english[0] ? problem.english : "laid", laid.c_str());
+    if (!g_trial) {
+        std::string laid;
+        for (uint8_t* t : train) laid += ui_printf(" [%d: %s]", nvid_of(t), car_dots_text(t).c_str());
+        patch::log("edit: move train of %u (VID %d, car %u) to the link %s - %s, %.1f px from the cursor (the next link apart %.1f px): %s;%s",
+                   static_cast<unsigned>(train.size()), nvid_of(c), static_cast<unsigned>(k + 1), dot_name(spot.from).c_str(),
+                   dot_name(spot.to).c_str(), spot.gap, spot.next, problem.english[0] ? problem.english : "laid", laid.c_str());
+    }
     if (problem.english[0]) {
         restore_states(cars, before);
         occupy_all();
@@ -3575,6 +3586,7 @@ void grid_snap(float& x, float& y);   // placing helps, below
 void continue_drag(POINT p) {
     float dx = static_cast<float>(p.x - g_drag.start.x), dy = static_cast<float>(p.y - g_drag.start.y);
     if (!g_drag.moved && std::fabs(dx) + std::fabs(dy) < 3) return;   // a click, not a drag
+    if (!g_drag.moved && g_drag.several) drag_show_begin();   // what the drop takes, before anything moves
     g_drag.moved = true;
     if (!g_drag.before.empty()) {   // the grid (Ctrl+G) as for placing: the first object to its nearest point, the others (its guns, pieces) with it
         const State& s = g_drag.before[0];
@@ -3628,6 +3640,7 @@ void move_region_fogs(const std::vector<uint8_t*>& objects, const std::vector<St
 }
 
 void end_drag() {
+    drag_show_end();   // everything drawn by the engine again, where the drop puts it
     if (g_drag.active && g_drag.moved) {
         // a drag whose objects all end where they began - back to the start, or less than half a cell of
         // the grid from a grid point (continue_drag snaps them) - is a click: no step of the history and
@@ -3761,25 +3774,55 @@ void end_drag() {
 // (x, y), facing the way nearest to `direction`, its line and posts made anew - one step of the
 // history (a drag, a repair point turned round). `free` (a drag): with no track near, or Shift held,
 // it goes to (x, y) as it is, without a line of its own.
-void resnap_on_track(uint8_t* o, float x, float y, int direction, const UiText& what, bool free) {
+// Where resnap_on_track puts `o` (and the picture of a drag of several shows it, below): `moves` false - it stays
+// where it was, by a factory's door (`door`) or for `why`.
+struct Resnap {
+    bool moves = false, door = false, snapped = false, shift = false, loose = false;
     UiText why;
+    float x = 0, y = 0, z = 0;
+    int direction = 0;
+};
+Resnap plan_resnap(uint8_t* o, float x, float y, int direction, bool free) {
+    Resnap p;
     if (on_its_point(nvid_of(o))) free = false;   // a mine: onto a rail point or not at all
     const bool crate = nvid_of(o) == VID_CRATE;
-    const bool loose = free && crate && !g_crate_on_track;   // the crate's ONTO TRACK: OFF
-    const bool shift = free && shift_down() && !loose;
+    p.loose = free && crate && !g_crate_on_track;   // the crate's ONTO TRACK: OFF
+    p.shift = free && shift_down() && !p.loose;
     // a crate keeps how much higher it stood than its rail point's +5 or the ground (CRATE_LIFT, HEIGHT)
     const float crate_extra = crate ? at<float>(o, O_Z) - crate_height(at<float>(o, O_X), at<float>(o, O_Y),
                                                                        ground_z(vid_of(o), at<float>(o, O_X), at<float>(o, O_Y)))
                                     : 0.0f;
-    const bool snapped = !shift && !loose && snap(nvid_of(o), x, y, direction, why);
-    if (!snapped && !free) {
-        MESSAGE("MsgStays", "%s - it stays where it was", why.get());
-        return;
-    }
+    p.snapped = !p.shift && !p.loose && snap(nvid_of(o), x, y, direction, p.why);
+    if (!p.snapped && !free) return p;
     if (free && factory_door(vid_of(o), x, y, o)) {
+        p.door = true;
+        return p;
+    }
+    float z = ground_z(vid_of(o), x, y);
+    if (p.snapped && crate) z = crate_height(x, y, z);   // above the rails, as the missions' crates
+    p.moves = true;
+    p.x = x;
+    p.y = y;
+    p.z = z + crate_extra;
+    p.direction = direction;
+    return p;
+}
+
+void resnap_on_track(uint8_t* o, float x, float y, int direction, const UiText& what, bool free) {
+    const Resnap p = plan_resnap(o, x, y, direction, free);
+    const UiText& why = p.why;
+    const bool snapped = p.snapped, shift = p.shift, loose = p.loose;
+    if (p.door) {
         MESSAGE("MsgDoorStays", "the factory's door - the factory deletes what stands there when it builds a unit; it stays where it was");
         return;
     }
+    if (!p.moves) {
+        MESSAGE("MsgStays", "%s - it stays where it was", why.get());
+        return;
+    }
+    x = p.x;
+    y = p.y;
+    direction = p.direction;
     const std::vector<PushLine> lines_before = mission_push_lines();
     std::vector<uint8_t*> objects{o};
     const int own = own_line(o);   // a post's, found at its old place
@@ -3790,10 +3833,7 @@ void resnap_on_track(uint8_t* o, float x, float y, int direction, const UiText& 
         gone.present = false;
         apply(objects[i], gone);
     }
-    float z = ground_z(vid_of(o), x, y);
-    if (snapped && crate) z = crate_height(x, y, z);   // above the rails, as the missions' crates
-    z += crate_extra;
-    reinterpret_cast<MoveTo_t>(OBJECT_MOVE_TO)(o, nullptr, x, y, z);
+    reinterpret_cast<MoveTo_t>(OBJECT_MOVE_TO)(o, nullptr, x, y, p.z);
     set_direction(o, direction);
     remake_own_line(o, own);
     commit(what, objects, before);
@@ -12497,9 +12537,18 @@ bool put_car_ends(uint8_t* car, const Clip& c, const std::vector<uint8_t*>& of) 
 // `rise`, how much higher its track stands than it did: its first rail as high above the ground as it was -
 // or, where an end of one of its rails then meets a rail end of the map the opposite way, at that end's height,
 // so the copy joins the track there.
+// track_lattice and track_rise are its two halves, also for the picture of a drag of rails (`rails` the map's rails
+// without the dragged ones, as the drop takes them up first; `quiet` no line in the log).
+void track_lattice(const Copy& copy, int rail0, float& x, float& y, const std::vector<RailObject>& rails);
+float track_rise(const Copy& copy, int rail0, float x, float y, const std::vector<RailObject>& rails, bool quiet);
 void track_place(const Copy& copy, int rail0, float& x, float& y, float& rise) {
-    const Clip& c = copy.objects[static_cast<size_t>(rail0)];
     const std::vector<RailObject> rails = map_rails();
+    track_lattice(copy, rail0, x, y, rails);
+    rise = track_rise(copy, rail0, x, y, rails, false);
+}
+
+void track_lattice(const Copy& copy, int rail0, float& x, float& y, const std::vector<RailObject>& rails) {
+    const Clip& c = copy.objects[static_cast<size_t>(rail0)];
     if (!rails.empty()) {
         const rail::Point ref = rail::end_of(rail_shape_of(c.nvid, x + c.dx, y + c.dy, c.state.z, c.state.direction), 0);
         rail::Point origin = ref;
@@ -12515,7 +12564,11 @@ void track_place(const Copy& copy, int rail0, float& x, float& y, float& rise) {
         x += static_cast<float>(origin.x + std::round((ref.x - origin.x) / rail::HALF_X) * rail::HALF_X - ref.x);
         y += static_cast<float>(origin.y + std::round((ref.y - origin.y) / rail::HALF_Y) * rail::HALF_Y - ref.y);
     }
-    rise = std::round(ground_z(vid_by_number(c.nvid), x + c.dx, y + c.dy) + c.lift - c.state.z);
+}
+
+float track_rise(const Copy& copy, int rail0, float x, float y, const std::vector<RailObject>& rails, bool quiet) {
+    const Clip& c = copy.objects[static_cast<size_t>(rail0)];
+    float rise = std::round(ground_z(vid_by_number(c.nvid), x + c.dx, y + c.dy) + c.lift - c.state.z);
     double nearest = 1e18;
     float join = rise;
     for (const Clip& k : copy.objects) {
@@ -12535,8 +12588,9 @@ void track_place(const Copy& copy, int rail0, float& x, float& y, float& rise) {
                 }
         }
     }
-    if (join != rise) patch::log("edit: the copy's track meets a rail end of the map - laid %+.0f to join it there (the ground alone: %+.0f)", join, rise);
-    rise = join;
+    if (join != rise && !quiet)
+        patch::log("edit: the copy's track meets a rail end of the map - laid %+.0f to join it there (the ground alone: %+.0f)", join, rise);
+    return join;
 }
 
 // The trains of a copy: each its cars' indices from the first car (no car of the copy in front) to the last.
@@ -13432,20 +13486,24 @@ void turn_clipboard(int quarters) {
 struct Shift {
     float dx = 0, dy = 0;
 };
-void change_selection(const mirror::Change& change, const Shift* shift) {
-    const mirror::Axis a = change.axis;
-    const bool turn = !shift && change.turn();
-    const std::vector<uint8_t*> roots = selected_roots();
-    if (roots.empty()) {
-        if (!shift) turn ? turn_clipboard(change.quarters) : mirror_clipboard(a);
-        return;
-    }
-    if (!shift) {   // (a drag lets go itself)
-        end_strokes(turn ? "turn" : "mirror");
-        end_line();
-    }
-    const bool lr = !turn && a == mirror::Axis::LeftRight;
-    std::vector<uint8_t*> rails, chosen;   // the selected rails; all the mirror takes, the one clicked last first
+// What the mirror, the turn and the drag of a selection with rails take (change_selection; the drag's picture, below,
+// takes the same before anything moves): the selected rails and those under the selected trains, the trains standing
+// wholly on them (`ride`) and the cars of those standing only partly on them (`doomed`: they go), the copy of it all
+// (`piece`, its objects' sources `src`, the mission's line of each of its lines `line_src`, the rails' points).
+struct Block {
+    std::vector<uint8_t*> rails, ride, doomed;
+    unsigned for_cars = 0;    // rails and bridge pieces taken only for the selected trains
+    unsigned cars_stay = 0;   // selected cars whose rails are not taken
+    Copy piece;
+    std::vector<uint8_t*> src;
+    std::vector<int> line_src;
+    std::map<uint8_t*, ClipEnd> rail_points;
+    bool ok = false;          // false: nothing but cars standing on no rails
+};
+Block gather_block(const std::vector<uint8_t*>& roots) {
+    Block block;
+    std::vector<uint8_t*>& rails = block.rails;
+    std::vector<uint8_t*> chosen;   // all the mirror takes, the one clicked last first
     std::set<uint8_t*> dots;               // the selected rails' points
     std::vector<uint8_t*> cars;            // the selected trains' cars
     auto take = [&](uint8_t* o) {
@@ -13472,7 +13530,7 @@ void change_selection(const mirror::Change& change, const Shift* shift) {
                 under.insert(o);
             }
     }
-    const unsigned for_cars = static_cast<unsigned>(under.size());
+    block.for_cars = static_cast<unsigned>(under.size());
     // what stands on the selected rails: a train with every car on them is mirrored with them, the cars of one
     // standing only partly on them go (as with deleted rails); the money crates and mines on their points move
     auto on = [&](uint8_t* d) { return d && dots.count(d) > 0; };
@@ -13482,7 +13540,8 @@ void change_selection(const mirror::Change& change, const Shift* shift) {
     auto whole = [&](uint8_t* c) {
         return on(at<uint8_t*>(c, E_FRONT_DOT)) && on(pos_target(c + E_FRONT_DOT)) && on(at<uint8_t*>(c, E_REAR_DOT)) && on(pos_target(c + E_REAR_DOT));
     };
-    std::vector<uint8_t*> ride, doomed;
+    std::vector<uint8_t*>& ride = block.ride;
+    std::vector<uint8_t*>& doomed = block.doomed;
     if (!rails.empty()) {
         std::set<uint8_t*> asked;
         for (uint8_t* c : all_cars()) {
@@ -13504,16 +13563,37 @@ void change_selection(const mirror::Change& change, const Shift* shift) {
                 }
         });
     }
-    unsigned cars_stay = 0;   // selected cars whose rails are not mirrored
-    for (uint8_t* r : roots)
-        cars_stay += is_car(r) && std::find(ride.begin(), ride.end(), r) == ride.end() && std::find(doomed.begin(), doomed.end(), r) == doomed.end();
+    for (uint8_t* r : roots)   // selected cars whose rails are not mirrored
+        block.cars_stay += is_car(r) && std::find(ride.begin(), ride.end(), r) == ride.end() && std::find(doomed.begin(), doomed.end(), r) == doomed.end();
     std::vector<uint8_t*> list = chosen;
     list.insert(list.end(), ride.begin(), ride.end());
-    Copy piece;
-    std::vector<uint8_t*> src;
-    std::vector<int> line_src;
-    std::map<uint8_t*, ClipEnd> rail_points;
-    if (list.empty() || !clip_of(list, piece, &src, &line_src, nullptr, &rail_points, &under)) {   // only cars standing on no rail
+    block.ok = !list.empty() && clip_of(list, block.piece, &block.src, &block.line_src, nullptr, &block.rail_points, &under);
+    return block;
+}
+
+void change_selection(const mirror::Change& change, const Shift* shift) {
+    const mirror::Axis a = change.axis;
+    const bool turn = !shift && change.turn();
+    const std::vector<uint8_t*> roots = selected_roots();
+    if (roots.empty()) {
+        if (!shift) turn ? turn_clipboard(change.quarters) : mirror_clipboard(a);
+        return;
+    }
+    if (!shift) {   // (a drag lets go itself)
+        end_strokes(turn ? "turn" : "mirror");
+        end_line();
+    }
+    const bool lr = !turn && a == mirror::Axis::LeftRight;
+    Block block = gather_block(roots);
+    const std::vector<uint8_t*>& rails = block.rails;
+    const std::vector<uint8_t*>& ride = block.ride;
+    const std::vector<uint8_t*>& doomed = block.doomed;
+    const unsigned for_cars = block.for_cars, cars_stay = block.cars_stay;
+    Copy& piece = block.piece;
+    const std::vector<uint8_t*>& src = block.src;
+    const std::vector<int>& line_src = block.line_src;
+    const std::map<uint8_t*, ClipEnd>& rail_points = block.rail_points;
+    if (!block.ok) {   // only cars standing on no rail
         if (turn) MESSAGE("MsgTurnCarsOff", "nothing turned: the selected train cars stand on no rails");
         else MESSAGE("MsgMirrorCarsOff", "nothing mirrored: the selected train cars stand on no rails");
         return;
@@ -13939,6 +14019,35 @@ uint8_t* nearest_own_dot(uint8_t* c, float sx, float sy) {
 // (move_train: onto the track near its car's new place), or, with no track there, along its own track to the point
 // nearest to that place; a factory, repair point, semaphore, mine or money crate as when dragged alone
 // (resnap_on_track: onto the track near its new place, with its line). One step of the history.
+// The selected trains of `roots` laid so, `dx`, `dy` from where they stand: each one a step of the history with `keep`
+// (the drop), none without (a try of the drag's picture, below, which puts every car back after it). `trains` counts
+// those onto the track there, `own` those along their own track, `stay` those that stay.
+void lay_dragged_trains(const std::vector<uint8_t*>& roots, float dx, float dy, bool keep, unsigned& trains, unsigned& own, unsigned& stay) {
+    std::set<uint8_t*> done;   // one car of each train
+    for (uint8_t* r : roots) {
+        if (!is_car(r) || removed(r) || done.count(r)) continue;   // (r: the train's car to lay it by, below)
+        const std::vector<uint8_t*> train = train_of(r);
+        done.insert(train.begin(), train.end());
+        // the car the drag took, when it is of this train: that one goes where the cursor was let go
+        if (!g_selection.empty() && std::find(train.begin(), train.end(), g_selection[0]) != train.end()) r = g_selection[0];
+        const float sx = at<float>(r, O_X) + dx, sy = at<float>(r, O_Y) - at<float>(r, O_Z) + dy;
+        const std::vector<uint8_t*> cars = keep ? all_cars() : std::vector<uint8_t*>();
+        const std::vector<State> before = states(cars);
+        bool ok = move_train(r, sx, sy), along = false;
+        if (!ok)
+            if (uint8_t* d = nearest_own_dot(r, sx, sy)) {
+                const POINT p = dot_screen(d);
+                ok = along = move_train(r, static_cast<float>(p.x), static_cast<float>(p.y));
+            }
+        if (!ok) {
+            ++stay;
+            continue;
+        }
+        if (keep) commit_cars({"OpMoveTrain", "move train"}, cars, before);
+        ++(along ? own : trains);
+    }
+}
+
 void drop_several(float dx, float dy) {
     const std::vector<uint8_t*> roots = several();
     if (std::any_of(roots.begin(), roots.end(), [](uint8_t* o) { return class_of(o) == B_RAIL; })) {
@@ -13954,29 +14063,7 @@ void drop_several(float dx, float dy) {
         commit({"OpMove", "move"}, g_drag.objects, g_drag.before);
     }
     for (uint8_t* r : roots) moved += moves_with_several(r);
-    std::set<uint8_t*> done;   // one car of each train
-    for (uint8_t* r : roots) {
-        if (!is_car(r) || removed(r) || done.count(r)) continue;   // (r: the train's car to lay it by, below)
-        const std::vector<uint8_t*> train = train_of(r);
-        done.insert(train.begin(), train.end());
-        // the car the drag took, when it is of this train: that one goes where the cursor was let go
-        if (!g_selection.empty() && std::find(train.begin(), train.end(), g_selection[0]) != train.end()) r = g_selection[0];
-        const float sx = at<float>(r, O_X) + dx, sy = at<float>(r, O_Y) - at<float>(r, O_Z) + dy;
-        const std::vector<uint8_t*> cars = all_cars();
-        const std::vector<State> before = states(cars);
-        bool ok = move_train(r, sx, sy), along = false;
-        if (!ok)
-            if (uint8_t* d = nearest_own_dot(r, sx, sy)) {
-                const POINT p = dot_screen(d);
-                ok = along = move_train(r, static_cast<float>(p.x), static_cast<float>(p.y));
-            }
-        if (!ok) {
-            ++stay;
-            continue;
-        }
-        commit_cars({"OpMoveTrain", "move train"}, cars, before);
-        ++(along ? own : trains);
-    }
+    lay_dragged_trains(roots, dx, dy, true, trains, own, stay);
     for (uint8_t* r : roots) {   // what keeps to the track, as when dragged alone
         if (is_car(r) || removed(r) || moves_with_several(r)) continue;
         const size_t had = g_undo.size();
@@ -14577,6 +14664,21 @@ void end_strokes(const char* why) {
     // let go outside the window: the brush's outline does not stay where the cursor left it
     if (g_view_window && !cursor_in_window(g_view_window)) no_mouse();
     ending = false;
+}
+
+// Esc or the right button while objects are dragged (the left button still held): the drag cancelled - everything where
+// it was, nothing in the history (edit_escape, edit_message). Before (until 2026-12-03) Esc let the drag go where the
+// cursor was, as the button's release does, and opened the Menu panel, and the right button did nothing until the
+// left one was let go.
+void cancel_drag(const char* why) {
+    if (!g_drag.active) return;
+    drag_show_end();
+    for (size_t i = 0; i < g_drag.objects.size(); ++i) apply(g_drag.objects[i], g_drag.before[i]);   // exactly as it was
+    patch::log("edit: drag cancelled - %s; %u objects back where they were", why, static_cast<unsigned>(g_drag.objects.size()));
+    if (g_drag.moved) MESSAGE("MsgDragCancelled", "drag cancelled - everything stays where it was");
+    g_drag = Drag();
+    g_held_button = 0;
+    if (!g_test && GetCapture()) ReleaseCapture();
 }
 
 // ---- the size of the brushes ----
@@ -15591,12 +15693,17 @@ std::string g_push_status, g_line_status;
 constexpr uint32_t POST_GREEN = 0xd000ff00, POST_RED = 0xe0ff3030;   // the lines of the green and the red posts
 float g_line_hover = 0;   // the cursor's distance to the line described in g_line_status
 
-// One line; the cursor near it (within g_line_hover) describes it in g_line_status when `hover`.
+// One line; the cursor near it (within g_line_hover) describes it in g_line_status when `hover`. A line of the mission
+// moved with a dragged block (drag_line_shift) is drawn where it goes.
 void draw_line(const PushLine& l, uint32_t colour, bool script, bool hover, int index = -1, bool stop = false) {
     uint8_t* w = world();
-    const float cam_x = at<float>(w, W_CAMERA_X), cam_y = at<float>(w, W_CAMERA_Y);
+    float shift_x = 0, shift_y = 0;
+    if (index >= 0 && !script && drag_line_gone(index)) return;
+    if (index >= 0 && !script) drag_line_shift(index, shift_x, shift_y);
+    const float cam_x = at<float>(w, W_CAMERA_X) - shift_x, cam_y = at<float>(w, W_CAMERA_Y) - shift_y;
     float mx, my;
     mouse_on_map(mx, my);
+    mx -= shift_x, my -= shift_y;
     auto dot_mark = [&](uint8_t* d, float size, uint32_t argb) {
         const float sx = at<int>(d, DOT_X) - cam_x, sy = screen_y(d) - cam_y;
         reinterpret_cast<FillRect_t>(FILL_RECT)(graphics(), nullptr, sx - size, sy - size, sx + size, sy + size, argb);
@@ -16078,8 +16185,9 @@ void draw_paint_tool() {
 
 void circle(uint8_t* o, int frame) {
     uint8_t* w = world();
-    draw_vid(vid_by_number(VID_CIRCLE), frame, at<float>(o, O_X) - at<float>(w, W_CAMERA_X),
-             at<float>(o, O_Y) - at<float>(w, W_CAMERA_Y), at<float>(o, O_Z));
+    float x = at<float>(o, O_X), y = at<float>(o, O_Y), z = at<float>(o, O_Z);
+    if (!drag_shown(o, x, y, z) && drag_hidden(o)) return;   // the picture of a drag: where it will lie, nothing for a car that goes
+    draw_vid(vid_by_number(VID_CIRCLE), frame, x - at<float>(w, W_CAMERA_X), y - at<float>(w, W_CAMERA_Y), z);
 }
 
 void set_cursor(int type) {
@@ -16162,6 +16270,374 @@ struct SoftwareLock {
         }
     }
     ~SoftwareLock() { unlock(); }
+};
+
+// ---- the picture of a drag ----
+//
+// The maintainer's test of 2026-12-03: a box over buildings, forts, trains, rails and bridge pieces with BOX TAKES:
+// WITH RAILS, dragged - what is free went with the cursor, but the rails, the trains and what keeps to the track stood
+// where they were (only their corner marks went along) and jumped to the new place when the button was let go
+// ("wasn't dragging WITH RAILS supposed to show everything as it moves?"). Now, while a selection of several is
+// dragged, each part of it is drawn where the drop (drop_several) will put it, and not where it stood:
+//  - with rails, the block where transform_selection's shift lays it: on the lattice of the map's other rails by the
+//    nearest rail end (track_lattice) and at the height the drop gives it (track_rise) - each rail, bed and bridge
+//    piece there, the trains on them with them, what stands by the track by its height, the rest as high above the
+//    ground there as it was, a gun or a piece on its host, the push lines between the block's points with it; the
+//    cars that go (their train stands only partly on the block) are not drawn. The free objects are moved by
+//    continue_drag as before, but drawn on the lattice with the rails, where the drop puts them;
+//  - without rails, each selected train where lay_dragged_trains lays it - tried on the map itself (move_train) and
+//    every car put back at once as it was (restore_car, the undo's way), the factories, repair points, posts and mines
+//    where resnap_on_track puts them (plan_resnap); what stays is left where it is; the free objects move by
+//    themselves, as before.
+// Nothing of the map changes until the drop, and the drop is the same code as before: the engine draws each part at its
+// shown place because that place (and its frame) is put into the object only while Graphics_DrawScene draws, and its
+// own put back right after (DragShowScene, below) - so it is drawn once, there, with its shadow, as everything else is.
+// What goes at the drop (the cars of a train standing partly on the block) is not drawn: the engine's World_DrawLayer
+// and its shadow pass ask edit_drag_hides for each object (view_culling.cpp; zoom_view.cpp's filter of layers 0 and
+// 7). A region keeps moving by itself (its frame and fog are drawn from it), off the lattice by less than a step
+// until the drop.
+// Where the block lands is worked out once a frame at most and only when the drag's step changed: the lattice's
+// place, and the height (track_rise, the costly part) only when that place changed; the trains are tried again when
+// the step changed.
+struct ShowItem {
+    uint8_t* o;
+    float x, y, z;
+    int frame;
+};
+struct DragShow {
+    bool on = false;
+    bool rails = false;                  // one block, the rails taken up and laid again (Block)
+    Block block;
+    int rail0 = -1;                      // the block's first rail in its copy
+    float ax = 0, ay = 0;                // its first object's place
+    std::vector<RailObject> others;      // the map's rails without the block's (the drop takes those up first)
+    std::vector<uint8_t*> roots;
+    bool trains = false, bound = false;  // without rails: trains, what keeps to the track
+    bool known = false;                  // the items below are for the step dx, dy
+    float dx = 0, dy = 0;
+    float ox = 0, oy = 0, rise = 0;      // with rails: where the block's first object lands, how much higher
+    std::vector<ShowItem> items;         // in drawing order
+    std::map<uint8_t*, size_t> index;    // the item of each object shown
+    std::vector<const uint8_t*> hidden;  // sorted: what the engine does not draw now
+    std::map<int, std::pair<float, float>> lines;   // the mission's push lines moved with the block: by how much on the screen
+    std::set<int> lines_gone;            // and those whose way goes over the block's rails without both ends on them: they go
+    unsigned updates = 0, cells = 0, tries = 0, wrong = 0;
+    double spent = 0, worst = 0;         // the updates' ms
+};
+DragShow g_show;
+
+bool drag_hidden(const uint8_t* o) {
+    return g_show.on && !g_show.hidden.empty() && std::binary_search(g_show.hidden.begin(), g_show.hidden.end(), o);
+}
+
+bool drag_shown(uint8_t* o, float& x, float& y, float& z) {
+    if (!g_show.on) return false;
+    const auto it = g_show.index.find(o);
+    if (it == g_show.index.end()) return false;
+    const ShowItem& s = g_show.items[it->second];
+    x = s.x, y = s.y, z = s.z;
+    return true;
+}
+
+bool drag_line_shift(int index, float& dx, float& dy) {
+    if (!g_show.on) return false;
+    const auto it = g_show.lines.find(index);
+    if (it == g_show.lines.end()) return false;
+    dx = it->second.first, dy = it->second.second;
+    return true;
+}
+
+bool drag_line_gone(int index) { return g_show.on && g_show.lines_gone.count(index) > 0; }
+
+void drag_show_begin() {
+    g_show = DragShow();
+    const std::vector<uint8_t*> roots = several();
+    if (roots.empty()) return;
+    const double began = ground_clock();
+    g_show.roots = roots;
+    g_show.rails = std::any_of(roots.begin(), roots.end(), [](uint8_t* o) { return class_of(o) == B_RAIL; });
+    if (g_show.rails) {
+        g_show.block = gather_block(roots);
+        g_show.rail0 = g_show.block.ok ? first_rail(g_show.block.piece) : -1;
+        if (g_show.rail0 < 0) {   // (nothing to lay: the drop says so)
+            g_show = DragShow();
+            return;
+        }
+        g_show.ax = at<float>(g_show.block.src[0], O_X);
+        g_show.ay = at<float>(g_show.block.src[0], O_Y);
+        const std::set<uint8_t*> own(g_show.block.src.begin(), g_show.block.src.end());
+        for (const RailObject& r : map_rails())
+            if (!own.count(r.object)) g_show.others.push_back(r);
+        // a line of the mission over the block's rails that does not go with it loses its way at the drop
+        // (remove_broken_lines): not drawn meanwhile
+        const std::set<int> moved(g_show.block.line_src.begin(), g_show.block.line_src.end());
+        const RailMemo memo;
+        const std::vector<PushLine>& lines = mission_push_lines();
+        for (int i = 0; i < static_cast<int>(lines.size()); ++i) {
+            if (moved.count(i)) continue;
+            const Trace t = trace(lines[static_cast<size_t>(i)]);
+            if (!t.error && std::any_of(t.path.begin(), t.path.end(), [](uint8_t* d) { return g_show.block.rail_points.count(d) > 0; }))
+                g_show.lines_gone.insert(i);
+        }
+    } else {
+        for (uint8_t* r : roots) {
+            g_show.trains = g_show.trains || is_car(r);
+            g_show.bound = g_show.bound || (!is_car(r) && !moves_with_several(r));
+        }
+        if (!g_show.trains && !g_show.bound) {   // all of it moves by itself (continue_drag)
+            g_show = DragShow();
+            return;
+        }
+    }
+    g_show.on = true;
+    patch::log("edit: drag's picture: %s - %u objects, %u of the map's other rails, %u push lines with it, %u that go (%.2f ms)",
+               g_show.rails ? "the block with its rails" : g_show.trains && g_show.bound ? "trains and what keeps to the track"
+                              : g_show.trains ? "trains" : "what keeps to the track",
+               static_cast<unsigned>(g_show.rails ? g_show.block.src.size() : roots.size()), static_cast<unsigned>(g_show.others.size()),
+               static_cast<unsigned>(g_show.block.piece.lines.size()), static_cast<unsigned>(g_show.lines_gone.size()), ground_clock() - began);
+}
+
+void drag_show_end() {
+    if (!g_show.on) return;
+    patch::log("edit: drag's picture ended - %u updates, %u places of the block, %u tries of the trains%s, %.2f ms each on average, %.2f at most",
+               g_show.updates, g_show.cells, g_show.tries,
+               g_show.wrong ? ui_printf(" (%u cars NOT back as they were after a try)", g_show.wrong).c_str() : "",
+               g_show.updates ? g_show.spent / g_show.updates : 0.0, g_show.worst);
+    g_show = DragShow();
+}
+
+// An object shown at x, y, z in `frame`, with what the engine links to it (Object_CreateLinked: a building's flag, a
+// post's halo, a car's turret) - those `turn`ed to its new direction when it turns (draw_linked_in's offsets), else
+// moved by as much as it is.
+void show_object(uint8_t* o, float x, float y, float z, int frame, int turn = -1) {
+    if (g_show.index.count(o)) return;
+    const float mx = x - at<float>(o, O_X), my = y - at<float>(o, O_Y), mz = z - at<float>(o, O_Z);
+    g_show.index[o] = g_show.items.size();
+    g_show.items.push_back({o, x, y, z, frame});
+    uint8_t* parent = o;
+    float lx = x, ly = y, lz = z;
+    for (int depth = 0; depth < 4; ++depth) {
+        uint8_t* v = vid_of(parent);
+        uint8_t* link = at<uint8_t*>(parent, O_LINK);
+        if (!link || removed(link) || vid_of(link) != at<uint8_t*>(v, V_LINK) || g_show.index.count(link)) break;
+        int f = at<int>(link, O_FRAME);
+        if (turn >= 0) {
+            const int b = turn & 0xff;
+            const float ox = at<float>(v, V_LINK_OFFSET), oy = at<float>(v, V_LINK_OFFSET + 4);
+            const auto table = [b](uintptr_t t) { return reinterpret_cast<const float*>(t)[b]; };
+            lx += table(TURN_COS) * ox + table(TURN_SIN) * oy;
+            ly += table(TURN_Y_OF_X) * ox - table(TURN_Y_OF_Y) * oy;
+            lz += at<float>(v, V_LINK_OFFSET + 8);
+            f = f - frame_for(vid_of(link), at<int>(link, O_DIRECTION)) + frame_for(vid_of(link), turn);
+        } else {
+            lx = at<float>(link, O_X) + mx, ly = at<float>(link, O_Y) + my, lz = at<float>(link, O_Z) + mz;
+        }
+        g_show.index[link] = g_show.items.size();
+        g_show.items.push_back({link, lx, ly, lz, f});
+        parent = link;
+    }
+}
+
+// Not drawn at all: a car that goes, with what is linked to it.
+void show_gone(uint8_t* o) {
+    for (int depth = 0; o && depth < 5; ++depth) {
+        g_show.hidden.push_back(o);
+        uint8_t* link = at<uint8_t*>(o, O_LINK);
+        if (!link || removed(link) || vid_of(link) != at<uint8_t*>(vid_of(o), V_LINK)) break;
+        o = link;
+    }
+}
+
+// The block with its rails at ox, oy, `rise` higher (change_selection's shift, above).
+void show_block() {
+    const Block& b = g_show.block;
+    const Copy& piece = b.piece;
+    const float ox = g_show.ox, oy = g_show.oy, rise = g_show.rise;
+    const float sx = ox - g_show.ax, sy = oy - g_show.ay;
+    std::vector<float> zs(b.src.size(), 0);
+    std::vector<char> done(b.src.size(), 0);
+    for (int pass = 0; pass < 2; ++pass)   // a host before its guns and pieces
+        for (size_t i = 0; i < b.src.size(); ++i) {
+            uint8_t* o = b.src[i];
+            const Clip& c = piece.objects[i];
+            if (done[i] || removed(o)) continue;
+            if (is_region(o)) {   // it keeps moving by itself
+                done[i] = 1;
+                continue;
+            }
+            float x = ox + c.dx, y = oy + c.dy, z = 0;
+            if (class_of(o) == B_RAIL || clip_bed(piece, i)) {
+                z = c.state.z + rise;
+            } else if (is_car(o)) {   // on its rails' new points, as far along their links (put_car_ends)
+                x = at<float>(o, O_X) + sx, y = at<float>(o, O_Y) + sy, z = at<float>(o, O_Z) + rise;
+            } else if (c.host >= 0 && static_cast<size_t>(c.host) < b.src.size()) {
+                const size_t h = static_cast<size_t>(c.host);
+                if (!done[h] && pass == 0) continue;
+                z = (done[h] ? zs[h] : at<float>(b.src[h], O_Z)) + c.state.z - piece.objects[h].state.z;
+            } else if (c.level) {
+                z = c.state.z + rise;   // by the track's new height
+            } else {
+                z = ground_z(vid_of(o), x, y) + c.lift;   // as high above the ground as it was
+            }
+            zs[i] = z;
+            done[i] = 1;
+            show_object(o, x, y, z, at<int>(o, O_FRAME));
+        }
+    for (uint8_t* o : b.doomed) show_gone(o);
+    for (size_t k = 0; k < piece.lines.size() && k < b.line_src.size(); ++k) g_show.lines[b.line_src[k]] = {sx, sy - rise};
+}
+
+// The two States the same for the place a car stands on (a try put back).
+bool same_car_place(const State& a, const State& b) {
+    return a.x == b.x && a.y == b.y && a.z == b.z && a.direction == b.direction && a.prev == b.prev && a.next == b.next &&
+           a.car_flags == b.car_flags && std::equal(a.front, a.front + 4, b.front) && std::equal(a.rear, a.rear + 4, b.rear);
+}
+
+// Without rails: the selected trains tried where the drop lays them and put back, what keeps to the track planned.
+void show_loose() {
+    const float dx = g_show.dx, dy = g_show.dy;
+    if (g_show.trains) {
+        std::vector<uint8_t*> mine;   // the selected trains' cars (the only ones move_train moves)
+        for (uint8_t* r : g_show.roots)
+            if (is_car(r) && !removed(r))
+                for (uint8_t* k : train_of(r))
+                    if (std::find(mine.begin(), mine.end(), k) == mine.end()) mine.push_back(k);
+        const std::vector<State> before = states(mine);
+        g_trial = true;
+        unsigned trains = 0, own = 0, stay = 0;
+        lay_dragged_trains(g_show.roots, dx, dy, false, trains, own, stay);
+        g_trial = false;
+        ++g_show.tries;
+        struct Seen {
+            uint8_t* o;
+            float x, y, z;
+            int frame, direction;
+        };
+        std::vector<Seen> seen;
+        for (size_t i = 0; i < mine.size(); ++i) {
+            uint8_t* k = mine[i];
+            const State& was = before[i];
+            if (at<float>(k, O_X) == was.x && at<float>(k, O_Y) == was.y && at<float>(k, O_Z) == was.z && at<int>(k, O_DIRECTION) == was.direction)
+                continue;   // it stays (no room there): drawn where it is
+            // the car, then what is linked to it (its turret), where the engine put them
+            uint8_t* p = k;
+            for (int depth = 0; p && depth < 5; ++depth) {
+                seen.push_back({p, at<float>(p, O_X), at<float>(p, O_Y), at<float>(p, O_Z), at<int>(p, O_FRAME), at<int>(p, O_DIRECTION)});
+                uint8_t* link = at<uint8_t*>(p, O_LINK);
+                p = link && !removed(link) && vid_of(link) == at<uint8_t*>(vid_of(p), V_LINK) ? link : nullptr;
+            }
+        }
+        restore_states(mine, before);   // every car as it was (the undo's way), the points they stand on with them
+        occupy_all();
+        const std::vector<State> after = states(mine);
+        for (size_t i = 0; i < mine.size(); ++i)
+            if (!same_car_place(after[i], before[i])) {
+                ++g_show.wrong;
+                patch::log("edit: drag's picture: the car VID %d is not back as it was after a try (%.1f,%.1f,%.1f d%d, was %.1f,%.1f,%.1f d%d)",
+                           nvid_of(mine[i]), after[i].x, after[i].y, after[i].z, after[i].direction, before[i].x, before[i].y, before[i].z,
+                           before[i].direction);
+            }
+        for (const Seen& s : seen) {   // (its links are in `seen` too, at their own places)
+            if (g_show.index.count(s.o)) continue;
+            g_show.index[s.o] = g_show.items.size();
+            g_show.items.push_back({s.o, s.x, s.y, s.z, s.frame});
+        }
+    }
+    if (g_show.bound)
+        for (uint8_t* r : g_show.roots) {   // what keeps to the track, as when dragged alone
+            if (is_car(r) || removed(r) || moves_with_several(r)) continue;
+            const Resnap p = plan_resnap(r, at<float>(r, O_X) + dx, at<float>(r, O_Y) + dy, at<int>(r, O_DIRECTION), true);
+            if (!p.moves) continue;   // it stays: drawn where it is
+            const int now = at<int>(r, O_DIRECTION);
+            if (p.direction == now) {
+                show_object(r, p.x, p.y, p.z, at<int>(r, O_FRAME));
+            } else {   // the same step of its animation, facing the new way
+                uint8_t* v = vid_of(r);
+                int f = at<int>(r, O_FRAME) - frame_for(v, now) + frame_for(v, p.direction);
+                if (f < 0 || (at<uintptr_t>(v, 0) == soft::SPRITE_VID_VTABLE && f >= at<short>(v, V_FRAME_COUNT))) f = frame_for(v, p.direction);
+                show_object(r, p.x, p.y, p.z, f, p.direction);
+            }
+        }
+}
+
+// Once a frame (draw_overlay): what the drop would do with the drag's step now, when that step changed.
+void drag_show_update() {
+    if (!g_show.on || !g_drag.active || !g_drag.moved) return;
+    if (g_show.known && g_drag.dx == g_show.dx && g_drag.dy == g_show.dy) return;
+    const double began = ground_clock();
+    g_show.dx = g_drag.dx;
+    g_show.dy = g_drag.dy;
+    if (g_show.rails) {
+        float ox = g_show.ax + g_show.dx, oy = g_show.ay + g_show.dy;
+        track_lattice(g_show.block.piece, g_show.rail0, ox, oy, g_show.others);
+        if (!g_show.known || ox != g_show.ox || oy != g_show.oy) {   // another place of the lattice: the height there, the parts
+            g_show.ox = ox;
+            g_show.oy = oy;
+            g_show.rise = track_rise(g_show.block.piece, g_show.rail0, ox, oy, g_show.others, true);
+            g_show.items.clear();
+            g_show.index.clear();
+            g_show.hidden.clear();
+            g_show.lines.clear();
+            show_block();
+            ++g_show.cells;
+        }
+    } else {
+        g_show.items.clear();
+        g_show.index.clear();
+        g_show.hidden.clear();
+        show_loose();
+    }
+    const std::vector<ShowItem>& items = g_show.items;
+    std::sort(g_show.hidden.begin(), g_show.hidden.end());
+    g_show.hidden.erase(std::unique(g_show.hidden.begin(), g_show.hidden.end()), g_show.hidden.end());
+    g_show.known = true;
+    const double spent = ground_clock() - began;
+    ++g_show.updates;
+    g_show.spent += spent;
+    g_show.worst = (std::max)(g_show.worst, spent);
+    if (g_test && g_show.updates <= 3)
+        patch::log("edit: drag's picture at %+.0f,%+.0f: %u objects shown where they will lie, %u not drawn (they go)%s (%.2f ms)", g_show.dx, g_show.dy,
+                   static_cast<unsigned>(items.size()), static_cast<unsigned>(g_show.hidden.size()),
+                   g_show.rails ? ui_printf(", the block by %+.1f,%+.1f, %+.0f high", g_show.ox - g_show.ax, g_show.oy - g_show.ay, g_show.rise).c_str()
+                                : "",
+                   spent);
+}
+
+// The scene drawn with the parts shown where the drop puts them (DrawScene_editor, around the engine's
+// Graphics_DrawScene alone): each one's place and frame put in for the drawing and its own put back right after it,
+// bit for bit - nothing runs in between but the drawing, which reads them. So the engine draws them as it draws
+// everything, with their shadows, their army's colours, turned over when they are, in the same lock and at no cost
+// of their own: drawn after the scene as pictures of their own they took 2-7 ms a frame (soft_overlay's put of
+// their pixels; 2026-12-03, mission 13 and all of POLIGON's track in the test rig).
+struct DragShowScene {
+    struct Kept {
+        uint8_t* o;
+        float x, y, z;
+        int frame;
+    };
+    std::vector<Kept> kept;
+    explicit DragShowScene(bool held) {
+        if (!held || !g_show.on || !g_drag.active) return;
+        kept.reserve(g_show.items.size());
+        for (const ShowItem& s : g_show.items) {
+            if (removed(s.o)) continue;
+            kept.push_back({s.o, at<float>(s.o, O_X), at<float>(s.o, O_Y), at<float>(s.o, O_Z), at<int>(s.o, O_FRAME)});
+            at<float>(s.o, O_X) = s.x;
+            at<float>(s.o, O_Y) = s.y;
+            at<float>(s.o, O_Z) = s.z;
+            at<int>(s.o, O_FRAME) = s.frame;
+        }
+    }
+    ~DragShowScene() {
+        for (auto k = kept.rbegin(); k != kept.rend(); ++k) {
+            at<float>(k->o, O_X) = k->x;
+            at<float>(k->o, O_Y) = k->y;
+            at<float>(k->o, O_Z) = k->z;
+            at<int>(k->o, O_FRAME) = k->frame;
+        }
+    }
+    DragShowScene(const DragShowScene&) = delete;
+    DragShowScene& operator=(const DragShowScene&) = delete;
 };
 
 // A picture of the bar at a screen point, in front of the scene; each part a step further in
@@ -19652,7 +20128,9 @@ void draw_mines() {
     // of its own - 2.9 ms a frame on The Factory at 1920 x 1080 (issue #9's frame rate, 2026-11-11);
     // before that, mine by mine each label had its own lock after a square
     for (uint8_t* o : mines) {
-        const float sx = at<float>(o, O_X) - cam_x, sy = at<float>(o, O_Y) - at<float>(o, O_Z) - cam_y;
+        float x = at<float>(o, O_X), y = at<float>(o, O_Y), z = at<float>(o, O_Z);
+        drag_shown(o, x, y, z);   // (the picture of a drag: where it will lie)
+        const float sx = x - cam_x, sy = y - z - cam_y;
         const int army = nvid_of(o) == VID_MINE_MARKER ? 1 : army_of(o);   // a marker becomes an enemy mine or nothing
         fill(graphics(), nullptr, sx - 12, sy - 12, sx + 12, sy - 10, COLOURS[army]);
         fill(graphics(), nullptr, sx - 12, sy + 10, sx + 12, sy + 12, COLOURS[army]);
@@ -19667,7 +20145,9 @@ void draw_mine_labels() {
     const float cam_x = at<float>(w, W_CAMERA_X), cam_y = at<float>(w, W_CAMERA_Y);
     for (uint8_t* o : g_mine_labels) {
         if (removed(o)) continue;
-        const float sx = at<float>(o, O_X) - cam_x, sy = at<float>(o, O_Y) - at<float>(o, O_Z) - cam_y;
+        float x = at<float>(o, O_X), y = at<float>(o, O_Y), z = at<float>(o, O_Z);
+        drag_shown(o, x, y, z);   // (the picture of a drag: where it will lie)
+        const float sx = x - cam_x, sy = y - z - cam_y;
         // hidden from the player: drawn where the engine would (draw_vid takes the map's y and lifts it by z
         // itself - given sy, which is lifted already, the flag stood its height above the mine)
         // drawn after the bar and the rows now (in their lock), so what of it falls on them is left out - the
@@ -19677,7 +20157,7 @@ void draw_mine_labels() {
             return on_bar(x, y) || on_options(x, y);
         };
         if ((at<uint32_t>(o, O_FLAGS) & 0x8000) && !covered(sx, sy) && !covered(sx, sy - 12) && !covered(sx, sy + 12))
-            draw_vid_in(vid_of(o), 0, sx, at<float>(o, O_Y) - cam_y, at<float>(o, O_Z), army_of(o));
+            draw_vid_in(vid_of(o), 0, sx, y - cam_y, z, army_of(o));
         const bool marker = nvid_of(o) == VID_MINE_MARKER;
         const int army = marker ? 1 : army_of(o);
         const char* army_text = ui_text(ARMY_CHOICE_KEYS[army], ARMY_CHOICES[army]);
@@ -19774,7 +20254,7 @@ Box marked_box(uint8_t* o) {
 
 // A selection of several: every object's circle (the one of the selection's, as for one object) and the corners of
 // its picture's box, bright, with a dark edge so they show on light ground; the box being drawn in the Select tool.
-// While it is dragged, the marks of what goes only when let go (cars, rails, what keeps to the track) show where.
+// While it is dragged, the marks are on the picture of the drag: where each part will lie (drag_shown).
 void draw_several(float cam_x, float cam_y) {
     const std::vector<uint8_t*> roots = several();
     static std::vector<uint8_t*> last_roots, objects;   // the groups found again when the selection or the map changed
@@ -19804,8 +20284,10 @@ void draw_several(float cam_x, float cam_y) {
         }
     };
     for (uint8_t* o : roots) {   // on what its picture shows (its frame's pixels), else its box
-        const bool later = g_drag.active && g_drag.several && g_drag.moved && !moves_with_several(o);
-        const float lx = later ? g_drag.dx : 0, ly = later ? g_drag.dy : 0;
+        if (drag_hidden(o) && !g_show.index.count(o)) continue;   // it goes (a car of a train standing partly on the block)
+        float px = at<float>(o, O_X), py = at<float>(o, O_Y), pz = at<float>(o, O_Z);
+        drag_shown(o, px, py, pz);   // on the picture of a drag: where it will lie
+        const float lx = px - at<float>(o, O_X), ly = py - pz - (at<float>(o, O_Y) - at<float>(o, O_Z));
         if (class_of(o) == B_RAIL) {   // a rail: three marks along it, its two ends and its middle (a box over a line took a hundred of them)
             const rail::Rail q = rail_shape_of(nvid_of(o), at<float>(o, O_X), at<float>(o, O_Y), at<float>(o, O_Z), at<int>(o, O_DIRECTION));
             const uint32_t colour = !g_selection.empty() && o == g_selection[0] ? 0xffffffff : 0xf0f0e060;
@@ -20364,8 +20846,13 @@ void __fastcall DrawScene_editor(void* g, void* edx, int draw) {
     relief_flush();   // the strokes' changes since the last frame: into the picture and its textures
     ground_flush();
     lap.to(prof::ED_FLUSH);
+    if (held) drag_show_update();   // a drag of several: where all of it will lie (once a frame, when the step changed)
+    lap.to(prof::ED_TOOL);
     const double began = ground_clock();
-    g_draw_scene(g, edx, draw);
+    {
+        const DragShowScene shown(held);   // drawn there by the engine, its own places back after the drawing
+        g_draw_scene(g, edx, draw);
+    }
     g_frame_times.scene += ground_clock() - began;
     const soft::Window soft_window;   // the overlay's software pictures without a lock (fix 61)
     if (held) {
@@ -20416,6 +20903,9 @@ bool mouse_on_interface() {
 // game back from another window.
 void edit_keys_forget() { g_alt = g_ctrl = g_shift = false; }
 
+// view_culling.cpp, zoom_view.cpp: what the picture of a drag shows as gone (it goes at the drop) is not drawn.
+bool edit_drag_hides(const uint8_t* object) { return drag_hidden(object); }
+
 // A message of the editor window while the level is held; true when it was handled here.
 bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
     g_view_window = window;
@@ -20442,6 +20932,11 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
     }
     // the other button during a stroke does nothing (the stroke goes on to its own button's release);
     // a stroke whose button is no longer down (its release lost) ends first
+    // the right button while objects are dragged (the left one still held): the drag cancelled
+    if (m == WM_RBUTTONDOWN && g_drag.active && g_held_button == VK_LBUTTON && (g_test || GetKeyState(VK_LBUTTON) < 0)) {
+        cancel_drag("the right button");
+        return true;
+    }
     if ((m == WM_LBUTTONDOWN || m == WM_RBUTTONDOWN) && stroke_under_way()) {
         const int pressed = m == WM_LBUTTONDOWN ? VK_LBUTTON : VK_RBUTTON;
         if (g_held_button && g_held_button != pressed && (g_test || GetKeyState(g_held_button) < 0)) {
@@ -21018,6 +21513,7 @@ void edit_reset() {
     g_several_with.clear();
     g_box = SelectBox();
     g_again = ClickAgain();
+    drag_show_end();   // (the level's objects are new)
     g_drag = Drag();
     g_dirty = false;
     g_line.clear();
@@ -22134,7 +22630,8 @@ bool edit_check_on() { return g_check_on; }
 void edit_check_step(int by) { check_step(by); }
 
 bool edit_escape() {
-    if (g_context || g_context_line >= 0) close_context();
+    if (g_drag.active) cancel_drag("Esc");   // objects dragged: back where they were (before: let go there, the Menu opened)
+    else if (g_context || g_context_line >= 0) close_context();
     else if (g_patrol_train) g_patrol_train = nullptr;
     else if (tool() == Tool::Track && !g_line.empty()) end_line();
     else if (tool() == Tool::PushLine && g_push_started) g_push_started = false;

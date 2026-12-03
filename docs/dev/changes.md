@@ -1696,6 +1696,25 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       on POLIGON a lake dragged with the Water and lava tool (9 tiles, 8 bubble generators, its region over the
       lake only) went from 50 to 54 to 58 and back to 54 with PgUp / PgDn on its region - the tiles, the
       generators and the region together -, each one step of the history.
+  154. a dragged selection is seen where it will lie while it is dragged (`editor_edit.cpp` "the picture of a drag",
+      `DragShowScene`, `view_culling.cpp`, `zoom_view.cpp`; editor-objects.md "The picture of a drag"; the
+      maintainer, 2026-12-03, after a box with WITH RAILS: "wasn't dragging WITH RAILS supposed to show everything as
+      it moves?"). Since change 113 the rails, the trains and what keeps to the track stayed where
+      they were until the button was let go - only their corner marks went with the cursor - and then jumped. Now
+      every part is drawn where the drop will put it while the button is held: a block with rails on the lattice and at
+      the height the drop lays it, the trains on it, its bridge pieces, buildings and push lines with it; without rails
+      each train where the drop lays it on the track and the factories, repair points, posts and mines where they snap.
+      Nothing of the map is changed for it: each part's shown place is put into it only while the engine draws the
+      scene, so the engine draws it there, shadow and all, and not where it stood; the drop is the same code as before -
+      the same result, one step of the history, the same status line. Esc or the right button while the left one is held now cancel the
+      drag - everything back where it was, nothing in the history (Esc let it go there and opened the Menu before, the
+      right button did nothing). In the test rig on POLIGON (English, 1024 x 768 and 1920 x
+      1080): a box with WITH RAILS over a repair point, its track, a train of two, a post and a bridge piece, held in
+      mid-drag - all of it drawn at +142,+75 on the lattice, the old place empty - and let go: "moved with the track by
+      +142,+75", the same places; the same objects with OBJECTS: the train on the track 284 px to the right, the repair
+      point and the post snapped to it, as the drop then put them; Esc and the right button in mid-drag: all back, no
+      step. The same scripted drags let go and saved by the build before and after the change: the same objects, places,
+      directions and script; only the memory addresses the map keeps for the objects and the cars' couplings differ.
   156. one army for everything placed in the editor (`editor_panel.cpp` `g_palette_army`; editor-ui.md "The bar's
       tools and the army placed"; the maintainer, 2026-12-03). The Vehicles palette kept an army row of its own
       (OURS at the start) beside the row of All objects, which the bar's factory, repair point, fort and mining

@@ -888,7 +888,8 @@ int zoom_draw_filter(const uint8_t* object) {
     return is_interface(object) ? 0 : -1;
 }
 
-int __cdecl whole_layer_filter(const uint8_t* object) { return zoom_draw_filter(object); }
+bool edit_drag_hides(const uint8_t* object);   // editor_edit.cpp: a part of a drag that goes when it is let go
+int __cdecl whole_layer_filter(const uint8_t* object) { return edit_drag_hides(object) ? 0 : zoom_draw_filter(object); }
 
 // minimap.cpp: the world's view for the highlight while the minimap is drawn in the interface's pass
 bool zoom_view_world_view(float& w, float& h) {

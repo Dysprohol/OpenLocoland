@@ -233,7 +233,7 @@ the ground kept, the guns and pieces riding with their hosts, a region's fog); o
 A press on a selected object, or within the corner marks round its picture, takes the whole selection (before, a press
 just beside a car's pixels started a box and the selection fell back to nothing, then to the one car: the maintainer's
 test of 2026-12-02, "and dragging the selected objects?"). What keeps to the track goes where the drag is let go
-(`drop_several`; their marks move with the cursor meanwhile):
+(`drop_several`), and while the button is held all of it is drawn where it will go (the picture of a drag, below):
 - with rails in the selection everything moves as one block: the rails are taken up and laid again at the new place
   by the mirror's machinery with a shift instead of a mirror (`transform_selection`), put on the map's lattice by the
   nearest rail end as a paste puts them (`track_place`) and as high above the ground as they were; the trains on them,
@@ -264,6 +264,40 @@ one object, a level change, an undo or a selection of one ends it. Checked in th
 and a bush by Ctrl+click, dragged together (+40,+20, one undo), a box over the plant and two bushes, Shift+arrows,
 Ctrl+C and Ctrl+V of the three, Ctrl+D beside them, Del of the pasted ones, Ctrl+click taking one out, each undone.
 Not checked: a paste of several into another game's editor (the clipboard's format did not change).
+
+**The picture of a drag** (`editor_edit.cpp` "the picture of a drag", `drag_show_begin`, `drag_show_update`,
+`DragShowScene`, `edit_drag_hides`; the maintainer's test of 2026-12-03 with BOX TAKES: WITH RAILS: "wasn't dragging
+WITH RAILS supposed to show everything as it moves?" - the free objects went with the cursor, the rails, the trains and
+what keeps to the track stood where they were and jumped when the button was let go). While a selection of several is
+dragged, every part of it is drawn where the drop will put it, and not where it stood:
+- with rails, the block where `transform_selection`'s shift lays it - on the lattice of the map's other rails by the
+  nearest rail end (`track_lattice`, the first half of `track_place`) and at the height the drop gives it
+  (`track_rise`, the second half): each rail, bed and bridge piece there, the trains on them moved with them, what
+  stands by the track by the track's height, the rest as high above the ground there as it was, a gun or a piece on its
+  host, the push lines between the block's points with it. The cars of a train standing only partly on the block (they
+  go) and the push lines over the block's rails that do not go with it (they lose their way) are not drawn. The free
+  objects are moved by the drag as before but drawn on the lattice with the rails, where the drop puts them;
+- without rails, each selected train where `lay_dragged_trains` (the drop's own code) lays it - tried on the map and
+  every car put back at once as the undo puts it back (`restore_car`; a car not back exactly as it was would be logged
+  as "NOT back"); the factories, repair points, posts and mines where `resnap_on_track` puts them (`plan_resnap`, its
+  first half). What stays (no room on the track, a factory's door) is left where it is; the free objects move by
+  themselves.
+Nothing of the map changes until the drop, which is the same code as before: each part's shown place and frame are put
+into the object only while the engine's `Graphics_DrawScene` draws, and its own are put back right after it, bit for bit
+(`DragShowScene`) - so the engine draws each part once, there, as it draws everything: with its shadow, its army's
+colours, turned over when it is, with what it links (a flag, a post's halo, a turret). The parts that go at the drop
+(the cars of a train standing partly on the block) are not drawn: the engine's `World_DrawLayer` and its shadow pass ask
+`edit_drag_hides` for each object (`view_culling.cpp`, and `zoom_view.cpp`'s filter of layers 0 and 7). A first version
+drew the parts after the scene as pictures of their own (`Graphics_DrawVid`, as the Place tool's preview) with the
+originals left out: 2-7 ms a frame more, without shadows. The painted gravel bed and a building's sand stay on the
+ground where they were (the drop does not move the ground either), and a region keeps moving by itself, off the lattice
+by less than a step until it is let go. A factory's or repair point's new push line and the posts it gets come at the
+drop (the old line stays drawn until then). The
+selection's circles, corner marks and the mines' squares and labels are drawn on the picture. Where the block lands is
+worked out once a frame at most, only when the drag's step changed - the lattice's place, and the height only when
+that place changed; the trains are tried again when the step changed. Esc or the right button while the left one is
+held cancel the drag: everything where it was, nothing in the history, "drag cancelled - everything stays where it
+was" (before, Esc let the drag go where the cursor was and opened the Menu panel, and the right button did nothing).
 
 **The Delete tool's filter** (`editor_edit.cpp` "the Delete tool's filter", `delete_takes`, `delete_groups`; a suggestion of
 paulevs on the Discord: "with a filter you will be able to remove specific VID types (rails, bushes, enemies, etc)").

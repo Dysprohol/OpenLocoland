@@ -30,6 +30,7 @@
 #include "profile.h"
 
 int zoom_draw_filter(const uint8_t* object);   // zoom_view.cpp: -1 no opinion, 0 leave out, 1 draw
+bool edit_drag_hides(const uint8_t* object);   // editor_edit.cpp: a part of a drag that goes when it is let go
 
 namespace {
 
@@ -88,6 +89,7 @@ bool in_view_box(const uint8_t* object, const Box& box) {
 }
 
 int __cdecl object_visible(const uint8_t* object) {
+    if (edit_drag_hides(object)) return 0;   // a dragged car that goes at the drop: not drawn meanwhile
     const int pass = zoom_draw_filter(object);   // a zoom: the world and the interface in two passes
     if (pass >= 0) return pass;
     const bool visible = in_box(object, OBJECTS);
@@ -107,7 +109,7 @@ int __cdecl object_visible(const uint8_t* object) {
 // (BUGS.md F42).
 int __cdecl shadow_visible(const uint8_t* object) {
     if (*reinterpret_cast<const uint32_t*>(object + 0x28) & 0x8000) return 0;
-    if (zoom_draw_filter(object) == 0) return 0;
+    if (edit_drag_hides(object) || zoom_draw_filter(object) == 0) return 0;
     return in_box(object, SHADOWS);
 }
 
