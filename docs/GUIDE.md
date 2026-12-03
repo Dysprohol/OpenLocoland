@@ -676,11 +676,13 @@ track gets the bed chosen in the Track row's **UNDER IT** (meadow, ice, volcanic
 switches it on and off).
 To swap the bed of track already laid (the meadow one for the volcanic, say), choose **Track** →
 **MODE: PAINT BED** → **LAYS: OBJECTS**. Pick a bed picture in the row and drag along the rails: the
-rails the brush reaches (dots show them) get the new bed. A drag with the right button (or Shift)
-takes the beds under the brush away, so a stretch of track is left without a bed; one drag is one undo.
-**UNDER THE WHOLE TRACK** swaps every rail's bed at once. Nothing is dropped loose on the ground, and the
-ground's picture is not touched. If the right button finds nothing, the bed there is painted into the
-ground: take it away with **LAYS: BAND**.
+rails the brush reaches (dots show them) get the new bed. To take the bed away, pick **NONE**, the
+first choice of **KIND**, and drag along the rails (the dots turn red): the beds under the brush go, so
+a stretch of track is left without a bed. A drag with the right button (or Shift) does the same
+whatever kind is chosen; one drag is one undo. **UNDER THE WHOLE TRACK** swaps every rail's bed at once,
+or with NONE takes them all away. Nothing is dropped loose on the ground, and the ground's picture is
+not touched. If taking away finds nothing, the bed there is painted into the ground: take it away with
+**LAYS: BAND**.
 
 A gravel bed picked in the palette (the **Railway** theme) or in the Decals strip is a decoration like
 any other (see "Decorate"). Paint the ground paints textures only.
@@ -688,9 +690,10 @@ any other (see "Decorate"). Paint the ground paints textures only.
 **LAYS: BAND** is something else. It paints a band of gravel into the ground's picture under the rails
 the brush goes over, as three missions did instead of laying objects. It has **KIND**, **WIDTH** (28
 px, as in the missions), **SIZE**, **STRENGTH** and **EDGE**. The band follows curves, switches and
-ramps, and leaves the rails' bed objects alone. The right button puts the original picture back,
-Alt+click takes the kind, and **UNDER THE WHOLE TRACK** paints it under every rail of the map at once.
-A stroke is one undo.
+ramps, and leaves the rails' bed objects alone. The right button, or a drag with **NONE** chosen, puts
+the original picture back, Alt+click takes the kind, and **UNDER THE WHOLE TRACK** paints it under
+every rail of the map at once (with NONE, it brings the original back under all of them). A stroke is
+one undo.
 
 ![The gravel bed under a junction](img/paint-bed-en.jpg)
 
