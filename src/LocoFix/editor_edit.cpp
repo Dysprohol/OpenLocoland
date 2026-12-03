@@ -6277,12 +6277,14 @@ uint8_t* rail_middle_at(const std::vector<RailObject>& rails, rail::Point p, int
 }
 
 // The end vectors the first rail of a line from p may start with (rail::plan's entry): the opposite of those of the
-// rails ending there at the height z; where none ends there, along a straight rail whose middle p is, either way.
+// rails ending there at the height z, and along a straight rail whose middle p is, either way - both where p is a
+// joint of one line and the middle of another (his map: the right vertical's joint 390.5,450 is the middle of the
+// middle line's diagonal laid on past its bend, and the curve off that diagonal came out off the vertical instead).
 std::vector<rail::Vec> start_entry(const std::vector<rail::Rail>& rails, rail::Point p, int z) {
     std::vector<rail::Vec> out;
     for (const rail::Vec& e : rail::ends_at(rails, p, z))
         if (!rail::contains(out, e.opposite())) out.push_back(e.opposite());
-    if (!out.empty() || z == rail::ANY_Z) return out;
+    if (z == rail::ANY_Z) return out;
     for (const rail::Rail& r : rails)
         if (r.shape < 4 && r.z0 == z && r.z1 == z && rail::close(r.x, p.x) && rail::close(r.y, p.y))
             for (const rail::Vec& e : rail::ENDS[r.shape])
