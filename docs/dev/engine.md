@@ -154,15 +154,22 @@ to its projection on the ground, x + 0.35 h, y - 0.7 h (the sun stands left of t
 strip is drawn twice with the z test `GREATEREQUAL` against the hardware z-buffer, z writes off, no texture: its
 faces toward the viewer (cull 3) in 0xa4a4a4 blended `ZERO, SRCCOLOR` (the picture x 0.643), then its faces away
 (cull 2) in 0x8f8f8f blended `DESTCOLOR, ONE` (x 1.56). On ground inside the volume only the first passes the
-test, so it ends x 0.643; a sprite standing in the volume (a trunk inside its own tree's shadow) can pass only
-the second and ends x 1.56. It is a shadow volume that counts by multiplying the colour instead of a stencil, so
-two volumes over one pixel make x 0.41 and an outline that winds over itself x 1.56. The shadows are drawn in
-`Graphics_DrawScene` after layers 5-7, in their own loop (0x40f455 to 0x40f534), and the next drawing sets its
+test, so it ends x 0.643; a sprite standing in the volume (a trunk inside its own tree's shadow) can pass only the
+second and ends x 1.56. It is a shadow volume that counts by multiplying the colour instead of a stencil, so two
+volumes over one pixel make x 0.41 and an outline that winds over itself x 1.56. The x 1.56 is no light of the
+scene: it is where the volume's arithmetic breaks, a sprite standing inside its own shadow or another's (the
+trunks, the grass and the bushes under a tree's crown) lit up yellow-green, too bright (`BUGS.md` F41; LocoFix
+takes it back, fix 136: with the original's look its strips are drawn again into a mask after the loop and only
+the pixels where the faces away won are darkened back). Only the objects of layers 2 and 3 cast one (the loop goes
+over those two lists, slot 4 of the object's VID): every sprite of the sprite classes; a decal (class 8) is an
+object in the editor only - in play the engine paints it into the ground without a shadow. The shadows are drawn
+in `Graphics_DrawScene` after layers 5-7, in their own loop (0x40f455 to 0x40f534), and the next drawing sets its
 own blend (`Graphics_SetBlend` 0x40f000 always sets both factors; only `ALPHABLENDENABLE` is remembered, in the
 flag 0x4000). LocoFix's choice of one shade draws the loop's strips into a mask instead and darkens the picture
-once from it (fix 103 in `changes.md`); it leaves the device as the loop does: the blend `DESTCOLOR, ONE`, no
-texture, every other state it touches put back. The editor can bake the same volumes into the ground's picture (fix 104,
-editor-ground.md "Shadows baked into the ground"); a marked object's own shadow is then not drawn.
+once from it (fix 110 in `changes.md`), and never lightens (fix 136); it leaves the device as the loop does: the
+blend `DESTCOLOR, ONE`, no texture, every other state it touches put back. The editor can bake the same volumes
+into the ground's picture (fix 111, editor-ground.md "Shadows baked into the ground"); a marked object's own
+shadow is then not drawn.
 
 Worth knowing when changing it: `Graphics_Init` always clears the flags 0x10 (Windows
 cursor drawn with GDI), 0x20 (software device) and 0x40 (triple buffering), so those paths

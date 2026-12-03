@@ -1981,8 +1981,12 @@ depth), a pixel shaded where more of the strip's faces toward the viewer than aw
 volume's ground. The shade is the engine's, x 164/255, once wherever shadows overlap (as fix 103's ONE SHADE, which
 the player may have off). Only what stands still for good is baked: the classes `B_TERRAIN` and `B_OBJECT` (plants,
 stones, decorations); units, buildings and vehicles keep their live shadows - they move, turn or can be destroyed
-in play, and a baked shadow would stay behind (the status line says how many were left so); a decal is passed over
-(the engine paints it into the ground in play, with no shadow; editor.md "`Vid_Read`"). Each baked object gets a
+in play, and a baked shadow would stay behind (the status line says how many were left so). A decal bakes too
+(since 2026-12-03): in the editor it is an object of class 0 that casts a live shadow, but in play the engine paints
+it into the ground and takes the object away as it is made, with no shadow (editor.md "`Vid_Read`",
+`GroundVid_BakeObject`) - so nothing ever moves it, and its shadow reaches the game only baked. Until then it was
+passed over, and a player's floating islands (2026-12-03) showed why that was wrong: the round bushes (936) on the
+pillars kept dark, overlapping shadows of their own over the baked shade of everything else. Each baked object gets a
 mark, the command {172, 0, 0, "Bakd"} in its command stack as `mirrored.h`'s, saved with the map; LocoFix draws no
 shadow of its own for a marked object (in play the marks go out of the stacks before the engine sees them). LIVE
 takes the marks away and the shade with them.
@@ -2041,7 +2045,8 @@ choice:
 The rule takes an object that is:
 - of the class `B_TERRAIN` or `B_OBJECT` and the sprite types `U_TERRAIN` / `U_OBJECT` only - never a unit, a
   building, a train car, a gun, a region, a rail or a turret;
-- drawn with a shadow (`shadow_bake::casts`) and not a decal;
+- drawn with a shadow (`shadow_bake::casts`); a decal (class 8, 61 kinds: grass, bushes, reeds, stones, paving)
+  always, whatever its flags - in play it is painted into the ground and never moves or goes;
 - without hit points (`Vid.maxHp` 0): nothing destroys it;
 - one still frame: no animation but `ANI_STAND`, of one frame a direction - not a flag, a fountain, a gear, a pump,
   a fire, a fan, a crane, a firework, a light spot that pulses;
@@ -2075,6 +2080,29 @@ colour step off. Measured in the rig (1920x1080, 2026-12-02): a nudge of 383 bak
 of 383 6 ms; a paste of 71 objects 15 ms; the whole of mission 2 baked (541 objects) in 123 ms and made live in 39 ms,
 back to the identical picture; 396 baked bushes run the level at 60 fps. At 1024x768 the row and both hints fit whole
 (a hint longer than about 165 letters is cut at the view's edge).
+
+**Baked shadows and the objects in them** (a proposal of 2026-12-03, not done). What a bake shades: the ground's
+picture only - the ground, its painted textures, the gravel bed's band, and in play the decals the engine paints
+into it. What it does not: anything drawn as an object over the ground - a plant or stone beside the baked one, a
+building, a unit, a train, and the flat objects some maps lay over the picture (a player's floating islands of
+2026-12-03 stand on clouds that are objects: their islands' baked shade never reaches the clouds, while live
+shadows, one shade or not, darken them). A baked object casts no live shadow, so nothing above the ground gets its
+shade. Ways to keep the one even shade without losing it on objects:
+- the bake left to the original, the baked objects live again under LocoFix: at a level's load (editor and play)
+  the baked shade is divided back out of the picture from the marks - exact, the editor does it already for its
+  own picture (mission 2's 541 objects in 39 ms) - and the marked objects draw their volumes every frame into the
+  one-shade mask of fix 110, whatever the setting: one shade among them, on the ground and on objects alike.
+  Saved maps keep their marks and picture and need nothing; their ground looks as now and their objects gain the
+  shade. The cost is the one-shade mask's: on the rig, l02 at 1920 x 1080, the rest of the scene (where the
+  shadows are) 4.9-5.3 ms a frame with SHARED SHADOWS against 4.1-5.2 ms without, 60 fps either way; a map
+  of only baked objects pays just their strips. Without LocoFix nothing changes;
+- the ground marked in the frame (a stencil bit set where the ground is drawn) and the baked volumes drawn live
+  only where it is not set: needs a z-buffer with stencil from dgVoodoo (not checked) and a hook on every ground
+  draw;
+- the bake as a layer of its own compared by depth per pixel: the z-buffer read in a pixel stage, which Direct3D 7
+  cannot do - a matter for the drawing on the graphics card planned for v0.2.15.
+The first is the one that fits today's engine; it changes what a bake means under LocoFix (the shadows are drawn,
+not painted), so it waits for the maintainer's word.
 
 The objects themselves in the ground's picture (#17) are the engine's own way with the decals:
 `GroundVid_BakeObject` (0x453420) has `SpriteVid_DrawIntoTile` (0x4520f0) draw the object's frame into every tile it
