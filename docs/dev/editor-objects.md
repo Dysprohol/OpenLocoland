@@ -523,9 +523,10 @@ nearest to the cursor - each rail the one of the three that go on from the last 
 either side) whose end comes nearest, while that brings it nearer, at most 40 - laid with one click as
 one step of the history, so a long straight or a curve round is one click. **The tool lays what is
 clicked** (the user's choice): over other rails, across their joints, as a dead end, turning sharply,
-at another height, where the same rail lies already - the engine takes all of them (a rail laid twice
-shares its points, adds no link; rails at two heights do not link; a dead end stops the trains, a sharp
-turn reverses them; the missions have each of these). The rules only choose which shape a step means -
+at another height - the engine takes all of them (rails at two heights do not link; a dead end stops the
+trains, a sharp turn reverses them; the missions have each of these). A rail of the run where the same
+rail lies already is not laid a second time since 2026-12-03 ("Dense track" below: the engine only shares
+its points, and the twin stayed when the other was deleted). The rules only choose which shape a step means -
 one joining the line's last rail when there is one (`rail::plan` / `plan_track` with `lay`). The one
 rail not laid is one that would give a point a 7th link, which the engine cannot take ("Too many
 links"); the status line says only that ("this point already has 6 rails"), its ends red - the run
@@ -740,6 +741,83 @@ preview is drawn there and the status line names it. Checked on `tjtest` (a bump
 of a new line from ground 70 to a rail at 70): before, green and laid at 80 (two heights 14 -> 16); now orange
 "meets a rail at another height", laid the same; a start on the bump whose first rail lies on flat ground: green,
 laid at 70 and joined (orange before); a new line on flat ground: green as before.
+
+**Dense track** (the round of 2026-12-03; the maintainer: laying dense track is "really easy to get irritated" and
+his crossovers "head not the way I would like" - his map Two Sides ChokePoint: three lines 25 px apart from the west,
+turning together to the south-east and to the south, crossovers between them at the bends, and a factory's line
+stepping onto two lines 35.5 px apart). What the lattice allows, from the shapes (`rail_rules.h` ENDS, in steps of
+35.5 x 25 px): lines lie side by side one step apart at the closest - 25 px east-west, 35.5 px north-south, 20.4 px
+across diagonals (offset by one step in x or y) - and his three lines are that close everywhere. A crossover on a
+straight stretch is two curves, and two curves shift a line by two steps whatever lies between them (east-west (4,2)
+steps: 50 px; north-south (2,4): 71 px; diagonal via east-west or north-south: 40.8 px across), so at one step apart
+no crossover fits on a straight, in any direction; at two steps one does. Where the lines turn (each line's curve
+at the same place, one step apart before and after), one curve fits: from the outer line one step (half a rail)
+before the bend onto the inner line's diagonal, and from the inner line's diagonal laid on past its own curve, off
+its middle, onto the outer line - which is what his crossovers were, built with half-shifted rails laid first to make
+a joint at the half step. The engine links such a rail (engine.md "The rail network": its point a quarter of the
+sprite out is the other rail's). The study behind the table below (`track-comfort` notes, a Python port of the
+tool's run, plan, network answer and snap on the 8 symmetries of the lattice x the two ways a bend is laid x spacings
+1-3 x both sides): laid from a straight into a diagonal (E->SE and its seven mirror images), the one-click parallel
+line never came out right (the run turns first and runs straight after - the greedy run takes the step that brings
+it nearest), and no single-run crossover existed at spacings 1 and 3; laid from the diagonal into the straight it
+did. Before, every case behaved exactly as its mirror images. After the changes below every case can be laid as a
+parallel in one run (2 clicks, + R where it is laid from the straight) and crosses over in one run in both directions at
+every spacing; how many of the click spots tried give the crossover rose in nearly every case (E->SE at spacing 2:
+16 -> 51 of 227), fell by one in 16 cells at spacing 1 (a start in a rail's middle that the old free start turned
+into an odd curling run of 5 rails), and differs by up to 5 of ~250 between mirror images (the other ways are sorted
+by their points' coordinates, which mirrors do not keep). What changed:
+
+**A line from a rail's middle** (`rail_middle_at`, `start_entry`, `line_start`, `rail::plan`'s `start`). A click on
+the middle of a straight rail (no curve, no ramp; within 20 px, as a rail's end) starts a line there, at the rail's
+height; its first rail goes along that rail either way or curves off it in its way, and is linked to it. The status
+line says "the middle of a rail - a line from here goes along it or branches off". Before, such a click started a
+free line: the first rail could take any of the 24 steps of the lattice, and a crossover from half a rail before a
+bend came out as a diagonal or a curve the wrong way round. Where the point is also another line's joint (his middle
+diagonal laid on past its bend crosses the right vertical at the vertical's joint 390.5,450), the line may go either
+way along both: the curve off the diagonal came out off the vertical (shape 6, south then south-east) before that.
+
+**Other ways of a run (R / E)** (`other_ways`, `run_ways`, `step_way`). Between the same start and click there are
+often several runs of as many rails - turning first or last, the other curve. While a line is open, R steps to the
+next of them and E back; the preview, the dot and the snap follow the way chosen, the status line says "way 2 of 3
+(R / E: another way)" and the hint under the cursor "R / E: another way". The ways are the runs of as many rails or
+fewer from the start to where `run_to_cursor`'s run ends with no more curves than it or than the fewest any way has,
+found by a search bounded by what a rail can cover (2 steps each way) that remembers the places from which nothing
+reaches the end (a run of 10 rails took 77 ms in the rig without that memory, a hitch at every step of the cursor),
+at most 8, runs of up to 14 rails. When `run_to_cursor`'s run would end at a rail without joining it (near, at an
+angle, a V) and another way joins there, that way comes first.
+
+**The snap at a rail's middle and the end pointed at** (`snap_run`, `SNAP_POINTED`). The snap also aims at the middle
+of a straight rail, arriving along it (the run merges there as at a joint), and only at the rail end or middle
+nearest to the cursor or within 8 px more of it, or at the ends and middles of the rails under the cursor (within 8
+px of their way). A click on a rail asks for a join there: the snap acts also when the run ends loose beside it - the
+run comes to the lattice point nearest the cursor, and a crossover clicked onto the neighbouring line's diagonal at
+its joint ended 20 px short of it, yellow (the test map of the round: from the outer line's middle 532.5,800 half a
+rail before its bend, a click on the inner diagonal's joint 710,900). Before, it took the nearest end to where the run would end. The
+study's case: three stubs side by side, a new line from a free point ahead and to the side clicked onto the middle
+one's end (8 directions x 3 starting places x 9 clicks a few px apart): at one step apart all 216 clicks were laid
+onto a neighbouring stub, green, and at two and three steps none joined; now 144 of the 216 join the middle stub at
+every spacing, and the 72 from the third starting place (an approach at 45 degrees, which no way of the click can
+bring in along the stub) are left orange as clicked instead of joined to the neighbour.
+
+**Rails lying there already** (`same_rail_at`, `lay_step`). A rail of the run where the same rail lies - VID, place,
+direction and height - is not laid again, nor its bed; the line goes on over it and the status line says "N of the
+run's rails lie there already - not laid twice"; a click whose rails all lie there already ends the line without a
+step of the history. The engine only shares such a rail's points, but Check the track lists the twin and one stays
+when the other is deleted. His map had four twins, two made between his saves of 08:32 and 08:42 (the south-east
+curve at 426,450 and the vertical at 355,350): a run started at a joint in the middle of a line can go either way
+from it, and the nearest way to the click was along the curve lying there.
+
+**The hint off the track** (`hint_over_rails`). In the Track tool the hint under the cursor takes a side of the cursor
+where its box covers no rail's way (with 6 px round it), and is not drawn where every side has rails - his pictures
+showed it over the neighbouring lines right of the cursor, where the next click goes.
+
+Not changed, the engine's limits: a crossover between lines one step apart on a straight stretch; a vertical line
+stepping onto its neighbour 35.5 px away going on south (his factory corner: the right line can reach the left one
+only where the two turn south-west, with one curve at 390.5,575). What still takes several clicks: a branch half a
+rail along a run being laid (lay the run, then start the branch on its middle - his factory diagonal onto the right
+vertical is two runs, 4 clicks). Checked: see the notes of the round (the before / after tables) and the rig folders
+`build\rig\tc-tool2-before`, `tc-tool2-after` (his map's junction rebuilt click by click with the old and the new
+build), `tc-drive-before2`, `tc-drive-after2` (trains on his map before and after the crossovers were finished).
 
 **Check the track** (the Menu's CHECK THE TRACK, after REDO - the Menu had two columns of eight and seven
 then, of eight since the mirror's row; `check_track_start`, `check_step`). What `check-track` lists - rails laid twice, points of more than 6

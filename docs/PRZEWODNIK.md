@@ -550,7 +550,8 @@ szyny zostają na torach, a kilka jednostek i dział gra zawsze stawia na ziemi 
 
 ### 4. Główna linia
 
-**Tory** (klawisz 3). Kliknij, żeby zacząć odcinek: na końcu szyny albo gdziekolwiek. Drugie
+**Tory** (klawisz 3). Kliknij, żeby zacząć odcinek: na końcu szyny, na środku prostej szyny albo
+gdziekolwiek. Drugie
 kliknięcie kładzie tor w stronę kursora i kończy odcinek: **jedną szynę**, gdy kursor jest blisko
 początku, a dalej - cały **ciąg** prostych i łuków. Kolejne kliknięcie zaczyna nowy odcinek i łapie
 się końca szyny w promieniu 20 px, więc dalszy ciąg to tylko jedno kliknięcie więcej. Prawy przycisk
@@ -558,9 +559,17 @@ się końca szyny w promieniu 20 px, więc dalszy ciąg to tylko jedno kliknięc
 przywraca).
 
 Podgląd zawsze pokazuje szyny, które położy kliknięcie. Narzędzie kładzie to, co klikniesz: na innym
-torze, przez jego styki, ślepy koniec, ostry skręt, nawet tę samą szynę drugi raz. Nie położy tylko
-siódmej szyny w jednym punkcie (gra pozwala na sześć): jej końce są wtedy **czerwone**, a wiersz stanu
-mówi dlaczego. Dobrze wiedzieć:
+torze, przez jego styki, ślepy koniec, ostry skręt. Nie położy tylko siódmej szyny w jednym punkcie
+(gra pozwala na sześć): jej końce są wtedy **czerwone**, a wiersz stanu mówi dlaczego. Szyny, która
+już dokładnie tam leży, nie kładzie drugi raz (wiersz stanu mówi, ile ich tam już było).
+
+**Gdy odcinek idzie inaczej, niż chciałeś.** Między tymi samymi dwoma kliknięciami jest często kilka
+dróg z tyloma samymi szynami: najpierw skręt, potem prosto, albo odwrotnie, albo drugi łuk. Gdy odcinek
+jest zaczęty, **R** pokazuje w podglądzie następną z nich, a **E** poprzednią; wiersz stanu mówi
+"droga 2 z 3". Kliknięcie kładzie tę, którą widać. Gdy pierwsza droga skończyłaby się przy szynie bez
+połączenia, a inna łączy się tam z nią, ta inna jest pierwsza.
+
+Dobrze wiedzieć:
 
 - Krok to 71 x 50 px albo jego połowa (siatka torów).
 - Skręca się zawsze przez **łuk**, bo prosta szyna nie łączy się wprost ze skośną. Ostrzejszy skręt
@@ -569,6 +578,16 @@ mówi dlaczego. Dobrze wiedzieć:
   samym środku - **rozjazd Y**, jak w misjach.
 - **Skrzyżowanie**: połóż linię w poprzek dowolnego toru, także przez punkt, w którym stykają się jego
   szyny. Pociągi przez nie przejadą, ale nie skręcą tam na drugi tor. Siatkę opisuje strona 23 pomocy.
+- **Odgałęzienie w pół szyny**: kliknij środek prostej szyny, żeby tam zacząć. Nowa linia idzie dalej
+  wzdłuż tej szyny w którąś stronę albo odbija z niej łukiem i się z nią łączy - gra łączy szynę, która
+  zaczyna się w środku innej w jej kierunku.
+- **Tory obok siebie.** Linie mogą leżeć jeden krok siatki od siebie: 25 px między liniami wschód-zachód,
+  35,5 px między liniami północ-południe, około 20 px między skośnymi. Przy takim odstępie na prostym
+  odcinku nie zmieści się żaden przejazd: przejście na sąsiedni tor to dwa łuki (zjazd i powrót do tego
+  samego kierunku), a dwa łuki przesuwają linię o dwa kroki (50 px wschód-zachód, 71 px północ-południe, około 41 px na skos). Tam,
+  gdzie linie skręcają, wystarczy jeden łuk: zacznij go na zewnętrznej linii pół szyny przed łukiem
+  (na środku jej szyny) i skończ na skośnej wewnętrznej linii, albo przedłuż skośną wewnętrznej linii
+  za łuk i odbij z jej środka na zewnętrzną. Przy odstępie dwóch kroków przejazd zmieści się wszędzie.
 
 **Styki.** Dwie szyny łączą się tylko tam, gdzie ich końce spotykają się na tej samej wysokości,
 zwrócone do siebie. Tor może więc wyglądać na połączony, choć nie jest. W narzędziu Tory każdy koniec
@@ -584,8 +603,12 @@ je liczy.
 Gdy kładziesz linię, koniec podglądu jest **zielony** tam, gdzie kliknięcie połączy się z torem, a
 **pomarańczowy** tam, gdzie skończy się przy szynie bez połączenia; wiersz stanu mówi dlaczego.
 **PRZYCIAGANIE: WL.** w rzędzie (domyślnie) kładzie ostatnie szyny takiego kliknięcia od nowa, tak żeby
-koniec trafił w pobliski koniec szyny i się z nim połączył; podgląd to pokazuje. **WYL.** kładzie szyny
-dokładnie tak, jak klikniesz - dla torów, które mają zostać osobno.
+koniec trafił w pobliski koniec szyny - albo w środek prostej szyny, wzdłuż niej - i się z nim połączył;
+podgląd to pokazuje. Celuje tylko w koniec szyny, który wskazujesz (albo równie bliski kursora), nigdy w
+linię obok, a kliknięcie prosto w szynę łączy się z nią, nawet gdy odcinek skończyłby się tuż obok. **WYL.** kładzie szyny dokładnie tak, jak klikniesz - dla torów, które mają zostać osobno.
+
+Podpowiedź przy kursorze w narzędziu Tory nie zasłania torów: staje po tej stronie kursora, gdzie nie
+przykrywa szyn, a gdy szyny są z każdej strony, nie pojawia się (to samo mówi wiersz stanu).
 
 Menu → **SPRAWDZ TORY** prowadzi po kolei przez miejsca do sprawdzenia: kamera staje na każdym, wokół
 jest żółty pierścień, a wiersz mówi, co jest nie tak. `J` - następne, `Shift+J` - poprzednie, `Esc` -
@@ -1267,7 +1290,7 @@ stoi w ziemi, więc połóż pod nim wodę (Woda i lawa) albo obniż teren. **NA
 |---|---|
 | kółko | powiększenie nad mapą; nad paskiem i jego wierszami nic; w pomocy i palecie: strony |
 | Ctrl+0 | powiększenie z powrotem na 100 % |
-| R / E, Ctrl+kółko | obrót o jeden kierunek obiektu (R w prawo, E w lewo); zawraca pociąg (E: tylko zaznaczony wagon), wrak na torze, semafor przy torze, a w narzędziu Linia jednokierunkowa linię. Fabryka i punkt naprawczy stoją wzdłuż swojego toru; punkt naprawczy R / E zawraca (strona pomocy 15) |
+| R / E, Ctrl+kółko | obrót o jeden kierunek obiektu (R w prawo, E w lewo); zawraca pociąg (E: tylko zaznaczony wagon), wrak na torze, semafor przy torze, a w narzędziu Linia jednokierunkowa linię. Fabryka i punkt naprawczy stoją wzdłuż swojego toru; punkt naprawczy R / E zawraca (strona pomocy 15). W narzędziu Tory, gdy odcinek jest zaczęty: R / E następna / poprzednia droga odcinka |
 | A | następna armia; przy stawianiu: armia następnego obiektu |
 | T | semafor czerwony / zielony; na linii: pchanie tak / nie |
 | L / Shift+L | linia przy zaznaczonym semaforze: wpuszcza / zatrzymuje |
