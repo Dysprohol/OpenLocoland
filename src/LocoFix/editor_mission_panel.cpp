@@ -233,6 +233,8 @@ int g_train_first = 0, g_template_train = -1, g_template_page = 0;   // -1: a ne
 int g_car = -1;   // the reinforcement's car chosen
 std::string g_error;       // the last refusal, shown above the title (its page)
 int g_lit_row = -1;        // the setting the search went to, lit until the next click
+int g_part = 0;            // the part of the page shown (a page whose rows do not fit goes on to a next part)
+int g_goto_row = -1;       // the search's setting: its part is shown next
 float g_px = 0, g_py = 0, g_cw = 8, g_ch = 13;
 PanelRows g_rows;
 std::string g_hold_tip;
@@ -493,6 +495,7 @@ void go_to_row(int row) {
     g_page = row_info(row).page;
     g_sub = Sub::None;
     g_lit_row = row;
+    g_goto_row = row;   // the part that has it, once the page is measured
     g_error.clear();
     patch::log("mission window: the search goes to page %d (%s), the setting %s", g_page + 1, PAGE_NAMES[g_page].english,
                row_info(row).label.english);
@@ -514,6 +517,14 @@ void search_char(WPARAM c) {
 }
 
 // ---- drawing a row ----
+//
+// Two columns on every page (the maintainer's wish of 2026-12-03): the labels on the left from col_x, and from
+// value_x - one place a page, after its longest label - what each row offers, up to right_x (the frame's inside).
+// A row's choices that do not fit go on in the next line at value_x again, never back under the labels; a choice
+// wider than the whole values' column (a long word of a pack) gets a line of its own and ends at right_x, as far
+// left as it needs (the label's line only when it leaves the label free); a text longer than the column (a name, a
+// typed line, a note) is wrapped at its spaces into lines of the column. Lists (the start trains, the music, the
+// search's finds, the sub-pages) are blocks of their own across both columns.
 
 float col_x() {   // the settings' column: after the page list's widest name
     size_t widest = 8;
@@ -523,7 +534,7 @@ float col_x() {   // the settings' column: after the page list's widest name
 float right_x() { return g_px + LEFT + WIDTH * g_cw; }
 int g_label = LABEL;   // the page's labels' column (label_column)
 float value_x() { return col_x() + g_label * g_cw; }
-float wrap_x() { return col_x() + 2 * g_cw; }   // a row of choices goes on under its label, indented
+float wrap_x() { return col_x() + 2 * g_cw; }   // a list's second line, indented under its first
 
 // The labels' column of a page: after its longest label of up to LABEL_MAX characters (a longer one has its
 // values on the next row), so the choices keep as much of the row as the page's language leaves them.
@@ -535,37 +546,154 @@ int label_column(int page) {
     return static_cast<int>(widest);
 }
 
-// A text cut to the room left of the row from x (`reserve` characters kept: a choice's brackets).
+// A text cut to the room left of the row from x (`reserve` characters kept: a choice's brackets) - only for a
+// list's own lines (a start train's name, a found setting), never for a value.
 std::string fit(const std::string& text, float x, int reserve = 0) {
     const int room = static_cast<int>((right_x() - x) / g_cw) - reserve;
     if (room <= 0) return "";
     return static_cast<int>(text.size()) <= room ? text : text.substr(0, (std::max)(0, room - 2)) + "..";
 }
 
-// The row's label (the search's one lit and underlined) and its tip over the band to `rows` rows below; the x of its
-// values - on the next row when the label is longer than its column (y moves down; not for a row of no values).
+// ---- the page measured, then drawn: its rows (a label and what goes under it) and the parts it is shown in ----
+//
+// A page is first drawn quietly (PanelRows::quiet: nothing drawn or clickable) to learn where each row starts and
+// ends; rows that do not fit between TOP and BOTTOM go on to the page's next part (its last line then holds
+// [<] n / m [>]), a row never split. The strip counts the parts of every page ("6 / 11").
+struct Unit {
+    int row;
+    float top, bottom;
+};
+std::vector<Unit>* g_measure = nullptr;   // measuring: the rows found
+std::vector<Unit> g_units;                // the page drawn now, as measured this frame
+int g_unit = -1;                          // the row being drawn
+int g_draw_first = 0, g_draw_last = 1 << 30;   // the rows of the part shown (the others quiet)
+float g_label_right = 0, g_label_y = 0;   // the label drawn last: where it ends, its line
+
+// Drawing that stays quiet with the rows (fills, pictures, icons of the pages).
+void fill(float l, float t, float r, float b, uint32_t argb) {
+    if (!g_rows.quiet) edit_fill(l, t, r, b, argb);
+}
+void picture(int nvid, int frame, float x, float y, int step) {
+    if (!g_rows.quiet) edit_draw_picture(nvid, frame, x, y, step);
+}
+bool icon(int nvid, float x, float y, int step) { return g_rows.quiet || palette_draw_icon(nvid, x, y, step); }
+
+// The row's label (the search's one lit and underlined) and its tip over the row as measured (else `band` rows); the
+// x of its values - on the next row when the label is longer than its column (y moves down; not for a row of no
+// values).
+// A row (a unit of the page's parts) starts at y: measured, or drawn only when the part shown has it.
+void begin_unit(float y, int row) {
+    ++g_unit;
+    if (g_measure) g_measure->push_back({row, y - ROW / 2, y + ROW / 2});
+    else g_rows.quiet = g_unit < g_draw_first || g_unit > g_draw_last;
+    g_rows.kind = "list";
+}
+
 float label(float& y, int row, int band = 1, bool values = true) {
+    begin_unit(y, row);
     const RowInfo& r = row_info(row);
     const std::string words = text(r.label) + (values ? ":" : "");
     const bool lit = row == g_lit_row;
-    g_rows.put(col_x(), y, words, lit);
-    if (lit) edit_fill(col_x(), y - g_ch / 2 + g_ch, col_x() + words.size() * g_cw - g_cw, y - g_ch / 2 + g_ch + 2, 0xe0f0e080);
-    g_rows.tip(col_x() - 4, y - ROW / 2, right_x(), y - ROW / 2 + band * ROW, ui_text(r.tip.key, r.tip.english));
+    g_rows.kind = values ? "label" : "note";   // a row of no values: its words alone, across both columns
+    if (!values && col_x() + words.size() * g_cw > right_x()) {   // a long note: its lines across both columns
+        const size_t width = static_cast<size_t>((right_x() - col_x()) / g_cw);
+        std::string line;
+        for (size_t a = 0; a <= words.size();) {
+            size_t b = words.find(' ', a);
+            if (b == std::string::npos) b = words.size();
+            const std::string word = words.substr(a, b - a);
+            a = b + 1;
+            if (!line.empty() && line.size() + 1 + word.size() > width) {
+                g_rows.put(col_x(), y, line, lit);
+                y += ROW;
+                line.clear();
+            }
+            line += (line.empty() ? "" : " ") + word;
+        }
+        g_label_right = g_rows.put(col_x(), y, line, lit) - g_cw;
+    } else {
+        g_label_right = g_rows.put(col_x(), y, words, lit) - g_cw;
+    }
+    g_label_y = y;
+    g_rows.kind = "value";
+    if (lit) fill(col_x(), y - g_ch / 2 + g_ch, col_x() + words.size() * g_cw - g_cw, y - g_ch / 2 + g_ch + 2, 0xe0f0e080);
+    float height = band * ROW;
+    if (!g_measure && g_unit >= 0 && g_unit < static_cast<int>(g_units.size()))
+        height = g_units[g_unit].bottom - g_units[g_unit].top;
+    g_rows.tip(col_x() - 4, y - ROW / 2, right_x(), y - ROW / 2 + height, ui_text(r.tip.key, r.tip.english));
     if (values && static_cast<int>(words.size()) + 1 > g_label) y += ROW;
     return value_x();
 }
 
-// A choice from x; one that would run past the row goes on the next row, under the label (wrap_x).
-float choice(float x, float& y, const std::string& words, bool set, std::function<void()> act) {
-    if (x > wrap_x() && x + (words.size() + UI_CLICKABLE_EXTRA) * g_cw > right_x()) {
-        y += ROW;
-        x = wrap_x();
+// Where an item `width` px wide goes from x in the values' column (`edge` its left edge): on the line, on the next at
+// the edge, or - wider than the column - on a line of its own ending at the right edge (its line or the next).
+float place(float x, float& y, float width, float edge) {
+    const float room = right_x() - edge;
+    if (width > room + 0.5f) {   // wider than the column
+        if (x > edge + 0.5f) y += ROW;   // not first on its line: the next
+        x = right_x() - width;
+        if (std::fabs(y - g_label_y) < 1 && x < g_label_right + g_cw) {   // it would cover the label: the next line
+            y += ROW;
+            x = right_x() - width;
+        }
+        return (std::max)(x, col_x());
     }
-    return g_rows.put(x, y, words, set, std::move(act));
+    if (x > edge + 0.5f && x + width > right_x() + 0.5f) {
+        y += ROW;
+        x = edge;
+    }
+    return x;
+}
+
+// A choice (with `act`) or a value's text from x; one that would run past the row goes on in the next row at the
+// values' column (or at `edge` in a list).
+float choice(float x, float& y, const std::string& words, bool set, std::function<void()> act, float edge = -1) {
+    const float width = (words.size() + (act ? UI_CLICKABLE_EXTRA : 0)) * g_cw;
+    const bool wide = width > right_x() - (edge < 0 ? value_x() : edge) + 0.5f;
+    const float at = place(x, y, width, edge < 0 ? value_x() : edge);
+    const std::string kind = g_rows.kind;
+    if (wide) g_rows.kind = "wide";   // the test log's word for it
+    const float next = g_rows.put(at, y, words, set, std::move(act));
+    g_rows.kind = kind;
+    return wide ? right_x() + g_cw : next;   // nothing after a wide one
+}
+
+// A text wrapped at its spaces into lines of the values' column from x (the first) and value_x (the others), each
+// line one text - or, with `act`, clickable over it (a typed line). The y of its last line.
+void wrapped(float x, float& y, const std::string& text, std::function<void()> act = nullptr, bool lit = false) {
+    const size_t width = static_cast<size_t>((right_x() - value_x()) / g_cw);
+    std::vector<std::string> lines(1);
+    for (size_t a = 0; a <= text.size();) {
+        size_t b = text.find(' ', a);
+        if (b == std::string::npos) b = text.size();
+        std::string word = text.substr(a, b - a);
+        while (word.size() > width) {   // a word longer than the column: broken at the column
+            if (!lines.back().empty()) lines.emplace_back();
+            lines.back() = word.substr(0, width);
+            lines.emplace_back();
+            word = word.substr(width);
+        }
+        if (!lines.back().empty() && lines.back().size() + 1 + word.size() > width) lines.emplace_back();
+        lines.back() += (lines.back().empty() ? "" : " ") + word;
+        a = b + 1;
+    }
+    if (lines.size() > 1 && lines.back().empty()) lines.pop_back();
+    if (x > value_x() + 0.5f && x + lines[0].size() * g_cw > right_x() + 0.5f) {
+        y += ROW;
+        x = value_x();
+    }
+    for (size_t i = 0; i < lines.size(); ++i) {
+        if (i) {
+            y += ROW;
+            x = value_x();
+        }
+        const float end = g_rows.put(x, y, lines[i], lit);
+        if (act) g_rows.area(x - 2, y - ROW / 2, end - g_cw + 2, y + ROW / 2, act, lines[i].c_str());
+    }
 }
 
 // [-] n [+]: a click a step (with Shift `big`), held again and again, within min..max; one step of the history.
-float number(float x, float y, int row, int setting, const std::string& shown, int little, int big, int min, int max) {
+float number(float x, float& y, int row, int setting, const std::string& shown, int little, int big, int min, int max) {
     auto step = [row, setting, little, big, min, max](int sign) {
         return [row, setting, little, big, min, max, sign] {
             const int now = value_of(setting);
@@ -575,9 +703,10 @@ float number(float x, float y, int row, int setting, const std::string& shown, i
             if (!apply({{setting, std::to_wstring(next)}})) g_holding = false;
         };
     };
+    x = place(x, y, (2 * (1 + UI_CLICKABLE_EXTRA) + shown.size() + 2) * g_cw, value_x());   // the three together
     // each sign a choice of the rows (lit under the mouse, found by the test steps) and an area that repeats
     const auto sign = [&](float at, const char* t, std::function<void()> act) {
-        g_repeats.push_back({at - 2, y - ROW / 2, at + (std::strlen(t) + UI_CLICKABLE_EXTRA) * g_cw + 2, y + ROW / 2, act});
+        if (!g_rows.quiet) g_repeats.push_back({at - 2, y - ROW / 2, at + (std::strlen(t) + UI_CLICKABLE_EXTRA) * g_cw + 2, y + ROW / 2, act});
         return g_rows.put(at, y, t, false, act);
     };
     x = sign(x, "-", step(-1));
@@ -593,22 +722,24 @@ float yes_no(float x, float& y, int row, int setting) {
 }
 
 // A line typed in the window: [ITS TEXT], a click and typing; lit with its cursor while typed. Not editable: shown.
-void typed_line(float x, float y, int setting, size_t max, bool editable) {
+// Longer than the values' column: its lines there, each clickable.
+void typed_line(float x, float& y, int setting, size_t max, bool editable) {
     if (g_typing == setting) {
-        const std::string shown = narrow_upper(g_typed) + (GetTickCount() / 400 % 2 ? " " : "_");
-        g_rows.put(x, y, fit(shown, x), true);
+        wrapped(x, y, narrow_upper(g_typed) + (GetTickCount() / 400 % 2 ? " " : "_"), nullptr, true);
         return;
     }
     const std::string value = narrow_upper(mission_value(setting));
     if (!editable) {
-        g_rows.put(x, y, fit(value, x));
+        wrapped(x, y, value);
         return;
     }
     const std::string shown = value.empty() ? std::string("...") : value;
-    g_rows.put(x, y, fit(shown, x, UI_CLICKABLE_EXTRA), false, [setting, max] { typing_start(setting, max); });
+    auto act = [setting, max] { typing_start(setting, max); };
+    if (x + (shown.size() + UI_CLICKABLE_EXTRA) * g_cw <= right_x() + 0.5f) g_rows.put(x, y, shown, false, act);
+    else wrapped(x, y, shown, act);
 }
 
-// A long text: [EDIT...] after its label, its first `lines` lines under it (cut to the row).
+// A long text: [EDIT...] after its label, its first `lines` lines under it in the values' column.
 float long_text(float y, int row, int setting, int lines);   // below: needs text_box
 
 // ---- the long texts' box: a Windows dialog over the game, in the green colours of the game's menus ----
@@ -727,17 +858,56 @@ void text_box(int row, int setting) {
     if (data.text != mission_value(setting)) change_row(row, {{setting, data.text}});
 }
 
+// A long text's first lines in the values' column from y on (the next line each): its own lines wrapped at their
+// spaces to the column, at most `lines` of them (or down to `bottom`), the last with ".." when there is more - what
+// EDIT... shows whole.
+float excerpt(float y, const std::vector<std::wstring>& text, int lines, float bottom = 1e9f) {
+    const size_t width = static_cast<size_t>((right_x() - value_x()) / g_cw);
+    std::vector<std::string> out;
+    for (const std::wstring& raw : text) {
+        const std::string line = narrow_upper(raw);
+        std::string cur;
+        for (size_t a = 0; a <= line.size();) {
+            size_t b = line.find(' ', a);
+            if (b == std::string::npos) b = line.size();
+            std::string word = line.substr(a, b - a);
+            a = b + 1;
+            if (word.empty()) continue;
+            while (word.size() > width) {
+                if (!cur.empty()) out.push_back(cur);
+                out.push_back(word.substr(0, width));
+                cur.clear();
+                word = word.substr(width);
+            }
+            if (!cur.empty() && cur.size() + 1 + word.size() > width) {
+                out.push_back(cur);
+                cur.clear();
+            }
+            cur += (cur.empty() ? "" : " ") + word;
+        }
+        if (!cur.empty()) out.push_back(cur);
+    }
+    int shown = 0;
+    for (size_t i = 0; i < out.size() && shown < lines && y + ROW <= bottom; ++i, ++shown) {
+        y += ROW;
+        std::string line = out[i];
+        const bool more = i + 1 < out.size() && (shown + 1 == lines || y + 2 * ROW > bottom);
+        if (more) line = (line.size() + 2 > width ? line.substr(0, width - 2) : line) + "..";
+        g_rows.put(value_x(), y, line);
+    }
+    if (out.empty() && lines > 0) {
+        y += ROW;
+        g_rows.put(value_x(), y, ui_text("MwEmpty", "- NONE -"));
+    }
+    return y;
+}
+
 float long_text(float y, int row, int setting, int lines) {
     float x = label(y, row, 1 + lines);
-    g_rows.put(x, y, ui_text("MwEdit", "EDIT..."), false, [row, setting] { text_box(row, setting); });
+    choice(x, y, ui_text("MwEdit", "EDIT..."), false, [row, setting] { text_box(row, setting); });
     std::vector<std::wstring> all = lines_of(mission_value(setting));
     while (!all.empty() && all.back().empty()) all.pop_back();
-    for (int i = 0; i < lines; ++i) {
-        y += ROW;
-        if (i == 0 && all.empty()) g_rows.put(col_x() + 2 * g_cw, y, ui_text("MwEmpty", "- NONE -"));
-        else if (i < static_cast<int>(all.size())) g_rows.put(col_x() + 2 * g_cw, y, fit(narrow_upper(all[i]), col_x() + 2 * g_cw));
-    }
-    return y + ROW;
+    return excerpt(y, all, lines) + ROW;
 }
 
 // ---- the pages ----
@@ -759,18 +929,11 @@ float draw_brief_page(float y) {
     const std::vector<std::wstring> pages = split(mission_value(MS_BRIEF), L"\r\n---\r\n");
     float x = label(y, R_BRIEF, 12);
     const int count = mission_value(MS_BRIEF).empty() ? 0 : static_cast<int>(pages.size());
-    x = g_rows.put(x, y, ui_printf(ui_format("MwBriefPages", "%d PAGES"), count));
-    g_rows.put(x, y, ui_text("MwEdit", "EDIT..."), false, [] { text_box(R_BRIEF, MS_BRIEF); });
-    y += ROW;
-    if (!count) g_rows.put(col_x() + 2 * g_cw, y + ROW, ui_text("MwEmpty", "- NONE -"));
-    std::vector<std::wstring> lines = count ? lines_of(pages[0]) : std::vector<std::wstring>();
-    for (size_t i = 0; i < lines.size() && y + ROW <= g_py + BOTTOM; ++i) {
-        y += ROW;
-        g_rows.put(col_x() + 2 * g_cw, y, fit(narrow_upper(lines[i]), col_x() + 2 * g_cw));
-    }
-    return y;
+    x = choice(x, y, ui_printf(ui_format("MwBriefPages", "%d PAGES"), count), false, nullptr);
+    choice(x, y, ui_text("MwEdit", "EDIT..."), false, [] { text_box(R_BRIEF, MS_BRIEF); });
+    // the first page's lines under it, down to the window's last line
+    return excerpt(y, count ? lines_of(pages[0]) : std::vector<std::wstring>(), 99, g_py + BOTTOM + ROW / 2) + ROW;
 }
-
 // The reinforcement's train (a map without arrivals): its cars as icons, a click chooses one - < > move it, X takes
 // it away -, + CAR adds one more of the last, held the units' strip.
 std::vector<int> train_cars() {
@@ -788,33 +951,24 @@ void set_train(const std::vector<int>& cars) {
 
 float draw_train(float y) {
     float x = label(y, R_TRAIN, 3);
-    (void)x;
     const std::vector<int> cars = train_cars();
     const int n = static_cast<int>(cars.size());
     if (g_car >= n) g_car = -1;
-    const float cy = y + ROW + ICON / 2 - ROW / 2;
-    float ix = value_x();
-    const int shown = (std::max)(1, static_cast<int>((right_x() - ix) / ICON));
-    for (int i = 0; i < n && i < shown; ++i) {
-        const float cx = ix + ICON / 2;
-        if (!palette_draw_icon(cars[i], cx, cy, STEP - 1)) g_rows.put(ix + 4, cy, std::to_string(cars[i]));
-        if (i == g_car || g_rows.hover(ix, cy - ICON / 2, ix + ICON, cy + ICON / 2)) edit_draw_picture(VID_FRAME, 0, cx, cy, STEP);
-        g_rows.area(ix, cy - ICON / 2, ix + ICON, cy + ICON / 2, [i] { g_car = g_car == i ? -1 : i; });
-        ix += ICON;
-    }
-    const float ay = y + ROW;
+    // what goes for the train (or the car chosen) on the label's line in the values' column, the icons under it
     if (g_car < 0) {
-        g_rows.hold_text(col_x(), ay, ui_text("ArrAddCar", "+ CAR"),
-                         [] {
-                             std::vector<int> c = train_cars();
-                             c.push_back(c.empty() ? 5 : c.back());
-                             set_train(c);
-                         },
-                         hold_units(), [](int v) {
-                             std::vector<int> c = train_cars();
-                             c.push_back(v);
-                             set_train(c);
-                         });
+        x = place(x, y, (std::strlen(ui_text("ArrAddCar", "+ CAR")) + UI_CLICKABLE_EXTRA) * g_cw, value_x());
+        if (!g_rows.quiet)
+            g_rows.hold_text(x, y, ui_text("ArrAddCar", "+ CAR"),
+                             [] {
+                                 std::vector<int> c = train_cars();
+                                 c.push_back(c.empty() ? 5 : c.back());
+                                 set_train(c);
+                             },
+                             hold_units(), [](int v) {
+                                 std::vector<int> c = train_cars();
+                                 c.push_back(v);
+                                 set_train(c);
+                             });
     } else {
         auto move = [](int by) {
             return [by] {
@@ -826,31 +980,40 @@ float draw_train(float y) {
                 set_train(c);
             };
         };
-        float mx = g_rows.put(col_x(), ay, "<", false, move(-1));
-        mx = g_rows.put(mx, ay, ">", false, move(1));
+        x = choice(x, y, "<", false, move(-1));
+        x = choice(x, y, ">", false, move(1));
         if (n > 1)
-            g_rows.put(mx, ay, "X", false, [] {
+            choice(x, y, "X", false, [] {
                 std::vector<int> c = train_cars();
                 if (g_car >= 0 && g_car < static_cast<int>(c.size()) && c.size() > 1) c.erase(c.begin() + g_car);
                 g_car = -1;
                 set_train(c);
             });
     }
-    return y + 3 * ROW;
+    const float cy = y + ROW / 2 + ICON / 2;
+    float ix = value_x();
+    const int shown = (std::max)(1, static_cast<int>((right_x() - ix) / ICON));
+    for (int i = 0; i < n && i < shown; ++i) {
+        const float cx = ix + ICON / 2;
+        if (!icon(cars[i], cx, cy, STEP - 1)) g_rows.put(ix + 4, cy, std::to_string(cars[i]));
+        if (i == g_car || g_rows.hover(ix, cy - ICON / 2, ix + ICON, cy + ICON / 2)) picture(VID_FRAME, 0, cx, cy, STEP);
+        g_rows.area(ix, cy - ICON / 2, ix + ICON, cy + ICON / 2, [i] { g_car = g_car == i ? -1 : i; }, ("car " + std::to_string(i + 1)).c_str());
+        ix += ICON;
+    }
+    return y + ICON + ROW;
 }
 
 float draw_player_page(float y) {
     float x = label(y, R_SIDE, 2);
     const int side = value_of(MS_SIDE);
-    for (int s = 0; s < 4; ++s) {   // each with its colour's square before it
+    for (int s = 0; s < 4; ++s) {   // each with its colour's square before it (clickable too)
         const std::string words = text(SIDES[s]);
-        if (x > wrap_x() && x + (words.size() + UI_CLICKABLE_EXTRA + 1) * g_cw > right_x()) {
-            y += ROW;
-            x = wrap_x();
-        }
-        edit_fill(x + 1, y - 4, x + g_cw - 1, y + 4, 0xff90a080);
-        edit_fill(x + 2, y - 3, x + g_cw - 2, y + 3, SIDE_COLOURS[s]);
-        x = g_rows.put(x + g_cw, y, words, side == s, [s] { change_row(R_SIDE, {{MS_SIDE, std::to_wstring(s)}}); });
+        x = place(x, y, (words.size() + UI_CLICKABLE_EXTRA + 1) * g_cw, value_x());
+        fill(x + 1, y - 4, x + g_cw - 1, y + 4, 0xff90a080);
+        fill(x + 2, y - 3, x + g_cw - 2, y + 3, SIDE_COLOURS[s]);
+        auto act = [s] { change_row(R_SIDE, {{MS_SIDE, std::to_wstring(s)}}); };
+        g_rows.area(x, y - ROW / 2, x + g_cw - 2, y + ROW / 2, act, (words + " colour").c_str());
+        x = g_rows.put(x + g_cw, y, words, side == s, act);
     }
     y += ROW * 1.5f;
     x = label(y, R_MONEY);
@@ -858,8 +1021,8 @@ float draw_player_page(float y) {
     y += ROW * 1.5f;
     if (mission_arrivals().on) {   // the trains that arrive: the Arrivals panel
         x = label(y, R_ARRIVALS);
-        x = g_rows.put(x, y, std::to_string(mission_arrivals().list.size()));
-        g_rows.put(x, y, ui_text("MwOpenArrivals", "ARRIVALS..."), false, [] {
+        x = choice(x, y, std::to_string(mission_arrivals().list.size()), false, nullptr);
+        choice(x, y, ui_text("MwOpenArrivals", "ARRIVALS..."), false, [] {
             end_step();
             panel_open_arrivals();
         });
@@ -870,7 +1033,6 @@ float draw_player_page(float y) {
     y += ROW * 1.5f;
     return draw_train(y);
 }
-
 std::string train_name(const EnemyTrain& t) {
     const int type = mission_type_number(t.type);
     for (const TrainTemplate& tpl : mission_train_templates())
@@ -902,14 +1064,19 @@ float draw_enemy_page(float y) {
     const std::vector<EnemyTrain>& list = mission_start();
     const int n = static_cast<int>(list.size());
     float x = label(y, R_START);
-    g_rows.put(x, y, ui_text("ArrNew", "+ NEW"), false, [] { pick(-1, false); });
-    y += ROW;
+    choice(x, y, ui_text("ArrNew", "+ NEW"), false, [] { pick(-1, false); });
     g_train_first = (std::max)(0, (std::min)(g_train_first, n - 1));
     g_train_first -= g_train_first % TRAINS_SHOWN;
-    if (!n) g_rows.put(col_x() + 2 * g_cw, y, ui_text("MwNoTrains", "NONE: + NEW, THEN A CLICK ON THE TRACK"));
+    if (!n) {
+        y += ROW;
+        wrapped(value_x(), y, ui_text("MwNoTrains", "NONE: + NEW, THEN A CLICK ON THE TRACK"));
+    }
+    y += ROW;
+    // the trains: a list across both columns, each train a row of the page's parts
     for (int i = g_train_first; i < n && i < g_train_first + TRAINS_SHOWN; ++i) {
         const EnemyTrain& t = list[i];
-        const float ix = col_x() + g_cw;
+        const float ix = col_x() + g_cw, edge = ix + g_cw;   // its second and third lines a character in
+        begin_unit(y, R_START);
         // its name and [X]; [TEMPLATE...] [FIGHTS] [PATROLS]; where, [PICK]
         g_rows.put(ix, y, fit(std::to_string(i + 1) + ". " + train_name(t), ix, 4));
         g_rows.put(right_x() - 3 * g_cw, y, "X", false, [i] {
@@ -918,37 +1085,37 @@ float draw_enemy_page(float y) {
             set_start(l);
         });
         y += ROW;
-        float cx = g_rows.put(ix + 2 * g_cw, y, ui_text("ArrTemplates", "TEMPLATE..."), false, [i] {
+        float cx = choice(edge, y, ui_text("ArrTemplates", "TEMPLATE..."), false, [i] {
             g_sub = Sub::Templates;
             g_template_train = i;
             g_template_page = 0;
-        });
+        }, edge);
         cx = choice(cx, y, ui_text("MwFights", "FIGHTS"), !t.patrol, [i] {
             std::vector<EnemyTrain> l = mission_start();
             if (i < static_cast<int>(l.size())) l[i].patrol = false;
             set_start(l);
-        });
-        choice(cx, y, ui_text("MwPatrols", "PATROLS"), t.patrol, [i] { pick(i, true); });
+        }, edge);
+        choice(cx, y, ui_text("MwPatrols", "PATROLS"), t.patrol, [i] { pick(i, true); }, edge);
         y += ROW;
         const std::string where = t.patrol ? ui_printf("%d,%d - %d,%d", t.x1, t.y1, t.x2, t.y2)
                                            : ui_printf(ui_format("MwFightsFrom", "FROM %d,%d"), t.x1, t.y1);
-        cx = g_rows.put(ix + 2 * g_cw, y, where);
-        g_rows.put(cx, y, ui_text("ArrPick", "PICK"), false, [i] { pick(i, false); });
+        cx = choice(edge, y, where, false, nullptr, edge);
+        choice(cx, y, ui_text("ArrPick", "PICK"), false, [i] { pick(i, false); }, edge);
         y += ROW;
+        if (i + 1 == (std::min)(n, g_train_first + TRAINS_SHOWN) && n > TRAINS_SHOWN) {   // the list's own pages
+            const int pages = (n + TRAINS_SHOWN - 1) / TRAINS_SHOWN;
+            float px = g_rows.put(col_x() + g_cw, y, "<", false, [] { g_train_first = (std::max)(0, g_train_first - TRAINS_SHOWN); });
+            px = g_rows.put(px, y, ui_printf("%d/%d", g_train_first / TRAINS_SHOWN + 1, pages));
+            g_rows.put(px, y, ">", false, [] { g_train_first += TRAINS_SHOWN; });
+            y += ROW;
+        }
     }
-    if (n > TRAINS_SHOWN) {
-        const int pages = (n + TRAINS_SHOWN - 1) / TRAINS_SHOWN;
-        float px = g_rows.put(col_x() + g_cw, y, "<", false, [] { g_train_first = (std::max)(0, g_train_first - TRAINS_SHOWN); });
-        px = g_rows.put(px, y, ui_printf("%d/%d", g_train_first / TRAINS_SHOWN + 1, pages));
-        g_rows.put(px, y, ">", false, [] { g_train_first += TRAINS_SHOWN; });
-    }
-    // the factory's plan and the attackers at the bottom
-    y = g_py + BOTTOM - ROW;
+    // the factory's plan and the attackers
     int plan = 0;
     for (const FactoryTrain& q : mission_factories().queue) plan += !q.factory && !(q.fx || q.fy);
     x = label(y, R_PLAN);
-    x = g_rows.put(x, y, ui_printf(ui_format("MwPlanTrains", "%d TRAINS"), plan));
-    g_rows.put(x, y, ui_text("MwOpenPlan", "PLAN..."), false, [] {
+    x = choice(x, y, ui_printf(ui_format("MwPlanTrains", "%d TRAINS"), plan), false, nullptr);
+    choice(x, y, ui_text("MwOpenPlan", "PLAN..."), false, [] {
         end_step();
         edit_open_enemy_factory();
     });
@@ -957,7 +1124,6 @@ float draw_enemy_page(float y) {
     number(x, y, R_ATTACKERS, MS_LIMIT, std::to_string(value_of(MS_LIMIT)), 1, 5, 0, 16);
     return y + ROW;
 }
-
 float draw_world_page(float y) {
     float x = label(y, R_TIME, 2);
     const int time = value_of(MS_TIME);
@@ -1002,7 +1168,7 @@ float draw_world_page(float y) {
     x = label(y, R_PUMPKIN_LIMIT);
     const std::string limit = std::to_string(value_of(MS_PUMPKIN_LIMIT));
     if (flag_of(MS_PUMPKINS)) number(x, y, R_PUMPKIN_LIMIT, MS_PUMPKIN_LIMIT, limit, 1, 10, 1, PUMPKINS_MAX);
-    else g_rows.put(x, y, limit);
+    else choice(x, y, limit, false, nullptr);
     return y + ROW;
 }
 
@@ -1032,27 +1198,32 @@ float draw_water_page(float y) {
     for (const Liquid& k : LIQUIDS) pictures = pictures && water_tile_icon(k.nvid) >= 0;
     if (pictures) {
         for (const Liquid& k : LIQUIDS)
-            if (k.nvid == nvid) g_rows.put(x, y, ui_upper(text(k.name)));
-        const float cy = y + ROW / 2 + ICON / 2;
-        float ix = wrap_x();
+            if (k.nvid == nvid) choice(x, y, ui_upper(text(k.name)), false, nullptr);
+        // the pictures in the values' column under the label's line, as many a line as fit
+        float cy = y + ROW / 2 + ICON / 2;
+        float ix = value_x();
         for (const Liquid& k : LIQUIDS) {
             const bool set = k.nvid == nvid;
             if (!on && !set) continue;
+            if (ix > value_x() + 0.5f && ix + ICON > right_x() + 0.5f) {
+                ix = value_x();
+                cy += ICON;
+            }
             const float cx = ix + ICON / 2;
-            edit_draw_picture(VID_ICONS, water_tile_icon(k.nvid), cx, cy, STEP - 1);
-            if (set || (on && g_rows.hover(ix, cy - ICON / 2, ix + ICON, cy + ICON / 2))) edit_draw_picture(VID_FRAME, 0, cx, cy, STEP);
+            picture(VID_ICONS, water_tile_icon(k.nvid), cx, cy, STEP - 1);
+            if (set || (on && g_rows.hover(ix, cy - ICON / 2, ix + ICON, cy + ICON / 2))) picture(VID_FRAME, 0, cx, cy, STEP);
             if (on) {
-                g_rows.area(ix, cy - ICON / 2, ix + ICON, cy + ICON / 2, [k] { choose_liquid(k.nvid); });
+                g_rows.area(ix, cy - ICON / 2, ix + ICON, cy + ICON / 2, [k] { choose_liquid(k.nvid); }, k.name.english);
                 g_rows.tip(ix, cy - ICON / 2, ix + ICON, cy + ICON / 2, ui_upper(text(k.name)), true);
             }
             ix += ICON;
         }
-        y += ICON;
+        y = cy + ICON / 2 - ROW / 2;
     } else
         for (const Liquid& k : LIQUIDS) {
             const std::string words = ui_upper(text(k.name));
             if (!on) {
-                if (k.nvid == nvid) g_rows.put(x, y, words);
+                if (k.nvid == nvid) choice(x, y, words, false, nullptr);
                 continue;
             }
             x = choice(x, y, words, k.nvid == nvid, [k] { choose_liquid(k.nvid); });
@@ -1071,14 +1242,14 @@ float draw_water_page(float y) {
         const int v = value_of(n.setting);
         const std::string shown = n.seconds ? ui_printf("%d S", v) : std::to_string(v);
         if (on) number(x, y, n.row, n.setting, shown, n.little, n.big, n.min, n.max);
-        else g_rows.put(x, y, shown);
+        else choice(x, y, shown, false, nullptr);
         y += ROW;
     }
     for (const int row : {R_REPEAT, R_RAIN_WITH}) {
         x = label(y, row);
         const int setting = row == R_REPEAT ? MS_FLOOD_REPEAT : MS_FLOOD_RAIN;
         if (on) yes_no(x, y, row, setting);
-        else g_rows.put(x, y, text(flag_of(setting) ? YES : NO));
+        else choice(x, y, text(flag_of(setting) ? YES : NO), false, nullptr);
         y += ROW;
     }
     x = label(y, R_WARNING);
@@ -1124,30 +1295,31 @@ float draw_transport_page(float y) {
         auto to = [cars, at, n](int by) {
             return [cars, at, n, by] { change_row(R_DELIVERY_CAR, {{MS_DELIVERY_VID, std::to_wstring(cars[((at + by) % n + n) % n])}}); };
         };
+        x = place(x, y, (2 * (1 + UI_CLICKABLE_EXTRA) + vid_text.size() + 2) * g_cw, value_x());   // the three together
         x = g_rows.put(x, y, "<", false, to(-1));
         x = g_rows.put(x, y, vid_text);
         g_rows.put(x, y, ">", false, to(1));
     } else {
-        g_rows.put(x, y, vid_text);
+        choice(x, y, vid_text, false, nullptr);
     }
     y += ROW;
-    g_rows.put(wrap_x(), y, fit(ui_upper(name ? name : "?"), wrap_x()));
+    wrapped(value_x(), y, ui_upper(name ? name : "?"));   // its name under it, in the column
     y += ROW;
     // the place: x, y and PICK
     x = label(y, R_DELIVERY_PLACE);
     const int px = value_of(MS_DELIVERY_X), py = value_of(MS_DELIVERY_Y);
     const std::string place = px || py ? ui_printf("%d, %d", px, py) : ui_text("MwDeliveryNoPlace", "NONE YET");
-    x = g_rows.put(x, y, place, on && !px && !py);
-    if (on) g_rows.put(x, y, ui_text("ArrPick", "PICK"), false, [] { pick(PICK_DELIVERY, false); });
+    x = choice(x, y, place, on && !px && !py, nullptr);
+    if (on) choice(x, y, ui_text("ArrPick", "PICK"), false, [] { pick(PICK_DELIVERY, false); });
     y += ROW;
     x = label(y, R_DELIVERY_RADIUS);
     const std::string radius = ui_printf("%d PX", value_of(MS_DELIVERY_RADIUS));
     if (on) number(x, y, R_DELIVERY_RADIUS, MS_DELIVERY_RADIUS, radius, 10, 50, DELIVERY_MIN_R, DELIVERY_MAX_R);
-    else g_rows.put(x, y, radius);
+    else choice(x, y, radius, false, nullptr);
     y += ROW;
     x = label(y, R_DELIVERY_LOSE);
     if (on) yes_no(x, y, R_DELIVERY_LOSE, MS_DELIVERY_LOSE);
-    else g_rows.put(x, y, text(flag_of(MS_DELIVERY_LOSE) ? YES : NO));
+    else choice(x, y, text(flag_of(MS_DELIVERY_LOSE) ? YES : NO), false, nullptr);
     return y + ROW;
 }
 
@@ -1158,6 +1330,7 @@ float draw_music_page(float y) {
     const int n = static_cast<int>(list.size());
     const float top = y;
     label(y, R_MUSIC, MUSIC_SHOWN + 2);
+    g_rows.kind = "list";   // the files: a list across both columns
     if (y == top) y += ROW;   // a short label: the list under it (a long one has moved y already)
     if (g_music_sel >= n) g_music_sel = n - 1;
     g_music_first = (std::max)(0, (std::min)(g_music_first, n - 1));
@@ -1275,23 +1448,8 @@ float draw_script_page(float y) {
     x = choice(x, y, text(YES), !own, set(false));
     choice(x, y, text(NO), own, set(true));
     y += ROW * 1.5f;
-    // what a save does, in the rows' words
-    std::string line;
-    const std::string note = narrow_upper(mission_script_note(own));
-    const size_t width = static_cast<size_t>((right_x() - col_x()) / g_cw);
-    for (size_t a = 0; a <= note.size();) {
-        size_t b = note.find(' ', a);
-        if (b == std::string::npos) b = note.size();
-        const std::string word = note.substr(a, b - a);
-        if (!line.empty() && line.size() + 1 + word.size() > width) {
-            g_rows.put(col_x(), y, line);
-            y += ROW;
-            line.clear();
-        }
-        line += (line.empty() ? "" : " ") + word;
-        a = b + 1;
-    }
-    if (!line.empty()) g_rows.put(col_x(), y, line);
+    // what a save does, in the rows' words, in the values' column
+    wrapped(value_x(), y, narrow_upper(mission_script_note(own)));
     return y + ROW;
 }
 
@@ -1315,6 +1473,82 @@ void draw_found() {
     }
 }
 
+// ---- the page's parts ----
+
+// The pages whose rows go on to a next part when they do not fit; BRIEFING shows its first page's lines down to the
+// window's last line and MUSIC pages its list by itself.
+bool pageable(int page) { return page != PAGE_BRIEF && page != PAGE_MUSIC; }
+
+float draw_page(int page, float y) {
+    switch (page) {
+    case PAGE_MISSION: return draw_mission_page(y);
+    case PAGE_BRIEF: return draw_brief_page(y);
+    case PAGE_PLAYER: return draw_player_page(y);
+    case PAGE_ENEMY: return draw_enemy_page(y);
+    case PAGE_WORLD: return draw_world_page(y);
+    case PAGE_WATER: return draw_water_page(y);
+    case PAGE_TRANSPORT: return draw_transport_page(y);
+    case PAGE_MUSIC: return draw_music_page(y);
+    default: return draw_script_page(y);
+    }
+}
+
+// A page's rows as drawn from TOP, and the first row of each of its parts.
+struct Parts {
+    std::vector<Unit> units;
+    std::vector<int> first = {0};
+};
+void show_page(int page);   // below
+int g_parts[PAGES] = {1, 1, 1, 1, 1, 1, 1, 1, 1};   // every page's parts (the strip's count)
+DWORD g_parts_when = 0;
+
+Parts measure(int page) {
+    Parts p;
+    const int was_label = g_label;
+    const std::string was_kind = g_rows.kind;
+    g_label = label_column(page);
+    g_measure = &p.units;
+    g_unit = -1;
+    g_rows.quiet = true;
+    const float end = draw_page(page, g_py + TOP);
+    g_rows.quiet = false;
+    g_measure = nullptr;
+    g_label = was_label;
+    g_rows.kind = was_kind;
+    const float area_top = g_py + TOP - ROW / 2;
+    for (size_t k = 0; k < p.units.size(); ++k) p.units[k].bottom = k + 1 < p.units.size() ? p.units[k + 1].top : end - ROW / 2;
+    if (!pageable(page) || p.units.empty() || end - ROW / 2 <= g_py + BOTTOM + ROW / 2 + 0.5f) return p;   // it fits
+    // parts of whole rows above the last line, which holds the parts' [<] n / m [>]
+    const float room = (g_py + BOTTOM - ROW / 2) - area_top;
+    float start = area_top;
+    for (size_t k = 1; k < p.units.size(); ++k)
+        if (p.units[k].bottom - start > room + 0.5f) {
+            p.first.push_back(static_cast<int>(k));
+            start = p.units[k].top;
+        }
+    return p;
+}
+
+int parts_before(int page) {
+    int n = 0;
+    for (int p = 0; p < page; ++p) n += g_parts[p];
+    return n;
+}
+
+// The next part (`by` 1) or the one before, on to the next page or the one before at the page's ends.
+void step_part(int by) {
+    const int next = g_part + by;
+    if (pageable(g_page) && next >= 0 && next < g_parts[g_page]) {
+        g_part = next;
+        g_lit_row = -1;
+        patch::log("mission window: page %d (%s), part %d / %d", g_page + 1, PAGE_NAMES[g_page].english, g_part + 1, g_parts[g_page]);
+        return;
+    }
+    const int page = (std::max)(0, (std::min)(PAGES - 1, g_page + by));
+    if (page == g_page) return;
+    show_page(page);
+    if (by < 0) g_part = g_parts[page] - 1;
+}
 // ---- the window ----
 
 void draw_search_field(POINT m) {
@@ -1353,6 +1587,7 @@ void show_page(int page) {
     page = (std::max)(0, (std::min)(PAGES - 1, page));
     if (page == g_page && g_sub == Sub::None && g_search.empty()) return;
     g_page = page;
+    g_part = 0;
     g_sub = Sub::None;
     g_error.clear();
     g_lit_row = -1;
@@ -1373,35 +1608,75 @@ void mission_panel_draw(POINT m) {
     const char* title = searching ? ui_text("PaletteSearchTitle", "SEARCH") : ui_text(PAGE_NAMES[g_page].key, PAGE_NAMES[g_page].english);
     panel_frame(VID_PICTURE, title);
     panel_picture(g_px, g_py);
-    // the strip: MISSION SETTINGS and n / 8, or the refusal of the last change
+    // every page's parts for the strip's count (measured again now and then: the language, the settings)
+    if (GetTickCount() - g_parts_when > 300) {
+        for (int p = 0; p < PAGES; ++p) g_parts[p] = static_cast<int>(measure(p).first.size());
+        g_parts_when = GetTickCount();
+    }
+    // the page shown, measured: its parts, the one shown (the search's setting's)
+    Parts page;
+    const bool rows_page = !searching && g_sub == Sub::None;
+    if (rows_page) {
+        page = measure(g_page);
+        g_parts[g_page] = static_cast<int>(page.first.size());
+        if (g_goto_row >= 0) {
+            for (size_t k = 0; k < page.units.size(); ++k)
+                if (page.units[k].row == g_goto_row)
+                    for (size_t q = 0; q < page.first.size(); ++q)
+                        if (static_cast<int>(k) >= page.first[q]) g_part = static_cast<int>(q);
+            g_goto_row = -1;
+        }
+        g_part = (std::max)(0, (std::min)(g_part, g_parts[g_page] - 1));
+    }
+    // the strip: MISSION SETTINGS and n / N (every page's parts), or the refusal of the last change
+    g_rows.kind = "strip";
     if (!g_error.empty()) {
         g_rows.put(g_px + STRIP_X, g_py + STRIP_Y + g_ch / 2, fit("! " + ui_upper(g_error), g_px + STRIP_X), true);
     } else {
         g_rows.put(g_px + STRIP_X, g_py + STRIP_Y + g_ch / 2, ui_text("PanelMission", "MISSION SETTINGS"));
-        const std::string number = ui_printf(ui_format("HelpPageNumber", "%d / %d"), g_page + 1, static_cast<int>(PAGES));
+        int total = 0;
+        for (int p = 0; p < PAGES; ++p) total += g_parts[p];
+        const std::string number = ui_printf(ui_format("HelpPageNumber", "%d / %d"), parts_before(g_page) + g_part + 1, total);
         g_rows.put(g_px + TEXT_RIGHT - number.size() * g_cw, g_py + STRIP_Y + g_ch / 2, number);
     }
     // the pages down the left, the chosen one lit and underlined
+    g_rows.kind = "page";
     for (int p = 0; p < PAGES; ++p)
         g_rows.put(g_px + LEFT, g_py + TOP + p * ROW, ui_text(PAGE_NAMES[p].key, PAGE_NAMES[p].english), p == g_page && !searching,
                    [p] { show_page(p); });
     const float y = g_py + TOP;
+    g_rows.kind = "list";
     if (searching) draw_found();
     else if (g_sub == Sub::MusicFiles) draw_music_files(y);
     else if (g_sub == Sub::Templates) draw_templates(y);
-    else switch (g_page) {
-        case PAGE_MISSION: draw_mission_page(y); break;
-        case PAGE_BRIEF: draw_brief_page(y); break;
-        case PAGE_PLAYER: draw_player_page(y); break;
-        case PAGE_ENEMY: draw_enemy_page(y); break;
-        case PAGE_WORLD: draw_world_page(y); break;
-        case PAGE_WATER: draw_water_page(y); break;
-        case PAGE_TRANSPORT: draw_transport_page(y); break;
-        case PAGE_MUSIC: draw_music_page(y); break;
-        default: draw_script_page(y); break;
+    else {
+        // the part's rows only, its first at the top (what comes before the page's first row is the first part's)
+        const int n = static_cast<int>(page.first.size());
+        g_draw_first = page.first[g_part];
+        g_draw_last = g_part + 1 < n ? page.first[g_part + 1] - 1 : 1 << 30;
+        const float shift = g_part > 0 && g_draw_first < static_cast<int>(page.units.size())
+                                ? page.units[g_draw_first].top - (g_py + TOP - ROW / 2) : 0;
+        g_units = page.units;
+        g_unit = -1;
+        g_rows.quiet = g_draw_first > 0;
+        draw_page(g_page, y - shift);
+        g_rows.quiet = false;
+        g_units.clear();
+        g_draw_first = 0;
+        g_draw_last = 1 << 30;
+        if (n > 1) {   // the parts: [<] n / m [>] on the last line
+            g_rows.kind = "pager";
+            const float py = g_py + BOTTOM;
+            float px = g_rows.put(col_x(), py, "<", false, [] { step_part(-1); });
+            px = g_rows.put(px, py, ui_printf("%d / %d", g_part + 1, n));
+            g_rows.put(px, py, ">", false, [] { step_part(1); });
         }
+    }
+    g_rows.kind.clear();
     if (has_back()) edit_draw_picture(VID_PREVIOUS, 0, g_px + PREVIOUS_X, g_py + BUTTONS_Y, STEP);
+    g_rows.kind = "search";
     draw_search_field(m);
+    g_rows.kind.clear();
     // a [-] / [+] held: again and again
     if (g_holding) {
         const DWORD now = GetTickCount();
@@ -1465,7 +1740,8 @@ bool mission_panel_message(UINT m, WPARAM w, POINT mouse) {
         else if (g_sub == Sub::MusicFiles) g_files_page += by;
         else if (g_sub == Sub::Templates) g_template_page += by;
         else if (g_page == PAGE_MUSIC) g_music_first = (std::max)(0, g_music_first + by * MUSIC_SHOWN);
-        else if (g_page == PAGE_ENEMY) g_train_first = (std::max)(0, g_train_first + by * TRAINS_SHOWN);
+        else if (g_parts[g_page] > 1 && g_part + by >= 0 && g_part + by < g_parts[g_page]) step_part(by);   // the page's parts
+        else if (g_page == PAGE_ENEMY) g_train_first = (std::max)(0, g_train_first + by * TRAINS_SHOWN);   // then its list
         return true;
     }
     case WM_KEYDOWN:
@@ -1488,6 +1764,7 @@ bool mission_panel_message(UINT m, WPARAM w, POINT mouse) {
         if (g_typing) return true;
         if (w == VK_UP || w == VK_DOWN) {
             if (!g_search.empty()) g_found_pick = (std::max)(0, g_found_pick + (w == VK_UP ? -1 : 1));
+            else if (g_sub == Sub::None) step_part(w == VK_UP ? -1 : 1);   // the parts, then the next page
             else show_page(g_page + (w == VK_UP ? -1 : 1));
             return true;
         }
@@ -1496,7 +1773,8 @@ bool mission_panel_message(UINT m, WPARAM w, POINT mouse) {
             if (g_sub == Sub::MusicFiles) g_files_page = (std::max)(0, g_files_page + by);
             else if (g_sub == Sub::Templates) g_template_page = (std::max)(0, g_template_page + by);
             else if (g_page == PAGE_MUSIC) g_music_first = (std::max)(0, g_music_first + by * MUSIC_SHOWN);
-            else if (g_page == PAGE_ENEMY) g_train_first = (std::max)(0, g_train_first + by * TRAINS_SHOWN);
+            else if (g_parts[g_page] > 1 && g_part + by >= 0 && g_part + by < g_parts[g_page]) step_part(by);   // the page's parts
+            else if (g_page == PAGE_ENEMY) g_train_first = (std::max)(0, g_train_first + by * TRAINS_SHOWN);   // then its list
             return true;
         }
         return w != VK_F1;   // F1: the panel's (it closes)
@@ -1621,3 +1899,15 @@ std::string mission_panel_pick_status(int x, int y) {
 
 // Test mode (editor.cpp's panel commands): what the window's last frame drew.
 const PanelRows& mission_panel_rows() { return g_rows; }
+
+// Test mode (the H step's dump): the window's columns and page as the last frame laid them out - the page list's left
+// edge, the labels' and the values' columns, the right edge, the rows' top and bottom (the last line's bottom).
+std::string mission_panel_layout() {
+    int total = 0;
+    for (int p = 0; p < PAGES; ++p) total += g_parts[p];
+    return ui_printf("panel layout: page %d %s, part %d / %d, strip %d / %d, list %.0f, labels %.0f, values %.0f, right %.0f, top %.0f, "
+                     "bottom %.0f, %s",
+                     g_page + 1, PAGE_NAMES[g_page].english, g_part + 1, g_parts[g_page], parts_before(g_page) + g_part + 1, total,
+                     g_px + LEFT, col_x(), value_x(), right_x(), g_py + TOP - ROW / 2, g_py + BOTTOM + ROW / 2,
+                     !g_search.empty() ? "the search" : g_sub != Sub::None ? "a sub-page" : "the page");
+}

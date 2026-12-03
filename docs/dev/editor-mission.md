@@ -121,10 +121,9 @@ a click on it does nothing; Help opens page 9), the menu page (VID 484), the men
 header, objectives, win, loss), BRIEFING, PLAYER (side, money, the arrivals or the authors' reinforcement and its train),
 ENEMY (the start trains, the factory's plan, the attackers at once), WORLD (time of day, weather, how often, lightning,
 fliers), WATER (the rising water), MUSIC and SCRIPT - are a list down the left as the palette's groups (`MissionPage...`
-keys; the chosen one lit and underlined, Up / Down or the wheel over the list turn them), "n / 8" on the strip, and the
-chosen page's rows on the right: a label (its column as wide as the page's longest label of up to 16 characters, a
-longer one has its values on the next row) and clickable choices that go on under the label when the row is full - the
-player's side with a square of its colour; numbers as `[-] n [+]` (Shift a big step; held 0.4 s they step every 70 ms,
+keys; the chosen one lit and underlined, Up / Down or the wheel over the list turn them), "n / N" on the strip, and the
+chosen page's rows on the right in two columns - the labels, and what each row offers in a column of its own ("The two
+columns and the parts" below) - the player's side with a square of its colour; numbers as `[-] n [+]` (Shift a big step; held 0.4 s they step every 70 ms,
 the whole hold one step of the history); the title, header and the water's warning typed in the window (a click, the
 keys, Enter or a click elsewhere keeps it, Esc leaves it; not editable where they are the map's name); the four long
 texts as their first lines and EDIT..., a small Windows box over the game (`text_box`: the prototype's green colours -
@@ -161,6 +160,40 @@ made in the window and the same settings given to the prototype's dialog (step M
 texts and briefing byte for byte (the `.map` differs between any two runs in the objects' animation state); step M
 on the new build saves the same `.lgc` too. The 20 missions were not run (nothing they play changed).
 
+**The two columns and the parts** (2026-12-03, the maintainer's wish of that day: he framed the labels' and the
+choices' columns of the WORLD page and asked that they hold; `editor_mission_panel.cpp` "drawing a row", `PanelRows`'
+`quiet` and `kind`). Every page of Mission settings has two columns: the labels from the column after the page list,
+and from the values' column - one place a page, after its longest label of up to 16 characters in the language shown
+(`label_column`, the same rule on every page; a longer label has its values on the next line) - what each row offers,
+up to the frame's inside (`right_x`). A row's choices that do not fit go on in the next line at the values' column,
+never back under the labels (`place`, `choice`): the player's sides with their colour squares (now clickable too), the
+weathers, the fliers, the liquids' pictures (as many a line as fit), the numbers' `[-] n [+]` as one piece. A choice
+wider than the whole values' column - a long word of a pack - gets a line of its own and ends at the right edge,
+starting as far left as it needs (the label's line only when it leaves the label free); the test log calls it
+"wide" - none is, in the six packs at 1024 x 768, 1920 x 1080 and the interface twice as big. A text longer than the
+column - a car's name, a typed line, the script page's note - is wrapped at its spaces into lines of the column, a
+typed line's lines each clickable (`wrapped`). The long texts' previews (objectives, win, loss, the briefing's first
+page) are in the values' column too, wrapped there, as many lines as the row had (the briefing down to the last line),
+the last ending with ".." when there is more - an excerpt; EDIT... shows it whole. Lists stay blocks across both
+columns, indented under their first line: the start trains (each train's second and third lines one character in, so
+TEMPLATE... FIGHTS PATROLS fit on a line), the music files, the search's finds, the sub-pages. A row of no values
+(F IN THE EDITOR: ITS PREVIEW) is a note across both columns. More lines mean that a page may not fit between the
+window's top and last line: the page is first drawn quietly (`measure`: `PanelRows::quiet` - nothing drawn, clickable
+or recorded) to learn where each row starts and ends (a row: a label and what goes under it, or a start train; never
+split), and the rows that do not fit go on to the page's next part, its last line `[<] n / m [>]`. The strip counts
+the parts of every page ("6 / 11"); Up / Down and the wheel go through the parts and on to the next page, PgUp / PgDn
+and Left / Right through the parts first (then the start trains' own pages), a click on a page in the list to its first
+part, and the search to the part that has the setting it found. BRIEFING and MUSIC lay themselves out as before (the
+briefing's lines down to the last line, the music list's own pages). With the rising water, fliers, a car to bring
+and four start trains set, the window has 11 parts in English, Polish, German and Russian (WORLD and WATER two each;
+Polish 12 while the list shows its first three start trains, whose third line wraps) and 10 in Czech and Hungarian,
+whose shorter weather words keep WORLD on one; on the bare sandbox 10 in English, Polish and German (WORLD two) and 9
+in Czech, Hungarian and Russian - 9 everywhere before (changes.md 155). Test mode: each text and choice is recorded with its kind - label, value, wide, list, note, pager, page,
+strip, search - and step H also logs the window's columns (`mission_panel_layout`: the page list's left edge, the
+labels', the values', the right edge, the rows' top and bottom, page and part), which `check_columns.py` of the round's
+notes checks for every page: labels at their column, values in theirs, nothing past the right edge or below the last
+line, no two boxes overlapping. The Arrivals panel and the factory's share `PanelRows` but not these functions: only
+the two new members, off for them, so they draw as before.
 **The player's side** (2026-11-29, after SHEN-KA-DOO, which plays the enemy's side by swapping the colours
 of armies 0 and 1 in a function of its own; `game/maps/script/armyside.lgc`, `editor_mission.cpp`,
 `army_colours.cpp`). The row "Player's side:" of Mission settings (right column, under the fliers) chooses

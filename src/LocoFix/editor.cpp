@@ -122,6 +122,7 @@ void logical_to_window(POINT& p);                // screen_scaling.cpp
 const PanelRows& factory_rows();                // editor_factory.cpp: what the panel's last frame drew (test mode)
 const PanelRows& arrivals_rows();               // editor_arrivals.cpp: the same of the Arrivals panel
 const PanelRows& mission_panel_rows();          // editor_mission_panel.cpp: the same of the Mission settings window
+std::string mission_panel_layout();             // editor_mission_panel.cpp: its columns and page, for the test log
 bool edit_test_pick(int nvid, int army);   // editor_edit.cpp: test mode - the palette object to place
 void new_map_dialog(HWND owner);                // editor_newmap.cpp
 bool new_map_for_test(const std::string& text);  // editor_newmap.cpp
@@ -1862,9 +1863,11 @@ LRESULT CALLBACK editor_wndproc(HWND window, UINT m, WPARAM w, LPARAM l) {
                 const int scale = edit_interface_scale();   // the boxes are the interface's screen's (editor_edit.cpp)
                 if (data->dwData == TEST_PANEL_ROWS) {
                     patch::log("panel rows: %d (the interface's screen, scale %d)", static_cast<int>(rows.size()), scale);
+                    if (&panel == &mission_panel_rows()) patch::log("%s", mission_panel_layout().c_str());   // its columns
                     for (size_t i = 0; i < rows.size(); ++i)
-                        patch::log("panel row %d %s %.0f,%.0f-%.0f,%.0f %s", static_cast<int>(i), rows[i].choice ? "choice" : "text",
-                                   rows[i].l, rows[i].t, rows[i].r, rows[i].b, rows[i].text.c_str());
+                        patch::log("panel row %d %s %.0f,%.0f-%.0f,%.0f %s%s%s", static_cast<int>(i), rows[i].choice ? "choice" : "text",
+                                   rows[i].l, rows[i].t, rows[i].r, rows[i].b, rows[i].text.c_str(), rows[i].kind.empty() ? "" : " | ",
+                                   rows[i].kind.c_str());
                     return TRUE;
                 }
                 int n = std::atoi(path.c_str());

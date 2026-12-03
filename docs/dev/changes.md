@@ -1721,6 +1721,21 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       point and the post snapped to it, as the drop then put them; Esc and the right button in mid-drag: all back, no
       step. The same scripted drags let go and saved by the build before and after the change: the same objects, places,
       directions and script; only the memory addresses the map keeps for the objects and the cars' couplings differ.
+  155. Mission settings in two columns (`editor_mission_panel.cpp`, `editor_rows.h` `quiet` / `kind`, `editor.cpp` step H;
+      editor-mission.md "The two columns and the parts"; the maintainer's wish of 2026-12-03, his frames on the WORLD
+      page): on every page the labels keep their column and what a row offers starts at the values' column - one place
+      a page, after its longest label - and wraps there, never back under the labels; a choice wider than the column
+      gets a line of its own ending at the frame (none is, in any pack); names, typed lines and notes wrap at their
+      spaces; the long texts' previews are excerpts in the values' column. A page that no longer fits goes on to a
+      next part (`[<] n / m [>]` on its last line; the strip counts every part, the keys and the wheel go through them,
+      the search goes to the part of its setting). The colour squares of the player's side are clickable too.
+      Checked in the test rig by a dump of every drawn box per page and part (step H, with each box's kind and the
+      window's columns) and a check of it (labels at their column, values in theirs, nothing past the frame or below
+      the last line, no overlaps): all nine pages and their parts in all six packs at 1024 x 768 (the bare sandbox and
+      one with the rising water, fliers, a car to bring and four start trains), 1920 x 1080 and the interface twice as
+      big - no failure; METEORITEN on the fourth line of the German weather clicked by its drawn box: `RAIN_TYPE 4`
+      saved. 9 parts before in every pack; now 9-12 by pack and settings. The Arrivals and factory panels share
+      `PanelRows` but not its new members, which are off for them (not run in the rig for this change).
   156. one army for everything placed in the editor (`editor_panel.cpp` `g_palette_army`; editor-ui.md "The bar's
       tools and the army placed"; the maintainer, 2026-12-03). The Vehicles palette kept an army row of its own
       (OURS at the start) beside the row of All objects, which the bar's factory, repair point, fort and mining

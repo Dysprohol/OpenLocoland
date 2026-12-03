@@ -30,6 +30,7 @@ void PanelRows::begin(POINT mouse) {
 }
 
 void PanelRows::tip(float l, float t, float r, float b, const std::string& text, bool first) {
+    if (quiet) return;
     if (first) tips_.insert(tips_.begin(), {l, t, r, b, text});
     else tips_.push_back({l, t, r, b, text});
 }
@@ -52,7 +53,8 @@ const char* PanelRows::tip_at(POINT m, float* box) const {
 
 void PanelRows::hold_area(float l, float t, float r, float b, std::function<void()> click, std::vector<int> choices,
                           std::function<void(int)> pick, const char* name) {
-    if (record) shown_.push_back({l, t, r, b, name, true});
+    if (quiet) return;
+    if (record) shown_.push_back({l, t, r, b, name, true, kind});
     holds_.push_back({l, t, r, b, std::move(click), std::move(choices), std::move(pick)});
 }
 
@@ -61,7 +63,7 @@ float PanelRows::hold_text(float x, float y, const std::string& text, std::funct
     const std::string shown = ui_clickable(text);   // a choice: in brackets
     const float w = shown.size() * cw, t = y - ch / 2;
     const bool over = hover(x - 2, y - ROW / 2, x + w + 2, y + ROW / 2) || (pressed_ && hold_.l == x - 2 && hold_.t == y - ROW / 2);
-    edit_draw_text(over ? LIT : FONT, x, t, shown.c_str(), STEP);
+    if (!quiet) edit_draw_text(over ? LIT : FONT, x, t, shown.c_str(), STEP);
     hold_area(x - 2, y - ROW / 2, x + w + 2, y + ROW / 2, std::move(click), std::move(choices), std::move(pick), text.c_str());
     return x + w + cw;
 }
@@ -129,9 +131,10 @@ float PanelRows::put(float x, float y, const std::string& text, bool current, st
     const std::string shown = act ? ui_clickable(text) : text;
     const float w = shown.size() * cw, t = y - ch / 2, inner = shown.size() > text.size() ? cw : 0;
     const bool over = act && hover(x - 2, y - ROW / 2, x + w + 2, y + ROW / 2);
+    if (quiet) return x + w + cw;
     edit_draw_text(current || over ? LIT : FONT, x, t, shown.c_str(), STEP);
     if (current && act) edit_fill(x + inner, t + ch, x + w - inner, t + ch + 2, 0xe0f0e080);
-    if (record) shown_.push_back({x, t, x + w, t + ch, text, act != nullptr});
+    if (record) shown_.push_back({x, t, x + w, t + ch, text, act != nullptr, kind});
     if (act) items_.push_back({x - 2, y - ROW / 2, x + w + 2, y + ROW / 2, std::move(act)});
     return x + w + cw;
 }
@@ -143,7 +146,8 @@ float PanelRows::number(float x, float y, const std::string& shown, std::functio
 }
 
 void PanelRows::area(float l, float t, float r, float b, std::function<void()> act, const char* name) {
-    if (record) shown_.push_back({l, t, r, b, name, true});
+    if (quiet) return;
+    if (record) shown_.push_back({l, t, r, b, name, true, kind});
     items_.push_back({l, t, r, b, std::move(act)});
 }
 

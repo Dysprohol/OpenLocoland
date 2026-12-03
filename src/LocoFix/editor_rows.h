@@ -55,9 +55,15 @@ public:
         float l, t, r, b;
         std::string text;
         bool choice;
+        std::string kind;   // what the panel said it is (`kind` when it was drawn): "label", "value", ... or empty
     };
     static bool record;
     const std::vector<Drawn>& drawn() const { return shown_; }
+    // What the next texts and choices are, for the test log (a panel that lays out columns says which is which).
+    std::string kind;
+    // Quiet: put, number, area, tip and the hold's texts only say where the next one goes - nothing is drawn,
+    // nothing can be clicked, nothing recorded (a panel measuring its rows before it draws them: Mission settings).
+    bool quiet = false;
 
 private:
     struct Item {
