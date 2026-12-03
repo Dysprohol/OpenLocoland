@@ -635,12 +635,14 @@ odcinek.
 
 Żeby podmienić podsypkę pod gotowym torem, np. zwykłą na wulkaniczną, wybierz **Tory** → **TRYB:
 MALUJ PODSYPKE** → **KLADZIE: OBIEKTY**. Kliknij obrazek podsypki w rzędzie i przeciągnij wzdłuż szyn.
-Szyny, których sięga pędzel (pokazują je kropki), dostają nową podsypkę. Prawy przycisk albo Shift
-zabiera podsypkę, także luźną, zostawioną przez starszą wersję edytora. **POD CALA MAPA** podmienia
-ją pod każdą szyną naraz. Nic nie zostaje luzem na ziemi, a obraz terenu jest nietknięty.
+Szyny, których sięga pędzel (pokazują je kropki), dostają nową podsypkę. Przeciąganie prawym
+przyciskiem (albo z Shiftem) zabiera podsypkę spod pędzla, więc kawałek toru może znów zostać bez niej;
+jedno przeciągnięcie to jedno cofnięcie. **POD CALA MAPA** podmienia ją pod każdą szyną naraz. Nic nie
+zostaje luzem na ziemi, a obraz terenu jest nietknięty. Jeśli prawy przycisk nic nie znajduje, to
+podsypka jest tam wmalowana w teren: zabierzesz ją w **KLADZIE: PAS**.
 
-Podsypka wybrana w palecie (temat **KOLEJ**) albo w rzędzie dekoracji też otwiera MALUJ PODSYPKE z tą
-podsypką. Malowanie terenu maluje już tylko tekstury.
+Podsypka wybrana w palecie (temat **KOLEJ**) albo w rzędzie dekoracji to zwykła dekoracja (zob.
+„Ozdoby”). Malowanie terenu maluje już tylko tekstury.
 
 **KLADZIE: PAS** działa inaczej: wmalowuje pas żwiru w obraz terenu pod szynami, nad którymi przejdzie
 pędzel. Tak zrobiły to trzy misje, zamiast kłaść obiekty. Ustawiasz **RODZAJ**, **SZEROKOSC** (28 px,
@@ -969,8 +971,7 @@ Pamiętaj o zasadzie gry: fabryka, punkt naprawczy i fortyfikacja stoją **na to
 
 ### 8. Ozdoby
 
-**Dekoracje** to trawa, krzaki, kwiaty, kamienie, bruk, podsypki (one zmieniają podsypkę torów, zob.
-„Podsypka” wyżej), wraki... We Wszystkich obiektach każda jest w temacie swojego terenu, a wszystkie
+**Dekoracje** to trawa, krzaki, kwiaty, kamienie, bruk, podsypki, wraki... We Wszystkich obiektach każda jest w temacie swojego terenu, a wszystkie
 razem są na jednej liście, **DEKORACJE**. `[` `]` w dowolnym narzędziu kładą ją na rząd nad paskiem.
 
 Rząd pokazuje temat (strzałki zmieniają strony), nad dekoracją pod wskaźnikiem widać jej nazwę, a
@@ -980,6 +981,11 @@ nigdy bliżej niż ustawiony odstęp (`<` `>`). Shift+przeciąganie je zbiera.
 
 Dekoracja wybrana we **Wszystkich obiektach** stawia się tak samo. Gdy stamtąd stawiasz drzewo, dom
 czy co innego, rząd nad paskiem też pokazuje jego temat.
+
+Podsypka postawiona w ten sposób to łata żwiru do ozdabiania, gdziekolwiek: leży tak głęboko jak pod
+szyną, więc wygląda jak podsypka toru, a obracasz, podnosisz, kopiujesz i usuwasz ją jak każdą
+dekorację. Postawiona dokładnie tam, gdzie leży szyna, staje się podsypką tej szyny (i odtąd idzie
+razem z nią). Podsypkę pod samym torem zmieniasz w MALUJ PODSYPKE narzędzia Tory („Podsypka” wyżej).
 
 **Pomoce przy stawianiu** są w rzędzie nad paskiem, gdy coś stawiasz (strona pomocy 30); na początku
 wyłączone.
