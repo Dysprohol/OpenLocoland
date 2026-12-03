@@ -1056,7 +1056,9 @@ mission 4's crossing saved as a map of the template (`gSW` ... `gSE`): a locomot
 each of the four gates was caught at that gate (`gate hits vid 5 army 0 at 955,876` from the south-west, `1016,833`
 north-east, `968,832` north-west, `1030,876` south-east); with an enemy citadel the enemy's locomotive drove through
 unharmed (hp 100 all the way) and a neutral one was caught; with a citadel of the player's the neutral and the
-player's drove through and the enemy's was caught. Pictures of a cycle: only the southern grates show - the
+player's drove through and the enemy's was caught (a citadel of the player's on l02's enemy patrol line, from wholes.lgc,
+caught the enemy's mortar carts too). On l18 both authors' citadels were left to `GratesTact` and ours hit a
+neutral locomotive at its own gate. Pictures of a cycle: only the southern grates show - the
 northern ones stand behind the building, the game's one view looks from the south (a difference picture of the
 grates up and down marks the southern arches only, while the log has all four moving). Beside the authors' on l04
 (after its 15 s opening scene): the authors' citadel left to `GratesTact` (`CITADEL at 994,858 is the authors'`), ours
