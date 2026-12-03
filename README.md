@@ -53,7 +53,9 @@ PICTURES TO ADD (shot in notes\wydania\v0.2.14-materials\shots\ -> docs/img/):
 ![OpenLocoland logo](docs/img/openlocoland_logo.png)
 
 <!-- CHANGED: the main picture's content (shot 13a/b/c), same file name -->
-![A battle of armed trains in OpenLocoland on a wide screen](docs/img/widescreen.jpg)
+![A battle of armed trains on the custom map Shen-Ka-Doo, at 1920 x 1080](docs/img/widescreen.jpg)
+
+*A staged battle on the custom map Shen-Ka-Doo, made by owczar in the map editor.*
 
 <!-- CHANGED: the opening description (project-description-2026-12-03.md, point 2) -->
 **Locoland** (Gromada, 2003) is a little-known strategy game about armed trains: you lay track,
