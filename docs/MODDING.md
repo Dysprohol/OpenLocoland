@@ -212,6 +212,15 @@ the drawn pixels, so they fit by themselves.
 the game hits and picks: shells, the mouse in play, and the editor for a picture it cannot read. The game's trees
 have 71 / 47 / 80 (a big one) or 38 / 32 / 48 (a small one); 384 would make a tree you can click from far away.
 
+You don't have to work them out. Leave the three cells empty (or write `-1`), and the game measures your picture
+when it starts: how wide the drawn part is, two thirds of that for the depth, and how high its tallest pixel stands.
+`logs\mods.txt` then says what it took, for example `my-mod:tree: sizes 33 22 66 from its picture vid\tree.vid`. If you
+give one of them yourself, that one stays and the others are measured. The same in RESTool's `OBJ.ini`: `SizeXYZ=` with
+nothing after it, or `SizeXYZ=-1 -1 -1`. The numbers come out close to what the game's authors gave their own trees
+and bushes, a little bigger, because they cover the whole picture. A picture without heights is measured too, only its
+height is then how far it reaches above the middle of the frame - one more reason to give it heights and the foot in
+the middle.
+
 **An icon** (the state bar, a factory's panel, the editor) is optional. Without one, the game makes it for
 you from the picture: the object turned toward you, in grey, on the game's dark cell with the gold frame,
 just like the game's own icons. If you want to draw your own, save it as `icons\<name>.png` (the name from

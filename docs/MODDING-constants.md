@@ -245,7 +245,7 @@ code, the scripts' header (`VID_...`, the names the game's own scripts read the 
 | `spriteClass` | **`SpriteClass`** | how the engine runs it (above) | header `VID_CLASS` |
 | `flags` | **`Property`** | switches (above) | per bit, above |
 | `moveMask` | **`MoveMask`** | what it bumps into (above) | header `VID_MOVE_MASK`; `Object_ResolveCollision` |
-| `sizeX`, `sizeY`, `sizeZ` | `SizeXYZ` | width, depth and height in pixels | yes: collisions and the picture's box |
+| `sizeX`, `sizeY`, `sizeZ` | `SizeXYZ` | width, depth and height in pixels; a mod's new type may leave them out (empty, or `-1`): then measured from its picture ([dev/mods.md](dev/mods.md) "Sizes from the picture") | yes: collisions and the picture's box |
 | `maxHp` | **`MaxHP`** | hit points | header `VID_MAXHP` |
 | `speed` | **`MaxSpeed`** | top speed (the file holds px/s; 999999: does not move) | header `VID_SPEED` |
 | `speedZ` | **`MaxZSpeed`** | top speed up and down | not checked |

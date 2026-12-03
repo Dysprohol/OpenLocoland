@@ -1556,6 +1556,17 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       swallowed the fault and the game went on (Wine logged it three times a start); an emulator on an ARM phone
       did not, and the game hung there. On Windows it did not happen in the test rig (the window gets no mouse
       position that early). The cursor is now moved only when it exists; once it does, nothing changes.
+  143. a mod's sizes from its picture (`vid_sizes.h`, `mods_merge.h` `apply_mod`, `tools/res_tool.py` `picture_sizes`;
+      mods.md "Sizes from the picture"; the modder of the tree, Discord 2026-12-03: "calculate bounds from the sprite
+      itself if they are not defined (for example have value, like, -1), same as shadows?"). A new type of a mod that
+      leaves `sizeX`, `sizeY` or `sizeZ` out - an empty cell, or `-1` (any number below 0), in `OBJ.ini` `SizeXYZ=` or
+      `SizeXYZ=-1 -1 -1` - gets it from its picture as the game starts, each of the three on its own: the drawn width,
+      two thirds of it for the depth, the tallest pixel's height (without heights, how far the picture reaches above
+      its middle), the middle value over the looks it stands in. A size the modder wrote stays, and a row that changes
+      one of the game's types is never measured. On the game's own trees, bushes and decorations the measure lands on
+      average a quarter or less away from the authors' numbers, a little larger, as it covers the whole picture. A
+      picture that cannot be measured gives a bush's 30 20 30; nothing is refused. `logs\mods.txt` says for each type
+      what it took ("sizetest:tree: sizes 33 22 66 from its picture vid\tree5.vid").
   144. the licence texts in the game folder (`tools/build.py` `NOTICES`, `tools/release.py`; the maintainer,
       2026-12-03): every built and installed game has `OpenLocoland-LICENSE.txt` - our licence, the GPLv3 of the
       repository's `LICENSE`, which covers our work only, under a name that says whose it is - and

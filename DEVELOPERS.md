@@ -75,7 +75,7 @@ Paragraphs: Container; objects.res; Editing objects.res; Map; Demo; Editing maps
 
 Sections: "Mods".
 
-Paragraphs: What a mod may carry; What a mod cannot do yet; A mod's folder; The tables; Names, not numbers; Names in a cell; RESTool's files; The mod's own files; Names for the player; The editor's palette; In a factory; Icons; The cheat keys; Several mods together; The numbers and their limit; Maps with mods' objects; Mods a map brings along; The mods a map uses; Switching mods off; Checking a mod without the game; The test mod: a mortar of its own; A mod's own sound; Which sound an object plays; A picture of one's own; Turning, shadow and where the object stands; A mod's ground textures; Checked in the test rig; How the game applies mods.
+Paragraphs: What a mod may carry; What a mod cannot do yet; A mod's folder; The tables; Names, not numbers; Names in a cell; RESTool's files; The mod's own files; Names for the player; The editor's palette; In a factory; Icons; The cheat keys; Several mods together; The numbers and their limit; Maps with mods' objects; Mods a map brings along; The mods a map uses; Switching mods off; Checking a mod without the game; The test mod: a mortar of its own; A mod's own sound; Which sound an object plays; A picture of one's own; Turning, shadow and where the object stands; Sizes from the picture; A mod's ground textures; Checked in the test rig; How the game applies mods.
 
 ### [engine.md](docs/dev/engine.md) (~41 KB)
 

@@ -626,7 +626,7 @@ the left, the viewer's side and above; direction 0 is north and the next ones tu
 the object's place is the middle of the frame. A type's row says what frames it needs: `nDir` directions, and
 per direction the frames of each animation it names - in the file ordered by animation, then direction,
 then step (a `STAND` 1 and `FIGHT` 6 gun in 32 directions: 32 + 32 x 6 = 224 frames). `sizeX/Y/Z` are the box
-the game hits and picks. A dead form is a type of its own with its own picture. Whatever tool draws it, the
+the game hits and picks (left out, they are measured from the picture: "Sizes from the picture" below). A dead form is a type of its own with its own picture. Whatever tool draws it, the
 mod needs a `.vid` of that layout - a sprite with its frames in that order, the height of each pixel
 (imageFlags 4) and the shadow points - for the game to draw, cover and shade it as its own (points missing from a
 picture with heights LocoFix makes, below).
@@ -708,6 +708,79 @@ step 4 has the same for modders). What the engine does, from the decompiled code
   other with its foot there; the corner marks of a selection fitted both pictures. The game's own trees and bushes (123, 134,
   936) placed through their looks without mods as before. The pictures: `build\rig\looks1` - `looks3` of the branch.
   Not seen there: the yellow ring (see above); the modder's own screenshot shows it halfway up his cropped tree.
+
+**Sizes from the picture** (`vid_sizes.h`, `mods_merge.h` `apply_mod`, `res_tool.py` `picture_sizes`; the same modder,
+Discord 2026-12-03: "calculate bounds from the sprite itself if they are not defined (for example have value, like,
+-1), same as shadows"; changes.md 143). A new type of a mod (a named row) may leave `sizeX`, `sizeY` and `sizeZ` out: a
+cell left empty (or the column not there) or a number below 0 (`-1`; in `OBJ.ini` `SizeXYZ=` with nothing after it, or
+`SizeXYZ=-1 47 -1`) is measured from the type's picture at the merge, each of the three on its own; a size written
+(0 too) stays. A row that changes one of the game's types is never measured: an empty cell there leaves the value as it
+was, and `-1` is written as it is, as before. The picture is the one `imageFile` names: the mod's own file, else the
+game's (the game folder's, as the engine opens it). The measure, in the looks the type stands in (the first frame of
+each of its `nDir` directions, as `Object_SetDirection` picks them: the direction times the frames a direction of its
+first animation with frames, after the `STAND 1` above), each around the object's place, the middle of the picture's
+box:
+
+- `sizeX` the drawn pixels' width,
+- `sizeY` two thirds of `sizeX`: the ground under a round thing seen at the game's camera pitch (about 40 degrees, "A
+  picture of one's own") is about that much shallower on the screen than wide, and the authors gave most of their types
+  so (the median of their sizeY / sizeX is 0.71),
+- `sizeZ` the tallest pixel's height (depth / 8 - 128, imageFlags 1 | 4 | 8); without heights (`0x9`) how far the drawn
+  rows reach above the middle of the box - right for a picture with the foot in the middle, half the thing for a cropped
+  one,
+
+each the lower median over the looks (a type whose looks are different trees, as the game's with `P_RandBirth`, gets a
+typical one's; a car turning through 32 a middle one's), at least 1, rounded to whole pixels. A picture that cannot be
+measured - no `imageFile`, no such file, not a picture, a texture, compressed frames, no drawn pixel - gives 30 20 30, the
+game's bush's (VID 936), and nothing is refused. `logs\mods.txt` has a line for each type measured, after its mod's line:
+
+```
+looktest:tree: sizes 33 22 66 from its picture vid\tree5.vid
+looktest:part: sizeX 33, sizeZ 66 from its picture vid\tree5.vid
+looktest:flat: sizes 33 22 66 from its picture vid\tree5_flat.vid (no heights of its pixels: sizeZ is how far it reaches above its middle)
+looktest:car: sizes 22 15 28 from the game's picture vid\258.vid
+looktest:odd: sizes 30 20 30 (a bush's) - its picture vid\odd.vid cannot be measured: compressed frames
+```
+
+Not an owner's value, as `STAND 1`: a mod that requires this one may give the sizes. `res_tool.py mods` gives the same
+(it takes the game's pictures from the folder of the `objects.res` it is given).
+
+The rule was chosen on the game itself: the 338 types the editor can place (decorations, trees and bushes, cars, units,
+buildings; not shells, sprites, the interface, rails or regions) whose pictures have heights, measured so and set
+against their authors' sizes (by two scripts kept outside the repository, `measure_sizes.py` and `analyse_looks.py`). The
+median of |measured - the authors'| / the authors', and the share within 25 %:
+
+| kind (types) | sizeX | sizeY | sizeZ | sizeZ without heights |
+| --- | --- | --- | --- | --- |
+| trees and bushes, `P_RandBirth` (53) | 25 % (51 %) | 26 % (49 %) | 31 % (40 %) | 34 % |
+| other decorations (231) | 29 % (48 %) | 25 % (50 %) | 16 % (61 %) | 31 % |
+| cars (22) | 21 % (95 %) | 22 % (100 %) | 45 % (23 %) | 20 % |
+| units (21) | 31 % (38 %) | 26 % (48 %) | 43 % (29 %) | 43 % |
+| buildings (4) | 28 % | 37 % | 100 % | 102 % |
+
+Where it is off, the authors' numbers are mostly not the picture's: 21 of the 22 cars have 48 32 20 (a locomotive
+standing 29-37 px high), the factory and the repair point 100 70 70 (their pictures 150 and 130 px high), and eight of
+the trees 8 5 4, 8 5 40 or 2 2 2 (small boxes, it seems on purpose). For the rest the
+measure is a little larger than the authors', as it covers the whole crown: the big tree 122 85 57 101 (the authors'
+71 47 80), the small tree 123 41 27 44 (38 32 48), the bush 936 25 17 16 (30 20 30), Charybdis's mortar 258 22 15 28
+(10 10 20). Other rules tried were worse over all kinds: the first look alone (cars 38 % off in sizeX: frame 0 shows
+a car end-on), the widest look (trees 48 % off: their looks are different trees), the ground's depth from the pixels'
+heights (y + z: trees 156 % off; the crowns' heights do not reach the ground) or twice its front half (close for cars,
+42 % off for trees).
+
+Checked in the rig (2026-12-03, the template map, English, 1024 x 768) with the five-look test tree of "Turning,
+shadow and where the object stands" in a test mod: the cropped tree with its sizes left out, the same with the modder's
+384 384 384, the tree with its foot in the middle with `-1 -1 -1`, the one without heights left out, and two of the
+middle one with flag 0x40 (left out and 384). `mods.txt`: "sizes 33 22 66 from its picture" for each measured one (the
+one without heights with its note), none for the 384s. In the editor a click on each crown selected it and a click 40 px
+beside it selected nothing, the 384 tree's too: the editor picks by the drawn pixels ("The picture under the cursor",
+editor-objects.md), so the sizes do not change it. The engine's own debug view (`DebugMode=1` under `[game]` of
+`Locoland.cfg`, the key O: `Object_DrawDebugBox`, half `sizeX` and half `sizeY` around the object's place and a line
+`sizeZ` up) showed, in the editor and in play, the measured trees' boxes 33 x 22 at their places with a 66 px line, the
+game's tree 123 its 38 x 32 beside them, and the 384 tree a box 384 px wide over three trees with its line out of the
+picture's top. Not shown: the pointer's object in play (`Player_HandleInput`, `GetSpriteScr`) stayed empty over every
+object in those runs, the game's tree and a placed factory included, so whether a box makes a tree pickable in play was
+not seen; nor were shells hitting it.
 
 **A mod's ground textures** (`editor_ground.cpp` `read_own_textures`, `mods.cpp` `mods_in_use`, since 2026-12-03;
 a modder's request on Discord). A mod's `textures\` folder holds pictures for the editor's Paint the ground tool - PNG,
@@ -815,4 +888,7 @@ map's copy alone, a tie with `mods\`, a newer copy with a map, a mod folder whos
 notes, the picture's path), and on 4 cases of the mods a map uses (`map_mods`: by its objects, needed by
 `requires=`, only in its scripts - another map's copy, one found nowhere, comments that are not tags -, and the
 map's own folder: a used mod packed from the newer copy in `mods\`, values-only mods kept with what they require,
-an unused one left).
+an unused one left), and on 2 cases of sizes from the pictures (`SIZE_CASES`: in the tables - sizes given and kept, left
+out, `-1`, one given and two measured, a `STAND` of two frames a direction, a picture without heights, the game's
+picture, a missing file, a file that is not a picture, no picture, a game type's empty cell and `-1` - and in `OBJ.ini`:
+the report's lines word for word and the sizes in the merged file, with test pictures the test makes).
