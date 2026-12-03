@@ -1,0 +1,4 @@
+// wholes.lgc works the Charybdis (254) of this map (LocoFix, wholes.cpp: the map holds one and its script
+// does not work them).
+#define WHOLES_CHARYBDIS 1
+int wholes_charybdis=1;

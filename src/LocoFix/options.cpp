@@ -34,6 +34,7 @@
 void add_launcher_label(int id, const char* key);   // language.cpp
 std::wstring launcher_text(const char* key, const wchar_t* fallback);   // language.cpp
 void add_launcher_relabel(void (*relabel)(HWND dialog));                // language.cpp
+std::string wholes_file(const char* path);   // wholes.cpp: a whole's kind switched on for the level (wholes_<kind>_on.lgc)
 
 namespace {
 
@@ -171,6 +172,7 @@ HANDLE WINAPI CreateFileA_options(LPCSTR name, DWORD access, DWORD share, LPSECU
                                   DWORD disposition, DWORD flags, HANDLE template_file) {
     std::string variant;
     if (disposition == OPEN_EXISTING) variant = option_file(name);
+    if (disposition == OPEN_EXISTING && variant.empty()) variant = wholes_file(name);
     return g_create_file(variant.empty() ? name : variant.c_str(), access, share, security, disposition, flags,
                          template_file);
 }

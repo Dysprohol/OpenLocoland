@@ -1,0 +1,667 @@
+// The wholes the map editor places - the citadel, Charybdis, the fly nest, the crusher, Scylla - working
+// as in the missions on a map whose script does not work them itself: a campaign mission edited in the
+// editor (Run the level's copy, one saved in place), a script of the author's own, a map made before a
+// kind came to the editor's runner. The code is the editor's runner (PiecesTact of the template's
+// "// <editor arrivals>" block, src/LocoFix/editor_mission.cpp ARRIVALS_RUNNER) under names of its own
+// (Whole*, wh_*), so it never meets a map's own copy; keep the two the same.
+//
+// Each kind is compiled only when LocoFix (wholes.cpp) switches it on for the level being loaded: the
+// map holds its host (citadel 149, Charybdis 254, fly nest 265, crusher stand 144, Scylla 252) and the
+// map's script with its own includes does not work that kind - neither the editor's runner
+// (CitadelTact, CharybdisTact, NestTact, CrusherTact, ScyllaTact) nor the authors' code of l04 / l18
+// (GratesTact, Pirate_Crasher) or l06 (InitHaribda, HELI_X, Scilla). Then the game's CreateFileA of
+// wholes_<kind>.lgc opens wholes_<kind>_on.lgc, which defines WHOLES_<KIND>. A mission nobody edited
+// holds no host its script does not work (l04 / l18 their citadels, l06 Charybdis, the nests and
+// Scyllas), so it compiles WholesTact() empty. gametact.lgc includes this file and calls WholesTact()
+// in GameTact(), which every mission calls each frame of play.
+#include "maps\script\wholes_citadel.lgc"
+#include "maps\script\wholes_charybdis.lgc"
+#include "maps\script\wholes_nests.lgc"
+#include "maps\script\wholes_crusher.lgc"
+#include "maps\script\wholes_scylla.lgc"
+// WholesTact(), every frame (GameTact): the wholes the editor places work as in the missions. A citadel (VID
+// 149 with its tower 117) as l04 and l18 (pirates.lgc GratesTact): while its tower stands, the first
+// unit of another army than the tower's (the neutrals aside) within 100 px of it gets ACT_STOP and
+// 300 damage (SFX 45), its grates (146) rise 34 px in 1 s, stay 1 s and sink in 1 s; when the
+// tower is gone the grates stay down and its corkscrews (142) break (147). Charybdis (254 with its
+// eye 256) as l06: a unit of another army within 90 px is pulled in (ACT_MOVE to it) while its
+// teeth (255) chew (SFX 38), and one of the player's within 40 px is eaten - the enemy's, for a
+// Charybdis of the player's; its guns (258, 260) sleep until one of them or the eye is down to 80 %
+// or lost. A fly nest (265) as l06's two (its direction: 0 waves, 64 on
+// guard): green flies (263) in waves of 2-4 (2 for every AA gun of the map, less up to as many)
+// 25 s after the last of them is gone, or grey flies (262) on guard: 1-2 while a unit of another
+// army (not a factory or repair point) is within 400 px and none is left, 3 s after, and 6-9 when
+// the nest is destroyed; the flies are of the nest's army. When the pirates' towers (117) of the map
+// are all gone, every corkscrew (142) breaks, as ReplaceUnit in l04 and l18. A crusher (two stands
+// 144 and two drums 143 across the track; the first stand at +S from its middle, turned 64 * its
+// form) as l04 and l18's (pirates.lgc Pirate_Crasher): every 25 s the crushers bite together - the
+// drums close half way in 0.3 s (a unit of another army than the crusher's, the neutrals aside,
+// within 20 px is stopped), chew 2 s (SFX 33) and open in 0.3 s, 200 damage a frame to those units
+// meanwhile -, but not while a unit of a crusher's army is within 60 px of it. Its end is its first
+// stand's direction past 64 * its form, / 8: 0 - when the map had towers of its army and none is
+// left, its drums die (139) and it stops -, or 1 never. Scylla (252 with its jaws 253) as
+// l06's (scillas.lgc): every 15 s the Scyllas bite together - the jaws close in 0.3 s (every ground
+// unit within 50 px is stopped), chew 2 s (an earthquake, SFX 57) and open in 0.3 s, 200 damage a
+// frame to every ground unit within 50 px meanwhile; a neutral Scylla (army 2, l06's) bites every
+// army, one of another army spares its own.
+WholeFoe(int u,int army)
+{
+  int a;
+  a=Action(u,ACT_GET_ARMY);
+  return a!=army && a!=2;
+}
+#ifdef WHOLES_CITADEL
+int wh_pc_n=-1,wh_pc_x[8],wh_pc_y[8],wh_pc_z[8],wh_pc_army[8],wh_pc_g1[8],wh_pc_g2[8],wh_pc_mode[8],wh_pc_time[8];
+int wh_pc_towers=0;
+WholeGrates(int i,int z)
+{
+  if( wh_pc_g1[i] )
+    Action(wh_pc_g1[i],ACT_CHANGE_COOR,GetX(wh_pc_g1[i]),GetY(wh_pc_g1[i]),z);
+  if( wh_pc_g2[i] )
+    Action(wh_pc_g2[i],ACT_CHANGE_COOR,GetX(wh_pc_g2[i]),GetY(wh_pc_g2[i]),z);
+}
+WholeCitadelTact()
+{
+  int i,k,u,c,t;
+  if( wh_pc_n<0 )
+  {
+    wh_pc_n=0;
+    wh_pc_towers=GetVid(117,VID_COUNT);
+    for( u=FirstUnit(u_monster); u; u=NextUnit() )
+      if( GetUnitVid(u)==117 && wh_pc_n<8 )
+      {
+        c=FindNearestSprite(GETSPRITE_VID+149,GetX(u),GetY(u),20);
+        if( c )
+        {
+          wh_pc_x[wh_pc_n]=GetX(c);
+          wh_pc_y[wh_pc_n]=GetY(c);
+          wh_pc_z[wh_pc_n]=GetZ(c);
+          wh_pc_army[wh_pc_n]=Action(u,ACT_GET_ARMY);
+          wh_pc_g1[wh_pc_n]=FindNearestSprite(GETSPRITE_VID+146,wh_pc_x[wh_pc_n]-34,wh_pc_y[wh_pc_n]+23,15);
+          wh_pc_g2[wh_pc_n]=FindNearestSprite(GETSPRITE_VID+146,wh_pc_x[wh_pc_n]+36,wh_pc_y[wh_pc_n]+25,15);
+          wh_pc_mode[wh_pc_n]=0;
+          wh_pc_time[wh_pc_n]=GetTime();
+          Log("wholes.lgc: CITADEL "+itoa(wh_pc_n+1)+" at "+itoa(wh_pc_x[wh_pc_n])+","+itoa(wh_pc_y[wh_pc_n])+" army "+itoa(wh_pc_army[wh_pc_n])+" grates "+itoa((wh_pc_g1[wh_pc_n]!=0)+(wh_pc_g2[wh_pc_n]!=0)));
+          wh_pc_n++;
+        }
+      }
+  }
+  t=GetTime();
+  if( wh_pc_towers>0 && !GetVid(117,VID_COUNT) )
+  {
+    ReplaceUnit(142,147);
+    wh_pc_towers=0;
+    Log("wholes.lgc: CITADEL all towers down: the corkscrews break");
+  }
+  for( i=0; i<wh_pc_n; i++ )
+  {
+    if( wh_pc_mode[i]>=0 && !FindNearestSprite(GETSPRITE_VID+117,wh_pc_x[i],wh_pc_y[i],20) )
+    {
+      WholeGrates(i,wh_pc_z[i]-33);
+      for( k=0; k<4; k++ )
+      {
+        c=FindNearestSprite(GETSPRITE_VID+142,wh_pc_x[i],wh_pc_y[i],90);
+        if( c )
+        {
+          CreateSprite(147,GetX(c),GetY(c),GetZ(c));
+          Destroy(c);
+        }
+      }
+      wh_pc_mode[i]=-1;
+      Log("wholes.lgc: CITADEL "+itoa(i+1)+" tower down");
+    }
+    if( wh_pc_mode[i]==0 && t-wh_pc_time[i]>500 )
+    {
+      wh_pc_time[i]=t;
+      for( u=FirstUnit(u_monster); u; u=NextUnit() )
+        if( SizeTo(u,wh_pc_x[i],wh_pc_y[i])<100 && WholeFoe(u,wh_pc_army[i]) )
+        {
+          Action(u,ACT_STOP,1);
+          Action(u,ACT_DAMAGE,300);
+          PlaySFX(45);
+          wh_pc_mode[i]=1;
+          Log("wholes.lgc: CITADEL "+itoa(i+1)+" gate hits vid "+itoa(GetUnitVid(u))+" army "+itoa(Action(u,ACT_GET_ARMY)));
+          break;
+        }
+    }
+    else if( wh_pc_mode[i]==1 )
+    {
+      if( t-wh_pc_time[i]>1000 )
+      {
+        wh_pc_mode[i]=2;
+        wh_pc_time[i]=t;
+      }
+      else
+        WholeGrates(i,wh_pc_z[i]-33+34*(t-wh_pc_time[i])/1000);
+    }
+    else if( wh_pc_mode[i]==2 )
+    {
+      if( t-wh_pc_time[i]>1000 )
+      {
+        wh_pc_mode[i]=3;
+        wh_pc_time[i]=t;
+        PlaySFX(45);
+      }
+    }
+    else if( wh_pc_mode[i]==3 )
+    {
+      if( t-wh_pc_time[i]>1000 )
+      {
+        WholeGrates(i,wh_pc_z[i]-33);
+        wh_pc_mode[i]=0;
+        wh_pc_time[i]=t;
+      }
+      else
+        WholeGrates(i,wh_pc_z[i]+1-34*(t-wh_pc_time[i])/1000);
+    }
+  }
+}
+#endif
+#ifdef WHOLES_CHARYBDIS
+int wh_ch_n=-1,wh_ch_x[4],wh_ch_y[4],wh_ch_army[4],wh_ch_teeth[4],wh_ch_guns[4],wh_ch_peace[4],wh_ch_ate[4],wh_ch_time[4];
+WholeCharybdisGuns(int i,int on)
+{
+  int u,v;
+  for( u=FirstUnit(u_monster); u; u=NextUnit() )
+  {
+    v=GetUnitVid(u);
+    if( (v==258 || v==260) && SizeTo(u,wh_ch_x[i],wh_ch_y[i])<90 )
+    {
+      if( on )
+        Action(u,ACT_SET_BEHAVE,Action(u,ACT_GET_BEHAVE)|1);
+      else
+        Action(u,ACT_SET_BEHAVE,Action(u,ACT_GET_BEHAVE)&(~1));
+    }
+  }
+}
+WholeCharybdisTact()
+{
+  int i,u,v,b,n,found,t,prey;
+  if( wh_ch_n<0 )
+  {
+    wh_ch_n=0;
+    for( u=FirstUnit(u_monster); u; u=NextUnit() )
+      if( GetUnitVid(u)==256 && wh_ch_n<4 )
+      {
+        b=FindNearestSprite(GETSPRITE_VID+254,GetX(u)+34,GetY(u)-22,20);
+        if( b )
+        {
+          wh_ch_x[wh_ch_n]=GetX(b);
+          wh_ch_y[wh_ch_n]=GetY(b);
+          wh_ch_army[wh_ch_n]=Action(u,ACT_GET_ARMY);
+          wh_ch_teeth[wh_ch_n]=FindNearestSprite(GETSPRITE_VID+255,wh_ch_x[wh_ch_n]-40,wh_ch_y[wh_ch_n]+27,15);
+          wh_ch_peace[wh_ch_n]=1;
+          wh_ch_ate[wh_ch_n]=0;
+          wh_ch_time[wh_ch_n]=GetTime();
+          wh_ch_n++;
+        }
+      }
+    for( i=0; i<wh_ch_n; i++ )
+    {
+      n=0;
+      for( u=FirstUnit(u_monster); u; u=NextUnit() )
+        if( (GetUnitVid(u)==258 || GetUnitVid(u)==260) && SizeTo(u,wh_ch_x[i],wh_ch_y[i])<90 )
+          n++;
+      wh_ch_guns[i]=n;
+      WholeCharybdisGuns(i,0);
+      Log("wholes.lgc: CHARYBDIS "+itoa(i+1)+" at "+itoa(wh_ch_x[i])+","+itoa(wh_ch_y[i])+" army "+itoa(wh_ch_army[i])+" guns "+itoa(n)+" teeth "+itoa(wh_ch_teeth[i]!=0));
+    }
+  }
+  t=GetTime();
+  for( i=0; i<wh_ch_n; i++ )
+    if( wh_ch_army[i]>=0 && t-wh_ch_time[i]>500 )
+    {
+      wh_ch_time[i]=t;
+      if( !FindNearestSprite(GETSPRITE_VID+256,wh_ch_x[i]-34,wh_ch_y[i]+22,20) )   // the eye is dead
+      {
+        WholeCharybdisGuns(i,1);
+        wh_ch_army[i]=-1;
+        Log("wholes.lgc: CHARYBDIS "+itoa(i+1)+" eye down");
+      }
+      else
+      {
+        if( wh_ch_peace[i] )
+        {
+          n=0;
+          for( u=FirstUnit(u_monster); u; u=NextUnit() )
+          {
+            v=GetUnitVid(u);
+            if( (v==258 || v==260 || v==256) && SizeTo(u,wh_ch_x[i],wh_ch_y[i])<90 )
+            {
+              if( v!=256 )
+                n++;
+              if( Action(u,ACT_GET_PERCENT_HP)<=80 )
+                wh_ch_peace[i]=0;
+            }
+          }
+          if( n<wh_ch_guns[i] )
+            wh_ch_peace[i]=0;
+          if( !wh_ch_peace[i] )
+          {
+            WholeCharybdisGuns(i,1);
+            Log("wholes.lgc: CHARYBDIS "+itoa(i+1)+" wakes");
+          }
+        }
+        found=0;
+        prey=0;
+        if( wh_ch_army[i]==0 )
+          prey=1;
+        for( u=FirstUnit(u_monster); u; u=NextUnit() )
+          if( SizeTo(u,wh_ch_x[i],wh_ch_y[i])<90 && Action(u,ACT_GET_ARMY)!=wh_ch_army[i] )
+          {
+            found=1;
+            Action(u,ACT_MOVE,wh_ch_x[i],wh_ch_y[i]);
+            if( SizeTo(u,wh_ch_x[i],wh_ch_y[i])<40 && Action(u,ACT_GET_ARMY)==prey )
+            {
+              Log("wholes.lgc: CHARYBDIS "+itoa(i+1)+" eats vid "+itoa(GetUnitVid(u)));
+              Destroy(u);
+              wh_ch_ate[i]=1;
+            }
+          }
+        if( found && wh_ch_teeth[i] )
+        {
+          Action(wh_ch_teeth[i],ACT_CLEAR_STACK,0,0);
+          AddCommand(wh_ch_teeth[i],act_open,0,0);
+          AddCommand(wh_ch_teeth[i],act_stand_open,0,0);
+          AddCommand(wh_ch_teeth[i],act_close,0,0);
+          AddCommand(wh_ch_teeth[i],act_stand,0,0);
+          AddCommand(wh_ch_teeth[i],ACT_CYCLE_STACK,4,0);
+          PlaySFX(38);
+        }
+        if( !found && wh_ch_ate[i] && wh_ch_teeth[i] )
+        {
+          Action(wh_ch_teeth[i],ACT_CLEAR_STACK,0,0);
+          AddCommand(wh_ch_teeth[i],act_close,0,0);
+          AddCommand(wh_ch_teeth[i],act_stand,0,0);
+          AddCommand(wh_ch_teeth[i],act_salut,0,0);
+          wh_ch_ate[i]=0;
+        }
+      }
+    }
+}
+#endif
+#ifdef WHOLES_NESTS
+int wh_fn_n=-1,wh_fn_x[8],wh_fn_y[8],wh_fn_army[8],wh_fn_guard[8],wh_fn_left[8],wh_fn_vid[8],wh_fn_time[8],wh_fn_dead[8],wh_fn_check=0;
+WholeNestTact()
+{
+  int i,u,v,n,x,y,z,f,t;
+  if( wh_fn_n<0 )
+  {
+    wh_fn_n=0;
+    for( u=FirstUnit(u_monster); u; u=NextUnit() )
+      if( GetUnitVid(u)==265 && wh_fn_n<8 )
+      {
+        wh_fn_x[wh_fn_n]=GetX(u);
+        wh_fn_y[wh_fn_n]=GetY(u);
+        wh_fn_army[wh_fn_n]=Action(u,ACT_GET_ARMY);
+        wh_fn_guard[wh_fn_n]=GetDirection(u)>=64;
+        wh_fn_vid[wh_fn_n]=263-wh_fn_guard[wh_fn_n];
+        wh_fn_left[wh_fn_n]=0;
+        wh_fn_dead[wh_fn_n]=0;
+        Log("wholes.lgc: NEST "+itoa(wh_fn_n+1)+" at "+itoa(wh_fn_x[wh_fn_n])+","+itoa(wh_fn_y[wh_fn_n])+" army "+itoa(wh_fn_army[wh_fn_n])+" guard "+itoa(wh_fn_guard[wh_fn_n]));
+        wh_fn_n++;
+      }
+  }
+  if( !OneTimeInSecond() )
+    return 0;
+  t=GetTime();
+  for( i=0; i<wh_fn_n; i++ )
+  {
+    if( !wh_fn_dead[i] && !FindNearestSprite(GETSPRITE_VID+265,wh_fn_x[i],wh_fn_y[i],10) )   // destroyed
+    {
+      wh_fn_dead[i]=1;
+      wh_fn_left[i]=0;
+      if( wh_fn_guard[i] )
+      {
+        wh_fn_left[i]=6+Random(3);
+        wh_fn_time[i]=t-22000;
+      }
+      Log("wholes.lgc: NEST "+itoa(i+1)+" destroyed, last flies "+itoa(wh_fn_left[i]));
+    }
+    if( !wh_fn_dead[i] && wh_fn_left[i]==0 && GetVid(wh_fn_vid[i],VID_COUNT)==0 )
+    {
+      if( !wh_fn_guard[i] )
+      {
+        n=0;
+        for( u=FirstUnit(u_monster); u; u=NextUnit() )
+          if( GetUnitVid(u)==30 )
+            n++;
+        wh_fn_left[i]=n*2-Random(n);
+        if( wh_fn_left[i]<2 )
+          wh_fn_left[i]=2;
+        if( wh_fn_left[i]>4 )
+          wh_fn_left[i]=4;
+        wh_fn_time[i]=t;
+      }
+      else
+      {
+        f=0;
+        for( u=FirstUnit(u_monster); u; u=NextUnit() )
+        {
+          v=GetUnitVid(u);
+          if( v!=102 && v!=104 && SizeTo(u,wh_fn_x[i],wh_fn_y[i])<400 && WholeFoe(u,wh_fn_army[i]) )
+            f=1;
+        }
+        if( f )
+        {
+          wh_fn_left[i]=1+Random(1);
+          wh_fn_time[i]=t-22000;
+        }
+      }
+    }
+    if( wh_fn_left[i]>0 && t-wh_fn_time[i]>25000 )
+    {
+      x=wh_fn_x[i]+5-Random(10);
+      y=wh_fn_y[i]+5-Random(10);
+      z=120+5-Random(10);
+      if( !AskPlace(wh_fn_vid[i],x,y,z) )
+      {
+        u=Create(wh_fn_vid[i],x,y,z);
+        Action(u,act_changeaction,0,Random(255));
+        Action(u,act_setarmy,wh_fn_army[i],0);
+        wh_fn_left[i]--;
+        Log("wholes.lgc: NEST "+itoa(i+1)+" fly vid "+itoa(wh_fn_vid[i])+", "+itoa(wh_fn_left[i])+" to come");
+      }
+    }
+  }
+  return 1;
+}
+#endif
+#ifdef WHOLES_CRUSHER
+int wh_cr_n=-1,wh_cr_x[16],wh_cr_y[16],wh_cr_z[16],wh_cr_army[16],wh_cr_d1[16],wh_cr_d2[16],wh_cr_cx[16],wh_cr_cy[16],wh_cr_tower[16],wh_cr_end[16];
+int wh_cr_mode=0,wh_cr_time=0,wh_cr_bite=0,wh_cr_check=0;
+int wh_cr_sx[]={0,-22,-33,-22};
+int wh_cr_sy[]={22,15,0,-15};
+int wh_cr_dx[]={0,-30,-45,-30};
+int wh_cr_dy[]={30,20,0,-20};
+WholeCrusherDrums(int i,int part)
+{
+  if( wh_cr_d1[i] )
+    Action(wh_cr_d1[i],ACT_CHANGE_COOR,wh_cr_x[i]+wh_cr_cx[i]*part/1000,wh_cr_y[i]+wh_cr_cy[i]*part/1000,wh_cr_z[i]);
+  if( wh_cr_d2[i] )
+    Action(wh_cr_d2[i],ACT_CHANGE_COOR,wh_cr_x[i]-wh_cr_cx[i]*part/1000,wh_cr_y[i]-wh_cr_cy[i]*part/1000,wh_cr_z[i]);
+}
+WholeCrusherHits(int i,int damage)
+{
+  int u;
+  if( !wh_cr_d1[i] || !wh_cr_d2[i] )
+    return 0;
+  for( u=FirstUnit(u_monster); u; u=NextUnit() )
+    if( SizeTo(u,wh_cr_x[i],wh_cr_y[i])<20 && WholeFoe(u,wh_cr_army[i]) )
+    {
+      if( damage )
+        Action(u,ACT_DAMAGE,damage);
+      else
+        Action(u,ACT_STOP,1);
+    }
+  return 1;
+}
+WholeCrusherTact()
+{
+  int i,k,s,f,u,t,halt;
+  if( wh_cr_n<0 )
+  {
+    wh_cr_n=0;
+    k=0;
+    for( s=FirstSprite(); s; s=NextSprite() )
+      if( GetUnitVid(s)==144 && k<16 )
+      {
+        wh_cr_d1[k]=s;
+        k++;
+      }
+    for( i=0; i<k; i++ )
+    {
+      s=wh_cr_d1[i];
+      f=(GetDirection(s)/64)%4;
+      wh_cr_x[wh_cr_n]=GetX(s)-wh_cr_sx[f];
+      wh_cr_y[wh_cr_n]=GetY(s)-wh_cr_sy[f];
+      wh_cr_z[wh_cr_n]=GetZ(s);
+      wh_cr_cx[wh_cr_n]=wh_cr_dx[f];
+      wh_cr_cy[wh_cr_n]=wh_cr_dy[f];
+      wh_cr_army[wh_cr_n]=Action(s,ACT_GET_ARMY);
+      wh_cr_end[wh_cr_n]=(GetDirection(s)%64)/8;
+      if( FindNearestSprite(GETSPRITE_VID+144,wh_cr_x[wh_cr_n]-wh_cr_sx[f],wh_cr_y[wh_cr_n]-wh_cr_sy[f],8) )
+      {
+        wh_cr_d2[wh_cr_n]=FindNearestSprite(GETSPRITE_VID+143,wh_cr_x[wh_cr_n]-wh_cr_cx[wh_cr_n],wh_cr_y[wh_cr_n]-wh_cr_cy[wh_cr_n],10);
+        wh_cr_d1[wh_cr_n]=FindNearestSprite(GETSPRITE_VID+143,wh_cr_x[wh_cr_n]+wh_cr_cx[wh_cr_n],wh_cr_y[wh_cr_n]+wh_cr_cy[wh_cr_n],10);
+        wh_cr_tower[wh_cr_n]=wh_cr_end[wh_cr_n]==0 && FindNearestSprite(GETSPRITE_VID+117+GETSPRITE_ARMY(wh_cr_army[wh_cr_n]),wh_cr_x[wh_cr_n],wh_cr_y[wh_cr_n],100000)!=0;
+        Log("wholes.lgc: CRUSHER "+itoa(wh_cr_n+1)+" at "+itoa(wh_cr_x[wh_cr_n])+","+itoa(wh_cr_y[wh_cr_n])+" form "+itoa(f)+" army "+itoa(wh_cr_army[wh_cr_n])+" drums "+itoa((wh_cr_d1[wh_cr_n]!=0)+(wh_cr_d2[wh_cr_n]!=0))+" end "+itoa(wh_cr_end[wh_cr_n]));
+        wh_cr_n++;
+      }
+    }
+  }
+  if( !wh_cr_n )
+    return 0;
+  t=GetTime();
+  if( t-wh_cr_check>1000 )
+  {
+    wh_cr_check=t;
+    for( i=0; i<wh_cr_n; i++ )
+      if( wh_cr_tower[i] && !FindNearestSprite(GETSPRITE_VID+117+GETSPRITE_ARMY(wh_cr_army[i]),wh_cr_x[i],wh_cr_y[i],100000) )
+      {
+        wh_cr_tower[i]=0;
+        WholeCrusherDrums(i,1000);
+        if( wh_cr_d1[i] )
+        {
+          CreateSprite(139,GetX(wh_cr_d1[i]),GetY(wh_cr_d1[i]),GetZ(wh_cr_d1[i]));
+          Destroy(wh_cr_d1[i]);
+        }
+        if( wh_cr_d2[i] )
+        {
+          CreateSprite(139,GetX(wh_cr_d2[i]),GetY(wh_cr_d2[i]),GetZ(wh_cr_d2[i]));
+          Destroy(wh_cr_d2[i]);
+        }
+        wh_cr_d1[i]=0;
+        wh_cr_d2[i]=0;
+        Log("wholes.lgc: CRUSHER "+itoa(i+1)+" stops: no tower of its army left");
+      }
+  }
+  halt=0;
+  for( u=FirstUnit(u_monster); u; u=NextUnit() )
+    for( i=0; i<wh_cr_n; i++ )
+      if( wh_cr_d1[i] && Action(u,ACT_GET_ARMY)==wh_cr_army[i] && SizeTo(u,wh_cr_x[i],wh_cr_y[i])<60 )
+        halt=1;
+  if( wh_cr_mode==0 )
+  {
+    if( !halt && t-wh_cr_bite>25000 )
+    {
+      wh_cr_mode=1;
+      wh_cr_bite=t;
+      wh_cr_time=t;
+    }
+  }
+  else if( wh_cr_mode==1 )
+  {
+    if( halt )
+    {
+      wh_cr_mode=3;
+      wh_cr_time=t;
+    }
+    else if( t-wh_cr_time>300 )
+    {
+      wh_cr_mode=2;
+      wh_cr_time=t;
+      PlaySFX(33);
+      for( i=0; i<wh_cr_n; i++ )
+        if( wh_cr_d1[i] && wh_cr_d2[i] )
+        {
+          WholeCrusherDrums(i,500);
+          Action(wh_cr_d1[i],ANI_SALUT);
+          Action(wh_cr_d2[i],ANI_SALUT);
+        }
+      Log("wholes.lgc: CRUSHERS bite");
+    }
+    else
+      for( i=0; i<wh_cr_n; i++ )
+        if( WholeCrusherHits(i,0) )
+          WholeCrusherDrums(i,1000-500*(t-wh_cr_time)/300);
+  }
+  else if( wh_cr_mode==2 )
+  {
+    if( halt || t-wh_cr_time>2000 )
+    {
+      wh_cr_mode=3;
+      wh_cr_time=t;
+    }
+    else
+      for( i=0; i<wh_cr_n; i++ )
+        WholeCrusherHits(i,200);
+  }
+  else
+  {
+    if( t-wh_cr_time>300 )
+    {
+      wh_cr_mode=0;
+      for( i=0; i<wh_cr_n; i++ )
+        WholeCrusherDrums(i,1000);
+    }
+    else
+      for( i=0; i<wh_cr_n; i++ )
+      {
+        if( !halt )
+          WholeCrusherHits(i,200);
+        WholeCrusherDrums(i,500+500*(t-wh_cr_time)/300);
+      }
+  }
+  return 1;
+}
+#endif
+#ifdef WHOLES_SCYLLA
+int wh_sc_n=-1,wh_sc_x[8],wh_sc_y[8],wh_sc_z[8],wh_sc_army[8],wh_sc_j1[8],wh_sc_j2[8],wh_sc_cx[8],wh_sc_cy[8],wh_sc_mode=0,wh_sc_time=0,wh_sc_bite=0;
+WholeScyllaJaws(int i,int part)
+{
+  if( wh_sc_j1[i] )
+    Action(wh_sc_j1[i],ACT_CHANGE_COOR,wh_sc_x[i]+wh_sc_cx[i]*part/1000,wh_sc_y[i]+wh_sc_cy[i]*part/1000,wh_sc_z[i]);
+  if( wh_sc_j2[i] )
+    Action(wh_sc_j2[i],ACT_CHANGE_COOR,wh_sc_x[i]-wh_sc_cx[i]*part/1000,wh_sc_y[i]-wh_sc_cy[i]*part/1000,wh_sc_z[i]);
+}
+WholeScyllaHits(int i,int damage)
+{
+  int u;
+  for( u=FirstUnit(u_monster); u; u=NextUnit() )
+    if( SizeTo(u,wh_sc_x[i],wh_sc_y[i])<50 && (wh_sc_army[i]==2 || Action(u,ACT_GET_ARMY)!=wh_sc_army[i]) )
+    {
+      if( damage )
+        Action(u,ACT_DAMAGE,damage);
+      else
+        Action(u,ACT_STOP,1);
+    }
+}
+WholeScyllaTact()
+{
+  int i,k,s,t;
+  if( wh_sc_n<0 )
+  {
+    wh_sc_n=0;
+    k=0;
+    for( s=FirstSprite(); s; s=NextSprite() )
+      if( GetUnitVid(s)==252 && k<8 )
+      {
+        wh_sc_j1[k]=s;
+        k++;
+      }
+    for( i=0; i<k; i++ )
+    {
+      s=wh_sc_j1[i];
+      wh_sc_x[wh_sc_n]=GetX(s);
+      wh_sc_y[wh_sc_n]=GetY(s);
+      wh_sc_z[wh_sc_n]=GetZ(s)+20;
+      wh_sc_army[wh_sc_n]=Action(s,ACT_GET_ARMY);
+      wh_sc_cx[wh_sc_n]=-15;
+      wh_sc_cy[wh_sc_n]=-10;
+      if( GetDirection(s)>=64 && GetDirection(s)<192 )
+        wh_sc_cy[wh_sc_n]=10;
+      wh_sc_j1[wh_sc_n]=FindNearestSprite(GETSPRITE_VID+253,wh_sc_x[wh_sc_n]+wh_sc_cx[wh_sc_n],wh_sc_y[wh_sc_n]+wh_sc_cy[wh_sc_n],10);
+      wh_sc_j2[wh_sc_n]=FindNearestSprite(GETSPRITE_VID+253,wh_sc_x[wh_sc_n]-wh_sc_cx[wh_sc_n],wh_sc_y[wh_sc_n]-wh_sc_cy[wh_sc_n],10);
+      if( wh_sc_j1[wh_sc_n] && wh_sc_j2[wh_sc_n] )
+      {
+        Log("wholes.lgc: SCYLLA "+itoa(wh_sc_n+1)+" at "+itoa(wh_sc_x[wh_sc_n])+","+itoa(wh_sc_y[wh_sc_n])+" army "+itoa(wh_sc_army[wh_sc_n]));
+        wh_sc_n++;
+      }
+    }
+  }
+  if( !wh_sc_n )
+    return 0;
+  t=GetTime();
+  if( wh_sc_mode==0 )
+  {
+    if( t-wh_sc_bite>15000 )
+    {
+      wh_sc_mode=1;
+      wh_sc_bite=t;
+      wh_sc_time=t;
+    }
+  }
+  else if( wh_sc_mode==1 )
+  {
+    if( t-wh_sc_time>300 )
+    {
+      wh_sc_mode=2;
+      wh_sc_time=t;
+      SetEnvironment(ENV_EARTHQUAKE);
+      PlaySFX(57);
+      Log("wholes.lgc: SCYLLA bites");
+    }
+    else
+      for( i=0; i<wh_sc_n; i++ )
+      {
+        WholeScyllaHits(i,0);
+        WholeScyllaJaws(i,1000-1000*(t-wh_sc_time)/300);
+      }
+  }
+  else if( wh_sc_mode==2 )
+  {
+    if( t-wh_sc_time>2000 )
+    {
+      wh_sc_mode=3;
+      wh_sc_time=t;
+      SetEnvironment(ENV_EARTHQUAKE+ENV_STOP);
+      for( i=0; i<wh_sc_n; i++ )
+        WholeScyllaJaws(i,0);
+    }
+    else
+      for( i=0; i<wh_sc_n; i++ )
+      {
+        WholeScyllaHits(i,200);
+        Action(wh_sc_j1[i],ACT_CHANGE_COOR,wh_sc_x[i]+Random(3),wh_sc_y[i]+Random(2),wh_sc_z[i]);
+        Action(wh_sc_j2[i],ACT_CHANGE_COOR,wh_sc_x[i]+Random(3),wh_sc_y[i]+Random(2),wh_sc_z[i]);
+      }
+  }
+  else
+  {
+    if( t-wh_sc_time>300 )
+    {
+      wh_sc_mode=0;
+      for( i=0; i<wh_sc_n; i++ )
+        WholeScyllaJaws(i,1000);
+    }
+    else
+      for( i=0; i<wh_sc_n; i++ )
+      {
+        WholeScyllaHits(i,200);
+        WholeScyllaJaws(i,1000*(t-wh_sc_time)/300);
+      }
+  }
+  return 1;
+}
+#endif
+WholesTact()
+{
+#ifdef WHOLES_CITADEL
+  WholeCitadelTact();
+#endif
+#ifdef WHOLES_CHARYBDIS
+  WholeCharybdisTact();
+#endif
+#ifdef WHOLES_NESTS
+  WholeNestTact();
+#endif
+#ifdef WHOLES_CRUSHER
+  WholeCrusherTact();
+#endif
+#ifdef WHOLES_SCYLLA
+  WholeScyllaTact();
+#endif
+  return 0;
+}
+int wholes_tact=1;   // (a file of its own ends with a declaration)

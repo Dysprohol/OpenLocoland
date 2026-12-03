@@ -140,6 +140,7 @@ ORIGINAL_SHA256 = {
     os.path.join("maps", "script", "debug_functions.lgc"): "c425230d5851b7c776cfaa2e025e8f498d20c88f1dea1b49daa9b0b2725f8c0f",
     os.path.join("maps", "script", "dokeys.lgc"): "1eae42e74a6fea781b903da5115bfc5f24b1bf85954a931a49a48c24e660d76b",
     os.path.join("maps", "script", "export.lgc"): "1ff2bf46926dec161a461cf83d54cf293062fe03f9749300f66f1eca7414a6be",
+    os.path.join("maps", "script", "gametact.lgc"): "b835965458d0d6ec6de75482096a8402ec75f1f3387bad08058d45b5964bd0e9",
     os.path.join("maps", "script", "header.lgc"): "369e60aa8b7027bf44ba95b943a0c0e7334d939ddb110456171463310a7efe6e",
     os.path.join("maps", "script", "initdefault.lgc"): "779bde2e9aa2606818647da9a1de590ad14b8d10a4b35afaaa49871779fb0f04",
     os.path.join("maps", "script", "reinforcement.lgc"): "41564f2adef7b6912976610a0d5ae719f0db225d69e7bcbcc9ec25147ca3c3e2",

@@ -1,0 +1,10 @@
+--- maps/script/gametact.lgc
++++ maps/script/gametact.lgc
+@@ -5,2 +5,3 @@
+ //}
++#include "maps\script\wholes.lgc"
+ GameTact()
+@@ -10,2 +11,3 @@
+   EnvironmentTact();
++  WholesTact();
+ 

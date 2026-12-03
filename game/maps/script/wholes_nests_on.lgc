@@ -1,0 +1,4 @@
+// wholes.lgc works the fly nests (265) of this map (LocoFix, wholes.cpp: the map holds one and its script
+// does not work them).
+#define WHOLES_NESTS 1
+int wholes_nests=1;

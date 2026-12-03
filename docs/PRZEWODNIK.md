@@ -1090,6 +1090,11 @@ szczytem, maszt albo dworzec z flagą, kominy z dymem albo poświatą, szyb naft
 - **Scylla** (BAGNO) na ukośnym torze gryzie każdego co 15 sekund.
 - Gdy padną wieże piratów, świdry się łamią.
 
+Cytadela, Charybda, gniazdo much, zgniatacz i Scylla działają na każdej mapie, także w misji z kampanii
+otwartej w edytorze i na mapie z twoim własnym skryptem. Tylko tam, gdzie skrypt misji sam już obsługuje
+dany rodzaj - cytadele i zgniatacze w misjach 4 i 18, Charybdę, gniazda i Scylle w misji 6 - te, które
+postawisz, słuchają tego skryptu, a edytor mówi ci o tym przy zapisie.
+
 **Region** (listwa): przeciągnij jego prostokąt. Jego panel ustawia mgłę (mgła, pył, opar, poświata) i
 rozpryski, nad nim albo nad całą mapą. Stworzenie postawione w środku regionu trzyma się go.
 

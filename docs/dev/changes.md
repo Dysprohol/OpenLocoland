@@ -1539,6 +1539,17 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       the mods have 64 pictures and 4 million pixels of their own, at most 16 and a million a mod. A picture left out
       is named, with the reason, in `LocoFix.log` and `logs\mods.txt`. Painting writes pixels into the map's own
       picture, so a painted map needs neither the mod nor its pictures afterwards (mods.md "A mod's ground textures").
+  141. the editor's wholes work on every map (`wholes.cpp`, `game/maps/script/wholes.lgc`, `gametact.lgc.patch`; the
+      maintainer, 2026-12-03: a citadel placed on mission 2's track never closed its gate). What a citadel,
+      Charybdis, a fly nest, a crusher or Scylla does is script - the missions' own, and the runner the editor writes
+      into its maps' scripts -, so on a map whose script the editor does not write (a campaign mission opened in the
+      editor, Run the level's copy of it, the author's own script) they stood idle. The same code is now a common
+      script too, called by `GameTact()`, which every mission calls; LocoFix switches each kind on as the level loads
+      only when the map holds it and the map's script does not work that kind itself. A kind the authors' script
+      works (the citadels and crushers of missions 4 and 18, Charybdis, the nests and Scyllas of mission 6) is left
+      to it on the whole map, a placed one too, so nothing runs twice, and the editor says so when such a map is
+      saved; an editor map of the template keeps its own runner alone. A mission nobody edited compiles the common
+      runner empty and plays as before (editor-ground.md "Wholes on any map").
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

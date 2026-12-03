@@ -47,6 +47,7 @@ bool editor_level_held();                // editor.cpp
 void restart_level_loading(const char* map);   // restart.cpp
 void factions_level_loading(const char* map);  // factions.cpp
 void red_lights_level_loading(const char* map);  // red_lights.cpp
+void wholes_level_loading(const char* map);   // wholes.cpp: the kinds of wholes maps\script\wholes.lgc works
 const char* custom_maps_level_guard(const char* map);   // custom_maps.cpp: a map that is not there - the menu
 void zoom_after_frame();   // zoom.cpp: the wheel's zoom changes the screen between two frames
 void layer_lists_frame_end();   // layer_lists.cpp: the world's layer lists compacted while the clock stands still
@@ -179,6 +180,7 @@ int __fastcall LevelLoad_measured(void* world, void* edx, const char* name) {
     restart_level_loading(map);
     factions_level_loading(map);
     red_lights_level_loading(map);
+    wholes_level_loading(map);
     editor_level_loading(world);
     sound_volumes_level_loading(map);
     const int result = g_level_load(world, edx, map);

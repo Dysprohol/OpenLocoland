@@ -20230,6 +20230,15 @@ void __fastcall DrawScene_editor(void* g, void* edx, int draw) {
 // is one (a mine's chance).
 int map_mine_chances() { return mine_chances(); }
 
+// editor_mission.cpp: how many objects of a VID the map holds (the wholes its script works itself).
+int map_objects_of(int nvid) {
+    int n = 0;
+    for_each_object([&](uint8_t* o) {
+        if (!removed(o) && nvid_of(o) == nvid) ++n;
+    });
+    return n;
+}
+
 // The cursor over the editor's own interface (the bar, the rows, an object's panel, the music player): the wheel
 // there zooms nothing - as in play over the bar.
 bool mouse_on_interface() {
@@ -21423,6 +21432,12 @@ void edit_restore_selection() {
 void edit_message_text(const char* key, const char* english) { message_by([&] { return ui_text(key, english); }); }
 // editor.cpp: the map was saved as `map`.
 void edit_message_saved(const std::string& map) { MESSAGE("MsgSaved", "saved as %s", map.c_str()); }
+// editor_mission.cpp: the line of the save's message and SAVED box that the map's own script works these wholes
+// (their names) itself - wholes.cpp.
+std::string edit_wholes_line(const std::string& names) {
+    return ui_printf(ui_format("MsgWholesScript", "the map's own script works its %s: they follow it, not the editor"),
+                     names.c_str());
+}
 void edit_message_line(const std::string& text) { message_by([&] { return text; }); }
 // A message made twice, in the pack's language for the status line and in English for LocoFix.log.
 void edit_message_built(const std::function<std::string()>& build) { message_by(build); }

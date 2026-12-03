@@ -1000,6 +1000,41 @@ form 2`), both biting in the quick test (`CRUSHERS bite` at 25 s, the drums clos
 track); the status line's warning of a map without a tower of its army was seen whole after the
 placing in Polish and English. Factory chimneys (880) from the palette on POLIGON, played in the
 quick test: the smoke (291) rose from them, a long plume drifting with the wind.
+**Wholes on any map** (`wholes.cpp`, `game/maps/script/wholes.lgc` and its switches, `gametact.lgc.patch`; MAP_RULES.md
+6b "The wholes on any map"; changes.md 141). The runner was only in the scripts the editor writes, so a whole placed
+on a map whose script is not the editor's did nothing: the maintainer's citadel on mission 2's track (2026-12-03),
+Run the level - `mission: maps\_run\_run.lgc has no editor blocks`, no gate. Nothing in the engine ties a whole's
+pieces; the authors made each one work in their missions' scripts, so the fix is a script too. `wholes.lgc` is the
+runner's code under names of its own (`Whole*`, `wh_*`, never meeting a map's own copy; its error.log lines begin
+`wholes.lgc:`), which `gametact.lgc` includes and `GameTact()` calls every frame of play - every mission calls it.
+Each kind is compiled only when LocoFix switches it on as the level loads (`wholes_level_loading`, the Level_Load
+wrapper): the map file holds the kind's host (149, 254, 265, 144, 252) and the map's script, with the files it
+includes (the common ones of `maps\script\` aside), works that kind by neither the editor's runner (`CitadelTact`,
+`CharybdisTact`, `NestTact`, `CrusherTact`, `ScyllaTact`) nor the authors' code (l04 / l18 `GratesTact`,
+`Pirate_Crasher`; l06 `InitHaribda`, `HELI_X` / `HELI2_X`, `Scilla`). Then the game's open of
+`maps\script\wholes_<kind>.lgc` opens `wholes_<kind>_on.lgc` (the launcher options' way, `options.cpp`), which
+defines `WHOLES_<KIND>`; LocoFix.log says it (`wholes: maps\_run\_run.map holds 1 citadel - maps\script\wholes.lgc
+works them (the map's script does not)`). So a campaign mission opened in the editor (Run the level's copy, a save
+in place), the author's own script and POLIGON (whose runner has no crusher and no Scylla) get the wholes their
+script lacks; an editor map of the template runs its own runner only, never a second gate. A kind the map's script
+works by the authors' code is left to it on the whole map, a placed whole too, since that code is not per object
+(MAP_RULES.md 6b): on l04 / l18 a placed citadel's grates rise and sink with the authors' gate, which hits only at its
+fixed point, and its corkscrews break with the others' once no tower stands; a placed crusher does nothing there (l04
+removes every stand as it starts, `Genocide(144)`; `Pirate_Crasher` drives its own); on l06 a placed Charybdis,
+nest or Scylla is whatever l06's code makes of it. Saving such a map with such a whole on it says so after "saved
+as ..." on the status line and under the file in the SAVED box (`MsgWholesScript`, the kinds by their palette names,
+`mission_save_note`) and in LocoFix.log (`mission: ... works its own Citadel - the editor's rules of those are not
+run`; Run the level's copy only there). No mission nobody edited changes: the 20 maps' hosts
+are l04's and l18's citadels and l06's Charybdis, two nests and two Scyllas, each worked by its own script, so every
+mission compiles `WholesTact()` empty. `wholes.lgc` is the template's `PiecesTact` and what it calls, renamed (keep
+the two the same). Checked in the rig (1024x768): l02 in the editor with an enemy citadel on the bottom track,
+Run the level - with the original `gametact.lgc` no line at all, with ours `wholes.lgc: CITADEL 1 at 150,1460 army 1
+grates 2`, the incoming player's train stopped at the gate, `gate hits vid 5 army 0` and `vid 20 army 0`, and after
+the cheat K (the tower down) `CITADEL 1 tower down`, `all towers down: the corkscrews break`; the same map saved
+under a new name (the template's script) gave the same lines from its own `CitadelTact` and none from `wholes.lgc`;
+Charybdis, a crusher, a Scylla and a nest on l02 each ran from `wholes.lgc` (`CHARYBDIS 1 wakes`, `CRUSHERS bite`,
+`SCYLLA bites`, `NEST 1 fly vid 263`); l04 and l06 played as they are switched nothing on; l04 edited with a second
+citadel and a Scylla left the citadels to `GratesTact` and ran the Scylla.
 **A mine's chance** (`editor_edit.cpp`, "a mine's chance"; `editor_mission.cpp`, `mine_block`; MAP_RULES.md 6b; the
 players' question on Discord of 2026-12-02 - a chance of one's own for the enemy's mines, which a start script could
 give by taking some away at random -, the maintainer's wish that the editor do it for the map maker). A mine's

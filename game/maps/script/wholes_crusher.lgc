@@ -1,0 +1,3 @@
+// The crushers (144) of this map are not worked by wholes.lgc: the map has none, or its script works them
+// itself. LocoFix (wholes.cpp) opens wholes_crusher_on.lgc in place of this file when it is to.
+int wholes_crusher=0;

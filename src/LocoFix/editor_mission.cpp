@@ -67,6 +67,11 @@ int map_water_level(int nvid);   // editor_edit.cpp: the level of the map's shee
 int map_flood_region(int nvid);  // editor_edit.cpp: the VID of a kind's splash region (752 or 751)
 bool map_flood_refuge(int& x, int& y);   // editor_edit.cpp: where the enemy's trains run from the rising water
 int map_mine_chances();   // editor_edit.cpp: the mines whose chance is not ALWAYS
+int map_objects_of(int nvid);   // editor_edit.cpp: the map's objects of a VID
+std::string edit_wholes_line(const std::string& names);   // editor_edit.cpp: the wholes the map's own script works
+void wholes_script_kinds(const std::string& script, unsigned& editor, unsigned& authors);   // wholes.cpp
+int wholes_kind_count();         // wholes.cpp
+int wholes_kind_host(int kind);  // wholes.cpp: the VID of a kind of whole
 
 namespace {
 
@@ -4466,7 +4471,11 @@ static void own_script_save(const std::string& map, const std::string& from) {
     if (!editor_unsaved_map(map)) custom_maps_list();
 }
 
+static std::string g_save_note;   // mission_save_note
+std::string mission_save_note() { return g_save_note; }
+
 void mission_save(const std::string& map, const std::string& from) {
+    g_save_note.clear();
     // a mine's chance is rolled by the editor's block of main() (mine_block): a script the editor does not write
     // (the author's own, a campaign mission's) has none - the map's mines are then always there, which is said
     auto mines_not_written = [&](const char* why) {
@@ -4476,9 +4485,27 @@ void mission_save(const std::string& map, const std::string& from) {
                               "saved without the mines' chances: the editor does not write this map's script - its mines are always there");
         }
     };
+    // the wholes (citadel, Charybdis, fly nest, crusher, Scylla) work on any map - maps\script\wholes.lgc runs them
+    // where the map's script does not (wholes.cpp) -, but a kind the script works by the authors' own code (l04 /
+    // l18 the citadel and the crusher, l06 Charybdis, the nests and Scylla) is all left to it, which is said
+    auto wholes_left_to_script = [&](const std::string& script) {
+        unsigned editor = 0, authors = 0;
+        wholes_script_kinds(script, editor, authors);
+        std::string names;
+        for (int k = 0; k < wholes_kind_count(); ++k) {
+            const int host = wholes_kind_host(k);
+            if (!((authors & ~editor) >> k & 1u) || map_objects_of(host) == 0) continue;
+            const char* name = object_name(host);
+            names += (names.empty() ? "" : ", ") + std::string(name ? name : "?");
+        }
+        if (names.empty()) return;
+        patch::log("mission: %s works its own %s - the editor's rules of those are not run", script.c_str(), names.c_str());
+        g_save_note = edit_wholes_line(names);
+    };
     if (g_own_script) {
         own_script_save(map, from);
         mines_not_written("the author's own script");
+        wholes_left_to_script(script_of(map));
         return;
     }
     const std::string script = script_of(map);
@@ -4509,6 +4536,7 @@ void mission_save(const std::string& map, const std::string& from) {
     if (!b.found()) {
         patch::log("mission: %s has no editor blocks, its settings are not written", script.c_str());
         mines_not_written("no editor blocks");
+        wholes_left_to_script(script);
         // only its title and header lines follow the map's name
         const std::string retitled = own_name(map).empty() ? text : custom_map_retitled(text, own_name(map));
         if (retitled != disk && write_file(script, retitled) && retitled != text)

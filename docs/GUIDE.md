@@ -1124,6 +1124,11 @@ The **crusher** (pirates) stands across the track and bites everything but its o
 seconds. Its panel says when it stops: when its army's towers fall, or never. **Scylla** (swamp) bites
 everyone on a diagonal track every 15 seconds. When the pirates' towers fall, the corkscrews break.
 
+The citadel, Charybdis, the fly nest, the crusher and Scylla work on any map, a campaign mission you
+opened in the editor and a map with your own script too. Only where a mission's own script already
+runs that kind - the citadels and crushers of missions 4 and 18, Charybdis, the nests and Scyllas of
+mission 6 - do the ones you place follow that script instead, and the editor tells you so when you save.
+
 **Regions.** Pick **Region** in the strip and drag its rectangle. Its panel sets fog (mist, dust, haze,
 glow) and splashes, over the region or the whole map (**OVER**, a row of its own). A creature placed
 inside a region keeps to it.

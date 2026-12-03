@@ -883,6 +883,8 @@ bool save_map(const std::string& path, bool say = true) {
                                          : ui_printf(ui_format("ModsNoFiles", "not found as files anywhere: %s"), map_mod_names(mods, false).c_str());
     std::string note = uses_line.empty() ? "" : " - " + uses_line;
     if (!missing_line.empty()) note += " - " + missing_line;
+    const std::string mission_note = mission_save_note();   // the wholes the map's own script works itself
+    if (!mission_note.empty()) note += " - " + mission_note;
     if (mission_own_script())
         edit_message_line(ui_printf(ui_format("MsgSavedOwnScript", "saved as %s - its script as it was: the editor does not "
                                                                    "write it (Mission settings)"),
@@ -891,6 +893,7 @@ bool save_map(const std::string& path, bool say = true) {
     else edit_message_line(ui_printf(ui_format("MsgSaved", "saved as %s"), target.c_str()) + note);
     panel_saved(target);   // SAVED in the middle of the view
     panel_saved_lines(uses_line, missing_line);
+    panel_saved_lines("", mission_note);
     return true;
 }
 

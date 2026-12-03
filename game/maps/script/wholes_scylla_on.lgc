@@ -1,0 +1,4 @@
+// wholes.lgc works the Scyllas (252) of this map (LocoFix, wholes.cpp: the map holds one and its script
+// does not work them).
+#define WHOLES_SCYLLA 1
+int wholes_scylla=1;

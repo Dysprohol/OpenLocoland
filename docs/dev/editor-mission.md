@@ -464,6 +464,8 @@ the script does. Ticking it again takes the line out at the next save, and the b
 name still put the new folder's name into the script's paths and title (`exchange_renamed`), as for any map.
 A map without the line - every map before - behaves as before. `LocoFix.log` gives the script's size and
 CRC-32 when it is loaded and when an own script is saved; test mode's settings file takes `own_script: 0|1`.
+The wholes (citadel, Charybdis, fly nest, crusher, Scylla) work on such a map all the same: the common
+`maps\script\wholes.lgc` runs each kind the script does not work itself (editor-ground.md "Wholes on any map").
 
 **The enemy's trains of the script** (`draw_enemy_trains`, `editor_edit.cpp`). The start trains
 and the factory's queue (`start_trains*`, `level_queue_*`) are made by the AI while the level

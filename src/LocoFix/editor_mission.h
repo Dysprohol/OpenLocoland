@@ -95,6 +95,9 @@ void mission_load(const std::string& map);
 // on the custom maps page. `from`: the map the editor stood on (the author's own script is copied
 // from its script as it is).
 void mission_save(const std::string& map, const std::string& from = "");
+// What the last mission_save has to say on the save's message and SAVED box ("" nothing): the wholes the map's
+// own script works itself (wholes.cpp).
+std::string mission_save_note();
 // Test mode: the settings of a file (editor_mission.cpp says how) instead of the dialog.
 bool mission_settings_from_file(const std::string& path);
 // The player's side the mission sets: 0 the game's green, 1 red, 2 yellow, 3 black - the colours of army 0 and

@@ -1,0 +1,4 @@
+// wholes.lgc works the citadels (149) of this map (LocoFix, wholes.cpp: the map holds one and its script
+// does not work them).
+#define WHOLES_CITADEL 1
+int wholes_citadel=1;
