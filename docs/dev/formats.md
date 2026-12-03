@@ -577,7 +577,9 @@ dots and signs are fine: a folder with a space was checked in the engine (its sc
 briefing and the page). Before, a name was small letters, digits and `_`, at most 24 - none of it
 needed. Every map the editor saves is `maps\<name>\<name>.map`, whatever folder the save dialog was
 in (before, only a name typed into `maps\` got its folder; one typed into another map's folder or a
-campaign folder was saved there, off the page or over the campaign's files).
+campaign folder was saved there, off the page or over the campaign's files). A map of the player's own
+saved under a new name moves into that folder and its old folder is deleted (editor.md "Saving"); a
+map of the game saved under a name leaves a copy and stays.
 
 **Rename or delete** (the Menu panel's RENAME OR DELETE, `editor.cpp`): a dialog with the map's title
 and folder, its new name (`IDC_FILES_NAME` 1001, so `test_game.ps1`'s `Q` step types into it), the
@@ -585,14 +587,21 @@ rule and Rename / Delete the map... / Cancel, for a map of its own (not a campai
 template or the new map without a name). Rename saves edits first (asked), copies the folder under the
 new name with every file renamed, its paths fixed and its title and briefing header the new name's
 (as above; the high scores come along),
-checks each file written, opens the copy and moves the old folder to the Recycle Bin once the copy is
-loaded; the map keeps its place in the list. A name that breaks the rule or is taken is refused with
-the reason, and the old folder stays as it was when anything fails. Delete asks, then the editor goes
-on with a new empty map and the folder goes to the Recycle Bin (`SHFileOperationW`, `FOF_ALLOWUNDO`).
-A map saved from another (its ground image in the other's folder) gets a copy of the picture before
-that folder is renamed or deleted (`custom_maps_keep_grounds`), and Save As takes the picture along
-whenever it lies in another map's folder (before: only from the scratch folder). Test mode: `R<name>`
-and `X` steps of `test_game.ps1` (WM_COPYDATA 40048 / 40049, no dialog).
+checks each file written, opens the copy and deletes the old folder for good once the copy is loaded
+(`custom_map_delete`: the folder's files and its `mods\` tree, what the copy carries; a subfolder of
+another name is not the map's and stays, said as left); the map keeps its place in the list. A name
+that breaks the rule or is taken is refused with the reason, and the old folder stays as it was when
+anything fails; a file of the old folder that cannot be deleted (in use) is named, with where it is,
+and the new map stays whole. Save under a new name does the same to a map of its own (editor.md
+"Saving"). Before 2026-12-03 the old folder went to the Recycle Bin; the maintainer's word: "it has to
+throw it out completely" - the map is whole in its new folder, checked file by file, before the old
+one goes. Delete asks, then the editor goes on with a new empty map and the folder goes to the Recycle
+Bin (`SHFileOperationW`, `FOF_ALLOWUNDO`): there the map really goes away, so the bin stays as the
+safety. A map saved from another (its ground image in the other's folder) gets a copy of the picture
+before that folder is renamed, moved or deleted (`custom_maps_keep_grounds`, in every one of the three),
+and Save As takes the picture along whenever it lies in another map's folder (before: only from the
+scratch folder). Test mode: `R<name>` and `X` steps of `test_game.ps1` (WM_COPYDATA 40048 / 40049, no
+dialog); `S<file>` saves as File > Save does, moving a map of its own.
 
 **The ground of a map** (`map_tool.py ground <folder> <width> <height>`). The ground of a
 map is a picture cut into 256x256 tiles (`ground.png`, its height `height.png` and the

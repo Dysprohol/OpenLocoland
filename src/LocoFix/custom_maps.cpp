@@ -587,10 +587,55 @@ bool custom_map_rename(const std::string& from, const std::string& to, bool remo
     custom_maps_keep_grounds(from);
     if (remove_old) {
         std::string ignored;
-        custom_map_remove(from, ignored);
+        custom_map_delete(from, ignored);
     }
     custom_maps_list();
     return true;
+}
+
+namespace {
+
+// The files of a map's folder deleted - what the move's copy carries (exchange_read_folder: the
+// folder's files and its mods\ tree) - and the folder itself when nothing else is in it. A subfolder of
+// another name is not the map's: it stays, named in `left`, with each file that could not be deleted.
+void delete_tree(const std::string& folder, const std::string& under, std::vector<std::string>& left) {
+    for (const std::string& sub : entries(folder, true)) {
+        if (under.empty() && !same(sub, "mods")) {
+            left.push_back(sub + "\\");
+            continue;
+        }
+        delete_tree(folder + "\\" + sub, under + sub + "\\", left);
+    }
+    for (const std::string& file : entries(folder, false)) {
+        const std::string path = folder + "\\" + file;
+        SetFileAttributesA(path.c_str(), FILE_ATTRIBUTE_NORMAL);   // a read-only file too
+        if (!DeleteFileA(path.c_str())) {
+            patch::log("custom maps: %s could not be deleted (error %lu)", path.c_str(), GetLastError());
+            left.push_back(under + file);
+        }
+    }
+    RemoveDirectoryA(folder.c_str());
+}
+
+}  // namespace
+
+bool custom_map_delete(const std::string& folder, std::string& left) {
+    left.clear();
+    if (folder.empty() || game_map_folder(folder) || !exists("maps\\" + folder)) return true;   // nothing of it there
+    custom_maps_keep_grounds(folder);
+    std::vector<std::string> files;
+    delete_tree("maps\\" + folder, "", files);
+    const bool gone = !exists("maps\\" + folder);
+    if (gone) {
+        patch::log("custom maps: maps\\%s deleted", folder.c_str());
+    } else {
+        for (size_t i = 0; i < files.size() && i < 8; ++i) left += (i ? ", " : "") + files[i];
+        if (files.size() > 8) left += ", ...";
+        if (files.empty()) left = "maps\\" + folder;   // the folder alone (in use as a current folder)
+        patch::log("custom maps: maps\\%s not deleted completely - left: %s", folder.c_str(), left.c_str());
+    }
+    custom_maps_list();
+    return gone;
 }
 
 bool custom_map_remove(const std::string& folder, std::string& error) {

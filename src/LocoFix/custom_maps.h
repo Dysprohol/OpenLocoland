@@ -31,11 +31,15 @@ void custom_maps_list();
 // font: `menu`) - empty when it can.
 std::string custom_map_problem(const std::string& folder, bool menu);
 // maps\<from>\ copied as maps\<to>\ with its files and paths renamed (as an import under a new name
-// does); the old folder goes to the Recycle Bin when `remove_old` and the new one is complete.
+// does); the old folder is deleted (custom_map_delete) when `remove_old` and the new one is complete.
 // False with `error` (the pack's words): nothing changed then.
 bool custom_map_rename(const std::string& from, const std::string& to, bool remove_old, std::string& error);
-// maps\<folder>\ to the Recycle Bin, and off the page. False with `error`.
+// maps\<folder>\ to the Recycle Bin, and off the page (Delete the map). False with `error`.
 bool custom_map_remove(const std::string& folder, std::string& error);
+// maps\<folder>\ deleted for good, its files and the folder (the old folder of a map moved under a new
+// name: Rename, or Save under a new name), off the page; the maps whose ground lies in it keep a copy
+// first. False when something of it is left: `left` names those files (under the folder).
+bool custom_map_delete(const std::string& folder, std::string& left);
 // The maps whose ground image lies in maps\<folder>\ (saved from that map) get a copy of it in
 // their own folder, so they keep it when the folder is renamed or deleted.
 void custom_maps_keep_grounds(const std::string& folder);

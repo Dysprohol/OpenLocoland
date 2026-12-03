@@ -1254,8 +1254,11 @@ whole folder. They put it into `maps\` of their game folder, and it is on the cu
 folder renamed in Explorer works too: the game renames the files inside after the folder.
 
 **Rename or delete.** Menu → **RENAME OR DELETE** gives the map a new name: its folder and files
-follow, and so do its title on the custom maps page and its briefing's header, while the old folder
-goes to the Recycle Bin. Or it deletes the map, after a question, into the Recycle Bin.
+follow, and so do its title on the custom maps page and its briefing's header, and the old folder is
+removed. Saving your map under a new name (Menu → **SAVE MAP**) does the same: the map moves to the new
+name and nothing is left under the old one. A campaign map or POLIGON saved under a name stays as it
+is, and you get your own copy. **RENAME OR DELETE** can also delete the map, after a question, into the
+Recycle Bin.
 
 A name may have up to 64 English letters, digits, spaces and the signs Windows allows in file names.
 It must not be the name of one of the game's own folders (`l01`-`l20`, `sandbox`, `template`,

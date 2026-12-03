@@ -781,7 +781,9 @@ bool save_no_memory(HWND window, bool run) {
     return true;
 }
 
-bool save_map(const std::string& path) {
+// `say`: the status line's "saved as" and the SAVED notice (not for the save before a move: save_moving says
+// the new name itself)
+bool save_map(const std::string& path, bool say = true) {
     uint8_t* w = world();
     if (!w) return false;
     const HWND window = *reinterpret_cast<HWND*>(w + WORLD_HWND);
@@ -838,12 +840,13 @@ bool save_map(const std::string& path) {
     if (along) patch::log("editor: %s takes its ground along as %s", target.c_str(), image.c_str());
     // its mission: the script (a new map gets one), the texts, the custom maps page
     mission_save(target, from);
-    if (!scratch && mission_own_script())
+    if (!say || scratch) return true;
+    if (mission_own_script())
         edit_message_line(ui_printf(ui_format("MsgSavedOwnScript", "saved as %s - its script as it was: the editor does not "
                                                                    "write it (Mission settings)"),
                                     target.c_str()));
-    else if (!scratch) edit_message_saved(target);
-    if (!scratch) panel_saved(target);   // SAVED in the middle of the view
+    else edit_message_saved(target);
+    panel_saved(target);   // SAVED in the middle of the view
     return true;
 }
 
@@ -1446,8 +1449,10 @@ bool import_package(HWND window, const std::string& zip_given, Import mode) {
 //
 // The map of the editor - a map of its own, maps\<name>\<name>.map - gets a new name: its folder is
 // copied under it with every file renamed and its paths fixed, the editor opens the copy, and the old
-// folder goes to the Recycle Bin once the copy is loaded. Delete moves its folder to the Recycle Bin
-// (after a question) and the editor goes on with a new empty map.
+// folder is deleted once the copy is loaded (the maintainer's word of 2026-12-03: thrown out
+// completely, not kept in the Recycle Bin). Save under a new name does the same to a map of its own
+// (save_moving). Delete moves its folder to the Recycle Bin (after a question) and the editor goes on
+// with a new empty map.
 
 enum : int { IDC_FILES_NAME = 1001, IDC_FILES_DELETE };   // 1001: test_game.ps1's Q step types the name there
 struct FilesChoice {
@@ -1500,7 +1505,9 @@ INT_PTR CALLBACK files_proc(HWND dialog, UINT m, WPARAM w, LPARAM l) {
     return FALSE;
 }
 
-std::string g_remove_after_load;   // the old folder of a renamed or deleted map: removed once the next map is loaded
+std::string g_remove_after_load;   // the old folder of a renamed, moved or deleted map: removed once the next map is loaded
+enum class Removal { Bin, Renamed, Moved };   // Delete the map: to the Recycle Bin; Rename, Save under a new name: deleted
+Removal g_removal = Removal::Bin;
 
 // The folder of the editor's map when it can be renamed or deleted (a map of its own); empty otherwise.
 std::string own_folder() {
@@ -1525,6 +1532,45 @@ bool rename_current(HWND window, const std::string& to) {
     }
     edit_saved();
     g_remove_after_load = from;
+    g_removal = Removal::Renamed;
+    load_map("maps\\" + to + "\\" + to + ".map");
+    return true;
+}
+
+// File > Save under a new name (`map`, maps\<name>\<name>.map as choose_map gives it) of a map of its own:
+// the map MOVES there - saved into its own folder first (as Ctrl+S), that folder copied under the new
+// name as Rename copies it (every file renamed, written and read back, its paths, title and high scores
+// the new name's, its place on the custom maps page), the copy opened, and the old folder deleted once
+// the copy is loaded, when nothing of it is in use (editor_level_loaded). Before, it was a copy: the
+// old folder stayed with its ground picture and nothing said so (the maintainer fixed a typo in a name
+// that way twice and had three folders). The copy is opened, not the level kept: the level held still
+// reads the old folder (its OBJ comes from the map file it was loaded from, the ground's picture from
+// its .vid - back from Run the level it was the old folder's picture again), so the old folder can
+// go only once nothing refers to it. Anything else is a plain save, as before: a map of the game's
+// (campaign, POLIGON, the template), the new map and Run the level's copy, which make the player's copy
+// and stay; the same name; and a name whose folder is there already (the overwrite the dialog asked
+// about). False when nothing was saved, or the copy failed - the old folder then has the edits saved
+// and stays, and the editor says what failed.
+bool save_moving(HWND window, const std::string& map) {
+    const std::string from = own_folder(), to = name_of(map);
+    if (from.empty() || lower_path(game_path(map)) != lower_path("maps\\" + to + "\\" + to + ".map") ||
+        lower_path(to) == lower_path(from) || GetFileAttributesA(("maps\\" + to).c_str()) != INVALID_FILE_ATTRIBUTES)
+        return save_map(map);
+    if (!save_map(game_path(current_map()), false)) return false;
+    std::string error;
+    if (!custom_map_rename(from, to, false, error)) {
+        patch::log("editor: %s not moved to %s: %s - saved in its own folder", from.c_str(), to.c_str(), error.c_str());
+        edit_message_line(error);
+        if (asks()) {
+            DialogScope scope;
+            ui_message_box(window, error.c_str(), ui_text("FileSaveTitle", "Save map"), MB_OK | MB_ICONWARNING);
+        }
+        return false;
+    }
+    patch::log("editor: maps\\%s saved under the new name %s - the map moves there", from.c_str(), to.c_str());
+    panel_saved(map);   // SAVED, with the new name
+    g_remove_after_load = from;
+    g_removal = Removal::Moved;
     load_map("maps\\" + to + "\\" + to + ".map");
     return true;
 }
@@ -1534,6 +1580,7 @@ bool delete_current() {
     if (folder.empty()) return false;
     edit_saved();   // its edits go with it
     g_remove_after_load = folder;
+    g_removal = Removal::Bin;
     load_map(start_map("maps\\template\\template.map"));
     return true;
 }
@@ -1588,7 +1635,7 @@ void handle_command(HWND window, int id) {
         if (!map.empty()) load_map(start_map(map));   // the template chosen: a new empty map, as from the menu
     } else if (id == ID_SAVE) {
         const std::string map = choose_map(window, true);
-        if (!map.empty()) save_map(map);
+        if (!map.empty()) save_moving(window, map);
     } else if (id == ID_NEW) {
         if (!ask_save(window)) return;
         DialogScope scope;
@@ -1697,7 +1744,7 @@ LRESULT CALLBACK editor_wndproc(HWND window, UINT m, WPARAM w, LPARAM l) {
             const char* text = static_cast<const char*>(data->lpData);
             const std::string path(text, text ? strnlen(text, data->cbData) : 0);
             if (data->dwData == ID_SAVE) {
-                const bool saved = save_map(path);
+                const bool saved = save_moving(window, path);   // as File > Save: a map of its own under a new name moves
                 patch::log("editor test: save %s %s", path.c_str(), saved ? "ok" : "failed");
                 return saved;
             }
@@ -1936,12 +1983,35 @@ void editor_level_loaded(void* w) {
             edit_message_line(ui_printf(ui_format("MsgScriptStopped", "The map's script stopped on an error when it was played, the game "
                                                                       "started again: %s"),
                                         stopped_line.c_str()));
-        // the old folder of a map renamed or deleted (Rename or delete): its files are not in use now
+        // the old folder of a map renamed, moved or deleted (Rename or delete, Save under a new name): its files
+        // are not in use now - deleted for good after a rename or a move (the map is whole in its new
+        // folder), to the Recycle Bin after Delete the map
         if (!g_remove_after_load.empty() && lower_path(folder_of(game_path(map))) != lower_path("maps\\" + g_remove_after_load)) {
             const std::string folder = g_remove_after_load;
             g_remove_after_load.clear();
             std::string error;
-            if (custom_map_remove(folder, error)) {
+            if (g_removal != Removal::Bin) {
+                const std::string now = game_path(map);
+                std::string left;
+                if (custom_map_delete(folder, left)) {
+                    const std::string said =
+                        g_removal == Removal::Moved
+                            ? ui_printf(ui_format("MsgSavedMoved", "saved as %s, the old folder maps\\%s is removed"), now.c_str(), folder.c_str())
+                            : ui_printf(ui_format("MsgRenamed", "renamed: %s, the old folder maps\\%s is removed"), now.c_str(), folder.c_str());
+                    edit_message_line(said);
+                } else {
+                    // the new map is whole and open; what is left of the old folder is said, where it is
+                    error = ui_printf(ui_format("RemoveLeft", "The map is in %s now, but its old folder maps\\%s could not be removed "
+                                                              "completely (is a file of it open?). Left there: %s"),
+                                      folder_of(now).c_str(), folder.c_str(), left.c_str());
+                    edit_message_line(error);
+                    HWND window = asks() ? *reinterpret_cast<HWND*>(world + WORLD_HWND) : nullptr;
+                    if (window) {
+                        DialogScope scope;
+                        ui_message_box(window, error.c_str(), ui_text("FilesTitle", "Rename or delete the map"), MB_OK | MB_ICONWARNING);
+                    }
+                }
+            } else if (custom_map_remove(folder, error)) {
                 edit_message_line(ui_printf(ui_format("MsgRemoved", "maps\\%s went to the Recycle Bin"), folder.c_str()));
             } else if (asks()) {
                 if (HWND window = *reinterpret_cast<HWND*>(world + WORLD_HWND)) {

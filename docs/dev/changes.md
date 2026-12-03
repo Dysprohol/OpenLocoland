@@ -1344,6 +1344,17 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       save and load, copy and paste, mirror, undo, export and import carry it. The missions' mine markers stay the
       game's: one time in three by the game's own script, and their maps and scripts as they were; a marker's
       row can turn it into a mine with another chance. Help page 16 says it in all six packs.
+  118. saving a map under a new name moves it (`editor.cpp` `save_moving`, `custom_maps.cpp` `custom_map_delete`,
+      editor.md "Saving", formats.md "Rename or delete"; the maintainer's word of 2026-12-03): the player's own map
+      saved under another name goes into the new folder with every file renamed - its script's paths, title,
+      briefing header and high scores too, its place on the custom maps page kept - the editor goes on with it
+      there, and the old folder is deleted. Before, it was a copy: the old folder stayed behind with its ground
+      picture and nothing said so (he fixed a typo in a name that way twice and had three folders). The menu's
+      RENAME OR DELETE renames the same way: the old folder is deleted now, not put in the Recycle Bin; only
+      Delete the map still uses the bin. A campaign map, POLIGON, the template and the new map without a name
+      still make the player's copy and stay; the same name saves in place. When a file of the old folder is in
+      use, the new map is whole and open and the editor says what is left and where. Help page 21 (and 34, a
+      script without the editor's blocks now stays as it is under a new name) in all six packs.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

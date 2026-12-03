@@ -1221,8 +1221,10 @@ folder; on wkłada go do `maps\` w swoim folderze gry i mapa jest na stronie wł
 przemianowany w Eksploratorze też działa: gra sama zmienia nazwy plików w środku na nazwę folderu.
 
 **Zmiana nazwy i usuwanie.** Menu → **ZMIEN NAZWE / USUN** daje mapie nową nazwę (folder, pliki, tytuł
-na stronie własnych map i nagłówek odprawy idą za nią, a stary folder trafia do Kosza) albo ją usuwa, po
-pytaniu, do Kosza. Nazwa może mieć do 64 znaków: litery angielskie, cyfry, spacje i znaki dozwolone w
+na stronie własnych map i nagłówek odprawy idą za nią, a stary folder znika) albo ją usuwa, po pytaniu,
+do Kosza. Zapis twojej mapy pod nową nazwą (Menu → **ZAPISZ MAPE**) robi to samo: mapa przenosi się pod
+nową nazwę i pod starą nic nie zostaje. Mapa kampanii albo POLIGON zapisane pod nazwą zostają, jak są, a
+ty dostajesz własną kopię. Nazwa może mieć do 64 znaków: litery angielskie, cyfry, spacje i znaki dozwolone w
 nazwach plików Windows. Nie może to być nazwa folderu gry (`l01`-`l20`, `sandbox`, `template`, `script`,
 `outro`).
 
