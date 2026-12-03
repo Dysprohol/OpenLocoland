@@ -1663,6 +1663,24 @@ std::string mods_title_of(int nvid) {
     return shown_mod_name(n->second.folder, name, all);
 }
 
+std::vector<ModFolder> mods_in_use() {
+    std::vector<ModFolder> out;
+    if (!in_use()) return out;
+    std::vector<std::pair<std::string, std::string>> all;
+    for (const Mod& m : g_mods) all.emplace_back(m.folder, m.name);
+    for (const std::string& folder : g_order)
+        for (const Mod& m : g_mods)
+            if (m.folder == folder && m.applied) out.push_back({m.folder, m.rel, shown_mod_name(m.folder, m.name, all)});
+    return out;
+}
+
+void mods_report_add(const std::string& line) {
+    FILE* f = std::fopen((patch::log_folder() + "mods.txt").c_str(), "ab");
+    if (!f) return;
+    std::fprintf(f, "%s\r\n", line.c_str());
+    std::fclose(f);
+}
+
 bool mods_found_again_differ() {
     if (!g_problem.empty()) return false;
     std::vector<std::string> notes;

@@ -11,7 +11,7 @@ then for us (how the game applies it). A friendlier first walk-through, for play
 [MODDING.md](../MODDING.md).
 
 **What a mod may carry.** Only its author's own work: tables of values, the author's own pictures and
-sounds, texts. Never a file of the game - not a copied `.vid`, `.wav` or `objects.res`, not a changed
+sounds (ground textures for the editor's Paint tool too, "A mod's ground textures" below), texts. Never a file of the game - not a copied `.vid`, `.wav` or `objects.res`, not a changed
 copy of one. A mod that needs one of the game's pictures names it (`vid\258.vid`); the player has the
 file already. The same rule as for OpenLocoland itself ("Distribution" in [release.md](release.md)).
 
@@ -43,11 +43,13 @@ mods\mortar-test\
   vid\*.vid                the mod's own pictures (optional)
   icons\<name>.png         a type's own icon for the state bar, the factory and the editor (optional)
   wav\*.wav                the mod's own sounds (optional)
+  textures\*.png           ground textures for the editor's Paint tool, PNG, BMP or JPEG (optional)
   lang\<code>\strings.ini  the new types' names, one file per language (en, pl, de, cs, hu, ru)
 ```
 
 Folders starting with `.` or `_` are skipped, and so is any folder without a `mod.ini` - the editor's own
-textures in `mods\textures\` are not a mod.
+textures in `mods\textures\` are not a mod. A mod may be nothing but `mod.ini` and `textures\` (it applies with
+"0 new objects ..., 0 values").
 
 `mod.ini` is UTF-8:
 
@@ -472,6 +474,10 @@ export:
 Each is taken from the copy the game takes (`mod_sources` as the files are now: the highest `version=`, `mods\` on a
 tie), so a mod copied in after the start counts. A mod used but found nowhere as files is named all the same.
 
+A mod's ground textures do not make it used: what the Paint tool paints is pixels in the map's own picture, and no
+file of the map names the texture ("A mod's ground textures" below), so the map needs the mod no more once it is
+painted.
+
 A mod that only changes values - no object type of its own (`adds_objects`: no name in its objects.tsv's key column, nor as an `NVid` of its `OBJ.ini`)
 - leaves nothing on a map to show it used, and its changes would reach every map of whoever imports this one (a map's
 mods apply to the whole game). The rule: it is never packed by itself (a used mod's `requires=` still brings it);
@@ -498,7 +504,8 @@ use" when not even one fits (`status_text`; every name of fifty mods ran past th
 2026-12-03 with 2, 12 and 50 mods, two of them not loaded, in English, Polish, Russian and German). The whole list
 is on the menu's MODS page and in `logs\mods.txt`. Unticked, the game starts as if there were no mods in
 `mods\` - the game's own objects.res, the names and the palette as they were, and a map's mods' objects left
-out as above - but the mods the maps bring along stay in use (above). Deleting a mod's folder does the same for that one mod. The main menu's MODS page (the cog in
+out as above, and no mod's ground textures in the editor - but the mods the maps bring along stay in use (above), their
+textures too. Deleting a mod's folder does the same for that one mod. The main menu's MODS page (the cog in
 OpenLocoland's column) lists the mods found, each in use, off or not loaded, through LocoFix's script
 functions `ModCount()`, `ModName(n)` and `ModState(n)` (externs 224-226, `mods.cpp`; formats.md "The
 OPENLOCOLAND page"); it only shows them. A mod switched off by `enabled=0` in its own mod.ini is listed as not
@@ -701,6 +708,54 @@ step 4 has the same for modders). What the engine does, from the decompiled code
   other with its foot there; the corner marks of a selection fitted both pictures. The game's own trees and bushes (123, 134,
   936) placed through their looks without mods as before. The pictures: `build\rig\looks1` - `looks3` of the branch.
   Not seen there: the yellow ring (see above); the modder's own screenshot shows it halfway up his cropped tree.
+
+**A mod's ground textures** (`editor_ground.cpp` `read_own_textures`, `mods.cpp` `mods_in_use`, since 2026-12-03;
+a modder's request on Discord). A mod's `textures\` folder holds pictures for the editor's Paint the ground tool - PNG,
+BMP or JPEG, 8 to 1024 px a side, read and laid exactly as the player's own of `mods\textures\` are (editor-ground.md
+"The player's own textures": side by side at their own size, a PNG's transparency kept, TURN and LAYING). They come in
+the row after those of `mods\textures\`, behind the same OWN:, mod by mod in the order the mods were applied (a mod
+after the mods its `requires=` names, else by folder name), each mod's pictures by file name; subfolders are not
+read, a file that is not such a picture is left alone with a line. Only a mod in use gives its pictures: none from a
+mod switched off (`enabled=0`), left out (a mistake, a conflict, a missing `requires=`), from the copy of a mod that
+is not the one used (`mod_sources`), or from the mods of `mods\` while the launcher's box Mods is unticked; a mod a map
+brings along (`maps\<map>\mods\<id>\textures\`) gives its own like any other, with the box unticked too. Each is named
+`<id>:<file name>` (`tex-a:stripes.png`) in the swatch's tip, the status line, the pipette's message and the logs, so
+two mods' files of one name never clash and a mod's never clashes with one of `mods\textures\` (whose names have no
+`:`). The swatch's tip and the hint under the cursor while one of them is chosen add "from the mod <name>"
+(`HintFromMod`, the mod named as `mods_title_of` names a mod's object).
+
+The limits. `mods\textures\` keeps its own - 32 pictures, 4 million pixels -, whatever the mods bring, so no mod can
+push the player's own pictures out. The mods have a pool of their own beside it, 64 pictures and 4 million pixels for
+all of them together, and one mod takes at most a quarter of it, 16 pictures and a million pixels (one 1024 x 1024, or
+sixteen 256 x 256), so one big mod leaves room for three more. The first ones by name are taken, the rest left out,
+each with its reason. Together that is at most 8 million pixels, 16 MB in the 32-bit game's memory (the editor needs
+most of its 2 GB for a big map's picture: editor-ground.md "How big a map can be"), and 24 + 32 + 64 = 120 textures,
+under the 200 a pixel's record of its texture can name (`BED_TEXTURE`). A file over 32 MB, a picture under 8 or over
+1024 px a side, or one Windows cannot read is left out as in `mods\textures\`; the row shows what fits, LEFT OUT: and
+the count of all own pictures left out, and nothing is refused or asked.
+
+`logs\mods.txt` gets a line for each picture of a mod as the editor reads them, at the textures' first use (after the
+report's other lines, which are written as the game opens objects.res): "mortar-test: textures\shelled_earth.png 128 x
+128 px: the texture mortar-test:shelled_earth.png of the editor's Paint tool", "tex-b: textures\huge.png left out:
+bigger than 1024 x 1024 px (2048 x 16)", "tex-a: textures\notes.txt is not a PNG, BMP or JPEG picture - left alone".
+`LocoFix.log` has the same with the folder's path ("ground: mods\tex-a\textures\stripes.png: 64 x 64 px -
+tex-a:stripes.png").
+
+**A painted map needs no mod.** The Paint tool writes the texture's colours into the map's own ground picture (the
+saved `<map>.vid`), and nothing in a map's files names a texture: which texture painted a pixel is kept only while
+the editor runs (`g_textures_of`, for the pipette and the history, over Run the level too), and a map loaded again
+is recognized by its pixels. So a mod's textures do not make it one the map uses ("The mods a map uses"), the export
+does not pack a mod for them, and the map opens and shows its painted ground wherever it goes, with the mod switched
+off or gone; only the pipette there calls such pixels the original. A mod of nothing but textures in a map's own
+`mods\` folder is kept and exported as a values-only mod is (it adds no object type); there it puts its textures into
+the row of whoever imports the map.
+
+The example `mortar-test` has one, `textures\shelled_earth.png` (128 x 128: brown earth with shell craters, tiling
+side by side), drawn by `model\make_texture.py` from numbers alone, with Python's standard library. Checked in the rig
+(2026-12-03, editor-ground.md "The player's own textures" has the whole run): two mods with a `stripes.png` each and
+one in `mods\textures\` side by side in the row with their names, painted (the saved picture exactly the textures'
+pixels), loaded again, run and played looking the same; with one of the mods switched off the map opened with its
+band as painted.
 
 **Checked in the test rig** (2026-12-01 and 02, on POLIGON): the palette's search finds the mortar in English
 (Mortar), Polish (Moździerz) and Czech (Moždíř); one of ours and one of the enemy's 450 px apart fire at each

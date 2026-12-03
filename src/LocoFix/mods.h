@@ -68,3 +68,16 @@ std::string mods_title_of(int nvid);
 // Whether the next start would take other mods, or other copies of them, than this one did - after a map was imported
 // with mods of its own (they are found as the game starts).
 bool mods_found_again_differ();
+
+// The mods in use, in the order they were applied (a mod after those its requires= names), for the editor's Paint tool,
+// which reads each one's own textures\ folder (editor_ground.cpp): empty while mods are off (the launcher's box, with no
+// map bringing one along) or none applied. A mod switched off, left out or not chosen (another copy of it is) has none.
+struct ModFolder {
+    std::string id;      // the mod's folder name
+    std::string rel;     // its folder, relative to the game folder (mods\<id>, maps\<map>\mods\<id>)
+    std::string title;   // as the editor names it (mods_title_of): mod.ini's name= in the pack's code page, "(id)" on a twin
+};
+std::vector<ModFolder> mods_in_use();
+
+// A line added to logs\mods.txt after it was written (UTF-8; the editor's textures, read at their first use).
+void mods_report_add(const std::string& line);

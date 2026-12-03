@@ -29,10 +29,12 @@ struct PaintPatch {
 constexpr uint8_t NO_TEXTURE = 255;
 
 struct GroundTexture {
-    std::string key, english;   // the player's own: no key, `english` its file's name (in the pack's code page)
+    std::string key, english;   // the player's own: no key, `english` its file's name (in the pack's code page),
+                                // a mod's <id>:<file name>
+    std::string mod;     // a mod's picture: the mod as the editor names it (mods.h ModFolder::title); empty otherwise
     uint16_t mean = 0;   // its average colour (R5G6B5), for the swatch
     bool available = false;
-    bool own = false;    // a picture of the game folder's mods\textures\ (after the game's)
+    bool own = false;    // a picture of the game folder's mods\textures\ or of a mod's textures\ (after the game's)
     bool meadow = false; // the meadow of File > New, drawn at each pixel (ground_meadow), not a sample
 };
 
@@ -66,10 +68,10 @@ void ground_take_kept();
 // The textures, read at the first use: the game's (game folder's editor\textures.tsv, sampled from the
 // campaign grounds, and File > New's meadow after them), then the player's own pictures of mods\textures\ by name (PNG, BMP, JPEG, 8 to 1024
 // px a side, at their own size, laid as ground_texture_lay says; a PNG's transparent pixels paint nothing,
-// half transparent ones blend by their alpha).
+// half transparent ones blend by their alpha), then those of each mod in use's textures\ folder, by name.
 const std::vector<GroundTexture>& ground_textures();
-// How many pictures of mods\textures\ were left out (unreadable, too small or big, too many; LocoFix.log
-// says which and why).
+// How many own pictures (mods\textures\ and the mods' textures\) were left out (unreadable, too small or big,
+// too many; LocoFix.log says which and why, logs\mods.txt too for a mod's).
 int ground_own_skipped();
 // How the Paint tool lays a texture: turned by `turn` quarters clockwise (0-3: 0, 90, 180, 270 degrees),
 // the turned picture repeated side by side (every copy the same way round) or mirrored (every other copy

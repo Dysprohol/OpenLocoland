@@ -1531,6 +1531,14 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       2026-12-03, and a player's map with invisible mountains): the engine drew the shadow of an object it does
       not draw - a script's invisible object, an enemy's hidden mine -, and what stood in that shadow lit up.
       The shadows' loop now leaves such an object out, as the drawing of the layers always did.
+  140. a mod brings its own ground textures (`editor_ground.cpp` `read_own_textures`, `mods.cpp` `mods_in_use`;
+      a modder's request on Discord, 2026-12-03): the pictures of `mods\<id>\textures\` (or of a map's mod) of every
+      mod in use come in the Paint tool's row after those of the shared `mods\textures\`, which works as before. A
+      mod's texture is named `<id>:<file>` everywhere, so two mods' files of one name never clash, and its tip and the
+      hint under the cursor say which mod it is from. The shared folder keeps its 32 pictures and 4 million pixels;
+      the mods have 64 pictures and 4 million pixels of their own, at most 16 and a million a mod. A picture left out
+      is named, with the reason, in `LocoFix.log` and `logs\mods.txt`. Painting writes pixels into the map's own
+      picture, so a painted map needs neither the mod nor its pictures afterwards (mods.md "A mod's ground textures").
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

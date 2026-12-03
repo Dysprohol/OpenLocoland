@@ -20,7 +20,8 @@ A mod can:
 - **add new things** - a gun standing on its own, a new train car with a gun on it, a decoration for map
   makers - each starting from one of the game's objects and changed as you want;
 - **give them pictures of its own** (a `.vid` sprite, the game's picture format - the example shows how to
-  render one in Blender), **icons** (a PNG), **sounds** (a WAV) and **names** in every language of the game.
+  render one in Blender), **icons** (a PNG), **sounds** (a WAV) and **names** in every language of the game;
+- **bring ground textures** for the map editor's Paint tool (plain PNG pictures, Step 4).
 
 What a mod adds shows up everywhere the game's own things do: in the map editor's palette, in a factory's
 panel with its price, on the state bar, in the train arrivals of the editor, and in the developers' cheat
@@ -245,6 +246,18 @@ gun_shot	50	wav\my_shot.wav
 
 and then used by that name in an animation's `sfx` column. If the game cannot find the file,
 `logs\error.log` names it.
+
+**Ground textures for the map editor.** Put pictures into a `textures` folder inside your mod
+(`mods\my-mod\textures\`): PNG, BMP or JPEG, anything from 8 x 8 to 1024 x 1024 pixels. One pixel of the picture
+is one pixel of the ground, so 128 x 128 to 256 x 256 is about the game's own scale, and a picture made to tile
+gives ground without seams. Start the game, and the editor's **Paint the ground** tool has them in its row after
+the game's textures, behind OWN:. Each is named after your mod and the file, `my-mod:grass.png`, so your
+`grass.png` and somebody else's `grass.png` never get mixed up, and the hint by the cursor says which mod it comes
+from. A mod can bring up to 16 pictures and a million pixels (one 1024 x 1024, or sixteen 256 x 256); if one is
+broken or too big, the row says LEFT OUT and `logs\mods.txt` says which file and why. That is all it takes: a mod
+can be just a `mod.ini` and a `textures` folder. What you paint goes into the map's own ground picture, so a map
+painted with your textures opens and looks the same on a computer without your mod. The example mortar mod has
+one, `textures\shelled_earth.png`, drawn by the little script `model\make_texture.py`.
 
 ## If you come from RESTool
 
