@@ -13,6 +13,8 @@ r"""Maps and images (.map, .vid) as editable files: unpack, pack back, apply ove
     python tools\map_tool.py copy <folder> <source.map> <nvid> [--objects <objects.res>]
     python tools\map_tool.py check <game folder>
     python tools\map_tool.py check-track <file.map | folder> [--objects <objects.res>] [--rail <vid>]
+    python tools\map_tool.py cut-base <ground folder> <base.vid> <base's game path>
+    python tools\map_tool.py pack <ground folder with a base> <file.vid> --game <game folder>
 
 A new map keeps the terrain of its template and nothing else: the ground object (VID
 1024) with its image, GRPH, HEAD and GRID stay, all other objects, the groups and the
@@ -27,6 +29,14 @@ height and the tiles that cut it up - the terrain is painted into the picture.
 the editor's Paint tool paints: the textures that the game folder's editor	extures.tsv names in the
 campaign grounds - grass, patches of light grass, sand as packed earth under the bases -, and the
 gravel bed's band (the meadow bed decal's top) under every rail; the height is left as it is.
+
+`cut-base` takes out of an unpacked map ground (its vid\ folder) the pixels it shares with another
+picture of the game - a map started on a campaign mission's ground keeps part of it as it was: those
+pixels of ground.png and height.png become 0, base.png marks them (black; white: the author's own), and
+vid.json names the picture ("base": the game path, its place "baseX", "baseY"); `pack` of such a folder takes them again from that
+picture of the game folder given with --game (the player's own copy), so the image comes out byte for
+byte as it was and the repository holds only what the map's author painted (docs/dev/formats.md
+"Campaigns").
 
 `list` prints what a map holds, `vids` the objects of objects.res (the ones to place),
 `place` puts an object into an unpacked map: its state (behave, items, data) is
@@ -4686,9 +4696,114 @@ def unpack(path, folder, objects_res=None):
     raise DataError(f"{path}: not a .map or .vid file (RES type MAP or VID)")
 
 
-def pack(folder, path):
+# A ground kept without the pixels it shares with a picture of the game (cut_base, fill_base): ground.png
+# and height.png 0 where the picture's pixel is taken, base.png (1 bit) black there and white elsewhere;
+# vid.json's "base" names the picture.
+BASE_MASK = "base.png"
+
+def _differs(a, b):
+    """An L mask of the RGB images a and b (same size): 255 where any channel differs, else 0."""
+    channels = [c.point(lambda v: 255 if v else 0) for c in ImageChops.difference(a, b).split()]
+    out = channels[0]
+    for c in channels[1:]:
+        out = ImageChops.lighter(out, c)
+    return out
+
+
+def _bytes_view(height):
+    """A 16-bit height image as an L image twice as wide (its two bytes a pixel), for PIL's 8-bit tools."""
+    return Image.frombytes("L", (height.width * 2, height.height), height.tobytes())
+
+
+def _from_bytes_view(view, mode, size):
+    return Image.frombytes(mode, size, view.tobytes())
+
+
+def _base_pictures(base_vid):
+    work = tempfile.mkdtemp(prefix="map_tool_base_")
+    try:
+        meta = unpack_vid(base_vid, work)
+        if not meta.get("ground"):
+            raise DataError(f"{base_vid}: not a map ground")
+        ground = open_image(os.path.join(work, "ground.png")).convert("RGB")
+        height = open_image(os.path.join(work, "height.png"))
+        return ground, height
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def cut_base(folder, base_vid, base_name, x=0, y=0):
+    """Takes out of the unpacked ground `folder` the pixels it shares (colour and height) with the ground of
+    `base_vid` laid at (x, y); vid.json names it as `base_name` (a game path). Returns the pixels taken."""
+    meta = load_json(os.path.join(folder, "vid.json"))
+    if not meta.get("ground") or meta.get("base"):
+        raise DataError(f"{folder}: not a map ground, or cut already")
+    ground = open_image(os.path.join(folder, "ground.png"), (meta["width"], meta["height"]))
+    height = open_image(os.path.join(folder, "height.png"), ground.size)
+    base_ground, base_height = _base_pictures(base_vid)
+    if base_height.mode != height.mode:
+        raise DataError(f"{base_vid}: its height is {base_height.mode}, the map's {height.mode}")
+    box = (x, y, x + base_ground.width, y + base_ground.height)
+    if box[2] > ground.width or box[3] > ground.height:
+        raise DataError(f"{base_vid} at {x},{y} does not lie inside the map's ground")
+    differs = _differs(ground.convert("RGB").crop(box), base_ground)
+    height_differs = ImageChops.difference(_bytes_view(height.crop(box)), _bytes_view(base_height))
+    height_differs = height_differs.point(lambda v: 255 if v else 0).reduce((2, 1)).point(lambda v: 255 if v else 0)
+    keep = ImageChops.lighter(differs, height_differs)   # 255: the author's pixel
+    taken = keep.histogram()[0]
+    alpha = Image.new("L", ground.size, 255)
+    alpha.paste(keep, box[:2])
+    Image.composite(ground.convert("RGB"), Image.new("RGB", ground.size), alpha).save(os.path.join(folder, "ground.png"))
+    alpha.convert("1").save(os.path.join(folder, BASE_MASK), optimize=True)
+    view = _bytes_view(height)
+    view = Image.composite(view, Image.new("L", view.size), alpha.resize(view.size, Image.NEAREST))
+    _from_bytes_view(view, height.mode, height.size).save(os.path.join(folder, "height.png"))
+    meta["base"], meta["baseX"], meta["baseY"] = base_name, x, y
+    save_json(os.path.join(folder, "vid.json"), meta)
+    return taken
+
+
+def fill_base(folder, game, out):
+    """Copies the unpacked ground `folder` to `out` with the pixels cut_base took out filled again from its
+    base picture in the game folder `game`."""
+    meta = load_json(os.path.join(folder, "vid.json"))
+    base_vid = os.path.join(game, *meta["base"].replace("/", "\\").split("\\"))
+    if not os.path.isfile(base_vid):
+        raise DataError(f"{folder}: its base picture {meta['base']} is not in {game}")
+    os.makedirs(out, exist_ok=True)
+    for name in os.listdir(folder):
+        if os.path.isfile(os.path.join(folder, name)) and name not in ("ground.png", "height.png", "vid.json", BASE_MASK):
+            shutil.copyfile(os.path.join(folder, name), os.path.join(out, name))
+    own = open_image(os.path.join(folder, "ground.png"), (meta["width"], meta["height"]))
+    height = open_image(os.path.join(folder, "height.png"), own.size)
+    alpha = open_image(os.path.join(folder, BASE_MASK), own.size).convert("L")
+    base_ground, base_height = _base_pictures(base_vid)
+    x, y = meta.get("baseX", 0), meta.get("baseY", 0)
+    under = Image.new("RGB", own.size)
+    under.paste(base_ground, (x, y))
+    ground = Image.composite(own.convert("RGB"), under, alpha)
+    view_under = Image.new("L", (own.width * 2, own.height))
+    view_under.paste(_bytes_view(base_height), (x * 2, y))
+    view = Image.composite(_bytes_view(height), view_under, alpha.resize(view_under.size, Image.NEAREST))
+    ground.save(os.path.join(out, "ground.png"))
+    _from_bytes_view(view, height.mode, height.size).save(os.path.join(out, "height.png"))
+    meta = {k: v for k, v in meta.items() if k not in ("base", "baseX", "baseY")}
+    save_json(os.path.join(out, "vid.json"), meta)
+
+
+def pack(folder, path, game=None):
     if os.path.isfile(os.path.join(folder, "map.json")):
         data = write_map(load_map(folder))
+    elif os.path.isfile(os.path.join(folder, "vid.json")) and load_json(os.path.join(folder, "vid.json")).get("base"):
+        if not game:
+            raise DataError(f"{folder}: its ground takes part of {load_json(os.path.join(folder, 'vid.json'))['base']} - "
+                            "pack it with --game <the game folder>")
+        work = tempfile.mkdtemp(prefix="map_tool_fill_")
+        try:
+            fill_base(folder, game, work)
+            data = pack_vid(work)
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
     elif os.path.isfile(os.path.join(folder, "vid.json")):
         data = pack_vid(folder)
     else:
@@ -4748,9 +4863,10 @@ def main(argv):
                                 epilog=__doc__.split("\n\n")[1])
     p.add_argument("command", choices=["unpack", "pack", "new", "ground", "paint", "apply", "check",
                                        "list", "vids", "place", "copy", "delete", "track",
-                                       "check-track"])
+                                       "check-track", "cut-base"])
     p.add_argument("paths", nargs="+")
     p.add_argument("--objects", help="objects.res for object names and classes")
+    p.add_argument("--game", help="pack: the game folder whose picture a ground with a base takes part of")
     p.add_argument("--vid", help="new: image file of the ground (a game path)")
     p.add_argument("--script", action="store_true", help="new: also write <folder name>.lgc")
     p.add_argument("--size", help="new: size of the map, e.g. 2048x1536")
@@ -4769,7 +4885,7 @@ def main(argv):
     a = p.parse_args(argv)
     counts = {"unpack": 2, "pack": 2, "new": 2, "ground": 3, "paint": 2, "apply": 3, "check": 1,
               "list": 1, "vids": 1, "place": 4, "copy": 3, "delete": 2, "track": 2,
-              "check-track": 1}
+              "check-track": 1, "cut-base": 3}
     if a.command == "track":
         if len(a.paths) < 3:
             p.error("track takes a folder and at least 2 points, e.g. 141.5,750 212.5,700")
@@ -4789,7 +4905,9 @@ def main(argv):
             elif "kind" in result:
                 print(f"{result['kind']}: {result['frameCount']} frames, {result['width']}x{result['height']}")
         elif a.command == "pack":
-            pack(a.paths[0], a.paths[1])
+            pack(a.paths[0], a.paths[1], a.game)
+        elif a.command == "cut-base":
+            print(f"{cut_base(a.paths[0], a.paths[1], a.paths[2])} pixels are taken from {a.paths[2]}")
         elif a.command == "new":
             model = new_map(a.paths[1], a.paths[0], a.objects, a.vid, a.script, size)
             w, h = grid_size(model["info"])

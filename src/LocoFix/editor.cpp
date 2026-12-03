@@ -138,6 +138,8 @@ void edit_log_building_posts(const char* tag);   // editor_edit.cpp: test mode -
 void test_cursor_to_middle(HWND window);   // test.cpp
 std::string editor_new_map_title();   // below: the new map's title until it is saved
 
+bool campaign_map_path(const std::string& map);   // campaigns.cpp: a file of a players' campaign (maps\<campaign>\...)
+
 namespace {
 
 constexpr uintptr_t G_SETTINGS_FLAGS = 0x47b410;   // g_settings + 0x220
@@ -1348,13 +1350,14 @@ bool resize_current(HWND window, int w, int h) {
 
 // A map of the game's own folders (the campaign's maps\lNN\, POLIGON and the template, which an update
 // writes again): not saved over by Ctrl+S or Run the level, not resized, not exported, not
-// overwritten by an import.
+// overwritten by an import. A map of a players' campaign (maps\<campaign>\<map>\, campaigns.cpp) is
+// treated the same: it opens and plays as a custom map, and is saved only under a name of its own.
 bool game_folder_map(const std::string& map) {
     std::string lower = map;
     for (char& c : lower) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     const bool campaign = lower.size() > 9 && lower.compare(0, 6, "maps\\l") == 0 && std::isdigit(static_cast<unsigned char>(lower[6])) &&
                           std::isdigit(static_cast<unsigned char>(lower[7])) && lower[8] == '\\';
-    return campaign || release_map(map) || lower.compare(0, 12, "maps\\script\\") == 0;
+    return campaign || release_map(map) || lower.compare(0, 12, "maps\\script\\") == 0 || campaign_map_path(map);
 }
 
 bool asks() { return !g_test || g_test_ask; }

@@ -27,8 +27,9 @@ draw such texts -
     maps\*.txt             font8x13 (2) and font8x13light (7), objectives.txt font8x13
                            and the messages' font-Objectives (14)
 
-- and that our own menu pages (the thanks pages, the campaigns page) fit the menu's page: at
-most 14 lines of at most 44 characters (thanks.LINES, thanks.WIDTH).
+- and that our own menu pages (the thanks pages) fit the menu's page: at most 14 lines of at most
+44 characters (thanks.LINES, thanks.WIDTH), and the texts of the CUSTOM CAMPAIGNS page its columns
+(CAMPAIGN_WIDTHS: game/maps/menu.lgc.patch, CreateCampMenu).
 
 A pack without a capture (captured/<code>/ or the installer's, see languages.CAPTURED) is checked against its code
 page only, and the command to download its Steam depot is printed; `--fonts <code>` checks
@@ -147,16 +148,39 @@ def visible(line):
 
 def menu_pages(code):
     """(where, bytes) of the menu pages of our own the pack shows: the thanks pages build.py writes
-    from lang/thanks.txt and the campaigns page (game/maps/campaign*.txt, English and every pack's
-    fallback; lang/<code>/game/menus/campaign*.txt)."""
+    from lang/thanks.txt."""
     out = []
     for rel, data in thanks.pages_files([code]).items():
         if rel.endswith(".txt") and (rel.startswith("lang") or code == "en"):
             out.append((f"lang/thanks.txt ({code}: {os.path.basename(rel)})", data))
-    folder = os.path.join(REPO, "game", "maps") if code == "en" else os.path.join(REPO, "lang", code, "game", "menus")
-    for path in sorted(glob.glob(os.path.join(folder, "campaign*.txt"))):
-        out.append((safe_relpath(path, REPO), open(path, "rb").read()))
     return out
+
+
+# The CUSTOM CAMPAIGNS page's texts and the characters their places hold (8 px a character): the page's last
+# line (44, from the list's left edge; the progress with " 10 / 10" after it), a place not made (after its
+# number " 2 ", before the state's column: 25), "BY" before a mission's author (after " 1 " and a title of up to
+# 11 letters: 6), a mission won in the state's column (8, before the edit icon), one whose map is not there (12:
+# no icon, to the picture's edge).
+CAMPAIGN_WIDTHS = {"MenuCampaignsNone": 44, "MenuCampaignMissingWhy": 44, "MenuCampaignLockedWhy": 44,
+                   "MenuCampaignProgress": 44 - 8, "MenuCampaignNotMade": 25, "MenuCampaignBy": 6,
+                   "MenuCampaignWon": 8, "MenuCampaignMissing": 12}
+
+
+def campaign_problems(code):
+    """The campaigns page's texts of the pack that are longer than their place (CAMPAIGN_WIDTHS)."""
+    path = os.path.join(REPO, "lang", code, "game", "strings.override.ini")
+    values = ini_values(path) if os.path.isfile(path) else {}
+    problems = []
+    for key, width in CAMPAIGN_WIDTHS.items():
+        value = values.get(("strings", key))
+        if value is None:
+            if code == "en":
+                problems.append(f"{safe_relpath(path, REPO)}: [strings] {key} is missing")
+            continue
+        if len(visible(value)) > width:
+            problems.append(f"{safe_relpath(path, REPO)}: [strings] {key}: {len(visible(value))} characters, "
+                            f"its place on the campaigns page holds {width}")
+    return problems
 
 
 def page_problems(code):
@@ -190,6 +214,7 @@ def texts(code):
     if code == "en":   # the root texts are English and every pack's fallback
         files += glob.glob(os.path.join(REPO, "game", "maps", "*.txt"))
         files += glob.glob(os.path.join(REPO, "game", "maps.new", "*", "*.txt"))
+        files += glob.glob(os.path.join(REPO, "game", "maps.new", "*", "*", "*.txt"))   # a campaign's maps
     for path in files:
         out += map_texts(path)
     # the thanks pages build.py writes from lang/thanks.txt (tools/thanks.py): the pack's own, the root's English
@@ -334,6 +359,7 @@ def check_fonts(code, captured, font_code=None, depot_note=True):
         problems.append(f"{char!r} (0x{byte:02X}) {what} in {FONT_FILES[vid]} (VID {vid}): "
                         f"{len(places)} line(s), e.g. {places[0]}")
     problems += page_problems(code)
+    problems += campaign_problems(code)
     if len(fonts) != len(FONT_FILES):
         status = "code page only - not captured"
     else:

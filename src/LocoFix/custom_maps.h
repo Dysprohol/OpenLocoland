@@ -30,6 +30,8 @@ void custom_maps_list();
 // Why the map of the folder cannot be opened now, in the pack's words (capitals, for the menu's
 // font: `menu`) - empty when it can.
 std::string custom_map_problem(const std::string& folder, bool menu);
+// The same for the map <dir>\<name>.map of any folder (a campaign's map: maps\<campaign>\<name>).
+std::string map_folder_problem(const std::string& dir, const std::string& name, bool menu);
 // maps\<from>\ copied as maps\<to>\ with its files and paths renamed (as an import under a new name
 // does); the old folder is deleted (custom_map_delete) when `remove_old` and the new one is complete.
 // False with `error` (the pack's words): nothing changed then.

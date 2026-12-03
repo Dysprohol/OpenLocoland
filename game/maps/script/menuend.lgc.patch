@@ -59,29 +59,54 @@
        file=FCreate("maps\\l"+sprintf("%02i",LEVEL+1)+"\\hiscores.txt");
 +#endif
        FWrite(file,GetString("strings","MenuBriefHiscores")+"\n\r\n\r"+hiscores_text);
-@@ -505,2 +534,3 @@
+@@ -494,2 +523,20 @@
+ 
++#ifdef CUSTOM_MAP
++// A mission of a players' campaign won (initdefault.lgc wrote which campaign and place it is): the player's
++// progress there - c<player>_<campaign>, the places won in order, which the menu's campaigns page reads -
++// goes on to this place.
++CampaignWin()
++{
++  string c;
++  int k,n;
++  c=GetReg("SOFTWARE\\Gromada\\steam\\Players","campaign","");
++  n=GetReg("SOFTWARE\\Gromada\\steam\\Players","campaign_place","0");
++  if(defpl>-1 && c!="" && n>0)
++  {
++    k=GetReg("SOFTWARE\\Gromada\\steam\\Players","c"+itoa(defpl)+"_"+c,"0");
++    if(k<n)
++      SetReg("SOFTWARE\\Gromada\\steam\\Players","c"+itoa(defpl)+"_"+c,itoa(n));
++  }
++}
++#endif
+ ImmediateWin()
+@@ -505,2 +552,3 @@
    defpl=GetReg("SOFTWARE\\Gromada\\steam\\Players","pd","-1");
 +#ifndef CUSTOM_MAP
    if (defpl>-1)
-@@ -508,3 +538,3 @@
+@@ -508,3 +556,3 @@
      defle=GetReg("SOFTWARE\\Gromada\\steam\\Players","l"+itoa(defpl),0);
 -    if (defle<=LEVEL)
 +    if (defle==LEVEL)
      {
-@@ -516,2 +546,3 @@
+@@ -516,2 +564,5 @@
    }
++#else
++  CampaignWin();   // a players' campaign's mission
 +#endif
  }
-@@ -520,2 +551,3 @@
+@@ -520,2 +571,3 @@
    defpl=GetReg("SOFTWARE\\Gromada\\steam\\Players","pd","-1");
 +#ifndef CUSTOM_MAP
    if (defpl>-1)
-@@ -523,3 +555,3 @@
+@@ -523,3 +575,3 @@
      defle=GetReg("SOFTWARE\\Gromada\\steam\\Players","l"+itoa(defpl),0);
 -    if (defle<=LEVEL)
 +    if (defle==LEVEL)
      {
-@@ -531,2 +563,3 @@
+@@ -531,2 +583,5 @@
    }
++#else
++  CampaignWin();   // a players' campaign's mission
 +#endif
    end=3;

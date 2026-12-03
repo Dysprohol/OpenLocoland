@@ -47,6 +47,9 @@ std::string map_ground_image_of(const std::string& map_bytes);                //
 bool set_map_ground_image(const std::string& map, const std::string& image);  // editor_newmap.cpp
 bool editor_mode_on();                                                         // editor.cpp
 std::string restart_briefing_take();                                           // restart.cpp: EditorBriefing()
+bool campaign_folder_named(const std::string& folder);                         // campaigns.cpp
+bool campaign_mission_path(const std::string& path);                           // campaigns.cpp
+void campaigns_level_loading(const char* map);                                 // campaigns.cpp
 
 namespace {
 
@@ -246,7 +249,7 @@ std::string define_text(const std::string& script, const char* name) {
 
 bool game_folder(const std::string& f) {
     return campaign_folder(f) || same(f, "script") || same(f, "outro") || same(f, "sandbox") || same(f, "template") ||
-           scratch_folder(f);
+           scratch_folder(f) || campaign_folder_named(f);
 }
 
 std::string name_title(const std::string& name) {
@@ -365,7 +368,7 @@ std::vector<Entry> scan() {
     std::vector<std::string> found;
     for (const std::string& folder : entries("maps", true)) {
         if (campaign_folder(folder) || same(folder, "script") || same(folder, "outro") || same(folder, "template") ||
-            scratch_folder(folder))
+            scratch_folder(folder) || campaign_folder_named(folder))   // a players' campaign: the campaigns page's
             continue;
         bring_in_line(folder);
         if (custom_map_exists(folder)) found.push_back(folder);
@@ -492,6 +495,8 @@ std::string map_name_problem(const std::string& name) {
         starts_with_ci(name, "_new") || run_folder(name))
         return ui_text("NameGame", "This is the name of a folder of the game (the campaign's l01-l20, script, outro, sandbox, "
                                    "template) or of the editor's scratch (_new..., _run).");
+    if (campaign_folder_named(name))
+        return ui_text("NameCampaign", "This is the folder of a campaign (its campaign.ini): its maps are in its subfolders.");
     return "";
 }
 
@@ -519,9 +524,13 @@ void custom_maps_list() {
 }
 
 std::string custom_map_problem(const std::string& folder, bool menu) {
+    return map_folder_problem("maps\\" + folder, folder, menu);
+}
+
+std::string map_folder_problem(const std::string& dir, const std::string& folder, bool menu) {
     const char* problem = "";
-    const std::string map = "maps\\" + folder + "\\" + folder + ".map";
-    if (!custom_map_exists(folder)) {
+    const std::string map = dir + "\\" + folder + ".map";
+    if (folder.empty() || !exists(map)) {
         problem = ui_text("MapGone", "This map is no longer in the maps folder.");
     } else if (*name_chars_problem(folder)) {
         problem = ui_text("MapBadName", "Its folder's name needs English letters.");
@@ -532,7 +541,7 @@ std::string custom_map_problem(const std::string& folder, bool menu) {
             problem = ui_text("MapBroken", "Its .map file cannot be read.");
         else if (!ground.empty() && !exists(ground))
             problem = ui_text("MapNoGround", "Its ground image (.vid) is missing.");
-        else if (!exists(script_of(folder)))
+        else if (!exists(dir + "\\" + folder + ".lgc"))
             problem = ui_text("MapNoScript", "Its script (.lgc) is missing.");
     }
     if (*problem) patch::log("custom maps: %s cannot be opened: %s", map.c_str(), problem);
@@ -686,11 +695,19 @@ std::string custom_folder_of(const std::string& map) {
     return folder;
 }
 
+// The same for a map of a players' campaign (maps\<campaign>\<map>\<map>.map, campaigns.cpp): its folder, else "".
+std::string campaign_map_folder_of(const std::string& map) {
+    if (!campaign_mission_path(map)) return "";
+    const size_t slash = map.find_last_of('\\');
+    return map.substr(slash + 1, map.size() - slash - 5);
+}
+
 }  // namespace
 
 const char* custom_maps_level_guard(const char* map) {
     g_level_script.clear();
     if (!map || reinterpret_cast<uintptr_t>(map) == EMPTY_STRING || !*map) return map;
+    campaigns_level_loading(map);   // a campaign's mission: which campaign and place (CampaignOfLevel)
     const size_t n = std::strlen(map);
     if (n < 4 || lstrcmpiA(map + n - 4, ".map") != 0) return map;
     const bool absolute = n > 1 && (map[1] == ':' || map[0] == '\\');
@@ -702,8 +719,9 @@ const char* custom_maps_level_guard(const char* map) {
     // its script compiled first, as the editor does it (script_check.cpp) - the engine's compiler
     // ends the game on almost every error. One that does not compile is not loaded: the main menu
     // comes instead, on the custom maps page, and says why (CustomMapScriptError). The editor
-    // checks its own loads and runs; a campaign mission loads as before.
-    if (editor_mode_on() || custom_folder_of(map).empty()) return map;
+    // checks its own loads and runs; a mission of the game's campaign loads as before, a mission of a
+    // players' campaign (campaigns.cpp) is checked as a custom map.
+    if (editor_mode_on() || (custom_folder_of(map).empty() && campaign_map_folder_of(map).empty())) return map;
     const std::string lgc = std::string(map, n - 4) + ".lgc";
     const ScriptCheck check = script_check(lgc);
     if (check.ok || check.missing) {   // a missing script: the level runs without one, as before

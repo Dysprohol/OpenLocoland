@@ -221,7 +221,9 @@ AS_IS_SKIPPED = {"steam.exe", "steam.cfg", "steam_appid.txt"}   # Steam.exe goes
 OBSOLETE = ["Steam.exe", "steam.cfg", "steam_appid.txt", "D3D8.dll", "D3D9.dll", "dgVoodooCpl.exe",
             os.path.join("video", "publisher1.wmv"), os.path.join("video", "publisher2.wmv"),
             os.path.join("video", "developer.wmv"), os.path.join("video", "intro.wmv"),
-            os.path.join("video", "openlocoland.wmv")]
+            os.path.join("video", "openlocoland.wmv"),
+            # the CUSTOM CAMPAIGNS page's text page "none yet" (v0.2.14 betas), a page of campaigns since
+            os.path.join("maps", "campaign.lst"), os.path.join("maps", "campaign1.txt")]
 # the developer helpers of game/: copied only by --dev, without it removed like OBSOLETE
 DEV_FILES = ["run_map.cmd", "edit_map.cmd"]
 LOGS = "logs"   # the folder of the logs in the target
@@ -328,33 +330,52 @@ def new_maps(game, target, counter):
     """Packs every folder of game/maps.new/ as maps/<name>/<name>.map: the folder is the
     unpacked map (map.json, ...), its vid/ is the unpacked image (<name>.vid) and every
     other file is a mission file (the script, texts) copied next to them - the high score
-    files only while the game has not written them yet. Returns the names."""
+    files only while the game has not written them yet. A folder with a campaign.ini is a
+    players' campaign (docs/dev/formats.md "Campaigns"): its own files are copied to
+    maps/<name>/ and each subfolder is packed so as maps/<name>/<map>/<map>.map. A ground
+    that takes part of a picture of the game (vid.json's "base", map_tool.py cut-base) takes it
+    from the game being built - the player's own copy. Returns the names."""
     root = os.path.join(game, MAPS_NEW)
     built = []
     for name in sorted(os.listdir(root)) if os.path.isdir(root) else []:
         folder = os.path.join(root, name)
-        if not os.path.isdir(folder) or not os.path.isfile(os.path.join(folder, "map.json")):
-            sys.exit(f"game/{MAPS_NEW}/{name}: no map.json (make it with map_tool.py new)")
         out = os.path.join(target, "maps", name)
-        generate(counter, lambda path: map_tool.pack(folder, path), os.path.join(out, name + ".map"))
-        vid = os.path.join(folder, "vid")
-        if os.path.isfile(os.path.join(vid, "vid.json")):
-            generate(counter, lambda path: map_tool.pack(vid, path), os.path.join(out, name + ".vid"))
-        for directory, subdirs, files in os.walk(folder):
-            rel = safe_relpath(directory, folder)
-            if rel == ".":
-                subdirs[:] = [d for d in subdirs if d.lower() != "vid"]
-            for f in files:
-                if rel == "." and f.lower() in MAP_MODEL:
-                    continue
-                dst = os.path.join(out, f) if rel == "." else os.path.join(out, rel, f)
-                if player_data(safe_relpath(dst, target)) and os.path.exists(dst):
-                    continue   # the high scores of a map: the game writes them
-                copy(os.path.join(directory, f), dst, counter)
+        if os.path.isdir(folder) and os.path.isfile(os.path.join(folder, "campaign.ini")):
+            for entry in sorted(os.listdir(folder)):
+                path = os.path.join(folder, entry)
+                if os.path.isdir(path):
+                    new_map(path, entry, os.path.join(out, entry), target, counter)
+                    built.append(os.path.join(name, entry))
+                elif not player_data(safe_relpath(os.path.join(out, entry), target)):
+                    copy(path, os.path.join(out, entry), counter)
+            continue
+        new_map(folder, name, out, target, counter)
         if name.lower() in HIDDEN_MAPS:
             hide(out)
         built.append(name)
     return built
+
+
+def new_map(folder, name, out, target, counter):
+    """The unpacked map `folder` as <out>/<name>.map (see new_maps)."""
+    rel_name = safe_relpath(folder, os.path.dirname(os.path.dirname(folder)))
+    if not os.path.isdir(folder) or not os.path.isfile(os.path.join(folder, "map.json")):
+        sys.exit(f"game/{MAPS_NEW}/{rel_name}: no map.json (make it with map_tool.py new)")
+    generate(counter, lambda path: map_tool.pack(folder, path), os.path.join(out, name + ".map"))
+    vid = os.path.join(folder, "vid")
+    if os.path.isfile(os.path.join(vid, "vid.json")):
+        generate(counter, lambda path: map_tool.pack(vid, path, target), os.path.join(out, name + ".vid"))
+    for directory, subdirs, files in os.walk(folder):
+        rel = safe_relpath(directory, folder)
+        if rel == ".":
+            subdirs[:] = [d for d in subdirs if d.lower() != "vid"]
+        for f in files:
+            if rel == "." and f.lower() in MAP_MODEL:
+                continue
+            dst = os.path.join(out, f) if rel == "." else os.path.join(out, rel, f)
+            if player_data(safe_relpath(dst, target)) and os.path.exists(dst):
+                continue   # the high scores of a map: the game writes them
+            copy(os.path.join(directory, f), dst, counter)
 
 
 HIDDEN_MAPS = ("template",)   # the editor's template: File > New takes its script and texts, nobody opens it
