@@ -15909,6 +15909,24 @@ const char* hint_of(Tool t) {
 
 bool context_rect(Box& b);   // the object's panel where it stands, below
 
+// The Track tool's hint keeps off the track (the round of 2026-12-03: on dense track it stood over the neighbouring
+// lines right of the cursor, where the next click goes - the maintainer's pictures of three lines side by side): whether
+// a box of the interface's screen covers the way of a rail, as drawn, with a few px round it.
+bool hint_over_rails(float l, float t, float r, float b) {
+    uint8_t* w = world();
+    const float cam_x = at<float>(w, W_CAMERA_X), cam_y = at<float>(w, W_CAMERA_Y);
+    for (const RailObject& o : map_rails()) {
+        const rail::Point a = rail::end_of(o.rail, 0), e = rail::end_of(o.rail, 1);
+        const float z = at<float>(o.object, O_Z);
+        float x0 = static_cast<float>((std::min)(a.x, e.x)) - cam_x - 6, y0 = static_cast<float>((std::min)(a.y, e.y)) - z - cam_y - 6;
+        float x1 = static_cast<float>((std::max)(a.x, e.x)) - cam_x + 6, y1 = static_cast<float>((std::max)(a.y, e.y)) - z - cam_y + 6;
+        map_to_ui(x0, y0);
+        map_to_ui(x1, y1);
+        if (x1 > l && x0 < r && y1 > t && y0 < b) return true;
+    }
+    return false;
+}
+
 void draw_hint() {
     const DWORD now = GetTickCount();
     if (g_mouse.x != g_hint_mouse.x || g_mouse.y != g_hint_mouse.y) {   // it moved: gone, the rest starts anew
@@ -15939,6 +15957,7 @@ void draw_hint() {
     const std::string shown = std::string(" ") + text + " ";
     const float cw = at<float>(font, V_SIZE_X), w = cw * shown.size();
     const Box v = ui_view();
+    const bool track_hint = tool() == Tool::Track && !g_track_bed;   // on the map: the hint takes a side free of rails, or none
     auto place = [&](bool left, bool above, float& x, float& y) {
         x = left ? mx - 14 - w : mx + 14;
         y = above ? my - 22 - LINE_HEIGHT : my + 22;   // below right of the arrow, as the game's tips
@@ -15946,6 +15965,7 @@ void draw_hint() {
         if (x < v.l + 2) x = v.l + 2;
         if (y + LINE_HEIGHT > v.b - 2) y = my - 22 - LINE_HEIGHT;   // above the bar
         if (y + LINE_HEIGHT > rows_top() - 2) y = rows_top() - 2 - LINE_HEIGHT;   // and above the rows standing on it
+        if (track_hint && hint_over_rails(x, y, x + w, y + LINE_HEIGHT)) return false;   // the Track tool's: off the track
         return !has_panel || x + w < panel.l || x > panel.r || y + LINE_HEIGHT < panel.t || y > panel.b;
     };
     float x = 0, y = 0;
