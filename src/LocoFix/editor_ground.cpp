@@ -606,12 +606,47 @@ uint32_t hash(int x, int y) {
 
 // The weight of a brush at a distance: full inside, falling off over the outer 45 %, the edge
 // broken by a grain so it does not look drawn with a compass; a hard brush is full to its edge.
-float weight(float distance, float radius, int x, int y, bool hard = false) {
-    const float d = distance / radius + ((hash(x, y) & 255) / 255.0f - 0.5f) * (hard ? 0.03f : 0.12f);
+// (weight_at: d, the distance over the radius plus the grain)
+float weight_at(float d, bool hard) {
     if (d >= 1) return 0;
     if (hard) return 1;
     const float t = d <= 0.55f ? 1.0f : (1.0f - d) / 0.45f;
     return t * t * (3 - 2 * t);
+}
+float grain_of(uint32_t h, bool hard) { return ((h & 255) / 255.0f - 0.5f) * (hard ? 0.03f : 0.12f); }
+float weight(float distance, float radius, int x, int y, bool hard = false) {
+    return weight_at(distance / radius + grain_of(hash(x, y), hard), hard);
+}
+
+// A brush's numbers worked out once for its size (2026-12-03, the brushes' speed): each offset's distance from the
+// middle (std::hypot, a call into the C library) and that distance over the radius, and the grain of each of the 256
+// values of a pixel's hash - weight() of a pixel is weight_at(over[offset] + grain[hash & 255]), the same divisions of
+// the same numbers in the same order.
+struct BrushTable {
+    int r = -1;
+    float radius = 0;
+    bool hard = false;
+    std::vector<float> distance, over;   // (r + 1) x (r + 1), by |dy| and |dx|
+    float grain[256] = {};
+};
+const BrushTable& brush_table(int r, float radius, bool hard) {
+    static BrushTable b;
+    if (b.r != r || b.radius != radius || b.hard != hard) {
+        b.r = -1;
+        b.distance.resize(static_cast<size_t>(r + 1) * (r + 1));
+        b.over.resize(b.distance.size());
+        for (int dy = 0; dy <= r; ++dy)
+            for (int dx = 0; dx <= r; ++dx) {
+                const size_t k = static_cast<size_t>(dy) * (r + 1) + dx;
+                b.distance[k] = std::hypot(static_cast<float>(dx), static_cast<float>(dy));
+                b.over[k] = b.distance[k] / radius;
+            }
+        for (uint32_t h = 0; h < 256; ++h) b.grain[h] = grain_of(h, hard);
+        b.r = r;
+        b.radius = radius;
+        b.hard = hard;
+    }
+    return b;
 }
 
 void touch(int x, int y) {
@@ -820,21 +855,12 @@ template <typename F> void each_pixel(float x, float y, float radius, F f, bool 
               y1 = (std::min)(g_h, cy + r + 1);
     if (x0 >= x1 || y0 >= y1) return;
     const double began = ground_clock();
-    // each pixel's distance from the middle, std::hypot of its offsets as before - worked out once for the brush's
-    // size instead of once a pixel of every dab (hypot is a call into the C library)
-    static std::vector<float> distances;
-    static int distances_r = -1;
-    if (distances_r != r) {
-        distances_r = -1;
-        distances.resize(static_cast<size_t>(r + 1) * (r + 1));
-        for (int dy = 0; dy <= r; ++dy)
-            for (int dx = 0; dx <= r; ++dx) distances[static_cast<size_t>(dy) * (r + 1) + dx] = std::hypot(static_cast<float>(dx), static_cast<float>(dy));
-        distances_r = r;
-    }
+    // each pixel's weight from the brush's numbers (brush_table), as weight() works it out
+    const BrushTable& b = brush_table(r, radius, hard);
     for (int py = y0; py < y1; ++py) {
-        const float* row = &distances[static_cast<size_t>(std::abs(py - cy)) * (r + 1)];
+        const float* over = &b.over[static_cast<size_t>(std::abs(py - cy)) * (r + 1)];
         for (int px = x0; px < x1; ++px) {
-            const float w = weight(row[std::abs(px - cx)], radius, px, py, hard);
+            const float w = weight_at(over[std::abs(px - cx)] + b.grain[hash(px, py) & 255], hard);
             if (w > 0) f(px, py, static_cast<size_t>(py) * g_w + px, w);
         }
     }
@@ -1052,6 +1078,21 @@ void land_tile_rect(int t, int& x0, int& y0, int& w, int& h) {
     h = (std::min)(LAND_TILE, g_h - y0);
 }
 
+void land_keep(size_t j);
+// land_keep, and when there is no memory for it the land given up (the relief draws from the picture): false then.
+bool land_keep_or_give_up(size_t j) {
+    try {
+        land_keep(j);
+    } catch (const std::bad_alloc&) {
+        release(g_land);
+        release(g_land_tiles);
+        release(g_land_before);
+        patch::log("ground: not enough memory to keep the ground's own colours any more - the relief draws from the picture");
+        return false;
+    }
+    return true;
+}
+
 // Before the stroke changes the land's pixel j: its square kept as it was (once a stroke).
 void land_keep(size_t j) {
     const int across = (g_w + LAND_TILE - 1) / LAND_TILE;
@@ -1083,17 +1124,22 @@ void land_paint(int px, int py, size_t i, uint16_t c, float a) {
         const long long j = land_index(px, x, y0 + k);
         if (j < 0 || j == last) continue;
         last = j;
-        try {
-            land_keep(static_cast<size_t>(j));
-        } catch (const std::bad_alloc&) {   // the land given up: the relief draws from the picture
-            release(g_land);
-            release(g_land_tiles);
-            release(g_land_before);
-            patch::log("ground: not enough memory to keep the ground's own colours any more - the relief draws from the picture");
-            return;
-        }
+        if (!land_keep_or_give_up(static_cast<size_t>(j))) return;
         g_land[static_cast<size_t>(j)] = blend(g_land[static_cast<size_t>(j)], c, a);
     }
+}
+
+// The land's row of the one ground point pixel (px, py) shows, as land_paint finds it - LAND_SEVERAL when the pixel shows
+// several (a slope seen at a grazing angle), LAND_NONE when its point is off the picture. Called while the land is on.
+int land_row_of(int px, int py, size_t i) {
+    const float x = px + g_left + 0.5f;
+    const float y0 = py + g_top + (g_heights[i] - 1026) / 8.0f;
+    float y1 = y0 + 1;
+    if (py + 1 < g_h) y1 = (std::max)(y1, py + 1 + g_top + (g_heights[i + g_w] - 1026) / 8.0f);
+    const int n = (std::min)(64, (std::max)(1, ceil_int(y1 - y0 - 0.01f)));
+    if (n > 1) return -2;
+    const long long j = land_index(px, x, y0 + 0);
+    return j < 0 ? -1 : static_cast<int>(j / g_w);
 }
 
 // The ground's own colour where the pixel i (px, py) shows it at its original height: the land there
@@ -1131,18 +1177,21 @@ void land_take_original(int px, int py, size_t i) {
 //
 // A Paint stroke lays the same colour on a pixel however many of its dabs go over it - the texture's texel there, lit
 // as the ground the pixel shows (or as the picture's own relief there), with the pixel's baked shadow, and the same for
-// the land; only how much of it a dab lays changes (the brush's weight there). Working it out took most of a dab's time
-// (the light of the ground is two slopes of the GRID, eight of its points), and a drag lays some five dabs on a pixel,
-// a brush waved back and forth many more. So a stroke keeps each pixel's colours once worked out, in squares of 64 x 64
-// px made as the brush reaches them (6 bytes a pixel, at most PAINT_SQUARES of them - 12 MB - then the rest worked out
-// a dab at a time as before), freed when the stroke ends. Kept for one texture, laid one way, and one GRID: another of
-// these (a key during the stroke) starts the squares again. What they hold does not change during a Paint stroke - it
-// changes neither the heights the light is read at, nor the GRID, nor the baked shadows (they are made again when
-// the stroke ends) - so the colours laid are those a dab worked out for itself before (2026-12-03).
+// the land, on the same point of the land; only how much of it a dab lays changes (the brush's weight there). Working it
+// out took most of a dab's time (the light of the ground is two slopes of the GRID, eight of its points), and a drag
+// lays some five dabs on a pixel, a brush waved back and forth many more. So a stroke keeps each pixel's colours and its
+// land's row once worked out, in squares of 64 x 64 px made as the brush reaches them (8 bytes a pixel, at most
+// PAINT_SQUARES of them - 16 MB - then the rest worked out a dab at a time as before), freed when the stroke ends. Kept
+// for one texture, laid one way, and one GRID: another of these (a key during the stroke) starts the squares again. What
+// they hold does not change during a Paint stroke - it changes neither the heights the light and the land's point are
+// read at, nor the GRID, nor the baked shadows (they are made again when the stroke ends) - so the colours laid are
+// those a dab worked out for itself before (2026-12-03).
 constexpr int PAINT_SQUARE = 64, PAINT_SQUARES = 512;
+constexpr int16_t LAND_NONE = -1, LAND_SEVERAL = -2;   // PaintSquare::land_row: no point of the land, several (worked out each time)
 struct PaintSquare {
     uint16_t pixel[PAINT_SQUARE * PAINT_SQUARE];   // the colour the picture's pixel gets
     uint16_t land[PAINT_SQUARE * PAINT_SQUARE];    // the colour the land gets there
+    int16_t land_row[PAINT_SQUARE * PAINT_SQUARE]; // the land's row of the one point it shows (land_paint), or LAND_*
     uint8_t alpha[PAINT_SQUARE * PAINT_SQUARE];    // the texel's alpha (an own PNG's; 255 opaque)
     uint8_t known[PAINT_SQUARE * PAINT_SQUARE];    // worked out already
 };
@@ -1157,22 +1206,27 @@ struct PaintColours {
 
 void paint_colours_forget() { g_paint_colours = PaintColours(); }
 
-// The square of pixel (px, py) for the texture, its laying and the GRID - made when missing; null when no more may be
-// made (or there is no memory for it): that pixel's colours are worked out by the dab.
-PaintSquare* paint_square(int px, int py, int texture, const Grid& grid, bool land) {
+// The squares are for the texture, its laying, the GRID and the land (on or given up): another starts them again.
+void paint_colours_for(int texture, const Grid& grid, bool land) {
     PaintColours& p = g_paint_colours;
     const TextureLay lay = g_textures[texture].lay;
-    if (p.texture != texture || p.turn != lay.turn || p.mirrored != lay.mirrored || p.grid != grid.z || p.gw != grid.w ||
-        p.gh != grid.h || p.land != land) {
-        paint_colours_forget();
-        p.texture = texture;
-        p.turn = lay.turn;
-        p.mirrored = lay.mirrored;
-        p.grid = grid.z;
-        p.gw = grid.w;
-        p.gh = grid.h;
-        p.land = land;
-    }
+    if (p.texture == texture && p.turn == lay.turn && p.mirrored == lay.mirrored && p.grid == grid.z && p.gw == grid.w &&
+        p.gh == grid.h && p.land == land)
+        return;
+    paint_colours_forget();
+    p.texture = texture;
+    p.turn = lay.turn;
+    p.mirrored = lay.mirrored;
+    p.grid = grid.z;
+    p.gw = grid.w;
+    p.gh = grid.h;
+    p.land = land;
+}
+
+// The square of pixel (px, py) - made when missing; null when no more may be made (or there is no memory for it): that
+// pixel's colours are worked out by the dab.
+PaintSquare* paint_square(int px, int py) {
+    PaintColours& p = g_paint_colours;
     if (p.full) return nullptr;
     try {
         if (p.squares.empty()) {
@@ -1195,7 +1249,6 @@ PaintSquare* paint_square(int px, int py, int texture, const Grid& grid, bool la
         return nullptr;
     }
 }
-
 }  // namespace
 
 void ground_shade_follow(int cx, int cy, int level) {
@@ -1398,6 +1451,7 @@ bool ground_texture_sample(int texture, std::vector<uint16_t>& patch) {
 
 void ground_stroke_begin() {
     if (!g_ready) return;
+    const double began = ground_clock();
     paint_colours_forget();
     g_stroke = true;
     g_stroke_shadows = false;
@@ -1411,6 +1465,7 @@ void ground_stroke_begin() {
     g_land_tiles.clear();
     g_land_before.clear();
     g_shade_start = g_shade;
+    g_times.begin += ground_clock() - began;
 }
 
 // The light and shade drawn into the picture's own relief at pixel (px, py). A campaign picture has relief drawn into
@@ -1450,59 +1505,119 @@ void ground_paint(float x, float y, float radius, int texture, bool restore, flo
     if (!g_ready || (!restore && (texture < 0 || texture >= static_cast<int>(g_textures.size()) || !g_textures[texture].sampled)))
         return;
     const Grid ground{grid, gw, gh};
-    const bool land = land_on(gw, gh);
-    // the colours kept for the stroke (paint_square): not for the right button's original, whose heights the dabs change
-    const bool keep = !restore && g_stroke;
-    each_pixel(x, y, radius, [&](int px, int py, size_t i, float w) {
-        float a = w * strength;
-        PaintSquare* square = keep ? paint_square(px, py, texture, ground, land) : nullptr;
-        const int k = (py % PAINT_SQUARE) * PAINT_SQUARE + px % PAINT_SQUARE;
-        int alpha;
-        uint16_t colour, land_colour = 0;
-        if (square && square->known[k]) {
-            alpha = square->alpha[k];
-            colour = square->pixel[k];
-            land_colour = square->land[k];
-        } else {
-            // an own PNG's transparency: a transparent texel paints nothing (the ground stays as it was), a half
-            // transparent one blends by its alpha on top of the brush's edge and strength; such a pixel is not
-            // that texture's (the pipette may name nothing there)
-            alpha = restore ? 255 : sample_alpha(g_textures[texture], px, py);
-            uint16_t c = 0;
-            if (alpha != 0) {
-                c = restore ? g_original_pixels[i] : sample(g_textures[texture], px, py);
-                // the texture lit as the relief lights the ground there (the point the pixel shows: its
-                // screen row plus its height texel's level): painted flat, a hill or a slope lost its shading;
-                // the land gets it lit for the GRID the land is kept for
-                // (issue #20 point 10): where the picture has relief of its own - drawn into it, the GRID flat there, as l13's
-                // lava spikes - the texture takes the light the picture drew there (picture_shading), so a spike painted over
-                // keeps its light and shade; it came out flat, as a cut-out (lit from the GRID read 140 px below it, flat
-                // ground there or not). Elsewhere, as before
-                const float pz = (g_heights[i] - 1026) / 8.0f;
-                const float gx = px + g_left + 0.5f, gy = py + g_top + pz;
-                const bool relief = grid && !restore && std::fabs(pz - ground.at(gx, gy)) > PICTURE_RELIEF;
-                const float relief_light = relief ? picture_shading(px, py) : 1.0f;
-                if (land) land_colour = restore || !grid ? c : lit(c, relief ? relief_light : land_light().light(gx, gy));
-                if (!restore && grid) c = lit(c, relief ? relief_light : ground.light(gx, gy));
-                c = shade_kept(i, c);
-            }
-            colour = c;
-            if (square) {
-                square->alpha[k] = static_cast<uint8_t>(alpha);
-                square->pixel[k] = colour;
-                square->land[k] = land_colour;
-                square->known[k] = 1;
+    bool land = land_on(gw, gh);
+    // the colours pixel i (px, py) gets: an own PNG's alpha there, the picture's colour and the land's
+    auto work_out = [&](int px, int py, size_t i, int& alpha, uint16_t& colour, uint16_t& land_colour) {
+        // an own PNG's transparency: a transparent texel paints nothing (the ground stays as it was), a half
+        // transparent one blends by its alpha on top of the brush's edge and strength; such a pixel is not
+        // that texture's (the pipette may name nothing there)
+        alpha = restore ? 255 : sample_alpha(g_textures[texture], px, py);
+        uint16_t c = 0;
+        land_colour = 0;
+        if (alpha != 0) {
+            c = restore ? g_original_pixels[i] : sample(g_textures[texture], px, py);
+            // the texture lit as the relief lights the ground there (the point the pixel shows: its
+            // screen row plus its height texel's level): painted flat, a hill or a slope lost its shading;
+            // the land gets it lit for the GRID the land is kept for
+            // (issue #20 point 10): where the picture has relief of its own - drawn into it, the GRID flat there, as l13's
+            // lava spikes - the texture takes the light the picture drew there (picture_shading), so a spike painted over
+            // keeps its light and shade; it came out flat, as a cut-out (lit from the GRID read 140 px below it, flat
+            // ground there or not). Elsewhere, as before
+            const float pz = (g_heights[i] - 1026) / 8.0f;
+            const float gx = px + g_left + 0.5f, gy = py + g_top + pz;
+            const bool relief = grid && !restore && std::fabs(pz - ground.at(gx, gy)) > PICTURE_RELIEF;
+            const float relief_light = relief ? picture_shading(px, py) : 1.0f;
+            if (land) land_colour = restore || !grid ? c : lit(c, relief ? relief_light : land_light().light(gx, gy));
+            if (!restore && grid) c = lit(c, relief ? relief_light : ground.light(gx, gy));
+            c = shade_kept(i, c);
+        }
+        colour = c;
+    };
+    if (restore || !g_stroke) {   // the right button's original: its dabs change the heights the colours are read at
+        each_pixel(x, y, radius, [&](int px, int py, size_t i, float w) {
+            float a = w * strength;
+            int alpha;
+            uint16_t colour, land_colour;
+            work_out(px, py, i, alpha, colour, land_colour);
+            if (alpha == 0) return;
+            if (alpha < 255) a *= alpha / 255.0f;
+            if (land) land_paint(px, py, i, land_colour, a);
+            g_pixels[i] = blend(g_pixels[i], colour, a);
+            if (restore) g_heights[i] = static_cast<uint16_t>(g_heights[i] + (g_original_heights[i] - g_heights[i]) * a);
+            if (a >= 0.5f) g_textures_of[i] = restore || alpha < 255 ? NO_TEXTURE : static_cast<uint8_t>(texture);
+        }, hard);
+        return;
+    }
+    // A dab of a stroke: each_pixel's walk over the brush's square with the colours kept for the stroke (paint_square),
+    // a square of them looked up once for each of its rows the brush crosses, and the land's point from there
+    // (land_row_of; land_paint's own walk where a pixel shows several) - the same pixels, weights and colours, laid in
+    // the same order as each_pixel and land_paint lay them.
+    paint_colours_for(texture, ground, land);
+    int cx, cy;
+    to_picture(x, y, cx, cy);
+    const int r = static_cast<int>(std::ceil(radius));
+    const int x0 = (std::max)(0, cx - r), y0 = (std::max)(0, cy - r), x1 = (std::min)(g_w, cx + r + 1), y1 = (std::min)(g_h, cy + r + 1);
+    if (x0 >= x1 || y0 >= y1) return;
+    const double began = ground_clock();
+    const BrushTable& b = brush_table(r, radius, hard);
+    const int land_across = (g_w + LAND_TILE - 1) / LAND_TILE;
+    for (int py = y0; py < y1; ++py) {
+        const float* over = &b.over[static_cast<size_t>(std::abs(py - cy)) * (r + 1)];
+        const int row_k = (py % PAINT_SQUARE) * PAINT_SQUARE;
+        for (int px = x0; px < x1;) {
+            const int end = (std::min)(x1, (px / PAINT_SQUARE + 1) * PAINT_SQUARE);
+            PaintSquare* square = paint_square(px, py);
+            for (; px < end; ++px) {
+                const float w = weight_at(over[std::abs(px - cx)] + b.grain[hash(px, py) & 255], hard);
+                if (w <= 0) continue;
+                const size_t i = static_cast<size_t>(py) * g_w + px;
+                const int k = row_k + px % PAINT_SQUARE;
+                int alpha, land_row;
+                uint16_t colour, land_colour;
+                if (square && square->known[k]) {
+                    alpha = square->alpha[k];
+                    colour = square->pixel[k];
+                    land_colour = square->land[k];
+                    land_row = square->land_row[k];
+                } else {
+                    work_out(px, py, i, alpha, colour, land_colour);
+                    land_row = land && alpha != 0 ? land_row_of(px, py, i) : LAND_NONE;
+                    ++g_times.worked;
+                    if (square) {
+                        square->alpha[k] = static_cast<uint8_t>(alpha);
+                        square->pixel[k] = colour;
+                        square->land[k] = land_colour;
+                        square->land_row[k] = static_cast<int16_t>(land_row);
+                        square->known[k] = 1;
+                    }
+                }
+                if (alpha == 0) continue;
+                float a = w * strength;
+                if (alpha < 255) a *= alpha / 255.0f;
+                if (land) {
+                    if (land_row == LAND_SEVERAL) {
+                        land_paint(px, py, i, land_colour, a);
+                        land = land_on();
+                    } else if (land_row >= 0 && a > 0) {
+                        const size_t j = static_cast<size_t>(land_row) * g_w + px;
+                        if (g_land_kept[px / LAND_TILE + land_row / LAND_TILE * land_across] || land_keep_or_give_up(j))
+                            g_land[j] = blend(g_land[j], land_colour, a);
+                        else
+                            land = false;
+                    }
+                }
+                g_pixels[i] = blend(g_pixels[i], colour, a);
+                if (a >= 0.5f) g_textures_of[i] = alpha < 255 ? NO_TEXTURE : static_cast<uint8_t>(texture);
             }
         }
-        if (alpha == 0) return;
-        if (alpha < 255) a *= alpha / 255.0f;
-        if (land) land_paint(px, py, i, land_colour, a);
-        g_pixels[i] = blend(g_pixels[i], colour, a);
-        if (restore) g_heights[i] = static_cast<uint16_t>(g_heights[i] + (g_original_heights[i] - g_heights[i]) * a);
-        if (a >= 0.5f) g_textures_of[i] = restore || alpha < 255 ? NO_TEXTURE : static_cast<uint8_t>(texture);
-    }, hard);
+    }
+    g_times.paint += ground_clock() - began;
+    ++g_times.paints;
+    g_times.laid += static_cast<long long>(x1 - x0) * (y1 - y0);
+    touch(x0, y0);
+    touch(x1 - 1, y1 - 1);
+    upload(x0, y0, x1, y1);
 }
-
 int ground_texture_at(float x, float y) {
     int px, py;
     if (!g_ready || !to_picture(x, y, px, py)) return -1;
@@ -1797,7 +1912,7 @@ void ground_lower(float x, float y, float radius, int bed, int texture, bool res
 }
 
 void ground_relief(const short* from, const short* to, int gw, int gh, int cx0, int cy0, int cx1, int cy1, int z_lo,
-                   int z_hi) {
+                   int z_hi, const int* rows_lo, const int* rows_hi) {
     if (!g_ready || !g_stroke || g_stroke_pixels.size() != g_pixels.size() || !from || !to) return;
     const double began = ground_clock();
     const Grid f{from, gw, gh}, t{to, gw, gh};
@@ -1822,6 +1937,7 @@ void ground_relief(const short* from, const short* to, int gw, int gh, int cx0, 
             }
     const Grid lit_for{land ? g_shade.data() : to, gw, gh};
     const float map_h = static_cast<float>(gh) * 8;   // the ground's points are 0 <= y < map_h
+    const int changed_x0 = cx0, changed_x1 = cx1;   // (rows_lo / rows_hi: of these columns)
     // the cells around the changed ones too: the heights between the middles and the light use them
     cx0 = (std::max)(0, cx0 - 2);
     cy0 = (std::max)(0, cy0 - 2);
@@ -1856,9 +1972,38 @@ void ground_relief(const short* from, const short* to, int gw, int gh, int cx0, 
     LightColumns F, T, L, B;
     GridColumn LG;
     const int row_lo = floor_int((y_end - 8) / 8.0f - 0.5f) - 1, row_hi = floor_int((y_start + 8) / 8.0f - 0.5f) + 2;
+    // With the rows changed in each column (rows_lo / rows_hi, a Ground height stroke's since the last frame) a column
+    // of the picture is drawn only in the screen rows where the changed ground of its own columns and the two on either
+    // side showed or shows now - worked out as s_lo .. s_hi above, for those cells alone -, not in those of the whole
+    // rectangle: a drag across the map changes a band of cells, and its rectangle was mostly ground that had not moved.
+    // The walk itself is the same (from y_start, the same stretches), so each pixel drawn is the same number (2026-12-03).
+    int band_column = -1, band_lo = s_lo, band_hi = s_hi;
     for (int x = cx0 * 8; x < (cx1 + 1) * 8; ++x) {
         const int px = floor_int(x - g_left);
         if (px < 0 || px >= g_w) continue;
+        if (rows_lo && rows_hi && x / 8 != band_column) {
+            band_column = x / 8;
+            int lo = gh, hi = -1;
+            for (int c = (std::max)(changed_x0, band_column - 2); c <= (std::min)(changed_x1, band_column + 2); ++c) {
+                lo = (std::min)(lo, rows_lo[c]);
+                hi = (std::max)(hi, rows_hi[c]);
+            }
+            band_lo = 1;
+            band_hi = 0;   // nothing changed near this column
+            if (hi >= lo) {
+                const int r0 = (std::max)(0, lo - 2), r1 = (std::min)(gh - 1, hi + 2);
+                int zn = z_lo, zx = z_hi;
+                for (int cy = r0; cy <= r1; ++cy)
+                    for (int c = (std::max)(0, band_column - 2); c <= (std::min)(gw - 1, band_column + 2); ++c) {
+                        const int a = from[cy * gw + c], b2 = to[cy * gw + c];
+                        zn = (std::min)({zn, a, b2});
+                        zx = (std::max)({zx, a, b2});
+                    }
+                band_lo = (std::max)(s_lo, r0 * 8 - zx - 1);
+                band_hi = (std::min)(s_hi, (r1 + 1) * 8 - zn + 1);
+            }
+        }
+        if (band_hi < band_lo) continue;
         const float fx = x + 0.5f;
         F.make(f, fx, row_lo, row_hi);
         T.make(t, fx, row_lo, row_hi);
@@ -1893,14 +2038,18 @@ void ground_relief(const short* from, const short* to, int gw, int gh, int cx0, 
         // the old ground's highest screen row in front of the walk's point: a point whose old row is
         // below it was hidden in the stroke's start picture - that picture has no texel of it there
         float old_top = ya - F.at(ya);
-        for (int m = m_start; ya > y_end && top > s_lo; --m) {
+        for (int m = m_start; ya > y_end && top > band_lo; --m) {
             const float yb = static_cast<float>((std::max)(y_end, 8 * m + 4)), zb = T.at(yb);
             const float sa = ya - za, sb = yb - zb;
             if (sb < sa) {
                 const float k = (sa - sb) / (ya - yb);
                 const int first = (std::min)(top - 1, ceil_int(sa) - 1);
-                const int last = (std::max)(s_lo, ceil_int(sb));
+                const int last = (std::max)(band_lo, ceil_int(sb));
                 for (int r = first; r >= last; --r) {
+                    if (r > band_hi) {   // above the band: drawn by an earlier frame, the same (the walk goes on under it)
+                        top = r;
+                        continue;
+                    }
                     const float y = ya - (sa - r) / k;
                     const float zt = za + (zb - za) * (ya - y) / (ya - yb), zf = F.at(y), s_old = y - zf;
                     // its old row: of the two rows around it the one whose texel is of the ground

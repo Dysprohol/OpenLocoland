@@ -8256,9 +8256,10 @@ void stroke_timing_end(const char* what, int steps) {
     std::sort(gaps.begin(), gaps.end());
     const double median = gaps.empty() ? 0 : gaps[gaps.size() / 2], worst = gaps.empty() ? 0 : gaps.back();
     patch::log("editor: %s stroke: %d steps, %d frames in %.0f ms (%.0f fps, frame med %.1f max %.1f ms); relief %.0f ms (%d), textures %.0f ms "
-               "(%d writes, %d locks), brush %.0f ms (%d); a frame: scene %.1f, contours %.1f, tool %.1f, bar %.1f, rows %.1f ms",
+               "(%d writes, %d locks), brush %.0f ms (%d), %lld of %lld px worked out, the start %.1f ms; a frame: scene %.1f, contours %.1f, "
+               "tool %.1f, bar %.1f, rows %.1f ms",
                what, steps, f.frames, ms, f.frames * 1000 / (std::max)(1.0, ms), median, worst, t.relief, t.reliefs, t.upload, t.uploads,
-               t.locks, t.paint, t.paints, f.scene * per, f.contours * per, f.tool * per, f.bar * per, f.options * per);
+               t.locks, t.paint, t.paints, t.worked, t.laid, t.begin, f.scene * per, f.contours * per, f.tool * per, f.bar * per, f.options * per);
 }
 int g_spacing = 16;   // Decals: the least distance between two decals, px (< and >)
 constexpr int MIN_SPACING = 4, MAX_SPACING = 64, SPACING_STEP = 4;
@@ -8296,6 +8297,7 @@ struct Stroke {
     // Height: the cells changed since the picture last followed (drawn once a frame, relief_flush)
     bool dirty = false;
     int dx0 = 0, dy0 = 0, dx1 = -1, dy1 = -1, dz_lo = 1 << 20, dz_hi = -(1 << 20);
+    std::vector<int> rows_lo, rows_hi;   // ... and in each column the first and last row changed (ground_relief)
 } g_stroke;
 
 bool ground_paintable(bool quiet);   // the ground's picture, below
@@ -8469,8 +8471,18 @@ uint32_t mix(uint32_t h) {
 void apply_heights(const std::vector<std::pair<rail::Cell, short>>& heights) {
     const int w = grid_width(), h = grid_height();
     int cx0 = w, cy0 = h, cx1 = -1, cy1 = -1, z_lo = 1 << 20, z_hi = -(1 << 20);
+    if (g_stroke.relief && static_cast<int>(g_stroke.rows_lo.size()) != w) {
+        g_stroke.rows_lo.assign(w, h);
+        g_stroke.rows_hi.assign(w, -1);
+    }
     for (const auto& ch : heights) {   // all from the heights before this step (the smoothing)
         const short was = ground_cell(ch.first.first, ch.first.second);
+        if (g_stroke.relief) {
+            int& lo = g_stroke.rows_lo[ch.first.first];
+            int& hi = g_stroke.rows_hi[ch.first.first];
+            lo = (std::min)(lo, static_cast<int>(ch.first.second));
+            hi = (std::max)(hi, static_cast<int>(ch.first.second));
+        }
         g_stroke.before.emplace(ch.first, was);
         set_ground_cell(ch.first.first, ch.first.second, ch.second);
         cx0 = (std::min)(cx0, ch.first.first);
@@ -8505,8 +8517,15 @@ void apply_heights(const std::vector<std::pair<rail::Cell, short>>& heights) {
 void relief_flush() {
     if (!g_stroke.active || !g_stroke.relief || !g_stroke.dirty || !grid()) return;
     g_stroke.dirty = false;
+    const bool rows = static_cast<int>(g_stroke.rows_lo.size()) == grid_width();
     ground_relief(g_stroke.grid_from.data(), grid(), grid_width(), grid_height(), g_stroke.dx0, g_stroke.dy0, g_stroke.dx1,
-                  g_stroke.dy1, g_stroke.dz_lo, g_stroke.dz_hi);
+                  g_stroke.dy1, g_stroke.dz_lo, g_stroke.dz_hi, rows ? g_stroke.rows_lo.data() : nullptr,
+                  rows ? g_stroke.rows_hi.data() : nullptr);
+    if (rows)
+        for (int cx = (std::max)(0, g_stroke.dx0); cx <= (std::min)(grid_width() - 1, g_stroke.dx1); ++cx) {
+            g_stroke.rows_lo[cx] = grid_height();
+            g_stroke.rows_hi[cx] = -1;
+        }
 }
 
 // The weight of the brush at a distance d (0 in the middle, 1 at its edge).

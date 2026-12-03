@@ -176,9 +176,11 @@ void ground_flush();
 // `to` (GRID, gw x gh cells; the cells cx0..cx1, cy0..cy1 changed, having been between z_lo and z_hi
 // in between) - the ground drawn where it now shows (raised ground higher on the screen, hiding
 // what stands behind it), its texels taken from the stroke's start picture, shaded by the new slope
-// against the old one, and its height texture raised or lowered with it (8 a level).
+// against the old one, and its height texture raised or lowered with it (8 a level). `rows_lo` / `rows_hi` (gw
+// each, or null): the first and last row changed in each column cx0..cx1 (none: lo > hi) - a column of the picture is
+// then drawn only where its own columns' changed ground shows.
 void ground_relief(const short* from, const short* to, int gw, int gh, int cx0, int cy0, int cx1, int cy1, int z_lo,
-                   int z_hi);
+                   int z_hi, const int* rows_lo = nullptr, const int* rows_hi = nullptr);
 // The picture is the map's own (not a campaign map's maps\lNN\lNN.vid as it came), or was changed.
 bool ground_own();
 // The image file of a map file's ground is a campaign map's own maps\lNN\lNN.vid.
@@ -277,9 +279,12 @@ inline void memory_test_point(const char*) {}
 // The clock for the editor's timings (ms, QueryPerformanceCounter).
 double ground_clock();
 // The time the strokes spent (ms) since the last reset: the relief's drawing, the writes into the
-// live image's textures (and how many textures they locked), the brushes' pixels; `reset` zeroes it.
+// live image's textures (and how many textures they locked), the brushes' pixels, the stroke's start (its copy of
+// the picture); of a Paint stroke's dabs the pixels gone over (`laid`, their squares) and those whose colours were
+// worked out (the rest were kept from an earlier dab); `reset` zeroes it.
 struct GroundTimes {
-    double relief = 0, upload = 0, paint = 0;
+    double relief = 0, upload = 0, paint = 0, begin = 0;
     int reliefs = 0, uploads = 0, locks = 0, paints = 0;
+    long long laid = 0, worked = 0;
 };
 GroundTimes ground_times(bool reset);

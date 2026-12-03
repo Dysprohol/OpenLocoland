@@ -1685,7 +1685,15 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       keeps each pixel's colours once worked out, the mouse moves are painted a frame at a time, and the relief reads the
       GRID down a column once: the 200 px brush paints at the idle frame rate (a dab 10 ms in the rig), radius 12 raises
       at 17 ms a frame instead of 48. The brush, its shape and strength, the history's steps and what is saved are the
-      same - the saved picture and GRID of the same scripted strokes byte for byte as before.
+      same - the saved picture and GRID of the same scripted strokes byte for byte as before. A second round for a big
+      screen: at 1920 x 1080 the same drag crosses twice the map and lays twice the dabs a second, and the 200 px brush
+      still took 37-72 ms a frame against an idle of 14-18 - each dab paid, beside the colour, its pixels' weight (two
+      divisions), a look-up of the kept colours with its checks and the land's point read from the GRID. A dab now walks
+      its square in a loop of its own, with the weights from a table of the brush and the land's point kept with the
+      colours, and the Ground height tool redraws a column only in the rows where its own changed ground shows: Paint
+      200 px at 1920 x 1080 29.5 -> 16.1 ms median at an idle of 12-14 in the rig (a dab 9.8 -> 3.1 ms); the saved picture
+      and GRID again byte for byte as before. Raise at 1920 x 1080 and a table of two rounds were still being measured
+      when this was written.
   153. a region's level can be raised and lowered in the editor (`editor_edit.cpp` `region_level`, the region's
       panel; editor-ground.md; the maintainer, 2026-12-03: "where is the higher / lower option?"). A region's fog lay
       at the level of the ground the region was made on, and the only way to another level was to drag the region

@@ -1634,9 +1634,16 @@ of it in `Grid::at`. Now, each the same numbers as before (the saved picture and
 - the arithmetic without the calls (`floor_int`, `ceil_int`, `round_int`, `sqrt_float` of `editor_ground.cpp`; the
   brush's distances, `std::hypot` of the offsets, kept for its size);
 - a Paint stroke keeps each pixel's colours once worked out (`paint_square`: squares of 64 x 64 px made as the brush
-  reaches them, 6 bytes a pixel, at most 512 squares - 12 MB - then the rest worked out a dab at a time; freed at the
+  reaches them, 8 bytes a pixel, at most 512 squares - 16 MB - then the rest worked out a dab at a time; freed at the
   stroke's end): a pixel gets the same texel and light from every dab of a stroke, which changes neither the heights,
-  nor the GRID, nor the baked shadows; only the weight differs, and a drag lays some five dabs on a pixel;
+  nor the GRID, nor the baked shadows; only the weight differs, and a drag lays some five dabs on a pixel. Since the
+  second round (2026-12-03, for 1920 x 1080: the same drag there crosses twice the map and lays twice the dabs a
+  second) a stroke's dab walks the brush's square in a loop of its own: a square of the colours looked up once for each
+  of its rows the brush crosses, the pixel's weight from the brush's table (`brush_table`: each offset's distance over
+  the radius, the 256 grains - weight() without its two divisions), and the land's point it paints kept with its colours
+  (`land_row_of`; a pixel that shows several points takes `land_paint`'s own walk) instead of read from the GRID and
+  divided out every dab; 9.8 ms a 200 px dab -> 3.1 at 1920 x 1080 in the rig. The stroke's start (its copy of the
+  picture, `ground_stroke_begin`) was timed too: 1-4 ms, left as it is;
 - the stroke's mouse moves are kept (the cursor's map point then) and painted before the frame (`ground_steps_flush`),
   and before any other message but those a move brings along (`WM_NCHITTEST`, `WM_SETCURSOR`), a timer's tick and
   `WM_PAINT`, so a key, the wheel or the button let go finds them painted as before - the same dabs in the same order,
@@ -1644,7 +1651,11 @@ of it in `Grid::at`. Now, each the same numbers as before (the saved picture and
 - the relief reads each GRID down a column once (`GridColumn`, `LightColumns`: Grid::at's first step for the column's
   cell rows), works out the light it relights a texel by only where that texel is used (the land's ground, the most of
   a stroke, takes its own light), and the GRID's light it carries (`g_shade`) only for the cells changed since the last
-  frame, not the whole GRID every frame;
+  frame, not the whole GRID every frame; since the second round a column of the picture is drawn only in the screen rows
+  where the changed ground of its own columns (and two on either side) showed or shows now (`rows_lo` / `rows_hi` of the
+  stroke, the rows changed in each column since the last frame), not in those of the whole rectangle of the frame's
+  changes - a diagonal drag's rectangle was mostly ground that had not moved; the walk down the column is the same, so
+  every pixel drawn is the same number;
 - the Track tool's PAINT BED band skips the squares of the picture no rail's band reaches (each dab cleared every
   square's distances first).
 Measured in the test rig beside other games (POLIGON, 1024 x 768, no frame limit, the drag back and forth every 800 ms
@@ -1656,6 +1667,15 @@ The saved picture (`.vid`) and the GRID of the same scripted strokes - slow drag
 original, a fast fixed path with the 200 px brush and the Raise brush of radius 12 - are byte for byte the same as the
 build before on POLIGON and on mission 18; the `.map` differs only in what differs between two runs of the same build
 (the objects' ids and a train's links are the engine's memory addresses).
+The second round, at 1920 x 1080 (where the first round's 200 px brush still took 37-72 ms a frame against an idle of
+14-18: the same drag crosses twice the map there and lays twice the dabs a second, and each dab still paid its pixels'
+weight, a look-up of the colours with its checks and the land's point read from the GRID, beside the colour itself):
+POLIGON beside other games, the 4 s drag, round6 before it against the second round's Paint loop - Paint 200 px 29.5 ->
+16.1 ms median (a game texture; a mod's own 24.0 -> 15.9, the meadow 29.5 -> 14.8) at an idle of 12-14, its dab 9.8 ->
+3.1 ms; the worst frame about 47 ms, the stroke's first frame, whose dabs work every pixel out. The saved picture and GRID
+of the scripted strokes (the fast fixed paths too) are byte for byte those of the build before on POLIGON and on
+mission 18, the `.map` again only the engine's addresses. Raise at radius 12 at 1920 x 1080 with the columns' rows,
+and a table of two rounds for both maps, were still being measured when this was written.
 **The meadow** (since 2026-11-29, `TexMeadow`, the 24th of the game's: after the table's, before OWN:;
 a suggestion of the Discord forum): File > New's meadow, not a sample - `ground_meadow` (editor_newmap.cpp)
 draws it at each pixel of the map's picture as a new map's ground is drawn, so it never repeats however
