@@ -1,0 +1,18 @@
+{
+  "chunks": [
+    "HEAD",
+    "SURF",
+    "DATA"
+  ],
+  "imageFlags": "0x35",
+  "frameSpeed": 71,
+  "frameCount": 1,
+  "width": 2560,
+  "height": 2304,
+  "kind": "texture",
+  "textures": 90,
+  "ground": true,
+  "base": "maps\\l01\\l01.vid",
+  "baseX": 0,
+  "baseY": 0
+}
