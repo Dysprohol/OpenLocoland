@@ -460,12 +460,12 @@ def own_vid(name, version):
 # {folder: the start of its report line}, [the notes' starts], the imageFile expected for 1300 or None)
 MAP_CASES = {
     "map-only": ({"mods": {}, "maps": {"m1": {"g": own_vid("G", "1.0")}}},
-                 {"g": "on - 1 new objects, 0 new weapons, 0 new sounds, 12 values - with the map m1"}, [], r"maps\m1\mods\g\vid\own.vid"),
+                 {"g": "on - 1 new objects, 0 new weapons, 0 new sounds, 12 values - no animation rows, so STAND 1 (a frame a direction): mortar - with the map m1"}, [], r"maps\m1\mods\g\vid\own.vid"),
     "map-tie": ({"mods": {"g": own_vid("G", "1.0")}, "maps": {"m1": {"g": own_vid("G", "1.0")}}},
                 {"g": "on - 1 new objects"}, ["g: its copy with the map m1 is not used - the one of mods\\ is (the same version 1.0)"],
                 r"mods\g\vid\own.vid"),
     "map-newer": ({"mods": {"g": own_vid("G", "1.0")}, "maps": {"m1": {"g": own_vid("G", "1.0")}, "m2": {"g": own_vid("G", "1.10")}}},
-                  {"g": "on - 1 new objects, 0 new weapons, 0 new sounds, 12 values - with the map m2"},
+                  {"g": "on - 1 new objects, 0 new weapons, 0 new sounds, 12 values - no animation rows, so STAND 1 (a frame a direction): mortar - with the map m2"},
                   ["g: its copy with the map m1 is not used - the one of mods\\ is (the same version 1.0)",
                    "g: its copy in mods\\ is not used - the one with the map m2 is (version 1.10, that one 1.0)"],
                   r"maps\m2\mods\g\vid\own.vid"),
