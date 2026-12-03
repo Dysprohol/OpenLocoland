@@ -1305,7 +1305,7 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
   114. a briefing longer than its box goes on to the next page (`briefing_pages.cpp`, editor.md "Back to the
       editor"): the engine prints a page file whole and its box holds 14 lines, so a longer page ran over the
       button bar, and the Esc menu's BACK TO THE EDITOR row, on the box's last line, had a 14-line page's last
-      line under it. The menus now ask LocoFix for the pages as the screen shows them (script functions 212-214):
+      line under it. The menus now ask LocoFix for the pages as the screen shows them (script functions 213-215):
       a file that fits is printed as before, a longer one is cut into pages of 14 lines, 13 with the row,
       which now always has that one place.
   115. a car to bring, and the gear platform as an example mod (editor-mission.md "A car to bring", mods.md "The
@@ -1606,6 +1606,16 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       a mod's new type of `nDir` below 1, or with none given, 1 ("test-plants:sea_waves: nDir 0: one direction taken"
       in `logs\mods.txt`), and leaves a type it does not add as it is ("a:102: nDir 0 in objects.tsv:6 is below 1 - its
       nDir 8 kept"); nothing is refused. Every record of `nDir` 1 or more reads as before.
+  147. the enemy's trains of the missions behave as in the original again (`briefing_pages.cpp`, issue 27; a player's
+      report on mission 4, CITADEL, and the maintainer's own game): from v0.2.14-beta.3 every enemy train of a
+      mission rushed at the player's train from the start - mission 4 could not be won - or, on a map with an enemy
+      repair point, drove there and stayed. The briefing's pages (114) had taken the script function number 212 for
+      `BriefingPages`, but 212 is the engine's `TrainProperty`, which the enemy's train tactics (`trainstact.lgc`)
+      ask for every train's health, ammunition and speed: LocoFix answered it instead of the engine, every train read
+      0, and the tactics took every train for an empty wreck - to ram the nearest train of the player, or to repair.
+      `BriefingPages` is 215 now and 212 the engine's again; `tools\test_script_externs.py` (in CI) refuses a script
+      function of ours on a number the engine implements (engine.md "LocoFix's own script functions"). The 19
+      missions with enemy trains (all but 6) had it in v0.2.14-beta.3 and beta.4.
   149. a car placed in the editor joins a train only from close by (`editor_edit.cpp` `PLACE_COUPLE_REACH`,
       `END_SNAP`; editor-ground.md "Trains, the vehicles' palette, patrols"; the maintainer, 2026-12-03: "it snaps
       to the train from half a metre, that is definitely too far"). Since change 97 a car put on the track went to

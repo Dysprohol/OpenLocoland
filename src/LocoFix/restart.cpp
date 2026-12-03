@@ -61,7 +61,7 @@ int interface_max_for_window();                   // interface_scale.cpp
 int interface_editor_max_for_window();            // interface_scale.cpp: the same for the editor's interface
 bool custom_maps_extern(uint8_t* world, int function);   // custom_maps.cpp: 204-206, the custom maps page
 bool script_safety_extern(uint8_t* world, int function);   // script_safety.cpp: Exec, files and registry of a map's script
-bool briefing_pages_extern(uint8_t* world, int function);   // briefing_pages.cpp: BriefingPages 212, BriefingPageFile 213, BriefingPageText 214
+bool briefing_pages_extern(uint8_t* world, int function);   // briefing_pages.cpp: BriefingPages 215, BriefingPageFile 213, BriefingPageText 214
 bool campaigns_extern(uint8_t* world, int function);   // campaigns.cpp: the players' campaigns, 232-236
 bool restart_game(bool editor, const std::string& map, bool back_to_editor = false, const std::string& briefing = "");
 

@@ -310,6 +310,19 @@ the engine does (`c` lines in `symbols.csv`). Declared but not implemented ("Unk
 extern"): 81 `ReCalcGridZ`, the network functions 192-197, 210 `GetStatistics`, 211
 `CalcStatistics`, 248 `PatrolEngineToPoints` - no shipped script calls them.
 
+**LocoFix's own script functions** take numbers the engine does not implement: the hook of `Script_CallExtern`
+(`restart.cpp`) answers them before the engine sees the call, so a number the engine implements is taken from every
+script that calls the engine's function, whatever the script declared. `BriefingPages` had 212, the engine's
+`TrainProperty`, from v0.2.14-beta.3 to beta.4 (issue 27): every train's speed, health and ammunition read 0, and
+`TrainsTact` (`maps\script\trainstact.lgc`) sent every enemy train of the 19 missions that use it to ram the
+nearest train of the player at once (no enemy repair point on the map: ammunition below 10 or health below 40 is
+`ATA_CLASH`) or to a repair point (health below 70 is `ATA_REPAIR`). `tools\test_script_externs.py` (CI) checks the
+numbers against the 122 cases of `re/symbols.csv`. The numbers `export.lgc` does not declare: 78, 91-95, 129, 149-151,
+186-191, 198-209, 213-229, 232-238 (the opcodes end at 254); ours so far 200-209, 213-215 and 220-227, and 210 and 211
+(`EditorBriefing`, `CustomMapTitle`), which `export.lgc` declares as `GetStatistics` and `CalcStatistics` but the
+engine does not implement. `script_safety.cpp` alone wraps the engine's own functions on purpose (`Exec`, the files,
+the registry).
+
 Quirks found on the way (to keep in mind for a rewrite - scripts may rely on them):
 `AddUnitLimit` (249) uses army and value swapped; `TrainProperty` `PROP_FREE` always
 returns 1 and leaves a value on the stack per busy car; `FEof` returns 16, not 1;

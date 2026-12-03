@@ -240,7 +240,8 @@ button bar), at its right, just over the bar. The engine does not wrap or cut a 
 a line end goes one line down), so a page file of 14 lines filled the box and its last line ran under the row
 (the maintainer's test of 2026-12-02: Shen-Ka-Doo's one page of 14 lines, its "GLORY!" beside the row), and a
 longer one ran on over the bar. Now LocoFix gives the menus the pages as the screen shows them
-(`briefing_pages.cpp`, three script functions free in `export.lgc`: `BriefingPages(list, lines) 212`,
+(`briefing_pages.cpp`, three script functions free in `export.lgc`: `BriefingPages(list, lines) 215` - 212 until
+v0.2.14-beta.4, the engine's `TrainProperty` (engine.md "LocoFix's own script functions") -,
 `BriefingPageFile(list, page, lines) 213` and `BriefingPageText(list, page, lines) 214`): a page file that
 fits is one page, printed from its file as before; a longer one goes on to the next page, as the game's
 briefings are cut into files, its pieces printed as texts (`PrintText` of the lines). With the row a page

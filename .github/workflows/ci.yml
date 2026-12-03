@@ -38,6 +38,9 @@ jobs:
       - name: Rail rules (editor C++ against map_tool.py)
         run: python tools/test_rail_rules.py
 
+      - name: Script functions (LocoFix's numbers against the engine's)
+        run: python tools/test_script_externs.py
+
       - uses: actions/upload-artifact@v4
         with:
           name: LocoFix

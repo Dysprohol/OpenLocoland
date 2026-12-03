@@ -25,7 +25,7 @@
 +#define EDITOR_ROW_CHAR 8
 +// The briefing's pages as the screen shows them (src/LocoFix/briefing_pages.cpp): its box holds BRIEF_LINES
 +// lines above the button bar, a page file longer than that goes on to the next page.
-+extern BriefingPages(string list,int lines) 212;
++extern BriefingPages(string list,int lines) 215;
 +extern BriefingPageFile(string list,int page,int lines) 213;
 +extern BriefingPageText(string list,int page,int lines) 214;
 +#define BRIEF_LINES 14

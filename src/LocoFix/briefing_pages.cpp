@@ -10,8 +10,8 @@
 // So the menus ask LocoFix for the pages of `lines` lines each (14, or 13 with the row): a file that fits is
 // one page and is printed as before, from its file; a longer one goes on to the next page, as the game's own
 // briefings are cut into files, its pieces printed as texts. Three script functions (game/maps/menu.lgc.patch,
-// game/maps/script/menutact.lgc.patch; the numbers are free in export.lgc):
-//   extern BriefingPages(string list,int lines) 212;            // how many pages
+// game/maps/script/menutact.lgc.patch; numbers the engine does not implement - tools/test_script_externs.py):
+//   extern BriefingPages(string list,int lines) 215;            // how many pages
 //   extern BriefingPageFile(string list,int page,int lines) 213; // the file of page `page` (0 the first) when it
 //                                                                // is a whole file, else ""
 //   extern BriefingPageText(string list,int page,int lines) 214; // its text otherwise (lines ended by "\n")
@@ -29,7 +29,10 @@ std::string language_file(const std::string& path);   // language.cpp
 
 namespace {
 
-constexpr int EXTERN_PAGES = 212, EXTERN_PAGE_FILE = 213, EXTERN_PAGE_TEXT = 214;
+// BriefingPages was 212 from v0.2.14-beta.3 to beta.4: the engine's TrainProperty (export.lgc), which the hook then
+// took over - every train's speed, health and ammunition read 0 to the scripts, and the enemy's trains of the
+// missions went to ram or to repair at once (issue 27). 212 is the engine's again.
+constexpr int EXTERN_PAGES = 215, EXTERN_PAGE_FILE = 213, EXTERN_PAGE_TEXT = 214;
 constexpr int MIN_LINES = 1, MAX_LINES = 100;
 constexpr uintptr_t SCRIPT_PUSH_INT = 0x442700;      // void __thiscall Script_PushInt(Script*, int)
 constexpr uintptr_t SCRIPT_PUSH_STRING = 0x442550;   // void __thiscall Script_PushString(Script*, char** text): a copy
