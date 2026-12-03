@@ -6261,6 +6261,35 @@ uint8_t* rail_ending_at(const std::vector<RailObject>& rails, rail::Point p, int
     return nullptr;
 }
 
+// The straight rail of the map (no curve, no ramp) whose middle is at p, or null; `level` as rail_ending_at's. A line
+// started there goes on along that rail, either way, or branches off it in its way (the round of 2026-12-03 on the
+// maintainer's map, three lines side by side: the engine's points of a rail are a quarter of the sprite from its
+// centre, so a rail starting at another's middle in its way shares that rail's point and links, as two rails laid
+// half along one another do - his crossovers branched there; before, a click there started a free line whose first
+// rail could go any way, and a branch half a rail along needed a half-shifted rail laid first to make a joint).
+uint8_t* rail_middle_at(const std::vector<RailObject>& rails, rail::Point p, int* level = nullptr) {
+    for (const RailObject& r : rails)
+        if (r.rail.shape < 4 && r.rail.z0 == r.rail.z1 && rail::close(r.rail.x, p.x) && rail::close(r.rail.y, p.y)) {
+            if (level) *level = r.rail.z0 - rail::ALTITUDE + 4;
+            return r.object;
+        }
+    return nullptr;
+}
+
+// The end vectors the first rail of a line from p may start with (rail::plan's entry): the opposite of those of the
+// rails ending there at the height z; where none ends there, along a straight rail whose middle p is, either way.
+std::vector<rail::Vec> start_entry(const std::vector<rail::Rail>& rails, rail::Point p, int z) {
+    std::vector<rail::Vec> out;
+    for (const rail::Vec& e : rail::ends_at(rails, p, z))
+        if (!rail::contains(out, e.opposite())) out.push_back(e.opposite());
+    if (!out.empty() || z == rail::ANY_Z) return out;
+    for (const rail::Rail& r : rails)
+        if (r.shape < 4 && r.z0 == z && r.z1 == z && rail::close(r.x, p.x) && rail::close(r.y, p.y))
+            for (const rail::Vec& e : rail::ENDS[r.shape])
+                if (!rail::contains(out, e)) out.push_back(e);
+    return out;
+}
+
 // The screen point of the map under the mouse: the camera plus the mouse. The camera of a held
 // level goes past the edges of the map (camera.cpp), so the Track tool can lay the main line on
 // out of sight (MAP_RULES.md 4) and the Push line tool can pick its points there.
@@ -6297,6 +6326,18 @@ rail::Point line_start(const std::vector<RailObject>& rails) {
                 best = {rail::round3(e.x), rail::round3(e.y)};
             }
         }
+    // the middle of a straight rail counts as its ends do (rail_middle_at: a line from there goes along it)
+    rail::Point middle = {0, 0};
+    double middle_distance = 1e9;
+    for (const RailObject& r : rails)
+        if (r.rail.shape < 4 && r.rail.z0 == r.rail.z1) {
+            const double d = std::hypot(r.rail.x - x, r.rail.y - at<float>(r.object, O_Z) - screen_y);
+            if (d < middle_distance) {
+                middle_distance = d;
+                middle = {rail::round3(r.rail.x), rail::round3(r.rail.y)};
+            }
+        }
+    if (middle_distance < 20 && middle_distance < best_distance) return middle;
     if (best_distance < 20) return best;
     float mx, my, mz;   // the map point under the cursor, on the ground (as placing finds it)
     map_point(g_mouse, vid_by_number(VID_RAIL), mx, my, mz);
@@ -6347,12 +6388,13 @@ int new_line_level(const rail::Segment& first) { return line_level_at(first.x, f
 // ending there, so the second plan makes the same rails at the other height.
 rail::Plan plan_laid(const std::vector<rail::Rail>& there, const std::vector<rail::Point>& points, int& level) {
     level = g_line_level;
-    rail::Plan p = rail::plan(there, points, {}, level - 4 + rail::ALTITUDE, true, true, g_ramp);
+    const std::vector<rail::Vec> start = points.empty() ? std::vector<rail::Vec>{} : start_entry(there, points[0], level - 4 + rail::ALTITUDE);
+    rail::Plan p = rail::plan(there, points, {}, level - 4 + rail::ALTITUDE, true, true, g_ramp, start);
     if (!g_line_level_known && p.error == rail::Error::None && !p.segments.empty()) {
         const int l = new_line_level(p.segments[0]);
         if (l != level) {
             level = l;
-            p = rail::plan(there, points, {}, level - 4 + rail::ALTITUDE, true, true, g_ramp);
+            p = rail::plan(there, points, {}, level - 4 + rail::ALTITUDE, true, true, g_ramp, start_entry(there, points[0], level - 4 + rail::ALTITUDE));
         }
     }
     return p;
@@ -6395,8 +6437,7 @@ std::vector<rail::Point> run_to_cursor(const std::vector<rail::Rail>& rails, rai
                                 rail::round3(from.y + std::round((mouse.y - from.y) / rail::HALF_Y) * rail::HALF_Y)};
     std::vector<rail::Vec> entry;   // the end vectors a rail from the point may have to go on
     if (g_line.size() >= 2 && !g_line_ends.empty()) entry = {g_line_ends.back().opposite()};
-    else
-        for (const rail::Vec& e : rail::ends_at(rails, from, z)) entry.push_back(e.opposite());
+    else entry = start_entry(rails, from, z);
     rail::Point at = from;
     for (int n = 0; n < RUN_MAX && !(rail::close(at.x, target.x) && rail::close(at.y, target.y)); ++n) {
         double best = distance(at, target);
@@ -7191,9 +7232,7 @@ std::vector<rail::Vec> entry_at(const std::vector<rail::Rail>& rails, const std:
         return {rail::ENDS[before.shape][at0 ? 0 : 1].opposite()};
     }
     if (g_line.size() >= 2 && !g_line_ends.empty()) return {g_line_ends.back().opposite()};
-    std::vector<rail::Vec> out;
-    for (const rail::Vec& e : rail::ends_at(rails, points[0], z)) out.push_back(e.opposite());
-    return out;
+    return start_entry(rails, points[0], z);
 }
 
 // A rail of the plan that lies there already, the same shape at the same place and heights (the review of
@@ -7265,12 +7304,20 @@ TrackStep snap_run(const std::vector<rail::Rail>& there, const TrackStep& s, int
         double d;
     };
     std::vector<Target> ends;
-    for (const rail::Rail& r : there)
+    for (const rail::Rail& r : there) {
         for (int i = 0; i < 2; ++i) {
             const rail::Point j = rail::end_of(r, i), p = {rail::round3(j.x), rail::round3(j.y)};
             const double d = distance(p, e);
             if (d <= RAIL_SNAP_REACH) ends.push_back({p, rail::ENDS[r.shape][i], d});
         }
+        // the middle of a straight rail (not a ramp): a run arriving along it merges there as at a joint - the engine's
+        // points are a quarter of the sprite from the centre, so the run's last point is that rail's (the round of
+        // 2026-12-03: the maintainer's crossovers between lines side by side end so; before, only rail ends were aimed at)
+        const rail::Point m = {rail::round3(r.x), rail::round3(r.y)};
+        const double d = distance(m, e);
+        if (r.shape < 4 && r.z0 == r.z1 && d <= RAIL_SNAP_REACH)
+            for (int i = 0; i < 2; ++i) ends.push_back({m, rail::ENDS[r.shape][i], d});
+    }
     if (!ends.empty()) {   // the one pointed at (SNAP_POINTED)
         double pointed = 1e9;
         for (const Target& t : ends) pointed = (std::min)(pointed, distance(t.at, mouse));
@@ -7327,7 +7374,7 @@ TrackStep snap_run(const std::vector<rail::Rail>& there, const TrackStep& s, int
     }
     if (best.snapped) return best;
     // off the lattice: a new line's first run moved by a few px onto a rail end it then joins
-    bool free_start = g_line.size() == 1;
+    bool free_start = g_line.size() == 1 && start_entry(there, g_line[0], z).empty();   // not at a rail's end or middle
     for (const rail::Rail& r : there)
         for (int i = 0; i < 2 && free_start; ++i) {
             const rail::Point q = rail::end_of(r, i);
@@ -7456,7 +7503,7 @@ int track_level() {
     const std::vector<RailObject> rails = map_rails();
     const rail::Point p = line_start(rails);
     int level = 0;
-    if (rail_ending_at(rails, p, &level)) return level;
+    if (rail_ending_at(rails, p, &level) || rail_middle_at(rails, p, &level)) return level;
     return line_level_at(p.x, p.y);
 }
 
@@ -7464,13 +7511,13 @@ void start_line() {
     const std::vector<RailObject> rails = map_rails();
     rail::Point p = line_start(rails);
     int deck = 0;
-    const bool on_deck = !rail_ending_at(rails, p) && bridge_line_start(p, deck);   // ONTO BRIDGES: on a bridge's deck
+    const bool on_deck = !rail_ending_at(rails, p) && !rail_middle_at(rails, p) && bridge_line_start(p, deck);   // ONTO BRIDGES: on a bridge's deck
     end_line();
     g_line = {p};
     if (on_deck) {
         g_line_level = deck;
         g_line_level_known = true;
-    } else if (rail_ending_at(rails, p, &g_line_level)) {
+    } else if (rail_ending_at(rails, p, &g_line_level) || rail_middle_at(rails, p, &g_line_level)) {
         g_line_level_known = true;
     } else {
         // the ground under the line's first rail decides its level (map_tool.py track); until
@@ -14165,13 +14212,17 @@ void draw_track() {
         rail::Point p = line_start(rails);
         int level = 0;
         uint8_t* r = rail_ending_at(rails, p, &level);
-        const bool deck = !r && bridge_line_start(p, level);   // ONTO BRIDGES: on a bridge's deck
+        uint8_t* middle = r ? nullptr : rail_middle_at(rails, p, &level);
+        const bool deck = !r && !middle && bridge_line_start(p, level);   // ONTO BRIDGES: on a bridge's deck
         int cx = (std::max)(0, (std::min)(grid_width() - 1, static_cast<int>(p.x) / 8));
         int cy = (std::max)(0, (std::min)(grid_height() - 1, static_cast<int>(p.y) / 8));
-        const float z = (r || deck ? level : ground_cell(cx, cy)) - 4.0f;
+        const float z = (r || middle || deck ? level : ground_cell(cx, cy)) - 4.0f;
         mark(static_cast<float>(p.x), static_cast<float>(p.y), z, 0xc0ffff00);
         std::snprintf(text, sizeof text, ui_format("StatusTrackStart", "Track: click a start point (%.1f,%.1f%s)"), p.x, p.y,
-                      r ? ui_text("StatusRailEnd", ", the end of a rail") : deck ? ui_text("StatusRailDeck", ", on a bridge's deck") : "");
+                      r        ? ui_text("StatusRailEnd", ", the end of a rail")
+                      : middle ? ui_text("StatusRailMiddle", ", the middle of a rail - a line from here goes along it or branches off")
+                      : deck   ? ui_text("StatusRailDeck", ", on a bridge's deck")
+                               : "");
         g_track_status = std::string(text) + ui_text("StatusTrackKeys", " - the right button cancels, a middle click deletes the rail under the cursor");
         return;
     }
