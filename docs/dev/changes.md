@@ -1344,6 +1344,12 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       save and load, copy and paste, mirror, undo, export and import carry it. The missions' mine markers stay the
       game's: one time in three by the game's own script, and their maps and scripts as they were; a marker's
       row can turn it into a mine with another chance. Help page 16 says it in all six packs.
+  118. a car with no build time in a factory (`factory_progress.cpp`, BUGS.md F40; the maintainer's own play of
+      v0.2.14-beta.3, 2026-12-02): the factory's progress bar divided by the car's build time, and a car whose time
+      is 0 (the game's plain platform, the gear platform of the `gear-car` example) crashed the game the moment it
+      was queued. The bar now shows such an entry as done, and the factory builds it as the engine always did. A
+      mod's car without a time of its own gets 30 s, a price of 30, said in `logs\mods.txt`; the `gear-car` example
+      sets its 30 s itself (mods.md "In a factory").
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

@@ -316,6 +316,58 @@ bool read_game_file(const std::string& rel, std::string& out) {   // a picture t
     return mods_merge::read_file(path.size() > 1 && path[1] == ':' ? path : g_folder + path, out);
 }
 
+// A factory's build time and price of a mod's car (docs/dev/mods.md "In a factory"): the engine takes them from a weapon's
+// buildTime / 1000 (Vid_GetBuildTimeSec) - the weapon of the car's link when the link has one (a gun), else the car's
+// own. A car without a gun that takes the game's weapon 3, as the game's plain platform VID 15 does, has 0 there: the
+// engine builds it at once and for nothing (and before F40 the state bar divided by it and the game died). So every car
+// a mod adds (class ENGINE, not itself the link of another of the mod's types) whose time comes out 0 gets
+// DEFAULT_BUILD_TIME: on a copy of the weapon when it is one of the game's, on the mod's own weapon otherwise.
+// logs\mods.txt names each. A mod says its own time in weapons.tsv (buildTime, ms), as the example gear-car does.
+constexpr int CLASS_ENGINE = 21;
+constexpr int DEFAULT_BUILD_TIME = 30000;   // 30 s, price 30: the game's cars without a gun (VIDs 55, 60, 95: weapons 16-18)
+std::vector<std::string> g_build_notes;    // for logs\mods.txt
+
+void default_build_times(mods_merge::Res& res, size_t game_weapons, const std::vector<mods_merge::ModResult>& results) {
+    constexpr size_t WEAPON_BUILD_TIME = 0x24;
+    std::vector<int> links, added;
+    for (const mods_merge::ModResult& r : results)
+        if (r.applied)
+            for (const auto& [id, nvid] : r.objects) {
+                added.push_back(nvid);
+                if (const mods_merge::Object* ob = mod_icons::object_of(res, nvid); ob && mod_icons::fixed_int(*ob, 0x4c) > 0)
+                    links.push_back(mod_icons::fixed_int(*ob, 0x4c));
+            }
+    const auto weapon_ok = [&res](int w) { return w >= 0 && w < static_cast<int>(res.weapons.size()); };
+    for (const std::string& folder : g_order)
+        for (const mods_merge::ModResult& r : results) {
+            if (r.folder != folder || !r.applied) continue;
+            for (const auto& [id, nvid] : r.objects) {
+                mods_merge::Object* car = mod_icons::object_of(res, nvid);
+                if (!car || mod_icons::fixed_int(*car, 4) != CLASS_ENGINE ||
+                    std::find(links.begin(), links.end(), nvid) != links.end())
+                    continue;
+                mods_merge::Object* holder = car;   // whose weapon the engine takes the time of
+                const int link = mod_icons::fixed_int(*car, 0x4c);
+                mods_merge::Object* gun = link > 0 ? mod_icons::object_of(res, link) : nullptr;
+                if (gun && mod_icons::fixed_int(*gun, 0x34) != 0) holder = gun;
+                int weapon = mod_icons::fixed_int(*holder, 0x34);
+                if (!weapon_ok(weapon) || mods_merge::u32(res.weapons[weapon], WEAPON_BUILD_TIME) != 0) continue;
+                if (std::find(added.begin(), added.end(), holder->nvid) == added.end()) continue;   // a gun of the game's: not ours to change
+                if (static_cast<size_t>(weapon) < game_weapons) {   // the game's weapon: the car gets a copy of its own
+                    res.weapons.push_back(res.weapons[weapon]);
+                    weapon = static_cast<int>(res.weapons.size()) - 1;
+                    mod_icons::set_fixed_int(*holder, 0x34, weapon);
+                }
+                mods_merge::put32(res.weapons[weapon], WEAPON_BUILD_TIME, DEFAULT_BUILD_TIME);
+                g_build_notes.push_back(folder + ":" + id + " has no build time of its own - a factory builds it in " +
+                                        std::to_string(DEFAULT_BUILD_TIME / 1000) + " s, for " +
+                                        std::to_string(DEFAULT_BUILD_TIME / 1000) +
+                                        " (as the game's cars without a gun); its weapon's buildTime in weapons.tsv sets another");
+                patch::log("mods: %s", g_build_notes.back().c_str());
+            }
+        }
+}
+
 // The icons' plan: the types of the mods applied that get a frame of the atlases (mod_icons.h plan_icons), the
 // atlas types' pictures pointed at the merged atlases and their nDir raised to the frames. Nothing when an atlas
 // cannot be read or the three do not have the same frames: the types keep the icons of the weapons they took.
@@ -538,6 +590,7 @@ void merge(bool maps_only = false) {
     g_followers.clear();   // a merge with no mod applied leaves no follower of an earlier one
     if (any) {
         plan_colours(res, results);
+        default_build_times(res, game_weapons, results);
         g_merged_plain = mods_merge::write_res(res);
         plan_icons(res, game_weapons, results);
         g_merged = mods_merge::write_res(res);
@@ -583,6 +636,7 @@ void merge_maps_only() {
     g_palette_atlases.clear();
     g_palette_first = -1;
     g_icon_notes.clear();
+    g_build_notes.clear();
     g_order.clear();
     g_res = mods_merge::Res();
     merge(true);
@@ -638,6 +692,7 @@ void write_report(bool used) {
         std::fprintf(f, "icon %d: %s:%s, %s\r\n", g_icons[i].frame, g_icons[i].folder.c_str(), g_icons[i].id.c_str(),
                      i < g_icon_notes.size() ? g_icon_notes[i].c_str() : "");
     for (const std::string& note : g_event_notes) std::fprintf(f, "%s\r\n", note.c_str());
+    for (const std::string& note : g_build_notes) std::fprintf(f, "%s\r\n", note.c_str());
     std::fclose(f);
 }
 

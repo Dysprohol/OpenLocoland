@@ -1,8 +1,9 @@
-# The gear platform: the game's platform car (VID 15: its picture, size, hit points, and weapon 3, which holds a car's
-# length, mass and power) with the golden gear linked on it, 14 px up - as an armed car carries its gun, so the
-# engine makes, turns and moves the gear with the car and takes it away with the car.
+# The gear platform: the game's platform car (VID 15: its picture, size, hit points) with the golden gear linked on
+# it, 14 px up - as an armed car carries its gun, so the engine makes, turns and moves the gear with the car and takes
+# it away with the car. Its weapon (platform, weapons.tsv) is the game's weapon 3 of the platforms - a car's length,
+# mass and power - with a build time: what a factory takes to build it, and its price.
 nvid	name	spriteType	spriteClass	flags	moveMask	sizeX	sizeY	sizeZ	maxHp	speed	speedZ	acceleration	deceleration	rotateTime	weaponIndex	damageRadius	damage	linkOffsetX	linkOffsetY	linkOffsetZ	linkNvid	altitude	unknown_54	nDir	gammaR	gammaG	gammaB	gammaA	scaleX	scaleY	scaleZ	imageFile
-platform	gear-car platform	0x4	ENGINE	0x40	0x8	30	20	20	50	20	0	100	100	2500	3	5	5	0	0	14	gear	0		32	0	0	0	0	1	1	1	vid\015wheel.vid
+platform	gear-car platform	0x4	ENGINE	0x40	0x8	30	20	20	50	20	0	100	100	2500	platform	5	5	0	0	14	gear	0		32	0	0	0	0	1	1	1	vid\015wheel.vid
 # The gear: the campaign's golden gear (VID 835: its picture, its 32 frames of turning) as a part of the car - sprite
 # type 0x400, as the cars' guns are, so nothing takes it for a target or a building on its own; no weapon, never
 # fires; 0 hit points, as VID 835 has, so it is never shot off the car and the repair point has nothing to rebuild.
