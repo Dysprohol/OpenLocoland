@@ -53,6 +53,7 @@ void edit_flood_sheet(bool changed);
 void edit_message_built(const std::function<std::string()>& build);
 void edit_open_enemy_factory();
 bool edit_shift_down();
+bool edit_ctrl_down();   // Ctrl held, as the editor knows it (its messages too)
 int map_water_level(int nvid);
 // editor_panel.cpp
 void panel_frame(int picture_vid, const char* title);
@@ -1781,6 +1782,7 @@ bool mission_panel_message(UINT m, WPARAM w, POINT mouse) {
     case WM_CHAR: {
         if (!g_key_down) return true;   // the key went down elsewhere (the one that opened the window)
         g_key_down = false;
+        if (edit_ctrl_down()) return true;   // Ctrl+Z and the like are the editor's, never typed
         if (w == VK_RETURN || w == VK_ESCAPE || w == '\t') return true;
         if (g_typing) {
             if (w == VK_BACK) {
