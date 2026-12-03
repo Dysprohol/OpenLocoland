@@ -1206,8 +1206,10 @@ std::vector<uint8_t*> guns_on(uint8_t* host);
 //
 // Some things of the missions are made of several objects that always stand the same way to each
 // other (measured over the 20 missions, offsets rounded; MAP_RULES.md 6, 6b and 6c have the
-// survey): the citadel (149) with its two grates (146) on the two tracks through it, 33 below it
-// (sunk: the gate open), and four corkscrews (142) on its corners, 76-78 up - its tower in its
+// survey): the citadel (149) with its two grates (146) on the southern arms of the two tracks through it,
+// 33 below it (sunk: the gate open) - the editor's citadel has two more, on the northern arms, as the
+// rails of l04's crossing lie (50 px north of the southern ones, the same frame on the same track) -, and
+// four corkscrews (142) on its corners, 76-78 up - its tower in its
 // socket above; Charybdis's body (254) with its roots (266, a decal), teeth (255), eye (256), four
 // mortars (258) and two cannons (260); the crusher of l04 and l18 - two stands (144) and two drums
 // (143) across the track, which their script makes (pirates.lgc Pirate_Crasher; the editor's host
@@ -1262,9 +1264,10 @@ int whole_frames(int host) {
 int frame_of(int frames, int direction) { return frames > 1 ? (((direction + 128 / frames) & 255) * frames) >> 8 : 0; }
 
 std::vector<Piece> make_pieces(int host, int frame) {
-    if (host == VID_CITADEL)
+    if (host == VID_CITADEL)   // the missions' two grates on the southern gates, then the editor's on the northern two
         return {{146, -34, 23, -33, 128, false}, {146, 36, 25, -33, 0, false}, {142, 0, -49, 77, 0, false},
-                {142, 2, 57, 77, 0, false},      {142, -73, 3, 77, 0, false},  {142, 77, 5, 77, 0, false}};
+                {142, 2, 57, 77, 0, false},      {142, -73, 3, 77, 0, false},  {142, 77, 5, 77, 0, false},
+                {146, -34, -27, -33, 0, false},  {146, 36, -25, -33, 128, false}};
     if (host == VID_CHARYBDIS)
         return {{266, -12, -4, -11, 0, false}, {255, -40, 27, 15, 0, true}, {256, -34, 22, 56, 0, true},
                 {258, 5, 27, 64, 0, true},     {258, -6, -28, 61, 0, true}, {258, 38, 6, 61, 0, true},
@@ -11074,7 +11077,7 @@ Snap snap_mine(float x, float y) {
 // turned along it (rails of direction 0 - north-south - forts of 0 / 128, 6 of 64 / 192, the
 // diagonals 13 and 20 of 32 / 160 and 96 / 224); the three citadels (l04, l18) over the crossing of
 // two diagonal tracks, which cross 8 px north of the citadel's middle - each grate on one of their
-// southern arms; l06's Charybdis with the diagonal track straight through its middle (1 px), its
+// southern arms (the editor's citadel has one on each of the four); l06's Charybdis with the diagonal track straight through its middle (1 px), its
 // teeth on it. Placing or dragging one puts it on the line of the straight rail nearest to the
 // cursor (a citadel: a diagonal one), where the cursor's point falls on it; elsewhere it is refused.
 
@@ -19136,7 +19139,10 @@ std::vector<ContextRow> context_rows(uint8_t* o) {
                          {{"CtxLineNone", "NONE"}, !own, [] { post_line(false, true); }}}});
     }
     if (nvid == VID_CITADEL)
-        rows.push_back({{"CtxInPlay", "IN PLAY:"}, {{{"CtxCitadelPlay", "KILLS ALL BUT ITS TOWER'S ARMY"}, true, nullptr}}});
+        rows.push_back({{"CtxInPlay", "IN PLAY:"},   // a citadel of the player's spares the neutrals (the runners' CitadelFoe)
+                        {{faction_of(o) == 0 ? UiText{"CtxCitadelPlayOurs", "KILLS ALL BUT YOURS AND THE NEUTRALS"}
+                                             : UiText{"CtxCitadelPlay", "KILLS ALL BUT ITS TOWER'S ARMY"},
+                          true, nullptr}}});
     if (nvid == VID_CHARYBDIS)
         rows.push_back({{"CtxInPlay", "IN PLAY:"}, {{{"CtxCharybdisPlay", "PULLS IN OTHERS, EATS YOURS"}, true, nullptr}}});
     if (nvid == VID_CRUSHER) {

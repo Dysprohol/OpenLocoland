@@ -1,0 +1,5 @@
+// wholes.lgc works the citadels (149) of this map beside the authors' GratesTact (l04, l18), which keeps its
+// own: a citadel of their records - army 0 with a tower of another army - is left to it (LocoFix, wholes.cpp).
+#define WHOLES_CITADEL 1
+#define CITADEL_BESIDE_AUTHORS 1
+int wholes_citadel=2;

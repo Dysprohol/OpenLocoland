@@ -29,6 +29,9 @@
 #include "perf.h"
 #include <ddraw.h>
 
+#include <algorithm>
+#include <cstdio>
+
 namespace {
 
 constexpr uintptr_t IAT_GetCursorPos = 0x4751e8;
@@ -91,6 +94,50 @@ WNDPROC g_game_wndproc = nullptr;
 
 bool g_activated = false;
 
+// test_game.ps1's c40058: a burst of the game's own screenshots, faster than the test's steps can take them
+// (each of those waits for its file): `count` pictures `every` ms apart (WM_TIMER), each the rectangle
+// (x, y, w, h) of the back buffer (Graphics_SaveScreenshot 0x40f8c0, as the screenshot key 40023 takes the whole
+// screen), written as Screens\burst_<n>_<game time in ms>.tga - the game's clock (g_gameTime, script GetTime()) in
+// the name, so a script's log lines can be matched to the pictures. The values come from LOCOFIX_TEST_BURST
+// ("x,y,w,h,every,count"; 0,0, the screen, 250, 40 when it is not set); c40058 again stops a burst under way.
+constexpr UINT TEST_BURST = 40058;
+constexpr UINT_PTR BURST_TIMER = 0x7A12;
+constexpr uintptr_t G_GRAPHICS = 0x4a9a14, SAVE_SCREENSHOT = 0x40f8c0, G_GAME_TIME = 0x4a9d64;
+constexpr size_t GRAPHICS_SCREEN_W = 0x20c, GRAPHICS_SCREEN_H = 0x210;
+int g_burst_left = 0, g_burst_index = 0, g_burst[4] = {};
+
+void burst_shot() {
+    auto* graphics = *reinterpret_cast<uint8_t**>(G_GRAPHICS);
+    if (!graphics) return;
+    char name[MAX_PATH];
+    std::snprintf(name, sizeof name, "Screens\\burst_%03d_%07u.tga", ++g_burst_index, *reinterpret_cast<uint32_t*>(G_GAME_TIME));
+    char* text = name;
+    using Save_t = void(__fastcall*)(void* graphics, void* edx, char** file, int x, int y, int w, int h);
+    reinterpret_cast<Save_t>(SAVE_SCREENSHOT)(graphics, nullptr, &text, g_burst[0], g_burst[1], g_burst[2], g_burst[3]);
+}
+
+void burst_start(HWND window) {
+    if (g_burst_left > 0) {
+        KillTimer(window, BURST_TIMER);
+        g_burst_left = 0;
+        patch::log("test: burst stopped");
+        return;
+    }
+    auto* graphics = *reinterpret_cast<uint8_t**>(G_GRAPHICS);
+    if (!graphics) return;
+    int every = 250, count = 40;
+    g_burst[0] = g_burst[1] = 0;
+    g_burst[2] = static_cast<int>(*reinterpret_cast<float*>(graphics + GRAPHICS_SCREEN_W));
+    g_burst[3] = static_cast<int>(*reinterpret_cast<float*>(graphics + GRAPHICS_SCREEN_H));
+    char value[96] = {};
+    if (GetEnvironmentVariableA("LOCOFIX_TEST_BURST", value, sizeof value))
+        std::sscanf(value, "%d,%d,%d,%d,%d,%d", &g_burst[0], &g_burst[1], &g_burst[2], &g_burst[3], &every, &count);
+    CreateDirectoryA("Screens", nullptr);
+    g_burst_left = count;
+    SetTimer(window, BURST_TIMER, static_cast<UINT>((std::max)(every, 10)), nullptr);
+    patch::log("test: burst of %d shots %d ms apart, %dx%d at %d,%d", count, every, g_burst[2], g_burst[3], g_burst[0], g_burst[1]);
+}
+
 // test_game.ps1's c40051: the display taken away and given back, as when another program takes the display
 // (every surface lost): the screen's mode set to 1280x720 for a while (ChangeDisplaySettingsEx, not kept) and,
 // 1.5 s later, back to the very mode it had (not the one the system keeps, which in the test rig's box is not the
@@ -147,6 +194,20 @@ LRESULT CALLBACK test_wndproc(HWND window, UINT m, WPARAM w, LPARAM l) {
     if (m == WM_COMMAND && LOWORD(w) == TEST_PERF) {
         perf::g_original = !perf::g_original;
         patch::log("test: drawing by %s", perf::g_original ? "the engine's own code" : "LocoFix's cheaper code");
+        return 0;
+    }
+    if (m == WM_COMMAND && LOWORD(w) == TEST_BURST) {
+        burst_start(window);
+        return 0;
+    }
+    if (m == WM_TIMER && w == BURST_TIMER) {
+        if (g_burst_left > 0) {
+            burst_shot();
+            if (--g_burst_left == 0) {
+                KillTimer(window, BURST_TIMER);
+                patch::log("test: burst done, %d shots", g_burst_index);
+            }
+        }
         return 0;
     }
     if (m == WM_TIMER && w == FLIP_TIMER) {

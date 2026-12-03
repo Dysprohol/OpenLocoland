@@ -7,13 +7,18 @@
 //
 // Each kind is compiled only when LocoFix (wholes.cpp) switches it on for the level being loaded: the
 // map holds its host (citadel 149, Charybdis 254, fly nest 265, crusher stand 144, Scylla 252) and the
-// map's script with its own includes does not work that kind - neither the editor's runner
-// (CitadelTact, CharybdisTact, NestTact, CrusherTact, ScyllaTact) nor the authors' code of l04 / l18
-// (GratesTact, Pirate_Crasher) or l06 (InitHaribda, HELI_X, Scilla). Then the game's CreateFileA of
-// wholes_<kind>.lgc opens wholes_<kind>_on.lgc, which defines WHOLES_<KIND>. A mission nobody edited
-// holds no host its script does not work (l04 / l18 their citadels, l06 Charybdis, the nests and
-// Scyllas), so it compiles WholesTact() empty. gametact.lgc includes this file and calls WholesTact()
-// in GameTact(), which every mission calls each frame of play.
+// map's script with its own includes does not work that kind by the editor's runner (CitadelTact,
+// CharybdisTact, NestTact, CrusherTact, ScyllaTact) nor by l06's code (InitHaribda, HELI_X, Scilla:
+// Charybdis, the nests, Scylla). Beside l04's and l18's own code (GratesTact, Pirate_Crasher) the
+// citadel and the crusher still run here: the citadel for a citadel that is not of the authors' records
+// (CITADEL_BESIDE_AUTHORS: theirs are army 0 with a tower of another army, which the editor never
+// makes), the crusher for the map's own crushers, which this finds before Pirate_Crasher makes its
+// (GameTact() comes first in their main()) and makes again from their drums where l04's start removed
+// their stands. Then the game's CreateFileA of wholes_<kind>.lgc opens wholes_<kind>_on.lgc (the citadel
+// beside the authors' wholes_citadel_beside.lgc), which defines WHOLES_<KIND>. A mission nobody edited
+// holds no host this would work (l04 / l18 the authors' citadels only, l06 Charybdis, the nests and
+// Scyllas of its own), so it compiles WholesTact() empty. gametact.lgc includes this file and calls
+// WholesTact() in GameTact(), which every mission calls each frame of play.
 #include "maps\script\wholes_citadel.lgc"
 #include "maps\script\wholes_charybdis.lgc"
 #include "maps\script\wholes_nests.lgc"
@@ -21,9 +26,13 @@
 #include "maps\script\wholes_scylla.lgc"
 // WholesTact(), every frame (GameTact): the wholes the editor places work as in the missions. A citadel (VID
 // 149 with its tower 117) as l04 and l18 (pirates.lgc GratesTact): while its tower stands, the first
-// unit of another army than the tower's (the neutrals aside) within 100 px of it gets ACT_STOP and
-// 300 damage (SFX 45), its grates (146) rise 34 px in 1 s, stay 1 s and sink in 1 s; when the
-// tower is gone the grates stay down and its corkscrews (142) break (147). Charybdis (254 with its
+// unit of another army than the tower's (the neutrals too, but for a citadel of the player's, which spares them)
+// within 100 px of it gets ACT_STOP and
+// 300 damage (SFX 45), its grates (146; the missions' two on its southern gates, the editor's four on
+// every gate) rise 34 px in 1 s, stay 1 s and sink in 1 s; when the tower is gone the grates stay
+// down and its corkscrews (142) break (147). Beside the authors' GratesTact (l04, l18; the common
+// runner's CITADEL_BESIDE_AUTHORS) a citadel of their records - army 0 with a tower of another army,
+// which the editor never makes - is left to it. Charybdis (254 with its
 // eye 256) as l06: a unit of another army within 90 px is pulled in (ACT_MOVE to it) while its
 // teeth (255) chew (SFX 38), and one of the player's within 40 px is eaten - the enemy's, for a
 // Charybdis of the player's; its guns (258, 260) sleep until one of them or the eye is down to 80 %
@@ -39,7 +48,9 @@
 // within 20 px is stopped), chew 2 s (SFX 33) and open in 0.3 s, 200 damage a frame to those units
 // meanwhile -, but not while a unit of a crusher's army is within 60 px of it. Its end is its first
 // stand's direction past 64 * its form, / 8: 0 - when the map had towers of its army and none is
-// left, its drums die (139) and it stops -, or 1 never. Scylla (252 with its jaws 253) as
+// left, its drums die (139) and it stops -, or 1 never. A pair of drums whose stands are gone (l04's
+// start removes every stand, Genocide(144)) is a crusher again: its stands are made anew, its end the
+// editor's first one for it (0 on a map with a tower of its army). Scylla (252 with its jaws 253) as
 // l06's (scillas.lgc): every 15 s the Scyllas bite together - the jaws close in 0.3 s (every ground
 // unit within 50 px is stopped), chew 2 s (an earthquake, SFX 57) and open in 0.3 s, 200 damage a
 // frame to every ground unit within 50 px meanwhile; a neutral Scylla (army 2, l06's) bites every
@@ -51,43 +62,73 @@ WholeFoe(int u,int army)
   return a!=army && a!=2;
 }
 #ifdef WHOLES_CITADEL
-int wh_pc_n=-1,wh_pc_x[8],wh_pc_y[8],wh_pc_z[8],wh_pc_army[8],wh_pc_g1[8],wh_pc_g2[8],wh_pc_mode[8],wh_pc_time[8];
+int wh_pc_n=-1,wh_pc_x[8],wh_pc_y[8],wh_pc_z[8],wh_pc_army[8],wh_pc_g1[8],wh_pc_g2[8],wh_pc_g3[8],wh_pc_g4[8],wh_pc_tw[8],wh_pc_mode[8],wh_pc_time[8];
 int wh_pc_towers=0;
+WholeTowers()
+{
+  int u,n;
+  n=0;
+  for( u=FirstUnit(u_monster); u; u=NextUnit() )
+    if( GetUnitVid(u)==117 )
+      n++;
+  return n;
+}
+WholeCitadelFoe(int u,int army)
+{
+  int a;
+  a=Action(u,ACT_GET_ARMY);
+  return a!=army && (army!=0 || a!=2);
+}
+WholeGrate(int g,int z)
+{
+  if( g )
+    Action(g,ACT_CHANGE_COOR,GetX(g),GetY(g),z);
+}
 WholeGrates(int i,int z)
 {
-  if( wh_pc_g1[i] )
-    Action(wh_pc_g1[i],ACT_CHANGE_COOR,GetX(wh_pc_g1[i]),GetY(wh_pc_g1[i]),z);
-  if( wh_pc_g2[i] )
-    Action(wh_pc_g2[i],ACT_CHANGE_COOR,GetX(wh_pc_g2[i]),GetY(wh_pc_g2[i]),z);
+  WholeGrate(wh_pc_g1[i],z);
+  WholeGrate(wh_pc_g2[i],z);
+  WholeGrate(wh_pc_g3[i],z);
+  WholeGrate(wh_pc_g4[i],z);
 }
 WholeCitadelTact()
 {
-  int i,k,u,c,t;
+  int i,k,u,c,t,h,g,gh;
   if( wh_pc_n<0 )
   {
     wh_pc_n=0;
-    wh_pc_towers=GetVid(117,VID_COUNT);
+    wh_pc_towers=WholeTowers();
     for( u=FirstUnit(u_monster); u; u=NextUnit() )
       if( GetUnitVid(u)==117 && wh_pc_n<8 )
       {
         c=FindNearestSprite(GETSPRITE_VID+149,GetX(u),GetY(u),20);
+#ifdef CITADEL_BESIDE_AUTHORS
+        if( c && Action(c,ACT_GET_ARMY)==0 && Action(u,ACT_GET_ARMY)!=0 )
+        {
+          Log("wholes.lgc: CITADEL at "+itoa(GetX(c))+","+itoa(GetY(c))+" is the authors' (their GratesTact works it)");
+          c=0;
+        }
+#endif
         if( c )
         {
           wh_pc_x[wh_pc_n]=GetX(c);
           wh_pc_y[wh_pc_n]=GetY(c);
           wh_pc_z[wh_pc_n]=GetZ(c);
           wh_pc_army[wh_pc_n]=Action(u,ACT_GET_ARMY);
+          wh_pc_tw[wh_pc_n]=u;
           wh_pc_g1[wh_pc_n]=FindNearestSprite(GETSPRITE_VID+146,wh_pc_x[wh_pc_n]-34,wh_pc_y[wh_pc_n]+23,15);
           wh_pc_g2[wh_pc_n]=FindNearestSprite(GETSPRITE_VID+146,wh_pc_x[wh_pc_n]+36,wh_pc_y[wh_pc_n]+25,15);
+          wh_pc_g3[wh_pc_n]=FindNearestSprite(GETSPRITE_VID+146,wh_pc_x[wh_pc_n]-34,wh_pc_y[wh_pc_n]-27,15);
+          wh_pc_g4[wh_pc_n]=FindNearestSprite(GETSPRITE_VID+146,wh_pc_x[wh_pc_n]+36,wh_pc_y[wh_pc_n]-25,15);
           wh_pc_mode[wh_pc_n]=0;
           wh_pc_time[wh_pc_n]=GetTime();
-          Log("wholes.lgc: CITADEL "+itoa(wh_pc_n+1)+" at "+itoa(wh_pc_x[wh_pc_n])+","+itoa(wh_pc_y[wh_pc_n])+" army "+itoa(wh_pc_army[wh_pc_n])+" grates "+itoa((wh_pc_g1[wh_pc_n]!=0)+(wh_pc_g2[wh_pc_n]!=0)));
+          Log("wholes.lgc: CITADEL "+itoa(wh_pc_n+1)+" at "+itoa(wh_pc_x[wh_pc_n])+","+itoa(wh_pc_y[wh_pc_n])+" army "+itoa(wh_pc_army[wh_pc_n])+" grates "+itoa((wh_pc_g1[wh_pc_n]!=0)+(wh_pc_g2[wh_pc_n]!=0)+(wh_pc_g3[wh_pc_n]!=0)+(wh_pc_g4[wh_pc_n]!=0)));
           wh_pc_n++;
         }
       }
   }
   t=GetTime();
-  if( wh_pc_towers>0 && !GetVid(117,VID_COUNT) )
+  if( wh_pc_towers>0 && !WholeTowers() )
   {
     ReplaceUnit(142,147);
     wh_pc_towers=0;
@@ -95,7 +136,7 @@ WholeCitadelTact()
   }
   for( i=0; i<wh_pc_n; i++ )
   {
-    if( wh_pc_mode[i]>=0 && !FindNearestSprite(GETSPRITE_VID+117,wh_pc_x[i],wh_pc_y[i],20) )
+    if( wh_pc_mode[i]>=0 && GetUnitVid(wh_pc_tw[i])!=117 )
     {
       WholeGrates(i,wh_pc_z[i]-33);
       for( k=0; k<4; k++ )
@@ -114,13 +155,18 @@ WholeCitadelTact()
     {
       wh_pc_time[i]=t;
       for( u=FirstUnit(u_monster); u; u=NextUnit() )
-        if( SizeTo(u,wh_pc_x[i],wh_pc_y[i])<100 && WholeFoe(u,wh_pc_army[i]) )
+        if( SizeTo(u,wh_pc_x[i],wh_pc_y[i])<100 && WholeCitadelFoe(u,wh_pc_army[i]) )
         {
+          h=Action(u,ACT_GET_HP);
+          g=Action(u,ACT_GET_LINK);
+          gh=0;
+          if( g )
+            gh=Action(g,ACT_GET_HP);
           Action(u,ACT_STOP,1);
           Action(u,ACT_DAMAGE,300);
           PlaySFX(45);
           wh_pc_mode[i]=1;
-          Log("wholes.lgc: CITADEL "+itoa(i+1)+" gate hits vid "+itoa(GetUnitVid(u))+" army "+itoa(Action(u,ACT_GET_ARMY)));
+          Log("wholes.lgc: CITADEL "+itoa(i+1)+" gate hits vid "+itoa(GetUnitVid(u))+" army "+itoa(Action(u,ACT_GET_ARMY))+" at "+itoa(GetX(u))+","+itoa(GetY(u))+" hp "+itoa(h)+" gun hp "+itoa(gh)+": 300 damage (to the gun when it has one) at "+itoa(t)+" ms");
           break;
         }
     }
@@ -369,7 +415,7 @@ WholeNestTact()
 #endif
 #ifdef WHOLES_CRUSHER
 int wh_cr_n=-1,wh_cr_x[16],wh_cr_y[16],wh_cr_z[16],wh_cr_army[16],wh_cr_d1[16],wh_cr_d2[16],wh_cr_cx[16],wh_cr_cy[16],wh_cr_tower[16],wh_cr_end[16];
-int wh_cr_mode=0,wh_cr_time=0,wh_cr_bite=0,wh_cr_check=0;
+int wh_cr_mode=0,wh_cr_time=0,wh_cr_bite=0,wh_cr_check=0,wh_cr_lone[16];
 int wh_cr_sx[]={0,-22,-33,-22};
 int wh_cr_sy[]={22,15,0,-15};
 int wh_cr_dx[]={0,-30,-45,-30};
@@ -380,6 +426,52 @@ WholeCrusherDrums(int i,int part)
     Action(wh_cr_d1[i],ACT_CHANGE_COOR,wh_cr_x[i]+wh_cr_cx[i]*part/1000,wh_cr_y[i]+wh_cr_cy[i]*part/1000,wh_cr_z[i]);
   if( wh_cr_d2[i] )
     Action(wh_cr_d2[i],ACT_CHANGE_COOR,wh_cr_x[i]-wh_cr_cx[i]*part/1000,wh_cr_y[i]-wh_cr_cy[i]*part/1000,wh_cr_z[i]);
+}
+WholeCrusherHp(int i,int after)
+{
+  int u;
+  if( !wh_cr_d1[i] || !wh_cr_d2[i] )
+    return 0;
+  for( u=FirstUnit(u_monster); u; u=NextUnit() )
+    if( SizeTo(u,wh_cr_x[i],wh_cr_y[i])<20 && WholeFoe(u,wh_cr_army[i]) )
+    {
+      if( after )
+        Log("wholes.lgc: CRUSHER "+itoa(i+1)+" bit vid "+itoa(GetUnitVid(u))+" army "+itoa(Action(u,ACT_GET_ARMY))+": hp now "+itoa(Action(u,ACT_GET_HP)));
+      else
+        Log("wholes.lgc: CRUSHER "+itoa(i+1)+" closes on vid "+itoa(GetUnitVid(u))+" army "+itoa(Action(u,ACT_GET_ARMY))+": hp "+itoa(Action(u,ACT_GET_HP)));
+    }
+  return 1;
+}
+WholeCrusherMade(int d,int k)
+{
+  int f,e,j,o,x,y,z,a,s;
+  for( j=0; j<wh_cr_n; j++ )
+    if( wh_cr_d1[j]==d || wh_cr_d2[j]==d )
+      return 0;
+  for( f=0; f<4; f++ )
+  {
+    o=FindNearestSprite(GETSPRITE_VID+143,GetX(d)-2*wh_cr_dx[f],GetY(d)-2*wh_cr_dy[f],4);
+    for( j=0; j<wh_cr_n; j++ )
+      if( wh_cr_d1[j]==o || wh_cr_d2[j]==o )
+        o=0;
+    if( o && o!=d )
+    {
+      x=GetX(d)-wh_cr_dx[f];
+      y=GetY(d)-wh_cr_dy[f];
+      z=GetZ(d);
+      a=Action(d,ACT_GET_ARMY);
+      e=1;
+      if( FindNearestSprite(GETSPRITE_VID+117+GETSPRITE_ARMY(a),x,y,100000) )
+        e=0;
+      s=CreateSprite(144,x+wh_cr_sx[f],y+wh_cr_sy[f],z,64*f+8*e);
+      Action(s,ACT_SET_ARMY,a);
+      s=CreateSprite(144,x-wh_cr_sx[f],y-wh_cr_sy[f],z,64*f+8*e);
+      Action(s,ACT_SET_ARMY,a);
+      Log("wholes.lgc: CRUSHER at "+itoa(x)+","+itoa(y)+" form "+itoa(f)+" army "+itoa(a)+" made again from its drums (its stands were gone)");
+      return 1;
+    }
+  }
+  return 0;
 }
 WholeCrusherHits(int i,int damage)
 {
@@ -402,6 +494,17 @@ WholeCrusherTact()
   if( wh_cr_n<0 )
   {
     wh_cr_n=0;
+    k=0;
+    for( s=FirstSprite(); s; s=NextSprite() )
+      if( GetUnitVid(s)==143 && k<16 )
+      {
+        wh_cr_lone[k]=s;
+        k++;
+      }
+    f=0;
+    for( i=0; i<k; i++ )
+      if( !FindNearestSprite(GETSPRITE_VID+144,GetX(wh_cr_lone[i]),GetY(wh_cr_lone[i]),40) )
+        f+=WholeCrusherMade(wh_cr_lone[i],i);
     k=0;
     for( s=FirstSprite(); s; s=NextSprite() )
       if( GetUnitVid(s)==144 && k<16 )
@@ -483,6 +586,8 @@ WholeCrusherTact()
       wh_cr_time=t;
       PlaySFX(33);
       for( i=0; i<wh_cr_n; i++ )
+        WholeCrusherHp(i,0);
+      for( i=0; i<wh_cr_n; i++ )
         if( wh_cr_d1[i] && wh_cr_d2[i] )
         {
           WholeCrusherDrums(i,500);
@@ -513,7 +618,10 @@ WholeCrusherTact()
     {
       wh_cr_mode=0;
       for( i=0; i<wh_cr_n; i++ )
+      {
         WholeCrusherDrums(i,1000);
+        WholeCrusherHp(i,1);
+      }
     }
     else
       for( i=0; i<wh_cr_n; i++ )
@@ -534,6 +642,18 @@ WholeScyllaJaws(int i,int part)
     Action(wh_sc_j1[i],ACT_CHANGE_COOR,wh_sc_x[i]+wh_sc_cx[i]*part/1000,wh_sc_y[i]+wh_sc_cy[i]*part/1000,wh_sc_z[i]);
   if( wh_sc_j2[i] )
     Action(wh_sc_j2[i],ACT_CHANGE_COOR,wh_sc_x[i]-wh_sc_cx[i]*part/1000,wh_sc_y[i]-wh_sc_cy[i]*part/1000,wh_sc_z[i]);
+}
+WholeScyllaHp(int i,int after)
+{
+  int u;
+  for( u=FirstUnit(u_monster); u; u=NextUnit() )
+    if( SizeTo(u,wh_sc_x[i],wh_sc_y[i])<50 && (wh_sc_army[i]==2 || Action(u,ACT_GET_ARMY)!=wh_sc_army[i]) )
+    {
+      if( after )
+        Log("wholes.lgc: SCYLLA "+itoa(i+1)+" bit vid "+itoa(GetUnitVid(u))+" army "+itoa(Action(u,ACT_GET_ARMY))+": hp now "+itoa(Action(u,ACT_GET_HP)));
+      else
+        Log("wholes.lgc: SCYLLA "+itoa(i+1)+" closes on vid "+itoa(GetUnitVid(u))+" army "+itoa(Action(u,ACT_GET_ARMY))+": hp "+itoa(Action(u,ACT_GET_HP)));
+    }
 }
 WholeScyllaHits(int i,int damage)
 {
@@ -601,6 +721,8 @@ WholeScyllaTact()
       SetEnvironment(ENV_EARTHQUAKE);
       PlaySFX(57);
       Log("wholes.lgc: SCYLLA bites");
+      for( i=0; i<wh_sc_n; i++ )
+        WholeScyllaHp(i,0);
     }
     else
       for( i=0; i<wh_sc_n; i++ )
@@ -633,7 +755,10 @@ WholeScyllaTact()
     {
       wh_sc_mode=0;
       for( i=0; i<wh_sc_n; i++ )
+      {
         WholeScyllaJaws(i,1000);
+        WholeScyllaHp(i,1);
+      }
     }
     else
       for( i=0; i<wh_sc_n; i++ )
