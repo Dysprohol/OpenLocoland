@@ -13,7 +13,7 @@
 #           d<x>:<y>-<x>:<y> drag with the middle button, s<x>:<y>:<n> turn the mouse
 #           wheel by n notches there (> 0 up), w - print the engine's mouse
 #           state (position, buttons, camera, menu item under the cursor) and the state bar
-#           (panel, objects, depot list icons, the depot's queue), the cursor's type, the object
+#           (panel, objects, depot list icons, the depot's queue), the player's money, the cursor's type, the object
 #           under the cursor and the flagman's goal and command, t - print the tooltip
 #           under the cursor (to check that a hover hit the wanted menu item); after @ the
 #           seconds to wait, e.g. "k371:489@5,13@20"; "@30?<regex>" waits up to 30 s until
@@ -466,6 +466,7 @@ if ($Steps) {
       "Bar objects: " + ($some -join " ")
       $fm = if ($flagman -ne 0) { "{0}@{1},{2}" -f [W]::Rd($p.Id, [long][W]::Rd($p.Id, $flagman + 0x1c) + 4), [int](& $g $flagman 0x30), [int](& $g $flagman 0x34) } else { "-" }
       "Bar: panel={0} objects={1} icon80={2} icon102={3} queue={4} flagman={5}" -f (([W]::Rd($p.Id, $player + 0x2c)) -band 0xffef), $count, (& $pos 80), (& $pos 102), $queue, $fm
+      "Money: {0}" -f [W]::Rd($p.Id, $player + 4)   # PlayerBase.money of the human player (script GetMoney(0))
       # the cursor's type (g_cursor 0x4a9d44, its animation +0x48: the type of Cursor_SetCursor, the names in
       # g_cursorNames), the object under the cursor (Player+0x24) as VID/army/hp, and the flagman's goal (+0x3c) and
       # command (flags bits 2-6)

@@ -995,8 +995,9 @@ wyłączone.
   już się nie rozrzuca). Drzewo albo kwiat też możesz rozrzucać.
 - **LOSOWA WYSOKOSC** stawia każdy obiekt, pojedynczo czy rozrzucany, trochę wyżej albo niżej niż WYSOKOSC, losowo,
   najwyżej o liczbę obok (`-` `+`). Podgląd pokazuje wysokość następnego.
-- **Skrzynka z pieniędzmi** staje na najbliższym punkcie toru, stopień nad szynami. Z jej **NA TOR: WYL.**
-  (`N`) zostaje tam, gdzie ją kładziesz, na ziemi obok toru, jak niektóre skrzynki w misjach.
+- **Skrzynka z pieniędzmi** staje na najbliższym punkcie toru do 30 px od niej, stopień nad szynami; dalej
+  zostaje na ziemi. Z jej **NA TOR: WYL.** (`N`, także przy zaznaczonej skrzynce, albo wiersz w jej panelu)
+  zostaje tam, gdzie ją kładziesz, na ziemi obok toru, jak niektóre skrzynki w misjach.
 
 **Kopiuj i wstaw.** `Ctrl+C` kopiuje to, co zaznaczone (fortyfikację razem z działami), `Ctrl+V`
 wstawia kopię pod wskaźnikiem, a `Ctrl+D` obok oryginału. Każde z nich to jedno cofnięcie. Pociąg sam
@@ -1221,8 +1222,10 @@ folder; on wkłada go do `maps\` w swoim folderze gry i mapa jest na stronie wł
 przemianowany w Eksploratorze też działa: gra sama zmienia nazwy plików w środku na nazwę folderu.
 
 **Zmiana nazwy i usuwanie.** Menu → **ZMIEN NAZWE / USUN** daje mapie nową nazwę (folder, pliki, tytuł
-na stronie własnych map i nagłówek odprawy idą za nią, a stary folder trafia do Kosza) albo ją usuwa, po
-pytaniu, do Kosza. Nazwa może mieć do 64 znaków: litery angielskie, cyfry, spacje i znaki dozwolone w
+na stronie własnych map i nagłówek odprawy idą za nią, a stary folder znika) albo ją usuwa, po pytaniu,
+do Kosza. Zapis twojej mapy pod nową nazwą (Menu → **ZAPISZ MAPE**) robi to samo: mapa przenosi się pod
+nową nazwę i pod starą nic nie zostaje. Mapa kampanii albo POLIGON zapisane pod nazwą zostają, jak są, a
+ty dostajesz własną kopię. Nazwa może mieć do 64 znaków: litery angielskie, cyfry, spacje i znaki dozwolone w
 nazwach plików Windows. Nie może to być nazwa folderu gry (`l01`-`l20`, `sandbox`, `template`, `script`,
 `outro`).
 

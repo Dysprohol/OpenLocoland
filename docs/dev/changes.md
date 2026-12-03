@@ -1344,6 +1344,33 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       save and load, copy and paste, mirror, undo, export and import carry it. The missions' mine markers stay the
       game's: one time in three by the game's own script, and their maps and scripts as they were; a marker's
       row can turn it into a mine with another chance. Help page 16 says it in all six packs.
+  118. saving a map under a new name moves it (`editor.cpp` `save_moving`, `custom_maps.cpp` `custom_map_delete`,
+      editor.md "Saving", formats.md "Rename or delete"; the maintainer's word of 2026-12-03): the player's own map
+      saved under another name goes into the new folder with every file renamed - its script's paths, title,
+      briefing header and high scores too, its place on the custom maps page kept - the editor goes on with it
+      there, and the old folder is deleted. Before, it was a copy: the old folder stayed behind with its ground
+      picture and nothing said so (he fixed a typo in a name that way twice and had three folders). The menu's
+      RENAME OR DELETE renames the same way: the old folder is deleted now, not put in the Recycle Bin; only
+      Delete the map still uses the bin. A campaign map, POLIGON, the template and the new map without a name
+      still make the player's copy and stay; the same name saves in place. When a file of the old folder is in
+      use, the new map is whole and open and the editor says what is left and where. Help page 21 (and 34, a
+      script without the editor's blocks now stays as it is under a new name) in all six packs.
+  119. the money crate and the track (`editor_edit.cpp` `snap_crate`, editor-objects.md "Placing helps ..."; the
+      maintainer's report of 2026-12-03 with a picture: a crate he moved jumped onto the track "from too far
+      away"): a crate placed or dragged goes onto a rail point only within the placing helps' reach, 30 px (it was
+      80); farther it lies where it is put, on the ground, and the status line says so plainly. The crate's own
+      ONTO TRACK choice is now reachable where a crate is handled: with a crate selected in the Select tool N
+      switches it, and the crate's panel has the row (OFF / ON) - before, N there switched the other objects'
+      choice, which a crate does not follow. ON stays the default.
+  120. the money crate is no side in a fight (`editor_edit.cpp` `in_fights`, `factions.cpp` `may_target`,
+      editor-mission.md "The money crate is no side in a fight"; the maintainer's question of 2026-12-03 with a
+      picture: why does a crate with money have attack settings?): the crate's panel shows no ARMY, IN A FIGHT or
+      IT FIRES row any more, a crate is always the pirates' as the game makes it, and a map opened in the editor
+      has its crates put back so. Behind the rows was a real fault of editor maps: a crate is picked up through
+      the engine's targeting, so with the pirates set to ANSWERS ATTACKERS no train could take a crate, and a
+      crate set to NEVER fire, or of our own army, could never be taken either. Now a crate takes its goal by the
+      game's own rule whatever the map's fight rules (checked in the test rig, also on maps saved before the
+      fix). Decorations and mines of the neutrals or the pirates lose the fight rows too: nothing fights them.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

@@ -58,7 +58,8 @@ front of the game's:
 - File > Save... (Alt+F2): a save dialog, then `Level_Save` with the name as a String of the
   game's heap (a new folder of the name is made), then the map's mission: its script, texts and
   its line on the custom maps page ("Mission settings and push lines" below); the status line says
-  "saved as ...",
+  "saved as ...". A map of the player's own (`maps\<name>\<name>.map`) saved under another name
+  moves there and its old folder is deleted ("Saving" below),
 - Ctrl+S: the same save into the map's own file without the dialog - the file it was loaded from or
   last saved as -, and with the dialog when it has none: a campaign map, a map of the release or the
   editor's new map; a Yes to "Save the changes?" saves the same way. The maps of the release,
@@ -77,8 +78,8 @@ front of the game's:
 - File > New...: a new map in its own folder, on a campaign map's terrain or a meadow (below),
 - File > Map size...: the map's size (below),
 - File > Mission settings...: the mission's settings and texts in a window of eight pages (editor-mission.md),
-- Rename or delete (the Menu panel's RENAME OR DELETE, id 40018): the map's folder renamed, or moved
-  to the Recycle Bin ("Map files" in the data section),
+- Rename or delete (the Menu panel's RENAME OR DELETE, id 40018): the map's folder renamed (the old one
+  deleted), or the map deleted to the Recycle Bin ("Rename or delete" in the data section),
 - File > Play the map: the game starts again in normal mode at the current map's briefing (the one
   last loaded or saved), as a player starts it from the custom maps page, to play what was edited,
   and comes back to the editor when the map is left for the main menu; File > Back to the menu: the same to the main menu (both below),
@@ -143,6 +144,41 @@ map the copy was written from stands in for it (`editor_obj_source`; its OBJ is 
 took it from there, and a painted ground is written and pointed at by the save itself), so the save
 works; before, it stopped with "The map was not saved: the map file it was loaded from is missing."
 (a player's report on v0.2.13-beta.1). Any other level whose map file is gone is still not saved.
+
+Save under a new name MOVES a map of the player's own (`save_moving` in `editor.cpp`; the maintainer's
+word of 2026-12-03: "it simply has to make a new folder with the map under the new name and throw the
+old one out"). Before, it was a copy: the old folder stayed, with its ground picture of tens of MB, and
+nothing said so - he fixed a typo in a map's name that way twice and had three folders. A map of its
+own is `maps\<name>\<name>.map` that is not a campaign map, POLIGON, the template, the new map without a
+name (`maps\_new`) or Run the level's copy (`own_folder`, the same test as Rename's). Saved under
+another name whose folder is not there yet, it is saved into its own folder first (as Ctrl+S, all or
+nothing as above), then that folder is copied under the new name as Rename copies it
+(`custom_map_rename`: every file renamed, written and read back, its paths, title and briefing header
+the new name's, the high scores along, its place on the custom maps page kept, and the maps whose
+ground lies in the old folder given a copy of it), the copy is opened, and once it is loaded the old
+folder is deleted for good (`custom_map_delete`), the status line saying so (`MsgSavedMoved`). The copy is
+opened rather than the level kept, because the level held still reads the old folder: `Level_Save`
+takes OBJ from the map file the level was loaded from, and the ground's tools from its `.vid` - a log
+of his showed that after a Save As and Run the level the original picture was the OLD folder's again.
+Deleting the old folder under a level that still refers to it would have broken the next save. So
+every reference is the new folder's before the old one goes; the price is the undo history, which a
+load clears, as Rename's does. Everything else stays a plain save, as before: a map of the game (it
+makes the player's copy and the source stays), the same name (also in other capitals - the folder
+keeps its spelling), and a name whose folder is there already (the dialog asked to overwrite that
+map; the old folder then stays too - left open, as deleting another map's folder there was not asked
+for). When the copy fails the old folder stays, with the edits saved into it, and the editor says what
+failed (a box, the status line). When the old folder cannot be deleted completely (a file of it in
+use), the new map is whole and open, and the editor says which files are left and where (`RemoveLeft`).
+The test step `S<file>` of `test_game.ps1` goes the same way as File > Save. Checked in the test rig
+(2026-12-03): POLIGON saved as `movea` - a copy with its own ground picture, `maps\sandbox` unchanged
+byte for byte; `movea` saved as `movea` - nothing moved; `movea` (with a `hiscores.txt`) saved as
+`Moved Map` - every file under the new name (the high scores along, no old path left in its script),
+`maps\movea` gone and not in the Recycle Bin, the map open, the ground's tools reading
+`maps\Moved Map\Moved Map.vid`, Run the level and back ("the original picture is maps\Moved Map\Moved
+Map.vid's again"), a second save; `moveb`, whose ground was `maps\movea\movea.vid`, kept it as its own
+`moveb.vid`; a map saved under a new name while a file of its folder was held open - the new map whole
+and open, the old folder left with that one file and the status line saying so; Rename still the
+same (the old folder deleted), Delete still to the Recycle Bin.
 
 **Starting it and going back** (`src/LocoFix/restart.cpp`). The mode is fixed for a run, so the
 menu starts the editor by starting the game again: "EDYTOR MAP" on the custom maps page calls
