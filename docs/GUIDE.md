@@ -1293,7 +1293,9 @@ has) and the height (N):
 
 The **footbridge** is drawn as a path, like track, curves included, and floats on water. Over flat
 ground, a bridge at the track's level stands in the ground: lay water under it (Water and lava) or
-lower the ground. The Track tool's **ONTO BRIDGES** (on at first) lays rails over the deck of an
+lower the ground. Ground height never moves a bridge: lowering, flattening or smoothing the ground under
+it leaves every kind of bridge (and the rails on it) where it was. Raising ground through a bridge is up
+to you. The Track tool's **ONTO BRIDGES** (on at first) lays rails over the deck of an
 arched bridge or a span onto it.
 
 **Keys:**

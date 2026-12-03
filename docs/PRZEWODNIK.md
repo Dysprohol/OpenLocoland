@@ -1258,7 +1258,9 @@ wysokość (`N`):
 
 `-` `+` (`PgUp` / `PgDn`) podnoszą most wyżej. Wciśnięcie przy końcu mostu go przedłuża. **Kładkę**
 rysuje się jak tor, także z łukami; unosi się na wodzie. Na płaskim terenie most na wysokości toru
-stoi w ziemi, więc połóż pod nim wodę (Woda i lawa) albo obniż teren. **NA MOSTY** w narzędziu Tory
+stoi w ziemi, więc połóż pod nim wodę (Woda i lawa) albo obniż teren. Wysokość terenu nigdy nie rusza
+mostu: obniżanie, wyrównywanie czy wygładzanie ziemi pod nim zostawia każdy most (i szyny na nim) tam,
+gdzie był. Czy podnosisz ziemię przez most, to już twoja sprawa. **NA MOSTY** w narzędziu Tory
 (domyślnie włączone) kładzie szyny biegnące nad pomostem mostu łukowego albo przęsła na ten pomost.
 
 **Klawisze:**

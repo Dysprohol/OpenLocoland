@@ -210,7 +210,8 @@ and the tester's "how do I change an object's height" had no answer either. Now:
   grown map, a painted one, or one the tool already redrew): a campaign terrain's `lNN.vid` is left
   as it came until the tool is used there, and then the map gets `<name>.vid` when saved, as a painted
   one does (`ground_save_image`: never over `lNN.vid`). The objects under a stroke stand on the new ground with their height
-  above it kept - but a gun in its host's socket and a piece of a whole go by their host (`end_height_stroke`;
+  above it kept - but a bridge's pieces keep their height whatever the ground under them does (`follows_ground`, since
+  2026-12-03; below), and a gun in its host's socket and a piece of a whole go by their host (`end_height_stroke`;
   issue #14, "a gap in the Mining plant's tower"): before, each took the ground under its own point, so on a
   slope, or a stroke under the gun's spot alone, the mining plant's gun (46 px from its middle) rose 8 px over
   its tower or sank into it; the same in a drag across a slope (`continue_drag`), where the gun now keeps its
@@ -220,6 +221,31 @@ and the tester's "how do I change an object's height" had no answer either. Now:
   picture's heights where it paints, MAP_RULES.md 2). Chosen over an overlay alone because it shows
   in the game too: the hill is in the saved picture, the objects stand on what is seen, the depth hides
   what is behind it; the cost is a picture of the map's own (a few MB) once the ground is shaped.
+- *Bridges* (`follows_ground`, `Stroke::bridges`; the maintainer's report of 2026-12-03: "when I lower the ground
+  where bridges are, the bridges - every kind of bridge - should not sink, they should stay at the height they were
+  at"). The pieces of the six bridges (`bridges::kind_of`: 776, 777, 191 under rails, 907, 906, 184) are not among the
+  objects a stroke stands on the new ground: they keep their z in every mode (raise, lower, flatten, smooth, ramp,
+  rough, the right button's lower), so a valley lowered under a bridge shows its pillars, as the missions' rivers do.
+  Before, they went down with the ground at their point: a hollow dug under a rail bridge (TRACK: COVERED, or a piece
+  whose point lies off the track's protected ring) took the pieces down while the rails on the deck stayed, and a paved
+  bridge or a footbridge on open ground sank with a stroke under it. What was already right and stays so: the rails
+  (class RAIL) never follow the ground, nor do their gravel beds and the swamp's supports (602) - both are a rail's,
+  not picked (`pickable`), placed at the rail's z minus their depth, so they stay under their rail whatever the ground
+  does (with COVERED a lowered hollow leaves them hanging under the rails as it leaves the rails, a raised one covers
+  them as it covers the rails); the cars stand on the rails. The Water tool, the track's and a building's flattening
+  never moved objects. Raising the ground through a bridge is allowed without a word (the tools are permissive). The
+  log says how many pieces kept their height ("6 bridge pieces kept their height ..."), and in test mode each one's z
+  with the ground under it before and after. Not done: an object standing on a deck (a wreck on its rails, a
+  decoration put there) still follows the ground under its own point. Checked in the test rig (`build\rig\bb-bridges-before`
+  and `bb-bridges-after`, the sandbox, 1024 x 768, the same steps on the build before and after): 776 laid at the track
+  along the bottom main line (6 pieces, z -15), 906 (3, z 70) and a footbridge path (10, z 70) on open ground below it;
+  TRACK: COVERED, radius 5, strength 5; a lower stroke along the main line - before "6 objects on them" and the GRID under
+  the rails 70 -> 43, now "0 objects", each 776 piece "stays at z -15.0 (the ground under it 70.0 -> 43.0)", the rail
+  points the same (76) before and after; one undo gave the GRID back to 70 cell for cell, redo; a lower stroke over 906
+  and the footbridge (before: the paved bridge seen sunk; now all 13 at z 70 over ground 43-44), Flatten (Shift) from
+  level 70 across them, Smooth (Ctrl) along the hollow, a raise through the footbridge (ground 43 -> 74 over a deck at 70) -
+  each logged with the pieces' z unchanged; saved and run (Run the level) with `SANDBOX_DRIVE_TEST`: the reinforcement
+  drove over the arched bridge (x -22, 80, 292, 638 on y 1375 at 3, 6, 9, 12 s; a shot with it on the deck), no error.
 - *The light* (`Grid::light`, since 2026-12-02). The sun is where the engine's shadows put it:
   `SpriteVid_DrawShadow` throws a point of height h to x + 0.35 h, y - 0.7 h on the ground, to the right of the
   object and behind it, so the light comes from the left and from the viewer's side, 52 degrees high - toward

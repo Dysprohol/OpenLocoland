@@ -848,7 +848,9 @@ none: the look chosen, the status line says so); else where the cursor is, at th
 leaves the chain and the track out. Nothing is refused but a piece in a factory's door (as Place) - the others are laid and
 the status line says how many were left out -, and one drag lays at most 200 pieces. Pieces on flat ground at the track's
 level stand under the ground (their pillars hidden): a valley under them, the Water tool's basin or Ground height, shows
-them, as the missions' rivers do.
+them, as the missions' rivers do. The pieces stay at their height when the ground under them changes (since 2026-12-03;
+before, Ground height took them down into the valley it dug, the rails on the deck staying up - editor-ground.md "The
+relief and the heights of objects").
 
 **The bridges' heights** (the maintainer's follow-up of 2026-11-30: "an option from the ground, about as much as a given
 bridge needs, or on the ground"; `BridgeHeight`, `piece_base`). Every bridge's picture has its feet at the piece's own z:

@@ -1344,6 +1344,16 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       save and load, copy and paste, mirror, undo, export and import carry it. The missions' mine markers stay the
       game's: one time in three by the game's own script, and their maps and scripts as they were; a marker's
       row can turn it into a mine with another chance. Help page 16 says it in all six packs.
+  118. the editor's bridges keep their height when the ground under them changes (`editor_edit.cpp`
+      `follows_ground`, editor-ground.md "The relief and the heights of objects"; the maintainer's report of
+      2026-12-03: "every kind of bridge should stay at the height it was at"): the Ground height tool stood every
+      object of a stroke on the new ground at its old height over it, the pieces of a bridge too, so a valley
+      lowered under a rail bridge took its pieces down into it while the rails on its deck stayed up. Now the
+      pieces of all six bridges (the arched, the brick arch and the span under rails, the lattice and the paved
+      bridge, the footbridge) stand where they were in every mode of the tool - raise, lower, flatten, smooth,
+      ramp, rough -, so the river goes under them; the rails never moved with the ground, nor did their gravel
+      beds and the swamp's supports. Raising the ground through a bridge is allowed, without a word. One undo
+      still takes the stroke back.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

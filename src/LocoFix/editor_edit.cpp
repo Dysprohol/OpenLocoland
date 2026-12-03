@@ -7808,6 +7808,7 @@ struct Stroke {
     std::vector<uint8_t*> objects;         // the objects that may stand on changed ground
     std::vector<float> lift;               // their height above the ground at the start
     std::vector<State> object_before;
+    std::vector<std::pair<uint8_t*, float>> bridges;   // Height: the bridges' pieces (they keep their height) and the ground under each
     int nvid = 0, army = 0;                // Decals, a scattering Place: what it places, in which army
     std::vector<uint8_t*> made;            // Decals: the ones placed
     std::vector<uint8_t*> erased;          // Decals: the ones taken away
@@ -7925,9 +7926,12 @@ std::set<rail::Cell> track_cells() {
 
 // Objects that stand on the ground: not rails, cars, screen objects - nor regions, whose z is their
 // water's or fog's level (a sheet's splash region went down with the ground of a pit dug under it,
-// 30 levels below its lava, until 2026-11-06).
+// 30 levels below its lava, until 2026-11-06) - nor a bridge's pieces: a bridge spans the ground,
+// and lowering a valley under one is how a river gets under it (until 2026-12-03 the pieces went down
+// with the ground, "every kind of bridge should stay at the height it was at" - the maintainer).
+bool is_bridge(uint8_t* o) { return bridges::kind_of(nvid_of(o)) != nullptr; }
 bool follows_ground(uint8_t* o) {
-    return pickable(o) && class_of(o) != B_RAIL && class_of(o) != B_ENGINE && !is_region(o);
+    return pickable(o) && class_of(o) != B_RAIL && class_of(o) != B_ENGINE && !is_region(o) && !is_bridge(o);
 }
 
 bool in_grid(const rail::Cell& c) { return c.first >= 0 && c.first < grid_width() && c.second >= 0 && c.second < grid_height(); }
@@ -7974,6 +7978,7 @@ bool start_height_stroke(bool right) {
         ground_stroke_begin();
     }
     for_each_object([&](uint8_t* o) {
+        if (is_bridge(o) && !removed(o)) g_stroke.bridges.push_back({o, ground_z(vid_of(o), at<float>(o, O_X), at<float>(o, O_Y))});
         if (!follows_ground(o)) return;
         g_stroke.objects.push_back(o);
         g_stroke.lift.push_back(at<float>(o, O_Z) - ground_z(vid_of(o), at<float>(o, O_X), at<float>(o, O_Y)));
@@ -8187,6 +8192,18 @@ void end_height_stroke() {
             moved.push_back(r);
         }
     }
+    // the bridges stood where they were (follows_ground): said in the log, each one in test mode
+    unsigned kept = 0;
+    for (const auto& b : g_stroke.bridges) {
+        uint8_t* o = b.first;
+        const float now = ground_z(vid_of(o), at<float>(o, O_X), at<float>(o, O_Y));
+        if (std::fabs(now - b.second) < 0.5f) continue;
+        ++kept;
+        if (g_test)
+            patch::log("edit: ground: bridge VID %d at %.2f,%.2f stays at z %.1f (the ground under it %.1f -> %.1f)", nvid_of(o),
+                       at<float>(o, O_X), at<float>(o, O_Y), at<float>(o, O_Z), b.second, now);
+    }
+    if (kept) patch::log("edit: ground: %u bridge pieces kept their height over the ground the stroke changed", kept);
     commit({"OpHeight", "ground height"}, moved, moved_before);
     g_undo.back().grid = changes;
     step_paint(relief);
