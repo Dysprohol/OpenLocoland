@@ -1909,7 +1909,11 @@ pairs - they go over the whole map with it). A fog's two levels are absolute, ta
 height when the fog is chosen; a region dragged to ground of another height takes its fog along by the
 same number of levels (`end_drag`; before, the fog stayed at the old levels: on lower ground everything
 lay under its full fog and a rising or pulsing fog showed no motion, on higher ground it was gone) - a
-fog over the whole map keeps its levels. A fog over the region alone on flat ground is a rectangle
+fog over the whole map keeps its levels. The panel's HEIGHT row (LOWER, RAISE; PgUp / PgDn on the selected
+region) moves the region's level by 4 and the fog's two levels with it, also a fog over the whole map
+(`region_level`: the region's y goes with its z, as in `sheet_level`, so its rectangle stays on the screen;
+until 2026-12-03 the only way to another level was to drag the region onto other ground). A fog over the
+region alone on flat ground is a rectangle
 of one tint with hard edges, while the missions' fogs lie over the whole map (l07, l13, l18) or in a
 hollow, a lake or river bed under a big region (l01, l05), where the fog takes the terrain's shape
 (`build\shots\_o_l*.png`: each mission held and run). The maintainer saw no fog after Run the level on

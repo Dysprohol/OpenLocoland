@@ -1134,6 +1134,10 @@ przybiera kształt zagłębienia, np. dna jeziora; na płaskim terenie to zabarw
 CALA MAPA** robi z niej mgiełkę nad całym widokiem, jak w misjach 7, 13 i 18, a wybuchy regionu
 zamienia w pluski na całej mapie.
 
+**WYSOKOSC**: **WYZEJ** i **NIZEJ** przesuwają poziom regionu razem z jego mgłą, o cztery poziomy na
+kliknięcie (PgUp i PgDn na zaznaczonym regionie robią to samo). Przydaje się, gdy mgła leży za
+głęboko i jej nie widać albo wisi za wysoko. Prostokąt zostaje na ekranie tam, gdzie był.
+
 **WYGLAD MGLY** wybiera, jak mgłę widać:
 - **ROZJASNIA** dodaje swój kolor - na ciemny grunt; na śniegu i piasku jej nie widać.
 - **PRZYCIEMNIA** zabiera światło, jak mgły misji 1 i 7 - na jasny grunt. Widać wtedy odwrotność

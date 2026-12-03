@@ -1616,6 +1616,15 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       still bring a train from up to 300 px. In the test rig on POLIGON, a gun car clicked 60, 110 and 135 px from
       an engine's middle: the old build coupled all three (30, 83 and 111 px along the rails, the last one moved
       88 px), the new one couples the first and leaves the other two where they were clicked.
+  153. a region's level can be raised and lowered in the editor (`editor_edit.cpp` `region_level`, the region's
+      panel; editor-ground.md; the maintainer, 2026-12-03: "where is the higher / lower option?"). A region's fog lay
+      at the level of the ground the region was made on, and the only way to another level was to drag the region
+      onto other ground: its panel had no row for it, and PgUp / PgDn answered that a region's height is its
+      water's or fog's level. The panel has the other objects' HEIGHT row now - LOWER and RAISE, 4 levels a click,
+      PgUp and PgDn the same - which moves the region's level and its fog's two levels together, one step of the
+      history each; the rectangle stays where it is on the screen. In the test rig on POLIGON: a region made at
+      level 70 with MIST (fog 50-80), RAISE three times - level 82, fog 62-92 -, LOWER once - 78, fog 58-88; PgDn
+      from 70 to 66. No new texts: the row and its words are the ones the other objects have.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

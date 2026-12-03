@@ -4194,7 +4194,8 @@ void toggle_semaphore() {
 // it is dragged or the ground under it changes, and saved as its z (SPR). PgUp / PgDn raise and lower
 // the selected object by 4 (Shift: 16; Shift+wheel by 4), Home puts it back on the ground; a fort's
 // or a mining plant's guns go with it. Not for train cars (they stand on their rails), rails (the
-// Track tool's ramps), regions (their height is the level of their water or fog) and the VIDs whose
+// Track tool's ramps), regions (their height is the level of their water or fog: PgUp / PgDn and the panel's
+// HEIGHT row move that level, region_level - Home does not apply) and the VIDs whose
 // flag 0x200 makes Object_Construct put them on the ground whatever their z (some units and guns:
 // 70, 72, 74, 77, 79, 401 ...) - the game would put them back when the map is loaded.
 // How deep: the missions' maps have their liftable objects down to 448 below the ground (l17's VID 199; the Blue
@@ -4215,9 +4216,14 @@ bool liftable(uint8_t* o) { return o && !removed(o) && !why_not_liftable(o).engl
 float lift_of(uint8_t* o) { return at<float>(o, O_Z) - ground_z(vid_of(o), at<float>(o, O_X), at<float>(o, O_Y)); }
 
 // The selected object `by` higher (lower when negative), or back on the ground.
+void region_level(uint8_t* o, int by);   // below, with the regions
 void lift(int by, bool to_ground) {
     if (g_selection.empty()) return;
     uint8_t* o = g_selection[0];
+    if (is_region(o) && !to_ground) {   // a region's height is its level: the fog over it goes with it
+        region_level(o, by);
+        return;
+    }
     const UiText why = why_not_liftable(o);
     if (why.english[0]) {
         MESSAGE("MsgLiftNot", "VID %d: %s", nvid_of(o), why.get());
@@ -10199,6 +10205,21 @@ template <typename F> void region_change(uint8_t* o, F f) {
     const std::vector<State> before = states({o});
     f();
     commit({"OpRegion", "region"}, {o}, before);
+}
+
+// A region `by` levels higher (lower when negative), where it lies on the screen (its y goes with its z, as a
+// sheet's region does in sheet_level), its fog's two levels with it - the fog was only ever at the level of the
+// ground the region was made on (the maintainer, 2026-12-03: "where is the higher / lower option?").
+void region_level(uint8_t* o, int by) {
+    const int level = static_cast<int>(std::lround(at<float>(o, O_Z)));
+    by = (std::max)(-level, (std::min)(MAX_Z - level, by));
+    if (!by) return;
+    region_change(o, [o, by] {
+        reinterpret_cast<MoveTo_t>(OBJECT_MOVE_TO)(o, nullptr, at<float>(o, O_X), at<float>(o, O_Y) + by, at<float>(o, O_Z) + by);
+        if (at<int>(o, RG_HIGH) > at<int>(o, RG_LOW))
+            set_region_fog(o, at<int>(o, RG_LOW) + by, at<int>(o, RG_HIGH) + by, at<uint32_t>(o, RG_COLOUR));
+    });
+    patch::log("edit: region VID %d level %d -> %d, its fog %d-%d", nvid_of(o), level, level + by, at<int>(o, RG_LOW), at<int>(o, RG_HIGH));
 }
 
 // A fog covers the ground of the region whose level is below low fully and fades out up to
@@ -18942,6 +18963,10 @@ std::vector<ContextRow> context_rows(uint8_t* o) {
                          {{"CtxLower", "LOWER"}, false, [o, step, least] {
                               region_change(o, [o, step, least] { at<float>(o, RG_HEIGHT) = (std::max)(least, at<float>(o, RG_HEIGHT) - step); });
                           }}}});
+        // its level, the fog's with it (PgUp / PgDn too): the other objects' HEIGHT row
+        rows.push_back({{"CtxHeight", "HEIGHT:"},
+                        {{{"CtxLiftDown", "LOWER"}, false, [o] { region_level(o, -LIFT_STEP); }},
+                         {{"CtxLiftUp", "RAISE"}, false, [o] { region_level(o, LIFT_STEP); }}}});
         ContextRow splash{{"CtxSplash", "EXPLOSIONS:"}, {}};
         const UiText SPLASH_NAMES[] = {{"CtxSplashNone", "AS THEY ARE"}, {"CtxSplashWater", "ON WATER"}, {"CtxSplashLava", "ON LAVA"}};
         for (int s = 0; s < 3; ++s)
