@@ -1912,7 +1912,11 @@ lay under its full fog and a rising or pulsing fog showed no motion, on higher g
 fog over the whole map keeps its levels. The panel's HEIGHT row (LOWER, RAISE; PgUp / PgDn on the selected
 region) moves the region's level by 4 and the fog's two levels with it, also a fog over the whole map
 (`region_level`: the region's y goes with its z, as in `sheet_level`, so its rectangle stays on the screen;
-until 2026-12-03 the only way to another level was to drag the region onto other ground). A fog over the
+until 2026-12-03 the only way to another level was to drag the region onto other ground). ON THE GROUND (Home)
+brings the level to the ground's at the point seen under the region's handle (`region_above_ground`). The
+splash region of a sheet of water or lava (`sheet_region` of a kind that has tiles) takes its sheet along:
+`sheet_level_kind` lays the kind's tiles again at the new level as the Water tool's LEVEL - + does, one step of
+the history - the region alone would leave the water behind. A fog over the
 region alone on flat ground is a rectangle
 of one tint with hard edges, while the missions' fogs lie over the whole map (l07, l13, l18) or in a
 hollow, a lake or river bed under a big region (l01, l05), where the fog takes the terrain's shape

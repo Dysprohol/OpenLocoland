@@ -4195,7 +4195,7 @@ void toggle_semaphore() {
 // the selected object by 4 (Shift: 16; Shift+wheel by 4), Home puts it back on the ground; a fort's
 // or a mining plant's guns go with it. Not for train cars (they stand on their rails), rails (the
 // Track tool's ramps), regions (their height is the level of their water or fog: PgUp / PgDn and the panel's
-// HEIGHT row move that level, region_level - Home does not apply) and the VIDs whose
+// HEIGHT row move that level, Home puts it at the ground's - region_level) and the VIDs whose
 // flag 0x200 makes Object_Construct put them on the ground whatever their z (some units and guns:
 // 70, 72, 74, 77, 79, 401 ...) - the game would put them back when the map is loaded.
 // How deep: the missions' maps have their liftable objects down to 448 below the ground (l17's VID 199; the Blue
@@ -4217,11 +4217,12 @@ float lift_of(uint8_t* o) { return at<float>(o, O_Z) - ground_z(vid_of(o), at<fl
 
 // The selected object `by` higher (lower when negative), or back on the ground.
 void region_level(uint8_t* o, int by);   // below, with the regions
+int region_above_ground(uint8_t* o);
 void lift(int by, bool to_ground) {
     if (g_selection.empty()) return;
     uint8_t* o = g_selection[0];
-    if (is_region(o) && !to_ground) {   // a region's height is its level: the fog over it goes with it
-        region_level(o, by);
+    if (is_region(o)) {   // a region's height is its level: its fog, or its sheet of water, goes with it
+        region_level(o, to_ground ? -region_above_ground(o) : by);
         return;
     }
     const UiText why = why_not_liftable(o);
@@ -10044,8 +10045,9 @@ void sheet_whole_map() {
 // are laid again at the new level rather than moved: a tile moved with Object_MoveTo on the held level
 // was drawn at its old level now and then for some seconds (the whole sheet showing over the ground
 // after it was lowered under it), which tiles made at their level never were. Its region is moved.
-void sheet_level(int by) {
-    const WaterKind* k = sheet_kind();
+void sheet_level_kind(const WaterKind* k, int by, bool with_region);
+void sheet_level(int by) { sheet_level_kind(sheet_kind(), by, true); }
+void sheet_level_kind(const WaterKind* k, int by, bool with_region) {
     if (!k) return;
     const std::vector<uint8_t*> tiles = sheet_tiles(k->nvid);
     if (tiles.empty()) {
@@ -10054,7 +10056,7 @@ void sheet_level(int by) {
     }
     const int level = water_level_of(k->nvid);
     if (level + by < 0 || level + by > MAX_Z) return;
-    uint8_t* region = sheet_region(*k);
+    uint8_t* region = with_region ? sheet_region(*k) : nullptr;
     std::vector<uint8_t*> objects = tiles;
     std::vector<State> before = states(tiles);
     for (size_t i = 0; i < tiles.size(); ++i) {
@@ -10210,10 +10212,34 @@ template <typename F> void region_change(uint8_t* o, F f) {
 // A region `by` levels higher (lower when negative), where it lies on the screen (its y goes with its z, as a
 // sheet's region does in sheet_level), its fog's two levels with it - the fog was only ever at the level of the
 // ground the region was made on (the maintainer, 2026-12-03: "where is the higher / lower option?").
+// How far the region's level is above the ground seen where its handle is: the ground point whose place on the
+// screen (y - z) is the region's.
+int region_above_ground(uint8_t* o) {
+    const float x = at<float>(o, O_X), screen_y = at<float>(o, O_Y) - at<float>(o, O_Z);
+    float g = 0;
+    for (int i = 0; i < 8; ++i) g = ground_z(vid_of(o), x, screen_y + g);
+    return static_cast<int>(std::lround(at<float>(o, O_Z) - g));
+}
+
 void region_level(uint8_t* o, int by) {
     const int level = static_cast<int>(std::lround(at<float>(o, O_Z)));
     by = (std::max)(-level, (std::min)(MAX_Z - level, by));
     if (!by) return;
+    // the splash region of a sheet of water or lava: the sheet is the level, so its tiles go too (laid again a
+    // level higher, as LEVEL - + of the Water tool does) - the region alone would leave the water behind
+    std::vector<const WaterKind*> kinds;
+    for (const WaterKind& k : WATER_KINDS)
+        if (sheet_region(k) == o && !sheet_tiles(k.nvid).empty()) kinds.push_back(&k);
+    if (!kinds.empty()) {
+        const size_t steps = g_undo.size();
+        for (size_t i = 0; i < kinds.size(); ++i) sheet_level_kind(kinds[i], by, i == 0);
+        const unsigned made = static_cast<unsigned>(g_undo.size() - steps);
+        if (made > 1) merge_steps(made, {"OpSheetLevel", "level of the water"});
+        patch::log("edit: region VID %d of %u sheet(s) level %d -> %d with its water (VID %d now at %d)", nvid_of(o),
+                   static_cast<unsigned>(kinds.size()), level, static_cast<int>(std::lround(at<float>(o, O_Z))), kinds[0]->nvid,
+                   water_level_of(kinds[0]->nvid));
+        return;
+    }
     region_change(o, [o, by] {
         reinterpret_cast<MoveTo_t>(OBJECT_MOVE_TO)(o, nullptr, at<float>(o, O_X), at<float>(o, O_Y) + by, at<float>(o, O_Z) + by);
         if (at<int>(o, RG_HIGH) > at<int>(o, RG_LOW))
@@ -18966,7 +18992,8 @@ std::vector<ContextRow> context_rows(uint8_t* o) {
         // its level, the fog's with it (PgUp / PgDn too): the other objects' HEIGHT row
         rows.push_back({{"CtxHeight", "HEIGHT:"},
                         {{{"CtxLiftDown", "LOWER"}, false, [o] { region_level(o, -LIFT_STEP); }},
-                         {{"CtxLiftUp", "RAISE"}, false, [o] { region_level(o, LIFT_STEP); }}}});
+                         {{"CtxLiftUp", "RAISE"}, false, [o] { region_level(o, LIFT_STEP); }},
+                         {{"CtxOnGround", "ON THE GROUND"}, region_above_ground(o) == 0, [o] { region_level(o, -region_above_ground(o)); }}}});
         ContextRow splash{{"CtxSplash", "EXPLOSIONS:"}, {}};
         const UiText SPLASH_NAMES[] = {{"CtxSplashNone", "AS THEY ARE"}, {"CtxSplashWater", "ON WATER"}, {"CtxSplashLava", "ON LAVA"}};
         for (int s = 0; s < 3; ++s)

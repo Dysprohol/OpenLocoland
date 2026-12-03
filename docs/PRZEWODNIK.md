@@ -1135,8 +1135,10 @@ CALA MAPA** robi z niej mgiełkę nad całym widokiem, jak w misjach 7, 13 i 18,
 zamienia w pluski na całej mapie.
 
 **WYSOKOSC**: **WYZEJ** i **NIZEJ** przesuwają poziom regionu razem z jego mgłą, o cztery poziomy na
-kliknięcie (PgUp i PgDn na zaznaczonym regionie robią to samo). Przydaje się, gdy mgła leży za
-głęboko i jej nie widać albo wisi za wysoko. Prostokąt zostaje na ekranie tam, gdzie był.
+kliknięcie (PgUp i PgDn na zaznaczonym regionie robią to samo), a **NA ZIEMI** (Home) stawia go z
+powrotem na poziomie ziemi pod nim. Przydaje się, gdy mgła leży za głęboko i jej nie widać albo wisi
+za wysoko. Prostokąt zostaje na ekranie tam, gdzie był. Region, który należy do tafli wody albo lawy,
+zabiera ze sobą całą taflę, tak jak POZIOM - + wody.
 
 **WYGLAD MGLY** wybiera, jak mgłę widać:
 - **ROZJASNIA** dodaje swój kolor - na ciemny grunt; na śniegu i piasku jej nie widać.

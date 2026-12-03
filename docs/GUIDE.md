@@ -1167,8 +1167,10 @@ A fog is thickest low down, and objects rise out of it: over a region it takes t
 (a lake bed), on flat ground it is a tinted rectangle. **OVER: THE WHOLE MAP** makes it a haze over the
 whole view, as in missions 7, 13 and 18, and turns a region's explosions into splashes everywhere.
 - **HEIGHT**: **RAISE** and **LOWER** move the region's level, and its fog with it, four levels a click
-  (PgUp and PgDn on the selected region do the same). Use it when the fog lies too deep to be seen or
-  floats too high. The rectangle stays where it is on the screen.
+  (PgUp and PgDn on the selected region do the same); **ON THE GROUND** (Home) puts it back at the level
+  of the ground under it. Use it when the fog lies too deep to be seen or floats too high. The rectangle
+  stays where it is on the screen. The region that belongs to a sheet of water or lava takes the whole
+  sheet along, as LEVEL - + of the water does.
 - **FOG LOOK**: **LIGHTENS** adds its colour (for dark ground; on snow or sand it cannot be seen).
   **DARKENS** takes light away, as the fogs of missions 1 and 7 do (for bright ground; the tint you see
   is then the opposite of the fog's colour, so a pink haze turns the snow green). Choosing **DUST** or

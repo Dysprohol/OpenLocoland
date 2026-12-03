@@ -1624,7 +1624,12 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       PgUp and PgDn the same - which moves the region's level and its fog's two levels together, one step of the
       history each; the rectangle stays where it is on the screen. In the test rig on POLIGON: a region made at
       level 70 with MIST (fog 50-80), RAISE three times - level 82, fog 62-92 -, LOWER once - 78, fog 58-88; PgDn
-      from 70 to 66. No new texts: the row and its words are the ones the other objects have.
+      from 70 to 66. No new texts: the row and its words are the ones the other objects have. ON THE GROUND and
+      Home put the level back at the ground's (82 to 70 in the rig, the fog 50-80 again), a fog over the whole map
+      moves the same way, and a map saved and opened again has the region as it was set (level 78, fog 58-88; the
+      mist seen in Run the level). The splash region of a sheet of water or lava takes the sheet with it: in
+      mission 15, PgUp on its region moved the region from 22 to 26 and the 430 tiles of light water from 21 to
+      25, one step of the history.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
