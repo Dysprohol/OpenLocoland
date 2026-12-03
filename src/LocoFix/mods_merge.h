@@ -1206,20 +1206,30 @@ inline std::vector<std::string> script_tags(const std::string& text) {
 }
 
 // Whether a mod adds object types of its own: a name (not a number of the game's, not another mod's mod:name) in the
-// key column of its objects.tsv. A mod without one only changes values, and nothing on a map can show it is used.
+// key column of its objects.tsv, or as the NVid of a record of its OBJ.ini (RESTool's layout). A mod without one only
+// changes values, and nothing on a map can show it is used. A file that cannot be read as what it is counts for nothing.
 inline bool adds_objects(const std::string& folder) {
+    const auto own = [](const std::string& cell) {
+        const std::string id = trim(cell);
+        long long n = 0;
+        return !parse_int(id, n) && id.find(':') == std::string::npos && good_id(id);
+    };
     Tsv tsv;
     std::string why;
-    if (!is_file(folder + "\\objects.tsv") || !read_tsv(folder + "\\objects.tsv", "objects.tsv", tsv, why)) return false;
-    size_t key = tsv.columns.size();
-    for (size_t i = 0; i < tsv.columns.size(); ++i)
-        if (tsv.columns[i] == "nvid" || tsv.columns[i] == "NVid") key = i;
-    if (key == tsv.columns.size()) return false;
-    for (const auto& row : tsv.rows) {
-        const std::string id = trim(row.second[key]);
-        long long n = 0;
-        if (!parse_int(id, n) && id.find(':') == std::string::npos && good_id(id)) return true;
+    if (is_file(folder + "\\objects.tsv") && read_tsv(folder + "\\objects.tsv", "objects.tsv", tsv, why)) {
+        size_t key = tsv.columns.size();
+        for (size_t i = 0; i < tsv.columns.size(); ++i)
+            if (tsv.columns[i] == "nvid" || tsv.columns[i] == "NVid") key = i;
+        if (key != tsv.columns.size())
+            for (const auto& row : tsv.rows)
+                if (own(row.second[key])) return true;
     }
+    std::string data;
+    std::vector<RtRecord> records;
+    if (is_file(folder + "\\OBJ.ini") && read_file(folder + "\\OBJ.ini", data) && rt_records("OBJ.ini", data, records, why))
+        for (const RtRecord& r : records)
+            for (const RtValue& v : r.values)
+                if (v.field == "NVid" && own(v.value)) return true;
     return false;
 }
 

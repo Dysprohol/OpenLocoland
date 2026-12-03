@@ -472,7 +472,7 @@ export:
 Each is taken from the copy the game takes (`mod_sources` as the files are now: the highest `version=`, `mods\` on a
 tie), so a mod copied in after the start counts. A mod used but found nowhere as files is named all the same.
 
-A mod that only changes values - no object type of its own (`adds_objects`: no name in its objects.tsv's key column)
+A mod that only changes values - no object type of its own (`adds_objects`: no name in its objects.tsv's key column, nor as an `NVid` of its `OBJ.ini`)
 - leaves nothing on a map to show it used, and its changes would reach every map of whoever imports this one (a map's
 mods apply to the whole game). The rule: it is never packed by itself (a used mod's `requires=` still brings it);
 put into the map's own `mods\` folder by the author, it is kept, with what it requires. A mod of that folder that adds

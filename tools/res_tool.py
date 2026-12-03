@@ -726,28 +726,37 @@ def script_tags(text):
 
 def adds_objects(folder):
     """Whether a mod adds object types of its own: a name (not a number, not mod:name) in the key column of its
-    objects.tsv, as mods_merge.h's adds_objects."""
+    objects.tsv, or as the NVid of a record of its OBJ.ini (RESTool's layout), as mods_merge.h's adds_objects."""
+    def own(cell):
+        ident = cell.strip(SPACE)
+        return mod_int(ident) is None and ":" not in ident and good_id(ident)
+
     path = os.path.join(folder, "objects.tsv")
-    if not os.path.isfile(path):
-        return False
-    rows, header = [], None
-    with open(path, encoding="utf-8-sig", errors="replace", newline="") as f:
-        for line in f.read().split("\n"):
-            line = line.rstrip("\r\n")
-            if not line.strip(SPACE) or line.startswith("#"):
-                continue
-            cells = line.split("\t")
-            if header is None:
-                header = cells
-            else:
-                rows.append(cells)
-    key = next((i for i, c in enumerate(header or []) if c in ("nvid", "NVid")), None)
-    if key is None or any(len(cells) > len(header) for cells in rows):   # read_tsv's error: the table is not read
-        return False
-    for cells in rows:
-        ident = cells[key].strip(SPACE) if key < len(cells) else ""
-        if mod_int(ident) is None and ":" not in ident and good_id(ident):
-            return True
+    if os.path.isfile(path):
+        rows, header = [], None
+        with open(path, encoding="utf-8-sig", errors="replace", newline="") as f:
+            for line in f.read().split("\n"):
+                line = line.rstrip("\r\n")
+                if not line.strip(SPACE) or line.startswith("#"):
+                    continue
+                cells = line.split("\t")
+                if header is None:
+                    header = cells
+                else:
+                    rows.append(cells)
+        key = next((i for i, c in enumerate(header or []) if c in ("nvid", "NVid")), None)
+        # read_tsv's error (a row longer than the header): the table is not read
+        if key is not None and not any(len(cells) > len(header) for cells in rows):
+            if any(own(cells[key] if key < len(cells) else "") for cells in rows):
+                return True
+    path = os.path.join(folder, "OBJ.ini")
+    if os.path.isfile(path):
+        try:
+            with open(path, "rb") as f:
+                records = rt_records("OBJ.ini", f.read())
+        except (OSError, DataError):
+            return False
+        return any(field == "NVid" and own(value) for _, _, values in records for field, _, value in values)
     return False
 
 

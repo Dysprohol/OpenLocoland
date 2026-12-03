@@ -505,11 +505,17 @@ USE_CASES = {
                                                "plain": mod("Plain"),
                                                "named": mod("Named", objects__tsv="nvid\tmaxHp\ndep:mortar\t5\n258\t6\n"),
                                                "_hidden": mod("Hidden", objects__tsv=mortar()),
+                                               "rt-new": {"mod.ini": "[mod]\nname=Rt new\n",
+                                                          "OBJ.ini": ";-------------------------\r\nNVid=cart\r\nMaxHP=5\r\n"},
+                                               "rt-values": {"mod.ini": "[mod]\nname=Rt values\n",
+                                                             "OBJ.ini": ";-------------------------\r\nNVid=258\r\nMaxHP=5\r\n"},
                                                "no-ini": {"objects.tsv": mortar()}}}}},
                      ["use dep mods\\dep needed by values", "use named maps\\m1\\mods\\named kept - in the map's mods folder, it adds no object type",
                       "use plain maps\\m1\\mods\\plain kept - in the map's mods folder, it adds no object type",
+                      "use rt-values maps\\m1\\mods\\rt-values kept - in the map's mods folder, it adds no object type",
                       "use used mods\\used its objects: mortar",
-                      "use values maps\\m1\\mods\\values kept - in the map's mods folder, it adds no object type", "left unused"]),
+                      "use values maps\\m1\\mods\\values kept - in the map's mods folder, it adds no object type", "left rt-new",
+                      "left unused"]),
 }
 
 
