@@ -1527,6 +1527,10 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       the game's own pictures with their points taken away, the made ones fall where the authors' are in 284 of 288. A
       picture without heights still casts none, and `logs\mods.txt` says which is which. In the rig the test trees cast
       their shadows in the editor and in play.
+  139. an invisible object casts no shadow (`view_culling.cpp`, BUGS.md F42; the maintainer's guess on Discord,
+      2026-12-03, and a player's map with invisible mountains): the engine drew the shadow of an object it does
+      not draw - a script's invisible object, an enemy's hidden mine -, and what stood in that shadow lit up.
+      The shadows' loop now leaves such an object out, as the drawing of the layers always did.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

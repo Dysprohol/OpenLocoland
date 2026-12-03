@@ -162,14 +162,15 @@ trunks, the grass and the bushes under a tree's crown) lit up yellow-green, too 
 takes it back, fix 136: with the original's look its strips are drawn again into a mask after the loop and only
 the pixels where the faces away won are darkened back). Only the objects of layers 2 and 3 cast one (the loop goes
 over those two lists, slot 4 of the object's VID): every sprite of the sprite classes; a decal (class 8) is an
-object in the editor only - in play the engine paints it into the ground without a shadow. The shadows are drawn
-in `Graphics_DrawScene` after layers 5-7, in their own loop (0x40f455 to 0x40f534), and the next drawing sets its
-own blend (`Graphics_SetBlend` 0x40f000 always sets both factors; only `ALPHABLENDENABLE` is remembered, in the
-flag 0x4000). LocoFix's choice of one shade draws the loop's strips into a mask instead and darkens the picture
-once from it (fix 110 in `changes.md`), and never lightens (fix 136); it leaves the device as the loop does: the
-blend `DESTCOLOR, ONE`, no texture, every other state it touches put back. The editor can bake the same volumes
-into the ground's picture (fix 111, editor-ground.md "Shadows baked into the ground"); a marked object's own
-shadow is then not drawn.
+object in the editor only - in play the engine paints it into the ground without a shadow. An invisible object
+(flag 0x8000) cast its shadow anyway - the loop does not look at the flag; LocoFix leaves it out (`BUGS.md` F42).
+The shadows are drawn in `Graphics_DrawScene` after layers 5-7, in their own loop (0x40f455 to 0x40f534), and the
+next drawing sets its own blend (`Graphics_SetBlend` 0x40f000 always sets both factors; only `ALPHABLENDENABLE` is
+remembered, in the flag 0x4000). LocoFix's choice of one shade draws the loop's strips into a mask instead and
+darkens the picture once from it (fix 110 in `changes.md`), and never lightens (fix 136); it leaves the device as
+the loop does: the blend `DESTCOLOR, ONE`, no texture, every other state it touches put back. The editor can bake
+the same volumes into the ground's picture (fix 111, editor-ground.md "Shadows baked into the ground"); a marked
+object's own shadow is then not drawn.
 
 Worth knowing when changing it: `Graphics_Init` always clears the flags 0x10 (Windows
 cursor drawn with GDI), 0x20 (software device) and 0x40 (triple buffering), so those paths
