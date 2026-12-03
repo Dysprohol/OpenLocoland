@@ -7169,6 +7169,7 @@ struct SnapMemo {
     std::vector<rail::Point> points;
     uint64_t rails = 0;
     int z = 0, ramp = 0;
+    long mouse_x = 0, mouse_y = 0;
     TrackStep result;
 } g_snap_memo;
 
@@ -7244,7 +7245,12 @@ rail::End run_end_state(const std::vector<rail::Rail>& there, const std::vector<
     return rail::truthful(look, way, others, reached);
 }
 
-TrackStep snap_run(const std::vector<rail::Rail>& there, const TrackStep& s, int z) {
+// Only the rail end (or middle) the cursor points at, or one about as near it, is aimed at (the round of 2026-12-03): on
+// track laid side by side the nearest end to where the run would end was often the neighbouring line's - three stubs 25 px
+// apart, a run clicked onto the middle one's end at an angle was laid onto the one beside it, green, every time.
+constexpr double SNAP_POINTED = 8;
+
+TrackStep snap_run(const std::vector<rail::Rail>& there, const TrackStep& s, int z, rail::Point mouse) {
     if (!s.valid || s.segments.empty()) return s;
     auto state_of = [&](const std::vector<rail::Segment>& segs, const std::vector<rail::Point>& points, int level, rail::Point to) {
         return run_end_state(there, segs, points, level, to);
@@ -7265,6 +7271,11 @@ TrackStep snap_run(const std::vector<rail::Rail>& there, const TrackStep& s, int
             const double d = distance(p, e);
             if (d <= RAIL_SNAP_REACH) ends.push_back({p, rail::ENDS[r.shape][i], d});
         }
+    if (!ends.empty()) {   // the one pointed at (SNAP_POINTED)
+        double pointed = 1e9;
+        for (const Target& t : ends) pointed = (std::min)(pointed, distance(t.at, mouse));
+        ends.erase(std::remove_if(ends.begin(), ends.end(), [&](const Target& t) { return distance(t.at, mouse) > pointed + SNAP_POINTED; }), ends.end());
+    }
     TrackStep best = s;
     double best_d = 1e9;
     size_t best_rails = 0;
@@ -7386,8 +7397,9 @@ TrackStep next_step(const std::vector<RailObject>& rails) {
     if (!g_snap) return s;
     // snap (above), kept while the run and the rails are the same
     const uint64_t signature = track_joints().signature;
+    const long mouse_x = std::lround(mouse.x), mouse_y = std::lround(mouse.y);   // SNAP_POINTED: the end pointed at
     if (g_snap_memo.valid && g_snap_memo.rails == signature && g_snap_memo.z == z && g_snap_memo.ramp == g_ramp &&
-        g_snap_memo.points.size() == s.points.size() &&
+        g_snap_memo.mouse_x == mouse_x && g_snap_memo.mouse_y == mouse_y && g_snap_memo.points.size() == s.points.size() &&
         std::equal(s.points.begin(), s.points.end(), g_snap_memo.points.begin(),
                    [](const rail::Point& a, const rail::Point& b) { return rail::close(a.x, b.x) && rail::close(a.y, b.y); }))
         return g_snap_memo.result;
@@ -7396,10 +7408,12 @@ TrackStep next_step(const std::vector<RailObject>& rails) {
     g_snap_memo.rails = signature;
     g_snap_memo.z = z;
     g_snap_memo.ramp = g_ramp;
+    g_snap_memo.mouse_x = mouse_x;
+    g_snap_memo.mouse_y = mouse_y;
     const std::vector<rail::Rail> live = rails_of(rails);
     LARGE_INTEGER t0, t1, hz;
     QueryPerformanceCounter(&t0);
-    g_snap_memo.result = snap_run(live, s, z);
+    g_snap_memo.result = snap_run(live, s, z, mouse);
     QueryPerformanceCounter(&t1);
     QueryPerformanceFrequency(&hz);
     const double ms = (t1.QuadPart - t0.QuadPart) * 1000.0 / static_cast<double>(hz.QuadPart);
