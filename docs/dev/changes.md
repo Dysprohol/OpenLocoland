@@ -1385,6 +1385,25 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
   123. the Track tool lays what is chosen from a rail's end (`editor_edit.cpp` `start_line`, editor-ground.md "Rail
       kinds and ramps"): a click on the end of a lying rail took that track's kind and what lay under it, so a
       kind chosen for the next stretch jumped back; the row's RAIL and UNDER IT now stay as chosen.
+  124. the editor's bridges keep their height when the ground under them changes (`editor_edit.cpp`
+      `follows_ground`, editor-ground.md "The relief and the heights of objects"; the maintainer's report of
+      2026-12-03: "every kind of bridge should stay at the height it was at"): the Ground height tool stood every
+      object of a stroke on the new ground at its old height over it, the pieces of a bridge too, so a valley
+      lowered under a rail bridge took its pieces down into it while the rails on its deck stayed up. Now the
+      pieces of all six bridges (the arched, the brick arch and the span under rails, the lattice and the paved
+      bridge, the footbridge) stand where they were in every mode of the tool - raise, lower, flatten, smooth,
+      ramp, rough -, so the river goes under them; the rails never moved with the ground, nor did their gravel
+      beds and the swamp's supports. Raising the ground through a bridge is allowed, without a word. One undo
+      still takes the stroke back.
+  125. the gravel bed's objects in the editor (`editor_edit.cpp`, editor-ground.md "Ground, gravel bed, decals",
+      "The gravel bed in the Track tool"; the maintainer's report of 2026-12-03): a bed picked in the palette or the
+      Decals strip switched the editor to the Track tool's PAINT BED; now it is a decal like the others - placed
+      one at a time or scattered, turned, lifted, copied and pasted, deleted -, for decorating anywhere, at the
+      depth a bed has under a rail, so its band shows as under the track. A bed lying at a rail's place stays the
+      rail's (not picked, it goes with the rail); a bed placed by hand right there becomes the rail's too. PAINT
+      BED with LAYS: OBJECTS already took the bed objects away with the right button, but its hint and status line
+      said "original back", the band's meaning: they say "beds away" now, and a stroke that finds no bed object
+      says that a bed painted into the ground is LAYS: BAND's.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

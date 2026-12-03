@@ -55,7 +55,7 @@
 #           A<seconds> Alt+Tab away from the game (real keys), a screenshot of its window
 #           (<Shot>_<n>_away.png), and Alt+Tab back after that many seconds;
 #           ^<code> a key with Ctrl (^90 = Ctrl+Z), +<code> with Shift, l<x>:<y>-<x>:<y> a drag with the left
-#           button (moving an object in the editor), x<seconds> follows the game when it starts
+#           button (moving an object in the editor), b<x>:<y>-<x>:<y> the same with the right button, x<seconds> follows the game when it starts
 #           again (LocoFix restart.cpp: StartEditorMode, File > Play the map / Back to the
 #           menu) - the test goes on with the new process of the same exe
 # -Editor   start the game in editor mode (LocoFix --editor; the File menu, decals as objects)
@@ -635,6 +635,20 @@ if ($Steps) {
       }
       Start-Sleep -Milliseconds 100
       [void][W]::PostMessage($game, 0x8001, [IntPtr]0x0202, [IntPtr](($y1 -shl 16) -bor $x1))
+    } elseif ($vk -cmatch '^b(\d+):(\d+)-(\d+):(\d+)$') {
+      # right button drag (a stroke of the right button: the brushes' "away" or "original back"), as l;
+      # not q: a step beginning with A or Q (either case) makes the run a visible one (here and in the rig's agent)
+      $x0, $y0, $x1, $y1 = [int]$Matches[1], [int]$Matches[2], [int]$Matches[3], [int]$Matches[4]
+      [void][W]::PostMessage($game, 0x8001, [IntPtr]0x0200, [IntPtr](($y0 -shl 16) -bor $x0))
+      Start-Sleep -Milliseconds 150
+      [void][W]::PostMessage($game, 0x8001, [IntPtr]0x0204, [IntPtr](($y0 -shl 16) -bor $x0))
+      for ($i = 1; $i -le 10; $i++) {
+        Start-Sleep -Milliseconds 50
+        $x = $x0 + [int](($x1 - $x0) * $i / 10); $y = $y0 + [int](($y1 - $y0) * $i / 10)
+        [void][W]::PostMessage($game, 0x8001, [IntPtr]0x0200, [IntPtr](($y -shl 16) -bor $x))
+      }
+      Start-Sleep -Milliseconds 100
+      [void][W]::PostMessage($game, 0x8001, [IntPtr]0x0205, [IntPtr](($y1 -shl 16) -bor $x1))
     } elseif ($vk -match '^x(\d+)$') {
       # a restart the step before started; when that step's end already followed it, the
       # game stays and this only waits (the @ part)

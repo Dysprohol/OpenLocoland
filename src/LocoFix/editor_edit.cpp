@@ -1665,11 +1665,13 @@ Box box_of(uint8_t* o) {
     return {sx - hw, sy - hd - h, sx + hw, sy + hd};
 }
 
+bool rails_bed(uint8_t* b);   // a bed at a rail's place: the rail's (the track's joints, below)
 bool pickable(uint8_t* o) {
     uint8_t* v = vid_of(o);
     if (!v || removed(o) || at<uint8_t*>(o, O_UPLINK) || o == *reinterpret_cast<uint8_t**>(G_CURSOR)) return false;
     const int c = at<int>(v, V_CLASS);
-    if (is_bed(at<int>(v, V_NVID))) return false;   // a rail's gravel bed goes with the rail
+    // a rail's gravel bed goes with the rail (the swamp's supports always: they are the rails'); a loose bed is a decal
+    if (is_bed(at<int>(v, V_NVID)) && (at<int>(v, V_NVID) == 602 || rails_bed(o))) return false;
     if (is_water_tile(at<int>(v, V_NVID))) return false;   // the Water tool's
     // VID flag 0x800 is not the interface's mark: it is "drawn in its own colours" (no gamma: the scene's
     // light and the army's colour leave it as it is - ColorVid_Draw, SpriteVid_Draw), which the interface
@@ -2013,7 +2015,6 @@ bool is_palette(const Entry& e) { return e.nvid == PALETTE_NVID || e.nvid == VEH
 int palette_of(const Entry& e) { return e.nvid == VEHICLES_NVID ? 1 : 0; }
 bool is_decal(int nvid);   // the decals, below
 int bed_kind_of(int nvid);   // the gravel bed in the Track tool, below: a bed's kind (BEDS' order), -1 not a bed
-void bed_picked(int nvid);   // ... a bed picked in the Decals strip or the palette: the kind of the swap
 
 // The Decals tool's decal: the All objects entry's object when that is a decal, else the one [ and ]
 // chose last (the Decals entry's).
@@ -2181,10 +2182,7 @@ void choose_entry(int i) {
     g_entry = i;
     close_context();   // an object's panel goes with the tool it was opened in
     if (is_palette(entry())) panel_open_palette(entry().nvid == VEHICLES_NVID);   // pick an object there
-    if (tool() == Tool::Decals && is_palette(entry()) && bed_kind_of(decal_nvid()) >= 0) {   // a bed (Track's PAINT BED): no pick
-        g_selection.clear();
-        g_picked_nvid[0] = 0;
-    } else if (tool() == Tool::Decals && is_palette(entry())) {   // the All objects entry with a decal: the brush
+    if (tool() == Tool::Decals && is_palette(entry())) {   // the All objects entry with a decal (a gravel bed too): the brush
         g_selection.clear();
         MESSAGE("MsgDecal", "decal: %s (VID %d)", object_name(decal_nvid()) ? object_name(decal_nvid()) : "?", decal_nvid());
     } else if (tool() == Tool::Place) {
@@ -2218,10 +2216,6 @@ void choose_decal(int k) {
     g_picked_nvid[0] = g_decals[g_decal];
     g_picked_army[0] = 0;
     panel_choose_group(0, "GroupDecals");
-    if (bed_kind_of(decal_nvid()) >= 0) {
-        bed_picked(decal_nvid());
-        return;
-    }
     const char* name = object_name(decal_nvid());
     MESSAGE("MsgDecal", "decal: %s (VID %d)", name ? name : "?", decal_nvid());
 }
@@ -3952,7 +3946,6 @@ bool turn_free(int nvid);    // placing helps, below
 void roll_turn();
 extern bool g_random_turn;
 extern int g_random_direction;
-bool bed_brush();
 bool texture_turning();         // Paint tool: R / E turn the texture (texture_lay_groups, below)
 void turn_texture(int steps);
 
@@ -3986,8 +3979,7 @@ void turn(int steps) {
         MESSAGE("MsgTurnTrack", "track: a rail goes the way of its line - R / E turn nothing here");
         return;
     }
-    if ((tool() == Tool::Decals || (tool() == Tool::Place && !nothing_picked() && turn_free(place_nvid()))) && g_random_turn &&
-        !bed_brush()) {   // TURN: RANDOM (Q): another turn drawn, the preview shows it
+    if ((tool() == Tool::Decals || (tool() == Tool::Place && !nothing_picked() && turn_free(place_nvid()))) && g_random_turn) {   // TURN: RANDOM (Q): another turn drawn, the preview shows it
         roll_turn();
         MESSAGE("MsgTurnDrawn", "turn: %d, drawn at random (Q: as shown)", g_random_direction);
         return;
@@ -4676,8 +4668,7 @@ bool vid_liftable(uint8_t* v) {
 }
 
 bool scatter_able(int nvid) {
-    if (bed_kind_of(nvid) >= 0) return false;   // the beds are the swap of the track's bed
-    if (is_decal(nvid)) return true;
+    if (is_decal(nvid)) return true;   // the gravel beds too since 2026-12-03 (decorations of their own)
     uint8_t* v = vid_by_number(nvid);
     if (!v) return false;
     const int c = at<int>(v, V_CLASS);
@@ -6177,6 +6168,43 @@ rail::Way live_way(uint8_t* d, uint8_t* f) {
 // line and the preview's snap ask for it); a click, a key or an undo between frames walks them again
 unsigned g_overlay_frame = 0;
 bool g_overlay_drawing = false;
+
+// A gravel bed at a rail's place and direction (within 1 px, as bed_of finds it) is that rail's: it goes with the rail, the
+// Track tool lays it and PAINT BED swaps it, and it is not picked. Any other bed is a decoration of its own, placed from the
+// palette and picked, turned, copied and deleted like any decal (the maintainer, 2026-12-03). A bed placed by hand right at
+// a rail's place is then the rail's - the two cannot be told apart. pickable asks this for every bed of every pick, so
+// the rails' places are walked once a frame (as track_joints walks the rails) and again after a change of the history.
+bool rails_bed(uint8_t* b) {
+    struct Place {
+        float x, y;
+        int direction;
+    };
+    static std::map<std::pair<long, long>, std::vector<Place>> places;   // by the rounded point
+    static unsigned walked = ~0u;
+    static size_t walked_undo = ~static_cast<size_t>(0), walked_redo = ~static_cast<size_t>(0);
+    static uint8_t* walked_world = nullptr;
+    if (walked != g_overlay_frame || walked_undo != g_undo.size() || walked_redo != g_redo.size() || walked_world != world()) {
+        walked = g_overlay_frame;
+        walked_undo = g_undo.size();
+        walked_redo = g_redo.size();
+        walked_world = world();
+        places.clear();
+        for_each_object([&](uint8_t* o) {
+            if (removed(o) || class_of(o) != B_RAIL) return;
+            const float x = at<float>(o, O_X), y = at<float>(o, O_Y);
+            places[{std::lround(x), std::lround(y)}].push_back({x, y, at<int>(o, O_DIRECTION)});
+        });
+    }
+    const float x = at<float>(b, O_X), y = at<float>(b, O_Y);
+    for (long dy = -1; dy <= 1; ++dy)
+        for (long dx = -1; dx <= 1; ++dx) {
+            const auto it = places.find({std::lround(x) + dx, std::lround(y) + dy});
+            if (it == places.end()) continue;
+            for (const Place& p : it->second)
+                if (std::fabs(p.x - x) < 1 && std::fabs(p.y - y) < 1 && p.direction == at<int>(b, O_DIRECTION)) return true;
+        }
+    return false;
+}
 
 const TrackJoints& track_joints() {
     static unsigned walked = ~0u;
@@ -7794,6 +7822,7 @@ struct Stroke {
     std::vector<uint8_t*> objects;         // the objects that may stand on changed ground
     std::vector<float> lift;               // their height above the ground at the start
     std::vector<State> object_before;
+    std::vector<std::pair<uint8_t*, float>> bridges;   // Height: the bridges' pieces (they keep their height) and the ground under each
     int nvid = 0, army = 0;                // Decals, a scattering Place: what it places, in which army
     std::vector<uint8_t*> made;            // Decals: the ones placed
     std::vector<uint8_t*> erased;          // Decals: the ones taken away
@@ -7911,9 +7940,12 @@ std::set<rail::Cell> track_cells() {
 
 // Objects that stand on the ground: not rails, cars, screen objects - nor regions, whose z is their
 // water's or fog's level (a sheet's splash region went down with the ground of a pit dug under it,
-// 30 levels below its lava, until 2026-11-06).
+// 30 levels below its lava, until 2026-11-06) - nor a bridge's pieces: a bridge spans the ground,
+// and lowering a valley under one is how a river gets under it (until 2026-12-03 the pieces went down
+// with the ground, "every kind of bridge should stay at the height it was at" - the maintainer).
+bool is_bridge(uint8_t* o) { return bridges::kind_of(nvid_of(o)) != nullptr; }
 bool follows_ground(uint8_t* o) {
-    return pickable(o) && class_of(o) != B_RAIL && class_of(o) != B_ENGINE && !is_region(o);
+    return pickable(o) && class_of(o) != B_RAIL && class_of(o) != B_ENGINE && !is_region(o) && !is_bridge(o);
 }
 
 bool in_grid(const rail::Cell& c) { return c.first >= 0 && c.first < grid_width() && c.second >= 0 && c.second < grid_height(); }
@@ -7960,6 +7992,7 @@ bool start_height_stroke(bool right) {
         ground_stroke_begin();
     }
     for_each_object([&](uint8_t* o) {
+        if (is_bridge(o) && !removed(o)) g_stroke.bridges.push_back({o, ground_z(vid_of(o), at<float>(o, O_X), at<float>(o, O_Y))});
         if (!follows_ground(o)) return;
         g_stroke.objects.push_back(o);
         g_stroke.lift.push_back(at<float>(o, O_Z) - ground_z(vid_of(o), at<float>(o, O_X), at<float>(o, O_Y)));
@@ -8173,6 +8206,18 @@ void end_height_stroke() {
             moved.push_back(r);
         }
     }
+    // the bridges stood where they were (follows_ground): said in the log, each one in test mode
+    unsigned kept = 0;
+    for (const auto& b : g_stroke.bridges) {
+        uint8_t* o = b.first;
+        const float now = ground_z(vid_of(o), at<float>(o, O_X), at<float>(o, O_Y));
+        if (std::fabs(now - b.second) < 0.5f) continue;
+        ++kept;
+        if (g_test)
+            patch::log("edit: ground: bridge VID %d at %.2f,%.2f stays at z %.1f (the ground under it %.1f -> %.1f)", nvid_of(o),
+                       at<float>(o, O_X), at<float>(o, O_Y), at<float>(o, O_Z), b.second, now);
+    }
+    if (kept) patch::log("edit: ground: %u bridge pieces kept their height over the ground the stroke changed", kept);
     commit({"OpHeight", "ground height"}, moved, moved_before);
     g_undo.back().grid = changes;
     step_paint(relief);
@@ -8227,6 +8272,14 @@ constexpr int NOT_COVER[] = {93, 96, 98, 177, 266, 530, 627, 804, 842, 849, 869,
 
 bool is_decal(int nvid) { return std::find(g_decals.begin(), g_decals.end(), nvid) != g_decals.end(); }
 
+// How deep under the ground a decal is placed: a gravel bed as deep as under a plain rail laid on the ground - the rail
+// stands 4 under the line's level (line_rail_z), its bed BED_DEPTH under it: 22 -, so its embankment's slopes stay under
+// the ground's picture and the band shows as under the track (measured in the test rig: at 18 under the ground the
+// embankment stood up as a mound, at 22 its top shows as under the rails, from 26 down it is hidden); in play the decal is
+// painted into the ground where the editor shows it. The others on the ground.
+constexpr int BED_FLAT_LOOKS = 12;   // a bed's flat looks: the rails' 4 straights and 8 curves (frames 0-11)
+float decal_sink(int nvid) { return bed_kind_of(nvid) >= 0 ? BED_DEPTH + rail::ALTITUDE - 6.0f : 0.0f; }
+
 // A decal of the ground's cover (grass, bushes, stones ...): it scatters by default (placing helps).
 bool ground_cover(int nvid) {
     return is_decal(nvid) && bed_kind_of(nvid) < 0 && std::find(std::begin(NOT_COVER), std::end(NOT_COVER), nvid) == std::end(NOT_COVER);
@@ -8252,12 +8305,13 @@ int random_below(int n) {
     return n > 0 ? static_cast<int>((g_random >> 8) % static_cast<uint32_t>(n)) : 0;
 }
 
-// A decal (not a bed) nearer than d to (x, y) - for an object scattered, one of its own VID.
+// A decal nearer than d to (x, y) - the beds left out for any other decal (a decal goes over the track's bed), a
+// gravel bed scattered keeps apart from the beds too; for an object scattered, one of its own VID.
 bool decal_near(float x, float y, float d, int nvid) {
-    const bool decal = is_decal(nvid);
+    const bool decal = is_decal(nvid), bed = bed_kind_of(nvid) >= 0;
     bool found = false;
     for_each_object([&](uint8_t* o) {
-        if (found || removed(o) || (decal ? is_bed(nvid_of(o)) || !is_decal(nvid_of(o)) : nvid_of(o) != nvid)) return;
+        if (found || removed(o) || (decal ? (is_bed(nvid_of(o)) && !bed) || !is_decal(nvid_of(o)) : nvid_of(o) != nvid)) return;
         if (std::hypot(at<float>(o, O_X) - x, at<float>(o, O_Y) - y) < d) found = true;
     });
     return found;
@@ -8326,9 +8380,13 @@ void decal_step(bool first) {
         // the look shown (R / E) or drawn (Q), or - scattered - one of its looks at random
         int direction = dirs <= 1 ? 0 : scatter ? random_below(dirs) * 256 / dirs
                                                 : to_step(g_random_turn ? g_random_direction : g_place_direction, dirs);
+        // a gravel bed scattered: one of its flat looks - its frames are the rails' 37 shapes, and the 24 ramps (12-35)
+        // stand up at one end, a heap of mounds among the bands (seen in the test rig)
+        if (scatter && bed_kind_of(nvid) >= 0 && dirs > BED_FLAT_LOOKS) direction = direction_of_frame(random_below(BED_FLAT_LOOKS), dirs);
         // RANDOM HEIGHT: the first one where the preview shows it, the others drawn each
         const float spread = random_lift_for(nvid) && lift_ok ? static_cast<float>(scatter ? random_lift_draw() : g_random_lift) : 0.0f;
-        float pz = (std::max)(static_cast<float>(MIN_LIFT), (std::min)(static_cast<float>(MAX_LIFT), lift + spread)) + ground_z(v, px, py);
+        float pz = (std::max)(static_cast<float>(MIN_LIFT), (std::min)(static_cast<float>(MAX_LIFT), lift + spread)) + ground_z(v, px, py) -
+                   decal_sink(nvid);
         if (!decal && !scatter) {   // an object's first one: where the preview shows it (the grid, the track)
             const PlacePlan pl = plan_place(g_mouse, nvid, v);
             px = pl.x, py = pl.y, pz = pl.z, direction = pl.direction;
@@ -8549,7 +8607,6 @@ struct GroundStroke {
     std::map<int, int> levels;               // Water: each kind's level on the map at the start (its tiles' VID -> level, -1 none)
     std::vector<uint8_t*> made;              // Water: the tiles made; the bed: the decals laid
     bool gravel = false, decals = false;     // the gravel bed's band; laid as decals (a campaign terrain)
-    float reach = 0;                         // the Decals strip's bed brush: its circle (0: the Paint tool's brush)
     std::vector<uint8_t*> rails;             // the bed: the map's plain rails
     std::set<uint8_t*> bedded;               // ... those the stroke went over
     std::vector<std::pair<uint8_t*, State>> taken;   // ... the decals taken away (as they were)
@@ -8643,27 +8700,15 @@ const char* bed_kind_label(int k) {
     return NAMES[(std::max)(0, (std::min)(BED_KINDS - 1, k))].get();
 }
 
-// One kind for the three ways of bedding the track: the Paint tool's KIND, the Track tool's B and the
-// bed picked in the Decals strip (its brush is the swap of the kind, below).
+// One kind for the two ways of bedding the track: PAINT BED's kind and the Track tool's B. A bed picked in the
+// palette or the Decals strip is a decoration of its own since 2026-12-03 and keeps its kind (before, it was the
+// swap of this kind and followed it).
 void set_bed_kind(int k) {
     g_bed_kind = k;
     g_bed = BEDS[k];   // the bed of new track the same
-    if (bed_kind_of(g_picked_nvid[0]) >= 0) g_picked_nvid[0] = BEDS[k];   // the strip's framed bed the same
-    if (!g_decals.empty() && bed_kind_of(g_decals[g_decal % g_decals.size()]) >= 0) {
-        const auto it = std::find(g_decals.begin(), g_decals.end(), BEDS[k]);
-        if (it != g_decals.end()) g_decal = static_cast<int>(it - g_decals.begin());
-    }
 }
 
-// The Decals strip's four beds are not dropped as loose decals: picked, they are the swap of the
-// track's bed - a click or a drag gives the rails within the brush's circle the decal bed of the kind
-// (lay_bed per rail, on any map; the painted band is the Paint tool's own business), Shift takes their
-// beds away. Before (until 2026-11-06) a click dropped a loose bed at the cursor beside the rail's own,
-// which stayed.
-bool bed_brush() { return tool() == Tool::Decals && bed_kind_of(decal_nvid()) >= 0; }
-float bed_brush_reach() { return (std::max)(8.0f * g_radius, 12.0f); }   // the Decals brush's circle
-
-// The Track tool in its PAINT BED mode (a bed picked in the palette or the strip, the pipette on a bed).
+// The Track tool in its PAINT BED mode (the pipette on a bed).
 void choose_entry(int i);
 void enter_bed_painting() {
     if (tool() != Tool::Track)
@@ -8671,17 +8716,6 @@ void enter_bed_painting() {
             if (ENTRIES[i].tool == Tool::Track) choose_entry(i);
     end_line();
     g_track_bed = true;
-}
-
-// A bed picked in the palette or the Decals strip: the Track tool's PAINT BED with the bed objects of its kind (before
-// 2026-11-30 the Decals strip's own bed brush, the same swap); the All objects entry keeps no bed picked.
-void bed_picked(int nvid) {
-    g_picked_nvid[0] = 0;
-    enter_bed_painting();
-    g_paint_objects = true;
-    set_bed_kind(bed_kind_of(nvid));
-    MESSAGE("MsgBedPicked", "Track - PAINT BED: %s - drag along the rails: their beds, Shift: away",
-            bed_kind_label(g_bed_kind));
 }
 
 // A rail's decal bed taken away (kept in the stroke for the history).
@@ -8728,9 +8762,9 @@ void bed_dab(float sx, float sy, float reach) {
                g_paint_hard, g_gstroke.erase);
 }
 
-// The Paint tool's GRAVEL BED paints the band into the picture (`decals` false; on a campaign terrain
+// PAINT BED with LAYS: BAND paints the band into the picture (`decals` false; on a campaign terrain
 // the picture becomes the map's own, as the Ground height tool makes it) and leaves the rails' decal
-// beds alone; the Decals strip's beds lay the decals (true) and never touch the picture - the two are
+// beds alone; LAYS: OBJECTS lays the decals (true) and never touches the picture - the two are
 // separate, as the missions have them (l10, l14, l16 painted their bed, the others laid decals).
 void start_bed(bool erase, bool decals) {
     g_gstroke.gravel = true;
@@ -8741,8 +8775,8 @@ void start_bed(bool erase, bool decals) {
     });
 }
 
-// The Shift of the Decals strip's bed brush: the beds lying in the circle, a rail's or loose ones - an
-// older build dropped loose beds from the strip, and a map saved then still has them.
+// The right button (or Shift) of PAINT BED with LAYS: OBJECTS: the beds lying in the circle, a rail's or loose ones -
+// one placed as a decoration there too, and those an older build dropped from the Decals strip.
 void take_beds_near(float sx, float sy, float r) {
     for_each_object([&](uint8_t* o) {
         if (removed(o) || bed_kind_of(nvid_of(o)) < 0 ||
@@ -8753,16 +8787,6 @@ void take_beds_near(float sx, float sy, float r) {
         s.present = false;
         apply(o, s);
     });
-}
-
-// The Decals strip's bed brush (bed_brush, above): the decal beds swapped under the rails within the
-// circle of the Decals brush (lay_bed / take_bed); the picture is not read or painted.
-void start_bed_brush(bool erase) {
-    g_gstroke = GroundStroke();
-    g_gstroke.active = true;
-    g_gstroke.reach = bed_brush_reach();
-    stroke_timing_begin();
-    start_bed(erase, true);
 }
 
 // The level of the map's water of a VID (its tiles'), or -1.
@@ -8997,7 +9021,7 @@ void ground_step(bool first) {
     if (!g_gstroke.active) return;
     float sx, sy;
     mouse_on_map(sx, sy);
-    const float spacing = (g_gstroke.reach > 0 ? g_gstroke.reach : g_paint_radius) * 0.3f;
+    const float spacing = g_paint_radius * 0.3f;
     if (first || g_gstroke.gap) {   // back from over the bar: from here on, nothing painted under it
         ground_dab(sx, sy, first);
         g_gstroke.gap = false;
@@ -9011,7 +9035,7 @@ void ground_step(bool first) {
 }
 
 void ground_dab(float sx, float sy, bool first) {
-    const float r = g_gstroke.reach > 0 ? g_gstroke.reach : static_cast<float>(g_paint_radius);
+    const float r = static_cast<float>(g_paint_radius);
     g_gstroke.last_x = sx;
     g_gstroke.last_y = sy;
     g_gstroke.dabs.push_back({sx, sy});
@@ -9235,6 +9259,10 @@ void end_ground_stroke() {
             });
             for (uint8_t* o : regions) take(o);
         }
+    }
+    if (g_gstroke.gravel && g_gstroke.decals && g_gstroke.erase && objects.empty()) {   // nothing to take: say why
+        MESSAGE("MsgBedNoneTaken", "gravel bed: no bed objects under the brush - a bed painted into the ground goes with LAYS: BAND");
+        return;
     }
     if (!paint && objects.empty() && g_gstroke.grid_before.empty()) return;
     commit(g_gstroke.water ? (g_gstroke.erase ? UiText{"OpWaterAway", "water away"} : UiText{"OpWater", "water"})
@@ -15245,18 +15273,6 @@ void draw_ground_tool(bool heights) {
                       brush_name(), g_radius, g_strength, g_hard_edge ? ui_text("WordHard", "hard") : ui_text("WordSoft", "soft"),
                       inside ? ground_cell(c.first, c.second) : 0,
                       g_flatten_level >= 0 ? ui_printf(ui_format("StatusLevelTaken", " - Flatten to %d (Alt+click)"), g_flatten_level).c_str() : "");
-    } else if (bed_brush()) {   // the swap of the rails' bed: the circle on the screen, the rails it reaches
-        const float mx = static_cast<float>(g_mouse.x), my = static_cast<float>(g_mouse.y), r = bed_brush_reach();
-        for (int k = 0; k < 24; ++k) {
-            const float a = k * 6.2831853f / 24;
-            fill(graphics(), nullptr, mx + r * std::cos(a) - 1.5f, my + r * std::sin(a) - 1.5f, mx + r * std::cos(a) + 1.5f,
-                 my + r * std::sin(a) + 1.5f, shift_down() ? 0xe0ff4040 : 0xe0ffffff);
-        }
-        draw_bed_reach(mx, my, r, shift_down());
-        std::snprintf(text, sizeof text,
-                      ui_format("StatusBedBrush", "gravel bed: %s - click / drag on the track (dotted: the rails it re-beds), radius %d (Ctrl+wheel, + -) - Shift takes the beds away; %s"),
-                      bed_kind_label(g_bed_kind), g_radius,
-                      ui_text("WordBedPainted", "painted into the picture"));
     } else {
         const bool scatter = scatter_on(decal_nvid());
         if (scatter || shift_down()) draw_brush_circle(x, y, (std::max)(8.0f * g_radius, 12.0f));
@@ -15268,7 +15284,8 @@ void draw_ground_tool(bool heights) {
         if (pipe_line_on()) draw_pipe_line();   // the pipeline's line being dragged: its pieces
         else if (v && !shift_down())   // in army 0, the decals' (Stroke.army)
             draw_vid_in(v, frame_for(v, to_step(g_random_turn ? g_random_direction : g_place_direction, at<int>(v, V_ND_DIR))), px - cam_x, py - cam_y,
-                        ground_z(v, px, py) + (vid_liftable(v) ? g_place_lift + (random_lift_for(decal_nvid()) ? g_random_lift : 0) : 0), 0);
+                        ground_z(v, px, py) + (vid_liftable(v) ? g_place_lift + (random_lift_for(decal_nvid()) ? g_random_lift : 0) : 0) -
+                            decal_sink(decal_nvid()), 0);
         const char* name = object_name(decal_nvid());
         std::snprintf(text, sizeof text,
                       ui_format("StatusDecals", "Decals: %s, VID %d ([ ]), direction %d (R / E), radius %d (Ctrl+wheel, + -), spacing %d px (< >) - Shift takes away"),
@@ -15277,7 +15294,7 @@ void draw_ground_tool(bool heights) {
     g_ground_status = text;
 }
 
-// Where a gravel bed stroke lands (the Paint tool's GRAVEL BED, the Decals strip's beds): the band's two
+// Where a gravel bed stroke lands (the Track tool's PAINT BED): the band's two
 // edges along each rail whose line the brush of radius r at the mouse (mx, my) reaches (bed_dab beds
 // those), BED_RISE up the screen as ground_bed lays it, and the kind's colour beside the brush.
 void draw_bed_reach(float mx, float my, float r, bool erase) {
@@ -15364,11 +15381,16 @@ void draw_paint_tool() {
     char text[400];
     if (bed_painting()) {
         draw_bed_reach(mx, my, r, erase);
-        std::snprintf(text, sizeof text,
-                      ui_format("StatusBed", "Track - PAINT BED (dotted: where it goes): %s ([ ]), width %d px, brush %d px (Ctrl+wheel), strength %d, edge %s - %s; the right button puts the original back"),
-                      bed_kind_name(g_bed_kind), g_bed_width, g_paint_radius, g_paint_strength,
-                      g_paint_hard ? ui_text("WordHard", "hard") : ui_text("WordSoft", "soft"),
-                      g_paint_objects ? ui_text("WordBedDecals", "decals under the rails") : ui_text("WordBedPainted", "painted into the picture"));
+        if (g_paint_objects)   // the objects: no width, strength or edge; the right button takes them away
+            std::snprintf(text, sizeof text,
+                          ui_format("StatusBedObjects", "Track - PAINT BED (dotted: where it goes): %s ([ ]), brush %d px (Ctrl+wheel) - %s; the right button takes the beds away"),
+                          bed_kind_name(g_bed_kind), g_paint_radius, ui_text("WordBedDecals", "decals under the rails"));
+        else
+            std::snprintf(text, sizeof text,
+                          ui_format("StatusBed", "Track - PAINT BED (dotted: where it goes): %s ([ ]), width %d px, brush %d px (Ctrl+wheel), strength %d, edge %s - %s; the right button puts the original back"),
+                          bed_kind_name(g_bed_kind), g_bed_width, g_paint_radius, g_paint_strength,
+                          g_paint_hard ? ui_text("WordHard", "hard") : ui_text("WordSoft", "soft"),
+                          ui_text("WordBedPainted", "painted into the picture"));
     } else if (tool() == Tool::Paint) {
         const std::vector<GroundTexture>& t = ground_textures();
         if (g_texture < static_cast<int>(t.size())) {
@@ -16134,12 +16156,14 @@ const char* hint_of(Tool t) {
     case Tool::Select: return ui_text("HintSelect", "click: select, drag: move, right: its panel, R / E: turn, Ctrl+M: mirror");
     case Tool::Delete: return ui_text("HintDelete", "click / drag: delete, Shift+click on a rail: its section, Alt+click: its kind");
     case Tool::Track:
-        return g_track_bed ? ui_text("HintBed", "drag along the rails: gravel bed, right: original back")
+        // PAINT BED: the right button takes the bed objects away (OBJECTS) or puts the original picture back (BAND); until
+        // 2026-12-03 both said "original back", and the maintainer took the objects for not removable
+        return g_track_bed ? (g_paint_objects ? ui_text("HintBedObjects", "drag along the rails: gravel bed, right: beds away")
+                                              : ui_text("HintBed", "drag along the rails: gravel bed, right: original back"))
                            : ui_text("HintTrack", "click: start / end, Ctrl+wheel: ramp, V: kind, middle: delete a rail");
     case Tool::Place: return ui_text("HintPlace", "click: place, R / E: turn, Shift: where the cursor is");
     case Tool::Decals:
-        return bed_brush() ? ui_text("HintBedBrush", "click / drag on the track: this gravel bed, Shift: beds away")
-                           : ui_text("HintDecals", "click / drag: scatter, R / E: turn, [ ]: decal, Shift: take away");
+        return ui_text("HintDecals", "click / drag: scatter, R / E: turn, [ ]: decal, Shift: take away");
     case Tool::PushLine: return ui_text("HintPushLine", "click: begin, click: end; on a line: Del, T, R, B, drag an end");
     case Tool::Height: return ui_text("HintHeight", "drag: the mode, right: lower, M: mode, Alt+click: level");
     case Tool::Paint: return ui_text("HintPaint", "drag: paint, right: original back, Alt+click: pipette");
@@ -16877,7 +16901,7 @@ std::vector<OptionGroup> option_groups() {
     std::vector<OptionGroup> groups;
     if (strip_tool() || crate_entry()) {
         if (strip_tool()) groups.push_back(strip_group());
-        if (bed_brush() || nothing_picked()) return groups;
+        if (nothing_picked()) return groups;
         // the placing helps (above the strip: the strip takes the row's width)
         const int nvid = helps_nvid();
         OptionGroup grid{option_label({"OptGrid", "GRID:"}),
@@ -17339,11 +17363,7 @@ void draw_row_tip() {
         const char* name = h.tip ? h.tip : h.rail > 0 ? rail_kind_tip(h.rail) : object_name(h.object);
         uint8_t* font = vid_by_number(FONT_TIPS);
         if (!name || !*name || !font) return;
-        // a bed is the swap of the track's bed, not a decal to drop: the tip says what its brush does
-        const int bed = h.rail > 0 || h.tip ? -1 : bed_kind_of(h.object);
-        const std::string shown = std::string(" ") +
-                                  (bed >= 0 ? ui_printf(ui_format("TipBedBrush", "gravel bed: %s - click / drag on the track"), bed_kind_label(bed))
-                                            : std::string(name)) + " ";
+        const std::string shown = std::string(" ") + name + " ";
         const float cw = at<float>(font, V_SIZE_X), w = cw * shown.size();
         const Box v = ui_view();
         float x = (h.l + h.r) / 2 - w / 2;
@@ -19488,13 +19508,8 @@ void draw_interface() {
     const int under = strip_under_mouse();   // an object of the strip under the mouse
     if (under) {
         const char* name = object_name(under);
-        if (bed_kind_of(under) >= 0)
-            status_line(v.l, v.t + LINE_HEIGHT,
-                        ui_printf(ui_format("StatusStripBed", "%s: %s, VID %d - a click picks the gravel bed %s: click / drag on the track gives the rails this bed"),
-                                  strip().name.c_str(), name ? name : "?", under, bed_kind_label(bed_kind_of(under))).c_str());
-        else
-            status_line(v.l, v.t + LINE_HEIGHT,
-                        ui_printf(ui_format("StatusStripHover", "%s: %s, VID %d - a click picks it"), strip().name.c_str(), name ? name : "?", under).c_str());
+        status_line(v.l, v.t + LINE_HEIGHT,
+                    ui_printf(ui_format("StatusStripHover", "%s: %s, VID %d - a click picks it"), strip().name.c_str(), name ? name : "?", under).c_str());
     } else if (tool() == Tool::Height || tool() == Tool::Decals || tool() == Tool::Paint || tool() == Tool::Water || bed_painting()) {
         status_line(v.l, v.t + LINE_HEIGHT, g_ground_status.c_str());
     }
@@ -19518,7 +19533,7 @@ void draw_interface() {
         status_line(v.l, v.t + LINE_HEIGHT, g_place_status.c_str());
     const bool helps = (tool() == Tool::Place && !nothing_picked() && place_nvid() > 0 &&
                         at<int>(vid_by_number(place_nvid()) ? vid_by_number(place_nvid()) : vid_by_number(VID_GROUND), V_CLASS) != B_ENGINE) ||
-                       (tool() == Tool::Decals && !bed_brush());
+                       tool() == Tool::Decals;
     if (helps) status_line(v.l, v.t + 2 * LINE_HEIGHT, helps_status().c_str());
     if (tool() == Tool::Select && !g_selection.empty() && liftable(g_selection[0]))   // the selected object's height
         status_line(v.l, v.t + LINE_HEIGHT,
@@ -19775,12 +19790,6 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
                 patch::log("edit: stroke: ground height (%s) begun at %ld,%ld", BRUSH_NAMES[static_cast<int>(g_stroke.brush)], g_mouse.x, g_mouse.y);
             }
             if (!g_test) SetCapture(window);
-        } else if (tool() == Tool::Decals && bed_brush()) {   // a bed picked: the swap of the rails' bed
-            start_bed_brush(shift_down());
-            ground_step(true);
-            if (!g_test) SetCapture(window);
-            patch::log("edit: stroke: %s (the Decals strip, %s) begun at %ld,%ld", stroke_kind(), g_gstroke.erase ? "Shift: away" : bed_kind_name(g_bed_kind),
-                       g_mouse.x, g_mouse.y);
         } else if (tool() == Tool::Decals) {
             g_stroke = Stroke();
             g_stroke.active = true;
@@ -20016,7 +20025,7 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
         if (w == VK_SHIFT) g_shift = m == WM_KEYDOWN;
         if (m == WM_KEYUP) return w != VK_CONTROL && w != VK_SHIFT && (w < VK_LEFT || w > VK_DOWN);
         const bool ctrl = g_ctrl || GetKeyState(VK_CONTROL) < 0;
-        const bool placing = (tool() == Tool::Place && !nothing_picked()) || (tool() == Tool::Decals && !bed_brush());
+        const bool placing = (tool() == Tool::Place && !nothing_picked()) || tool() == Tool::Decals;
         if (shift_down() && w >= VK_LEFT && w <= VK_DOWN) {   // Shift+arrows: a nudge of the selection
             if (g_selection.empty() || tool() == Tool::Track || tool() == Tool::PushLine || g_drag.active) return false;   // the arrows scroll
             nudge(w, (l & (1 << 30)) != 0, ctrl);
@@ -20137,22 +20146,13 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
         } else if (w == VK_OEM_4 || w == VK_OEM_6) {   // the next / previous object of the strip above the bar
             const Strip s = strip();
             const int n = static_cast<int>(s.nvids.size());
-            // past the beds: a bed picked is the Track tool's PAINT BED (bed_picked), a click on its icon, not a step
+            // the gravel beds too since 2026-12-03 (before, a bed was the Track tool's PAINT BED and [ ] stepped past it)
             if (is_palette(entry()) && n) {   // the palette's group
-                int k = strip_index(s);
-                for (int tries = 0; tries < n; ++tries) {
-                    k = k < 0 ? 0 : (k + (w == VK_OEM_6 ? 1 : n - 1)) % n;
-                    if (bed_kind_of(s.nvids[k]) < 0) break;
-                }
-                if (bed_kind_of(s.nvids[k]) < 0) strip_pick(s, k);
+                const int k = strip_index(s);
+                strip_pick(s, k < 0 ? 0 : (k + (w == VK_OEM_6 ? 1 : n - 1)) % n);
             } else if (!g_decals.empty()) {   // the decals
                 const int m = static_cast<int>(g_decals.size());
-                int k = g_decal;
-                for (int tries = 0; tries < m; ++tries) {
-                    k = (k + (w == VK_OEM_6 ? 1 : m - 1)) % m;
-                    if (bed_kind_of(g_decals[k]) < 0) break;
-                }
-                if (bed_kind_of(g_decals[k]) < 0) choose_decal(k);
+                choose_decal((g_decal + (w == VK_OEM_6 ? 1 : m - 1)) % m);
             }
         } else if (w >= '0' && w <= '9') {
             choose_entry((static_cast<int>(w - '0') + 9) % 10);
@@ -21542,8 +21542,7 @@ void edit_pick_object(int nvid, int army) {
     end_line();
     g_selection.clear();
     g_context = nullptr;
-    if (decal != g_decals.end() && bed_kind_of(nvid) >= 0) bed_picked(nvid);   // a bed: the swap of its kind
-    else if (decal != g_decals.end()) MESSAGE("MsgDecal", "decal: %s (VID %d)", object_name(nvid) ? object_name(nvid) : "?", nvid);   // the Decals tool now
+    if (decal != g_decals.end()) MESSAGE("MsgDecal", "decal: %s (VID %d)", object_name(nvid) ? object_name(nvid) : "?", nvid);   // the Decals tool now
     else MESSAGE("MsgPlaceArmy", "place: %s (VID %d), army %d (%s)", place_label(), nvid, place_army(), army_name(place_army()));
 }
 

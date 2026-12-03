@@ -26,24 +26,34 @@ the same `g_place_direction`, so a decal picked in the row and one picked in the
 click puts one at the cursor as shown, dragging scatters 1 + radius of them a step in the circle (+ and
 -; radius 0 one a step along the drag, as shown), each turned at random (a decal's directions are its
 variants), none nearer than the spacing (< and >, 4-64 px, 16 by default)
-to a decal already there (beds aside), so they do not stack; Shift takes the decals in the circle
-away. The four beds of the category (612, 615, 616, 617) are not dropped as loose decals (until
-2026-11-06 a click dropped one at the cursor beside the rail's own bed, which stayed, and the loose
-one could not even be picked - `pickable` leaves beds out): picked in the strip or the palette, a bed
-is the swap of the track's bed (`bed_brush`). Picking it sets the kind (`set_bed_kind`: the same
-`g_bed` / `g_bed_kind` as the Paint tool's KIND and the Track tool's B, so the three stay in step -
-the strip's framed bed follows the other two as well); a click or a drag re-beds the plain and
-destroyed rails whose line comes within the Decals brush's circle (8 px x the radius, at least 12;
-Ctrl+wheel or + and - size it) - the Paint tool's GRAVEL BED stroke with that circle (`start_bed_brush`,
-below): on a campaign terrain `lay_bed` per rail (a decal of another kind replaced), on a picture
-of the map's own the band painted and the decal beds taken away; swamp rails keep their embankment
-(602); nothing is laid loose on the ground. Shift takes the rails' beds in the circle away (the
-decals, and on a picture of the map's own the band too, the original put back) together with any
-loose bed lying in it (`take_beds_near`), so the loose beds of a map saved with an older build go
-the same way. The preview is the circle with the band's edges dotted along the rails it reaches and
-the kind's colour beside it; the status line ("gravel bed: ICE - click / drag on the track ..."),
-the row's tip above a bed's icon ("gravel bed: ICE - click / drag on the track") and the hint say
-what the brush does. One stroke is one step of the history. Checked in the game on a copy of
+to a decal already there (beds aside - a decal goes over the track's bed; a bed scattered keeps apart
+from the beds too), so they do not stack; Shift takes the decals in the circle away.
+The four beds of the category (612, 615, 616, 617) are decals like the others since 2026-12-03 (the
+maintainer: "the block of objects it is made of should be placeable normally, so it can be used for
+decorating, instead of sending me to the track painting"): picked in the strip or the palette, a bed is
+placed one at a time or scattered (PLACE: SCATTER), turned, lifted, picked, dragged, copied and pasted,
+mirrored and deleted as any decal, anywhere; it goes 22 under the ground (`decal_sink`), as deep as under
+a plain rail laid on the ground (the rail 4 under the line's level, its bed `BED_DEPTH`, 18, under the rail),
+so the embankment's slopes stay under the ground's picture and the band shows as under the track - in play
+the decal is painted into the ground where the editor shows it (measured in the test rig, `buildigb-bed-depth`:
+a meadow bed 18 under the ground stood up as a rounded mound, 22 under showed its top as the rails' beds do
+beside it, 26 and deeper was hidden). Scattered, a bed takes one of its 12 flat looks at random (the rails' straights
+and curves, frames 0-11; `BED_FLAT_LOOKS`) - its other 24 are the ramps, which stood up at one end as a heap of mounds;
+R / E still step through all 37. Checked in the test rig (`buildigb-bed-after2`, `bb-bed-scatter`, the sandbox):
+VID 612 picked in the palette stays in All objects as the Decals tool (no PAINT BED), a click put one at 300,1500 z 48
+(22 under the ground), R twice and a click a second one turned (direction 13), PLACE: SCATTER and a drag 22 (later 26
+and 27, all bands and curves), HEIGHT 8 and a click one lifted; in Select the first picked ("selected VID 612 ... -22
+above the ground"), PgUp to -18, R to direction 6, Ctrl+C and Ctrl+V at the cursor (pasted at 420,1570, -18 kept),
+dragged to 340,1540, Del; the Delete tool took the second, undo brought it back; the map saved.
+A bed at a rail's place and direction (within 1 px, as `bed_of` finds it) is that rail's: `pickable`
+leaves it out (`rails_bed`: the rails' places walked once a frame and after a change of the history) and
+it goes with the rail; a bed placed by hand right at a rail's place is the rail's too - the two cannot be
+told apart, which the maintainer accepted. The swamp's supports (602) are never picked. The track's bed
+is swapped in the Track tool's PAINT BED (below) and nowhere else. From 2026-11-06 to 2026-12-03 a bed
+picked in the strip or the palette was the swap of the track's bed (`bed_brush`, a stroke of the Paint
+tool's GRAVEL BED in the Decals brush's circle), from 2026-11-30 the Track tool's PAINT BED, the editor
+switching tools for it; until 2026-11-06 a click dropped one at the cursor beside the rail's own bed, which
+stayed, and that loose bed could not be picked. What follows is the swap as it was checked then. Checked in the game on a copy of
 mission 2 (decal beds, 612 meadow): ICE picked, a click on a rail of the left line made its bed 615
 ("1 rails, ... 1 decals laid, 1 taken away"), undone, a drag down the line re-bedded 5 rails, the map
 saved - `map_tool.py unpack` showed 5 beds 615 and 356 612 under the 361 rails -, Shift-dragged
@@ -59,7 +69,8 @@ of the ground's tools" below): each decal its palette icon (VID 944), the chosen
 picks it, the one under the mouse has its name right above its icon (the tips' font, `draw_row_tip`,
 at once - the status line at the top is far from the row in a wide window) and in the status line; as
 many as the view's width takes are a page, the others behind its < and > (the last page padded, so
-the arrows stay put), and the page follows [ and ], which still pick the decal - from any other tool
+the arrows stay put), and the page follows [ and ], which still pick the decal, the beds included since
+2026-12-03 (before, [ ] stepped past them) - from any other tool
 they put the All objects entry on DECORATIONS with the next decal (`choose_decal`,
 `panel_choose_group`); a decal picked in any category of the palette is the brush's the same way
 ("The object's panel ... the palette" above). A map's first decal is the ground cover it has most of (the beds,
@@ -210,7 +221,8 @@ and the tester's "how do I change an object's height" had no answer either. Now:
   grown map, a painted one, or one the tool already redrew): a campaign terrain's `lNN.vid` is left
   as it came until the tool is used there, and then the map gets `<name>.vid` when saved, as a painted
   one does (`ground_save_image`: never over `lNN.vid`). The objects under a stroke stand on the new ground with their height
-  above it kept - but a gun in its host's socket and a piece of a whole go by their host (`end_height_stroke`;
+  above it kept - but a bridge's pieces keep their height whatever the ground under them does (`follows_ground`, since
+  2026-12-03; below), and a gun in its host's socket and a piece of a whole go by their host (`end_height_stroke`;
   issue #14, "a gap in the Mining plant's tower"): before, each took the ground under its own point, so on a
   slope, or a stroke under the gun's spot alone, the mining plant's gun (46 px from its middle) rose 8 px over
   its tower or sank into it; the same in a drag across a slope (`continue_drag`), where the gun now keeps its
@@ -220,6 +232,31 @@ and the tester's "how do I change an object's height" had no answer either. Now:
   picture's heights where it paints, MAP_RULES.md 2). Chosen over an overlay alone because it shows
   in the game too: the hill is in the saved picture, the objects stand on what is seen, the depth hides
   what is behind it; the cost is a picture of the map's own (a few MB) once the ground is shaped.
+- *Bridges* (`follows_ground`, `Stroke::bridges`; the maintainer's report of 2026-12-03: "when I lower the ground
+  where bridges are, the bridges - every kind of bridge - should not sink, they should stay at the height they were
+  at"). The pieces of the six bridges (`bridges::kind_of`: 776, 777, 191 under rails, 907, 906, 184) are not among the
+  objects a stroke stands on the new ground: they keep their z in every mode (raise, lower, flatten, smooth, ramp,
+  rough, the right button's lower), so a valley lowered under a bridge shows its pillars, as the missions' rivers do.
+  Before, they went down with the ground at their point: a hollow dug under a rail bridge (TRACK: COVERED, or a piece
+  whose point lies off the track's protected ring) took the pieces down while the rails on the deck stayed, and a paved
+  bridge or a footbridge on open ground sank with a stroke under it. What was already right and stays so: the rails
+  (class RAIL) never follow the ground, nor do their gravel beds and the swamp's supports (602) - both are a rail's,
+  not picked (`pickable`), placed at the rail's z minus their depth, so they stay under their rail whatever the ground
+  does (with COVERED a lowered hollow leaves them hanging under the rails as it leaves the rails, a raised one covers
+  them as it covers the rails); the cars stand on the rails. The Water tool, the track's and a building's flattening
+  never moved objects. Raising the ground through a bridge is allowed without a word (the tools are permissive). The
+  log says how many pieces kept their height ("6 bridge pieces kept their height ..."), and in test mode each one's z
+  with the ground under it before and after. Not done: an object standing on a deck (a wreck on its rails, a
+  decoration put there) still follows the ground under its own point. Checked in the test rig (`build\rig\bb-bridges-before`
+  and `bb-bridges-after`, the sandbox, 1024 x 768, the same steps on the build before and after): 776 laid at the track
+  along the bottom main line (6 pieces, z -15), 906 (3, z 70) and a footbridge path (10, z 70) on open ground below it;
+  TRACK: COVERED, radius 5, strength 5; a lower stroke along the main line - before "6 objects on them" and the GRID under
+  the rails 70 -> 43, now "0 objects", each 776 piece "stays at z -15.0 (the ground under it 70.0 -> 43.0)", the rail
+  points the same (76) before and after; one undo gave the GRID back to 70 cell for cell, redo; a lower stroke over 906
+  and the footbridge (before: the paved bridge seen sunk; now all 13 at z 70 over ground 43-44), Flatten (Shift) from
+  level 70 across them, Smooth (Ctrl) along the hollow, a raise through the footbridge (ground 43 -> 74 over a deck at 70) -
+  each logged with the pieces' z unchanged; saved and run (Run the level) with `SANDBOX_DRIVE_TEST`: the reinforcement
+  drove over the arched bridge (x -22, 80, 292, 638 on y 1375 at 3, 6, 9, 12 s; a shot with it on the deck), no error.
 - *The light* (`Grid::light`, since 2026-12-02). The sun is where the engine's shadows put it:
   `SpriteVid_DrawShadow` throws a point of height h to x + 0.35 h, y - 0.7 h on the ground, to the right of the
   object and behind it, so the light comes from the left and from the viewer's side, 52 degrees high - toward
@@ -1119,12 +1156,12 @@ Alt+click on the sand ("texture: Sand (taken from the picture)") and on the orig
 the Track tool's MODE: PAINT BED (`bed_painting`, `bed_groups`): the rows, the brush, the strokes and their
 history steps of the Paint tool's GRAVEL BED mode, moved as they were (`start_ground_stroke`, `ground_step`, the
 right button, Alt+click, [ ], Ctrl+wheel and + - for the brush), and the Paint tool paints textures only; what
-follows says "the Paint tool's GRAVEL BED" for what is now PAINT BED. A bed picked in the palette (the RAILWAY
-group) or clicked in the Decals strip opens PAINT BED with LAYS: OBJECTS and that kind (`bed_picked`,
-`enter_bed_painting`; the All objects entry keeps no bed picked), and [ ] in the strip step past the beds;
-Alt+click in Paint on a painted band (the pipette) does the same with the band's kind. Before, a bed picked
-there was a brush of the Decals tool of its own (`start_bed_brush`, the same swap within the Decals brush's
-circle). The beds go under the plain and the ice rails and their destroyed (`plain_rail`); under an ice rail,
+follows says "the Paint tool's GRAVEL BED" for what is now PAINT BED. From 2026-11-30 to 2026-12-03 a bed picked
+in the palette (the RAILWAY group) or clicked in the Decals strip opened PAINT BED with LAYS: OBJECTS and that kind
+(`bed_picked`); since then it is a decal to place like the others ("Ground, gravel bed, decals" above), and PAINT
+BED's kind is chosen in its own row (or [ ], B). Alt+click in Paint on a painted band (the pipette) still opens PAINT
+BED with the band's kind (`enter_bed_painting`). Before 2026-11-30, a bed picked there was a brush of the Decals tool
+of its own (`start_bed_brush`, the same swap within the Decals brush's circle). The beds go under the plain and the ice rails and their destroyed (`plain_rail`); under an ice rail,
 whose points stand 18 over it, the bed lies as deep under the line as under a plain rail (`bed_depth`,
 `bed_rail`, `map_tool.BED_RAILS`). How the authors bedded their track: l02/l09/l15, l11,
 l12 and l18 put a decal under every rail and have nothing under the track in the picture; l10
@@ -1167,12 +1204,24 @@ the Paint tool's GRAVEL BED has LAYS: OBJECTS (the default, `g_paint_objects`) a
 OBJECTS swaps the game's bed objects under the rails the brush reaches on any map, the kinds shown
 as their own pictures in the row (`start_ground_stroke` goes straight to `start_bed(erase, true)`
 without `ground_paintable`, so the picture is neither read nor made the map's own; the right button
-or Shift takes the beds and any loose bed away; UNDER THE WHOLE TRACK lays `lay_bed` under every
+or Shift takes the rails' beds and any loose bed in the brush away - a bed placed there as a decoration
+too -, one step of the history a stroke; UNDER THE WHOLE TRACK lays `lay_bed` under every
 plain rail; STRENGTH and EDGE are not shown). BAND paints the band and only the band
 (`start_bed(erase, false)`: a campaign terrain's picture becomes the map's own, as the Ground height
-tool makes it) and leaves the rails' bed objects where they are. The four beds of the Decals strip
-(DECORATIONS) do the OBJECTS swap with the Decals brush's circle (`start_bed_brush`,
-`GroundStroke.reach`). The Track tool's row shows the four beds as pictures (GRAVEL BED: ..., NONE;
+tool makes it) and leaves the rails' bed objects where they are. The right button of OBJECTS
+took the beds away from the start, but its hint and status line said what BAND's does ("right: original
+back", "the right button puts the original back"), and where the track's bed is painted into the ground
+(the sandbox, a map bedded with BAND) it found no object and said nothing - the maintainer took the objects
+for not removable (2026-12-03: "the bed made of objects should also be removable - painted away, not only
+painted over what is there"). Since then OBJECTS has a hint and a status line of its own ("right: beds away",
+`HintBedObjects`, `StatusBedObjects`: no width, strength or edge, which the objects do not use) and a right
+stroke that finds no bed object says so ("no bed objects under the brush - a bed painted into the ground goes
+with LAYS: BAND", `MsgBedNoneTaken`). Checked in the test rig on the sandbox before the change: a right stroke
+over its main line took nothing (its bed is painted), ICE laid under 16 rails, a right drag took the 16 away
+("16 taken away"), undo brought them back (`buildigb-bed-before`); after it (`bb-bed-after2`): the hint
+"right: beds away" and the new status line, ICE under 16 rails, a right drag over half of them "9 taken away" with the
+rail points the same before and after (`D`), undo and redo, a right drag over the painted branch "no bed objects under
+the brush ...", and LAYS: BAND as before - 13 rails painted, the right button's original back over 9, both undone. The Track tool's row shows the four beds as pictures (GRAVEL BED: ..., NONE;
 the same `g_bed` B cycles) so the bed of new track is chosen by sight. Before, the strip's beds
 painted the band where the picture was the map's own and the band took the decals away, which looked
 like a dummy bed to the maintainer, and the swap sat among the decorations instead of beside the

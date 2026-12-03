@@ -653,12 +653,14 @@ track gets the bed chosen in the Track row's **UNDER IT** (meadow, ice, volcanic
 switches it on and off).
 To swap the bed of track already laid (the meadow one for the volcanic, say), choose **Track** →
 **MODE: PAINT BED** → **LAYS: OBJECTS**. Pick a bed picture in the row and drag along the rails: the
-rails the brush reaches (dots show them) get the new bed. The right button or Shift takes their beds
-away, also a loose bed left by an older editor. **UNDER THE WHOLE TRACK** swaps every rail's bed at
-once. Nothing is dropped loose on the ground, and the ground's picture is not touched.
+rails the brush reaches (dots show them) get the new bed. A drag with the right button (or Shift)
+takes the beds under the brush away, so a stretch of track is left without a bed; one drag is one undo.
+**UNDER THE WHOLE TRACK** swaps every rail's bed at once. Nothing is dropped loose on the ground, and the
+ground's picture is not touched. If the right button finds nothing, the bed there is painted into the
+ground: take it away with **LAYS: BAND**.
 
-A gravel bed picked in the palette (the **Railway** theme) or in the Decals strip opens PAINT BED with
-that bed. Paint the ground paints textures only.
+A gravel bed picked in the palette (the **Railway** theme) or in the Decals strip is a decoration like
+any other (see "Decorate"). Paint the ground paints textures only.
 
 **LAYS: BAND** is something else. It paints a band of gravel into the ground's picture under the rails
 the brush goes over, as three missions did instead of laying objects. It has **KIND**, **WIDTH** (28
@@ -1001,8 +1003,7 @@ next to it**.
 
 ### 8. Decorate
 
-**Decals** are grass, bushes, flowers, stones, paving, the gravel beds (they re-bed the track, see "The
-gravel bed" above), wrecks... In All objects each is in its land's theme, and all of them are in one
+**Decals** are grass, bushes, flowers, stones, paving, the gravel beds, wrecks... In All objects each is in its land's theme, and all of them are in one
 list, **DECORATIONS**, which `[` `]` put on the row above the bar from any tool. That row shows the
 theme (its arrows turn the pages) and names the decal under the pointer. Click one there, or use
 `[` `]`, to pick it.
@@ -1013,6 +1014,11 @@ theme (its arrows turn the pages) and names the decal under the pointer. Click o
 
 A decal picked in any theme of **All objects** is placed the same way. Trees, houses and the rest are
 in All objects too, and while one is to be placed the row above the bar shows its theme the same way.
+
+A gravel bed placed this way is a patch of gravel for decorating, anywhere: it sits as deep as under
+a rail, so it looks like the track's bed, and you can turn, lift, copy and delete it like any decal. One
+put exactly where a rail lies becomes that rail's bed (it then goes with the rail). To change the bed
+under the track itself, use the Track tool's PAINT BED ("The gravel bed" above).
 
 **Placing helps.** While something is to be placed, a row above the strip has these, all off at first
 (help page 30):
@@ -1307,7 +1313,9 @@ has) and the height (N):
 
 The **footbridge** is drawn as a path, like track, curves included, and floats on water. Over flat
 ground, a bridge at the track's level stands in the ground: lay water under it (Water and lava) or
-lower the ground. The Track tool's **ONTO BRIDGES** (on at first) lays rails over the deck of an
+lower the ground. Ground height never moves a bridge: lowering, flattening or smoothing the ground under
+it leaves every kind of bridge (and the rails on it) where it was. Raising ground through a bridge is up
+to you. The Track tool's **ONTO BRIDGES** (on at first) lays rails over the deck of an
 arched bridge or a span onto it.
 
 **Keys:**
