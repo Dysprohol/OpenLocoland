@@ -16722,24 +16722,39 @@ void draw_hint() {
     Box panel{};
     const bool has_panel = context_rect(panel);
     if (has_panel && panel.contains(mx, my)) return;
-    const std::string shown = std::string(" ") + text + " ";
-    const float cw = at<float>(font, V_SIZE_X), w = cw * shown.size();
+    // a mod's object to place, or selected: which mod it comes from, a line under the keys (docs/dev/mods.md "The mods a
+    // map uses")
+    std::vector<std::string> mods;
+    if (tool() == Tool::Place && !nothing_picked()) mods.push_back(mods_title_of(place_nvid()));
+    if (tool() == Tool::Select)
+        for (uint8_t* o : g_selection) {
+            const std::string mod = removed(o) ? std::string() : mods_title_of(nvid_of(o));
+            if (std::find(mods.begin(), mods.end(), mod) == mods.end()) mods.push_back(mod);
+        }
+    mods.erase(std::remove(mods.begin(), mods.end(), std::string()), mods.end());
+    std::string from;
+    for (size_t i = 0; i < mods.size() && i < 2; ++i) from += (i ? ", " : "") + mods[i];
+    if (mods.size() > 2) from += ", ...";
+    std::vector<std::string> shown = {std::string(" ") + text + " "};
+    if (!from.empty()) shown.push_back(" " + ui_printf(ui_format("HintFromMod", "from the mod %s"), from.c_str()) + " ");
+    const float cw = at<float>(font, V_SIZE_X), w = cw * (std::max)(shown[0].size(), shown.back().size());
+    const float hh = LINE_HEIGHT * shown.size();
     const Box v = ui_view();
     const bool track_hint = tool() == Tool::Track && !g_track_bed;   // on the map: the hint takes a side free of rails, or none
     auto place = [&](bool left, bool above, float& x, float& y) {
         x = left ? mx - 14 - w : mx + 14;
-        y = above ? my - 22 - LINE_HEIGHT : my + 22;   // below right of the arrow, as the game's tips
+        y = above ? my - 22 - hh : my + 22;   // below right of the arrow, as the game's tips
         if (x + w > v.r - 2) x = (std::max)(v.l + 2, v.r - 2 - w);
         if (x < v.l + 2) x = v.l + 2;
-        if (y + LINE_HEIGHT > v.b - 2) y = my - 22 - LINE_HEIGHT;   // above the bar
-        if (y + LINE_HEIGHT > rows_top() - 2) y = rows_top() - 2 - LINE_HEIGHT;   // and above the rows standing on it
-        if (track_hint && hint_over_rails(x, y, x + w, y + LINE_HEIGHT)) return false;   // the Track tool's: off the track
-        return !has_panel || x + w < panel.l || x > panel.r || y + LINE_HEIGHT < panel.t || y > panel.b;
+        if (y + hh > v.b - 2) y = my - 22 - hh;   // above the bar
+        if (y + hh > rows_top() - 2) y = rows_top() - 2 - hh;   // and above the rows standing on it
+        if (track_hint && hint_over_rails(x, y, x + w, y + hh)) return false;   // the Track tool's: off the track
+        return !has_panel || x + w < panel.l || x > panel.r || y + hh < panel.t || y > panel.b;
     };
     float x = 0, y = 0;
     if (!place(false, false, x, y) && !place(true, false, x, y) && !place(false, true, x, y) && !place(true, true, x, y))
         return;   // no side of the cursor is free of the panel
-    draw_text(FONT_TIPS, x, y, shown.c_str());
+    for (size_t k = 0; k < shown.size(); ++k) draw_text(FONT_TIPS, x, y + k * LINE_HEIGHT, shown[k].c_str());
 }
 
 // The placing helps' names and the X of the object to place.
@@ -19282,9 +19297,21 @@ const LabelTip LABEL_TIPS[] = {
     {"CtxHeight", "TipCtxHeight", "Height: above the ground (PgUp / PgDn, Home: on the ground)"},
 };
 
+// A text that stays where it is for the rest of the run (a row's statement holds a pointer to its text).
+const char* kept_text(const std::string& text) {
+    static std::set<std::string> texts;
+    return texts.insert(text).first->c_str();
+}
+
 std::vector<ContextRow> open_rows() {
     std::vector<ContextRow> rows;
     if (g_context) rows = context_rows(g_context);
+    if (g_context && !is_marker(g_context)) {   // a mod's object: which mod it comes from, first
+        const std::string mod = mods_title_of(nvid_of(g_context));
+        if (!mod.empty())
+            rows.insert(rows.begin(), ContextRow{{"CtxMod", "MOD:"}, {{{nullptr, kept_text(mod)}, true, nullptr}},
+                                                 {"TipCtxMod", "Mod: the mod this object comes from - the map needs it, and Export map packs it along"}});
+    }
     else if (g_context_line >= 0 && g_context_line < static_cast<int>(mission_push_lines().size())) rows = line_rows(g_context_line);
     for (ContextRow& r : rows)
         if (!r.tip.key && !*r.tip.english && r.label.key)

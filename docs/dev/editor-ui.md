@@ -17,8 +17,8 @@ the file's end and lets no exception out (a cut-off zip ended the game up to v0.
 takes the folder that holds its `.map`, only the files directly in it and by their names alone (so
 nothing is written outside `maps\<folder>\`), and checks that a map with a ground of its own carries
 it. The mods a map brings along travel with it (mods.md "Mods a map brings along"): the export packs
-`maps\<folder>\mods\` and the mods the map needs from `mods\` as `<folder>/mods/<id>/...`, data files
-only; the import takes only such files under `mods/`, every part of the path checked
+exactly the mods the map uses (mods.md "The mods a map uses"), from `maps\<folder>\mods\` or `mods\`, as
+`<folder>/mods/<id>/...`, data files only, and leaves out a mod of its folder that nothing uses; the import takes only such files under `mods/`, every part of the path checked
 (`mod_file_path`, `safe_part`), and writes them into `maps\<folder>\mods\`; Overwrite removes the old
 map's files and its `mods\` folder, nothing else. A map whose mods this run has not merged is opened
 only after a new start (`ImportDoneMods` asks; `restart_game`). A folder of that name on the custom maps page is overwritten when the player answers Yes

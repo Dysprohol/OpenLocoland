@@ -701,6 +701,123 @@ def mod_sources(mods_dir, maps_dir=None):
     return sorted(out, key=lambda o: (o[0].lower(), o[0])), notes
 
 
+def script_tags(text):
+    """The mods' types a script names by name, as mods_merge.h's script_tags: a number (or -1) with /*mod:name*/ right
+    after it - ["mod:name"] in the order written."""
+    out, c = [], text.find("/*")
+    while c >= 0:
+        d = c
+        while d > 0 and text[d - 1] in "0123456789":
+            d -= 1
+        if d != c:
+            if d > 0 and text[d - 1] == "-":
+                d -= 1
+            if not (d > 0 and text[d - 1].isascii() and (text[d - 1].isalnum() or text[d - 1] == "_")):
+                e = text.find("*/", c + 2)
+                if e < 0:
+                    break
+                tag = text[c + 2:e]
+                mod, colon, name = tag.partition(":")
+                if colon and good_folder_name(mod) and good_id(name):
+                    out.append(tag)
+        c = text.find("/*", c + 2)
+    return out
+
+
+def adds_objects(folder):
+    """Whether a mod adds object types of its own: a name (not a number, not mod:name) in the key column of its
+    objects.tsv, as mods_merge.h's adds_objects."""
+    path = os.path.join(folder, "objects.tsv")
+    if not os.path.isfile(path):
+        return False
+    rows, header = [], None
+    with open(path, encoding="utf-8-sig", errors="replace", newline="") as f:
+        for line in f.read().split("\n"):
+            line = line.rstrip("\r\n")
+            if not line.strip(SPACE) or line.startswith("#"):
+                continue
+            cells = line.split("\t")
+            if header is None:
+                header = cells
+            else:
+                rows.append(cells)
+    key = next((i for i, c in enumerate(header or []) if c in ("nvid", "NVid")), None)
+    if key is None or any(len(cells) > len(header) for cells in rows):   # read_tsv's error: the table is not read
+        return False
+    for cells in rows:
+        ident = cells[key].strip(SPACE) if key < len(cells) else ""
+        if mod_int(ident) is None and ":" not in ident and good_id(ident):
+            return True
+    return False
+
+
+def map_mods(map_dir, name, sources):
+    r"""The mods the map `name` of the folder `map_dir` uses, as mods_merge.h's map_mods: ([(id, why, source or None)] in
+    the order of their ids, [the ids of its own mods folder that nothing uses]). Used: the mods of its objects (<name>.mods),
+    the mods its scripts name (every .lgc of the folder), and what their requires= need, closed over; a mod of the map's
+    own mods folder that nothing uses is left out - unless it adds no object type (it only changes values): then it is
+    kept, with what it requires. `sources`: mod_sources of the game's mods and maps folders."""
+    uses, todo = [], []
+
+    def use(written):
+        ident = next((s[0] for s in sources if s[0].lower() == written.lower()), written)
+        for u in uses:
+            if u["id"].lower() == ident.lower():
+                return u
+        uses.append({"id": ident, "objects": [], "script": [], "needed_by": [], "kept": False})
+        todo.append(ident)
+        return uses[-1]
+
+    def add(items, item):
+        if item not in items:
+            items.append(item)
+    table = os.path.join(map_dir, name + ".mods")
+    if os.path.isfile(table):
+        for line in open(table, "rb").read().decode("latin-1").split("\n"):
+            line = line.rstrip("\r")
+            if not line or line[0] == "#" or "\t" not in line:
+                continue
+            ident = line.split("\t", 1)[1].strip(SPACE)
+            mod, colon, obj = ident.partition(":")
+            if colon and mod:
+                add(use(mod)["objects"], obj)
+    scripts = sorted((f for f in os.listdir(map_dir) if len(f) > 4 and f.lower().endswith(".lgc") and os.path.isfile(os.path.join(map_dir, f))),
+                     key=lambda f: (f.lower(), f)) if os.path.isdir(map_dir) else []
+    for s in scripts:
+        for tag in script_tags(open(os.path.join(map_dir, s), "rb").read().decode("latin-1")):
+            mod, _, obj = tag.partition(":")
+            add(use(mod)["script"], obj)
+
+    def source_of(ident):
+        return next((s for s in sources if s[0].lower() == ident.lower()), None)
+
+    def close():
+        while todo:
+            s = source_of(todo.pop(0))
+            if s:
+                for r in read_mod_ini(os.path.join(s[1], "mod.ini")).get("requires", "").split(","):
+                    if r.strip(SPACE):
+                        add(use(r.strip(SPACE))["needed_by"], s[0])
+    close()
+    left = []
+    for ident in mod_folders(os.path.join(map_dir, "mods")):
+        if any(u["id"].lower() == ident.lower() for u in uses):
+            continue
+        if adds_objects(os.path.join(map_dir, "mods", ident)):
+            left.append(ident)
+        else:
+            use(ident)["kept"] = True
+            close()
+    out = []
+    for u in sorted(uses, key=lambda u: (u["id"].lower(), u["id"])):
+        why = ([f"its objects: {', '.join(u['objects'])}"] if u["objects"] else []) + \
+              ([f"its script: {', '.join(u['script'])}"] if u["script"] else []) + \
+              ([f"needed by {', '.join(u['needed_by'])}"] if u["needed_by"] else []) + \
+              (["kept - in the map's mods folder, it adds no object type"] if u["kept"] else [])
+        out.append((u["id"], "; ".join(why), source_of(u["id"])))
+    return out, left
+
+
 def good_folder_name(name):
     return bool(name) and all(c.isascii() and (c.isalnum() or c in "-_") for c in name)
 

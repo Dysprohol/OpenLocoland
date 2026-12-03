@@ -16,8 +16,8 @@
 // are read from the package, by their names alone, so nothing is written outside maps\<new>\.
 //
 // The mods a map brings along (maps\<name>\mods\<id>\, docs/dev/mods.md) travel with it as <name>/mods/<id>/...: the
-// export packs that folder and the mods the map needs from elsewhere (its <map>.mods table, its scripts' tags, their
-// requires=: mods.cpp's mods_of_map) under mods/<id>/ too. A mod is data only, so only data files go in and come out
+// export packs the mods the map uses (its <map>.mods table, its scripts' tags, their requires=: mods.cpp's mods_map_use),
+// from its folder or from elsewhere, and leaves out a mod of its folder that nothing uses. A mod is data only, so only data files go in and come out
 // (mod_data_file: tables, texts, pictures, sounds), and every part of such a path is checked (safe_part): nothing of
 // it is written outside maps\<new>\mods\.
 #include "patch.h"
@@ -367,8 +367,8 @@ bool campaign_image(const std::string& image) {   // maps\lNN\lNN.vid of the gam
 // ---- export ----
 
 // Packs the map file `map` (maps\<name>\<name>.map - a game path, as the map's ground record has
-// them - saved) and its folder into the zip `zip`.
-bool exchange_export(const std::string& map, const std::string& zip, std::string& error, int& files) {
+// them - saved) and its folder into the zip `zip`; `mods` (when given) gets the mods it uses and those left out.
+bool exchange_export(const std::string& map, const std::string& zip, std::string& error, int& files, MapModsUse* mods) {
     const std::string folder = folder_part(map), name = base_name(map).substr(0, base_name(map).find_last_of('.'));
     std::vector<Entry> entries;
     std::string map_bytes = read_file(map);
@@ -402,16 +402,21 @@ bool exchange_export(const std::string& map, const std::string& zip, std::string
         entries.push_back({name + "/" + name + ".vid", picture});
         map_bytes = map_with_ground_image(map_bytes, folder + name + ".vid");
     }
-    // the mods it brings along, and those it needs from elsewhere (mods\<id>, another map's): as mods/<id>/...
-    pack_mod_tree(folder + "mods", name + "/mods", entries);
-    for (const std::string& rel : mods_of_map(map)) {
-        const std::string id = base_name(rel);
-        bool packed = starts_with_ci(rel, folder);
-        for (const Entry& e : entries) packed |= starts_with_ci(e.name, name + "/mods/" + id + "/");
-        if (packed) continue;
-        pack_mod_tree(rel, name + "/mods/" + id, entries);
-        patch::log("exchange: %s needs the mod %s - packed along from %s", map.c_str(), id.c_str(), rel.c_str());
+    // exactly the mods it uses (mods_map_use: its objects', its scripts', what they require, a values-only mod put into
+    // its folder by hand), each once from the copy the game takes (the newest version=, mods\ on a tie), as mods/<id>/...;
+    // a mod of its folder nothing uses stays out of the package (and in the folder)
+    const MapModsUse use = mods_map_use(map);
+    for (const MapModUse& m : use.used) {
+        if (m.rel.empty()) {
+            patch::log("exchange: %s uses the mod %s (%s) - not found as files, not packed", map.c_str(), m.id.c_str(), m.why.c_str());
+            continue;
+        }
+        pack_mod_tree(m.rel, name + "/mods/" + m.id, entries);
+        patch::log("exchange: %s uses the mod %s (%s) - packed from %s", map.c_str(), m.id.c_str(), m.why.c_str(), m.rel.c_str());
     }
+    for (const std::string& id : use.left)
+        patch::log("exchange: %s - the mod %s of its folder is not used on the map - left out of the package", map.c_str(), id.c_str());
+    if (mods) *mods = use;
     entries.insert(entries.begin(), {name + "/" + base_name(map), map_bytes});
     if (!write_file(zip, write_zip(entries))) {
         error = zip + " cannot be written";

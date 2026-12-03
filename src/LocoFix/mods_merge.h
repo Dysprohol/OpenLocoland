@@ -1183,6 +1183,178 @@ inline std::string numbers_text(const std::vector<std::pair<std::string, int>>& 
     return out;
 }
 
+// ---- the mods a map uses (docs/dev/mods.md "The mods a map uses"; res_tool.py map_mods, the same rule) ----
+
+// The mods' types a script names by name: a number (or -1) with "/*mod:name*/" right after it, as the editor writes
+// them and mods.cpp's renumber_script puts them right - "mod:name" each, in the order written.
+inline std::vector<std::string> script_tags(const std::string& text) {
+    std::vector<std::string> out;
+    const auto word = [](char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'; };
+    for (size_t c = text.find("/*"); c != std::string::npos; c = text.find("/*", c + 2)) {
+        size_t d = c;
+        while (d > 0 && text[d - 1] >= '0' && text[d - 1] <= '9') --d;
+        if (d == c) continue;
+        if (d > 0 && text[d - 1] == '-') --d;
+        if (d > 0 && word(text[d - 1])) continue;
+        const size_t e = text.find("*/", c + 2);
+        if (e == std::string::npos) break;
+        const std::string id = text.substr(c + 2, e - c - 2);
+        const size_t colon = id.find(':');
+        if (colon != std::string::npos && good_folder_name(id.substr(0, colon)) && good_id(id.substr(colon + 1))) out.push_back(id);
+    }
+    return out;
+}
+
+// Whether a mod adds object types of its own: a name (not a number of the game's, not another mod's mod:name) in the
+// key column of its objects.tsv. A mod without one only changes values, and nothing on a map can show it is used.
+inline bool adds_objects(const std::string& folder) {
+    Tsv tsv;
+    std::string why;
+    if (!is_file(folder + "\\objects.tsv") || !read_tsv(folder + "\\objects.tsv", "objects.tsv", tsv, why)) return false;
+    size_t key = tsv.columns.size();
+    for (size_t i = 0; i < tsv.columns.size(); ++i)
+        if (tsv.columns[i] == "nvid" || tsv.columns[i] == "NVid") key = i;
+    if (key == tsv.columns.size()) return false;
+    for (const auto& row : tsv.rows) {
+        const std::string id = trim(row.second[key]);
+        long long n = 0;
+        if (!parse_int(id, n) && id.find(':') == std::string::npos && good_id(id)) return true;
+    }
+    return false;
+}
+
+struct MapMod {
+    std::string id;      // the mod's folder name
+    std::string why;     // what of the map uses it
+    bool found = false;  // whether `source` is one: the mod is somewhere as files
+    ModSource source;    // the copy the game takes (mod_sources: the newest version=, mods\ on a tie)
+};
+struct MapMods {
+    std::vector<MapMod> used;         // the mods the map uses, in the order of their ids
+    std::vector<std::string> left;    // the mods of the map's own mods folder that nothing uses
+};
+
+// The mods the map `name` of the folder `map_dir` uses (its <name>.map's folder): the mods of its objects (<name>.mods,
+// the table every save writes: "1300<tab>gear-car:platform"), the mods its scripts name (every .lgc of the folder:
+// script_tags - what Mission settings writes, an author's own code), and what those need (requires= of their mod.ini,
+// closed over). A mod of the map's own mods folder that nothing of that uses is `left` - unless it adds no object type of
+// its own (adds_objects): such a mod only changes values, nothing can show it used, and the author put it there, so it
+// is kept, with what it requires. `sources`: mod_sources of the game's mods and maps folders.
+inline MapMods map_mods(const std::string& map_dir, const std::string& name, const std::vector<ModSource>& sources) {
+    struct Use {
+        std::string id;
+        std::vector<std::string> objects, script, needed_by;
+        bool kept = false;
+    };
+    std::vector<Use> uses;
+    std::vector<std::string> todo;   // ids whose requires= are still to be read
+    const auto use = [&](const std::string& written) -> Use& {
+        std::string id = written;
+        for (const ModSource& s : sources)
+            if (lower(s.id) == lower(written)) id = s.id;
+        for (Use& u : uses)
+            if (lower(u.id) == lower(id)) return u;
+        uses.push_back({id, {}, {}, {}, false});
+        todo.push_back(id);
+        return uses.back();
+    };
+    const auto add = [](std::vector<std::string>& list, const std::string& item) {
+        if (std::find(list.begin(), list.end(), item) == list.end()) list.push_back(item);
+    };
+    std::string text;
+    if (read_file(map_dir + "\\" + name + ".mods", text)) {
+        size_t a = 0;
+        while (a < text.size()) {
+            size_t b = text.find('\n', a);
+            if (b == std::string::npos) b = text.size();
+            std::string line = text.substr(a, b - a);
+            a = b + 1;
+            while (!line.empty() && line.back() == '\r') line.pop_back();
+            const size_t tab = line.find('\t');
+            if (line.empty() || line[0] == '#' || tab == std::string::npos) continue;
+            const std::string id = trim(line.substr(tab + 1));
+            const size_t colon = id.find(':');
+            if (colon == std::string::npos || colon == 0) continue;
+            add(use(id.substr(0, colon)).objects, id.substr(colon + 1));
+        }
+    }
+    std::vector<std::string> scripts;
+    WIN32_FIND_DATAA fd;
+    HANDLE h = FindFirstFileA((map_dir + "\\*.lgc").c_str(), &fd);
+    if (h != INVALID_HANDLE_VALUE) {
+        do {   // the name's own end (the pattern also takes a short name's: x.lgcx is X~1.LGC)
+            const std::string f = fd.cFileName;
+            if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && f.size() > 4 && lower(f.substr(f.size() - 4)) == ".lgc") scripts.push_back(f);
+        } while (FindNextFileA(h, &fd));
+        FindClose(h);
+    }
+    std::sort(scripts.begin(), scripts.end(), [](const std::string& x, const std::string& y) {
+        return lower(x) != lower(y) ? lower(x) < lower(y) : x < y;
+    });
+    for (const std::string& s : scripts)
+        if (read_file(map_dir + "\\" + s, text))
+            for (const std::string& tag : script_tags(text)) add(use(tag.substr(0, tag.find(':'))).script, tag.substr(tag.find(':') + 1));
+    const auto source_of = [&](const std::string& id) -> const ModSource* {
+        for (const ModSource& s : sources)
+            if (lower(s.id) == lower(id)) return &s;
+        return nullptr;
+    };
+    const auto close = [&]() {   // requires= of every mod taken, and of what they require
+        while (!todo.empty()) {
+            const std::string id = todo.front();
+            todo.erase(todo.begin());
+            const ModSource* s = source_of(id);
+            if (!s) continue;
+            const auto ini = read_mod_ini(s->path + "\\mod.ini");
+            const auto requires = ini.find("requires");
+            if (requires == ini.end()) continue;
+            size_t a = 0;   // split_list's commas
+            while (a <= requires->second.size()) {
+                size_t b = requires->second.find(',', a);
+                if (b == std::string::npos) b = requires->second.size();
+                const std::string r = trim(requires->second.substr(a, b - a));
+                if (!r.empty()) add(use(r).needed_by, s->id);
+                a = b + 1;
+            }
+        }
+    };
+    close();
+    MapMods out;
+    for (const std::string& id : mod_folders(map_dir + "\\mods")) {
+        bool taken = false;
+        for (const Use& u : uses) taken = taken || lower(u.id) == lower(id);
+        if (taken) continue;
+        if (adds_objects(map_dir + "\\mods\\" + id)) {
+            out.left.push_back(id);
+        } else {
+            use(id).kept = true;
+            close();
+        }
+    }
+    std::sort(uses.begin(), uses.end(), [](const Use& x, const Use& y) { return lower(x.id) != lower(y.id) ? lower(x.id) < lower(y.id) : x.id < y.id; });
+    const auto joined = [](const std::vector<std::string>& list) {
+        std::string t;
+        for (const std::string& s : list) t += (t.empty() ? "" : ", ") + s;
+        return t;
+    };
+    for (const Use& u : uses) {
+        MapMod m;
+        m.id = u.id;
+        std::vector<std::string> why;
+        if (!u.objects.empty()) why.push_back("its objects: " + joined(u.objects));
+        if (!u.script.empty()) why.push_back("its script: " + joined(u.script));
+        if (!u.needed_by.empty()) why.push_back("needed by " + joined(u.needed_by));
+        if (u.kept) why.push_back("kept - in the map's mods folder, it adds no object type");
+        for (const std::string& w : why) m.why += (m.why.empty() ? "" : "; ") + w;
+        if (const ModSource* s = source_of(u.id)) {
+            m.found = true;
+            m.source = *s;
+        }
+        out.used.push_back(m);
+    }
+    return out;
+}
+
 struct Owner {
     std::string mod;
     std::string bytes;

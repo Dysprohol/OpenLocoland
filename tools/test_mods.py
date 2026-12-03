@@ -472,6 +472,46 @@ MAP_CASES = {
     "map-no-map": ({"mods": {}, "maps": {"m1": {"g": own_vid("G", "1.0")}}}, {}, [], None),
 }
 
+VALUES_ONLY = "nvid\tmaxHp\n258\t5\n"   # a mod's objects.tsv that adds no type of its own
+
+# The mods a map uses (mods_merge.h map_mods, res_tool.py map_mods): case -> ({"mods": {folder: files}, "maps": {map:
+# {"files": {file: text}, "mods": {folder: files}}}}, the lines of the map m1 expected: "use <id> <copy> <why>",
+# "left <id>"). Every map gets its <map>.map.
+USE_CASES = {
+    "use-objects": ({"mods": {"a": mod("A", objects__tsv=mortar() + "cannon\tc\t0x4\tUNIT\t0x40\t0x17\t1\t1\t1\t1\t26\t1\tx\n"),
+                              "b": mod("B", objects__tsv=mortar())},
+                     "maps": {"m1": {"files": {"m1.mods": "# a comment\n1300\ta:mortar\r\n1302\tA:cannon\nbad line\n1303\t:x\n",
+                                               "m1.lgc": "// no mods named\nSetVid(258, 1);\n"}, "mods": {}}}},
+                    ["use a mods\\a its objects: mortar, cannon"]),
+    "use-requires": ({"mods": {"base": mod("Base", objects__tsv=mortar()), "user": mod("User", requires="base, other",
+                                                                                         objects__tsv=mortar("car")),
+                               "other": mod("Other", objects__tsv=VALUES_ONLY), "unused": mod("Unused", requires="base")},
+                      "maps": {"m1": {"files": {"m1.mods": "1301\tuser:car\n"}, "mods": {}}}},
+                     ["use base mods\\base needed by user", "use other mods\\other needed by user", "use user mods\\user its objects: car"]),
+    "use-script-only": ({"mods": {"a": mod("A", objects__tsv=mortar())},
+                         "maps": {"m1": {"files": {"m1.lgc": "x = 1300/*g:platform*/; y = -1/*gone:car*/;\n"
+                                                             "z = 1300 /*a:b*/; w = abc1300/*a:b*/; v = 12/*no colon*/;\n"
+                                                             "u = 12/*a:b c*/; t = 5/* a:mortar */; /* a:mortar */\n",
+                                                   "z-extra.lgc": "Car(1301/*g:gear*/, 1300/*G:platform*/);\n",
+                                                   "notes.lgc.txt": "1300/*a:mortar*/"}, "mods": {}},
+                                  "m2": {"files": {}, "mods": {"g": mod("G", objects__tsv=mortar("platform"))}}}},
+                        ["use g maps\\m2\\mods\\g its script: platform, gear", "use gone - its script: car"]),
+    "use-leftover": ({"mods": {"used": {"mod.ini": "[mod]\nname=Used\nversion=1.1\n", "objects.tsv": mortar()},
+                               "dep": mod("Dep", objects__tsv=mortar())},
+                      "maps": {"m1": {"files": {"m1.mods": "1300\tused:mortar\n"},
+                                      "mods": {"used": mod("Used", objects__tsv=mortar()),
+                                               "unused": mod("Unused", objects__tsv=mortar()),
+                                               "values": mod("Values", requires="dep", objects__tsv=VALUES_ONLY),
+                                               "plain": mod("Plain"),
+                                               "named": mod("Named", objects__tsv="nvid\tmaxHp\ndep:mortar\t5\n258\t6\n"),
+                                               "_hidden": mod("Hidden", objects__tsv=mortar()),
+                                               "no-ini": {"objects.tsv": mortar()}}}}},
+                     ["use dep mods\\dep needed by values", "use named maps\\m1\\mods\\named kept - in the map's mods folder, it adds no object type",
+                      "use plain maps\\m1\\mods\\plain kept - in the map's mods folder, it adds no object type",
+                      "use used mods\\used its objects: mortar",
+                      "use values maps\\m1\\mods\\values kept - in the map's mods folder, it adds no object type", "left unused"]),
+}
+
 
 def build_test_host():
     os.makedirs(OUT_DIR, exist_ok=True)
@@ -525,6 +565,37 @@ def run_case(res_path, mods_dir, work, numbers, maps_dir=None):
     res_tool.write_numbers(num_py, table)
     py = (report, [f"added {f}:" + "".join(f" {n}={v}" for n, v in added) for f, added in applied], data, open(num_py, "rb").read())
     return c, py
+
+
+def use_case(work, case, layout, expected):
+    """One case of USE_CASES: the mods the map m1 uses, by both; True when they agree and give what is expected."""
+    game = os.path.join(work, case)
+    if os.path.isdir(game):
+        shutil.rmtree(game)
+    mods_dir, maps_dir = os.path.join(game, "mods"), os.path.join(game, "maps")
+    write_case(mods_dir, layout["mods"])
+    os.makedirs(mods_dir, exist_ok=True)
+    for m, parts in layout["maps"].items():
+        write_case(os.path.join(maps_dir, m, "mods"), parts["mods"])
+        os.makedirs(os.path.join(maps_dir, m), exist_ok=True)
+        for file, content in dict(parts["files"], **{m + ".map": b"MAP"}).items():
+            with open(os.path.join(maps_dir, m, file), "wb") as f:
+                f.write(content if isinstance(content, bytes) else content.encode("utf-8"))
+    r = subprocess.run([TEST_EXE, "--map-mods", mods_dir, maps_dir, "m1"], capture_output=True, text=True, encoding="utf-8")
+    if r.returncode != 0:
+        raise SystemExit(f"test_mods.exe --map-mods failed: {r.stderr}")
+    c = r.stdout.splitlines()
+    used, left = res_tool.map_mods(os.path.join(maps_dir, "m1"), "m1", res_tool.mod_sources(mods_dir, maps_dir)[0])
+    py = [f"use {i} {s[2] if s else '-'} {why}" for i, why, s in used] + [f"left {i}" for i in left]
+    problems = []
+    if c != py:
+        problems.append("the lists differ:\n  C++:    " + "\n          ".join(c) + "\n  Python: " + "\n          ".join(py))
+    if py != expected:
+        problems.append("expected:\n          " + "\n          ".join(expected))
+    print(f"{case}: {'ok' if not problems else 'FAILED'}" + "".join("\n  " + p for p in problems))
+    for line in py:
+        print("    " + line)
+    return not problems
 
 
 def main(argv):
@@ -626,6 +697,9 @@ def main(argv):
     count, failed = restool_cases(res_path, work, sample)
     cases.update((f"restool {i}", None) for i in range(count))
     failures += failed
+    for case, (layout, expected) in USE_CASES.items():
+        failures += not use_case(work, case, layout, expected)
+        cases[case] = None
     print(f"{len(cases) - failures} of {len(cases)} cases agree")
     return 1 if failures else 0
 

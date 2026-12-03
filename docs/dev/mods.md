@@ -448,14 +448,49 @@ it merges again with only the maps' copies (numbered as before), and the mods of
 a map needs its mods to be whole. The MODS page lists a map's mod as "Gear platform (with the map gearcar)"
 (`ModWithMap` of `[Editor]`, every pack). Its script finds its types by their names, as above, so the map's
 numbers and its script are put right on another computer too. A map's mod is data, as every mod: the editor's
-export packs `maps\<map>\mods\` and the mods the map needs from elsewhere (its `<map>.mods` table, its
-scripts' `/*mod:name*/` tags and what their `requires=` names: `mods_of_map`) as `<map>/mods/<id>/...`, data
+export packs the mods the map uses (below), from `maps\<map>\mods\` or from elsewhere, as `<map>/mods/<id>/...`, data
 files only (`.ini .tsv .txt .vid .png .bmp .jpg .jpeg .wav`); the import takes only such files, every part of
 their paths a plain name (no `..`, no drive, no device name, no link followed), into `maps\<new>\mods\`, and
 on Overwrite only the old map's files and its `mods\` folder go (`editor_exchange.cpp`). A map imported with
 mods this run has not merged is opened only after a new start (the editor asks and starts the game again on
 it): opened at once, its objects of those mods would be left out - and lost at its next save. Rename and copy
 of a map take its `mods\` folder along.
+
+**The mods a map uses** (`mods_merge.h` `map_mods`, the same rule in `res_tool.py` `map_mods`; the editor's
+`mods.cpp` `mods_map_use`; the maintainer's request of 2026-12-03: the pack of mods really used on a map, not the
+leftovers of mods somebody tried and threw out). Worked out from the saved map's files, after every save and at the
+export:
+
+- the mods of its objects: `<map>.mods`, the table every save writes - every mod's object in SPR and in a unit's build
+  list. A linked part (a car's gun), a shell or a weapon a mod's type names is that mod's own or one of a mod its
+  `requires=` names (the merge refuses anything else, "Names, not numbers"), so it comes with the closure below;
+- the mods its scripts name: every `.lgc` of the map's folder, each number followed by `/*mod:name*/` (`script_tags`,
+  the form `renumber_script` puts right) - what Mission settings writes there (build lists, plans, arrivals, unlocks,
+  limits, prices, the orders' trains and targets, the car to bring) and an author's own code written the same way;
+- what those need: `requires=` of their mod.ini, closed over.
+
+Each is taken from the copy the game takes (`mod_sources` as the files are now: the highest `version=`, `mods\` on a
+tie), so a mod copied in after the start counts. A mod used but found nowhere as files is named all the same.
+
+A mod that only changes values - no object type of its own (`adds_objects`: no name in its objects.tsv's key column)
+- leaves nothing on a map to show it used, and its changes would reach every map of whoever imports this one (a map's
+mods apply to the whole game). The rule: it is never packed by itself (a used mod's `requires=` still brings it);
+put into the map's own `mods\` folder by the author, it is kept, with what it requires. A mod of that folder that adds
+object types and that nothing uses is left out of the package - not deleted from the folder.
+
+At a save (`editor.cpp` `save_map`) the status line ends "- uses mods: Gear platform, Mortar test", the SAVED box
+has the same line under the file, and one more when a used mod is found nowhere ("not found as files anywhere:
+gone-mod"; the box then stays 4 s); `LocoFix.log` has each mod's reason and copy ("editor: maps\x\x.map - mods:
+gear-car (its script: platform, mods\gear-car); ... spare (in its folder, not used)"). Nothing is asked or refused.
+The export packs exactly the used mods, each once, and its message adds the mods packed, those of the map's folder
+left out, and those found nowhere (`ExportModsPacked`, `ExportModsLeft`, `ExportModsNoFiles`; `LocoFix.log`
+"exchange: the message adds: ..."). A mod's name is mod.ini's `name=`, with the folder's id after it when another
+mod has the same name.
+
+Which mod an object comes from, in the editor (`mods_title_of`): its panel's first row MOD: (`CtxMod`), the hint
+under the cursor while the Place tool holds a mod's type or the selection holds one ("from the mod Mortar test",
+`HintFromMod`, a line under the tool's keys), and the palette window's line under the icons ("mod: Mortar test",
+`PaletteFromMod`, after the name and the VID).
 
 **Switching mods off.** The launcher's row under Cheat keys and All missions: the box **Mods** (ticked by
 default) and beside it the names of the mods in use - as many as the line holds, then "and N more", or "N in
@@ -641,6 +676,9 @@ row is the registry's `Mods` (DWORD, 1 when missing) next to the other options, 
 `launcher_layout.cpp`. `tools/res_tool.py mods` is the same rule in Python, and `tools/test_mods.py` compares
 the two - the bytes, the report, the types each mod added with their numbers and the number table - on 21
 cases (names and `requires=`, conflicts, errors, the number table kept, a full pool, new weapons and sounds, a
-mod's own files, odd values), on each mod of `examples/mods/`, and on 4 cases of mods the maps bring along (a
+mod's own files, odd values), on each mod of `examples/mods/`, on 4 cases of mods the maps bring along (a
 map's copy alone, a tie with `mods\`, a newer copy with a map, a mod folder whose map is gone: which copy, the
-notes, the picture's path).
+notes, the picture's path), and on 4 cases of the mods a map uses (`map_mods`: by its objects, needed by
+`requires=`, only in its scripts - another map's copy, one found nowhere, comments that are not tags -, and the
+map's own folder: a used mod packed from the newer copy in `mods\`, values-only mods kept with what they require,
+an unused one left).

@@ -100,6 +100,7 @@ void edit_end_strokes(const char* why);   // editor_edit.cpp: a stroke of the br
 void edit_keys_forget();                  // ... Ctrl, Shift, Alt as the keyboard has them
 void edit_message_saved(const std::string& map);
 void panel_saved(const std::string& file);   // editor_panel.cpp: the SAVED notice
+void panel_saved_lines(const std::string& mods, const std::string& warning);   // and the mods the map uses under it
 void edit_message_line(const std::string& text);
 void edit_message_size(const char* key, const char* english, int w, int h);
 void install_editor_edit();
@@ -782,6 +783,30 @@ bool save_no_memory(HWND window, bool run) {
     return true;
 }
 
+// The mods a saved map uses (mods.cpp mods_map_use, docs/dev/mods.md "The mods a map uses"): their names, those found
+// as files (`found`) or those found nowhere.
+std::string map_mod_names(const MapModsUse& m, bool found) {
+    std::string out;
+    for (const MapModUse& u : m.used)
+        if (u.rel.empty() != found) out += (out.empty() ? "" : ", ") + u.name;
+    return out;
+}
+
+// What the export's message adds: the mods packed along, the map folder's mods left out, the mods found nowhere.
+std::string export_mods_text(const MapModsUse& m) {
+    std::string out, left;
+    for (const std::string& id : m.left) left += (left.empty() ? "" : ", ") + id;
+    if (!map_mod_names(m, true).empty())
+        out += "\n\n" + ui_printf(ui_format("ExportModsPacked", "It takes along the mods it uses: %s."), map_mod_names(m, true).c_str());
+    if (!left.empty())
+        out += "\n\n" + ui_printf(ui_format("ExportModsLeft", "Left out, as nothing on the map uses them (they stay in the map's folder): %s."),
+                                  left.c_str());
+    if (!map_mod_names(m, false).empty())
+        out += "\n\n" + ui_printf(ui_format("ExportModsNoFiles", "Not found as files anywhere, so not in the package: %s. The map needs them."),
+                                  map_mod_names(m, false).c_str());
+    return out;
+}
+
 // `say`: the status line's "saved as" and the SAVED notice (not for the save before a move: save_moving says
 // the new name itself)
 bool save_map(const std::string& path, bool say = true) {
@@ -841,13 +866,31 @@ bool save_map(const std::string& path, bool say = true) {
     if (along) patch::log("editor: %s takes its ground along as %s", target.c_str(), image.c_str());
     // its mission: the script (a new map gets one), the texts, the custom maps page
     mission_save(target, from);
-    if (!say || scratch) return true;
+    if (scratch) return true;
+    // the mods it uses now (its objects' table and its script are written): named, and one plain line for a mod that is
+    // nowhere as files - nothing asked, nothing refused
+    const MapModsUse mods = mods_map_use(target);
+    std::string log;
+    for (const MapModUse& u : mods.used) log += (log.empty() ? "" : "; ") + u.id + " (" + u.why + ", " + (u.rel.empty() ? "no files" : u.rel) + ")";
+    for (const std::string& id : mods.left) log += (log.empty() ? "" : "; ") + id + " (in its folder, not used)";
+    if (!log.empty()) patch::log("editor: %s - mods: %s", target.c_str(), log.c_str());
+    if (!say) return true;
+    std::string uses;
+    for (const MapModUse& u : mods.used) uses += (uses.empty() ? "" : ", ") + u.name;
+    const std::string uses_line = uses.empty() ? "" : ui_printf(ui_format("ModsUsed", "uses mods: %s"), uses.c_str());
+    const std::string missing_line = map_mod_names(mods, false).empty()
+                                         ? ""
+                                         : ui_printf(ui_format("ModsNoFiles", "not found as files anywhere: %s"), map_mod_names(mods, false).c_str());
+    std::string note = uses_line.empty() ? "" : " - " + uses_line;
+    if (!missing_line.empty()) note += " - " + missing_line;
     if (mission_own_script())
         edit_message_line(ui_printf(ui_format("MsgSavedOwnScript", "saved as %s - its script as it was: the editor does not "
                                                                    "write it (Mission settings)"),
-                                    target.c_str()));
-    else edit_message_saved(target);
+                                    target.c_str()) + note);
+    else if (note.empty()) edit_message_saved(target);
+    else edit_message_line(ui_printf(ui_format("MsgSaved", "saved as %s"), target.c_str()) + note);
     panel_saved(target);   // SAVED in the middle of the view
+    panel_saved_lines(uses_line, missing_line);
     return true;
 }
 
@@ -1352,13 +1395,20 @@ bool export_current(HWND window, const std::string& zip_given) {
     if (zip.empty()) return false;
     std::string error;
     int files = 0;
-    const bool done = exchange_export(map, zip, error, files);
+    MapModsUse mods;
+    const bool done = exchange_export(map, zip, error, files, &mods);
     if (!done) patch::log("exchange: export failed: %s", error.c_str());
+    if (done && !export_mods_text(mods).empty()) {   // what the message says of the mods, for a test without the box
+        std::string said = export_mods_text(mods);
+        for (char& c : said)
+            if (c == '\n') c = ' ';
+        patch::log("exchange: the message adds:%s", said.c_str());
+    }
     if (asks())
         ask(window,
             done ? ui_printf(ui_format("ExportDone", "The map %s is packed into %s (%d files). Send the file; the other "
                                                      "player imports it with File > Import map."),
-                             name.c_str(), zip.c_str(), files)
+                             name.c_str(), zip.c_str(), files) + export_mods_text(mods)
                  : ui_printf(ui_format("ExportFailed", "The map could not be exported: %s"), error.c_str()),
             MB_OK | (done ? MB_ICONINFORMATION : MB_ICONWARNING));
     return done;
