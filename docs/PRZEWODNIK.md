@@ -934,7 +934,7 @@ przyciskiem PRZESTAW w panelu przyjazdów).
   przepada w błysku; strona TRANSPORT w Ustawieniach misji może z jej dowiezienia zrobić cel misji.
 
   Wagon staje na torze pod kursorem (gdy blisko są dwa tory - na bliższym), a postawiony blisko końca
-  pociągu na tym samym torze (do około półtorej długości wagonu wzdłuż toru) albo tuż obok jego ostatniego wagonu
+  pociągu na tym samym torze (tuż przy ostatnim wagonie, prawie na styk) albo tuż obok jego ostatniego wagonu
   dołącza się do niego - jeśli pociąg jest tej armii, którą wybrałeś dla wagonu; przy pociągu innej armii wagon
   stoi osobno, w wybranej armii. Zrób pociąg wroga: wybierz **WROG** w wierszu
   **ARMIA** palety (albo naciśnij `A` przy stawianiu lub na postawionym pociągu) i postaw lokomotywę i

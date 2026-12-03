@@ -1382,10 +1382,11 @@ y - z; where two tracks are within reach, the nearer one), facing along it - R t
 other way -, created there so that `Engine_Construct` (`Engine_PutOnRails`) puts its two ends on the
 rails (`keep_on_spot`: PutOnRails takes the rail point nearest in 3D, which beside a crossing may be
 the other track's - then the car is put again nearer the spot's point); next to a train's free end met
-along the rails within 72 px (a car and a half; 70 until 2026-12-02, then 140 for a day, from which a car
+along the rails within 36 px (the car put right at the train's end, a quarter of a car between them at most;
+70 until 2026-12-02, then 140 for a day and 72 for an hour, from which a car
 jumped to a train from much too far) it is coupled behind it (`Engine_AttachToTrain`), on
 a car in the middle of a train on the same link it is refused; where no end is met that way and the cursor is within
-40 px on the screen of a train's free end (`nearest_free_end`: a car standing beside the end, on another link or
+32 px on the screen of a train's free end (`nearest_free_end`: a car standing beside the end, on another link or
 where the cursor's own link leads nowhere), the car is placed at that end and coupled there. Only a train of the
 army the car is placed with is coupled to (`couples_with`: `place_army`, the palette's ARMY row, A, the bar's marker,
 or the missions' army with AS IN THE MISSIONS): next to a train of another army the car stands alone in its own army

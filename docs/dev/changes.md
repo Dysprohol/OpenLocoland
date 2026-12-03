@@ -1641,16 +1641,19 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       not on it), so neither "pumpkin" nor 545 found anything; a pumpkin is one type that grows from a bud a few
       pixels wide to the big orange one over its half minute (545's 30 frames), so it is offered once, its icon
       the grown frame - the take-off, the seed and the burst's bits are moments of the flight and are not offered.
-  149. a car placed in the editor joins a train only from close by (`editor_edit.cpp` `PLACE_COUPLE_REACH`,
-      `END_SNAP`; editor-ground.md "Trains, the vehicles' palette, patrols"; the maintainer, 2026-12-03: "it snaps
-      to the train from half a metre, that is definitely too far"). Since change 97 a car put on the track went to
-      the free end of a train met within 140 px along the rails and was coupled there, so it jumped up to two
-      cars' length from where it was put. The reach is 72 px now (the car's middle within a car and a half of the
-      train's end; it was 70 before change 97), and the other way - the cursor beside a train's free end on the
-      screen - 40 px instead of 60. A car put further away stands alone where it was put; C or the panel's COUPLE
-      still bring a train from up to 300 px. In the test rig on POLIGON, a gun car clicked 60, 110 and 135 px from
-      an engine's middle: the old build coupled all three (30, 83 and 111 px along the rails, the last one moved
-      88 px), the new one couples the first and leaves the other two where they were clicked.
+  149. a car placed in the editor joins a train only when put right at its end (`editor_edit.cpp`
+      `PLACE_COUPLE_REACH`, `END_SNAP`; editor-ground.md "Trains, the vehicles' palette, patrols"; the maintainer,
+      2026-12-03: "it snaps to the train from half a metre, that is definitely too far", and after a first cut to
+      72 px, with two pictures: "still too far - the most as in the picture beside it", the car put touching the
+      train's last car). Since change 97 a car put on the track went to the free end of a train met within 140 px
+      along the rails and was coupled there, so it jumped up to two cars' length from where it was put. The reach
+      is 36 px now (it was 70 before change 97): the car put down at the train's end with a quarter of a car between
+      them at most, their middles about 60 px apart; the other way - the cursor beside a train's free end on the
+      screen - 32 px instead of 60. A car put further away stands alone where it was put; C or the panel's COUPLE
+      still bring a train from up to 300 px. In the test rig on POLIGON, with the reach at 72, a gun car clicked
+      60, 110 and 135 px from an engine's middle: the old build coupled all three (30, 83 and 111 px along the
+      rails, the last one moved 88 px), the new one coupled the first and left the other two where they were
+      clicked.
   150. a car placed in the editor keeps the army chosen for it (`editor_edit.cpp` `couples_with`, `plan_car_at`;
       editor-ground.md "Trains, the vehicles' palette, patrols"; the maintainer, 2026-12-03: "switching the colour
       stopped working for the choice of the army of the object being placed"). A car put by a train's free end was
