@@ -233,7 +233,7 @@ The missions play as they always did. Here is what changed:
 Left of the menu's buttons stands a short column with four more, OpenLocoland's own, from the top:
 
 - **OL** opens the **OPENLOCOLAND** page: **CUSTOM MAPS** and **CUSTOM CAMPAIGNS**, for campaigns made
-  by players (there are none yet, and the page says so).
+  by players (see below).
 - The hammer and wrench (**Map editor**) starts the editor, see [the map editor](#5-the-map-editor).
 - The two arrows (**Multiplayer**) are a work in progress, so the button is off for now.
 - The cog (**Mods**) opens the **MODS** page: the mods the game found in its `mods` folder when it
@@ -263,6 +263,22 @@ lines, and a loop of track east of the bottom line gives you room to manoeuvre.
 A custom map is not a campaign mission. Winning it does not unlock missions or add to your campaign
 score, rank or the hall of fame. It has its own high score table. "Restart the mission" in the Esc
 menu plays it again, and when it ends you are back on the custom maps page.
+
+**CUSTOM CAMPAIGNS** are series of maps made by players, played one after another like the game's own
+missions. The game comes with one: **Alternative Story**. About ten missions are planned and the first
+one is ready - **Shen-Ka-Doo** by owczar, where you lead the assault on the Shen's capital. The other
+places say "NOT MADE YET" for now.
+
+- Click a campaign (or choose it with the up and down keys and press Enter) to see its missions. A lit
+  lamp means you can play it: the first mission, and each one after a mission you have won.
+- Click a mission to read its briefing, then **START GAME**. Win it and it says **WON**; the next one
+  opens. Lose or leave and you are back on the campaign's page, ready to try again.
+- Each player has their own progress in each campaign. The game's twenty missions, their scores and
+  your rank are not touched by it.
+- The hammer and wrench beside a mission opens its map in the editor. The editor saves it only under
+  a new name, so the campaign stays as it is.
+- A campaign is a folder in `maps\` with a `campaign.ini` in it and its maps in subfolders. If a map is
+  missing, its mission says so and the rest of the campaign still works.
 
 ## 5. The map editor
 

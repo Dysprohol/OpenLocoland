@@ -229,7 +229,7 @@ Misje grają się tak jak zawsze. Oto, co się zmieniło:
 Na lewo od przycisków menu stoi krótka kolumna z czterema kolejnymi, przyciskami OpenLocoland, od góry:
 
 - **OL** otwiera stronę **OPENLOCOLAND**: **WLASNE MAPY** i **WLASNE KAMPANIE**, na kampanie zrobione
-  przez graczy (na razie żadnej nie ma i strona to mówi).
+  przez graczy (o nich niżej).
 - Młotek i klucz (**Edytor map**) uruchamia edytor (zob. [edytor map](#5-edytor-map)).
 - Dwie strzałki (**Gra wieloosobowa**) to praca w toku, więc na razie przycisk jest wyłączony.
 - Zębatka (**Mody**) otwiera stronę **MODY**: mody, które gra znalazła w swoim folderze `mods` przy
@@ -259,6 +259,22 @@ patrolują jego linie, a pętla toru na wschód od dolnej linii daje miejsce na 
 Własna mapa nie jest misją kampanii. Jej wygranie nie odblokowuje misji i nie liczy się do wyniku
 kampanii, stopnia ani galerii chwały. Mapa ma własną tabelę wyników. „Ponów misję” w menu pod Esc
 zaczyna ją od nowa, a gdy się skończy, menu wraca na stronę własnych map.
+
+**WLASNE KAMPANIE** to serie map zrobionych przez graczy, grane jedna po drugiej jak misje samej gry.
+W grze jest jedna: **Alternative Story**. Planowanych jest około dziesięciu misji, a pierwsza jest już
+gotowa: **Shen-Ka-Doo** autorstwa owczar, w której prowadzisz szturm na stolicę Shen. Pozostałe
+miejsca mówią na razie „JESZCZE NIE ZROBIONA”.
+
+- Kliknij kampanię (albo wybierz ją strzałkami w górę i w dół i naciśnij Enter), żeby zobaczyć jej
+  misje. Zapalona lampka znaczy, że możesz w nią zagrać: pierwsza misja i każda po wygranej.
+- Kliknij misję, przeczytaj odprawę i naciśnij **URUCHOM GRE**. Wygrana misja ma napis **WYGRANA**
+  i otwiera następną. Po przegranej albo wyjściu wracasz na stronę kampanii i możesz spróbować jeszcze raz.
+- Każdy gracz ma w każdej kampanii własne postępy. Dwudziestu misji gry, ich wyników ani twojego
+  stopnia to nie zmienia.
+- Młotek i klucz obok misji otwierają jej mapę w edytorze. Edytor zapisze ją tylko pod nową nazwą,
+  więc kampania zostaje taka, jaka była.
+- Kampania to folder w `maps\` z plikiem `campaign.ini` i mapami w podfolderach. Gdy brakuje którejś
+  mapy, jej misja to mówi, a reszta kampanii działa dalej.
 
 ## 5. Edytor map
 

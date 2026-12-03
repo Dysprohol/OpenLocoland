@@ -1578,6 +1578,19 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       the repository's texts as they are, copied by the build; Setup carries them in its payload, records them as
       its own files and removes them with the rest on Uninstall. The original game's own `license.txt` or
       `readme.txt` of some editions stays in the game's folder, as before (release.md "The package's shape").
+  145. the players' campaigns are played (`campaigns.cpp`, `game/maps/menu.lgc.patch`, `initdefault.lgc.patch`,
+      `menuend.lgc.patch`; the maintainer, 2026-12-03: the first mission of the campaign Alternative Story, the map
+      Shen-Ka-Doo by owczar, properly fixed, about ten missions planned). CUSTOM CAMPAIGNS of the OPENLOCOLAND
+      page was a text page saying there were none; it lists the campaigns - a folder of `maps\` with a
+      `campaign.ini`, its maps in subfolders - and opens one: its places in order, each mission with its author,
+      a lit lamp for one that can be played, WON for one won, NOT MADE YET for a place without a map, NOT THERE
+      for a map missing from its folder (the rest of the campaign plays). A mission starts from its briefing as a
+      custom map; its win sets the player's progress `c<player>_<campaign>` beside the game's values (the
+      game's campaign, scores, rank and hall of fame untouched) and opens the next mission; a win, a loss or
+      Esc's exit come back to the campaign's page. A deleted player's progress goes with it. The game ships
+      Alternative Story with mission 1, owczar's map with the fixes of 2026-11-29 (formats.md "Campaigns"), its
+      ground without the part that is mission 1's own picture, which the build takes from the player's copy
+      (formats.md "A ground on a campaign mission's ground"). The thanks name owczar.
   146. an object type of no directions no longer crashes the game as it loads (`vid_record.cpp`, BUGS.md F44;
       `mods_merge.h` `apply_mod`, `tools/res_tool.py`; a modder's test mod on Discord, 2026-12-03, "will instantly
       crash the game"): `Vid_Read` divided 128 by the record's `nDir`, so a type of `nDir` 0 - a mod's, or a map's own

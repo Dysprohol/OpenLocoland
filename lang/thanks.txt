@@ -21,6 +21,7 @@ author | Dysprohol |
 credit | Danetry | the Czech translation of OpenLocoland
 credit | JohnVitoScaletta | the Czech fan translation of the game
 credit | just_Martin | the logo, the trailer and the official YouTube channel
+credit | owczar | the map Shen-Ka-Doo, the first mission of Alternative Story
 thanks | * | {everyone} who reported bugs and sent ideas on GitHub and Discord
 
 [en]
@@ -35,6 +36,7 @@ thanks_to = OpenLocoland - dziękuję też:
 credit Danetry = czeskie tłumaczenie OpenLocoland
 credit JohnVitoScaletta = czeskie fanowskie tłumaczenie gry
 credit just_Martin = logo, zwiastun i oficjalny kanał na YouTube
+credit owczar = mapa Shen-Ka-Doo, pierwsza misja kampanii Alternative Story
 thanks * = {wszystkim}, którzy zgłaszali błędy i przysyłali pomysły na GitHubie i Discordzie
 
 [cs]
@@ -44,6 +46,7 @@ thanks_to = OpenLocoland - děkuji také:
 credit Danetry = český překlad OpenLocoland
 credit JohnVitoScaletta = český fanouškovský překlad hry
 credit just_Martin = logo, trailer a oficiální kanál na YouTube
+credit owczar = mapa Shen-Ka-Doo, první mise kampaně Alternative Story
 thanks * = {všem}, kdo hlásili chyby a posílali nápady na GitHubu a Discordu
 
 [de]
@@ -53,6 +56,7 @@ thanks_to = OpenLocoland - Dank auch an:
 credit Danetry = tschechische Übersetzung von OpenLocoland
 credit JohnVitoScaletta = tschechische Fan-Übersetzung des Spiels
 credit just_Martin = Logo, Trailer und offizieller YouTube-Kanal
+credit owczar = die Karte Shen-Ka-Doo, die erste Mission von Alternative Story
 thanks * = {alle}, die Fehler gemeldet und Ideen geschickt haben, auf GitHub und Discord
 
 [hu]
@@ -62,6 +66,7 @@ thanks_to = OpenLocoland - köszönet még:
 credit Danetry = az OpenLocoland cseh fordítása
 credit JohnVitoScaletta = a játék cseh rajongói fordítása
 credit just_Martin = a logó, az előzetes és a hivatalos YouTube-csatorna
+credit owczar = a Shen-Ka-Doo térkép, az Alternative Story első küldetése
 thanks * = {mindenkinek}, aki hibát jelentett és ötletet küldött a GitHubon és a Discordon
 
 [ru]
@@ -71,4 +76,5 @@ thanks_to = OpenLocoland - спасибо также:
 credit Danetry = чешский перевод OpenLocoland
 credit JohnVitoScaletta = чешский любительский перевод игры
 credit just_Martin = логотип, трейлер и официальный канал на YouTube
+credit owczar = карта Shen-Ka-Doo, первая миссия кампании Alternative Story
 thanks * = {всем}, кто сообщал об ошибках и присылал идеи на GitHub и в Discord

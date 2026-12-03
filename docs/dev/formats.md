@@ -479,11 +479,10 @@ MODS. The menu's states 8 (`MENU_MODULE`), 9 (`MENU_CAMPAIGNS`) and 10 (`MENU_MO
 titles `MenuHeader8`-`10`.
 
 The page is the custom maps page's empty picture (VID 484) with two rows of lit lamps (VID 472):
-CUSTOM MAPS and CUSTOM CAMPAIGNS (`MenuModuleRow0`-`1`), the players' own maps and, later, their own
-campaigns. A click on a row opens it; up and down (or the wheel) choose a row, shown
-white, and Enter or Space opens it. CAMPAIGNS is a text page (`maps\campaign.lst`, its pages
-`maps\campaign1.txt`: English in `game/maps/`, the packs' in `lang/<code>/game/menus/`) that says
-there are none yet; its previous button and Esc go back to this page. The thanks are in Credits
+CUSTOM MAPS and CUSTOM CAMPAIGNS (`MenuModuleRow0`-`1`), the players' own maps and campaigns (below,
+"Campaigns"). A click on a row opens it; up and down (or the wheel) choose a row, shown
+white, and Enter or Space opens it. Until v0.2.14-beta.4 CAMPAIGNS was a text page (`maps\campaign.lst`,
+`maps\campaign1.txt`) that said there were none yet; `build.py` removes those two files (`OBSOLETE`). The thanks are in Credits
 alone, not on this page: `maps\thanks.lst` lists the thanks pages after `maps\menu5.lst`'s
 (`CreditsPage`, `MenuPageCount`), so they turn like Credits' and the previous button goes on into
 the game's credits. They are written at build time by `tools/thanks.py` from `lang/thanks.txt`, the
@@ -493,9 +492,8 @@ words longer than a page go on to the next one) - which the README's "Thanks" is
 (`tools/thanks.py --readme`): pages of the game's own format, at most 14 lines of 44 characters,
 CRLF, the pack's code page, the nicks white (ESC 07 ... ESC 02) and in their own letters, the
 rest in capitals; English in the root's `maps\`, a pack's own in `lang\<code>\maps\`.
-`check_lang.py` checks their letters against the packs' fonts, and their lines and widths, and the
-campaigns page's, against the page. Credits, Help and the campaigns page also turn with Page Up /
-Page Down and the mouse wheel.
+`check_lang.py` checks their letters against the packs' fonts, and their lines and widths against the
+page. Credits and Help also turn with Page Up / Page Down and the mouse wheel.
 
 The MODS page (`MENU_MODS`) lists the mods LocoFix found when the game started (the folders of
 `mods\` with a `mod.ini`: `src/LocoFix/mods.cpp`, `docs/dev/mods.md`) through three
@@ -508,14 +506,88 @@ page's last line says what to do when there are none (`MenuModsNone`), when they
 (`MenuModsOff`) or when one was not loaded (`MenuModsWhy`: `logs\mods.txt` says why). The page only
 shows; mods are switched in the launcher.
 
-Campaigns are not played yet. A proposal for their files, so a campaign can be one folder like a
-custom map: `maps\<campaign>\campaign.ini` in place of `<campaign>.map` - its title per language
-and `maps=` the folders of its maps in order - with each map a custom map in a subfolder
-(`maps\<campaign>\<map>\<map>.map`, its script, texts and `brief.lst` as now), the campaign's own
-first pages in `maps\<campaign>\brief.lst`, and each player's progress in the registry next to
-the campaign's (`c<player>_<campaign>`: the maps won). The page would list the folders that hold a
-`campaign.ini` as the custom maps page lists maps (LocoFix writes the list). Nothing of it is
-built.
+**Campaigns** (`src/LocoFix/campaigns.cpp`, `game/maps/menu.lgc.patch`, `initdefault.lgc.patch`,
+`menuend.lgc.patch`). A campaign of the players is one folder of `maps\`, as a custom map is: it holds
+`campaign.ini` (UTF-8, its `[campaign]` section) in place of a `.map`, and each of its maps is a custom
+map in a subfolder - `maps\<campaign>\<map>\<map>.map` with its script, texts and `brief.lst`, whose
+paths name that folder (`maps\\alternative_story\\SHEN-KA-DOO\\...` in the script). `title=` is its
+name (`title_<code>=` a pack's own; shown in the menu's capitals), `places=` the number of missions
+planned, `map<n>=` the folder of mission n's map and `by<n>=` its author's nick; a place without a map is
+not made yet, and `places` is at least the last `map<n>`. The game ships one, `alternative_story`
+(`game/maps.new/alternative_story/`: `build.py` copies a folder of `maps.new` with a `campaign.ini` as the
+campaign and packs each of its subfolders as one of its maps): Alternative Story, ten places, the first
+`SHEN-KA-DOO` by owczar (below, "A ground on a campaign mission's ground"). A campaign
+folder copied into `maps\` by hand is found as a custom map is.
+
+The menu's script cannot list folders nor read an ini: it asks LocoFix (the hook of `Script_CallExtern`,
+`restart.cpp`) - `CampaignCount()` (extern 234: looks through `maps\` again, the folders with a
+`campaign.ini`, by title), `CampaignPlaces(n)` (235) and `CampaignText(n, m, what)` (236), which the
+menu's small functions name: `CampaignFolder(n)` (what 0), `CampaignTitle(n)` (1), `CampaignMission(n, m)`
+(2: the folder of mission m's map, "" for a place not made), `CampaignMissionTitle(n, m)` (3: the folder's
+name in capitals, as a custom map's title), `CampaignMissionAuthor(n, m)` (4: the nick in its own letters,
+white - ESC 07 ... ESC 02 around it, as the thanks pages show nicks; the engine's `Text_Draw` takes ESC and
+a font VID in any text), `CampaignMissionProblem(n, m)` (5: why it cannot be played - `map_folder_problem`,
+the custom maps page's checks: not there, no ground image, no script ...) and `CampaignMissionMap(n, m)`
+(6: its `.map`). An extern's number is a byte of the bytecode (0x41-0xfe) and `export.lgc` declares most of
+65-254 for the engine: 232-238 are free, 240-254 the engine's own (`FirstTrain` 240, `SetPushLine` 243 ...).
+A first build took 240-250 and the menu's script stopped at its start ("'return' stack error", then a
+crash in `Script_CallFunction`): the engine's `FirstTrain` answered there, not LocoFix.
+
+The page (`MENU_CAMPAIGNS`, `CreateCampMenu`) is the custom maps page's picture with rows of its lamps,
+`CAMP_ROWS` (10) of them 18 px apart from `CAMP_Y`: first the campaigns, each with its title and the
+player's places won of all (`1 / 10`); a click on a row, or up / down / the wheel (the row chosen white)
+and Enter or Space, opens one. The page's header is then the campaign's title and the rows its places in
+order: the number, the mission's title and `BY` (`MenuCampaignBy`) with the author - a lit lamp for a
+mission that can be played (the first, and each one after a mission won), `WON` (`MenuCampaignWon`) at
+`CAMP_STATE_X` for one won, an unlit lamp for one further on, `NOT THERE` (`MenuCampaignMissing`) and no
+lamp for a mission whose map is not in its folder, and `NOT MADE YET` (`MenuCampaignNotMade`) alone for a
+place without a map. A mission whose map is there has the custom maps page's edit icon (VID 945, at
+`CAMP_EDIT_X`), which opens it in the editor (`CampEdit`, `StartEditor`). The last line (`CAMP_MSG_Y`)
+gives the progress (`MenuCampaignProgress`: MISSIONS WON: 1 / 10), or why a row cannot be opened (`MenuCampaignMissingWhy`, `MenuCampaignLockedWhy`, a problem of
+`CampaignMissionProblem`), or that there are no campaigns (`MenuCampaignsNone`); `check_lang.py` checks
+each text against its place (`CAMPAIGN_WIDTHS`). A mission opens its briefing (`maps\<campaign>\<map>\
+brief.lst`, `SetMenuBriefState(-2)`, paged as a custom map's), the previous button on its first page goes
+back to the campaign, and the start button loads the map as a custom map is loaded; a map gone meanwhile
+sends the page back with the reason. The previous button, the left arrow and Esc go back from a campaign
+to the list and from the list to the OPENLOCOLAND page; the page is made again when `maps\` changes while
+it is open (`CustomMapsChanged`).
+
+A mission knows it is a campaign's from its path. Every level's load passes LocoFix's
+`custom_maps_level_guard` (the `Level_Load` wrapper), which looks the path up (`campaigns_level_loading`:
+`maps\<campaign>\<map>\<map>.map` of a folder with a `campaign.ini` whose `map<n>` names it) and keeps
+the campaign and place until another level than the menu loads; the guard compiles such a map's script
+first, as a custom map's (`custom_folder_of`, `campaign_map_folder_of`). The map's script defines
+`CUSTOM_MAP` as any custom map's, so its high scores are its own and the game's progress and scores stay
+as they are, and `InitDefault` (`initdefault.lgc.patch`) asks `CampaignOfLevel()` (232) and
+`CampaignMissionOfLevel()` (233): for a campaign's mission it writes the campaign and the place into the
+player registry (`campaign`, `campaign_place` of `SOFTWARE\Gromada\steam\Players`) and the menu's
+return flag 3, for any other custom map 2 as before. A win - `ImmediateWin` and `InstantWin` of
+`menuend.lgc`, the root's and the Polish and English packs' - calls `CampaignWin()`, which sets the
+player's progress `c<player>_<campaign>` (the places won in order: 1 after mission 1) to the place won
+when it was lower; the game's own `l<player>`, `s<player>l<n>`, `r<player>` and its hall of fame are not
+touched. The menu, started with the flag 3, opens the page on the campaign of `campaign` (a loss, Esc's
+"exit to the main menu" and a win all come back so); with a script error the menu is opened by LocoFix
+(`CustomMapScriptError`) and `CampaignOfLevel()` still names the campaign, so the page says why there.
+Deleting a player deletes its `c<player>_<campaign>` of every campaign found (`DeletePlayer`). The
+editor opens a campaign's map as a custom map (File > Load, the edit tools, Run the level), but treats it
+as a map of the game (`game_folder_map`: `campaign_map_path`): Ctrl+S proposes a name of its own, it is
+not exported, renamed or deleted, and a campaign folder's name is not a name for a new map
+(`map_name_problem`, `NameCampaign`). Not built: a campaign's own first pages (a `brief.lst` of the
+campaign folder), editing a campaign in the editor, and more than `CAMP_ROWS` places or campaigns on
+the page (the page shows the first ten).
+
+**A ground on a campaign mission's ground** (`map_tool.py cut-base`). A map started in the editor on a
+mission of the game keeps part of that mission's ground picture as it was: owczar's Shen-Ka-Doo began on
+mission 1's (the gear's garden, top left; 375927 of its 1024 x 768 pixels are mission 1's, colour and
+height alike, 48 % of it and 6 % of the map's 2560 x 2304; the rest is painted with the editor's
+textures). That piece is the game's own picture, which the repository does not hold ("What must not be
+shared", release.md). So the repository keeps such a ground without it: `cut-base <vid folder> <base.vid>
+<its game path>` makes those pixels 0 in `ground.png` and `height.png`, marks them black in `base.png`
+(1 bit; white the author's own) and names the picture in `vid.json` (`base`, `baseX`, `baseY`); `pack`
+(and `build.py`, from the game it builds) takes them again from the player's own `maps\l01\l01.vid`
+(`fill_base`), so the `.vid` comes out byte for byte as the author's (checked for the original and the
+fixed one: `cmp` equal). `maps\l01\l01.vid` is the same file in every edition we know
+(`tools/editions/*.tsv`: one SHA-256).
 
 Without VID 949 (`patch_data.make_menu_buttons` refuses button pictures it does not know; `build.py`
 says so) the menu has no column buttons and works as before the page: the custom maps page is the

@@ -546,7 +546,14 @@ the early OpenRCT2 are shared:
 - an installer that applies the exe and data patches to the player's own Steam copy at
   install time (what `build.py` does) - `Setup.exe` of "Release";
 - dgVoodoo2 `DDraw.dll` and `D3DImm.dll` unmodified - its readme (2.87.5) allows shipping
-  "a game or game mod with unmodified individual dgVoodoo components"; credit Dege.
+  "a game or game mod with unmodified individual dgVoodoo components"; credit Dege;
+- a map a player made and lets the project ship (Shen-Ka-Doo by owczar, the first mission of
+  Alternative Story: his word, 2026-12-01; credited in `lang/thanks.txt` and as the author of the
+  commit that adds it), as its tables, script and texts - without what of it is the game's: the part
+  of its ground that is a mission's own picture is taken from the player's copy when the game is
+  built (formats.md "A ground on a campaign mission's ground"), and a text of the game the map's folder
+  carried unused (the Polish `l01rief2.txt`) is left out. Its painted rest is the editor's textures,
+  as POLIGON's picture is.
 
 **What must not be shared** without the rights holder's permission:
 - a patched `Locoland.exe` or any other game file;
