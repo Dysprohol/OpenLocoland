@@ -768,6 +768,9 @@ building or factory of the neutrals, or a fort or mine (VID 162, 165) of any arm
 tower within 150 px, gets the capture cursor (15, the click a move there; `Object_HasTowerNearby`); the rest
 of the map is a move (2). The enemy's hidden objects (its mines) are never under the cursor. On an editor
 map LocoFix takes the pirates as the enemy in these tests (editor-mission.md "The pirates for the player").
+The cursor itself is a sprite, `g_cursor` (class `Cursor`), which `Mouse_HandleMessage` moves to the mouse's map
+position on every `WM_NCHITTEST`; `World_Construct` makes it only after the graphics, the sound and the objects,
+while the window is up already, so a message before that found no cursor (BUGS.md F43).
 
 **The state bar** is a row of objects on layer 2000, created by `Player_ShowStateBar` (vtable slot 7)
 and hidden by `Player_HideStateBar` (slot 8). The order in which they are created fixes what each one

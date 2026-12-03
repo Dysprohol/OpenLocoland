@@ -1550,6 +1550,12 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       to it on the whole map, a placed one too, so nothing runs twice, and the editor says so when such a map is
       saved; an editor map of the template keeps its own runner alone. A mission nobody edited compiles the common
       runner empty and plays as before (editor-ground.md "Wholes on any map").
+  142. no read of the cursor before it exists (`mouse_coords.cpp`, BUGS.md F43; the Linux tests of 2026-12-03):
+      the mouse handling moves the game's cursor on every mouse position the window gets, but at the start the
+      window is up before the cursor is made, and a position then read through an empty pointer. The system
+      swallowed the fault and the game went on (Wine logged it three times a start); an emulator on an ARM phone
+      did not, and the game hung there. On Windows it did not happen in the test rig (the window gets no mouse
+      position that early). The cursor is now moved only when it exists; once it does, nothing changes.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
