@@ -891,6 +891,36 @@ neutral train guarding 400 px of the bottom line with the neutrals on ALL SIDES 
 train 337 px from its post at 2 s, followed it east and came back at 53 s (`factions: ... peaceful armies
 mask 0`); with the default it stayed on its post the whole run (mask 4).
 
+**The money crate is no side in a fight** (2026-12-03, the maintainer's question with a picture: why does a crate
+with money have attack settings?). The crate (VID 169) is picked up through the engine's targeting: its weapon (41:
+60 px, army 3) makes a train of another army within reach its goal, and the script's `F169_8` then gives the player
+100 for a train of ours (army 0) and ends the crate - for the enemy's (army 1) it ends with no money; a goal of
+another army does nothing. So the crate's army decides who can take it, and its behave bit 1 is its pick-up. The
+editor offered it every unit's rows: ARMY, IN A FIGHT (the pirates' rule, as army 3) and IT FIRES - whose NEVER
+cleared bit 1 and made a crate nobody could take. And `factions.cpp` treated a crate as one of the pirates: with the
+pirates set to ANSWERS ATTACKERS (`FACTIONS_PEACEFUL` 12) a crate of army 3 took only a goal it held a grudge
+against - none. Checked in the test rig on POLIGON copies made by the editor before the fix (a locomotive of ours
+on the top track, a crate 17 px from it), played; the money says whether the crate was taken:
+
+| crate's army | pirates ALL SIDES (mask 4), before / after | pirates ANSWER ATTACKERS (mask 12), before / after |
+|---|---|---|
+| 0 (ours) | no / no | no / no |
+| 1 (the enemy) | yes / yes | yes / yes |
+| 2 (the neutrals) | no / yes | no / yes |
+| 3 (the pirates, the game's) | yes / yes | **no** / yes |
+
+Now (`in_fights` in `editor_edit.cpp`, `may_target` in `factions.cpp`): a crate keeps the engine's own test whatever
+the fight rules of the map's armies (so it also no longer takes a neutral train as its goal, which paid nothing); its
+panel has no ARMY, IN A FIGHT or IT FIRES row; a crate placed is always army 3, A does not change it (`CRATE_ARMY`,
+`MsgCrateArmy`); and a map opened in the editor has its crates of another army, or without bit 1, put back as the
+game makes them (`edit_repair_crates`, said in the status line, kept with the next save) - a crate of army 0 could
+never be taken by the player, and one of army 1 or 2 would be another rule than the game's. The rule for the fight
+rows is the engine's: an object is a side in a fight when something can fight it - Object_FindTarget takes only a
+sprite type of a unit (a weapon's kind 4, 8 or 12 matches it), with hit points and without the VID flag 0x20000 - or
+when it has a gun of its own; the crate's weapon is no gun (nothing in objects.res says so: its own event does).
+That leaves out also a neutrals' or pirates' decoration (sprite type 1 or 2) and a mine (flag 0x20000, no weapon);
+the mine marker (VID 89, a unit's sprite type with 50 hit points) keeps the rows.
+
 **The pirates for the player** (2026-11-21, the maintainer's decision): on a map with FACTIONS the pirates
 look and handle like an enemy. The minimap draws them a dark grey, 0xff303030 (`minimap.cpp`; black at first, which hardly showed on the minimap's dark
 green - changed 2026-11-29; at Minimap_Draw's two loads of

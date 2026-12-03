@@ -217,6 +217,7 @@ constexpr int CURSOR_ARROW = 0, CURSOR_MOVE = 2, CURSOR_SELECT = 7, CURSOR_DELET
 constexpr int VID_GROUND = 1024, VID_DEPOT = 102, VID_WORKSHOP = 104, VID_GUN = 115, VID_SEMAPHORE = 152,
               VID_FORT = 162, VID_LOCOMOTIVE = 5, VID_CIRCLE = 460, VID_ICONS = 455, VID_CRATE = 169,
               VID_MINE = 86, VID_MINE_MARKER = 89;
+constexpr int CRATE_ARMY = 3;   // the money crate's army: the pirates', as the game makes every crate (its weapon's army)
 // the bar: the state bar's base, its side tiles (game/objects.override), the depot panel's strip,
 // the frame of the chosen slot, the editor's icons (patch_data.make_editor_icons) and two fonts:
 // the small one of the depot panel's keys and the mouse tips' one; the palette's icons (the chosen decal's)
@@ -2057,7 +2058,9 @@ int entry_army(const Entry& e) {
     const int row = panel_palette_army(palette_of(e));
     return row >= 0 ? row : g_picked_army[palette_of(e)];
 }
-int place_army() { return entry_army(entry()); }
+// The money crate is always the pirates' (CRATE_ARMY), whatever the palette's army row says: its army decides which
+// trains can take it (factions.cpp), and the game makes every crate so.
+int place_army() { return place_nvid() == VID_CRATE ? CRATE_ARMY : entry_army(entry()); }
 // The palette whose army row an entry follows (0 All objects, 1 Vehicles), -1 none.
 int army_row_of(const Entry& e) { return is_palette(e) ? palette_of(e) : side_entry(e) ? 0 : -1; }
 // The name of what is placed: the palette's object by its name, the bar's entries by theirs.
@@ -4128,6 +4131,11 @@ void faction_behave(uint8_t* o) {
 // The army of the selection: the object's and its guns' (a whole's: its faction, its other pieces army 0).
 void set_army(int army) {
     if (g_selection.empty() || class_of(g_selection[0]) == B_RAIL) return;
+    if (nvid_of(g_selection[0]) == VID_CRATE) {   // always the pirates' (CRATE_ARMY)
+        MESSAGE("MsgCrateArmy",
+                "a money crate is always the pirates' (army 3), as the game makes it: any train of ours or the enemy can take it");
+        return;
+    }
     const std::vector<State> before = states(g_selection);
     uint8_t* host = g_selection[0];
     const std::vector<Piece>& kinds = kinds_of(host);
@@ -16472,7 +16480,8 @@ std::vector<OptionGroup> delete_groups() {
 //   - no animation that makes another object (Vid.childNvid, VID_CHILD): the generators of smoke and sparks, and
 //     the ruins that a dying turns back into a building (the repair point's 105 makes a 104);
 //   - none of the VID flags VFLAG_IN_OBJECT_MAP (0x40: the engine finds it by its place - walls, the buildings of
-//     the decor, bridges, platforms), VFLAG_CRATE (0x20: the money crates a train picks up, and one ice stone),
+//     the decor, bridges, platforms), VFLAG_CRATE (0x20: the decor's boxes and barrels 176, 886, 888, 889, ice
+//     stones, the embankments, the platform - not the money crate 169, objects.res read 2026-12-03),
 //     VFLAG_DEAD (0x2000: the dead forts' guns and depot, Charybdis's dead pieces, the dead anthill, lanterns -
 //     what the missions put in place of something destroyed) and VFLAG_BOBBING (0x10000: it bobs up and down);
 //   - not a flat light spot, not a wreck, a flag, an effect of the palette's EFFECTS, a whole or a piece of one
@@ -17567,8 +17576,28 @@ void set_fires(uint8_t* o, bool on, const UiText& what) {
     MESSAGE("MsgFires", "%u armed units of VID %d fire: %s", static_cast<unsigned>(members.size()), nvid_of(o), what.get());
 }
 
-// A neutral's or a pirate's rows: what it does in a fight; armed, whether it fires on its own.
+// Whether an object is a side in a fight: something can fight it - Object_FindTarget's own test of a candidate
+// (factions.cpp): a sprite type of a unit (a weapon's kind 4, 8 or 12 matches it; 1 and 2, the decorations and the
+// money crate, no weapon's does), hit points, and not the VID flag 0x20000 (the mines) - or it has a gun of its own.
+// The money crate's weapon is no gun: it is how the crate is picked up (weapon 41, 60 px: it takes a train within
+// reach as its goal and the script's F169_8 pays and ends it); nothing in objects.res marks it so (its VID has no
+// flag of its own), the crate's event does, VID 169.
+bool in_fights(uint8_t* o) {
+    uint8_t* v = vid_of(o);
+    if (!v) return false;
+    const bool fought =
+        (at<uint32_t>(v, V_SPRITE_TYPE) & ~3u) != 0 && at<int>(v, V_MAX_HP) != 0 && !(at<uint32_t>(v, V_FLAGS) & 0x20000);
+    return fought || (nvid_of(o) != VID_CRATE && armed(o));
+}
+
+// A neutral's or a pirate's rows: what it does in a fight; armed, whether it fires on its own. Not for what is no side
+// in a fight (in_fights, the whole group: a fort's guns, a combat car's turret): the money crate - its IT FIRES: NEVER
+// (behave bit 1 cleared) made a crate no train could take, and its army's fight rule is not its own (the maintainer's
+// question of 2026-12-03: why does a crate with money have attack settings?) -, a neutrals' or pirates' decoration
+// (sprite type 1 or 2, unarmed) and a mine (VID flag 0x20000, unarmed).
 void faction_rows(uint8_t* o, std::vector<ContextRow>& rows) {
+    const std::vector<uint8_t*> group = group_of(o);
+    if (std::none_of(group.begin(), group.end(), in_fights)) return;
     const int army = army_of(o);
     const std::vector<uint8_t*> members = armed_of(o);
     const bool on = std::any_of(members.begin(), members.end(), [](uint8_t* m) { return (at<int>(m, O_BEHAVE) & 1) != 0; });
@@ -18050,7 +18079,7 @@ std::vector<ContextRow> context_rows(uint8_t* o) {
                               g_context = nullptr;
                               panel_open_arrivals();
                           }}}});
-    } else if (class_of(o) != B_RAIL) {
+    } else if (class_of(o) != B_RAIL && nvid != VID_CRATE) {   // a crate is always the pirates' (CRATE_ARMY)
         ContextRow army{{"CtxArmy", "ARMY:"}, {}};
         for (int a = 0; a < 4; ++a)
             army.choices.push_back({{ARMY_CHOICE_KEYS[a], ARMY_CHOICES[a]}, faction_of(o) == a, [a] { set_army(a); }});
@@ -20654,6 +20683,30 @@ void edit_assign_orders() {
         if (best) g_patrols[best] = {p.task, p.to_x, p.to_y, p.to_z, p.rebuild, p.rebuild_wait, p.target, p.wait, p.radius, p.chase};
         else patch::log("edit: no train of VID %d at %d,%d for its patrol", p.nvid, p.x, p.y);
     }
+}
+
+// editor.cpp, a map loaded (not the way back from Run the level): the money crates the editor let a map maker change
+// before 2026-12-03 put back as the game makes every crate - the pirates' (CRATE_ARMY), taking its goal on its own
+// (behave bit 1). A crate of another army, or with the panel's IT FIRES: NEVER, could not be taken by the player's
+// trains (changes.md 120). Said in the status line; the map is changed (saved with the next save).
+void edit_repair_crates() {
+    if (!mission_managed()) return;   // an editor map: the campaign's crates are the game's own
+    unsigned army = 0, behave = 0, crates = 0;
+    for_each_object([&](uint8_t* o) {
+        if (nvid_of(o) != VID_CRATE || removed(o)) return;
+        const bool other_army = army_of(o) != CRATE_ARMY, no_pick_up = !(at<int>(o, O_BEHAVE) & 1);
+        if (other_army) act(o, ACT_SET_ARMY, CRATE_ARMY);
+        if (no_pick_up) act(o, ACT_SET_BEHAVE, at<int>(o, O_BEHAVE) | 1);
+        army += other_army;
+        behave += no_pick_up;
+        crates += other_army || no_pick_up;
+    });
+    if (!crates) return;
+    g_dirty = true;
+    patch::log("edit: %u money crates put back to the pirates' army, %u given back their pick-up (behave bit 1)", army, behave);
+    MESSAGE("MsgCratesRepaired", "%u money crates put back as the game makes them (the pirates', army 3) - as they were, the player's "
+                                 "trains could not take them; save the map to keep it",
+            crates);
 }
 
 // editor.cpp after a level is held: the decals it has, for the bar.

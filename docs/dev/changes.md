@@ -1362,6 +1362,15 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       ONTO TRACK choice is now reachable where a crate is handled: with a crate selected in the Select tool N
       switches it, and the crate's panel has the row (OFF / ON) - before, N there switched the other objects'
       choice, which a crate does not follow. ON stays the default.
+  120. the money crate is no side in a fight (`editor_edit.cpp` `in_fights`, `factions.cpp` `may_target`,
+      editor-mission.md "The money crate is no side in a fight"; the maintainer's question of 2026-12-03 with a
+      picture: why does a crate with money have attack settings?): the crate's panel shows no ARMY, IN A FIGHT or
+      IT FIRES row any more, a crate is always the pirates' as the game makes it, and a map opened in the editor
+      has its crates put back so. Behind the rows was a real fault of editor maps: a crate is picked up through
+      the engine's targeting, so with the pirates set to ANSWERS ATTACKERS no train could take a crate, and a
+      crate set to NEVER fire, or of our own army, could never be taken either. Now a crate takes its goal by the
+      game's own rule whatever the map's fight rules (checked in the test rig, also on maps saved before the
+      fix). Decorations and mines of the neutrals or the pirates lose the fight rows too: nothing fights them.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

@@ -106,6 +106,7 @@ void install_editor_edit();
 void edit_level_held();
 void edit_army_colours();
 void edit_repair_depth();   // editor_edit.cpp: an older version's depth over the ground, repaired
+void edit_repair_crates();  // editor_edit.cpp: money crates of another army or without their pick-up, put right
 void edit_touch();
 void edit_flood_sheet(bool changed);   // editor_edit.cpp: the rising water's sheet over the map at its start level; `changed`: its settings were
 void edit_assign_orders();   // editor_edit.cpp
@@ -1968,6 +1969,7 @@ void editor_level_loaded(void* w) {
                     edit_message_size("MsgMapLarge", "a big map (%d x %d px): when painting the ground, save often", pw, ph);
             }
             edit_repair_depth();
+            edit_repair_crates();
         }
         // a script that does not compile: the level is held without it (script_check.cpp), said last so
         // the status line keeps it

@@ -148,6 +148,13 @@ void __cdecl note_hit(void* target, void* source) {
     }
 }
 
+// The money crate (VID 169) takes its goal through Object_FindTarget too: its weapon (41: 60 px, the crate's army 3)
+// is how it is picked up - a train of another army within reach becomes its goal, and the script's F169_8 pays the
+// player 100 for one of ours and ends the crate. It is no side in a fight, so the map's fight rules are not its own:
+// it keeps the engine's test. Before 2026-12-03 a map whose pirates answer only whoever attacks them
+// (FACTIONS_PEACEFUL with bit 3) made every crate of army 3 one of those pirates - no train could ever take it.
+constexpr int VID_CRATE = 169;
+
 // Object_FindTarget's army test: 1 when `shooter` may take `target` (see above).
 int __cdecl may_target(void* shooter, void* target) {
     const int from = army(shooter), to = army(target);
@@ -157,7 +164,8 @@ int __cdecl may_target(void* shooter, void* target) {
     if (at<uint32_t>(vid, V_FLAGS) & 0x20000) return 0;
     const bool neutral_trains = (at<uint32_t>(*reinterpret_cast<void**>(G_WORLD), WORLD_FLAGS) & 2) != 0 &&
                                 from == 1 && at<int>(vid, V_CLASS) == 0x15;
-    if (g_on) {   // a peaceful army fires only at whom it holds a grudge against; an army against all sides
+    const bool crate = at<int>(at<void*>(shooter, O_VID), 4) == VID_CRATE;   // Vid.nvid
+    if (g_on && !crate) {   // a peaceful army fires only at whom it holds a grudge against; an army against all sides
                   // (neither ours nor the enemy, not peaceful) fires at the peaceful ones too
         if (peaceful(from)) return holds_grudge(shooter, to);
         if (peaceful(to)) return from > 1 || any_army || (to == NEUTRAL && neutral_trains) || holds_grudge(target, from);
