@@ -621,7 +621,86 @@ per direction the frames of each animation it names - in the file ordered by ani
 then step (a `STAND` 1 and `FIGHT` 6 gun in 32 directions: 32 + 32 x 6 = 224 frames). `sizeX/Y/Z` are the box
 the game hits and picks. A dead form is a type of its own with its own picture. Whatever tool draws it, the
 mod needs a `.vid` of that layout - a sprite with its frames in that order, the height of each pixel
-(imageFlags 4) and the shadow points - for the game to draw, cover and shade it as its own.
+(imageFlags 4) and the shadow points - for the game to draw, cover and shade it as its own (points missing from a
+picture with heights LocoFix makes, below).
+
+**Turning, shadow and where the object stands** (a modder's tree made with an outside Blender exporter, Discord
+2026-12-03: its row `spriteType 2, OBJECT, flags 1, sizes 384, nDir 5`, no animation rows; changes.md 137; MODDING.md
+step 4 has the same for modders). What the engine does, from the decompiled code:
+
+- *The look of a direction.* `Object_SetDirection` (0x448660) and `Object_SetAnimation` (0x4488c0) set an object's
+  frames to `animFirstFrame[ani] + ((direction + dirHalfStep) & 255) * nDir >> 8) * animFrameCount[ani]`; both arrays
+  are made by `Vid_Read` (0x44dd80) from the row's 17 `frames` (`animFrames`): an animation with frames starts after
+  the ones before it, one without borrows the count of the first animation that has some (`animFirstFrame` 0), and a
+  type with no frames at all has 0 everywhere - every direction is frame 0. `Object_Construct` (0x4457e0) starts it in
+  `STAND` (`DEATH` when `STAND` has none and `DEATH` has some). `nDir` may be any count (`dirHalfStep` = 128 / nDir;
+  `Vid_Read` lowers it to the picture's frames when there are fewer, "noCadr < noDir"): 5 is as good as the game's 4, 6, 8
+  and 16 of its trees and bushes, and R / E step through any count (`turn_step`, GitHub issue #20). A mod's new type
+  starts with every value 0, so one made only in `objects.tsv` had no frames and stood in frame 0 whatever its turn.
+  **The merge now gives a new type whose 17 animations have no frames `STAND 1`** (`mods_merge.h` `apply_mod`, the same in
+  `res_tool.py`; not an owner's value, so a mod that requires it may still give it animations), and the mod's line in
+  `logs\mods.txt` ends "- no animation rows, so STAND 1 (a frame a direction): tree, ...". Of `nDir` 1 that is the frame
+  0 it showed anyway. The game's own types all have their rows (VID 530, the one without any, has `nDir` 1).
+- *The editor's preview* (`editor_edit.cpp` `frame_for`) took the row's `STAND` frames (at least 1) instead of the
+  engine's arrays, so it turned such a type through its looks while the placed object showed frame 0. It now takes
+  `animFirstFrame[0] + index * animFrameCount[0]` as the engine does, and R / E count the looks as the engine shows them
+  (`looks_of`: 1 when `animFrameCount[0]` is 0 - "VID n has one direction only", as for `nDir` 1). Of the game's 760
+  types with a picture, the old and the new frame differ only for 14 of sprite type `U_Cannon` with no `STAND` frames
+  (shells and debris: 272, 301, 304, 312, 325, 375-377, 382, 394, 395, 403, 587, 596), which the editor never offers;
+  the looks of everything it places are as before (a script simulating `Vid_Read` over `objects.res` and the pictures'
+  frame counts).
+- *The shadow* is drawn from the frame's own points (`SpriteVid_DrawShadow`, 0x451df0; engine.md "Shadows"): short n,
+  then n x (x, y, z), x and y counted from the top-left of the picture's box (its HEAD width and height, centred on the
+  object), drawn at (x, y - z) and stretched to the ground at x + 0.35 z, y - 0.7 z, as a strip of 2n + 2 vertices in a
+  buffer on the stack (0x3000 bytes: 255 points at most). n = 0 draws nothing; so does a single point (a strip of one
+  point and its own copy), the way to have a picture with heights cast none. The VID flag 0x400 hides the object (the
+  scripts' `VID_HIDE`), its shadow with it. 288 of the game's 596 pictures have points; 63 have heights and none (the
+  rails 600-611, the mine 86, the lantern plant 216, the golem 409 ...), 88 neither, and 307cann has points of height 0
+  without heights. Nothing in `objects.res` says anything of a shadow.
+- *Points made for a mod's picture* (`vid_shadow.h`, `mods.cpp` `make_shadows`): a picture of a mod's own folder (or a
+  map's mod's) with no points in any frame and the pixels' heights (imageFlags 1 | 4 | 8, `0xd`, as the game's own and
+  `to_vid.py`'s) gets points by the game's rule - the outline of each frame's largest 8-connected piece, traced clockwise
+  from its top-left pixel, every third pixel, (x, y + z, z) with z = height / 8 - 128 (0 at least), halved while over
+  255. Measured on the game: with their own points taken away, the made ones lie within 6 px of 90 % or more of the
+  game's points in 284 of the 288 pictures that have them (`tools\test_vid_shadow.cpp`; the four others - 214, 255, 279,
+  850 - carry points of only a part of the picture). The copy is written as the game opens `objects.res`, to
+  `mods\.merged\shadows\<mod>\<its path>` (only when its bytes change), and the game is given it when it opens the mod's
+  file (`CreateFileA_mods`); the mod's file and the merged `objects.res` stay as they are. `logs\mods.txt`: "looktest:tree:
+  its picture vid\tree5.vid has no shadow points - made from its pixels' heights for 5 frames (mods\.merged\shadows\...)",
+  or "... has no shadow points and no heights of its pixels (imageFlags 0x9, not 0xd: 1 | 4 | 8) - it casts no shadow". A
+  picture with points of its own, a texture or compressed frames is opened as it is. A picture without heights gets
+  none: a point needs its height, and a flat card stood up at the lowest row would be a guess that is wrong for anything
+  lying on the ground. (The test tree without heights, imageFlags 0x9, placed on the template map's ground, was drawn
+  neither under the cursor nor placed nor in play; on that map the editor's own selection ring, VID_CIRCLE, a picture
+  without heights too, did not show either, for the game's tree 123 as for the mod's - so it is likely that map's
+  ground against pictures without heights, not looked into further; the
+  game's own pictures without heights are those of 101 types of sprite type U_Sprite, U_Menu and U_Cannon - the
+  interface, shells and a few sprites -, none of a decoration, building or unit.) The game's
+  own pictures are never given points (`make_shadows` looks only at the mods' folders).
+  `test_vid_shadow.exe --make <in.vid> <out.vid>` writes such a copy for a look, `--strip` a picture without its points.
+- *Where it stands, the ring and the corner marks.* `SpriteVid_Draw` puts the picture's box (HEAD width x height) with
+  its middle at the object's (x, y - z), and the object stands on its (x, y): the middle of the box is the foot. The
+  game's sprites are drawn so: the small tree 123's box is 150 x 150, the tree in rows 33-83, its foot a few pixels below
+  row 75; the big tree 122's 256 x 256, rows 25-130. A tool that crops the box to the drawn pixels puts the middle halfway
+  up, and that point is where the game takes the object to be: the ground's height under it, the ring, the box it is
+  picked and hit by. (Its shadow still meets the foot: the points are counted from the same box.) The editor's yellow ring (VID_CIRCLE, `circle`)
+  is drawn at the object's place, so it shows that point; the corner marks of a selection go round the frame's drawn
+  pixels (`marked_box`, `frame_pixels_box`; a picture without imageFlags 1, which the editor does not read, gets its
+  box from the sizes). `sizeX`, `sizeY`, `sizeZ` are pixels: the box `GetSpriteScr` (0x41fe80) picks by in play - x
+  within half `sizeX`, the screen y from (y - z) - `sizeZ` - half `sizeY` to (y - z) + half `sizeY`, the smallest box of
+  those under the pointer first - and the box shells and blasts hit. The fix for a cropped picture is the picture's: a
+  box as tall below the foot as above it (`make_looktest.py` in the test notes makes both kinds). A proposal, not built:
+  the editor could say in the panel's MOD line when a mod's picture's lowest drawn row lies far below its middle.
+- *Checked in the rig* (2026-12-03, the template map, English, 1024 x 768 and 1920 x 1080) with a test mod of trees of
+  five looks drawn for it (each look's crown its own colour; no animation rows; pictures with heights and no points, one
+  cropped as the modder's, one with the foot in the middle, one without heights; one type of class 8): `mods.txt` gave
+  the four types `STAND 1` and named the two pictures given points and the one that cannot have them; five of each
+  placed with R between them stood in the five looks the cursor showed (directions 0, 51, 102, 153, 204), cast shadows,
+  were saved, loaded again the same and played the same (the class 8 one painted into the ground without a shadow in
+  play, as the game's decals); the cropped tree stood with its middle where it was put (its foot 35 px lower), the
+  other with its foot there; the corner marks of a selection fitted both pictures. The game's own trees and bushes (123, 134,
+  936) placed through their looks without mods as before. The pictures: `build\rig\looks1` - `looks3` of the branch.
+  Not seen there: the yellow ring (see above); the modder's own screenshot shows it halfway up his cropped tree.
 
 **Checked in the test rig** (2026-12-01 and 02, on POLIGON): the palette's search finds the mortar in English
 (Mortar), Polish (Moździerz) and Czech (Moždíř); one of ours and one of the enemy's 450 px apart fire at each

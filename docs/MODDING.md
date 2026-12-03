@@ -174,6 +174,43 @@ python tools\map_tool.py pack <sprite folder> mods\my-mod\vid\my_gun.vid
 Change the model in the script (or the `.blend` beside it) and render again. [dev/mods.md](dev/mods.md)
 "A picture of one's own" has the camera, the light and the frame order the game expects.
 
+### Turning, shadow and where the object stands
+
+Say you made a tree in another tool and it comes out as one `.vid` with five looks. Three things decide how it
+behaves, and none of them is a special setting.
+
+**Turning.** `nDir` in `objects.tsv` is how many looks (directions) the picture has, and any count works: 1, 4, 5,
+8, 32. In the editor R and E step through them. Which frame the game shows also depends on `animations.tsv`: its
+`STAND` row says how many frames each direction has. The game's own trees have `STAND 1` - one frame a look. A new
+thing with no animation rows at all gets `STAND 1` from the game by itself, and `logs\mods.txt` says so ("no animation
+rows, so STAND 1"). Older test versions did not do that, and every turn of such a tree showed its first look once it
+was placed; there you add the row yourself:
+
+```
+nvid	anim	frames
+spiral_tree	STAND	1
+```
+
+**Shadow.** The shadow is not a setting in the tables. It is stored in the picture: every frame carries a short list
+of points along its outline, each with its height, and the game stretches the shadow from them away from the sun.
+`to_vid.py` writes them from the heights of the pixels. If your tool leaves them out but writes the heights (a
+picture with depth, like the game's own), the game now makes the points itself when it starts - your file stays as
+it is, the made copy goes to `mods\.merged\shadows\`, and `logs\mods.txt` says which pictures got them. A picture
+without heights casts no shadow; `logs\mods.txt` says that too. Better give your pictures heights anyway: every
+decoration, building and unit of the game has them, and the game hides and covers things by them. If a picture should cast none (something flat),
+give each frame a single point.
+
+**Where it stands.** The game stands an object on the middle of its picture's frame. That is where the editor's
+yellow ring goes and where the tree meets the ground. So the foot of the trunk has to be in the middle of the frame,
+and the frame is mostly empty below it: the game's small tree has a frame 150 px tall, the tree drawn from row 33
+down to row 83, its foot a few pixels below the middle (75). A tool that crops the frame to the tree puts the middle halfway up the trunk, and the tree floats - make the
+canvas taller below the tree (as tall below the foot as the tree is above it). The selection's corner marks go round
+the drawn pixels, so they fit by themselves.
+
+`sizeX`, `sizeY` and `sizeZ` are pixels: how wide, how deep on the ground and how high the thing is. They are the box
+the game hits and picks: shells, the mouse in play, and the editor for a picture it cannot read. The game's trees
+have 71 / 47 / 80 (a big one) or 38 / 32 / 48 (a small one); 384 would make a tree you can click from far away.
+
 **An icon** (the state bar, a factory's panel, the editor) is optional. Without one, the game makes it for
 you from the picture: the object turned toward you, in grey, on the game's dark cell with the gold frame,
 just like the game's own icons. If you want to draw your own, save it as `icons\<name>.png` (the name from
