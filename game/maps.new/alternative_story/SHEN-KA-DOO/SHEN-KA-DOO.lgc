@@ -9,13 +9,15 @@
 // <editor> the mission's settings - written by the map editor when the map is saved
 // title: SHEN-KA-DOO
 #define LEVEL 0
-#define CUSTOM_MAP "maps\\SHEN-KA-DOO\\SHEN-KA-DOO.map"
+#define CUSTOM_MAP "maps\\alternative_story\\SHEN-KA-DOO\\SHEN-KA-DOO.map"
 #define MONEY 400
 #define START_DAYNIGHT 1
 #define RAIN 2
 #define RAIN_TYPE 2
 #define NUKE 0
-#define MUXI 0
+#define PLAYER_SIDE 1
+#define WATER_Z 50
+#define MUXI 7
 #define MUXI_NVID 268
 #define CIVIL 0
 #define SQUALL 1
@@ -57,12 +59,12 @@ MissionMusic()
     return MUSIC_FILE2;
   return "";
 }
-#define OBJECTIVES_FILE "maps\\SHEN-KA-DOO\\objectives.txt"
-#define WIN_FILE "maps\\SHEN-KA-DOO\\win.txt"
-#define LOOSE_FILE "maps\\SHEN-KA-DOO\\loose.txt"
-#define BRIEF_LIST "maps\\SHEN-KA-DOO\\brief.lst"
+#define OBJECTIVES_FILE "maps\\alternative_story\\SHEN-KA-DOO\\objectives.txt"
+#define WIN_FILE "maps\\alternative_story\\SHEN-KA-DOO\\win.txt"
+#define LOOSE_FILE "maps\\alternative_story\\SHEN-KA-DOO\\loose.txt"
+#define BRIEF_LIST "maps\\alternative_story\\SHEN-KA-DOO\\brief.lst"
 #define BRIEF_HEADER "SHEN-KA-DOO"
-#define HISCORES_FILE "maps\\SHEN-KA-DOO\\hiscores"
+#define HISCORES_FILE "maps\\alternative_story\\SHEN-KA-DOO\\hiscores"
 #define PLAYER_REINFORCEMENT 2
 int player_reinforcement_train[]={5,0};
 #define LIMIT_ATACKERS 2
@@ -73,29 +75,29 @@ int this_train64[]={82,82,5,0};
 #define ARRIVALS 2
 int this_train4[]={10,45,20,20,20,0};
 int this_train16[]={25,10,30,25,85,0};
-#define ATA_PATROL0_X1 585
-#define ATA_PATROL0_Y1 411
-#define ATA_PATROL0_X2 2023
-#define ATA_PATROL0_Y2 261
-int this_train6[]={20,5,20,0};
-#define ATA_PATROL1_X1 70
-#define ATA_PATROL1_Y1 1886
-#define ATA_PATROL1_X2 336
-#define ATA_PATROL1_Y2 1136
-int this_train54[]={90,90,10,80,0};
-#define ATA_PATROL2_X1 1188
-#define ATA_PATROL2_Y1 636
-#define ATA_PATROL2_X2 1579
-#define ATA_PATROL2_Y2 1211
-int this_train7[]={20,5,20,20,0};
-int this_train56[]={90,10,90,90,0};
-#define ATA_PATROL3_X1 2342
-#define ATA_PATROL3_Y1 136
-#define ATA_PATROL3_X2 2271
-#define ATA_PATROL3_Y2 1036
-int this_train8[]={45,10,20,20,20,0};
-int this_train57[]={90,90,10,20,0};
 int this_train66[]={82,82,82,10,0};
+int this_train54[]={90,90,10,20,0};
+#define ATA_PATROL0_X1 2342
+#define ATA_PATROL0_Y1 136
+#define ATA_PATROL0_X2 2271
+#define ATA_PATROL0_Y2 1036
+int this_train6[]={45,10,20,20,20,0};
+int this_train56[]={90,10,90,90,0};
+#define ATA_PATROL1_X1 1188
+#define ATA_PATROL1_Y1 636
+#define ATA_PATROL1_X2 1579
+#define ATA_PATROL1_Y2 1211
+int this_train7[]={20,5,20,20,0};
+#define ATA_PATROL2_X1 70
+#define ATA_PATROL2_Y1 1886
+#define ATA_PATROL2_X2 336
+#define ATA_PATROL2_Y2 1136
+int this_train57[]={90,90,10,80,0};
+#define ATA_PATROL3_X1 585
+#define ATA_PATROL3_Y1 411
+#define ATA_PATROL3_X2 2023
+#define ATA_PATROL3_Y2 261
+int this_train8[]={20,5,20,0};
 #define ORDERS 8
 #define UNLOCKS 0
 #define UNIT_LIMITS 0
@@ -103,7 +105,6 @@ int this_train66[]={82,82,82,10,0};
 #define PRICES 0
 #define CLEVER_ATTACK 1
 #define FACTIONS 1
-#define RAIN_TYPE 2
 #include "maps\script\TrainsTactDeclares.lgc"
 int start_trains[]={-1};
 int start_trains_task[]={0};
@@ -143,23 +144,25 @@ int arrival_at_x[]={0,0,0};
 int arrival_at_y[]={0,0,0};
 int arrival_since[]={0,0,0};
 #define PUSH_LINES 10
-int push_bx[]={1774,2466,230,443,2218,2111,2040,1455,-53,780,0};
-int push_by[]={2036,2161,1586,2061,2361,2361,2361,2361,849,2361,0};
-int push_ex[]={1827,2466,461,301,2200,2129,2058,1455,17,780,0};
-int push_ey[]={2186,1911,1461,2161,2286,2286,2286,2286,811,2286,0};
-int order_vid[]={20,90,20,90,45,90,97,82,0};
-int order_x[]={590,70,1199,638,2342,1947,177,106,0};
-int order_y[]={483,1955,705,2128,211,884,1126,1072,0};
-int order_task[]={ATA_PATROL0,ATA_PATROL1,ATA_PATROL2,-5,ATA_PATROL3,-5,-5,-5,0};
-int order_type[]={6,54,7,56,8,57,ATT_KAMIKAZE_UNIT,66,0};
-int order_to_x[]={2023,336,1579,407,2271,1792,514,159,0};
-int order_to_y[]={261,1136,1211,1786,1036,874,461,936,0};
+int push_bx[]={1774,2466,230,2218,2111,2040,1455,-53,780,443,0};
+int push_by[]={2036,2161,1586,2361,2361,2361,2361,849,2361,2061,0};
+int push_ex[]={1774,2466,461,2200,2129,2058,1455,17,780,301,0};
+int push_ey[]={2136,1911,1461,2286,2286,2286,2286,811,2286,2161,0};
+int push_of_x[]={1774,2484,372,0,0,0,0,0,0,425,0};
+int push_of_y[]={2134,2112,1637,0,0,0,0,0,0,2150,0};
+int order_vid[]={82,97,90,45,90,20,90,20,0};
+int order_x[]={106,177,1947,2342,638,1199,70,590,0};
+int order_y[]={1072,1126,884,211,2128,705,1955,483,0};
+int order_task[]={-5,-5,-5,ATA_PATROL0,-5,ATA_PATROL1,ATA_PATROL2,ATA_PATROL3,0};
+int order_type[]={66,ATT_KAMIKAZE_UNIT,54,6,56,7,57,8,0};
+int order_to_x[]={159,514,1792,2271,407,1579,336,2023,0};
+int order_to_y[]={936,461,874,1036,1786,1211,1136,261,0};
 int order_to_z[]={76,76,76,76,76,76,76,76,0};
 int order_from_x[]={0,0,0,0,0,0,0,0,0};
 int order_from_y[]={0,0,0,0,0,0,0,0,0};
 int order_from_z[]={0,0,0,0,0,0,0,0,0};
 int order_tvid[]={0,0,0,0,0,0,0,0,0};
-int order_radius[]={0,0,0,350,0,300,300,400,0};
+int order_radius[]={400,300,300,0,350,0,0,0,0};
 int order_chase[]={0,0,0,0,0,0,0,0,0};
 int order_home_x[]={0,0,0,0,0,0,0,0,0};
 int order_home_y[]={0,0,0,0,0,0,0,0,0};
@@ -167,6 +170,7 @@ int order_wait[]={0,0,0,0,0,0,0,0,0};
 int order_target[]={0,0,0,0,0,0,0,0,0};
 int order_unit[]={0,0,0,0,0,0,0,0,0};
 int order_state[]={0,0,0,0,0,0,0,0,0};
+int order_army[]={0,0,0,0,0,0,0,0,0};
 int unlock_x[]={0};
 int unlock_y[]={0};
 int unlock_vid[]={0};
@@ -174,7 +178,7 @@ int unlock_time[]={0};
 int limit_army[]={0};
 int limit_vid[]={0};
 int limit_max[]={0};
-int plan_type[]={14,34,24,ATT_LIGHT_FIRE,64,ATT_LIGHT_GUN,54,ATT_MEDIUM_GUN,4,0};
+int plan_type[]={14,34,24,ATT_LIGHT_FIRE,64,4,ATT_MEDIUM_GUN,57,ATT_LIGHT_GUN,0};
 int plan_task[]={ATA_FIGHT,ATA_FIGHT,ATA_FIGHT,ATA_FIGHT,ATA_FIGHT,ATA_PATROL0,ATA_PATROL1,ATA_PATROL2,ATA_PATROL3,0};
 int plan_when[]={0,0,0,0,0,3,3,3,3,0};
 int plan_first[]={0,0,0,0,0,0,0,0,0,0};
@@ -187,7 +191,7 @@ int plan_fx[]={0,0,0,0,0,0,0,0,0,0};
 int plan_fy[]={0,0,0,0,0,0,0,0,0,0};
 int plan_army[]={1,1,1,1,1,1,1,1,1,0};
 int plan_renew[]={0,0,0,0,0,1,1,1,1,0};
-int plan_order[]={0,0,0,0,0,1,2,3,5,0};
+int plan_order[]={0,0,0,0,0,4,6,7,8,0};
 int plan_to_x[]={0,0,0,0,0,0,0,0,0,0};
 int plan_to_y[]={0,0,0,0,0,0,0,0,0,0};
 int plan_to_z[]={0,0,0,0,0,0,0,0,0,0};
@@ -205,6 +209,7 @@ int plan_unit[]={0,0,0,0,0,0,0,0,0,0};
 int plan_loco[]={0,0,0,0,0,0,0,0,0,0};
 int plan_lost[]={0,0,0,0,0,0,0,0,0,0};
 int plan_fires[]={0,0,0,0,0,0,0,0,0,0};
+int plan_wait[]={0,0,0,0,0,0,0,0,0,0};
 int price_vid[]={0};
 int price_of[]={0};
 // </editor>
@@ -342,6 +347,49 @@ MissionAt(int u,int x,int y)
     if( SizeTo(c,x,y)<40 )
       return 1;
   return 0;
+}
+// MissionOwner(u,army): the army that has the train of car u now - that of a locomotive of another army
+// in it (the player's locomotive coupled to the wagons of a train whose locomotive is gone), else that
+// of the car itself (a repair point takes towed wagons over); army while it is still that army's.
+// MissionDrop(u): such a train is left to its new army: the AI's slot of its train is freed (as the
+// authors' EnemyLinked frees it) and a command the runner or the AI gives (driving to a point, a
+// patrol, an attack) that it still has is taken back - the coupling has cleared it already.
+MissionOwner(int u,int army)
+{
+  int c,v,a;
+  for( c=Action(u,ACT_FIRST_ENGINE); c; c=Action(c,ACT_NEXT_ENGINE) )
+  {
+    v=GetUnitVid(c);
+    if( v==5 || v==10 || v==97 )
+    {
+      a=Action(c,ACT_GET_ARMY);
+      if( a!=army )
+        return a;
+    }
+  }
+  return Action(u,ACT_GET_ARMY);
+}
+MissionDrop(int u)
+{
+  int k,c;
+  for( k=0; k<ARR_LENGTH; k++ )
+    if( ai_trains[k] && ai_trains_type[k]<ATT_DEPO_CREATED )
+      if( UnitInTrain(u,ai_trains[k]) )
+      {
+        ai_trains[k]=0;
+        ai_trains_type[k]=0;
+        ai_trains_target[k]=0;
+        ai_trains_task[k]=ATA_NONE;
+        ai_trains_task2[k]=ATA_NONE;
+        ai_trains_behave[k]=ABT_NONE;
+        ai_trains_time[k]=0;
+        ai_trains_random_task[k]=0;
+        ai_trains_task_backup[k]=ATA_NONE;
+      }
+  c=Action(u,ACT_GET_COMMAND);
+  if( c==COM_ENGINE_MOVE || c==COM_ENGINE_PATROL || c==COM_ENGINE_ATTACK || c==COM_ENGINE_ONEATTACK )
+    Action(u,ACT_STOP);
+  return c;
 }
 ArrivalsLeft(int army)
 {
@@ -578,7 +626,8 @@ PlanFire(int u,int f)
   }
 }
 // PlanReorder(i,u): a train of the map built again (plan_order) gets its order again from the order's
-// runner, wherever it is; the enemy's train of an order that is not the AI's leaves the AI.
+// runner, wherever it is (an area's, hunt's or guard's drives to the lost one's place first, OrderTry);
+// the enemy's train of an order that is not the AI's leaves the AI.
 PlanReorder(int i,int u)
 {
   int o,k;
@@ -593,6 +642,7 @@ PlanReorder(int i,int u)
       ai_trains[k]=0;
   order_unit[o]=u;
   order_state[o]=1;
+  order_army[o]=plan_army[i];
   order_from_x[o]=0;
   order_from_y[o]=0;
   order_wait[o]=0;
@@ -634,8 +684,8 @@ PlanAdopt(int i,int t)
   o=plan_order[i]-1;
   if( o<0 || o>=ORDERS )
     return 0;
-  if( order_state[o]!=2 )
-    return 0;
+  if( order_state[o]<2 )   // once its order is given (2; a target 3, an area, hunt or guard 4, 5) or
+    return 0;              // the train is lost or dropped (6: another army has it - lost)
   plan_done[i]=1;
   plan_last[i]=t;
   plan_since[i]=t;
@@ -701,7 +751,8 @@ PlanPrice(int v)
 // A train of ours, the neutrals' or the pirates' factory (plan_fx, plan_fy, while it is plan_army's):
 // the runner orders the factory to build it car by car (AddCommand, as the AI's BuildTrain does, in
 // the train's order), a car once the factory is free and the army has its price - a car the money
-// does not cover would be left out -, then gives the train its order (plan_task -1 none, -2 drive
+// does not cover would be left out; a wave starts only while no train stands on the factory's exit
+// (PlanExit, plan_wait: when its wait began + 1, logged once) -, then gives the train its order (plan_task -1 none, -2 drive
 // to plan_to, -3 drive there, then to and fro to plan_to2) once it is whole and stands: pushed off
 // the factory's push line, which moves it until its last car is past the line's end (30 s at most).
 PlanFactory(int i)
@@ -794,13 +845,22 @@ PlanBuild(int i,int t)
   return 0;
 }
 // PlanOnPoint(i): a factory's train of a patrol (-3) that reached its point (MissionAt: either end
-// there) patrols from there.
+// there) patrols from there; one another army has on its way is left to it (MissionOwner).
 PlanOnPoint(int i)
 {
+  int a,c;
   if( plan_task[i]!=-3 || !plan_unit[i] )
     return 0;
   if( !GetUnitVid(plan_unit[i]) )
   {
+    plan_unit[i]=0;
+    return 0;
+  }
+  a=MissionOwner(plan_unit[i],plan_army[i]);
+  if( a!=plan_army[i] )
+  {
+    c=MissionDrop(plan_unit[i]);
+    Log("ARRIVAL F"+itoa(i+1)+": its train is now army "+itoa(a)+"'s - its patrol dropped, its command "+itoa(c));
     plan_unit[i]=0;
     return 0;
   }
@@ -810,9 +870,106 @@ PlanOnPoint(int i)
   plan_unit[i]=0;
   return 1;
 }
+// OwnLine(b): the own push line of factory or repair point b (its index + 1), 0 for none. The editor
+// says which it is when it saves the map (editor-mission.md "A building's line"): push_of_x/y[] hold the
+// map point of the building each line is the own line of (0, 0 for none) - the line the editor made for
+// it, or one drawn by hand or with an end moved that leaves the factory from its dead end or runs through
+// the repair point, unless the line's panel says it is no building's. A building is its point within 4 px.
+OwnLine(int b)
+{
+  int i,x,y,found;
+  x=GetX(b);
+  y=GetY(b);
+  found=0;
+#ifdef PUSH_LINES
+  for( i=0; i<PUSH_LINES; i++ )
+    if( !found && push_of_x[i]+push_of_y[i]>0 )
+      if( push_of_x[i]>=x-4 && push_of_x[i]<=x+4 && push_of_y[i]>=y-4 && push_of_y[i]<=y+4 )
+        found=i+1;
+#endif
+  return found;
+}
+// PlanRoot(a): the whole square root of a (a >= 0).
+PlanRoot(int a)
+{
+  int r,k;
+  if( a<2 )
+    return a;
+  r=a;
+  k=(r+1)/2;
+  while( k<r )
+  {
+    r=k;
+    k=(k+a/k)/2;
+  }
+  return r;
+}
+// PlanExit(i,f): a car standing on the exit of factory f that entry i's train would come out of, 0 for
+// none. The factory makes each car at its place - Depo_ReleaseUnit deletes what stands there - and its
+// push line pushes the cars along it until the last one is past its end, coupling them to a train of
+// their army that they touch and pushing another army's along: the exit is the factory's own line
+// (OwnLine) from its begin, behind the place, to its end and on past it, along the line's
+// direction, as far as the new train reaches (48 px a car), EXIT_WIDE px to either side - a car of any
+// army whose screen point is there (a dying one is not). Without a line of its own the cars are made
+// on one another at the place: a car within 48 px of it. A train standing anywhere else near the
+// factory does not stop it (until 2026-11 a train within 250 px of it did, so a factory with trains
+// parked beside it never built).
+#define EXIT_WIDE 20
+#define EXIT_HIGH 400
+PlanExit(int i,int f)
+{
+  int k,n,u,bx,by,vx,vy,l,reach,ex,ey,x0,y0,x1,y1,dx,dy,a,c,found;
+  k=OwnLine(f);
+  if( !k )
+    return FindNearestSprite(GETSPRITE_CLASS+B_ENGINE,GetX(f),GetY(f),48);
+  found=0;
+#ifdef PUSH_LINES
+  arr_gettype(temp_array,plan_type[i]);
+  n=0;
+  while( n<ARR_LENGTH && temp_array[n] )
+    n++;
+  bx=push_bx[k-1];
+  by=push_by[k-1];
+  vx=push_ex[k-1]-bx;
+  vy=push_ey[k-1]-by;
+  l=PlanRoot(vx*vx+vy*vy);
+  if( l<1 )
+    l=1;
+  reach=l+48*n;
+  ex=bx+vx*reach/l;
+  ey=by+vy*reach/l;
+  x0=bx;
+  x1=ex;
+  if( ex<bx )
+  {
+    x0=ex;
+    x1=bx;
+  }
+  y0=by;
+  y1=ey;
+  if( ey<by )
+  {
+    y0=ey;
+    y1=by;
+  }
+  for( u=FirstInBox(x0-EXIT_WIDE,y0-EXIT_WIDE,x1+EXIT_WIDE,y1+EXIT_WIDE+EXIT_HIGH); u; u=NextInBox() )
+    if( !found && GetVid(GetUnitVid(u),VID_CLASS)==B_ENGINE )
+      if( GetAnimation(u)<ANI_DEATH )
+      {
+        dx=GetX(u)-bx;
+        dy=GetY(u)-GetZ(u)-by;
+        a=(dx*vx+dy*vy)/l;
+        c=(dx*vy-dy*vx)/l;
+        if( a>=-EXIT_WIDE && a<=reach && c>=-EXIT_WIDE && c<=EXIT_WIDE )
+          found=u;
+      }
+#endif
+  return found;
+}
 PlanTry(int i,int t)
 {
-  int go,n,f;
+  int go,n,f,u;
+  string s;
   if( plan_times[i] && plan_done[i]>=plan_times[i] )
     return 0;
   if( plan_when[i]==3 && !plan_done[i] )   // a train of the map: it is the first wave
@@ -843,15 +1000,27 @@ PlanTry(int i,int t)
     for( n=0; n<PLANS; n++ )   // one entry at a time in a factory
       if( plan_state[n]>=3 && plan_slot[n]==f )
         return 0;
-    if( FindNearestSprite(GETSPRITE_CLASS+B_ENGINE,GetX(f),GetY(f),250) )   // a train at its door or on its spur: the cars would join it
+    u=PlanExit(i,f);
+    if( u )   // a train on its exit: the cars would be deleted or join it (logged once, when the wait begins)
+    {
+      if( !plan_wait[i] )
+      {
+        plan_wait[i]=t+1;
+        Log("ARRIVAL F"+itoa(i+1)+" wave "+itoa(plan_done[i]+1)+" waits at "+itoa(t)+" s: a train on the factory's exit (VID "+itoa(GetUnitVid(u))+" army "+itoa(Action(u,act_getarmy,0,0))+" at "+itoa(GetX(u))+","+itoa(GetY(u)-GetZ(u))+")");
+      }
       return 0;
+    }
     plan_slot[i]=f;
     plan_base[i]=strlen(GetCommands(f));
     plan_next[i]=0;
     plan_state[i]=3;
     plan_lost[i]=0;
     MissionTypeCars(plan_type[i],0);
-    Log("ARRIVAL F"+itoa(i+1)+" wave "+itoa(plan_done[i]+1)+" ordered at "+itoa(t)+" s army "+itoa(plan_army[i])+" task "+itoa(plan_task[i])+" cars "+mission_cars);
+    s="";
+    if( plan_wait[i] )
+      s=" - it waited for its exit from "+itoa(plan_wait[i]-1)+" s";
+    plan_wait[i]=0;
+    Log("ARRIVAL F"+itoa(i+1)+" wave "+itoa(plan_done[i]+1)+" ordered at "+itoa(t)+" s army "+itoa(plan_army[i])+" task "+itoa(plan_task[i])+" cars "+mission_cars+s);
     return 1;
   }
   n=plan_queued;
@@ -915,8 +1084,8 @@ FactoryTact(int t)
 // train coming in stops at its light (within CAPTURE_FACTORY px of it - a train passing that near takes
 // it too, as in the missions), a repair point when one comes to the begin of its own line, where trains
 // enter it (CAPTURE_REPAIR px), and either when one comes within 100 px of the building itself. The
-// lines are the map's push lines (PUSH_LINES, push_*[]); a building's own line is one of the shape the
-// editor gives it (CaptureLine), and a building without one keeps the 100 px rule alone. A push line's
+// lines are the map's push lines (PUSH_LINES, push_*[]); a building's own line is the one the editor
+// gave it (OwnLine), and a building without one keeps the 100 px rule alone. A push line's
 // points are the screen's (y less the height, as SetPushLine takes them), so a building and a train are
 // compared at their own (y - z), whatever the height of the track there. Only the player's trains
 // capture, as in the missions, and a building captured stays the player's; ACT_SET_ARMY fires the
@@ -926,72 +1095,6 @@ FactoryTact(int t)
 #define CAPTURE_REPAIR 50
 #define CAPTURE_HIGH 400
 int capture_b[64];
-// CaptureLine(b): the building's own line (its index + 1), 0 for none, by the shape the editor gives it.
-// A factory's begins at the dead end behind it - the editor looks for it within 40 px of a point 22 px
-// behind the middle, so within 75 px of the middle here (rail and ground heights apart too) - and goes
-// away from it: the nearest such begin. A repair point's follows the track each way from it until it has
-// gone 120 px, so a rail more (up to about 87 px) may end it: it begins within 240 px, its chord (begin to
-// end) is at most 480 px and the building lies along the chord within 90 px of it - on a track that curves
-// within those 120-210 px (a radius of 250 px puts the building about 80 px off the chord), or on rails
-// above the ground, it stands well off: the nearest such line. The vector is halved until it is short, so
-// no product passes the 32 bits.
-CaptureLine(int b)
-{
-  int i,v,x,y,dx,dy,ex,ey,vx,vy,s,l,t,d,best,found;
-  v=GetUnitVid(b);
-  x=GetX(b);
-  y=GetY(b)-GetZ(b);
-  found=0;
-  best=999999;
-#ifdef PUSH_LINES
-  for( i=0; i<PUSH_LINES; i++ )
-  {
-    dx=x-push_bx[i];
-    dy=y-push_by[i];
-    if( dx>=-240 && dx<=240 && dy>=-240 && dy<=240 )
-    {
-      d=dx*dx+dy*dy;
-      if( v==102 && d<=5625 && d<best )
-      {
-        ex=x-push_ex[i];
-        ey=y-push_ey[i];
-        if( ex<-100 || ex>100 || ey<-100 || ey>100 || ex*ex+ey*ey>d )
-        {
-          best=d;
-          found=i+1;
-        }
-      }
-      if( v==104 )
-      {
-        vx=push_ex[i]-push_bx[i];
-        vy=push_ey[i]-push_by[i];
-        s=1;
-        while( vx>256 || vx<-256 || vy>256 || vy<-256 )
-        {
-          vx=vx/2;
-          vy=vy/2;
-          s=s*2;
-        }
-        l=vx*vx+vy*vy;
-        t=dx*vx+dy*vy;
-        if( l>0 && s<=2 && t>=0 && t<=l*s )
-          if( l*s*s<=230400 )
-          {
-            ex=dx-vx*t/l;
-            ey=dy-vy*t/l;
-            d=ex*ex+ey*ey;
-            if( d<=8100 && d<best )
-            {
-              best=d;
-              found=i+1;
-            }
-          }
-      }
-    }
-  }
-#endif
-  return found;
-}
 // CaptureTrain(x,y,r): a car of the player's train whose screen point (y less its height) lies within r
 // px of the screen point x,y, 0 for none; a car dying (its animation ANI_DEATH or after, as the engine's
 // AskPlace leaves them out) is not one. The engine's box is the map's (not the screen's): a car stands
@@ -1035,7 +1138,7 @@ CaptureTact()
     y=GetY(b);
     u=FindNearestSprite(GETSPRITE_UNIT+GETSPRITE_CLASS+B_ENGINE+GETSPRITE_ARMY0,x,y,100);
 #ifdef PUSH_LINES
-    i=CaptureLine(b);
+    i=OwnLine(b);
     if( !u && i && v==102 )
       u=CaptureTrain(push_ex[i-1],push_ey[i-1],CAPTURE_FACTORY);
     if( !u && i && v==104 )
@@ -1055,7 +1158,8 @@ CaptureTact()
 // one-way line that pushes (push_flag 1) takes a train standing on it to its end at once, and a train
 // looked for a second later was not found -, and gets its order once it has stopped at order_from (the
 // end of such a line; 0,0: where it stood) - within its length and 40 px, at most 30 s after the start:
-// driven or patrolling (-2, -3), the enemy's given to the AI with its task.
+// driven or patrolling (-2, -3), the enemy's given to the AI with its task. Its army then (order_army)
+// is the order's: a train another army takes later loses its order (OrderKept).
 OrdersFind()
 {
   int i;
@@ -1063,6 +1167,7 @@ OrdersFind()
   {
     order_unit[i]=FindNearestSprite(GETSPRITE_VID+order_vid[i],order_x[i],order_y[i],20);
     order_state[i]=1;
+    order_army[i]=Action(order_unit[i],ACT_GET_ARMY);
     if( !order_unit[i] )
     {
       order_state[i]=2;
@@ -1073,6 +1178,7 @@ OrdersFind()
 OrderTry(int i,int t)
 {
   int u,k;
+  string s;
   u=order_unit[i];
   if( !GetUnitVid(u) )
   {
@@ -1090,23 +1196,33 @@ OrderTry(int i,int t)
   }
   if( order_task[i]<=-5 && order_task[i]>=-7 )   // watches an area (-5), hunts (-6), guards its point (-7)
   {
-    order_home_x[i]=GetX(u);   // its own place: where it stands now (-5, -6), its point (-7)
-    order_home_y[i]=GetY(u);
-    if( order_task[i]==-6 )   // hunting: the whole map round where it starts
+    k=0;
+    if( order_home_x[i] || order_home_y[i] )   // a train built again (PlanReorder): the lost one's place
+      k=1;
+    if( !k )
     {
-      order_to_x[i]=GetX(u);
-      order_to_y[i]=GetY(u);
-      order_to_z[i]=0;
+      order_home_x[i]=GetX(u);   // its own place: where it stands now (-5, -6), its point (-7)
+      order_home_y[i]=GetY(u);
+      if( order_task[i]==-6 )   // hunting: the whole map round where it starts
+      {
+        order_to_x[i]=GetX(u);
+        order_to_y[i]=GetY(u);
+        order_to_z[i]=0;
+      }
+      if( order_task[i]==-7 )   // guarding its point
+      {
+        order_home_x[i]=order_to_x[i];
+        order_home_y[i]=order_to_y[i]+order_to_z[i];
+      }
     }
-    if( order_task[i]==-7 )   // guarding its point: it drives there
-    {
-      order_home_x[i]=order_to_x[i];
-      order_home_y[i]=order_to_y[i]+order_to_z[i];
+    s="";
+    if( k || order_task[i]==-7 )   // it drives there: the guard to its point, one built again home
       Action(u,ACT_MOVE,order_home_x[i],order_home_y[i]);
-    }
+    if( k )
+      s=" (built again at "+itoa(GetX(u))+","+itoa(GetY(u))+", drives there)";
     order_state[i]=4;
     order_target[i]=0;
-    Log("ORDER "+itoa(i+1)+" task "+itoa(order_task[i])+" train 1 watches "+itoa(order_to_x[i])+","+itoa(order_to_y[i])+" radius "+itoa(order_radius[i])+" chase "+itoa(order_chase[i])+" from its place "+itoa(order_home_x[i])+","+itoa(order_home_y[i])+" at "+itoa(t)+" s");
+    Log("ORDER "+itoa(i+1)+" task "+itoa(order_task[i])+" train 1 watches "+itoa(order_to_x[i])+","+itoa(order_to_y[i])+" radius "+itoa(order_radius[i])+" chase "+itoa(order_chase[i])+" from its place "+itoa(order_home_x[i])+","+itoa(order_home_y[i])+s+" at "+itoa(t)+" s");
     return 1;
   }
   if( order_task[i]==-4 )   // attack an object; the enemy's train goes to the AI once it is gone
@@ -1296,25 +1412,58 @@ OrderArea(int i,int t)
   Log("ORDER "+itoa(i+1)+" area: attacks VID "+itoa(GetUnitVid(f))+" army "+itoa(Action(f,ACT_GET_ARMY))+" at "+itoa(t)+" s, "+itoa(SizeTo(f,px,py))+" px from the area's centre, the train at "+itoa(GetX(u))+","+itoa(GetY(u)));
   return 1;
 }
+// OrderKept(i,t): the train of order i is still of the army the order was given for (order_army, its
+// army when it was found or built again). One another army has (MissionOwner) keeps nothing of the
+// order: the runner gives it no more commands (order_state 6, for good - taken back later, it is not
+// ordered again), MissionDrop leaves it to its new army, and the log says it once. A lost train is
+// left to the paths that log it.
+OrderKept(int i,int t)
+{
+  int u,a,c;
+  u=order_unit[i];
+  if( !GetUnitVid(u) )
+    return 1;
+  a=MissionOwner(u,order_army[i]);
+  if( a==order_army[i] )
+    return 1;
+  c=MissionDrop(u);
+  order_state[i]=6;
+  order_target[i]=0;
+  Log("ORDER "+itoa(i+1)+" task "+itoa(order_task[i])+": the train is now army "+itoa(a)+"'s - order dropped at "+itoa(t)+" s at "+itoa(GetX(u))+","+itoa(GetY(u))+", its command "+itoa(c));
+  return 0;
+}
 OrdersTact(int t)
 {
   int i;
   for( i=0; i<ORDERS; i++ )
-    if( order_state[i]==1 )
-      OrderTry(i,t);
-    else if( order_state[i]==3 )
-      OrderTarget(i,t);
-    else if( order_state[i]==4 || order_state[i]==5 )
-      OrderArea(i,t);
+    if( order_state[i]>=1 && order_state[i]<=5 )   // 6: dropped
+      if( OrderKept(i,t) )
+      {
+        if( order_state[i]==1 )
+          OrderTry(i,t);
+        else if( order_state[i]==3 )
+          OrderTarget(i,t);
+        else if( order_state[i]==4 || order_state[i]==5 )
+          OrderArea(i,t);
+      }
 }
 // ArrivalOnPoint(i): a train of a patrol (-3) that reached its point (MissionAt: either end there)
-// patrols to the other end from there.
+// patrols to the other end from there; one another army has on its way is left to it (MissionOwner).
 ArrivalOnPoint(int i)
 {
+  int a,c;
   if( arrival_task[i]!=-3 || !arrival_unit[i] )
     return 0;
   if( !GetUnitVid(arrival_unit[i]) )
   {
+    arrival_unit[i]=0;
+    return 0;
+  }
+  a=MissionOwner(arrival_unit[i],arrival_army[i]);
+  if( a!=arrival_army[i] )   // another army has it: no patrol (OrderKept)
+  {
+    c=MissionDrop(arrival_unit[i]);
+    Log("ARRIVAL "+itoa(i+1)+": its train is now army "+itoa(a)+"'s - its patrol dropped, its command "+itoa(c));
     arrival_unit[i]=0;
     return 0;
   }
@@ -2001,8 +2150,9 @@ RecolorArmy() {
   // Default colors swapped, code adapted from default.lgc
   int army_gamma[2]={0xe83917,0};  
   int flag_gamma[2]={0x007e7e,0x7e007e};
-  int menu_gamma[2]={0xF4FA4E,0x1FF351};  
+  int menu_gamma[2]={0xF31F51,0xF4FA4E};   // OpenLocoland fix: the bar's looks, not armies (normal red, queue yellow; the build list stays red)  
   int dots_gamma[2]={0xaa0000,0x00aa00};
+  int dots2_gamma[2]={0xaa7f7f,0x7faa7f};   // OpenLocoland fix: the path's faint dots (604), swapped as the others (603)
 
   for(int i = 0; i < 2; i++) {
     SetVid(455, VID_GAMMA + i, menu_gamma[i]);
@@ -2014,6 +2164,8 @@ RecolorArmy() {
     SetVid( 21, VID_GAMMA + i, army_gamma[i]);
     SetVid( 25, VID_GAMMA + i, army_gamma[i]);
     SetVid( 26, VID_GAMMA + i, army_gamma[i]);
+    SetVid( 27, VID_GAMMA + i, army_gamma[i]);   // OpenLocoland fix: left out before
+    SetVid( 28, VID_GAMMA + i, army_gamma[i]);   // OpenLocoland fix: left out before
     SetVid( 30, VID_GAMMA + i, army_gamma[i]);
     SetVid( 31, VID_GAMMA + i, army_gamma[i]);
     SetVid( 35, VID_GAMMA + i, army_gamma[i]);
@@ -2040,6 +2192,7 @@ RecolorArmy() {
     SetVid( 81, VID_GAMMA + i, army_gamma[i]);
     SetVid( 82, VID_GAMMA + i, army_gamma[i]);
     SetVid( 83, VID_GAMMA + i, army_gamma[i]);
+    SetVid( 84, VID_GAMMA + i, army_gamma[i]);   // OpenLocoland fix: the paratrooper, left out before
     SetVid( 85, VID_GAMMA + i, army_gamma[i]);
     SetVid( 90, VID_GAMMA + i, army_gamma[i]);
     SetVid( 91, VID_GAMMA + i, army_gamma[i]);
@@ -2059,7 +2212,17 @@ RecolorArmy() {
     SetVid(774, VID_GAMMA + i, flag_gamma[i]);
 
     SetVid(603, VID_GAMMA + i, dots_gamma[i]);
+    SetVid(604, VID_GAMMA + i, dots2_gamma[i]);   // OpenLocoland fix: left out before
+    // OpenLocoland fix: these share their pictures with ones above (70, 71, 72, 77, 84). A picture's
+    // army colours are kept once for all that share it, and every change of the light (rain, night)
+    // paints them again from each sharer's own values - a sharer left unset painted them back.
+    SetVid( 61, VID_GAMMA + i, army_gamma[i]);
+    SetVid( 64, VID_GAMMA + i, army_gamma[i]);
+    SetVid( 74, VID_GAMMA + i, army_gamma[i]);
+    SetVid( 79, VID_GAMMA + i, army_gamma[i]);
+    SetVid(307, VID_GAMMA + i, army_gamma[i]);
   }
+  SetVid(455, VID_GAMMA + 3, 0xF31F51);   // OpenLocoland fix: the factory's build list red like the bar (newer versions light it green for the green side)
 }
 
 main() {
@@ -2072,16 +2235,19 @@ main() {
     // (reinforcement.lgc). A map without one has no place, so nothing arrives.
     if (player_x || player_y) AddReinforcement();
     // <editor main> the push lines - written by the map editor when the map is saved
-    SetPushLine(1774, 2036, 1827, 2186, 1);
+    #ifdef SIDE_COLOURS
+    SetPlayerSide(PLAYER_SIDE);   // the player's side: red, its colours and the player's green swapped
+    #endif
+    SetPushLine(1774, 2036, 1774, 2136, 1);
     SetPushLine(2466, 2161, 2466, 1911, 1);
     SetPushLine(230, 1586, 461, 1461, 1);
-    SetPushLine(443, 2061, 301, 2161, 1);
     SetPushLine(2218, 2361, 2200, 2286, 1);
     SetPushLine(2111, 2361, 2129, 2286, 1);
     SetPushLine(2040, 2361, 2058, 2286, 1);
     SetPushLine(1455, 2361, 1455, 2286, 1);
     SetPushLine(-53, 849, 17, 811, 1);
     SetPushLine(780, 2361, 780, 2286, 1);
+    SetPushLine(443, 2061, 301, 2161, 1);
     // </editor main>
     SetCleverEnemyAttack(1);
   }
