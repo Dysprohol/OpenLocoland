@@ -24,6 +24,8 @@
 // of the view. On a bigger screen the same at both edges of the screen-sized box. The shadows
 // now get the objects' margin at the sides too, so a shadow goes with its object; up to
 // 1024x768 only that changes.
+//
+// The shadow pass also leaves out an invisible object, as World_DrawLayer does (BUGS.md F42).
 #include "patch.h"
 #include "profile.h"
 
@@ -99,7 +101,12 @@ int __cdecl object_visible(const uint8_t* object) {
     }
     return visible;
 }
+// An invisible object (flag 0x8000: ACT_SET_INVISIBLE, Object_HideChain, a mine of another army than the player's -
+// VID flag 0x20000 in Object_SetArmy) casts no shadow: World_DrawLayer leaves its picture out, the shadows' loop drew its
+// volume anyway, and with no picture over it what stood inside was lit x 1.56 and the ground under it darkened
+// (BUGS.md F42).
 int __cdecl shadow_visible(const uint8_t* object) {
+    if (*reinterpret_cast<const uint32_t*>(object + 0x28) & 0x8000) return 0;
     if (zoom_draw_filter(object) == 0) return 0;
     return in_box(object, SHADOWS);
 }

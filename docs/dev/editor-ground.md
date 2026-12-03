@@ -2044,8 +2044,9 @@ shade. Ways to keep the one even shade without losing it on objects:
   shadows are) 4.9-5.3 ms a frame with SHARED SHADOWS against 4.1-5.2 ms without, 60 fps either way; a map
   of only baked objects pays just their strips. Without LocoFix nothing changes;
 - the ground marked in the frame (a stencil bit set where the ground is drawn) and the baked volumes drawn live
-  only where it is not set: needs a z-buffer with stencil from dgVoodoo (not checked) and a hook on every ground
-  draw;
+  only where it is not set: dgVoodoo offers a z-buffer with stencil (Z32 S8 in the formats the game's `error.log`
+  lists), but the game takes the 16-bit one, so it would have to be made to take that, and every ground draw
+  hooked;
 - the bake as a layer of its own compared by depth per pixel: the z-buffer read in a pixel stage, which Direct3D 7
   cannot do - a matter for the drawing on the graphics card planned for v0.2.15.
 The first is the one that fits today's engine; it changes what a bake means under LocoFix (the shadows are drawn,

@@ -1427,6 +1427,10 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       is the picture taken back down (x 0.643: 1.56 x 0.643 = 1.004, the engine's own pair). Every other pixel stays
       the original's, the stacked darkening included. With SHARED SHADOWS on, the mask's lightening is not used: the
       one shade only darkens. LOCOFIX_SHADOW_CLAMP=0 leaves the original's lightening (for comparing).
+  130. an invisible object casts no shadow (`view_culling.cpp`, BUGS.md F42; the maintainer's guess on Discord,
+      2026-12-03, and a player's map with invisible mountains): the engine drew the shadow of an object it does
+      not draw - a script's invisible object, an enemy's hidden mine -, and what stood in that shadow lit up.
+      The shadows' loop now leaves such an object out, as the drawing of the layers always did.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
