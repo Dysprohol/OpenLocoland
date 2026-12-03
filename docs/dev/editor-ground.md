@@ -1620,6 +1620,42 @@ wide), of paving (l01's plaza is crossed by its roads) or of a sandy shore: thos
 player's own textures. Checked in the game (Polish, 1024 x 768, POLIGON): each of the 13 picked in the
 row (its name above it), painted ("ground painted: Lawn, 81x81 px" ... in LocoFix.log) and named by
 Alt+click ("tekstura: Trawnik (pobrana z obrazu)" ...).
+**What a brush costs** (2026-12-03; the maintainer: "when you wave the painting around it lags a little", and "raising
+the ground the same"; measured in the test rig, `notes\paint-perf-tests` of the working folder, LocoFix.log's stroke
+lines and the profiler). A Paint dab works out every pixel of its circle: the texture's texel, lit as the ground the
+pixel shows - two slopes of the GRID, eight of its points, each point two `floor`s - and the same for the land. The
+32-bit build's `std::floor`, `std::lround`, `std::sqrt` and `std::hypot` are calls into the C library, some twenty a
+pixel, and a dab of the 200 px brush (125 000 px) took 47 ms in the rig; a drag lays a dab every 60 px of it, so a
+brush waved at a hand's speed asked for more time than there was. And the dabs were painted in the mouse's own
+messages: the game takes every waiting message before it draws a frame (`Game_Step`'s PeekMessage loop), so while the
+mouse kept moving no frame came at all - 0 frames in a 4 s wave with the 200 px brush, the picture stood still until
+the mouse stopped. The Ground height tool's relief (drawn once a frame already) spent 41 ms a frame with radius 12, most
+of it in `Grid::at`. Now, each the same numbers as before (the saved picture and GRID byte for byte, below):
+- the arithmetic without the calls (`floor_int`, `ceil_int`, `round_int`, `sqrt_float` of `editor_ground.cpp`; the
+  brush's distances, `std::hypot` of the offsets, kept for its size);
+- a Paint stroke keeps each pixel's colours once worked out (`paint_square`: squares of 64 x 64 px made as the brush
+  reaches them, 6 bytes a pixel, at most 512 squares - 12 MB - then the rest worked out a dab at a time; freed at the
+  stroke's end): a pixel gets the same texel and light from every dab of a stroke, which changes neither the heights,
+  nor the GRID, nor the baked shadows; only the weight differs, and a drag lays some five dabs on a pixel;
+- the stroke's mouse moves are kept (the cursor's map point then) and painted before the frame (`ground_steps_flush`),
+  and before any other message but those a move brings along (`WM_NCHITTEST`, `WM_SETCURSOR`), a timer's tick and
+  `WM_PAINT`, so a key, the wheel or the button let go finds them painted as before - the same dabs in the same order,
+  drawn a frame at a time;
+- the relief reads each GRID down a column once (`GridColumn`, `LightColumns`: Grid::at's first step for the column's
+  cell rows), works out the light it relights a texel by only where that texel is used (the land's ground, the most of
+  a stroke, takes its own light), and the GRID's light it carries (`g_shade`) only for the cells changed since the last
+  frame, not the whole GRID every frame;
+- the Track tool's PAINT BED band skips the squares of the picture no rail's band reaches (each dab cleared every
+  square's distances first).
+Measured in the test rig beside other games (POLIGON, 1024 x 768, no frame limit, the drag back and forth every 800 ms
+for 3 s, a move every 8 ms; LocoFix.log's stroke lines: the frames' median / worst, ms): idle 6-7.5; Paint 16 px 9.2 /
+47 before, 6.4 / 9.4 now; Paint 200 px no frame at all (a game texture, a mod's own, the meadow) before, 7.0-7.6 / 25-30
+now, its dab 47 ms -> 10 ms; Ground height radius 2 8.4 / 13 -> 7.3 / 9.8; radius 12 48 / 102 -> 17 / 25, its relief 41
+ms a frame -> 8. A fixed fast path (600 moves, the 200 px brush): 5 fps and a 4.1 s frame before, 60 fps and 33 ms now.
+The saved picture (`.vid`) and the GRID of the same scripted strokes - slow drags of each brush, the right button's
+original, a fast fixed path with the 200 px brush and the Raise brush of radius 12 - are byte for byte the same as the
+build before on POLIGON and on mission 18; the `.map` differs only in what differs between two runs of the same build
+(the objects' ids and a train's links are the engine's memory addresses).
 **The meadow** (since 2026-11-29, `TexMeadow`, the 24th of the game's: after the table's, before OWN:;
 a suggestion of the Discord forum): File > New's meadow, not a sample - `ground_meadow` (editor_newmap.cpp)
 draws it at each pixel of the map's picture as a new map's ground is drawn, so it never repeats however

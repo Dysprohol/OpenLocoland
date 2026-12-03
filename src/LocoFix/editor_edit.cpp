@@ -9065,6 +9065,13 @@ struct GroundStroke {
     // ground is under them (start_land)
     std::set<std::pair<int, std::pair<int, int>>> liquid;   // (VID, square)
     LandBack land;
+    // the cursor's places of the mouse moves since the last frame (map points, and whether it came back from over the
+    // bar there), painted together before the frame (ground_steps_flush)
+    struct Move {
+        float x, y;
+        bool gap;
+    };
+    std::vector<Move> moves;
 } g_gstroke;
 std::set<rail::Cell> track_cells();   // the ground, above
 
@@ -9463,16 +9470,12 @@ void take_water_in_square(int i, int j, const WaterKind* keep) {
 
 void ground_dab(float sx, float sy, bool first);
 
-// A step of the stroke: dabs along the way from the last one, a third of the brush apart, so a fast
-// drag paints a line and not a row of circles.
-void ground_step(bool first) {
-    if (!g_gstroke.active) return;
-    float sx, sy;
-    mouse_on_map(sx, sy);
+// A step of the stroke to the map point sx, sy: dabs along the way from the last one, a third of the brush apart,
+// so a fast drag paints a line and not a row of circles.
+void ground_step_to(float sx, float sy, bool first, bool gap) {
     const float spacing = g_paint_radius * 0.3f;
-    if (first || g_gstroke.gap) {   // back from over the bar: from here on, nothing painted under it
+    if (first || gap) {   // back from over the bar: from here on, nothing painted under it
         ground_dab(sx, sy, first);
-        g_gstroke.gap = false;
         return;
     }
     const float d = std::hypot(sx - g_gstroke.last_x, sy - g_gstroke.last_y);
@@ -9480,6 +9483,35 @@ void ground_step(bool first) {
     const float x0 = g_gstroke.last_x, y0 = g_gstroke.last_y;
     const int n = static_cast<int>(d / spacing);
     for (int i = 1; i <= n; ++i) ground_dab(x0 + (sx - x0) * i / n, y0 + (sy - y0) * i / n, false);
+}
+
+// The mouse moves of a stroke are painted once a frame, not as they come (2026-12-03, "when you wave the painting
+// around it lags a little"): the game takes every waiting message before it draws a frame, and a big brush's dabs,
+// painted in the mouse's own messages, kept it there as long as the mouse moved - a drag back and forth with the
+// 200 px brush drew no frame at all until the mouse stopped (in the test rig). The moves are kept with the cursor's
+// map point as it was then (the view may scroll before the frame) and painted in their order before the frame, and
+// before any other message (a key, the wheel, the button let go), so the dabs are the same, in the same places, with
+// the same brush - only drawn on the screen a frame at a time.
+void ground_steps_flush() {
+    if (g_gstroke.moves.empty()) return;
+    std::vector<GroundStroke::Move> moves;
+    moves.swap(g_gstroke.moves);
+    for (const GroundStroke::Move& m : moves)
+        if (g_gstroke.active) ground_step_to(m.x, m.y, false, m.gap);
+}
+
+void ground_step(bool first) {
+    if (!g_gstroke.active) return;
+    float sx, sy;
+    mouse_on_map(sx, sy);
+    const bool gap = g_gstroke.gap;
+    g_gstroke.gap = false;
+    if (first) {
+        ground_steps_flush();
+        ground_step_to(sx, sy, true, gap);
+    } else {
+        g_gstroke.moves.push_back({sx, sy, gap});
+    }
 }
 
 void ground_dab(float sx, float sy, bool first) {
@@ -9565,6 +9597,7 @@ bool square_wet(int i, int j, int level) {
 
 void end_ground_stroke() {
     if (!g_gstroke.active) return;
+    ground_steps_flush();   // the moves not painted yet: the stroke's last dabs
     g_gstroke.active = false;
     // the Water tool lowers the picture a pixel at a time and the GRID a cell at a time: on its shore the picture could stand
     // over rails laid there (the maintainer's map of 2026-12-03); the rails there stay in sight. Its rectangle is on the
@@ -20327,6 +20360,7 @@ void __fastcall DrawScene_editor(void* g, void* edx, int draw) {
     const bool held = editor_level_held() && draw;
     prof::Lap lap;
     if (held) bake_follow_flush();   // a step's baked shadows (commit) before the frame shows it
+    ground_steps_flush();   // the Paint and Water strokes' moves since the last frame
     relief_flush();   // the strokes' changes since the last frame: into the picture and its textures
     ground_flush();
     lap.to(prof::ED_FLUSH);
@@ -20385,6 +20419,12 @@ void edit_keys_forget() { g_alt = g_ctrl = g_shift = false; }
 // A message of the editor window while the level is held; true when it was handled here.
 bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
     g_view_window = window;
+    // a Paint or Water stroke's mouse moves are painted before the frame; anything else that comes first (a key that
+    // changes the brush or the texture, the wheel, a button, a command) finds them painted, as when each move painted
+    // at once - but not what a move brings along (Windows asks the window what is under the cursor and for the cursor's
+    // shape at every move: painted there, the moves were painted one by one again) nor a timer's tick
+    if (m != WM_MOUSEMOVE && m != WM_NCHITTEST && m != WM_SETCURSOR && m != WM_NCMOUSEMOVE && m != WM_TIMER && m != WM_PAINT)
+        ground_steps_flush();
     // a press may begin a drag or a stroke (or a middle-button pan): a zoom's glide under way ends at its step first,
     // so what the press begins is in one view - else each glide frame moved the camera under a drag (the object
     // jumped away from the cursor) and a Delete sweep's last point (a stretch never swept)

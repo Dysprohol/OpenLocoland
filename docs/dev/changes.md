@@ -1670,6 +1670,16 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       an enemy mod car put by them coupled to them, an own one by the enemy's stood alone and green, and with the
       player's side RED (Mission settings) the own cars were red and the enemy's green, under the cursor, placed and
       in play.
+  152. painting and the ground's height without the stutter (`editor_ground.cpp`, `editor_edit.cpp`; editor-ground.md
+      "What a brush costs"; the maintainer, 2026-12-03: "when you wave the painting around it lags a little", "raising
+      the ground the same"). A Paint dab worked every pixel of its circle out from scratch through some twenty calls into
+      the C library (47 ms for the 200 px brush in the test rig), and the dabs ran in the mouse's own messages, which the
+      game takes all before it draws: a big brush waved over the map drew no frame until the mouse stopped. The Ground
+      height tool's relief spent 41 ms a frame with radius 12. Now the arithmetic is done without the calls, a stroke
+      keeps each pixel's colours once worked out, the mouse moves are painted a frame at a time, and the relief reads the
+      GRID down a column once: the 200 px brush paints at the idle frame rate (a dab 10 ms in the rig), radius 12 raises
+      at 17 ms a frame instead of 48. The brush, its shape and strength, the history's steps and what is saved are the
+      same - the saved picture and GRID of the same scripted strokes byte for byte as before.
   153. a region's level can be raised and lowered in the editor (`editor_edit.cpp` `region_level`, the region's
       panel; editor-ground.md; the maintainer, 2026-12-03: "where is the higher / lower option?"). A region's fog lay
       at the level of the ground the region was made on, and the only way to another level was to drag the region
