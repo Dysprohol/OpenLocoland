@@ -9,8 +9,9 @@ r"""Builds the release: build\release\Setup.exe, the installer of OpenLocoland.
    Visual Studio) - the player gets it prebuilt,
 3. the payload in build\release\payload: our files only, in the repository's layout - game\
    (patches, our files, the new maps, the editor's tables), lang\, external\dgVoodoo2\ (the
-   two DLLs and the notice), LocoFix.dll, version.txt and payload.txt (the list of its files,
-   which Setup checks before it builds). Nothing of the game: the installer
+   two DLLs and the notice), LICENSE (build.py puts it and the notice into the game folder as
+   OpenLocoland-LICENSE.txt and dgVoodoo2-NOTICE.txt), LocoFix.dll, version.txt and
+   payload.txt (the list of its files, which Setup checks before it builds). Nothing of the game: the installer
    assembles it from the player's Steam copy (build.py); the payload is checked against the
    game's file names and extensions before it is packed,
 4. PyInstaller freezes tools\installer.py (with build.py and the modules it imports, Pillow
@@ -35,6 +36,7 @@ import sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, "tools"))
+import build  # noqa: E402
 import build_locofix  # noqa: E402
 from safe_path import safe_relpath  # noqa: E402
 
@@ -63,6 +65,11 @@ def collect(dll, ver):
     os.makedirs(os.path.join(PAYLOAD, "external", "dgVoodoo2"))
     for f in DGVOODOO:
         shutil.copy2(os.path.join(REPO, "external", "dgVoodoo2", f), os.path.join(PAYLOAD, "external", "dgVoodoo2", f))
+    # the licence texts build.py puts into the game folder (build.NOTICES: LICENSE and the notice above),
+    # at their places in the repository's layout, where the frozen build.py reads them
+    for source in build.NOTICES.values():
+        if not os.path.isfile(os.path.join(PAYLOAD, source)):
+            shutil.copy2(os.path.join(REPO, source), os.path.join(PAYLOAD, source))
     shutil.copy2(dll, os.path.join(PAYLOAD, "LocoFix.dll"))
     open(os.path.join(PAYLOAD, "version.txt"), "w", encoding="utf-8").write(ver + "\n")
 

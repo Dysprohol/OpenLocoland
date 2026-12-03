@@ -150,7 +150,7 @@ through it (`language.cpp`), and the editor's help pages, data and shortcut are 
 such a game gets the copy's own files unchanged - its intros (`video\`), its own language at the
 root (not the English capture), its `objects.res` and `vid\110.vid` without our data fixes, the
 scripts and maps as they are - with `Steam.exe` as `Locoland.exe`, dgVoodoo2 with `dgVoodoo.conf`,
-`Locoland.cfg` and `logs\`; nothing is captured, Setup writes none of LocoFix's settings (the
+`Locoland.cfg`, the two licence texts (below, "Repository layout") and `logs\`; nothing is captured, Setup writes none of LocoFix's settings (the
 options, the game's language) and makes only the game's shortcut. The log says it once
 ("Steam.exe is not the Steam version of 2003-10-07: installed as it is - no fixes, launcher
 options, editor, custom maps page", and what was left out; `build.AS_IS`), and Setup's window
@@ -215,6 +215,7 @@ For working on the engine, generate the local reverse-engineering output (not in
 | `docs/dev/` | This developer documentation, one file per area; `DEVELOPERS.md` is its index. |
 | `.github/workflows/ci.yml` | CI on every push and pull request: builds `LocoFix.dll` (MSVC x86) and runs the tests that need no copy of the game. |
 | `external/dgVoodoo2/` | dgVoodoo2 2.87.5 (`DDraw.dll`, `D3DImm.dll`, unmodified; credit in `NOTICE.md`). |
+| `LICENSE` | Our licence, the GNU GPLv3 (our work only). `build.py` (and so Setup) puts it into the root of every game folder as `OpenLocoland-LICENSE.txt`, and `external/dgVoodoo2/NOTICE.md` beside it as `dgVoodoo2-NOTICE.txt` (`build.NOTICES`: the texts as they are, one copy of each in the repository; release.md "The package's shape"). |
 | `src/LocoFix/` | Game fixes in C++ - a library loaded by the exe before WinMain. |
 | `tools/` | Game assembly, language capture, text/exe/data patches, LocoFix build, decompilation, data unpacking, editing of objects.res, maps and images, tests; the installer (`installer.py`) and the release (`release.py`, and `editions.py`, the editions every release is checked on - see "Release"); the translator's kit (`translate_kit.py`: a pack's texts exported as UTF-8 files with the English beside them for a volunteer without git, and imported back checked and committed with the translator as the author - `docs/TRANSLATING.md` "For translators without git"). |
 | `re/symbols.csv` | Names and descriptions of functions and variables in the exe - everything we learn about the code goes here. |

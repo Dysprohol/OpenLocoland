@@ -1581,7 +1581,7 @@ def install(steam, target, choices, ver, progress=None, skip_verify=False, statu
     build.wrote(*(os.path.join(target, rel) for rel in files))
     if choices.get("clean", True):
         game = os.path.join(build.REPO, "game")
-        ours = build.DGVOODOO + ["LocoFix.dll", build.OUTPUT_EXE] + os.listdir(game)
+        ours = build.OWN_ROOT_FILES + os.listdir(game)
         # what the record lists and what an interrupted run put in (no record lists those yet)
         previous = sorted(set((manifest or {}).get("files", [])) | set(put))
         removed = build.clean_up(target, steam, previous, False, build.foreign_root_entries(steam), ours)

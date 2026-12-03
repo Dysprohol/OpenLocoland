@@ -30,7 +30,8 @@ from their own Steam copy, as `build.py` does it for a developer.
 3. the payload (`build\release\payload`) has our files in the repository's layout: `game\`,
    `lang\` and `tools\` (only files git knows; the packs stay in the `lang/<code>/game/` layout
    and are assembled at install time, `lang\_template` is carried but not built),
-   `external\dgVoodoo2\` (the two DLLs and the notice),
+   `external\dgVoodoo2\` (the two DLLs and the notice), `LICENSE` (the licence texts go into the
+   game folder, "The package's shape"),
    `LocoFix.dll`, `version.txt` and `payload.txt` (the list of the payload's files, which Setup checks before it builds); a file with an extension of the game's files (`.exe`, `.res`,
    `.vid`, `.map`, `.bmp`, `.wav`, `.ogg` ...) stops the release,
 4. PyInstaller (`--onefile --windowed --noupx`) freezes `tools/installer.py` - the window - with
@@ -387,9 +388,27 @@ only it), and set `PREFER_SETUP_ZIP = true` in a version whose launchers should 
 Not done: building PyInstaller's bootloader from its source (the exe would not share the stock
 bootloader's bytes, which many unrelated programs carry); code signing, which needs a certificate.
 
+Every game folder - a `build.py` build, an install, an install "as it is" - has two plain text
+files in its root beside the game's (`build.NOTICES`, `build.copy_notices`): `OpenLocoland-LICENSE.txt`,
+the repository's `LICENSE` as it is - our licence, GPLv3, which covers our work only; the name says
+whose licence it is, so it is not taken for the game's - and `dgVoodoo2-NOTICE.txt`,
+`external/dgVoodoo2/NOTICE.md` as it is, dgVoodoo2's terms next to its two DLLs. Each text has one
+copy in the repository; the payload carries `LICENSE` at its root and the notice in
+`external\dgVoodoo2\`, so `payload.txt` and the check of Setup's files before the build
+(`installer.missing_own_files`) cover both. They are ours for every rule: the install's record
+(`files` of `OpenLocoland.json`) lists them, so a version that stopped writing one would remove it
+on its update; the clean-up never takes them for a file of the Steam folder an older build copied
+(`build.OWN_ROOT_FILES`, the `ours` of `clean_up`); an update over an install without them (up to
+v0.2.14-beta.4) adds the two files and changes nothing else. The original's own `license.txt` and
+`readme.txt` of the Polish and Czech CDs (and the beta/demo's) are not among the game's root files
+the build takes (`GAME_ROOT_FILES`), so they stay in the game's own folder and nothing of ours
+shares a name with them, whatever the case.
+
 **Uninstalling**: the Uninstall button of Setup (after a question) removes the shortcuts, the
-install folder with everything in it and `%LOCALAPPDATA%\OpenLocoland`; deleting the install
-folder by hand does the same apart from the shortcuts and the captures. The registry is left as
+install folder with everything in it (the two licence texts too) and `%LOCALAPPDATA%\OpenLocoland`; deleting the install
+folder by hand does the same apart from the shortcuts and the captures. The game's own folder (Steam's,
+a CD's), with its own `license.txt` or `readme.txt`, is not touched: Uninstall refuses an install
+folder inside it, and those files are never copied into an install. The registry is left as
 it is: `HKCU\SOFTWARE\Gromada\Locoland` holds the settings and the player profiles, which the
 Steam game reads too.
 
@@ -510,7 +529,9 @@ not legal advice):
 **Rights holders.** Steam lists Gromada and ESDigital Games as developers and ESDigital Games
 as publisher, "©2015 ESDigital Games Ltd", with the trademark shared with Alawar
 Entertainment. Steam ships six languages: English, German, Hungarian, Polish, Portuguese,
-Russian.
+Russian. Our licence, the GPLv3 of `LICENSE`, covers our own work only; in the game folder it is
+`OpenLocoland-LICENSE.txt`, named so it is not read as the game's licence, with dgVoodoo2's own
+terms beside it in `dgVoodoo2-NOTICE.txt` ("The package's shape").
 
 **Working on one's own copy.** EU law (Directive 2009/24/EC, in Poland art. 75 of the
 copyright act) lets the lawful user decompile a program to correct its errors (art. 5(1);

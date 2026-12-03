@@ -1556,6 +1556,13 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       swallowed the fault and the game went on (Wine logged it three times a start); an emulator on an ARM phone
       did not, and the game hung there. On Windows it did not happen in the test rig (the window gets no mouse
       position that early). The cursor is now moved only when it exists; once it does, nothing changes.
+  144. the licence texts in the game folder (`tools/build.py` `NOTICES`, `tools/release.py`; the maintainer,
+      2026-12-03): every built and installed game has `OpenLocoland-LICENSE.txt` - our licence, the GPLv3 of the
+      repository's `LICENSE`, which covers our work only, under a name that says whose it is - and
+      `dgVoodoo2-NOTICE.txt`, dgVoodoo2's own terms from `external/dgVoodoo2/NOTICE.md`, beside its DLLs. Both are
+      the repository's texts as they are, copied by the build; Setup carries them in its payload, records them as
+      its own files and removes them with the rest on Uninstall. The original game's own `license.txt` or
+      `readme.txt` of some editions stays in the game's folder, as before (release.md "The package's shape").
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

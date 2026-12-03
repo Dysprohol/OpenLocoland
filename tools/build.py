@@ -44,7 +44,8 @@ Order:
      languages.py; a fan translation on any captured language when its base is not there,
      languages.build_base), and lang\root.txt names the root's language (the launcher's
      fallback, src/LocoFix/language.cpp),
-  4. dgVoodoo2 (DDraw.dll, D3DImm.dll) from external/,
+  4. dgVoodoo2 (DDraw.dll, D3DImm.dll) from external/, and the licence texts (NOTICES): LICENSE as
+     OpenLocoland-LICENSE.txt, dgVoodoo2's NOTICE.md as dgVoodoo2-NOTICE.txt,
   5. LocoFix.dll - the C++ fixes from src/LocoFix (compiled when the sources changed, or the
      prebuilt one of --locofix),
   6. objects.res with the sound fix, vid\110.vid with the fort cannon frames and
@@ -186,6 +187,13 @@ MODIFIED_STEAM = ("Steam.exe in {path} is not the original file of the game (it 
                   "Restore the original in Steam: Locoland > Properties > Installed Files > Verify integrity "
                   "of game files, then build again.")
 DGVOODOO = ["DDraw.dll", "D3DImm.dll"]  # the game only uses DirectDraw/Direct3D 7
+# The licence texts in the root of every built and installed game: {name in the game folder: the
+# repository's file, copied as it is}. Our licence (GPLv3, our work only - the game is its rights
+# holders') under a name that says whose it is, and dgVoodoo2's notice next to its two DLLs. One
+# source each, in the repository; the original's own license.txt / readme.txt of some editions are
+# not these names and are never copied (not GAME_ROOT_FILES).
+NOTICES = {"OpenLocoland-LICENSE.txt": "LICENSE",
+           "dgVoodoo2-NOTICE.txt": os.path.join("external", "dgVoodoo2", "NOTICE.md")}
 # A Steam.exe of another version (skip_verify: the English beta/demo, the Italian CD) is installed
 # as it is (build_as_is): our exe patches and LocoFix fit only the Steam exe, and the rest of ours
 # needs LocoFix - the script patches call its externs (the custom maps page, the editor's entry) or
@@ -201,7 +209,8 @@ AS_IS_NOTE = (AS_IS + " - no fixes, launcher options, editor, custom maps page. 
               "it, the new maps of game/maps.new (reached only through the custom maps page or --test-map), the "
               "language packs (lang\\, read only through LocoFix), the editor's help pages and data, the editor "
               "shortcut; and the data fixes (objects.res's sounds, the fort cannon, mission 11's rail) - the game's "
-              "own files as they are, with its intros and its own language, dgVoodoo2, Locoland.cfg and logs\\")
+              "own files as they are, with its intros and its own language, dgVoodoo2, Locoland.cfg, the licence "
+              "texts and logs\\")
 AS_IS_GAME = ["Locoland.cfg", "dgVoodoo.conf"]   # of game/: what works on any exe
 AS_IS_SKIPPED = {"steam.exe", "steam.cfg", "steam_appid.txt"}   # Steam.exe goes in as Locoland.exe
 # The clean-up after the build (clean_up; DEVELOPERS.md "Updating"). Files earlier versions put
@@ -248,6 +257,9 @@ MAP_MODEL = {"map.json", "objects.tsv", "groups.txt", "grid.txt", "vids.tsv",
 
 # Output exe name (must stay Locoland.exe for config/registry compatibility: <exe>.cfg -> Locoland.cfg)
 OUTPUT_EXE = "Locoland.exe"
+# the files of ours in the target's root, which the clean-up never takes for a file of the Steam
+# folder an older build copied (clean_up's `ours`, with the names of game/'s root; installer.py too)
+OWN_ROOT_FILES = DGVOODOO + list(NOTICES) + ["LocoFix.dll", OUTPUT_EXE]
 
 
 def player_data(rel_path):
@@ -656,10 +668,17 @@ def copy(src, dst, counter):
     counter[0] += 1
 
 
+def copy_notices(target, counter):
+    """NOTICES into the root of `target`: our licence and dgVoodoo2's notice, the repository's texts as
+    they are."""
+    for name, source in NOTICES.items():
+        copy(os.path.join(REPO, source), os.path.join(target, name), counter)
+
+
 def build_as_is(steam, target, done, previous=(), clean=True):
     """The game of a Steam.exe of another version, as it is (AS_IS): the game's own files of the
     folder's root (GAME_ROOT_FILES and GAME_ROOT_DIRS, video\\ too - its intros play), Steam.exe as
-    Locoland.exe unchanged, AS_IS_GAME of game/, dgVoodoo2 and logs\\; then clean_up. Returns the
+    Locoland.exe unchanged, AS_IS_GAME of game/, dgVoodoo2, NOTICES and logs\\; then clean_up. Returns the
     files written, relative (sorted)."""
     print(AS_IS_NOTE)
     foreign = foreign_root_entries(steam)
@@ -689,10 +708,11 @@ def build_as_is(steam, target, done, previous=(), clean=True):
         copy(os.path.join(game, f), os.path.join(target, f), copied)
     for f in DGVOODOO:
         copy(os.path.join(REPO, "external", "dgVoodoo2", f), os.path.join(target, f), copied)
+    copy_notices(target, copied)
     os.makedirs(os.path.join(target, LOGS), exist_ok=True)
     removed = []
     if clean:
-        ours = DGVOODOO + ["LocoFix.dll", OUTPUT_EXE] + os.listdir(game)
+        ours = OWN_ROOT_FILES + os.listdir(game)
         removed = clean_up(target, steam, previous, False, foreign, ours)
     else:
         print("clean-up skipped (--no-clean): nothing of earlier versions removed")
@@ -855,6 +875,7 @@ def build(steam, target, locofix=None, captured=None, progress=None, version=Non
     done(0.75)
     for f in DGVOODOO:
         copy(os.path.join(REPO, "external", "dgVoodoo2", f), os.path.join(a.target, f), copied)
+    copy_notices(a.target, copied)
 
     copy(locofix or build_locofix.build(), os.path.join(a.target, "LocoFix.dll"), copied)
     steam_exe = os.path.join(a.steam, "Steam.exe")
@@ -986,7 +1007,7 @@ def build(steam, target, locofix=None, captured=None, progress=None, version=Non
     os.makedirs(os.path.join(a.target, LOGS), exist_ok=True)
     removed = []
     if clean:
-        ours = DGVOODOO + ["LocoFix.dll", OUTPUT_EXE] + os.listdir(game)
+        ours = OWN_ROOT_FILES + os.listdir(game)
         removed = clean_up(a.target, a.steam, previous, dev, foreign, ours)
     else:
         print("clean-up skipped (--no-clean): nothing of earlier versions removed")
