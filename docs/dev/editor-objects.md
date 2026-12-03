@@ -1069,6 +1069,28 @@ of `next_step` (the run's mouse and level through `BridgeRun`), one line of `lay
 line there (`on_bridge_deck`), `start_line`'s start (`bridge_line_start`) and `draw_track`'s start and status (the same, and
 "onto the bridge's deck").
 
+**A line going on from a lying rail keeps its height** (`g_line_on_rail`, `line_start_on`, `run_start_state`; the
+maintainer's report of 2026-12-03 on round5, "the tracks, in spite of the snap being shown, did not join", his map Two Sides
+ChokePoint saved at 10:12). His two lines at y 1225 and 1250 cross a pit on arched bridges (776) whose pieces stand at z -7
+and -8 - their decks' tops at 78 and 77, 4 under his rails (z 77, the level 81). A rail deleted and laid again from the end
+of the next one (816.5,1250) toward the cursor over a deck took the deck's level (`BridgeRun`): the rail came at z 73, both
+its joints at two heights ("4 at two heights"), and the preview judged only the run's far end - orange the first time, but
+green when that end met a rail laid 4 low the same way before, while the start, never judged, was not joined. Main had it
+since ONTO BRIDGES (2026-11-30); the rounds of 2026-12-03 neither brought nor mended it (reproduced in the rig on main and on
+round5 bcd5be89: `build\rig\th-main-repro`, `th-round5-repro`, z 73, 4 at two heights). Now a line that starts on a lying
+rail's end or straight middle is laid at that rail's height there - the height of the end drawn nearest the cursor where
+rails of two heights end at one point (`line_start` gives it; `rail_ending_at` took the first rail in the list) -,
+whatever the ground or a deck under the run; ONTO BRIDGES applies to lines started on a deck or free. And the preview
+judges the start as well as the end where the line starts on a lying rail (`run_start_state`, the network's answer as for
+the end, `run_joint_state`): an orange diamond at the start and the status line's " - but the start is at another height
+than the rail it begins on - not joined (orange)" (or "... does not join the rail it begins on") when it will not join, so
+nothing green or snapped is shown that the click does not make. Nothing is refused. Checked in the rig: his case with the
+fixed build laid at z 77, "0 to look at", the test command D showing the points at 87 (`th-fix-repro`); on his save of
+10:18, where the two lines over the river were taken away, both lines laid again from a lying rail's end across the
+river's ground (lowered to 0) and the decks, z 77, joined at both ends, "0 to look at", the points at 87 (`th-fix-now`);
+the old build the same clicks (`th-round5-now`): the line at y 1250, clicked on its far end beyond the decks, right, the
+line at y 1225, clicked on a deck, at z 74 - "4 at two heights".
+
 **A bridge under the track** (the Track tool's UNDER IT: the three rail bridges' pictures after the supports; the
 maintainer's wish of 2026-11-30; `bridge_under_run`, `UnderChain`, `under_line_level` in `editor_edit.cpp` "a bridge under
 the track", after ONTO BRIDGES). A line laid with a bridge under it gets the bridge's pieces under its straight rails, in the

@@ -1425,6 +1425,13 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       side free of rails. The engine's limits stay: on straight stretches a crossover needs two steps of the
       lattice between the lines (50 px east-west, 71 px north-south, 41 px diagonal), at the bends one curve fits
       at one step. Help page 5 says it in all six packs.
+  128. a line going on from a lying rail keeps its height (`editor_edit.cpp`, editor-objects.md "A line going on from a
+      lying rail keeps its height"; the maintainer's report of 2026-12-03, "the tracks, in spite of the snap being shown,
+      did not join"): a line started on a rail's end or middle took the level of a bridge's deck under the cursor (ONTO
+      BRIDGES), so a rail laid again over his arched bridges came 4 under its neighbours, at two heights at both ends -
+      in the editor since ONTO BRIDGES. It is laid at that rail's height now, the one drawn nearest the cursor where rails
+      of two heights end at a point, and the preview judges the run's start as well as its end: orange there, and the
+      status line says so, when the start will not join the rail it begins on.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
