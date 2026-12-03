@@ -249,7 +249,7 @@ test of 2026-12-02, "and dragging the selected objects?"). What keeps to the tra
 - all of it one step of the history (`merge_steps`); the line says what went where: "moved the selection by +215,+260 -
   2 objects - 1 trains along their own track (no track there)".
 Shift+arrows (Ctrl+Shift 8) still move only what is off the track; the cars, the rails and what keeps to the track
-stay, and the line says how many (the maintainer's decision). Checked in the rig on the sandbox (`buildig	10`,
+stay, and the line says how many (the maintainer's decision). Checked in the rig on the sandbox (`build\rig\t10`,
 `t11`, English, 1024 x 768): a train of four with two mod cars boxed and dragged by its third car onto the line down to
 the fort - "1 trains onto the track there", the car taken at the cursor; with two trees boxed as well, dragged there
 (the trees moved by the drag, the train on the line) and onto open ground (the train along its own track to the
@@ -362,7 +362,7 @@ selected car now brings what it stands on by itself, for Ctrl+C, Ctrl+D and the 
   decision), with a shorter line: "Shift+arrows do not move VID %d: it keeps to the track". A drag of several moves
   them ("Several objects at once" above).
 
-Checked in the rig (2026-12-02, English, `buildig	2` - `t7` of the branch's build): on the sandbox the enemy's
+Checked in the rig (2026-12-02, English, `build\rig\t2` - `t7` of the branch's build): on the sandbox the enemy's
 train of 3 selected with a box and copied ("3 train cars with the 3 rails under them"), pasted on open ground (3 rails
 laid, the train on them), pasted onto the main line ("pasted onto the track"), Ctrl+D beside it on the same line,
 mirrored left-right and top-bottom on its own rails, each undone; a train of ours of four - a locomotive, a gun car and
@@ -397,7 +397,8 @@ put on the clipboard again -, so the next Ctrl+V pastes it mirrored around the c
   rails are laid anew and their points are the new rails'. A paste lays the rails with `lay_copy_rails` - World
   `CreateObject` one by one in the order the map had them, as the Track tool's `lay_step` does and loading links them,
   the ground under each by the Track tool's own rule (`rail_ground`, taken out of `lay_step` for both: the cells a rail
-  lying on the ground crosses to its level, the ring half way; nothing under rails on the supports or above the ground),
+  lying on the ground crosses and the ring round them to its level, the next ring half way - until 2026-12-03 the ring
+  half way, below -; nothing under rails on the supports or above the ground),
   a rail that would give a point a 7th link left out and counted - moved by less than a step onto the lattice of the
   map's rails (`track_place`: the map's rail end nearest to its first rail's), its first rail as high above the ground
   as it was, or, where an end of one of its rails meets a rail end of the map the opposite way, at that end's height, so
@@ -937,9 +938,14 @@ saved map, not a frame).
 
 **The ground under rising rails** (the Track tool's G, the row's GROUND UNDER RISING RAILS: AS IT IS /
 SOFT / HARD; `g_raise_ground` in `lay_step`; issue #5). AS IT IS, the default, is the rule above: a rail
-above the ground leaves it. HARD raises it the way a cutting is lowered: the cells the rail crosses go up
-to its level (along a ramp, sloping with it), the ring around them half way (`rail::ramp`), so a climbing
-line stands on an embankment of the grid; SOFT adds a slope of `RAISE_RING` (3) cells round the raised
+above the ground leaves it. HARD raises it the way a cutting is lowered: the cells the rail crosses and the ring
+round them go up to its level (along a ramp, sloping with it), the ring after that half way (`rail::ramp`), so a
+climbing line stands on an embankment of the grid; until 2026-12-03 (here and for a line on the ground or in a cutting)
+the first ring was the half way one and the ground at the rail's level one cell wide - a staircase along a diagonal or
+a curve, by which the gravel bed's embankment (a decal 18 under the rail, 28 px across) showed or hid: its edge torn into
+bites and tongues on raised lines, and in a cutting the half way ring
+stood over one of the rails' two lines (the maintainer's map of 2026-12-03; checked in the test rig, `build\rig\gf-hard-*`:
+a HARD line at 81 over ground 70 on the sandbox, before a sandy embankment with torn edges, now a clean line); SOFT adds a slope of `RAISE_RING` (3) cells round the raised
 cells, a smoothstep from the rail's level down to the ground. Only up: cells above the rail keep the
 cutting's rule, cells of the line already laid stay. One step of the history with the rail, the picture
 following where it is the map's own (`relief_for`). Checked on a copy of POLIGON (flat, 70): three lines

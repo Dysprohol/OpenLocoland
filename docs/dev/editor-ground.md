@@ -12,7 +12,11 @@ changes, and the brush's repeat timer stops when the button is found let go; the
 heights of objects" below), shows the brush's cells at their height coloured by it, leaves the track's
 cells and their ring as they are (the row's TRACK: NOT COVERED, the default; COVERED, `g_track_covered`,
 lets the brush change them too - the terrain may go over the rails; checked: a Raise stroke across a
-raised line left its 3 rows of cells at 70 with NOT COVERED and raised them with COVERED), puts the objects back on the new ground and makes the stroke one
+raised line left its 3 rows of cells at 70 with NOT COVERED and raised them with COVERED; since 2026-12-03 a stroke that
+leaves cells of the track as they are says so as it happens - "the track's cells stay as they are (TRACK: NOT COVERED) -
+TRACK: COVERED changes them too", `MsgGroundTrackKeptNow` - and when it ends with how many - "...; 12 cells of the track
+kept as they were", `MsgGroundTrackKept`: the maintainer dug beside a track with NOT COVERED on and took the wall of
+ground left under the rails for "the ground goes crazy"; before, only a click on the row's buttons said what they do), puts the objects back on the new ground and makes the stroke one
 undo step (World_SetGroundZ). New track gets the gravel bed decal the missions use
 (VID 612, 615 ice, 616 volcanic, 617 desert: the rail's place and direction, 18 below it; B cycles it,
 the map's most common one by default), deleted and undone with its rail. In the editor a bed is an
@@ -35,11 +39,11 @@ placed one at a time or scattered (PLACE: SCATTER), turned, lifted, picked, drag
 mirrored and deleted as any decal, anywhere; it goes 22 under the ground (`decal_sink`), as deep as under
 a plain rail laid on the ground (the rail 4 under the line's level, its bed `BED_DEPTH`, 18, under the rail),
 so the embankment's slopes stay under the ground's picture and the band shows as under the track - in play
-the decal is painted into the ground where the editor shows it (measured in the test rig, `buildigb-bed-depth`:
+the decal is painted into the ground where the editor shows it (measured in the test rig, `build\rig\bb-bed-depth`:
 a meadow bed 18 under the ground stood up as a rounded mound, 22 under showed its top as the rails' beds do
 beside it, 26 and deeper was hidden). Scattered, a bed takes one of its 12 flat looks at random (the rails' straights
 and curves, frames 0-11; `BED_FLAT_LOOKS`) - its other 24 are the ramps, which stood up at one end as a heap of mounds;
-R / E still step through all 37. Checked in the test rig (`buildigb-bed-after2`, `bb-bed-scatter`, the sandbox):
+R / E still step through all 37. Checked in the test rig (`build\rig\bb-bed-after2`, `bb-bed-scatter`, the sandbox):
 VID 612 picked in the palette stays in All objects as the Decals tool (no PAINT BED), a click put one at 300,1500 z 48
 (22 under the ground), R twice and a click a second one turned (direction 13), PLACE: SCATTER and a drag 22 (later 26
 and 27, all bands and curves), HEIGHT 8 and a click one lifted; in Select the first picked ("selected VID 612 ... -22
@@ -170,7 +174,21 @@ and the tester's "how do I change an object's height" had no answer either. Now:
   of a map; the 20 missions loaded in the editor - nothing repaired. What still hides rails is the ground the GRID itself puts in
   front of them: the cells of the track's ring keep their height under TRACK: NOT COVERED, so a line
   laid through a hill and the hill flattened afterwards leaves the ring's ridges, about half the hill's
-  height, along the line, and the front one hides the rails behind it. The colours of the ground a
+  height, along the line, and the front one hides the rails behind it. Since 2026-12-03 the depth's half of this is done
+  after the editor's own tools too, not only at a load (`rails_out_of_ground`, `ground_rails_put_down`: the rails' footprints
+  alone, their columns walked): after a line is laid (in its step), a Ground height stroke, a Water stroke, a paste and a
+  building's footprint, the picture under the rails there goes down to the ground seen at each pixel where it stands more
+  than half a level over it, never below a liquid's surface; and Check the track (the Menu) begins with it for the whole map,
+  one step of the history ("check the track: the ground's picture put down under the rails at N px - it stood over M of
+  them"). Before, a rail laid on ground shaped earlier - his map of that day, lines laid at level 9 to 37 in ground he had
+  lowered by the lake - showed only its sleepers' ends: the load's repair puts the picture down in the squares that agree
+  with their ground and under the rails there are, and the squares that do not agree kept their picture over the GRID; no
+  stroke of his took it away (with NOT COVERED the track's cells are not touched, and a stroke redraws only the cells it
+  changes). Checked in the test rig on his map of 10:18 (`build\rig\gf-lay-*`): a line laid there at level 9, before - the
+  picture +3.5 to +61 levels over its line, the rails hidden -, now "2394 px under 3 rails near them (3 of them hidden by it
+  before)" put down in the line's step. What the GRID itself puts in front of the rails is the other half: the track's ring
+  is at the rail's level since that day (editor-objects.md "The ground under rising rails"), so a cutting's floor is three
+  cells wide. The colours of the ground a
   stroke moves come from the land (`g_land`, since 2026-11-29): the ground's own colours - the picture
   as it was read, with what the Paint tool painted since (a texture, the gravel bed, Shift's original),
   without the Water tool's bed and without the relief's light -, kept in the picture's layout for the
@@ -1218,7 +1236,7 @@ painted over what is there"). Since then OBJECTS has a hint and a status line of
 stroke that finds no bed object says so ("no bed objects under the brush - a bed painted into the ground goes
 with LAYS: BAND", `MsgBedNoneTaken`). Checked in the test rig on the sandbox before the change: a right stroke
 over its main line took nothing (its bed is painted), ICE laid under 16 rails, a right drag took the 16 away
-("16 taken away"), undo brought them back (`buildigb-bed-before`); after it (`bb-bed-after2`): the hint
+("16 taken away"), undo brought them back (`build\rig\bb-bed-before`); after it (`bb-bed-after2`): the hint
 "right: beds away" and the new status line, ICE under 16 rails, a right drag over half of them "9 taken away" with the
 rail points the same before and after (`D`), undo and redo, a right drag over the painted branch "no bed objects under
 the brush ...", and LAYS: BAND as before - 13 rails painted, the right button's original back over 9, both undone. The Track tool's row shows the four beds as pictures (GRAVEL BED: ..., NONE;

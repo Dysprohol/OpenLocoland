@@ -150,6 +150,10 @@ void edit_commit_factories(const UiText& what, const FactoryState& before);
 
 bool ask_whole_map(HWND window, const std::string& text);   // editor.cpp: Yes / No, No the default
 
+// below (after the namespace): the ground's picture put down under the rails in a box of the map
+DepthRepair rails_out_of_ground(float x0, float y0, float x1, float y1);
+bool rails_out_of_ground_all();   // ... the whole map, by Check the track
+
 namespace {
 
 constexpr uintptr_t G_WORLD = 0x4a9d38;
@@ -4545,7 +4549,7 @@ uint8_t* fit_gun(uint8_t* host, const Socket& s, int nvid, int army) {
 }
 
 std::vector<GridChange> flatten_under(uint8_t* o);   // the ground, below
-std::shared_ptr<PaintPatch> relief_for(const std::vector<GridChange>& changes);   // the ground's picture, below
+std::shared_ptr<PaintPatch> relief_for(const std::vector<GridChange>& changes, const float* rails = nullptr);   // the ground's picture, below
 void step_paint(std::shared_ptr<PaintPatch> patch);   // below
 std::string g_place_status;   // why the object to place cannot go where the cursor is
 void set_piece(uint8_t* host, size_t i, int nvid, int army = -1);   // wholes' panel rows, below
@@ -7789,8 +7793,30 @@ std::vector<GridChange> rail_ground(const rail::Segment& seg, rail::Point from, 
         const short before = ground_cell(c.first, c.second);
         if (before != level_at(c)) here.push_back({c.first, c.second, before, level_at(c)});
     }
+    // The ring round the crossed cells goes to the rail's level too, and the half way is the ring after it: until
+    // 2026-12-03 the ring was half way, so the ground at the rail's level was one cell wide - a staircase along a
+    // diagonal or a curve. The gravel bed's embankment (a decal 18 under the rail, 28 px across) showed or hid by that
+    // staircase, its edge torn into bites and tongues where a line stands on raised or lowered ground, and in a
+    // cutting the half way ring beside the rails stood over them and hid one of their two lines (the maintainer's map of
+    // 2026-12-03). Laid this way, the line lies on ground at its level three cells wide.
+    std::set<rail::Cell> outer;
+    for (const rail::Cell& c : buffer)
+        for (int dy = -1; dy <= 1; ++dy)
+            for (int dx = -1; dx <= 1; ++dx) {
+                const rail::Cell n{c.first + dx, c.second + dy};
+                if (n.first >= 0 && n.second >= 0 && n.first < grid_width() && n.second < grid_height() && !cells.count(n) && !buffer.count(n))
+                    outer.insert(n);
+            }
     for (const rail::Cell& c : buffer) {
         if (line_cells.count(c)) continue;   // a cell of the track stays at its level
+        if (!on_ground(c) && !raise) continue;
+        const short before = ground_cell(c.first, c.second);
+        const short after = level_at(c);
+        if (before != after && (on_ground(c) || after > before)) here.push_back({c.first, c.second, before, after});
+        line_cells.insert(c);   // at the level now: the next rail's outer ring leaves it so
+    }
+    for (const rail::Cell& c : outer) {
+        if (line_cells.count(c)) continue;
         if (!on_ground(c) && !raise) continue;
         const short before = ground_cell(c.first, c.second);
         const short after = static_cast<short>(rail::ramp(original(c), level_at(c)));
@@ -7924,7 +7950,17 @@ bool lay_step() {
     for (State& b : before) b.present = false;
     commit({"OpTrack", "track"}, made, before);
     g_undo.back().grid = changes;
-    step_paint(relief_for(changes));
+    // the picture put down where it stands over the new rails' line (the maintainer's map of 2026-12-03: rails laid on
+    // ground shaped before showed only their sleepers' ends), in the same step
+    float box[4] = {1e9f, 1e9f, -1e9f, -1e9f};
+    for (uint8_t* o : made)
+        if (class_of(o) == B_RAIL) {
+            box[0] = (std::min)(box[0], at<float>(o, O_X) - 40);
+            box[1] = (std::min)(box[1], at<float>(o, O_Y) - 40);
+            box[2] = (std::max)(box[2], at<float>(o, O_X) + 40);
+            box[3] = (std::max)(box[3], at<float>(o, O_Y) + 40);
+        }
+    step_paint(relief_for(changes, box[2] >= box[0] ? box : nullptr));
     return true;
 }
 
@@ -8085,6 +8121,7 @@ struct Stroke {
     std::map<rail::Cell, short> before;    // the cells changed, as they were
     std::map<rail::Cell, float> parts;     // Height: the parts of a level each cell has had so far
     std::set<rail::Cell> track;            // the track's cells and their ring: not touched
+    std::set<rail::Cell> track_kept;       // ... those the brush went over (keep_track_cell)
     std::vector<uint8_t*> objects;         // the objects that may stand on changed ground
     std::vector<float> lift;               // their height above the ground at the start
     std::vector<State> object_before;
@@ -8129,10 +8166,11 @@ bool relief_on(bool height_tool) {
 }
 
 // The picture drawn again for changes of the GRID already made (the track's, a building's
-// footprint): the patch for the step's history, or null.
-std::shared_ptr<PaintPatch> relief_for(const std::vector<GridChange>& changes) {
+// footprint): the patch for the step's history, or null. `rails` (map x0, y0, x1, y1; x1 < x0 none): the rails laid
+// there - the picture is put down under them too, in the same step, where it stands over their line.
+std::shared_ptr<PaintPatch> relief_for(const std::vector<GridChange>& changes, const float* rails) {
     ground_stroke_lost();   // an answer of a stroke before is not this one's
-    if (changes.empty() || !grid() || !relief_on(false)) return nullptr;
+    if ((changes.empty() && !rails) || !grid() || !relief_on(false)) return nullptr;
     const int w = grid_width(), h = grid_height();
     std::vector<short> to(grid(), grid() + w * h), from = to;
     int cx0 = w, cy0 = h, cx1 = -1, cy1 = -1;
@@ -8144,7 +8182,9 @@ std::shared_ptr<PaintPatch> relief_for(const std::vector<GridChange>& changes) {
         cy1 = (std::max)(cy1, c.cy);
     }
     ground_stroke_begin();
-    ground_relief(from.data(), to.data(), w, h, cx0, cy0, cx1, cy1, 1 << 20, -(1 << 20));
+    if (!changes.empty()) ground_relief(from.data(), to.data(), w, h, cx0, cy0, cx1, cy1, 1 << 20, -(1 << 20));
+    if (rails) rails_out_of_ground(rails[0], rails[1], rails[2], rails[3]);
+    else if (!changes.empty()) rails_out_of_ground(cx0 * 8.0f, cy0 * 8.0f, (cx1 + 1) * 8.0f, (cy1 + 1) * 8.0f);
     return ground_stroke_end();
 }
 
@@ -8329,6 +8369,7 @@ float brush_weight(float d) {
 
 // Ramp, when the drag ends: the cells within the brush of the line from where it began to where it
 // ends get the level along it - the begin's level to the end's -, the edge as the brush's.
+bool keep_track_cell(const rail::Cell& c);   // below
 void ramp_apply() {
     float x, y;
     const rail::Cell a = g_stroke.ramp_from, b = in_grid(g_stroke.ramp_to) ? g_stroke.ramp_to : cursor_cell(x, y);
@@ -8341,7 +8382,7 @@ void ramp_apply() {
     for (int cy = (std::min)(a.second, b.second) - r; cy <= (std::max)(a.second, b.second) + r; ++cy)
         for (int cx = (std::min)(a.first, b.first) - r; cx <= (std::max)(a.first, b.first) + r; ++cx) {
             const rail::Cell c{cx, cy};
-            if (!in_grid(c) || g_stroke.track.count(c)) continue;
+            if (!in_grid(c) || keep_track_cell(c)) continue;
             float t = len2 > 0 ? ((cx - a.first) * ux + (cy - a.second) * uy) / len2 : 0;
             t = (std::max)(0.0f, (std::min)(1.0f, t));
             const float d = std::hypot(cx - (a.first + ux * t), cy - (a.second + uy * t)) / (r + 0.5f);
@@ -8355,6 +8396,16 @@ void ramp_apply() {
     MESSAGE("MsgRampDone", "ramp: from level %d to %d", la, lb);
 }
 
+// A cell of the track or its ring that the stroke leaves as it is (TRACK: NOT COVERED): counted, and the first one of a
+// stroke says so in the status line - a stroke dug beside the kept cells leaves a wall of ground under the rails, and
+// until 2026-12-03 nothing said why (the maintainer took it for "the ground goes crazy").
+bool keep_track_cell(const rail::Cell& c) {
+    if (!g_stroke.track.count(c)) return false;
+    if (g_stroke.track_kept.insert(c).second && g_stroke.track_kept.size() == 1)
+        MESSAGE("MsgGroundTrackKeptNow", "ground: the track's cells stay as they are (TRACK: NOT COVERED) - TRACK: COVERED changes them too");
+    return true;
+}
+
 // One step of the brush with its middle in the cell `centre`.
 void height_dab(const rail::Cell& centre) {
     ++g_stroke.steps;
@@ -8366,7 +8417,7 @@ void height_dab(const rail::Cell& centre) {
         for (int dx = -g_radius; dx <= g_radius; ++dx) {
             if (dx * dx + dy * dy > g_radius * g_radius) continue;
             const rail::Cell c = {centre.first + dx, centre.second + dy};
-            if (c.first < 0 || c.first >= w || c.second < 0 || c.second >= h || g_stroke.track.count(c)) continue;
+            if (c.first < 0 || c.first >= w || c.second < 0 || c.second >= h || keep_track_cell(c)) continue;
             const int z = ground_cell(c.first, c.second);
             int to = z;
             const float weight = brush_weight(std::sqrt(static_cast<float>(dx * dx + dy * dy)) / (g_radius + 0.5f));
@@ -8438,6 +8489,16 @@ void end_height_stroke() {
         const short now = ground_cell(c.first.first, c.first.second);
         if (now != c.second) changes.push_back({c.first.first, c.first.second, c.second, now});
     }
+    if (g_stroke.relief && !changes.empty()) {   // the rails there stay in sight (the picture put down under them)
+        int cx0 = grid_width(), cy0 = grid_height(), cx1 = -1, cy1 = -1;
+        for (const GridChange& c : changes) {
+            cx0 = (std::min)(cx0, c.cx);
+            cy0 = (std::min)(cy0, c.cy);
+            cx1 = (std::max)(cx1, c.cx);
+            cy1 = (std::max)(cy1, c.cy);
+        }
+        rails_out_of_ground(cx0 * 8.0f, cy0 * 8.0f, (cx1 + 1) * 8.0f, (cy1 + 1) * 8.0f);
+    }
     const std::shared_ptr<PaintPatch> relief = g_stroke.relief ? ground_stroke_end() : nullptr;
     stroke_timing_end("height", g_stroke.steps);
     if (changes.empty()) {
@@ -8487,8 +8548,13 @@ void end_height_stroke() {
     commit({"OpHeight", "ground height"}, moved, moved_before);
     g_undo.back().grid = changes;
     step_paint(relief);
-    MESSAGE("MsgGround", "ground: %s - %u cells, %u objects on them", brush_name(g_stroke.brush),
-            static_cast<unsigned>(changes.size()), static_cast<unsigned>(moved.size()));
+    if (g_stroke.track_kept.empty())
+        MESSAGE("MsgGround", "ground: %s - %u cells, %u objects on them", brush_name(g_stroke.brush),
+                static_cast<unsigned>(changes.size()), static_cast<unsigned>(moved.size()));
+    else
+        MESSAGE("MsgGroundTrackKept", "ground: %s - %u cells, %u objects on them; %u cells of the track kept as they were (TRACK: NOT COVERED - COVERED changes them too)",
+                brush_name(g_stroke.brush), static_cast<unsigned>(changes.size()), static_cast<unsigned>(moved.size()),
+                static_cast<unsigned>(g_stroke.track_kept.size()));
 }
 
 // The picture's patch of the step just recorded. When there was no memory to keep it (ground_stroke_end
@@ -9384,6 +9450,11 @@ bool square_wet(int i, int j, int level) {
 void end_ground_stroke() {
     if (!g_gstroke.active) return;
     g_gstroke.active = false;
+    // the Water tool lowers the picture a pixel at a time and the GRID a cell at a time: on its shore the picture could stand
+    // over rails laid there (the maintainer's map of 2026-12-03); the rails there stay in sight. Its rectangle is on the
+    // screen of the map (y - z): the ground's points are as far below it as they stand high.
+    if (g_gstroke.water && g_gstroke.x1 >= g_gstroke.x0)
+        rails_out_of_ground(g_gstroke.x0, g_gstroke.y0, g_gstroke.x1, g_gstroke.y1 + static_cast<float>(MAX_Z));
     const std::shared_ptr<PaintPatch> paint = ground_stroke_end();
     stroke_timing_end(g_gstroke.water ? "water" : g_gstroke.gravel ? "bed" : "paint", static_cast<int>(g_gstroke.dabs.size()));
     std::vector<uint8_t*> objects;
@@ -14907,12 +14978,13 @@ void check_end() {
 }
 
 void check_track_start() {
+    const bool uncovered = rails_out_of_ground_all();   // the rails out from under the ground's picture first
     const TrackJoints& j = track_joints();
     const std::vector<size_t> list = check_list(j);
     if (list.empty()) {
         g_check_on = false;
         g_check_status.clear();
-        MESSAGE("MsgCheckNothing", "check the track: nothing to report - every rail end joins the track or ends it, no rail is laid twice");
+        if (!uncovered) MESSAGE("MsgCheckNothing", "check the track: nothing to report - every rail end joins the track or ends it, no rail is laid twice");
         panel_notice(ui_text("CheckFineTitle", "THE TRACK IS FINE"),
                      ui_printf(ui_format("CheckFineLine", "%d rails checked: every joint holds, no rail is laid twice"),
                                static_cast<int>(map_rails().size())),
@@ -21233,6 +21305,72 @@ void edit_repair_crates() {
             crates);
 }
 
+// The rails as ground_depth_repair takes them: each one's two ends and middle at its line's level (its points less 6).
+static DepthRail depth_rail(const RailObject& o) {
+    const rail::Point a = rail::end_of(o.rail, 0), b = rail::end_of(o.rail, 1);
+    return {{static_cast<float>(a.x), static_cast<float>(o.rail.x), static_cast<float>(b.x)},
+            {static_cast<float>(a.y), static_cast<float>(o.rail.y), static_cast<float>(b.y)},
+            {o.rail.z0 - 6.0f, (o.rail.z0 + o.rail.z1) / 2.0f - 6, o.rail.z1 - 6.0f}};
+}
+
+// The liquids' tiles: the highest level over a screen point whose tile covers it, -1 none.
+static std::function<int(float, float)> liquid_over_map() {
+    const WaterSquares m = water_squares();
+    return [m](float sx, float sy) {
+        int top = -1;
+        for (const auto& s : m.kinds)
+            for (int n : s.second) {
+                const int l = m.level(n);
+                if (l > top && s.first == tile_square(sx, sy, l)) top = l;
+            }
+        return top;
+    };
+}
+
+// After the editor's own tools - a line laid, a Ground height or Water stroke, a paste, a building's footprint -: the
+// ground's picture put down under the rails whose place (x, y) or screen point (x, y - z) lies in the box (map px, 48 more
+// each way), where it stands over their line (ground_rails_put_down). Inside the tool's stroke of the picture, so its
+// step of the history holds it. Before 2026-12-03 only a map's load did it (edit_repair_depth), and rails laid on ground
+// shaped before - a lake's shore, ground lowered by hand - could stay drawn behind the picture, only their sleepers' ends
+// showing, whatever the map maker did with the ground there (the maintainer's map of that day).
+DepthRepair rails_out_of_ground(float x0, float y0, float x1, float y1) {
+    if (!grid() || !ground_ready() || !ground_in_stroke()) return {};
+    std::vector<DepthRail> rails;
+    for (const RailObject& o : map_rails()) {
+        const float x = at<float>(o.object, O_X), y = at<float>(o.object, O_Y), sy = y - at<float>(o.object, O_Z);
+        if (x < x0 - 48 || x > x1 + 48) continue;
+        if ((y < y0 - 48 || y > y1 + 48) && (sy < y0 - 48 || sy > y1 + 48)) continue;
+        rails.push_back(depth_rail(o));
+    }
+    if (rails.empty()) return {};
+    const DepthRepair d = ground_rails_put_down(grid(), grid_width(), grid_height(), rails, liquid_over_map());
+    if (d.under_rails)
+        patch::log("edit: the ground's picture put down under rails: %d px under %u rails near them (%d of them hidden by it before), "
+                   "%d px kept over a liquid",
+                   d.under_rails, static_cast<unsigned>(rails.size()), d.rails_over, d.by_liquid);
+    return d;
+}
+
+// Check the track (the Menu) begins with it for the whole map: the picture put down under every rail where it stands over
+// the rail's line, one step of the history - what a load does (edit_repair_depth), by hand. True when something changed.
+bool rails_out_of_ground_all() {
+    const char* map = at<const char*>(world(), W_LEVEL_FILE);
+    int pw = 0, ph = 0;
+    if (!map || !grid() || ground_too_big(map, pw, ph) || !ground_paintable(true)) return false;
+    ground_stroke_begin();
+    const DepthRepair d = rails_out_of_ground(-1e9f, -1e9f, 1e9f, 1e9f);
+    std::shared_ptr<PaintPatch> p = ground_stroke_end();
+    if (!d.under_rails || !p) return false;
+    Operation op{{"OpDepthRepaired", "the ground's depth repaired"}, {}, {}, false, {}, {}};
+    op.paint = p;
+    g_undo.push_back(op);
+    trim_history();
+    g_dirty = true;
+    MESSAGE("MsgRailsUncovered", "check the track: the ground's picture put down under the rails at %d px - it stood over %d of them "
+                                 "(Ctrl+Z puts it back)", d.under_rails, d.rails_over);
+    return true;
+}
+
 // editor.cpp after a level is held: the decals it has, for the bar.
 // editor.cpp, a map loaded (not the way back from Run the level): the depth an older version's relief
 // left standing over the ground (ground_depth_repair) put down to the ground seen there, its colours
@@ -21255,24 +21393,9 @@ void edit_repair_depth() {
         if (!ground && nvid_of(o) == VID_GROUND) ground = o;
     });
     if (!ground) return;
-    // the liquids' tiles: the highest level over a screen point whose tile covers it
-    const WaterSquares m = water_squares();
-    const auto liquid = [&](float sx, float sy) {
-        int top = -1;
-        for (const auto& s : m.kinds)
-            for (int n : s.second) {
-                const int l = m.level(n);
-                if (l > top && s.first == tile_square(sx, sy, l)) top = l;
-            }
-        return top;
-    };
+    const std::function<int(float, float)> liquid = liquid_over_map();
     std::vector<DepthRail> rails;
-    for (const RailObject& o : map_rails()) {
-        const rail::Point a = rail::end_of(o.rail, 0), b = rail::end_of(o.rail, 1);
-        rails.push_back({{static_cast<float>(a.x), static_cast<float>(o.rail.x), static_cast<float>(b.x)},
-                         {static_cast<float>(a.y), static_cast<float>(o.rail.y), static_cast<float>(b.y)},
-                         {o.rail.z0 - 6.0f, (o.rail.z0 + o.rail.z1) / 2.0f - 6, o.rail.z1 - 6.0f}});
-    }
+    for (const RailObject& o : map_rails()) rails.push_back(depth_rail(o));
     const float gx = at<float>(ground, O_X), gy = at<float>(ground, O_Y);
     const double began = ground_clock();
     const DepthRepair d = ground_depth_repair(image, gx, gy, grid(), grid_width(), grid_height(), rails, liquid, false);
