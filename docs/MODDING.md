@@ -129,6 +129,13 @@ one such thing, but anything can ride: the second example, `examples\mods\gear-c
 gear on the game's platform car, with its shine and a patch of light on the ground under it. The thing that rides
 gets sprite type `0x400`, no weapon and 0 hit points, so it is never a target on its own.
 
+**Its price in a factory.** A factory takes as long to build a car as a weapon's `buildTime` says (in thousandths
+of a second), and the car costs as much as it takes seconds: 30000 is 30 seconds and a price of 30. A car with a gun
+takes the time of its gun's weapon, a car without one the time of its own. The game's platforms all share weapon 3,
+and that one has no build time at all - the game never builds a bare platform. So the gear platform has a weapon of
+its own in `weapons.tsv`: weapon 3 copied, with `buildTime` 30000, as the game's tank car and freight car take. If
+you leave a car of yours without a time, the game gives it 30 seconds all the same and says so in `logs\mods.txt`.
+
 **What happens when it dies.** A row of `animations.tsv` says what an animation throws (`childNvid`): a car's
 `DEATH` throws its explosion. Some of the game's effects - the white flash and the shaking ground of the nuclear
 blast - are in the game's scripts, tied to the game's own object numbers. An `events.tsv` lets one of your things

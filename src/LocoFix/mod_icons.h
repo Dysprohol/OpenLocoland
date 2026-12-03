@@ -572,7 +572,10 @@ inline std::vector<IconPlan> plan_icons(mods_merge::Res& res, size_t game_weapon
         mods_merge::Object* holder = ob;   // the type whose weapon carries the icon
         const int link = fixed_int(*ob, 0x4c);
         mods_merge::Object* gun = link > 0 ? object_of(res, link) : nullptr;
-        if (gun && fixed_int(*gun, 0x34) >= 0 && fixed_int(*gun, 0x34) < static_cast<int>(res.weapons.size())) holder = gun;
+        // the link's weapon only when it has one (weaponIndex not 0), as Vid_GetBuildTimeSec and the state bar take it:
+        // a link with weapon 0 (the gear on the gear platform) given a copy here made the engine take the car's build
+        // time and price from that copy, 0, in place of the car's own (BUGS.md F40)
+        if (gun && fixed_int(*gun, 0x34) > 0 && fixed_int(*gun, 0x34) < static_cast<int>(res.weapons.size())) holder = gun;
         int weapon = fixed_int(*holder, 0x34);
         if (weapon < 0 || weapon >= static_cast<int>(res.weapons.size())) continue;
         bool holder_is_mods = false;

@@ -156,6 +156,19 @@ factory takes it from the money (`Player_CanAfford`, `Depo_AddToQueue`). The edi
 the mods in use after the game's units (its two rows widen up to nine icons, so four of them fit), without a key.
 The test mod's car costs 40 (its gun's weapon is built in 40 s), the game's mortar car 30.
 
+A car without a gun that takes the game's weapon 3 - the platforms' weapon, as the game's plain platform VID 15 does -
+has a build time of 0: the game never builds such a car, and the engine, given one, built it at once and for nothing,
+and its state bar then divided by the 0 and the game died (BUGS.md F40, fixed in `factory_progress.cpp`). Two things
+see to a mod's car. LocoFix gives every car a mod adds (class `ENGINE`, not the link of another of its types) whose
+time comes out 0 a default of 30 s, so a price of 30, as the game's cars without a gun (the tank car, the wagonette, the
+freight car: weapons 16-18): on a copy of the weapon when it is the game's, on the mod's own weapon otherwise
+(`mods.cpp` `default_build_times`, before the icons), and `logs\mods.txt` says so
+(`gear-car:platform has no build time of its own - a factory builds it in 30 s, for 30 ...`). A mod sets its own
+time in `weapons.tsv`: the example `gear-car` gives its platform a weapon of its own, weapon 3's row with `buildTime`
+30000. The icons take a car's link's weapon only when the link has one (`weaponIndex` not 0), as the engine does; they
+once took the gear's weapon 0 for the gear platform's gun, gave the gear a copy of it, and the engine then took the
+car's time from that copy, 0.
+
 **Icons.** The state bar, a factory's panel, the editor's palette, factory panel and Train arrivals show a unit by a
 frame of the game's icon atlas (VID 455, `vid\455icon.vid`: 54 cells of 40 x 40 px; the bigger interface's copies
 VIDs 1102 and 1152, 80 and 120 px), the frame its weapon's `iconFrame` names - of the gun on a car when that has a
