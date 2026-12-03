@@ -995,8 +995,9 @@ wyłączone.
   już się nie rozrzuca). Drzewo albo kwiat też możesz rozrzucać.
 - **LOSOWA WYSOKOSC** stawia każdy obiekt, pojedynczo czy rozrzucany, trochę wyżej albo niżej niż WYSOKOSC, losowo,
   najwyżej o liczbę obok (`-` `+`). Podgląd pokazuje wysokość następnego.
-- **Skrzynka z pieniędzmi** staje na najbliższym punkcie toru, stopień nad szynami. Z jej **NA TOR: WYL.**
-  (`N`) zostaje tam, gdzie ją kładziesz, na ziemi obok toru, jak niektóre skrzynki w misjach.
+- **Skrzynka z pieniędzmi** staje na najbliższym punkcie toru do 30 px od niej, stopień nad szynami; dalej
+  zostaje na ziemi. Z jej **NA TOR: WYL.** (`N`, także przy zaznaczonej skrzynce, albo wiersz w jej panelu)
+  zostaje tam, gdzie ją kładziesz, na ziemi obok toru, jak niektóre skrzynki w misjach.
 
 **Kopiuj i wstaw.** `Ctrl+C` kopiuje to, co zaznaczone (fortyfikację razem z działami), `Ctrl+V`
 wstawia kopię pod wskaźnikiem, a `Ctrl+D` obok oryginału. Każde z nich to jedno cofnięcie. Pociąg sam

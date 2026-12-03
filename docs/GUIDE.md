@@ -1029,9 +1029,10 @@ in All objects too, and while one is to be placed the row above the bar shows it
   tree or a flower can be scattered too.
 - **RANDOM HEIGHT** puts each object you place, one or scattered, a little higher or lower than HEIGHT, at random,
   by up to the number beside it (`-` `+`). The preview shows the next one's height.
-- The **money crate** goes onto the nearest point of the track, a step above the rails. With its
-  **ONTO TRACK: OFF** (`N`) it stays where you put it, on the ground beside the track, as some of the
-  missions' crates lie.
+- The **money crate** goes onto the nearest point of the track up to 30 px away, a step above the rails;
+  farther, it stays on the ground. With its **ONTO TRACK: OFF** (`N`, also with a crate selected, or the
+  row in its panel) it stays where you put it, on the ground beside the track, as some of the missions'
+  crates lie.
 
 **Copy and paste.** `Ctrl+C` copies what is selected (a fort with its guns). `Ctrl+V` puts a copy
 under the pointer, `Ctrl+D` one beside it; each is one undo. A train takes the rails it stands on by
