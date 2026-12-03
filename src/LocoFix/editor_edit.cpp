@@ -7538,13 +7538,26 @@ std::vector<GridChange> rail_ground(const rail::Segment& seg, rail::Point from, 
     return here;
 }
 
-void lay_step() {
+// A rail of the map that is the one to lay: the same VID, place, direction and height. Laying it again added nothing
+// to the network (the engine shares its points, no link) but a twin that Check the track lists and that stays when the
+// other is deleted; the maintainer's map of 2026-12-03 had four, two of them made in ten minutes by runs that went on
+// from the middle of a line along a curve lying there.
+uint8_t* same_rail_at(const std::vector<RailObject>& rails, int nvid, float x, float y, float z, int direction) {
+    for (const RailObject& r : rails)
+        if (nvid_of(r.object) == nvid && at<int>(r.object, O_DIRECTION) == direction && std::fabs(at<float>(r.object, O_X) - x) < 0.01f &&
+            std::fabs(at<float>(r.object, O_Y) - y) < 0.01f && std::fabs(at<float>(r.object, O_Z) - z) < 0.5f)
+            return r.object;
+    return nullptr;
+}
+
+// The click that lays the run: true when it is done (rails laid, or all of them lying there already), so the line ends.
+bool lay_step() {
     const std::vector<RailObject> rails = map_rails();
     const TrackStep s = next_step(rails);
     if (!s.valid) {
         MESSAGE("MsgTrackStep", "track: %.1f,%.1f -> %.1f,%.1f %s", g_line.back().x, g_line.back().y, s.to.x, s.to.y,
                 s.reason.get());
-        return;
+        return false;
     }
     if (s.shifted && !g_line.empty()) g_line.back() = s.points[0];   // a new line moved onto the lattice of the rail it meets
     if (s.snapped)
@@ -7562,15 +7575,25 @@ void lay_step() {
     if (g_under == Under::Bridge) bridge = bridge_under_run(s.segments, s.points, g_line_level, g_ramp, g_under_chain);
     std::vector<GridChange> changes;   // all the run's, one step of the history
     std::vector<uint8_t*> made;
+    unsigned there_already = 0;        // rails of the run lying there already (same_rail_at): not laid twice
     for (size_t k = 0; k < s.segments.size(); ++k) {
         const rail::Segment& seg = s.segments[k];
         const rail::Point from = s.points[k], to = s.points[k + 1];
         const int ramp = g_ramp;
+        const float z = line_rail_z(g_line_nvid) - (ramp < 0 ? rail::RAMP : 0);
+        if (same_rail_at(rails, g_line_nvid, static_cast<float>(seg.x), static_cast<float>(seg.y), z, step_direction(seg, from, ramp))) {
+            ++there_already;
+            g_line.push_back(to);
+            const rail::Rail lying = {seg.x, seg.y, seg.shape};
+            g_line_ends.push_back(rail::close(rail::end_of(lying, 0).x, to.x) && rail::close(rail::end_of(lying, 0).y, to.y)
+                                      ? rail::ENDS[seg.shape][0] : rail::ENDS[seg.shape][1]);
+            g_line_level += ramp * rail::RAMP;
+            continue;
+        }
         // the ground under it (rail_ground) - not under rails on the swamp's supports: they stand on it as it is
         std::vector<GridChange> here;
         if (!supports) here = rail_ground(seg, from, to, g_line_level, ramp, g_raise_ground, g_line_cells, g_line_original);
         for (const GridChange& g : here) set_ground_cell(g.cx, g.cy, g.after);
-        const float z = line_rail_z(g_line_nvid) - (ramp < 0 ? rail::RAMP : 0);
         uint8_t* r = create(g_line_nvid, static_cast<float>(seg.x), static_cast<float>(seg.y), z, step_direction(seg, from, ramp), 0);
         if (!r) {
             for (const GridChange& g : here) set_ground_cell(g.cx, g.cy, g.before);
@@ -7598,7 +7621,9 @@ void lay_step() {
         MESSAGE("MsgTrackRail", "track: rail of shape %d at %.1f,%.1f z %d (%u cells of ground)", seg.shape, seg.x, seg.y,
                 static_cast<int>(z), static_cast<unsigned>(here.size()));
     }
-    if (made.empty()) return;
+    if (there_already)
+        MESSAGE("MsgTrackThere", "track: %u of the run's rails lie there already - not laid twice", there_already);
+    if (made.empty()) return there_already > 0;   // every rail there already: nothing to undo, the line ends all the same
     if (g_under == Under::Bridge) {   // the bridge's pieces under the straights, in the same step of the history
         unsigned laid = 0;
         for (const BridgePiece& p : bridge.pieces)
@@ -7618,6 +7643,7 @@ void lay_step() {
     commit({"OpTrack", "track"}, made, before);
     g_undo.back().grid = changes;
     step_paint(relief_for(changes));
+    return true;
 }
 
 // The rail under a point of the map (screen coordinates plus the camera): the one whose way - the
@@ -19442,11 +19468,7 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
             if (!g_test) SetCapture(window);
         } else if (tool() == Tool::Track) {   // a click starts a section, the next lays it and ends it
             if (g_line.empty()) start_line();
-            else {
-                const size_t steps = g_undo.size();
-                lay_step();
-                if (g_undo.size() != steps) end_line();   // laid: the next click starts anew (a rail's end within 20 px)
-            }
+            else if (lay_step()) end_line();   // laid (or every rail there already): the next click starts anew (a rail's end within 20 px)
         } else if (tool() == Tool::Height && alt_down()) {   // the pipette: the level for Flatten
             float cx, cy;
             const rail::Cell c = cursor_cell(cx, cy);
