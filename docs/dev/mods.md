@@ -70,7 +70,13 @@ and it is not loaded without them. The name is what the launcher shows.
 same columns ([formats.md](formats.md) "objects.res" and "Editing objects.res" say what each one means),
 written the way `game/objects.override/` is: UTF-8, tab-separated, a header row, `#` for comment lines,
 and only the rows and columns that change. The key columns are needed (`nvid`; `nvid` and `anim`;
-`index`); an empty cell leaves the value as it is. Unpack the game's file to see the rows to start from:
+`index`); an empty cell leaves the value as it is. A key cell is read without the spaces around it (`tree ` and
+` tree` are `tree`, in every table). **`nDir` below 1** is a value the engine cannot take: `Vid_Read` divides
+by it, and a type of `nDir` 0 ended the game as it loaded (BUGS.md F44, now guarded in LocoFix as well). The merge
+therefore gives a mod's new type of `nDir` below 1 - or with no `nDir` at all, which a new type's zeros were - 1, its
+picture read as one look, and leaves a type the mod does not add (the game's, or a required mod's) as it is; a line
+each in `logs\mods.txt`: "test-plants:sea_waves: nDir 0: one direction taken", "a:102: nDir 0 in objects.tsv:6 is
+below 1 - its nDir 8 kept". Nothing is refused for it. Unpack the game's file to see the rows to start from:
 
 ```
 python tools\res_tool.py unpack <game>\objects.res <a folder of your own>
@@ -640,7 +646,8 @@ step 4 has the same for modders). What the engine does, from the decompiled code
   are made by `Vid_Read` (0x44dd80) from the row's 17 `frames` (`animFrames`): an animation with frames starts after
   the ones before it, one without borrows the count of the first animation that has some (`animFirstFrame` 0), and a
   type with no frames at all has 0 everywhere - every direction is frame 0. `Object_Construct` (0x4457e0) starts it in
-  `STAND` (`DEATH` when `STAND` has none and `DEATH` has some). `nDir` may be any count (`dirHalfStep` = 128 / nDir;
+  `STAND` (`DEATH` when `STAND` has none and `DEATH` has some). `nDir` may be any count from 1 (`dirHalfStep` = 128 / nDir;
+  below 1 see "The tables";
   `Vid_Read` lowers it to the picture's frames when there are fewer, "noCadr < noDir"): 5 is as good as the game's 4, 6, 8
   and 16 of its trees and bushes, and R / E step through any count (`turn_step`, GitHub issue #20). A mod's new type
   starts with every value 0, so one made only in `objects.tsv` had no frames and stood in frame 0 whatever its turn.

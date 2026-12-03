@@ -1578,6 +1578,15 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       the repository's texts as they are, copied by the build; Setup carries them in its payload, records them as
       its own files and removes them with the rest on Uninstall. The original game's own `license.txt` or
       `readme.txt` of some editions stays in the game's folder, as before (release.md "The package's shape").
+  146. an object type of no directions no longer crashes the game as it loads (`vid_record.cpp`, BUGS.md F44;
+      `mods_merge.h` `apply_mod`, `tools/res_tool.py`; a modder's test mod on Discord, 2026-12-03, "will instantly
+      crash the game"): `Vid_Read` divided 128 by the record's `nDir`, so a type of `nDir` 0 - a mod's, or a map's own
+      record - ended the game with a division by zero at 0x44e145 before its window showed. A record of `nDir` below 1
+      is now read as one direction, with a line in `LocoFix.log` naming the type; a negative `weaponIndex` takes
+      weapon 0 as an index past the last one always did, instead of pointing before the weapons. The mods' merge gives
+      a mod's new type of `nDir` below 1, or with none given, 1 ("test-plants:sea_waves: nDir 0: one direction taken"
+      in `logs\mods.txt`), and leaves a type it does not add as it is ("a:102: nDir 0 in objects.tsv:6 is below 1 - its
+      nDir 8 kept"); nothing is refused. Every record of `nDir` 1 or more reads as before.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

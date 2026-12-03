@@ -256,11 +256,11 @@ code, the scripts' header (`VID_...`, the names the game's own scripts read the 
 | `damage` | **`DeathDamage`** | the damage its death does around it | header `VID_DAMAGE` |
 | `linkOffsetX`, `linkOffsetY`, `linkOffsetZ` | `LinkCoor` | where the thing linked on it sits | yes |
 | `linkNvid` | **`LinkVid`** | the thing linked on it (a gun on a car) | header `VID_LINK` |
-| `altitude` | **`TopZ`** | flying height, the highest step it climbs, how high it bobs | yes |
+| `altitude` | **`TopZ`** | flying height, the highest step it climbs, how high it bobs; nothing for a thing that stands still | yes |
 | `unknown_54`, bytes 0-7 | `ForMoveUpDownZ` (two) | skipped by Locoland's engine; zero in every game object | yes: skipped |
 | `unknown_54`, bytes 8-11 | `LifeTime` | skipped here: Locoland takes a life time from the weapon (`lifeTime`) | yes: skipped |
 | `unknown_54`, bytes 12-27 | `Reserved` | skipped; zero | yes: skipped |
-| `nDir` | **`NoDir`** | how many directions its picture has | header `VID_NO_DIR` |
+| `nDir` | **`NoDir`** | how many directions its picture has, 1 or more (below 1 is read as 1) | header `VID_NO_DIR` |
 | `gammaR` ... `gammaA` | `GammaRGBA` | a shift of its colours (-255 to 255) | yes |
 | `scaleX` ... `scaleZ` | `ScaleXYZ` | its drawing scale (1 for almost all) | yes |
 | `imageFile` | **`VidName`** | its picture | yes |

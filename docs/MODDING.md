@@ -181,7 +181,9 @@ Say you made a tree in another tool and it comes out as one `.vid` with five loo
 behaves, and none of them is a special setting.
 
 **Turning.** `nDir` in `objects.tsv` is how many looks (directions) the picture has, and any count works: 1, 4, 5,
-8, 32. In the editor R and E step through them. Which frame the game shows also depends on `animations.tsv`: its
+8, 32. Not 0: a thing of one look has `nDir` 1 (0, or no `nDir` at all, crashed older versions as the game started;
+now it is read as 1 and `logs\mods.txt` says "nDir 0: one direction taken"). In the editor R and E step through
+them. Which frame the game shows also depends on `animations.tsv`: its
 `STAND` row says how many frames each direction has. The game's own trees have `STAND 1` - one frame a look. A new
 thing with no animation rows at all gets `STAND 1` from the game by itself, and `logs\mods.txt` says so ("no animation
 rows, so STAND 1"). Older test versions did not do that, and every turn of such a tree showed its first look once it
