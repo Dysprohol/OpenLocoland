@@ -3193,6 +3193,10 @@ std::vector<std::string> settings_block(const Mission& m, const ArrivalsState& a
     define("TYKVA_COUNT", std::to_string(m.pumpkins ? m.pumpkin_limit : 0));
     patch::log("mission: pumpkins - %s", m.pumpkins ? ui_printf("they spread up to %d", m.pumpkin_limit).c_str()
                                                      : "they burst once without seeds (TYKVA_COUNT 0)");
+    if (m.pumpkins) {   // YES on a map whose author placed none: a fifth of the limit sown at the start (pumpkins_tact)
+        define("PUMPKINS_SOW", std::to_string(pumpkins_sown(m.pumpkin_limit)));
+        out.push_back("int pumpkin_sow=-1,pumpkin_try=0,pumpkin_x=0,pumpkin_y=0,pumpkin_z=0;");
+    }
     const AiKnobs& ai = m.factories.ai;
     const std::map<std::string, int> knobs = {{"RENEW_TIMEOUT", ai.renew_wait}, {"FIRSTCONTACTTIME", ai.raid_length},
                                               {"FIRSTATTACKTIME", ai.raids_from}, {"STG_DESTROY_TIME", ai.all_attack}};
@@ -3845,6 +3849,59 @@ std::vector<std::string> delivery_tact(const std::string& indent) {
     std::vector<std::string> out;
     for (const char* line : LINES) out.push_back(indent + line);
     return out;
+}
+
+// The pumpkins sown (Mission settings' PUMPKINS YES, editor_mission.h) in main(), after TrainsTact() (the block
+// "// <editor tact>"): at the first call, a map that holds pumpkins of its author's (or their seeds) starts with those
+// and nothing is sown; else PUMPKINS_SOW are sown - mission 4's start, 4 for its 20 - by the game's own seeds: twice a
+// second one seed (VID 548) is let fall from 80 over a random point of the map, 60 px or more from its edges and, on a
+// map with water, where the ground and the ground 100 px round it lie over the water's level (a seed drifts a little
+// as it falls); ai_default_event.lgc's F548_15 grows a pumpkin where it lands on the ground and bursts it where it
+// lands on something, as with a pumpkin's own seeds. The place a pumpkin grows back at (F545_x, F545_y, F545_z, else
+// 0, 0 before any was born) is set to the point first. It stops once PUMPKINS_SOW have grown, or after ten seeds a
+// pumpkin. Lines "PUMPKINS: ..." in error.log say what it did.
+std::vector<std::string> pumpkins_tact(const std::string& indent, bool water) {
+    std::vector<std::string> lines = {
+        "// the pumpkins sown (Mission settings' PUMPKINS YES, none placed) - written by the map editor",
+        "if( pumpkin_sow<0 )",
+        "{",
+        "  pumpkin_sow=0;",
+        "  if( !(GetVid(545,VID_COUNT)+GetVid(546,VID_COUNT)+GetVid(548,VID_COUNT)) )",
+        "    pumpkin_sow=PUMPKINS_SOW;",
+        "  Log(\"PUMPKINS: \"+itoa(GetVid(545,VID_COUNT))+\" placed, \"+itoa(pumpkin_sow)+\" to sow, limit \"+itoa(TYKVA_COUNT));",
+        "}",
+        "if( pumpkin_sow>0 && OneTimeInHalfSecond() )",
+        "{",
+        "  if( GetVid(545,VID_COUNT)>=pumpkin_sow || pumpkin_try>=pumpkin_sow*10 )",
+        "  {",
+        "    Log(\"PUMPKINS: \"+itoa(GetVid(545,VID_COUNT))+\" grown from \"+itoa(pumpkin_try)+\" seeds\");",
+        "    pumpkin_sow=0;",
+        "  }",
+        "  else if( GetVid(545,VID_COUNT)+GetVid(548,VID_COUNT)<pumpkin_sow )",
+        "  {",
+        "    pumpkin_x=60+Random(MapSizeX()-120);",
+        "    pumpkin_y=60+Random(MapSizeY()-120);",
+        "    pumpkin_z=GetGroundZ(pumpkin_x,pumpkin_y);",
+    };
+    if (water)
+        lines.push_back("    if( pumpkin_z>WATER_Z && GetGroundZ(pumpkin_x-100,pumpkin_y)>WATER_Z && GetGroundZ(pumpkin_x+100,pumpkin_y)>WATER_Z"
+                        " && GetGroundZ(pumpkin_x,pumpkin_y-100)>WATER_Z && GetGroundZ(pumpkin_x,pumpkin_y+100)>WATER_Z )");
+    else
+        lines.push_back("    if( 1 )");
+    const char* const rest[] = {
+        "    {",
+        "      pumpkin_try++;",
+        "      F545_x=pumpkin_x;",
+        "      F545_y=pumpkin_y+pumpkin_z;",
+        "      F545_z=pumpkin_z;",
+        "      CreateSprite(548,pumpkin_x,pumpkin_y+pumpkin_z+80,pumpkin_z+80,Random(255));",
+        "    }",
+        "  }",
+        "}",
+    };
+    lines.insert(lines.end(), std::begin(rest), std::end(rest));
+    for (std::string& l : lines) l = indent + l;
+    return lines;
 }
 
 bool parse_patrol(const std::string& raw, TrainPatrol& out) {
@@ -4746,6 +4803,7 @@ void mission_save(const std::string& map, const std::string& from) {
     const bool tact_block = b.tact_open >= 0 && b.tact_close > b.tact_open;
     const bool delivery = g_mission.delivery.on && (g_mission.delivery.x || g_mission.delivery.y);   // a car to bring, with its place
     const bool can_tact = tact_block || (b.header >= 0 && b.trains_tact > b.header);
+    const bool pumpkins = g_mission.pumpkins;   // their sowing at the start (pumpkins_tact)
     auto tact = [&](const std::string& indent) {
         std::vector<std::string> lines;
         if (arrivals.on) lines.push_back(indent + "ArrivalsTact();");
@@ -4757,6 +4815,10 @@ void mission_save(const std::string& map, const std::string& from) {
             const std::vector<std::string> car = delivery_tact(indent);
             lines.insert(lines.end(), car.begin(), car.end());
         }
+        if (pumpkins) {
+            const std::vector<std::string> sow = pumpkins_tact(indent, g_mission.flood.on || map_water_z() >= 0);
+            lines.insert(lines.end(), sow.begin(), sow.end());
+        }
         return lines;
     };
     if (delivery && !can_tact) {
@@ -4766,6 +4828,8 @@ void mission_save(const std::string& map, const std::string& from) {
         patch::log("mission: the car to bring has no place yet - not written");
         edit_message_text("MsgDeliveryNoPlace", "saved without the car to bring: pick its place first (Mission settings, TRANSPORT)");
     }
+    if (pumpkins && !can_tact)
+        patch::log("mission: %s has no TrainsTact(); after header.lgc - no pumpkins are sown on it", script.c_str());
     if (g_mission.flood.on && !can_tact) {
         patch::log("mission: %s has no TrainsTact(); after header.lgc - its rising water is not written", script.c_str());
         edit_message_text("MsgFloodNotWritten", "saved without the rising water: the script has no TrainsTact();");
@@ -4783,7 +4847,7 @@ void mission_save(const std::string& map, const std::string& from) {
     }
     if (tact_block) {
         splices.push_back({b.tact_open, b.tact_close, tact(indent_of(b.tact_open))});
-    } else if (can_tact && (arrivals.on || g_mission.flood.on || delivery)) {
+    } else if (can_tact && (arrivals.on || g_mission.flood.on || delivery || pumpkins)) {
         const std::string indent = indent_of(b.trains_tact);
         std::vector<std::string> block{indent + TACT_OPEN};
         const std::vector<std::string> body = tact(indent);

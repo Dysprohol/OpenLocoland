@@ -211,7 +211,8 @@ const std::vector<RowInfo>& rows() {
          {"MwTipDeliveryLose", "YES: the player loses when no such car of theirs is left - destroyed, or coupled into the enemy's train"}},
         // the pumpkins (VID 545 of the palette, missions 4, 10 and 11): the rows' order is the enum's
         {R_PUMPKINS, PAGE_WORLD, {"MwPumpkins", "PUMPKINS"}, {{"MissionPumpkins", "Pumpkins spread over the map"}, {"Obj545", "Pumpkin"}},
-         {"MwTipPumpkins", "Pumpkins fly up after half a minute and burst; YES: their seeds grow into new ones, NO: no seeds"}},
+         {"MwTipPumpkins", "YES: pumpkins grow on the map and seed themselves, up to AT MOST; put some down yourself (All objects > Pumpkin) to choose "
+                        "where they start, otherwise a few start at random places. NO: placed ones burst once without seeds"}},
         {R_PUMPKIN_LIMIT, PAGE_WORLD, {"MwPumpkinLimit", "AT MOST"}, {{"MissionPumpkinLimit", "Pumpkins on the map at most:"}},
          {"MwTipPumpkinLimit", "- +: 1, with Shift 10; the seeds stop once this many pumpkins are on the map (the game's 20)"}},
     };

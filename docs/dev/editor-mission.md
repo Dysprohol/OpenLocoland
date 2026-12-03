@@ -425,8 +425,21 @@ line, which only a build of the same day could make, stops spreading then), and 
 because that is what the game plays there and the window only shows it. The campaign's scripts are not written by
 a save in place; saved under a new name they get the line read: l04 and l11 YES 20, l10 YES 5, the others YES 20 -
 as they play (they hold no pumpkins). A custom map made from 4, 10 or 11 keeps their line, so none can read as NO by
-mistake. Nothing is refused: a number out of range is kept within 1-999. Test file keys `pumpkins:` (0/1) and
-`pumpkins_limit:`.Checked in the test rig: see changes.md 148.
+mistake. YES alone gives a map its pumpkins (the maintainer's word of 2026-12-03: his map without any showed none):
+when the map holds no pumpkin of its author's, `pumpkins_tact` in main()'s block "// <editor tact>" sows
+`PUMPKINS_SOW` at the start - a fifth of AT MOST, at least 2, as mission 4 starts with 4 for its 20 - by the game's own
+seeds: twice a second a seed (VID 548) let fall from 80 over a random point of the map, away from its edges and, on a
+map with water (`WATER_Z`, the rising water's level too), where the ground and the ground 100 px round it lie over the
+water; `F548_15` grows a pumpkin where it lands on the ground and bursts it where it lands on something, so a seed that
+does not take is followed by the next, up to ten seeds a pumpkin. Seeds rather than pumpkins made on the spot: they
+come down and take or burst by the game's own rule, and the first ones grow as every other does. The place a pumpkin
+grows back at (`F545_x/y/z`, 0, 0 before any is born, which would put one in the map's corner) is set to the seed's
+point first - so a seed that bursts on something while fewer than two are about grows one there, on the ground
+(`F548_15`'s own rule; seen once in the test: 4 grown from 4 seeds within 5 s on the sandbox, YES 20, then 8-11). The author's own placed pumpkins are the start
+and nothing is sown; NO sows nothing. Water: the game's own seeds of a burst can come down in a lake - `F548_15` grows a
+pumpkin wherever the seed comes to rest near the ground under it, the lake's bed too, and that stays as the original's -
+but no seed is sown over water. Only the editor's scripts get it; the game's missions are not written. Nothing is
+refused: a number out of range is kept within 1-999. Test file keys `pumpkins:` (0/1) and `pumpkins_limit:`.Checked in the test rig: see changes.md 148.
 
 **A building's line** (2026-11-17, the maintainer's request and decision; `editor_edit.cpp`
 `line_buildings`, `LineDrag`, `set_line_building`). A factory's exit line is two points, and the engine

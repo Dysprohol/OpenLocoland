@@ -1211,7 +1211,8 @@ Ustawienia:
   rośnie; po pół minuty wzlatuje i pęka. Na nowej mapie są wyłączone: przy NIE pękają raz, bez nasion,
   i znikają. TAK sprawia, że rozsiewają się jak w misjach - z nasion tam, gdzie spadną, rosną nowe -
   aż do granicy, na początek 20, jak w grze; nasion ubywa dużo wcześniej, więc przy 20 bywa naraz około
-  dziesięciu dyń. Trafiona dynia też pęka.
+  dziesięciu dyń. Postaw kilka sam, żeby wybrać, gdzie zaczną; gdy żadnej nie postawisz, przy TAK kilka
+  zacznie w przypadkowych miejscach na suchym lądzie. Trafiona dynia też pęka.
 - **Strona gracza** - zielona, jak w grze, albo kolor innej strony: czerwona (wroga), żółta
   (neutralnych) lub czarna (piratów). Jednostki, flagi, pasek stanu i lista fabryki gracza biorą ten
   kolor, a tamta strona dostaje zieleń; pozostałe zostają w swoich kolorach (minimapa i poświata

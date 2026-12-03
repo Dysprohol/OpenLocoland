@@ -367,6 +367,9 @@ enum MissionSetting : int {
 // none with TYKVA_COUNT 0 (MS_PUMPKINS "0", what an editor map has until its author turns them on; a script without
 // the define has the file's own 20).
 constexpr int PUMPKINS_DEFAULT = 20, PUMPKINS_MAX = 999;
+// YES on a map whose author placed none: as many sown at the start as mission 4 starts with for its 20 - a fifth of the
+// limit, at least 2 (never more than the limit)
+constexpr int pumpkins_sown(int limit) { return limit < 2 ? limit : limit / 5 > 2 ? limit / 5 : 2; }
 using MissionValues = std::map<int, std::wstring>;
 // Every setting's value now.
 MissionValues mission_values();

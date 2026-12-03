@@ -1627,7 +1627,8 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       palette's UNITS, CREATURES as Pumpkin (VID 545, every pack names it), and Mission settings' page WORLD has
       PUMPKINS YES / NO and AT MOST, written as the missions' own `TYKVA_COUNT` (`ai_default_event.lgc`): off unless
       the author turns them on (NO is 0: they burst once without seeds and are gone; the template's script has the
-      0 line), YES the limit, 20 at first. The campaign plays as before (a save in place does not write its script;
+      0 line), YES the limit, 20 at first - and on a map whose author placed none, a fifth of it sown at the start by the
+      game's own seeds at random dry places. The campaign plays as before (a save in place does not write its script;
       its missions read as they play: 4, 10, 11 YES 20 / 5 / 20, the others the game's 20), and the original's
       mechanism is untouched. Checked in the test
       rig with a `Log()` line in each pumpkin handler of the box's copy of `ai_default_event.lgc`:
@@ -1643,6 +1644,9 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       not on it), so neither "pumpkin" nor 545 found anything; a pumpkin is one type that grows from a bud a few
       pixels wide to the big orange one over its half minute (545's 30 frames), so it is offered once, its icon
       the grown frame - the take-off, the seed and the burst's bits are moments of the flight and are not offered.
+      With NO the default and YES sowing (the same day), checked again on the sandbox: nothing set - the three placed flew at
+      32 s and none came back; YES with none placed - `PUMPKINS: 4 grown from 4 seeds` within 5 s, then 8-11; YES with three
+      placed - none sown, 3, 8, then 8-11; mission 4 - 4, 12 at 35 s, then 10-11, no sowing line.
   149. a car placed in the editor joins a train only when put right at its end (`editor_edit.cpp`
       `PLACE_COUPLE_REACH`, `END_SNAP`; editor-ground.md "Trains, the vehicles' palette, patrols"; the maintainer,
       2026-12-03: "it snaps to the train from half a metre, that is definitely too far", and after a first cut to
