@@ -55,7 +55,7 @@ textures in `mods\textures\` are not a mod. A mod may be nothing but `mod.ini` a
 
 ```ini
 [mod]
-name=Mortar test
+name=Charybdis Mortar Star
 version=1.0
 author=OpenLocoland
 description=A mortar gun of its own ...
@@ -484,7 +484,7 @@ mods apply to the whole game). The rule: it is never packed by itself (a used mo
 put into the map's own `mods\` folder by the author, it is kept, with what it requires. A mod of that folder that adds
 object types and that nothing uses is left out of the package - not deleted from the folder.
 
-At a save (`editor.cpp` `save_map`) the status line ends "- uses mods: Gear platform, Mortar test", the SAVED box
+At a save (`editor.cpp` `save_map`) the status line ends "- uses mods: Gear platform, Charybdis Mortar Star", the SAVED box
 has the same line under the file, and one more when a used mod is found nowhere ("not found as files anywhere:
 gone-mod"; the box then stays 4 s); `LocoFix.log` has each mod's reason and copy ("editor: maps\x\x.map - mods:
 gear-car (its script: platform, mods\gear-car); ... spare (in its folder, not used)"). Nothing is asked or refused.
@@ -494,8 +494,8 @@ left out, and those found nowhere (`ExportModsPacked`, `ExportModsLeft`, `Export
 mod has the same name.
 
 Which mod an object comes from, in the editor (`mods_title_of`): its panel's first row MOD: (`CtxMod`), the hint
-under the cursor while the Place tool holds a mod's type or the selection holds one ("from the mod Mortar test",
-`HintFromMod`, a line under the tool's keys), and the palette window's line under the icons ("mod: Mortar test",
+under the cursor while the Place tool holds a mod's type or the selection holds one ("from the mod Charybdis Mortar Star",
+`HintFromMod`, a line under the tool's keys), and the palette window's line under the icons ("mod: Charybdis Mortar Star",
 `PaletteFromMod`, after the name and the VID).
 
 **Switching mods off.** The launcher's row under Cheat keys and All missions: the box **Mods** (ticked by

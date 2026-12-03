@@ -41,7 +41,7 @@ build mode.
 Copy `examples\mods\mortar-test` into the game's `mods` folder, so that you have
 `mods\mortar-test\mod.ini`. Start the game. Then:
 
-- The cog in the main menu's left column opens the **MODS** page: "Mortar test" should say **IN USE**.
+- The cog in the main menu's left column opens the **MODS** page: "Charybdis Mortar Star" should say **IN USE**.
 - In the map editor, the palette has a new group **MODS** with the Mortar, and the Vehicles' combat cars have
   the **Charybdis mortar car**.
 - Place the car behind a locomotive, or put a mortar near the enemy, press **Run the level** and watch them
