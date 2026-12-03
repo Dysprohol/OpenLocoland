@@ -6303,6 +6303,37 @@ uint8_t* rail_ending_at(const std::vector<RailObject>& rails, rail::Point p, int
     return nullptr;
 }
 
+// The straight rail of the map (no curve, no ramp) whose middle is at p, or null; `level` as rail_ending_at's. A line
+// started there goes on along that rail, either way, or branches off it in its way (the round of 2026-12-03 on the
+// maintainer's map, three lines side by side: the engine's points of a rail are a quarter of the sprite from its
+// centre, so a rail starting at another's middle in its way shares that rail's point and links, as two rails laid
+// half along one another do - his crossovers branched there; before, a click there started a free line whose first
+// rail could go any way, and a branch half a rail along needed a half-shifted rail laid first to make a joint).
+uint8_t* rail_middle_at(const std::vector<RailObject>& rails, rail::Point p, int* level = nullptr) {
+    for (const RailObject& r : rails)
+        if (r.rail.shape < 4 && r.rail.z0 == r.rail.z1 && rail::close(r.rail.x, p.x) && rail::close(r.rail.y, p.y)) {
+            if (level) *level = r.rail.z0 - rail::ALTITUDE + 4;
+            return r.object;
+        }
+    return nullptr;
+}
+
+// The end vectors the first rail of a line from p may start with (rail::plan's entry): the opposite of those of the
+// rails ending there at the height z, and along a straight rail whose middle p is, either way - both where p is a
+// joint of one line and the middle of another (his map: the right vertical's joint 390.5,450 is the middle of the
+// middle line's diagonal laid on past its bend, and the curve off that diagonal came out off the vertical instead).
+std::vector<rail::Vec> start_entry(const std::vector<rail::Rail>& rails, rail::Point p, int z) {
+    std::vector<rail::Vec> out;
+    for (const rail::Vec& e : rail::ends_at(rails, p, z))
+        if (!rail::contains(out, e.opposite())) out.push_back(e.opposite());
+    if (z == rail::ANY_Z) return out;
+    for (const rail::Rail& r : rails)
+        if (r.shape < 4 && r.z0 == z && r.z1 == z && rail::close(r.x, p.x) && rail::close(r.y, p.y))
+            for (const rail::Vec& e : rail::ENDS[r.shape])
+                if (!rail::contains(out, e)) out.push_back(e);
+    return out;
+}
+
 // The screen point of the map under the mouse: the camera plus the mouse. The camera of a held
 // level goes past the edges of the map (camera.cpp), so the Track tool can lay the main line on
 // out of sight (MAP_RULES.md 4) and the Push line tool can pick its points there.
@@ -6339,6 +6370,18 @@ rail::Point line_start(const std::vector<RailObject>& rails) {
                 best = {rail::round3(e.x), rail::round3(e.y)};
             }
         }
+    // the middle of a straight rail counts as its ends do (rail_middle_at: a line from there goes along it)
+    rail::Point middle = {0, 0};
+    double middle_distance = 1e9;
+    for (const RailObject& r : rails)
+        if (r.rail.shape < 4 && r.rail.z0 == r.rail.z1) {
+            const double d = std::hypot(r.rail.x - x, r.rail.y - at<float>(r.object, O_Z) - screen_y);
+            if (d < middle_distance) {
+                middle_distance = d;
+                middle = {rail::round3(r.rail.x), rail::round3(r.rail.y)};
+            }
+        }
+    if (middle_distance < 20 && middle_distance < best_distance) return middle;
     if (best_distance < 20) return best;
     float mx, my, mz;   // the map point under the cursor, on the ground (as placing finds it)
     map_point(g_mouse, vid_by_number(VID_RAIL), mx, my, mz);
@@ -6358,6 +6401,7 @@ struct TrackStep {
     bool shifted = false;                 // the snap moved a new line's start a few px (off the lattice)
     int level = 0;                        // the ground level its rails are laid at (plan_laid)
     bool bridge = false;                  // ONTO BRIDGES: aimed at a bridge's deck, at its level (BridgeRun)
+    int way = 0, ways = 1;                // R / E: which of the click's ways it is, of how many (other_ways)
 };
 
 bool water_over(float x, float y, float& level);      // the Bridges tool, below: the water's level over a point
@@ -6389,12 +6433,13 @@ int new_line_level(const rail::Segment& first) { return line_level_at(first.x, f
 // ending there, so the second plan makes the same rails at the other height.
 rail::Plan plan_laid(const std::vector<rail::Rail>& there, const std::vector<rail::Point>& points, int& level) {
     level = g_line_level;
-    rail::Plan p = rail::plan(there, points, {}, level - 4 + rail::ALTITUDE, true, true, g_ramp);
+    const std::vector<rail::Vec> start = points.empty() ? std::vector<rail::Vec>{} : start_entry(there, points[0], level - 4 + rail::ALTITUDE);
+    rail::Plan p = rail::plan(there, points, {}, level - 4 + rail::ALTITUDE, true, true, g_ramp, start);
     if (!g_line_level_known && p.error == rail::Error::None && !p.segments.empty()) {
         const int l = new_line_level(p.segments[0]);
         if (l != level) {
             level = l;
-            p = rail::plan(there, points, {}, level - 4 + rail::ALTITUDE, true, true, g_ramp);
+            p = rail::plan(there, points, {}, level - 4 + rail::ALTITUDE, true, true, g_ramp, start_entry(there, points[0], level - 4 + rail::ALTITUDE));
         }
     }
     return p;
@@ -6437,8 +6482,7 @@ std::vector<rail::Point> run_to_cursor(const std::vector<rail::Rail>& rails, rai
                                 rail::round3(from.y + std::round((mouse.y - from.y) / rail::HALF_Y) * rail::HALF_Y)};
     std::vector<rail::Vec> entry;   // the end vectors a rail from the point may have to go on
     if (g_line.size() >= 2 && !g_line_ends.empty()) entry = {g_line_ends.back().opposite()};
-    else
-        for (const rail::Vec& e : rail::ends_at(rails, from, z)) entry.push_back(e.opposite());
+    else entry = start_entry(rails, from, z);
     rail::Point at = from;
     for (int n = 0; n < RUN_MAX && !(rail::close(at.x, target.x) && rail::close(at.y, target.y)); ++n) {
         double best = distance(at, target);
@@ -7211,6 +7255,7 @@ struct SnapMemo {
     std::vector<rail::Point> points;
     uint64_t rails = 0;
     int z = 0, ramp = 0;
+    long mouse_x = 0, mouse_y = 0;
     TrackStep result;
 } g_snap_memo;
 
@@ -7232,9 +7277,7 @@ std::vector<rail::Vec> entry_at(const std::vector<rail::Rail>& rails, const std:
         return {rail::ENDS[before.shape][at0 ? 0 : 1].opposite()};
     }
     if (g_line.size() >= 2 && !g_line_ends.empty()) return {g_line_ends.back().opposite()};
-    std::vector<rail::Vec> out;
-    for (const rail::Vec& e : rail::ends_at(rails, points[0], z)) out.push_back(e.opposite());
-    return out;
+    return start_entry(rails, points[0], z);
 }
 
 // A rail of the plan that lies there already, the same shape at the same place and heights (the review of
@@ -7286,27 +7329,58 @@ rail::End run_end_state(const std::vector<rail::Rail>& there, const std::vector<
     return rail::truthful(look, way, others, reached);
 }
 
-TrackStep snap_run(const std::vector<rail::Rail>& there, const TrackStep& s, int z) {
+// Only the rail end (or middle) the cursor points at, or one about as near it, is aimed at (the round of 2026-12-03): on
+// track laid side by side the nearest end to where the run would end was often the neighbouring line's - three stubs 25 px
+// apart, a run clicked onto the middle one's end at an angle was laid onto the one beside it, green, every time.
+constexpr double SNAP_POINTED = 8;
+
+TrackStep snap_run(const std::vector<rail::Rail>& there, const TrackStep& s, int z, rail::Point mouse) {
     if (!s.valid || s.segments.empty()) return s;
     auto state_of = [&](const std::vector<rail::Segment>& segs, const std::vector<rail::Point>& points, int level, rail::Point to) {
         return run_end_state(there, segs, points, level, to);
     };
     const rail::Point e = s.to;
     const rail::End now = state_of(s.segments, s.points, s.level, e);
-    if (now != rail::End::Near && now != rail::End::DeadEnd && now != rail::End::Sharp) return s;
+    // the rails the cursor points at (within NEAR_MISS of their way): a click on a rail asks for a join there even where
+    // the run, coming to the lattice point nearest the cursor, ends loose beside it (the round of 2026-12-03: a crossover
+    // clicked onto the neighbouring line's diagonal ended 20 px short of it, yellow)
+    std::vector<size_t> aimed;
+    for (size_t k = 0; k < there.size(); ++k)
+        if (rail::way_distance(mouse, there[k]) <= rail::NEAR_MISS) aimed.push_back(k);
+    if (now != rail::End::Near && now != rail::End::DeadEnd && now != rail::End::Sharp && !(now == rail::End::Loose && !aimed.empty()))
+        return s;
     // the rail ends within reach of where it would end (each end vector: what an arrival must oppose)
     struct Target {
         rail::Point at;
         rail::Vec end;
         double d;
+        size_t rail;
     };
     std::vector<Target> ends;
-    for (const rail::Rail& r : there)
+    for (size_t k = 0; k < there.size(); ++k) {
+        const rail::Rail& r = there[k];
         for (int i = 0; i < 2; ++i) {
             const rail::Point j = rail::end_of(r, i), p = {rail::round3(j.x), rail::round3(j.y)};
             const double d = distance(p, e);
-            if (d <= RAIL_SNAP_REACH) ends.push_back({p, rail::ENDS[r.shape][i], d});
+            if (d <= RAIL_SNAP_REACH) ends.push_back({p, rail::ENDS[r.shape][i], d, k});
         }
+        // the middle of a straight rail (not a ramp): a run arriving along it merges there as at a joint - the engine's
+        // points are a quarter of the sprite from the centre, so the run's last point is that rail's (the round of
+        // 2026-12-03: the maintainer's crossovers between lines side by side end so; before, only rail ends were aimed at)
+        const rail::Point m = {rail::round3(r.x), rail::round3(r.y)};
+        const double d = distance(m, e);
+        if (r.shape < 4 && r.z0 == r.z1 && d <= RAIL_SNAP_REACH)
+            for (int i = 0; i < 2; ++i) ends.push_back({m, rail::ENDS[r.shape][i], d, k});
+    }
+    if (!ends.empty()) {   // the one pointed at (SNAP_POINTED), and the ends and middles of the rails under the cursor
+        double pointed = 1e9;
+        for (const Target& t : ends) pointed = (std::min)(pointed, distance(t.at, mouse));
+        ends.erase(std::remove_if(ends.begin(), ends.end(),
+                                  [&](const Target& t) {
+                                      return distance(t.at, mouse) > pointed + SNAP_POINTED && std::find(aimed.begin(), aimed.end(), t.rail) == aimed.end();
+                                  }),
+                   ends.end());
+    }
     TrackStep best = s;
     double best_d = 1e9;
     size_t best_rails = 0;
@@ -7358,7 +7432,7 @@ TrackStep snap_run(const std::vector<rail::Rail>& there, const TrackStep& s, int
     }
     if (best.snapped) return best;
     // off the lattice: a new line's first run moved by a few px onto a rail end it then joins
-    bool free_start = g_line.size() == 1;
+    bool free_start = g_line.size() == 1 && start_entry(there, g_line[0], z).empty();   // not at a rail's end or middle
     for (const rail::Rail& r : there)
         for (int i = 0; i < 2 && free_start; ++i) {
             const rail::Point q = rail::end_of(r, i);
@@ -7388,10 +7462,165 @@ TrackStep snap_run(const std::vector<rail::Rail>& there, const TrackStep& s, int
     return s;
 }
 
-// The rails the click lays toward the cursor (run_to_cursor), laid as the Track tool lays what is
-// clicked (rail::plan's `lay`: over other rails, across their joints, as a dead end, turning sharply,
-// at another height, where the same rail lies - the engine takes them all); only a point of more than
-// 6 links, which the engine cannot take, keeps them out - the preview still shows them, in red.
+// ---- the other ways of a run (R / E; the round of 2026-12-03) ----
+//
+// run_to_cursor takes, rail by rail, the one that brings the run nearest to the cursor, so between the same two clicks
+// it always takes the same way - a free line toward a point down and across turns first and runs straight after, a line
+// laid beside one that runs straight first and turns after came out turning at the wrong place, and the maintainer's
+// crossovers "head not the way I would like". The other ways of the same click are the runs of as many rails (or fewer)
+// from the line's start to where that run ends, with no more curves than it or than the fewest any way has - turning
+// first or last, the other diagonal - found by a search bounded by what a rail can cover (2 steps of the lattice each
+// way); R steps to the next of them, E back, the preview showing each and the status line which ("way 2 of 3"). The
+// snap (above) acts on the way chosen as on any run. Back to the first way when the run's start or end changes.
+constexpr size_t WAYS_MAX = 8;
+constexpr size_t WAYS_RAILS = 14;      // runs longer than this have only their own way (the search grows fast)
+constexpr int WAYS_BUDGET = 20000;     // steps of the search at most
+constexpr size_t WAYS_FOUND = 64;      // ways found at most before they are sorted
+int g_way = 0;                         // R / E: which way the click lays (0: run_to_cursor's)
+
+struct WaysMemo {
+    bool valid = false;
+    std::vector<rail::Point> run;      // run_to_cursor's run they were found for
+    uint64_t rails = 0;
+    int z = 0;
+    std::vector<std::vector<rail::Point>> ways;
+} g_ways;
+
+int curves_of(const std::vector<rail::Rail>& rails, const std::vector<rail::Point>& points, int z) {
+    const rail::Plan p = rail::plan(rails, points, {}, z, true, true, 0, start_entry(rails, points[0], z));
+    int n = 0;
+    for (const rail::Segment& s : p.segments) n += s.shape >= 4;
+    return n;
+}
+
+std::vector<std::vector<rail::Point>> other_ways(const std::vector<rail::Rail>& rails, const std::vector<rail::Point>& run, int z) {
+    std::vector<std::vector<rail::Point>> out{run};
+    const size_t length = run.size() - 1;
+    if (length < 2 || length > WAYS_RAILS) return out;
+    const rail::Point from = run.front(), end = run.back();
+    struct Found {
+        std::vector<rail::Point> points;
+        int curves;
+    };
+    std::vector<Found> found;
+    std::vector<rail::Point> path{from};
+    int budget = WAYS_BUDGET;
+    // the places (point, the way on, rails left) from which no way reaches the end: not walked again (a run of 10 rails
+    // took 77 ms without it, in the rig - a hitch at every step of the cursor)
+    std::set<std::tuple<long long, long long, int, int, size_t>> dead;
+    std::function<bool(rail::Point, const std::vector<rail::Vec>&, int)> walk = [&](rail::Point at, const std::vector<rail::Vec>& entry, int curves) {
+        if (--budget < 0 || found.size() >= WAYS_FOUND) return true;   // given up: not a dead place
+        const size_t depth = path.size() - 1;
+        if (depth > 0 && rail::close(at.x, end.x) && rail::close(at.y, end.y)) {
+            found.push_back({path, curves});
+            return true;
+        }
+        // a rail covers at most two steps of the lattice each way
+        const double left = (std::max)(std::fabs(at.x - end.x) / (2 * rail::HALF_X), std::fabs(at.y - end.y) / (2 * rail::HALF_Y));
+        if (depth + left > length + 1e-9) return false;
+        const auto key = std::make_tuple(std::llround(at.x * 2), std::llround(at.y), entry.size() == 1 ? entry[0].x : 9, entry.size() == 1 ? entry[0].y : 9,
+                                         length - depth);
+        if (entry.size() <= 1 && dead.count(key)) return false;
+        bool any = false;
+        for (const rail::Point& d : lattice_steps()) {
+            const rail::Point to = {rail::round3(at.x + d.x), rail::round3(at.y + d.y)};
+            for (const rail::Candidate& c : rail::candidates(at, to)) {
+                if (!entry.empty() && !rail::contains(entry, c.first)) continue;
+                path.push_back(to);
+                any = walk(to, {c.second.opposite()}, curves + (c.shape >= 4)) || any;
+                path.pop_back();
+                break;   // one rail a step: the one plan() takes
+            }
+        }
+        if (!any && entry.size() <= 1) dead.insert(key);
+        return any;
+    };
+    std::vector<rail::Vec> entry;
+    if (g_line.size() >= 2 && !g_line_ends.empty()) entry = {g_line_ends.back().opposite()};
+    else entry = start_entry(rails, from, z);
+    walk(from, entry, 0);
+    if (found.empty()) return out;
+    int fewest = 1 << 30;
+    for (const Found& f : found) fewest = (std::min)(fewest, f.curves);
+    const int most = (std::max)(fewest, curves_of(rails, run, z));
+    std::stable_sort(found.begin(), found.end(), [](const Found& a, const Found& b) {
+        if (a.curves != b.curves) return a.curves < b.curves;
+        if (a.points.size() != b.points.size()) return a.points.size() < b.points.size();
+        for (size_t k = 0; k < a.points.size(); ++k) {
+            if (!rail::close(a.points[k].x, b.points[k].x)) return a.points[k].x < b.points[k].x;
+            if (!rail::close(a.points[k].y, b.points[k].y)) return a.points[k].y < b.points[k].y;
+        }
+        return false;
+    });
+    auto same = [](const std::vector<rail::Point>& a, const std::vector<rail::Point>& b) {
+        return a.size() == b.size() &&
+               std::equal(a.begin(), a.end(), b.begin(), [](const rail::Point& p, const rail::Point& q) { return rail::close(p.x, q.x) && rail::close(p.y, q.y); });
+    };
+    for (const Found& f : found) {
+        if (out.size() >= WAYS_MAX) break;
+        if (f.curves > most) continue;
+        bool known = false;
+        for (const std::vector<rail::Point>& w : out) known = known || same(w, f.points);
+        if (!known) out.push_back(f.points);
+    }
+    return out;
+}
+
+// The ways of the click (other_ways), kept while run_to_cursor's run, the line's height and the rails are the same; a new
+// run starts at its first way again.
+const std::vector<std::vector<rail::Point>>& run_ways(const std::vector<rail::Rail>& rails, const std::vector<rail::Point>& run, int z) {
+    const uint64_t signature = track_joints().signature;
+    const bool same_run = g_ways.valid && g_ways.run.size() == run.size() &&
+                          std::equal(run.begin(), run.end(), g_ways.run.begin(),
+                                     [](const rail::Point& a, const rail::Point& b) { return rail::close(a.x, b.x) && rail::close(a.y, b.y); });
+    if (same_run && g_ways.rails == signature && g_ways.z == z) return g_ways.ways;
+    if (!same_run) g_way = 0;
+    g_ways.valid = true;
+    g_ways.run = run;
+    g_ways.rails = signature;
+    g_ways.z = z;
+    LARGE_INTEGER t0, t1, hz;
+    QueryPerformanceCounter(&t0);
+    g_ways.ways = other_ways(rails, run, z);
+    // run_to_cursor's run ending at a rail without joining it while another way of the click joins there: that way first,
+    // so a click on a rail's end joins it as clicked (the snap would re-aim the run's last rails instead, or none)
+    auto state_of = [&](const std::vector<rail::Point>& points) {
+        int level = 0;
+        const rail::Plan p = plan_laid(rails, points, level);
+        return p.error == rail::Error::None ? run_end_state(rails, p.segments, points, level, points.back()) : rail::End::Loose;
+    };
+    if (g_ways.ways.size() > 1) {
+        const rail::End first = state_of(g_ways.ways[0]);
+        if (first == rail::End::Near || first == rail::End::DeadEnd || first == rail::End::Sharp)
+            for (size_t k = 1; k < g_ways.ways.size(); ++k)
+                if (state_of(g_ways.ways[k]) == rail::End::Linked) {
+                    std::rotate(g_ways.ways.begin(), g_ways.ways.begin() + static_cast<long>(k), g_ways.ways.begin() + static_cast<long>(k) + 1);
+                    break;
+                }
+    }
+    QueryPerformanceCounter(&t1);
+    QueryPerformanceFrequency(&hz);
+    const double ms = (t1.QuadPart - t0.QuadPart) * 1000.0 / static_cast<double>(hz.QuadPart);
+    if (ms > 2 || g_test)
+        patch::log("edit: track: %u ways for a run of %u rails (%.2f ms)", static_cast<unsigned>(g_ways.ways.size()), static_cast<unsigned>(run.size() - 1), ms);
+    return g_ways.ways;
+}
+
+// R / E while a line is laid: the next or the way before.
+void step_way(int by) {
+    const size_t n = g_ways.valid ? g_ways.ways.size() : 1;
+    if (n < 2) {
+        MESSAGE("MsgTrackOneWay", "track: this click has one way only - another end of the run gives other ways");
+        return;
+    }
+    g_way = static_cast<int>((g_way + by + static_cast<int>(n)) % static_cast<int>(n));
+    MESSAGE("MsgTrackWay", "track: way %d of %d", g_way + 1, static_cast<int>(n));
+}
+
+// The rails the click lays toward the cursor (run_to_cursor, or another way of it: R / E), laid as the Track tool lays
+// what is clicked (rail::plan's `lay`: over other rails, across their joints, as a dead end, turning sharply,
+// at another height - the engine takes them all; a rail where the same rail lies already is not laid twice, lay_step);
+// only a point of more than 6 links, which the engine cannot take, keeps them out - the preview still shows them, in red.
 TrackStep next_step(const std::vector<RailObject>& rails) {
     TrackStep s;
     rail::Point mouse = mouse_on_level(g_line_level);
@@ -7400,6 +7629,12 @@ TrackStep next_step(const std::vector<RailObject>& rails) {
     const int z = g_line_level - 4 + rail::ALTITUDE;
     const std::vector<rail::Rail> there = rails_of(rails);
     s.points = run_to_cursor(there, g_line.back(), mouse, z);
+    {
+        const std::vector<std::vector<rail::Point>>& ways = run_ways(there, s.points, z);
+        s.ways = static_cast<int>(ways.size());
+        s.way = g_way % s.ways;
+        s.points = ways[static_cast<size_t>(s.way)];
+    }
     s.to = s.points.back();
     rail::Plan plan = plan_laid(there, s.points, s.level);
     if (plan.error == rail::Error::Links) {   // the rails up to the one that would give a point a 7th
@@ -7428,8 +7663,9 @@ TrackStep next_step(const std::vector<RailObject>& rails) {
     if (!g_snap) return s;
     // snap (above), kept while the run and the rails are the same
     const uint64_t signature = track_joints().signature;
+    const long mouse_x = std::lround(mouse.x), mouse_y = std::lround(mouse.y);   // SNAP_POINTED: the end pointed at
     if (g_snap_memo.valid && g_snap_memo.rails == signature && g_snap_memo.z == z && g_snap_memo.ramp == g_ramp &&
-        g_snap_memo.points.size() == s.points.size() &&
+        g_snap_memo.mouse_x == mouse_x && g_snap_memo.mouse_y == mouse_y && g_snap_memo.points.size() == s.points.size() &&
         std::equal(s.points.begin(), s.points.end(), g_snap_memo.points.begin(),
                    [](const rail::Point& a, const rail::Point& b) { return rail::close(a.x, b.x) && rail::close(a.y, b.y); }))
         return g_snap_memo.result;
@@ -7438,10 +7674,12 @@ TrackStep next_step(const std::vector<RailObject>& rails) {
     g_snap_memo.rails = signature;
     g_snap_memo.z = z;
     g_snap_memo.ramp = g_ramp;
+    g_snap_memo.mouse_x = mouse_x;
+    g_snap_memo.mouse_y = mouse_y;
     const std::vector<rail::Rail> live = rails_of(rails);
     LARGE_INTEGER t0, t1, hz;
     QueryPerformanceCounter(&t0);
-    g_snap_memo.result = snap_run(live, s, z);
+    g_snap_memo.result = snap_run(live, s, z, mouse);
     QueryPerformanceCounter(&t1);
     QueryPerformanceFrequency(&hz);
     const double ms = (t1.QuadPart - t0.QuadPart) * 1000.0 / static_cast<double>(hz.QuadPart);
@@ -7457,6 +7695,8 @@ void end_line() {
     g_line_cells.clear();
     g_line_original.clear();
     g_under_chain = UnderChain();
+    g_way = 0;
+    g_ways.valid = false;
 }
 
 void set_snap(bool on) {
@@ -7484,7 +7724,7 @@ int track_level() {
     const std::vector<RailObject> rails = map_rails();
     const rail::Point p = line_start(rails);
     int level = 0;
-    if (rail_ending_at(rails, p, &level)) return level;
+    if (rail_ending_at(rails, p, &level) || rail_middle_at(rails, p, &level)) return level;
     return line_level_at(p.x, p.y);
 }
 
@@ -7492,13 +7732,13 @@ void start_line() {
     const std::vector<RailObject> rails = map_rails();
     rail::Point p = line_start(rails);
     int deck = 0;
-    const bool on_deck = !rail_ending_at(rails, p) && bridge_line_start(p, deck);   // ONTO BRIDGES: on a bridge's deck
+    const bool on_deck = !rail_ending_at(rails, p) && !rail_middle_at(rails, p) && bridge_line_start(p, deck);   // ONTO BRIDGES: on a bridge's deck
     end_line();
     g_line = {p};
     if (on_deck) {
         g_line_level = deck;
         g_line_level_known = true;
-    } else if (rail_ending_at(rails, p, &g_line_level)) {
+    } else if (rail_ending_at(rails, p, &g_line_level) || rail_middle_at(rails, p, &g_line_level)) {
         g_line_level_known = true;
     } else {
         // the ground under the line's first rail decides its level (map_tool.py track); until
@@ -7580,13 +7820,26 @@ std::vector<GridChange> rail_ground(const rail::Segment& seg, rail::Point from, 
     return here;
 }
 
-void lay_step() {
+// A rail of the map that is the one to lay: the same VID, place, direction and height. Laying it again added nothing
+// to the network (the engine shares its points, no link) but a twin that Check the track lists and that stays when the
+// other is deleted; the maintainer's map of 2026-12-03 had four, two of them made in ten minutes by runs that went on
+// from the middle of a line along a curve lying there.
+uint8_t* same_rail_at(const std::vector<RailObject>& rails, int nvid, float x, float y, float z, int direction) {
+    for (const RailObject& r : rails)
+        if (nvid_of(r.object) == nvid && at<int>(r.object, O_DIRECTION) == direction && std::fabs(at<float>(r.object, O_X) - x) < 0.01f &&
+            std::fabs(at<float>(r.object, O_Y) - y) < 0.01f && std::fabs(at<float>(r.object, O_Z) - z) < 0.5f)
+            return r.object;
+    return nullptr;
+}
+
+// The click that lays the run: true when it is done (rails laid, or all of them lying there already), so the line ends.
+bool lay_step() {
     const std::vector<RailObject> rails = map_rails();
     const TrackStep s = next_step(rails);
     if (!s.valid) {
         MESSAGE("MsgTrackStep", "track: %.1f,%.1f -> %.1f,%.1f %s", g_line.back().x, g_line.back().y, s.to.x, s.to.y,
                 s.reason.get());
-        return;
+        return false;
     }
     if (s.shifted && !g_line.empty()) g_line.back() = s.points[0];   // a new line moved onto the lattice of the rail it meets
     if (s.snapped)
@@ -7604,15 +7857,25 @@ void lay_step() {
     if (g_under == Under::Bridge) bridge = bridge_under_run(s.segments, s.points, g_line_level, g_ramp, g_under_chain);
     std::vector<GridChange> changes;   // all the run's, one step of the history
     std::vector<uint8_t*> made;
+    unsigned there_already = 0;        // rails of the run lying there already (same_rail_at): not laid twice
     for (size_t k = 0; k < s.segments.size(); ++k) {
         const rail::Segment& seg = s.segments[k];
         const rail::Point from = s.points[k], to = s.points[k + 1];
         const int ramp = g_ramp;
+        const float z = line_rail_z(g_line_nvid) - (ramp < 0 ? rail::RAMP : 0);
+        if (same_rail_at(rails, g_line_nvid, static_cast<float>(seg.x), static_cast<float>(seg.y), z, step_direction(seg, from, ramp))) {
+            ++there_already;
+            g_line.push_back(to);
+            const rail::Rail lying = {seg.x, seg.y, seg.shape};
+            g_line_ends.push_back(rail::close(rail::end_of(lying, 0).x, to.x) && rail::close(rail::end_of(lying, 0).y, to.y)
+                                      ? rail::ENDS[seg.shape][0] : rail::ENDS[seg.shape][1]);
+            g_line_level += ramp * rail::RAMP;
+            continue;
+        }
         // the ground under it (rail_ground) - not under rails on the swamp's supports: they stand on it as it is
         std::vector<GridChange> here;
         if (!supports) here = rail_ground(seg, from, to, g_line_level, ramp, g_raise_ground, g_line_cells, g_line_original);
         for (const GridChange& g : here) set_ground_cell(g.cx, g.cy, g.after);
-        const float z = line_rail_z(g_line_nvid) - (ramp < 0 ? rail::RAMP : 0);
         uint8_t* r = create(g_line_nvid, static_cast<float>(seg.x), static_cast<float>(seg.y), z, step_direction(seg, from, ramp), 0);
         if (!r) {
             for (const GridChange& g : here) set_ground_cell(g.cx, g.cy, g.before);
@@ -7640,7 +7903,9 @@ void lay_step() {
         MESSAGE("MsgTrackRail", "track: rail of shape %d at %.1f,%.1f z %d (%u cells of ground)", seg.shape, seg.x, seg.y,
                 static_cast<int>(z), static_cast<unsigned>(here.size()));
     }
-    if (made.empty()) return;
+    if (there_already)
+        MESSAGE("MsgTrackThere", "track: %u of the run's rails lie there already - not laid twice", there_already);
+    if (made.empty()) return there_already > 0;   // every rail there already: nothing to undo, the line ends all the same
     if (g_under == Under::Bridge) {   // the bridge's pieces under the straights, in the same step of the history
         unsigned laid = 0;
         for (const BridgePiece& p : bridge.pieces)
@@ -7660,6 +7925,7 @@ void lay_step() {
     commit({"OpTrack", "track"}, made, before);
     g_undo.back().grid = changes;
     step_paint(relief_for(changes));
+    return true;
 }
 
 // The rail under a point of the map (screen coordinates plus the camera): the one whose way - the
@@ -14427,13 +14693,17 @@ void draw_track() {
         rail::Point p = line_start(rails);
         int level = 0;
         uint8_t* r = rail_ending_at(rails, p, &level);
-        const bool deck = !r && bridge_line_start(p, level);   // ONTO BRIDGES: on a bridge's deck
+        uint8_t* middle = r ? nullptr : rail_middle_at(rails, p, &level);
+        const bool deck = !r && !middle && bridge_line_start(p, level);   // ONTO BRIDGES: on a bridge's deck
         int cx = (std::max)(0, (std::min)(grid_width() - 1, static_cast<int>(p.x) / 8));
         int cy = (std::max)(0, (std::min)(grid_height() - 1, static_cast<int>(p.y) / 8));
-        const float z = (r || deck ? level : ground_cell(cx, cy)) - 4.0f;
+        const float z = (r || middle || deck ? level : ground_cell(cx, cy)) - 4.0f;
         mark(static_cast<float>(p.x), static_cast<float>(p.y), z, 0xc0ffff00);
         std::snprintf(text, sizeof text, ui_format("StatusTrackStart", "Track: click a start point (%.1f,%.1f%s)"), p.x, p.y,
-                      r ? ui_text("StatusRailEnd", ", the end of a rail") : deck ? ui_text("StatusRailDeck", ", on a bridge's deck") : "");
+                      r        ? ui_text("StatusRailEnd", ", the end of a rail")
+                      : middle ? ui_text("StatusRailMiddle", ", the middle of a rail - a line from here goes along it or branches off")
+                      : deck   ? ui_text("StatusRailDeck", ", on a bridge's deck")
+                               : "");
         g_track_status = std::string(text) + ui_text("StatusTrackKeys", " - the right button cancels, a middle click deletes the rail under the cursor");
         return;
     }
@@ -14496,6 +14766,7 @@ void draw_track() {
                      (s.valid && s.segments.size() > 1 ? ui_printf(ui_format("StatusTrackRun", " - a click lays %u rails"),
                                                                    static_cast<unsigned>(s.segments.size()))
                                                        : std::string(ui_text("StatusTrackOne", " - a click lays this rail"))) +
+                     (s.ways > 1 ? ui_printf(ui_format("StatusTrackWays", " - way %d of %d (R / E: another way)"), s.way + 1, s.ways) : std::string()) +
                      ui_text("StatusTrackKeys", " - the right button cancels, a middle click deletes the rail under the cursor");
 }
 
@@ -16160,7 +16431,8 @@ const char* hint_of(Tool t) {
         // 2026-12-03 both said "original back", and the maintainer took the objects for not removable
         return g_track_bed ? (g_paint_objects ? ui_text("HintBedObjects", "drag along the rails: gravel bed, right: beds away")
                                               : ui_text("HintBed", "drag along the rails: gravel bed, right: original back"))
-                           : ui_text("HintTrack", "click: start / end, Ctrl+wheel: ramp, V: kind, middle: delete a rail");
+               : !g_line.empty() ? ui_text("HintTrackLine", "click: lay, R / E: another way, right: cancel, middle: delete a rail")
+                                 : ui_text("HintTrack", "click: start / end, Ctrl+wheel: ramp, V: kind, middle: delete a rail");
     case Tool::Place: return ui_text("HintPlace", "click: place, R / E: turn, Shift: where the cursor is");
     case Tool::Decals:
         return ui_text("HintDecals", "click / drag: scatter, R / E: turn, [ ]: decal, Shift: take away");
@@ -16180,6 +16452,24 @@ const char* hint_of(Tool t) {
 }
 
 bool context_rect(Box& b);   // the object's panel where it stands, below
+
+// The Track tool's hint keeps off the track (the round of 2026-12-03: on dense track it stood over the neighbouring
+// lines right of the cursor, where the next click goes - the maintainer's pictures of three lines side by side): whether
+// a box of the interface's screen covers the way of a rail, as drawn, with a few px round it.
+bool hint_over_rails(float l, float t, float r, float b) {
+    uint8_t* w = world();
+    const float cam_x = at<float>(w, W_CAMERA_X), cam_y = at<float>(w, W_CAMERA_Y);
+    for (const RailObject& o : map_rails()) {
+        const rail::Point a = rail::end_of(o.rail, 0), e = rail::end_of(o.rail, 1);
+        const float z = at<float>(o.object, O_Z);
+        float x0 = static_cast<float>((std::min)(a.x, e.x)) - cam_x - 6, y0 = static_cast<float>((std::min)(a.y, e.y)) - z - cam_y - 6;
+        float x1 = static_cast<float>((std::max)(a.x, e.x)) - cam_x + 6, y1 = static_cast<float>((std::max)(a.y, e.y)) - z - cam_y + 6;
+        map_to_ui(x0, y0);
+        map_to_ui(x1, y1);
+        if (x1 > l && x0 < r && y1 > t && y0 < b) return true;
+    }
+    return false;
+}
 
 void draw_hint() {
     const DWORD now = GetTickCount();
@@ -16211,6 +16501,7 @@ void draw_hint() {
     const std::string shown = std::string(" ") + text + " ";
     const float cw = at<float>(font, V_SIZE_X), w = cw * shown.size();
     const Box v = ui_view();
+    const bool track_hint = tool() == Tool::Track && !g_track_bed;   // on the map: the hint takes a side free of rails, or none
     auto place = [&](bool left, bool above, float& x, float& y) {
         x = left ? mx - 14 - w : mx + 14;
         y = above ? my - 22 - LINE_HEIGHT : my + 22;   // below right of the arrow, as the game's tips
@@ -16218,6 +16509,7 @@ void draw_hint() {
         if (x < v.l + 2) x = v.l + 2;
         if (y + LINE_HEIGHT > v.b - 2) y = my - 22 - LINE_HEIGHT;   // above the bar
         if (y + LINE_HEIGHT > rows_top() - 2) y = rows_top() - 2 - LINE_HEIGHT;   // and above the rows standing on it
+        if (track_hint && hint_over_rails(x, y, x + w, y + LINE_HEIGHT)) return false;   // the Track tool's: off the track
         return !has_panel || x + w < panel.l || x > panel.r || y + LINE_HEIGHT < panel.t || y > panel.b;
     };
     float x = 0, y = 0;
@@ -19758,11 +20050,7 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
             if (!g_test) SetCapture(window);
         } else if (tool() == Tool::Track) {   // a click starts a section, the next lays it and ends it
             if (g_line.empty()) start_line();
-            else {
-                const size_t steps = g_undo.size();
-                lay_step();
-                if (g_undo.size() != steps) end_line();   // laid: the next click starts anew (a rail's end within 20 px)
-            }
+            else if (lay_step()) end_line();   // laid (or every rail there already): the next click starts anew (a rail's end within 20 px)
         } else if (tool() == Tool::Height && alt_down()) {   // the pipette: the level for Flatten
             float cx, cy;
             const rail::Cell c = cursor_cell(cx, cy);
@@ -20094,6 +20382,8 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
             MESSAGE("MsgSpacing", "spacing %d px", g_spacing);
         } else if (tool() == Tool::Track && w == 'V') {
             next_rail_kind();
+        } else if (!ctrl && tool() == Tool::Track && !g_track_bed && !g_line.empty() && (w == 'R' || w == 'E')) {   // another way of the run
+            step_way(w == 'R' ? 1 : -1);
         } else if (tool() == Tool::Track && (w == VK_PRIOR || w == VK_NEXT)) {
             const int want = w == VK_PRIOR ? 1 : -1;
             set_ramp(g_ramp == want ? 0 : want);

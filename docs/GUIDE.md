@@ -563,7 +563,8 @@ by the game itself; the status line tells you so.
 ### 4. The main line
 
 Pick **Track** (key 3).
-1. Click to start a section: at the end of a rail on the map, or anywhere.
+1. Click to start a section: at the end of a rail on the map, in the middle of a straight rail, or
+   anywhere.
 2. Click again to lay it toward the cursor. Near the start you get **one rail**; farther away, a whole
    **run** of straight rails and curves. That click also ends the section.
 3. The next click starts a new section. Click within 20 px of a rail's end to go on from it, so going
@@ -573,8 +574,15 @@ The right button (or Esc) cancels a section you started. A click of the mouse wh
 under the cursor (Ctrl+Z puts it back).
 
 The preview always shows the rails the click will lay, and the tool lays what you click: over other
-track, across its joints, a dead end, a sharp turn, the same rail again. It only refuses a 7th rail at
-one point (the game allows 6): the ends turn **red** and the status line says so.
+track, across its joints, a dead end, a sharp turn. It only refuses a 7th rail at one point (the game
+allows 6): the ends turn **red** and the status line says so. A rail that already lies exactly there is
+not laid a second time (the status line says how many were there already).
+
+**When the run goes another way than you meant.** Between the same two clicks there are often several
+ways with as many rails: turn first and run straight after, or the other way round, or take the other
+curve. While a section is under way, **R** shows the next of them in the preview and **E** the one
+before; the status line says "way 2 of 3". The click lays the way you see. When the first way would
+end at a rail without joining it and another joins it there, that one comes first.
 
 Good to know about track:
 - One step is 71 x 50 px, or half of that (the rails' lattice).
@@ -584,6 +592,16 @@ Good to know about track:
   curve with the same middle - a **Y junction**, like in the missions.
 - A **crossing**: lay a line on across any track, also across the point where two of its rails meet.
   Trains cross there but cannot turn onto the other track. Help page 23 explains the lattice.
+- **A branch half a rail along**: click the middle of a straight rail to start there. The new line goes
+  on along that rail either way, or curves off it, and joins it - the game links a rail that starts at
+  another's middle in its direction.
+- **Lines side by side.** Lines can lie one step of the lattice apart: 25 px between east-west lines,
+  35.5 px between north-south ones, about 20 px between diagonals. At that spacing no crossover fits on
+  a straight stretch: going over to the next line takes two curves (one to leave, one to come back to
+  the same heading), and two curves shift a line by two steps (50 px east-west, 71 px north-south, about 41 px on a diagonal). Where the lines turn, one curve
+  is enough: start it on the outer line half a rail before the bend (the middle of its rail) and end it
+  on the inner line's diagonal, or lay the inner line's diagonal on past the bend and curve off its
+  middle onto the outer line. Two steps apart, a crossover fits anywhere.
 
 **Joints.** Two rails join only where their ends meet, pointing opposite ways, at the same height. So
 track can look joined and not be.
@@ -598,8 +616,13 @@ counts them.
 While you lay a line, the preview's end is **green** where the click joins the track, and **orange**
 where it stops at a rail without joining it; the status line says why.
 **SNAP: ON** in the row (the default) lays such a click's last rails again, so that the end meets a rail
-end nearby and joins it; the preview shows this. **OFF** lays the rails exactly as clicked, for tracks
-meant to stay apart.
+end nearby - or the middle of a straight rail, going along it - and joins it; the preview shows this. It
+aims only at the rail end you point at (or one about as near the cursor), never at the line beside it, and
+a click right on a rail joins it even when the run would end just beside it.
+**OFF** lays the rails exactly as clicked, for tracks meant to stay apart.
+
+The words beside the cursor in the Track tool keep off the track: they take a side of the cursor where
+they cover no rails, and stay away where every side has some (the status line says the same).
 
 Menu → **CHECK THE TRACK** takes you through the places to look at, one by one. The camera goes to
 each, with a yellow ring round it and a line saying what is wrong. `J` goes to the next, `Shift+J` to
@@ -1324,7 +1347,7 @@ arched bridge or a span onto it.
 |---|---|
 | wheel | zoom over the map; nothing over the bar and its rows; in the help and the palette: turn the pages |
 | Ctrl+0 | zoom back to 100 % |
-| R / E, Ctrl+wheel | turn by one step of the object's directions (R right, E left). Turn round a train (E: only the selected car), a wreck on the track, a semaphore beside the track, a repair point and, in the Push line tool, the line. A factory follows its track (help page 15). A selection with rails, or of several things, turns as one block by a quarter (help page 43; with nothing selected: the copy, for Ctrl+V) |
+| R / E, Ctrl+wheel | turn by one step of the object's directions (R right, E left). Turn round a train (E: only the selected car), a wreck on the track, a semaphore beside the track, a repair point and, in the Push line tool, the line. A factory follows its track (help page 15). A selection with rails, or of several things, turns as one block by a quarter (help page 43; with nothing selected: the copy, for Ctrl+V). Track tool, while a section is under way: R / E the next / the previous way of the run |
 | A | the next army; while placing: the army of the next object |
 | T | semaphore red / green; on a line: pushing on / off |
 | L / Shift+L | a line at the selected semaphore that lets trains in / keeps them out |

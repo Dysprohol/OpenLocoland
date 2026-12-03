@@ -564,7 +564,10 @@ coordinates are truncated to whole px, `RailMap_FindDot` takes |dx| and |dy| und
 finds a point the same way - so a rail laid half a rail along over another merges into it (The Factory's
 1739.5,725, MAP_RULES.md 3 "Where rails link"), and rails moved off the lattice link within 2 px. This
 is how a branch works: two rails with the same centre (a straight and a curve) share their
-first point. The shape and the height come from the frame of the direction,
+first point. A rail whose end lies at another's centre and points along it shares that rail's point
+too (its point a quarter out is the other's) and its look-out finds the other's second point: a branch, or
+a merge, half a rail along - the maintainer's crossovers between lines one step apart are built so
+(editor-objects.md "Dense track"). The shape and the height come from the frame of the direction,
 `((direction + dirHalfStep) & 255) * nDir >> 8` (3 and 37 for VID 610; the flat shapes are
 frames 0-11, the directions 0, 6, 13 ... 76): frame % 12 picks the end vectors, frame / 12 the
 group. The height of the points: z + the VID's altitude + an offset from two tables

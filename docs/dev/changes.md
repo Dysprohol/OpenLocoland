@@ -1410,6 +1410,21 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       was queued. The bar now shows such an entry as done, and the factory builds it as the engine always did. A
       mod's car without a time of its own gets 30 s, a price of 30, said in `logs\mods.txt`; the `gear-car` example
       sets its 30 s itself (mods.md "In a factory").
+  127. dense track in the editor's Track tool (`editor_edit.cpp`, `rail_rules.h`, editor-objects.md "Dense track";
+      the maintainer's map of 2026-12-03, three lines side by side with crossovers, "easy to get irritated" and
+      crossovers that "head not the way I would like"): a click on the middle of a straight rail starts a line
+      there, going along it or curving off it and joined to it (the engine links a rail that starts at another's
+      middle in its way) - the crossovers of lines one step apart start there; R / E, while a section is under
+      way, show the other ways of the same run with as many rails (turn first or last, the other curve), the
+      preview and the status line saying which ("way 2 of 3"), and a way that joins the rail clicked comes first
+      when the run would end beside it unjoined; the snap also aims at the middle of a straight rail and only at
+      the rail end the cursor points at - before, a run clicked onto the middle of three stubs 25 px apart was laid
+      onto the one beside it, green - and a click right on a rail joins it when the run would end loose beside it;
+      a rail lying exactly there already is not laid a second time (his map had four
+      such twins, two made by runs that went on along a curve lying there); the hint beside the cursor takes a
+      side free of rails. The engine's limits stay: on straight stretches a crossover needs two steps of the
+      lattice between the lines (50 px east-west, 71 px north-south, 41 px diagonal), at the bends one curve fits
+      at one step. Help page 5 says it in all six packs.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

@@ -207,10 +207,12 @@ struct Plan {
 // degrees (they reverse), the end on a joint it does not join and a rail that is already there (the
 // points are shared, no link is added) are laid. The rules still choose the shape a step means: one
 // joining the rail before it when there is one. `ramp` (-1, 0, 1): each step's far point 11 lower or
-// higher than its near one (the Track tool's PgDn / PgUp), the level going on from there.
+// higher than its near one (the Track tool's PgDn / PgUp), the level going on from there. `start`: more end
+// vectors the first rail may start with (the Track tool's start in the middle of a straight rail: along it,
+// either way), none by default.
 inline Plan plan(const std::vector<Rail>& rails, const std::vector<Point>& points,
                  const std::vector<int>& shapes = {}, int z = ANY_Z, bool through = false, bool lay = false,
-                 int ramp = 0) {
+                 int ramp = 0, const std::vector<Vec>& start = {}) {
     Plan p;
     if (points.size() < 2) return p;
     if (z == ANY_Z) ramp = 0;
@@ -219,6 +221,8 @@ inline Plan plan(const std::vector<Rail>& rails, const std::vector<Point>& point
         const Vec o = e.opposite();
         if (!contains(entry, o)) entry.push_back(o);
     }
+    for (const Vec& e : start)
+        if (!contains(entry, e)) entry.push_back(e);
     bool have_entry = !entry.empty();
     bool have_previous = false;
     double previous = 0;
