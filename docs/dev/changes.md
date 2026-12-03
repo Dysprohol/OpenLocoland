@@ -1464,6 +1464,16 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       written with the names. A table's header also takes RESTool's column names where they are the same single
       field (`MaxHP`, `NWeapon`). The constants page says for each bit and each column whether the engine confirms
       its meaning.
+  132. RESTool's files as an option for mods (`mods_merge.h` `read_restool`, `tools/res_tool.py`, mods.md "RESTool's
+      files", MODDING.md "If you come from RESTool"; the maintainer's word on Discord, 2026-12-03): a mod may hold
+      `OBJ.ini`, `WEAP.ini`, `SFX.ini` and `CNST.ini` as RESTool writes them, instead of its tables or beside them.
+      Numbers there are the game's own, what a mod adds it names (`NVid=car`, `;-------------------------car_gun`),
+      `WEAP.ini` is read by place (its names from `MaxAmmo` on sit one place off for Locoland), and a mistake leaves
+      the mod out with the file, the line and the field in `logs\mods.txt`, as the tables' do. `res_tool.py
+      restool-unpack` writes the game's data in that layout and `restool-pack` reads it back: compared with RESTool's
+      own Unpack of the Steam game's `objects.res`, the four files are the same byte for byte under our own text at
+      their tops, and read back they give the same `objects.res`. The example mortar-test, rewritten so, was built in
+      a factory in the rig as its tables' form is.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

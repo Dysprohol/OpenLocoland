@@ -209,6 +209,39 @@ gun_shot	50	wav\my_shot.wav
 and then used by that name in an animation's `sfx` column. If the game cannot find the file,
 `logs\error.log` names it.
 
+## If you come from RESTool
+
+If you already know RESTool and its `OBJ.ini`, `WEAP.ini`, `SFX.ini` and `CNST.ini`, you can keep using them: put
+the ones you need into your mod's folder next to `mod.ini`, instead of the tables (or beside them). The game reads
+them just as RESTool writes them. A few things are different, because a mod lives next to other mods:
+
+- **Keep only your own.** An Unpack of the whole game holds every record of the game. Delete every record you did not
+  change, and in the records you keep, delete the lines you did not change (keep `NVid=`, and in `WEAP.ini` and
+  `SFX.ini` the `;-------------------------` line with the number). Everything left in the file counts as yours,
+  even a value copied unchanged: if another mod changes it, the two collide and the later one is left out.
+- **New things get names, not numbers.** `NVid=my_car`, not `NVid=1206`; a new weapon's record starts with
+  `;-------------------------my_gun` and the object takes it with `NWeapon=my_gun`; the same in `LinkVid`, `ChildVid`
+  and `SFX`. A number always means one of the game's own (`NVid=258` changes the game's object 258), and an `NVid`
+  or a record number the game does not have leaves the mod out. The game gives your names their numbers when it
+  starts, so two mods never take the same one.
+- **A line with nothing after `=` changes nothing.** A line with values sets all of them: all 17 of `NoFrame` and the
+  other per-animation lines, all eight files of `Wave`.
+- **WEAP.ini's last names are one place off in Locoland.** From `MaxAmmo` on, RESTool's names do not fit what this
+  game does at those places: `MaxAmmo` is how long a thing made from the weapon lives, `Icon` is the shells it
+  carries, `EnemyRating` is its icon, `DeadZone` how much enemies want it as a target, and `Period` the dead zone:
+  a number with a fraction, which RESTool shows as one big whole number (its four bytes read as one) - 70 px is
+  1116471296. It is easier to set in `weapons.tsv`, where `unknown_40` takes it as 70.
+  [MODDING-constants.md](MODDING-constants.md) has every name and what it does.
+
+To start from the game's own values in that layout:
+
+```
+python tools\res_tool.py restool-unpack "<game folder>\objects.res" my-restool
+```
+
+If something is wrong, `logs\mods.txt` names the file, the line and the field, for example
+`OBJ.ini:12: MaxHP 'abc': not a number`. The full rules: [dev/mods.md](dev/mods.md) "RESTool's files".
+
 ## Switching mods on and off, and when something goes wrong
 
 - **The launcher's Mods box** switches all mods on or off. Beside it are the names of the mods in use.

@@ -305,6 +305,13 @@ names are right, but one place off: what Locoland's engine does at `ammo` is RES
 Locoland reads at `lifeTime`. Since a value in a RESTool file stands under the name of its place, these five are not
 taken as aliases: `MaxAmmo` from such a file is the number our `lifeTime` holds.
 
+A mod's own `WEAP.ini` (RESTool's file, [dev/mods.md](dev/mods.md) "RESTool's files") is read that way, by place:
+its `MaxAmmo` goes to `lifeTime`, `Icon` to `ammo`, `EnemyRating` to `iconFrame`, `DeadZone` to `priority`, `Period`
+to `unknown_40`. `Period` is a whole number there - RESTool shows the float's four bytes as one number (70 px:
+1116471296) -, and a number with a point leaves the mod out. In a mod's `OBJ.ini` the three RESTool fields of our
+`unknown_54` (`ForMoveUpDownZ`, two floats; `LifeTime`; `Reserved`, 16 bytes in hex or empty) are read together:
+one given, the others are 0.
+
 ### sounds.tsv
 
 | Ours | RESTool | What it is | Checked |
@@ -315,7 +322,9 @@ taken as aliases: `MaxAmmo` from such a file is the number our `lifeTime` holds.
 
 ### constants.tsv
 
-Each row is one of 26 numbers (`index` 0-25). The table takes the index, not a name.
+Each row is one of 26 numbers (`index` 0-25). The table takes the index, not a name; a mod's `CNST.ini` (RESTool's
+file) takes the RESTool name instead (`Gravitation=200`), and `res_tool.py restool-unpack` writes 20-23 in hex, as
+RESTool does (`SelectUnitGamma=0xDD00`).
 
 | Index | RESTool | What it is | Checked |
 | --- | --- | --- | --- |
