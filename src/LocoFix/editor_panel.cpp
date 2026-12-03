@@ -93,6 +93,7 @@ void factory_open(void* factory);
 void mission_panel_open();
 void mission_panel_draw(POINT mouse);
 bool mission_panel_message(UINT m, WPARAM w, POINT mouse);   // true when the window took it
+bool edit_ctrl_down();   // editor_edit.cpp: Ctrl held, as the editor knows it
 void mission_panel_closed();   // the window closed (not stepped aside for a pick)
 void mission_panel_reset();
 const char* mission_panel_tip(POINT mouse);
@@ -1764,9 +1765,11 @@ bool panel_message(HWND window, UINT m, WPARAM w, POINT mouse) {
         edit_check_step(GetKeyState(VK_SHIFT) < 0 ? -1 : 1);
         return true;
     }
-    // the Arrivals panel's changes are steps of the editor's history: Ctrl+Z / Ctrl+Y go there
+    // the Arrivals panel's changes are steps of the editor's history: Ctrl+Z / Ctrl+Y go there - with Ctrl as the editor
+    // knows it (the keyboard, or its own messages: a key sent to the window, as the tests send it, does not change the
+    // keyboard's state), or the window took the Z and its character typed a "z" into Mission settings' search
     if ((g_panel == Panel::Arrivals || g_panel == Panel::Factory || g_panel == Panel::Mission) && (m == WM_KEYDOWN || m == WM_KEYUP) &&
-        (w == VK_CONTROL || ((w == 'Z' || w == 'Y') && GetKeyState(VK_CONTROL) < 0)))
+        (w == VK_CONTROL || ((w == 'Z' || w == 'Y') && edit_ctrl_down())))
         return false;
     // the Mission settings window first (its rows, typing, its pages); the sockets, BACK TO THE MAP, Esc to close
     // and the right button below as in every window

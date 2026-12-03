@@ -22470,6 +22470,7 @@ int edit_object_army(void* o) { return army_of(static_cast<uint8_t*>(o)); }
 int edit_time_step() { return shift_down() ? 1 : 10; }
 // Shift held (also as the test steps press it): the Mission settings window's big steps of - +.
 bool edit_shift_down() { return shift_down(); }
+bool edit_ctrl_down() { return ctrl_down(); }   // the panels: Ctrl as the editor knows it (its messages too)
 bool edit_object_gone(void* o) { return !o || removed(static_cast<uint8_t*>(o)); }
 void edit_object_place(void* o, int& x, int& y) {
     x = static_cast<int>(std::lround(at<float>(o, O_X)));
