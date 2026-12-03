@@ -683,7 +683,9 @@ first choice of **KIND**, and drag along the rails (the dots turn red): the beds
 a stretch of track is left without a bed. A drag with the right button (or Shift) does the same
 whatever kind is chosen; one drag is one undo. **UNDER THE WHOLE TRACK** swaps every rail's bed at once,
 or with NONE takes them all away. Nothing is dropped loose on the ground, and the ground's picture is
-not touched. If taking away finds nothing, the bed there is painted into the ground: take it away with
+not touched. **LEVEL THE GROUND UNDER IT** puts the ground under every rail at the rails' level, a little
+wider than the track, as new track gets it: a bed whose edge looks torn or sticks out at the bends is
+even after it. One undo. If taking away finds nothing, the bed there is painted into the ground: take it away with
 **LAYS: BAND**.
 
 A gravel bed picked in the palette (the **Railway** theme) or in the Decals strip is a decoration like

@@ -665,7 +665,9 @@ Szyny, których sięga pędzel (pokazują je kropki), dostają nową podsypkę. 
 spod pędzla znika, więc kawałek toru może znów zostać bez niej. Przeciąganie prawym przyciskiem (albo z
 Shiftem) robi to samo, jakikolwiek rodzaj jest wybrany; jedno przeciągnięcie to jedno cofnięcie.
 **POD CALA MAPA** podmienia ją pod każdą szyną naraz, a z BRAK zabiera ją spod wszystkich. Nic nie
-zostaje luzem na ziemi, a obraz terenu jest nietknięty. Jeśli zabieranie nic nie znajduje, to
+zostaje luzem na ziemi, a obraz terenu jest nietknięty. **WYROWNAJ TEREN POD NIMI** kładzie teren pod
+każdą szyną na wysokości szyn, trochę szerzej niż tor, tak jak dostają go nowe tory: podsypka z
+poszarpanym brzegiem albo wystająca na łukach jest po tym równa. Jedno cofnięcie. Jeśli zabieranie nic nie znajduje, to
 podsypka jest tam wmalowana w teren: zabierzesz ją w **KLADZIE: PAS**.
 
 Podsypka wybrana w palecie (temat **KOLEJ**) albo w rzędzie dekoracji to zwykła dekoracja (zob.

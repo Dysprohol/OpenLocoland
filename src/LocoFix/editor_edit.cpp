@@ -4550,6 +4550,19 @@ uint8_t* fit_gun(uint8_t* host, const Socket& s, int nvid, int army) {
 
 std::vector<GridChange> flatten_under(uint8_t* o);   // the ground, below
 std::shared_ptr<PaintPatch> relief_for(const std::vector<GridChange>& changes, const float* rails = nullptr);   // the ground's picture, below
+// The box (map x0, y0, x1, y1) round the rails among `objects`, 40 px more each way; false: no rail among them.
+bool rails_box(const std::vector<uint8_t*>& objects, float box[4]) {
+    box[0] = box[1] = 1e9f;
+    box[2] = box[3] = -1e9f;
+    for (uint8_t* o : objects)
+        if (o && class_of(o) == B_RAIL) {
+            box[0] = (std::min)(box[0], at<float>(o, O_X) - 40);
+            box[1] = (std::min)(box[1], at<float>(o, O_Y) - 40);
+            box[2] = (std::max)(box[2], at<float>(o, O_X) + 40);
+            box[3] = (std::max)(box[3], at<float>(o, O_Y) + 40);
+        }
+    return box[2] >= box[0];
+}
 void step_paint(std::shared_ptr<PaintPatch> patch);   // below
 std::string g_place_status;   // why the object to place cannot go where the cursor is
 void set_piece(uint8_t* host, size_t i, int nvid, int army = -1);   // wholes' panel rows, below
@@ -8003,15 +8016,8 @@ bool lay_step() {
     g_undo.back().grid = changes;
     // the picture put down where it stands over the new rails' line (the maintainer's map of 2026-12-03: rails laid on
     // ground shaped before showed only their sleepers' ends), in the same step
-    float box[4] = {1e9f, 1e9f, -1e9f, -1e9f};
-    for (uint8_t* o : made)
-        if (class_of(o) == B_RAIL) {
-            box[0] = (std::min)(box[0], at<float>(o, O_X) - 40);
-            box[1] = (std::min)(box[1], at<float>(o, O_Y) - 40);
-            box[2] = (std::max)(box[2], at<float>(o, O_X) + 40);
-            box[3] = (std::max)(box[3], at<float>(o, O_Y) + 40);
-        }
-    step_paint(relief_for(changes, box[2] >= box[0] ? box : nullptr));
+    float box[4];
+    step_paint(relief_for(changes, rails_box(made, box) ? box : nullptr));
     return true;
 }
 
@@ -8235,7 +8241,7 @@ std::shared_ptr<PaintPatch> relief_for(const std::vector<GridChange>& changes, c
     ground_stroke_begin();
     if (!changes.empty()) ground_relief(from.data(), to.data(), w, h, cx0, cy0, cx1, cy1, 1 << 20, -(1 << 20));
     if (rails) rails_out_of_ground(rails[0], rails[1], rails[2], rails[3]);
-    else if (!changes.empty()) rails_out_of_ground(cx0 * 8.0f, cy0 * 8.0f, (cx1 + 1) * 8.0f, (cy1 + 1) * 8.0f);
+    if (!changes.empty()) rails_out_of_ground(cx0 * 8.0f, cy0 * 8.0f, (cx1 + 1) * 8.0f, (cy1 + 1) * 8.0f);
     return ground_stroke_end();
 }
 
@@ -9734,6 +9740,53 @@ bool on_bed_band(float x, float y) {
 
 // UNDER THE WHOLE TRACK: the bed under every plain rail of the map, one step of the history. With KIND: NONE it
 // takes the bed away instead: each rail's bed object (OBJECTS), the original picture back in the band (BAND).
+// PAINT BED's LEVEL THE GROUND UNDER IT: the ground under every rail of the map put the way a line is laid since
+// 2026-12-03 (rail_ground: the cells it crosses and the ring round them at its level, the next ring half way), raised to
+// it where the rail stands above it as GROUND UNDER RISING RAILS: HARD raises it - for track laid before, whose ground at
+// the rail's level was one cell wide or lower, so the gravel bed's embankment showed torn into bites and points along
+// diagonals and curves (the maintainer's map of that day; with the old rule only, the rails above the ground kept their
+// torn embankments, seen in the test rig). Rails on the swamp's supports or on a bridge's deck leave it as it is. One step
+// of the history, the picture following (relief_for, the rails then put out from under it).
+void level_under_track() {
+    std::set<rail::Cell> line_cells;
+    std::map<rail::Cell, short> original;
+    std::vector<GridChange> all;
+    unsigned rails = 0;
+    for (const RailObject& o : map_rails()) {
+        if (uint8_t* b = bed_of(o.object))
+            if (nvid_of(b) == VID_EMBANKMENT) continue;   // the swamp's supports: the ground stays as it is
+        if (on_bridge_deck(at<float>(o.object, O_X), at<float>(o.object, O_Y), at<float>(o.object, O_Z))) continue;
+        const rail::Rail& q = o.rail;
+        const bool down = q.z0 > q.z1;   // a ramp: from its lower end up
+        const rail::Point e0 = rail::end_of(q, 0), e1 = rail::end_of(q, 1);
+        const rail::Point from = down ? e1 : e0, to = down ? e0 : e1;
+        const rail::Segment seg{from, to, q.x, q.y, q.shape, e0, e1, q.z0, q.z1};
+        const std::vector<GridChange> here =
+            rail_ground(seg, from, to, (std::min)(q.z0, q.z1) - 6, q.z0 != q.z1 ? 1 : 0, Raise::Hard, line_cells, original);
+        if (!here.empty()) ++rails;
+        for (const GridChange& g : here) {
+            set_ground_cell(g.cx, g.cy, g.after);
+            auto it = std::find_if(all.begin(), all.end(), [&](const GridChange& c) { return c.cx == g.cx && c.cy == g.cy; });
+            if (it == all.end()) all.push_back(g);
+            else it->after = g.after;
+        }
+    }
+    all.erase(std::remove_if(all.begin(), all.end(), [](const GridChange& c) { return c.before == c.after; }), all.end());
+    if (all.empty()) {
+        MESSAGE("MsgLevelTrackNothing", "level the ground under the track: it lies at the rails' level already");
+        return;
+    }
+    Operation op{{"OpLevelTrack", "the ground under the track levelled"}, {}, {}, false, {}, {}};
+    op.grid = all;
+    g_undo.push_back(op);
+    trim_history();
+    g_redo.clear();
+    step_paint(relief_for(all));
+    g_dirty = true;
+    MESSAGE("MsgLevelTrack", "level the ground under the track: %u cells under %u rails put at their level (Ctrl+Z puts them back)",
+            static_cast<unsigned>(all.size()), rails);
+}
+
 void bed_whole_track() {
     const bool away = g_bed_away;
     if (g_paint_objects) {   // the bed object of the kind under every plain rail
@@ -12674,9 +12727,11 @@ void paste_at(const Copy& copy, float x, float y, const UiText& what, Aim aim) {
             else k->after = g.after;
         }
     }
-    if (!grid.empty()) {
+    float box[4];
+    const bool rails_here = rails_box(made, box);   // the picture put down under the pasted rails too (rails_out_of_ground)
+    if (!grid.empty() || rails_here) {
         g_undo.back().grid = grid;
-        step_paint(relief_for(g_undo.back().grid));
+        step_paint(relief_for(g_undo.back().grid, rails_here ? box : nullptr));
     }
     if (lines_made) {
         Operation& op = g_undo.back();
@@ -13584,9 +13639,11 @@ void change_selection(const mirror::Change& change, const Shift* shift) {
     }
     commit(shift ? UiText{"OpMove", "move"} : turn ? UiText{"OpTurn", "turn"} : UiText{"OpMirror", "mirror"}, objects, was);
     Operation& op = g_undo.back();
-    if (!laid.grid.empty()) {
+    float box[4];
+    const bool rails_here = rails_box(laid.made, box);
+    if (!laid.grid.empty() || rails_here) {
         op.grid = laid.grid;
-        step_paint(relief_for(op.grid));
+        step_paint(relief_for(op.grid, rails_here ? box : nullptr));
     }
     if (!(mission_push_lines() == lines_before)) {
         op.lines = true;
@@ -17087,7 +17144,8 @@ void bed_groups(std::vector<OptionGroup>& groups) {
                                        "strength %d"));
         groups.push_back(option_edge(g_paint_hard));
     }
-    groups.push_back({option_button({"OptBedWhole", "UNDER THE WHOLE TRACK"}, false, [] { bed_whole_track(); })});
+    groups.push_back({option_button({"OptBedWhole", "UNDER THE WHOLE TRACK"}, false, [] { bed_whole_track(); }),
+                      option_button({"OptLevelTrack", "LEVEL THE GROUND UNDER IT"}, false, [] { level_under_track(); })});
 }
 
 // The Bridges tool's row: BRIDGE: its pictures (a click picks one, B), TURN: the chosen one's four looks as
