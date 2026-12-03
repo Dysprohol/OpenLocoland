@@ -1621,6 +1621,26 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       missions 4 (4 min), 2 and 3 (2.5 min) behave on the fixed build as on v0.2.13 - the same patrols, stands and
       attacks, no train ramming -, where beta.3 and round 6 sent every enemy train to ram (2, 4) or to the repair
       point (3) within the first 30 s.
+  148. the pumpkins in the editor (`editor_mission.cpp`, `editor_mission_panel.cpp`, `game/editor/palette.tsv`,
+      editor-mission.md "Pumpkins", help page 46; the maintainer's wish of 2026-12-03): the plants of missions 4,
+      10 and 11 that fly up half a minute after they grow, burst and grow again where their seeds fall are in the
+      palette's UNITS, CREATURES as Pumpkin (VID 545, every pack names it), and Mission settings' page WORLD has
+      PUMPKINS YES / NO and AT MOST, written as the missions' own `TYKVA_COUNT` (`ai_default_event.lgc`) only when
+      it is not the game's 20 - NO is 0: they burst once without seeds and are gone. A map without the define, every
+      map made before and the campaign, plays as before; the original's mechanism is untouched. Checked in the test
+      rig with a `Log()` line in each pumpkin handler of the box's copy of `ai_default_event.lgc`:
+      three pumpkins placed on the sandbox, saved, run for about four minutes - with no define (20) 6, 11, then 8-12;
+      AT MOST 8 (`#define TYKVA_COUNT 8`) 2-4; 40: 12, 22, then 17-22; NO: the three flew at 32 s and nothing more
+      happened in the next three and a half minutes. Each read back into the window as set; mission 4 played as it
+      did before (4 pumpkins, 11 at 35 s, then 8-11 with the limit 20, before and after). The palette's search
+      finds it by "pumpkin", "dynia" and "rbis" (of Kürbis) in English, Polish and German at 1024 x 768 and
+      1920 x 1080; two picked so and placed by hand grew to 5, then 9-10 in three minutes of play. The window's
+      new rows checked at 1024 x 768 and 1920 x 1080 in Polish, English and German (on mission 4, with its
+      fliers' extra row, too); clicked: NO, YES, AT MOST + + saved as `#define TYKVA_COUNT 22`.
+      Until now the pumpkin was in no group of the palette (`palette.tsv` is a list made by hand, and 545 was
+      not on it), so neither "pumpkin" nor 545 found anything; a pumpkin is one type that grows from a bud a few
+      pixels wide to the big orange one over its half minute (545's 30 frames), so it is offered once, its icon
+      the grown frame - the take-off, the seed and the burst's bits are moments of the flight and are not offered.
   149. a car placed in the editor joins a train only from close by (`editor_edit.cpp` `PLACE_COUPLE_REACH`,
       `END_SNAP`; editor-ground.md "Trains, the vehicles' palette, patrols"; the maintainer, 2026-12-03: "it snaps
       to the train from half a metre, that is definitely too far"). Since change 97 a car put on the track went to

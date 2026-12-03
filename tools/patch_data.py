@@ -1145,7 +1145,7 @@ BUTTON_SIGNS = {
 # each object's icon frame and, for a unit, the state (behave, build list) of the first one on the
 # missions' maps - an object the editor places takes it, as map_tool.py place does - and the icons:
 # vid\944pal.vid (VID 944), a texture image of 40 x 40 cells, six a row in 256 x 256 textures, each
-# the atlas' dark cell with the object's own picture (frame 0, in colour) fitted into it, an effect that draws
+# the atlas' dark cell with the object's own picture (frame 0 or PALETTE_ICON_FRAME's, in colour) fitted into it, an effect that draws
 # nothing what it makes (effect_cell, EFFECT_SOURCES); an object listed in several groups has one cell. The first
 # frames are the Track tool's kinds of rail and the Water tool's kinds (RAIL_ICON_KINDS, WATER_ICON_KINDS). The group DECALS_GROUP must list every decal of objects.res
 # (spriteClass 8) once: it is the list the editor's Decals tool works from.
@@ -1156,6 +1156,9 @@ DECALS_GROUP = "GroupDecals"   # the group that lists every decal (spriteClass 8
 # passenger car's icon 31 in objects.res (its weapon 32), so the two showed the same picture - it gets
 # its own sprite, as a car without an icon does
 STATE_BAR_ICON_NOT_ITS_OWN = {"56"}
+# objects whose icon is another frame than 0: the pumpkin (545) grows through its 30 frames of STAND from a bud a few
+# pixels wide, so the icon shows it grown (frame 29)
+PALETTE_ICON_FRAME = {"545": 29}
 
 
 def _image_frame(path, frame, work):
@@ -1529,7 +1532,8 @@ def make_editor_palette(game_folder, palette_tsv, output_tsv, output_vid):
                 icon = state_bar_icon(o)
                 if icon is not None:
                     return icon
-            picture = _image_frame(os.path.join(game_folder, o["imageFile"]), 0, frames_dir) if o else None
+            frame = PALETTE_ICON_FRAME.get(r["nvid"], 0)
+            picture = _image_frame(os.path.join(game_folder, o["imageFile"]), frame, frames_dir) if o else None
             cell = ground.copy().convert("RGBA")
             box = picture.getbbox() if picture is not None else None
             if box:

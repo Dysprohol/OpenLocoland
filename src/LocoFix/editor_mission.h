@@ -359,8 +359,13 @@ enum MissionSetting : int {
     MS_TITLE = 100, MS_HEADER, MS_MONEY, MS_TIME, MS_RAIN, MS_NUKE, MS_LIMIT, MS_WAVES, MS_TRAIN, MS_START,
     MS_QUEUE, MS_OBJECTIVES, MS_WIN, MS_LOSE, MS_BRIEF, MS_WEATHER = 116, MS_MUSIC = 118, MS_FLIES = 124, MS_FLY_COUNT,
     MS_SIDE = 128, MS_FLOOD, MS_FLOOD_KIND, MS_FLOOD_FROM, MS_FLOOD_TO, MS_FLOOD_START, MS_FLOOD_TIME, MS_FLOOD_REPEAT,
-    MS_FLOOD_RAIN, MS_FLOOD_TEXT, MS_DELIVERY, MS_DELIVERY_VID, MS_DELIVERY_X, MS_DELIVERY_Y, MS_DELIVERY_RADIUS, MS_DELIVERY_LOSE
+    MS_FLOOD_RAIN, MS_FLOOD_TEXT, MS_DELIVERY, MS_DELIVERY_VID, MS_DELIVERY_X, MS_DELIVERY_Y, MS_DELIVERY_RADIUS, MS_DELIVERY_LOSE,
+    MS_PUMPKINS, MS_PUMPKIN_LIMIT
 };
+// The pumpkins (VID 545, placed from the palette) as the missions 4, 10 and 11 have them: ai_default_event.lgc's F546_15
+// sows seeds while fewer than TYKVA_COUNT of them are on the map (MS_PUMPKINS "1" and MS_PUMPKIN_LIMIT the number),
+// none with TYKVA_COUNT 0 (MS_PUMPKINS "0"); a script without the define has the file's own 20.
+constexpr int PUMPKINS_DEFAULT = 20, PUMPKINS_MAX = 999;
 using MissionValues = std::map<int, std::wstring>;
 // Every setting's value now.
 MissionValues mission_values();

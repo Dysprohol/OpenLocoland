@@ -106,7 +106,7 @@ enum Row {
     R_TITLE, R_HEADER, R_OBJECTIVES, R_WIN, R_LOSE, R_BRIEF, R_SIDE, R_MONEY, R_ARRIVALS, R_WAVES, R_TRAIN, R_START, R_PLAN,
     R_ATTACKERS, R_TIME, R_WEATHER, R_RAIN, R_NUKE, R_FLIERS, R_FLY_COUNT, R_FLOOD, R_LIQUID, R_FROM, R_TO, R_AFTER, R_FOR,
     R_REPEAT, R_RAIN_WITH, R_WARNING, R_PREVIEW, R_MUSIC, R_SCRIPT, R_DELIVERY, R_DELIVERY_CAR, R_DELIVERY_PLACE, R_DELIVERY_RADIUS,
-    R_DELIVERY_LOSE, ROWS
+    R_DELIVERY_LOSE, R_PUMPKINS, R_PUMPKIN_LIMIT, ROWS
 };
 struct RowInfo {
     int row, page;
@@ -209,6 +209,11 @@ const std::vector<RowInfo>& rows() {
         {R_DELIVERY_LOSE, PAGE_TRANSPORT, {"MwDeliveryLose", "LOST WITH IT"},
          {{"MissionDeliveryLose", "The mission is lost when the last such car is destroyed or taken"}},
          {"MwTipDeliveryLose", "YES: the player loses when no such car of theirs is left - destroyed, or coupled into the enemy's train"}},
+        // the pumpkins (VID 545 of the palette, missions 4, 10 and 11): the rows' order is the enum's
+        {R_PUMPKINS, PAGE_WORLD, {"MwPumpkins", "PUMPKINS"}, {{"MissionPumpkins", "Pumpkins spread over the map"}, {"Obj545", "Pumpkin"}},
+         {"MwTipPumpkins", "Pumpkins fly up after half a minute and burst; YES: their seeds grow into new ones, NO: no seeds"}},
+        {R_PUMPKIN_LIMIT, PAGE_WORLD, {"MwPumpkinLimit", "AT MOST"}, {{"MissionPumpkinLimit", "Pumpkins on the map at most:"}},
+         {"MwTipPumpkinLimit", "- +: 1, with Shift 10; the seeds stop once this many pumpkins are on the map (the game's 20)"}},
     };
     return list;
 }
@@ -989,7 +994,15 @@ float draw_world_page(float y) {
         number(x, y, R_FLY_COUNT, MS_FLY_COUNT, std::to_string(value_of(MS_FLY_COUNT)), 1, 5, 1, FLY_MAX);
         y += ROW;
     }
-    return y;
+    // the pumpkins: whether they spread, and up to how many (shown dim while they do not)
+    x = label(y, R_PUMPKINS);
+    yes_no(x, y, R_PUMPKINS, MS_PUMPKINS);
+    y += ROW;
+    x = label(y, R_PUMPKIN_LIMIT);
+    const std::string limit = std::to_string(value_of(MS_PUMPKIN_LIMIT));
+    if (flag_of(MS_PUMPKINS)) number(x, y, R_PUMPKIN_LIMIT, MS_PUMPKIN_LIMIT, limit, 1, 10, 1, PUMPKINS_MAX);
+    else g_rows.put(x, y, limit);
+    return y + ROW;
 }
 
 // The rising liquid chosen: a kind the map has starts from its sheet's level.

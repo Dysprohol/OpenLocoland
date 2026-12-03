@@ -386,6 +386,41 @@ example mod (VID 1300 on that install; sandbox, 1920 x 1080): YES took it as the
 `#define DELIVERY_NVID 1300/*gear-car:platform*/`, the game opened it by name ("1 mods' numbers by name, all as they
 are here") and the train driven to the place won ("DELIVERY: VID 1300 brought to 958,961 - won").
 
+**Pumpkins** (2026-12-03, the maintainer's wish of that day; `editor_mission.cpp` `read_mission` / `settings_block`,
+`editor_mission_panel.cpp` the page WORLD, `game/editor/palette.tsv`, help page 46; changes.md 148). The plants of
+missions 4, 10 and 11 that fly up, burst and grow again elsewhere are the game's own mechanism, and the editor only
+drives it. What the originals do (read in the scripts and `objects.res`, then measured with a `Log()` line in each
+handler of the rig's copy of `ai_default_event.lgc`, the round's notes): the pumpkins are objects of the map -
+VID 545 (`ТЫКВА - лежит земле`, B_Terrain, army 2), four in l04, one in l10, two in l11 - and no script makes them;
+the missions' scripts only define `TYKVA_COUNT` (20, 5, 20; `ai_default_event.lgc` gives 20 through `#ifndef`). A
+pumpkin's weapon 45 has `lifeTime` 30000, so 30-32 s after it is born it dies: `F545_15` (ANI_DEATH) makes 546, the
+one taking off (sound 149), whose weapon 46 lives 900 ms; its `F546_15` bursts it and, while 545 + 546 + 548 on the
+map are fewer than `TYKVA_COUNT`, makes one seed 548 (two more below 3/5 of it, three more below 1/5), else one to
+three 547, bits of the burst that do nothing. A seed that comes to rest within 10 of the ground becomes a new 545
+(`F548_15`), whose birth (`F545_14`) remembers its place - and removes it when it is off the map; a seed that stops
+higher (on an object) bursts, and with fewer than two of the three kinds left one pumpkin grows again at the place
+remembered. A hit (`F545_7`, ANI_HIT) bursts a pumpkin without seeds, and grows one at that place when none is left.
+The pumpkins born together fly together, so the map's number moves in waves, and since the flying ones and the seeds
+count, it settles well below the limit: l04 (limit 20) went 4, 11 at 35 s, then 8-11 for the rest of 143 s (13 with
+the seeds and the flying ones at most); the sandbox with three placed, the same 20 (no define), 6, 11, then 8-12 over
+four minutes. The "small" pumpkin is no type of its own: 545's 30 frames of STAND (1200 ms each) are one pumpkin
+growing from a pale bud a few pixels wide to the big orange one, so every pumpkin - the map's at the start, one
+grown from a seed, one placed - starts as that bud and flies when it is grown (frame 30 is the hit's brown one).
+The other VIDs are moments of the flight - 546 taking off, 548 a seed in the air, 547 the burst's bits (548's
+picture), 549 the take-off's effect, 557 the burst's red smoke - and a map that holds one would only see it fly or burst at once, so the palette
+does not offer them. An editor map's placed pumpkins therefore always spread so; but the editor had no row for it,
+and the palette (`palette.tsv`, a list made by hand of what the missions place) had no entry for 545, so neither its
+name nor its number was found by the palette's search (P545 of the test steps could place one). Now the palette's
+UNITS, CREATURES have Pumpkin (`Obj545`, the name the game's own Shift+B list gives it: Тыква, Pumpkin, Dynia; the
+other packs Kürbis, Dýně, Tök), its icon the grown frame 29 (`patch_data.py` `PALETTE_ICON_FRAME`; frame 0, the bud,
+would be a dot), and Mission settings' page WORLD has PUMPKINS
+YES / NO and AT MOST 1-999 (- + 1, Shift 10; dim while NO). The block gets `#define TYKVA_COUNT n` only when it is
+not the game's way: NO writes 0 (a burst then sows nothing, so the pumpkins fly once and are gone - the define can
+do no other "no"), another limit its number; YES with 20 writes nothing, so every map made before, and every
+campaign script, plays as it did. Read back: no define is YES 20, 0 is NO (the window then offers 20 for YES), a
+number YES with it. Nothing is refused: a number out of range is kept within 1-999. Test file keys `pumpkins:`
+(0/1) and `pumpkins_limit:`. Checked in the test rig: see changes.md 148.
+
 **A building's line** (2026-11-17, the maintainer's request and decision; `editor_edit.cpp`
 `line_buildings`, `LineDrag`, `set_line_building`). A factory's exit line is two points, and the engine
 pushes the new cars along the shortest way between them (`SetPushLine`); the editor's own line for a

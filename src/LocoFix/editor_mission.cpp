@@ -122,7 +122,9 @@ const char* const OWN[] = {"CUSTOM_MAP", "MONEY", "START_DAYNIGHT", "RAIN", "NUK
                            "FLOOD_NVID", "FLOOD_REGION_NVID", "FLOOD_REGION_Z", "FLOOD_WARNING", "FLOOD_SAVE_X", "FLOOD_SAVE_Y",
                            "FLOOD_FILE", "FLOOD_Z1", "FLOOD_Z2", "FLOOD_SHUT", "FLOOD_ARMY", "FLOOD_GATES",
                            // a car to bring (Mission settings' TRANSPORT)
-                           "DELIVERY", "DELIVERY_NVID", "DELIVERY_X", "DELIVERY_Y", "DELIVERY_R", "DELIVERY_LOSE"};
+                           "DELIVERY", "DELIVERY_NVID", "DELIVERY_X", "DELIVERY_Y", "DELIVERY_R", "DELIVERY_LOSE",
+                           // the pumpkins' limit (Mission settings), written only when not the game's 20
+                           "TYKVA_COUNT"};
 constexpr int POSTS = 10;               // ATA_STAND0 ... ATA_STAND9
 
 // the train types of TrainsTactDeclares.lgc (ATT_<size>_<kind>)
@@ -154,6 +156,10 @@ struct Mission {
     std::vector<int> plan_armies;   // writing: the army of each plan entry's factory (mission_save)
     Flood flood;   // the rising water (editor_mission.h)
     Delivery delivery;   // a car to bring (editor_mission.h)
+    // the pumpkins (ai_default_event.lgc's TYKVA_COUNT, editor_mission.h): they sow seeds while fewer than the limit
+    // are on the map; not spreading is TYKVA_COUNT 0 (the limit is kept for YES again while the window is open)
+    bool pumpkins = true;
+    int pumpkin_limit = PUMPKINS_DEFAULT;
 };
 
 Mission g_mission;
@@ -3015,6 +3021,11 @@ Mission read_mission(const Parsed& p, bool block, const std::string& map) {
         d.radius = (std::max)(DELIVERY_MIN_R, (std::min)(DELIVERY_MAX_R, to_int(get("DELIVERY_R", "60"), 60)));
         d.lose = to_int(get("DELIVERY_LOSE", "1"), 1) != 0;
     }
+    if (p.defines.count("TYKVA_COUNT")) {   // the pumpkins: 0 none sown (NO), else the limit; no define: the game's 20
+        const int v = to_int(get("TYKVA_COUNT", "20"), PUMPKINS_DEFAULT);
+        m.pumpkins = v > 0;
+        m.pumpkin_limit = v > 0 ? (std::min)(v, PUMPKINS_MAX) : PUMPKINS_DEFAULT;
+    }
     m.reinforcements = to_int(get("PLAYER_REINFORCEMENT", "1"), 1);
     AiKnobs& ai = m.factories.ai;
     ai.limit = to_int(get("LIMIT_ATACKERS", "2"), 2);
@@ -3170,6 +3181,13 @@ std::vector<std::string> settings_block(const Mission& m, const ArrivalsState& a
         out.push_back("int delivery_had=0,delivery_left=0,delivery_unit=0,delivery_u=0,delivery_dx=0,delivery_dy=0;");
         patch::log("mission: a car to bring - VID %d to %d,%d within %d px%s", d.nvid, d.x, d.y, d.radius,
                    d.lose ? ", lost with the last of them" : "");
+    }
+    // The pumpkins: ai_default_event.lgc's #ifndef TYKVA_COUNT gives 20 to a script without the define, so the game's
+    // way is no line; NO is TYKVA_COUNT 0 (a burst sows no seeds), any other limit its number.
+    if (!m.pumpkins || m.pumpkin_limit != PUMPKINS_DEFAULT) {
+        define("TYKVA_COUNT", std::to_string(m.pumpkins ? m.pumpkin_limit : 0));
+        patch::log("mission: pumpkins - %s", m.pumpkins ? ui_printf("they spread up to %d", m.pumpkin_limit).c_str()
+                                                         : "they burst without seeds (TYKVA_COUNT 0)");
     }
     const AiKnobs& ai = m.factories.ai;
     const std::map<std::string, int> knobs = {{"RENEW_TIMEOUT", ai.renew_wait}, {"FIRSTCONTACTTIME", ai.raid_length},
@@ -3846,7 +3864,8 @@ enum : int {
     IDC_FLOOD_KIND = MS_FLOOD_KIND, IDC_FLOOD_FROM = MS_FLOOD_FROM, IDC_FLOOD_TO = MS_FLOOD_TO, IDC_FLOOD_START = MS_FLOOD_START,
     IDC_FLOOD_TIME = MS_FLOOD_TIME, IDC_FLOOD_REPEAT = MS_FLOOD_REPEAT, IDC_FLOOD_RAIN = MS_FLOOD_RAIN, IDC_FLOOD_TEXT = MS_FLOOD_TEXT,
     IDC_DELIVERY = MS_DELIVERY, IDC_DELIVERY_VID = MS_DELIVERY_VID, IDC_DELIVERY_X = MS_DELIVERY_X, IDC_DELIVERY_Y = MS_DELIVERY_Y,
-    IDC_DELIVERY_RADIUS = MS_DELIVERY_RADIUS, IDC_DELIVERY_LOSE = MS_DELIVERY_LOSE
+    IDC_DELIVERY_RADIUS = MS_DELIVERY_RADIUS, IDC_DELIVERY_LOSE = MS_DELIVERY_LOSE, IDC_PUMPKINS = MS_PUMPKINS,
+    IDC_PUMPKIN_LIMIT = MS_PUMPKIN_LIMIT
 };
 // The rising water's kinds of liquid: the sheets the editor lays (editor_edit.cpp WATER_KINDS), by their texts.
 struct FloodKind {
@@ -4156,6 +4175,11 @@ std::string apply_fields(const Fields& f, Mission& n) {
         d.radius = r;
         n.delivery = d;
     }
+    if (f.count(IDC_PUMPKINS)) {   // the pumpkins: YES / NO, the limit kept within 1..PUMPKINS_MAX (no refusal)
+        n.pumpkins = get(IDC_PUMPKINS) != L"0";
+        int limit = n.pumpkin_limit;
+        if (number(IDC_PUMPKIN_LIMIT, limit)) n.pumpkin_limit = (std::max)(1, (std::min)(PUMPKINS_MAX, limit));
+    }
     if (!number(IDC_LIMIT, n.factories.ai.limit) && error.empty()) error = ui_text("ErrAttackers", "Enemy attackers at once: a number");
     if (f.count(IDC_WAVES)) {   // a map whose arrivals the editor runs has the Arrivals panel instead
         if (!number(IDC_WAVES, n.reinforcements) && error.empty()) error = ui_text("ErrWaves", "Reinforcement waves: a number");
@@ -4251,6 +4275,8 @@ Fields current_fields() {
     f[IDC_DELIVERY_Y] = std::to_wstring(d.y);
     f[IDC_DELIVERY_RADIUS] = std::to_wstring(d.radius);
     f[IDC_DELIVERY_LOSE] = d.lose ? L"1" : L"0";
+    f[IDC_PUMPKINS] = s.pumpkins ? L"1" : L"0";   // the pumpkins
+    f[IDC_PUMPKIN_LIMIT] = std::to_wstring(s.pumpkin_limit);
     return f;
 }
 
@@ -4916,7 +4942,8 @@ static bool plan_of_line(const std::string& text, FactoryTrain& t) {
 // side (the player's side: 0 the game's green, 1 red, 2 yellow, 3 black), the rising water's flood (0/1),
 // flood_kind (its tiles' VID: 204, 199, 205, 229, 293), flood_from, flood_to (levels), flood_start, flood_time (s),
 // flood_repeat, flood_rain (0/1) and flood_text (the warning), a car to bring's delivery (0/1), delivery_vid,
-// delivery_x, delivery_y (its place, screen coordinates), delivery_radius (px) and delivery_lose (0/1),
+// delivery_x, delivery_y (its place, screen coordinates), delivery_radius (px) and delivery_lose (0/1), the pumpkins'
+// pumpkins (0/1: they spread or not) and pumpkins_limit (1-999),
 // music (the files of music\ the level plays in turn, separated by commas, e.g. mus05.ogg, mus07.ogg;
 // empty: none), limit,
 // waves, train, start and queue (a line per train), objectives, win, lose and brief ("\n" in a
@@ -4937,7 +4964,8 @@ bool mission_settings_from_file(const std::string& path) {
         {"flood_from", IDC_FLOOD_FROM}, {"flood_to", IDC_FLOOD_TO}, {"flood_start", IDC_FLOOD_START}, {"flood_time", IDC_FLOOD_TIME},
         {"flood_repeat", IDC_FLOOD_REPEAT}, {"flood_rain", IDC_FLOOD_RAIN}, {"flood_text", IDC_FLOOD_TEXT},
         {"delivery", IDC_DELIVERY}, {"delivery_vid", IDC_DELIVERY_VID}, {"delivery_x", IDC_DELIVERY_X}, {"delivery_y", IDC_DELIVERY_Y},
-        {"delivery_radius", IDC_DELIVERY_RADIUS}, {"delivery_lose", IDC_DELIVERY_LOSE}};
+        {"delivery_radius", IDC_DELIVERY_RADIUS}, {"delivery_lose", IDC_DELIVERY_LOSE},
+        {"pumpkins", IDC_PUMPKINS}, {"pumpkins_limit", IDC_PUMPKIN_LIMIT}};
     Fields fields = current_fields();
     std::map<int, bool> cleared;
     ArrivalsState arrivals = g_arrivals;

@@ -1203,6 +1203,12 @@ Ustawienia:
 - **Latające nad mapą** - nic albo muchosmoki, ptaki lub zimowe szerszenie z misji, i ile ich ma być.
   Gdy jest ich mniej, następny przylatuje zza krawędzi mapy, jak w misjach. Kliknięcie, które go
   rozgniata, daje graczowi 1 pieniądz. Możesz je też postawić ręcznie (są wśród jednostek w palecie).
+- **Dynie** i **najwyżej** - dynie z misji 4, 10 i 11 (Dynia, w palecie wśród jednostek i istot;
+  wyszukiwanie znajduje ją po nazwie). Każda zaczyna jako malutki blady pąk - tak pokazuje ją edytor - i
+  rośnie; po pół minuty wzlatuje i pęka, a z jej nasion tam, gdzie spadną, rosną nowe. TAK
+  pozwala im się tak rozsiewać, aż do granicy (w grze 20 i tyle zostaje na mapie bez tego ustawienia);
+  nasion ubywa dużo wcześniej, więc przy 20 bywa naraz około dziesięciu dyń. NIE: pękają raz, bez
+  nasion, i znikają. Trafiona dynia też pęka.
 - **Strona gracza** - zielona, jak w grze, albo kolor innej strony: czerwona (wroga), żółta
   (neutralnych) lub czarna (piratów). Jednostki, flagi, pasek stanu i lista fabryki gracza biorą ten
   kolor, a tamta strona dostaje zieleń; pozostałe zostają w swoich kolorach (minimapa i poświata
