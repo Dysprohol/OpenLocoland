@@ -291,13 +291,21 @@ points of the track far from the citadels and are not part of them. **[editor]**
 (moved, raised and deleted with them; a click on a piece selects it; its panel puts missing pieces
 back); the faction is its tower's army (the missions' citadels are army 0 with an enemy tower): a new
 citadel is placed in its faction's army - the enemy's from the palette - and its panel's ARMY row shows
-and sets the faction; the runner's `CitadelTact` (8) works the gate of every citadel whose tower stands: the
-first unit within 100 px of another army than the tower's, the neutrals aside; once no tower of the map
-stands, every corkscrew breaks. **[editor]** On any map: where the map's script is not the editor's (a campaign
-mission opened in the editor, the author's own script), the same code runs from `maps\script\wholes.lgc` - unless
-that script works citadels itself (l04 / l18 `GratesTact`), which then has every citadel of the map, a placed one
-too: its grates rise and sink with the authors' gate, which hits only at its own fixed point (6b "The wholes on any
-map", editor-ground.md "Wholes on any map").
+and sets the faction. It stands over the crossing of two diagonal tracks, so it has four gates; the editor
+gives it a grate on each: the missions' two and two more on the northern arms at (-34, -27) direction 0 and
+(+36, -25) direction 128 - the rails of l04's crossing lie 50 px north of the southern ones, and the grate
+(nDir 2) takes the frame of its track, the same on both arms of one track. The panel's PUT THE MISSING BACK
+gives a citadel placed before (or a mission's) its northern grates; the missions' maps keep their two. The
+runner's `CitadelTact` (8) works the gate of every citadel whose tower stands: the first ground unit within
+100 px of another army than the tower's - the neutrals (army 2) too, but a citadel of the player's (tower army 0)
+spares them (the maintainer's rule of 2026-12-03) - is stopped and gets 300 damage, and all the citadel's grates
+rise and sink; once no tower of the map stands, every corkscrew breaks. **[editor]** On any
+map: where the map's script is not the editor's (a campaign mission opened in the editor, the author's own
+script), the same code runs from `maps\script\wholes.lgc`. Beside l04's and l18's own `GratesTact` it works every
+citadel but the authors' (army 0 with a tower of another army, which the editor never makes), so both gates hit,
+each at its own place and once a cycle. While the authors' gate cycles, their `ChangeZUnit(146, ...)` lifts every
+grate of the map to their heights (38-72), ours too - on their ground, 71, that is where ours go as well (6b "The
+wholes on any map", editor-ground.md "Wholes on any map").
 
 Measured over the 20 missions: all 37 factories and repair points stand on the track (the nearest
 rail 1-38 px, one at 68); a factory's exit line runs 100-175 px from inside it along its spur, a
@@ -463,16 +471,19 @@ waves, 64 on guard - and the runner's `NestTact` (8) spawns its flies in the nes
 `ScyllaTact` are in the scripts the editor writes. On a map whose script is not the editor's - a campaign mission
 opened in the editor (Run the level's copy, a save in place), the author's own script, POLIGON for the crusher and
 Scylla - the same code runs from `maps\script\wholes.lgc` (`GameTact()` calls it, which every mission does), each kind
-only when the map holds it and the map's script (with its own includes) works that kind by neither the editor's
-runner nor the authors' code: l04 and l18 work their citadels (`GratesTact`) and crushers (`Pirate_Crasher`), l06
-its Charybdis, nests and Scyllas (found by its `InitHaribda`, `HELI_X` / `HELI2_X` and `scillas.lgc`'s `Scilla`).
-Such a kind is left to that script on the whole map - the authors' code is not per object, and a second runner would
-fight it: `GratesTact` moves every grate (146) of the map to its heights and hits at one fixed point (l04 1000,770,
-l18 852,674), l06 takes the teeth (255) and eye (256) by their VID, spawns its flies at two fixed points and makes
-its Scyllas at two points of its own, and l04 removes every crusher stand as it starts (`Genocide(144)`) - so there
-a placed whole of that kind does what that code does with it (the editor says so when it saves the map). No mission nobody edited changes: the
-hosts on the 20 maps are l04's and l18's citadels and l06's Charybdis, two nests and two Scyllas, each worked by its
-own script.
+only when the map holds it and the map's script (with its own includes) does not work that kind by the editor's
+runner. Beside the authors' own code: l06's (its Charybdis, nests and Scyllas, found by its `InitHaribda`, `HELI_X` /
+`HELI2_X` and `scillas.lgc`'s `Scilla`) keeps every whole of its kind on the map - it takes the teeth (255) and eye
+(256) by their VID, spawns its flies at two fixed points and makes its Scyllas at two points of its own, so a second
+runner would fight it, and a placed one there does what that code does with it (the editor says so when it saves
+the map). l04's and l18's are kept apart instead. `GratesTact` hits at one fixed point (l04 1000,770, l18 852,674),
+so `wholes.lgc` works every citadel but those of the authors' records (army 0 with a tower of another army; l18's
+second citadel, which their gate never worked, stays as it was). `Pirate_Crasher` makes its crushers in play, after
+`GameTact()` of the same frame, so `wholes.lgc` finds only the map's own; l04 removes every crusher stand as it starts
+(`Genocide(144)`), and a pair of drums (143) without stands is made a crusher again - its stands made anew, its STOPS
+WHEN the editor's first choice for it (with its army's towers on the map: when they fall). No mission nobody edited
+changes: the hosts on the 20 maps are l04's and l18's citadels of the authors' records and l06's Charybdis, two nests
+and two Scyllas, so nothing is switched on.
 
 **Mines.** The explosive mine (86) is what the repair car (85, one mine) lays: after 2 s
 (`mineLayTime`) the engine makes the mine with the car as its parent - the car's army - and the lay

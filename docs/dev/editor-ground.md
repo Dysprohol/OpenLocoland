@@ -1001,40 +1001,70 @@ track); the status line's warning of a map without a tower of its army was seen 
 placing in Polish and English. Factory chimneys (880) from the palette on POLIGON, played in the
 quick test: the smoke (291) rose from them, a long plume drifting with the wind.
 **Wholes on any map** (`wholes.cpp`, `game/maps/script/wholes.lgc` and its switches, `gametact.lgc.patch`; MAP_RULES.md
-6b "The wholes on any map"; changes.md 141). The runner was only in the scripts the editor writes, so a whole placed
-on a map whose script is not the editor's did nothing: the maintainer's citadel on mission 2's track (2026-12-03),
-Run the level - `mission: maps\_run\_run.lgc has no editor blocks`, no gate. Nothing in the engine ties a whole's
-pieces; the authors made each one work in their missions' scripts, so the fix is a script too. `wholes.lgc` is the
-runner's code under names of its own (`Whole*`, `wh_*`, never meeting a map's own copy; its error.log lines begin
-`wholes.lgc:`), which `gametact.lgc` includes and `GameTact()` calls every frame of play - every mission calls it.
-Each kind is compiled only when LocoFix switches it on as the level loads (`wholes_level_loading`, the Level_Load
-wrapper): the map file holds the kind's host (149, 254, 265, 144, 252) and the map's script, with the files it
-includes (the common ones of `maps\script\` aside), works that kind by neither the editor's runner (`CitadelTact`,
-`CharybdisTact`, `NestTact`, `CrusherTact`, `ScyllaTact`) nor the authors' code (l04 / l18 `GratesTact`,
-`Pirate_Crasher`; l06 `InitHaribda`, `HELI_X` / `HELI2_X`, `Scilla`). Then the game's open of
+6 "The citadel and its gate", 6b "The wholes on any map"; changes.md 141). The runner was only in the scripts the
+editor writes, so a whole placed on a map whose script is not the editor's did nothing: the maintainer's citadel on
+mission 2's track (2026-12-03), Run the level - `mission: maps\_run\_run.lgc has no editor blocks`, no gate. Nothing
+in the engine ties a whole's pieces; the authors made each one work in their missions' scripts, so the fix is a
+script too. `wholes.lgc` is the runner's code under names of its own (`Whole*`, `wh_*`, never meeting a map's own
+copy; its error.log lines begin `wholes.lgc:`), which `gametact.lgc` includes and `GameTact()` calls every frame of
+play - every mission calls it. Each kind is compiled only when LocoFix switches it on as the level loads
+(`wholes_level_loading`, the Level_Load wrapper): the map file holds the kind's host (149, 254, 265, 144, 252) and the
+map's script, with the files it includes (the common ones of `maps\script\` aside), does not work that kind by the
+editor's runner (`CitadelTact`, `CharybdisTact`, `NestTact`, `CrusherTact`, `ScyllaTact`). Then the game's open of
 `maps\script\wholes_<kind>.lgc` opens `wholes_<kind>_on.lgc` (the launcher options' way, `options.cpp`), which
 defines `WHOLES_<KIND>`; LocoFix.log says it (`wholes: maps\_run\_run.map holds 1 citadel - maps\script\wholes.lgc
 works them (the map's script does not)`). So a campaign mission opened in the editor (Run the level's copy, a save
 in place), the author's own script and POLIGON (whose runner has no crusher and no Scylla) get the wholes their
-script lacks; an editor map of the template runs its own runner only, never a second gate. A kind the map's script
-works by the authors' code is left to it on the whole map, a placed whole too, since that code is not per object
-(MAP_RULES.md 6b): on l04 / l18 a placed citadel's grates rise and sink with the authors' gate, which hits only at its
-fixed point, and its corkscrews break with the others' once no tower stands; a placed crusher does nothing there (l04
-removes every stand as it starts, `Genocide(144)`; `Pirate_Crasher` drives its own); on l06 a placed Charybdis,
-nest or Scylla is whatever l06's code makes of it. Saving such a map with such a whole on it says so after "saved
-as ..." on the status line and under the file in the SAVED box (`MsgWholesScript`, the kinds by their palette names,
-`mission_save_note`) and in LocoFix.log (`mission: ... works its own Citadel - the editor's rules of those are not
-run`; Run the level's copy only there). No mission nobody edited changes: the 20 maps' hosts
-are l04's and l18's citadels and l06's Charybdis, two nests and two Scyllas, each worked by its own script, so every
-mission compiles `WholesTact()` empty. `wholes.lgc` is the template's `PiecesTact` and what it calls, renamed (keep
-the two the same). Checked in the rig (1024x768): l02 in the editor with an enemy citadel on the bottom track,
-Run the level - with the original `gametact.lgc` no line at all, with ours `wholes.lgc: CITADEL 1 at 150,1460 army 1
-grates 2`, the incoming player's train stopped at the gate, `gate hits vid 5 army 0` and `vid 20 army 0`, and after
-the cheat K (the tower down) `CITADEL 1 tower down`, `all towers down: the corkscrews break`; the same map saved
-under a new name (the template's script) gave the same lines from its own `CitadelTact` and none from `wholes.lgc`;
-Charybdis, a crusher, a Scylla and a nest on l02 each ran from `wholes.lgc` (`CHARYBDIS 1 wakes`, `CRUSHERS bite`,
-`SCYLLA bites`, `NEST 1 fly vid 263`); l04 and l06 played as they are switched nothing on; l04 edited with a second
-citadel and a Scylla left the citadels to `GratesTact` and ran the Scylla.
+script lacks; an editor map of the template runs its own runner only, never a second gate.
+Beside the authors' own code (MAP_RULES.md 6b): l06's (`InitHaribda`, `HELI_X` / `HELI2_X`, `Scilla`) keeps its
+Charybdis, nests and Scyllas whole - it is not per object -, so a placed one of those kinds on l06 is what l06's code
+makes of it, which saving says after "saved as ..." on the status line and under the file in the SAVED box
+(`MsgWholesScript`, the kinds by their palette names, `mission_save_note`) and in LocoFix.log (`mission: ... works its
+own ...`). l04's and l18's are kept apart: with `GratesTact` in the script and a citadel on the map that is not of the
+authors' records (army 0 with a tower of another army, which the editor never makes) the citadel kind comes from
+`wholes_citadel_beside.lgc`, whose `CITADEL_BESIDE_AUTHORS` leaves theirs to `GratesTact` (`CITADEL at 994,858 is
+the authors'`); both gates then hit, each at its own place. While the authors' gate cycles, their
+`ChangeZUnit(146, ...)` sets every grate of the map to their heights (38 to 72), ours too, for that second; our
+citadels on their ground (70-71) differ by a pixel. The crusher kind runs beside `Pirate_Crasher` as anywhere: their
+crushers are made in play after `GameTact()` of the same frame, so the runner's first look finds only the map's own;
+l04's start removes every stand (`Genocide(144)`), and the runner makes a crusher again from a pair of drums (143)
+that has no stand within 40 px (`CrusherMade`: its middle and form from the drums' offset, both stands made in the
+drums' army, its STOPS WHEN the editor's first choice - when its army's towers fall, with such a tower on the map).
+No mission nobody edited changes: the 20 maps' hosts are l04's and l18's citadels of the authors' records and l06's
+Charybdis, two nests and two Scyllas, so nothing is switched on and every mission compiles `WholesTact()` empty.
+The gate's rule (the maintainer's of 2026-12-03, `CitadelFoe`): a citadel whose tower is not the player's hits every
+ground unit of another army than the tower's, the neutrals (army 2) too; a citadel of the player's (tower army 0)
+spares the neutrals, hitting only units that are neither the player's nor neutral; the panel's IN PLAY says which
+(KILLS ALL BUT ITS TOWER'S ARMY / KILLS ALL BUT YOURS AND THE NEUTRALS). The other wholes keep their rules, and the
+authors' `GratesTact` on l04 / l18 hits the player's units only, as ever. The citadel's four gates: it stands over the crossing of two diagonal tracks; the missions give it grates (146,
+nDir 2: one frame for each diagonal) on the southern arms only. The editor's citadel has two more on the northern
+arms, (-34, -27) frame 0 and (+36, -25) frame 1 - the rails of l04's crossing lie 50 px north of the southern ones,
+the frame that of the arm's track -, 33 below the citadel like the others; its panel's PUT THE MISSING BACK gives
+them to a citadel placed before (or a mission's, which the missions' maps never are unless edited), and the runner
+finds all four (`grates 4`) and raises and sinks them together. The runners' hit line gives the unit's hit points and
+its gun's: the engine sends a car's damage to the gun it carries when it has one (`Engine_Action`, ACT_DAMAGE 0x55),
+and 300 is more than any train unit has (125 the big locomotive, 150 with the player's army factor), so a hit kills
+the car or its gun - one a cycle. `wholes.lgc` is the template's `PiecesTact` and what it calls, renamed (keep the
+two the same; the template, `ARRIVALS_RUNNER` and `tools/map_tool.py` are one text).
+Checked in the rig (1024x768; the maps' scripts given a measuring line in the box only, which logs every 250 ms the
+hit points and places of the units near the gate and the heights of its grates; the game's own screenshots taken
+every 250 ms with the test command c40058, `test.cpp`): l02 in the editor, an enemy citadel on the bottom track, Run
+the level - with the original `gametact.lgc` no line, with ours `wholes.lgc: CITADEL 1 at 150,1460 army 1 grates 4`,
+the incoming locomotive (hp 150) stopped and destroyed at the first cycle, the gun cart behind it losing its gun at
+the next (its own hp 75 kept), the four grates logged together from -33 up to 0 in 1 s, held 1 s, down in 1 s. On
+mission 4's crossing saved as a map of the template (`gSW` ... `gSE`): a locomotive of the player's driven in through
+each of the four gates was caught at that gate (`gate hits vid 5 army 0 at 955,876` from the south-west, `1016,833`
+north-east, `968,832` north-west, `1030,876` south-east); with an enemy citadel the enemy's locomotive drove through
+unharmed (hp 100 all the way) and a neutral one was caught; with a citadel of the player's the neutral and the
+player's drove through and the enemy's was caught. Pictures of a cycle: only the southern grates show - the
+northern ones stand behind the building, the game's one view looks from the south (a difference picture of the
+grates up and down marks the southern arches only, while the log has all four moving). Beside the authors' on l04
+(after its 15 s opening scene): the authors' citadel left to `GratesTact` (`CITADEL at 994,858 is the authors'`), ours
+at 1243,734 hitting the locomotive at its own gate, the crusher placed across the track made again from its drums
+after `Genocide(144)` and biting; our grates' heights twice taken by the authors' `ChangeZUnit` for a frame (55
+between our 63s) while both gates cycled. On l02: Charybdis ate the incoming locomotive and its cart, Scylla's and
+the crusher's bites destroyed the locomotives standing in them (hp 150 before, gone after), the nest sent its two
+green flies.
 **A mine's chance** (`editor_edit.cpp`, "a mine's chance"; `editor_mission.cpp`, `mine_block`; MAP_RULES.md 6b; the
 players' question on Discord of 2026-12-02 - a chance of one's own for the enemy's mines, which a start script could
 give by taking some away at random -, the maintainer's wish that the editor do it for the map maker). A mine's

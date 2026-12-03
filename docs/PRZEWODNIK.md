@@ -885,9 +885,12 @@ przyciskiem PRZESTAW w panelu przyjazdów).
 
   ![Wszystkie obiekty](img/editor-palette-pl.jpg)
 
-- **Cytadela** (PIRACI) staje nad **ukośnym torem**, razem z wieżą, kratami bramy i świdrami, jako
-  jeden obiekt. W grze, dopóki stoi jej wieża, brama zatrzymuje i rani wszystko, co podjedzie blisko,
-  a nie należy do armii wieży (poza neutralnymi). Bez wieży jest niegroźna.
+- **Cytadela** (PIRACI) staje nad **ukośnym torem**, razem z wieżą, kratą w każdej z czterech bram
+  i świdrami, jako jeden obiekt. W grze, dopóki stoi jej wieża, brama zatrzymuje i rani wszystko, co
+  podjedzie blisko z którejkolwiek strony, a nie należy do armii wieży - także neutralne pociągi, ale
+  twoja cytadela je przepuszcza - i wszystkie
+  cztery kraty podnoszą się i opadają. Bez wieży jest niegroźna. Cytadela ze starszej mapy dostaje dwie
+  brakujące kraty z panelu (UZUPELNIJ BRAKUJACE).
 - **Charybda** (BAGNO) staje **na torze**, tak że tor biegnie przez jej paszczę; oko, zęby i działa to
   jeden obiekt. Wciąga pociągi innych armii, które ją mijają, a twoje zjada. Jej działa śpią, dopóki jej
   nie zranisz. Żeby ją zniszczyć, zabij jej oko.
@@ -1091,9 +1094,9 @@ szczytem, maszt albo dworzec z flagą, kominy z dymem albo poświatą, szyb naft
 - Gdy padną wieże piratów, świdry się łamią.
 
 Cytadela, Charybda, gniazdo much, zgniatacz i Scylla działają na każdej mapie, także w misji z kampanii
-otwartej w edytorze i na mapie z twoim własnym skryptem. Tylko tam, gdzie skrypt misji sam już obsługuje
-dany rodzaj - cytadele i zgniatacze w misjach 4 i 18, Charybdę, gniazda i Scylle w misji 6 - te, które
-postawisz, słuchają tego skryptu, a edytor mówi ci o tym przy zapisie.
+otwartej w edytorze i na mapie z twoim własnym skryptem. Cytadela albo zgniatacz dodane do misji 4 lub 18
+działają obok tych z misji. Tylko w misji 6, której skrypt sam prowadzi swoją Charybdę, gniazda i Scylle,
+te, które postawisz, słuchają tego skryptu, a edytor mówi ci o tym przy zapisie.
 
 **Region** (listwa): przeciągnij jego prostokąt. Jego panel ustawia mgłę (mgła, pył, opar, poświata) i
 rozpryski, nad nim albo nad całą mapą. Stworzenie postawione w środku regionu trzyma się go.

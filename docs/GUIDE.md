@@ -905,9 +905,12 @@ older map gets the rest with CONVERT in the Arrivals panel.
 
   ![All objects](img/editor-palette-en.jpg)
 
-- **Citadel** (pirates). It stands over a **diagonal track**, with its tower, gate grates and
-  corkscrews, as one object. In the game, while its tower stands, its gate stops and hits anything of
-  another army than the tower's that comes near (the neutrals aside). Without the tower it is harmless.
+- **Citadel** (pirates). It stands over a **diagonal track**, with its tower, a grate in each of its
+  four gates and its corkscrews, as one object. In the game, while its tower stands, its gate stops and
+  hits anything of another army than the tower's that comes near from any side - neutral trains too, but a
+  citadel of yours lets them pass -,
+  and all four grates rise and sink. Without the tower it is harmless. A citadel from an older map gets
+  its two missing grates from its panel (PUT THE MISSING BACK).
 - **Charybdis** (swamp). It goes **on the track**, the track running through its mouth, with its eye,
   teeth and guns, as one object. It pulls in other armies' trains that pass it and eats yours. Its guns
   sleep until it is hurt. Kill its eye to destroy it.
@@ -1125,9 +1128,9 @@ seconds. Its panel says when it stops: when its army's towers fall, or never. **
 everyone on a diagonal track every 15 seconds. When the pirates' towers fall, the corkscrews break.
 
 The citadel, Charybdis, the fly nest, the crusher and Scylla work on any map, a campaign mission you
-opened in the editor and a map with your own script too. Only where a mission's own script already
-runs that kind - the citadels and crushers of missions 4 and 18, Charybdis, the nests and Scyllas of
-mission 6 - do the ones you place follow that script instead, and the editor tells you so when you save.
+opened in the editor and a map with your own script too. A citadel or a crusher you add to mission 4 or 18 works
+beside the mission's own. Only in mission 6, whose script runs its own Charybdis, nests and Scyllas, do
+the ones of those kinds you place follow that script instead, and the editor tells you so when you save.
 
 **Regions.** Pick **Region** in the strip and drag its rectangle. Its panel sets fog (mist, dust, haze,
 glow) and splashes, over the region or the whole map (**OVER**, a row of its own). A creature placed

@@ -1539,16 +1539,20 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       the mods have 64 pictures and 4 million pixels of their own, at most 16 and a million a mod. A picture left out
       is named, with the reason, in `LocoFix.log` and `logs\mods.txt`. Painting writes pixels into the map's own
       picture, so a painted map needs neither the mod nor its pictures afterwards (mods.md "A mod's ground textures").
-  141. the editor's wholes work on every map (`wholes.cpp`, `game/maps/script/wholes.lgc`, `gametact.lgc.patch`; the
+  141. the editor's wholes work on every map, and the editor's citadel has a grate in each of its four gates
+      (`wholes.cpp`, `game/maps/script/wholes.lgc`, `gametact.lgc.patch`, `editor_edit.cpp` `make_pieces`; the
       maintainer, 2026-12-03: a citadel placed on mission 2's track never closed its gate). What a citadel,
       Charybdis, a fly nest, a crusher or Scylla does is script - the missions' own, and the runner the editor writes
       into its maps' scripts -, so on a map whose script the editor does not write (a campaign mission opened in the
       editor, Run the level's copy of it, the author's own script) they stood idle. The same code is now a common
       script too, called by `GameTact()`, which every mission calls; LocoFix switches each kind on as the level loads
-      only when the map holds it and the map's script does not work that kind itself. A kind the authors' script
-      works (the citadels and crushers of missions 4 and 18, Charybdis, the nests and Scyllas of mission 6) is left
-      to it on the whole map, a placed one too, so nothing runs twice, and the editor says so when such a map is
-      saved; an editor map of the template keeps its own runner alone. A mission nobody edited compiles the common
+      only when the map holds it and the map's script does not work that kind itself. Beside missions 4 and 18 a
+      placed citadel or crusher works next to the authors' own (their citadels and crushers are told apart and left
+      to their script, a crusher whose stands mission 4 removes at its start is made again from its drums); mission
+      6's Charybdis, nests and Scyllas keep their kinds to its script, which the editor says when such a map is
+      saved. An editor map of the template keeps its own runner alone. The citadel stands over two crossing tracks,
+      four gates; the missions give it grates on the two southern ones, the editor now on all four (a citadel placed
+      before gets them from its panel), and the gate raises all of them. A mission nobody edited compiles the common
       runner empty and plays as before (editor-ground.md "Wholes on any map").
   142. no read of the cursor before it exists (`mouse_coords.cpp`, BUGS.md F43; the Linux tests of 2026-12-03):
       the mouse handling moves the game's cursor on every mouse position the window gets, but at the start the
