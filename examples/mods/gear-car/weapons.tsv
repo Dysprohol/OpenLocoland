@@ -1,6 +1,7 @@
 # The platform's weapon, new (platform): the game's weapon 3 that every platform car takes - the car's length (50),
-# mass and power, the targets it can be hit as, the platforms' icon - with a build time of its own. The game's weapon 3
+# mass and power, its kind (copied as it is; with no gun it aims at nothing), the platforms' icon - with a build
+# time of its own. The game's weapon 3
 # has none (0): its plain platform (VID 15) is never built in a factory. 30 s, so it costs 30 in a factory, as the
 # game's cars without a gun do (the tank car, the wagonette, the freight car: weapons 16-18).
 index	kind	flags	length	mass	power	detectRange	battleRange	aim	reloadTime	buildTime	lifeTime	ammo	army	behave	iconFrame	priority	unknown_40
-platform	3	0x0	50	5	0	0	0	0	0	30000	999999	0	0	0	13	1	0
+platform	U_Terrain|U_Object	0	50	5	0	0	0	0	0	30000	999999	0	0	0	13	1	0

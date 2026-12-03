@@ -206,7 +206,7 @@ def object_info(objects_res):
     if not objects_res:
         return {}
     tables = res_tool.read_tables(open(objects_res, "rb").read())
-    return {int(r["nvid"]): (r["name"], r["spriteClass"]) for r in tables["objects"]}
+    return {int(r["nvid"]): (r["name"], res_tool.class_name(r["spriteClass"])) for r in tables["objects"]}
 
 
 def find_objects_res(path):
@@ -313,7 +313,7 @@ def read_map(data, info):
         for rec in records[b"OBJ "]:
             row, a = res_tool.object_rows(rec, trailing=True)
             vids.append(row)
-            info[int(row["nvid"])] = (row["name"], row["spriteClass"])
+            info[int(row["nvid"])] = (row["name"], res_tool.class_name(row["spriteClass"]))
             anims += a
         model["vids"], model["vid_animations"] = vids, anims
 
@@ -3114,7 +3114,7 @@ def new_map(template, folder, objects_res=None, vid=None, script=False, size=Non
 def catalog(objects_res):
     """(nvid, name, class) of every object in objects.res - the objects to place."""
     tables = res_tool.read_tables(open(objects_res, "rb").read())
-    return [(int(r["nvid"]), r["name"], r["spriteClass"]) for r in tables["objects"]]
+    return [(int(r["nvid"]), r["name"], res_tool.class_name(r["spriteClass"])) for r in tables["objects"]]
 
 
 def list_map(path, objects_res=None):

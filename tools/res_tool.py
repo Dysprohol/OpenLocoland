@@ -37,15 +37,53 @@ ENCODING = "cp1251"     # object names and file names in objects.res
 
 ANIMATIONS = ["STAND", "STOP_MOVE", "GO", "START_MOVE", "L_ROTATE", "R_ROTATE", "OPEN",
               "CLOSE", "FIGHT", "SALUT", "STAND_OPEN", "LOAD", "UNLOAD", "WOUND", "BIRTH",
-              "DEATH", "DEATH2"]   # ANI_... of export.lgc (7 is also HIT, 11 LINK, 12 LAZY/CLASH)
+              "DEATH", "DEATH2"]   # ANI_... of export.lgc
+ANIMATION_ALIASES = {"BUILD": 1, "HIT": 7, "LINK": 11, "LAZY": 12, "CLASH": 12}   # export.lgc's other names
+ANIMATION_ERROR = "animation is 0-16 or one of " + ", ".join(ANIMATIONS + list(ANIMATION_ALIASES))
 CLASSES = {0: "TERRAIN", 1: "OBJECT", 2: "UNIT", 3: "BUILDING", 4: "AVIA", 5: "CANNON",
            6: "PRIMITIVE", 9: "SPRITE", 10: "FRAME", 12: "LINKER", 19: "TEXT",
            20: "CIV_ROBOT", 21: "ENGINE", 22: "RAIL", 23: "REGION", 24: "DEPO",
-           25: "CREATURE", 26: "BALLOON", 27: "MISSILE"}   # B_... of export.lgc
+           25: "CREATURE", 26: "BALLOON", 27: "MISSILE"}   # B_... of export.lgc: class_name() gives these
+# The names a column of engine values takes (docs/MODDING-constants.md: where each comes from). Every value has
+# its spellings, any of them read in small or capital letters; the first is the one unpack writes: RESTool's
+# (another modding tool for these files, whose names a modder may know), else the game's header's, else ours.
+CLASS_NAMES = {0: ["B_Terrain", "TERRAIN"], 1: ["B_Object", "OBJECT"], 2: ["B_Unit", "UNIT", "B_Monster"],
+               3: ["B_Building", "BUILDING"], 4: ["B_Plane", "AVIA", "B_AVIA"], 5: ["B_Cannon", "CANNON"],
+               6: ["B_Primitive", "PRIMITIVE"], 7: ["B_Man"], 8: ["B_BuildedTerrain"], 9: ["B_Sprite", "SPRITE"],
+               10: ["B_Frame", "FRAME"], 12: ["B_Linker", "LINKER"], 19: ["B_Text", "TEXT"],
+               20: ["B_CivRobot", "CIV_ROBOT", "B_CIV_ROBOT"], 21: ["B_Engine", "ENGINE"], 22: ["B_Rail", "RAIL"],
+               23: ["B_Region", "REGION"], 24: ["B_Depo", "DEPO"], 25: ["B_Creature", "CREATURE"],
+               26: ["B_Balloon", "BALLOON"], 27: ["B_BigMissile", "MISSILE", "B_MISSILE"]}
+# Columns that are sets of bits: names joined by | or + (U_Unit|U_Avia); a number alone is taken as it is.
+SPRITE_TYPES = {0x1: ["U_Terrain", "TERRAIN"], 0x2: ["U_Object", "OBJECT"], 0x4: ["U_Unit", "UNIT", "U_Monster"],
+                0x8: ["U_Avia", "AVIA"], 0x10: ["U_Menu", "MENU"], 0x20: ["U_RailWay", "RAILWAY"],
+                0x40: ["U_Region", "REGION"], 0x80: ["U_TACTIC", "TACTIC"], 0x200: ["U_Cannon", "CANNON"],
+                0x400: ["U_Sprite", "SPRITE"]}
+OBJECT_FLAGS = {0x1: ["P_RandBirth"], 0x2: ["P_Gravity"], 0x4: ["P_Gravity2"], 0x8: ["P_BuildSizeToGridZ", "RAISES_GROUND"],
+                0x10: ["P_Track"], 0x20: ["P_BuildVidZToGridZ"], 0x40: ["P_Map", "IN_GRID", "P_Hash"],
+                0x80: ["P_BirthAsSmoke"], 0x100: ["P_Noise", "SCATTER"], 0x200: ["P_ZeroZ", "ON_GROUND"],
+                0x400: ["P_RandSpeed", "HIDE"], 0x800: ["P_Gamma", "OWN_COLOURS"], 0x1000: ["P_Wind", "WIND"],
+                0x2000: ["P_SkipMapEd"], 0x4000: ["P_Crush", "RUN_OVER"], 0x8000: ["P_AlwaysTop", "ON_TOP"],
+                0x10000: ["P_Wave", "BOBBING"], 0x20000: ["P_InvisibleForEnemy", "OWN_ARMY_ONLY"],
+                0x40000: ["P_CreateChildEnd"], 0x80000: ["P_VertDir"], 0x100000: ["P_MoveWithAnyDirection"],
+                0x200000: ["P_Blur"], 0x400000: ["P_RandZSpeed"], 0x800000: ["P_DblLight"], 0x1000000: ["P_OnePhase"],
+                0x2000000: ["P_NotChangeLinkerCoor", "GROUND_VARIANT"], 0x4000000: ["P_RadialDamage", "DAMAGE_FALLOFF"],
+                0x8000000: ["P_SelfMoving"], 0x10000000: ["P_Bounce"], 0x20000000: ["P_HardwareDirect"],
+                0x40000000: ["P_Ground", "P_MappedBuild"], 0x80000000: ["P_NotDamageForFriend", "SPARE_OWN_ARMY"]}
+WEAPON_FLAGS = {0x1: ["P_AnyDirFire"], 0x2: ["P_FrontEye"], 0x4: ["P_DirectHead"], 0x8: ["P_RandomTarget"],
+                0x10: ["P_InTurn"], 0x20: ["P_SelfDirecting"], 0x40: ["P_Moved", "PUSHABLE"], 0x80: ["P_AttackAnyArmy"],
+                0x100: ["P_Thrower"], 0x200: ["P_Pusher"], 0x400: ["P_NotBreakAnimation"], 0x800: ["P_HomoRotate"],
+                0x1000: ["P_MoveWithAnyDirection"], 0x2000: ["P_HaveHeadToFlagman"], 0x4000: ["P_HpToDirection"],
+                0x8000: ["P_NotStopInAttack"], 0x10000: ["P_ImmediateFireToDirection"], 0x20000: ["P_Crusher"]}
+BEHAVES = {0x1: ["beh_aggressive", "AGGRESSIVE"], 0x2: ["beh_active", "ACTIVE"], 0x4: ["beh_careful", "CAREFUL"],
+           0x8: ["BEH_HAUNT", "HAUNT", "beh_random_move"], 0x10: ["BEH_BIGFIRE", "BIGFIRE"]}
+# kind -> (names, what a name is)
+SETS = {"u": (SPRITE_TYPES, "a sprite type"), "o": (OBJECT_FLAGS, "a flag"), "w": (WEAPON_FLAGS, "a flag"),
+        "e": (BEHAVES, "a behaviour")}
 
 # Field kinds: i int, h int shown in hex, f float, c class (B_ name or number), b<n> n raw
-# bytes in hex. A field is (column, kind).
-OBJ_HEAD = [("spriteType", "h"), ("spriteClass", "c"), ("flags", "h"), ("moveMask", "h"),
+# bytes in hex, u o w e sets of bits (SETS). A field is (column, kind).
+OBJ_HEAD = [("spriteType", "u"), ("spriteClass", "c"), ("flags", "o"), ("moveMask", "h"),
             ("sizeX", "f"), ("sizeY", "f"), ("sizeZ", "f"), ("maxHp", "i"),
             ("speed", "f"), ("speedZ", "f"), ("acceleration", "f"), ("deceleration", "f"),
             ("rotateTime", "f"), ("weaponIndex", "i"), ("damageRadius", "f"), ("damage", "i"),
@@ -55,10 +93,10 @@ OBJ_ANIM = [("frames", "i"), ("sfx", "i"), ("childForward", "f"), ("childSide", 
             ("childZ", "f"), ("childNvid", "i"), ("childCount", "i")]   # 17 of each, in turn
 OBJ_TAIL = [("gammaR", "i"), ("gammaG", "i"), ("gammaB", "i"), ("gammaA", "i"),
             ("scaleX", "f"), ("scaleY", "f"), ("scaleZ", "f")]          # then imageFile
-WEAPON = [("kind", "i"), ("flags", "h"), ("length", "f"), ("mass", "f"),
+WEAPON = [("kind", "u"), ("flags", "w"), ("length", "f"), ("mass", "f"),
           ("power", "f"), ("detectRange", "f"), ("battleRange", "f"), ("aim", "f"),
           ("reloadTime", "i"), ("buildTime", "i"), ("lifeTime", "i"), ("ammo", "i"),
-          ("army", "i"), ("behave", "i"), ("iconFrame", "i"), ("priority", "i"),
+          ("army", "i"), ("behave", "e"), ("iconFrame", "i"), ("priority", "i"),
           ("unknown_40", "f")]
 SOUND_FILES = 8
 
@@ -97,8 +135,63 @@ def show(kind, raw):
     if kind == "h":
         return "0x%x" % (v & 0xffffffff)
     if kind == "c":
-        return CLASSES.get(v, str(v))
+        return CLASS_NAMES[v][0] if v in CLASS_NAMES else str(v)
+    if kind in SETS:
+        return set_text(kind, v & 0xffffffff)
     return str(v)
+
+
+def set_text(kind, v):
+    """The names of a set's bits joined by |, the bits without a name as one hex number after them."""
+    names = SETS[kind][0]
+    parts = [n[0] for b, n in names.items() if v & b]
+    rest = v & ~sum(b for b in names if v & b)
+    if rest or not parts:
+        parts.append("0x%x" % rest if rest else "0")
+    return "|".join(parts)
+
+
+def set_value(kind, text):
+    """The value of a set's cell: names and numbers joined by | or +; a number alone as it is. ValueError naming the
+    part that is neither, with the names allowed."""
+    names, what = SETS[kind]
+    by_name = {n.upper(): b for b, ns in names.items() for n in ns}
+    alone = mod_int(text.strip(SPACE))
+    if alone is not None:
+        return alone
+    parts = text.replace("+", "|").split("|")   # RESTool joins with +
+    v = 0
+    for part in parts:
+        p = part.strip(SPACE)
+        if p.upper() in by_name:
+            v |= by_name[p.upper()]
+            continue
+        n = mod_int(p)
+        if n is None:
+            raise ValueError(f"'{p}' is not {what} ({', '.join(ns[0] for ns in names.values())}) nor a number")
+        if len(parts) == 1:
+            return n
+        if not -0x80000000 <= n <= 0xffffffff:
+            raise ValueError("does not fit in 32 bits")
+        v |= n & 0xffffffff
+    return v
+
+
+def class_value(text):
+    """A class: one of its names or a number; None when it is neither."""
+    names = {n.upper(): v for v, ns in CLASS_NAMES.items() for n in ns}
+    u = text.strip(SPACE).upper()
+    return names[u] if u in names else mod_int(text)
+
+
+def class_name(text):
+    """The class of a cell as the game's header names it (ENGINE), or its number as text ("8") - for the
+    tools that look at classes, whichever spelling the table has."""
+    v = class_value(text)
+    return CLASSES.get(v, str(v))
+
+
+CLASS_ERROR = "not a class (" + ", ".join(ns[0] for ns in CLASS_NAMES.values()) + ") nor a number"
 
 
 def parse_int(text):
@@ -123,8 +216,11 @@ def store(kind, text):
             raise ValueError(f"needs {n} bytes in hex")
         return raw
     if kind == "c":
-        names = {v: k for k, v in CLASSES.items()}
-        v = names[text.upper()] if text.upper() in names else parse_int(text)
+        v = class_value(text)
+        if v is None:
+            raise ValueError(CLASS_ERROR)
+    elif kind in SETS:
+        v = set_value(kind, text)
     else:
         v = parse_int(text)
     if not -0x80000000 <= v <= 0xffffffff:
@@ -158,9 +254,11 @@ def anim_index(text):
         t = t[4:]
     if t in ANIMATIONS:
         return ANIMATIONS.index(t)
+    if t in ANIMATION_ALIASES:
+        return ANIMATION_ALIASES[t]
     i = int(t)
     if not 0 <= i < len(ANIMATIONS):
-        raise ValueError("animation is 0-16 or an ANI_ name")
+        raise ValueError(ANIMATION_ERROR)
     return i
 
 
@@ -485,6 +583,20 @@ KINDS = {"objects": dict([("name", "t")] + OBJ_HEAD + OBJ_TAIL + [("imageFile", 
          "weapons": dict(WEAPON),
          "constants": {"value": "i"},
          "sounds": dict([("param", "p")] + [(f"file{i + 1}", "t") for i in range(SOUND_FILES)])}
+# RESTool's names of the same fields (its "gen0" layout, Locoland's), taken in a mod table's header in their place, as
+# written there. Only the fields that are one column here and sit at the same place in both; docs/MODDING-constants.md.
+COLUMN_ALIASES = {
+    "objects": {"NVid": "nvid", "Name": "name", "SpriteType": "spriteType", "SpriteClass": "spriteClass",
+                "Property": "flags", "MoveMask": "moveMask", "MaxHP": "maxHp", "MaxSpeed": "speed",
+                "MaxZSpeed": "speedZ", "RotationPeriod": "rotateTime", "NWeapon": "weaponIndex",
+                "DeathRange": "damageRadius", "DeathDamage": "damage", "LinkVid": "linkNvid", "TopZ": "altitude",
+                "NoDir": "nDir", "VidName": "imageFile"},
+    "animations": {"NVid": "nvid", "NoFrame": "frames", "SFX": "sfx", "ChildX": "childForward", "ChildY": "childSide",
+                   "ChildZ": "childZ", "ChildVid": "childNvid", "NoChild": "childCount"},
+    "weapons": {"SpriteType": "kind", "Property": "flags", "Length": "length", "Weight": "mass", "Power": "power",
+                "DetectRange": "detectRange", "BattleRange": "battleRange", "WeaponAim": "aim",
+                "ReloadTime": "reloadTime", "BuildTime": "buildTime", "DefaultArmy": "army", "DefaultBehave": "behave"},
+    "sounds": {}, "constants": {}}
 MOD_KEYS = {"objects": ["nvid"], "animations": ["nvid", "anim"], "weapons": ["index"], "sounds": ["index"],
             "constants": ["index"]}
 # value columns that name an object, a weapon or a sound: a number (the game's), a name (the mod's own) or mod:name
@@ -652,10 +764,11 @@ def mod_cell(kind, text):
             raise ValueError("too big for a float")
         return struct.pack("<f", d)
     if kind == "c":
-        names = {v: k for k, v in CLASSES.items()}
-        v = names[text.upper()] if text.upper() in names else mod_int(text)
+        v = class_value(text)
         if v is None:
-            raise ValueError("not a class (UNIT, OBJECT ...) nor a number")
+            raise ValueError(CLASS_ERROR)
+    elif kind in SETS:
+        v = set_value(kind, text)
     else:
         v = mod_int(text)
         if v is None:
@@ -671,6 +784,8 @@ def mod_anim(text):
         t = t[4:]
     if t in ANIMATIONS:
         return ANIMATIONS.index(t)
+    if t in ANIMATION_ALIASES:
+        return ANIMATION_ALIASES[t]
     v = mod_int(t)
     return v if v is not None and "X" not in t and 0 <= v <= 16 else None
 
@@ -793,8 +908,15 @@ def apply_mod(st, folder, name, requires, new_objects, rel_folder=None):
             files[table] = load_tsv(path)
         except DataError as e:
             raise DataError(str(e).replace(path, fname)) from None
-        columns = files[table][0]
-        for c in columns:
+        columns, rows = files[table]
+        names = COLUMN_ALIASES[table]
+        if any(c in names for c in columns):
+            columns = [names.get(c, c) for c in columns]
+            rows = [(n, {names.get(c, c): v for c, v in row.items()}) for n, row in rows]
+            files[table] = (columns, rows)
+        for i, c in enumerate(columns):
+            if c in columns[:i]:
+                raise DataError(f"{fname}: the column {c} twice")
             if c not in MOD_KEYS[table] and c not in KINDS[table]:
                 raise DataError(f"{fname}: no column {c} in {table}")
         for k in MOD_KEYS[table]:
@@ -837,7 +959,7 @@ def apply_mod(st, folder, name, requires, new_objects, rel_folder=None):
                     if table == "animations":
                         anim = mod_anim(row["anim"])
                         if anim is None:
-                            raise ValueError("animation is 0-16 or an ANI_ name")
+                            raise ValueError(ANIMATION_ERROR)
                 else:
                     key = mod_int(row["index"])
                     if key is None or not 0 <= key < len(st.constants) // 4:

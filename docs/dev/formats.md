@@ -115,7 +115,9 @@ mass, 0x10 power (a car with power - mass > 1 is a locomotive; see "Trains and r
 detect range, 0x18 weapon range (0 = none), 0x1c aim (floats),
 0x20 reload time ms (guess), 0x24 build time ms, 0x28 life time ms, 0x2c ammo (999999 =
 unlimited), 0x30 army of created objects (guess), 0x34 initial `BEH_...` (guess), 0x38 icon
-frame in `vid\455icon.vid`, 0x3c target priority (guess), 0x40 float (unknown).
+frame in `vid\455icon.vid` (`StateBar_SetUnitType`), 0x3c target priority (`Object_IsBetterTarget`: the candidate
+whose own weapon has the higher one is taken first), 0x40 float dead zone (`Object_UpdateAttack` fires only at a
+target farther than it; the mortars have one). RESTool names 0x2c-0x40 one place off; MODDING-constants.md.
 
 **Editing objects.res** (`tools\res_tool.py`). `unpack <objects.res> <folder>` writes the
 chunks as TSV tables (UTF-8, tab-separated, a header row; lines starting with `#` are

@@ -122,6 +122,29 @@ CASES = {
                                            "258\t1e2\t0x3f800000\t-0\tunit\t64\t 2.5 \t" + "01" * 28 + "\t-255\n"
                                            "259\t+3\t.5\t-1.25\t5\t-0x10\t1e-45\t" + "00 " * 28 + "\t\n")},
                {"a": "on - 0 new objects, 0 new weapons, 0 new sounds, 15 values"}, None),
+    "bit-names": ({"a": mod("A", objects__tsv="nvid\tspriteType\tspriteClass\tflags\n"
+                                              "258\tunit|sprite\tB_UNIT\tOWN_COLOURS | 0x2000\n"
+                                              "259\t4\tUNIT\t0x40\n"
+                                              "260\tU_Terrain\tB_Engine\t0\n"
+                                              "261\tU_RailWay\tB_BuildedTerrain\tP_Gamma|p_alwaystop|0x40000000\n"
+                                              "262\t+4\t8\tP_Gamma+P_SkipMapEd + P_AlwaysTop|0x100\n",
+                            weapons__tsv="index\tkind\tflags\tbehave\n26\tUNIT|U_Avia\tPUSHABLE\tBeh_Aggressive|active\n"
+                                         "27\tU_Unit\tP_Moved|P_AttackAnyArmy\tbeh_random_move\n")},
+                  {"a": "on - 0 new objects, 0 new weapons, 0 new sounds, 21 values"}, None),
+    "restool-columns": ({"a": mod("A", objects__tsv="NVid\tMaxHP\tProperty\tSpriteClass\n258\t7\tP_Map|P_Gamma\tB_Unit\n",
+                                  animations__tsv="NVid\tanim\tNoFrame\tSFX\n258\tFIGHT\t4\t52\n",
+                                  weapons__tsv="index\tSpriteType\tDefaultBehave\tWeight\n26\tU_Unit\tbeh_active\t12\n"),
+                         "b": mod("B", objects__tsv="nvid\tmaxHp\tMaxHP\n258\t5\t6\n")},
+                        {"a": "on - 0 new objects, 0 new weapons, 0 new sounds, 8 values",
+                         "b": "not loaded - objects.tsv: the column maxHp twice"}, None),
+    "bad-names": ({"a": mod("A", objects__tsv="nvid\tspriteType\n258\tUNIT|TRAIN\n"),
+                   "b": mod("B", weapons__tsv="index\tbehave\n26\tCALM\n"),
+                   "c": mod("C", objects__tsv="nvid\tflags\n258\tHIDE|0x1ffffffff\n")},
+                  {"a": "not loaded - objects.tsv:2: spriteType 'UNIT|TRAIN': 'TRAIN' is not a sprite type (U_Terrain, U_Object, "
+                        "U_Unit, U_Avia, U_Menu, U_RailWay, U_Region, U_TACTIC, U_Cannon, U_Sprite) nor a number",
+                   "b": "not loaded - weapons.tsv:2: behave 'CALM': 'CALM' is not a behaviour (beh_aggressive, beh_active, "
+                        "beh_careful, BEH_HAUNT, BEH_BIGFIRE) nor a number",
+                   "c": "not loaded - objects.tsv:2: flags 'HIDE|0x1ffffffff': does not fit in 32 bits"}, None),
     "bad-column": ({"a": mod("A", objects__tsv="nvid\tmaxHP\n258\t5\n"), "b": mod("B", objects__tsv="maxHp\n5\n"),
                     "c": mod("C", animations__tsv="nvid\tframes\n258\t5\n")},
                    {"a": "not loaded - objects.tsv: no column maxHP in objects",
@@ -153,9 +176,13 @@ CASES = {
               {"a": "on", "b": "not loaded - objects.tsv:2: name 'moździerz': a letter the game's code page"}, None),
     "file-forms": ({"a": {"mod.ini": "﻿[mod]\r\nname=A\r\n", "Objects.TSV": "﻿# comment\r\nnvid\tmaxHp\r\n\r\n258\t7\r\n"}},
                    {"a": "on - 0 new objects, 0 new weapons, 0 new sounds, 1 values"}, None),
+    "anim-names": ({"a": mod("A", animations__tsv="nvid\tanim\tframes\n258\tani_hit\t1\n259\tCLASH\t1\n260\tDEATH2\t1\n")},
+                   {"a": "on - 0 new objects, 0 new weapons, 0 new sounds, 3 values"}, None),
     "bad-anim": ({"a": mod("A", animations__tsv="nvid\tanim\tframes\n258\tJUMP\t1\n"),
                   "b": mod("B", animations__tsv="nvid\tanim\tframes\n1700\tSTAND\t1\n")},
-                 {"a": "not loaded - animations.tsv:2: animation is 0-16 or an ANI_ name",
+                 {"a": "not loaded - animations.tsv:2: animation is 0-16 or one of STAND, STOP_MOVE, GO, START_MOVE, L_ROTATE, "
+                       "R_ROTATE, OPEN, CLOSE, FIGHT, SALUT, STAND_OPEN, LOAD, UNLOAD, WOUND, BIRTH, DEATH, DEATH2, BUILD, HIT, "
+                       "LINK, LAZY, CLASH",
                   "b": "not loaded - animations.tsv:2: no object 1700 in the game"}, None),
 }
 
