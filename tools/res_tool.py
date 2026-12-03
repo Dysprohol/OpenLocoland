@@ -1194,6 +1194,7 @@ def apply_mod(st, folder, name, requires, new_objects, rel_folder=None):
                 records = st.weapons if table == "weapons" else st.sounds
                 own[table][t] = len(records)
                 records.append(bytearray(0x44) if table == "weapons" else [0, [b""] * SOUND_FILES])
+    st.notes = []   # the report's lines after the mod's: nDir below 1, then the sizes taken from pictures
     values = 0
     # the mod's new types: which of sizeX, sizeY, sizeZ the mod gives (bits 1, 2, 4) and the picture each names
     # ((path or "", as the report names it, in the mod's folder)), for the sizes it leaves out (an empty cell, or a
@@ -1265,6 +1266,16 @@ def apply_mod(st, folder, name, requires, new_objects, rel_folder=None):
                     raw = mod_cell(kinds[c], text)
                 except ValueError as e:
                     raise DataError(f"{cat}: {label} '{row[c]}': {e}") from None
+                # nDir below 1: the engine divided by it as the game started (BUGS.md F44) - a new type of the mod's own
+                # takes 1, a type it does not add keeps its value; a line each in the report (as mods_merge.h)
+                if table == "objects" and c == "nDir" and struct.unpack("<i", raw)[0] < 1:
+                    n_dir = struct.unpack("<i", raw)[0]
+                    if not mine:
+                        kept = struct.unpack_from("<i", obj[2], OBJ_OFFSETS["nDir"])[0]
+                        st.notes.append(f"{name}:{shown}: nDir {n_dir} in {cat} is below 1 - its nDir {kept} kept")
+                        continue
+                    raw = struct.pack("<i", 1)
+                    st.notes.append(f"{shown}: nDir {n_dir}: one direction taken")
                 okey = f"{table}|{key_text}|{c}"
                 owner = st.owners.get(okey)
                 what = shown + (f" {ANIMATIONS[anim]}" if table == "animations" else "")
@@ -1304,12 +1315,14 @@ def apply_mod(st, folder, name, requires, new_objects, rel_folder=None):
     st.standing = []
     for k, v in sorted(own["objects"].items()):   # in the names' order, as mods_merge.h's map
         obj = [o for o in st.objects if o[0] == v][-1]
+        if struct.unpack_from("<i", obj[2], OBJ_OFFSETS["nDir"])[0] < 1:   # no nDir given: 0, which the engine divided by
+            obj[2][OBJ_OFFSETS["nDir"]:OBJ_OFFSETS["nDir"] + 4] = struct.pack("<i", 1)
+            st.notes.append(f"{name}:{k}: no nDir: one direction taken")
         if not any(obj[2][0x74:0x74 + 17 * 4]):
             obj[2][0x74:0x78] = struct.pack("<i", 1)
             st.standing.append(k)
     # a new type's sizes the mod leaves out, measured from its picture (picture_sizes), each of the three on its own -
     # as mods_merge.h apply_mod; a line each in the report
-    st.notes = []
     for k, v in sorted(own["objects"].items()):
         given = sizes_given.get(v, 0)
         if given == 7:

@@ -11,7 +11,8 @@ build\game\objects.res, a game build.py made) and compares the report lines, the
 added with their numbers, the number table and the bytes written. Mods in RESTool's files (RT_CASES,
 restool_cases): the same, the game's own data written as those files and read back, the whole game as such
 a mod, each example mod in that form. Sizes a new type leaves out, measured from its picture (SIZE_CASES): the
-report word for word and the sizes in the merged file. Exits with 1 on a difference or when a case's report is not the one
+report word for word and the sizes in the merged file. nDir below 1 (NDIR_CASES): the report word for word, nDir and
+STAND in the merged file. Exits with 1 on a difference or when a case's report is not the one
 expected.
 """
 import os
@@ -259,6 +260,32 @@ SIZE_CASES = {
                       {"tree": (30, 20, 15), "part": (30, 47, 15), "whole": (71, 47, 80), "258": (10, 10, 20)}),
 }
 
+
+# nDir below 1 (BUGS.md F44: the engine divided by it as the game started): case -> (its mods, the report lines expected,
+# {type: (nDir, STAND frames) in the merged file}); a mod's own new type takes 1, a type it does not add keeps its own.
+# Mod a is written as a modder's test mod was (CRLF, no line end after the last row, a key cell with a space after the
+# name in objects.tsv and before it in animations.tsv): its STAND row reaches the type all the same.
+NDIR_HEAD = "nvid\tspriteType\tspriteClass\tflags\tsizeX\tsizeY\tsizeZ\tnDir\timageFile\n"
+NDIR_CASES = {
+    "ndir": ({"a": mod("A", objects__tsv=(NDIR_HEAD +
+                                          "zero\t2\tOBJECT\t1\t10\t10\t10\t0\tvid\258.vid\n"
+                                          "minus\t2\tOBJECT\t1\t10\t10\t10\t-3\tvid\258.vid\n"
+                                          "blank\t2\tOBJECT\t1\t10\t10\t10\t\tvid\258.vid\n"
+                                          "five \t2\tOBJECT\t1\t10\t10\t10\t5\tvid\258.vid\n"
+                                          "102\t\t\t\t\t\t\t0\t").replace("\n", "\r\n"),
+                       animations__tsv="nvid\tanim\tframes\r\n five\tSTAND\t2"),
+              "b": mod("B", requires="a", objects__tsv="nvid\tnDir\na:zero\t0\na:five\t-1\n")},
+             ["a: on - 4 new objects, 0 new weapons, 0 new sounds, 32 values - no animation rows, so STAND 1 (a frame a "
+              "direction): blank, minus, zero",
+              "a:zero: nDir 0: one direction taken",
+              "a:minus: nDir -3: one direction taken",
+              "a:102: nDir 0 in objects.tsv:6 is below 1 - its nDir 8 kept",
+              "a:blank: no nDir: one direction taken",
+              "b: on - 0 new objects, 0 new weapons, 0 new sounds, 0 values",
+              "b:a:zero: nDir 0 in objects.tsv:2 is below 1 - its nDir 1 kept",
+              "b:a:five: nDir -1 in objects.tsv:3 is below 1 - its nDir 5 kept"],
+             {"a:zero": (1, 1), "a:minus": (1, 1), "a:blank": (1, 1), "a:five": (5, 2), "102": (8, 1)}),
+}
 
 def rt(*lines):
     """A RESTool file's bytes (code page 1251, CRLF) of its lines."""
@@ -668,6 +695,33 @@ def size_case(res_path, work, case, mods, expected, sizes):
     return not problems
 
 
+def ndir_case(res_path, work, case, mods, expected, values):
+    """One case of NDIR_CASES: the report exactly as expected, by both alike, and nDir and STAND in the merged file."""
+    mods_dir = os.path.join(work, case)
+    write_case(mods_dir, mods)
+    c, py = run_case(res_path, mods_dir, work, None)
+    problems = []
+    gap = "\n          "
+    if c != py:
+        problems.append("C++ and Python differ:\n  C++:    " + gap.join(c[0] + c[1]) + "\n  Python: " + gap.join(py[0] + py[1]))
+    if py[0] != expected:
+        problems.append("expected:" + gap + gap.join(expected))
+    numbers = {f"{folder}:{k}": v for folder, _, added in (line[len("added "):].partition(":") for line in py[1])
+               for k, v in (part.split("=") for part in added.split())}
+    tables = res_tool.read_tables(py[2]) if py[2] else {"objects": [], "animations": []}
+    objects = {r["nvid"]: r for r in tables["objects"]}
+    stand = {r["nvid"]: r["frames"] for r in tables["animations"] if r["anim"] == "STAND"}
+    for name, want in values.items():
+        nvid = numbers.get(name, name)
+        row = objects.get(nvid)
+        got = (int(row["nDir"]), int(stand.get(nvid, "0") or 0)) if row else None
+        if got != want:
+            problems.append(f"{name}: nDir and STAND {got}, expected {want}")
+    print(f"{case}: {'ok' if not problems else 'FAILED'}" + "".join("\n  " + p for p in problems))
+    for line in py[0] + py[1]:
+        print("    " + line)
+    return not problems
+
 def use_case(work, case, layout, expected):
     """One case of USE_CASES: the mods the map m1 uses, by both; True when they agree and give what is expected."""
     game = os.path.join(work, case)
@@ -797,6 +851,9 @@ def main(argv):
         cases[case] = None
     for case, (mods, expected, sizes) in SIZE_CASES.items():
         failures += not size_case(res_path, work, case, mods, expected, sizes)
+        cases[case] = None
+    for case, (mods, expected, values) in NDIR_CASES.items():
+        failures += not ndir_case(res_path, work, case, mods, expected, values)
         cases[case] = None
     count, failed = restool_cases(res_path, work, sample)
     cases.update((f"restool {i}", None) for i in range(count))

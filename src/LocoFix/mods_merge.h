@@ -1570,6 +1570,7 @@ inline bool apply_mod(State& st, const std::string& folder, const std::string& n
             }
         }
     }
+    st.notes.clear();   // the report's lines after the mod's: nDir below 1, then the sizes taken from pictures
     int values = 0;
     // the mod's new types: which of sizeX, sizeY, sizeZ the mod gives (bits 1, 2, 4) and the picture each names, for
     // the sizes it leaves out (an empty cell, or a number below 0 such as -1), measured from that picture below
@@ -1694,6 +1695,20 @@ inline bool apply_mod(State& st, const std::string& folder, const std::string& n
                     fail.text = cat + ": " + label + " '" + cells[ci] + "': " + why;
                     return false;
                 }
+                // nDir below 1: the engine divided by it as the game started (BUGS.md F44). A new type of the mod's own
+                // takes 1 - its picture read as one look; a type it does not add keeps its value. A line each in the report.
+                if (t == "objects" && c == "nDir") {
+                    const int32_t n_dir = static_cast<int32_t>(u32(raw, 0));
+                    if (n_dir < 1) {
+                        if (!mine) {
+                            st.notes.push_back(name + ":" + shown + ": nDir " + std::to_string(n_dir) + " in " + cat + " is below 1 - its nDir " +
+                                               std::to_string(static_cast<int32_t>(u32(object->fixed, 0x70))) + " kept");
+                            continue;
+                        }
+                        put32(raw, 0, 1);
+                        st.notes.push_back(shown + ": nDir " + std::to_string(n_dir) + ": one direction taken");
+                    }
+                }
                 const std::string okey = t + "|" + key_text + "|" + c;
                 const auto owner = st.owners.find(okey);
                 const std::string what = shown + (t == "animations" ? std::string(" ") + ANIMATIONS[anim] : "");
@@ -1740,6 +1755,10 @@ inline bool apply_mod(State& st, const std::string& folder, const std::string& n
     for (const auto& [id, n] : own[0])
         for (Object& ob : st.res.objects) {
             if (ob.nvid != n) continue;
+            if (static_cast<int32_t>(u32(ob.fixed, 0x70)) < 1) {   // no nDir given: 0, which the engine divided by (F44)
+                put32(ob.fixed, 0x70, 1);
+                st.notes.push_back(name + ":" + id + ": no nDir: one direction taken");
+            }
             bool frames = false;
             for (size_t a = 0; a < 17; ++a) frames = frames || u32(ob.fixed, OBJ_ANIMS + a * 4) != 0;
             if (!frames) {
@@ -1751,7 +1770,6 @@ inline bool apply_mod(State& st, const std::string& folder, const std::string& n
     // picture"), each of the three on its own, in the looks it stands in: its nDir directions, the frames a direction of
     // its first animation with frames apart. A picture that cannot be measured leaves the game's bush's 30 20 30. Not
     // an owner's value, as STAND 1: a mod that requires this one may give the sizes. A line each in the report.
-    st.notes.clear();
     const size_t ndir_at = static_cast<size_t>(find_column(OBJECT_COLUMNS, std::size(OBJECT_COLUMNS), "nDir")->offset);
     for (const auto& [id, n] : own[0]) {
         const int given = sizes_given.count(n) ? sizes_given[n] : 0;
