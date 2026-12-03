@@ -266,10 +266,11 @@ gotowa: **Shen-Ka-Doo** autorstwa owczar, w której prowadzisz szturm na stolic�
 miejsca mówią na razie „JESZCZE NIE ZROBIONA”.
 
 - Kliknij kampanię (albo wybierz ją strzałkami w górę i w dół i naciśnij Enter). Otwiera się jak
-  mapa, taka jak mapa strategiczna samej gry: każda misja to punkt na drodze przez mapę. Zielone punkty
-  są wygrane, zapalony to misja do zagrania teraz, pozostałe czekają, aż wygrasz poprzednią. Kółko to
-  misja jeszcze nie zrobiona. Najedź na misję, żeby zobaczyć jej nazwę i autora; kampania z więcej niż
-  dwudziestoma misjami ma kilka stron, przewracanych strzałkami na dole albo Page Up / Page Down.
+  mapa, taka jak mapa strategiczna samej gry: każda misja to punkt na krętej drodze przez mapę. Zielone
+  punkty są wygrane, zapalony to misja do zagrania teraz, pozostałe czekają, aż wygrasz poprzednią. Kółko
+  to misja jeszcze nie zrobiona. Najedź na misję, żeby zobaczyć jej nazwę; linia pod mapą mówi, kto ją
+  zrobił i czy już ją wygrałeś. Kampania z więcej niż dwudziestoma misjami ma kilka stron, przewracanych
+  strzałkami na dole albo Page Up / Page Down.
 - Kliknij misję, przeczytaj odprawę i naciśnij **URUCHOM GRE**. Po wygranej jej punkt robi się zielony,
   a następny się zapala. Po przegranej albo wyjściu wracasz na mapę kampanii i możesz spróbować jeszcze raz.
 - Każdy gracz ma w każdej kampanii własne postępy. Dwudziestu misji gry, ich wyników ani twojego

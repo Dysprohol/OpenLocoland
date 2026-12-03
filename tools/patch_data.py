@@ -1728,7 +1728,7 @@ def make_custom_edit_icon(vid_folder, output):
 # 1-20 the ring of a place not made yet - drawn here in the light green of the way on the game's own campaign
 # map (vid\482menu.vid), soft-edged as that line is; the container is the mission point's (vid\468.vid: 20 x 20
 # frames, a 12 x 12 tile at 4, 4), nothing of its picture kept.
-CAMPAIGN_WAY_COLOUR = (100, 196, 24)
+CAMPAIGN_WAY_COLOUR = (46, 166, 6)   # the core of the game map's way (its line: 45,160-168,0 on 18,80,0)
 CAMPAIGN_WAY_FRAMES = 21
 
 
@@ -1761,7 +1761,7 @@ def make_campaign_way(vid_folder, output):
             image.putalpha(alpha)
             return image
 
-        dot = soft(lambda d: d.ellipse((16, 16, 31, 31), fill=255))
+        dot = soft(lambda d: d.ellipse((18, 18, 29, 29), fill=255))   # about 3 px: one line at 2 px apart
         ring = soft(lambda d: d.ellipse((5, 5, 42, 42), outline=255, width=6))
         sheet = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
         sheet.paste(dot, (0, 0))

@@ -542,32 +542,62 @@ and Enter or Space, opens one. A campaign opens as the game's strategic map show
 each dot at `xmaps` / `ymaps` of `maps_create.lgc`, drawn by hand; won as it stands - green -, the next one lit
 - `act_menustandup` -, the others off - `act_menudisable` -, the mission's name as the mouse tip
 `MenuVid468Dir<n>`, a click opening its briefing). The header is the campaign's title, and its missions are
-points on a way across the page, laid out by LocoFix from their number (`CampaignLayout`, extern 237,
-`campaigns.cpp` `page_points`, `page_route`):
+points on a way across the page, laid out by LocoFix from their number (`CampaignLayout`, extern 237;
+`campaign_way.h`, the code `tools/test_campaign_way.py` checks and draws without the game):
 - a page holds at most `PAGE_POINTS` (20, as the game's map); more places take as few pages as hold them,
-  sharing the places evenly (21-40: two pages, 41-60: three ... 100: five of 20; 24 places 12 and 12, 41 places
-  14, 14 and 13), so no page is a stub of one or two;
-- a page's points lie in rows of at most five from the bottom of the area (x -150 to 150, y -62 to 58 from the
-  picture's centre, above the page's two lines) up, each row the other way than the one before, the points of a
-  row evenly apart and every other one 9 px up or down - one row in the middle for five or fewer;
-- the way runs through them in order, a Catmull-Rom curve, drawn as dots every 5 px (VID 971 - `moveMask` 0, so the menu never takes a dot for the item under
-  the cursor (`Menu_Update`: the first item whose box holds it, of the highest z) and none hides a point's tip; the
-  game map's way's light green, `patch_data.make_campaign_way` - no picture of the game) that stop 10 px
-  short of each point, so it turns at a row's end as the game's map's way does.
+  sharing the places evenly: a second page from 21 places, a third from 41, a fifth from 81 (24 places 12 and
+  12, 41 places 14, 14 and 13), so no page is a stub of one or two;
+- the way winds freely across the map as the game's does (the maintainer's words of 2026-12-03 evening, "jak w
+  oryginale" after a first version of even rows, then "bardziej wygładzone jak w oryginale" after a second of
+  Catmull-Rom curves with kinks): the map's area (x -165 to 165, y -68 to 74 from the picture's centre) is cut
+  into about a quarter more cells than the way needs (46 to 90 px: big ones for few missions, so the way spreads
+  over the whole map); a random walk through the cells, never into one twice (a depth-first search that backs out
+  of dead ends, a cell with fewer free neighbours first), from a corner; the cells' centres, each moved up to 0.22
+  of a cell at random, are the control points of a clamped cubic B-spline - which runs between them, not through
+  them, so the walk's corners become round bends -, eased once more (each sample the mean of its neighbours 15 px
+  either side, twice); the missions lie along that finished curve at slightly uneven distances (0.8 to 1.2 of the
+  mean), the first close in its corner, the last at the way's end, at least 110 px from the first - the curve is
+  never bent to reach a point;
+- every try is measured on the curve sampled every 3 px, as the game's own way was measured from its picture
+  (radius 20 px at its tightest 5 %, 52 px typically, 8.5 px at one spot; 25 px between neighbouring stretches,
+  centre to centre). Kept always: no bend tighter than 15 px (the circle through the samples 9 px either side),
+  no two stretches nearer than 27 px (samples more than 86 px apart along the way) - so it never crosses itself -,
+  the curve inside the area, no two points nearer than 24 px, the way nowhere within 12 px of a point but where
+  it runs into it. Kept as well as 300 tries can (the try that breaks it least is taken): no straight stretch (a
+  radius over 220 px) longer than 55 px, the way over at least 80 % of the area's width and height. The random
+  numbers are seeded from the campaign's folder name (small letters) and the page (FNV-1a, xorshift32), so a page
+  looks the same at every start and on every machine, and another campaign or page gets its own shape;
+  `test_campaign_way.py` lays out 1-100 places for five names (1500 pages) and checks them again;
+- the line is the game map's: one continuous line (dots of VID 971 every 2 px, about 3 px wide, of the core
+  colour of the game map's way - 46,166,6; `patch_data.make_campaign_way`, no picture of the game), stopping at
+  each point's rim (the point is drawn over it). VID 971 has `moveMask` 0, so the menu never takes a dot for the
+  item under the cursor (`Menu_Update`: the first item whose box holds it, of the highest z) and none hides a
+  point's tip.
 The points are VID 970, VID 468 as a type of its own (its picture and looks) so their mouse tips are the
 campaign's: LocoFix answers `[MouseTips] MenuVid970Dir<n>` (`campaigns_tip`, the hook of
 GetPrivateProfileStringA of `mods.cpp`; the engine asks for a tip each time it shows one,
-`World_GetMouseTipText`) with the mission's number, title and author (`CampaignTipBy`: "Mission 1: SHEN-KA-DOO,
-by owczar") and whether it is won, not open yet or missing its map - the menu tells LocoFix what it shows
-(`CampaignShown`, extern 238: the campaign, its page, the places won). States: won as the game's (`MenuCreate`),
-the next one lit, one further on or whose map is not in its folder off; a place not made yet is a ring of
-the way's colour (VID 972, its tip "not made yet"), not a point. Under the map two lines: the
-mission chosen - the mouse over its point, up / down / the wheel, Enter or Space opens it - with its number,
-title, `BY` (`MenuCampaignBy`) and the author, `WON` or `NOT THERE` at `CAMP_STATE_X` and the custom maps
-page's edit icon (VID 945, at `CAMP_EDIT_X`) that opens its map in the editor (`CampEdit`, `StartEditor`); then
-the progress (`MenuCampaignProgress`: MISSIONS WON: 1 / 10) or why the mission last picked cannot be played
-(`MenuCampaignNotMadeWhy`, `MenuCampaignLockedWhy`, a problem of `CampaignMissionProblem`), or on the list that
-there are none (`MenuCampaignsNone`); `check_lang.py` checks each text against its place (`CAMPAIGN_WIDTHS`).
+`World_GetMouseTipText`) with the mission's number and title, as the game's map names its missions
+(`CampaignTip`: "Mission 1: SHEN-KA-DOO") - the menu tells LocoFix what it shows (`CampaignShown`, extern 238: the
+campaign, its page, the places won). The engine puts every tip 5 px right of the cursor and 10 px above it,
+pushed left only at the screen's edge (`MouseTip_Update`): over the page's points it lay on the line under the
+map and ran out of the page (the maintainer's word: "nachodzenie tekstów"). So a tip just made over a point is
+moved (`campaigns_tip_place`, through `interface_texts.cpp`'s hook of `MouseTip_Update`): centred above its
+point, 13 px clear of the point's lit sun, below it when it would reach into the page's header, and held inside
+the page's map - it never covers its point, the line under the map or the page's frame. States: won as the
+game's (`MenuCreate`), the next one lit, one further on or whose map is not in its folder off; a place not made
+yet is a ring of the way's colour on the way (VID 972, its tip "Mission 2: not made yet"), not a point. Under
+the map, below a clear band (the area ends at 74, a point's sun at 84, the line's letters begin at 98), one
+line (`CAMP_INFO_Y`): the mission chosen - the mouse over its point, up / down / the wheel; Enter or Space opens
+it - with its number and, when the mouse chose it (its tip says the title), `BY` (`MenuCampaignBy`) and the
+author, else its title; `WON` or `NOT THERE` at `CAMP_STATE_X` and the custom maps page's edit icon (VID 945,
+at `CAMP_EDIT_X`) that opens its map in the editor (`CampEdit`, `StartEditor`); in its place why the mission
+last picked cannot be played (`MenuCampaignNotMadeWhy`, `MenuCampaignLockedWhy`, a problem of
+`CampaignMissionProblem`). The progress (`MenuCampaignProgress`: MISSIONS WON: 1 / 10) is in the middle of the
+button bar, where a briefing has its start button; on the list, the line says when there are no campaigns
+(`MenuCampaignsNone`). Nothing of it runs into the next: a mission's title is at most 24 letters
+(`clean_title`), a nick is cut to 16 with "..." (`nick_text`), the campaign's title in the header to 20 big
+letters, and `check_lang.py` checks every pack's words against their places (`CAMPAIGN_WIDTHS`: a state 8 before
+the icon, the progress 18 with " 100 / 100" after it in the bar's middle, ...).
 More pages turn as the briefings' do: the next button (VID 476), the right arrow and Page Down on, the previous
 button, the left arrow, Page Up and Esc back - from the first page to the list, from the list to the
 OPENLOCOLAND page. A click on a point (or Enter) opens its mission's briefing (`maps\<campaign>\<map>\brief.lst`,
@@ -575,7 +605,7 @@ OPENLOCOLAND page. A click on a point (or Enter) opens its mission's briefing (`
 map with that mission chosen, and the start button loads the map as a custom map is loaded; a map gone
 meanwhile sends the page back with the reason. The page is made again when `maps\` changes while it is open
 (`CustomMapsChanged`). `campaign.ini` may give a mission's own point (`point<n>=x,y`, from the picture's centre,
--190 to 190 and -82 to 78), which the way then passes through; a picture of the campaign's own instead of the
+-165 to 165 and -68 to 74, the map's area), which the way then passes through, a smooth curve through all of the page's points; a picture of the campaign's own instead of the
 empty page (`picture=`) is kept for later and not read yet.
 
 A mission knows it is a campaign's from its path. Every level's load passes LocoFix's

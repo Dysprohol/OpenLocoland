@@ -36,6 +36,8 @@ int interface_nvid(int nvid, int scale);
 int interface_scale_of(int nvid);
 bool menu_background_shown();                  // screen_scaling.cpp
 
+bool campaigns_tip_place(float view_left, float view_top, float view_right, float view_bottom, float width, float height,
+                         float& x, float& y);   // campaigns.cpp: a tip over a campaign map's point
 namespace {
 
 constexpr uintptr_t G_WORLD = 0x4a9d38;
@@ -160,9 +162,27 @@ bool bar_up() {
     return player && at<int>(player, 0x18) > 0 && !menu_background_shown();
 }
 
+// A tip just made over a point of a campaign's map page goes where campaigns.cpp puts it.
+void campaign_tip_move(uint8_t* tip, uint8_t* before) {
+    uint8_t* text = at<uint8_t*>(tip, 0x04);
+    if (!text || text == before) return;
+    uint8_t* font = at<uint8_t*>(text, 0x1c);
+    const char* tip_text = *reinterpret_cast<const char* const*>(TIP_TEXT);
+    const float width = static_cast<float>((tip_text ? std::strlen(tip_text) : 0) + 2) * at<float>(font, 0x1c);   // with the braces
+    float x = 0, y = 0;
+    if (campaigns_tip_place(at<float>(graphics(), 0x220), at<float>(graphics(), 0x228), at<float>(graphics(), 0x224),
+                            at<float>(graphics(), 0x22c), width, at<float>(font, 0x20), x, y))
+        move_to(text, x + at<float>(world(), 0x44), y + 3000.0f + at<float>(world(), 0x48));   // z 3000, as the engine makes it
+}
+
 void __fastcall mouse_tip(uint8_t* tip, void* edx, uint8_t* mouse) {
     const int s = world() && bar_up() ? interface_scale() : 1;
-    if (s <= 1) return g_mouse_tip(tip, edx, mouse);
+    if (s <= 1) {
+        uint8_t* before = at<uint8_t*>(tip, 0x04);
+        g_mouse_tip(tip, edx, mouse);
+        campaign_tip_move(tip, before);
+        return;
+    }
     uint8_t* before = at<uint8_t*>(tip, 0x04);
     {
         const int font[] = {TIP_FONT};

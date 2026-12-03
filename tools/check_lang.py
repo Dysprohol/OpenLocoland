@@ -157,12 +157,12 @@ def menu_pages(code):
 
 
 # The CUSTOM CAMPAIGNS page's texts and the characters their places hold (8 px a character): the page's last
-# line (44, from the list's left edge; the progress with " 10 / 10" after it), a place not made (after its
+# line (44, from the list's left edge), the progress in the button bar's middle (18, with " 100 / 100" after it), a place not made (after its
 # number " 2 ", before the state's column: 25), "BY" before a mission's author (after " 1 " and a title of up to
 # 11 letters: 6), a mission won in the state's column (8, before the edit icon), one whose map is not there (12:
 # no icon, to the picture's edge).
 CAMPAIGN_WIDTHS = {"MenuCampaignsNone": 44, "MenuCampaignNotMadeWhy": 44, "MenuCampaignLockedWhy": 44,
-                   "MenuCampaignProgress": 44 - 8, "MenuCampaignNotMade": 25, "MenuCampaignBy": 6,
+                   "MenuCampaignProgress": 18, "MenuCampaignNotMade": 25, "MenuCampaignBy": 6,
                    "MenuCampaignWon": 8, "MenuCampaignMissing": 12}
 
 

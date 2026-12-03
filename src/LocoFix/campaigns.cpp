@@ -19,6 +19,7 @@
 // menu comes back on the campaign's page.
 #include "patch.h"
 
+#include "campaign_way.h"
 #include "custom_maps.h"
 #include "editor_text.h"
 #include "script_value.h"
@@ -27,6 +28,7 @@
 #include <cctype>
 #include <cstdlib>
 #include <climits>
+#include <map>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -40,6 +42,7 @@ namespace {
 
 constexpr const char* INI = "campaign.ini";
 const std::string WHITE = "\x1b\x07", GREEN = "\x1b\x02";   // the menu font's switches (Text_Draw: ESC and a font VID)
+constexpr size_t TITLE_LETTERS = 20;   // the header's big letters: 20 of them reach the page's frame
 constexpr int MAX_PLACES = 100;   // five pages of the map
 // An extern's number is one byte of the bytecode (0x41-0xfe); the engine's export.lgc declares most of 65-254,
 // 232-238 are free (240-254 are its own: FirstTrain, SetPushLine ...).
@@ -63,21 +66,20 @@ struct Campaign {
 };
 
 // The campaign's map page (menu.lgc CreateCampMenu): its missions are points on a way across the page, laid
-// out from their number as the game's own campaign map lays its twenty - PAGE_POINTS a page, more pages after.
+// out from their number as the game's own campaign map lays its twenty (campaign_way.h).
 struct Point {
     int x = 0, y = 0;   // from the centre of the page's picture, as the game's xmaps / ymaps
 };
-constexpr int PAGE_POINTS = 20;           // at most this many a page: the game's map holds its 20 missions on one
 struct Layout {
     std::vector<Point> points;                // [place - 1]
-    std::vector<std::vector<Point>> route;    // [page]: the way's dots between the points
-    int per = PAGE_POINTS;                    // points a page: the pages share the places evenly
+    std::vector<std::vector<Point>> route;    // [page]: the line's dots between the points
+    int per = campaign_way::PAGE_POINTS;      // points a page: the pages share the places evenly
 };
-constexpr int AREA_LEFT = -150, AREA_RIGHT = 150, AREA_TOP = -62, AREA_BOTTOM = 58;   // the points: above the page's two lines
-constexpr int ROW_POINTS = 5;             // at most this many a row
-constexpr int WOBBLE = 9;                 // every other point of a row this much up and down: a way, not a grid
-constexpr int ROUTE_STEP = 5;             // between the way's dots
-constexpr int ROUTE_GAP = 10;             // no dot this near a point (the way goes under it)
+using campaign_way::AREA_LEFT;
+using campaign_way::AREA_RIGHT;
+using campaign_way::AREA_TOP;
+using campaign_way::AREA_BOTTOM;
+using campaign_way::PAGE_POINTS;
 
 std::vector<Campaign> g_campaigns;
 std::string g_level_campaign;   // the campaign of the level last loaded (the menu's level leaves it)
@@ -171,6 +173,7 @@ bool read_campaign(const std::string& folder, Campaign& c) {
     if (title.empty()) title = value_of(ini, "title");
     if (title.empty()) title = folder;
     c.title = ui_upper(pack_text(title));
+    if (c.title.size() > TITLE_LETTERS) c.title = trim(c.title.substr(0, TITLE_LETTERS));   // the page's header: within the page
     int places = std::atoi(value_of(ini, "places").c_str());
     int last = 0;
     for (int n = 1; n <= MAX_PLACES; ++n)
@@ -184,7 +187,7 @@ bool read_campaign(const std::string& folder, Campaign& c) {
     for (int n = 1; n <= places; ++n) {
         int x = 0, y = 0;   // point<n>=x,y: the place's own point on its page (from the picture's centre)
         if (std::sscanf(value_of(ini, "point" + std::to_string(n)).c_str(), "%d , %d", &x, &y) == 2 &&
-            x >= AREA_LEFT - 40 && x <= AREA_RIGHT + 40 && y >= AREA_TOP - 20 && y <= AREA_BOTTOM + 20)
+            x >= AREA_LEFT && x <= AREA_RIGHT && y >= AREA_TOP && y <= AREA_BOTTOM)
             c.given[n - 1] = {x, y};
         const std::string map = value_of(ini, "map" + std::to_string(n));
         if (!map.empty() && !plain_name(map)) {
@@ -197,83 +200,42 @@ bool read_campaign(const std::string& folder, Campaign& c) {
     return true;
 }
 
-// The points of one page's `count` missions: rows of at most ROW_POINTS from the bottom of the area up, each
-// the other way than the one before (the way turns at the ends as the game's map's does), the points of a row
-// evenly apart and every other one WOBBLE up or down; one row lies in the middle of the area. A row shorter
-// than the others starts at its side with their spacing.
-std::vector<Point> page_points(int count) {
-    std::vector<Point> out;
-    if (count <= 0) return out;
-    const int rows = (count + ROW_POINTS - 1) / ROW_POINTS;
-    const int per = (count + rows - 1) / rows;
-    const double step = per > 1 ? double(AREA_RIGHT - AREA_LEFT) / (per - 1) : 0;
-    for (int i = 0; i < count; ++i) {
-        const int row = i / per, j = i % per;
-        const int y = rows == 1 ? (AREA_TOP + AREA_BOTTOM) / 2 : AREA_BOTTOM - row * (AREA_BOTTOM - AREA_TOP) / (rows - 1);
-        int x = per == 1 ? 0 : static_cast<int>(AREA_LEFT + j * step + 0.5);
-        if (row % 2) x = AREA_LEFT + AREA_RIGHT - x;
-        out.push_back({x, y + (count > 1 ? (j % 2 ? -WOBBLE : WOBBLE) : 0)});
-    }
-    return out;
-}
-
-// A point of the Catmull-Rom curve through b and c (a before b, d after c) at t of 0-1.
-Point curve(const Point& a, const Point& b, const Point& c, const Point& d, double t) {
-    auto f = [t](double p0, double p1, double p2, double p3) {
-        return 0.5 * (2 * p1 + (p2 - p0) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (3 * p1 - p0 - 3 * p2 + p3) * t * t * t);
-    };
-    return {static_cast<int>(std::lround(f(a.x, b.x, c.x, d.x))), static_cast<int>(std::lround(f(a.y, b.y, c.y, d.y)))};
-}
-
-// The way through a page's points in order: a smooth curve, a dot every ROUTE_STEP px along it, none within
-// ROUTE_GAP of a point.
-std::vector<Point> page_route(const std::vector<Point>& p) {
-    std::vector<Point> out;
-    if (p.size() < 2) return out;
-    double run = 0;
-    Point last = p[0];
-    for (size_t i = 0; i + 1 < p.size(); ++i) {
-        const Point& a = p[i ? i - 1 : 0];
-        const Point& d = p[i + 2 < p.size() ? i + 2 : i + 1];
-        for (int s = 1; s <= 64; ++s) {
-            const Point q = curve(a, p[i], p[i + 1], d, s / 64.0);
-            run += std::hypot(double(q.x - last.x), double(q.y - last.y));
-            last = q;
-            if (run < ROUTE_STEP) continue;
-            run = 0;
-            bool close_by = false;
-            for (const Point& k : p) close_by |= std::hypot(double(q.x - k.x), double(q.y - k.y)) < ROUTE_GAP;
-            if (!close_by) out.push_back(q);
-        }
-    }
-    return out;
-}
-
+// The page's points and line: campaign_way.h (the same code tools/test_campaign_way.cpp checks).
 Layout layout_of(const Campaign& c) {
+    using namespace campaign_way;
     Layout l;
-    // as few pages as hold the places PAGE_POINTS a page, the places shared evenly among them (21 places: 11 and
-    // 10, not 20 and 1), so every page reads as a map of its own
-    const int pages = c.places > 0 ? (c.places + PAGE_POINTS - 1) / PAGE_POINTS : 1;
-    l.per = c.places > 0 ? (c.places + pages - 1) / pages : PAGE_POINTS;
+    const int pages = pages_of(c.places);
+    l.per = per_page(c.places);
     for (int page = 0; page < pages; ++page) {
         const int first = page * l.per, count = (std::max)(0, (std::min)(l.per, c.places - first));
-        std::vector<Point> p = page_points(count);
+        std::vector<PointF> pts, way;
+        int tries = 0;
+        if (count == 1) pts.push_back({0, 0});
+        else if (count > 1 && !free_page(c.folder, page, count, pts, way, tries))
+            patch::log("campaigns: %s page %d: no free way in %d tries - its points in rows", c.folder.c_str(), page + 1, tries);
+        bool given = false;   // a campaign's own points (point<n>=x,y): the way a smooth curve through them all
         for (int k = 0; k < count; ++k)
-            if (c.given[first + k].first != INT_MIN) p[k] = {c.given[first + k].first, c.given[first + k].second};
-        l.points.insert(l.points.end(), p.begin(), p.end());
-        l.route.push_back(page_route(p));
+            if (c.given[first + k].first != INT_MIN) {
+                pts[k] = {double(c.given[first + k].first), double(c.given[first + k].second)};
+                given = true;
+            }
+        if (given) way = curve_through(pts);
+        for (const PointF& p : pts) l.points.push_back({static_cast<int>(std::lround(p.x)), static_cast<int>(std::lround(p.y))});
+        std::vector<Point> dots;
+        for (const PointF& d : line_dots(way, pts)) dots.push_back({static_cast<int>(d.x), static_cast<int>(d.y)});
+        l.route.push_back(dots);
     }
     return l;
 }
 
 // What the menu shows now (CampaignShown): the mouse tips of the points name its missions.
 int g_shown = 0, g_shown_page = 0, g_shown_won = 0;
-Layout g_layout;
-int g_layout_of = 0;
+// The layouts made, by what makes them (the folder, the places, the points given): a page's way takes up to a
+// few hundred tries, so it is made once a run, not at every look of the page.
+std::map<std::string, Layout> g_layouts;
 
 void scan() {
     g_campaigns.clear();
-    g_layout_of = 0;
     WIN32_FIND_DATAA f;
     HANDLE h = FindFirstFileA("maps\\*", &f);
     if (h == INVALID_HANDLE_VALUE) return;
@@ -371,11 +333,11 @@ namespace {
 const Layout* layout_for(int n) {
     const Campaign* c = campaign_at(n);
     if (!c) return nullptr;
-    if (g_layout_of != n) {
-        g_layout = layout_of(*c);
-        g_layout_of = n;
-    }
-    return &g_layout;
+    std::string key = lower(c->folder) + "#" + std::to_string(c->places);
+    for (const auto& g : c->given) key += "#" + std::to_string(g.first) + "," + std::to_string(g.second);
+    auto it = g_layouts.find(key);
+    if (it == g_layouts.end()) it = g_layouts.emplace(key, layout_of(*c)).first;
+    return &it->second;
 }
 
 // CampaignLayout(n, i, what): what 0 - the pages; 1, 2 - the x, y of mission i's point (from the page's
@@ -403,8 +365,14 @@ int layout_value(int n, int i, int what) {
 
 }  // namespace
 
-// The mouse tip of the map page's point of direction `dir` (POINT_VID) or of a place not made (RING_VID, dir 1 ...):
-// the mission's number, title and author, and whether it is won, not open yet, missing or not made.
+// The mouse tip over the map page's point of direction `dir` (POINT_VID) or over a place not made (RING_VID,
+// dir 1 ...): the mission's number and title, as the game's map names its missions ("Misja 4: Cytadela") - the
+// page's line under the map gives the rest (the author, won, missing, the editor's icon), so the same words are
+// never on the screen twice. The point is kept for campaigns_tip_place, which puts the tip where it hides
+// neither the point nor the page's lines.
+bool g_tip_pending = false;
+Point g_tip_point;
+
 bool campaigns_tip(const char* app, const char* key, std::string& out) {
     if (!g_shown || _stricmp(app, "MouseTips") != 0) return false;
     int nvid = 0, dir = 0;
@@ -414,25 +382,51 @@ bool campaigns_tip(const char* app, const char* key, std::string& out) {
     const Campaign* c = campaign_at(g_shown);
     const Layout* l = layout_for(g_shown);
     const int m = g_shown_page * (l ? l->per : PAGE_POINTS) + dir + (nvid == POINT_VID ? 1 : 0);
-    if (!c || m < 1 || m > c->places) return false;
+    if (!c || !l || m < 1 || m > c->places) return false;
     const std::string map = c->maps[m - 1];
     char line[400];
-    if (map.empty()) {
-        std::snprintf(line, sizeof line, ui_format("CampaignTipNotMade", "%d. Not made yet"), m);
-        out = line;
-        return true;
-    }
-    const std::string title = custom_map_name_title(map), author = pack_text(c->authors[m - 1]);
-    if (author.empty()) std::snprintf(line, sizeof line, ui_format("CampaignTip", "%d. %s"), m, title.c_str());
-    else std::snprintf(line, sizeof line, ui_format("CampaignTipBy", "%d. %s, by %s"), m, title.c_str(), author.c_str());
+    if (map.empty()) std::snprintf(line, sizeof line, ui_format("CampaignTipNotMade", "Mission %d: not made yet"), m);
+    else std::snprintf(line, sizeof line, ui_format("CampaignTip", "Mission %d: %s"), m, custom_map_name_title(map).c_str());
     out = line;
-    // the state after a space (an ini value loses the spaces it begins with)
-    if (!map_folder_problem("maps\\" + c->folder + "\\" + map, map, false).empty())
-        out += std::string(" ") + ui_text("CampaignTipMissing", "- its map is not in the campaign's folder");
-    else if (m <= g_shown_won) out += std::string(" ") + ui_text("CampaignTipWon", "- won");
-    else if (m > g_shown_won + 1) out += std::string(" ") + ui_text("CampaignTipLocked", "- first win the one before it");
+    g_tip_point = l->points[m - 1];
+    g_tip_pending = true;
     return true;
 }
+
+// The place of the mouse tip just made over a point of the map page (interface_texts.cpp's hook of MouseTip_Update;
+// the view and the tip's size in the screen's pixels, `x` / `y` its left and top as the engine keeps them): above
+// its point, centred on it - below it when it would reach into the page's header -, held inside the page's map
+// (its edges from the picture's centre, the centre where menu.lgc puts it: MAIN_X / MAIN_Y of a 1024 x 768
+// menu, so at the view's middle +22, -18). The engine puts every tip 5 px right of the cursor and 10 px above it,
+// pushed left only at the screen's edge: over the page's points it hid the line under the map and ran out of
+// the page. False when the tip is not a point's.
+bool campaigns_tip_place(float view_left, float view_top, float view_right, float view_bottom, float width, float height,
+                         float& x, float& y) {
+    if (!g_tip_pending) return false;
+    g_tip_pending = false;
+    constexpr float FIELD_LEFT = -186, FIELD_RIGHT = 186, FIELD_TOP = -80, FIELD_BOTTOM = 92, CLEAR = 13;   // FIELD_BOTTOM: above the line under the map (its letters from 98)
+    const float cx = (view_left + view_right) / 2 + 22, cy = (view_top + view_bottom) / 2 - 18;
+    const float px = cx + g_tip_point.x, py = cy + g_tip_point.y;
+    x = px - width / 2;
+    y = py - CLEAR - height;   // above, clear of the point's lit sun
+    if (y < cy + FIELD_TOP) y = py + CLEAR;
+    if (y + height > cy + FIELD_BOTTOM) y = cy + FIELD_BOTTOM - height;
+    x = (std::max)(cx + FIELD_LEFT, (std::min)(cx + FIELD_RIGHT - width, x));
+    return true;
+}
+
+namespace {
+
+// A nick for the page's line: in the pack's code page, cut to NICK_LETTERS with "..." when longer, so the line never
+// runs into the state's column.
+constexpr size_t NICK_LETTERS = 16;
+std::string nick_text(const std::string& utf8) {
+    std::string t = pack_text(utf8);
+    if (language_codepage() != CP_UTF8 && t.size() > NICK_LETTERS) t = t.substr(0, NICK_LETTERS - 3) + "...";
+    return t;
+}
+
+}  // namespace
 
 bool campaigns_extern(uint8_t* world, int function) {
     if (function < EXTERN_OF_LEVEL || function > EXTERN_SHOWN) return false;
@@ -472,7 +466,7 @@ bool campaigns_extern(uint8_t* world, int function) {
     case MISSION: push_text(world, map); break;
     case MISSION_TITLE: push_text(world, map.empty() ? "" : custom_map_name_title(map)); break;
     case MISSION_AUTHOR:   // the nick in its own letters, white (ESC 07 ... ESC 02), as the thanks pages show nicks
-        push_text(world, map.empty() || c->authors[m - 1].empty() ? "" : WHITE + pack_text(c->authors[m - 1]) + GREEN);
+        push_text(world, map.empty() || c->authors[m - 1].empty() ? "" : WHITE + nick_text(c->authors[m - 1]) + GREEN);
         break;
     case MISSION_PROBLEM: push_text(world, map.empty() ? "" : map_folder_problem(dir, map, true)); break;
     case MISSION_MAP: push_text(world, map.empty() ? "" : dir + "\\" + map + ".map"); break;
