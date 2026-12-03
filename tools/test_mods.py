@@ -1,18 +1,21 @@
 r"""Differential test of the mods' merge: LocoFix's C++ (src/LocoFix/mods_merge.h) against
 tools/res_tool.py's `mods`, so the two do not drift apart.
 
-    python tools\test_mods.py [<objects.res>]
+    python tools\test_mods.py [<objects.res>] [--restool-sample <folder RESTool's Unpack wrote for that objects.res>]
 
 Builds tools\test_mods.cpp (which includes mods_merge.h) with MSVC into build\tests, writes the cases
 below as mods folders into build\tests\mods (good mods, conflicts, errors, names and requires=, the
 number table kept from an earlier merge, a full pool, a mod's own files, odd values) and the example
 mods of examples\mods, merges each case with both on top of objects.res (default:
 build\game\objects.res, a game build.py made) and compares the report lines, the object types each mod
-added with their numbers, the number table and the bytes written. Exits with 1 on a difference or when
-a case's report is not the one expected.
+added with their numbers, the number table and the bytes written. Mods in RESTool's files (RT_CASES,
+restool_cases): the same, the game's own data written as those files and read back, the whole game as such
+a mod, each example mod in that form. Exits with 1 on a difference or when a case's report is not the one
+expected.
 """
 import os
 import shutil
+import struct
 import subprocess
 import sys
 
@@ -187,6 +190,266 @@ CASES = {
 }
 
 
+def rt(*lines):
+    """A RESTool file's bytes (code page 1251, CRLF) of its lines."""
+    return "".join(l + "\r\n" for l in lines).encode("cp1251")
+
+
+RT_ANIMS = "\t" + "\t".join(["1", "0", "0", "0", "0", "0", "0", "0", "7"] + ["0"] * 8)
+RT_SFX = "\t\t" + "\t".join(["0"] * 8 + ["boom"] + ["0"] * 8)
+RT_CHILD = "\t" + "\t".join(["0"] * 8 + ["342"] + ["0"] * 6 + ["mortar", "0"])
+DASHES = ";" + "-" * 25
+
+# Mods in RESTool's layout (OBJ.ini, WEAP.ini, SFX.ini, CNST.ini; docs/dev/mods.md "RESTool's files"), as CASES
+RT_CASES = {
+    "rt-good": ({"a": mod("A", OBJ__ini=rt("[Vid=OBJ ]", "", "; a test", "DWORD  NVid", "STRING Name", "const U_Unit 4 ;x=y", "",
+                                           DASHES + " ", "NVid=258", "MaxHP=50", "Name=мортира", DASHES + " ",
+                                           "NVid=mortar", "Name=mortar", "SpriteType=U_Unit", "SpriteClass=B_Unit",
+                                           "Property=P_Map+P_Gamma", "MoveMask=23", "SizeXYZ=10 10\t20", "MaxHP=40", "NWeapon=gun",
+                                           "LinkVid=0", "NoDir=1", "NoFrame=" + RT_ANIMS, "SFX=" + RT_SFX, "ChildVid=" + RT_CHILD,
+                                           "ForMoveUpDownZ=1.5 2", "LifeTime=7", "Reserved=", "GammaRGBA=\t0 0 -5 0",
+                                           "VidName=vid\\own.vid", ";       \tstand"),
+                          WEAP__ini=rt("[Weapon=WEAP]", DASHES + "026", "ReloadTime=9000", DASHES + "gun", "SpriteType=U_Unit",
+                                       "Property=P_AnyDirFire", "BattleRange=600", "DefaultBehave=beh_aggressive+beh_active",
+                                       "MaxAmmo=999999", "Icon=20", "EnemyRating=15", "DeadZone=3", "Period=1116471296"),
+                          SFX__ini=rt("[SFX=SFX ]", "BYTE Priority", DASHES + "boom", "Priority=50", "Wave=wav\\boom.wav wav\\001.wav ",
+                                      DASHES + "011", "Priority=60", "Wave=wav\\a.wav wav\\b.wav        "),
+                          CNST__ini=rt("[BaseConstant=CNST]", "DWORD Gravitation", "Gravitation=200", DASHES, "SelectUnitGamma=0xDD01"),
+                          **{"vid/own.vid": b"not a picture", "wav/boom.wav": b"RIFF"})},
+                {"a": "on - 1 new objects, 1 new weapons, 1 new sounds"}, None),
+    "rt-forms": ({"a": {"mod.ini": INI.format("A"), "obj.ini": "﻿" + "\n".join([DASHES, "NVid=258", "Name=Мортира", "MaxHP=7", ""])},
+                  "b": mod("B", objects__tsv="nvid\tmaxHp\n259\t5\n", OBJ__ini=rt(DASHES, "NVid=259", "MaxHP=5", "MaxSpeed=3")),
+                  "c": mod("C", requires="b", OBJ__ini=rt(DASHES, "NVid=car", "LinkVid=b:nothing")),
+                  "d": mod("D", OBJ__ini=rt(DASHES, "NVid=thing", "MaxHP=3"), objects__tsv="nvid\tmaxHp\n260\t4\n")},
+                 {"a": "on - 0 new objects, 0 new weapons, 0 new sounds, 2 values",
+                  "b": "on - 0 new objects, 0 new weapons, 0 new sounds, 3 values",
+                  "c": "not loaded - OBJ.ini:3: LinkVid 'b:nothing': no object nothing in b",
+                  "d": "on - 1 new objects"}, None),
+    "rt-twice": ({"a": mod("A", objects__tsv="nvid\tmaxHp\n259\t5\n", OBJ__ini=rt(DASHES, "NVid=259", "MaxHP=6")),
+                  "b": mod("B", OBJ__ini=rt(DASHES, "NVid=260", "MaxSpeed=1", DASHES, "NVid=260", "MaxSpeed=2")),
+                  "c": mod("C", OBJ__ini=rt(DASHES, "NVid=258", "MaxHP=9")), "d": mod("D", objects__tsv="nvid\tmaxHp\n258\t8\n")},
+                 {"a": "not loaded - OBJ.ini:3: MaxHP '6': this mod gives objects 259 maxHp another value already",
+                  "b": "not loaded - OBJ.ini:6: MaxSpeed '2': this mod gives objects 260 speed another value already",
+                  "c": "on", "d": "not loaded - conflict with c: objects 258 maxHp"}, None),
+    "rt-errors": ({"a": mod("A", OBJ__ini=rt("MaxHP=5")),
+                   "b": mod("B", OBJ__ini=rt(DASHES, "NVid=258", "MaxHp=5")),
+                   "c": mod("C", OBJ__ini=rt(DASHES, "NVid=258", "MaxHP=5", "MaxHP=6")),
+                   "d": mod("D", OBJ__ini=rt(DASHES, "MaxHP=5")),
+                   "e": mod("E", OBJ__ini=rt(DASHES, "NVid=258", "SizeXYZ=1 2")),
+                   "f": mod("F", WEAP__ini=rt(DASHES + "005", "Period=70.5")),
+                   "g": mod("G", WEAP__ini=rt(DASHES, "ReloadTime=5")),
+                   "h": mod("H", OBJ__ini=rt(DASHES, "NVid=1300", "MaxHP=5")),
+                   "i": mod("I", WEAP__ini=rt(DASHES + "055", "ReloadTime=5")),
+                   "j": mod("J", CNST__ini=rt("Gravity=5")),
+                   "k": mod("K", SFX__ini=rt(DASHES + "001", "Wave=1 2 3 4 5 6 7 8 9")),
+                   "l": mod("L", OBJ__ini=rt(DASHES, "NVid=258", "MaxHP 50")),
+                   "m": mod("M", OBJ__ini=rt(DASHES, "NVid=258", "Name=x", "MaxHP=abc")),
+                   "n": mod("N", OBJ__ini=rt(DASHES, "NVid=258", "ChildVid=" + RT_CHILD.replace("mortar", "nothing"))),
+                   "o": mod("O", OBJ__ini=rt(DASHES, "NVid=258") + b"Name=\x98\r\n"),
+                   "p": mod("P", OBJ__ini=rt(DASHES, "NVid=258", "Reserved=00ff")),
+                   "q": mod("Q", OBJ__ini=rt(DASHES, "NVid=9abc")),
+                   "r": mod("R", WEAP__ini=rt(DASHES + "gun", "Period=0x1ffffffff")),
+                   "s": mod("S", SFX__ini=rt(DASHES + "x-y", "Priority=300")),
+                   "t": mod("T", OBJ__ini=rt(DASHES, "NVid=258", "ForMoveUpDownZ=1")),
+                   "u": mod("U", OBJ__ini=rt(DASHES, "NVid=258", "LifeTime=x")),
+                   "v": mod("V", WEAP__ini=rt(DASHES + "026", "DefaultBehave=beh_cowardly"))},
+                  {"a": "not loaded - OBJ.ini:1: MaxHP= before the first record's ;------------------------- line",
+                   "b": "not loaded - OBJ.ini:3: MaxHp is not a field of OBJ.ini",
+                   "c": "not loaded - OBJ.ini:4: MaxHP twice in one record",
+                   "d": "not loaded - OBJ.ini:1: a record without NVid=",
+                   "e": "not loaded - OBJ.ini:3: SizeXYZ needs 3 values, not 2",
+                   "f": "not loaded - WEAP.ini:2: Period '70.5': not a whole number (a float's bits)",
+                   "g": "not loaded - WEAP.ini:1: a record needs its weapon's number or a name after the dashes",
+                   "h": "not loaded - OBJ.ini:2: no object 1300 in the game (a mod's object is named, not numbered)",
+                   "i": "not loaded - WEAP.ini:1: no weapon 55 in the game (a mod's is named, not numbered)",
+                   "j": "not loaded - CNST.ini:1: Gravity is not a field of CNST.ini",
+                   "k": "not loaded - SFX.ini:2: Wave has at most 8 files, not 9",
+                   "l": "not loaded - OBJ.ini:3: not a Field=value line",
+                   "m": "not loaded - OBJ.ini:4: MaxHP 'abc': not a number",
+                   "n": "not loaded - OBJ.ini:3: ChildVid 'nothing': no object nothing in this mod",
+                   "o": "not loaded - OBJ.ini:3: a byte (0x98) that code page 1251 does not have",
+                   "p": "not loaded - OBJ.ini:3: Reserved '00ff': needs 16 bytes in hex",
+                   "q": "not loaded - OBJ.ini:2: NVid '9abc' is not a number nor a name",
+                   "r": "not loaded - WEAP.ini:2: Period '0x1ffffffff': does not fit in 32 bits",
+                   "s": "not loaded - SFX.ini:2: Priority '300': is a byte, 0-255",
+                   "t": "not loaded - OBJ.ini:3: ForMoveUpDownZ needs 2 values, not 1",
+                   "u": "not loaded - OBJ.ini:3: LifeTime 'x': not a number",
+                   "v": "not loaded - WEAP.ini:2: DefaultBehave 'beh_cowardly': 'beh_cowardly' is not a behaviour"}, None),
+}
+
+
+def restool_form(folder):
+    """A mod's tables as RESTool's files ({file name: text}), for the test that the two forms load alike: each
+    objects.tsv row a record of the fields its cells give whole, the 17 values of an animations column from the
+    object's animations.tsv rows (0 where it has none: right for a mod's new objects, which start at 0), a weapon or a
+    sound a record with its key after the dashes. Only for that test: a row that gives a part of a field (sizeX
+    alone) loses it, and a change to a game object's animations would set the ones it does not list to 0."""
+    def table(name):
+        path = os.path.join(folder, name + ".tsv")
+        return res_tool.load_tsv(path) if os.path.isfile(path) else ([], [])
+
+    def text(v):
+        return v.replace("|", "+")
+    out = {}
+    _, objects = table("objects")
+    anim_columns, anims = table("animations")
+    lines = []
+    for _, row in objects:
+        lines += [DASHES + " ", "NVid=" + row["nvid"]]
+        rows = [r for _, r in anims if r["nvid"] == row["nvid"]]
+        for field, _, count, columns in res_tool.RT_OBJ[1:]:
+            if count == 17:
+                if rows and columns[0] in anim_columns:
+                    values = ["0"] * 17
+                    for r in rows:
+                        values[res_tool.anim_index(r["anim"])] = r[columns[0]] or "0"
+                    lines.append(f"{field}={res_tool.RT_LEAD[field]}" + "\t".join(values))
+            elif field in res_tool.RT_UNKNOWN_54:
+                raw = bytes.fromhex(row.get("unknown_54", ""))
+                if raw:
+                    at, kind = res_tool.RT_UNKNOWN_54[field]
+                    lines.append(f"{field}=" + (raw[12:].hex() if field == "Reserved" else " ".join(
+                        res_tool.rt_show(kind, raw[at + 4 * i:at + 4 * i + 4]) for i in range(count))))
+            elif all(row.get(c, "") != "" for c in columns):
+                lines.append(f"{field}={res_tool.RT_LEAD.get(field, '')}" + " ".join(text(row[c]) for c in columns))
+    if objects:
+        out["OBJ.ini"] = lines
+    _, weapons = table("weapons")
+    lines = []
+    for _, row in weapons:
+        lines.append(DASHES + row["index"])
+        for field, _, column in res_tool.RT_WEAP:
+            if row.get(column, "") != "":
+                v = row[column]
+                if field == "Period":
+                    v = str(struct.unpack("<i", res_tool.mod_cell("f", v))[0])
+                lines.append(f"{field}={text(v)}")
+    if weapons:
+        out["WEAP.ini"] = lines
+    _, sounds = table("sounds")
+    lines = []
+    for _, row in sounds:
+        lines.append(DASHES + row["index"])
+        if row.get("param", "") != "":
+            lines.append("Priority=" + row["param"])
+        files = [row.get(f"file{i + 1}", "") for i in range(res_tool.SOUND_FILES)]
+        if any(files):
+            lines.append("Wave=" + "".join(f + " " for f in files))
+    if sounds:
+        out["SFX.ini"] = lines
+    _, constants = table("constants")
+    if constants:
+        out["CNST.ini"] = [f"{res_tool.RT_CONSTANTS[int(r['index'])]}={r['value']}" for _, r in constants]
+    return {name: rt(*lines) for name, lines in out.items()}
+
+
+def check_restool_files(res_path, sample=None):
+    """Our writer of RESTool's files and our reader: the game's objects.res written and read back is the same file;
+    with `sample` (a folder RESTool's Unpack wrote for that objects.res), our files equal it byte for byte - with its
+    own text before the first record and its own line after each OBJ.ini record, taken from it, as ours are not its
+    words - and its files read back give that objects.res. Returns the problems."""
+    data = open(res_path, "rb").read()
+    problems = []
+    if res_tool.restool_data(res_tool.restool_files(data)) != data:
+        problems.append("our RESTool files do not read back to the same objects.res")
+    if not sample:
+        return problems
+    theirs = res_tool.rt_files_of(sample)
+    heads, legend = {}, None
+    for fname, content in theirs.items():
+        lines = content.split(b"\r\n")
+        first = next(i for i, l in enumerate(lines) if l.startswith(b";-") or (fname == "CNST.ini" and b"=" in l and l[:1] != b"["))
+        heads[fname] = b"".join(l + b"\r\n" for l in lines[:first])
+        if fname == "OBJ.ini":
+            legend = lines[first + len(res_tool.RT_OBJ) + 1].decode("cp1251")
+    ours = res_tool.restool_files(data, heads, legend)
+    for fname in ours:
+        if fname not in theirs:
+            problems.append(f"the sample has no {fname}")
+        elif ours[fname] != theirs[fname]:
+            a, b = ours[fname].split(b"\r\n"), theirs[fname].split(b"\r\n")
+            at = next((i for i, (x, y) in enumerate(zip(a, b)) if x != y), min(len(a), len(b)))
+            problems.append(f"{fname} differs from the sample at line {at + 1}")
+        else:
+            print(f"    {fname}: {len(ours[fname])} bytes, the same as the sample's")
+    if len(theirs) == 4 and res_tool.restool_data(theirs) != data:
+        problems.append("the sample does not read back to the same objects.res")
+    elif len(theirs) == 4:
+        print(f"    the sample read back: {len(data)} bytes, the same objects.res")
+    return problems
+
+
+def restool_case_checks(case, py):
+    """The values a RESTool case must give, beyond the report (the problems)."""
+    if case != "rt-good" or not py[2]:
+        return []
+    t = res_tool.read_tables(py[2])
+    objects = {r["nvid"]: r for r in t["objects"]}
+    anims = {(r["nvid"], r["anim"]): r for r in t["animations"]}
+    w26, gun = t["weapons"][26], t["weapons"][-1]
+    boom, s11 = t["sounds"][-1], t["sounds"][11]
+    got = (objects["258"]["maxHp"], objects["258"]["name"], objects["1300"]["weaponIndex"], objects["1300"]["sizeZ"],
+           objects["1300"]["moveMask"], objects["1300"]["unknown_54"][:24], objects["1300"]["gammaB"], objects["1300"]["imageFile"],
+           anims[("1300", "FIGHT")]["sfx"], anims[("1300", "DEATH")]["childNvid"], w26["reloadTime"], gun["lifeTime"], gun["ammo"],
+           gun["behave"], gun["iconFrame"], gun["priority"], gun["unknown_40"], boom["file1"], boom["file2"], s11["param"],
+           s11["file3"], t["constants"][2]["value"], t["constants"][20]["value"])
+    want = ("50", "мортира", "55", "20", "0x17", "0000c03f0000004007000000", "-5", r"mods\a\vid\own.vid", "164", "1300", "9000",
+            "999999", "20", "beh_aggressive|beh_active", "15", "3", "70", r"mods\a\wav\boom.wav", r"wav\001.wav", "60", "", "200",
+            str(0xDD01))
+    return [] if got == want else [f"values not as written: {got}"]
+
+
+def restool_cases(res_path, work, sample):
+    """The RESTool checks beyond CASES: our files of the game written and read back (and compared with `sample`, a
+    folder RESTool wrote, when given); the whole game's files as a mod - every value set to itself; each example mod
+    in RESTool's form loading as its tables do (the same bytes, the same names and numbers). (cases, failures)."""
+    count, failures = 0, 0
+
+    def report(case, problems, lines=()):
+        print(f"{case}: {'ok' if not problems else 'FAILED'}" + "".join("\n  " + p for p in problems))
+        for line in lines:
+            print("    " + line)
+        return bool(problems)
+    print("restool-files:")
+    problems = check_restool_files(res_path, sample)
+    count, failures = count + 1, failures + report("restool-files", problems)
+    data = open(res_path, "rb").read()
+    whole = os.path.join(work, "restool-whole-game")
+    write_case(whole, {"game": dict(mod("Game"), **{f: b for f, b in res_tool.restool_files(data).items()})})
+    c, py = run_case(res_path, whole, work, None)
+    problems = [] if c == py else ["C++ and Python differ"]
+    if py[2] != data:
+        problems.append("the game's own values as a mod changed the file")
+    count, failures = count + 1, failures + report("restool-whole-game", problems, py[0])
+    examples = os.path.join(REPO, "examples", "mods")
+    for name in sorted(os.listdir(examples)) if os.path.isdir(examples) else []:
+        case = "restool-example-" + name
+        forms = {}
+        for form in ("tables", "restool"):
+            folder = os.path.join(work, case, form)
+            if os.path.isdir(folder):
+                shutil.rmtree(folder)
+            shutil.copytree(os.path.join(examples, name), os.path.join(folder, name))
+            if form == "restool":
+                files = restool_form(os.path.join(folder, name))
+                for table in res_tool.MOD_TABLES:
+                    if os.path.isfile(os.path.join(folder, name, table + ".tsv")):
+                        os.remove(os.path.join(folder, name, table + ".tsv"))
+                for fname, content in files.items():
+                    open(os.path.join(folder, name, fname), "wb").write(content)
+            forms[form] = run_case(res_path, folder, work, None)
+        problems = []
+        for form, (c, py) in forms.items():
+            if c != py:
+                problems.append(f"{form}: C++ and Python differ")
+            if not py[0][0].startswith(f"{name}: on"):
+                problems.append(f"{form}: {py[0][0]}")
+        if forms["tables"][1][2] != forms["restool"][1][2] or forms["tables"][1][1] != forms["restool"][1][1]:
+            problems.append("the two forms do not give the same objects.res and numbers")
+        count, failures = count + 1, failures + report(case, problems, forms["restool"][1][0] + forms["restool"][1][1])
+    return count, failures
+
+
 def own_vid(name, version):
     """A mod with a picture of its own (vid\\own.vid) and the version given."""
     return {"mod.ini": f"[mod]\nname={name}\nversion={version}\n", "objects.tsv": mortar().replace("vid\\258.vid", "vid\\own.vid"),
@@ -265,6 +528,10 @@ def run_case(res_path, mods_dir, work, numbers, maps_dir=None):
 
 
 def main(argv):
+    sample = None
+    if "--restool-sample" in argv[:-1]:   # a folder RESTool's Unpack wrote for this objects.res: compared byte for byte
+        at = argv.index("--restool-sample")
+        sample, argv = argv[at + 1], argv[:at] + argv[at + 2:]
     res_path = argv[0] if argv else os.path.join(REPO, "build", "game", "objects.res")
     if not os.path.isfile(res_path):
         sys.exit(f"{res_path} not found - build a game first (tools\\build.py) or name an objects.res")
@@ -273,6 +540,7 @@ def main(argv):
     os.makedirs(work, exist_ok=True)
     failures = 0
     cases = dict(CASES)
+    cases.update(RT_CASES)
     examples = os.path.join(REPO, "examples", "mods")
     for name in sorted(os.listdir(examples)) if os.path.isdir(examples) else []:
         cases["example-" + name] = (None, {name: "on"}, None)
@@ -318,6 +586,7 @@ def main(argv):
             fight = next(r for r in t["animations"] if r["nvid"] == "1301" and r["anim"] == "FIGHT")
             if (car["linkNvid"], car["weaponIndex"], fight["sfx"], fight["childNvid"]) != ("1301", "55", "164", "342"):
                 problems.append(f"references: car {car['linkNvid']} {car['weaponIndex']}, gun FIGHT {fight['sfx']} {fight['childNvid']}")
+        problems += restool_case_checks(case, py)
         print(f"{case}: {'ok' if not problems else 'FAILED'}" + "".join("\n  " + p for p in problems))
         for line in py[0] + py[1]:
             print("    " + line)
@@ -354,6 +623,9 @@ def main(argv):
             print("    " + line)
         failures += bool(problems)
         cases[case] = None
+    count, failed = restool_cases(res_path, work, sample)
+    cases.update((f"restool {i}", None) for i in range(count))
+    failures += failed
     print(f"{len(cases) - failures} of {len(cases)} cases agree")
     return 1 if failures else 0
 

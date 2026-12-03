@@ -36,6 +36,7 @@ mods\mortar-test\
   weapons.tsv              weapons: new ones (named) or changes to the game's
   sounds.tsv               sounds: new ones (named) or changes (optional)
   constants.tsv            the game's constants (optional; gravity, repair speed ...)
+  OBJ.ini WEAP.ini ...     the same in RESTool's files, instead of the tables or beside them (optional)
   palette.tsv              where the editor shows the new types (optional)
   events.tsv               the game's script events a new type takes (optional)
   colours.tsv              which army colours the new types wear (optional)
@@ -107,6 +108,74 @@ A table's header also takes RESTool's name of a column where it is the same sing
 column given twice under both names leaves the mod out ("objects.tsv: the column maxHp twice"). Our own column names
 stay what unpack writes. Every name, its number, its meaning, whether the engine confirms it, and RESTool's column names:
 [../MODDING-constants.md](../MODDING-constants.md).
+
+**RESTool's files.** A mod may also hold the four files RESTool writes - `OBJ.ini` (object types and their
+animations), `WEAP.ini` (weapons), `SFX.ini` (sounds), `CNST.ini` (the constants) - or only the ones it needs, instead
+of its tables or beside them (the maintainer's word on Discord, 2026-12-03: RESTool's way as an option for mods). They
+are read in RESTool's "gen0" layout, Locoland's (`res_tool.py` `rt_records` and `rt_tables`, `mods_merge.h`
+`read_restool`, the same rule; RESTool's program itself was never run here, only its text files and a real output of
+it were read):
+
+- code page 1251, as RESTool writes them (a file starting with UTF-8's BOM is read as UTF-8); CRLF or LF;
+- a record is `Field=value` lines after a `;-------------------------` line (a `;` and dashes). In `OBJ.ini` its
+  `NVid=` says which type; in `WEAP.ini` and `SFX.ini` the text after the dashes says which weapon or sound
+  (`;-------------------------026`, `;-------------------------car_gun`); `CNST.ini` is `Name=value` lines, one
+  constant each by RESTool's name (`Gravitation=200`, MODDING-constants.md "constants.tsv");
+- skipped: blank lines, comments (`;`), the section line (`[Vid=OBJ ]`) and the lines of the layout RESTool copies to
+  a file's top (`const ...`, `DWORD NVid ...`). Any other line must be `Field=value` with a field of that file, once
+  in a record;
+- a set's names joined by `+` (or `|`), as in the tables; a short array's values with spaces (`SizeXYZ=10 10 20`);
+  the 17 values of `NoFrame`, `SFX`, `ChildX`, `ChildY`, `ChildZ`, `ChildVid` and `NoChild`, one per animation from
+  STAND to DEATH2, with tabs (or spaces); `Wave=` the sound's files with spaces;
+- a field the record leaves out, or gives with nothing after its `=`, stays as it is. A field given sets all its
+  values: all 17 of an array (a new type starts at 0 anyway), all eight files of `Wave` (those not written empty);
+- the fields are our columns (MODDING-constants.md "The columns, with RESTool's names"); `ForMoveUpDownZ`, `LifeTime`
+  and `Reserved` together are our `unknown_54` (one of them given, the others are 0; `Reserved` is 16 bytes in hex,
+  or empty), skipped by the engine anyway. `WEAP.ini` is read by PLACE: its `MaxAmmo` is our `lifeTime`, `Icon` our
+  `ammo`, `EnemyRating` our `iconFrame`, `DeadZone` our `priority` and `Period` our `unknown_40`, the dead zone - a
+  float, which RESTool shows as the whole number of its bits (70 px: 1116471296), so a number with a point there
+  leaves the mod out.
+
+Numbers in such a file are read as in the tables ("Names, not numbers"): `NVid`, the number after a weapon's or a
+sound's dashes, and the numbers in `LinkVid`, `NWeapon`, `ChildVid` and `SFX` are the game's own (`NVid=258` changes
+Charybdis's mortar, `ChildVid` 342 throws its shell); what the mod adds it names - `NVid=car`,
+`;-------------------------car_gun` and `NWeapon=car_gun`, a name among the 17 `ChildVid` or `SFX` values - or takes
+from a mod of its `requires=` as `mod:name`. An `NVid` or a record's number that is not the game's leaves the mod out:
+`NVid=1300` "no object 1300 in the game (a mod's object is named, not numbered)", a weapon 055 "no weapon 55 in the
+game" (a number in `LinkVid` and the others is taken as it is, as in the tables). A file
+exported from a whole game shows the things a modder added there by numbers that mean nothing on another computer,
+so he names them. Numbers local to the mod, renumbered at the merge as a map's are, were weighed and left out: the
+game's own range grows with OpenLocoland's types (938-958, 1100-1205 so far), so a mod's number of today could mean
+one of the game's types tomorrow, and nothing in the file would show it.
+
+A mistake leaves the mod out as one in its tables does, and `logs\mods.txt` names the file, the line and the field:
+"OBJ.ini:12: MaxHP 'abc': not a number", "WEAP.ini:3: Period '70.5': not a whole number (a float's bits)",
+"OBJ.ini:20: MaxHp is not a field of OBJ.ini", "OBJ.ini:7: a record without NVid=", "SFX.ini:2: Wave has at most 8
+files, not 9", "WEAP.ini:1: a record needs its weapon's number or a name after the dashes". A value the same mod
+gives twice, differently - in a table and in a RESTool file, or in two records - leaves it out too ("OBJ.ini:3: MaxHP
+'6': this mod gives objects 259 maxHp another value already"); the same value twice is fine. Every value a record
+gives is the mod's: a record of the game kept as it was exported sets all its values to themselves, and another mod
+that changes one of them is then in conflict with it. So from a whole game's export a mod keeps only the records it
+changes or adds, and in them only the fields it changes (MODDING.md "If you come from RESTool").
+
+`res_tool.py restool-unpack <objects.res> <folder>` writes the game's data in that layout (code page 1251, CRLF; the
+text at each file's top is ours: the section line, a note, the layout's lines; after each OBJ.ini record a comment
+line naming the 17 animations), after checking that it reads back to the same bytes, and `restool-pack <folder>
+<objects.res>` reads such a folder back, every record whole. A set is written with RESTool's names joined by `+` (for
+8 `beh_random_move`; a value with a bit RESTool has no name for as one number), a class by its name, the CNST colours
+in hex (`SelectUnitGamma=0xDD00`). Compared with RESTool's own Unpack of the Polish Steam game's `objects.res` (536,629
+bytes; the maintainer's, 2026-12-03): with the top of each of its files and its own comment line under each OBJ.ini
+record put in place of ours, our files are its files byte for byte (OBJ.ini 695,623 bytes, 796 records; WEAP.ini
+18,355, 55; SFX.ini 13,039, 164; CNST.ini 2,679, 26), and its files read back give that `objects.res` byte for byte
+(`test_mods.py <objects.res> --restool-sample <folder>`; the sample stays outside the repository). Whether RESTool's
+Pack takes our files was not tried. `test_mods.py` also applies a mod made of the whole game's four files (every value
+set to itself: the same file, C++ and Python alike), each example mod rewritten in RESTool's form (the same bytes and
+numbers as its tables), and 4 cases of RESTool files with the mistakes above, names, `requires=`, UTF-8 and a table
+beside them. Checked in the rig (2026-12-03, POLIGON, 1024 x 768): the example mortar-test with its tables replaced by
+`OBJ.ini` and `WEAP.ini` (made from them as that test makes them), beside gear-car and a copy of it - `mods.txt`
+"mortar-test: on - 3 new objects, 2 new weapons", its car on the factory's list, named in the panel's tip ("Charybdis
+mortar car"), priced 40, queued from the player's panel and released 48 s after the car before it (40 s in the
+factory's time unit of 1200 ms), the money 900 -> 770 for the four cars, and the train with them leaving the factory.
 
 - **The mod's own files.** `imageFile` and the sounds' files are names in the game folder (`vid\258.vid`).
   When the mod's folder has a file of that name (`mods\<name>\vid\my.vid`), that one is used. A type whose
