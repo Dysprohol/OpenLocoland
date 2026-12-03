@@ -1158,26 +1158,65 @@ void move_down(HWND dialog, int id, int dy) {
     SetWindowPos(control, nullptr, r.left, r.top + dy, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
 }
 
-// The line beside the box: the mods in use by their names, and how many were left out.
-std::wstring status_text() {
-    int left_out = 0;
-    std::wstring names;
-    for (const Mod& m : g_mods) {
-        if (m.applied) names += (names.empty() ? L"" : L", ") + wide(m.name, CP_UTF8);
-        else if (m.line.compare(0, 10, "not loaded") == 0) ++left_out;
-    }
-    std::wstring text = names.empty() && !left_out ? launcher_text("mods_none", L"none in use") : names;
-    if (left_out) {
-        std::wstring failed = launcher_text("mods_failed", L"%1 not loaded - see logs\\mods.txt");
-        const size_t at = failed.find(L"%1");
-        if (at != std::wstring::npos) failed.replace(at, 2, std::to_wstring(left_out));
-        text += (text.empty() ? L"" : L"; ") + failed;
-    }
+// A launcher text with its %1 replaced by a number.
+std::wstring counted(const char* key, const wchar_t* fallback, size_t n) {
+    std::wstring text = launcher_text(key, fallback);
+    const size_t at = text.find(L"%1");
+    if (at != std::wstring::npos) text.replace(at, 2, std::to_wstring(n));
     return text;
 }
 
+// The width of a text in the line's own font, in pixels.
+int text_width(HWND line, const std::wstring& text) {
+    HDC dc = GetDC(line);
+    if (!dc) return 0;
+    const HFONT font = reinterpret_cast<HFONT>(SendMessageW(line, WM_GETFONT, 0, 0));
+    const HGDIOBJ old = font ? SelectObject(dc, font) : nullptr;
+    SIZE size = {};
+    GetTextExtentPoint32W(dc, text.c_str(), static_cast<int>(text.size()), &size);
+    if (old) SelectObject(dc, old);
+    ReleaseDC(line, dc);
+    return size.cx;
+}
+
+// The line beside the box: the mods in use by their names, and how many were left out. With `line` given the names
+// are as many as the line holds, then "and N more" - or, when not even one fits beside that, how many are in use:
+// every name of fifty mods ran past the line's end, cut with three dots, and nothing said how many there were (the
+// maintainer's question of 2026-12-03). The note of the mods left out is kept before the names: whole with the
+// count, then without its "see logs\mods.txt" (the German one is too long for the line beside "50 in use"). The
+// full list is on the menu's MODS page and in logs\mods.txt.
+std::wstring status_text(HWND line = nullptr) {
+    size_t left_out = 0;
+    std::vector<std::wstring> names;
+    for (const Mod& m : g_mods) {
+        if (m.applied) names.push_back(wide(m.name, CP_UTF8));
+        else if (m.line.compare(0, 10, "not loaded") == 0) ++left_out;
+    }
+    if (names.empty() && !left_out) return launcher_text("mods_none", L"none in use");
+    const std::wstring failed = left_out ? counted("mods_failed", L"%1 not loaded - see logs\\mods.txt", left_out) : L"";
+    const auto with_note = [](const std::wstring& text, const std::wstring& note) {
+        return note.empty() ? text : text.empty() ? note : text + L"; " + note;
+    };
+    const auto joined = [&](size_t count) {
+        std::wstring text;
+        for (size_t i = 0; i < count; ++i) text += (i ? L", " : L"") + names[i];
+        return text;
+    };
+    const std::wstring whole = with_note(joined(names.size()), failed);
+    RECT r = {};
+    if (names.empty() || !line || !GetClientRect(line, &r) || r.right <= 0 || text_width(line, whole) <= r.right) return whole;
+    for (size_t shown = names.size() - 1; shown >= 1; --shown) {
+        const std::wstring text =
+            with_note(joined(shown) + L" " + counted("mods_more", L"and %1 more", names.size() - shown), failed);
+        if (text_width(line, text) <= r.right) return text;
+    }
+    const std::wstring count = counted("mods_count", L"%1 in use", names.size());
+    if (failed.empty() || text_width(line, with_note(count, failed)) <= r.right) return with_note(count, failed);
+    return with_note(count, counted("mods_failed_short", L"%1 not loaded", left_out));
+}
+
 void relabel(HWND dialog) {
-    if (GetDlgItem(dialog, ID_MODS_STATUS)) SetDlgItemTextW(dialog, ID_MODS_STATUS, status_text().c_str());
+    if (HWND line = GetDlgItem(dialog, ID_MODS_STATUS)) SetWindowTextW(line, status_text(line).c_str());
 }
 
 void add_row(HWND dialog) {
@@ -1197,10 +1236,11 @@ void add_row(HWND dialog) {
     SendMessageW(box, WM_SETFONT, font, FALSE);
     SendMessageW(box, BM_SETCHECK, g_enabled ? BST_CHECKED : BST_UNCHECKED, 0);
     r = dialog_rect(dialog, 60, ROW_Y + 1, 120, 9);
-    HWND line = CreateWindowExW(0, L"STATIC", status_text().c_str(), WS_CHILD | WS_VISIBLE | SS_LEFT | SS_NOPREFIX | SS_ENDELLIPSIS,
+    HWND line = CreateWindowExW(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE | SS_LEFT | SS_NOPREFIX | SS_ENDELLIPSIS,
                                 r.left, r.top, r.right - r.left, r.bottom - r.top, dialog,
                                 reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_MODS_STATUS)), instance, nullptr);
     SendMessageW(line, WM_SETFONT, font, FALSE);
+    SetWindowTextW(line, status_text(line).c_str());   // with its font: the names are measured in it
 }
 
 INT_PTR CALLBACK launcher_proc(HWND dialog, UINT m, WPARAM w, LPARAM l) {
