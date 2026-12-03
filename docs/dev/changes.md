@@ -1344,6 +1344,14 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       save and load, copy and paste, mirror, undo, export and import carry it. The missions' mine markers stay the
       game's: one time in three by the game's own script, and their maps and scripts as they were; a marker's
       row can turn it into a mine with another chance. Help page 16 says it in all six packs.
+  118. R / E turn a selection with track as one block in the editor (editor-objects.md "Turning a selection"): a
+      selection that holds rails (a single rail too) or several objects turns a quarter to the right (R) or left (E)
+      where it stands - the rails laid again in their turned shapes and still joined, the trains, beds, bridges,
+      one-way lines, orders and the things on the track with it, each object a quarter of its looks on. One undo;
+      the result stays selected, so R again turns it on, and four presses give it back. With nothing selected the
+      copy is turned for Ctrl+V. The engine's rail shapes allow quarter turns only (no shape lies halfway). Before,
+      a rail said "lay it again with the Track tool" and a selection of several turned only its first object.
+      Help pages 15 and 43 say it in all six packs.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

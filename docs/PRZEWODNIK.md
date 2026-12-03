@@ -1017,6 +1017,17 @@ nie namalowano. Rozkazy, przyjazdy i plany, które wskazują na odbijany tor, id
 i to, co namalowane na ziemi, zostają, jak były. Gdy nic nie jest zaznaczone, odbija się kopia i `Ctrl+V` wstawi ją taką. Odbicie cofasz jednym
 cofnięciem.
 
+**Obracanie kawałka mapy.** Zaznacz kawałek z torem (ramką przy **RAMKA BIERZE: Z SZYNAMI**
+albo pojedynczą szynę) albo kilka rzeczy i wciśnij `R`: obróci się w miejscu o ćwierć obrotu w prawo, a
+`E` o ćwierć w lewo. Kolejne wciśnięcie obraca o następną ćwiartkę, cztery wracają do początku. Tor
+układa się na nowo obrócony i dalej się łączy - szyny, zwrotnice, podsypka, mosty, linie
+jednokierunkowe - a pociągi, rozkazy i rzeczy na nim jadą razem z nim, każda zwrócona w nową stronę.
+Mapę widać pod kątem, więc obrócony kawałek w jedną stronę się wydłuża, a w drugą skraca: linia 4 szyn w
+dół ekranu staje się linią 4 szyn w poprzek, dłuższą. Tor obraca się tylko o ćwiartki: szyna nie ma
+kształtu pośrodku. Rzeczy z jednym obrazkiem (drzewo, skała) zostają z nim i tylko się przesuwają. Gdy
+nic nie jest zaznaczone, `R` / `E` obracają kopię i `Ctrl+V` wstawi ją taką. Obrót cofasz jednym
+cofnięciem.
+
 **Cienie w terenie.** Postawione obiekty rzucają własne cienie, jak w grze. Tam, gdzie gęsto stoją
 rośliny albo kamienie, te cienie nakładają się na siebie w ciemne plamy; jeśli chcesz, zaznacz je
 (ramka bierze wiele) i kliknij **CIENIE: W TEREN** w wierszu narzędzia Zaznacz: ich cienie zostaną
@@ -1267,7 +1278,7 @@ stoi w ziemi, więc połóż pod nim wodę (Woda i lawa) albo obniż teren. **NA
 |---|---|
 | kółko | powiększenie nad mapą; nad paskiem i jego wierszami nic; w pomocy i palecie: strony |
 | Ctrl+0 | powiększenie z powrotem na 100 % |
-| R / E, Ctrl+kółko | obrót o jeden kierunek obiektu (R w prawo, E w lewo); zawraca pociąg (E: tylko zaznaczony wagon), wrak na torze, semafor przy torze, a w narzędziu Linia jednokierunkowa linię. Fabryka i punkt naprawczy stoją wzdłuż swojego toru; punkt naprawczy R / E zawraca (strona pomocy 15) |
+| R / E, Ctrl+kółko | obrót o jeden kierunek obiektu (R w prawo, E w lewo); zawraca pociąg (E: tylko zaznaczony wagon), wrak na torze, semafor przy torze, a w narzędziu Linia jednokierunkowa linię. Fabryka i punkt naprawczy stoją wzdłuż swojego toru; punkt naprawczy R / E zawraca (strona pomocy 15). Zaznaczenie z szynami albo kilku rzeczy obraca się całe o ćwierć obrotu (strona pomocy 43; gdy nic nie zaznaczono: kopia, do Ctrl+V) |
 | A | następna armia; przy stawianiu: armia następnego obiektu |
 | T | semafor czerwony / zielony; na linii: pchanie tak / nie |
 | L / Shift+L | linia przy zaznaczonym semaforze: wpuszcza / zatrzymuje |

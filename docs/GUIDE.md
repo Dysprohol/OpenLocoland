@@ -1052,6 +1052,16 @@ into the ground stay as they are.
 With nothing selected the copy is mirrored instead, and `Ctrl+V` pastes it so. One undo takes a mirror
 back.
 
+**Turning a piece of the map.** Select a piece with track in it (a box with **BOX TAKES: WITH RAILS**,
+or a single rail) or several things, and press `R`: it turns a quarter to the right where it
+stands, `E` a quarter to the left. Press again for the next quarter; four presses bring it back. The
+track is laid again turned and stays joined - rails, switches, beds, bridges, one-way lines - and the
+trains, orders and things on it come along, each thing facing the turned way. The map is seen at a slant,
+so a turned piece grows longer one way and shorter the other: a line of 4 rails down the screen becomes a
+line of 4 rails across, which is longer. Track can only turn by quarters: a rail has no shape halfway
+between. Things with one picture (a tree, a rock) keep it and only move. With nothing selected, `R` / `E`
+turn your copy, and `Ctrl+V` pastes it so. One undo takes a turn back.
+
 **Shadows in the ground.** Objects you place cast their own shadows, as in the game. Where many plants
 or stones stand close, those shadows pile up into dark patches; if you want, select them (a box takes
 many) and click **SHADOWS: INTO THE GROUND** in the Select tool's row: their shadows are painted into
@@ -1302,7 +1312,7 @@ arched bridge or a span onto it.
 |---|---|
 | wheel | zoom over the map; nothing over the bar and its rows; in the help and the palette: turn the pages |
 | Ctrl+0 | zoom back to 100 % |
-| R / E, Ctrl+wheel | turn by one step of the object's directions (R right, E left). Turn round a train (E: only the selected car), a wreck on the track, a semaphore beside the track, a repair point and, in the Push line tool, the line. A factory follows its track (help page 15) |
+| R / E, Ctrl+wheel | turn by one step of the object's directions (R right, E left). Turn round a train (E: only the selected car), a wreck on the track, a semaphore beside the track, a repair point and, in the Push line tool, the line. A factory follows its track (help page 15). A selection with rails, or of several things, turns as one block by a quarter (help page 43; with nothing selected: the copy, for Ctrl+V) |
 | A | the next army; while placing: the army of the next object |
 | T | semaphore red / green; on a line: pushing on / off |
 | L / Shift+L | a line at the selected semaphore that lets trains in / keeps them out |

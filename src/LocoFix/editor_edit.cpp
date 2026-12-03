@@ -3793,7 +3793,7 @@ void select_several(const std::vector<uint8_t*>& roots, uint8_t* first) {
     if (tool() != Tool::PushLine) g_push_selected = -1;
     const unsigned rails = static_cast<unsigned>(std::count_if(roots.begin(), roots.end(), [](uint8_t* o) { return class_of(o) == B_RAIL; }));
     if (rails)
-        MESSAGE("MsgSelectedTrack", "selected %u objects, %u rails among them - Ctrl+M: mirror (Shift: top-bottom); Ctrl+C: copy; Del: delete",
+        MESSAGE("MsgSelectedTrack", "selected %u objects, %u rails among them - R / E: turn a quarter; Ctrl+M: mirror (Shift: top-bottom); Ctrl+C: copy; Del: delete",
                 static_cast<unsigned>(roots.size()), rails);
     else
         MESSAGE("MsgSelectedSeveral", "selected %u objects - drag: move them all; Shift+arrows: nudge what is off the track; Del: delete; Ctrl+C: copy; Ctrl+click: one in or out",
@@ -3961,9 +3961,14 @@ void turn_texture(int steps);
 //    across to the trains of the other way), a car or a post to place; in the Push line tool the
 //    selected line,
 //  - a factory and a repair point are turned by their track (dragged along it), and so is a
-//    factory, repair point or crate to place; rails are not turned (the Track tool lays them again),
+//    factory, repair point or crate to place,
+//  - a selection that holds rails (a single rail too), or of several objects that are not one train alone: all of
+//    it as one block by a quarter turn, R right, E left (turn_block: the mirror's machinery, editor_mirror.h
+//    "turning"); with nothing selected in the Select tool, the copy for Ctrl+V,
 //  - in the Paint tool's TEXTURE mode the chosen texture's laying, a quarter turn (R right, E left).
 bool placed_along_track(int& direction);   // where the object to place goes, below
+bool turn_block(int steps);                 // a selection with rails or of several: a quarter turn of all of it ("the mirror")
+void turn_clipboard(int quarters);         // nothing selected: the copy for Ctrl+V
 
 void turn(int steps) {
     if (texture_turning()) {
@@ -4052,12 +4057,12 @@ void turn(int steps) {
         push_change('R');
         return;
     }
-    if (g_selection.empty()) return;
-    uint8_t* o = g_selection[0];
-    if (class_of(o) == B_RAIL) {
-        MESSAGE("MsgTurnRail", "a rail is not turned - lay it again with the Track tool");
+    if (g_selection.empty()) {   // the Select tool with nothing selected: the copy, for Ctrl+V (as Ctrl+M mirrors it)
+        if (tool() == Tool::Select) turn_clipboard(steps > 0 ? 1 : -1);
         return;
     }
+    if (turn_block(steps)) return;   // rails in the selection, or several objects: all of it by a quarter turn
+    uint8_t* o = g_selection[0];
     if (is_car(o)) {   // R: the train turns round, E: the car alone in its place of the train
         if (steps < 0) turn_car(o);
         else reverse_train(o);
@@ -12505,23 +12510,122 @@ Look mirrored_look(int nvid, Look now, mirror::Axis a, bool* no_far_side = nullp
 
 int mirrored_piece_direction(int nvid, int direction) { return mirrored_look(nvid, {direction, false}, mirror::Axis::LeftRight, nullptr).direction; }
 
+// The look of an object of `nvid` turned by `quarters` quarter turns with a block (R / E, editor_mirror.h "turning"):
+//  - the rails and what has their 37 frames by their shapes (mirror::rail_direction), a ramp raised where it was;
+//  - a bridge by the line its look lies along: the look whose step is the turned step (across and down change
+//    places, and so do the two diagonals);
+//  - an object of one look keeps it, and so do looks that are kinds of a thing and not turns of it (a tree's five
+//    shapes, looks_in_mirror): there is no picture of it from another side (`kept`);
+//  - the rest a quarter of its looks on: 64 added to its direction where its looks are a multiple of 4 (the look
+//    nDir / 4 further on, exactly - so four turns, or an E after an R, give back the very direction it had), 128
+//    where its looks cover half a turn (the fence 626); a picture drawn turned over faces the mirror image of its
+//    look's way, so it goes the other way round. The lattice is not square on the screen, so the angle that is
+//    honestly a quarter turn of a diagonal way is 50 or 78 and not 64 (mirror::turned_direction): a step of the
+//    looks is the nearest that stays one look for one look (a unit facing along a diagonal track faces along the
+//    turned track within a look or two); a car takes its way from its rails anyway. Of looks not a multiple of 4,
+//    the look nearest to the turned angle; a host of guns of such looks, the turn whose sockets are the turned ones.
+// Unlike a mirror, a turn never turns a picture over: every turned look is the authors' own.
+Look turned_look(int nvid, Look now, int quarters, bool* kept = nullptr) {
+    if (kept) *kept = false;
+    const mirror::Change turn = mirror::Change::turning(quarters);
+    uint8_t* v = vid_by_number(nvid);
+    const int dirs = v ? (std::max)(1, at<int>(v, V_ND_DIR)) : 1;
+    const int direction = now.direction;
+    if (dirs == rail::FRAMES) return {mirror::rail_direction(direction, turn), now.turned};
+    if (const bridges::Kind* k = bridges::kind_of(nvid)) {
+        const int look = bridges::look_of_frame(*k, frame_of(dirs, direction));
+        if (look >= 0) {
+            double ux = k->looks[look].dx, uy = k->looks[look].dy;
+            mirror::turn_offset(ux, uy, quarters);
+            const int to = bridges::look_along(*k, static_cast<float>(ux), static_cast<float>(uy), 20);
+            if (to >= 0) return {direction_of_frame(k->looks[to].frame, dirs), now.turned};
+        }
+    }
+    if (dirs <= 1) {
+        if (kept) *kept = true;
+        return now;
+    }
+    // a step of `per` (64: a quarter of the looks, 128: half of them) for each quarter; turned over, the other way
+    auto steps = [&](int per) { return Look{(direction + (now.turned ? -per : per) * quarters) & 255, now.turned}; };
+    // the angle it faces turned, to the nearest look; drawn turned over it faces the mirror image of its look's way
+    auto angle = [&](int d) {
+        const int faces = now.turned ? mirror::direction(d, mirror::Axis::LeftRight) : d;
+        const int turned = mirror::direction(faces, turn);
+        return now.turned ? mirror::direction(turned, mirror::Axis::LeftRight) : turned;
+    };
+    const int by_angle = to_step(angle(to_step(direction, dirs)), dirs);
+    if (nvid == VID_CRUSHER) return steps(64);   // its form by its track (a quarter a form), its end kept in the low bits (crusher_end)
+    const int c = at<int>(v, V_CLASS);
+    const bool quarter_looks = dirs % 4 == 0;
+    if (nvid == VID_SEMAPHORE || nvid == VID_DEPOT || nvid == VID_WORKSHOP || nvid == VID_SCYLLA || c == B_ENGINE || c == B_UNIT || c == B_AVIA ||
+        c == B_CIV_ROBOT || c == B_CREATURE || c == B_BALLOON)
+        return quarter_looks ? steps(64) : Look{by_angle, now.turned};
+    if (quarter_looks && !sockets_as(nvid, direction, now.turned).empty()) return steps(64);   // a host: its guns follow to its sockets
+    if (const std::vector<Socket> sockets = sockets_as(nvid, direction, now.turned); !sockets.empty()) {
+        auto apart = [&](int d) {   // how far d's sockets are from this turn's, turned
+            const std::vector<Socket> there = sockets_as(nvid, d, now.turned);
+            float sum = there.size() == sockets.size() ? 0.0f : 1000.0f;
+            for (const Socket& s : sockets) {
+                double tx = s.dx, ty = s.dy;
+                mirror::turn_offset(tx, ty, quarters);
+                float nearest = 1000;
+                for (const Socket& t : there) nearest = (std::min)(nearest, std::hypot(static_cast<float>(tx) - t.dx, static_cast<float>(ty) - t.dy));
+                sum += nearest;
+            }
+            return sum;
+        };
+        int best = by_angle;
+        float best_apart = apart(by_angle);
+        for (int k = 0; k < dirs; ++k)
+            if (const float d = apart(direction_of_frame(k, dirs)); d < best_apart - 1.5f) {
+                best_apart = d;
+                best = direction_of_frame(k, dirs);
+            }
+        return {best, now.turned};
+    }
+    const MirrorLooks looks = looks_in_mirror(nvid, frame_of(dirs, direction));
+    if (looks.ok && !looks.turning) {   // kinds of a thing, not turns of it: as an object of one picture
+        if (kept) *kept = true;
+        return now;
+    }
+    if (looks.ok && looks.half_turn && dirs % 2 == 0) return steps(128);   // its looks cover half a turn: a quarter is half of them
+    if (quarter_looks) return steps(64);
+    if (dirs == 2) {   // two looks half a turn apart: none of them is a quarter turn
+        if (kept) *kept = true;
+        return now;
+    }
+    return {by_angle, now.turned};
+}
+
+// The look of an object after a change of its block: mirrored (mirrored_look) or turned (turned_look). `kept`: a mirror
+// top-bottom of an object of one look, or a turn of one, leaves its picture as it is.
+Look changed_look(int nvid, Look now, const mirror::Change& change, bool* kept) {
+    return change.turn() ? turned_look(nvid, now, change.quarters, kept) : mirrored_look(nvid, now, change.axis, kept);
+}
+
 // The copy in the mirror, around its first object: every place from it turned over, every turn the mirrored
 // one, a rail's point the mirrored rail's (its two ends may change places), a post beside the copy's track put
 // across it (the mirror of where it would stand on the other side: to the right of its trains again), a gun to
 // its host's socket and a piece to its slot for the host's new turn. `one`: the objects of one look, which only move.
-void mirror_copy(Copy& copy, mirror::Axis a, unsigned* one = nullptr) {
+// The same for a turn (`change.turn()`, R / E): every place from the first object turned with the lattice
+// (mirror::turn_offset), every look turned (turned_look), a region's sides changing places; a post stays on its side
+// of the track (a turn keeps the trains' right on their right), a polar rat's route only by a half turn (its route
+// can be turned over either way, not turned by a quarter).
+void change_copy(Copy& copy, const mirror::Change& change, unsigned* one = nullptr) {
     std::vector<Clip>& clip = copy.objects;
-    const bool lr = a == mirror::Axis::LeftRight;
+    const bool turn = change.turn();
+    const bool lr = !turn && change.axis == mirror::Axis::LeftRight;
     if (one) *one = 0;
-    std::vector<int> shape(clip.size(), -1);   // the rails' shapes before the mirror
+    std::vector<int> shape(clip.size(), -1);   // the rails' shapes before the change
     for (size_t i = 0; i < clip.size(); ++i)
         if (clip[i].nvid >= 0 && clip_rail(clip[i]) && mirror::rail_frame(clip[i].state.direction) < 3 * rail::SHAPES)
             shape[i] = mirror::rail_frame(clip[i].state.direction) % rail::SHAPES;
     auto turn_end = [&](ClipEnd& e) {
         if (e.rail >= 0 && e.rail < static_cast<int>(clip.size()) && shape[static_cast<size_t>(e.rail)] >= 0)
-            e.end = mirror::rail_end(shape[static_cast<size_t>(e.rail)], e.end, a);
+            e.end = mirror::rail_end(shape[static_cast<size_t>(e.rail)], e.end, change);
     };
     for (Clip& c : clip) {   // the posts across their track: over the line through its rail point (a quarter of the rail from its middle) along the rail
+        if (turn) break;
         if (c.nvid < 0 || c.post.rail < 0 || c.post.rail >= static_cast<int>(clip.size()) || shape[static_cast<size_t>(c.post.rail)] < 0) continue;
         const Clip& r = clip[static_cast<size_t>(c.post.rail)];
         const rail::Vec* ends = rail::ENDS[shape[static_cast<size_t>(c.post.rail)]];
@@ -12536,19 +12640,38 @@ void mirror_copy(Copy& copy, mirror::Axis a, unsigned* one = nullptr) {
     }
     for (size_t i = 0; i < clip.size(); ++i) {
         Clip& c = clip[i];
-        if (lr) c.dx = -c.dx;
-        else c.dy = -c.dy;
+        if (turn) {
+            double dx = c.dx, dy = c.dy;
+            mirror::turn_offset(dx, dy, change.quarters);
+            c.dx = static_cast<float>(dx), c.dy = static_cast<float>(dy);
+        } else if (lr) {
+            c.dx = -c.dx;
+        } else {
+            c.dy = -c.dy;
+        }
         if (c.nvid < 0) continue;
         bool no_far_side = false;
-        const Look look = mirrored_look(c.nvid, {c.state.direction, c.state.mirrored}, a, &no_far_side);
+        const Look look = changed_look(c.nvid, {c.state.direction, c.state.mirrored}, change, &no_far_side);
         c.state.direction = look.direction;
         c.state.mirrored = look.turned;
-        if (c.state.rat >= 0) c.state.rat ^= lr ? 1 : 2;   // a polar rat's route, turned over with it
-        if (one && no_far_side && !c.state.region) ++*one;
+        if (c.state.rat >= 0 && (!turn || (change.quarters & 3) == 2)) c.state.rat ^= turn ? 3 : lr ? 1 : 2;   // a polar rat's route, turned over with it
+        if (one && no_far_side && !turn && !c.state.region) ++*one;
+        if (turn && (change.quarters & 1) && c.state.region) {   // a region's sides change places, each in the other's steps
+            const float w = c.state.region_w;
+            c.state.region_w = c.state.region_h * static_cast<float>(rail::HALF_X / rail::HALF_Y);
+            c.state.region_h = w * static_cast<float>(rail::HALF_Y / rail::HALF_X);
+        }
         for (ClipEnd* e : {&c.front, &c.front_to, &c.rear, &c.rear_to, &c.post, &c.order_at}) turn_end(*e);
         if (c.state.patrol && c.state.order == TASK_AREA) {   // a watched area's middle, from the copy's first object (clip_of)
-            if (lr) c.state.patrol_x = -c.state.patrol_x;
-            else c.state.patrol_y = -c.state.patrol_y;
+            if (turn) {
+                double px = c.state.patrol_x, py = c.state.patrol_y;
+                mirror::turn_offset(px, py, change.quarters);
+                c.state.patrol_x = static_cast<int>(std::lround(px)), c.state.patrol_y = static_cast<int>(std::lround(py));
+            } else if (lr) {
+                c.state.patrol_x = -c.state.patrol_x;
+            } else {
+                c.state.patrol_y = -c.state.patrol_y;
+            }
         }
     }
     for (ClipLine& l : copy.lines) {
@@ -12602,6 +12725,8 @@ void mirror_copy(Copy& copy, mirror::Axis a, unsigned* one = nullptr) {
     }
 }
 
+void mirror_copy(Copy& copy, mirror::Axis a, unsigned* one = nullptr) { change_copy(copy, mirror::Change::mirror(a), one); }
+
 UiText mirror_word(mirror::Axis a) {
     return a == mirror::Axis::LeftRight ? UiText{"WordMirrorLeftRight", "left-right"} : UiText{"WordMirrorTopBottom", "top-bottom"};
 }
@@ -12629,25 +12754,50 @@ void mirror_clipboard(mirror::Axis a) {
             one_look_note(one).c_str());
 }
 
+UiText turn_word(int quarters) {
+    return quarters > 0 ? UiText{"WordTurnQuarterRight", "a quarter turn to the right"} : UiText{"WordTurnQuarterLeft", "a quarter turn to the left"};
+}
+
+// R / E in the Select tool with nothing selected: the copy turned - Ctrl+V pastes it so, in another editor too.
+void turn_clipboard(int quarters) {
+    Copy copy;
+    if (!copy_to_paste(copy, true)) {
+        MESSAGE("MsgTurnNothing", "nothing to turn - select objects or track first (or copy them: then the copy is turned for Ctrl+V)");
+        return;
+    }
+    change_copy(copy, mirror::Change::turning(quarters));
+    g_clip = copy;
+    const bool shared = clip_to_clipboard(g_clip);
+    patch::log("edit: turn - the copy of %u objects turned %+d quarter%s", static_cast<unsigned>(g_clip.objects.size()), quarters,
+               shared ? ", on the clipboard too" : ", the clipboard would not take it");
+    MESSAGE("MsgTurnedCopy", "the copy turned by %s (%s) - Ctrl+V pastes it so", turn_word(quarters).get(), copy_summary(g_clip).c_str());
+}
+
 // Ctrl+M, Ctrl+Shift+M, the Select tool's MIRROR, the Menu's MIRROR: the selection mirrored where it stands,
 // one step of the history (above); with nothing selected, the copy.
 // `shift`, not null: the selection moved by shift->dx, dy instead of mirrored - a drag of several with rails in it
 // (drop_several): the rails laid again at the new place, on the map's lattice by the nearest rail end as a paste
 // puts them (track_place), the trains on them, what stands by them and the lines between their points with them.
+// A turn (`change.turn()`: R / E on a selection with rails or of several, turn_block) is the same as a mirror in place,
+// around a point of the rails' lattice nearest to the middle of the rails' ends (so the turned rails lie on the same
+// lattice; without rails the middle of the objects): the copy turned (change_copy), the rails laid again in their turned
+// shapes, what stands on them, the trains, the lines and the mission's points with them.
 struct Shift {
     float dx = 0, dy = 0;
 };
-void transform_selection(mirror::Axis a, const Shift* shift) {
+void change_selection(const mirror::Change& change, const Shift* shift) {
+    const mirror::Axis a = change.axis;
+    const bool turn = !shift && change.turn();
     const std::vector<uint8_t*> roots = selected_roots();
     if (roots.empty()) {
-        if (!shift) mirror_clipboard(a);
+        if (!shift) turn ? turn_clipboard(change.quarters) : mirror_clipboard(a);
         return;
     }
     if (!shift) {   // (a drag lets go itself)
-        end_strokes("mirror");
+        end_strokes(turn ? "turn" : "mirror");
         end_line();
     }
-    const bool lr = a == mirror::Axis::LeftRight;
+    const bool lr = !turn && a == mirror::Axis::LeftRight;
     std::vector<uint8_t*> rails, chosen;   // the selected rails; all the mirror takes, the one clicked last first
     std::set<uint8_t*> dots;               // the selected rails' points
     std::vector<uint8_t*> cars;            // the selected trains' cars
@@ -12717,7 +12867,8 @@ void transform_selection(mirror::Axis a, const Shift* shift) {
     std::vector<int> line_src;
     std::map<uint8_t*, ClipEnd> rail_points;
     if (list.empty() || !clip_of(list, piece, &src, &line_src, nullptr, &rail_points, &under)) {   // only cars standing on no rail
-        MESSAGE("MsgMirrorCarsOff", "nothing mirrored: the selected train cars stand on no rails");
+        if (turn) MESSAGE("MsgTurnCarsOff", "nothing turned: the selected train cars stand on no rails");
+        else MESSAGE("MsgMirrorCarsOff", "nothing mirrored: the selected train cars stand on no rails");
         return;
     }
     if (for_cars) patch::log("edit: mirror - %u rails and bridge pieces under the selected trains taken with them", for_cars);
@@ -12737,6 +12888,19 @@ void transform_selection(mirror::Axis a, const Shift* shift) {
     const float ax = at<float>(src[0], O_X), ay = at<float>(src[0], O_Y);
     float ox = lr ? static_cast<float>(lo_x + hi_x - ax) : ax, oy = lr ? ay : static_cast<float>(lo_y + hi_y - ay);
     if (shift) ox = ax + shift->dx, oy = ay + shift->dy;
+    // a turn's middle: the point of the rails' lattice nearest to the middle of their ends (of the first rail's end 0)
+    double tx = (lo_x + hi_x) / 2, ty = (lo_y + hi_y) / 2;
+    if (turn) {
+        if (!rails.empty()) {
+            const rail::Point e = rail::end_of(rail_shape_of(nvid_of(rails[0]), at<float>(rails[0], O_X), at<float>(rails[0], O_Y),
+                                                             at<float>(rails[0], O_Z), at<int>(rails[0], O_DIRECTION)), 0);
+            tx = e.x + std::round((tx - e.x) / rail::HALF_X) * rail::HALF_X;
+            ty = e.y + std::round((ty - e.y) / rail::HALF_Y) * rail::HALF_Y;
+        }
+        double dx = ax - tx, dy = ay - ty;
+        mirror::turn_offset(dx, dy, change.quarters);
+        ox = static_cast<float>(tx + dx), oy = static_cast<float>(ty + dy);
+    }
     // what the mission holds by map points follows what it points at: a train's order (its rail point, the object
     // it is to attack, the area a mirrored train watches), an arrival's entry and task points, a factory plan's
     // and a start train's points - each on a rail point of the mirrored rails goes to that point's new place
@@ -12790,7 +12954,50 @@ void transform_selection(mirror::Axis a, const Shift* shift) {
         follow(train.x2, train.y2, nullptr);
     }
     unsigned one = 0;
-    if (!shift) mirror_copy(piece, a, &one);
+    if (!shift) change_copy(piece, change, &one);
+    // the block's own rails as the track's rules see them, alone: the places among them where a rail end joins nothing
+    // (rail::track_report with the loose ends) - a turn leaves as many (logged in test mode)
+    auto open_ends = [](const std::vector<uint8_t*>& block) {
+        std::vector<rail::Rail> those;
+        for (uint8_t* r : block)
+            if (r && !removed(r) && class_of(r) == B_RAIL)
+                those.push_back(rail_shape_of(nvid_of(r), at<float>(r, O_X), at<float>(r, O_Y), at<float>(r, O_Z), at<int>(r, O_DIRECTION)));
+        unsigned open = 0;
+        for (const rail::Problem& p : rail::track_report(those, true)) open += p.kind != rail::Joint::Twice;
+        return open;
+    };
+    const unsigned open_before = turn && g_test ? open_ends(rails) : 0;
+    // every rail's place, height and shape and every other object's place, turn and look, as one number (four turns
+    // give back the number before the first; test mode)
+    auto block_signature = [](const std::vector<uint8_t*>& block_rails, const std::vector<uint8_t*>& others) {
+        auto hash = [](std::vector<std::string> places) {
+            std::sort(places.begin(), places.end());
+            uint64_t h = 1469598103934665603ull;
+            for (const std::string& p : places)
+                for (char ch : p) h = (h ^ static_cast<uint8_t>(ch)) * 1099511628211ull;
+            return h;
+        };
+        std::vector<std::string> track, things;
+        for (uint8_t* m : block_rails) {
+            const rail::Rail q = rail_shape_of(nvid_of(m), at<float>(m, O_X), at<float>(m, O_Y), at<float>(m, O_Z), at<int>(m, O_DIRECTION));
+            track.push_back(ui_printf("%.2f,%.2f,%.0f/%d/%d,%d", q.x, q.y, at<float>(m, O_Z), q.shape, q.z0, q.z1));
+        }
+        for (uint8_t* o : others)
+            if (!removed(o))
+                things.push_back(ui_printf("VID%d@%.1f,%.1f,%.0f/d%d%s", nvid_of(o), at<float>(o, O_X), at<float>(o, O_Y), at<float>(o, O_Z),
+                                           at<int>(o, O_DIRECTION), mirrored::is(o) ? "m" : ""));
+        std::string listed;   // the objects themselves, a few
+        for (size_t i = 0; i < things.size() && i < 8; ++i) listed += " " + things[i];
+        return ui_printf("%u rails %016llx, %u objects %016llx:%s", static_cast<unsigned>(track.size()), static_cast<unsigned long long>(hash(track)),
+                         static_cast<unsigned>(things.size()), static_cast<unsigned long long>(hash(things)), listed.c_str());
+    };
+    std::string signature_before;
+    if (turn && g_test && !rails.empty()) {
+        std::vector<uint8_t*> others;
+        for (size_t i = 0; i < src.size(); ++i)
+            if (class_of(src[i]) != B_RAIL && !clip_bed(piece, i)) others.push_back(src[i]);
+        signature_before = block_signature(rails, others);
+    }
 
     std::vector<uint8_t*> touched = src;   // the step's objects: the mirrored, the cars that go, every other car
     touched.insert(touched.end(), doomed.begin(), doomed.end());
@@ -12841,8 +13048,12 @@ void transform_selection(mirror::Axis a, const Shift* shift) {
         if (c.state.direction != at<int>(o, O_DIRECTION) || at<uint8_t*>(o, O_LINK)) set_direction(o, c.state.direction);
         if (c.state.mirrored != mirrored::is(o)) mirrored::set(o, c.state.mirrored);
         if (c.state.rat >= 0) give_rat_route_code(o, c.state.rat);
+        if (turn && is_region(o)) {   // its sides changed places (change_copy)
+            at<float>(o, RG_WIDTH) = c.state.region_w;
+            at<float>(o, RG_HEIGHT) = c.state.region_h;
+        }
         if (g_test)
-            patch::log("edit: mirror: VID %d at %.1f,%.1f,%.1f direction %d%s -> %.1f,%.1f,%.1f direction %d%s%s", nvid_of(o), before[i].x, before[i].y,
+            patch::log("edit: %s: VID %d at %.1f,%.1f,%.1f direction %d%s -> %.1f,%.1f,%.1f direction %d%s%s", turn ? "turn" : "mirror", nvid_of(o), before[i].x, before[i].y,
                        before[i].z, before[i].direction, before[i].mirrored ? " turned over" : "", at<float>(o, O_X), at<float>(o, O_Y),
                        at<float>(o, O_Z), at<int>(o, O_DIRECTION), mirrored::is(o) ? " turned over" : "", c.host >= 0 ? " (on its host)" : "");
     }
@@ -12881,6 +13092,11 @@ void transform_selection(mirror::Axis a, const Shift* shift) {
         if (shift) {
             order->second.x += static_cast<int>(std::lround(ox - ax));
             order->second.y += static_cast<int>(std::lround(oy - ay));
+        } else if (turn) {   // its middle on the map (the screen point's y + its height) turned around the turn's middle
+            double dx = order->second.x - tx, dy = order->second.y + order->second.z - ty;
+            mirror::turn_offset(dx, dy, change.quarters);
+            order->second.x = static_cast<int>(std::lround(tx + dx));
+            order->second.y = static_cast<int>(std::lround(ty + dy - order->second.z));
         } else if (lr) order->second.x = static_cast<int>(std::lround(lo_x + hi_x - order->second.x));
         else order->second.y = static_cast<int>(std::lround(lo_y + hi_y - (order->second.y + order->second.z) - order->second.z));
         ++followed;
@@ -12905,16 +13121,16 @@ void transform_selection(mirror::Axis a, const Shift* shift) {
         lines_gone = remove_broken_lines(ok_before, script_lines);
     }
     // one step of the history: the old rails first, in the map's order - an undo lays them again in it
-    std::vector<size_t> turn(touched.size());
-    for (size_t i = 0; i < turn.size(); ++i) turn[i] = i;
+    std::vector<size_t> in_order(touched.size());
+    for (size_t i = 0; i < in_order.size(); ++i) in_order[i] = i;
     auto old_rail = [&](size_t i) { return i < src.size() && class_of(src[i]) == B_RAIL; };
-    std::stable_sort(turn.begin(), turn.end(), [&](size_t l, size_t r) {
+    std::stable_sort(in_order.begin(), in_order.end(), [&](size_t l, size_t r) {
         if (old_rail(l) != old_rail(r)) return old_rail(l);
         return old_rail(l) && piece.objects[l].order < piece.objects[r].order;
     });
     std::vector<uint8_t*> objects;
     std::vector<State> was;
-    for (size_t i : turn) {
+    for (size_t i : in_order) {
         objects.push_back(touched[i]);
         was.push_back(before[i]);
     }
@@ -12923,7 +13139,7 @@ void transform_selection(mirror::Axis a, const Shift* shift) {
         was.push_back(state_of(m));
         was.back().present = false;
     }
-    commit(shift ? UiText{"OpMove", "move"} : UiText{"OpMirror", "mirror"}, objects, was);
+    commit(shift ? UiText{"OpMove", "move"} : turn ? UiText{"OpTurn", "turn"} : UiText{"OpMirror", "mirror"}, objects, was);
     Operation& op = g_undo.back();
     if (!laid.grid.empty()) {
         op.grid = laid.grid;
@@ -12971,7 +13187,28 @@ void transform_selection(mirror::Axis a, const Shift* shift) {
                    static_cast<unsigned>(std::count_if(laid.made.begin(), laid.made.end(), [](uint8_t* o) { return class_of(o) == B_RAIL; })),
                    laid.refused, static_cast<unsigned>(ride.size()) - cars_lost, static_cast<unsigned>(doomed.size()) + cars_lost,
                    static_cast<unsigned>(piece.lines.size()), lines_gone, followed, static_cast<unsigned>(laid.grid.size()));
-    else
+    else if (turn) {
+        patch::log("edit: turn %+d quarter around %.2f,%.2f: %u objects of the selection, %u rails laid (%u refused), %u cars on them, %u cars taken "
+                   "away, %u push lines moved, %u gone, %u of the mission's points followed, %u cells of ground",
+                   change.quarters, tx, ty, static_cast<unsigned>(src.size()),
+                   static_cast<unsigned>(std::count_if(laid.made.begin(), laid.made.end(), [](uint8_t* o) { return class_of(o) == B_RAIL; })),
+                   laid.refused, static_cast<unsigned>(ride.size()) - cars_lost, static_cast<unsigned>(doomed.size()) + cars_lost,
+                   static_cast<unsigned>(piece.lines.size()), lines_gone, followed, static_cast<unsigned>(laid.grid.size()));
+        if (g_test && !rails.empty()) {   // the block's own rails alone: their open ends, and every rail's place and shape
+            std::vector<uint8_t*> made_rails;
+            for (uint8_t* m : laid.made)
+                if (class_of(m) == B_RAIL) made_rails.push_back(m);
+            for (size_t i = 0; i < src.size(); ++i)   // (a rail the map had there already was taken, not laid)
+                if (class_of(src[i]) == B_RAIL && laid.of[i] && std::find(made_rails.begin(), made_rails.end(), laid.of[i]) == made_rails.end())
+                    made_rails.push_back(laid.of[i]);
+            patch::log("edit: turn: the block's own %u rails - %u places where an end joins nothing among them before, %u after", static_cast<unsigned>(rails.size()),
+                       open_before, open_ends(made_rails));
+            std::vector<uint8_t*> others;
+            for (size_t i = 0; i < src.size(); ++i)
+                if (class_of(src[i]) != B_RAIL && !clip_bed(piece, i)) others.push_back(src[i]);
+            patch::log("edit: turn: the block before - %s; now - %s", signature_before.c_str(), block_signature(made_rails, others).c_str());
+        }
+    } else
     patch::log("edit: mirror %s around %s %.2f: %u objects of the selection, %u rails laid (%u refused), %u cars on them, %u cars taken away, "
                "%u push lines moved, %u gone, %u of the mission's points followed, %u cells of ground",
                mirror_word(a).english, lr ? "x" : "y", lr ? cx : cy, static_cast<unsigned>(src.size()),
@@ -12983,7 +13220,10 @@ void transform_selection(mirror::Axis a, const Shift* shift) {
     auto notes = [&] {   // (asked once in the pack's language and once in English, for the log)
         std::string text = one_look_note(one);
         if (laid.refused) text += ui_printf(ui_format("MsgRailsRefused", " - %u rails not laid: a point there already has 6 rails"), laid.refused);
-        if (!doomed.empty() || cars_lost)
+        if ((!doomed.empty() || cars_lost) && turn)
+            text += ui_printf(ui_format("MsgTurnCarsGone", " - %u train cars taken away: their train stood only partly on the turned rails"),
+                              static_cast<unsigned>(doomed.size()) + cars_lost);
+        else if (!doomed.empty() || cars_lost)
             text += ui_printf(ui_format("MsgMirrorCarsGone", " - %u train cars taken away: their train stood only partly on the mirrored rails"),
                               static_cast<unsigned>(doomed.size()) + cars_lost);
         if (cars_stay) text += ui_printf(ui_format("MsgMirrorCarsStay", " - %u train cars stay: they stand on no rails"), cars_stay);
@@ -12994,11 +13234,33 @@ void transform_selection(mirror::Axis a, const Shift* shift) {
     };
     if (shift)
         MESSAGE("MsgMovedBlock", "moved with the track by %+.0f,%+.0f: %s%s", ox - ax, oy - ay, copy_summary(piece).c_str(), notes().c_str());
+    else if (turn)
+        MESSAGE("MsgTurnedBlock", "turned by %s: %s - R / E again for the next quarter%s", turn_word(change.quarters).get(), copy_summary(piece).c_str(),
+                notes().c_str());
     else
         MESSAGE("MsgMirrored", "mirrored %s: %s%s", mirror_word(a).get(), copy_summary(piece).c_str(), notes().c_str());
 }
 
+void transform_selection(mirror::Axis a, const Shift* shift) { change_selection(mirror::Change::mirror(a), shift); }
 void mirror_selection(mirror::Axis a) { transform_selection(a, nullptr); }
+
+// R / E on a selection that holds rails, or of several objects that are not one train alone: the whole of it turned
+// by a quarter turn as one block (change_selection), R to the right, E to the left; one step of the history, the
+// result selected, so R again turns it on.
+bool turn_block(int steps) {
+    const std::vector<uint8_t*> roots = selected_roots();
+    const bool rails = std::any_of(roots.begin(), roots.end(), [](uint8_t* o) { return class_of(o) == B_RAIL; });
+    if (!rails) {
+        if (roots.size() < 2) return false;
+        if (std::all_of(roots.begin(), roots.end(), [](uint8_t* o) { return is_car(o); })) {   // one train alone: R turns it round, as a car
+            const std::vector<uint8_t*> train = train_of(roots[0]);
+            if (std::all_of(roots.begin(), roots.end(), [&](uint8_t* o) { return std::find(train.begin(), train.end(), o) != train.end(); }))
+                return false;
+        }
+    }
+    change_selection(mirror::Change::turning(steps > 0 ? 1 : -1), nullptr);
+    return true;
+}
 
 // The rail point of the track `c` stands on (what its links reach) nearest to the screen point sx, sy.
 uint8_t* nearest_own_dot(uint8_t* c, float sx, float sy) {
