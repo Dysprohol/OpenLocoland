@@ -236,6 +236,13 @@ struct DepthRepair {
 };
 DepthRepair ground_depth_repair(const std::string& image, float x, float y, const short* grid, int gw, int gh,
                                 const std::vector<DepthRail>& rails, const std::function<int(float, float)>& liquid, bool fix);
+// The same for the rails alone, on the picture in memory, after the editor's own tools (a line laid, a stroke of the Ground
+// height or Water tool): under each rail's footprint a pixel more than half a level over the ground seen there goes down to
+// it (not below a liquid's surface), so no tool leaves a rail drawn behind the ground's picture. Only the columns of the
+// rails are walked. `under_rails` and `rails_over` as above. Call it inside a stroke (ground_stroke_begin), so the step's
+// patch of the history holds it.
+DepthRepair ground_rails_put_down(const short* grid, int gw, int gh, const std::vector<DepthRail>& rails,
+                                  const std::function<int(float, float)>& liquid);
 // Saving (editor.cpp save_map): whether the picture was painted and has to be written with the map;
 // the image file it is written as for the map file `map` (a game path) - <map's folder>\<name>.vid,
 // never a campaign ground's name; ground_write writes the picture into `file` a tile at a time (the

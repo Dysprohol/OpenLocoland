@@ -911,7 +911,7 @@ normal one - and the first message after the bar is built at another scale clear
 that bar gets. Messages are one line each, with no wrapping: the longest
 objective is 48 letters (German), the longest event message 44 - 1728 px at three times, inside
 2560. While the settings page is open its preview (`menu_version.cpp`) shows the bottom of the window as
-the game will lay it out there: the bar at the interface's size across the window (`vidarpreview.bmp`,
+the game will lay it out there: the bar at the interface's size across the window (`vid\barpreview.bmp`,
 `patch_data.make_bar_preview`: the bar's own pictures laid out as `Player_ShowStateBar` lays them out on a
 screen 3840 px wide, the middle of it enlarged pixel by pixel - it matches a 1x screenshot of the game's
 bar within the 16-bit colours' rounding) and the minimap's frame at its size on it in the corner.

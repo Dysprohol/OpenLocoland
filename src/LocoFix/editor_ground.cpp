@@ -2143,6 +2143,78 @@ DepthRepair ground_depth_repair(const std::string& image, float x, float y, cons
     return d;
 }
 
+DepthRepair ground_rails_put_down(const short* grid, int gw, int gh, const std::vector<DepthRail>& rails,
+                                  const std::function<int(float, float)>& liquid) {
+    DepthRepair d;
+    if (!grid || !g_ready || rails.empty()) return d;
+    const Grid t{grid, gw, gh};
+    // the rails' footprints as ground_depth_repair draws them (15 px round each line, 7 px up), in their box only
+    constexpr float R = 15;
+    float l = 1e9f, tp = 1e9f, r = -1e9f, b = -1e9f;
+    for (const DepthRail& rl : rails)
+        for (int k = 0; k < 3; ++k) {
+            l = (std::min)(l, rl.x[k] - g_left - R - 1);
+            r = (std::max)(r, rl.x[k] - g_left + R + 1);
+            tp = (std::min)(tp, rl.y[k] - rl.level[k] - 7 - g_top - R - 1);
+            b = (std::max)(b, rl.y[k] - rl.level[k] - 7 - g_top + R + 1);
+        }
+    const int bx0 = (std::max)(0, static_cast<int>(std::floor(l))), by0 = (std::max)(0, static_cast<int>(std::floor(tp)));
+    const int bx1 = (std::min)(g_w - 1, static_cast<int>(std::ceil(r))), by1 = (std::min)(g_h - 1, static_cast<int>(std::ceil(b)));
+    if (bx1 < bx0 || by1 < by0) return d;
+    const int bw = bx1 - bx0 + 1, bh = by1 - by0 + 1;
+    std::vector<bool> foot(static_cast<size_t>(bw) * bh, false);
+    for (size_t n = 0; n < rails.size(); ++n) {
+        const DepthRail& rl = rails[n];
+        bool hidden = false;
+        for (int k = 0; k <= 64; ++k) {
+            const int seg = k < 32 ? 0 : 1;
+            const float f = (k - 32 * seg) / 32.0f;
+            const float sx = rl.x[seg] + (rl.x[seg + 1] - rl.x[seg]) * f, sy = rl.y[seg] + (rl.y[seg + 1] - rl.y[seg]) * f;
+            const float lv = rl.level[seg] + (rl.level[seg + 1] - rl.level[seg]) * f;
+            const float cx = sx - g_left, cy = sy - lv - 7 - g_top;
+            for (int py = static_cast<int>(std::floor(cy - R)); py <= static_cast<int>(std::ceil(cy + R)); ++py)
+                for (int px = static_cast<int>(std::floor(cx - R)); px <= static_cast<int>(std::ceil(cx + R)); ++px)
+                    if (px >= bx0 && py >= by0 && px <= bx1 && py <= by1 &&
+                        (px + 0.5f - cx) * (px + 0.5f - cx) + (py + 0.5f - cy) * (py + 0.5f - cy) <= R * R)
+                        foot[static_cast<size_t>(py - by0) * bw + px - bx0] = true;
+            // hidden before: the picture more than about 4 levels over the line just above it (as ground_depth_repair)
+            if (k % 8 == 0)
+                for (int dy = -10; dy <= -4 && !hidden; dy += 3) {
+                    const int px = static_cast<int>(std::floor(sx - g_left)), py = static_cast<int>(std::floor(sy - lv + dy - g_top));
+                    if (px >= 0 && py >= 0 && px < g_w && py < g_h && (g_heights[static_cast<size_t>(py) * g_w + px] - 1026) / 8.0f - lv > 3.5f)
+                        hidden = true;
+                }
+        }
+        if (hidden) ++d.rails_over;
+    }
+    int px0 = g_w, py0 = g_h, px1 = -1, py1 = -1;
+    each_seen(t, static_cast<int>(std::floor(bx0 + g_left)), static_cast<int>(std::ceil(bx1 + g_left)) + 1, g_w, g_h, g_left, g_top,
+              [&](int px, int py, int gx, int row, float, float z) {
+                  if (px < bx0 || px > bx1 || py < by0 || py > by1 || !foot[static_cast<size_t>(py - by0) * bw + px - bx0]) return;
+                  const size_t i = static_cast<size_t>(py) * g_w + px;
+                  float to = 1026 + 8 * z;
+                  if ((g_heights[i] - to) / 8 <= 0.5f) return;
+                  const int lq = liquid ? liquid(static_cast<float>(gx), static_cast<float>(row)) : -1;
+                  if (lq >= 0 && to < 1026 + 8 * (lq + 1)) {
+                      to = static_cast<float>(1026 + 8 * (lq + 1));
+                      ++d.by_liquid;
+                      if (g_heights[i] <= to) return;
+                  }
+                  ++d.under_rails;
+                  g_heights[i] = static_cast<uint16_t>(std::lround(std::floor(to)));
+                  px0 = (std::min)(px0, px);
+                  py0 = (std::min)(py0, py);
+                  px1 = (std::max)(px1, px);
+                  py1 = (std::max)(py1, py);
+              });
+    if (px1 >= px0) {
+        touch(px0, py0);
+        touch(px1, py1);
+        upload(px0, py0, px1 + 1, py1 + 1);
+    }
+    return d;
+}
+
 double ground_clock() {
     static LARGE_INTEGER frequency = {};
     if (!frequency.QuadPart) QueryPerformanceFrequency(&frequency);

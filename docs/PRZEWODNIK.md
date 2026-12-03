@@ -613,7 +613,9 @@ przykrywa szyn, a gdy szyny są z każdej strony, nie pojawia się (to samo mów
 Menu → **SPRAWDZ TORY** prowadzi po kolei przez miejsca do sprawdzenia: kamera staje na każdym, wokół
 jest żółty pierścień, a wiersz mówi, co jest nie tak. `J` - następne, `Shift+J` - poprzednie, `Esc` -
 koniec. Gdy nie ma czego sprawdzać, okienko na środku ekranu mówi, że tory są w porządku. Podsumowanie
-jest na stronie 33 pomocy.
+jest na stronie 33 pomocy. Najpierw odsłania szyny, które zakrywa obraz terenu (widać tylko końce
+podkładów): obraz schodzi pod nimi w dół, jedno cofnięcie. Edytor robi to sam po położeniu torów,
+kształtowaniu terenu albo wodzie przy szynach.
 
 Główną linię połóż jak w misjach: **zza zachodniej krawędzi** (przewiń widok nad siatkę) przez mapę,
 żeby pociągi przyjeżdżały i odjeżdżały poza zasięgiem wzroku. Potem zrób bocznicę na fabrykę:

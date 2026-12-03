@@ -657,7 +657,7 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
   49. the settings page's preview (`menu_version.cpp`): while the page is open the bottom of the window
       shows the state bar at the interface's size the game would use there, across the window, and the
       minimap's frame at its size on it in the corner - one picture where they will stand, following a
-      click on either row; it replaces the corner's minimap-only preview (`vidarpreview.bmp`, made by
+      click on either row; it replaces the corner's minimap-only preview (`vid\barpreview.bmp`, made by
       `build.py` from the bar's own pictures),
   50. the selected-slot marker off the screen (`depot_rows.cpp`, `BUGS.md` F31): the engine hides it by moving
       it 1000 px left, which leaves it on a screen wider than about 1960 px (a white frame at x 280 on a 2560
@@ -1440,6 +1440,17 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       every rail of the map, one undo step. The dots of the preview turn red, and the hint and the status line say
       "the bed away". The right button does what it did, whatever the kind. NONE belongs to this row only: the bed
       LAY TRACK's UNDER IT, B and V give new track stays as it was. Help page 19 names NONE in all six packs.
+  130. rails out from under the ground in the editor (`editor_edit.cpp`, `editor_ground.cpp`, editor-ground.md "The
+      relief and the heights of objects", editor-objects.md "The ground under rising rails"; the maintainer's map of
+      2026-12-03): rails laid on ground he had shaped showed only their sleepers' ends - the ground's picture stood over
+      them, and only a map's load put it down. Now the picture under the rails is put down to the ground after every
+      tool of the editor that lays rails or shapes the ground near them (a line, Ground height, Water, a paste, a
+      building), in the same step of the history, and Check the track does it for the whole map first. The ground a
+      line is laid on is its level three cells wide (the ring round the cells it crosses at its level too, the half
+      way one ring further out): a cutting no longer hides one of the rails, and a gravel bed on a raised or lowered
+      line no longer shows its embankment torn into bites along diagonals and curves. A Ground height stroke that
+      leaves the track's cells as they are (TRACK: NOT COVERED) says so in the status line, with how many. The
+      editor's texts MsgBedObjects and MsgBedBand, missing in every pack, are there now.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
