@@ -5919,6 +5919,7 @@ std::vector<rail::Point> g_line;   // the points of the line being laid
 std::vector<rail::Vec> g_line_ends;   // the end vector of each of its rails at its far end
 int g_line_level = 0;              // its ground level (plain rails stand 4 below, their points 6 above)
 bool g_line_level_known = false;   // false until the first rail of a new line is laid
+bool g_line_on_rail = false;       // the line starts on a lying rail (its end or middle): its level is that rail's (start_line)
 // the line's ground so far: the cells its rails cross and every cell's height before the line,
 // so a line laid in one go flattens exactly as map_tool.py track does for the whole track
 std::set<rail::Cell> g_line_cells;
@@ -6352,11 +6353,16 @@ rail::Point mouse_on_level(int level) {
 
 // Where a line would start: the end of a rail of the map near the cursor, or the point of the
 // lattice of the nearest rail end (0, 0 without rails).
-rail::Point line_start(const std::vector<RailObject>& rails) {
+// `level`: the level of a line going on from the rail end or middle found - that rail's height there, the one drawn
+// nearest the cursor where rails at two heights end at one point (rail_ending_at takes the first); `on`: 0 none (a free
+// start), 1 a rail's end, 2 a straight rail's middle.
+rail::Point line_start(const std::vector<RailObject>& rails, int* level = nullptr, int* on = nullptr) {
     uint8_t* w = world();
     const float x = at<float>(w, W_CAMERA_X) + g_mouse.x, screen_y = at<float>(w, W_CAMERA_Y) + g_mouse.y;
     rail::Point best = {0, 0};
     double best_distance = 1e9;
+    int best_level = 0, middle_level = 0;
+    if (on) *on = 0;
     for (const RailObject& r : rails)
         for (int i = 0; i < 2; ++i) {
             const rail::Point e = rail::end_of(r.rail, i);
@@ -6368,6 +6374,7 @@ rail::Point line_start(const std::vector<RailObject>& rails) {
             if (d < best_distance) {
                 best_distance = d;
                 best = {rail::round3(e.x), rail::round3(e.y)};
+                best_level = rail::height_of(r.rail, i) - rail::ALTITUDE + 4;
             }
         }
     // the middle of a straight rail counts as its ends do (rail_middle_at: a line from there goes along it)
@@ -6379,10 +6386,19 @@ rail::Point line_start(const std::vector<RailObject>& rails) {
             if (d < middle_distance) {
                 middle_distance = d;
                 middle = {rail::round3(r.rail.x), rail::round3(r.rail.y)};
+                middle_level = r.rail.z0 - rail::ALTITUDE + 4;
             }
         }
-    if (middle_distance < 20 && middle_distance < best_distance) return middle;
-    if (best_distance < 20) return best;
+    if (middle_distance < 20 && middle_distance < best_distance) {
+        if (level) *level = middle_level;
+        if (on) *on = 2;
+        return middle;
+    }
+    if (best_distance < 20) {
+        if (level) *level = best_level;
+        if (on) *on = 1;
+        return best;
+    }
     float mx, my, mz;   // the map point under the cursor, on the ground (as placing finds it)
     map_point(g_mouse, vid_by_number(VID_RAIL), mx, my, mz);
     const double y = my - 4;   // a rail stands 4 below the ground
@@ -7096,7 +7112,10 @@ struct BridgeRun {
         int deck = g_line_level;
         // a ramp (RAILS GO: UP / DOWN) climbs by its own steps: the last one up to a deck ends at its edge, and
         // taking the deck's level there broke the climb in two (a run of 2026-11-30 stopped the train there)
-        if (g_ramp || !bridge_aim(mouse, deck)) return;
+        // a line going on from a lying rail keeps that rail's height: a deck under it at another level (the maintainer's
+        // map of 2026-12-03: bridge pieces 4 under his line) laid the run 4 under the rail it starts from - two heights,
+        // not linked, at both ends
+        if (g_ramp || g_line_on_rail || !bridge_aim(mouse, deck)) return;
         on = true;
         g_line_level = deck;
         g_line_level_known = true;
@@ -7697,6 +7716,7 @@ void end_line() {
     g_under_chain = UnderChain();
     g_way = 0;
     g_ways.valid = false;
+    g_line_on_rail = false;
 }
 
 void set_snap(bool on) {
@@ -7719,26 +7739,38 @@ void set_ramp(int ramp) {
 // the rail end or the ground where it would start.
 int g_preview_level = 0;   // draw_track: the level the next rails are laid at (a new line's: plan_laid)
 
+// Where a line starts (line_start) and, on a lying rail's end or middle, at which level: that rail's height there.
+rail::Point line_start_on(const std::vector<RailObject>& rails, int& level, bool& on_rail) {
+    int on = 0;
+    const rail::Point p = line_start(rails, &level, &on);
+    on_rail = on != 0 || rail_ending_at(rails, p, &level) || rail_middle_at(rails, p, &level);
+    return p;
+}
+
 int track_level() {
     if (!g_line.empty()) return g_line_level_known ? g_line_level : g_preview_level;
     const std::vector<RailObject> rails = map_rails();
-    const rail::Point p = line_start(rails);
     int level = 0;
-    if (rail_ending_at(rails, p, &level) || rail_middle_at(rails, p, &level)) return level;
-    return line_level_at(p.x, p.y);
+    bool on_rail = false;
+    const rail::Point p = line_start_on(rails, level, on_rail);
+    return on_rail ? level : line_level_at(p.x, p.y);
 }
 
 void start_line() {
     const std::vector<RailObject> rails = map_rails();
-    rail::Point p = line_start(rails);
+    int rail_level = 0;
+    bool on_rail = false;
+    rail::Point p = line_start_on(rails, rail_level, on_rail);
     int deck = 0;
-    const bool on_deck = !rail_ending_at(rails, p) && !rail_middle_at(rails, p) && bridge_line_start(p, deck);   // ONTO BRIDGES: on a bridge's deck
+    const bool on_deck = !on_rail && bridge_line_start(p, deck);   // ONTO BRIDGES: on a bridge's deck
     end_line();
     g_line = {p};
+    g_line_on_rail = on_rail;
     if (on_deck) {
         g_line_level = deck;
         g_line_level_known = true;
-    } else if (rail_ending_at(rails, p, &g_line_level) || rail_middle_at(rails, p, &g_line_level)) {
+    } else if (on_rail) {   // going on from a lying rail: at its height there, whatever the ground or a deck under it
+        g_line_level = rail_level;
         g_line_level_known = true;
     } else {
         // the ground under the line's first rail decides its level (map_tool.py track); until
@@ -14690,14 +14722,15 @@ void draw_track() {
     const std::vector<RailObject> rails = map_rails();
     char text[600];
     if (g_line.empty()) {
-        rail::Point p = line_start(rails);
         int level = 0;
-        uint8_t* r = rail_ending_at(rails, p, &level);
-        uint8_t* middle = r ? nullptr : rail_middle_at(rails, p, &level);
-        const bool deck = !r && !middle && bridge_line_start(p, level);   // ONTO BRIDGES: on a bridge's deck
+        bool on_rail = false;
+        rail::Point p = line_start_on(rails, level, on_rail);
+        uint8_t* r = on_rail ? rail_ending_at(rails, p) : nullptr;
+        uint8_t* middle = on_rail && !r ? rail_middle_at(rails, p) : nullptr;
+        const bool deck = !on_rail && bridge_line_start(p, level);   // ONTO BRIDGES: on a bridge's deck
         int cx = (std::max)(0, (std::min)(grid_width() - 1, static_cast<int>(p.x) / 8));
         int cy = (std::max)(0, (std::min)(grid_height() - 1, static_cast<int>(p.y) / 8));
-        const float z = (r || middle || deck ? level : ground_cell(cx, cy)) - 4.0f;
+        const float z = (on_rail || deck ? level : ground_cell(cx, cy)) - 4.0f;
         mark(static_cast<float>(p.x), static_cast<float>(p.y), z, 0xc0ffff00);
         std::snprintf(text, sizeof text, ui_format("StatusTrackStart", "Track: click a start point (%.1f,%.1f%s)"), p.x, p.y,
                       r        ? ui_text("StatusRailEnd", ", the end of a rail")
