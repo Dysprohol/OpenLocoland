@@ -4,6 +4,8 @@ r"""objects.res as editable tables: unpack to TSV files, pack back, apply partia
     python tools\res_tool.py pack <folder> <objects.res>
     python tools\res_tool.py apply <objects.res> <override folder> <output objects.res>
     python tools\res_tool.py mods <objects.res> <mods folder> <output objects.res> [<numbers.tsv>] [--maps <maps folder>]
+    python tools\res_tool.py restool-unpack <objects.res> <folder>
+    python tools\res_tool.py restool-pack <folder> <objects.res>
 
 unpack writes one TSV per table (UTF-8, tab-separated, a header row of column names):
 
@@ -25,6 +27,10 @@ columns to change: the key columns (nvid; nvid + anim; index) and any others. An
 cell keeps the value. A row with an nvid not in objects.res adds a new object type (the
 columns it leaves out are 0 / empty); a row with the next free index adds a weapon or a
 sound. build.py applies game/objects.override/ this way (see DEVELOPERS.md "Data formats").
+
+restool-unpack writes the same data as RESTool's four text files (OBJ.ini, WEAP.ini, SFX.ini, CNST.ini: its
+"gen0" layout, Locoland's) and restool-pack reads them back; a mod may hold such files instead of its tables
+(docs/dev/mods.md "RESTool's files").
 """
 import copy
 import decimal
@@ -922,16 +928,21 @@ def apply_mod(st, folder, name, requires, new_objects, rel_folder=None):
         for k in MOD_KEYS[table]:
             if k not in columns:
                 raise DataError(f"{fname}: the key column {k} is missing")
+    # RESTool's files, instead of the tables or beside them: [(table, file, columns, rows, where)], a table's .tsv first,
+    # then what those files give it (`where`: each RESTool row's cells, by line and field)
+    parts = [(t, t + ".tsv") + files[t] + (None,) for t in MOD_TABLES if t in files]
+    parts = sorted(parts + rt_tables(rt_files_of(folder)), key=lambda p: MOD_TABLES.index(p[0]))
     # the mod's own new objects, weapons and sounds: the names in their key column, numbered first, so any row can
     # name any of them
     own = {"objects": {}, "weapons": {}, "sounds": {}}
     for table, key in (("objects", "nvid"), ("weapons", "index"), ("sounds", "index")):
-        for n, row in files.get(table, ([], []))[1]:
+        for n, row, fname, where in [(n, row, p[1], p[4]) for p in parts if p[0] == table for n, row in p[3]]:
             t = row[key].strip(SPACE)
             if mod_int(t) is not None or ":" in t:
                 continue
             if not good_id(t):
-                raise DataError(f"{table}.tsv:{n}: {key} {t!r} is not a number nor a name")
+                label = key if where is None else {"objects": "NVid", "weapons": "weapon", "sounds": "sound"}[table]
+                raise DataError(f"{fname}:{n}: {label} {t!r} is not a number nor a name")
             if t in own[table]:
                 continue
             if table == "objects":
@@ -943,13 +954,10 @@ def apply_mod(st, folder, name, requires, new_objects, rel_folder=None):
                 own[table][t] = len(records)
                 records.append(bytearray(0x44) if table == "weapons" else [0, [b""] * SOUND_FILES])
     values = 0
-    for table in MOD_TABLES:
-        if table not in files:
-            continue
-        fname = table + ".tsv"
-        columns, rows = files[table]
+    for table, fname, columns, rows, where in parts:
         kinds, keys = KINDS[table], MOD_KEYS[table]
-        for n, row in rows:
+        for ri, (n, row) in enumerate(rows):
+            given = where[ri] if where is not None else {}   # a RESTool row's cells: (line, field)
             at = f"{fname}:{n}"
             anim = 0
             try:
@@ -982,8 +990,9 @@ def apply_mod(st, folder, name, requires, new_objects, rel_folder=None):
                 shown = {v: f"{name}:{k}" for k, v in own[ref].items()}.get(key, st.shown(ref, key))
             key_text = f"{key}" + (f"|{ANIMATIONS[anim]}" if table == "animations" else "")
             for c in columns:
-                if c in keys or row[c] == "":
+                if c in keys or (row[c] == "" and c not in given):
                     continue
+                cat, label = (f"{fname}:{given[c][0]}", given[c][1]) if c in given else (at, c)
                 text = row[c]
                 try:
                     if (table, c) in REFERENCES:
@@ -995,14 +1004,16 @@ def apply_mod(st, folder, name, requires, new_objects, rel_folder=None):
                             text = (rel_folder or "mods\\" + os.path.basename(folder)) + "\\" + rel
                     raw = mod_cell(kinds[c], text)
                 except ValueError as e:
-                    raise DataError(f"{at}: {c} '{row[c]}': {e}") from None
+                    raise DataError(f"{cat}: {label} '{row[c]}': {e}") from None
                 okey = f"{table}|{key_text}|{c}"
                 owner = st.owners.get(okey)
+                what = shown + (f" {ANIMATIONS[anim]}" if table == "animations" else "")
                 if owner and owner[0] != name and owner[0] not in requires:   # a mod may change what it requires
                     if owner[1] != raw:
-                        what = shown + (f" {ANIMATIONS[anim]}" if table == "animations" else "")
                         raise ModConflict(owner[0], f"{table} {what} {c}")
                 else:
+                    if c in given and owner and owner[0] == name and owner[1] != raw:   # RESTool's file says it again
+                        raise DataError(f"{cat}: {label} '{row[c]}': this mod gives {table} {what} {c} another value already")
                     st.owners[okey] = (name, raw)
                 if table == "objects":
                     if c == "name":
@@ -1112,13 +1123,397 @@ def mods(res_path, mods_dir, output, numbers_path=None, maps_dir=None):
     return report + [f"{folder}:{n} = {number}" for folder, added in applied for n, number in added]
 
 
+# ---------------------------------------------------- RESTool's text files ---
+#
+# RESTool, another modding tool for these files, unpacks objects.res into four text files - OBJ.ini, WEAP.ini, SFX.ini
+# and CNST.ini - in its "gen0" layout, which is Locoland's: code page 1251, CRLF, a record's Field=value lines after a
+# ;------------------------- line (in WEAP.ini and SFX.ini the record's number after the dashes), a set's names joined
+# by +, a short array's values space-separated, the 17 per-animation values tab-separated. `restool-unpack` writes the
+# game's data in that layout and `restool-pack` reads it back to the same bytes; a mod may hold the same files instead
+# of its tables, or beside them (restool_mod_tables; mods_merge.h's read_restool is the same rule).
+# docs/dev/mods.md "RESTool's files". Only the layout is RESTool's: the text at the top of a written file is ours.
+
+RT_DASHES = ";" + "-" * 25
+RT_FILES = [("objects", "OBJ.ini", "[Vid=OBJ ]"), ("weapons", "WEAP.ini", "[Weapon=WEAP]"), ("sounds", "SFX.ini", "[SFX=SFX ]"),
+            ("constants", "CNST.ini", "[BaseConstant=CNST]")]
+RT_LAYOUT_WORDS = ("const", "DWORD", "FLOAT", "STRING", "CHAR", "BYTE")   # the layout's lines at a file's top: skipped
+# OBJ.ini's fields in order: (field, layout type, values, our columns). 17 values: one per animation, of that column of
+# animations.tsv. ForMoveUpDownZ, LifeTime and Reserved (no columns) are the parts of our unknown_54 (RT_UNKNOWN_54).
+RT_OBJ = [("NVid", "DWORD", 1, ["nvid"]), ("Name", "STRING", 1, ["name"]), ("SpriteType", "DWORD", 1, ["spriteType"]),
+          ("SpriteClass", "DWORD", 1, ["spriteClass"]), ("Property", "DWORD", 1, ["flags"]),
+          ("MoveMask", "DWORD", 1, ["moveMask"]), ("SizeXYZ", "FLOAT", 3, ["sizeX", "sizeY", "sizeZ"]),
+          ("MaxHP", "DWORD", 1, ["maxHp"]), ("MaxSpeed", "FLOAT", 1, ["speed"]), ("MaxZSpeed", "FLOAT", 1, ["speedZ"]),
+          ("Acceleration", "FLOAT", 2, ["acceleration", "deceleration"]), ("RotationPeriod", "FLOAT", 1, ["rotateTime"]),
+          ("NWeapon", "DWORD", 1, ["weaponIndex"]), ("DeathRange", "FLOAT", 1, ["damageRadius"]),
+          ("DeathDamage", "DWORD", 1, ["damage"]), ("LinkCoor", "FLOAT", 3, ["linkOffsetX", "linkOffsetY", "linkOffsetZ"]),
+          ("LinkVid", "DWORD", 1, ["linkNvid"]), ("TopZ", "FLOAT", 1, ["altitude"]), ("ForMoveUpDownZ", "FLOAT", 2, []),
+          ("LifeTime", "DWORD", 1, []), ("Reserved", "CHAR", 1, []), ("NoDir", "DWORD", 1, ["nDir"]),
+          ("NoFrame", "DWORD", 17, ["frames"]), ("SFX", "DWORD", 17, ["sfx"]), ("ChildX", "FLOAT", 17, ["childForward"]),
+          ("ChildY", "FLOAT", 17, ["childSide"]), ("ChildZ", "FLOAT", 17, ["childZ"]), ("ChildVid", "DWORD", 17, ["childNvid"]),
+          ("NoChild", "DWORD", 17, ["childCount"]), ("GammaRGBA", "DWORD", 4, ["gammaR", "gammaG", "gammaB", "gammaA"]),
+          ("ScaleXYZ", "FLOAT", 3, ["scaleX", "scaleY", "scaleZ"]), ("VidName", "STRING", 1, ["imageFile"])]
+RT_UNKNOWN_54 = {"ForMoveUpDownZ": (0, "f"), "LifeTime": (8, "i"), "Reserved": (12, "b16")}   # where in it, the kind
+# WEAP.ini's fields by PLACE: from MaxAmmo on, RESTool's names sit one place off for Locoland (docs/MODDING-constants.md
+# "weapons.tsv"), so its MaxAmmo is our lifeTime ... and its Period our unknown_40 - a float, which RESTool shows as the
+# whole number of its bits (70 px: 1116471296).
+RT_WEAP = [("SpriteType", "DWORD", "kind"), ("Property", "DWORD", "flags"), ("Length", "FLOAT", "length"),
+           ("Weight", "FLOAT", "mass"), ("Power", "FLOAT", "power"), ("DetectRange", "FLOAT", "detectRange"),
+           ("BattleRange", "FLOAT", "battleRange"), ("WeaponAim", "FLOAT", "aim"), ("ReloadTime", "DWORD", "reloadTime"),
+           ("BuildTime", "DWORD", "buildTime"), ("MaxAmmo", "DWORD", "lifeTime"), ("Icon", "DWORD", "ammo"),
+           ("DefaultArmy", "DWORD", "army"), ("DefaultBehave", "DWORD", "behave"), ("EnemyRating", "DWORD", "iconFrame"),
+           ("DeadZone", "DWORD", "priority"), ("Period", "DWORD", "unknown_40")]
+RT_CONSTANTS = ["MaxScrollSpeedX", "MaxScrollSpeedY", "Gravitation", "Gravitation2", "RepairSpeed", "AmmoReloadTime",
+                "RailRepairSpeed", "MasterRepairSpeed", "PatrolRadius", "DepoMillisecondsInSecond", "DebugMode",
+                "DepoAutoRepairTimeInSeconds", "MasterAutoRepairTimeInSeconds", "MouseTipsTime", "DepoAutoAddHpPerSecond",
+                "MasterAutoAddHpPerSecond", "FortCannonsAutoAddHpPerSecond", "RepairSettingMineTime",
+                "RepairDestroyingMineTime", "DirijbanAmmoReloadTime", "SelectUnitGamma", "AttackUnitGamma",
+                "LightedUnitGamma", "NukeForBirth", "SafeClashSpeed", "MessageStartDelay"]   # CNST's 26, in order
+RT_HEX_CONSTANTS = {"SelectUnitGamma", "AttackUnitGamma", "LightedUnitGamma", "NukeForBirth"}   # colours: written in hex
+# What follows a field's "=" before its values: the arrays of 17 and two more line up at the 16th column.
+RT_LEAD = {"NoFrame": "\t", "SFX": "\t\t", "ChildX": "\t\t", "ChildY": "\t\t", "ChildZ": "\t\t", "ChildVid": "\t",
+           "NoChild": "\t", "GammaRGBA": "\t", "ScaleXYZ": "\t"}
+# A set's names as RESTool's dictionary has them: our first spelling, but for these bits (header names it does not know)
+RT_SET_NAMES = {"u": {0x80: None}, "e": {0x8: "beh_random_move", 0x10: None}}
+
+
+def rt_split(text):
+    """The values of an array: the parts between spaces and tabs."""
+    out, part = [], ""
+    for ch in text:
+        if ch in SPACE:
+            if part:
+                out.append(part)
+            part = ""
+        else:
+            part += ch
+    return out + ([part] if part else [])
+
+
+def rt_set_text(kind, v):
+    """A set as RESTool writes it: its names joined by +, 0 for none; the whole value as a number when a bit has no
+    name in RESTool's dictionary."""
+    parts, named = [], 0
+    for bit, names in SETS[kind][0].items():
+        if v & bit:
+            name = RT_SET_NAMES.get(kind, {}).get(bit, names[0])
+            if name is not None:
+                parts.append(name)
+                named |= bit
+    if v & ~named:
+        return str(struct.unpack("<i", struct.pack("<I", v))[0])
+    return "+".join(parts) or "0"
+
+
+def rt_show(kind, raw):
+    """A value's text in RESTool's files: ints in decimal, floats as our tables', a class or a set by its names."""
+    v = struct.unpack("<i", raw)[0]
+    if kind == "f":
+        return show("f", raw)
+    if kind == "c":
+        return CLASS_NAMES[v][0] if v in CLASS_NAMES else str(v)
+    if kind in SETS:
+        return rt_set_text(kind, v & 0xffffffff)
+    return str(v)
+
+
+def rt_heads():
+    """The top of each written file (ours): its section line, a note, the layout's lines, a blank line."""
+    def layout(fields):
+        return [f"{t} {f}" + (f"[{n}]" if n > 1 else "") for f, t, n in fields]
+    obj = [(f, t, 16 if f == "Reserved" else n) for f, t, n, _ in RT_OBJ]
+    return {
+        "OBJ.ini": ["; objects.res's object types (OBJ) in RESTool's layout for Locoland, gen0, written by OpenLocoland's",
+                    "; tools\\res_tool.py. A record per type after a ;------------------------- line; the 17 values of",
+                    "; NoFrame ... NoChild are one per animation. The names: docs/MODDING-constants.md."] + layout(obj),
+        "WEAP.ini": ["; objects.res's weapons (WEAP) in RESTool's layout for Locoland, gen0, written by OpenLocoland's",
+                     "; tools\\res_tool.py. A record per weapon after a ;------------------------- line with its number.",
+                     "; From MaxAmmo on the names sit one place off for Locoland: MaxAmmo is the life time, Icon the",
+                     "; shells, EnemyRating the icon, DeadZone the target priority, Period the dead zone (a float's",
+                     "; bits). docs/MODDING-constants.md."] + layout((f, t, 1) for f, t, _ in RT_WEAP),
+        "SFX.ini": ["; objects.res's sounds (SFX) in RESTool's layout for Locoland, gen0, written by OpenLocoland's",
+                    "; tools\\res_tool.py. A record per sound after a ;------------------------- line with its number;",
+                    "; Wave: the sound's eight files, each followed by a space."] + layout([("Priority", "BYTE", 1),
+                                                                                         ("Wave", "STRING", 8)]),
+        "CNST.ini": ["; objects.res's 26 constants (CNST) in RESTool's layout for Locoland, gen0, written by OpenLocoland's",
+                     "; tools\\res_tool.py. docs/MODDING-constants.md."] + layout((c, "DWORD", 1) for c in RT_CONSTANTS)}
+
+
+RT_LEGEND = ";\t\t" + "\t".join(ANIMATIONS)   # after each OBJ.ini record: the 17 values' animations
+
+
+def restool_files(data, heads=None, legend=None):
+    """{file name: bytes} of RESTool's four files for objects.res `data`. `heads` ({file name: bytes}, what stands before
+    the first record) and `legend` (the line after each OBJ.ini record, without its CRLF) replace ours - for a
+    comparison with a file RESTool wrote."""
+    read_tables(data)   # the same checks as unpack
+    chunks = {c[0]: c[3] for c in read_chunks(data)}
+    kinds = KINDS["objects"]
+
+    def line(field, text):
+        return field.encode() + b"=" + RT_LEAD.get(field, "").encode() + text
+
+    obj = []
+    for rec in chunks[b"OBJ "]:
+        name, o = cstring(rec, 4)
+        fixed = rec[o:o + 0x26c]
+        image, _ = cstring(rec, o + 0x26c)
+        obj.append((RT_DASHES + " ").encode())
+        for field, _, count, columns in RT_OBJ:
+            if field == "NVid":
+                text = str(struct.unpack_from("<i", rec, 0)[0]).encode()
+            elif field in ("Name", "VidName"):
+                text = name if field == "Name" else image
+            elif field in RT_UNKNOWN_54:
+                at, kind = RT_UNKNOWN_54[field]
+                part = fixed[0x54 + at:0x54 + at + (16 if field == "Reserved" else 4 * count)]
+                text = (b"" if not any(part) else part.hex().encode()) if field == "Reserved" else \
+                    " ".join(rt_show(kind, part[i * 4:i * 4 + 4]) for i in range(count)).encode()
+            elif count == 17:
+                f = ANIM_FIELDS[columns[0]]
+                text = "\t".join(rt_show(OBJ_ANIM[f][1], fixed[0x74 + (f * 17 + a) * 4:0x74 + (f * 17 + a) * 4 + 4])
+                                 for a in range(17)).encode()
+            else:
+                text = " ".join(rt_show(kinds[c], fixed[OBJ_OFFSETS[c]:OBJ_OFFSETS[c] + 4]) for c in columns).encode()
+            obj.append(line(field, text))
+        obj.append((RT_LEGEND if legend is None else legend).encode("cp1251"))
+    weap = []
+    for i, rec in enumerate(chunks[b"WEAP"]):
+        weap.append(f"{RT_DASHES}{i:03d}".encode())
+        for j, (field, _, column) in enumerate(RT_WEAP):
+            raw = rec[j * 4:j * 4 + 4]
+            weap.append(line(field, (str(struct.unpack("<i", raw)[0]) if field == "Period" else rt_show(dict(WEAPON)[column], raw)).encode()))
+    sfx = []
+    for i, rec in enumerate(chunks[b"SFX "]):
+        files, o = [], 1
+        for _ in range(SOUND_FILES):
+            s, o = cstring(rec, o)
+            files.append(s)
+        sfx += [f"{RT_DASHES}{i:03d}".encode(), line("Priority", str(rec[0]).encode()), line("Wave", b"".join(f + b" " for f in files))]
+    cnst = chunks[b"CNST"][0]
+    values = []
+    for i, name in enumerate(RT_CONSTANTS):
+        v = struct.unpack_from("<i", cnst, i * 4)[0]
+        values.append(line(name, ("0x%X" % (v & 0xffffffff) if name in RT_HEX_CONSTANTS else str(v)).encode()))
+    ours = rt_heads()
+    out = {}
+    for (_, fname, section), body in zip(RT_FILES, (obj, weap, sfx, values)):
+        head = heads[fname] if heads else ("\r\n".join([section, ""] + ours[fname] + [""]) + "\r\n").encode("cp1251")
+        out[fname] = head + b"".join(l + b"\r\n" for l in body)
+    return out
+
+
+def restool_unpack(res_path, folder):
+    """Writes RESTool's four files of objects.res into `folder`, after checking that they read back to the same bytes."""
+    data = open(res_path, "rb").read()
+    files = restool_files(data)
+    if restool_data(files) != data:
+        raise DataError(f"{res_path} would not read back from RESTool's files to the same bytes")
+    os.makedirs(folder, exist_ok=True)
+    for fname, content in files.items():
+        open(os.path.join(folder, fname), "wb").write(content)
+    return files
+
+
+def rt_records(fname, data):
+    """The records of one of RESTool's files: [(the line of its ;------------------------- line, the text after the
+    dashes, [(field, line, value)])]; CNST.ini: one record of all its Field=value lines. Code page 1251 (UTF-8 with its
+    BOM too). Blank lines, comments (;), the section line ([) and the layout's lines (const, DWORD ...) are skipped; any
+    other line must be Field=value with a field of that file, once a record. DataError naming the file and line."""
+    if data[:3] == b"\xef\xbb\xbf":
+        text = data[3:].decode("utf-8", errors="replace")
+    else:
+        bad = data.find(b"\x98")
+        if bad >= 0:
+            line = data.count(b"\n", 0, bad) + 1
+            raise DataError(f"{fname}:{line}: a byte (0x98) that code page 1251 does not have")
+        text = data.decode("cp1251")
+    fields = {"OBJ.ini": [f for f, *_ in RT_OBJ], "WEAP.ini": [f for f, *_ in RT_WEAP], "SFX.ini": ["Priority", "Wave"],
+              "CNST.ini": RT_CONSTANTS}[fname]
+    records, current = [], None
+    for n, line in enumerate(text.split("\n"), 1):
+        line = line.rstrip("\r")
+        t = line.strip(SPACE)
+        if not t:
+            continue
+        if t.startswith(";-"):
+            if fname != "CNST.ini":
+                current = (n, t[1:].lstrip("-").strip(SPACE), [])
+                records.append(current)
+            continue
+        if t[0] in ";[" or (rt_split(t) or [""])[0] in RT_LAYOUT_WORDS:
+            continue
+        if "=" not in t:
+            raise DataError(f"{fname}:{n}: not a Field=value line")
+        field, value = line.split("=", 1)
+        field = field.strip(SPACE)
+        if field not in fields:
+            raise DataError(f"{fname}:{n}: {field} is not a field of {fname}")
+        if current is None:
+            if fname != "CNST.ini":
+                raise DataError(f"{fname}:{n}: {field}= before the first record's {RT_DASHES} line")
+            current = (n, "", [])
+            records.append(current)
+        if any(f == field for f, _, _ in current[2]):
+            raise DataError(f"{fname}:{n}: {field} twice in one record")
+        current[2].append((field, n, value))
+    return records
+
+
+def rt_tables(files, whole=False):
+    """What RESTool's files ({file name: bytes}, rt_files_of) give our tables: [(table, file name, columns, [(line,
+    row)], [{column: (line, field)}])] - a row per record (OBJ.ini: an objects row, and an animations row for each
+    animation its 17-value fields give), its cells in our columns' text, and for each row the line and the field of
+    each cell the record gives (an empty value gives none: it leaves the value as it is). With `whole` every field must
+    be there (restool-pack). DataError naming the file, the line and the field."""
+    out = []
+    for table, fname, _ in RT_FILES:
+        if fname not in files:
+            continue
+        records = rt_records(fname, files[fname])
+        rows, where, anim_rows, anim_where = [], [], [], []
+        for line, key, fields in records:
+            got = {f: (n, v) for f, n, v in fields}
+            if table == "objects" and not fields:
+                continue
+            if whole:
+                need = [f for f, *_ in RT_OBJ] if table == "objects" else [f for f, *_ in RT_WEAP] if table == "weapons" \
+                    else ["Priority", "Wave"] if table == "sounds" else RT_CONSTANTS
+                missing = [f for f in need if f not in got]
+                if missing:
+                    raise DataError(f"{fname}:{line}: the record has no {missing[0]}=")
+            if table == "objects":
+                if "NVid" not in got:
+                    raise DataError(f"{fname}:{line}: a record without NVid=")
+                key_line, nvid = got["NVid"]
+                row, cells, anims = {c: "" for c in COLUMNS["objects"]}, {}, {}
+                row["nvid"] = nvid
+                for field, _, count, columns in RT_OBJ:
+                    if field == "NVid" or field not in got or field in RT_UNKNOWN_54:
+                        continue
+                    n, value = got[field]
+                    if count == 1:
+                        if value != "":
+                            row[columns[0]], cells[columns[0]] = value, (n, field)
+                        continue
+                    parts = rt_split(value)
+                    if not parts:
+                        continue
+                    if len(parts) != count:
+                        raise DataError(f"{fname}:{n}: {field} needs {count} values, not {len(parts)}")
+                    if count == 17:
+                        for a, p in enumerate(parts):
+                            if a not in anims:
+                                anims[a] = ({c: "" for c in COLUMNS["animations"]}, {})
+                                anims[a][0].update(nvid=nvid, anim=ANIMATIONS[a])
+                            anims[a][0][columns[0]], anims[a][1][columns[0]] = p, (n, field)
+                    else:
+                        for c, p in zip(columns, parts):
+                            row[c], cells[c] = p, (n, field)
+                given = [f for f in RT_UNKNOWN_54 if f in got and got[f][1].strip(SPACE)]
+                if given:   # its parts not given are 0
+                    raw = bytearray(28)
+                    for field in given:
+                        n, value = got[field]
+                        at, kind = RT_UNKNOWN_54[field]
+                        parts = [value] if field == "Reserved" else rt_split(value)
+                        count = 2 if field == "ForMoveUpDownZ" else 1
+                        if len(parts) != count:
+                            raise DataError(f"{fname}:{n}: {field} needs {count} values, not {len(parts)}")
+                        for i, p in enumerate(parts):
+                            try:
+                                b = mod_cell(kind, p)
+                            except ValueError as e:
+                                raise DataError(f"{fname}:{n}: {field} '{p}': {e}") from None
+                            raw[at + 4 * i:at + 4 * i + len(b)] = b
+                    row["unknown_54"], cells["unknown_54"] = raw.hex(), (got[given[0]][0], given[0])
+                rows.append((key_line, row))
+                where.append(cells)
+                for a in sorted(anims):
+                    anim_rows.append((key_line, anims[a][0]))
+                    anim_where.append(anims[a][1])
+                continue
+            if table == "constants":
+                for field, n, value in fields:
+                    if value != "":
+                        rows.append((n, {"index": str(RT_CONSTANTS.index(field)), "value": value}))
+                        where.append({"value": (n, field)})
+                continue
+            if not key:
+                raise DataError(f"{fname}:{line}: a record needs its {table[:-1]}'s number or a name after the dashes")
+            number = mod_int(key)
+            row, cells = {c: "" for c in COLUMNS[table]}, {}
+            row["index"] = str(number) if whole and number is not None else key
+            if table == "weapons":
+                for field, _, column in RT_WEAP:
+                    if field in got and got[field][1] != "":
+                        n, value = got[field]
+                        if field == "Period":   # the float's bits as a whole number
+                            v = mod_int(value)
+                            if v is None or not -0x80000000 <= v <= 0xffffffff:
+                                raise DataError(f"{fname}:{n}: Period '{value}': " +
+                                                ("not a whole number (a float's bits)" if v is None else "does not fit in 32 bits"))
+                            value = "0x%08x" % (v & 0xffffffff)
+                        row[column], cells[column] = value, (n, field)
+            else:
+                if "Priority" in got and got["Priority"][1] != "":
+                    row["param"], cells["param"] = got["Priority"][1], (got["Priority"][0], "Priority")
+                if "Wave" in got and got["Wave"][1].strip(" "):
+                    n, value = got["Wave"]
+                    parts = value.split(" ")
+                    waves = parts[:8] if len(parts) == 9 and parts[8] == "" else [p for p in parts if p]
+                    if len(waves) > SOUND_FILES:
+                        raise DataError(f"{fname}:{n}: Wave has at most {SOUND_FILES} files, not {len(waves)}")
+                    for i in range(SOUND_FILES):
+                        row[f"file{i + 1}"] = waves[i] if i < len(waves) else ""
+                        cells[f"file{i + 1}"] = (n, "Wave")
+            rows.append((line, row))
+            where.append(cells)
+        out.append((table, fname, COLUMNS[table], rows, where))
+        if table == "objects":
+            out.append(("animations", fname, COLUMNS["animations"], anim_rows, anim_where))
+    return out
+
+
+def rt_files_of(folder):
+    """{file name: bytes} of RESTool's files a folder has (its names in any case)."""
+    present = {n.lower(): n for n in os.listdir(folder)}
+    out = {}
+    for _, fname, _ in RT_FILES:
+        path = os.path.join(folder, present.get(fname.lower(), fname))
+        if os.path.isfile(path):
+            out[fname] = open(path, "rb").read()
+    return out
+
+
+def restool_data(files):
+    """objects.res bytes of RESTool's four files ({file name: bytes}), every record whole."""
+    for _, fname, _ in RT_FILES:
+        if fname not in files:
+            raise DataError(f"no {fname}")
+    tables = {"objects": [], "animations": [], "weapons": [], "sounds": [], "constants": []}
+    for table, _, _, rows, _ in rt_tables(files, whole=True):
+        tables[table] += [r for _, r in rows]
+    if len(tables["constants"]) != len(RT_CONSTANTS):
+        raise DataError(f"CNST.ini: {len(tables['constants'])} constants, not {len(RT_CONSTANTS)}")
+    tables["constants"].sort(key=lambda r: int(r["index"]))
+    return write_tables(tables)
+
+
+def restool_pack(folder, res_path):
+    """Writes objects.res from RESTool's four files in `folder`."""
+    data = restool_data(rt_files_of(folder))
+    open(res_path, "wb").write(data)
+    return data
+
+
 def main(argv):
     maps_dir = None
     if argv[:1] == ["mods"] and "--maps" in argv[:-1]:   # the maps folder: the mods the maps bring along too
         at = argv.index("--maps")
         maps_dir = argv[at + 1]
         argv = argv[:at] + argv[at + 2:]
-    commands = {"unpack": (unpack, 2), "pack": (pack, 2), "apply": (apply, 3), "mods": (mods, 3)}
+    commands = {"unpack": (unpack, 2), "pack": (pack, 2), "apply": (apply, 3), "mods": (mods, 3),
+                "restool-unpack": (restool_unpack, 2), "restool-pack": (restool_pack, 2)}
     if argv[:1] == ["mods"] and len(argv) == 5:   # the optional numbers.tsv
         commands["mods"] = (mods, 4)
     if len(argv) < 1 or argv[0] not in commands or len(argv) - 1 != commands[argv[0]][1]:
@@ -1130,6 +1525,8 @@ def main(argv):
         sys.exit(f"error: {e}")
     if argv[0] == "unpack":
         print(", ".join(f"{t}.tsv {len(r)} rows" for t, r in result.items()))
+    elif argv[0] == "restool-unpack":
+        print(", ".join(f"{f} {len(b)} bytes" for f, b in result.items()))
     elif argv[0] == "apply":
         print(f"{result} values changed")
     elif argv[0] == "mods":

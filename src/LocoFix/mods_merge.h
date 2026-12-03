@@ -6,7 +6,8 @@
 // A mod is a folder of <game>\mods with a mod.ini (or of maps\<map>\mods, a mod the map brings along:
 // mod_sources); its objects.tsv, animations.tsv, weapons.tsv,
 // sounds.tsv and constants.tsv (UTF-8, res_tool's columns, only the rows and columns it changes) are
-// applied in that order, the mods in the order of their folders' names, each after the mods its requires=
+// applied in that order (with what RESTool's OBJ.ini, WEAP.ini, SFX.ini and CNST.ini give them, after each table's
+// .tsv: read_restool), the mods in the order of their folders' names, each after the mods its requires=
 // names. A mod names what it adds (an object type, a weapon, a sound) and the merge numbers it: new object
 // types get free numbers of POOL_FIRST..POOL_LAST, kept from one merge to the next in numbers.tsv, new
 // weapons and sounds the next indices; a cell that refers to one takes a number (the game's), a name (the
@@ -586,6 +587,10 @@ inline bool is_file(const std::string& path) {
 struct Tsv {
     std::vector<std::string> columns;
     std::vector<std::pair<int, std::vector<std::string>>> rows;
+    // What one of RESTool's files gives a table (read_restool): the file's name, and for each row each cell's line and
+    // field in that file (0 and "" for a cell the record does not give). Both empty for a .tsv.
+    std::string file;
+    std::vector<std::vector<std::pair<int, std::string>>> given;
 };
 inline bool read_tsv(const std::string& path, const std::string& shown, Tsv& tsv, std::string& why) {
     std::string text;
@@ -768,6 +773,373 @@ inline std::vector<ModSource> mod_sources(const std::string& mods_dir, const std
     return out;
 }
 
+// ---- RESTool's text files ----
+// RESTool, another modding tool for these files, writes objects.res as OBJ.ini, WEAP.ini, SFX.ini and CNST.ini in its
+// "gen0" layout, which is Locoland's (code page 1251; a record's Field=value lines after a ;------------------------- line,
+// in WEAP.ini and SFX.ini with the record's number after the dashes). A mod may hold those files instead of its tables,
+// or beside them: read_restool turns them into rows of our tables, as res_tool.py's rt_records and rt_tables do, rule
+// for rule (docs/dev/mods.md "RESTool's files").
+
+struct RtField {
+    const char* name;
+    int count;                // its values: 1-4, or 17 (one per animation, in the animations' column)
+    const char* columns[4];   // ours; none for ForMoveUpDownZ, LifeTime and Reserved, the parts of unknown_54
+};
+const RtField RT_OBJ[] = {{"NVid", 1, {"nvid"}}, {"Name", 1, {"name"}}, {"SpriteType", 1, {"spriteType"}},
+                          {"SpriteClass", 1, {"spriteClass"}}, {"Property", 1, {"flags"}}, {"MoveMask", 1, {"moveMask"}},
+                          {"SizeXYZ", 3, {"sizeX", "sizeY", "sizeZ"}}, {"MaxHP", 1, {"maxHp"}}, {"MaxSpeed", 1, {"speed"}},
+                          {"MaxZSpeed", 1, {"speedZ"}}, {"Acceleration", 2, {"acceleration", "deceleration"}},
+                          {"RotationPeriod", 1, {"rotateTime"}}, {"NWeapon", 1, {"weaponIndex"}}, {"DeathRange", 1, {"damageRadius"}},
+                          {"DeathDamage", 1, {"damage"}}, {"LinkCoor", 3, {"linkOffsetX", "linkOffsetY", "linkOffsetZ"}},
+                          {"LinkVid", 1, {"linkNvid"}}, {"TopZ", 1, {"altitude"}}, {"ForMoveUpDownZ", 2, {}}, {"LifeTime", 1, {}},
+                          {"Reserved", 1, {}}, {"NoDir", 1, {"nDir"}}, {"NoFrame", 17, {"frames"}}, {"SFX", 17, {"sfx"}},
+                          {"ChildX", 17, {"childForward"}}, {"ChildY", 17, {"childSide"}}, {"ChildZ", 17, {"childZ"}},
+                          {"ChildVid", 17, {"childNvid"}}, {"NoChild", 17, {"childCount"}},
+                          {"GammaRGBA", 4, {"gammaR", "gammaG", "gammaB", "gammaA"}}, {"ScaleXYZ", 3, {"scaleX", "scaleY", "scaleZ"}},
+                          {"VidName", 1, {"imageFile"}}};
+// unknown_54's parts: where in it, the kind, how many values
+struct RtPart {
+    const char* name;
+    int at;
+    char kind;
+    int size;
+    int count;
+};
+const RtPart RT_UNKNOWN_54[] = {{"ForMoveUpDownZ", 0, 'f', 4, 2}, {"LifeTime", 8, 'i', 4, 1}, {"Reserved", 12, 'b', 16, 1}};
+// WEAP.ini's fields by PLACE: from MaxAmmo on, RESTool's names sit one place off for Locoland (docs/MODDING-constants.md),
+// so its MaxAmmo is our lifeTime ... and its Period our unknown_40, a float RESTool shows as the whole number of its bits.
+const RtField RT_WEAP[] = {{"SpriteType", 1, {"kind"}}, {"Property", 1, {"flags"}}, {"Length", 1, {"length"}}, {"Weight", 1, {"mass"}},
+                           {"Power", 1, {"power"}}, {"DetectRange", 1, {"detectRange"}}, {"BattleRange", 1, {"battleRange"}},
+                           {"WeaponAim", 1, {"aim"}}, {"ReloadTime", 1, {"reloadTime"}}, {"BuildTime", 1, {"buildTime"}},
+                           {"MaxAmmo", 1, {"lifeTime"}}, {"Icon", 1, {"ammo"}}, {"DefaultArmy", 1, {"army"}},
+                           {"DefaultBehave", 1, {"behave"}}, {"EnemyRating", 1, {"iconFrame"}}, {"DeadZone", 1, {"priority"}},
+                           {"Period", 1, {"unknown_40"}}};
+const char* const RT_CONSTANTS[] = {"MaxScrollSpeedX", "MaxScrollSpeedY", "Gravitation", "Gravitation2", "RepairSpeed", "AmmoReloadTime",
+                                    "RailRepairSpeed", "MasterRepairSpeed", "PatrolRadius", "DepoMillisecondsInSecond", "DebugMode",
+                                    "DepoAutoRepairTimeInSeconds", "MasterAutoRepairTimeInSeconds", "MouseTipsTime",
+                                    "DepoAutoAddHpPerSecond", "MasterAutoAddHpPerSecond", "FortCannonsAutoAddHpPerSecond",
+                                    "RepairSettingMineTime", "RepairDestroyingMineTime", "DirijbanAmmoReloadTime", "SelectUnitGamma",
+                                    "AttackUnitGamma", "LightedUnitGamma", "NukeForBirth", "SafeClashSpeed", "MessageStartDelay"};
+constexpr const char* RT_DASHES = ";-------------------------";
+
+// A cp1251 text in UTF-8, as the tables' cells are.
+inline std::string from_cp1251(const std::string& s) {
+    if (s.empty()) return {};
+    const int n = MultiByteToWideChar(1251, 0, s.data(), static_cast<int>(s.size()), nullptr, 0);
+    if (n <= 0) return {};
+    std::wstring w(n, L'\0');
+    MultiByteToWideChar(1251, 0, s.data(), static_cast<int>(s.size()), &w[0], n);
+    const int m = WideCharToMultiByte(CP_UTF8, 0, w.data(), n, nullptr, 0, nullptr, nullptr);
+    std::string out(m > 0 ? m : 0, '\0');
+    if (m > 0) WideCharToMultiByte(CP_UTF8, 0, w.data(), n, &out[0], m, nullptr, nullptr);
+    return out;
+}
+
+// The values of an array: the parts between spaces and tabs.
+inline std::vector<std::string> rt_split(const std::string& text) {
+    std::vector<std::string> out;
+    std::string part;
+    for (char ch : text) {
+        if (std::strchr(" \t\r\n\v\f", ch) && ch) {
+            if (!part.empty()) out.push_back(part);
+            part.clear();
+        } else {
+            part += ch;
+        }
+    }
+    if (!part.empty()) out.push_back(part);
+    return out;
+}
+
+struct RtValue {
+    std::string field;
+    int line;
+    std::string value;
+};
+struct RtRecord {
+    int line;           // its ;------------------------- line
+    std::string key;    // the text after the dashes
+    std::vector<RtValue> values;
+};
+
+// The records of one of RESTool's files (res_tool.py's rt_records): blank lines, comments (;), the section line ([)
+// and the layout's lines (const, DWORD ...) skipped, any other line a Field=value of a field of that file, once a
+// record; CNST.ini one record of all its lines. Code page 1251, or UTF-8 after its BOM. False and `why` naming the
+// file and the line.
+inline bool rt_records(const std::string& file, const std::string& data, std::vector<RtRecord>& records, std::string& why) {
+    std::string text;
+    if (data.compare(0, 3, "\xEF\xBB\xBF") == 0) {
+        text = data.substr(3);
+    } else {
+        const size_t bad = data.find('\x98');
+        if (bad != std::string::npos) {
+            why = file + ":" + std::to_string(std::count(data.begin(), data.begin() + static_cast<long>(bad), '\n') + 1) +
+                  ": a byte (0x98) that code page 1251 does not have";
+            return false;
+        }
+        text = from_cp1251(data);
+    }
+    std::vector<std::string> fields;
+    if (file == "OBJ.ini")
+        for (const RtField& f : RT_OBJ) fields.push_back(f.name);
+    else if (file == "WEAP.ini")
+        for (const RtField& f : RT_WEAP) fields.push_back(f.name);
+    else if (file == "SFX.ini")
+        fields = {"Priority", "Wave"};
+    else
+        fields.assign(std::begin(RT_CONSTANTS), std::end(RT_CONSTANTS));
+    const bool constants = file == "CNST.ini";
+    bool current = false;
+    int number = 0;
+    for (size_t a = 0; a <= text.size();) {
+        size_t b = text.find('\n', a);
+        if (b == std::string::npos) b = text.size();
+        std::string line = text.substr(a, b - a);
+        a = b + 1;
+        ++number;
+        while (!line.empty() && line.back() == '\r') line.pop_back();
+        const std::string t = trim(line);
+        const std::string word = t.substr(0, t.find_first_of(" \t\r\n\v\f"));
+        if (t.empty() || (t.compare(0, 2, ";-") == 0 && constants)) {
+        } else if (t.compare(0, 2, ";-") == 0) {
+            std::string key = t.substr(1);
+            key.erase(0, key.find_first_not_of('-'));
+            records.push_back({number, trim(key), {}});
+            current = true;
+        } else if (t[0] == ';' || t[0] == '[' || word == "const" || word == "DWORD" || word == "FLOAT" || word == "STRING" ||
+                   word == "CHAR" || word == "BYTE") {
+        } else {
+            const size_t eq = line.find('=');
+            if (eq == std::string::npos) {
+                why = file + ":" + std::to_string(number) + ": not a Field=value line";
+                return false;
+            }
+            const std::string field = trim(line.substr(0, eq));
+            if (std::find(fields.begin(), fields.end(), field) == fields.end()) {
+                why = file + ":" + std::to_string(number) + ": " + field + " is not a field of " + file;
+                return false;
+            }
+            if (!current) {
+                if (!constants) {
+                    why = file + ":" + std::to_string(number) + ": " + field + "= before the first record's " + RT_DASHES + " line";
+                    return false;
+                }
+                records.push_back({number, "", {}});
+                current = true;
+            }
+            for (const RtValue& v : records.back().values)
+                if (v.field == field) {
+                    why = file + ":" + std::to_string(number) + ": " + field + " twice in one record";
+                    return false;
+                }
+            records.back().values.push_back({field, number, line.substr(eq + 1)});
+        }
+        if (b == text.size()) break;
+    }
+    return true;
+}
+
+// A table's columns in res_tool.py's order (its COLUMNS), which a RESTool row's cells follow.
+inline std::vector<std::string> rt_columns(const std::string& table) {
+    std::vector<std::string> out;
+    if (table == "objects") {
+        out = {"nvid", "name"};
+        for (const Column& c : OBJECT_COLUMNS)
+            if (c.offset >= 0) out.push_back(c.name);
+        out.push_back("imageFile");
+    } else if (table == "animations") {
+        out = {"nvid", "anim"};
+        for (const Column& c : ANIM_COLUMNS) out.push_back(c.name);
+    } else if (table == "weapons") {
+        out = {"index"};
+        for (const Column& c : WEAPON_COLUMNS) out.push_back(c.name);
+    } else if (table == "sounds") {
+        out = {"index"};
+        for (const Column& c : SOUND_COLUMNS) out.push_back(c.name);
+    } else {
+        out = {"index", "value"};
+    }
+    return out;
+}
+
+// What RESTool's files in a mod's folder give our tables (res_tool.py's rt_tables): a table each, in the order OBJ.ini
+// (objects, then animations), WEAP.ini, SFX.ini, CNST.ini - a row per record (and an animations row for each animation
+// its 17-value fields give), the cells in our columns' text, `given` naming the line and field of each cell the record
+// gives (an empty value gives none: it leaves the value as it is). False and `why` naming the file, line and field.
+inline bool read_restool(const std::string& folder, std::vector<std::pair<std::string, Tsv>>& out, std::string& why) {
+    const char* const files[][2] = {{"objects", "OBJ.ini"}, {"weapons", "WEAP.ini"}, {"sounds", "SFX.ini"}, {"constants", "CNST.ini"}};
+    for (const auto& ft : files) {
+        const std::string table = ft[0], file = ft[1], path = folder + "\\" + file;
+        if (!is_file(path)) continue;
+        std::string data;
+        if (!read_file(path, data)) {
+            why = file + ": cannot be read";
+            return false;
+        }
+        std::vector<RtRecord> records;
+        if (!rt_records(file, data, records, why)) return false;
+        Tsv tsv, anims;
+        tsv.file = anims.file = file;
+        tsv.columns = rt_columns(table);
+        anims.columns = rt_columns("animations");
+        const auto col = [](const Tsv& t, const std::string& c) {
+            return static_cast<size_t>(std::find(t.columns.begin(), t.columns.end(), c) - t.columns.begin());
+        };
+        const auto add_row = [](Tsv& t, int line) {
+            t.rows.emplace_back(line, std::vector<std::string>(t.columns.size()));
+            t.given.emplace_back(t.columns.size(), std::make_pair(0, std::string()));
+        };
+        const auto set = [&col](Tsv& t, const std::string& c, const std::string& text, int line, const std::string& field) {
+            const size_t i = col(t, c);
+            t.rows.back().second[i] = text;
+            t.given.back()[i] = {line, field};
+        };
+        for (const RtRecord& r : records) {
+            const auto got = [&r](const std::string& field) -> const RtValue* {
+                for (const RtValue& v : r.values)
+                    if (v.field == field) return &v;
+                return nullptr;
+            };
+            if (table == "objects") {
+                if (r.values.empty()) continue;
+                const RtValue* nvid = got("NVid");
+                if (!nvid) {
+                    why = file + ":" + std::to_string(r.line) + ": a record without NVid=";
+                    return false;
+                }
+                add_row(tsv, nvid->line);
+                tsv.rows.back().second[col(tsv, "nvid")] = nvid->value;
+                std::map<int, size_t> anim_rows;   // animation -> its row in `anims`
+                for (const RtField& f : RT_OBJ) {
+                    const RtValue* v = got(f.name);
+                    if (!v || f.columns[0] == nullptr || std::string(f.name) == "NVid") continue;
+                    if (f.count == 1) {
+                        if (!v->value.empty()) set(tsv, f.columns[0], v->value, v->line, f.name);
+                        continue;
+                    }
+                    const std::vector<std::string> parts = rt_split(v->value);
+                    if (parts.empty()) continue;
+                    if (static_cast<int>(parts.size()) != f.count) {
+                        why = file + ":" + std::to_string(v->line) + ": " + f.name + " needs " + std::to_string(f.count) + " values, not " +
+                              std::to_string(parts.size());
+                        return false;
+                    }
+                    for (int i = 0; i < f.count; ++i) {
+                        if (f.count != 17) {
+                            set(tsv, f.columns[i], parts[i], v->line, f.name);
+                            continue;
+                        }
+                        if (!anim_rows.count(i)) {
+                            add_row(anims, nvid->line);
+                            anims.rows.back().second[col(anims, "nvid")] = nvid->value;
+                            anims.rows.back().second[col(anims, "anim")] = ANIMATIONS[i];
+                            anim_rows[i] = anims.rows.size() - 1;
+                        }
+                        const size_t k = col(anims, f.columns[0]);
+                        anims.rows[anim_rows[i]].second[k] = parts[i];
+                        anims.given[anim_rows[i]][k] = {v->line, f.name};
+                    }
+                }
+                // ForMoveUpDownZ, LifeTime and Reserved: unknown_54 when one of them is given, the parts not given 0
+                std::string raw(28, '\0');
+                const RtValue* first = nullptr;
+                for (const RtPart& p : RT_UNKNOWN_54) {
+                    const RtValue* v = got(p.name);
+                    if (!v || trim(v->value).empty()) continue;
+                    if (!first) first = v;
+                    const std::vector<std::string> parts = p.kind == 'b' ? std::vector<std::string>{v->value} : rt_split(v->value);
+                    if (static_cast<int>(parts.size()) != p.count) {
+                        why = file + ":" + std::to_string(v->line) + ": " + p.name + " needs " + std::to_string(p.count) + " values, not " +
+                              std::to_string(parts.size());
+                        return false;
+                    }
+                    for (int i = 0; i < p.count; ++i) {
+                        std::string bytes, bad;
+                        if (!cell_bytes(p.kind, p.size, parts[i], bytes, bad)) {
+                            why = file + ":" + std::to_string(v->line) + ": " + p.name + " '" + parts[i] + "': " + bad;
+                            return false;
+                        }
+                        raw.replace(static_cast<size_t>(p.at + 4 * i), bytes.size(), bytes);
+                    }
+                }
+                if (first) {
+                    static const char* const hex = "0123456789abcdef";
+                    std::string text;
+                    for (char ch : raw) text += std::string(1, hex[(static_cast<unsigned char>(ch) >> 4) & 15]) + hex[ch & 15];
+                    set(tsv, "unknown_54", text, first->line, first->field);
+                }
+                continue;
+            }
+            if (table == "constants") {
+                for (const RtValue& v : r.values) {
+                    if (v.value.empty()) continue;
+                    const size_t i = static_cast<size_t>(std::find(std::begin(RT_CONSTANTS), std::end(RT_CONSTANTS), v.field) - std::begin(RT_CONSTANTS));
+                    add_row(tsv, v.line);
+                    tsv.rows.back().second[col(tsv, "index")] = std::to_string(i);
+                    set(tsv, "value", v.value, v.line, v.field);
+                }
+                continue;
+            }
+            if (r.key.empty()) {
+                why = file + ":" + std::to_string(r.line) + ": a record needs its " + (table == "weapons" ? "weapon" : "sound") +
+                      "'s number or a name after the dashes";
+                return false;
+            }
+            add_row(tsv, r.line);
+            tsv.rows.back().second[col(tsv, "index")] = r.key;
+            if (table == "weapons") {
+                for (const RtField& f : RT_WEAP) {
+                    const RtValue* v = got(f.name);
+                    if (!v || v->value.empty()) continue;
+                    std::string text = v->value;
+                    if (std::string(f.name) == "Period") {   // the float's bits as a whole number
+                        long long n = 0;
+                        const bool number = parse_int(text, n);
+                        if (!number || n < -0x80000000LL || n > 0xffffffffLL) {
+                            why = file + ":" + std::to_string(v->line) + ": Period '" + text + "': " +
+                                  (number ? "does not fit in 32 bits" : "not a whole number (a float's bits)");
+                            return false;
+                        }
+                        char bits[16];
+                        std::snprintf(bits, sizeof bits, "0x%08x", static_cast<unsigned>(n & 0xffffffffLL));
+                        text = bits;
+                    }
+                    set(tsv, f.columns[0], text, v->line, f.name);
+                }
+            } else {
+                const RtValue* priority = got("Priority");
+                if (priority && !priority->value.empty()) set(tsv, "param", priority->value, priority->line, "Priority");
+                const RtValue* wave = got("Wave");
+                if (wave && wave->value.find_first_not_of(' ') != std::string::npos) {
+                    std::vector<std::string> parts, waves;
+                    for (size_t a = 0;;) {
+                        const size_t s = wave->value.find(' ', a);
+                        parts.push_back(wave->value.substr(a, s == std::string::npos ? std::string::npos : s - a));
+                        if (s == std::string::npos) break;
+                        a = s + 1;
+                    }
+                    if (parts.size() == 9 && parts[8].empty()) {
+                        waves.assign(parts.begin(), parts.begin() + 8);
+                    } else {
+                        for (const std::string& p : parts)
+                            if (!p.empty()) waves.push_back(p);
+                    }
+                    if (waves.size() > SOUND_FILES) {
+                        why = file + ":" + std::to_string(wave->line) + ": Wave has at most " + std::to_string(SOUND_FILES) + " files, not " +
+                              std::to_string(waves.size());
+                        return false;
+                    }
+                    for (int i = 0; i < SOUND_FILES; ++i)
+                        set(tsv, "file" + std::to_string(i + 1), i < static_cast<int>(waves.size()) ? waves[i] : "", wave->line, "Wave");
+                }
+            }
+        }
+        out.emplace_back(table, std::move(tsv));
+        if (table == "objects") out.emplace_back("animations", std::move(anims));
+    }
+    return true;
+}
+
 // ---- applying ----
 
 // A name of a mod's object, weapon or sound: a letter or _ first, then letters, digits, _ - .
@@ -917,20 +1289,25 @@ inline bool apply_mod(State& st, const std::string& folder, const std::string& n
         const Column* columns;
         size_t ncol;
         std::vector<std::string> keys;
+        std::string file;   // objects.tsv ..., or the RESTool file the rows come from (tsv.given then names each cell)
     };
-    std::vector<File> files;
-    for (const char* table : TABLES) {
-        const std::string t = table, file = t + ".tsv", path = folder + "\\" + file;
-        if (!is_file(path)) continue;
-        File f;
+    const auto setup = [](File& f, const std::string& t) {
         f.table = t;
-        if (!read_tsv(path, file, f.tsv, fail.text)) return false;
         f.columns = t == "objects" ? OBJECT_COLUMNS : t == "animations" ? ANIM_COLUMNS : t == "weapons" ? WEAPON_COLUMNS
                   : t == "sounds" ? SOUND_COLUMNS : CONSTANT_COLUMNS;
         f.ncol = t == "objects" ? std::size(OBJECT_COLUMNS) : t == "animations" ? std::size(ANIM_COLUMNS)
                : t == "weapons" ? std::size(WEAPON_COLUMNS) : t == "sounds" ? std::size(SOUND_COLUMNS) : 1;
         f.keys = t == "objects" ? std::vector<std::string>{"nvid"} : t == "animations" ? std::vector<std::string>{"nvid", "anim"}
                                                                    : std::vector<std::string>{"index"};
+        f.file = f.tsv.file.empty() ? t + ".tsv" : f.tsv.file;
+    };
+    std::vector<File> files;
+    for (const char* table : TABLES) {
+        const std::string t = table, file = t + ".tsv", path = folder + "\\" + file;
+        if (!is_file(path)) continue;
+        File f;
+        if (!read_tsv(path, file, f.tsv, fail.text)) return false;
+        setup(f, t);
         for (std::string& c : f.tsv.columns)
             for (const ColumnAlias& a : COLUMN_ALIASES)
                 if (t == a.table && c == a.restool) c = a.ours;
@@ -951,6 +1328,19 @@ inline bool apply_mod(State& st, const std::string& folder, const std::string& n
             }
         files.push_back(std::move(f));
     }
+    // RESTool's files, instead of the tables or beside them: after a table's .tsv, what they give it
+    std::vector<std::pair<std::string, Tsv>> restool;
+    if (!read_restool(folder, restool, fail.text)) return false;
+    for (auto& [t, tsv] : restool) {
+        File f;
+        f.tsv = std::move(tsv);
+        setup(f, t);
+        files.push_back(std::move(f));
+    }
+    const auto order = [&TABLES](const File& f) {
+        return std::find_if(std::begin(TABLES), std::end(TABLES), [&f](const char* t) { return f.table == t; }) - std::begin(TABLES);
+    };
+    std::stable_sort(files.begin(), files.end(), [&order](const File& a, const File& b) { return order(a) < order(b); });
     const auto col_of = [](const Tsv& tsv, const std::string& c) {
         return static_cast<size_t>(std::find(tsv.columns.begin(), tsv.columns.end(), c) - tsv.columns.begin());
     };
@@ -967,7 +1357,8 @@ inline bool apply_mod(State& st, const std::string& folder, const std::string& n
                 long long n = 0;
                 if (parse_int(id, n) || id.find(':') != std::string::npos) continue;
                 if (!good_id(id)) {
-                    fail.text = t + ".tsv:" + std::to_string(line) + ": " + f.keys[0] + " '" + id + "' is not a number nor a name";
+                    const std::string label = f.tsv.given.empty() ? f.keys[0] : t == "objects" ? "NVid" : t == "weapons" ? "weapon" : "sound";
+                    fail.text = f.file + ":" + std::to_string(line) + ": " + label + " '" + id + "' is not a number nor a name";
                     return false;
                 }
                 auto& names = own[table_of(t)];
@@ -994,9 +1385,10 @@ inline bool apply_mod(State& st, const std::string& folder, const std::string& n
     int values = 0;
     for (const File& f : files) {
         const std::string& t = f.table;
-        const std::string file = t + ".tsv";
+        const std::string& file = f.file;
         const int ref = t == "animations" ? 0 : table_of(t);
-        for (const auto& [line, cells] : f.tsv.rows) {
+        for (size_t ri = 0; ri < f.tsv.rows.size(); ++ri) {
+            const auto& [line, cells] = f.tsv.rows[ri];
             const std::string at = file + ":" + std::to_string(line);
             long long key = 0;
             int anim = 0;
@@ -1056,7 +1448,11 @@ inline bool apply_mod(State& st, const std::string& folder, const std::string& n
             const std::string key_text = std::to_string(key) + (t == "animations" ? std::string("|") + ANIMATIONS[anim] : "");
             for (size_t ci = 0; ci < f.tsv.columns.size(); ++ci) {
                 const std::string& c = f.tsv.columns[ci];
-                if (std::find(f.keys.begin(), f.keys.end(), c) != f.keys.end() || cells[ci].empty()) continue;
+                // a RESTool row's cell: the line and field that give it
+                const std::pair<int, std::string> given = f.tsv.given.empty() ? std::make_pair(0, std::string()) : f.tsv.given[ri][ci];
+                if (std::find(f.keys.begin(), f.keys.end(), c) != f.keys.end() || (cells[ci].empty() && !given.first)) continue;
+                const std::string cat = given.first ? file + ":" + std::to_string(given.first) : at;
+                const std::string& label = given.first ? given.second : c;
                 const Column* column = find_column(f.columns, f.ncol, c);
                 std::string text = cells[ci];
                 // a cell that names an object, a weapon or a sound
@@ -1067,7 +1463,7 @@ inline bool apply_mod(State& st, const std::string& folder, const std::string& n
                 if (names_table >= 0) {
                     long long n = 0;
                     if (!resolve(st, names_table, text, name, requires, own[names_table], n, why)) {
-                        fail.text = at + ": " + c + " '" + cells[ci] + "': " + why;
+                        fail.text = cat + ": " + label + " '" + cells[ci] + "': " + why;
                         return false;
                     }
                     text = std::to_string(n);
@@ -1084,19 +1480,24 @@ inline bool apply_mod(State& st, const std::string& folder, const std::string& n
                 }
                 std::string raw;
                 if (!cell_bytes(column->kind, column->size, text, raw, why)) {
-                    fail.text = at + ": " + c + " '" + cells[ci] + "': " + why;
+                    fail.text = cat + ": " + label + " '" + cells[ci] + "': " + why;
                     return false;
                 }
                 const std::string okey = t + "|" + key_text + "|" + c;
                 const auto owner = st.owners.find(okey);
+                const std::string what = shown + (t == "animations" ? std::string(" ") + ANIMATIONS[anim] : "");
                 if (owner != st.owners.end() && owner->second.mod != name &&
                     std::find(requires.begin(), requires.end(), owner->second.mod) == requires.end()) {   // a mod may change what it requires
                     if (owner->second.bytes != raw) {
                         fail.other = owner->second.mod;
-                        fail.text = t + " " + shown + (t == "animations" ? std::string(" ") + ANIMATIONS[anim] : "") + " " + c;
+                        fail.text = t + " " + what + " " + c;
                         return false;
                     }
                 } else {
+                    if (given.first && owner != st.owners.end() && owner->second.mod == name && owner->second.bytes != raw) {   // RESTool's file says it again
+                        fail.text = cat + ": " + label + " '" + cells[ci] + "': this mod gives " + t + " " + what + " " + c + " another value already";
+                        return false;
+                    }
                     st.owners[okey] = {name, raw};
                 }
                 // into the record
