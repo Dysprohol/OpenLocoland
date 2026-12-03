@@ -213,6 +213,20 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
 - Addresses: in this exe file offset = VA - 0x400000 for `.text`, `.rdata`, `.data`;
   `.rsrc` is placed differently (VA 0x5d6000, file 0x8a000).
 
+**A record of a level's units.** `test_game.ps1 -Record <seconds>` (environment `LOCOFIX_RECORD=<seconds>[,<file>]`,
+test mode only; `src/LocoFix/recorder.cpp`) writes `logs\record.txt`: every so many seconds of game time a sample of
+every object of the engine's unit list (what the scripts' `FirstUnit` walks: cars, buildings, guns, robots, aircraft)
+- its army, VID, class, place, health, command (`COM_...`), goal and, for a car, its train, ammunition and the rail point
+its train drives to - and between the samples the level's events: a level loaded, the script's `end` set (1 won, 2
+lost: `menuend.lgc`'s `Win` / `Loose`), a level change asked for. It knows no mission, so two builds can be compared on
+how an original level behaves, not only on whether it runs (issue 27: the enemy's trains of the missions all went to
+ram the player, which no "it runs" test saw). The recorder is one file and three lines of `test.cpp`, small enough to
+put on an older tag for a baseline. Two runs of one build differ: the engine seeds its random numbers with the time at
+every level load (`Level_Load`, `crt_srand` 0x456ef2), the scripts add random delays (`Random`), and each step of the
+game is as long as the real time since the last one, so the frame rate decides when a script's half-second tick falls
+and how many random numbers each frame takes. `-Seed <n>` (`LOCOFIX_RECORD_SEED`) pins the seed; the steps still
+follow the clock, so a comparison needs a tolerance and several runs.
+
 **The test rig.** `tools\rig\rig.ps1` runs the tests in Windows Sandbox (the Windows feature
 "Windows Sandbox" must be on), so they neither show on the user's screen nor share his game's
 registry key, and so the guest - a throw-away Windows of its own - can be set up as a test needs:

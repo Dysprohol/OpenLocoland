@@ -32,6 +32,9 @@
 #include <algorithm>
 #include <cstdio>
 
+void recorder_tick();      // recorder.cpp
+void install_recorder();   // recorder.cpp
+
 namespace {
 
 constexpr uintptr_t IAT_GetCursorPos = 0x4751e8;
@@ -249,6 +252,7 @@ bool is_mouse(UINT message) {
 
 BOOL WINAPI PeekMessageA_test(MSG* m, HWND window, UINT first, UINT last, UINT remove) {
     if (g_quiet) hold_silence();
+    recorder_tick();   // recorder.cpp: LOCOFIX_RECORD
     BOOL got = PeekMessageA(m, window, first, last, remove);
     if (!got) return got;
     if (m->message == WM_TEST_MOUSE && is_mouse(LOWORD(m->wParam))) {
@@ -297,6 +301,7 @@ void install_test_mode() {
     replace_iat(IAT_RegisterClassA, reinterpret_cast<void*>(&RegisterClassA_test));
     replace_iat(IAT_timeGetTime, reinterpret_cast<void*>(&timeGetTime_test));
     patch::log("test mode: mouse input from the test only, the game stays active behind other windows");
+    install_recorder();   // LOCOFIX_RECORD: the units of a level every few seconds (recorder.cpp)
 
     if (!GetEnvironmentVariableA("LOCOFIX_QUIET", value, sizeof value) || value[0] != '1') return;
     // mov eax,[esp+4] / test eax,eax ; push esi / push edi / mov edi,[esp+0xc]
