@@ -1608,14 +1608,19 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       nDir 8 kept"); nothing is refused. Every record of `nDir` 1 or more reads as before.
   147. the enemy's trains of the missions behave as in the original again (`briefing_pages.cpp`, issue 27; a player's
       report on mission 4, CITADEL, and the maintainer's own game): from v0.2.14-beta.3 every enemy train of a
-      mission rushed at the player's train from the start - mission 4 could not be won - or, on a map with an enemy
-      repair point, drove there and stayed. The briefing's pages (114) had taken the script function number 212 for
+      mission rushed at the player's train from the start - with the player idle, mission 2 or 4 was lost within
+      three minutes in three of nine runs - or, on a map with an enemy repair point, only drove to and from the repair point instead of patrolling
+      (mission 3). The briefing's pages (114) had taken the script function number 212 for
       `BriefingPages`, but 212 is the engine's `TrainProperty`, which the enemy's train tactics (`trainstact.lgc`)
       ask for every train's health, ammunition and speed: LocoFix answered it instead of the engine, every train read
       0, and the tactics took every train for an empty wreck - to ram the nearest train of the player, or to repair.
       `BriefingPages` is 215 now and 212 the engine's again; `tools\test_script_externs.py` (in CI) refuses a script
-      function of ours on a number the engine implements (engine.md "LocoFix's own script functions"). The 19
-      missions with enemy trains (all but 6) had it in v0.2.14-beta.3 and beta.4.
+      function of ours on a number the engine implements (engine.md "LocoFix's own script functions"). It touched
+      the 19 missions whose enemy trains `TrainsTact` drives (all but 6) in v0.2.14-beta.3 and beta.4. Checked in
+      the test rig with the recorder (working.md "A record of a level's units"), the player idle, three runs each:
+      missions 4 (4 min), 2 and 3 (2.5 min) behave on the fixed build as on v0.2.13 - the same patrols, stands and
+      attacks, no train ramming -, where beta.3 and round 6 sent every enemy train to ram (2, 4) or to the repair
+      point (3) within the first 30 s.
   149. a car placed in the editor joins a train only from close by (`editor_edit.cpp` `PLACE_COUPLE_REACH`,
       `END_SNAP`; editor-ground.md "Trains, the vehicles' palette, patrols"; the maintainer, 2026-12-03: "it snaps
       to the train from half a metre, that is definitely too far"). Since change 97 a car put on the track went to
