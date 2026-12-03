@@ -6357,6 +6357,7 @@ struct TrackStep {
     bool shifted = false;                 // the snap moved a new line's start a few px (off the lattice)
     int level = 0;                        // the ground level its rails are laid at (plan_laid)
     bool bridge = false;                  // ONTO BRIDGES: aimed at a bridge's deck, at its level (BridgeRun)
+    int way = 0, ways = 1;                // R / E: which of the click's ways it is, of how many (other_ways)
 };
 
 bool water_over(float x, float y, float& level);      // the Bridges tool, below: the water's level over a point
@@ -7404,10 +7405,165 @@ TrackStep snap_run(const std::vector<rail::Rail>& there, const TrackStep& s, int
     return s;
 }
 
-// The rails the click lays toward the cursor (run_to_cursor), laid as the Track tool lays what is
-// clicked (rail::plan's `lay`: over other rails, across their joints, as a dead end, turning sharply,
-// at another height, where the same rail lies - the engine takes them all); only a point of more than
-// 6 links, which the engine cannot take, keeps them out - the preview still shows them, in red.
+// ---- the other ways of a run (R / E; the round of 2026-12-03) ----
+//
+// run_to_cursor takes, rail by rail, the one that brings the run nearest to the cursor, so between the same two clicks
+// it always takes the same way - a free line toward a point down and across turns first and runs straight after, a line
+// laid beside one that runs straight first and turns after came out turning at the wrong place, and the maintainer's
+// crossovers "head not the way I would like". The other ways of the same click are the runs of as many rails (or fewer)
+// from the line's start to where that run ends, with no more curves than it or than the fewest any way has - turning
+// first or last, the other diagonal - found by a search bounded by what a rail can cover (2 steps of the lattice each
+// way); R steps to the next of them, E back, the preview showing each and the status line which ("way 2 of 3"). The
+// snap (above) acts on the way chosen as on any run. Back to the first way when the run's start or end changes.
+constexpr size_t WAYS_MAX = 8;
+constexpr size_t WAYS_RAILS = 14;      // runs longer than this have only their own way (the search grows fast)
+constexpr int WAYS_BUDGET = 20000;     // steps of the search at most
+constexpr size_t WAYS_FOUND = 64;      // ways found at most before they are sorted
+int g_way = 0;                         // R / E: which way the click lays (0: run_to_cursor's)
+
+struct WaysMemo {
+    bool valid = false;
+    std::vector<rail::Point> run;      // run_to_cursor's run they were found for
+    uint64_t rails = 0;
+    int z = 0;
+    std::vector<std::vector<rail::Point>> ways;
+} g_ways;
+
+int curves_of(const std::vector<rail::Rail>& rails, const std::vector<rail::Point>& points, int z) {
+    const rail::Plan p = rail::plan(rails, points, {}, z, true, true, 0, start_entry(rails, points[0], z));
+    int n = 0;
+    for (const rail::Segment& s : p.segments) n += s.shape >= 4;
+    return n;
+}
+
+std::vector<std::vector<rail::Point>> other_ways(const std::vector<rail::Rail>& rails, const std::vector<rail::Point>& run, int z) {
+    std::vector<std::vector<rail::Point>> out{run};
+    const size_t length = run.size() - 1;
+    if (length < 2 || length > WAYS_RAILS) return out;
+    const rail::Point from = run.front(), end = run.back();
+    struct Found {
+        std::vector<rail::Point> points;
+        int curves;
+    };
+    std::vector<Found> found;
+    std::vector<rail::Point> path{from};
+    int budget = WAYS_BUDGET;
+    // the places (point, the way on, rails left) from which no way reaches the end: not walked again (a run of 10 rails
+    // took 77 ms without it, in the rig - a hitch at every step of the cursor)
+    std::set<std::tuple<long long, long long, int, int, size_t>> dead;
+    std::function<bool(rail::Point, const std::vector<rail::Vec>&, int)> walk = [&](rail::Point at, const std::vector<rail::Vec>& entry, int curves) {
+        if (--budget < 0 || found.size() >= WAYS_FOUND) return true;   // given up: not a dead place
+        const size_t depth = path.size() - 1;
+        if (depth > 0 && rail::close(at.x, end.x) && rail::close(at.y, end.y)) {
+            found.push_back({path, curves});
+            return true;
+        }
+        // a rail covers at most two steps of the lattice each way
+        const double left = (std::max)(std::fabs(at.x - end.x) / (2 * rail::HALF_X), std::fabs(at.y - end.y) / (2 * rail::HALF_Y));
+        if (depth + left > length + 1e-9) return false;
+        const auto key = std::make_tuple(std::llround(at.x * 2), std::llround(at.y), entry.size() == 1 ? entry[0].x : 9, entry.size() == 1 ? entry[0].y : 9,
+                                         length - depth);
+        if (entry.size() <= 1 && dead.count(key)) return false;
+        bool any = false;
+        for (const rail::Point& d : lattice_steps()) {
+            const rail::Point to = {rail::round3(at.x + d.x), rail::round3(at.y + d.y)};
+            for (const rail::Candidate& c : rail::candidates(at, to)) {
+                if (!entry.empty() && !rail::contains(entry, c.first)) continue;
+                path.push_back(to);
+                any = walk(to, {c.second.opposite()}, curves + (c.shape >= 4)) || any;
+                path.pop_back();
+                break;   // one rail a step: the one plan() takes
+            }
+        }
+        if (!any && entry.size() <= 1) dead.insert(key);
+        return any;
+    };
+    std::vector<rail::Vec> entry;
+    if (g_line.size() >= 2 && !g_line_ends.empty()) entry = {g_line_ends.back().opposite()};
+    else entry = start_entry(rails, from, z);
+    walk(from, entry, 0);
+    if (found.empty()) return out;
+    int fewest = 1 << 30;
+    for (const Found& f : found) fewest = (std::min)(fewest, f.curves);
+    const int most = (std::max)(fewest, curves_of(rails, run, z));
+    std::stable_sort(found.begin(), found.end(), [](const Found& a, const Found& b) {
+        if (a.curves != b.curves) return a.curves < b.curves;
+        if (a.points.size() != b.points.size()) return a.points.size() < b.points.size();
+        for (size_t k = 0; k < a.points.size(); ++k) {
+            if (!rail::close(a.points[k].x, b.points[k].x)) return a.points[k].x < b.points[k].x;
+            if (!rail::close(a.points[k].y, b.points[k].y)) return a.points[k].y < b.points[k].y;
+        }
+        return false;
+    });
+    auto same = [](const std::vector<rail::Point>& a, const std::vector<rail::Point>& b) {
+        return a.size() == b.size() &&
+               std::equal(a.begin(), a.end(), b.begin(), [](const rail::Point& p, const rail::Point& q) { return rail::close(p.x, q.x) && rail::close(p.y, q.y); });
+    };
+    for (const Found& f : found) {
+        if (out.size() >= WAYS_MAX) break;
+        if (f.curves > most) continue;
+        bool known = false;
+        for (const std::vector<rail::Point>& w : out) known = known || same(w, f.points);
+        if (!known) out.push_back(f.points);
+    }
+    return out;
+}
+
+// The ways of the click (other_ways), kept while run_to_cursor's run, the line's height and the rails are the same; a new
+// run starts at its first way again.
+const std::vector<std::vector<rail::Point>>& run_ways(const std::vector<rail::Rail>& rails, const std::vector<rail::Point>& run, int z) {
+    const uint64_t signature = track_joints().signature;
+    const bool same_run = g_ways.valid && g_ways.run.size() == run.size() &&
+                          std::equal(run.begin(), run.end(), g_ways.run.begin(),
+                                     [](const rail::Point& a, const rail::Point& b) { return rail::close(a.x, b.x) && rail::close(a.y, b.y); });
+    if (same_run && g_ways.rails == signature && g_ways.z == z) return g_ways.ways;
+    if (!same_run) g_way = 0;
+    g_ways.valid = true;
+    g_ways.run = run;
+    g_ways.rails = signature;
+    g_ways.z = z;
+    LARGE_INTEGER t0, t1, hz;
+    QueryPerformanceCounter(&t0);
+    g_ways.ways = other_ways(rails, run, z);
+    // run_to_cursor's run ending at a rail without joining it while another way of the click joins there: that way first,
+    // so a click on a rail's end joins it as clicked (the snap would re-aim the run's last rails instead, or none)
+    auto state_of = [&](const std::vector<rail::Point>& points) {
+        int level = 0;
+        const rail::Plan p = plan_laid(rails, points, level);
+        return p.error == rail::Error::None ? run_end_state(rails, p.segments, points, level, points.back()) : rail::End::Loose;
+    };
+    if (g_ways.ways.size() > 1) {
+        const rail::End first = state_of(g_ways.ways[0]);
+        if (first == rail::End::Near || first == rail::End::DeadEnd || first == rail::End::Sharp)
+            for (size_t k = 1; k < g_ways.ways.size(); ++k)
+                if (state_of(g_ways.ways[k]) == rail::End::Linked) {
+                    std::rotate(g_ways.ways.begin(), g_ways.ways.begin() + static_cast<long>(k), g_ways.ways.begin() + static_cast<long>(k) + 1);
+                    break;
+                }
+    }
+    QueryPerformanceCounter(&t1);
+    QueryPerformanceFrequency(&hz);
+    const double ms = (t1.QuadPart - t0.QuadPart) * 1000.0 / static_cast<double>(hz.QuadPart);
+    if (ms > 2 || g_test)
+        patch::log("edit: track: %u ways for a run of %u rails (%.2f ms)", static_cast<unsigned>(g_ways.ways.size()), static_cast<unsigned>(run.size() - 1), ms);
+    return g_ways.ways;
+}
+
+// R / E while a line is laid: the next or the way before.
+void step_way(int by) {
+    const size_t n = g_ways.valid ? g_ways.ways.size() : 1;
+    if (n < 2) {
+        MESSAGE("MsgTrackOneWay", "track: this click has one way only - another end of the run gives other ways");
+        return;
+    }
+    g_way = static_cast<int>((g_way + by + static_cast<int>(n)) % static_cast<int>(n));
+    MESSAGE("MsgTrackWay", "track: way %d of %d", g_way + 1, static_cast<int>(n));
+}
+
+// The rails the click lays toward the cursor (run_to_cursor, or another way of it: R / E), laid as the Track tool lays
+// what is clicked (rail::plan's `lay`: over other rails, across their joints, as a dead end, turning sharply,
+// at another height - the engine takes them all; a rail where the same rail lies already is not laid twice, lay_step);
+// only a point of more than 6 links, which the engine cannot take, keeps them out - the preview still shows them, in red.
 TrackStep next_step(const std::vector<RailObject>& rails) {
     TrackStep s;
     rail::Point mouse = mouse_on_level(g_line_level);
@@ -7416,6 +7572,12 @@ TrackStep next_step(const std::vector<RailObject>& rails) {
     const int z = g_line_level - 4 + rail::ALTITUDE;
     const std::vector<rail::Rail> there = rails_of(rails);
     s.points = run_to_cursor(there, g_line.back(), mouse, z);
+    {
+        const std::vector<std::vector<rail::Point>>& ways = run_ways(there, s.points, z);
+        s.ways = static_cast<int>(ways.size());
+        s.way = g_way % s.ways;
+        s.points = ways[static_cast<size_t>(s.way)];
+    }
     s.to = s.points.back();
     rail::Plan plan = plan_laid(there, s.points, s.level);
     if (plan.error == rail::Error::Links) {   // the rails up to the one that would give a point a 7th
@@ -7476,6 +7638,8 @@ void end_line() {
     g_line_cells.clear();
     g_line_original.clear();
     g_under_chain = UnderChain();
+    g_way = 0;
+    g_ways.valid = false;
 }
 
 void set_snap(bool on) {
@@ -14285,6 +14449,7 @@ void draw_track() {
                      (s.valid && s.segments.size() > 1 ? ui_printf(ui_format("StatusTrackRun", " - a click lays %u rails"),
                                                                    static_cast<unsigned>(s.segments.size()))
                                                        : std::string(ui_text("StatusTrackOne", " - a click lays this rail"))) +
+                     (s.ways > 1 ? ui_printf(ui_format("StatusTrackWays", " - way %d of %d (R / E: another way)"), s.way + 1, s.ways) : std::string()) +
                      ui_text("StatusTrackKeys", " - the right button cancels, a middle click deletes the rail under the cursor");
 }
 
@@ -15951,8 +16116,9 @@ const char* hint_of(Tool t) {
     case Tool::Select: return ui_text("HintSelect", "click: select, drag: move, right: its panel, R / E: turn, Ctrl+M: mirror");
     case Tool::Delete: return ui_text("HintDelete", "click / drag: delete, Shift+click on a rail: its section, Alt+click: its kind");
     case Tool::Track:
-        return g_track_bed ? ui_text("HintBed", "drag along the rails: gravel bed, right: original back")
-                           : ui_text("HintTrack", "click: start / end, Ctrl+wheel: ramp, V: kind, middle: delete a rail");
+        return g_track_bed      ? ui_text("HintBed", "drag along the rails: gravel bed, right: original back")
+               : !g_line.empty() ? ui_text("HintTrackLine", "click: lay, R / E: another way, right: cancel, middle: delete a rail")
+                                 : ui_text("HintTrack", "click: start / end, Ctrl+wheel: ramp, V: kind, middle: delete a rail");
     case Tool::Place: return ui_text("HintPlace", "click: place, R / E: turn, Shift: where the cursor is");
     case Tool::Decals:
         return bed_brush() ? ui_text("HintBedBrush", "click / drag on the track: this gravel bed, Shift: beds away")
@@ -19887,6 +20053,8 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
             MESSAGE("MsgSpacing", "spacing %d px", g_spacing);
         } else if (tool() == Tool::Track && w == 'V') {
             next_rail_kind();
+        } else if (!ctrl && tool() == Tool::Track && !g_track_bed && !g_line.empty() && (w == 'R' || w == 'E')) {   // another way of the run
+            step_way(w == 'R' ? 1 : -1);
         } else if (tool() == Tool::Track && (w == VK_PRIOR || w == VK_NEXT)) {
             const int want = w == VK_PRIOR ? 1 : -1;
             set_ramp(g_ramp == want ? 0 : want);
