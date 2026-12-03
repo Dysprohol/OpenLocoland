@@ -2665,6 +2665,7 @@ MISSION_SCRIPT = r"""// Mission script of a map: the map, its ground image and t
 #define SQUALL 1
 #define TORNADO 0
 #define QUAKE_DELAY 0
+#define TYKVA_COUNT 0
 #define RAIN_ROUND_POWER 10
 #define ENV_SOUND_DAY 0
 #define ENV_SOUND_NIGHT 126

@@ -414,12 +414,19 @@ name nor its number was found by the palette's search (P545 of the test steps co
 UNITS, CREATURES have Pumpkin (`Obj545`, the name the game's own Shift+B list gives it: Тыква, Pumpkin, Dynia; the
 other packs Kürbis, Dýně, Tök), its icon the grown frame 29 (`patch_data.py` `PALETTE_ICON_FRAME`; frame 0, the bud,
 would be a dot), and Mission settings' page WORLD has PUMPKINS
-YES / NO and AT MOST 1-999 (- + 1, Shift 10; dim while NO). The block gets `#define TYKVA_COUNT n` only when it is
-not the game's way: NO writes 0 (a burst then sows nothing, so the pumpkins fly once and are gone - the define can
-do no other "no"), another limit its number; YES with 20 writes nothing, so every map made before, and every
-campaign script, plays as it did. Read back: no define is YES 20, 0 is NO (the window then offers 20 for YES), a
-number YES with it. Nothing is refused: a number out of range is kept within 1-999. Test file keys `pumpkins:`
-(0/1) and `pumpkins_limit:`. Checked in the test rig: see changes.md 148.
+YES / NO and AT MOST 1-999 (- + 1, Shift 10; dim while NO). Off unless the author turns them on (the maintainer's
+word of 2026-12-03, as the fliers start at none): the block always gets `#define TYKVA_COUNT n` - NO writes 0 (a burst
+then sows nothing, so the pumpkins fly once and are gone - the define can do no other "no"), YES the limit chosen, 20
+at first as the game's; the template's script (`game/maps.new/template`, `map_tool.py new --script`) has the 0 line,
+so a new map plays without spreading. Read back: 0 is NO (the window then offers 20 for YES), a number YES with it;
+no define is NO in a script the editor writes (its next save writes the 0 - an editor map that held pumpkins and no
+line, which only a build of the same day could make, stops spreading then), and YES 20 in one it does not write
+(the 17 missions of the game without the line, a script without the editor's blocks, the author's own script),
+because that is what the game plays there and the window only shows it. The campaign's scripts are not written by
+a save in place; saved under a new name they get the line read: l04 and l11 YES 20, l10 YES 5, the others YES 20 -
+as they play (they hold no pumpkins). A custom map made from 4, 10 or 11 keeps their line, so none can read as NO by
+mistake. Nothing is refused: a number out of range is kept within 1-999. Test file keys `pumpkins:` (0/1) and
+`pumpkins_limit:`.Checked in the test rig: see changes.md 148.
 
 **A building's line** (2026-11-17, the maintainer's request and decision; `editor_edit.cpp`
 `line_buildings`, `LineDrag`, `set_line_building`). A factory's exit line is two points, and the engine

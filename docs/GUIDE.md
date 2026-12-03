@@ -1237,10 +1237,10 @@ The settings:
   a click gives the player 1 money. You can also place them by hand (the palette's units).
 - **Pumpkins** and **at most** - the pumpkins of missions 4, 10 and 11 (Pumpkin, in the palette's units and
   creatures; the search finds it by its name). Each one starts as a tiny pale bud - that is how the editor shows
-  it - and grows; half a minute later it flies up and bursts, and its seeds grow into new pumpkins
-  where they fall. YES lets them spread so, up to the limit (the game's own is 20, which a map without
-  the setting keeps); the seeds thin out well before it, so 20 gives about ten pumpkins at a time. NO:
-  they burst once without seeds and are gone. A hit bursts one too.
+  it - and grows; half a minute later it flies up and bursts. They are off on a new map: with NO they
+  burst once without seeds and are gone. YES makes them spread as in the missions - the seeds grow into
+  new pumpkins where they fall - up to the limit, 20 to start with like the game's; the seeds thin out
+  well before it, so 20 gives about ten pumpkins at a time. A hit bursts one too.
 - **Player's side** - green, the game's own, or another side's colour: red (the enemy's), yellow (the
   neutrals') or black (the pirates'). The player's units, flags, state bar and the factory's list take
   that colour, and that side takes the green; the others keep theirs. The minimap and the selected

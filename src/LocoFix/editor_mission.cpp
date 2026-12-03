@@ -123,7 +123,7 @@ const char* const OWN[] = {"CUSTOM_MAP", "MONEY", "START_DAYNIGHT", "RAIN", "NUK
                            "FLOOD_FILE", "FLOOD_Z1", "FLOOD_Z2", "FLOOD_SHUT", "FLOOD_ARMY", "FLOOD_GATES",
                            // a car to bring (Mission settings' TRANSPORT)
                            "DELIVERY", "DELIVERY_NVID", "DELIVERY_X", "DELIVERY_Y", "DELIVERY_R", "DELIVERY_LOSE",
-                           // the pumpkins' limit (Mission settings), written only when not the game's 20
+                           // the pumpkins' limit (Mission settings; 0: they do not spread)
                            "TYKVA_COUNT"};
 constexpr int POSTS = 10;               // ATA_STAND0 ... ATA_STAND9
 
@@ -157,8 +157,9 @@ struct Mission {
     Flood flood;   // the rising water (editor_mission.h)
     Delivery delivery;   // a car to bring (editor_mission.h)
     // the pumpkins (ai_default_event.lgc's TYKVA_COUNT, editor_mission.h): they sow seeds while fewer than the limit
-    // are on the map; not spreading is TYKVA_COUNT 0 (the limit is kept for YES again while the window is open)
-    bool pumpkins = true;
+    // are on the map; not spreading is TYKVA_COUNT 0 (the limit is kept for YES again while the window is open). Off
+    // unless the author turns them on (the maintainer's word of 2026-12-03), as the fliers start at none.
+    bool pumpkins = false;
     int pumpkin_limit = PUMPKINS_DEFAULT;
 };
 
@@ -3021,10 +3022,15 @@ Mission read_mission(const Parsed& p, bool block, const std::string& map) {
         d.radius = (std::max)(DELIVERY_MIN_R, (std::min)(DELIVERY_MAX_R, to_int(get("DELIVERY_R", "60"), 60)));
         d.lose = to_int(get("DELIVERY_LOSE", "1"), 1) != 0;
     }
-    if (p.defines.count("TYKVA_COUNT")) {   // the pumpkins: 0 none sown (NO), else the limit; no define: the game's 20
+    // the pumpkins: 0 none sown (NO), else the limit. No define: NO in a script the editor writes (its next save writes
+    // the 0), YES 20 - what the game plays, ai_default_event.lgc's #ifndef - in one it does not (the campaign's 17
+    // missions without the line, a script without the editor's blocks), which the window only shows.
+    if (p.defines.count("TYKVA_COUNT")) {
         const int v = to_int(get("TYKVA_COUNT", "20"), PUMPKINS_DEFAULT);
         m.pumpkins = v > 0;
         m.pumpkin_limit = v > 0 ? (std::min)(v, PUMPKINS_MAX) : PUMPKINS_DEFAULT;
+    } else {
+        m.pumpkins = !block;
     }
     m.reinforcements = to_int(get("PLAYER_REINFORCEMENT", "1"), 1);
     AiKnobs& ai = m.factories.ai;
@@ -3182,13 +3188,11 @@ std::vector<std::string> settings_block(const Mission& m, const ArrivalsState& a
         patch::log("mission: a car to bring - VID %d to %d,%d within %d px%s", d.nvid, d.x, d.y, d.radius,
                    d.lose ? ", lost with the last of them" : "");
     }
-    // The pumpkins: ai_default_event.lgc's #ifndef TYKVA_COUNT gives 20 to a script without the define, so the game's
-    // way is no line; NO is TYKVA_COUNT 0 (a burst sows no seeds), any other limit its number.
-    if (!m.pumpkins || m.pumpkin_limit != PUMPKINS_DEFAULT) {
-        define("TYKVA_COUNT", std::to_string(m.pumpkins ? m.pumpkin_limit : 0));
-        patch::log("mission: pumpkins - %s", m.pumpkins ? ui_printf("they spread up to %d", m.pumpkin_limit).c_str()
-                                                         : "they burst without seeds (TYKVA_COUNT 0)");
-    }
+    // The pumpkins, always written (ai_default_event.lgc's #ifndef would give a script without the line 20): NO is
+    // TYKVA_COUNT 0 (a burst sows no seeds), YES the limit chosen.
+    define("TYKVA_COUNT", std::to_string(m.pumpkins ? m.pumpkin_limit : 0));
+    patch::log("mission: pumpkins - %s", m.pumpkins ? ui_printf("they spread up to %d", m.pumpkin_limit).c_str()
+                                                     : "they burst once without seeds (TYKVA_COUNT 0)");
     const AiKnobs& ai = m.factories.ai;
     const std::map<std::string, int> knobs = {{"RENEW_TIMEOUT", ai.renew_wait}, {"FIRSTCONTACTTIME", ai.raid_length},
                                               {"FIRSTATTACKTIME", ai.raids_from}, {"STG_DESTROY_TIME", ai.all_attack}};
@@ -4384,6 +4388,7 @@ void mission_load(const std::string& map) {
         if (g_managed && in_main && trim(lines[i]).rfind("//", 0) != 0 && parse_patrol(lines[i], t)) g_patrols.push_back(t);
     }
     g_mission = read_mission(p, g_managed, map);
+    if (g_own_script && !p.defines.count("TYKVA_COUNT")) g_mission.pumpkins = true;   // the author's own script: the game's 20
     g_parsed = p;
     for (const std::string& line : lines) {   // a type the script defines outside the block (POLIGON's)
         const std::string t = trim(line);

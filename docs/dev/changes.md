@@ -1625,9 +1625,11 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       editor-mission.md "Pumpkins", help page 46; the maintainer's wish of 2026-12-03): the plants of missions 4,
       10 and 11 that fly up half a minute after they grow, burst and grow again where their seeds fall are in the
       palette's UNITS, CREATURES as Pumpkin (VID 545, every pack names it), and Mission settings' page WORLD has
-      PUMPKINS YES / NO and AT MOST, written as the missions' own `TYKVA_COUNT` (`ai_default_event.lgc`) only when
-      it is not the game's 20 - NO is 0: they burst once without seeds and are gone. A map without the define, every
-      map made before and the campaign, plays as before; the original's mechanism is untouched. Checked in the test
+      PUMPKINS YES / NO and AT MOST, written as the missions' own `TYKVA_COUNT` (`ai_default_event.lgc`): off unless
+      the author turns them on (NO is 0: they burst once without seeds and are gone; the template's script has the
+      0 line), YES the limit, 20 at first. The campaign plays as before (a save in place does not write its script;
+      its missions read as they play: 4, 10, 11 YES 20 / 5 / 20, the others the game's 20), and the original's
+      mechanism is untouched. Checked in the test
       rig with a `Log()` line in each pumpkin handler of the box's copy of `ai_default_event.lgc`:
       three pumpkins placed on the sandbox, saved, run for about four minutes - with no define (20) 6, 11, then 8-12;
       AT MOST 8 (`#define TYKVA_COUNT 8`) 2-4; 40: 12, 22, then 17-22; NO: the three flew at 32 s and nothing more

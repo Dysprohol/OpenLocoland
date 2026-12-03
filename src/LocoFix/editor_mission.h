@@ -364,7 +364,8 @@ enum MissionSetting : int {
 };
 // The pumpkins (VID 545, placed from the palette) as the missions 4, 10 and 11 have them: ai_default_event.lgc's F546_15
 // sows seeds while fewer than TYKVA_COUNT of them are on the map (MS_PUMPKINS "1" and MS_PUMPKIN_LIMIT the number),
-// none with TYKVA_COUNT 0 (MS_PUMPKINS "0"); a script without the define has the file's own 20.
+// none with TYKVA_COUNT 0 (MS_PUMPKINS "0", what an editor map has until its author turns them on; a script without
+// the define has the file's own 20).
 constexpr int PUMPKINS_DEFAULT = 20, PUMPKINS_MAX = 999;
 using MissionValues = std::map<int, std::wstring>;
 // Every setting's value now.
