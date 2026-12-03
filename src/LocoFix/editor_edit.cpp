@@ -7299,19 +7299,28 @@ TrackStep snap_run(const std::vector<rail::Rail>& there, const TrackStep& s, int
     };
     const rail::Point e = s.to;
     const rail::End now = state_of(s.segments, s.points, s.level, e);
-    if (now != rail::End::Near && now != rail::End::DeadEnd && now != rail::End::Sharp) return s;
+    // the rails the cursor points at (within NEAR_MISS of their way): a click on a rail asks for a join there even where
+    // the run, coming to the lattice point nearest the cursor, ends loose beside it (the round of 2026-12-03: a crossover
+    // clicked onto the neighbouring line's diagonal ended 20 px short of it, yellow)
+    std::vector<size_t> aimed;
+    for (size_t k = 0; k < there.size(); ++k)
+        if (rail::way_distance(mouse, there[k]) <= rail::NEAR_MISS) aimed.push_back(k);
+    if (now != rail::End::Near && now != rail::End::DeadEnd && now != rail::End::Sharp && !(now == rail::End::Loose && !aimed.empty()))
+        return s;
     // the rail ends within reach of where it would end (each end vector: what an arrival must oppose)
     struct Target {
         rail::Point at;
         rail::Vec end;
         double d;
+        size_t rail;
     };
     std::vector<Target> ends;
-    for (const rail::Rail& r : there) {
+    for (size_t k = 0; k < there.size(); ++k) {
+        const rail::Rail& r = there[k];
         for (int i = 0; i < 2; ++i) {
             const rail::Point j = rail::end_of(r, i), p = {rail::round3(j.x), rail::round3(j.y)};
             const double d = distance(p, e);
-            if (d <= RAIL_SNAP_REACH) ends.push_back({p, rail::ENDS[r.shape][i], d});
+            if (d <= RAIL_SNAP_REACH) ends.push_back({p, rail::ENDS[r.shape][i], d, k});
         }
         // the middle of a straight rail (not a ramp): a run arriving along it merges there as at a joint - the engine's
         // points are a quarter of the sprite from the centre, so the run's last point is that rail's (the round of
@@ -7319,12 +7328,16 @@ TrackStep snap_run(const std::vector<rail::Rail>& there, const TrackStep& s, int
         const rail::Point m = {rail::round3(r.x), rail::round3(r.y)};
         const double d = distance(m, e);
         if (r.shape < 4 && r.z0 == r.z1 && d <= RAIL_SNAP_REACH)
-            for (int i = 0; i < 2; ++i) ends.push_back({m, rail::ENDS[r.shape][i], d});
+            for (int i = 0; i < 2; ++i) ends.push_back({m, rail::ENDS[r.shape][i], d, k});
     }
-    if (!ends.empty()) {   // the one pointed at (SNAP_POINTED)
+    if (!ends.empty()) {   // the one pointed at (SNAP_POINTED), and the ends and middles of the rails under the cursor
         double pointed = 1e9;
         for (const Target& t : ends) pointed = (std::min)(pointed, distance(t.at, mouse));
-        ends.erase(std::remove_if(ends.begin(), ends.end(), [&](const Target& t) { return distance(t.at, mouse) > pointed + SNAP_POINTED; }), ends.end());
+        ends.erase(std::remove_if(ends.begin(), ends.end(),
+                                  [&](const Target& t) {
+                                      return distance(t.at, mouse) > pointed + SNAP_POINTED && std::find(aimed.begin(), aimed.end(), t.rail) == aimed.end();
+                                  }),
+                   ends.end());
     }
     TrackStep best = s;
     double best_d = 1e9;
