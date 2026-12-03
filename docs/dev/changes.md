@@ -1410,6 +1410,15 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       was queued. The bar now shows such an entry as done, and the factory builds it as the engine always did. A
       mod's car without a time of its own gets 30 s, a price of 30, said in `logs\mods.txt`; the `gear-car` example
       sets its 30 s itself (mods.md "In a factory").
+  128. decals' shadows baked with the rest (`editor_edit.cpp`, editor-ground.md "Shadows baked into the ground";
+      a player's report on v0.2.14-beta.3, 2026-12-03: "some objects are not merged into shadow, grass bushes for
+      example"). In the editor a decal (class 8: the bushes, grass tufts, flowers and stones of the Decals strip) is
+      an object with a shadow of its own, live; in play the engine paints it into the ground's picture without a
+      shadow (`GroundVid_BakeObject` 0x453420). INTO THE GROUND left the decals out, so after a bake their shadows
+      stayed the only live ones - darker where they overlapped the baked shade, and gone in the level. A decal with a
+      shadow now bakes like a plant or a stone, from a selection and map-wide; its shade stays in the ground in play,
+      where the original had none. The game's own SHARED SHADOWS already took every shadow of layers 2 and 3, the
+      decals' in the editor too.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

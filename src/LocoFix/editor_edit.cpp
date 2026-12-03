@@ -16732,7 +16732,12 @@ std::vector<OptionGroup> delete_groups() {
 // (editor-ground.md "Baked shadows of the whole map" lists the kinds):
 //   - the classes B_TERRAIN and B_OBJECT, sprite types U_TERRAIN and U_OBJECT only - no unit, building, train car,
 //     gun, region, rail or a gun's turret;
-//   - a picture with a shadow (shadow_bake::casts), not a decal;
+//   - a picture with a shadow (shadow_bake::casts);
+//   - a decal always (class 8, loaded as class 0 in the editor: grass, bushes, reeds, stones, paving): in play the
+//     engine paints it into the ground and takes the object away as it is made (GroundVid_BakeObject), so nothing
+//     ever moves or removes it - and it casts no shadow there, so its live shadow in the editor is one the game
+//     would not draw: baked, it is in the map's picture (a player's report of 2026-12-03: the round bushes on the
+//     islands kept their dark shadows over the baked shade);
 //   - no hit points (Vid.maxHp 0): nothing can destroy it;
 //   - one still frame: no animation but ANI_STAND, of one frame a direction (a flag, a fountain, a gear, a fire);
 //   - no animation that makes another object (Vid.childNvid, VID_CHILD): the generators of smoke and sparks, and
@@ -16756,10 +16761,12 @@ constexpr size_t V_CHILD_NVID = 0x1bc;   // Vid.childNvid[17]: the object each a
 
 bool still_for_good(uint8_t* o) {
     uint8_t* v = o ? vid_of(o) : nullptr;
-    if (!v || removed(o) || class_of(o) > 1) return false;   // B_TERRAIN 0, B_OBJECT 1
-    if (at<uint32_t>(v, V_SPRITE_TYPE) & ~3u) return false;  // U_TERRAIN 1, U_OBJECT 2
+    if (!v || removed(o)) return false;
     const int nvid = nvid_of(o);
-    if (is_decal(nvid) || !shadow_bake::casts(o) || at<int>(v, V_MAX_HP) > 0) return false;
+    if (is_decal(nvid)) return shadow_bake::casts(o);   // painted into the ground in play: still for good
+    if (class_of(o) > 1) return false;                   // B_TERRAIN 0, B_OBJECT 1
+    if (at<uint32_t>(v, V_SPRITE_TYPE) & ~3u) return false;  // U_TERRAIN 1, U_OBJECT 2
+    if (!shadow_bake::casts(o) || at<int>(v, V_MAX_HP) > 0) return false;
     const uint32_t flags = at<uint32_t>(v, V_FLAGS);
     if (flags & (VFLAG_CRATE | VFLAG_IN_OBJECT_MAP | VFLAG_DEAD | VFLAG_BOBBING)) return false;
     if ((flags & VID_SCREEN) && at<float>(v, V_SIZE_Z) <= 1) return false;   // a flat light spot
@@ -16781,8 +16788,9 @@ bool bake_new(uint8_t* o) {
 // The Select tool's SHADOWS: INTO THE GROUND / LIVE - the selected objects' shadows baked into the ground's picture, or
 // cast live again (baked shadows, above). Only what stands still for good: the plants, stones and decorations (the
 // classes B_TERRAIN and B_OBJECT); units, buildings and vehicles keep their live shadows - they move, turn or can be
-// destroyed in play, and a baked shadow would stay behind. Objects that cast no shadow are passed over, and so are the
-// decals (the engine paints them into the ground in play, with no shadow). With nothing selected it is the whole map,
+// destroyed in play, and a baked shadow would stay behind. Objects that cast no shadow are passed over. A decal bakes
+// too: the engine paints it into the ground in play and draws no shadow for it there, so its shadow in the editor
+// reaches the game only baked (still_for_good). With nothing selected it is the whole map,
 // after a Yes to a question that says so (ask_whole_map, editor.cpp; one step, one undo): INTO THE GROUND bakes every
 // object that stands still for good (still_for_good - a map's plants and stones at once), LIVE gives every baked
 // object of the map its own shadow back.
@@ -16835,8 +16843,7 @@ void bake_selected(bool on) {
     std::vector<uint8_t*> objects;
     unsigned live = 0, already = 0;
     for (uint8_t* o : chosen) {
-        // (a decal is painted into the ground in play and casts no shadow there: nothing to bake - editor.md "Vid_Read")
-        if (!shadow_bake::casts(o) || is_decal(nvid_of(o))) continue;
+        if (!shadow_bake::casts(o)) continue;
         if (class_of(o) > 1) {   // B_TERRAIN 0, B_OBJECT 1 (re/types.txt)
             ++live;
             continue;

@@ -35,11 +35,13 @@ placed one at a time or scattered (PLACE: SCATTER), turned, lifted, picked, drag
 mirrored and deleted as any decal, anywhere; it goes 22 under the ground (`decal_sink`), as deep as under
 a plain rail laid on the ground (the rail 4 under the line's level, its bed `BED_DEPTH`, 18, under the rail),
 so the embankment's slopes stay under the ground's picture and the band shows as under the track - in play
-the decal is painted into the ground where the editor shows it (measured in the test rig, `buildigb-bed-depth`:
+the decal is painted into the ground where the editor shows it (measured in the test rig, `build
+igb-bed-depth`:
 a meadow bed 18 under the ground stood up as a rounded mound, 22 under showed its top as the rails' beds do
 beside it, 26 and deeper was hidden). Scattered, a bed takes one of its 12 flat looks at random (the rails' straights
 and curves, frames 0-11; `BED_FLAT_LOOKS`) - its other 24 are the ramps, which stood up at one end as a heap of mounds;
-R / E still step through all 37. Checked in the test rig (`buildigb-bed-after2`, `bb-bed-scatter`, the sandbox):
+R / E still step through all 37. Checked in the test rig (`build
+igb-bed-after2`, `bb-bed-scatter`, the sandbox):
 VID 612 picked in the palette stays in All objects as the Decals tool (no PAINT BED), a click put one at 300,1500 z 48
 (22 under the ground), R twice and a click a second one turned (direction 13), PLACE: SCATTER and a drag 22 (later 26
 and 27, all bands and curves), HEIGHT 8 and a click one lifted; in Select the first picked ("selected VID 612 ... -22
@@ -1218,7 +1220,8 @@ painted over what is there"). Since then OBJECTS has a hint and a status line of
 stroke that finds no bed object says so ("no bed objects under the brush - a bed painted into the ground goes
 with LAYS: BAND", `MsgBedNoneTaken`). Checked in the test rig on the sandbox before the change: a right stroke
 over its main line took nothing (its bed is painted), ICE laid under 16 rails, a right drag took the 16 away
-("16 taken away"), undo brought them back (`buildigb-bed-before`); after it (`bb-bed-after2`): the hint
+("16 taken away"), undo brought them back (`build
+igb-bed-before`); after it (`bb-bed-after2`): the hint
 "right: beds away" and the new status line, ICE under 16 rails, a right drag over half of them "9 taken away" with the
 rail points the same before and after (`D`), undo and redo, a right drag over the painted branch "no bed objects under
 the brush ...", and LAYS: BAND as before - 13 rails painted, the right button's original back over 9, both undone. The Track tool's row shows the four beds as pictures (GRAVEL BED: ..., NONE;
@@ -1925,8 +1928,12 @@ depth), a pixel shaded where more of the strip's faces toward the viewer than aw
 volume's ground. The shade is the engine's, x 164/255, once wherever shadows overlap (as fix 103's ONE SHADE, which
 the player may have off). Only what stands still for good is baked: the classes `B_TERRAIN` and `B_OBJECT` (plants,
 stones, decorations); units, buildings and vehicles keep their live shadows - they move, turn or can be destroyed
-in play, and a baked shadow would stay behind (the status line says how many were left so); a decal is passed over
-(the engine paints it into the ground in play, with no shadow; editor.md "`Vid_Read`"). Each baked object gets a
+in play, and a baked shadow would stay behind (the status line says how many were left so). A decal bakes too
+(since 2026-12-03): in the editor it is an object of class 0 that casts a live shadow, but in play the engine paints
+it into the ground and takes the object away as it is made, with no shadow (editor.md "`Vid_Read`",
+`GroundVid_BakeObject`) - so nothing ever moves it, and its shadow reaches the game only baked. Until then it was
+passed over, and a player's floating islands (2026-12-03) showed why that was wrong: the round bushes (936) on the
+pillars kept dark, overlapping shadows of their own over the baked shade of everything else. Each baked object gets a
 mark, the command {172, 0, 0, "Bakd"} in its command stack as `mirrored.h`'s, saved with the map; LocoFix draws no
 shadow of its own for a marked object (in play the marks go out of the stacks before the engine sees them). LIVE
 takes the marks away and the shade with them.
@@ -1985,7 +1992,8 @@ choice:
 The rule takes an object that is:
 - of the class `B_TERRAIN` or `B_OBJECT` and the sprite types `U_TERRAIN` / `U_OBJECT` only - never a unit, a
   building, a train car, a gun, a region, a rail or a turret;
-- drawn with a shadow (`shadow_bake::casts`) and not a decal;
+- drawn with a shadow (`shadow_bake::casts`); a decal (class 8, 61 kinds: grass, bushes, reeds, stones, paving)
+  always, whatever its flags - in play it is painted into the ground and never moves or goes;
 - without hit points (`Vid.maxHp` 0): nothing destroys it;
 - one still frame: no animation but `ANI_STAND`, of one frame a direction - not a flag, a fountain, a gear, a pump,
   a fire, a fan, a crane, a firework, a light spot that pulses;
