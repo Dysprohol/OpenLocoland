@@ -2840,7 +2840,18 @@ struct CarPlan {
     uint8_t* couple_to = nullptr;
     float couple_cost = 0;             // along the rails
     std::vector<uint8_t*> path;        // the points from the spot to it
+    uint8_t* other_army = nullptr;     // a train's end met there that is of another army than the one chosen: not coupled
 };
+
+// A car placed couples only to a train of the army it is placed with (place_army: the palette's ARMY row, A, the
+// bar's marker, or with AS IN THE MISSIONS the army the missions give it - what the status line names when it is
+// picked): a train's end of another army nearby leaves it standing alone in its own army. Until 2026-12-03 it was
+// coupled and took the train's army whatever was chosen, its picture under the cursor too (the maintainer:
+// "switching the colour stopped working for the choice of the army of the object being placed" - an enemy gun car
+// and an enemy gear platform put behind his own engine came out his own, green; with the reach of 140 px of
+// 2026-12-02 nearly every car put on a track with trains did). A whole train changes its army with A on it.
+constexpr float CAR_APART = 44;   // a car placed apart from a train's end car: their middles at least about a car's length (48) apart
+bool couples_with(uint8_t* train_car) { return army_of(train_car) == place_army(); }
 
 // The car under the cursor goes onto the link nearest to it (track_spot) - where two tracks are within
 // reach, the nearer one -, and couples to the free end of the train met first along the rails from
@@ -2881,9 +2892,9 @@ CarPlan plan_car(POINT mouse) {
     uint8_t* w = world();
     const float sx = at<float>(w, W_CAMERA_X) + mouse.x, sy = at<float>(w, W_CAMERA_Y) + mouse.y;
     CarPlan p = plan_car_at(sx, sy);
-    if (p.couple_to) return p;
+    if (p.couple_to || p.other_army) return p;
     const FreeEnd e = nearest_free_end(sx, sy);   // none met along the rails: the end the cursor is at
-    if (e.car && e.d <= END_SNAP) {
+    if (e.car && e.d <= END_SNAP && couples_with(e.car)) {
         CarPlan at_end = plan_car_at(e.sx, e.sy);
         if (at_end.ok && at_end.couple_to) return at_end;
     }
@@ -2910,13 +2921,20 @@ CarPlan plan_car_at(float sx, float sy) {
         const std::vector<uint8_t*> dots = car_dots(c);
         const bool same_link = std::find(dots.begin(), dots.end(), p.spot.from) != dots.end() ||
                                std::find(dots.begin(), dots.end(), p.spot.to) != dots.end();
-        if (d < CAR_OVERLAP && same_link && !is_end(c)) {
+        // a train's end car is a place to couple to, unless it is of another army than the car placed (it stays apart)
+        if (d < CAR_OVERLAP && same_link && (!is_end(c) || !couples_with(c))) {
             p.why = {"WhyCarTaken", "a car of a train stands here"};
             return p;
         }
     }
     const WalkHit hit = rail_walk(spot_starts(p.spot), PLACE_COUPLE_REACH, cars);
-    if (hit.car && is_end(hit.car)) {
+    if (hit.car && is_end(hit.car) && !couples_with(hit.car)) {
+        p.other_army = hit.car;   // placed alone in the army chosen, if it does not stand on the other train's end car
+        if (std::hypot(at<float>(hit.car, O_X) - p.spot.x, at<float>(hit.car, O_Y) - p.spot.y) < CAR_APART) {
+            p.why = {"WhyCarOtherArmy", "a train of another army ends here (A: the army placed)"};
+            return p;
+        }
+    } else if (hit.car && is_end(hit.car)) {
         p.couple_to = hit.car;
         p.couple_cost = hit.cost;
         p.path = hit.path;
@@ -3063,6 +3081,9 @@ void place_car(POINT mouse) {
     patch::log("edit: car VID %d placed on the link %s - %s (%.1f px from the cursor, the next link apart %.1f px): %s", nvid,
                dot_name(p.spot.from).c_str(), dot_name(p.spot.to).c_str(), p.spot.gap, p.spot.next, car_dots_text(o).c_str());
     UiText refused;
+    if (p.other_army)
+        patch::log("edit: car VID %d placed alone in army %d - the train of VID %d there is army %d", nvid, place_army(),
+                   nvid_of(p.other_army), army_of(p.other_army));
     if (p.couple_to) {
         const std::vector<uint8_t*> others = train_of(p.couple_to);
         const std::vector<State> was = states(others);
@@ -19832,6 +19853,9 @@ void draw_overlay() {
                     circle(p.couple_to, 1);
                     g_place_status = ui_printf(ui_format("StatusCarCouples", "%s: coupled to the train of VID %d"), place_label(),
                                                nvid_of(p.couple_to));
+                } else if (p.other_army) {   // the army chosen is kept: the train's end there is another army's
+                    g_place_status = ui_printf(ui_format("StatusCarOtherArmy", "%s: placed as %s - not coupled to the train of VID %d (%s)"),
+                                               place_label(), army_name(place_army()), nvid_of(p.other_army), army_name(army_of(p.other_army)));
                 }
                 if (place_nvid() == VID_LOCOMOTIVE && (p.couple_to ? army_of(p.couple_to) : place_army()) == 3 && !reinforcement_marker() &&
                     (!mission_keeps_pirate_engines() || !on_map_xy(p.spot.x, p.spot.y)))

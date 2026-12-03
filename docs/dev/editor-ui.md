@@ -286,7 +286,9 @@ flagpole before, `Graphics_DrawVid` drawing only its stand-in's own picture - an
 in the army `make_piece` gives them (`piece_army`: the faction's pieces the host's, the others army 0), a flag into a
 slot as `set_piece` makes it, a car in the army of the train it couples to or else the one chosen, the Decals tool's
 decals and the pipeline's pieces in army 0 (what they are placed with), and the mines' hidden pictures in their own
-army. Drawn by the engine's own palettes (engine.md "Shared pictures and the armies' colours": `draw_vid_in`), so on a
+army. A car couples only to a train of the army it is placed with (editor-ground.md "Trains, the vehicles' palette,
+patrols"; since 2026-12-03), so the army chosen is the one the preview and the placed car show - before, a car put
+by a train's end of another army took that train's colours. Drawn by the engine's own palettes (engine.md "Shared pictures and the armies' colours": `draw_vid_in`), so on a
 map whose player took another side's colour the preview follows it as the placed objects do (OURS red on a red-side map).
 
 **The bar's Bridges** (the maintainer's wish of 2026-11-30). The upper row's empty cell, after Vehicles, is the Bridges

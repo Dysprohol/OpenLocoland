@@ -1383,10 +1383,18 @@ other way -, created there so that `Engine_Construct` (`Engine_PutOnRails`) puts
 rails (`keep_on_spot`: PutOnRails takes the rail point nearest in 3D, which beside a crossing may be
 the other track's - then the car is put again nearer the spot's point); next to a train's free end met
 along the rails within 72 px (a car and a half; 70 until 2026-12-02, then 140 for a day, from which a car
-jumped to a train from much too far) it is coupled behind it (`Engine_AttachToTrain`) and takes its army, on
+jumped to a train from much too far) it is coupled behind it (`Engine_AttachToTrain`), on
 a car in the middle of a train on the same link it is refused; where no end is met that way and the cursor is within
 40 px on the screen of a train's free end (`nearest_free_end`: a car standing beside the end, on another link or
-where the cursor's own link leads nowhere), the car is placed at that end and coupled there. The selected car's train: U uncouples
+where the cursor's own link leads nowhere), the car is placed at that end and coupled there. Only a train of the
+army the car is placed with is coupled to (`couples_with`: `place_army`, the palette's ARMY row, A, the bar's marker,
+or the missions' army with AS IN THE MISSIONS): next to a train of another army the car stands alone in its own army
+and the status line says so ("Gun: placed as enemy - not coupled to the train of VID 25 (ours)", `StatusCarOtherArmy`),
+and a spot on that train's end car, closer than 44 px to its middle (`CAR_APART`), is refused ("a car of a train
+stands here", or `WhyCarOtherArmy` where the end is met along the rails). Until 2026-12-03 the car was coupled and
+took the train's army whatever was chosen, and the preview showed it so (changes.md 150; the maintainer: switching
+the army of the object placed stopped working - his log has an enemy gun car and an enemy gear platform put behind
+his own engine and placed as his own). A whole train changes its army with A on it. The selected car's train: U uncouples
 the car from the car in front (the car and those behind it are a new train), Shift+U from the car
 behind it (the car and those in front stay, the rest is the new train) - nothing is laid again: every
 car keeps its place and ends; the panel's UNCOUPLE row shows IN FRONT OF IT (U) / BEHIND IT (SHIFT+U)

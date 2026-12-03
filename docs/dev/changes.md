@@ -1626,6 +1626,22 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       still bring a train from up to 300 px. In the test rig on POLIGON, a gun car clicked 60, 110 and 135 px from
       an engine's middle: the old build coupled all three (30, 83 and 111 px along the rails, the last one moved
       88 px), the new one couples the first and leaves the other two where they were clicked.
+  150. a car placed in the editor keeps the army chosen for it (`editor_edit.cpp` `couples_with`, `plan_car_at`;
+      editor-ground.md "Trains, the vehicles' palette, patrols"; the maintainer, 2026-12-03: "switching the colour
+      stopped working for the choice of the army of the object being placed"). A car put by a train's free end was
+      coupled to that train and took its army, whatever the palette's ARMY row, A or the bar's marker said, and the
+      picture under the cursor showed the train's colours - his log has an enemy gun car (VID 20) and an enemy gear
+      platform put behind his own engine and placed as his own, green. With the reach of 140 px of change 97 nearly
+      every car put on a track with trains did. Now a car couples only to a train of the army it is placed with; by a
+      train of another army it stands alone in its own (the status line: "Gun: placed as enemy - not coupled to the
+      train of VID 25 (ours)"), and a spot on that train's end car is refused. A mod's car built on a game's car wears
+      the armies' colours as that car does (its picture is the game's, shared; its own gun follows VID 5) - that part
+      worked and still does. In the test rig (sandbox terrain, 1920 x 1080 and 1024 x 768, the example mortar-test):
+      before, an enemy mortar car of the mod placed 50 px behind our engine and mortar car was coupled and green
+      under the cursor and placed; after, an enemy gun car (VID 20) and an enemy mod car put there stood alone and red,
+      an enemy mod car put by them coupled to them, an own one by the enemy's stood alone and green, and with the
+      player's side RED (Mission settings) the own cars were red and the enemy's green, under the cursor, placed and
+      in play.
   153. a region's level can be raised and lowered in the editor (`editor_edit.cpp` `region_level`, the region's
       panel; editor-ground.md; the maintainer, 2026-12-03: "where is the higher / lower option?"). A region's fog lay
       at the level of the ground the region was made on, and the only way to another level was to drag the region
