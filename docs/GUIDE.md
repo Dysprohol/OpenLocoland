@@ -954,7 +954,7 @@ older map gets the rest with CONVERT in the Arrivals panel.
   gear the enemy stole in the campaign. If it is destroyed, the gear is lost with a flash; Mission
   settings' TRANSPORT can make bringing it somewhere the mission's goal.
   A car goes on the track under the cursor (where two tracks are near, the nearer one). Near a
-  train's end on that track (up to two cars' length along it), or dropped right beside the train's last car, it
+  train's end on that track (within about a car and a half along it), or dropped right beside the train's last car, it
   is coupled to it.
   Make the enemy's train: choose **ENEMY** in the palette's **ARMY** row (or `A` while placing, or `A`
   on the placed train), then place a locomotive and a gun car.

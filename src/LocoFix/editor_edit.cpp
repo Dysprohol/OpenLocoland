@@ -2469,7 +2469,10 @@ constexpr float CAR_REACH = 40, COUPLE_REACH = 70, CAR_OVERLAP = 30;
 // but the cursor is within END_SNAP px of a train's free end on the screen, the car goes to that end -
 // the train meant, not a spot on a track beside it; the panel's COUPLE and C bring the train met first
 // from a free end up to COUPLE_FAR along the rails (the other train is laid behind it, as before).
-constexpr float PLACE_COUPLE_REACH = 140, END_SNAP = 60, COUPLE_FAR = 300;
+// 2026-12-03 (the maintainer: the car jumps to a train from much too far): 140 px along the rails and 60 px
+// on the screen became 72 and 40 - the car's middle within a car and a half of the train's end, so only a car
+// put down at the train goes to it; one put a car's length away stands alone (C couples it).
+constexpr float PLACE_COUPLE_REACH = 72, END_SNAP = 40, COUPLE_FAR = 300;
 
 std::vector<uint8_t*> all_cars() {
     std::vector<uint8_t*> out;

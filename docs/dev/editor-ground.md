@@ -1382,10 +1382,10 @@ y - z; where two tracks are within reach, the nearer one), facing along it - R t
 other way -, created there so that `Engine_Construct` (`Engine_PutOnRails`) puts its two ends on the
 rails (`keep_on_spot`: PutOnRails takes the rail point nearest in 3D, which beside a crossing may be
 the other track's - then the car is put again nearer the spot's point); next to a train's free end met
-along the rails within 140 px (two cars' length; 70 until 2026-12-02, so a car put a little short of the end
-stood alone) it is coupled behind it (`Engine_AttachToTrain`) and takes its army, on
+along the rails within 72 px (a car and a half; 70 until 2026-12-02, then 140 for a day, from which a car
+jumped to a train from much too far) it is coupled behind it (`Engine_AttachToTrain`) and takes its army, on
 a car in the middle of a train on the same link it is refused; where no end is met that way and the cursor is within
-60 px on the screen of a train's free end (`nearest_free_end`: a car standing beside the end, on another link or
+40 px on the screen of a train's free end (`nearest_free_end`: a car standing beside the end, on another link or
 where the cursor's own link leads nowhere), the car is placed at that end and coupled there. The selected car's train: U uncouples
 the car from the car in front (the car and those behind it are a new train), Shift+U from the car
 behind it (the car and those in front stay, the rest is the new train) - nothing is laid again: every

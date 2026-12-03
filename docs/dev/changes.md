@@ -1606,6 +1606,16 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       a mod's new type of `nDir` below 1, or with none given, 1 ("test-plants:sea_waves: nDir 0: one direction taken"
       in `logs\mods.txt`), and leaves a type it does not add as it is ("a:102: nDir 0 in objects.tsv:6 is below 1 - its
       nDir 8 kept"); nothing is refused. Every record of `nDir` 1 or more reads as before.
+  149. a car placed in the editor joins a train only from close by (`editor_edit.cpp` `PLACE_COUPLE_REACH`,
+      `END_SNAP`; editor-ground.md "Trains, the vehicles' palette, patrols"; the maintainer, 2026-12-03: "it snaps
+      to the train from half a metre, that is definitely too far"). Since change 97 a car put on the track went to
+      the free end of a train met within 140 px along the rails and was coupled there, so it jumped up to two
+      cars' length from where it was put. The reach is 72 px now (the car's middle within a car and a half of the
+      train's end; it was 70 before change 97), and the other way - the cursor beside a train's free end on the
+      screen - 40 px instead of 60. A car put further away stands alone where it was put; C or the panel's COUPLE
+      still bring a train from up to 300 px. In the test rig on POLIGON, a gun car clicked 60, 110 and 135 px from
+      an engine's middle: the old build coupled all three (30, 83 and 111 px along the rails, the last one moved
+      88 px), the new one couples the first and leaves the other two where they were clicked.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
