@@ -755,7 +755,7 @@ at the same place, one step apart before and after), one curve fits: from the ou
 before the bend onto the inner line's diagonal, and from the inner line's diagonal laid on past its own curve, off
 its middle, onto the outer line - which is what his crossovers were, built with half-shifted rails laid first to make
 a joint at the half step. The engine links such a rail (engine.md "The rail network": its point a quarter of the
-sprite out is the other rail's). The study behind the table below (`track-comfort` notes, a Python port of the
+sprite out is the other rail's). The study of the round (kept with the round's notes, not in the repository: a Python port of the
 tool's run, plan, network answer and snap on the 8 symmetries of the lattice x the two ways a bend is laid x spacings
 1-3 x both sides): laid from a straight into a diagonal (E->SE and its seven mirror images), the one-click parallel
 line never came out right (the run turns first and runs straight after - the greedy run takes the step that brings
