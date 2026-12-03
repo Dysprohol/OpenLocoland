@@ -1419,6 +1419,14 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       shadow now bakes like a plant or a stone, from a selection and map-wide; its shade stays in the ground in play,
       where the original had none. The game's own SHARED SHADOWS already took every shadow of layers 2 and 3, the
       decals' in the editor too.
+  129. no shadow lights a sprite up (`shadow_stencil.cpp`, BUGS.md F41, engine.md "Shadows"; a player's picture of
+      2026-12-03): the engine's shadow volume multiplies by x 0.643 and then x 1.56, and a sprite standing inside
+      another object's volume (or its own) passed only the x 1.56 - trunks, grass and bushes in a forest or a thicket
+      came out yellow-green, brighter than out of the shadow. With SHARED SHADOWS off the engine still draws every
+      shadow as it did; its strips are drawn once more into a mask, and only where the mask says the lightening won
+      is the picture taken back down (x 0.643: 1.56 x 0.643 = 1.004, the engine's own pair). Every other pixel stays
+      the original's, the stacked darkening included. With SHARED SHADOWS on, the mask's lightening is not used: the
+      one shade only darkens. LOCOFIX_SHADOW_CLAMP=0 leaves the original's lightening (for comparing).
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
