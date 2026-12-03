@@ -392,4 +392,43 @@ inline std::vector<PointF> line_dots(const std::vector<PointF>& way, const std::
     return out;
 }
 
+// The mouse tip of a page's point: its left and top (from the page's centre, as the points), for a tip `w` x `h`
+// inside `field` (left, top, right, bottom). It never covers its own point (TIP_CLEAR around it); of the places
+// left it takes the one over the fewest of the page's other points (each a point's disc, TIP_POINT) and then the
+// fewest of the line's dots, the nearest its point at equal cost - above it first, then below, beside it last.
+constexpr double TIP_CLEAR = 13;   // the lit point's sun reaches 10 px from its centre
+constexpr double TIP_POINT = 9;
+constexpr double TIP_ROOM = 36;    // the tip may go this much further up or down from right above / below its point
+inline PointF tip_place(const std::vector<PointF>& pts, const std::vector<PointF>& dots, size_t own, double w, double h,
+                        const double field[4]) {
+    const PointF p = pts[own];
+    auto inside = [](const PointF& q, double l, double t, double r, double b, double m) {
+        return q.x >= l - m && q.x <= r + m && q.y >= t - m && q.y <= b + m;
+    };
+    const double above = p.y - TIP_CLEAR - h, below = p.y + TIP_CLEAR;
+    PointF best = {p.x - w / 2, above};
+    double best_cost = 1e30;
+    std::vector<double> tys = {above, below};
+    for (double ty = above - TIP_ROOM; ty <= below + TIP_ROOM; ty += 3) tys.push_back(ty);
+    for (size_t k = 0; k < tys.size(); ++k) {
+        // right above or below the point first, then beside it, then further off
+        const double ty = tys[k];
+        const double off = k == 0 ? 0 : k == 1 ? 3 : 4 + 0.15 * (std::min)(std::fabs(ty - above), std::fabs(ty - below));
+        for (double dx = -w - TIP_CLEAR; dx <= TIP_CLEAR; dx += 4) {
+            const double x = (std::max)(field[0], (std::min)(field[2] - w, p.x + dx));
+            const double y = (std::max)(field[1], (std::min)(field[3] - h, ty));
+            const double r = x + w, b = y + h;
+            if (inside(p, x, y, r, b, TIP_CLEAR - 0.5)) continue;   // over its own point
+            double cost = 0;
+            for (size_t i = 0; i < pts.size(); ++i)
+                if (i != own && inside(pts[i], x, y, r, b, TIP_POINT)) cost += 1000;
+            for (const PointF& d : dots)
+                if (inside(d, x, y, r, b, 2)) cost += 1;
+            cost += 0.05 * dist({x + w / 2, y + h / 2}, p) + off;
+            if (cost < best_cost) best_cost = cost, best = {x, y};
+        }
+    }
+    return best;
+}
+
 }  // namespace campaign_way

@@ -6,7 +6,8 @@ Without names it lays out every count of places from 1 to 100 for several campai
 page's rules: every point inside the map's area, no two points closer than POINT_ROOM, the way (its fine
 samples) never within POINT_CLEAR of a point but where it runs into that point, the way never crossing itself,
 the first point near a corner and the last away from it (110 px, three points or more), at most PAGE_POINTS a
-page; it says how many tries the pages took and which fell back to rows. With --draw each page is drawn into
+page, each point's tip (a long one, TIP) inside the map and off its point; it says how many tries the pages took,
+which fell back to rows, and how much of the line and how many other points the tips hide. With --draw each page is drawn into
 <folder> as the game draws it (the empty menu page VID 484, the line's dots and the points of the game folder's
 pictures) - pictures for looking, made of the player's own game files, not for the repository.
 """
@@ -26,6 +27,9 @@ TEST_EXE = os.path.join(OUT_DIR, "test_campaign_way.exe")
 NAMES = ["alternative_story", "test001", "my campaign", "Wielka Wyprawa", "x"]
 AREA = (-165, -68, 165, 74)   # campaign_way.h AREA_LEFT, AREA_TOP, AREA_RIGHT, AREA_BOTTOM
 POINT_ROOM, POINT_CLEAR, PAGE_POINTS = 24, 11, 20
+TIP = (190, 14)               # test_campaign_way.cpp TIP_W, TIP_H: a long Polish tip
+FIELD = (-186, -80, 186, 92)  # campaigns.cpp campaigns_tip_place
+TIP_CLEAR, TIP_POINT = 13, 9  # campaign_way.h
 
 
 def build():
@@ -57,9 +61,10 @@ def layout(pairs):
         part = line.split(" ")
         if part[0] == "P":
             pages.append({"name": " ".join(part[1:-5]), "places": int(part[-5]), "page": int(part[-4]),
-                          "tries": int(part[-3]), "free": part[-2] == "1", "points": [], "way": [], "dots": []})
+                          "tries": int(part[-3]), "free": part[-2] == "1", "points": [], "way": [], "dots": [],
+                          "tips": []})
         else:
-            pages[-1]["points" if part[0] == "p" else "way" if part[0] == "w" else "dots"].append(
+            pages[-1][{"p": "points", "w": "way", "d": "dots", "t": "tips"}[part[0]]].append(
                 (float(part[1]), float(part[2])))
     return pages
 
@@ -81,6 +86,13 @@ def problems(page):
         for j in range(i + 1, len(pts)):
             if math.dist(p, pts[j]) < POINT_ROOM:
                 out.append(f"points {i + 1} and {j + 1} {math.dist(p, pts[j]):.1f} apart")
+    for i, (x, y) in enumerate(page["tips"]):
+        r, b = x + TIP[0], y + TIP[1]
+        if x < FIELD[0] or y < FIELD[1] or r > FIELD[2] or b > FIELD[3]:
+            out.append(f"the tip of point {i + 1} out of the map")
+        q = pts[i]
+        if x - TIP_CLEAR + 1 <= q[0] <= r + TIP_CLEAR - 1 and y - TIP_CLEAR + 1 <= q[1] <= b + TIP_CLEAR - 1:
+            out.append(f"the tip of point {i + 1} covers its point")
     if page["free"] and len(way) > 1:
         s = [0.0]
         for a, b in zip(way, way[1:]):
@@ -148,11 +160,18 @@ def main():
         for problem in problems(page):
             bad += 1
             print(f"{page['name']} {page['places']} page {page['page'] + 1}: {problem}")
+    tips = [sum(1 for d in page["dots"] if x - 2 <= d[0] <= x + TIP[0] + 2 and y - 2 <= d[1] <= y + TIP[1] + 2)
+            for page in pages for x, y in page["tips"]]
+    hiding = sum(1 for page in pages for i, (x, y) in enumerate(page["tips"])
+                 if any(j != i and x - TIP_POINT <= q[0] <= x + TIP[0] + TIP_POINT and y - TIP_POINT <= q[1] <= y + TIP[1] + TIP_POINT
+                        for j, q in enumerate(page["points"])))
     tries = [page["tries"] for page in pages if page["tries"]]
     rows = [f"{page['name']}:{page['places']}/{page['page'] + 1}" for page in pages if not page["free"]]
     print(f"{len(pages)} pages of {len(pairs)} campaigns; tries per page: at most {max(tries or [0])}, "
           f"{sum(tries) / max(1, len(tries)):.1f} on average; {len(rows)} in rows{': ' + ', '.join(rows) if rows else ''}; "
-          f"{bad} problems")
+          f"{bad} problems; a tip covers {sum(tips) / max(1, len(tips)):.1f} of the line's dots on average, "
+          f"{max(tips or [0])} at most, none for {sum(1 for t in tips if not t) / max(1, len(tips)):.0%} of the points; "
+          f"{hiding} of {len(tips)} tips over another point (a crowded page: no room left for {TIP[0]} px)")
     if a.draw:
         if not a.game:
             sys.exit("--draw needs --game")

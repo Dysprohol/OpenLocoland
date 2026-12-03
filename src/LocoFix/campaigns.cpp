@@ -371,7 +371,8 @@ int layout_value(int n, int i, int what) {
 // never on the screen twice. The point is kept for campaigns_tip_place, which puts the tip where it hides
 // neither the point nor the page's lines.
 bool g_tip_pending = false;
-Point g_tip_point;
+std::vector<campaign_way::PointF> g_tip_points, g_tip_dots;   // the page's points and line, for campaign_way::tip_place
+size_t g_tip_own = 0;                                         // the tip's point among them
 
 bool campaigns_tip(const char* app, const char* key, std::string& out) {
     if (!g_shown || _stricmp(app, "MouseTips") != 0) return false;
@@ -388,30 +389,34 @@ bool campaigns_tip(const char* app, const char* key, std::string& out) {
     if (map.empty()) std::snprintf(line, sizeof line, ui_format("CampaignTipNotMade", "Mission %d: not made yet"), m);
     else std::snprintf(line, sizeof line, ui_format("CampaignTip", "Mission %d: %s"), m, custom_map_name_title(map).c_str());
     out = line;
-    g_tip_point = l->points[m - 1];
-    g_tip_pending = true;
+    const int first = g_shown_page * l->per, last = (std::min)(c->places, first + l->per);
+    g_tip_points.clear();
+    for (int i = first; i < last && i < static_cast<int>(l->points.size()); ++i)
+        g_tip_points.push_back({static_cast<double>(l->points[i].x), static_cast<double>(l->points[i].y)});
+    g_tip_dots.clear();
+    if (g_shown_page < static_cast<int>(l->route.size()))
+        for (const Point& d : l->route[g_shown_page]) g_tip_dots.push_back({static_cast<double>(d.x), static_cast<double>(d.y)});
+    g_tip_own = static_cast<size_t>(m - 1 - first);
+    g_tip_pending = g_tip_own < g_tip_points.size();
     return true;
 }
 
 // The place of the mouse tip just made over a point of the map page (interface_texts.cpp's hook of MouseTip_Update;
-// the view and the tip's size in the screen's pixels, `x` / `y` its left and top as the engine keeps them): above
-// its point, centred on it - below it when it would reach into the page's header -, held inside the page's map
-// (its edges from the picture's centre, the centre where menu.lgc puts it: MAIN_X / MAIN_Y of a 1024 x 768
-// menu, so at the view's middle +22, -18). The engine puts every tip 5 px right of the cursor and 10 px above it,
-// pushed left only at the screen's edge: over the page's points it hid the line under the map and ran out of
-// the page. False when the tip is not a point's.
+// the view and the tip's size in the screen's pixels, `x` / `y` its left and top as the engine keeps them): beside
+// its point where it hides none of the page's other points and the least of the line (campaign_way::tip_place),
+// held inside the page's map (its edges from the picture's centre, the centre where menu.lgc puts it: MAIN_X /
+// MAIN_Y of a 1024 x 768 menu, so at the view's middle +22, -18). The engine puts every tip 5 px right of the
+// cursor and 10 px above it, pushed left only at the screen's edge: over the page's points it hid the line under
+// the map and ran out of the page. False when the tip is not a point's.
 bool campaigns_tip_place(float view_left, float view_top, float view_right, float view_bottom, float width, float height,
                          float& x, float& y) {
     if (!g_tip_pending) return false;
     g_tip_pending = false;
-    constexpr float FIELD_LEFT = -186, FIELD_RIGHT = 186, FIELD_TOP = -80, FIELD_BOTTOM = 92, CLEAR = 13;   // FIELD_BOTTOM: above the line under the map (its letters from 98)
+    static const double FIELD[4] = {-186, -80, 186, 92};   // bottom: above the line under the map (its letters from 98)
     const float cx = (view_left + view_right) / 2 + 22, cy = (view_top + view_bottom) / 2 - 18;
-    const float px = cx + g_tip_point.x, py = cy + g_tip_point.y;
-    x = px - width / 2;
-    y = py - CLEAR - height;   // above, clear of the point's lit sun
-    if (y < cy + FIELD_TOP) y = py + CLEAR;
-    if (y + height > cy + FIELD_BOTTOM) y = cy + FIELD_BOTTOM - height;
-    x = (std::max)(cx + FIELD_LEFT, (std::min)(cx + FIELD_RIGHT - width, x));
+    const campaign_way::PointF at = campaign_way::tip_place(g_tip_points, g_tip_dots, g_tip_own, width, height, FIELD);
+    x = cx + static_cast<float>(at.x);
+    y = cy + static_cast<float>(at.y);
     return true;
 }
 

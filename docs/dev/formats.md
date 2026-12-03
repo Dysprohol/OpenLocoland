@@ -567,7 +567,8 @@ points on a way across the page, laid out by LocoFix from their number (`Campaig
   radius over 220 px) longer than 55 px, the way over at least 80 % of the area's width and height. The random
   numbers are seeded from the campaign's folder name (small letters) and the page (FNV-1a, xorshift32), so a page
   looks the same at every start and on every machine, and another campaign or page gets its own shape;
-  `test_campaign_way.py` lays out 1-100 places for five names (1500 pages) and checks them again;
+  `test_campaign_way.py` lays out 1-100 places for five names (1500 pages) and checks them again, with each
+  point's tip (below);
 - the line is the game map's: one continuous line (dots of VID 971 every 2 px, about 3 px wide, of the core
   colour of the game map's way - 46,166,6; `patch_data.make_campaign_way`, no picture of the game), stopping at
   each point's rim (the point is drawn over it). VID 971 has `moveMask` 0, so the menu never takes a dot for the
@@ -581,9 +582,13 @@ GetPrivateProfileStringA of `mods.cpp`; the engine asks for a tip each time it s
 campaign, its page, the places won). The engine puts every tip 5 px right of the cursor and 10 px above it,
 pushed left only at the screen's edge (`MouseTip_Update`): over the page's points it lay on the line under the
 map and ran out of the page (the maintainer's word: "nachodzenie tekstów"). So a tip just made over a point is
-moved (`campaigns_tip_place`, through `interface_texts.cpp`'s hook of `MouseTip_Update`): centred above its
-point, 13 px clear of the point's lit sun, below it when it would reach into the page's header, and held inside
-the page's map - it never covers its point, the line under the map or the page's frame. States: won as the
+moved (`campaigns_tip_place`, through `interface_texts.cpp`'s hook of `MouseTip_Update`; the place itself is
+`campaign_way::tip_place`): held inside the page's map and never over its own point (13 px clear of the point's
+lit sun), it takes the place, right above or below the point or slid sideways or up to 36 px further off, that
+covers none of the page's other points and the least of the line - right above the point when nothing is in the
+way. It never covers its point, the line under the map or the page's frame; `test_campaign_way.py` checks that
+with a long tip (190 px, "Misja 10: jeszcze nie zrobiona") on every page and counts what such a tip still hides:
+on a crowded page (20 points) there is sometimes no room clear of every other point. States: won as the
 game's (`MenuCreate`), the next one lit, one further on or whose map is not in its folder off; a place not made
 yet is a ring of the way's colour on the way (VID 972, its tip "Mission 2: not made yet"), not a point. Under
 the map, below a clear band (the area ends at 74, a point's sun at 84, the line's letters begin at 98), one

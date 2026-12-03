@@ -80,7 +80,7 @@
 +#define CAMP_ROWS     10
 +#define CAMP_Y       -66    // the list: the first row, from the centre of the picture
 +#define CAMP_DY       18    // between the rows
-+#define CAMP_STATE_X  84    // the state's column
++#define CAMP_STATE_X  78    // the state's column: 8 letters end 4 px before the edit icon
 +#define CAMP_EDIT_X  160    // the edit icon, on the line of the mission chosen
 +#define CAMP_MSG_Y   106    // the page's last line (CUSTOM_MSG_Y)
 +#define CAMP_INFO_Y  104    // the line of the mission chosen, under a clear band (the map ends at 74, a point's sun at 84)

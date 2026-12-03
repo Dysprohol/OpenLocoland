@@ -1587,7 +1587,8 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       map as the game's does, generated from the number of missions (up to 100, 20 a page, the pages sharing them
       evenly) and the campaign's name - the same shape at every start, another for another campaign -, with the
       game's looks - won, the next one lit, not open yet -, a ring for a place not made yet, the mission's name
-      in the point's mouse tip (placed so it covers neither the point nor the page's line), the author, the state
+      in the point's mouse tip (placed so it covers neither the point nor the line under the map, and as little of
+      the way and the other points as there is room for), the author, the state
       and the editor's icon on the line under the map, the progress in the button bar, NOT THERE for a map
       missing from its folder (the rest of the campaign plays). A mission starts from its briefing as a
       custom map; its win sets the player's progress `c<player>_<campaign>` beside the game's values (the
