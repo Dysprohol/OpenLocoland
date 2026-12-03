@@ -3,37 +3,37 @@
 # bar, the right one next to the bar, the right one repeated (0, 64, 128, 192) - whose image
 # vid\450side.vid build.py cuts from vid\450sbar.vid (patch_data.make_status_bar_sides)
 nvid	name	spriteType	spriteClass	flags	moveMask	sizeX	sizeY	sizeZ	maxHp	speed	speedZ	acceleration	deceleration	rotateTime	nDir	scaleX	scaleY	scaleZ	imageFile
-938	Statebar side	0x400	FRAME	0x2800	0xf	106	60	0	0	0	0	999999	999999	2500	4	1	1	1	vid\450side.vid
+938	Statebar side	U_Sprite	B_Frame	P_Gamma|P_SkipMapEd	0xf	106	60	0	0	0	0	999999	999999	2500	4	1	1	1	vid\450side.vid
 # VID 939: the icons of LocoFix's editor bar (editor_edit.cpp) that the state bar's atlas (VID 455)
 # has no icon for, a texture like VID 455 with one frame per direction; build.py makes
 # vid\939edit.vid from the game's sprites (patch_data.make_editor_icons)
-939	Editor icons	0x400	FRAME	0x2800	0xf	40	40	0	0	0	0	999999	999999	2500	14	1	1	1	vid\939edit.vid
+939	Editor icons	U_Sprite	B_Frame	P_Gamma|P_SkipMapEd	0xf	40	40	0	0	0	0	999999	999999	2500	14	1	1	1	vid\939edit.vid
 # VID 940 and 941: the scroll arrows of the custom maps page of the menu (menu.lgc) - the up and
 # down arrows of the player list's difficulty buttons (VID 447/448, their images) as types of
 # their own, so their mouse tips ([MouseTips] MenuVid940AllDir/941) say what they do
 # VID 944: the icons of the editor's palette (editor_panel.cpp), one frame each (the frame drawn by number)
 # - vid\944pal.vid, made by build.py from the objects' own pictures (patch_data.make_editor_palette)
-944	Editor palette	0x400	FRAME	0x2800	0xf	40	40	0	0	0	0	999999	999999	2500	1	1	1	1	vid\944pal.vid
-940	Custom maps up	0x400	FRAME	0x2800	0xf	17	17	0	0	0	0	999999	999999	2500	1	1	1	1	vid\447menu.vid
-941	Custom maps down	0x400	FRAME	0x2800	0xf	17	17	0	0	0	0	999999	999999	2500	1	1	1	1	vid\448menu.vid
+944	Editor palette	U_Sprite	B_Frame	P_Gamma|P_SkipMapEd	0xf	40	40	0	0	0	0	999999	999999	2500	1	1	1	1	vid\944pal.vid
+940	Custom maps up	U_Sprite	B_Frame	P_Gamma|P_SkipMapEd	0xf	17	17	0	0	0	0	999999	999999	2500	1	1	1	1	vid\447menu.vid
+941	Custom maps down	U_Sprite	B_Frame	P_Gamma|P_SkipMapEd	0xf	17	17	0	0	0	0	999999	999999	2500	1	1	1	1	vid\448menu.vid
 # VID 942 and 943: the editor's Help and Menu buttons in the round sockets at the left end of the bar
 # (LocoFix, not drawn yet) - copies of the pause button (VID 498) and the "up to the menu" button
 # (VID 499) with "?" and three bars instead of their signs (patch_data.make_editor_buttons)
-942	Editor help button	0x400	FRAME	0x2800	0x7	20	20	0	0	0	0	999999	999999	2500	1	1	1	1	vid\942help.vid
-943	Editor menu button	0x400	FRAME	0x2800	0x7	40	40	0	0	0	0	999999	999999	2500	1	1	1	1	vid\943menu.vid
+942	Editor help button	U_Sprite	B_Frame	P_Gamma|P_SkipMapEd	0x7	20	20	0	0	0	0	999999	999999	2500	1	1	1	1	vid\942help.vid
+943	Editor menu button	U_Sprite	B_Frame	P_Gamma|P_SkipMapEd	0x7	40	40	0	0	0	0	999999	999999	2500	1	1	1	1	vid\943menu.vid
 # VID 945: the "edit the map" icon beside each map of the custom maps page (menu.lgc) - the hammer
 # and the wrench of the state bar's atlas as the page's green glyph, its mouse tip MenuVid945AllDir
 # (patch_data.make_custom_edit_icon)
-945	Custom maps edit	0x400	FRAME	0x2800	0xf	22	22	0	0	0	0	999999	999999	2500	1	1	1	1	vid\945edit.vid
+945	Custom maps edit	U_Sprite	B_Frame	P_Gamma|P_SkipMapEd	0xf	22	22	0	0	0	0	999999	999999	2500	1	1	1	1	vid\945edit.vid
 # VIDs 946-947: the search of the editor's palette (LocoFix editor_panel.cpp) - its field, a brass plate
 # with a green read-out under the menu device's window, and the magnifier in the device's round socket;
 # sprites like the money plate VID 469 they are made from (patch_data.make_editor_search), frame 0 dark, 1 lit
-946	Editor search field	0x400	FRAME	0x2800	0xf	252	25	0	0	0	0	999999	999999	2500	1	1	1	1	vid\946search.vid
-947	Editor search button	0x400	FRAME	0x2800	0xf	30	30	0	0	0	0	999999	999999	2500	1	1	1	1	vid\947lens.vid
+946	Editor search field	U_Sprite	B_Frame	P_Gamma|P_SkipMapEd	0xf	252	25	0	0	0	0	999999	999999	2500	1	1	1	1	vid\946search.vid
+947	Editor search button	U_Sprite	B_Frame	P_Gamma|P_SkipMapEd	0xf	30	30	0	0	0	0	999999	999999	2500	1	1	1	1	vid\947lens.vid
 # VID 948: the seven sockets down the left of the editor's windows (LocoFix editor_panel.cpp) - the pause
 # menu's buttons (VID 471) and the main menu's flag (VID 467) in the four armies' colours, frames drawn by
 # number (patch_data.make_editor_sockets); the box of VID 471
-948	Editor window sockets	0x400	FRAME	0x2800	0xf	40	40	0	0	0	0	999999	999999	2500	1	1	1	1	vid\948sockets.vid
+948	Editor window sockets	U_Sprite	B_Frame	P_Gamma|P_SkipMapEd	0xf	40	40	0	0	0	0	999999	999999	2500	1	1	1	1	vid\948sockets.vid
 # VID 481: the title board the intro shows after the logo clip (maps\logo.lgc, 6 s) - the game's
 # vid\logo.bmp (LOCOLAND / STEAMLAND on black, per language) replaced by the OpenLocoland logo on
 # nothing: vid\481logo.vid, a sprite with only the logo's pixels drawn, made by build.py from
@@ -42,34 +42,34 @@ nvid	name	spriteType	spriteClass	flags	moveMask	sizeX	sizeY	sizeZ	maxHp	speed	sp
 # VID 949: OpenLocoland's four buttons in the second column of the main menu (menu.lgc) - OpenLocoland's page,
 # the map editor, multiplayer (work in progress, always off), the mods - the game's buttons (VID 467) with signs of
 # our own, four directions in VID 467's five looks; their mouse tips MenuVid949Dir0-3 (patch_data.make_menu_buttons)
-949	Menu OpenLocoland buttons	0x400	FRAME	0x2800	0xf	40	40	0	0	0	0	999999	999999	2500	4	1	1	1	vid\949olbutt.vid
+949	Menu OpenLocoland buttons	U_Sprite	B_Frame	P_Gamma|P_SkipMapEd	0xf	40	40	0	0	0	0	999999	999999	2500	4	1	1	1	vid\949olbutt.vid
 # VID 950 and 951: the minimap's frame (VID 464) enlarged two and three times for high screens (LocoFix
 # minimap.cpp), its menu box with it - vid\464x2.vid and vid\464x3.vid, made by build.py from vid\464map.vid
 # (patch_data.make_minimap_frames)
-950	Statebar level map x2	0x400	FRAME	0x2800	0xf	200	148	0	0	0	0	999999	999999	2500	1	1	1	1	vid\464x2.vid
-951	Statebar level map x3	0x400	FRAME	0x2800	0xf	300	222	0	0	0	0	999999	999999	2500	1	1	1	1	vid\464x3.vid
+950	Statebar level map x2	U_Sprite	B_Frame	P_Gamma|P_SkipMapEd	0xf	200	148	0	0	0	0	999999	999999	2500	1	1	1	1	vid\464x2.vid
+951	Statebar level map x3	U_Sprite	B_Frame	P_Gamma|P_SkipMapEd	0xf	300	222	0	0	0	0	999999	999999	2500	1	1	1	1	vid\464x3.vid
 # VID 952 and 953: the arrows of LocoFix's minimap row on the settings page (game/maps/script/optfields.lgc) - the
 # page's own arrows (VID 495/496, their images) as types of their own, so a click on them is told from the sound and
 # music rows' and their mouse tips ([MouseTips] MenuVid952AllDir/953) say what they do
-952	Settings left	0x400	FRAME	0x2800	0xf	17	17	0	0	0	0	999999	999999	2500	1	1	1	1	vid\495menu.vid
-953	Settings right	0x400	FRAME	0x2800	0xf	17	17	0	0	0	0	999999	999999	2500	1	1	1	1	vid\496menu.vid
+952	Settings left	U_Sprite	B_Frame	P_Gamma|P_SkipMapEd	0xf	17	17	0	0	0	0	999999	999999	2500	1	1	1	1	vid\495menu.vid
+953	Settings right	U_Sprite	B_Frame	P_Gamma|P_SkipMapEd	0xf	17	17	0	0	0	0	999999	999999	2500	1	1	1	1	vid\496menu.vid
 # VID 954 and 955: the arrows of LocoFix's interface size row on the settings page (optfields.lgc), the
 # same way - the page's arrows as types of their own, their mouse tips MenuVid954AllDir/955
-954	Settings interface left	0x400	FRAME	0x2800	0xf	17	17	0	0	0	0	999999	999999	2500	1	1	1	1	vid\495menu.vid
-955	Settings interface right	0x400	FRAME	0x2800	0xf	17	17	0	0	0	0	999999	999999	2500	1	1	1	1	vid\496menu.vid
+954	Settings interface left	U_Sprite	B_Frame	P_Gamma|P_SkipMapEd	0xf	17	17	0	0	0	0	999999	999999	2500	1	1	1	1	vid\495menu.vid
+955	Settings interface right	U_Sprite	B_Frame	P_Gamma|P_SkipMapEd	0xf	17	17	0	0	0	0	999999	999999	2500	1	1	1	1	vid\496menu.vid
 # VID 956 and 957: the arrows of LocoFix's editor interface size row on the settings page (optfields.lgc), the
 # same way, their mouse tips MenuVid956AllDir/957
-956	Settings editor interface left	0x400	FRAME	0x2800	0xf	17	17	0	0	0	0	999999	999999	2500	1	1	1	1	vid\495menu.vid
-957	Settings editor interface right	0x400	FRAME	0x2800	0xf	17	17	0	0	0	0	999999	999999	2500	1	1	1	1	vid\496menu.vid
+956	Settings editor interface left	U_Sprite	B_Frame	P_Gamma|P_SkipMapEd	0xf	17	17	0	0	0	0	999999	999999	2500	1	1	1	1	vid\495menu.vid
+957	Settings editor interface right	U_Sprite	B_Frame	P_Gamma|P_SkipMapEd	0xf	17	17	0	0	0	0	999999	999999	2500	1	1	1	1	vid\496menu.vid
 # VID 959 and 960: the arrows of LocoFix's overlapping shadows row on the settings page (optfields.lgc), the
 # same way, their mouse tips MenuVid959AllDir/960
-959	Settings shadows left	0x400	FRAME	0x2800	0xf	17	17	0	0	0	0	999999	999999	2500	1	1	1	1	vid\495menu.vid
-960	Settings shadows right	0x400	FRAME	0x2800	0xf	17	17	0	0	0	0	999999	999999	2500	1	1	1	1	vid\496menu.vid
+959	Settings shadows left	U_Sprite	B_Frame	P_Gamma|P_SkipMapEd	0xf	17	17	0	0	0	0	999999	999999	2500	1	1	1	1	vid\495menu.vid
+960	Settings shadows right	U_Sprite	B_Frame	P_Gamma|P_SkipMapEd	0xf	17	17	0	0	0	0	999999	999999	2500	1	1	1	1	vid\496menu.vid
 # VID 958: the editor's Bridges tool (LocoFix editor_edit.cpp) - its icon on the bar, the bridges' pictures and
 # their looks' for its row, a texture of 40 x 40 cells like VID 939, frames drawn by number; build.py makes
 # vid\958bridges.vid from the bridges' own sprites (patch_data.make_editor_bridges)
-958	Editor bridges	0x400	FRAME	0x2800	0xf	40	40	0	0	0	0	999999	999999	2500	1	1	1	1	vid\958bridges.vid
+958	Editor bridges	U_Sprite	B_Frame	P_Gamma|P_SkipMapEd	0xf	40	40	0	0	0	0	999999	999999	2500	1	1	1	1	vid\958bridges.vid
 # VID 293, the lava's tiles: flag 0x800 as the lights and the lava stream (801) have it, so the time of
 # day's gamma leaves them as by day and lava glows at night too (GroundVid_Draw adds the world's gamma
 # to a VID's own unless its flags have 0x800)
-293	лава	0x1	SPRITE	0x1010800	0xf	128	128	0	0	0	0	999999	999999	2500	1	1	1	1	vid\293.vid
+293	лава	U_Terrain	B_Sprite	P_Gamma|P_Wave|P_OnePhase	0xf	128	128	0	0	0	0	999999	999999	2500	1	1	1	1	vid\293.vid

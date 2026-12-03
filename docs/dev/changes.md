@@ -1451,6 +1451,19 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       line no longer shows its embankment torn into bites along diagonals and curves. A Ground height stroke that
       leaves the track's cells as they are (TRACK: NOT COVERED) says so in the status line, with how many. The
       editor's texts MsgBedObjects and MsgBedBand, missing in every pack, are there now.
+  131. names in mod tables (`mods_merge.h`, `tools/res_tool.py`, `docs/MODDING-constants.md`, mods.md "Names in a
+      cell"; a modder's question on Discord, 2026-12-03): the columns that are engine lists took only numbers -
+      `spriteType` 0x4, `flags` 0x2800. They take names now, several joined by `|` or `+`: `U_Unit`, `B_Engine`,
+      `P_Gamma|P_SkipMapEd`, a weapon's `kind`, `flags` and `behave` (`beh_aggressive`), and the animations' other
+      header names (`HIT`, `LINK`, `CLASH`). The names are the ones RESTool shows (the maintainer's word: a modder who
+      knows that tool reads ours as they are), the game's header's (`export.lgc`) where it has none; the header's
+      spellings and our older plain ones (`OWN_COLOURS`) are read too, in any case. Numbers still work. A name that is
+      not on the list leaves the mod out, and `logs\mods.txt` gives the row, the column and the names it takes.
+      `res_tool.py unpack` writes the names, and `pack` gives back the same bytes; `map_tool.py` and `patch_data.py`
+      read a class in any spelling (the built game's files are the same as before); the two example mods are
+      written with the names. A table's header also takes RESTool's column names where they are the same single
+      field (`MaxHP`, `NWeapon`). The constants page says for each bit and each column whether the engine confirms
+      its meaning.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

@@ -921,7 +921,8 @@ struct Weapon 0x44                # WEAP record of objects.res (55 records), Wor
   0x30 int army                   # (guess) army (0-3) given to objects of this VID when created (object flags bits 10-11)
   0x34 int behave                 # (guess) initial BEH_... of a unit (copied to Unit +0x8c)
   0x38 int iconFrame              # frame (direction) in vid\455icon.vid shown on the unit bar
-  0x3c int priority               # (guess) compared between two units when choosing targets
+  0x3c int priority               # target priority: Object_IsBetterTarget takes the candidate whose weapon has the higher one (RESTool: EnemyRating)
+  0x40 float deadZone             # Object_UpdateAttack fires only at a target farther than this, px (RESTool: DeadZone; res_tool's unknown_40)
 end
 
 struct Vid 0x41c                  # object type ("sizeof VID" in the log); base class, vtable 0x475ac4

@@ -37,16 +37,86 @@ constexpr int SOUND_FILES = 8;
 
 const char* const ANIMATIONS[17] = {"STAND", "STOP_MOVE", "GO", "START_MOVE", "L_ROTATE", "R_ROTATE", "OPEN", "CLOSE", "FIGHT",
                                     "SALUT", "STAND_OPEN", "LOAD", "UNLOAD", "WOUND", "BIRTH", "DEATH", "DEATH2"};
+// The names a column of engine values takes - res_tool.py's CLASS_NAMES, SPRITE_TYPES, OBJECT_FLAGS, WEAPON_FLAGS and
+// BEHAVES, entry for entry (docs/MODDING-constants.md: where each comes from). A value has several spellings, read in
+// small or capital letters; `written` marks the one res_tool writes, which the errors list.
 struct ClassName {
     int value;
     const char* name;
+    bool written;
 };
-const ClassName CLASSES[] = {{0, "TERRAIN"},  {1, "OBJECT"},  {2, "UNIT"},     {3, "BUILDING"}, {4, "AVIA"},   {5, "CANNON"},
-                             {6, "PRIMITIVE"}, {9, "SPRITE"}, {10, "FRAME"},   {12, "LINKER"},  {19, "TEXT"},  {20, "CIV_ROBOT"},
-                             {21, "ENGINE"},   {22, "RAIL"},  {23, "REGION"},  {24, "DEPO"},    {25, "CREATURE"}, {26, "BALLOON"},
-                             {27, "MISSILE"}};
+const ClassName CLASSES[] = {{0, "B_Terrain", true}, {0, "TERRAIN", false}, {1, "B_Object", true}, {1, "OBJECT", false},
+                           {2, "B_Unit", true}, {2, "UNIT", false}, {2, "B_Monster", false}, {3, "B_Building", true},
+                           {3, "BUILDING", false}, {4, "B_Plane", true}, {4, "AVIA", false}, {4, "B_AVIA", false}, {5, "B_Cannon", true},
+                           {5, "CANNON", false}, {6, "B_Primitive", true}, {6, "PRIMITIVE", false}, {7, "B_Man", true},
+                           {8, "B_BuildedTerrain", true}, {9, "B_Sprite", true}, {9, "SPRITE", false}, {10, "B_Frame", true},
+                           {10, "FRAME", false}, {12, "B_Linker", true}, {12, "LINKER", false}, {19, "B_Text", true}, {19, "TEXT", false},
+                           {20, "B_CivRobot", true}, {20, "CIV_ROBOT", false}, {20, "B_CIV_ROBOT", false}, {21, "B_Engine", true},
+                           {21, "ENGINE", false}, {22, "B_Rail", true}, {22, "RAIL", false}, {23, "B_Region", true},
+                           {23, "REGION", false}, {24, "B_Depo", true}, {24, "DEPO", false}, {25, "B_Creature", true},
+                           {25, "CREATURE", false}, {26, "B_Balloon", true}, {26, "BALLOON", false}, {27, "B_BigMissile", true},
+                           {27, "MISSILE", false}, {27, "B_MISSILE", false}};
+// Columns that are sets of bits: names joined by | (U_Unit|U_Avia), a bit with no name a hex number among them
+// (U_Unit|0x100), a number alone as it is.
+struct BitName {
+    uint32_t bit;
+    const char* name;
+    bool written;
+};
+const BitName SPRITE_TYPES[] = {{0x1u, "U_Terrain", true}, {0x1u, "TERRAIN", false}, {0x2u, "U_Object", true}, {0x2u, "OBJECT", false},
+                              {0x4u, "U_Unit", true}, {0x4u, "UNIT", false}, {0x4u, "U_Monster", false}, {0x8u, "U_Avia", true},
+                              {0x8u, "AVIA", false}, {0x10u, "U_Menu", true}, {0x10u, "MENU", false}, {0x20u, "U_RailWay", true},
+                              {0x20u, "RAILWAY", false}, {0x40u, "U_Region", true}, {0x40u, "REGION", false}, {0x80u, "U_TACTIC", true},
+                              {0x80u, "TACTIC", false}, {0x200u, "U_Cannon", true}, {0x200u, "CANNON", false}, {0x400u, "U_Sprite", true},
+                              {0x400u, "SPRITE", false}};
+const BitName OBJECT_FLAGS[] = {{0x1u, "P_RandBirth", true}, {0x2u, "P_Gravity", true}, {0x4u, "P_Gravity2", true},
+                              {0x8u, "P_BuildSizeToGridZ", true}, {0x8u, "RAISES_GROUND", false}, {0x10u, "P_Track", true},
+                              {0x20u, "P_BuildVidZToGridZ", true}, {0x40u, "P_Map", true}, {0x40u, "IN_GRID", false},
+                              {0x40u, "P_Hash", false}, {0x80u, "P_BirthAsSmoke", true}, {0x100u, "P_Noise", true},
+                              {0x100u, "SCATTER", false}, {0x200u, "P_ZeroZ", true}, {0x200u, "ON_GROUND", false},
+                              {0x400u, "P_RandSpeed", true}, {0x400u, "HIDE", false}, {0x800u, "P_Gamma", true},
+                              {0x800u, "OWN_COLOURS", false}, {0x1000u, "P_Wind", true}, {0x1000u, "WIND", false},
+                              {0x2000u, "P_SkipMapEd", true}, {0x4000u, "P_Crush", true}, {0x4000u, "RUN_OVER", false},
+                              {0x8000u, "P_AlwaysTop", true}, {0x8000u, "ON_TOP", false}, {0x10000u, "P_Wave", true},
+                              {0x10000u, "BOBBING", false}, {0x20000u, "P_InvisibleForEnemy", true}, {0x20000u, "OWN_ARMY_ONLY", false},
+                              {0x40000u, "P_CreateChildEnd", true}, {0x80000u, "P_VertDir", true},
+                              {0x100000u, "P_MoveWithAnyDirection", true}, {0x200000u, "P_Blur", true}, {0x400000u, "P_RandZSpeed", true},
+                              {0x800000u, "P_DblLight", true}, {0x1000000u, "P_OnePhase", true}, {0x2000000u, "P_NotChangeLinkerCoor", true},
+                              {0x2000000u, "GROUND_VARIANT", false}, {0x4000000u, "P_RadialDamage", true},
+                              {0x4000000u, "DAMAGE_FALLOFF", false}, {0x8000000u, "P_SelfMoving", true}, {0x10000000u, "P_Bounce", true},
+                              {0x20000000u, "P_HardwareDirect", true}, {0x40000000u, "P_Ground", true},
+                              {0x40000000u, "P_MappedBuild", false}, {0x80000000u, "P_NotDamageForFriend", true},
+                              {0x80000000u, "SPARE_OWN_ARMY", false}};
+const BitName WEAPON_FLAGS[] = {{0x1u, "P_AnyDirFire", true}, {0x2u, "P_FrontEye", true}, {0x4u, "P_DirectHead", true},
+                              {0x8u, "P_RandomTarget", true}, {0x10u, "P_InTurn", true}, {0x20u, "P_SelfDirecting", true},
+                              {0x40u, "P_Moved", true}, {0x40u, "PUSHABLE", false}, {0x80u, "P_AttackAnyArmy", true},
+                              {0x100u, "P_Thrower", true}, {0x200u, "P_Pusher", true}, {0x400u, "P_NotBreakAnimation", true},
+                              {0x800u, "P_HomoRotate", true}, {0x1000u, "P_MoveWithAnyDirection", true},
+                              {0x2000u, "P_HaveHeadToFlagman", true}, {0x4000u, "P_HpToDirection", true},
+                              {0x8000u, "P_NotStopInAttack", true}, {0x10000u, "P_ImmediateFireToDirection", true},
+                              {0x20000u, "P_Crusher", true}};
+const BitName BEHAVES[] = {{0x1u, "beh_aggressive", true}, {0x1u, "AGGRESSIVE", false}, {0x2u, "beh_active", true},
+                         {0x2u, "ACTIVE", false}, {0x4u, "beh_careful", true}, {0x4u, "CAREFUL", false}, {0x8u, "BEH_HAUNT", true},
+                         {0x8u, "HAUNT", false}, {0x8u, "beh_random_move", false}, {0x10u, "BEH_BIGFIRE", true},
+                         {0x10u, "BIGFIRE", false}};
+struct BitSet {
+    char kind;
+    const BitName* names;
+    size_t count;
+    const char* what;
+};
+const BitSet BIT_SETS[] = {{'u', SPRITE_TYPES, sizeof SPRITE_TYPES / sizeof *SPRITE_TYPES, "a sprite type"},
+                           {'o', OBJECT_FLAGS, sizeof OBJECT_FLAGS / sizeof *OBJECT_FLAGS, "a flag"},
+                           {'w', WEAPON_FLAGS, sizeof WEAPON_FLAGS / sizeof *WEAPON_FLAGS, "a flag"},
+                           {'e', BEHAVES, sizeof BEHAVES / sizeof *BEHAVES, "a behaviour"}};
+inline const BitSet* bit_set(char kind) {
+    for (const BitSet& b : BIT_SETS)
+        if (b.kind == kind) return &b;
+    return nullptr;
+}
 
-// A column: its kind (i int, h int in hex, f float, c class, b raw bytes in hex, t text, p byte, a animation)
+// A column: its kind (i int, h int in hex, f float, c class, b raw bytes in hex, t text, p byte, a animation,
+// u o w e a set of bits: BIT_SETS)
 // and where it is in the record (objects: in the part after the name; weapons: in the record).
 struct Column {
     const char* name;
@@ -54,8 +124,30 @@ struct Column {
     int offset;
     int size;
 };
+// res_tool.py's COLUMN_ALIASES: RESTool's names of the same fields, taken in a mod table's header in their place.
+struct ColumnAlias {
+    const char* table;
+    const char* restool;
+    const char* ours;
+};
+const ColumnAlias COLUMN_ALIASES[] = {{"objects", "NVid", "nvid"}, {"objects", "Name", "name"}, {"objects", "SpriteType", "spriteType"},
+                                      {"objects", "SpriteClass", "spriteClass"}, {"objects", "Property", "flags"},
+                                      {"objects", "MoveMask", "moveMask"}, {"objects", "MaxHP", "maxHp"}, {"objects", "MaxSpeed", "speed"},
+                                      {"objects", "MaxZSpeed", "speedZ"}, {"objects", "RotationPeriod", "rotateTime"},
+                                      {"objects", "NWeapon", "weaponIndex"}, {"objects", "DeathRange", "damageRadius"},
+                                      {"objects", "DeathDamage", "damage"}, {"objects", "LinkVid", "linkNvid"}, {"objects", "TopZ", "altitude"},
+                                      {"objects", "NoDir", "nDir"}, {"objects", "VidName", "imageFile"}, {"animations", "NVid", "nvid"},
+                                      {"animations", "NoFrame", "frames"}, {"animations", "SFX", "sfx"}, {"animations", "ChildX", "childForward"},
+                                      {"animations", "ChildY", "childSide"}, {"animations", "ChildZ", "childZ"},
+                                      {"animations", "ChildVid", "childNvid"}, {"animations", "NoChild", "childCount"},
+                                      {"weapons", "SpriteType", "kind"}, {"weapons", "Property", "flags"}, {"weapons", "Length", "length"},
+                                      {"weapons", "Weight", "mass"}, {"weapons", "Power", "power"}, {"weapons", "DetectRange", "detectRange"},
+                                      {"weapons", "BattleRange", "battleRange"}, {"weapons", "WeaponAim", "aim"},
+                                      {"weapons", "ReloadTime", "reloadTime"}, {"weapons", "BuildTime", "buildTime"},
+                                      {"weapons", "DefaultArmy", "army"}, {"weapons", "DefaultBehave", "behave"}};
+
 const Column OBJECT_COLUMNS[] = {
-    {"spriteType", 'h', 0x00, 4},  {"spriteClass", 'c', 0x04, 4}, {"flags", 'h', 0x08, 4},        {"moveMask", 'h', 0x0c, 4},
+    {"spriteType", 'u', 0x00, 4},  {"spriteClass", 'c', 0x04, 4}, {"flags", 'o', 0x08, 4},        {"moveMask", 'h', 0x0c, 4},
     {"sizeX", 'f', 0x10, 4},       {"sizeY", 'f', 0x14, 4},       {"sizeZ", 'f', 0x18, 4},        {"maxHp", 'i', 0x1c, 4},
     {"speed", 'f', 0x20, 4},       {"speedZ", 'f', 0x24, 4},      {"acceleration", 'f', 0x28, 4}, {"deceleration", 'f', 0x2c, 4},
     {"rotateTime", 'f', 0x30, 4},  {"weaponIndex", 'i', 0x34, 4}, {"damageRadius", 'f', 0x38, 4}, {"damage", 'i', 0x3c, 4},
@@ -66,10 +158,10 @@ const Column OBJECT_COLUMNS[] = {
 const Column ANIM_COLUMNS[] = {{"frames", 'i', 0, 4},      {"sfx", 'i', 1, 4},        {"childForward", 'f', 2, 4}, {"childSide", 'f', 3, 4},
                                {"childZ", 'f', 4, 4},      {"childNvid", 'i', 5, 4},  {"childCount", 'i', 6, 4}};
 const Column WEAPON_COLUMNS[] = {
-    {"kind", 'i', 0x00, 4},        {"flags", 'h', 0x04, 4},     {"length", 'f', 0x08, 4},     {"mass", 'f', 0x0c, 4},
+    {"kind", 'u', 0x00, 4},        {"flags", 'w', 0x04, 4},     {"length", 'f', 0x08, 4},     {"mass", 'f', 0x0c, 4},
     {"power", 'f', 0x10, 4},       {"detectRange", 'f', 0x14, 4}, {"battleRange", 'f', 0x18, 4}, {"aim", 'f', 0x1c, 4},
     {"reloadTime", 'i', 0x20, 4},  {"buildTime", 'i', 0x24, 4}, {"lifeTime", 'i', 0x28, 4},   {"ammo", 'i', 0x2c, 4},
-    {"army", 'i', 0x30, 4},        {"behave", 'i', 0x34, 4},    {"iconFrame", 'i', 0x38, 4},  {"priority", 'i', 0x3c, 4},
+    {"army", 'i', 0x30, 4},        {"behave", 'e', 0x34, 4},    {"iconFrame", 'i', 0x38, 4},  {"priority", 'i', 0x3c, 4},
     {"unknown_40", 'f', 0x40, 4}};
 const Column SOUND_COLUMNS[] = {{"param", 'p', 0, 1},  {"file1", 't', 0, 0}, {"file2", 't', 1, 0}, {"file3", 't', 2, 0}, {"file4", 't', 3, 0},
                                 {"file5", 't', 4, 0},  {"file6", 't', 5, 0}, {"file7", 't', 6, 0}, {"file8", 't', 7, 0}};
@@ -366,17 +458,75 @@ inline bool cell_bytes(char kind, int size, const std::string& text, std::string
         return true;
     }
     case 'c': {
-        const std::string t = upper(text);
+        const std::string t = upper(trim(text));
         bool named = false;
         for (const ClassName& c : CLASSES)
-            if (t == c.name) {
+            if (t == upper(c.name)) {
                 v = c.value;
                 named = true;
             }
         if (!named && !parse_int(text, v)) {
-            why = "not a class (UNIT, OBJECT ...) nor a number";
+            why = "not a class (";
+            bool first = true;
+            for (const ClassName& c : CLASSES)
+                if (c.written) {
+                    why += std::string(first ? "" : ", ") + c.name;
+                    first = false;
+                }
+            why += ") nor a number";
             return false;
         }
+        break;
+    }
+    case 'u':
+    case 'o':
+    case 'w':
+    case 'e': {
+        const BitSet& set = *bit_set(kind);
+        if (parse_int(trim(text), v)) break;   // a number alone, as it is
+        std::vector<std::string> parts;
+        for (size_t a = 0;;) {
+            const size_t bar = text.find_first_of("|+", a);   // RESTool joins with +
+            parts.push_back(text.substr(a, bar == std::string::npos ? std::string::npos : bar - a));
+            if (bar == std::string::npos) break;
+            a = bar + 1;
+        }
+        unsigned long long bits = 0;
+        bool alone = false;
+        for (const std::string& part : parts) {
+            const std::string p = trim(part);
+            const std::string u = upper(p);
+            bool named = false;
+            for (size_t i = 0; i < set.count; ++i)
+                if (u == upper(set.names[i].name)) {
+                    bits |= set.names[i].bit;
+                    named = true;
+                }
+            if (named) continue;
+            long long n = 0;
+            if (!parse_int(p, n)) {
+                why = "'" + p + "' is not " + set.what + " (";
+                bool first = true;
+                for (size_t i = 0; i < set.count; ++i)
+                    if (set.names[i].written) {
+                        why += std::string(first ? "" : ", ") + set.names[i].name;
+                        first = false;
+                    }
+                why += ") nor a number";
+                return false;
+            }
+            if (parts.size() == 1) {
+                v = n;
+                alone = true;
+                break;
+            }
+            if (n < -0x80000000LL || n > 0xffffffffLL) {
+                why = "does not fit in 32 bits";
+                return false;
+            }
+            bits |= static_cast<uint32_t>(n);
+        }
+        if (!alone) v = static_cast<long long>(bits);
         break;
     }
     default:
@@ -400,6 +550,14 @@ inline bool anim_index(const std::string& text, int& out) {
     for (int i = 0; i < 17; ++i)
         if (t == ANIMATIONS[i]) {
             out = i;
+            return true;
+        }
+    // export.lgc's other names of the same animations (res_tool's ANIMATION_ALIASES)
+    static const struct { const char* name; int value; } aliases[] = {
+        {"BUILD", 1}, {"HIT", 7}, {"LINK", 11}, {"LAZY", 12}, {"CLASH", 12}};
+    for (const auto& a : aliases)
+        if (t == a.name) {
+            out = a.value;
             return true;
         }
     long long v;
@@ -773,6 +931,14 @@ inline bool apply_mod(State& st, const std::string& folder, const std::string& n
                : t == "weapons" ? std::size(WEAPON_COLUMNS) : t == "sounds" ? std::size(SOUND_COLUMNS) : 1;
         f.keys = t == "objects" ? std::vector<std::string>{"nvid"} : t == "animations" ? std::vector<std::string>{"nvid", "anim"}
                                                                    : std::vector<std::string>{"index"};
+        for (std::string& c : f.tsv.columns)
+            for (const ColumnAlias& a : COLUMN_ALIASES)
+                if (t == a.table && c == a.restool) c = a.ours;
+        for (size_t i = 0; i < f.tsv.columns.size(); ++i)
+            if (std::find(f.tsv.columns.begin(), f.tsv.columns.begin() + i, f.tsv.columns[i]) != f.tsv.columns.begin() + i) {
+                fail.text = file + ": the column " + f.tsv.columns[i] + " twice";
+                return false;
+            }
         for (const std::string& c : f.tsv.columns)
             if (std::find(f.keys.begin(), f.keys.end(), c) == f.keys.end() && !find_column(f.columns, f.ncol, c)) {
                 fail.text = file + ": no column " + c + " in " + t;
@@ -842,7 +1008,9 @@ inline bool apply_mod(State& st, const std::string& folder, const std::string& n
                     return false;
                 }
                 if (t == "animations" && !anim_index(cells[col_of(f.tsv, "anim")], anim)) {
-                    fail.text = at + ": animation is 0-16 or an ANI_ name";
+                    fail.text = at + ": animation is 0-16 or one of STAND, STOP_MOVE, GO, START_MOVE, L_ROTATE, R_ROTATE, "
+                                     "OPEN, CLOSE, FIGHT, SALUT, STAND_OPEN, LOAD, UNLOAD, WOUND, BIRTH, DEATH, DEATH2, "
+                                     "BUILD, HIT, LINK, LAZY, CLASH";
                     return false;
                 }
             } else {

@@ -85,6 +85,29 @@ picks numbers, so two mods can never take each other's. A cell that refers to an
 A number in a key column changes that object, weapon or sound of the game; a mod's object is always named
 there too (`other-mod:thing`, with `requires=`), since its number is not the same on every computer.
 
+**Names in a cell.** The columns that are one of the engine's lists take names: `spriteType` and a weapon's `kind`
+(`U_Unit`, `U_Unit|U_Avia`), `spriteClass` (`B_Engine`), the object's and the weapon's `flags` (`P_Gamma|P_Wave`,
+`P_Moved`), `behave` (`beh_aggressive`) and `anim` (`DEATH`, `HIT`). The names are RESTool's (another modding tool for
+these files; Locoland's layout is its "gen0"), so a modder who knows it reads our tables as they are; where RESTool
+has none, the game's header's (`export.lgc`: `U_TACTIC`, `BEH_HAUNT`, the `ANI_` names). The header's own spellings
+(`UNIT`, `ENGINE`, `B_AVIA`) and our older plain ones (`OWN_COLOURS`, `PUSHABLE`) are read too, in any case. Several
+are joined by `|` or `+` (as RESTool writes them); a bit with no name stays a hex number among them, and a number
+alone is taken as before.
+`moveMask` and `army` have no names and stay numbers. A name not on the list leaves the mod out: `mods.txt` says
+"objects.tsv:5: spriteType 'UNIT|TRAIN': 'TRAIN' is not a sprite type (U_Terrain, U_Object, ...) nor a number".
+`res_tool.py unpack` writes the first spelling of each value (`P_Gamma|P_SkipMapEd|P_AlwaysTop`) and `pack` reads it
+back to the same bytes; `map_tool.py` and `patch_data.py` read a class through `res_tool.class_name`, in any spelling.
+The game and `res_tool.py` share the lists (`res_tool.py` `CLASS_NAMES`, `SPRITE_TYPES`, `OBJECT_FLAGS`,
+`WEAPON_FLAGS`, `BEHAVES`; `mods_merge.h` the same entries), and `test_mods.py` checks that both read every case
+alike. A RESTool name is a name, not a finding: two of them do not fit what Locoland's engine does with the bit
+(0x400 `P_RandSpeed` is the bit the scripts' `VID_HIDE` sets, `Vid_SetHidden`; 0x2000000 `P_NotChangeLinkerCoor` picks
+a picture by the ground, `Vid_GetTerrainVariant`), and RESTool's 8 `beh_random_move` is the header's `BEH_HAUNT`.
+A table's header also takes RESTool's name of a column where it is the same single field (`MaxHP` for `maxHp`,
+`NWeapon`, `Weight`, `DefaultBehave`; `res_tool.py` `COLUMN_ALIASES`, `mods_merge.h` the same), exactly as written; a
+column given twice under both names leaves the mod out ("objects.tsv: the column maxHp twice"). Our own column names
+stay what unpack writes. Every name, its number, its meaning, whether the engine confirms it, and RESTool's column names:
+[../MODDING-constants.md](../MODDING-constants.md).
+
 - **The mod's own files.** `imageFile` and the sounds' files are names in the game folder (`vid\258.vid`).
   When the mod's folder has a file of that name (`mods\<name>\vid\my.vid`), that one is used. A type whose
   picture cannot be read is not loaded at all: `logs\error.log` says "Unknown format file" or "Couldn't
@@ -120,7 +143,7 @@ The group is a key of `game/editor/palette.tsv`; empty is MODS.
 middle: forward, aside, up), and that type may carry one of its own, and so on: the engine makes the chain with the car,
 turns and moves every link with it in its 32 directions, on ramps and bridges, and deletes it with the car. The game's
 armed cars link their gun so; nothing makes the link a gun but its data. A thing that is not a gun - a load, a light -
-is a type of sprite type `0x400` (the cars' guns' type: nothing takes it for a target or a building on its own) with
+is a type of sprite type `U_Sprite` (0x400, the cars' guns' type: nothing takes it for a target or a building on its own) with
 no weapon (`weaponIndex` 0) and 0 hit points (as the game's decorations: never shot off the car, so the repair point
 has nothing to rebuild on it); it shows its picture's `STAND` frames, turning if it has more than one. A light riding
 along is one more link: the game's halos and patches of light (VID 558, the gear's shine; VID 555, the big chimney's

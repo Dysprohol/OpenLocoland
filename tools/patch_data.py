@@ -1328,7 +1328,7 @@ def make_editor_palette(game_folder, palette_tsv, output_tsv, output_vid):
     tables = res_tool.read_tables(open(os.path.join(game_folder, "objects.res"), "rb").read())
     objects = {r["nvid"]: r for r in tables["objects"]}
     # the state of a unit: the first one of the missions' maps
-    units = {r["nvid"] for r in rows if objects.get(r["nvid"], {}).get("spriteClass") in PALETTE_UNIT_CLASSES}
+    units = {r["nvid"] for r in rows if res_tool.class_name(objects.get(r["nvid"], {}).get("spriteClass", "")) in PALETTE_UNIT_CLASSES}
     state = {}
     info = map_tool.object_info(os.path.join(game_folder, "objects.res"))
     for n in range(1, 21):
@@ -1421,7 +1421,7 @@ def make_editor_palette(game_folder, palette_tsv, output_tsv, output_vid):
             import math
             from PIL import ImageChops, ImageDraw
             o = objects.get(nvid)
-            if not o or int(nvid) in EFFECT_NO_PICTURE or str(o["spriteClass"]) == "REGION":
+            if not o or int(nvid) in EFFECT_NO_PICTURE or res_tool.class_name(o["spriteClass"]) == "REGION":
                 return None
             got = _vid_frames(os.path.join(game_folder, o["imageFile"]), frames_dir)
             if got and got[0] == "color" and got[2]:   # a light: a soft round light of its colour
@@ -1516,7 +1516,7 @@ def make_editor_palette(game_folder, palette_tsv, output_tsv, output_vid):
 
         # the DECORATIONS group is the one list of the decals (the Decals tool's row and the palette
         # read it): every spriteClass 8 object of objects.res once, nothing else
-        decals = [o["nvid"] for o in tables["objects"] if str(o["spriteClass"]) == "8"]
+        decals = [o["nvid"] for o in tables["objects"] if res_tool.class_name(o["spriteClass"]) == "8"]
         in_group = [r["nvid"] for r in rows if r["group"] == DECALS_GROUP]
         if sorted(in_group) != sorted(decals):
             sys.exit(f"{palette_tsv}: {DECALS_GROUP} must list every decal of objects.res once - "
@@ -1542,7 +1542,7 @@ def make_editor_palette(game_folder, palette_tsv, output_tsv, output_vid):
                 effect = effect_cell(r["nvid"])
                 if effect is not None:
                     return effect
-                no_picture_cell(cell, r["nvid"], o is not None and str(o["spriteClass"]) == "REGION")
+                no_picture_cell(cell, r["nvid"], o is not None and res_tool.class_name(o["spriteClass"]) == "REGION")
             return cell.convert("RGB")
 
         lit_font = os.path.join(game_folder, "fonts", "font8x13light.bmp")

@@ -90,6 +90,12 @@ picture), `weapons.tsv` (range, reload, shells, build time), `animations.tsv` (w
 which sound it plays), `sounds.tsv` and `constants.tsv`. Open them in a spreadsheet program to read them
 comfortably. [dev/formats.md](dev/formats.md) explains the columns.
 
+**Names in a cell.** Some columns take names instead of numbers: `spriteType` (`U_Unit`, `U_Sprite`),
+`spriteClass` (`B_Engine`), `flags` (`P_Gamma|P_Wave`), a weapon's `kind` and `behave` (`beh_aggressive`), an
+animation (`DEATH`). They are the names RESTool shows, and the game's own (`UNIT`, `ENGINE`) work too.
+[MODDING-constants.md](MODDING-constants.md) lists every name, its number and what it does. Numbers still work.
+A header may use RESTool's column names too where they are the same field (`MaxHP`, `NWeapon`); the page lists them.
+
 ## Step 3: something new
 
 A new thing starts from one of the game's rows, copied into your table, with a **name** instead of a
@@ -99,7 +105,7 @@ made from Charybdis's mortar (the game's object 258):
 
 ```
 nvid	name	spriteType	spriteClass	...	maxHp	...	weaponIndex	...	imageFile
-mortar	mortar-test mortar	0x4	UNIT	...	40	...	mortar	...	vid\258.vid
+mortar	mortar-test mortar	U_Unit	B_Unit	...	40	...	mortar	...	vid\258.vid
 ```
 
 - `weaponIndex` says `mortar` - a weapon the mod defines itself in its `weapons.tsv`, also by name.
@@ -127,7 +133,7 @@ gun, a wreck). The third column is the side it is placed for in the editor's AS 
 that thing can carry another: the game turns and moves them all with the car and takes them away with it. A gun is
 one such thing, but anything can ride: the second example, `examples\mods\gear-car`, puts the campaign's golden
 gear on the game's platform car, with its shine and a patch of light on the ground under it. The thing that rides
-gets sprite type `0x400`, no weapon and 0 hit points, so it is never a target on its own.
+gets sprite type `U_Sprite`, no weapon and 0 hit points, so it is never a target on its own.
 
 **Its price in a factory.** A factory takes as long to build a car as a weapon's `buildTime` says (in thousandths
 of a second), and the car costs as much as it takes seconds: 30000 is 30 seconds and a price of 30. A car with a gun
