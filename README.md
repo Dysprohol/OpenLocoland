@@ -14,9 +14,9 @@ CLAIMS I WAS NOT SURE OF (check before publishing):
 6. The Factory download link (v0.2.12 asset TheFactory-1.4.zip) is kept, moved under "Custom maps"; I did not
    check that the map still loads in v0.2.14 (it should: v0.2.10 or newer).
 7. "OpenLocoland is not listed in Windows Apps" is still true (GUIDE section 1) - so Uninstall is only through Setup.
-8. The Ko-fi "Support" section is REMOVED (the brief: no line about supporting the project with money). His own
+8. The Ko-fi "Support" section is KEPT as it was (put back by the control session; it was (the brief: no line about supporting the project with money). His own
    section of v0.2.11 - he decides (open-questions.md).
-9. The Discord link to the general Locoland server (NG5DnHFvYM) is REMOVED with the old Thanks line for that server; only the
+9. The Discord link to the general Locoland server (NG5DnHFvYM) is KEPT as it was (put back; it was removed with the old Thanks line for that server; only the
    project's place stays. His decision (open-questions.md).
 10. The Thanks section is the exact output of `tools\thanks.py --readme` (from lang\thanks.txt); the Steam profile
     link of JohnVitoScaletta that the old README had is therefore gone.
@@ -274,9 +274,9 @@ starts, and tools built around the game stay in their authors' own repositories 
 
 <!-- CHANGED: only the project's place; the general Locoland server's line is gone, as is its old Thanks line -->
 ## Discord
-
-OpenLocoland's place is its section on the CSG server: https://discord.gg/meYzd2gTgf - releases, bug
-reports, suggestions, custom maps and a chat.
+- https://discord.gg/meYzd2gTgf - OpenLocoland's official place: its section on the CSG server -
+  releases, bug reports, suggestions and custom maps.
+- https://discord.gg/NG5DnHFvYM - a server about the game Locoland in general, made by spacenerdy.
 
 <!-- CHANGED: the output of tools\thanks.py --readme (lang\thanks.txt), the same as the game's thanks pages -->
 ## Thanks
@@ -295,7 +295,11 @@ I, Dysprohol, the author of OpenLocoland, would like to thank everyone who helpe
 * **Locoland** was originally developed by Gromada and published by ESDigital Games.
 * **dgVoodoo2** was created by Dege.
 
-<!-- REMOVED: the "Support" (Ko-fi) section - see open-questions.md -->
+## ☕ Support
+
+If you find this project useful and would like to support the time I dedicate to developing and maintaining it, you can buy me a coffee!
+
+[![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/Dysprohol)
 
 ## License
 
