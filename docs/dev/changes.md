@@ -1371,6 +1371,20 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       crate set to NEVER fire, or of our own army, could never be taken either. Now a crate takes its goal by the
       game's own rule whatever the map's fight rules (checked in the test rig, also on maps saved before the
       fix). Decorations and mines of the neutrals or the pirates lose the fight rows too: nothing fights them.
+  121. R / E turn a selection with track as one block in the editor (editor-objects.md "Turning a selection"): a
+      selection that holds rails (a single rail too) or several objects turns a quarter to the right (R) or left (E)
+      where it stands - the rails laid again in their turned shapes and still joined, the trains, beds, bridges,
+      one-way lines, orders and the things on the track with it, each object a quarter of its looks on. One undo;
+      the result stays selected, so R again turns it on, and four presses give it back. With nothing selected the
+      copy is turned for Ctrl+V. The engine's rail shapes allow quarter turns only (no shape lies halfway). Before,
+      a rail said "lay it again with the Track tool" and a selection of several turned only its first object.
+      Help pages 15 and 43 say it in all six packs.
+  122. the launcher's Mods line with many mods (`mods.cpp` `status_text`, mods.md "Switching mods off"): the line
+      beside the Mods box listed every mod in use and ran past its end with three dots; it shows as many names as
+      fit and "and N more", or "N in use", and keeps the note of the mods not loaded.
+  123. the Track tool lays what is chosen from a rail's end (`editor_edit.cpp` `start_line`, editor-ground.md "Rail
+      kinds and ramps"): a click on the end of a lying rail took that track's kind and what lay under it, so a
+      kind chosen for the next stretch jumped back; the row's RAIL and UNDER IT now stay as chosen.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
