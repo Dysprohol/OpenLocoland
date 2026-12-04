@@ -1769,6 +1769,13 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       An install never ran them, but an antivirus's sandbox sees them: Kaspersky's reported a PowerShell
       detection for the Setup of v0.2.14-beta.5 (2026-12-04). Now `tools\` in Setup is the installer's own
       modules, `tools\icon` and `tools\editions`, and `game\`'s two developers' `.cmd` helpers stay out.
+      The payload is carried as one `payload.zip`, unpacked by the installer at its start
+      (`release.pack_payload`, `installer.unpack_payload`), and the frozen Python leaves out what an install
+      never uses (OpenSSL, Pillow's AVIF / WebP / colour management / FreeType, Tcl's time zone files):
+      Setup is 25.2 MB instead of 33.5 MB. On VirusTotal the build with the zipped payload is the first one
+      Kaspersky does not name HEUR:Trojan.Win32.Generic (release.md, step 4, has the test builds). In a
+      fresh box of the test rig it installs as before (the same install log, the edition recognised,
+      mission 1 plays).
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

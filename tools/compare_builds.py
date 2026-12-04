@@ -163,7 +163,16 @@ def compare_zip(name, a, b):
     ma, mb = set(za.namelist()), set(zb.namelist())
     out = [f"{name}/{m}: only in the first" for m in sorted(ma - mb)]
     out += [f"{name}/{m}: only in the second" for m in sorted(mb - ma)]
-    out += [f"{name}/{m}: differs - {why(name)}" for m in sorted(ma & mb) if za.read(m) != zb.read(m)]
+    ours = name.lower().endswith("payload.zip")   # our files: a reason by the member, DLLs as DLLs
+    for m in sorted(ma & mb):
+        x, y = za.read(m), zb.read(m)
+        if x == y:
+            continue
+        if ours and x[:2] == b"MZ" and y[:2] == b"MZ":
+            d = compare_pe(f"{name}/{m}", x, y)
+            out += d + ([f"  - {why(m)}"] if d else [])
+        else:
+            out.append(f"{name}/{m}: differs - {why(m if ours else name)}")
     if not out and za.namelist() != zb.namelist():
         print(f"{name}: the same members in another order (PYTHONHASHSEED was not fixed)")
     return out

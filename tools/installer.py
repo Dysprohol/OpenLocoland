@@ -104,6 +104,31 @@ def keep_modules_in_memory():
 
 MODULES_IN_MEMORY = keep_modules_in_memory()
 
+PAYLOAD_ZIP = "payload.zip"   # release.PAYLOAD_ZIP
+
+
+def unpack_payload():
+    """Setup carries our files - game\\, lang\\, tools\\, the DLLs - as one zip (release.pack_payload says why)
+    and puts them here, at the start and before anything of them is needed, into the folder the bootloader
+    unpacked the rest into (sys._MEIPASS, removed when Setup closes): from then on everything finds them
+    where it always did. The modules of tools\\ are imported after this, so they are still loaded from
+    those files. Returns the number of files unpacked: 0 outside a frozen Setup, and in the one-folder
+    Setup after its first start (its folder stays)."""
+    bundle = getattr(sys, "_MEIPASS", None)
+    path = os.path.join(bundle, PAYLOAD_ZIP) if bundle else None
+    if not path or not os.path.isfile(path) or os.path.isfile(os.path.join(bundle, "payload.txt")):
+        return 0
+    import zipfile
+    try:
+        with zipfile.ZipFile(path) as z:
+            z.extractall(bundle)
+            return len(z.namelist())
+    except (OSError, zipfile.BadZipFile) as e:
+        raise RuntimeError(f"Setup could not unpack its own files into {bundle}: {e}") from e
+
+
+PAYLOAD_FILES = unpack_payload()
+
 import threading  # noqa: E402
 import tkinter as tk  # noqa: E402
 import winreg  # noqa: E402

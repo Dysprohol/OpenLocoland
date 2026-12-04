@@ -41,9 +41,20 @@ from their own Steam copy, as `build.py` does it for a developer.
    game folder, "The package's shape"),
    `LocoFix.dll`, `version.txt` and `payload.txt` (the list of the payload's files, which Setup checks before it builds); a file with an extension of the game's files (`.exe`, `.res`,
    `.vid`, `.map`, `.bmp`, `.wav`, `.ogg` ...) stops the release,
-4. PyInstaller (`--onefile --windowed --noupx`) freezes `tools/installer.py` - the window - with
-   `build.py` and every module it imports (Pillow for the generated pictures included) and the
-   payload, which the frozen modules find in `sys._MEIPASS` (`build.REPO`, `languages.REPO`). The
+4. the payload goes into Setup as ONE file, `payload.zip` (`release.pack_payload`: names sorted, one fixed
+   date, so two builds of the same files give the same zip), and `installer.unpack_payload` puts it back as
+   files at the start, into the folder the bootloader unpacked the rest into, before any module of `tools\`
+   is imported - so everything finds the files where it did when they were packed loose. Why: on VirusTotal
+   (2026-12-04, `notes\av-variants`, 30 files scanned) Kaspersky named every Setup with `game\`, `lang\` and
+   `tools\` as loose files in PyInstaller's archive HEUR:Trojan.Win32.Generic (v0.2.14-beta.5 and six test
+   builds), none of the 13 test builds that lacked one of the three - whatever was put in its place, random
+   padding or 800 small files included -, and not the build with the very same files in one zip. Neither
+   our own build of PyInstaller's bootloader nor a smaller Setup changed it. PyInstaller
+   (`--onefile --windowed --noupx`, through a spec file: `release.freeze`) freezes `tools/installer.py` -
+   the window - with `build.py` and every module it imports (Pillow for the generated pictures included),
+   without what an install never uses (`release.UNUSED_MODULES`: OpenSSL, Pillow's AVIF, WebP, colour
+   management and FreeType; `release.UNUSED_DATA`: Tcl's time zone files) - Setup went from 33.5 MB to
+   25.2 MB -, and the payload, which the modules find in `sys._MEIPASS` (`build.REPO`, `languages.REPO`). The
    exe gets a Windows version resource (`release.version_resource`: the numbers of the tag -
    v0.2.11 is 0.2.11.0, three commits after it 0.2.11.3 -, FileDescription "OpenLocoland <version>
    Setup", ProductName "OpenLocoland Setup", CompanyName "OpenLocoland", OriginalFilename

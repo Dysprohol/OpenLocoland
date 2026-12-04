@@ -44,6 +44,7 @@ OUT = os.path.join(REPO, "build", "release")
 PAYLOAD = os.path.join(OUT, "payload")
 DGVOODOO = ["DDraw.dll", "D3DImm.dll", "NOTICE.md"]
 PAYLOAD_LIST = "payload.txt"   # installer.PAYLOAD_LIST
+PAYLOAD_ZIP = "payload.zip"    # installer.PAYLOAD_ZIP
 # extensions of game files that never belong in the payload (our own files of these kinds are
 # .tsv/.json/.txt/.lgc tables, patches and texts; pictures are made at install time)
 GAME_KINDS = {".exe", ".res", ".vid", ".map", ".bmp", ".wav", ".ogg", ".avi", ".mpg", ".flc", ".tga", ".cur"}
@@ -65,6 +66,15 @@ def version():
 # it, and an installer that unpacks scripts which drive windows and start programs is what an antivirus's
 # sandbox reports (Kaspersky's named a PowerShell detection for v0.2.14-beta.5's Setup, 2026-12-04).
 TOOLS_DATA = ("icon", "editions")
+
+# What the frozen Python would bring along and an install never uses, left out of Setup: OpenSSL (the installer
+# opens no connection; hashlib has its own SHA-256 without it), Pillow's AVIF, WebP, colour management and
+# FreeType (the installer reads and writes PNG and BMP and draws no text with Pillow), and Tcl's 600 time zone
+# files (Tk never asks for them). It makes Setup a quarter smaller (33.5 MB -> 25.2 MB), and an installer that
+# says it downloads nothing no longer carries a TLS library. It does not by itself change what the antivirus
+# engines say (VirusTotal, 2026-12-04: the same three as before).
+UNUSED_MODULES = ("ssl", "_ssl", "_hashlib", "PIL._avif", "PIL._webp", "PIL._imagingcms", "PIL._imagingft")
+UNUSED_DATA = ("_tcl_data/tzdata/",)
 
 
 def install_modules():
@@ -130,6 +140,28 @@ def collect(dll, ver):
     files = sorted(safe_relpath(os.path.join(d, f), PAYLOAD) for d, _, fs in os.walk(PAYLOAD) for f in fs)
     with open(os.path.join(PAYLOAD, PAYLOAD_LIST), "w", encoding="utf-8") as f:
         f.write("\n".join(files) + "\n")
+
+
+def pack_payload():
+    """The payload as one zip, build\\release\\payload.zip: what Setup carries (installer.unpack_payload puts it
+    back as files at the start). The same bytes from the same files: the names sorted, one fixed date, so the
+    release workflow's Setup can be compared with a local one.
+
+    Why one file and not 740 loose ones in PyInstaller's archive: on VirusTotal (2026-12-04) Kaspersky called
+    every Setup that carried game\\, lang\\ and tools\\ as loose files HEUR:Trojan.Win32.Generic - v0.2.14-beta.5
+    and six test builds - and none of 13 test builds without one of the three, nor the build with the very
+    same files in this zip. The name follows the archive's shape, not any file in it."""
+    import zipfile
+    path = os.path.join(OUT, PAYLOAD_ZIP)
+    files = sorted(safe_relpath(os.path.join(d, f), PAYLOAD) for d, _, fs in os.walk(PAYLOAD) for f in fs)
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+        for rel in files:
+            info = zipfile.ZipInfo(rel.replace(os.sep, "/"), date_time=(1980, 1, 1, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.external_attr = 0o644 << 16
+            with open(os.path.join(PAYLOAD, rel), "rb") as f:
+                z.writestr(info, f.read(), compresslevel=9)
+    return path
 
 
 # The manifest of Setup.exe: PyInstaller's own (asInvoker, the Windows versions it is made for, long
@@ -217,6 +249,7 @@ def main():
     dll = build_locofix.build(os.path.join(OUT, "LocoFix"), ver)
     print(f"LocoFix.dll: {dll}")
     collect(dll, ver)
+    payload_zip = pack_payload()
     tools = os.path.join(REPO, "tools")
     work = os.path.join(OUT, "pyinstaller")
     icon = os.path.join(tools, "icon", "openlocoland.ico")   # tools/make_icon.py
@@ -226,12 +259,27 @@ def main():
     with open(manifest, "w", encoding="utf-8") as f:
         f.write(MANIFEST)
     def freeze(shape, dist, workpath):
-        subprocess.run([sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", shape, "--windowed",
+        # in two steps, the spec file between them: PyInstaller's command line can leave modules out, but
+        # not files a hook collects (UNUSED_DATA)
+        os.makedirs(workpath, exist_ok=True)
+        subprocess.run([sys.executable, "-m", "PyInstaller.utils.cliutils.makespec", shape, "--windowed",
                         "--noupx", "--version-file", version_file, "--manifest", manifest,
-                        "--name", "Setup", "--distpath", dist, "--workpath", workpath, "--specpath", workpath,
-                        "--paths", tools, "--add-data", f"{PAYLOAD}{os.pathsep}.",
+                        "--name", "Setup", "--specpath", workpath,
+                        "--paths", tools, "--add-data", f"{payload_zip}{os.pathsep}.",
                         "--icon", icon, "--add-data", f"{icon}{os.pathsep}.",
-                        os.path.join(tools, "installer.py")], check=True,
+                        *[x for module in UNUSED_MODULES for x in ("--exclude-module", module)],
+                        os.path.join(tools, "installer.py")], check=True)
+        spec = os.path.join(workpath, "Setup.spec")
+        with open(spec, encoding="utf-8") as f:
+            text = f.read()
+        if text.count("\npyz = PYZ(") != 1:
+            sys.exit(f"{spec}: not the spec file release.py knows (no single 'pyz = PYZ(' line)")
+        text = text.replace("\npyz = PYZ(", "\na.datas = [d for d in a.datas if not d[0].replace('\\\\', '/')"
+                            f".startswith({UNUSED_DATA!r})]\npyz = PYZ(")
+        with open(spec, "w", encoding="utf-8") as f:
+            f.write(text)
+        subprocess.run([sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean",
+                        "--distpath", dist, "--workpath", workpath, spec], check=True,
                        # a fixed hash seed: with a random one PyInstaller writes base_library.zip's entries
                        # in another order each time (the release workflow's Setup is compared with a local one)
                        env={**os.environ, "PYTHONHASHSEED": "0"})
