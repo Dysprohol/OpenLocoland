@@ -1223,6 +1223,24 @@ def read_manifest(target):
         return None
 
 
+def kept_shortcuts(target):
+    """An update keeps the player's choice of shortcuts: (desktop, start_menu) as the install there has them -
+    a place has its shortcuts when the install's record lists one in it that is still there, so a place
+    unticked at the install, or whose shortcuts the player has deleted since, is not filled again by every
+    update (the launcher's Check for updates and --silent made both anew each time). None: no install in
+    `target` yet - a first install offers both."""
+    manifest = read_manifest(target) if target else None
+    if manifest is None:
+        return None
+    recorded = [x for x in manifest.get("shortcuts", []) if isinstance(x, str)]
+
+    def has(folder):
+        folder = os.path.normcase(os.path.abspath(folder))
+        return any(os.path.normcase(os.path.dirname(os.path.abspath(x))) == folder and os.path.isfile(x) for x in recorded)
+
+    return has(shortcut_folders(True, False)[0]), has(shortcut_folders(False, True)[0])
+
+
 def running_images(name):
     """The full paths of the running processes whose program is `name` (Locoland.exe): the system's
     process list (Toolhelp) and each one's image path (QueryFullProcessImageNameW), in this process.
@@ -1767,8 +1785,10 @@ class Installer:
         self.cheats = tk.BooleanVar(value=read_option("Cheats"))
         self.unlock = tk.BooleanVar(value=read_option("UnlockMissions"))
         self.skip_verify = tk.BooleanVar(value=False)
-        self.desktop = tk.BooleanVar(value=shortcuts)
-        self.start_menu = tk.BooleanVar(value=shortcuts)
+        self.shortcuts = shortcuts   # False: --no-shortcuts (both boxes unticked, whatever the install has)
+        kept = kept_shortcuts(self.target.get().strip()) if shortcuts else None
+        self.desktop = tk.BooleanVar(value=kept[0] if kept else shortcuts)
+        self.start_menu = tk.BooleanVar(value=kept[1] if kept else shortcuts)
         self.ui_language = tk.StringVar(value=TEXTS[self.lang]["name"])
         self.game_language = tk.StringVar()        # the list's text: the chosen pack's name
         self.game_language_code = tk.StringVar()   # its code
@@ -1969,6 +1989,10 @@ class Installer:
         own = languages.steam_language(steam) if is_game(steam) else None
         self.first_language = first_game_language(self.buildable, bool(target) and read_manifest(target) is not None, own)
         self.game_language_code.set(self.first_language or "")
+        kept = kept_shortcuts(target) if self.shortcuts else None   # another install chosen: its shortcuts' boxes
+        if kept:
+            self.desktop.set(kept[0])
+            self.start_menu.set(kept[1])
         self.refresh()
 
     def language_label(self, code):
@@ -2204,8 +2228,9 @@ def silent(a):
     buildable, missing, _ = game_languages(steam, skip_verify=skip_verify)
     own = languages.steam_language(steam) if is_game(steam) else None
     language = a.game_lang or (None if update else first_game_language(buildable, False, own))
-    choices = {"cheats": a.cheats == "1", "unlock": a.unlock == "1", "desktop": not a.no_shortcuts, "clean": not a.no_clean,
-               "start_menu": not a.no_shortcuts, "lang": a.lang or first_ui_language(), "game_language": language, "skip_verify": skip_verify}
+    kept = (None if a.no_shortcuts else kept_shortcuts(target)) or (not a.no_shortcuts, not a.no_shortcuts)
+    choices = {"cheats": a.cheats == "1", "unlock": a.unlock == "1", "desktop": kept[0], "clean": not a.no_clean,
+               "start_menu": kept[1], "lang": a.lang or first_ui_language(), "game_language": language, "skip_verify": skip_verify}
     status = {}
     # line by line, so a run that is killed leaves its log up to that point
     with open(os.path.join(target, LOG), "w", encoding="utf-8", buffering=1) as log:
@@ -2288,7 +2313,9 @@ def main():
     p.add_argument("--cheats", choices=["0", "1"], help="the option (default: as it is in the registry)")
     p.add_argument("--unlock", choices=["0", "1"], help="the option (default: as it is in the registry)")
     p.add_argument("--game-lang", help="the game's language (default for a new install: the system's if it can be built, else English, else the Steam copy's own; kept on an update)")
-    p.add_argument("--no-shortcuts", action="store_true", help="no shortcuts (the window: both boxes unticked)")
+    p.add_argument("--no-shortcuts", action="store_true",
+                   help="no shortcuts (the window: both boxes unticked); without it an update keeps the shortcuts "
+                        "the install has, a first install makes both")
     p.add_argument("--lang", choices=codes, help="the language of the shortcuts' names (default: the system's, else en)")
     p.add_argument("--no-clean", action="store_true",
                    help="remove nothing that earlier versions left in the install folder")

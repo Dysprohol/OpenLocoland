@@ -28,7 +28,8 @@ Potrzebujesz Windowsa 10 lub 11 i Locolanda zainstalowanego przez Steam (w dowol
 
 **Instalacja.** Uruchom `Setup.exe`. Instalator sam znajdzie twojego Locolanda ze Steama i
 zainstaluje OpenLocoland w `C:\Users\<ty>\Games\OpenLocoland`; możesz wybrać inny folder. Na
-pulpicie i w menu Start zrobi dwa skróty (każde z tych miejsc możesz w nim odznaczyć):
+pulpicie i w menu Start zrobi dwa skróty (każde z tych miejsc ma w oknie instalatora własne pole i
+możesz je odznaczyć; aktualizacja pamięta twój wybór i nie przywraca skrótów, które skasowałeś):
 - **Locoland** - gra,
 - **Locoland - edytor map** - edytor na pustej mapie.
 

@@ -236,7 +236,10 @@ the window, with its log in `logs\install.log` of the install folder and exit co
 window writes that file too at the end of an install, from v0.2.14; in all three the user's own folder
 is written `<user>`, `installer.mask_user`, as the file goes into the launcher's problem report);
 `Setup.exe --auto [--target <folder>] [--no-shortcuts]` opens the window, which installs at once with what it
-shows and closes at the end (the same log and exit code - a test of the window
+shows and closes at the end; an update - the window's, `--auto`'s (the launcher's Check for updates) and
+`--silent`'s - keeps the shortcuts the install has (`installer.kept_shortcuts`: a place has them when the install's
+record lists one there that is still there), so a place unticked at the install, or whose shortcuts the player
+deleted, is not filled again; until 2026-12-04 `--auto` and `--silent` made both anew at every update (the same log and exit code - a test of the window
 itself, since Tk's buttons take no posted clicks); `--test-system-language <code>` (tests only) sets the
 display language Setup sees - its window's language and the game language's first choice
 (`tools\test_setup_language.py` checks that choice for every edition without running Setup;

@@ -28,7 +28,8 @@ You need Windows 10 or 11 and Locoland installed through Steam, in any of its la
 
 **Installing.** Run `Setup.exe`. It finds your Steam copy of Locoland and installs OpenLocoland into
 `C:\Users\<you>\Games\OpenLocoland`. You can choose another folder. Setup also makes two shortcuts, on
-the desktop and in the Start menu (you can tell it not to):
+the desktop and in the Start menu (each place has its own box in Setup's window, so you can untick it; an
+update keeps what you chose and does not bring back shortcuts you deleted):
 - **Locoland** - the game,
 - **Locoland - map editor** - the editor on an empty map.
 

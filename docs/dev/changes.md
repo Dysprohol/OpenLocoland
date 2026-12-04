@@ -1752,6 +1752,17 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       offers AS IN THE MISSIONS as well (its vehicles are ours then). In the test rig: the neutrals chosen with A
       while the Fort was the tool were the army of the mortar car picked next in Vehicles ("place: Mortar (VID
       25), army 2 (neutral)"), and the car picked AS IN THE MISSIONS was placed as ours.
+  157. an update keeps the shortcuts the install has (`tools/installer.py` `kept_shortcuts`; release.md "What Setup
+      does"; the maintainer, 2026-12-04: "a toggle for making the desktop shortcuts, as any self-respecting
+      installer has"). Setup's window has had a box for the desktop and one for the Start menu, but the updates
+      that show no choice - the launcher's Check for updates (`--auto`) and `--silent` - made both shortcuts anew
+      every time, so a desktop unticked at the install, or shortcuts deleted by hand, came back with each update.
+      An update now leaves each place as the install has it: a place has its shortcuts when the install's record
+      lists one there that is still there. A first install offers both as before, the window's boxes show the
+      chosen folder's state, and `--no-shortcuts` still makes none. In a fresh box of the test rig, the
+      shortcuts going into a folder of the test: first install 2 + 2; the desktop's deleted, update `--silent`
+      0 + 2; update through the window (`--auto`) 0 + 2; the menu's deleted too, update 0 + 0; another folder
+      installed with `--no-shortcuts` 0 + 0, updated without the option 0 + 0.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
