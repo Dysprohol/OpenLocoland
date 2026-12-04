@@ -27,9 +27,16 @@ from their own Steam copy, as `build.py` does it for a developer.
    the version, its numbers as Setup's (below; `build_locofix.version_numbers`), OriginalFilename
    `LocoFix.dll` and Setup's copyright line (`build_locofix.COPYRIGHT`). A `build.py` build has no
    version: "dev", 0.0.0.0,
-3. the payload (`build\release\payload`) has our files in the repository's layout: `game\`,
-   `lang\` and `tools\` (only files git knows; the packs stay in the `lang/<code>/game/` layout
-   and are assembled at install time, `lang\_template` is carried but not built),
+3. the payload (`build\release\payload`) has our files in the repository's layout: `game\` and
+   `lang\` (only files git knows; the packs stay in the `lang/<code>/game/` layout
+   and are assembled at install time, `lang\_template` is carried but not built; the developers'
+   `run_map.cmd` and `edit_map.cmd` of `game\` are left out), of `tools\` only what an install runs -
+   `installer.py` with the modules it imports (`release.install_modules` follows the import statements:
+   today `build`, `build_locofix`, `edition_id`, `font_cells`, `languages`, `map_tool`, `patch_data`,
+   `patch_exe`, `patch_text`, `res_tool`, `safe_path`, `thanks`) and the data they read beside themselves,
+   `tools\icon` and `tools\editions`; the test rig's PowerShell scripts, the tests, the Ghidra scripts and
+   the release tools are not in Setup (until 2026-12-04 the whole `tools\` was, and Kaspersky's sandbox
+   reported a PowerShell detection for the Setup of v0.2.14-beta.5, which never runs PowerShell),
    `external\dgVoodoo2\` (the two DLLs and the notice), `LICENSE` (the licence texts go into the
    game folder, "The package's shape"),
    `LocoFix.dll`, `version.txt` and `payload.txt` (the list of the payload's files, which Setup checks before it builds); a file with an extension of the game's files (`.exe`, `.res`,

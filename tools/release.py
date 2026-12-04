@@ -57,11 +57,52 @@ def version():
     return git("describe", "--tags", "--always", "--dirty")
 
 
+# Of tools\ Setup carries only what an install runs: installer.py with the modules of tools\ it imports
+# (install_modules) and the folders of data they read beside themselves. The frozen build.py puts
+# _MEIPASS\tools first on sys.path, so these modules are loaded from the payload and find tools\icon and
+# tools\editions by their own __file__. Everything else of tools\ is the developers' - the test rig's
+# PowerShell scripts, the tests, the Ghidra scripts, the release tools - and stays out: an install never ran
+# it, and an installer that unpacks scripts which drive windows and start programs is what an antivirus's
+# sandbox reports (Kaspersky's named a PowerShell detection for v0.2.14-beta.5's Setup, 2026-12-04).
+TOOLS_DATA = ("icon", "editions")
+
+
+def install_modules():
+    """The names of the modules of tools/ an install runs: installer and every module of tools/ it imports,
+    itself or through another (the import statements anywhere in their files)."""
+    import ast
+    tools = os.path.join(REPO, "tools")
+    seen, todo = set(), ["installer"]
+    while todo:
+        name = todo.pop()
+        if name in seen:
+            continue
+        seen.add(name)
+        with open(os.path.join(tools, name + ".py"), "rb") as f:
+            tree = ast.parse(f.read())
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                names = [a.name for a in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+                names = [node.module]
+            else:
+                continue
+            todo += [n.split(".")[0] for n in names if os.path.isfile(os.path.join(tools, n.split(".")[0] + ".py"))]
+    return seen
+
+
 def collect(dll, ver):
     if os.path.isdir(PAYLOAD):
         shutil.rmtree(PAYLOAD)
-    for folder in ("game", "lang", "tools"):
+    for folder in ("game", "lang"):
         shutil.copytree(os.path.join(REPO, folder), os.path.join(PAYLOAD, folder))
+    os.makedirs(os.path.join(PAYLOAD, "tools"))
+    for module in sorted(install_modules()):
+        shutil.copy2(os.path.join(REPO, "tools", module + ".py"), os.path.join(PAYLOAD, "tools", module + ".py"))
+    for folder in TOOLS_DATA:
+        shutil.copytree(os.path.join(REPO, "tools", folder), os.path.join(PAYLOAD, "tools", folder))
+    for f in build.DEV_FILES:   # the developers' helpers of game\, which only a --dev build copies
+        os.remove(os.path.join(PAYLOAD, "game", f))
     os.makedirs(os.path.join(PAYLOAD, "external", "dgVoodoo2"))
     for f in DGVOODOO:
         shutil.copy2(os.path.join(REPO, "external", "dgVoodoo2", f), os.path.join(PAYLOAD, "external", "dgVoodoo2", f))

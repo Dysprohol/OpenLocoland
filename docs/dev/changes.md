@@ -1763,6 +1763,12 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       shortcuts going into a folder of the test: first install 2 + 2; the desktop's deleted, update `--silent`
       0 + 2; update through the window (`--auto`) 0 + 2; the menu's deleted too, update 0 + 0; another folder
       installed with `--no-shortcuts` 0 + 0, updated without the option 0 + 0.
+  158. Setup carries only what an install runs (`tools/release.py` `collect`, `install_modules`; release.md
+      "Built by GitHub Actions", step 3). The whole `tools\` folder used to be packed, so Setup unpacked the
+      developers' files too at every start: the test rig's PowerShell scripts, the tests, the Ghidra scripts.
+      An install never ran them, but an antivirus's sandbox sees them: Kaspersky's reported a PowerShell
+      detection for the Setup of v0.2.14-beta.5 (2026-12-04). Now `tools\` in Setup is the installer's own
+      modules, `tools\icon` and `tools\editions`, and `game\`'s two developers' `.cmd` helpers stay out.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
