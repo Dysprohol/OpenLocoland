@@ -206,7 +206,8 @@ factory's time unit of 1200 ms), the money 900 -> 770 for the four cars, and the
 **The editor's palette.** Every new type of a mod in use is in the palette, in the group MODS by default,
 named as above (the search finds it by name or number), with its icon (below, "Icons"). `palette.tsv` can put a type into another group - a car
 into one of the Vehicles' groups (`GroupTrainCombat`, `GroupTrainSupply` ...), where Train arrivals offers
-it too, also in its click-and-hold strip -, leave one out (`-`: a car's gun, a dead form) and give it the
+it too, also in its click-and-hold strip -, leave one out (`-`: a car's gun, a dead form, a part linked on
+another type, which that type's cell shows on it already) and give it the
 army it is placed in with AS IN THE MISSIONS (0 ours, 1 the enemy's, 2 neutral, 3 pirates; 0 by default):
 
 ```
@@ -308,12 +309,28 @@ shows units, as their next frames (one small texture each, at 16 bits as the atl
   a car of the Vehicles groups, its state bar cell as it is (the game's icons pixel for pixel), and for any other
   object its own first picture in colour on the dark cell; a mod's type gets the same there: a car of the Vehicles
   groups (its `palette.tsv` group `GroupTrain...`) its icon of 455, anything else its own first picture in colour on
-  the cell (`palette_cell`, as the build's) - its own PNG, when it has one, in both.
+  the cell (`palette_cell`, as the build's) - its own PNG, when it has one, in both. What the engine links to such a
+  type on the map (`linkNvid` at `linkOffsetX/Y/Z`, and that one's own link, up to four deep: a tree's flowers, a
+  building's flag) is drawn over it at its place, each its first picture, the offset seen from the game's camera as
+  the made icon places a car's gun (forward across, aside three quarters of it down the screen, up raised), and the
+  whole - the type and its links - cut to what is drawn and fitted into the cell, so the offset shrinks with the
+  picture and nothing reaches out of the cell (`mod_icons.h` `palette_layers`). A link the engine does not draw
+  (flag 0x400) or whose picture is not a sprite this reads is left out. A type with nothing linked on it looks as
+  before, pixel for pixel. The game's own objects keep the build's cells (their own picture alone).
+- a frame of the palette's atlases alone for every type of a mod the palette offers that has no icon of 455: a type
+  linked on another of the mods' types (its state bar icon is that one's, above) that `palette.tsv` does not leave
+  out with `-`, or a type past the limit below. Its cell is made the same way (`mods.cpp` `g_palette_extra`, after
+  the icons; `logs\mods.txt` "palette icon n: ..."). Before, the palette had no frame for such a type and drew its
+  sprite as it is - at full size, its box's middle on the cell's middle, over the cell's frame and the neighbouring
+  cells; an attached part, drawn in its box where it sits on its host, showed off to the side, and how far depended on
+  its picture and on the interface's size (the picture was not enlarged with the cell). The examples leave all their
+  linked types out, so they get no such frame.
 
 In the editor one function finds an object's icon (`editor_panel.cpp` `palette_icon`: the build's frame, else
 the mods' frame, `mods_palette_frame`), and every place that shows one goes through it: the palette window, the
 Vehicles strip over the bar and its click-and-hold, the factory panel, Train arrivals, the mission panel, the
-Delete tool's filter. A mod's type without a frame there (the atlas could not be read) shows its own first picture.
+Delete tool's filter. A mod's type without a frame there (the atlas could not be read, or a picture that is not a
+sprite this reads and no PNG) still shows its own first picture as it is, at its own size.
 The Shift+B box and the menu's MODS page show names, no icons.
 
 `logs\mods.txt` says which frame each type got and what it was made of. All the atlases are written only when

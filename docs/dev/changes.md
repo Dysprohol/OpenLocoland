@@ -1789,6 +1789,24 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       undid the step (and ended the selection, as an undo does), Home "put 6 objects on the ground"; one bush alone
       4 / 8 / 0 above the ground as before. Not checked: guns of a fort, a box with cars, rails or a region, the
       panel's row, Shift+wheel (in the Select tool it turns), the texts in other packs.
+  160. a mod's linked parts in the editor's palette (`mod_icons.h` `palette_layers`, `palette_cell`; `mods.cpp`
+      `plan_icons`, `write_icons`, `mods_palette_frame`; mods.md "Icons"; paulevs on Discord, 2026-12-04: "Custom VIDs
+      have incorrect attached VID placement in editor icons"). A type linked on another of a mod's types (`linkNvid`:
+      the flowers on his orange tree, a part of its own) gets no icon of the state bar's atlas - it shows as its host -
+      but stood in the palette (group MODS unless `palette.tsv` leaves it out with `-`) with no frame of the palette's
+      atlas either, and the palette then drew its sprite as it is (`editor_panel.cpp` `palette_draw_icon`): at full
+      size, the middle of its box on the cell's middle, over the cell's frame and into the neighbouring cells - the
+      flowers below and to the right of the tree, partly in the next cell, and the place different from one picture
+      to another and with the interface's size. The host's own cell showed its picture alone. Now every type the
+      palette offers has a cell of the palette's atlas (a type without an icon of the state bar gets one there
+      alone, after the icons), and a type that is not a car shows over its first picture what the engine links to it
+      on the map, at its offset, the whole fitted into the cell, so nothing is drawn outside a cell. The game's
+      objects, the example mods (they leave their linked types out) and every mod type with nothing linked on it
+      look as before. Checked in the rig: with the example mods every file of mods\.merged (the six atlases,
+      objects.res, numbers.tsv) is byte for byte the one of the build before; with mortar-test's "-" row taken out
+      the gun car's gun (car_gun) gets "palette icon 352" in mods.txt and a cell of its own in the palette, where
+      before it was drawn at its own size over the cell's edge. Not checked: a link with a side offset (its sign), a
+      hidden link, the interface x2 / x3, the factory panel and Train arrivals.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

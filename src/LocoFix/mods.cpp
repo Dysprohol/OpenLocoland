@@ -97,6 +97,10 @@ std::vector<Atlas> g_atlases;
 std::vector<Atlas> g_palette_atlases;           // the editor's palette atlas and its copies, merged the same way
 int g_palette_first = -1;                       // the first frame of the mods' icons in them, -1 with none
 std::vector<std::string> g_icon_notes;          // what each icon was made of, for logs\mods.txt
+// The types the editor's palette offers that have no icon of g_icons (a type linked on another of the mods' types,
+// whose state bar icon is that one's; a type past the limit): a frame of the palette's atlases alone, after the icons.
+std::vector<mod_icons::IconPlan> g_palette_extra;
+std::vector<std::string> g_palette_extra_notes;
 std::string g_merged_plain;                     // the merged objects.res without the icons: when an atlas cannot be written
 std::vector<std::string> g_order;               // the mods applied, in the order they were
 
@@ -375,6 +379,7 @@ void default_build_times(mods_merge::Res& res, size_t game_weapons, const std::v
 // atlas types' pictures pointed at the merged atlases and their nDir raised to the frames. Nothing when an atlas
 // cannot be read or the three do not have the same frames: the types keep the icons of the weapons they took.
 void plan_icons(mods_merge::Res& res, size_t game_weapons, const std::vector<mods_merge::ModResult>& results) {
+    g_palette_extra.clear();
     int frames = -1;
     std::vector<Atlas> atlases;
     for (int nvid : mod_icons::ICON_ATLASES) {
@@ -416,14 +421,37 @@ void plan_icons(mods_merge::Res& res, size_t game_weapons, const std::vector<mod
     g_icons = mod_icons::plan_icons(res, game_weapons, added, frames, mod_icons::MOST_FRAMES - frames, exists, readable);
     for (mod_icons::IconPlan& p : g_icons)
         if (!p.own.empty()) p.own = real(p.own);
-    if (g_icons.empty()) return;
-    for (mods_merge::Object& ob : res.objects)
-        for (const Atlas& a : atlases)
-            if (_stricmp(ob.image.c_str(), a.image.c_str()) == 0) {
-                ob.image = a.merged;
-                mod_icons::set_fixed_int(ob, 0x70, frames + static_cast<int>(g_icons.size()));   // nDir: every frame
-            }
-    g_atlases = atlases;
+    // every type the editor's palette offers gets a cell of its own there: one without an icon above - a type linked
+    // on another (a tree's flowers, a car's gun not left out with "-"), one past the limit - one of the palette's
+    // atlases alone. Without it the palette drew such a type's own picture at its full size over the cell and its
+    // neighbours (editor_panel.cpp palette_draw_icon).
+    for (const auto& [folder, id, nvid] : added) {
+        bool offered = false, planned = false;
+        for (const ModPaletteObject& o : g_palette) offered = offered || o.nvid == nvid;
+        for (const mod_icons::IconPlan& p : g_icons) planned = planned || p.nvid == nvid;
+        if (!offered || planned) continue;
+        mod_icons::IconPlan p;
+        p.nvid = nvid;
+        p.folder = folder;
+        p.id = id;
+        p.frame = -1;
+        const std::string own = "mods\\" + folder + "\\icons\\" + id + ".png";
+        if (exists(own)) p.own = real(own);
+        std::vector<mod_icons::Layer> layers;
+        std::string why;
+        if (p.own.empty() && !mod_icons::palette_layers(res, nvid, read_game_file, layers, why) && !readable(nvid)) continue;
+        g_palette_extra.push_back(p);
+    }
+    if (g_icons.empty() && g_palette_extra.empty()) return;
+    if (!g_icons.empty()) {
+        for (mods_merge::Object& ob : res.objects)
+            for (const Atlas& a : atlases)
+                if (_stricmp(ob.image.c_str(), a.image.c_str()) == 0) {
+                    ob.image = a.merged;
+                    mod_icons::set_fixed_int(ob, 0x70, frames + static_cast<int>(g_icons.size()));   // nDir: every frame
+                }
+        g_atlases = atlases;
+    }
     // the editor's palette atlas: the same icons after its frames (all three with as many, else none there - the
     // editor then draws the mods' icons from the state bar's atlas)
     int palette_frames = -1;
@@ -436,12 +464,16 @@ void plan_icons(mods_merge::Res& res, size_t game_weapons, const std::vector<mod
         if (!read_game_file(ob->image, data) || !mod_icons::atlas_info(data, n, size) || (palette_frames >= 0 && n != palette_frames)) {
             patch::log("mods: the palette's atlas %s cannot be read or differs from the others - the editor draws the mods' icons "
                        "from the state bar's", ob->image.c_str());
+            g_palette_extra.clear();
             return;
         }
         palette_frames = n;
         palette.push_back({ob->image, "mods\\.merged\\" + ob->image.substr(ob->image.find_last_of("\\/") + 1)});
     }
-    if (palette_frames < 0) return;
+    if (palette_frames < 0) {
+        g_palette_extra.clear();
+        return;
+    }
     for (mods_merge::Object& ob : res.objects)
         for (const Atlas& a : palette)
             if (_stricmp(ob.image.c_str(), a.image.c_str()) == 0) ob.image = a.merged;
@@ -452,10 +484,12 @@ void plan_icons(mods_merge::Res& res, size_t game_weapons, const std::vector<mod
 // The merged atlases in mods\.merged\ (each written only when its bytes change), as the game opens objects.res -
 // outside the loader's lock, for the mods' own icon pictures (WIC). False when one cannot be made or written.
 bool write_icons() {
-    if (g_icons.empty()) return true;
+    if (g_icons.empty() && g_palette_extra.empty()) return true;
     IWICImagingFactory* wic = nullptr;
     bool com = false;
-    for (const mod_icons::IconPlan& p : g_icons)
+    std::vector<mod_icons::IconPlan> every = g_icons;
+    every.insert(every.end(), g_palette_extra.begin(), g_palette_extra.end());
+    for (const mod_icons::IconPlan& p : every)
         if (!p.own.empty() && !wic) {
             com = SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE));
             if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic)))) wic = nullptr;
@@ -468,6 +502,7 @@ bool write_icons() {
     };
     bool ok = true;
     g_icon_notes.assign(g_icons.size(), std::string());
+    g_palette_extra_notes.assign(g_palette_extra.size(), std::string());
     std::vector<Atlas> all = g_atlases;
     all.insert(all.end(), g_palette_atlases.begin(), g_palette_atlases.end());
     const auto car = [](int nvid) {   // a car of the Vehicles palette: its palette cell is its state bar icon
@@ -490,6 +525,11 @@ bool write_icons() {
             icons.push_back(mod_icons::icon_of(g_res, g_icons[i], size, read_game_file, load, note, palette, car(g_icons[i].nvid)));
             if (g_icon_notes[i].empty()) g_icon_notes[i] = note;
             else if (palette && k == g_atlases.size() && note != g_icon_notes[i]) g_icon_notes[i] += "; in the editor's palette " + note;
+        }
+        for (size_t i = 0; palette && i < g_palette_extra.size(); ++i) {   // the palette's cells of the types without an icon
+            std::string note;
+            icons.push_back(mod_icons::icon_of(g_res, g_palette_extra[i], size, read_game_file, load, note, true, car(g_palette_extra[i].nvid)));
+            if (g_palette_extra_notes[i].empty()) g_palette_extra_notes[i] = note;
         }
         const std::string merged = mod_icons::atlas_with(data, icons), path = g_folder + a.merged;
         std::string old;
@@ -514,11 +554,15 @@ bool write_icons() {
         patch::log("mods: the icon atlases could not be written - the mods' types keep their weapons' icons");
         g_merged = g_merged_plain;
         g_icons.clear();
+        g_palette_extra.clear();
         g_palette_first = -1;
         return false;
     }
     for (size_t i = 0; i < g_icons.size(); ++i)
         patch::log("mods: icon %d for %s:%s (%s)", g_icons[i].frame, g_icons[i].folder.c_str(), g_icons[i].id.c_str(), g_icon_notes[i].c_str());
+    for (size_t i = 0; i < g_palette_extra.size(); ++i)
+        patch::log("mods: palette icon %d for %s:%s (%s)", g_palette_first + static_cast<int>(g_icons.size() + i), g_palette_extra[i].folder.c_str(),
+                   g_palette_extra[i].id.c_str(), g_palette_extra_notes[i].c_str());
     return true;
 }
 
@@ -591,15 +635,8 @@ void merge(bool maps_only = false) {
         named(m);
         g_mods.push_back(m);
     }
-    g_followers.clear();   // a merge with no mod applied leaves no follower of an earlier one
-    if (any) {
-        plan_colours(res, results);
-        default_build_times(res, game_weapons, results);
-        g_merged_plain = mods_merge::write_res(res);
-        plan_icons(res, game_weapons, results);
-        g_merged = mods_merge::write_res(res);
-        g_res = res;
-    }
+    // the names and the palette's rows first: the icons' plan gives a cell of the palette's atlas to every type the
+    // palette offers
     for (const mods_merge::Object& ob : res.objects) g_classes[ob.nvid] = static_cast<int>(mods_merge::u32(ob.fixed, 4));
     for (const Mod& m : g_mods) {
         if (!m.applied) continue;
@@ -619,6 +656,15 @@ void merge(bool maps_only = false) {
         read_palette(m, path);
         read_events(m, path, game_types);
     }
+    g_followers.clear();   // a merge with no mod applied leaves no follower of an earlier one
+    if (any) {
+        plan_colours(res, results);
+        default_build_times(res, game_weapons, results);
+        g_merged_plain = mods_merge::write_res(res);
+        plan_icons(res, game_weapons, results);
+        g_merged = mods_merge::write_res(res);
+        g_res = res;
+    }
 }
 
 bool in_use() { return (g_enabled || g_maps_only) && !g_merged.empty(); }
@@ -636,6 +682,8 @@ void merge_maps_only() {
     g_events.clear();
     g_event_notes.clear();
     g_icons.clear();
+    g_palette_extra.clear();
+    g_palette_extra_notes.clear();
     g_atlases.clear();
     g_palette_atlases.clear();
     g_palette_first = -1;
@@ -754,6 +802,9 @@ void write_report(bool used) {
     for (size_t i = 0; i < g_icons.size(); ++i)
         std::fprintf(f, "icon %d: %s:%s, %s\r\n", g_icons[i].frame, g_icons[i].folder.c_str(), g_icons[i].id.c_str(),
                      i < g_icon_notes.size() ? g_icon_notes[i].c_str() : "");
+    for (size_t i = 0; i < g_palette_extra.size(); ++i)
+        std::fprintf(f, "palette icon %d: %s:%s, %s\r\n", g_palette_first + static_cast<int>(g_icons.size() + i), g_palette_extra[i].folder.c_str(),
+                     g_palette_extra[i].id.c_str(), i < g_palette_extra_notes.size() ? g_palette_extra_notes[i].c_str() : "");
     for (const std::string& note : g_event_notes) std::fprintf(f, "%s\r\n", note.c_str());
     for (const std::string& note : g_build_notes) std::fprintf(f, "%s\r\n", note.c_str());
     for (const std::string& note : g_shadow_notes) std::fprintf(f, "%s\r\n", note.c_str());
@@ -1502,6 +1553,8 @@ int mods_palette_frame(int nvid) {
     if (!in_use() || g_palette_first < 0) return -1;
     for (size_t i = 0; i < g_icons.size(); ++i)
         if (g_icons[i].nvid == nvid) return g_palette_first + static_cast<int>(i);
+    for (size_t i = 0; i < g_palette_extra.size(); ++i)
+        if (g_palette_extra[i].nvid == nvid) return g_palette_first + static_cast<int>(g_icons.size() + i);
     return -1;
 }
 

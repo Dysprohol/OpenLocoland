@@ -399,6 +399,53 @@ inline Picture palette_cell(const Picture& picture, int size) {
     return icon;
 }
 
+// The same for a type with what is linked on it (palette_layers): the layers put together at their places, the later
+// over the earlier, and the whole cut to what is drawn and fitted into the cell's middle as above - so a linked part
+// sits where it sits on the object, its offset scaled with the picture, and nothing reaches out of the cell. A type
+// with nothing linked is drawn exactly as palette_cell of its picture.
+inline Picture palette_cell(const std::vector<Layer>& layers, int size) {
+    if (layers.empty()) return cell(size);
+    if (layers.size() == 1 && layers[0].dx == 0 && layers[0].dy == 0) return palette_cell(layers[0].picture, size);
+    Picture icon = cell(size);
+    float l = 1e9f, t = 1e9f, r = -1e9f, b = -1e9f;
+    for (const Layer& ly : layers)
+        for (int y = 0; y < ly.picture.h; ++y)
+            for (int x = 0; x < ly.picture.w; ++x)
+                if (ly.picture.at(x, y) >> 24) {
+                    const float px = ly.dx + x - ly.picture.w / 2.0f, py = ly.dy + y - ly.picture.h / 2.0f;
+                    l = (std::min)(l, px), t = (std::min)(t, py), r = (std::max)(r, px + 1), b = (std::max)(b, py + 1);
+                }
+    if (r <= l || b <= t) return icon;
+    const float k = size / 40.0f, w = r - l, h = b - t;
+    const float scale = (std::min)((std::min)(PALETTE_ART * k / w, PALETTE_ART * k / h), 2 * k);
+    const float ox = (size - w * scale) / 2, oy = (size - h * scale) / 2;
+    for (int y = 0; y < size; ++y)
+        for (int x = 0; x < size; ++x) {
+            float c[4] = {};
+            for (int j = 0; j < 4; ++j)
+                for (int i = 0; i < 4; ++i) {
+                    const float mx = l + (x + (i + 0.5f) / 4 - ox) / scale, my = t + (y + (j + 0.5f) / 4 - oy) / scale;
+                    float top[4] = {};
+                    for (const Layer& ly : layers) {
+                        float s[4];
+                        sample(ly.picture, mx - ly.dx + ly.picture.w / 2.0f - 0.5f, my - ly.dy + ly.picture.h / 2.0f - 0.5f, s);
+                        for (int m = 0; m < 3; ++m) top[m] = s[m] + top[m] * (1 - s[3]);
+                        top[3] = s[3] + top[3] * (1 - s[3]);
+                    }
+                    for (int m = 0; m < 4; ++m) c[m] += top[m] / 16;
+                }
+            if (c[3] <= 0) continue;
+            const uint32_t u = icon.at(x, y);
+            uint32_t rgb[3];
+            for (int m = 0; m < 3; ++m) {
+                const float under = static_cast<float>((u >> (16 - 8 * m)) & 255);
+                rgb[m] = static_cast<uint32_t>((std::min)(255.0f, c[m] + under * (1 - c[3])) + 0.5f);
+            }
+            icon.at(x, y) = 0xff000000u | rgb[0] << 16 | rgb[1] << 8 | rgb[2];
+        }
+    return icon;
+}
+
 // ---- the atlas ----
 
 // The frame count and the cell size of an icon atlas's bytes (a texture picture whose every frame is one tile); false
@@ -546,6 +593,45 @@ inline bool icon_layers(const mods_merge::Res& res, int nvid, const std::functio
     return true;
 }
 
+// The layers of a type's look in the editor's palette (a type that is not a car): its first picture and, over it, what
+// the engine links to it on the map (Object_CreateLinked: the type's link at linkOffsetX/Y/Z, and that one's own link
+// the same way, up to four deep as the editor's preview draws them, editor_edit.cpp draw_linked_in) - each its first
+// picture too, the look of the direction 0 the palette shows, placed as icon_layers places a car's gun at that
+// direction: forward across the screen, aside shortened to three quarters on the screen's height, up raised. A link
+// the engine does not draw (its flag 0x400, the scripts' VID_HIDE) or whose picture this does not read is left out;
+// what is linked on it is still drawn. False with `why` when the type's own picture cannot be read.
+inline bool palette_layers(const mods_merge::Res& res, int nvid, const std::function<bool(const std::string&, std::string&)>& read,
+                           std::vector<Layer>& layers, std::string& why) {
+    const mods_merge::Object* ob = object_of(res, nvid);
+    if (!ob) return why = "no such type", false;
+    std::string data;
+    Layer base;
+    if (!read(ob->image, data)) return why = ob->image + " cannot be read", false;
+    if (!sprite_frame(data, 0, base.picture, why)) return why = ob->image + ": " + why, false;
+    layers.push_back(std::move(base));
+    float dx = 0, dy = 0;
+    for (int depth = 0; depth < 4; ++depth) {
+        const int link = fixed_int(*ob, 0x4c);
+        const mods_merge::Object* next = link > 0 ? object_of(res, link) : nullptr;
+        if (!next || next == ob) break;
+        float lx, ly, lz;
+        std::memcpy(&lx, &ob->fixed[0x40], 4);
+        std::memcpy(&ly, &ob->fixed[0x44], 4);
+        std::memcpy(&lz, &ob->fixed[0x48], 4);
+        dx += lx;
+        dy += ly * 0.75f - lz;
+        ob = next;
+        Layer top;
+        std::string skipped;
+        if (!(fixed_int(*ob, 0x08) & 0x400) && read(ob->image, data) && sprite_frame(data, 0, top.picture, skipped)) {
+            top.dx = dx;
+            top.dy = dy;
+            layers.push_back(std::move(top));
+        }
+    }
+    return true;
+}
+
 // The types the applied mods added (`added`: folder, the mod's name of the type, its number, in the mods' order) that
 // get an icon of their own, frames `first`, `first` + 1, ... of the atlases, and their weapons' iconFrame set to it.
 // A type shows the icon of its link's weapon (a car's gun) when the link has one, else its own weapon's - the engine's
@@ -604,7 +690,8 @@ inline std::vector<IconPlan> plan_icons(mods_merge::Res& res, size_t game_weapon
 // The icon of a planned type, `size` px - the one place every icon of a mod's type is made, for every atlas: the
 // mod's own picture (`load` reads it: a PNG with its alpha) or, without one or when it cannot be read, the one made
 // from the type's picture; `note` says what was used and why. `palette`: for the editor palette's atlas, where a type
-// that is not a car (`car` false) shows its own first picture in colour instead of the made icon, as the game's do.
+// that is not a car (`car` false) shows its own first picture in colour instead of the made icon, as the game's do,
+// with what the engine links to it drawn at its place (palette_layers).
 inline Picture icon_of(const mods_merge::Res& res, const IconPlan& plan, int size,
                        const std::function<bool(const std::string&, std::string&)>& read,
                        const std::function<bool(const std::string&, Picture&, std::string&)>& load, std::string& note,
@@ -619,11 +706,9 @@ inline Picture icon_of(const mods_merge::Res& res, const IconPlan& plan, int siz
         note = plan.own + " cannot be used (" + why + "), ";
     }
     if (palette && !car) {
-        const mods_merge::Object* ob = object_of(res, plan.nvid);
-        std::string data;
-        Picture first;
-        if (ob && read(ob->image, data) && sprite_frame(data, 0, first, why)) {
-            note += "its first picture, in colour";
+        std::vector<Layer> first;
+        if (palette_layers(res, plan.nvid, read, first, why)) {
+            note += first.size() > 1 ? "its first picture with what is linked on it, in colour" : "its first picture, in colour";
             return palette_cell(first, size);
         }
     }
