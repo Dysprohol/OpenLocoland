@@ -619,14 +619,15 @@ inline bool palette_layers(const mods_merge::Res& res, int nvid, const std::func
         std::memcpy(&ly, &ob->fixed[0x44], 4);
         std::memcpy(&lz, &ob->fixed[0x48], 4);
         dx += lx;
-        dy += ly * 0.75f - lz;
+        dy += -ly * 0.75f - lz;   // a positive side offset goes up the screen, behind its host, as on the map
         ob = next;
         Layer top;
         std::string skipped;
         if (!(fixed_int(*ob, 0x08) & 0x400) && read(ob->image, data) && sprite_frame(data, 0, top.picture, skipped)) {
             top.dx = dx;
             top.dy = dy;
-            layers.push_back(std::move(top));
+            if (ly > 0) layers.insert(layers.begin(), std::move(top));   // behind: under what is drawn already
+            else layers.push_back(std::move(top));
         }
     }
     return true;

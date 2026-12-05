@@ -1805,8 +1805,12 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       look as before. Checked in the rig: with the example mods every file of mods\.merged (the six atlases,
       objects.res, numbers.tsv) is byte for byte the one of the build before; with mortar-test's "-" row taken out
       the gun car's gun (car_gun) gets "palette icon 352" in mods.txt and a cell of its own in the palette, where
-      before it was drawn at its own size over the cell's edge. Not checked: a link with a side offset (its sign), a
-      hidden link, the interface x2 / x3, the factory panel and Train arrivals.
+      before it was drawn at its own size over the cell's edge. A test mod of trees with a gear linked forward, up,
+      to each side and hidden: each palette cell shows the gear where the map does (a positive side offset goes up
+      the screen behind the host and is drawn under it), the hidden one not at all, every cell inside its frame at
+      x1, x2 and x3; a linked part offered in a GroupTrain group gets a fitted cell in the factory panel and Train
+      arrivals; the game's own objects' cells are the same pixels as before. Not checked: an object placed in another
+      direction, Train arrivals at x2 / x3, the reporter's own mod.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
