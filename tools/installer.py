@@ -303,6 +303,7 @@ TEXTS = {
                      "Install there anyway? Its other files are left alone.",
         "running": "OpenLocoland is running from this folder. Close the game first.",
         "working": "Installing...",
+        "busy_close": "Setup is still installing. Wait until it has finished, so the game is not left half done.",
         "done": "Done. OpenLocoland {version} is in {path}",
         "failed": "Installation failed: {error}",
         "uninstall_ask": "Remove OpenLocoland from\n{path}?\n\nThe folder is deleted with everything in it "
@@ -380,6 +381,7 @@ TEXTS = {
                      "Trotzdem dort installieren? Seine anderen Dateien bleiben unberührt.",
         "running": "OpenLocoland läuft aus diesem Ordner. Beende zuerst das Spiel.",
         "working": "Installation läuft...",
+        "busy_close": "Setup installiert noch. Warte, bis es fertig ist, damit das Spiel nicht halb fertig bleibt.",
         "done": "Fertig. OpenLocoland {version} ist in {path}",
         "failed": "Die Installation ist fehlgeschlagen: {error}",
         "uninstall_ask": "OpenLocoland aus\n{path}\nentfernen?\n\nDer Ordner wird mit seinem ganzen Inhalt "
@@ -457,6 +459,7 @@ TEXTS = {
                      "Mégis ide telepítsem? A többi fájlja érintetlen marad.",
         "running": "Az OpenLocoland ebből a mappából fut. Előbb zárd be a játékot.",
         "working": "Telepítés...",
+        "busy_close": "A telepítő még dolgozik. Várd meg, amíg befejezi, hogy a játék ne maradjon félkészen.",
         "done": "Kész. Az OpenLocoland {version} itt van: {path}",
         "failed": "A telepítés nem sikerült: {error}",
         "uninstall_ask": "Eltávolítod az OpenLocolandot innen?\n{path}\n\nA mappa minden tartalmával törlődik "
@@ -533,6 +536,7 @@ TEXTS = {
                      "Zainstalować mimo to? Pozostałe pliki zostaną nietknięte.",
         "running": "OpenLocoland jest uruchomiony z tego folderu. Najpierw zamknij grę.",
         "working": "Instalowanie...",
+        "busy_close": "Instalator jeszcze pracuje. Poczekaj, aż skończy, żeby gra nie została w połowie.",
         "done": "Gotowe. OpenLocoland {version} jest w {path}",
         "failed": "Instalacja nie powiodła się: {error}",
         "uninstall_ask": "Usunąć OpenLocoland z\n{path}?\n\nFolder zostanie usunięty z całą zawartością "
@@ -609,6 +613,7 @@ TEXTS = {
                      "Instalar mesmo assim? Os outros ficheiros ficam intactos.",
         "running": "O OpenLocoland está a correr a partir desta pasta. Fecha primeiro o jogo.",
         "working": "A instalar...",
+        "busy_close": "A instalação ainda está a decorrer. Espera até terminar, para o jogo não ficar a meio.",
         "done": "Concluído. O OpenLocoland {version} está em {path}",
         "failed": "A instalação falhou: {error}",
         "uninstall_ask": "Remover o OpenLocoland de\n{path}?\n\nA pasta é apagada com todo o conteúdo (também "
@@ -685,6 +690,7 @@ TEXTS = {
                      "Всё равно установить туда? Остальные файлы останутся нетронутыми.",
         "running": "OpenLocoland запущена из этой папки. Сначала закройте игру.",
         "working": "Установка...",
+        "busy_close": "Установка ещё идёт. Подождите, пока она закончится, чтобы игра не осталась наполовину.",
         "done": "Готово. OpenLocoland {version} находится в {path}",
         "failed": "Установка не удалась: {error}",
         "uninstall_ask": "Удалить OpenLocoland из\n{path}?\n\nПапка будет удалена со всем содержимым (и с "
@@ -761,6 +767,7 @@ TEXTS = {
                      "Přesto do ní instalovat? Ostatní soubory zůstanou nedotčené.",
         "running": "OpenLocoland běží z této složky. Nejdřív hru ukonči.",
         "working": "Instalace...",
+        "busy_close": "Instalace ještě běží. Počkej, až skončí, aby hra nezůstala napůl.",
         "done": "Hotovo. OpenLocoland {version} je v {path}",
         "failed": "Instalace se nezdařila: {error}",
         "uninstall_ask": "Odebrat OpenLocoland ze složky\n{path}?\n\nSložka se smaže s celým obsahem (i s mapami "
@@ -1824,8 +1831,17 @@ class Installer:
         self.skip_verify.trace_add("write", lambda *_: self.steam_changed())
         self.steam_changed()
         self.root.after(100, self.poll)
+        self.root.protocol("WM_DELETE_WINDOW", self.close)
         if auto:
             self.root.after(1000, self.install)
+
+    def close(self):
+        """The window's close box: not while an install or update runs - its thread would be cut off with the
+        game half copied (the next run finishes it, but until then the game may not start)."""
+        if self.busy:
+            messagebox.showinfo(APP, self.t("busy_close"))
+            return
+        self.root.destroy()
 
     def px(self, size):
         """A size in pixels at the screen's scale: Setup is DPI aware (its manifest), Tk scales the fonts
@@ -1925,7 +1941,7 @@ class Installer:
         buttons = ttk.Frame(frame)
         buttons.grid(row=8, column=0, columnspan=3, sticky="e", pady=(10, 0))
         for i, (key, command) in enumerate([("install", self.install), ("uninstall", self.uninstall),
-                                            ("run", self.run_game), ("close", self.root.destroy)]):
+                                            ("run", self.run_game), ("close", self.close)]):
             w["button_" + key] = ttk.Button(buttons, command=command)
             w["button_" + key].grid(row=0, column=i, padx=(6, 0))
         w["button_install"].focus_set()   # Space or Enter installs

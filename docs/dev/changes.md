@@ -1814,6 +1814,11 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       x1, x2 and x3; a linked part offered in a GroupTrain group gets a fitted cell in the factory panel and Train
       arrivals; the game's own objects' cells are the same pixels as before. Not checked: an object placed in another
       direction, Train arrivals at x2 / x3, the reporter's own mod.
+  161. Setup's window does not close while it installs (`tools/installer.py` `Installer.close`, the window's close box
+      and the CLOSE button): until now the close box ended Setup at once with exit code 0 and its install thread with
+      it, the game half copied and the work folder `.openlocoland-setup` left (the next run finishes such an install);
+      found by the release gate in the test rig, closing the window during an update. Now a message in the window's
+      language says to wait until it has finished, and the window stays.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
