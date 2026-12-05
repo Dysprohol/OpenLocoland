@@ -1778,17 +1778,20 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       mission 1 plays).
   159. the height keys move every object of a selection of several (`editor_edit.cpp` `lift_several`, called by
       `lift`; editor-objects.md "Several objects at once"; paulevs on Discord, 2026-12-04: "If you select several
-      objects and try to move them up/down then the only one of them will be moved"). PgUp / PgDn, Shift+wheel and
-      the panel's HEIGHT row acted on the object clicked last and its guns only, though a drag, Shift+arrows and Del
-      took the whole selection. Now they raise or lower every object of the selection that can be lifted by the same
-      step, each with its guns and pieces and within its own limits, and Home or ON THE GROUND puts each on the ground
-      under itself - one step of the history. The train cars, the rails, the objects the game always puts on the
-      ground and the regions stay where they are, without a refusal, and the status line says how many moved and how
-      many stayed (three new texts, in every pack). With one object selected nothing changed. Checked in the rig on
-      POLIGON (6 bushes boxed): PgUp x5 "moved 6 objects by +4 in height (one undo)" each, Shift+PgDn -16, one Ctrl+Z
+      objects and try to move them up/down then the only one of them will be moved"). PgUp / PgDn and Home acted on
+      the object clicked last and its guns only, though a drag, Shift+arrows and Del took the whole selection. Now
+      they raise or lower every object of the selection that can be lifted by the same step, each with its guns and
+      pieces and within its own limits, and Home puts each on the ground under itself - one step of the history. The
+      train cars, the rails, the objects the game always puts on the ground and the regions stay where they are,
+      without a refusal, and the status line says how many moved and how many stayed (three new texts, in every
+      pack). With one object selected nothing changed. A right click on a selected object still opens that object's
+      panel alone and ends the selection, so the panel's HEIGHT row moves that one object. Checked in the rig on
+      POLIGON: 6 bushes boxed - PgUp x5 "moved 6 objects by +4 in height (one undo)" each, Shift+PgDn -16, one Ctrl+Z
       undid the step (and ended the selection, as an undo does), Home "put 6 objects on the ground"; one bush alone
-      4 / 8 / 0 above the ground as before. Not checked: guns of a fort, a box with cars, rails or a region, the
-      panel's row, Shift+wheel (in the Select tool it turns), the texts in other packs.
+      4 / 8 / 0 above the ground as before; a fort and bushes - the fort's two guns rose with it in their sockets
+      (saved map); 3 bushes, a post, a train of 2 cars, 14 rails and a region boxed WITH RAILS - 4 moved, 17 stay;
+      a bush already at 400 not moved and not counted. The status line fits in all six packs at 1024x768.
+      Not checked: a mining plant, Shift+wheel (in the Select tool it turns).
   160. a mod's linked parts in the editor's palette (`mod_icons.h` `palette_layers`, `palette_cell`; `mods.cpp`
       `plan_icons`, `write_icons`, `mods_palette_frame`; mods.md "Icons"; paulevs on Discord, 2026-12-04: "Custom VIDs
       have incorrect attached VID placement in editor icons"). A type linked on another of a mod's types (`linkNvid`:

@@ -4322,7 +4322,7 @@ void lift_several(const std::vector<uint8_t*>& roots, int by, bool to_ground) {
     }
     // the part about the objects left out, made inside the message (it is made again in English for the log)
     const auto stayed = [stay] {
-        return stay ? ui_printf(ui_format("MsgLiftSeveralStay", " - %u stay: cars, rails, regions and what the game puts on the ground"), stay)
+        return stay ? ui_printf(ui_format("MsgLiftSeveralStay", " - %u stay (cars, rails, regions...)"), stay)
                     : std::string();
     };
     if (to_ground)

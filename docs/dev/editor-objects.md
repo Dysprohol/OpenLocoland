@@ -256,10 +256,10 @@ the fort - "1 trains onto the track there", the car taken at the cursor; with tw
 nearest point); with WITH RAILS a box over the train, the trees and the junction beside them (9 rails) dragged one
 step of the lattice (+71,+50): all of it laid again there, the train on its rails; each undone in one step. The
 painted gravel bed of the ground stays where the rails were (the ground is not moved, as with the mirror). Del deletes them all in one step (a car only
-itself; Shift+Del with a car its whole train, as before). PgUp / PgDn (Shift by 16), Shift+wheel and the panel's
-HEIGHT: LOWER / RAISE raise or lower every object of the selection that can be lifted by the same step, each with its
-guns and pieces and within its own limits (-512 to 400), and Home or ON THE GROUND puts each on the ground under
-itself (`lift_several`); one step of the history. The train cars, the rails, the objects the game always puts on the
+itself; Shift+Del with a car its whole train, as before). PgUp / PgDn (Shift by 16) raise or lower
+every object of the selection that can be lifted by the same step, each with its guns and pieces and within its own
+limits (-512 to 400), and Home puts each on the ground under itself (`lift_several`; a right click on a selected
+object opens its panel alone and ends the selection, so the panel's HEIGHT row moves that one object); one step of the history. The train cars, the rails, the objects the game always puts on the
 ground and the regions (a region's level moves a whole sheet of water; one region selected alone still moves its level)
 stay, without stopping the others, and the line counts both: "moved 10 objects by +4 in height (one undo) - 2 stay:
 ...". Before (paulevs on Discord, 2026-12-04), only the object clicked last moved. Ctrl+C copies them all - the guns and pieces with their
