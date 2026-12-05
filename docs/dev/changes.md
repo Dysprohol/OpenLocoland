@@ -1776,6 +1776,19 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       Kaspersky does not name HEUR:Trojan.Win32.Generic (release.md, step 4, has the test builds). In a
       fresh box of the test rig it installs as before (the same install log, the edition recognised,
       mission 1 plays).
+  159. the height keys move every object of a selection of several (`editor_edit.cpp` `lift_several`, called by
+      `lift`; editor-objects.md "Several objects at once"; paulevs on Discord, 2026-12-04: "If you select several
+      objects and try to move them up/down then the only one of them will be moved"). PgUp / PgDn, Shift+wheel and
+      the panel's HEIGHT row acted on the object clicked last and its guns only, though a drag, Shift+arrows and Del
+      took the whole selection. Now they raise or lower every object of the selection that can be lifted by the same
+      step, each with its guns and pieces and within its own limits, and Home or ON THE GROUND puts each on the ground
+      under itself - one step of the history. The train cars, the rails, the objects the game always puts on the
+      ground and the regions stay where they are, without a refusal, and the status line says how many moved and how
+      many stayed (three new texts, in every pack). With one object selected nothing changed. Checked in the rig on
+      POLIGON (6 bushes boxed): PgUp x5 "moved 6 objects by +4 in height (one undo)" each, Shift+PgDn -16, one Ctrl+Z
+      undid the step (and ended the selection, as an undo does), Home "put 6 objects on the ground"; one bush alone
+      4 / 8 / 0 above the ground as before. Not checked: guns of a fort, a box with cars, rails or a region, the
+      panel's row, Shift+wheel (in the Select tool it turns), the texts in other packs.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

@@ -2302,10 +2302,11 @@ bool drag_line_gone(int index);                              // a push line that
 // In the Select tool Ctrl+click adds an object to the selection or takes it out of it, and a drag from a point
 // with nothing under it draws a box: what stands in it is selected (with Ctrl held: added). The objects - each
 // with its group, a host's guns and pieces, a car's train - are moved together by a drag of any of them and by
-// Shift+arrows, deleted together, copied together (also to another editor: the clipboard's format has always
-// been a list of objects with their places from the first one). g_several holds them, the one clicked last
-// first in g_selection as before, so everything that acts on one object (the panel, R / E, A, the height) acts
-// on that one. It is a selection of several only while g_selection is what it was made with: whatever selects
+// Shift+arrows, raised and lowered together by PgUp / PgDn, Shift+wheel and the panel's HEIGHT row (Home: each
+// on the ground under itself; lift_several), deleted together, copied together (also to another editor: the
+// clipboard's format has always been a list of objects with their places from the first one). g_several holds
+// them, the one clicked last first in g_selection as before, so everything else that acts on one object (the
+// panel, R / E, A) acts on that one. It is a selection of several only while g_selection is what it was made with: whatever selects
 // one object another way (a click without Ctrl, a placing, a paste of one, an object's panel) leaves it behind.
 std::vector<uint8_t*> g_several;
 std::vector<uint8_t*> g_several_with;   // g_selection when g_several was made
@@ -4257,7 +4258,8 @@ void toggle_semaphore() {
 // An object stands at its own height above the ground (its z less the ground's under it), kept when
 // it is dragged or the ground under it changes, and saved as its z (SPR). PgUp / PgDn raise and lower
 // the selected object by 4 (Shift: 16; Shift+wheel by 4), Home puts it back on the ground; a fort's
-// or a mining plant's guns go with it. Not for train cars (they stand on their rails), rails (the
+// or a mining plant's guns go with it; a selection of several goes the same way, each object with its group.
+// Not for train cars (they stand on their rails), rails (the
 // Track tool's ramps), regions (their height is the level of their water or fog: PgUp / PgDn and the panel's
 // HEIGHT row move that level, Home puts it at the ground's - region_level) and the VIDs whose
 // flag 0x200 makes Object_Construct put them on the ground whatever their z (some units and guns:
@@ -4279,11 +4281,65 @@ UiText why_not_liftable(uint8_t* o) {
 bool liftable(uint8_t* o) { return o && !removed(o) && !why_not_liftable(o).english[0]; }
 float lift_of(uint8_t* o) { return at<float>(o, O_Z) - ground_z(vid_of(o), at<float>(o, O_X), at<float>(o, O_Y)); }
 
-// The selected object `by` higher (lower when negative), or back on the ground.
+// A selection of several `by` higher (lower when negative), or each back on the ground under itself: every
+// liftable object of it with its group, each within its own limits, one step of the history. The rest - the
+// cars, the rails, the objects the game puts on the ground and the regions (a region's level moves a whole sheet
+// of water: one region selected alone) - stay, and are only counted. A gun or a piece whose host is selected too
+// goes with its host.
+void lift_several(const std::vector<uint8_t*>& roots, int by, bool to_ground) {
+    std::vector<uint8_t*> lifted;   // the roots that are lifted, each with its group
+    unsigned stay = 0;
+    for (uint8_t* r : roots) {
+        if (!liftable(r)) {
+            ++stay;
+            continue;
+        }
+        uint8_t* host = host_of(r);
+        if (host && host != r && std::find(roots.begin(), roots.end(), host) != roots.end() && liftable(host)) continue;
+        lifted.push_back(r);
+    }
+    std::vector<uint8_t*> objects;
+    std::vector<float> dz;   // of each object: its root's change of height
+    unsigned moved = 0;
+    for (uint8_t* r : lifted) {
+        const float now = lift_of(r);
+        const float want = to_ground ? 0.0f : static_cast<float>((std::max)(MIN_LIFT, (std::min)(MAX_LIFT, static_cast<int>(std::lround(now)) + by)));
+        if (std::fabs(want - now) < 0.5f) continue;
+        ++moved;
+        for (uint8_t* o : group_of(r)) {
+            if (removed(o) || std::find(objects.begin(), objects.end(), o) != objects.end()) continue;
+            objects.push_back(o);
+            dz.push_back(want - now);
+        }
+    }
+    if (!objects.empty()) {
+        const std::vector<State> before = states(objects);
+        for (size_t i = 0; i < objects.size(); ++i) {
+            uint8_t* s = objects[i];
+            reinterpret_cast<MoveTo_t>(OBJECT_MOVE_TO)(s, nullptr, at<float>(s, O_X), at<float>(s, O_Y), at<float>(s, O_Z) + dz[i]);
+        }
+        commit({"OpLift", "object height"}, objects, before);
+    }
+    // the part about the objects left out, made inside the message (it is made again in English for the log)
+    const auto stayed = [stay] {
+        return stay ? ui_printf(ui_format("MsgLiftSeveralStay", " - %u stay: cars, rails, regions and what the game puts on the ground"), stay)
+                    : std::string();
+    };
+    if (to_ground)
+        MESSAGE("MsgLiftSeveralGround", "put %u objects on the ground (one undo)%s", moved, stayed().c_str());
+    else
+        MESSAGE("MsgLiftSeveral", "moved %u objects by %+d in height (one undo)%s", moved, by, stayed().c_str());
+}
+
+// The selected object `by` higher (lower when negative), or back on the ground; a selection of several: lift_several.
 void region_level(uint8_t* o, int by);   // below, with the regions
 int region_above_ground(uint8_t* o);
 void lift(int by, bool to_ground) {
     if (g_selection.empty()) return;
+    if (const std::vector<uint8_t*> roots = several(); !roots.empty()) {
+        lift_several(roots, by, to_ground);
+        return;
+    }
     uint8_t* o = g_selection[0];
     if (is_region(o)) {   // a region's height is its level: its fog, or its sheet of water, goes with it
         region_level(o, to_ground ? -region_above_ground(o) : by);
