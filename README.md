@@ -100,8 +100,8 @@ updates** in the launcher finds a newer release and asks before it downloads and
 | Mission settings: win by bringing a car to a place | Shadows baked into the ground |
 | ![A train with mortar cars from the example mod firing shells in a high arc](docs/img/mod-mortar-car.jpg) | ![The player's factory in a mission listing the cars of the example mods](docs/img/mod-gear-platform.jpg) |
 | The example mod's mortar car firing (map: Shen-Ka-Doo by owczar) | The example mods' cars in the factory's list |
-| ![The Factory, a map made in the editor, in play](docs/img/thefactory-play-en.jpg) | ![The launcher with its settings and the update check](docs/img/launcher-en.jpg) |
-| The Factory, a map made in the editor (Dysprohol) | The launcher |
+| ![The Factory, a map made in the editor, in play](docs/img/thefactory-play-en.jpg) | ![The launcher's settings: screen, graphics, language and mods](docs/img/launcher-en.jpg) |
+| The Factory, a map made in the editor (Dysprohol) | The launcher's settings |
 
 ## Trailer
 
