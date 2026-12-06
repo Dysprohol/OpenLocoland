@@ -298,7 +298,7 @@ code, the scripts' header (`VID_...`, the names the game's own scripts read the 
 | `aim` | **`WeaponAim`** | its aim | header `VID_WEAPONAIM` |
 | `reloadTime` | **`ReloadTime`** | milliseconds between shots | partly |
 | `buildTime` | **`BuildTime`** | milliseconds a factory takes, and its price | header `VID_BUILDTIME`; `Vid_GetBuildTimeSec` |
-| `lifeTime` | (`MaxAmmo`) | how long a thing made from it lives, ms (999999: for ever); counted only for a type the engine marks as needing a timer - a mod's type does not end by it yet ([MODDING.md](MODDING.md), the table near its end) | partly: `ObjectExtra_Construct`; header `VID_LIFETIME` |
+| `lifeTime` | (`MaxAmmo`) | how long a thing whose `weaponIndex` names this weapon lives, ms (999999: for ever) | yes: `ObjectExtra_Construct`; header `VID_LIFETIME`; a mod's tree in the test machine |
 | `ammo` | (`Icon`) | the most shells it carries (999999: no end) | yes: `Engine_UpdateAttack`, `Engine_NeedsService`; header `VID_AMMO` |
 | `army` | **`DefaultArmy`** | the army it is made for | not checked |
 | `behave` | **`DefaultBehave`** | how a unit behaves (above) | yes: `Unit_Construct` |

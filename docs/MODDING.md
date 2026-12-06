@@ -355,7 +355,7 @@ version (this list: v0.2.15-beta.1).
 | New object types copied from the game's (`objects.tsv`), their names in every language | checked |
 | Animations and what they throw (`animations.tsv`: frames, children, sounds) | checked for the examples' cars, guns and explosions |
 | Weapons of a mod (`weapons.tsv`): a gun that aims and fires | checked - the example's mortar car |
-| `lifeTime` of a mod's type (the object should end after it) | **known problem** - the object stays (paulevs, 2026-12-06); a map script can end it for now |
+| `lifeTime` of a mod's type (the object ends after it) | checked - it comes from the type's weapon: the `weapons.tsv` row its `weaponIndex` names (a tree with 5000 ms is gone in the level); a row no type names does nothing |
 | A part linked on another (`linkNvid`, `linkOffsetX/Y/Z`), up to four deep | checked on cars; on other objects partly |
 | Icons: made from the picture or your own PNG; the palette's cell, the factory panel, the arrivals | checked |
 | Army colours (`colours.tsv`) and keeping a part's own colours | partly - the gear platform's gear and halo |
