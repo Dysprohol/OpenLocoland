@@ -1886,6 +1886,12 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       copy, 2026-12-06). LocoFix now sets the exe's folder first thing, as a double click in Explorer does, and
       LocoFix.log says when it had to. Checked in the test rig: started by Explorer's command line, as Setup's
       child and by Setup's Play button - the full screen box shown and dgVoodoo's DDraw.dll loaded in all three.
+  170. BACK TO THE EDITOR on a plate of its own (`game/maps/script/menutact.lgc.patch`, EditorRowOnBriefing; the
+      maintainer: "it stands loose, not in a place made for it"): under the Esc menu's button bar the row now sits
+      in the editor's search field (VID 946, vid\946search.vid - the state bar's money plate made long: brass,
+      rivets, a green read-out), centred on the row, between the frame (z 2220) and the lamp (2230). Checked in
+      the test rig at 1920x1080 in English and Hungarian (the longest text fits in the read-out). Not checked:
+      1024x768, the other packs, a click on the plate.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
