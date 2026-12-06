@@ -312,9 +312,13 @@ function Set-BoxDisplay([string]$res, [int]$scale) {
   if ($win -eq [IntPtr]::Zero) { throw "the box's window was not found" }
   $mons = [RigHost]::Monitors()
   $list = ($mons | ForEach-Object { $_.ToString() }) -join "; "
-  # the primary monitor when it has the scale (or none is asked), else the first that has it
-  $mon = if ($scale) { $mons | Where-Object { $_.Scale -eq $scale } | Sort-Object { -not $_.Primary } | Select-Object -First 1 } else { $mons | Where-Object { $_.Primary } | Select-Object -First 1 }
-  if (-not $mon) { throw "scale $scale % cannot be produced: the guest takes the scale of the host monitor its window is on, and the host's monitors are: $list" }
+  # the primary monitor when it has the scale, else the first that has it; no scale asked means 100 %: the
+  # agent waits for 100 % then, so the window must go onto a monitor of 100 % whichever is the primary (with
+  # the primary at 150 % and the other at 100 % the box was put on the primary, the guest stayed at 150 % and
+  # every job waited for ever)
+  $need = if ($scale) { $scale } else { 100 }
+  $mon = $mons | Where-Object { $_.Scale -eq $need } | Sort-Object { -not $_.Primary } | Select-Object -First 1
+  if (-not $mon) { throw "scale $need % cannot be produced: the guest takes the scale of the host monitor its window is on, and the host's monitors are: $list (give the job -Scale with one of those)" }
   $s = AgentState
   if ($s.screen -notmatch '^(\d+)x(\d+)@(\d+)$') { throw "no screen in the agent's heartbeat (an agent older than this rig - rig.ps1 -Stop and start again)" }
   if ($res) { if ($res -notmatch '^(\d+)x(\d+)$') { throw "-Resolution '$res' is not WxH" }; $w = [int]$Matches[1]; $h = [int]$Matches[2] }
