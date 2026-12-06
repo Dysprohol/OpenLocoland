@@ -1422,6 +1422,7 @@ bool export_current(HWND window, const std::string& zip_given) {
 }
 
 enum class Import { Ask, Overwrite, Rename };
+bool g_menu_import = false;   // import_package called by the main menu's IMPORT MAP (menu_import_map)
 
 bool folder_exists(const std::string& name) { return GetFileAttributesA(("maps\\" + name).c_str()) != INVALID_FILE_ATTRIBUTES; }
 
@@ -1485,6 +1486,17 @@ bool import_package(HWND window, const std::string& zip_given, Import mode) {
     // or its objects of those mods would be left out of it - and lost at its next save
     const bool new_mods = mods_found_again_differ();
     if (new_mods) patch::log("exchange: %s brought mods along - they come with the next start of the game", map.c_str());
+    if (g_menu_import) {   // the main menu's custom maps page: on the page now, nothing to open
+        if (asks())
+            ask(window,
+                new_mods ? ui_printf(ui_format("MenuImportDoneMods", "The map is imported as %s (%s) and is on the custom maps page. "
+                                                                     "It brings mods along, which the game takes in at its next start."),
+                                     map.c_str(), title.c_str())
+                         : ui_printf(ui_format("MenuImportDone", "The map is imported as %s (%s) and is on the custom maps page."),
+                                     map.c_str(), title.c_str()),
+                MB_OK | MB_ICONINFORMATION);
+        return true;
+    }
     bool open = !asks() && !new_mods;
     if (asks())
         open = ask(window,
@@ -1949,6 +1961,47 @@ ATOM WINAPI RegisterClassA_editor(const WNDCLASSA* cls) {
 }
 
 }  // namespace
+
+// The main menu's custom maps page (menu.lgc.patch; custom_maps.cpp's externs 216 and 217): IMPORT MAP in its button bar
+// takes a map package the way the editor's IMPORT MAP does - a player who downloads a map to play it need not open the
+// editor (amethyst on Discord, 2026-12-06) - and the delete icon of a map row sends the map to the Recycle Bin after two
+// questions. Both return 1 when the maps changed.
+int menu_import_map() {
+    uint8_t* w = world();
+    HWND window = w ? *reinterpret_cast<HWND*>(w + WORLD_HWND) : nullptr;
+    g_menu_import = true;
+    const bool done = import_package(window, "", Import::Ask);
+    g_menu_import = false;
+    return done ? 1 : 0;
+}
+
+int menu_delete_map(const std::string& folder) {
+    uint8_t* w = world();
+    HWND window = w ? *reinterpret_cast<HWND*>(w + WORLD_HWND) : nullptr;
+    if (folder.empty() || game_map_folder(folder) || !custom_map_exists(folder)) {
+        patch::log("custom maps: delete of maps\\%s refused - not a map of the players'", folder.c_str());
+        ask(window, ui_text("MenuDeleteGameMap", "This map is part of the game and cannot be deleted."), MB_OK | MB_ICONINFORMATION);
+        return 0;
+    }
+    const std::string title = custom_map_title(folder);
+    if (ask(window, ui_printf(ui_format("MenuDeleteAsk", "Delete the map %s (the folder maps\\%s with all its files)?"), title.c_str(),
+                              folder.c_str()),
+            MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES)
+        return 0;
+    if (ask(window, ui_printf(ui_format("MenuDeleteSure", "Are you sure? The map %s goes to the Recycle Bin and leaves the game."),
+                              title.c_str()),
+            MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES)
+        return 0;
+    std::string error;
+    if (!custom_map_remove(folder, error)) {
+        patch::log("custom maps: maps\\%s not removed: %s", folder.c_str(), error.c_str());
+        ask(window, error, MB_OK | MB_ICONWARNING);
+        return 0;
+    }
+    patch::log("custom maps: maps\\%s sent to the Recycle Bin from the menu", folder.c_str());
+    custom_maps_list();
+    return 1;
+}
 
 // editor_edit.cpp: the editor's music player stops (stop_music above).
 void editor_stop_music() { stop_music(); }

@@ -60,6 +60,7 @@ constexpr size_t TITLE_LENGTH = 24;   // the page's row (editor_mission.cpp writ
 constexpr size_t MESSAGE_WIDTH = 44;  // characters of the menu font in a line under the list (8 px each)
 constexpr DWORD QUIET_MS = 3000;      // a folder renamed or copied by hand is brought in line after this
 constexpr int EXTERN_LIST = 204, EXTERN_CHANGED = 205, EXTERN_PROBLEM = 206, EXTERN_SCRIPT_ERROR = 209;
+constexpr int EXTERN_IMPORT = 216, EXTERN_DELETE = 217;   // ImportCustomMap(), DeleteCustomMap(string folder): the page's bar and icons
 constexpr int EXTERN_EDITOR_BRIEFING = 210, EXTERN_TITLE = 211;   // EditorBriefing(), CustomMapTitle(string folder)
 constexpr uintptr_t SCRIPT_PUSH_INT = 0x442700;      // void __thiscall Script_PushInt(Script*, int)
 constexpr uintptr_t SCRIPT_PUSH_STRING = 0x442550;   // void __thiscall Script_PushString(Script*, char** text): a copy
@@ -735,8 +736,20 @@ const char* custom_maps_level_guard(const char* map) {
 
 std::string custom_maps_level_script() { return g_level_script; }
 
+int menu_import_map();                          // editor.cpp: the page's IMPORT MAP
+int menu_delete_map(const std::string& folder);  // editor.cpp: a map row's delete icon, after two questions
+
 bool custom_maps_extern(uint8_t* world, int function) {
     uint8_t* script = world + WORLD_SCRIPT;
+    if (function == EXTERN_IMPORT) {   // ImportCustomMap(): 1 when a map was imported
+        reinterpret_cast<PushInt_t>(SCRIPT_PUSH_INT)(script, nullptr, menu_import_map());
+        return true;
+    }
+    if (function == EXTERN_DELETE) {   // DeleteCustomMap(string folder): 1 when it went to the Recycle Bin
+        const std::string folder = pop_text(world);
+        reinterpret_cast<PushInt_t>(SCRIPT_PUSH_INT)(script, nullptr, menu_delete_map(folder));
+        return true;
+    }
     if (function == EXTERN_LIST) {   // ListCustomMaps(): maps\custom.lst written anew
         custom_maps_list();
         reinterpret_cast<PushInt_t>(SCRIPT_PUSH_INT)(script, nullptr, 0);

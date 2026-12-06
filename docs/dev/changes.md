@@ -1902,6 +1902,15 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       clicked 44-70 px from it on both sides, each undone): coupled at 44-50 px on one side and 44 on the other, alone
       from 56 on both (before: 44-70 coupled on one side, 44-50 on the other); POLIGON's straight line as before (55
       coupled, 70 and 100 alone).
+  172. IMPORT MAP and a delete icon on the main menu's CUSTOM MAPS page (`game/maps/menu.lgc.patch`, `custom_maps.cpp`
+      externs 216 ImportCustomMap and 217 DeleteCustomMap, `editor.cpp` menu_import_map / menu_delete_map, VID 961 in
+      game/objects.override - the player list's delete icon; amethyst on Discord, 2026-12-06: "I download a map to
+      play it, not to check it in the editor"; the maintainer: two confirmations for a delete). IMPORT MAP stands in
+      the button bar's middle field and takes a map package (.zip) as the editor's IMPORT MAP does, without its "open
+      it in the editor" question; a map row (not POLIGON) has the delete icon left of its edit icon, which asks twice
+      (No by default) and sends the folder to the Recycle Bin. Texts in every pack. Checked in the test rig: a
+      player's package imported through the file dialog (maps\ProceduralMap, 10 files, on the page at once), and a
+      map deleted after Yes, Yes (gone from maps\ and from the page).
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
