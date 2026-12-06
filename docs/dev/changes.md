@@ -1846,6 +1846,15 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       the menu font's dark copy so it reads on the metal; a click on the lamp or the text goes back as before. The
       briefing's pages hold 14 lines again with the row too (13 since fix 114). The exit page's row (ABORT GAME)
       is as it was; a mission played from the menu shows no row.
+  165. the player's capture flash on a map of the other sides (`editor_mission.cpp` `CaptureColour` in the arrivals'
+      runner, the template, POLIGON and `map_tool.py`'s script; editor-mission.md; the maintainer's wish of
+      2026-12-06): a neutral factory or repair point taken by the player's train flashed green on every side. The
+      game has two flashes of its own for a capture (`dBuildingCapture`): green when the player takes a fort or a
+      mine, red (0x990000) when another army does. A map whose player plays the red side now shows the game's red
+      one for the player's capture; green, yellow and black keep the green (no flash of the game's for those two -
+      the maintainer decides). A map without PLAYER_SIDE compiles the old line, so the missions and older maps are as
+      they were; a map gets it when it is saved again. Not yet checked in the game on screen; the forts' and mines'
+      flashes (`dBuildingCapture`, shared with the missions) are as they were.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

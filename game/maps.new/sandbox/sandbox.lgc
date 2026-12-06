@@ -822,6 +822,26 @@ CaptureTrain(int x,int y,int r)
       }
   return found;
 }
+// CaptureColour(): the flash of the player's capture in the colour the player's army shows (Mission
+// settings: "Player's side", PLAYER_SIDE; a map without it keeps the missions' green line below). The
+// red side takes the game's own red flash of a capture (0x990000, dBuildingCapture), the others the
+// missions' green 0x006000 (the game has no flash of its own for them). A game without armyside.lgc
+// (SIDE_COLOURS) shows the game's colours, so the green.
+int capture_flash[]={0x006000,0x990000,0x006000,0x006000};
+CaptureColour()
+{
+  int side;
+  side=0;
+#ifdef PLAYER_SIDE
+  side=PLAYER_SIDE;
+#endif
+#ifndef SIDE_COLOURS
+  side=0;
+#endif
+  if( side<0 || side>3 )
+    side=0;
+  return capture_flash[side];
+}
 // The neutral buildings are listed first and looked at after, so the engine's walk of the units and its
 // walk of a box are never under way together.
 CaptureTact()
@@ -855,7 +875,11 @@ CaptureTact()
     if( u )
     {
       PlaySFX(25);
+#ifdef PLAYER_SIDE
+      Effect(eff_nuke,CaptureColour());
+#else
       Effect(eff_nuke,0x006000);
+#endif
       Log("CAPTURE vid "+itoa(v)+" at "+itoa(x)+","+itoa(y)+" by a train at "+itoa(GetX(u))+","+itoa(GetY(u))+", "+itoa(SizeTo(u,x,y))+" px from it");
       Action(b,act_setarmy,0,0);
     }

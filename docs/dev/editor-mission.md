@@ -232,7 +232,9 @@ On an editor map army 3 is the pirates, and also the reinforcement's point locom
 (VID 5, army 3, sandbox.lgc's and the template's `AddReinforcement`): on the black side it shows the green the
 pirates took, as every army-3 unit does; it still only marks the entry. The money crates (VID 169) are army 3
 too but their picture is not coloured by army, so no side changes them. The campaign never calls
-`SetPlayerSide`: its armies, the crates and the point locomotive look as they always did.
+`SetPlayerSide`: its armies, the crates and the point locomotive look as they always did. The runner's flash
+when the player captures a factory or a repair point takes the player's colour too ("Capturing", "The flash by
+the side").
 
 A map saved with a side runs on a game without `armyside.lgc` (OpenLocoland 0.2.13 and older): `SIDE_COLOURS`
 is not defined there, so the call is skipped and the map plays in the game's colours (the player green). An
@@ -757,10 +759,29 @@ within the radius - so the height of the track at the light (a ramp, a bridge, h
 ground) does not move the point. The neutral buildings are listed first and looked at after, so the units'
 walk and the box's are never under way together. Without the arrays (a script written before) the runner
 keeps the 100 px alone (`#ifdef PUSH_LINES`); POLIGON (`maps.new/sandbox`) has its six lines written in. The moment is the missions':
-`PlaySFX(25)`, the green flash and `act_setarmy 0`, whose ACT_SET_ARMY fires the engine's `BuildingCapture`
+`PlaySFX(25)`, the green flash (in the player's colour since 2026-12-06, below) and `act_setarmy 0`, whose ACT_SET_ARMY fires the engine's `BuildingCapture`
 event (`Depo_Action` 0x404984; `Unit_Action` 0x44d61f for VID 104), so `dBuildingCapture` shows
 `DepoCaptured` / `MasterCaptured` - the runner called `BuildingCapture` itself too, a second message, and
-no longer does; a `CAPTURE` line in `error.log` names the train and its distance. A repair point taking
+no longer does; a `CAPTURE` line in `error.log` names the train and its distance. **The flash by the side**
+(2026-12-06): on a map whose player plays the red side (PLAYER_SIDE 1) the player's capture shows the game's
+own red flash of a capture, 0x990000 - the one `dBuildingCapture` shows when another army takes a fort or a
+mine (the maintainer: the game has it ready, switch to it rather than mix a colour; a mixed red 0x600000 read
+orange on grass). Green, yellow and black keep the missions' green 0x006000: the game has no flash of its own
+for the other two, and their colour is the maintainer's choice still (CaptureColour; a map without PLAYER_SIDE
+compiles the line Effect(eff_nuke,0x006000) as before, #ifdef PLAYER_SIDE / #else). EFF_NUKE's colour is
+0xRRGGBB - the Direct3D vertex colour of Graphics_BrightenRect's quad (FVF 0xc4), blended DESTCOLOR + ONE three
+times, so the screen is multiplied by (1 + colour)^3 at the peak and a flash can only brighten (a dark flash
+cannot be made). Without SIDE_COLOURS (a game without armyside.lgc) the flash stays green. Other captures keep the
+game's flash, on every side: a fort or a mining plant taken by any army but the neutrals (F162_0 /
+F165_0 -> BuildingCapture -> dBuildingCapture of i_default_event_inherit.lgc) flashes 0x00ff00 when the
+player takes it and 0x990000 when another army does - so on the red side the player's fort flashes green and
+the enemy's red. Those colours are literals in a shared script of the missions, which a map's script cannot
+reach: the compiler takes no call of a function defined later (Undeclared identifier), so a
+BuildingCapture of the map's own, which must stand before header.lgc for i_default_event.lgc's
+#ifndef BuildingCapture, cannot call the runner or even Effect (tried in the rig: the level did not load).
+Recolouring them needs a LocoFix hook or a guarded change of dBuildingCapture. No script makes another army
+take a factory or a repair point, and a repair point taking over wagons (Building_UpdateWorkshop) changes
+the wagons' army, not a building's, with no flash. A repair point taking
 over the enemy's wagons brought by the player's locomotive is the engine's own (`Building_UpdateWorkshop`),
 on any map. A map gets the new runner when it is saved (a map with the arrivals' blocks: every map made
 since v0.2.0) or by CONVERT in the Arrivals panel (an older one); a map saved now still runs in v0.2.11's
