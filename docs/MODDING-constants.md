@@ -92,40 +92,42 @@ One value, not a set. The class decides which part of the engine drives the obje
 
 A set. The game's header names none of these bits. RESTool names all of them; we have ours for those whose effect
 we found.
+"The original comment" is the comment of the game's own makers beside the bit, in Russian, translated by paulevs (paulevsGitch, 2026-12-06) - what the makers meant, not checked in this game; a few bits do something else in Locoland (`P_RandSpeed`, `P_NotChangeLinkerCoor`), so trust the Checked column first.
+
 
 | Written | Also read | Number | What it does | Checked |
 | --- | --- | --- | --- | --- |
-| `P_RandBirth` | | 0x1 | (born at random?) | not checked |
-| `P_Gravity` | | 0x2 | falls under gravity | partly: read when a thing moves (`Object_ComputeMove`) |
-| `P_Gravity2` | | 0x4 | a second kind of gravity | partly: as 0x2 |
+| `P_RandBirth` | | 0x1 | the original comment: "Created with random direction" | not checked |
+| `P_Gravity` | | 0x2 | falls under gravity; the original comment: "Falls down" | partly: read when a thing moves (`Object_ComputeMove`) |
+| `P_Gravity2` | | 0x4 | a second kind of gravity; the original comment: "Falls down slower" | partly: as 0x2 |
 | `P_BuildSizeToGridZ` | `RAISES_GROUND` | 0x8 | the ground cells under it rise to its top | yes: `Object_Construct` |
-| `P_Track` | | 0x10 | (leaves a track?) | not checked |
-| `P_BuildVidZToGridZ` | | 0x20 | (sets the ground's height to its own?) | not checked |
+| `P_Track` | | 0x10 | the original comment: "createchild it is called every frame instead of after the entire flick has been played" | not checked |
+| `P_BuildVidZToGridZ` | | 0x20 | the original comment: "When such sprite is created its Z from VID is built into MAP::gridZ" | not checked |
 | `P_Map` | `IN_GRID`, `P_Hash` | 0x40 | kept in the map's grid of cells, so the engine finds it by place (targets, collisions, clicks) | yes: the object map's `FirstInBox` |
-| `P_BirthAsSmoke` | | 0x80 | (appears as smoke?) | not checked |
+| `P_BirthAsSmoke` | | 0x80 | the original comment: "The object will be created at such moments in time to form a continuous line of smoke, the frequency of birth of the object is regulated by the size - SizeX,Y of the object" | not checked |
 | `P_Noise` | `SCATTER` | 0x100 | placed a few pixels off at random (up to 8) when made | yes: `Object_Construct` |
 | `P_ZeroZ` | `ON_GROUND` | 0x200 | its height follows the ground, when made and as it moves | yes: `Object_Construct`, `Object_ResolveCollision` |
 | `P_RandSpeed` | `HIDE` | 0x400 | in Locoland: not drawn - the bit the scripts' `VID_HIDE` sets. RESTool's name does not fit this game | yes: `Vid_SetHidden` |
 | `P_Gamma` | `OWN_COLOURS` | 0x800 | drawn in its own colours: no gamma, no light of the map, no army colour | yes: `ColorVid_Draw` |
 | `P_Wind` | `WIND` | 0x1000 | moved by the wind | yes: `Object_ComputeMove` |
-| `P_SkipMapEd` | | 0x2000 | left out of the map editor (the game's 384 objects with it are interface parts and what the missions put in the place of something destroyed) | not checked in the engine |
+| `P_SkipMapEd` | | 0x2000 | left out of the map editor (the game's 384 objects with it are interface parts and what the missions put in the place of something destroyed); the original comment: "Doesn't show in the Map Editor as a placeable object" | not checked in the engine |
 | `P_Crush` | `RUN_OVER` | 0x4000 | a train running over it hurts it (5 hit points a time) | yes: `Train_MoveCars` |
 | `P_AlwaysTop` | `ON_TOP` | 0x8000 | drawn in the top layer, above what stands around it | yes: the drawing order |
 | `P_Wave` | `BOBBING` | 0x10000 | bobs up and down, as high as its `altitude` column | yes: the drawing (sine x altitude) |
 | `P_InvisibleForEnemy` | `OWN_ARMY_ONLY` | 0x20000 | only its own army sees it, and it is not painted into the ground (the mines a repair car lays) | yes: `Object_SetArmy`; `MAP_RULES.md` |
-| `P_CreateChildEnd` | | 0x40000 | | not checked |
-| `P_VertDir` | | 0x80000 | | not checked |
-| `P_MoveWithAnyDirection` | | 0x100000 | | not checked |
-| `P_Blur` | | 0x200000 | | not checked |
-| `P_RandZSpeed` | | 0x400000 | | not checked |
-| `P_DblLight` | | 0x800000 | | not checked |
-| `P_OnePhase` | | 0x1000000 | | not checked |
+| `P_CreateChildEnd` | | 0x40000 | the original comment: "Child objects are created at the end of the Animation instead of the beginning" | not checked |
+| `P_VertDir` | | 0x80000 | the original comment: "Object have directions in the vertical plane" | not checked |
+| `P_MoveWithAnyDirection` | | 0x100000 | the original comment: "The direction of movement does not depend on the direction of object drawing" | not checked |
+| `P_Blur` | | 0x200000 | the original comment: "The object is blurred when moving" | not checked |
+| `P_RandZSpeed` | | 0x400000 | the original comment: "The object is born with a random zspeed in the range -MaxZSpeed ​​- MaxZSpeed" | not checked |
+| `P_DblLight` | | 0x800000 | the original comment: "Doubles the light source intensity" | not checked |
+| `P_OnePhase` | | 0x1000000 | the original comment: "There is no spread in the initial phase of movement, animations of created objects will be synced" | not checked |
 | `P_NotChangeLinkerCoor` | `GROUND_VARIANT` | 0x2000000 | in Locoland: takes one of its picture's variants from the ground under it. RESTool's name does not fit this game | yes: `Vid_GetTerrainVariant` |
 | `P_RadialDamage` | `DAMAGE_FALLOFF` | 0x4000000 | its blast hurts less the farther a thing stands | yes: `Object_Action` (death explosion); `MAP_RULES.md` |
-| `P_SelfMoving` | | 0x8000000 | | partly: read when a shell's vertical speed is worked out |
-| `P_Bounce` | | 0x10000000 | | not checked |
-| `P_HardwareDirect` | | 0x20000000 | | not checked |
-| `P_Ground` | `P_MappedBuild` | 0x40000000 | | not checked |
+| `P_SelfMoving` | | 0x8000000 | the original comment: "For homing missiles" | partly: read when a shell's vertical speed is worked out |
+| `P_Bounce` | | 0x10000000 | the original comment: "The object will bounce off the ground and other objects" | not checked |
+| `P_HardwareDirect` | | 0x20000000 | the original comment: "The object is rotated using an accelerator" | not checked |
+| `P_Ground` | `P_MappedBuild` | 0x40000000 | the original comment: "For the bottom layer of hardware objects" | not checked |
 | `P_NotDamageForFriend` | `SPARE_OWN_ARMY` | 0x80000000 | its blast does not hurt its own army | yes: `Object_Action` (death explosion) |
 
 When a bit is not checked, copy it as it is from the game's row you start from.
