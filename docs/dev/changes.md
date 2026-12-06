@@ -1819,6 +1819,17 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       it, the game half copied and the work folder `.openlocoland-setup` left (the next run finishes such an install);
       found by the release gate in the test rig, closing the window during an update. Now a message in the window's
       language says to wait until it has finished, and the window stays.
+  162. Shen-Ka-Doo's texts (Alternative Story's mission 1; `game/maps.new/alternative_story/SHEN-KA-DOO/`) follow
+      the map as it now plays and are in every pack: the briefing keeps owczar's words and says that our trains from
+      the south take the factory and repair depot there and that the enemy rebuilds its trains while its production
+      stands; the objectives name the factory, which the win needs (all of the enemy's units, its factory among
+      them). The briefing was hard-wrapped with words alone on a line, trailing spaces and 14 lines (the Esc menu's
+      page holds 13); now 13 lines at most in every language, the objectives 2 lines (a third was pushed
+      off the message lines by the arrival's message at once). The Polish, Czech, German, Hungarian and Russian
+      copies are in `lang/<code>/game/briefings/alternative_story/SHEN-KA-DOO/`: `languages.py` `pack_path` shipped
+      only `briefings/<map>/` and left a campaign's `<campaign>/<map>/` out of the pack (and out of `check_lang`).
+      Checked in the rig in all six languages at 1024x768 and 1920x1080: the objectives at the start, the briefing
+      page of the Esc menu and the win text.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
