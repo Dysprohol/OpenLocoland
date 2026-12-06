@@ -775,7 +775,7 @@ cannot be made). Without SIDE_COLOURS (a game without armyside.lgc) the flash st
 game's flash, on every side: a fort or a mining plant taken by any army but the neutrals (F162_0 /
 F165_0 -> BuildingCapture -> dBuildingCapture of i_default_event_inherit.lgc) flashes 0x00ff00 when the
 player takes it and 0x990000 when another army does - so on the red side the player's fort flashes green and
-the enemy's red. Those colours are literals in a shared script of the missions, which a map's script cannot
+the enemy's red. Since 2026-12-06 (change 167, ai_default_event_inherit.lgc.patch, inside #ifdef PLAYER_SIDE) a map of the red side swaps them: the player's fort red, the enemy's green. Those colours are literals in a shared script of the missions, which a map's script cannot
 reach: the compiler takes no call of a function defined later (Undeclared identifier), so a
 BuildingCapture of the map's own, which must stand before header.lgc for i_default_event.lgc's
 #ifndef BuildingCapture, cannot call the runner or even Effect (tried in the rig: the level did not load).

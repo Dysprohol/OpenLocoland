@@ -1863,6 +1863,13 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       install was fine). In a fresh box of the test rig both ways load dgVoodoo's - the fault was not
       reproduced there - and with the new way the game's parent process is Explorer (hidden options
       `--run-game` and `--run-game-child` for that test). Not yet confirmed on the computer that showed it.
+  167. forts and mining plants flash by the side too (`game/maps/script/ai_default_event_inherit.lgc.patch`,
+      `dBuildingCapture`; the maintainer: "they should not flash the old way"): the game flashes green (0x00ff00)
+      when the player takes a fort or a mine and red (0x990000) when another army does. On a map whose player
+      plays the red side (PLAYER_SIDE 1) the two are swapped: the player's capture red, the enemy's (army 1, which
+      shows the green there) green; the neutrals' and the pirates' keep the red. Lines inside #ifdef PLAYER_SIDE, so
+      the missions and every map without a player's side compile the game's own lines. Yellow and black keep the
+      game's flashes until the maintainer chooses theirs.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
