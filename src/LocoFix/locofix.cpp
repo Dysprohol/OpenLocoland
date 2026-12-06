@@ -173,8 +173,19 @@ bool crashed_last_run() {
 BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID) {
     if (reason == DLL_PROCESS_ATTACH) {
         restart_wait();   // a restarted game waits for the old one first (restart.cpp)
+        // The game reads Locoland.cfg (StartDialogIsFull: the launcher's full screen box) and its data from the
+        // working folder. Setup's Play button starts the game through Explorer (explorer.exe <game>\Locoland.exe),
+        // which leaves Explorer's folder as the working folder: the .cfg was not found and the launcher had no full
+        // screen box. The game's folder is set as a double click in Explorer sets it.
+        char cwd[MAX_PATH] = "";
+        GetCurrentDirectoryA(MAX_PATH, cwd);
+        std::string here = cwd;
+        if (!here.empty() && here.back() != '\\') here += '\\';
+        const std::string folder = patch::game_folder();
+        const bool moved = !folder.empty() && _stricmp(here.c_str(), folder.c_str()) != 0 && SetCurrentDirectoryA(folder.c_str());
         clean_up_logs();
         patch::log("LocoFix %s", LOCOFIX_VERSION);
+        if (moved) patch::log("working folder: %s was not the game's folder - set to the game's folder", cwd);
         install_crash_log();   // first: an exception anywhere after this is in LocoFix.log (crash_log.cpp)
         install_test_registry();   // test mode: every setting read or written is the test key's, any exe (test_registry.cpp)
         log_summary();   // what a problem report needs: the version, the copy, the system, the settings (report.cpp)

@@ -1880,6 +1880,12 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       mining plant (dBuildingCapture) flash in the colour the taking army shows - green 0x0100A000, red
       0x01A00000, yellow 0x01909000, black 0x03404040; the game's own flashes and the missions are as they were.
       Replaces the plain colours of 165 and 167.
+  169. the game's folder is the working folder whatever starts it (`locofix.cpp` DllMain): Setup's Play button
+      starts the game through Explorer (change 166), which left Explorer's folder (System32) as the working folder,
+      so Locoland.cfg was not read and the launcher had no full screen box (its StartDialogIsFull; the maintainer's
+      copy, 2026-12-06). LocoFix now sets the exe's folder first thing, as a double click in Explorer does, and
+      LocoFix.log says when it had to. Checked in the test rig: started by Explorer's command line, as Setup's
+      child and by Setup's Play button - the full screen box shown and dgVoodoo's DDraw.dll loaded in all three.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
