@@ -1870,6 +1870,16 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       shows the green there) green; the neutrals' and the pirates' keep the red. Lines inside #ifdef PLAYER_SIDE, so
       the missions and every map without a player's side compile the game's own lines. Yellow and black keep the
       game's flashes until the maintainer chooses theirs.
+  168. a side's capture flash tints the whole screen (`side_flash.cpp`; the maintainer: "the whole screen should
+      flash red, not only the HUD - the same for yellow, black and green"): the game's flash only brightens
+      (Graphics_BrightenRect, times 1 + colour), so a red one over grass read orange and only the grey bar read
+      red. A script now asks for a tint with the colour's top byte, which the engine never reads: 0x01 - LocoFix
+      first darkens the channels the colour leaves at 0 (Graphics_DarkenRect) by as much as the flash has risen,
+      then brightens as before; 0x03 - only darkens, every channel (the black side). On our maps (CUSTOM_MAP) the
+      player's capture of a factory or repair point (the arrivals' runner) and every capture of a fort or a
+      mining plant (dBuildingCapture) flash in the colour the taking army shows - green 0x0100A000, red
+      0x01A00000, yellow 0x01909000, black 0x03404040; the game's own flashes and the missions are as they were.
+      Replaces the plain colours of 165 and 167.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

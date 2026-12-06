@@ -1,20 +1,50 @@
 --- maps/script/ai_default_event_inherit.lgc
 +++ maps/script/ai_default_event_inherit.lgc
-@@ -156,4 +156,8 @@
+@@ -141,4 +141,27 @@
+ 
+ 
++// OpenLocoland: on our maps (CUSTOM_MAP) the capture flash of a fort or a mining plant tints the whole screen in
++// the colour the taking army shows (the player's side swaps army 0's colour with PLAYER_SIDE's; LocoFix's
++// side_flash.cpp reads the top byte: 0x01 a tint, 0x03 a darkening - the black side). The missions keep the
++// game's own flashes.
++#ifdef CUSTOM_MAP
++int side_flash[]={0x0100A000,0x01A00000,0x01909000,0x03404040};
++SideFlash(int army)
++{
++  int c,side;
++  side=0;
++#ifdef PLAYER_SIDE
++  side=PLAYER_SIDE;
++#endif
++#ifndef SIDE_COLOURS
++  side=0;
++#endif
++  c=army;
++  if( army==0 ) c=side;
++  else if( army==side ) c=0;
++  if( c<0 || c>3 ) c=0;
++  return side_flash[c];
++}
++#endif
+ dBuildingCapture(int building)
+ {
+@@ -156,5 +179,9 @@
      if(!Action(building,act_getarmy,0,0)) 
      {
-+      // OpenLocoland: a map of the editor whose player plays the red side - the flashes swapped
-+#ifdef PLAYER_SIDE
-+      if( PLAYER_SIDE==1 ) Effect(eff_nuke,0x990000); else
-+#endif
++#ifdef CUSTOM_MAP
++      Effect(eff_nuke,SideFlash(0));
++#else
        Effect(eff_nuke,0x00ff00);
++#endif
      }
-@@ -168,4 +172,8 @@
+     else
+@@ -168,5 +195,9 @@
          if(ai_trains_target[ii]==building)
            ai_trains_target[ii]=0;
-+      // OpenLocoland: on the red side the enemy (army 1) shows the green
-+#ifdef PLAYER_SIDE
-+      if( PLAYER_SIDE==1 && Action(building,act_getarmy,0,0)==1 ) Effect(eff_nuke,0x00ff00); else
-+#endif
++#ifdef CUSTOM_MAP
++      Effect(eff_nuke,SideFlash(Action(building,act_getarmy,0,0)));
++#else
        Effect(eff_nuke,0x990000);
++#endif
      }
+     if( GetUnitVid(building)==162 )

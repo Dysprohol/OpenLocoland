@@ -823,11 +823,11 @@ CaptureTrain(int x,int y,int r)
   return found;
 }
 // CaptureColour(): the flash of the player's capture in the colour the player's army shows (Mission
-// settings: "Player's side", PLAYER_SIDE; a map without it keeps the missions' green line below). The
-// red side takes the game's own red flash of a capture (0x990000, dBuildingCapture), the others the
-// missions' green 0x006000 (the game has no flash of its own for them). A game without armyside.lgc
+// settings: "Player's side", PLAYER_SIDE; a map without it is the green side). The
+// colour's top byte asks LocoFix for a tint of the whole screen (side_flash.cpp: 0x01 the other channels
+// darkened, 0x03 only darkened - the black side); green, red, yellow, black. A game without armyside.lgc
 // (SIDE_COLOURS) shows the game's colours, so the green.
-int capture_flash[]={0x006000,0x990000,0x006000,0x006000};
+int capture_flash[]={0x0100A000,0x01A00000,0x01909000,0x03404040};
 CaptureColour()
 {
   int side;
@@ -875,11 +875,7 @@ CaptureTact()
     if( u )
     {
       PlaySFX(25);
-#ifdef PLAYER_SIDE
       Effect(eff_nuke,CaptureColour());
-#else
-      Effect(eff_nuke,0x006000);
-#endif
       Log("CAPTURE vid "+itoa(v)+" at "+itoa(x)+","+itoa(y)+" by a train at "+itoa(GetX(u))+","+itoa(GetY(u))+", "+itoa(SizeTo(u,x,y))+" px from it");
       Action(b,act_setarmy,0,0);
     }

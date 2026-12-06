@@ -771,7 +771,7 @@ for the other two, and their colour is the maintainer's choice still (CaptureCol
 compiles the line Effect(eff_nuke,0x006000) as before, #ifdef PLAYER_SIDE / #else). EFF_NUKE's colour is
 0xRRGGBB - the Direct3D vertex colour of Graphics_BrightenRect's quad (FVF 0xc4), blended DESTCOLOR + ONE three
 times, so the screen is multiplied by (1 + colour)^3 at the peak and a flash can only brighten (a dark flash
-cannot be made). Without SIDE_COLOURS (a game without armyside.lgc) the flash stays green. Other captures keep the
+cannot be made). Without SIDE_COLOURS (a game without armyside.lgc) the flash stays green. Since change 168 the colour's top byte asks LocoFix (side_flash.cpp) for a tint of the whole screen: the player's capture and, on our maps (CUSTOM_MAP), every fort's and mining plant's capture (ai_default_event_inherit.lgc.patch, SideFlash) flash in the colour the taking army shows - green, red, yellow, and for black a darkening. Other captures keep the
 game's flash, on every side: a fort or a mining plant taken by any army but the neutrals (F162_0 /
 F165_0 -> BuildingCapture -> dBuildingCapture of i_default_event_inherit.lgc) flashes 0x00ff00 when the
 player takes it and 0x990000 when another army does - so on the red side the player's fort flashes green and

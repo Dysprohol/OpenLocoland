@@ -24,6 +24,7 @@ void install_frozen();
 void install_mirrored();
 void install_adopt_command();
 void install_repair_fire();
+void install_side_flash();
 void install_lava_robots();
 void install_train_fold();
 void install_shadow_leak();
@@ -205,6 +206,7 @@ BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID) {
         install_mirrored();   // objects drawn turned over left to right (mirrored.cpp)
         install_adopt_command();
         install_repair_fire();   // a car repaired above half hp keeps none of its fires (repair_fire.cpp)
+        install_side_flash();    // a side's capture flash tints the whole screen (side_flash.cpp)
         install_lava_robots();
         install_train_fold();
         install_shadow_leak();
