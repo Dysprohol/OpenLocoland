@@ -1,7 +1,8 @@
 # Your first mod
 
 This is a walk-through for players who want to change Locoland or add something of their own to it. Mod
-support in OpenLocoland is new and still a work in progress: what is here works and was tried in the game,
+support in OpenLocoland is new and still a work in progress: most of what is here was tried in the game (the table
+near the end says exactly what was and what was not),
 and the end of this page says plainly what a mod cannot do yet. The full technical reference, with every
 detail, is [dev/mods.md](dev/mods.md).
 
@@ -365,9 +366,9 @@ version (this list: v0.2.15-beta.1).
 | Ground textures for the editor's Paint tool | checked |
 | A map with a mod's objects: saved, exported with its mod, imported (editor or main menu) | checked |
 | RESTool's files (`.ini`) as a mod | checked - the merge tests |
-| Sounds of your own (WAV) | not checked in a game |
+| Sounds of your own (WAV) | partly - the game opens the mod's own WAV (test machine); hearing it in play not checked |
 | An animation that plays once, a chosen first frame, a script finding a mod's type by name | **not possible yet** - planned |
-| A new working building (a factory or repair point of a mod's own) | not checked |
+| A new working building (a factory or repair point of a mod's own) | not checked (see above) |
 
 ## A map that brings its mod along
 
