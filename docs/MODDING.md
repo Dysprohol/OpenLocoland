@@ -344,6 +344,31 @@ the script names those cars by their mod, and the game finds their numbers there
 - **Not music, the menus or the interface's pictures.**
 - **A limit on numbers:** 748 new object types for all mods together, and 74 made or own icons.
 
+## What is checked in the game, and what is not
+
+So you know what you can rely on. "Checked" means we tried it in the game; "partly" means some cases were tried;
+"not checked" means it follows from the data and the code but nobody has seen it in a game yet. Updated with each
+version (this list: v0.2.15-beta.1).
+
+| What | State |
+| --- | --- |
+| Changing the game's values (ranges, reloads, hit points, speeds, sizes, build times, constants) | checked - both examples, the merge tests |
+| New object types copied from the game's (`objects.tsv`), their names in every language | checked |
+| Animations and what they throw (`animations.tsv`: frames, children, sounds) | checked for the examples' cars, guns and explosions |
+| Weapons of a mod (`weapons.tsv`): a gun that aims and fires | checked - the example's mortar car |
+| `lifeTime` of a mod's type (the object should end after it) | **known problem** - the object stays (paulevs, 2026-12-06); a map script can end it for now |
+| A part linked on another (`linkNvid`, `linkOffsetX/Y/Z`), up to four deep | checked on cars; on other objects partly |
+| Icons: made from the picture or your own PNG; the palette's cell, the factory panel, the arrivals | checked |
+| Army colours (`colours.tsv`) and keeping a part's own colours | partly - the gear platform's gear and halo |
+| A type taking a game type's script events (`events.tsv`) | checked - the gear platform's blast |
+| In a factory: build time and price | checked |
+| Ground textures for the editor's Paint tool | checked |
+| A map with a mod's objects: saved, exported with its mod, imported (editor or main menu) | checked |
+| RESTool's files (`.ini`) as a mod | checked - the merge tests |
+| Sounds of your own (WAV) | not checked in a game |
+| An animation that plays once, a chosen first frame, a script finding a mod's type by name | **not possible yet** - planned |
+| A new working building (a factory or repair point of a mod's own) | not checked |
+
 ## A map that brings its mod along
 
 Made a map that needs your mod, a mission with a car of your own? Put the mod into the map's folder, in a
