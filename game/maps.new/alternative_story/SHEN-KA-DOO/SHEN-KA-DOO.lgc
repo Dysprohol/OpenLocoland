@@ -11,12 +11,13 @@
 #define LEVEL 0
 #define CUSTOM_MAP "maps\\alternative_story\\SHEN-KA-DOO\\SHEN-KA-DOO.map"
 #define MONEY 400
-#define START_DAYNIGHT 1
+#define START_DAYNIGHT 3
 #define RAIN 2
 #define RAIN_TYPE 2
 #define NUKE 0
 #define PLAYER_SIDE 1
 #define WATER_Z 50
+#define TYKVA_COUNT 0
 #define MUXI 7
 #define MUXI_NVID 268
 #define CIVIL 0
@@ -75,33 +76,36 @@ int this_train64[]={82,82,5,0};
 #define ARRIVALS 2
 int this_train4[]={10,45,20,20,20,0};
 int this_train16[]={25,10,30,25,85,0};
+int this_train17[]={20,10,45,25,25,0};
+int this_train18[]={10,20,45,25,25,0};
+#define ATA_PATROL0_X1 70
+#define ATA_PATROL0_Y1 1886
+#define ATA_PATROL0_X2 336
+#define ATA_PATROL0_Y2 1136
+int this_train54[]={90,90,10,80,0};
+int this_train56[]={90,90,10,20,0};
 int this_train66[]={82,82,82,10,0};
-int this_train54[]={90,90,10,20,0};
-#define ATA_PATROL0_X1 2342
-#define ATA_PATROL0_Y1 136
-#define ATA_PATROL0_X2 2271
-#define ATA_PATROL0_Y2 1036
+int this_train57[]={90,10,90,90,0};
+#define ATA_PATROL1_X1 2342
+#define ATA_PATROL1_Y1 136
+#define ATA_PATROL1_X2 2271
+#define ATA_PATROL1_Y2 1036
 int this_train6[]={45,10,20,20,20,0};
-int this_train56[]={90,10,90,90,0};
-#define ATA_PATROL1_X1 1188
-#define ATA_PATROL1_Y1 636
-#define ATA_PATROL1_X2 1579
-#define ATA_PATROL1_Y2 1211
-int this_train7[]={20,5,20,20,0};
-#define ATA_PATROL2_X1 70
-#define ATA_PATROL2_Y1 1886
-#define ATA_PATROL2_X2 336
-#define ATA_PATROL2_Y2 1136
-int this_train57[]={90,90,10,80,0};
-#define ATA_PATROL3_X1 585
-#define ATA_PATROL3_Y1 411
-#define ATA_PATROL3_X2 2023
-#define ATA_PATROL3_Y2 261
-int this_train8[]={20,5,20,0};
-#define ORDERS 8
+#define ATA_PATROL2_X1 585
+#define ATA_PATROL2_Y1 411
+#define ATA_PATROL2_X2 2023
+#define ATA_PATROL2_Y2 261
+int this_train7[]={20,5,20,0};
+int this_train8[]={20,20,10,45,25,0};
+#define ATA_PATROL3_X1 1188
+#define ATA_PATROL3_Y1 636
+#define ATA_PATROL3_X2 1579
+#define ATA_PATROL3_Y2 1211
+int this_train26[]={20,5,20,20,0};
+#define ORDERS 12
 #define UNLOCKS 0
 #define UNIT_LIMITS 0
-#define PLANS 9
+#define PLANS 14
 #define PRICES 0
 #define CLEVER_ATTACK 1
 #define FACTIONS 1
@@ -112,9 +116,9 @@ int start_trains_x[]={0};
 int start_trains_y[]={0};
 int start_trains_renew[]={0};
 int start_trains_random_task[]={0};
-int level_queue_times[]={0,0,0,0,0,0,0,0,0,0};
-int level_queue_trains[]={-1,-1,-1,-1,-1,-1,-1,-1,-1,-1};
-int level_queue_task[]={0,0,0,0,0,0,0,0,0,0};
+int level_queue_times[]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
+int level_queue_trains[]={-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1};
+int level_queue_task[]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
 int arrival_army[]={0,0,0};
 int arrival_type[]={4,16,0};
 int arrival_x[]={1792,2466,0};
@@ -150,27 +154,27 @@ int push_ex[]={1774,2466,461,2200,2129,2058,1455,17,780,301,0};
 int push_ey[]={2136,1911,1461,2286,2286,2286,2286,811,2286,2161,0};
 int push_of_x[]={1774,2484,372,0,0,0,0,0,0,425,0};
 int push_of_y[]={2134,2112,1637,0,0,0,0,0,0,2150,0};
-int order_vid[]={82,97,90,45,90,20,90,20,0};
-int order_x[]={106,177,1947,2342,638,1199,70,590,0};
-int order_y[]={1072,1126,884,211,2128,705,1955,483,0};
-int order_task[]={-5,-5,-5,ATA_PATROL0,-5,ATA_PATROL1,ATA_PATROL2,ATA_PATROL3,0};
-int order_type[]={66,ATT_KAMIKAZE_UNIT,54,6,56,7,57,8,0};
-int order_to_x[]={159,514,1792,2271,407,1579,336,2023,0};
-int order_to_y[]={936,461,874,1036,1786,1211,1136,261,0};
-int order_to_z[]={76,76,76,76,76,76,76,76,0};
-int order_from_x[]={0,0,0,0,0,0,0,0,0};
-int order_from_y[]={0,0,0,0,0,0,0,0,0};
-int order_from_z[]={0,0,0,0,0,0,0,0,0};
-int order_tvid[]={0,0,0,0,0,0,0,0,0};
-int order_radius[]={400,300,300,0,350,0,0,0,0};
-int order_chase[]={0,0,0,0,0,0,0,0,0};
-int order_home_x[]={0,0,0,0,0,0,0,0,0};
-int order_home_y[]={0,0,0,0,0,0,0,0,0};
-int order_wait[]={0,0,0,0,0,0,0,0,0};
-int order_target[]={0,0,0,0,0,0,0,0,0};
-int order_unit[]={0,0,0,0,0,0,0,0,0};
-int order_state[]={0,0,0,0,0,0,0,0,0};
-int order_army[]={0,0,0,0,0,0,0,0,0};
+int order_vid[]={20,90,25,97,90,82,90,45,20,20,20,20,0};
+int order_x[]={507,70,35,177,1947,106,638,2342,590,1154,620,1199,0};
+int order_y[]={1357,1955,1002,1126,884,1072,2128,211,483,1160,1287,705,0};
+int order_task[]={-5,ATA_PATROL0,-5,-5,-5,-5,-5,ATA_PATROL1,ATA_PATROL2,-4,-5,ATA_PATROL3,0};
+int order_type[]={17,54,14,ATT_KAMIKAZE_UNIT,56,66,57,6,7,7,8,26,0};
+int order_to_x[]={549,336,230,549,1792,159,407,2271,2023,2130,656,1579,0};
+int order_to_y[]={1311,1136,986,511,874,936,1786,1036,261,2059,1236,1211,0};
+int order_to_z[]={76,76,76,76,76,76,76,76,76,66,76,76,0};
+int order_from_x[]={0,0,0,0,0,0,0,0,0,0,0,0,0};
+int order_from_y[]={0,0,0,0,0,0,0,0,0,0,0,0,0};
+int order_from_z[]={0,0,0,0,0,0,0,0,0,0,0,0,0};
+int order_tvid[]={0,0,0,0,0,0,0,0,0,610,0,0,0};
+int order_radius[]={350,0,500,800,300,400,400,0,0,0,300,0,0};
+int order_chase[]={0,0,0,0,0,0,0,0,0,0,0,0,0};
+int order_home_x[]={0,0,0,0,0,0,0,0,0,0,0,0,0};
+int order_home_y[]={0,0,0,0,0,0,0,0,0,0,0,0,0};
+int order_wait[]={0,0,0,0,0,0,0,0,0,0,0,0,0};
+int order_target[]={0,0,0,0,0,0,0,0,0,0,0,0,0};
+int order_unit[]={0,0,0,0,0,0,0,0,0,0,0,0,0};
+int order_state[]={0,0,0,0,0,0,0,0,0,0,0,0,0};
+int order_army[]={0,0,0,0,0,0,0,0,0,0,0,0,0};
 int unlock_x[]={0};
 int unlock_y[]={0};
 int unlock_vid[]={0};
@@ -178,38 +182,38 @@ int unlock_time[]={0};
 int limit_army[]={0};
 int limit_vid[]={0};
 int limit_max[]={0};
-int plan_type[]={14,34,24,ATT_LIGHT_FIRE,64,4,ATT_MEDIUM_GUN,57,ATT_LIGHT_GUN,0};
-int plan_task[]={ATA_FIGHT,ATA_FIGHT,ATA_FIGHT,ATA_FIGHT,ATA_FIGHT,ATA_PATROL0,ATA_PATROL1,ATA_PATROL2,ATA_PATROL3,0};
-int plan_when[]={0,0,0,0,0,3,3,3,3,0};
-int plan_first[]={0,0,0,0,0,0,0,0,0,0};
-int plan_every[]={10,10,10,10,10,30,30,30,30,0};
-int plan_times[]={0,0,0,0,0,0,0,0,0,0};
-int plan_if[]={0,0,0,0,0,0,0,0,0,0};
-int plan_if_n[]={0,0,0,0,0,0,0,0,0,0};
-int plan_prev[]={-1,0,1,2,3,4,5,6,7,0};
-int plan_fx[]={0,0,0,0,0,0,0,0,0,0};
-int plan_fy[]={0,0,0,0,0,0,0,0,0,0};
-int plan_army[]={1,1,1,1,1,1,1,1,1,0};
-int plan_renew[]={0,0,0,0,0,1,1,1,1,0};
-int plan_order[]={0,0,0,0,0,4,6,7,8,0};
-int plan_to_x[]={0,0,0,0,0,0,0,0,0,0};
-int plan_to_y[]={0,0,0,0,0,0,0,0,0,0};
-int plan_to_z[]={0,0,0,0,0,0,0,0,0,0};
-int plan_to2_x[]={0,0,0,0,0,0,0,0,0,0};
-int plan_to2_y[]={0,0,0,0,0,0,0,0,0,0};
-int plan_state[]={0,0,0,0,0,0,0,0,0,0};
-int plan_done[]={0,0,0,0,0,0,0,0,0,0};
-int plan_last[]={0,0,0,0,0,0,0,0,0,0};
-int plan_since[]={0,0,0,0,0,0,0,0,0,0};
-int plan_slot[]={0,0,0,0,0,0,0,0,0,0};
-int plan_fifo[]={0,0,0,0,0,0,0,0,0,0};
-int plan_next[]={0,0,0,0,0,0,0,0,0,0};
-int plan_base[]={0,0,0,0,0,0,0,0,0,0};
-int plan_unit[]={0,0,0,0,0,0,0,0,0,0};
-int plan_loco[]={0,0,0,0,0,0,0,0,0,0};
-int plan_lost[]={0,0,0,0,0,0,0,0,0,0};
-int plan_fires[]={0,0,0,0,0,0,0,0,0,0};
-int plan_wait[]={0,0,0,0,0,0,0,0,0,0};
+int plan_type[]={14,34,24,ATT_LIGHT_FIRE,64,18,54,56,66,ATT_MEDIUM_FIRE,4,ATT_LIGHT_GUN,8,ATT_MEDIUM_GUN,0};
+int plan_task[]={ATA_FIGHT,ATA_FIGHT,ATA_FIGHT,ATA_FIGHT,ATA_FIGHT,ATA_FIGHT,ATA_PATROL0,ATA_FIGHT,ATA_FIGHT,ATA_FIGHT,ATA_PATROL1,ATA_PATROL2,ATA_FIGHT,ATA_PATROL3,0};
+int plan_when[]={0,0,0,0,0,3,3,3,3,3,3,3,3,3,0};
+int plan_first[]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
+int plan_every[]={10,10,10,10,10,30,30,30,30,30,30,30,30,30,0};
+int plan_times[]={0,0,0,0,0,0,0,0,2,0,0,0,0,0,0};
+int plan_if[]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
+int plan_if_n[]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
+int plan_prev[]={-1,0,1,2,3,4,5,6,7,8,9,10,11,12,0};
+int plan_fx[]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
+int plan_fy[]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
+int plan_army[]={1,1,1,1,1,1,1,1,1,1,1,1,1,1,0};
+int plan_renew[]={0,0,0,0,0,1,1,1,1,1,1,1,1,1,0};
+int plan_order[]={0,0,0,0,0,1,2,5,6,7,8,9,11,12,0};
+int plan_to_x[]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
+int plan_to_y[]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
+int plan_to_z[]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
+int plan_to2_x[]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
+int plan_to2_y[]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
+int plan_state[]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
+int plan_done[]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
+int plan_last[]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
+int plan_since[]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
+int plan_slot[]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
+int plan_fifo[]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
+int plan_next[]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
+int plan_base[]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
+int plan_unit[]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
+int plan_loco[]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
+int plan_lost[]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
+int plan_fires[]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
+int plan_wait[]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
 int price_vid[]={0};
 int price_of[]={0};
 // </editor>
@@ -1475,9 +1479,13 @@ ArrivalOnPoint(int i)
 }
 // PiecesTact(), every frame: the wholes the editor places work as in the missions. A citadel (VID
 // 149 with its tower 117) as l04 and l18 (pirates.lgc GratesTact): while its tower stands, the first
-// unit of another army than the tower's (the neutrals aside) within 100 px of it gets ACT_STOP and
-// 300 damage (SFX 45), its grates (146) rise 34 px in 1 s, stay 1 s and sink in 1 s; when the
-// tower is gone the grates stay down and its corkscrews (142) break (147). Charybdis (254 with its
+// unit of another army than the tower's (the neutrals too, but for a citadel of the player's, which spares them)
+// within 100 px of it gets ACT_STOP and
+// 300 damage (SFX 45), its grates (146; the missions' two on its southern gates, the editor's four on
+// every gate) rise 34 px in 1 s, stay 1 s and sink in 1 s; when the tower is gone the grates stay
+// down and its corkscrews (142) break (147). Beside the authors' GratesTact (l04, l18; the common
+// runner's CITADEL_BESIDE_AUTHORS) a citadel of their records - army 0 with a tower of another army,
+// which the editor never makes - is left to it. Charybdis (254 with its
 // eye 256) as l06: a unit of another army within 90 px is pulled in (ACT_MOVE to it) while its
 // teeth (255) chew (SFX 38), and one of the player's within 40 px is eaten - the enemy's, for a
 // Charybdis of the player's; its guns (258, 260) sleep until one of them or the eye is down to 80 %
@@ -1493,17 +1501,19 @@ ArrivalOnPoint(int i)
 // within 20 px is stopped), chew 2 s (SFX 33) and open in 0.3 s, 200 damage a frame to those units
 // meanwhile -, but not while a unit of a crusher's army is within 60 px of it. Its end is its first
 // stand's direction past 64 * its form, / 8: 0 - when the map had towers of its army and none is
-// left, its drums die (139) and it stops -, or 1 never. Scylla (252 with its jaws 253) as
+// left, its drums die (139) and it stops -, or 1 never. A pair of drums whose stands are gone (l04's
+// start removes every stand, Genocide(144)) is a crusher again: its stands are made anew, its end the
+// editor's first one for it (0 on a map with a tower of its army). Scylla (252 with its jaws 253) as
 // l06's (scillas.lgc): every 15 s the Scyllas bite together - the jaws close in 0.3 s (every ground
 // unit within 50 px is stopped), chew 2 s (an earthquake, SFX 57) and open in 0.3 s, 200 damage a
 // frame to every ground unit within 50 px meanwhile; a neutral Scylla (army 2, l06's) bites every
 // army, one of another army spares its own.
-int pc_n=-1,pc_x[8],pc_y[8],pc_z[8],pc_army[8],pc_g1[8],pc_g2[8],pc_mode[8],pc_time[8];
+int pc_n=-1,pc_x[8],pc_y[8],pc_z[8],pc_army[8],pc_g1[8],pc_g2[8],pc_g3[8],pc_g4[8],pc_tw[8],pc_mode[8],pc_time[8];
 int ch_n=-1,ch_x[4],ch_y[4],ch_army[4],ch_teeth[4],ch_guns[4],ch_peace[4],ch_ate[4],ch_time[4];
 int fn_n=-1,fn_x[8],fn_y[8],fn_army[8],fn_guard[8],fn_left[8],fn_vid[8],fn_time[8],fn_dead[8],fn_check=0;
 int pc_towers=0;
 int cr_n=-1,cr_x[16],cr_y[16],cr_z[16],cr_army[16],cr_d1[16],cr_d2[16],cr_cx[16],cr_cy[16],cr_tower[16],cr_end[16];
-int cr_mode=0,cr_time=0,cr_bite=0,cr_check=0;
+int cr_mode=0,cr_time=0,cr_bite=0,cr_check=0,cr_lone[16];
 int cr_sx[]={0,-22,-33,-22};
 int cr_sy[]={22,15,0,-15};
 int cr_dx[]={0,-30,-45,-30};
@@ -1515,41 +1525,76 @@ PieceFoe(int u,int army)
   a=Action(u,ACT_GET_ARMY);
   return a!=army && a!=2;
 }
+// A unit the gate of a citadel whose tower is of army rmy hits: one of another army - the neutrals (2) too,
+// but for a citadel of the player's (0), which spares them (the maintainer's rule, 2026-12-03).
+CitadelFoe(int u,int army)
+{
+  int a;
+  a=Action(u,ACT_GET_ARMY);
+  return a!=army && (army!=0 || a!=2);
+}
+// The towers (117) of the map, of every army, counted over the units: GetVid(117,VID_COUNT) and FindNearestSprite
+// did not see the tower of a citadel of the player's (army 0) in the rig, which then lost its gate on its first frame;
+// a citadel's own tower is kept by its handle (pc_tw), gone when GetUnitVid of it is no longer 117.
+PiecesTowers()
+{
+  int u,n;
+  n=0;
+  for( u=FirstUnit(u_monster); u; u=NextUnit() )
+    if( GetUnitVid(u)==117 )
+      n++;
+  return n;
+}
+PiecesGrate(int g,int z)
+{
+  if( g )
+    Action(g,ACT_CHANGE_COOR,GetX(g),GetY(g),z);
+}
 PiecesGrates(int i,int z)
 {
-  if( pc_g1[i] )
-    Action(pc_g1[i],ACT_CHANGE_COOR,GetX(pc_g1[i]),GetY(pc_g1[i]),z);
-  if( pc_g2[i] )
-    Action(pc_g2[i],ACT_CHANGE_COOR,GetX(pc_g2[i]),GetY(pc_g2[i]),z);
+  PiecesGrate(pc_g1[i],z);
+  PiecesGrate(pc_g2[i],z);
+  PiecesGrate(pc_g3[i],z);
+  PiecesGrate(pc_g4[i],z);
 }
 CitadelTact()
 {
-  int i,k,u,c,t;
+  int i,k,u,c,t,h,g,gh;
   if( pc_n<0 )
   {
     pc_n=0;
-    pc_towers=GetVid(117,VID_COUNT);
+    pc_towers=PiecesTowers();
     for( u=FirstUnit(u_monster); u; u=NextUnit() )
       if( GetUnitVid(u)==117 && pc_n<8 )
       {
         c=FindNearestSprite(GETSPRITE_VID+149,GetX(u),GetY(u),20);
+#ifdef CITADEL_BESIDE_AUTHORS
+        if( c && Action(c,ACT_GET_ARMY)==0 && Action(u,ACT_GET_ARMY)!=0 )
+        {
+          Log("CITADEL at "+itoa(GetX(c))+","+itoa(GetY(c))+" is the authors' (their GratesTact works it)");
+          c=0;
+        }
+#endif
         if( c )
         {
           pc_x[pc_n]=GetX(c);
           pc_y[pc_n]=GetY(c);
           pc_z[pc_n]=GetZ(c);
           pc_army[pc_n]=Action(u,ACT_GET_ARMY);
+          pc_tw[pc_n]=u;
           pc_g1[pc_n]=FindNearestSprite(GETSPRITE_VID+146,pc_x[pc_n]-34,pc_y[pc_n]+23,15);
           pc_g2[pc_n]=FindNearestSprite(GETSPRITE_VID+146,pc_x[pc_n]+36,pc_y[pc_n]+25,15);
+          pc_g3[pc_n]=FindNearestSprite(GETSPRITE_VID+146,pc_x[pc_n]-34,pc_y[pc_n]-27,15);
+          pc_g4[pc_n]=FindNearestSprite(GETSPRITE_VID+146,pc_x[pc_n]+36,pc_y[pc_n]-25,15);
           pc_mode[pc_n]=0;
           pc_time[pc_n]=GetTime();
-          Log("CITADEL "+itoa(pc_n+1)+" at "+itoa(pc_x[pc_n])+","+itoa(pc_y[pc_n])+" army "+itoa(pc_army[pc_n])+" grates "+itoa((pc_g1[pc_n]!=0)+(pc_g2[pc_n]!=0)));
+          Log("CITADEL "+itoa(pc_n+1)+" at "+itoa(pc_x[pc_n])+","+itoa(pc_y[pc_n])+" army "+itoa(pc_army[pc_n])+" grates "+itoa((pc_g1[pc_n]!=0)+(pc_g2[pc_n]!=0)+(pc_g3[pc_n]!=0)+(pc_g4[pc_n]!=0)));
           pc_n++;
         }
       }
   }
   t=GetTime();
-  if( pc_towers>0 && !GetVid(117,VID_COUNT) )
+  if( pc_towers>0 && !PiecesTowers() )
   {
     ReplaceUnit(142,147);
     pc_towers=0;
@@ -1557,7 +1602,7 @@ CitadelTact()
   }
   for( i=0; i<pc_n; i++ )
   {
-    if( pc_mode[i]>=0 && !FindNearestSprite(GETSPRITE_VID+117,pc_x[i],pc_y[i],20) )
+    if( pc_mode[i]>=0 && GetUnitVid(pc_tw[i])!=117 )
     {
       PiecesGrates(i,pc_z[i]-33);
       for( k=0; k<4; k++ )
@@ -1576,13 +1621,18 @@ CitadelTact()
     {
       pc_time[i]=t;
       for( u=FirstUnit(u_monster); u; u=NextUnit() )
-        if( SizeTo(u,pc_x[i],pc_y[i])<100 && PieceFoe(u,pc_army[i]) )
+        if( SizeTo(u,pc_x[i],pc_y[i])<100 && CitadelFoe(u,pc_army[i]) )
         {
+          h=Action(u,ACT_GET_HP);
+          g=Action(u,ACT_GET_LINK);
+          gh=0;
+          if( g )
+            gh=Action(g,ACT_GET_HP);
           Action(u,ACT_STOP,1);
           Action(u,ACT_DAMAGE,300);
           PlaySFX(45);
           pc_mode[i]=1;
-          Log("CITADEL "+itoa(i+1)+" gate hits vid "+itoa(GetUnitVid(u))+" army "+itoa(Action(u,ACT_GET_ARMY)));
+          Log("CITADEL "+itoa(i+1)+" gate hits vid "+itoa(GetUnitVid(u))+" army "+itoa(Action(u,ACT_GET_ARMY))+" at "+itoa(GetX(u))+","+itoa(GetY(u))+" hp "+itoa(h)+" gun hp "+itoa(gh)+": 300 damage (to the gun when it has one) at "+itoa(t)+" ms");
           break;
         }
     }
@@ -1829,6 +1879,52 @@ CrusherDrums(int i,int part)
   if( cr_d2[i] )
     Action(cr_d2[i],ACT_CHANGE_COOR,cr_x[i]-cr_cx[i]*part/1000,cr_y[i]-cr_cy[i]*part/1000,cr_z[i]);
 }
+CrusherHp(int i,int after)
+{
+  int u;
+  if( !cr_d1[i] || !cr_d2[i] )
+    return 0;
+  for( u=FirstUnit(u_monster); u; u=NextUnit() )
+    if( SizeTo(u,cr_x[i],cr_y[i])<20 && PieceFoe(u,cr_army[i]) )
+    {
+      if( after )
+        Log("CRUSHER "+itoa(i+1)+" bit vid "+itoa(GetUnitVid(u))+" army "+itoa(Action(u,ACT_GET_ARMY))+": hp now "+itoa(Action(u,ACT_GET_HP)));
+      else
+        Log("CRUSHER "+itoa(i+1)+" closes on vid "+itoa(GetUnitVid(u))+" army "+itoa(Action(u,ACT_GET_ARMY))+": hp "+itoa(Action(u,ACT_GET_HP)));
+    }
+  return 1;
+}
+CrusherMade(int d,int k)
+{
+  int f,e,j,o,x,y,z,a,s;
+  for( j=0; j<cr_n; j++ )
+    if( cr_d1[j]==d || cr_d2[j]==d )
+      return 0;
+  for( f=0; f<4; f++ )
+  {
+    o=FindNearestSprite(GETSPRITE_VID+143,GetX(d)-2*cr_dx[f],GetY(d)-2*cr_dy[f],4);
+    for( j=0; j<cr_n; j++ )
+      if( cr_d1[j]==o || cr_d2[j]==o )
+        o=0;
+    if( o && o!=d )
+    {
+      x=GetX(d)-cr_dx[f];
+      y=GetY(d)-cr_dy[f];
+      z=GetZ(d);
+      a=Action(d,ACT_GET_ARMY);
+      e=1;
+      if( FindNearestSprite(GETSPRITE_VID+117+GETSPRITE_ARMY(a),x,y,100000) )
+        e=0;
+      s=CreateSprite(144,x+cr_sx[f],y+cr_sy[f],z,64*f+8*e);
+      Action(s,ACT_SET_ARMY,a);
+      s=CreateSprite(144,x-cr_sx[f],y-cr_sy[f],z,64*f+8*e);
+      Action(s,ACT_SET_ARMY,a);
+      Log("CRUSHER at "+itoa(x)+","+itoa(y)+" form "+itoa(f)+" army "+itoa(a)+" made again from its drums (its stands were gone)");
+      return 1;
+    }
+  }
+  return 0;
+}
 CrusherHits(int i,int damage)
 {
   int u;
@@ -1850,6 +1946,17 @@ CrusherTact()
   if( cr_n<0 )
   {
     cr_n=0;
+    k=0;
+    for( s=FirstSprite(); s; s=NextSprite() )
+      if( GetUnitVid(s)==143 && k<16 )
+      {
+        cr_lone[k]=s;
+        k++;
+      }
+    f=0;
+    for( i=0; i<k; i++ )
+      if( !FindNearestSprite(GETSPRITE_VID+144,GetX(cr_lone[i]),GetY(cr_lone[i]),40) )
+        f+=CrusherMade(cr_lone[i],i);
     k=0;
     for( s=FirstSprite(); s; s=NextSprite() )
       if( GetUnitVid(s)==144 && k<16 )
@@ -1931,6 +2038,8 @@ CrusherTact()
       cr_time=t;
       PlaySFX(33);
       for( i=0; i<cr_n; i++ )
+        CrusherHp(i,0);
+      for( i=0; i<cr_n; i++ )
         if( cr_d1[i] && cr_d2[i] )
         {
           CrusherDrums(i,500);
@@ -1961,7 +2070,10 @@ CrusherTact()
     {
       cr_mode=0;
       for( i=0; i<cr_n; i++ )
+      {
         CrusherDrums(i,1000);
+        CrusherHp(i,1);
+      }
     }
     else
       for( i=0; i<cr_n; i++ )
@@ -1979,6 +2091,18 @@ ScyllaJaws(int i,int part)
     Action(sc_j1[i],ACT_CHANGE_COOR,sc_x[i]+sc_cx[i]*part/1000,sc_y[i]+sc_cy[i]*part/1000,sc_z[i]);
   if( sc_j2[i] )
     Action(sc_j2[i],ACT_CHANGE_COOR,sc_x[i]-sc_cx[i]*part/1000,sc_y[i]-sc_cy[i]*part/1000,sc_z[i]);
+}
+ScyllaHp(int i,int after)
+{
+  int u;
+  for( u=FirstUnit(u_monster); u; u=NextUnit() )
+    if( SizeTo(u,sc_x[i],sc_y[i])<50 && (sc_army[i]==2 || Action(u,ACT_GET_ARMY)!=sc_army[i]) )
+    {
+      if( after )
+        Log("SCYLLA "+itoa(i+1)+" bit vid "+itoa(GetUnitVid(u))+" army "+itoa(Action(u,ACT_GET_ARMY))+": hp now "+itoa(Action(u,ACT_GET_HP)));
+      else
+        Log("SCYLLA "+itoa(i+1)+" closes on vid "+itoa(GetUnitVid(u))+" army "+itoa(Action(u,ACT_GET_ARMY))+": hp "+itoa(Action(u,ACT_GET_HP)));
+    }
 }
 ScyllaHits(int i,int damage)
 {
@@ -2046,6 +2170,8 @@ ScyllaTact()
       SetEnvironment(ENV_EARTHQUAKE);
       PlaySFX(57);
       Log("SCYLLA bites");
+      for( i=0; i<sc_n; i++ )
+        ScyllaHp(i,0);
     }
     else
       for( i=0; i<sc_n; i++ )
@@ -2078,7 +2204,10 @@ ScyllaTact()
     {
       sc_mode=0;
       for( i=0; i<sc_n; i++ )
+      {
         ScyllaJaws(i,1000);
+        ScyllaHp(i,1);
+      }
     }
     else
       for( i=0; i<sc_n; i++ )
