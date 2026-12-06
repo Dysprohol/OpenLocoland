@@ -7,7 +7,7 @@ words, and where that comes from. The walk-through is [MODDING.md](MODDING.md); 
 
 ## Where the names come from
 
-- **RESTool** - RESTool is another modding tool for the game's `.res` files, and many modders know its names
+- **RESTool** - RESTool (siohaza's) is another modding tool for the game's `.res` files, and many modders know its names
   (`U_Unit`, `B_Engine`, `P_Gamma`). Our tables use the same names, so values can go from one tool to the other.
   Locoland's files have the layout RESTool calls "gen0". Its names come from the authors' engine and its other
   games. A name says what the authors meant the bit for, which is not always what Locoland's engine does with it.
@@ -92,7 +92,7 @@ One value, not a set. The class decides which part of the engine drives the obje
 
 A set. The game's header names none of these bits. RESTool names all of them; we have ours for those whose effect
 we found.
-"The original comment" is the comment of the game's own makers beside the bit, in Russian, translated by paulevs (paulevsGitch, 2026-12-06) - what the makers meant, not checked in this game; a few bits do something else in Locoland (`P_RandSpeed`, `P_NotChangeLinkerCoor`), so trust the Checked column first.
+"The original comment" is the comment of the game's own makers beside the bit, in Russian, translated by paulevs (paulevsGitch, 2026-12-06) - what the makers meant, not checked in this game; a few bits do something else in Locoland (`P_RandSpeed`, `P_NotChangeLinkerCoor`), so trust the Checked column first. The translation was compared with the Russian comments of the bits 0x1, 0x2, 0x4 and 0x2000 - 0x80000000 (wording adjusted in four); the rest were not compared.
 
 
 | Written | Also read | Number | What it does | Checked |
@@ -101,7 +101,7 @@ we found.
 | `P_Gravity` | | 0x2 | falls under gravity; the original comment: "Falls down" | partly: read when a thing moves (`Object_ComputeMove`) |
 | `P_Gravity2` | | 0x4 | a second kind of gravity; the original comment: "Falls down slower" | partly: as 0x2 |
 | `P_BuildSizeToGridZ` | `RAISES_GROUND` | 0x8 | the ground cells under it rise to its top | yes: `Object_Construct` |
-| `P_Track` | | 0x10 | the original comment: "createchild it is called every frame instead of after the entire flick has been played" | not checked |
+| `P_Track` | | 0x10 | the original comment: "CreateChild is called every frame instead of after the whole animation (flick) has played" | not checked |
 | `P_BuildVidZToGridZ` | | 0x20 | the original comment: "When such sprite is created its Z from VID is built into MAP::gridZ" | not checked |
 | `P_Map` | `IN_GRID`, `P_Hash` | 0x40 | kept in the map's grid of cells, so the engine finds it by place (targets, collisions, clicks) | yes: the object map's `FirstInBox` |
 | `P_BirthAsSmoke` | | 0x80 | the original comment: "The object will be created at such moments in time to form a continuous line of smoke, the frequency of birth of the object is regulated by the size - SizeX,Y of the object" | not checked |
@@ -120,14 +120,14 @@ we found.
 | `P_MoveWithAnyDirection` | | 0x100000 | the original comment: "The direction of movement does not depend on the direction of object drawing" | not checked |
 | `P_Blur` | | 0x200000 | the original comment: "The object is blurred when moving" | not checked |
 | `P_RandZSpeed` | | 0x400000 | the original comment: "The object is born with a random zspeed in the range -MaxZSpeed ​​- MaxZSpeed" | not checked |
-| `P_DblLight` | | 0x800000 | the original comment: "Doubles the light source intensity" | not checked |
-| `P_OnePhase` | | 0x1000000 | the original comment: "There is no spread in the initial phase of movement, animations of created objects will be synced" | not checked |
+| `P_DblLight` | | 0x800000 | the original comment: "Doubles the light of the source" | not checked |
+| `P_OnePhase` | | 0x1000000 | the original comment: "There is no spread in the initial phase of movement" (paulevs's test, 2026-12-06: lights made with it all flicker together) | not checked |
 | `P_NotChangeLinkerCoor` | `GROUND_VARIANT` | 0x2000000 | in Locoland: takes one of its picture's variants from the ground under it. RESTool's name does not fit this game | yes: `Vid_GetTerrainVariant` |
 | `P_RadialDamage` | `DAMAGE_FALLOFF` | 0x4000000 | its blast hurts less the farther a thing stands | yes: `Object_Action` (death explosion); `MAP_RULES.md` |
 | `P_SelfMoving` | | 0x8000000 | the original comment: "For homing missiles" | partly: read when a shell's vertical speed is worked out |
 | `P_Bounce` | | 0x10000000 | the original comment: "The object will bounce off the ground and other objects" | not checked |
-| `P_HardwareDirect` | | 0x20000000 | the original comment: "The object is rotated using an accelerator" | not checked |
-| `P_Ground` | `P_MappedBuild` | 0x40000000 | the original comment: "For the bottom layer of hardware objects" | not checked |
+| `P_HardwareDirect` | | 0x20000000 | the original comment: "The object is turned by the (graphics) accelerator" | not checked |
+| `P_Ground` | `P_MappedBuild` | 0x40000000 | the original comment: "For the bottom layer of hardware (Direct3D-drawn) objects" | not checked |
 | `P_NotDamageForFriend` | `SPARE_OWN_ARMY` | 0x80000000 | its blast does not hurt its own army | yes: `Object_Action` (death explosion) |
 
 When a bit is not checked, copy it as it is from the game's row you start from.
