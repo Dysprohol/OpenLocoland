@@ -2,12 +2,13 @@
 
 Some columns of a mod's tables are not plain numbers but one of the engine's lists: a kind of object, a set of
 switches. Those columns take **names**. This page lists every name, the number behind it, what it does in plain
-words, and where that comes from. The walk-through is [MODDING.md](MODDING.md); the tables themselves are in
+words, and where that comes from. The walk-through, with a table of what is checked in the game, is
+[MODDING.md](MODDING.md); the tables themselves are in
 [dev/mods.md](dev/mods.md) "The tables".
 
 ## Where the names come from
 
-- **RESTool** - RESTool (siohaza's) is another modding tool for the game's `.res` files, and many modders know its names
+- **RESTool** - siohaza's modding tool for the game's `.res` files, whose names many modders know
   (`U_Unit`, `B_Engine`, `P_Gamma`). Our tables use the same names, so values can go from one tool to the other.
   Locoland's files have the layout RESTool calls "gen0". Its names come from the authors' engine and its other
   games. A name says what the authors meant the bit for, which is not always what Locoland's engine does with it.
@@ -17,8 +18,8 @@ words, and where that comes from. The walk-through is [MODDING.md](MODDING.md); 
   They keep working.
 
 The "Checked" column says whether we have seen the effect in Locoland's engine (the decompiled function is named)
-or not. Where it says **not checked**, only the name is known: the description is the name in plain words, and
-it may be wrong for Locoland.
+or not. Where it says **not checked**, only the name is known: the description is the name in plain words, or the
+game's makers' own comment beside it ("the original comment", at the flags), and it may be wrong for Locoland.
 
 ## How to write them
 
@@ -92,8 +93,11 @@ One value, not a set. The class decides which part of the engine drives the obje
 
 A set. The game's header names none of these bits. RESTool names all of them; we have ours for those whose effect
 we found.
-"The original comment" is the comment of the game's own makers beside the bit, in Russian, translated by paulevs (paulevsGitch, 2026-12-06) - what the makers meant, not checked in this game; a few bits do something else in Locoland (`P_RandSpeed`, `P_NotChangeLinkerCoor`), so trust the Checked column first. The translation was compared with the Russian comments of the bits 0x1, 0x2, 0x4 and 0x2000 - 0x80000000 (wording adjusted in four); the rest were not compared.
 
+"The original comment" is the game's makers' own Russian comment beside the bit, translated by paulevs
+(2026-12-06): what the makers meant, not checked in this game. A few bits do something else in Locoland (`P_RandSpeed`,
+`P_NotChangeLinkerCoor`), so trust the Checked column first. The translation was compared with the Russian comments
+of the bits 0x1, 0x2, 0x4 and 0x2000 - 0x80000000; the others were not compared.
 
 | Written | Also read | Number | What it does | Checked |
 | --- | --- | --- | --- | --- |
@@ -116,10 +120,10 @@ we found.
 | `P_Wave` | `BOBBING` | 0x10000 | bobs up and down, as high as its `altitude` column | yes: the drawing (sine x altitude) |
 | `P_InvisibleForEnemy` | `OWN_ARMY_ONLY` | 0x20000 | only its own army sees it, and it is not painted into the ground (the mines a repair car lays) | yes: `Object_SetArmy`; `MAP_RULES.md` |
 | `P_CreateChildEnd` | | 0x40000 | the original comment: "Child objects are created at the end of the Animation instead of the beginning" | not checked |
-| `P_VertDir` | | 0x80000 | the original comment: "Object have directions in the vertical plane" | not checked |
+| `P_VertDir` | | 0x80000 | the original comment: "The object has directions in the vertical plane" | not checked |
 | `P_MoveWithAnyDirection` | | 0x100000 | the original comment: "The direction of movement does not depend on the direction of object drawing" | not checked |
 | `P_Blur` | | 0x200000 | the original comment: "The object is blurred when moving" | not checked |
-| `P_RandZSpeed` | | 0x400000 | the original comment: "The object is born with a random zspeed in the range -MaxZSpeed ​​- MaxZSpeed" | not checked |
+| `P_RandZSpeed` | | 0x400000 | the original comment: "The object is born with a random zspeed in the range -MaxZSpeed - MaxZSpeed" | not checked |
 | `P_DblLight` | | 0x800000 | the original comment: "Doubles the light of the source" | not checked |
 | `P_OnePhase` | | 0x1000000 | the original comment: "There is no spread in the initial phase of movement" (paulevs's test, 2026-12-06: lights made with it all flicker together) | not checked |
 | `P_NotChangeLinkerCoor` | `GROUND_VARIANT` | 0x2000000 | in Locoland: takes one of its picture's variants from the ground under it. RESTool's name does not fit this game | yes: `Vid_GetTerrainVariant` |
@@ -151,7 +155,8 @@ The game uses `0`, `U_Unit`, `U_Unit|U_Avia`, `U_Avia` and `U_RailWay`.
 
 ### flags - switches of a weapon
 
-A set. The game's weapons use 0x1, 0x8, 0x10, 0x20, 0x40 and 0x80.
+A set. The game's weapons use 0x1, 0x8, 0x10, 0x20, 0x40 and 0x80. A description in brackets is only a guess from the
+name.
 
 | Written | Also read | Number | What it does | Checked |
 | --- | --- | --- | --- | --- |
@@ -293,7 +298,7 @@ code, the scripts' header (`VID_...`, the names the game's own scripts read the 
 | `aim` | **`WeaponAim`** | its aim | header `VID_WEAPONAIM` |
 | `reloadTime` | **`ReloadTime`** | milliseconds between shots | partly |
 | `buildTime` | **`BuildTime`** | milliseconds a factory takes, and its price | header `VID_BUILDTIME`; `Vid_GetBuildTimeSec` |
-| `lifeTime` | (`MaxAmmo`) | how long a thing made from it lives, ms (999999: for ever) | yes: `ObjectExtra_Construct`; header `VID_LIFETIME` |
+| `lifeTime` | (`MaxAmmo`) | how long a thing made from it lives, ms (999999: for ever); counted only for a type the engine marks as needing a timer - a mod's type does not end by it yet ([MODDING.md](MODDING.md), the table near its end) | partly: `ObjectExtra_Construct`; header `VID_LIFETIME` |
 | `ammo` | (`Icon`) | the most shells it carries (999999: no end) | yes: `Engine_UpdateAttack`, `Engine_NeedsService`; header `VID_AMMO` |
 | `army` | **`DefaultArmy`** | the army it is made for | not checked |
 | `behave` | **`DefaultBehave`** | how a unit behaves (above) | yes: `Unit_Construct` |
