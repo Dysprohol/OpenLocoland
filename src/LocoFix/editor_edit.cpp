@@ -2913,6 +2913,22 @@ CarPlan plan_car(POINT mouse) {
     return p;
 }
 
+// How far a car's nearer end is from a point of the map, in the links' measure (y 1.5 times). The walk along the
+// rails stops at a car's rail points, and those are its ends' points and the points their links lead to - up to a
+// whole link past the car's end. On a straight line the links are short, but on a diagonal one a link is about 52
+// in that measure, so on the side where the next point lies past the train's end a car clicked 70 px from the
+// train still met it "3 px along the rails" and was coupled, while on the other side 56 px was already too far
+// (the maintainer, 2026-12-06: a car added to a diagonal train is not understood as at a level or upright one).
+// The car's own end is the measure now, the same on every side and every slope.
+float end_gap(uint8_t* c, float x, float y) {
+    float best = 1e9f;
+    for (bool front : {true, false}) {
+        float ex, ey, ez;
+        if (end_point(c, front, ex, ey, ez)) best = (std::min)(best, std::hypot(ex - x, (ey - y) * 1.5f));
+    }
+    return best;
+}
+
 CarPlan plan_car_at(float sx, float sy) {
     CarPlan p;
     p.spot = track_spot(sx, sy, CAR_REACH);
@@ -2946,7 +2962,7 @@ CarPlan plan_car_at(float sx, float sy) {
             p.why = {"WhyCarOtherArmy", "a train of another army ends here (A: the army placed)"};
             return p;
         }
-    } else if (hit.car && is_end(hit.car)) {
+    } else if (hit.car && is_end(hit.car) && end_gap(hit.car, p.spot.x, p.spot.y) <= PLACE_COUPLE_REACH) {
         p.couple_to = hit.car;
         p.couple_cost = hit.cost;
         p.path = hit.path;

@@ -1892,6 +1892,16 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       rivets, a green read-out), centred on the row, between the frame (z 2220) and the lamp (2230). Checked in
       the test rig at 1920x1080 in English and Hungarian (the longest text fits in the read-out). Not checked:
       1024x768, the other packs, a click on the plate.
+  171. a car placed at a train on a diagonal track is coupled as on a straight one (`editor_edit.cpp` `end_gap`,
+      `plan_car_at`; the maintainer, 2026-12-06: the editor "does not understand that one adds a car to a diagonal
+      train as to a level or upright one"). The walk along the rails stopped at a car's rail points - its ends'
+      points and the points their links lead to, up to a whole link past its end - and a diagonal link is about 52
+      in the links' measure, so on one side of a diagonal train a car clicked 70 px from the engine still coupled
+      ("3 px along the rails") while on the other 56 px was too far. Now the car's own nearer end must be within
+      PLACE_COUPLE_REACH. Checked in the test rig (an engine on Shen-Ka-Doo's diagonal run at 323,1128, a gun car
+      clicked 44-70 px from it on both sides, each undone): coupled at 44-50 px on one side and 44 on the other, alone
+      from 56 on both (before: 44-70 coupled on one side, 44-50 on the other); POLIGON's straight line as before (55
+      coupled, 70 and 100 alone).
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
