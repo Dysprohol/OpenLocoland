@@ -1,6 +1,6 @@
 --- maps/script/ai_default_event_inherit.lgc
 +++ maps/script/ai_default_event_inherit.lgc
-@@ -141,4 +141,27 @@
+@@ -141,4 +141,24 @@
  
  
 +// OpenLocoland: on our maps (CUSTOM_MAP) the capture flash of a fort or a mining plant tints the whole screen in
@@ -16,9 +16,6 @@
 +#ifdef PLAYER_SIDE
 +  side=PLAYER_SIDE;
 +#endif
-+#ifndef SIDE_COLOURS
-+  side=0;
-+#endif
 +  c=army;
 +  if( army==0 ) c=side;
 +  else if( army==side ) c=0;
@@ -28,7 +25,7 @@
 +#endif
  dBuildingCapture(int building)
  {
-@@ -156,5 +179,9 @@
+@@ -156,5 +176,9 @@
      if(!Action(building,act_getarmy,0,0)) 
      {
 +#ifdef CUSTOM_MAP
@@ -38,7 +35,7 @@
 +#endif
      }
      else
-@@ -168,5 +195,9 @@
+@@ -168,5 +192,9 @@
          if(ai_trains_target[ii]==building)
            ai_trains_target[ii]=0;
 +#ifdef CUSTOM_MAP
