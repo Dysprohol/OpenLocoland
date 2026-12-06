@@ -235,8 +235,17 @@ question, next to YES, EXIT TO MAIN MENU; a click on the row (the lamp or the te
 screen point on the click's frame, as the custom page does) starts the game again in editor mode on
 the map. Since v0.2.13 the menu's first page - the one Esc opens, with the map's title, its briefing
 and CONTINUE GAME - has the row too, so the way back is one click from Esc; the click does what the exit
-page's does. It has one place, which the text never reaches: the text box's last line (14 lines above the
-button bar), at its right, just over the bar. The engine does not wrap or cut a text (`Text_Draw`, 0x40c660:
+page's does. It stands outside the screen, on the panel's frame: the riveted brass strip under the button
+bar, centred between the bottom-left hand-wheel and the pipes on the right (the maintainer's choice of
+2026-12-06; `EDITOR_ROW_UNDER_X` -58 and `_Y` 169 from the page's middle, the lamp 8 px left of the row's
+start, the text's width taken as 8 px a letter, so the row is centred in every language). The green menu font
+alone was hard to read on the brass, so the text has a dark outline: the same text four times one pixel left,
+right, up and down in the menu font's dark copy (VID 1203, `tools/patch_data.py` `SHADOW_FONTS`), a z below it.
+The longest text, Hungarian VISSZA A SZERKESZTOBE (21 letters, 192 px with the lamp), fits the strip (about
+258 px) with room on both sides; none was shortened. The bar itself is as before (CONTINUE GAME, the page
+buttons), and the text box keeps all its 14 lines. Until then (v0.2.13 - 2026-12-06) the row stood on the
+text box's last line at its right, just over the bar, which the text left to it (13 lines a page, below), and it
+looked squeezed against the briefing's last line. The engine does not wrap or cut a text (`Text_Draw`, 0x40c660:
 a line end goes one line down), so a page file of 14 lines filled the box and its last line ran under the row
 (the maintainer's test of 2026-12-02: Shen-Ka-Doo's one page of 14 lines, its "GLORY!" beside the row), and a
 longer one ran on over the bar. Now LocoFix gives the menus the pages as the screen shows them
@@ -244,9 +253,15 @@ longer one ran on over the bar. Now LocoFix gives the menus the pages as the scr
 v0.2.14-beta.4, the engine's `TrainProperty` (engine.md "LocoFix's own script functions") -,
 `BriefingPageFile(list, page, lines) 213` and `BriefingPageText(list, page, lines) 214`): a page file that
 fits is one page, printed from its file as before; a longer one goes on to the next page, as the game's
-briefings are cut into files, its pieces printed as texts (`PrintText` of the lines). With the row a page
-holds 13 lines, without it 14 - the custom maps page's briefing too (`game/maps/menu.lgc.patch`), and a
-campaign mission played from the menu, whose pages fit, is printed as it was. Until 2026-12-02 the row had
+briefings are cut into files, its pieces printed as texts (`PrintText` of the lines). A page holds 14 lines,
+with the row too since it went under the bar (13 with it until 2026-12-06) - the custom maps page's briefing
+too (`game/maps/menu.lgc.patch`), and a campaign mission played from the menu, whose pages fit, is printed as
+it was. Checked in the rig (2026-12-06, the notes' editor-back-bar sheets): Run the level of Shen-Ka-Doo in
+all six languages at 1024 x 768 and in English and Hungarian at 1366 x 768, 1920 x 1080 and 2560 x 1440 -
+its 14 lines on one page and the row on the frame; POLIGON in English and Polish - the row there on both
+pages, the next page's button and a click on the row (the editor held the level again); CONTINUE GAME; Play
+the map of a saved POLIGON copy - the row, and a click back to the editor on the map; mission 1 and POLIGON
+loaded without the editor - no row. Until 2026-12-02 the row had
 three places (under a page of at most 10 lines, beside a title that left room, else at the bottom). Seen in
 the rig: Run the level of Shen-Ka-Doo in English at 1024 x 768 - 13 lines, the row alone on the last line,
 the next page's button in the bar (with the row 2 pixels higher than now, where the lamp's glow touched the

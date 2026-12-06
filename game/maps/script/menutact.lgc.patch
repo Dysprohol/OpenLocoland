@@ -4,7 +4,7 @@
  int curr_player=0;
 +#include "maps\script\optfields.lgc"   // LocoFix's own fields on the settings page (the minimap's size)
  int usermenu_created=0, levelmenu_created=0, creditsmenu_created=0,helpmenu_created=0,exitmenu_created=0,optionsmenu_created=0;
-@@ -75,2 +76,26 @@
+@@ -75,2 +76,30 @@
  int mouse_swap=0;
 +// The Esc menu of a map played from the editor (LocoFix's File > Play the map; src/LocoFix/restart.cpp,
 +// the numbers are free in export.lgc): its first page (the briefing) and its exit page have BACK TO THE
@@ -15,14 +15,18 @@
 +extern BackToEditor() 203;
 +int menu_editor_lamp=0,menu_editor_text=0,menu_editor_how=0,menu_editor_hold=0;
 +int menu_editor_x=0,menu_editor_y=0,menu_editor_w=0;
++int menu_editor_dark1=0,menu_editor_dark2=0,menu_editor_dark3=0,menu_editor_dark4=0;
 +// the row's places, from the page's middle (MAIN_X, MAIN_Y; the lamp's middle): under the text on the exit
-+// page; on the briefing always the text box's last line, at its right, which the text then leaves to it (its
-+// pages are of BRIEF_LINES-1 lines, a longer one goes on to the next page)
++// page; on the briefing outside the screen, on the frame's riveted strip under the button bar, centred
++// between the hand-wheel and the pipes (EDITOR_ROW_UNDER_X its middle), so the text keeps all its lines -
++// there the green letters get a dark outline (EDITOR_ROW_DARK: the menu font's dark copy, tools/patch_data.py
++// SHADOW_FONTS) to read on the brass
 +#define EDITOR_ROW_X -150
 +#define EDITOR_ROW_Y 80
-+#define EDITOR_ROW_RIGHT 178
-+#define EDITOR_ROW_LOW_Y 108
++#define EDITOR_ROW_UNDER_X -58
++#define EDITOR_ROW_UNDER_Y 169
 +#define EDITOR_ROW_CHAR 8
++#define EDITOR_ROW_DARK 1203
 +// The briefing's pages as the screen shows them (src/LocoFix/briefing_pages.cpp): its box holds BRIEF_LINES
 +// lines above the button bar, a page file longer than that goes on to the next page.
 +extern BriefingPages(string list,int lines) 215;
@@ -31,13 +35,17 @@
 +#define BRIEF_LINES 14
 +int menu_brief_pages=0;
  
-@@ -81,2 +106,48 @@
+@@ -81,2 +110,61 @@
    Y=yyy-(SCR_DEF_Y-SCRY)/2;
 +}
 +KillEditorRow()
 +{
 +  if(menu_editor_lamp){ Destroy(menu_editor_lamp); menu_editor_lamp=0;}
 +  if(menu_editor_text){ Destroy(menu_editor_text); menu_editor_text=0;}
++  if(menu_editor_dark1){ Destroy(menu_editor_dark1); menu_editor_dark1=0;}
++  if(menu_editor_dark2){ Destroy(menu_editor_dark2); menu_editor_dark2=0;}
++  if(menu_editor_dark3){ Destroy(menu_editor_dark3); menu_editor_dark3=0;}
++  if(menu_editor_dark4){ Destroy(menu_editor_dark4); menu_editor_dark4=0;}
 +}
 +EditorRowText()
 +{
@@ -54,12 +62,21 @@
 +  Action(menu_editor_lamp,act_menustandup,0,0);
 +  menu_editor_text=PrintText(X+x+16,Y+y-6+2300,2300,back,2);
 +}
-+// the briefing's row: the text box's last line, at its right
++// the briefing's row: on the frame under the button bar, centred (the lamp from 8 left of its middle, the text
++// 16 right of it)
 +EditorRowOnBriefing()
 +{
 +  string back;
++  int x,y;
 +  back=EditorRowText();
-+  EditorRowCreate(EDITOR_ROW_RIGHT-strlen(back)*EDITOR_ROW_CHAR-16,EDITOR_ROW_LOW_Y,back);
++  x=EDITOR_ROW_UNDER_X-4-strlen(back)*EDITOR_ROW_CHAR/2;
++  y=EDITOR_ROW_UNDER_Y;
++  EditorRowCreate(x,y,back);
++  // the outline a pixel round the letters, under them (a smaller z)
++  menu_editor_dark1=PrintText(X+x+16-1,Y+y-6+2299,2299,back,EDITOR_ROW_DARK);
++  menu_editor_dark2=PrintText(X+x+16+1,Y+y-6+2299,2299,back,EDITOR_ROW_DARK);
++  menu_editor_dark3=PrintText(X+x+16,Y+y-6-1+2299,2299,back,EDITOR_ROW_DARK);
++  menu_editor_dark4=PrintText(X+x+16,Y+y-6+1+2299,2299,back,EDITOR_ROW_DARK);
 +}
 +// page curr_page of the briefing `list` at `lines` lines a page: a whole page file as the game prints it, a
 +// piece of a longer one as a text
@@ -80,13 +97,13 @@
 +  y=GetScreenInputY();
 +  return x>=X+menu_editor_x-12 && x<X+menu_editor_x+menu_editor_w+4 && y>=Y+menu_editor_y-12 && y<Y+menu_editor_y+12;
  }
-@@ -117,2 +188,5 @@
+@@ -117,2 +205,5 @@
  SetMenuState(int num){
 +  string list;
 +  int lines;
 +  KillEditorRow();
    if (menu_brief_text){ Destroy(menu_brief_text); menu_brief_text=0;}
-@@ -127,11 +201,27 @@
+@@ -127,11 +218,26 @@
    {
 +#ifdef BRIEF_LIST
 +    list=BRIEF_LIST;
@@ -94,8 +111,7 @@
 +    list="maps\\l"+sprintf("%02i",LEVEL+1)+"\\brief.lst";
 +#endif
 +    menu_editor_how=PlayedFromEditor();
-+    lines=BRIEF_LINES;
-+    if(menu_editor_how) lines=BRIEF_LINES-1;   // the box's last line is the row's
++    lines=BRIEF_LINES;   // the row is under the bar, the box keeps all its lines
 +    menu_brief_pages=BriefingPages(list,lines);
 +    if(curr_page>menu_brief_pages-1) curr_page=menu_brief_pages-1;
 +    if(curr_page<0) curr_page=0;
@@ -116,20 +132,20 @@
      menu_start_text=PrintTextAtCenter(X,Y+131+2300,2300,GetString("strings","MenuGame1Go"),2);
 +    if(menu_editor_how) EditorRowOnBriefing();
    }
-@@ -177,2 +267,4 @@
+@@ -177,2 +283,4 @@
       menu_start_text=PrintTextAtCenter(X,Y+131+2300,2300,GetString("strings","MenuGame2Go"),2);
 +     menu_editor_how=PlayedFromEditor();
 +     if(menu_editor_how) EditorRowCreate(EDITOR_ROW_X,EDITOR_ROW_Y,EditorRowText());
    }
-@@ -275,2 +367,3 @@
+@@ -275,2 +383,3 @@
      Genocide(508);
 +    OptFieldsKill();
  
-@@ -301,2 +394,3 @@
+@@ -301,2 +410,3 @@
    MenuCreate(496,1,X+MENU_OPTIONS_SHIFT_X+72+99,Y+MENU_OPTIONS_SHIFT_Y+9,2220);
 +  OptFieldsCreate(X,Y,2220,2300);
    optionsmenu_created=1;
-@@ -477,4 +571,20 @@
+@@ -477,4 +587,20 @@
       {
 -         if(GetCountFromList(load_list)-1>curr_page){ curr_page++;PlaySFX(24);}
 +         if((menu_state==0 && menu_brief_pages-1>curr_page) || (menu_state!=0 && GetCountFromList(load_list)-1>curr_page)){ curr_page++;PlaySFX(24);}
@@ -151,7 +167,7 @@
 +        BackToEditor();
 +        return;
       }
-@@ -492,3 +602,7 @@
+@@ -492,3 +618,7 @@
             Effect(eff_fade,0);
 +#ifdef CUSTOM_MAP
 +           Load(GetString("strings","MapsPath")+CUSTOM_MAP);
@@ -159,15 +175,15 @@
             Load(GetString("strings","MapsPath")+"maps\\l"+sprintf("%02i",LEVEL+1)+"\\l"+sprintf("%02i",LEVEL+1)+".map");
 +#endif
             return;
-@@ -535,2 +649,3 @@
+@@ -535,2 +665,3 @@
       }
 +     OptFieldsClick(mvid);
       if(mvid==495)
-@@ -616,2 +731,3 @@
+@@ -616,2 +747,3 @@
     if(menu_start_text){Destroy(menu_start_text);menu_start_text=0;}
 +   KillEditorRow();
     KillLevelMenu();
-@@ -626,2 +742,3 @@
+@@ -626,2 +758,3 @@
     ScrollLock(0);
 +   if(menu_editor_hold){ menu_editor_hold=0; BackToEditor(); }
  }

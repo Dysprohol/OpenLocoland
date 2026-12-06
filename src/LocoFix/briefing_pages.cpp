@@ -4,10 +4,10 @@
 // and the menus print one file a page (PrintFile, maps\script\menutact.lgc and maps\menu.lgc). The engine
 // does not wrap or cut a text (Text_Draw 0x40c660: a line end goes one line down), and the page's box holds
 // 14 lines above the button bar (docs/dev/formats.md "The custom maps page"): a file longer than that ran
-// down over the bar, and the Esc menu's BACK TO THE EDITOR row, which takes the box's last line, had a 14-line
-// page's last line under it (Shen-Ka-Doo, 2026-12-02).
+// down over the bar, and the Esc menu's BACK TO THE EDITOR row, which took the box's last line until it went under
+// the bar (2026-12-06), had a 14-line page's last line under it (Shen-Ka-Doo, 2026-12-02).
 //
-// So the menus ask LocoFix for the pages of `lines` lines each (14, or 13 with the row): a file that fits is
+// So the menus ask LocoFix for the pages of `lines` lines each (14): a file that fits is
 // one page and is printed as before, from its file; a longer one goes on to the next page, as the game's own
 // briefings are cut into files, its pieces printed as texts. Three script functions (game/maps/menu.lgc.patch,
 // game/maps/script/menutact.lgc.patch; numbers the engine does not implement - tools/test_script_externs.py):

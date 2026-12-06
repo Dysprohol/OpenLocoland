@@ -1838,6 +1838,14 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       2026-12-06). Checked in the test rig on POLIGON (a gun wagon at 40 % taken to army 1 with the repair point
       beside it, driven through it): before, 100 % and one fire left; now none. A train damaged without a
       capture (in one step or in small hits) burns and is put out at the repair point as before.
+  164. BACK TO THE EDITOR under the Esc menu's button bar (`game/maps/script/menutact.lgc.patch`, editor.md "Back
+      to the editor"; the maintainer's wish of 2026-12-06): on the first page of a map played from the editor (the
+      map's title, its briefing, CONTINUE GAME) the row stood on the text box's last line, just over the bar, and
+      looked squeezed against the briefing's last line. It now stands outside the screen, on the riveted brass strip
+      of the panel's frame under the bar, centred between the hand-wheel and the pipes, its green text outlined in
+      the menu font's dark copy so it reads on the metal; a click on the lamp or the text goes back as before. The
+      briefing's pages hold 14 lines again with the row too (13 since fix 114). The exit page's row (ABORT GAME)
+      is as it was; a mission played from the menu shows no row.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
