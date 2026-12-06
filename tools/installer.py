@@ -2225,8 +2225,7 @@ class Installer:
         self.refresh()
 
     def run_game(self):
-        target = self.target.get().strip()
-        os.startfile(os.path.join(target, "Locoland.exe"), cwd=target)   # as a double-click starts it
+        start_game(self.target.get().strip())
 
     def poll(self):
         try:
@@ -2342,6 +2341,24 @@ def window_target(a):
     return find_install()
 
 
+def start_game(target, as_child=False):
+    """Starts the installed game the way a double click in Explorer does: Explorer is asked to open
+    Locoland.exe, so the game is the shell's process and not Setup's child. Started as Setup's own child
+    (os.startfile from the frozen Setup, as until v0.2.14) the game loaded Windows' DDRAW.dll from System32
+    instead of dgVoodoo's beside it - its list of resolutions was empty (the maintainer's copy, 2026-12-06:
+    LocoFix.log "DDraw.dll NOT the game folder's"). `as_child` is that old way, kept for the test rig's
+    comparison (--run-game-child)."""
+    exe = os.path.join(target, "Locoland.exe")
+    if not as_child:
+        import subprocess
+        try:
+            subprocess.Popen([os.path.join(os.environ.get("SystemRoot", "C:\\Windows"), "explorer.exe"), exe])
+            return
+        except OSError:
+            pass   # no Explorer to ask: the old way is better than nothing
+    os.startfile(exe, cwd=target)
+
+
 def main():
     import argparse
     codes = [c for c, _ in UI_LANGUAGES]
@@ -2366,6 +2383,10 @@ def main():
                    "; tests: a folder with only some languages)")
     # tests: the shortcuts go into <folder>\Desktop and <folder>\Programs\OpenLocoland, never the real ones
     p.add_argument("--shortcut-root", help=argparse.SUPPRESS)
+    # for the test rig: start the installed game as the window's button does (--run-game) or as Setup's own
+    # child, the way of v0.2.14 and before (--run-game-child), and exit
+    p.add_argument("--run-game", action="store_true", help=argparse.SUPPRESS)
+    p.add_argument("--run-game-child", action="store_true", help=argparse.SUPPRESS)
     # tests: the process ends hard at that point of the install, as a kill there would end it
     p.add_argument("--test-stop", choices=["built", "before-journal", "moving", "record"], help=argparse.SUPPRESS)
     p.add_argument("--test-free-mb", type=int, help=argparse.SUPPRESS)   # tests: the free space the check sees
@@ -2374,6 +2395,9 @@ def main():
     # tests: Setup's own state (the remembered install) in that folder instead of %LOCALAPPDATA%\OpenLocoland
     p.add_argument("--state-folder", help=argparse.SUPPRESS)
     a = p.parse_args()
+    if (a.run_game or a.run_game_child) and a.target:
+        start_game(os.path.abspath(a.target), as_child=a.run_game_child)
+        return
     if a.shortcut_root:
         global SHORTCUT_ROOT
         SHORTCUT_ROOT = os.path.abspath(a.shortcut_root)

@@ -1855,6 +1855,14 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       the maintainer decides). A map without PLAYER_SIDE compiles the old line, so the missions and older maps are as
       they were; a map gets it when it is saved again. Not yet checked in the game on screen; the forts' and mines'
       flashes (`dBuildingCapture`, shared with the missions) are as they were.
+  166. Setup's button that starts the game asks Explorer to open `Locoland.exe` (`tools/installer.py`
+      `start_game`), so the game is the shell's process and not Setup's child. Started as Setup's child
+      (`os.startfile` from the frozen Setup), the game on the maintainer's computer loaded Windows' own
+      `DDRAW.dll` from System32 instead of dgVoodoo's beside it, and the launcher's list of resolutions was empty
+      (v0.2.14, 2026-12-06: `LocoFix.log` "DDraw.dll NOT the game folder's"; started from its shortcut the same
+      install was fine). In a fresh box of the test rig both ways load dgVoodoo's - the fault was not
+      reproduced there - and with the new way the game's parent process is Explorer (hidden options
+      `--run-game` and `--run-game-child` for that test). Not yet confirmed on the computer that showed it.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
