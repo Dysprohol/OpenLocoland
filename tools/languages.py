@@ -32,7 +32,8 @@ labels for the language) and in game/ the texts, by kind (pack_path gives each o
 the pack):
 
     game/strings.override.ini        strings.ini (changes, see patch_text.py)
-    game/briefings/<map>/*.txt       maps\<map>\ (the missions', sandbox's and template's texts)
+    game/briefings/<map>/*.txt       maps\<map>\ (the missions', sandbox's and template's texts;
+                                     <campaign>/<map>/ for a campaign's map, maps\<campaign>\<map>\)
     game/menus/*.txt                 maps\ (the menu's pages)
     game/editor/*.txt                maps\ (the editor's help pages)
     game/scripts/*.lgc.patch         maps\script\ (the developer mode scripts)
@@ -146,8 +147,8 @@ def pack_path(rel):
     if parts[1:] == ["strings.override.ini"]:
         return name
     kind = parts[1] if len(parts) > 2 else None
-    if kind == "briefings" and len(parts) == 4:
-        return os.path.join("maps", parts[2], name)
+    if kind == "briefings" and len(parts) in (4, 5):
+        return os.path.join("maps", *parts[2:-1], name)
     if kind in ("menus", "editor") and len(parts) == 3:
         return os.path.join("maps", name)
     if kind == "scripts" and len(parts) == 3:

@@ -388,7 +388,7 @@ backward-compatible hooks in `basefunctions.lgc` and `menuend.lgc`), `win.txt` a
 `loose.txt`, and the briefing of the Esc menu: `BRIEF_LIST` names the pages (`brief.lst`:
 `brief.txt`, `brief2.txt` with hints, `hiscores.txt`; in the pack's code page, at most 44
 characters a line, CRLF; English at the root of a map of the repository and the other
-languages in `lang/<code>/game/briefings/<map>/`, see "Languages") and `BRIEF_HEADER` the title (ASCII - the script is CP1251), hooks in `menutact.lgc`.
+languages in `lang/<code>/game/briefings/<map>/`, a campaign's map in `<campaign>/<map>/` there, see "Languages") and `BRIEF_HEADER` the title (ASCII - the script is CP1251), hooks in `menutact.lgc`.
 Without them a map shows the briefing and the header of mission `LEVEL + 1`. `HISCORES_FILE`
 (hooks in `menuend.lgc`) keeps the map's high score table (`hiscores`, written on a win) and
 its page (`hiscores.txt`) in its own folder - without it a win went into mission 1's table
