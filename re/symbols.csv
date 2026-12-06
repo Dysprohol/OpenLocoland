@@ -949,7 +949,7 @@
 0x449ea0;f;Object_FindTarget;Finds an enemy in weapon range (unit list of the map hash; weapon target mask, army, angle); returns the best target or 0.
 0x44a1a0;f;Object_SpawnChildren;Creates the child objects of the current animation (Vid child[anim] x childCount[anim] at the per-animation offsets); for ANI_FIGHT these are the shots at the goal.
 0x44a7e0;f;Object_PlaySfx;Plays a sound at the object's position (PlaySFXFromCoor relative to the screen centre). ACT_PLAY_SFX.
-0x44a840;f;Object_SetHp;Sets hp; at 0 counts a kill (Vid killed[army]) and starts ANI_DEATH or ANI_DEATH2 (damage over maxHp); at half hp ANI_WOUND and removes the VID +0x234 child (e.g. a damaged part).
+0x44a840;f;Object_SetHp;Sets hp; at 0 counts a kill (Vid killed[army]) and starts ANI_DEATH or ANI_DEATH2 (damage over maxHp); at half hp ANI_WOUND, and back above half removes the first object of the VID +0x234 child (ANI_WOUND's: the fire generator VID 300) from the link chain - one only (BUGS.md F45, LocoFix repair_fire.cpp).
 0x44a920;f;Object_DrawDebugBox;Debug view: draws the object's box coloured by type and its nvid.
 0x44aaf0;f;Object_CreateLinked;Creates the object of the VID link (Vid +0x5c) at its offset and links it (e.g. turret, tower).
 0x44abf0;f;Object_CopyCommandsTo;Copies this object's command stack (up to ACT_STOP_STACK) to another object; used for units built by buildings.

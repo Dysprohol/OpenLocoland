@@ -727,6 +727,23 @@ repair point's one-way push line (push_flag 1, as the missions have it) the trai
 and the wagon came to 75 - full, the player's army has 1.5x hp - as it passed), and takes over
 enemy wagons brought by a locomotive of another army.
 
+**Fire on damaged cars**: at half hp `Object_SetHp` (0x44a840) starts ANI_WOUND, whose child is
+for every car and gun the fire generator VID 300 - a Linker (B_LINKER, `Linker.parent` +0x80) that
+`World_CreateObject` appends to the object's link chain and whose STAND throws the flames VID 730
+(no frames of its own, `vid\empty.vid`). A gun wagon's gun burns on its own: `Engine_Action` passes
+the damage to the gun while it is there (the health bar shows the gun's hp, `Object_GetHp255`), so a
+wagon can have two fires, its own and the gun's. When the hp rises above half again - a repair
+point's or the repair car's repair, any heal - `Object_SetHp` deletes the first object of that VID in
+the link chain (`Object_DeleteLinkedOfVid`), one only. `Object_SetArmy` (a capture, ACT_SET_ARMY)
+changes the army first and then sets the hp scaled to the new army's maximum, so `Object_SetHp`
+compares the old hp, still of the old army's scale, with the new army's half: a car taken from the
+player's army (1.5x hp) to another at 34-50 % of its hp starts ANI_WOUND a second time and gets a
+second fire, and a repair later deletes one of the two - the car stood at the repair point whole
+and burning (the maintainer's report of 2026-12-06, an enemy repair point that took over the
+player's wagons; reproduced in the test rig, `BUGS.md` F45). LocoFix `repair_fire.cpp` hooks
+`Object_SetHp`: after a rise above half it deletes every fire generator of the object's own (the
+Linkers of its ANI_WOUND child VID whose parent it is) that is still linked.
+
 **Factories** (B_DEPO) build cars from a queue of up to 10 VIDs (`Depo_AddToQueue`...
 `Depo_ReleaseUnit`); the price is the build time in seconds, taken from `Player.money`. A built
 car appears at the factory (objects in the way are deleted), gets the factory's train number and

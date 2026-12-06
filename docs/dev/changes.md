@@ -1830,6 +1830,14 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       only `briefings/<map>/` and left a campaign's `<campaign>/<map>/` out of the pack (and out of `check_lang`).
       Checked in the rig in all six languages at 1024x768 and 1920x1080: the objectives at the start, the briefing
       page of the Esc menu and the win text.
+  163. a repaired car keeps none of its fires (`repair_fire.cpp`, `BUGS.md` F45, engine.md "Fire on damaged
+      cars"): a hook at `Object_SetHp` (0x44a840) deletes, after a rise of the hp above half, every fire generator
+      (VID 300, its ANI_WOUND child) the object still has linked of its own. The engine deletes one only, and a car
+      taken from the player's army to another at 34-50 % of its hp (`Object_SetArmy`: an enemy repair point taking
+      over the player's wagons) has two - repaired, it burned on at full hp (the maintainer's report of
+      2026-12-06). Checked in the test rig on POLIGON (a gun wagon at 40 % taken to army 1 with the repair point
+      beside it, driven through it): before, 100 % and one fire left; now none. A train damaged without a
+      capture (in one step or in small hits) burns and is put out at the repair point as before.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
