@@ -1820,8 +1820,8 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       found by the release gate in the test rig, closing the window during an update. Now a message in the window's
       language says to wait until it has finished, and the window stays.
   162. Shen-Ka-Doo's texts (Alternative Story's mission 1; `game/maps.new/alternative_story/SHEN-KA-DOO/`) follow
-      the map as it now plays and are in every pack: the briefing keeps owczar's words and says that our trains from
-      the south take the factory and repair depot there and that the enemy rebuilds its trains while its production
+      the map as it now plays and are in every pack: the briefing keeps owczar's words and says that we come tonight (the
+      map starts at night), that our trains from the south take the factory and repair depot there and that the enemy rebuilds its trains while its production
       stands; the objectives name the factory, which the win needs (all of the enemy's units, its factory among
       them). The briefing was hard-wrapped with words alone on a line, trailing spaces and 14 lines (the Esc menu's
       page holds 13); now 13 lines at most in every language, the objectives 2 lines (a third was pushed
