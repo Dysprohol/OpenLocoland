@@ -26,6 +26,7 @@
 #include "draw_shaders_ps_draw.h"
 #include "draw_shaders_ps_fill.h"
 #include "draw_shaders_ps_fill_depth.h"
+#include "draw_shaders_ps_read16.h"
 #include "draw_shaders_ps_write_back.h"
 #include "draw_shaders_vs_draw.h"
 #include "draw_shaders_vs_quad.h"
@@ -114,6 +115,7 @@ public:
     void free(GpuImage* image) override;
     void upload(GpuImage* image, const RECT& rect, const uint32_t* rgba, int pitch) override;
     void read(GpuImage* image, const RECT& rect, uint32_t* rgba, int pitch) override;
+    void read16(GpuImage* image, const RECT& rect, uint16_t* pixels, int pitch, bool r565) override;
     void upload_depth(GpuImage* depth, const RECT& rect, const uint16_t* values, int pitch) override;
     bool read_depth(GpuImage* depth, const RECT& rect, uint16_t* values, int pitch) override;
     void fill(GpuImage* image, const RECT& rect, uint32_t rgba) override;
@@ -162,6 +164,11 @@ private:
     ID3D11PixelShader* ps_write_back_ = nullptr;
     ID3D11PixelShader* ps_fill_ = nullptr;
     ID3D11PixelShader* ps_fill_depth_ = nullptr;
+    ID3D11PixelShader* ps_read16_ = nullptr;
+    ID3D11Texture2D* cut_ = nullptr;           // read16's R16_UINT target, its view and its staging copy
+    ID3D11RenderTargetView* cut_view_ = nullptr;
+    ID3D11Texture2D* cut_staging_ = nullptr;
+    int cut_w_ = 0, cut_h_ = 0;
     ID3D11InputLayout* layout_ = nullptr;
     ID3D11Buffer* vertices_ = nullptr;
     UINT vertex_capacity_ = 0, vertex_used_ = 0;
@@ -197,6 +204,9 @@ D3D11Backend::~D3D11Backend() {
         release(s->view);
         release(s->texture);
     }
+    release(cut_view_);
+    release(cut_);
+    release(cut_staging_);
     release(no_blend_);
     release(no_depth_);
     release(depth_always_);
@@ -207,7 +217,7 @@ D3D11Backend::~D3D11Backend() {
     release(draw_constants_);
     release(quad_constants_);
     release(layout_);
-    for (ID3D11PixelShader** ps : {&ps_draw_, &ps_copy_, &ps_copy_key_, &ps_copy_cut_, &ps_depth_, &ps_write_back_, &ps_fill_, &ps_fill_depth_})
+    for (ID3D11PixelShader** ps : {&ps_draw_, &ps_copy_, &ps_copy_key_, &ps_copy_cut_, &ps_depth_, &ps_write_back_, &ps_fill_, &ps_fill_depth_, &ps_read16_})
         release(*ps);
     release(vs_draw_);
     release(vs_quad_);
@@ -277,7 +287,8 @@ bool D3D11Backend::start(bool force_warp, std::string& why) {
               SUCCEEDED(device_->CreatePixelShader(g_ps_depth, sizeof g_ps_depth, nullptr, &ps_depth_)) &&
               SUCCEEDED(device_->CreatePixelShader(g_ps_write_back, sizeof g_ps_write_back, nullptr, &ps_write_back_)) &&
               SUCCEEDED(device_->CreatePixelShader(g_ps_fill, sizeof g_ps_fill, nullptr, &ps_fill_)) &&
-              SUCCEEDED(device_->CreatePixelShader(g_ps_fill_depth, sizeof g_ps_fill_depth, nullptr, &ps_fill_depth_));
+              SUCCEEDED(device_->CreatePixelShader(g_ps_fill_depth, sizeof g_ps_fill_depth, nullptr, &ps_fill_depth_)) &&
+              SUCCEEDED(device_->CreatePixelShader(g_ps_read16, sizeof g_ps_read16, nullptr, &ps_read16_));
     const D3D11_INPUT_ELEMENT_DESC elements[] = {
         {"POSITION", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0},
         {"COLOR", 0, DXGI_FORMAT_R8G8B8A8_UNORM, 0, 16, D3D11_INPUT_PER_VERTEX_DATA, 0},
@@ -428,6 +439,45 @@ void D3D11Backend::read(GpuImage* image, const RECT& r, uint32_t* rgba, int pitc
         std::memcpy(reinterpret_cast<uint8_t*>(rgba) + (y - r.top) * pitch,
                     static_cast<const uint8_t*>(m.pData) + y * m.RowPitch + r.left * 4, w * 4);
     context_->Unmap(s.texture, 0);
+}
+
+void D3D11Backend::read16(GpuImage* image, const RECT& r, uint16_t* pixels, int pitch, bool r565) {
+    if (!image || r.right <= r.left || r.bottom <= r.top) return;
+    const int w = r.right - r.left, h = r.bottom - r.top;
+    if (!cut_ || cut_w_ < w || cut_h_ < h) {
+        release(cut_view_);
+        release(cut_);
+        release(cut_staging_);
+        D3D11_TEXTURE2D_DESC d = {};
+        d.Width = (std::max)(w, cut_w_);
+        d.Height = (std::max)(h, cut_h_);
+        d.MipLevels = 1;
+        d.ArraySize = 1;
+        d.Format = DXGI_FORMAT_R16_UINT;
+        d.SampleDesc.Count = 1;
+        d.Usage = D3D11_USAGE_DEFAULT;
+        d.BindFlags = D3D11_BIND_RENDER_TARGET;
+        if (FAILED(device_->CreateTexture2D(&d, nullptr, &cut_)) || FAILED(device_->CreateRenderTargetView(cut_, nullptr, &cut_view_)))
+            return;
+        d.Usage = D3D11_USAGE_STAGING;
+        d.BindFlags = 0;
+        d.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+        if (FAILED(device_->CreateTexture2D(&d, nullptr, &cut_staging_))) return;
+        cut_w_ = d.Width;
+        cut_h_ = d.Height;
+    }
+    const float k[4] = {0, r565 ? 1.0f : 0.0f, 0, 0};
+    const RECT dst = {0, 0, w, h};
+    quad(cut_view_, nullptr, cut_w_, cut_h_, dst, image->view, 0, 0, r, ps_read16_, k, nullptr, false);
+    context_->OMSetRenderTargets(0, nullptr, nullptr);
+    const D3D11_BOX box = {0, 0, 0, static_cast<UINT>(w), static_cast<UINT>(h), 1};
+    context_->CopySubresourceRegion(cut_staging_, 0, 0, 0, 0, cut_, 0, &box);
+    D3D11_MAPPED_SUBRESOURCE m;
+    if (FAILED(context_->Map(cut_staging_, 0, D3D11_MAP_READ, 0, &m))) return;
+    for (int y = 0; y < h; ++y)
+        std::memcpy(reinterpret_cast<uint8_t*>(pixels) + y * pitch, static_cast<const uint8_t*>(m.pData) + y * m.RowPitch,
+                    static_cast<size_t>(w) * 2);
+    context_->Unmap(cut_staging_, 0);
 }
 
 void D3D11Backend::quad(ID3D11RenderTargetView* target, ID3D11DepthStencilView* depth, int target_w, int target_h,

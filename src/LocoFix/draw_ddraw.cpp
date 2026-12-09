@@ -295,6 +295,8 @@ void Surface::read_back(const RECT&) {
     const RECT whole = {0, 0, width(), height()};
     if (z_buffer()) {
         backend()->read_depth(gpu_, whole, reinterpret_cast<uint16_t*>(bits_.data()), pitch_);
+    } else if (format_ == Format::R5G6B5 || format_ == Format::X1R5G5B5) {   // the back buffer: cut on the card
+        backend()->read16(gpu_, whole, reinterpret_cast<uint16_t*>(bits_.data()), pitch_, format_ == Format::R5G6B5);
     } else {
         std::vector<uint32_t> row(static_cast<size_t>(width()) * height());
         backend()->read(gpu_, whole, row.data(), width() * 4);
@@ -560,13 +562,8 @@ STDMETHODIMP Surface::Flip(LPDIRECTDRAWSURFACE7, DWORD) {
     RECT client;
     GetClientRect(window, &client);
     // the mode's picture over the window keeping its proportions (dgVoodoo's ScalingMode = stretched_ar)
-    const int cw = client.right, ch = client.bottom, w = back_->width(), h = back_->height();
-    int tw = cw, th = cw * h / (w ? w : 1);
-    if (th > ch) {
-        th = ch;
-        tw = ch * w / (h ? h : 1);
-    }
-    const RECT d = {(cw - tw) / 2, (ch - th) / 2, (cw - tw) / 2 + tw, (ch - th) / 2 + th};
+    const int w = back_->width(), h = back_->height();
+    const RECT d = full_screen_picture(client.right, client.bottom);
     if (GpuImage* image = back_->image()) {
         backend()->present(window, image, {0, 0, w, h}, d, false);
         note_presented(image, {0, 0, w, h});
@@ -975,9 +972,12 @@ STDMETHODIMP DirectDraw::EnumDisplayModes(DWORD, LPDDSURFACEDESC2 filter, LPVOID
     if (!callback) return DDERR_INVALIDPARAMS;
     int screen_w, screen_h;
     desktop(screen_w, screen_h);
-    // as dgVoodoo lists them: its few classic modes up to the monitor's size, the monitor's own and those Windows lists
-    // for it, each as P8, 16 and 32 bits
-    static const SIZE standard[] = {{320, 200}, {320, 240}, {512, 384}, {640, 400}, {640, 480}, {800, 600}, {1024, 768}, {1280, 1024}};
+    // as dgVoodoo lists them - its few classic modes up to the monitor's size, the monitor's own and those Windows lists
+    // for it, each as P8, 16 and 32 bits - and the usual wide ones that fit the monitor too: a window of 1600x900 on a
+    // monitor that lists no such mode (the test rig's lists only its own) is played as on any other
+    static const SIZE standard[] = {{320, 200}, {320, 240}, {512, 384}, {640, 400}, {640, 480}, {800, 600}, {1024, 768}, {1280, 1024},
+                                    {1280, 720}, {1280, 800}, {1366, 768}, {1440, 900}, {1600, 900}, {1680, 1050}, {1920, 1080},
+                                    {1920, 1200}, {2560, 1080}, {2560, 1440}, {3440, 1440}, {3840, 2160}};
     std::vector<SIZE> modes;
     auto add = [&](int w, int h) {
         if (w > screen_w || h > screen_h || w <= 0 || h <= 0) return;
@@ -1087,6 +1087,7 @@ STDMETHODIMP DirectDraw::SetDisplayMode(DWORD w, DWORD h, DWORD bpp, DWORD, DWOR
     mode_w_ = static_cast<int>(w);
     mode_h_ = static_cast<int>(h);
     mode_bpp_ = static_cast<int>(bpp);
+    if (full_screen()) full_screen_window(window_, mode_w_, mode_h_);
     patch::log("LocoFixDraw: display mode %lux%lu, %lu bit (the screen keeps its own)", static_cast<unsigned long>(w),
                static_cast<unsigned long>(h), static_cast<unsigned long>(bpp));
     return DD_OK;

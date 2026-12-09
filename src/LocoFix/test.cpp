@@ -238,7 +238,11 @@ LRESULT CALLBACK test_wndproc(HWND window, UINT m, WPARAM w, LPARAM l) {
         patch::log("test: display mode back to %lux%lu (%ld)", g_flip_mode.dmPelsWidth, g_flip_mode.dmPelsHeight, r);
         return 0;
     }
-    if (m == WM_NCHITTEST) l = MAKELPARAM(g_cursor.x, g_cursor.y);
+    if (m == WM_NCHITTEST) {   // the virtual cursor, through the exe's GetCursorPos (LocoFixDraw's full screen maps it to the mode)
+        POINT c = g_cursor;
+        (*reinterpret_cast<BOOL(WINAPI**)(POINT*)>(IAT_GetCursorPos))(&c);
+        l = MAKELPARAM(c.x, c.y);
+    }
     if (m == WM_ACTIVATEAPP && !w) return 0;   // the game keeps running behind other windows
     if (m == WM_SHOWWINDOW && w && !g_activated) {
         g_activated = true;

@@ -11,6 +11,7 @@
 // entry: ps_depth ps_4_0
 // entry: ps_write_back ps_4_0
 // entry: ps_fill ps_4_0
+// entry: ps_read16 ps_4_0
 // entry: ps_fill_depth ps_4_0
 
 // ---- Direct3D 7's pre-transformed vertices with its fixed-function stage 0 ----
@@ -205,4 +206,9 @@ float4 ps_fill(QuadOut i) : SV_Target {
 
 float ps_fill_depth(QuadOut i) : SV_Depth {
     return g_key.x;
+}
+// A lock's read-back, cut to 16 bits on the card: the source's pixel (by its coordinates, the quad's uv) as the 16-bit
+// value, into an R16_UINT target that is then copied to memory - half the bytes, and no loop over the pixels on the CPU.
+uint ps_read16(QuadOut i) : SV_Target {
+    return cut16(g_source.Load(int3(int2(i.uv), 0)), g_key.y > 0.5);
 }

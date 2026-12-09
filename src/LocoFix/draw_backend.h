@@ -65,6 +65,8 @@ public:
     // Colours as 0xAABBGGRR words (R8G8B8A8 in memory), `pitch` in bytes.
     virtual void upload(GpuImage* image, const RECT& rect, const uint32_t* rgba, int pitch) = 0;
     virtual void read(GpuImage* image, const RECT& rect, uint32_t* rgba, int pitch) = 0;
+    // The same cut to 16 bits on the card (R5G6B5, or X1R5G5B5 for !r565): 16-bit values, `pitch` in bytes.
+    virtual void read16(GpuImage* image, const RECT& rect, uint16_t* pixels, int pitch, bool r565) = 0;
     // 16-bit depth values: written as they are into a depth image, read back from one.
     virtual void upload_depth(GpuImage* depth, const RECT& rect, const uint16_t* values, int pitch) = 0;
     virtual bool read_depth(GpuImage* depth, const RECT& rect, uint16_t* values, int pitch) = 0;

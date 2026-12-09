@@ -17,7 +17,11 @@ namespace drawl {
 Backend* backend();                  // the device, made with the first DirectDraw object
 void unsupported(const char* name);  // one line in LocoFix.log, the first time a method we do not do is called
 void note_presented(GpuImage* image, const RECT& rect);
-void note_depth(GpuImage* depth);   // the z-buffer the engine's depth went into last (test mode's c40091 writes it)   // the picture shown last (test mode's c40090 writes it)
+void note_depth(GpuImage* depth);
+// Full screen (draw_window.cpp): the window over its monitor with the mouse mapped to the mode, and where the mode's
+// picture goes in a client area of cw x ch.
+void full_screen_window(HWND window, int mode_w, int mode_h);
+RECT full_screen_picture(int cw, int ch);   // the z-buffer the engine's depth went into last (test mode's c40091 writes it)   // the picture shown last (test mode's c40090 writes it)
 
 class DirectDraw;
 class Clipper;

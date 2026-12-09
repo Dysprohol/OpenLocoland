@@ -115,6 +115,11 @@ HRESULT WINAPI enumerate_ex(LPDDENUMCALLBACKEXA callback, LPVOID context, DWORD 
     return DD_OK;
 }
 
+// The one place that decides who answers the exe's two DDRAW imports: today LocoFixDraw (create_ex / enumerate_ex) or
+// the DDraw.dll the exe's import loaded (g_create / g_enumerate, dgVoodoo beside the exe). A later choice of another
+// layer from a folder of its own (draw\<name>\, with a short description for the launcher's list) would load that DLL
+// by its full path and put its DirectDrawCreateEx / DirectDrawEnumerateExA here in place of g_create / g_enumerate;
+// the launcher's list (options.cpp) would be filled from the same providers.
 void install_slots() {
     if (g_installed) return;
     g_create = *reinterpret_cast<DirectDrawCreateEx_t*>(IAT_DirectDrawCreateEx);
