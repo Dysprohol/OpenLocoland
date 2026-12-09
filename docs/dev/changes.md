@@ -1911,6 +1911,12 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       (No by default) and sends the folder to the Recycle Bin. Texts in every pack. Checked in the test rig: a
       player's package imported through the file dialog (maps\ProceduralMap, 10 files, on the page at once), and a
       map deleted after Yes, Yes (gone from maps\ and from the page).
+  182. in every game: a faction's grudge goes with its object (`factions.cpp`, from `script_refs.cpp`'s
+      `Object_Destruct`), so a new object at a freed one's address no longer inherits it; the world's layer lists
+      are compacted after every frame whose step did not do it (`layer_lists.cpp`) - with a fixed step the game clock
+      never comes to a multiple of 4 ms, where the engine compacts them; and `EditorBriefing()` and `CustomMapTitle()`
+      are LocoFix's externs 149 and 150, no longer 210 and 211, which `export.lgc` declares as the engine's
+      `GetStatistics` and `CalcStatistics`.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

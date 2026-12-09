@@ -82,7 +82,10 @@ unsigned g_peaceful = 4;
 bool peaceful(int a) { return ((g_peaceful >> a) & 1) != 0 && a > 1; }
 
 // The armies a neutral object answers (bit n: army n), with its VID: an object made later at the
-// same address is another one.
+// same address is another one. The entry goes with its object (factions_object_deleted, from
+// script_refs.cpp's Object_Destruct): with only the VID as a check, a new object of the same VID at a
+// freed object's address took its grudge - where an address is free again differs between two
+// machines, so the network mode's simulation would part (docs/dev/determinism-rules.md).
 struct Grudge {
     void* vid;
     unsigned armies;
@@ -278,6 +281,8 @@ bool script_has_factions(const char* map) {
 }
 
 }  // namespace
+
+void factions_object_deleted(void* object) { g_grudges.erase(object); }
 
 // Whether army 3 of this level is the editor's pirates (FACTIONS): minimap.cpp draws them black.
 // In the campaign army 3 is the money crates and the reinforcements' point locomotive.

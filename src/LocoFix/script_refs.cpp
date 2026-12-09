@@ -44,6 +44,8 @@
 
 void robot_walk_deleting(uint8_t* object);   // robot_walk.cpp
 
+void factions_object_deleted(void* object);   // factions.cpp
+
 namespace {
 
 constexpr uintptr_t OBJECT_DESTRUCT = 0x445cc0;       // void __thiscall Object_Destruct(GameObject*)
@@ -97,6 +99,7 @@ std::string slot_name(const uint8_t* script, int slot) {
 
 void __fastcall object_destruct(uint8_t* object, void* edx) {
     robot_walk_deleting(object);
+    factions_object_deleted(object);   // its grudge goes with it (factions.cpp)
 
     // what the line says, read while the object is whole
     const uint8_t* vid = at<uint8_t*>(object, OBJ_VID);
