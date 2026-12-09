@@ -2306,6 +2306,17 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       kept by `LOCOFIX_UPLOAD_OLD=1` in test mode): the end of the scene 11.1 ms -> 1.0 ms a frame, 65 -> 294
       frames a second; the bar, the minimap and the texts of the two pictures the same pixel for pixel. Not measured
       on the laptop yet.
+  208. a worker pool for loops of our own, and the settings row PROCESSOR CORES: AUTOMATIC / ONE CORE
+      (`thread_pool.cpp`, `editor_ground.cpp`, `shadow_bake.cpp`, `optfields.lgc`; working.md "Threads: the worker
+      pool"). A loop is split over the cores and joined before the call returns; with one thread the same code runs on
+      the game's thread, so the game is whole on one core. Its first users are the editor's ground tools: the relief
+      under a Ground height stroke, a Paint dab, the baked shadows. The engine, the simulation and the scripts stay on
+      one thread. Checked in the test rig: a saved map's picture byte for byte the same with 1 thread, with 8 and on
+      the build before; Ground height at radius 12 from 13.1 to 2.2 ms a frame, baking a whole map's shadows from 93 to
+      19 ms, one thread no slower than before; mission 13 with a fixed seed and step gives the same record with one
+      thread, with the pool and with the pool's parts delayed at random, and the same held frame pixel for pixel; in
+      check mode a worker that calls the engine stops the game with a line in LocoFix.log. Not checked: the row
+      switched during a mission, the memory with eight threads (seven stacks of 256 KB are reserved).
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

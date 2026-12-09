@@ -259,6 +259,54 @@ comparison simple). Checked so (changes.md 202-206): missions 4 and 13 at 800x60
 under dgVoodoo2 and under LocoFixDraw at 800x600 and 1600x900, sound on and every bar shown - the same record over
 100-150 s of play (the box's load decides how many frames a run gets).
 
+**Threads: the worker pool** (`src/LocoFix/thread_pool.h`, `thread_pool.cpp`; stage M2 of the plan for more cores).
+The engine runs on one thread - its C runtime is the single-threaded one, its heap has no lock, the simulation draws its
+random numbers in object order - and so does nearly all of LocoFix. The pool takes a loop of our own and splits it:
+`pool::for_each(count, grain, job)` cuts 0..count into contiguous parts, wakes workers for them, runs parts on the calling
+thread too, and returns when every part is done. That is all it does - fork-join: nothing of a job runs after the call
+returns, no queue lives from one frame to the next, no thread is left running on its own. More cores are help on top: with
+one thread the same job runs on the caller as one part from 0 to count, so the one-core path is not a second
+implementation, and the game is whole and right on one core.
+- *How many.* The settings page's **PROCESSOR CORES** row (`optfields.lgc`, `Cores` of the Players key: "0" or absent
+  AUTOMATIC, "1" ONE CORE; arrows VIDs 962/963): automatic is the cores this process may run on (its affinity) less one,
+  at most 8 threads with the game's; ONE CORE is one. The choice is read at most four times a second, so a click on the
+  page counts from the next split - no restart. The workers are made at the first split that can use them (a game that
+  never splits makes none), named `LocoFix worker <n>` for a debugger, each with 256 KB of stack reserved, not
+  committed. LocoFix.log says the cores and the count (`pool: ...`). `LOCOFIX_POOL_THREADS=<n>` overrides it all (1-16;
+  more than 8 only to measure), and the test command `c40098` switches between one thread and the count in a run.
+- *What a job may touch.* The rule is in `thread_pool.h`, and a user follows it or is not a user: a part reads only inputs
+  that nothing changes while the split runs (arrays of ours, a GRID, the depth or picture memory the caller locked and
+  handed over, constant tables copied out of the engine first) and writes only its own elements of outputs no other part
+  writes; it may use its stack and LocoFix's own heap (LocoFix's runtime is the multithreaded `/MT` one). It never calls
+  the exe (its runtime's `malloc`, `new`, `rand`, `_ftol`, strings, files), never reads or writes the engine's globals or
+  objects (the game thread reads them before the split and hands plain numbers over), never calls Direct3D, DirectDraw,
+  our drawing layer, DirectSound, a window, GDI or the registry, never writes a file or the log, never touches the
+  profiler's counters (the caller times the whole call). A part's bytes depend only on its index range and its inputs,
+  never on which thread runs it or how the range is cut - so 1 thread and 8 give the same bytes; a reduction (a count, a
+  bounding box) goes to an array by part number (`MAX_PARTS`) and is summed after the join. A worker gets the caller's
+  x87 control word and SSE state before its parts, so its arithmetic rounds as the game thread's would.
+- *The check.* Every worker carries a thread-local mark; `patch::log` from a worker is refused and counted, and the game
+  thread says it after the join (`pool: 1 thing a worker may not do (patch::log) - not done`). In test mode,
+  `LOCOFIX_POOL_CHECK=1` makes the exe's code unreadable and its data read-only for the time of every split: a job that
+  calls into the engine or writes one of its globals stops the game at once with `pool: ownership broken - a worker
+  ran the exe at <address> (... called from <address>)` in LocoFix.log and the crash report; `LOCOFIX_POOL_VIOLATE=1`
+  (a worker calls the exe's `rand()`) and `=2` (a worker writes the log) do it on purpose, `LOCOFIX_POOL_JITTER=1` makes
+  every part wait 0-3 ms first, so the parts finish in other orders - the results must not change.
+- *A new user.* Read the loop first: it must be a loop over our own data whose iterations write disjoint elements and
+  read nothing another iteration writes. Where it writes overlapping cells, reads its own output, keeps an order (a list
+  appended to, an undo record), allocates from the engine or calls it, it is not a user as it stands - split it into a
+  pure pass (on the pool) and an ordered pass (on the caller), as the Paint tool's dab is, or leave it. Pick a grain so a
+  part has some thousands of pixels: a split costs a few microseconds and a woken worker more. Then prove it: the same
+  bytes with `LOCOFIX_POOL_THREADS=1` and without (the editor's saved map, a held frame's screenshot), and the time of
+  both in one rig job.
+- *The users* (2026-12-09): the editor's relief (`ground_relief`, a part a run of the picture's columns), a Paint
+  stroke's dab (`ground_paint`, rows; the land after it on the caller) and the baked shadows (`redo_shadows`,
+  `ground_shadows_known`, rows - the objects' strips read first on the caller). Left on one thread: the right button's
+  original and the Water tool (`each_pixel`: a dab changes the heights the next rows read), the gravel bed's band, the
+  simulation, scripts and the engine's drawing (never: the rule above). The lights' fill was tried on the pool and
+  left on one thread: the same picture and the same record, but no faster (mission 13 at 1600x900: 0.61 ms a frame
+  against 0.63). The measurements are in changes.md 208.
+
 **The test rig.** `tools\rig\rig.ps1` runs the tests in Windows Sandbox (the Windows feature
 "Windows Sandbox" must be on), so they neither show on the user's screen nor share his game's
 registry key, and so the guest - a throw-away Windows of its own - can be set up as a test needs:

@@ -121,7 +121,7 @@ Sections: "Changes from the original".
 
 Sections: "Working with the code"; "Resolutions and widescreen"; "Status and known bugs".
 
-Paragraphs: A record of a level's units; The test rig; Zoom with the wheel; Frame rate at high resolutions; CI.
+Paragraphs: A record of a level's units; Threads: the worker pool; The test rig; Zoom with the wheel; Frame rate at high resolutions; CI.
 
 ### [release.md](docs/dev/release.md) (~41 KB)
 
