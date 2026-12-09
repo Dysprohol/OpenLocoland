@@ -6,7 +6,7 @@
 // in a subfolder - maps\custom_story\<campaign>\<map>\<map>.map with its script, texts and brief.lst, its
 // paths naming that folder. A place without a map is "not made yet"; a map whose folder is not there is shown
 // as missing, nothing else. Up to v0.2.15-beta.1 a campaign was a folder of maps\ itself: one copied there by
-// hand is still found and played from there (OLD_PLACE), unless maps\custom_story\ has one of the same folder
+// hand is still found and played from there (old_place), unless maps\custom_story\ has one of the same folder
 // name - a campaign is the player's by that name (its progress c<player>_<campaign>, its page's way), so one
 // name is one campaign, the new place's.
 //
@@ -15,8 +15,8 @@
 // CampaignPlaces(n) 235, and CampaignText(n, m, what) 236 the texts - what 0 the campaign's folder, 1 its
 // title, 2 the folder of mission m's map ("" for a place not made), 3 the mission's title, 4 its author's
 // nick (white), 5 why the map cannot be played ("" when it can: custom_maps.cpp's checks), 6 its .map's game
-// path, 7 its folder's game path (its brief.lst there). A mission's script asks CampaignOfLevel() 232 and CampaignMissionOfLevel() 233 at its
-// start (initdefault.lgc): the campaign and the place of the level being played, from the path the level
+// path, 7 its folder's game path (its brief.lst there). A mission's script asks CampaignOfLevel() 232 and
+// CampaignMissionOfLevel() 233 at its start (initdefault.lgc): the campaign and the place of the level being played, from the path the level
 // was loaded by (custom_maps_level_guard), "" and 0 for any other level - so a win is written to the
 // player's progress of that campaign (menuend.lgc: c<player>_<campaign>, the places won in order) and the
 // menu comes back on the campaign's page.

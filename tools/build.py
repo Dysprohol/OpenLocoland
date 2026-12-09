@@ -55,7 +55,8 @@ Order:
   7. Locoland.exe = Steam.exe after the patches from patch_exe.py (LocoFix loading, launcher).
 Then objects.res gets the values changed in game/objects.override/ (TSV tables, see
 res_tool.py), the maps with a folder in game/maps.override/ get their changed objects
-and every folder in game/maps.new/ is packed as a whole new map (map_tool.py). The logs
+and every folder in game/maps.new/ is packed as a whole new map (map_tool.py; the campaigns'
+maps of game/maps.new/custom_story/ into maps\custom_story\). The logs
 go to logs\ of the target, made here (with the folder there the game writes
 logs\error<date>.log by itself, LocoFix logs\LocoFix.log): the logs an older build's game left
 in the root are moved into it.
