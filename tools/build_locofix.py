@@ -143,7 +143,8 @@ def build(out_dir=OUT_DIR, version=None):
     """Compiles into `out_dir`; with a `version` always (the define changes nothing a date shows)."""
     out_dir = os.path.abspath(out_dir)
     dll = os.path.join(out_dir, "LocoFix.dll")
-    files = glob.glob(os.path.join(SOURCES, "*.cpp")) + glob.glob(os.path.join(SOURCES, "*.h")) + [__file__]
+    files = glob.glob(os.path.join(SOURCES, "*.cpp")) + glob.glob(os.path.join(SOURCES, "*.h")) + \
+        glob.glob(os.path.join(SOURCES, "*.hlsl")) + [__file__]
     if version is None and os.path.isfile(dll) and \
             os.path.getmtime(dll) >= max(os.path.getmtime(p) for p in files):
         return dll
@@ -197,8 +198,24 @@ def fixed_sources():
             pass
 
 
+def shader_entries(sources):
+    """The shaders to compile: (file, entry point, profile) of every `// entry: <name> <profile>` line of the
+    .hlsl files of `sources` (draw_shaders.hlsl: our drawing layer's)."""
+    entries = []
+    for path in sorted(glob.glob(os.path.join(sources, "*.hlsl"))):
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                m = re.match(r"//\s*entry:\s*(\w+)\s+(\w+)", line)
+                if m:
+                    entries.append((os.path.basename(path), m.group(1), m.group(2)))
+    return entries
+
+
 def compile_dll(bat, sources, out_dir, version):
-    """Compiles the .cpp files of `sources` into `out_dir`\\LocoFix.dll, with the version resource."""
+    """Compiles the .cpp files of `sources` into `out_dir`\\LocoFix.dll, with the version resource. The shaders
+    of the .hlsl files are compiled first with the Windows SDK's fxc (vcvars32 puts it on the path) into headers
+    of bytes in `out_dir` (<file>_<entry>.h, the array g_<entry>), which the sources include: the DLL
+    carries them compiled and needs no d3dcompiler at run time."""
     dll = os.path.join(out_dir, "LocoFix.dll")
     script = os.path.join(out_dir, "build.bat")
     # the sources by their names, compiled in their folder (the objects go to out_dir)
@@ -215,9 +232,12 @@ def compile_dll(bat, sources, out_dir, version):
             f.write(f"set _CLUSTER_NETWORK_NAME_={BUILD_HOST}\r\n")
         f.write(f'cd /d "{sources}"\r\n')
         f.write(f'rc /nologo /fo "{out_dir}\\version.res" "{out_dir}\\version.rc" || exit /b 1\r\n')
+        for name, entry, profile in shader_entries(sources):
+            f.write(f'fxc /nologo /O3 /T {profile} /E {entry} /Vn g_{entry} /Fh "{out_dir}\\{name[:-5]}_{entry}.h" '
+                    f'"{name}" >nul || exit /b 1\r\n')
         # /MP: the files compiled side by side on every core (54 s -> 10 s on 12 cores); each file's code is the
         # same as compiled one after another and the link takes them in the same order - the same DLL
-        f.write(f'cl /nologo /O2 /MT /LD /EHsc /utf-8 /W4 /std:c++17 /MP {define}{cpp} "{out_dir}\\version.res" '
+        f.write(f'cl /nologo /O2 /MT /LD /EHsc /utf-8 /W4 /std:c++17 /MP {define}/I"{out_dir}" {cpp} "{out_dir}\\version.res" '
                 f'/Fo"{out_dir}\\\\" /Fe"{dll}" /link user32.lib advapi32.lib winhttp.lib bcrypt.lib '
                 f"shell32.lib ole32.lib delayimp.lib {DELAY_LOAD}\r\n")
     result = subprocess.run(["cmd", "/c", script], capture_output=True, text=True, errors="replace")
