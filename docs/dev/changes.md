@@ -1990,6 +1990,22 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       after a save and a load. A map saved before keeps its runner and the order it gave until it is saved again;
       Run the level writes the new one.
   178. a train's cars in the Arrivals panel and a factory's plan show four at once, scrolled by `[<] [>]` on the CARS:
+  179. a train arrival comes in with the Arrivals panel's first car first, from any entry (the arrivals' runner of
+      `editor_mission.cpp` and `map_tool.py`, `ArrivalNext`, `edit_arrival_ways`; the maintainer's report of
+      2026-12-09: arrivals "should always come in the order set in the editor, not change their layout once the
+      mission starts"). The engine laid an arrival's second car on either side of the first one, and the rest
+      beyond it, so a train came in with its first car first or last - by the entry, and at one entry not the same
+      each time. The editor now works the side out from the rails as it writes the map (the entry's way in, along
+      its line, and whether the track goes on out of the map) and the runner makes the second car on the first
+      one's outer half, where the engine lays it out of the map - or, where the track ends at the entry, makes the
+      train from its last car. No car is made and taken away for it. Checked in the test rig, cars 5,20,25,85 at
+      ten entries (Road to home past the west edge, the north-west corner and the east edge; foundry past the
+      north-east corner): before, the locomotive came in last at six of the nine that brought a train; after,
+      first at all ten. The enemy's, the neutrals' and the waves of a REPEAT in the same order, with their orders;
+      an entry on the map with its line too; a factory's trains as before; the arrivals' list kept its order and
+      numbers after a save and a load. A map saved before keeps its runner and the order it gave until it is saved
+      again; Run the level writes the new one.
+  180. a train's cars in the Arrivals panel and a factory's plan show four at once, scrolled by `[<] [>]` on the CARS:
       row (`editor_rows.cpp` `draw_train_cars`; the maintainer's report of 2026-12-09: "can the train's list be
       scrolled, can five cars be seen at once, is it readable" - with a car picked, two of five were shown): the
       strip's arrows stood at its two ends and took the room of two icons, so a train of five or more showed two

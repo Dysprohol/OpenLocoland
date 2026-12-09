@@ -22889,24 +22889,31 @@ int edit_entry_state(int i) {
     return has_entry_line(d) ? 1 : 2;
 }
 
-// For the runner's arrival_in_x/y[] and arrival_out_x/y[] (editor_mission.cpp, ArrivalNext, ArrivalInward), each
-// arrival's entry past the edge: `first` the rail point a car's length (48 px of track) in from it on the way into the
-// map - along the entry's line, which pushes the train in, else entry_way; the way's last point when it is shorter -,
-// `second` the point OUT_PX along the entry's other link, away
-// from the map, or {0, 0} when the track ends at the entry - as map points (Create's y, its height in it); both {0, 0}
-// for an entry on the map, one without a rail point or without a way in. The runner makes the second car on the first
-// one's outer half - away from `first` -, so the train grows out of the map and its first car comes in first; where
-// the track ends at the entry (`second` {0, 0}) the train can only grow into the map and is made from its last car.
+// For the runner's arrival_in_x/y[] and arrival_out_x/y[] (editor_mission.cpp, ArrivalNext), each arrival's entry: `first`
+// the rail point a car's length (48 px of track) in from it the way the train comes in - along the entry's line, which
+// pushes the train in (an entry past the edge or on the map), else, past the edge, along entry_way -, the way's last
+// point when it is shorter; `second` the point OUT_PX along the entry's other link, out of the map, when a car's
+// length of track goes on there, else {0, 0} (the track ends at the entry). Map points (Create's y, its height in it);
+// both {0, 0} for an entry with neither a line nor, on the map, a way in. Decided here from the rails, before a car is
+// made: the runner makes the second car on the first one's outer half, out along the line from `first` to the entry
+// - the engine lays a car made on an occupied place at the end of the train nearer it -, so the train grows out of
+// the map and its first car comes in first; with `second` {0, 0} it makes the train from its last car, the second
+// car on the inner half. The direction is the entry's, not the first car's: the engine may lay the lone first car
+// a little way in from the entry (46 px on foundry's 3550,86, on its `first`). Each entry's answer goes to
+// LocoFix.log.
 std::vector<std::pair<POINT, POINT>> edit_arrival_ways(const std::vector<Arrival>& list) {
     constexpr float CAR = 48, OUT_PX = 8;
     std::vector<std::pair<POINT, POINT>> out;
-    for (const Arrival& a : list) {
+    for (size_t n = 0; n < list.size(); ++n) {
+        const Arrival& a = list[n];
         POINT in{0, 0}, away{0, 0};
-        uint8_t* d = a.entry && world() && outside_map(a.x, a.y) ? nearest_dot(a.x, a.y) : nullptr;
-        if (d && std::abs(dot_screen(d).x - a.x) <= 4 && std::abs(dot_screen(d).y - a.y) <= 4) {
-            // the way the entry's line pushes the train (from the entry to the line's end) - what moves it into
-            // the map -, else the track's shortest way in (an entry without its line yet)
-            std::vector<uint8_t*> path;
+        uint8_t* d = a.entry && world() ? nearest_dot(a.x, a.y) : nullptr;
+        if (d && (std::abs(dot_screen(d).x - a.x) > 4 || std::abs(dot_screen(d).y - a.y) > 4)) d = nullptr;
+        // the way the entry's line pushes the train (from the entry to the line's end) - what moves it in -, else,
+        // for an entry past the edge without its line yet, the track's shortest way into the map
+        std::vector<uint8_t*> path;
+        bool line = false;
+        if (d) {
             const std::vector<PushLine>* lists[] = {&mission_push_lines(), &mission_script_push_lines()};
             for (const auto* lines : lists)
                 for (const PushLine& l : *lines) {
@@ -22915,45 +22922,71 @@ std::vector<std::pair<POINT, POINT>> edit_arrival_ways(const std::vector<Arrival
                     const auto at_entry = std::find(t.path.begin(), t.path.end(), d);
                     if (!t.error && at_entry != t.path.end() && at_entry + 1 != t.path.end()) path.assign(at_entry, t.path.end());
                 }
-            if (path.size() < 2) {
+            line = path.size() >= 2;
+            if (!line && outside_map(a.x, a.y)) {
                 const Trace way = entry_way(d);
                 if (!way.error) path = way.path;
             }
-            if (path.size() >= 2) {
-                float done = 0;
-                uint8_t* p = path.back();
-                for (size_t k = 1; k < path.size(); ++k) {
-                    done += std::hypot(dot_wx(path[k]) - dot_wx(path[k - 1]), static_cast<float>(screen_y(path[k]) - screen_y(path[k - 1])));
-                    if (done >= CAR) {
-                        p = path[k];
-                        break;
-                    }
-                }
-                in = {at<int>(p, DOT_X), at<int>(p, DOT_Y)};
-                // the link out: of the entry's other links, the one turned furthest from the way in
-                const float ix = static_cast<float>(at<int>(path[1], DOT_X) - at<int>(d, DOT_X));
-                const float iy = static_cast<float>(at<int>(path[1], DOT_Y) - at<int>(d, DOT_Y));
-                uint8_t* o = nullptr;
-                float best = 1e9f;
-                for (int k = 0; k < dot_links(d); ++k) {
-                    uint8_t* l = dot_link(d, k);
-                    if (!l || l == path[1]) continue;
-                    const float lx = static_cast<float>(at<int>(l, DOT_X) - at<int>(d, DOT_X));
-                    const float ly = static_cast<float>(at<int>(l, DOT_Y) - at<int>(d, DOT_Y));
-                    const float len = std::hypot(lx, ly), cosine = len > 0 ? (lx * ix + ly * iy) / (len * std::hypot(ix, iy) + 1e-3f) : 1;
-                    if (len > 0 && cosine < best) {
-                        best = cosine;
-                        o = l;
-                    }
-                }
-                if (o) {
-                    const float lx = static_cast<float>(at<int>(o, DOT_X) - at<int>(d, DOT_X));
-                    const float ly = static_cast<float>(at<int>(o, DOT_Y) - at<int>(d, DOT_Y));
-                    const float len = std::hypot(lx, ly), step = (std::min)(OUT_PX, len / 2) / len;
-                    away = {at<int>(d, DOT_X) + std::lround(lx * step), at<int>(d, DOT_Y) + std::lround(ly * step)};
+        }
+        float room = 0;
+        if (path.size() >= 2) {
+            float done = 0;
+            uint8_t* p = path.back();
+            for (size_t k = 1; k < path.size(); ++k) {
+                done += std::hypot(dot_wx(path[k]) - dot_wx(path[k - 1]), static_cast<float>(screen_y(path[k]) - screen_y(path[k - 1])));
+                if (done >= CAR) {
+                    p = path[k];
+                    break;
                 }
             }
+            in = {at<int>(p, DOT_X), at<int>(p, DOT_Y)};
+            // the track out of the map: from the entry along the link turned furthest from the way in, then on along
+            // the straightest link at each point, to its end (a buffer stop) or as far as it needs to be
+            auto turn = [](uint8_t* from, uint8_t* via, uint8_t* to) {   // the cosine between from->via and via->to
+                const float ax = static_cast<float>(at<int>(via, DOT_X) - at<int>(from, DOT_X)), ay = static_cast<float>(at<int>(via, DOT_Y) - at<int>(from, DOT_Y));
+                const float bx = static_cast<float>(at<int>(to, DOT_X) - at<int>(via, DOT_X)), by = static_cast<float>(at<int>(to, DOT_Y) - at<int>(via, DOT_Y));
+                const float la = std::hypot(ax, ay), lb = std::hypot(bx, by);
+                return la > 0 && lb > 0 ? (ax * bx + ay * by) / (la * lb) : -2.0f;
+            };
+            uint8_t* o = nullptr;
+            float best = -3;
+            for (int k = 0; k < dot_links(d); ++k) {
+                uint8_t* l = dot_link(d, k);
+                if (!l || l == path[1]) continue;
+                const float c = turn(path[1], d, l);   // straight on from the way in, backwards
+                if (c > best) {
+                    best = c;
+                    o = l;
+                }
+            }
+            const float need = CAR;
+            for (uint8_t *prev = d, *cur = o; cur && room < need;) {
+                room += std::hypot(dot_wx(cur) - dot_wx(prev), static_cast<float>(screen_y(cur) - screen_y(prev)));
+                uint8_t* next = nullptr;
+                float straight = -3;
+                for (int k = 0; k < dot_links(cur); ++k) {
+                    uint8_t* l = dot_link(cur, k);
+                    if (!l || l == prev) continue;
+                    const float c = turn(prev, cur, l);
+                    if (c > straight) {
+                        straight = c;
+                        next = l;
+                    }
+                }
+                prev = cur;
+                cur = next;
+            }
+            if (o && room >= need) {
+                const float lx = static_cast<float>(at<int>(o, DOT_X) - at<int>(d, DOT_X));
+                const float ly = static_cast<float>(at<int>(o, DOT_Y) - at<int>(d, DOT_Y));
+                const float len = std::hypot(lx, ly), step = (std::min)(OUT_PX, len / 2) / len;
+                away = {at<int>(d, DOT_X) + std::lround(lx * step), at<int>(d, DOT_Y) + std::lround(ly * step)};
+            }
         }
+        if (a.entry)
+            patch::log("arrival %d: entry %d,%d - %s, in %ld,%ld, %.0f px of track out of the map: %s", static_cast<int>(n) + 1, a.x, a.y,
+                       line ? "its line" : path.size() >= 2 ? "no line, the way in" : "no line and no way in", in.x, in.y, room,
+                       in.x == 0 && in.y == 0 ? "the engine's order" : away.x || away.y ? "made from its first car" : "made from its last car");
         out.push_back({in, away});
     }
     return out;

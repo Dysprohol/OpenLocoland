@@ -632,7 +632,7 @@ ARRIVALS_RUNNER = r"""// ArrivalsTact() brings the trains of the arrays arrival_
 // makes a train - each by Create on an occupied place, where the engine lays it on the nearest free
 // track and couples it -, the first on the entry's rail point, each next one on the place of the
 // last one, so the engine lays it behind the last car and the train keeps its order (ArrivalTry);
-// the panel's first car comes into the map first, whatever the entry (ArrivalNext, ArrivalInward).
+// the panel's first car comes into the map first, whatever the entry (ArrivalNext).
 // The train gets its order once all its cars are in it: the enemy's goes to the AI (TrainsTact) with
 // its task, the others' first car gets the order to drive to arrival_to. An arrival without its
 // entry (0,0) never comes.
@@ -792,10 +792,10 @@ ArrivalsLeft(int army)
           n++;
   return n;
 }
-// ArrivalRev(i): arrival i's train is being made from its last car (arrival_rev odd).
+// ArrivalRev(i): arrival i's train is being made from its last car.
 ArrivalRev(int i)
 {
-  return arrival_rev[i]-arrival_rev[i]/2*2;
+  return arrival_rev[i];
 }
 // ArrivalCar(i,j,x,y,z): the car j of arrival i's train made at x, y (its height in it), z, in its
 // army - counted from the train's last car while ArrivalRev; arrival_car and arrival_at_x/y: that
@@ -822,31 +822,41 @@ ArrivalCar(int i,int j,int x,int y,int z)
   arrival_at_y[i]=GetY(u);
   return u;
 }
-// ArrivalNext(i,u): the second car of arrival i's train, made on its first car u 16 px from its middle
-// away from arrival_in_x/y (towards it where the track ends at the entry): on an occupied place the
-// engine lays a car at the end of the train nearer the place, and on the lone first car's middle at
-// either end. The same place when the train is made again from its other end, as the engine lays it
-// the same way then. On u's middle for an entry on the map.
+// ArrivalNext(i,u): the second car of arrival i's train, made on its first car u, 16-22 px from its
+// middle out along the line from arrival_in_x/y to the entry (in along it while ArrivalRev): on an
+// occupied place the engine lays a car at the end of the train nearer the place, and on the lone first
+// car's middle at either end. The line is the entry's, not the first car's, which the engine may lay a
+// little way in. On u's middle for an entry with no way in.
 ArrivalNext(int i,int u)
 {
-  int x,y,d,k;
+  int x,y,dx,dy,m;
   x=GetX(u);
   y=GetY(u);
-  d=SizeTo(u,arrival_in_x[i],arrival_in_y[i]);
-  if( (arrival_in_x[i] || arrival_in_y[i]) && d>0 )
+  dx=arrival_x[i]-arrival_in_x[i];
+  dy=arrival_y[i]+arrival_z[i]-arrival_in_y[i];
+  if( ArrivalRev(i) )
   {
-    k=16;
-    if( !arrival_out_x[i] && !arrival_out_y[i] )
-      k=-16;
-    x=x+(x-arrival_in_x[i])*k/d;
-    y=y+(y-arrival_in_y[i])*k/d;
+    dx=-dx;
+    dy=-dy;
+  }
+  m=dx;
+  if( m<0 )
+    m=-m;
+  if( dy>m )
+    m=dy;
+  if( -dy>m )
+    m=-dy;
+  if( (arrival_in_x[i] || arrival_in_y[i]) && m>0 )
+  {
+    x=x+dx*16/m;
+    y=y+dy*16/m;
   }
   return ArrivalCar(i,1,x,y,GetZ(u));
 }
 // ArrivalInward(i,u): car u, the second one made of arrival i's train, lies on the way into the map
 // (nearer arrival_in_x/y, a car's length in from the entry, than the entry) - at this entry the
-// engine lays the cars into the map, so the first one made would come in last. 0 for an entry on
-// the map (arrival_in_x/y 0,0).
+// engine laid the cars into the map, so the first one made would come in last. 0 for an entry with no
+// way in (arrival_in_x/y 0,0).
 ArrivalInward(int i,int u)
 {
   if( !arrival_in_x[i] && !arrival_in_y[i] )
@@ -927,25 +937,14 @@ ArrivalDone(int i,int t)
 // made again a second later; after 30 s without a car the train goes as it is. The train gets its
 // order once it is whole and stands - pushed off the entry's line, 30 s at most. A wave waits while
 // a train stands within 180 px of the entry (the log says so once) or the AI has its 16 trains.
-// The second car is made on the first one's outer half (ArrivalNext), so the engine lays it out of the
-// map and the first car comes in first; where the track ends at the entry the train can only grow
-// into the map and is made from its last car (arrival_rev 1), the second car on the first one's inner
-// half. Should the second car still lie the other way (ArrivalInward), the two are taken away (the
-// game says TRAIN DESTROYED for them) and the train is made again a second later from its other end,
-// its second car on the same place, which the engine lays the same way - at most twice a wave.
+// The editor decides from the rails which way the train grows (arrival_out_x/y): the second car is made
+// on the first one's outer half (ArrivalNext), so the engine lays it out of the map and the first car
+// comes in first; where the track ends at the entry the train grows into the map and is made
+// from its last car (arrival_rev 1), the second car on the first one's inner half. Nothing is taken
+// away for it; a second car that still lies the other way (ArrivalInward) is only logged.
 ArrivalTry(int i,int t)
 {
   int h,u,v,x,y,go;
-  if( arrival_part[i]<0 )   // made again from its other end (ArrivalInward), the wave begun and paid
-  {
-    h=ArrivalCar(i,0,arrival_x[i],arrival_y[i]+arrival_z[i],arrival_z[i]);
-    if( !h )
-      return 0;
-    arrival_head[i]=h;
-    arrival_part[i]=1;
-    arrival_since[i]=t;
-    return 0;
-  }
   if( arrival_part[i] )   // a train being made
   {
     h=arrival_head[i];
@@ -973,15 +972,8 @@ ArrivalTry(int i,int t)
       if( v )
         if( Action(h,ACT_IN_TRAIN,v,0) )
         {
-          if( arrival_part[i]==1 && arrival_rev[i]<4 && ArrivalInward(i,v)!=ArrivalRev(i) )
-          {
-            Destroy(v);
-            Destroy(h);
-            arrival_rev[i]=arrival_rev[i]+3-2*ArrivalRev(i);
-            arrival_part[i]=-1;
-            Log("ARRIVAL "+itoa(i+1)+" at "+itoa(t)+" s: its second car came the other way at its entry - made again from its other end");
-            return 0;
-          }
+          if( arrival_part[i]==1 && ArrivalInward(i,v)!=ArrivalRev(i) )
+            Log("ARRIVAL "+itoa(i+1)+" at "+itoa(t)+" s: its second car came the other way at its entry - the train comes in from its other end");
           arrival_part[i]=arrival_part[i]+1;
           arrival_since[i]=t;
           return 0;

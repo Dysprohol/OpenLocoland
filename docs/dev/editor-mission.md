@@ -669,24 +669,27 @@ with its first car first or last: on Road to home (the report's map) the locomot
 -159,329 but came in last at -177,-120 (the report's), the map's own 20,5,82 came in 82 first at -213,-132, and at
 -142,-95 the first car led in the map as it was and came last once the test's arrivals were put in and the level
 run from the editor; on foundry, past the north-east corner, 5,20,25,85 came in last at four of five entries. The
-editor now writes each entry's way into the map (`edit_arrival_ways`): `arrival_in_x/y[]`, the rail point 48 px of
-track in from an entry past the edge along the entry's line - which pushes the train in - or, without one, along
-`entry_way`, and `arrival_out_x/y[]`, a point 8 px out along the entry's other link (0,0 where the track ends at the
-entry; all 0 for an entry on the map). The runner makes the second car 16 px from the first one's middle away from
-`arrival_in` (`ArrivalNext`), so the train grows out of the map and its first car comes in first; where the track
-ends at the entry it can only grow into the map, and the train is made from its last car (`arrival_rev[]`,
-`ArrivalRev`, `ArrivalCar` counting from the last car), the second car towards `arrival_in`. Should the second car
-still lie the other way (`ArrivalInward`: nearer `arrival_in` than the entry, or not), the two cars are taken away
-and the train is made again a second later from its other end, its second car on the same place, where the engine
-lays it the same way - at most twice a wave. That costs a moment and the game's TRAIN DESTROYED for the two cars
-(`Destroy` is the object's Delete, and the engine's TrainDestroy event shows the message; no wreck), which is why it
-is the fallback and not the way. The `made` line of the log lists the cars from the one that comes in first, and a
-`made again` line says when the fallback ran. An entry on the map has no way in, and its train keeps the engine's
-order. A map saved before keeps its runner, and the order it gave, until it is saved again (Run the level writes
-the new one). Checked in the test rig (record of the units every 2 s, the car ahead as each train drove in): after
-the change the locomotive came in first at all nine entries that brought a train, the fallback ran once (foundry's
-3550,86); the arrivals' list kept its order and numbers after a save and a load, in the old build too - the
-report's "layout" is the cars' order, not the list's.
+editor now decides the side from the rails when it writes the map (`edit_arrival_ways`, one `arrival n: entry ...`
+line each in `LocoFix.log`): `arrival_in_x/y[]`, the rail point 48 px of track in from the entry along the entry's
+line - the push line through it, which moves the train in, past the edge or on the map - or, past the edge without
+one, along `entry_way`; and `arrival_out_x/y[]`, a point 8 px out along the entry's other link when a car's length of
+track goes on there (0,0 where the track ends at the entry; both 0,0 for an entry on the map without a line). The
+runner makes the first car on the entry's rail point as before and the second on the first one's outer half,
+16-22 px from its middle out along the line from `arrival_in` to the entry (`ArrivalNext`) - so the engine lays it
+out of the map, and every next car beyond it, and the first car comes in first. The line is the entry's and not
+the first car's: the engine may lay the lone first car a little way in (46 px on foundry's 3550,86, onto its
+`arrival_in` - from there the car's own side pointed nowhere and the second car went in). Where the track ends at the
+entry the train can only grow into the map: it is made from its last car (`arrival_rev[]`, `ArrivalRev`,
+`ArrivalCar` counting from the last car), the second car on the inner half. Nothing is taken away for the order: a
+second car that still lies the other way (`ArrivalInward`: nearer `arrival_in` than the entry, or not) is only
+logged. (A first version took the two cars away and made the train again from its other end: `Destroy`, the
+object's Delete, fires the engine's TrainDestroy event, and the game showed TRAIN DESTROYED! for an arriving train.)
+The `made` line of the log lists the cars from the one that comes in first. An entry on the map without a line
+keeps the engine's order: the train is not pushed anywhere, it stands where it is made until its order. The
+runner's new lines use only the map's numbers and the units' places (`GetX`, `GetY`, `SizeTo`) in whole numbers,
+nothing of the screen, the frame or the local player. A map saved before keeps its runner, and the order it gave,
+until it is saved again (Run the level writes the new one). The arrivals' list kept its order and numbers after a
+save and a load, in the old build too - the report's "layout" is the cars' order, not the list's.
 The next car comes at once while the train stands, and while the entry's push line moves it (`ACT_GET_SPEED`)
 only once the last car has left its place by 40 px, so a long train does not reach back past the end of
 the track behind the entry: a lone car is not pushed (seen: the first car stood on the reporter's entry
