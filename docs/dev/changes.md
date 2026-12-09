@@ -2317,6 +2317,11 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       thread, with the pool and with the pool's parts delayed at random, and the same held frame pixel for pixel; in
       check mode a worker that calls the engine stops the game with a line in LocoFix.log. Not checked: the row
       switched during a mission, the memory with eight threads (seven stacks of 256 KB are reserved).
+  217. two reads of released memory in the engine (`script_refs.cpp`; BUGS.md F50 and F51), in every game:
+      `Object_OnObjectDeleted` (0x445ed0) compared a command-list entry's whole type with 0x4a and left an entry the
+      engine had put aside (`Engine_Action` 70) pointing at its deleted goal - now the low byte is compared (0x445f3c),
+      as `Object_ClearCommands` does; a rail point kept a deleted car as its occupant (+0xdc) when the car had left it
+      before - now the destructor's call (0x4063f7) clears the car on every point of the rail map.
   218. in every game: a faction's grudge goes with its object (`factions.cpp`, from `script_refs.cpp`'s
       `Object_Destruct`), so a new object at a freed one's address no longer inherits it; the world's layer lists
       are compacted after every frame whose step did not do it (`layer_lists.cpp`) - with a fixed step the game clock
