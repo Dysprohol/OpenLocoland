@@ -5,6 +5,8 @@
 //   K         = PBKDF2-HMAC-SHA256(password, salt, ROUNDS)                 32 bytes; salt: the host's, 16 random bytes
 //   proof     = HMAC-SHA256(K, label | salt | nonce_host | nonce_join)    label "OL-LAN-1 join" / "OL-LAN-1 host"
 //   match key = HMAC-SHA256(K, "OL-LAN-1 match" | salt | nonce_host | nonce_join)
+//   (the match's connection, mp.cpp, has nonces and X25519 keys of its own: its proofs and the AES-GCM keys of its
+//   records are HMACs of the match key over them, docs/dev/lockstep-design.md section 3)
 //
 // The joiner proves first; the host answers with its own proof only to a right one.
 #pragma once
@@ -28,6 +30,8 @@ constexpr const char* HOST = "OL-LAN-1 host";
 constexpr const char* MATCH = "OL-LAN-1 match";
 constexpr const char* MATCH_JOIN = "OL-LAN-1 match join";   // the match's connection (mp.cpp), on the match key
 constexpr const char* MATCH_HOST = "OL-LAN-1 match host";
+constexpr const char* MATCH_KEY_HOST = "OL-LAN-1 match key host";   // the AES-GCM key of the host's records (mp.cpp)
+constexpr const char* MATCH_KEY_JOIN = "OL-LAN-1 match key join";   // the joiner's
 
 inline bool random(uint8_t* p, size_t n) {
     return BCryptGenRandom(nullptr, p, static_cast<ULONG>(n), BCRYPT_USE_SYSTEM_PREFERRED_RNG) == 0;

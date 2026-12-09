@@ -79,28 +79,52 @@ The restarted games get `--mp-host <port>` (the host) or `--mp-join <host:port>`
 `--mp-seed`, `--mp-speed`, `--mp-money` and `--mp-key <64 hex>`. The password and K stay in the menu's process.
 
 The host's game listens on the same port; the joiner's game connects, retrying for up to 120 s while the host's
-game loads. Before anything else the two prove the match key to each other (binary):
+game loads. Before anything else the two prove the match key to each other and agree on the keys of the connection
+(binary). Each side makes an X25519 key pair (RFC 7748, `x25519.h`) for this connection alone, its private key from
+`BCryptGenRandom`:
 
 ```
-H -> J   "OLM1" | nonce_H2 (16 bytes)
-J -> H   nonce_J2 (16 bytes) | HMAC-SHA256(match key, "OL-LAN-1 match join" | nonce_H2 | nonce_J2)
-H -> J   HMAC-SHA256(match key, "OL-LAN-1 match host" | nonce_H2 | nonce_J2)
+H -> J   "OLM2" | nonce_H2 (16 bytes) | pub_H (32)
+J -> H   nonce_J2 (16) | pub_J (32) | HMAC-SHA256(match key, "OL-LAN-1 match join" | T)
+H -> J   HMAC-SHA256(match key, "OL-LAN-1 match host" | T)
+         T = nonce_H2 | nonce_J2 | pub_H | pub_J
+secret   = X25519(own private key, other's pub)            all zeros (a point of small order): no match
+key_H    = HMAC-SHA256(match key, "OL-LAN-1 match key host" | secret | T)   AES-256 key of the host's records
+key_J    = HMAC-SHA256(match key, "OL-LAN-1 match key join" | secret | T)   of the joiner's
 ```
 
 The host drops a connection without a right proof and goes on waiting, up to 120 s; the joiner ends the match if
 the host's proof is wrong. Without `--mp-key` the connection is taken as it comes.
 
-Then both send `Hello` (protocol 4): the army, the hashes of LocoFix.dll, Locoland.exe, `objects.res`, the merged
+From then on every message - the `Hello`, a turn's packet (section 5), a chat line (section 10) - is one record:
+
+```
+length (u16, little-endian, of the message) | AES-256-GCM(key of the direction, message) | tag (16 bytes)
+nonce = 4 zero bytes | the record's number in its direction (u64, little-endian, from 0); the length is the
+        additional authenticated data
+```
+
+AES-GCM is Windows' (CNG, `BCryptEncrypt` / `BCryptDecrypt`). The receiver reads the length (0 or more than 4096
+ends the match), the record and its tag, and uses nothing of it before the tag is right; a wrong tag ends the match
+("a message of the other player was changed on the way"). A record changed, made up, sent again, left out or put in
+another order on the way fails its tag: its number is in the nonce, and the keys are this connection's. Without
+`--mp-key` (the tests' `--mp-host` / `--mp-join`) the records go as they are, length and message.
+
+Then both send `Hello` (protocol 5): the army, the hashes of LocoFix.dll, Locoland.exe, `objects.res`, the merged
 mods (`mods\.merged\`), the map file, its script, all `maps\script\*.lgc` and the language pack's scripts, the
 language code, the seed, the speed, whether it hosts, and the money. Any difference ends the game with a message
 naming what differs; the armies must differ. The host's speed and money are the match's.
 
 **What the protection gives and does not give.** The password is never sent, and a recorded handshake cannot be
 replayed. Both sides know the other knows the password before any setting is taken, the joiner proving first, and
-the match connection accepts only the two games of that handshake. Not protected: someone who records a
-successful handshake (or a fake host that gets a proof_J) can guess passwords offline against it, so a long
-password is the defence; the match's traffic is not encrypted and its packets carry no MAC; the match key is on
-the processes' command lines and in `logs\LocoFix.log`.
+the match connection accepts only the two games of that handshake. The match's traffic - the orders, the hashes, the
+chat - is encrypted and authenticated, and has forward secrecy: its keys come from the X25519 secret, so a recording
+of a match cannot be read later even by one who learns the password or the match key; only one who knows the match
+key while the match connects (an active man in the middle with the password) could put keys of their own in.
+Not protected: someone who records a successful handshake of the menu (or a fake host that gets a proof_J) can guess
+passwords offline against it, so a long password is the defence; the menu's handshake itself (section 2: the game's
+version, the map, the speed, the money and the seed) is not encrypted - the match's `Hello` checks the same settings
+again, encrypted; the match key is on the processes' command lines and in `logs\LocoFix.log`.
 
 ## 4. The deterministic mode
 
