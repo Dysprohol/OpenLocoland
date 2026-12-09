@@ -65,6 +65,10 @@ nvid	name	spriteType	spriteClass	flags	moveMask	sizeX	sizeY	sizeZ	maxHp	speed	sp
 # same way, their mouse tips MenuVid959AllDir/960
 959	Settings shadows left	U_Sprite	B_Frame	P_Gamma|P_SkipMapEd	0xf	17	17	0	0	0	0	999999	999999	2500	1	1	1	1	vid\495menu.vid
 960	Settings shadows right	U_Sprite	B_Frame	P_Gamma|P_SkipMapEd	0xf	17	17	0	0	0	0	999999	999999	2500	1	1	1	1	vid\496menu.vid
+# VID 962 and 963: the arrows of LocoFix's processor cores row on the settings page (optfields.lgc), the same way,
+# their mouse tips MenuVid962AllDir/963
+962	Settings cores left	U_Sprite	B_Frame	P_Gamma|P_SkipMapEd	0xf	17	17	0	0	0	0	999999	999999	2500	1	1	1	1	vid\495menu.vid
+963	Settings cores right	U_Sprite	B_Frame	P_Gamma|P_SkipMapEd	0xf	17	17	0	0	0	0	999999	999999	2500	1	1	1	1	vid\496menu.vid
 # VID 958: the editor's Bridges tool (LocoFix editor_edit.cpp) - its icon on the bar, the bridges' pictures and
 # their looks' for its row, a texture of 40 x 40 cells like VID 939, frames drawn by number; build.py makes
 # vid\958bridges.vid from the bridges' own sprites (patch_data.make_editor_bridges)

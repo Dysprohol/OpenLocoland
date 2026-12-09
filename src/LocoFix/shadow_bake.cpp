@@ -73,9 +73,7 @@ struct Played {
 };
 std::unordered_map<uint8_t*, Played> g_played;
 
-struct Vertex {
-    float x, y, depth;
-};
+using Vertex = shadow_bake::Point;
 
 int get16(const uint8_t* p) {
     short v;
@@ -150,14 +148,19 @@ bool box(uint8_t* o, float left, float top, int& x0, int& y0, int& x1, int& y1, 
     return strip_box(strip(o, left, top, place), x0, y0, x1, y1);
 }
 
-int add(uint8_t* o, const uint16_t* depth, int w, int h, float left, float top, int cx0, int cy0, int cx1, int cy1, uint8_t* mask) {
+std::vector<Point> strip_of(uint8_t* o, float left, float top) { return strip(o, left, top); }
+
+bool strip_box(const std::vector<Point>& v, int& x0, int& y0, int& x1, int& y1) { return ::strip_box(v, x0, y0, x1, y1); }
+
+int lay(const std::vector<Point>& v, const uint16_t* depth, int w, int h, int cx0, int cy0, int cx1, int cy1, int rows_from, int rows_to,
+        uint8_t* mask) {
     if (!depth || !mask || w <= 0 || h <= 0) return 0;
-    const std::vector<Vertex> v = strip(o, left, top);
     int sx0, sy0, sx1, sy1;
-    if (!strip_box(v, sx0, sy0, sx1, sy1)) return 0;
-    // the strip's box on the picture, within the clip
-    const int bx0 = (std::max)({0, cx0, sx0}), by0 = (std::max)({0, cy0, sy0});
-    const int bx1 = (std::min)({w - 1, cx1, sx1}), by1 = (std::min)({h - 1, cy1, sy1});
+    if (!::strip_box(v, sx0, sy0, sx1, sy1)) return 0;
+    // the strip's box on the picture, within the clip and its rows rows_from..rows_to (a part of the pool's: what a pixel
+    // gets depends on the strip and the depth alone, so the rows may be laid apart)
+    const int bx0 = (std::max)({0, cx0, sx0}), by0 = (std::max)({0, cy0, sy0, rows_from});
+    const int bx1 = (std::min)({w - 1, cx1, sx1}), by1 = (std::min)({h - 1, cy1, sy1, rows_to});
     if (bx1 < bx0 || by1 < by0) return 0;
     const int bw = bx1 - bx0 + 1, bh = by1 - by0 + 1, mw = cx1 - cx0 + 1;
     std::vector<signed char> count(static_cast<size_t>(bw) * bh, 0);
@@ -196,6 +199,10 @@ int add(uint8_t* o, const uint16_t* depth, int w, int h, float left, float top, 
                 m = 1;
             }
     return added;
+}
+
+int add(uint8_t* o, const uint16_t* depth, int w, int h, float left, float top, int cx0, int cy0, int cx1, int cy1, uint8_t* mask) {
+    return lay(strip(o, left, top), depth, w, h, cx0, cy0, cx1, cy1, cy0, cy1, mask);
 }
 
 bool is(uint8_t* o) {

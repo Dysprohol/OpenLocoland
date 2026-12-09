@@ -4,6 +4,7 @@
 // so everything here happens before the game reads its configuration and creates the
 // window. Messages go to logs\LocoFix.log in the game folder.
 #include "patch.h"
+#include "thread_pool.h"
 #include <algorithm>
 #include <cstdarg>
 #include <cstdio>
@@ -87,6 +88,7 @@ void install_draw_layer();
 void install_draw_census();
 void draw_census_exit();
 void install_crash_marker();
+void install_thread_pool();
 
 // crash_log.cpp's line for an exception nothing handled (the game ends)
 extern const char CRASH_LINE[];
@@ -149,6 +151,10 @@ std::string log_folder() {
 
 // A line of LocoFix.log, the user's own folder written <user> (report.cpp).
 void log(const char* format, ...) {
+    if (pool::on_worker()) {   // a worker never writes the log (thread_pool.h: the rule)
+        pool::violation("patch::log");
+        return;
+    }
     char first[1024];
     std::string text;
     va_list a;
@@ -213,6 +219,7 @@ BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID) {
             return TRUE;
         }
         install_crash_marker();   // an exception nothing handles is said in LocoFix.log before the game ends (crash_log.cpp)
+        install_thread_pool();   // the worker pool: the game thread's id, the cores, the test switches (thread_pool.cpp)
         install_dpi_awareness();   // first fix: everything after it reads the screen in real pixels (dpi_aware.cpp)
         install_language();
         install_editor_text();   // after install_language: its lookups go to the chosen pack

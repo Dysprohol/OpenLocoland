@@ -27,6 +27,7 @@
 // Outside test mode nothing changes.
 #include "patch.h"
 #include "perf.h"
+#include "thread_pool.h"
 #include <ddraw.h>
 
 #include <algorithm>
@@ -133,6 +134,9 @@ constexpr UINT TEST_WINDOW_SIZE = 40094, TEST_WINDOW_MIN = 40095, TEST_WINDOW_RE
 // c40097: a sprite's run of 0 pixels drawn the engine's own way (one stray pixel) and again not (sprite_runs.cpp), so
 // with the clock held the same frame is taken both ways.
 constexpr UINT TEST_SPRITE_RUNS = 40097;
+// c40098: the worker pool's splits on one thread (the one-core path) and again on the pool (thread_pool.cpp), so a run
+// times both and takes the same frame both ways.
+constexpr UINT TEST_POOL = 40098;
 constexpr UINT_PTR BURST_TIMER = 0x7A12;
 constexpr uintptr_t G_GRAPHICS = 0x4a9a14, SAVE_SCREENSHOT = 0x40f8c0, G_GAME_TIME = 0x4a9d64;
 constexpr size_t GRAPHICS_SCREEN_W = 0x20c, GRAPHICS_SCREEN_H = 0x210;
@@ -231,6 +235,10 @@ LRESULT CALLBACK test_wndproc(HWND window, UINT m, WPARAM w, LPARAM l) {
     if (m == WM_COMMAND && LOWORD(w) == TEST_SPRITE_RUNS) {
         g_sprite_runs_original = !g_sprite_runs_original;
         patch::log("test: a sprite's run of 0 pixels %s", g_sprite_runs_original ? "drawn the engine's own way (one stray pixel)" : "draws nothing");
+        return 0;
+    }
+    if (m == WM_COMMAND && LOWORD(w) == TEST_POOL) {
+        pool::test_switch();
         return 0;
     }
     if (m == WM_COMMAND && LOWORD(w) == TEST_DRAW_RANDOM) {

@@ -11,7 +11,9 @@
 // apart (row -4, 40 px above the sound row, less 7 and plus 17: their arrows 7 px apart, the title
 // and the sound row's arrows clear). The page's own rows stay where they are: the panel's picture has
 // dark slots behind the sound and music bars at their rows, and with the rows moved those slots showed
-// empty. The page has no room for a fourth row of ours. A label must end before the left arrow: 20
+// empty. The overlapping shadows' row is under the minimap's, 24 px apart as the interface's two (a
+// row under it is cut by the panel's bottom strip); the processor cores' row is between the mouse
+// buttons' row and the minimap's, 20 px from each. A label must end before the left arrow: 20
 // letters. Each field: a pair of arrows of its own, its texts MenuOptions<Name> and
 // MenuOptions<Name><value> in each pack's strings.override.ini, and a line in each of the three
 // functions below.
@@ -33,6 +35,9 @@
 #define OPT_SHADOWS_LEFT    959   // overlapping shadows: as the original (0) or one shade (1)
 #define OPT_SHADOWS_RIGHT   960   // (LocoFix shadow_stencil.cpp: MergedShadows)
 #define OPT_SHADOWS_DY      24    // below the minimap's row, as the interface's two rows are apart
+#define OPT_CORES_LEFT      962   // the processor's cores: automatic (0) or one core (1)
+#define OPT_CORES_RIGHT     963   // (LocoFix thread_pool.cpp: Cores; a change counts at once)
+#define OPT_CORES_DY        (-20) // above the minimap's row, between it and the mouse buttons' row
 
 // LocoFix's InterfaceSizeMax (src/LocoFix/interface_scale.cpp, extern number 207): the biggest interface
 // size the game's window takes - the row offers no more
@@ -44,6 +49,7 @@ int opt_minimap=0, opt_minimap_name=0, opt_minimap_value=0;
 int opt_interface=1, opt_interface_max=1, opt_interface_name=0, opt_interface_value=0;
 int opt_editor=1, opt_editor_max=1, opt_editor_name=0, opt_editor_value=0;
 int opt_shadows=0, opt_shadows_name=0, opt_shadows_value=0;
+int opt_cores=0, opt_cores_name=0, opt_cores_value=0;
 int opt_x, opt_y, opt_z, opt_text_z;   // where CreateOptionsMenu put the page, and its depths
 string opt_text;
 
@@ -120,6 +126,20 @@ OptShadowsValue()
                                       opt_text,2);
 }
 
+OptCoresY()
+{
+  return OptRowY(0)+OPT_CORES_DY;
+}
+
+OptCoresValue()
+{
+  if(opt_cores_value) Destroy(opt_cores_value);
+  if(opt_cores==1) opt_text=OptString("MenuOptionsCores1","ONE CORE");
+  else opt_text=OptString("MenuOptionsCores0","AUTOMATIC");
+  opt_cores_value=PrintTextAtCenter(opt_x+OPT_VALUE_X+MENU_OPTIONS_SHIFT_X,OptCoresY()+opt_text_z,opt_text_z,
+                                    opt_text,2);
+}
+
 // After the page's own rows: X, Y as CreateOptionsMenu has them (GetRCX/GetRCY), the depth of its
 // arrows and of its texts (the main menu: 20 and 300, the Esc menu: 2220 and 2300). The names of
 // the parameters and globals here are used by no other script: a script that includes this file
@@ -166,6 +186,15 @@ OptFieldsCreate(int at_x,int at_y,int depth,int text_depth)
   MenuCreate(OPT_SHADOWS_RIGHT,0,opt_x+OPT_RIGHT_X+MENU_OPTIONS_SHIFT_X,OptShadowsY(),opt_z);
   opt_shadows_value=0;
   OptShadowsValue();
+
+  opt_cores=GetReg("SOFTWARE\\Gromada\\steam\\Players","Cores","0");
+  if(opt_cores!=1) opt_cores=0;
+  opt_cores_name=PrintText(opt_x-144+MENU_OPTIONS_SHIFT_X,OptCoresY()-8+opt_text_z,opt_text_z,
+                           OptString("MenuOptionsCores","PROCESSOR CORES"),2);
+  MenuCreate(OPT_CORES_LEFT,0,opt_x+OPT_LEFT_X+MENU_OPTIONS_SHIFT_X,OptCoresY(),opt_z);
+  MenuCreate(OPT_CORES_RIGHT,0,opt_x+OPT_RIGHT_X+MENU_OPTIONS_SHIFT_X,OptCoresY(),opt_z);
+  opt_cores_value=0;
+  OptCoresValue();
 }
 
 OptFieldsKill()
@@ -180,6 +209,11 @@ OptFieldsKill()
   if(opt_shadows_name) Destroy(opt_shadows_name);
   if(opt_shadows_value) Destroy(opt_shadows_value);
   opt_editor_name=0; opt_editor_value=0; opt_shadows_name=0; opt_shadows_value=0;
+  if(opt_cores_name) Destroy(opt_cores_name);
+  if(opt_cores_value) Destroy(opt_cores_value);
+  opt_cores_name=0; opt_cores_value=0;
+  Genocide(OPT_CORES_LEFT);
+  Genocide(OPT_CORES_RIGHT);
   Genocide(OPT_SHADOWS_LEFT);
   Genocide(OPT_SHADOWS_RIGHT);
   Genocide(OPT_MINIMAP_LEFT);
@@ -226,5 +260,13 @@ OptFieldsClick(int clicked)
     PlaySFX(24);
     SetReg("SOFTWARE\\Gromada\\steam\\Players","MergedShadows",itoa(opt_shadows));
     OptShadowsValue();
+  }
+  if(clicked==OPT_CORES_LEFT || clicked==OPT_CORES_RIGHT)
+  {
+    if(clicked==OPT_CORES_LEFT) opt_cores=0;
+    if(clicked==OPT_CORES_RIGHT) opt_cores=1;
+    PlaySFX(24);
+    SetReg("SOFTWARE\\Gromada\\steam\\Players","Cores",itoa(opt_cores));
+    OptCoresValue();
   }
 }
