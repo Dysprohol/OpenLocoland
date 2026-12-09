@@ -56,6 +56,7 @@ namespace {
 
 constexpr const char* LIST = "maps\\custom.lst";
 constexpr const char* SCRATCH_MARK = "editor_new.txt";   // editor.cpp's scratch folders
+constexpr const char* PVP_MARK = "pvp_only.txt";         // a map for network matches only (maps\pvp.lst): not listed
 constexpr size_t NAME_LENGTH = 64;    // maps\<name>\<name>.map and its texts stay far below MAX_PATH
 constexpr size_t TITLE_LENGTH = 24;   // the page's row (editor_mission.cpp writes titles as long)
 constexpr size_t MESSAGE_WIDTH = 44;  // characters of the menu font in a line under the list (8 px each)
@@ -194,6 +195,12 @@ bool scratch_folder(const std::string& f) {
     return starts_with_ci(f, "_new") || run_folder(f) || exists("maps\\" + f + "\\" + SCRATCH_MARK);
 }
 
+// A map of network matches that has no enemy of its own (game/maps.new/permafrost): the page does not list it and
+// the editor does not save over it.
+bool pvp_folder(const std::string& f) {
+    return exists("maps\\" + f + "\\" + PVP_MARK);
+}
+
 // The characters of a name: Windows' rules and ASCII. Empty when they are fine.
 const char* name_chars_problem(const std::string& name) {
     if (name.empty() || name.size() > NAME_LENGTH)
@@ -253,7 +260,7 @@ std::string define_text(const std::string& script, const char* name) {
 
 bool game_folder(const std::string& f) {
     return campaign_folder(f) || same(f, "script") || same(f, "outro") || same(f, "sandbox") || same(f, "template") ||
-           scratch_folder(f) || same(f, CAMPAIGNS_FOLDER) || campaign_folder_named(f);
+           scratch_folder(f) || same(f, CAMPAIGNS_FOLDER) || campaign_folder_named(f) || pvp_folder(f);
 }
 
 std::string name_title(const std::string& name) {
@@ -373,7 +380,8 @@ std::vector<Entry> scan() {
     for (const std::string& folder : entries("maps", true)) {
         if (campaign_folder(folder) || same(folder, "script") || same(folder, "outro") || same(folder, "template") ||
             scratch_folder(folder) || same(folder, CAMPAIGNS_FOLDER) ||   // the players' campaigns: the campaigns page's
-            campaign_folder_named(folder))                               // one at the old place too
+            campaign_folder_named(folder) ||                             // one at the old place too
+            pvp_folder(folder))
             continue;
         bring_in_line(folder);
         if (custom_map_exists(folder)) found.push_back(folder);
@@ -509,6 +517,8 @@ std::string map_name_problem(const std::string& name) {
                                    "template) or of the editor's scratch (_new..., _run).");
     if (same(name, CAMPAIGNS_FOLDER))
         return ui_text("NameCampaigns", "custom_story is the folder of the players' campaigns.");
+    if (pvp_folder(name))
+        return ui_text("NamePvp", "This is the folder of a map for network matches (maps\\pvp.lst).");
     if (campaign_folder_named(name))
         return ui_text("NameCampaign", "This is the folder of a campaign (its campaign.ini): its maps are in its subfolders.");
     return "";

@@ -2389,6 +2389,13 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       key is the line's. A line is at most 100 printable characters, in its own packets between the turns'; the last
       6 lines show for 15 s, "You:" green and "Opponent:" orange, the game's own lines (the hint at the start) light
       blue; at most 3 of the other player's lines a second are shown. Every line is also in `logs\mp.txt`.
+  216. PERMAFROST, a map for a match (`game/maps.new/permafrost`, `build.py` `new_map`, `maps\pvp.lst`,
+      `custom_maps.cpp`): mission 17's map, symmetric left to right, with a script of its own; each player starts
+      with a kamikaze by their station and a big locomotive with a flamethrower car brought in from the map's edge.
+      The repository keeps no file of the game for it: a folder of `maps.new` with `base.json` in place of
+      `map.json` is a map made from one of the game's (formats.md "A map made from a mission") - the build applies
+      the folder's `objects.tsv` to the player's own `maps\l17\l17.map` as a `maps.override`. `pvp_only.txt` keeps
+      it off the custom maps page and the editor's Save. `pvp.lst` lists it first, then the sandbox.
   217. two reads of released memory in the engine (`script_refs.cpp`; BUGS.md F50 and F51), in every game:
       `Object_OnObjectDeleted` (0x445ed0) compared a command-list entry's whole type with 0x4a and left an entry the
       engine had put aside (`Engine_Action` 70) pointing at its deleted goal - now the low byte is compared (0x445f3c),

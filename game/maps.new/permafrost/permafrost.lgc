@@ -1,0 +1,161 @@
+// PERMAFROST for two players: the map of mission 17 (maps\l17\l17.map, which build.py takes from the player's
+// own game - game/maps.new/permafrost/base.json - with the changes of objects.tsv: the start trains and the
+// enemy's arsenal and mortar cars taken out, the red factory given the green one's build list). The plain is
+// symmetric left to right: the green base (army 0) in the south-west, the red one (army 1) in the north-east,
+// each with a factory, a repair point, a station between two loops and an entry from beyond the map's edge.
+//
+// A network match only (maps\pvp.lst, LocoFix's network mode: PVP, pvp_tact.lgc): both players start alike -
+// a kamikaze (VID 97) on the top line of the loop by their station (the red one where mission 17's AI puts
+// its kamikaze, ATA_STAND2, the green one mirrored) and a big locomotive (VID 10) with a flamethrower car
+// (VID 90) made beyond the map's edge on the entry line, which the entry's push line brings onto the map at
+// once, as a reinforcement. The match is lost by the army with no unit and no factory (PvpTact). The custom
+// maps page does not list the map (pvp_only.txt): without PVP it runs with no enemy, the win and loss of the
+// mission as mission 17 checks them.
+
+#define LEVEL 0
+#define CUSTOM_MAP "maps\\permafrost\\permafrost.map"
+#define MONEY 500
+#define music0 "music\\mus09.ogg"
+#define music1 "music\\mus11.ogg"
+#define MUXI 0
+#define MUXI_NVID 422
+#define CIVIL 0
+#define RAIN 0
+#define RAIN_ROUND_POWER 10
+#define NUKE 0
+#define WATER_Z 55
+#define SQUALL 1
+#define TORNADO 0
+#define QUAKE_DELAY 0
+#define START_DAYNIGHT 1
+#define GAMMA1 0x00000000
+#define GAMMA2 0x00272727
+#define GAMMA3 0x00505050
+#define GAMMA4 0x00272727
+#define RAIN_GAMMA1 0x00101010
+#define RAIN_GAMMA2 0x00373737
+#define RAIN_GAMMA3 0x00404040
+#define RAIN_GAMMA4 0x00373737
+#define ENV_SOUND_DAY 91
+#define ENV_SOUND_NIGHT 91
+#define OBJECTIVES_FILE "maps\\permafrost\\objectives.txt"
+#define WIN_FILE "maps\\permafrost\\win.txt"
+#define LOOSE_FILE "maps\\permafrost\\loose.txt"
+#define BRIEF_LIST "maps\\permafrost\\brief.lst"
+#define BRIEF_HEADER "PERMAFROST"
+#define HISCORES_FILE "maps\\permafrost\\hiscores"
+#define PLAYER_REINFORCEMENT 0
+#define AI_REINFORCEMENT 0
+int player_reinforcement_train[]={5,0};
+
+#include "maps\script\TrainsTactDeclares.lgc"
+// the arrays the tactics read (without them TrainsTact() would put an AI train at 0, 0 - BUGS.md F10)
+int start_trains[]={-1};
+int start_trains_task[]={0};
+int start_trains_x[]={0};
+int start_trains_y[]={0};
+int start_trains_renew[]={0};
+int start_trains_random_task[]={0};
+int level_queue_times[]={0};
+int level_queue_trains[]={-1};
+int level_queue_task[]={0};
+
+#include "maps\script\header.lgc"
+
+// The screen points (y less the height) of the start: the entries beyond the map's edge on the push lines of
+// main() - the green one south of the map at x 390, the red one north of it at x 2663, the same distance past
+// the edge (the map is 2304 high) - and the kamikazes' places on the loops, x 734 mirroring the AI's 2338.
+#define PF_ENTRY0_X 390
+#define PF_ENTRY0_Y 2420
+#define PF_ENTRY1_X 2663
+#define PF_ENTRY1_Y -116
+#define PF_KAMIKAZE0_X 734
+#define PF_KAMIKAZE1_X 2338
+#define PF_KAMIKAZE_Y 1052
+#define PF_UNIT_Z 76
+
+// PfUnit(pv,pa,px,py): a unit of VID pv and army pa made at the screen point (px, py) on the rails (the height of the
+// trains' cars on a track, as mission 17's own trains stand).
+PfUnit(int pv,int pa,int px,int py)
+{
+  int u;
+  u=Create(pv,px,py+PF_UNIT_Z,PF_UNIT_Z);
+  Action(u,ACT_SET_ARMY,pa,0);
+  return u;
+}
+
+// PfStart(pa,px,py,pdy): army pa's start - its kamikaze, and its train at the entry (px, py), the locomotive
+// first and the flamethrower car behind it (pdy: the way into the map, -1 north, 1 south), with the message of
+// a reinforcement for the player whose army it is (PvpSide: only shown).
+PfStart(int pa,int px,int py,int pdy)
+{
+  int u;
+  if( pa==0 )
+    PfUnit(97,pa,PF_KAMIKAZE0_X,PF_KAMIKAZE_Y);
+  else
+    PfUnit(97,pa,PF_KAMIKAZE1_X,PF_KAMIKAZE_Y);
+  u=PfUnit(10,pa,px,py);
+  PfUnit(90,pa,px,py-pdy*32);
+#ifdef PVP
+  if( PvpSide(pa)==0 )
+#else
+  if( pa==0 )
+#endif
+  {
+    PlaySFX(100);
+    Message("ReinforcementArrived",GetX(u),GetY(u));
+  }
+}
+
+main()
+{
+  iff(1)
+  {
+    InitDefault();
+#ifdef PVP
+    // a match: the same money and hit points for both armies
+    PvpInit();
+#endif
+    // the push lines of mission 17: trains are pushed onto the map from the entries and out of the
+    // factories and the repair points, and no train may enter them the other way
+    SetPushLine( 390,2661, 390,2261,1);   // green entry: from south of the map northwards
+    SetPushLine( 390,2086, 390,1936,1);   // green repair point
+    SetPushLine( 604,1786, 604,1888,1);   // green factory
+    SetPushLine(2663,-414,2663,  35,1);   // red entry: from north of the map southwards
+    SetPushLine(2663, 212,2663, 361,1);   // red repair point
+    SetPushLine(2450, 511,2450, 411,1);   // red factory
+    PfStart(0,PF_ENTRY0_X,PF_ENTRY0_Y,-1);
+    PfStart(1,PF_ENTRY1_X,PF_ENTRY1_Y,1);
+    // each player looks at their own base (the camera is this machine's own: only shown)
+#ifdef PVP
+    if( LocalArmy()==1 )
+      SetPosition(MapSizeX(),0);
+    else
+      SetPosition(0,MapSizeY());
+#else
+    SetPosition(0,MapSizeY());
+#endif
+  }
+#ifdef PVP
+  // a match: the rules and the result on both machines every step, the game's own tact never behind the Esc
+  // menu or the end screen (they are this machine's own, MenuTact and MenuEnd only show), no enemy AI
+  PvpTact();
+  MenuEnd();
+  MenuTact();
+  GameTact();
+  return;
+#endif
+  if( !MenuEnd() )
+    if( !MenuTact() )
+    {
+      GameTact();
+      if( OneTimeIn5Second() )
+      {
+        if( !NoArmyUnits(1) )
+          Win();
+        if( !NoArmyUnits(0) )
+          if( IsNoDepo() )
+            Loose();
+      }
+    }
+}

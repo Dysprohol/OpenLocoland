@@ -271,6 +271,15 @@ to the middle too - the ground image is drawn centred on that object (l01 has it
 384, l05 at 1024, 768), so left at the template's place the picture would be drawn off by
 the difference and part of the map would have no ground at all.
 
+**A map made from a mission** (`build.py` `new_map`). A folder of `game/maps.new` may hold `base.json` in place
+of the unpacked map (`map.json` and the rest): `{"map": "maps\\l17\\l17.map"}` names a map of the game, and the
+build makes `maps\<folder>\<folder>.map` from the player's own copy of it with the folder's `objects.tsv` applied as
+`game/maps.override` applies one (the key column id; `remove`, changed columns, new objects). The ground stays the
+mission's picture (the map's ground object names it), so the repository holds none of the game's files; the
+script, the texts and the other files of the folder are copied as for any new map. `game/maps.new/permafrost` is
+such a map (mission 17 for two players, `maps\pvp.lst`); its `pvp_only.txt` keeps it off the custom maps page
+(`custom_maps.cpp`: a map of network matches, with no enemy of its own).
+
 **A map to play** - the way the missions do it. `map_tool.py copy <folder> <map> <nvid>` adds
 every object of one VID of another map, so the template map takes the rails of mission 1 with
 `copy game/maps.new/<name> maps\l01\l01.map 610 --objects <game>\objects.res`. `track` lays a

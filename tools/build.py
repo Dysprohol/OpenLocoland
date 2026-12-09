@@ -71,6 +71,7 @@ write (DEVELOPERS.md "Updating"); the player's files are left alone.
 import argparse
 import filecmp
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -273,6 +274,7 @@ OWN_TEXTURES = os.path.join("mods", "textures")
 OWN_README = "_README.txt"
 LOGO_PNG = os.path.join(REPO, "tools", "icon", "openlocoland_logo.png")   # the project's logo (just_Martin): the
                                         # intro's title board vid\481logo.vid (patch_data.make_logo_board) and Setup's header
+BASE_MAP = "base.json"                  # in a folder of maps.new: the game's map it is made from (new_map)
 MAP_MODEL = {"map.json", "objects.tsv", "groups.txt", "grid.txt", "vids.tsv",
              "vid_animations.tsv"}      # an unpacked .map, packed as <name>.map
 
@@ -385,11 +387,29 @@ def new_maps(game, target, counter):
 
 
 def new_map(folder, name, out, target, counter):
-    """The unpacked map `folder` as <out>/<name>.map (see new_maps)."""
+    """The unpacked map `folder` as <out>/<name>.map (see new_maps). A folder with base.json in place of
+    map.json is a map made from one of the game's (docs/dev/formats.md "A map made from a mission"): the
+    player's own copy of that map (the game being built) with the folder's objects.tsv applied as
+    maps.override applies one."""
     rel_name = safe_relpath(folder, os.path.dirname(os.path.dirname(folder)))
-    if not os.path.isdir(folder) or not os.path.isfile(os.path.join(folder, "map.json")):
+    base = os.path.join(folder, BASE_MAP)
+    if os.path.isfile(base):
+        try:
+            source = json.load(open(base, encoding="utf-8"))["map"]
+        except (ValueError, KeyError, TypeError):
+            sys.exit(f"game/{MAPS_NEW}/{rel_name}/{BASE_MAP}: no \"map\" (the game's map it is made from)")
+        parts = str(source).replace("\\", "/").split("/")
+        if not str(source).lower().endswith(".map") or any(p in ("", ".", "..") or ":" in p for p in parts):
+            sys.exit(f"game/{MAPS_NEW}/{rel_name}/{BASE_MAP}: \"map\" must be a .map of the game folder, as maps\\l17\\l17.map")
+        source = os.path.join(target, *parts)
+        if not os.path.isfile(source):
+            sys.exit(f"game/{MAPS_NEW}/{rel_name}: the game has no {os.path.join(*parts)} to make it from")
+        generate(counter, lambda path: map_tool.apply_map(source, folder, path, os.path.join(target, "objects.res")),
+                 os.path.join(out, name + ".map"))
+    elif not os.path.isdir(folder) or not os.path.isfile(os.path.join(folder, "map.json")):
         sys.exit(f"game/{MAPS_NEW}/{rel_name}: no map.json (make it with map_tool.py new)")
-    generate(counter, lambda path: map_tool.pack(folder, path), os.path.join(out, name + ".map"))
+    else:
+        generate(counter, lambda path: map_tool.pack(folder, path), os.path.join(out, name + ".map"))
     vid = os.path.join(folder, "vid")
     if os.path.isfile(os.path.join(vid, "vid.json")):
         generate(counter, lambda path: map_tool.pack(vid, path, target), os.path.join(out, name + ".vid"))
@@ -398,7 +418,7 @@ def new_map(folder, name, out, target, counter):
         if rel == ".":
             subdirs[:] = [d for d in subdirs if d.lower() != "vid"]
         for f in files:
-            if rel == "." and f.lower() in MAP_MODEL:
+            if rel == "." and (f.lower() in MAP_MODEL or f.lower() == BASE_MAP):
                 continue
             dst = os.path.join(out, f) if rel == "." else os.path.join(out, rel, f)
             if player_data(safe_relpath(dst, target)) and os.path.exists(dst):

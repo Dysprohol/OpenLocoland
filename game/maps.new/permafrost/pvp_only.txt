@@ -1,0 +1,1 @@
+A map for a network match only (maps\pvp.lst): the custom maps page does not list it, it has no enemy of its own.
