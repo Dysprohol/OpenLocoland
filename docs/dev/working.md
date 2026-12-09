@@ -240,12 +240,24 @@ slot of those frames, to find what parts two records. `LOCOFIX_TEST_ENV=<hex>` s
 load (0xc00 rain, 4 an earthquake), `LOCOFIX_TEST_WORLD_FLAGS=<hex>` World flags (0x400 every unit's health bar),
 `LOCOFIX_TEST_SOUND=1` keeps a quiet run's sound at the game's volumes (the rig mutes the guest),
 `LOCOFIX_TEST_DRAW_RANDOM=0` starts with the drawing taking the simulation's `rand()` as the engine did (test command
-40070 switches). The world's part of a line leaves out the interface's objects (World.menu: the state bar's parts,
-placed by the screen) and bits 16-31 of an object's flags (left from the heap by `Object_Construct`), and the script
-stack has a hash of its own (the scripts keep the interface's layout there too). With these, runs of one build at
-640x480, 800x600 and 1280x1024 with rain, snow, an earthquake, every health bar or the sound give the same world frame
-for frame (fix 190; before it they part at the first frame). Test mode also
-logs the x87 control word of the game thread at a level's start, during play and when it changes.
+40070 switches). The part of a line before the `|` is the game's logic: the game time, `holdrand`, the world's
+objects but the interface's (World.menu: the state bar's parts, placed by the screen), their number, the x87 control
+word, the script's variables (every global and array element; the slots of the functions' parameters and inner
+variables, which keep what the last call left - the interface's layout among it -, are hashed apart after the `|`) and
+the wind (the environment's flags, the wind, the squall's state). Test mode logs the x87 control word when LocoFix
+loads, just before and just after the exe makes its Direct3D device, at a level's first frame and 300th, and whenever
+it changes. `LOCOFIX_TEST_FPU_WORD=0` starts without the game's control word (test command 40071),
+`LOCOFIX_TEST_LOGIC_OLD=squall,class7,flags` keeps any of those three the engine's way (engine.md "What the game's
+logic may touch").
+To see that the logic does not follow the picture: one rig job (`-Job script -Shared`) with runs of one map and seed
+at two window sizes (dgVoodoo2's start window lists 640x480, 800x600, 1024x768, 1280x1024 and the screen's size;
+LocoFixDraw also 1600x900), one with a zoom step (`s<x>:<y>:-3@6`), and both drawing layers (`-Reg
+DrawLayer=s:dgVoodoo` / `DrawLayer=s:LocoFixDraw`), each with `LOCOFIX_TEST_FREEZE`, `LOCOFIX_RECORD_TICKS`, sound on
+and every health bar; the records' parts before the `|` must be equal over the frames both runs have. Records of runs
+in different jobs are not compared (the box's load changes only how many frames a run gets, but the rule keeps the
+comparison simple). Checked so (changes.md 202-206): missions 4 and 13 at 800x600 and 1280x1024, with a zoom,
+under dgVoodoo2 and under LocoFixDraw at 800x600 and 1600x900, sound on and every bar shown - the same record over
+100-150 s of play (the box's load decides how many frames a run gets).
 
 **The test rig.** `tools\rig\rig.ps1` runs the tests in Windows Sandbox (the Windows feature
 "Windows Sandbox" must be on), so they neither show on the user's screen nor share his game's

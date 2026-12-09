@@ -2264,6 +2264,39 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       it: 40 of 160, the posts' own frames the same in both); missions 1 and 8 with a fixed seed and a 16 ms step give
       the same frame record as the build before it, mission 1 also with the mod in use. Not checked in the game: a
       parent that changes its animation (shot, moving), a Primitive part, another frame time or count.
+  202. the game's logic computes with the x87 control word it had in 2003 (`fpu_word.cpp`, `draw_device.cpp`; engine.md
+      "The FPU's control word"; the maintainer, 2026-12-09: "establish the right one"). The exe asks DirectDraw for
+      neither `DDSCL_FPUSETUP` nor `DDSCL_FPUPRESERVE`, so Direct3D 7 set single precision, round to nearest, all
+      exceptions masked (0x007f) when the exe made its device, before any level, and left it - dgVoodoo2 does the same
+      (0x027f just before its `CreateDevice`, 0x007f just after, never changed). LocoFixDraw left the C runtime's 0x027f
+      (53 bits), and the same seeded run under the two layers parted at frame 171 of mission 1. Now LocoFixDraw's
+      `CreateDevice` sets the word as Direct3D 7 did, and LocoFix puts 0x007f back for the logic at every turn of the
+      game's loop and before every level load if anything left another one, whatever the layer. Nothing changes under
+      dgVoodoo2. Checked in the test rig (mission 1, rain, 800x600, a fixed seed and step): the record under dgVoodoo2
+      the same with the fix as without it over 50 s; under LocoFixDraw with the fix the same as under dgVoodoo2 over the
+      whole run (before: parted at frame 171); missions 4 and 13 for 100-150 s at two sizes, a zoom and both layers,
+      the same record. The picture under LocoFixDraw with and without the fix (a held frame of missions 1 and 13):
+      no difference to the eye; by pixels the two differ about as much as two shots of one run do (water, clouds and
+      smoke still move in a held frame), with thin lines along the cars' edges besides - not separated from that noise.
+  203. the squall's wind is updated after the scene, not inside it (`logic_side.cpp`, `profile.cpp`; engine.md "What the
+      game's logic may touch"). `Graphics_UpdateSquall` changes the wind that `Object_ComputeMove` drifts objects by,
+      and the engine called it from inside `Graphics_DrawScene`; it is called right after the scene now, from the
+      scene's call in the game loop - the same point of the step for every reader, so nothing changes in play, but
+      the drawing writes nothing of the logic. Checked: mission 4 (15 of the 20 missions have random squalls) the same
+      record with the call in the scene and after it over 140 s.
+  204. `Class7_Action`'s shot at a point takes the ground's height, never the depth buffer's (`logic_side.cpp`,
+      `BUGS.md` F47). No object of the game is of class 7, so no mission changes; a mod's object could have aimed by
+      the picture.
+  205. an object's flags start from 0 (`logic_side.cpp`, `BUGS.md` F48): bits 16-31 were heap leftovers, read by
+      nothing.
+  206. the engine's new memory comes cleared (`logic_side.cpp`, `BUGS.md` F49). A civil robot's first decision
+      followed a flag its constructor never sets, so it was what an earlier object had left in that memory: two runs
+      of one seed of mission 4 parted at frame 5, by chance (three different outcomes over eleven runs; with every new
+      block filled with 0xff instead of 0, another one). Now every field a constructor leaves unset starts as on fresh
+      pages - the original's way on a freshly started game, and the same in every run; a mission plays as before
+      except that its civil robots' first choice no longer depends on chance. Checked: mission 4 at 800x600,
+      1280x1024 and under LocoFixDraw at 1600x900, five runs, the same record over 50 s (and missions 4 and 13 over
+      100-150 s, item 202).
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

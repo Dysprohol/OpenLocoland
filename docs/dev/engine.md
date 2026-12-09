@@ -128,7 +128,7 @@ from 0.42 to 0.26). Up to 1024x768 it is the original. Falling snow (`Graphics_D
 flakes) wraps round the view and covers it whole; its flakes are not more on a bigger view, so the
 snow is thinner there (4.7 times at 2560x1440).
 
-**Random numbers** (`src/LocoFix/draw_random.cpp`, fix 190 in `changes.md`). The exe has one generator, the C
+**Random numbers** (`src/LocoFix/draw_random.cpp`, fix 196 in `changes.md`). The exe has one generator, the C
 runtime's `rand()` (`crt_rand` 0x456efc: `holdrand = holdrand * 214013 + 2531011`, bits 16-30 returned; the state
 `holdrand` 0x47fa6c), seeded by `Level_Load` with `timeGetTime` (`crt_srand` 0x456ef2; the recorder's `-Seed` pins it).
 The exe calls it from 84 places, and the census of `recorder.cpp` (test mode, `working.md` "A record of a level's
@@ -157,7 +157,7 @@ on a smaller view: the drops leave it sooner), the snow about 1600 a frame, the 
 the sound about one; LocoFix's state bar took one a side tile it makes (6 at 1600x900), and every picture of
 `Graphics_DrawVid` left an empty slot at the end of its layer list (`Object_AddToWorld`; `Game_Step` compacts the lists
 only on a step whose game time is a multiple of 4 ms) - with all bars shown, a run at 1280x1024 parted from one at
-800x600 at frame 5 for that alone. Since fix 190 the drawing and the sound have a generator of their own
+800x600 at frame 5 for that alone. Since fix 196 the drawing and the sound have a generator of their own
 - the same arithmetic, its own state, seeded at each level load from the simulation's state after the load (read, not
 taken) -: the 13 call sites of those functions call `draw_rand()`, `rain.cpp` too, and `Graphics_DrawVid` runs with the
 drawing's state in `holdrand` (the simulation's put aside and back) and gives back the empty slots its stand-in left at
@@ -169,17 +169,62 @@ snow, an earthquake, every unit's bar, the sound on, and a zoom in the middle of
 not the same between window sizes: from about 15 s into mission 1 a script keeps screen positions of the interface in
 two of its locals, and with the music on a file handle's number differs.
 
-Left as they are, and to know for lockstep: the wind is simulation - `Graphics_UpdateSquall` (`ENV_SQUALL`) changes
-`Graphics.wind` from the game time inside `Graphics_DrawScene`, and `Object_ComputeMove` drifts the objects of VID flag
-0x1000 by it, so that call must stay on the game thread in its place; the camera (the earthquake and `EFF_SCROLL` move it
-while drawing, put back after the scene) is read by the scripts' `ToScreenX` / `ToScreenY` and `PlaySFXFromCoor`, and by
-`Class7_Action` (0x418b90, act 0x25: a target point on the screen takes its height from the depth buffer, one off the
-screen from the ground); the scripts' `GetEffectState` (148) counts by the real clock `g_realTime` (the missions' intros
-end when the fade is half way); bits 16-31 of an object's flags are left from the heap by `Object_Construct` (no reader
-found). The game thread's x87 control word (`recorder.cpp` logs it in test mode) is 0x007f under dgVoodoo - 24-bit precision,
-round to nearest, all exceptions masked - and 0x027f under LocoFixDraw (53-bit), at a level's start and during play:
-the same seeded run under the two layers parts at frame 171 of mission 1, its floats computed at another precision. Not
-changed here; for lockstep the word has to be the same on every machine.
+**What the game's logic may touch** (`src/LocoFix/logic_side.cpp`, `draw_random.cpp`, `fpu_word.cpp`; changes.md 196,
+202-206). The logic - `Game_Step`, the scripts, the control input, the objects' updates, the sound's queue - may read
+the world (the objects, `g_gameTime`, the rail network, the map), its own random state, the wind, the scripts'
+variables and the players' input (mouse and keys, which in lockstep become orders), with the x87 control word 0x007f.
+It must not read or be written by what is drawn or heard, and it is not any more:
+- random numbers: the drawing, the sound and the interface take their own (above, fix 196);
+- the layer lists: `Graphics_DrawVid`'s stand-ins give back the slots they add (fix 196);
+- the wind: `Graphics_UpdateSquall` (0x4102d0, `ENV_SQUALL`: the wind raised for 2 s of game time and lowered for
+  2 s; a random squall in 15 of the 20 missions, `SQUALL` of their scripts and `environmenttact.lgc`) wrote
+  `Graphics.wind` from inside `Graphics_DrawScene` (0x40f6a7), and `Object_ComputeMove` drifts the objects of VID flag
+  0x1000 by it; it is called right after the scene now, from the scene's call in `GameWorld_Run` (0x423a0f) - the same
+  point of the step for every reader (fix 203);
+- the picture: `Class7_Action` (0x418b90, act 0x25 `ACT_COOR_ATTACK`) aimed a shot at a point on the screen at the
+  height read from the depth buffer under it (off the screen at the ground's). No VID of the game is of class 7, so no
+  mission reached it; it takes the ground's height always now (fix 204, `BUGS.md` F47);
+- the heap: bits 16-31 of an object's flags were left by `Object_Construct` from the memory it was made in; nothing
+  read them, they start from 0 now (fix 205, `BUGS.md` F48). And a field a constructor leaves unset held what an earlier
+  object left in that memory (the C runtime's small-block heap reuses blocks as they are): `CivRobot_Construct`
+  (0x437180) never sets +0xb4, the flag that makes `CivRobot_Action` (0x437860) look for the nearest object at once, so a
+  civil robot of mission 4 made its first choice now or at the next 2048 ms by chance, and two runs of one seed parted
+  at frame 5; the engine's `operator new` (`crt_new` 0x456b11) clears every block now (fix 206, `BUGS.md` F49), as
+  fresh pages are;
+- the FPU: see the next paragraph (fix 202).
+What the logic still reads that is a player's own, each checked: the camera and the screen through the scripts'
+`ScreenX` / `ScreenY` (119, 120), `ToScreenX` / `ToScreenY` (125, 126), `GetInputX` / `GetInputY` (109, 110: the
+mouse's map point), `GetScreenInputX` / `GetScreenInputY` (244, 245) and `PlaySFXFromCoor` (135) - used by the menus
+(`menu.lgc`, `logo.lgc`, `menutact.lgc`, `menuend.lgc`), the keys (`dokeys.lgc`: input), the cheat `explode.lgc`
+(input), `SetPositionCenter` of `ai_functions.lgc` (camera only, no caller) and mission 1's tutorial texts
+(`l01.lgc` `PrintTextAtCenterAndBottomFromFile`: the text's object placed at `ScreenX() / 2`, `ScreenY() - 70`, the
+interface); nothing of these makes a decision of the game. Those values stay in the parameters and the variables
+declared inside the script's functions, which are slots of the value stack too: a function runs to its end inside a
+frame, so between frames these hold what the last call left (the test record keeps them apart from the script's
+variables). With the music on, a file handle `FOpen` gives that function (an address in the C runtime's table of open
+files, the music holding one more) is such a value too. The camera moved by the earthquake and by `EFF_SCROLL` while
+drawing is put back after the scene. The real clock: `Game_Step`'s step (the real time since the last frame) and
+`GetEffectState` (148, the missions' intros end when the fade is half way, `g_realTime`) - a fixed step would take
+them over. The test record (`working.md` "A record of a level's units") has all of the logic's part in one line a
+frame; it is the same at two window sizes, with a zoom and under both drawing layers over 100-150 s of play (changes.md
+202-206).
+
+**The FPU's control word** (`src/LocoFix/fpu_word.cpp`, fix 202). The exe computes with the x87 FPU, whose control
+word sets the precision of every float result. Its C runtime sets 53 bits at start (`crt_fpinit` 0x4569b0 ->
+`_controlfp(_PC_53, _MCW_PC)`: 0x027f); no other code of the exe sets it, only `crt_ftol` and the math helpers put back
+the word they found. `Graphics_InitDirectDraw` asks DirectDraw for `DDSCL_NORMAL` (8) in a window and
+`DDSCL_FULLSCREEN | DDSCL_ALLOWREBOOT | DDSCL_EXCLUSIVE` (0x13) in full screen - neither `DDSCL_FPUSETUP` nor
+`DDSCL_FPUPRESERVE` - and makes its Direct3D 7 device (0x414bdb) before any level. Direct3D 7 takes `DDSCL_FPUSETUP`
+then ("assumed by default in DirectX 7", ddraw.h of the DirectX SDK): the device's creation sets the thread's word to
+single precision, round to nearest, every exception masked - 0x007f - and leaves it so (Microsoft's documentation of
+the flags and of `D3DCREATE_FPU_PRESERVE`; Wine's d3d8/d3d9 tests, run on Windows too, expect 0x7f after the creation
+and no restore). So the missions were made and tested on 0x007f. dgVoodoo2 does the same (the test rig: 0x027f just
+before its `CreateDevice`, 0x007f just after, unchanged to the end). LocoFixDraw, like Wine's ddraw, left 0x027f, and
+the same seeded run parted between the two layers at frame 171 of mission 1. Now LocoFixDraw's `CreateDevice` does what
+Direct3D 7 does (no change with `DDSCL_FPUPRESERVE`), and LocoFix puts 0x007f back for the game's logic at every turn of
+the loop (`GameWorld_Run`, through its vtable slot) and before every level load when anything left another word, so an
+outside layer cannot change the game's arithmetic either. The engine's drawing ran on the same word in 2003; LocoFix's
+own code is compiled for SSE2 and does not use it. With it the two layers give the same record (changes.md 202).
 
 **The lights** (`src/LocoFix/light_fill.cpp`, `light_textures.cpp`). A colour-box VID (class 0x80,
 `ColorVid`, layer 8: lamps, fires, glows) draws its light with `Graphics_DrawLight(x, y, z, sizeX, sizeY,
