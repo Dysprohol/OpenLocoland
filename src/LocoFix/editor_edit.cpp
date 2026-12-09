@@ -6774,11 +6774,15 @@ constexpr float DECK_REACH = 14;    // px on the screen: the cursor this near a 
 constexpr float LOOK_ALONG = 8;     // degrees: a track's link along a look's line
 int g_bridge_kind = 0;
 int g_bridge_look[8] = {};          // each bridge's look chosen
-// HEIGHT (N steps through them): AT THE TRACK - near a track on its line at the rails' level, elsewhere as ABOVE
+// HEIGHT (N steps through them): AT THE TRACK - near a track on its line at the rails' level, elsewhere as ON THE
 // GROUND; ABOVE GROUND - the pillars on the ground (a bridge's chain at the lowest ground under its pieces' feet,
-// so none of them hangs in the air; a footbridge's pieces each on its own ground, over water floating on it);
-// ON THE GROUND - the chain at one height, the ground (a footbridge: the water) where the press is. The pictures'
-// feet are at the piece's z (their depth pictures: 0-1.5 px above it), so a piece at the ground's z stands on it.
+// so none of them hangs in the air; a footbridge, which has no pillars, as ON THE GROUND); ON THE GROUND - the
+// chain at one height, the ground (a footbridge over water: the water) where the press is. Every chain is one level
+// deck, each piece end to end with the one before: until 2026-12-09 AT THE TRACK away from a track took ABOVE
+// GROUND's lowest ground, so a chain dragged from a bank over falling ground sank into the bank as it grew, and a
+// footbridge put each piece on its own ground, a stair of loose planks down a slope (the report of a player on the
+// project's Discord, "Bridges will follow terrain height in any mode"). The pictures' feet are at the piece's z
+// (their depth pictures: 0-1.5 px above it), so a piece at the ground's z stands on it.
 enum class BridgeHeight { Track, Above, Ground };
 BridgeHeight g_bridge_height = BridgeHeight::Track;
 int g_bridge_lift = 0;              // - n +: more on top of the height chosen
@@ -7016,7 +7020,9 @@ BridgeStart bridge_start() {
     const float base = piece_base(k, s.look, s.x, s.y, water_tiles());
     s.y += base - ground;   // its foot under the cursor (a footbridge over water: its level, not the bottom's)
     s.z = base + g_bridge_lift;
-    s.how = g_bridge_height == BridgeHeight::Ground ? BridgeHow::Ground : BridgeHow::Above;
+    // AT THE TRACK away from a track: one height, the press's, as ON THE GROUND; only ABOVE GROUND's bridges take
+    // the lowest ground under the whole chain (bridge_pieces)
+    s.how = g_bridge_height == BridgeHeight::Above ? BridgeHow::Above : BridgeHow::Ground;
     return s;
 }
 
@@ -7070,8 +7076,9 @@ struct BridgePiece {
 
 // The pieces of a drag: a chain along the look's line to the cursor's screen point at the chain's height, or a
 // footbridge's path - its steps and the run toward the cursor (none of a click: the one piece of the look). Their
-// heights: one for the chain (the track's, a chain's it goes on from, ON THE GROUND's), or ABOVE GROUND's - a
-// bridge's chain at the lowest ground under its pieces, a footbridge's pieces each on what it stands on.
+// height is one for the whole chain: the start's (the track's, a chain's it goes on from, the ground's where the
+// press is), or ABOVE GROUND's for a bridge - the lowest ground under its pieces. A footbridge's path keeps the
+// start's in every mode: each piece on its own ground broke it into loose steps where the ground falls away.
 std::vector<BridgePiece> bridge_pieces(const BridgeDrag& d, bool* cut = nullptr) {
     const bridges::Kind& k = bridge_kind();
     std::vector<BridgePiece> out;
@@ -7098,15 +7105,11 @@ std::vector<BridgePiece> bridge_pieces(const BridgeDrag& d, bool* cut = nullptr)
                                                       bridges::MAX_PIECES, cut))
             out.push_back({p.x, p.y, d.start.z, direction});
     }
-    if (d.start.how == BridgeHow::Above) {
+    if (d.start.how == BridgeHow::Above && k.nvid != VID_FOOTBRIDGE) {
         const std::vector<WaterTile> water = water_tiles();
         float low = 1e9f;
-        for (BridgePiece& p : out) {
-            p.z = piece_base(k, d.start.look, p.x, p.y, water) + g_bridge_lift;
-            low = (std::min)(low, p.z);
-        }
-        if (k.nvid != VID_FOOTBRIDGE)
-            for (BridgePiece& p : out) p.z = low;   // a bridge's deck stays one: its pillars on the lowest ground
+        for (const BridgePiece& p : out) low = (std::min)(low, piece_base(k, d.start.look, p.x, p.y, water) + g_bridge_lift);
+        for (BridgePiece& p : out) p.z = low;   // a bridge's deck stays one: its pillars on the lowest ground
     }
     return out;
 }
@@ -7161,8 +7164,8 @@ void end_bridge_drag(bool lay) {
                    d.start.how == BridgeHow::Chain ? "going on from a chain" : d.start.how == BridgeHow::Track ? "at the track" : "where the cursor is",
                    d.start.how == BridgeHow::Above ? "above the ground" : d.start.how == BridgeHow::Ground ? "on the ground" : "the chain's");
     for (size_t i = 0; g_test && i < pieces.size(); ++i)
-        patch::log("edit: bridges: piece %u at %.2f,%.2f z %.1f direction %d", static_cast<unsigned>(i), pieces[i].x, pieces[i].y, pieces[i].z,
-                   pieces[i].direction);
+        patch::log("edit: bridges: piece %u at %.2f,%.2f z %.1f direction %d, the ground under it %.1f", static_cast<unsigned>(i), pieces[i].x,
+                   pieces[i].y, pieces[i].z, pieces[i].direction, ground_z(v, pieces[i].x, pieces[i].y));
 }
 
 void set_bridge_kind(int k) {
@@ -7181,7 +7184,7 @@ void set_bridge_height(BridgeHeight h) {
     g_bridge_height = h;
     under_changed();   // the Track tool's line with a bridge under it
     MESSAGE("MsgBridgeHeight", "bridges: height %s (N)%s", height_name(h),
-            h == BridgeHeight::Track   ? ui_text("WordBridgeTrackMeans", " - near a track on its line at the rails' level, elsewhere above the ground")
+            h == BridgeHeight::Track   ? ui_text("WordBridgeTrackMeans", " - near a track on its line at the rails' level, elsewhere one height, the ground where the press is")
             : h == BridgeHeight::Above ? ui_text("WordBridgeAboveMeans", " - the pillars on the ground; over water the deck stands above it")
                                        : ui_text("WordBridgeGroundMeans", " - one height, the ground where the press is"));
 }
@@ -7238,10 +7241,9 @@ void draw_bridge_tool() {
         : d.start.how == BridgeHow::Track
             ? std::string(ui_text("BridgeWhereTrack", "on the track's line, its deck at the rails' level")) +
                   (d.start.along ? "" : ui_text("BridgeWhereCurve", " (the track turns here: the turn chosen)"))
-        : d.start.how == BridgeHow::Ground
+        : d.start.how == BridgeHow::Ground || k.nvid == VID_FOOTBRIDGE
             ? ui_text("BridgeWhereGround", "where the cursor is, one height: the ground there")
-            : k.nvid == VID_FOOTBRIDGE ? ui_text("BridgeWhereFoot", "where the cursor is, each piece on the ground, over water on it")
-                                       : ui_text("BridgeWhereAbove", "where the cursor is, its pillars on the lowest ground under it");
+            : ui_text("BridgeWhereAbove", "where the cursor is, its pillars on the lowest ground under it");
     const std::string shift = d.start.shift ? ui_text("BridgeWhereShiftNote", " (Shift)") : "";
     if (g_bridge_drag.active)
         g_bridge_status = ui_printf(ui_format("StatusBridgeDrag", "Bridges: %s, %u pieces, %s, %s - let go to lay them%s"), bridge_name(k),

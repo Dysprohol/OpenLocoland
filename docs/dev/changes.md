@@ -1998,6 +1998,17 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       view. Checked in the test rig on Road to home (trains of 1, 4, 5, 8 and 30 cars, an enemy factory's entry of
       8): two icons before, four after with a car picked or none, the arrows to the end and back; English at
       1024 x 768 and 1920 x 1080 at x2, German, Russian and Polish - no text of the cars' rows past the panel.
+  179. a chain of the editor's Bridges tool is one level deck over falling ground (`editor_edit.cpp` `bridge_start`,
+      `bridge_pieces`; a player on the project's Discord, 2026-12-09: "Bridges will follow terrain height in any
+      mode"). AT THE TRACK away from a track took ABOVE GROUND's height - the lowest ground under the whole chain -, so
+      the default mode's chain dragged from a bank over falling ground sank into the bank as it grew, and the footbridge
+      put each piece on its own ground, loose planks stepping down a slope. Now AT THE TRACK away from a track is ON THE
+      GROUND (one height, the ground where the press is) and the footbridge keeps the height where its path begins in
+      every mode; ABOVE GROUND's bridges keep the lowest ground under the chain (their pillars on the ground, the
+      missions' valley bridges). Bridges already on a map do not move. Checked in the test rig, the old and the new
+      build on one trough dug in the sandbox (`editor-objects.md` "The bridges' heights"): all six bridges in AT THE
+      TRACK at the bank's 70 (before: 0, in the bank; the footbridge stepping 70 - 61 - 0), ABOVE GROUND's bridges and
+      ON THE GROUND unchanged.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
