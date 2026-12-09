@@ -100,7 +100,7 @@ private:
 // were, so the train could not grow): the left column what goes for the whole train - CARS:, [+ CAR] at its end,
 // [TEMPLATE...] -, the icons in the train's order (a click picks one, again: none; held, a unit in its place), and
 // for the picked car a right column - [<] n [>] moves it (n: its place), [+ AFTER] adds one right after it,
-// [REMOVE]. A longer train than the icons' room scrolls with [<] [>] at the strip's two ends.
+// [REMOVE]. A longer train than the icons' room (four icons) scrolls with the [<] [>] after CARS:, the picked car in view.
 struct TrainCars {
     std::vector<int> cars;
     size_t max_cars = 30;

@@ -211,9 +211,14 @@ float draw_train_cars(PanelRows& rows, float left, float label, float right, flo
     }
     text_tip(left, y + 2 * ROW, templates, ui_text("TipCarTemplate", "Puts an authors' train in place of this one (a list by name)"));
     rows.put(left, y + 2 * ROW, templates, false, t.templates);
-    size_t widest = std::strlen(cars_label);
-    for (const char* k : {add, templates}) widest = (std::max)(widest, std::strlen(k) + UI_CLICKABLE_EXTRA);
-    const float strip_l = (std::max)(left + label, left + (widest + 1) * cw);
+    // CARS: and, for a train longer than the icons' room, its [<] [>] after it (the maintainer's report of 2026-12-09:
+    // at the strip's two ends they took the room of two icons, so a picked car left two of five in view); the two
+    // half a character apart, so their click areas (2 px past the text) do not meet, and the icons half a character
+    // after the column - four icons in every language
+    const float arrow = 1 + UI_CLICKABLE_EXTRA, scroll_chars = 2 * arrow + 0.5f;
+    float widest = std::strlen(cars_label) + 1 + scroll_chars;
+    for (const char* k : {add, templates}) widest = (std::max)(widest, static_cast<float>(std::strlen(k) + UI_CLICKABLE_EXTRA));
+    const float strip_l = (std::max)(left + label, left + (widest + 0.5f) * cw);
 
     // the right column: the car picked - its room is kept with none picked too, so nothing moves on a click
     const char* after = ui_text("ArrAddAfter", "+ AFTER");
@@ -263,22 +268,30 @@ float draw_train_cars(PanelRows& rows, float left, float label, float right, flo
         }
     }
 
-    // the icons between the two columns; a longer train scrolls with [<] [>] at the strip's ends
-    const float room = rx - cw / 2 - strip_l, arrow = (1 + UI_CLICKABLE_EXTRA) * cw + 4;
-    int shown = (std::max)(1, static_cast<int>(room / ICON));
+    // the icons between the two columns, as many as their room takes (four in every language: the room is 164-180 px,
+    // an icon 41); a longer train scrolls with the [<] [>] after CARS:, the picked car always in view
+    const float room = rx - cw / 2 - strip_l;
+    const int shown = (std::max)(1, static_cast<int>(room / ICON));
     const bool scrolled = n > shown;
-    if (scrolled) shown = (std::max)(1, static_cast<int>((room - 2 * arrow) / ICON));
-    if (car >= 0 && car < first) first = car;
-    if (car >= first + shown) first = car - shown + 1;
-    first = (std::max)(0, (std::min)(first, n - shown));
+    // the first one shown: from lo to hi, which keep the picked car in view
+    const int last = (std::max)(0, n - shown);
+    const int lo = car >= 0 ? (std::max)(0, car - shown + 1) : 0, hi = car >= 0 ? (std::min)(car, last) : last;
+    first = (std::max)(lo, (std::min)(first, hi));
     const float cy = y + ROW;   // the icons' middle
     float x = strip_l;
-    const std::string scroll_tip =
-        ui_printf(ui_format("TipCarsScroll", "The train's other cars: %d to %d of %d are shown"), first + 1, (std::min)(n, first + shown), n);
-    if (scrolled) {
-        rows.put(x + 2, cy, "<", false, [&first] { first = (std::max)(0, first - 1); });
-        tip(x, cy - ROW / 2, x + arrow, cy + ROW / 2, scroll_tip);
-        x += arrow;
+    if (scrolled) {   // an arrow that can go no further that way is a plain mark in its place
+        const std::string scroll_tip =
+            ui_printf(ui_format("TipCarsScroll", "The train's other cars: %d to %d of %d are shown"), first + 1, (std::min)(n, first + shown), n);
+        float sx = left + (std::strlen(cars_label) + 1) * cw;
+        const float sl = sx;
+        for (int way : {-1, 1}) {
+            const char* mark = way < 0 ? "<" : ">";
+            const bool can = way < 0 ? first > lo : first < hi;
+            if (can) rows.put(sx, y, mark, false, [&first, way, lo, hi] { first = (std::max)(lo, (std::min)(hi, first + way)); });
+            else rows.put(sx + cw, y, mark);   // "<" where "[<]" stands, a bracket's room on each side
+            sx += (arrow + 0.5f) * cw;
+        }
+        tip(sl - 2, y - ROW / 2, sx - cw / 2 + 2, y + ROW / 2, scroll_tip);
     }
     for (int i = first; i < n && i < first + shown; ++i) {
         const float cx = x + ICON / 2;
@@ -296,10 +309,6 @@ float draw_train_cars(PanelRows& rows, float left, float label, float right, flo
                            });
                        }, (std::string(t.name) + " " + std::to_string(i + 1)).c_str());
         x += ICON;
-    }
-    if (scrolled) {
-        rows.put(x + 2, cy, ">", false, [&first] { ++first; });
-        tip(x, cy - ROW / 2, x + arrow, cy + ROW / 2, scroll_tip);
     }
     return y + 3 * ROW;
 }

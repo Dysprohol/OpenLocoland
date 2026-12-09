@@ -94,8 +94,9 @@ and FOG rows were already wider than the panel before the brackets, the English 
 too; with LocoFix's test mode a row that still does not fit says so in `LocoFix.log` ("context panel ...: the row
 runs past the panel"). The factory and Arrivals panels keep their 46 characters: a choice cut to its row leaves
 room for its brackets, the page arrows `[<] n/m [>]` take four more, and a train longer than the panel shows
-scrolls with as many icons as leave room for its `[<] [>]` (five or four, not six); the Arrivals panel's cars now
-start after the longest of its left column's texts, as the factory's did (`[TEMPLATE...]` reached the first car).
+scrolls with its `[<] [>]` on the CARS: row, four icons beside them (editor-mission.md "The panel's rows"); the
+Arrivals panel's cars now start after the longest of its left column's texts, as the factory's did (`[TEMPLATE...]`
+reached the first car).
 The rows of several choices still ran past the 46 characters with their brackets (the gate's factory panel walk,
 `tools\rig\panel_rows_check.py`: REPEAT, THEN, the AI's NEUTRAL TRAINS, `[AI...]` over the pages' `[<]`, in every
 language). The Arrivals panel moves such a choice to the next row (`wrap`); the factory panel has no row to spare

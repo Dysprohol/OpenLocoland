@@ -1989,6 +1989,15 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       home, four of five on foundry); after, first at all nine, made again once at one foundry entry; the arrivals' list kept its order and numbers
       after a save and a load. A map saved before keeps its runner and the order it gave until it is saved again;
       Run the level writes the new one.
+  178. a train's cars in the Arrivals panel and a factory's plan show four at once, scrolled by `[<] [>]` on the CARS:
+      row (`editor_rows.cpp` `draw_train_cars`; the maintainer's report of 2026-12-09: "can the train's list be
+      scrolled, can five cars be seen at once, is it readable" - with a car picked, two of five were shown): the
+      strip's arrows stood at its two ends and took the room of two icons, so a train of five or more showed two
+      cars, picked or not. Four is the limit beside the train's column and the picked car's (41 px icons in the
+      panel's 46 characters); an arrow that can go no further is a plain mark, and the picked car always stays in
+      view. Checked in the test rig on Road to home (trains of 1, 4, 5, 8 and 30 cars, an enemy factory's entry of
+      8): two icons before, four after with a car picked or none, the arrows to the end and back; English at
+      1024 x 768 and 1920 x 1080 at x2, German, Russian and Polish - no text of the cars' rows past the panel.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

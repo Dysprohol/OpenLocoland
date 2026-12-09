@@ -1264,10 +1264,21 @@ take a template, while a car was picked. Now the left column keeps CARS:, `[+ CA
 icons stand in the middle, and a right column - its room kept with no car picked too, so nothing moves on a click -
 has the picked car's `[<] n [>]` (n its place: a value between two choices, as `[-] 120 PX [+]`), `[+ AFTER]` (it
 adds right after the picked car, which the new one becomes; held, the units' strip) and `[REMOVE]` (not on a train of
-one car). The icons' room is what the two columns leave: four cars in every language at the normal font (English
-TEMPLATE... and [<] nn [>], German VORLAGE... and ENTFERNEN the widest), three and the strip's own `[<]` and `[>]`
-at its two ends for a longer train - before, six and the strip's arrows after them, the same `[<] [>]` as the
-picked car's. Each of them says what it does (`TipCarAdd`, `TipCarTemplate`, `TipCarMove`, `TipCarAddAfter`,
+one car). The icons' room is what the two columns leave: four cars in every language (164-180 px for icons of 41;
+English TEMPLATE... and [<] nn [>], German VORLAGE... and ENTFERNEN the widest), at the normal size and at the
+interface's x2 alike, as the panel is laid out in the same 46 characters. A fifth would need 205 px: the panel would
+have to lose a column. **Scrolling** (the maintainer's report of 2026-12-09: "can the train's list be scrolled, can
+five cars be seen at once, is it readable" - with a car picked, two of five were shown): a longer train scrolls with
+its own `[<] [>]` on the CARS: row, after the label, half a character apart so their click areas do not meet - until
+then they stood at the strip's two ends and took 56 px of the icons' room, so a
+train of five or more showed two cars, picked or not. An arrow that can go no further is a plain `<` or `>` in its
+place. The picked car is always in view: the arrows scroll only as far as it stays (car 1 of eight picked: cars 1-4,
+both arrows plain; none picked: any four). The left column ends half a character before the icons (until then a
+whole one), so German, Hungarian and Russian, whose CARS: label with the arrows is longer, keep four icons too.
+Checked in the test rig (Road to home, trains of 1, 4, 5, 8 and 30 cars and an enemy factory's entry of 8; English
+1024 x 768 and 1920 x 1080 at x2 before and after, German, Russian and Polish after): four icons with a car picked or
+none, the arrows to the end and back, no row past the panel's edge (`panel_rows_check.py`: the same faults as before,
+none in the cars' rows). Each of them says what it does (`TipCarAdd`, `TipCarTemplate`, `TipCarMove`, `TipCarAddAfter`,
 `TipCarRemove`, `TipCarIcon` with the car's place, name and VID, `TipCarsScroll`) in the status line and beside it.
 The factory's plan list (+ NEW, COPY n, DELETE n, AI... and the pages) had no such covering: its entry's train had,
 and has the same layout now. The arrow back's tip only while the factory panel is drawn
