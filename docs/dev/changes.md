@@ -2435,6 +2435,13 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       public keys and the proofs are in the clear. The match key comes from the secret too, so a recorded handshake
       does not give it even with the password learnt later. The record layer (`lan_auth::Channel`) is shared with
       the match's connection.
+  188. the match's messages have a layout fixed in the code, not left to the compiler (`mp.cpp`): `Command`,
+      `Arg`, `PacketHead` and `Hello` have every gap as a field of its own (an `Arg`'s three bytes after the tag,
+      zero, were padding and left the machine as whatever the stack held) and their sizes and offsets checked by
+      `static_assert`; the build stops on anything but 32-bit x86 and on floats other than IEEE 754. A record's
+      nonce is written byte by byte (little-endian) instead of copying the counter. `Snap` (`determinism.cpp`,
+      compared with `memcmp`), the heap guard's block head and the engine's script value (`lan.cpp`) are checked
+      the same way. The bytes on the wire are the same as before.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

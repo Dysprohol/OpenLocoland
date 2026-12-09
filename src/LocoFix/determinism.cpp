@@ -48,6 +48,7 @@
 #include <intrin.h>
 #include <map>
 #include <string>
+#include <type_traits>
 #include <unordered_map>
 #include <vector>
 
@@ -439,6 +440,7 @@ struct Snap {
     const void* goal; const void* link; const void* uplink; const void* prio;
     uint32_t deep;   // LOCOFIX_DET_DEEP: the whole structure (pointers to objects as pointers: one walk)
 };
+static_assert(std::has_unique_object_representations_v<Snap>, "Snaps compared with memcmp: no gaps between the fields");
 struct Globals {
     uint32_t money[4]; const void* flagman[4]; int flagman_nvid[4]; uint32_t pflags[4];
     uint32_t rand, sv, wflags, speed;

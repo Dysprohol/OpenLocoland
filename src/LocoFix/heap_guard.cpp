@@ -37,6 +37,7 @@ LPVOID(WINAPI* g_realloc)(HANDLE, DWORD, LPVOID, SIZE_T) = nullptr;
 SIZE_T(WINAPI* g_size)(HANDLE, DWORD, LPCVOID) = nullptr;
 
 struct Head { uint32_t mark, size, serial, pad; };
+static_assert(sizeof(Head) == HEAD, "a block's head fills the space before it");
 struct Freed { uint8_t* base; HANDLE heap; size_t size; };
 
 bool g_guard_on = false;
