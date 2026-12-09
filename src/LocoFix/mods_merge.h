@@ -594,7 +594,9 @@ struct Manifest {
     std::map<std::string, std::string> keys;
     std::string file = "mod.ini";
     std::vector<std::string> order;   // mod.json's "order": the objects\ files read first, in that order
-    std::vector<std::string> notes;   // what it keeps for later (scripts, categories), for the report
+    std::vector<std::string> notes;   // what it keeps for later (categories), for the report
+    std::vector<std::string> scripts; // mod.json's "scripts": its scripts\ files in the order to join them (mod_scripts.h)
+    bool has_scripts = false;         // ... given
 };
 inline Manifest read_manifest(const std::string& folder, std::string& why) {
     Manifest m;
@@ -662,12 +664,26 @@ inline Manifest read_manifest(const std::string& folder, std::string& why) {
                 return m;
             }
             m.keys["enabled"] = value.kind == mod_json::Value::True ? "1" : "0";
-        } else if (key == "scripts" || key == "categories") {
-            m.notes.push_back("mod.json: " + key + ": " + (key == "scripts" ? "a mod's scripts are" : "the palette's categories are") +
-                              " not supported yet - the rest of the mod loads");
+        } else if (key == "scripts") {
+            bool list = value.kind == mod_json::Value::Array;
+            for (const mod_json::Value& v : value.items) list = list && v.kind == mod_json::Value::String;
+            if (!list) {
+                why = "mod.json: scripts: a list of texts is expected ([\"helpers.lgc\", \"lights.lgc\"])";
+                return m;
+            }
+            for (const mod_json::Value& v : value.items) {
+                if (v.text.size() < 5 || lower(v.text.substr(v.text.size() - 4)) != ".lgc" || v.text.find_first_of("\\/:") != std::string::npos) {
+                    why = "mod.json: scripts: '" + v.text + "' is not the name of a file of its scripts folder (name.lgc)";
+                    return m;
+                }
+                m.scripts.push_back(v.text);
+            }
+            m.has_scripts = true;
+        } else if (key == "categories") {
+            m.notes.push_back("mod.json: categories: the palette's categories are not supported yet - the rest of the mod loads");
         } else {
             why = "mod.json: " + key + ": no such key in a mod.json (format, id, name, version, author, description, openlocoland, "
-                  "depends, enabled, order, note)";
+                  "depends, enabled, order, scripts, note)";
             return m;
         }
     }
@@ -2401,9 +2417,6 @@ inline bool apply_mod(State& st, const std::string& folder, const std::string& n
     // from pictures, then the warnings
     st.notes.clear();
     for (const std::string& note : manifest.notes) st.notes.push_back(name + ":" + note);
-    const DWORD scripts = GetFileAttributesA((folder + "\\scripts").c_str());
-    if (scripts != INVALID_FILE_ATTRIBUTES && (scripts & FILE_ATTRIBUTE_DIRECTORY))
-        st.notes.push_back(name + ":scripts: a mod's scripts are not supported yet - the folder is left alone, the rest of the mod loads");
     int values = 0;
     // What the game takes in silence but nothing uses, for the report's lines after those (docs/dev/mods.md "Links the
     // report checks"): numbers that point at nothing, the mod's weapons and sounds no row names, the side files' names.

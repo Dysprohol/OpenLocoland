@@ -10,6 +10,7 @@
 // pictures, "<folder>:<type>: sizes ..."), then "added <folder>: <name>=<number> ..." for each mod
 // applied in the order applied; writes the output only when a mod was applied, and the number table when asked.
 // Exit code 2 when objects.res cannot be read.
+#include "../src/LocoFix/mod_scripts.h"
 #include "../src/LocoFix/mods_merge.h"
 
 #include <cstdio>
@@ -25,7 +26,61 @@ int map_mods_main(char** argv) {
     return 0;
 }
 
+// test_mods.exe --scripts <objects.res> <mods folder>: the mods applied, then their scripts read and renamed
+// (mod_scripts.h prepare_all), each as "script <id>: ..." lines and its files' renamed text, then the level file of
+// every mod whose script is ready (tools/test_mods.py prints the same from res_tool.py).
+int scripts_main(char** argv) {
+    std::string data, why;
+    mods_merge::Res res;
+    if (!mods_merge::read_file(argv[2], data) || !mods_merge::read_res(data, res, why)) return 2;
+    std::vector<std::pair<std::string, int>> numbers;
+    std::vector<std::string> order, notes;
+    const auto sources = mods_merge::mod_sources(argv[3], "", notes);
+    const auto results = mods_merge::apply_mods(res, sources, numbers, &order);
+    std::vector<mod_scripts::ModIn> in;
+    for (const std::string& id : order)
+        for (const auto& r : results)
+            if (r.folder == id) {
+                std::vector<std::string> types;
+                for (const auto& [name, n] : r.objects) types.push_back(name);
+                in.push_back(mod_scripts::mod_in(id, std::string(argv[3]) + "\\" + id, types));
+            }
+    const std::vector<mod_scripts::Prepared> prepared = mod_scripts::prepare_all(in);
+    std::vector<const mod_scripts::Prepared*> joined;
+    for (const auto& p : prepared) {
+        const auto list = [](const std::vector<std::string>& v) {
+            std::string t;
+            for (const std::string& s : v) t += (t.empty() ? "" : ", ") + s;
+            return t;
+        };
+        std::printf("script %s: %s\n", p.id.c_str(), p.ok ? "ready" : !p.error.empty() ? ("left out - " + p.error).c_str() : "none");
+        if (!p.globals.empty()) std::printf("  globals: %s\n", list(p.globals).c_str());
+        if (!p.needs.empty()) std::printf("  needs: %s\n", list(p.needs).c_str());
+        if (p.map_init || p.map_loop) std::printf("  entries:%s%s\n", p.map_init ? " MapInit" : "", p.map_loop ? " MapLoop" : "");
+        for (const std::string& n : p.notes) std::printf("  note: %s\n", n.c_str());
+        if (!p.ok) continue;
+        joined.push_back(&p);
+        for (const auto& f : p.files) {
+            std::printf("  file %s:\n", f.name.c_str());
+            size_t a = 0;
+            while (a < f.text.size()) {
+                size_t b = f.text.find('\n', a);
+                if (b == std::string::npos) b = f.text.size();
+                std::string line = f.text.substr(a, b - a);
+                if (!line.empty() && line.back() == '\r') line.pop_back();
+                std::printf("  | %s\n", line.c_str());
+                a = b + 1;
+            }
+        }
+    }
+    std::string level = mod_scripts::level_text("maps\\test\\test.map", order, joined, 229);
+    level.erase(std::remove(level.begin(), level.end(), '\r'), level.end());   // stdout makes its own line ends
+    std::printf("level:\n%s", level.c_str());
+    return 0;
+}
+
 int main(int argc, char** argv) {
+    if (argc == 4 && std::string(argv[1]) == "--scripts") return scripts_main(argv);
     if (argc == 5 && std::string(argv[1]) == "--map-mods") return map_mods_main(argv);
     std::string maps, version;
     for (bool more = true; more;) {   // --maps <folder>, --version <OpenLocoland's version a mod.json may ask for>, at the end

@@ -287,7 +287,8 @@ def schemas():
                        "enabled": {"type": "boolean", "description": "false leaves the mod out"},
                        "order": {"type": "array", "items": {"type": "string"},
                                  "description": "objects/ files read first, in this order: the order the types are numbered and offered"},
-                       "scripts": {"description": "kept for later: not supported yet"},
+                       "scripts": {"type": "array", "items": {"type": "string", "pattern": "^[^\\\\/:]+\\.lgc$"},
+                                   "description": "the files of its scripts folder in the order to join them (without it: by their names)"},
                        "categories": {"description": "kept for later: not supported yet"}}}
     return {name: json.dumps(s, indent=2, ensure_ascii=False) + "\n" for name, s in out.items()}
 

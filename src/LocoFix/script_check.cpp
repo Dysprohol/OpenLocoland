@@ -67,7 +67,7 @@ constexpr uintptr_t VTABLE_DEFINES = 0x4756f0;
 constexpr uintptr_t EMPTY_STRING = 0x4a9d6c;
 constexpr size_t SCRIPT_SIZE = 0x58;
 constexpr size_t SCRIPT_SYMBOLS = 0x10, SCRIPT_DEFINES = 0x20, SCRIPT_NAME = 0x30, SCRIPT_SOURCE = 0x3c,
-                 SCRIPT_LINE = 0x48, SCRIPT_MAIN = 0x50;
+                 SCRIPT_LINE = 0x48, SCRIPT_MAIN = 0x50, SCRIPT_CODE_SIZE = 0x38;
 constexpr char LOGIC_LINE[] = "LOGIC '%s' line %i";   // 0x47ed78, the start of the line
 // Log_Error's texts by code (0x426140): the error's value and text go into them
 constexpr uintptr_t LOG_CATEGORY[] = {0x47c050, 0x47c068, 0x47c028, 0x47bffc, 0x47bfec, 0x47bf6c, 0x47bf5c, 0x47bf7c,
@@ -259,8 +259,10 @@ ScriptCheck check_file(const std::string& lgc) {
     for (void* file : g_open) g_fclose(file);
     const size_t left_open = g_open.size();
     g_open.clear();
+    const int code_size = *reinterpret_cast<int*>(g_script + SCRIPT_CODE_SIZE);
     reinterpret_cast<Destruct_t>(SCRIPT_DESTRUCT)(g_script, nullptr);
     result.ok = code == 0 && !g_failed;
+    if (result.ok) result.code_size = code_size;
     result.line = g_line;
     result.near_text = g_near;
     if (result.ok)

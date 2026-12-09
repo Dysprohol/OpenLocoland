@@ -447,7 +447,7 @@ JSON_CASES = {
       'g: not loaded - objects\\car.json: car is defined in objects.tsv:2 too - a name is defined once, in a table or in a JSON file',
       'h: not loaded - objects\\b.json: linkNvid: a is defined twice - also in objects\\a.json',
       'i: not loaded - mod.ini and mod.json both - a mod has one or the other',
-      'k: not loaded - mod.json: requires: no such key in a mod.json (format, id, name, version, author, description, openlocoland, depends, enabled, order, note)',
+      'k: not loaded - mod.json: requires: no such key in a mod.json (format, id, name, version, author, description, openlocoland, depends, enabled, order, scripts, note)',
       "l: not loaded - objects\\x.json: linkNvid.changes: only a file's own thing changes one that exists - a thing written in place is new",
       "m: not loaded - objects\\y.json: base: 'm:x': the bases go round in a circle - objects\\x.json, objects\\y.json",
       "n: not loaded - objects\\x.json: palette.army: 5: 0 ours, 1 the enemy's, 2 neutral, 3 pirates",
@@ -486,9 +486,7 @@ JSON_CASES = {
                         'a: off ("enabled": false in its mod.json)',
                         'b: not loaded - mod.json: it needs OpenLocoland 9.0 or newer, this is 0.2.15',
                         'c: on - 0 new objects, 0 new weapons, 0 new sounds, 0 values',
-                        "c:mod.json: scripts: a mod's scripts are not supported yet - the rest of the mod loads",
                         "c:mod.json: categories: the palette's categories are not supported yet - the rest of the mod loads",
-                        "c:scripts: a mod's scripts are not supported yet - the folder is left alone, the rest of the mod loads",
                         "d: not loaded - mod.json: id 'e': a mod's id is its folder's name (d)",
                         'e: not loaded - needs the mod a, which is not loaded',
                         'f: not loaded - mod.json: depends: a list of texts is expected (["a", "b"])',
@@ -907,10 +905,194 @@ USE_CASES = {
 }
 
 
+# A mod's scripts (src/LocoFix/mod_scripts.h, res_tool.py prepare_mod_scripts): case -> ({folder: files}, the lines the
+# output must hold). Both print "script <id>: ready | left out - <why> | none", the globals, the mods built on, the entry
+# functions, the notes, each ready file's renamed text ("  | " lines) and the level file of every ready mod; the two
+# outputs are compared word for word.
+LIGHTS = r"""// lights driven by day and night; a "string with MapLoop and count" stays as it is
+#include "helpers.lgc"
+#define LIGHT_EVERY 2
+int count = 0, *where, lamps[4] = {0, 0, 0, 0};
+string label = "MapInit: not renamed in a text";
+MapInit()
+{
+  int i;
+  light = GetModVid("glow");          /* its own type: completed */
+  other = GetModVid("base-mod:glow"); // another mod's, as written
+  for (i = 0; i < 4; i++) lamps[i] = 1305/*test-plants:glow*/;
+}
+MapLoop()
+{
+  static int n;
+  if (!OneTimeInSecond()) return;
+  n++;
+  if (n % LIGHT_EVERY) goto done;
+  count = Lamps(count, 'c');
+done:
+  Log("tick");
+}
+"""
+HELPERS = r"""int light, other;
+Lamps(int c, int sign)
+{
+  int i;
+  for (i = 0; i < 4; i++) c = c + 1;
+  return c;
+}
+"""
+SCRIPT_CASES = {
+    "script-good": ({"test-plants": mod("Test plants", objects__tsv=mortar("glow"),
+                                        **{"scripts/lights.lgc": LIGHTS, "scripts/helpers.lgc": HELPERS})},
+                    ["script test-plants: ready", "  globals: light, other, Lamps, LIGHT_EVERY, count, where, lamps, label, MapInit, MapLoop",
+                     "  entries: MapInit MapLoop", "  file helpers.lgc:", "  file lights.lgc:",
+                     '  | /*#include "helpers.lgc"*/',
+                     "  | int mod_test_plants__count = 0, *mod_test_plants__where, mod_test_plants__lamps[4] = {0, 0, 0, 0};",
+                     '  | string mod_test_plants__label = "MapInit: not renamed in a text";',
+                     '  |   mod_test_plants__light = GetModVid("test-plants:glow");          /* its own type: completed */',
+                     '  |   mod_test_plants__other = GetModVid("base-mod:glow"); // another mod\'s, as written',
+                     "  |   for (mod_test_plants__i = 0; mod_test_plants__i < 4; mod_test_plants__i++) mod_test_plants__lamps[mod_test_plants__i] = 1305/*test-plants:glow*/;",
+                     "  |   if (mod_test_plants__n % mod_test_plants__LIGHT_EVERY) goto mod_test_plants__done;",
+                     "  |   mod_test_plants__count = mod_test_plants__Lamps(mod_test_plants__count, 'c');",
+                     "  | mod_test_plants__done:",
+                     "  | mod_test_plants__Lamps(int mod_test_plants__c, int mod_test_plants__sign)",
+                     "  mod_test_plants__MapLoop();"]),
+    # two mods with the same names: each its own prefix; ids differing only by - and _: the later one's script left out
+    "script-same-names": ({"a": mod("A", **{"scripts/s.lgc": "int count;\nMapLoop() { count++; }\n"}),
+                           "b": mod("B", **{"scripts/s.lgc": "int count;\nMapLoop() { count--; }\n"}),
+                           "gear-car": mod("Gear", **{"scripts/s.lgc": "MapInit() {}\n"}),
+                           "gear_car": mod("Gear 2", **{"scripts/s.lgc": "MapInit() {}\n"})},
+                          ["script a: ready", "script b: ready", "  | int mod_a__count;", "  | int mod_b__count;",
+                           "script gear-car: ready",
+                           "script gear_car: left out - its names would be written mod_gear_car__<name>, as those of gear-car are - "
+                           "the two mods' ids differ only by - and _ (or capitals): one of the folders must be renamed",
+                           "  iff(1) mod_gear_car__MapInit();", "  mod_a__MapLoop();", "  mod_b__MapLoop();"]),
+    # what a mod's script may not do: each leaves its script out (the mod itself loads)
+    "script-refused": ({"keys": mod("Keys", **{"scripts/k.lgc": "MapLoop()\n{\n  if (GetKey() == 32) Log(\"space\");\n}\n"}),
+                        "reg": mod("Reg", **{"scripts/r.lgc": "MapInit()\n{\n  string s;\n  s = GetReg(\"a\", \"b\", \"c\");\n}\n"}),
+                        "ext": mod("Ext", **{"scripts/e.lgc": "extern Mine(int x) 230;\nMapInit() { Mine(1); }\n"}),
+                        "inc": mod("Inc", **{"scripts/i.lgc": "#include \"maps\\script\\header.lgc\"\nMapInit() {}\n"}),
+                        "pre": mod("Pre", **{"scripts/p.lgc": "int mod_x__y;\n"}),
+                        "use": mod("Use", **{"scripts/u.lgc": "MapInit() { mod_a__count = 1; }\n"}),
+                        "arg": mod("Arg", **{"scripts/a.lgc": "MapLoop(int x) {}\n"}),
+                        "evt": mod("Evt", **{"scripts/v.lgc": "UnitCreated(int unit) {}\nF1305_0(int u) {}\nMapInit() {}\n"}),
+                        "own": mod("Own", **{"scripts/o.lgc": "int GetKey;\nMapInit() { GetKey = 1; }\n"}),
+                        "ifdef": mod("Ifdef", **{"scripts/d.lgc": "MapInit()\n{\n#ifdef MOD_keys\n  Log(\"keys too\");\n#endif\n}\n"})},
+                       ["script keys: left out - scripts\\k.lgc:3: GetKey - a mod's script may not use what differs from one player's "
+                        "computer to another's (keys, mouse, screen, files, registry, language, music, real time, the mods list)",
+                        "script reg: left out - scripts\\r.lgc:4: GetReg - a mod's script may not use what differs from one player's "
+                        "computer to another's (keys, mouse, screen, files, registry, language, music, real time, the mods list)",
+                        "script ext: left out - scripts\\e.lgc:1: extern: a mod's script declares no engine functions - the game's "
+                        "and OpenLocoland's are there already",
+                        "script inc: left out - scripts\\i.lgc:1: #include \"maps\\script\\header.lgc\": a mod's script includes "
+                        "only its own files of its scripts folder (the game's script functions are there already)",
+                        "script pre: left out - it declares mod_x__y - names beginning with mod_ or MOD_ are OpenLocoland's, for "
+                        "the mods' scripts",
+                        "script use: left out - scripts\\u.lgc:1: mod_a__count - another mod's names are written <id>::<name>, "
+                        "for a mod in its depends",
+                        "script arg: left out - scripts\\a.lgc:1: MapLoop(): the entry functions take no parameters",
+                        "script evt: ready",
+                        "  note: scripts\\v.lgc:1: UnitCreated() is named like an engine event - in a mod's script it is an "
+                        "ordinary function, which the engine never calls",
+                        "  note: scripts\\v.lgc:2: F1305_0() is named like an engine event - in a mod's script it is an "
+                        "ordinary function, which the engine never calls",
+                        "script own: ready", "  | int mod_own__GetKey;",
+                        "script ifdef: ready", "  | #ifdef MOD_keys", "#define MOD_keys 1"]),
+    # own includes: each file once, the included one first; a circle; a file of mod.json's list that is not there
+    "script-include": ({"order": mod("Order", **{"scripts/a.lgc": "#include \"c.lgc\"\nA() { C(); }\n",
+                                               "scripts/b.lgc": "#include \"scripts\\a.lgc\"\n#include \"c.lgc\"\nMapInit() { A(); }\n",
+                                               "scripts/c.lgc": "C() {}\n"}),
+                        "circle": mod("Circle", **{"scripts/a.lgc": "#include \"b.lgc\"\n", "scripts/b.lgc": "#include \"a.lgc\"\n"}),
+                        "listed": jmod("Listed", '{"format": 1, "scripts": ["second.lgc", "first.lgc"]}',
+                                       **{"scripts/first.lgc": "First() {}\n", "scripts/second.lgc": "MapInit() {}\n",
+                                          "scripts/spare.lgc": "Spare() {}\n"}),
+                        "missing": jmod("Missing", '{"format": 1, "scripts": ["gone.lgc"]}', **{"scripts/here.lgc": "MapInit() {}\n"}),
+                        "badlist": jmod("Badlist", '{"format": 1, "scripts": ["..\\\\x.lgc"]}')},
+                       ["script order: ready", "  globals: C, A, MapInit",
+                        "script circle: left out - #include goes round in a circle: a.lgc, b.lgc, a.lgc",
+                        "script listed: ready", "  globals: MapInit, First",
+                        "  note: scripts\\spare.lgc is not in mod.json's scripts - it is not joined",
+                        "script missing: left out - mod.json: scripts: 'gone.lgc' is not in its scripts folder",
+                        '#include "mods\\.merged\\scripts\\order\\c.lgc"', '#include "mods\\.merged\\scripts\\order\\a.lgc"',
+                        '#include "mods\\.merged\\scripts\\order\\b.lgc"',
+                        '#include "mods\\.merged\\scripts\\listed\\second.lgc"', '#include "mods\\.merged\\scripts\\listed\\first.lgc"']),
+    # building on another mod's script: a library with no objects, a mod on it, one more on that (three deep), a mod that
+    # names a library it does not depend on, a name the library does not declare, a library whose script is left out
+    "script-depends": ({"glow-lib": mod("Glow library", **{"scripts/lib.lgc": "#define GLOW_ON 1\nint glows;\nLightOn(int x) "
+                                                                              "{ int k; k = x; glows++; return k; }\nMapInit() {}\n"}),
+                        "plants": mod("Plants", requires="glow-lib", objects__tsv=mortar("glow"),
+                                      **{"scripts/p.lgc": "Bloom(int x) { return glow_lib::LightOn(x) + glow_lib::GLOW_ON; }\n"
+                                                          "MapLoop() { Bloom(glow_lib::glows); }\n"}),
+                        "garden": mod("Garden", requires="plants", **{"scripts/g.lgc": "MapLoop() { plants::Bloom(1); }\n"}),
+                        "stranger": mod("Stranger", **{"scripts/s.lgc": "MapLoop() { glow_lib::LightOn(1); }\n"}),
+                        "typo": mod("Typo", requires="glow-lib", **{"scripts/t.lgc": "MapLoop() { glow_lib::LightOff(1); }\n"}),
+                        "inner": mod("Inner", requires="glow-lib", **{"scripts/n.lgc": "MapLoop() { glow_lib::k = 1; }\n"}),
+                        "broken": mod("Broken", **{"scripts/b.lgc": "extern X() 230;\nHelp() {}\n"}),
+                        "on-broken": mod("On broken", requires="broken", **{"scripts/o.lgc": "MapLoop() { broken::Help(); }\n"}),
+                        "on-none": mod("On none", requires="garden-tools", **{"scripts/o.lgc": "MapLoop() {}\n"}),
+                        "garden-tools": mod("Tools", objects__tsv=mortar("rake")),
+                        "on-tools": mod("On tools", requires="garden-tools", **{"scripts/o.lgc": "MapLoop() { garden_tools::Rake(); }\n"})},
+                       ["script glow-lib: ready", "  globals: GLOW_ON, glows, LightOn, MapInit",
+                        "script plants: ready", "  needs: glow-lib",
+                        "  | mod_plants__Bloom(int mod_plants__x) { return mod_glow_lib__LightOn(mod_plants__x) + mod_glow_lib__GLOW_ON; }",
+                        "script garden: ready", "  | mod_garden__MapLoop() { mod_plants__Bloom(1); }",
+                        "script stranger: left out - scripts\\s.lgc:1: glow_lib::LightOn - the mod glow_lib is not in stranger's "
+                        "depends (requires=) nor in its optional mods",
+                        "script typo: left out - scripts\\t.lgc:1: glow_lib::LightOff - the scripts of glow-lib declare no LightOff "
+                        "at the top level",
+                        "script inner: left out - scripts\\n.lgc:1: glow_lib::k - the scripts of glow-lib declare no k at the top level",
+                        "script on-broken: left out - scripts\\o.lgc:1: broken::Help - the script of broken is left out, so "
+                        "on-broken cannot build on it",
+                        "script on-none: ready",
+                        "script on-tools: left out - scripts\\o.lgc:1: garden_tools::Rake - the mod garden_tools has no script in "
+                        "use for on-tools to build on"]),
+}
+
+
+def scripts_case(res_path, work, case, mods, expected):
+    """One case of SCRIPT_CASES: both outputs the same, and holding the lines expected."""
+    mods_dir = os.path.join(work, case)
+    write_case(mods_dir, mods)
+    r = subprocess.run([TEST_EXE, "--scripts", res_path, mods_dir], capture_output=True, text=True, encoding="latin-1")
+    if r.returncode != 0:
+        raise SystemExit(f"test_mods.exe --scripts failed: {r.stderr}")
+    c = r.stdout.splitlines()
+    _, _, applied, _ = res_tool.apply_mods(open(res_path, "rb").read(), mods_dir)
+    prepared = res_tool.prepare_mod_scripts([res_tool.mod_scripts_input(f, os.path.join(mods_dir, f), [n for n, _ in added])
+                                             for f, added in applied])
+    py, joined = [], []
+    for p in prepared:
+        py.append(f"script {p['id']}: " + ("ready" if p["ok"] else f"left out - {p['error']}" if p["error"] else "none"))
+        py += [f"  globals: {', '.join(p['globals'])}"] if p["globals"] else []
+        py += [f"  needs: {', '.join(p['needs'])}"] if p["needs"] else []
+        if p["map_init"] or p["map_loop"]:
+            py.append("  entries:" + (" MapInit" if p["map_init"] else "") + (" MapLoop" if p["map_loop"] else ""))
+        py += [f"  note: {n}" for n in p["notes"]]
+        if not p["ok"]:
+            continue
+        joined.append(p)
+        for f in p["files"]:
+            py.append(f"  file {f['name']}:")
+            lines = f["text"].split("\n")
+            if f["text"].endswith("\n"):
+                lines.pop()   # as the C++ side reads them: no line after the last line end
+            py += ["  | " + (l[:-1] if l.endswith("\r") else l) for l in lines] if f["text"] else []
+    py += ["level:"] + res_tool.scripts_level_text("maps\\test\\test.map", [f for f, _ in applied], joined, 229).replace("\r\n", "\n").splitlines()
+    problems = []
+    if c != py:
+        problems.append("the outputs differ:\n  C++:    " + "\n          ".join(c) + "\n  Python: " + "\n          ".join(py))
+    missing = [e for e in expected if e not in py]
+    if missing:
+        problems.append("not in the output:\n          " + "\n          ".join(missing))
+    print(f"{case}: {'ok' if not problems else 'FAILED'}" + "".join("\n  " + p for p in problems))
+    for line in py:
+        print("    " + line)
+    return not problems
+
+
 def build_test_host():
     os.makedirs(OUT_DIR, exist_ok=True)
     source = os.path.join(HERE, "test_mods.cpp")
-    headers = [os.path.join(REPO, "src", "LocoFix", h) for h in ("mods_merge.h", "vid_sizes.h", "mod_json.h", "mod_fields.h")]
+    headers = [os.path.join(REPO, "src", "LocoFix", h) for h in ("mods_merge.h", "vid_sizes.h", "mod_json.h", "mod_fields.h", "mod_scripts.h")]
     if os.path.isfile(TEST_EXE) and os.path.getmtime(TEST_EXE) >= max(os.path.getmtime(f) for f in [source] + headers):
         return
     bat = vcvars32()
@@ -1347,6 +1529,9 @@ def main(argv):
     failures += failed
     for case, (layout, expected) in USE_CASES.items():
         failures += not use_case(work, case, layout, expected)
+        cases[case] = None
+    for case, (mods, expected) in SCRIPT_CASES.items():
+        failures += not scripts_case(res_path, work, case, mods, expected)
         cases[case] = None
     cases["fields"] = None
     print(f"{len(cases) - failures} of {len(cases)} cases agree")

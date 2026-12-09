@@ -1790,6 +1790,14 @@ std::vector<ModFolder> mods_in_use() {
     return out;
 }
 
+std::vector<std::string> mods_type_names(const std::string& id) {
+    std::vector<std::string> out;
+    for (const Mod& m : g_mods)
+        if (m.applied && m.folder == id)
+            for (const auto& [name, nvid] : m.objects) out.push_back(name);
+    return out;
+}
+
 void mods_report_add(const std::string& line) {
     FILE* f = std::fopen((patch::log_folder() + "mods.txt").c_str(), "ab");
     if (!f) return;

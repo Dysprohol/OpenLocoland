@@ -831,6 +831,451 @@ def map_mods(map_dir, name, sources):
     return out, left
 
 
+# ---- a mod's own scripts (src/LocoFix/mod_scripts.h, the same rule; docs/dev/mods.md "A mod's script") ----
+
+SCRIPT_REFUSED = (
+    "GetKey", "GetInputX", "GetInputY", "GetInputState", "GetScreenInputX", "GetScreenInputY", "MouseScreenX",
+    "MouseScreenY", "MenuNVidUnderCursor", "MenuNDirUnderCursor", "MenuLClick", "MenuRClick", "SetMouseClick",
+    "GetScrollType", "ScreenX", "ScreenY", "ToScreenX", "ToScreenY", "IsPlayMusic", "IsPlayMovie", "GetEffectState",
+    "GetString", "GetReg", "SetReg", "DelReg", "GetDefaultRegPath", "FOpen", "FCreate", "FRead", "FWrite", "FEof", "FClose",
+    "Load", "Save", "SaveDemo", "MenuLoad", "Exec", "Exit", "GetNetInfo", "Send", "Receive", "SetNet", "GetNetKey",
+    "GetNetInputState", "ModCount", "ModName", "ModState")
+SCRIPT_EVENTS = ("main", "TrainNotAmmo", "TrainNotPower", "TrainDamage", "TrainCreated", "TrainSplit", "TrainDestroy",
+                 "TrainDestroyPower", "TrainArrive", "TrainAttacked", "DepoDestroy", "DepoBirth", "DepoAttacked",
+                 "DepoFree", "BuildingCapture", "MasterDestroy", "MineBlast", "MineRemove", "EnemyLinked",
+                 "TrainClash", "UnitCreated", "UnitDestroy")
+SCRIPT_KEYWORDS = ("int", "string", "if", "else", "iff", "while", "do", "for", "break", "continue", "goto", "return",
+                   "sizeof", "extern", "static")
+
+
+def _alower(s):
+    """ASCII lower case only (mods_merge.h lower)."""
+    return "".join(chr(ord(c) + 32) if "A" <= c <= "Z" else c for c in s)
+
+
+def _word_start(c):
+    return "a" <= c <= "z" or "A" <= c <= "Z" or c == "_"
+
+
+def _word_char(c):
+    return _word_start(c) or "0" <= c <= "9"
+
+
+def script_prefix(ident):
+    return "mod_" + ident.replace("-", "_") + "__"
+
+
+def script_id(ident):
+    return ident.replace("-", "_")
+
+
+def script_lex(t):
+    """The compiler's lexer rules (mod_scripts.h lex): [(kind, at, size, line)], kind one of space comment string char
+    number word punct; '::' one token."""
+    out, i, line, n = [], 0, 1, len(t)
+    while i < n:
+        start, start_line, c = i, line, t[i]
+        if c in " \t\r\n":
+            while i < n and t[i] in " \t\r\n":
+                line += t[i] == "\n"
+                i += 1
+            kind = "space"
+        elif c == "/" and i + 1 < n and t[i + 1] == "/":
+            while i < n and t[i] != "\n":
+                i += 1
+            kind = "comment"
+        elif c == "/" and i + 1 < n and t[i + 1] == "*":
+            i += 2
+            while i < n and not (t[i] == "*" and i + 1 < n and t[i + 1] == "/"):
+                line += t[i] == "\n"
+                i += 1
+            i = i + 2 if i < n else n
+            kind = "comment"
+        elif c in "\"'":
+            i += 1
+            while i < n and t[i] != c and t[i] != "\n":
+                if t[i] == "\\" and i + 1 < n and t[i + 1] != "\n":
+                    i += 1
+                i += 1
+            if i < n and t[i] == c:
+                i += 1
+            kind = "string" if c == '"' else "char"
+        elif "0" <= c <= "9":
+            while i < n and _word_char(t[i]):
+                i += 1
+            kind = "number"
+        elif _word_start(c):
+            while i < n and _word_char(t[i]):
+                i += 1
+            kind = "word"
+        else:
+            i += 2 if c == ":" and i + 1 < n and t[i + 1] == ":" else 1
+            kind = "punct"
+        out.append((kind, start, i - start, start_line))
+    return out
+
+
+def script_event_name(s):
+    if s in SCRIPT_EVENTS:
+        return True
+    if len(s) < 4 or s[0] != "F":
+        return False
+    d = 1
+    while d < len(s) and "0" <= s[d] <= "9":
+        d += 1
+    return 4 <= d <= 5 and d < len(s) and s[d] == "_"
+
+
+def script_scan(text):
+    """The names a script file declares (mod_scripts.h scan): {declared, top, events, includes, map_init, map_loop,
+    error}."""
+    toks = script_lex(text)
+    sig = [k for k, t in enumerate(toks) if t[0] not in ("space", "comment")]
+    sc = {"declared": [], "top": [], "events": [], "includes": [], "map_init": False, "map_loop": False, "error": ""}
+
+    def s_(k):
+        return text[toks[sig[k]][1]:toks[sig[k]][1] + toks[sig[k]][2]] if k < len(sig) else ""
+
+    def kind(k):
+        return toks[sig[k]][0] if k < len(sig) else "space"
+
+    def line(k):
+        return toks[sig[k]][3] if k < len(sig) else 0
+
+    def add(name, top):
+        if name not in sc["declared"]:
+            sc["declared"].append(name)
+        if top and name not in sc["top"]:
+            sc["top"].append(name)
+
+    def fail(k, why):
+        if not sc["error"]:
+            sc["error"] = f"{line(k)}: {why}"
+
+    def declaration(k, top):
+        expect, nest = True, 0
+        while k < len(sig):
+            s = s_(k)
+            if nest == 0 and s == ";":
+                return k
+            if s in ("(", "[", "{"):
+                nest += 1
+            elif s in (")", "]", "}"):
+                nest -= 1
+            if nest < 0:
+                return k
+            if nest == 0 and s == ",":
+                expect = True
+            elif expect and s == "*":
+                pass
+            elif expect and kind(k) == "word":
+                add(s, top)
+                expect = False
+            elif nest == 0:
+                expect = False
+            k += 1
+        return k
+
+    depth, k = 0, 0
+    while k < len(sig):
+        s = s_(k)
+        if s == "#":
+            d = s_(k + 1)
+            if d == "define" and kind(k + 2) == "word":
+                add(s_(k + 2), True)
+                k += 2
+            elif d == "include":
+                if kind(k + 2) == "string":
+                    sc["includes"].append((s_(k + 2), line(k)))
+                else:
+                    fail(k, "#include: a file name in quotes is expected")
+                k += 2
+            else:
+                k += 1
+        elif s == "{":
+            depth += 1
+        elif s == "}":
+            depth = depth - 1 if depth > 0 else 0
+        elif kind(k) != "word":
+            pass
+        elif s == "extern":
+            fail(k, "extern: a mod's script declares no engine functions - the game's and OpenLocoland's are there already")
+        elif s == "static" and s_(k + 1) in ("int", "string"):
+            pass
+        elif s in ("int", "string"):
+            k = declaration(k + 1, depth == 0)
+        elif s in SCRIPT_KEYWORDS:
+            pass
+        elif depth == 0 and s_(k + 1) == "(":
+            add(s, True)
+            if script_event_name(s):
+                sc["events"].append((s, line(k)))
+            j, nest, params, expect = k + 2, 0, 0, False
+            while j < len(sig):
+                p = s_(j)
+                if nest == 0 and p == ")":
+                    break
+                if p in ("(", "[", "{"):
+                    nest += 1
+                elif p in (")", "]", "}"):
+                    nest -= 1
+                if nest == 0 and p in ("int", "string"):
+                    expect = True
+                    params += 1
+                elif expect and p == "*":
+                    pass
+                elif expect and kind(j) == "word":
+                    add(p, False)
+                    expect = False
+                else:
+                    expect = False
+                j += 1
+            if s in ("MapInit", "MapLoop") and params > 0:
+                fail(k, f"{s}(): the entry functions take no parameters")
+            sc["map_init"] = sc["map_init"] or s == "MapInit"
+            sc["map_loop"] = sc["map_loop"] or s == "MapLoop"
+            k = j
+        elif depth > 0 and s_(k + 1) == ":" and (k == 0 or s_(k - 1) in (";", "{", "}")):
+            add(s, False)
+        k += 1
+    return sc
+
+
+def script_lgc_names(folder):
+    if not os.path.isdir(folder):
+        return []
+    return sorted((f for f in os.listdir(folder) if not os.path.isdir(os.path.join(folder, f)) and
+                   len(f) > 4 and _alower(f[-4:]) == ".lgc"), key=lambda f: (_alower(f), f))
+
+
+def read_mod_scripts(ident, folder, scripts_list=None):
+    """Step 1 (mod_scripts.h read_mod): a mod's scripts read - {id, prefix, has_scripts, ok, files [(name, text,
+    includes)], globals, needs, map_init, map_loop, notes, error}. `scripts_list`: mod.json's "scripts" (None: none)."""
+    p = {"id": ident, "prefix": script_prefix(ident), "has_scripts": False, "ok": False, "files": [], "globals": [],
+         "needs": [], "map_init": False, "map_loop": False, "notes": [], "error": ""}
+    d = os.path.join(folder, "scripts")
+    found = script_lgc_names(d)
+    if scripts_list is not None:
+        order = []
+        for f in scripts_list:
+            real = [g for g in found if _alower(g) == _alower(f)]
+            if not real:
+                p["error"] = f"mod.json: scripts: '{f}' is not in its scripts folder"
+                return p
+            if real[-1] not in order:
+                order.append(real[-1])
+        for g in found:
+            if g not in order:
+                p["notes"].append(f"scripts\\{g} is not in mod.json's scripts - it is not joined")
+    else:
+        order = list(found)
+    p["has_scripts"] = scripts_list is not None or bool(found)
+    files = {}
+    for f in found:
+        try:
+            text = open(os.path.join(d, f), "rb").read().decode("latin-1")
+        except OSError:
+            p["error"] = f"scripts\\{f}: it cannot be read"
+            return p
+        if text.startswith("\xef\xbb\xbf"):
+            text = "   " + text[3:]
+        files[_alower(f)] = {"name": f, "text": text, "includes": []}
+    placed, stack, err = [], [], [""]
+
+    def place(name):
+        if err[0] or _alower(name) in placed:
+            return
+        if _alower(name) in stack:
+            err[0] = "#include goes round in a circle: " + "".join(files[s]["name"] + ", " for s in stack) + files[_alower(name)]["name"]
+            return
+        stack.append(_alower(name))
+        file = files[_alower(name)]
+        for inc, line in script_scan(file["text"])["includes"]:
+            path = inc[1:1 + len(inc) - (2 if len(inc) > 1 and inc[-1] == '"' else 1)]
+            own = path[8:] if _alower(path[:8]) in ("scripts\\", "scripts/") else path
+            if not (own and not any(c in own for c in "\\/:") and _alower(own) in files):
+                err[0] = (f"scripts\\{file['name']}:{line}: #include \"{path}\": a mod's script includes only its own files of its "
+                          "scripts folder (the game's script functions are there already)")
+                return
+            file["includes"].append(files[_alower(own)]["name"])
+            place(own)
+        stack.pop()
+        placed.append(_alower(name))
+
+    for f in order:
+        place(f)
+    if err[0]:
+        p["error"] = err[0]
+        return p
+    p["files"] = [files[f] for f in placed]
+    for f in p["files"]:
+        sc = script_scan(f["text"])
+        if sc["error"] and not p["error"]:
+            p["error"] = f"scripts\\{f['name']}:{sc['error']}"
+        p["globals"] += [g for g in sc["top"] if g not in p["globals"]]
+        p["map_init"] = p["map_init"] or sc["map_init"]
+        p["map_loop"] = p["map_loop"] or sc["map_loop"]
+        for name, line in sc["events"]:
+            p["notes"].append(f"scripts\\{f['name']}:{line}: {name}() is named like an engine event - in a mod's script it is an "
+                              "ordinary function, which the engine never calls")
+    return p
+
+
+def rename_mod_scripts(p, deps, depends_ids, types):
+    """Step 2 (mod_scripts.h rename_mod): the names renamed in p's files. `deps`: the prepared mods it may name with
+    <id>:: (in use), `depends_ids` its depends, `types` its own object types' names."""
+    if p["error"] or not p["files"]:
+        return
+    declared = set()
+    for f in p["files"]:
+        declared.update(script_scan(f["text"])["declared"])
+    bad = [dn for dn in declared if dn[:4] in ("mod_", "MOD_")]
+    if bad:   # the first in byte order, as the C++ set gives them
+        p["error"] = f"it declares {sorted(bad)[0]} - names beginning with mod_ or MOD_ are OpenLocoland's, for the mods' scripts"
+        return
+    for f in p["files"]:
+        text = f["text"]
+        toks = script_lex(text)
+        out, done = [], 0
+
+        def put(a, b, w):
+            nonlocal done
+            out.append(text[done:a] + w)
+            done = b
+
+        def where(t):
+            return f"scripts\\{f['name']}:{t[3]}: "
+
+        def next_sig(i):
+            i += 1
+            while i < len(toks):
+                if toks[i][0] not in ("space", "comment"):
+                    return i
+                i += 1
+            return len(toks)
+
+        def text_of(i):
+            return text[toks[i][1]:toks[i][1] + toks[i][2]] if i < len(toks) else ""
+
+        i = 0
+        while i < len(toks) and not p["error"]:
+            t = toks[i]
+            s = text[t[1]:t[1] + t[2]]
+            if t[0] == "punct" and s == "#" and text_of(i + 1) == "include":
+                name = next_sig(i + 1)
+                end = name + 1 if name < len(toks) else i + 2
+                last = toks[end - 1]
+                put(t[1], last[1] + last[2], "/*" + text[t[1]:last[1] + last[2]] + "*/")
+                i = end
+                continue
+            if t[0] == "word" and s == "GetModVid":
+                op = next_sig(i)
+                arg = next_sig(op)
+                if text_of(op) == "(" and arg < len(toks) and toks[arg][0] == "string":
+                    a = text_of(arg)
+                    inner = a[1:len(a) - 1] if len(a) >= 2 else ""
+                    if ":" not in inner and inner in types:
+                        put(toks[arg][1], toks[arg][1] + toks[arg][2], f'"{p["id"]}:{inner}"')
+                i += 1
+                continue
+            if t[0] != "word":
+                i += 1
+                continue
+            colons = next_sig(i)
+            if text_of(colons) == "::":
+                name = next_sig(colons)
+                if name >= len(toks) or toks[name][0] != "word":
+                    p["error"] = f"{where(t)}{s}:: - a name is expected after it ({s}::Name)"
+                    break
+                n = text_of(name)
+                listed_dep = any(_alower(script_id(d)) == _alower(s) for d in depends_ids)
+                dep = None
+                for d in deps:
+                    if _alower(script_id(d["id"])) == _alower(s):
+                        dep = d
+                end = toks[name][1] + toks[name][2]
+                if _alower(s) == _alower(script_id(p["id"])):
+                    if n not in declared:
+                        p["error"] = f"{where(t)}{s}::{n} - {p['id']}'s scripts declare no {n}"
+                        break
+                    put(t[1], end, p["prefix"] + n)
+                elif not listed_dep:
+                    p["error"] = f"{where(t)}{s}::{n} - the mod {s} is not in {p['id']}'s depends (requires=) nor in its optional mods"
+                    break
+                elif dep is None or not dep["files"]:
+                    p["error"] = f"{where(t)}{s}::{n} - the mod {s} has no script in use for {p['id']} to build on"
+                    break
+                elif not dep["ok"]:
+                    p["error"] = f"{where(t)}{s}::{n} - the script of {dep['id']} is left out, so {p['id']} cannot build on it"
+                    break
+                elif n not in dep["globals"]:
+                    p["error"] = f"{where(t)}{s}::{n} - the scripts of {dep['id']} declare no {n} at the top level"
+                    break
+                else:
+                    put(t[1], end, dep["prefix"] + n)
+                    if dep["id"] not in p["needs"]:
+                        p["needs"].append(dep["id"])
+                i = name + 1
+                continue
+            if s in declared:
+                put(t[1], t[1] + t[2], p["prefix"] + s)
+            elif s[:4] == "mod_":
+                p["error"] = f"{where(t)}{s} - another mod's names are written <id>::<name>, for a mod in its depends"
+            elif s in SCRIPT_REFUSED:
+                p["error"] = (f"{where(t)}{s} - a mod's script may not use what differs from one player's computer to another's "
+                              "(keys, mouse, screen, files, registry, language, music, real time, the mods list)")
+            i += 1
+        out.append(text[done:])
+        f["text"] = "".join(out)
+    p["ok"] = not p["error"]
+
+
+def mod_scripts_input(ident, folder, types):
+    """A mod applied, its manifest read (mod_scripts.h mod_in): {id, folder, depends, optional, types, scripts}."""
+    ini, _ = manifest_of(folder)
+    split = lambda s: [r.strip(SPACE) for r in (s or "").split(",") if r.strip(SPACE)]
+    return {"id": ident, "folder": folder, "depends": split(ini.get("requires")), "optional": split(ini.get("optional")),
+            "types": list(types), "scripts": ini.get("scripts")}
+
+
+def prepare_mod_scripts(mods):
+    """Every mod's scripts read and renamed, in the order the mods were applied (mod_scripts.h prepare_all). `mods`:
+    [{id, folder, depends, optional, types, scripts (None: no list)}]; returns the prepared, in that order."""
+    out = []
+    for m in mods:
+        p = read_mod_scripts(m["id"], m["folder"], m.get("scripts"))
+        if not p["files"] and not p["error"]:
+            out.append(p)
+            continue
+        for q in out:
+            if not p["error"] and q["files"] and _alower(q["prefix"]) == _alower(p["prefix"]):
+                p["error"] = (f"its names would be written {p['prefix']}<name>, as those of {q['id']} are - the two mods' ids "
+                              "differ only by - and _ (or capitals): one of the folders must be renamed")
+        ids = list(m.get("depends", [])) + list(m.get("optional", []))
+        deps = []
+        for q in out:
+            for d in ids:
+                if _alower(d) == _alower(q["id"]) and not any(x is q for x in deps):
+                    deps.append(q)
+        rename_mod_scripts(p, deps, ids, m.get("types", []))
+        out.append(p)
+    return out
+
+
+def scripts_level_text(map_name, in_use, joined, started_extern):
+    """The file a level's compile opens in place of maps\\script\\mods.lgc (mod_scripts.h level_text)."""
+    t = f"// The mods' scripts of {map_name} (written by OpenLocoland; docs/dev/mods.md \"A mod's script\")\r\n"
+    t += "#define MODS_TACT 1\r\n"
+    t += "".join(f"#define MOD_{script_id(i)} 1\r\n" for i in in_use)
+    t += "".join(f"#include \"mods\\.merged\\scripts\\{p['id']}\\{f['name']}\"\r\n" for p in joined for f in p["files"])
+    t += f"extern ModScriptsStarted() {started_extern};\r\n"
+    t += "ModsTact()\r\n{\r\n"
+    t += "".join(f"  iff(1) {p['prefix']}MapInit();\r\n" for p in joined if p["map_init"])
+    t += "  iff(1) ModScriptsStarted();\r\n"
+    t += "".join(f"  {p['prefix']}MapLoop();\r\n" for p in joined if p["map_loop"])
+    return t + "}\r\n"
+
+
 def good_folder_name(name):
     return bool(name) and all(c.isascii() and (c.isalnum() or c in "-_") for c in name)
 
@@ -1456,12 +1901,18 @@ def manifest_of(folder):
                 if not isinstance(value, bool):
                     raise DataError(f"mod.json: enabled: {json_what(value)} where true or false is expected")
                 out["enabled"] = "1" if value else "0"
-            elif key in ("scripts", "categories"):
-                out["notes"].append(f"mod.json: {key}: " + ("a mod's scripts are" if key == "scripts" else "the palette's categories are") +
-                                    " not supported yet - the rest of the mod loads")
+            elif key == "scripts":
+                if not isinstance(value, list) or isinstance(value, JObj) or any(json_text(v) is None for v in value):
+                    raise DataError("mod.json: scripts: a list of texts is expected ([\"helpers.lgc\", \"lights.lgc\"])")
+                for v in value:
+                    if len(v) < 5 or _alower(v[-4:]) != ".lgc" or any(c in v for c in "\\/:"):
+                        raise DataError(f"mod.json: scripts: '{v}' is not the name of a file of its scripts folder (name.lgc)")
+                out["scripts"] = [str(v) for v in value]
+            elif key == "categories":
+                out["notes"].append("mod.json: categories: the palette's categories are not supported yet - the rest of the mod loads")
             else:
                 raise DataError(f"mod.json: {key}: no such key in a mod.json (format, id, name, version, author, description, "
-                                "openlocoland, depends, enabled, order, note)")
+                                "openlocoland, depends, enabled, order, scripts, note)")
     except DataError as e:
         return out, str(e)
     return out, None
@@ -1942,9 +2393,6 @@ def apply_mod(st, folder, name, requires, new_objects, rel_folder=None):
     # the report's lines after the mod's: what its manifest and folders keep for later, nDir below 1, the sizes taken
     # from pictures, then the warnings
     st.notes = [f"{name}:{note}" for note in manifest["notes"]]
-    if os.path.isdir(os.path.join(folder, "scripts")):
-        st.notes.append(f"{name}:scripts: a mod's scripts are not supported yet - the folder is left alone, the rest of the "
-                        "mod loads")
     values = 0
     # what the game takes in silence but nothing uses (as mods_merge.h): numbers that point at nothing, the mod's
     # weapons and sounds no row names, the side files' names

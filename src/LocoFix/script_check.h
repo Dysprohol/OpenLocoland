@@ -8,6 +8,7 @@ struct ScriptCheck {
     std::string file;         // the .lgc checked
     std::string line;         // the compiler's first error, as error.log has it (without the time)
     std::string near_text;    // the 60 characters of source around it, as error.log shows them
+    int code_size = -1;       // the bytes of code it compiled to (-1: it did not compile)
 };
 
 // Compiles `lgc` with the engine's compiler as Level_Load would, apart from the level: whether the

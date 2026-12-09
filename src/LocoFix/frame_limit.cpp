@@ -52,6 +52,7 @@ const char* custom_maps_level_guard(const char* map);   // custom_maps.cpp: a ma
 void zoom_after_frame();   // zoom.cpp: the wheel's zoom changes the screen between two frames
 void layer_lists_frame_end();   // layer_lists.cpp: the world's layer lists compacted while the clock stands still
 void sound_volumes_level_loading(const char* map);   // sound_volumes.cpp
+void mods_scripts_level_loading(const char* map);   // mods_scripts.cpp: the mods' scripts the level joins, checked
 bool editor_level_running();   // editor.cpp: the editor's Run the level (Ctrl+R) is on
 
 namespace {
@@ -174,7 +175,10 @@ const auto g_level_load = reinterpret_cast<LevelLoad_t>(LEVEL_LOAD);
 
 int __fastcall LevelLoad_measured(void* world, void* edx, const char* name) {
     report_level();
-    const char* map = custom_maps_level_guard(editor_level_redirect(test_map_replace(name)));
+    const char* asked = editor_level_redirect(test_map_replace(name));
+    mods_scripts_level_loading(asked);   // before the custom maps' guard compiles the map's script: with the mods' scripts
+    const char* map = custom_maps_level_guard(asked);
+    if (map != asked) mods_scripts_level_loading(map);   // the main menu instead
     lstrcpynA(g_level, map ? map : "?", sizeof g_level);
     lstrcpynA(g_level_map, g_level, sizeof g_level_map);
     restart_level_loading(map);

@@ -59,7 +59,12 @@
       "description": "objects/ files read first, in this order: the order the types are numbered and offered"
     },
     "scripts": {
-      "description": "kept for later: not supported yet"
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[^\\\\/:]+\\.lgc$"
+      },
+      "description": "the files of its scripts folder in the order to join them (without it: by their names)"
     },
     "categories": {
       "description": "kept for later: not supported yet"
