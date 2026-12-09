@@ -2121,6 +2121,40 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       rig). Test mode: c40093 the window's picture as shown, c40094 / c40095 / c40096 resize, minimise and restore the
       window, `LOCOFIX_TEST_SCREEN` a bigger monitor for the layer's mode list (2560x1440 full screen on the rig's
       1920x1080: the mode's picture scaled down, the mouse mapped to the mode's corners).
+  191. the script compiler's code buffer (`script_buffer.cpp`; engine.md "The code buffer"): 1 MB instead of 256000
+      bytes, and a script that would not fit is stopped with the compiler's own error before it writes past it - the
+      engine checked the size only after the compile, so a bigger script wrote into the heap (a map of 522328 bytes of
+      code crashed as it loaded). The buffer is pages of its own with reserved, never committed address space after
+      them; the first write past the end faults there and becomes "1048576 bytes of code at most - the script is
+      larger": a checked map (the editor, the custom maps' guard) is refused with that line and the game goes on.
+      `maps\script\mods.lgc` (empty) is included by `gametact.lgc`, whose `GameTact()` calls `ModsTact()` only
+      `#ifdef MODS_TACT`, both on lines that were there. Checked in the test rig: the 20 missions' LoadScript lines
+      the same as before, the 522328-byte map loaded and played, a 1.2 MB one refused, the game at the menu.
+  192. a mod's own script (`mod_scripts.h`, `mods_scripts.cpp`, `res_tool.py` `prepare_mod_scripts`; mods.md "A mod's
+      script", MODDING.md "Your mod's own script"): `scripts\*.lgc` of a mod with `MapInit()` (once, at the first
+      step of play) and `MapLoop()` (every step), run on the maps that use the mod and on no other - never on an
+      original mission. Every name the mod declares is given the mod's prefix, so mods and maps never clash; a mod
+      builds on another's script with `<id>::<name>`. Refused, with a line: includes of anything but its own files,
+      extern, calls that read what differs between players' computers (keys, mouse, screen, files, registry,
+      language, music, real time, the mods list). Each script is compiled with the template's mission at the first
+      level load and with the map before each level; one that does not compile is left out alone (the mod's objects
+      stay), said in logs\mods.txt with its file and line, and after the mod in the editor's "uses mods". The example
+      `night-lamps`: lamps lit for the evening and the night on any map they stand on. Checked in the test rig: two
+      maps and a players' campaign's map with the lamps and no line for the mod (the script started once, the lamps
+      changed with the night), a map without the mod and the 20 missions (nothing joined, LoadScript lines the same),
+      the launcher's Mods unticked (a line, the map plays), the editor's Run the level.
+  193. a mod's script that runs away is stopped (`mods_scripts_guard.cpp`): the interpreter's jumps back and calls
+      made by the mods' code are counted per step; past 1000000 the step's script ends, that mod's `MapLoop()` does not
+      run again on the level, mods.txt names the mod and the function, and the map plays on. The map's own code is
+      never counted. Checked in the test rig with a `while (1)` in a mod's `MapLoop`: stopped once (about 70 ms that
+      step), the map played on. The cost, measured in one job of a loaded box: `main()` about 50 us a step with a mod
+      walking every unit, 0-9 us more with the guard than without - within the noise; a map without mods' scripts the
+      same either way.
+  194. mods that build on other mods - optional and incompatible ones, a required mod's oldest version (`mods_merge.h` `apply_mods`, `read_manifest`;
+      MODDING.md "Mods that build on other mods"): `optional=` / `"optional"` (loaded first when there, nothing fails
+      when not; `#ifdef MOD_<id>` in a script), `incompatible=` / `"incompatible"` (the later of the two is left out),
+      `requires=plants >= 1.2` / `"depends": ["plants >= 1.2"]` (that version or newer), and the order the mods were
+      applied in, in logs\mods.txt.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

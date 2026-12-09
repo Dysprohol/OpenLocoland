@@ -389,6 +389,14 @@ while the level loads is not caught by this (the engine's own filter writes `EXC
 ends). The interpreter's errors while the level runs are only logged but one, the `'pop, but not push'`
 stack error, which ends the game (engine.md "Loading"); in Run the level it still does.
 
+The mods' scripts a map joins (mods.md "A mod's script") are in these checks too: the level's
+`maps\script\mods.lgc` is the mods' file while the map is checked, held and run, so a map that compiles alone but
+not with a mod's script never reaches the compiler's exit - the mods' own check before the load leaves that mod's
+script out for the map and says why in `logs\mods.txt`. A script larger than the compiler's 1 MB of code is refused by
+these checks with the compiler's own line (engine.md "The code buffer"). At a save the status line and the SAVED box
+name after each mod the map uses whether its script runs there, "(its script)", or was left out, "(its script left out
+- logs\mods.txt)" (`ModScriptRuns`, `ModScriptLeftOut`).
+
 Outside the editor nothing checked a custom map's script (issue #26 point 5): started from the main
 menu's custom maps page (formats.md "The custom maps page") - or again by "restart the mission" of its
 Esc menu, the way an author tries a changed script - a map whose script does not compile closed the

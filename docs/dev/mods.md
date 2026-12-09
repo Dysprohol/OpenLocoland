@@ -16,9 +16,10 @@ copy of one. A mod that needs one of the game's pictures names it (`vid\258.vid`
 file already. The same rule as for OpenLocoland itself ("Distribution" in [release.md](release.md)).
 
 **What a mod cannot do yet.** A mod is data: the types' values, pictures, sounds, icons and names. It
-cannot bring new behaviour - no scripts of its own (what a type does comes from its class and the engine's
-code, and the missions' scripts know the game's types by number; a type can take the scripts' events of one of the
-game's types, "A type's script events" below); a new building is a copy of an existing
+brings little new behaviour yet: a script of its own runs at the level's start and every step on the maps that use
+the mod ("A mod's script" below), but cannot answer the engine's events of its own types (what a type does comes from
+its class and the engine's code, and the missions' scripts know the game's types by number; a type can take the
+scripts' events of one of the game's types, "A type's script events" below); a new building is a copy of an existing
 class (a gun, a decoration, a tower ...) and keeps that class's work, but a second factory or repair point of
 a mod's own is not one to the scripts, which look for VIDs 102 and 104 (not tried). The scripts' other lists of
 the game's numbers leave a mod's types out as well ("A mod's gun car in a fight" below: the units counted for a
@@ -49,6 +50,7 @@ mods\mortar-test\
   wav\*.wav                the mod's own sounds (optional)
   textures\*.png           ground textures for the editor's Paint tool, PNG, BMP or JPEG (optional)
   lang\<code>\strings.ini  the new types' names, one file per language (en, pl, de, cs, hu, ru)
+  scripts\*.lgc            the mod's own script (optional; "A mod's script" below)
 ```
 
 Folders starting with `.` or `_` are skipped, and so is any folder without a `mod.ini` or a `mod.json` - the editor's own
@@ -211,8 +213,9 @@ worked example; here is the rule.
 - *The manifest*, `mod.json`: `format`, `id` (when given, the folder's name), `name`, `version`, `author`,
   `description`, `openlocoland` (the version it needs: a game with a lower one leaves it out, "it needs OpenLocoland 0.3
   or newer, this is 0.2.15"; a build without a version number, `dev`, takes it), `depends` (a list: what `requires=`
-  is), `enabled` (`false` is `enabled=0`), `order` (below), `note`, `x-...`. `scripts` and `categories` are kept for
-  later: the report says "not supported yet - the rest of the mod loads". A folder with `mod.ini` and `mod.json` both is
+  is), `enabled` (`false` is `enabled=0`), `order` (below), `scripts` (the order of its script files, "A mod's script"
+  below), `note`, `x-...`. `categories` is kept for later: the report says "not supported yet - the rest of the mod
+  loads". A folder with `mod.ini` and `mod.json` both is
   left out ("a mod has one or the other"). Everything that read `mod.ini` reads either (`read_manifest`: the mods'
   copies and versions, `requires=`, the names the launcher and the MODS page show, the mods a map uses).
 - *Things become rows.* Each file gives rows of the tables (objects, animations, weapons, sounds), as RESTool's files do,
@@ -275,7 +278,7 @@ worked example; here is the rule.
 - *What else.* A map's export packs a mod's `.json` files as its other data files (`editor_exchange.cpp`
   `mod_data_file`); a mod that adds a type only in JSON counts as one that adds types (`adds_objects`). Not in JSON yet:
   `colours.tsv`, `events.tsv` and the constants (they stay files beside the JSON ones and name the things as before),
-  a mod's palette categories, scripts.
+  a mod's palette categories.
 
 **From tables to JSON and back** (`tools\mod_convert.py`). `to-json <mod folder> <new folder>` writes what the tables and
 RESTool's files say as JSON files: a file for each type the palette offers or the mod changes; a type one other type
@@ -536,6 +539,31 @@ another mod set to something else - a field of one of the game's objects, or of 
 mod is not in its `requires=`, that is a conflict: the later mod is left out whole - not half applied -, and
 so is every mod that requires it. The same happens to a mod with a mistake in it (a column that does not
 exist, a value that is not a number, a name it does not define, a mod it names but does not require).
+The rules of one mod building on another, for its objects and its script alike (`mods_merge.h` `read_manifest`,
+`mod_entry`, `apply_mods`; `res_tool.py` the same; asked by the maintainer on 2026-12-09: "as in Factorio or
+RimWorld"):
+
+- *requires* (`requires=` of mod.ini, `"depends"` of mod.json): needed - applied first, its things may be named and
+  changed, its script's names used (`<id>::<name>`, "A mod's script" below); missing or not loaded leaves the mod out
+  with a line naming it. `plants >= 1.2` takes that version or a newer one only (version= compared number by number:
+  1.10 is newer than 1.9): "not loaded - needs the mod plants 1.2 or newer, and its copy is 1.0"; a version that is
+  not numbers with dots is a mistake of the manifest. The other forms Factorio has (`=`, `<`, a range) are not read.
+- *optional* (`optional=`, `"optional"`): a mod it can work with. When it is there and loads, it is applied first;
+  when it is not, or fails, nothing happens to this one. Two mods that name each other both load: a pass that finds no
+  mod ready stops waiting for the optional ones. Its things may not be named in the tables (they would be missing
+  without it); its script's names may be used, inside `#ifdef MOD_<id>` - when the mod is absent the names pass to the
+  compiler as they would be written and the `#ifdef` skips them; outside one the compile says the name is declared
+  nowhere and the script is left out.
+- *incompatible* (`incompatible=`, `"incompatible"`): a mod it does not work with. When both would load, the one
+  applied later is left out, whichever named the other: "not loaded - it does not work with c, which is loaded (its
+  incompatible list)" or "... a, which is loaded, does not work with it (a's incompatible list)".
+- *The order*: the folders' names, each mod after what it requires and the optional mods that are there - the same on
+  every computer. `logs\mods.txt` ends the mods' lines with "The order they were applied in: ..." (and `res_tool.py
+  mods` prints it too).
+
+Not there, against those two games: an order the player sets by hand (RimWorld's list), a mod's settings for the
+player (Factorio's settings stage), versions other than "or newer", a mod offering to fetch what it needs.
+
 `logs\mods.txt` says for each mod folder what it did or exactly why not (the file and line), and the number
 each new object got, for example:
 
@@ -592,6 +620,109 @@ script's GetModVid("gear-car:platform") is 1300"). A `GetModVid("mod:name")` wit
 makes the mod one the map uses, as the comment does ("The mods a map uses" below); a name put together while the script
 runs is not seen. Asked by a modder on Discord (2026-12-05: his lights made by the map's script with their numbers
 written in).
+
+**A mod's script** (`mod_scripts.h` the reading and the renaming, `res_tool.py` `prepare_mod_scripts` the same rule;
+`mods_scripts.cpp` the checks and the level's file, `mods_scripts_guard.cpp` the guard; the design:
+`notes\plany\plan-mod-scripts.md` and its decisions of 2026-12-09; asked by a modder on Discord, "Custom mod scripts",
+2026-12-04: his plants' lights were driven by his map's script, so the plants could not go onto another map). A mod may
+carry `scripts\*.lgc`: ordinary script text with two optional entry functions of no parameters, `MapInit()` and
+`MapLoop()`. MODDING.md "Your mod's own script" is the modders' page; here is the rule.
+
+- *The files.* The `.lgc` files of `scripts\` (not its subfolders), by name (ASCII, small letters first, then as
+  written - `lgc_names`, as `json_names`), or in the order of `mod.json`'s `"scripts"` (a listed file that is not there
+  leaves the script out; a file not listed is said and not joined). A file `#include`s its own files by name
+  (`#include "helpers.lgc"`, or `scripts\helpers.lgc`): each is joined once, an included one before the file including
+  it, a circle is a mistake. The `#include` line stays in the text as a comment, so the lines do not move. A UTF-8 mark
+  at a file's start becomes spaces. Nothing depends on the listing, the locale or the time.
+- *The names.* The engine compiles a level's script and everything it includes as one text with one flat list of names
+  (engine.md "Values and variables"): a name declared twice ends the compile, and a local may not have the name of any
+  global declared before it. So every name a mod's files declare - functions, their parameters, globals (`int`,
+  `string`, arrays, `int *p`, `static`), locals, labels, `#define` names - is written `mod_<id>__<name>` (the id's `-` as
+  `_`: `night-lamps` -> `mod_night_lamps__MapLoop`) everywhere in its text outside strings, characters and comments,
+  `#ifdef` names included; a name it does not declare is the game's (`export.lgc`, `basefunctions.lgc`, `daynight.lgc`
+  ... - every common file `header.lgc` includes before `gametact.lgc`) or OpenLocoland's (`GetModVid`) and stays. The
+  scanner (`lex`, `scan`) follows the compiler's lexer: `//` and `/* */`, `"..."` and `'c'` with backslash escapes,
+  names of letters, digits and `_`, numbers with `0x`. Only the names change, so every line stays where it was:
+  the compiler's error names the mod's file and line. `GetModVid("name")` of one of the mod's own types is written
+  `GetModVid("<id>:name")`, so another mod's type of the same name is never taken. A number written `1301/*mod:name*/`
+  is put right as the game opens the file (`script_copy`, below).
+- *Building on another mod.* A mod may use the top-level names - functions, globals, `#define`s - of a mod of its
+  `depends` (`requires=`) or of its optional mods, written `<id>::<name>` (`glow_lib::LightOn(x)`), the id with its
+  `-` written `_`: a `-` in a script is the minus, and the compiler's single `:` is a label, so the two colons cannot
+  be mistaken for code. Everything a mod declares at the top level is visible so - the simplest rule, the one that does
+  not trap a library mod's users -, a name declared inside a function is not. A name of a mod that is not in its
+  depends, a name that mod does not declare at the top level, a mod with no script, or one whose script is left out,
+  each leave the script out with a line naming both mods. Another mod's prefixed name written by hand (`mod_x__y`) is
+  refused: the two-colon form is the only way in.
+- *Refused*, each leaving the mod's script out with a line naming the file and the line: `#include` of anything but
+  its own files; `extern` (the game's functions and ours are there already; a wrong parameter count is the
+  interpreter's one fatal error, and the numbers are not a mod's to take); a name declared that begins with `mod_` or
+  `MOD_`; `MapInit` or `MapLoop` with parameters; a call that reads what differs between players' computers or reaches
+  outside the level (`REFUSED`): the keys, the mouse and the menus under it (`GetKey`, `GetInputX/Y`, `GetInputState`,
+  `GetScreenInputX/Y`, `MouseScreenX/Y`, `MenuNVidUnderCursor`, `MenuNDirUnderCursor`, `MenuLClick`, `MenuRClick`,
+  `SetMouseClick`), the screen and the view (`ScreenX/Y`, `ToScreenX/Y`, `GetScrollType`), music and films
+  (`IsPlayMusic`, `IsPlayMovie`), real time (`GetEffectState`), the language (`GetString`), the registry (`GetReg`,
+  `SetReg`, `DelReg`, `GetDefaultRegPath`), files (`FOpen`, `FCreate`, `FRead`, `FWrite`, `FEof`, `FClose`, `Load`,
+  `MenuLoad`, `Save`, `SaveDemo`), `Exec`, `Exit`, the network functions and the mods list (`ModCount`, `ModName`,
+  `ModState`). The game's own helpers that read the registry (`GetDifficulty()` of `basefunctions.lgc`) are not
+  refused: the level's difficulty is part of the level, as for the map's own script. A function named like an engine
+  event (`main`, `UnitCreated`, `F1305_0` ...) is said in a note: renamed like any, the engine never calls it.
+- *Two mods, one prefix.* Ids that differ only by `-` and `_` or by capitals (`gear-car`, `gear_car`) would give one
+  prefix: the later mod's script is left out.
+- *The level's file.* The game's `gametact.lgc` includes `maps\script\mods.lgc` (shipped as a comment) and its
+  `GameTact()` calls `ModsTact()` only `#ifdef MODS_TACT` (engine.md "Common files a level may be given"). For a level
+  that joins mods' scripts, the game's open of `maps\script\mods.lgc` gets `mods\.merged\scripts\level.lgc` instead
+  (`options.cpp`'s `CreateFileA`, as for the wholes): `#define MODS_TACT 1`, `#define MOD_<id> 1` for each mod in use
+  on that level (`#ifdef MOD_glow_lib` in a script), an `#include` of each mod's renamed file
+  (`mods\.merged\scripts\<id>\<file>.lgc`), `extern ModScriptsStarted() 229;` and
+  `ModsTact() { iff(1) mod_a__MapInit(); ... iff(1) ModScriptsStarted(); mod_a__MapLoop(); ... }` - each `MapInit` a
+  statement of its own, in the mods' order (a mod after those it depends on: `apply_mods`' order).
+- *Which levels.* A level joins the scripts of the mods its map uses (`map_mods`: its objects in `<map>.mods`, the mods
+  its script names, what those require), each in use, and of what those depend on, may work with (optional) or build
+  on (`<id>::`), closed over - a library mod with scripts and no objects comes with the mod that needs it. A mod the map
+  uses that is not in use (switched off, gone, not loaded) and has a `scripts` folder gets a line ("uses x, which is
+  not in use - its script does not run"). An original mission uses no mod (no `.mods`, no tags in its scripts), so
+  nothing is joined and its bytecode is what it was.
+- *Checks: no compile error of a mod reaches a level.* Once a run, at the first level load, each mod's script is
+  compiled with the map template's script (`maps\template\template.lgc`, a whole mission) and the scripts it builds
+  on, with the engine's compiler on a thread of its own (`script_check.cpp`); a mod whose script fails is left out
+  alone - its objects stay, maps hold them -, and so is every mod that builds on it. Before every level that joins
+  scripts, the map's own script is compiled with the level's file; when that fails, the map's script is compiled
+  without them (a failure there is the map's own, said as always, and nothing is joined), then the mods are added one
+  at a time in their order and those that break it are left out for that map, each with the compiler's line. The
+  compiler's lines are given in the mod's words: `<id>'s scripts\<file>` for the renamed copy, `<id>::<name>` for a
+  renamed name. The code size of each check is read before the check's machine is released (`ScriptCheck.code_size`):
+  `mods.txt` says the bytes of code of each mod.
+- *What `logs\mods.txt` says* (after the merge's lines, as levels load):
+
+  ```
+  night-lamps: scripts\lamps.lgc - MapInit, MapLoop; compiles (344 bytes of code)
+  bad-compile: its script is left out - LOGIC 'bad-compile's scripts\b.lgc' line 4: 0 Undeclared identifier 'undeclared_thing' (the rest of the mod loads)
+  maps\mslamps1\mslamps1.map: mods' scripts: night-lamps
+  maps\mslamps1\mslamps1.map: mods' scripts started (0.0 s of play)
+  maps\mslamps1\mslamps1.map uses night-lamps, which is not in use - its script does not run
+  ```
+
+  A map whose script does not include `maps\script\header.lgc` (an author's own) has no `GameTact()`: "its script does
+  not include maps\script\header.lgc - the mods' scripts do not run". The editor's SAVED box and status line add
+  "(its script)" or "(its script left out - logs\mods.txt)" after each mod of "uses mods" (`ModScriptRuns`,
+  `ModScriptLeftOut` of `[Editor]`, every pack); the held level compiles the level's file and runs none of it.
+- *The tick and lockstep.* `MapLoop` runs once in each call of `main()` that reaches `GameTact()`: one step of the
+  game's world, after the day and night and the weather (`EnvironmentTact`) and the wholes of the same step, before the
+  map's `TrainsTact()`, never while the briefing, the Esc menu or the end screen is up. Its length is the game's step,
+  not a fixed time (engine.md "Loading"): a mod times itself by the game's clock (`GetTime()`, `OneTimeInSecond()`),
+  and when the simulation's step becomes fixed (`notes\plany\plan-multicore.md`) the tick is fixed with it. The calls
+  stand in a fixed order and nothing a mod may call reads the machine, so a mod's script is as deterministic as the
+  mission's own.
+- *A script that runs away* (`mods_scripts_guard.cpp`). The interpreter's switch takes the opcodes 0x18 (a jump back of
+  do-while), 0x1c (the jump back of while, for, goto) and 0x1e (a call) from a jump table; three stubs of ours count,
+  for the World's script machine only, each jump back and each call made by code between the mods' first function and
+  `ModsTact()` - the mods' code, never the map's. The count starts again at each call of `ModsTact()`. Past 1000000 in
+  one step the step's script ends there (the interpreter's position set to the end of the code: its loop stops and
+  puts the value stack back where it was before `main()`), the call in `ModsTact()` that was running becomes a
+  `push 0` of the same size (so that mod's `MapLoop()` - and, for a `MapInit()` that ran away, its `MapLoop()` too -
+  never runs again on this level), and `mods.txt` names the mod and the function. A count, not a time: the same on
+  every computer.
 
 **Mods a map brings along.** A map's folder may hold the mods it needs: `maps\<map>\mods\<id>\`, each laid out
 exactly as a mod of `mods\` (mod.ini, the tables, `lang\`, its own pictures and sounds), for a map that should

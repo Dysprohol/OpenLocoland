@@ -468,9 +468,10 @@ the script names those cars by their mod, and the game finds their numbers there
 
 ## What a mod cannot do yet
 
-- **No new behaviour.** A mod is data, not code: what a thing does comes from the kind of object it copies
-  (a gun, a car, a building) and the game's engine. No scripts of its own - only the game's own script events of
-  one of its objects, taken over with `events.tsv`.
+- **Little new behaviour yet.** What a thing does comes from the kind of object it copies (a gun, a car, a
+  building) and the game's engine. A mod's own script (above) runs at the level's start and every step, on the maps
+  that use the mod; it cannot yet answer the engine's events of its own things (born, hit, destroyed) - for those, only
+  the game's own script events of one of its objects, taken over with `events.tsv`.
 - **No new working buildings.** A new building looks and fights as you make it, but a second factory or
   repair point of a mod's own is not one to the missions' scripts (not tried yet).
 - **Not a map or a campaign.** Maps are shared as maps - the editor exports them, with their own textures
@@ -503,6 +504,11 @@ version (this list: v0.2.15-beta.1).
 | A map's script finding a mod's thing by its name (`GetModVid`) | checked - the number with the mod in use, 0 with the launcher's Mods box off; a thing made by it not yet seen on the screen |
 | A mod written as JSON files (`mod.json`, `objects\*.json`) | checked - the example converted to JSON gives the game the same data, icons and palette as its tables; a broken file leaves the mod out with its line, the game starts |
 | The JSON schema in an editor (VS Code) | not checked |
+| A mod's own script: run on the maps that use the mod, not on others | checked - the example `night-lamps` on two maps and a players' campaign's map (lamps lit at night), the editor's Run the level, the Mods box off, the 20 missions untouched |
+| A script that does not compile, a refused call, a foreign include | checked - left out with its line in `mods.txt`, the mod's things loaded, the game goes on |
+| A script that loops for ever | checked - stopped after a million steps of work, the map plays on |
+| One mod's script building on another's (`<id>::<name>`) | checked - the merge tests and a library mod in the game |
+| `optional`, `incompatible`, `requires=x >= 1.2` | checked - the merge tests; in the game the lines of `mods.txt` |
 | An animation that plays once, a chosen first frame | **not possible yet** - planned |
 | A new working building (a factory or repair point of a mod's own) | not checked (see above) |
 
@@ -553,6 +559,125 @@ if(light) CreateSprite(light, x, y, z);
 right now - or 0 when the mod is not there, switched off or not loaded, so the `if` keeps the script from making
 nothing. Every map's script has it, nothing to declare. A map whose script names your mod this way uses it, as one
 with your things placed on it does: the editor's **Export map** packs the mod along.
+
+## Your mod's own script
+
+Some things need a little behaviour, not just values: lamps that light up at night, plants that glow, a building that
+does something every few seconds. For that a mod can carry a script of its own. Put one or more `.lgc` files into a
+`scripts` folder of your mod:
+
+```
+mods\night-lamps\
+  mod.json
+  objects\lamp.json  objects\lamp_lit.json
+  scripts\lamps.lgc
+```
+
+A script is written just like a map's script (the same language as the missions' `.lgc` files): global variables,
+`#define`s, functions. Two functions are special, and both are optional:
+
+```
+int dark, lit;
+
+MapInit()                        // once, when the level starts to play
+{
+  dark = GetModVid("lamp");      // your own thing, by its name
+  lit = GetModVid("lamp_lit");
+}
+
+MapLoop()                        // every step of the game
+{
+  if (SetDayNightGamma_mode == 2) ReplaceUnit(dark, lit);
+}
+```
+
+That is the whole of `examples\mods\night-lamps`, give or take a few lines: copy it into `mods`, place a Night lamp
+from the editor's Railway group on any map, set the map's time of day to the night, and the lamps light up. The map
+itself has no line about the mod in it.
+
+**When it runs.** Your script runs on a map that uses your mod - one with your things placed on it, or whose script
+names them - and on no other. It never runs on the game's own missions. `MapInit` runs once, at the first step of
+play, after the briefing is closed; `MapLoop` runs at every step of the game's world, and stands still while the Esc
+menu or the end screen is up. A step is not a fixed time: for anything timed, use the game's clock as the missions
+do - `GetTime()` (milliseconds of the game) or `OneTimeInSecond()`. And keep `MapLoop` light: ask `GetModVid` once in
+`MapInit` and keep the number, rather than every step.
+
+**What you can use.** Everything the game gives a map's script - every function of `export.lgc`, the helpers of
+`basefunctions.lgc`, the game's own state such as `SetDayNightGamma_mode` - and OpenLocoland's `GetModVid`. You don't
+declare anything. `GetModVid("lamp")` with a name of your own mod's things finds yours, even if another mod has a
+thing of the same name.
+
+**Your names are yours.** Call your variables and functions whatever you like - `count`, `i`, `Update`. The game
+gives every name your script declares your mod's prefix before it joins the scripts, so two mods with a `count`
+never meet, and a map's own names never clash with yours. A script split into several files can `#include` its own
+files (`#include "helpers.lgc"`); each is joined once, the included one first. Without an include, the files are
+joined in the order of their names, or in the order a `"scripts"` list in `mod.json` gives.
+
+**What a mod's script may not do**, and why. A mod's script changes the level, nothing outside it, and it must play
+the same on every player's computer (multiplayer, when it comes, will run every computer's game in step). So these
+leave your script out, with a line saying which and where:
+
+- reading what differs from one player to another: the keys and the mouse (`GetKey`, `GetInputX`, `MenuLClick` ...),
+  the screen and the view (`ScreenX`, `ToScreenX` ...), files and the registry (`FOpen`, `GetReg` ...), the language
+  (`GetString`), music or films playing, the list of mods (`ModCount` ...);
+- writing files, saving maps or demos, `Exec`, `Exit`;
+- `extern` - everything is there already;
+- `#include` of a file that is not one of your own scripts;
+- a name of your own beginning with `mod_` or `MOD_` (the game uses those for the mods' prefixes).
+
+**When something is wrong.** A script with a mistake never stops the game. Each script is compiled when the game
+loads its first level, and again with each map before the map starts; one that does not compile is left out - only
+the script, your things stay - and `logs\mods.txt` says why, with your file and line:
+
+```
+night-lamps: scripts\lamps.lgc - MapInit, MapLoop; compiles (344 bytes of code)
+my-mod: its script is left out - LOGIC 'my-mod's scripts\a.lgc' line 12: 0 Undeclared identifier 'Foo' (the rest of the mod loads)
+maps\flowers\flowers.map: mods' scripts: night-lamps
+maps\flowers\flowers.map: mods' scripts started (0.4 s of play)
+```
+
+The editor says it too when you save a map: after each mod the map uses, "(its script)" or "(its script left out)".
+A script that loops for ever - a `while (1)` that never ends - is stopped after a million steps of work in one step
+of the game; `mods.txt` names the mod and the function, that mod's `MapLoop` does not run again on that level, and the
+map plays on.
+
+## Mods that build on other mods
+
+Mods often build on each other: a library of handy script functions that other mods use, a pack of plants that a
+garden mod places, a mod that adds to another one's car. You say so in your mod's manifest, the way Factorio's and
+RimWorld's mods do it:
+
+```ini
+[mod]
+name=Garden
+version=1.0
+requires=plants >= 1.2, glow-lib
+optional=weather
+incompatible=old-garden
+```
+
+or in `mod.json`: `"depends": ["plants >= 1.2", "glow-lib"]`, `"optional": ["weather"]`, `"incompatible": ["old-garden"]`.
+
+- **`requires` / `depends`** - mods yours needs. They are loaded first; your mod may name their things
+  (`plants:glow` in a table, `GetModVid("plants:glow")`) and change their values, and its script may use theirs. Without
+  one of them your mod is not loaded, and `logs\mods.txt` says which one is missing. `plants >= 1.2` asks for that
+  version or a newer one (the `version` of its manifest, compared number by number: 1.10 is newer than 1.9).
+- **`optional`** - mods yours can work with but does not need. When one is there it is loaded first; when it is not,
+  nothing fails. Your script can ask with `#ifdef MOD_weather` (a mod's id with `-` written `_`), and use its
+  functions inside that `#ifdef`.
+- **`incompatible`** - mods yours does not work with. If one of them is loaded, yours is not (or the other way round,
+  whichever comes later in the order), and `mods.txt` says why.
+
+The order is the same on every computer: mods in alphabetical order of their folders, each after the ones it requires
+or can work with. `logs\mods.txt` lists the order the mods were applied in.
+
+**Using another mod's script.** Write its id, two colons and the name: `glow_lib::LightOn(x)`, `plants::count`. (Two
+colons, and `_` for each `-` of the id, because a single colon and a minus already mean something in a script.)
+Everything another mod declares at the top of its files - functions, global variables, `#define`s - can be used this
+way; what is inside its functions cannot. Only mods in your `requires` or `optional` can be named, and a map that uses
+your mod gets their scripts along, even when nothing of theirs is placed on it - so a library mod can be just
+`mod.ini` and a `scripts` folder. If the mod you build on has a script that is left out, yours is left out with it, and
+`mods.txt` says so.
 
 ## Sharing your mod
 

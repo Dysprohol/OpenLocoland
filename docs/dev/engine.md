@@ -273,6 +273,31 @@ before it runs or plays it, and LocoFix a custom map's before it loads outside t
 compiler and apart from the level; that stack error in a custom map starts the game again at the main
 menu (`script_check.cpp`, editor.md "A script that does not compile").
 
+**The code buffer.** `Script_Compile` writes the bytecode into one buffer of 0x3e800 = 256000 bytes (`crt_new`) at
+`code[codeSize]`, from some 120 places of the compiler, none of which looks at the end; the size was checked only
+after the whole compile (`byte code size` logged, the compile going on). So a script with more code wrote past the
+buffer into the heap: a test map of 522328 bytes of code crashed the game in `ntdll` as it loaded, one of 1.2 MB
+in the compiler itself. The largest seen in a real map is about 147000 bytes. LocoFix (`script_buffer.cpp`) gives
+the compile 1 MB of pages of its own (`VirtualAlloc`), followed by 64 KB of address space reserved and never
+committed: the compiler writes its code in order, so the first byte past the end faults there before anything is
+overwritten, and a vectored handler (added after the crash log's, so it runs first) sends the compile to the
+compiler's own error - `LOGIC '<file>' line <n>: 1048576 bytes of code at most - the script is larger` - and the
+compiler's exit. On a check's thread (the editor's check, the custom maps' guard, the mods' scripts' checks) the hook
+of exit ends only that thread, so the map is refused with that line and the game goes on; a level loaded without a
+check ends the game as on any compile error. The two frees of the buffer (`Script_Compile` after the cut,
+`Script_Release`) and the size test after the compile are patched with it; the code a script ends with is cut to its
+size with `crt_new` as before, so the interpreter, demos and the `LoadScript` line are unchanged (the 20 missions'
+lines identical, checked in the test rig on 2026-12-09, with the 522328-byte map loaded and played and the 1.2 MB one
+refused).
+
+**Common files a level may be given.** `gametact.lgc` (`game/maps/script/gametact.lgc.patch`) includes
+`maps\script\wholes.lgc` and `maps\script\mods.lgc` on one line - an `#include` is a top-level item of the compiler,
+not a line of its own, and `#ifdef` ... `#endif` are read anywhere between tokens - and its `GameTact()` calls
+`WholesTact(); #ifdef MODS_TACT ModsTact(); #endif`, also on the line that was there: the line numbers the bytecode
+carries (`0x19`) stay what they were. `mods.lgc` is shipped as a comment, so a level without mods' scripts compiles
+to the same code as before; LocoFix gives the game another file in its place for a level that joins mods' scripts
+(mods.md "A mod's script").
+
 **Language** (as compiled, not as documented in the scripts): `int` and `string` variables
 (`int x[5] = {..}`, `int *p`), functions `Name(int a, string b = "x") { ... }`, `extern
 Name(params) <number>;`, `if/else`, `iff`, `while`, `do-while`, `for`, `break`, `goto` and
@@ -382,7 +407,7 @@ script that calls the engine's function, whatever the script declared. `Briefing
 nearest train of the player at once (no enemy repair point on the map: ammunition below 10 or health below 40 is
 `ATA_CLASH`) or to a repair point (health below 70 is `ATA_REPAIR`). `tools\test_script_externs.py` (CI) checks the
 numbers against the 122 cases of `re/symbols.csv`. The numbers `export.lgc` does not declare: 78, 91-95, 129, 149-151,
-186-191, 198-209, 213-229, 232-238 (the opcodes end at 254); ours so far 200-209, 213-218, 220-228 and 232-238 (218 `RemoveCar`, the arrivals' runner: a car taken away with the script's events off), and 210 and 211
+186-191, 198-209, 213-229, 232-238 (the opcodes end at 254); ours so far 200-209, 213-218, 220-229 and 232-238 (218 `RemoveCar`, the arrivals' runner: a car taken away with the script's events off; 229 `ModScriptsStarted`, declared only in the mods' scripts' level file, mods.md "A mod's script"), and 210 and 211
 (`EditorBriefing`, `CustomMapTitle`), which `export.lgc` declares as `GetStatistics` and `CalcStatistics` but the
 engine does not implement. `script_safety.cpp` alone wraps the engine's own functions on purpose (`Exec`, the files,
 the registry). Most of ours are declared in the one script that calls them; `GetModVid` (228, a mod's type's number by

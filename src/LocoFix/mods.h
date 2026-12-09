@@ -81,3 +81,8 @@ std::vector<ModFolder> mods_in_use();
 
 // A line added to logs\mods.txt after it was written (UTF-8; the editor's textures, read at their first use).
 void mods_report_add(const std::string& line);
+
+// A mod's own script (mods_scripts.cpp, docs/dev/mods.md "A mod's script"), known from the first level load on: ready to run
+// on the maps that use the mod; or left out, and why ("" when it runs or the mod has none).
+bool mods_script_ready(const std::string& id);
+std::string mods_script_left_out(const std::string& id);

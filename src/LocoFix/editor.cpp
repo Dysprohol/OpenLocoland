@@ -879,7 +879,13 @@ bool save_map(const std::string& path, bool say = true) {
     if (!log.empty()) patch::log("editor: %s - mods: %s", target.c_str(), log.c_str());
     if (!say) return true;
     std::string uses;
-    for (const MapModUse& u : mods.used) uses += (uses.empty() ? "" : ", ") + u.name;
+    for (const MapModUse& u : mods.used) {
+        // a mod's script: it runs on this map, or it was left out (mods_scripts.cpp; logs\mods.txt says why)
+        std::string script;
+        if (mods_script_ready(u.id)) script = std::string(" ") + ui_text("ModScriptRuns", "(its script)");
+        else if (!mods_script_left_out(u.id).empty()) script = std::string(" ") + ui_text("ModScriptLeftOut", "(its script left out - logs\\mods.txt)");
+        uses += (uses.empty() ? "" : ", ") + u.name + script;
+    }
     const std::string uses_line = uses.empty() ? "" : ui_printf(ui_format("ModsUsed", "uses mods: %s"), uses.c_str());
     const std::string missing_line = map_mod_names(mods, false).empty()
                                          ? ""
