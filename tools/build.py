@@ -1144,6 +1144,10 @@ def build(steam, target, locofix=None, captured=None, progress=None, version=Non
     if not generate(copied, lambda plate, lens: patch_data.make_editor_search(os.path.join(a.steam, "vid"), plate, lens),
                     os.path.join(vid, "946search.vid"), os.path.join(vid, "947lens.vid")):
         print("vid: unknown images, no search field for the editor's palette")
+    if not generate(copied, lambda page, field: patch_data.make_menu_page(os.path.join(a.steam, "vid"), page) and
+                    patch_data.make_menu_field(os.path.join(a.steam, "vid"), field),
+                    os.path.join(vid, "964page.vid"), os.path.join(vid, "965field.vid")):
+        print("vid: unknown images, no picture and text fields of their own for the MULTIPLAYER page")
     if not generate(copied, lambda path: patch_data.make_editor_sockets(os.path.join(a.steam, "vid"), path),
                     os.path.join(vid, "948sockets.vid")):
         print("vid: unknown images, no sockets for the editor's windows")

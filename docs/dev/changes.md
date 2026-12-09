@@ -2334,6 +2334,22 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       with what differs. Started with `--mp-army <0|1>` and `--mp-host <port>` / `--mp-join <host[:port]>`
       (`--mp-seed`, `--mp-speed`, `--mp-money`), or from the menu (174). The speed is the host's, 0.5-2.0, for the
       whole match.
+  210. HOST GAME / JOIN GAME on the main menu's MULTIPLAYER page (`lan.cpp`, `lan_auth.h`, `sha256.h`,
+      `game/maps/menu.lgc.patch`, `maps\pvp.lst`, VIDs 964-965 in `game/objects.override`, `patch_data.make_menu_page`,
+      `make_menu_field`, `build.py`). The side column's third button, which did nothing, opens the page. HOST GAME:
+      a password of 6 to 32 characters, the port (7790), a map of `maps\pvp.lst`, the speed and each army's money at
+      the start (0-20000 $ in steps of 50); the game listens on every interface and shows the machine's addresses,
+      three at most and "+ N OTHER INTERFACES" for the rest. JOIN GAME: the host's address, `:port` when it is not
+      7790, and the password. The password is never sent: both sides prove they know it with HMACs over
+      PBKDF2-HMAC-SHA256 (the host's salt, 600000 rounds) and both nonces, the joiner first; a wrong one is told after
+      1 s. Both games then start again into the match with a match key derived from the same exchange
+      (`--mp-key`), which the match's connection proves both ways before anything else. The traffic is not
+      encrypted. When the match ends both come back to the page with how it ended (`--mp-back`). The page is the
+      empty page picture without its bar (VID 964, made from VIDs 483 and 484), its text fields drawn as the player
+      page's name fields (VID 965); the row chosen is white, a button is in brackets, the mouse over a row chooses it;
+      the fields take printable characters, Backspace and Ctrl+V. The menu's functions are LocoFix's externs 91-92,
+      186-187, 189-191, 93-94 and 219; `LocalArmy()` 199 and `MatchMoney()` 198 serve the match's scripts (173,
+      178).
   211. the commands of a match are checked before they run (`mp.cpp` `owned()`), alike on both machines: the
       command's army is the machine it came from; its object is numbered, of that army and of the class its function
       needs (a train or a factory, told by its vtable); every argument is of its kind and in the range the input can
