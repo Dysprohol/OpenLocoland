@@ -2155,6 +2155,24 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       when not; `#ifdef MOD_<id>` in a script), `incompatible=` / `"incompatible"` (the later of the two is left out),
       `requires=plants >= 1.2` / `"depends": ["plants >= 1.2"]` (that version or newer), and the order the mods were
       applied in, in logs\mods.txt.
+  195. a side's capture flash as light as the game's own green (`side_flash.cpp`; the colour tables of the arrivals'
+      runner - `editor_mission.cpp`, the template, POLIGON, `map_tool.py` - and of
+      `ai_default_event_inherit.lgc.patch`; editor-mission.md "The flash by the side"; the maintainer, 2026-12-09:
+      the game's flash was lighter and smoother, the sides' came in all at once): change 168 held the channels a
+      side's colour leaves out down to 0.15 of their value within about 100 ms of the start and kept them there
+      until 1.3 s, under a brightening of 0xA0 for every capture, so the screen filled with one colour at once (on
+      grass 106/139/12 -> 248/20/0 for the red, 18/252/0 for the green, 18/26/0 for the black). Now the
+      brightening is the engine's own, with its k and its integers, at the game's strength for the case (0x60 for
+      a factory or repair point, as the missions' 0x006000; 0xff for a fort or mining plant, as 0x00ff00); the
+      green side is the game's own flash; red and yellow hold the channels they leave out back by the brightening
+      turned round, 1 / (1 + c k/256)^3, never below 0.6 of their value (`FLOOR`; 0.45 one step stronger), and the
+      black side dims every channel the same way - so the tint grows with the brightening, frame by frame, and
+      leaves with it. A map saved with change 168's colours flashes lighter too (its green with nothing held
+      back). Checked in the test rig on an editor map of each side, the clock stepped 16 ms a frame: the
+      player's capture of a factory and of a fort and another army's capture of the player's fort flash once
+      each, in the taking army's colour, with the same frames under dgVoodoo and LocoFixDraw; the game's own
+      flashes (0x006000, 0x00ff00, 0x990000) frame for frame as before, and mission 3's repair point flashes the
+      plain 0x006000.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
