@@ -1,4 +1,4 @@
-// The game's logic and the drawing kept apart (engine.md "What the game's logic may touch"; changes.md 203).
+// The game's logic and the drawing kept apart (engine.md "What the game's logic may touch"; changes.md 203-204).
 //
 // The wind is simulation: Object_ComputeMove drifts the objects of VID flag 0x1000 by Graphics.wind and its direction,
 // Object_Action turns objects to it. During a squall (ENV_SQUALL 0x80) Graphics_UpdateSquall
@@ -10,7 +10,15 @@
 // rain and snow inside it still see the last step's wind, as before - but the drawing writes nothing of the logic, so
 // a frame drawn otherwise, or not at all, cannot change it.
 //
-// Test mode: LOCOFIX_TEST_LOGIC_OLD=squall keeps it the engine's way.
+// Class7_Action (0x418b90), act 0x25 ACT_COOR_ATTACK - a single shot at a point: when the point is on the screen the
+// height to aim at was read from the picture's depth buffer under it (0x418c86: Graphics_LockDepthBuffer, the 16-bit
+// depth at that pixel >> 3, - 128, at most 70 -> 50), off the screen from the ground (GetGroundZ + 19, or + 80 for a
+// weapon of kind 8). An object's action reading what was drawn would make it aim by the window, the camera and the
+// layer. No VID of the game uses sprite class 7 (objects.res: no object of that class; Class7_Construct has no caller
+// with game data), so no original mission reaches it - a mod's VID could. Here the action always takes the ground's
+// branch, the one computed from the world (0x418c49: jne -> jmp).
+//
+// Test mode: LOCOFIX_TEST_LOGIC_OLD=squall,class7 keeps those (any of them) the engine's way.
 #include "patch.h"
 
 #include <cstring>
@@ -21,6 +29,7 @@ constexpr uintptr_t G_GRAPHICS = 0x4a9a14;
 constexpr uintptr_t RUN_CALL_DRAW_SCENE = 0x423a0f;   // GameWorld_Run: call Graphics_DrawScene
 constexpr uintptr_t SCENE_CALL_SQUALL = 0x40f6a7;     // Graphics_DrawScene: call Graphics_UpdateSquall
 constexpr uintptr_t UPDATE_SQUALL = 0x4102d0;
+constexpr uintptr_t CLASS7_ON_SCREEN_TEST = 0x418c49;   // jne 0x418ce6: the point left of the view -> the ground
 
 using DrawScene_t = void(__fastcall*)(void* g, void* edx, int draw);
 using UpdateSquall_t = void(__fastcall*)(void* g, void* edx);
@@ -62,4 +71,14 @@ void install_logic_side() {
     }
     patch::log("the logic's side of the frame: the squall's wind %s", g_squall_moved ? "after the scene, not in it"
                                                                                      : "in the scene (test: the engine's way)");
+    // Class7_Action, act 0x25: the ground, never the depth buffer
+    const uint8_t on_screen_test[] = {0x0F, 0x85, 0x97, 0x00, 0x00, 0x00};   // jne 0x418ce6
+    const uint8_t to_ground[] = {0xE9, 0x98, 0x00, 0x00, 0x00, 0x90};        // jmp 0x418ce6
+    if (old_way("class7")) {
+        patch::log("test: Class7_Action's shot at a point as the engine's (the depth buffer on the screen)");
+    } else if (patch::check(CLASS7_ON_SCREEN_TEST, on_screen_test, sizeof on_screen_test)) {
+        patch::write(CLASS7_ON_SCREEN_TEST, to_ground, sizeof to_ground);
+    } else {
+        patch::log("skipped Class7_Action's shot from the ground: unexpected bytes");
+    }
 }
