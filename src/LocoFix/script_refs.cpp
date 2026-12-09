@@ -158,6 +158,27 @@ void __fastcall object_destruct(uint8_t* object, void* edx) {
                static_cast<unsigned>(pointer), nvid, x, y, held.c_str(), told == 1 ? "it reads" : "they read");
 }
 
+// A deleted rail vehicle stands on no rail point. A point's occupant (+0xdc) is a plain pointer to the car on it.
+// The engine's destructor (0x406300) takes the car off its points with Engine_LeaveDots (0x40a1e0), which looks only
+// at the points the car stands on now (front +0xc8, rear +0xd8 and the next of each): a point that kept the car
+// from an earlier place - the engine's own moves leave such now and then - kept it after the car's memory was
+// released, and everything that asks who stands there read that memory: the routes under the cursor
+// (0x432c73 -> Train_Has 0x4098e0), the trains that look ahead. Found by the network mode's stress run under the
+// checking heap (a car killed with the D key's command, 20 steps later the exception at 0x4098F2); in a
+// game without the checking heap the read lands in whatever lies there by then. The destructor's call now also goes
+// through every point of the rail map and clears the car where it is still written.
+constexpr uintptr_t G_RAIL_MAP_DOTS = 0x5ced30 + 0x10;   // PtrArray: count +4, items +0xc
+constexpr size_t DOT_OCCUPANT = 0xdc;
+using LeaveDots_t = void(__fastcall*)(uint8_t*, void*);
+void __fastcall engine_destruct_leave_dots(uint8_t* car, void* edx) {
+    reinterpret_cast<LeaveDots_t>(0x40a1e0)(car, edx);
+    const uint8_t* dots = reinterpret_cast<const uint8_t*>(G_RAIL_MAP_DOTS);
+    const int count = at<int>(dots, 0x04);
+    uint8_t** items = at<uint8_t**>(dots, 0x0c);
+    for (int i = 0; items && i < count; ++i)
+        if (items[i] && at<uint8_t*>(items[i], DOT_OCCUPANT) == car) *reinterpret_cast<uint8_t**>(items[i] + DOT_OCCUPANT) = nullptr;
+}
+
 }  // namespace
 
 void install_script_refs() {
@@ -167,4 +188,32 @@ void install_script_refs() {
                                                           reinterpret_cast<void*>(&object_destruct), "Object_Destruct"));
     if (g_destruct)
         patch::log("script values: cleared for every deleted object @ %08X", static_cast<unsigned>(OBJECT_DESTRUCT));
+
+    // A command put aside keeps no deleted target. An engine that takes a passing order puts its own aside first
+    // (Engine_Action 70, 0x40700e): an entry of the command list of the type (train command << 8) + 0x4a with the
+    // goal (+0x3c) and one reference to it. When the goal is deleted while others hold it, the world tells every
+    // object (World_ObjectDeleted 0x41bf00 -> Object_ForgetObject 0x445ed0), and that sets an entry naming it to
+    // 0xff / no object - but it compared the whole type with 0x4a, so an entry with a train command in its second
+    // byte stayed, pointing at released memory. Object_ClearCommands (0x44b020) knows such an entry by its low byte
+    // alone and lowers the "reference count" in that memory (by then often another object's - which then is deleted
+    // early in its turn), and the engine reads it when it takes the command back. Found by the network mode's
+    // stress run under the checking heap (an order to attack an object, the order put aside, the object
+    // gone, the orders cleared: exception at 0x44B056); nothing in it is of the network mode - a single game can
+    // do the same. Now the low byte is compared, as Object_ClearCommands does: cmp eax, 0x4a -> cmp al, 0x4a.
+    const uint8_t leave_dots[] = {0xE8, 0xE4, 0x3D, 0x00, 0x00};   // call Engine_LeaveDots, in Engine_Destruct
+    if (patch::check(0x4063f7, leave_dots, sizeof leave_dots)) {
+        patch::write_call(0x4063f7, nullptr, 0, reinterpret_cast<void*>(&engine_destruct_leave_dots), 5);
+        patch::log("rail points: a deleted vehicle is taken off every point @ 004063F7");
+    } else {
+        patch::log("rail points: the bytes at 004063F7 are not the expected ones - a point can keep a deleted vehicle");
+    }
+
+    const uint8_t forget_saved[] = {0x83, 0xF8, 0x4A, 0x74, 0x15};   // cmp eax, 0x4a / je
+    const uint8_t forget_low[] = {0x3C, 0x4A, 0x90};                 // cmp al, 0x4a / nop
+    if (patch::check(0x445f3c, forget_saved, sizeof forget_saved)) {
+        patch::write(0x445f3c, forget_low, sizeof forget_low);
+        patch::log("commands: a command put aside forgets a deleted goal @ 00445F3C");
+    } else {
+        patch::log("commands: the bytes at 00445F3C are not the expected ones - a command put aside keeps a deleted goal");
+    }
 }
