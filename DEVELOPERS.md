@@ -41,6 +41,12 @@ own identifiers keep the authors' names - `B_DEPO`, `Depo_*`, `IsNoDepo`
 come from the Russian "депо", `Building_UpdateWorkshop` is ours - and so do the names of
 files and functions already in the code.
 
+**Network matches need a deterministic game.** Two players' machines each run the whole simulation and exchange only
+the commands (lockstep), so any new code, data or script that makes the two simulations differ - by reading the clock,
+the camera, the local player, a pointer, or by changing the world while drawing - breaks every match. Before adding a
+feature that runs while a level is played, read [determinism-rules.md](docs/dev/determinism-rules.md): the rules, why
+the engine needs them and how to check a change.
+
 ## Where things are
 
 The documentation is split by area into `docs/dev/`. Read the part of the area you work on;
@@ -112,6 +118,16 @@ Paragraphs: Ground, gravel bed, decals; The relief and the heights of objects; A
 Sections: "Editor mode" (continued).
 
 Paragraphs: Map exchange; The texts of the editor; Clickable texts; The Help and Menu buttons; The help's search; The search's socket in every window; The frame's sockets; The bar's tools and the army placed; The bar's Bridges; The bar's upper row and its markers; The minimap in the editor; Ctrl+R; No window menu; Full screen, 1920 x 1080; The interface's size in the editor; Zoom in the editor; The frame and the profiler.
+
+### [determinism-rules.md](docs/dev/determinism-rules.md) (~14 KB)
+
+Sections: "Keeping the game deterministic: rules for new features"; "Why it is this strict"; "The rules"; "The protocol and binary exploitation"; "Checking a change".
+
+Paragraphs: Simulation and view; Randomness, time and memory; Input and commands; Scripts and data; LocoFix patches in general.
+
+### [lockstep-design.md](docs/dev/lockstep-design.md) (~18 KB)
+
+Sections: "The network match"; "Starting a match"; "The menu's handshake (protocol OL-LAN-1)"; "The match connection"; "The deterministic mode"; "Steps, turns and the pace"; "Commands"; "Two players in the engine"; "The match in the scripts"; "The hash and a desync"; "The chat"; "The end of a match".
 
 ### [changes.md](docs/dev/changes.md) (~43 KB)
 

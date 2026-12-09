@@ -1,0 +1,256 @@
+# The network match
+
+Two players, each on their own machine, play one map against each other: the first player (the host) commands
+army 0, the second (the joiner) army 1. The match is a deterministic lockstep: each machine runs the whole
+simulation, and only the players' commands and a hash of the state go over the network. The rules new code must
+keep so that this stays true are in `docs/dev/determinism-rules.md`.
+
+- `src/LocoFix/mp.cpp` - the match: the deterministic mode, commands, turns, the network, the symmetric rules.
+- `src/LocoFix/determinism.cpp` - the machinery that makes the simulation deterministic and hashes it.
+- `src/LocoFix/lan.cpp`, `src/LocoFix/lan_auth.h` - the menu's HOST GAME / JOIN GAME and the password's proof.
+- `game/maps/menu.lgc.patch` - the MULTIPLAYER page; `game/maps/pvp.lst` - the maps a match can be played on.
+- `game/maps/script/pvp.lgc`, `pvp_on.lgc`, `pvp_tact.lgc` and the `PVP` parts of the scripts' patches - the match's
+  rules in the scripts; `game/maps.new/permafrost` - a map made for it.
+
+## 1. Starting a match
+
+The main menu's MULTIPLAYER page has two pages of its own.
+
+**HOST GAME.** The host chooses:
+- a password, 6 to 32 printable characters;
+- a port, 7790 unless changed;
+- the map, from `maps\pvp.lst` (`<map> = <title>` a line; only maps that are there are offered);
+- the speed, 0.5-2.0 in steps of 0.1;
+- each army's money at the start, 0-20000 in steps of 50.
+
+HOST makes the game listen on that port on every IPv4 interface (`INADDR_ANY`, bound with `SO_EXCLUSIVEADDRUSE`).
+The page then shows the machine's addresses with the port, one a row, at most three, and a row "+ N OTHER
+INTERFACES" when there are more (loopback and link-local addresses are left out); then the map, the speed, the money
+and CANCEL. A joiner who fails is noted on the page (for example "A player tried a wrong password: 192.168.1.7") and
+the host goes on waiting.
+
+**JOIN GAME.** The joiner types the host's address - an IP or a name, with `:port` when the port is not 7790 - and
+the password. When the joining fails, the page says why: a wrong password; nobody answers; something answers that
+is not a hosted game; another version of the game; the joiner does not have the map or has another copy of it;
+the host did not prove it knows the password.
+
+When both sides agree, both games start again into the match (`restart_args`) with the map, the army, the seed,
+the speed, the money and the match key on the command line (section 3). When the match ends, both start again at
+the MULTIPLAYER page, which shows how it ended (`--mp-back`).
+
+## 2. The menu's handshake (protocol OL-LAN-1)
+
+A TCP connection to the host's port, carrying lines of printable ASCII ending in `\n`, at most 512 bytes each; a
+line must arrive within 15 s. Binary values are lowercase hex.
+
+```
+J -> H   HELLO OL-LAN 1 <version>
+H -> J   CHALLENGE <salt, 16 bytes> <nonce_H, 16 bytes>
+           (or ERROR protocol / ERROR version, then close)
+J -> H   PROOF <nonce_J, 16 bytes> <proof_J, 32 bytes>
+H -> J   WELCOME <proof_H, 32 bytes> <seed> <speed in tenths> <money> <map hash> <map path>
+           (or, after a 1 s pause, ERROR password, then close)
+J -> H   READY
+           (or ERROR map, then close)
+```
+
+The keys and proofs (`lan_auth.h`; `|` is concatenation, labels are their ASCII bytes without a terminator):
+
+```
+K         = PBKDF2-HMAC-SHA256(password, salt, 600000 rounds, 32 bytes)
+proof_J   = HMAC-SHA256(K, "OL-LAN-1 join"  | salt | nonce_H | nonce_J)
+proof_H   = HMAC-SHA256(K, "OL-LAN-1 host"  | salt | nonce_H | nonce_J)
+match key = HMAC-SHA256(K, "OL-LAN-1 match" | salt | nonce_H | nonce_J)
+```
+
+- The host draws the salt once per hosted game (`BCryptGenRandom`) and derives K once; every joiner gets the same
+  salt and a fresh nonce_H. The joiner derives K from the salt; the password never goes over the network.
+- The host compares proof_J in constant time; a wrong one gets `ERROR password` after 1 s and the connection is
+  closed. proof_H is sent only after a right proof_J, and the joiner checks it before it uses anything else in
+  WELCOME.
+- `<version>` is `lf-<hash of LocoFix.dll>:exe-<hash of Locoland.exe>`. The joiner compares the map hash with its
+  own copy of the map (the `.map` and its `.lgc`).
+- The host handles one joiner at a time; others wait in the listen queue.
+- The protocol version fixes the round count and the labels.
+
+## 3. The match connection
+
+The restarted games get `--mp-host <port>` (the host) or `--mp-join <host:port>` (the joiner), `--mp-army`,
+`--mp-seed`, `--mp-speed`, `--mp-money` and `--mp-key <64 hex>`. The password and K stay in the menu's process.
+
+The host's game listens on the same port; the joiner's game connects, retrying for up to 120 s while the host's
+game loads. Before anything else the two prove the match key to each other (binary):
+
+```
+H -> J   "OLM1" | nonce_H2 (16 bytes)
+J -> H   nonce_J2 (16 bytes) | HMAC-SHA256(match key, "OL-LAN-1 match join" | nonce_H2 | nonce_J2)
+H -> J   HMAC-SHA256(match key, "OL-LAN-1 match host" | nonce_H2 | nonce_J2)
+```
+
+The host drops a connection without a right proof and goes on waiting, up to 120 s; the joiner ends the match if
+the host's proof is wrong. Without `--mp-key` the connection is taken as it comes.
+
+Then both send `Hello` (protocol 4): the army, the hashes of LocoFix.dll, Locoland.exe, `objects.res`, the merged
+mods (`mods\.merged\`), the map file, its script, all `maps\script\*.lgc` and the language pack's scripts, the
+language code, the seed, the speed, whether it hosts, and the money. Any difference ends the game with a message
+naming what differs; the armies must differ. The host's speed and money are the match's.
+
+**What the protection gives and does not give.** The password is never sent, and a recorded handshake cannot be
+replayed. Both sides know the other knows the password before any setting is taken, the joiner proving first, and
+the match connection accepts only the two games of that handshake. Not protected: someone who records a
+successful handshake (or a fake host that gets a proof_J) can guess passwords offline against it, so a long
+password is the defence; the match's traffic is not encrypted and its packets carry no MAC; the match key is on
+the processes' command lines and in `logs\LocoFix.log`.
+
+## 4. The deterministic mode
+
+In a match `mp.cpp` turns on `determinism.cpp`'s fixes, each closing one way in which two machines' simulations
+would differ:
+
+| Fix | What it closes |
+|---|---|
+| a fixed step of 16 ms of game time (times the match's speed); `g_realTime` virtual (starts at 1,000,000, grows by the step); no loading frame driven by the clock | the engine's step taken from the wall clock, and the wall clock read by the simulation and the level's loading |
+| the x87 control word `0x027f` at the level's load and at every step; `DDSCL_FPUPRESERVE` | Direct3D switching the FPU to 24 bits |
+| two random generators in the exe's `rand`: the simulation's (seeded by the match) and the view's (the scene, the sound and the interface phases) | random draws of the drawing, the sound and the interface |
+| interface types (VID class 10 B_TEXT, 19 B_FRAME, VID 603) without a phase random draw, without an object number, outside the hash | texts, messages, route markers and panels made for one player only |
+| new blocks of the exe's heap zeroed; the `CivRobot` constructor sets `+0xb4` | reads of uninitialised memory |
+| `Graphics_UpdateSquall` in the step instead of the scene | the wind changed only in drawn frames |
+| the object flag 0x8000 (hidden from the local army) and the upper flag bits outside the hash | object state that depends on who is looking |
+| faction grudges cleared with their object (`factions.cpp`, from `Object_Destruct`) | a new object inheriting a dead one's grudge at the same address |
+| DEP for the process (`SetProcessDEPPolicy`) | data from a packet executed as code |
+
+**Object numbers.** The engine has no stable identifier for an object, and interface objects share its lists. A
+wrapper around `GameWorld_CreateObject` gives every simulation object a number of the match's own, in the order the
+simulation makes them (interface types left out), and keeps the number <-> object map until the object is
+destroyed. Commands and the hash name objects by these numbers.
+
+## 5. Steps, turns and the pace
+
+- **A turn is 4 steps (64 ms).** Commands given in turn T run at the start of turn T + 2, at the step boundary
+  before the simulation: army 0's commands first, then army 1's, each in the order given.
+- **A turn waits for the other machine's packet** for that turn (an empty one is sent too). Nothing for 60 s ends
+  the match.
+- **The simulation's pace is apart from the picture** (`run_steps` in place of `GameWorld_Run`): a wall-clock
+  accumulator decides how many 16 ms steps are due in a frame, 1 to 4; only the first pass of the frame draws.
+  Before a pass that starts a turn, the other machine's packet is checked without waiting; when it is not there
+  yet, the step waits for the next frame.
+- **A frame always runs the simulation**, even when it cannot draw (`mp_gate`): a window without focus, GDI mode,
+  lost surfaces that do not come back - such a frame skips `BeginScene`, the scene, the minimap and the present.
+  `WM_ACTIVATEAPP(FALSE)` does not reach the game, and the window is dragged by LocoFix itself (`mp_wndproc`), so
+  Windows' modal move loop never stops the frames; the window's system menu does not open in a match.
+- **The frame is 16 ms** whatever the player's `FrameLimit` (`frame_limit.cpp`).
+- **The speed is the host's** for the whole match; the speed keys' change is taken back.
+
+## 6. Commands
+
+The player's input still runs through the engine's `Player_HandleInput` / `HandleMouse` / `HandleHotkey` /
+`HandlePanelAction` on that player's machine - they read the cursor, the panel, the camera and the minimap. While
+they run, the engine functions that change the world are intercepted: instead of running, each call becomes a
+command of the local army for a later turn (`enqueue`). The executor calls the same functions on both machines.
+
+| Command | Engine function | From |
+|---|---|---|
+| `C_ACTION` | `Action` with ACT 9 (salute: selection), 32 (attack), 35 (build), 37 (attack a point), 150 (couple), 151 (ram) - 17 vtable slots of world classes | clicks on the map and the factory panel |
+| `C_MOVE` | `Engine_MoveToPoint` 0x4089b0 | a click on the map |
+| `C_SETCMD` | `Engine_SetTrainCommand` 0x4078f0 (stop, patrol, mines) | space, patrol, mine laying |
+| `C_DETACH` | `Train_Detach` 0x409120 | uncoupling |
+| `C_CLEAR` | `Object_ClearCommands` 0x44b020 | before a new order |
+| `C_FLAGMAN` | `PlayerBase_SetFlagman` 0x42e060 (the world's part of `Player_SetFlagman`) | selection |
+| `C_DEPO_REPLACE`, `C_DEPO_REMOVE`, `C_DEPO_PAUSE`, `C_DEPO_UP`, `C_DEPO_DOWN` | the factory queue's functions | the factory panel |
+| `C_FIRE` | `Train_ToggleFire` 0x407d70 | Ctrl+A |
+| `C_BEHAVE` | `Unit_ToggleBehave` 0x44cb60 | A |
+| `C_REPAIR` | `Train_GoToNearestRepair` 0x4088e0, with the train's army's mask | R |
+| `C_BARSLOT` | `Player_SetBarSlot` 0x430a10 | Shift+digit |
+| `C_KILL`, `C_TRAIN_DEATH` | `Object_OldAction` with act 15 / the train's death, as the script's `Action(Flagman(0), act_death)` | D, Ctrl+D |
+
+`C_SPEED` exists in the protocol and is always rejected (the speed is fixed).
+
+**Arguments.** An object as its number, a rail point as its index in `g_railMap`, a player as its army, anything
+else as it is.
+
+**Every command is checked before it runs** (`owned()`), the same way on both machines; one that fails is skipped on
+both (`REJECT` in `logs\mp.txt`, `SKIP` when its object has gone):
+- the command's army is the machine it came from (set when the turn is merged, never read from the packet);
+- its object is numbered (never a raw address), belongs to that army (except the salute, which input gives to the
+  clicked unit of any side) and has the class the function needs - a train (`spriteClass` 0x15, vtable 0x47536c)
+  for train commands, a factory (VID 102, vtable 0x47533c) for factory commands;
+- the arguments follow the command's schema: object numbers, rail point indexes in range, queue indexes below the
+  queue's length (up from 1, down below length - 1), a vehicle from the factory's build list, coordinates finite and
+  on the map within 2000, a train command only 0, 0x18 or 0x19 with no target object, a bar slot 0-9, the exact
+  number of arguments; `Action` only with the six ACTs above, 150 and 151 only on a train;
+- selection only of one's own train or factory.
+
+**A packet** is accepted only for a turn the other machine can be at (the current one up to current + 4) and only
+once, with at most 64 commands; anything else ends the match. Local input beyond 64 commands in a turn waits for
+the next one. Strings of `Hello` are cut at the end of their fields.
+
+## 7. Two players in the engine
+
+On each machine `World.army` is the local army; the local player is a human (type 1) and the other a computer
+(type 2), whose input functions do not read the local mouse. Where the engine took "the player" to be army 0, a
+match uses the local army in the interface and the object's own army in the rules:
+
+- **The interface:** `Player_CanSelect` (one's own trains and factories), `Player_HandleMouse`'s idea of an enemy for
+  an attack order, `Player_CanBuild`'s money check (every army), the flagman's highlight, route and unit numbers,
+  `Unit_DrawInfo` (enemy mines), `World_ShowsUnitInfo`.
+- **Targets:** nobody targets neutral trains on its own (`factions.cpp`'s `may_target` ignores
+  `SetEnemyCanAttackNeutralTrains`, and the engine's test at 0x449fd1 always jumps); an order to attack a neutral
+  train still works. A shooter of army 0 or 1 spares a train with a car of its own army in it (`mp_own_cars` in
+  place of 0x44a120 ... 0x44a13d); in the engine only army 0 did. The four enemy tests go through
+  `g_factions_enemy_bits` (`factions.cpp`).
+- **Coupling another army's car:** orders against the coupled cars are cancelled for the cars whose army differs
+  from the coupling train's (`mp_coupling_army` in place of 0x40acfc); in the engine only cars not of army 0.
+- **Repair:** R sends a train to the nearest repair point of its own army.
+- **The factory build lists** are shared by both armies.
+
+## 8. The match in the scripts
+
+In a match LocoFix opens `maps\script\pvp.lgc` as `pvp_on.lgc` (`#define PVP 1`, `options.cpp`). `header.lgc`
+includes `pvp.lgc` after `constants.lgc` (a language pack replaces `constants.lgc`) and `pvp_tact.lgc`. Under `PVP`:
+
+- **No AI for army 1:** no `TrainsTact`, no AI part in `DepoFree` and no `SetMoney(1, 999999)`; `TrainCreated`,
+  `UnitCreated`, `DepoDestroy`, `UnitDestroy`, `EnemyLinked` and `TrainClash` keep only their shared part
+  (`ai_events.lgc`).
+- **Symmetric rules** (`pvp_tact.lgc`): both armies get the same money (`MatchMoney()`, extern 198: the host's
+  `--mp-money`, or the map's `PVP_MONEY` when none) and the same HP multipliers (the difficulty does not apply).
+- **The result** (`pvp_result`: 0 the match goes on, 1 army 0 won, 2 army 1 won, 3 a draw) is computed in the
+  shared script for both armies in the same check (every 5 s of game time): an army without units and factories
+  has lost, both at once is a draw. On a result both
+  machines `SetAutoReBirth(0)` and `Pause(1)`, and each shows its own end screen by `LocalArmy()` (extern 199,
+  the local army). After a result the hashes are no longer compared.
+- **The logic runs every step**: the map's logic is not behind the Esc menu's gate. The Esc menu does not pause the
+  game (`menutact.lgc`); while it is open the local player's input to the map is skipped (`HandleInput_mp`), and
+  Tab moves past RESTART MISSION, which is off.
+- **Messages are relative to the side**: event messages (`ai_default_event*.lgc`) use `PvpSide(army)` (0 one's own,
+  1 the other's), and "mine placed" goes only to the one who placed it.
+- **No cheat keys** (`dokeys.lgc`).
+- The script variables of this machine's own - the music, the Esc menu, the end screen, the registry's player
+  (`LOCOFIX_DET_SVSKIP` in `mp.cpp`) - are outside the hash; the bytecode is hashed too, because `iff` turns into a
+  jump after it first holds.
+
+## 9. The hash and a desync
+
+Every step the world's hash is computed (`logs\mp_det.txt`): every simulation object of the 16 layer lists in their
+order (by number: VID, flags, position, speed, HP, animation, direction, frame, timer, commands, and its target and
+links as numbers), the order of the spatial grid and of the unit list, the four players' money, the script's
+variables and bytecode, and the simulation generator's state. Each turn's packet carries the hash of that turn's
+first step; the other machine compares it with its own. A difference is written as `DESYNC` in `logs\mp.txt`, and at
+the first one both machines write the full state of the next step to `logs\mp_det.txt`, so the two files point to
+the first object that differs. There is no recovery: the engine cannot save its whole state.
+
+## 10. The chat
+
+Tab opens a line at the bottom of the screen (not while the Esc menu is open); while it is open every key goes to
+the line - printable characters, Backspace, Ctrl+V; Enter sends it, Esc or Tab closes it, and nothing reaches the
+game. A line has at most 100 printable ASCII characters and travels in its own packets between the turns'
+(`CHAT_MAGIC`); the last 6 lines are shown for 15 s, and at most 3 of the other player's lines a second (a flood is
+read and dropped). System lines (the game's own, such as the hint at the start) are drawn in another colour. The
+chat does not touch the simulation.
+
+## 11. The end of a match
+
+A match ends with a result (section 8), when the other player leaves, when a turn waits 60 s, when a packet breaks
+the rules (section 6) or when the handshake disagrees. A match started from the menu then starts the game again at
+the MULTIPLAYER page with how it ended: "You won the match.", "You lost the match.", "The match ended in a draw.",
+"You left the match.", "The other player left the match." (translated by the language pack, `Lan*` keys in
+`[Editor]`), or the reason in English. A match started by hand ends with a message box.
