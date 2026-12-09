@@ -1485,6 +1485,7 @@ def remove_tree(folder):
 
 # An uninstall may leave the player's own files where they are (docs/dev/release.md "Uninstalling").
 GENERATED_DIRS = (build.LOGS, os.path.join("mods", ".merged"), "draw")   # the game's or an update's, nobody's work
+GENERATED_FILES = {os.path.normcase(MANIFEST), os.path.normcase("Locoland.cfg")}   # Setup's record, the game's settings file
 SCRATCH_MAP = re.compile(r"^_(new|run)\d*$", re.I)   # the editor's scratch folders under maps
 
 
@@ -1495,16 +1496,27 @@ def players_files(target, manifest):
     Setup's record and its work folder."""
     listed = {os.path.normcase(os.path.normpath(x)) for x in (manifest or {}).get("files", []) if isinstance(x, str)}
     skip = [os.path.normcase(x) + os.sep for x in GENERATED_DIRS + (WORK,)]
+    try:   # the install's moment: a score table Setup made and nobody has played into since is not the player's
+        installed = os.stat(os.path.join(target, MANIFEST)).st_mtime
+    except OSError:
+        installed = None
     own = []
     for root, dirs, files in os.walk(target):
         for name in files:
-            rel = os.path.relpath(os.path.join(root, name), target)
+            path = os.path.join(root, name)
+            rel = os.path.relpath(path, target)
             key = os.path.normcase(rel)
             parts = key.split(os.sep)
-            if key in listed or key == os.path.normcase(MANIFEST) or any(key.startswith(x) for x in skip):
+            if key in listed or key in GENERATED_FILES or any(key.startswith(x) for x in skip):
                 continue
             if len(parts) > 2 and parts[0] == "maps" and SCRATCH_MAP.match(parts[1]):
                 continue
+            if parts[0] == "maps" and parts[-1].startswith("hiscores") and installed is not None:
+                try:   # the tables Setup writes are not in its record: the player's once the game has written them
+                    if os.stat(path).st_mtime <= installed + 2:
+                        continue
+                except OSError:
+                    continue
             own.append(rel)
     return sorted(own)
 
