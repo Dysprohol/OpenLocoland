@@ -25,6 +25,8 @@
 // creates its DirectDraw, after the launcher, so the line is written on OK and again at every start - Setup
 // puts the file back on an update, the registry keeps the choice. LocoFix.log says which Direct3D the game drew
 // with (the d3d11 / d3d12 DLLs loaded once the first level loads).
+// A fourth line, "OpenLocoland (test)" (GraphicsApi 3), draws without dgVoodoo, through LocoFix's own DirectDraw
+// on Direct3D 11 (draw_layer.cpp); dgVoodoo.conf is then left as it is. An older LocoFix reads 3 as Automatic.
 #include "patch.h"
 #include "version_text.h"
 
@@ -35,6 +37,8 @@ void add_launcher_label(int id, const char* key);   // language.cpp
 std::wstring launcher_text(const char* key, const wchar_t* fallback);   // language.cpp
 void add_launcher_relabel(void (*relabel)(HWND dialog));                // language.cpp
 std::string wholes_file(const char* path);   // wholes.cpp: a whole's kind switched on for the level (wholes_<kind>_on.lgc)
+void draw_layer_choose(bool on);             // draw_layer.cpp: the launcher's choice of our own drawing layer
+bool draw_layer_active(std::string* device);   // draw_layer.cpp: the game draws through it, on which device
 
 namespace {
 
@@ -50,8 +54,9 @@ constexpr int ROW_Y = 208;        // dialog units: under the frame limit's row (
 constexpr int GRAPHICS_Y = 222;   // the graphics row under it (mods.cpp's row follows at 236, update_check.cpp's at 250)
 constexpr int ROW_HEIGHT = 28;    // dialog units added to the launcher: the two rows
 
-// dgVoodoo2's OutputAPI for GraphicsApi 0, 1, 2
+// dgVoodoo2's OutputAPI for GraphicsApi 0, 1, 2; 3 is our own layer
 const char* const OUTPUT_API[] = {"bestavailable", "d3d11_fl11_0", "d3d12_fl11_0"};
+constexpr DWORD GRAPHICS_OWN = 3;
 DWORD g_graphics = 0;
 
 struct Option {
@@ -98,7 +103,7 @@ DWORD read_graphics() {
     DWORD value = 0, size = sizeof value, type = 0;
     const LONG r = RegQueryValueExA(key, "GraphicsApi", nullptr, &type, reinterpret_cast<BYTE*>(&value), &size);
     RegCloseKey(key);
-    return r == ERROR_SUCCESS && type == REG_DWORD && value <= 2 ? value : 0;
+    return r == ERROR_SUCCESS && type == REG_DWORD && value <= GRAPHICS_OWN ? value : 0;
 }
 
 void save_graphics() {
@@ -112,6 +117,10 @@ void save_graphics() {
 // The OutputAPI line of the game folder's dgVoodoo.conf set to the choice; the file is written only when the line
 // differs (its other lines and line ends as they are).
 void apply_graphics() {
+    if (g_graphics == GRAPHICS_OWN) {
+        patch::log("graphics: OpenLocoland's own drawing (dgVoodoo.conf left as it is)");
+        return;
+    }
     const std::string path = patch::game_folder() + "dgVoodoo.conf";
     FILE* f = std::fopen(path.c_str(), "rb");
     if (!f) {
@@ -235,6 +244,7 @@ void add_launcher_row(HWND dialog) {
     SendMessageW(list, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(launcher_text("graphics_auto", L"Automatic").c_str()));
     SendMessageW(list, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"DirectX 11"));
     SendMessageW(list, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"DirectX 12"));
+    SendMessageW(list, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"OpenLocoland (test)"));
     SendMessageW(list, CB_SETCURSEL, g_graphics, 0);
 
     // the caption is OpenLocoland's version alone (version_text.h), not the exe's "Locoland v 1.02"
@@ -248,10 +258,11 @@ void read_launcher_row(HWND dialog) {
     save_options();
     log_options();
     const LRESULT pick = SendDlgItemMessageW(dialog, ID_GRAPHICS, CB_GETCURSEL, 0, 0);
-    if (pick >= 0 && pick <= 2) {
+    if (pick >= 0 && pick <= static_cast<LRESULT>(GRAPHICS_OWN)) {
         g_graphics = static_cast<DWORD>(pick);
         save_graphics();
         apply_graphics();
+        draw_layer_choose(g_graphics == GRAPHICS_OWN);   // before the game creates its DirectDraw (draw_layer.cpp)
     }
 }
 
@@ -309,6 +320,11 @@ void log_graphics_backend() {
     static bool done = false;
     if (done) return;
     done = true;
+    std::string device;
+    if (draw_layer_active(&device)) {
+        patch::log("graphics: drawn through OpenLocoland's own layer (Direct3D 11, %s)", device.c_str());
+        return;
+    }
     const bool d3d12 = GetModuleHandleA("d3d12.dll") != nullptr, d3d11 = GetModuleHandleA("d3d11.dll") != nullptr;
     patch::log("graphics: drawn through %s (d3d12.dll %s, d3d11.dll %s)", d3d12 ? "Direct3D 12" : d3d11 ? "Direct3D 11" : "neither",
                d3d12 ? "loaded" : "not loaded", d3d11 ? "loaded" : "not loaded");

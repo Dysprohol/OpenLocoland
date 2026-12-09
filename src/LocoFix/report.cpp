@@ -457,7 +457,7 @@ std::vector<std::string> summary_lines(bool at_report) {
     reg_dword(HKEY_CURRENT_USER, REG_KEY, "GraphicsApi", api);
     lines.push_back(format("graphics (the launcher's choice): %s - which Direct3D drew is the \"graphics: drawn through\" line "
                            "once a level loads",
-                           api == 1 ? "DirectX 11" : api == 2 ? "DirectX 12" : "Automatic"));
+                           api == 1 ? "DirectX 11" : api == 2 ? "DirectX 12" : api == 3 ? "OpenLocoland (test)" : "Automatic"));
     // the screen
     DEVMODEW mode = {};
     mode.dmSize = sizeof mode;
@@ -613,7 +613,7 @@ std::wstring issue_url(const std::string& zip_name) {
         "Please attach the zip from your desktop: %s\n\n"
         "---\nOpenLocoland: %s\nGame: %s\nWindows: %lu.%lu.%lu\nGraphics cards: %s\nGraphics: %s\n",
         zip_name.c_str(), LOCOFIX_VERSION, code.empty() ? "not recorded" : code.c_str(), os.dwMajorVersion, os.dwMinorVersion,
-        os.dwBuildNumber, g_card.empty() ? "?" : g_card.c_str(), api == 1 ? "DirectX 11" : api == 2 ? "DirectX 12" : "Automatic");
+        os.dwBuildNumber, g_card.empty() ? "?" : g_card.c_str(), api == 1 ? "DirectX 11" : api == 2 ? "DirectX 12" : api == 3 ? "OpenLocoland (test)" : "Automatic");
     const std::string url = std::string("?title=&body=") + url_encode(body);
     std::wstring w = NEW_ISSUE_URL;
     for (char c : url) w += static_cast<wchar_t>(static_cast<unsigned char>(c));
