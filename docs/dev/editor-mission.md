@@ -733,6 +733,21 @@ an arrival's train up to 30 cars (`temp_array`), a train of the queue up to 16 (
 takes `ARR_LENGTH` cars). The Arrivals panel's list (its last rows) and a factory's plan (the row above its
 line) name a limit of the game's AI only once it is reached: more than 10 patrols or posts (the rest attack), more than 16 enemy trains (they wait for a
 free place in `ai_trains`).
+**The runner's clock and lockstep** (a note for the planned multiplayer, 2026-12-09; nothing changed): the runner
+does its work "once a second" by game time - `ArrivalsTact` (the block `// <editor arrivals>`) returns unless
+`OneTimeInSecond()` (`maps\script\basefunctions.lgc`: true on the first call more than 1023 ms after the last) and
+takes `t=(GetTime()-time_game_total)/1000`; `GetTime` (extern 157) is `g_gameTime` (0x4a9d64), which `Game_Step`
+(0x41f3a0) advances each step by the real milliseconds since the step before (at most 71) times the game's speed.
+So two machines step the same game differently: the second the runner looks lands on a different engine step,
+with the units elsewhere, and what it looks at then - `ArrivalTry`'s 180 px around an entry, `ACT_GET_SPEED` and the
+40 px the last car has left, a train that "stands", `OrdersTact`, `PlanTact`'s free factory, `CaptureTact`'s
+radius - can answer differently, so a wave or a car comes a step (or a second) earlier on one machine than on the
+other. The rest of the runner is the map's numbers, the units' places and whole-number sums, and the cars' order
+(`ArrivalNext`) depends on nothing else. The smallest change for lockstep is not in the script: a fixed step length
+in `Game_Step` (game time += the same milliseconds every step, the steps paced by the network), so `GetTime`,
+`OneTimeInSecond` and the engine's own timers (the AI's, the scripts' of the missions) all count steps; the
+runner needs nothing then. Changing only the runner (a step counter of its own) would leave the engine's and the
+missions' timers on real time.
 
 An editor map made before keeps its reinforcement and its blocks until the panel's CONVERT: the new
 blocks are added at the next save (refused with the reason when `main()` has no `TrainsTact();` after
