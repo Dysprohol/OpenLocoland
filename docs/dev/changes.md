@@ -2023,6 +2023,20 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       makes a mod's thing without its number written in. A name alone is taken when one mod in use has it. Such a call
       with its name as a text makes the mod one the map uses (`script_tags`, both languages; test_mods.py
       `use-getmodvid`). 228 is free of the engine's 122 (`test_script_externs.py`).
+  179. A mod's things as JSON files, one per thing (`mod_json.h`, `mods_merge.h` `read_manifest` / `read_json`, the same
+      in `res_tool.py`; dev/mods.md "One file per thing"; the plan of 2026-12-09 and its decisions; asked by a modder on
+      Discord): `objects\<name>.json` with the type's fields, animations, palette and names and the parts it names
+      written in place (its gun, the gun's weapon, what an animation throws, its sound), `weapons\` and `sounds\` for
+      one that stands alone, `mod.json` instead of `mod.ini`. `"format": 1` in every file, comments and a trailing comma
+      taken, an unknown key an error, `"base"` to start from a game's or another mod's thing, `"changes"` to change one,
+      a part written in place left out of the palette unless it says otherwise, `scripts` kept for later. Each file
+      becomes rows of the tables, so numbers, icons, names and maps work as with tables; a mistake names the file, the
+      path in it (or the line and column) and leaves the mod out. `tools\mod_convert.py` writes tables as JSON and back
+      (both examples and a modder's two plant mods give the same merged objects.res in all three forms);
+      `tools\mod_fields.py` describes the fields once and makes `src\LocoFix\mod_fields.h` and the editors' JSON schemas
+      (`docs\schema\`) from it, `res_tool.py` reads it (dev/mods.md "One description of the fields"). Tables, RESTool's
+      files and `mod.ini` work as before. `test_mods.py`: JSON cases word for word in C++ and Python (a thing in one
+      file, `base`, 34 mistakes, the manifest), MODDING.md's worked example, the round trips.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

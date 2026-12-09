@@ -39,6 +39,8 @@ mods\mortar-test\
   sounds.tsv               sounds: new ones (named) or changes (optional)
   constants.tsv            the game's constants (optional; gravity, repair speed ...)
   OBJ.ini WEAP.ini ...     the same in RESTool's files, instead of the tables or beside them (optional)
+  objects\<name>.json      one file per thing, instead of the tables or beside them (optional; then mod.json
+  weapons\ sounds\ *.json  instead of mod.ini: "One file per thing" below)
   palette.tsv              where the editor shows the new types (optional)
   events.tsv               the game's script events a new type takes (optional)
   colours.tsv              which army colours the new types wear (optional)
@@ -49,7 +51,7 @@ mods\mortar-test\
   lang\<code>\strings.ini  the new types' names, one file per language (en, pl, de, cs, hu, ru)
 ```
 
-Folders starting with `.` or `_` are skipped, and so is any folder without a `mod.ini` - the editor's own
+Folders starting with `.` or `_` are skipped, and so is any folder without a `mod.ini` or a `mod.json` - the editor's own
 textures in `mods\textures\` are not a mod. A mod may be nothing but `mod.ini` and `textures\` (it applies with
 "0 new objects ..., 0 values").
 
@@ -186,6 +188,103 @@ beside them. Checked in the rig (2026-12-03, POLIGON, 1024 x 768): the example m
 "mortar-test: on - 3 new objects, 2 new weapons", its car on the factory's list, named in the panel's tip ("Charybdis
 mortar car"), priced 40, queued from the player's panel and released 48 s after the car before it (40 s in the
 factory's time unit of 1200 ms), the money 900 -> 770 for the four cars, and the train with them leaving the factory.
+
+**One file per thing** (`mod_json.h`, `mods_merge.h` `read_manifest`, `read_json`, `JsonThings`; `res_tool.py`
+`manifest_of`, `json_parts`, the same rule; `notes\plany\plan-mod-formats.md`, its decisions of 2026-12-09; asked on
+Discord by a modder, 2026-12-04: "smaller json files instead of one giant table"). A mod may write its things as JSON
+files, one per thing, instead of the tables or beside them: `objects\<name>.json` an object type (its fields, its
+animations, its palette and names, and the parts it names written in place), `weapons\<name>.json` and
+`sounds\<name>.json` a weapon or a sound that stands alone. MODDING.md "One file per object" has the mortar car as the
+worked example; here is the rule.
+
+- *Reading.* UTF-8 (a BOM taken), read leniently - `//` and `/* */` comments and a comma before a `}` or `]` are made
+  spaces first, every other letter keeping its line and column -, and otherwise as Python's `json` reads, mistake for
+  mistake at the same line and column: the C++ reader (`mod_json.h`, our own, no outside code) follows the scanner of
+  Python's `_json` module check for check, because `res_tool.py` reads the same files with Python's `json` and
+  `test_mods.py` compares the two reports word for word. Numbers are kept as written (a cell's text: `1e2` stays
+  `1e2`), a key written twice is an error. Our tools write plain JSON any program reads (`mod_convert.py`).
+- *Every file says its format*: `"format": 1` at a file's top (and in `mod.json`); missing, not a whole number, or higher
+  than the reader knows (`JSON_FORMAT`) leaves the mod out with "format 2: this OpenLocoland reads format 1 - the mod
+  needs a newer one". An unknown key is an error naming the file and the key, with the field it probably meant when
+  only the case differs ("maxhp: no field maxhp in an object type - maxHp?"); `"note"` (anything) and keys starting
+  with `x-` are skipped, and `"$schema"` at a file's top.
+- *The manifest*, `mod.json`: `format`, `id` (when given, the folder's name), `name`, `version`, `author`,
+  `description`, `openlocoland` (the version it needs: a game with a lower one leaves it out, "it needs OpenLocoland 0.3
+  or newer, this is 0.2.15"; a build without a version number, `dev`, takes it), `depends` (a list: what `requires=`
+  is), `enabled` (`false` is `enabled=0`), `order` (below), `note`, `x-...`. `scripts` and `categories` are kept for
+  later: the report says "not supported yet - the rest of the mod loads". A folder with `mod.ini` and `mod.json` both is
+  left out ("a mod has one or the other"). Everything that read `mod.ini` reads either (`read_manifest`: the mods'
+  copies and versions, `requires=`, the names the launcher and the MODS page show, the mods a map uses).
+- *Things become rows.* Each file gives rows of the tables (objects, animations, weapons, sounds), as RESTool's files do,
+  each cell named by its path in the file (`Tsv.labels`); everything after that is the tables' rule, unchanged - the
+  names, `requires=`, the values (`cell_bytes`), the owners and conflicts, the numbers, the sizes, `STAND 1`, the
+  report's counts. The keys are the tables' column names (and RESTool's, where they are the same field: `MaxHP`),
+  `"animations"` an object of animations by name (`STAND`, `ANI_DEATH`, `HIT` ...: `anim_index`), each of the
+  animation's fields. A value is a cell's text: a number as written, a text as it is, `/` made `\` in a path (in JSON
+  `\0` of `vid\015wheel.vid` is a mistake: "a backslash JSON does not know"), `game:<number>` a thing of the game where
+  a field names a thing, `null` 0 (or nothing, for a text), `true`, `false`, a list or an object where a value is
+  expected an error. The rows come after the tables' and RESTool's, in the order the files are read: `objects\` first -
+  those `mod.json`'s `"order"` names first, in that order, the rest by name -, then `weapons\` and `sounds\`; within a
+  file a thing's own row before the things written in it, depth first. The order is the order the new names are
+  numbered (a fresh game's numbers) and the palette's; `mod_convert.py` writes `"order"` so a converted mod numbers its
+  things as its tables did.
+- *Things written in place.* Where a field names a thing (`linkNvid`, `weaponIndex`, an animation's `childNvid` and `sfx`:
+  `REFERENCES` of `mod_fields.h`) an object there is a thing of its own, of the table the field names, named by its
+  `"id"`, else from its place: `<owner>.link`, `<owner>.weapon`, `<owner>.<ANIMATION>.child`, `<owner>.<ANIMATION>.sfx`
+  (stable from one start to the next, so maps keep their objects). It is a thing of the mod like any other
+  (`mod:car.link` in `numbers.tsv`, a map's `.mods`, another mod's cell).
+- *`base`.* `"base": "game:25"` or `"base": "mod:name"` (a mod of `depends`) starts a thing as a copy of that one: every
+  field of its record (a float by its bits, `0x...`, so nothing is rounded), every animation that is not all zeros, as
+  cells of the row; the file's own fields then replace those, an animation's field by field, and `null` takes a field
+  or an animation away (zeros). A thing of the mod itself is not a base yet (it is not applied when its files are
+  read). The copied cells count among the report's values. A base's own numbers (its link, its weapon) are taken as they
+  are, without the warnings of "Links the report checks".
+- *`changes`.* A file's thing with `"changes": "game:258"` (or `"mod:name"`) changes that thing instead of adding one, as
+  a numbered row of a table does; things written in it are new. Not in a thing written in place, nor with `base`;
+  `palette` and `names` are only for a new type.
+- *The palette and the names* (`ThingPalette`, `ThingName` of `ModResult`; `mods.cpp` `read_palette` and the names'
+  loop take them after `palette.tsv` and `strings.ini`, which win). A file's own type is offered (MODS, army 0) unless
+  its `"palette"` says `false`; a type written in place is not offered (a `-` row) unless it has a `"palette"` of its
+  own (`true`, or `{"group": ..., "army": 0-3}`): it is a part - a gun, a wreck, a light's next phase -, and its icon in
+  the user's cell shows it already. The tables keep their rule (a linked type is offered unless `-`), so no mod of
+  today changes. `"names"`: `{"en": ..., "pl": ...}`, a language's code of two or three small letters.
+- *One name, one place.* Within a mod a name defined in a JSON file and in a table row (or `OBJ.ini`) is an error naming
+  both ("objects\car.json: car is defined in objects.tsv:2 too - a name is defined once, in a table or in a JSON
+  file"), and so is one defined in two JSON files. Across mods the order decides, as today.
+- *Mistakes* leave the mod out whole and name the file, the path in it, what was found and what was expected:
+  `objects\car.json: linkNvid.weaponIndex.reloadTime 'soon': not a number`, `objects\car.json:3:3: a comma is missing
+  before this` (a mistake of the text: its line and column), `objects\x.json: names.EN: a language is its code`.
+- *What else.* A map's export packs a mod's `.json` files as its other data files (`editor_exchange.cpp`
+  `mod_data_file`); a mod that adds a type only in JSON counts as one that adds types (`adds_objects`). Not in JSON yet:
+  `colours.tsv`, `events.tsv` and the constants (they stay files beside the JSON ones and name the things as before),
+  a mod's palette categories, scripts.
+
+**From tables to JSON and back** (`tools\mod_convert.py`). `to-json <mod folder> <new folder>` writes what the tables and
+RESTool's files say as JSON files: a file for each type the palette offers or the mod changes; a type one other type
+links or one animation throws and the palette leaves out (`-`) inside its user; a weapon or a sound one type takes
+inside it; every cell the tables give (zeros too, so the merged file and the report's count stay the same); the `#`
+lines above a row as its `"note"`; `palette.tsv` rows and `[Units]` names in the things; `mod.ini` as `mod.json`,
+with `"order"` the tables' order of the types (a thing that would be met out of that order gets a file of its own). What
+has no place in a thing stays in its file (a palette row of no type, `constants.tsv`, `colours.tsv`, `events.tsv`), and
+the rest of the folder is copied. `to-tables <mod folder> <new folder> [<objects.res>]` writes the rows back (after the
+mod's own tables), `"note"` as `#` lines, palette rows, names and `mod.ini`; a thing with a `base` is written out
+whole, so it needs the game's `objects.res`. `test_mods.py` converts each example mod (and each mod given with
+`--round-trip <folder>`) to JSON and back and checks that the three forms give the same merged `objects.res`, the
+same new types with the same numbers and the same report line, by C++ and Python alike (2026-12-09: both examples and a
+modder's two plant mods, `test-plants` with its weapon used by no type and with its `plant_life` used by two).
+
+**One description of the fields** (`tools\mod_fields.py`; decision 10 of the plan: as more becomes moddable, the lists
+must not drift). The fields of an object type, an animation, a weapon and a sound - name, kind of value, place in the
+game's record, RESTool's name of the same field, the table of things it names, a few words of what it is - and the
+names the engine's values take (classes, sprite types, flags, behaviours, animations) are written once there.
+`res_tool.py` takes its lists from it (`OBJ_HEAD`, `WEAPON`, `KINDS`, `COLUMN_ALIASES`, `REFERENCES` ...), and
+`python tools\mod_fields.py` makes the rest from it: `src\LocoFix\mod_fields.h` (`CLASSES`, `SPRITE_TYPES` ...,
+`OBJECT_COLUMNS` ..., `COLUMN_ALIASES`, `ANIMATIONS`, `REFERENCES`, included by `mods_merge.h`) and the JSON schemas
+for editors in `docs\schema\` (`object`, `weapon`, `sound`, `mod`: the keys with their words, the names of classes and
+flags to complete, a thing written in place as the other file's schema). `test_mods.py` runs `mod_fields.py --check`
+first and fails when a made file is not what the description makes. Still by hand, in both languages and checked by the
+RESTool cases: RESTool's own file layout (`RT_OBJ`, `RT_WEAP`, `RT_CONSTANTS`), which is that tool's format, not our
+fields; and the words of the errors.
 
 - **The mod's own files.** `imageFile` and the sounds' files are names in the game folder (`vid\258.vid`).
   When the mod's folder has a file of that name (`mods\<name>\vid\my.vid`), that one is used. A type whose
@@ -487,7 +586,7 @@ a map needs its mods to be whole. The MODS page lists a map's mod as "Gear platf
 (`ModWithMap` of `[Editor]`, every pack). Its script finds its types by their names, as above, so the map's
 numbers and its script are put right on another computer too. A map's mod is data, as every mod: the editor's
 export packs the mods the map uses (below), from `maps\<map>\mods\` or from elsewhere, as `<map>/mods/<id>/...`, data
-files only (`.ini .tsv .txt .vid .png .bmp .jpg .jpeg .wav`); the import takes only such files, every part of
+files only (`.ini .tsv .json .txt .vid .png .bmp .jpg .jpeg .wav`); the import takes only such files, every part of
 their paths a plain name (no `..`, no drive, no device name, no link followed), into `maps\<new>\mods\`, and
 on Overwrite only the old map's files and its `mods\` folder go (`editor_exchange.cpp`). A map imported with
 mods this run has not merged is opened only after a new start (the editor asks and starts the game again on
@@ -582,7 +681,7 @@ checked: whether an animation row does anything for its type (an animation the t
 **One thing in one view.** `res_tool.py show <mod folder> <name>` prints what a mod says about one of its things: an
 object type's values, its animations, its weapon, the things linked on it or thrown by it (each after it), its
 palette row, colours, events, names, icon and its price in a factory - every value with the file and the row it comes
-from, gathered from all the mod's files (tables, RESTool's files). Given a weapon or a sound, it lists the rows
+from, gathered from all the mod's files (tables, RESTool's files, JSON files). Given a weapon or a sound, it lists the rows
 that use it ("used by nothing" for a dead one). It reads only the mod: the game's things are their numbers.
 
 ```

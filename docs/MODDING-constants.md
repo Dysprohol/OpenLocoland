@@ -242,6 +242,11 @@ field. Our tables show the values as the file stores them; how RESTool shows the
 one value you know before you copy many. "Checked" says where the meaning comes from: the engine's
 code, the scripts' header (`VID_...`, the names the game's own scripts read the field by), or not checked.
 
+A mod's JSON files ([MODDING.md](MODDING.md) "One file per object") take the same names as keys: ours, or the bold
+RESTool ones, and the same values (the names above, numbers, `game:342` where a field points at a thing). The list
+of the fields lives in one place, `tools\mod_fields.py`, which the game's reader, the tools and the editors' schemas
+(`docs\schema\`) are made from.
+
 ### objects.tsv
 
 | Ours | RESTool | What it is | Checked |
