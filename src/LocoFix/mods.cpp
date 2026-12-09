@@ -1533,7 +1533,8 @@ bool mods_extern(uint8_t* world, int function) {
             if (mod && !mod->map.empty()) {   // a mod a map brings along: "Gear platform (with the map gearcar)"
                 text += " ";
                 char with[160];
-                std::snprintf(with, sizeof with, ui_format("ModWithMap", "(with the map %s)"), mod->map.c_str());
+                const std::string map = mod->map.substr(mod->map.find_last_of('\\') + 1);   // a campaign's map: its own name
+                std::snprintf(with, sizeof with, ui_format("ModWithMap", "(with the map %s)"), map.c_str());
                 text += with;
             }
             char* p = text.empty() ? const_cast<char*>("") : &text[0];

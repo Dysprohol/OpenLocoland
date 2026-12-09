@@ -567,6 +567,15 @@ MAP_CASES = {
                    "g: its copy in mods\\ is not used - the one with the map m2 is (version 1.10, that one 1.0)"],
                   r"maps\m2\mods\g\vid\own.vid"),
     "map-no-map": ({"mods": {}, "maps": {"m1": {"g": own_vid("G", "1.0")}}}, {}, [], None),
+    # the maps of the players' campaigns (maps\custom_story\<campaign>\<map>, and a campaign at the old place); a
+    # map in maps\custom_story\ outside a campaign (no campaign.ini) brings nothing
+    "map-campaign": ({"mods": {}, "campaigns": ["custom_story\\c1", "oldc"],
+                      "maps": {"custom_story\\c1\\M1": {"g": own_vid("G", "1.0")}, "oldc\\M2": {"h": own_vid("H", "1.0")},
+                               "custom_story\\loose\\M3": {"k": own_vid("K", "1.0")}}},
+                     {"g": "on - 1 new objects, 0 new weapons, 0 new sounds, 12 values - no animation rows, so STAND 1 (a frame a "
+                           "direction): mortar - with the map custom_story\\c1\\M1",
+                      "h": "on - 1 new objects, 0 new weapons, 0 new sounds, 12 values - no animation rows, so STAND 1 (a frame a "
+                           "direction): mortar - with the map oldc\\M2"}, [], r"maps\custom_story\c1\M1\mods\g\vid\own.vid"),
 }
 
 VALUES_ONLY = "nvid\tmaxHp\n258\t5\n"   # a mod's objects.tsv that adds no type of its own
@@ -826,8 +835,11 @@ def main(argv):
         for m, mods in layout["maps"].items():
             write_case(os.path.join(game, "maps", m, "mods"), mods)
             if case != "map-no-map":
-                with open(os.path.join(game, "maps", m, m + ".map"), "wb") as f:
+                with open(os.path.join(game, "maps", m, m.split("\\")[-1] + ".map"), "wb") as f:
                     f.write(b"MAP")
+        for c in layout.get("campaigns", []):
+            with open(os.path.join(game, "maps", c, "campaign.ini"), "w", encoding="utf-8") as f:
+                f.write("[campaign]\ntitle=Test\n")
         c, py = run_case(res_path, os.path.join(game, "mods"), work, None, os.path.join(game, "maps"))
         problems = []
         if c[0] != py[0]:

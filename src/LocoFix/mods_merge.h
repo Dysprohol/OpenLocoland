@@ -733,8 +733,33 @@ inline std::vector<long long> version_of(const std::string& v) {
     return out;
 }
 
+// The map folders of a maps folder, relative to it: every <map> that holds <map>.map, then the maps of the players'
+// campaigns - custom_story\<campaign>\<map>, and <campaign>\<map> of a campaign at the old place (a folder with a
+// campaign.ini; docs/dev/formats.md "Campaigns") - each holding <map>.map. In that order, each part by name.
+inline std::vector<std::string> map_folders(const std::string& maps_dir) {
+    std::vector<std::string> out, campaigns;
+    for (const std::string& map : mod_folders_any(maps_dir)) {
+        if (is_file(maps_dir + "\\" + map + "\\" + map + ".map")) {
+            out.push_back(map);
+        } else if (lower(map) == "custom_story") {
+            for (const std::string& c : mod_folders_any(maps_dir + "\\" + map))
+                if (is_file(maps_dir + "\\" + map + "\\" + c + "\\campaign.ini")) campaigns.push_back(map + "\\" + c);
+        } else if (is_file(maps_dir + "\\" + map + "\\campaign.ini")) {
+            campaigns.push_back(map);
+        }
+    }
+    std::sort(campaigns.begin(), campaigns.end(), [](const std::string& a, const std::string& b) {
+        const bool na = lower(a).compare(0, 13, "custom_story\\") == 0, nb = lower(b).compare(0, 13, "custom_story\\") == 0;
+        return na != nb ? na : lower(a) != lower(b) ? lower(a) < lower(b) : a < b;
+    });
+    for (const std::string& c : campaigns)
+        for (const std::string& map : mod_folders_any(maps_dir + "\\" + c))
+            if (is_file(maps_dir + "\\" + c + "\\" + map + "\\" + map + ".map")) out.push_back(c + "\\" + map);
+    return out;
+}
+
 // The mods to apply: those of `mods_dir` and those that maps bring along - maps_dir\<map>\mods\<id>\, the same layout,
-// for every map folder that holds <map>.map (none when maps_dir is empty; with mods_dir empty, only the maps'). One copy of each id: the newest version=,
+// for every map folder of map_folders (none when maps_dir is empty; with mods_dir empty, only the maps'). One copy of each id: the newest version=,
 // the one of mods\ when they are as new, else the first map's; `notes` says which copies were left and why. In the
 // order of their ids, as mod_folders orders them.
 inline std::vector<ModSource> mod_sources(const std::string& mods_dir, const std::string& maps_dir, std::vector<std::string>& notes) {
@@ -742,11 +767,9 @@ inline std::vector<ModSource> mod_sources(const std::string& mods_dir, const std
     if (!mods_dir.empty())   // none of the mods folder: only the maps' (the launcher's box Mods not ticked)
         for (const std::string& id : mod_folders(mods_dir)) all.push_back({id, mods_dir + "\\" + id, "mods\\" + id, ""});
     if (!maps_dir.empty())
-        for (const std::string& map : mod_folders_any(maps_dir)) {
-            if (!is_file(maps_dir + "\\" + map + "\\" + map + ".map")) continue;
+        for (const std::string& map : map_folders(maps_dir))
             for (const std::string& id : mod_folders(maps_dir + "\\" + map + "\\mods"))
                 all.push_back({id, maps_dir + "\\" + map + "\\mods\\" + id, "maps\\" + map + "\\mods\\" + id, map});
-        }
     std::vector<ModSource> out;
     for (const ModSource& m : all) {
         size_t k = 0;

@@ -651,6 +651,26 @@ def mod_folders_any(folder):
     return sorted(names, key=lambda n: (n.lower(), n))
 
 
+def map_folders(maps_dir):
+    r"""The map folders of a maps folder, relative to it with backslashes, as mods_merge.h's map_folders: every <map>
+    that holds <map>.map, then the maps of the players' campaigns - custom_story\<campaign>\<map>, and <campaign>\<map>
+    of a campaign at the old place (a folder with a campaign.ini) - each holding <map>.map."""
+    out, campaigns = [], []
+    for m in mod_folders_any(maps_dir):
+        if os.path.isfile(os.path.join(maps_dir, m, m + ".map")):
+            out.append(m)
+        elif m.lower() == "custom_story":
+            campaigns += [m + "\\" + c for c in mod_folders_any(os.path.join(maps_dir, m))
+                          if os.path.isfile(os.path.join(maps_dir, m, c, "campaign.ini"))]
+        elif os.path.isfile(os.path.join(maps_dir, m, "campaign.ini")):
+            campaigns.append(m)
+    campaigns.sort(key=lambda c: (not c.lower().startswith("custom_story\\"), c.lower(), c))
+    for c in campaigns:
+        folder = os.path.join(maps_dir, *c.split("\\"))
+        out += [c + "\\" + m for m in mod_folders_any(folder) if os.path.isfile(os.path.join(folder, m, m + ".map"))]
+    return out
+
+
 def version_of(v):
     """mod.ini's version= as numbers: "1.10" -> [1, 10]; a part's leading digits, 0 without (as mods_merge.h)."""
     out = []
@@ -672,9 +692,7 @@ def mod_sources(mods_dir, maps_dir=None):
     else the first map's - in the order of their ids; and the notes on the copies left."""
     every = [(i, os.path.join(mods_dir, i), "mods\\" + i, "") for i in mod_folders(mods_dir)] if mods_dir else []
     if maps_dir:
-        for m in mod_folders_any(maps_dir):
-            if not os.path.isfile(os.path.join(maps_dir, m, m + ".map")):
-                continue
+        for m in map_folders(maps_dir):
             every += [(i, os.path.join(maps_dir, m, "mods", i), "maps\\" + m + "\\mods\\" + i, m)
                       for i in mod_folders(os.path.join(maps_dir, m, "mods"))]
     out, notes = [], []
