@@ -2225,6 +2225,22 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       and l13 changes by exactly those dots (BUGS.md F46 lists them), on the maintainer's word of 2026-12-09; nothing
       else of any picture changes. Test command 40097 switches the engine's own way back, so the same frame is taken
       both ways.
+  200. the black side's capture flash in the violet of its icons (`side_flash.cpp` BLACK_VIOLET, BLACK_FLASH;
+      editor-mission.md "The flash by the side"; the maintainer, 2026-12-09: "a dark violet, as for the icons"): the
+      flash of the change before only dimmed the screen. The black side's icons in the state bar are violet
+      (armyside.lgc's bar colour 0x1E450F; on the screen hue 285-294). A brightening only multiplies, and grass has
+      almost no blue (12 of 255): a violet built as the red (the icons' hue, red and blue brightened, green held back)
+      turns the grass pink-red and the light ground magenta. The dark violet brightens red little against blue
+      (0x4000FF at the strength the script's colour gives, 0x60 for a factory or repair point, 0xff for a fort or
+      mining plant) over every channel dimmed by the same curve as the holding back, to 0.6 (FLOOR), the green held
+      back as well: the sand, the bar and glass show the icons' hue (sand 192/178/106 -> 207/65/238 at a fort's
+      peak, hue 289), the grass goes dark (106/139/12 -> 120/49/55; at a factory's strength 77/49/16). BLACK_FLASH 1
+      is the violet built as the red, 0 the dimming alone. The scripts' colours stay (0x03606060, 0x03ffffff); a map
+      saved with the earlier black 0x03404040 flashes the same dark violet at strength 0x40, weaker than a factory's.
+      Checked in the test rig, the clock stepped 16 ms a frame: the black player's capture of a factory and of a fort
+      and the pirates' capture of a green player's fort flash once each, the same frames under dgVoodoo and
+      LocoFixDraw; mission 3's repair point flash frame for frame as before. Not checked in the game: a map saved
+      with 0x03404040.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

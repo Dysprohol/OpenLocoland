@@ -11,11 +11,12 @@
 // the quad's vertices, whose alpha the blend ignores): TINT (0x01) - the brightening is the engine's own, with the
 // engine's k; a colour with red also holds back the channels it leaves at 0 (Graphics_DarkenRect, blend ZERO +
 // INVSRCCOLOR: times 1 - colour), so red reads red and yellow yellow; a colour without red (the green) needs
-// nothing held back and is the game's own flash. TINT | DARK (0x03) - the screen is only dimmed, every channel,
-// and nothing brightened (the black side). The holding back and the dimming are the brightening turned round:
-// times 1 / (1 + c k/256)^3 in a frame (c the colour's strongest channel, 0 ... 1), stopped at FLOOR as a
-// brightened channel stops at 255 - so they come in, stay and go with the brightening, frame by frame, and a
-// colour of the game's own strength (0x60 for a factory, 0xff for a fort) keeps the game's timing.
+// nothing held back and is the game's own flash. TINT | DARK (0x03) - the black side: the violet of its icons
+// (BLACK_VIOLET), at the strength the script's colour gives, over the screen dimmed (BLACK_FLASH). The holding back
+// and the dimming are the brightening turned round: times 1 / (1 + c k/256)^3 in a frame (c the strength, the
+// colour's strongest channel, 0 ... 1), stopped at FLOOR as a brightened channel stops at 255 - so they come in,
+// stay and go with the brightening, frame by frame, and a colour of the game's own strength (0x60 for a factory,
+// 0xff for a fort) keeps the game's timing.
 // The editor's arrivals runner and the forts' and mines' capture (ai_default_event_inherit.lgc.patch) ask for
 // it on our maps only.
 #include "patch.h"
@@ -27,9 +28,18 @@
 
 namespace {
 
-// how far the held-back channels (red, yellow) and the dimmed screen (black) go at most: 0.6 - as light as the
+// how far the held-back channels and the dimmed screen (black) go at most: 0.6 - as light as the
 // game's own green; 0.45 - one step stronger (the maintainer's choice of 2026-12-09)
 constexpr double FLOOR = 0.6;
+
+// The black side's flash. Its icons in the state bar are violet (armyside.lgc's bar colour 0x1E450F; on the screen
+// 169/108/176 the figures, 70/42/79 the ground, hue 285-294). A brightening only multiplies, and grass has almost no
+// blue (12 of 255), so a violet over grass can only turn red-pink: the dark violet (2) brightens red little against
+// blue and dims every channel under it, so the light ground (sand, the bar, glass) shows the icons' hue (282-292)
+// and the grass goes dark; (1) is the violet built as the red (the icons' hue, red and blue brightened, green held
+// back): magenta on the light ground, pink-red on grass; (0) only dims (2026-12-09's first proposal).
+constexpr uint32_t BLACK_VIOLET[3] = {0x000000, 0xE500FF, 0x4000FF};
+constexpr int BLACK_FLASH = 2;   // 2: the dark violet; 1: the violet built as the red; 0: only dimmed
 
 constexpr uintptr_t BRIGHTEN_RECT = 0x412ba0;   // Graphics_BrightenRect
 constexpr uintptr_t DARKEN_RECT = 0x412a70;     // Graphics_DarkenRect
@@ -66,21 +76,30 @@ void __fastcall brighten(void* g, void* edx, float l, float t, float r, float b,
     const uint32_t k = nuke_k(static_cast<uint8_t*>(g));
     if (!k) return;
     const bool dark = (var & DARK) != 0;
-    const bool hold = dark || channel(var, 0) != 0;   // the green needs nothing held back
-    if (hold) {
-        const double c = (std::max)({channel(var, 0), channel(var, 1), channel(var, 2)}) / 255.0;
-        // the frame's factor spread over its three quads (Graphics_DrawEffects draws three a frame), each a cube root
-        const double keep = (std::max)(FLOOR, 1.0 / std::pow(1.0 + c * k / 256.0, 3));
-        const auto cut = static_cast<uint32_t>(std::lround((1.0 - std::cbrt(keep)) * 255));
-        uint32_t held = 0;
+    // the strength: the colour's strongest channel (0x60 a factory, 0xff a fort; 0x40 on a map saved before)
+    const double c = (std::max)({channel(var, 0), channel(var, 1), channel(var, 2)}) / 255.0;
+    uint32_t lit = var & 0xffffff;   // the colour brightened, at full strength
+    if (dark) {
+        lit = 0;
         for (int i = 0; i < 3; ++i)
-            if (dark || channel(var, i) == 0) held |= cut << (16 - 8 * i);
+            lit |= static_cast<uint32_t>(std::lround(channel(BLACK_VIOLET[BLACK_FLASH], i) * c)) << (16 - 8 * i);
+    }
+    const bool hold = channel(lit, 0) != 0;     // a colour with red holds the channels it leaves out back
+    const bool dim = dark && BLACK_FLASH != 1;  // the black side's screen dimmed, every channel
+    if (hold || dim) {
+        const double keep = (std::max)(FLOOR, 1.0 / std::pow(1.0 + c * k / 256.0, 3));
+        uint32_t held = 0;
+        for (int i = 0; i < 3; ++i) {
+            const double kept = (hold && channel(lit, i) == 0 ? keep : 1.0) * (dim ? keep : 1.0);
+            // the frame's factor spread over its three quads (Graphics_DrawEffects draws three a frame), each a cube root
+            held |= static_cast<uint32_t>(std::lround((1.0 - std::cbrt(kept)) * 255)) << (16 - 8 * i);
+        }
         if (held) reinterpret_cast<Rect_t>(DARKEN_RECT)(g, nullptr, l, t, r, b, held);
     }
-    if (dark) return;
-    uint32_t lit = 0;   // as Graphics_DrawEffects scales a colour
-    for (int i = 0; i < 3; ++i) lit |= (channel(var, i) * k >> 8) << (16 - 8 * i);
-    g_brighten(g, edx, l, t, r, b, lit);
+    if (!lit) return;
+    uint32_t scaled = 0;   // as Graphics_DrawEffects scales a colour
+    for (int i = 0; i < 3; ++i) scaled |= (channel(lit, i) * k >> 8) << (16 - 8 * i);
+    g_brighten(g, edx, l, t, r, b, scaled);
 }
 
 }  // namespace

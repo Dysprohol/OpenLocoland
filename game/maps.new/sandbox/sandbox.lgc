@@ -825,7 +825,7 @@ CaptureTrain(int x,int y,int r)
 // CaptureColour(): the flash of the player's capture in the colour the player's army shows (Mission
 // settings: "Player's side", PLAYER_SIDE; a map without it is the green side). The
 // colour's top byte asks LocoFix for the side's colour (side_flash.cpp: 0x01 red and yellow hold the other
-// channels back a little, 0x03 a dimming - the black side); green is the missions' 0x006000. A game
+// channels back a little, 0x03 the black side's dark violet); green is the missions' 0x006000. A game
 // without armyside.lgc (SIDE_COLOURS) shows the game's colours, so the green.
 int capture_flash[]={0x006000,0x01600000,0x01606000,0x03606060};
 CaptureColour()

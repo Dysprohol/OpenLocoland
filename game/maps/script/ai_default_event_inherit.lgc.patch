@@ -5,7 +5,7 @@
  
 +// OpenLocoland: on our maps (CUSTOM_MAP) the capture flash of a fort or a mining plant tints the whole screen in
 +// the colour the taking army shows (the player's side swaps army 0's colour with PLAYER_SIDE's; LocoFix's
-+// side_flash.cpp reads the top byte: 0x01 a tint, 0x03 a darkening - the black side). The missions keep the
++// side_flash.cpp reads the top byte: 0x01 a tint, 0x03 the black side's dark violet). The missions keep the
 +// game's own flashes.
 +#ifdef CUSTOM_MAP
 +int side_flash[]={0x00ff00,0x01ff0000,0x01ffff00,0x03ffffff};

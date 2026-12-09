@@ -837,7 +837,12 @@ cannot be made). Without SIDE_COLOURS (a game without armyside.lgc) the flash st
 engine's own, of the game's strength for the case (0x60 for a factory or repair point, as the missions' 0x006000;
 0xff for a fort or mining plant, as 0x00ff00), the green side is the game's own flash, and red and yellow hold the
 channels they leave out back only as far as 0.6 of their value, by the brightening turned round, so the tint grows
-and leaves with it (side_flash.cpp FLOOR; 0.45 one step stronger); the black side dims every channel the same way.
+and leaves with it (side_flash.cpp FLOOR; 0.45 one step stronger). The black side flashes the violet of its icons in
+the state bar (armyside.lgc's bar colour; on the screen hue 285-294): a brightening only multiplies and grass has almost
+no blue, so a violet built as the red turns grass pink-red; the dark violet (BLACK_FLASH 2) brightens red little
+against blue (BLACK_VIOLET 0x4000FF, at the strength the colour gives) over the screen dimmed by the same curve, so
+the light ground, the bar and glass show the icons' hue and the grass goes dark (1: the violet as the red, 0: only
+dimmed). A map saved with the earlier black 0x03404040 flashes the same dark violet at strength 0x40.
 Change 168 held them back to 0.15 within 100 ms, with a brightening of 0xA0 for every case, and kept them there
 until 1.3 s: the screen filled with one colour at once. Other captures keep the
 game's flash, on every side: a fort or a mining plant taken by any army but the neutrals (F162_0 /
