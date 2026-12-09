@@ -29,7 +29,7 @@ constexpr UINT WM_LAYOUT_PLACE = WM_APP + 45;   // posted at WM_INITDIALOG, afte
 constexpr int ID_RESOLUTION = 1001, ID_FULL_SCREEN = 1005;
 constexpr int ID_LANGUAGE = 1100, ID_LANGUAGE_LABEL = 1101;                          // language.cpp
 constexpr int ID_COUNTER = 1110, ID_LIMIT_LABEL = 1111, ID_LIMIT = 1112;             // frame_limit.cpp
-constexpr int ID_CHEATS = 1120, ID_UNLOCK = 1121, ID_GRAPHICS_LABEL = 1122, ID_GRAPHICS = 1123;   // options.cpp
+constexpr int ID_CHEATS = 1120, ID_UNLOCK = 1121, ID_GRAPHICS_LABEL = 1122, ID_GRAPHICS = 1123, ID_GRAPHICS_HELP = 1124;   // options.cpp
 constexpr int ID_CHECK = 1130, ID_AT_START = 1131, ID_LINK = 1132, ID_STATUS = 1133, ID_GET = 1134,
               ID_PRERELEASES = 1135, ID_VERSION = 1136, ID_COPY = 1137, ID_AUTO_DOWNLOAD = 1138;// update_check.cpp
 constexpr int ID_REPORT = 1140, ID_FOLDER = 1141;                                    // report.cpp
@@ -94,7 +94,8 @@ void picture_rows(HWND d, int x, int y, int w) {
     put(d, ID_FULL_SCREEN, x, y + 2, SPLIT - 3, 10);
     put(d, ID_RESOLUTION, x + SPLIT, y, w - SPLIT, 74);
     put(d, ID_GRAPHICS_LABEL, x, y + 17, SPLIT - 3, 8);
-    put(d, ID_GRAPHICS, x + SPLIT, y + 14, w - SPLIT, 60);
+    put(d, ID_GRAPHICS, x + SPLIT, y + 14, w - SPLIT - 15, 60);
+    put(d, ID_GRAPHICS_HELP, x + w - 13, y + 14, 13, 12);
     put(d, ID_COUNTER, x, y + 30, SPLIT - 16, 10);
     put(d, ID_LIMIT_LABEL, x + SPLIT - 14, y + 31, w - SPLIT - 30, 8);
     put(d, ID_LIMIT, x + w - 42, y + 28, 42, 110);
@@ -196,7 +197,7 @@ void size_window(HWND d, int w, int h, bool centre) {
 
 // The Tab key's order: the windows' order in the dialog.
 void tab_order(HWND d, HWND picture) {
-    static const int ORDER[] = {ID_FULL_SCREEN, ID_RESOLUTION, ID_GRAPHICS_LABEL, ID_GRAPHICS, ID_COUNTER, ID_LIMIT_LABEL, ID_LIMIT,
+    static const int ORDER[] = {ID_FULL_SCREEN, ID_RESOLUTION, ID_GRAPHICS_LABEL, ID_GRAPHICS, ID_GRAPHICS_HELP, ID_COUNTER, ID_LIMIT_LABEL, ID_LIMIT,
                                 ID_LINE_1, ID_LANGUAGE_LABEL, ID_LANGUAGE, ID_CHEATS, ID_UNLOCK, ID_MODS, ID_MODS_STATUS, ID_LINE_2, ID_VERSION, ID_COPY, ID_CHECK, ID_LINK,
                                 ID_AT_START, ID_AUTO_DOWNLOAD, ID_PRERELEASES, ID_STATUS, ID_GET, ID_REPORT, ID_FOLDER, IDOK, IDCANCEL};
     std::vector<HWND> order = {picture};

@@ -16,30 +16,34 @@
 // The launcher's caption is the OpenLocoland version (version_text.h: LOCOFIX_VERSION, set by tools/release.py,
 // "dev" for a build of build.py; the release first) in place of the exe's "Locoland v 1.02".
 //
-// Graphics, a second row: how dgVoodoo2 draws - Automatic (dgVoodoo's own choice, `bestavailable`: Direct3D 11
-// on the machines we know), DirectX 11 or DirectX 12. A reporter's AMD Radeon RX 580 (Discord, 2026-11-27) drew the
-// textures white (the ground, the bar's icons, the editor's ground) with Automatic and with DirectX 11 and right
-// with DirectX 12 only; on the test rig's card DirectX 12 looks the same and is about 6 % slower in a window. So
-// Automatic stays the default and the launcher lets a player pick another. The choice is GraphicsApi (DWORD
-// 0/1/2) next to the options; dgVoodoo reads `OutputAPI` of dgVoodoo.conf (the game folder's) when the game
-// creates its DirectDraw, after the launcher, so the line is written on OK and again at every start - Setup
-// puts the file back on an update, the registry keeps the choice. LocoFix.log says which Direct3D the game drew
-// with (the d3d11 / d3d12 DLLs loaded once the first level loads).
-// A fourth line, "LocoFixDraw (test)" (GraphicsApi 3), draws without dgVoodoo, through LocoFix's own DirectDraw
-// on Direct3D 11 (draw_layer.cpp); dgVoodoo.conf is then left as it is. An older LocoFix reads 3 as Automatic.
+// Graphics, a second row: the drawing layer (draw_gateway.cpp) - LocoFixDraw, OpenLocoland's own and the default,
+// then every layer the player put into draw\<name>\ by its name (an update of an install up to v0.2.14 put its
+// dgVoodoo2 there). Picking another than LocoFixDraw says once that it is somebody else's program, which runs with the
+// game's rights, and that only LocoFixDraw is supported; the "?" beside the list opens "Other drawing layers" of the
+// guide. The choice is DrawLayer next to the options, taken at OK, before the game makes its DirectDraw. dgVoodoo2's own
+// settings are its dgVoodoo.conf in its folder: the launcher no longer writes it (the old choice of DirectX 11 / 12,
+// GraphicsApi 1 / 2, is carried into draw\dgVoodoo\dgVoodoo.conf once, draw_gateway.cpp). LocoFix.log says which layer
+// drew ("drawing layer: ...") and, at the first level load, which Direct3D.
 #include "patch.h"
 #include "version_text.h"
 
+#include <shellapi.h>
+
 #include <cstdio>
 #include <string>
+#include <utility>
+#include <vector>
 
 void add_launcher_label(int id, const char* key);   // language.cpp
 std::wstring launcher_text(const char* key, const wchar_t* fallback);   // language.cpp
 void add_launcher_relabel(void (*relabel)(HWND dialog));                // language.cpp
 std::string wholes_file(const char* path);   // wholes.cpp: a whole's kind switched on for the level (wholes_<kind>_on.lgc)
 std::string mods_scripts_file(const char* path);   // mods_scripts.cpp: the mods' joined scripts of the level, for maps\script\mods.lgc
-void draw_layer_choose(bool on);             // draw_layer.cpp: the launcher's choice of our own drawing layer
-bool draw_layer_active(std::string* device);   // draw_layer.cpp: the game draws through it, on which device
+std::vector<std::pair<std::string, std::wstring>> draw_layer_list();   // draw_gateway.cpp: the layers, ours first
+std::string draw_layer_chosen();                                      // draw_gateway.cpp: the one chosen
+void draw_layer_choose(const std::string& id);                        // draw_gateway.cpp: the launcher's OK
+std::string draw_layer_in_use();                                      // draw_gateway.cpp: for the log line
+bool draw_layer_active(std::string* device);   // draw_layer.cpp: LocoFixDraw draws, on which device
 
 namespace {
 
@@ -51,14 +55,14 @@ constexpr int ID_UNLOCK = 1121;
 constexpr int ID_RESOLUTION = 1001;
 constexpr int ID_GRAPHICS_LABEL = 1122;
 constexpr int ID_GRAPHICS = 1123;
+constexpr int ID_GRAPHICS_HELP = 1124;   // "?": the guide's "Other drawing layers"
 constexpr int ROW_Y = 208;        // dialog units: under the frame limit's row (frame_limit.cpp, 194)
 constexpr int GRAPHICS_Y = 222;   // the graphics row under it (mods.cpp's row follows at 236, update_check.cpp's at 250)
 constexpr int ROW_HEIGHT = 28;    // dialog units added to the launcher: the two rows
 
-// dgVoodoo2's OutputAPI for GraphicsApi 0, 1, 2; 3 is our own layer
-const char* const OUTPUT_API[] = {"bestavailable", "d3d11_fl11_0", "d3d12_fl11_0"};
-constexpr DWORD GRAPHICS_OWN = 3;
-DWORD g_graphics = 0;
+std::vector<std::pair<std::string, std::wstring>> g_layers;   // the Graphics list's lines: {id, name}
+bool g_warned = false;   // an outside layer's warning said once in this launcher
+constexpr wchar_t GUIDE_EN[] = L"https://github.com/Dysprohol/OpenLocoland/blob/main/docs/GUIDE.md#other-drawing-layers";
 
 struct Option {
     const char* value;   // registry value
@@ -98,63 +102,107 @@ void log_options() {
     patch::log("options: cheats %s, all missions %s", g_cheats.on ? "on" : "off", g_unlock.on ? "on" : "off");
 }
 
-DWORD read_graphics() {
-    HKEY key;
-    if (RegOpenKeyExA(HKEY_CURRENT_USER, REG_KEY, 0, KEY_QUERY_VALUE, &key) != ERROR_SUCCESS) return 0;
-    DWORD value = 0, size = sizeof value, type = 0;
-    const LONG r = RegQueryValueExA(key, "GraphicsApi", nullptr, &type, reinterpret_cast<BYTE*>(&value), &size);
-    RegCloseKey(key);
-    return r == ERROR_SUCCESS && type == REG_DWORD && value <= GRAPHICS_OWN ? value : 0;
+// The Graphics list filled from the layers (draw_gateway.cpp), the chosen one picked.
+void fill_graphics(HWND list) {
+    SendMessageW(list, CB_RESETCONTENT, 0, 0);
+    g_layers = draw_layer_list();
+    const std::string chosen = draw_layer_chosen();
+    int pick = 0;
+    for (size_t i = 0; i < g_layers.size(); ++i) {
+        SendMessageW(list, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(g_layers[i].second.c_str()));
+        if (_stricmp(g_layers[i].first.c_str(), chosen.c_str()) == 0) pick = static_cast<int>(i);
+    }
+    SendMessageW(list, CB_SETCURSEL, pick, 0);
 }
 
-void save_graphics() {
-    HKEY key;
-    if (RegCreateKeyExA(HKEY_CURRENT_USER, REG_KEY, 0, nullptr, 0, KEY_SET_VALUE, nullptr, &key, nullptr) != ERROR_SUCCESS)
-        return;
-    RegSetValueExA(key, "GraphicsApi", 0, REG_DWORD, reinterpret_cast<const BYTE*>(&g_graphics), sizeof g_graphics);
-    RegCloseKey(key);
+// An outside layer picked: said plainly, once.
+void warn_outside(HWND dialog) {
+    if (g_warned) return;
+    g_warned = true;
+    const std::wstring text = launcher_text(
+        "draw_outside",
+        L"This drawing layer is somebody else's program, not OpenLocoland's: it runs with the game's rights. Only "
+        L"LocoFixDraw is supported - if something looks wrong with another layer, try LocoFixDraw first.");
+    MessageBoxW(dialog, text.c_str(), L"OpenLocoland", MB_OK | MB_ICONINFORMATION);
 }
 
-// The OutputAPI line of the game folder's dgVoodoo.conf set to the choice; the file is written only when the line
-// differs (its other lines and line ends as they are).
-void apply_graphics() {
-    if (g_graphics == GRAPHICS_OWN) {
-        patch::log("graphics: LocoFixDraw, our own drawing layer (dgVoodoo.conf left as it is)");
-        return;
+// Test mode, LOCOFIX_TEST_LAUNCHER=1 in the game's environment: at the launcher's OK, before anything of it is taken,
+// its Graphics list's lines go to LocoFix.log and two pictures to Screens\: the launcher as it is (launcher_<n>.bmp)
+// and the list dropped down (launcher_list_<n>.bmp) - PrintWindow, so a quiet run gets them too.
+
+bool launcher_shots_wanted() {
+    char test[8] = {}, shot[8] = {};
+    return GetEnvironmentVariableA("LOCOFIX_TEST", test, sizeof test) && test[0] == '1' &&
+           GetEnvironmentVariableA("LOCOFIX_TEST_LAUNCHER", shot, sizeof shot) && shot[0] == '1';
+}
+
+void write_window_bmp(HWND window, const char* prefix) {
+    RECT r;
+    if (!GetWindowRect(window, &r)) return;
+    const int w = r.right - r.left, h = r.bottom - r.top;
+    if (w <= 0 || h <= 0) return;
+    HDC screen = GetDC(nullptr);
+    HDC dc = CreateCompatibleDC(screen);
+    BITMAPINFO bi = {};
+    bi.bmiHeader.biSize = sizeof bi.bmiHeader;
+    bi.bmiHeader.biWidth = w;
+    bi.bmiHeader.biHeight = -h;
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
+    void* bits = nullptr;
+    HBITMAP bitmap = CreateDIBSection(screen, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
+    HGDIOBJ old = SelectObject(dc, bitmap);
+    PrintWindow(window, dc, 0);
+    GdiFlush();
+    static int count = 0;
+    char name[MAX_PATH];
+    CreateDirectoryA("Screens", nullptr);
+    std::snprintf(name, sizeof name, "Screens\\%s_%03d.bmp", prefix, ++count);
+    if (FILE* f = std::fopen(name, "wb")) {
+        BITMAPFILEHEADER fh = {};
+        fh.bfType = 0x4D42;
+        fh.bfOffBits = sizeof fh + sizeof bi.bmiHeader;
+        fh.bfSize = fh.bfOffBits + static_cast<DWORD>(w) * h * 4;
+        std::fwrite(&fh, sizeof fh, 1, f);
+        std::fwrite(&bi.bmiHeader, sizeof bi.bmiHeader, 1, f);
+        std::fwrite(bits, 4, static_cast<size_t>(w) * h, f);
+        std::fclose(f);
+        patch::log("test: the launcher's picture written to %s (%dx%d)", name, w, h);
     }
-    const std::string path = patch::game_folder() + "dgVoodoo.conf";
-    FILE* f = std::fopen(path.c_str(), "rb");
-    if (!f) {
-        patch::log("graphics: %s not found - dgVoodoo's own choice", path.c_str());
-        return;
+    SelectObject(dc, old);
+    DeleteObject(bitmap);
+    DeleteDC(dc);
+    ReleaseDC(nullptr, screen);
+}
+
+void launcher_shots(HWND dialog) {
+    HWND list = GetDlgItem(dialog, ID_GRAPHICS);
+    if (!list) return;
+    const LRESULT n = SendMessageW(list, CB_GETCOUNT, 0, 0), pick = SendMessageW(list, CB_GETCURSEL, 0, 0);
+    for (LRESULT i = 0; i < n; ++i) {
+        wchar_t text[128] = {};
+        if (SendMessageW(list, CB_GETLBTEXTLEN, i, 0) < 127) SendMessageW(list, CB_GETLBTEXT, i, reinterpret_cast<LPARAM>(text));
+        char utf8[256] = {};
+        WideCharToMultiByte(CP_UTF8, 0, text, -1, utf8, sizeof utf8 - 1, nullptr, nullptr);
+        patch::log("test: the launcher's Graphics line %d: %s%s", static_cast<int>(i), utf8, i == pick ? " (chosen)" : "");
     }
-    std::string text;
-    char buffer[4096];
-    for (size_t n; (n = std::fread(buffer, 1, sizeof buffer, f)) > 0;) text.append(buffer, n);
-    std::fclose(f);
-    const size_t at = text.find("OutputAPI");
-    const size_t eq = at == std::string::npos ? at : text.find('=', at);
-    if (eq == std::string::npos) {
-        patch::log("graphics: no OutputAPI line in dgVoodoo.conf - left as it is");
-        return;
+    write_window_bmp(dialog, "launcher");
+    SendMessageW(list, CB_SHOWDROPDOWN, TRUE, 0);
+    COMBOBOXINFO info = {};
+    info.cbSize = sizeof info;
+    if (GetComboBoxInfo(list, &info) && info.hwndList) {
+        UpdateWindow(info.hwndList);
+        write_window_bmp(info.hwndList, "launcher_list");
     }
-    size_t end = text.find_first_of("\r\n", eq);
-    if (end == std::string::npos) end = text.size();
-    const std::string want = std::string(" ") + OUTPUT_API[g_graphics];
-    if (text.compare(eq + 1, end - eq - 1, want) == 0) {
-        patch::log("graphics: %s (dgVoodoo OutputAPI %s)", g_graphics == 0 ? "automatic" : g_graphics == 1 ? "DirectX 11" : "DirectX 12",
-                   OUTPUT_API[g_graphics]);
-        return;
-    }
-    text.replace(eq + 1, end - eq - 1, want);
-    f = std::fopen(path.c_str(), "wb");
-    if (!f || std::fwrite(text.data(), 1, text.size(), f) != text.size()) {
-        if (f) std::fclose(f);
-        patch::log("graphics: dgVoodoo.conf could not be written");
-        return;
-    }
-    std::fclose(f);
-    patch::log("graphics: dgVoodoo OutputAPI set to %s", OUTPUT_API[g_graphics]);
+    SendMessageW(list, CB_SHOWDROPDOWN, FALSE, 0);
+}
+
+// The guide's part in the pack's language where there is one (draw_guide_url: the Polish pack's PRZEWODNIK), else
+// the English GUIDE.md.
+void open_guide() {
+    const std::wstring url = launcher_text("draw_guide_url", GUIDE_EN);
+    ShellExecuteW(nullptr, L"open", url.rfind(L"https://github.com/Dysprohol/OpenLocoland/", 0) == 0 ? url.c_str() : GUIDE_EN, nullptr,
+                  nullptr, SW_SHOWNORMAL);
 }
 
 // ---- files ----
@@ -230,7 +278,7 @@ void add_launcher_row(HWND dialog) {
     SetWindowPos(dialog, nullptr, 0, 0, w.right - w.left, w.bottom - w.top + row.bottom, SWP_NOMOVE | SWP_NOZORDER);
     add_check_box(dialog, L"Cheat keys", dialog_rect(dialog, 7, ROW_Y, 82, 10), ID_CHEATS, g_cheats.on);
     add_check_box(dialog, L"All missions", dialog_rect(dialog, 98, ROW_Y, 82, 10), ID_UNLOCK, g_unlock.on);
-    // Graphics: [Automatic | DirectX 11 | DirectX 12]
+    // Graphics: [LocoFixDraw | the layers of draw\] [?]
     const HINSTANCE instance = reinterpret_cast<HINSTANCE>(GetWindowLongPtrW(dialog, GWLP_HINSTANCE));
     const HFONT font = reinterpret_cast<HFONT>(SendMessageW(dialog, WM_GETFONT, 0, 0));
     RECT r = dialog_rect(dialog, 7, GRAPHICS_Y + 3, 72, 8);
@@ -243,11 +291,11 @@ void add_launcher_row(HWND dialog) {
                                 r.top, r.right - r.left, r.bottom - r.top, dialog,
                                 reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_GRAPHICS)), instance, nullptr);
     SendMessageW(list, WM_SETFONT, reinterpret_cast<WPARAM>(font), FALSE);
-    SendMessageW(list, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(launcher_text("graphics_auto", L"Automatic").c_str()));
-    SendMessageW(list, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"DirectX 11"));
-    SendMessageW(list, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"DirectX 12"));
-    SendMessageW(list, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"LocoFixDraw (test)"));
-    SendMessageW(list, CB_SETCURSEL, g_graphics, 0);
+    fill_graphics(list);
+    r = dialog_rect(dialog, 182, GRAPHICS_Y, 12, 12);
+    HWND help = CreateWindowExW(0, L"BUTTON", L"?", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, r.left, r.top, r.right - r.left,
+                                r.bottom - r.top, dialog, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_GRAPHICS_HELP)), instance, nullptr);
+    SendMessageW(help, WM_SETFONT, reinterpret_cast<WPARAM>(font), FALSE);
 
     // the caption is OpenLocoland's version alone (version_text.h), not the exe's "Locoland v 1.02"
     SetWindowTextA(dialog, openlocoland_title().c_str());
@@ -260,26 +308,30 @@ void read_launcher_row(HWND dialog) {
     save_options();
     log_options();
     const LRESULT pick = SendDlgItemMessageW(dialog, ID_GRAPHICS, CB_GETCURSEL, 0, 0);
-    if (pick >= 0 && pick <= static_cast<LRESULT>(GRAPHICS_OWN)) {
-        g_graphics = static_cast<DWORD>(pick);
-        save_graphics();
-        apply_graphics();
-        draw_layer_choose(g_graphics == GRAPHICS_OWN);   // before the game creates its DirectDraw (draw_layer.cpp)
-    }
+    if (pick >= 0 && pick < static_cast<LRESULT>(g_layers.size()))
+        draw_layer_choose(g_layers[static_cast<size_t>(pick)].first);   // before the game creates its DirectDraw
 }
 
-// A language picked in the launcher: the list's first line in it.
+// A language picked in the launcher: the list's lines in it (the names of the layers stay theirs).
 void relabel_graphics(HWND dialog) {
     HWND list = GetDlgItem(dialog, ID_GRAPHICS);
     if (!list) return;
     const LRESULT pick = SendMessageW(list, CB_GETCURSEL, 0, 0);
-    SendMessageW(list, CB_DELETESTRING, 0, 0);
-    SendMessageW(list, CB_INSERTSTRING, 0, reinterpret_cast<LPARAM>(launcher_text("graphics_auto", L"Automatic").c_str()));
-    SendMessageW(list, CB_SETCURSEL, pick, 0);
+    fill_graphics(list);
+    if (pick >= 0) SendMessageW(list, CB_SETCURSEL, pick, 0);
 }
 
 INT_PTR CALLBACK launcher_proc(HWND dialog, UINT m, WPARAM w, LPARAM l) {
+    if (m == WM_COMMAND && LOWORD(w) == IDOK && launcher_shots_wanted()) launcher_shots(dialog);
     if (m == WM_COMMAND && LOWORD(w) == IDOK) read_launcher_row(dialog);
+    if (m == WM_COMMAND && LOWORD(w) == ID_GRAPHICS_HELP && HIWORD(w) == BN_CLICKED) {
+        open_guide();
+        return TRUE;
+    }
+    if (m == WM_COMMAND && LOWORD(w) == ID_GRAPHICS && HIWORD(w) == CBN_SELCHANGE) {
+        const LRESULT pick = SendDlgItemMessageW(dialog, ID_GRAPHICS, CB_GETCURSEL, 0, 0);
+        if (pick > 0 && pick < static_cast<LRESULT>(g_layers.size())) warn_outside(dialog);
+    }
     const INT_PTR result = g_launcher_proc(dialog, m, w, l);
     if (m == WM_INITDIALOG) add_launcher_row(dialog);
     return result;
@@ -301,8 +353,6 @@ INT_PTR WINAPI DialogBoxParamA_options(HINSTANCE instance, LPCSTR name, HWND par
 void install_options() {
     for (Option& o : g_options) o.on = read_option(o.value);
     log_options();
-    g_graphics = read_graphics();
-    apply_graphics();   // before the game creates its DirectDraw; the launcher's OK writes it again
 
     g_create_file = *reinterpret_cast<CreateFileA_t*>(IAT_CreateFileA);
     void* create_file = reinterpret_cast<void*>(&CreateFileA_options);
@@ -317,7 +367,8 @@ void install_options() {
     add_launcher_relabel(&relabel_graphics);
 }
 
-// restart.cpp's level load: once, which Direct3D dgVoodoo draws with (its DLLs in the process).
+// restart.cpp's level load: once, the layer and which Direct3D it draws with (LocoFixDraw's device, or the DLLs an
+// outside layer loaded into the process).
 void log_graphics_backend() {
     static bool done = false;
     if (done) return;
@@ -328,6 +379,6 @@ void log_graphics_backend() {
         return;
     }
     const bool d3d12 = GetModuleHandleA("d3d12.dll") != nullptr, d3d11 = GetModuleHandleA("d3d11.dll") != nullptr;
-    patch::log("graphics: drawn through %s (d3d12.dll %s, d3d11.dll %s)", d3d12 ? "Direct3D 12" : d3d11 ? "Direct3D 11" : "neither",
-               d3d12 ? "loaded" : "not loaded", d3d11 ? "loaded" : "not loaded");
+    patch::log("graphics: drawn through %s - %s (d3d12.dll %s, d3d11.dll %s)", draw_layer_in_use().c_str(),
+               d3d12 ? "Direct3D 12" : d3d11 ? "Direct3D 11" : "neither", d3d12 ? "loaded" : "not loaded", d3d11 ? "loaded" : "not loaded");
 }

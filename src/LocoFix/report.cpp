@@ -8,9 +8,10 @@
 //   as the build recognised it (logs\edition.txt, written by build.py and Setup - tools/edition_id.py: an
 //   edition we know, or "unknown copy - nearest ..., N files not recognised"); Windows' version and build;
 //   the processor; the memory; every display adapter with its vendor, device, driver version and video
-//   memory (the kernel's list, which DXGI and so dgVoodoo see too; software ones left out); dgVoodoo2's DDraw.dll version
-//   and the settings of dgVoodoo.conf we ship (OutputAPI, ScalingMode...) with the launcher's Graphics
-//   choice (which Direct3D really drew is options.cpp's "graphics: drawn through" line, once a level
+//   memory (the kernel's list, which DXGI sees too; software ones left out); the DDRAW.dll the exe's import loaded
+//   (Windows' own unless one lies beside the exe) with its version, the drawing layers in draw\ (a dgVoodoo.conf's
+//   settings: OutputAPI, ScalingMode...) and the launcher's Graphics choice (which layer drew is draw_gateway.cpp's
+//   "drawing layer:" line, which Direct3D options.cpp's "graphics: drawn through" line, once a level
 //   loads); the primary monitor's size and the Windows scale; the game mode of the last start
 //   (ScreenX, ScreenY, BPP, FullScreen), the interface scale, the minimap size and the language.
 // - Paths under the user's own folder are written <user> (mask_user, in patch::log itself, so every line
@@ -355,14 +356,14 @@ std::string module_version(HMODULE module) {
     return {};
 }
 
-// The values of dgVoodoo.conf we ship that bear on how the game is drawn.
-std::string dgvoodoo_settings() {
+// The values of a dgVoodoo.conf that bear on how the game is drawn.
+std::string dgvoodoo_settings(const std::string& file) {
     static const char* const KEYS[] = {"OutputAPI", "Adapters", "FullScreenMode", "ScalingMode", "Resampling",
                                        "PresentationModel", "FullscreenAttributes", "FPSLimit", "VideoCard", "VRAM",
                                        "Filtering", "Antialiasing", "AppControlledScreenMode", "ForceVerticalSync",
                                        "FastVideoMemoryAccess", "DepthBuffersBitDepth", "Default3DRenderFormat",
                                        "SuppressAMDBlacklist"};
-    const std::string text = read_file(patch::game_folder() + "dgVoodoo.conf", 1 << 20);
+    const std::string text = read_file(file, 1 << 20);
     if (text.empty()) return "no dgVoodoo.conf";
     std::string section, out;
     bool directx = false;
@@ -443,21 +444,40 @@ std::vector<std::string> summary_lines(bool at_report) {
     if (left_out) lines.push_back(format("display adapters left out: %d (software, or not for drawing)", left_out));
     g_card.clear();   // every one: the first listed is not always the one the game draws with
     for (const Adapter& a : list) g_card += (g_card.empty() ? "" : "; ") + a.name + (a.driver.empty() ? "" : " (driver " + a.driver + ")");
-    // dgVoodoo2
+    // the drawing layers (draw_gateway.cpp): the DDRAW.dll the exe's import loaded (Windows' own, unless a DLL lies
+    // beside the exe), the folders of draw\ (a dgVoodoo2's settings), the launcher's choice; which layer drew is the
+    // "drawing layer:" line, which Direct3D the "graphics: drawn through" line once a level loads
     char path[MAX_PATH] = "";
     HMODULE ddraw = GetModuleHandleA("ddraw.dll");
     if (ddraw) GetModuleFileNameA(ddraw, path, MAX_PATH);
-    const bool ours = ddraw && _strnicmp(path, patch::game_folder().c_str(), patch::game_folder().size()) == 0;
+    const bool beside = ddraw && _strnicmp(path, patch::game_folder().c_str(), patch::game_folder().size()) == 0 &&
+                        !std::strchr(path + patch::game_folder().size(), '\\');
     const std::string version = module_version(ddraw);
-    if (!ddraw) lines.push_back("dgVoodoo2: DDraw.dll not loaded");
-    else if (ours) lines.push_back("dgVoodoo2: DDraw.dll of the game folder, product version " + (version.empty() ? std::string("?") : version));
-    else lines.push_back("dgVoodoo2: DDraw.dll NOT the game folder's: " + patch::mask_user(path));
-    lines.push_back("dgVoodoo.conf: " + dgvoodoo_settings());
+    if (!ddraw) lines.push_back("the exe's DDRAW.dll: not loaded");
+    else lines.push_back(format("the exe's DDRAW.dll: %s%s, product version %s", beside ? "beside the exe - " : "", patch::mask_user(path).c_str(),
+                                version.empty() ? "?" : version.c_str()));
+    if (beside) lines.push_back("dgVoodoo.conf beside the exe: " + dgvoodoo_settings(patch::game_folder() + "dgVoodoo.conf"));
+    std::string folders;
+    WIN32_FIND_DATAA found;
+    HANDLE find = FindFirstFileA((patch::game_folder() + "draw\\*").c_str(), &found);
+    if (find != INVALID_HANDLE_VALUE) {
+        do {
+            if (!(found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || found.cFileName[0] == '.') continue;
+            folders += (folders.empty() ? "" : ", ") + std::string(found.cFileName);
+            const std::string conf = patch::game_folder() + "draw\\" + found.cFileName + "\\dgVoodoo.conf";
+            if (GetFileAttributesA(conf.c_str()) != INVALID_FILE_ATTRIBUTES)
+                lines.push_back(format("draw\\%s\\dgVoodoo.conf: %s", found.cFileName, dgvoodoo_settings(conf).c_str()));
+        } while (FindNextFileA(find, &found));
+        FindClose(find);
+    }
+    lines.push_back("drawing layers in draw\\: " + (folders.empty() ? std::string("none") : folders));
+    const std::string chosen = reg_text(HKEY_CURRENT_USER, REG_KEY, "DrawLayer");
     DWORD api = 0;
     reg_dword(HKEY_CURRENT_USER, REG_KEY, "GraphicsApi", api);
-    lines.push_back(format("graphics (the launcher's choice): %s - which Direct3D drew is the \"graphics: drawn through\" line "
-                           "once a level loads",
-                           api == 1 ? "DirectX 11" : api == 2 ? "DirectX 12" : api == 3 ? "LocoFixDraw (test)" : "Automatic"));
+    lines.push_back(format("graphics (the launcher's choice): %s - which layer drew is the \"drawing layer:\" line",
+                           !chosen.empty() ? chosen.c_str()
+                           : api == 1 || api == 2 ? (api == 1 ? "not saved yet; the old choice dgVoodoo2 DirectX 11" : "not saved yet; the old choice dgVoodoo2 DirectX 12")
+                                                  : "not saved yet (LocoFixDraw)"));
     // the screen
     DEVMODEW mode = {};
     mode.dmSize = sizeof mode;

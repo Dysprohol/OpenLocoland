@@ -13,8 +13,16 @@ inline bool g_round3_original = false;   // true: the engine's own code for the 
 // picture compared by itself. true: that fix's old way (test mode only).
 constexpr int ROUND4_FIRST = 103, ROUND4_COUNT = 8;
 inline bool g_round4_original[ROUND4_COUNT] = {};
+// The game draws through a layer whose lock rule we do not know (draw_gateway.cpp: neither LocoFixDraw nor dgVoodoo2):
+// the fixes that do dgVoodoo2's rule without a lock - the 2 x 2 write-back of engine.md "Locks under dgVoodoo" - leave
+// the locks to the engine, which every DirectDraw does right.
+inline bool g_unknown_lock_rule = false;
+inline bool lock_rule_fix(int fix) {
+    return (fix >= 58 && fix <= 61) || fix == 104 || (fix >= 106 && fix <= 108);
+}
 inline bool off(int fix) {
     return g_original || (fix >= 56 && g_locks_original) || (fix >= 60 && g_round3_original) ||
-           (fix >= ROUND4_FIRST && fix < ROUND4_FIRST + ROUND4_COUNT && g_round4_original[fix - ROUND4_FIRST]);
+           (fix >= ROUND4_FIRST && fix < ROUND4_FIRST + ROUND4_COUNT && g_round4_original[fix - ROUND4_FIRST]) ||
+           (g_unknown_lock_rule && lock_rule_fix(fix));
 }
 }

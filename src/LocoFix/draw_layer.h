@@ -14,6 +14,12 @@
 
 namespace drawl {
 
+// The layer's entry points for the gateway of the exe's two DDRAW imports (draw_gateway.cpp): the device (false when
+// none can be made, not even WARP; `why` says what failed), DirectDrawCreateEx and DirectDrawEnumerateExA.
+bool start_backend(std::string* why);
+HRESULT create(GUID* guid, LPVOID* out, REFIID iid, IUnknown* outer);
+HRESULT enumerate(LPDDENUMCALLBACKEXA callback, LPVOID context, DWORD flags);
+
 Backend* backend();                  // the device, made with the first DirectDraw object
 void unsupported(const char* name);  // one line in LocoFix.log, the first time a method we do not do is called
 void note_presented(GpuImage* image, const RECT& rect);
