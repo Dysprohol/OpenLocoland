@@ -2050,6 +2050,14 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       (`MpDesync`, `MpDesyncReport`, `MpDesyncAsk`, `MpDesyncNoReport`) are in cs, de, hu and pl. The reports - this
       one and the launcher's - write the IPv4 addresses of the network lines `<address>`, and restart.cpp logs the
       match key as `<key>`. `LOCOFIX_MP_EVILTEST=6` (tests) makes a desync at step 200.
+  191. `LOCOFIX_MP_RAWFUZZ=<seed>[,<most a turn>]` (tests, `mp.cpp`): commands as a hostile game could put into its
+      packets, of random fields (any type, army, argument count, tag and value: edge numbers, NaN, raw addresses,
+      object and rail point numbers out of range) and the queue's own commands with bytes changed, plus chat packets
+      of random bytes. Found: the log of a command (`log_command`) wrote as many arguments as its count said, up to
+      255, reading past the six there are - only for this machine's own queue (`Q`), as the other machine's commands
+      are left out before (`nargs > 6`); it writes at most six now. An hour of it (with `LOCOFIX_MP_STRESS` and
+      `LOCOFIX_MP_FUZZ`) after the fix's cause: some 4400 single games and 450 network matches of 20000 steps, no
+      other crash, no desync, nothing for `LOCOFIX_MP_HEAPGUARD`.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

@@ -53,6 +53,7 @@
 #include <cstdlib>
 #include <cstddef>
 #include <cstring>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <memory>
@@ -515,7 +516,9 @@ void log_command(const char* what, unsigned step, const Command& c) {
     if (!g_log) return;
     std::fprintf(g_log, "%s %u a%d %s self %d:%u", what, step, c.army, c.type <= C_KILL ? TYPE_NAMES[c.type] : "?", c.self.tag,
                  c.self.v);
-    for (int i = 0; i < c.nargs; ++i) std::fprintf(g_log, " %d:%u", c.args[i].tag, c.args[i].v);
+    // nargs as the packet says, up to 255: only the six there are (the left-out ones are logged before this check too)
+    const int n = c.nargs < 6 ? c.nargs : 6;
+    for (int i = 0; i < n; ++i) std::fprintf(g_log, " %d:%u", c.args[i].tag, c.args[i].v);
     std::fputc('\n', g_log);
 }
 
@@ -1205,6 +1208,78 @@ void exchange(unsigned turn, unsigned step, uint32_t hash, std::vector<Command>&
     }
 }
 
+// LOCOFIX_MP_RAWFUZZ=<seed>[,<most a turn>] (tests): commands as a hostile game could put into its packets, made of
+// random fields: any type, army, argument count, tag and value (edge numbers, NaN, raw addresses of live objects,
+// numbers of objects, rail points and players in and out of range), and the queue's own commands with bytes
+// changed. Each must be left out (REJECT / SKIP) or run alike on both machines; nothing may crash. In a network
+// match also chat packets of random bytes.
+unsigned g_raw = 0, g_raw_most = 8;
+unsigned raw_rand() { g_raw = g_raw * 1103515245u + 12345u; return (g_raw >> 8) & 0xffffff; }
+uint32_t raw_value() {
+    static const uint32_t edge[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 0x18, 0x19, 0x1a, 0x1c, 32, 35, 37, 150, 151, 154, 156,
+                                    0x7f, 0x80, 0xff, 0x100, 0xffff, 0x10000, 0x7fffffff, 0x80000000u, 0xfffffffeu, 0xffffffffu,
+                                    0x7fc00000u, 0x7f800000u, 0xff800000u, 0xffc00000u, 0x00000001u, 0x4f000000u, 0xcf000000u,
+                                    0x00400000u, 0x00475000u, 0x0047a000u, 0x00010000u};
+    switch (raw_rand() % 7) {
+    case 0: case 1: return edge[raw_rand() % (sizeof edge / sizeof *edge)];
+    case 2: return raw_rand() % 64;
+    case 3: { const float f = static_cast<float>(static_cast<int>(raw_rand() % 40000) - 10000) + (raw_rand() % 4) * 0.25f;
+              uint32_t u; std::memcpy(&u, &f, 4); return u; }
+    case 4: return raw_rand() << 8 ^ raw_rand();
+    case 5: if (!g_obj_of.empty()) { auto it = g_obj_of.begin(); std::advance(it, raw_rand() % g_obj_of.size());
+                                      return reinterpret_cast<uint32_t>(it->second); }
+            return 0;
+    default: return g_next_id + raw_rand() % 8 - 4;   // around the newest object numbers (some not yet made)
+    }
+}
+Arg raw_arg(unsigned army) {
+    Arg a;
+    switch (raw_rand() % 10) {
+    case 0: case 1: case 2: case 3:
+        a.tag = OBJ;
+        if (!g_obj_of.empty() && raw_rand() % 5) { auto it = g_obj_of.begin(); std::advance(it, raw_rand() % g_obj_of.size()); a.v = it->first; }
+        else a.v = raw_value();
+        break;
+    case 4: case 5: case 6: a.tag = RAW; a.v = raw_value(); break;
+    case 7: { a.tag = DOT; const int dots = at<int>(reinterpret_cast<uint8_t*>(G_RAIL_MAP), 0x10 + 0x04);
+              a.v = raw_rand() % 3 ? raw_rand() % static_cast<unsigned>(dots + 4 > 0 ? dots + 4 : 4) : raw_value(); break; }
+    case 8: a.tag = PLAYER; a.v = raw_rand() % 3 ? (raw_rand() % 2 ? army : raw_rand() % 4) : raw_value(); break;
+    default: a.tag = static_cast<uint8_t>(raw_rand()); a.v = raw_value(); break;
+    }
+    if (raw_rand() % 16 == 0) for (uint8_t& b : a.pad) b = static_cast<uint8_t>(raw_rand());
+    return a;
+}
+void rawfuzz(std::vector<Command>& mine) {
+    if (!g_raw) return;
+    static const uint8_t NARGS[] = {0, 4, 5, 4, 1, 0, 1, 2, 1, 1, 1, 1, 0, 0, 0, 2, 1, 0, 0};
+    const unsigned n = raw_rand() % (g_raw_most + 1);
+    const std::vector<Command> before = mine;
+    for (unsigned i = 0; i < n && mine.size() < MAX_TURN_COMMANDS; ++i) {
+        Command c = {};
+        if (!before.empty() && raw_rand() % 3 == 0) {   // one of the queue's own with a few bytes changed
+            c = before[raw_rand() % before.size()];
+            uint8_t* b = reinterpret_cast<uint8_t*>(&c);
+            for (unsigned k = 1 + raw_rand() % 4; k--;) {
+                const unsigned at_byte = raw_rand() % sizeof c;
+                b[at_byte] = raw_rand() % 2 ? static_cast<uint8_t>(raw_rand()) : static_cast<uint8_t>(b[at_byte] ^ (1u << (raw_rand() % 8)));
+            }
+        } else {
+            c.type = raw_rand() % 5 ? static_cast<uint8_t>(1 + raw_rand() % C_KILL) : static_cast<uint8_t>(raw_rand());
+            c.army = raw_rand() % 4 ? static_cast<uint8_t>(g_army) : static_cast<uint8_t>(raw_rand() % 3);
+            c.nargs = c.type <= C_KILL && raw_rand() % 4 ? NARGS[c.type] : raw_rand() % 20 ? raw_rand() % 9 : static_cast<uint8_t>(raw_rand());
+            c.pad = raw_rand() % 8 ? 0 : static_cast<uint8_t>(raw_rand());
+            c.self = (c.type == C_FLAGMAN || c.type == C_BARSLOT) && raw_rand() % 2 ? Arg{PLAYER, c.army} : raw_arg(c.army);
+            for (Arg& a : c.args) a = raw_arg(c.army);
+        }
+        mine.push_back(c);
+    }
+    if (g_net && raw_rand() % 40 == 0) {   // a chat line of any bytes (the other machine keeps the printable ones)
+        std::string t(1 + raw_rand() % CHAT_MAX, '\0');
+        for (char& ch : t) ch = static_cast<char>(raw_rand());
+        g_chat_out.push_back(t);
+    }
+}
+
 // ---- the test commands (LOCOFIX_MP_FUZZ) ----
 unsigned g_fuzz = 0, g_fuzz_next = 0, g_fuzz_period = 120;
 unsigned fuzz_rand() { g_fuzz = g_fuzz * 1103515245u + 12345u; return (g_fuzz >> 8) & 0xffffff; }
@@ -1727,6 +1802,7 @@ void mp_step(uint8_t* w) {
         mine.swap(g_pending);
     }
     for (Command& c : mine) c.pad = 0;
+    rawfuzz(mine);
     std::vector<Command>& later = g_turns[turn + DELAY];
     if (g_net) {
         exchange(turn, step, det_last_hash(), mine);
@@ -2112,6 +2188,10 @@ void install_mp() {
         if (const char* c = std::strchr(value, ',')) g_stress_most = (std::min)(static_cast<unsigned>(std::atoi(c + 1)), MAX_TURN_COMMANDS);
     }
     if (GetEnvironmentVariableA("LOCOFIX_MP_HEAPGUARD", value, sizeof value) && value[0] == '1') install_heap_guard();
+    if (GetEnvironmentVariableA("LOCOFIX_MP_RAWFUZZ", value, sizeof value) && value[0]) {
+        g_raw = static_cast<unsigned>(std::strtoul(value, nullptr, 10)) * 2654435761u + static_cast<unsigned>(g_army) * 61u + 3u;
+        if (const char* c = std::strchr(value, ',')) g_raw_most = (std::min)(static_cast<unsigned>(std::atoi(c + 1)), MAX_TURN_COMMANDS);
+    }
     if (GetEnvironmentVariableA("LOCOFIX_MP_TURBO", value, sizeof value) && value[0]) g_turbo = (std::max)(1, std::atoi(value));
     if (GetEnvironmentVariableA("LOCOFIX_MP_FUZZ", value, sizeof value) && value[0]) {
         g_fuzz = static_cast<unsigned>(std::strtoul(value, nullptr, 10)) * 2654435761u + static_cast<unsigned>(g_army) * 97u + 1u;

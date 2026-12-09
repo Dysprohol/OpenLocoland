@@ -183,7 +183,8 @@ What the game does about it, in layers:
 4. **The engine behind the checks is tested too.** A valid command can still reach a memory bug of the engine
    itself (an attack on an object that later disappears made two use-after-free reads, BUGS.md F46, F47). The
    stress fuzzer (`LOCOFIX_MP_STRESS`: every kind of command the checks let through, also on long-gone objects)
-   under the checking heap (`LOCOFIX_MP_HEAPGUARD`) looks for them; such a bug is fixed at its source.
+   under the checking heap (`LOCOFIX_MP_HEAPGUARD`) looks for them; such a bug is fixed at its source. The checks
+   themselves get commands of random bytes (`LOCOFIX_MP_RAWFUZZ`).
 
 What is not protected, on purpose: the traffic is not encrypted and the match's packets carry no MAC, so someone
 on the path can read a match and inject commands that pass the checks; both machines hold the whole world (no
