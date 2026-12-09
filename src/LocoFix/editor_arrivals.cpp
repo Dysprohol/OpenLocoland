@@ -380,6 +380,13 @@ float wrap(float x, float& y, const std::string& text) {
 
 float draw_who(const Arrival& a, float y) {
     float x = label(y, "ArrWho", "WHO:");
+    // the four armies on one row: from the value column, or a character after the label where they do not fit there
+    // (German WER: [UNSERE] [FEIND] [NEUTRAL] [PIRATEN] took a second row, and a driving arrival's POINT: row fell
+    // into the button bar)
+    size_t chars = 0;
+    for (int army = 0; army < 4; ++army) chars += std::strlen(ui_text(ARMY_KEYS[army], ARMY_NAMES[army])) + UI_CLICKABLE_EXTRA + 1;
+    const float right = g_px + LEFT + WIDTH * g_cw, tight = g_px + LEFT + (std::strlen(ui_text("ArrWho", "WHO:")) + 1) * g_cw;
+    if (x + (chars - 1) * g_cw > right && tight + (chars - 1) * g_cw <= right) x = tight;
     for (int army = 0; army < 4; ++army) {
         const std::string name = ui_text(ARMY_KEYS[army], ARMY_NAMES[army]);
         x = wrap(x, y, name);
