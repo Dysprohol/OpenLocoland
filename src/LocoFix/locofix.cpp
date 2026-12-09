@@ -45,6 +45,7 @@ void install_minimap();
 void install_army_colours();
 void install_rain();
 void install_draw_random();
+void install_fpu_word();
 void install_mouse_pan();
 void install_screen_scaling();
 void install_zoom();
@@ -244,6 +245,7 @@ BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID) {
         install_minimap();
         install_army_colours();
         install_rain();
+        install_fpu_word();   // the game's logic on the x87 control word Direct3D 7 gave it (fpu_word.cpp)
         install_draw_random();   // the drawing's and the sound's own random numbers, not the simulation's (draw_random.cpp)
         install_script_random();
         install_factory_progress();

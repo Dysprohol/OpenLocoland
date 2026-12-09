@@ -36,6 +36,7 @@
 void recorder_tick();      // recorder.cpp
 void recorder_frame();     // recorder.cpp: LOCOFIX_RECORD_TICKS, a line every frame
 void draw_random_switch();   // draw_random.cpp: test command 40070
+void fpu_word_switch();      // fpu_word.cpp: test command 40071
 bool draw_layer_dump();    // draw_layer.cpp: the picture our drawing layer showed last, to a file
 bool draw_layer_dump_depth(int w, int h);   // draw_layer.cpp: its z-buffer, to a file
 bool draw_layer_lose_device();   // draw_layer.cpp: its device taken as lost at the next present
@@ -115,6 +116,9 @@ constexpr UINT TEST_BURST = 40058;
 // c40070: the drawing's and the sound's random numbers from the engine's one rand() again, or from their own generator
 // (draw_random.cpp; LOCOFIX_TEST_DRAW_RANDOM=0 starts the run the engine's way).
 constexpr UINT TEST_DRAW_RANDOM = 40070;
+// c40071: the game's x87 control word held at 0x007f or left to the drawing layer (fpu_word.cpp; LOCOFIX_TEST_FPU_WORD=0
+// starts the run without it).
+constexpr UINT TEST_FPU_WORD = 40071;
 // test_game.ps1's c40090: the picture our own drawing layer showed last, in 32-bit colour (draw_layer.cpp).
 constexpr UINT TEST_DRAW_DUMP = 40090;
 // c40091: its z-buffer, in grey.
@@ -231,6 +235,10 @@ LRESULT CALLBACK test_wndproc(HWND window, UINT m, WPARAM w, LPARAM l) {
     }
     if (m == WM_COMMAND && LOWORD(w) == TEST_DRAW_RANDOM) {
         draw_random_switch();
+        return 0;
+    }
+    if (m == WM_COMMAND && LOWORD(w) == TEST_FPU_WORD) {
+        fpu_word_switch();
         return 0;
     }
     if (m == WM_COMMAND && LOWORD(w) == TEST_DRAW_DUMP) {

@@ -9,6 +9,8 @@
 #include "draw_layer.h"
 #include "patch.h"
 
+void fpu_direct3d7_setup();   // fpu_word.cpp: what Direct3D 7 does to the x87 control word at a device's creation
+
 #include <cstring>
 #include <vector>
 
@@ -119,6 +121,12 @@ public:
     }
     STDMETHOD(CreateDevice)(REFCLSID, LPDIRECTDRAWSURFACE7 target, LPDIRECT3DDEVICE7* out) override {
         if (!target || !out) return DDERR_INVALIDPARAMS;
+        // Direct3D 7 with neither DDSCL_FPUSETUP nor DDSCL_FPUPRESERVE takes DDSCL_FPUSETUP ("assumed by default in
+        // DirectX 7", ddraw.h): the creation of the device puts the calling thread's x87 control word to single
+        // precision, round to nearest, every exception masked, and leaves it so; with DDSCL_FPUPRESERVE the
+        // caller's word stays. The exe asks for DDSCL_NORMAL (8) or DDSCL_FULLSCREEN | DDSCL_ALLOWREBOOT |
+        // DDSCL_EXCLUSIVE (0x13), so its whole game ran on 0x007f (fpu_word.cpp).
+        if (!(dd_->cooperation() & DDSCL_FPUPRESERVE)) fpu_direct3d7_setup();
         *out = new Device(this, static_cast<Surface*>(target));
         return D3D_OK;
     }

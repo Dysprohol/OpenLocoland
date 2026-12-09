@@ -271,6 +271,7 @@ public:
     STDMETHOD(EvaluateMode)(DWORD, DWORD*) override;
 
     HWND window() const { return window_; }
+    DWORD cooperation() const { return cooperation_; }
     bool full_screen() const { return (cooperation_ & DDSCL_FULLSCREEN) != 0; }    int mode_w() const { return mode_w_; }
     int mode_h() const { return mode_h_; }
     // The desktop as the game is told of it: the monitor's size, 16-bit.
