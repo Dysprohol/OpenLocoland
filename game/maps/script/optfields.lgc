@@ -5,20 +5,23 @@
 // 495/496 as types of their own, game/objects.override), so a click on them is not taken for the
 // sound or the music. The value is kept with SetReg next to the sound and music settings.
 //
-// Row 0, the minimap's size, is under the mouse buttons' row, OPT_DY below it as the page's own rows
-// are apart; it is the last one that fits above the panel's bottom strip. The interface's size and
+// Row 0 is under the mouse buttons' row, OPT_DY below it as the page's own rows are apart; it is the
+// last one that fits above the panel's bottom strip. The interface's size and
 // the editor's interface size are in the free band between the page's title and the sound row, 24 px
 // apart (row -4, 40 px above the sound row, less 7 and plus 17: their arrows 7 px apart, the title
 // and the sound row's arrows clear). The page's own rows stay where they are: the panel's picture has
 // dark slots behind the sound and music bars at their rows, and with the rows moved those slots showed
-// empty. The overlapping shadows' row is under the minimap's, 24 px apart as the interface's two (a
-// row under it is cut by the panel's bottom strip); the processor cores' row is between the mouse
-// buttons' row and the minimap's, 20 px from each. A label must end before the left arrow: 20
+// empty. Our three rows of the lower half stand in the free places between and under the page's own,
+// OPT_HALF_DY (half a row) from their neighbours, so the list runs evenly from the music row down and
+// ends above the strip: the processor cores between the music row and the mouse buttons' row, the
+// minimap's size under the mouse buttons' row, the overlapping shadows on row 0 (a row under row 0
+// lies on the panel's bottom strip). A label must end before the left arrow: 20
 // letters. Each field: a pair of arrows of its own, its texts MenuOptions<Name> and
 // MenuOptions<Name><value> in each pack's strings.override.ini, and a line in each of the three
 // functions below.
 #define OPT_ROW_Y   89    // row 0, from the Y of CreateOptionsMenu: the mouse buttons' row + 40
 #define OPT_DY      40    // between the rows, as the page's own
+#define OPT_HALF_DY 20    // a row of ours between two of the page's own, or half a row above row 0
 #define OPT_LEFT_X  (-73+99)   // the arrows and the value, from the X of CreateOptionsMenu (the sound row's)
 #define OPT_RIGHT_X (72+99)
 #define OPT_VALUE_X 99
@@ -34,10 +37,8 @@
 #define OPT_EDITOR_RIGHT    957
 #define OPT_SHADOWS_LEFT    959   // overlapping shadows: as the original (0) or one shade (1)
 #define OPT_SHADOWS_RIGHT   960   // (LocoFix shadow_stencil.cpp: MergedShadows)
-#define OPT_SHADOWS_DY      24    // below the minimap's row, as the interface's two rows are apart
 #define OPT_CORES_LEFT      962   // the processor's cores: automatic (0) or one core (1)
 #define OPT_CORES_RIGHT     963   // (LocoFix thread_pool.cpp: Cores; a change counts at once)
-#define OPT_CORES_DY        (-20) // above the minimap's row, between it and the mouse buttons' row
 
 // LocoFix's InterfaceSizeMax (src/LocoFix/interface_scale.cpp, extern number 207): the biggest interface
 // size the game's window takes - the row offers no more
@@ -68,6 +69,12 @@ OptRowY(int n)
   return opt_y+OPT_ROW_Y+n*OPT_DY+MENU_OPTIONS_SHIFT_Y;
 }
 
+// The minimap's row: half a row under the mouse buttons' row (row -1).
+OptMinimapY()
+{
+  return OptRowY(0)-OPT_HALF_DY;
+}
+
 OptMinimapSizeText()
 {
   if(opt_minimap==1) return OptString("MenuOptionsMinimap1","NORMAL");
@@ -79,7 +86,7 @@ OptMinimapSizeText()
 OptMinimapValue()
 {
   if(opt_minimap_value) Destroy(opt_minimap_value);
-  opt_minimap_value=PrintTextAtCenter(opt_x+OPT_VALUE_X+MENU_OPTIONS_SHIFT_X,OptRowY(0)+opt_text_z,opt_text_z,
+  opt_minimap_value=PrintTextAtCenter(opt_x+OPT_VALUE_X+MENU_OPTIONS_SHIFT_X,OptMinimapY()+opt_text_z,opt_text_z,
                                       OptMinimapSizeText(),2);
 }
 
@@ -114,7 +121,7 @@ OptEditorValue()
 
 OptShadowsY()
 {
-  return OptRowY(0)+OPT_SHADOWS_DY;
+  return OptRowY(0);
 }
 
 OptShadowsValue()
@@ -128,7 +135,7 @@ OptShadowsValue()
 
 OptCoresY()
 {
-  return OptRowY(0)+OPT_CORES_DY;
+  return OptRowY(-1)-OPT_HALF_DY;
 }
 
 OptCoresValue()
@@ -149,10 +156,10 @@ OptFieldsCreate(int at_x,int at_y,int depth,int text_depth)
   opt_x=at_x; opt_y=at_y; opt_z=depth; opt_text_z=text_depth;
   opt_minimap=GetReg("SOFTWARE\\Gromada\\steam\\Players","MinimapSize","0");
   if(opt_minimap<0 || opt_minimap>OPT_MINIMAP_SIZES) opt_minimap=0;
-  opt_minimap_name=PrintText(opt_x-144+MENU_OPTIONS_SHIFT_X,OptRowY(0)-8+opt_text_z,opt_text_z,
+  opt_minimap_name=PrintText(opt_x-144+MENU_OPTIONS_SHIFT_X,OptMinimapY()-8+opt_text_z,opt_text_z,
                              OptString("MenuOptionsMinimap","MINIMAP SIZE"),2);
-  MenuCreate(OPT_MINIMAP_LEFT,0,opt_x+OPT_LEFT_X+MENU_OPTIONS_SHIFT_X,OptRowY(0),opt_z);
-  MenuCreate(OPT_MINIMAP_RIGHT,0,opt_x+OPT_RIGHT_X+MENU_OPTIONS_SHIFT_X,OptRowY(0),opt_z);
+  MenuCreate(OPT_MINIMAP_LEFT,0,opt_x+OPT_LEFT_X+MENU_OPTIONS_SHIFT_X,OptMinimapY(),opt_z);
+  MenuCreate(OPT_MINIMAP_RIGHT,0,opt_x+OPT_RIGHT_X+MENU_OPTIONS_SHIFT_X,OptMinimapY(),opt_z);
   opt_minimap_value=0;
   OptMinimapValue();
 
