@@ -1937,6 +1937,19 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       36 / 48 at the two ends of the vertical trains (cars at 38 - 48 matched and refused at the other end), 35 - 38 on
       the diagonals; after, 33 - 36 at every end, the nearest left alone 37 - 40, none refused. Not checked: a curve, a
       train ending at a junction, a car of another army near an end (the same walk decides it).
+  175. the track's objects take the height of a raised track (`editor_edit.cpp` `track_object_z`, `onto_raised_level`,
+      `Snap.track`; editor-objects.md "The track's objects on raised track"; a player on Discord, 2026-12-07: semaphores
+      and the other rail objects "placed far away from actual rails", their height not to be changed). The factory, the
+      repair point, the semaphores, the fort, the mining plant, the citadel, Charybdis, the crusher, Scylla and the mines
+      took the ground's height wherever they snapped, and the cursor was read at the ground's level, so beside a ramp, a
+      high line or rails on a bridge they stood on the ground under the track, a post went to the line's far side and a
+      fort missed the line. Where the track runs more than 8 above the ground under it they now stand at its bed
+      (placed, dragged, turned, dropped with a selection; the guns and pieces with them) and the cursor is read at its
+      level; on track on the ground nothing changes. Checked in the test rig before and after on a map with a ramp and
+      a raised line over two arched bridges (posts at 125 and 103 instead of 70, the fort on the line at 125 instead of
+      loose on the ground, dragged along it over the bridges, the factory at 125; a post beside track on the ground at 70
+      both times). Not checked: the citadel, Charybdis, the crusher, Scylla and the mines on raised track, a repair
+      point turned there, an original mission's map.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

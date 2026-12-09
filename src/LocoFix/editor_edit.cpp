@@ -1046,7 +1046,13 @@ void select(uint8_t* o);
 void end_line();
 // on the track (below)
 bool on_track_vid(int nvid);
-bool snap(int nvid, float& x, float& y, int& direction, UiText& reason);
+struct TrackLevel {   // where an object of the track went onto it: the rail points' height there (NAN: none) and the place
+    float level = NAN, x = 0, y = 0;
+};
+bool snap(int nvid, float& x, float& y, int& direction, UiText& reason, TrackLevel* track = nullptr);
+float track_object_z(uint8_t* v, float x, float y, const TrackLevel& track);   // its height there, below
+bool raised_track(uint8_t* v, const TrackLevel& track, float& bed);
+void onto_raised_level(uint8_t* v, float sx, float sy, float& x, float& y);
 float crate_height(float x, float y, float ground);   // a money crate on a rail point, below
 extern bool g_crate_on_track;                         // its ONTO TRACK (placing helps, below)
 // A mine and the authors' marker of one go onto a rail point or nowhere: in play F086_0 closes the
@@ -1059,7 +1065,7 @@ bool take_building_lines(uint8_t* o, std::vector<uint8_t*>& posts, const PostOwn
 bool take_buildings_lines(const std::vector<uint8_t*>& chosen, std::vector<uint8_t*>& posts);   // several, one answer of whose posts are
 void resnap_on_track(uint8_t* o, float x, float y, int direction, const UiText& what, bool free = false);
 uint8_t* factory_door(uint8_t* v, float x, float y, uint8_t* self);   // placing, below
-bool rail_line_spot(float x, float y, float reach, bool diagonal, float& sx, float& sy, int& along);
+bool rail_line_spot(float x, float y, float reach, bool diagonal, float& sx, float& sy, int& along, float* sz = nullptr);
 bool post_on_track(uint8_t* o);
 int post_facing_for(float x, float y);
 void turn_post(uint8_t* o);
@@ -3743,21 +3749,33 @@ void end_drag() {
         int direction = at<int>(o, O_DIRECTION);
         const int end = nvid_of(o) == VID_CRUSHER ? crusher_end(o) : 0;
         UiText why;
+        TrackLevel track;
         if (uint8_t* door = factory_door(vid_of(o), x, y, o); door && !shift_down()) {
             (void)door;
             for (size_t i = 0; i < g_drag.objects.size(); ++i) apply(g_drag.objects[i], g_drag.before[i]);
             MESSAGE("MsgDoorStays", "the factory's door - the factory deletes what stands there when it builds a unit; it stays where it was");
-        } else if (shift_down() || !snap(nvid_of(o), x, y, direction, why)) {   // free: where it was dropped
+        } else if (shift_down() || !snap(nvid_of(o), x, y, direction, why, &track)) {   // free: where it was dropped
             commit({"OpMove", "move"}, g_drag.objects, g_drag.before);
             MESSAGE("MsgMovedFree", "moved VID %d to %.0f,%.0f - where it was dropped%s%s", nvid_of(o), at<float>(o, O_X), at<float>(o, O_Y),
                     shift_down() ? ui_text("WordShiftSuffix", " (Shift)") : ": ", shift_down() ? "" : why.get());
         } else {
             direction += 8 * end;   // a crusher keeps its end
             const float dx = x - g_drag.before[0].x, dy = y - g_drag.before[0].y;
+            // onto a raised track or off one (track_object_z): the whole at the track's level, its guns and pieces as they
+            // stood on it; between tracks on the ground each part on the ground as before
+            float ox = g_drag.before[0].x, oy = g_drag.before[0].y, bed = 0;
+            int od = g_drag.before[0].direction;
+            TrackLevel was;
+            UiText none;
+            const bool high = raised_track(vid_of(o), track, bed) ||
+                              (snap(nvid_of(o), ox, oy, od, none, &was) && raised_track(vid_of(o), was, bed));
+            const float host_z = track_object_z(vid_of(o), x, y, track);
             for (size_t i = 0; i < g_drag.objects.size(); ++i) {
                 uint8_t* m = g_drag.objects[i];
                 const float mx = g_drag.before[i].x + dx, my = g_drag.before[i].y + dy;
-                reinterpret_cast<MoveTo_t>(OBJECT_MOVE_TO)(m, nullptr, mx, my, ground_z(vid_of(m), mx, my) + g_drag.lift[i]);
+                reinterpret_cast<MoveTo_t>(OBJECT_MOVE_TO)(m, nullptr, mx, my,
+                                                           high ? host_z + (g_drag.before[i].z - g_drag.before[0].z)
+                                                                : ground_z(vid_of(m), mx, my) + g_drag.lift[i]);
             }
             const std::vector<uint8_t*> guns = guns_on(o);   // in their sockets before the turn
             const std::vector<uint8_t*> pieces = pieces_on(o);
@@ -3837,13 +3855,15 @@ Resnap plan_resnap(uint8_t* o, float x, float y, int direction, bool free) {
     const float crate_extra = crate ? at<float>(o, O_Z) - crate_height(at<float>(o, O_X), at<float>(o, O_Y),
                                                                        ground_z(vid_of(o), at<float>(o, O_X), at<float>(o, O_Y)))
                                     : 0.0f;
-    p.snapped = !p.shift && !p.loose && snap(nvid_of(o), x, y, direction, p.why);
+    TrackLevel track;
+    p.snapped = !p.shift && !p.loose && snap(nvid_of(o), x, y, direction, p.why, &track);
     if (!p.snapped && !free) return p;
     if (free && factory_door(vid_of(o), x, y, o)) {
         p.door = true;
         return p;
     }
-    float z = ground_z(vid_of(o), x, y);
+    // snapped: at a raised track's bed (track_object_z), else on the ground as before
+    float z = p.snapped && !crate ? track_object_z(vid_of(o), x, y, track) : ground_z(vid_of(o), x, y);
     if (p.snapped && crate) z = crate_height(x, y, z);   // above the rails, as the missions' crates
     p.moves = true;
     p.x = x;
@@ -5018,17 +5038,19 @@ PlacePlan plan_place(POINT p, int nvid, uint8_t* v) {
         else if (wreck_spot(nvid, sx, sy, g_place_direction, pl.x, pl.y, pl.z, pl.direction)) pl.how = Placed::Track;
     } else if (on_track_vid(nvid)) {
         float x = pl.x, y = pl.y;
+        if (!g_grid_on && nvid != VID_CRATE) onto_raised_level(v, sx, sy, x, y);   // the cursor at a raised track's level
+        TrackLevel track;
         int direction = nvid == VID_SEMAPHORE ? post_facing_for(x, y) : pl.direction;
         if (free && !on_its_point(nvid)) {
             pl.how = Placed::Shift;
         } else if (nvid == VID_CRATE && !g_crate_on_track) {   // its ONTO TRACK: OFF - loose, on the ground
             pl.how = Placed::Loose;
-        } else if (snap(nvid, x, y, direction, pl.missing)) {
+        } else if (snap(nvid, x, y, direction, pl.missing, &track)) {
             pl.how = Placed::Track;
             pl.x = x;
             pl.y = y;
             pl.direction = direction;
-            pl.z = ground_z(v, x, y);
+            pl.z = nvid == VID_CRATE ? ground_z(v, x, y) : track_object_z(v, x, y, track);   // at a raised track's bed
             if (nvid == VID_CRATE) pl.z = crate_height(x, y, pl.z);   // above the rails, as the missions' crates
         } else if (on_its_point(nvid)) {   // nowhere else
             pl.why = pl.missing;
@@ -11162,10 +11184,12 @@ struct Snap {
     UiText reason;
     float x = 0, y = 0;
     int direction = 0;
+    TrackLevel track;   // the rail point or rail it went to: its height and place (track_object_z)
 };
 
 float dot_wx(uint8_t* d) { return static_cast<float>(at<int>(d, DOT_X)); }
 float dot_wy(uint8_t* d) { return static_cast<float>(at<int>(d, DOT_Y)); }
+TrackLevel level_of(uint8_t* d) { return {static_cast<float>(at<int>(d, DOT_Z)), dot_wx(d), dot_wy(d)}; }
 
 // The unit vector from a point along a link.
 void link_vector(uint8_t* d, int k, float& vx, float& vy) {
@@ -11256,6 +11280,7 @@ Snap snap_factory(float x, float y) {
     s.x = dot_wx(end) + vx * FACTORY_INSIDE;
     s.y = dot_wy(end) + vy * FACTORY_INSIDE;
     s.direction = round32(direction_of(vx, vy));
+    s.track = level_of(end);
     return s;
 }
 
@@ -11298,6 +11323,7 @@ Snap snap_repair(float x, float y, int wanted) {
     s.x = dot_wx(best);
     s.y = dot_wy(best);
     s.direction = ga < gb ? da : gb < ga ? db : (std::min)(da, db);
+    s.track = level_of(best);
     return s;
 }
 
@@ -11358,6 +11384,7 @@ Snap snap_post(float x, float y, int wanted) {
     s.x = dot_wx(d) + fy * POST_SIDE;   // the right of the trains going (-fx, -fy)
     s.y = dot_wy(d) - fx * POST_SIDE;
     s.direction = round32(direction_of(fx, fy));
+    s.track = level_of(d);
     return s;
 }
 
@@ -11372,6 +11399,7 @@ Snap snap_mine(float x, float y) {
     s.ok = true;
     s.x = dot_wx(d);
     s.y = dot_wy(d);
+    s.track = level_of(d);
     return s;
 }
 
@@ -11386,13 +11414,13 @@ Snap snap_mine(float x, float y) {
 // cursor (a citadel: a diagonal one), where the cursor's point falls on it; elsewhere it is refused.
 
 // The point of a straight rail's line (shapes 0-3; `diagonal`: 2 and 3 only) nearest to (x, y) within
-// `reach`, and the direction along the rail.
-bool rail_line_spot(float x, float y, float reach, bool diagonal, float& sx, float& sy, int& along) {
+// `reach`, and the direction along the rail (`sz`: the height of its points there, a ramp's between its two).
+bool rail_line_spot(float x, float y, float reach, bool diagonal, float& sx, float& sy, int& along, float* sz) {
     float best = reach;
     bool found = false;
     for_each_object([&](uint8_t* o) {
         if (class_of(o) != B_RAIL || removed(o)) return;
-        const rail::Rail r = rail::rail_of(at<float>(o, O_X), at<float>(o, O_Y), 0, at<int>(o, O_DIRECTION));
+        const rail::Rail r = rail::rail_of(at<float>(o, O_X), at<float>(o, O_Y), at<float>(o, O_Z), at<int>(o, O_DIRECTION));
         if (r.shape > 3 || (diagonal && r.shape < 2)) return;
         const rail::Point a = rail::end_of(r, 0), b = rail::end_of(r, 1);
         const float vx = static_cast<float>(b.x - a.x), vy = static_cast<float>(b.y - a.y);
@@ -11406,6 +11434,7 @@ bool rail_line_spot(float x, float y, float reach, bool diagonal, float& sx, flo
             sx = px;
             sy = py;
             along = round32(direction_of(vx, vy));
+            if (sz) *sz = static_cast<float>(rail::height_of(r, 0)) + t * static_cast<float>(rail::height_of(r, 1) - rail::height_of(r, 0));
         }
     });
     return found;
@@ -11418,8 +11447,8 @@ int exact_direction(float dx, float dy) {
 }
 
 // The point of a rail link (any: a straight's, a diagonal's, a curve's chord between its points) nearest to the
-// map point (x, y) within `reach`, and the way the link runs there (one of its two ways).
-bool link_spot(float x, float y, float reach, float& sx, float& sy, int& along) {
+// map point (x, y) within `reach`, and the way the link runs there (one of its two ways; `sz`: the height there).
+bool link_spot(float x, float y, float reach, float& sx, float& sy, int& along, float* sz = nullptr) {
     float best = reach;
     bool found = false;
     for (uint8_t* d : rail_dots())
@@ -11438,6 +11467,7 @@ bool link_spot(float x, float y, float reach, float& sx, float& sy, int& along) 
                 sx = px;
                 sy = py;
                 along = exact_direction(vx, vy);
+                if (sz) *sz = static_cast<float>(at<int>(d, DOT_Z)) + t * static_cast<float>(at<int>(o, DOT_Z) - at<int>(d, DOT_Z));
             }
         }
     return found;
@@ -11463,7 +11493,7 @@ int along_track(int along, int wanted, int dirs) {
 Snap snap_fort(float x, float y, int wanted, int nvid) {
     Snap s;
     int along;
-    if (!link_spot(x, y, 60, s.x, s.y, along)) {
+    if (!link_spot(x, y, 60, s.x, s.y, along, &s.track.level)) {
         s.reason = nvid == VID_MINE_BUILDING
                        ? UiText{"SnapMinePlant", "a mining plant stands on the track as the forts - no track near"}
                        : UiText{"SnapFort", "a fort stands on the track, a gate the trains drive through - no track near"};
@@ -11472,6 +11502,8 @@ Snap snap_fort(float x, float y, int wanted, int nvid) {
     uint8_t* v = vid_by_number(nvid);
     s.ok = true;
     s.direction = along_track(along, wanted, v ? at<int>(v, V_ND_DIR) : 8);
+    s.track.x = s.x;
+    s.track.y = s.y;
     return s;
 }
 
@@ -11479,11 +11511,13 @@ Snap snap_fort(float x, float y, int wanted, int nvid) {
 Snap snap_citadel(float x, float y) {
     Snap s;
     int along;
-    if (!rail_line_spot(x, y - 8, 80, true, s.x, s.y, along)) {
+    if (!rail_line_spot(x, y - 8, 80, true, s.x, s.y, along, &s.track.level)) {
         s.reason = {"SnapCitadel", "a citadel stands over a diagonal track (two cross under it in the missions) - none near"};
         return s;
     }
     s.ok = true;
+    s.track.x = s.x;
+    s.track.y = s.y;
     s.y += 8;
     return s;
 }
@@ -11492,11 +11526,13 @@ Snap snap_citadel(float x, float y) {
 Snap snap_charybdis(float x, float y) {
     Snap s;
     int along;
-    if (!rail_line_spot(x, y, 100, false, s.x, s.y, along)) {
+    if (!rail_line_spot(x, y, 100, false, s.x, s.y, along, &s.track.level)) {
         s.reason = {"SnapCharybdis", "the track runs through Charybdis's mouth - no straight track near"};
         return s;
     }
     s.ok = true;
+    s.track.x = s.x;
+    s.track.y = s.y;
     return s;
 }
 
@@ -11507,12 +11543,14 @@ Snap snap_charybdis(float x, float y) {
 Snap snap_crusher(float x, float y) {
     Snap s;
     int along;
-    if (!rail_line_spot(x, y, 60, false, s.x, s.y, along)) {
+    if (!rail_line_spot(x, y, 60, false, s.x, s.y, along, &s.track.level)) {
         s.reason = {"SnapCrusher", "a crusher closes its drums across a track - no straight track near"};
         return s;
     }
     const int way = along % 128, form = way == 0 ? 2 : way == 32 ? 3 : way == 64 ? 0 : 1;
     s.ok = true;
+    s.track.x = s.x;
+    s.track.y = s.y;
     s.x += CRUSHER_STAND[form][0];
     s.y += CRUSHER_STAND[form][1];
     s.direction = 64 * form;
@@ -11524,11 +11562,13 @@ Snap snap_crusher(float x, float y) {
 Snap snap_scylla(float x, float y) {
     Snap s;
     int along;
-    if (!rail_line_spot(x, y, 60, true, s.x, s.y, along)) {
+    if (!rail_line_spot(x, y, 60, true, s.x, s.y, along, &s.track.level)) {
         s.reason = {"SnapScylla", "Scylla closes its jaws across a diagonal track - none near"};
         return s;
     }
     s.ok = true;
+    s.track.x = s.x;
+    s.track.y = s.y;
     s.direction = along % 128 == 32 ? 0 : 128;
     return s;
 }
@@ -11564,8 +11604,41 @@ bool on_track_vid(int nvid) {
            nvid == VID_CRUSHER || nvid == VID_SCYLLA;
 }
 
-// Where a VID of these goes for the cursor's map point; the others stay where they are.
-bool snap(int nvid, float& x, float& y, int& direction, UiText& reason) {
+// The height of an object of the track at (x, y), gone onto the track at `track` (snap). Where that track lies on the
+// ground - its rail points RAIL_BED above the ground under them, as every rail laid on the ground is (the rail 4 under
+// the ground, its points 10 over the rail) - the ground's, as it always was. Where it runs higher than that by more
+// than RAISED_TRACK - a ramp, a line laid high, the rails on a bridge - the object stands at the track's bed, the
+// rails' level less RAIL_BED, unless the ground under it is higher still (a player on Discord, 2026-12-07: "they should
+// use height of the rail under cursor instead of ground height"; the posts, forts and factories stood on the ground
+// far under such a track and the height of the track's objects is not the map maker's to set). A money crate keeps
+// its own rule (crate_height: its rail point's height).
+constexpr float RAIL_BED = 6, RAISED_TRACK = 8, RAISED_REACH = 100;
+bool raised_track(uint8_t* v, const TrackLevel& track, float& bed) {
+    if (std::isnan(track.level)) return false;
+    bed = track.level - RAIL_BED;
+    return bed - ground_z(v, track.x, track.y) > RAISED_TRACK;
+}
+float track_object_z(uint8_t* v, float x, float y, const TrackLevel& track) {
+    const float ground = ground_z(v, x, y);
+    float bed = 0;
+    return raised_track(v, track, bed) ? (std::max)(ground, bed) : ground;
+}
+
+// The cursor's screen point (sx, sy) read as a map point at the level of the raised track nearest to it on the
+// screen (within RAISED_REACH): the map point under the cursor is the ground's, which lies that much lower down the
+// map than the rails the cursor is over - a post meant beside them came out on their far side, a fort missed the
+// track. Nothing changes where the track nearest to the cursor lies on the ground.
+void onto_raised_level(uint8_t* v, float sx, float sy, float& x, float& y) {
+    const TrackSpot spot = track_spot(sx, sy, RAISED_REACH);
+    float bed = 0;
+    if (!spot.found || !raised_track(v, {spot.z, spot.x, spot.y}, bed)) return;
+    x = sx;
+    y = sy + bed;
+}
+
+// Where a VID of these goes for the cursor's map point; the others stay where they are. `track`: the rail point or
+// rail it went to (its height: track_object_z).
+bool snap(int nvid, float& x, float& y, int& direction, UiText& reason, TrackLevel* track) {
     Snap s;
     if (nvid == VID_DEPOT) s = snap_factory(x, y);
     else if (nvid == VID_WORKSHOP) s = snap_repair(x, y, direction);
@@ -11584,6 +11657,7 @@ bool snap(int nvid, float& x, float& y, int& direction, UiText& reason) {
     }
     x = s.x;
     y = s.y;
+    if (track) *track = s.track;
     if (nvid == VID_DEPOT || nvid == VID_WORKSHOP || nvid == VID_SEMAPHORE || nvid == VID_FORT || nvid == VID_MINE_BUILDING ||
         nvid == VID_CRUSHER || nvid == VID_SCYLLA)
         direction = s.direction;

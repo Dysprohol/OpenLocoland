@@ -101,6 +101,27 @@ factory placed 200 px off the track (where the cursor is, no line), a fort snapp
 line, another with Shift beside it at its own direction, a tree placed into the fort, the locomotive
 refused in the factory's door and the bush put there.
 
+**The track's objects on raised track** (`editor_edit.cpp` `track_object_z`, `onto_raised_level`, `TrackLevel`; a player
+on Discord, 2026-12-07: the semaphores and the other track objects stood "far away from actual rails" on raised track,
+their height not to be changed; "they should use height of the rail under cursor instead of ground height"). The
+objects the track places - the factory, the repair point, the semaphores, the fort and the mining plant, the citadel,
+Charybdis, the crusher, Scylla, the mines - took the ground's height wherever the track went, so beside a ramp, a line
+laid high or the rails on a bridge they stood on the ground under it; and the cursor's map point is the ground's,
+which lies lower down the map than the rails on the screen by the rails' height, so a post meant beside a raised line
+went to its far side and a fort over one found "no track near". Now each snap keeps the rail point or rail it went to
+(`Snap.track`): where that track lies on the ground - its points `RAIL_BED` (6) above the ground under them, as every
+rail laid on the ground is - nothing changes; where it runs more than `RAISED_TRACK` (8) higher, the object stands at
+the track's bed (the points' height less 6; the ground under the object if that is higher), placed, dragged along the
+track, turned (the repair point) or dropped with a selection alike, a fort's or plant's guns and pieces with it. And
+while placing, the cursor is read at the level of the raised track nearest to it on the screen (within 100 px), so the
+snap rules work there as on the ground. A money crate keeps its own rule (its rail point's height + 5, as before).
+Checked in the test rig on a map of POLIGON's ground with two rails on the ground, five ramp rails and six rails laid
+55 higher with two arched bridges under them (`raised.ps1`, before and after): before, a red post over the raised
+line went to its far side at the ground's 70, a green one beside the ramp at 70, the fort was "no track near" and
+stood loose on the ground, the factory at its dead end at 70; after, the posts at 125 (on the cursor's side) and 103,
+the fort on the line at 125 with its guns 93 above it, dragged along the line over the bridges to 860 at 125, the
+factory at 125; a red post beside the track on the ground at 70 both times; the saved map holds them so.
+
 **Placing helps: the grid, onto the track, the height, the turn, scattering** (`editor_edit.cpp`
 "placing helps", `plan_place`, `decal_step`; GitHub issue #5, the suggestions of paulevsGitch). While an
 object of the palette or a decal is to be placed, a row above the strip holds them, and the status line's
