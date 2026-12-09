@@ -2017,13 +2017,13 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       loaded. A modder's plants (2026-12-06) had their light's life time in a weapon no type took; the report now says
       so. `res_tool.py show <mod folder> <name>` prints one thing of a mod with every value's file and row ("One thing
       in one view"). Checked by `test_mods.py` (the case `dead-links`, C++ and Python word for word).
-  178. `GetModVid("mod:name")` for any map's script (`mods.cpp` `mods_extern`, LocoFix's extern 228, declared in
+  181. `GetModVid("mod:name")` for any map's script (`mods.cpp` `mods_extern`, LocoFix's extern 228, declared in
       `export.lgc` by `game/maps/script/export.lgc.patch`; dev/mods.md "A mod's type in a map's script"; a modder on
       Discord, 2026-12-05): the number a mod's type has in this game now, 0 when no mod in use has it, so a script
       makes a mod's thing without its number written in. A name alone is taken when one mod in use has it. Such a call
       with its name as a text makes the mod one the map uses (`script_tags`, both languages; test_mods.py
       `use-getmodvid`). 228 is free of the engine's 122 (`test_script_externs.py`).
-  179. A mod's things as JSON files, one per thing (`mod_json.h`, `mods_merge.h` `read_manifest` / `read_json`, the same
+  182. A mod's things as JSON files, one per thing (`mod_json.h`, `mods_merge.h` `read_manifest` / `read_json`, the same
       in `res_tool.py`; dev/mods.md "One file per thing"; the plan of 2026-12-09 and its decisions; asked by a modder on
       Discord): `objects\<name>.json` with the type's fields, animations, palette and names and the parts it names
       written in place (its gun, the gun's weapon, what an animation throws, its sound), `weapons\` and `sounds\` for
