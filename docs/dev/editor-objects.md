@@ -114,13 +114,25 @@ rail laid on the ground is - nothing changes; where it runs more than `RAISED_TR
 the track's bed (the points' height less 6; the ground under the object if that is higher), placed, dragged along the
 track, turned (the repair point) or dropped with a selection alike, a fort's or plant's guns and pieces with it. And
 while placing, the cursor is read at the level of the raised track nearest to it on the screen (within 100 px), so the
-snap rules work there as on the ground. A money crate keeps its own rule (its rail point's height + 5, as before).
+snap rules work there as on the ground. A money crate keeps its own rule (its rail point's height + 5, as before), and
+since the second look of 2026-12-09 the cursor is read at the raised track's level for it too (before, its rail point
+within 30 px was looked for at the ground's level, and a crate over a line laid 55 high lay loose on the ground 70 px
+off). The posts a line puts beside the track - a factory's or repair point's, S, an entry of the Arrivals panel, the
+posts a building takes along when dragged - stand as a post placed there does (`post_z`: the rail point within 40 px);
+until then they stood on the ground under a raised track.
 Checked in the test rig on a map of POLIGON's ground with two rails on the ground, five ramp rails and six rails laid
 55 higher with two arched bridges under them (`raised.ps1`, before and after): before, a red post over the raised
 line went to its far side at the ground's 70, a green one beside the ramp at 70, the fort was "no track near" and
 stood loose on the ground, the factory at its dead end at 70; after, the posts at 125 (on the cursor's side) and 103,
 the fort on the line at 125 with its guns 93 above it, dragged along the line over the bridges to 860 at 125, the
-factory at 125; a red post beside the track on the ground at 70 both times; the saved map holds them so.
+factory at 125; a red post beside the track on the ground at 70 both times; the saved map holds them so. Checked again
+with the other objects (a map with a horizontal and a diagonal ramp and raised line, two arched bridges under
+each): before, Charybdis, the crusher, the citadel, Scylla, the mine and the repair point stood at the ground's 70 on
+both (the crusher and the crate over the raised line loose, off the track); now each on its track - at the bed
+(points less 6) over the bridges and the raised lines, 10 - 12 under the higher end's points of a ramp rail (the middle
+of a ramp), the mine on its rail point's bed, the crate 9 over its point as on the ground; a repair point turned with R
+keeps its height. l12 and l06 (the missions with track objects on raised track) opened in the editor and saved with no
+edit: their 1600 and 1412 objects the same (VID, place, height, direction, army, commands) before and after.
 
 **Placing helps: the grid, onto the track, the height, the turn, scattering** (`editor_edit.cpp`
 "placing helps", `plan_place`, `decal_step`; GitHub issue #5, the suggestions of paulevsGitch). While an

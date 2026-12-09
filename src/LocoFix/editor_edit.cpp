@@ -5038,7 +5038,8 @@ PlacePlan plan_place(POINT p, int nvid, uint8_t* v) {
         else if (wreck_spot(nvid, sx, sy, g_place_direction, pl.x, pl.y, pl.z, pl.direction)) pl.how = Placed::Track;
     } else if (on_track_vid(nvid)) {
         float x = pl.x, y = pl.y;
-        if (!g_grid_on && nvid != VID_CRATE) onto_raised_level(v, sx, sy, x, y);   // the cursor at a raised track's level
+        // the cursor at a raised track's level (a money crate too: its rail point is looked for within 30 px of that)
+        if (!g_grid_on) onto_raised_level(v, sx, sy, x, y);
         TrackLevel track;
         int direction = nvid == VID_SEMAPHORE ? post_facing_for(x, y) : pl.direction;
         if (free && !on_its_point(nvid)) {
@@ -11082,6 +11083,7 @@ std::vector<Post> line_posts(const Trace& t) {
 int direction_gap(int a, int b);   // below
 std::set<uint8_t*> not_reusable(const PushLine* for_line);   // the posts S may not move (post_owners, below)
 int find_line(const PushLine& l);   // below
+float post_z(uint8_t* v, float x, float y);   // a post's height beside the track there (below)
 
 // `as_light` (a building's line): only a post that stands as that light already - its colour, facing
 // its trains within a step - is reused; another one near the place is the player's and stays. Without it
@@ -11120,7 +11122,7 @@ void put_posts(const std::vector<Post>& posts, std::vector<uint8_t*>& objects, s
                 if ((d < best || tie) && (own_line(q) < 0 || (for_line && own_line(q) == find_line(*for_line)))) best = d, found = q;
             });
         }
-        const float z = ground_z(v, p.x, p.y);
+        const float z = post_z(v, p.x, p.y);   // beside a raised track at its bed, as one placed there
         if (found) {
             objects.push_back(found);
             before.push_back(state_of(found));
@@ -11636,6 +11638,15 @@ void onto_raised_level(uint8_t* v, float sx, float sy, float& x, float& y) {
     if (!spot.found || !raised_track(v, {spot.z, spot.x, spot.y}, bed)) return;
     x = sx;
     y = sy + bed;
+}
+
+// The height of a post put beside the track by a line (a building's posts, S, the Arrivals panel's entry, a building
+// dragged with its posts): as a post placed there, at the bed of a raised track beside it (track_object_z, its rail
+// point within 40 px - the posts stand 24 beside it); before 2026-12-09 always the ground's, under a raised track.
+float post_z(uint8_t* v, float x, float y) {
+    TrackLevel track;
+    if (uint8_t* d = point_near(x, y, 1, 40)) track = level_of(d);
+    return track_object_z(v, x, y, track);
 }
 
 // Where a VID of these goes for the cursor's map point; the others stay where they are. `track`: the rail point or
@@ -14679,7 +14690,7 @@ void move_line(int index, const PushLine& was, const PushLine& now, const UiText
                     if (d < best_d) best_d = d, best = static_cast<int>(k);
                 }
             uint8_t* v = vid_by_number(VID_SEMAPHORE);
-            const float z = v ? ground_z(v, place.x, place.y) : 0;
+            const float z = v ? post_z(v, place.x, place.y) : 0;   // beside a raised track at its bed
             uint8_t* p = nullptr;
             if (best >= 0) {
                 used[best] = 1;

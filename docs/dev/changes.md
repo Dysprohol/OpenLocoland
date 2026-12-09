@@ -2040,6 +2040,19 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       of the same mod too (in any of its files or tables; a circle of bases is a mistake naming the files), and a thing
       said twice inside one mod - its palette or a name in JSON and in palette.tsv or a strings.ini - is a mistake naming
       both places (dev/mods.md "One thing, one place"); a type's row twice in one side table is now said in the report.
+      point turned there, an original mission's map (all checked under 176).
+  183. a money crate and the posts of a line on raised track (`editor_edit.cpp` `plan_place`, `post_z`, `put_posts`; the
+      maintainer's second look at 175, 2026-12-09). Checking the other objects of the track on a ramp and a raised line
+      over bridges found two left out of 175: the money crate's cursor was still read at the ground's level, so over a
+      line 55 high it found no rail point within 30 px and lay loose on the ground; and the posts a line puts beside the
+      track (a factory's or repair point's, S, the Arrivals panel's entry, a building dragged with its posts) were made at
+      the ground's height. Now the crate's cursor is read at the track's level as the others' and such posts stand as a
+      post placed there. Checked in the test rig (before - main -, 175 and now): Charybdis, the
+      crusher, the citadel, Scylla, the mine and a turned repair point at the bed of the raised lines (from 70 to 125)
+      and on the ramps, the crate 9 over its rail point (before and with 175 loose at 74), the repair point's and
+      factory's posts at 125 (before 70); l12 and l06 opened and saved with no edit: every object as it was (1600 and
+      1412). Also checked: a red and a green semaphore placed on POLIGON and the level played - red and green in play,
+      as with the build before these changes.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
