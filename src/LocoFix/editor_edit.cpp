@@ -6740,7 +6740,7 @@ constexpr float FOOTBRIDGE_FLOAT = 13;
 
 void draw_vid(uint8_t* v, int frame, float x, float y, float z);   // below
 void fill_diamond(float x, float y, float r, uint32_t argb);
-int frame_for(uint8_t* v, int direction);
+int frame_for(uint8_t* v, int direction, int animation = ANI_STAND);
 const bridges::Kind& bridge_kind() { return bridges::kinds()[g_bridge_kind]; }
 bool footbridge() { return bridge_kind().nvid == VID_FOOTBRIDGE; }
 int bridge_dirs(const bridges::Kind& k) {
@@ -14991,19 +14991,21 @@ void draw_vid_in(uint8_t* v, int frame, float x, float y, float z, int army) {
     draw_vid_army(before);
 }
 
-int frame_for(uint8_t* v, int direction);   // below
+int frame_for(uint8_t* v, int direction, int animation);   // below
 
 // An object's picture turned to `direction` with what the engine links to it, each in army `army`: Object_CreateLinked
 // (0x44aaf0) makes the VID's link (Vid+0x5c, unless it has VID_NOT_CREATE_AS_CHILD, +0x418) at the link offset
 // (+0x4c, +0x50, +0x54) turned by the direction's tables, facing the same way and in its parent's army, and that one its
 // own link the same way - a building's flag (175: the fort's, the mining plant's; the factory's and the repair point's
 // on the light they link). Graphics_DrawVid draws only the picture of its stand-in, so a preview drew those buildings
-// with a bare flagpole. Coordinates as draw_vid's (the view's, z the depth).
+// with a bare flagpole. Coordinates as draw_vid's (the view's, z the depth). `animation`: the look of that animation,
+// which Object_SetAnimation (0x4488c0) gives the linked objects too - a red semaphore (ANI_STAND_OPEN, set_red) shows
+// it on the post, its lamp's halo (154) and the light spot (155); a part without frames of it shows its standing look.
 constexpr size_t V_LINK_OFFSET = 0x4c, V_LINK = 0x5c, V_NOT_CREATE_AS_CHILD = 0x418;
 constexpr uintptr_t TURN_SIN = 0x47c894, TURN_COS = 0x47cc94, TURN_Y_OF_X = 0x47d094, TURN_Y_OF_Y = 0x47d494;   // 256 floats each
-void draw_linked_in(uint8_t* v, int direction, float x, float y, float z, int army) {
+void draw_linked_in(uint8_t* v, int direction, float x, float y, float z, int army, int animation = ANI_STAND) {
     for (int depth = 0; v && depth < 4; ++depth) {
-        draw_vid_in(v, frame_for(v, direction), x, y, z, army);
+        draw_vid_in(v, frame_for(v, direction, at<int>(v, V_ANIM_COUNT + 4 * animation) > 0 ? animation : ANI_STAND), x, y, z, army);
         uint8_t* link = at<uint8_t*>(v, V_LINK);
         if (!link || at<int>(link, V_NOT_CREATE_AS_CHILD)) break;
         const int b = direction & 0xff;
@@ -15028,11 +15030,12 @@ void draw_front(uint8_t* v, int frame, float x, float y) { draw_vid(v, frame, x,
 // for the rails: Rail_Action). Before 2026-12-03 this took the table's STAND frames (Vid.animFrames, at least 1)
 // instead: for a type with none - a mod's type without an animation row - the preview turned through the looks
 // while the placed object kept frame 0 (a modder's tree on Discord); every game type the palette offers has its
-// STAND frames, so their looks are as before.
-int frame_for(uint8_t* v, int direction) {
+// STAND frames, so their looks are as before. Another `animation` the same way: its first frame of that direction (the
+// red semaphore's ANI_STAND_OPEN, draw_linked_in).
+int frame_for(uint8_t* v, int direction, int animation) {
     const int dirs = (std::max)(1, at<int>(v, V_ND_DIR));
     const int index = ((direction + at<int>(v, V_DIR_HALF_STEP)) & 255) * dirs >> 8;
-    return at<int>(v, V_ANIM_FIRST) + index * at<int>(v, V_ANIM_COUNT);
+    return at<int>(v, V_ANIM_FIRST + 4 * animation) + index * at<int>(v, V_ANIM_COUNT + 4 * animation);
 }
 
 // How many looks a VID shows as it turns: nDir, or 1 when its standing frames do not change with the direction
@@ -20550,7 +20553,9 @@ void draw_overlay() {
                     const int md = pl.how == Placed::Pole ? 0 : direction;
                     // each part in the army place() gives it: the object and its guns the one placed, the pieces theirs
                     const int army = place_army();
-                    if (mv) draw_linked_in(mv, md, x - cam_x, y - cam_y, z, army);
+                    // the bar's red semaphore in its red look, as place() makes it (set_red); until 2026-12-09 every
+                    // post was drawn green here (the maintainer's report)
+                    if (mv) draw_linked_in(mv, md, x - cam_x, y - cam_y, z, army, entry().red && made == VID_SEMAPHORE ? ANI_STAND_OPEN : ANI_STAND);
                     const std::vector<Socket> sockets = sockets_of(made, md);
                     const std::vector<int> fit = default_fit(made);
                     for (size_t i = 0; i < sockets.size() && i < fit.size(); ++i)

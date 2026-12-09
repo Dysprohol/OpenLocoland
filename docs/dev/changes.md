@@ -1911,6 +1911,15 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       (No by default) and sends the folder to the Recycle Bin. Texts in every pack. Checked in the test rig: a
       player's package imported through the file dialog (maps\ProceduralMap, 10 files, on the page at once), and a
       map deleted after Yes, Yes (gone from maps\ and from the page).
+  173. the red semaphore is red under the cursor before it is placed (`editor_edit.cpp` `draw_linked_in`, `frame_for`;
+      the maintainer's report of 2026-12-09 on v0.2.15-beta.1: "while placing, the red light is green and not red", and
+      a player's on Discord the same). The Place tool's preview drew every object in its standing look (`ANI_STAND`),
+      so the bar's red semaphore (9) showed the green post, halo and light spot, while the post placed was red (its
+      command 10,0,0,0, `ANI_STAND_OPEN`). The preview now draws the post, its halo (154) and its light spot (155) in the
+      `ANI_STAND_OPEN` look, as `Object_SetAnimation` gives it to a placed red post's linked parts. Checked in the test
+      rig on POLIGON at 1024x768 and 1920x1080, before and after (`semaphore.ps1`): the red entry's preview beside the
+      track and away from it, turned with R / E through every way - green in every picture before, red in every one
+      after; the green entry green both times; the red post placed red both times, saved with its command 10,0,0,0.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
