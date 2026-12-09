@@ -76,6 +76,8 @@ void install_report();
 void install_launcher_layout();
 void log_summary();
 void install_surface_log();
+void install_draw_census();
+void draw_census_exit();
 void install_crash_marker();
 
 // crash_log.cpp's line for an exception nothing handled (the game ends)
@@ -264,11 +266,13 @@ BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID) {
         install_restart();   // after mods: takes its DialogBoxParamA entry
         install_update_check();   // after restart: takes its DialogBoxParamA entry
         install_report();   // the launcher's Report a problem, the masked error.log header (report.cpp)
+        install_draw_census();   // test mode, DrawCalls = 1: every drawing call counted (draw_census.cpp)
         install_surface_log();   // surfaces the game cannot make or lock, in LocoFix.log (surface_log.cpp)
         install_dpi_launcher();   // after update_check: the start window opens unaware (dpi_aware.cpp)
         install_launcher_layout();   // the launcher's layout: its rows moved into place, the last launcher hook (launcher_layout.cpp)
     } else if (reason == DLL_PROCESS_DETACH) {
         frame_limit_exit();
+        draw_census_exit();
     }
     return TRUE;
 }
