@@ -2036,7 +2036,10 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       `tools\mod_fields.py` describes the fields once and makes `src\LocoFix\mod_fields.h` and the editors' JSON schemas
       (`docs\schema\`) from it, `res_tool.py` reads it (dev/mods.md "One description of the fields"). Tables, RESTool's
       files and `mod.ini` work as before. `test_mods.py`: JSON cases word for word in C++ and Python (a thing in one
-      file, `base`, 34 mistakes, the manifest), MODDING.md's worked example, the round trips.
+      file, `base`, 34 mistakes, the manifest), MODDING.md's worked example, the round trips. A `"base"` may be a thing
+      of the same mod too (in any of its files or tables; a circle of bases is a mistake naming the files), and a thing
+      said twice inside one mod - its palette or a name in JSON and in palette.tsv or a strings.ini - is a mistake naming
+      both places (dev/mods.md "One thing, one place"); a type's row twice in one side table is now said in the report.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

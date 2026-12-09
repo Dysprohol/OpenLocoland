@@ -226,31 +226,49 @@ worked example; here is the rule.
   expected an error. The rows come after the tables' and RESTool's, in the order the files are read: `objects\` first -
   those `mod.json`'s `"order"` names first, in that order, the rest by name -, then `weapons\` and `sounds\`; within a
   file a thing's own row before the things written in it, depth first. The order is the order the new names are
-  numbered (a fresh game's numbers) and the palette's; `mod_convert.py` writes `"order"` so a converted mod numbers its
-  things as its tables did.
+  numbered (a fresh game's numbers) and the palette's. `"order"` is optional: without it the files are read by their
+  names (compared in ASCII, small letters first, then as written - `json_names`, `json_files`), so the same mod gives
+  the same numbers on every computer: nothing here depends on the file system's listing, the locale or the time (a
+  game played in lockstep by several players will need that). `mod_convert.py` writes `"order"` so a converted mod
+  numbers its things as its tables did.
 - *Things written in place.* Where a field names a thing (`linkNvid`, `weaponIndex`, an animation's `childNvid` and `sfx`:
   `REFERENCES` of `mod_fields.h`) an object there is a thing of its own, of the table the field names, named by its
   `"id"`, else from its place: `<owner>.link`, `<owner>.weapon`, `<owner>.<ANIMATION>.child`, `<owner>.<ANIMATION>.sfx`
   (stable from one start to the next, so maps keep their objects). It is a thing of the mod like any other
   (`mod:car.link` in `numbers.tsv`, a map's `.mods`, another mod's cell).
-- *`base`.* `"base": "game:25"` or `"base": "mod:name"` (a mod of `depends`) starts a thing as a copy of that one: every
-  field of its record (a float by its bits, `0x...`, so nothing is rounded), every animation that is not all zeros, as
-  cells of the row; the file's own fields then replace those, an animation's field by field, and `null` takes a field
-  or an animation away (zeros). A thing of the mod itself is not a base yet (it is not applied when its files are
-  read). The copied cells count among the report's values. A base's own numbers (its link, its weapon) are taken as they
-  are, without the warnings of "Links the report checks".
+- *`base`.* `"base"` starts a new thing as a copy of another of its kind, and the file's own fields then replace the
+  copy's, an animation's field by field; `null` takes a field or an animation away (zeros). The base may be one of the
+  game's (`"game:25"`) or of a mod of `depends` (`"mod:name"`) - every field of its record (a float by its bits,
+  `0x...`, so nothing is rounded), every animation that is not all zeros - or a thing of this mod (`"name"`, or
+  `"<this mod>:name"`, a thing written in place too: `"car.link"`), in any of its JSON files or its tables: the values
+  that thing's own rows give, its own base's taken in first. So the bases are taken in once every file is read
+  (`JsonThings::take_bases`, `res_tool.py` `json_bases`), whatever order the files come in; bases that go round in a
+  circle are a mistake naming the files ("objects\y.json: base: 'x': the bases go round in a circle - objects\x.json,
+  objects\y.json"). A copy shares what its base names (the base's gun, its weapon) unless it names its own. The copied
+  cells count among the report's values. A base's own numbers (its link, its weapon) are taken as they are, without
+  the warnings of "Links the report checks"; a weapon or a sound of the mod that is only a base counts as used.
+  `"base"` makes a new thing; to change one that exists there is `"changes"`, below.
 - *`changes`.* A file's thing with `"changes": "game:258"` (or `"mod:name"`) changes that thing instead of adding one, as
   a numbered row of a table does; things written in it are new. Not in a thing written in place, nor with `base`;
   `palette` and `names` are only for a new type.
 - *The palette and the names* (`ThingPalette`, `ThingName` of `ModResult`; `mods.cpp` `read_palette` and the names'
-  loop take them after `palette.tsv` and `strings.ini`, which win). A file's own type is offered (MODS, army 0) unless
+  loop). A file's own type is offered (MODS, army 0) unless
   its `"palette"` says `false`; a type written in place is not offered (a `-` row) unless it has a `"palette"` of its
   own (`true`, or `{"group": ..., "army": 0-3}`): it is a part - a gun, a wreck, a light's next phase -, and its icon in
   the user's cell shows it already. The tables keep their rule (a linked type is offered unless `-`), so no mod of
   today changes. `"names"`: `{"en": ..., "pl": ...}`, a language's code of two or three small letters.
-- *One name, one place.* Within a mod a name defined in a JSON file and in a table row (or `OBJ.ini`) is an error naming
-  both ("objects\car.json: car is defined in objects.tsv:2 too - a name is defined once, in a table or in a JSON
-  file"), and so is one defined in two JSON files. Across mods the order decides, as today.
+- *One thing, one place* (decision 9 of the plan, for everything a mod says of a thing). Inside one mod a thing is
+  defined once, and each of its values said once: a mistake that leaves the mod out and names both places. A name
+  defined in a JSON file and in a table row (or `OBJ.ini`): "objects\car.json: car is defined in objects.tsv:2 too - a
+  name is defined once, in a table or in a JSON file"; in two JSON files the same. A value given by a JSON file and by a
+  table or RESTool's file differently ("this mod gives ... another value already"). A thing's place in the palette in
+  its JSON file and in `palette.tsv` ("objects\car.json (palette): car has a row in palette.tsv:2 too"), its name in a
+  language in its `"names"` and in that language's `strings.ini` (`json_doubles`); a part written in place that says
+  nothing of its palette gives no palette, so `palette.tsv` may offer it. When `colours`, `events` or an icon come into
+  the JSON files, the same rule. Within the tables themselves the old rule stays, so the mods of today load as they did:
+  a type's later row is taken - and `logs\mods.txt` now says it of the side files ("p5:t: palette.tsv:3: a row of t
+  again (also palette.tsv:2) - the later is taken; a thing is said once"; the same of `colours.tsv`, `events.tsv` and a
+  `strings.ini`'s `[Units]`). Across mods the order decides, as today.
 - *Mistakes* leave the mod out whole and name the file, the path in it, what was found and what was expected:
   `objects\car.json: linkNvid.weaponIndex.reloadTime 'soon': not a number`, `objects\car.json:3:3: a comma is missing
   before this` (a mistake of the text: its line and column), `objects\x.json: names.EN: a language is its code`.

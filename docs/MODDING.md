@@ -359,8 +359,10 @@ Read it from the top:
 - `"format": 1` starts every file. It tells the game which way the file is written; a game too old for a file says
   so in `logs\mods.txt` instead of misreading it.
 - `"base": "game:25"` starts the car as a copy of the game's mortar car, VID 25 - its size, hit points, speed,
-  picture, animations, everything. The lines after it change only what is different. Without a `base` a new thing
-  starts from zeros, as a new row of a table does, and you give every value it needs.
+  picture, animations, everything. The lines after it change only what is different. A base can also be one of your
+  own things - `"base": "car"` for a second car like this one, in any of your files - or another mod's (`"other:car"`,
+  with that mod in `"depends"`). Without a `base` a new thing starts from zeros, as a new row of a table does, and you
+  give every value it needs. `"base"` always makes a new thing; to change one of the game's, see `"changes"` below.
 - The keys are the tables' column names (`maxHp`, `imageFile`, `childZ`; RESTool's `MaxHP` works too), and the values
   are what the cells hold. Paths are written with `/` (`vid/mortar_gun.vid`): JSON takes `\` for something else.
 - A thing of the game is `game:` and its number (`game:342`, Charybdis's shell; `game:52`, its mortar's shot). One of
@@ -376,10 +378,20 @@ Read it from the top:
 - `"palette"` puts it in the editor's palette, as `palette.tsv` would. A thing you write at the top of a file is
   offered in the MODS group if you say nothing, and `"palette": false` hides it. A thing written in place - a gun, a
   wreck, a light's next phase - is hidden unless it has a `"palette"` of its own.
-- `"names"` are the names the player sees, by language. A `lang\<language>\strings.ini` still works and comes first,
-  so a translator can add a language without touching your files.
+- `"names"` are the names the player sees, by language. A `lang\<language>\strings.ini` still works, so a translator
+  can add a language without touching your files - but not for a language your file names already.
 - `"note"` is a comment the game skips, and so are `// ...` and `/* ... */`. A comma after the last item is fine
   too. Keys starting with `x-` are yours, for your own tools.
+
+**Say each thing once.** Inside one mod everything about a thing is said in one place: a name is defined by one file
+or one table row, a value given once, the palette in the file or in `palette.tsv`, a name in a language in the file or
+in that language's `strings.ini`. Said twice, the mod is left out and `logs\mods.txt` names both places, so nothing
+wins in silence.
+
+**The order of your things.** The game numbers your new things in the order it reads them: `objects\` by the files'
+names (the same on every computer), the things written in a file right after it. `"order": ["mortar", "car"]` in
+`mod.json` reads those files first, in that order - it is also their order in the editor's palette. You can leave it
+out.
 
 **Changing one of the game's things** is a file with `"changes"` instead of a name of its own:
 
