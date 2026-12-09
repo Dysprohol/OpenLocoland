@@ -555,6 +555,9 @@ is 35 with a user name of 6) takes them; a pack's text of such a
 map is not a problem, its file names being short (`objectives.txt`). Past 259 the file is not found, as if it
 were not there: the campaign's page shows the mission as not there and says why ("This map is no longer in the
 maps folder", `map_folder_problem`), and a pack's own text past it is read in English (its copy not found).
+Checked in the test rig (a game folder of 28 characters): a campaign and a map of 64 characters (the `.lgc` at
+244) and a campaign of 79 (the `.lgc` at 259) were listed, started from the page and their scripts compiled; a
+campaign of 82 (the `.lgc` at 262) was listed, and its mission said "not there" with that reason.
 
 The menu's script cannot list folders nor read an ini: it asks LocoFix (the hook of `Script_CallExtern`,
 `restart.cpp`) - `CampaignCount()` (extern 234: looks through `maps\` again, the folders with a

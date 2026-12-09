@@ -1963,8 +1963,17 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       file of the player's keeps the old folder whole. `custom_story` is not a map on the custom maps page nor a
       name for one (`NameCampaigns`, every pack). The mods a campaign's map brings along (`<map>\mods\`) are found
       too - before, only those of a map at `maps\<map>\`. File > Play the map of a campaign's map opens its
-      briefing and plays it (before, the menu made its file as `maps\<folder>\<folder>.map` of a single map and found
-      nothing): `EditorBriefing(1)` gives the map's file.
+      briefing and plays it: `EditorBriefing(1)` gives the map's file (the menu made it as `maps\<folder>\<folder>.map`,
+      a single map's, which a campaign's map is not). Checked in the test rig: the page lists Alternative Story from
+      the new place, mission 1's briefing in English and in Polish (the pack's text), the mission starts and a win
+      records 1 / 10; a campaign copied to the old place is listed and its mission starts, a copy of Alternative
+      Story left at the old place is not listed; the custom maps page lists POLIGON and a single map copied in by
+      hand and no campaign folder; the editor opens the campaign's map, Run the level, BACK TO THE EDITOR, saves it
+      as a single map (its paths its own, the campaign's files unchanged), Play the map (its briefing, the start,
+      back to the editor); names of 64 and paths up to 259 characters load (formats.md). An update from the
+      published v0.2.15-beta.1 Setup with mission 1 won: one Alternative Story, mission 1 still won, the old
+      folder gone, the high score table byte for byte at the new place; with a file of the player's in the old
+      folder: the folder kept whole, still one Alternative Story on the page.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
