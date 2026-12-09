@@ -1,4 +1,4 @@
-// The game's logic and the drawing kept apart (engine.md "What the game's logic may touch"; changes.md 203-204).
+// The game's logic and the drawing kept apart (engine.md "What the game's logic may touch"; changes.md 203-205).
 //
 // The wind is simulation: Object_ComputeMove drifts the objects of VID flag 0x1000 by Graphics.wind and its direction,
 // Object_Action turns objects to it. During a squall (ENV_SQUALL 0x80) Graphics_UpdateSquall
@@ -18,7 +18,13 @@
 // with game data), so no original mission reaches it - a mod's VID could. Here the action always takes the ground's
 // branch, the one computed from the world (0x418c49: jne -> jmp).
 //
-// Test mode: LOCOFIX_TEST_LOGIC_OLD=squall,class7 keeps those (any of them) the engine's way.
+// Object_Construct (0x4457e0) kept bits 16-31 of an object's flags from the memory the object was made in (it ORs
+// the army into the flags it found, 0x445905, and later keeps flags & 0xffff0c00), so they held whatever the heap had
+// there, different from run to run. No code of the exe or of LocoFix reads them (none tests object flags above 0x8000,
+// no action returns the whole flags, a saved map stores only the army), so nothing followed from it; still, the game's
+// state should hold nothing the heap decides: the constructor starts from 0 (mov edx,[esi+0x28] -> xor edx,edx).
+//
+// Test mode: LOCOFIX_TEST_LOGIC_OLD=squall,class7,flags keeps those (any of them) the engine's way.
 #include "patch.h"
 
 #include <cstring>
@@ -30,6 +36,7 @@ constexpr uintptr_t RUN_CALL_DRAW_SCENE = 0x423a0f;   // GameWorld_Run: call Gra
 constexpr uintptr_t SCENE_CALL_SQUALL = 0x40f6a7;     // Graphics_DrawScene: call Graphics_UpdateSquall
 constexpr uintptr_t UPDATE_SQUALL = 0x4102d0;
 constexpr uintptr_t CLASS7_ON_SCREEN_TEST = 0x418c49;   // jne 0x418ce6: the point left of the view -> the ground
+constexpr uintptr_t CONSTRUCT_FLAGS_READ = 0x445905;    // mov edx,[esi+0x28]: the flags the new object's memory had
 
 using DrawScene_t = void(__fastcall*)(void* g, void* edx, int draw);
 using UpdateSquall_t = void(__fastcall*)(void* g, void* edx);
@@ -80,5 +87,15 @@ void install_logic_side() {
         patch::write(CLASS7_ON_SCREEN_TEST, to_ground, sizeof to_ground);
     } else {
         patch::log("skipped Class7_Action's shot from the ground: unexpected bytes");
+    }
+    // Object_Construct: the flags start from 0
+    const uint8_t flags_read[] = {0x8B, 0x56, 0x28};   // mov edx,[esi+0x28]
+    const uint8_t flags_zero[] = {0x33, 0xD2, 0x90};   // xor edx,edx / nop
+    if (old_way("flags")) {
+        patch::log("test: an object's flags keep bits 16-31 of its memory (the engine's way)");
+    } else if (patch::check(CONSTRUCT_FLAGS_READ, flags_read, sizeof flags_read)) {
+        patch::write(CONSTRUCT_FLAGS_READ, flags_zero, sizeof flags_zero);
+    } else {
+        patch::log("skipped an object's flags from 0: unexpected bytes");
     }
 }
