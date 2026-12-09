@@ -138,10 +138,11 @@ of the picture, in three parts - the picture, the game, the updates - and the bu
   offered: in full screen, part of the picture would be out of the mouse's reach.
 - **Full screen** - the box to its left. Untick it and the game runs in a **window**. The window
   remembers where it was.
-- **Graphics** - the list under the resolution: how the picture is drawn. **Automatic**, the default,
-  is right for most computers. If some pictures come out white, like the ground or the bar's icons, pick
-  **DirectX 12** (it helped on an AMD card) or **DirectX 11**. It takes effect when you press OK, and an
-  update keeps it.
+- **Graphics** - the list under the resolution: what draws the picture. **LocoFixDraw**, the default, is
+  OpenLocoland's own and the one we test; it needs Direct3D 11, which any Windows 10 or 11 has, even
+  without a proper graphics card. Below it are the drawing layers you put into the game's `draw` folder
+  yourself, if any - see [other drawing layers](#other-drawing-layers), which the **?** beside the list
+  opens. It takes effect when you press OK, and an update keeps it.
 - **FPS counter** and **Frame limit** - the row under Graphics. The counter is a small number at the top
   of the screen. The limit is how many frames a second the game draws: 60 at first, ∞ means no limit. In
   the editor's quick test (QUICK TEST, NO SAVE, Ctrl+R) the counter also shows the mission's time.
@@ -1459,8 +1460,58 @@ arched bridge or a span onto it.
   Discord.
 - **Full screen.** It works, but windowed mode is the tested one. If the screen stays black, untick
   "full screen" in the launcher.
+- **The picture looks wrong.** Try a window first, then another drawing layer (below), and tell us
+  with **Report a problem** - the report says which layer drew.
+
+### Other drawing layers
+
+The game draws its picture through a *drawing layer*. Ours, **LocoFixDraw**, comes with the game and is
+the one we support. Up to version 0.2.14 OpenLocoland drew through **dgVoodoo2** by Dege instead, and
+some other programs can do the same job. If ours gives you trouble on your computer, you can try one of
+them - at your own risk: it is somebody else's program, it runs with the game's rights, and we cannot
+help with it. We do not download or share any of them; get them from their own pages.
+
+**The `draw` folder.** Each layer lives in a folder of its own in `draw\` of the game folder (**Game
+folder** in the launcher opens the game folder): `draw\dgVoodoo\`, for example. The launcher's Graphics list shows every such
+folder by its name, under LocoFixDraw. An update from 0.2.14 or older has already put the dgVoodoo2 you
+had into `draw\dgVoodoo\`, so you can go back to it in the list; if you had picked DirectX 11 or 12
+there, the update picked dgVoodoo2 for you again.
+
+**Putting one in, dgVoodoo2 as the example:**
+
+1. Download dgVoodoo2 from its page, [dege.freeweb.hu/dgVoodoo2](https://dege.freeweb.hu/dgVoodoo2/),
+   and unpack the zip somewhere.
+2. Make the folder `draw\dgVoodoo` in the game folder.
+3. Copy into it, from the zip's `MS\x86` folder (the 32-bit ones - Locoland is a 32-bit game),
+   `DDraw.dll` and `D3DImm.dll`.
+4. Optional: a text file `layer.ini` in the same folder, so the list shows a name you like:
+
+       [layer]
+       name = dgVoodoo 2.87
+       file = DDraw.dll
+
+   Without it the list shows the folder's name, and `DDraw.dll` is the file used.
+5. Start the game, pick it under Graphics and press OK. To go back, pick LocoFixDraw.
+
+dgVoodoo2's own settings are its `dgVoodoo.conf` in that folder; its control panel (`dgVoodooCpl.exe`
+from the zip) writes one. What OpenLocoland used: scaling "stretched, keep aspect ratio", full screen
+"fake" (a window the size of the screen), the desktop bit depth 16, no watermark.
+
+**Other layers.** The same way works for any program that comes as a 32-bit `DDraw.dll` for DirectDraw 7
+and Direct3D 7, for example [dxwrapper](https://github.com/elishacloud/dxwrapper) or
+[DDrawCompat](https://github.com/narzoul/DDrawCompat). We have not tried those with Locoland.
+
+**If nothing draws.** When LocoFixDraw cannot start at all on a computer (no Direct3D 11, not even the
+software one), the game says so and draws through the first layer of `draw\` instead, or through
+Windows' own DirectDraw when there is none.
+
+**A copy installed as it is** (another program file: the Italian CD, the English beta/demo) has none of
+OpenLocoland's changes, so no LocoFixDraw and no `draw` folder either. Windows' own DirectDraw does not
+draw this game well, so put a layer's DLLs right beside `Locoland.exe` there - dgVoodoo2's `DDraw.dll` and
+`D3DImm.dll`. An update leaves the dgVoodoo2 an older OpenLocoland put there where it is.
 
 ---
 
 OpenLocoland is an unofficial project; Locoland belongs to its rights holders (Gromada, ESDigital
-Games, Alawar). It uses dgVoodoo2 by Dege for the graphics on current Windows.
+Games, Alawar). It draws through its own layer, LocoFixDraw; up to version 0.2.14 it used dgVoodoo2 by
+Dege for the graphics on current Windows.

@@ -79,8 +79,8 @@ updates** in the launcher finds a newer release and asks before it downloads and
   language. Volunteers can translate the game into their own language without git (see
   [TRANSLATING.md](docs/TRANSLATING.md)).
 - **A launcher** that shows the version you have, checks for updates and asks before it installs one,
-  lets you pick the graphics (Automatic, DirectX 11, DirectX 12), and packs the logs for a problem
-  report.
+  lets you pick what draws the picture - our own LocoFixDraw, or another drawing layer you add (see
+  [Other drawing layers](docs/GUIDE.md#other-drawing-layers)) - and packs the logs for a problem report.
 - **An OpenLocoland logo at the start** in place of the original intro movies; any key or a click
   skips it.
 - **Two extras, off by default**: the developers' cheat keys and all missions open from the start
@@ -157,7 +157,7 @@ your browser when you click it.
 Bugs and ideas are welcome in [Issues](https://github.com/Dysprohol/OpenLocoland/issues) and on
 [Discord](#discord). **Report a problem** in the launcher packs what a bug report needs into a zip on
 your desktop: OpenLocoland's version, which copy of the game you have, Windows' version, the
-processor, the memory, the graphics card with its driver, the game's and dgVoodoo2's settings, and
+processor, the memory, the graphics card with its driver, the game's settings and the drawing layer in use, and
 what went wrong while the game ran. It never holds your name or anything else about you: the path of
 your user folder is written as `<user>`, and no save, map or other file of yours goes in. Nothing is
 sent anywhere by itself - you attach the zip to an issue on GitHub yourself (the launcher asks before
@@ -170,8 +170,9 @@ Nobody has the source code of Locoland, so the work started with the program its
 step the engine's functions got names and descriptions: how the trains drive,
 how a map is stored, how the mission scripts run. The fixes are written in C++ in `LocoFix.dll`,
 which the original program loads at start, so the game stays itself and keeps working at every
-step. Graphics go through [dgVoodoo2](http://dege.freeweb.hu/dgVoodoo2/), which turns the old
-DirectX 7 into something today's Windows draw properly.
+step. The picture is drawn by LocoFixDraw, a DirectDraw 7 and Direct3D 7 of our own on Direct3D 11, so
+the old DirectX 7 game draws properly on today's Windows; up to v0.2.14 that was the job of
+[dgVoodoo2](https://dege.freeweb.hu/dgVoodoo2/).
 
 Along the way the authors' own map editor turned up inside the engine - the mode they made the
 campaign with, switched off in the game they sold. OpenLocoland switches it back on and builds the
@@ -231,7 +232,7 @@ I, Dysprohol, the author of OpenLocoland, would like to thank everyone who helpe
 ## Credits
 
 * **Locoland** was originally developed by Gromada and published by ESDigital Games.
-* **dgVoodoo2** was created by Dege.
+* **dgVoodoo2**, which drew the game up to v0.2.14, was created by Dege.
 
 ## ☕ Support
 
@@ -246,4 +247,4 @@ The licence covers our own work in this repository; the installed game has it as
 
 *Disclaimer: This is an independent, non-commercial fan project. It is strictly not affiliated with, endorsed by, or connected to Gromada or ESDigital Games. Locoland and all related assets are the property of their respective rights holders.*
 
-*dgVoodoo2 is subject to its own license terms. See [`external/dgVoodoo2/NOTICE.md`](external/dgVoodoo2/NOTICE.md) for details.*
+*The copy of dgVoodoo2 in this repository (for development; Setup does not carry it) is subject to its own license terms. See [`external/dgVoodoo2/NOTICE.md`](external/dgVoodoo2/NOTICE.md) for details.*

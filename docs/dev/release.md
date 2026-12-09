@@ -37,8 +37,8 @@ from their own Steam copy, as `build.py` does it for a developer.
    `tools\icon` and `tools\editions`; the test rig's PowerShell scripts, the tests, the Ghidra scripts and
    the release tools are not in Setup (until 2026-12-04 the whole `tools\` was, and Kaspersky's sandbox
    reported a PowerShell detection for the Setup of v0.2.14-beta.5, which never runs PowerShell),
-   `external\dgVoodoo2\` (the two DLLs and the notice), `LICENSE` (the licence texts go into the
-   game folder, "The package's shape"),
+   `LICENSE` (the licence text goes into the game folder, "The package's shape") - no drawing layer of anyone
+   else since v0.2.15: `external\dgVoodoo2\` stays the developers' (engine.md "The gateway of the drawing layers"),
    `LocoFix.dll`, `version.txt` and `payload.txt` (the list of the payload's files, which Setup checks before it builds); a file with an extension of the game's files (`.exe`, `.res`,
    `.vid`, `.map`, `.bmp`, `.wav`, `.ogg` ...) stops the release,
 4. the payload goes into Setup as ONE file, `payload.zip` (`release.pack_payload`: names sorted, one fixed
@@ -409,14 +409,14 @@ only it), and set `PREFER_SETUP_ZIP = true` in a version whose launchers should 
 Not done: building PyInstaller's bootloader from its source (the exe would not share the stock
 bootloader's bytes, which many unrelated programs carry); code signing, which needs a certificate.
 
-Every game folder - a `build.py` build, an install, an install "as it is" - has two plain text
-files in its root beside the game's (`build.NOTICES`, `build.copy_notices`): `OpenLocoland-LICENSE.txt`,
+Every game folder - a `build.py` build, an install, an install "as it is" - has a plain text
+file in its root beside the game's (`build.NOTICES`, `build.copy_notices`): `OpenLocoland-LICENSE.txt`,
 the repository's `LICENSE` as it is - our licence, GPLv3, which covers our work only; the name says
-whose licence it is, so it is not taken for the game's - and `dgVoodoo2-NOTICE.txt`,
-`external/dgVoodoo2/NOTICE.md` as it is, dgVoodoo2's terms next to its two DLLs. Each text has one
-copy in the repository; the payload carries `LICENSE` at its root and the notice in
-`external\dgVoodoo2\`, so `payload.txt` and the check of Setup's files before the build
-(`installer.missing_own_files`) cover both. They are ours for every rule: the install's record
+whose licence it is, so it is not taken for the game's. Up to v0.2.14 `dgVoodoo2-NOTICE.txt`,
+`external/dgVoodoo2/NOTICE.md` as it is, stood beside it, dgVoodoo2's terms next to its two DLLs; Setup carries
+no dgVoodoo2 now, and an update moves that notice with the DLLs into `draw\dgVoodoo\` (only a `--dev` build
+puts the repository's copy there). The text has one copy in the repository; the payload carries `LICENSE` at its
+root, so `payload.txt` and the check of Setup's files before the build (`installer.missing_own_files`) cover it. They are ours for every rule: the install's record
 (`files` of `OpenLocoland.json`) lists them, so a version that stopped writing one would remove it
 on its update; the clean-up never takes them for a file of the Steam folder an older build copied
 (`build.OWN_ROOT_FILES`, the `ours` of `clean_up`); an update over an install without them (up to
@@ -551,8 +551,7 @@ not legal advice):
 as publisher, "©2015 ESDigital Games Ltd", with the trademark shared with Alawar
 Entertainment. Steam ships six languages: English, German, Hungarian, Polish, Portuguese,
 Russian. Our licence, the GPLv3 of `LICENSE`, covers our own work only; in the game folder it is
-`OpenLocoland-LICENSE.txt`, named so it is not read as the game's licence, with dgVoodoo2's own
-terms beside it in `dgVoodoo2-NOTICE.txt` ("The package's shape").
+`OpenLocoland-LICENSE.txt`, named so it is not read as the game's licence ("The package's shape").
 
 **Working on one's own copy.** EU law (Directive 2009/24/EC, in Poland art. 75 of the
 copyright act) lets the lawful user decompile a program to correct its errors (art. 5(1);
@@ -567,7 +566,9 @@ the early OpenRCT2 are shared:
 - an installer that applies the exe and data patches to the player's own Steam copy at
   install time (what `build.py` does) - `Setup.exe` of "Release";
 - dgVoodoo2 `DDraw.dll` and `D3DImm.dll` unmodified - its readme (2.87.5) allows shipping
-  "a game or game mod with unmodified individual dgVoodoo components"; credit Dege;
+  "a game or game mod with unmodified individual dgVoodoo components"; credit Dege. Setup carried them up to
+  v0.2.14; since then it carries no drawing layer of anyone else (the repository keeps its copy for the
+  developers), and the guide links to the layers' own pages;
 - a map a player made and lets the project ship (Shen-Ka-Doo by owczar, the first mission of
   Alternative Story: his word, 2026-12-01; credited in `lang/thanks.txt` and as the author of the
   commit that adds it), as its tables, script and texts - without what of it is the game's: the part

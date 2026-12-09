@@ -10,9 +10,15 @@ runtime is linked statically, the exe has no relocations (always at 0x400000). I
 DirectDraw 7 + Direct3D 7 (16-bit), DirectSound, OGG music, movies through DirectShow.
 
 **Graphics and dgVoodoo.** On Windows 10/11 the system DirectDraw does not set the 16-bit
-mode (`Couldn't set the display mode`) and corrupts the picture, so dgVoodoo2 is a
-permanent part of the game - it translates DirectX 7 to modern APIs. Settings in
-`game/dgVoodoo.conf`: `AppControlledScreenMode = true` (the game picks the mode),
+mode (`Couldn't set the display mode`) and corrupts the picture, so up to v0.2.14 dgVoodoo2 was a
+permanent part of the game - it translates DirectX 7 to modern APIs. Since then the game draws through
+LocoFix's own layer, LocoFixDraw (engine.md "LocoFixDraw, our own drawing layer"), and Setup carries no
+dgVoodoo2: an update moves the one an older install put beside the exe into `draw\dgVoodoo\`, a choice of
+the launcher among the player's own layers (engine.md "The gateway of the drawing layers"); `build.py
+--dev` puts the repository's copy (`external/dgVoodoo2`, with its `dgVoodoo.conf`, until then
+`game/dgVoodoo.conf`) there for the test rig's comparisons. A game installed as it is (another exe, no
+LocoFix) gets no layer: the player puts one beside its exe. The settings it was shipped with, in
+`external/dgVoodoo2/dgVoodoo.conf`: `AppControlledScreenMode = true` (the game picks the mode),
 `DesktopBitDepth = 16` (without it the launcher blocks windowed mode because the desktop
 depth differs from the game's), `CenterAppWindow = true`, `Bilinear2DOperations = false`
 (with it on dgVoodoo filters every Blt and shifts the window's picture by a pixel, see

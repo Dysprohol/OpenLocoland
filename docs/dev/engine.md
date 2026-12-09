@@ -289,6 +289,43 @@ game's window in turn to 800x600, 1600x900, 1280x1024 and 1024x768, minimise and
 `LOCOFIX_TEST_SCREEN` (`test_game.ps1 -TestScreen`) stands for a bigger monitor in the layer's mode list too, so a mode
 bigger than the test rig's screen can be played full screen there, scaled down to the real monitor.
 
+**The gateway of the drawing layers** (`src/LocoFix/draw_gateway.cpp`). One place decides who answers the exe's two
+DDRAW imports: LocoFix puts its own functions into both import slots when it loads and decides at the game's first
+DirectDraw call (the enumeration before the launcher), and again at the launcher's OK. The layers, as the launcher's
+Graphics list shows them (`options.cpp`): **LocoFixDraw** first, the default; then every folder of `draw\` in the
+game folder that holds a layer - its DLLs and `layer.ini` (`[layer]` `name` the list shows, `file` the DLL that
+exports `DirectDrawCreateEx` and `DirectDrawEnumerateExA`, `note`; without one the folder's name and `DDraw.dll`);
+a `DDraw.dll` beside the exe (not Windows' own: the exe's import loaded it); under Wine, Wine's own DirectDraw. An
+outside layer's DLL is loaded by its full path when it is chosen, after the folder's other DLLs (dgVoodoo2's
+`DDraw.dll` asks for `D3DImm.dll` by name, which then finds the loaded one), with the folder as the DLL directory;
+the exe's static import still loads a `DDRAW.dll` at start - Windows' own when nothing lies beside the exe -, unused.
+The choice is `DrawLayer` (text) in the game's key; without one (an install up to v0.2.14) the old `GraphicsApi`
+stands for it: 1 or 2 (dgVoodoo2 on DirectX 11 / 12, which a player picked for a reason) is `draw\dgVoodoo\` when
+it is there, its `OutputAPI` written into that folder's `dgVoodoo.conf`; 0 (Automatic, which every launcher's OK
+saved), 3 or none is LocoFixDraw. The launcher's OK saves `DrawLayer` and, for an older LocoFix, `GraphicsApi` (3 for
+LocoFixDraw, else 0). Picking another layer than LocoFixDraw says once that it is somebody else's program running
+with the game's rights and that only LocoFixDraw is supported; the "?" beside the list opens the guide's "Other
+drawing layers" (`draw_guide_url` of the pack: PRZEWODNIK.md for Polish, GUIDE.md otherwise). When LocoFixDraw can
+make no Direct3D 11 device at all, not even WARP, it says so in `LocoFix.log` and in a message (not in test mode) and
+the game draws through the first outside layer there is (a folder of `draw\`, the DLL beside the exe), else
+Windows' own DirectDraw. `LocoFix.log` lists the layers found ("drawing layers: LocoFixDraw, draw\dgVoodoo, Windows'
+own (the exe's DDRAW.dll: ...)") and names the one in use in the line problem reports quote, "drawing layer:
+LocoFixDraw (OpenLocoland's own)" or "drawing layer: draw\dgVoodoo - ...DDraw.dll, somebody else's program (only
+LocoFixDraw is supported), dgVoodoo2's"; the report's summary (`report.cpp`) has the exe's `DDRAW.dll`, the folders of
+`draw\` with a `dgVoodoo.conf`'s settings and the launcher's choice. Setup carries no layer of anyone else (build.py:
+an update moves the dgVoodoo2 of an install up to v0.2.14 into `draw\dgVoodoo\`, release.md "What Setup does").
+
+Our fixes that are tuned to dgVoodoo2's behaviour, and where each is active:
+
+| fix | LocoFixDraw | dgVoodoo2 (in `draw\`, or beside the exe) | any other layer | why |
+|---|---|---|---|---|
+| the lock rule without a lock: fixes 58-61, 104, 106-108 (`minimap.cpp`, `layer10_lock.cpp`, `soft_overlay.cpp`, `editor_edit.cpp`) | on | on | off: the engine's own locks (`perf::g_unknown_lock_rule`, `perf.h`) | they reproduce dgVoodoo2's 2 x 2 write-back ("Locks under dgVoodoo"), which LocoFixDraw keeps to the pixel; another layer's rule is not known, and a real lock is right under any DirectDraw |
+| fixes 54-57, 103, 105 (lights, depth, lists, script references) | on | on | on | plain DirectDraw / Direct3D 7 calls that draw what the engine draws; no layer's rule in them |
+| lost surfaces (`lost_surfaces.cpp`, F22) | on, never fires (no surface is ever lost) | on | on | it answers what any DirectDraw reports (`DDERR_SURFACELOST`) |
+| scaling of the logical screen (`screen_scaling.cpp`, `zoom_view.cpp`; fix 23) | on | on (with `Bilinear2DOperations = false` in its conf) | on | nearest Blt stretches and filtered quads of Direct3D 7 - right on any layer; dgVoodoo2's filtered Blts were the reason for fix 23 |
+| `dgVoodoo.conf` (`options.cpp` up to v0.2.14: `OutputAPI` written at every start) | - | once, at the move of an old install (`draw_gateway.cpp`) | - | the conf belongs to dgVoodoo2's folder; the launcher no longer writes it |
+| the windowed test skipped (`window.cpp`, 0x40d950) and the mode list (`resolutions.cpp`, `mode_list.cpp`) | on | on | on | they decide from the screen, not from the layer |
+
 Worth knowing when changing it: `Graphics_Init` always clears the flags 0x10 (Windows
 cursor drawn with GDI), 0x20 (software device) and 0x40 (triple buffering), so those paths
 are dead code. Effects 4 (`OPEN_WINDOW`) and 8 (`SCALE_WINDOW`) have no drawing code;

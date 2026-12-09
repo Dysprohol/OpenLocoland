@@ -2191,6 +2191,30 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       changed: the x87 precision differs between dgVoodoo and LocoFixDraw (engine.md).
       The interface's objects (state bar, side tiles, panels, message lines, mouse tip, route markers) take the
       drawing's numbers too, and the empty slots `Graphics_DrawVid`'s stand-in leaves in a layer list are taken back.
+  197. the gateway of the drawing layers, LocoFixDraw the default (`draw_gateway.cpp`, `options.cpp`,
+      `launcher_layout.cpp`, `report.cpp`, `perf.h`, `lang/*/language.ini`; engine.md "The gateway of the drawing
+      layers"). One place answers the exe's two DDRAW imports: LocoFixDraw, or a layer the player put into
+      `draw\<name>\` of the game folder (its DLLs and a `layer.ini` with the name to show), loaded by its full path;
+      a `DDraw.dll` beside the exe; under Wine, Wine's own DirectDraw. The launcher's Graphics list shows LocoFixDraw
+      first and each layer by its name, says once that another layer is somebody else's program running with the
+      game's rights and that only LocoFixDraw is supported, and its "?" opens the guide's "Other drawing layers"
+      (`DrawLayer` in the registry; the old `GraphicsApi` 1 / 2 - dgVoodoo2 on DirectX 11 / 12 - becomes
+      `draw\dgVoodoo\` with that `OutputAPI` in its conf, everything else LocoFixDraw). With no Direct3D 11 device
+      at all, LocoFixDraw says so and the game draws through the first layer of `draw\`, else Windows' own
+      DirectDraw. The fixes that do dgVoodoo2's lock rule without a lock (58-61, 104, 106-108) give the locks back
+      to the engine under a layer that is neither LocoFixDraw nor dgVoodoo2. `LocoFix.log` names the layer in use
+      ("drawing layer: ..."), the problem report's summary the layers of `draw\`. Test mode: `DrawLayerFail` = 1 (no
+      device), `LOCOFIX_TEST_LAUNCHER` = 1 (the Graphics list's lines and pictures of the launcher at OK).
+  198. Setup carries no dgVoodoo2 (`build.py`, `installer.py`, `release.py`; release.md "The package's shape",
+      build.md "Graphics and dgVoodoo"): a fresh install has no drawing layer but LocoFixDraw; an update of an install
+      up to v0.2.14 moves its `DDraw.dll`, `D3DImm.dll`, `dgVoodoo.conf` and `dgVoodoo2-NOTICE.txt` from beside the
+      exe into `draw\dgVoodoo\` with a `layer.ini`, so the player's picture of before stays a choice of the launcher;
+      the exe's import then loads Windows' own `DDRAW.dll`, unused. A game installed as it is (another exe, no
+      LocoFix) gets no layer: the dgVoodoo2 an older install put beside its exe stays there, and Setup's last line
+      and the guide say to put one there. `build.py --dev` puts the repository's dgVoodoo2 (`external/dgVoodoo2`,
+      its conf moved there from `game/`) into `draw\dgVoodoo\` for the test rig's comparisons; the licence file
+      Setup ships is only `OpenLocoland-LICENSE.txt`. The guides (GUIDE.md, PRZEWODNIK.md) have "Other drawing
+      layers", the README a line pointing to it.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
