@@ -62,7 +62,9 @@
 #              many GB (default 16; set when it starts) - the guest's disk lives on the host's disk
 # -MaxWait     minutes a job may wait in the queue before this script withdraws it (default 120)
 # -IdleMinutes the box shuts itself down after this long without a job (default 10; set when it starts)
-# -DgVoodoo    values set in the guest's copy of dgVoodoo.conf, e.g. @{ OutputAPI = "d3d11warp" }
+# -DgVoodoo    values set in the guest's copy of dgVoodoo.conf, e.g. @{ OutputAPI = "d3d11warp" } - since v0.2.15 a
+#              --dev build's draw\dgVoodoo\dgVoodoo.conf, and dgVoodoo2 draws only with -Registry @{ DrawLayer = "dgVoodoo" }
+#              (GraphicsApi 0 is LocoFixDraw now; its own WARP: -Registry @{ DrawLayerWarp = 1 })
 # -Warp        the same as -DgVoodoo @{ OutputAPI = "d3d11warp" }: Direct3D 11 in software (WARP). The box
 #              itself always has the GPU: Windows Sandbox 0.8 ignores <VGpu>Disable</VGpu>
 # -Status      the box, its agent, the running jobs and the queue with why each waits

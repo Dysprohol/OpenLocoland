@@ -65,8 +65,11 @@ try {
     Log "game $($job.Game) -> $game in $([int]((Get-Date) - $t).TotalSeconds) s (robocopy $LASTEXITCODE)"
     if (-not (Test-Path "$game\Locoland.exe")) { throw "no Locoland.exe in $($job.Game)" }
     if ($job.DgVoodoo) {
-      # values of dgVoodoo.conf in the guest's copy (the next job's copy gets the built file back)
-      $conf = Join-Path $game "dgVoodoo.conf"; $text = [IO.File]::ReadAllText($conf)
+      # values of dgVoodoo.conf in the guest's copy (the next job's copy gets the built file back): a --dev build's
+      # draw\dgVoodoo\ since v0.2.15 (chosen with -Registry @{ DrawLayer = "dgVoodoo" }), beside the exe before
+      $conf = Join-Path $game "draw\dgVoodoo\dgVoodoo.conf"
+      if (-not (Test-Path $conf)) { $conf = Join-Path $game "dgVoodoo.conf" }
+      $text = [IO.File]::ReadAllText($conf)
       foreach ($v in $job.DgVoodoo.PSObject.Properties) {
         $re = "(?m)^" + [regex]::Escape($v.Name) + "(\s*)=.*$"
         if (-not [regex]::IsMatch($text, $re)) { throw "dgVoodoo.conf has no setting $($v.Name)" }
