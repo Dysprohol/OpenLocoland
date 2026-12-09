@@ -29,6 +29,7 @@
 #include <cstring>
 #include <iterator>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -1490,6 +1491,96 @@ inline bool resolve(const State& st, int table, const std::string& text, const s
     return true;
 }
 
+// The mod's new types whose names are most like `id` (the longest same start, at least 3 letters and half the longer
+// name): those a mistyped name probably meant. In the order the mod adds them.
+inline std::vector<std::string> named_like(const std::string& id, const std::vector<std::pair<std::string, int>>& types) {
+    std::vector<std::string> out;
+    size_t best = 0;
+    for (const auto& [type, n] : types) {
+        size_t k = 0;
+        while (k < id.size() && k < type.size() && id[k] == type[k]) ++k;
+        if (k < 3 || 2 * k < (std::max)(id.size(), type.size()) || k < best) continue;
+        if (k > best) out.clear();
+        best = k;
+        out.push_back(type);
+    }
+    return out;
+}
+
+// The rows of a mod's palette.tsv, colours.tsv or events.tsv, the [Units] keys of its lang\<code>\strings.ini and its
+// icons\*.png name its types; a name that is none of the types it adds does nothing (mods.cpp reads them for the mod's
+// own types only). The report's warnings for those, after the mod's other lines ("<mod>:<name>: <file>:<line>: ...").
+inline void side_file_warnings(const std::string& folder, const std::string& name, const std::vector<std::pair<std::string, int>>& types,
+                               std::vector<std::string>& out) {
+    const auto known = [&types](const std::string& id) {
+        for (const auto& [type, n] : types)
+            if (type == id) return true;
+        return false;
+    };
+    const auto like = [&types](const std::string& id) {
+        std::string list;
+        for (const std::string& t : named_like(id, types)) list += (list.empty() ? "; named like it: " : ", ") + t;
+        return list;
+    };
+    for (const char* table : {"palette", "colours", "events"}) {
+        const std::string file = std::string(table) + ".tsv";
+        Tsv tsv;
+        std::string why;
+        if (!is_file(folder + "\\" + file) || !read_tsv(folder + "\\" + file, file, tsv, why)) continue;
+        const size_t key = static_cast<size_t>(std::find(tsv.columns.begin(), tsv.columns.end(), "nvid") - tsv.columns.begin());
+        if (key == tsv.columns.size()) continue;
+        for (const auto& [line, cells] : tsv.rows) {
+            const std::string id = trim(cells[key]);
+            if (id.empty() || known(id)) continue;
+            out.push_back(name + ":" + id + ": " + file + ":" + std::to_string(line) + ": no type " + id + " in this mod - the row does nothing" + like(id));
+        }
+    }
+    for (const std::string& code : mod_folders_any(folder + "\\lang")) {
+        const std::string shown = "lang\\" + code + "\\strings.ini";
+        std::string text, section;
+        if (!read_file(folder + "\\" + shown, text)) continue;
+        if (text.compare(0, 3, "\xEF\xBB\xBF") == 0) text.erase(0, 3);
+        int number = 0;
+        for (size_t a = 0; a < text.size();) {   // as mods.cpp's read_units
+            size_t b = text.find('\n', a);
+            if (b == std::string::npos) b = text.size();
+            const std::string line = trim(text.substr(a, b - a));
+            a = b + 1;
+            ++number;
+            if (line.empty() || line[0] == ';') continue;
+            if (line[0] == '[') {
+                section = lower(line);
+                continue;
+            }
+            const size_t eq = line.find('=');
+            if (section != "[units]" || eq == std::string::npos) continue;
+            const std::string id = trim(line.substr(0, eq));
+            if (id.empty() || known(id)) continue;
+            out.push_back(name + ":" + id + ": " + shown + ":" + std::to_string(number) + ": no type " + id +
+                          " in this mod - the name is never shown" + like(id));
+        }
+    }
+    std::vector<std::string> icons;
+    WIN32_FIND_DATAA fd;
+    HANDLE h = FindFirstFileA((folder + "\\icons\\*").c_str(), &fd);
+    if (h != INVALID_HANDLE_VALUE) {
+        do {   // the name's own end (the pattern also takes a short name's)
+            const std::string f = fd.cFileName;
+            if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && f.size() > 4 && lower(f.substr(f.size() - 4)) == ".png") icons.push_back(f);
+        } while (FindNextFileA(h, &fd));
+        FindClose(h);
+    }
+    std::sort(icons.begin(), icons.end(), [](const std::string& x, const std::string& y) {
+        return lower(x) != lower(y) ? lower(x) < lower(y) : x < y;
+    });
+    for (const std::string& f : icons) {
+        const std::string id = f.substr(0, f.size() - 4);
+        bool used = false;   // the game opens icons\<name>.png: Windows' names, case ignored
+        for (const auto& [type, n] : types) used = used || lower(type) == lower(id);
+        if (!used) out.push_back(name + ":" + id + ": icons\\" + f + ": no type " + id + " in this mod - the picture is never shown" + like(id));
+    }
+}
+
 // One mod applied to `st` (in place); false with `fail` set when it has an error or a conflict.
 inline bool apply_mod(State& st, const std::string& folder, const std::string& name, const std::vector<std::string>& requires,
                       int counts[4], Failure& fail, std::vector<std::pair<std::string, int>>& new_objects, const std::string& rel_folder = "") {
@@ -1558,6 +1649,7 @@ inline bool apply_mod(State& st, const std::string& folder, const std::string& n
     // the mod's own new objects, weapons and sounds: the names in their key column, numbered first, so any row can
     // name any of them
     std::map<std::string, int> own[3];
+    std::vector<std::pair<std::string, std::string>> defined[3];   // the new names in the order added, each with its first row
     for (const char* table : {"objects", "weapons", "sounds"}) {
         const std::string t = table;
         for (const File& f : files) {
@@ -1574,6 +1666,7 @@ inline bool apply_mod(State& st, const std::string& folder, const std::string& n
                 }
                 auto& names = own[table_of(t)];
                 if (names.count(id)) continue;
+                defined[table_of(t)].emplace_back(id, f.file + ":" + std::to_string(line));
                 if (t == "objects") {
                     int number = 0;
                     if (!number_of(st, name + ":" + id, number, fail.text)) return false;
@@ -1595,6 +1688,10 @@ inline bool apply_mod(State& st, const std::string& folder, const std::string& n
     }
     st.notes.clear();   // the report's lines after the mod's: nDir below 1, then the sizes taken from pictures
     int values = 0;
+    // What the game takes in silence but nothing uses, for the report's lines after those (docs/dev/mods.md "Links the
+    // report checks"): numbers that point at nothing, the mod's weapons and sounds no row names, the side files' names.
+    std::vector<std::string> warnings;
+    std::set<long long> used[3];   // the objects, weapons and sounds the mod's cells name
     // the mod's new types: which of sizeX, sizeY, sizeZ the mod gives (bits 1, 2, 4) and the picture each names, for
     // the sizes it leaves out (an empty cell, or a number below 0 such as -1), measured from that picture below
     struct Picture {
@@ -1686,6 +1783,22 @@ inline bool apply_mod(State& st, const std::string& folder, const std::string& n
                     if (!resolve(st, names_table, text, name, requires, own[names_table], n, why)) {
                         fail.text = cat + ": " + label + " '" + cells[ci] + "': " + why;
                         return false;
+                    }
+                    used[names_table].insert(n);
+                    // a number is taken as it is (the game's); one the game does not have points at nothing
+                    long long ignored_n = 0;
+                    const std::string who = (mine ? shown : name + ":" + shown) + (t == "animations" ? std::string(" ") + ANIMATIONS[anim] : "");
+                    if (parse_int(text, ignored_n)) {
+                        if (names_table == 0 && n > 0 && std::find(st.game_objects.begin(), st.game_objects.end(), n) == st.game_objects.end())
+                            warnings.push_back(who + ": " + cat + ": " + label + " " + std::to_string(n) + ": no object " + std::to_string(n) +
+                                               " in the game - " + (c == "linkNvid" ? "nothing is linked" : "nothing is thrown") +
+                                               " (a mod's type is named, not numbered)");
+                        else if (names_table == 1 && (n < 0 || n >= static_cast<long long>(st.game_weapons)))
+                            warnings.push_back(who + ": " + cat + ": " + label + " " + std::to_string(n) + ": no weapon " + std::to_string(n) +
+                                               " in the game (0-" + std::to_string(st.game_weapons - 1) + "; a mod's weapon is named)");
+                        else if (names_table == 2 && (n < 0 || n >= static_cast<long long>(st.game_sounds)))
+                            warnings.push_back(who + ": " + cat + ": " + label + " " + std::to_string(n) + ": no sound " + std::to_string(n) +
+                                               " in the game (0-" + std::to_string(st.game_sounds - 1) + "; a mod's sound is named) - nothing is heard");
                     }
                     text = std::to_string(n);
                 }
@@ -1828,6 +1941,33 @@ inline bool apply_mod(State& st, const std::string& folder, const std::string& n
         }
         st.notes.push_back(note);
     }
+    // A weapon or a sound the mod names and no row of it uses is taken in silence and does nothing: a type takes a
+    // weapon by its weaponIndex (its lifeTime too), an animation a sound by its sfx. A type named like it is likely the
+    // one meant (a modder's weapon glowing_flowers_light_begin for the type glowing_flowers_light_start, To_do 6.12).
+    for (const auto& [id, where] : defined[1]) {
+        if (used[1].count(own[1][id])) continue;
+        std::string line = name + ":" + id + ": " + where + ": no type of this mod takes this weapon (a type takes a weapon by its "
+                           "weaponIndex) - its values do nothing";
+        for (const std::string& t : named_like(id, new_objects)) {
+            int weapon = 0;
+            for (const Object& ob : st.res.objects)
+                if (ob.nvid == own[0][t]) weapon = static_cast<int32_t>(u32(ob.fixed, 0x34));
+            std::string w = std::to_string(weapon);
+            for (const auto& [wid, wn] : own[1])
+                if (wn == weapon) w = wid;
+            line += (line.find("; named like it: ") == std::string::npos ? "; named like it: " : ", ") + t + " (weaponIndex " + w + ")";
+        }
+        warnings.push_back(line);
+    }
+    for (const auto& [id, where] : defined[2]) {
+        if (used[2].count(own[2][id])) continue;
+        std::string line = name + ":" + id + ": " + where + ": no animation of this mod plays this sound (an animation takes a sound "
+                           "by its sfx) - it is never heard";
+        for (const std::string& t : named_like(id, new_objects)) line += (line.find("; named like it: ") == std::string::npos ? "; named like it: " : ", ") + t;
+        warnings.push_back(line);
+    }
+    side_file_warnings(folder, name, new_objects, warnings);
+    st.notes.insert(st.notes.end(), warnings.begin(), warnings.end());
     for (int i = 0; i < 3; ++i)
         for (const auto& [id, n] : own[i]) st.ids[i][name + ":" + id] = n;
     counts[0] = static_cast<int>(own[0].size());

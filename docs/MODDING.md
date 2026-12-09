@@ -310,6 +310,14 @@ If something is wrong, `logs\mods.txt` names the file, the line and the field, f
 - **`logs\mods.txt`** in the game folder says why a mod was not loaded: a column that does not exist, a value
   that is not a number, a name it does not define, a mod it needs but does not have. A mod with a mistake is
   left out whole, never half applied, so the game keeps working.
+- **Something that does nothing.** A few mistakes do not stop a mod but leave a part of it doing nothing - a weapon
+  no thing of yours takes (a type takes its weapon by `weaponIndex`), a sound no animation plays, a name in
+  `palette.tsv` or `strings.ini` that is none of your things, a number that is not one of the game's. `logs\mods.txt`
+  says each in a line under the mod's, with your things named most like it, for example
+  `test-plants:glowing_flowers_light_begin: weapons.tsv:2: no type of this mod takes this weapon ...; named like it: glowing_flowers_light_start (weaponIndex 0), ...`.
+- **Everything about one thing in one place**:
+  `python tools\res_tool.py show mods\my-mod car` prints the car's values, its animations, its weapon, its gun, its
+  palette row, names and icon, each with the file and line it comes from.
 - **Two mods changing the same value** differently: the later one (folders go in alphabetical order) is left
   out, and `mods.txt` says which value they fought over. If your mod is meant to build on another one, put
   that one's folder name into `requires=`.

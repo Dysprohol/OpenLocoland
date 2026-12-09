@@ -2009,6 +2009,14 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       build on one trough dug in the sandbox (`editor-objects.md` "The bridges' heights"): all six bridges in AT THE
       TRACK at the bank's 70 (before: 0, in the bank; the footbridge stepping 70 - 61 - 0), ABOVE GROUND's bridges and
       ON THE GROUND unchanged.
+  180. `logs\mods.txt` names what a mod gives that does nothing (`mods_merge.h` `apply_mod`, `side_file_warnings`, the
+      same in `res_tool.py`; dev/mods.md "Links the report checks"): a number in `linkNvid`, `childNvid`,
+      `weaponIndex` or `sfx` that the game does not have, a weapon or a sound of the mod no row uses (with the mod's
+      types named like it and the weapon each takes), and a name in palette.tsv, colours.tsv, events.tsv, a
+      strings.ini's `[Units]` or `icons\` that is none of its types - a line each after the mod's, the mod still
+      loaded. A modder's plants (2026-12-06) had their light's life time in a weapon no type took; the report now says
+      so. `res_tool.py show <mod folder> <name>` prints one thing of a mod with every value's file and row ("One thing
+      in one view"). Checked by `test_mods.py` (the case `dead-links`, C++ and Python word for word).
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

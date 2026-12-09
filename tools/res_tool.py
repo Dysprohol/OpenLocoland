@@ -6,6 +6,7 @@ r"""objects.res as editable tables: unpack to TSV files, pack back, apply partia
     python tools\res_tool.py mods <objects.res> <mods folder> <output objects.res> [<numbers.tsv>] [--maps <maps folder>]
     python tools\res_tool.py restool-unpack <objects.res> <folder>
     python tools\res_tool.py restool-pack <folder> <objects.res>
+    python tools\res_tool.py show <mod folder> <name>
 
 unpack writes one TSV per table (UTF-8, tab-separated, a header row of column names):
 
@@ -31,6 +32,9 @@ sound. build.py applies game/objects.override/ this way (see DEVELOPERS.md "Data
 restool-unpack writes the same data as RESTool's four text files (OBJ.ini, WEAP.ini, SFX.ini, CNST.ini: its
 "gen0" layout, Locoland's) and restool-pack reads them back; a mod may hold such files instead of its tables
 (docs/dev/mods.md "RESTool's files").
+
+show prints everything a mod says about one of its things - its values, animations, weapon, linked parts, palette,
+names and icon - each with the file and row it comes from (docs/dev/mods.md "One thing in one view").
 """
 import copy
 import decimal
@@ -1159,9 +1163,100 @@ def picture_sizes(data, n_dir, step):
     return x, max(1, (2 * x + 1) // 3), max(1, lower_median(tops)), heights
 
 
-def apply_mod(st, folder, name, requires, new_objects, rel_folder=None):
-    """One mod applied to the ModState `st` (in place), as mods_merge.h's apply_mod. Returns (new
-    objects, new weapons, new sounds, values); raises DataError or ModConflict."""
+def named_like(ident, types):
+    """The mod's new types ([(name, number)] in the order added) whose names are most like `ident`, as mods_merge.h's
+    named_like: the longest same start, at least 3 letters and half the longer name."""
+    out, best = [], 0
+    for t, _ in types:
+        k = 0
+        while k < len(ident) and k < len(t) and ident[k] == t[k]:
+            k += 1
+        if k < 3 or 2 * k < max(len(ident), len(t)) or k < best:
+            continue
+        if k > best:
+            out = []
+        best = k
+        out.append(t)
+    return out
+
+
+def read_tsv_rows(path):
+    """(columns, [(line, cells)]) as mods_merge.h's read_tsv reads a table (comments, blank lines and a BOM skipped, a
+    short row filled with empty cells); None when it has a row longer than its header."""
+    text = open(path, "rb").read().decode("utf-8", errors="replace")
+    if text.startswith("﻿"):
+        text = text[1:]
+    columns, rows = None, []
+    for number, line in enumerate(text.split("\n"), 1):
+        line = line.rstrip("\r\n")
+        if not line.strip(SPACE) or line[0] == "#":
+            continue
+        cells = line.split("\t")
+        if columns is None:
+            columns = cells
+        elif len(cells) > len(columns):
+            return None
+        else:
+            rows.append((number, cells + [""] * (len(columns) - len(cells))))
+    return columns or [], rows
+
+
+def side_file_warnings(folder, name, types):
+    r"""The report's warnings for names of the mod's palette.tsv, colours.tsv, events.tsv, lang\<code>\strings.ini
+    ([Units]) and icons\*.png that are none of the types it adds (`types`: [(name, number)]), as mods_merge.h's
+    side_file_warnings: mods.cpp reads them for the mod's own types only, so such a name does nothing."""
+    known = {t for t, _ in types}
+    out = []
+
+    def like(ident):
+        names = named_like(ident, types)
+        return "; named like it: " + ", ".join(names) if names else ""
+    for table in ("palette", "colours", "events"):
+        fname = table + ".tsv"
+        path = os.path.join(folder, fname)
+        read = read_tsv_rows(path) if os.path.isfile(path) else None
+        if not read or "nvid" not in read[0]:
+            continue
+        key = read[0].index("nvid")
+        for number, cells in read[1]:
+            ident = cells[key].strip(SPACE)
+            if ident and ident not in known:
+                out.append(f"{name}:{ident}: {fname}:{number}: no type {ident} in this mod - the row does nothing" + like(ident))
+    for code in mod_folders_any(os.path.join(folder, "lang")):
+        shown = f"lang\\{code}\\strings.ini"
+        path = os.path.join(folder, "lang", code, "strings.ini")
+        if not os.path.isfile(path):
+            continue
+        text = open(path, "rb").read().decode("utf-8", errors="replace")
+        if text.startswith("﻿"):
+            text = text[1:]
+        section = ""
+        for number, line in enumerate(text.split("\n"), 1):   # as mods.cpp's read_units
+            line = line.strip(SPACE)
+            if not line or line[0] == ";":
+                continue
+            if line[0] == "[":
+                section = line.lower()
+                continue
+            if section != "[units]" or "=" not in line:
+                continue
+            ident = line.split("=", 1)[0].strip(SPACE)
+            if ident and ident not in known:
+                out.append(f"{name}:{ident}: {shown}:{number}: no type {ident} in this mod - the name is never shown" + like(ident))
+    icons = os.path.join(folder, "icons")
+    files = sorted((f for f in os.listdir(icons) if len(f) > 4 and f[-4:].lower() == ".png" and os.path.isfile(os.path.join(icons, f))),
+                   key=lambda f: (f.lower(), f)) if os.path.isdir(icons) else []
+    for f in files:
+        ident = f[:-4]
+        if not any(t.lower() == ident.lower() for t in known):   # the game opens icons\<name>.png: Windows' names, case ignored
+            out.append(f"{name}:{ident}: icons\\{f}: no type {ident} in this mod - the picture is never shown" + like(ident))
+    return out
+
+
+def mod_parts(folder):
+    """The rows a mod folder's files give the tables, in the order they are applied: [(table, file, columns, [(line,
+    row)], where)] - a table's .tsv first (`where` None), then what RESTool's files give it (`where`: for each row the
+    line and field of each cell given). DataError naming the file."""
     present = {n.lower(): n for n in os.listdir(folder)}
     files = {}
     for table in MOD_TABLES:
@@ -1190,10 +1285,17 @@ def apply_mod(st, folder, name, requires, new_objects, rel_folder=None):
     # RESTool's files, instead of the tables or beside them: [(table, file, columns, rows, where)], a table's .tsv first,
     # then what those files give it (`where`: each RESTool row's cells, by line and field)
     parts = [(t, t + ".tsv") + files[t] + (None,) for t in MOD_TABLES if t in files]
-    parts = sorted(parts + rt_tables(rt_files_of(folder)), key=lambda p: MOD_TABLES.index(p[0]))
+    return sorted(parts + rt_tables(rt_files_of(folder)), key=lambda p: MOD_TABLES.index(p[0]))
+
+
+def apply_mod(st, folder, name, requires, new_objects, rel_folder=None):
+    """One mod applied to the ModState `st` (in place), as mods_merge.h's apply_mod. Returns (new
+    objects, new weapons, new sounds, values); raises DataError or ModConflict."""
+    parts = mod_parts(folder)
     # the mod's own new objects, weapons and sounds: the names in their key column, numbered first, so any row can
     # name any of them
     own = {"objects": {}, "weapons": {}, "sounds": {}}
+    defined = {"objects": {}, "weapons": {}, "sounds": {}}   # the new names in the order added: their first row
     for table, key in (("objects", "nvid"), ("weapons", "index"), ("sounds", "index")):
         for n, row, fname, where in [(n, row, p[1], p[4]) for p in parts if p[0] == table for n, row in p[3]]:
             t = row[key].strip(SPACE)
@@ -1204,6 +1306,7 @@ def apply_mod(st, folder, name, requires, new_objects, rel_folder=None):
                 raise DataError(f"{fname}:{n}: {label} {t!r} is not a number nor a name")
             if t in own[table]:
                 continue
+            defined[table][t] = f"{fname}:{n}"
             if table == "objects":
                 own[table][t] = st.number_of(f"{name}:{t}")
                 st.objects.append([own[table][t], b"", bytearray(0x26c), b""])
@@ -1214,6 +1317,9 @@ def apply_mod(st, folder, name, requires, new_objects, rel_folder=None):
                 records.append(bytearray(0x44) if table == "weapons" else [0, [b""] * SOUND_FILES])
     st.notes = []   # the report's lines after the mod's: nDir below 1, then the sizes taken from pictures
     values = 0
+    # what the game takes in silence but nothing uses (as mods_merge.h): numbers that point at nothing, the mod's
+    # weapons and sounds no row names, the side files' names
+    warnings, used = [], {"objects": set(), "weapons": set(), "sounds": set()}
     # the mod's new types: which of sizeX, sizeY, sizeZ the mod gives (bits 1, 2, 4) and the picture each names
     # ((path or "", as the report names it, in the mod's folder)), for the sizes it leaves out (an empty cell, or a
     # number below 0 such as -1), measured from that picture below
@@ -1254,6 +1360,7 @@ def apply_mod(st, folder, name, requires, new_objects, rel_folder=None):
                 shown = {v: f"{name}:{k}" for k, v in own[ref].items()}.get(key, st.shown(ref, key))
             key_text = f"{key}" + (f"|{ANIMATIONS[anim]}" if table == "animations" else "")
             mine = table == "objects" and key in own["objects"].values()   # one of this mod's new types
+            mine_row = table != "constants" and key in own[ref].values()   # one of this mod's new things
             for c in columns:
                 if c in keys or (row[c] == "" and c not in given):
                     continue
@@ -1261,8 +1368,23 @@ def apply_mod(st, folder, name, requires, new_objects, rel_folder=None):
                 text = row[c]
                 try:
                     if (table, c) in REFERENCES:
-                        ref = REFERENCES[(table, c)]
-                        text = str(resolve(st, ref, text, name, requires, own[ref]))
+                        names_table = REFERENCES[(table, c)]
+                        n_ref = resolve(st, names_table, text, name, requires, own[names_table])
+                        used[names_table].add(n_ref)
+                        # a number is taken as it is (the game's); one the game does not have points at nothing
+                        who = (shown if mine_row else f"{name}:{shown}") + (f" {ANIMATIONS[anim]}" if table == "animations" else "")
+                        if mod_int(text) is not None:
+                            if names_table == "objects" and n_ref > 0 and n_ref not in st.game_objects:
+                                warnings.append(f"{who}: {cat}: {label} {n_ref}: no object {n_ref} in the game - " +
+                                                ("nothing is linked" if c == "linkNvid" else "nothing is thrown") +
+                                                " (a mod's type is named, not numbered)")
+                            elif names_table == "weapons" and not 0 <= n_ref < st.game_weapons:
+                                warnings.append(f"{who}: {cat}: {label} {n_ref}: no weapon {n_ref} in the game "
+                                                f"(0-{st.game_weapons - 1}; a mod's weapon is named)")
+                            elif names_table == "sounds" and not 0 <= n_ref < st.game_sounds:
+                                warnings.append(f"{who}: {cat}: {label} {n_ref}: no sound {n_ref} in the game "
+                                                f"(0-{st.game_sounds - 1}; a mod's sound is named) - nothing is heard")
+                        text = str(n_ref)
                     # a size of one of the mod's new types: below 0 (-1) is not a size but "measure it", as an empty cell
                     if mine and c in ("sizeX", "sizeY", "sizeZ"):
                         try:
@@ -1379,6 +1501,28 @@ def apply_mod(st, folder, name, requires, new_objects, rel_folder=None):
         else:
             note += " (a bush's) - " + (why if p is None else f"its picture {p[1]} cannot be measured: {why}")
         st.notes.append(note)
+    # a weapon or a sound the mod names and no row of it uses does nothing (as mods_merge.h); a type named like it is
+    # likely the one meant
+    for k, where in defined["weapons"].items():
+        if own["weapons"][k] in used["weapons"]:
+            continue
+        line = (f"{name}:{k}: {where}: no type of this mod takes this weapon (a type takes a weapon by its weaponIndex) - "
+                "its values do nothing")
+        for i, t in enumerate(named_like(k, new_objects)):
+            weapon = struct.unpack_from("<i", [o for o in st.objects if o[0] == own["objects"][t]][-1][2], 0x34)[0]
+            w = next((wk for wk, wn in sorted(own["weapons"].items()) if wn == weapon), str(weapon))
+            line += ("; named like it: " if i == 0 else ", ") + f"{t} (weaponIndex {w})"
+        warnings.append(line)
+    for k, where in defined["sounds"].items():
+        if own["sounds"][k] in used["sounds"]:
+            continue
+        line = (f"{name}:{k}: {where}: no animation of this mod plays this sound (an animation takes a sound by its sfx) - "
+                "it is never heard")
+        for i, t in enumerate(named_like(k, new_objects)):
+            line += ("; named like it: " if i == 0 else ", ") + t
+        warnings.append(line)
+    warnings += side_file_warnings(folder, name, new_objects)
+    st.notes += warnings
     for table in own:
         for k, v in own[table].items():
             st.ids[table][f"{name}:{k}"] = v
@@ -1470,6 +1614,136 @@ def mods(res_path, mods_dir, output, numbers_path=None, maps_dir=None):
     if numbers_path:
         write_numbers(numbers_path, numbers)
     return report + [f"{folder}:{n} = {number}" for folder, added in applied for n, number in added]
+
+
+def show_thing(folder, name):
+    r"""Everything a mod folder says about one of its things, in one view (docs/dev/mods.md "One thing in one view"):
+    an object type's values, its animations, its weapon, the things linked on it or thrown by it (each after it), its
+    palette row, colours, events, names and icon, its price in a factory - each value with the file and the row it
+    comes from, gathered from every file of the mod (tables, RESTool's files). `name` is the thing's name in the mod
+    (`car`, or `mortar-test:car`), or a weapon's or a sound's. Read only: nothing of the game is looked at, so the
+    game's things are named by their numbers."""
+    mod = os.path.basename(os.path.abspath(folder))
+    name = name[len(mod) + 1:] if name.startswith(mod + ":") else name
+    parts = mod_parts(folder)
+    own = {t: [] for t in ("objects", "weapons", "sounds")}   # the names the mod defines, in order
+    for table, fname, columns, rows, where in parts:
+        if table in own:
+            for _, row in rows:
+                k = row[MOD_KEYS[table][0]].strip(SPACE)
+                if mod_int(k) is None and ":" not in k and good_id(k) and k not in own[table]:
+                    own[table].append(k)
+    if all(name not in v for v in own.values()):
+        raise DataError(f"{folder}: no object type, weapon or sound {name} in this mod (" +
+                        "; ".join(f"{t}: {', '.join(v)}" for t, v in own.items() if v) + ")")
+
+    def source(fname, n, cells, c):
+        if cells is not None and c in cells:
+            line, field = cells[c]
+            return f"{fname}:{line} ({field})" if line is not None else f"{fname} ({field})"
+        return f"{fname}:{n}"
+
+    def rows_of(table, ident):
+        out = []
+        for t, fname, columns, rows, where in parts:
+            if t != table:
+                continue
+            for i, (n, row) in enumerate(rows):
+                if row[MOD_KEYS[table][0]].strip(SPACE) in (ident, f"{mod}:{ident}"):
+                    out.append((fname, n, row, where[i] if where is not None else None, columns))
+        return out
+
+    def given(table, ident):
+        out = []
+        for fname, n, row, cells, columns in rows_of(table, ident):
+            for c in columns:
+                if c in MOD_KEYS[table] or (row[c] == "" and not (cells and c in cells)):
+                    continue
+                out.append((c, row[c], source(fname, n, cells, c)))
+        return out
+
+    def ref(table, v):
+        t = v.strip(SPACE)
+        if mod_int(t) is not None:
+            return f"{t} (the game's)" if mod_int(t) else t
+        t = t[len(mod) + 1:] if t.startswith(mod + ":") else t
+        return t + (" (below)" if t in own[table] else " (another mod's)" if ":" in t else " (none of this mod's)")
+
+    def side(fname, ident):
+        path = os.path.join(folder, fname)
+        read = read_tsv_rows(path) if os.path.isfile(path) else None
+        if not read or "nvid" not in read[0]:
+            return []
+        key = read[0].index("nvid")
+        return [(n, dict(zip(read[0], cells))) for n, cells in read[1] if cells[key].strip(SPACE) == ident]
+
+    lines, todo, done = [], [name], set()
+    while todo:
+        ident = todo.pop(0)
+        if ident in done:
+            continue
+        done.add(ident)
+        if ident not in own["objects"]:
+            table = "weapons" if ident in own["weapons"] else "sounds"
+            lines.append(f"{mod}:{ident} - a {table[:-1]} of this mod")
+            lines += [f"  {c:<14} {v:<36} {s}" for c, v, s in given(table, ident)]
+            users = [f"{r[1]['nvid'].strip(SPACE)} {r[1].get('anim', '').strip(SPACE)}".strip() + f" ({fname}:{r[0]})"
+                     for t, fname, _, rows, _ in parts if t == ("objects" if table == "weapons" else "animations")
+                     for r in rows if r[1].get("weaponIndex" if table == "weapons" else "sfx", "").strip(SPACE) in (ident, f"{mod}:{ident}")]
+            lines.append(f"  used by        {', '.join(users) if users else 'nothing - its values do nothing'}")
+            continue
+        lines.append(f"{mod}:{ident} - an object type of this mod")
+        values = given("objects", ident)
+        for c, v, s in values:
+            shown = ref("objects", v) if c == "linkNvid" else ref("weapons", v) if c == "weaponIndex" else v
+            lines.append(f"  {c:<14} {shown:<36} {s}")
+            if c == "linkNvid" and v.strip(SPACE) in own["objects"]:
+                todo.append(v.strip(SPACE))
+        for fname, n, row, cells, columns in rows_of("animations", ident):
+            text = ", ".join(f"{c} {ref('objects', row[c]) if c == 'childNvid' else ref('sounds', row[c]) if c == 'sfx' else row[c]}"
+                             for c in columns if c not in ("nvid", "anim") and (row[c] != "" or (cells and c in cells)))
+            lines.append(f"  animation {row['anim'].strip(SPACE):<11} {text}   {fname}:{n}")
+            if row.get("childNvid", "").strip(SPACE) in own["objects"]:
+                todo.append(row["childNvid"].strip(SPACE))
+        weapon = next((v.strip(SPACE) for c, v, _ in reversed(values) if c == "weaponIndex"), "")
+        weapon = weapon[len(mod) + 1:] if weapon.startswith(mod + ":") else weapon
+        if weapon in own["weapons"]:
+            lines.append(f"  its weapon {weapon}:")
+            lines += [f"    {c:<12} {v:<36} {s}" for c, v, s in given("weapons", weapon)]
+            done.add(weapon)
+        for fname, what in (("palette.tsv", "palette"), ("colours.tsv", "colours"), ("events.tsv", "events")):
+            for n, row in side(fname, ident):
+                lines.append(f"  {what:<14} {' '.join(v for c, v in row.items() if c != 'nvid'):<36} {fname}:{n}")
+        if not side("palette.tsv", ident):
+            lines.append(f"  {'palette':<14} in the group MODS (no palette.tsv row)")
+        for code in mod_folders_any(os.path.join(folder, "lang")):
+            path = os.path.join(folder, "lang", code, "strings.ini")
+            if not os.path.isfile(path):
+                continue
+            section = ""
+            for number, line in enumerate(open(path, "rb").read().decode("utf-8", errors="replace").lstrip("﻿").split("\n"), 1):
+                line = line.strip(SPACE)
+                if line.startswith("["):
+                    section = line.lower()
+                elif section == "[units]" and "=" in line and line.split("=", 1)[0].strip(SPACE) == ident:
+                    lines.append(f"  name {code:<9} {line.split('=', 1)[1].strip(SPACE):<36} lang\\{code}\\strings.ini:{number}")
+        icon = next((f for f in (os.listdir(os.path.join(folder, "icons")) if os.path.isdir(os.path.join(folder, "icons")) else [])
+                     if f.lower() == ident.lower() + ".png"), None)
+        lines.append(f"  {'icon':<14} " + (f"icons\\{icon}" if icon else "none of its own: the game makes one from its picture "
+                                                                          "(when it has a weapon, or its link has)"))
+        link = next((v.strip(SPACE) for c, v, _ in reversed(values) if c == "linkNvid"), "")
+        holder = weapon
+        if link in own["objects"]:
+            gun = next((v.strip(SPACE) for c, v, _ in reversed(given("objects", link)) if c == "weaponIndex"), "")
+            if gun and gun != "0":
+                holder = gun[len(mod) + 1:] if gun.startswith(mod + ":") else gun
+        build = next(((v, s) for c, v, s in reversed(given("weapons", holder)) if c == "buildTime"), None) if holder in own["weapons"] else None
+        if build and mod_int(build[0]) is not None:
+            lines.append(f"  {'price':<14} {mod_int(build[0]) // 1000} in a factory - buildTime {build[0]} of the weapon {holder} "
+                         f"({build[1]})")
+        elif holder:
+            lines.append(f"  {'price':<14} from the weapon {holder}'s buildTime / 1000 (not given here)")
+    return lines
 
 
 # ---------------------------------------------------- RESTool's text files ---
@@ -1862,7 +2136,7 @@ def main(argv):
         maps_dir = argv[at + 1]
         argv = argv[:at] + argv[at + 2:]
     commands = {"unpack": (unpack, 2), "pack": (pack, 2), "apply": (apply, 3), "mods": (mods, 3),
-                "restool-unpack": (restool_unpack, 2), "restool-pack": (restool_pack, 2)}
+                "restool-unpack": (restool_unpack, 2), "restool-pack": (restool_pack, 2), "show": (show_thing, 2)}
     if argv[:1] == ["mods"] and len(argv) == 5:   # the optional numbers.tsv
         commands["mods"] = (mods, 4)
     if len(argv) < 1 or argv[0] not in commands or len(argv) - 1 != commands[argv[0]][1]:
@@ -1880,6 +2154,9 @@ def main(argv):
         print(f"{result} values changed")
     elif argv[0] == "mods":
         print("\n".join(result) if result else "no mods (no folder with a mod.ini)")
+    elif argv[0] == "show":
+        sys.stdout.reconfigure(encoding="utf-8")
+        print("\n".join(result))
 
 
 if __name__ == "__main__":

@@ -546,6 +546,46 @@ python tools\res_tool.py mods <game>\objects.res <game>\mods merged.res [numbers
 python tools\res_tool.py unpack merged.res merged
 ```
 
+**Links the report checks** (`mods_merge.h` `apply_mod` and `side_file_warnings`, the same in `res_tool.py`; the plan
+of 2026-12-09, `notes\plany\plan-mod-formats.md` stage 0). Some things the merge takes in silence, because they are no
+mistake to the engine, but they do nothing. `logs\mods.txt` says each in a line after the mod's own (and its sizes'),
+`<mod>:<name>: <file>:<row>: ...`, without leaving the mod out:
+
+- a number the game does not have in a cell that points at something (a number is taken as it is): `linkNvid` or
+  `childNvid` naming no object of the game ("nothing is linked", "nothing is thrown" - a mod's type there is named, its
+  number differs between computers), `weaponIndex` past the game's weapons, `sfx` past its sounds;
+- a weapon or a sound the mod names that no row of the mod uses: a type takes a weapon by its `weaponIndex` (its
+  `lifeTime` too), an animation a sound by its `sfx`. The mod's types named most like it (the longest same start, at
+  least three letters and half the longer name) are listed with the weapon each takes, as the likely one meant. A
+  modder's plants (2026-12-06) had their light's life time in a weapon named after the picture
+  (`glowing_flowers_light_begin`), while the type `glowing_flowers_light_start` named weapon 0:
+  `test-plants:glowing_flowers_light_begin: weapons.tsv:2: no type of this mod takes this weapon (a type takes a weapon by its weaponIndex) - its values do nothing; named like it: glowing_flowers_light_start (weaponIndex 0), glowing_flowers_light_loop (weaponIndex 0), glowing_flowers_light_end (weaponIndex 0)`;
+- a name in `palette.tsv`, `colours.tsv` or `events.tsv`, a `[Units]` key of a `lang\<code>\strings.ini` or an
+  `icons\<name>.png` that is none of the types the mod adds (`mods.cpp` reads them for those only), with the types named
+  like it.
+
+A weapon another mod uses (one that requires this one) is still listed: the line says "no type of this mod". Not
+checked: whether an animation row does anything for its type (an animation the type's class never plays).
+
+**One thing in one view.** `res_tool.py show <mod folder> <name>` prints what a mod says about one of its things: an
+object type's values, its animations, its weapon, the things linked on it or thrown by it (each after it), its
+palette row, colours, events, names, icon and its price in a factory - every value with the file and the row it comes
+from, gathered from all the mod's files (tables, RESTool's files). Given a weapon or a sound, it lists the rows
+that use it ("used by nothing" for a dead one). It reads only the mod: the game's things are their numbers.
+
+```
+python tools\res_tool.py show examples\mods\mortar-test car
+mortar-test:car - an object type of this mod
+  ...
+  linkNvid       car_gun (below)                      objects.tsv:7
+  animation DEATH       frames 0, sfx 20 (the game's), ..., childNvid 332 (the game's), childCount 1   animations.tsv:29
+  palette        GroupTrainCombat 0                   palette.tsv:3
+  name en        Charybdis mortar car                 lang\en\strings.ini:3
+  price          40 in a factory - buildTime 40000 of the weapon car_gun (weapons.tsv:8)
+mortar-test:car_gun - an object type of this mod
+  ...
+```
+
 The icons the game would make, without it: `tools\test_mod_icons.cpp` (built with `cl /EHsc /std:c++17`, as
 `test_mods.py` builds its program) applies `<game>\mods`, plans the icons as LocoFix does and writes each icon at
 40, 80 and 120 px as a BMP and the three merged atlases into a folder, after checking that an atlas written back

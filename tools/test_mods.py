@@ -12,7 +12,7 @@ added with their numbers, the number table and the bytes written. Mods in RESToo
 restool_cases): the same, the game's own data written as those files and read back, the whole game as such
 a mod, each example mod in that form. Sizes a new type leaves out, measured from its picture (SIZE_CASES): the
 report word for word and the sizes in the merged file. nDir below 1 (NDIR_CASES): the report word for word, nDir and
-STAND in the merged file. Exits with 1 on a difference or when a case's report is not the one
+STAND in the merged file. What a mod gives that does nothing (WARN_CASES): the report word for word. Exits with 1 on a difference or when a case's report is not the one
 expected.
 """
 import os
@@ -286,6 +286,47 @@ NDIR_CASES = {
               "b:a:five: nDir -1 in objects.tsv:3 is below 1 - its nDir 5 kept"],
              {"a:zero": (1, 1), "a:minus": (1, 1), "a:blank": (1, 1), "a:five": (5, 2), "102": (8, 1)}),
 }
+
+# What the game takes in silence but nothing uses (docs/dev/mods.md "Links the report checks"): case -> (its mods, the
+# report lines expected word for word). Mod p is written after a modder's plants (To_do 6.12): a weapon named after the
+# picture instead of the type, which names weapon 0; numbers that are not the game's; names of the side files that are
+# no type of the mod.
+WARN_HEAD = "nvid\tspriteType\tspriteClass\tnDir\tsizeX\tsizeY\tsizeZ\tweaponIndex\tlinkNvid\timageFile\n"
+WARN_CASES = {
+    "dead-links": ({"p": mod("P", objects__tsv=WARN_HEAD +
+                             "light_start\t2\tOBJECT\t1\t1\t1\t1\t0\t0\tvid\\258.vid\n"
+                             "light_loop\t2\tOBJECT\t1\t1\t1\t1\t0\t1700\tvid\\258.vid\n"
+                             "gun\t2\tOBJECT\t1\t1\t1\t1\t99\t0\tvid\\258.vid\n",
+                             animations__tsv="nvid\tanim\tframes\tsfx\tchildNvid\nlight_start\tSTAND\t20\t999\tlight_loop\n"
+                                             "light_loop\tSTAND\t20\t0\t5000\n",
+                             weapons__tsv="index\tlifeTime\nlight_begin\t900\n",
+                             sounds__tsv="index\tparam\tfile1\ngun_shot\t50\twav\\001.wav\n",
+                             palette__tsv="nvid\tgroup\tarmy\nlight_glow\t-\t0\nlight_start\t-\t0\n",
+                             colours__tsv="nvid\tcolours\nlight_loop\town\n",
+                             **{"lang/ru/strings.ini": "[Units]\nlight_start=Свет\nlight_strat=Опечатка\n",
+                                "icons/gun.png": b"PNG", "icons/gunn.png": b"PNG"}),
+                    "q": mod("Q", objects__tsv="nvid\tmaxHp\n258\t5\n")},
+                   ["p: on - 3 new objects, 1 new weapons, 1 new sounds, 36 values - no animation rows, so STAND 1 (a frame a "
+                    "direction): gun",
+                    "p:light_loop: objects.tsv:3: linkNvid 1700: no object 1700 in the game - nothing is linked (a mod's type is "
+                    "named, not numbered)",
+                    "p:gun: objects.tsv:4: weaponIndex 99: no weapon 99 in the game (0-54; a mod's weapon is named)",
+                    "p:light_start STAND: animations.tsv:2: sfx 999: no sound 999 in the game (0-163; a mod's sound is named) - "
+                    "nothing is heard",
+                    "p:light_loop STAND: animations.tsv:3: childNvid 5000: no object 5000 in the game - nothing is thrown (a mod's "
+                    "type is named, not numbered)",
+                    "p:light_begin: weapons.tsv:2: no type of this mod takes this weapon (a type takes a weapon by its weaponIndex) "
+                    "- its values do nothing; named like it: light_start (weaponIndex 0), light_loop (weaponIndex 0)",
+                    "p:gun_shot: sounds.tsv:2: no animation of this mod plays this sound (an animation takes a sound by its sfx) - "
+                    "it is never heard",
+                    "p:light_glow: palette.tsv:2: no type light_glow in this mod - the row does nothing; named like it: "
+                    "light_start, light_loop",
+                    "p:light_strat: lang\\ru\\strings.ini:3: no type light_strat in this mod - the name is never shown; named like "
+                    "it: light_start",
+                    "p:gunn: icons\\gunn.png: no type gunn in this mod - the picture is never shown; named like it: gun",
+                    "q: on - 0 new objects, 0 new weapons, 0 new sounds, 1 values"]),
+}
+
 
 def rt(*lines):
     """A RESTool file's bytes (code page 1251, CRLF) of its lines."""
@@ -731,6 +772,23 @@ def ndir_case(res_path, work, case, mods, expected, values):
         print("    " + line)
     return not problems
 
+def exact_case(res_path, work, case, mods, expected, numbers=None):
+    """A case whose report must be `expected` word for word, by both alike. Returns (ok, the run's results)."""
+    mods_dir = os.path.join(work, case)
+    write_case(mods_dir, mods)
+    c, py = run_case(res_path, mods_dir, work, numbers)
+    problems = []
+    gap = "\n          "
+    if c != py:
+        problems.append("C++ and Python differ:\n  C++:    " + gap.join(c[0] + c[1]) + "\n  Python: " + gap.join(py[0] + py[1]))
+    if py[0] != expected:
+        problems.append("expected:" + gap + gap.join(expected))
+    print(f"{case}: {'ok' if not problems else 'FAILED'}" + "".join("\n  " + p for p in problems))
+    for line in py[0] + py[1]:
+        print("    " + line)
+    return not problems, py
+
+
 def use_case(work, case, layout, expected):
     """One case of USE_CASES: the mods the map m1 uses, by both; True when they agree and give what is expected."""
     game = os.path.join(work, case)
@@ -866,6 +924,9 @@ def main(argv):
         cases[case] = None
     for case, (mods, expected, values) in NDIR_CASES.items():
         failures += not ndir_case(res_path, work, case, mods, expected, values)
+        cases[case] = None
+    for case, (mods, expected) in WARN_CASES.items():
+        failures += not exact_case(res_path, work, case, mods, expected)[0]
         cases[case] = None
     count, failed = restool_cases(res_path, work, sample)
     cases.update((f"restool {i}", None) for i in range(count))
