@@ -415,7 +415,7 @@ JSON_CASES = {
         "i": {"mod.ini": INI.format("I"), "mod.json": '{"format": 1}'},
         "k": {"mod.json": '{"format": 1, "requires": "a"}'},
         "l": {"objects__x": '{"format": 1, "linkNvid": {"changes": "game:26"}}'},
-        "m": {"objects__x": '{"format": 1, "base": "y"}', "objects__y": '{"format": 1}'},
+        "m": {"objects__x": '{"format": 1, "base": "y"}', "objects__y": '{"format": 1, "base": "m:x"}'},
         "n": {"objects__x": '{"format": 1, "palette": {"army": 5}}'},
         "o": {"objects__x": '{"format": 1, "names": {"EN": "X"}}'},
         "p": {"objects__x": '{"format": 1, "linkNvid": "nothing"}'},
@@ -449,7 +449,7 @@ JSON_CASES = {
       'i: not loaded - mod.ini and mod.json both - a mod has one or the other',
       'k: not loaded - mod.json: requires: no such key in a mod.json (format, id, name, version, author, description, openlocoland, depends, enabled, order, note)',
       "l: not loaded - objects\\x.json: linkNvid.changes: only a file's own thing changes one that exists - a thing written in place is new",
-      "m: not loaded - objects\\x.json: base: 'y': game:<number> (game:25) or <mod>:<name> of a mod in depends - a thing of this mod is not a base yet",
+      "m: not loaded - objects\\y.json: base: 'm:x': the bases go round in a circle - objects\\x.json, objects\\y.json",
       "n: not loaded - objects\\x.json: palette.army: 5: 0 ours, 1 the enemy's, 2 neutral, 3 pirates",
       'o: not loaded - objects\\x.json: names.EN: a language is its code: en, pl, de, cs, hu, ru',
       "p: not loaded - objects\\x.json: linkNvid 'nothing': no object nothing in this mod",
@@ -494,6 +494,59 @@ JSON_CASES = {
                         'f: not loaded - mod.json: depends: a list of texts is expected (["a", "b"])',
                        ], [
                        ], "v0.2.15-beta.1 (3-gabc1234)"),
+    # a base of the same mod, whatever the files' order: a JSON thing (with a base of its own), one written in place,
+    # one of the mod's tables; a weapon from another of the mod's weapons
+    "json-base-own": ({"own": jmod("Own", **{"objects.tsv": "nvid\tmaxHp\tnDir\timageFile\ntbl_thing\t7\t1\tvid\\258.vid\n",
+                                            "animations.tsv": "nvid\tanim\tframes\ntbl_thing\tSTAND\t3\n"},
+                                   objects__a='{"format": 1, "base": "b", "sizeX": 11, "weaponIndex": "w1"}',
+                                   objects__b='{"format": 1, "base": "game:258", "maxHp": 33, "animations": {"FIGHT": {"childZ": 5}}}',
+                                   objects__c='{"format": 1, "base": "tbl_thing", "speed": 9}',
+                                   objects__d='{"format": 1, "linkNvid": {"maxHp": 2, "nDir": 1}}',
+                                   objects__e='{"format": 1, "base": "own:d.link"}',
+                                   weapons__w1='{"format": 1, "base": "w2", "ammo": 3}',
+                                   weapons__w2='{"format": 1, "base": "game:5"}')},
+                      [
+                        'own: on - 7 new objects, 2 new weapons, 0 new sounds, 336 values - no animation rows, so STAND 1 (a frame a direction): d, d.link, e',
+                        'own:d: no nDir: one direction taken',
+                        "own:c: sizes 22 15 28 from the game's picture vid\\258.vid",
+                        "own:d: sizes 30 20 30 (a bush's) - it names no picture (imageFile)",
+                        "own:d.link: sizes 30 20 30 (a bush's) - it names no picture (imageFile)",
+                        "own:e: sizes 30 20 30 (a bush's) - it names no picture (imageFile)",
+                        "own:tbl_thing: sizes 22 15 28 from the game's picture vid\\258.vid",
+                       ], [
+                        "palette own: d.link '-' 0",
+                       ], None),
+    # a thing said in two places inside one mod (docs/dev/mods.md "One thing, one place")
+    "json-doubles": ({"p1": jmod("P1", **{"palette.tsv": "nvid\tgroup\tarmy\ncar\t\t1\n",
+                                          "objects/car.json": '{"format": 1, "palette": {"army": 2}}'}),
+                      "p2": jmod("P2", **{"lang/en/strings.ini": "[Units]\ncar=Car\n",
+                                          "objects/car.json": '{"format": 1, "names": {"en": "Car", "pl": "Wagon"}}'}),
+                      "p3": jmod("P3", **{"lang/pl/strings.ini": "[Units]\ncar=Wagon\n",
+                                          "objects/car.json": '{"format": 1, "names": {"en": "Car"}}'}),
+                      "p4": jmod("P4", **{"palette.tsv": "nvid\tgroup\tarmy\ncar.link\t\t0\n",
+                                          "objects/car.json": '{"format": 1, "linkNvid": {"maxHp": 1}}'}),
+                      "p5": mod("P5", objects__tsv="nvid\tmaxHp\nt\t1\n", palette__tsv="nvid\tgroup\tarmy\nt\t\t0\nt\t-\t0\n",
+                                **{"lang/en/strings.ini": "[Units]\nt=T\nt=T2\n"})},
+                     [
+                       "p1: not loaded - objects\\car.json (palette): car has a row in palette.tsv:2 too - a thing's place in the palette is given once, in palette.tsv or in its JSON file",
+                       "p2: not loaded - objects\\car.json (names.en): car has a name in lang\\en\\strings.ini:2 too - a thing's name in a language is given once, in strings.ini or in its JSON file",
+                       'p3: on - 1 new objects, 0 new weapons, 0 new sounds, 0 values - no animation rows, so STAND 1 (a frame a direction): car',
+                       'p3:car: no nDir: one direction taken',
+                       "p3:car: sizes 30 20 30 (a bush's) - it names no picture (imageFile)",
+                       'p4: on - 2 new objects, 0 new weapons, 0 new sounds, 2 values - no animation rows, so STAND 1 (a frame a direction): car, car.link',
+                       'p4:car: no nDir: one direction taken',
+                       'p4:car.link: no nDir: one direction taken',
+                       "p4:car: sizes 30 20 30 (a bush's) - it names no picture (imageFile)",
+                       "p4:car.link: sizes 30 20 30 (a bush's) - it names no picture (imageFile)",
+                       'p5: on - 1 new objects, 0 new weapons, 0 new sounds, 1 values - no animation rows, so STAND 1 (a frame a direction): t',
+                       'p5:t: no nDir: one direction taken',
+                       "p5:t: sizes 30 20 30 (a bush's) - it names no picture (imageFile)",
+                       'p5:t: palette.tsv:3: a row of t again (also palette.tsv:2) - the later is taken; a thing is said once',
+                       'p5:t: lang\\en\\strings.ini:3: a name of t again (also lang\\en\\strings.ini:2) - the later is taken; a thing is said once',
+                      ], [
+                       'name p3: car en Car',
+                       "palette p4: car.link '-' 0",
+                      ], None),
 }
 
 
@@ -1100,6 +1153,17 @@ def json_case_checks(case, py):
         copy, thing = objects[numbers["copy"]], objects[numbers["thing"]]
         want("the copy of a:thing", (copy["maxHp"], copy["sizeZ"], copy["weaponIndex"]), ("9", thing["sizeZ"], thing["weaponIndex"]))
         want("258 changed", (objects["258"]["maxHp"], objects["258"]["linkNvid"]), ("44", numbers["change258.link"]))
+    if case == "json-base-own":   # the bases of the same mod, read in any order
+        a, b, c, e = (objects[numbers[k]] for k in ("a", "b", "c", "e"))
+        g258 = objects["258"]
+        want("a from b from 258", (a["maxHp"], a["sizeX"], a["sizeY"], a["imageFile"], b["maxHp"], b["sizeX"]),
+             ("33", "11", g258["sizeY"], g258["imageFile"], "33", g258["sizeX"]))
+        fa, f258 = anims[(numbers["a"], "FIGHT")], anims[("258", "FIGHT")]
+        want("a's FIGHT", (fa["childZ"], fa["frames"], fa["childNvid"]), ("5", f258["frames"], f258["childNvid"]))
+        want("c from the table", (c["maxHp"], c["speed"], anims[(numbers["c"], "STAND")]["frames"]), ("7", "9", "3"))
+        want("e from d.link", e["maxHp"], "2")
+        w1, w5 = t["weapons"][int(a["weaponIndex"])], t["weapons"][5]
+        want("w1 from w2 from 5", (w1["ammo"], w1["reloadTime"], w1["battleRange"]), ("3", w5["reloadTime"], w5["battleRange"]))
     if case == "json-doc-example":   # the example's mortar car: VID 25 with a gun of VID 26, as the tables write it
         car, gun = objects[numbers["car"]], objects[numbers["car_gun"]]
         game25, game26 = objects["25"], objects["26"]

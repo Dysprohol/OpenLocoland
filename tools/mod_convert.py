@@ -14,8 +14,8 @@ type, constants.tsv, colours.tsv, events.tsv); every other file of the folder (p
 copied as it is.
 
 to-tables writes the JSON files back as rows of the tables (after those the mod has already), palette.tsv rows,
-strings.ini names and mod.ini; a "note" as # lines. A thing that starts from a "base" is written out whole, so the
-game's objects.res is needed then (its values are read from it).
+strings.ini names and mod.ini; a "note" as # lines. A thing that starts from a "base" is written out whole, so a base
+of the game's needs the game's objects.res (its values are read from it); a base of the mod itself does not.
 
 Both refuse to write into a folder that exists. The game is not needed for to-json.
 """
@@ -415,7 +415,8 @@ def to_tables(folder, out, res_path=None):
     if st is not None:
         st.ids = {t: {} for t in st.ids}
     notes = {}
-    parts, palette, names = res_tool.json_parts(folder, mod, requires, st, manifest["order"], notes)
+    parts, palette, names = res_tool.json_parts(folder, mod, requires, st, manifest["order"], notes,
+                                                tables=res_tool.mod_parts(folder))
     written = []
     os.makedirs(out)
     tables = {}

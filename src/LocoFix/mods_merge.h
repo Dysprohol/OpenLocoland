@@ -1447,9 +1447,11 @@ struct Owner {
 struct ThingPalette {
     std::string id, group;
     int army = 0;
+    std::string where;   // its JSON file and the path there ("" for a part's own "-")
 };
 struct ThingName {
     std::string id, lang, text;
+    std::string where;
 };
 
 struct State {
@@ -1590,11 +1592,33 @@ struct JsonThings {
     const State& st;
     std::string name;   // the mod's
     const std::vector<std::string>& requires;
-    std::vector<std::pair<std::string, Tsv>> out;   // (table, rows) of the file being read
+    std::vector<std::pair<std::string, const Tsv*>> tables;   // the mod's other files' rows, whose things a base may name
+    std::vector<std::vector<std::pair<std::string, Tsv>>> outs;   // each file's (table, rows), in the order read
+    std::vector<std::string> shown_of;                            // ... and its name as the report names it
+    size_t cur = 0;                                               // the file being read (or a base being taken in)
     std::vector<ThingPalette> palette;
     std::vector<ThingName> names;
     std::map<std::pair<std::string, std::string>, std::pair<std::string, std::string>> defined;   // (table, name) -> (file, path)
     std::string shown;   // the file being read, as the report names it
+    // Every thing read (its row in its file's table, its animations' rows), those defined here by (table, name), and those
+    // that start from a base, which is taken in once every file is read (bases): it may be a thing of any of them.
+    struct Thing {
+        std::string table, ident, shown, path;
+        size_t file = 0, row = 0;
+        std::map<int, size_t> anims;   // animation -> its row in the file's animations
+    };
+    struct Base {
+        size_t thing = 0;
+        mod_json::Value value;
+        std::string where;   // "base", "linkNvid.base" ...
+    };
+    std::vector<Thing> things;
+    std::map<std::pair<std::string, std::string>, size_t> at;
+    std::vector<Base> bases;
+    using Cells = std::map<std::string, std::string>;
+    std::map<std::pair<std::string, std::string>, std::pair<Cells, std::map<int, Cells>>> done;   // a thing's values, its base's in
+    std::vector<std::pair<std::string, std::string>> going;   // the things whose bases are being taken in: a circle's way
+    std::set<std::pair<std::string, std::string>> based;      // this mod's things a base names
 
     JsonThings(const State& s, const std::string& n, const std::vector<std::string>& r) : st(s), name(n), requires(r) {}
 
@@ -1613,13 +1637,27 @@ struct JsonThings {
         return key;
     }
     Tsv& table(const std::string& t) {
+        auto& out = outs[cur];
         for (auto& [name_, tsv] : out)
             if (name_ == t) return tsv;
         out.emplace_back(t, Tsv());
         Tsv& tsv = out.back().second;
-        tsv.file = shown;
+        tsv.file = shown_of[cur];
         tsv.columns = rt_columns(t);
         return tsv;
+    }
+    // A thing's row of an animation, made when it has none (in the thing's file)
+    size_t anim_row(size_t ti, int a) {
+        const size_t keep = cur;
+        cur = things[ti].file;
+        if (!things[ti].anims.count(a)) {
+            const size_t r = add_row("animations");
+            things[ti].anims[a] = r;
+            set("animations", r, "nvid", table(things[ti].table).rows[things[ti].row].second[0], "");
+            set("animations", r, "anim", ANIMATIONS[a], "");
+        }
+        cur = keep;
+        return things[ti].anims[a];
     }
     static size_t col(const Tsv& t, const std::string& c) {
         return static_cast<size_t>(std::find(t.columns.begin(), t.columns.end(), c) - t.columns.begin());
@@ -1692,71 +1730,12 @@ struct JsonThings {
         const std::string key = changing ? changes : ident;
         const size_t row = add_row(tbl);
         set(tbl, row, key_col, key, path);
-        std::map<int, size_t> anims;   // animation -> its row
-        const auto anim_row = [&](int a) {
-            if (!anims.count(a)) {
-                anims[a] = add_row("animations");
-                set("animations", anims[a], "nvid", key, "");
-                set("animations", anims[a], "anim", ANIMATIONS[a], "");
-                table("animations").labels[anims[a]][col(table("animations"), "nvid")].clear();
-            }
-            return anims[a];
-        };
+        const size_t ti = things.size();
+        things.push_back({tbl, ident, shown, path, cur, row, {}});
+        if (!changing) at[{tbl, ident}] = ti;
+        if (const Value* b = obj.get("base")) bases.push_back({ti, *b, prefix + "base"});   // taken in once every file is read
         size_t ncol = 0;
         const Column* cols = columns_of(tbl, ncol);
-        if (const Value* b = obj.get("base")) {
-            const bool text = b->kind == Value::String;
-            const size_t colon = text ? b->text.find(':') : std::string::npos;
-            const std::string mod = colon == std::string::npos ? "" : b->text.substr(0, colon);
-            const std::string rest = colon == std::string::npos ? "" : b->text.substr(colon + 1);
-            long long number = -1;
-            if (text && colon != std::string::npos) {
-                if (mod == "game" && game_number(rest)) {
-                    long long n = 0;
-                    parse_int(rest, n);
-                    const bool ok = tbl == "objects" ? std::find(st.game_objects.begin(), st.game_objects.end(), n) != st.game_objects.end()
-                                                     : n >= 0 && n < static_cast<long long>(tbl == "weapons" ? st.game_weapons : st.game_sounds);
-                    if (!ok) fail(prefix + "base", "'" + b->text + "': no " + what_bare + " " + std::to_string(n) + " in the game");
-                    number = n;
-                } else if (good_folder_name(mod) && good_id(rest) && mod != name) {
-                    if (std::find(requires.begin(), requires.end(), mod) == requires.end())
-                        fail(prefix + "base", "'" + b->text + "': " + mod + " is not in depends (requires=) of this mod");
-                    const auto& ids = st.ids[table_of(tbl)];
-                    const auto it = ids.find(b->text);
-                    if (it == ids.end()) fail(prefix + "base", "'" + b->text + "': no " + what_bare + " " + rest + " in " + mod);
-                    number = it->second;
-                }
-            }
-            if (number < 0)
-                fail(prefix + "base", "'" + (text ? b->text : mod_json::what(*b)) +
-                                          "': game:<number> (game:25) or <mod>:<name> of a mod in depends - a thing of this mod is not a base yet");
-            const std::string label = prefix + "base";
-            if (tbl == "objects") {
-                const Object* ob = nullptr;
-                for (const Object& o : st.res.objects)
-                    if (o.nvid == number) ob = &o;
-                for (size_t i = 0; i < ncol; ++i) {
-                    const Column& c = cols[i];
-                    const std::string raw = c.offset == -1 ? ob->name : c.offset == -2 ? ob->image : ob->fixed.substr(static_cast<size_t>(c.offset), static_cast<size_t>(c.size));
-                    set(tbl, row, c.name, cell_text(c.kind, raw), label);
-                }
-                for (int a = 0; a < 17; ++a) {
-                    bool any = false;
-                    for (size_t f = 0; f < std::size(ANIM_COLUMNS); ++f) any = any || u32(ob->fixed, OBJ_ANIMS + (f * 17 + a) * 4) != 0;
-                    if (!any) continue;
-                    const size_t r = anim_row(a);
-                    for (const Column& c : ANIM_COLUMNS)
-                        set("animations", r, c.name, cell_text(c.kind, ob->fixed.substr(OBJ_ANIMS + (static_cast<size_t>(c.offset) * 17 + a) * 4, 4)), label);
-                }
-            } else if (tbl == "weapons") {
-                for (const Column& c : WEAPON_COLUMNS)
-                    set(tbl, row, c.name, cell_text(c.kind, st.res.weapons[static_cast<size_t>(number)].substr(static_cast<size_t>(c.offset), 4)), label);
-            } else {
-                const Sound& s = st.res.sounds[static_cast<size_t>(number)];
-                set(tbl, row, "param", std::to_string(s.param), label);
-                for (int i = 0; i < SOUND_FILES; ++i) set(tbl, row, "file" + std::to_string(i + 1), from_cp1251(s.files[i]), label);
-            }
-        }
         // a field's value as a cell's text; a thing written in place is read and named
         const auto value_of = [&](const std::string& t, const std::string& c, const Value& v, const std::string& where, const std::string& anim) {
             size_t n = 0;
@@ -1799,7 +1778,7 @@ struct JsonThings {
                     }
                     if (done.count(a)) fail(where + "." + akey, std::string("the animation ") + ANIMATIONS[a] + " twice" + (done[a] != akey ? " (also as " + done[a] + ")" : ""));
                     done[a] = akey;
-                    const size_t r = anim_row(a);
+                    const size_t r = anim_row(ti, a);
                     if (avalue.kind == Value::Null) {
                         for (const Column& c : ANIM_COLUMNS) set("animations", r, c.name, zero_text(c.kind), where + "." + akey);
                         continue;
@@ -1826,7 +1805,7 @@ struct JsonThings {
             } else if (tbl == "objects" && k == "palette") {
                 if (changing) fail(where, "only for a new type (the game's types keep their place)");
                 if (v.kind == Value::True || v.kind == Value::False) {
-                    palette.push_back({ident, v.kind == Value::False ? "-" : "", 0});
+                    palette.push_back({ident, v.kind == Value::False ? "-" : "", 0, shown + " (" + where + ")"});
                     continue;
                 }
                 if (v.kind != Value::Object) fail(where, mod_json::what(v) + " where false, true or {\"group\": ..., \"army\": ...} is expected");
@@ -1850,7 +1829,7 @@ struct JsonThings {
                         unknown(where + "." + pkey, pkey, {"group", "army"}, "a palette block");
                     }
                 }
-                palette.push_back({ident, group, static_cast<int>(army)});
+                palette.push_back({ident, group, static_cast<int>(army), shown + " (" + where + ")"});
             } else if (tbl == "objects" && k == "names") {
                 if (changing) fail(where, "only for a new type (the game's types keep their names)");
                 if (v.kind != Value::Object) fail(where, mod_json::what(v) + " where {\"en\": \"...\", \"pl\": \"...\"} is expected");
@@ -1863,7 +1842,7 @@ struct JsonThings {
                     if (std::find(nseen.begin(), nseen.end(), code) != nseen.end()) fail(where + "." + code, "given twice");
                     nseen.push_back(code);
                     if (text.kind != Value::String) fail(where + "." + code, mod_json::what(text) + " where a text is expected");
-                    names.push_back({ident, code, text.text});
+                    names.push_back({ident, code, text.text, shown + " (" + where + "." + code + ")"});
                 }
             } else {
                 const std::string c = alias(tbl, k);
@@ -1885,8 +1864,177 @@ struct JsonThings {
                 set(tbl, row, c, text, where);
             }
         }
-        if (tbl == "objects" && !changing && !top_level && !obj.has("palette")) palette.push_back({ident, "-", 0});   // a part: not offered
+        if (tbl == "objects" && !changing && !top_level && !obj.has("palette")) palette.push_back({ident, "-", 0, ""});   // a part: not offered
         return ident;
+    }
+
+    // ---- the bases (res_tool.py json_bases), once every file is read ----
+
+    // A thing's cells as its row gives them (the cells of its file named by a path; not its key)
+    std::pair<Cells, std::map<int, Cells>> own_cells(size_t ti) {
+        const size_t keep = cur;
+        cur = things[ti].file;
+        std::pair<Cells, std::map<int, Cells>> out;
+        const Tsv& t = table(things[ti].table);
+        for (size_t i = 1; i < t.columns.size(); ++i)
+            if (!t.labels[things[ti].row][i].empty()) out.first[t.columns[i]] = t.rows[things[ti].row].second[i];
+        for (const auto& [a, r] : things[ti].anims) {
+            const Tsv& an = table("animations");
+            Cells& c = out.second[a];
+            for (size_t i = 2; i < an.columns.size(); ++i)
+                if (!an.labels[r][i].empty()) c[an.columns[i]] = an.rows[r].second[i];
+        }
+        cur = keep;
+        return out;
+    }
+    // A thing of this mod's tables (or RESTool's files): its cells and its animations' cells, as its rows give them
+    std::pair<Cells, std::map<int, Cells>> of_tables(const std::string& tbl, const std::string& ident) const {
+        std::pair<Cells, std::map<int, Cells>> out;
+        for (const auto& [t, tsv] : tables) {
+            if (t != tbl && !(t == "animations" && tbl == "objects")) continue;
+            const size_t key = col(*tsv, t == "objects" || t == "animations" ? "nvid" : "index");
+            for (size_t ri = 0; ri < tsv->rows.size(); ++ri) {
+                const auto& cells = tsv->rows[ri].second;
+                if (trim(cells[key]) != ident) continue;
+                Cells got;
+                for (size_t ci = 0; ci < tsv->columns.size(); ++ci) {
+                    const std::string& c = tsv->columns[ci];
+                    if (c == "nvid" || c == "anim" || c == "index") continue;
+                    const bool given = !tsv->given.empty() && tsv->given[ri][ci].first;
+                    if (!cells[ci].empty() || given) got[c] = cells[ci];
+                }
+                if (t == "animations") {
+                    int a = 0;
+                    if (anim_index(cells[col(*tsv, "anim")], a))
+                        for (const auto& [c, v] : got) out.second[a][c] = v;
+                } else {
+                    for (const auto& [c, v] : got) out.first[c] = v;
+                }
+            }
+        }
+        return out;
+    }
+    bool in_tables(const std::string& tbl, const std::string& ident) const {
+        for (const auto& [t, tsv] : tables) {
+            if (t != tbl) continue;
+            const size_t key = col(*tsv, t == "objects" ? "nvid" : "index");
+            for (const auto& row : tsv->rows)
+                if (trim(row.second[key]) == ident) return true;
+        }
+        return false;
+    }
+    // The values of a thing applied (the game's, or an earlier mod's): every field of its record, every animation that is
+    // not all zeros
+    std::pair<Cells, std::map<int, Cells>> record_cells(const std::string& tbl, long long n) const {
+        std::pair<Cells, std::map<int, Cells>> out;
+        if (tbl == "objects") {
+            const Object* ob = nullptr;
+            for (const Object& o : st.res.objects)
+                if (o.nvid == n) ob = &o;
+            for (const Column& c : OBJECT_COLUMNS)
+                out.first[c.name] = cell_text(c.kind, c.offset == -1 ? ob->name : c.offset == -2 ? ob->image
+                                                                     : ob->fixed.substr(static_cast<size_t>(c.offset), static_cast<size_t>(c.size)));
+            for (int a = 0; a < 17; ++a) {
+                bool any = false;
+                for (size_t f = 0; f < std::size(ANIM_COLUMNS); ++f) any = any || u32(ob->fixed, OBJ_ANIMS + (f * 17 + a) * 4) != 0;
+                if (!any) continue;
+                for (const Column& c : ANIM_COLUMNS)
+                    out.second[a][c.name] = cell_text(c.kind, ob->fixed.substr(OBJ_ANIMS + (static_cast<size_t>(c.offset) * 17 + a) * 4, 4));
+            }
+        } else if (tbl == "weapons") {
+            for (const Column& c : WEAPON_COLUMNS)
+                out.first[c.name] = cell_text(c.kind, st.res.weapons[static_cast<size_t>(n)].substr(static_cast<size_t>(c.offset), 4));
+        } else {
+            const Sound& s = st.res.sounds[static_cast<size_t>(n)];
+            out.first["param"] = std::to_string(s.param);
+            for (int i = 0; i < SOUND_FILES; ++i) out.first["file" + std::to_string(i + 1)] = from_cp1251(s.files[i]);
+        }
+        return out;
+    }
+    std::string where_of(size_t ti) const { return things[ti].shown + (things[ti].path.empty() ? "" : " (" + things[ti].path + ")"); }
+    // This mod's thing's values with its base's taken in
+    std::pair<Cells, std::map<int, Cells>> final_of(const std::string& tbl, const std::string& ident) {
+        const auto key = std::make_pair(tbl, ident);
+        if (done.count(key)) return done[key];
+        const auto it = at.find(key);
+        if (it == at.end()) return of_tables(tbl, ident);
+        const auto loop = std::find(going.begin(), going.end(), key);
+        if (loop != going.end()) {
+            const Base* b = nullptr;
+            for (const Base& x : bases)
+                if (things[x.thing].table == going.back().first && things[x.thing].ident == going.back().second) b = &x;
+            std::string chain;
+            for (auto k = loop; k != going.end(); ++k) chain += (chain.empty() ? "" : ", ") + where_of(at[*k]);
+            throw JsonFail{things[b->thing].shown + ": " + b->where + ": '" + b->value.text + "': the bases go round in a circle - " + chain};
+        }
+        going.push_back(key);
+        for (const Base& x : bases)
+            if (x.thing == it->second) take(x);
+        going.pop_back();
+        done[key] = own_cells(it->second);
+        return done[key];
+    }
+    void take(const Base& b) {
+        using mod_json::Value;
+        const Thing& th = things[b.thing];
+        const std::string what = th.table == "objects" ? "object type" : th.table == "weapons" ? "weapon" : "sound";
+        const auto fail_b = [&](const std::string& words) { throw JsonFail{th.shown + ": " + b.where + ": " + words}; };
+        const bool text = b.value.kind == Value::String;
+        const std::string t = text ? b.value.text : "";
+        const size_t colon = t.find(':');
+        const std::string mod = colon == std::string::npos ? "" : t.substr(0, colon);
+        const std::string rest = colon == std::string::npos ? "" : t.substr(colon + 1);
+        std::pair<Cells, std::map<int, Cells>> base;
+        if (text && colon != std::string::npos && mod == "game" && game_number(rest)) {
+            long long n = 0;
+            parse_int(rest, n);
+            const bool ok = th.table == "objects" ? std::find(st.game_objects.begin(), st.game_objects.end(), n) != st.game_objects.end()
+                                                  : n >= 0 && n < static_cast<long long>(th.table == "weapons" ? st.game_weapons : st.game_sounds);
+            if (!ok) fail_b("'" + t + "': no " + what + " " + std::to_string(n) + " in the game");
+            base = record_cells(th.table, n);
+        } else if (text && colon != std::string::npos && mod != name && good_folder_name(mod) && good_id(rest)) {
+            if (std::find(requires.begin(), requires.end(), mod) == requires.end())
+                fail_b("'" + t + "': " + mod + " is not in depends (requires=) of this mod");
+            const auto& ids = st.ids[table_of(th.table)];
+            const auto it = ids.find(t);
+            if (it == ids.end()) fail_b("'" + t + "': no " + what + " " + rest + " in " + mod);
+            base = record_cells(th.table, it->second);
+        } else if (text && (colon == std::string::npos || mod == name) && good_id(colon == std::string::npos ? t : rest)) {
+            const std::string own = colon == std::string::npos ? t : rest;
+            if (!at.count({th.table, own}) && !in_tables(th.table, own)) fail_b("'" + t + "': no " + what + " " + own + " in this mod");
+            base = final_of(th.table, own);
+            based.insert({th.table, own});   // a base is a use: its values reach the thing made from it
+        } else {
+            fail_b("'" + (text ? t : mod_json::what(b.value)) +
+                   "': game:<number> (game:25), the name of a thing of this mod or <mod>:<name> of a mod in depends");
+        }
+        const size_t keep = cur;
+        cur = th.file;
+        {
+            Tsv& tsv = table(th.table);
+            for (const auto& [c, v] : base.first) {
+                const size_t i = col(tsv, c);
+                if (i < tsv.columns.size() && tsv.labels[th.row][i].empty()) {
+                    tsv.rows[th.row].second[i] = v;
+                    tsv.labels[th.row][i] = b.where;
+                }
+            }
+        }
+        for (const auto& [a, cells] : base.second) {
+            const size_t r = anim_row(b.thing, a);
+            Tsv& an = table("animations");
+            for (const auto& [c, v] : cells) {
+                const size_t i = col(an, c);
+                if (an.labels[r][i].empty()) {
+                    an.rows[r].second[i] = v;
+                    an.labels[r][i] = b.where;
+                }
+            }
+        }
+        cur = keep;
+    }
+    void take_bases() {
+        for (const Base& b : bases) final_of(things[b.thing].table, things[b.thing].ident);
     }
 };
 
@@ -1895,8 +2043,11 @@ struct JsonThings {
 // table), with the palette's rows and the names. False and `why` naming the file and the path in it.
 inline bool read_json(const std::string& folder, const std::string& name, const std::vector<std::string>& requires, const State& st,
                       const std::vector<std::string>& order, std::vector<std::pair<std::string, Tsv>>& parts,
-                      std::vector<ThingPalette>& palette, std::vector<ThingName>& names, std::string& why) {
+                      std::vector<ThingPalette>& palette, std::vector<ThingName>& names, std::string& why,
+                      const std::vector<std::pair<std::string, const Tsv*>>& tables = {},
+                      std::set<std::pair<std::string, std::string>>* based = nullptr) {
     JsonThings reader(st, name, requires);
+    reader.tables = tables;
     std::vector<std::pair<std::string, std::string>> all;   // (kind, file name), every name checked first
     for (const char* sub : {"objects", "weapons", "sounds"}) {
         std::vector<std::string> files = json_names(folder + "\\" + sub);
@@ -1938,20 +2089,30 @@ inline bool read_json(const std::string& folder, const std::string& name, const 
             }
             if (!check_format(top, shown, why)) return false;
             reader.shown = shown;
-            reader.out.clear();
+            reader.cur = reader.outs.size();
+            reader.outs.emplace_back();
+            reader.shown_of.push_back(shown);
             try {
                 reader.thing(sub, top, stem, "", true);
             } catch (const JsonFail& e) {
                 why = e.text;
                 return false;
             }
-            for (const char* t : {"objects", "animations", "weapons", "sounds"})
-                for (auto& [table, tsv] : reader.out)
-                    if (table == t && !tsv.rows.empty()) parts.emplace_back(table, tsv);
         }
     }
+    try {   // the bases, once every file is read: a thing of any of them may be one
+        reader.take_bases();
+    } catch (const JsonFail& e) {
+        why = e.text;
+        return false;
+    }
+    for (const auto& out : reader.outs)
+        for (const char* t : {"objects", "animations", "weapons", "sounds"})
+            for (const auto& [table, tsv] : out)
+                if (table == t && !tsv.rows.empty()) parts.emplace_back(table, tsv);
     palette = reader.palette;
     names = reader.names;
+    if (based) *based = reader.based;
     return true;
 }
 
@@ -1993,10 +2154,15 @@ inline void side_file_warnings(const std::string& folder, const std::string& nam
         if (!is_file(folder + "\\" + file) || !read_tsv(folder + "\\" + file, file, tsv, why)) continue;
         const size_t key = static_cast<size_t>(std::find(tsv.columns.begin(), tsv.columns.end(), "nvid") - tsv.columns.begin());
         if (key == tsv.columns.size()) continue;
+        std::map<std::string, int> first;
         for (const auto& [line, cells] : tsv.rows) {
             const std::string id = trim(cells[key]);
-            if (id.empty() || known(id)) continue;
-            out.push_back(name + ":" + id + ": " + file + ":" + std::to_string(line) + ": no type " + id + " in this mod - the row does nothing" + like(id));
+            if (!id.empty() && !known(id))
+                out.push_back(name + ":" + id + ": " + file + ":" + std::to_string(line) + ": no type " + id + " in this mod - the row does nothing" + like(id));
+            else if (!id.empty() && first.count(id))   // a thing said twice in one table: the later row is taken, as before
+                out.push_back(name + ":" + id + ": " + file + ":" + std::to_string(line) + ": a row of " + id + " again (also " + file + ":" +
+                              std::to_string(first[id]) + ") - the later is taken; a thing is said once");
+            first.emplace(id, line);
         }
     }
     for (const std::string& code : mod_folders_any(folder + "\\lang")) {
@@ -2005,6 +2171,7 @@ inline void side_file_warnings(const std::string& folder, const std::string& nam
         if (!read_file(folder + "\\" + shown, text)) continue;
         if (text.compare(0, 3, "\xEF\xBB\xBF") == 0) text.erase(0, 3);
         int number = 0;
+        std::map<std::string, int> first;
         for (size_t a = 0; a < text.size();) {   // as mods.cpp's read_units
             size_t b = text.find('\n', a);
             if (b == std::string::npos) b = text.size();
@@ -2019,9 +2186,13 @@ inline void side_file_warnings(const std::string& folder, const std::string& nam
             const size_t eq = line.find('=');
             if (section != "[units]" || eq == std::string::npos) continue;
             const std::string id = trim(line.substr(0, eq));
-            if (id.empty() || known(id)) continue;
-            out.push_back(name + ":" + id + ": " + shown + ":" + std::to_string(number) + ": no type " + id +
-                          " in this mod - the name is never shown" + like(id));
+            if (!id.empty() && !known(id))
+                out.push_back(name + ":" + id + ": " + shown + ":" + std::to_string(number) + ": no type " + id +
+                              " in this mod - the name is never shown" + like(id));
+            else if (!id.empty() && first.count(id))
+                out.push_back(name + ":" + id + ": " + shown + ":" + std::to_string(number) + ": a name of " + id + " again (also " + shown +
+                              ":" + std::to_string(first[id]) + ") - the later is taken; a thing is said once");
+            first.emplace(id, number);
         }
     }
     std::vector<std::string> icons;
@@ -2043,6 +2214,52 @@ inline void side_file_warnings(const std::string& folder, const std::string& nam
         for (const auto& [type, n] : types) used = used || lower(type) == lower(id);
         if (!used) out.push_back(name + ":" + id + ": icons\\" + f + ": no type " + id + " in this mod - the picture is never shown" + like(id));
     }
+}
+
+// A thing's palette or name in a language given both by a JSON file and by palette.tsv or a lang\<code>\strings.ini: a
+// mistake naming both places (res_tool.py json_doubles) - inside one mod a thing is said once. A part's own "-" (no
+// "palette" of its own) is no palette given: palette.tsv may offer the part.
+inline bool json_doubles(const std::string& folder, const std::vector<ThingPalette>& palette, const std::vector<ThingName>& names, std::string& why) {
+    Tsv tsv;
+    std::string ignored;
+    if (is_file(folder + "\\palette.tsv") && read_tsv(folder + "\\palette.tsv", "palette.tsv", tsv, ignored)) {
+        const size_t key = static_cast<size_t>(std::find(tsv.columns.begin(), tsv.columns.end(), "nvid") - tsv.columns.begin());
+        if (key != tsv.columns.size())
+            for (const auto& [line, cells] : tsv.rows)
+                for (const ThingPalette& p : palette)
+                    if (!p.where.empty() && p.id == trim(cells[key])) {
+                        why = p.where + ": " + p.id + " has a row in palette.tsv:" + std::to_string(line) +
+                              " too - a thing's place in the palette is given once, in palette.tsv or in its JSON file";
+                        return false;
+                    }
+    }
+    for (const std::string& code : mod_folders_any(folder + "\\lang")) {
+        std::string text, section;
+        if (!read_file(folder + "\\lang\\" + code + "\\strings.ini", text)) continue;
+        if (text.compare(0, 3, "\xEF\xBB\xBF") == 0) text.erase(0, 3);
+        int number = 0;
+        for (size_t a = 0; a < text.size();) {   // as mods.cpp's read_units
+            size_t b = text.find('\n', a);
+            if (b == std::string::npos) b = text.size();
+            const std::string line = trim(text.substr(a, b - a));
+            a = b + 1;
+            ++number;
+            if (line.empty() || line[0] == ';') continue;
+            if (line[0] == '[') {
+                section = lower(line);
+                continue;
+            }
+            const size_t eq = line.find('=');
+            if (section != "[units]" || eq == std::string::npos) continue;
+            for (const ThingName& n : names)
+                if (n.lang == code && n.id == trim(line.substr(0, eq))) {
+                    why = n.where + ": " + n.id + " has a name in lang\\" + code + "\\strings.ini:" + std::to_string(number) +
+                          " too - a thing's name in a language is given once, in strings.ini or in its JSON file";
+                    return false;
+                }
+        }
+    }
+    return true;
 }
 
 // One mod applied to `st` (in place); false with `fail` set when it has an error or a conflict.
@@ -2107,7 +2324,11 @@ inline bool apply_mod(State& st, const std::string& folder, const std::string& n
     std::string ignored;
     const Manifest manifest = read_manifest(folder, ignored);
     std::vector<std::pair<std::string, Tsv>> json;
-    if (!read_json(folder, name, requires, st, manifest.order, json, st.palette, st.names, fail.text)) return false;
+    std::vector<std::pair<std::string, const Tsv*>> others;   // the tables' and RESTool's rows, whose things a base may name
+    for (const File& f : files) others.emplace_back(f.table, &f.tsv);
+    std::set<std::pair<std::string, std::string>> based;   // the mod's things a base names (they are used)
+    if (!read_json(folder, name, requires, st, manifest.order, json, st.palette, st.names, fail.text, others, &based)) return false;
+    if (!json_doubles(folder, st.palette, st.names, fail.text)) return false;
     for (auto& [t, tsv] : json) {
         File f;
         f.tsv = std::move(tsv);
@@ -2444,7 +2665,7 @@ inline bool apply_mod(State& st, const std::string& folder, const std::string& n
     // weapon by its weaponIndex (its lifeTime too), an animation a sound by its sfx. A type named like it is likely the
     // one meant (a modder's weapon glowing_flowers_light_begin for the type glowing_flowers_light_start, To_do 6.12).
     for (const auto& [id, where] : defined[1]) {
-        if (used[1].count(own[1][id])) continue;
+        if (used[1].count(own[1][id]) || based.count({"weapons", id})) continue;
         std::string line = name + ":" + id + ": " + where + ": no type of this mod takes this weapon (a type takes a weapon by its "
                            "weaponIndex) - its values do nothing";
         for (const std::string& t : named_like(id, new_objects)) {
@@ -2459,7 +2680,7 @@ inline bool apply_mod(State& st, const std::string& folder, const std::string& n
         warnings.push_back(line);
     }
     for (const auto& [id, where] : defined[2]) {
-        if (used[2].count(own[2][id])) continue;
+        if (used[2].count(own[2][id]) || based.count({"sounds", id})) continue;
         std::string line = name + ":" + id + ": " + where + ": no animation of this mod plays this sound (an animation takes a sound "
                            "by its sfx) - it is never heard";
         for (const std::string& t : named_like(id, new_objects)) line += (line.find("; named like it: ") == std::string::npos ? "; named like it: " : ", ") + t;
