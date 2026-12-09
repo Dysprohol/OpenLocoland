@@ -45,6 +45,7 @@ profiles are the original game's too).
 import json
 import os
 import queue
+import re
 import shutil
 import sys
 
@@ -306,11 +307,15 @@ TEXTS = {
         "busy_close": "Setup is still installing. Wait until it has finished, so the game is not left half done.",
         "done": "Done. OpenLocoland {version} is in {path}",
         "failed": "Installation failed: {error}",
-        "uninstall_ask": "Remove OpenLocoland from\n{path}?\n\nThe folder is deleted with everything in it "
-                         "(also maps made in the editor and the high scores), with the shortcuts and the "
-                         "language files kept in {captured}.\nYour profiles, progress and settings in the "
-                         "registry stay (the Steam game uses them too).",
+        "uninstall_ask": "Remove OpenLocoland from\n{path}?\n\nThe game's files are deleted, with the "
+                         "shortcuts and the language files kept in {captured}.\nYour profiles, progress and "
+                         "settings in the registry stay (the Steam game uses them too).\n\nIf the folder holds "
+                         "things of your own (maps, mods, high scores), the next question asks about them.",
+        "uninstall_keep": "This folder also holds {count} files of your own: maps made in the editor or added, "
+                          "mods, high scores, screenshots.\n\nKeep them?\n\nYes - they stay in\n{path}\n(a "
+                          "later install there finds them again).\nNo - they are deleted too.",
         "uninstalled": "OpenLocoland was removed from {path}",
+        "uninstalled_kept": "OpenLocoland was removed from {path}; {count} files of your own were left there",
         "game_name": "Locoland",
         "editor_name": "Locoland - map editor",
         "editor_desc": "The map editor of OpenLocoland",
@@ -384,11 +389,17 @@ TEXTS = {
         "busy_close": "Setup installiert noch. Warte, bis es fertig ist, damit das Spiel nicht halb fertig bleibt.",
         "done": "Fertig. OpenLocoland {version} ist in {path}",
         "failed": "Die Installation ist fehlgeschlagen: {error}",
-        "uninstall_ask": "OpenLocoland aus\n{path}\nentfernen?\n\nDer Ordner wird mit seinem ganzen Inhalt "
-                         "gelöscht (auch den im Editor erstellten Karten und den Bestenlisten), dazu die "
-                         "Verknüpfungen und die Sprachdateien in {captured}.\nProfile, Fortschritt und "
-                         "Einstellungen in der Registry bleiben (das Steam-Spiel nutzt sie auch).",
+        "uninstall_ask": "OpenLocoland aus\n{path}\nentfernen?\n\nDie Dateien des Spiels werden gelöscht, dazu "
+                         "die Verknüpfungen und die Sprachdateien in {captured}.\nProfile, Fortschritt und "
+                         "Einstellungen in der Registry bleiben (das Steam-Spiel nutzt sie auch).\n\nLiegen im "
+                         "Ordner eigene Sachen (Karten, Mods, Bestenlisten), fragt das nächste Fenster danach.",
+        "uninstall_keep": "In diesem Ordner liegen auch {count} eigene Dateien: im Editor erstellte oder "
+                          "hinzugefügte Karten, Mods, Bestenlisten, Screenshots.\n\nBehalten?\n\nJa - sie "
+                          "bleiben in\n{path}\n(eine spätere Installation dort findet sie wieder).\nNein - sie "
+                          "werden ebenfalls gelöscht.",
         "uninstalled": "OpenLocoland wurde aus {path} entfernt",
+        "uninstalled_kept": "OpenLocoland wurde aus {path} entfernt; {count} eigene Dateien sind dort "
+                            "geblieben",
         "game_name": "Locoland",
         "editor_name": "Locoland - Karteneditor",
         "editor_desc": "Der Karteneditor von OpenLocoland",
@@ -462,11 +473,17 @@ TEXTS = {
         "busy_close": "A telepítő még dolgozik. Várd meg, amíg befejezi, hogy a játék ne maradjon félkészen.",
         "done": "Kész. Az OpenLocoland {version} itt van: {path}",
         "failed": "A telepítés nem sikerült: {error}",
-        "uninstall_ask": "Eltávolítod az OpenLocolandot innen?\n{path}\n\nA mappa minden tartalmával törlődik "
-                         "(a szerkesztőben készült pályákkal és a ranglistákkal is), a parancsikonokkal és a "
-                         "{captured} mappában tárolt nyelvi fájlokkal együtt.\nA profilok, az előrehaladás és a "
-                         "beállítások a rendszerleíró adatbázisban maradnak (a Steames játék is használja őket).",
+        "uninstall_ask": "Eltávolítod az OpenLocolandot innen?\n{path}\n\nA játék fájljai törlődnek, a "
+                         "parancsikonokkal és a {captured} mappában tárolt nyelvi fájlokkal együtt.\nA "
+                         "profilok, az előrehaladás és a beállítások a rendszerleíró adatbázisban maradnak (a "
+                         "Steames játék is használja őket).\n\nHa a mappában saját dolgaid vannak (pályák, "
+                         "modok, ranglisták), a következő ablak rákérdez.",
+        "uninstall_keep": "Ebben a mappában {count} saját fájlod is van: a szerkesztőben készült vagy "
+                          "hozzáadott pályák, modok, ranglisták, képernyőképek.\n\nMegtartod őket?\n\nIgen - "
+                          "itt maradnak:\n{path}\n(egy későbbi telepítés újra megtalálja őket).\nNem - ezek is "
+                          "törlődnek.",
         "uninstalled": "Az OpenLocoland eltávolítva innen: {path}",
+        "uninstalled_kept": "Az OpenLocoland eltávolítva innen: {path}; {count} saját fájlod ott maradt",
         "game_name": "Locoland",
         "editor_name": "Locoland - pályaszerkesztő",
         "editor_desc": "Az OpenLocoland pályaszerkesztője",
@@ -539,11 +556,16 @@ TEXTS = {
         "busy_close": "Instalator jeszcze pracuje. Poczekaj, aż skończy, żeby gra nie została w połowie.",
         "done": "Gotowe. OpenLocoland {version} jest w {path}",
         "failed": "Instalacja nie powiodła się: {error}",
-        "uninstall_ask": "Usunąć OpenLocoland z\n{path}?\n\nFolder zostanie usunięty z całą zawartością "
-                         "(także z mapami z edytora i tabelami wyników), razem ze skrótami i plikami języków "
-                         "w {captured}.\nProfile, postępy i ustawienia w rejestrze zostają (używa ich też gra "
-                         "ze Steama).",
+        "uninstall_ask": "Usunąć OpenLocoland z\n{path}?\n\nPliki gry zostaną usunięte, razem ze skrótami i "
+                         "plikami języków w {captured}.\nProfile, postępy i ustawienia w rejestrze zostają "
+                         "(używa ich też gra ze Steama).\n\nJeśli w folderze są Twoje własne rzeczy (mapy, "
+                         "mody, tabele wyników), zapyta o nie następne okno.",
+        "uninstall_keep": "W tym folderze jest też {count} Twoich własnych plików: mapy z edytora i dodane, "
+                          "mody, tabele wyników, zrzuty ekranu.\n\nZachować je?\n\nTak - zostaną "
+                          "w\n{path}\n(późniejsza instalacja w tym miejscu znajdzie je z powrotem).\nNie - też "
+                          "zostaną usunięte.",
         "uninstalled": "Usunięto OpenLocoland z {path}",
+        "uninstalled_kept": "Usunięto OpenLocoland z {path}; zostało tam {count} Twoich plików",
         "game_name": "Locoland",
         "editor_name": "Locoland - edytor map",
         "editor_desc": "Edytor Map OpenLocoland",
@@ -616,11 +638,16 @@ TEXTS = {
         "busy_close": "A instalação ainda está a decorrer. Espera até terminar, para o jogo não ficar a meio.",
         "done": "Concluído. O OpenLocoland {version} está em {path}",
         "failed": "A instalação falhou: {error}",
-        "uninstall_ask": "Remover o OpenLocoland de\n{path}?\n\nA pasta é apagada com todo o conteúdo (também "
-                         "os mapas feitos no editor e as pontuações), com os atalhos e os ficheiros de idioma "
-                         "guardados em {captured}.\nOs perfis, o progresso e as definições no registo ficam (o "
-                         "jogo do Steam também os usa).",
+        "uninstall_ask": "Remover o OpenLocoland de\n{path}?\n\nOs ficheiros do jogo são apagados, com os "
+                         "atalhos e os ficheiros de idioma guardados em {captured}.\nOs perfis, o progresso e "
+                         "as definições no registo ficam (o jogo do Steam também os usa).\n\nSe a pasta tiver "
+                         "coisas suas (mapas, mods, pontuações), a pergunta seguinte trata delas.",
+        "uninstall_keep": "Esta pasta tem também {count} ficheiros seus: mapas feitos no editor ou "
+                          "adicionados, mods, pontuações, capturas de ecrã.\n\nMantê-los?\n\nSim - ficam "
+                          "em\n{path}\n(uma instalação posterior nesse local volta a encontrá-los).\nNão - são "
+                          "apagados também.",
         "uninstalled": "O OpenLocoland foi removido de {path}",
+        "uninstalled_kept": "O OpenLocoland foi removido de {path}; ficaram lá {count} ficheiros seus",
         "game_name": "Locoland",
         "editor_name": "Locoland - editor de mapas",
         "editor_desc": "O Editor de Mapas do OpenLocoland",
@@ -693,11 +720,16 @@ TEXTS = {
         "busy_close": "Установка ещё идёт. Подождите, пока она закончится, чтобы игра не осталась наполовину.",
         "done": "Готово. OpenLocoland {version} находится в {path}",
         "failed": "Установка не удалась: {error}",
-        "uninstall_ask": "Удалить OpenLocoland из\n{path}?\n\nПапка будет удалена со всем содержимым (и с "
-                         "картами из редактора, и с таблицами рекордов), вместе с ярлыками и языковыми файлами "
-                         "в {captured}.\nПрофили, прогресс и настройки в реестре останутся (их использует и игра "
-                         "из Steam).",
+        "uninstall_ask": "Удалить OpenLocoland из\n{path}?\n\nФайлы игры будут удалены вместе с ярлыками и "
+                         "языковыми файлами в {captured}.\nПрофили, прогресс и настройки в реестре останутся "
+                         "(их использует и игра из Steam).\n\nЕсли в папке есть ваши собственные файлы (карты, "
+                         "моды, таблицы рекордов), о них спросит следующее окно.",
+        "uninstall_keep": "В этой папке есть ещё {count} ваших файлов: карты из редактора и добавленные, моды, "
+                          "таблицы рекордов, снимки экрана.\n\nСохранить их?\n\nДа - они останутся "
+                          "в\n{path}\n(следующая установка туда найдёт их снова).\nНет - они тоже будут "
+                          "удалены.",
         "uninstalled": "OpenLocoland удалена из {path}",
+        "uninstalled_kept": "OpenLocoland удалена из {path}; там осталось {count} ваших файлов",
         "game_name": "Locoland",
         "editor_name": "Locoland - редактор карт",
         "editor_desc": "Редактор Карт OpenLocoland",
@@ -770,10 +802,16 @@ TEXTS = {
         "busy_close": "Instalace ještě běží. Počkej, až skončí, aby hra nezůstala napůl.",
         "done": "Hotovo. OpenLocoland {version} je v {path}",
         "failed": "Instalace se nezdařila: {error}",
-        "uninstall_ask": "Odebrat OpenLocoland ze složky\n{path}?\n\nSložka se smaže s celým obsahem (i s mapami "
-                         "z editoru a tabulkami výsledků), spolu se zástupci a jazykovými soubory v {captured}.\n"
-                         "Profily, postup a nastavení v registru zůstanou (používá je i hra ze Steamu).",
+        "uninstall_ask": "Odebrat OpenLocoland ze složky\n{path}?\n\nSoubory hry se smažou, spolu se zástupci "
+                         "a jazykovými soubory v {captured}.\nProfily, postup a nastavení v registru zůstanou "
+                         "(používá je i hra ze Steamu).\n\nPokud jsou ve složce vaše vlastní věci (mapy, mody, "
+                         "tabulky výsledků), zeptá se na ně další okno.",
+        "uninstall_keep": "V této složce je také {count} vašich vlastních souborů: mapy z editoru nebo "
+                          "přidané, mody, tabulky výsledků, snímky obrazovky.\n\nPonechat je?\n\nAno - "
+                          "zůstanou ve složce\n{path}\n(pozdější instalace je tam zase najde).\nNe - smažou se "
+                          "také.",
         "uninstalled": "OpenLocoland byl odebrán ze složky {path}",
+        "uninstalled_kept": "OpenLocoland byl odebrán ze složky {path}; zůstalo tam {count} vašich souborů",
         "game_name": "Locoland",
         "editor_name": "Locoland - editor map",
         "editor_desc": "Editor Map OpenLocoland",
@@ -1375,6 +1413,16 @@ def work_folder(target):
     return os.path.join(target, WORK)
 
 
+def uninstall(target, manifest, keep):
+    """What the window's Uninstall does after its questions: the shortcuts, the install folder (all of it, or all
+    but the player's own files), the list of installs, and Setup's own state. Returns the files left."""
+    remove_shortcuts(manifest)
+    left = remove_install(target, manifest, keep)
+    forget_install(target)
+    if CAPTURED == DEFAULT_CAPTURED:   # a folder given with --captured stays
+        remove_setup_state(os.path.dirname(CAPTURED))
+    return left
+
 def record_stamp(target):
     """The size and time of the install's record, or None: a journal written before another Setup
     finished an install there is stale (that Setup built the whole game again)."""
@@ -1433,6 +1481,58 @@ def remove_tree(folder):
     except OSError as e:
         print(f"{folder} could not be removed ({type(e).__name__}: {e}) - the next run of Setup tries again")
         return False
+
+
+# An uninstall may leave the player's own files where they are (docs/dev/release.md "Uninstalling").
+GENERATED_DIRS = (build.LOGS, os.path.join("mods", ".merged"), "draw")   # the game's or an update's, nobody's work
+SCRATCH_MAP = re.compile(r"^_(new|run)\d*$", re.I)   # the editor's scratch folders under maps
+
+
+def players_files(target, manifest):
+    """The player's own files in an install folder, as paths relative to it: everything the install's record does
+    not list - maps made in the editor or added, mods, high scores, screenshots - less what the game or an update
+    makes by itself: the logs, the mods' merged tables, a drawing layer moved aside, the editor's scratch maps,
+    Setup's record and its work folder."""
+    listed = {os.path.normcase(os.path.normpath(x)) for x in (manifest or {}).get("files", []) if isinstance(x, str)}
+    skip = [os.path.normcase(x) + os.sep for x in GENERATED_DIRS + (WORK,)]
+    own = []
+    for root, dirs, files in os.walk(target):
+        for name in files:
+            rel = os.path.relpath(os.path.join(root, name), target)
+            key = os.path.normcase(rel)
+            parts = key.split(os.sep)
+            if key in listed or key == os.path.normcase(MANIFEST) or any(key.startswith(x) for x in skip):
+                continue
+            if len(parts) > 2 and parts[0] == "maps" and SCRATCH_MAP.match(parts[1]):
+                continue
+            own.append(rel)
+    return sorted(own)
+
+
+def remove_install(target, manifest, keep):
+    """Removes an install: the whole folder, or - with `keep` - everything but the player's own files
+    (players_files), which stay where they are with the folders that hold them. Returns the files left."""
+    own = players_files(target, manifest) if keep else []
+    if not own:
+        shutil.rmtree(target, ignore_errors=True)
+        return []
+    kept = {os.path.normcase(os.path.join(target, rel)) for rel in own}
+    for root, dirs, files in os.walk(target, topdown=False):
+        for name in files:
+            path = os.path.join(root, name)
+            if os.path.normcase(path) in kept:
+                continue
+            try:
+                writable(path)
+                os.remove(path)
+            except OSError:
+                pass
+        for name in dirs:
+            try:
+                os.rmdir(os.path.join(root, name))   # fails while something kept is in it
+            except OSError:
+                pass
+    return own
 
 
 def same_file(a, b):
@@ -2215,15 +2315,17 @@ class Installer:
             return
         if not messagebox.askyesno(APP, self.t("uninstall_ask", path=target, captured=CAPTURED), icon="warning"):
             return
+        keep = False
+        own = players_files(target, manifest)
+        if own:   # the player's maps, mods and scores: kept where they are unless the player says to delete them
+            keep = messagebox.askyesnocancel(APP, self.t("uninstall_keep", count=len(own), path=target), icon="question")
+            if keep is None:   # the question closed: nothing is removed
+                return
         if game_running(target):
             messagebox.showerror(APP, self.t("running"))
             return
-        remove_shortcuts(manifest)
-        shutil.rmtree(target, ignore_errors=True)
-        forget_install(target)
-        if CAPTURED == DEFAULT_CAPTURED:   # a folder given with --captured stays
-            remove_setup_state(os.path.dirname(CAPTURED))
-        self.say(self.t("uninstalled", path=target) + "\n")
+        left = uninstall(target, manifest, keep)
+        self.say((self.t("uninstalled_kept", path=target, count=len(left)) if left else self.t("uninstalled", path=target)) + "\n")
         self.refresh()
 
     def run_game(self):
@@ -2396,6 +2498,8 @@ def main():
     p.add_argument("--test-system-language", help=argparse.SUPPRESS)
     # tests: Setup's own state (the remembered install) in that folder instead of %LOCALAPPDATA%\OpenLocoland
     p.add_argument("--state-folder", help=argparse.SUPPRESS)
+    # tests: the window's Uninstall of --target without its questions; "keep" leaves the player's own files
+    p.add_argument("--test-uninstall", choices=["keep", "all"], help=argparse.SUPPRESS)
     a = p.parse_args()
     if (a.run_game or a.run_game_child) and a.target:
         start_game(os.path.abspath(a.target), as_child=a.run_game_child)
@@ -2418,6 +2522,14 @@ def main():
     if a.captured:
         global CAPTURED
         CAPTURED = languages.CAPTURED = os.path.abspath(a.captured)
+    if a.test_uninstall:
+        target = os.path.abspath(a.target) if a.target else ""
+        manifest = read_manifest(target) if target else None
+        if manifest is None or inside(target, a.steam or manifest.get("steam") or "\0") or game_running(target):
+            sys.exit(2)
+        left = uninstall(target, manifest, a.test_uninstall == "keep")
+        print(f"Uninstalled {target}: {len(left)} of the player's own files left there")
+        sys.exit(0)
     if a.silent:
         a.cheats = a.cheats or ("1" if read_option("Cheats") else "0")
         a.unlock = a.unlock or ("1" if read_option("UnlockMissions") else "0")

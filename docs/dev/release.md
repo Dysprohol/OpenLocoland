@@ -426,8 +426,17 @@ the build takes (`GAME_ROOT_FILES`), so they stay in the game's own folder and n
 shares a name with them, whatever the case.
 
 **Uninstalling**: the Uninstall button of Setup (after a question) removes the shortcuts, the
-install folder with everything in it (the two licence texts too) and `%LOCALAPPDATA%\OpenLocoland`; deleting the install
-folder by hand does the same apart from the shortcuts and the captures. The game's own folder (Steam's,
+install folder (the two licence texts too) and `%LOCALAPPDATA%\OpenLocoland`; deleting the install
+folder by hand does the same apart from the shortcuts and the captures. When the folder holds files of the
+player's own, a second question asks whether to keep them (Yes: kept, No: deleted too, the question closed: nothing
+is removed). The player's own (`players_files`) is everything the install's record `OpenLocoland.json` does not
+list - maps made in the editor or added, mods, high scores, screenshots - less what the game or an update makes
+by itself (`logs\`, `mods\.merged\`, `draw\`, the editor's scratch maps `maps\_new*` / `maps\_run*`, Setup's record
+and work folder). Kept files stay where they are, in their folders, and everything else goes; a later install into
+that folder asks its usual "the folder is not empty" question and leaves them alone, so the maps are there again.
+Until 2026-12-09 the one question removed the whole folder, and a player lost the maps he had made (the question
+said so, in his language; an answer in the chat said otherwise). Tests: `--target <folder> --test-uninstall keep`
+(or `all`) does the same without the window. The game's own folder (Steam's,
 a CD's), with its own `license.txt` or `readme.txt`, is not touched: Uninstall refuses an install
 folder inside it, and those files are never copied into an install. The registry is left as
 it is: `HKCU\SOFTWARE\Gromada\Locoland` holds the settings and the player profiles, which the
