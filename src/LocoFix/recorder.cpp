@@ -25,14 +25,15 @@
 // LOCOFIX_RECORD_TICKS=<file> (test mode; with LOCOFIX_TEST_FREEZE, test.cpp, the game's step is 16 ms every frame) writes
 // one line a frame, at its start (Graphics_BeginScene of GameWorld_Run: after Game_Step, before the scripts, the drawing
 // and the objects' updates):
-//   F <frame> t<g_gameTime> r<holdrand> h<hash> o<objects> s<hash> | cam <x>,<y> rand sim <n> sound <n> scene <n>
-//     (quake <n> snow <n> rain <n> other <n>) bars <n> drawgen <n>
-// - the part before "|" is the simulation's state: the C runtime's random state (holdrand 0x47fa6c), a hash of every
-//   object of the 16 layer lists in their order (VID, flags' low 16 bits, x, y, z, hp, frames, animation, direction,
-//   timer, state, speeds, times, the command stack's length, goal / link / uplink / priority target as the other
-//   object's place in that order) but the interface's (World.menu: the state bar's parts, placed by the screen's size),
-//   their number, and apart ("s") a hash of the script's value stack (ints, texts, object references as places) - apart
-//   because the scripts keep the interface's layout in it too (locals with screen positions differ with the window);
+//   F <frame> t<g_gameTime> r<holdrand> h<hash> o<objects> w<x87 control word> s<hash> e<environment>,<wind direction>,
+//     <wind>,<squall's wind>,<squall's start> | cam <x>,<y> rand sim <n> sound <n> scene <n> (quake <n> snow <n> rain <n>
+//     other <n>) bars <n> drawgen <n> f<hash>
+// - the part before "|" is the game's logic's state: the game time, the C runtime's random state (holdrand 0x47fa6c), a
+//   hash of every object of the 16 layer lists in their order (VID, flags, x, y, z, hp, frames, animation, direction,
+//   timer, state, speeds, times, the command stack's length, goal / link / uplink / priority target as the other object's
+//   place in that order) but the interface's (World.menu: the state bar's parts, placed by the screen's size), their
+//   number, the x87 control word, the script's variables ("s": every global and array element) and the wind; two runs
+//   whose logic went the same way have this part equal line for line;
 // - after "|" what the frame before did with the random numbers, by who called rand() (the census): the camera; calls
 //   of the simulation; of the sound (SoundChannel_PickRandom 0x4434e0, SoundBuffer_Process 0x444950); inside
 //   Graphics_DrawScene (0x40f0c0, its call in GameWorld_Run wrapped): the earthquake's 2, the snow's 6, the rain (the
@@ -56,6 +57,7 @@
 #include <map>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 int draw_rand_depth();         // draw_random.cpp: inside Graphics_DrawVid
 unsigned draw_rand_calls();    // draw_random.cpp: the drawing's own random numbers so far
@@ -147,6 +149,7 @@ constexpr uintptr_t CRT_RAND = 0x456efc, RUN_CALL_DRAW_SCENE = 0x423a0f;
 constexpr size_t W_CAMERA_X = 0x44, W_CAMERA_Y = 0x48, W_LAYERS = 0x4c, LIST_SIZE = 0x10, LIST_COUNT = 0x04, LIST_ITEMS = 0x0c;
 constexpr size_t W_STACK_COUNT = 0x14c + 0x04, W_STACK = 0x14c + 0x0c, W_MENU = 0x24c;
 constexpr int LAYERS = 16;
+constexpr uintptr_t G_GRAPHICS_PTR = 0x4a9a14;
 
 bool g_test_mode = false;
 FILE* g_ticks = nullptr;
@@ -264,10 +267,9 @@ void record_frame(const uint8_t* world) {
             h.put(vid ? at<int>(vid, V_NVID) : -1);
             h.add(o + 0x04, 0x1c - 0x04);   // state, firstFrame, frame, lastFrame, updateTime, createTime
             h.add(o + 0x20, 0x28 - 0x20);   // speed, zSpeed
-            // flags: the low 16 bits only - Object_Construct keeps bits 16-31 of the new object's memory as they were
-            // (flags & 0xffff0c00), so they hold whatever the heap had there, different from run to run; no engine
-            // code reading them was found
-            h.put(at<uint32_t>(o, 0x28) & 0xffff);
+            // flags, all 32 bits: bits 16-31 were whatever the heap had there (Object_Construct kept them) until
+            // logic_side.cpp made the constructor clear them
+            h.put(at<uint32_t>(o, 0x28));
             h.add(o + 0x30, 0x3c - 0x30);   // x, y, z
             h.put(place_of(at<const void*>(o, 0x3c)));   // goal
             h.put(place_of(at<const void*>(o, 0x40)));   // link
@@ -280,7 +282,7 @@ void record_frame(const uint8_t* world) {
                              "g%d l%d u%d an%d dir%d tm%d hp%d cmd%d pt%d\n",
                              l, place_of(o), vid ? at<int>(vid, V_NVID) : -1, at<int>(o, 4), at<int>(o, 8), at<int>(o, 0xc),
                              at<int>(o, 0x10), at<unsigned>(o, 0x14), at<unsigned>(o, 0x18), at<unsigned>(o, 0x20),
-                             at<unsigned>(o, 0x24), at<unsigned>(o, 0x28) & 0xffff, at<unsigned>(o, 0x30), at<unsigned>(o, 0x34),
+                             at<unsigned>(o, 0x24), at<unsigned>(o, 0x28), at<unsigned>(o, 0x30), at<unsigned>(o, 0x34),
                              at<unsigned>(o, 0x38), at<float>(o, 0x30), at<float>(o, 0x34), at<float>(o, 0x38),
                              place_of(at<const void*>(o, 0x3c)), place_of(at<const void*>(o, 0x40)),
                              place_of(at<const void*>(o, 0x44)), at<int>(o, 0x48), at<int>(o, 0x4c), at<int>(o, 0x50),
@@ -301,26 +303,54 @@ void record_frame(const uint8_t* world) {
             name += (n ? n : "?") + std::string(":") + std::to_string(at<uint8_t>(s, 0x04));
         }
     }
-    Hash hs;   // the script's value stack, apart: it holds the interface's layout too (locals with screen positions)
+    // The script's value stack in two parts. Its variables (kind-1 symbols: every global, each element of an array) are
+    // the script's state between frames and go with the world ("s"); the rest are the slots of the functions'
+    // parameters and of the variables declared inside them ("f", after the "|"): a function runs to its end inside a
+    // frame and gives its parameters their values when it is called, so between frames these hold what the last call
+    // left - the interface's layout among it (l01's PrintTextAtCenterAndBottomFromFile gets ScreenX() / 2, ScreenY() - 70
+    // and keeps the file handle FOpen gave it).
+    std::vector<uint8_t> global(stack ? slots : 0, 0);
+    {
+        const int count = at<int>(world, SCRIPT_SYMBOL_COUNT);
+        const uint8_t* symbols = at<const uint8_t*>(world, SCRIPT_SYMBOLS);
+        for (int i = 0; symbols && i < count; ++i) {
+            const uint8_t* sym = symbols + i * 0x18;
+            if (at<uint8_t>(sym, 0x04) != 1) continue;
+            const int first = at<int>(sym, 0x0c), n = at<int>(sym, 0x14) > 0 ? at<int>(sym, 0x14) : 1;
+            for (int k = first; k >= 0 && k < first + n && k < slots; ++k) global[k] = 1;
+        }
+    }
+    Hash hs, hf;
     for (int i = 0; stack && i < slots; ++i) {
         const uint8_t* s = stack + i * 0xc;
         const uint8_t flags = s[0];
-        hs.put(flags);
-        if (flags & 0x10) hs.put(place_of(at<const void*>(s, 4)));
-        else if (!(flags & 1) || (flags & 2)) hs.put(at<int>(s, 4));   // a text's slot: its int is left over, never read
-        if ((flags & 1) && at<const char*>(s, 8)) hs.add(at<const char*>(s, 8), std::strlen(at<const char*>(s, 8)));
+        Hash& hx = global[i] ? hs : hf;
+        hx.put(i);
+        hx.put(flags);
+        if (flags & 0x10) hx.put(place_of(at<const void*>(s, 4)));
+        else if (!(flags & 1) || (flags & 2)) hx.put(at<int>(s, 4));   // a text's slot: its int is left over, never read
+        if ((flags & 1) && at<const char*>(s, 8)) hx.add(at<const char*>(s, 8), std::strlen(at<const char*>(s, 8)));
         if (dump)
-            std::fprintf(g_ticks, "  S %d %s f%02x %d %s\n", i, names.count(i) ? names[i].c_str() : "-", flags,
+            std::fprintf(g_ticks, "  S %d %c %s f%02x %d %s\n", i, global[i] ? 'v' : 'f', names.count(i) ? names[i].c_str() : "-", flags,
                          (flags & 0x10) ? place_of(at<const void*>(s, 4)) : at<int>(s, 4),
                          (flags & 1) && at<const char*>(s, 8) ? at<const char*>(s, 8) : "");
     }
-    std::fprintf(g_ticks, "F %u t%u r%08x h%016llx o%d s%016llx | cam %.1f,%.1f rand sim %u sound %u scene %u (quake %u snow %u rain %u "
-                 "other %u) bars %u drawgen %u\n",
+    unsigned short cw = 0;
+    __asm fnstcw cw
+    // the wind: the environment's flags, the wind's direction and strength (Graphics +0xba8, +0xbac, +0xbb0) and the
+    // squall's two globals (g_squallWind 0x47a5e8, g_squallStart 0x4a9a20)
+    const uint8_t* gr = *reinterpret_cast<const uint8_t* const*>(G_GRAPHICS_PTR);
+    const unsigned env = gr ? at<unsigned>(gr, 0xba8) : 0, wind_dir = gr ? at<unsigned>(gr, 0xbac) : 0,
+                   wind = gr ? at<unsigned>(gr, 0xbb0) : 0;
+    std::fprintf(g_ticks, "F %u t%u r%08x h%016llx o%d w%04x s%016llx e%x,%u,%08x,%08x,%u | cam %.1f,%.1f rand sim %u sound %u "
+                 "scene %u (quake %u snow %u rain %u other %u) bars %u drawgen %u f%016llx\n",
                  g_frame, *reinterpret_cast<const unsigned*>(G_GAME_TIME), *reinterpret_cast<const unsigned*>(CRT_HOLDRAND),
-                 static_cast<unsigned long long>(h.h), objects, static_cast<unsigned long long>(hs.h), at<float>(world, W_CAMERA_X), at<float>(world, W_CAMERA_Y),
+                 static_cast<unsigned long long>(h.h), objects, cw, static_cast<unsigned long long>(hs.h), env, wind_dir, wind,
+                 *reinterpret_cast<const unsigned*>(0x47a5e8), *reinterpret_cast<const unsigned*>(0x4a9a20),
+                 at<float>(world, W_CAMERA_X), at<float>(world, W_CAMERA_Y),
                  g_count[SIM], g_count[SOUND_K], g_count[QUAKE_K] + g_count[SNOW_K] + g_count[RAIN_K] + g_count[SCENE_OTHER],
                  g_count[QUAKE_K], g_count[SNOW_K], g_count[RAIN_K], g_count[SCENE_OTHER], g_count[BARS],
-                 draw_rand_calls() - g_drawn_before);
+                 draw_rand_calls() - g_drawn_before, static_cast<unsigned long long>(hf.h));
     std::memset(g_count, 0, sizeof g_count);
     g_drawn_before = draw_rand_calls();
 }
@@ -337,6 +367,29 @@ void log_cw(const char* when) {
     patch::log("test: x87 control word 0x%04x %s (frame %u of the level): precision %s, rounding %s, exceptions masked 0x%02x",
                cw, when, g_level_frame, precision[(cw >> 8) & 3], rounding[(cw >> 10) & 3], cw & 0x3f);
     g_cw_said = cw;
+}
+
+// Test mode: the x87 control word just before and just after the exe makes its Direct3D device (IDirect3D7::CreateDevice
+// at 0x414bdb in Graphics_InitDirectDraw: `push eax / call [ecx+0x10] / test eax,eax` goes through device_probe), to see
+// which drawing layer sets which word, and when.
+constexpr uintptr_t CREATE_DEVICE_CALL = 0x414bda;
+uintptr_t g_probe_return = 0;
+void __cdecl cw_before_device() { log_cw("just before the Direct3D device is made"); }
+void __cdecl cw_after_device() { log_cw("just after the Direct3D device was made"); }
+__declspec(naked) void device_probe() {
+    __asm {
+        pop g_probe_return
+        pushad
+        call cw_before_device
+        popad
+        push eax
+        call dword ptr [ecx + 0x10]
+        pushad
+        call cw_after_device
+        popad
+        test eax, eax
+        jmp g_probe_return
+    }
 }
 
 }  // namespace
@@ -374,6 +427,11 @@ void recorder_frame() {
     else if (cw != g_cw_said) log_cw("changed");
     if (!g_ticks) return;
     ++g_frame;
+    if (g_dump_frames.find("," + std::to_string(g_frame) + ",") != std::string::npos) {   // the frame's callers too
+        patch::log("test: census of the frame before frame %u", g_frame);
+        dump_callers("simulation", g_sim_callers);
+        dump_callers("other callers inside the scene", g_scene_callers);
+    }
     record_frame(world);
     if (g_frame % 1200 == 0) {
         std::fflush(g_ticks);
@@ -419,6 +477,12 @@ void recorder_tick() {
 void install_recorder() {
     char value[MAX_PATH + 16] = {};
     g_test_mode = true;
+    log_cw("when LocoFix is installed (before the exe's C runtime starts)");
+    const uint8_t device_call[] = {0x50, 0xFF, 0x51, 0x10, 0x85, 0xC0};   // push eax / call [ecx+0x10] / test eax,eax
+    if (patch::check(CREATE_DEVICE_CALL, device_call, sizeof device_call))
+        patch::write_call(CREATE_DEVICE_CALL, nullptr, 0, reinterpret_cast<void*>(&device_probe), sizeof device_call);
+    else
+        patch::log("test: the Direct3D device's creation not watched: unexpected bytes");
     if (GetEnvironmentVariableA("LOCOFIX_RECORD_TICKS", value, sizeof value) && value[0]) {
         g_ticks = std::fopen(value, "w");
         char frames[256] = {};
