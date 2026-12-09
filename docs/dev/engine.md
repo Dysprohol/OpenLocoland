@@ -209,6 +209,32 @@ mode's, and the cursor is held in the picture (ClipCursor) while the game is in 
 classic modes up to the monitor's size and the monitor's own) with the usual wide modes that fit the monitor added, so a
 window of 1600x900 can be chosen on a monitor that lists no such mode. Under Wine (10.0, WSL) the layer draws through
 Wine's own d3d11 (wined3d).
+What the layer answers at start, against dgVoodoo2 (the two `error.log`s of one level side by side): the exe asks
+the DirectDraw object once for the first interface, `IDirectDraw` (`Graphics_InitDirectDraw` 0x414749, kept at
+0x4a9d7c; on failure only "GRAPH: 0 Can't query interface" in `error.log`, the start goes on). Its one user is the
+VID converter's DXT compression (`VidConverter_MakeSurface` 0x42a3c0: an `IDirectDraw::CreateSurface` of a 16-bit
+system-memory surface, a DXT one, a `BltFast` between them that the driver compresses), taken only with the
+converter's flag 0x800, which only `VidConverter_SaveVid`'s argument bit 8 sets - and its only caller,
+`World_LoadVid` (0x421d2b, 0x421d40), passes 0: so the interface is never used in the game. The layer gives it an
+`IDirectDraw` of its own (`draw_layer.h` `DirectDraw1`: the calls that make sense go to the DirectDraw 7 object,
+surfaces are refused with a line in `LocoFix.log`), and reports `DDCAPS_GDI` as dgVoodoo2 does - without it
+`Graphics_EnumDevice` (0x4143ea) marks the device "not GDI", which `Graphics_Init` only writes to `error.log`
+("zm_nongdi") and clears again (0x40e056). The other differences are left as they are: the video memory figure
+(512 MB against dgVoodoo2's 256 MB; read only for triple buffering, whose flag `Graphics_Init` clears), the z-buffer
+formats (16-bit only; the engine picks the 16-bit one either way), the texture formats (no DXT, bump, luminance or
+YUV: the engine asks for P8, R5G6B5, A4R4G4B4 and their fallbacks, and no shipped picture is DXT), no
+`D3DTEXOPCAPS_DOTPRODUCT3` (the engine's flag 0x800 of `Graphics` is only written into the caps line of `error.log`;
+the layer does not do the operation, so it does not claim it), the mode list (the wide modes that fit the monitor
+added, above). A device the driver takes away (`DXGI_ERROR_DEVICE_REMOVED` / `_RESET` at a present: a driver update or
+crash, the card taken out) is made again at the next present with every picture on the card, black; each surface sees
+the device's new generation and uploads its copy in memory before its next use (`draw_d3d11.cpp` `recover`,
+`draw_ddraw.cpp` `Surface::check_device`); when no device can be made the old one is kept - its calls do nothing - and
+the next present a second later tries again. Test mode: c40092 takes the device as lost at the next present (the way
+back on a sound card; a real removal cannot be made in the test rig), c40093 writes the window's picture as it goes
+to the screen (`Screens\window_<n>.bmp`, stretched, the bars included), c40094 / c40095 / c40096 (test.cpp) resize the
+game's window in turn to 800x600, 1600x900, 1280x1024 and 1024x768, minimise and restore it (either layer), and
+`LOCOFIX_TEST_SCREEN` (`test_game.ps1 -TestScreen`) stands for a bigger monitor in the layer's mode list too, so a mode
+bigger than the test rig's screen can be played full screen there, scaled down to the real monitor.
 
 Worth knowing when changing it: `Graphics_Init` always clears the flags 0x10 (Windows
 cursor drawn with GDI), 0x20 (software device) and 0x40 (triple buffering), so those paths

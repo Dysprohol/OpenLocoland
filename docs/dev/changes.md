@@ -2110,6 +2110,17 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       c40090 / c40091 (pictures of the layer), `DrawLayerWarp`. Checked in the test rig (held frames of the same
       game time, the game's own screenshots of both layers compared pixel by pixel): see the control notes of
       2026-12-09.
+  190. LocoFixDraw: what the engine asks at start, a lost device, test helpers (`draw_ddraw.cpp`, `draw_layer.h`,
+      `draw_d3d11.cpp`, `draw_layer.cpp`, `test.cpp`; engine.md "LocoFixDraw, our own drawing layer"). The exe's one
+      request for the first `IDirectDraw` interface (`Graphics_InitDirectDraw` 0x414749) gets an object of the layer's
+      own - its only user, the VID converter's DXT compression, is never reached - so `error.log` no longer says "GRAPH:
+      0 Can't query interface"; `DDCAPS_GDI` reported as dgVoodoo does, so no "zm_nongdi" line either. Nothing on the
+      screen changes (mission 1's held frame equal to the build before it in every pixel two runs agree on). A device
+      the driver removes or resets is made again at the next present with every picture; the held frame of missions 1
+      and 13 is the same pixel for pixel before and after (test mode c40092; a real removal cannot be made in the test
+      rig). Test mode: c40093 the window's picture as shown, c40094 / c40095 / c40096 resize, minimise and restore the
+      window, `LOCOFIX_TEST_SCREEN` a bigger monitor for the layer's mode list (2560x1440 full screen on the rig's
+      1920x1080: the mode's picture scaled down, the mouse mapped to the mode's corners).
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
