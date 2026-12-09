@@ -14,6 +14,7 @@
 // their own in; what is encrypted with the secret's keys cannot be read later even by one who learns the password.
 #pragma once
 
+#include <winsock2.h>   // before windows.h (which would bring the old winsock.h)
 #include <windows.h>
 #include <bcrypt.h>
 
@@ -28,6 +29,31 @@ namespace lan_auth {
 
 constexpr int PORT = 7790;          // the host's port when none is given (HOST GAME's field, JOIN GAME's address)
 constexpr unsigned ROUNDS = 600000;   // PBKDF2's: fixed by the protocol's version (OL-LAN-2)
+
+// The host's limits on one who connects, until it has proved the password (the menu's connection) or the match key
+// (the match's): its first message within FIRST_MS of the accept, the whole handshake within HANDSHAKE_MS. The host
+// takes one connection at a time - a connection that sends slowly, or nothing, holds the others back no longer.
+constexpr DWORD FIRST_MS = 5000, HANDSHAKE_MS = 15000;
+
+// A point in time a connection's reads must finish by (each read waits only for what is left).
+class Deadline {
+public:
+    explicit Deadline(DWORD ms) : end_(GetTickCount() + ms) {}
+    // Waits until s has something to read (or is closed); false when the time is up first.
+    bool readable(SOCKET s) const {
+        const LONG left = static_cast<LONG>(end_ - GetTickCount());
+        if (left <= 0) return false;
+        fd_set set;
+        FD_ZERO(&set);
+        FD_SET(s, &set);
+        timeval tv = {left / 1000, (left % 1000) * 1000};
+        return select(0, &set, nullptr, nullptr, &tv) > 0;
+    }
+    bool over() const { return static_cast<LONG>(end_ - GetTickCount()) <= 0; }
+
+private:
+    DWORD end_;
+};
 constexpr size_t SALT = 16, NONCE = 16, KEY = 32;
 constexpr const char* JOIN = "OL-LAN-2 join";               // the menu's connection (lan.cpp), on K
 constexpr const char* HOST = "OL-LAN-2 host";

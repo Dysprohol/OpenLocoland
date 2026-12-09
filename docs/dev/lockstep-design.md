@@ -42,8 +42,11 @@ the MULTIPLAYER page, which shows how it ended (`--mp-back`).
 
 A TCP connection to the host's port. Up to WELCOME it carries lines of printable ASCII ending in `\n`, at most 512
 bytes each, binary values in lowercase hex; after WELCOME, records encrypted with the keys the handshake agreed
-(the same records as the match's, section 3: length, AES-256-GCM, tag), each a line of at most 512 bytes. A line or
-a record must arrive within 15 s. Each side makes an X25519 key pair (RFC 7748, `x25519.h`) for this connection
+(the same records as the match's, section 3: length, AES-256-GCM, tag), each a line of at most 512 bytes. The host
+takes one connection at a time and limits it: the HELLO must come within 5 s of the accept (a line that does not
+begin `HELLO OL-LAN ` ends the connection at its first wrong byte), the whole handshake within 15 s; otherwise the
+connection is closed and the host takes the next. The joiner waits up to 30 s for CHALLENGE (the host may be busy
+with someone else for 15 s), then 15 s for each line or record. Each side makes an X25519 key pair (RFC 7748, `x25519.h`) for this connection
 alone, its private key from `BCryptGenRandom`.
 
 ```
@@ -106,7 +109,8 @@ key_H    = HMAC-SHA256(match key, "OL-LAN-2 match key host" | secret | T)   AES-
 key_J    = HMAC-SHA256(match key, "OL-LAN-2 match key join" | secret | T)   of the joiner's
 ```
 
-The host drops a connection without a right proof and goes on waiting, up to 120 s; the joiner ends the match if
+The host drops a connection without a right proof, or without all of the joiner's answer within 5 s of the accept,
+and goes on waiting, up to 120 s; the joiner ends the match if
 the host's proof is wrong. Without `--mp-key` the connection is taken as it comes.
 
 From then on every message - the `Hello`, a turn's packet (section 5), a chat line (section 10) - is one record:
