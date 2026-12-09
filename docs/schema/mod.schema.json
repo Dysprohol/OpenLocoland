@@ -43,9 +43,26 @@
     "depends": {
       "type": "array",
       "items": {
-        "type": "string"
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_-]+( *>= *[0-9][0-9.]*)?$"
       },
-      "description": "the mods (folders' names) it builds on"
+      "description": "the mods (folders' names) it needs and builds on; \"plants >= 1.2\": that version or newer"
+    },
+    "optional": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_-]+$"
+      },
+      "description": "mods it can work with: loaded first when they are there, nothing fails when not"
+    },
+    "incompatible": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_-]+$"
+      },
+      "description": "mods it does not work with: of the two, the one applied later is left out"
     },
     "enabled": {
       "type": "boolean",

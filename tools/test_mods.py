@@ -90,6 +90,32 @@ CASES = {
                           "c": "not loaded - needs the mod b, which is not loaded",
                           "d": "not loaded - its requires= go round in a circle (e)",
                           "e": "not loaded - its requires= go round in a circle (d)"}, None),
+    # building on other mods as Factorio and RimWorld modders expect (docs/dev/mods.md "Several mods together"): an
+    # optional mod comes first when it is there (and nothing fails when it is not; two that name each other both load),
+    # a mod that does not work with another one, the oldest version of a mod it requires
+    "depends-optional": ({"a-user": mod("User", objects__tsv=mortar("car")) | {"mod.ini": INI.format("User") + "optional=z-lib, nothere\n"},
+                          "z-lib": mod("Lib", objects__tsv=mortar()),
+                          "c-cyc": {"mod.ini": INI.format("C") + "optional=d-cyc\n"},
+                          "d-cyc": {"mod.ini": INI.format("D") + "optional=c-cyc\n"},
+                          "e-json": {"mod.json": '{"format": 1, "optional": ["z-lib"], "incompatible": []}'}},
+                         {"a-user": "on", "z-lib": "on", "c-cyc": "on", "d-cyc": "on", "e-json": "on"}, None),
+    "depends-incompatible": ({"a": {"mod.ini": INI.format("A") + "incompatible=b\n"}, "b": mod("B"),
+                              "c": {"mod.ini": INI.format("C") + "incompatible=zz\n"},
+                              "d": {"mod.json": '{"format": 1, "incompatible": ["c"]}'},
+                              "e": {"mod.json": '{"format": 1, "incompatible": ["no such/mod"]}'}},
+                             {"a": "on", "b": "not loaded - a, which is loaded, does not work with it (a's incompatible list)",
+                              "c": "on", "d": "not loaded - it does not work with c, which is loaded (its incompatible list)",
+                              "e": "not loaded - mod.json: incompatible: 'no such/mod' is not a mod's id (letters a-z, digits, - and _)"},
+                             None),
+    "depends-version": ({"lib": mod("Lib"), "new": mod("New", requires="lib >= 1.2"), "ok": mod("Ok", requires="lib >= 0.9, "),
+                         "same": mod("Same", requires="lib>=1.0"),
+                         "jv": {"mod.json": '{"format": 1, "depends": ["lib >= x"]}'},
+                         "jok": {"mod.json": '{"format": 1, "depends": ["lib >= 1"]}'},
+                         "bad": mod("Bad", requires="lib >= 1.x")},
+                        {"lib": "on", "new": "not loaded - needs the mod lib 1.2 or newer, and its copy is 1.0", "ok": "on",
+                         "same": "on", "jv": "not loaded - mod.json: depends: 'lib >= x': a version is numbers with dots (1.2)",
+                         "jok": "on", "bad": "not loaded - mod.ini: requires: 'lib >= 1.x': a version is numbers with dots (1.2)"},
+                        None),
     "numbered-mod-object": ({"a": mod("A", objects__tsv=mortar()), "b": mod("B", objects__tsv="nvid\tmaxHp\n1300\t5\n"),
                              "c": mod("C", objects__tsv="nvid\tmaxHp\n9abc\t5\n"),
                              "d": mod("D", objects__tsv=mortar().replace("vid\\258.vid", "x") + "e\t\t\t\t\t\t\t\t\t\t\t\t\n" +
@@ -447,7 +473,7 @@ JSON_CASES = {
       'g: not loaded - objects\\car.json: car is defined in objects.tsv:2 too - a name is defined once, in a table or in a JSON file',
       'h: not loaded - objects\\b.json: linkNvid: a is defined twice - also in objects\\a.json',
       'i: not loaded - mod.ini and mod.json both - a mod has one or the other',
-      'k: not loaded - mod.json: requires: no such key in a mod.json (format, id, name, version, author, description, openlocoland, depends, enabled, order, scripts, note)',
+      'k: not loaded - mod.json: requires: no such key in a mod.json (format, id, name, version, author, description, openlocoland, depends, optional, incompatible, enabled, order, scripts, note)',
       "l: not loaded - objects\\x.json: linkNvid.changes: only a file's own thing changes one that exists - a thing written in place is new",
       "m: not loaded - objects\\y.json: base: 'm:x': the bases go round in a circle - objects\\x.json, objects\\y.json",
       "n: not loaded - objects\\x.json: palette.army: 5: 0 ours, 1 the enemy's, 2 neutral, 3 pirates",
@@ -1088,6 +1114,24 @@ LEVEL_CASES = {
                        "maps": {"m1": {"files": {"m1.mods": "1300\tkeys:k\n"}, "mods": {}}}},
                       ["no mods' scripts"]),
 }
+# an optional mod: its script first when it is there, its names inside #ifdef MOD_<id> skipped when it is not
+WEATHER = mod("Weather", **{"scripts/w.lgc": "Rain() { return 1; }\n"})
+OPT_GARDEN = dict(mod("Garden", objects__tsv=mortar("rake"), **{"scripts/g.lgc": "MapLoop()\n{\n#ifdef MOD_weather\n  weather::Rain();\n#endif\n}\n"}),
+                  **{"mod.ini": INI.format("Garden") + "optional=weather\n"})
+LEVEL_CASES["level-optional"] = ({"mods": {"weather": WEATHER, "garden": OPT_GARDEN},
+                                  "maps": {"m1": {"files": {"m1.mods": "1300\tgarden:rake\n"}, "mods": {}}}},
+                                 ["// The mods' scripts of maps\\m1\\m1.map (written by OpenLocoland; docs/dev/mods.md \"A mod's script\")",
+                                  "#define MODS_TACT 1", "#define MOD_weather 1", "#define MOD_garden 1",
+                                  '#include "mods\\.merged\\scripts\\weather\\w.lgc"', '#include "mods\\.merged\\scripts\\garden\\g.lgc"',
+                                  "extern ModScriptsStarted() 229;", "ModsTact()", "{", "  iff(1) ModScriptsStarted();",
+                                  "  mod_garden__MapLoop();", "}"])
+LEVEL_CASES["level-optional-absent"] = ({"mods": {"garden": OPT_GARDEN},
+                                         "maps": {"m1": {"files": {"m1.mods": "1300\tgarden:rake\n"}, "mods": {}}}},
+                                        ["// The mods' scripts of maps\\m1\\m1.map (written by OpenLocoland; docs/dev/mods.md \"A mod's script\")",
+                                         "#define MODS_TACT 1", "#define MOD_garden 1",
+                                         '#include "mods\\.merged\\scripts\\garden\\g.lgc"',
+                                         "extern ModScriptsStarted() 229;", "ModsTact()", "{", "  iff(1) ModScriptsStarted();",
+                                         "  mod_garden__MapLoop();", "}"])
 
 
 def level_case(res_path, work, case, layout, expected):
@@ -1539,6 +1583,8 @@ def main(argv):
                 problems.append(f"own files not as expected: {images.get('1300')}, {images.get('1301')}, {files}")
         if case == "numbers-kept" and py[1] != ["added a: mortar=1302 cannon=1500", "added b: mortar=1301"]:
             problems.append(f"numbers not kept: {py[1]}")
+        if case == "depends-optional" and [l.split(":")[0] for l in py[1] if l.split(":")[0] in ("added z-lib", "added a-user")] != ["added z-lib", "added a-user"]:
+            problems.append(f"the optional mod is not first: {py[1]}")
         if case == "requires" and py[1] != ["added z-base: mortar=1300", "added a-user: car=1301"]:
             problems.append(f"requires= order or numbers: {py[1]}")
         if case == "own-references" and py[2]:

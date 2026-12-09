@@ -588,8 +588,9 @@ inline bool check_format(const mod_json::Value& top, const std::string& shown, s
 }
 
 // A mod's manifest: mod.json, or mod.ini (res_tool.py manifest_of). `keys` as read_mod_ini gives them (name, version,
-// author, description, requires - a comma list -, enabled - "0" for a mod switched off -, openlocoland); `why` the
-// mistake of a mod.json (or of having both), which leaves the mod out.
+// author, description, requires - a comma list of ids -, optional and incompatible - the same -, enabled - "0" for a mod
+// switched off -, openlocoland); `why` the mistake of a mod.json (or of having both, or of a version asked for that is
+// not one), which leaves the mod out.
 struct Manifest {
     std::map<std::string, std::string> keys;
     std::string file = "mod.ini";
@@ -597,13 +598,62 @@ struct Manifest {
     std::vector<std::string> notes;   // what it keeps for later (categories), for the report
     std::vector<std::string> scripts; // mod.json's "scripts": its scripts\ files in the order to join them (mod_scripts.h)
     bool has_scripts = false;         // ... given
+    std::map<std::string, std::string> minimum;   // a mod of requires= / depends -> the oldest version it takes ("1.2")
 };
+
+// One mod of a list as depends / requires= writes it: "glow-lib" or "glow-lib >= 1.2" (that version or newer). False
+// with `why` when it is neither.
+inline bool mod_entry(const std::string& entry, std::string& id, std::string& version, std::string& why) {
+    const size_t at = entry.find(">=");
+    id = trim(entry.substr(0, at));
+    version = at == std::string::npos ? std::string() : trim(entry.substr(at + 2));
+    if (!good_folder_name(id)) {
+        why = "'" + entry + "' is not a mod's id (letters a-z, digits, - and _), with \">= 1.2\" after it for the oldest version it takes";
+        return false;
+    }
+    bool digits = at == std::string::npos || (!version.empty() && std::isdigit(static_cast<unsigned char>(version[0])));
+    for (char c : version) digits = digits && (std::isdigit(static_cast<unsigned char>(c)) || c == '.');
+    if (!digits) {
+        why = "'" + entry + "': a version is numbers with dots (1.2)";
+        return false;
+    }
+    return true;
+}
+
+// requires= as mod_entry reads each: the ids into keys["requires"], the versions into minimum.
+inline bool read_requires(Manifest& m, const std::string& shown, std::string& why) {
+    const auto r = m.keys.find("requires");
+    if (r == m.keys.end()) return true;
+    std::string joined;
+    size_t a = 0;
+    while (a <= r->second.size()) {
+        size_t b = r->second.find(',', a);
+        if (b == std::string::npos) b = r->second.size();
+        const std::string entry = trim(r->second.substr(a, b - a));
+        a = b + 1;
+        if (entry.empty()) continue;
+        std::string id, version;
+        if (entry.find(">=") != std::string::npos && !mod_entry(entry, id, version, why)) {
+            why = shown + ": " + why;
+            return false;
+        }
+        if (entry.find(">=") == std::string::npos) id = entry;   // a plain name as before: a missing mod says the rest
+        if (!version.empty()) m.minimum[id] = version;
+        joined += (joined.empty() ? "" : ", ") + id;
+    }
+    r->second = joined;
+    return true;
+}
+
 inline Manifest read_manifest(const std::string& folder, std::string& why) {
     Manifest m;
     why.clear();
     const std::string json_path = folder + "\\mod.json", ini_path = folder + "\\mod.ini";
     if (!is_file(json_path)) {
-        if (is_file(ini_path)) m.keys = read_mod_ini(ini_path);
+        if (is_file(ini_path)) {
+            m.keys = read_mod_ini(ini_path);
+            read_requires(m, "mod.ini: requires", why);
+        }
         return m;
     }
     m.file = "mod.json";
@@ -640,7 +690,7 @@ inline Manifest read_manifest(const std::string& folder, std::string& why) {
                 return m;
             }
             if (key != "id") m.keys[key] = trim(value.text);
-        } else if (key == "depends" || key == "order") {
+        } else if (key == "depends" || key == "order" || key == "optional" || key == "incompatible") {
             bool list = value.kind == mod_json::Value::Array;
             for (const mod_json::Value& v : value.items) list = list && v.kind == mod_json::Value::String;
             if (!list) {
@@ -649,15 +699,24 @@ inline Manifest read_manifest(const std::string& folder, std::string& why) {
             }
             std::string joined;
             for (const mod_json::Value& v : value.items) {
-                if (key == "depends" ? !good_folder_name(v.text) : !good_id(v.text)) {
+                std::string entry = v.text;
+                if (key == "depends") {
+                    std::string version;
+                    if (!mod_entry(v.text, entry, version, why)) {
+                        why = "mod.json: depends: " + why;
+                        return m;
+                    }
+                    if (!version.empty()) m.minimum[entry] = version;
+                } else if (key == "order" ? !good_id(v.text) : !good_folder_name(v.text)) {
                     why = "mod.json: " + key + ": '" + v.text + "' is not " +
-                          (key == "depends" ? "a mod's id (letters a-z, digits, - and _)" : "a thing's name");
+                          (key == "order" ? "a thing's name" : "a mod's id (letters a-z, digits, - and _)");
                     return m;
                 }
-                joined += (joined.empty() ? "" : ", ") + v.text;
+                joined += (joined.empty() ? "" : ", ") + entry;
                 if (key == "order") m.order.push_back(v.text);
             }
             if (key == "depends") m.keys["requires"] = joined;
+            if (key == "optional" || key == "incompatible") m.keys[key] = joined;
         } else if (key == "enabled") {
             if (value.kind != mod_json::Value::True && value.kind != mod_json::Value::False) {
                 why = "mod.json: enabled: " + mod_json::what(value) + " where true or false is expected";
@@ -683,7 +742,7 @@ inline Manifest read_manifest(const std::string& folder, std::string& why) {
             m.notes.push_back("mod.json: categories: the palette's categories are not supported yet - the rest of the mod loads");
         } else {
             why = "mod.json: " + key + ": no such key in a mod.json (format, id, name, version, author, description, openlocoland, "
-                  "depends, enabled, order, scripts, note)";
+                  "depends, optional, incompatible, enabled, order, scripts, note)";
             return m;
         }
     }
@@ -2762,6 +2821,11 @@ inline std::vector<ModResult> apply_mods(Res& res, const std::vector<ModSource>&
     std::map<std::string, ModResult> results;
     std::vector<std::pair<std::string, std::vector<std::string>>> pending;
     std::vector<std::string> failed, applied;
+    // a mod's optional mods (it comes after them when they are there), the mods it does not work with, the oldest
+    // versions of its requires= it takes, and each mod's version= - docs/dev/mods.md "Several mods together"
+    std::map<std::string, std::vector<std::string>> optional, incompatible;
+    std::map<std::string, std::map<std::string, std::string>> minimum;
+    std::map<std::string, std::string> version;
     for (const std::string& folder : folders) {
         ModResult& r = results[folder];
         r.folder = folder;
@@ -2789,24 +2853,49 @@ inline std::vector<ModResult> apply_mods(Res& res, const std::vector<ModSource>&
             failed.push_back(folder);
         } else {
             pending.emplace_back(folder, requires != ini.end() ? split_list(requires->second) : std::vector<std::string>());
+            const auto o = ini.find("optional"), x = ini.find("incompatible");
+            if (o != ini.end()) optional[folder] = split_list(o->second);
+            if (x != ini.end()) incompatible[folder] = split_list(x->second);
+            minimum[folder] = manifest.minimum;
         }
+        const auto v = ini.find("version");
+        version[folder] = v != ini.end() ? trim(v->second) : "";
     }
     const auto has = [](const std::vector<std::string>& v, const std::string& s) { return std::find(v.begin(), v.end(), s) != v.end(); };
+    // a pass that finds no mod ready lets a mod wait no longer for its optional mods: a circle of "use it if it is there"
+    // is no reason to load nothing
+    bool wait_optional = true;
     while (!pending.empty()) {
         bool progress = false;
         for (size_t i = 0; i < pending.size() && !progress; ++i) {
             const auto [folder, requires] = pending[i];
             ModResult& r = results[folder];
-            std::string missing, down;
+            std::string missing, down, old, refuses;
             for (const std::string& q : requires) {
                 if (missing.empty() && !has(folders, q)) missing = q;
                 if (down.empty() && has(failed, q)) down = q;
             }
             bool ready = true;
             for (const std::string& q : requires) ready = ready && has(applied, q);
+            if (wait_optional)
+                for (const std::string& q : optional[folder])
+                    ready = ready && (!has(folders, q) || has(failed, q) || has(applied, q) || q == folder);
+            if (ready && missing.empty() && down.empty()) {
+                for (const auto& [q, at_least] : minimum[folder])
+                    if (old.empty() && has(applied, q) && version_of(version[q]) < version_of(at_least))
+                        old = "needs the mod " + q + " " + at_least + " or newer, and its copy is " +
+                              (version[q].empty() ? std::string("of no version") : version[q]);
+                for (const std::string& q : incompatible[folder])
+                    if (refuses.empty() && has(applied, q)) refuses = "it does not work with " + q + ", which is loaded (its incompatible list)";
+                for (const std::string& a : applied)
+                    if (refuses.empty() && has(incompatible[a], folder)) refuses = a + ", which is loaded, does not work with it (" + a + "'s incompatible list)";
+            }
             if (!missing.empty() || !down.empty()) {
                 r.line = !missing.empty() ? "not loaded - needs the mod " + missing + ", which is not in the mods folder"
                                           : "not loaded - needs the mod " + down + ", which is not loaded";
+                failed.push_back(folder);
+            } else if (ready && (!old.empty() || !refuses.empty())) {
+                r.line = "not loaded - " + (!old.empty() ? old : refuses);
                 failed.push_back(folder);
             } else if (ready) {
                 State trial = st;
@@ -2836,8 +2925,11 @@ inline std::vector<ModResult> apply_mods(Res& res, const std::vector<ModSource>&
             }
             pending.erase(pending.begin() + static_cast<long>(i));
             progress = true;
+            wait_optional = true;
         }
-        if (!progress) {
+        if (!progress && wait_optional) {
+            wait_optional = false;
+        } else if (!progress) {
             for (const auto& [folder, requires] : pending) {
                 std::string list;
                 for (const std::string& q : requires) list += (list.empty() ? "" : ", ") + q;

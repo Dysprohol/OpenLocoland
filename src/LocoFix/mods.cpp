@@ -808,6 +808,11 @@ void write_report(bool used) {
         for (const std::string& note : m.notes) std::fprintf(f, "%s\r\n", note.c_str());
     }
     for (const std::string& note : g_source_notes) std::fprintf(f, "%s\r\n", note.c_str());
+    if (!g_order.empty()) {   // the order the mods were applied in: each after the mods it requires or can work with
+        std::string order;
+        for (const std::string& folder : g_order) order += (order.empty() ? "" : ", ") + folder;
+        std::fprintf(f, "The order they were applied in: %s\r\n", order.c_str());
+    }
     for (const auto& [nvid, n] : g_names)
         std::fprintf(f, "%s = %d: %s\r\n", n.id.c_str(), nvid,
                      !n.chosen.empty() ? n.chosen.c_str() : !n.english.empty() ? n.english.c_str() : "(no name in its lang\\)");

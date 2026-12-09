@@ -463,7 +463,14 @@ inline void rename_mod(Prepared& p, const std::vector<const Prepared*>& deps, co
                 } else if (!listed_dep) {
                     p.error = where(t) + s + "::" + n + " - the mod " + s + " is not in " + p.id + "'s depends (requires=) nor in its optional mods";
                     break;
-                } else if (!dep || dep->files.empty()) {
+                } else if (!dep) {
+                    // an optional mod that is not there: written as its name would be; inside #ifdef MOD_<id> the compiler
+                    // skips it, outside it the compiler says the name is declared nowhere
+                    std::string id = s;
+                    for (const std::string& d : depends_ids)
+                        if (lower(script_id(d)) == lower(s)) id = d;
+                    put(t.at, toks[name].at + toks[name].size, prefix_of(id) + n);
+                } else if (dep->files.empty()) {
                     p.error = where(t) + s + "::" + n + " - the mod " + s + " has no script in use for " + p.id + " to build on";
                     break;
                 } else if (!dep->ok) {

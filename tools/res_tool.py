@@ -1202,7 +1202,13 @@ def rename_mod_scripts(p, deps, depends_ids, types):
                 elif not listed_dep:
                     p["error"] = f"{where(t)}{s}::{n} - the mod {s} is not in {p['id']}'s depends (requires=) nor in its optional mods"
                     break
-                elif dep is None or not dep["files"]:
+                elif dep is None:   # an optional mod that is not there: skipped inside #ifdef MOD_<id>
+                    ident = s
+                    for d in depends_ids:
+                        if _alower(script_id(d)) == _alower(s):
+                            ident = d
+                    put(t[1], end, script_prefix(ident) + n)
+                elif not dep["files"]:
                     p["error"] = f"{where(t)}{s}::{n} - the mod {s} has no script in use for {p['id']} to build on"
                     break
                 elif not dep["ok"]:
@@ -1880,16 +1886,46 @@ def json_count(value):
     return int(value) if isinstance(value, JNum) and mod_int(value) is not None and "x" not in value.lower() else None
 
 
+def mod_entry(entry):
+    """One mod of a list as depends / requires= writes it (mods_merge.h mod_entry): "glow-lib" or "glow-lib >= 1.2" -
+    (id, version or ""); DataError's text when it is neither."""
+    at = entry.find(">=")
+    ident = (entry if at < 0 else entry[:at]).strip(SPACE)
+    version = "" if at < 0 else entry[at + 2:].strip(SPACE)
+    if not good_folder_name(ident):
+        raise DataError(f"'{entry}' is not a mod's id (letters a-z, digits, - and _), with \">= 1.2\" after it for the oldest "
+                        "version it takes")
+    if at >= 0 and not (version and "0" <= version[0] <= "9" and all("0" <= c <= "9" or c == "." for c in version)):
+        raise DataError(f"'{entry}': a version is numbers with dots (1.2)")
+    return ident, version
+
+
 def manifest_of(folder):
-    r"""A mod's manifest: mod.json, or mod.ini - ({name, version, author, description, requires, enabled, file, order,
-    openlocoland, notes}, None), or ({...}, the error) for a mod.json that cannot be read or holds a mistake (as
-    mods_merge.h's read_manifest). requires is a comma list, enabled "0" for a mod switched off."""
+    r"""A mod's manifest: mod.json, or mod.ini - ({name, version, author, description, requires, optional, incompatible,
+    enabled, file, order, openlocoland, notes, minimum}, None), or ({...}, the error) for a mod.json that cannot be read
+    or holds a mistake, or a version asked for that is not one (as mods_merge.h's read_manifest). requires, optional and
+    incompatible are comma lists of ids, minimum {id: the oldest version of it taken}, enabled "0" for a mod switched off."""
     json_path, ini_path = os.path.join(folder, "mod.json"), os.path.join(folder, "mod.ini")
     if not os.path.isfile(json_path):
         out = read_mod_ini(ini_path) if os.path.isfile(ini_path) else {}
-        out.update(file="mod.ini", order=[], notes=[])
+        out.update(file="mod.ini", order=[], notes=[], minimum={})
+        if "requires" in out:
+            ids = []
+            for entry in (e.strip(SPACE) for e in out["requires"].split(",")):
+                if not entry:
+                    continue
+                if ">=" in entry:
+                    try:
+                        ident, version = mod_entry(entry)
+                    except DataError as e:
+                        return out, f"mod.ini: requires: {e}"
+                    out["minimum"][ident] = version
+                    ids.append(ident)
+                else:
+                    ids.append(entry)
+            out["requires"] = ", ".join(ids)
         return out, None
-    out = {"file": "mod.json", "order": [], "notes": []}
+    out = {"file": "mod.json", "order": [], "notes": [], "minimum": {}}
     if os.path.isfile(ini_path):
         return out, "mod.ini and mod.json both - a mod has one or the other"
     try:
@@ -1912,17 +1948,30 @@ def manifest_of(folder):
                                     f"({os.path.basename(os.path.abspath(folder))})")
                 if key != "id":
                     out[key] = str(value).strip(SPACE)
-            elif key in ("depends", "order"):
+            elif key in ("depends", "order", "optional", "incompatible"):
                 if not isinstance(value, list) or isinstance(value, JObj) or any(json_text(v) is None for v in value):
                     raise DataError(f"mod.json: {key}: a list of texts is expected ([\"a\", \"b\"])")
-                bad = [v for v in value if not (good_folder_name(v) if key == "depends" else good_id(v))]
-                if bad:
-                    raise DataError(f"mod.json: {key}: '{bad[0]}' is not " +
-                                    ("a mod's id (letters a-z, digits, - and _)" if key == "depends" else "a thing's name"))
+                ids = []
+                for v in value:
+                    if key == "depends":
+                        try:
+                            ident, version = mod_entry(v)
+                        except DataError as e:
+                            raise DataError(f"mod.json: depends: {e}")
+                        if version:
+                            out["minimum"][ident] = version
+                        ids.append(ident)
+                    elif not (good_id(v) if key == "order" else good_folder_name(v)):
+                        raise DataError(f"mod.json: {key}: '{v}' is not " +
+                                        ("a thing's name" if key == "order" else "a mod's id (letters a-z, digits, - and _)"))
+                    else:
+                        ids.append(str(v))
                 if key == "depends":
-                    out["requires"] = ", ".join(value)
+                    out["requires"] = ", ".join(ids)
+                elif key == "order":
+                    out["order"] = ids
                 else:
-                    out["order"] = [str(v) for v in value]
+                    out[key] = ", ".join(ids)
             elif key == "enabled":
                 if not isinstance(value, bool):
                     raise DataError(f"mod.json: enabled: {json_what(value)} where true or false is expected")
@@ -1938,7 +1987,7 @@ def manifest_of(folder):
                 out["notes"].append("mod.json: categories: the palette's categories are not supported yet - the rest of the mod loads")
             else:
                 raise DataError(f"mod.json: {key}: no such key in a mod.json (format, id, name, version, author, description, "
-                                "openlocoland, depends, enabled, order, scripts, note)")
+                                "openlocoland, depends, optional, incompatible, enabled, order, scripts, note)")
     except DataError as e:
         return out, str(e)
     return out, None
@@ -2651,10 +2700,15 @@ def apply_mods(data, mods_dir, numbers=(), maps_dir=None, game_dir=None, game_ve
     st = ModState(data, numbers)
     st.game_dir = game_dir
     lines, applied, pending, failed, notes_of = {}, [], [], set(), {}
+    # a mod's optional mods (it comes after them when they are there), the mods it does not work with, the oldest
+    # versions of its requires= it takes, each mod's version= (mods_merge.h apply_mods)
+    optional, incompatible, minimum, version = {}, {}, {}, {}
     sources, notes = mod_sources(mods_dir, maps_dir)
     source = {s[0]: s for s in sources}
+    split = lambda s: [r.strip(SPACE) for r in (s or "").split(",") if r.strip(SPACE)]
     for folder in source:
         ini, bad = manifest_of(source[folder][1])
+        version[folder] = ini.get("version", "").strip(SPACE)
         enabled = ini.get("enabled")
         needs, have = version_of(ini.get("openlocoland", "")), game_numbers(game_version)
         if not good_folder_name(folder):
@@ -2671,20 +2725,41 @@ def apply_mods(data, mods_dir, numbers=(), maps_dir=None, game_dir=None, game_ve
                              f"{'.'.join(map(str, have))}")
             failed.add(folder)
         else:
-            requires = [r.strip(SPACE) for r in ini.get("requires", "").split(",") if r.strip(SPACE)]
+            requires = split(ini.get("requires"))
             pending.append((folder, requires))
+            optional[folder], incompatible[folder] = split(ini.get("optional")), split(ini.get("incompatible"))
+            minimum[folder] = dict(ini.get("minimum", {}))
     names = {f for f, _ in pending} | set(lines)
+    wait_optional = True   # a pass with no mod ready lets the optional mods wait no longer (a circle of them loads all)
     while pending:
         progress = False
         for item in list(pending):
             folder, requires = item
+            done = {a for a, _ in applied}
             missing = [r for r in requires if r not in names]
             down = [r for r in requires if r in failed]
+            ready = all(r in done for r in requires) and (not wait_optional or all(
+                q not in names or q in failed or q in done or q == folder for q in optional.get(folder, [])))
+            old = refuses = ""
+            if ready and not missing and not down:
+                for q, at_least in minimum.get(folder, {}).items():
+                    if not old and q in done and version_of(version.get(q, "")) < version_of(at_least):
+                        old = (f"needs the mod {q} {at_least} or newer, and its copy is " +
+                               (version[q] if version.get(q) else "of no version"))
+                for q in incompatible.get(folder, []):
+                    if not refuses and q in done:
+                        refuses = f"it does not work with {q}, which is loaded (its incompatible list)"
+                for a, _ in applied:
+                    if not refuses and folder in incompatible.get(a, []):
+                        refuses = f"{a}, which is loaded, does not work with it ({a}'s incompatible list)"
             if missing or down:
                 lines[folder] = (f"not loaded - needs the mod {missing[0]}, which is not in the mods folder" if missing
                                  else f"not loaded - needs the mod {down[0]}, which is not loaded")
                 failed.add(folder)
-            elif all(r in {a for a, _ in applied} for r in requires):
+            elif ready and (old or refuses):
+                lines[folder] = f"not loaded - {old or refuses}"
+                failed.add(folder)
+            elif ready:
                 trial = copy.deepcopy(st)
                 added = []
                 try:
@@ -2708,8 +2783,11 @@ def apply_mods(data, mods_dir, numbers=(), maps_dir=None, game_dir=None, game_ve
                 continue
             pending.remove(item)
             progress = True
+            wait_optional = True
             break
-        if not progress:
+        if not progress and wait_optional:
+            wait_optional = False
+        elif not progress:
             for folder, requires in pending:
                 lines[folder] = f"not loaded - its requires= go round in a circle ({', '.join(requires)})"
                 failed.add(folder)
@@ -2736,7 +2814,8 @@ def mods(res_path, mods_dir, output, numbers_path=None, maps_dir=None):
         open(output, "wb").write(data)
     if numbers_path:
         write_numbers(numbers_path, numbers)
-    return report + [f"{folder}:{n} = {number}" for folder, added in applied for n, number in added]
+    order = [f"The order they were applied in: {', '.join(folder for folder, _ in applied)}"] if applied else []
+    return report + order + [f"{folder}:{n} = {number}" for folder, added in applied for n, number in added]
 
 
 def show_thing(folder, name):
