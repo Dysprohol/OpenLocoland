@@ -769,9 +769,10 @@ bool send_all(const void* p, int n) {
     }
     return true;
 }
-bool recv_all(void* p, int n) {
+bool recv_all(void* p, int n, const lan_auth::Deadline* by = nullptr) {   // by: all of it by then
     char* b = static_cast<char*>(p);
     while (n > 0) {
+        if (by && !by->readable(g_sock)) return false;
         const int k = net_recv(b, n);
         if (k <= 0) return false;
         b += k; n -= k;
@@ -838,7 +839,8 @@ bool host_proof(SOCKET) {
     std::memcpy(head, "OLM2", 4);
     std::memcpy(head + 4, nh, sizeof nh);
     std::memcpy(head + 4 + lan_auth::NONCE, pub, PUB);
-    bool ok = send_all(head, sizeof head) && recv_all(in, sizeof in);
+    const lan_auth::Deadline first(lan_auth::FIRST_MS);   // the joiner's answer is all of its handshake: FIRST_MS for it
+    bool ok = send_all(head, sizeof head) && recv_all(in, sizeof in, &first);
     std::string t;
     if (ok) {
         t = match_transcript(nh, in, pub, in + lan_auth::NONCE);
@@ -921,7 +923,7 @@ void connect_peer() {
             if (host_proof(g_sock)) break;
             char ip[INET_ADDRSTRLEN] = {};
             inet_ntop(AF_INET, &from.sin_addr, ip, sizeof ip);
-            patch::log("mp: %s connected without the match key - dropped", ip);
+            patch::log("mp: %s did not prove the match key within %u s - dropped", ip, lan_auth::FIRST_MS / 1000);
             closesocket(g_sock);
             g_sock = INVALID_SOCKET;
         }

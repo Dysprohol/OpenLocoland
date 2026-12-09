@@ -91,7 +91,7 @@ constexpr size_t PAGE_WIDTH = 44;   // characters of the menu font in a line of 
 constexpr int MIN_PASSWORD = 6, MAX_PASSWORD = 32, MAX_ADDRESS = 64;
 constexpr int MONEY_MIN = 0, MONEY_MAX = 20000, MONEY_STEP = 50;   // each army's money at the start
 bool money_ok(int v) { return v >= MONEY_MIN && v <= MONEY_MAX && v % MONEY_STEP == 0; }
-constexpr DWORD READ_MS = 15000;     // a line of the other side must come within this
+constexpr DWORD READ_MS = 15000;     // the joiner: a line of the host must come within this
 constexpr DWORD WRONG_MS = 1000;     // the host's pause before it answers a wrong password: guessing is slow
 constexpr size_t MAX_LINE = 512;
 
@@ -248,14 +248,17 @@ struct Game {
     }
 };
 
-// A line of text on a socket: at most MAX_LINE bytes, printable ASCII, read a byte at a time within READ_MS.
-bool read_line(SOCKET s, std::string& line) {
+// A line of text on a socket: at most MAX_LINE bytes, printable ASCII, all of it by the deadline. With start: false
+// at the first byte that differs from it (a line that is not the one expected is not read to its end).
+bool read_line(SOCKET s, std::string& line, const lan_auth::Deadline& by, const char* start = nullptr) {
     line.clear();
+    const size_t n = start ? std::strlen(start) : 0;
     for (;;) {
         char ch;
-        if (recv(s, &ch, 1, 0) != 1) return false;
-        if (ch == '\n') return true;
+        if (!by.readable(s) || recv(s, &ch, 1, 0) != 1) return false;
+        if (ch == '\n') return line.size() >= n;
         if (line.size() >= MAX_LINE || ch < 0x20 || ch > 0x7e) return false;
+        if (line.size() < n && ch != start[line.size()]) return false;
         line += ch;
     }
 }
@@ -269,21 +272,22 @@ bool send_record(SOCKET s, lan_auth::Channel& ch, const std::string& line) {
     const std::string r = ch.seal(line.data(), line.size(), MAX_LINE);
     return !r.empty() && send(s, r.data(), static_cast<int>(r.size()), 0) == static_cast<int>(r.size());
 }
-bool recv_exact(SOCKET s, char* p, int n) {
+bool recv_exact(SOCKET s, char* p, int n, const lan_auth::Deadline& by) {
     while (n > 0) {
+        if (!by.readable(s)) return false;
         const int k = recv(s, p, n, 0);
         if (k <= 0) return false;
         p += k; n -= k;
     }
     return true;
 }
-bool read_record(SOCKET s, lan_auth::Channel& ch, std::string& line) {
+bool read_record(SOCKET s, lan_auth::Channel& ch, std::string& line, const lan_auth::Deadline& by) {
     uint8_t len[2];
-    if (!recv_exact(s, reinterpret_cast<char*>(len), 2)) return false;
+    if (!recv_exact(s, reinterpret_cast<char*>(len), 2, by)) return false;
     const unsigned n = len[0] | static_cast<unsigned>(len[1]) << 8;
     if (n == 0 || n > MAX_LINE) return false;
     line.assign(ch.body(n), '\0');
-    if (!recv_exact(s, &line[0], static_cast<int>(line.size())) || !ch.open(len, line)) return false;
+    if (!recv_exact(s, &line[0], static_cast<int>(line.size()), by) || !ch.open(len, line)) return false;
     for (char c : line) if (c < 0x20 || c > 0x7e) return false;
     return true;
 }
@@ -298,9 +302,14 @@ void timeouts(SOCKET s) {
 // ---- the host ----
 
 // One joiner on c, the protocol of docs/dev/lockstep-design.md section 2. True: the match is agreed (g.key, g.seed set).
+// The joiner's HELLO must come within lan_auth::FIRST_MS of the accept, the whole handshake within HANDSHAKE_MS.
 bool host_one(Game& g, SOCKET c, const uint8_t salt[16], const uint8_t key[32], const Map& map, const std::string& from) {
+    const lan_auth::Deadline first(lan_auth::FIRST_MS), whole(lan_auth::HANDSHAKE_MS);
     std::string line;
-    if (!read_line(c, line)) return false;
+    if (!read_line(c, line, first, "HELLO OL-LAN ")) {
+        patch::log("lan: %s sent no HELLO of the game within %u s - disconnected", from.c_str(), lan_auth::FIRST_MS / 1000);
+        return false;
+    }
     std::vector<std::string> w = words(line, 4);
     if (w.size() != 4 || w[0] != "HELLO" || w[1] != "OL-LAN") return false;   // not our game: no word
     if (w[2] != "2") {
@@ -320,8 +329,10 @@ bool host_one(Game& g, SOCKET c, const uint8_t salt[16], const uint8_t key[32], 
         ~Wipe() { SecureZeroMemory(a, 32); SecureZeroMemory(b, 32); }
     } wipe{mine, secret};
     if (!send_line(c, "CHALLENGE " + lan_auth::hex(salt, 16) + " " + lan_auth::hex(nh, 16) + " " + lan_auth::hex(pub_h, 32)) ||
-        !read_line(c, line))
+        !read_line(c, line, whole)) {
+        if (whole.over()) patch::log("lan: %s did not finish the handshake within %u s - disconnected", from.c_str(), lan_auth::HANDSHAKE_MS / 1000);
         return false;
+    }
     w = words(line, 4);
     if (w.size() != 4 || w[0] != "PROOF" || !lan_auth::unhex(w[1], nj, 16) || !lan_auth::unhex(w[2], pub_j, 32) ||
         !lan_auth::unhex(w[3], pj, 32))
@@ -353,7 +364,10 @@ bool host_one(Game& g, SOCKET c, const uint8_t salt[16], const uint8_t key[32], 
     if (!send_record(c, ch, "SETTINGS " + std::to_string(seed) + " " + std::to_string(speed) + " " + std::to_string(money) + " " +
                                 mp_map_hash(map.path) + " " + map.path))
         return false;
-    if (!read_record(c, ch, line)) return false;
+    if (!read_record(c, ch, line, whole)) {
+        if (whole.over()) patch::log("lan: %s did not finish the handshake within %u s - disconnected", from.c_str(), lan_auth::HANDSHAKE_MS / 1000);
+        return false;
+    }
     if (line != "READY") {
         if (line == "ERROR map") g.note(std::string(ui_text("LanTheirMap", "The player who came does not have this map, or not the same: ")) + from);
         return false;
@@ -465,7 +479,8 @@ void run_join(std::shared_ptr<Game> gp) {
     if (!connected) { failed("LanNoAnswer", "Nobody answers there - is the game hosted, the address and the port right?"); return; }
     timeouts(s);
     std::string line;
-    if (!send_line(s, "HELLO OL-LAN 2 " + mp_game_version()) || !read_line(s, line)) {
+    // the host may be busy with another who connected (lan_auth::HANDSHAKE_MS at most) before it answers us
+    if (!send_line(s, "HELLO OL-LAN 2 " + mp_game_version()) || !read_line(s, line, lan_auth::Deadline(lan_auth::HANDSHAKE_MS + READ_MS))) {
         failed("LanNotGame", "Something answers there, but not a hosted OpenLocoland game.");
         return;
     }
@@ -488,7 +503,7 @@ void run_join(std::shared_ptr<Game> gp) {
     const std::string t = bytes(salt, 16) + bytes(nh, 16) + bytes(nj, 16) + bytes(pub_h, 32) + bytes(pub_j, 32);
     lan_auth::mac(key, lan_auth::JOIN, t, "", pj);
     if (!send_line(s, "PROOF " + lan_auth::hex(nj, 16) + " " + lan_auth::hex(pub_j, 32) + " " + lan_auth::hex(pj, 32)) ||
-        !read_line(s, line)) {
+        !read_line(s, line, lan_auth::Deadline(READ_MS))) {
         failed("LanLost", "The host closed the connection.");
         return;
     }
@@ -509,7 +524,7 @@ void run_join(std::shared_ptr<Game> gp) {
         failed("LanNotGame", "Something answers there, but not a hosted OpenLocoland game.");
         return;
     }
-    if (!read_record(s, ch, line)) { failed("LanLost", "The host closed the connection."); return; }
+    if (!read_record(s, ch, line, lan_auth::Deadline(READ_MS))) { failed("LanLost", "The host closed the connection."); return; }
     w = words(line, 6);
     if (w.size() != 6 || w[0] != "SETTINGS") {
         failed("LanNotGame", "Something answers there, but not a hosted OpenLocoland game.");

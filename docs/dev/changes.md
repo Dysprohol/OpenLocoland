@@ -2036,6 +2036,11 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       nonce is written byte by byte (little-endian) instead of copying the counter. `Snap` (`determinism.cpp`,
       compared with `memcmp`), the heap guard's block head and the engine's script value (`lan.cpp`) are checked
       the same way. The bytes on the wire are the same as before.
+  189. the host limits a connection's handshake (`lan.cpp`, `mp.cpp`, `lan_auth::Deadline`): the joiner's first
+      message within 5 s of the accept (in the menu a line that does not begin `HELLO OL-LAN ` is dropped at its
+      first wrong byte), the whole handshake within 15 s; a limit was 15 s for each receive, so one who sent a byte
+      every few seconds held the host - which takes one connection at a time - for hours. The joiner waits up to
+      30 s for the host's CHALLENGE, since the host may be busy with another connection for 15 s.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
