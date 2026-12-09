@@ -2317,6 +2317,12 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       thread, with the pool and with the pool's parts delayed at random, and the same held frame pixel for pixel; in
       check mode a worker that calls the engine stops the game with a line in LocoFix.log. Not checked: the row
       switched during a mission, the memory with eight threads (seven stacks of 256 KB are reserved).
+  218. in every game: a faction's grudge goes with its object (`factions.cpp`, from `script_refs.cpp`'s
+      `Object_Destruct`), so a new object at a freed one's address no longer inherits it; the world's layer lists
+      are compacted after every frame whose step did not do it (`layer_lists.cpp`) - with a fixed step the game clock
+      never comes to a multiple of 4 ms, where the engine compacts them; and `EditorBriefing()` and `CustomMapTitle()`
+      are LocoFix's externs 149 and 150, no longer 210 and 211, which `export.lgc` declares as the engine's
+      `GetStatistics` and `CalcStatistics`.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
