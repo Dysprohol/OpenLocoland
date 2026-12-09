@@ -470,9 +470,8 @@ times as big and reduced, all inside the disc's rim, as the game's signs), top t
 an "OL", 1 a hammer and a wrench, 2 two arrows, 3 a cog; the five looks (STAND, STOP_MOVE open page,
 GO under the mouse with the game's click sound, START_MOVE, OPEN off) are the game's, one frame
 each, frame = look * 4 + direction. Their mouse tips are `MenuVid949Dir0`-`3` of `[MouseTips]`. OL
-opens this page, MAP EDITOR starts the editor on the template, MULTIPLAYER is a work in progress: its
-frames are the off look in every look (`MENU_SIGNS_OFF`) but it is not disabled - a disabled button
-shows no mouse tip - so its tip says so and a click does nothing; MODS opens the MODS page (below); the button of the page shown is lit as the game's are
+opens this page, MAP EDITOR starts the editor on the template, MULTIPLAYER opens the MULTIPLAYER page
+(below); MODS opens the MODS page (below); the button of the page shown is lit as the game's are
 (`EnableButtons`: 467 for the game's pages, 949 direction 0 for this page, its custom maps and
 campaigns, 3 for the MODS page), all are off with no player, and Tab goes on from EXIT to OL and
 MODS. The menu's states 8 (`MENU_MODULE`), 9 (`MENU_CAMPAIGNS`) and 10 (`MENU_MODS`) are ours, with
@@ -494,6 +493,25 @@ CRLF, the pack's code page, the nicks white (ESC 07 ... ESC 02) and in their own
 rest in capitals; English in the root's `maps\`, a pack's own in `lang\<code>\maps\`.
 `check_lang.py` checks their letters against the packs' fonts, and their lines and widths against the
 page. Credits and Help also turn with Page Up / Page Down and the mouse wheel.
+
+The MULTIPLAYER page (`MENU_MULTI`, 11; the side column's third button) starts a network match over the LAN, one
+game hosting and the other joining (`src/LocoFix/lan.cpp`, `docs/dev/lockstep-design.md`). It is one of its pages at a
+time, rows of text on a page picture of its own (VID 964: VID 484 without its bar) without lamps - a button in
+brackets, the row chosen white: HOST GAME and JOIN GAME; HOST GAME's page (the game's password - 6 to 32
+characters -, the port, 7790 at first, the map of `maps\pvp.lst`, the speed 0.5-2.0 and the money at the start 0-20000
+by 50, left / right, then HOST); while it waits for the other player (this machine's addresses with the port, the
+map and the money, CANCEL); JOIN GAME's page (the host's address - an IP or a name, `:port` when it is not 7790 - and
+the password, then JOIN). The password, the port and the address are typed into LocoFix's own fields, each on a
+field drawn as the player page's name fields (VID 963, `Menu text field`: the page's picture under it darkened;
+`patch_data.make_menu_field`), on a page picture of its own without the bar at the bottom (VID 964,
+`patch_data.make_menu_page`), and a text that is not a row to choose starts left of the lamps' column (`LanFocus`,
+`LanField`): the engine's `GetKey` gives arrows and signs the same numbers. Why a try failed (a wrong password, no
+answer, another version, a map the joiner does not have) is in the page's last three lines. When the two games
+have proved the password to each other the game starts again into the match, whatever page is open (`MultiTick`),
+and after the match it comes back to this page with how it ended (LocoFix `--mp-back`). Up / down and the wheel
+choose a row, Enter does it, Esc goes a page back. The functions are LocoFix's externs 91-92, 186-187, 189-191, 218-219 and
+228 (`lan.cpp`): numbers no script of the game names, not even in a comment. The texts are `MenuHeader11` and
+`MenuMulti*` of `[strings]`.
 
 The MODS page (`MENU_MODS`) lists the mods LocoFix found when the game started (the folders of
 `mods\` with a `mod.ini`: `src/LocoFix/mods.cpp`, `docs/dev/mods.md`) through three

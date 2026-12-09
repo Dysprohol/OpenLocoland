@@ -1,0 +1,882 @@
+// The game's side of a LAN match (docs/dev/lockstep-design.md, sections 1-3): HOST GAME and JOIN GAME of the menu's MULTIPLAYER page.
+// The host's game listens on a port of every interface of its machine; the other player's connects to it with the
+// address (IP or name, :port or the default PORT) and the game's password. The two prove to each other that they
+// know the password (lan_auth.h) - it never goes over the network - and the host hands over the match's settings:
+//
+//   - both games start again into the match: the host as
+//     `Locoland.exe --test-map <map> --mp-army 0 --mp-host <port> --mp-key <key> --mp-seed <s> --mp-speed <v> --mp-money <m>`,
+//     the joiner with `--mp-army 1 --mp-join <host>:<port>` instead (mp.cpp connects again and checks the key);
+//   - when the match ends - its result left for the main menu, the Esc menu's way out, the other player gone, a
+//     desync - the game starts again at the main menu with `--mp-back <text>`: the MULTIPLAYER page shows how it ended.
+//
+// The menu's script (game/maps/menu.lgc.patch) works through these functions (Script_CallExtern, restart.cpp hands
+// them here). Their numbers are ones the game's export.lgc never names, not even in a comment - 240-254 are the
+// engine's own (FirstTrain, NextTrain, SetMoney ...), and a number of ours takes the engine's function from every
+// script:
+//
+//   extern LanState() 189;                          // LAN_* below
+//   extern LanText(int what) 190;                   // TEXT_* below
+//   extern LanHost(string password, string port, int map, int speed, int money) 191;   // map 1..n, speed in tenths,
+//                                                   // money each army's at the start (0-20000, by 50); 1 when it starts
+//   extern LanJoin(string address, string password) 186;   // 1 when it starts; 0: LanText(0) says why
+//   extern LanCancel() 187;                         // the hosting or the joining stopped
+//   extern LanMaps() 218;                           // the maps of maps\pvp.lst
+//   extern LanMap(int n) 219;                       // 1..n: its title
+//   extern LanStart() 228;                          // after LAN_MATCHED: into the match (the game starts again)
+//   extern LanFocus(int field) 91;                  // typing goes into field 1 (the password), 2 (HOST GAME's port)
+//                                                   // or 3 (JOIN GAME's address); 0 nowhere; -1 .. -3 empty that field
+//   extern LanField(int field) 92;                  // its text
+//
+// The fields are LocoFix's, not the script's: the engine turns keys into GetKey's codes with arrows and
+// signs on the same numbers ('(' is VK_DOWN), and has no clipboard. While a field has the focus, the game
+// window's key presses that make a character (ToAscii, printable ASCII) go into it and not to the game,
+// Backspace takes one out, Ctrl+V pastes; Enter, Esc, Tab and the arrows still reach the script.
+//
+// LOCOFIX_LAN_TEST (tests, no menu needed): "host:<port>:<password>:<map>:<speed>[:<money>]" or
+// "join:<address>:<password>" (the address host or host;port - ':' separates the fields) - a thread of the test does
+// what the menu would, then starts the match.
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <iphlpapi.h>
+
+#include "editor_text.h"
+#include "lan_auth.h"
+#include "patch.h"
+
+#include <atomic>
+#include <cstdio>
+#include <cstring>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+#pragma comment(lib, "ws2_32.lib")
+#pragma comment(lib, "iphlpapi.lib")
+
+std::string mp_game_version();                       // mp.cpp: this build (LocoFix.dll, Locoland.exe)
+std::string mp_map_hash(const std::string& map);     // mp.cpp: the map and its script, as the handshake has them
+bool restart_args(const std::string& args);          // restart.cpp: the game again with these switches
+
+namespace {
+
+// LanState()
+enum State {
+    LAN_OFF = 0,       // nothing under way
+    LAN_BUSY = 1,      // joining (connecting, the key computed, the host asked) or the hosting starting
+    LAN_HOSTING = 2,   // listening: waiting for the other player
+    LAN_MATCHED = 3,   // both proved the password, the settings agreed: LanStart
+    LAN_FAILED = 4,    // it ended; LanText(0) says why
+};
+// LanText(what)
+enum Text {
+    TEXT_MESSAGE = 0,     // the last error or note for the player ("" none)
+    TEXT_ADDRESS = 5,     // the host's first address for the other player, "192.168.1.5:7790" (15, 16: the second, third)
+    TEXT_MAP = 6,         // the game's map, its title
+    TEXT_SPEED = 7,       // the game's speed, "1.3"
+    TEXT_RESULT = 9,      // how the last match ended (--mp-back), "" when the game did not come from one
+    TEXT_LINE = 10,       // 10-12: the message (or the last match's end) in lines of the page, capitals
+    TEXT_WHITE = 13,      // the menu font's switch to white (ESC 07, Text_Draw), to put before a text: the row chosen
+    TEXT_MONEY = 14,      // the game's money at the start, "1000"
+    TEXT_ADDRESS2 = 15,
+    TEXT_ADDRESS3 = 16,
+    TEXT_HIDDEN = 17,     // how many more addresses the page does not show ("" none): "+ 2 OTHER INTERFACES"
+    TEXT_HIDDEN_FORM = 18,   // the form of the word after that number: "1", "2" (2-4, 22-24 ...) or "5" (the rest)
+};
+constexpr size_t SHOWN_ADDRESSES = 3;
+constexpr size_t PAGE_WIDTH = 44;   // characters of the menu font in a line of the page
+
+constexpr int MIN_PASSWORD = 6, MAX_PASSWORD = 32, MAX_ADDRESS = 64;
+constexpr int MONEY_MIN = 0, MONEY_MAX = 20000, MONEY_STEP = 50;   // each army's money at the start
+bool money_ok(int v) { return v >= MONEY_MIN && v <= MONEY_MAX && v % MONEY_STEP == 0; }
+constexpr DWORD READ_MS = 15000;     // a line of the other side must come within this
+constexpr DWORD WRONG_MS = 1000;     // the host's pause before it answers a wrong password: guessing is slow
+constexpr size_t MAX_LINE = 512;
+
+struct Map {
+    std::string path, title;
+};
+
+std::string trim(const std::string& s) {
+    size_t a = 0, b = s.size();
+    while (a < b && (s[a] == ' ' || s[a] == '\t' || s[a] == '\r' || s[a] == '\n')) ++a;
+    while (b > a && (s[b - 1] == ' ' || s[b - 1] == '\t' || s[b - 1] == '\r' || s[b - 1] == '\n')) --b;
+    return s.substr(a, b - a);
+}
+bool printable(const std::string& s) {
+    for (unsigned char c : s)
+        if (c < 0x20 || c > 0x7e) return false;
+    return true;
+}
+bool valid_host(const std::string& h) {
+    if (h.empty() || h.size() > 253) return false;
+    for (char c : h)
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '-')) return false;
+    return true;
+}
+bool valid_port(const std::string& p) {
+    if (p.empty() || p.size() > 5) return false;
+    for (char c : p) if (c < '0' || c > '9') return false;
+    const int n = std::atoi(p.c_str());
+    return n >= 1 && n <= 65535;
+}
+std::vector<std::string> words(const std::string& line, size_t max) {   // by spaces; the last takes the rest
+    std::vector<std::string> w;
+    size_t at = 0;
+    while (at < line.size() && w.size() + 1 < max) {
+        const size_t sp = line.find(' ', at);
+        if (sp == std::string::npos) break;
+        w.push_back(line.substr(at, sp - at));
+        at = sp + 1;
+    }
+    if (at < line.size()) w.push_back(line.substr(at));
+    return w;
+}
+
+// maps\pvp.lst: "<map> = <title>" a line (the title: the map's folder in capitals when there is none); only maps
+// that are there.
+std::vector<Map> read_maps() {
+    std::vector<Map> list;
+    const std::string game = patch::game_folder();
+    FILE* f = std::fopen((game + "maps\\pvp.lst").c_str(), "rb");
+    if (!f) return list;
+    char buf[512];
+    while (std::fgets(buf, sizeof buf, f) && list.size() < 64) {
+        const std::string line = trim(buf);
+        if (line.empty() || line[0] == ';' || line[0] == '#') continue;
+        const size_t eq = line.find('=');
+        Map m;
+        m.path = trim(line.substr(0, eq));
+        m.title = eq == std::string::npos ? "" : trim(line.substr(eq + 1));
+        if (m.path.size() > 64 || !printable(m.path) || m.path.find("..") != std::string::npos || m.path.find(' ') != std::string::npos)
+            continue;
+        if (GetFileAttributesA((game + m.path).c_str()) == INVALID_FILE_ATTRIBUTES) continue;
+        if (m.title.empty()) {
+            const size_t a = m.path.find('\\'), b = m.path.rfind('\\');
+            m.title = a != std::string::npos && b > a ? m.path.substr(a + 1, b - a - 1) : m.path;
+            for (char& c : m.title) if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
+        }
+        list.push_back(m);
+    }
+    std::fclose(f);
+    return list;
+}
+int map_index(const std::vector<Map>& maps, const std::string& path) {
+    for (size_t i = 0; i < maps.size(); ++i)
+        if (lstrcmpiA(maps[i].path.c_str(), path.c_str()) == 0) return static_cast<int>(i);
+    return -1;
+}
+
+std::string speed_text(int tenths) { return std::to_string(tenths / 10) + "." + std::to_string(tenths % 10); }
+
+void wsa_start() {
+    static bool done = false;
+    if (done) return;
+    WSADATA d;
+    WSAStartup(MAKEWORD(2, 2), &d);
+    done = true;
+}
+
+// This machine's IPv4 addresses (adapters that are up, not the loopback), with the port: what the host tells the
+// other player (the page shows SHOWN_ADDRESSES of them and the number of the others). LOCOFIX_LAN_TEST_ADDRESSES
+// (tests): "a,b,c..." in their place.
+std::vector<std::string> local_addresses(int port) {
+    ULONG size = 16384;
+    std::vector<uint8_t> buf(size);
+    auto* list = reinterpret_cast<IP_ADAPTER_ADDRESSES*>(buf.data());
+    const ULONG flags = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER;
+    std::vector<std::string> out;
+    char test[256] = {};
+    if (GetEnvironmentVariableA("LOCOFIX_LAN_TEST_ADDRESSES", test, sizeof test) && test[0]) {
+        for (const char* p = test; *p;) {
+            const char* e = std::strchr(p, ',');
+            const std::string ip = e ? std::string(p, e) : std::string(p);
+            out.push_back(ip + ":" + std::to_string(port));
+            if (!e) break;
+            p = e + 1;
+        }
+        return out;
+    }
+    if (GetAdaptersAddresses(AF_INET, flags, nullptr, list, &size) != NO_ERROR) return out;
+    for (auto* a = list; a && out.size() < 64; a = a->Next) {
+        if (a->OperStatus != IfOperStatusUp || a->IfType == IF_TYPE_SOFTWARE_LOOPBACK) continue;
+        for (auto* u = a->FirstUnicastAddress; u && out.size() < 64; u = u->Next) {
+            char ip[INET_ADDRSTRLEN] = {};
+            inet_ntop(AF_INET, &reinterpret_cast<sockaddr_in*>(u->Address.lpSockaddr)->sin_addr, ip, sizeof ip);
+            if (!ip[0] || std::strncmp(ip, "127.", 4) == 0 || std::strncmp(ip, "169.254.", 8) == 0) continue;
+            out.push_back(std::string(ip) + ":" + std::to_string(port));
+        }
+    }
+    return out;
+}
+
+// ---- the connection ----
+
+// A hosting or a joining: the thread's and the menu's, under its mutex. A new one is a new Game; a thread of an old
+// one only ever touches its own.
+struct Game {
+    std::mutex mu;
+    bool hosting = false;
+    int state = LAN_BUSY;
+    std::string message, map_title, speed, money;
+    std::vector<std::string> addresses;
+    // what the menu asked
+    std::string password, host;
+    int port = lan_auth::PORT, map = -1, a_speed = 10, a_money = 1000;
+    // the match
+    std::string match_map, key;
+    int match_speed = 10, match_money = 1000;
+    uint32_t seed = 0;
+    std::atomic<bool> closing{false};
+    SOCKET sock = INVALID_SOCKET;     // the connection (or the listening socket): shut down by LanCancel
+    SOCKET conn = INVALID_SOCKET;     // the host's joiner of the moment: shut down by LanCancel too
+
+    void set(int st, const std::string& msg) {
+        std::lock_guard<std::mutex> l(mu);
+        state = st;
+        message = msg;
+    }
+    void note(const std::string& msg) {
+        std::lock_guard<std::mutex> l(mu);
+        message = msg;
+    }
+    void hold(SOCKET s) {
+        std::lock_guard<std::mutex> l(mu);
+        sock = s;
+    }
+};
+
+// A line of text on a socket: at most MAX_LINE bytes, printable ASCII, read a byte at a time within READ_MS.
+bool read_line(SOCKET s, std::string& line) {
+    line.clear();
+    for (;;) {
+        char ch;
+        if (recv(s, &ch, 1, 0) != 1) return false;
+        if (ch == '\n') return true;
+        if (line.size() >= MAX_LINE || ch < 0x20 || ch > 0x7e) return false;
+        line += ch;
+    }
+}
+bool send_line(SOCKET s, const std::string& line) {
+    const std::string t = line + "\n";
+    return send(s, t.data(), static_cast<int>(t.size()), 0) == static_cast<int>(t.size());
+}
+void timeouts(SOCKET s) {
+    DWORD ms = READ_MS;
+    setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&ms), sizeof ms);
+    setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, reinterpret_cast<const char*>(&ms), sizeof ms);
+    BOOL nodelay = TRUE;
+    setsockopt(s, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&nodelay), sizeof nodelay);
+}
+
+// ---- the host ----
+
+// One joiner on c, the protocol of docs/dev/lockstep-design.md section 2. True: the match is agreed (g.key, g.seed set).
+bool host_one(Game& g, SOCKET c, const uint8_t salt[16], const uint8_t key[32], const Map& map, const std::string& from) {
+    std::string line;
+    if (!read_line(c, line)) return false;
+    std::vector<std::string> w = words(line, 4);
+    if (w.size() != 4 || w[0] != "HELLO" || w[1] != "OL-LAN") return false;   // not our game: no word
+    if (w[2] != "1") {
+        send_line(c, "ERROR protocol");
+        g.note(std::string(ui_text("LanTheirProtocol", "A player came with another version of the game: ")) + from);
+        return false;
+    }
+    if (w[3] != mp_game_version()) {
+        send_line(c, "ERROR version");
+        g.note(std::string(ui_text("LanTheirVersion", "A player came with another version of the game: ")) + from);
+        return false;
+    }
+    uint8_t nh[16], nj[16], pj[32], expect[32];
+    if (!lan_auth::random(nh, sizeof nh)) return false;
+    if (!send_line(c, "CHALLENGE " + lan_auth::hex(salt, 16) + " " + lan_auth::hex(nh, 16)) || !read_line(c, line)) return false;
+    w = words(line, 3);
+    if (w.size() != 3 || w[0] != "PROOF" || !lan_auth::unhex(w[1], nj, 16) || !lan_auth::unhex(w[2], pj, 32)) return false;
+    lan_auth::proof(key, lan_auth::JOIN, salt, nh, nj, expect);
+    if (!lan_auth::same(pj, expect, 32)) {
+        Sleep(WRONG_MS);
+        send_line(c, "ERROR password");
+        patch::log("lan: %s gave a wrong password", from.c_str());
+        g.note(std::string(ui_text("LanTheirPassword", "A player tried a wrong password: ")) + from);
+        return false;
+    }
+    uint8_t ph[32], match[32], seed_b[4];
+    lan_auth::proof(key, lan_auth::HOST, salt, nh, nj, ph);
+    lan_auth::proof(key, lan_auth::MATCH, salt, nh, nj, match);
+    if (!lan_auth::random(seed_b, 4)) return false;
+    uint32_t seed = (static_cast<uint32_t>(seed_b[0]) << 24 | seed_b[1] << 16 | seed_b[2] << 8 | seed_b[3]) & 0x7fffffff;
+    if (!seed) seed = 1;
+    int speed, money;
+    {
+        std::lock_guard<std::mutex> l(g.mu);
+        speed = g.a_speed, money = g.a_money;
+    }
+    if (!send_line(c, "WELCOME " + lan_auth::hex(ph, 32) + " " + std::to_string(seed) + " " + std::to_string(speed) + " " +
+                          std::to_string(money) + " " + mp_map_hash(map.path) + " " + map.path))
+        return false;
+    if (!read_line(c, line)) return false;
+    if (line != "READY") {
+        if (line == "ERROR map") g.note(std::string(ui_text("LanTheirMap", "The player who came does not have this map, or not the same: ")) + from);
+        return false;
+    }
+    std::lock_guard<std::mutex> l(g.mu);
+    g.key = lan_auth::hex(match, 32);
+    g.seed = seed;
+    g.match_map = map.path;
+    g.match_speed = speed;
+    g.match_money = money;
+    g.state = LAN_MATCHED;
+    g.message.clear();
+    patch::log("lan: %s joined - the match on %s, speed %s, money %d", from.c_str(), map.path.c_str(), speed_text(speed).c_str(), money);
+    return true;
+}
+
+void run_host(std::shared_ptr<Game> gp) {
+    Game& g = *gp;
+    std::string password;
+    int port, mi;
+    {
+        std::lock_guard<std::mutex> l(g.mu);
+        password = g.password, port = g.port, mi = g.map;
+    }
+    const std::vector<Map> maps = read_maps();
+    if (mi < 0 || mi >= static_cast<int>(maps.size())) { g.set(LAN_FAILED, ui_text("LanNoMap", "No such map.")); return; }
+    uint8_t salt[16], key[32];
+    if (!lan_auth::random(salt, sizeof salt)) { g.set(LAN_FAILED, ui_text("LanNoRandom", "No random numbers from the system.")); return; }
+    lan_auth::derive(password, salt, key);   // once for the game: every joiner gets the same salt, fresh nonces
+    SOCKET ls = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    BOOL yes = TRUE;   // the port ours alone: Windows' SO_REUSEADDR would let another program take it from under us
+    setsockopt(ls, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, reinterpret_cast<const char*>(&yes), sizeof yes);
+    sockaddr_in a = {};
+    a.sin_family = AF_INET;
+    a.sin_port = htons(static_cast<u_short>(port));
+    a.sin_addr.s_addr = htonl(INADDR_ANY);
+    if (bind(ls, reinterpret_cast<sockaddr*>(&a), sizeof a) != 0 || listen(ls, 4) != 0) {
+        closesocket(ls);
+        g.set(LAN_FAILED, std::string(ui_text("LanNoPort", "The port could not be opened (another program uses it?): ")) + std::to_string(port));
+        return;
+    }
+    g.hold(ls);
+    {
+        std::lock_guard<std::mutex> l(g.mu);
+        g.addresses = local_addresses(port);
+        if (g.closing) { closesocket(ls); return; }
+        g.state = LAN_HOSTING;
+    }
+    std::string shown;
+    for (const std::string& a : g.addresses) shown += (shown.empty() ? "" : ", ") + a;
+    patch::log("lan: hosting on port %d (%s)", port, shown.c_str());
+    while (!g.closing) {
+        fd_set set;
+        timeval tv = {0, 200000};
+        FD_ZERO(&set);
+        FD_SET(ls, &set);
+        if (select(0, &set, nullptr, nullptr, &tv) <= 0) continue;
+        sockaddr_in from = {};
+        int n = sizeof from;
+        SOCKET c = accept(ls, reinterpret_cast<sockaddr*>(&from), &n);
+        if (c == INVALID_SOCKET) continue;
+        char ip[INET_ADDRSTRLEN] = {};
+        inet_ntop(AF_INET, &from.sin_addr, ip, sizeof ip);
+        timeouts(c);
+        {
+            std::lock_guard<std::mutex> l(g.mu);
+            g.conn = c;
+        }
+        const bool matched = !g.closing && host_one(g, c, salt, key, maps[mi], ip);   // one at a time: the others wait
+        {
+            std::lock_guard<std::mutex> l(g.mu);
+            g.conn = INVALID_SOCKET;
+        }
+        closesocket(c);
+        if (matched) break;
+    }
+    closesocket(ls);
+    g.hold(INVALID_SOCKET);
+}
+
+// ---- the joiner ----
+
+void run_join(std::shared_ptr<Game> gp) {
+    Game& g = *gp;
+    std::string host, password;
+    int port;
+    {
+        std::lock_guard<std::mutex> l(g.mu);
+        host = g.host, password = g.password, port = g.port;
+    }
+    auto failed = [&g](const char* key, const char* english, const std::string& more = "") {
+        if (!g.closing) g.set(LAN_FAILED, std::string(ui_text(key, english)) + more);
+    };
+    addrinfo hints = {}, *res = nullptr;
+    hints.ai_family = AF_INET;
+    hints.ai_socktype = SOCK_STREAM;
+    if (getaddrinfo(host.c_str(), std::to_string(port).c_str(), &hints, &res) != 0 || !res) {
+        failed("LanNoHost", "The host's address is not known: ", host);
+        return;
+    }
+    SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    g.hold(s);
+    const bool connected = !g.closing && connect(s, res->ai_addr, static_cast<int>(res->ai_addrlen)) == 0;
+    freeaddrinfo(res);
+    struct Close {
+        Game& g; SOCKET s;
+        ~Close() { g.hold(INVALID_SOCKET); closesocket(s); }
+    } close_it{g, s};
+    if (!connected) { failed("LanNoAnswer", "Nobody answers there - is the game hosted, the address and the port right?"); return; }
+    timeouts(s);
+    std::string line;
+    if (!send_line(s, "HELLO OL-LAN 1 " + mp_game_version()) || !read_line(s, line)) {
+        failed("LanNotGame", "Something answers there, but not a hosted OpenLocoland game.");
+        return;
+    }
+    std::vector<std::string> w = words(line, 3);
+    uint8_t salt[16], nh[16];
+    if (line == "ERROR version" || line == "ERROR protocol") { failed("LanVersion", "The host has another version of the game."); return; }
+    if (w.size() != 3 || w[0] != "CHALLENGE" || !lan_auth::unhex(w[1], salt, 16) || !lan_auth::unhex(w[2], nh, 16)) {
+        failed("LanNotGame", "Something answers there, but not a hosted OpenLocoland game.");
+        return;
+    }
+    uint8_t key[32], nj[16], pj[32], expect[32], ph[32];
+    lan_auth::derive(password, salt, key);
+    if (!lan_auth::random(nj, sizeof nj)) { failed("LanNoRandom", "No random numbers from the system."); return; }
+    lan_auth::proof(key, lan_auth::JOIN, salt, nh, nj, pj);
+    if (!send_line(s, "PROOF " + lan_auth::hex(nj, 16) + " " + lan_auth::hex(pj, 32)) || !read_line(s, line)) {
+        failed("LanLost", "The host closed the connection.");
+        return;
+    }
+    if (line == "ERROR password") { failed("LanWrongPassword", "Wrong password."); return; }
+    w = words(line, 7);
+    if (w.size() != 7 || w[0] != "WELCOME" || !lan_auth::unhex(w[1], ph, 32)) {
+        failed("LanNotGame", "Something answers there, but not a hosted OpenLocoland game.");
+        return;
+    }
+    lan_auth::proof(key, lan_auth::HOST, salt, nh, nj, expect);
+    if (!lan_auth::same(ph, expect, 32)) {   // it let us in without knowing the password: not the host we meant
+        patch::log("lan: %s did not prove it knows the password", host.c_str());
+        failed("LanHostNoPassword", "The host did not prove it knows the password - not the game you meant. Disconnected.");
+        return;
+    }
+    const long long seed = std::atoll(w[2].c_str());
+    const int speed = std::atoi(w[3].c_str()), money = std::atoi(w[4].c_str());
+    const std::vector<Map> maps = read_maps();
+    const int mi = map_index(maps, w[6]);
+    if (seed < 1 || seed > 0x7fffffff || speed < 5 || speed > 20 || !money_ok(money) || w[3] != std::to_string(speed) ||
+        w[4] != std::to_string(money)) {
+        failed("LanNotGame", "Something answers there, but not a hosted OpenLocoland game.");
+        return;
+    }
+    if (mi < 0 || mp_map_hash(maps[mi].path) != w[5]) {
+        send_line(s, "ERROR map");
+        failed(mi < 0 ? "LanMissingMap" : "LanMapDiffers",
+               mi < 0 ? "You do not have the game's map: " : "Your copy of the game's map is not the same as the host's: ",
+               w[6].size() <= 64 ? w[6] : std::string("?"));
+        return;
+    }
+    if (!send_line(s, "READY")) { failed("LanLost", "The host closed the connection."); return; }
+    uint8_t match[32];
+    lan_auth::proof(key, lan_auth::MATCH, salt, nh, nj, match);
+    std::lock_guard<std::mutex> l(g.mu);
+    g.key = lan_auth::hex(match, 32);
+    g.seed = static_cast<uint32_t>(seed);
+    g.match_map = maps[mi].path;
+    g.match_speed = speed;
+    g.match_money = money;
+    g.map_title = maps[mi].title;
+    g.state = LAN_MATCHED;
+    g.message.clear();
+    patch::log("lan: joined %s:%d - the match on %s, speed %s, money %d", host.c_str(), port, g.match_map.c_str(),
+               speed_text(speed).c_str(), money);
+}
+
+// ---- the menu's side ----
+
+std::mutex g_mu;   // g_game
+std::shared_ptr<Game> g_game;
+std::string g_field[4] = {"", "", "7790", ""};   // the menu's fields: 1 the password, 2 HOST GAME's port, 3 JOIN
+                                                 // GAME's address (the menu's thread)
+int g_focus = 0;
+WNDPROC g_prev_wndproc = nullptr;
+std::string g_result;   // --mp-back
+
+// The last match's end in the pack's language: mp.cpp passes it in English (the command line keeps ASCII only,
+// lan_back_args), the ends a match has are looked up by their [Editor] keys; any other reason stays English.
+std::string result_text() {
+    static const char* const ends[][2] = {
+        {"You won the match.", "LanMatchWon"},
+        {"You lost the match.", "LanMatchLost"},
+        {"The match ended in a draw.", "LanMatchDraw"},
+        {"You left the match.", "LanMatchLeft"},
+        {"The other player left the match.", "LanOtherLeft"},
+    };
+    for (const auto& e : ends)
+        if (g_result == e[0]) return ui_text(e[1], e[0]);
+    return g_result;
+}
+
+std::shared_ptr<Game> current() {
+    std::lock_guard<std::mutex> l(g_mu);
+    return g_game;
+}
+
+void cancel() {
+    std::shared_ptr<Game> g;
+    {
+        std::lock_guard<std::mutex> l(g_mu);
+        g.swap(g_game);
+    }
+    if (!g) return;
+    g->closing = true;
+    std::lock_guard<std::mutex> l(g->mu);
+    if (g->sock != INVALID_SOCKET) shutdown(g->sock, SD_BOTH);   // wakes a connection's thread (it closes the socket)
+    if (g->conn != INVALID_SOCKET) shutdown(g->conn, SD_BOTH);
+}
+
+bool busy() {
+    auto g = current();
+    if (!g) return false;
+    std::lock_guard<std::mutex> l(g->mu);
+    return g->state == LAN_BUSY || g->state == LAN_HOSTING || g->state == LAN_MATCHED;
+}
+
+// A failure shown before any thread: a Game that is LAN_FAILED at once.
+bool refuse(const std::string& why) {
+    cancel();
+    auto g = std::make_shared<Game>();
+    g->state = LAN_FAILED;
+    g->message = why;
+    std::lock_guard<std::mutex> l(g_mu);
+    g_game = g;
+    return false;
+}
+
+std::string check_password(const std::string& password) {
+    if (password.size() < MIN_PASSWORD || password.size() > MAX_PASSWORD || !printable(password))
+        return ui_text("LanBadPassword", "The password: 6 to 32 letters, digits or signs.");
+    return "";
+}
+
+bool host(const std::string& password, const std::string& port_in, int map, int speed, int money) {
+    if (busy()) return false;
+    g_result.clear();   // the last match's end: shown until the next try
+    const std::string port = trim(port_in).empty() ? std::to_string(lan_auth::PORT) : trim(port_in);
+    std::string why = check_password(password);
+    if (why.empty() && !valid_port(port)) why = ui_text("LanBadPort", "The port: a number 1-65535.");
+    const std::vector<Map> maps = read_maps();
+    if (why.empty() && (map < 0 || map >= static_cast<int>(maps.size()))) why = ui_text("LanNoMap", "No such map.");
+    if (why.empty() && (speed < 5 || speed > 20 || !money_ok(money))) why = "speed 0.5-2.0, money 0-20000 by 50";
+    if (!why.empty()) return refuse(why);
+    cancel();
+    wsa_start();
+    auto g = std::make_shared<Game>();
+    g->hosting = true;
+    g->password = password, g->port = std::atoi(port.c_str()), g->map = map, g->a_speed = speed, g->a_money = money;
+    g->map_title = maps[map].title, g->speed = speed_text(speed), g->money = std::to_string(money);
+    {
+        std::lock_guard<std::mutex> l(g_mu);
+        g_game = g;
+    }
+    std::thread(run_host, g).detach();
+    return true;
+}
+
+bool join(const std::string& address_in, const std::string& password) {
+    if (busy()) return false;
+    g_result.clear();
+    const std::string address = trim(address_in);
+    const size_t colon = address.rfind(':');
+    const std::string h = address.substr(0, colon);
+    const std::string port = colon == std::string::npos ? std::to_string(lan_auth::PORT) : address.substr(colon + 1);
+    if (!valid_host(h) || !valid_port(port))
+        return refuse(ui_text("LanBadAddress", "The address: an IP or a name, and :port when it is not 7790."));
+    const std::string why = check_password(password);
+    if (!why.empty()) return refuse(why);
+    cancel();
+    wsa_start();
+    auto g = std::make_shared<Game>();
+    g->host = h, g->port = std::atoi(port.c_str()), g->password = password;
+    {
+        std::lock_guard<std::mutex> l(g_mu);
+        g_game = g;
+    }
+    patch::log("lan: joining %s:%s", h.c_str(), port.c_str());
+    std::thread(run_join, g).detach();
+    return true;
+}
+
+// Into the match: the game starts again with the match's switches - once.
+bool start_match() {
+    static std::atomic<bool> started{false};
+    auto g = current();
+    if (!g) return false;
+    std::string args;
+    {
+        std::lock_guard<std::mutex> l(g->mu);
+        if (g->state != LAN_MATCHED || started.exchange(true)) return false;
+        args = " --test-map \"" + g->match_map + "\"";
+        if (g->hosting) args += " --mp-army 0 --mp-host " + std::to_string(g->port);
+        else args += " --mp-army 1 --mp-join " + g->host + ":" + std::to_string(g->port);
+        args += " --mp-key " + g->key + " --mp-seed " + std::to_string(g->seed) + " --mp-speed " + speed_text(g->match_speed) +
+                " --mp-money " + std::to_string(g->match_money);
+    }
+    patch::log("lan: into the match");
+    return restart_args(args);
+}
+
+// ---- the menu's functions ----
+
+constexpr uintptr_t SCRIPT_PUSH_INT = 0x442700;      // void __thiscall Script_PushInt(Script*, int)
+constexpr uintptr_t SCRIPT_PUSH_STRING = 0x442550;   // void __thiscall Script_PushString(Script*, char** text): a copy
+constexpr size_t WORLD_SCRIPT = 0x14c, WORLD_SCRIPT_COUNT = 0x150, WORLD_SCRIPT_VALUES = 0x158;
+struct Value {
+    uint8_t flags;   // 1 text, 2 int
+    uint8_t pad[3];
+    int32_t value;
+    char* text;
+};
+
+struct Script {
+    uint8_t* world;
+    void push_int(int v) {
+        using PushInt_t = void(__fastcall*)(uint8_t*, void*, int);
+        reinterpret_cast<PushInt_t>(SCRIPT_PUSH_INT)(world + WORLD_SCRIPT, nullptr, v);
+    }
+    void push_string(std::string t) {
+        using PushString_t = void(__fastcall*)(uint8_t*, void*, char**);
+        char* p = t.empty() ? const_cast<char*>("") : &t[0];
+        reinterpret_cast<PushString_t>(SCRIPT_PUSH_STRING)(world + WORLD_SCRIPT, nullptr, &p);
+    }
+    // the arguments, the last on top
+    int pop_int() {
+        int32_t& count = *reinterpret_cast<int32_t*>(world + WORLD_SCRIPT_COUNT);
+        auto* values = *reinterpret_cast<Value**>(world + WORLD_SCRIPT_VALUES);
+        if (count <= 0) return 0;
+        const Value& v = values[--count];
+        return (v.flags & 1) ? (v.text ? std::atoi(v.text) : 0) : v.value;
+    }
+    std::string pop_string() {
+        int32_t& count = *reinterpret_cast<int32_t*>(world + WORLD_SCRIPT_COUNT);
+        auto* values = *reinterpret_cast<Value**>(world + WORLD_SCRIPT_VALUES);
+        if (count <= 0) return "";
+        const Value& v = values[--count];
+        if (v.flags & 1) return v.text ? std::string(v.text, strnlen(v.text, 256)) : "";
+        return std::to_string(v.value);
+    }
+};
+
+// Line n (0-2) of text cut into the page's lines at spaces, in capitals as the menu's other pages.
+std::string page_line(const std::string& text, int n) {
+    std::vector<std::string> lines;
+    std::string rest = trim(text);
+    while (!rest.empty() && lines.size() < 3) {
+        size_t cut = rest.size();
+        if (cut > PAGE_WIDTH) {
+            cut = rest.rfind(' ', PAGE_WIDTH);
+            if (cut == std::string::npos || cut == 0) cut = PAGE_WIDTH;
+        }
+        lines.push_back(trim(rest.substr(0, cut)));
+        rest = trim(rest.substr(cut));
+    }
+    if (n < 0 || n >= static_cast<int>(lines.size())) return "";
+    return ui_upper(lines[n]);
+}
+
+std::string text_of(int what) {
+    if (what == TEXT_RESULT) return result_text();
+    if (what == TEXT_WHITE) return "\x1b\x07";
+    if (what >= TEXT_LINE && what < TEXT_LINE + 3) {
+        std::string m = text_of(TEXT_MESSAGE);
+        if (m.empty()) m = result_text();
+        return page_line(m, what - TEXT_LINE);
+    }
+    auto g = current();
+    if (!g) return "";
+    std::lock_guard<std::mutex> l(g->mu);
+    switch (what) {
+    case TEXT_MESSAGE: return g->message;
+    case TEXT_ADDRESS:
+    case TEXT_ADDRESS2:
+    case TEXT_ADDRESS3: {
+        const size_t i = what == TEXT_ADDRESS ? 0 : what - TEXT_ADDRESS2 + 1;
+        return i < g->addresses.size() ? g->addresses[i] : "";
+    }
+    case TEXT_HIDDEN:
+        return g->addresses.size() > SHOWN_ADDRESSES ? std::to_string(g->addresses.size() - SHOWN_ADDRESSES) : "";
+    case TEXT_HIDDEN_FORM: {
+        const size_t n = g->addresses.size() > SHOWN_ADDRESSES ? g->addresses.size() - SHOWN_ADDRESSES : 0;
+        if (n == 1) return "1";
+        return n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? "2" : "5";
+    }
+    case TEXT_MAP: return g->map_title;
+    case TEXT_SPEED: return g->speed;
+    case TEXT_MONEY: return g->money;
+    default: return "";
+    }
+}
+
+void field_add(const std::string& t) {
+    const size_t max = g_focus == 1 ? MAX_PASSWORD : g_focus == 2 ? 5 : MAX_ADDRESS;
+    for (char c : t) {
+        if (c < 0x20 || c > 0x7e || g_field[g_focus].size() >= max) continue;
+        if (g_focus == 2 && (c < '0' || c > '9')) continue;
+        if (g_focus == 3 && !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '-' || c == ':'))
+            continue;
+        g_field[g_focus] += c;
+    }
+}
+
+// The game window's keys for the fields (see LanFocus above).
+LRESULT CALLBACK field_wndproc(HWND window, UINT m, WPARAM w, LPARAM l) {
+    if (m == WM_KEYDOWN && g_focus >= 1 && g_focus <= 3) {
+        const bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
+        if (ctrl && w == 'V') {
+            std::string text;
+            if (OpenClipboard(nullptr)) {
+                if (HANDLE h = GetClipboardData(CF_TEXT))
+                    if (const char* p = static_cast<const char*>(GlobalLock(h))) {
+                        text.assign(p, strnlen(p, 256));
+                        GlobalUnlock(h);
+                    }
+                CloseClipboard();
+            }
+            field_add(trim(text.substr(0, text.find_first_of("\r\n"))));
+            return 0;
+        }
+        if (w == VK_BACK) {
+            if (!g_field[g_focus].empty()) g_field[g_focus].pop_back();
+            return 0;
+        }
+        if (!ctrl) {
+            BYTE keys[256];
+            WORD ch[2] = {};
+            if (GetKeyboardState(keys) && ToAscii(static_cast<UINT>(w), (l >> 16) & 0xff, keys, ch, 0) == 1 &&
+                ch[0] >= 0x20 && ch[0] <= 0x7e) {
+                field_add(std::string(1, static_cast<char>(ch[0])));
+                return 0;
+            }
+        }
+    }
+    return CallWindowProcA(g_prev_wndproc, window, m, w, l);
+}
+
+void focus(uint8_t* world, int field) {
+    if (field < 0 && field >= -3) { g_field[-field].clear(); return; }
+    g_focus = field >= 1 && field <= 3 ? field : 0;
+    constexpr size_t WORLD_HWND = 0x214;
+    HWND window = world ? *reinterpret_cast<HWND*>(world + WORLD_HWND) : nullptr;
+    if (!g_prev_wndproc && window)
+        g_prev_wndproc = reinterpret_cast<WNDPROC>(SetWindowLongPtrA(window, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(&field_wndproc)));
+}
+
+// ---- LOCOFIX_LAN_TEST ----
+
+void test_thread(std::string spec) {
+    std::vector<std::string> f;
+    for (size_t at = 0;;) {
+        const size_t c = spec.find(':', at);
+        f.push_back(spec.substr(at, c == std::string::npos ? std::string::npos : c - at));
+        if (c == std::string::npos) break;
+        at = c + 1;
+    }
+    Sleep(4000);   // the menu up: restart needs the window
+    patch::log("lan test: %s", f[0].c_str());
+    bool ok = false;
+    if (f[0] == "host" && f.size() >= 5)
+        ok = host(f[2], f[1], std::atoi(f[3].c_str()) - 1, std::atoi(f[4].c_str()), f.size() >= 6 ? std::atoi(f[5].c_str()) : 1000);
+    if (f[0] == "join" && f.size() >= 3) {
+        std::string address = f[1];
+        for (char& c : address) if (c == ';') c = ':';
+        ok = join(address, f[2]);
+    }
+    if (!ok) { patch::log("lan test: refused (%s)", text_of(TEXT_MESSAGE).c_str()); return; }
+    for (DWORD t = GetTickCount(); GetTickCount() - t < 180000; Sleep(100)) {
+        auto g = current();
+        if (!g) return;
+        int st;
+        std::string msg;
+        {
+            std::lock_guard<std::mutex> l(g->mu);
+            st = g->state;
+            msg = g->message;
+        }
+        if (st == LAN_MATCHED) { start_match(); return; }   // the menu's MultiTick may have done it already
+        if (st == LAN_FAILED) { patch::log("lan test: %s", msg.c_str()); return; }
+    }
+    patch::log("lan test: no match in 180 s");
+}
+
+}  // namespace
+
+// restart.cpp's Script_CallExtern hook: the numbers above.
+enum {
+    EX_STATE = 189, EX_TEXT = 190, EX_HOST = 191, EX_JOIN = 186, EX_CANCEL = 187, EX_MAPS = 218, EX_MAP = 219, EX_START = 228,
+    EX_FOCUS = 91, EX_FIELD = 92,
+};
+bool lan_extern(uint8_t* world, int function) {
+    switch (function) {
+    case EX_STATE: case EX_TEXT: case EX_HOST: case EX_JOIN: case EX_CANCEL: case EX_MAPS: case EX_MAP: case EX_START:
+    case EX_FOCUS: case EX_FIELD:
+        break;
+    default:
+        return false;   // not one of ours (the numbers are not one range: 204-217 are other LocoFix functions')
+    }
+    Script sc{world};
+    switch (function) {
+    case EX_STATE: {
+        auto g = current();
+        int st = LAN_OFF;
+        if (g) {
+            std::lock_guard<std::mutex> l(g->mu);
+            st = g->state;
+        }
+        sc.push_int(st);
+        break;
+    }
+    case EX_TEXT: sc.push_string(text_of(sc.pop_int())); break;
+    case EX_HOST: {
+        const int money = sc.pop_int(), speed = sc.pop_int(), map = sc.pop_int();
+        const std::string port = sc.pop_string(), password = sc.pop_string();
+        sc.push_int(host(password, port, map - 1, speed, money) ? 1 : 0);
+        break;
+    }
+    case EX_JOIN: {
+        const std::string password = sc.pop_string(), address = sc.pop_string();
+        sc.push_int(join(address, password) ? 1 : 0);
+        break;
+    }
+    case EX_CANCEL: cancel(); break;
+    case EX_MAPS: sc.push_int(static_cast<int>(read_maps().size())); break;
+    case EX_MAP: {
+        const int n = sc.pop_int();
+        const std::vector<Map> maps = read_maps();
+        sc.push_string(n >= 1 && n <= static_cast<int>(maps.size()) ? maps[n - 1].title : "");
+        break;
+    }
+    case EX_START: start_match(); break;
+    case EX_FOCUS: focus(world, sc.pop_int()); break;
+    case EX_FIELD: {
+        const int n = sc.pop_int();
+        sc.push_string(n >= 1 && n <= 3 ? g_field[n] : "");
+        break;
+    }
+    }
+    return true;
+}
+
+// mp.cpp: the switches that bring the game back to the MULTIPLAYER page after a match, with how it ended.
+std::string lan_back_args(const std::string& result) {
+    std::string clean;
+    for (char c : result) if (c >= 0x20 && c <= 0x7e && c != '"' && clean.size() < 200) clean += c;
+    return " --test-map maps\\menu.map --mp-back \"" + clean + "\"";
+}
+
+void install_lan() {
+    patch::take_switch("--mp-back", nullptr, &g_result);
+    if (!g_result.empty()) patch::log("lan: back from a match: %s", g_result.c_str());
+    char spec[256] = {};
+    if (GetEnvironmentVariableA("LOCOFIX_LAN_TEST", spec, sizeof spec) && spec[0]) {
+        SetEnvironmentVariableA("LOCOFIX_LAN_TEST", nullptr);   // not for the match's game this one starts
+        std::thread(test_thread, std::string(spec)).detach();
+    }
+}

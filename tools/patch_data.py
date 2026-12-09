@@ -1788,6 +1788,105 @@ def make_campaign_way(vid_folder, output):
         shutil.rmtree(work, ignore_errors=True)
 
 
+# The MULTIPLAYER page of the menu (menu.lgc, HOST GAME / JOIN GAME) on a picture of its own and with the game's own text fields.
+# The page (vid\964page.vid, VID 964): the empty page picture (vid\484menu.vid) without its bar of three boxes at
+# the bottom - those rows taken from the player page's picture (vid\483menu.vid), the same picture without the bar;
+# the two differ nowhere else but in that page's six rows of name fields. A text field (vid\963field.vid, VID 963)
+# is drawn as the player page draws its name fields: the picture under it darkened (red to nothing, green and blue
+# to MENU_FIELD_DARK: measured on the player page) in a box MENU_FIELD_H high; a sprite cannot blend, so the field
+# is that darkened piece of the new page itself, one direction for each row a field stands in (rows 0 and 1 of the
+# page: the game's name and password, ADD MANUALLY's host and port), at the place menu.lgc puts it.
+MENU_PAGE_BAR_ROWS = (266, 306)   # the rows of the empty page's bar, taken from the player page
+MENU_FIELD_W = 222
+MENU_FIELD_H = 17
+MENU_FIELD_DARK = 0.54
+MENU_FIELD_X = 150                # the field's left edge on the page (menu.lgc: MP_VALUE_X - 6 from the centre)
+MENU_FIELD_ROW_Y = (84, 102)      # its top edge in rows 0 and 1 (MP_Y + 18 * row - 1 from the centre, less 8)
+
+
+def _menu_page_image(vid_folder, work):
+    """The empty page with the player page's rows for its bar, and the folder of the empty page's VID (its container);
+    (None, None) when they are not the pictures this expects."""
+    import json
+    from PIL import Image
+    import map_tool
+
+    pages = {}
+    for name in ("483menu", "484menu"):
+        path = os.path.join(vid_folder, name + ".vid")
+        if not os.path.isfile(path):
+            return None, None
+        folder = os.path.join(work, name)
+        map_tool.unpack(path, folder)
+        meta = json.load(open(os.path.join(folder, "vid.json"), encoding="utf-8"))
+        if meta.get("kind") != "sprite" or (meta["width"], meta["height"]) != (393, 306) or meta.get("frameCount") != 1:
+            return None, None
+        pages[name] = (Image.open(os.path.join(folder, "frames.png")).convert("RGBA"), folder)
+    page = pages["484menu"][0].copy()
+    y0, y1 = MENU_PAGE_BAR_ROWS
+    page.paste(pages["483menu"][0].crop((0, y0, 393, y1)), (0, y0))
+    return page, pages["484menu"][1]
+
+
+def make_menu_page(vid_folder, output):
+    """Writes `output` (vid\\964page.vid) from vid\\483menu.vid and vid\\484menu.vid. False (nothing written) when
+    they are not the pictures this expects."""
+    import shutil
+    import tempfile
+    import map_tool
+
+    work = tempfile.mkdtemp(prefix="menupage_")
+    try:
+        page, folder = _menu_page_image(vid_folder, work)
+        if page is None:
+            return False
+        page.save(os.path.join(folder, "frames.png"))
+        map_tool.pack(folder, output)
+        return True
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def make_menu_field(vid_folder, output):
+    """Writes `output` (vid\\963field.vid): the page's two text fields, darkened pieces of the MULTIPLAYER page's
+    picture (make_menu_page). False (nothing written) when the pictures are not the ones this expects."""
+    import json
+    import shutil
+    import tempfile
+    from PIL import Image
+    import map_tool
+
+    work = tempfile.mkdtemp(prefix="menufield_")
+    try:
+        page, folder = _menu_page_image(vid_folder, work)
+        if page is None:
+            return False
+        w, h = MENU_FIELD_W, MENU_FIELD_H
+        sheet = Image.new("RGBA", (w * len(MENU_FIELD_ROW_Y), h), (0, 0, 0, 255))
+        for k, top in enumerate(MENU_FIELD_ROW_Y):
+            piece = page.crop((MENU_FIELD_X, top, MENU_FIELD_X + w, top + h))
+            px = piece.load()
+            for y in range(h):
+                for x in range(w):
+                    r, g, b, a = px[x, y]
+                    # never black: black is a sprite's transparent colour
+                    px[x, y] = (0, max(8, int(g * MENU_FIELD_DARK)), int(b * MENU_FIELD_DARK), 255)
+            sheet.paste(piece, (k * w, 0))
+        sheet.save(os.path.join(folder, "frames.png"))
+        meta = json.load(open(os.path.join(folder, "vid.json"), encoding="utf-8"))
+        meta.update(frameCount=len(MENU_FIELD_ROW_Y), width=w, height=h,
+                    sheet={"columns": len(MENU_FIELD_ROW_Y), "cellWidth": w, "cellHeight": h})
+        json.dump(meta, open(os.path.join(folder, "vid.json"), "w", encoding="utf-8"), indent=2)
+        with open(os.path.join(folder, "frames.tsv"), "w", encoding="utf-8", newline="\n") as f:
+            f.write("frame\treference\tshadow\traw\n")
+            for k in range(len(MENU_FIELD_ROW_Y)):
+                f.write("%d\t\t\t\n" % k)
+        map_tool.pack(folder, output)
+        return True
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
 # The palette's search (LocoFix editor_panel.cpp): its field, a brass plate with one long green read-out
 # under the menu device's window (vid\946search.vid, VID 946), and the magnifier in the device's round
 # socket at the window's bottom right (vid\947lens.vid, VID 947). The plate is the state bar's money plate
@@ -2427,12 +2526,12 @@ def make_menu_background(vid_folder, background_output, wide_output):
 # pixel, so no sign is left - and a sign of ours drawn on in the colour of that look's sign (the "?" button's,
 # by the pixels that differ most from the bare disc; the off look's sign blurred as the game's are):
 # direction 0 OpenLocoland's page (the OL of its logo with the bar under the letters), 1 the map editor (a
-# hammer and a wrench crossed), 2 multiplayer (two arrows, one each way; work in progress, always off), 3
+# hammer and a wrench crossed), 2 multiplayer (two arrows, one each way: the MULTIPLAYER page), 3
 # the mods (a cog) - all drawn here in the signs' lines. frame = look * 4 + direction, as VID 467's frames
 # are look * 7 + direction.
 MENU_SIGNS = ("ol", "editor", "multi", "mods")   # the directions, top to bottom
 MENU_BUTTONS = len(MENU_SIGNS)
-MENU_SIGNS_OFF = ("multi",)   # drawn off in every look: not there yet, but its mouse tip shows (menu.lgc)
+MENU_SIGNS_OFF = ()   # drawn off in every look: a page not there yet, but its mouse tip shows (menu.lgc)
 MENU_BUTTON_LOOKS = 5
 MENU_BUTTON_TILE = 35
 MENU_SIGN_LIT = 0.06     # the share of the "?" button's pixels taken as its sign

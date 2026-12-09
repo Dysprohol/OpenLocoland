@@ -3,11 +3,15 @@
 // go over the network.
 //
 //   Locoland.exe --no-launcher --test-map <map> --mp-army <0|1>
-//                [--mp-host <port> | --mp-join <host[:port]>]
+//                [--mp-host <port> | --mp-join <host[:port]>] [--mp-key <64 hex>]
 //                [--mp-seed <n>] [--mp-speed <0.5-2.0>] [--mp-money <n>] [--mp-log <file>]
 //
 // --mp-army alone is the loopback mode: one machine, its own commands through the same queue and delay.
 // --mp-host / --mp-join: TCP to the other machine; the host plays army 0 by convention, the joiner army 1.
+// --mp-key: the match key of the menu's HOST GAME / JOIN GAME (lan.cpp, docs/dev/lockstep-design.md): before anything
+// else on the connection both sides prove they have it (lan_auth.h); the host takes no other connection, the joiner
+// talks to no other host. Such a match goes back to the menu's MULTIPLAYER page when it ends. Without --mp-key (by
+// hand, tools' tests) the connection is taken as it comes.
 //
 // What it does:
 // - The simulation the same on both machines: the determinism probe's machinery (determinism.cpp, checked in
@@ -39,6 +43,7 @@
 // give them. LOCOFIX_MP_KILL=<army>,<step> (tests): that army destroyed, to see the end of a match.
 #include <winsock2.h>   // before patch.h's windows.h (which would bring the old winsock.h)
 #include <ws2tcpip.h>
+#include "lan_auth.h"
 
 #include "patch.h"
 
@@ -695,6 +700,9 @@ bool g_net = false;
 std::string g_host;   // --mp-join host
 int g_port = 0;
 bool g_hosting = false;
+bool g_keyed = false;          // --mp-key given: a match of the menu (lan.cpp), back to its page when it ends
+uint8_t g_key[lan_auth::KEY];  // the match key
+std::string g_key_error;       // --mp-key given wrong: the match ends with it at its connection (not a single game)
 bool g_strict = false;
 std::map<unsigned, std::pair<uint32_t, std::vector<Command>>> g_received;   // turn -> its packet's step hash, commands
 uint32_t g_desyncs = 0;
@@ -736,9 +744,25 @@ bool recv_all(void* p, int n) {
     return true;
 }
 
+}  // namespace
+bool restart_args(const std::string& args);   // restart.cpp
+std::string lan_back_args(const std::string& result);   // lan.cpp
+std::string match_result_text();   // below: how a decided match ended for this side ("" when it is not decided)
+namespace {
+
 void fail(const char* why) {
     patch::log("mp: %s - the game ends", why);
     if (g_log) { std::fprintf(g_log, "END %s\n", why); std::fflush(g_log); }
+    if (g_keyed) {   // a match of the menu: back to its MULTIPLAYER page, with the reason in words
+        std::string said = why;
+        const bool gone = said.compare(0, 24, "the other player is gone") == 0 || said.compare(0, 28, "nothing from the other playe") == 0;
+        const std::string result = match_result_text();
+        if (gone && !result.empty()) said = result;   // the other player left the end screen first: the match's result
+        else if (gone) said = "The other player left the match.";
+        else if (!said.empty() && said[0] >= 'a' && said[0] <= 'z')
+            said[0] = static_cast<char>(said[0] - 'a' + 'A');
+        if (restart_args(lan_back_args(said))) ExitProcess(3);
+    }
     char quiet[8] = {};   // LOCOFIX_MP_NOBOX=1: no message box (the tests run unattended)
     if (!GetEnvironmentVariableA("LOCOFIX_MP_NOBOX", quiet, sizeof quiet) || quiet[0] != '1') {
         const std::string text = std::string("The network game ends:\n\n") + why;
@@ -747,10 +771,40 @@ void fail(const char* why) {
     ExitProcess(3);
 }
 
+// --mp-key: both sides prove they have the match key (lan_auth.h, docs/dev/lockstep-design.md section 3) - the host
+// first sends "OLM1" and its nonce, the joiner its nonce and proof, the host its proof. Host: false when the one who
+// connected has no right proof (it is dropped, the host waits for the next); joiner: the match ends.
+bool host_proof(SOCKET s) {
+    uint8_t nh[lan_auth::NONCE], in[lan_auth::NONCE + 32], expect[32], ph[32];
+    char head[4 + lan_auth::NONCE];
+    if (!lan_auth::random(nh, sizeof nh)) return false;
+    std::memcpy(head, "OLM1", 4);
+    std::memcpy(head + 4, nh, sizeof nh);
+    if (!send_all(head, sizeof head) || !recv_all(in, sizeof in)) return false;
+    lan_auth::proof(g_key, lan_auth::MATCH_JOIN, nullptr, nh, in, expect);
+    if (!lan_auth::same(in + lan_auth::NONCE, expect, 32)) return false;
+    lan_auth::proof(g_key, lan_auth::MATCH_HOST, nullptr, nh, in, ph);
+    return send_all(ph, sizeof ph);
+}
+void join_proof() {
+    char head[4 + lan_auth::NONCE];
+    uint8_t nj[lan_auth::NONCE], out[lan_auth::NONCE + 32], ph[32], expect[32];
+    if (!recv_all(head, sizeof head) || std::memcmp(head, "OLM1", 4) != 0)
+        fail("the host did not answer as a hosted game of the menu (or it was stopped)");
+    const uint8_t* nh = reinterpret_cast<const uint8_t*>(head + 4);
+    if (!lan_auth::random(nj, sizeof nj)) fail("no random numbers from the system");
+    std::memcpy(out, nj, sizeof nj);
+    lan_auth::proof(g_key, lan_auth::MATCH_JOIN, nullptr, nh, nj, out + lan_auth::NONCE);
+    if (!send_all(out, sizeof out) || !recv_all(ph, sizeof ph)) fail("the host refused the connection (not the game you joined?)");
+    lan_auth::proof(g_key, lan_auth::MATCH_HOST, nullptr, nh, nj, expect);
+    if (!lan_auth::same(ph, expect, 32)) fail("the host did not prove it is the game you joined");
+}
+
 void connect_peer() {
     WSADATA wsa;
     WSAStartup(MAKEWORD(2, 2), &wsa);
     const DWORD start = GetTickCount();
+    if (!g_key_error.empty()) fail(g_key_error.c_str());
     if (g_hosting) {
         SOCKET ls = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
         BOOL yes = TRUE;
@@ -761,12 +815,28 @@ void connect_peer() {
         a.sin_addr.s_addr = htonl(INADDR_ANY);
         if (bind(ls, reinterpret_cast<sockaddr*>(&a), sizeof a) != 0 || listen(ls, 1) != 0) fail("the port could not be opened");
         patch::log("mp: waiting for the other player on port %d", g_port);
-        fd_set set;
-        timeval tv = {120, 0};
-        FD_ZERO(&set);
-        FD_SET(ls, &set);
-        if (select(0, &set, nullptr, nullptr, &tv) <= 0) fail("no other player came within 120 s");
-        g_sock = accept(ls, nullptr, nullptr);
+        for (;;) {   // with --mp-key: until one who proves the key comes
+            const DWORD spent = GetTickCount() - start;
+            if (spent >= 120000) fail("no other player came within 120 s");
+            fd_set set;
+            const DWORD left = 120000 - spent;
+            timeval tv = {static_cast<long>(left / 1000), static_cast<long>(left % 1000) * 1000};
+            FD_ZERO(&set);
+            FD_SET(ls, &set);
+            if (select(0, &set, nullptr, nullptr, &tv) <= 0) fail("no other player came within 120 s");
+            sockaddr_in from = {};
+            int n = sizeof from;
+            g_sock = accept(ls, reinterpret_cast<sockaddr*>(&from), &n);
+            if (g_sock == INVALID_SOCKET || !g_keyed) break;
+            DWORD proof_ms = 15000;
+            setsockopt(g_sock, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&proof_ms), sizeof proof_ms);
+            if (host_proof(g_sock)) break;
+            char ip[INET_ADDRSTRLEN] = {};
+            inet_ntop(AF_INET, &from.sin_addr, ip, sizeof ip);
+            patch::log("mp: %s connected without the match key - dropped", ip);
+            closesocket(g_sock);
+            g_sock = INVALID_SOCKET;
+        }
         closesocket(ls);
     } else {
         addrinfo hints = {}, *res = nullptr;
@@ -789,7 +859,9 @@ void connect_peer() {
     // most, then recv_all fails and the match ends (the select before a packet waits as long)
     DWORD wait_ms = 60000;
     setsockopt(g_sock, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&wait_ms), sizeof wait_ms);
-    patch::log("mp: connected (%s), %u ms", g_hosting ? "host" : "joined", GetTickCount() - start);
+    if (g_keyed && !g_hosting) join_proof();
+    patch::log("mp: connected (%s%s), %u ms", g_hosting ? "host" : "joined", g_keyed ? ", the match key proved" : "",
+               GetTickCount() - start);
 }
 
 // ---- the handshake: both machines must run the same game (docs/dev/lockstep-design.md, section 3) ----
@@ -1622,6 +1694,28 @@ std::string mp_map_hash(const std::string& map) {
     return t;
 }
 
+// pvp_tact.lgc's pvp_result (1 army 0 won, 2 army 1 won, 3 a draw) for this side; "" while the match goes on.
+std::string match_result_text() {
+    const int result = g_on ? det_script_int("pvp_result") : 0;
+    if (result == 0) return "";
+    if (result == 3) return "The match ended in a draw.";
+    return result == 1 + g_army ? "You won the match." : "You lost the match.";
+}
+
+// restart.cpp's Level_Load wrapper: a match of the menu left for the main menu (its result shown, or the Esc menu's
+// way out) - the game starts again at the menu's MULTIPLAYER page, with how the match ended. True when it does (the
+// menu of this game is not loaded then).
+bool mp_leaving_match(const char* map) {
+    if (!g_on || !g_keyed || !map) return false;
+    const size_t n = std::strlen(map);
+    if (n < 8 || lstrcmpiA(map + n - 8, "menu.map") != 0) return false;
+    std::string text = match_result_text();
+    if (text.empty()) text = "You left the match.";
+    patch::log("mp: the match is over (%s) - back to the MULTIPLAYER page", text.c_str());
+    if (g_log) { std::fprintf(g_log, "END %s\n", text.c_str()); std::fflush(g_log); }
+    return restart_args(lan_back_args(text));
+}
+
 // The game window keeps running behind other windows (as in test mode, test.cpp): WM_ACTIVATEAPP with FALSE is not
 // passed on. On it World_HandleMessage clears World flags 0x8, after which GameWorld_Run sleeps and the simulation
 // stands while the turns go on - the other machine runs ahead and the hashes differ from the next turn (seen with
@@ -1836,7 +1930,17 @@ void install_mp() {
         g_net = true;
         const size_t colon = join.rfind(':');
         g_host = join.substr(0, colon);
-        g_port = colon == std::string::npos ? 7790 : std::atoi(join.c_str() + colon + 1);
+        g_port = colon == std::string::npos ? lan_auth::PORT : std::atoi(join.c_str() + colon + 1);
+    }
+    std::string key;
+    if (patch::take_switch("--mp-key", nullptr, &key)) {   // the menu's match key (lan.cpp): 64 hex
+        // given wrong, the game still starts in the network mode and ends at the connection with the reason: a
+        // network match must never become a single game without a word
+        g_keyed = true;
+        if (!lan_auth::unhex(key, g_key, sizeof g_key)) g_key_error = "the game was started for a match without a valid key (--mp-key)";
+        if (!g_net) g_key_error = "the game was started with --mp-key but neither --mp-host nor --mp-join";
+        if (!g_key_error.empty()) patch::log("mp: %s", g_key_error.c_str());
+        g_net = true;
     }
     if (!patch::take_switch("--mp-seed", nullptr, &seed)) seed = "4242";
     std::string speed;

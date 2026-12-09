@@ -64,7 +64,10 @@ bool script_safety_extern(uint8_t* world, int function);   // script_safety.cpp:
 bool briefing_pages_extern(uint8_t* world, int function);   // briefing_pages.cpp: BriefingPages 215, BriefingPageFile 213, BriefingPageText 214
 bool campaigns_extern(uint8_t* world, int function);   // campaigns.cpp: the players' campaigns, 232-236
 bool restart_game(bool editor, const std::string& map, bool back_to_editor = false, const std::string& briefing = "");
+bool restart_args(const std::string& args);
 int mp_match_money();                               // mp.cpp: --mp-money, -1 when not given
+bool lan_extern(uint8_t* world, int function);     // lan.cpp: the menu's HOST GAME / JOIN GAME, 91-92, 186-187, 189-191, 218-219, 228
+bool mp_leaving_match(const char* map);            // mp.cpp: a match of the menu left for the main menu
 
 namespace {
 
@@ -170,6 +173,7 @@ int __fastcall CallExtern_restart(uint8_t* world, void* edx, int function) {
     if (mods_extern(world, function)) return 0;
     if (briefing_pages_extern(world, function)) return 0;
     if (campaigns_extern(world, function)) return 0;
+    if (lan_extern(world, function)) return 0;
     if (function == EXTERN_PLAYED_FROM_EDITOR) {
         const int how = g_return_editor && !g_played.empty() ? 1 : editor_level_running() ? 2 : 0;
         reinterpret_cast<PushInt_t>(SCRIPT_PUSH_INT)(world + WORLD_SCRIPT, nullptr, how);
@@ -198,13 +202,19 @@ int __fastcall CallExtern_restart(uint8_t* world, void* edx, int function) {
 // Starts the game again - in editor mode or not, on a map or (empty) at the main menu - and
 // closes this one. Returns false when the new game could not be started.
 bool restart_game(bool editor, const std::string& map, bool back_to_editor, const std::string& briefing) {
+    std::string args;
+    if (editor) args += " --editor";
+    if (!map.empty()) args += " --test-map \"" + map + "\"";
+    if (back_to_editor) args += " --return-editor";
+    if (!briefing.empty()) args += " --briefing \"" + briefing + "\"";
+    return restart_args(args);
+}
+
+// The same with switches of the caller's (lan.cpp: into a match; mp.cpp: back to the MULTIPLAYER page).
+bool restart_args(const std::string& args) {
     char exe[MAX_PATH];
     GetModuleFileNameA(nullptr, exe, MAX_PATH);
-    std::string command = std::string("\"") + exe + "\"";
-    if (editor) command += " --editor";
-    if (!map.empty()) command += " --test-map \"" + map + "\"";
-    if (back_to_editor) command += " --return-editor";
-    if (!briefing.empty()) command += " --briefing \"" + briefing + "\"";
+    std::string command = std::string("\"") + exe + "\"" + args;
     command += script_error_switch();   // a map's script stopped this game: the next one says why
     command += " --no-launcher --after " + std::to_string(GetCurrentProcessId());
     STARTUPINFOA startup = {sizeof startup};
@@ -287,6 +297,7 @@ void log_graphics_backend();   // options.cpp: which Direct3D dgVoodoo draws wit
 
 void restart_level_loading(const char* map) {
     log_graphics_backend();
+    if (mp_leaving_match(map)) return;
     if (!g_return_editor || !map) return;
     const size_t length = std::strlen(map);
     const bool menu = length >= 8 && lstrcmpiA(map + length - 8, "menu.map") == 0;

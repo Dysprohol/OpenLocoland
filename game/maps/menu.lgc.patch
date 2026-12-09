@@ -5,18 +5,19 @@
 +#include "maps\script\unlock.lgc"   // option_unlock_all: the launcher's All missions option (LocoFix)
 +#include "maps\script\optfields.lgc"   // LocoFix's own fields on the settings page (the minimap's size)
  #define R_GAMMA 0
-@@ -50,2 +52,100 @@
+@@ -50,2 +52,101 @@
  #define MENU_EXIT     6
 +#define MENU_CUSTOM   7     // custom maps: from the OPENLOCOLAND page (or the strategic map's second page)
 +#define MENU_MODULE   8     // the OPENLOCOLAND page: the side column's first button
 +#define MENU_CAMPAIGNS 9    // the players' campaigns: a page of the OPENLOCOLAND page
 +#define MENU_MODS     10    // the mods: the side column's last button
++#define MENU_MULTI    11    // multiplayer: the side column's third button (HOST GAME / JOIN GAME, LocoFix lan.cpp)
 +
 +// OpenLocoland's buttons: a short second column of the menu's machine, left of the game's own and
 +// level with its top (the picture's column: tools/patch_data.py make_menu_background), with four
 +// buttons of the game's look (VID 949, tools/patch_data.py make_menu_buttons): the OPENLOCOLAND
-+// page (custom maps, campaigns), the map editor, multiplayer - work in progress: drawn off in
-+// every look, its mouse tip shown, a click doing nothing - and the MODS page. Without VID 949 (a game whose button pictures tools/build.py did not
++// page (custom maps, campaigns), the map editor, multiplayer (a network match over the LAN: the
++// MULTIPLAYER page below) and the MODS page. Without VID 949 (a game whose button pictures tools/build.py did not
 +// know) there are none and the menu is as before: the custom maps page is the strategic map's
 +// second page, with the map editor on its first row.
 +#define OL_BUTTONS    949
@@ -106,7 +107,7 @@
 +CampaignMissionProblem(int n,int m) { return CampaignText(n,m,5); }   // why it cannot be played, "" when it can
 +CampaignMissionMap(int n,int m) { return CampaignText(n,m,6); }
  
-@@ -88,2 +188,37 @@
+@@ -88,2 +189,37 @@
  string load_list;
 +int custommenu_created=0,custom_count=0,custom_top=0,custom_shown=0;
 +string custom_folder[7];   // the maps shown: custom_top ... custom_top+custom_shown-1 of the list
@@ -144,7 +145,7 @@
 +#define BRIEF_LINES 14
 +int brief_pages=0;
  #include "maps\script\maps_create.lgc"
-@@ -129,2 +264,32 @@
+@@ -129,2 +265,32 @@
  }
 +// The pages of THANKS_LIST, 0 without it.
 +ThanksCount()
@@ -177,7 +178,7 @@
 +   return s;
 +}
  SetMenuState(int num){
-@@ -147,12 +312,21 @@
+@@ -147,12 +313,21 @@
      }
 +    if(num==MENU_CAMPAIGNS)   // back: from a campaign to the list, from the list to the OPENLOCOLAND page
 +      menu_prev=MenuCreate(475,0,X-151,Y+131,30);
@@ -202,19 +203,23 @@
 +    else 
 +    if(num==MENU_HELP || num==MENU_EXIT)
         menu_brief_text=PrintFile(X-175,Y-70+100,100,GetFileFromList("maps\\menu"+itoa(num)+".lst"),2);
-@@ -191,4 +365,18 @@
+@@ -191,4 +366,22 @@
      }
 -    menu_pict=MenuCreate(482+num,0,X,Y,10);
 -    menu_brief_head=PrintText(X+BREIF_HEAD_X,Y+BREIF_HEAD_Y,BREIF_HEAD_Z,GetString("strings","MenuHeader"+itoa(num)),3);
-+    if(num==MENU_CUSTOM || num==MENU_MODULE || num==MENU_CAMPAIGNS || num==MENU_MODS)
++    if(num==MENU_CUSTOM || num==MENU_MODULE || num==MENU_CAMPAIGNS || num==MENU_MODS || num==MENU_MULTI)
 +    {
-+      menu_pict=MenuCreate(484,0,X,Y,10);   // an empty picture with the button bar
++      if(num==MENU_MULTI)   // the MULTIPLAYER page: the empty picture without the bar (LocoFix's VID 964), when there is one
++        menu_pict=MenuCreate(964,0,X,Y,10);
++      if(num!=MENU_MULTI || GetVid(964,VID_COUNT)==0)
++        menu_pict=MenuCreate(484,0,X,Y,10);   // an empty picture with the button bar
 +      s=GetString("strings","MenuHeader"+itoa(num));
 +      if(s=="" && num==MENU_CUSTOM) s="CUSTOM MAPS";
 +      if(s=="" && num==MENU_MODULE) s="OPENLOCOLAND";
 +      if(s=="" && num==MENU_CAMPAIGNS) s="CUSTOM CAMPAIGNS";
 +      if(num==MENU_CAMPAIGNS && camp_open) s=CampaignTitle(camp_open);   // an open campaign: its title
 +      if(s=="" && num==MENU_MODS) s="MODS";
++      if(s=="" && num==MENU_MULTI) s="MULTIPLAYER";
 +    }
 +    else
 +    {
@@ -223,7 +228,7 @@
 +    }
 +    menu_brief_head=PrintText(X+BREIF_HEAD_X,Y+BREIF_HEAD_Y,BREIF_HEAD_Z,s,3);
    }
-@@ -198,2 +386,7 @@
+@@ -198,2 +391,7 @@
  SetMenuBriefState(int num){
 +  string s;
 +  if(num>0){
@@ -231,7 +236,7 @@
 +    brief_title=GetString("strings","MapHeader"+itoa(num));
 +  }
    if (menu_pict!=-1) Destroy(menu_pict);
-@@ -208,5 +401,8 @@
+@@ -208,5 +406,8 @@
    menu_start_text=PrintTextAtCenter(X,Y+131+100,100,GetString("strings","MenuBriefGo"),2);
 -  if(curr_page>0) 
 +  if(curr_page>0 || num<0)   // a custom map goes back to the list from its first page
@@ -242,7 +247,7 @@
 +  if(curr_page<0) curr_page=0;
 +  if(brief_pages-1>curr_page)
      menu_next=MenuCreate(476,0,X+152,Y+131,30);
-@@ -214,4 +410,6 @@
+@@ -214,4 +415,6 @@
      menu_pict=MenuCreate(501,0,X,Y,10);
 -    menu_brief_text=PrintFile(X-175,Y-70+100,100,GetFileFromList("maps\\l"+sprintf("%02i",num)+"\\brief.lst"),2);
 -    menu_brief_head=PrintText(X+BREIF_HEAD_X,Y+BREIF_HEAD_Y,BREIF_HEAD_Z,GetString("strings","MapHeader"+itoa(num)),3);
@@ -251,18 +256,18 @@
 +    else menu_brief_text=PrintText(X-175,Y-70+100,100,BriefingPageText(brief_list,curr_page,BRIEF_LINES),2);
 +    menu_brief_head=PrintText(X+BREIF_HEAD_X,Y+BREIF_HEAD_Y,BREIF_HEAD_Z,brief_title,3);
    }
-@@ -228,2 +426,3 @@
+@@ -228,2 +431,3 @@
  DisableButtons(){
 +  int j;
    MenuAction(467,0,act_menudisable);
-@@ -235,10 +434,25 @@
+@@ -235,10 +439,26 @@
    MenuAction(467,6,act_menustanddown);
 +  for (j=0;j<OL_BUTTONS_N;j++)
 +    MenuAction(OL_BUTTONS,j,act_menudisable);
  }
 +// The button of page i lit, the others not: the game's for its pages, the side column's OL for
 +// the OPENLOCOLAND page and its custom maps and campaigns (custom maps: the strategic map's
-+// without the side column), its last for the MODS page; multiplayer always off.
++// without the side column), its third for the MULTIPLAYER page, its last for the MODS page.
  EnableButtons(int i){
 -  int j;
 +  int j,k;
@@ -278,18 +283,19 @@
 +  k=-1;
 +  if(i==MENU_CUSTOM || i==MENU_MODULE || i==MENU_CAMPAIGNS) k=OL_MODULE;
 +  if(i==MENU_MODS) k=OL_MODS;
++  if(i==MENU_MULTI) k=OL_MULTI;
 +  for (j=0;j<OL_BUTTONS_N;j++)
-+    if (j==k && j!=OL_MULTI)
++    if (j==k)
 +      MenuAction(OL_BUTTONS,j,act_menustandup);
 +    else 
 +      MenuAction(OL_BUTTONS,j,act_menustanddown);
  //w  MenuAction(467,MENU_OPTIONS,act_menudisable);
-@@ -277,3 +491,3 @@
+@@ -277,3 +497,3 @@
      {
 -      if (k<j) Action(MenuCreate(468,j,X+xmaps[j],Y+ymaps[j],20),act_menudisable,0,0);
 +      if (k<j && !option_unlock_all) Action(MenuCreate(468,j,X+xmaps[j],Y+ymaps[j],20),act_menudisable,0,0);
        else 
-@@ -285,2 +499,691 @@
+@@ -285,2 +505,1031 @@
    levelmenu_created=1;
 +}
 +KillCustomMenu()
@@ -334,9 +340,9 @@
 +extern ImportCustomMap() 216;
 +extern DeleteCustomMap(string folder) 217;
 +extern CustomMapScriptError() 209;
-+// File > Play the map in the editor (src/LocoFix/restart.cpp --briefing): EditorBriefing() (210) gives once the
++// File > Play the map in the editor (src/LocoFix/restart.cpp --briefing): EditorBriefing() (149) gives once the
 +// folder of the map played, whose briefing the menu opens at its start as this page does - a player's way into
-+// the map, so the author sees the briefing before the play; CustomMapTitle(folder) (211) its title on this page.
++// the map, so the author sees the briefing before the play; CustomMapTitle(folder) (150) its title on this page.
 +extern EditorBriefing() 149;
 +extern CustomMapTitle(string folder) 150;
 +// Reads the list: counts its maps (custom_count) and keeps the custom_rows of them from
@@ -980,21 +986,361 @@
 +    PlaySFX(24);
 +    CreateModsMenu();
 +  }
++}
++// The MULTIPLAYER page (MENU_MULTI, the side column's third button): a network match over the LAN, one game hosting,
++// the other joining (src/LocoFix/lan.cpp, docs/dev/lockstep-design.md). Its pages, one at a time (multi_page):
++//   MP_MAIN   HOST GAME, JOIN GAME (and how the last match ended);
++//   MP_HOST   the game's password (6 characters at least: typed, LocoFix's fields, LanFocus), the port, the map
++//             (maps\pvp.lst), the speed (0.5-2.0) and the money at the start, HOST;
++//   MP_WAIT   hosted: this machine's addresses for the other player (one a row, three at most, then "+ 2 OTHER
++//             INTERFACES"), the map, the speed and the money, CANCEL;
++//   MP_JOIN   the host's address (IP or name, :port when it is not the default) and the password, JOIN.
++// When both games have proved the password to each other the game starts again into the match (LanStart), whatever
++// page is open; after the match it comes back here (LocoFix --mp-back) with how it ended. A row: a click, or
++// up / down (the wheel) and Enter; left / right change the map, the speed and the money; Esc goes a page back.
++extern LanFocus(int field) 91;
++extern LanField(int field) 92;
++extern LanState() 189;
++extern LanText(int what) 190;
++extern LanHost(string password,string port,int map,int speed,int money) 191;
++extern LanJoin(string address,string password) 186;
++extern LanCancel() 187;
++extern LanMaps() 218;
++extern LanMap(int n) 219;
++extern LanStart() 228;
++#define MP_MAIN      0
++#define MP_HOST      1
++#define MP_WAIT      2
++#define MP_JOIN      3
++#define MP_ROWS      8      // rows of a page at most
++#define MP_Y        -60     // the first row, from the centre of the picture (the OPENLOCOLAND page's)
++#define MP_DY        18     // between the rows
++#define MP_MSG_Y     78     // the message's first line (three at most, LanText 10-12)
++#define MP_MSG_DY    14
++#define MP_VALUE_X  -40     // the fields' values, from the centre of the picture
++#define MP_FIELD     963    // a text field as the player page's name fields: the page darkened, a direction a row (0, 1)
++#define MP_FIELD_W   222    // its width: from MP_FIELD_X
++// LanState()
++#define LAN_OFF      0
++#define LAN_BUSY     1
++#define LAN_HOSTING  2
++#define LAN_MATCHED  3
++#define LAN_FAILED   4
++// what a row does (multi_act)
++#define MA_INFO      0
++#define MA_HOST_PAGE 31
++#define MA_JOIN_PAGE 32
++#define MA_PASSWORD  35
++#define MA_MAP       36
++#define MA_SPEED     37
++#define MA_HOST      38
++#define MA_JOIN      39
++#define MA_BACK      40
++#define MA_CANCEL    42
++#define MA_ADDRESS   43
++#define MA_PORT      44
++#define MA_MONEY     46
++int multi_mx=-1,multi_my=-1;   // where the mouse was: a row under it becomes the chosen one when it moves
++int multi_created=0,multi_page=0,multi_row=-1,multi_map=1,multi_speed=10,multi_started=0;
++int multi_money=1000;   // each army's money at the start of the match (HOST GAME: 0-20000, by 50)
++int multi_text[]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};   // rows' texts (labels, values), the message's lines
++int multi_act[]={0,0,0,0,0,0,0,0};
++string multi_shown;   // what the page shows: made again when it changes
++MultiText(string key,string english)
++{
++  string s;
++  s=GetString("strings",key);
++  if(s=="") s=english;
++  return s;
++}
++KillMultiMenu()
++{
++  int j;
++  if(multi_created){
++    Genocide(472);
++    Genocide(MP_FIELD);
++    for(j=0;j<2*MP_ROWS+3;j++)
++    {
++      if(multi_text[j]) Destroy(multi_text[j]);
++      multi_text[j]=0;
++    }
++  }
++  multi_created=0;
++  multi_shown="";
++  LanFocus(0);
++}
++// "OTHER INTERFACES" after the number of the addresses not shown, in its form (LanText(18): 1, 2-4 / 22-24 ..., the rest).
++MultiOthers()
++{
++  if(LanText(18)=="1") return MultiText("MenuMultiOthers1","OTHER INTERFACE");
++  if(LanText(18)=="2") return MultiText("MenuMultiOthers2","OTHER INTERFACES");
++  return MultiText("MenuMultiOthers5","OTHER INTERFACES");
++}
++// Row j: its label and a value beside it, at the page's left; the row chosen white (LanText(13): the menu font's
++// switch to white). A button - a row that does something when clicked, not a field - is in brackets, [HOST GAME];
++// a text field has a box behind its value (MP_FIELD). No lamps on these pages: the brackets and the white say it.
++MultiRow(int j,int act,string label,string value)
++{
++  multi_act[j]=act;
++  if(act!=MA_INFO && act!=MA_PASSWORD && act!=MA_MAP && act!=MA_SPEED && act!=MA_MONEY && act!=MA_ADDRESS && act!=MA_PORT)
++    label="["+label+"]";
++  if(j==multi_row && act!=MA_INFO)
++  {
++    label=LanText(13)+label;
++    if(value!="") value=LanText(13)+value;
++  }
++  if(act==MA_PASSWORD || act==MA_ADDRESS || act==MA_PORT)   // a text field: its box behind the value
++    MenuCreate(MP_FIELD,j,X+MP_VALUE_X-6+MP_FIELD_W/2,Y+MP_Y+j*MP_DY-1,15);
++  if(label!="")
++    multi_text[j]=PrintText(X+CUSTOM_X-12,Y+MP_Y+j*MP_DY-6+100,100,label,2);
++  if(value!="")
++    multi_text[MP_ROWS+j]=PrintText(X+MP_VALUE_X,Y+MP_Y+j*MP_DY-6+100,100,value,2);
++}
++// What the page shows now, as one text: the page is made again only when it changes.
++MultiShown()
++{
++  string s;
++  s=itoa(multi_page)+"|"+itoa(LanState())+"|"+itoa(multi_row)+"|"+itoa(multi_map)+"|"+itoa(multi_speed)+"|"+itoa(multi_money)+"|";
++  if(multi_page==MP_HOST || multi_page==MP_JOIN) s=s+LanField(1)+"|"+LanField(2)+"|"+LanField(3)+"|";
++  if(multi_page==MP_WAIT) s=s+LanText(5)+"|"+LanText(15)+"|"+LanText(16)+"|"+LanText(17)+"|";
++  s=s+LanText(10)+"|"+LanText(11)+"|"+LanText(12);
++  return s;
++}
++// The page as it is now (CreateMultiMenu, below, makes it).
++MultiDraw()
++{
++  int j,n,st;
++  if(multi_created) KillMultiMenu();
++  GetRCX(MAIN_X);GetRCY(MAIN_Y);
++  for(j=0;j<MP_ROWS;j++) multi_act[j]=MA_INFO;
++  st=LanState();
++  if(multi_page==MP_MAIN)
++  {
++    MultiRow(0,MA_INFO,MultiText("MenuMultiLan","A GAME OVER THE LOCAL NETWORK:"),"");
++    MultiRow(2,MA_HOST_PAGE,MultiText("MenuMultiHostPage","HOST GAME"),"");
++    MultiRow(3,MA_JOIN_PAGE,MultiText("MenuMultiJoinPage","JOIN GAME"),"");
++  }
++  else if(multi_page==MP_HOST)
++  {
++    MultiRow(0,MA_PASSWORD,MultiText("MenuMultiPassword","PASSWORD:"),LanField(1));
++    MultiRow(1,MA_PORT,MultiText("MenuMultiPort","PORT:"),LanField(2));
++    MultiRow(2,MA_MAP,MultiText("MenuMultiMap","MAP:"),"< "+LanMap(multi_map)+" >");
++    MultiRow(3,MA_SPEED,MultiText("MenuMultiSpeed","SPEED:"),"< "+itoa(multi_speed/10)+"."+itoa(multi_speed-multi_speed/10*10)+" >");
++    MultiRow(4,MA_MONEY,MultiText("MenuMultiMoney","START MONEY:"),"< $"+itoa(multi_money)+" >");
++    if(st==LAN_BUSY) MultiRow(5,MA_INFO,MultiText("MenuMultiStarting","STARTING..."),"");
++    else MultiRow(5,MA_HOST,MultiText("MenuMultiDoHost","HOST"),"");
++    MultiRow(6,MA_BACK,MultiText("MenuMultiBack","BACK"),"");
++  }
++  else if(multi_page==MP_WAIT)
++  {
++    MultiRow(0,MA_INFO,MultiText("MenuMultiWaiting","WAITING FOR THE OTHER PLAYER..."),"");
++    MultiRow(1,MA_INFO,MultiText("MenuMultiAddress","YOUR ADDRESS:"),LanText(5));
++    n=2;   // more networks: an address a row, three at most, then how many are not shown
++    if(LanText(15)!="") { MultiRow(n,MA_INFO,"",LanText(15)); n++; }
++    if(LanText(16)!="") { MultiRow(n,MA_INFO,"",LanText(16)); n++; }
++    if(LanText(17)!="") { MultiRow(n,MA_INFO,"","+ "+LanText(17)+" "+MultiOthers()); n++; }
++    MultiRow(n,MA_INFO,MultiText("MenuMultiMap","MAP:"),LanText(6));
++    MultiRow(n+1,MA_INFO,MultiText("MenuMultiSpeed","SPEED:"),LanText(7));
++    MultiRow(n+2,MA_INFO,MultiText("MenuMultiMoney","START MONEY:"),"$"+LanText(14));
++    MultiRow(n+3,MA_CANCEL,MultiText("MenuMultiCancel","CANCEL"),"");
++  }
++  else if(multi_page==MP_JOIN)
++  {
++    MultiRow(0,MA_ADDRESS,MultiText("MenuMultiHostAddress","ADDRESS:"),LanField(3));
++    MultiRow(1,MA_PASSWORD,MultiText("MenuMultiPassword","PASSWORD:"),LanField(1));
++    if(st==LAN_BUSY) MultiRow(3,MA_INFO,MultiText("MenuMultiJoining","JOINING..."),"");
++    else MultiRow(3,MA_JOIN,MultiText("MenuMultiJoin","JOIN"),"");
++    MultiRow(4,MA_BACK,MultiText("MenuMultiBack","BACK"),"");
++  }
++  LanFocus(0);
++  if(multi_page==MP_HOST && multi_row==0) LanFocus(1);
++  if(multi_page==MP_HOST && multi_row==1) LanFocus(2);
++  if(multi_page==MP_JOIN && multi_row==0) LanFocus(3);
++  if(multi_page==MP_JOIN && multi_row==1) LanFocus(1);
++  for(j=0;j<3;j++)
++    if(LanText(10+j)!="")
++      multi_text[2*MP_ROWS+j]=PrintText(X+CUSTOM_X-12,Y+MP_MSG_Y+j*MP_MSG_DY+100,100,LanText(10+j),2);
++  multi_shown=MultiShown();
++  multi_created=1;
++}
++// The page made again; with no row chosen yet (a page just opened), or one that does nothing now, the first that
++// does something is (the script cannot call a function from itself: MultiDraw twice).
++CreateMultiMenu()
++{
++  int j;
++  MultiDraw();
++  if(multi_row>=0 && multi_act[multi_row]==MA_INFO) multi_row=-1;   // the page changed under it
++  if(multi_row<0)
++  {
++    for(j=MP_ROWS-1;j>=0;j--)
++      if(multi_act[j]!=MA_INFO) multi_row=j;
++    if(multi_row>-1) MultiDraw();
++  }
++}
++// The page from its button (or back from a match).
++OpenMultiMenu()
++{
++  curr_page=0;
++  brief_exists=0;
++  multi_page=MP_MAIN;
++  if(LanState()==LAN_HOSTING) multi_page=MP_WAIT;
++  multi_row=-1;
++  if(multi_map<1 || multi_map>LanMaps()) multi_map=1;
++  SetMenuState(MENU_MULTI);
++  CreateMultiMenu();
++  EnableButtons(MENU_MULTI);
++}
++MultiPage(int page)
++{
++  PlaySFX(24);
++  multi_page=page;
++  multi_row=-1;
++  if(page==MP_HOST || page==MP_JOIN) multi_row=0;
++  CreateMultiMenu();
++}
++// The row under the point (x, y) of the screen, or -1.
++MultiRowAt(int x,int y)
++{
++  int j,row_y;
++  GetRCX(MAIN_X);GetRCY(MAIN_Y);
++  if(x<X+CUSTOM_X-12 || x>X+CUSTOM_ARROW_X) return -1;
++  for(j=0;j<MP_ROWS;j++)
++  {
++    row_y=Y+MP_Y+j*MP_DY;
++    if(y>=row_y-MP_DY/2 && y<row_y+MP_DY/2 && multi_act[j]!=MA_INFO) return j;
++  }
++  return -1;
++}
++// What row j does; d: -1 / 1 left / right on the map, the speed and the money, 0 a click or Enter.
++MultiDo(int j,int d)
++{
++  int a,n;
++  a=multi_act[j];
++  if(a==MA_INFO) return 0;
++  multi_row=j;
++  if(a==MA_HOST_PAGE) { LanCancel(); MultiPage(MP_HOST); }
++  else if(a==MA_JOIN_PAGE) { LanCancel(); MultiPage(MP_JOIN); }
++  else if(a==MA_MAP)
++  {
++    PlaySFX(24);
++    n=LanMaps();
++    if(d<0) multi_map--;
++    else multi_map++;
++    if(multi_map>n) multi_map=1;
++    if(multi_map<1) multi_map=n;
++  }
++  else if(a==MA_SPEED)
++  {
++    PlaySFX(24);
++    if(d<0) multi_speed--;
++    else multi_speed++;
++    if(multi_speed>20) multi_speed=5;
++    if(multi_speed<5) multi_speed=20;
++  }
++  else if(a==MA_MONEY)
++  {
++    PlaySFX(24);
++    if(d<0) multi_money=multi_money-50;
++    else multi_money=multi_money+50;
++    if(multi_money>20000) multi_money=0;
++    if(multi_money<0) multi_money=20000;
++  }
++  else if(a==MA_HOST) { PlaySFX(24); LanHost(LanField(1),LanField(2),multi_map,multi_speed,multi_money); }
++  else if(a==MA_JOIN) { PlaySFX(24); LanJoin(LanField(3),LanField(1)); }
++  else if(a==MA_BACK) { LanCancel(); MultiPage(MP_MAIN); }
++  else if(a==MA_CANCEL) { LanCancel(); MultiPage(MP_HOST); }
++  CreateMultiMenu();
++  return 1;
++}
++// Up / down: the next row that does something.
++MultiMove(int d)
++{
++  int j,k;
++  j=multi_row;
++  for(k=0;k<MP_ROWS;k++)
++  {
++    j=j+d;
++    if(j<0) j=MP_ROWS-1;
++    if(j>=MP_ROWS) j=0;
++    if(multi_act[j]!=MA_INFO)
++    {
++      PlaySFX(24);
++      multi_row=j;
++      CreateMultiMenu();
++      return;
++    }
++  }
++}
++// Every frame, whatever page is open: the match agreed starts; the page follows the hosting.
++MultiTick()
++{
++  int st;
++  st=LanState();
++  if(st==LAN_MATCHED && !multi_started)
++  {
++    multi_started=1;
++    LanFocus(0);
++    LanStart();
++    return;
++  }
++  if(menu_state!=MENU_MULTI || brief_exists || !multi_created) return;
++  if(st==LAN_HOSTING && multi_page!=MP_WAIT) { multi_page=MP_WAIT; multi_row=-1; }
++  if(multi_page==MP_WAIT && st!=LAN_HOSTING && st!=LAN_MATCHED) { multi_page=MP_HOST; multi_row=-1; }   // it failed: why, there
++  if(MultiShown()!=multi_shown) CreateMultiMenu();
++}
++// The page's input (main, menu_state==MENU_MULTI): the mouse over a row chooses it, a click or Enter does it, up / down
++// (the wheel, Tab) choose; Esc is MultiEscape.
++MultiInput(int notches)
++{
++  int k,x,y;
++  // the mouse moved over a row that does something: it is the chosen one (the keys choose while it rests)
++  x=GetScreenInputX();
++  y=GetScreenInputY();
++  if(x!=multi_mx || y!=multi_my)
++  {
++    multi_mx=x;
++    multi_my=y;
++    k=MultiRowAt(x,y);
++    if(k>-1 && k!=multi_row)
++    {
++      multi_row=k;
++      CreateMultiMenu();
++    }
++  }
++  k=-1;
++  if(mclick==1) k=MultiRowAt(GetScreenInputX(),GetScreenInputY());
++  if(k>-1) { MultiDo(k,0); return; }
++  if(GetKey()==VK_UP || notches>0) MultiMove(-1);
++  if(GetKey()==VK_DOWN || notches<0 || GetKey()==VK_TAB) MultiMove(1);
++  if(multi_row>-1)
++  {
++    if(GetKey()==VK_RETURN) MultiDo(multi_row,0);
++    if(GetKey()==VK_LEFT && (multi_act[multi_row]==MA_MAP || multi_act[multi_row]==MA_SPEED || multi_act[multi_row]==MA_MONEY)) MultiDo(multi_row,-1);
++    if(GetKey()==VK_RIGHT && (multi_act[multi_row]==MA_MAP || multi_act[multi_row]==MA_SPEED || multi_act[multi_row]==MA_MONEY)) MultiDo(multi_row,1);
++  }
++}
++// Esc: a page back (the hosting or the joining stopped); 0 on the first page (the menu's own).
++MultiEscape()
++{
++  PlaySFX(24);
++  if(multi_page==MP_HOST || multi_page==MP_JOIN) { LanCancel(); MultiPage(MP_MAIN); return 1; }
++  if(multi_page==MP_WAIT) { LanCancel(); MultiPage(MP_HOST); return 1; }
++  return 0;
  }
-@@ -373,2 +1276,4 @@
+@@ -373,2 +1622,4 @@
       DelReg("SOFTWARE\\Gromada\\steam\\Players","pstatebar"+itoa(num));
 +     for(i=CampaignCount();i>0;i--)   // the players' campaigns' progress
 +        DelReg(CAMP_PLAYERS,"c"+itoa(num)+"_"+CampaignFolder(i));
       if(num==GetReg("SOFTWARE\\Gromada\\steam\\Players","pd","-1"))
-@@ -414,2 +1319,3 @@
+@@ -414,2 +1665,3 @@
      Genocide(508);
 +    OptFieldsKill();
  
-@@ -440,2 +1346,3 @@
+@@ -440,2 +1692,3 @@
    MenuCreate(496,1,X+MENU_OPTIONS_SHIFT_X+72+99,Y+MENU_OPTIONS_SHIFT_Y+9,20);
 +  OptFieldsCreate(X,Y,20,300);
    optionsmenu_created=1;
-@@ -592,2 +1499,12 @@
+@@ -592,2 +1845,12 @@
        }
 +      for (i=0;i<OL_BUTTONS_N;i++){
 +        GetRCX(OL_BTN_X);GetRCY(BTN_Y+BTN_DY*i);
@@ -1007,14 +1353,18 @@
 +        custom_y=CUSTOM_Y;
 +      }
        GetRCX(BAR_X);GetRCY(BAR_Y);
-@@ -598,4 +1515,27 @@
+@@ -598,4 +1861,31 @@
        maps_def();
 +      custom_msg=CustomMapScriptError();   // a custom map's script failed: LocoFix brought the game back here
 +      custom_msg_long=custom_msg!="";
        if (defpl>-1){
 -        if(!GetReg("SOFTWARE\\Gromada\\steam\\Players","return","0")){
 +        custom_selected=EditorBriefing();   // the map played from the editor: its briefing first
-+        if(custom_selected!="")
++        if(custom_selected=="" && LanText(9)!="")   // back from a match (LocoFix --mp-back): how it ended
++        {
++           OpenMultiMenu();
++        }
++        else if(custom_selected!="")
 +        {
 +           EnableButtons(MENU_CUSTOM);
 +           SetMenuState(MENU_CUSTOM);
@@ -1036,7 +1386,7 @@
 +        }
 +        else if(custom_msg=="" && !GetReg("SOFTWARE\\Gromada\\steam\\Players","return","0")){
             EnableButtons(0);
-@@ -603,2 +1543,8 @@
+@@ -603,2 +1893,8 @@
             CreateUserMenu();
 +        }
 +        else if(custom_msg!="" || GetReg("SOFTWARE\\Gromada\\steam\\Players","return","0")=="2")
@@ -1045,7 +1395,9 @@
 +           SetMenuState(MENU_CUSTOM);
 +           CreateCustomMenu();
          }
-@@ -648,8 +1594,19 @@
+@@ -647,9 +1943,22 @@
+       if (start){
++        MultiTick();   // HOST GAME / JOIN GAME: a match agreed starts, the MULTIPLAYER page follows the hosting
          mvid=MenuVid(); i=MenuDir();
 +        wheel=GetMouseWheel();
          if( GetKey()==VK_ESCAPE )
@@ -1054,6 +1406,7 @@
 +          // the OPENLOCOLAND page's own pages back to it
 +          if(menu_state==MENU_CAMPAIGNS && camp_open && !brief_exists) { mvid=475; }   // a campaign: back to the list
 +          else if((menu_state==MENU_CAMPAIGNS || (menu_state==MENU_CUSTOM && ol_buttons)) && !brief_exists) { mvid=OL_BUTTONS; i=OL_MODULE; }
++          else if(menu_state==MENU_MULTI && !brief_exists && MultiEscape()) { mvid=0; }   // a page of MULTIPLAYER back
 +          else { mvid=467; i=MENU_EXIT; }//exit при нажатии Esc
 +        }
          if( GetKey()==VK_TAB )
@@ -1066,12 +1419,12 @@
 +           if(i==MENU_CUSTOM || i==MENU_MODULE || i==MENU_CAMPAIGNS) i=MENU_EXIT+1;
 +           if(i==MENU_MODS) i=MENU_EXIT+2;
             do{
-@@ -657,3 +1614,3 @@
+@@ -657,3 +1966,3 @@
                 {
 -                  if (--i<0) i=MENU_EXIT;
 +                  if (--i<0) i=k;
                 }
-@@ -661,18 +1618,90 @@
+@@ -661,18 +1970,90 @@
                 {
 -                  if (++i>MENU_EXIT) i=0;
 +                  if (++i>k) i=0;
@@ -1172,7 +1525,7 @@
 +               else SetMenuState(menu_state);
 +            }
          }
-@@ -687,2 +1716,16 @@
+@@ -687,2 +2068,16 @@
              }
 +           else if(brief_exists && brief_state==-2 && CampaignMissionProblem(camp_open,camp_mission)!="")
 +           {
@@ -1189,10 +1542,10 @@
 +              CreateCustomMenu();
 +           }
             else
-@@ -708,3 +1751,28 @@
+@@ -708,3 +2103,30 @@
          //при нажатии на текст брифинга, при нажатии ' ' или Enter в брифинге
 -        if( mvid==467 ){
-+        if( mvid==OL_BUTTONS && i!=OL_MULTI ){
++        if( mvid==OL_BUTTONS ){
 +          PlaySFX(24);
 +          if(i==OL_EDITOR)
 +          {
@@ -1204,9 +1557,11 @@
 +          KillHubMenu();
 +          KillModsMenu();
 +          KillCampMenu();
++          KillMultiMenu();
 +          KillOptionsMenu();
 +          KillUserMenu();
-+          if(i==OL_MODS)
++          if(i==OL_MULTI) OpenMultiMenu();
++          else if(i==OL_MODS)
 +          {
 +            curr_page=0;
 +            brief_exists=0;
@@ -1219,14 +1574,15 @@
 +        }
 +        else if( mvid==467 ){
            PlaySFX(24);
-@@ -715,2 +1783,6 @@
+@@ -715,2 +2137,7 @@
            KillLevelMenu();
 +          KillCustomMenu();
 +          KillHubMenu();
 +          KillModsMenu();
 +          KillCampMenu();
++          KillMultiMenu();
            KillOptionsMenu();
-@@ -738,2 +1810,104 @@
+@@ -738,2 +2165,107 @@
            }
 +        }
 +        else if (menu_state==MENU_CUSTOM && !brief_exists){
@@ -1264,6 +1620,9 @@
 +          if(GetKey()==VK_NEXT) CustomMenuScroll(custom_rows);
 +          if(k>-1)
 +            if(CustomMenuSelect(k,0)) return;
++        }
++        else if (menu_state==MENU_MULTI && !brief_exists){
++          MultiInput(wheel);
 +        }
 +        else if (menu_state==MENU_MODS && !brief_exists){
 +          if(mvid==CUSTOM_UP) ModsMenuScroll(-1);
@@ -1331,7 +1690,7 @@
 +          if((GetKey()==VK_RETURN || GetKey()==VK_SPACE) && hub_row>-1) k=hub_row;
 +          if(k>-1) HubSelect(k);
          }
-@@ -950,2 +2124,3 @@
+@@ -950,2 +2482,3 @@
           mvid=MenuVid(); i=MenuDir();
 +         OptFieldsClick(mvid);
           if(mvid==495)

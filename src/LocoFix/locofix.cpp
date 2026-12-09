@@ -69,6 +69,7 @@ void restart_wait();
 void install_options();
 void install_mods();
 void install_restart();
+void install_lan();
 void install_update_check();
 void install_dpi_awareness();
 void install_test_registry();
@@ -264,6 +265,7 @@ BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID) {
         install_options();   // after language and frame_limit: takes their CreateFileA and DialogBoxParamA
         install_mods();   // after options: takes its CreateFileA and DialogBoxParamA, the mods' objects.res and launcher row (mods.cpp)
         install_restart();   // after mods: takes its DialogBoxParamA entry
+        install_lan();       // the menu's HOST GAME / JOIN GAME (lan.cpp): --mp-back
         install_update_check();   // after restart: takes its DialogBoxParamA entry
         install_report();   // the launcher's Report a problem, the masked error.log header (report.cpp)
         install_surface_log();   // surfaces the game cannot make or lock, in LocoFix.log (surface_log.cpp)
