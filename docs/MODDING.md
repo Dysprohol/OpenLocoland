@@ -488,7 +488,9 @@ version (this list: v0.2.15-beta.1).
 | A map with a mod's objects: saved, exported with its mod, imported (editor or main menu) | checked |
 | RESTool's files (`.ini`) as a mod | checked - the merge tests |
 | Sounds of your own (WAV) | partly - the game opens the mod's own WAV (test machine); hearing it in play not checked |
-| A map's script finding a mod's thing by its name (`GetModVid`) | not checked yet |
+| A map's script finding a mod's thing by its name (`GetModVid`) | checked - the number with the mod in use, 0 with the launcher's Mods box off; a thing made by it not yet seen on the screen |
+| A mod written as JSON files (`mod.json`, `objects\*.json`) | checked - the example converted to JSON gives the game the same data, icons and palette as its tables; a broken file leaves the mod out with its line, the game starts |
+| The JSON schema in an editor (VS Code) | not checked |
 | An animation that plays once, a chosen first frame | **not possible yet** - planned |
 | A new working building (a factory or repair point of a mod's own) | not checked (see above) |
 

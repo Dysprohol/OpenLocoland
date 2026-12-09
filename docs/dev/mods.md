@@ -273,6 +273,15 @@ whole, so it needs the game's `objects.res`. `test_mods.py` converts each exampl
 same new types with the same numbers and the same report line, by C++ and Python alike (2026-12-09: both examples and a
 modder's two plant mods, `test-plants` with its weapon used by no type and with its `plant_life` used by two).
 
+Checked in the rig (2026-12-09, the sandbox map, 1024 x 768, one job of five starts): the example `mortar-test` as
+tables, then its JSON twin from `mod_convert.py to-json` (the number table of the first start kept, as on a player's
+game) - `mods\.merged\` byte for byte the same (`objects.res`, `numbers.tsv`, the icon atlases 455icon / 944pal at all
+three sizes), `logs\mods.txt` the same mod, name and icon lines, the car picked in the editor's palette by its number
+named the same; the twin with the sandbox's script asking `GetModVid` (1300, 1302, `car` alone 1301,
+`mortar-test:nothing` 0) and with the launcher's box Mods unticked (0 for all); a mod with a comma missing beside it -
+"broken: not loaded - objects\thing.json:4:3: a comma is missing before this", the twin loaded, the map started. Not seen
+there: the mortar the script made by its number (it was outside the screenshot's view).
+
 **One description of the fields** (`tools\mod_fields.py`; decision 10 of the plan: as more becomes moddable, the lists
 must not drift). The fields of an object type, an animation, a weapon and a sound - name, kind of value, place in the
 game's record, RESTool's name of the same field, the table of things it names, a few words of what it is - and the
