@@ -37,6 +37,7 @@ void add_launcher_label(int id, const char* key);   // language.cpp
 std::wstring launcher_text(const char* key, const wchar_t* fallback);   // language.cpp
 void add_launcher_relabel(void (*relabel)(HWND dialog));                // language.cpp
 std::string wholes_file(const char* path);   // wholes.cpp: a whole's kind switched on for the level (wholes_<kind>_on.lgc)
+std::string mods_scripts_file(const char* path);   // mods_scripts.cpp: the mods' joined scripts of the level, for maps\script\mods.lgc
 void draw_layer_choose(bool on);             // draw_layer.cpp: the launcher's choice of our own drawing layer
 bool draw_layer_active(std::string* device);   // draw_layer.cpp: the game draws through it, on which device
 
@@ -182,6 +183,7 @@ HANDLE WINAPI CreateFileA_options(LPCSTR name, DWORD access, DWORD share, LPSECU
     std::string variant;
     if (disposition == OPEN_EXISTING) variant = option_file(name);
     if (disposition == OPEN_EXISTING && variant.empty()) variant = wholes_file(name);
+    if (disposition == OPEN_EXISTING && variant.empty()) variant = mods_scripts_file(name);
     return g_create_file(variant.empty() ? name : variant.c_str(), access, share, security, disposition, flags,
                          template_file);
 }

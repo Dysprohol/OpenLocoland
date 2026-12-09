@@ -1,0 +1,3 @@
+// The mods' scripts of the level being loaded. Nothing here: a level whose map uses no mod with a script
+// compiles as it always has (gametact.lgc's ModsTact() call stands in #ifdef MODS_TACT). LocoFix (mods_scripts.cpp)
+// opens the mods' joined scripts in place of this file when the map uses such a mod: docs/dev/mods.md "A mod's script".
