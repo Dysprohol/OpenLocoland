@@ -2074,6 +2074,22 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       the test rig at 1024 x 768: German, five arrivals, no row below the last one; English as before (the same
       places). A screen with a condition, NOT BEFORE, several waves and a point can still need more than its 13
       rows in every language (counted from the rows, not tried in the game) - not changed here.
+  176. an arrival's first car comes first also from an entry on the map without a line and where the track out of
+      the map is short (`editor_edit.cpp` `arrival_heading`, `edit_arrival_ways`; the arrivals' runner `ArrivalNext`;
+      the maintainer, 2026-12-09: "have a look and fix them"). On the map nothing pushes the train, so "first" is the
+      end ahead as it first goes: to its point (drives, patrols, the enemy's post), else (stays, attacks) towards the
+      middle of the map. Past the edge without a line the track out has to take the whole train, else it is made
+      from its last car into the map (a train of 20 at -213,-132 had come in with its first car in the middle).
+      Checked in the test rig on Road to home without its trains (neutral arrivals): in the middle of a line, at a
+      buffer stop, beside a switch, staying - each with its first car at the end it goes to; 20 cars at -213,-132
+      and 4 at -159,329 whole, first car first.
+  177. a car of an arrival that did not couple is taken away unseen (`restart.cpp` extern 218 `RemoveCar`): Destroy
+      ran the engine's destructor with the script's events, so a lone car showed the game's TRAIN DESTROYED! (and ran
+      UnitDestroy) once a second while it would not couple. Now its Delete runs with the World's script events off -
+      no message, no sound, no count, no event; the rails and references as before. The rule stays the runner's:
+      made again a second later, after 30 s the train goes as it is. Checked in the test rig: a build placing the
+      second car where it could not couple, our trains at a buffer stop and at -213,-132 - a car taken away 60
+      times in 30 s, no message on the screen; the build of the change took none away in any test.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

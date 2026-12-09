@@ -22904,11 +22904,55 @@ int edit_entry_state(int i) {
     return has_entry_line(d) ? 1 : 2;
 }
 
+// An entry on the map without a line: nothing pushes the train, so the end that comes first is the one ahead as it
+// first goes - to its point when its task has one (drives to a point, patrols - from its first point -, the enemy's
+// post), else (stays, attacks: the AI's target is known only in play) towards the middle of the map, where its way
+// into the map leads. The shortest way along the track (its length) from the entry's rail point to the rail point
+// nearest that place; empty when none leads away from the entry.
+std::vector<uint8_t*> arrival_heading(uint8_t* entry, const Arrival& a) {
+    const bool point = (a.task == TASK_DRIVE || a.task == TASK_PATROL || a.task == TASK_GUARD) && (a.tx || a.ty);
+    const int gx = point ? a.tx : grid_width() * 4, gy = point ? a.ty : grid_height() * 4;   // screen x, y
+    std::map<uint8_t*, float> dist{{entry, 0}};
+    std::map<uint8_t*, uint8_t*> from{{entry, nullptr}};
+    std::vector<std::pair<float, uint8_t*>> open{{0, entry}};
+    uint8_t* best = nullptr;
+    float best_d = 1e30f;
+    while (!open.empty()) {
+        std::pop_heap(open.begin(), open.end(), std::greater<>());
+        const auto [dd, cur] = open.back();
+        open.pop_back();
+        if (dd > dist[cur]) continue;
+        const POINT p = dot_screen(cur);
+        const float to = std::hypot(static_cast<float>(p.x - gx), static_cast<float>(p.y - gy));
+        if (cur != entry && (to < best_d || (to == best_d && best && dd < dist[best]))) {
+            best_d = to;
+            best = cur;
+        }
+        for (int k = 0; k < dot_links(cur); ++k) {
+            uint8_t* o = dot_link(cur, k);
+            if (!o) continue;
+            const float nd = dd + std::hypot(dot_wx(o) - dot_wx(cur), static_cast<float>(screen_y(o) - screen_y(cur)));
+            const auto it = dist.find(o);
+            if (it != dist.end() && it->second <= nd) continue;
+            dist[o] = nd;
+            from[o] = cur;
+            open.push_back({nd, o});
+            std::push_heap(open.begin(), open.end(), std::greater<>());
+        }
+    }
+    std::vector<uint8_t*> path;
+    for (uint8_t* p = best; p; p = from[p]) path.insert(path.begin(), p);
+    return path.size() >= 2 ? path : std::vector<uint8_t*>();
+}
+
 // For the runner's arrival_in_x/y[] and arrival_out_x/y[] (editor_mission.cpp, ArrivalNext), each arrival's entry: `first`
 // the rail point a car's length (48 px of track) in from it the way the train comes in - along the entry's line, which
-// pushes the train in (an entry past the edge or on the map), else, past the edge, along entry_way -, the way's last
-// point when it is shorter; `second` the point OUT_PX along the entry's other link, out of the map, when a car's
-// length of track goes on there, else {0, 0} (the track ends at the entry). Map points (Create's y, its height in it);
+// pushes the train in (an entry past the edge or on the map), else, past the edge, along entry_way, and on the map the
+// way it goes first (arrival_heading) -, the way's last
+// point when it is shorter; `second` the point OUT_PX along the entry's other link, out of the map, when the track there
+// takes the train as it is made - two cars where the entry's line pushes it in as it grows, else the whole train and
+// the first car's half (a train of 20 at Road to home's -213,-132, 71 px of track out, ran out of it after the second
+// car, and the engine went on laying the cars at its other end) -, else {0, 0}. Map points (Create's y, its height in it);
 // both {0, 0} for an entry with neither a line nor, on the map, a way in. Decided here from the rails, before a car is
 // made: the runner makes the second car on the first one's outer half, out along the line from `first` to the entry
 // - the engine lays a car made on an occupied place at the end of the train nearer it -, so the train grows out of
@@ -22941,6 +22985,8 @@ std::vector<std::pair<POINT, POINT>> edit_arrival_ways(const std::vector<Arrival
             if (!line && outside_map(a.x, a.y)) {
                 const Trace way = entry_way(d);
                 if (!way.error) path = way.path;
+            } else if (!line) {   // on the map without a line: the way the train goes first (arrival_heading)
+                path = arrival_heading(d, a);
             }
         }
         float room = 0;
@@ -22974,7 +23020,7 @@ std::vector<std::pair<POINT, POINT>> edit_arrival_ways(const std::vector<Arrival
                     o = l;
                 }
             }
-            const float need = CAR;
+            const float need = line ? 2 * CAR : CAR * static_cast<float>(a.cars.size()) + CAR / 2;   // pushed in as it grows, or the whole train
             for (uint8_t *prev = d, *cur = o; cur && room < need;) {
                 room += std::hypot(dot_wx(cur) - dot_wx(prev), static_cast<float>(screen_y(cur) - screen_y(prev)));
                 uint8_t* next = nullptr;
@@ -23000,7 +23046,7 @@ std::vector<std::pair<POINT, POINT>> edit_arrival_ways(const std::vector<Arrival
         }
         if (a.entry)
             patch::log("arrival %d: entry %d,%d - %s, in %ld,%ld, %.0f px of track out of the map: %s", static_cast<int>(n) + 1, a.x, a.y,
-                       line ? "its line" : path.size() >= 2 ? "no line, the way in" : "no line and no way in", in.x, in.y, room,
+                       line ? "its line" : path.size() < 2 ? "no line and no way" : outside_map(a.x, a.y) ? "no line, the way in" : "on the map, the way it goes first", in.x, in.y, room,
                        in.x == 0 && in.y == 0 ? "the engine's order" : away.x || away.y ? "made from its first car" : "made from its last car");
         out.push_back({in, away});
     }

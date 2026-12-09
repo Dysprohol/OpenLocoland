@@ -80,6 +80,11 @@ constexpr int EXTERN_PLAYED_FROM_EDITOR = 202;   // PlayedFromEditor(): the Esc 
 constexpr int EXTERN_BACK_TO_EDITOR = 203;       // BackToEditor()
 constexpr int EXTERN_INTERFACE_SIZE_MAX = 207;   // InterfaceSizeMax(): the settings page (optfields.lgc)
 constexpr int EXTERN_EDITOR_INTERFACE_SIZE_MAX = 208;   // EditorInterfaceSizeMax(): the same page
+constexpr int EXTERN_REMOVE_CAR = 218;           // RemoveCar(int unit): the arrivals' runner (editor_mission.cpp)
+constexpr size_t WORLD_FLAGS = 0x004;
+constexpr uint32_t SCRIPTS_OFF = 0x20000;        // World flags: World_CallScript does nothing
+constexpr size_t O_VID = 0x1c, V_CLASS = 0x10;
+constexpr int B_ENGINE = 21;
 constexpr uintptr_t SCRIPT_PUSH_INT = 0x442700;  // void __thiscall Script_PushInt(Script*, int)
 constexpr size_t WORLD_SCRIPT = 0x14c;
 // the scripts' Players key (player_registry.cpp moves it to HKEY_CURRENT_USER) and the menu's flag
@@ -157,6 +162,34 @@ int __fastcall CallExtern_restart(uint8_t* world, void* edx, int function) {
     if (mods_extern(world, function)) return 0;
     if (briefing_pages_extern(world, function)) return 0;
     if (campaigns_extern(world, function)) return 0;
+    if (function == EXTERN_REMOVE_CAR) {   // RemoveCar(unit): a car taken away with no script event, 1 when it was
+        // The arrivals' runner takes away a car of a train being made that did not couple. Destroy (the object's
+        // Delete(1)) runs the engine's destructor, which calls the script's UnitDestroy for every car and
+        // TrainDestroy for a lone one - the game's "TRAIN DESTROYED!" - and TrainDestroyPower, TrainSplit, TrainCreated
+        // (Engine_Destruct 0x406320). Here Delete(1) runs with the World's script events off (flags 0x20000, as the
+        // editor holds a level), so nothing of the script hears of it; the rest is the same - the rails let go
+        // (Engine_LeaveDots), the references cleared (World_ObjectDeleted). No sound, no count: the destructor plays
+        // none and counts nothing. Only a car (B_ENGINE); anything else is left, 0.
+        int32_t& count = *reinterpret_cast<int32_t*>(world + WORLD_SCRIPT_COUNT);
+        auto* values = *reinterpret_cast<sv::Value**>(world + WORLD_SCRIPT_VALUES);
+        uint8_t* car = nullptr;
+        if (count > 0) {
+            const sv::Value& top = values[--count];
+            if (top.flags & 0x10) car = reinterpret_cast<uint8_t*>(static_cast<uintptr_t>(static_cast<uint32_t>(top.value)));
+        }
+        uint8_t* vid = car ? *reinterpret_cast<uint8_t**>(car + O_VID) : nullptr;
+        const bool engine = vid && *reinterpret_cast<int*>(vid + V_CLASS) == B_ENGINE;
+        if (engine) {
+            uint32_t& flags = *reinterpret_cast<uint32_t*>(world + WORLD_FLAGS);
+            const uint32_t before = flags;
+            flags |= SCRIPTS_OFF;
+            using Delete_t = void*(__fastcall*)(uint8_t* object, void* edx, int flags);
+            (*reinterpret_cast<Delete_t*>(*reinterpret_cast<uint8_t**>(car)))(car, nullptr, 1);
+            flags = (flags & ~SCRIPTS_OFF) | (before & SCRIPTS_OFF);
+        }
+        reinterpret_cast<PushInt_t>(SCRIPT_PUSH_INT)(world + WORLD_SCRIPT, nullptr, engine ? 1 : 0);
+        return 0;
+    }
     if (function == EXTERN_PLAYED_FROM_EDITOR) {
         const int how = g_return_editor && !g_played.empty() ? 1 : editor_level_running() ? 2 : 0;
         reinterpret_cast<PushInt_t>(SCRIPT_PUSH_INT)(world + WORLD_SCRIPT, nullptr, how);

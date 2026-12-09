@@ -670,22 +670,29 @@ with its first car first or last: on Road to home (the report's map) the locomot
 -142,-95 the first car led in the map as it was and came last once the test's arrivals were put in and the level
 run from the editor; on foundry, past the north-east corner, 5,20,25,85 came in last at four of five entries. The
 editor now decides the side from the rails when it writes the map (`edit_arrival_ways`, one `arrival n: entry ...`
-line each in `LocoFix.log`): `arrival_in_x/y[]`, the rail point 48 px of track in from the entry along the entry's
-line - the push line through it, which moves the train in, past the edge or on the map - or, past the edge without
-one, along `entry_way`; and `arrival_out_x/y[]`, a point 8 px out along the entry's other link when a car's length of
-track goes on there (0,0 where the track ends at the entry; both 0,0 for an entry on the map without a line). The
-runner makes the first car on the entry's rail point as before and the second on the first one's outer half,
-16-22 px from its middle out along the line from `arrival_in` to the entry (`ArrivalNext`) - so the engine lays it
-out of the map, and every next car beyond it, and the first car comes in first. The line is the entry's and not
-the first car's: the engine may lay the lone first car a little way in (46 px on foundry's 3550,86, onto its
-`arrival_in` - from there the car's own side pointed nowhere and the second car went in). Where the track ends at the
-entry the train can only grow into the map: it is made from its last car (`arrival_rev[]`, `ArrivalRev`,
-`ArrivalCar` counting from the last car), the second car on the inner half. Nothing is taken away for the order: a
-second car that still lies the other way (`ArrivalInward`: nearer `arrival_in` than the entry, or not) is only
+line each in `LocoFix.log`): `arrival_in_x/y[]`, the rail point 48 px of track in from the entry the way the train
+goes first - along the entry's line (the push line through it, which moves the train in, past the edge or on the
+map); past the edge without one, along `entry_way`; on the map without one, along the shortest track to its point
+(drives to a point, patrols - its first point -, the enemy's post) or, with none (stays, attacks: the AI's target is
+known only in play), to the rail point nearest the middle of the map, where a way into the map leads
+(`arrival_heading`) - and `arrival_out_x/y[]`, a point 8 px out along the entry's other link when the track there
+takes the train while it is made: two cars where the entry's line pushes it in as it grows, else the whole train and
+the first car's half (a train of 20 at Road to home's -213,-132, 71 px of track out and no line, ran out of it after
+the second car, and the engine went on laying the cars at its other end, the first car in the middle). Otherwise
+0,0, and the train grows the other way, into the map. The engine couples a car made beside a train behind the end
+of it the car lies nearer (`Engine_AttachToTrain`), and one made on a lone car's middle at either end, by the link
+the engine puts it on (`Engine_PutOnRails`: the link nearest the car's direction at the nearest rail point). So the
+runner makes the first car on the entry's rail point as before and the second on it, 16 px from its middle out along
+the line from `arrival_in` to the entry (`ArrivalNext`), and every next car on the last one's place, beyond it; the
+first car comes in first. Where the train grows into the map it is made from its last car (`arrival_rev[]`,
+`ArrivalRev`, `ArrivalCar` counting from the last car) and the second car 22 px in from the first one's middle. Tried
+and dropped: 36 px (past the first car's half) - laid apart at times, not coupled (foundry, a buffer stop,
+-213,-132); 16 px in - the second car went out at -159,329. The line is the entry's and not the first car's: the engine may lay the lone
+first car a little way in (46 px on foundry's 3550,86, onto its `arrival_in`). Nothing is taken away for the order:
+a second car that still lies the other way (`ArrivalInward`: nearer `arrival_in` than the first car, or not) is only
 logged. (A first version took the two cars away and made the train again from its other end: `Destroy`, the
 object's Delete, fires the engine's TrainDestroy event, and the game showed TRAIN DESTROYED! for an arriving train.)
-The `made` line of the log lists the cars from the one that comes in first. An entry on the map without a line
-keeps the engine's order: the train is not pushed anywhere, it stands where it is made until its order. The
+The `made` line of the log lists the cars from the one that comes in first. The
 runner's new lines use only the map's numbers and the units' places (`GetX`, `GetY`, `SizeTo`) in whole numbers,
 nothing of the screen, the frame or the local player. A map saved before keeps its runner, and the order it gave,
 until it is saved again (Run the level writes the new one). The arrivals' list kept its order and numbers after a
@@ -696,7 +703,16 @@ the track behind the entry: a lone car is not pushed (seen: the first car stood 
 until the second came), two are, and the cars are laid behind the entry - it needs the track of two
 cars behind it (48 px each, engine.md "How the cars follow"), of the whole train where no push line moves
 it. A car that did not couple (`ACT_IN_TRAIN` of the first car) is taken away and made again a second
-later; after 30 s without a car the train goes as it is. Once it is whole and stands - pushed off the
+later; after 30 s without a car the train goes as it is. It is taken away unseen (since 2026-12-09):
+`RemoveCar(unit)`, LocoFix's extern 218 (`restart.cpp`), runs the car's Delete(1) as `Destroy` does but with the
+World's script events off (flags 0x20000), so `Engine_Destruct` (0x406320) calls none of the script's UnitDestroy,
+TrainDestroy (the game's TRAIN DESTROYED! for a lone car), TrainDestroyPower, TrainSplit, TrainCreated; the rails are
+let go and the references cleared as before, and the destructor plays no sound and counts nothing. `Destroy` showed
+the message once a second while a car would not couple; the old runner's ways of getting there - a car made beside
+the lone first one where the track was short (seen with the second car 36 px in, 30 times a train) - and a train
+standing at the end are what the log line `its car n did not couple - taken away` names. A map saved by this editor
+and played in a game before it would log `Unknown extern Function 218` there and keep the car (read in the code,
+not tried). Once it is whole and stands - pushed off the
 entry's line, 30 s at most, as `OrderTry` waits for a train on a push line -, the runner registers the
 enemy's train in `ai_trains[]` (as l19 and `TrainsTact`'s start), gives the others' first car its drive,
 shows the message and logs `ARRIVAL n army a wave w at t s task k slot s cars <planned>` and `ARRIVAL n

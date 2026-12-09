@@ -318,7 +318,7 @@ script that calls the engine's function, whatever the script declared. `Briefing
 nearest train of the player at once (no enemy repair point on the map: ammunition below 10 or health below 40 is
 `ATA_CLASH`) or to a repair point (health below 70 is `ATA_REPAIR`). `tools\test_script_externs.py` (CI) checks the
 numbers against the 122 cases of `re/symbols.csv`. The numbers `export.lgc` does not declare: 78, 91-95, 129, 149-151,
-186-191, 198-209, 213-229, 232-238 (the opcodes end at 254); ours so far 200-209, 213-217, 220-228 and 232-238, and 210 and 211
+186-191, 198-209, 213-229, 232-238 (the opcodes end at 254); ours so far 200-209, 213-218, 220-228 and 232-238 (218 `RemoveCar`, the arrivals' runner: a car taken away with the script's events off), and 210 and 211
 (`EditorBriefing`, `CustomMapTitle`), which `export.lgc` declares as `GetStatistics` and `CalcStatistics` but the
 engine does not implement. `script_safety.cpp` alone wraps the engine's own functions on purpose (`Exec`, the files,
 the registry). Most of ours are declared in the one script that calls them; `GetModVid` (228, a mod's type's number by
