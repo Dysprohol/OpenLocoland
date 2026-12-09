@@ -62,6 +62,7 @@ void install_world_script();
 void install_script_refs();
 void install_script_check();
 void install_script_buffer();
+void install_mods_guard();
 void install_player_registry();
 void install_level_save();
 void install_editor();
@@ -248,6 +249,7 @@ BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID) {
         install_script_refs();
         install_script_check();   // the editor's check of a map's script before it runs (script_check.cpp)
         install_script_buffer();   // after crash_log and script_check: a script's code of 1 MB, a larger one stopped (script_buffer.cpp)
+        install_mods_guard();      // a mod's script that runs away is stopped (mods_scripts_guard.cpp)
         install_player_registry();
         install_mouse_pan();
         // Screen scaling hooks RegisterClassA after test mode and calls test mode's

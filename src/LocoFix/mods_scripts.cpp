@@ -31,6 +31,7 @@
 
 void mods_report_add(const std::string& line);                       // mods.cpp: a line at the end of logs\mods.txt
 std::vector<std::string> mods_type_names(const std::string& id);     // mods.cpp: the object types a mod in use added
+void mods_guard_level_loaded(bool on);                               // mods_scripts_guard.cpp
 
 namespace {
 
@@ -282,10 +283,11 @@ void mods_scripts_level_loading(const char* map) {
     line(m + ": mods' scripts: " + list);
 }
 
-// After the level loaded.
+// After the level loaded: the guard of the mods' code armed (mods_scripts_guard.cpp).
 void mods_scripts_level_loaded() {
     if (!g_level_file.empty() && !g_opened)
         line(g_level_map + ": its script does not include maps\\script\\header.lgc - the mods' scripts do not run");
+    mods_guard_level_loaded(!g_level_file.empty() && g_opened);
 }
 
 // options.cpp's CreateFileA: the file the game opens in place of maps\script\mods.lgc, else "".
@@ -322,4 +324,14 @@ std::string mods_script_left_out(const std::string& id) {
 bool mods_script_ready(const std::string& id) {
     const int k = index_of(id);
     return k >= 0 && g_mods[k].ok && !g_mods[k].files.empty();
+}
+
+// mods_scripts_guard.cpp: a line of the level being played (LocoFix.log and logs\mods.txt).
+void mods_scripts_line(const std::string& text) { line(g_level_map + ": " + text); }
+
+// mods_scripts_guard.cpp: a function of the World's script in a mod's words, "<id>'s Name()".
+std::string mods_scripts_owner(const std::string& function) {
+    for (const mod_scripts::Prepared& p : g_mods)
+        if (function.compare(0, p.prefix.size(), p.prefix) == 0) return p.id + "'s " + function.substr(p.prefix.size()) + "()";
+    return function.empty() || function == "-" ? std::string("a mod's script") : function + "()";
 }
