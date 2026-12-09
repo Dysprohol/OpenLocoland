@@ -44,7 +44,6 @@
 #include <winsock2.h>   // before patch.h's windows.h (which would bring the old winsock.h)
 #include <ws2tcpip.h>
 #include "lan_auth.h"
-#include "x25519.h"
 
 #include "patch.h"
 
@@ -766,63 +765,18 @@ bool recv_all(void* p, int n) {
 }
 
 // The match's messages (docs/dev/lockstep-design.md section 3): after the proof of the match key every message - the
-// Hello, a turn's packet, a chat line - is one record: its length (2 bytes) and, in a match of the menu (--mp-key), the
-// message encrypted with AES-256-GCM and its 16-byte tag. Each direction has its own key, from the X25519 secret
-// of the proof and the match key (session_keys), and its own count of records from 0 as the nonce; the length is the
-// tag's additional data. A record changed, made up, sent again, left out or put in another order on the way fails
-// its tag, and the match ends before anything of it is used. A game started without --mp-key (the tests'
-// --mp-host / --mp-join) sends the records as they are.
-constexpr int GCM_TAG = 16;
+// Hello, a turn's packet, a chat line - is one record of g_ch (lan_auth::Channel): in a match of the menu
+// (--mp-key) encrypted with AES-256-GCM under the keys of the proof's X25519 secret; in the tests' unkeyed match
+// (--mp-host / --mp-join without --mp-key) as it is.
 constexpr unsigned MAX_RECORD = 4096;   // more than any message: a turn's packet of MAX_TURN_COMMANDS + 1 commands
-bool g_sealed = false;
-BCRYPT_ALG_HANDLE g_aes = nullptr;
-BCRYPT_KEY_HANDLE g_key_out = nullptr, g_key_in = nullptr;
-uint64_t g_records_out = 0, g_records_in = 0;
-bool g_spoil_next = false;   // LOCOFIX_MP_EVILTEST=5 (tests): the next record leaves with a changed byte
+lan_auth::Channel g_ch;
 
-BCRYPT_KEY_HANDLE aes_key(const uint8_t k[lan_auth::KEY]) {
-    if (!g_aes) {
-        if (BCryptOpenAlgorithmProvider(&g_aes, BCRYPT_AES_ALGORITHM, nullptr, 0) != 0) return nullptr;
-        if (BCryptSetProperty(g_aes, BCRYPT_CHAINING_MODE, reinterpret_cast<PUCHAR>(const_cast<wchar_t*>(BCRYPT_CHAIN_MODE_GCM)),
-                              sizeof(BCRYPT_CHAIN_MODE_GCM), 0) != 0) return nullptr;
-    }
-    BCRYPT_KEY_HANDLE h = nullptr;
-    return BCryptGenerateSymmetricKey(g_aes, &h, nullptr, 0, const_cast<PUCHAR>(k), lan_auth::KEY, 0) == 0 ? h : nullptr;
-}
-// AES-GCM of n bytes in place, with the record's number and length; decrypting: false when the tag is not right.
-bool gcm(bool encrypt, uint64_t number, uint8_t* data, ULONG n, const uint8_t len[2], uint8_t tag[GCM_TAG]) {
-    uint8_t nonce[12] = {};
-    std::memcpy(nonce + 4, &number, 8);
-    BCRYPT_AUTHENTICATED_CIPHER_MODE_INFO info;
-    BCRYPT_INIT_AUTH_MODE_INFO(info);
-    info.pbNonce = nonce;
-    info.cbNonce = sizeof nonce;
-    info.pbAuthData = const_cast<uint8_t*>(len);
-    info.cbAuthData = 2;
-    info.pbTag = tag;
-    info.cbTag = GCM_TAG;
-    ULONG done = 0;
-    const NTSTATUS st = encrypt ? BCryptEncrypt(g_key_out, data, n, &info, nullptr, 0, data, n, &done, 0)
-                                : BCryptDecrypt(g_key_in, data, n, &info, nullptr, 0, data, n, &done, 0);
-    return st == 0 && done == n;
-}
 // One message: a, then b (may be empty), as one record - in one send, so with TCP_NODELAY one segment.
 bool send_message(const void* a, int na, const void* b = nullptr, int nb = 0) {
-    const size_t n = static_cast<size_t>(na) + static_cast<size_t>(nb > 0 ? nb : 0);
-    if (n == 0 || n > MAX_RECORD) return false;
-    std::string m(2, '\0');
-    m[0] = static_cast<char>(n & 0xff);
-    m[1] = static_cast<char>(n >> 8);
-    m.append(static_cast<const char*>(a), static_cast<size_t>(na));
+    std::string m(static_cast<const char*>(a), static_cast<size_t>(na));
     if (nb > 0) m.append(static_cast<const char*>(b), static_cast<size_t>(nb));
-    if (g_sealed) {
-        uint8_t tag[GCM_TAG];
-        uint8_t* body = reinterpret_cast<uint8_t*>(&m[2]);
-        if (!gcm(true, g_records_out++, body, static_cast<ULONG>(n), reinterpret_cast<const uint8_t*>(m.data()), tag)) return false;
-        m.append(reinterpret_cast<const char*>(tag), GCM_TAG);
-        if (g_spoil_next) { m[2] ^= 1; g_spoil_next = false; }
-    }
-    return send_all(m.data(), static_cast<int>(m.size()));
+    const std::string r = g_ch.seal(m.data(), m.size(), MAX_RECORD);
+    return !r.empty() && send_all(r.data(), static_cast<int>(r.size()));
 }
 
 }  // namespace
@@ -854,84 +808,56 @@ void fail(const char* why) {
 
 // --mp-key: both sides prove they have the match key and agree on the keys of the records (lan_auth.h,
 // docs/dev/lockstep-design.md section 3). The host sends "OLM2", its nonce and an X25519 public key of this connection
-// alone; the joiner its nonce, its public key and its proof; the host its proof. The proofs are HMACs of the match key
-// over both nonces and both public keys (the transcript), so no one without the match key can put a key of their own
-// in; the records' keys come from the X25519 secret, which a recording of the connection does not give even to one who
-// knows the password. Host: false when the one who connected has no right proof (it is dropped, the host waits for
-// the next); joiner: the match ends.
-constexpr size_t TRANSCRIPT = 2 * lan_auth::NONCE + 2 * x25519::SIZE;   // nonce_H | nonce_J | public_H | public_J
-void transcript_mac(const char* label, const uint8_t* extra, size_t extra_n, const uint8_t t[TRANSCRIPT], uint8_t out[32]) {
-    std::string m = label;
-    if (extra) m.append(reinterpret_cast<const char*>(extra), extra_n);
-    m.append(reinterpret_cast<const char*>(t), TRANSCRIPT);
-    sha256::Hmac(g_key, lan_auth::KEY).mac(m.data(), m.size(), out);
-    SecureZeroMemory(&m[0], m.size());
+// alone; the joiner its nonce, its public key and its proof; the host its proof - HMACs of the match key over both
+// nonces and both public keys. Host: false when the one who connected has no right proof (it is dropped, the host
+// waits for the next); joiner: the match ends.
+constexpr size_t PUB = x25519::SIZE;
+std::string match_transcript(const uint8_t* nh, const uint8_t* nj, const uint8_t* ph, const uint8_t* pj) {
+    using lan_auth::bytes;
+    return bytes(nh, lan_auth::NONCE) + bytes(nj, lan_auth::NONCE) + bytes(ph, PUB) + bytes(pj, PUB);
 }
-// The records' keys: HMAC(match key, label | X25519 secret | transcript) for each direction. False: no keys (the
-// other side's public key gave a secret of zeros, a point of small order, or the system has no AES-GCM).
-bool session_keys(const uint8_t mine[x25519::SIZE], const uint8_t theirs[x25519::SIZE], const uint8_t t[TRANSCRIPT]) {
-    uint8_t secret[x25519::SIZE], host[32], join[32];
-    x25519::scalarmult(secret, mine, theirs);
-    uint8_t any = 0;
-    for (uint8_t b : secret) any |= b;
-    bool ok = any != 0;
-    if (ok) {
-        transcript_mac(lan_auth::MATCH_KEY_HOST, secret, sizeof secret, t, host);
-        transcript_mac(lan_auth::MATCH_KEY_JOIN, secret, sizeof secret, t, join);
-        g_key_out = aes_key(g_hosting ? host : join);
-        g_key_in = aes_key(g_hosting ? join : host);
-        ok = g_key_out && g_key_in;
-        g_records_out = g_records_in = 0;
-        g_sealed = ok;
-    }
-    SecureZeroMemory(secret, sizeof secret);
-    SecureZeroMemory(host, sizeof host);
-    SecureZeroMemory(join, sizeof join);
-    return ok;
-}
-bool host_proof(SOCKET s) {
-    uint8_t t[TRANSCRIPT], mine[x25519::SIZE], in[lan_auth::NONCE + x25519::SIZE + 32], expect[32], ph[32];
-    uint8_t* nh = t;
-    uint8_t* eh = t + 2 * lan_auth::NONCE;
-    if (!lan_auth::random(nh, lan_auth::NONCE) || !lan_auth::random(mine, sizeof mine)) return false;
-    x25519::public_key(eh, mine);
-    char head[4 + lan_auth::NONCE + x25519::SIZE];
+bool host_proof(SOCKET) {
+    uint8_t nh[lan_auth::NONCE], mine[PUB], pub[PUB], in[lan_auth::NONCE + PUB + 32], expect[32], proof[32], secret[PUB];
+    if (!lan_auth::random(nh, sizeof nh) || !lan_auth::key_pair(mine, pub)) return false;
+    char head[4 + lan_auth::NONCE + PUB];
     std::memcpy(head, "OLM2", 4);
-    std::memcpy(head + 4, nh, lan_auth::NONCE);
-    std::memcpy(head + 4 + lan_auth::NONCE, eh, x25519::SIZE);
+    std::memcpy(head + 4, nh, sizeof nh);
+    std::memcpy(head + 4 + lan_auth::NONCE, pub, PUB);
     bool ok = send_all(head, sizeof head) && recv_all(in, sizeof in);
+    std::string t;
     if (ok) {
-        std::memcpy(t + lan_auth::NONCE, in, lan_auth::NONCE);                                       // nonce_J
-        std::memcpy(t + 2 * lan_auth::NONCE + x25519::SIZE, in + lan_auth::NONCE, x25519::SIZE);     // public_J
-        transcript_mac(lan_auth::MATCH_JOIN, nullptr, 0, t, expect);
-        ok = lan_auth::same(in + lan_auth::NONCE + x25519::SIZE, expect, 32);
+        t = match_transcript(nh, in, pub, in + lan_auth::NONCE);
+        lan_auth::mac(g_key, lan_auth::MATCH_JOIN, t, "", expect);
+        ok = lan_auth::same(in + lan_auth::NONCE + PUB, expect, 32);
     }
     if (ok) {
-        transcript_mac(lan_auth::MATCH_HOST, nullptr, 0, t, ph);
-        ok = send_all(ph, sizeof ph) && session_keys(mine, t + 2 * lan_auth::NONCE + x25519::SIZE, t);
+        lan_auth::mac(g_key, lan_auth::MATCH_HOST, t, "", proof);
+        ok = send_all(proof, sizeof proof) && lan_auth::secret(mine, in + lan_auth::NONCE, secret) &&
+             g_ch.start(g_key, lan_auth::MATCH_KEY_HOST, lan_auth::MATCH_KEY_JOIN, secret, t, true);
     }
     SecureZeroMemory(mine, sizeof mine);
+    SecureZeroMemory(secret, sizeof secret);
     return ok;
 }
 void join_proof() {
-    uint8_t t[TRANSCRIPT], mine[x25519::SIZE], out[lan_auth::NONCE + x25519::SIZE + 32], ph[32], expect[32];
-    char head[4 + lan_auth::NONCE + x25519::SIZE];
+    uint8_t nj[lan_auth::NONCE], mine[PUB], pub[PUB], out[lan_auth::NONCE + PUB + 32], proof[32], expect[32], secret[PUB];
+    char head[4 + lan_auth::NONCE + PUB];
     if (!recv_all(head, sizeof head) || std::memcmp(head, "OLM2", 4) != 0)
         fail("the host did not answer as a hosted game of the menu (or it was stopped)");
-    std::memcpy(t, head + 4, lan_auth::NONCE);                                                       // nonce_H
-    std::memcpy(t + 2 * lan_auth::NONCE, head + 4 + lan_auth::NONCE, x25519::SIZE);                  // public_H
-    uint8_t* nj = t + lan_auth::NONCE;
-    uint8_t* ej = t + 2 * lan_auth::NONCE + x25519::SIZE;
-    if (!lan_auth::random(nj, lan_auth::NONCE) || !lan_auth::random(mine, sizeof mine)) fail("no random numbers from the system");
-    x25519::public_key(ej, mine);
-    std::memcpy(out, nj, lan_auth::NONCE);
-    std::memcpy(out + lan_auth::NONCE, ej, x25519::SIZE);
-    transcript_mac(lan_auth::MATCH_JOIN, nullptr, 0, t, out + lan_auth::NONCE + x25519::SIZE);
-    if (!send_all(out, sizeof out) || !recv_all(ph, sizeof ph)) fail("the host refused the connection (not the game you joined?)");
-    transcript_mac(lan_auth::MATCH_HOST, nullptr, 0, t, expect);
-    if (!lan_auth::same(ph, expect, 32)) fail("the host did not prove it is the game you joined");
-    const bool keys = session_keys(mine, t + 2 * lan_auth::NONCE, t);
+    const uint8_t* nh = reinterpret_cast<const uint8_t*>(head + 4);
+    const uint8_t* their = nh + lan_auth::NONCE;
+    if (!lan_auth::random(nj, sizeof nj) || !lan_auth::key_pair(mine, pub)) fail("no random numbers from the system");
+    const std::string t = match_transcript(nh, nj, their, pub);
+    std::memcpy(out, nj, sizeof nj);
+    std::memcpy(out + lan_auth::NONCE, pub, PUB);
+    lan_auth::mac(g_key, lan_auth::MATCH_JOIN, t, "", out + lan_auth::NONCE + PUB);
+    if (!send_all(out, sizeof out) || !recv_all(proof, sizeof proof)) fail("the host refused the connection (not the game you joined?)");
+    lan_auth::mac(g_key, lan_auth::MATCH_HOST, t, "", expect);
+    if (!lan_auth::same(proof, expect, 32)) fail("the host did not prove it is the game you joined");
+    const bool keys = lan_auth::secret(mine, their, secret) &&
+                      g_ch.start(g_key, lan_auth::MATCH_KEY_HOST, lan_auth::MATCH_KEY_JOIN, secret, t, false);
     SecureZeroMemory(mine, sizeof mine);
+    SecureZeroMemory(secret, sizeof secret);
     if (!keys) fail("no keys for the match's connection (the host's key is not one, or the system has no AES-GCM)");
 }
 
@@ -941,15 +867,9 @@ std::string recv_message(const char* what) {
     if (!recv_all(len, 2)) fail(what);
     const unsigned n = len[0] | static_cast<unsigned>(len[1]) << 8;
     if (n == 0 || n > MAX_RECORD) fail("the other player sent a message that is not one");
-    std::string m(n + (g_sealed ? GCM_TAG : 0), '\0');
+    std::string m(g_ch.body(n), '\0');
     if (!recv_all(&m[0], static_cast<int>(m.size()))) fail(what);
-    if (g_sealed) {
-        uint8_t tag[GCM_TAG];
-        std::memcpy(tag, m.data() + n, GCM_TAG);
-        m.resize(n);
-        if (!gcm(false, g_records_in++, reinterpret_cast<uint8_t*>(&m[0]), n, len, tag))
-            fail("a message of the other player was changed on the way (its tag is wrong)");
-    }
+    if (!g_ch.open(len, m)) fail("a message of the other player was changed on the way (its tag is wrong)");
     return m;
 }
 
@@ -1249,7 +1169,7 @@ void exchange(unsigned turn, unsigned step, uint32_t hash, std::vector<Command>&
         const PacketHead bad = {MAGIC, turn, step, hash, static_cast<uint32_t>(many.size())};
         send_message(&bad, sizeof bad, many.data(), static_cast<int>(many.size() * sizeof(Command)));
     }
-    if (evil_test() == 5 && turn == 50) g_spoil_next = true;   // LOCOFIX_MP_EVILTEST=5: a record changed on the way
+    if (evil_test() == 5 && turn == 50) g_ch.spoil_next = true;   // LOCOFIX_MP_EVILTEST=5: a record changed on the way
     for (const std::string& line : g_chat_out) {   // the chat lines written since the last turn, before its packet
         const PacketHead ch = {CHAT_MAGIC, 0, 0, 0, static_cast<uint32_t>(line.size())};
         if (!send_message(&ch, sizeof ch, line.data(), static_cast<int>(line.size()))) fail("the other player is gone (send)");

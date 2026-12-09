@@ -2022,6 +2022,13 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
   186. HOST GAME says under the password why a strong one matters (`game/maps/menu.lgc.patch`, `[strings]`
       `MenuMultiPasswordHint` in en, cs, de, hu and pl): a strong password keeps the chat from eavesdroppers. The row
       is text only - up / down and the mouse pass over it.
+  187. the menu's handshake encrypts the game's settings (`lan.cpp`, `lan_auth.h`; protocol OL-LAN-2): CHALLENGE and
+      PROOF carry an X25519 public key of each side, which both password proofs cover, and after WELCOME (now only
+      the host's proof) the settings - seed, speed, money, map - and the joiner's READY / ERROR map go as records
+      encrypted with AES-256-GCM under keys from the X25519 secret. Only the version, the salt, the nonces, the
+      public keys and the proofs are in the clear. The match key comes from the secret too, so a recorded handshake
+      does not give it even with the password learnt later. The record layer (`lan_auth::Channel`) is shared with
+      the match's connection.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

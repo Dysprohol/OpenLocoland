@@ -1,20 +1,24 @@
-// The game's password in a LAN match (docs/dev/lockstep-design.md, section 2): both sides prove they know it, neither sends it nor
-// anything an onlooker could replay. Used by the menu's connection (lan.cpp: the password itself, through PBKDF2)
-// and by the match's (mp.cpp: the match key the menu's handshake left on both sides).
+// The cryptography of a LAN match (docs/dev/lockstep-design.md, sections 2 and 3), for both of its connections: the
+// menu's (lan.cpp: the password) and the match's (mp.cpp: the match key the menu's connection left on both sides).
 //
-//   K         = PBKDF2-HMAC-SHA256(password, salt, ROUNDS)                 32 bytes; salt: the host's, 16 random bytes
-//   proof     = HMAC-SHA256(K, label | salt | nonce_host | nonce_join)    label "OL-LAN-1 join" / "OL-LAN-1 host"
-//   match key = HMAC-SHA256(K, "OL-LAN-1 match" | salt | nonce_host | nonce_join)
-//   (the match's connection, mp.cpp, has nonces and X25519 keys of its own: its proofs and the AES-GCM keys of its
-//   records are HMACs of the match key over them, docs/dev/lockstep-design.md section 3)
+//   K         = PBKDF2-HMAC-SHA256(password, salt, ROUNDS)          32 bytes; salt: the host's, 16 random bytes
+//   T         = salt | nonce_H | nonce_J | pub_H | pub_J               the transcript: pub_* X25519 public keys of
+//                                                                      this connection alone (the match's: no salt)
+//   proof     = HMAC-SHA256(K, label | T)                             "OL-LAN-2 join" first, then "OL-LAN-2 host"
+//   secret    = X25519(own private key, the other's pub)               (x25519.h)
+//   keys      = HMAC-SHA256(K, label | secret | T), one each way       AES-256-GCM keys of the records (Channel)
+//   match key = HMAC-SHA256(K, "OL-LAN-2 match" | secret | T)
 //
-// The joiner proves first; the host answers with its own proof only to a right one.
+// Neither side sends the password, nor anything an onlooker could replay; the joiner proves first, the host answers
+// with its own proof only to a right one. The proofs cover both public keys, so no one without K can put a key of
+// their own in; what is encrypted with the secret's keys cannot be read later even by one who learns the password.
 #pragma once
 
 #include <windows.h>
 #include <bcrypt.h>
 
 #include "sha256.h"
+#include "x25519.h"
 
 #include <cstdint>
 #include <cstring>
@@ -23,15 +27,17 @@
 namespace lan_auth {
 
 constexpr int PORT = 7790;          // the host's port when none is given (HOST GAME's field, JOIN GAME's address)
-constexpr unsigned ROUNDS = 600000;   // PBKDF2's: fixed by the protocol's version (OL-LAN-1)
+constexpr unsigned ROUNDS = 600000;   // PBKDF2's: fixed by the protocol's version (OL-LAN-2)
 constexpr size_t SALT = 16, NONCE = 16, KEY = 32;
-constexpr const char* JOIN = "OL-LAN-1 join";
-constexpr const char* HOST = "OL-LAN-1 host";
-constexpr const char* MATCH = "OL-LAN-1 match";
-constexpr const char* MATCH_JOIN = "OL-LAN-1 match join";   // the match's connection (mp.cpp), on the match key
-constexpr const char* MATCH_HOST = "OL-LAN-1 match host";
-constexpr const char* MATCH_KEY_HOST = "OL-LAN-1 match key host";   // the AES-GCM key of the host's records (mp.cpp)
-constexpr const char* MATCH_KEY_JOIN = "OL-LAN-1 match key join";   // the joiner's
+constexpr const char* JOIN = "OL-LAN-2 join";               // the menu's connection (lan.cpp), on K
+constexpr const char* HOST = "OL-LAN-2 host";
+constexpr const char* KEY_HOST = "OL-LAN-2 key host";       // its records' keys: the host's
+constexpr const char* KEY_JOIN = "OL-LAN-2 key join";       // the joiner's
+constexpr const char* MATCH = "OL-LAN-2 match";
+constexpr const char* MATCH_JOIN = "OL-LAN-2 match join";   // the match's connection (mp.cpp), on the match key
+constexpr const char* MATCH_HOST = "OL-LAN-2 match host";
+constexpr const char* MATCH_KEY_HOST = "OL-LAN-2 match key host";
+constexpr const char* MATCH_KEY_JOIN = "OL-LAN-2 match key join";
 
 inline bool random(uint8_t* p, size_t n) {
     return BCryptGenRandom(nullptr, p, static_cast<ULONG>(n), BCRYPT_USE_SYSTEM_PREFERRED_RNG) == 0;
@@ -41,15 +47,15 @@ inline void derive(const std::string& password, const uint8_t salt[SALT], uint8_
     sha256::pbkdf2(password, salt, SALT, ROUNDS, key, KEY);
 }
 
-// HMAC(key, label | salt | nonce_host | nonce_join); salt may be nullptr (the match's connection: none).
-inline void proof(const uint8_t key[KEY], const char* label, const uint8_t* salt, const uint8_t nonce_host[NONCE],
-                  const uint8_t nonce_join[NONCE], uint8_t out[32]) {
+// HMAC(key, label | a | b); a and b may be empty.
+inline void mac(const uint8_t key[KEY], const char* label, const std::string& a, const std::string& b, uint8_t out[32]) {
     std::string m = label;
-    if (salt) m.append(reinterpret_cast<const char*>(salt), SALT);
-    m.append(reinterpret_cast<const char*>(nonce_host), NONCE);
-    m.append(reinterpret_cast<const char*>(nonce_join), NONCE);
+    m += a;
+    m += b;
     sha256::Hmac(key, KEY).mac(m.data(), m.size(), out);
+    SecureZeroMemory(&m[0], m.size());
 }
+inline std::string bytes(const uint8_t* p, size_t n) { return std::string(reinterpret_cast<const char*>(p), n); }
 
 // The same bytes, in a time that does not depend on where they differ.
 inline bool same(const uint8_t* a, const uint8_t* b, size_t n) {
@@ -57,6 +63,122 @@ inline bool same(const uint8_t* a, const uint8_t* b, size_t n) {
     for (size_t i = 0; i < n; ++i) d |= a[i] ^ b[i];
     return d == 0;
 }
+
+// An X25519 key pair of one connection. False: no random numbers.
+inline bool key_pair(uint8_t private_key[x25519::SIZE], uint8_t public_key[x25519::SIZE]) {
+    if (!random(private_key, x25519::SIZE)) return false;
+    x25519::public_key(public_key, private_key);
+    return true;
+}
+// The X25519 secret; false when it is all zeros (the other's key a point of small order: not a key).
+inline bool secret(const uint8_t private_key[x25519::SIZE], const uint8_t theirs[x25519::SIZE], uint8_t out[x25519::SIZE]) {
+    x25519::scalarmult(out, private_key, theirs);
+    uint8_t any = 0;
+    for (int i = 0; i < x25519::SIZE; ++i) any |= out[i];
+    return any != 0;
+}
+
+// The records of a connection once its keys are agreed: a message is its length (2 bytes, little-endian) and the
+// message encrypted with AES-256-GCM, then the 16-byte tag; the nonce is the record's number in its direction (from
+// 0), the length the tag's additional data. A record changed, made up, sent again, left out or put in another order
+// fails its tag. Without keys (the tests' unkeyed match) a record is the length and the message as it is.
+class Channel {
+public:
+    static constexpr int TAG = 16;
+    Channel() = default;
+    Channel(const Channel&) = delete;
+    Channel& operator=(const Channel&) = delete;
+    ~Channel() { drop(); }
+
+    bool on() const { return out_ != nullptr; }
+    // the keys from the secret: HMAC(key, host_label / join_label | secret | transcript); false: no AES-GCM
+    bool start(const uint8_t key[KEY], const char* host_label, const char* join_label, const uint8_t s[x25519::SIZE],
+               const std::string& transcript, bool hosting) {
+        uint8_t h[32], j[32];
+        mac(key, host_label, bytes(s, x25519::SIZE), transcript, h);
+        mac(key, join_label, bytes(s, x25519::SIZE), transcript, j);
+        drop();
+        out_ = make(hosting ? h : j);
+        in_ = make(hosting ? j : h);
+        SecureZeroMemory(h, sizeof h);
+        SecureZeroMemory(j, sizeof j);
+        sent_ = received_ = 0;
+        if (!out_ || !in_) drop();
+        return on();
+    }
+    // A message as a record, ready to send; "" when it cannot be one (empty, longer than `most`, AES-GCM failed).
+    std::string seal(const void* p, size_t n, size_t most) {
+        if (n == 0 || n > most || n > 0xffff) return "";
+        std::string r(2, '\0');
+        r[0] = static_cast<char>(n & 0xff);
+        r[1] = static_cast<char>(n >> 8);
+        r.append(static_cast<const char*>(p), n);
+        if (on()) {
+            uint8_t tag[TAG];
+            if (!gcm(true, sent_++, reinterpret_cast<uint8_t*>(&r[2]), static_cast<ULONG>(n), reinterpret_cast<const uint8_t*>(r.data()), tag))
+                return "";
+            r.append(reinterpret_cast<const char*>(tag), TAG);
+            if (spoil_next) { r[2] ^= 1; spoil_next = false; }
+        }
+        return r;
+    }
+    // How many bytes follow a record's length n.
+    size_t body(unsigned n) const { return n + (on() ? TAG : 0); }
+    // The message of a record from its length and body (as body() says); false when its tag is wrong.
+    bool open(const uint8_t len[2], std::string& b) {
+        if (!on()) return true;
+        if (b.size() < TAG) return false;
+        const size_t n = b.size() - TAG;
+        uint8_t tag[TAG];
+        std::memcpy(tag, b.data() + n, TAG);
+        b.resize(n);
+        return gcm(false, received_++, reinterpret_cast<uint8_t*>(&b[0]), static_cast<ULONG>(n), len, tag);
+    }
+    bool spoil_next = false;   // tests (LOCOFIX_MP_EVILTEST=5): the next record leaves with a changed byte
+
+private:
+    static BCRYPT_ALG_HANDLE aes() {
+        static BCRYPT_ALG_HANDLE h = [] {
+            BCRYPT_ALG_HANDLE a = nullptr;
+            if (BCryptOpenAlgorithmProvider(&a, BCRYPT_AES_ALGORITHM, nullptr, 0) != 0) return BCRYPT_ALG_HANDLE(nullptr);
+            if (BCryptSetProperty(a, BCRYPT_CHAINING_MODE, reinterpret_cast<PUCHAR>(const_cast<wchar_t*>(BCRYPT_CHAIN_MODE_GCM)),
+                                  sizeof(BCRYPT_CHAIN_MODE_GCM), 0) != 0) {
+                BCryptCloseAlgorithmProvider(a, 0);
+                return BCRYPT_ALG_HANDLE(nullptr);
+            }
+            return a;
+        }();
+        return h;
+    }
+    static BCRYPT_KEY_HANDLE make(const uint8_t k[KEY]) {
+        BCRYPT_KEY_HANDLE h = nullptr;
+        if (!aes() || BCryptGenerateSymmetricKey(aes(), &h, nullptr, 0, const_cast<PUCHAR>(k), KEY, 0) != 0) return nullptr;
+        return h;
+    }
+    void drop() {
+        if (out_) BCryptDestroyKey(out_);
+        if (in_) BCryptDestroyKey(in_);
+        out_ = in_ = nullptr;
+    }
+    bool gcm(bool encrypt, uint64_t number, uint8_t* data, ULONG n, const uint8_t len[2], uint8_t tag[TAG]) {
+        uint8_t nonce[12] = {};
+        std::memcpy(nonce + 4, &number, 8);
+        BCRYPT_AUTHENTICATED_CIPHER_MODE_INFO info;
+        BCRYPT_INIT_AUTH_MODE_INFO(info);
+        info.pbNonce = nonce;
+        info.cbNonce = sizeof nonce;
+        info.pbAuthData = const_cast<uint8_t*>(len);
+        info.cbAuthData = 2;
+        info.pbTag = tag;
+        info.cbTag = TAG;
+        ULONG done = 0;
+        const NTSTATUS st = encrypt ? BCryptEncrypt(out_, data, n, &info, nullptr, 0, data, n, &done, 0)
+                                    : BCryptDecrypt(in_, data, n, &info, nullptr, 0, data, n, &done, 0);
+        return st == 0 && done == n;
+    }
+    BCRYPT_KEY_HANDLE out_ = nullptr, in_ = nullptr;
+    uint64_t sent_ = 0, received_ = 0;
+};
 
 inline std::string hex(const uint8_t* p, size_t n) { return sha256::hex(p, n); }
 inline bool unhex(const std::string& s, uint8_t* out, size_t n) {

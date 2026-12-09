@@ -262,6 +262,30 @@ bool send_line(SOCKET s, const std::string& line) {
     const std::string t = line + "\n";
     return send(s, t.data(), static_cast<int>(t.size()), 0) == static_cast<int>(t.size());
 }
+// After the proofs, the settings go as records of the connection's Channel (lan_auth.h: AES-256-GCM): a line of
+// printable ASCII each, at most MAX_LINE bytes. False: the connection failed, or the record is not one (its tag).
+bool send_record(SOCKET s, lan_auth::Channel& ch, const std::string& line) {
+    const std::string r = ch.seal(line.data(), line.size(), MAX_LINE);
+    return !r.empty() && send(s, r.data(), static_cast<int>(r.size()), 0) == static_cast<int>(r.size());
+}
+bool recv_exact(SOCKET s, char* p, int n) {
+    while (n > 0) {
+        const int k = recv(s, p, n, 0);
+        if (k <= 0) return false;
+        p += k; n -= k;
+    }
+    return true;
+}
+bool read_record(SOCKET s, lan_auth::Channel& ch, std::string& line) {
+    uint8_t len[2];
+    if (!recv_exact(s, reinterpret_cast<char*>(len), 2)) return false;
+    const unsigned n = len[0] | static_cast<unsigned>(len[1]) << 8;
+    if (n == 0 || n > MAX_LINE) return false;
+    line.assign(ch.body(n), '\0');
+    if (!recv_exact(s, &line[0], static_cast<int>(line.size())) || !ch.open(len, line)) return false;
+    for (char c : line) if (c < 0x20 || c > 0x7e) return false;
+    return true;
+}
 void timeouts(SOCKET s) {
     DWORD ms = READ_MS;
     setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&ms), sizeof ms);
@@ -278,7 +302,7 @@ bool host_one(Game& g, SOCKET c, const uint8_t salt[16], const uint8_t key[32], 
     if (!read_line(c, line)) return false;
     std::vector<std::string> w = words(line, 4);
     if (w.size() != 4 || w[0] != "HELLO" || w[1] != "OL-LAN") return false;   // not our game: no word
-    if (w[2] != "1") {
+    if (w[2] != "2") {
         send_line(c, "ERROR protocol");
         g.note(std::string(ui_text("LanTheirProtocol", "A player came with another version of the game: ")) + from);
         return false;
@@ -288,12 +312,22 @@ bool host_one(Game& g, SOCKET c, const uint8_t salt[16], const uint8_t key[32], 
         g.note(std::string(ui_text("LanTheirVersion", "A player came with another version of the game: ")) + from);
         return false;
     }
-    uint8_t nh[16], nj[16], pj[32], expect[32];
-    if (!lan_auth::random(nh, sizeof nh)) return false;
-    if (!send_line(c, "CHALLENGE " + lan_auth::hex(salt, 16) + " " + lan_auth::hex(nh, 16)) || !read_line(c, line)) return false;
-    w = words(line, 3);
-    if (w.size() != 3 || w[0] != "PROOF" || !lan_auth::unhex(w[1], nj, 16) || !lan_auth::unhex(w[2], pj, 32)) return false;
-    lan_auth::proof(key, lan_auth::JOIN, salt, nh, nj, expect);
+    uint8_t nh[16], nj[16], pj[32], expect[32], mine[32], pub_h[32], pub_j[32], secret[32];
+    if (!lan_auth::random(nh, sizeof nh) || !lan_auth::key_pair(mine, pub_h)) return false;
+    struct Wipe {   // the private key and the secret go with this joiner
+        uint8_t* a; uint8_t* b;
+        ~Wipe() { SecureZeroMemory(a, 32); SecureZeroMemory(b, 32); }
+    } wipe{mine, secret};
+    if (!send_line(c, "CHALLENGE " + lan_auth::hex(salt, 16) + " " + lan_auth::hex(nh, 16) + " " + lan_auth::hex(pub_h, 32)) ||
+        !read_line(c, line))
+        return false;
+    w = words(line, 4);
+    if (w.size() != 4 || w[0] != "PROOF" || !lan_auth::unhex(w[1], nj, 16) || !lan_auth::unhex(w[2], pub_j, 32) ||
+        !lan_auth::unhex(w[3], pj, 32))
+        return false;
+    using lan_auth::bytes;
+    const std::string t = bytes(salt, 16) + bytes(nh, 16) + bytes(nj, 16) + bytes(pub_h, 32) + bytes(pub_j, 32);
+    lan_auth::mac(key, lan_auth::JOIN, t, "", expect);
     if (!lan_auth::same(pj, expect, 32)) {
         Sleep(WRONG_MS);
         send_line(c, "ERROR password");
@@ -302,8 +336,11 @@ bool host_one(Game& g, SOCKET c, const uint8_t salt[16], const uint8_t key[32], 
         return false;
     }
     uint8_t ph[32], match[32], seed_b[4];
-    lan_auth::proof(key, lan_auth::HOST, salt, nh, nj, ph);
-    lan_auth::proof(key, lan_auth::MATCH, salt, nh, nj, match);
+    lan_auth::mac(key, lan_auth::HOST, t, "", ph);
+    if (!send_line(c, "WELCOME " + lan_auth::hex(ph, 32))) return false;
+    lan_auth::Channel ch;   // from here on encrypted: the settings, the joiner's answer
+    if (!lan_auth::secret(mine, pub_j, secret) || !ch.start(key, lan_auth::KEY_HOST, lan_auth::KEY_JOIN, secret, t, true)) return false;
+    lan_auth::mac(key, lan_auth::MATCH, bytes(secret, 32), t, match);
     if (!lan_auth::random(seed_b, 4)) return false;
     uint32_t seed = (static_cast<uint32_t>(seed_b[0]) << 24 | seed_b[1] << 16 | seed_b[2] << 8 | seed_b[3]) & 0x7fffffff;
     if (!seed) seed = 1;
@@ -312,10 +349,10 @@ bool host_one(Game& g, SOCKET c, const uint8_t salt[16], const uint8_t key[32], 
         std::lock_guard<std::mutex> l(g.mu);
         speed = g.a_speed, money = g.a_money;
     }
-    if (!send_line(c, "WELCOME " + lan_auth::hex(ph, 32) + " " + std::to_string(seed) + " " + std::to_string(speed) + " " +
-                          std::to_string(money) + " " + mp_map_hash(map.path) + " " + map.path))
+    if (!send_record(c, ch, "SETTINGS " + std::to_string(seed) + " " + std::to_string(speed) + " " + std::to_string(money) + " " +
+                                mp_map_hash(map.path) + " " + map.path))
         return false;
-    if (!read_line(c, line)) return false;
+    if (!read_record(c, ch, line)) return false;
     if (line != "READY") {
         if (line == "ERROR map") g.note(std::string(ui_text("LanTheirMap", "The player who came does not have this map, or not the same: ")) + from);
         return false;
@@ -427,56 +464,75 @@ void run_join(std::shared_ptr<Game> gp) {
     if (!connected) { failed("LanNoAnswer", "Nobody answers there - is the game hosted, the address and the port right?"); return; }
     timeouts(s);
     std::string line;
-    if (!send_line(s, "HELLO OL-LAN 1 " + mp_game_version()) || !read_line(s, line)) {
+    if (!send_line(s, "HELLO OL-LAN 2 " + mp_game_version()) || !read_line(s, line)) {
         failed("LanNotGame", "Something answers there, but not a hosted OpenLocoland game.");
         return;
     }
-    std::vector<std::string> w = words(line, 3);
-    uint8_t salt[16], nh[16];
+    std::vector<std::string> w = words(line, 4);
+    uint8_t salt[16], nh[16], pub_h[32];
     if (line == "ERROR version" || line == "ERROR protocol") { failed("LanVersion", "The host has another version of the game."); return; }
-    if (w.size() != 3 || w[0] != "CHALLENGE" || !lan_auth::unhex(w[1], salt, 16) || !lan_auth::unhex(w[2], nh, 16)) {
+    if (w.size() != 4 || w[0] != "CHALLENGE" || !lan_auth::unhex(w[1], salt, 16) || !lan_auth::unhex(w[2], nh, 16) ||
+        !lan_auth::unhex(w[3], pub_h, 32)) {
         failed("LanNotGame", "Something answers there, but not a hosted OpenLocoland game.");
         return;
     }
-    uint8_t key[32], nj[16], pj[32], expect[32], ph[32];
+    uint8_t key[32], nj[16], pj[32], expect[32], ph[32], mine[32], pub_j[32], secret[32];
+    struct Wipe {
+        uint8_t* a; uint8_t* b; uint8_t* c;
+        ~Wipe() { SecureZeroMemory(a, 32); SecureZeroMemory(b, 32); SecureZeroMemory(c, 32); }
+    } wipe{key, mine, secret};
     lan_auth::derive(password, salt, key);
-    if (!lan_auth::random(nj, sizeof nj)) { failed("LanNoRandom", "No random numbers from the system."); return; }
-    lan_auth::proof(key, lan_auth::JOIN, salt, nh, nj, pj);
-    if (!send_line(s, "PROOF " + lan_auth::hex(nj, 16) + " " + lan_auth::hex(pj, 32)) || !read_line(s, line)) {
+    if (!lan_auth::random(nj, sizeof nj) || !lan_auth::key_pair(mine, pub_j)) { failed("LanNoRandom", "No random numbers from the system."); return; }
+    using lan_auth::bytes;
+    const std::string t = bytes(salt, 16) + bytes(nh, 16) + bytes(nj, 16) + bytes(pub_h, 32) + bytes(pub_j, 32);
+    lan_auth::mac(key, lan_auth::JOIN, t, "", pj);
+    if (!send_line(s, "PROOF " + lan_auth::hex(nj, 16) + " " + lan_auth::hex(pub_j, 32) + " " + lan_auth::hex(pj, 32)) ||
+        !read_line(s, line)) {
         failed("LanLost", "The host closed the connection.");
         return;
     }
     if (line == "ERROR password") { failed("LanWrongPassword", "Wrong password."); return; }
-    w = words(line, 7);
-    if (w.size() != 7 || w[0] != "WELCOME" || !lan_auth::unhex(w[1], ph, 32)) {
+    w = words(line, 2);
+    if (w.size() != 2 || w[0] != "WELCOME" || !lan_auth::unhex(w[1], ph, 32)) {
         failed("LanNotGame", "Something answers there, but not a hosted OpenLocoland game.");
         return;
     }
-    lan_auth::proof(key, lan_auth::HOST, salt, nh, nj, expect);
+    lan_auth::mac(key, lan_auth::HOST, t, "", expect);
     if (!lan_auth::same(ph, expect, 32)) {   // it let us in without knowing the password: not the host we meant
         patch::log("lan: %s did not prove it knows the password", host.c_str());
         failed("LanHostNoPassword", "The host did not prove it knows the password - not the game you meant. Disconnected.");
         return;
     }
-    const long long seed = std::atoll(w[2].c_str());
-    const int speed = std::atoi(w[3].c_str()), money = std::atoi(w[4].c_str());
-    const std::vector<Map> maps = read_maps();
-    const int mi = map_index(maps, w[6]);
-    if (seed < 1 || seed > 0x7fffffff || speed < 5 || speed > 20 || !money_ok(money) || w[3] != std::to_string(speed) ||
-        w[4] != std::to_string(money)) {
+    lan_auth::Channel ch;   // from here on encrypted: the settings, our answer
+    if (!lan_auth::secret(mine, pub_h, secret) || !ch.start(key, lan_auth::KEY_HOST, lan_auth::KEY_JOIN, secret, t, false)) {
         failed("LanNotGame", "Something answers there, but not a hosted OpenLocoland game.");
         return;
     }
-    if (mi < 0 || mp_map_hash(maps[mi].path) != w[5]) {
-        send_line(s, "ERROR map");
-        failed(mi < 0 ? "LanMissingMap" : "LanMapDiffers",
-               mi < 0 ? "You do not have the game's map: " : "Your copy of the game's map is not the same as the host's: ",
-               w[6].size() <= 64 ? w[6] : std::string("?"));
+    if (!read_record(s, ch, line)) { failed("LanLost", "The host closed the connection."); return; }
+    w = words(line, 6);
+    if (w.size() != 6 || w[0] != "SETTINGS") {
+        failed("LanNotGame", "Something answers there, but not a hosted OpenLocoland game.");
         return;
     }
-    if (!send_line(s, "READY")) { failed("LanLost", "The host closed the connection."); return; }
+    const long long seed = std::atoll(w[1].c_str());
+    const int speed = std::atoi(w[2].c_str()), money = std::atoi(w[3].c_str());
+    const std::vector<Map> maps = read_maps();
+    const int mi = map_index(maps, w[5]);
+    if (seed < 1 || seed > 0x7fffffff || speed < 5 || speed > 20 || !money_ok(money) || w[2] != std::to_string(speed) ||
+        w[3] != std::to_string(money)) {
+        failed("LanNotGame", "Something answers there, but not a hosted OpenLocoland game.");
+        return;
+    }
+    if (mi < 0 || mp_map_hash(maps[mi].path) != w[4]) {
+        send_record(s, ch, "ERROR map");
+        failed(mi < 0 ? "LanMissingMap" : "LanMapDiffers",
+               mi < 0 ? "You do not have the game's map: " : "Your copy of the game's map is not the same as the host's: ",
+               w[5].size() <= 64 ? w[5] : std::string("?"));
+        return;
+    }
+    if (!send_record(s, ch, "READY")) { failed("LanLost", "The host closed the connection."); return; }
     uint8_t match[32];
-    lan_auth::proof(key, lan_auth::MATCH, salt, nh, nj, match);
+    lan_auth::mac(key, lan_auth::MATCH, bytes(secret, 32), t, match);
     std::lock_guard<std::mutex> l(g.mu);
     g.key = lan_auth::hex(match, 32);
     g.seed = static_cast<uint32_t>(seed);

@@ -38,18 +38,23 @@ When both sides agree, both games start again into the match (`restart_args`) wi
 the speed, the money and the match key on the command line (section 3). When the match ends, both start again at
 the MULTIPLAYER page, which shows how it ended (`--mp-back`).
 
-## 2. The menu's handshake (protocol OL-LAN-1)
+## 2. The menu's handshake (protocol OL-LAN-2)
 
-A TCP connection to the host's port, carrying lines of printable ASCII ending in `\n`, at most 512 bytes each; a
-line must arrive within 15 s. Binary values are lowercase hex.
+A TCP connection to the host's port. Up to WELCOME it carries lines of printable ASCII ending in `\n`, at most 512
+bytes each, binary values in lowercase hex; after WELCOME, records encrypted with the keys the handshake agreed
+(the same records as the match's, section 3: length, AES-256-GCM, tag), each a line of at most 512 bytes. A line or
+a record must arrive within 15 s. Each side makes an X25519 key pair (RFC 7748, `x25519.h`) for this connection
+alone, its private key from `BCryptGenRandom`.
 
 ```
-J -> H   HELLO OL-LAN 1 <version>
-H -> J   CHALLENGE <salt, 16 bytes> <nonce_H, 16 bytes>
+J -> H   HELLO OL-LAN 2 <version>
+H -> J   CHALLENGE <salt, 16 bytes> <nonce_H, 16 bytes> <pub_H, 32 bytes>
            (or ERROR protocol / ERROR version, then close)
-J -> H   PROOF <nonce_J, 16 bytes> <proof_J, 32 bytes>
-H -> J   WELCOME <proof_H, 32 bytes> <seed> <speed in tenths> <money> <map hash> <map path>
+J -> H   PROOF <nonce_J, 16 bytes> <pub_J, 32 bytes> <proof_J, 32 bytes>
+H -> J   WELCOME <proof_H, 32 bytes>
            (or, after a 1 s pause, ERROR password, then close)
+         -- from here on encrypted --
+H -> J   SETTINGS <seed> <speed in tenths> <money> <map hash> <map path>
 J -> H   READY
            (or ERROR map, then close)
 ```
@@ -58,16 +63,24 @@ The keys and proofs (`lan_auth.h`; `|` is concatenation, labels are their ASCII 
 
 ```
 K         = PBKDF2-HMAC-SHA256(password, salt, 600000 rounds, 32 bytes)
-proof_J   = HMAC-SHA256(K, "OL-LAN-1 join"  | salt | nonce_H | nonce_J)
-proof_H   = HMAC-SHA256(K, "OL-LAN-1 host"  | salt | nonce_H | nonce_J)
-match key = HMAC-SHA256(K, "OL-LAN-1 match" | salt | nonce_H | nonce_J)
+T         = salt | nonce_H | nonce_J | pub_H | pub_J
+proof_J   = HMAC-SHA256(K, "OL-LAN-2 join" | T)
+proof_H   = HMAC-SHA256(K, "OL-LAN-2 host" | T)
+secret    = X25519(own private key, other's pub)            all zeros (a point of small order): no game
+key_H     = HMAC-SHA256(K, "OL-LAN-2 key host" | secret | T)     AES-256 key of the host's records
+key_J     = HMAC-SHA256(K, "OL-LAN-2 key join" | secret | T)     of the joiner's
+match key = HMAC-SHA256(K, "OL-LAN-2 match" | secret | T)
 ```
 
 - The host draws the salt once per hosted game (`BCryptGenRandom`) and derives K once; every joiner gets the same
-  salt and a fresh nonce_H. The joiner derives K from the salt; the password never goes over the network.
+  salt, a fresh nonce_H and a fresh key pair. The joiner derives K from the salt; the password never goes over the
+  network.
 - The host compares proof_J in constant time; a wrong one gets `ERROR password` after 1 s and the connection is
-  closed. proof_H is sent only after a right proof_J, and the joiner checks it before it uses anything else in
-  WELCOME.
+  closed. proof_H is sent only after a right proof_J, and the joiner checks it before it reads anything more. Both
+  proofs cover both public keys, so no one without K can put a key of their own in.
+- Only the version, the salt, the nonces, the public keys and the proofs go in the clear; the game's settings go
+  encrypted. The match key comes from the X25519 secret as well, so a recording of the handshake gives it to no one,
+  not even to one who learns the password later.
 - `<version>` is `lf-<hash of LocoFix.dll>:exe-<hash of Locoland.exe>`. The joiner compares the map hash with its
   own copy of the map (the `.map` and its `.lgc`).
 - The host handles one joiner at a time; others wait in the listen queue.
@@ -85,12 +98,12 @@ game loads. Before anything else the two prove the match key to each other and a
 
 ```
 H -> J   "OLM2" | nonce_H2 (16 bytes) | pub_H (32)
-J -> H   nonce_J2 (16) | pub_J (32) | HMAC-SHA256(match key, "OL-LAN-1 match join" | T)
-H -> J   HMAC-SHA256(match key, "OL-LAN-1 match host" | T)
+J -> H   nonce_J2 (16) | pub_J (32) | HMAC-SHA256(match key, "OL-LAN-2 match join" | T)
+H -> J   HMAC-SHA256(match key, "OL-LAN-2 match host" | T)
          T = nonce_H2 | nonce_J2 | pub_H | pub_J
 secret   = X25519(own private key, other's pub)            all zeros (a point of small order): no match
-key_H    = HMAC-SHA256(match key, "OL-LAN-1 match key host" | secret | T)   AES-256 key of the host's records
-key_J    = HMAC-SHA256(match key, "OL-LAN-1 match key join" | secret | T)   of the joiner's
+key_H    = HMAC-SHA256(match key, "OL-LAN-2 match key host" | secret | T)   AES-256 key of the host's records
+key_J    = HMAC-SHA256(match key, "OL-LAN-2 match key join" | secret | T)   of the joiner's
 ```
 
 The host drops a connection without a right proof and goes on waiting, up to 120 s; the joiner ends the match if
@@ -117,14 +130,14 @@ naming what differs; the armies must differ. The host's speed and money are the 
 
 **What the protection gives and does not give.** The password is never sent, and a recorded handshake cannot be
 replayed. Both sides know the other knows the password before any setting is taken, the joiner proving first, and
-the match connection accepts only the two games of that handshake. The match's traffic - the orders, the hashes, the
-chat - is encrypted and authenticated, and has forward secrecy: its keys come from the X25519 secret, so a recording
-of a match cannot be read later even by one who learns the password or the match key; only one who knows the match
-key while the match connects (an active man in the middle with the password) could put keys of their own in.
-Not protected: someone who records a successful handshake of the menu (or a fake host that gets a proof_J) can guess
-passwords offline against it, so a long password is the defence; the menu's handshake itself (section 2: the game's
-version, the map, the speed, the money and the seed) is not encrypted - the match's `Hello` checks the same settings
-again, encrypted; the match key is on the processes' command lines and in `logs\LocoFix.log`.
+the match connection accepts only the two games of that handshake. Everything after the proofs - the menu's
+settings, the match's orders, hashes and chat - is encrypted and authenticated, and has forward secrecy: the keys
+and the match key come from X25519 secrets, so a recording cannot be read later even by one who learns the password;
+only one who knows the password while the games connect (an active man in the middle) could put keys of their own
+in. Not protected: someone who records a successful menu handshake (or a fake host that gets a proof_J) can guess
+passwords offline against the proofs, so a long password is the defence - it is what keeps such a man in the middle
+out; the game's version goes in the clear; the match key is on the processes' command lines and in
+`logs\LocoFix.log`.
 
 ## 4. The deterministic mode
 
