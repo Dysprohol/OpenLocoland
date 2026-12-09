@@ -178,6 +178,10 @@ both (`REJECT` in `logs\mp.txt`, `SKIP` when its object has gone):
   queue's length (up from 1, down below length - 1), a vehicle from the factory's build list, coordinates finite and
   on the map within 2000, a train command only 0, 0x18 or 0x19 with no target object, a bar slot 0-9, the exact
   number of arguments; `Action` only with the six ACTs above, 150 and 151 only on a train;
+- an attack's target (ACT 32) and a salute's unit (ACT 9) are Units (`is_unit`: the C++ classes built on `Unit`, ctor
+  0x44c0a0 - Engine, Depo, Building, Creature, CivRobot, Avia, class 7), never a shell, an effect, a rail or a region,
+  whose smaller heap block the act's code would read at a Unit's offsets; the target is, as the input gives it
+  (`Player_HandleMouse` 0x431a1c), a Unit of the other army or a neutral train;
 - selection only of one's own train or factory.
 
 **A packet** is accepted only for a turn the other machine can be at (the current one up to current + 4) and only
