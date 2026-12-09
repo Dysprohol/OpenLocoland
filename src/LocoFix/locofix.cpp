@@ -46,6 +46,7 @@ void install_army_colours();
 void install_rain();
 void install_draw_random();
 void install_fpu_word();
+void install_logic_side();
 void install_mouse_pan();
 void install_screen_scaling();
 void install_zoom();
@@ -220,6 +221,7 @@ BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID) {
         install_mode_list();
         install_camera();
         install_view_culling();
+        install_logic_side();   // before the profiler and the test record: they call on what it calls (logic_side.cpp)
         install_profile();
         install_birth_animation();
         install_frozen();   // objects held on a frame of their animation (frozen.cpp)

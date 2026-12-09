@@ -153,11 +153,13 @@ void __fastcall DrawLayer_profiled(void* world, void* edx, int layer) {
     add_locks(part_of_layer(layer), locks() - locked);
 }
 
+uintptr_t g_scene_target = DRAW_SCENE;   // what the call in GameWorld_Run called before (logic_side.cpp's wrapper)
+
 void __fastcall DrawScene_profiled(void* g, void* edx, int draw) {
     int64_t inside = 0;   // what the parts measured inside the scene had before
     for (int p = GROUND; p <= ED_PANELS; ++p) inside += g_frame[p];
     const int64_t began = now();
-    reinterpret_cast<DrawScene_t>(DRAW_SCENE)(g, edx, draw);   // the editor's hook when it is on
+    reinterpret_cast<DrawScene_t>(g_scene_target)(g, edx, draw);   // the editor's hook when it is on
     const int64_t spent = now() - began;
     for (int p = GROUND; p <= ED_PANELS; ++p) inside -= g_frame[p];
     add(SCENE_REST, spent + inside);   // inside is minus what they added
@@ -322,14 +324,16 @@ void install_profile() {
     g_frequency = f.QuadPart;
     // sub esp,8 / push ebx / push ebp / push esi / push edi
     const uint8_t draw_layer[] = {0x83, 0xEC, 0x08, 0x53, 0x55, 0x56, 0x57};
-    const uint8_t call_scene[] = {0xE8, 0xAC, 0xB6, 0xFE, 0xFF};   // call Graphics_DrawScene
-    if (!patch::check(RUN_CALL_DRAW_SCENE, call_scene, sizeof call_scene)) {
+    // call Graphics_DrawScene, or whatever took that call over before (logic_side.cpp): its target is called on
+    const auto* call_scene = reinterpret_cast<const uint8_t*>(RUN_CALL_DRAW_SCENE);
+    if (call_scene[0] != 0xE8) {
         patch::log("skipped the profiler: unexpected bytes");
         return;
     }
     g_draw_layer = reinterpret_cast<DrawLayer_t>(
         patch::hook(DRAW_LAYER, draw_layer, sizeof draw_layer, reinterpret_cast<void*>(&DrawLayer_profiled), "World_DrawLayer"));
     if (!g_draw_layer) return;
+    g_scene_target = RUN_CALL_DRAW_SCENE + 5 + *reinterpret_cast<const int32_t*>(call_scene + 1);
     patch::write_call(RUN_CALL_DRAW_SCENE, nullptr, 0, reinterpret_cast<void*>(&DrawScene_profiled), 5);
     // sub esp,0x7c / mov eax,[esp+0x80]
     const uint8_t surface_lock[] = {0x83, 0xEC, 0x7C, 0x8B, 0x84, 0x24, 0x80, 0x00, 0x00, 0x00};
