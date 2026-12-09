@@ -324,10 +324,6 @@ STDMETHODIMP Surface::Lock(LPRECT rect, LPDDSURFACEDESC2 desc, DWORD flags, HAND
         read_back(r);
         lock_flags_ = flags;
         lock_rect_ = r;
-        if (on_card_ && !z_buffer() && !primary() && bytes_of(format_) == 2 && !(flags & DDLOCK_READONLY)) {
-            snapshot_.assign(reinterpret_cast<const uint16_t*>(bits_.data()),
-                             reinterpret_cast<const uint16_t*>(bits_.data() + bits_.size()));
-        }
     }
     ++locks_;
     const DWORD size = desc->dwSize;
@@ -353,52 +349,24 @@ STDMETHODIMP Surface::Unlock(LPRECT) {
         upload({0, 0, width(), height()});
         return DD_OK;
     }
-    if (snapshot_.empty() || !gpu_) return DD_OK;
-    // the pixels that changed, and the 2 x 2 blocks with each at their bottom right
-    const int w = width(), h = height(), stride = pitch_ / 2;
-    const auto* now = reinterpret_cast<const uint16_t*>(bits_.data());
-    int left = w, top = h, right = -1, bottom = -1;
-    for (int y = 0; y < h; ++y) {
-        const uint16_t* a = now + y * stride;
-        const uint16_t* b = snapshot_.data() + y * stride;
-        if (std::memcmp(a, b, w * 2) == 0) continue;
-        for (int x = 0; x < w; ++x)
-            if (a[x] != b[x]) {
-                left = (std::min)(left, x);
-                right = (std::max)(right, x);
-            }
-        top = (std::min)(top, y);
-        bottom = y;
+    if (!gpu_ || bytes_of(format_) != 2) return DD_OK;
+    // the lock's rectangle and a pixel up and left of it (a changed pixel's block reaches there) to the card, which puts
+    // back the blocks of the pixels that differ from its own picture cut to 16 bits
+    RECT r = lock_rect_;
+    r.left = (std::max)(0L, r.left - 1);
+    r.top = (std::max)(0L, r.top - 1);
+    const int w = r.right - r.left, h = r.bottom - r.top;
+    const uint16_t* rows = reinterpret_cast<const uint16_t*>(bits_.data() + r.top * pitch_);
+    std::vector<uint16_t> packed;
+    if (r.left != 0 || w * 2 != pitch_) {
+        packed.resize(static_cast<size_t>(w) * h);
+        for (int y = 0; y < h; ++y)
+            std::memcpy(&packed[static_cast<size_t>(y) * w], bits_.data() + (r.top + y) * pitch_ + r.left * 2, static_cast<size_t>(w) * 2);
+        rows = packed.data();
     }
-    if (right < 0) {
-        snapshot_.clear();
-        return DD_OK;
-    }
-    const RECT box = {(std::max)(0, left - 1), (std::max)(0, top - 1), right + 1, bottom + 1};
-    const int bw = box.right - box.left, bh = box.bottom - box.top;
-    std::vector<uint8_t> mask(static_cast<size_t>(bw) * bh, 0);
-    std::vector<uint16_t> pixels(static_cast<size_t>(bw) * bh);
-    for (int y = box.top; y < box.bottom; ++y) {
-        const uint16_t* a = now + y * stride;
-        std::memcpy(&pixels[static_cast<size_t>(y - box.top) * bw], a + box.left, bw * 2);
-        if (y < top) continue;
-        const uint16_t* b = snapshot_.data() + y * stride;
-        for (int x = (std::max)(left, 0); x <= right; ++x) {
-            if (a[x] == b[x]) continue;
-            const int mx = x - box.left, my = y - box.top;
-            mask[static_cast<size_t>(my) * bw + mx] = 1;
-            if (mx > 0) mask[static_cast<size_t>(my) * bw + mx - 1] = 1;
-            if (my > 0) {
-                mask[static_cast<size_t>(my - 1) * bw + mx] = 1;
-                if (mx > 0) mask[static_cast<size_t>(my - 1) * bw + mx - 1] = 1;
-            }
-        }
-    }
-    backend()->write_back(gpu_, box, pixels.data(), mask.data(), format_ == Format::R5G6B5);
-    snapshot_.clear();
+    backend()->write_back(gpu_, r, rows, format_ == Format::R5G6B5);
     return DD_OK;
 }
-
 HRESULT Surface::fill(const RECT& r, const DDBLTFX& fx, DWORD flags) {
     if (flags & DDBLT_DEPTHFILL) {
         const uint32_t v = fx.dwFillDepth & 0xFFFF;

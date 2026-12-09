@@ -177,17 +177,27 @@ float ps_depth(QuadOut i) : SV_Depth {
     return g_source.Sample(g_point, i.uv).r;
 }
 
-// The write-back of a lock: the 16-bit picture the CPU had (R16_UINT) and a mask (R8_UINT) of the pixels to take
-// from it - the 2 x 2 blocks of the pixels it changed; the rest keeps what the GPU drew.
+// The write-back of a lock: the 16-bit picture the CPU has now (R16_UINT, the lock's rectangle and a pixel up and left of
+// it) against the card's picture before (a copy of the same rectangle, cut to 16 bits - what the lock gave the CPU). A pixel takes the
+// CPU's colour, widened again, when it or its right, lower or lower-right neighbour changed: the 2 x 2 block with each
+// changed pixel at its bottom right. Every other pixel keeps what the card drew.
 Texture2D<uint> g_pixels : register(t2);
-Texture2D<uint> g_mask : register(t3);
+Texture2D g_before : register(t3);
 
-float4 ps_write_back(QuadOut i) : SV_Target {
-    const int2 p = int2(i.uv);
-    if (g_mask.Load(int3(p, 0)) == 0) discard;
-    return widen16(g_pixels.Load(int3(p, 0)), g_key.y > 0.5);
+bool changed(int2 p, int2 size, bool r565) {
+    if (p.x >= size.x || p.y >= size.y) return false;
+    return g_pixels.Load(int3(p, 0)) != cut16(g_before.Load(int3(p, 0)), r565);
 }
 
+float4 ps_write_back(QuadOut i) : SV_Target {
+    const int2 p = int2(i.uv);                       // in the uploaded rectangle
+    const int2 size = int2(g_key.zw);
+    const bool r565 = g_key.y > 0.5;
+    if (!changed(p, size, r565) && !changed(p + int2(1, 0), size, r565) && !changed(p + int2(0, 1), size, r565) &&
+        !changed(p + int2(1, 1), size, r565))
+        discard;
+    return widen16(g_pixels.Load(int3(p, 0)), r565);
+}
 // A fill: the colour in g_key; a depth fill: the depth in g_key.x.
 float4 ps_fill(QuadOut i) : SV_Target {
     return g_key;

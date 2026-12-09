@@ -120,7 +120,7 @@ public:
     void fill_depth(GpuImage* depth, const RECT& rect, float z) override;
     void copy(GpuImage* dst, const RECT& dst_rect, GpuImage* src, const RECT& src_rect, CopyMode mode, uint32_t key, bool r565,
               bool linear) override;
-    void write_back(GpuImage* image, const RECT& rect, const uint16_t* pixels, const uint8_t* mask, bool r565) override;
+    void write_back(GpuImage* image, const RECT& rect, const uint16_t* pixels, bool r565) override;
     void draw(GpuImage* target, GpuImage* depth, const RECT& viewport, const Pipeline& state, GpuImage* texture, Topology topology,
               const Vertex* vertices, int count) override;
     bool present(HWND window, GpuImage* image, const RECT& src, const RECT& dst, bool linear) override;
@@ -181,7 +181,8 @@ private:
     std::map<uint32_t, ID3D11RasterizerState*> rasters_;
     std::map<uint32_t, ID3D11SamplerState*> samplers_;
 
-    Scratch upload_depth_, pixels_, mask_;
+    Scratch upload_depth_, pixels_;
+    GpuImage* before_ = nullptr;   // the write-back's copy of the picture before
     std::map<uint64_t, Scratch> staging_;   // readbacks by size and format
 };
 
@@ -191,7 +192,8 @@ D3D11Backend::~D3D11Backend() {
     for (auto& e : rasters_) release(e.second);
     for (auto& e : samplers_) release(e.second);
     for (auto& e : staging_) release(e.second.texture);
-    for (Scratch* s : {&upload_depth_, &pixels_, &mask_}) {
+    free(before_);
+    for (Scratch* s : {&upload_depth_, &pixels_}) {
         release(s->view);
         release(s->texture);
     }
@@ -559,25 +561,28 @@ void D3D11Backend::copy(GpuImage* dst, const RECT& d, GpuImage* src, const RECT&
     quad(dst->target, nullptr, dst->w, dst->h, d, src->view, src->w, src->h, s, shader, k, nullptr, linear);
 }
 
-void D3D11Backend::write_back(GpuImage* image, const RECT& r, const uint16_t* pixels, const uint8_t* mask, bool r565) {
+void D3D11Backend::write_back(GpuImage* image, const RECT& r, const uint16_t* pixels, bool r565) {
     if (!image || !image->target) return;
     const int w = r.right - r.left, h = r.bottom - r.top;
     if (w <= 0 || h <= 0) return;
-    if (!make_scratch(pixels_, w, h, DXGI_FORMAT_R16_UINT, D3D11_USAGE_DEFAULT, D3D11_BIND_SHADER_RESOURCE, 0) ||
-        !make_scratch(mask_, w, h, DXGI_FORMAT_R8_UINT, D3D11_USAGE_DEFAULT, D3D11_BIND_SHADER_RESOURCE, 0))
-        return;
+    if (!make_scratch(pixels_, w, h, DXGI_FORMAT_R16_UINT, D3D11_USAGE_DEFAULT, D3D11_BIND_SHADER_RESOURCE, 0)) return;
+    if (!before_ || before_->w < w || before_->h < h) {
+        free(before_);
+        before_ = make_colour((std::max)(w, before_ ? before_->w : 0), (std::max)(h, before_ ? before_->h : 0));
+        if (!before_) return;
+    }
     const D3D11_BOX box = {0, 0, 0, static_cast<UINT>(w), static_cast<UINT>(h), 1};
     context_->UpdateSubresource(pixels_.texture, 0, &box, pixels, w * 2, 0);
-    context_->UpdateSubresource(mask_.texture, 0, &box, mask, w, 0);
-    const float k[4] = {0, r565 ? 1.0f : 0.0f, 0, 0};
+    const D3D11_BOX from = {static_cast<UINT>(r.left), static_cast<UINT>(r.top), 0, static_cast<UINT>(r.right), static_cast<UINT>(r.bottom), 1};
+    context_->CopySubresourceRegion(before_->texture, 0, 0, 0, 0, image->texture, 0, &from);
+    const float k[4] = {0, r565 ? 1.0f : 0.0f, static_cast<float>(w), static_cast<float>(h)};
     const RECT src = {0, 0, w, h};
-    ID3D11ShaderResourceView* views[2] = {pixels_.view, mask_.view};
+    ID3D11ShaderResourceView* views[2] = {pixels_.view, before_->view};
     context_->PSSetShaderResources(2, 2, views);
     quad(image->target, nullptr, image->w, image->h, r, nullptr, 0, 0, src, ps_write_back_, k, nullptr, false);
     ID3D11ShaderResourceView* none[2] = {};
     context_->PSSetShaderResources(2, 2, none);
 }
-
 ID3D11BlendState* D3D11Backend::blend_state(const Pipeline& p) {
     if (!p.blend) return no_blend_;
     const uint32_t key = p.src_blend | p.dest_blend << 8;

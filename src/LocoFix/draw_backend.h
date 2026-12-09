@@ -75,9 +75,10 @@ public:
     // the 16-bit colour of CopyMode::Key, `r565` the 16-bit format of the key and the cut.
     virtual void copy(GpuImage* dst, const RECT& dst_rect, GpuImage* src, const RECT& src_rect, CopyMode mode, uint32_t key,
                       bool r565, bool linear = false) = 0;
-    // The write-back of a lock: in `rect` of `image`, the pixels whose `mask` byte is not 0 take the 16-bit colour of
-    // `pixels` (rows of rect's width), widened by repeating the top bits.
-    virtual void write_back(GpuImage* image, const RECT& rect, const uint16_t* pixels, const uint8_t* mask, bool r565) = 0;
+    // The write-back of a lock: `pixels` (rows of rect's width) is the 16-bit picture of `rect` the CPU has now; where it
+    // differs from the image cut to 16 bits, the 2 x 2 block with the pixel at its bottom right takes its colour, widened by
+    // repeating the top bits (the card works out the blocks).
+    virtual void write_back(GpuImage* image, const RECT& rect, const uint16_t* pixels, bool r565) = 0;
 
     // Triangles or lines into `target` (and `depth`, which may be null), clipped to `viewport`.
     virtual void draw(GpuImage* target, GpuImage* depth, const RECT& viewport, const Pipeline& state, GpuImage* texture,

@@ -162,8 +162,6 @@ private:
     int locks_ = 0;
     RECT lock_rect_ = {};
     DWORD lock_flags_ = 0;
-    RECT seen_ = {};                    // the part of the copy compared at the unlock (the lock's rectangle and a pixel
-    std::vector<uint16_t> snapshot_;    // up and left of it), as it was at the lock
     // GetDC
     HDC dc_ = nullptr;
     HBITMAP dib_ = nullptr;
