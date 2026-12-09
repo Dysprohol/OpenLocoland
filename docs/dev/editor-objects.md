@@ -1093,38 +1093,42 @@ bridge needs, or on the ground"; `BridgeHeight`, `piece_base`). Every bridge's p
 the lowest drawn pixels of each look's depth picture are 0-1.5 px above it (776 1.0, 777 0.2, 191 0.9-1.5, 907 0-0.2, 906
 0.1-0.2, 184 0.2-0.4), and the decks stand 18-89 above (the table below) - so a piece at the ground's z stands on its pillars,
 which the first build's free chains already did. The three choices of HEIGHT:
-- AT THE TRACK (the default): near a track as above, the deck at the rails' level; elsewhere as ON THE GROUND (until
-  2026-12-09 as ABOVE GROUND - below).
-- ABOVE GROUND: the pillars on the ground. A bridge's chain stands at the lowest ground under its pieces' feet (each piece's
-  middle and its two deck ends, half a step each way, `ground_z`), so the deck stays one height and no pillar hangs in the
-  air; where the ground is higher, as on a valley's banks, the pillars stand in it, as the missions' 776s do on theirs (l05,
-  l09, l12, l13: every one at z -15 whatever the ground under it). Over water - a water tile over the piece, its level above
-  the ground (`water_level_at`) - the deck stands `BRIDGE_WATER_DECK` (34) over the water's level, the pillars down into the
-  bed: the missions' river bridges have their decks 30 (l09: 29 pieces of 776 over light water at 40, z -15) and 38 (l15:
-  12 over light water at 21, z -26) over the water, 34 the middle; over lava higher (l12 56, l13 65), which the editor does
-  not copy. Before (2026-11-30, the maintainer's wish the same evening: "a bridge over water at a sensible height over its
-  surface"), the pillars stood on the bed and a low bridge's deck could be under the water (191's, 18 over its feet, in the
-  Water tool's basin with 25 of water). The chain stands at the lowest of its pieces' heights, the water's counted so -
-  so a chain dragged from a bank over falling ground goes down as it grows, its first piece into the bank. The footbridge,
-  which has no pillars, takes ON THE GROUND's height.
-- ON THE GROUND: one height for the chain, the ground (the footbridge: the water; a bridge over water: its deck 34 over it)
-  where the press is; over a valley its pieces stand at the bank's height, their pillars short of the bed.
+- AT THE TRACK (the default): near a track as above, the deck at the rails' level; elsewhere as ON THE GROUND, but a
+  footbridge's path that goes over water lies on the water as in ABOVE GROUND (until 2026-12-09 all of it as ABOVE GROUND -
+  below).
+- ABOVE GROUND: over water above the water, over dry ground the pillars on the ground. A chain with a piece over water - a
+  water tile over the piece, its level above the ground (`water_level_at`) - stands at the water's height: a bridge's deck
+  `BRIDGE_WATER_DECK` (34) over the highest water under it, the pillars down into the bed, a footbridge `FOOTBRIDGE_FLOAT`
+  (13) over it, as l06's 74 lie on its swamp (z 30 over the water's tiles at 17). The missions' river bridges have their
+  decks 30 (l09: 29 pieces of 776 over light water at 40, z -15) and 38 (l15: 12 over light water at 21, z -26) over the
+  water, 34 the middle; over lava higher (l12 56, l13 65), which the editor does not copy. Before (2026-11-30, the
+  maintainer's wish the same evening: "a bridge over water at a sensible height over its surface"), the pillars stood on the
+  bed and a low bridge's deck could be under the water (191's, 18 over its feet, in the Water tool's basin with 25 of
+  water). A chain over dry ground stands at the lowest ground under its pieces' feet (each piece's middle and its two deck
+  ends, half a step each way, `ground_z`), so the deck stays one height and no pillar hangs in the air; where the ground is
+  higher, as on a valley's banks, the pillars stand in it, as the missions' 776s do on theirs (l05, l09, l12, l13: every one
+  at z -15 whatever the ground under it) - so a chain dragged from a bank over falling ground goes down as it grows, its
+  first piece into the bank, and over a sea it comes down to the water's height. Its own mode: never the same as ON THE
+  GROUND where the ground falls away or water lies under the chain (the maintainer, 2026-12-09: "it is to be above the
+  water; logically it must not do the same as ON THE GROUND").
+- ON THE GROUND: one height for the chain, the ground (a press over water: the water's height - a bridge's deck 34 over it,
+  a footbridge 13) where the press is; over a valley its pieces stand at the bank's height, their pillars short of the bed,
+  and a chain from the shore out over water keeps the shore's height.
 On flat ground ABOVE GROUND and ON THE GROUND give the same z; they part over uneven ground and water. - n + adds to any of
 them (and to the track's level: a deck lifted over the rails). ONTO BRIDGES takes a lifted deck's height as any other.
-Every chain is one level deck, each piece end to end with the one before, whatever the ground under it does; only ABOVE
-GROUND's bridges look at the ground beyond the first piece (the lowest under all of them). Until 2026-12-09 (a player's
-report on the project's Discord, "Bridges will follow terrain height in any mode": a footbridge dragged from a beach out
-over ground falling away under the sea came out as loose planks stepping down, and a stone bridge sank into the beach as
-it was extended, its first piece laid right) AT THE TRACK away from a track was ABOVE GROUND - the default mode's chain
-went down into its own bank over falling ground - and the footbridge put each piece on its own ground in AT THE TRACK
-and ABOVE GROUND: a piece's height is on its middle and the next one's 25 px on, so on a slope each stood lower than the
-one before and their ends did not meet. Checked in the test rig (2026-12-09, the sandbox with a trough dug by Ground
-height's right button: flat 70, its floor 0, a steep west wall and a gentle south slope; the old and the new build on the
-same map): every bridge from the flat ground into the trough - 776 across, 777 down to the right, 191 up and down, 907 up to
-the right, 906 across, the footbridge's path - in each mode. AT THE TRACK: before, the five bridges at z 0, their first
-pieces in the bank, and the footbridge's ten pieces at 70, 70, 70, 70, 61, 0 ... 0 - three loose groups; now all at 70.
-ABOVE GROUND: the bridges at 0 in both builds; the footbridge as AT THE TRACK. ON THE GROUND: 70 in both. A chain going on
-from a piece's free end kept 70 in both (776 and the footbridge). The saved maps hold the same z as the log.
+Every chain is one level deck, each piece end to end with the one before, whatever the ground under it does. Until
+2026-12-09 (a player's report on the project's Discord, "Bridges will follow terrain height in any mode": a footbridge
+dragged from a beach out over ground falling away under the sea came out as loose planks stepping down, and a stone bridge
+sank into the beach as it was extended, its first piece laid right) AT THE TRACK away from a track was ABOVE GROUND - the
+default mode's chain went down into its own bank over falling ground - and the footbridge put each piece on its own
+ground in AT THE TRACK and ABOVE GROUND: a piece's height is on its middle and the next one's 25 px on, so on a slope each
+stood lower than the one before and their ends did not meet. Checked in the test rig (2026-12-09, the sandbox with a trough
+dug by Ground height's right button: flat 70, its floor 0, a steep west wall and a gentle south slope; the old and the new
+build on the same map): every bridge from the flat ground into the trough - 776 across, 777 down to the right, 191 up and
+down, 907 up to the right, 906 across, the footbridge's path - in each mode. AT THE TRACK: before, the five bridges at z 0,
+their first pieces in the bank, and the footbridge's ten pieces at 70, 70, 70, 70, 61, 0 ... 0 - three loose groups; now
+all at 70. ABOVE GROUND: the bridges at 0 in both builds. ON THE GROUND: 70 in both. A chain going on from a piece's free
+end kept 70 in both (776 and the footbridge). The saved maps hold the same z as the log. The same trough with light water at 40 in it (12 tiles; the old build and the new): from the bank out over the water, AT THE TRACK - 776 and 191 at the bank's 70 (their decks 115 and 48 over the water; before -11 and 56, 34 over it, the first pieces in the bank), the footbridge 53, 13 over the water, its land end in the bank (before 70, 70, 70, 70, 61, 53 ... - loose); ABOVE GROUND - 776 and 191 34 over the water in both builds, the footbridge 13 over it (before as AT THE TRACK); ON THE GROUND - the bank's 70 in both; - n + at -12 lowers each by 12 (the footbridge 1 over the water); Shift the same as without; a chain begun over the water and dragged onto the land - 776 34 over the water, the footbridge 13, in both builds (before the footbridge climbed the bank in steps). ABOVE GROUND over the dry trough with the new build: every bridge and the footbridge at the floor's 0.
 
 **The footbridge's path** (the maintainer's wish of 2026-11-30: "a mode like the track, and fly over the water by default";
 "the footbridge's path" in `editor_edit.cpp`). The footbridge 184 has the rails' 37 frames at a small size: its 12 flat
@@ -1139,9 +1143,11 @@ between lattice lines half a step apart), and letting go lays the pieces as one 
 a footbridge (l06's own too) goes on from it, along it; a click there lays the straight piece going on, a click elsewhere the
 piece of the look chosen. The pieces are objects: no joints, no network, no beds. Their height: on the ground; over water -
 a water tile (any of the Water tool's kinds) over the point, its level above the ground there - `FOOTBRIDGE_FLOAT` (13) above
-the water's level: l06's footbridges stand at 30 over its swamp water's tiles at 17 - taken once, where the path begins, and
-kept to its end (one level, as the track's line keeps its own; until 2026-12-09 each piece took its own, "The bridges'
-heights" above). HEIGHT still applies (AT THE TRACK by a track: the rails' level; going on from a free end: that piece's).
+the water's level: l06's footbridges stand at 30 over its swamp water's tiles at 17. One level for the path, as the track's
+line keeps its own, no ramps (the maintainer, 2026-12-09: "not really; the water's level"): ON THE GROUND the press's; ABOVE
+GROUND and AT THE TRACK away from a track the water's where the path goes over water, else ABOVE GROUND the lowest ground
+under it and AT THE TRACK the press's; AT THE TRACK by a track the rails' level; going on from a free end that piece's.
+Until 2026-12-09 each piece took its own ("The bridges' heights" above).
 
 **ONTO BRIDGES and ramps.** A run of ramps (RAILS GO: UP / DOWN) climbing to a deck ends at the deck's edge, where ONTO
 BRIDGES took the deck's level for the last ramp and broke the climb in two (seen in the rig: the train stopped there); a run

@@ -2002,13 +2002,15 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       `bridge_pieces`; a player on the project's Discord, 2026-12-09: "Bridges will follow terrain height in any
       mode"). AT THE TRACK away from a track took ABOVE GROUND's height - the lowest ground under the whole chain -, so
       the default mode's chain dragged from a bank over falling ground sank into the bank as it grew, and the footbridge
-      put each piece on its own ground, loose planks stepping down a slope. Now AT THE TRACK away from a track is ON THE
-      GROUND (one height, the ground where the press is) and the footbridge keeps the height where its path begins in
-      every mode; ABOVE GROUND's bridges keep the lowest ground under the chain (their pillars on the ground, the
-      missions' valley bridges). Bridges already on a map do not move. Checked in the test rig, the old and the new
-      build on one trough dug in the sandbox (`editor-objects.md` "The bridges' heights"): all six bridges in AT THE
-      TRACK at the bank's 70 (before: 0, in the bank; the footbridge stepping 70 - 61 - 0), ABOVE GROUND's bridges and
-      ON THE GROUND unchanged.
+      put each piece on its own ground, loose planks stepping down a slope. Every chain is one level now. AT THE TRACK
+      away from a track is ON THE GROUND (one height, the ground where the press is), but a footbridge's path over water
+      lies on the water (13 over it, as l06's; the maintainer: "the water's level"); ABOVE GROUND is a mode of its own -
+      over water the water's height (a bridge's deck 34 over it, a footbridge 13), over dry ground the lowest ground
+      under the chain (the pillars on the ground, the missions' valley bridges). Bridges already on a map do not move.
+      Checked in the test rig, the old and the new build on one trough dug in the sandbox, dry and with light water at
+      40 in it (`editor-objects.md` "The bridges' heights"): all six bridges in AT THE TRACK at the bank's 70 (before:
+      0, in the bank; the footbridge stepping 70 - 61 - 0); over the water the footbridge 13 over it in AT THE TRACK and
+      ABOVE GROUND (before: 70 - 61 - 53), 776 and 191 in ABOVE GROUND 34 over it, ON THE GROUND the bank's height.
   180. `logs\mods.txt` names what a mod gives that does nothing (`mods_merge.h` `apply_mod`, `side_file_warnings`, the
       same in `res_tool.py`; dev/mods.md "Links the report checks"): a number in `linkNvid`, `childNvid`,
       `weaponIndex` or `sfx` that the game does not have, a weapon or a sound of the mod no row uses (with the mod's
