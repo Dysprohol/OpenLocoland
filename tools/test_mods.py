@@ -2,6 +2,7 @@ r"""Differential test of the mods' merge: LocoFix's C++ (src/LocoFix/mods_merge.
 tools/res_tool.py's `mods`, so the two do not drift apart.
 
     python tools\test_mods.py [<objects.res>] [--restool-sample <folder RESTool's Unpack wrote for that objects.res>]
+                              [--round-trip <a mod folder>] ...
 
 Builds tools\test_mods.cpp (which includes mods_merge.h) with MSVC into build\tests, writes the cases
 below as mods folders into build\tests\mods (good mods, conflicts, errors, names and requires=, the
@@ -12,7 +13,9 @@ added with their numbers, the number table and the bytes written. Mods in RESToo
 restool_cases): the same, the game's own data written as those files and read back, the whole game as such
 a mod, each example mod in that form. Sizes a new type leaves out, measured from its picture (SIZE_CASES): the
 report word for word and the sizes in the merged file. nDir below 1 (NDIR_CASES): the report word for word, nDir and
-STAND in the merged file. What a mod gives that does nothing (WARN_CASES): the report word for word. Exits with 1 on a difference or when a case's report is not the one
+STAND in the merged file. What a mod gives that does nothing (WARN_CASES): the report word for word. Mods of JSON
+files (JSON_CASES): the report, the things' palette rows and names, the values. Each example mod (and each mod given
+with --round-trip) written as JSON files and back as tables by mod_convert.py: the same merged file. Exits with 1 on a difference or when a case's report is not the one
 expected.
 """
 import os
@@ -27,6 +30,8 @@ OUT_DIR = os.path.join(REPO, "build", "tests")
 TEST_EXE = os.path.join(OUT_DIR, "test_mods.exe")
 sys.path.insert(0, HERE)
 from build_locofix import vcvars32  # noqa: E402
+import mod_convert  # noqa: E402
+import mod_fields  # noqa: E402
 import res_tool  # noqa: E402
 
 INI = "[mod]\nname={0}\nversion=1.0\nauthor=test\n"
@@ -325,6 +330,170 @@ WARN_CASES = {
                     "it: light_start",
                     "p:gunn: icons\\gunn.png: no type gunn in this mod - the picture is never shown; named like it: gun",
                     "q: on - 0 new objects, 0 new weapons, 0 new sounds, 1 values"]),
+}
+
+
+# One file per thing (docs/dev/mods.md "One file per thing"): case -> (its mods, the report lines expected word for word,
+# the JSON things' palette and name lines expected, OpenLocoland's version given or None). The values are checked by
+# json_case_checks.
+MJ = '{"format": 1, "name": "%s"}'
+
+
+def jmod(name, manifest=None, **files):
+    """A mod folder of JSON files: mod.json (unless given) and the files named (objects/car.json as objects__car)."""
+    out = {"mod.json": manifest if manifest is not None else MJ % name}
+    out.update({k.replace("__", "/", 1) + ("" if "." in k.split("__")[-1] else ".json"): v for k, v in files.items()})
+    return out
+
+
+BS = "\\"
+JSON_CAR = """{
+  // the mortar car of the example, written in one file: its gun, the gun's weapon and the car's wreck in place
+  "format": 1, "$schema": "../schema/object.schema.json", "x-made-by": "hand",
+  "note": "a car with a gun",
+  "name": "j car", "spriteType": "U_Unit", "spriteClass": "B_Engine", "flags": "P_Map", "moveMask": "0x8",
+  "sizeX": 48, "sizeY": 32, "sizeZ": 20, "MaxHP": 50, "weaponIndex": "game:3", "linkOffsetZ": 11, "nDir": 32,
+  "imageFile": "vid/015wheel.vid",
+  "linkNvid": {
+    "name": "j gun", "spriteType": "U_Sprite", "spriteClass": "B_Object", "sizeX": 48, "sizeY": 42, "sizeZ": 30,
+    "nDir": 32, "imageFile": "vid/own.vid",
+    "weaponIndex": {"kind": "U_Unit", "battleRange": 600, "reloadTime": 6000, "buildTime": 40000, "lifeTime": null,},
+    "animations": {"STAND": {"frames": 1}, "FIGHT": {"frames": 6, "sfx": "boom", "childNvid": "game:342", "NoChild": 1}},
+    "palette": {"army": 2, "note": "offered, for the test"},
+  },
+  /* the car's own */
+  "animations": {
+    "STAND": {"frames": 1, "childCount": 1},
+    "ANI_DEATH": {"sfx": {"id": "crash", "param": 50, "file1": "wav/boom.wav"}, "childZ": 10,
+                  "childNvid": {"name": "j wreck", "spriteType": "U_Cannon", "nDir": 1, "sizeX": 16, "sizeY": 12, "sizeZ": 12,
+                                "imageFile": "vid/309expl.vid", "animations": {"DEATH": {"frames": 13}}}}
+  },
+  "palette": {"group": "GroupTrainCombat"},
+  "names": {"en": "J car", "pl": "Wagon J", "note": "two languages"},
+}
+"""
+JSON_CASES = {
+    "json-thing": ({"j": jmod("J", '{"format": 1, "name": "J", "version": "1.0", "order": ["car", "boom_box"], "x-tool": 1}',
+                              objects__car=JSON_CAR,
+                              objects__boom_box='{"format": 1, "base": "game:258", "maxHp": 41, "palette": false,'
+                                                ' "animations": {"FIGHT": {"sfx": "boom"}}}',
+                              sounds__boom='{"format": 1, "param": 50, "file1": "wav/boom.wav", "file2": "wav/001.wav"}',
+                              **{"vid/own.vid": b"not a picture", "wav/boom.wav": b"RIFF"})},
+                   [
+                     'j: on - 4 new objects, 1 new weapons, 2 new sounds, 195 values',
+                    ], [
+                     "palette j: car.link '' 2",
+                     "palette j: car.DEATH.child '-' 0",
+                     "palette j: car 'GroupTrainCombat' 0",
+                     "palette j: boom_box '-' 0",
+                     'name j: car en J car',
+                     'name j: car pl Wagon J',
+                    ], None),
+    "json-base": ({"a": mod("A", objects__tsv=mortar("thing")),
+                   "b": jmod("B", '{"format": 1, "name": "B", "depends": ["a"]}',
+                             objects__car='{"format": 1, "base": "game:25", "maxHp": 77, "animations": {"FIGHT": {"childZ": 2},'
+                                          ' "DEATH": null}, "weaponIndex": {"base": "game:5", "reloadTime": 2500}}',
+                             objects__copy='{"format": 1, "base": "a:thing", "maxHp": 9, "palette": {"group": "GroupTrainSupply"}}',
+                             objects__change258='{"format": 1, "changes": "game:258", "maxHp": 44, "linkNvid": {"base": "game:26"}}',
+                             weapons__faster='{"format": 1, "changes": "game:5", "battleRange": 650}')},
+                  [
+                    'a: on - 1 new objects, 0 new weapons, 0 new sounds, 12 values - no animation rows, so STAND 1 (a frame a direction): thing',
+                    'b: on - 3 new objects, 1 new weapons, 0 new sounds, 347 values',
+                   ], [
+                    "palette b: change258.link '-' 0",
+                    "palette b: copy 'GroupTrainSupply' 0",
+                   ], None),
+    "json-errors": ({k: jmod(k.upper(), **v) if "mod.ini" not in v else v for k, v in {
+        "a": {"objects__x": '{"format": 1, "maxhp": 5}'},
+        "b": {"objects__x": '{"format": 2, "maxHp": 5, "colour": "red"}'},
+        "c": {"objects__x": '{"maxHp": 5}'},
+        "d": {"objects__x": '{"format": 1,\n  "maxHp": 5\n  "speed": 3\n}'},
+        "e": {"objects__x": '{"format": 1, "imageFile": "vid' + BS + '015wheel.vid"}'},
+        "f": {"objects__x": '{"format": 1, /* the car\n "maxHp": 5}'},
+        "g": {"objects.tsv": "nvid\tmaxHp\ncar\t5\n", "objects__car": '{"format": 1, "maxHp": 6}'},
+        "h": {"objects__a": '{"format": 1}', "objects__b": '{"format": 1, "linkNvid": {"id": "a"}}'},
+        "i": {"mod.ini": INI.format("I"), "mod.json": '{"format": 1}'},
+        "k": {"mod.json": '{"format": 1, "requires": "a"}'},
+        "l": {"objects__x": '{"format": 1, "linkNvid": {"changes": "game:26"}}'},
+        "m": {"objects__x": '{"format": 1, "base": "y"}', "objects__y": '{"format": 1}'},
+        "n": {"objects__x": '{"format": 1, "palette": {"army": 5}}'},
+        "o": {"objects__x": '{"format": 1, "names": {"EN": "X"}}'},
+        "p": {"objects__x": '{"format": 1, "linkNvid": "nothing"}'},
+        "q": {"objects__x": '{"format": 1, "maxHp": "abc"}'},
+        "r": {"objects__x": '{"format": 1, "maxHp": true}'},
+        "s": {"objects__x": '{"format": 1, "maxHp": NaN}'},
+        "t": {"objects__1bad": '{"format": 1}'},
+        "u": {"mod.json": '{"format": 1, "order": ["car"]}', "objects__x": '{"format": 1}'},
+        "v": {"objects__x": '{"format": 1, "linkNvid": "game:abc"}'},
+        "w": {"objects__x": '{"format": 1, "animations": {"JUMP": {"frames": 1}}}'},
+        "x": {"objects__x": '{"format": 1, "name": "x\n'},
+        "y": {"objects__x": '{"format": 1} {}'},
+        "z": {"objects__x": '{format: 1}'},
+        "za": {"objects__x": '{"format": 1, "maxHp": 5, "MaxHP": 6}'},
+        "zb": {"objects__x": '{"format": 1, "maxHp": 5, "maxHp": 6}'},
+        "zc": {"objects.tsv": "nvid\tmaxHp\n258\t5\n", "objects__x": '{"format": 1, "changes": "game:258", "maxHp": 6}'},
+        "zd": {"objects__x": '{"format": 1, "id": "y"}'},
+        "ze": {"objects__x": '[1, 2]'},
+        "zf": {"objects__x": '{"format": 1, "weaponIndex": {"base": "game:99"}}'},
+        "zg": {"objects__x": '﻿{"format": 1, "maxHp": 5,}\n// end'},
+        "zh": {"objects__x": b'{"format": 1, "name": "\xff"}'},
+    }.items()}, [
+      'a: not loaded - objects\\x.json: maxhp: no field maxhp in an object type - maxHp?',
+      'b: not loaded - objects\\x.json: format 2: this OpenLocoland reads format 1 - the mod needs a newer one',
+      'c: not loaded - objects\\x.json: format: missing - every file says "format": 1',
+      'd: not loaded - objects\\x.json:3:3: a comma is missing before this',
+      'e: not loaded - objects\\x.json:1:32: a backslash JSON does not know: write a path with / (vid/my.vid), or \\\\',
+      'f: not loaded - objects\\x.json:1:15: a /* comment is never closed',
+      'g: not loaded - objects\\car.json: car is defined in objects.tsv:2 too - a name is defined once, in a table or in a JSON file',
+      'h: not loaded - objects\\b.json: linkNvid: a is defined twice - also in objects\\a.json',
+      'i: not loaded - mod.ini and mod.json both - a mod has one or the other',
+      'k: not loaded - mod.json: requires: no such key in a mod.json (format, id, name, version, author, description, openlocoland, depends, enabled, order, note)',
+      "l: not loaded - objects\\x.json: linkNvid.changes: only a file's own thing changes one that exists - a thing written in place is new",
+      "m: not loaded - objects\\x.json: base: 'y': game:<number> (game:25) or <mod>:<name> of a mod in depends - a thing of this mod is not a base yet",
+      "n: not loaded - objects\\x.json: palette.army: 5: 0 ours, 1 the enemy's, 2 neutral, 3 pirates",
+      'o: not loaded - objects\\x.json: names.EN: a language is its code: en, pl, de, cs, hu, ru',
+      "p: not loaded - objects\\x.json: linkNvid 'nothing': no object nothing in this mod",
+      "q: not loaded - objects\\x.json: maxHp 'abc': not a number",
+      'r: not loaded - objects\\x.json: maxHp: true where a value is expected',
+      's: not loaded - objects\\x.json: maxHp: NaN (not a number of JSON) where a value is expected',
+      "t: not loaded - objects\\1bad.json: '1bad' is not a name (a letter or _ first, then letters, digits, _ - .)",
+      'u: not loaded - mod.json: order: no objects\\car.json',
+      "v: not loaded - objects\\x.json: linkNvid: 'game:abc': the game's things are numbers (game:342)",
+      'w: not loaded - objects\\x.json: animations.JUMP: not an animation (STAND, STOP_MOVE, GO, START_MOVE, L_ROTATE, R_ROTATE, OPEN, CLOSE, FIGHT, SALUT, STAND_OPEN, LOAD, UNLOAD, WOUND, BIRTH, DEATH, DEATH2)',
+      'x: not loaded - objects\\x.json:1:25: a line break or a tab inside a text (write \\n or \\t)',
+      "y: not loaded - objects\\x.json:1:15: more after the end of the file's { }",
+      'z: not loaded - objects\\x.json:1:2: a key in "quotes" is expected here',
+      'za: not loaded - objects\\x.json: MaxHP: the field maxHp twice',
+      'zb: not loaded - objects\\x.json: maxHp: given twice',
+      "zc: not loaded - objects\\x.json: maxHp '6': this mod gives objects 258 maxHp another value already",
+      "zd: not loaded - objects\\x.json: id: 'y': a file's thing is named by the file (objects\\x.json is x)",
+      'ze: not loaded - objects\\x.json: the file holds a list [ ], not an object { }',
+      "zf: not loaded - objects\\x.json: weaponIndex.base: 'game:99': no weapon 99 in the game",
+      'zg: on - 1 new objects, 0 new weapons, 0 new sounds, 1 values - no animation rows, so STAND 1 (a frame a direction): x',
+      'zg:x: no nDir: one direction taken',
+      "zg:x: sizes 30 20 30 (a bush's) - it names no picture (imageFile)",
+      'zh: not loaded - objects\\x.json: not UTF-8 text',
+     ], [
+     ], None),
+    "json-manifest": ({"a": jmod("A", '{"format": 1, "name": "A", "enabled": false}'),
+                       "b": jmod("B", '{"format": 1, "name": "B", "openlocoland": "9.0"}'),
+                       "c": jmod("C", '{"format": 1, "name": "C", "openlocoland": "0.2.15", "scripts": ["day.lgc"], '
+                                      '"categories": {"x": 1}}', **{"scripts/day.lgc": "MapInit() {}"}),
+                       "d": jmod("D", '{"format": 1, "id": "e"}'),
+                       "e": jmod("E", '{"format": 1, "depends": ["c", "a"]}'),
+                       "f": jmod("F", '{"format": 1, "depends": "c"}')},
+                      [
+                        'a: off ("enabled": false in its mod.json)',
+                        'b: not loaded - mod.json: it needs OpenLocoland 9.0 or newer, this is 0.2.15',
+                        'c: on - 0 new objects, 0 new weapons, 0 new sounds, 0 values',
+                        "c:mod.json: scripts: a mod's scripts are not supported yet - the rest of the mod loads",
+                        "c:mod.json: categories: the palette's categories are not supported yet - the rest of the mod loads",
+                        "c:scripts: a mod's scripts are not supported yet - the folder is left alone, the rest of the mod loads",
+                        "d: not loaded - mod.json: id 'e': a mod's id is its folder's name (d)",
+                        'e: not loaded - needs the mod a, which is not loaded',
+                        'f: not loaded - mod.json: depends: a list of texts is expected (["a", "b"])',
+                       ], [
+                       ], "v0.2.15-beta.1 (3-gabc1234)"),
 }
 
 
@@ -649,6 +818,19 @@ USE_CASES = {
                                                            'u = GetModVid("e:" + n); t = GetModVid("f:car");\n'},
                                        "mods": {}}}},
                       ["use a mods\\a its script: mortar", "use b mods\\b its script: mortar", "use f - its script: car"]),
+    "use-json": ({"mods": {"jm": jmod("JM", objects__car='{"format": 1}')},
+                  "maps": {"m1": {"files": {"m1.mods": "1300\tjm:car\n"},
+                                  "mods": {"json-new": jmod("New", objects__x='{"format": 1}'),
+                                           "json-change": jmod("Change", objects__x='{"format": 1, "changes": "game:258", "maxHp": 5}'),
+                                           "json-part": jmod("Part", objects__x='{"format": 1, "changes": "game:258", '
+                                                                                '"animations": {"DEATH": {"childNvid": {"maxHp": 1}}}}'),
+                                           "json-bad": jmod("Bad", objects__x='{"format": 1,'),
+                                           "only-json": {"mod.json": MJ % "Only"}}}}},
+                 ["use jm mods\\jm its objects: car",
+                  "use json-bad maps\\m1\\mods\\json-bad kept - in the map's mods folder, it adds no object type",
+                  "use json-change maps\\m1\\mods\\json-change kept - in the map's mods folder, it adds no object type",
+                  "use only-json maps\\m1\\mods\\only-json kept - in the map's mods folder, it adds no object type",
+                  "left json-new", "left json-part"]),
     "use-leftover": ({"mods": {"used": {"mod.ini": "[mod]\nname=Used\nversion=1.1\n", "objects.tsv": mortar()},
                                "dep": mod("Dep", objects__tsv=mortar())},
                       "maps": {"m1": {"files": {"m1.mods": "1300\tused:mortar\n"},
@@ -675,7 +857,7 @@ USE_CASES = {
 def build_test_host():
     os.makedirs(OUT_DIR, exist_ok=True)
     source = os.path.join(HERE, "test_mods.cpp")
-    headers = [os.path.join(REPO, "src", "LocoFix", h) for h in ("mods_merge.h", "vid_sizes.h")]
+    headers = [os.path.join(REPO, "src", "LocoFix", h) for h in ("mods_merge.h", "vid_sizes.h", "mod_json.h", "mod_fields.h")]
     if os.path.isfile(TEST_EXE) and os.path.getmtime(TEST_EXE) >= max(os.path.getmtime(f) for f in [source] + headers):
         return
     bat = vcvars32()
@@ -704,8 +886,13 @@ def write_case(folder, mods):
                 f.write(data)
 
 
-def run_case(res_path, mods_dir, work, numbers, maps_dir=None):
-    """(report lines, added lines, bytes or None, number table text) of both."""
+def thing_line(line):
+    """A line test_mods.exe prints of a JSON thing's palette row or name."""
+    return line.startswith("palette ") or line.startswith("name ")
+
+
+def run_case(res_path, mods_dir, work, numbers, maps_dir=None, version=None):
+    """(report lines, added lines, bytes or None, number table text, the JSON things' palette and name lines) of both."""
     out_c, out_py = os.path.join(work, "c.res"), os.path.join(work, "py.res")
     num_in, num_c, num_py = (os.path.join(work, n) for n in ("numbers-in.tsv", "numbers-c.tsv", "numbers-py.tsv"))
     for p in (out_c, out_py, num_c, num_py):
@@ -713,17 +900,20 @@ def run_case(res_path, mods_dir, work, numbers, maps_dir=None):
             os.remove(p)
     with open(num_in, "w", encoding="utf-8", newline="\n") as f:
         f.write(numbers or "")
-    r = subprocess.run([TEST_EXE, res_path, mods_dir, out_c, num_in, num_c] + (["--maps", maps_dir] if maps_dir else []),
-                       capture_output=True, text=True, encoding="utf-8")
+    r = subprocess.run([TEST_EXE, res_path, mods_dir, out_c, num_in, num_c] + (["--maps", maps_dir] if maps_dir else []) +
+                       (["--version", version] if version else []), capture_output=True, text=True, encoding="utf-8")
     if r.returncode != 0:
         raise SystemExit(f"test_mods.exe failed: {r.stderr}")
     lines = r.stdout.splitlines()
-    c = ([l for l in lines if not l.startswith("added ")], [l for l in lines if l.startswith("added ")],
-         open(out_c, "rb").read() if os.path.exists(out_c) else None, open(num_c, "rb").read())
+    c = ([l for l in lines if not l.startswith("added ") and not thing_line(l)], [l for l in lines if l.startswith("added ")],
+         open(out_c, "rb").read() if os.path.exists(out_c) else None, open(num_c, "rb").read(), [l for l in lines if thing_line(l)])
+    things = {}
     data, report, applied, table = res_tool.apply_mods(open(res_path, "rb").read(), mods_dir, res_tool.read_numbers(num_in), maps_dir,
-                                                       os.path.dirname(os.path.abspath(res_path)))
+                                                       os.path.dirname(os.path.abspath(res_path)), version, things)
     res_tool.write_numbers(num_py, table)
-    py = (report, [f"added {f}:" + "".join(f" {n}={v}" for n, v in added) for f, added in applied], data, open(num_py, "rb").read())
+    py = (report, [f"added {f}:" + "".join(f" {n}={v}" for n, v in added) for f, added in applied], data, open(num_py, "rb").read(),
+          [line for f, _ in applied for line in [f"palette {f}: {i} '{g}' {a}" for i, g, a in things[f][0]] +
+           [f"name {f}: {i} {lang} {text}" for i, lang, text in things[f][1]]])
     return c, py
 
 
@@ -795,6 +985,142 @@ def exact_case(res_path, work, case, mods, expected, numbers=None):
     return not problems, py
 
 
+def json_case(res_path, work, case, mods, expected, things, version):
+    """One case of JSON_CASES: by both alike, the report and the things' lines as expected, and the values
+    json_case_checks wants. True when it passes."""
+    mods_dir = os.path.join(work, case)
+    write_case(mods_dir, mods)
+    c, py = run_case(res_path, mods_dir, work, None, None, version)
+    problems = []
+    gap = "\n          "
+    if c != py:
+        problems.append("C++ and Python differ:\n  C++:    " + gap.join(c[0] + c[1] + c[4]) + "\n  Python: " + gap.join(py[0] + py[1] + py[4]))
+    if expected is not None and py[0] != expected:
+        problems.append("expected:" + gap + gap.join(expected))
+    if things is not None and py[4] != things:
+        problems.append("expected things:" + gap + gap.join(things))
+    problems += json_case_checks(case, py)
+    print(f"{case}: {'ok' if not problems else 'FAILED'}" + "".join("\n  " + p for p in problems))
+    for line in py[0] + py[1] + py[4]:
+        print("    " + line)
+    return not problems
+
+
+def round_trip(res_path, work, folder):
+    r"""A mod in its three forms: as it is (tables), written as JSON files (mod_convert.py to-json) and those written
+    back as tables (to-tables). Each merged by both alike; the JSON form and the tables written back give the same
+    objects.res, the same new types with the same numbers and the same report line as the mod as it is. True when
+    they do."""
+    name = os.path.basename(os.path.normpath(folder))
+    case = "round-trip-" + name
+    base = os.path.join(work, case)
+    if os.path.isdir(base):
+        shutil.rmtree(base)
+    forms = {"tables": os.path.join(base, "tables"), "json": os.path.join(base, "json"), "back": os.path.join(base, "back")}
+    shutil.copytree(folder, os.path.join(forms["tables"], name))
+    mod_convert.to_json(folder, os.path.join(forms["json"], name))
+    mod_convert.to_tables(os.path.join(forms["json"], name), os.path.join(forms["back"], name), res_path)
+    runs = {form: run_case(res_path, d, work, None) for form, d in forms.items()}
+    problems = []
+    for form, (c, py) in runs.items():
+        if c != py:
+            problems.append(f"{form}: C++ and Python differ")
+        if not py[0] or not py[0][0].startswith(f"{name}: on"):
+            problems.append(f"{form}: {py[0][:1]}")
+    t = runs["tables"][1]
+    for form in ("json", "back"):
+        py = runs[form][1]
+        if py[2] != t[2]:
+            problems.append(f"{form}: not the same objects.res as the tables")
+        if py[1] != t[1] or py[3] != t[3]:
+            problems.append(f"{form}: not the same new types and numbers ({py[1]})")
+        if py[0][:1] != t[0][:1]:
+            problems.append(f"{form}: another report line: {py[0][:1]}")
+    print(f"{case}: {'ok' if not problems else 'FAILED'}" + "".join("\n  " + p for p in problems))
+    for form in forms:
+        print(f"    {form}: " + "; ".join(runs[form][1][0][:1] + runs[form][1][1]))
+    print(f"    json things: {len(runs['json'][1][4])} palette rows and names, files: " +
+          ", ".join(sorted(os.path.relpath(os.path.join(r, f), forms["json"]) for r, _, fs in os.walk(forms["json"]) for f in fs
+                           if f.endswith(".json"))))
+    return not problems
+
+
+def doc_example():
+    r"""The worked example of docs/MODDING.md "One file per object" as a mod: its JSON blocks in order are mod.json, the
+    mortar car's objects\car.json and weapons\faster_mortars.json; the gun's picture is the example mod's."""
+    text = open(os.path.join(REPO, "docs", "MODDING.md"), encoding="utf-8").read()
+    section = text[text.index("## One file per object"):]
+    section = section[:section.index("\n## ", 10)]
+    blocks = [b.split("```", 1)[0] for b in section.split("```json\n")[1:]]
+    picture = open(os.path.join(REPO, "examples", "mods", "mortar-test", "vid", "mortar_gun.vid"), "rb").read()
+    return {"mortar-test": {"mod.json": blocks[0], "objects/car.json": blocks[1], "weapons/faster_mortars.json": blocks[2],
+                            "vid/mortar_gun.vid": picture}}
+
+
+def json_case_checks(case, py):
+    """The values a JSON case must give in the merged file, beyond the report (the problems)."""
+    if not py[2]:
+        return []
+    t = res_tool.read_tables(py[2])
+    objects = {r["nvid"]: r for r in t["objects"]}
+    anims = {(r["nvid"], r["anim"]): r for r in t["animations"]}
+    numbers = {k: str(v) for line in py[1] for k, v in (p.split("=") for p in line.split(":", 1)[1].split())}
+    problems = []
+
+    def want(what, got, expected):
+        if got != expected:
+            problems.append(f"{what}: {got}, expected {expected}")
+    if case == "json-thing":
+        car, gun, wreck = objects[numbers["car"]], objects[numbers["car.link"]], objects[numbers["car.DEATH.child"]]
+        want("car", (car["maxHp"], car["linkNvid"], car["weaponIndex"], car["imageFile"], car["name"]),
+             ("50", numbers["car.link"], "3", r"vid\015wheel.vid", "j car"))
+        weapon = t["weapons"][int(gun["weaponIndex"])]
+        want("the gun's weapon", (gun["imageFile"], weapon["battleRange"], weapon["buildTime"], weapon["lifeTime"]),
+             (r"mods\j\vid\own.vid", "600", "40000", "0"))
+        fight, death = anims[(numbers["car.link"], "FIGHT")], anims[(numbers["car"], "DEATH")]
+        boom = t["sounds"][int(fight["sfx"])]
+        crash = t["sounds"][int(death["sfx"])]
+        want("sounds", (boom["file1"], boom["file2"], crash["file1"], fight["childNvid"], fight["childCount"]),
+             (r"mods\j\wav\boom.wav", r"wav\001.wav", r"mods\j\wav\boom.wav", "342", "1"))
+        want("the wreck", (death["childNvid"], wreck["imageFile"], anims[(numbers["car.DEATH.child"], "DEATH")]["frames"]),
+             (numbers["car.DEATH.child"], r"vid\309expl.vid", "13"))
+        box, game258 = objects[numbers["boom_box"]], objects["258"]
+        want("the box from 258", (box["maxHp"], box["sizeX"], box["imageFile"], box["weaponIndex"]),
+             ("41", game258["sizeX"], game258["imageFile"], game258["weaponIndex"]))
+    if case == "json-base":
+        car, game25 = objects[numbers["car"]], objects["25"]
+        want("the car from 25", (car["maxHp"], car["sizeX"], car["speed"], car["imageFile"]),
+             ("77", game25["sizeX"], game25["speed"], game25["imageFile"]))
+        f25, f = anims[("25", "FIGHT")], anims[(numbers["car"], "FIGHT")]
+        want("FIGHT merged", (f["childZ"], f["sfx"], f["childNvid"], f["frames"]), ("2", f25["sfx"], f25["childNvid"], f25["frames"]))
+        want("DEATH taken away", (numbers["car"], "DEATH") in anims, False)
+        weapon, w5 = t["weapons"][int(car["weaponIndex"])], t["weapons"][5]
+        want("the weapon from 5", (weapon["reloadTime"], weapon["ammo"], weapon["kind"], w5["battleRange"]),
+             ("2500", w5["ammo"], w5["kind"], "650"))
+        copy, thing = objects[numbers["copy"]], objects[numbers["thing"]]
+        want("the copy of a:thing", (copy["maxHp"], copy["sizeZ"], copy["weaponIndex"]), ("9", thing["sizeZ"], thing["weaponIndex"]))
+        want("258 changed", (objects["258"]["maxHp"], objects["258"]["linkNvid"]), ("44", numbers["change258.link"]))
+    if case == "json-doc-example":   # the example's mortar car: VID 25 with a gun of VID 26, as the tables write it
+        car, gun = objects[numbers["car"]], objects[numbers["car_gun"]]
+        game25, game26 = objects["25"], objects["26"]
+        for column in res_tool.COLUMNS["objects"][2:]:
+            if column not in ("linkNvid", "imageFile"):
+                want(f"car {column}", car[column], game25[column])
+            if column not in ("weaponIndex", "imageFile"):
+                want(f"gun {column}", gun[column], game26[column])
+        want("the car's gun and the gun's picture", (car["linkNvid"], gun["imageFile"]),
+             (numbers["car_gun"], r"mods\mortar-test\vid\mortar_gun.vid"))
+        weapon, w5 = t["weapons"][int(gun["weaponIndex"])], t["weapons"][5]
+        for column in res_tool.COLUMNS["weapons"][1:]:
+            want(f"weapon {column}", weapon[column], {"detectRange": "700", "reloadTime": "6000", "buildTime": "40000",
+                                                      "unknown_40": "70"}.get(column, w5[column] if column != "reloadTime" else ""))
+        want("weapon 5 changed", w5["reloadTime"], "2500")
+        fight = anims[(numbers["car_gun"], "FIGHT")]
+        want("the gun's FIGHT", tuple(fight[c] for c in ("frames", "sfx", "childForward", "childSide", "childZ", "childNvid")),
+             ("6", "52", "17", "0", "29", "342"))
+    return problems
+
+
 def use_case(work, case, layout, expected):
     """One case of USE_CASES: the mods the map m1 uses, by both; True when they agree and give what is expected."""
     game = os.path.join(work, case)
@@ -831,13 +1157,23 @@ def main(argv):
     if "--restool-sample" in argv[:-1]:   # a folder RESTool's Unpack wrote for this objects.res: compared byte for byte
         at = argv.index("--restool-sample")
         sample, argv = argv[at + 1], argv[:at] + argv[at + 2:]
+    round_trips = []   # more mods to write as JSON and back (a modder's, outside the repository)
+    while "--round-trip" in argv[:-1]:
+        at = argv.index("--round-trip")
+        round_trips.append(argv[at + 1])
+        argv = argv[:at] + argv[at + 2:]
     res_path = argv[0] if argv else os.path.join(REPO, "build", "game", "objects.res")
     if not os.path.isfile(res_path):
         sys.exit(f"{res_path} not found - build a game first (tools\\build.py) or name an objects.res")
+    # the one description of the fields: mod_fields.h and the schemas made from it as it is now (decision 10 of the plan)
+    drifted = mod_fields.check()
+    print("fields: " + ("ok - src/LocoFix/mod_fields.h and docs/schema/ are what tools/mod_fields.py makes" if not drifted else
+                        "FAILED\n  " + "\n  ".join(os.path.relpath(p, REPO) + " is not what tools/mod_fields.py makes - run it"
+                                                   for p in drifted)))
     build_test_host()
     work = os.path.join(OUT_DIR, "mods")
     os.makedirs(work, exist_ok=True)
-    failures = 0
+    failures = int(bool(drifted))
     cases = dict(CASES)
     cases.update(RT_CASES)
     examples = os.path.join(REPO, "examples", "mods")
@@ -934,12 +1270,21 @@ def main(argv):
     for case, (mods, expected) in WARN_CASES.items():
         failures += not exact_case(res_path, work, case, mods, expected)[0]
         cases[case] = None
+    for case, (mods, expected, things, version) in dict(JSON_CASES, **{"json-doc-example": (doc_example(), None, [
+            "palette mortar-test: car_gun '-' 0", "palette mortar-test: car 'GroupTrainCombat' 0",
+            "name mortar-test: car en Charybdis mortar car", "name mortar-test: car pl Wagon z moździerzem Charybdy"], None)}).items():
+        failures += not json_case(res_path, work, case, mods, expected, things, version)
+        cases[case] = None
+    for folder in [os.path.join(examples, n) for n in sorted(os.listdir(examples))] + round_trips:
+        failures += not round_trip(res_path, work, folder)
+        cases["round-trip " + folder] = None
     count, failed = restool_cases(res_path, work, sample)
     cases.update((f"restool {i}", None) for i in range(count))
     failures += failed
     for case, (layout, expected) in USE_CASES.items():
         failures += not use_case(work, case, layout, expected)
         cases[case] = None
+    cases["fields"] = None
     print(f"{len(cases) - failures} of {len(cases)} cases agree")
     return 1 if failures else 0
 

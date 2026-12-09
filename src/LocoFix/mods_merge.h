@@ -3,11 +3,11 @@
 // bytes and the same report. Nothing of the game here - only the file's layout - so the test builds it
 // alone.
 //
-// A mod is a folder of <game>\mods with a mod.ini (or of maps\<map>\mods, a mod the map brings along:
+// A mod is a folder of <game>\mods with a mod.ini or a mod.json (or of maps\<map>\mods, a mod the map brings along:
 // mod_sources); its objects.tsv, animations.tsv, weapons.tsv,
 // sounds.tsv and constants.tsv (UTF-8, res_tool's columns, only the rows and columns it changes) are
 // applied in that order (with what RESTool's OBJ.ini, WEAP.ini, SFX.ini and CNST.ini give them, after each table's
-// .tsv: read_restool), the mods in the order of their folders' names, each after the mods its requires=
+// .tsv: read_restool, and then its JSON files, a thing each: read_json), the mods in the order of their folders' names, each after the mods its requires=
 // names. A mod names what it adds (an object type, a weapon, a sound) and the merge numbers it: new object
 // types get free numbers of POOL_FIRST..POOL_LAST, kept from one merge to the next in numbers.tsv, new
 // weapons and sounds the next indices; a cell that refers to one takes a number (the game's), a name (the
@@ -20,6 +20,8 @@
 
 #include <windows.h>
 
+#include "mod_fields.h"
+#include "mod_json.h"
 #include "vid_sizes.h"
 
 #include <algorithm>
@@ -39,70 +41,9 @@ constexpr int POOL_FIRST = 1300, POOL_LAST = 2047;   // the numbers new object t
 constexpr size_t OBJ_FIXED = 0x26c, OBJ_ANIMS = 0x74;
 constexpr int SOUND_FILES = 8;
 
-const char* const ANIMATIONS[17] = {"STAND", "STOP_MOVE", "GO", "START_MOVE", "L_ROTATE", "R_ROTATE", "OPEN", "CLOSE", "FIGHT",
-                                    "SALUT", "STAND_OPEN", "LOAD", "UNLOAD", "WOUND", "BIRTH", "DEATH", "DEATH2"};
-// The names a column of engine values takes - res_tool.py's CLASS_NAMES, SPRITE_TYPES, OBJECT_FLAGS, WEAPON_FLAGS and
-// BEHAVES, entry for entry (docs/MODDING-constants.md: where each comes from). A value has several spellings, read in
-// small or capital letters; `written` marks the one res_tool writes, which the errors list.
-struct ClassName {
-    int value;
-    const char* name;
-    bool written;
-};
-const ClassName CLASSES[] = {{0, "B_Terrain", true}, {0, "TERRAIN", false}, {1, "B_Object", true}, {1, "OBJECT", false},
-                           {2, "B_Unit", true}, {2, "UNIT", false}, {2, "B_Monster", false}, {3, "B_Building", true},
-                           {3, "BUILDING", false}, {4, "B_Plane", true}, {4, "AVIA", false}, {4, "B_AVIA", false}, {5, "B_Cannon", true},
-                           {5, "CANNON", false}, {6, "B_Primitive", true}, {6, "PRIMITIVE", false}, {7, "B_Man", true},
-                           {8, "B_BuildedTerrain", true}, {9, "B_Sprite", true}, {9, "SPRITE", false}, {10, "B_Frame", true},
-                           {10, "FRAME", false}, {12, "B_Linker", true}, {12, "LINKER", false}, {19, "B_Text", true}, {19, "TEXT", false},
-                           {20, "B_CivRobot", true}, {20, "CIV_ROBOT", false}, {20, "B_CIV_ROBOT", false}, {21, "B_Engine", true},
-                           {21, "ENGINE", false}, {22, "B_Rail", true}, {22, "RAIL", false}, {23, "B_Region", true},
-                           {23, "REGION", false}, {24, "B_Depo", true}, {24, "DEPO", false}, {25, "B_Creature", true},
-                           {25, "CREATURE", false}, {26, "B_Balloon", true}, {26, "BALLOON", false}, {27, "B_BigMissile", true},
-                           {27, "MISSILE", false}, {27, "B_MISSILE", false}};
-// Columns that are sets of bits: names joined by | (U_Unit|U_Avia), a bit with no name a hex number among them
-// (U_Unit|0x100), a number alone as it is.
-struct BitName {
-    uint32_t bit;
-    const char* name;
-    bool written;
-};
-const BitName SPRITE_TYPES[] = {{0x1u, "U_Terrain", true}, {0x1u, "TERRAIN", false}, {0x2u, "U_Object", true}, {0x2u, "OBJECT", false},
-                              {0x4u, "U_Unit", true}, {0x4u, "UNIT", false}, {0x4u, "U_Monster", false}, {0x8u, "U_Avia", true},
-                              {0x8u, "AVIA", false}, {0x10u, "U_Menu", true}, {0x10u, "MENU", false}, {0x20u, "U_RailWay", true},
-                              {0x20u, "RAILWAY", false}, {0x40u, "U_Region", true}, {0x40u, "REGION", false}, {0x80u, "U_TACTIC", true},
-                              {0x80u, "TACTIC", false}, {0x200u, "U_Cannon", true}, {0x200u, "CANNON", false}, {0x400u, "U_Sprite", true},
-                              {0x400u, "SPRITE", false}};
-const BitName OBJECT_FLAGS[] = {{0x1u, "P_RandBirth", true}, {0x2u, "P_Gravity", true}, {0x4u, "P_Gravity2", true},
-                              {0x8u, "P_BuildSizeToGridZ", true}, {0x8u, "RAISES_GROUND", false}, {0x10u, "P_Track", true},
-                              {0x20u, "P_BuildVidZToGridZ", true}, {0x40u, "P_Map", true}, {0x40u, "IN_GRID", false},
-                              {0x40u, "P_Hash", false}, {0x80u, "P_BirthAsSmoke", true}, {0x100u, "P_Noise", true},
-                              {0x100u, "SCATTER", false}, {0x200u, "P_ZeroZ", true}, {0x200u, "ON_GROUND", false},
-                              {0x400u, "P_RandSpeed", true}, {0x400u, "HIDE", false}, {0x800u, "P_Gamma", true},
-                              {0x800u, "OWN_COLOURS", false}, {0x1000u, "P_Wind", true}, {0x1000u, "WIND", false},
-                              {0x2000u, "P_SkipMapEd", true}, {0x4000u, "P_Crush", true}, {0x4000u, "RUN_OVER", false},
-                              {0x8000u, "P_AlwaysTop", true}, {0x8000u, "ON_TOP", false}, {0x10000u, "P_Wave", true},
-                              {0x10000u, "BOBBING", false}, {0x20000u, "P_InvisibleForEnemy", true}, {0x20000u, "OWN_ARMY_ONLY", false},
-                              {0x40000u, "P_CreateChildEnd", true}, {0x80000u, "P_VertDir", true},
-                              {0x100000u, "P_MoveWithAnyDirection", true}, {0x200000u, "P_Blur", true}, {0x400000u, "P_RandZSpeed", true},
-                              {0x800000u, "P_DblLight", true}, {0x1000000u, "P_OnePhase", true}, {0x2000000u, "P_NotChangeLinkerCoor", true},
-                              {0x2000000u, "GROUND_VARIANT", false}, {0x4000000u, "P_RadialDamage", true},
-                              {0x4000000u, "DAMAGE_FALLOFF", false}, {0x8000000u, "P_SelfMoving", true}, {0x10000000u, "P_Bounce", true},
-                              {0x20000000u, "P_HardwareDirect", true}, {0x40000000u, "P_Ground", true},
-                              {0x40000000u, "P_MappedBuild", false}, {0x80000000u, "P_NotDamageForFriend", true},
-                              {0x80000000u, "SPARE_OWN_ARMY", false}};
-const BitName WEAPON_FLAGS[] = {{0x1u, "P_AnyDirFire", true}, {0x2u, "P_FrontEye", true}, {0x4u, "P_DirectHead", true},
-                              {0x8u, "P_RandomTarget", true}, {0x10u, "P_InTurn", true}, {0x20u, "P_SelfDirecting", true},
-                              {0x40u, "P_Moved", true}, {0x40u, "PUSHABLE", false}, {0x80u, "P_AttackAnyArmy", true},
-                              {0x100u, "P_Thrower", true}, {0x200u, "P_Pusher", true}, {0x400u, "P_NotBreakAnimation", true},
-                              {0x800u, "P_HomoRotate", true}, {0x1000u, "P_MoveWithAnyDirection", true},
-                              {0x2000u, "P_HaveHeadToFlagman", true}, {0x4000u, "P_HpToDirection", true},
-                              {0x8000u, "P_NotStopInAttack", true}, {0x10000u, "P_ImmediateFireToDirection", true},
-                              {0x20000u, "P_Crusher", true}};
-const BitName BEHAVES[] = {{0x1u, "beh_aggressive", true}, {0x1u, "AGGRESSIVE", false}, {0x2u, "beh_active", true},
-                         {0x2u, "ACTIVE", false}, {0x4u, "beh_careful", true}, {0x4u, "CAREFUL", false}, {0x8u, "BEH_HAUNT", true},
-                         {0x8u, "HAUNT", false}, {0x8u, "beh_random_move", false}, {0x10u, "BEH_BIGFIRE", true},
-                         {0x10u, "BIGFIRE", false}};
+// The names of the engine's values and the tables' columns - CLASSES, SPRITE_TYPES, OBJECT_FLAGS, WEAPON_FLAGS, BEHAVES,
+// ANIMATIONS, COLUMN_ALIASES, OBJECT_COLUMNS ..., REFERENCES - are mod_fields.h, made by tools/mod_fields.py from the one
+// description res_tool.py reads too (docs/dev/mods.md "One description of the fields").
 struct BitSet {
     char kind;
     const BitName* names;
@@ -118,58 +59,6 @@ inline const BitSet* bit_set(char kind) {
         if (b.kind == kind) return &b;
     return nullptr;
 }
-
-// A column: its kind (i int, h int in hex, f float, c class, b raw bytes in hex, t text, p byte, a animation,
-// u o w e a set of bits: BIT_SETS)
-// and where it is in the record (objects: in the part after the name; weapons: in the record).
-struct Column {
-    const char* name;
-    char kind;
-    int offset;
-    int size;
-};
-// res_tool.py's COLUMN_ALIASES: RESTool's names of the same fields, taken in a mod table's header in their place.
-struct ColumnAlias {
-    const char* table;
-    const char* restool;
-    const char* ours;
-};
-const ColumnAlias COLUMN_ALIASES[] = {{"objects", "NVid", "nvid"}, {"objects", "Name", "name"}, {"objects", "SpriteType", "spriteType"},
-                                      {"objects", "SpriteClass", "spriteClass"}, {"objects", "Property", "flags"},
-                                      {"objects", "MoveMask", "moveMask"}, {"objects", "MaxHP", "maxHp"}, {"objects", "MaxSpeed", "speed"},
-                                      {"objects", "MaxZSpeed", "speedZ"}, {"objects", "RotationPeriod", "rotateTime"},
-                                      {"objects", "NWeapon", "weaponIndex"}, {"objects", "DeathRange", "damageRadius"},
-                                      {"objects", "DeathDamage", "damage"}, {"objects", "LinkVid", "linkNvid"}, {"objects", "TopZ", "altitude"},
-                                      {"objects", "NoDir", "nDir"}, {"objects", "VidName", "imageFile"}, {"animations", "NVid", "nvid"},
-                                      {"animations", "NoFrame", "frames"}, {"animations", "SFX", "sfx"}, {"animations", "ChildX", "childForward"},
-                                      {"animations", "ChildY", "childSide"}, {"animations", "ChildZ", "childZ"},
-                                      {"animations", "ChildVid", "childNvid"}, {"animations", "NoChild", "childCount"},
-                                      {"weapons", "SpriteType", "kind"}, {"weapons", "Property", "flags"}, {"weapons", "Length", "length"},
-                                      {"weapons", "Weight", "mass"}, {"weapons", "Power", "power"}, {"weapons", "DetectRange", "detectRange"},
-                                      {"weapons", "BattleRange", "battleRange"}, {"weapons", "WeaponAim", "aim"},
-                                      {"weapons", "ReloadTime", "reloadTime"}, {"weapons", "BuildTime", "buildTime"},
-                                      {"weapons", "DefaultArmy", "army"}, {"weapons", "DefaultBehave", "behave"}};
-
-const Column OBJECT_COLUMNS[] = {
-    {"spriteType", 'u', 0x00, 4},  {"spriteClass", 'c', 0x04, 4}, {"flags", 'o', 0x08, 4},        {"moveMask", 'h', 0x0c, 4},
-    {"sizeX", 'f', 0x10, 4},       {"sizeY", 'f', 0x14, 4},       {"sizeZ", 'f', 0x18, 4},        {"maxHp", 'i', 0x1c, 4},
-    {"speed", 'f', 0x20, 4},       {"speedZ", 'f', 0x24, 4},      {"acceleration", 'f', 0x28, 4}, {"deceleration", 'f', 0x2c, 4},
-    {"rotateTime", 'f', 0x30, 4},  {"weaponIndex", 'i', 0x34, 4}, {"damageRadius", 'f', 0x38, 4}, {"damage", 'i', 0x3c, 4},
-    {"linkOffsetX", 'f', 0x40, 4}, {"linkOffsetY", 'f', 0x44, 4}, {"linkOffsetZ", 'f', 0x48, 4},  {"linkNvid", 'i', 0x4c, 4},
-    {"altitude", 'f', 0x50, 4},    {"unknown_54", 'b', 0x54, 28}, {"nDir", 'i', 0x70, 4},         {"gammaR", 'i', 0x250, 4},
-    {"gammaG", 'i', 0x254, 4},     {"gammaB", 'i', 0x258, 4},     {"gammaA", 'i', 0x25c, 4},      {"scaleX", 'f', 0x260, 4},
-    {"scaleY", 'f', 0x264, 4},     {"scaleZ", 'f', 0x268, 4},     {"name", 't', -1, 0},           {"imageFile", 't', -2, 0}};
-const Column ANIM_COLUMNS[] = {{"frames", 'i', 0, 4},      {"sfx", 'i', 1, 4},        {"childForward", 'f', 2, 4}, {"childSide", 'f', 3, 4},
-                               {"childZ", 'f', 4, 4},      {"childNvid", 'i', 5, 4},  {"childCount", 'i', 6, 4}};
-const Column WEAPON_COLUMNS[] = {
-    {"kind", 'u', 0x00, 4},        {"flags", 'w', 0x04, 4},     {"length", 'f', 0x08, 4},     {"mass", 'f', 0x0c, 4},
-    {"power", 'f', 0x10, 4},       {"detectRange", 'f', 0x14, 4}, {"battleRange", 'f', 0x18, 4}, {"aim", 'f', 0x1c, 4},
-    {"reloadTime", 'i', 0x20, 4},  {"buildTime", 'i', 0x24, 4}, {"lifeTime", 'i', 0x28, 4},   {"ammo", 'i', 0x2c, 4},
-    {"army", 'i', 0x30, 4},        {"behave", 'e', 0x34, 4},    {"iconFrame", 'i', 0x38, 4},  {"priority", 'i', 0x3c, 4},
-    {"unknown_40", 'f', 0x40, 4}};
-const Column SOUND_COLUMNS[] = {{"param", 'p', 0, 1},  {"file1", 't', 0, 0}, {"file2", 't', 1, 0}, {"file3", 't', 2, 0}, {"file4", 't', 3, 0},
-                                {"file5", 't', 4, 0},  {"file6", 't', 5, 0}, {"file7", 't', 6, 0}, {"file8", 't', 7, 0}};
-const Column CONSTANT_COLUMNS[] = {{"value", 'i', 0, 4}};
 
 struct Object {
     int32_t nvid = 0;
@@ -556,10 +445,7 @@ inline bool anim_index(const std::string& text, int& out) {
             out = i;
             return true;
         }
-    // export.lgc's other names of the same animations (res_tool's ANIMATION_ALIASES)
-    static const struct { const char* name; int value; } aliases[] = {
-        {"BUILD", 1}, {"HIT", 7}, {"LINK", 11}, {"LAZY", 12}, {"CLASH", 12}};
-    for (const auto& a : aliases)
+    for (const AnimationAlias& a : ANIMATION_ALIASES)   // export.lgc's other names of the same animations
         if (t == a.name) {
             out = a.value;
             return true;
@@ -594,6 +480,10 @@ struct Tsv {
     // field in that file (0 and "" for a cell the record does not give). Both empty for a .tsv.
     std::string file;
     std::vector<std::vector<std::pair<int, std::string>>> given;
+    // What a JSON file gives a table (read_json): for each row each cell's path in the file ("linkNvid.maxHp"; "" for a
+    // cell it does not give), the key's the thing's own path ("" for the file's thing). Empty for a .tsv; the rows'
+    // lines are 0.
+    std::vector<std::vector<std::string>> labels;
 };
 inline bool read_tsv(const std::string& path, const std::string& shown, Tsv& tsv, std::string& why) {
     std::string text;
@@ -675,6 +565,115 @@ inline bool good_folder_name(const std::string& n) {
     return true;
 }
 
+inline bool good_id(const std::string& n);   // below
+constexpr int JSON_FORMAT = 1;                // the JSON files' format this reader knows (res_tool.py JSON_FORMAT)
+
+// A JSON number that is a whole number (res_tool.py json_count).
+inline bool json_count(const mod_json::Value& v, long long& out) {
+    return v.kind == mod_json::Value::Number && v.text.find_first_of("xX") == std::string::npos && parse_int(v.text, out);
+}
+
+// A file's "format": 1 (res_tool.py check_format); false and `why` for none, one that is not a whole number, or one this
+// reader does not know.
+inline bool check_format(const mod_json::Value& top, const std::string& shown, std::string& why) {
+    const mod_json::Value* v = top.get("format");
+    long long n = 0;
+    if (!v) why = shown + ": format: missing - every file says \"format\": " + std::to_string(JSON_FORMAT);
+    else if (!json_count(*v, n)) why = shown + ": format: " + mod_json::what(*v) + " where a whole number is expected";
+    else if (n > JSON_FORMAT)
+        why = shown + ": format " + std::to_string(n) + ": this OpenLocoland reads format " + std::to_string(JSON_FORMAT) +
+              " - the mod needs a newer one";
+    else if (n < 1) why = shown + ": format " + std::to_string(n) + ": not a format (the first is 1)";
+    return why.empty();
+}
+
+// A mod's manifest: mod.json, or mod.ini (res_tool.py manifest_of). `keys` as read_mod_ini gives them (name, version,
+// author, description, requires - a comma list -, enabled - "0" for a mod switched off -, openlocoland); `why` the
+// mistake of a mod.json (or of having both), which leaves the mod out.
+struct Manifest {
+    std::map<std::string, std::string> keys;
+    std::string file = "mod.ini";
+    std::vector<std::string> order;   // mod.json's "order": the objects\ files read first, in that order
+    std::vector<std::string> notes;   // what it keeps for later (scripts, categories), for the report
+};
+inline Manifest read_manifest(const std::string& folder, std::string& why) {
+    Manifest m;
+    why.clear();
+    const std::string json_path = folder + "\\mod.json", ini_path = folder + "\\mod.ini";
+    if (!is_file(json_path)) {
+        if (is_file(ini_path)) m.keys = read_mod_ini(ini_path);
+        return m;
+    }
+    m.file = "mod.json";
+    if (is_file(ini_path)) {
+        why = "mod.ini and mod.json both - a mod has one or the other";
+        return m;
+    }
+    std::string data;
+    mod_json::Value top;
+    if (!read_file(json_path, data)) data.clear();
+    if (!mod_json::read(data, "mod.json", top, why)) return m;
+    if (top.kind != mod_json::Value::Object) {
+        why = "mod.json: the file holds " + mod_json::what(top) + ", not an object { }";
+        return m;
+    }
+    if (!check_format(top, "mod.json", why)) return m;
+    const size_t slash = folder.find_last_of("\\/");
+    const std::string id = slash == std::string::npos ? folder : folder.substr(slash + 1);
+    std::vector<std::string> seen;
+    for (const auto& [key, value] : top.members) {
+        if (std::find(seen.begin(), seen.end(), key) != seen.end()) {
+            why = "mod.json: " + key + ": given twice";
+            return m;
+        }
+        seen.push_back(key);
+        if (key == "format" || key == "$schema" || key == "note" || key.compare(0, 2, "x-") == 0) continue;
+        if (key == "id" || key == "name" || key == "version" || key == "author" || key == "description" || key == "openlocoland") {
+            if (value.kind != mod_json::Value::String) {
+                why = "mod.json: " + key + ": " + mod_json::what(value) + " where a text is expected";
+                return m;
+            }
+            if (key == "id" && value.text != id) {
+                why = "mod.json: id '" + value.text + "': a mod's id is its folder's name (" + id + ")";
+                return m;
+            }
+            if (key != "id") m.keys[key] = trim(value.text);
+        } else if (key == "depends" || key == "order") {
+            bool list = value.kind == mod_json::Value::Array;
+            for (const mod_json::Value& v : value.items) list = list && v.kind == mod_json::Value::String;
+            if (!list) {
+                why = "mod.json: " + key + ": a list of texts is expected ([\"a\", \"b\"])";
+                return m;
+            }
+            std::string joined;
+            for (const mod_json::Value& v : value.items) {
+                if (key == "depends" ? !good_folder_name(v.text) : !good_id(v.text)) {
+                    why = "mod.json: " + key + ": '" + v.text + "' is not " +
+                          (key == "depends" ? "a mod's id (letters a-z, digits, - and _)" : "a thing's name");
+                    return m;
+                }
+                joined += (joined.empty() ? "" : ", ") + v.text;
+                if (key == "order") m.order.push_back(v.text);
+            }
+            if (key == "depends") m.keys["requires"] = joined;
+        } else if (key == "enabled") {
+            if (value.kind != mod_json::Value::True && value.kind != mod_json::Value::False) {
+                why = "mod.json: enabled: " + mod_json::what(value) + " where true or false is expected";
+                return m;
+            }
+            m.keys["enabled"] = value.kind == mod_json::Value::True ? "1" : "0";
+        } else if (key == "scripts" || key == "categories") {
+            m.notes.push_back("mod.json: " + key + ": " + (key == "scripts" ? "a mod's scripts are" : "the palette's categories are") +
+                              " not supported yet - the rest of the mod loads");
+        } else {
+            why = "mod.json: " + key + ": no such key in a mod.json (format, id, name, version, author, description, openlocoland, "
+                  "depends, enabled, order, note)";
+            return m;
+        }
+    }
+    return m;
+}
+
 // The subfolders of a folder, not those starting with . or _, by name (case ignored first).
 inline std::vector<std::string> mod_folders_any(const std::string& dir) {
     std::vector<std::string> out;
@@ -693,7 +692,7 @@ inline std::vector<std::string> mod_folders_any(const std::string& dir) {
     return out;
 }
 
-// The mods of a mods folder: its subfolders with a mod.ini, not those starting with . or _, by name.
+// The mods of a mods folder: its subfolders with a mod.ini or a mod.json, not those starting with . or _, by name.
 inline std::vector<std::string> mod_folders(const std::string& mods_dir) {
     std::vector<std::string> out;
     WIN32_FIND_DATAA fd;
@@ -702,7 +701,7 @@ inline std::vector<std::string> mod_folders(const std::string& mods_dir) {
     do {
         const std::string n = fd.cFileName;
         if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || n.empty() || n[0] == '.' || n[0] == '_') continue;
-        if (is_file(mods_dir + "\\" + n + "\\mod.ini")) out.push_back(n);
+        if (is_file(mods_dir + "\\" + n + "\\mod.ini") || is_file(mods_dir + "\\" + n + "\\mod.json")) out.push_back(n);
     } while (FindNextFileA(h, &fd));
     FindClose(h);
     std::sort(out.begin(), out.end(), [](const std::string& a, const std::string& b) {
@@ -779,7 +778,8 @@ inline std::vector<ModSource> mod_sources(const std::string& mods_dir, const std
             out.push_back(m);
             continue;
         }
-        const auto ini_a = read_mod_ini(out[k].path + "\\mod.ini"), ini_b = read_mod_ini(m.path + "\\mod.ini");
+        std::string ignored;
+        const auto ini_a = read_manifest(out[k].path, ignored).keys, ini_b = read_manifest(m.path, ignored).keys;
         const auto va = ini_a.find("version"), vb = ini_b.find("version");
         const std::string a = va != ini_a.end() ? trim(va->second) : "", b = vb != ini_b.end() ? trim(vb->second) : "";
         const auto where = [](const ModSource& s) { return s.map.empty() ? std::string("the one of mods\\") : "the one with the map " + s.map; };
@@ -1246,9 +1246,27 @@ inline std::vector<std::string> script_tags(const std::string& text) {
     return out;
 }
 
+// The .json files of a folder (not its subfolders), by name - case ignored first.
+inline std::vector<std::string> json_names(const std::string& dir) {
+    std::vector<std::string> out;
+    WIN32_FIND_DATAA fd;
+    HANDLE h = FindFirstFileA((dir + "\\*").c_str(), &fd);
+    if (h == INVALID_HANDLE_VALUE) return out;
+    do {
+        const std::string f = fd.cFileName;
+        if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && f.size() >= 5 && lower(f.substr(f.size() - 5)) == ".json") out.push_back(f);
+    } while (FindNextFileA(h, &fd));
+    FindClose(h);
+    std::sort(out.begin(), out.end(), [](const std::string& x, const std::string& y) {
+        return lower(x) != lower(y) ? lower(x) < lower(y) : x < y;
+    });
+    return out;
+}
+
 // Whether a mod adds object types of its own: a name (not a number of the game's, not another mod's mod:name) in the
-// key column of its objects.tsv, or as the NVid of a record of its OBJ.ini (RESTool's layout). A mod without one only
-// changes values, and nothing on a map can show it is used. A file that cannot be read as what it is counts for nothing.
+// key column of its objects.tsv, as the NVid of a record of its OBJ.ini (RESTool's layout), or in an objects\*.json
+// file (its own type, or one written in place). A mod without one only changes values, and nothing on a map can show it
+// is used. A file that cannot be read as what it is counts for nothing.
 inline bool adds_objects(const std::string& folder) {
     const auto own = [](const std::string& cell) {
         const std::string id = trim(cell);
@@ -1271,6 +1289,19 @@ inline bool adds_objects(const std::string& folder) {
         for (const RtRecord& r : records)
             for (const RtValue& v : r.values)
                 if (v.field == "NVid" && own(v.value)) return true;
+    // objects\*.json: a file's own type, unless it changes one that exists - and a type written in place in it
+    for (const std::string& f : json_names(folder + "\\objects")) {
+        mod_json::Value top;
+        if (!read_file(folder + "\\objects\\" + f, data) || !mod_json::read(data, f, top, why) || top.kind != mod_json::Value::Object) continue;
+        if (!top.has("changes")) return true;
+        const mod_json::Value* link = top.get("linkNvid");
+        if (link && link->kind == mod_json::Value::Object) return true;
+        if (const mod_json::Value* anims = top.get("animations"); anims && anims->kind == mod_json::Value::Object)
+            for (const auto& [a, anim] : anims->members)
+                if (const mod_json::Value* child = anim.get("childNvid"); anim.kind == mod_json::Value::Object && child &&
+                                                                         child->kind == mod_json::Value::Object)
+                    return true;
+    }
     return false;
 }
 
@@ -1356,7 +1387,8 @@ inline MapMods map_mods(const std::string& map_dir, const std::string& name, con
             todo.erase(todo.begin());
             const ModSource* s = source_of(id);
             if (!s) continue;
-            const auto ini = read_mod_ini(s->path + "\\mod.ini");
+            std::string ignored;
+            const auto ini = read_manifest(s->path, ignored).keys;
             const auto requires = ini.find("requires");
             if (requires == ini.end()) continue;
             size_t a = 0;   // split_list's commas
@@ -1410,6 +1442,16 @@ struct Owner {
     std::string mod;
     std::string bytes;
 };
+// What a JSON thing says beside its values: its place in the editor's palette (a palette.tsv row: the group, "-" for none,
+// "" for MODS, and the army) and its names for the player (a [Units] key of a strings.ini).
+struct ThingPalette {
+    std::string id, group;
+    int army = 0;
+};
+struct ThingName {
+    std::string id, lang, text;
+};
+
 struct State {
     Res res;
     std::vector<int> game_objects;              // the numbers of objects.res's own types
@@ -1420,6 +1462,8 @@ struct State {
     std::vector<std::string> standing;          // the last mod's new types given STAND 1 (apply_mod), for its report line
     std::vector<std::string> notes;             // the last mod's lines of its types' sizes taken from their pictures (apply_mod)
     std::string game_folder;                    // where the game's own pictures are ("" - not looked at)
+    std::vector<ThingPalette> palette;          // the last mod's JSON things' palette rows (apply_mod)
+    std::vector<ThingName> names;               // ... and their names
 };
 
 struct ModResult {
@@ -1429,6 +1473,8 @@ struct ModResult {
     std::vector<std::string> notes;   // the report's lines after it: "<mod>:<type>: sizes ... from its picture ..."
     bool applied = false;
     std::vector<std::pair<std::string, int>> objects;   // the object types it added: name, number
+    std::vector<ThingPalette> palette;   // its JSON things' palette rows: (mods.cpp read_palette takes them after palette.tsv's)
+    std::vector<ThingName> names;        // its JSON things' names (mods.cpp, after the lang\<code>\strings.ini's)
 };
 
 inline const Column* find_column(const Column* columns, size_t n, const std::string& name) {
@@ -1503,6 +1549,409 @@ inline bool resolve(const State& st, int table, const std::string& text, const s
         return false;
     }
     out = it->second;
+    return true;
+}
+
+// ---- one file per thing (JSON) ----
+// A mod may write its things as JSON files, one per thing: objects\<name>.json (an object type: its fields by the tables'
+// column names, its animations, palette and names, and the parts it names written in place - the type linked on it, its
+// weapon, what an animation throws, the sound it plays), weapons\<name>.json and sounds\<name>.json for one that stands
+// alone; mod.json is the manifest instead of mod.ini (read_manifest). Each file becomes rows of the tables, as RESTool's
+// files do (read_restool), so everything after is the tables' rule. res_tool.py's json_parts is the same rule, word for
+// word in its errors (docs/dev/mods.md "One file per thing").
+
+// The text of a cell that cell_bytes reads back to the same bytes (a float by its bits, 0x...): a base's values.
+inline std::string cell_text(char kind, const std::string& raw) {
+    char b[24];
+    switch (kind) {
+    case 't': return from_cp1251(raw);
+    case 'b': {
+        static const char* const hex = "0123456789abcdef";
+        std::string t;
+        for (char ch : raw) t += std::string(1, hex[(static_cast<unsigned char>(ch) >> 4) & 15]) + hex[ch & 15];
+        return t;
+    }
+    case 'p': return std::to_string(static_cast<unsigned char>(raw[0]));
+    case 'f': std::snprintf(b, sizeof b, "0x%08x", u32(raw, 0)); return b;
+    case 'h': std::snprintf(b, sizeof b, "0x%x", u32(raw, 0)); return b;
+    case 'i': case 'c': return std::to_string(static_cast<int32_t>(u32(raw, 0)));
+    default: return std::to_string(u32(raw, 0));
+    }
+}
+inline std::string zero_text(char kind) { return kind == 't' || kind == 'b' ? "" : "0"; }   // what null sets a field to
+
+struct JsonFail {   // a mistake in a JSON file: its line of the report
+    std::string text;
+};
+
+// What a mod's JSON files give the tables (res_tool.py json_parts): a Tsv per file and table, `labels` naming each cell
+// given by its path in the file; the palette's rows and the names of its things.
+struct JsonThings {
+    const State& st;
+    std::string name;   // the mod's
+    const std::vector<std::string>& requires;
+    std::vector<std::pair<std::string, Tsv>> out;   // (table, rows) of the file being read
+    std::vector<ThingPalette> palette;
+    std::vector<ThingName> names;
+    std::map<std::pair<std::string, std::string>, std::pair<std::string, std::string>> defined;   // (table, name) -> (file, path)
+    std::string shown;   // the file being read, as the report names it
+
+    JsonThings(const State& s, const std::string& n, const std::vector<std::string>& r) : st(s), name(n), requires(r) {}
+
+    [[noreturn]] void fail(const std::string& where, const std::string& text) const {
+        throw JsonFail{shown + ": " + where + (where.empty() ? "" : ": ") + text};
+    }
+    static const Column* columns_of(const std::string& table, size_t& n) {
+        if (table == "objects") return n = std::size(OBJECT_COLUMNS), OBJECT_COLUMNS;
+        if (table == "animations") return n = std::size(ANIM_COLUMNS), ANIM_COLUMNS;
+        if (table == "weapons") return n = std::size(WEAPON_COLUMNS), WEAPON_COLUMNS;
+        return n = std::size(SOUND_COLUMNS), SOUND_COLUMNS;
+    }
+    static std::string alias(const std::string& table, const std::string& key) {
+        for (const ColumnAlias& a : COLUMN_ALIASES)
+            if (table == a.table && key == a.restool) return a.ours;
+        return key;
+    }
+    Tsv& table(const std::string& t) {
+        for (auto& [name_, tsv] : out)
+            if (name_ == t) return tsv;
+        out.emplace_back(t, Tsv());
+        Tsv& tsv = out.back().second;
+        tsv.file = shown;
+        tsv.columns = rt_columns(t);
+        return tsv;
+    }
+    static size_t col(const Tsv& t, const std::string& c) {
+        return static_cast<size_t>(std::find(t.columns.begin(), t.columns.end(), c) - t.columns.begin());
+    }
+    size_t add_row(const std::string& t) {
+        Tsv& tsv = table(t);
+        tsv.rows.emplace_back(0, std::vector<std::string>(tsv.columns.size()));
+        tsv.labels.emplace_back(tsv.columns.size());
+        return tsv.rows.size() - 1;
+    }
+    void set(const std::string& t, size_t row, const std::string& c, const std::string& text, const std::string& label) {
+        Tsv& tsv = table(t);
+        const size_t i = col(tsv, c);
+        tsv.rows[row].second[i] = text;
+        tsv.labels[row][i] = label;
+    }
+    [[noreturn]] void unknown(const std::string& where, const std::string& key, const std::vector<std::string>& keys, const std::string& of) const {
+        std::string like;
+        for (const std::string& k : keys)
+            if (like.empty() && lower(k) == lower(key)) like = k;
+        fail(where, "no field " + key + " in " + of + (like.empty() ? "" : " - " + like + "?"));
+    }
+    static bool game_number(const std::string& t) {
+        long long n = 0;
+        return t.find_first_of("xX") == std::string::npos && parse_int(t, n);
+    }
+
+    // One thing (and those written in place in it) into `out`; returns its name.
+    std::string thing(const std::string& tbl, const mod_json::Value& obj, std::string ident, const std::string& path, bool top_level) {
+        using mod_json::Value;
+        const std::string prefix = path.empty() ? "" : path + ".";
+        const std::string what = tbl == "objects" ? "an object type" : tbl == "weapons" ? "a weapon" : "a sound";
+        const std::string what_bare = what.substr(what.find(' ') + 1);
+        std::vector<std::string> seen;
+        for (const auto& [key, v] : obj.members) {
+            if (std::find(seen.begin(), seen.end(), key) != seen.end()) fail(prefix + key, "given twice");
+            seen.push_back(key);
+        }
+        std::string changes;
+        bool changing = false;
+        if (const Value* c = obj.get("changes")) {
+            if (!top_level) fail(prefix + "changes", "only a file's own thing changes one that exists - a thing written in place is new");
+            if (obj.has("base")) fail("changes", "a thing changes one that exists or starts from a base, not both");
+            const bool text = c->kind == Value::String;
+            const size_t colon = text ? c->text.find(':') : std::string::npos;
+            const std::string mod = colon == std::string::npos ? "" : c->text.substr(0, colon);
+            const std::string rest = colon == std::string::npos ? "" : c->text.substr(colon + 1);
+            if (!text || colon == std::string::npos ||
+                !((mod == "game" && game_number(rest)) || (good_folder_name(mod) && good_id(rest) && mod != name)))
+                fail("changes", "'" + (text ? c->text : mod_json::what(*c)) + "': game:<number> (game:258) or <mod>:<name> of a mod in depends");
+            changes = mod == "game" ? rest : c->text;
+            changing = true;
+        }
+        if (const Value* id = obj.get("id")) {
+            const bool text = id->kind == Value::String;
+            if (top_level && (!text || id->text != ident))
+                fail("id", "'" + (text ? id->text : mod_json::what(*id)) + "': a file's thing is named by the file (" + shown + " is " + ident + ")");
+            if (!top_level) {
+                if (!text || !good_id(id->text))
+                    fail(prefix + "id", "'" + (text ? id->text : mod_json::what(*id)) + "': not a name (a letter or _ first, then letters, digits, _ - .)");
+                ident = id->text;
+            }
+        }
+        if (!changing) {
+            const auto first = defined.emplace(std::make_pair(tbl, ident), std::make_pair(shown, path)).first->second;
+            if (first != std::make_pair(shown, path))
+                fail(path, ident + " is defined twice - also in " + first.first + (first.second.empty() ? "" : " (" + first.second + ")"));
+        }
+        const std::string key_col = tbl == "objects" ? "nvid" : "index";
+        const std::string key = changing ? changes : ident;
+        const size_t row = add_row(tbl);
+        set(tbl, row, key_col, key, path);
+        std::map<int, size_t> anims;   // animation -> its row
+        const auto anim_row = [&](int a) {
+            if (!anims.count(a)) {
+                anims[a] = add_row("animations");
+                set("animations", anims[a], "nvid", key, "");
+                set("animations", anims[a], "anim", ANIMATIONS[a], "");
+                table("animations").labels[anims[a]][col(table("animations"), "nvid")].clear();
+            }
+            return anims[a];
+        };
+        size_t ncol = 0;
+        const Column* cols = columns_of(tbl, ncol);
+        if (const Value* b = obj.get("base")) {
+            const bool text = b->kind == Value::String;
+            const size_t colon = text ? b->text.find(':') : std::string::npos;
+            const std::string mod = colon == std::string::npos ? "" : b->text.substr(0, colon);
+            const std::string rest = colon == std::string::npos ? "" : b->text.substr(colon + 1);
+            long long number = -1;
+            if (text && colon != std::string::npos) {
+                if (mod == "game" && game_number(rest)) {
+                    long long n = 0;
+                    parse_int(rest, n);
+                    const bool ok = tbl == "objects" ? std::find(st.game_objects.begin(), st.game_objects.end(), n) != st.game_objects.end()
+                                                     : n >= 0 && n < static_cast<long long>(tbl == "weapons" ? st.game_weapons : st.game_sounds);
+                    if (!ok) fail(prefix + "base", "'" + b->text + "': no " + what_bare + " " + std::to_string(n) + " in the game");
+                    number = n;
+                } else if (good_folder_name(mod) && good_id(rest) && mod != name) {
+                    if (std::find(requires.begin(), requires.end(), mod) == requires.end())
+                        fail(prefix + "base", "'" + b->text + "': " + mod + " is not in depends (requires=) of this mod");
+                    const auto& ids = st.ids[table_of(tbl)];
+                    const auto it = ids.find(b->text);
+                    if (it == ids.end()) fail(prefix + "base", "'" + b->text + "': no " + what_bare + " " + rest + " in " + mod);
+                    number = it->second;
+                }
+            }
+            if (number < 0)
+                fail(prefix + "base", "'" + (text ? b->text : mod_json::what(*b)) +
+                                          "': game:<number> (game:25) or <mod>:<name> of a mod in depends - a thing of this mod is not a base yet");
+            const std::string label = prefix + "base";
+            if (tbl == "objects") {
+                const Object* ob = nullptr;
+                for (const Object& o : st.res.objects)
+                    if (o.nvid == number) ob = &o;
+                for (size_t i = 0; i < ncol; ++i) {
+                    const Column& c = cols[i];
+                    const std::string raw = c.offset == -1 ? ob->name : c.offset == -2 ? ob->image : ob->fixed.substr(static_cast<size_t>(c.offset), static_cast<size_t>(c.size));
+                    set(tbl, row, c.name, cell_text(c.kind, raw), label);
+                }
+                for (int a = 0; a < 17; ++a) {
+                    bool any = false;
+                    for (size_t f = 0; f < std::size(ANIM_COLUMNS); ++f) any = any || u32(ob->fixed, OBJ_ANIMS + (f * 17 + a) * 4) != 0;
+                    if (!any) continue;
+                    const size_t r = anim_row(a);
+                    for (const Column& c : ANIM_COLUMNS)
+                        set("animations", r, c.name, cell_text(c.kind, ob->fixed.substr(OBJ_ANIMS + (static_cast<size_t>(c.offset) * 17 + a) * 4, 4)), label);
+                }
+            } else if (tbl == "weapons") {
+                for (const Column& c : WEAPON_COLUMNS)
+                    set(tbl, row, c.name, cell_text(c.kind, st.res.weapons[static_cast<size_t>(number)].substr(static_cast<size_t>(c.offset), 4)), label);
+            } else {
+                const Sound& s = st.res.sounds[static_cast<size_t>(number)];
+                set(tbl, row, "param", std::to_string(s.param), label);
+                for (int i = 0; i < SOUND_FILES; ++i) set(tbl, row, "file" + std::to_string(i + 1), from_cp1251(s.files[i]), label);
+            }
+        }
+        // a field's value as a cell's text; a thing written in place is read and named
+        const auto value_of = [&](const std::string& t, const std::string& c, const Value& v, const std::string& where, const std::string& anim) {
+            size_t n = 0;
+            const Column* list = columns_of(t, n);
+            const Column* column = find_column(list, n, c);
+            const Reference* ref = nullptr;
+            for (const Reference& r : REFERENCES)
+                if (t == r.table && c == r.column) ref = &r;
+            if (ref) {
+                const std::string target = ref->names, suffix = ref->in_place;
+                if (v.kind == Value::Object) return thing(target, v, anim.empty() ? ident + "." + suffix : ident + "." + anim + "." + suffix, where, false);
+                if (v.kind == Value::String && v.text.compare(0, 5, "game:") == 0) {
+                    if (!game_number(v.text.substr(5))) fail(where, "'" + v.text + "': the game's things are numbers (game:342)");
+                    return v.text.substr(5);
+                }
+            }
+            if (v.kind == Value::Null) return zero_text(column->kind);
+            if (v.kind != Value::String && v.kind != Value::Number) fail(where, mod_json::what(v) + " where a value is expected");
+            std::string text = v.text;
+            if (column->kind == 't' && c != "name")
+                for (char& ch : text)
+                    if (ch == '/') ch = '\\';
+            return text;
+        };
+        std::vector<std::string> given;
+        for (const auto& [k, v] : obj.members) {
+            const std::string where = prefix + k;
+            if (k == "note" || k == "id" || k == "base" || k == "changes" || k.compare(0, 2, "x-") == 0 || (top_level && (k == "format" || k == "$schema")))
+                continue;
+            if (tbl == "objects" && k == "animations") {
+                if (v.kind != Value::Object)
+                    fail(where, mod_json::what(v) + " where an object of animations is expected (\"animations\": {\"STAND\": {\"frames\": 1}})");
+                std::map<int, std::string> done;
+                for (const auto& [akey, avalue] : v.members) {
+                    int a = 0;
+                    if (!anim_index(akey, a)) {
+                        std::string list;
+                        for (const char* an : ANIMATIONS) list += (list.empty() ? "" : ", ") + std::string(an);
+                        fail(where + "." + akey, "not an animation (" + list + ")");
+                    }
+                    if (done.count(a)) fail(where + "." + akey, std::string("the animation ") + ANIMATIONS[a] + " twice" + (done[a] != akey ? " (also as " + done[a] + ")" : ""));
+                    done[a] = akey;
+                    const size_t r = anim_row(a);
+                    if (avalue.kind == Value::Null) {
+                        for (const Column& c : ANIM_COLUMNS) set("animations", r, c.name, zero_text(c.kind), where + "." + akey);
+                        continue;
+                    }
+                    if (avalue.kind != Value::Object) fail(where + "." + akey, mod_json::what(avalue) + " where an object of the animation's fields is expected");
+                    std::vector<std::string> aseen;
+                    for (const auto& [fkey, fvalue] : avalue.members) {
+                        const std::string fwhere = where + "." + akey + "." + fkey;
+                        if (fkey == "note" || fkey.compare(0, 2, "x-") == 0) continue;
+                        const std::string c = alias("animations", fkey);
+                        if (!find_column(ANIM_COLUMNS, std::size(ANIM_COLUMNS), c)) {
+                            std::vector<std::string> keys;
+                            for (const Column& col_ : ANIM_COLUMNS) keys.push_back(col_.name);
+                            for (const ColumnAlias& al : COLUMN_ALIASES)
+                                if (std::string(al.table) == "animations" && std::string(al.restool) != "NVid") keys.push_back(al.restool);
+                            unknown(fwhere, fkey, keys, "an animation");
+                        }
+                        if (std::find(aseen.begin(), aseen.end(), c) != aseen.end()) fail(fwhere, "the field " + c + " twice");
+                        aseen.push_back(c);
+                        const std::string text = value_of("animations", c, fvalue, fwhere, ANIMATIONS[a]);
+                        set("animations", r, c, text, fwhere);
+                    }
+                }
+            } else if (tbl == "objects" && k == "palette") {
+                if (changing) fail(where, "only for a new type (the game's types keep their place)");
+                if (v.kind == Value::True || v.kind == Value::False) {
+                    palette.push_back({ident, v.kind == Value::False ? "-" : "", 0});
+                    continue;
+                }
+                if (v.kind != Value::Object) fail(where, mod_json::what(v) + " where false, true or {\"group\": ..., \"army\": ...} is expected");
+                std::string group;
+                long long army = 0;
+                std::vector<std::string> pseen;
+                for (const auto& [pkey, pvalue] : v.members) {
+                    if (std::find(pseen.begin(), pseen.end(), pkey) != pseen.end()) fail(where + "." + pkey, "given twice");
+                    pseen.push_back(pkey);
+                    if (pkey == "note" || pkey.compare(0, 2, "x-") == 0) continue;
+                    if (pkey == "group") {
+                        if (pvalue.kind != Value::String || trim(pvalue.text).empty() || trim(pvalue.text) == "-")
+                            fail(where + ".group", (pvalue.kind != Value::String ? mod_json::what(pvalue) : "'" + pvalue.text + "'") +
+                                                       ": a group of the editor's palette (GroupTrainCombat ...); \"palette\": false leaves it out");
+                        group = trim(pvalue.text);
+                    } else if (pkey == "army") {
+                        const bool count = json_count(pvalue, army);
+                        if (!count || army < 0 || army > 3)
+                            fail(where + ".army", (count ? std::to_string(army) : mod_json::what(pvalue)) + ": 0 ours, 1 the enemy's, 2 neutral, 3 pirates");
+                    } else {
+                        unknown(where + "." + pkey, pkey, {"group", "army"}, "a palette block");
+                    }
+                }
+                palette.push_back({ident, group, static_cast<int>(army)});
+            } else if (tbl == "objects" && k == "names") {
+                if (changing) fail(where, "only for a new type (the game's types keep their names)");
+                if (v.kind != Value::Object) fail(where, mod_json::what(v) + " where {\"en\": \"...\", \"pl\": \"...\"} is expected");
+                std::vector<std::string> nseen;
+                for (const auto& [code, text] : v.members) {
+                    if (code == "note" || code.compare(0, 2, "x-") == 0) continue;
+                    bool ok = code.size() >= 2 && code.size() <= 3;
+                    for (char ch : code) ok = ok && ch >= 'a' && ch <= 'z';
+                    if (!ok) fail(where + "." + code, "a language is its code: en, pl, de, cs, hu, ru");
+                    if (std::find(nseen.begin(), nseen.end(), code) != nseen.end()) fail(where + "." + code, "given twice");
+                    nseen.push_back(code);
+                    if (text.kind != Value::String) fail(where + "." + code, mod_json::what(text) + " where a text is expected");
+                    names.push_back({ident, code, text.text});
+                }
+            } else {
+                const std::string c = alias(tbl, k);
+                if (!find_column(cols, ncol, c)) {
+                    std::vector<std::string> keys;
+                    std::vector<std::string> ordered = rt_columns(tbl);   // the columns in res_tool's order, then the aliases
+                    for (const std::string& o : ordered)
+                        if (find_column(cols, ncol, o)) keys.push_back(o);
+                    for (const ColumnAlias& al : COLUMN_ALIASES)
+                        if (tbl == al.table && find_column(cols, ncol, al.ours)) keys.push_back(al.restool);
+                    for (const char* extra : {"base", "id", "note"}) keys.push_back(extra);
+                    if (tbl == "objects")
+                        for (const char* extra : {"animations", "palette", "names"}) keys.push_back(extra);
+                    unknown(where, k, keys, what);
+                }
+                if (std::find(given.begin(), given.end(), c) != given.end()) fail(where, "the field " + c + " twice");
+                given.push_back(c);
+                const std::string text = value_of(tbl, c, v, where, "");
+                set(tbl, row, c, text, where);
+            }
+        }
+        if (tbl == "objects" && !changing && !top_level && !obj.has("palette")) palette.push_back({ident, "-", 0});   // a part: not offered
+        return ident;
+    }
+};
+
+// The JSON files of a mod's things (res_tool.py json_files): objects\ first - those mod.json's "order" names first, in its
+// order -, then weapons\ and sounds\, each by name; and the rows they give the tables, in that order (a Tsv per file and
+// table), with the palette's rows and the names. False and `why` naming the file and the path in it.
+inline bool read_json(const std::string& folder, const std::string& name, const std::vector<std::string>& requires, const State& st,
+                      const std::vector<std::string>& order, std::vector<std::pair<std::string, Tsv>>& parts,
+                      std::vector<ThingPalette>& palette, std::vector<ThingName>& names, std::string& why) {
+    JsonThings reader(st, name, requires);
+    std::vector<std::pair<std::string, std::string>> all;   // (kind, file name), every name checked first
+    for (const char* sub : {"objects", "weapons", "sounds"}) {
+        std::vector<std::string> files = json_names(folder + "\\" + sub);
+        if (std::string(sub) == "objects") {
+            std::vector<std::string> listed;
+            for (const std::string& id : order) {
+                const auto f = std::find_if(files.begin(), files.end(), [&id](const std::string& x) { return x.substr(0, x.size() - 5) == id; });
+                if (f == files.end()) {
+                    why = "mod.json: order: no objects\\" + id + ".json";
+                    return false;
+                }
+                listed.push_back(*f);
+            }
+            for (const std::string& f : files)
+                if (std::find(listed.begin(), listed.end(), f) == listed.end()) listed.push_back(f);
+            files = listed;
+        }
+        for (const std::string& f : files) {
+            if (!good_id(f.substr(0, f.size() - 5))) {
+                why = std::string(sub) + "\\" + f + ": '" + f.substr(0, f.size() - 5) + "' is not a name (a letter or _ first, then letters, digits, _ - .)";
+                return false;
+            }
+            all.emplace_back(sub, f);
+        }
+    }
+    {
+        for (const auto& [sub, f] : all) {
+            const std::string stem = f.substr(0, f.size() - 5), shown = sub + "\\" + f;
+            std::string data;
+            mod_json::Value top;
+            if (!read_file(folder + "\\" + shown, data)) {
+                why = shown + ": cannot be read";
+                return false;
+            }
+            if (!mod_json::read(data, shown, top, why)) return false;
+            if (top.kind != mod_json::Value::Object) {
+                why = shown + ": the file holds " + mod_json::what(top) + ", not an object { }";
+                return false;
+            }
+            if (!check_format(top, shown, why)) return false;
+            reader.shown = shown;
+            reader.out.clear();
+            try {
+                reader.thing(sub, top, stem, "", true);
+            } catch (const JsonFail& e) {
+                why = e.text;
+                return false;
+            }
+            for (const char* t : {"objects", "animations", "weapons", "sounds"})
+                for (auto& [table, tsv] : reader.out)
+                    if (table == t && !tsv.rows.empty()) parts.emplace_back(table, tsv);
+        }
+    }
+    palette = reader.palette;
+    names = reader.names;
     return true;
 }
 
@@ -1654,6 +2103,17 @@ inline bool apply_mod(State& st, const std::string& folder, const std::string& n
         setup(f, t);
         files.push_back(std::move(f));
     }
+    // its JSON files after those (read_json): a part each of a file and a table, its cells named by their paths
+    std::string ignored;
+    const Manifest manifest = read_manifest(folder, ignored);
+    std::vector<std::pair<std::string, Tsv>> json;
+    if (!read_json(folder, name, requires, st, manifest.order, json, st.palette, st.names, fail.text)) return false;
+    for (auto& [t, tsv] : json) {
+        File f;
+        f.tsv = std::move(tsv);
+        setup(f, t);
+        files.push_back(std::move(f));
+    }
     const auto order = [&TABLES](const File& f) {
         return std::find_if(std::begin(TABLES), std::end(TABLES), [&f](const char* t) { return f.table == t; }) - std::begin(TABLES);
     };
@@ -1665,23 +2125,38 @@ inline bool apply_mod(State& st, const std::string& folder, const std::string& n
     // name any of them
     std::map<std::string, int> own[3];
     std::vector<std::pair<std::string, std::string>> defined[3];   // the new names in the order added, each with its first row
+    std::set<std::pair<int, std::string>> from_json;              // (table, name) defined in a JSON file
     for (const char* table : {"objects", "weapons", "sounds"}) {
         const std::string t = table;
         for (const File& f : files) {
             if (f.table != t) continue;
             const size_t k = col_of(f.tsv, f.keys[0]);
-            for (const auto& [line, cells] : f.tsv.rows) {
+            for (size_t ri = 0; ri < f.tsv.rows.size(); ++ri) {
+                const auto& [line, cells] = f.tsv.rows[ri];
                 const std::string id = trim(cells[k]);
                 long long n = 0;
                 if (parse_int(id, n) || id.find(':') != std::string::npos) continue;
                 if (!good_id(id)) {
-                    const std::string label = f.tsv.given.empty() ? f.keys[0] : t == "objects" ? "NVid" : t == "weapons" ? "weapon" : "sound";
+                    const std::string label = f.tsv.given.empty() && f.tsv.labels.empty() ? f.keys[0] : t == "objects" ? "NVid" : t == "weapons" ? "weapon" : "sound";
                     fail.text = f.file + ":" + std::to_string(line) + ": " + label + " '" + id + "' is not a number nor a name";
                     return false;
                 }
                 auto& names = own[table_of(t)];
-                if (names.count(id)) continue;
-                defined[table_of(t)].emplace_back(id, f.file + ":" + std::to_string(line));
+                const bool json_row = !f.tsv.labels.empty();
+                const std::string place = !json_row ? f.file + ":" + std::to_string(line)
+                                                    : f.file + (f.tsv.labels[ri][k].empty() ? "" : " (" + f.tsv.labels[ri][k] + ")");
+                if (names.count(id)) {
+                    if (json_row && !from_json.count({table_of(t), id})) {   // a name defined once: in a table or in a JSON file
+                        std::string first;
+                        for (const auto& [d, p] : defined[table_of(t)])
+                            if (d == id) first = p;
+                        fail.text = place + ": " + id + " is defined in " + first + " too - a name is defined once, in a table or in a JSON file";
+                        return false;
+                    }
+                    continue;
+                }
+                defined[table_of(t)].emplace_back(id, place);
+                if (json_row) from_json.insert({table_of(t), id});
                 if (t == "objects") {
                     int number = 0;
                     if (!number_of(st, name + ":" + id, number, fail.text)) return false;
@@ -1701,7 +2176,13 @@ inline bool apply_mod(State& st, const std::string& folder, const std::string& n
             }
         }
     }
-    st.notes.clear();   // the report's lines after the mod's: nDir below 1, then the sizes taken from pictures
+    // the report's lines after the mod's: what its manifest and folders keep for later, nDir below 1, the sizes taken
+    // from pictures, then the warnings
+    st.notes.clear();
+    for (const std::string& note : manifest.notes) st.notes.push_back(name + ":" + note);
+    const DWORD scripts = GetFileAttributesA((folder + "\\scripts").c_str());
+    if (scripts != INVALID_FILE_ATTRIBUTES && (scripts & FILE_ATTRIBUTE_DIRECTORY))
+        st.notes.push_back(name + ":scripts: a mod's scripts are not supported yet - the folder is left alone, the rest of the mod loads");
     int values = 0;
     // What the game takes in silence but nothing uses, for the report's lines after those (docs/dev/mods.md "Links the
     // report checks"): numbers that point at nothing, the mod's weapons and sounds no row names, the side files' names.
@@ -1722,7 +2203,7 @@ inline bool apply_mod(State& st, const std::string& folder, const std::string& n
         const int ref = t == "animations" ? 0 : table_of(t);
         for (size_t ri = 0; ri < f.tsv.rows.size(); ++ri) {
             const auto& [line, cells] = f.tsv.rows[ri];
-            const std::string at = file + ":" + std::to_string(line);
+            const std::string at = line ? file + ":" + std::to_string(line) : file;   // a JSON file's row: the file
             long long key = 0;
             int anim = 0;
             std::string why;
@@ -1782,17 +2263,19 @@ inline bool apply_mod(State& st, const std::string& folder, const std::string& n
             for (size_t ci = 0; ci < f.tsv.columns.size(); ++ci) {
                 const std::string& c = f.tsv.columns[ci];
                 // a RESTool row's cell: the line and field that give it
+                // a RESTool or JSON row's cell: the line and field, or the path in the file, that give it
                 const std::pair<int, std::string> given = f.tsv.given.empty() ? std::make_pair(0, std::string()) : f.tsv.given[ri][ci];
-                if (std::find(f.keys.begin(), f.keys.end(), c) != f.keys.end() || (cells[ci].empty() && !given.first)) continue;
+                const std::string path = f.tsv.labels.empty() ? std::string() : f.tsv.labels[ri][ci];
+                const bool said = given.first || !path.empty();
+                if (std::find(f.keys.begin(), f.keys.end(), c) != f.keys.end() || (cells[ci].empty() && !said)) continue;
                 const std::string cat = given.first ? file + ":" + std::to_string(given.first) : at;
-                const std::string& label = given.first ? given.second : c;
+                const std::string label = given.first ? given.second : !path.empty() ? path : c;
                 const Column* column = find_column(f.columns, f.ncol, c);
                 std::string text = cells[ci];
                 // a cell that names an object, a weapon or a sound
-                const int names_table = (t == "objects" && c == "linkNvid") || (t == "animations" && c == "childNvid") ? 0
-                                      : t == "objects" && c == "weaponIndex"                                        ? 1
-                                      : t == "animations" && c == "sfx"                                             ? 2
-                                                                                                                    : -1;
+                int names_table = -1;
+                for (const Reference& r : REFERENCES)
+                    if (t == r.table && c == r.column) names_table = table_of(r.names);
                 if (names_table >= 0) {
                     long long n = 0;
                     if (!resolve(st, names_table, text, name, requires, own[names_table], n, why)) {
@@ -1803,7 +2286,8 @@ inline bool apply_mod(State& st, const std::string& folder, const std::string& n
                     // a number is taken as it is (the game's); one the game does not have points at nothing
                     long long ignored_n = 0;
                     const std::string who = (mine ? shown : name + ":" + shown) + (t == "animations" ? std::string(" ") + ANIMATIONS[anim] : "");
-                    if (parse_int(text, ignored_n)) {
+                    const size_t dot = label.find_last_of('.');
+                    if (parse_int(text, ignored_n) && label.substr(dot == std::string::npos ? 0 : dot + 1) != "base") {   // a base's numbers: what it names
                         if (names_table == 0 && n > 0 && std::find(st.game_objects.begin(), st.game_objects.end(), n) == st.game_objects.end())
                             warnings.push_back(who + ": " + cat + ": " + label + " " + std::to_string(n) + ": no object " + std::to_string(n) +
                                                " in the game - " + (c == "linkNvid" ? "nothing is linked" : "nothing is thrown") +
@@ -1871,7 +2355,7 @@ inline bool apply_mod(State& st, const std::string& folder, const std::string& n
                         return false;
                     }
                 } else {
-                    if (given.first && owner != st.owners.end() && owner->second.mod == name && owner->second.bytes != raw) {   // RESTool's file says it again
+                    if (said && owner != st.owners.end() && owner->second.mod == name && owner->second.bytes != raw) {   // RESTool's or a JSON file says it again
                         fail.text = cat + ": " + label + " '" + cells[ci] + "': this mod gives " + t + " " + what + " " + c + " another value already";
                         return false;
                     }
@@ -2008,8 +2492,26 @@ inline std::vector<std::string> split_list(const std::string& s) {
 // Every mod of `mods_dir` on top of `res`, each after the mods its requires= names: the report's results, one per
 // mod folder in the folders' order, and `applied` the mods applied in the order they were; `res` holds the mods that
 // applied and `numbers` (the table of an earlier merge, whose numbers stay) the numbers of every name now.
+// An OpenLocoland version's numbers ("v0.2.15-beta.1 (3-gabc)" -> 0 2 15; res_tool.py game_numbers); none for a build
+// without one ("dev", a commit), which takes every mod.
+inline std::vector<long long> game_numbers(const std::string& version) {
+    std::string v = trim(version);
+    if (!v.empty() && (v[0] == 'v' || v[0] == 'V')) v.erase(0, 1);
+    v = v.substr(0, v.find_first_of("- "));
+    bool digits = !v.empty() && std::isdigit(static_cast<unsigned char>(v[0]));
+    for (size_t a = 0; digits && a <= v.size();) {
+        size_t b = v.find('.', a);
+        if (b == std::string::npos) b = v.size();
+        digits = b > a;
+        for (size_t i = a; i < b; ++i) digits = digits && std::isdigit(static_cast<unsigned char>(v[i]));
+        a = b + 1;
+    }
+    return digits ? version_of(v) : std::vector<long long>();
+}
+
 inline std::vector<ModResult> apply_mods(Res& res, const std::vector<ModSource>& sources, std::vector<std::pair<std::string, int>>& numbers,
-                                         std::vector<std::string>* applied_order = nullptr, const std::string& game_folder = "") {
+                                         std::vector<std::string>* applied_order = nullptr, const std::string& game_folder = "",
+                                         const std::string& game_version = "") {
     State st;
     st.res = res;
     st.game_folder = game_folder;
@@ -2030,14 +2532,26 @@ inline std::vector<ModResult> apply_mods(Res& res, const std::vector<ModSource>&
         ModResult& r = results[folder];
         r.folder = folder;
         r.map = source[folder]->map;
-        const auto ini = read_mod_ini(source[folder]->path + "\\mod.ini");
+        std::string bad;
+        const Manifest manifest = read_manifest(source[folder]->path, bad);
+        const auto& ini = manifest.keys;
         const auto enabled = ini.find("enabled");
         const auto requires = ini.find("requires");
+        const auto needed = ini.find("openlocoland");
+        const std::vector<long long> have = game_numbers(game_version);
         if (!good_folder_name(folder)) {
             r.line = "not loaded - the folder's name may have only letters a-z, digits, - and _";
             failed.push_back(folder);
+        } else if (!bad.empty()) {
+            r.line = "not loaded - " + bad;
+            failed.push_back(folder);
         } else if (enabled != ini.end() && trim(enabled->second) == "0") {
-            r.line = "off (enabled=0 in its mod.ini)";
+            r.line = manifest.file == "mod.ini" ? "off (enabled=0 in its mod.ini)" : "off (\"enabled\": false in its mod.json)";
+            failed.push_back(folder);
+        } else if (needed != ini.end() && !needed->second.empty() && !have.empty() && version_of(needed->second) > have) {
+            std::string shown;
+            for (long long n : have) shown += (shown.empty() ? "" : ".") + std::to_string(n);
+            r.line = "not loaded - mod.json: it needs OpenLocoland " + needed->second + " or newer, this is " + shown;
             failed.push_back(folder);
         } else {
             pending.emplace_back(folder, requires != ini.end() ? split_list(requires->second) : std::vector<std::string>());
@@ -2080,6 +2594,8 @@ inline std::vector<ModResult> apply_mods(Res& res, const std::vector<ModSource>&
                     st.standing.clear();
                     r.notes = st.notes;
                     st.notes.clear();
+                    r.palette = st.palette;
+                    r.names = st.names;
                 }
             } else {
                 continue;

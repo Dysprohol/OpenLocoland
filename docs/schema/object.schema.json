@@ -1,0 +1,1394 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "object.schema.json",
+  "title": "An object type of an OpenLocoland mod (objects/<name>.json)",
+  "type": "object",
+  "additionalProperties": false,
+  "patternProperties": {
+    "^x-": {}
+  },
+  "properties": {
+    "format": {
+      "const": 1,
+      "description": "the files' format: 1"
+    },
+    "$schema": {
+      "type": "string"
+    },
+    "note": {
+      "description": "free text: a comment the game skips"
+    },
+    "id": {
+      "type": "string",
+      "description": "the name of a thing written in place (a file's own thing is named by the file)"
+    },
+    "base": {
+      "type": "string",
+      "description": "start from a thing of the game (game:25) or of a mod in depends (mod:name)"
+    },
+    "changes": {
+      "type": "string",
+      "description": "change a thing that exists - the game's (game:258) or another mod's (mod:name) - instead of adding one"
+    },
+    "name": {
+      "anyOf": [
+        {
+          "type": "string",
+          "description": "the data's own label (the authors' Russian names); the player sees the names of the language packs (\"names\", lang\\<code>\\strings.ini)"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "spriteType": {
+      "anyOf": [
+        {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string",
+              "examples": [
+                "U_Terrain",
+                "TERRAIN",
+                "U_Object",
+                "OBJECT",
+                "U_Unit",
+                "UNIT",
+                "U_Monster",
+                "U_Avia",
+                "AVIA",
+                "U_Menu",
+                "MENU",
+                "U_RailWay",
+                "RAILWAY",
+                "U_Region",
+                "REGION",
+                "U_TACTIC",
+                "TACTIC",
+                "U_Cannon",
+                "CANNON",
+                "U_Sprite",
+                "SPRITE"
+              ]
+            }
+          ],
+          "description": "what kind of thing it is (U_Unit, U_Object, U_Sprite ...)"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "spriteClass": {
+      "anyOf": [
+        {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "enum": [
+                "B_Terrain",
+                "TERRAIN",
+                "B_Object",
+                "OBJECT",
+                "B_Unit",
+                "UNIT",
+                "B_Monster",
+                "B_Building",
+                "BUILDING",
+                "B_Plane",
+                "AVIA",
+                "B_AVIA",
+                "B_Cannon",
+                "CANNON",
+                "B_Primitive",
+                "PRIMITIVE",
+                "B_Man",
+                "B_BuildedTerrain",
+                "B_Sprite",
+                "SPRITE",
+                "B_Frame",
+                "FRAME",
+                "B_Linker",
+                "LINKER",
+                "B_Text",
+                "TEXT",
+                "B_CivRobot",
+                "CIV_ROBOT",
+                "B_CIV_ROBOT",
+                "B_Engine",
+                "ENGINE",
+                "B_Rail",
+                "RAIL",
+                "B_Region",
+                "REGION",
+                "B_Depo",
+                "DEPO",
+                "B_Creature",
+                "CREATURE",
+                "B_Balloon",
+                "BALLOON",
+                "B_BigMissile",
+                "MISSILE",
+                "B_MISSILE"
+              ]
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "description": "how the engine runs it (B_Unit, B_Engine, B_Object ...)"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "flags": {
+      "anyOf": [
+        {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string",
+              "examples": [
+                "P_RandBirth",
+                "P_Gravity",
+                "P_Gravity2",
+                "P_BuildSizeToGridZ",
+                "RAISES_GROUND",
+                "P_Track",
+                "P_BuildVidZToGridZ",
+                "P_Map",
+                "IN_GRID",
+                "P_Hash",
+                "P_BirthAsSmoke",
+                "P_Noise",
+                "SCATTER",
+                "P_ZeroZ",
+                "ON_GROUND",
+                "P_RandSpeed",
+                "HIDE",
+                "P_Gamma",
+                "OWN_COLOURS",
+                "P_Wind",
+                "WIND",
+                "P_SkipMapEd",
+                "P_Crush",
+                "RUN_OVER",
+                "P_AlwaysTop",
+                "ON_TOP",
+                "P_Wave",
+                "BOBBING",
+                "P_InvisibleForEnemy",
+                "OWN_ARMY_ONLY",
+                "P_CreateChildEnd",
+                "P_VertDir",
+                "P_MoveWithAnyDirection",
+                "P_Blur",
+                "P_RandZSpeed",
+                "P_DblLight",
+                "P_OnePhase",
+                "P_NotChangeLinkerCoor",
+                "GROUND_VARIANT",
+                "P_RadialDamage",
+                "DAMAGE_FALLOFF",
+                "P_SelfMoving",
+                "P_Bounce",
+                "P_HardwareDirect",
+                "P_Ground",
+                "P_MappedBuild",
+                "P_NotDamageForFriend",
+                "SPARE_OWN_ARMY"
+              ]
+            }
+          ],
+          "description": "switches, joined by | (P_Map|P_Gamma)"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "moveMask": {
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "string"
+          ],
+          "description": "what it bumps into"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "sizeX": {
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "string"
+          ],
+          "description": "width in pixels; a new type may leave it out (or -1): measured from its picture"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "sizeY": {
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "string"
+          ],
+          "description": "depth on the ground in pixels; left out (or -1): measured"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "sizeZ": {
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "string"
+          ],
+          "description": "height in pixels; left out (or -1): measured"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "maxHp": {
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "string"
+          ],
+          "description": "hit points"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "speed": {
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "string"
+          ],
+          "description": "top speed, px/s (999999: does not move)"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "speedZ": {
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "string"
+          ],
+          "description": "top speed up and down"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "acceleration": {
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "string"
+          ],
+          "description": "speeding up (999999: at once)"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "deceleration": {
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "string"
+          ],
+          "description": "slowing down (999999: at once)"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "rotateTime": {
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "string"
+          ],
+          "description": "milliseconds for a full turn (0: at once)"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "weaponIndex": {
+      "anyOf": [
+        {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "weapon.schema.json"
+            }
+          ],
+          "description": "its weapon: the game's (game:3), this mod's by name, mod:name, or one written in place; its lifeTime, build time and icon too"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "damageRadius": {
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "string"
+          ],
+          "description": "how far its death's blast reaches"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "damage": {
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "string"
+          ],
+          "description": "the damage its death does around it"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "linkOffsetX": {
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "string"
+          ],
+          "description": "where the thing linked on it sits: forward"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "linkOffsetY": {
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "string"
+          ],
+          "description": "where the thing linked on it sits: aside"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "linkOffsetZ": {
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "string"
+          ],
+          "description": "where the thing linked on it sits: up"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "linkNvid": {
+      "anyOf": [
+        {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "object.schema.json"
+            }
+          ],
+          "description": "the thing linked on it (a gun on a car): the game's (game:26), this mod's by name, mod:name, or one written in place; 0 none"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "altitude": {
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "string"
+          ],
+          "description": "flying height, the highest step it climbs, how high it bobs"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "unknown_54": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^([0-9a-fA-F]{2} ?){0,28}$",
+          "description": "28 bytes in hex the engine skips"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "nDir": {
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "string"
+          ],
+          "description": "how many directions (looks) its picture has, 1 or more"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "gammaR": {
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "string"
+          ],
+          "description": "a shift of its colours, red (-255 to 255)"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "gammaG": {
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "string"
+          ],
+          "description": "a shift of its colours, green"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "gammaB": {
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "string"
+          ],
+          "description": "a shift of its colours, blue"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "gammaA": {
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "string"
+          ],
+          "description": "a shift of its colours, alpha"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "scaleX": {
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "string"
+          ],
+          "description": "its drawing scale (1 for almost all)"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "scaleY": {
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "string"
+          ],
+          "description": "its drawing scale"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "scaleZ": {
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "string"
+          ],
+          "description": "its drawing scale"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "imageFile": {
+      "anyOf": [
+        {
+          "type": "string",
+          "description": "its picture: the game's (vid/258.vid) or the mod's own file of that name"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "Name": {
+      "anyOf": [
+        {
+          "type": "string",
+          "description": "the data's own label (the authors' Russian names); the player sees the names of the language packs (\"names\", lang\\<code>\\strings.ini)"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ],
+      "description": "RESTool's name of name"
+    },
+    "SpriteType": {
+      "anyOf": [
+        {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string",
+              "examples": [
+                "U_Terrain",
+                "TERRAIN",
+                "U_Object",
+                "OBJECT",
+                "U_Unit",
+                "UNIT",
+                "U_Monster",
+                "U_Avia",
+                "AVIA",
+                "U_Menu",
+                "MENU",
+                "U_RailWay",
+                "RAILWAY",
+                "U_Region",
+                "REGION",
+                "U_TACTIC",
+                "TACTIC",
+                "U_Cannon",
+                "CANNON",
+                "U_Sprite",
+                "SPRITE"
+              ]
+            }
+          ],
+          "description": "what kind of thing it is (U_Unit, U_Object, U_Sprite ...)"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ],
+      "description": "RESTool's name of spriteType"
+    },
+    "SpriteClass": {
+      "anyOf": [
+        {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "enum": [
+                "B_Terrain",
+                "TERRAIN",
+                "B_Object",
+                "OBJECT",
+                "B_Unit",
+                "UNIT",
+                "B_Monster",
+                "B_Building",
+                "BUILDING",
+                "B_Plane",
+                "AVIA",
+                "B_AVIA",
+                "B_Cannon",
+                "CANNON",
+                "B_Primitive",
+                "PRIMITIVE",
+                "B_Man",
+                "B_BuildedTerrain",
+                "B_Sprite",
+                "SPRITE",
+                "B_Frame",
+                "FRAME",
+                "B_Linker",
+                "LINKER",
+                "B_Text",
+                "TEXT",
+                "B_CivRobot",
+                "CIV_ROBOT",
+                "B_CIV_ROBOT",
+                "B_Engine",
+                "ENGINE",
+                "B_Rail",
+                "RAIL",
+                "B_Region",
+                "REGION",
+                "B_Depo",
+                "DEPO",
+                "B_Creature",
+                "CREATURE",
+                "B_Balloon",
+                "BALLOON",
+                "B_BigMissile",
+                "MISSILE",
+                "B_MISSILE"
+              ]
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "description": "how the engine runs it (B_Unit, B_Engine, B_Object ...)"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ],
+      "description": "RESTool's name of spriteClass"
+    },
+    "Property": {
+      "anyOf": [
+        {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string",
+              "examples": [
+                "P_RandBirth",
+                "P_Gravity",
+                "P_Gravity2",
+                "P_BuildSizeToGridZ",
+                "RAISES_GROUND",
+                "P_Track",
+                "P_BuildVidZToGridZ",
+                "P_Map",
+                "IN_GRID",
+                "P_Hash",
+                "P_BirthAsSmoke",
+                "P_Noise",
+                "SCATTER",
+                "P_ZeroZ",
+                "ON_GROUND",
+                "P_RandSpeed",
+                "HIDE",
+                "P_Gamma",
+                "OWN_COLOURS",
+                "P_Wind",
+                "WIND",
+                "P_SkipMapEd",
+                "P_Crush",
+                "RUN_OVER",
+                "P_AlwaysTop",
+                "ON_TOP",
+                "P_Wave",
+                "BOBBING",
+                "P_InvisibleForEnemy",
+                "OWN_ARMY_ONLY",
+                "P_CreateChildEnd",
+                "P_VertDir",
+                "P_MoveWithAnyDirection",
+                "P_Blur",
+                "P_RandZSpeed",
+                "P_DblLight",
+                "P_OnePhase",
+                "P_NotChangeLinkerCoor",
+                "GROUND_VARIANT",
+                "P_RadialDamage",
+                "DAMAGE_FALLOFF",
+                "P_SelfMoving",
+                "P_Bounce",
+                "P_HardwareDirect",
+                "P_Ground",
+                "P_MappedBuild",
+                "P_NotDamageForFriend",
+                "SPARE_OWN_ARMY"
+              ]
+            }
+          ],
+          "description": "switches, joined by | (P_Map|P_Gamma)"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ],
+      "description": "RESTool's name of flags"
+    },
+    "MoveMask": {
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "string"
+          ],
+          "description": "what it bumps into"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ],
+      "description": "RESTool's name of moveMask"
+    },
+    "MaxHP": {
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "string"
+          ],
+          "description": "hit points"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ],
+      "description": "RESTool's name of maxHp"
+    },
+    "MaxSpeed": {
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "string"
+          ],
+          "description": "top speed, px/s (999999: does not move)"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ],
+      "description": "RESTool's name of speed"
+    },
+    "MaxZSpeed": {
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "string"
+          ],
+          "description": "top speed up and down"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ],
+      "description": "RESTool's name of speedZ"
+    },
+    "RotationPeriod": {
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "string"
+          ],
+          "description": "milliseconds for a full turn (0: at once)"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ],
+      "description": "RESTool's name of rotateTime"
+    },
+    "NWeapon": {
+      "anyOf": [
+        {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "weapon.schema.json"
+            }
+          ],
+          "description": "its weapon: the game's (game:3), this mod's by name, mod:name, or one written in place; its lifeTime, build time and icon too"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ],
+      "description": "RESTool's name of weaponIndex"
+    },
+    "DeathRange": {
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "string"
+          ],
+          "description": "how far its death's blast reaches"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ],
+      "description": "RESTool's name of damageRadius"
+    },
+    "DeathDamage": {
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "string"
+          ],
+          "description": "the damage its death does around it"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ],
+      "description": "RESTool's name of damage"
+    },
+    "LinkVid": {
+      "anyOf": [
+        {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "object.schema.json"
+            }
+          ],
+          "description": "the thing linked on it (a gun on a car): the game's (game:26), this mod's by name, mod:name, or one written in place; 0 none"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ],
+      "description": "RESTool's name of linkNvid"
+    },
+    "TopZ": {
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "string"
+          ],
+          "description": "flying height, the highest step it climbs, how high it bobs"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ],
+      "description": "RESTool's name of altitude"
+    },
+    "NoDir": {
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "string"
+          ],
+          "description": "how many directions (looks) its picture has, 1 or more"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ],
+      "description": "RESTool's name of nDir"
+    },
+    "VidName": {
+      "anyOf": [
+        {
+          "type": "string",
+          "description": "its picture: the game's (vid/258.vid) or the mod's own file of that name"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ],
+      "description": "RESTool's name of imageFile"
+    },
+    "animations": {
+      "type": "object",
+      "description": "its animations by name, each with its fields; null takes one away",
+      "propertyNames": {
+        "enum": [
+          "STAND",
+          "STOP_MOVE",
+          "GO",
+          "START_MOVE",
+          "L_ROTATE",
+          "R_ROTATE",
+          "OPEN",
+          "CLOSE",
+          "FIGHT",
+          "SALUT",
+          "STAND_OPEN",
+          "LOAD",
+          "UNLOAD",
+          "WOUND",
+          "BIRTH",
+          "DEATH",
+          "DEATH2",
+          "BUILD",
+          "HIT",
+          "LINK",
+          "LAZY",
+          "CLASH",
+          "ANI_STAND",
+          "ANI_STOP_MOVE",
+          "ANI_GO",
+          "ANI_START_MOVE",
+          "ANI_L_ROTATE",
+          "ANI_R_ROTATE",
+          "ANI_OPEN",
+          "ANI_CLOSE",
+          "ANI_FIGHT",
+          "ANI_SALUT",
+          "ANI_STAND_OPEN",
+          "ANI_LOAD",
+          "ANI_UNLOAD",
+          "ANI_WOUND",
+          "ANI_BIRTH",
+          "ANI_DEATH",
+          "ANI_DEATH2"
+        ]
+      },
+      "additionalProperties": {
+        "anyOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "patternProperties": {
+              "^x-": {}
+            },
+            "properties": {
+              "note": {},
+              "frames": {
+                "anyOf": [
+                  {
+                    "type": [
+                      "number",
+                      "string"
+                    ],
+                    "description": "frames per direction"
+                  },
+                  {
+                    "type": "null",
+                    "description": "null: 0, or nothing (a value of its base taken away)"
+                  }
+                ]
+              },
+              "sfx": {
+                "anyOf": [
+                  {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "$ref": "sound.schema.json"
+                      }
+                    ],
+                    "description": "the sound it plays: the game's (game:52), this mod's by name, mod:name, or one written in place; 0 none"
+                  },
+                  {
+                    "type": "null",
+                    "description": "null: 0, or nothing (a value of its base taken away)"
+                  }
+                ]
+              },
+              "childForward": {
+                "anyOf": [
+                  {
+                    "type": [
+                      "number",
+                      "string"
+                    ],
+                    "description": "where what it throws starts: ahead"
+                  },
+                  {
+                    "type": "null",
+                    "description": "null: 0, or nothing (a value of its base taken away)"
+                  }
+                ]
+              },
+              "childSide": {
+                "anyOf": [
+                  {
+                    "type": [
+                      "number",
+                      "string"
+                    ],
+                    "description": "where what it throws starts: aside"
+                  },
+                  {
+                    "type": "null",
+                    "description": "null: 0, or nothing (a value of its base taken away)"
+                  }
+                ]
+              },
+              "childZ": {
+                "anyOf": [
+                  {
+                    "type": [
+                      "number",
+                      "string"
+                    ],
+                    "description": "where what it throws starts: up"
+                  },
+                  {
+                    "type": "null",
+                    "description": "null: 0, or nothing (a value of its base taken away)"
+                  }
+                ]
+              },
+              "childNvid": {
+                "anyOf": [
+                  {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "$ref": "object.schema.json"
+                      }
+                    ],
+                    "description": "what it throws (a shell, smoke, a wreck): the game's (game:342), this mod's by name, mod:name, or one written in place; 0 none"
+                  },
+                  {
+                    "type": "null",
+                    "description": "null: 0, or nothing (a value of its base taken away)"
+                  }
+                ]
+              },
+              "childCount": {
+                "anyOf": [
+                  {
+                    "type": [
+                      "number",
+                      "string"
+                    ],
+                    "description": "how many"
+                  },
+                  {
+                    "type": "null",
+                    "description": "null: 0, or nothing (a value of its base taken away)"
+                  }
+                ]
+              },
+              "NoFrame": {
+                "anyOf": [
+                  {
+                    "type": [
+                      "number",
+                      "string"
+                    ],
+                    "description": "frames per direction"
+                  },
+                  {
+                    "type": "null",
+                    "description": "null: 0, or nothing (a value of its base taken away)"
+                  }
+                ]
+              },
+              "SFX": {
+                "anyOf": [
+                  {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "$ref": "sound.schema.json"
+                      }
+                    ],
+                    "description": "the sound it plays: the game's (game:52), this mod's by name, mod:name, or one written in place; 0 none"
+                  },
+                  {
+                    "type": "null",
+                    "description": "null: 0, or nothing (a value of its base taken away)"
+                  }
+                ]
+              },
+              "ChildX": {
+                "anyOf": [
+                  {
+                    "type": [
+                      "number",
+                      "string"
+                    ],
+                    "description": "where what it throws starts: ahead"
+                  },
+                  {
+                    "type": "null",
+                    "description": "null: 0, or nothing (a value of its base taken away)"
+                  }
+                ]
+              },
+              "ChildY": {
+                "anyOf": [
+                  {
+                    "type": [
+                      "number",
+                      "string"
+                    ],
+                    "description": "where what it throws starts: aside"
+                  },
+                  {
+                    "type": "null",
+                    "description": "null: 0, or nothing (a value of its base taken away)"
+                  }
+                ]
+              },
+              "ChildZ": {
+                "anyOf": [
+                  {
+                    "type": [
+                      "number",
+                      "string"
+                    ],
+                    "description": "where what it throws starts: up"
+                  },
+                  {
+                    "type": "null",
+                    "description": "null: 0, or nothing (a value of its base taken away)"
+                  }
+                ]
+              },
+              "ChildVid": {
+                "anyOf": [
+                  {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "$ref": "object.schema.json"
+                      }
+                    ],
+                    "description": "what it throws (a shell, smoke, a wreck): the game's (game:342), this mod's by name, mod:name, or one written in place; 0 none"
+                  },
+                  {
+                    "type": "null",
+                    "description": "null: 0, or nothing (a value of its base taken away)"
+                  }
+                ]
+              },
+              "NoChild": {
+                "anyOf": [
+                  {
+                    "type": [
+                      "number",
+                      "string"
+                    ],
+                    "description": "how many"
+                  },
+                  {
+                    "type": "null",
+                    "description": "null: 0, or nothing (a value of its base taken away)"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "palette": {
+      "description": "where the editor offers it: false not at all; a part written in place is offered only with a palette block",
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "patternProperties": {
+            "^x-": {}
+          },
+          "properties": {
+            "note": {},
+            "group": {
+              "type": "string",
+              "description": "a group of the editor's palette (GroupTrainCombat ...); none: MODS"
+            },
+            "army": {
+              "enum": [
+                0,
+                1,
+                2,
+                3
+              ],
+              "description": "placed for: 0 ours, 1 the enemy's, 2 neutral, 3 pirates"
+            }
+          }
+        }
+      ]
+    },
+    "names": {
+      "type": "object",
+      "description": "its names for the player, by language (en, pl, de, cs, hu, ru)",
+      "propertyNames": {
+        "pattern": "^([a-z]{2,3}|note|x-.*)$"
+      },
+      "additionalProperties": {
+        "type": "string"
+      }
+    }
+  },
+  "required": []
+}

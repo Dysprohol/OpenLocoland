@@ -62,6 +62,8 @@ struct Mod {
     std::vector<std::string> notes;   // the report's lines after it (its types' sizes taken from their pictures)
     bool applied = false;
     std::vector<std::pair<std::string, int>> objects;   // the object types it added: name, number
+    std::vector<mods_merge::ThingPalette> palette;      // its JSON things' palette rows (read_palette takes them after palette.tsv's)
+    std::vector<mods_merge::ThingName> names;           // its JSON things' names (after its strings.ini's)
 };
 
 struct ObjectName {
@@ -180,6 +182,8 @@ void read_palette(const Mod& mod, const std::string& path) {
     } else if (!why.empty()) {
         patch::log("mods: %s - %s", mod.folder.c_str(), why.c_str());
     }
+    for (const mods_merge::ThingPalette& p : mod.palette)   // a JSON thing's "palette" (a part's "-"), after palette.tsv's
+        rows.emplace(p.id, std::make_pair(p.group, p.army));
     for (const auto& [id, nvid] : mod.objects) {
         const auto row = rows.find(id);
         if (row != rows.end() && row->second.first == "-") continue;   // not in the palette: a car's gun, a dead form ...
@@ -593,7 +597,7 @@ void merge(bool maps_only = false) {
         std::vector<std::string> ignored;
         off = mods_merge::mod_sources(g_folder + "mods", std::string(), ignored);
     }
-    const std::vector<mods_merge::ModResult> results = mods_merge::apply_mods(res, sources, g_numbers, &g_order, g_folder);
+    const std::vector<mods_merge::ModResult> results = mods_merge::apply_mods(res, sources, g_numbers, &g_order, g_folder, LOCOFIX_VERSION);
     // the table goes on from merge to merge: a name keeps its number, so a map saved here finds its objects again
     if (mods_merge::numbers_text(g_numbers) != numbers_before) {
         CreateDirectoryA((g_folder + "mods\\.merged").c_str(), nullptr);
@@ -609,7 +613,8 @@ void merge(bool maps_only = false) {
     }
     bool any = false;
     const auto named = [](Mod& m) {
-        const auto ini = mods_merge::read_mod_ini(g_folder + m.rel + "\\mod.ini");
+        std::string ignored;
+        const auto ini = mods_merge::read_manifest(g_folder + m.rel, ignored).keys;
         const auto name = ini.find("name");
         m.name = name != ini.end() && !name->second.empty() ? name->second : m.folder;
     };
@@ -622,6 +627,8 @@ void merge(bool maps_only = false) {
         m.notes = r.notes;
         m.applied = r.applied;
         m.objects = r.objects;
+        m.palette = r.palette;
+        m.names = r.names;
         named(m);
         g_mods.push_back(m);
         any = any || r.applied;
@@ -650,6 +657,11 @@ void merge(bool maps_only = false) {
             const auto c = chosen.find(id), e = english.find(id);
             if (c != chosen.end()) n.chosen = c->second;
             if (e != english.end()) n.english = e->second;
+            for (const mods_merge::ThingName& t : m.names) {   // a JSON thing's "names", after the strings.ini's
+                if (t.id != id) continue;
+                if (n.chosen.empty() && t.lang == language_code()) n.chosen = t.text;
+                if (n.english.empty() && t.lang == "en") n.english = t.text;
+            }
             for (const mods_merge::Object& ob : res.objects)
                 if (ob.nvid == nvid) n.own = ob.name;
         }
@@ -784,7 +796,7 @@ void make_shadows() {
 void write_report(bool used) {
     FILE* f = std::fopen((patch::log_folder() + "mods.txt").c_str(), "wb");
     if (!f) return;
-    std::fprintf(f, "Mods of this game - the folders of mods\\ with a mod.ini, and of maps\\<map>\\mods\\ (the mods a map brings "
+    std::fprintf(f, "Mods of this game - the folders of mods\\ with a mod.ini or a mod.json, and of maps\\<map>\\mods\\ (the mods a map brings "
                     "along), in the order they are applied.\r\n");
     if (!g_problem.empty()) std::fprintf(f, "None applied: %s.\r\n", g_problem.c_str());
     else if (g_mods.empty()) std::fprintf(f, "No mods.\r\n");
@@ -1727,8 +1739,9 @@ std::string shown_mod_name(const std::string& id, const std::string& name, const
     return twin ? shown + " (" + id + ")" : shown;
 }
 
-std::string ini_name(const std::string& path) {
-    const auto ini = mods_merge::read_mod_ini(path + "\\mod.ini");
+std::string ini_name(const std::string& path) {   // mod.ini's or mod.json's name
+    std::string ignored;
+    const auto ini = mods_merge::read_manifest(path, ignored).keys;
     const auto name = ini.find("name");
     return name != ini.end() ? name->second : std::string();
 }

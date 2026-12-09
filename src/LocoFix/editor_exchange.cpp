@@ -259,7 +259,7 @@ std::string folder_part(const std::string& path) {
 
 // A file a mod may hold: its tables and texts, pictures and sounds - data, nothing that runs.
 bool mod_data_file(const std::string& name) {
-    static const char* const kinds[] = {".ini", ".tsv", ".txt", ".vid", ".png", ".bmp", ".jpg", ".jpeg", ".wav"};
+    static const char* const kinds[] = {".ini", ".tsv", ".json", ".txt", ".vid", ".png", ".bmp", ".jpg", ".jpeg", ".wav"};
     const std::string l = lower(name);
     for (const char* k : kinds) {
         const size_t n = std::strlen(k);

@@ -302,6 +302,121 @@ python tools\res_tool.py restool-unpack "<game folder>\objects.res" my-restool
 If something is wrong, `logs\mods.txt` names the file, the line and the field, for example
 `OBJ.ini:12: MaxHP 'abc': not a number`. The full rules: [dev/mods.md](dev/mods.md) "RESTool's files".
 
+## One file per object
+
+The tables put one thing in many places: the mortar car's values in one row of `objects.tsv`, its animations in ten
+rows of `animations.tsv`, its gun in another row, the gun's weapon in `weapons.tsv`, its place in `palette.tsv`, its
+names in six `strings.ini` files - held together only by the name `car` typed again in each. You can write the same
+thing as one file instead: `objects\car.json`, with everything about the car in it, its gun included. Tables and
+JSON files work side by side, so you can try it on one thing first.
+
+A JSON mod has a `mod.json` where a table mod has its `mod.ini` (a mod has one or the other):
+
+```json
+{
+  "format": 1,
+  "name": "Charybdis Mortar Star",
+  "version": "1.0",
+  "author": "your name",
+  "description": "A mortar car with a gun of its own."
+}
+```
+
+and its things in folders by kind: `objects\` for object types, `weapons\` and `sounds\` for a weapon or a sound that
+stands alone. The file's name is the thing's name: `objects\car.json` is the mod's `car`, as the first column of a
+table would say. Here is the example's mortar car, the whole of it:
+
+```json
+{
+  "format": 1,
+  "note": "The mortar car: the game's mortar car (VID 25) carrying a gun of our own.",
+  "base": "game:25",
+  "name": "mortar-test car",
+  "linkNvid": {
+    "id": "car_gun",
+    "note": "The gun: the game's car mortar (VID 26) with our picture, throwing Charybdis's shell.",
+    "base": "game:26",
+    "name": "mortar-test car gun",
+    "imageFile": "vid/mortar_gun.vid",
+    "weaponIndex": {
+      "id": "car_gun",
+      "base": "game:5",
+      "detectRange": 700,
+      "reloadTime": 6000,
+      "buildTime": 40000
+    },
+    "animations": {
+      "FIGHT": { "sfx": "game:52", "childForward": 17, "childSide": 0, "childZ": 29, "childNvid": "game:342" }
+    }
+  },
+  "palette": { "group": "GroupTrainCombat" },
+  "names": { "en": "Charybdis mortar car", "pl": "Wagon z moździerzem Charybdy" }
+}
+```
+
+Read it from the top:
+
+- `"format": 1` starts every file. It tells the game which way the file is written; a game too old for a file says
+  so in `logs\mods.txt` instead of misreading it.
+- `"base": "game:25"` starts the car as a copy of the game's mortar car, VID 25 - its size, hit points, speed,
+  picture, animations, everything. The lines after it change only what is different. Without a `base` a new thing
+  starts from zeros, as a new row of a table does, and you give every value it needs.
+- The keys are the tables' column names (`maxHp`, `imageFile`, `childZ`; RESTool's `MaxHP` works too), and the values
+  are what the cells hold. Paths are written with `/` (`vid/mortar_gun.vid`): JSON takes `\` for something else.
+- A thing of the game is `game:` and its number (`game:342`, Charybdis's shell; `game:52`, its mortar's shot). One of
+  your own is its name (`"weaponIndex": "car_gun"`), another mod's `mod:name` - as in the tables.
+- **A thing written in place.** Where a field points at a thing - `linkNvid` (what rides on it), `weaponIndex`, an
+  animation's `childNvid` (what it throws) or `sfx` (its sound) - you can write that thing right there, in braces.
+  Here the car's gun is written inside the car, and the gun's weapon inside the gun. Such a thing is a thing of your
+  mod like any other, named by its `"id"`; without one it gets a name from its place (`car.link`, `car.link.weapon`,
+  `car.DEATH.child`). Keep the `"id"` once a map uses the thing - maps find things by their names.
+- `"animations"` holds the animations by name, each with its fields. With a `base`, an animation you write changes only
+  the fields you give (the gun's `FIGHT` keeps VID 26's six frames); `"DEATH": null` takes one away. `null` does the
+  same for any field.
+- `"palette"` puts it in the editor's palette, as `palette.tsv` would. A thing you write at the top of a file is
+  offered in the MODS group if you say nothing, and `"palette": false` hides it. A thing written in place - a gun, a
+  wreck, a light's next phase - is hidden unless it has a `"palette"` of its own.
+- `"names"` are the names the player sees, by language. A `lang\<language>\strings.ini` still works and comes first,
+  so a translator can add a language without touching your files.
+- `"note"` is a comment the game skips, and so are `// ...` and `/* ... */`. A comma after the last item is fine
+  too. Keys starting with `x-` are yours, for your own tools.
+
+**Changing one of the game's things** is a file with `"changes"` instead of a name of its own:
+
+```json
+{ "format": 1, "changes": "game:5", "reloadTime": 2500 }
+```
+
+saved as, say, `weapons\faster_mortars.json`: the mortar cars fire twice as often.
+
+**When something is wrong**, the mod is left out whole, as always, and `logs\mods.txt` says the file, the place in it
+and what it found: `objects\car.json: linkNvid.weaponIndex.reloadTime 'soon': not a number`, `objects\car.json:9:3: a
+comma is missing before this` (line 9, column 3), `objects\car.json: maxhp: no field maxhp in an object type - maxHp?`.
+A key the game does not know is a mistake, never skipped in silence, so a typo cannot hide.
+
+**Letting your editor help.** The download has a description of these files for editors in `docs\schema\` (a JSON
+schema). Put `"$schema": "../../docs/schema/object.schema.json"` (the path from your file to it) at the top of a file,
+and an editor that reads such descriptions - VS Code is one - can complete the keys, offer the names of classes and
+flags, show what each field is and mark a key it does not know. (`mod.json` takes `mod.schema.json`, a weapon's file
+`weapon.schema.json`.) The game itself skips the `$schema` line.
+
+**From tables to JSON and back.** You don't have to rewrite a mod by hand:
+
+```
+python tools\mod_convert.py to-json mods\my-mod my-mod-json
+python tools\mod_convert.py to-tables my-mod-json my-mod-tables "<game folder>\objects.res"
+```
+
+`to-json` writes every thing of your tables as its own file (a gun used by one car goes inside it), your table
+comments as `"note"`, your palette rows and names into the things, and copies the rest of the folder. `to-tables`
+does the opposite; it needs the game's `objects.res` only for a thing with a `base`. Both give the game exactly the
+same data as before.
+
+Not yet in JSON: the armies' colours (`colours.tsv`), a type's script events (`events.tsv`) and the game's constants
+(`constants.tsv`) - keep those files beside your JSON files, they name your things as before. `"scripts"` in
+`mod.json` and a `scripts\` folder are kept for later: today `logs\mods.txt` says they are not supported yet and
+the rest of the mod loads.
+
 ## Switching mods on and off, and when something goes wrong
 
 - **The launcher's Mods box** switches all mods on or off. Beside it are the names of the mods in use.

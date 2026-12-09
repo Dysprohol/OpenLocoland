@@ -1,9 +1,11 @@
 // The host side of tools/test_mods.py: src/LocoFix/mods_merge.h alone, on files.
 //
 //     test_mods.exe <objects.res> <mods folder> <output objects.res> [<numbers.tsv in> <numbers.tsv out>] [--maps <maps folder>]
+//                   [--version <OpenLocoland's version>]
 //
 // With --maps, the mods the maps of that folder bring along too (mods_merge.h mod_sources), and a "note: ..." line for
-// each copy of a mod left out.
+// each copy of a mod left out. After the "added" lines, the palette rows and the names of the mods' JSON things:
+// "palette <folder>: <type> '<group>' <army>", "name <folder>: <type> <language> <name>".
 // Prints the report, one "<folder>: <line>" per mod folder (each followed by its lines of the sizes taken from its types'
 // pictures, "<folder>:<type>: sizes ..."), then "added <folder>: <name>=<number> ..." for each mod
 // applied in the order applied; writes the output only when a mod was applied, and the number table when asked.
@@ -25,10 +27,18 @@ int map_mods_main(char** argv) {
 
 int main(int argc, char** argv) {
     if (argc == 5 && std::string(argv[1]) == "--map-mods") return map_mods_main(argv);
-    std::string maps;
-    if (argc >= 6 && std::string(argv[argc - 2]) == "--maps") {
-        maps = argv[argc - 1];
-        argc -= 2;
+    std::string maps, version;
+    for (bool more = true; more;) {   // --maps <folder>, --version <OpenLocoland's version a mod.json may ask for>, at the end
+        more = false;
+        if (argc >= 6 && std::string(argv[argc - 2]) == "--maps") {
+            maps = argv[argc - 1];
+            argc -= 2;
+            more = true;
+        } else if (argc >= 6 && std::string(argv[argc - 2]) == "--version") {
+            version = argv[argc - 1];
+            argc -= 2;
+            more = true;
+        }
     }
     if (argc != 4 && argc != 6) {
         std::fprintf(stderr, "usage: test_mods <objects.res> <mods folder> <output> [<numbers in> <numbers out>]\n");
@@ -48,7 +58,7 @@ int main(int argc, char** argv) {
     const std::string res_path = argv[1];   // the game's own pictures are beside its objects.res
     const size_t slash = res_path.find_last_of("\\/");
     const std::string game = slash == std::string::npos ? "." : res_path.substr(0, slash);
-    const std::vector<mods_merge::ModResult> results = mods_merge::apply_mods(res, sources, numbers, &order, game);
+    const std::vector<mods_merge::ModResult> results = mods_merge::apply_mods(res, sources, numbers, &order, game, version);
     for (const auto& r : results) {
         std::printf("%s: %s\n", r.folder.c_str(), r.line.c_str());
         for (const std::string& note : r.notes) std::printf("%s\n", note.c_str());
@@ -60,6 +70,12 @@ int main(int argc, char** argv) {
                 std::printf("added %s:", r.folder.c_str());
                 for (const auto& [name, n] : r.objects) std::printf(" %s=%d", name.c_str(), n);
                 std::printf("\n");
+            }
+    for (const std::string& folder : order)   // the JSON things' palette rows and names
+        for (const auto& r : results)
+            if (r.folder == folder) {
+                for (const auto& p : r.palette) std::printf("palette %s: %s '%s' %d\n", folder.c_str(), p.id.c_str(), p.group.c_str(), p.army);
+                for (const auto& n : r.names) std::printf("name %s: %s %s %s\n", folder.c_str(), n.id.c_str(), n.lang.c_str(), n.text.c_str());
             }
     if (!order.empty()) {
         const std::string out = mods_merge::write_res(res);

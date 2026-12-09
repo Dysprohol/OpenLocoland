@@ -1,0 +1,620 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "weapon.schema.json",
+  "title": "A weapon of an OpenLocoland mod (weapons/<name>.json)",
+  "type": "object",
+  "additionalProperties": false,
+  "patternProperties": {
+    "^x-": {}
+  },
+  "properties": {
+    "format": {
+      "const": 1,
+      "description": "the files' format: 1"
+    },
+    "$schema": {
+      "type": "string"
+    },
+    "note": {
+      "description": "free text: a comment the game skips"
+    },
+    "id": {
+      "type": "string",
+      "description": "the name of a thing written in place (a file's own thing is named by the file)"
+    },
+    "base": {
+      "type": "string",
+      "description": "start from a thing of the game (game:25) or of a mod in depends (mod:name)"
+    },
+    "changes": {
+      "type": "string",
+      "description": "change a thing that exists - the game's (game:258) or another mod's (mod:name) - instead of adding one"
+    },
+    "kind": {
+      "anyOf": [
+        {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string",
+              "examples": [
+                "U_Terrain",
+                "TERRAIN",
+                "U_Object",
+                "OBJECT",
+                "U_Unit",
+                "UNIT",
+                "U_Monster",
+                "U_Avia",
+                "AVIA",
+                "U_Menu",
+                "MENU",
+                "U_RailWay",
+                "RAILWAY",
+                "U_Region",
+                "REGION",
+                "U_TACTIC",
+                "TACTIC",
+                "U_Cannon",
+                "CANNON",
+                "U_Sprite",
+                "SPRITE"
+              ]
+            }
+          ],
+          "description": "what it aims at (U_Unit ...)"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "flags": {
+      "anyOf": [
+        {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string",
+              "examples": [
+                "P_AnyDirFire",
+                "P_FrontEye",
+                "P_DirectHead",
+                "P_RandomTarget",
+                "P_InTurn",
+                "P_SelfDirecting",
+                "P_Moved",
+                "PUSHABLE",
+                "P_AttackAnyArmy",
+                "P_Thrower",
+                "P_Pusher",
+                "P_NotBreakAnimation",
+                "P_HomoRotate",
+                "P_MoveWithAnyDirection",
+                "P_HaveHeadToFlagman",
+                "P_HpToDirection",
+                "P_NotStopInAttack",
+                "P_ImmediateFireToDirection",
+                "P_Crusher"
+              ]
+            }
+          ],
+          "description": "switches, joined by |"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "length": {
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "string"
+          ],
+          "description": "a car's length on the rails"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "mass": {
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "string"
+          ],
+          "description": "a car's mass"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "power": {
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "string"
+          ],
+          "description": "a car's pulling force (more than its mass: a locomotive)"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "detectRange": {
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "string"
+          ],
+          "description": "how far it sees"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "battleRange": {
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "string"
+          ],
+          "description": "how far it fires (0: it does not)"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "aim": {
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "string"
+          ],
+          "description": "its aim"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "reloadTime": {
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "string"
+          ],
+          "description": "milliseconds between shots"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "buildTime": {
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "string"
+          ],
+          "description": "milliseconds a factory takes; the price is that in seconds"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "lifeTime": {
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "string"
+          ],
+          "description": "how long a thing whose weaponIndex names this weapon lives, ms (999999: for ever)"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "ammo": {
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "string"
+          ],
+          "description": "the most shells it carries (999999: no end)"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "army": {
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "string"
+          ],
+          "description": "the army it is made for"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "behave": {
+      "anyOf": [
+        {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string",
+              "examples": [
+                "beh_aggressive",
+                "AGGRESSIVE",
+                "beh_active",
+                "ACTIVE",
+                "beh_careful",
+                "CAREFUL",
+                "BEH_HAUNT",
+                "HAUNT",
+                "beh_random_move",
+                "BEH_BIGFIRE",
+                "BIGFIRE"
+              ]
+            }
+          ],
+          "description": "how a unit behaves (beh_aggressive: it fires by itself)"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "iconFrame": {
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "string"
+          ],
+          "description": "its icon: the frame of the unit bar's picture"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "priority": {
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "string"
+          ],
+          "description": "how much enemies want it as a target"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "unknown_40": {
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "string"
+          ],
+          "description": "the dead zone: it fires only at a target farther than this, px"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "SpriteType": {
+      "anyOf": [
+        {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string",
+              "examples": [
+                "U_Terrain",
+                "TERRAIN",
+                "U_Object",
+                "OBJECT",
+                "U_Unit",
+                "UNIT",
+                "U_Monster",
+                "U_Avia",
+                "AVIA",
+                "U_Menu",
+                "MENU",
+                "U_RailWay",
+                "RAILWAY",
+                "U_Region",
+                "REGION",
+                "U_TACTIC",
+                "TACTIC",
+                "U_Cannon",
+                "CANNON",
+                "U_Sprite",
+                "SPRITE"
+              ]
+            }
+          ],
+          "description": "what it aims at (U_Unit ...)"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ],
+      "description": "RESTool's name of kind"
+    },
+    "Property": {
+      "anyOf": [
+        {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string",
+              "examples": [
+                "P_AnyDirFire",
+                "P_FrontEye",
+                "P_DirectHead",
+                "P_RandomTarget",
+                "P_InTurn",
+                "P_SelfDirecting",
+                "P_Moved",
+                "PUSHABLE",
+                "P_AttackAnyArmy",
+                "P_Thrower",
+                "P_Pusher",
+                "P_NotBreakAnimation",
+                "P_HomoRotate",
+                "P_MoveWithAnyDirection",
+                "P_HaveHeadToFlagman",
+                "P_HpToDirection",
+                "P_NotStopInAttack",
+                "P_ImmediateFireToDirection",
+                "P_Crusher"
+              ]
+            }
+          ],
+          "description": "switches, joined by |"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ],
+      "description": "RESTool's name of flags"
+    },
+    "Length": {
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "string"
+          ],
+          "description": "a car's length on the rails"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ],
+      "description": "RESTool's name of length"
+    },
+    "Weight": {
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "string"
+          ],
+          "description": "a car's mass"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ],
+      "description": "RESTool's name of mass"
+    },
+    "Power": {
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "string"
+          ],
+          "description": "a car's pulling force (more than its mass: a locomotive)"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ],
+      "description": "RESTool's name of power"
+    },
+    "DetectRange": {
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "string"
+          ],
+          "description": "how far it sees"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ],
+      "description": "RESTool's name of detectRange"
+    },
+    "BattleRange": {
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "string"
+          ],
+          "description": "how far it fires (0: it does not)"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ],
+      "description": "RESTool's name of battleRange"
+    },
+    "WeaponAim": {
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "string"
+          ],
+          "description": "its aim"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ],
+      "description": "RESTool's name of aim"
+    },
+    "ReloadTime": {
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "string"
+          ],
+          "description": "milliseconds between shots"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ],
+      "description": "RESTool's name of reloadTime"
+    },
+    "BuildTime": {
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "string"
+          ],
+          "description": "milliseconds a factory takes; the price is that in seconds"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ],
+      "description": "RESTool's name of buildTime"
+    },
+    "DefaultArmy": {
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "string"
+          ],
+          "description": "the army it is made for"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ],
+      "description": "RESTool's name of army"
+    },
+    "DefaultBehave": {
+      "anyOf": [
+        {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string",
+              "examples": [
+                "beh_aggressive",
+                "AGGRESSIVE",
+                "beh_active",
+                "ACTIVE",
+                "beh_careful",
+                "CAREFUL",
+                "BEH_HAUNT",
+                "HAUNT",
+                "beh_random_move",
+                "BEH_BIGFIRE",
+                "BIGFIRE"
+              ]
+            }
+          ],
+          "description": "how a unit behaves (beh_aggressive: it fires by itself)"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ],
+      "description": "RESTool's name of behave"
+    }
+  },
+  "required": []
+}

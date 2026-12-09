@@ -1,0 +1,146 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "sound.schema.json",
+  "title": "A sound of an OpenLocoland mod (sounds/<name>.json)",
+  "type": "object",
+  "additionalProperties": false,
+  "patternProperties": {
+    "^x-": {}
+  },
+  "properties": {
+    "format": {
+      "const": 1,
+      "description": "the files' format: 1"
+    },
+    "$schema": {
+      "type": "string"
+    },
+    "note": {
+      "description": "free text: a comment the game skips"
+    },
+    "id": {
+      "type": "string",
+      "description": "the name of a thing written in place (a file's own thing is named by the file)"
+    },
+    "base": {
+      "type": "string",
+      "description": "start from a thing of the game (game:25) or of a mod in depends (mod:name)"
+    },
+    "changes": {
+      "type": "string",
+      "description": "change a thing that exists - the game's (game:258) or another mod's (mod:name) - instead of adding one"
+    },
+    "param": {
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "string"
+          ],
+          "description": "the game's unidentified byte (50 for its shots)"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "file1": {
+      "anyOf": [
+        {
+          "type": "string",
+          "description": "its WAV file number 1 (wav/my_shot.wav)"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "file2": {
+      "anyOf": [
+        {
+          "type": "string",
+          "description": "its WAV file number 2 (wav/my_shot.wav)"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "file3": {
+      "anyOf": [
+        {
+          "type": "string",
+          "description": "its WAV file number 3 (wav/my_shot.wav)"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "file4": {
+      "anyOf": [
+        {
+          "type": "string",
+          "description": "its WAV file number 4 (wav/my_shot.wav)"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "file5": {
+      "anyOf": [
+        {
+          "type": "string",
+          "description": "its WAV file number 5 (wav/my_shot.wav)"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "file6": {
+      "anyOf": [
+        {
+          "type": "string",
+          "description": "its WAV file number 6 (wav/my_shot.wav)"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "file7": {
+      "anyOf": [
+        {
+          "type": "string",
+          "description": "its WAV file number 7 (wav/my_shot.wav)"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "file8": {
+      "anyOf": [
+        {
+          "type": "string",
+          "description": "its WAV file number 8 (wav/my_shot.wav)"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    }
+  },
+  "required": []
+}

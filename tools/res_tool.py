@@ -38,6 +38,7 @@ names and icon - each with the file and row it comes from (docs/dev/mods.md "One
 """
 import copy
 import decimal
+import json
 import math
 import os
 import struct
@@ -45,80 +46,38 @@ import sys
 
 ENCODING = "cp1251"     # object names and file names in objects.res
 
-ANIMATIONS = ["STAND", "STOP_MOVE", "GO", "START_MOVE", "L_ROTATE", "R_ROTATE", "OPEN",
-              "CLOSE", "FIGHT", "SALUT", "STAND_OPEN", "LOAD", "UNLOAD", "WOUND", "BIRTH",
-              "DEATH", "DEATH2"]   # ANI_... of export.lgc
-ANIMATION_ALIASES = {"BUILD": 1, "HIT": 7, "LINK": 11, "LAZY": 12, "CLASH": 12}   # export.lgc's other names
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import mod_fields  # noqa: E402
+
+# The engine's names of values and the tables' columns come from the one description of the fields (mod_fields.py; the
+# same made into mods_merge.h's mod_fields.h): see there what each is.
+ANIMATIONS = mod_fields.ANIMATIONS
+ANIMATION_ALIASES = mod_fields.ANIMATION_ALIASES
 ANIMATION_ERROR = "animation is 0-16 or one of " + ", ".join(ANIMATIONS + list(ANIMATION_ALIASES))
 CLASSES = {0: "TERRAIN", 1: "OBJECT", 2: "UNIT", 3: "BUILDING", 4: "AVIA", 5: "CANNON",
            6: "PRIMITIVE", 9: "SPRITE", 10: "FRAME", 12: "LINKER", 19: "TEXT",
            20: "CIV_ROBOT", 21: "ENGINE", 22: "RAIL", 23: "REGION", 24: "DEPO",
            25: "CREATURE", 26: "BALLOON", 27: "MISSILE"}   # B_... of export.lgc: class_name() gives these
-# The names a column of engine values takes (docs/MODDING-constants.md: where each comes from). Every value has
-# its spellings, any of them read in small or capital letters; the first is the one unpack writes: RESTool's
-# (another modding tool for these files, whose names a modder may know), else the game's header's, else ours.
-CLASS_NAMES = {0: ["B_Terrain", "TERRAIN"], 1: ["B_Object", "OBJECT"], 2: ["B_Unit", "UNIT", "B_Monster"],
-               3: ["B_Building", "BUILDING"], 4: ["B_Plane", "AVIA", "B_AVIA"], 5: ["B_Cannon", "CANNON"],
-               6: ["B_Primitive", "PRIMITIVE"], 7: ["B_Man"], 8: ["B_BuildedTerrain"], 9: ["B_Sprite", "SPRITE"],
-               10: ["B_Frame", "FRAME"], 12: ["B_Linker", "LINKER"], 19: ["B_Text", "TEXT"],
-               20: ["B_CivRobot", "CIV_ROBOT", "B_CIV_ROBOT"], 21: ["B_Engine", "ENGINE"], 22: ["B_Rail", "RAIL"],
-               23: ["B_Region", "REGION"], 24: ["B_Depo", "DEPO"], 25: ["B_Creature", "CREATURE"],
-               26: ["B_Balloon", "BALLOON"], 27: ["B_BigMissile", "MISSILE", "B_MISSILE"]}
-# Columns that are sets of bits: names joined by | or + (U_Unit|U_Avia); a number alone is taken as it is.
-SPRITE_TYPES = {0x1: ["U_Terrain", "TERRAIN"], 0x2: ["U_Object", "OBJECT"], 0x4: ["U_Unit", "UNIT", "U_Monster"],
-                0x8: ["U_Avia", "AVIA"], 0x10: ["U_Menu", "MENU"], 0x20: ["U_RailWay", "RAILWAY"],
-                0x40: ["U_Region", "REGION"], 0x80: ["U_TACTIC", "TACTIC"], 0x200: ["U_Cannon", "CANNON"],
-                0x400: ["U_Sprite", "SPRITE"]}
-OBJECT_FLAGS = {0x1: ["P_RandBirth"], 0x2: ["P_Gravity"], 0x4: ["P_Gravity2"], 0x8: ["P_BuildSizeToGridZ", "RAISES_GROUND"],
-                0x10: ["P_Track"], 0x20: ["P_BuildVidZToGridZ"], 0x40: ["P_Map", "IN_GRID", "P_Hash"],
-                0x80: ["P_BirthAsSmoke"], 0x100: ["P_Noise", "SCATTER"], 0x200: ["P_ZeroZ", "ON_GROUND"],
-                0x400: ["P_RandSpeed", "HIDE"], 0x800: ["P_Gamma", "OWN_COLOURS"], 0x1000: ["P_Wind", "WIND"],
-                0x2000: ["P_SkipMapEd"], 0x4000: ["P_Crush", "RUN_OVER"], 0x8000: ["P_AlwaysTop", "ON_TOP"],
-                0x10000: ["P_Wave", "BOBBING"], 0x20000: ["P_InvisibleForEnemy", "OWN_ARMY_ONLY"],
-                0x40000: ["P_CreateChildEnd"], 0x80000: ["P_VertDir"], 0x100000: ["P_MoveWithAnyDirection"],
-                0x200000: ["P_Blur"], 0x400000: ["P_RandZSpeed"], 0x800000: ["P_DblLight"], 0x1000000: ["P_OnePhase"],
-                0x2000000: ["P_NotChangeLinkerCoor", "GROUND_VARIANT"], 0x4000000: ["P_RadialDamage", "DAMAGE_FALLOFF"],
-                0x8000000: ["P_SelfMoving"], 0x10000000: ["P_Bounce"], 0x20000000: ["P_HardwareDirect"],
-                0x40000000: ["P_Ground", "P_MappedBuild"], 0x80000000: ["P_NotDamageForFriend", "SPARE_OWN_ARMY"]}
-WEAPON_FLAGS = {0x1: ["P_AnyDirFire"], 0x2: ["P_FrontEye"], 0x4: ["P_DirectHead"], 0x8: ["P_RandomTarget"],
-                0x10: ["P_InTurn"], 0x20: ["P_SelfDirecting"], 0x40: ["P_Moved", "PUSHABLE"], 0x80: ["P_AttackAnyArmy"],
-                0x100: ["P_Thrower"], 0x200: ["P_Pusher"], 0x400: ["P_NotBreakAnimation"], 0x800: ["P_HomoRotate"],
-                0x1000: ["P_MoveWithAnyDirection"], 0x2000: ["P_HaveHeadToFlagman"], 0x4000: ["P_HpToDirection"],
-                0x8000: ["P_NotStopInAttack"], 0x10000: ["P_ImmediateFireToDirection"], 0x20000: ["P_Crusher"]}
-BEHAVES = {0x1: ["beh_aggressive", "AGGRESSIVE"], 0x2: ["beh_active", "ACTIVE"], 0x4: ["beh_careful", "CAREFUL"],
-           0x8: ["BEH_HAUNT", "HAUNT", "beh_random_move"], 0x10: ["BEH_BIGFIRE", "BIGFIRE"]}
-# kind -> (names, what a name is)
-SETS = {"u": (SPRITE_TYPES, "a sprite type"), "o": (OBJECT_FLAGS, "a flag"), "w": (WEAPON_FLAGS, "a flag"),
-        "e": (BEHAVES, "a behaviour")}
+CLASS_NAMES = mod_fields.CLASS_NAMES   # every value's spellings, the first the one unpack writes
+SPRITE_TYPES, OBJECT_FLAGS = mod_fields.SPRITE_TYPES, mod_fields.OBJECT_FLAGS   # sets of bits: names joined by | or +
+WEAPON_FLAGS, BEHAVES = mod_fields.WEAPON_FLAGS, mod_fields.BEHAVES
+SETS = {k: (names, what) for k, (names, what, _) in mod_fields.SETS.items()}   # kind -> (names, what a name is)
+
+
+def _kind(x):
+    return x.kind + str(x.size) if x.kind == "b" else x.kind
+
 
 # Field kinds: i int, h int shown in hex, f float, c class (B_ name or number), b<n> n raw
 # bytes in hex, u o w e sets of bits (SETS). A field is (column, kind).
-OBJ_HEAD = [("spriteType", "u"), ("spriteClass", "c"), ("flags", "o"), ("moveMask", "h"),
-            ("sizeX", "f"), ("sizeY", "f"), ("sizeZ", "f"), ("maxHp", "i"),
-            ("speed", "f"), ("speedZ", "f"), ("acceleration", "f"), ("deceleration", "f"),
-            ("rotateTime", "f"), ("weaponIndex", "i"), ("damageRadius", "f"), ("damage", "i"),
-            ("linkOffsetX", "f"), ("linkOffsetY", "f"), ("linkOffsetZ", "f"),
-            ("linkNvid", "i"), ("altitude", "f"), ("unknown_54", "b28"), ("nDir", "i")]
-OBJ_ANIM = [("frames", "i"), ("sfx", "i"), ("childForward", "f"), ("childSide", "f"),
-            ("childZ", "f"), ("childNvid", "i"), ("childCount", "i")]   # 17 of each, in turn
-OBJ_TAIL = [("gammaR", "i"), ("gammaG", "i"), ("gammaB", "i"), ("gammaA", "i"),
-            ("scaleX", "f"), ("scaleY", "f"), ("scaleZ", "f")]          # then imageFile
-WEAPON = [("kind", "u"), ("flags", "w"), ("length", "f"), ("mass", "f"),
-          ("power", "f"), ("detectRange", "f"), ("battleRange", "f"), ("aim", "f"),
-          ("reloadTime", "i"), ("buildTime", "i"), ("lifeTime", "i"), ("ammo", "i"),
-          ("army", "i"), ("behave", "e"), ("iconFrame", "i"), ("priority", "i"),
-          ("unknown_40", "f")]
+OBJ_HEAD = [(x.name, _kind(x)) for x in mod_fields.FIELDS["objects"] if 0 <= x.offset < 0x250]
+OBJ_ANIM = [(x.name, _kind(x)) for x in mod_fields.FIELDS["animations"]]   # 17 of each, in turn
+OBJ_TAIL = [(x.name, _kind(x)) for x in mod_fields.FIELDS["objects"] if x.offset >= 0x250]   # then imageFile
+WEAPON = [(x.name, _kind(x)) for x in mod_fields.FIELDS["weapons"]]
 SOUND_FILES = 8
 
-COLUMNS = {
-    "objects": ["nvid", "name"] + [c for c, _ in OBJ_HEAD + OBJ_TAIL] + ["imageFile"],
-    "animations": ["nvid", "anim"] + [c for c, _ in OBJ_ANIM],
-    "weapons": ["index"] + [c for c, _ in WEAPON],
-    "constants": ["index", "value"],
-    "sounds": ["index", "param"] + [f"file{i + 1}" for i in range(SOUND_FILES)],
-}
-KEYS = {"objects": ["nvid"], "animations": ["nvid", "anim"], "weapons": ["index"],
-        "constants": ["index"], "sounds": ["index"]}
+COLUMNS = {t: mod_fields.columns(t) for t in ("objects", "animations", "weapons", "constants", "sounds")}
+KEYS = {t: [k.name for k in mod_fields.KEYS[t]] for t in ("objects", "animations", "weapons", "constants", "sounds")}
 CHUNKS = [b"OBJ ", b"CNST", b"WEAP", b"SFX "]   # order in objects.res
 
 
@@ -571,8 +530,8 @@ def apply(res_path, folder, output):
 
 # -------------------------------------------------------------------- mods ---
 #
-# The player's mods (docs/dev/mods.md): each folder of <game>\mods with a mod.ini holds TSV files
-# like the overrides above, applied on top of the game's objects.res in the order of the folders'
+# The player's mods (docs/dev/mods.md): each folder of <game>\mods with a mod.ini (or a mod.json) holds TSV files
+# like the overrides above (or RESTool's files, or JSON files: json_parts), applied on top of the game's objects.res in the order of the folders'
 # names. LocoFix (src/LocoFix/mods_merge.h) does the same when the game starts; this is the same
 # rule in Python, for a modder's check without the game and for tools/test_mods.py, which compares
 # the two. Differences from `apply`: a mod names what it adds - an object type, a weapon, a sound
@@ -588,30 +547,14 @@ def apply(res_path, folder, output):
 
 POOL_FIRST, POOL_LAST = 1300, 2047   # the numbers new object types get (the engine's table ends at 0x7ff)
 MOD_TABLES = ["objects", "animations", "weapons", "sounds", "constants"]   # the order a mod's files are applied in
-KINDS = {"objects": dict([("name", "t")] + OBJ_HEAD + OBJ_TAIL + [("imageFile", "t")]),
-         "animations": dict(OBJ_ANIM),
-         "weapons": dict(WEAPON),
-         "constants": {"value": "i"},
-         "sounds": dict([("param", "p")] + [(f"file{i + 1}", "t") for i in range(SOUND_FILES)])}
+KINDS = {t: {x.name: _kind(x) for x in mod_fields.FIELDS[t]} for t in MOD_TABLES}
 # RESTool's names of the same fields (its "gen0" layout, Locoland's), taken in a mod table's header in their place, as
 # written there. Only the fields that are one column here and sit at the same place in both; docs/MODDING-constants.md.
-COLUMN_ALIASES = {
-    "objects": {"NVid": "nvid", "Name": "name", "SpriteType": "spriteType", "SpriteClass": "spriteClass",
-                "Property": "flags", "MoveMask": "moveMask", "MaxHP": "maxHp", "MaxSpeed": "speed",
-                "MaxZSpeed": "speedZ", "RotationPeriod": "rotateTime", "NWeapon": "weaponIndex",
-                "DeathRange": "damageRadius", "DeathDamage": "damage", "LinkVid": "linkNvid", "TopZ": "altitude",
-                "NoDir": "nDir", "VidName": "imageFile"},
-    "animations": {"NVid": "nvid", "NoFrame": "frames", "SFX": "sfx", "ChildX": "childForward", "ChildY": "childSide",
-                   "ChildZ": "childZ", "ChildVid": "childNvid", "NoChild": "childCount"},
-    "weapons": {"SpriteType": "kind", "Property": "flags", "Length": "length", "Weight": "mass", "Power": "power",
-                "DetectRange": "detectRange", "BattleRange": "battleRange", "WeaponAim": "aim",
-                "ReloadTime": "reloadTime", "BuildTime": "buildTime", "DefaultArmy": "army", "DefaultBehave": "behave"},
-    "sounds": {}, "constants": {}}
+COLUMN_ALIASES = {t: mod_fields.aliases(t) for t in MOD_TABLES}
 MOD_KEYS = {"objects": ["nvid"], "animations": ["nvid", "anim"], "weapons": ["index"], "sounds": ["index"],
             "constants": ["index"]}
 # value columns that name an object, a weapon or a sound: a number (the game's), a name (the mod's own) or mod:name
-REFERENCES = {("objects", "linkNvid"): "objects", ("objects", "weaponIndex"): "weapons",
-              ("animations", "childNvid"): "objects", ("animations", "sfx"): "sounds"}
+REFERENCES = mod_fields.references()
 SPACE = " \t\r\n\v\f"
 
 
@@ -638,12 +581,12 @@ def read_mod_ini(path):
 
 
 def mod_folders(mods_dir):
-    """The mods of a mods folder: its subfolders with a mod.ini (not those starting with . or _),
+    """The mods of a mods folder: its subfolders with a mod.ini or a mod.json (not those starting with . or _),
     in the order of their names, case ignored."""
     if not os.path.isdir(mods_dir):
         return []
     names = [n for n in os.listdir(mods_dir) if n[:1] not in (".", "_") and
-             os.path.isfile(os.path.join(mods_dir, n, "mod.ini"))]
+             (os.path.isfile(os.path.join(mods_dir, n, "mod.ini")) or os.path.isfile(os.path.join(mods_dir, n, "mod.json")))]
     return sorted(names, key=lambda n: (n.lower(), n))
 
 
@@ -711,8 +654,8 @@ def mod_sources(mods_dir, maps_dir=None):
         if k is None:
             out.append(src)
             continue
-        a = read_mod_ini(os.path.join(out[k][1], "mod.ini")).get("version", "").strip(SPACE)
-        b = read_mod_ini(os.path.join(src[1], "mod.ini")).get("version", "").strip(SPACE)
+        a = manifest_of(out[k][1])[0].get("version", "").strip(SPACE)
+        b = manifest_of(src[1])[0].get("version", "").strip(SPACE)
         newer = version_of(b) > version_of(a)
         kept, left = (src, out[k]) if newer else (out[k], src)
         same = f" (the same version{' ' + a if a else ''})"
@@ -768,7 +711,8 @@ def script_tags(text):
 
 def adds_objects(folder):
     """Whether a mod adds object types of its own: a name (not a number, not mod:name) in the key column of its
-    objects.tsv, or as the NVid of a record of its OBJ.ini (RESTool's layout), as mods_merge.h's adds_objects."""
+    objects.tsv, as the NVid of a record of its OBJ.ini (RESTool's layout), or in an objects\\*.json file (its own type,
+    or one written in place), as mods_merge.h's adds_objects."""
     def own(cell):
         ident = cell.strip(SPACE)
         return mod_int(ident) is None and ":" not in ident and good_id(ident)
@@ -797,8 +741,26 @@ def adds_objects(folder):
             with open(path, "rb") as f:
                 records = rt_records("OBJ.ini", f.read())
         except (OSError, DataError):
-            return False
-        return any(field == "NVid" and own(value) for _, _, values in records for field, _, value in values)
+            records = []
+        if any(field == "NVid" and own(value) for _, _, values in records for field, _, value in values):
+            return True
+    # objects\*.json: a file's own type, unless it changes one that exists - and a type written in place in it
+    d = os.path.join(folder, "objects")
+    for f in sorted(os.listdir(d)) if os.path.isdir(d) else []:
+        if f[-5:].lower() != ".json" or not os.path.isfile(os.path.join(d, f)):
+            continue
+        try:
+            top = json_read(open(os.path.join(d, f), "rb").read(), f)
+        except (OSError, DataError):
+            continue
+        if not isinstance(top, JObj):
+            continue
+        if not any(k == "changes" for k, _ in top):
+            return True
+        anims = next((v for k, v in top if k == "animations"), None)
+        if any(k == "linkNvid" and isinstance(v, JObj) for k, v in top) or (isinstance(anims, JObj) and any(
+                isinstance(a, JObj) and any(k == "childNvid" and isinstance(v, JObj) for k, v in a) for _, a in anims)):
+            return True
     return False
 
 
@@ -846,7 +808,7 @@ def map_mods(map_dir, name, sources):
         while todo:
             s = source_of(todo.pop(0))
             if s:
-                for r in read_mod_ini(os.path.join(s[1], "mod.ini")).get("requires", "").split(","):
+                for r in manifest_of(s[1])[0].get("requires", "").split(","):
                     if r.strip(SPACE):
                         add(use(r.strip(SPACE))["needed_by"], s[0])
     close()
@@ -1007,6 +969,7 @@ class ModState:
         self.numbers = [list(e) for e in numbers]   # the table: [mod:name, number], kept and added to
         self.standing = []   # the last mod's new types given STAND 1 (apply_mod), for its report line
         self.notes = []      # the last mod's lines of its types' sizes taken from their pictures (apply_mod)
+        self.palette, self.names = [], []   # the last mod's JSON things' palette rows and names (apply_mod)
         self.game_dir = None   # where the game's own pictures are (None: not looked at)
 
     def data(self):
@@ -1273,6 +1236,492 @@ def side_file_warnings(folder, name, types):
     return out
 
 
+# ------------------------------------------------- one file per thing (JSON) ---
+#
+# A mod may write its things as JSON files, one per thing: objects\<name>.json (an object type: its fields by the
+# tables' column names, its animations, its palette and names, and the parts it names written in place: the type linked
+# on it, its weapon, what an animation throws, the sound it plays), weapons\<name>.json and sounds\<name>.json for one
+# that stands alone; mod.json is the manifest instead of mod.ini. Read leniently (// and /* */ comments, a trailing
+# comma), checked strictly ("format": 1 in every file, an unknown key an error). Each file becomes rows of the tables,
+# as RESTool's files do, so everything after is the tables' rule. docs/dev/mods.md "One file per thing"; mods_merge.h's
+# read_json is the same rule, word for word in its errors.
+
+JSON_FORMAT = 1   # the files' format this reader knows
+JSON_KINDS = [("objects", "objects", "an object type"), ("weapons", "weapons", "a weapon"), ("sounds", "sounds", "a sound")]
+JSON_NESTED = mod_fields.IN_PLACE   # a field that names a thing, and the suffix of one written in place there
+JSON_WS = " \t\r\n"
+# Python's json messages in our words (the C++ reader says the same at the same place)
+JSON_WORDS = [("Expecting value", "no value here (a text needs \"quotes\"; true, false and null are written small)"),
+              ("Expecting property name enclosed in double quotes", "a key in \"quotes\" is expected here"),
+              ("Expecting ':' delimiter", "a colon (:) is missing after the key"),
+              ("Expecting ',' delimiter", "a comma is missing before this"),
+              ("Unterminated string starting at", "a text starts here and is never closed with \""),
+              ("Invalid control character at", "a line break or a tab inside a text (write \\n or \\t)"),
+              ("Invalid \\uXXXX escape", "\\u needs four hex digits"),
+              ("Invalid \\escape", "a backslash JSON does not know: write a path with / (vid/my.vid), or \\\\"),
+              ("Extra data", "more after the end of the file's { }")]
+
+
+class JObj(list):
+    """A JSON object as read: its (key, value) pairs in the file's order, a key twice kept twice."""
+
+
+class JNum(str):
+    """A JSON number as written (1e2 stays 1e2: a cell's text)."""
+
+
+class JConst(str):
+    """NaN, Infinity or -Infinity, which Python's json takes and JSON does not."""
+
+
+def json_clean(text):
+    """The text with its comments (// to the line's end, /* */) and the commas before a } or ] made spaces, every
+    other character in its place (so a mistake's line and column stay the file's). DataError-free: (text, None), or
+    (None, index of a /* never closed)."""
+    out, i, n, in_text = list(text), 0, len(text), False
+    while i < n:
+        ch = text[i]
+        if in_text:
+            if ch == "\\":
+                i += 2
+                continue
+            in_text = ch != '"'
+        elif ch == '"':
+            in_text = True
+        elif text.startswith("//", i):
+            while i < n and text[i] != "\n":
+                out[i] = " "
+                i += 1
+            continue
+        elif text.startswith("/*", i):
+            end = text.find("*/", i + 2)
+            if end < 0:
+                return None, i
+            for j in range(i, end + 2):
+                if text[j] != "\n":
+                    out[j] = " "
+            i = end + 2
+            continue
+        i += 1
+    i, in_text = 0, False
+    while i < n:
+        ch = out[i]
+        if in_text:
+            if ch == "\\":
+                i += 2
+                continue
+            in_text = ch != '"'
+        elif ch == '"':
+            in_text = True
+        elif ch == ",":
+            j = i + 1
+            while j < n and out[j] in JSON_WS:
+                j += 1
+            if j < n and out[j] in "}]":
+                out[i] = " "
+        i += 1
+    return "".join(out), None
+
+
+def json_read(data, shown):
+    r"""A JSON file's bytes read leniently (a UTF-8 BOM, comments, trailing commas): JObj, list, str, JNum, JConst,
+    True, False or None. DataError "<shown>:<line>:<column>: <what is wrong>" for a mistake of the text."""
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        raise DataError(f"{shown}: not UTF-8 text") from None
+    if text.startswith("﻿"):
+        text = text[1:]
+    clean, open_at = json_clean(text)
+    if clean is None:
+        line = text.count("\n", 0, open_at) + 1
+        raise DataError(f"{shown}:{line}:{open_at - text.rfind(chr(10), 0, open_at)}: a /* comment is never closed")
+    try:
+        return json.loads(clean, object_pairs_hook=JObj, parse_int=JNum, parse_float=JNum, parse_constant=JConst)
+    except json.JSONDecodeError as e:
+        words = next((w for m, w in JSON_WORDS if e.msg.startswith(m)), e.msg)
+        raise DataError(f"{shown}:{e.lineno}:{e.colno}: {words}") from None
+
+
+def json_what(value):
+    """What a JSON value is, in words, for an error."""
+    return ("an object { }" if isinstance(value, JObj) else "a list [ ]" if isinstance(value, list) else
+            "true" if value is True else "false" if value is False else "null" if value is None else
+            f"{value} (not a number of JSON)" if isinstance(value, JConst) else "a number" if isinstance(value, JNum) else "a text")
+
+
+def json_text(value):
+    """A JSON text (not a number): the string, else None."""
+    return str(value) if isinstance(value, str) and not isinstance(value, (JNum, JConst)) else None
+
+
+def json_count(value):
+    """A JSON number that is a whole number: its value, else None."""
+    return int(value) if isinstance(value, JNum) and mod_int(value) is not None and "x" not in value.lower() else None
+
+
+def manifest_of(folder):
+    r"""A mod's manifest: mod.json, or mod.ini - ({name, version, author, description, requires, enabled, file, order,
+    openlocoland, notes}, None), or ({...}, the error) for a mod.json that cannot be read or holds a mistake (as
+    mods_merge.h's read_manifest). requires is a comma list, enabled "0" for a mod switched off."""
+    json_path, ini_path = os.path.join(folder, "mod.json"), os.path.join(folder, "mod.ini")
+    if not os.path.isfile(json_path):
+        out = read_mod_ini(ini_path) if os.path.isfile(ini_path) else {}
+        out.update(file="mod.ini", order=[], notes=[])
+        return out, None
+    out = {"file": "mod.json", "order": [], "notes": []}
+    if os.path.isfile(ini_path):
+        return out, "mod.ini and mod.json both - a mod has one or the other"
+    try:
+        top = json_read(open(json_path, "rb").read(), "mod.json")
+        if not isinstance(top, JObj):
+            raise DataError(f"mod.json: the file holds {json_what(top)}, not an object {{ }}")
+        check_format(top, "mod.json")
+        seen = set()
+        for key, value in top:
+            if key in seen:
+                raise DataError(f"mod.json: {key}: given twice")
+            seen.add(key)
+            if key in ("format", "$schema", "note") or key.startswith("x-"):
+                continue
+            if key in ("id", "name", "version", "author", "description", "openlocoland"):
+                if json_text(value) is None:
+                    raise DataError(f"mod.json: {key}: {json_what(value)} where a text is expected")
+                if key == "id" and value != os.path.basename(os.path.abspath(folder)):
+                    raise DataError(f"mod.json: id '{value}': a mod's id is its folder's name "
+                                    f"({os.path.basename(os.path.abspath(folder))})")
+                if key != "id":
+                    out[key] = str(value).strip(SPACE)
+            elif key in ("depends", "order"):
+                if not isinstance(value, list) or isinstance(value, JObj) or any(json_text(v) is None for v in value):
+                    raise DataError(f"mod.json: {key}: a list of texts is expected ([\"a\", \"b\"])")
+                bad = [v for v in value if not (good_folder_name(v) if key == "depends" else good_id(v))]
+                if bad:
+                    raise DataError(f"mod.json: {key}: '{bad[0]}' is not " +
+                                    ("a mod's id (letters a-z, digits, - and _)" if key == "depends" else "a thing's name"))
+                if key == "depends":
+                    out["requires"] = ", ".join(value)
+                else:
+                    out["order"] = [str(v) for v in value]
+            elif key == "enabled":
+                if not isinstance(value, bool):
+                    raise DataError(f"mod.json: enabled: {json_what(value)} where true or false is expected")
+                out["enabled"] = "1" if value else "0"
+            elif key in ("scripts", "categories"):
+                out["notes"].append(f"mod.json: {key}: " + ("a mod's scripts are" if key == "scripts" else "the palette's categories are") +
+                                    " not supported yet - the rest of the mod loads")
+            else:
+                raise DataError(f"mod.json: {key}: no such key in a mod.json (format, id, name, version, author, description, "
+                                "openlocoland, depends, enabled, order, note)")
+    except DataError as e:
+        return out, str(e)
+    return out, None
+
+
+def check_format(top, shown):
+    """A file's "format": 1 - DataError for none, one that is not a whole number, or one this reader does not know."""
+    value = next((v for k, v in top if k == "format"), None)
+    if not any(k == "format" for k, _ in top):
+        raise DataError(f"{shown}: format: missing - every file says \"format\": {JSON_FORMAT}")
+    n = json_count(value)
+    if n is None:
+        raise DataError(f"{shown}: format: {json_what(value)} where a whole number is expected")
+    if n > JSON_FORMAT:
+        raise DataError(f"{shown}: format {n}: this OpenLocoland reads format {JSON_FORMAT} - the mod needs a newer one")
+    if n < 1:
+        raise DataError(f"{shown}: format {n}: not a format (the first is 1)")
+
+
+def cell_text(kind, raw):
+    """The text of a cell that mod_cell reads back to the same bytes (a float by its bits, 0x...), for a thing that
+    starts from a base."""
+    if kind == "t":
+        return raw.decode(ENCODING)
+    if kind[0] == "b":
+        return raw.hex()
+    if kind == "p":
+        return str(raw[0])
+    v = struct.unpack("<I", raw)[0]
+    if kind in ("f", "h"):
+        return "0x%08x" % v if kind == "f" else "0x%x" % v
+    return str(struct.unpack("<i", raw)[0]) if kind in ("i", "c") else str(v)
+
+
+def zero_text(kind):
+    """What null sets a field to: nothing, 0."""
+    return "" if kind == "t" or kind[0] == "b" else "0"
+
+
+def json_files(folder, order):
+    r"""The JSON files of a mod's things: [(table, name, shown, path)] - objects\ first (those `order` names first, in
+    its order), then weapons\ and sounds\, each by name. DataError for a name that is not one."""
+    out = []
+    for sub, table, _ in JSON_KINDS:
+        d = os.path.join(folder, sub)
+        names = sorted((f for f in os.listdir(d) if f[-5:].lower() == ".json" and os.path.isfile(os.path.join(d, f))),
+                       key=lambda f: (f.lower(), f)) if os.path.isdir(d) else []
+        if table == "objects":
+            listed = []
+            for ident in order:
+                f = next((f for f in names if f[:-5] == ident), None)
+                if f is None:
+                    raise DataError(f"mod.json: order: no objects\\{ident}.json")
+                listed.append(f)
+            names = listed + [f for f in names if f not in listed]
+        for f in names:
+            if not good_id(f[:-5]):
+                raise DataError(f"{sub}\\{f}: '{f[:-5]}' is not a name (a letter or _ first, then letters, digits, _ - .)")
+            out.append((table, f[:-5], f"{sub}\\{f}", os.path.join(d, f)))
+    return out
+
+
+def json_parts(folder, name, requires, st, order=(), notes=None, skip_base=False):
+    r"""What a mod's JSON files give the tables: (parts as mod_parts gives them - a part per file and table, `where`
+    naming each cell given by its path in the file -, [(type, group, army)] of the palette, [(type, language, name)]).
+    `st` (a ModState) gives the things a "base" names; without it a base is an error, or left out with `skip_base`.
+    `notes`, a dict, gets each thing's "note": {(table, key) or ("animations", key, animation): text}. DataError
+    naming the file and the path."""
+    parts, palette, names, defined = [], [], [], {}
+    for table, stem, shown, path in json_files(folder, order):
+        top = json_read(open(path, "rb").read(), shown)
+        if not isinstance(top, JObj):
+            raise DataError(f"{shown}: the file holds {json_what(top)}, not an object {{ }}")
+        check_format(top, shown)
+        out = {t: ([], []) for t in ("objects", "animations", "weapons", "sounds")}
+
+        def fail(where, text):
+            raise DataError(f"{shown}: {where}{': ' if where else ''}{text}")
+
+        def thing(table, obj, ident, path, top_level):
+            """One thing (and those written in place in it) into `out`; returns its name."""
+            prefix = path + "." if path else ""
+            what = next(w for _, t, w in JSON_KINDS if t == table)
+            pairs, seen = list(obj), set()
+            for key, _ in pairs:
+                if key in seen:
+                    fail(prefix + key, "given twice")
+                seen.add(key)
+            got = dict(pairs)
+            changes = None
+            if "changes" in got:
+                if not top_level:
+                    fail(prefix + "changes", "only a file's own thing changes one that exists - a thing written in place is new")
+                if "base" in got:
+                    fail("changes", "a thing changes one that exists or starts from a base, not both")
+                c = json_text(got["changes"])
+                mod_, colon, rest = (c or "").partition(":")
+                if c is None or not colon or not ((mod_ == "game" and mod_int(rest) is not None and "x" not in rest.lower())
+                                                  or (good_folder_name(mod_) and good_id(rest) and mod_ != name)):
+                    fail("changes", f"'{c if c is not None else json_what(got['changes'])}': game:<number> (game:258) or "
+                                    "<mod>:<name> of a mod in depends")
+                changes = rest if mod_ == "game" else c
+            if "id" in got:
+                v = json_text(got["id"])
+                if top_level and v != ident:
+                    fail("id", f"'{v if v is not None else json_what(got['id'])}': a file's thing is named by the file "
+                               f"({shown} is {ident})")
+                if not top_level:
+                    if v is None or not good_id(v):
+                        fail(prefix + "id", f"'{v if v is not None else json_what(got['id'])}': not a name (a letter or _ "
+                                            "first, then letters, digits, _ - .)")
+                    ident = v
+            if changes is None:
+                first = defined.setdefault((table, ident), (shown, path))
+                if first != (shown, path):
+                    fail(path, f"{ident} is defined twice - also in {first[0]}" + (f" ({first[1]})" if first[1] else ""))
+            key_col = MOD_KEYS[table][0]
+            row, cells = {c: "" for c in COLUMNS[table]}, {key_col: (None, path)}
+            row[key_col] = changes if changes is not None else ident
+            out[table][0].append((None, row))
+            out[table][1].append(cells)
+            anims = {}   # animation -> (row, cells)
+            kinds = KINDS[table]
+            if notes is not None and "note" in got:
+                notes[(table, row[key_col])] = str(got["note"])
+
+            def anim_row(a):
+                if a not in anims:
+                    r = {c: "" for c in COLUMNS["animations"]}
+                    r.update(nvid=row[key_col], anim=ANIMATIONS[a])
+                    anims[a] = (r, {})
+                    out["animations"][0].append((None, r))
+                    out["animations"][1].append(anims[a][1])
+                return anims[a]
+            if "base" in got and not (st is None and skip_base):
+                b = json_text(got["base"])
+                mod_, colon, rest = (b or "").partition(":")
+                number = None
+                if st is not None and b is not None and colon:
+                    if mod_ == "game" and mod_int(rest) is not None and "x" not in rest.lower():
+                        n = mod_int(rest)
+                        ok = n in st.game_objects if table == "objects" else 0 <= n < (st.game_weapons if table == "weapons" else st.game_sounds)
+                        number = n if ok else None
+                        if not ok:
+                            fail(prefix + "base", f"'{b}': no {what[what.index(' ') + 1:]} {n} in the game")
+                    elif good_folder_name(mod_) and good_id(rest) and mod_ != name:
+                        if mod_ not in requires:
+                            fail(prefix + "base", f"'{b}': {mod_} is not in depends (requires=) of this mod")
+                        number = st.ids[table].get(b)
+                        if number is None:
+                            fail(prefix + "base", f"'{b}': no {what[what.index(' ') + 1:]} {rest} in {mod_}")
+                if number is None and st is None:
+                    fail(prefix + "base", "the game's objects.res is needed to read a base")
+                if number is None:
+                    fail(prefix + "base", f"'{b if b is not None else json_what(got['base'])}': game:<number> (game:25) or "
+                                          "<mod>:<name> of a mod in depends - a thing of this mod is not a base yet")
+                label = (None, prefix + "base")
+                if table == "objects":
+                    obj_ = [o for o in st.objects if o[0] == number][-1]
+                    for c in COLUMNS["objects"][1:]:
+                        raw = obj_[1] if c == "name" else obj_[3] if c == "imageFile" else \
+                            bytes(obj_[2][OBJ_OFFSETS[c]:OBJ_OFFSETS[c] + (int(kinds[c][1:]) if kinds[c][0] == "b" else 4)])
+                        row[c], cells[c] = cell_text(kinds[c], raw), label
+                    for a in range(17):
+                        values = [bytes(obj_[2][0x74 + (f * 17 + a) * 4:0x78 + (f * 17 + a) * 4]) for f in range(7)]
+                        if any(v != bytes(4) for v in values):
+                            r, rc = anim_row(a)
+                            for (c, k), v in zip(OBJ_ANIM, values):
+                                r[c], rc[c] = cell_text(k, v), label
+                elif table == "weapons":
+                    for c, k in WEAPON:
+                        row[c], cells[c] = cell_text(k, bytes(st.weapons[number][WEAPON_OFFSETS[c]:WEAPON_OFFSETS[c] + 4])), label
+                else:
+                    p, files = st.sounds[number]
+                    row["param"], cells["param"] = str(p), label
+                    for i, f in enumerate(files):
+                        row[f"file{i + 1}"], cells[f"file{i + 1}"] = f.decode(ENCODING), label
+
+            def value_of(tbl, col, value, where, owner_anim=None):
+                """A field's value as a cell's text; a thing written in place is read and named."""
+                if (tbl, col) in JSON_NESTED:
+                    target = REFERENCES[(tbl, col)]
+                    if isinstance(value, JObj):
+                        suffix = JSON_NESTED[(tbl, col)]
+                        return thing(target, value, f"{ident}.{owner_anim}.{suffix}" if owner_anim else f"{ident}.{suffix}",
+                                     where, False)
+                    t = json_text(value)
+                    if t is not None and t.startswith("game:"):
+                        if mod_int(t[5:]) is None or "x" in t[5:].lower():
+                            fail(where, f"'{t}': the game's things are numbers (game:342)")
+                        return t[5:]
+                if value is None:
+                    return zero_text(KINDS[tbl][col])
+                if not isinstance(value, str) or isinstance(value, JConst):
+                    fail(where, f"{json_what(value)} where a value is expected")
+                text = str(value)
+                return text.replace("/", "\\") if KINDS[tbl][col] == "t" and col != "name" else text
+
+            def unknown(where, key, keys, of):
+                like = next((k for k in keys if k.lower() == key.lower()), None)
+                fail(where, f"no field {key} in {of}" + (f" - {like}?" if like else ""))
+            given = set()
+            for key, value in pairs:
+                where = prefix + key
+                if key in ("note", "id", "base", "changes") or key.startswith("x-") or (top_level and key in ("format", "$schema")):
+                    continue
+                if table == "objects" and key == "animations":
+                    if not isinstance(value, JObj):
+                        fail(where, f"{json_what(value)} where an object of animations is expected "
+                                    "(\"animations\": {\"STAND\": {\"frames\": 1}})")
+                    done = {}
+                    for akey, avalue in value:
+                        a = mod_anim(akey)
+                        if a is None:
+                            fail(f"{where}.{akey}", "not an animation (" + ", ".join(ANIMATIONS) + ")")
+                        if a in done:
+                            fail(f"{where}.{akey}", f"the animation {ANIMATIONS[a]} twice" +
+                                 (f" (also as {done[a]})" if done[a] != akey else ""))
+                        done[a] = akey
+                        r, rc = anim_row(a)
+                        if avalue is None:
+                            for c, k in OBJ_ANIM:
+                                r[c], rc[c] = zero_text(k), (None, f"{where}.{akey}")
+                            continue
+                        if not isinstance(avalue, JObj):
+                            fail(f"{where}.{akey}", f"{json_what(avalue)} where an object of the animation's fields is expected")
+                        anote = next((v for k, v in avalue if k == "note"), None)
+                        if notes is not None and anote is not None:
+                            notes[("animations", row[key_col], ANIMATIONS[a])] = str(anote)
+                        aseen = set()
+                        for fkey, fvalue in avalue:
+                            fwhere = f"{where}.{akey}.{fkey}"
+                            if fkey == "note" or fkey.startswith("x-"):
+                                continue
+                            c = COLUMN_ALIASES["animations"].get(fkey, fkey)
+                            if c not in KINDS["animations"]:
+                                unknown(fwhere, fkey, [c for c, _ in OBJ_ANIM] + [k for k in COLUMN_ALIASES["animations"] if k != "NVid"],
+                                        "an animation")
+                            if c in aseen:
+                                fail(fwhere, f"the field {c} twice")
+                            aseen.add(c)
+                            r[c], rc[c] = value_of("animations", c, fvalue, fwhere, ANIMATIONS[a]), (None, fwhere)
+                elif table == "objects" and key == "palette":
+                    if changes is not None:
+                        fail(where, "only for a new type (the game's types keep their place)")
+                    if value is False or value is True:
+                        palette.append((ident, "-" if value is False else "", 0))
+                        continue
+                    if not isinstance(value, JObj):
+                        fail(where, f"{json_what(value)} where false, true or {{\"group\": ..., \"army\": ...}} is expected")
+                    group, army, pseen = "", 0, set()
+                    for pkey, pvalue in value:
+                        if pkey in pseen:
+                            fail(f"{where}.{pkey}", "given twice")
+                        pseen.add(pkey)
+                        if pkey == "note" or pkey.startswith("x-"):
+                            continue
+                        if pkey == "group":
+                            group = json_text(pvalue)
+                            if group is None or not group.strip(SPACE) or group.strip(SPACE) == "-":
+                                fail(f"{where}.group", f"{json_what(pvalue) if group is None else repr(group)}: a group of the "
+                                                       "editor's palette (GroupTrainCombat ...); \"palette\": false leaves it out")
+                            group = group.strip(SPACE)
+                        elif pkey == "army":
+                            army = json_count(pvalue)
+                            if army is None or not 0 <= army <= 3:
+                                fail(f"{where}.army", f"{json_what(pvalue) if army is None else army}: 0 ours, 1 the enemy's, "
+                                                      "2 neutral, 3 pirates")
+                        else:
+                            unknown(f"{where}.{pkey}", pkey, ["group", "army"], "a palette block")
+                    palette.append((ident, group, army))
+                elif table == "objects" and key == "names":
+                    if changes is not None:
+                        fail(where, "only for a new type (the game's types keep their names)")
+                    if not isinstance(value, JObj):
+                        fail(where, f"{json_what(value)} where {{\"en\": \"...\", \"pl\": \"...\"}} is expected")
+                    nseen = set()
+                    for code, text in value:
+                        if code == "note" or code.startswith("x-"):
+                            continue
+                        if not (2 <= len(code) <= 3 and code.isascii() and code.isalpha() and code.islower()):
+                            fail(f"{where}.{code}", "a language is its code: en, pl, de, cs, hu, ru")
+                        if code in nseen:
+                            fail(f"{where}.{code}", "given twice")
+                        nseen.add(code)
+                        if json_text(text) is None:
+                            fail(f"{where}.{code}", f"{json_what(text)} where a text is expected")
+                        names.append((ident, code, str(text)))
+                else:
+                    c = COLUMN_ALIASES[table].get(key, key)
+                    if c not in kinds or c in MOD_KEYS[table]:
+                        extra = ["animations", "palette", "names"] if table == "objects" else []
+                        unknown(where, key, [c for c in kinds] + [k for k, v in COLUMN_ALIASES[table].items() if v in kinds] +
+                                ["base", "id", "note"] + extra, what)
+                    if c in given:
+                        fail(where, f"the field {c} twice")
+                    given.add(c)
+                    row[c], cells[c] = value_of(table, c, value, where), (None, where)
+            if table == "objects" and changes is None and not top_level and "palette" not in got:
+                palette.append((ident, "-", 0))   # a part written in place: not offered unless it says so
+            return ident
+
+        thing(table, top, stem, "", True)
+        for t in ("objects", "animations", "weapons", "sounds"):
+            if out[t][0]:
+                parts.append((t, shown, COLUMNS[t], out[t][0], out[t][1]))
+    return sorted(parts, key=lambda p: MOD_TABLES.index(p[0])), palette, names
+
+
 def mod_parts(folder):
     """The rows a mod folder's files give the tables, in the order they are applied: [(table, file, columns, [(line,
     row)], where)] - a table's .tsv first (`where` None), then what RESTool's files give it (`where`: for each row the
@@ -1311,22 +1760,34 @@ def mod_parts(folder):
 def apply_mod(st, folder, name, requires, new_objects, rel_folder=None):
     """One mod applied to the ModState `st` (in place), as mods_merge.h's apply_mod. Returns (new
     objects, new weapons, new sounds, values); raises DataError or ModConflict."""
-    parts = mod_parts(folder)
+    manifest, _ = manifest_of(folder)
+    # the mod's JSON files after its tables and RESTool's files (json_parts), each table's rows in that order
+    jparts, st.palette, st.names = json_parts(folder, name, requires, st, manifest["order"])
+    parts = sorted(mod_parts(folder) + jparts, key=lambda p: MOD_TABLES.index(p[0]))
     # the mod's own new objects, weapons and sounds: the names in their key column, numbered first, so any row can
     # name any of them
     own = {"objects": {}, "weapons": {}, "sounds": {}}
     defined = {"objects": {}, "weapons": {}, "sounds": {}}   # the new names in the order added: their first row
+    from_json = set()   # (table, name) defined in a JSON file
     for table, key in (("objects", "nvid"), ("weapons", "index"), ("sounds", "index")):
-        for n, row, fname, where in [(n, row, p[1], p[4]) for p in parts if p[0] == table for n, row in p[3]]:
+        for n, row, fname, cells in [(n, row, p[1], p[4][i] if p[4] is not None else None)
+                                     for p in parts if p[0] == table for i, (n, row) in enumerate(p[3])]:
             t = row[key].strip(SPACE)
             if mod_int(t) is not None or ":" in t:
                 continue
             if not good_id(t):
-                label = key if where is None else {"objects": "NVid", "weapons": "weapon", "sounds": "sound"}[table]
+                label = key if cells is None else {"objects": "NVid", "weapons": "weapon", "sounds": "sound"}[table]
                 raise DataError(f"{fname}:{n}: {label} {t!r} is not a number nor a name")
+            json_row = n is None
+            place = f"{fname}:{n}" if not json_row else fname + (f" ({cells[key][1]})" if cells[key][1] else "")
             if t in own[table]:
+                if json_row and (table, t) not in from_json:   # a name defined once: in a table or in a JSON file
+                    raise DataError(f"{place}: {t} is defined in {defined[table][t]} too - a name is defined once, in a table "
+                                    "or in a JSON file")
                 continue
-            defined[table][t] = f"{fname}:{n}"
+            defined[table][t] = place
+            if json_row:
+                from_json.add((table, t))
             if table == "objects":
                 own[table][t] = st.number_of(f"{name}:{t}")
                 st.objects.append([own[table][t], b"", bytearray(0x26c), b""])
@@ -1335,7 +1796,12 @@ def apply_mod(st, folder, name, requires, new_objects, rel_folder=None):
                 records = st.weapons if table == "weapons" else st.sounds
                 own[table][t] = len(records)
                 records.append(bytearray(0x44) if table == "weapons" else [0, [b""] * SOUND_FILES])
-    st.notes = []   # the report's lines after the mod's: nDir below 1, then the sizes taken from pictures
+    # the report's lines after the mod's: what its manifest and folders keep for later, nDir below 1, the sizes taken
+    # from pictures, then the warnings
+    st.notes = [f"{name}:{note}" for note in manifest["notes"]]
+    if os.path.isdir(os.path.join(folder, "scripts")):
+        st.notes.append(f"{name}:scripts: a mod's scripts are not supported yet - the folder is left alone, the rest of the "
+                        "mod loads")
     values = 0
     # what the game takes in silence but nothing uses (as mods_merge.h): numbers that point at nothing, the mod's
     # weapons and sounds no row names, the side files' names
@@ -1347,8 +1813,8 @@ def apply_mod(st, folder, name, requires, new_objects, rel_folder=None):
     for table, fname, columns, rows, where in parts:
         kinds, keys = KINDS[table], MOD_KEYS[table]
         for ri, (n, row) in enumerate(rows):
-            given = where[ri] if where is not None else {}   # a RESTool row's cells: (line, field)
-            at = f"{fname}:{n}"
+            given = where[ri] if where is not None else {}   # a RESTool or JSON row's cells: (line or None, field)
+            at = f"{fname}:{n}" if n is not None else fname
             anim = 0
             try:
                 if table in ("objects", "animations", "weapons", "sounds"):
@@ -1384,7 +1850,7 @@ def apply_mod(st, folder, name, requires, new_objects, rel_folder=None):
             for c in columns:
                 if c in keys or (row[c] == "" and c not in given):
                     continue
-                cat, label = (f"{fname}:{given[c][0]}", given[c][1]) if c in given else (at, c)
+                cat, label = ((f"{fname}:{given[c][0]}" if given[c][0] is not None else fname), given[c][1]) if c in given else (at, c)
                 text = row[c]
                 try:
                     if (table, c) in REFERENCES:
@@ -1393,7 +1859,7 @@ def apply_mod(st, folder, name, requires, new_objects, rel_folder=None):
                         used[names_table].add(n_ref)
                         # a number is taken as it is (the game's); one the game does not have points at nothing
                         who = (shown if mine_row else f"{name}:{shown}") + (f" {ANIMATIONS[anim]}" if table == "animations" else "")
-                        if mod_int(text) is not None:
+                        if mod_int(text) is not None and label.split(".")[-1] != "base":   # a base's numbers: what it names
                             if names_table == "objects" and n_ref > 0 and n_ref not in st.game_objects:
                                 warnings.append(f"{who}: {cat}: {label} {n_ref}: no object {n_ref} in the game - " +
                                                 ("nothing is linked" if c == "linkNvid" else "nothing is thrown") +
@@ -1549,25 +2015,43 @@ def apply_mod(st, folder, name, requires, new_objects, rel_folder=None):
     return len(own["objects"]), len(own["weapons"]), len(own["sounds"]), values
 
 
-def apply_mods(data, mods_dir, numbers=(), maps_dir=None, game_dir=None):
+def game_numbers(version):
+    """An OpenLocoland version's numbers ("v0.2.15-beta.1 (3-gabc)" -> [0, 2, 15]); [] for a build without one ("dev",
+    a commit), which takes every mod."""
+    v = (version or "").strip(SPACE)
+    v = v[1:] if v[:1] in ("v", "V") else v
+    v = v.split("-")[0].split(" ")[0]
+    return version_of(v) if v[:1].isdigit() and all(p.isdigit() for p in v.split(".")) else []
+
+
+def apply_mods(data, mods_dir, numbers=(), maps_dir=None, game_dir=None, game_version=None, things=None):
     """(objects.res bytes with the mods, report lines "<folder>: ..." in the folders' order (each followed by its lines
     of the sizes taken from its types' pictures, "<folder>:<type>: sizes ..."), [(folder, [(name, number)])] of the mods
     applied in the order applied, the number table [(mod:name, number)]) - the bytes are None when no mod was applied.
     `numbers`: the table of an earlier merge, whose numbers stay; `game_dir`: the game folder, whose pictures a mod's
-    type may name (None: they are not looked at)."""
+    type may name (None: they are not looked at); `game_version`: OpenLocoland's, which a mod.json may ask for (None:
+    not asked); `things`, a dict, gets {folder: (palette rows, names)} of the JSON files of each mod applied."""
     st = ModState(data, numbers)
     st.game_dir = game_dir
     lines, applied, pending, failed, notes_of = {}, [], [], set(), {}
     sources, notes = mod_sources(mods_dir, maps_dir)
     source = {s[0]: s for s in sources}
     for folder in source:
-        ini = read_mod_ini(os.path.join(source[folder][1], "mod.ini"))
+        ini, bad = manifest_of(source[folder][1])
         enabled = ini.get("enabled")
+        needs, have = version_of(ini.get("openlocoland", "")), game_numbers(game_version)
         if not good_folder_name(folder):
             lines[folder] = "not loaded - the folder's name may have only letters a-z, digits, - and _"
             failed.add(folder)
+        elif bad:
+            lines[folder] = f"not loaded - {bad}"
+            failed.add(folder)
         elif enabled is not None and enabled.strip(SPACE) == "0":
-            lines[folder] = "off (enabled=0 in its mod.ini)"
+            lines[folder] = "off (enabled=0 in its mod.ini)" if ini["file"] == "mod.ini" else 'off ("enabled": false in its mod.json)'
+            failed.add(folder)
+        elif ini.get("openlocoland") and have and needs > have:
+            lines[folder] = (f"not loaded - mod.json: it needs OpenLocoland {ini['openlocoland']} or newer, this is "
+                             f"{'.'.join(map(str, have))}")
             failed.add(folder)
         else:
             requires = [r.strip(SPACE) for r in ini.get("requires", "").split(",") if r.strip(SPACE)]
@@ -1590,6 +2074,8 @@ def apply_mods(data, mods_dir, numbers=(), maps_dir=None, game_dir=None):
                     o, w, s, v = apply_mod(trial, source[folder][1], folder, requires, added, source[folder][2])
                     st = trial
                     applied.append((folder, added))
+                    if things is not None:
+                        things[folder] = (st.palette, st.names)
                     lines[folder] = f"on - {o} new objects, {w} new weapons, {s} new sounds, {v} values"
                     if st.standing:
                         lines[folder] += " - no animation rows, so STAND 1 (a frame a direction): " + ", ".join(st.standing)
@@ -1645,7 +2131,10 @@ def show_thing(folder, name):
     game's things are named by their numbers."""
     mod = os.path.basename(os.path.abspath(folder))
     name = name[len(mod) + 1:] if name.startswith(mod + ":") else name
-    parts = mod_parts(folder)
+    manifest, _ = manifest_of(folder)
+    requires = [r.strip(SPACE) for r in manifest.get("requires", "").split(",") if r.strip(SPACE)]
+    jparts, jpalette, jnames = json_parts(folder, mod, requires, None, manifest["order"], skip_base=True)
+    parts = sorted(mod_parts(folder) + jparts, key=lambda p: MOD_TABLES.index(p[0]))
     own = {t: [] for t in ("objects", "weapons", "sounds")}   # the names the mod defines, in order
     for table, fname, columns, rows, where in parts:
         if table in own:
@@ -1707,7 +2196,8 @@ def show_thing(folder, name):
             table = "weapons" if ident in own["weapons"] else "sounds"
             lines.append(f"{mod}:{ident} - a {table[:-1]} of this mod")
             lines += [f"  {c:<14} {v:<36} {s}" for c, v, s in given(table, ident)]
-            users = [f"{r[1]['nvid'].strip(SPACE)} {r[1].get('anim', '').strip(SPACE)}".strip() + f" ({fname}:{r[0]})"
+            users = [f"{r[1]['nvid'].strip(SPACE)} {r[1].get('anim', '').strip(SPACE)}".strip() +
+                     f" ({fname}" + (f":{r[0]})" if r[0] is not None else ")")
                      for t, fname, _, rows, _ in parts if t == ("objects" if table == "weapons" else "animations")
                      for r in rows if r[1].get("weaponIndex" if table == "weapons" else "sfx", "").strip(SPACE) in (ident, f"{mod}:{ident}")]
             lines.append(f"  used by        {', '.join(users) if users else 'nothing - its values do nothing'}")
@@ -1722,7 +2212,7 @@ def show_thing(folder, name):
         for fname, n, row, cells, columns in rows_of("animations", ident):
             text = ", ".join(f"{c} {ref('objects', row[c]) if c == 'childNvid' else ref('sounds', row[c]) if c == 'sfx' else row[c]}"
                              for c in columns if c not in ("nvid", "anim") and (row[c] != "" or (cells and c in cells)))
-            lines.append(f"  animation {row['anim'].strip(SPACE):<11} {text}   {fname}:{n}")
+            lines.append(f"  animation {row['anim'].strip(SPACE):<11} {text}   {fname}" + (f":{n}" if n is not None else ""))
             if row.get("childNvid", "").strip(SPACE) in own["objects"]:
                 todo.append(row["childNvid"].strip(SPACE))
         weapon = next((v.strip(SPACE) for c, v, _ in reversed(values) if c == "weaponIndex"), "")
@@ -1734,8 +2224,15 @@ def show_thing(folder, name):
         for fname, what in (("palette.tsv", "palette"), ("colours.tsv", "colours"), ("events.tsv", "events")):
             for n, row in side(fname, ident):
                 lines.append(f"  {what:<14} {' '.join(v for c, v in row.items() if c != 'nvid'):<36} {fname}:{n}")
-        if not side("palette.tsv", ident):
+        for i, group, army in jpalette:
+            if i == ident:
+                lines.append(f"  {'palette':<14} {(group or '(MODS)') + ' ' + str(army):<36} its JSON file" +
+                             (" (a part written in place: not offered)" if group == "-" else ""))
+        if not side("palette.tsv", ident) and not any(i == ident for i, _, _ in jpalette):
             lines.append(f"  {'palette':<14} in the group MODS (no palette.tsv row)")
+        for i, code, text in jnames:
+            if i == ident:
+                lines.append(f"  name {code:<9} {text:<36} its JSON file")
         for code in mod_folders_any(os.path.join(folder, "lang")):
             path = os.path.join(folder, "lang", code, "strings.ini")
             if not os.path.isfile(path):
@@ -2173,7 +2670,7 @@ def main(argv):
     elif argv[0] == "apply":
         print(f"{result} values changed")
     elif argv[0] == "mods":
-        print("\n".join(result) if result else "no mods (no folder with a mod.ini)")
+        print("\n".join(result) if result else "no mods (no folder with a mod.ini or a mod.json)")
     elif argv[0] == "show":
         sys.stdout.reconfigure(encoding="utf-8")
         print("\n".join(result))

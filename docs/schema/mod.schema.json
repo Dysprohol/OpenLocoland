@@ -1,0 +1,68 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "mod.schema.json",
+  "title": "An OpenLocoland mod's mod.json",
+  "type": "object",
+  "required": [
+    "format"
+  ],
+  "additionalProperties": false,
+  "patternProperties": {
+    "^x-": {}
+  },
+  "properties": {
+    "format": {
+      "const": 1
+    },
+    "$schema": {
+      "type": "string"
+    },
+    "note": {},
+    "id": {
+      "type": "string",
+      "description": "the mod's folder's name"
+    },
+    "name": {
+      "type": "string",
+      "description": "the name the launcher and the MODS page show"
+    },
+    "version": {
+      "type": "string",
+      "description": "1.0; the newest copy of a mod is used"
+    },
+    "author": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string"
+    },
+    "openlocoland": {
+      "type": "string",
+      "description": "the OpenLocoland version it needs at least (0.2.15)"
+    },
+    "depends": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "the mods (folders' names) it builds on"
+    },
+    "enabled": {
+      "type": "boolean",
+      "description": "false leaves the mod out"
+    },
+    "order": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "objects/ files read first, in this order: the order the types are numbered and offered"
+    },
+    "scripts": {
+      "description": "kept for later: not supported yet"
+    },
+    "categories": {
+      "description": "kept for later: not supported yet"
+    }
+  }
+}
