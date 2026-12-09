@@ -44,6 +44,7 @@ bool draw_layer_lose_device();   // draw_layer.cpp: its device taken as lost at 
 bool draw_layer_capture_window();   // draw_layer.cpp: the window's picture of the next present, to a file
 extern bool g_sprite_runs_original;          // sprite_runs.cpp: the engine's own loops for a run of 0 pixels
 void install_recorder();   // recorder.cpp
+void install_determinism();   // determinism.cpp
 
 namespace {
 
@@ -86,6 +87,7 @@ constexpr UINT TEST_FREEZE = 40052, TEST_PERF = 40053, TEST_CLOCK = 40054, TEST_
                TEST_PERF_ROUND4 = 40060;
 constexpr uintptr_t G_WORLD = 0x4a9d38, WORLD_PAUSE = 0x41fc20, WORLD_RESUME = 0x41fc40;
 bool g_frozen = false;
+bool g_human = false;   // LOCOFIX_DET_HUMAN=1: the real mouse plays
 DWORD g_frozen_time = 0;
 
 DWORD WINAPI timeGetTime_test() { return g_frozen ? g_frozen_time : timeGetTime(); }
@@ -308,7 +310,7 @@ LRESULT CALLBACK test_wndproc(HWND window, UINT m, WPARAM w, LPARAM l) {
         patch::log("test: display mode back to %lux%lu (%ld)", g_flip_mode.dmPelsWidth, g_flip_mode.dmPelsHeight, r);
         return 0;
     }
-    if (m == WM_NCHITTEST) {   // the virtual cursor, through the exe's GetCursorPos (LocoFixDraw's full screen maps it to the mode)
+    if (m == WM_NCHITTEST && !g_human) {   // the virtual cursor, through the exe's GetCursorPos (LocoFixDraw's full screen maps it to the mode)
         POINT c = g_cursor;
         (*reinterpret_cast<BOOL(WINAPI**)(POINT*)>(IAT_GetCursorPos))(&c);
         l = MAKELPARAM(c.x, c.y);
@@ -357,7 +359,7 @@ BOOL WINAPI PeekMessageA_test(MSG* m, HWND window, UINT first, UINT last, UINT r
         ClientToScreen(m->hwnd, &p);
         g_cursor = p;
         SendMessageA(m->hwnd, WM_NCHITTEST, 0, MAKELPARAM(p.x, p.y));
-    } else if (is_mouse(m->message)) {
+    } else if (is_mouse(m->message) && !g_human) {
         m->message = WM_NULL;      // the real mouse has no effect on the test
     }
     return got;
@@ -433,14 +435,20 @@ void install_test_mode() {
     char value[8] = {};
     if (!GetEnvironmentVariableA("LOCOFIX_TEST", value, sizeof value) || value[0] != '1') return;
 
+    // LOCOFIX_DET_HUMAN=1: the real mouse and keyboard play (a game played by hand and recorded, determinism.cpp)
+    g_human = GetEnvironmentVariableA("LOCOFIX_DET_HUMAN", value, sizeof value) && value[0] == '1';
     GetCursorPos(&g_cursor);
-    replace_iat(IAT_GetCursorPos, reinterpret_cast<void*>(&virtual_GetCursorPos));
-    replace_iat(IAT_SetCursorPos, reinterpret_cast<void*>(&virtual_SetCursorPos));
+    if (!g_human) {
+        replace_iat(IAT_GetCursorPos, reinterpret_cast<void*>(&virtual_GetCursorPos));
+        replace_iat(IAT_SetCursorPos, reinterpret_cast<void*>(&virtual_SetCursorPos));
+    }
     replace_iat(IAT_PeekMessageA, reinterpret_cast<void*>(&PeekMessageA_test));
     replace_iat(IAT_RegisterClassA, reinterpret_cast<void*>(&RegisterClassA_test));
     replace_iat(IAT_timeGetTime, reinterpret_cast<void*>(&timeGetTime_test));
-    patch::log("test mode: mouse input from the test only, the game stays active behind other windows");
+    patch::log(g_human ? "test mode: the real mouse plays (LOCOFIX_DET_HUMAN), the game stays active behind other windows"
+                       : "test mode: mouse input from the test only, the game stays active behind other windows");
     install_recorder();   // LOCOFIX_RECORD: the units of a level every few seconds (recorder.cpp)
+    install_determinism();   // LOCOFIX_DET: a fixed step and a hash of the world every step (determinism.cpp)
 
     if (!GetEnvironmentVariableA("LOCOFIX_QUIET", value, sizeof value) || value[0] != '1') return;
     // LOCOFIX_TEST_SOUND=1: a quiet run that keeps the game's own volumes (the test rig mutes the guest's speakers), so
