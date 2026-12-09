@@ -1950,6 +1950,21 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       loose on the ground, dragged along it over the bridges, the factory at 125; a post beside track on the ground at 70
       both times). Not checked: the citadel, Charybdis, the crusher, Scylla and the mines on raised track, a repair
       point turned there, an original mission's map.
+  176. the players' campaigns have one place of their own, `maps\custom_story\<campaign>\` (the maintainer's
+      decision and name for it, 2026-12-09: a campaign lay loose in `maps\` among the single custom maps;
+      `campaigns.cpp`, `custom_maps.cpp`, `build.py` `new_maps` and `move_old_campaigns`, `languages.py`
+      `pack_path`, `mods_merge.h` / `res_tool.py` `map_folders`; formats.md "Campaigns", "Campaigns at the old
+      place"). Alternative Story is built and installed at `maps\custom_story\alternative_story\`, its map's paths
+      and the packs' texts with it. A campaign a player copied to the old place (`maps\<campaign>\campaign.ini`) is
+      still found and played from there, unless the new place has one of the same folder name. The progress
+      stays: it is the player's by the campaign's folder name (`c<player>_<campaign>`), not its place. An update
+      over v0.2.14 or v0.2.15-beta.1 removes the old `maps\alternative_story\` only when it holds nothing but the
+      files Setup put there (the install's record) and the high score tables, which go to the new place first; a
+      file of the player's keeps the old folder whole. `custom_story` is not a map on the custom maps page nor a
+      name for one (`NameCampaigns`, every pack). The mods a campaign's map brings along (`<map>\mods\`) are found
+      too - before, only those of a map at `maps\<map>\`. File > Play the map of a campaign's map opens its
+      briefing and plays it (before, the menu made its file as `maps\<folder>\<folder>.map` of a single map and found
+      nothing): `EditorBriefing(1)` gives the map's file.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

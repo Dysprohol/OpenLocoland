@@ -388,7 +388,7 @@ backward-compatible hooks in `basefunctions.lgc` and `menuend.lgc`), `win.txt` a
 `loose.txt`, and the briefing of the Esc menu: `BRIEF_LIST` names the pages (`brief.lst`:
 `brief.txt`, `brief2.txt` with hints, `hiscores.txt`; in the pack's code page, at most 44
 characters a line, CRLF; English at the root of a map of the repository and the other
-languages in `lang/<code>/game/briefings/<map>/`, a campaign's map in `<campaign>/<map>/` there, see "Languages") and `BRIEF_HEADER` the title (ASCII - the script is CP1251), hooks in `menutact.lgc`.
+languages in `lang/<code>/game/briefings/<map>/`, a campaign's map in `custom_story/<campaign>/<map>/` there, see "Languages") and `BRIEF_HEADER` the title (ASCII - the script is CP1251), hooks in `menutact.lgc`.
 Without them a map shows the briefing and the header of mission `LEVEL + 1`. `HISCORES_FILE`
 (hooks in `menuend.lgc`) keeps the map's high score table (`hiscores`, written on a win) and
 its page (`hiscores.txt`) in its own folder - without it a win went into mission 1's table
@@ -507,17 +507,54 @@ page's last line says what to do when there are none (`MenuModsNone`), when they
 shows; mods are switched in the launcher.
 
 **Campaigns** (`src/LocoFix/campaigns.cpp`, `game/maps/menu.lgc.patch`, `initdefault.lgc.patch`,
-`menuend.lgc.patch`). A campaign of the players is one folder of `maps\`, as a custom map is: it holds
-`campaign.ini` (UTF-8, its `[campaign]` section) in place of a `.map`, and each of its maps is a custom
-map in a subfolder - `maps\<campaign>\<map>\<map>.map` with its script, texts and `brief.lst`, whose
-paths name that folder (`maps\\alternative_story\\SHEN-KA-DOO\\...` in the script). `title=` is its
+`menuend.lgc.patch`). A campaign of the players is one folder of `maps\custom_story\`, the one folder of
+all campaigns (the maintainer's name for it, 2026-12-09): it holds `campaign.ini` (UTF-8, its `[campaign]`
+section), and each of its maps is a custom map in a subfolder - `maps\custom_story\<campaign>\<map>\<map>.map`
+with its script, texts and `brief.lst`, whose paths name that folder
+(`maps\\custom_story\\alternative_story\\SHEN-KA-DOO\\...` in the script). `title=` is its
 name (`title_<code>=` a pack's own; shown in the menu's capitals), `places=` the number of missions
 planned, `map<n>=` the folder of mission n's map and `by<n>=` its author's nick; a place without a map is
 not made yet, and `places` is at least the last `map<n>`. The game ships one, `alternative_story`
-(`game/maps.new/alternative_story/`: `build.py` copies a folder of `maps.new` with a `campaign.ini` as the
-campaign and packs each of its subfolders as one of its maps): Alternative Story, ten places, the first
-`SHEN-KA-DOO` by owczar (below, "A ground on a campaign mission's ground"). A campaign
-folder copied into `maps\` by hand is found as a custom map is.
+(`game/maps.new/custom_story/alternative_story/`: `build.py` copies each folder of `maps.new/custom_story/`
+with a `campaign.ini` as a campaign and packs each of its subfolders as one of its maps; a folder of
+`maps.new` itself with a `campaign.ini` stops the build): Alternative Story, ten places, the first
+`SHEN-KA-DOO` by owczar (below, "A ground on a campaign mission's ground"). A campaign folder copied into
+`maps\custom_story\` by hand is found as any is. `custom_story` is not a map: the custom maps page does not
+list it, the editor does not save, rename, delete or import a map under that name (`game_folder`,
+`map_name_problem`: `NameCampaigns`), and a map of a campaign is not a single custom map anywhere in it.
+
+**Campaigns at the old place.** Up to v0.2.15-beta.1 a campaign was a folder of `maps\` itself
+(`maps\alternative_story\`). Such a folder - a campaign a player copied there by hand - is still found and
+played from there (`campaigns.cpp`, `old_place`; its paths name `maps\<campaign>\`), unless
+`maps\custom_story\` holds a campaign of the same folder name: one name is one campaign, the new place's
+(`LocoFix.log`: "maps\x is not listed - maps\custom_story\x has the campaign of that name"). A campaign is the
+player's by its folder's name, not by its place - the progress `c<player>_<campaign>`, the menu's `campaign`
+and the random way of its page are keyed by that name -, so a campaign moved from the old place to the new
+one keeps every mission won. An update over an install of v0.2.14 or v0.2.15-beta.1 (`build.py` `clean_up`,
+`move_old_campaigns`) installs Alternative Story at the new place and removes the old
+`maps\alternative_story\` only when it holds nothing but the files the last install's record lists (Setup's
+own: `files` of `OpenLocoland.json`) and the high score tables, which are copied first to the same map's folder
+at the new place when it has none (`SHEN-KA-DOO\hiscores`, `hiscores.txt`; a table the new place has already,
+another one, keeps the old folder). A file the record does not list - the player's - keeps the whole old folder
+as it is (the log says which: "kept maps\alternative_story\: ..."); it is then not listed, as above. A build
+without a record (`build.py` into a developer's folder) leaves the old folder as it is. The language packs' old copies
+(`lang\<code>\maps\alternative_story\`) go as any file of a pack the build no longer writes.
+
+**How long a campaign's names may be.** Every file of a campaign's map is opened by its path -
+`maps\custom_story\<campaign>\<map>\<map>.lgc` (and `.map`, `.vid`, `.mods`, the texts), relative to the game
+folder, and a pack's own text with `lang\<code>\` in front (`language.cpp` `redirect`). No buffer of a fixed
+size holds such a path on the way: the engine keeps file names as its `String` (`Level_Load`, `Script_Load`,
+`World_LoadVid`'s image file, the script's strings; the lines of `brief.lst` are read in chunks of 255 to any
+length, `String_ReadFileLine`), LocoFix as `std::string`. The limit is Windows' own: the game opens files through
+the ANSI calls (`CreateFileA`, `fopen`) without long paths, which take a whole path - the game folder included -
+of at most 259 characters. A map's name is at most 64 characters (`plain_name`; the editor's names,
+`map_name_problem`); a campaign's folder name has no limit of its own. With a campaign and a map of 64
+characters each, the longest path under the game folder is 217 characters (`<map>.mods`; the `.lgc` 216), so a
+game folder of up to 42 characters with its backslash (Setup's default, `C:\Users\<name>\Games\OpenLocoland\`,
+is 35 with a user name of 6) takes them; a pack's text of such a
+map is not a problem, its file names being short (`objectives.txt`). Past 259 the file is not found, as if it
+were not there: the campaign's page shows the mission as not there and says why ("This map is no longer in the
+maps folder", `map_folder_problem`), and a pack's own text past it is read in English (its copy not found).
 
 The menu's script cannot list folders nor read an ini: it asks LocoFix (the hook of `Script_CallExtern`,
 `restart.cpp`) - `CampaignCount()` (extern 234: looks through `maps\` again, the folders with a
@@ -605,7 +642,8 @@ letters, and `check_lang.py` checks every pack's words against their places (`CA
 the icon, the progress 18 with " 100 / 100" after it in the bar's middle, ...).
 More pages turn as the briefings' do: the next button (VID 476), the right arrow and Page Down on, the previous
 button, the left arrow, Page Up and Esc back - from the first page to the list, from the list to the
-OPENLOCOLAND page. A click on a point (or Enter) opens its mission's briefing (`maps\<campaign>\<map>\brief.lst`,
+OPENLOCOLAND page. A click on a point (or Enter) opens its mission's briefing (`brief.lst` of the folder
+`CampaignText(n, m, 7)` names, `maps\custom_story\<campaign>\<map>`,
 `SetMenuBriefState(-2)`, paged as a custom map's), whose previous button on its first page goes back to the
 map with that mission chosen, and the start button loads the map as a custom map is loaded; a map gone
 meanwhile sends the page back with the reason. The page is made again when `maps\` changes while it is open
@@ -615,7 +653,8 @@ empty page (`picture=`) is kept for later and not read yet.
 
 A mission knows it is a campaign's from its path. Every level's load passes LocoFix's
 `custom_maps_level_guard` (the `Level_Load` wrapper), which looks the path up (`campaigns_level_loading`:
-`maps\<campaign>\<map>\<map>.map` of a folder with a `campaign.ini` whose `map<n>` names it) and keeps
+`maps\custom_story\<campaign>\<map>\<map>.map`, or `maps\<campaign>\...` of the old place, of a folder with a
+`campaign.ini` whose `map<n>` names it) and keeps
 the campaign and place until another level than the menu loads; the guard compiles such a map's script
 first, as a custom map's (`custom_folder_of`, `campaign_map_folder_of`). The map's script defines
 `CUSTOM_MAP` as any custom map's, so its high scores are its own and the game's progress and scores stay

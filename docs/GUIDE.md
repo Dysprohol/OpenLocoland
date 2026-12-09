@@ -282,8 +282,9 @@ places say "NOT MADE YET" for now.
   your rank are not touched by it.
 - The hammer and wrench on the line under the map opens the chosen mission's map in the editor. The editor saves it only under
   a new name, so the campaign stays as it is.
-- A campaign is a folder in `maps\` with a `campaign.ini` in it and its maps in subfolders. If a map is
-  missing, its mission says so and the rest of the campaign still works.
+- A campaign is a folder in `maps\custom_story\` with a `campaign.ini` in it and its maps in subfolders.
+  To add one, copy its folder there. If a map is missing, its mission says so and the rest of the
+  campaign still works.
 
 ## 5. The map editor
 

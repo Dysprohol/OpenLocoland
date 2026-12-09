@@ -69,7 +69,7 @@ Sections: "The Czech edition of the game"; "What it is"; "The same as Steam"; "W
 
 Sections: "Data formats".
 
-Paragraphs: Container; objects.res; Editing objects.res; Map; Demo; Editing maps and images; New maps; A map to play; The custom maps page; The OPENLOCOLAND page; Campaigns; A ground on a campaign mission's ground; Map files; Rename or delete; The ground of a map; A picture painted as the editor paints; Editing a map.
+Paragraphs: Container; objects.res; Editing objects.res; Map; Demo; Editing maps and images; New maps; A map to play; The custom maps page; The OPENLOCOLAND page; Campaigns; Campaigns at the old place; How long a campaign's names may be; A ground on a campaign mission's ground; Map files; Rename or delete; The ground of a map; A picture painted as the editor paints; Editing a map.
 
 ### [mods.md](docs/dev/mods.md) (~23 KB)
 

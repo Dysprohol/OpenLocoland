@@ -278,8 +278,9 @@ miejsca mówią na razie „JESZCZE NIE ZROBIONA”.
   stopnia to nie zmienia.
 - Młotek i klucz w linii pod mapą otwierają mapę wybranej misji w edytorze. Edytor zapisze ją tylko pod nową nazwą,
   więc kampania zostaje taka, jaka była.
-- Kampania to folder w `maps\` z plikiem `campaign.ini` i mapami w podfolderach. Gdy brakuje którejś
-  mapy, jej misja to mówi, a reszta kampanii działa dalej.
+- Kampania to folder w `maps\custom_story\` z plikiem `campaign.ini` i mapami w podfolderach. Żeby
+  dodać kampanię, skopiuj tam jej folder. Gdy brakuje którejś mapy, jej misja to mówi, a reszta
+  kampanii działa dalej.
 
 ## 5. Edytor map
 
