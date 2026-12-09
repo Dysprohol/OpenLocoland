@@ -21,6 +21,25 @@
 #   .\tools\rig\rig.ps1 -Job probe [-Resolution 1920x1080] [-Scale 200]
 #   .\tools\rig\rig.ps1 -Job game -Game build\game -Exclusive -TestArgs @{ ... }   # the box to itself
 #   .\tools\rig\rig.ps1 -Status | -Monitors | -Look | -Peek [-Front] | -Hide | -Stop | -Kill   (tools\rig\peek.cmd = -Peek)
+#   .\tools\rig\rig.ps1 -LinkBuild | -ShowWsb | -ShowGuestPath <path> [-Place <file>]
+#
+# Where the rig keeps its things. By default the rig's home (the queue, the locks, the box's io
+# folder) is <host folder>\rig - the host folder is the one that holds the main checkout - and the box
+# sees only the host folder. A file rig-place.json in the host folder (beside the main checkout; it
+# is the machine's, never part of the repository) may put the test's writing on another disk:
+#   { "home": "<folder>", "second": "<folder>", "games": "<folder>", "builds": "<folder>" }
+#   home    the rig's home instead of <host folder>\rig. <host folder>\rig then becomes a link to it
+#           (a directory junction this script makes), so a rig.ps1 older than the move, still in an
+#           older worktree, finds the same queue and locks; this script refuses to run while
+#           <host folder>\rig is a folder of its own (two homes would mean two queues)
+#   second  a second host folder, mapped read-only as C:\host2: game folders, Setup, scripts and
+#           tools under it are given to the box from there
+#   games   mapped read-write as C:\rig\games: the guest's copies of game folders (and with them the
+#           games' own writing: logs, Screens, saves) live there instead of on the guest's disk, which
+#           Windows keeps on the system disk; they stay between boxes
+#   builds  where -LinkBuild points a worktree's build folder (<builds>\<worktree>; under second)
+# Every key is optional; a folder named there that is missing (its disk not connected) stops every
+# command with a plain message - nothing falls back to the system disk on its own.
 #
 # -Game        the built game folder (build.py --target); read-only for the box, copied inside
 # -Tools       the tools folder whose test_game.ps1 / test_missions.ps1 run (default: this repository's),
@@ -78,6 +97,12 @@
 #              -Kill stops it at once
 # -Restart     once no job runs or waits, a new box with THIS rig.ps1's agent (after the rig changed;
 #              -MaxJobs / -MaxGames / -MemoryMB take effect then)
+# -LinkBuild   this worktree's build folder becomes a link to <builds>\<worktree> (rig-place.json): only
+#              when it is missing or empty - a build folder with files is left as it is
+# -ShowWsb     the box's configuration as Start-Box would give it to Windows Sandbox; nothing started,
+#              nothing written
+# -ShowGuestPath  how a host path is seen inside the box (or why it cannot be); nothing written
+# -Place       (with -ShowWsb / -ShowGuestPath only) another place file to read instead of rig-place.json
 param(
   [ValidateSet("", "probe", "game", "missions", "setup", "script")][string]$Job = "",
   [string]$Game = "", [string]$Tools = "", [hashtable]$TestArgs = @{}, [hashtable]$Registry = @{}, [string]$RegistryKey = "",
@@ -87,7 +112,8 @@ param(
   [hashtable]$DgVoodoo = @{}, [switch]$Warp, [switch]$Sound, [int]$Parallel = 0, [int]$MemoryMB = 24576,
   [string]$Out = "", [double]$Timeout = 30, [switch]$Fresh, [int]$IdleMinutes = 10,
   [switch]$Exclusive, [switch]$Shared, [int]$MaxJobs = 10, [int]$MaxGames = 12, [double]$GamesGB = 16, [string]$DefaultResolution = "1920x1080", [double]$MaxWait = 120,
-  [switch]$Status, [switch]$Monitors, [switch]$Look, [Alias("Show")][switch]$Peek, [switch]$Front, [switch]$Hide, [switch]$Stop, [switch]$Kill, [switch]$Restart
+  [switch]$Status, [switch]$Monitors, [switch]$Look, [Alias("Show")][switch]$Peek, [switch]$Front, [switch]$Hide, [switch]$Stop, [switch]$Kill, [switch]$Restart,
+  [switch]$LinkBuild, [switch]$ShowWsb, [string]$ShowGuestPath = "", [string]$Place = ""
 )
 $ErrorActionPreference = "Stop"
 $rigDir = $PSScriptRoot
@@ -104,22 +130,102 @@ if ((Test-Path -LiteralPath $dotGit -PathType Leaf) -and
 }
 $hostRoot = Split-Path $main
 $steam = "C:\Program Files (x86)\Steam\steamapps\common\Locoland"   # mapped read-only as C:\steam
-# The rig's own folder: the box's io folder (mapped read-write as C:\rig\io), its state, the last
-# start's desktop log. Not under %LOCALAPPDATA%: Windows Sandbox fails to start ("path not found",
-# 0x80070003) with a .wsb or a mapped folder there. Inside the read-only C:\host it is fine (the
-# nested read-write mapping wins).
-$home_ = Join-Path $hostRoot "rig"
-$io = Join-Path $home_ "io"
-$boxFile = Join-Path $home_ "box.json"
 $desktop = "OpenLocolandRig"
-New-Item -ItemType Directory -Force $home_ | Out-Null
-if (-not ("RigHost" -as [type])) { Add-Type -TypeDefinition (Get-Content (Join-Path $rigDir "RigHost.cs") -Raw) -ReferencedAssemblies System.Drawing }
 
 function Say($s) { "[rig $(Get-Date -Format 'HH:mm:ss')] $s" }
 # whatever stops this script says why and where, also when its output goes to a file
 trap { Say "rig.ps1 stopped: $($_.Exception.Message) $($_.InvocationInfo.PositionMessage -replace '\s+', ' ')"; break }
+
+# A path with the links on its way (directory junctions, symbolic links) followed to where its
+# files really are; the part that does not exist yet is kept as written.
+function Real-Path([string]$full) {
+  for ($hop = 0; $hop -lt 16; $hop++) {
+    $p = $full; $next = $null
+    while ($p -and -not $next) {
+      $i = Get-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue
+      if ($i -and $i.LinkType -in "Junction", "SymbolicLink" -and @($i.Target).Count) {
+        $t = [string]@($i.Target)[0] -replace '^\\\\\?\\', ''
+        if (-not [IO.Path]::IsPathRooted($t)) { $t = Join-Path (Split-Path $p) $t }
+        $next = [IO.Path]::GetFullPath($t.TrimEnd('\') + $full.Substring($p.Length))
+      }
+      $parent = Split-Path $p; if ($parent -eq $p) { break }; $p = $parent
+    }
+    if (-not $next) { return $full }
+    $full = $next
+  }
+  return $full
+}
+function Under([string]$full, [string]$root) { return ($root -and $full.StartsWith($root.TrimEnd('\') + "\", [StringComparison]::OrdinalIgnoreCase)) }
+
+# The rig's place (see the header): rig-place.json in the host folder, or today's defaults without it.
+# The rig's home holds the box's io folder (mapped read-write as C:\rig\io), its state, the last
+# start's desktop log. Not under %LOCALAPPDATA%: Windows Sandbox fails to start ("path not found",
+# 0x80070003) with a .wsb or a mapped folder there. Inside the read-only C:\host it is fine (the
+# nested read-write mapping wins).
+$dry = [bool]($ShowWsb -or $ShowGuestPath)
+if ($Place -and -not $dry) { throw "-Place is only for -ShowWsb / -ShowGuestPath: every job and command uses the one place file, so all callers share one home" }
+$placeFile = if ($Place) { [IO.Path]::GetFullPath($Place) } else { Join-Path $hostRoot "rig-place.json" }
+$oldHome = Join-Path $hostRoot "rig"
+$home_ = $oldHome; $second = ""; $gamesDir = ""; $buildsDir = ""
+if (Test-Path -LiteralPath $placeFile -PathType Leaf) {
+  try { $pl = Get-Content -LiteralPath $placeFile -Raw | ConvertFrom-Json } catch { throw "the rig's place file $placeFile is not valid JSON: $($_.Exception.Message)" }
+  foreach ($k in @($pl.PSObject.Properties)) {
+    if ($k.Name -notin "home", "second", "games", "builds") { throw "the rig's place file $placeFile has '$($k.Name)', which is none of home, second, games, builds" }
+    $v = [string]$k.Value
+    if (-not $v) { continue }
+    if (-not ($v -match '^[A-Za-z]:\\')) { throw "the rig's place file ${placeFile}: $($k.Name) '$v' is not a full path with a drive letter" }
+    if ($v -match '["<>&]') { throw "the rig's place file ${placeFile}: $($k.Name) '$v' has a character the box's configuration cannot carry (a double quote, <, > or &)" }
+    $v = [IO.Path]::GetFullPath($v).TrimEnd('\')
+    if ($v -match '^[A-Za-z]:$') { throw "the rig's place file ${placeFile}: $($k.Name) is a whole disk ($v\) - give a folder of its own, so the box sees nothing else of that disk" }
+    switch ($k.Name) { "home" { $home_ = $v } "second" { $second = $v } "games" { $gamesDir = $v } "builds" { $buildsDir = $v } }
+  }
+  if ($buildsDir -and -not (Under $buildsDir $second) -and -not (Under $buildsDir $hostRoot)) {
+    throw "the rig's place file ${placeFile}: builds '$buildsDir' is under neither second nor $hostRoot - the box could not see the builds there" }
+}
+$moved = -not [string]::Equals($home_, $oldHome, [StringComparison]::OrdinalIgnoreCase)
+$io = [IO.Path]::Combine($home_, "io")   # not Join-Path: it fails at once on a drive that is not there
+$boxFile = [IO.Path]::Combine($home_, "box.json")
+$roots = "$hostRoot$(if ($second) { " or $second" })"   # what the box sees of the host, for messages
+
+# Before any command (not the dry ones): every folder of the place is there, and the old home is a
+# link to the new one - or nothing runs.
+function Check-Place {
+  foreach ($d in @($home_, $second, $gamesDir, $buildsDir) | Where-Object { $_ }) {
+    $root = [IO.Path]::GetPathRoot($d)
+    if (-not (Test-Path -LiteralPath $root)) { throw "the rig's place file $placeFile names $d, but the disk $root is not there - nothing was started. Connect it, or take the place file away to use $oldHome on this disk" }
+  }
+  foreach ($d in @($home_, $second, $gamesDir, $buildsDir) | Where-Object { $_ }) { New-Item -ItemType Directory -Force $d | Out-Null }
+  if (-not $moved) { return }
+  $i = Get-Item -LiteralPath $oldHome -Force -ErrorAction SilentlyContinue
+  if (-not $i) {
+    New-Item -ItemType Junction -Path $oldHome -Target $home_ | Out-Null
+    Say "$oldHome is now a link to the rig's home $home_ (rig-place.json), for the rig.ps1 of older worktrees"
+    return
+  }
+  # the same folder whatever the spelling of its path: a mark of the home read back through the link
+  $mark = [IO.Path]::Combine($home_, "home.id")
+  if (-not (Test-Path -LiteralPath $mark)) { [guid]::NewGuid().ToString() | Set-Content -LiteralPath $mark -Encoding ascii }
+  $same = $false
+  if ($i.LinkType) { try { $same = (Get-Content -LiteralPath $mark -Raw) -eq (Get-Content -LiteralPath ([IO.Path]::Combine($oldHome, "home.id")) -Raw -ErrorAction Stop) } catch { } }
+  if (-not $same) {
+    throw "the rig's home is $home_ (rig-place.json), but $oldHome is $(if ($i.LinkType) { "a link to $(@($i.Target)[0])" } elseif ($i.PSIsContainer) { 'a folder of its own' } else { 'a file' }): a rig.ps1 older than the move would keep its queue and locks there and could start a box of its own. Rename it (nothing in it is needed by the new home) and run again - this script then puts a link to the new home in its place"
+  }
+}
+if (-not $dry) {
+  if (-not ($Kill -or $Monitors)) { Check-Place }   # -Kill works whatever the place (the box is not in a folder)
+  if (-not ("RigHost" -as [type])) { Add-Type -TypeDefinition (Get-Content (Join-Path $rigDir "RigHost.cs") -Raw) -ReferencedAssemblies System.Drawing }
+}
+
+# A host path as the box sees it: under the host folder C:\host\..., under the second folder
+# C:\host2\..., in the Steam original C:\steam\...; $null when the box cannot see it. The links on the
+# way are followed first (a worktree's build folder may be a link onto the second disk), so the box is
+# given the folder where the files really are.
 function GuestPath([string]$p) {
   $full = [IO.Path]::GetFullPath($(if ([IO.Path]::IsPathRooted($p)) { $p } else { Join-Path (Get-Location) $p }))
+  $real = Real-Path $full
+  if ($second -and (Under $real (Real-Path $second))) { $r = (Real-Path $second).TrimEnd('\'); return "C:\host2\" + $real.Substring($r.Length + 1) }
+  $hr = Real-Path $hostRoot
+  if (Under $real $hr) { return "C:\host\" + $real.Substring($hr.TrimEnd('\').Length + 1) }
   if ($full.StartsWith($hostRoot + "\", [StringComparison]::OrdinalIgnoreCase)) { return "C:\host\" + $full.Substring($hostRoot.Length + 1) }
   if ($full.StartsWith($steam, [StringComparison]::OrdinalIgnoreCase)) { return "C:\steam" + $full.Substring($steam.Length) }
   return $null
@@ -232,6 +338,26 @@ function Stop-Box([int]$wait = 60) {
   return $how
 }
 
+# The box's configuration for Windows Sandbox (also box.wsb): the host folder read-only as C:\host,
+# the io folder read-write as C:\rig\io, the Steam original read-only as C:\steam, and with
+# rig-place.json the second folder read-only as C:\host2 and the games folder read-write as C:\rig\games.
+function Box-Config {
+  $agent = GuestPath (Join-Path $rigDir "guest\agent.ps1")
+  if (-not $agent) { throw "the rig must live under $roots (it is mapped into the box from there)" }
+  if ($agent -match '[ "]') { throw "the agent's path in the box has a space or a quote: $agent" }
+  $maps = @("<MappedFolder><HostFolder>$hostRoot</HostFolder><SandboxFolder>C:\host</SandboxFolder><ReadOnly>true</ReadOnly></MappedFolder>",
+            "<MappedFolder><HostFolder>$io</HostFolder><SandboxFolder>C:\rig\io</SandboxFolder><ReadOnly>false</ReadOnly></MappedFolder>")
+  if (Test-Path $steam) { $maps += "<MappedFolder><HostFolder>$steam</HostFolder><SandboxFolder>C:\steam</SandboxFolder><ReadOnly>true</ReadOnly></MappedFolder>" }
+  if ($second) { $maps += "<MappedFolder><HostFolder>$second</HostFolder><SandboxFolder>C:\host2</SandboxFolder><ReadOnly>true</ReadOnly></MappedFolder>" }
+  if ($gamesDir) { $maps += "<MappedFolder><HostFolder>$gamesDir</HostFolder><SandboxFolder>C:\rig\games</SandboxFolder><ReadOnly>false</ReadOnly></MappedFolder>" }
+  $gpu = "Enable"   # Disable is ignored by Windows Sandbox 0.8.114 (the guest keeps the GPU) - -Warp instead
+  # no double quotes anywhere: the text goes to wsb.exe on its command line
+  return "<Configuration><VGpu>$gpu</VGpu><Networking>Disable</Networking><AudioInput>Disable</AudioInput><VideoInput>Disable</VideoInput>" +
+         "<ClipboardRedirection>Disable</ClipboardRedirection><PrinterRedirection>Disable</PrinterRedirection><MemoryInMB>$MemoryMB</MemoryInMB>" +
+         "<MappedFolders>$($maps -join '')</MappedFolders>" +
+         "<LogonCommand><Command>powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Minimized -File $agent</Command></LogonCommand></Configuration>"
+}
+
 function Start-Box {
   if (BoxRunning) {
     # a busy box (many games at once) can be late with its heartbeat: wait for it up to 3 minutes
@@ -256,20 +382,11 @@ function Start-Box {
       (@{ exit = 125; seconds = 0; killed = "the box stopped while the job ran" } | ConvertTo-Json -Compress) | Set-Content (Join-Path $d.FullName "done.json") -Encoding utf8 }
   }
   $q = @(Queued).Count; if ($q) { Say "$q job(s) of earlier calls wait in the queue for this box" }
-  [ordered]@{ IdleMinutes = $IdleMinutes; ScreenSeconds = 5; MaxJobs = $MaxJobs; MaxGames = $MaxGames; GamesGB = $GamesGB; BackfillSeconds = 180; DefaultResolution = $DefaultResolution } |
-    ConvertTo-Json | Set-Content (Join-Path $io "agent\config.json") -Encoding utf8
-  $agent = GuestPath (Join-Path $rigDir "guest\agent.ps1")
-  if (-not $agent) { throw "the rig must live under $hostRoot (it is mapped into the box from there)" }
-  if ($agent -match '[ "]') { throw "the agent's path in the box has a space or a quote: $agent" }
-  $maps = @("<MappedFolder><HostFolder>$hostRoot</HostFolder><SandboxFolder>C:\host</SandboxFolder><ReadOnly>true</ReadOnly></MappedFolder>",
-            "<MappedFolder><HostFolder>$io</HostFolder><SandboxFolder>C:\rig\io</SandboxFolder><ReadOnly>false</ReadOnly></MappedFolder>")
-  if (Test-Path $steam) { $maps += "<MappedFolder><HostFolder>$steam</HostFolder><SandboxFolder>C:\steam</SandboxFolder><ReadOnly>true</ReadOnly></MappedFolder>" }
-  $gpu = "Enable"   # Disable is ignored by Windows Sandbox 0.8.114 (the guest keeps the GPU) - -Warp instead
-  # no double quotes anywhere: the text goes to wsb.exe on its command line
-  $config = "<Configuration><VGpu>$gpu</VGpu><Networking>Disable</Networking><AudioInput>Disable</AudioInput><VideoInput>Disable</VideoInput>" +
-            "<ClipboardRedirection>Disable</ClipboardRedirection><PrinterRedirection>Disable</PrinterRedirection><MemoryInMB>$MemoryMB</MemoryInMB>" +
-            "<MappedFolders>$($maps -join '')</MappedFolders>" +
-            "<LogonCommand><Command>powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Minimized -File $agent</Command></LogonCommand></Configuration>"
+  $cfg = [ordered]@{ IdleMinutes = $IdleMinutes; ScreenSeconds = 5; MaxJobs = $MaxJobs; MaxGames = $MaxGames; GamesGB = $GamesGB; BackfillSeconds = 180; DefaultResolution = $DefaultResolution }
+  if ($gamesDir) { $cfg.GamesDir = "C:\rig\games" }   # the guest's copies of game folders on the mapped folder (agent.ps1)
+  $cfg | ConvertTo-Json | Set-Content (Join-Path $io "agent\config.json") -Encoding utf8
+  $gpu = "Enable"
+  $config = Box-Config
   $wsbFile = Join-Path $home_ "box.wsb"
   Set-Content $wsbFile $config -Encoding utf8
   [RigHost]::Watch($true)   # logs the user's desktop during the start, minimises any sandbox window there
@@ -299,7 +416,11 @@ function Start-Box {
     $h = HiddenClient; if ($h -ne [IntPtr]::Zero) { [void][RigHost]::Capture($h, (Join-Path $home_ "start-error.png")) }
     Kill-Box; throw "the box's agent did not come up in 180 s - box stopped (its window: $home_\start-error.png)"
   }
-  Write-Box @{ started = $t.ToString("o"); vgpu = $gpu; wsb = [bool]$wsbExe }
+  # what the box sees of the host (a box started by an older rig.ps1 has neither: no C:\host2, game copies on its own disk)
+  $b = @{ started = $t.ToString("o"); vgpu = $gpu; wsb = [bool]$wsbExe }
+  if ($second) { $b.host2 = $second }
+  if ($gamesDir) { $b.games = $gamesDir }
+  Write-Box $b
   Say "box up in $([int]((Get-Date) - $t).TotalSeconds) s"
 }
 
@@ -402,6 +523,30 @@ function Show-Status($s) {
 }
 
 # ---- commands
+if ($ShowGuestPath) {
+  $g = GuestPath $ShowGuestPath
+  if ($g) { Say "$ShowGuestPath -> $g"; return }
+  Say "$ShowGuestPath cannot be seen inside the box: it is under neither $roots (the folders mapped into the box)$(if (Test-Path -LiteralPath $placeFile -PathType Leaf) { " - place file $placeFile" })"
+  exit 1
+}
+if ($ShowWsb) {
+  Say "the box's configuration (place file: $(if (Test-Path -LiteralPath $placeFile -PathType Leaf) { $placeFile } else { "none - $placeFile is not there" }); home $home_; nothing started, nothing written):"
+  Box-Config
+  return
+}
+if ($LinkBuild) {
+  $b = Join-Path $repo "build"
+  if (-not $buildsDir) { Say "the rig's place names no folder for builds: $b stays where it is"; return }
+  $i = Get-Item -LiteralPath $b -Force -ErrorAction SilentlyContinue
+  if ($i -and $i.LinkType) { Say "$b is a link to $(@($i.Target)[0]) already"; return }
+  if ($i -and @(Get-ChildItem -LiteralPath $b -Force | Select-Object -First 1).Count) { throw "$b holds files: it is left as it is (move its builds first, or keep them there) - not linked" }
+  $target = Join-Path $buildsDir $caller
+  New-Item -ItemType Directory -Force $target | Out-Null
+  if ($i) { Remove-Item -LiteralPath $b -Force }   # an empty folder
+  New-Item -ItemType Junction -Path $b -Target $target | Out-Null
+  Say "$b is now a link to $target (builds and results of this worktree go there)"
+  return
+}
 if ($Monitors) { [RigHost]::Monitors() | ForEach-Object { Say $_.ToString() }; Say "scales the box can have: $((([RigHost]::Monitors() | ForEach-Object { "$($_.Scale) %" }) | Sort-Object -Unique) -join ', ')"; return }
 if ($Kill) { Kill-Box; Say "killed; sandboxes running: $((BoxIds).Count), clients: $((Clients).Count)"; return }
 if ($Stop) { Say (Stop-Box); return }
@@ -422,6 +567,10 @@ if ($Restart) {
   return
 }
 if ($Status) {
+  if (Test-Path -LiteralPath $placeFile -PathType Leaf) {
+    $b = Read-Box
+    Say "place ($placeFile): home $home_$(if ($second) { "; C:\host2 = $second" })$(if ($gamesDir) { "; game copies in $gamesDir" })$(if ($buildsDir) { "; builds in $buildsDir" })$(if ($b -and (BoxRunning)) { " - the running box: $(if ($b.host2) { "C:\host2 = $($b.host2)" } else { 'no C:\host2' }), game copies $(if ($b.games) { "in $($b.games)" } else { 'on its own disk' })" })"
+  }
   if (-not (BoxRunning)) { Say "no box running$(if ((Clients).Count) { " ($((Clients).Count) client window(s) left - rig.ps1 -Stop closes them)" })"; return }
   $s = AgentState
   Say "box $((BoxIds) -join ','): $(if ($s) { "agent $($s.state)$(if ($s.job) { " ($($s.job))" }), $($s.done) job(s) done, fresh $($s.fresh), guest screen $($s.screen), up $($s.uptime) s, heartbeat $([int]$s.age) s ago" } else { 'no agent heartbeat' })"
@@ -514,7 +663,7 @@ if ($proto -lt 2) {
 $id = "{0:yyyyMMdd-HHmmss}-{1}-{2}" -f (Get-Date), $Job, (Get-Random -Maximum 9999)
 $toolsDir = if ($Tools) { $Tools } else { Join-Path $repo "tools" }
 $spec = [ordered]@{ Job = $Job; TimeoutMinutes = $Timeout; Runner = (GuestPath (Join-Path $rigDir "guest\runjob.ps1")); Tools = (GuestPath $toolsDir); Proto = 2; Caller = $caller }
-if (-not $spec.Tools) { throw "-Tools must be under $hostRoot" }
+if (-not $spec.Tools) { throw "-Tools must be under $roots" }
 if ($Scale) { $spec.Scale = $Scale }
 if ($Resolution) { $spec.Resolution = $Resolution }
 if ($Exclusive) { $spec.Exclusive = $true }
@@ -532,20 +681,26 @@ if ($Game) {
   $g = GuestPath $Game
   if (-not $g) {
     # outside the mapped folder: copied into the io folder (removed with the box)
-    $stage = Join-Path $io "stage\$id"; Say "the game is outside $hostRoot - copying it into the rig's folder"
+    $stage = Join-Path $io "stage\$id"; Say "the game is outside $roots - copying it into the rig's folder"
     robocopy (Resolve-Path $Game) $stage /E /NFL /NDL /NJH /NJS /NP /MT:16 | Out-Null
     $g = "C:\rig\io\stage\$id"
   }
   $spec.Game = $g
 }
 if ($Job -eq "setup") {
-  $s = GuestPath $Setup; if (-not $s) { throw "-Setup must be under $hostRoot" }
+  $s = GuestPath $Setup; if (-not $s) { throw "-Setup must be under $roots" }
   $spec.Setup = $s; $spec.SetupArgs = $SetupArgs; $spec.Steam = "C:\steam"
   if ($NoMotw) { $spec.NoMotw = $true }
   if ($NoGame) { $spec.NoGame = $true }
 }
-if ($Job -eq "script") { $spec.Script = GuestPath $Script; if (-not $spec.Script) { throw "-Script must be under $hostRoot" }; if ($ScriptArgs.Count) { $spec.ScriptArgs = $ScriptArgs } }
+if ($Job -eq "script") { $spec.Script = GuestPath $Script; if (-not $spec.Script) { throw "-Script must be under $roots" }; if ($ScriptArgs.Count) { $spec.ScriptArgs = $ScriptArgs } }
 $specText = $spec | ConvertTo-Json -Depth 5
+# a job with files on the second folder needs a box that has it mapped (one started with this place)
+if (@($spec.Game, $spec.Tools, $spec.Runner, $spec.Setup, $spec.Script) | Where-Object { "$_" -like "C:\host2\*" }) {
+  $b = Read-Box
+  if ($b -and -not [string]::Equals("$($b.host2)", $second, [StringComparison]::OrdinalIgnoreCase)) {
+    throw "the running box has $(if ($b.host2) { "$($b.host2) as C:\host2, not $second" } else { 'no second folder (C:\host2): it was started by a rig.ps1 older than rig-place.json, or before the place file named it' }) - and this job's files are there. Wait until the box is idle, then rig.ps1 -Restart starts one with this place (nothing was queued)" }
+}
 $q = Join-Path $io "queue\$id"
 # <id>.alive beside the job: touched while this script waits, so the agent can withdraw a job whose
 # caller is gone (it would hold up the queue for nobody)

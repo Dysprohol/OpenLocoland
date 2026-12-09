@@ -34,9 +34,13 @@ $ErrorActionPreference = "Continue"
 $Proto = 2
 $agentDir = Join-Path $Io "agent"; $queue = Join-Path $Io "queue"; $jobs = Join-Path $Io "jobs"
 New-Item -ItemType Directory -Force $agentDir, $queue, $jobs | Out-Null
-$config = @{ IdleMinutes = 10; ScreenSeconds = 5; MaxGames = 6; MaxJobs = 4; DefaultResolution = ""; MinFreeGB = 6; GamesGB = 16; BackfillSeconds = 0 }
+$config = @{ IdleMinutes = 10; ScreenSeconds = 5; MaxGames = 6; MaxJobs = 4; DefaultResolution = ""; MinFreeGB = 6; GamesGB = 16; BackfillSeconds = 0; GamesDir = "C:\work\games" }
 $cfgFile = Join-Path $agentDir "config.json"
 if (Test-Path $cfgFile) { (Get-Content $cfgFile -Raw | ConvertFrom-Json).PSObject.Properties | ForEach-Object { $config[$_.Name] = $_.Value } }
+# Where the copies of game folders live: the guest's own disk (C:\work\games), or a folder of the host
+# mapped read-write (C:\rig\games, rig-place.json "games"), where they stay between boxes.
+$gamesDir = [string]$config.GamesDir
+$gamesOwnDisk = $gamesDir -eq "C:\work\games"
 $logFile = Join-Path $agentDir "agent.log"
 function Log($s) { Add-Content -Path $logFile -Value "$(Get-Date -Format 'HH:mm:ss.fff') $s" -Encoding utf8 }
 Add-Type -AssemblyName System.Drawing, System.Windows.Forms
@@ -72,6 +76,8 @@ $lastKey = ScreenKey; $keySince = (Get-Date).AddSeconds(-10)   # the display and
 # The slot users' game copies live under C:\work, which they may write to.
 New-Item -ItemType Directory -Force "C:\work\games" | Out-Null
 & icacls C:\work /grant "*S-1-5-32-545:(OI)(CI)M" /Q 2>&1 | Out-Null   # Users: modify
+# (a mapped games folder is not under C:\work: the grant above would walk every copy kept there)
+if (-not $gamesOwnDisk) { New-Item -ItemType Directory -Force $gamesDir | Out-Null }
 
 $done = 0; $lastWork = Get-Date
 $running = [ordered]@{}        # id -> the running job
@@ -238,10 +244,11 @@ function Fail-Queued($c, [string]$why) {
   Log "job $($c.Id) not run: $why"
   $script:done++; $script:lastWork = Get-Date
 }
-# The copies of game folders (C:\work\games\<build>-s<slot>[-lane<n>], about 0.55 GB each) stay for
+# The copies of game folders (<GamesDir>\<build>-s<slot>[-lane<n>], about 0.55 GB each) stay for
 # the next job of the same build in that slot (it then copies only what changed), up to GamesGB in
-# all and as long as MinFreeGB stays free: beyond that the copies no running job uses go, least
-# recently used first. (The guest's disk lives on the host's disk while the box runs.)
+# all and - on the guest's own disk - as long as MinFreeGB stays free: beyond that the copies no
+# running job uses go, least recently used first. (The guest's disk lives on the host's system disk
+# while the box runs; a mapped GamesDir is a folder of the host, kept between boxes.)
 $lastUse = @{}   # copy folder -> when a job last used it
 $sizes = @{}     # copy folder -> its size in bytes (measured once)
 function Copy-Name($spec, [int]$slot) {
@@ -250,15 +257,17 @@ function Copy-Name($spec, [int]$slot) {
   return $h + $(if ($slot) { "-s$slot" } else { "" })   # as runjob.ps1 names it
 }
 function Free-Disk([string]$keep = "") {
-  $all = @(Get-ChildItem "C:\work\games" -Directory -ErrorAction SilentlyContinue)
+  $all = @(Get-ChildItem $gamesDir -Directory -ErrorAction SilentlyContinue)
   foreach ($d in $all) { if (-not $sizes.ContainsKey($d.Name)) { $t = 0L; try { foreach ($f in $d.EnumerateFiles("*", [IO.SearchOption]::AllDirectories)) { $t += $f.Length } } catch { }; $sizes[$d.Name] = $t } }
   $total = 0; foreach ($d in $all) { $total += $sizes[$d.Name] }
   $budget = [double]$config.GamesGB * 1GB
-  if ($total -le $budget -and (Get-PSDrive C).Free / 1GB -ge $config.MinFreeGB) { return }
+  # the guest disk's free space counts only while the copies are on it
+  function Room { return (-not $gamesOwnDisk -or (Get-PSDrive C).Free / 1GB -ge $config.MinFreeGB) }
+  if ($total -le $budget -and (Room)) { return }
   $busy = @(@($running.Values | ForEach-Object { Copy-Name $_.Spec $_.Slot }) + $keep | Where-Object { $_ })
   $old = $all | Sort-Object { $base = $_.Name -replace '-lane\d+$', ''; if ($lastUse.ContainsKey($base)) { $lastUse[$base] } else { $_.LastWriteTime } }
   foreach ($d in $old) {
-    if ($total -le $budget -and (Get-PSDrive C).Free / 1GB -ge $config.MinFreeGB) { break }
+    if ($total -le $budget -and (Room)) { break }
     if ($busy -contains ($d.Name -replace '-lane\d+$', '')) { continue }
     Remove-Item $d.FullName -Recurse -Force -ErrorAction SilentlyContinue
     $total -= $sizes[$d.Name]; $sizes.Remove($d.Name)
@@ -288,7 +297,7 @@ function Start-Run($c) {
     waited = [int]((Get-Date) - $c.Since).TotalSeconds; legacy = $cls.Legacy; note = $notes[$id]; started = (Get-Date).ToString("o") }
   WriteJson (Join-Path $dir "run.json") $info
   $timeout = if ($c.Spec.TimeoutMinutes) { [double]$c.Spec.TimeoutMinutes } else { 30 }
-  $argList = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$runner`"", "-Dir", "`"$dir`"", "-Fresh", $(if ($done -eq 0 -and -not $running.Count) { "1" } else { "0" }), "-Slot", "$slot")
+  $argList = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$runner`"", "-Dir", "`"$dir`"", "-Fresh", $(if ($done -eq 0 -and -not $running.Count) { "1" } else { "0" }), "-Slot", "$slot", "-Games", "`"$gamesDir`"")
   $out = Join-Path $dir "runner.txt"; $err = Join-Path $dir "runner.err.txt"
   try {
     if ($slot) { $p = Start-Process powershell -Credential $slots[$slot].Cred -LoadUserProfile -WorkingDirectory C:\work -ArgumentList $argList -RedirectStandardOutput $out -RedirectStandardError $err -PassThru -WindowStyle Hidden }
@@ -336,7 +345,7 @@ function Beat($state) {
 }
 
 Log "sound: $(Set-GuestMute $true)"
-Log "agent up (protocol $Proto); uptime $([int]((Get-Date) - $boot).TotalSeconds) s; idle limit $($config.IdleMinutes) min; at most $($config.MaxJobs) jobs and $($config.MaxGames) games at once; default display $defaultKey %; disk free $([int]((Get-PSDrive C).Free / 1GB)) GB"
+Log "agent up (protocol $Proto); uptime $([int]((Get-Date) - $boot).TotalSeconds) s; idle limit $($config.IdleMinutes) min; at most $($config.MaxJobs) jobs and $($config.MaxGames) games at once; default display $defaultKey %; disk free $([int]((Get-PSDrive C).Free / 1GB)) GB; game copies in $gamesDir$(if (-not $gamesOwnDisk) { ' (a folder of the host)' })"
 $script:waitingNow = @()
 Beat "idle"
 $nextShot = Get-Date

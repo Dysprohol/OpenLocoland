@@ -295,6 +295,21 @@ registry key, and so the guest - a throw-away Windows of its own - can be set up
   restarted (the queue is kept) and it runs first in the new one. The guest is Windows 11 Enterprise (the host's build), 8 GB (`-MemoryMB`), no
   network, one playback device (the remote desktop's, muted - see Sound), Windows PowerShell 5.1
   with the C# compiler (all the test scripts need), no Python.
+- *A second disk.* The guest's own disk is a file Windows keeps on the system disk (no setting
+  moves it), so every game copy a job makes and everything the games write there land on the
+  system disk; many jobs at once can keep it fully busy. A file `rig-place.json` in the host folder
+  (beside the main checkout; it belongs to the machine and is never committed) moves the test's
+  writing elsewhere - `home` (the rig's home: queue, locks, io), `second` (a second host folder,
+  read-only as `C:\host2`), `games` (read-write as `C:\rig\games`: the guest's game copies and the
+  games' own writing, kept between boxes up to `-GamesGB`) and `builds` (`rig.ps1 -LinkBuild` makes a
+  worktree's `build` a link to `<builds>\<worktree>`; the rig follows links to where the files are,
+  so such a build goes to the box as `C:\host2\...`). With the home moved, `<host folder>\rig`
+  becomes a link to the new home, so an older `rig.ps1` shares the same queue and locks; a second
+  home of its own is refused, and so is a place whose disk is not connected (nothing falls back to
+  the system disk). Without the file everything is as described above. `-ShowWsb` prints the box's
+  configuration and `-ShowGuestPath <path>` how the box sees a path, without starting anything.
+  Removing a worktree with `git worktree remove` empties its linked build folder, as it removes an
+  ordinary one.
 - *The picture.* dgVoodoo's Direct3D 11 runs on the host's GPU (vGPU: the guest lists the RTX 4070
   Ti SUPER and the integrated AMD, dgVoodoo enumerates the NVIDIA one), 60 fps with the default
   limit, 207-280 fps without it in mission 8 at 640x480. `<VGpu>Disable</VGpu>` is ignored by
