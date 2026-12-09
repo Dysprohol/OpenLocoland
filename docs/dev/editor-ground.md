@@ -1387,7 +1387,18 @@ along the rails within 36 px (the car put right at the train's end, a quarter of
 jumped to a train from much too far) it is coupled behind it (`Engine_AttachToTrain`), on
 a car in the middle of a train on the same link it is refused; where no end is met that way and the cursor is within
 32 px on the screen of a train's free end (`nearest_free_end`: a car standing beside the end, on another link or
-where the cursor's own link leads nowhere), the car is placed at that end and coupled there. Only a train of the
+where the cursor's own link leads nowhere), the car is placed at that end and coupled there. The 36 px are the
+rails' measure (y 1.5 times, the measure of the links' lengths) from the car's middle to the train's end, the same at
+both ends of a train, either way it faces, on a horizontal, vertical or diagonal track - on the screen that is 36 px
+along a horizontal track, 24 along a vertical one and about 30 along a diagonal (`plan_car_at`: the train met first
+along the rails each way, a link beyond the reach, the one whose end is nearer; the end at the cursor on the screen
+only for a train whose track the cursor is not on). Before 2026-12-09 the walk itself stopped at 36 and met a car only
+at its rail points, which lie up to a link past its end (37.5 on a vertical track, 52 on a diagonal), the screen's
+32 px around an end counted on the train's own track too, and a car coupled there could be refused as "onto another
+track or branch": measured on four straight tracks, a train of three each way, a car clicked every 4 - 5 px from each
+end coupled up to 33 at one end and 45 or 48 at the other on a vertical track, cars matched at 38 - 48 being refused
+there (the maintainer could not add a car at a train's top end), and up to 35 - 38 on the diagonals; now at all 16 ends
+the farthest click coupled lies at 33 - 36 and the nearest one left alone at 37 - 40. Only a train of the
 army the car is placed with is coupled to (`couples_with`: `place_army`, the palette's ARMY row, A, the bar's marker,
 or the missions' army with AS IN THE MISSIONS): next to a train of another army the car stands alone in its own army
 and the status line says so ("Gun: placed as enemy - not coupled to the train of VID 25 (ours)", `StatusCarOtherArmy`),

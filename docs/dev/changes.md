@@ -1920,6 +1920,23 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       rig on POLIGON at 1024x768 and 1920x1080, before and after (`semaphore.ps1`): the red entry's preview beside the
       track and away from it, turned with R / E through every way - green in every picture before, red in every one
       after; the green entry green both times; the red post placed red both times, saved with its command 10,0,0,0.
+  174. a car placed at a train's end couples from the same distance at both ends, on every track (`editor_edit.cpp`
+      `plan_car_at`, `plan_car`, `COUPLE_WALK`, `LAY_WALK`; editor-ground.md "Trains, the vehicles' palette, patrols"; the
+      maintainer's report of 2026-12-09 on v0.2.15-beta.1: a train on a vertical track, the locomotive at the bottom -
+      "coupling from every side must work the same and correctly, from the top it did not go"). Three causes: the walk
+      along the rails went only PLACE_COUPLE_REACH (36) and meets a car at its rail points, which lie up to a link past
+      its end (37.5 on a vertical track, 52 on a diagonal), so whether it met the train at all depended on where a point
+      happened to lie; where it did not, END_SNAP's 32 px on the screen around the end took over, which on a vertical
+      track is 48 along the rails; and a car coupled so far could stand on a rail point past the 80 the lay check walks
+      and was refused ("a car would go onto another track or branch") and left alone. Now the walk goes a link farther
+      each way and the train whose end is nearer is taken, the car's middle within 36 of that end (change 171's
+      measure); the end at the cursor on the screen only for a train whose track the cursor is not on; the lay check
+      walks a car and a link (104). Measured in the test rig (`couple16.ps1` on a map with four straight tracks, a train
+      of three on each, either way, a gun car clicked every 4 - 5 px from 12 to 75 beyond each of the 16 ends, each
+      undone; `couple16_table.py`): before, the farthest coupled click was 33 - 36 on the horizontal track, 33 / 45 and
+      36 / 48 at the two ends of the vertical trains (cars at 38 - 48 matched and refused at the other end), 35 - 38 on
+      the diagonals; after, 33 - 36 at every end, the nearest left alone 37 - 40, none refused. Not checked: a curve, a
+      train ending at a junction, a car of another army near an end (the same walk decides it).
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

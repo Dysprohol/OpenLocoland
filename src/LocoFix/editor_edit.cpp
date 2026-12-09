@@ -2485,6 +2485,10 @@ constexpr float CAR_REACH = 40, COUPLE_REACH = 70, CAR_OVERLAP = 30;
 // beside it", the car put right at the train's last car): 36 and 32 - the car put down touching the train's end,
 // their middles at most about 60 px apart (a car is 48 long), a gap of a quarter of a car at most.
 constexpr float PLACE_COUPLE_REACH = 36, END_SNAP = 32, COUPLE_FAR = 300;
+// The walk that finds the train a car placed is meant for goes a link farther than the reach (plan_car_at: a car is met
+// at its rail points, up to a link - a diagonal's 52 at most - past its end), and the points a car coupled there may be
+// laid on (place_car: lay_problem's) reach a car's length and such a link past where it was put.
+constexpr float COUPLE_WALK = PLACE_COUPLE_REACH + 56, LAY_WALK = 48 + 56;
 
 std::vector<uint8_t*> all_cars() {
     std::vector<uint8_t*> out;
@@ -2853,6 +2857,7 @@ struct CarPlan {
     float couple_cost = 0;             // along the rails
     std::vector<uint8_t*> path;        // the points from the spot to it
     uint8_t* other_army = nullptr;     // a train's end met there that is of another army than the one chosen: not coupled
+    uint8_t* met = nullptr;            // the car met first along the rails from the spot, however far its end (plan_car)
 };
 
 // A car placed couples only to a train of the army it is placed with (place_army: the palette's ARMY row, A, the
@@ -2905,8 +2910,12 @@ CarPlan plan_car(POINT mouse) {
     const float sx = at<float>(w, W_CAMERA_X) + mouse.x, sy = at<float>(w, W_CAMERA_Y) + mouse.y;
     CarPlan p = plan_car_at(sx, sy);
     if (p.couple_to || p.other_army) return p;
-    const FreeEnd e = nearest_free_end(sx, sy);   // none met along the rails: the end the cursor is at
-    if (e.car && e.d <= END_SNAP && couples_with(e.car)) {
+    // none met along the rails: the end the cursor is at - not when the cursor is on that train's own track, where the
+    // reach along the rails decides alone (on a vertical track END_SNAP's 32 px on the screen are 48 along the rails, so a
+    // car went to one end of a train from farther than to the other, and was refused there - 2026-12-09)
+    const FreeEnd e = nearest_free_end(sx, sy);
+    const std::vector<uint8_t*> met_train = p.met ? train_of(p.met) : std::vector<uint8_t*>{};
+    if (e.car && e.d <= END_SNAP && couples_with(e.car) && std::find(met_train.begin(), met_train.end(), e.car) == met_train.end()) {
         CarPlan at_end = plan_car_at(e.sx, e.sy);
         if (at_end.ok && at_end.couple_to) return at_end;
     }
@@ -2955,14 +2964,31 @@ CarPlan plan_car_at(float sx, float sy) {
             return p;
         }
     }
-    const WalkHit hit = rail_walk(spot_starts(p.spot), PLACE_COUPLE_REACH, cars);
+    // the train met first along the rails each way from the spot, the one whose end is nearer taken (end_gap): the walk
+    // meets a car at one of its rail points, which lie up to a link past its end, so it goes PLACE_COUPLE_REACH and a
+    // link (COUPLE_WALK) - with PLACE_COUPLE_REACH alone it met a vertical train's end (links of 37.5 in that measure) or
+    // a diagonal one's (52) only where a rail point happened to lie near the end, and the reach was 33 at one end of a
+    // train and 48 at the other (the maintainer, 2026-12-09: "from the top it did not go")
+    WalkHit hit;
+    float hit_gap = 1e9f;
+    for (const WalkStart& start : spot_starts(p.spot)) {
+        const WalkHit way = rail_walk({start}, COUPLE_WALK, cars);
+        if (!way.car) continue;
+        const float gap = end_gap(way.car, p.spot.x, p.spot.y);
+        if (gap < hit_gap) {
+            hit = way;
+            hit_gap = gap;
+        }
+    }
+    p.met = hit.car;
+    if (hit_gap > PLACE_COUPLE_REACH) hit = WalkHit();   // only the end within the reach, the same on every side
     if (hit.car && is_end(hit.car) && !couples_with(hit.car)) {
         p.other_army = hit.car;   // placed alone in the army chosen, if it does not stand on the other train's end car
         if (std::hypot(at<float>(hit.car, O_X) - p.spot.x, at<float>(hit.car, O_Y) - p.spot.y) < CAR_APART) {
             p.why = {"WhyCarOtherArmy", "a train of another army ends here (A: the army placed)"};
             return p;
         }
-    } else if (hit.car && is_end(hit.car) && end_gap(hit.car, p.spot.x, p.spot.y) <= PLACE_COUPLE_REACH) {
+    } else if (hit.car && is_end(hit.car)) {
         p.couple_to = hit.car;
         p.couple_cost = hit.cost;
         p.path = hit.path;
@@ -3130,7 +3156,9 @@ void place_car(POINT mouse) {
         std::vector<uint8_t*> allowed = p.path;
         for (uint8_t* k : others)
             for (uint8_t* d : car_dots(k)) allowed.push_back(d);
-        for (uint8_t* d : rail_walk(spot_starts(p.spot), 80, {}).walked) allowed.push_back(d);
+        // a car's length and a link past the spot (LAY_WALK): with 80 a car coupled at a vertical train's end (links of 37.5)
+        // could stand on a point beyond it and was refused as "onto another track or branch" (2026-12-09)
+        for (uint8_t* d : rail_walk(spot_starts(p.spot), LAY_WALK, {}).walked) allowed.push_back(d);
         allowed.push_back(p.spot.from);
         allowed.push_back(p.spot.to);
         const UiText why = lay_problem(train_of(o), allowed);
