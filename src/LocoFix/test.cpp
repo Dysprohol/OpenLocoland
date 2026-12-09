@@ -34,6 +34,8 @@
 #include <cstdlib>
 
 void recorder_tick();      // recorder.cpp
+void recorder_frame();     // recorder.cpp: LOCOFIX_RECORD_TICKS, a line every frame
+void draw_random_switch();   // draw_random.cpp: test command 40070
 bool draw_layer_dump();    // draw_layer.cpp: the picture our drawing layer showed last, to a file
 bool draw_layer_dump_depth(int w, int h);   // draw_layer.cpp: its z-buffer, to a file
 bool draw_layer_lose_device();   // draw_layer.cpp: its device taken as lost at the next present
@@ -109,6 +111,9 @@ bool g_activated = false;
 // the name, so a script's log lines can be matched to the pictures. The values come from LOCOFIX_TEST_BURST
 // ("x,y,w,h,every,count"; 0,0, the screen, 250, 40 when it is not set); c40058 again stops a burst under way.
 constexpr UINT TEST_BURST = 40058;
+// c40070: the drawing's and the sound's random numbers from the engine's one rand() again, or from their own generator
+// (draw_random.cpp; LOCOFIX_TEST_DRAW_RANDOM=0 starts the run the engine's way).
+constexpr UINT TEST_DRAW_RANDOM = 40070;
 // test_game.ps1's c40090: the picture our own drawing layer showed last, in 32-bit colour (draw_layer.cpp).
 constexpr UINT TEST_DRAW_DUMP = 40090;
 // c40091: its z-buffer, in grey.
@@ -213,6 +218,10 @@ LRESULT CALLBACK test_wndproc(HWND window, UINT m, WPARAM w, LPARAM l) {
     if (m == WM_COMMAND && LOWORD(w) == TEST_PERF) {
         perf::g_original = !perf::g_original;
         patch::log("test: drawing by %s", perf::g_original ? "the engine's own code" : "LocoFix's cheaper code");
+        return 0;
+    }
+    if (m == WM_COMMAND && LOWORD(w) == TEST_DRAW_RANDOM) {
+        draw_random_switch();
         return 0;
     }
     if (m == WM_COMMAND && LOWORD(w) == TEST_DRAW_DUMP) {
@@ -338,22 +347,45 @@ void replace_iat(uintptr_t entry, void* function) {
 // test_map.cpp, the test map just loaded: with LOCOFIX_TEST_FREEZE=<n> the game's clock is taken over - it goes on by
 // exactly 16 ms a frame for n frames and then stands still (as c40054: the objects are updated, no time goes by) - so
 // two runs, of two builds or of the two drawing layers, draw the very same frame (with -Seed, the same random numbers
-// too) and can be compared pixel by pixel. (At the load's own moment the engine draws no ground yet.)
+// too) and can be compared pixel by pixel. (At the load's own moment the engine draws no ground yet.) A large n keeps
+// it stepping 16 ms a frame for the whole run: the game's step is then the same in every run whatever the frame rate,
+// which a per-frame record (recorder.cpp, LOCOFIX_RECORD_TICKS) needs. The engine's last real time (g_realTime, from
+// which Game_Step takes its step) is put 16 ms back too, so the first step after the load is 16 ms as well and not the
+// variable time the end of the load took.
+// Two more test switches for the same runs, applied here once: LOCOFIX_TEST_ENV=<hex> sets that environment
+// (Graphics_SetEnvironment, export.lgc ENV_...: 0xc00 rain, 0xc000 snow, 4 an earthquake) and LOCOFIX_TEST_WORLD_FLAGS=<hex>
+// sets those World flags (0x400: every unit's health bar shown, the key i).
 int g_step_frames = 0;   // frames the clock still goes on by 16 ms
 
 void test_level_loaded() {
     char value[16] = {};
+    void* world = *reinterpret_cast<void**>(G_WORLD);
+    if (g_game_wndproc && world && GetEnvironmentVariableA("LOCOFIX_TEST_WORLD_FLAGS", value, sizeof value)) {
+        const uint32_t flags = std::strtoul(value, nullptr, 16);
+        *reinterpret_cast<uint32_t*>(static_cast<uint8_t*>(world) + 4) |= flags;
+        patch::log("test: World flags 0x%x set (LOCOFIX_TEST_WORLD_FLAGS)", flags);
+    }
+    auto* graphics = *reinterpret_cast<uint8_t**>(G_GRAPHICS);
+    if (g_game_wndproc && graphics && GetEnvironmentVariableA("LOCOFIX_TEST_ENV", value, sizeof value)) {
+        const uint32_t env = std::strtoul(value, nullptr, 16);
+        constexpr uintptr_t SET_ENVIRONMENT = 0x410270;
+        reinterpret_cast<void(__fastcall*)(void*, void*, uint32_t)>(SET_ENVIRONMENT)(graphics, nullptr, env);
+        patch::log("test: environment 0x%x set (LOCOFIX_TEST_ENV)", env);
+    }
     if (!g_game_wndproc || !GetEnvironmentVariableA("LOCOFIX_TEST_FREEZE", value, sizeof value) || g_frozen) return;
     const int frames = std::atoi(value);
     if (frames <= 0) return;
     g_frozen_time = timeGetTime();
     g_frozen = true;
     g_step_frames = frames;
+    constexpr uintptr_t G_REAL_TIME = 0x4a9d68;
+    *reinterpret_cast<DWORD*>(G_REAL_TIME) = g_frozen_time - 16;
     patch::log("test: the clock taken over at the level's load: %d frames of 16 ms, then held (LOCOFIX_TEST_FREEZE)", frames);
 }
 
 // lost_surfaces.cpp, the start of every frame of GameWorld_Run.
 void test_frame() {
+    recorder_frame();
     if (g_step_frames <= 0) return;
     g_frozen_time += 16;
     if (--g_step_frames == 0) patch::log("test: the clock held (LOCOFIX_TEST_FREEZE)");
@@ -386,6 +418,12 @@ void install_test_mode() {
     install_recorder();   // LOCOFIX_RECORD: the units of a level every few seconds (recorder.cpp)
 
     if (!GetEnvironmentVariableA("LOCOFIX_QUIET", value, sizeof value) || value[0] != '1') return;
+    // LOCOFIX_TEST_SOUND=1: a quiet run that keeps the game's own volumes (the test rig mutes the guest's speakers), so
+    // the sound code takes the same path as a player's - its random numbers counted by recorder.cpp's census.
+    if (GetEnvironmentVariableA("LOCOFIX_TEST_SOUND", value, sizeof value) && value[0] == '1') {
+        patch::log("test mode: quiet, but the sound at the game's own volumes (LOCOFIX_TEST_SOUND)");
+        return;
+    }
     // mov eax,[esp+4] / test eax,eax ; push esi / push edi / mov edi,[esp+0xc]
     const uint8_t sound_start[] = {0x8B, 0x44, 0x24, 0x04, 0x85, 0xC0};
     const uint8_t music_start[] = {0x56, 0x57, 0x8B, 0x7C, 0x24, 0x0C};

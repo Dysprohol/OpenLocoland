@@ -2173,6 +2173,24 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       each, in the taking army's colour, with the same frames under dgVoodoo and LocoFixDraw; the game's own
       flashes (0x006000, 0x00ff00, 0x990000) frame for frame as before, and mission 3's repair point flashes the
       plain 0x006000.
+  196. the drawing and the sound take random numbers of their own, not the simulation's (`draw_random.cpp`,
+      `rain.cpp`; engine.md "Random numbers"; the maintainer, 2026-12-09, for the multiplayer to come: the drawing gets
+      its own random source, and a seeded run need not repeat today's sequence). The game had one `rand()` for both, so
+      what was drawn and heard changed what the units did: the rain (more drops on a bigger view), the snow, the
+      earthquake's shake, the sound (by the camera and the volume) and every health bar and unit number on the screen
+      (and the loading frame, by how long the load took) took numbers the simulation would have had next. Now those
+      callers have a generator of their own with the same arithmetic, seeded at each level load from the simulation's
+      state; the missions' rules are the same, only which random numbers the simulation gets is new. Checked in the
+      test rig with a fixed seed and a fixed 16 ms step (`working.md` "A record of a level's units"): before it two runs
+      of one build parted at the first frame (the loading frame), and runs with rain, snow, an earthquake, every unit's
+      bar or the sound parted by window size; since it mission 1 at 640x480, 800x600 and 1280x1024 with rain, snow
+      (mission 16), an earthquake, every unit's bar, the sound on, a zoom in the middle, and under LocoFixDraw at 800x600
+      and 1600x900, gives the same world frame for frame (game time, random state, every object but the interface's)
+      over 25 s; the scripts' stack still holds the interface's screen positions (engine.md "Random numbers"). Rain, snow
+      and the bars look as before (screenshots). Missions 3 and 16 load and run in the mission runner. Also found, not
+      changed: the x87 precision differs between dgVoodoo and LocoFixDraw (engine.md).
+      The interface's objects (state bar, side tiles, panels, message lines, mouse tip, route markers) take the
+      drawing's numbers too, and the empty slots `Graphics_DrawVid`'s stand-in leaves in a layer list are taken back.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

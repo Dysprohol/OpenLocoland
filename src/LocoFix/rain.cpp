@@ -12,8 +12,8 @@
 // part stays dry - a player's screenshot at 1920x1016, GitHub issue #13. The 250 drops are also
 // spread over the whole width, so a wider view gets thinner rain.
 //
-// This is the engine's function in C++, the same steps in the same order, the same calls of the
-// C runtime's rand(), its own globals for the number of drops, the wind's last values and the
+// This is the engine's function in C++, the same steps in the same order, the same calls of
+// rand() (the drawing's own generator, draw_random.cpp, not the simulation's), its own globals for the number of drops, the wind's last values and the
 // slant; the drops are ours, as many as the view needs. Up to 1024x768 nothing changes. On a
 // bigger view:
 // - the number of drops is the original's 250 for every 1024 x 768 px of the view (2.6 times at
@@ -26,6 +26,8 @@
 #include "patch.h"
 #include <vector>
 
+int __cdecl draw_rand();   // draw_random.cpp: the drawing's own random numbers
+
 namespace {
 
 constexpr uintptr_t DRAW_RAIN = 0x410e20;
@@ -33,7 +35,6 @@ constexpr uintptr_t G_WORLD = 0x4a9d38;
 constexpr uintptr_t SET_ENVIRONMENT = 0x410270;
 constexpr uintptr_t SET_BLEND = 0x40f000;
 constexpr uintptr_t DRAW_PRIMITIVE = 0x415e40;
-constexpr uintptr_t CRT_RAND = 0x456efc;
 constexpr uintptr_t G_SIN_TABLE = 0x47c894;
 constexpr uintptr_t G_GAME_TIME = 0x4a9d64, G_PREV_GAME_TIME = 0x4a9d60;
 // the engine's state of the rain
@@ -67,7 +68,9 @@ template <typename T>
 T& global(uintptr_t address) {
     return *reinterpret_cast<T*>(address);
 }
-int crt_rand() { return reinterpret_cast<int(__cdecl*)()>(CRT_RAND)(); }
+// The drops' random numbers: the drawing's own (draw_random.cpp), so how many drops a frame makes again - more on a
+// bigger view - takes nothing from the simulation's rand(); with that fix off, the C runtime's rand() as the engine.
+int crt_rand() { return draw_rand(); }
 
 void __fastcall draw_rain(uint8_t* g, void*) {
     int& count = global<int>(G_RAIN_DROP_COUNT);

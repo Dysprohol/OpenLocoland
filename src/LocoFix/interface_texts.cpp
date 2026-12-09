@@ -29,6 +29,7 @@
 // multiplied. When the bar is hidden or given up (menus, end screens, TAB) they are loaded at the normal size
 // again, as the mouse tip is normal there; the held editor sets its own interface size (editor_edit.cpp).
 #include "patch.h"
+#include "draw_random.h"
 
 int interface_scale();                         // interface_scale.cpp
 uint8_t* interface_vid(int nvid, int scale);
@@ -116,6 +117,7 @@ using ShowLine_t = void(__fastcall*)(void* list, void* edx, void* item, float x,
 ShowLine_t g_show_line = nullptr;
 
 void __fastcall show_line(uint8_t* list, void* edx, void* item, float x, float y) {
+    const DrawRandomScope presentation;   // the line's text objects take the drawing's random numbers (draw_random.h)
     const int s = interface_scale();
     // the size changed since the lines on the screen were made (the settings page in the Esc menu): those lines
     // go - moved by the new step they would overlap, and the line a click finds would be one never written
@@ -176,6 +178,7 @@ void campaign_tip_move(uint8_t* tip, uint8_t* before) {
 }
 
 void __fastcall mouse_tip(uint8_t* tip, void* edx, uint8_t* mouse) {
+    const DrawRandomScope presentation;   // a tip under the cursor takes the drawing's random numbers (draw_random.h)
     const int s = world() && bar_up() ? interface_scale() : 1;
     if (s <= 1) {
         uint8_t* before = at<uint8_t*>(tip, 0x04);

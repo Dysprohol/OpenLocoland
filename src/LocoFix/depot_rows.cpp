@@ -62,6 +62,7 @@
 // the one the panel was made from (a unit unlocked, a script's ACT_ADD_ITEM or ACT_DELETE_ALL_ITEM)
 // makes the panel again (Player_SetPanel(2), as a click does; LocoFix.log "factory menu: ...").
 #include "patch.h"
+#include "draw_random.h"
 
 int interface_scale();                          // interface_scale.cpp
 int interface_choose_scale();
@@ -622,6 +623,7 @@ void set_panel_laid_out(void* player, void* edx, int panel) {
 // Player_SetPanel. Under a zoom the panel is laid out in the window's pixels, as the bar is (the engine centres
 // the factory list's strip, VID 497, on the screen's width): zoom_view.cpp sets the screen to the window's for it.
 void __fastcall set_panel(void* player, void* edx, int panel) {
+    const DrawRandomScope presentation;   // the panel's objects take the drawing's random numbers (draw_random.h)
     void* token = zoom_view_layout_begin();
     set_panel_laid_out(player, edx, panel);
     zoom_view_layout_end(token);

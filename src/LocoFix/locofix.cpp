@@ -43,6 +43,7 @@ void install_status_bar();
 void install_minimap();
 void install_army_colours();
 void install_rain();
+void install_draw_random();
 void install_mouse_pan();
 void install_screen_scaling();
 void install_zoom();
@@ -240,6 +241,7 @@ BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID) {
         install_minimap();
         install_army_colours();
         install_rain();
+        install_draw_random();   // the drawing's and the sound's own random numbers, not the simulation's (draw_random.cpp)
         install_script_random();
         install_factory_progress();
         install_vid_record();   // an object type's record of nDir below 1 or a weapon below 0 read safely (vid_record.cpp)

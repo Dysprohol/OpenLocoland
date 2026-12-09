@@ -128,6 +128,59 @@ from 0.42 to 0.26). Up to 1024x768 it is the original. Falling snow (`Graphics_D
 flakes) wraps round the view and covers it whole; its flakes are not more on a bigger view, so the
 snow is thinner there (4.7 times at 2560x1440).
 
+**Random numbers** (`src/LocoFix/draw_random.cpp`, fix 190 in `changes.md`). The exe has one generator, the C
+runtime's `rand()` (`crt_rand` 0x456efc: `holdrand = holdrand * 214013 + 2531011`, bits 16-30 returned; the state
+`holdrand` 0x47fa6c), seeded by `Level_Load` with `timeGetTime` (`crt_srand` 0x456ef2; the recorder's `-Seed` pins it).
+The exe calls it from 84 places, and the census of `recorder.cpp` (test mode, `working.md` "A record of a level's
+units") names every call by its call site:
+- *the simulation*: the objects' updates and actions (`Object_Update`, `Object_Action`, `Object_FindTarget`,
+  `Object_SpawnChildren`, `Unit_Action`, `Unit_Move`, `Creature_*`, `CivRobot_*`, `Avia_*`, `Engine_UpdateAttack`,
+  `Train_Update`), `Cannon_Construct`, `Object_Construct` of an object the game makes (up to 4: an offset of +-8 px when
+  its VID has flag 0x100, the start frame of its animation unless it has 0x1000000, its first `updateTime`) and the
+  scripts' `Random` (`Script_CallExtern`, through `script_random.cpp`'s trampoline);
+- *the drawing*: the earthquake's shake in `Graphics_DrawScene` (2 a frame while `ENV_EARTHQUAKE` is on), the snow
+  (`Graphics_DrawSnow`, 6 sites: about 1700 a frame on mission 16), the rain (`Graphics_DrawRain`, 3 a drop made
+  again; `rain.cpp` makes more drops on a bigger view) and `Graphics_DrawVid` (0x411a00), whose stand-in object goes
+  through `Object_Construct`: the loading frame while a level loads (VID 0), the health and ammo bars and the unit's
+  number over every unit `World_ShowsUnitInfo` lets through (all of them with World flag 0x400, the key i; else the one
+  under the cursor - VIDs 459, 461, 462 and 8: flags 0x2800, so a start frame by `rand()`, about 2 a bar) and LocoFix's
+  editor pictures;
+- *the sound*: `SoundChannel_PickRandom` (one a sound started; `PlaySFX` starts a sound only when it is loud enough
+  after its distance from the camera's middle, `Object_PlaySfx`, so it depends on the camera, the window and the sound
+  volume) and `SoundBuffer_Process` (one a frame while music plays, so on the music volume; the test rig's quiet runs
+  have neither).
+
+So what was drawn and heard changed the simulation (measured with a fixed seed and a fixed 16 ms step, LocoFix.log and
+records): two runs of one build with the same seed parted at the first frame already - the loading frame, drawn as
+often as the load takes, took 20-40 numbers by run; the rain took 750 in its first frame and 22-25 a frame after (more
+on a smaller view: the drops leave it sooner), the snow about 1600 a frame, the earthquake 2, the bars of 11 units 22,
+the sound about one; LocoFix's state bar took one a side tile it makes (6 at 1600x900), and every picture of
+`Graphics_DrawVid` left an empty slot at the end of its layer list (`Object_AddToWorld`; `Game_Step` compacts the lists
+only on a step whose game time is a multiple of 4 ms) - with all bars shown, a run at 1280x1024 parted from one at
+800x600 at frame 5 for that alone. Since fix 190 the drawing and the sound have a generator of their own
+- the same arithmetic, its own state, seeded at each level load from the simulation's state after the load (read, not
+taken) -: the 13 call sites of those functions call `draw_rand()`, `rain.cpp` too, and `Graphics_DrawVid` runs with the
+drawing's state in `holdrand` (the simulation's put aside and back) and gives back the empty slots its stand-in left at
+a list's end. The interface's objects made through the engine take the drawing's numbers too (`draw_random.h`
+`DrawRandomScope`): the state bar and its side tiles, the panels, the message lines, the mouse tip, the route markers of
+the player's train. Since then a seeded run with a fixed step gives the same world - game time, random state, every
+object but the interface's - frame for frame at 640x480, 800x600 and 1280x1024 (LocoFixDraw also 1600x900), with rain,
+snow, an earthquake, every unit's bar, the sound on, and a zoom in the middle of the run. The scripts' value stack is
+not the same between window sizes: from about 15 s into mission 1 a script keeps screen positions of the interface in
+two of its locals, and with the music on a file handle's number differs.
+
+Left as they are, and to know for lockstep: the wind is simulation - `Graphics_UpdateSquall` (`ENV_SQUALL`) changes
+`Graphics.wind` from the game time inside `Graphics_DrawScene`, and `Object_ComputeMove` drifts the objects of VID flag
+0x1000 by it, so that call must stay on the game thread in its place; the camera (the earthquake and `EFF_SCROLL` move it
+while drawing, put back after the scene) is read by the scripts' `ToScreenX` / `ToScreenY` and `PlaySFXFromCoor`, and by
+`Class7_Action` (0x418b90, act 0x25: a target point on the screen takes its height from the depth buffer, one off the
+screen from the ground); the scripts' `GetEffectState` (148) counts by the real clock `g_realTime` (the missions' intros
+end when the fade is half way); bits 16-31 of an object's flags are left from the heap by `Object_Construct` (no reader
+found). The game thread's x87 control word (`recorder.cpp` logs it in test mode) is 0x007f under dgVoodoo - 24-bit precision,
+round to nearest, all exceptions masked - and 0x027f under LocoFixDraw (53-bit), at a level's start and during play:
+the same seeded run under the two layers parts at frame 171 of mission 1, its floats computed at another precision. Not
+changed here; for lockstep the word has to be the same on every machine.
+
 **The lights** (`src/LocoFix/light_fill.cpp`, `light_textures.cpp`). A colour-box VID (class 0x80,
 `ColorVid`, layer 8: lamps, fires, glows) draws its light with `Graphics_DrawLight(x, y, z, sizeX, sizeY,
 colour)` (the object's screen position and height, the VID's box): nothing for a colour of 0 (`& 0xffffff`),

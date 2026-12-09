@@ -33,6 +33,7 @@
 // like the bar's own objects; hiding and showing the bar is done per VID (Vid_SetHidden), so the hook
 // of Player_HideStateBar and this one hide and show VID 938 (and its bigger copies) with it.
 #include "patch.h"
+#include "draw_random.h"
 
 void* minimap_frame_for_screen();          // minimap.cpp: the minimap's frame for the screen's size
 void minimap_frame_back(void* original);
@@ -256,6 +257,7 @@ void show_bar(uint8_t* player) {
     if (created) {
         const int s = interface_choose_scale();
         interface_copy_colours(s);
+        const DrawRandomScope presentation;   // interface: its objects take the drawing's random numbers (draw_random.h)
         create_bar(player, s);
     }
     interface_cursor_scale(interface_scale());
@@ -267,6 +269,7 @@ void show_bar(uint8_t* player) {
     if (!side) return;   // objects.res without VID 938
     if (created && at<int>(player, 0x18) > 0) {
         remove_sides();
+        const DrawRandomScope presentation;   // as many tiles as the view is wide: the drawing's random numbers
         add_sides(player, side, interface_scale());
     }
     set_hidden(side, 0);

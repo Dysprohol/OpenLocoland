@@ -55,6 +55,7 @@ void sound_volumes_level_loading(const char* map);   // sound_volumes.cpp
 void mods_scripts_level_loading(const char* map);   // mods_scripts.cpp: the mods' scripts the level joins, checked
 void mods_scripts_level_loaded();                   // mods_scripts.cpp
 bool editor_level_running();   // editor.cpp: the editor's Run the level (Ctrl+R) is on
+void draw_random_level_loaded();   // draw_random.cpp: the drawing's own random numbers seeded
 
 namespace {
 
@@ -190,6 +191,7 @@ int __fastcall LevelLoad_measured(void* world, void* edx, const char* name) {
     sound_volumes_level_loading(map);
     const int result = g_level_load(world, edx, map);
     mods_scripts_level_loaded();
+    draw_random_level_loaded();
     test_map_check(world);
     mods_level_loaded(world);
     frozen_level_loaded(world);

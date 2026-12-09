@@ -230,6 +230,22 @@ every level load (`Level_Load`, `crt_srand` 0x456ef2), the scripts add random de
 game is as long as the real time since the last one, so the frame rate decides when a script's half-second tick falls
 and how many random numbers each frame takes. `-Seed <n>` (`LOCOFIX_RECORD_SEED`) pins the seed; the steps still
 follow the clock, so a comparison needs a tolerance and several runs.
+For a comparison line by line, `LOCOFIX_TEST_FREEZE=<frames>` (a large number) makes every step 16 ms from the test
+map's load, the first one too, and `LOCOFIX_RECORD_TICKS=<file>` writes a line at the start of every frame: the game
+time, the random state `holdrand` and a hash of every object of the layer lists and of the script's value stack - with
+the frame's `rand()` calls by caller after a `|` (the simulation, the sound, the earthquake, the snow, the rain, any
+other caller inside the scene, `Graphics_DrawVid`, and the drawing's own generator; engine.md "Random numbers"), and
+LocoFix.log every 1200 frames the callers by call site. `LOCOFIX_RECORD_DUMP=1,2,300` writes every object and script
+slot of those frames, to find what parts two records. `LOCOFIX_TEST_ENV=<hex>` sets an environment at the test map's
+load (0xc00 rain, 4 an earthquake), `LOCOFIX_TEST_WORLD_FLAGS=<hex>` World flags (0x400 every unit's health bar),
+`LOCOFIX_TEST_SOUND=1` keeps a quiet run's sound at the game's volumes (the rig mutes the guest),
+`LOCOFIX_TEST_DRAW_RANDOM=0` starts with the drawing taking the simulation's `rand()` as the engine did (test command
+40070 switches). The world's part of a line leaves out the interface's objects (World.menu: the state bar's parts,
+placed by the screen) and bits 16-31 of an object's flags (left from the heap by `Object_Construct`), and the script
+stack has a hash of its own (the scripts keep the interface's layout there too). With these, runs of one build at
+640x480, 800x600 and 1280x1024 with rain, snow, an earthquake, every health bar or the sound give the same world frame
+for frame (fix 190; before it they part at the first frame). Test mode also
+logs the x87 control word of the game thread at a level's start, during play and when it changes.
 
 **The test rig.** `tools\rig\rig.ps1` runs the tests in Windows Sandbox (the Windows feature
 "Windows Sandbox" must be on), so they neither show on the user's screen nor share his game's
