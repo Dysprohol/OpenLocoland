@@ -298,7 +298,7 @@ TEXTS = {
         "feature_cheats": "the Cheats option",
         "feature_dev_texts": "the translated texts of the developer mode",
         "feature_other": "our changes of it",
-        "as_is": "Steam.exe is not the Steam version of 2003-10-07: installed as it is - no fixes, launcher options, editor or custom maps page",
+        "as_is": "Steam.exe is not the Steam version of 2003-10-07: installed as it is - no fixes, launcher options, editor or custom maps page; no drawing layer either - put one beside Locoland.exe (the guide's \"Other drawing layers\")",
         "not_empty": "The folder is not empty and has no OpenLocoland install:\n{path}\n\n"
                      "Install there anyway? Its other files are left alone.",
         "running": "OpenLocoland is running from this folder. Close the game first.",
@@ -376,7 +376,7 @@ TEXTS = {
         "feature_cheats": "die Option Cheats",
         "feature_dev_texts": "die übersetzten Texte des Entwicklermodus",
         "feature_other": "unsere Änderungen daran",
-        "as_is": "Steam.exe ist nicht die Steam-Version vom 2003-10-07: so installiert, wie es ist - ohne Korrekturen, Launcher-Optionen, Editor und Seite der eigenen Karten",
+        "as_is": "Steam.exe ist nicht die Steam-Version vom 2003-10-07: so installiert, wie es ist - ohne Korrekturen, Launcher-Optionen, Editor und Seite der eigenen Karten; auch ohne Zeichenschicht - eine neben Locoland.exe legen (Leitfaden, \"Other drawing layers\")",
         "not_empty": "Der Ordner ist nicht leer und enthält keine OpenLocoland-Installation:\n{path}\n\n"
                      "Trotzdem dort installieren? Seine anderen Dateien bleiben unberührt.",
         "running": "OpenLocoland läuft aus diesem Ordner. Beende zuerst das Spiel.",
@@ -454,7 +454,7 @@ TEXTS = {
         "feature_cheats": "a Csalások beállítás",
         "feature_dev_texts": "a fejlesztői mód lefordított szövegei",
         "feature_other": "a változtatásaink benne",
-        "as_is": "A Steam.exe nem a 2003-10-07-i Steam-változat: úgy települt, ahogy van - javítások, indítóbeállítások, szerkesztő és a saját térképek oldala nélkül",
+        "as_is": "A Steam.exe nem a 2003-10-07-i Steam-változat: úgy települt, ahogy van - javítások, indítóbeállítások, szerkesztő és a saját térképek oldala nélkül; rajzoló réteg sincs - tegyél egyet a Locoland.exe mellé (útmutató, \"Other drawing layers\")",
         "not_empty": "A mappa nem üres, és nincs benne OpenLocoland:\n{path}\n\n"
                      "Mégis ide telepítsem? A többi fájlja érintetlen marad.",
         "running": "Az OpenLocoland ebből a mappából fut. Előbb zárd be a játékot.",
@@ -531,7 +531,7 @@ TEXTS = {
         "feature_cheats": "opcji Kody",
         "feature_dev_texts": "przetłumaczonych tekstów trybu twórców",
         "feature_other": "naszych zmian w nim",
-        "as_is": "Steam.exe nie jest wersją Steam z 2003-10-07: zainstalowano jak jest - bez poprawek, opcji launchera, edytora i strony własnych map",
+        "as_is": "Steam.exe nie jest wersją Steam z 2003-10-07: zainstalowano jak jest - bez poprawek, opcji launchera, edytora i strony własnych map; także bez warstwy rysowania - włóż ją obok Locoland.exe (przewodnik, \"Inne warstwy rysowania\")",
         "not_empty": "Folder nie jest pusty i nie ma w nim OpenLocoland:\n{path}\n\n"
                      "Zainstalować mimo to? Pozostałe pliki zostaną nietknięte.",
         "running": "OpenLocoland jest uruchomiony z tego folderu. Najpierw zamknij grę.",
@@ -608,7 +608,7 @@ TEXTS = {
         "feature_cheats": "a opção Batotas",
         "feature_dev_texts": "os textos traduzidos do modo de programador",
         "feature_other": "as nossas alterações nele",
-        "as_is": "O Steam.exe não é a versão Steam de 2003-10-07: instalado como está - sem correções, opções do lançador, editor nem página dos mapas próprios",
+        "as_is": "O Steam.exe não é a versão Steam de 2003-10-07: instalado como está - sem correções, opções do lançador, editor nem página dos mapas próprios; também sem camada de desenho - ponha uma ao lado de Locoland.exe (guia, \"Other drawing layers\")",
         "not_empty": "A pasta não está vazia e não tem uma instalação do OpenLocoland:\n{path}\n\n"
                      "Instalar mesmo assim? Os outros ficheiros ficam intactos.",
         "running": "O OpenLocoland está a correr a partir desta pasta. Fecha primeiro o jogo.",
@@ -685,7 +685,7 @@ TEXTS = {
         "feature_cheats": "опции Читы",
         "feature_dev_texts": "переведённых текстов режима разработчика",
         "feature_other": "наших изменений в нём",
-        "as_is": "Steam.exe - не версия Steam от 2003-10-07: установлено как есть - без исправлений, настроек лаунчера, редактора и страницы своих карт",
+        "as_is": "Steam.exe - не версия Steam от 2003-10-07: установлено как есть - без исправлений, настроек лаунчера, редактора и страницы своих карт; и без слоя отрисовки - положите его рядом с Locoland.exe (руководство, \"Other drawing layers\")",
         "not_empty": "Папка не пуста, и в ней нет OpenLocoland:\n{path}\n\n"
                      "Всё равно установить туда? Остальные файлы останутся нетронутыми.",
         "running": "OpenLocoland запущена из этой папки. Сначала закройте игру.",
@@ -762,7 +762,7 @@ TEXTS = {
         "feature_cheats": "volba Cheaty",
         "feature_dev_texts": "přeložené texty vývojářského režimu",
         "feature_other": "naše změny v něm",
-        "as_is": "Steam.exe není verze ze Steamu z 2003-10-07: nainstalováno, jak je - bez oprav, voleb spouštěče, editoru a stránky vlastních map",
+        "as_is": "Steam.exe není verze ze Steamu z 2003-10-07: nainstalováno, jak je - bez oprav, voleb spouštěče, editoru a stránky vlastních map; ani bez vrstvy vykreslování - dej ji vedle Locoland.exe (průvodce, \"Other drawing layers\")",
         "not_empty": "Složka není prázdná a není v ní OpenLocoland:\n{path}\n\n"
                      "Přesto do ní instalovat? Ostatní soubory zůstanou nedotčené.",
         "running": "OpenLocoland běží z této složky. Nejdřív hru ukonči.",
@@ -1629,6 +1629,8 @@ def install(steam, target, choices, ver, progress=None, skip_verify=False, statu
         build.hide(os.path.join(target, "maps", name))
     build.WRITTEN.clear()   # what this build wrote, at its place in the install folder (build.clean_up)
     build.wrote(*(os.path.join(target, rel) for rel in files))
+    if not as_is:   # dgVoodoo2 of an install up to v0.2.14: into draw\dgVoodoo\, still a choice of the launcher
+        build.move_dgvoodoo_aside(target)
     if choices.get("clean", True):
         game = os.path.join(build.REPO, "game")
         ours = build.OWN_ROOT_FILES + os.listdir(game)

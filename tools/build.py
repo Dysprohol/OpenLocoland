@@ -44,8 +44,9 @@ Order:
      languages.py; a fan translation on any captured language when its base is not there,
      languages.build_base), and lang\root.txt names the root's language (the launcher's
      fallback, src/LocoFix/language.cpp),
-  4. dgVoodoo2 (DDraw.dll, D3DImm.dll) from external/, and the licence texts (NOTICES): LICENSE as
-     OpenLocoland-LICENSE.txt, dgVoodoo2's NOTICE.md as dgVoodoo2-NOTICE.txt,
+  4. the licence text (NOTICES): LICENSE as OpenLocoland-LICENSE.txt; no drawing layer but LocoFix's own
+     (LocoFixDraw) - dgVoodoo2 an older build put beside the exe is moved into draw\dgVoodoo\ (move_dgvoodoo_aside),
+     and only --dev puts external/dgVoodoo2 there (the test rig's comparisons),
   5. LocoFix.dll - the C++ fixes from src/LocoFix (compiled when the sources changed, or the
      prebuilt one of --locofix),
   6. objects.res with the sound fix, vid\110.vid with the fort cannon frames and
@@ -189,13 +190,23 @@ MODIFIED_STEAM = ("Steam.exe in {path} is not the original file of the game (it 
                   "Restore the original in Steam: Locoland > Properties > Installed Files > Verify integrity "
                   "of game files, then build again.")
 DGVOODOO = ["DDraw.dll", "D3DImm.dll"]  # the game only uses DirectDraw/Direct3D 7
+# The game draws through LocoFixDraw, LocoFix's own drawing layer (src/LocoFix/draw_layer.cpp); Setup carries no
+# other. A player may put another one into a folder of its own, draw\<name>\, with a short description
+# (DRAW_INFO; docs/GUIDE.md "Other drawing layers"), and the launcher lists it. dgVoodoo2, which every install up to
+# v0.2.14 put beside the exe, is moved there by an update (move_dgvoodoo_aside), so it stays selectable; a --dev
+# build puts the repository's copy (external/dgVoodoo2) there for the comparisons of the test rig.
+DRAW = "draw"
+DRAW_INFO = "layer.ini"
+DGVOODOO_FOLDER = os.path.join(DRAW, "dgVoodoo")
+# what the installs up to v0.2.14 put beside the exe for dgVoodoo2 (the notice under the name build.py gave it)
+DGVOODOO_ROOT = DGVOODOO + ["dgVoodoo.conf", "dgVoodoo2-NOTICE.txt"]
+DGVOODOO_DEV = {"DDraw.dll": "DDraw.dll", "D3DImm.dll": "D3DImm.dll", "dgVoodoo.conf": "dgVoodoo.conf",
+                "dgVoodoo2-NOTICE.txt": "NOTICE.md"}   # --dev: {name in draw\dgVoodoo: external/dgVoodoo2's file}
 # The licence texts in the root of every built and installed game: {name in the game folder: the
 # repository's file, copied as it is}. Our licence (GPLv3, our work only - the game is its rights
-# holders') under a name that says whose it is, and dgVoodoo2's notice next to its two DLLs. One
-# source each, in the repository; the original's own license.txt / readme.txt of some editions are
-# not these names and are never copied (not GAME_ROOT_FILES).
-NOTICES = {"OpenLocoland-LICENSE.txt": "LICENSE",
-           "dgVoodoo2-NOTICE.txt": os.path.join("external", "dgVoodoo2", "NOTICE.md")}
+# holders') under a name that says whose it is. One source each, in the repository; the original's own
+# license.txt / readme.txt of some editions are not these names and are never copied (not GAME_ROOT_FILES).
+NOTICES = {"OpenLocoland-LICENSE.txt": "LICENSE"}
 # A Steam.exe of another version (skip_verify: the English beta/demo, the Italian CD) is installed
 # as it is (build_as_is): our exe patches and LocoFix fit only the Steam exe, and the rest of ours
 # needs LocoFix - the script patches call its externs (the custom maps page, the editor's entry) or
@@ -203,7 +214,9 @@ NOTICES = {"OpenLocoland-LICENSE.txt": "LICENSE",
 # maps are reached only through its custom maps page or --test-map, the packs of lang\ are read
 # only through it (language.cpp), the editor's help pages and data are its editor's. What goes in:
 # the game's own files unchanged (its intros, its own language, objects.res without the sound fix),
-# dgVoodoo2 with dgVoodoo.conf, Locoland.cfg (the name the exe reads as Locoland.exe) and logs\.
+# Locoland.cfg (the name the exe reads as Locoland.exe) and logs\. No drawing layer: LocoFixDraw is LocoFix's, so
+# such a game draws through Windows' own DirectDraw, or through a wrapper the player puts beside the exe - the
+# dgVoodoo2 an install up to v0.2.14 put there stays there (draw\ is LocoFix's: no LocoFix reads it here).
 AS_IS = "Steam.exe is not the Steam version of 2003-10-07: installed as it is"
 AS_IS_NOTE = (AS_IS + " - no fixes, launcher options, editor, custom maps page. Left out (they need LocoFix, "
               "which runs only with the Steam exe): LocoFix.dll, the script patches of game/ and of the language "
@@ -211,9 +224,9 @@ AS_IS_NOTE = (AS_IS + " - no fixes, launcher options, editor, custom maps page. 
               "it, the new maps of game/maps.new (reached only through the custom maps page or --test-map), the "
               "language packs (lang\\, read only through LocoFix), the editor's help pages and data, the editor "
               "shortcut; and the data fixes (objects.res's sounds, the fort cannon, mission 11's rail) - the game's "
-              "own files as they are, with its intros and its own language, dgVoodoo2, Locoland.cfg, the licence "
-              "texts and logs\\")
-AS_IS_GAME = ["Locoland.cfg", "dgVoodoo.conf"]   # of game/: what works on any exe
+              "own files as they are, with its intros and its own language, Locoland.cfg, the licence "
+              "texts and logs\\; it draws through Windows' own DirectDraw (or a wrapper put beside the exe)")
+AS_IS_GAME = ["Locoland.cfg"]   # of game/: what works on any exe
 AS_IS_SKIPPED = {"steam.exe", "steam.cfg", "steam_appid.txt"}   # Steam.exe goes in as Locoland.exe
 # The clean-up after the build (clean_up; DEVELOPERS.md "Updating"). Files earlier versions put
 # into the target that no build writes now: the Steam launcher's files (0.1 copied them), the DLLs
@@ -266,8 +279,9 @@ MAP_MODEL = {"map.json", "objects.tsv", "groups.txt", "grid.txt", "vids.tsv",
 # Output exe name (must stay Locoland.exe for config/registry compatibility: <exe>.cfg -> Locoland.cfg)
 OUTPUT_EXE = "Locoland.exe"
 # the files of ours in the target's root, which the clean-up never takes for a file of the Steam
-# folder an older build copied (clean_up's `ours`, with the names of game/'s root; installer.py too)
-OWN_ROOT_FILES = DGVOODOO + list(NOTICES) + ["LocoFix.dll", OUTPUT_EXE]
+# folder an older build copied (clean_up's `ours`, with the names of game/'s root; installer.py too); dgVoodoo2's
+# of the installs up to v0.2.14 too, which an update moves into draw\ or, installed as it is, leaves there
+OWN_ROOT_FILES = DGVOODOO_ROOT + list(NOTICES) + ["LocoFix.dll", OUTPUT_EXE]
 
 
 def player_data(rel_path):
@@ -639,8 +653,11 @@ def clean_up(target, steam, previous=(), dev=False, foreign=(), ours=()):
             for f in files:
                 yield safe_relpath(os.path.join(directory, f), target)
 
+    kept_layer = {f.lower() for f in DGVOODOO_ROOT}
     for rel in previous:
         rel = os.path.normpath(rel)
+        if unit(rel) == "" and rel.lower() in kept_layer:
+            continue   # dgVoodoo2 of an install up to v0.2.14: moved into draw\ (move_dgvoodoo_aside) or the player's
         if unit(rel) in units:
             remove(rel, "no longer installed")
     for f in OBSOLETE + ([] if dev else DEV_FILES):
@@ -769,16 +786,76 @@ def copy(src, dst, counter):
 
 
 def copy_notices(target, counter):
-    """NOTICES into the root of `target`: our licence and dgVoodoo2's notice, the repository's texts as
-    they are."""
+    """NOTICES into the root of `target`: our licence, the repository's text as it is."""
     for name, source in NOTICES.items():
         copy(os.path.join(REPO, source), os.path.join(target, name), counter)
+
+
+def is_dgvoodoo(path):
+    """Whether the DLL at `path` is dgVoodoo2's (its name is in its version resource, in UTF-16)."""
+    try:
+        with open(path, "rb") as f:
+            data = f.read()
+            return b"dgVoodoo" in data or "dgVoodoo".encode("utf-16-le") in data
+    except OSError:
+        return False
+
+
+def layer_info(name, file, note):
+    """The description of a drawing layer's folder (draw\\<name>\\layer.ini, src/LocoFix/draw_layer.cpp): the name
+    the launcher shows, the DLL that answers the game's DirectDrawCreateEx and DirectDrawEnumerateExA, a note."""
+    return (f"; A drawing layer for OpenLocoland's launcher (docs/GUIDE.md \"Other drawing layers\").\r\n"
+            f"; Somebody else's program: it runs with the game's rights, and only LocoFixDraw is supported.\r\n"
+            f"[layer]\r\nname = {name}\r\nfile = {file}\r\nnote = {note}\r\n").encode("utf-8")
+
+
+DGVOODOO_NOTE = "dgVoodoo2 (dege.freeweb.hu), as OpenLocoland installed it up to v0.2.14"
+
+
+def move_dgvoodoo_aside(target):
+    """An update of an install up to v0.2.14: dgVoodoo2's files beside the exe (DGVOODOO_ROOT, when its DDraw.dll is
+    dgVoodoo's) are moved into draw\\dgVoodoo\\ with a description, so the player's picture of before stays a choice
+    of the launcher (LocoFix maps its old Graphics choice onto it, draw_layer.cpp) and no DDraw.dll is left beside the
+    exe - which then loads Windows' own, unused while LocoFix's layer or the folder's answers the game. Nothing moves
+    when draw\\dgVoodoo\\ has a DDraw.dll already (the files beside the exe stay as they are, the clean-up leaves them).
+    Not for a game installed as it is (no LocoFix reads draw\\). Returns the files moved, relative."""
+    ddraw = os.path.join(target, "DDraw.dll")
+    if not os.path.isfile(ddraw) or not is_dgvoodoo(ddraw):
+        return []
+    folder = os.path.join(target, DGVOODOO_FOLDER)
+    if os.path.isfile(os.path.join(folder, "DDraw.dll")):
+        print(f"dgVoodoo2 beside the exe left as it is: {DGVOODOO_FOLDER}{os.sep} has a DDraw.dll already")
+        return []
+    os.makedirs(folder, exist_ok=True)
+    moved = []
+    for f in DGVOODOO_ROOT:
+        src = os.path.join(target, f)
+        if os.path.isfile(src) and not os.path.islink(src):
+            os.replace(src, os.path.join(folder, f))
+            moved.append(os.path.join(DGVOODOO_FOLDER, f))
+    info = os.path.join(folder, DRAW_INFO)
+    if not os.path.exists(info):
+        with open(info, "wb") as out:
+            out.write(layer_info("dgVoodoo", "DDraw.dll", DGVOODOO_NOTE))
+    print(f"dgVoodoo2 moved from beside the exe into {DGVOODOO_FOLDER}{os.sep} (a choice of the launcher's "
+          f"Graphics list from now on): {', '.join(os.path.basename(m) for m in moved)}")
+    return moved
+
+
+def dev_dgvoodoo(target, counter):
+    """--dev: the repository's dgVoodoo2 (external/dgVoodoo2) into draw\\dgVoodoo\\ with its description - the
+    comparisons of the test rig (GraphicsApi 0 / the launcher's dgVoodoo line). Never in Setup (release.py carries no
+    external\\)."""
+    for name, source in DGVOODOO_DEV.items():
+        copy(os.path.join(REPO, "external", "dgVoodoo2", source), os.path.join(target, DGVOODOO_FOLDER, name), counter)
+    counter[0] += write(os.path.join(target, DGVOODOO_FOLDER, DRAW_INFO),
+                        layer_info("dgVoodoo", "DDraw.dll", "dgVoodoo2 of the repository (external/dgVoodoo2), a --dev build"))
 
 
 def build_as_is(steam, target, done, previous=(), clean=True):
     """The game of a Steam.exe of another version, as it is (AS_IS): the game's own files of the
     folder's root (GAME_ROOT_FILES and GAME_ROOT_DIRS, video\\ too - its intros play), Steam.exe as
-    Locoland.exe unchanged, AS_IS_GAME of game/, dgVoodoo2, NOTICES and logs\\; then clean_up. Returns the
+    Locoland.exe unchanged, AS_IS_GAME of game/, NOTICES and logs\\; then clean_up. Returns the
     files written, relative (sorted)."""
     print(AS_IS_NOTE)
     foreign = foreign_root_entries(steam)
@@ -806,8 +883,6 @@ def build_as_is(steam, target, done, previous=(), clean=True):
     game = os.path.join(REPO, "game")
     for f in AS_IS_GAME:
         copy(os.path.join(game, f), os.path.join(target, f), copied)
-    for f in DGVOODOO:
-        copy(os.path.join(REPO, "external", "dgVoodoo2", f), os.path.join(target, f), copied)
     copy_notices(target, copied)
     os.makedirs(os.path.join(target, LOGS), exist_ok=True)
     removed = []
@@ -973,8 +1048,11 @@ def build(steam, target, locofix=None, captured=None, progress=None, version=Non
         copied[0] += write(os.path.join(a.target, path), data)
 
     done(0.75)
-    for f in DGVOODOO:
-        copy(os.path.join(REPO, "external", "dgVoodoo2", f), os.path.join(a.target, f), copied)
+    # no drawing layer but LocoFix's own: dgVoodoo2 of an older build beside the exe goes into draw\ (a --dev build
+    # then puts the repository's there for the test rig's comparisons)
+    move_dgvoodoo_aside(a.target)
+    if dev:
+        dev_dgvoodoo(a.target, copied)
     copy_notices(a.target, copied)
 
     copy(locofix or build_locofix.build(), os.path.join(a.target, "LocoFix.dll"), copied)

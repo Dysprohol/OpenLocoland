@@ -8,9 +8,9 @@ r"""Builds the release: build\release\Setup.exe, the installer of OpenLocoland.
 2. LocoFix.dll compiled with that version (build\release\LocoFix; build_locofix.py, needs
    Visual Studio) - the player gets it prebuilt,
 3. the payload in build\release\payload: our files only, in the repository's layout - game\
-   (patches, our files, the new maps, the editor's tables), lang\, external\dgVoodoo2\ (the
-   two DLLs and the notice), LICENSE (build.py puts it and the notice into the game folder as
-   OpenLocoland-LICENSE.txt and dgVoodoo2-NOTICE.txt), LocoFix.dll, version.txt and
+   (patches, our files, the new maps, the editor's tables), lang\, LICENSE (build.py puts it into
+   the game folder as OpenLocoland-LICENSE.txt), LocoFix.dll - no drawing layer of anyone else (the
+   game draws through LocoFix's own; external\dgVoodoo2 is the developers'), version.txt and
    payload.txt (the list of its files, which Setup checks before it builds). Nothing of the game: the installer
    assembles it from the player's Steam copy (build.py); the payload is checked against the
    game's file names and extensions before it is packed,
@@ -42,7 +42,6 @@ from safe_path import safe_relpath  # noqa: E402
 
 OUT = os.path.join(REPO, "build", "release")
 PAYLOAD = os.path.join(OUT, "payload")
-DGVOODOO = ["DDraw.dll", "D3DImm.dll", "NOTICE.md"]
 PAYLOAD_LIST = "payload.txt"   # installer.PAYLOAD_LIST
 PAYLOAD_ZIP = "payload.zip"    # installer.PAYLOAD_ZIP
 # extensions of game files that never belong in the payload (our own files of these kinds are
@@ -113,11 +112,10 @@ def collect(dll, ver):
         shutil.copytree(os.path.join(REPO, "tools", folder), os.path.join(PAYLOAD, "tools", folder))
     for f in build.DEV_FILES:   # the developers' helpers of game\, which only a --dev build copies
         os.remove(os.path.join(PAYLOAD, "game", f))
-    os.makedirs(os.path.join(PAYLOAD, "external", "dgVoodoo2"))
-    for f in DGVOODOO:
-        shutil.copy2(os.path.join(REPO, "external", "dgVoodoo2", f), os.path.join(PAYLOAD, "external", "dgVoodoo2", f))
-    # the licence texts build.py puts into the game folder (build.NOTICES: LICENSE and the notice above),
-    # at their places in the repository's layout, where the frozen build.py reads them
+    # no drawing layer of anyone else: the game draws through LocoFix's own (LocoFixDraw), and external\dgVoodoo2
+    # stays the developers' (build.py --dev); a player's own layer goes into draw\<name>\ (docs/GUIDE.md)
+    # the licence text build.py puts into the game folder (build.NOTICES: LICENSE), at its place in the
+    # repository's layout, where the frozen build.py reads it
     for source in build.NOTICES.values():
         if not os.path.isfile(os.path.join(PAYLOAD, source)):
             shutil.copy2(os.path.join(REPO, source), os.path.join(PAYLOAD, source))
