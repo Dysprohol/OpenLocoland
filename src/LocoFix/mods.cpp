@@ -1485,10 +1485,15 @@ void mods_map_saved(const std::string& map) {
 // (game/maps/menu.lgc.patch), the mod folders as logs\mods.txt lists them: ModCount() (224) how many, ModName(int n)
 // (225) the n-th's name (1 the first; mod.ini's name= in the language pack's code page, a letter it has not as "?"),
 // ModState(int n) (226) 1 in use, 0 not loaded (a mistake or a conflict: logs\mods.txt says why), 2 the launcher's box
-// Mods not ticked. True when it was one of them.
+// Mods not ticked. For any map's script (declared in export.lgc, game/maps/script/export.lgc.patch): GetModVid(string
+// name) (228) the number a mod's type has in this game now - "mod:name", or a name alone when one mod in use has a type
+// of that name -, 0 when no mod in use has it (its mod off, gone or not loaded); a map's script makes a mod's type by it
+// (CreateSprite) without a number written in (docs/dev/mods.md "A mod's type in a map's script"). True when it was one
+// of them.
 bool mods_extern(uint8_t* world, int function) {
     constexpr int EXTERN_MOD_VEHICLE = 220, EXTERN_MOD_VEHICLES = 221, EXTERN_MOUSE_X = 222, EXTERN_MOUSE_Y = 223;
     constexpr int EXTERN_MOD_COUNT = 224, EXTERN_MOD_NAME = 225, EXTERN_MOD_STATE = 226, EXTERN_MOD_BOX_WIDTH = 227;
+    constexpr int EXTERN_GET_MOD_VID = 228;
     constexpr size_t MOUSE_SCREEN_X = 0x240, MOUSE_SCREEN_Y = 0x244;   // floats: the cursor on the (logical) screen
     constexpr uintptr_t SCRIPT_PUSH_INT = 0x442700;      // void __thiscall Script_PushInt(Script*, int)
     constexpr uintptr_t SCRIPT_PUSH_STRING = 0x442550;   // void __thiscall Script_PushString(Script*, char** text): a copy
@@ -1499,7 +1504,7 @@ bool mods_extern(uint8_t* world, int function) {
         int32_t value;
         char* text;
     };
-    if (function < EXTERN_MOD_VEHICLE || function > EXTERN_MOD_BOX_WIDTH) return false;
+    if (function < EXTERN_MOD_VEHICLE || function > EXTERN_GET_MOD_VID) return false;
     using PushInt_t = void(__fastcall*)(uint8_t* script, void* edx, int value);
     using PushString_t = void(__fastcall*)(uint8_t* script, void* edx, char** text);
     const auto push_int = [&](int v) { reinterpret_cast<PushInt_t>(SCRIPT_PUSH_INT)(world + WORLD_SCRIPT, nullptr, v); };
@@ -1521,6 +1526,34 @@ bool mods_extern(uint8_t* world, int function) {
     }
     int32_t& count = *reinterpret_cast<int32_t*>(world + WORLD_SCRIPT_COUNT);
     auto* values = *reinterpret_cast<Value**>(world + WORLD_SCRIPT_VALUES);
+    if (function == EXTERN_GET_MOD_VID) {
+        std::string name;
+        if (count > 0) {
+            const Value& top = values[--count];
+            if ((top.flags & 1) && top.text) name = mods_merge::trim(top.text);
+        }
+        int nvid = 0;
+        if (in_use() && !name.empty()) {
+            if (name.find(':') != std::string::npos) {
+                nvid = (std::max)(0, number_now(name));
+            } else {   // a name alone: the type of the one mod in use that has it
+                int found = 0;
+                for (const auto& [number, n] : g_names)
+                    if (n.id.size() > name.size() && n.id.compare(n.id.size() - name.size(), name.size(), name) == 0 &&
+                        n.id[n.id.size() - name.size() - 1] == ':') {
+                        nvid = number;
+                        ++found;
+                    }
+                if (found > 1) nvid = 0;
+            }
+        }
+        static std::set<std::string> said;   // LocoFix.log: each name once
+        if (said.insert(name).second)
+            patch::log("mods: a script's GetModVid(\"%s\") is %d%s", name.c_str(), nvid,
+                       nvid ? "" : in_use() ? " - no mod in use has such a type (or several have it: name its mod)" : " - no mod in use");
+        push_int(nvid);
+        return true;
+    }
     int n = 0;
     if (count > 0) {
         const Value& top = values[--count];

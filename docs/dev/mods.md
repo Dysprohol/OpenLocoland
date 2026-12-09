@@ -456,6 +456,17 @@ numbers without a name, `logs\mods.txt` says so - "its script names the old numb
 renumbered": the author opens the map in the editor and saves it once, which writes the names), a region's VID and
 the commands' arguments a map stores with its objects.
 
+A map's script can also ask for the number by the name, with nothing written in: `GetModVid("mod:name")` (LocoFix's
+extern 228, `mods.cpp` `mods_extern`; declared in `export.lgc`, so every map's script has it - engine.md "LocoFix's own
+script functions") gives the number the type has in this game now, and 0 when no mod in use has it - its mod
+switched off, gone, or not loaded - which no type of the game has, so a script tests it before it makes anything
+(`if(v) CreateSprite(v, ...)`). A name without its mod (`GetModVid("platform")`) is taken when exactly one mod in use
+has a type of that name, else 0. Each name a script asks for is in `LocoFix.log` once, with its answer ("mods: a
+script's GetModVid("gear-car:platform") is 1300"). A `GetModVid("mod:name")` with the name written as a text there
+makes the mod one the map uses, as the comment does ("The mods a map uses" below); a name put together while the script
+runs is not seen. Asked by a modder on Discord (2026-12-05: his lights made by the map's script with their numbers
+written in).
+
 **Mods a map brings along.** A map's folder may hold the mods it needs: `maps\<map>\mods\<id>\`, each laid out
 exactly as a mod of `mods\` (mod.ini, the tables, `lang\`, its own pictures and sounds), for a map that should
 be whole wherever it goes - a mission with a car of its own, say. Nothing to install: as LocoFix starts it
@@ -493,7 +504,8 @@ export:
   `requires=` names (the merge refuses anything else, "Names, not numbers"), so it comes with the closure below;
 - the mods its scripts name: every `.lgc` of the map's folder, each number followed by `/*mod:name*/` (`script_tags`,
   the form `renumber_script` puts right) - what Mission settings writes there (build lists, plans, arrivals, unlocks,
-  limits, prices, the orders' trains and targets, the car to bring) and an author's own code written the same way;
+  limits, prices, the orders' trains and targets, the car to bring) and an author's own code written the same way -,
+  and each `GetModVid("mod:name")` with its name written as a text;
 - what those need: `requires=` of their mod.ini, closed over.
 
 Each is taken from the copy the game takes (`mod_sources` as the files are now: the highest `version=`, `mods\` on a

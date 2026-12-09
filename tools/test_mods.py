@@ -643,6 +643,12 @@ USE_CASES = {
                                                    "notes.lgc.txt": "1300/*a:mortar*/"}, "mods": {}},
                                   "m2": {"files": {}, "mods": {"g": mod("G", objects__tsv=mortar("platform"))}}}},
                         ["use g maps\\m2\\mods\\g its script: platform, gear", "use gone - its script: car"]),
+    "use-getmodvid": ({"mods": {"a": mod("A", objects__tsv=mortar()), "b": mod("B", objects__tsv=mortar())},
+                       "maps": {"m1": {"files": {"m1.lgc": 'x = GetModVid("a:mortar"); y = GetModVid ( "b:mortar" );\n'
+                                                           'z = MyGetModVid("c:x"); w = GetModVid(name); v = GetModVid("d");\n'
+                                                           'u = GetModVid("e:" + n); t = GetModVid("f:car");\n'},
+                                       "mods": {}}}},
+                      ["use a mods\\a its script: mortar", "use b mods\\b its script: mortar", "use f - its script: car"]),
     "use-leftover": ({"mods": {"used": {"mod.ini": "[mod]\nname=Used\nversion=1.1\n", "objects.tsv": mortar()},
                                "dep": mod("Dep", objects__tsv=mortar())},
                       "maps": {"m1": {"files": {"m1.mods": "1300\tused:mortar\n"},

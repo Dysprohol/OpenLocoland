@@ -1228,6 +1228,21 @@ inline std::vector<std::string> script_tags(const std::string& text) {
         const size_t colon = id.find(':');
         if (colon != std::string::npos && good_folder_name(id.substr(0, colon)) && good_id(id.substr(colon + 1))) out.push_back(id);
     }
+    // ... and GetModVid("mod:name") (LocoFix's extern 228: the number asked for by the name), after those
+    for (size_t c = text.find("GetModVid"); c != std::string::npos; c = text.find("GetModVid", c + 9)) {
+        if (c > 0 && word(text[c - 1])) continue;
+        size_t d = c + 9;
+        while (d < text.size() && (text[d] == ' ' || text[d] == '\t')) ++d;
+        if (d >= text.size() || text[d] != '(') continue;
+        ++d;
+        while (d < text.size() && (text[d] == ' ' || text[d] == '\t')) ++d;
+        if (d >= text.size() || text[d] != '"') continue;
+        const size_t e = text.find('"', d + 1);
+        if (e == std::string::npos) break;
+        const std::string id = text.substr(d + 1, e - d - 1);
+        const size_t colon = id.find(':');
+        if (colon != std::string::npos && good_folder_name(id.substr(0, colon)) && good_id(id.substr(colon + 1))) out.push_back(id);
+    }
     return out;
 }
 

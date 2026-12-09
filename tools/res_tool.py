@@ -743,6 +743,26 @@ def script_tags(text):
                 if colon and good_folder_name(mod) and good_id(name):
                     out.append(tag)
         c = text.find("/*", c + 2)
+    # ... and GetModVid("mod:name") (LocoFix's extern 228: the number asked for by the name), after those
+    c = text.find("GetModVid")
+    while c >= 0:
+        if not (c > 0 and text[c - 1].isascii() and (text[c - 1].isalnum() or text[c - 1] == "_")):
+            d = c + 9
+            while d < len(text) and text[d] in " \t":
+                d += 1
+            if d < len(text) and text[d] == "(":
+                d += 1
+                while d < len(text) and text[d] in " \t":
+                    d += 1
+                if d < len(text) and text[d] == '"':
+                    e = text.find('"', d + 1)
+                    if e < 0:
+                        break
+                    tag = text[d + 1:e]
+                    mod, colon, name = tag.partition(":")
+                    if colon and good_folder_name(mod) and good_id(name):
+                        out.append(tag)
+        c = text.find("GetModVid", c + 9)
     return out
 
 

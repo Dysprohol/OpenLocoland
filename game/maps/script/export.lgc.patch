@@ -1,5 +1,7 @@
 --- maps/script/export.lgc
 +++ maps/script/export.lgc
-@@ -390,1 +390,1 @@
+@@ -390,1 +390,3 @@
 -GETSPRITE_ARMY(int army) { return GETSPRITE_ARMY0*(army+1); }
++// OpenLocoland: the number a mod's type ("mod:name") has in this game, 0 when no mod in use has it
++extern GetModVid(string name) 228;
 +GETSPRITE_ARMY(int army) { return GETSPRITE_ARMY0<<army; }

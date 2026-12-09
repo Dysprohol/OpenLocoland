@@ -373,7 +373,8 @@ version (this list: v0.2.15-beta.1).
 | A map with a mod's objects: saved, exported with its mod, imported (editor or main menu) | checked |
 | RESTool's files (`.ini`) as a mod | checked - the merge tests |
 | Sounds of your own (WAV) | partly - the game opens the mod's own WAV (test machine); hearing it in play not checked |
-| An animation that plays once, a chosen first frame, a script finding a mod's type by name | **not possible yet** - planned |
+| A map's script finding a mod's thing by its name (`GetModVid`) | not checked yet |
+| An animation that plays once, a chosen first frame | **not possible yet** - planned |
 | A new working building (a factory or repair point of a mod's own) | not checked (see above) |
 
 ## A map that brings its mod along
@@ -407,6 +408,22 @@ menu shows it as "with the map ...".
 Two things to keep in mind: the mod takes its object numbers as the game starts, whether its map is played
 or not, and only data travels with a map - tables, texts, pictures and sounds. After importing a map with a
 mod that is new to your game, the game has to start again before the map opens; the editor offers to do it.
+
+## Your mod's things in a map's script
+
+The game gives your things their numbers when it starts, and they are not the same on every computer, so a map's
+script should not have them written in. It can ask for one by its name instead:
+
+```
+int light;
+light = GetModVid("test-plants:glowing_flowers_light_start");
+if(light) CreateSprite(light, x, y, z);
+```
+
+`GetModVid` takes the mod's folder name and the thing's name, joined by a colon, and gives the number that thing has
+right now - or 0 when the mod is not there, switched off or not loaded, so the `if` keeps the script from making
+nothing. Every map's script has it, nothing to declare. A map whose script names your mod this way uses it, as one
+with your things placed on it does: the editor's **Export map** packs the mod along.
 
 ## Sharing your mod
 
