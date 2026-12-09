@@ -2019,6 +2019,9 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       even with the password learnt later. The protocol is 5; without `--mp-key` (tests) the records go unencrypted.
       `LOCOFIX_MP_EVILTEST=5` (tests) sends a record changed on the way at turn 50. X25519 is TweetNaCl's (public
       domain), checked by `tools/test_x25519.cpp` against RFC 7748's vectors.
+  186. HOST GAME says under the password why a strong one matters (`game/maps/menu.lgc.patch`, `[strings]`
+      `MenuMultiPasswordHint` in en, cs, de, hu and pl): a strong password keeps the chat from eavesdroppers. The row
+      is text only - up / down and the mouse pass over it.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
