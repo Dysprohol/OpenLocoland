@@ -2417,6 +2417,14 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       the unit of ACT 9 from the other machine were any numbered live object, a shell or an effect too, whose heap
       block is smaller than a Unit's that the act's code reads; now they are of the C++ classes built on `Unit`, and
       the target is the other army's or a neutral train, as the input gives it.
+  185. a network match's connection is encrypted (`mp.cpp`, `x25519.h`, `lan_auth.h`, `tools/test_x25519.cpp`): the
+      proof of the match key ("OLM2") carries an X25519 public key of each side, which both proofs cover, and the
+      X25519 secret with the match key gives an AES-256 key for each direction; every message after it - the `Hello`,
+      each turn's packet, each chat line - is a record encrypted with AES-256-GCM (Windows' CNG), the record's number
+      its nonce, and a wrong tag ends the match before the message is used. A recording of a match cannot be read
+      even with the password learnt later. The protocol is 5; without `--mp-key` (tests) the records go unencrypted.
+      `LOCOFIX_MP_EVILTEST=5` (tests) sends a record changed on the way at turn 50. X25519 is TweetNaCl's (public
+      domain), checked by `tools/test_x25519.cpp` against RFC 7748's vectors.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
