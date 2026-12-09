@@ -43,6 +43,7 @@
 // give them. LOCOFIX_MP_KILL=<army>,<step> (tests): that army destroyed, to see the end of a match.
 #include <winsock2.h>   // before patch.h's windows.h (which would bring the old winsock.h)
 #include <ws2tcpip.h>
+#include "editor_text.h"
 #include "lan_auth.h"
 
 #include "patch.h"
@@ -240,6 +241,8 @@ uint32_t det_last_hash();             // determinism.cpp: the world's hash at th
 bool det_is_ui_vid(const void* vid);  // determinism.cpp
 int det_script_int(const char* name); // determinism.cpp
 void det_request_dump(unsigned step); // determinism.cpp: every object and script variable of that step to the log
+void det_flush();                     // determinism.cpp: its log written out
+std::wstring desync_report(bool hosting);   // report.cpp: the zip after a desync, its path ("" when not written)
 extern "C" IMAGE_DOS_HEADER __ImageBase;
 
 namespace {
@@ -742,6 +745,7 @@ std::string g_key_error;       // --mp-key given wrong: the match ends with it a
 bool g_strict = false;
 std::map<unsigned, std::pair<uint32_t, std::vector<Command>>> g_received;   // turn -> its packet's step hash, commands
 uint32_t g_desyncs = 0;
+unsigned g_desync_end = 0;   // a desync in a match of the menu: the step whose state goes into the report, then the end
 bool g_match_over = false;   // pvp_result (pvp_tact.lgc) set: each machine shows its own end, the hashes no longer agree
 
 struct PacketHead { uint32_t magic, turn, step, hash, count; };
@@ -1657,10 +1661,47 @@ void mp_level_start() {
 
 void mp_dep_test(unsigned step);   // LOCOFIX_MP_DEPTEST, below
 
+// A desync in a match of the menu: the two games no longer play the same match, and nothing can bring them together
+// again (docs/dev/lockstep-design.md section 9). Each machine sees it at the same turn; once the step after it is in
+// mp_det.txt, each writes the report (report.cpp: a zip on the desktop), says where it is and asks for it to be
+// reported, and the game ends - no way back to the menu, the player reads the message first.
+void end_on_desync() {
+    if (g_log) {
+        std::fprintf(g_log, "END a desync at step %u: the report written\n", g_desync_end - 1);
+        std::fflush(g_log);
+    }
+    det_flush();
+    patch::log("mp: a desync at step %u - the report, then the game ends", g_desync_end - 1);
+    const std::wstring path = desync_report(g_hosting);
+    std::wstring text = ui_wtext("MpDesync", "The two games of the match parted (a desync): they no longer show the same "
+                                 "match, so it ends here, for both players.");
+    text += L"\n\n";
+    if (!path.empty()) {
+        text += ui_wtext("MpDesyncReport", "The report of it is on your desktop:") + L"\n" + path + L"\n\n";
+        text += ui_wtext("MpDesyncAsk", "Please send this zip privately to OpenLocoland's maintainers - in a direct "
+                                         "message on the project's Discord (discord.gg/meYzd2gTgf), not in a public "
+                                         "post: it holds your game's logs. Ask the other player to send theirs too - "
+                                         "with both the cause can be found and fixed.");
+    } else {
+        text += ui_wtext("MpDesyncNoReport", "The report could not be written to the desktop. Please send the files "
+                                              "mp.txt, mp_det.txt and LocoFix.log of the game's logs folder privately "
+                                              "to OpenLocoland's maintainers - in a direct message on the project's "
+                                              "Discord (discord.gg/meYzd2gTgf), not in a public post.");
+    }
+    char quiet[8] = {};   // LOCOFIX_MP_NOBOX=1: no message box (the tests run unattended)
+    if (!GetEnvironmentVariableA("LOCOFIX_MP_NOBOX", quiet, sizeof quiet) || quiet[0] != '1')
+        MessageBoxW(nullptr, text.c_str(), L"OpenLocoland", MB_OK | MB_ICONERROR | MB_TOPMOST | MB_SETFOREGROUND);
+    patch::log("mp: the game ends after the desync's message");
+    ExitProcess(3);
+}
+
 // determinism.cpp's Game_Step wrapper, at the start of each step of a level (not while one loads), after the hash.
 void mp_step(uint8_t* w) {
     if (!g_on || !w) return;
     const unsigned step = det_step();
+    if (g_desync_end && step >= g_desync_end) end_on_desync();
+    if (evil_test() == 6 && step == 200)   // LOCOFIX_MP_EVILTEST=6: this side's money +1 - a desync
+        if (void* player = at<void*>(w, WORLD_PLAYERS + 4 * g_army)) ++at<uint32_t>(player, 0x04);
     if (step == 0) { set_player_types(); share_build_lists(); }
     // the game speed stays the match's (the host's --mp-speed, 0.5-2.0, 1.0 when not
     // given): a change made by the keys (GameWorld_Run, after the input) is taken back - in PvP neither player changes
@@ -1707,6 +1748,7 @@ void mp_step(uint8_t* w) {
                 if (g_log) std::fprintf(g_log, "DUMP of step %u in logs\\mp_det.txt (compare it with the other machine's)\n", step + 1);
             }
             if (g_strict) fail("the two games parted");
+            if (g_keyed && !g_desync_end) g_desync_end = step + 1;   // a match of the menu ends once that step is dumped
         } else if (g_log && turn % 64 == 0) {
             std::fprintf(g_log, "T %u step %u hash %08x same\n", turn, step, det_last_hash());
         }

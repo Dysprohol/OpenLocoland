@@ -646,8 +646,51 @@ void show_in_folder(const std::wstring& file) {
     patch::log("report: the folder %s", shown ? "opened with the zip selected" : "could not be opened");
 }
 
-// The report: the zip on the desktop, the question about GitHub's page, the zip's folder opened.
-void make_report(HWND dialog) {
+// The network lines of a log (lan.cpp's "lan:", mp.cpp's "mp:", restart.cpp's "restart:") with every IPv4 address
+// written <address>: a match over the internet would put the other player's address in a public report.
+std::string mask_addresses(const std::string& text) {
+    std::string out;
+    out.reserve(text.size());
+    for (size_t start = 0; start < text.size();) {
+        size_t end = text.find('\n', start);
+        end = end == std::string::npos ? text.size() : end + 1;
+        const std::string line = text.substr(start, end - start);
+        start = end;
+        if (line.find("lan: ") == std::string::npos && line.find("mp: ") == std::string::npos &&
+            line.find("restart: ") == std::string::npos) {
+            out += line;
+            continue;
+        }
+        for (size_t i = 0; i < line.size();) {
+            const bool begins = std::isdigit(static_cast<unsigned char>(line[i])) &&
+                                (i == 0 || !(std::isalnum(static_cast<unsigned char>(line[i - 1])) || line[i - 1] == '.'));
+            size_t j = i;
+            int parts = 0;
+            while (begins && parts < 4) {   // n.n.n.n, each 1-3 digits
+                size_t k = j;
+                while (k < line.size() && k - j < 4 && std::isdigit(static_cast<unsigned char>(line[k]))) ++k;
+                if (k == j || k - j > 3) break;
+                ++parts;
+                j = k;
+                if (parts < 4) {
+                    if (j < line.size() && line[j] == '.') ++j;
+                    else break;
+                }
+            }
+            if (parts == 4 && (j == line.size() || !(std::isalnum(static_cast<unsigned char>(line[j])) || line[j] == '.'))) {
+                out += "<address>";
+                i = j;
+            } else {
+                out += line[i++];
+            }
+        }
+    }
+    return out;
+}
+
+// The files of a report: the summary, the logs (and `more` of the logs folder), the user's folder and the network
+// addresses masked.
+std::vector<std::pair<std::string, std::string>> report_files(const std::vector<std::string>& more = {}) {
     const std::string logs = patch::log_folder();
     std::vector<std::pair<std::string, std::string>> files;
     // the summary as it is now (the launcher's choices so far saved), and the previous run's Direct3D
@@ -662,17 +705,23 @@ void make_report(HWND dialog) {
     std::vector<std::string> names = {"LocoFix.log", "LocoFix-previous.log", "LocoFix-crash.log", "error.log"};
     for (const std::string& dated : dated_error_logs()) names.push_back(dated);
     for (const char* n : {"install.log", "edition.txt", "edition-report.tsv", "mods.txt"}) names.push_back(n);   // mods.txt: mods.cpp
+    names.insert(names.end(), more.begin(), more.end());
     for (const std::string& name : names) {
         if (GetFileAttributesA((logs + name).c_str()) == INVALID_FILE_ATTRIBUTES) continue;
         bool cut = false;
         std::string text = read_file(logs + name, MAX_FILE_BYTES, &cut);
         if (cut) text = "[... the beginning left out: the last 4 MB of the file follow ...]\r\n" + text;
-        files.emplace_back(name, patch::mask_user(text));
+        files.emplace_back(name, mask_addresses(patch::mask_user(text)));
     }
+    return files;
+}
+
+// files as <prefix>-<date>.zip on the desktop; its path (empty with error set when it could not be written).
+std::wstring write_zip(const std::vector<std::pair<std::string, std::string>>& files, const char* prefix, std::string& zip_name,
+                       DWORD& error) {
     SYSTEMTIME t;
     GetLocalTime(&t);
-    const std::string zip_name = format("OpenLocoland-report-%04u-%02u-%02u-%02u%02u%02u.zip", t.wYear, t.wMonth, t.wDay, t.wHour,
-                                        t.wMinute, t.wSecond);
+    zip_name = format("%s-%04u-%02u-%02u-%02u%02u%02u.zip", prefix, t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
     const std::wstring folder = desktop_folder();
     const std::wstring path = folder + L"\\" + std::wstring(zip_name.begin(), zip_name.end());
     const std::string zip = make_zip(files);
@@ -681,13 +730,25 @@ void make_report(HWND dialog) {
     DWORD written = 0;
     const bool ok = f != INVALID_HANDLE_VALUE && WriteFile(f, zip.data(), static_cast<DWORD>(zip.size()), &written, nullptr) &&
                     written == zip.size();
-    const DWORD error = ok ? 0 : GetLastError();
+    error = ok ? 0 : GetLastError();
     if (f != INVALID_HANDLE_VALUE) CloseHandle(f);
     std::string list;
     for (const auto& file : files) list += (list.empty() ? "" : ", ") + file.first;
     if (!ok) {
         if (f != INVALID_HANDLE_VALUE) DeleteFileW(path.c_str());
         patch::log("report: %ls could not be written (error %lu)", path.c_str(), error);
+        return L"";
+    }
+    patch::log("report: %ls written, %u bytes: %s", path.c_str(), static_cast<unsigned>(zip.size()), list.c_str());
+    return path;
+}
+
+// The report: the zip on the desktop, the question about GitHub's page, the zip's folder opened.
+void make_report(HWND dialog) {
+    std::string zip_name;
+    DWORD error = 0;
+    const std::wstring path = write_zip(report_files(), "OpenLocoland-report", zip_name, error);
+    if (path.empty()) {
         const std::wstring text = text_of("report_failed", L"The report could not be written to the desktop (error %1).");
         std::wstring shown = text;
         const size_t mark = shown.find(L"%1");
@@ -695,7 +756,6 @@ void make_report(HWND dialog) {
         MessageBoxW(dialog, shown.c_str(), L"OpenLocoland", MB_OK | MB_ICONWARNING);
         return;
     }
-    patch::log("report: %ls written, %u bytes: %s", path.c_str(), static_cast<unsigned>(zip.size()), list.c_str());
     // the question first, then the folder: an Explorer window opened before it covered the question
     std::wstring question = text_of(
         "report_question",
@@ -870,6 +930,16 @@ void __cdecl log_write(void* log, const char* format, ...) {
     g_log_write(log, "%s", text.c_str());
 }
 }  // namespace
+
+// mp.cpp, after a desync: the report as OpenLocoland-desync-<host|join>-<date>.zip on the desktop - the problem report's
+// files with the match's mp.txt and mp_det.txt (the hash of every step, the state of the step after the desync); the
+// side in the name tells the two players' reports apart in one issue. Its path; empty when it could not be written.
+std::wstring desync_report(bool hosting) {
+    std::string zip_name;
+    DWORD error = 0;
+    return write_zip(report_files({"mp.txt", "mp_det.txt"}), hosting ? "OpenLocoland-desync-host" : "OpenLocoland-desync-join",
+                     zip_name, error);
+}
 
 // At the start of LocoFix.log (locofix.cpp, before the exe is looked at).
 void log_summary() {

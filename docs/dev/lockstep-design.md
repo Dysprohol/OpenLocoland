@@ -287,6 +287,17 @@ first step; the other machine compares it with its own. A difference is written 
 the first one both machines write the full state of the next step to `logs\mp_det.txt`, so the two files point to
 the first object that differs. There is no recovery: the engine cannot save its whole state.
 
+In a match of the menu (`--mp-key`) a desync ends the match on both machines: each sees it at the same turn, and once
+the next step is in `mp_det.txt` each writes a report to the desktop, `OpenLocoland-desync-host-<date>.zip` or
+`OpenLocoland-desync-join-<date>.zip` (`report.cpp`: the files of the launcher's problem report - summary, LocoFix.log,
+error logs, edition, mods - with `mp.txt` and `mp_det.txt`; the user's folder written `<user>`, the IPv4 addresses
+of the network lines `<address>`, the match key `<key>`). A message box gives the report's path and asks the player
+to send the zip privately to the maintainers (a direct message on the project's Discord, not a public post: it holds
+the game's logs), and the other player theirs; after OK the game ends (no way back to the
+menu). The tests' matches (`--mp-host` / `--mp-join` without a key) only log a desync, as before;
+`LOCOFIX_MP_STRICT=1` ends any match at once. `LOCOFIX_MP_EVILTEST=6` (tests) adds 1 to this side's money at step
+200: a desync.
+
 ## 10. The chat
 
 Tab opens a line at the bottom of the screen (not while the Esc menu is open); while it is open every key goes to

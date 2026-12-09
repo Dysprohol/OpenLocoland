@@ -211,6 +211,16 @@ bool restart_game(bool editor, const std::string& map, bool back_to_editor, cons
 }
 
 // The same with switches of the caller's (lan.cpp: into a match; mp.cpp: back to the MULTIPLAYER page).
+// A command line for the log: the match key (--mp-key, lan.cpp) written <key> - LocoFix.log goes into problem reports.
+std::string logged(std::string command) {
+    const size_t at = command.find("--mp-key ");
+    if (at != std::string::npos) {
+        const size_t from = at + 9, to = command.find(' ', from);
+        command.replace(from, (to == std::string::npos ? command.size() : to) - from, "<key>");
+    }
+    return command;
+}
+
 bool restart_args(const std::string& args) {
     char exe[MAX_PATH];
     GetModuleFileNameA(nullptr, exe, MAX_PATH);
@@ -221,12 +231,12 @@ bool restart_args(const std::string& args) {
     PROCESS_INFORMATION process = {};
     std::string line = command;
     if (!CreateProcessA(nullptr, &line[0], nullptr, nullptr, FALSE, 0, nullptr, nullptr, &startup, &process)) {
-        patch::log("restart: %s could not be started (error %lu)", command.c_str(), GetLastError());
+        patch::log("restart: %s could not be started (error %lu)", logged(command).c_str(), GetLastError());
         return false;
     }
     CloseHandle(process.hThread);
     CloseHandle(process.hProcess);
-    patch::log("restart: %s", command.c_str());
+    patch::log("restart: %s", logged(command).c_str());
     auto* world = *reinterpret_cast<uint8_t**>(G_WORLD);
     if (HWND window = world ? *reinterpret_cast<HWND*>(world + WORLD_HWND) : nullptr)
         PostMessageA(window, WM_CLOSE, 0, 0);
