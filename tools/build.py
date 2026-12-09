@@ -72,6 +72,7 @@ import hashlib
 import os
 import re
 import shutil
+import stat
 import sys
 import tempfile
 
@@ -246,6 +247,10 @@ PLAYER_FILES = {os.path.join("maps", "custom.lst"), "OpenLocoland.json", "Locola
 OBJECTS_OVERRIDE = "objects.override"   # in game/: changed values of objects.res (res_tool.py)
 MAPS_OVERRIDE = "maps.override"         # in game/: changed objects of maps (map_tool.py)
 MAPS_NEW = "maps.new"                   # in game/: whole new maps (map_tool.py new)
+# the players' campaigns: maps\custom_story\<campaign>\campaign.ini (and so in game/maps.new/); up to
+# v0.2.15-beta.1 a campaign was a folder of maps\ itself (clean_up's move_old_campaigns)
+CAMPAIGNS = "custom_story"
+CAMPAIGN_INI = "campaign.ini"
 EDITOR_DATA = "editor"                  # in game/: the editor's palette (patch_data.make_editor_palette)
 # the player's own textures for the editor's Paint tool: a folder of theirs, never in OWNED_DIRS
 OWN_TEXTURES = os.path.join("mods", "textures")
@@ -330,24 +335,32 @@ def new_maps(game, target, counter):
     """Packs every folder of game/maps.new/ as maps/<name>/<name>.map: the folder is the
     unpacked map (map.json, ...), its vid/ is the unpacked image (<name>.vid) and every
     other file is a mission file (the script, texts) copied next to them - the high score
-    files only while the game has not written them yet. A folder with a campaign.ini is a
-    players' campaign (docs/dev/formats.md "Campaigns"): its own files are copied to
-    maps/<name>/ and each subfolder is packed so as maps/<name>/<map>/<map>.map. A ground
-    that takes part of a picture of the game (vid.json's "base", map_tool.py cut-base) takes it
-    from the game being built - the player's own copy. Returns the names."""
+    files only while the game has not written them yet. The folder CAMPAIGNS holds the players'
+    campaigns (docs/dev/formats.md "Campaigns"): each of its folders with a campaign.ini has its
+    own files copied to maps/custom_story/<campaign>/ and each of its subfolders packed so as
+    maps/custom_story/<campaign>/<map>/<map>.map. A ground that takes part of a picture of the
+    game (vid.json's "base", map_tool.py cut-base) takes it from the game being built - the
+    player's own copy. Returns the names."""
     root = os.path.join(game, MAPS_NEW)
     built = []
     for name in sorted(os.listdir(root)) if os.path.isdir(root) else []:
         folder = os.path.join(root, name)
         out = os.path.join(target, "maps", name)
-        if os.path.isdir(folder) and os.path.isfile(os.path.join(folder, "campaign.ini")):
-            for entry in sorted(os.listdir(folder)):
-                path = os.path.join(folder, entry)
-                if os.path.isdir(path):
-                    new_map(path, entry, os.path.join(out, entry), target, counter)
-                    built.append(os.path.join(name, entry))
-                elif not player_data(safe_relpath(os.path.join(out, entry), target)):
-                    copy(path, os.path.join(out, entry), counter)
+        if os.path.isdir(folder) and os.path.isfile(os.path.join(folder, CAMPAIGN_INI)):
+            sys.exit(f"game/{MAPS_NEW}/{name}: a campaign goes into game/{MAPS_NEW}/{CAMPAIGNS}/{name}/")
+        if name.lower() == CAMPAIGNS:
+            for campaign in sorted(os.listdir(folder)):
+                where = os.path.join(folder, campaign)
+                if not os.path.isfile(os.path.join(where, CAMPAIGN_INI)):
+                    sys.exit(f"game/{MAPS_NEW}/{CAMPAIGNS}/{campaign}: no {CAMPAIGN_INI}")
+                place = os.path.join(out, campaign)
+                for entry in sorted(os.listdir(where)):
+                    path = os.path.join(where, entry)
+                    if os.path.isdir(path):
+                        new_map(path, entry, os.path.join(place, entry), target, counter)
+                        built.append(os.path.join(name, campaign, entry))
+                    elif not player_data(safe_relpath(os.path.join(place, entry), target)):
+                        copy(path, os.path.join(place, entry), counter)
             continue
         new_map(folder, name, out, target, counter)
         if name.lower() in HIDDEN_MAPS:
@@ -654,6 +667,7 @@ def clean_up(target, steam, previous=(), dev=False, foreign=(), ours=()):
     for rel in list(files_under("maps")):
         if rel.lower().endswith(SAVING):
             remove(rel, "an unfinished save of the editor")
+    removed += move_old_campaigns(target, previous, written, allowed)
     # the folders the removals left empty (not the target's own top folders)
     for rel in removed:
         folder = os.path.dirname(os.path.join(target, rel))
@@ -672,6 +686,70 @@ def clean_up(target, steam, previous=(), dev=False, foreign=(), ours=()):
             elif allowed(f):
                 os.replace(os.path.join(target, f), os.path.join(logs, f))
                 print(f"moved {f} -> {LOGS}{os.sep}")
+    return removed
+
+
+def move_old_campaigns(target, previous, written, allowed):
+    """The old place of a campaign this build installed at maps\\custom_story\\<campaign>\\: up to
+    v0.2.15-beta.1 Setup put it at maps\\<campaign>\\ (clean_up). That folder goes only when it holds
+    nothing but files the last install's record (`previous`) lists - Setup's own - and the high score
+    tables, which are copied to the same map's folder at the new place first (when it has none); a table
+    the new place has already (another one) keeps the old folder. One file the record does not list (the
+    player's) keeps the whole folder as it is: LocoFix lists a campaign of that name once, from the new place (campaigns.cpp), and
+    the progress is the player's by the campaign's name, not its place. `written`: the files this build
+    wrote (normcased); `allowed(rel)`: clean_up's guards. Returns the removed paths, relative."""
+    listed = {os.path.normcase(os.path.normpath(r)) for r in previous}
+    maps = os.path.join(target, "maps")
+    folders = {f.lower(): f for f in (os.listdir(maps) if os.path.isdir(maps) else [])}
+    moved = sorted({p.split(os.sep)[2] for p in written
+                    if len(p.split(os.sep)) > 3 and p.split(os.sep)[:2] == ["maps", CAMPAIGNS]})
+    removed = []
+    for key in moved:
+        name = folders.get(key)
+        if not name or name.lower() == CAMPAIGNS:
+            continue
+        old = os.path.join("maps", name)
+        old_path = os.path.join(target, old)
+        if not os.path.isfile(os.path.join(old_path, CAMPAIGN_INI)) or not allowed(old):
+            continue
+        new = os.path.join("maps", CAMPAIGNS, name)
+        files, theirs, scores = [], [], []
+        for directory, subdirs, names in os.walk(old_path):
+            if not subdirs and not names:
+                theirs.append(safe_relpath(directory, target) + os.sep)   # an empty folder of the player's
+            for f in names:
+                rel = safe_relpath(os.path.join(directory, f), target)
+                path = os.path.join(target, rel)
+                if os.path.islink(path) or not allowed(os.path.dirname(rel)):
+                    theirs.append(rel)
+                elif f.lower() in ("hiscores", "hiscores.txt"):
+                    scores.append(rel)
+                elif os.path.normcase(os.path.normpath(rel)) in listed:
+                    files.append(rel)
+                else:
+                    theirs.append(rel)
+        moves = []
+        for rel in scores:   # the player's high scores: to the same map at the new place
+            dst = os.path.join(target, new, os.path.relpath(rel, old))
+            if os.path.isfile(dst) and filecmp.cmp(os.path.join(target, rel), dst, shallow=False):
+                continue
+            if os.path.exists(dst) or not os.path.isdir(os.path.dirname(dst)):
+                theirs.append(rel)
+            else:
+                moves.append((rel, dst))
+        for rel, dst in moves:   # copied either way: the new place's game goes on with the player's tables
+            shutil.copy2(os.path.join(target, rel), dst)
+            print(f"copied {rel} -> {safe_relpath(dst, target)} (the campaign's new place)")
+        if theirs:
+            print(f"kept {old}{os.sep}: the campaign is at {new}{os.sep} now, the old folder holds files "
+                  f"Setup did not put there ({', '.join(theirs[:4])}{', ...' if len(theirs) > 4 else ''})")
+            continue
+        for rel in files + scores:
+            path = os.path.join(target, rel)
+            os.chmod(path, stat.S_IWRITE | stat.S_IREAD)   # a read-only file too
+            os.remove(path)
+            removed.append(rel)
+            print(f"removed {rel} (the campaign is at {new}{os.sep} now)")
     return removed
 
 

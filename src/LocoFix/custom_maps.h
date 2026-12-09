@@ -4,6 +4,10 @@
 #include <cstdint>
 #include <string>
 
+// The folder of maps\ that holds the players' campaigns: maps\custom_story\<campaign>\campaign.ini
+// (campaigns.cpp). Not a map, and not a name for one.
+constexpr const char* CAMPAIGNS_FOLDER = "custom_story";
+
 // What is wrong with `name` as the name of a new map - its folder in maps\ and its files
 // <name>.map ... - in the pack's words, or empty when it can be used.
 std::string map_name_problem(const std::string& name);
@@ -30,7 +34,7 @@ void custom_maps_list();
 // Why the map of the folder cannot be opened now, in the pack's words (capitals, for the menu's
 // font: `menu`) - empty when it can.
 std::string custom_map_problem(const std::string& folder, bool menu);
-// The same for the map <dir>\<name>.map of any folder (a campaign's map: maps\<campaign>\<name>).
+// The same for the map <dir>\<name>.map of any folder (a campaign's map: maps\custom_story\<campaign>\<name>).
 std::string map_folder_problem(const std::string& dir, const std::string& name, bool menu);
 // maps\<from>\ copied as maps\<to>\ with its files and paths renamed (as an import under a new name
 // does); the old folder is deleted (custom_map_delete) when `remove_old` and the new one is complete.

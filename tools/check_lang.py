@@ -15,7 +15,7 @@ captured (the Czech edition), against that capture's fonts with only their empty
 For every pack this checks what we ship in lang/<code>/ (game/strings.override.ini, the texts of
 game/briefings, game/menus and game/editor)
 and, for English, the root texts every pack falls back to (game/maps/*.txt, the texts of
-game/maps.new/<map>/), and the thanks pages build.py writes from lang/thanks.txt (tools/thanks.py):
+game/maps.new/<map>/ and game/maps.new/custom_story/<campaign>/<map>/), and the thanks pages build.py writes from lang/thanks.txt (tools/thanks.py):
 that each text is valid in the code page and that each character has a picture in the fonts that
 draw such texts -
 
@@ -214,7 +214,7 @@ def texts(code):
     if code == "en":   # the root texts are English and every pack's fallback
         files += glob.glob(os.path.join(REPO, "game", "maps", "*.txt"))
         files += glob.glob(os.path.join(REPO, "game", "maps.new", "*", "*.txt"))
-        files += glob.glob(os.path.join(REPO, "game", "maps.new", "*", "*", "*.txt"))   # a campaign's maps
+        files += glob.glob(os.path.join(REPO, "game", "maps.new", "custom_story", "*", "*", "*.txt"))   # a campaign's maps
     for path in files:
         out += map_texts(path)
     # the thanks pages build.py writes from lang/thanks.txt (tools/thanks.py): the pack's own, the root's English

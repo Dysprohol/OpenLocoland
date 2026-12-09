@@ -9,7 +9,7 @@
 // <editor> the mission's settings - written by the map editor when the map is saved
 // title: SHEN-KA-DOO
 #define LEVEL 0
-#define CUSTOM_MAP "maps\\alternative_story\\SHEN-KA-DOO\\SHEN-KA-DOO.map"
+#define CUSTOM_MAP "maps\\custom_story\\alternative_story\\SHEN-KA-DOO\\SHEN-KA-DOO.map"
 #define MONEY 400
 #define START_DAYNIGHT 3
 #define RAIN 2
@@ -60,12 +60,12 @@ MissionMusic()
     return MUSIC_FILE2;
   return "";
 }
-#define OBJECTIVES_FILE "maps\\alternative_story\\SHEN-KA-DOO\\objectives.txt"
-#define WIN_FILE "maps\\alternative_story\\SHEN-KA-DOO\\win.txt"
-#define LOOSE_FILE "maps\\alternative_story\\SHEN-KA-DOO\\loose.txt"
-#define BRIEF_LIST "maps\\alternative_story\\SHEN-KA-DOO\\brief.lst"
+#define OBJECTIVES_FILE "maps\\custom_story\\alternative_story\\SHEN-KA-DOO\\objectives.txt"
+#define WIN_FILE "maps\\custom_story\\alternative_story\\SHEN-KA-DOO\\win.txt"
+#define LOOSE_FILE "maps\\custom_story\\alternative_story\\SHEN-KA-DOO\\loose.txt"
+#define BRIEF_LIST "maps\\custom_story\\alternative_story\\SHEN-KA-DOO\\brief.lst"
 #define BRIEF_HEADER "SHEN-KA-DOO"
-#define HISCORES_FILE "maps\\alternative_story\\SHEN-KA-DOO\\hiscores"
+#define HISCORES_FILE "maps\\custom_story\\alternative_story\\SHEN-KA-DOO\\hiscores"
 #define PLAYER_REINFORCEMENT 2
 int player_reinforcement_train[]={5,0};
 #define LIMIT_ATACKERS 2

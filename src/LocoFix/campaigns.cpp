@@ -1,18 +1,21 @@
 // The players' own campaigns: the menu's CUSTOM CAMPAIGNS page (docs/dev/formats.md "Campaigns").
 //
-// A campaign is one folder of maps\ that holds campaign.ini (UTF-8): its title (title=, and title_<code>=
-// for a language pack's own), the number of its places (places=, the missions planned) and, for each
-// mission made, the folder of its map (map<n>=) and its author's nick (by<n>=). Each map is a custom map
-// in a subfolder - maps\<campaign>\<map>\<map>.map with its script, texts and brief.lst, its paths naming
-// that folder. A place without a map is "not made yet"; a map whose folder is not there is shown as
-// missing, nothing else.
+// A campaign is one folder of maps\custom_story\ that holds campaign.ini (UTF-8): its title (title=, and
+// title_<code>= for a language pack's own), the number of its places (places=, the missions planned) and, for
+// each mission made, the folder of its map (map<n>=) and its author's nick (by<n>=). Each map is a custom map
+// in a subfolder - maps\custom_story\<campaign>\<map>\<map>.map with its script, texts and brief.lst, its
+// paths naming that folder. A place without a map is "not made yet"; a map whose folder is not there is shown
+// as missing, nothing else. Up to v0.2.15-beta.1 a campaign was a folder of maps\ itself: one copied there by
+// hand is still found and played from there (OLD_PLACE), unless maps\custom_story\ has one of the same folder
+// name - a campaign is the player's by that name (its progress c<player>_<campaign>, its page's way), so one
+// name is one campaign, the new place's.
 //
 // The menu's script cannot list folders or read an ini, so it asks here (the hook of Script_CallExtern,
 // restart.cpp; numbers the engine leaves free, export.lgc): CampaignCount() 234 looks through maps\ again,
 // CampaignPlaces(n) 235, and CampaignText(n, m, what) 236 the texts - what 0 the campaign's folder, 1 its
 // title, 2 the folder of mission m's map ("" for a place not made), 3 the mission's title, 4 its author's
 // nick (white), 5 why the map cannot be played ("" when it can: custom_maps.cpp's checks), 6 its .map's game
-// path. A mission's script asks CampaignOfLevel() 232 and CampaignMissionOfLevel() 233 at its
+// path, 7 its folder's game path (its brief.lst there). A mission's script asks CampaignOfLevel() 232 and CampaignMissionOfLevel() 233 at its
 // start (initdefault.lgc): the campaign and the place of the level being played, from the path the level
 // was loaded by (custom_maps_level_guard), "" and 0 for any other level - so a win is written to the
 // player's progress of that campaign (menuend.lgc: c<player>_<campaign>, the places won in order) and the
@@ -49,7 +52,8 @@ constexpr int MAX_PLACES = 100;   // five pages of the map
 constexpr int EXTERN_OF_LEVEL = 232, EXTERN_MISSION_OF_LEVEL = 233, EXTERN_COUNT = 234, EXTERN_PLACES = 235,
               EXTERN_TEXT = 236, EXTERN_LAYOUT = 237, EXTERN_SHOWN = 238;
 constexpr int POINT_VID = 970, RING_VID = 972;   // the map page's points and the rings of places not made (game/objects.override)
-enum Text { FOLDER = 0, TITLE = 1, MISSION = 2, MISSION_TITLE = 3, MISSION_AUTHOR = 4, MISSION_PROBLEM = 5, MISSION_MAP = 6 };
+enum Text { FOLDER = 0, TITLE = 1, MISSION = 2, MISSION_TITLE = 3, MISSION_AUTHOR = 4, MISSION_PROBLEM = 5, MISSION_MAP = 6,
+            MISSION_DIR = 7 };
 constexpr uintptr_t SCRIPT_PUSH_INT = 0x442700;      // void __thiscall Script_PushInt(Script*, int)
 constexpr uintptr_t SCRIPT_PUSH_STRING = 0x442550;   // void __thiscall Script_PushString(Script*, char** text): a copy
 constexpr size_t WORLD_SCRIPT = 0x14c, WORLD_SCRIPT_COUNT = 0x150, WORLD_SCRIPT_VALUES = 0x158;
@@ -57,7 +61,8 @@ using PushInt_t = void(__fastcall*)(uint8_t* script, void* edx, int value);
 using PushString_t = void(__fastcall*)(uint8_t* script, void* edx, char** text);
 
 struct Campaign {
-    std::string folder;                 // its folder in maps\, as spelled on disk
+    std::string folder;                 // its folder's name, as spelled on disk: the campaign's name for the progress
+    std::string dir;                    // its folder's game path: maps\custom_story\<folder> (maps\<folder> at the old place)
     std::string title;                  // in the pack's code page, capitals
     int places = 0;
     std::vector<std::string> maps;      // [place - 1]: the map's folder, "" for a place not made
@@ -164,11 +169,14 @@ bool plain_name(const std::string& name) {
     return true;
 }
 
-bool read_campaign(const std::string& folder, Campaign& c) {
-    const std::string dir = "maps\\" + folder;
+const std::string CAMPAIGNS = std::string("maps\\") + CAMPAIGNS_FOLDER;   // maps\custom_story
+
+// The campaign of the folder `dir` (a game path) named `folder`: false when it holds no campaign.ini.
+bool read_campaign(const std::string& dir, const std::string& folder, Campaign& c) {
     if (!exists(dir + "\\" + INI)) return false;
     const auto ini = read_ini(dir + "\\" + INI);
     c.folder = folder;
+    c.dir = dir;
     std::string title = value_of(ini, "title_" + lower(language_code()));
     if (title.empty()) title = value_of(ini, "title");
     if (title.empty()) title = folder;
@@ -234,21 +242,42 @@ int g_shown = 0, g_shown_page = 0, g_shown_won = 0;
 // few hundred tries, so it is made once a run, not at every look of the page.
 std::map<std::string, Layout> g_layouts;
 
+// The folders of `dir` (a game path), as spelled on disk.
+std::vector<std::string> folders_of(const std::string& dir) {
+    std::vector<std::string> out;
+    WIN32_FIND_DATAA f;
+    HANDLE h = FindFirstFileA((dir + "\\*").c_str(), &f);
+    if (h == INVALID_HANDLE_VALUE) return out;
+    do
+        if ((f.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && f.cFileName[0] != '.') out.push_back(f.cFileName);
+    while (FindNextFileA(h, &f));
+    FindClose(h);
+    return out;
+}
+
+// A campaign at the old place, maps\<folder>\ (up to v0.2.15-beta.1): one copied there by hand still plays.
+bool old_place(const std::string& folder) { return !same(folder, CAMPAIGNS_FOLDER); }
+
 void scan() {
     g_campaigns.clear();
-    WIN32_FIND_DATAA f;
-    HANDLE h = FindFirstFileA("maps\\*", &f);
-    if (h == INVALID_HANDLE_VALUE) return;
-    do {
-        if (!(f.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || f.cFileName[0] == '.') continue;
+    for (const std::string& folder : folders_of(CAMPAIGNS)) {
         Campaign c;
-        if (read_campaign(f.cFileName, c)) g_campaigns.push_back(c);
-    } while (FindNextFileA(h, &f));
-    FindClose(h);
+        if (read_campaign(CAMPAIGNS + "\\" + folder, folder, c)) g_campaigns.push_back(c);
+    }
+    for (const std::string& folder : folders_of("maps")) {   // the old place
+        if (!old_place(folder)) continue;
+        bool taken = false;
+        for (const Campaign& c : g_campaigns) taken |= same(c.folder, folder);
+        Campaign c;
+        if (!read_campaign("maps\\" + folder, folder, c)) continue;
+        if (taken) patch::log("campaigns: maps\\%s is not listed - %s\\%s has the campaign of that name", folder.c_str(), CAMPAIGNS.c_str(), folder.c_str());
+        else g_campaigns.push_back(c);
+    }
     std::sort(g_campaigns.begin(), g_campaigns.end(),
               [](const Campaign& a, const Campaign& b) { return lstrcmpiA(a.title.c_str(), b.title.c_str()) < 0; });
     std::string names;
-    for (const Campaign& c : g_campaigns) names += (names.empty() ? "" : ", ") + c.folder + " (" + std::to_string(c.places) + ")";
+    for (const Campaign& c : g_campaigns)
+        names += (names.empty() ? "" : ", ") + c.folder + " (" + std::to_string(c.places) + (same(c.dir, "maps\\" + c.folder) ? ", the old place" : "") + ")";
     patch::log("campaigns: %u found%s%s", static_cast<unsigned>(g_campaigns.size()), names.empty() ? "" : ": ", names.c_str());
 }
 
@@ -260,19 +289,35 @@ std::string mission_of(const Campaign* c, int m) {
     return c && m >= 1 && m <= c->places ? c->maps[m - 1] : "";
 }
 
-// maps\<campaign>\<map>\<map>.map of a campaign's place, any case: the campaign's folder and the place (1 ...);
+// The folder of the campaign a game path lies in: maps\custom_story\<campaign>\... (`dir` that folder's game
+// path, `rest` what follows it), or maps\<campaign>\... of the old place when that folder holds a campaign.ini;
 // false for any other path.
+bool campaign_of_path(const std::string& path, std::string& dir, std::string& folder, std::string& rest) {
+    const std::string root = CAMPAIGNS + "\\";
+    std::string base;
+    if (path.size() > root.size() && same(path.substr(0, root.size()), root)) base = root;
+    else if (path.size() > 5 && same(path.substr(0, 5), "maps\\")) base = "maps\\";
+    else return false;
+    const size_t a = path.find('\\', base.size());
+    if (a == std::string::npos || a == base.size()) return false;
+    folder = path.substr(base.size(), a - base.size());
+    dir = path.substr(0, a);
+    rest = path.substr(a + 1);
+    if (base.size() == 5 && !old_place(folder)) return false;
+    return exists(dir + "\\" + INI);
+}
+
+// <campaign folder>\<map>\<map>.map of a campaign's place, any case: the campaign's folder name and the place
+// (1 ...); false for any other path.
 bool place_of_path(const std::string& path, std::string& campaign, int& place) {
-    if (path.size() < 6 || !same(path.substr(0, 5), "maps\\")) return false;
-    const std::string rest = path.substr(5);
-    const size_t a = rest.find('\\');
-    if (a == std::string::npos || a == 0) return false;
-    const size_t b = rest.find('\\', a + 1);
-    if (b == std::string::npos || rest.find('\\', b + 1) != std::string::npos) return false;
-    const std::string folder = rest.substr(0, a), map = rest.substr(a + 1, b - a - 1);
+    std::string dir, folder, rest;
+    if (!campaign_of_path(path, dir, folder, rest)) return false;
+    const size_t b = rest.find('\\');
+    if (b == std::string::npos || b == 0 || rest.find('\\', b + 1) != std::string::npos) return false;
+    const std::string map = rest.substr(0, b);
     if (!same(rest.substr(b + 1), map + ".map")) return false;
     Campaign c;
-    if (!read_campaign(folder, c)) return false;
+    if (!read_campaign(dir, folder, c)) return false;
     for (int n = 1; n <= c.places; ++n)
         if (!c.maps[n - 1].empty() && same(c.maps[n - 1], map)) {
             campaign = c.folder;
@@ -298,14 +343,17 @@ void push_text(uint8_t* world, std::string text) {
 
 }  // namespace
 
+// A folder of maps\ that holds a campaign at the old place (maps\<folder>\campaign.ini): not a custom map.
 bool campaign_folder_named(const std::string& folder) {
-    return !folder.empty() && plain_name(folder) && exists("maps\\" + folder + "\\" + INI);
+    return !folder.empty() && plain_name(folder) && old_place(folder) && exists("maps\\" + folder + "\\" + INI);
 }
 
+// A file of the players' campaigns: anything in maps\custom_story\, or in a campaign's folder at the old place.
 bool campaign_map_path(const std::string& path) {
-    if (path.size() < 6 || !same(path.substr(0, 5), "maps\\")) return false;
-    const size_t a = path.find('\\', 5);
-    return a != std::string::npos && campaign_folder_named(path.substr(5, a - 5));
+    const std::string root = CAMPAIGNS + "\\";
+    if (path.size() > root.size() && same(path.substr(0, root.size()), root)) return true;
+    std::string dir, folder, rest;
+    return campaign_of_path(path, dir, folder, rest);
 }
 
 bool campaign_mission_path(const std::string& path) {
@@ -464,7 +512,7 @@ bool campaigns_extern(uint8_t* world, int function) {
     const int m = pop_int(world);
     const Campaign* c = campaign_at(pop_int(world));
     const std::string map = mission_of(c, m);
-    const std::string dir = map.empty() ? "" : "maps\\" + c->folder + "\\" + map;
+    const std::string dir = map.empty() ? "" : c->dir + "\\" + map;
     switch (what) {
     case FOLDER: push_text(world, c ? c->folder : ""); break;
     case TITLE: push_text(world, c ? c->title : ""); break;
@@ -475,6 +523,7 @@ bool campaigns_extern(uint8_t* world, int function) {
         break;
     case MISSION_PROBLEM: push_text(world, map.empty() ? "" : map_folder_problem(dir, map, true)); break;
     case MISSION_MAP: push_text(world, map.empty() ? "" : dir + "\\" + map + ".map"); break;
+    case MISSION_DIR: push_text(world, dir); break;
     default: push_text(world, ""); break;
     }
     return true;

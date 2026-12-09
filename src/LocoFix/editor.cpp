@@ -139,7 +139,7 @@ void edit_log_building_posts(const char* tag);   // editor_edit.cpp: test mode -
 void test_cursor_to_middle(HWND window);   // test.cpp
 std::string editor_new_map_title();   // below: the new map's title until it is saved
 
-bool campaign_map_path(const std::string& map);   // campaigns.cpp: a file of a players' campaign (maps\<campaign>\...)
+bool campaign_map_path(const std::string& map);   // campaigns.cpp: a file of a players' campaign (maps\custom_story\...)
 
 namespace {
 
@@ -1351,7 +1351,7 @@ bool resize_current(HWND window, int w, int h) {
 
 // A map of the game's own folders (the campaign's maps\lNN\, POLIGON and the template, which an update
 // writes again): not saved over by Ctrl+S or Run the level, not resized, not exported, not
-// overwritten by an import. A map of a players' campaign (maps\<campaign>\<map>\, campaigns.cpp) is
+// overwritten by an import. A map of a players' campaign (maps\custom_story\<campaign>\<map>\, campaigns.cpp) is
 // treated the same: it opens and plays as a custom map, and is saved only under a name of its own.
 bool game_folder_map(const std::string& map) {
     std::string lower = map;

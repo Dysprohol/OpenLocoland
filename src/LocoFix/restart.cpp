@@ -33,7 +33,7 @@
 // title, its pages and the start button -, so the author sees what a player will see before the play; the
 // menu asks for it once:
 //
-//   extern EditorBriefing() 210;              // the folder of the map to brief, "" when there is none
+//   extern EditorBriefing(int what=0) 210;    // the folder of the map to brief, "" when there is none; 1 its file
 //   extern CustomMapTitle(string folder) 211;   // the title the custom maps page gives that map
 //
 // With it the menu's first load is not the way back: the editor comes back when the menu loads after a
@@ -224,8 +224,13 @@ void restart_after_script_error() {
     }
 }
 
-// EditorBriefing() (custom_maps.cpp, extern 210): the folder of --briefing's map, the first time it is asked;
-// "" after that and without the switch.
+// EditorBriefing(1): the file of --briefing's map once EditorBriefing() took it, "" before and without the switch -
+// a campaign's map lies two folders deeper (maps\custom_story\<campaign>\<map>\<map>.map), so the menu cannot make
+// its file from the folder as it does a custom map's.
+std::string restart_briefing_map() { return g_briefing_asked ? g_briefing : ""; }
+
+// EditorBriefing() (custom_maps.cpp, extern 210): the folder of --briefing's map under maps\ (a campaign's map:
+// custom_story\<campaign>\<map>), the first time it is asked; "" after that and without the switch.
 std::string restart_briefing_take() {
     if (g_briefing_asked || g_briefing.empty()) return "";
     g_briefing_asked = true;

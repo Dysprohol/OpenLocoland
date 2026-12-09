@@ -47,6 +47,7 @@ std::string map_ground_image_of(const std::string& map_bytes);                //
 bool set_map_ground_image(const std::string& map, const std::string& image);  // editor_newmap.cpp
 bool editor_mode_on();                                                         // editor.cpp
 std::string restart_briefing_take();                                           // restart.cpp: EditorBriefing()
+std::string restart_briefing_map();                                            // restart.cpp: EditorBriefing(1)
 bool campaign_folder_named(const std::string& folder);                         // campaigns.cpp
 bool campaign_mission_path(const std::string& path);                           // campaigns.cpp
 void campaigns_level_loading(const char* map);                                 // campaigns.cpp
@@ -250,7 +251,7 @@ std::string define_text(const std::string& script, const char* name) {
 
 bool game_folder(const std::string& f) {
     return campaign_folder(f) || same(f, "script") || same(f, "outro") || same(f, "sandbox") || same(f, "template") ||
-           scratch_folder(f) || campaign_folder_named(f);
+           scratch_folder(f) || same(f, CAMPAIGNS_FOLDER) || campaign_folder_named(f);
 }
 
 std::string name_title(const std::string& name) {
@@ -369,7 +370,8 @@ std::vector<Entry> scan() {
     std::vector<std::string> found;
     for (const std::string& folder : entries("maps", true)) {
         if (campaign_folder(folder) || same(folder, "script") || same(folder, "outro") || same(folder, "template") ||
-            scratch_folder(folder) || campaign_folder_named(folder))   // a players' campaign: the campaigns page's
+            scratch_folder(folder) || same(folder, CAMPAIGNS_FOLDER) ||   // the players' campaigns: the campaigns page's
+            campaign_folder_named(folder))                               // one at the old place too
             continue;
         bring_in_line(folder);
         if (custom_map_exists(folder)) found.push_back(folder);
@@ -430,6 +432,13 @@ std::string pop_text(uint8_t* world) {
     if (count <= 0) return "";
     const sv::Value& top = values[--count];
     return (top.flags & 1) && top.text ? top.text : "";
+}
+
+int pop_int(uint8_t* world) {
+    int32_t& count = *reinterpret_cast<int32_t*>(world + WORLD_SCRIPT_COUNT);
+    auto* values = *reinterpret_cast<sv::Value**>(world + WORLD_SCRIPT_VALUES);
+    if (count <= 0) return 0;
+    return sv::ToInt(values[--count]);
 }
 
 std::string menu_text(const char* text) {   // capitals in the pack's code page: the menu's fonts have no small letters
@@ -496,6 +505,8 @@ std::string map_name_problem(const std::string& name) {
         starts_with_ci(name, "_new") || run_folder(name))
         return ui_text("NameGame", "This is the name of a folder of the game (the campaign's l01-l20, script, outro, sandbox, "
                                    "template) or of the editor's scratch (_new..., _run).");
+    if (same(name, CAMPAIGNS_FOLDER))
+        return ui_text("NameCampaigns", "custom_story is the folder of the players' campaigns.");
     if (campaign_folder_named(name))
         return ui_text("NameCampaign", "This is the folder of a campaign (its campaign.ini): its maps are in its subfolders.");
     return "";
@@ -510,7 +521,12 @@ bool custom_map_exists(const std::string& folder) {
     return !folder.empty() && exists("maps\\" + folder + "\\" + folder + ".map");
 }
 
-std::string custom_map_title(const std::string& folder) { return title_of(folder); }
+std::string custom_map_title(const std::string& folder) {
+    // a folder deeper in maps\ (a campaign's map played from the editor, custom_story\<campaign>\<map>): its name's
+    // title, as the campaign's page gives it
+    const size_t slash = folder.find_last_of('\\');
+    return slash == std::string::npos ? title_of(folder) : name_title(folder.substr(slash + 1));
+}
 
 bool game_map_folder(const std::string& folder) { return game_folder(folder); }
 
@@ -525,7 +541,8 @@ void custom_maps_list() {
 }
 
 std::string custom_map_problem(const std::string& folder, bool menu) {
-    return map_folder_problem("maps\\" + folder, folder, menu);
+    // a folder deeper in maps\ (a campaign's map played from the editor): its map is named after its last part
+    return map_folder_problem("maps\\" + folder, folder.substr(folder.find_last_of('\\') + 1), menu);
 }
 
 std::string map_folder_problem(const std::string& dir, const std::string& folder, bool menu) {
@@ -696,7 +713,8 @@ std::string custom_folder_of(const std::string& map) {
     return folder;
 }
 
-// The same for a map of a players' campaign (maps\<campaign>\<map>\<map>.map, campaigns.cpp): its folder, else "".
+// The same for a map of a players' campaign (maps\custom_story\<campaign>\<map>\<map>.map, or maps\<campaign>\... of
+// the old place: campaigns.cpp): its folder, else "".
 std::string campaign_map_folder_of(const std::string& map) {
     if (!campaign_mission_path(map)) return "";
     const size_t slash = map.find_last_of('\\');
@@ -767,9 +785,12 @@ bool custom_maps_extern(uint8_t* world, int function) {
         return true;
     }
     if (function == EXTERN_EDITOR_BRIEFING || function == EXTERN_TITLE) {
-        // EditorBriefing(): the map File > Play the map plays (restart.cpp --briefing), once - the menu opens its
-        // briefing; CustomMapTitle(folder): the title the page gives a map, over that briefing
-        std::string text = function == EXTERN_TITLE ? custom_map_title(pop_text(world)) : restart_briefing_take();
+        // EditorBriefing(what): the map File > Play the map plays (restart.cpp --briefing) - what 0 its folder under
+        // maps\, once: the menu opens its briefing; what 1 its file; CustomMapTitle(folder): the title the page gives
+        // a map, over that briefing
+        std::string text = function == EXTERN_TITLE ? custom_map_title(pop_text(world))
+                           : pop_int(world) == 1   ? restart_briefing_map()
+                                                   : restart_briefing_take();
         char* p = &text[0];
         if (text.empty()) p = const_cast<char*>("");
         reinterpret_cast<PushString_t>(SCRIPT_PUSH_STRING)(script, nullptr, &p);

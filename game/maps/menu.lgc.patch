@@ -66,7 +66,7 @@
 +#define HUB_Y        -60    // the first row
 +#define CREDITS_LIST  "maps\\menu5.lst"
 +#define THANKS_LIST   "maps\\thanks.lst"
-+// The CUSTOM CAMPAIGNS page: the players' campaigns (docs/dev/formats.md "Campaigns") - a folder of maps\
++// The CUSTOM CAMPAIGNS page: the players' campaigns (docs/dev/formats.md "Campaigns") - a folder of maps\custom_story\
 +// with a campaign.ini, its maps in subfolders. LocoFix finds them and reads their files (CampaignCount ...,
 +// src/LocoFix/campaigns.cpp, externs 232-238). The page lists the campaigns, a row each; a click (or up /
 +// down and Enter) opens one as the game's strategic map shows its missions: a point a mission on a way
@@ -337,7 +337,7 @@
 +// File > Play the map in the editor (src/LocoFix/restart.cpp --briefing): EditorBriefing() (210) gives once the
 +// folder of the map played, whose briefing the menu opens at its start as this page does - a player's way into
 +// the map, so the author sees the briefing before the play; CustomMapTitle(folder) (211) its title on this page.
-+extern EditorBriefing() 210;
++extern EditorBriefing(int what=0) 210;   // 0 the folder under maps\ (once), 1 its map's file
 +extern CustomMapTitle(string folder) 211;
 +// Reads the list: counts its maps (custom_count) and keeps the custom_rows of them from
 +// custom_top on (custom_shown), keeping custom_top within the list.
@@ -805,7 +805,7 @@
 +  camp_mission=m;
 +  active_map=CampaignMissionMap(camp_open,m);
 +  custom_selected="";
-+  brief_list="maps\\"+CampaignFolder(camp_open)+"\\"+f+"\\brief.lst";
++  brief_list=CampaignText(camp_open,m,7)+"\\brief.lst";   // its map's folder
 +  brief_title=CampaignMissionTitle(camp_open,m);
 +  curr_page=0;
 +  KillCampMenu();
@@ -1018,7 +1018,7 @@
 +        {
 +           EnableButtons(MENU_CUSTOM);
 +           SetMenuState(MENU_CUSTOM);
-+           active_map="maps\\"+custom_selected+"\\"+custom_selected+".map";
++           active_map=EditorBriefing(1);   // its file: a campaign's map lies deeper in maps
 +           brief_list="maps\\"+custom_selected+"\\brief.lst";
 +           brief_title=CustomMapTitle(custom_selected);
 +           curr_page=0;
