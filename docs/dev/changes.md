@@ -1974,6 +1974,21 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       published v0.2.15-beta.1 Setup with mission 1 won: one Alternative Story, mission 1 still won, the old
       folder gone, the high score table byte for byte at the new place; with a file of the player's in the old
       folder: the folder kept whole, still one Alternative Story on the page.
+  177. a train arrival comes in with the Arrivals panel's first car first, from any entry (the arrivals' runner of
+      `editor_mission.cpp` and `map_tool.py`, `ArrivalNext`, `ArrivalInward`, `edit_arrival_ways`; the maintainer's
+      report of 2026-12-09: arrivals "should always come in the order set in the editor, not change their layout
+      once the mission starts"). The engine laid an arrival's second car on either side of the first one, and the
+      rest beyond it, so a train came in with its first car first or last - by the entry, and at one entry not the
+      same each time. The editor now writes each entry's way into the map (along its entry line) and whether the
+      track goes on out of the map; the runner makes the second car on the first one's outer half, where the engine
+      lays it out of the map, and makes a train from its last car where the track ends at the entry. Should the
+      second car still come the other way, the two cars are taken away and the train is made again from its other
+      end (a moment later, with the game's TRAIN DESTROYED for the two). Checked in the test rig, cars 5,20,25,85
+      driven in from five entries of Road to home (past the west edge and the north-west corner) and five of foundry
+      (past the north-east corner): before, the locomotive came in last at six of the nine that came in (two of four on Road to
+      home, four of five on foundry); after, first at all nine, made again once at one foundry entry; the arrivals' list kept its order and numbers
+      after a save and a load. A map saved before keeps its runner and the order it gave until it is saved again;
+      Run the level writes the new one.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

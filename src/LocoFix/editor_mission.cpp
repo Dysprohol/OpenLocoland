@@ -59,6 +59,7 @@ bool editor_unsaved_map(const std::string& map);   // editor.cpp: the editor's n
 std::vector<UnitUnlock> edit_place_unlocks(std::vector<UnitUnlock>& unlocks);   // editor_edit.cpp: the factories' places now, the units to write
 std::string language_file(const std::string& path);   // language.cpp: the pack's copy of a file
 std::vector<int> edit_place_plans(std::vector<FactoryTrain>& plans);   // editor_edit.cpp: the plans' factories now, their armies
+std::vector<std::pair<POINT, POINT>> edit_arrival_ways(const std::vector<Arrival>& list);   // editor_edit.cpp: each entry's points in and out
 int unit_price(int nvid);   // depot_rows.cpp: a unit's price in a factory
 const char* object_name(int nvid);   // editor_panel.cpp: the palette's (the game's) name of an object
 
@@ -610,6 +611,12 @@ void read_trains(const Parsed& p, Mission& m) {
 //                                      arrival_head[]  its first car made; arrival_at_x/y[]  where the
 //                                      last one was made; arrival_since[]  when it last got a car
 //                                      (while a wave waits at a blocked entry: when it began, + 1)
+//                                      arrival_in_x/y[]  a rail point a car's length in from an entry
+//                                      past the edge, on the way into the map; arrival_out_x/y[]  a
+//                                      point 8 px out along its other link, 0,0 where the track ends
+//                                      there (map points, as Create takes them; all 0 for an entry on
+//                                      the map); arrival_rev[]  1 while a train is made from its last
+//                                      car, + 2 for each time it was made again (ArrivalTry)
 // each with a 0 after the last column (an array is never empty). The runner is the script's block
 // "// <editor arrivals>" (ARRIVALS_RUNNER: the same in every map, so a map exported to another game
 // runs as it is), called from the block "// <editor tact>" after main()'s TrainsTact().
@@ -624,9 +631,10 @@ const char* const ARRIVALS_RUNNER[] = {
     "// makes a train - each by Create on an occupied place, where the engine lays it on the nearest free",
     "// track and couples it -, the first on the entry's rail point, each next one on the place of the",
     "// last one, so the engine lays it behind the last car and the train keeps its order (ArrivalTry);",
-    "// the train gets its order once all its cars are in it: the enemy's goes to the AI (TrainsTact)",
-    "// with its task, the others' first car gets the order to drive to arrival_to. An arrival without",
-    "// its entry (0,0) never comes.",
+    "// the panel's first car comes into the map first, whatever the entry (ArrivalNext, ArrivalInward).",
+    "// The train gets its order once all its cars are in it: the enemy's goes to the AI (TrainsTact) with",
+    "// its task, the others' first car gets the order to drive to arrival_to. An arrival without its",
+    "// entry (0,0) never comes.",
     "// ArrivalsLeft(army): the waves of an army still to come.",
     "ArrivalTrains(int army)",
     "{",
@@ -783,12 +791,25 @@ const char* const ARRIVALS_RUNNER[] = {
     "          n++;",
     "  return n;",
     "}",
+    "// ArrivalRev(i): arrival i's train is being made from its last car (arrival_rev odd).",
+    "ArrivalRev(int i)",
+    "{",
+    "  return arrival_rev[i]-arrival_rev[i]/2*2;",
+    "}",
     "// ArrivalCar(i,j,x,y,z): the car j of arrival i's train made at x, y (its height in it), z, in its",
-    "// army; arrival_car and arrival_at_x/y: that car and where the engine laid it.",
+    "// army - counted from the train's last car while ArrivalRev; arrival_car and arrival_at_x/y: that",
+    "// car and where the engine laid it.",
     "ArrivalCar(int i,int j,int x,int y,int z)",
     "{",
-    "  int u;",
+    "  int u,k,n;",
     "  arr_gettype(temp_array,arrival_type[i]);",
+    "  if( ArrivalRev(i) )",
+    "  {",
+    "    n=0;",
+    "    for( k=0; k<30 && temp_array[k]; k++ )",
+    "      n++;",
+    "    j=n-1-j;",
+    "  }",
     "  u=Create(temp_array[j],x,y,z);",
     "  if( !u )",
     "    return 0;",
@@ -800,9 +821,40 @@ const char* const ARRIVALS_RUNNER[] = {
     "  arrival_at_y[i]=GetY(u);",
     "  return u;",
     "}",
+    "// ArrivalNext(i,u): the second car of arrival i's train, made on its first car u 16 px from its middle",
+    "// away from arrival_in_x/y (towards it where the track ends at the entry): on an occupied place the",
+    "// engine lays a car at the end of the train nearer the place, and on the lone first car's middle at",
+    "// either end. The same place when the train is made again from its other end, as the engine lays it",
+    "// the same way then. On u's middle for an entry on the map.",
+    "ArrivalNext(int i,int u)",
+    "{",
+    "  int x,y,d,k;",
+    "  x=GetX(u);",
+    "  y=GetY(u);",
+    "  d=SizeTo(u,arrival_in_x[i],arrival_in_y[i]);",
+    "  if( (arrival_in_x[i] || arrival_in_y[i]) && d>0 )",
+    "  {",
+    "    k=16;",
+    "    if( !arrival_out_x[i] && !arrival_out_y[i] )",
+    "      k=-16;",
+    "    x=x+(x-arrival_in_x[i])*k/d;",
+    "    y=y+(y-arrival_in_y[i])*k/d;",
+    "  }",
+    "  return ArrivalCar(i,1,x,y,GetZ(u));",
+    "}",
+    "// ArrivalInward(i,u): car u, the second one made of arrival i's train, lies on the way into the map",
+    "// (nearer arrival_in_x/y, a car's length in from the entry, than the entry) - at this entry the",
+    "// engine lays the cars into the map, so the first one made would come in last. 0 for an entry on",
+    "// the map (arrival_in_x/y 0,0).",
+    "ArrivalInward(int i,int u)",
+    "{",
+    "  if( !arrival_in_x[i] && !arrival_in_y[i] )",
+    "    return 0;",
+    "  return SizeTo(u,arrival_in_x[i],arrival_in_y[i])<SizeTo(u,arrival_x[i],arrival_y[i]+arrival_z[i]);",
+    "}",
     "// ArrivalDone(i,t): the train of arrival i is made (arrival_head is in it): its order, given to its",
-    "// first car, its message and the log - the cars planned, then its cars from the first one made,",
-    "// and when it is not whole, how many of them came.",
+    "// first car, its message and the log - the cars planned, then its cars from the one that comes in",
+    "// first, and when it is not whole, how many of them came.",
     "ArrivalDone(int i,int t)",
     "{",
     "  int j,k,n,u;",
@@ -855,7 +907,10 @@ const char* const ARRIVALS_RUNNER[] = {
     "  s=\" cars \"+s;",
     "  s=\"ARRIVAL \"+itoa(i+1)+\" army \"+itoa(arrival_army[i])+\" wave \"+itoa(arrival_done[i])+\" at \"+itoa(t)+\" s task \"+itoa(arrival_task[i])+\" slot \"+itoa(k)+s;",
     "  Log(s);",
-    "  MissionCarsFrom(u,arrival_head[i]);",
+    "  if( ArrivalRev(i) )   // made from its last car: the last one made comes in first",
+    "    MissionCarsFrom(u,arrival_car[i]);",
+    "  else",
+    "    MissionCarsFrom(u,arrival_head[i]);",
     "  s=\"ARRIVAL \"+itoa(i+1)+\" made \"+mission_cars;",
     "  if( mission_count<n )",
     "    s=s+\" - not whole: \"+itoa(mission_count)+\" of its \"+itoa(n)+\" cars, sent as it is\";",
@@ -871,9 +926,25 @@ const char* const ARRIVALS_RUNNER[] = {
     "// made again a second later; after 30 s without a car the train goes as it is. The train gets its",
     "// order once it is whole and stands - pushed off the entry's line, 30 s at most. A wave waits while",
     "// a train stands within 180 px of the entry (the log says so once) or the AI has its 16 trains.",
+    "// The second car is made on the first one's outer half (ArrivalNext), so the engine lays it out of the",
+    "// map and the first car comes in first; where the track ends at the entry the train can only grow",
+    "// into the map and is made from its last car (arrival_rev 1), the second car on the first one's inner",
+    "// half. Should the second car still lie the other way (ArrivalInward), the two are taken away (the",
+    "// game says TRAIN DESTROYED for them) and the train is made again a second later from its other end,",
+    "// its second car on the same place, which the engine lays the same way - at most twice a wave.",
     "ArrivalTry(int i,int t)",
     "{",
     "  int h,u,v,x,y,go;",
+    "  if( arrival_part[i]<0 )   // made again from its other end (ArrivalInward), the wave begun and paid",
+    "  {",
+    "    h=ArrivalCar(i,0,arrival_x[i],arrival_y[i]+arrival_z[i],arrival_z[i]);",
+    "    if( !h )",
+    "      return 0;",
+    "    arrival_head[i]=h;",
+    "    arrival_part[i]=1;",
+    "    arrival_since[i]=t;",
+    "    return 0;",
+    "  }",
     "  if( arrival_part[i] )   // a train being made",
     "  {",
     "    h=arrival_head[i];",
@@ -894,10 +965,22 @@ const char* const ARRIVALS_RUNNER[] = {
     "        return 0;",
     "      x=arrival_at_x[i];",
     "      y=arrival_at_y[i];",
-    "      v=ArrivalCar(i,arrival_part[i],GetX(u),GetY(u),GetZ(u));",
+    "      if( arrival_part[i]==1 )",
+    "        v=ArrivalNext(i,u);",
+    "      else",
+    "        v=ArrivalCar(i,arrival_part[i],GetX(u),GetY(u),GetZ(u));",
     "      if( v )",
     "        if( Action(h,ACT_IN_TRAIN,v,0) )",
     "        {",
+    "          if( arrival_part[i]==1 && arrival_rev[i]<4 && ArrivalInward(i,v)!=ArrivalRev(i) )",
+    "          {",
+    "            Destroy(v);",
+    "            Destroy(h);",
+    "            arrival_rev[i]=arrival_rev[i]+3-2*ArrivalRev(i);",
+    "            arrival_part[i]=-1;",
+    "            Log(\"ARRIVAL \"+itoa(i+1)+\" at \"+itoa(t)+\" s: its second car came the other way at its entry - made again from its other end\");",
+    "            return 0;",
+    "          }",
     "          arrival_part[i]=arrival_part[i]+1;",
     "          arrival_since[i]=t;",
     "          return 0;",
@@ -947,6 +1030,9 @@ const char* const ARRIVALS_RUNNER[] = {
     "  if( arrival_army[i]==1 )",
     "    if( find_num()<0 )",
     "      return 0;",
+    "  arrival_rev[i]=0;",
+    "  if( (arrival_in_x[i] || arrival_in_y[i]) && !arrival_out_x[i] && !arrival_out_y[i] )",
+    "    arrival_rev[i]=1;   // the track ends at the entry: the train grows into the map",
     "  h=ArrivalCar(i,0,arrival_x[i],arrival_y[i]+arrival_z[i],arrival_z[i]);",
     "  if( !h )",
     "    return 0;",
@@ -3498,6 +3584,14 @@ std::vector<std::string> settings_block(const Mission& m, const ArrivalsState& a
         column("arrival_at_x", [](size_t) { return std::string("0"); });
         column("arrival_at_y", [](size_t) { return std::string("0"); });
         column("arrival_since", [](size_t) { return std::string("0"); });
+        // the way into the map from each entry past the edge and the point out of it, so the runner brings the
+        // panel's first car in first (ArrivalNext, ArrivalInward)
+        const std::vector<std::pair<POINT, POINT>> ways = edit_arrival_ways(l);
+        column("arrival_in_x", [&](size_t i) { return std::to_string(i < ways.size() ? ways[i].first.x : 0); });
+        column("arrival_in_y", [&](size_t i) { return std::to_string(i < ways.size() ? ways[i].first.y : 0); });
+        column("arrival_out_x", [&](size_t i) { return std::to_string(i < ways.size() ? ways[i].second.x : 0); });
+        column("arrival_out_y", [&](size_t i) { return std::to_string(i < ways.size() ? ways[i].second.y : 0); });
+        column("arrival_rev", [](size_t) { return std::string("0"); });
         // the push lines of main() once more, as data: the runner's CaptureTact finds each neutral
         // factory's and repair point's own line and captures where the missions do (MAP_RULES.md 7);
         // push_of_x/y[]: the building each line is the own line of (its map point, 0 for none - the

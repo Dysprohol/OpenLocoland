@@ -659,8 +659,35 @@ rail point, each next one with `Create` on the place of the last car made (`arri
 The authors put every car on the one point, and the engine lays a new car behind the train's last car
 only when it lies nearer that end, turning the train round when it lies nearer its first car - so their
 way gives 20,5,20 as 5,20,20 and 5,20,25,80,85 as 80,25,5,20,85 (seen in play, on the reporter's entry
-and on the map); on the last car's place every car is laid behind it and the train keeps its order. The
-next car comes at once while the train stands, and while the entry's push line moves it (`ACT_GET_SPEED`)
+and on the map); on the last car's place every car is laid behind it and the train keeps its order. **The
+cars' order** (the maintainer's report of 2026-12-09: arrivals "should always come in the order set in the editor,
+not change their layout once the mission starts"): the panel's first car is the one that comes into the map
+first, whatever the entry and its direction. The engine lays a car made on an occupied place at the end of the
+train nearer that place, and the second car, made on the lone first car's middle, at either end - by the link
+`Create` put the first one on, not the same at one entry each time -, every next car beyond it; a train came in
+with its first car first or last: on Road to home (the report's map) the locomotive of 5,20,25,85 led at the entry
+-159,329 but came in last at -177,-120 (the report's), the map's own 20,5,82 came in 82 first at -213,-132, and at
+-142,-95 the first car led in the map as it was and came last once the test's arrivals were put in and the level
+run from the editor; on foundry, past the north-east corner, 5,20,25,85 came in last at four of five entries. The
+editor now writes each entry's way into the map (`edit_arrival_ways`): `arrival_in_x/y[]`, the rail point 48 px of
+track in from an entry past the edge along the entry's line - which pushes the train in - or, without one, along
+`entry_way`, and `arrival_out_x/y[]`, a point 8 px out along the entry's other link (0,0 where the track ends at the
+entry; all 0 for an entry on the map). The runner makes the second car 16 px from the first one's middle away from
+`arrival_in` (`ArrivalNext`), so the train grows out of the map and its first car comes in first; where the track
+ends at the entry it can only grow into the map, and the train is made from its last car (`arrival_rev[]`,
+`ArrivalRev`, `ArrivalCar` counting from the last car), the second car towards `arrival_in`. Should the second car
+still lie the other way (`ArrivalInward`: nearer `arrival_in` than the entry, or not), the two cars are taken away
+and the train is made again a second later from its other end, its second car on the same place, where the engine
+lays it the same way - at most twice a wave. That costs a moment and the game's TRAIN DESTROYED for the two cars
+(`Destroy` is the object's Delete, and the engine's TrainDestroy event shows the message; no wreck), which is why it
+is the fallback and not the way. The `made` line of the log lists the cars from the one that comes in first, and a
+`made again` line says when the fallback ran. An entry on the map has no way in, and its train keeps the engine's
+order. A map saved before keeps its runner, and the order it gave, until it is saved again (Run the level writes
+the new one). Checked in the test rig (record of the units every 2 s, the car ahead as each train drove in): after
+the change the locomotive came in first at all nine entries that brought a train, the fallback ran once (foundry's
+3550,86); the arrivals' list kept its order and numbers after a save and a load, in the old build too - the
+report's "layout" is the cars' order, not the list's.
+The next car comes at once while the train stands, and while the entry's push line moves it (`ACT_GET_SPEED`)
 only once the last car has left its place by 40 px, so a long train does not reach back past the end of
 the track behind the entry: a lone car is not pushed (seen: the first car stood on the reporter's entry
 until the second came), two are, and the cars are laid behind the entry - it needs the track of two
