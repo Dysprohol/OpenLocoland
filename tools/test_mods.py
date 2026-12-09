@@ -392,14 +392,12 @@ WARN_CASES["in-step"] = ({"s": mod("S", objects__tsv=WARN_HEAD.replace("\timageF
                  "u": mod("U", objects__tsv="nvid\tsyncWithParent\n26\tyes\n")},
                 ["s: on - 4 new objects, 0 new weapons, 0 new sounds, 40 values - no animation rows, so STAND 1 (a frame a "
                  "direction): lone, post, post_light, quiet",
-                 "s:26: syncWithParent: starts on the frame of the type it is linked on (25), so the two animate in step",
-                 "s:post_light: syncWithParent: starts on the frame of the type it is linked on (s:post), so the two animate in "
-                 "step",
-                 "s:lone: syncWithParent: starts on the frame of the type it is linked on (s:quiet), so the two animate in step",
+                 "s:26: syncWithParent: starts on the frame of the type it is linked on (25); the two stay in step when their pictures change frame at the same pace (LocoFix.log says it for each pair)",
+                 "s:post_light: syncWithParent: starts on the frame of the type it is linked on (s:post); the two stay in step when their pictures change frame at the same pace (LocoFix.log says it for each pair)",
+                 "s:lone: syncWithParent: starts on the frame of the type it is linked on (s:quiet); the two stay in step when their pictures change frame at the same pace (LocoFix.log says it for each pair)",
                  "t: on - 3 new objects, 0 new weapons, 0 new sounds, 434 values",
                  "t:alone: syncWithParent: no type links it (linkNvid) - it is nobody's part, so the value does nothing",
-                 "t:post.link: syncWithParent: starts on the frame of the type it is linked on (t:post), so the two animate in "
-                 "step",
+                 "t:post.link: syncWithParent: starts on the frame of the type it is linked on (t:post); the two stay in step when their pictures change frame at the same pace (LocoFix.log says it for each pair)",
                  "u: not loaded - objects.tsv:2: syncWithParent 'yes': not a number"])
 
 

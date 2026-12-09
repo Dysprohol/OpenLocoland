@@ -2375,7 +2375,7 @@ inline void in_step_lines(const State& st, const std::string& name, const std::m
         }
         std::string names;
         for (const int p : parents) names += (names.empty() ? "" : ", ") + (mine.count(p) ? name + ":" + mine[p] : shown_of(st, 0, p));
-        out.push_back(shown + ": syncWithParent: starts on the frame of the type it is linked on (" + names + "), so the two animate in step");
+        out.push_back(shown + ": syncWithParent: starts on the frame of the type it is linked on (" + names + "); the two stay in step when their pictures change frame at the same pace (LocoFix.log says it for each pair)");
     }
 }
 

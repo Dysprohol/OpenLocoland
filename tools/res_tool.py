@@ -2444,8 +2444,8 @@ def in_step_lines(st, name, own_objects):
         parents = sorted({o[0] for o in st.objects if struct.unpack_from("<i", o[2], OBJ_OFFSETS["linkNvid"])[0] == n})
         if parents:
             names = ", ".join(f"{name}:{mine[p]}" if p in mine else st.shown("objects", p) for p in parents)
-            out.append(f"{shown}: syncWithParent: starts on the frame of the type it is linked on ({names}), so the two animate "
-                       "in step")
+            out.append(f"{shown}: syncWithParent: starts on the frame of the type it is linked on ({names}); the two stay in step when "
+                       "their pictures change frame at the same pace (LocoFix.log says it for each pair)")
         else:
             out.append(f"{shown}: syncWithParent: no type links it (linkNvid) - it is nobody's part, so the value does nothing")
     return out

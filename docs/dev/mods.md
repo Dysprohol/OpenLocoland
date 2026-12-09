@@ -387,7 +387,9 @@ its animation as the parent's is (modulo the part's own frame count) and the par
   from its end, and a part is added after its parent, so in one layer it usually is; one frame apart otherwise); not
   looked at in the game.
 - *The report.* `logs\mods.txt` says each type given it: "blinking-post:post_light: syncWithParent: starts on the
-  frame of the type it is linked on (blinking-post:post), so the two animate in step", or for a type no type links (its
+  frame of the type it is linked on (blinking-post:post); the two stay in step when their pictures change frame at the
+  same pace (LocoFix.log says it for each pair)" - the report does not read the pictures, so whether a pair stays
+  together is said by the game itself, in LocoFix.log's `linked phase:` line - or for a type no type links (its
   `linkNvid`, after the mod is applied) "...: syncWithParent: no type links it (linkNvid) - it is nobody's part, so the
   value does nothing" - the mod loads. A value that is not a number leaves the mod out, as any. `test_mods.py` case
   `in-step` and the example `blinking-post` check both readers alike.
