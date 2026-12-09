@@ -14,7 +14,8 @@ mods_merge.h the same), which is that tool's format, not our fields.
 
 Kinds: i int, h int shown in hex, f float, c class (CLASS_NAMES), b raw bytes in hex (`size` of them), t text,
 p byte, u o w e sets of bits (SPRITE_TYPES, OBJECT_FLAGS, WEAPON_FLAGS, BEHAVES). Offsets: an object's in the part of
-its record after its name (-1 its name, -2 its picture's file), an animation's the number of its 17 values' block, a
+its record after its name (-1 its name, -2 its picture's file, -3 OWN: not in the record, OpenLocoland's own value kept
+beside it by the merge and read by LocoFix), an animation's the number of its 17 values' block, a
 weapon's in its record, a sound's file the number of the file (0-7).
 """
 import json
@@ -66,6 +67,7 @@ ANIMATIONS = ["STAND", "STOP_MOVE", "GO", "START_MOVE", "L_ROTATE", "R_ROTATE", 
 ANIMATION_ALIASES = {"BUILD": 1, "HIT": 7, "LINK": 11, "LAZY": 12, "CLASH": 12}         # export.lgc's other names
 
 Field = namedtuple("Field", "name kind offset size restool names words")
+OWN = -3   # an object type's field that is not in the game's record: OpenLocoland's own, kept beside it by the merge
 
 
 def f(name, kind, offset, restool=None, names=None, words="", size=4):
@@ -115,7 +117,10 @@ FIELDS = {
         f("scaleY", "f", 0x264, words="its drawing scale"),
         f("scaleZ", "f", 0x268, words="its drawing scale"),
         f("imageFile", "t", -2, "VidName", words="its picture: the game's (vid/258.vid) or the mod's own file of that name",
-          size=0)],
+          size=0),
+        # OWN: OpenLocoland's own, kept beside the game's record (mods_merge.h Object::own, res_tool.py ModState.own)
+        f("syncWithParent", "i", OWN, words="1: a part linked on another type (linkNvid) starts on its parent's frame, so the "
+                                            "two animate in step; each parent keeps its own random start")],
     "animations": [
         f("frames", "i", 0, "NoFrame", words="frames per direction"),
         f("sfx", "i", 1, "SFX", "sounds", "the sound it plays: the game's (game:52), this mod's by name, mod:name, or one "
@@ -154,8 +159,14 @@ IN_PLACE = {("objects", "linkNvid"): "link", ("objects", "weaponIndex"): "weapon
 
 
 def columns(table):
-    """A table's columns in their order: its keys, then its fields (res_tool.py COLUMNS)."""
+    """A table's columns in their order: its keys, then its fields (res_tool.py COLUMNS) - what a mod may give."""
     return [k.name for k in KEYS[table]] + [x.name for x in FIELDS[table]]
+
+
+def record_columns(table):
+    """The columns of the game's own file (res_tool.py RECORD_COLUMNS: unpack, pack, a map's vids.tsv): without the
+    fields OpenLocoland keeps beside the record (OWN)."""
+    return [k.name for k in KEYS[table]] + [x.name for x in FIELDS[table] if x.offset != OWN]
 
 
 def aliases(table):
@@ -189,9 +200,11 @@ def cpp():
         out.append(f"const BitName {cname}[] = {{" + ", ".join("{0x%xu, %s, %s}" % (b, q(n), "true" if i == 0 else "false")
                                                               for b, ns in names.items() for i, n in enumerate(ns)) + "};")
     out += ["// A column: its kind (i int, h int in hex, f float, c class, b raw bytes in hex, t text, p byte, u o w e a set of",
-            "// bits: BIT_SETS) and where it is in the record (objects: in the part after the name, -1 the name, -2 the picture;",
+            "// bits: BIT_SETS) and where it is in the record (objects: in the part after the name, -1 the name, -2 the picture,",
+            "// -3 OWN_FIELD: not in the record, OpenLocoland's own value kept beside it in Object::own;",
             "// animations: the block of 17; weapons: in the record; sounds: the file's number).",
             "struct Column {", "    const char* name;", "    char kind;", "    int offset;", "    int size;", "};",
+            f"constexpr int OWN_FIELD = {OWN};",
             "// RESTool's names of the same single fields, taken in a mod table's header (and as a JSON key) in their place.",
             "struct ColumnAlias {", "    const char* table;", "    const char* restool;", "    const char* ours;", "};",
             "const ColumnAlias COLUMN_ALIASES[] = {" + ", ".join("{%s, %s, %s}" % (q(t), q(r), q(o)) for t in FIELDS

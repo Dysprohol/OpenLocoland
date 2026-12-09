@@ -1,0 +1,26 @@
+{
+  "format": 1,
+  "$schema": "../../../../docs/schema/object.schema.json",
+  "note": "The post: the game's street lamp (VID 151) as a base, with a picture of our own - a lamp that lights up and fades in 8 frames (model/make_pictures.py).",
+  "base": "game:151",
+  "name": "blinking post",
+  "flags": "P_Gamma",
+  "imageFile": "vid/post.vid",
+  "sizeX": 10,
+  "sizeY": 10,
+  "sizeZ": 44,
+  "animations": { "STAND": { "frames": 8 } },
+  "linkOffsetX": 0,
+  "linkOffsetY": 0,
+  "linkOffsetZ": 0,
+  "linkNvid": {
+    "id": "post_light",
+    "note": "The pool of light on the ground under the post: the game's light spot (VID 555) with our 8 colours, as bright as the lamp in each frame. syncWithParent makes it start on the post's frame, so the two blink together.",
+    "base": "game:555",
+    "name": "blinking post light",
+    "imageFile": "vid/post_light.vid",
+    "animations": { "STAND": { "frames": 8 } },
+    "syncWithParent": 1
+  },
+  "names": { "en": "Blinking post", "pl": "Migający słupek" }
+}

@@ -636,6 +636,33 @@ series of single screen grabs plays as an animation. The `.z`/`.Z` class reads L
 `ZBuf` format - a 16-byte header with the magic 0x6675425a ("ZBuf"), then RLE frames decoded by
 `PictureZ_ReadFrame` (0x429290).
 
+**Linked parts and their frames** (`src/LocoFix/linked_phase.cpp`; mods.md "A part in step with its parent"). An
+object's start: `Object_Construct` (0x4457e0) sets `updateTime` to the game's time less `rand() % (frameSpeed + 1)`,
+picks the first animation (`BIRTH` when the VID has one and no level is loading, else `STAND`, `DEATH` for a VID with
+no `STAND`) and, when that is `STAND` with more than one frame, starts it on `rand() % frames` - both `rand()` calls left
+out for a VID with flag 0x1000000 (`P_OnePhase`: `updateTime` = the game's time, the first frame). `Region_Draw`
+(0x435770) reads the same bit: a region draws its VID as tiles, each a frame further on, all on one frame with it. Then,
+still in the constructor, `Object_CreateLinked` (0x44aaf0) makes the VID's link (`Vid.link`, unless the link VID has
+`notCreateAsChild`) through the world's `CreateObject` with no parent - a constructor of its own, so a random start of
+its own - at the link offset turned by the parent's direction, links it (`Object_SetLink`: the parent's `link`, the
+part's `uplink`) and gives it the parent's army. It is called again by `ACT_CHANGE_VID` (62, after the new VID's
+animation 0, frame 0) and by act 86 (the repair point: a part lost is made again). A map saves no part (formats.md
+"Map": objects with an `uplink` are skipped) and no frame: a load constructs every object anew from the seeded `rand()`,
+its parts with it. The frames then move by one clock: `Object_Update` moves an object's frame one on in a step where the
+game's time passes a multiple of its VID's `frameSpeed` (`g_gameTime - g_gameTime % frameSpeed > g_prevGameTime`; never
+in the step it was made, `createTime`), whatever its `updateTime` - so two objects of one `frameSpeed` stay as many frames
+apart as they started, for good; `updateTime` only counts `timer` and `lifeTime` down. A Primitive (class 6) is the
+exception: `Primitive_Update` -> `Object_AdvanceFrame` moves on once `frameSpeed` ms have passed since its own
+`updateTime`. A part's frame is otherwise its own business: it is updated as any object (only `Move` is skipped for an
+object with an `uplink`); `Object_SetDirection` keeps the frame's place in the animation when either turns and turns
+the part with the parent (unless the part turns by itself, `rotateSpeed`); `Object_SetAnimation` passes a new animation
+on to a part whose VID is the parent's link, has no weapon, no 0x1000 and is not firing - and `DEATH` / 16 always - both
+starting on their first frame. With an empty command stack an animation after `STAND` other than `STAND_OPEN` (6-9,
+11-14) ends in `ACT_NEXT_COMMAND` (0x82), which sets `STAND` again for a thing standing still: those play once; 0-5
+and 10 loop. LocoFix's hook at `Object_CreateLinked`'s entry lets the engine make the part and then, for a part type a
+mod gave `syncWithParent`, puts its frame as far into its animation as the parent's is (modulo its count) and its
+`updateTime` on the parent's; the part's `rand()` calls are made as before.
+
 **Frozen animations** (`src/LocoFix/frozen.cpp`; GitHub issue #21, idea 4). An object's frame moves in
 `Object_Update` (0x446700): on every `frameSpeed` tick of its VID the frame goes one on and wraps from
 `lastFrame` to `firstFrame`, and only `Object_SetAnimation` and `Object_SetDirection` set that range, from the

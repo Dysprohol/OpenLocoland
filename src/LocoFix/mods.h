@@ -26,6 +26,10 @@ bool mods_extern(unsigned char* world, int function);
 // Whether a number is a mod's object type now (its number comes from the merge: mods_merge.h, numbers.tsv).
 bool mods_object(int nvid);
 
+// Whether a type is one a mod in use gave syncWithParent: a part of it takes the phase of the type it is linked on
+// (linked_phase.cpp; docs/dev/mods.md "A part in step with its parent").
+bool mods_in_step(int nvid);
+
 // A mod's object type by its name, mod:name (the folder and the name in its objects.tsv), which every game numbers its
 // own way: the editor's clipboard carries the name, so a paste in another game finds its own number. Empty / -1: none.
 std::string mods_name_of(int nvid);

@@ -185,7 +185,7 @@ def cell(path, row, column, fn):
 
 OBJECT_COLUMNS = ["id", "nvid", "name", "x", "y", "z", "direction", "army", "commands",
                   "behave", "items", "data"]
-VID_COLUMNS = res_tool.COLUMNS["objects"] + ["trailing"]
+VID_COLUMNS = res_tool.RECORD_COLUMNS["objects"] + ["trailing"]
 VID_ANIM_COLUMNS = res_tool.COLUMNS["animations"]
 # classes whose SPRD record continues with the Unit data (behave, item count, items)
 UNIT_CLASSES = {"UNIT", "BUILDING", "AVIA", "CIV_ROBOT", "ENGINE", "DEPO", "CREATURE", "BALLOON"}

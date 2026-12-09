@@ -1,0 +1,7 @@
+{
+  "format": 1,
+  "name": "Blinking post",
+  "version": "1.0",
+  "author": "OpenLocoland",
+  "description": "A post whose lamp blinks, with a pool of light on the ground under it that blinks with its own lamp: the light is a part linked on the post and takes the post's frame (syncWithParent). Every post starts at a moment of its own, so posts placed side by side blink out of step with each other."
+}

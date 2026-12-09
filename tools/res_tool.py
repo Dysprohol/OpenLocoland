@@ -76,7 +76,9 @@ OBJ_TAIL = [(x.name, _kind(x)) for x in mod_fields.FIELDS["objects"] if x.offset
 WEAPON = [(x.name, _kind(x)) for x in mod_fields.FIELDS["weapons"]]
 SOUND_FILES = 8
 
-COLUMNS = {t: mod_fields.columns(t) for t in ("objects", "animations", "weapons", "constants", "sounds")}
+COLUMNS = {t: mod_fields.columns(t) for t in ("objects", "animations", "weapons", "constants", "sounds")}   # what a mod gives
+# the game's own file: unpack, pack, a map's vids.tsv - without the fields OpenLocoland keeps beside the record (mod_fields.OWN)
+RECORD_COLUMNS = {t: mod_fields.record_columns(t) for t in ("objects", "animations", "weapons", "constants", "sounds")}
 KEYS = {t: [k.name for k in mod_fields.KEYS[t]] for t in ("objects", "animations", "weapons", "constants", "sounds")}
 CHUNKS = [b"OBJ ", b"CNST", b"WEAP", b"SFX "]   # order in objects.res
 
@@ -442,13 +444,13 @@ def unpack(res_path, folder):
         raise DataError(f"{res_path} would not pack back to the same bytes")
     os.makedirs(folder, exist_ok=True)
     for t, rows in tables.items():
-        save_tsv(os.path.join(folder, t + ".tsv"), COLUMNS[t], rows)
+        save_tsv(os.path.join(folder, t + ".tsv"), RECORD_COLUMNS[t], rows)
     return tables
 
 
 def pack(folder, res_path):
     tables = {}
-    for t, columns in COLUMNS.items():
+    for t, columns in RECORD_COLUMNS.items():
         path = os.path.join(folder, t + ".tsv")
         cols, rows = load_tsv(path)
         missing = [c for c in columns if c not in cols]
@@ -472,12 +474,12 @@ def apply_overrides(tables, folder):
         path = os.path.join(folder, name)
         if ext.lower() != ".tsv":
             continue
-        if table not in COLUMNS:
-            raise DataError(f"{path}: no table {table} (tables: {', '.join(COLUMNS)})")
+        if table not in RECORD_COLUMNS:
+            raise DataError(f"{path}: no table {table} (tables: {', '.join(RECORD_COLUMNS)})")
         columns, rows = load_tsv(path)
         keys = KEYS[table]
         for c in columns:
-            if c not in COLUMNS[table]:
+            if c not in RECORD_COLUMNS[table]:
                 raise DataError(f"{path}: no column {c} in {table}")
         for k in keys:
             if k not in columns:
@@ -505,7 +507,7 @@ def apply_overrides(tables, folder):
                 if table == "constants":
                     raise DataError(f"{path}:{n}: CNST has a fixed size")
                 target = {c: "" if c in ("name", "imageFile") or c.startswith("file") or
-                          c == "unknown_54" else "0" for c in COLUMNS[table]}
+                          c == "unknown_54" else "0" for c in RECORD_COLUMNS[table]}
                 target.update(zip(keys, key))
                 tables[table].append(target)
                 index[key] = target
@@ -1440,6 +1442,7 @@ class ModState:
                 files.append(s)
             self.sounds.append([rec[0], files])
         self.game_objects = {o[0] for o in self.objects}
+        self.own = {}        # (nvid, column) -> bytes: the fields kept beside the record (mod_fields.OWN), as Object::own
         self.game_weapons, self.game_sounds = len(self.weapons), len(self.sounds)
         self.owners = {}     # "table|key|column" -> (mod, bytes)
         self.ids = {"objects": {}, "weapons": {}, "sounds": {}}   # "mod:name" -> number, of the mods applied
@@ -1483,6 +1486,7 @@ for _c, _k in OBJ_HEAD:
 for _i, (_c, _k) in enumerate(OBJ_TAIL):
     OBJ_OFFSETS[_c] = 0x250 + 4 * _i
 ANIM_FIELDS = {c: i for i, (c, _) in enumerate(OBJ_ANIM)}
+OWN_COLUMNS = [x.name for x in mod_fields.FIELDS["objects"] if x.offset == mod_fields.OWN]   # kept beside the record
 WEAPON_OFFSETS = {c: 4 * i for i, (c, _) in enumerate(WEAPON)}
 
 
@@ -2376,7 +2380,9 @@ def record_cells(st, table, n):
         obj = [o for o in st.objects if o[0] == n][-1]
         cells = {c: cell_text(kinds[c], obj[1] if c == "name" else obj[3] if c == "imageFile" else
                               bytes(obj[2][OBJ_OFFSETS[c]:OBJ_OFFSETS[c] + (int(kinds[c][1:]) if kinds[c][0] == "b" else 4)]))
-                 for c in COLUMNS["objects"][1:]}
+                 for c in RECORD_COLUMNS["objects"][1:]}
+        # a field kept beside the record: only where a mod gave it (the game's types have none)
+        cells.update((c, cell_text(kinds[c], st.own[(n, c)])) for c in COLUMNS["objects"][1:] if (n, c) in st.own)
         anims = {}
         for a in range(17):
             values = [bytes(obj[2][0x74 + (f * 17 + a) * 4:0x78 + (f * 17 + a) * 4]) for f in range(7)]
@@ -2422,6 +2428,27 @@ def mod_parts(folder):
     # then what those files give it (`where`: each RESTool row's cells, by line and field)
     parts = [(t, t + ".tsv") + files[t] + (None,) for t in MOD_TABLES if t in files]
     return sorted(parts + rt_tables(rt_files_of(folder)), key=lambda p: MOD_TABLES.index(p[0]))
+
+
+def in_step_lines(st, name, own_objects):
+    """The report's lines of the types this mod gives syncWithParent (as mods_merge.h in_step_lines): a part of a type
+    that links it starts in step with that type; a type no type links is nobody's part, and the value does nothing.
+    In the order of the types' numbers; a parent of this mod named by its name, another by st.shown."""
+    out = []
+    mine = {v: k for k, v in own_objects.items()}
+    nvids = sorted({k for k, c in st.own if c == "syncWithParent" and st.owners.get(f"objects|{k}|syncWithParent", ("",))[0] == name})
+    for n in nvids:
+        if not struct.unpack("<i", st.own[(n, "syncWithParent")])[0]:
+            continue
+        shown = f"{name}:{mine[n]}" if n in mine else f"{name}:{st.shown('objects', n)}"
+        parents = sorted({o[0] for o in st.objects if struct.unpack_from("<i", o[2], OBJ_OFFSETS["linkNvid"])[0] == n})
+        if parents:
+            names = ", ".join(f"{name}:{mine[p]}" if p in mine else st.shown("objects", p) for p in parents)
+            out.append(f"{shown}: syncWithParent: starts on the frame of the type it is linked on ({names}), so the two animate "
+                       "in step")
+        else:
+            out.append(f"{shown}: syncWithParent: no type links it (linkNvid) - it is nobody's part, so the value does nothing")
+    return out
 
 
 def apply_mod(st, folder, name, requires, new_objects, rel_folder=None):
@@ -2583,6 +2610,8 @@ def apply_mod(st, folder, name, requires, new_objects, rel_folder=None):
                         obj[1] = raw
                     elif c == "imageFile":
                         obj[3] = raw
+                    elif c in OWN_COLUMNS:
+                        st.own[(key, c)] = raw
                     else:
                         o = OBJ_OFFSETS[c]
                         obj[2][o:o + len(raw)] = raw
@@ -2673,6 +2702,7 @@ def apply_mod(st, folder, name, requires, new_objects, rel_folder=None):
         for i, t in enumerate(named_like(k, new_objects)):
             line += ("; named like it: " if i == 0 else ", ") + t
         warnings.append(line)
+    warnings += in_step_lines(st, name, own["objects"])
     warnings += side_file_warnings(folder, name, new_objects)
     st.notes += warnings
     for table in own:

@@ -2241,6 +2241,29 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       and the pirates' capture of a green player's fort flash once each, the same frames under dgVoodoo and
       LocoFixDraw; mission 3's repair point flash frame for frame as before. Not checked in the game: a map saved
       with 0x03404040.
+  201. a mod's part can animate in step with the type it is linked on (`linked_phase.cpp`, `mods.cpp`
+      `mods_in_step`, `mods_merge.h` and `res_tool.py` `in_step_lines`, `mod_fields.py` `OWN`; mods.md "A part in step
+      with its parent", engine.md "Linked parts and their frames", MODDING.md "A light in step with its own lamp";
+      asked on Discord, 2026-12-09: a buoy's blinking lamp and the pool of light linked under it out of step). Every
+      object starts at a random frame of its `STAND`, and a linked part, an object of its own, at another random one.
+      `syncWithParent` 1 on a mod's part type (a table column or a JSON key, described once in `mod_fields.py`; kept
+      beside the game's record, never in `objects.res`) makes `Object_CreateLinked` (0x44aaf0, hooked at its entry)
+      give the part its parent's phase: the frame as far into its animation as the parent's (modulo the part's
+      count) and the parent's `updateTime`. Both move by the game time's multiples of their frame time, so with the
+      same frame time and count they stay together; each parent keeps its own random start (or `P_OnePhase`'s first
+      frame), so the pairs stay out of step with each other. The part's `rand()` calls are made as before and their
+      results replaced: the random sequence, and every type that does not ask for it, are as they were.
+      `logs\mods.txt` names each type given it, and a type nobody links ("it is nobody's part, so the value does
+      nothing"); `LocoFix.log` says once per pair of types whether they stay in step (another frame time or a
+      Primitive drifts). The example `examples\mods\blinking-post` (a post with a blinking lamp and its light, the
+      pictures drawn by its `model\make_pictures.py`). `P_OnePhase` (0x1000000) is now documented from the code:
+      no random start for every object of the type, and a region's tiles on one frame (`Region_Draw`).
+      Checked in the test rig (the sandbox, four posts of the example): placed in the editor, after Run the level and
+      after the map was saved and played with a fixed seed, every light blinks with its own lamp and the posts out of
+      step with each other (object dumps: 160 of 160 pairs in step; the mod without the field on the build before
+      it: 40 of 160, the posts' own frames the same in both); missions 1 and 8 with a fixed seed and a 16 ms step give
+      the same frame record as the build before it, mission 1 also with the mod in use. Not checked in the game: a
+      parent that changes its animation (shot, moving), a Primitive part, another frame time or count.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

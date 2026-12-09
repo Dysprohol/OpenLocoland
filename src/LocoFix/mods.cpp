@@ -105,6 +105,7 @@ std::vector<mod_icons::IconPlan> g_palette_extra;
 std::vector<std::string> g_palette_extra_notes;
 std::string g_merged_plain;                     // the merged objects.res without the icons: when an atlas cannot be written
 std::vector<std::string> g_order;               // the mods applied, in the order they were
+std::set<int> g_in_step;                        // the types a mod gave syncWithParent (not 0): linked_phase.cpp
 
 bool read_enabled() {
     HKEY key;
@@ -676,6 +677,12 @@ void merge(bool maps_only = false) {
         plan_icons(res, game_weapons, results);
         g_merged = mods_merge::write_res(res);
         g_res = res;
+        // the parts that take their parent's phase (linked_phase.cpp): the value the merge keeps beside the record
+        for (const mods_merge::Object& ob : res.objects) {
+            const auto v = ob.own.find("syncWithParent");
+            if (v != ob.own.end() && v->second.size() == 4 && mods_merge::u32(v->second, 0)) g_in_step.insert(ob.nvid);
+        }
+        if (!g_in_step.empty()) patch::log("mods: %zu type(s) start in step with the type they are linked on (syncWithParent)", g_in_step.size());
     }
 }
 
@@ -702,6 +709,7 @@ void merge_maps_only() {
     g_icon_notes.clear();
     g_build_notes.clear();
     g_order.clear();
+    g_in_step.clear();
     g_res = mods_merge::Res();
     merge(true);
     patch::log("mods: the launcher's box Mods is not ticked - %s",
@@ -1619,6 +1627,8 @@ const std::vector<int>& mods_colour_followers(int nvid) {
 
 // Whether a number is a mod's object type now (the palette draws its icon itself).
 bool mods_object(int nvid) { return in_use() && g_names.count(nvid) != 0; }
+
+bool mods_in_step(int nvid) { return !g_in_step.empty() && in_use() && g_in_step.count(nvid) != 0; }
 
 std::string mods_name_of(int nvid) {
     const auto it = in_use() ? g_names.find(nvid) : g_names.end();

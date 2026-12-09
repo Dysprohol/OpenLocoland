@@ -359,6 +359,46 @@ along is one more link: the game's halos and patches of light (VID 558, the gear
 light on the ground) linked under the thing, with an offset that brings them down to the ground (`linkOffsetZ`
 below 0). The example `gear-car` links the golden gear on the platform car and its halo and light under the gear.
 
+**A part in step with its parent** (`syncWithParent`; `linked_phase.cpp`, `mods.cpp` `mods_in_step`, `mods_merge.h`
+`in_step_lines`, the same in `res_tool.py`; asked on Discord, 2026-12-09: a buoy's blinking lamp and the pool of light
+linked under it out of step, each pair differently). Every object starts at a random frame of its `STAND` and a random
+moment of its first frame, and a linked part is an object of its own with its own random start (engine.md "Linked parts
+and their frames"). `syncWithParent` 1 on a part makes it take its parent's phase as it is made: the frame as far into
+its animation as the parent's is (modulo the part's own frame count) and the parent's `updateTime`. The rule, and why:
+- *Not scaled.* Both move one frame on whenever the game's time passes a multiple of their picture's frame time, one
+  frame a step, so "as far in" counts the same ticks for both; scaling a 4-frame light onto an 8-frame lamp would only
+  line them up once. Same count and same frame time: in step for good. Another count: each loops its own, tied in
+  time (a 4-frame light blinks twice to the lamp's once). Another frame time, or one of the two a Primitive (class 6,
+  which counts its own time): they start together and drift. `LocoFix.log` says which for each pair of types, once.
+- *The parent's phase, whatever it is.* A parent with `P_OnePhase` is on its first frame, so its part is too; one with a
+  random start passes its random start on. Every parent keeps its own, so the pairs stay out of step with each other.
+- *Mods only, one type at a time.* The value is OpenLocoland's own, kept beside the game's record (`OWN` in
+  `mod_fields.py`, `Object::own` in the merge; never written into `objects.res`, so a map's `vids.tsv` and `res_tool.py
+  unpack` / `pack` have no such column: `RECORD_COLUMNS`). The game's types and every type a mod does not give it are
+  made exactly as before.
+- *The random numbers.* The part's own `rand()` calls (its `updateTime` and its frame, in `Object_Construct`) are made
+  as before and their results replaced, so the sequence - and every other object of a map with mods - is the same as
+  without the option; nothing comes from the drawing, the frame rate or the real clock (multiplayer in lockstep).
+- *When.* At `Object_CreateLinked`, so a part placed in the editor, made as a level loads (a saved map, Run the level),
+  made again by `ACT_CHANGE_VID` or rebuilt by the repair point all take it. Later the engine keeps them together itself:
+  turning keeps a frame's place in its animation, and the parent's new animation (`DEATH` of a buoy shot, `GO` of a car
+  that moves) is passed on to a part with no weapon, both restarted on their first frame (`Object_SetAnimation`) - in
+  step again when the part's update comes before the parent's in that step (`GameWorld_Run` updates each layer's list
+  from its end, and a part is added after its parent, so in one layer it usually is; one frame apart otherwise); not
+  looked at in the game.
+- *The report.* `logs\mods.txt` says each type given it: "blinking-post:post_light: syncWithParent: starts on the
+  frame of the type it is linked on (blinking-post:post), so the two animate in step", or for a type no type links (its
+  `linkNvid`, after the mod is applied) "...: syncWithParent: no type links it (linkNvid) - it is nobody's part, so the
+  value does nothing" - the mod loads. A value that is not a number leaves the mod out, as any. `test_mods.py` case
+  `in-step` and the example `blinking-post` check both readers alike.
+- *Checked in the test rig* (2026-12-09, the sandbox map, four posts of `blinking-post`, the object dumps of
+  `LOCOFIX_RECORD_DUMP`): placed in the editor, after Run the level and with the saved map played at seed 777 every
+  light on its own lamp's frame (160 of 160 pairs), the posts on four different frames; the same mod without the field
+  on the build before: 40 of 160 (one pair by chance), and the posts' own frames the same as with it - the random
+  sequence untouched. Missions 1 and 8 at a fixed seed and a 16 ms step: the frame record (`LOCOFIX_RECORD_TICKS`) the
+  same as the build before, frame for frame, mission 1 also with the mod in use. Not tried: a parent shot or moving, a
+  Primitive part, pictures of another frame count or frame time.
+
 **A type's script events** (`events.tsv`, LocoFix only: `mods.cpp`). What the game does when one of its objects is
 born, fires, is hit or dies is partly in the scripts: a level binds the functions `F<nvid>_<ANI>` and
 `F<nvid>_DESTROY` of its script by the type's number (engine.md "Calls from the engine"), and no script knows a mod's

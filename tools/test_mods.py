@@ -378,6 +378,31 @@ def jmod(name, manifest=None, **files):
     return out
 
 
+# syncWithParent (docs/dev/mods.md "A part in step with its parent"): taken on a part another type links - the mod's
+# own, written in place in JSON, one of the game's (26, the gun VID 25 links); a type nobody links gets a line and the
+# value does nothing; 0 says nothing; a value that is not a number leaves the mod out
+WARN_CASES["in-step"] = ({"s": mod("S", objects__tsv=WARN_HEAD.replace("\timageFile", "\tsyncWithParent\timageFile") +
+                          "post\t2\tOBJECT\t1\t1\t1\t1\t0\tpost_light\t\tvid\\258.vid\n"
+                          "post_light\t2\tOBJECT\t1\t1\t1\t1\t0\t0\t1\tvid\\258.vid\n"
+                          "lone\t2\tOBJECT\t1\t1\t1\t1\t0\t0\t1\tvid\\258.vid\n"
+                          "quiet\t2\tOBJECT\t1\t1\t1\t1\t0\tlone\t0\tvid\\258.vid\n"
+                          "26\t\t\t\t\t\t\t\t\t1\t\n"),
+                 "t": jmod("T", objects__post='{"format": 1, "base": "game:151", "linkNvid": {"base": "game:555", "syncWithParent": 1}}',
+                           objects__alone='{"format": 1, "base": "game:555", "syncWithParent": 1}'),
+                 "u": mod("U", objects__tsv="nvid\tsyncWithParent\n26\tyes\n")},
+                ["s: on - 4 new objects, 0 new weapons, 0 new sounds, 40 values - no animation rows, so STAND 1 (a frame a "
+                 "direction): lone, post, post_light, quiet",
+                 "s:26: syncWithParent: starts on the frame of the type it is linked on (25), so the two animate in step",
+                 "s:post_light: syncWithParent: starts on the frame of the type it is linked on (s:post), so the two animate in "
+                 "step",
+                 "s:lone: syncWithParent: starts on the frame of the type it is linked on (s:quiet), so the two animate in step",
+                 "t: on - 3 new objects, 0 new weapons, 0 new sounds, 434 values",
+                 "t:alone: syncWithParent: no type links it (linkNvid) - it is nobody's part, so the value does nothing",
+                 "t:post.link: syncWithParent: starts on the frame of the type it is linked on (t:post), so the two animate in "
+                 "step",
+                 "u: not loaded - objects.tsv:2: syncWithParent 'yes': not a number"])
+
+
 BS = "\\"
 JSON_CAR = """{
   // the mortar car of the example, written in one file: its gun, the gun's weapon and the car's wreck in place
@@ -1479,7 +1504,7 @@ def json_case_checks(case, py):
     if case == "json-doc-example":   # the example's mortar car: VID 25 with a gun of VID 26, as the tables write it
         car, gun = objects[numbers["car"]], objects[numbers["car_gun"]]
         game25, game26 = objects["25"], objects["26"]
-        for column in res_tool.COLUMNS["objects"][2:]:
+        for column in res_tool.RECORD_COLUMNS["objects"][2:]:
             if column not in ("linkNvid", "imageFile"):
                 want(f"car {column}", car[column], game25[column])
             if column not in ("weaponIndex", "imageFile"):

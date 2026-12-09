@@ -649,6 +649,21 @@
         }
       ]
     },
+    "syncWithParent": {
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "string"
+          ],
+          "description": "1: a part linked on another type (linkNvid) starts on its parent's frame, so the two animate in step; each parent keeps its own random start"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
     "Name": {
       "anyOf": [
         {

@@ -137,6 +137,30 @@ one such thing, but anything can ride: the second example, `examples\mods\gear-c
 gear on the game's platform car, with its shine and a patch of light on the ground under it. The thing that rides
 gets sprite type `U_Sprite`, no weapon and 0 hit points, so it is never a target on its own.
 
+**A light in step with its own lamp.** The game starts every animated thing at a random frame, so a field of lamps
+doesn't blink like one machine - and a part linked on a thing is a thing of its own, so it draws its own random start
+too. A buoy whose lamp blinks with a pool of light linked under it then has the two out of step. Write
+`syncWithParent` on the part:
+
+```
+nvid	linkNvid	syncWithParent
+buoy	buoy_light
+buoy_light		1
+```
+
+or, in a JSON file, `"syncWithParent": 1` in the part written in place (the example `examples\mods\blinking-post`
+does exactly that). The part then starts on the same frame as the thing it rides on, and since both move on by the
+same clock, they stay together. Each buoy still gets its own random start, so ten buoys still blink out of step with
+each other - only every buoy with its own light is tied. If you want all of them to blink together, that is the
+game's own flag `P_OnePhase` on the type instead.
+
+It works best when the two pictures have the same number of frames and change frame equally often (the speed is
+stored in the `.vid`); with another count each one loops its own, with another speed they start together and drift
+apart (`logs\LocoFix.log` says which, the first time a pair is made). The pair stays together when the map is saved
+in the editor and loaded again, and with Run the level; when the buoy is shot or a car moves, the game restarts both
+on their new animation together (read in the game's code, not tried yet). A type that nothing links gets a line in
+`logs\mods.txt` and the value does nothing there.
+
 **Its price in a factory.** A factory takes as long to build a car as a weapon's `buildTime` says (in thousandths
 of a second), and the car costs as much as it takes seconds: 30000 is 30 seconds and a price of 30. A car with a gun
 takes the time of its gun's weapon, a car without one the time of its own. The game's platforms all share weapon 3,
@@ -515,7 +539,9 @@ version (this list: v0.2.15-beta.1).
 | A script that loops for ever | checked - stopped after a million steps of work, the map plays on |
 | One mod's script building on another's (`<id>::<name>`) | checked - the merge tests and a library mod in the game |
 | `optional`, `incompatible`, `requires=x >= 1.2` | checked - the merge tests; in the game the lines of `mods.txt` |
-| An animation that plays once, a chosen first frame | **not possible yet** - planned |
+| A part animating in step with its parent (`syncWithParent`) | checked - the example `blinking-post`: four posts, each light with its own lamp, the posts out of step with each other; placed in the editor, after Run the level and after the map was saved and played. Not tried: a parent that is shot or moves, pictures of another frame count or speed |
+| An animation that plays once | read in the game's code, not tried: `OPEN`, `CLOSE`, `FIGHT`, `SALUT`, `LOAD`, `UNLOAD`, `WOUND` and `BIRTH` of a thing standing still play once and go back to `STAND` when nothing else is queued for it, the game's own way (a new thing made in play starts with its `BIRTH`); a thing placed on a map starts in `STAND`, which loops, and holding a last frame is **not possible yet** - planned |
+| Every thing of a type starting on its first frame | the game's `P_OnePhase` (MODDING-constants.md) |
 | A new working building (a factory or repair point of a mod's own) | not checked (see above) |
 
 ## A map that brings its mod along

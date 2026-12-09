@@ -125,7 +125,7 @@ of the bits 0x1, 0x2, 0x4 and 0x2000 - 0x80000000; the others were not compared.
 | `P_Blur` | | 0x200000 | the original comment: "The object is blurred when moving" | not checked |
 | `P_RandZSpeed` | | 0x400000 | the original comment: "The object is born with a random zspeed in the range -MaxZSpeed - MaxZSpeed" | not checked |
 | `P_DblLight` | | 0x800000 | the original comment: "Doubles the light of the source" | not checked |
-| `P_OnePhase` | | 0x1000000 | the original comment: "There is no spread in the initial phase of movement" (paulevs's test, 2026-12-06: lights made with it all flicker together) | not checked |
+| `P_OnePhase` | | 0x1000000 | no random start: every object of the type starts on the first frame of its `STAND` (without it, on a random one) and counts its first frame from the moment it is made - so all of them made at one time, every one of a map as it loads, animate together for good (paulevs's lights, 2026-12-06), and a region of it draws all its tiles on one frame (without it each tile a frame further on). A `BIRTH` starts on its first frame anyway. It holds for the whole type: to tie only a part to its parent, see `syncWithParent` (MODDING.md "A light in step with its own lamp"). The original comment: "There is no spread in the initial phase of movement" | yes: `Object_Construct`, `Region_Draw` |
 | `P_NotChangeLinkerCoor` | `GROUND_VARIANT` | 0x2000000 | in Locoland: takes one of its picture's variants from the ground under it. RESTool's name does not fit this game | yes: `Vid_GetTerrainVariant` |
 | `P_RadialDamage` | `DAMAGE_FALLOFF` | 0x4000000 | its blast hurts less the farther a thing stands | yes: `Object_Action` (death explosion); `MAP_RULES.md` |
 | `P_SelfMoving` | | 0x8000000 | the original comment: "For homing missiles" | partly: read when a shell's vertical speed is worked out |
@@ -276,6 +276,7 @@ of the fields lives in one place, `tools\mod_fields.py`, which the game's reader
 | `gammaR` ... `gammaA` | `GammaRGBA` | a shift of its colours (-255 to 255) | yes |
 | `scaleX` ... `scaleZ` | `ScaleXYZ` | its drawing scale (1 for almost all) | yes |
 | `imageFile` | **`VidName`** | its picture | yes |
+| `syncWithParent` | - | OpenLocoland's own, not in the game's file (RESTool has no place for it): 1 on a part linked on another type - it starts on its parent's frame, so the two animate in step ([MODDING.md](MODDING.md) "A light in step with its own lamp") | yes: LocoFix (`linked_phase.cpp`) |
 
 ### animations.tsv
 

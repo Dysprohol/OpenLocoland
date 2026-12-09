@@ -65,6 +65,9 @@ struct Object {
     std::string name;    // CP1251
     std::string fixed;   // OBJ_FIXED bytes after the name
     std::string image;   // CP1251
+    // the fields OpenLocoland keeps beside the record (OWN_FIELD columns: syncWithParent), by column: the value's bytes,
+    // only where a mod gave one; never written into objects.res (LocoFix reads them from the merge, mods.cpp)
+    std::map<std::string, std::string> own;
 };
 struct Sound {
     uint8_t param = 0;
@@ -1048,6 +1051,8 @@ inline std::vector<std::string> rt_columns(const std::string& table) {
         for (const Column& c : OBJECT_COLUMNS)
             if (c.offset >= 0) out.push_back(c.name);
         out.push_back("imageFile");
+        for (const Column& c : OBJECT_COLUMNS)
+            if (c.offset == OWN_FIELD) out.push_back(c.name);
     } else if (table == "animations") {
         out = {"nvid", "anim"};
         for (const Column& c : ANIM_COLUMNS) out.push_back(c.name);
@@ -2006,9 +2011,15 @@ struct JsonThings {
             const Object* ob = nullptr;
             for (const Object& o : st.res.objects)
                 if (o.nvid == n) ob = &o;
-            for (const Column& c : OBJECT_COLUMNS)
+            for (const Column& c : OBJECT_COLUMNS) {
+                if (c.offset == OWN_FIELD) {   // kept beside the record: only where a mod gave it (the game's types have none)
+                    const auto v = ob->own.find(c.name);
+                    if (v != ob->own.end()) out.first[c.name] = cell_text(c.kind, v->second);
+                    continue;
+                }
                 out.first[c.name] = cell_text(c.kind, c.offset == -1 ? ob->name : c.offset == -2 ? ob->image
                                                                      : ob->fixed.substr(static_cast<size_t>(c.offset), static_cast<size_t>(c.size)));
+            }
             for (int a = 0; a < 17; ++a) {
                 bool any = false;
                 for (size_t f = 0; f < std::size(ANIM_COLUMNS); ++f) any = any || u32(ob->fixed, OBJ_ANIMS + (f * 17 + a) * 4) != 0;
@@ -2338,6 +2349,36 @@ inline bool json_doubles(const std::string& folder, const std::vector<ThingPalet
 }
 
 // One mod applied to `st` (in place); false with `fail` set when it has an error or a conflict.
+// The report's lines of the types a mod gives syncWithParent (res_tool.py in_step_lines, the same rule): a part of a type
+// that links it (linkNvid) starts on that type's frame, so the two animate in step (linked_phase.cpp); a type no type
+// links is nobody's part, and the value does nothing there. In the order of the types' numbers; a parent of this mod
+// named by its name, another as the report names it (shown_of).
+inline void in_step_lines(const State& st, const std::string& name, const std::map<std::string, int>& own_objects,
+                          std::vector<std::string>& out) {
+    std::map<int, std::string> mine;
+    for (const auto& [id, n] : own_objects) mine[n] = id;
+    std::map<int, const Object*> asked;
+    for (const Object& ob : st.res.objects) {
+        const auto v = ob.own.find("syncWithParent");
+        const auto owner = st.owners.find("objects|" + std::to_string(ob.nvid) + "|syncWithParent");
+        if (v != ob.own.end() && owner != st.owners.end() && owner->second.mod == name) asked[ob.nvid] = &ob;
+    }
+    for (const auto& [n, ob] : asked) {
+        if (!static_cast<int32_t>(u32(ob->own.at("syncWithParent"), 0))) continue;
+        const std::string shown = name + ":" + (mine.count(n) ? mine[n] : shown_of(st, 0, n));
+        std::set<int> parents;
+        for (const Object& o : st.res.objects)
+            if (static_cast<int32_t>(u32(o.fixed, 0x4c)) == n) parents.insert(o.nvid);
+        if (parents.empty()) {
+            out.push_back(shown + ": syncWithParent: no type links it (linkNvid) - it is nobody's part, so the value does nothing");
+            continue;
+        }
+        std::string names;
+        for (const int p : parents) names += (names.empty() ? "" : ", ") + (mine.count(p) ? name + ":" + mine[p] : shown_of(st, 0, p));
+        out.push_back(shown + ": syncWithParent: starts on the frame of the type it is linked on (" + names + "), so the two animate in step");
+    }
+}
+
 inline bool apply_mod(State& st, const std::string& folder, const std::string& name, const std::vector<std::string>& requires,
                       int counts[4], Failure& fail, std::vector<std::pair<std::string, int>>& new_objects, const std::string& rel_folder = "") {
     const char* const TABLES[] = {"objects", "animations", "weapons", "sounds", "constants"};
@@ -2658,6 +2699,7 @@ inline bool apply_mod(State& st, const std::string& folder, const std::string& n
                 if (t == "objects") {
                     if (column->offset == -1) object->name = raw;
                     else if (column->offset == -2) object->image = raw;
+                    else if (column->offset == OWN_FIELD) object->own[c] = raw;
                     else object->fixed.replace(column->offset, raw.size(), raw);
                 } else if (t == "animations") {
                     object->fixed.replace(OBJ_ANIMS + (column->offset * 17 + anim) * 4, 4, raw);
@@ -2758,6 +2800,7 @@ inline bool apply_mod(State& st, const std::string& folder, const std::string& n
         for (const std::string& t : named_like(id, new_objects)) line += (line.find("; named like it: ") == std::string::npos ? "; named like it: " : ", ") + t;
         warnings.push_back(line);
     }
+    in_step_lines(st, name, own[0], warnings);
     side_file_warnings(folder, name, new_objects, warnings);
     st.notes.insert(st.notes.end(), warnings.begin(), warnings.end());
     for (int i = 0; i < 3; ++i)
