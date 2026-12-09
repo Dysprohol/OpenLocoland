@@ -201,8 +201,14 @@ the shape of its call - kinds of surface, flags, render states, primitives, vert
 `LOCOFIX_TEST_FREEZE=<n>` takes the game's clock over when a test map has loaded - 16 ms a frame for n frames, then it
 stands still (with `test_game.ps1 -Seed` two runs draw the same frame; at the load's own moment the engine draws no
 ground yet) -, c40090 writes the picture the layer showed last in 32-bit colour to `Screens\layer_<n>.bmp`, c40091 its
-z-buffer in grey, and `DrawLayerWarp` = 1 asks for WARP where a card is there. Not done yet: full screen (a mode is only noted, the
-window is not made the monitor's size, the mouse is not mapped), the cursor clipped in full screen, Wine.
+z-buffer in grey, and `DrawLayerWarp` = 1 asks for WARP where a card is there. In full screen (`draw_window.cpp`) the screen's own mode is never changed: at SetDisplayMode the game's window becomes a
+popup of its monitor's size, each Flip shows the mode's picture stretched to the largest rectangle of its proportions
+(dgVoodoo's `FullscreenAttributes = fake`, `ScalingMode = stretched_ar`), a window procedure in front of all others maps
+the mouse - WM_NCHITTEST, the mouse messages, the exe's GetCursorPos / SetCursorPos - from the window's pixels to the
+mode's, and the cursor is held in the picture (ClipCursor) while the game is in front. The mode list is dgVoodoo's (its
+classic modes up to the monitor's size and the monitor's own) with the usual wide modes that fit the monitor added, so a
+window of 1600x900 can be chosen on a monitor that lists no such mode. Under Wine (10.0, WSL) the layer draws through
+Wine's own d3d11 (wined3d).
 
 Worth knowing when changing it: `Graphics_Init` always clears the flags 0x10 (Windows
 cursor drawn with GDI), 0x20 (software device) and 0x40 (triple buffering), so those paths

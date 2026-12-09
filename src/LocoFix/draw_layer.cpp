@@ -109,7 +109,7 @@ HRESULT WINAPI create_ex(GUID* guid, LPVOID* out, REFIID iid, IUnknown* outer) {
 HRESULT WINAPI enumerate_ex(LPDDENUMCALLBACKEXA callback, LPVOID context, DWORD flags) {
     if (!g_on || !start_backend()) return g_enumerate(callback, context, flags);
     if (!callback) return DDERR_INVALIDPARAMS;
-    char description[] = "OpenLocoland";
+    char description[] = "LocoFixDraw";
     char name[] = "display";
     callback(nullptr, description, name, context, nullptr);   // one device: the primary display (its GUID null)
     return DD_OK;
