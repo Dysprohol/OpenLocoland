@@ -50,11 +50,13 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <cstddef>
 #include <cstring>
 #include <limits>
 #include <map>
 #include <memory>
 #include <string>
+#include <type_traits>
 #include <unordered_map>
 #include <vector>
 
@@ -323,7 +325,13 @@ bool alive(void* o) {
 
 // ---- arguments ----
 enum Tag : uint8_t { RAW = 0, OBJ = 1, DOT = 2, PLAYER = 3 };
-struct Arg { uint8_t tag; uint32_t v; };
+struct Arg {   // 8 bytes on the wire: the tag, three zero bytes, the value
+    uint8_t tag = RAW;
+    uint8_t pad[3] = {};
+    uint32_t v = 0;
+    Arg() = default;
+    Arg(uint8_t t, uint32_t value) : tag(t), v(value) {}
+};
 
 int dot_index(uint32_t v) {
     uint8_t* map = reinterpret_cast<uint8_t*>(G_RAIL_MAP);
@@ -375,13 +383,21 @@ enum Type : uint8_t {
 const char* const TYPE_NAMES[] = {"?", "action", "move", "setcmd", "detach", "clear", "flagman", "depo-replace",
                                   "depo-remove", "depo-pause", "depo-up", "depo-down", "fire", "behave", "repair",
                                   "barslot", "speed", "train-death", "kill"};
-#pragma pack(push, 1)
+// The messages of the match (Command, PacketHead, Hello) go as they lie in memory: every field at its natural
+// alignment, the gaps as fields of their own, the sizes pinned below - the same bytes from any compiler.
+// Their numbers are little-endian and their floats IEEE 754, as on the x86 this DLL is made for.
+#if !defined(_M_IX86)
+#error "the match's messages are laid out for 32-bit x86 (little-endian)"
+#endif
+static_assert(std::numeric_limits<float>::is_iec559 && sizeof(float) == 4, "a float as IEEE 754 single");
 struct Command {
     uint8_t type, army, nargs, pad;
     Arg self;
     Arg args[6];
 };
-#pragma pack(pop)
+static_assert(sizeof(Arg) == 8 && offsetof(Arg, v) == 4 && std::has_unique_object_representations_v<Arg>, "an Arg's bytes");
+static_assert(sizeof(Command) == 60 && offsetof(Command, self) == 4 && std::has_unique_object_representations_v<Command>,
+              "a Command's bytes");
 
 std::vector<Command> g_pending;                    // the local army's commands since the last packet
 std::map<unsigned, std::vector<Command>> g_turns;   // turn -> the commands to run at its start (both armies)
@@ -728,10 +744,9 @@ std::map<unsigned, std::pair<uint32_t, std::vector<Command>>> g_received;   // t
 uint32_t g_desyncs = 0;
 bool g_match_over = false;   // pvp_result (pvp_tact.lgc) set: each machine shows its own end, the hashes no longer agree
 
-#pragma pack(push, 1)
 struct PacketHead { uint32_t magic, turn, step, hash, count; };
+static_assert(sizeof(PacketHead) == 20 && std::has_unique_object_representations_v<PacketHead>, "a packet head's bytes");
 int evil_test();   // LOCOFIX_MP_EVILTEST (tests, below)
-#pragma pack(pop)
 constexpr uint32_t MAGIC = 0x4c4f434d;   // "MCOL"
 
 // Every byte of the match goes through these three.
@@ -975,7 +990,6 @@ uint32_t files_hash(const std::string& folder, const char* pattern) {   // the n
 std::string module_path(HMODULE m) { char p[MAX_PATH] = {}; GetModuleFileNameA(m, p, MAX_PATH); return p; }
 std::string g_seed_text;
 
-#pragma pack(push, 1)
 struct Hello {
     uint32_t magic, protocol, army;
     uint32_t locofix, exe, objects, mods, map, script, scripts, lang_scripts, seed;
@@ -985,7 +999,8 @@ struct Hello {
     uint32_t hosting;    // 1: the host
     int32_t money;       // each army's money at the start (--mp-money, -1 the map's): both the same
 };
-#pragma pack(pop)
+static_assert(sizeof(Hello) == 164 && offsetof(Hello, language) == 48 && offsetof(Hello, speed) == 152 &&
+              offsetof(Hello, money) == 160, "a Hello's bytes");
 static_assert(sizeof(Hello) <= MAX_RECORD && sizeof(PacketHead) + (MAX_TURN_COMMANDS + 1) * sizeof(Command) <= MAX_RECORD,
               "a message longer than a record");
 constexpr uint32_t HELLO = 0x4f4c4c48, PROTOCOL = 5;   // 3: the chat (CHAT packets); 4: the money at the start; 5: records

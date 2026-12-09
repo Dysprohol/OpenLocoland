@@ -44,6 +44,7 @@
 #include "patch.h"
 
 #include <atomic>
+#include <cstddef>
 #include <cstdio>
 #include <cstring>
 #include <memory>
@@ -691,6 +692,7 @@ struct Value {
     int32_t value;
     char* text;
 };
+static_assert(sizeof(Value) == 12 && offsetof(Value, value) == 4 && offsetof(Value, text) == 8, "the engine's script value");
 
 struct Script {
     uint8_t* world;

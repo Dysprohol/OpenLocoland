@@ -162,7 +162,7 @@ private:
     }
     bool gcm(bool encrypt, uint64_t number, uint8_t* data, ULONG n, const uint8_t len[2], uint8_t tag[TAG]) {
         uint8_t nonce[12] = {};
-        std::memcpy(nonce + 4, &number, 8);
+        for (int i = 0; i < 8; ++i) nonce[4 + i] = static_cast<uint8_t>(number >> (8 * i));   // little-endian
         BCRYPT_AUTHENTICATED_CIPHER_MODE_INFO info;
         BCRYPT_INIT_AUTH_MODE_INFO(info);
         info.pbNonce = nonce;

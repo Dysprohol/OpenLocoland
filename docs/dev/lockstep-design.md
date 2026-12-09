@@ -123,6 +123,10 @@ ends the match), the record and its tag, and uses nothing of it before the tag i
 another order on the way fails its tag: its number is in the nonce, and the keys are this connection's. Without
 `--mp-key` (the tests' `--mp-host` / `--mp-join`) the records go as they are, length and message.
 
+The messages (`Hello` 164 bytes, `PacketHead` 20, `Command` 60 with its `Arg`s of 8: a tag, three zero bytes, a
+u32) go as they lie in memory: little-endian, floats IEEE 754, every gap a field of its own; `static_assert`s in
+`mp.cpp` pin the sizes and offsets, so another compiler cannot change the bytes on the wire.
+
 Then both send `Hello` (protocol 5): the army, the hashes of LocoFix.dll, Locoland.exe, `objects.res`, the merged
 mods (`mods\.merged\`), the map file, its script, all `maps\script\*.lgc` and the language pack's scripts, the
 language code, the seed, the speed, whether it hosts, and the money. Any difference ends the game with a message
