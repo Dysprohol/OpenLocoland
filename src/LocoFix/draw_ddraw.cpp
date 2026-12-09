@@ -1,4 +1,4 @@
-// Our own DirectDraw 7: the DirectDraw object, its surfaces, clippers and palettes (draw_layer.h).
+// LocoFixDraw's DirectDraw 7: the DirectDraw object, its surfaces, clippers and palettes (draw_layer.h).
 //
 // Every surface keeps its picture in memory in its own format (16-bit colour, P8, 16-bit depth), as the engine
 // locks it. A surface whose picture is drawn by the graphics card - a render target (3DDEVICE), the flip chain, a
@@ -250,6 +250,9 @@ bool Surface::rect_of(const RECT* in, RECT& out) const {
 GpuImage* Surface::image() {
     if (z_buffer() && !on_card_) return nullptr;
     if (!gpu_) {
+        // in 32 bits, the 16-bit colours widened by repeating their top bits: as dgVoodoo samples them (kept in 16 bits on
+        // the card, B5G6R5, the held frames of mission 13 differed from dgVoodoo's in 84 % of the pixels, against the 32 %
+        // two runs of dgVoodoo differ by)
         gpu_ = z_buffer() ? backend()->make_depth(width(), height()) : backend()->make_colour(width(), height());
         if (!gpu_) return nullptr;
         gpu_valid_ = false;
@@ -475,6 +478,7 @@ HRESULT Surface::copy_from(const RECT& d, Surface* src, const RECT& s, DWORD fla
             backend()->upload_depth(gpu_, d, reinterpret_cast<const uint16_t*>(src->bits_.data() + s.top * src->pitch_ + s.left * 2),
                                     src->pitch_);
             card_wrote();
+            note_depth(gpu_);
             return DD_OK;
         }
         src->read_back(s);
@@ -483,7 +487,7 @@ HRESULT Surface::copy_from(const RECT& d, Surface* src, const RECT& s, DWORD fla
         memory_wrote();
         return DD_OK;
     }
-    const bool card = on_card_ || src->on_card_ || !src->cpu_valid_ || !cpu_valid_;
+    const bool card = (on_card_ || src->on_card_ || !src->cpu_valid_ || !cpu_valid_);
     if (card) {
         GpuImage* si = src->image();
         GpuImage* di = image();
@@ -1115,7 +1119,7 @@ STDMETHODIMP DirectDraw::SetDisplayMode(DWORD w, DWORD h, DWORD bpp, DWORD, DWOR
     mode_w_ = static_cast<int>(w);
     mode_h_ = static_cast<int>(h);
     mode_bpp_ = static_cast<int>(bpp);
-    patch::log("draw layer: display mode %lux%lu, %lu bit (the screen keeps its own)", static_cast<unsigned long>(w),
+    patch::log("LocoFixDraw: display mode %lux%lu, %lu bit (the screen keeps its own)", static_cast<unsigned long>(w),
                static_cast<unsigned long>(h), static_cast<unsigned long>(bpp));
     return DD_OK;
 }

@@ -1,4 +1,4 @@
-// Our own Direct3D 7: IDirect3D7 and the device (draw_layer.h).
+// LocoFixDraw's Direct3D 7: IDirect3D7 and the device (draw_layer.h).
 //
 // The engine and LocoFix draw only pre-transformed vertices (XYZRHW) with DrawPrimitive: fans and strips of
 // triangles, lists of lines, the vertex formats 0x1c4 (with two colours and a texture), 0xc4, 0x44, 0x144 and 0x104

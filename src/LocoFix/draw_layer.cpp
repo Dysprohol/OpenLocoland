@@ -1,4 +1,4 @@
-// Our own drawing layer: the launcher's Graphics choice "OpenLocoland (test)" (GraphicsApi 3, options.cpp).
+// LocoFixDraw, LocoFix's own drawing layer: the launcher's Graphics choice "LocoFixDraw (test)" (GraphicsApi 3, options.cpp).
 //
 // The engine reaches DirectDraw only through the exe's two DDRAW imports, DirectDrawCreateEx and
 // DirectDrawEnumerateExA (Direct3D 7 through QueryInterface on the DirectDraw object). With the choice made, the
@@ -11,7 +11,7 @@
 // its DirectDraw (the device list and modes the launcher showed came from the other side). When no Direct3D 11
 // device can be made at all - not even WARP - the layer says so in LocoFix.log and the game draws through dgVoodoo.
 //
-// LocoFix.log says which device the layer got: "draw layer: Direct3D 11 on graphics card: <name>, feature level
+// LocoFix.log says which device the layer got: "LocoFixDraw: Direct3D 11 on graphics card: <name>, feature level
 // 11.0" or "... on WARP (software) ...". Test mode only: DrawLayerWarp = 1 in the game's key asks for WARP even
 // where a card is there.
 #include <initguid.h>   // the interfaces' IDs defined here (LocoFix links no dxguid.lib)
@@ -32,6 +32,7 @@ Backend* g_backend = nullptr;
 std::set<std::string> g_unsupported;
 GpuImage* g_presented = nullptr;   // the picture shown last, and its part shown
 RECT g_presented_rect = {};
+GpuImage* g_depth = nullptr;   // the z-buffer the engine's depth went into last
 
 }  // namespace
 
@@ -42,8 +43,10 @@ void note_presented(GpuImage* image, const RECT& rect) {
     g_presented_rect = rect;
 }
 
+void note_depth(GpuImage* depth) { g_depth = depth; }
+
 void unsupported(const char* name) {
-    if (g_unsupported.insert(name).second) patch::log("draw layer: %s is not done by the layer - refused", name);
+    if (g_unsupported.insert(name).second) patch::log("LocoFixDraw: %s is not done by the layer - refused", name);
 }
 
 }  // namespace drawl
@@ -84,10 +87,10 @@ bool start_backend() {
     drawl::g_backend = drawl::make_d3d11_backend(test_mode() && read_dword("DrawLayerWarp") == 1, why);
     if (!drawl::g_backend) {
         g_failed = true;
-        patch::log("draw layer: %s - the game draws through the DDraw beside the exe", why.c_str());
+        patch::log("LocoFixDraw: %s - the game draws through the DDraw beside the exe", why.c_str());
         return false;
     }
-    patch::log("draw layer: Direct3D 11 on %s", drawl::g_backend->device_name().c_str());
+    patch::log("LocoFixDraw: Direct3D 11 on %s", drawl::g_backend->device_name().c_str());
     return true;
 }
 
@@ -130,7 +133,7 @@ void install_draw_layer() {
     if (read_dword("GraphicsApi") != 3) return;
     install_slots();
     g_on = true;
-    patch::log("draw layer: chosen - the game draws through OpenLocoland's own DirectDraw on Direct3D 11");
+    patch::log("LocoFixDraw: chosen - the game draws through LocoFix's own DirectDraw on Direct3D 11");
 }
 
 // The launcher's OK (options.cpp), before the game makes its DirectDraw.
@@ -138,7 +141,7 @@ void draw_layer_choose(bool on) {
     if (on == g_on) return;
     if (on) install_slots();
     g_on = on;
-    patch::log("draw layer: %s in the launcher", on ? "chosen" : "no longer chosen - dgVoodoo draws");
+    patch::log("LocoFixDraw: %s in the launcher", on ? "chosen" : "no longer chosen - dgVoodoo draws");
 }
 
 // Whether the game draws through the layer, and on which device (options.cpp's line at the first level load).
@@ -180,6 +183,38 @@ bool draw_layer_dump() {
     std::fwrite(&ih, sizeof ih, 1, f);
     std::fwrite(rgba.data(), 4, rgba.size(), f);
     std::fclose(f);
-    patch::log("draw layer: the picture shown last written to %s (%dx%d)", name, w, h);
+    patch::log("LocoFixDraw: the picture shown last written to %s (%dx%d)", name, w, h);
+    return true;
+}
+// Test mode's c40091 (test.cpp): the z-buffer the engine's depth went into last, as the card holds it, written as
+// Screens\layer_z_<n>.bmp in grey (the top 8 of the 16 bits), and the size of the surface it belongs to.
+bool draw_layer_dump_depth(int w, int h) {
+    using namespace drawl;
+    if (!g_on || !g_backend || !g_depth || w <= 0 || h <= 0) return false;
+    std::vector<uint16_t> z(static_cast<size_t>(w) * h);
+    if (!g_backend->read_depth(g_depth, {0, 0, w, h}, z.data(), w * 2)) return false;
+    std::vector<uint32_t> grey(z.size());
+    for (size_t i = 0; i < z.size(); ++i) grey[i] = 0xFF000000u | (z[i] >> 8) * 0x010101u;
+    static int count = 0;
+    char name[MAX_PATH];
+    CreateDirectoryA("Screens", nullptr);
+    std::snprintf(name, sizeof name, "Screens\\layer_z_%03d.bmp", ++count);
+    FILE* f = std::fopen(name, "wb");
+    if (!f) return false;
+    BITMAPFILEHEADER fh = {};
+    BITMAPINFOHEADER ih = {};
+    ih.biSize = sizeof ih;
+    ih.biWidth = w;
+    ih.biHeight = -h;
+    ih.biPlanes = 1;
+    ih.biBitCount = 32;
+    fh.bfType = 0x4D42;
+    fh.bfOffBits = sizeof fh + sizeof ih;
+    fh.bfSize = fh.bfOffBits + static_cast<DWORD>(grey.size() * 4);
+    std::fwrite(&fh, sizeof fh, 1, f);
+    std::fwrite(&ih, sizeof ih, 1, f);
+    std::fwrite(grey.data(), 4, grey.size(), f);
+    std::fclose(f);
+    patch::log("LocoFixDraw: the z-buffer written to %s", name);
     return true;
 }

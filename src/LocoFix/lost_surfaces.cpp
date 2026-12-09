@@ -36,6 +36,7 @@
 
 void zoom_view_restored();   // zoom_view.cpp: a zoom's own surfaces made again after a loss
 bool edit_soft_unlock(void* surface);   // editor_edit.cpp: the overlay's memory in place of the back buffer's lock
+void test_frame();   // test.cpp: LOCOFIX_TEST_FREEZE's clock, a frame on
 
 #include <ddraw.h>
 #include <intrin.h>
@@ -193,6 +194,7 @@ bool any_lost(uint8_t* g) {
 }
 
 int __fastcall begin_scene_run(uint8_t* g, void*) {
+    test_frame();
     guard_surfaces(g);
     if (any_lost(g)) {
         auto* ddraw = field<IDirectDraw7>(g, G_DDRAW);

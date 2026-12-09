@@ -1,4 +1,4 @@
-// The Direct3D 11 backend of our own drawing layer (draw_backend.h).
+// The Direct3D 11 backend of LocoFixDraw, our own drawing layer (draw_backend.h).
 //
 // The device: a graphics card at feature level 11.0, 10.1 or 10.0; when there is none (or its driver cannot make
 // one) WARP, Windows' software device. d3d11.dll is loaded only when the layer is chosen, so a game drawn by
@@ -232,7 +232,7 @@ bool D3D11Backend::start(bool force_warp, std::string& why) {
     HRESULT hr = E_FAIL;
     if (!force_warp) {
         hr = create(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, levels, 3, D3D11_SDK_VERSION, &device_, &level, &context_);
-        if (FAILED(hr)) patch::log("draw layer: no graphics card device at feature level 10.0 or better (%08lX) - WARP",
+        if (FAILED(hr)) patch::log("LocoFixDraw: no graphics card device at feature level 10.0 or better (%08lX) - WARP",
                                    static_cast<unsigned long>(hr));
     }
     if (FAILED(hr)) {
@@ -333,7 +333,7 @@ GpuImage* D3D11Backend::make_colour(int w, int h) {
         FAILED(device_->CreateShaderResourceView(image->texture, nullptr, &image->view)) ||
         FAILED(device_->CreateRenderTargetView(image->texture, nullptr, &image->target))) {
         free(image);
-        patch::log("draw layer: a %dx%d picture could not be made on the graphics card", w, h);
+        patch::log("LocoFixDraw: a %dx%d picture could not be made on the graphics card", w, h);
         return nullptr;
     }
     const float black[4] = {0, 0, 0, 1};
@@ -365,15 +365,14 @@ GpuImage* D3D11Backend::make_depth(int w, int h) {
         FAILED(device_->CreateDepthStencilView(image->texture, &dv, &image->depth)) ||
         FAILED(device_->CreateShaderResourceView(image->texture, &sv, &image->view))) {
         free(image);
-        patch::log("draw layer: a %dx%d z-buffer could not be made on the graphics card", w, h);
+        patch::log("LocoFixDraw: a %dx%d z-buffer could not be made on the graphics card", w, h);
         return nullptr;
     }
     context_->ClearDepthStencilView(image->depth, D3D11_CLEAR_DEPTH, 0.0f, 0);
     return image;
 }
 
-void D3D11Backend::free(GpuImage* image) {
-    if (!image) return;
+void D3D11Backend::free(GpuImage* image) {    if (!image) return;
     release(image->depth);
     release(image->target);
     release(image->view);
@@ -620,9 +619,9 @@ ID3D11RasterizerState* D3D11Backend::raster_state(uint8_t cull) {
     if (it != rasters_.end()) return it->second;
     D3D11_RASTERIZER_DESC d = {};
     d.FillMode = D3D11_FILL_SOLID;
-    // D3DCULL_CW (2) leaves out the faces drawn clockwise on the screen, D3DCULL_CCW (3) the others. Direct3D 11 takes
-    // clockwise as the front, but in clip space, whose y goes up: a face clockwise on the screen is its back
-    d.CullMode = cull == 2 ? D3D11_CULL_BACK : cull == 3 ? D3D11_CULL_FRONT : D3D11_CULL_NONE;
+    // D3DCULL_CW (2) leaves out the faces drawn clockwise on the screen, D3DCULL_CCW (3) the others; Direct3D 11 takes a
+    // face clockwise on the render target as the front
+    d.CullMode = cull == 2 ? D3D11_CULL_FRONT : cull == 3 ? D3D11_CULL_BACK : D3D11_CULL_NONE;
     d.DepthClipEnable = FALSE;
     d.ScissorEnable = TRUE;
     ID3D11RasterizerState* s = nullptr;
@@ -757,7 +756,7 @@ bool D3D11Backend::swap_chain_for(HWND window) {
         d.SwapEffect = DXGI_SWAP_EFFECT_DISCARD;
         const HRESULT hr = factory_->CreateSwapChain(device_, &d, &swap_);
         if (FAILED(hr)) {
-            patch::log("draw layer: no swap chain on the window (%08lX)", static_cast<unsigned long>(hr));
+            patch::log("LocoFixDraw: no swap chain on the window (%08lX)", static_cast<unsigned long>(hr));
             return false;
         }
         factory_->MakeWindowAssociation(window, DXGI_MWA_NO_ALT_ENTER | DXGI_MWA_NO_WINDOW_CHANGES);
@@ -782,7 +781,7 @@ bool D3D11Backend::present(HWND window, GpuImage* image, const RECT& src, const 
     const HRESULT hr = swap_->Present(0, 0);
     if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET) {
         static bool said = false;
-        if (!said) patch::log("draw layer: the graphics device was removed (%08lX)", static_cast<unsigned long>(device_->GetDeviceRemovedReason()));
+        if (!said) patch::log("LocoFixDraw: the graphics device was removed (%08lX)", static_cast<unsigned long>(device_->GetDeviceRemovedReason()));
         said = true;
         return false;
     }

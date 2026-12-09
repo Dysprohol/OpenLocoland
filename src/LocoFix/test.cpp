@@ -31,8 +31,11 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 
 void recorder_tick();      // recorder.cpp
+bool draw_layer_dump();    // draw_layer.cpp: the picture our drawing layer showed last, to a file
+bool draw_layer_dump_depth(int w, int h);   // draw_layer.cpp: its z-buffer, to a file
 void install_recorder();   // recorder.cpp
 
 namespace {
@@ -104,6 +107,10 @@ bool g_activated = false;
 // the name, so a script's log lines can be matched to the pictures. The values come from LOCOFIX_TEST_BURST
 // ("x,y,w,h,every,count"; 0,0, the screen, 250, 40 when it is not set); c40058 again stops a burst under way.
 constexpr UINT TEST_BURST = 40058;
+// test_game.ps1's c40090: the picture our own drawing layer showed last, in 32-bit colour (draw_layer.cpp).
+constexpr UINT TEST_DRAW_DUMP = 40090;
+// c40091: its z-buffer, in grey.
+constexpr UINT TEST_DRAW_DEPTH = 40091;
 constexpr UINT_PTR BURST_TIMER = 0x7A12;
 constexpr uintptr_t G_GRAPHICS = 0x4a9a14, SAVE_SCREENSHOT = 0x40f8c0, G_GAME_TIME = 0x4a9d64;
 constexpr size_t GRAPHICS_SCREEN_W = 0x20c, GRAPHICS_SCREEN_H = 0x210;
@@ -199,6 +206,17 @@ LRESULT CALLBACK test_wndproc(HWND window, UINT m, WPARAM w, LPARAM l) {
         patch::log("test: drawing by %s", perf::g_original ? "the engine's own code" : "LocoFix's cheaper code");
         return 0;
     }
+    if (m == WM_COMMAND && LOWORD(w) == TEST_DRAW_DUMP) {
+        if (!draw_layer_dump()) patch::log("test: no picture of the drawing layer to write");
+        return 0;
+    }
+    if (m == WM_COMMAND && LOWORD(w) == TEST_DRAW_DEPTH) {
+        auto* graphics = *reinterpret_cast<uint8_t**>(G_GRAPHICS);
+        if (!graphics || !draw_layer_dump_depth(static_cast<int>(*reinterpret_cast<float*>(graphics + GRAPHICS_SCREEN_W)),
+                                                static_cast<int>(*reinterpret_cast<float*>(graphics + GRAPHICS_SCREEN_H))))
+            patch::log("test: no z-buffer of the drawing layer to write");
+        return 0;
+    }
     if (m == WM_COMMAND && LOWORD(w) == TEST_BURST) {
         burst_start(window);
         return 0;
@@ -276,6 +294,30 @@ void replace_iat(uintptr_t entry, void* function) {
 }
 
 }  // namespace
+
+// test_map.cpp, the test map just loaded: with LOCOFIX_TEST_FREEZE=<n> the game's clock is taken over - it goes on by
+// exactly 16 ms a frame for n frames and then stands still (as c40054: the objects are updated, no time goes by) - so
+// two runs, of two builds or of the two drawing layers, draw the very same frame (with -Seed, the same random numbers
+// too) and can be compared pixel by pixel. (At the load's own moment the engine draws no ground yet.)
+int g_step_frames = 0;   // frames the clock still goes on by 16 ms
+
+void test_level_loaded() {
+    char value[16] = {};
+    if (!g_game_wndproc || !GetEnvironmentVariableA("LOCOFIX_TEST_FREEZE", value, sizeof value) || g_frozen) return;
+    const int frames = std::atoi(value);
+    if (frames <= 0) return;
+    g_frozen_time = timeGetTime();
+    g_frozen = true;
+    g_step_frames = frames;
+    patch::log("test: the clock taken over at the level's load: %d frames of 16 ms, then held (LOCOFIX_TEST_FREEZE)", frames);
+}
+
+// lost_surfaces.cpp, the start of every frame of GameWorld_Run.
+void test_frame() {
+    if (g_step_frames <= 0) return;
+    g_frozen_time += 16;
+    if (--g_step_frames == 0) patch::log("test: the clock held (LOCOFIX_TEST_FREEZE)");
+}
 
 // editor.cpp's view step (test_game.ps1 V<x>:<y>): the test cursor to the middle of the game area, so
 // the engine's scrolling at the screen's edge does not take the view away again towards a cursor

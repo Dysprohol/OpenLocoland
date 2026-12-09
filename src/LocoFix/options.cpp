@@ -25,7 +25,7 @@
 // creates its DirectDraw, after the launcher, so the line is written on OK and again at every start - Setup
 // puts the file back on an update, the registry keeps the choice. LocoFix.log says which Direct3D the game drew
 // with (the d3d11 / d3d12 DLLs loaded once the first level loads).
-// A fourth line, "OpenLocoland (test)" (GraphicsApi 3), draws without dgVoodoo, through LocoFix's own DirectDraw
+// A fourth line, "LocoFixDraw (test)" (GraphicsApi 3), draws without dgVoodoo, through LocoFix's own DirectDraw
 // on Direct3D 11 (draw_layer.cpp); dgVoodoo.conf is then left as it is. An older LocoFix reads 3 as Automatic.
 #include "patch.h"
 #include "version_text.h"
@@ -118,7 +118,7 @@ void save_graphics() {
 // differs (its other lines and line ends as they are).
 void apply_graphics() {
     if (g_graphics == GRAPHICS_OWN) {
-        patch::log("graphics: OpenLocoland's own drawing (dgVoodoo.conf left as it is)");
+        patch::log("graphics: LocoFixDraw, our own drawing layer (dgVoodoo.conf left as it is)");
         return;
     }
     const std::string path = patch::game_folder() + "dgVoodoo.conf";
@@ -244,7 +244,7 @@ void add_launcher_row(HWND dialog) {
     SendMessageW(list, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(launcher_text("graphics_auto", L"Automatic").c_str()));
     SendMessageW(list, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"DirectX 11"));
     SendMessageW(list, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"DirectX 12"));
-    SendMessageW(list, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"OpenLocoland (test)"));
+    SendMessageW(list, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"LocoFixDraw (test)"));
     SendMessageW(list, CB_SETCURSEL, g_graphics, 0);
 
     // the caption is OpenLocoland's version alone (version_text.h), not the exe's "Locoland v 1.02"
@@ -322,7 +322,7 @@ void log_graphics_backend() {
     done = true;
     std::string device;
     if (draw_layer_active(&device)) {
-        patch::log("graphics: drawn through OpenLocoland's own layer (Direct3D 11, %s)", device.c_str());
+        patch::log("graphics: drawn through LocoFixDraw (Direct3D 11, %s)", device.c_str());
         return;
     }
     const bool d3d12 = GetModuleHandleA("d3d12.dll") != nullptr, d3d11 = GetModuleHandleA("d3d11.dll") != nullptr;

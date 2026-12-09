@@ -22,6 +22,7 @@
 #include "patch.h"
 
 std::string editor_start_map(const std::string& map);   // editor.cpp: in editor mode the template -> a new empty map
+void test_level_loaded();   // test.cpp: LOCOFIX_TEST_FREEZE holds the game still at once
 
 namespace {
 
@@ -82,8 +83,9 @@ void test_map_check(void* world) {
     g_checked = true;
     const auto* level = *reinterpret_cast<const char* const*>(
         static_cast<uint8_t*>(world) + WORLD_LEVEL_FILE);
-    if (level && lstrcmpiA(level, g_map) == 0)
+    if (level && lstrcmpiA(level, g_map) == 0) {
         patch::log("test map: loaded %s", level);
-    else
+        test_level_loaded();
+    } else
         patch::log("test map: %s did not load (the game is in '%s')", g_map, level ? level : "");
 }

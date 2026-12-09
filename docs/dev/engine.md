@@ -172,6 +172,38 @@ the loop does: the blend `DESTCOLOR, ONE`, no texture, every other state it touc
 the same volumes into the ground's picture (fix 111, editor-ground.md "Shadows baked into the ground"); a marked
 object's own shadow is then not drawn.
 
+**LocoFixDraw, our own drawing layer** (`src/LocoFix/draw_layer.cpp`, `draw_ddraw.cpp`, `draw_device.cpp`, `draw_d3d11.cpp`,
+`draw_backend.h`, `draw_shaders.hlsl`; work in progress). DirectDraw 7 and Direct3D 7 objects of our own, written
+from scratch, given to the engine instead of dgVoodoo's when the launcher's Graphics list says "LocoFixDraw (test)"
+(`GraphicsApi` 3, `options.cpp`): the exe's two DDRAW imports (`DirectDrawCreateEx` 0x47501c, `DirectDrawEnumerateExA`
+0x475020) then point at LocoFix, and every call of the engine and of LocoFix lands in our objects. Without the
+choice nothing of it is installed and dgVoodoo draws as before; changed in the launcher, it takes effect at its OK.
+Every surface keeps its picture in memory in its own format (16-bit colour, P8, 16-bit depth). The render targets,
+the video-memory z-buffer and the flip chain have their picture on the graphics card in 32-bit colour, as dgVoodoo
+keeps it; their copy in memory is that picture cut to 16 bits, read back by a lock when the card drew since the last
+one, and the unlock puts back only the 2 x 2 blocks of the pixels that changed, widened again ("Locks under
+dgVoodoo" above); a Blt from such a picture into a 16-bit surface cuts the colours on the card. Any other surface
+gets a copy on the card when the card needs it (a texture, the source of a copy into a render target), made again
+from the part a lock or a copy changed; a 16-bit texture is widened to 32 bits there by repeating the top bits (kept
+in 16 bits on the card it is sampled otherwise than under dgVoodoo: the held frames of mission 13 differed far more). The device turns each DrawPrimitive into one draw (a fan into a list of
+the same triangles, Direct3D 7's pixel centres half a pixel off Direct3D 11's, up to four texture stages in one
+pixel shader); the engine's depth goes into the z-buffer through a shader that writes v / 65535. Underneath is one
+backend, Direct3D 11 at feature level 10.0 or better and WARP when no graphics card can (`draw_backend.h` is all
+the objects use of it); d3d11.dll is loaded only then, and the shaders come compiled with the DLL
+(`tools/build_locofix.py` runs the Windows SDK's fxc), so no shader compiler is needed at run time. The picture
+goes to the game's window through a swap chain of the blit model (DXGI's DISCARD effect), presented at once;
+`frame_limit.cpp` paces it as before. `LocoFix.log` says which device the layer got ("LocoFixDraw: Direct3D 11 on
+graphics card: ..., feature level 11.0", or "WARP (software)"), and a method the layer does not do answers
+DDERR_UNSUPPORTED with one line the first time. What the engine calls was measured with the census of
+`draw_census.cpp` (test mode, `DrawCalls` = 1 in the game's key: every DirectDraw and Direct3D method counted with
+the shape of its call - kinds of surface, flags, render states, primitives, vertex formats, each draw's states - into
+`logs\draw_calls.txt` and `draw_frames.txt`). Test mode has helpers for comparing the two layers:
+`LOCOFIX_TEST_FREEZE=<n>` takes the game's clock over when a test map has loaded - 16 ms a frame for n frames, then it
+stands still (with `test_game.ps1 -Seed` two runs draw the same frame; at the load's own moment the engine draws no
+ground yet) -, c40090 writes the picture the layer showed last in 32-bit colour to `Screens\layer_<n>.bmp`, c40091 its
+z-buffer in grey, and `DrawLayerWarp` = 1 asks for WARP where a card is there. Not done yet: full screen (a mode is only noted, the
+window is not made the monitor's size, the mouse is not mapped), the cursor clipped in full screen, Wine.
+
 Worth knowing when changing it: `Graphics_Init` always clears the flags 0x10 (Windows
 cursor drawn with GDI), 0x20 (software device) and 0x40 (triple buffering), so those paths
 are dead code. Effects 4 (`OPEN_WINDOW`) and 8 (`SCALE_WINDOW`) have no drawing code;

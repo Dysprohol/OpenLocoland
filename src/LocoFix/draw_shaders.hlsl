@@ -1,4 +1,4 @@
-// The shaders of our own drawing layer (draw_d3d11.cpp), shader model 4.0 (Direct3D 11 at feature level 10.0).
+// The shaders of LocoFixDraw, our own drawing layer (draw_d3d11.cpp), shader model 4.0 (Direct3D 11 at feature level 10.0).
 // tools/build_locofix.py compiles every entry point listed below with fxc of the Windows SDK into a header of
 // bytes (draw_shaders_<entry>.h in the build folder), so the game needs no shader compiler at run time.
 //

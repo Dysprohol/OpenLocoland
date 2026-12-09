@@ -1,5 +1,5 @@
-// Our own DirectDraw 7 and Direct3D 7 objects (draw_layer.cpp, draw_ddraw.cpp, draw_device.cpp), handed to the
-// engine in place of the system's (or dgVoodoo's) when the launcher's Graphics choice is "OpenLocoland (test)".
+// LocoFixDraw: our own DirectDraw 7 and Direct3D 7 objects (draw_layer.cpp, draw_ddraw.cpp, draw_device.cpp), handed to the
+// engine in place of the system's (or dgVoodoo's) when the launcher's Graphics choice is "LocoFixDraw (test)".
 // Written for the part of the two APIs the engine and LocoFix use (the census of draw_census.cpp); every other
 // method answers DDERR_UNSUPPORTED and writes one line to LocoFix.log the first time.
 #pragma once
@@ -16,7 +16,8 @@ namespace drawl {
 
 Backend* backend();                  // the device, made with the first DirectDraw object
 void unsupported(const char* name);  // one line in LocoFix.log, the first time a method we do not do is called
-void note_presented(GpuImage* image, const RECT& rect);   // the picture shown last (test mode's c40090 writes it)
+void note_presented(GpuImage* image, const RECT& rect);
+void note_depth(GpuImage* depth);   // the z-buffer the engine's depth went into last (test mode's c40091 writes it)   // the picture shown last (test mode's c40090 writes it)
 
 class DirectDraw;
 class Clipper;
