@@ -2297,6 +2297,15 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       except that its civil robots' first choice no longer depends on chance. Checked: mission 4 at 800x600,
       1280x1024 and under LocoFixDraw at 1600x900, five runs, the same record over 50 s (and missions 4 and 13 over
       100-150 s, item 202).
+  207. LocoFixDraw sends a 16-bit picture to the card by a table, and for a copy only the copied part
+      (`draw_ddraw.cpp`). A weak laptop's numbers of 2026-12-09 showed 18 ms a frame in the end of the scene in
+      mission 1 at 1920x1080: on a map smaller than the screen the interface is an overlay of the window's size, put
+      on the picture in bands, and every such copy widened and sent the whole overlay, pixel by pixel. The 65536
+      widened values are now made once by `widen()` itself - the same colours - and a copy from a surface in memory
+      into one on the card sends only its own rectangle. Checked in the test rig (mission 1 at 1920x1080, the old way
+      kept by `LOCOFIX_UPLOAD_OLD=1` in test mode): the end of the scene 11.1 ms -> 1.0 ms a frame, 65 -> 294
+      frames a second; the bar, the minimap and the texts of the two pictures the same pixel for pixel. Not measured
+      on the laptop yet.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

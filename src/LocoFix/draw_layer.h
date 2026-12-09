@@ -118,6 +118,9 @@ public:
     GpuImage* image();
     // The copy in memory up to date (read back from the card when it drew since).
     void read_back(const RECT& rect);
+    // The picture on the card for a copy of `part` of it into a surface on the card: only that part is made current
+    // when the copy in memory is the newer one.
+    GpuImage* image_part(const RECT& part);
     // The card drew into it (or copied, or filled): the copy in memory is no longer the picture.
     void card_wrote() {
         cpu_valid_ = false;

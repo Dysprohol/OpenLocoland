@@ -282,6 +282,31 @@ GpuImage* Surface::image() {
     return gpu_;
 }
 
+namespace {
+// Every 16-bit value of a format widened (widen() itself, once for all 65536): an upload of a 16-bit surface is then a
+// look-up a pixel, not widen()'s switch and read_pixel()'s a pixel - the same colours.
+const uint32_t* widen_table(Format f) {
+    static std::vector<uint32_t> tables[static_cast<int>(Format::Unknown) + 1];
+    std::vector<uint32_t>& t = tables[static_cast<int>(f)];
+    if (t.empty()) {
+        t.resize(65536);
+        for (uint32_t v = 0; v < 65536; ++v) t[v] = widen(f, v);
+    }
+    return t.data();
+}
+std::vector<uint32_t> g_upload_rows;   // the widened rows of an upload, kept from one to the next
+// test mode: LOCOFIX_UPLOAD_OLD=1 uploads as before (widen() a pixel, the whole picture for a copy), to time the two
+bool old_upload() {
+    static int old = -1;
+    if (old < 0) {
+        char v[8] = {};
+        old = GetEnvironmentVariableA("LOCOFIX_UPLOAD_OLD", v, sizeof v) && v[0] == '1' &&
+              GetEnvironmentVariableA("LOCOFIX_TEST", v, sizeof v) && v[0] == '1';
+    }
+    return old == 1;
+}
+}  // namespace
+
 void Surface::upload(const RECT& r) {
     if (!gpu_) return;
     if (z_buffer()) {
@@ -289,18 +314,42 @@ void Surface::upload(const RECT& r) {
         return;
     }
     const int w = r.right - r.left, bytes = bytes_of(format_);
-    std::vector<uint32_t> row(static_cast<size_t>(w) * (r.bottom - r.top));
+    std::vector<uint32_t>& row = g_upload_rows;
+    row.resize(static_cast<size_t>(w) * (r.bottom - r.top));
     if (palette_) palette_version_ = palette_->version();
+    const uint32_t* table = bytes == 2 && !old_upload() ? widen_table(format_) : nullptr;
     for (int y = r.top; y < r.bottom; ++y) {
         const uint8_t* src = bits_.data() + y * pitch_;
         uint32_t* dst = row.data() + static_cast<size_t>(y - r.top) * w;
         if (format_ == Format::P8) {
             for (int x = 0; x < w; ++x) dst[x] = palette_ ? palette_->colour(src[r.left + x]) : widen(Format::Unknown, src[r.left + x]);
+        } else if (table) {
+            const uint16_t* s16 = reinterpret_cast<const uint16_t*>(src) + r.left;
+            for (int x = 0; x < w; ++x) dst[x] = table[s16[x]];
         } else {
             for (int x = 0; x < w; ++x) dst[x] = widen(format_, read_pixel(src, r.left + x, bytes));
         }
     }
     backend()->upload(gpu_, r, row.data(), w * 4);
+}
+
+GpuImage* Surface::image_part(const RECT& part) {
+    // a copy from a surface in memory needs only the copied part on the card: a part of a picture that is newer in
+    // memory goes up alone (an overlay of the window's size of which a bar is put on: the bar's rows, not the window)
+    if (on_card_ || z_buffer() || format_ == Format::P8 || !cpu_valid_ || old_upload()) return image();
+    check_device();
+    if (!gpu_) {
+        gpu_ = backend()->make_colour(width(), height());
+        if (!gpu_) return nullptr;
+        gpu_valid_ = false;
+    }
+    if (gpu_valid_ && IsRectEmpty(&dirty_)) return gpu_;
+    RECT up = part;
+    if (gpu_valid_) {   // only the part of it that is not on the card yet
+        if (!IntersectRect(&up, &up, &dirty_)) return gpu_;
+    }
+    upload(up);
+    return gpu_;   // gpu_valid_ and dirty_ stay: the rest of the picture is not on the card
 }
 
 void Surface::read_back(const RECT&) {
@@ -476,7 +525,7 @@ HRESULT Surface::copy_from(const RECT& d, Surface* src, const RECT& s, DWORD fla
     }
     const bool card = (on_card_ || src->on_card_ || !src->cpu_valid_ || !cpu_valid_);
     if (card) {
-        GpuImage* si = src->image();
+        GpuImage* si = on_card_ ? src->image_part(s) : src->image();
         GpuImage* di = image();
         if (si && di) {
             const bool cut16 = !on_card_ && bytes_of(format_) == 2;
