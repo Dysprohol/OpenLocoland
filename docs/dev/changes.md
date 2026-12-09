@@ -2407,6 +2407,12 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       never comes to a multiple of 4 ms, where the engine compacts them; and `EditorBriefing()` and `CustomMapTitle()`
       are LocoFix's externs 149 and 150, no longer 210 and 211, which `export.lgc` declares as the engine's
       `GetStatistics` and `CalcStatistics`.
+  183. the MULTIPLAYER page in the language packs (`lang/*/game/strings.override.ini`, `lan.cpp`): the page's texts
+      (`[strings]` `MenuHeader11`, `MenuMulti*`) and its messages and the last match's end (`[Editor]` `Lan*`, read
+      by `ui_text`) in cs, de, hu and pl. The match's end comes from `mp.cpp` in English through the command line
+      (ASCII only); `lan.cpp` looks the five ends a match has up as `LanMatchWon`, `LanMatchLost`, `LanMatchDraw`,
+      `LanMatchLeft`, `LanOtherLeft`, and any other reason stays English. German writes ae/oe/ue (the page shows its
+      messages in capitals, the pack has no capital umlauts).
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
