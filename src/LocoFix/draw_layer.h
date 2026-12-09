@@ -21,7 +21,7 @@ void note_depth(GpuImage* depth);
 // Full screen (draw_window.cpp): the window over its monitor with the mouse mapped to the mode, and where the mode's
 // picture goes in a client area of cw x ch.
 void full_screen_window(HWND window, int mode_w, int mode_h);
-RECT full_screen_picture(int cw, int ch);   // the z-buffer the engine's depth went into last (test mode's c40091 writes it)   // the picture shown last (test mode's c40090 writes it)
+RECT full_screen_picture(int cw, int ch);
 
 class DirectDraw;
 class Clipper;
@@ -142,6 +142,9 @@ private:
     void copy_in_memory(const RECT& dst, Surface* src, const RECT& src_rect, bool keyed, uint32_t key);
     void upload(const RECT& rect);
     HRESULT present(const RECT* dst, Surface* src, const RECT* src_rect);
+    // The device was made again since this surface last looked (draw_backend.h generation): its picture on the card is
+    // black, so the copy in memory is the picture and goes to the card before its next use.
+    void check_device();
 
     ULONG refs_ = 1;
     DirectDraw* dd_;
@@ -151,6 +154,7 @@ private:
     std::vector<uint8_t> bits_;
     int pitch_ = 0;
     GpuImage* gpu_ = nullptr;
+    unsigned generation_ = 0;   // the device's generation gpu_'s picture belongs to
     bool cpu_valid_ = true, gpu_valid_ = false;
     RECT dirty_ = {};   // the part of the copy in memory the card's copy lacks (when gpu_valid_)
     Surface* z_ = nullptr;       // AddAttachedSurface
@@ -261,8 +265,7 @@ public:
     STDMETHOD(EvaluateMode)(DWORD, DWORD*) override;
 
     HWND window() const { return window_; }
-    bool full_screen() const { return (cooperation_ & DDSCL_FULLSCREEN) != 0; }
-    int mode_w() const { return mode_w_; }
+    bool full_screen() const { return (cooperation_ & DDSCL_FULLSCREEN) != 0; }    int mode_w() const { return mode_w_; }
     int mode_h() const { return mode_h_; }
     // The desktop as the game is told of it: the monitor's size, 16-bit.
     void desktop(int& w, int& h) const;
@@ -273,6 +276,46 @@ private:
     DWORD cooperation_ = 0;
     int mode_w_ = 0, mode_h_ = 0, mode_bpp_ = 16;
     IDirect3D7* d3d_ = nullptr;   // the Direct3D object of this DirectDraw (draw_device.cpp)
+    class DirectDraw1* old_ = nullptr;   // the IDirectDraw of QueryInterface(IID_IDirectDraw), made at the first ask
+};
+
+// The first DirectDraw interface (IDirectDraw), which the exe asks the DirectDraw object for once at start
+// (Graphics_InitDirectDraw 0x414749, kept at 0x4a9d7c) and whose only user is the VID converter's DXT compression
+// (VidConverter_MakeSurface 0x42a3c0, reached only with the converter's flag 0x800, which no caller sets: the only call
+// of VidConverter_SaveVid, World_LoadVid's, gives it 0) - so it is never used in the game. Given so that the engine has
+// what it asks for; the calls that make sense on it go to the DirectDraw 7 object it came from, surfaces are refused
+// (DDERR_UNSUPPORTED, one line in LocoFix.log).
+class DirectDraw1 final : public IDirectDraw {
+public:
+    explicit DirectDraw1(DirectDraw* parent) : parent_(parent) {}
+    void detach() { parent_ = nullptr; }
+    STDMETHOD(QueryInterface)(REFIID iid, void** out) override;
+    STDMETHOD_(ULONG, AddRef)() override { return ++refs_; }
+    STDMETHOD_(ULONG, Release)() override;
+    STDMETHOD(Compact)() override { return DD_OK; }
+    STDMETHOD(CreateClipper)(DWORD, LPDIRECTDRAWCLIPPER*, IUnknown*) override;
+    STDMETHOD(CreatePalette)(DWORD, LPPALETTEENTRY, LPDIRECTDRAWPALETTE*, IUnknown*) override;
+    STDMETHOD(CreateSurface)(LPDDSURFACEDESC, LPDIRECTDRAWSURFACE*, IUnknown*) override;
+    STDMETHOD(DuplicateSurface)(LPDIRECTDRAWSURFACE, LPDIRECTDRAWSURFACE*) override;
+    STDMETHOD(EnumDisplayModes)(DWORD, LPDDSURFACEDESC, LPVOID, LPDDENUMMODESCALLBACK) override;
+    STDMETHOD(EnumSurfaces)(DWORD, LPDDSURFACEDESC, LPVOID, LPDDENUMSURFACESCALLBACK) override;
+    STDMETHOD(FlipToGDISurface)() override { return DD_OK; }
+    STDMETHOD(GetCaps)(LPDDCAPS, LPDDCAPS) override;
+    STDMETHOD(GetDisplayMode)(LPDDSURFACEDESC) override;
+    STDMETHOD(GetFourCCCodes)(LPDWORD, LPDWORD) override;
+    STDMETHOD(GetGDISurface)(LPDIRECTDRAWSURFACE*) override;
+    STDMETHOD(GetMonitorFrequency)(LPDWORD) override;
+    STDMETHOD(GetScanLine)(LPDWORD) override;
+    STDMETHOD(GetVerticalBlankStatus)(LPBOOL) override;
+    STDMETHOD(Initialize)(GUID*) override { return DDERR_ALREADYINITIALIZED; }
+    STDMETHOD(RestoreDisplayMode)() override { return DD_OK; }
+    STDMETHOD(SetCooperativeLevel)(HWND, DWORD) override;
+    STDMETHOD(SetDisplayMode)(DWORD, DWORD, DWORD) override;
+    STDMETHOD(WaitForVerticalBlank)(DWORD, HANDLE) override { return DD_OK; }
+
+private:
+    ULONG refs_ = 1;
+    DirectDraw* parent_;   // null once the DirectDraw 7 object is gone (the exe never releases this one)
 };
 
 IDirect3D7* make_direct3d(DirectDraw* dd);   // draw_device.cpp

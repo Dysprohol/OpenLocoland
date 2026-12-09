@@ -36,6 +36,8 @@
 void recorder_tick();      // recorder.cpp
 bool draw_layer_dump();    // draw_layer.cpp: the picture our drawing layer showed last, to a file
 bool draw_layer_dump_depth(int w, int h);   // draw_layer.cpp: its z-buffer, to a file
+bool draw_layer_lose_device();   // draw_layer.cpp: its device taken as lost at the next present
+bool draw_layer_capture_window();   // draw_layer.cpp: the window's picture of the next present, to a file
 void install_recorder();   // recorder.cpp
 
 namespace {
@@ -111,6 +113,13 @@ constexpr UINT TEST_BURST = 40058;
 constexpr UINT TEST_DRAW_DUMP = 40090;
 // c40091: its z-buffer, in grey.
 constexpr UINT TEST_DRAW_DEPTH = 40091;
+// c40092: its device taken as lost (DXGI_ERROR_DEVICE_REMOVED) at the next present, so the way back runs on a sound card.
+constexpr UINT TEST_DRAW_LOSE = 40092;
+// c40093: the window's picture of the layer's next present, as it goes to the screen (Screens\window_<n>.bmp).
+constexpr UINT TEST_DRAW_WINDOW = 40093;
+// c40094: the game's window (not full screen) to the next client size of 800x600, 1600x900, 1280x1024, 1024x768 in turn;
+// c40095 minimises it, c40096 restores it - what a player does with the window's frame, for either drawing layer.
+constexpr UINT TEST_WINDOW_SIZE = 40094, TEST_WINDOW_MIN = 40095, TEST_WINDOW_RESTORE = 40096;
 constexpr UINT_PTR BURST_TIMER = 0x7A12;
 constexpr uintptr_t G_GRAPHICS = 0x4a9a14, SAVE_SCREENSHOT = 0x40f8c0, G_GAME_TIME = 0x4a9d64;
 constexpr size_t GRAPHICS_SCREEN_W = 0x20c, GRAPHICS_SCREEN_H = 0x210;
@@ -215,6 +224,33 @@ LRESULT CALLBACK test_wndproc(HWND window, UINT m, WPARAM w, LPARAM l) {
         if (!graphics || !draw_layer_dump_depth(static_cast<int>(*reinterpret_cast<float*>(graphics + GRAPHICS_SCREEN_W)),
                                                 static_cast<int>(*reinterpret_cast<float*>(graphics + GRAPHICS_SCREEN_H))))
             patch::log("test: no z-buffer of the drawing layer to write");
+        return 0;
+    }
+    if (m == WM_COMMAND && LOWORD(w) == TEST_DRAW_WINDOW) {
+        if (!draw_layer_capture_window()) patch::log("test: no window picture of the drawing layer to write");
+        return 0;
+    }
+    if (m == WM_COMMAND && LOWORD(w) == TEST_WINDOW_SIZE) {
+        static const SIZE sizes[] = {{800, 600}, {1600, 900}, {1280, 1024}, {1024, 768}};
+        static int next = 0;
+        const SIZE s = sizes[next++ % 4];
+        RECT r = {0, 0, s.cx, s.cy};
+        AdjustWindowRectEx(&r, static_cast<DWORD>(GetWindowLongA(window, GWL_STYLE)), GetMenu(window) != nullptr,
+                           static_cast<DWORD>(GetWindowLongA(window, GWL_EXSTYLE)));
+        SetWindowPos(window, nullptr, 0, 0, r.right - r.left, r.bottom - r.top, SWP_NOMOVE | SWP_NOZORDER);
+        RECT c;
+        GetClientRect(window, &c);
+        patch::log("test: the window's client area asked %ldx%ld, has %ldx%ld", s.cx, s.cy, c.right, c.bottom);
+        return 0;
+    }
+    if (m == WM_COMMAND && (LOWORD(w) == TEST_WINDOW_MIN || LOWORD(w) == TEST_WINDOW_RESTORE)) {
+        const bool min = LOWORD(w) == TEST_WINDOW_MIN;
+        ShowWindow(window, min ? SW_MINIMIZE : SW_RESTORE);
+        patch::log("test: the window %s", min ? "minimised" : "restored");
+        return 0;
+    }
+    if (m == WM_COMMAND && LOWORD(w) == TEST_DRAW_LOSE) {
+        if (!draw_layer_lose_device()) patch::log("test: no device of the drawing layer to lose");
         return 0;
     }
     if (m == WM_COMMAND && LOWORD(w) == TEST_BURST) {

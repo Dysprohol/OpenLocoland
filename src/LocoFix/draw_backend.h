@@ -6,6 +6,7 @@
 #include <windows.h>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace drawl {
 
@@ -88,6 +89,17 @@ public:
 
     // A rectangle of `image` shown in `window`'s client area at `dst` (stretched as asked), the rest black.
     virtual bool present(HWND window, GpuImage* image, const RECT& src, const RECT& dst, bool linear) = 0;
+
+    // A device lost (removed or reset by the driver, the card taken out, a driver update) is made again at the next
+    // present, every picture with it - the GpuImage pointers stay, their pictures are black (a depth image 0). The
+    // number goes up each time, so the objects upload their copies in memory again.
+    virtual unsigned generation() const = 0;
+    // Test mode (c40092): the next present takes the device as lost, so the path above runs on a sound card.
+    virtual void simulate_device_lost() = 0;
+    // Test mode (c40093): the next present keeps a copy of the window's picture as it is shown (stretched, bars
+    // included; 0xAABBGGRR), taken once by take_window_picture.
+    virtual void capture_next_present() = 0;
+    virtual bool take_window_picture(std::vector<uint32_t>& rgba, int& w, int& h) = 0;
 };
 
 // The Direct3D 11 backend: a graphics card at feature level 10.0 or better, else WARP; nullptr when neither works

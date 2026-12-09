@@ -15,6 +15,7 @@
 #include "patch.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 
 namespace drawl {
@@ -167,10 +168,21 @@ Surface::Surface(DirectDraw* dd, const DDSURFACEDESC2& desc, Format format) : dd
     else if (!(caps & DDSCAPS_SYSTEMMEMORY)) caps |= DDSCAPS_VIDEOMEMORY | DDSCAPS_LOCALVIDMEM;
     on_card_ = (caps & (DDSCAPS_3DDEVICE | DDSCAPS_PRIMARYSURFACE | DDSCAPS_BACKBUFFER)) != 0 ||
                ((caps & DDSCAPS_ZBUFFER) && !(caps & DDSCAPS_SYSTEMMEMORY));
+    generation_ = backend()->generation();
     if (on_card_ && !primary()) {
         gpu_ = z_buffer() ? backend()->make_depth(width(), height()) : backend()->make_colour(width(), height());
         gpu_valid_ = gpu_ != nullptr;   // black, as the memory copy
     }
+}
+
+void Surface::check_device() {
+    const unsigned now = backend()->generation();
+    if (generation_ == now) return;
+    generation_ = now;
+    if (!gpu_) return;
+    cpu_valid_ = true;   // what the card held is gone: the copy in memory is the last picture there is
+    gpu_valid_ = false;
+    dirty_ = {};
 }
 
 Surface::~Surface() {
@@ -249,6 +261,7 @@ bool Surface::rect_of(const RECT* in, RECT& out) const {
 
 GpuImage* Surface::image() {
     if (z_buffer() && !on_card_) return nullptr;
+    check_device();
     if (!gpu_) {
         // in 32 bits, the 16-bit colours widened by repeating their top bits: as dgVoodoo samples them (kept in 16 bits on
         // the card, B5G6R5, the held frames of mission 13 differed from dgVoodoo's in 84 % of the pixels, against the 32 %
@@ -291,6 +304,7 @@ void Surface::upload(const RECT& r) {
 }
 
 void Surface::read_back(const RECT&) {
+    check_device();
     if (cpu_valid_ || !gpu_) return;
     const RECT whole = {0, 0, width(), height()};
     if (z_buffer()) {
@@ -370,6 +384,7 @@ STDMETHODIMP Surface::Unlock(LPRECT) {
     return DD_OK;
 }
 HRESULT Surface::fill(const RECT& r, const DDBLTFX& fx, DWORD flags) {
+    check_device();
     if (flags & DDBLT_DEPTHFILL) {
         const uint32_t v = fx.dwFillDepth & 0xFFFF;
         if (on_card_ && gpu_) {
@@ -433,6 +448,8 @@ void Surface::copy_in_memory(const RECT& d, Surface* src, const RECT& s, bool ke
 HRESULT Surface::copy_from(const RECT& d, Surface* src, const RECT& s, DWORD flags, const DDBLTFX* fx) {
     const bool keyed = (flags & (DDBLT_KEYSRC | DDBLT_KEYSRCOVERRIDE)) != 0;
     const uint32_t key = (flags & DDBLT_KEYSRCOVERRIDE) && fx ? fx->ddckSrcColorkey.dwColorSpaceLowValue : src->src_key_.dwColorSpaceLowValue;
+    check_device();
+    src->check_device();
     if (z_buffer() || src->z_buffer()) {
         if (!z_buffer() || !src->z_buffer()) {
             unsupported("Blt between a z-buffer and a colour surface");
@@ -869,7 +886,12 @@ STDMETHODIMP Palette::SetEntries(DWORD, DWORD start, DWORD count, LPPALETTEENTRY
 
 DirectDraw::DirectDraw() = default;
 
-DirectDraw::~DirectDraw() = default;
+DirectDraw::~DirectDraw() {
+    if (old_) {
+        old_->detach();
+        old_->Release();
+    }
+}
 
 STDMETHODIMP DirectDraw::QueryInterface(REFIID iid, void** out) {
     if (!out) return E_POINTER;
@@ -884,10 +906,93 @@ STDMETHODIMP DirectDraw::QueryInterface(REFIID iid, void** out) {
         *out = d3d_;
         return S_OK;
     }
+    if (IsEqualIID(iid, IID_IDirectDraw)) {   // the exe, once at start (draw_layer.h DirectDraw1)
+        if (!old_) old_ = new DirectDraw1(this);   // our own reference, given up with this object
+        old_->AddRef();
+        *out = static_cast<IDirectDraw*>(old_);
+        return S_OK;
+    }
     *out = nullptr;
-    unsupported("IDirectDraw7::QueryInterface (an interface other than IDirectDraw7 and IDirect3D7)");
+    unsupported("IDirectDraw7::QueryInterface (an interface other than IDirectDraw, IDirectDraw7 and IDirect3D7)");
     return E_NOINTERFACE;
 }
+
+// ---- the first DirectDraw interface (draw_layer.h) ----
+
+STDMETHODIMP DirectDraw1::QueryInterface(REFIID iid, void** out) {
+    if (!out) return E_POINTER;
+    if (IsEqualIID(iid, IID_IDirectDraw)) {
+        *out = static_cast<IDirectDraw*>(this);
+        AddRef();
+        return S_OK;
+    }
+    if (parent_) return parent_->QueryInterface(iid, out);
+    *out = nullptr;
+    return E_NOINTERFACE;
+}
+
+STDMETHODIMP_(ULONG) DirectDraw1::Release() {
+    const ULONG n = --refs_;
+    if (n == 0) delete this;
+    return n;
+}
+
+STDMETHODIMP DirectDraw1::CreateClipper(DWORD flags, LPDIRECTDRAWCLIPPER* out, IUnknown* outer) {
+    return parent_ ? parent_->CreateClipper(flags, out, outer) : DDERR_GENERIC;
+}
+
+STDMETHODIMP DirectDraw1::CreatePalette(DWORD flags, LPPALETTEENTRY entries, LPDIRECTDRAWPALETTE* out, IUnknown* outer) {
+    return parent_ ? parent_->CreatePalette(flags, entries, out, outer) : DDERR_GENERIC;
+}
+
+STDMETHODIMP DirectDraw1::GetCaps(LPDDCAPS hal, LPDDCAPS hel) { return parent_ ? parent_->GetCaps(hal, hel) : DDERR_GENERIC; }
+
+STDMETHODIMP DirectDraw1::GetDisplayMode(LPDDSURFACEDESC desc) {
+    if (!desc || !parent_) return DDERR_INVALIDPARAMS;
+    DDSURFACEDESC2 d = {};
+    d.dwSize = sizeof d;
+    const HRESULT hr = parent_->GetDisplayMode(&d);
+    if (FAILED(hr)) return hr;
+    // DDSURFACEDESC is DDSURFACEDESC2 up to the first word of ddsCaps
+    const DWORD size = desc->dwSize;
+    std::memcpy(desc, &d, (std::min<DWORD>)(size, sizeof(DDSURFACEDESC)));
+    desc->dwSize = size;
+    return DD_OK;
+}
+
+STDMETHODIMP DirectDraw1::GetFourCCCodes(LPDWORD count, LPDWORD codes) {
+    return parent_ ? parent_->GetFourCCCodes(count, codes) : DDERR_GENERIC;
+}
+
+STDMETHODIMP DirectDraw1::GetMonitorFrequency(LPDWORD f) { return parent_ ? parent_->GetMonitorFrequency(f) : DDERR_GENERIC; }
+
+STDMETHODIMP DirectDraw1::SetCooperativeLevel(HWND window, DWORD flags) {
+    (void)window;
+    (void)flags;
+    return DD_OK;   // the DirectDraw 7 object's level stands; nothing calls this
+}
+
+STDMETHODIMP DirectDraw1::SetDisplayMode(DWORD, DWORD, DWORD) {
+    unsupported("IDirectDraw::SetDisplayMode");
+    return DDERR_UNSUPPORTED;
+}
+
+#define NOT_DONE(name)                                       \
+    {                                                        \
+        unsupported("IDirectDraw::" name);                   \
+        return DDERR_UNSUPPORTED;                            \
+    }
+STDMETHODIMP DirectDraw1::CreateSurface(LPDDSURFACEDESC, LPDIRECTDRAWSURFACE* out, IUnknown*) {
+    if (out) *out = nullptr;
+    NOT_DONE("CreateSurface")
+}
+STDMETHODIMP DirectDraw1::DuplicateSurface(LPDIRECTDRAWSURFACE, LPDIRECTDRAWSURFACE*) NOT_DONE("DuplicateSurface")
+STDMETHODIMP DirectDraw1::EnumDisplayModes(DWORD, LPDDSURFACEDESC, LPVOID, LPDDENUMMODESCALLBACK) NOT_DONE("EnumDisplayModes")
+STDMETHODIMP DirectDraw1::EnumSurfaces(DWORD, LPDDSURFACEDESC, LPVOID, LPDDENUMSURFACESCALLBACK) NOT_DONE("EnumSurfaces")
+STDMETHODIMP DirectDraw1::GetGDISurface(LPDIRECTDRAWSURFACE*) NOT_DONE("GetGDISurface")
+STDMETHODIMP DirectDraw1::GetScanLine(LPDWORD) NOT_DONE("GetScanLine")
+STDMETHODIMP DirectDraw1::GetVerticalBlankStatus(LPBOOL) NOT_DONE("GetVerticalBlankStatus")
+#undef NOT_DONE
 
 STDMETHODIMP_(ULONG) DirectDraw::Release() {
     const ULONG n = --refs_;
@@ -896,6 +1001,22 @@ STDMETHODIMP_(ULONG) DirectDraw::Release() {
 }
 
 void DirectDraw::desktop(int& w, int& h) const {
+    // test mode only: LOCOFIX_TEST_SCREEN=<w>x<h> (test_game.ps1 -TestScreen) stands for a monitor of that size, as for
+    // LocoFix's mode list (dpi_aware.cpp) - so a mode bigger than the test rig's screen can be played full screen there,
+    // its picture scaled down to the real monitor
+    static int fake[2] = {-1, -1};
+    if (fake[0] < 0) {
+        fake[0] = fake[1] = 0;
+        char test[8] = {}, size[32] = {};
+        if (GetEnvironmentVariableA("LOCOFIX_TEST", test, sizeof test) && test[0] == '1' &&
+            GetEnvironmentVariableA("LOCOFIX_TEST_SCREEN", size, sizeof size) && std::sscanf(size, "%dx%d", &fake[0], &fake[1]) != 2)
+            fake[0] = fake[1] = 0;
+    }
+    if (fake[0] > 0 && fake[1] > 0) {
+        w = fake[0];
+        h = fake[1];
+        return;
+    }
     MONITORINFO m = {};
     m.cbSize = sizeof m;
     HMONITOR monitor = window_ ? MonitorFromWindow(window_, MONITOR_DEFAULTTOPRIMARY) : MonitorFromPoint({0, 0}, MONITOR_DEFAULTTOPRIMARY);
@@ -1015,8 +1136,11 @@ STDMETHODIMP DirectDraw::GetCaps(LPDDCAPS hal, LPDDCAPS hel) {
         const DWORD size = c->dwSize;
         std::memset(c, 0, size);
         c->dwSize = size;
+        // DDCAPS_GDI (the display is shared with GDI, as it is: the picture goes to a window) as dgVoodoo says it; without
+        // it Graphics_EnumDevice (0x4143ea) marks the device "not GDI", which Graphics_Init only writes to error.log
+        // ("zm_nongdi") and clears again
         c->dwCaps = DDCAPS_3D | DDCAPS_BLT | DDCAPS_BLTCOLORFILL | DDCAPS_BLTDEPTHFILL | DDCAPS_BLTSTRETCH | DDCAPS_COLORKEY |
-                    DDCAPS_CANBLTSYSMEM | DDCAPS_CANCLIP | DDCAPS_CANCLIPSTRETCHED | DDCAPS_PALETTE;
+                    DDCAPS_CANBLTSYSMEM | DDCAPS_CANCLIP | DDCAPS_CANCLIPSTRETCHED | DDCAPS_PALETTE | DDCAPS_GDI;
         c->dwCaps2 = DDCAPS2_CANRENDERWINDOWED | DDCAPS2_WIDESURFACES | DDCAPS2_NOPAGELOCKREQUIRED | DDCAPS2_FLIPNOVSYNC |
                      DDCAPS2_PRIMARYGAMMA;
         c->dwCKeyCaps = DDCKEYCAPS_SRCBLT;

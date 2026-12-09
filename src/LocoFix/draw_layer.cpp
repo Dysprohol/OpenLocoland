@@ -34,6 +34,34 @@ GpuImage* g_presented = nullptr;   // the picture shown last, and its part shown
 RECT g_presented_rect = {};
 GpuImage* g_depth = nullptr;   // the z-buffer the engine's depth went into last
 
+// A top-down 32-bit BMP of `bgra` pixels into Screens\<prefix>_<n>.bmp; the file's name, empty when it failed.
+std::string write_bmp(const char* prefix, int& count, const std::vector<uint32_t>& bgra, int w, int h) {
+    char name[MAX_PATH];
+    CreateDirectoryA("Screens", nullptr);
+    std::snprintf(name, sizeof name, "Screens\\%s_%03d.bmp", prefix, ++count);
+    FILE* f = std::fopen(name, "wb");
+    if (!f) return {};
+    BITMAPFILEHEADER fh = {};
+    BITMAPINFOHEADER ih = {};
+    ih.biSize = sizeof ih;
+    ih.biWidth = w;
+    ih.biHeight = -h;
+    ih.biPlanes = 1;
+    ih.biBitCount = 32;
+    fh.bfType = 0x4D42;
+    fh.bfOffBits = sizeof fh + sizeof ih;
+    fh.bfSize = fh.bfOffBits + static_cast<DWORD>(bgra.size() * 4);
+    std::fwrite(&fh, sizeof fh, 1, f);
+    std::fwrite(&ih, sizeof ih, 1, f);
+    std::fwrite(bgra.data(), 4, bgra.size(), f);
+    std::fclose(f);
+    return name;
+}
+
+void rgba_to_bgra(std::vector<uint32_t>& p) {
+    for (uint32_t& c : p) c = (c & 0xFF00FF00) | (c >> 16 & 0xFF) | (c & 0xFF) << 16;
+}
+
 }  // namespace
 
 Backend* backend() { return g_backend; }
@@ -41,6 +69,15 @@ Backend* backend() { return g_backend; }
 void note_presented(GpuImage* image, const RECT& rect) {
     g_presented = image;
     g_presented_rect = rect;
+    // test mode's c40093: the window's picture of this present, if one was asked for
+    std::vector<uint32_t> window;
+    int w = 0, h = 0;
+    if (g_backend && g_backend->take_window_picture(window, w, h)) {
+        static int count = 0;
+        rgba_to_bgra(window);
+        const std::string name = write_bmp("window", count, window, w, h);
+        patch::log("LocoFixDraw: the window's picture written to %s (%dx%d)", name.c_str(), w, h);
+    }
 }
 
 void note_depth(GpuImage* depth) { g_depth = depth; }
@@ -156,6 +193,23 @@ bool draw_layer_active(std::string* device) {
     return true;
 }
 
+// Test mode's c40092 (test.cpp): the device taken as lost at the next present (draw_d3d11.cpp recover).
+bool draw_layer_lose_device() {
+    if (!g_on || !drawl::g_backend) return false;
+    drawl::g_backend->simulate_device_lost();
+    patch::log("test: the drawing layer's device is to be lost at the next present");
+    return true;
+}
+
+
+// Test mode's c40093 (test.cpp): the window's picture of the next present (as it goes to the screen: stretched, the
+// bars round it) written as Screens\window_<n>.bmp - what a quiet test run cannot get from PrintWindow.
+bool draw_layer_capture_window() {
+    if (!g_on || !drawl::g_backend) return false;
+    drawl::g_backend->capture_next_present();
+    return true;
+}
+
 // Test mode's c40090 (test.cpp): the picture the layer showed last, as the card holds it (8 bits a channel, before
 // any stretch to the window), written as Screens\layer_<n>.bmp - what the game's own screenshot cannot show, since it
 // is a lock and cuts the colours to 16 bits.
@@ -167,28 +221,11 @@ bool draw_layer_dump() {
     if (w <= 0 || h <= 0) return false;
     std::vector<uint32_t> rgba(static_cast<size_t>(w) * h);
     g_backend->read(g_presented, r, rgba.data(), w * 4);
+    rgba_to_bgra(rgba);
     static int count = 0;
-    char name[MAX_PATH];
-    CreateDirectoryA("Screens", nullptr);
-    std::snprintf(name, sizeof name, "Screens\\layer_%03d.bmp", ++count);
-    FILE* f = std::fopen(name, "wb");
-    if (!f) return false;
-    BITMAPFILEHEADER fh = {};
-    BITMAPINFOHEADER ih = {};
-    ih.biSize = sizeof ih;
-    ih.biWidth = w;
-    ih.biHeight = -h;
-    ih.biPlanes = 1;
-    ih.biBitCount = 32;
-    fh.bfType = 0x4D42;
-    fh.bfOffBits = sizeof fh + sizeof ih;
-    fh.bfSize = fh.bfOffBits + static_cast<DWORD>(rgba.size() * 4);
-    for (uint32_t& p : rgba) p = (p & 0xFF00FF00) | (p >> 16 & 0xFF) | (p & 0xFF) << 16;   // RGBA -> BGRA
-    std::fwrite(&fh, sizeof fh, 1, f);
-    std::fwrite(&ih, sizeof ih, 1, f);
-    std::fwrite(rgba.data(), 4, rgba.size(), f);
-    std::fclose(f);
-    patch::log("LocoFixDraw: the picture shown last written to %s (%dx%d)", name, w, h);
+    const std::string name = write_bmp("layer", count, rgba, w, h);
+    if (name.empty()) return false;
+    patch::log("LocoFixDraw: the picture shown last written to %s (%dx%d)", name.c_str(), w, h);
     return true;
 }
 // Test mode's c40091 (test.cpp): the z-buffer the engine's depth went into last, as the card holds it, written as
@@ -201,25 +238,8 @@ bool draw_layer_dump_depth(int w, int h) {
     std::vector<uint32_t> grey(z.size());
     for (size_t i = 0; i < z.size(); ++i) grey[i] = 0xFF000000u | (z[i] >> 8) * 0x010101u;
     static int count = 0;
-    char name[MAX_PATH];
-    CreateDirectoryA("Screens", nullptr);
-    std::snprintf(name, sizeof name, "Screens\\layer_z_%03d.bmp", ++count);
-    FILE* f = std::fopen(name, "wb");
-    if (!f) return false;
-    BITMAPFILEHEADER fh = {};
-    BITMAPINFOHEADER ih = {};
-    ih.biSize = sizeof ih;
-    ih.biWidth = w;
-    ih.biHeight = -h;
-    ih.biPlanes = 1;
-    ih.biBitCount = 32;
-    fh.bfType = 0x4D42;
-    fh.bfOffBits = sizeof fh + sizeof ih;
-    fh.bfSize = fh.bfOffBits + static_cast<DWORD>(grey.size() * 4);
-    std::fwrite(&fh, sizeof fh, 1, f);
-    std::fwrite(&ih, sizeof ih, 1, f);
-    std::fwrite(grey.data(), 4, grey.size(), f);
-    std::fclose(f);
-    patch::log("LocoFixDraw: the z-buffer written to %s", name);
+    const std::string name = write_bmp("layer_z", count, grey, w, h);
+    if (name.empty()) return false;
+    patch::log("LocoFixDraw: the z-buffer written to %s", name.c_str());
     return true;
 }

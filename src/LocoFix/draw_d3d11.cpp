@@ -6,7 +6,8 @@
 // as dgVoodoo keeps them in 32 bits) or, for a z-buffer, D16. The shaders (draw_shaders.hlsl) come compiled with
 // the DLL. The picture is shown through a swap chain on the game's window, of the blit model (DXGI's DISCARD
 // effect), which every Windows from 7 on and Wine have, and which a window's PrintWindow and the editor's GDI
-// dialogs work with; presented at once (sync interval 0) - frame_limit.cpp paces the frames.
+// dialogs work with; presented at once (sync interval 0) - frame_limit.cpp paces the frames. A device the driver
+// takes away (removed or reset) is made again at the next present, with every picture (recover).
 #include "draw_backend.h"
 #include "patch.h"
 
@@ -17,6 +18,7 @@
 #include <cstdio>
 #include <cstring>
 #include <map>
+#include <set>
 #include <vector>
 
 #include "draw_shaders_ps_copy.h"
@@ -39,6 +41,7 @@ struct GpuImage {
     ID3D11RenderTargetView* target = nullptr;
     ID3D11DepthStencilView* depth = nullptr;
     int w = 0, h = 0;
+    bool is_depth = false;   // made by make_depth (made again the same way after a lost device)
 };
 
 namespace {
@@ -126,8 +129,25 @@ public:
     void draw(GpuImage* target, GpuImage* depth, const RECT& viewport, const Pipeline& state, GpuImage* texture, Topology topology,
               const Vertex* vertices, int count) override;
     bool present(HWND window, GpuImage* image, const RECT& src, const RECT& dst, bool linear) override;
+    unsigned generation() const override { return generation_; }
+    void simulate_device_lost() override { simulate_lost_ = true; }
+    void capture_next_present() override { capture_ = true; }
+    bool take_window_picture(std::vector<uint32_t>& rgba, int& w, int& h) override {
+        if (captured_.empty()) return false;
+        rgba.swap(captured_);
+        captured_.clear();
+        w = captured_w_;
+        h = captured_h_;
+        return true;
+    }
 
 private:
+    bool make_device(bool force_warp, std::string& why);   // device_, context_, factory_, name_
+    bool make_objects(std::string& why);                    // the shaders, the states, the buffers
+    void release_objects();                                 // everything made on the device but the images
+    bool make_image(GpuImage* image);                       // its texture and views, by its kind and size
+    void release_image(GpuImage* image);
+    void recover(HRESULT reason);                           // a lost device: a new one, every image made again
     struct Scratch {   // a texture kept for uploads or readbacks of one size and format
         ID3D11Texture2D* texture = nullptr;
         ID3D11ShaderResourceView* view = nullptr;
@@ -191,31 +211,60 @@ private:
     Scratch upload_depth_, pixels_;
     GpuImage* before_ = nullptr;   // the write-back's copy of the picture before
     std::map<uint64_t, Scratch> staging_;   // readbacks by size and format
+
+    std::set<GpuImage*> images_;   // every image alive, made again after a lost device
+    bool force_warp_ = false;
+    unsigned generation_ = 0;
+    bool simulate_lost_ = false;
+    DWORD next_try_ = 0;
+    bool capture_ = false;                 // test mode: copy the next present's window picture
+    std::vector<uint32_t> captured_;
+    int captured_w_ = 0, captured_h_ = 0;   // a device that could not be made again: the next try (GetTickCount)
 };
 
 D3D11Backend::~D3D11Backend() {
+    free(before_);
+    release_objects();
+    for (GpuImage* image : images_) {
+        release_image(image);
+        delete image;
+    }
+    images_.clear();
+    release(factory_);
+    release(context_);
+    release(device_);
+}
+
+void D3D11Backend::release_objects() {
     for (auto& e : blends_) release(e.second);
     for (auto& e : depths_) release(e.second);
     for (auto& e : rasters_) release(e.second);
     for (auto& e : samplers_) release(e.second);
+    blends_.clear();
+    depths_.clear();
+    rasters_.clear();
+    samplers_.clear();
     for (auto& e : staging_) release(e.second.texture);
-    free(before_);
+    staging_.clear();
     for (Scratch* s : {&upload_depth_, &pixels_}) {
         release(s->view);
         release(s->texture);
+        s->w = s->h = 0;
     }
     release(cut_view_);
     release(cut_);
     release(cut_staging_);
+    cut_w_ = cut_h_ = 0;
     release(no_blend_);
     release(no_depth_);
     release(depth_always_);
     release(quad_raster_);
-    release(point_);
-    release(linear_);
+    point_ = linear_ = nullptr;   // in samplers_
     release(vertices_);
+    vertex_capacity_ = vertex_used_ = 0;
     release(draw_constants_);
     release(quad_constants_);
+    draw_constants_set_ = false;
     release(layout_);
     for (ID3D11PixelShader** ps : {&ps_draw_, &ps_copy_, &ps_copy_key_, &ps_copy_cut_, &ps_depth_, &ps_write_back_, &ps_fill_, &ps_fill_depth_, &ps_read16_})
         release(*ps);
@@ -223,9 +272,8 @@ D3D11Backend::~D3D11Backend() {
     release(vs_quad_);
     release(swap_target_);
     release(swap_);
-    release(factory_);
-    release(context_);
-    release(device_);
+    swap_window_ = nullptr;
+    swap_w_ = swap_h_ = 0;
 }
 
 bool D3D11Backend::start(bool force_warp, std::string& why) {
@@ -234,6 +282,11 @@ bool D3D11Backend::start(bool force_warp, std::string& why) {
         why = "d3d11.dll not found";
         return false;
     }
+    force_warp_ = force_warp;
+    return make_device(force_warp, why) && make_objects(why);
+}
+
+bool D3D11Backend::make_device(bool force_warp, std::string& why) {
     const auto create = reinterpret_cast<PFN_D3D11_CREATE_DEVICE>(GetProcAddress(d3d11_, "D3D11CreateDevice"));
     if (!create) {
         why = "d3d11.dll has no D3D11CreateDevice";
@@ -277,7 +330,10 @@ bool D3D11Backend::start(bool force_warp, std::string& why) {
     std::snprintf(text, sizeof text, "%s: %s, feature level %s", warp_ ? "WARP (software)" : "graphics card", adapter_name,
                   level == D3D_FEATURE_LEVEL_11_0 ? "11.0" : level == D3D_FEATURE_LEVEL_10_1 ? "10.1" : "10.0");
     name_ = text;
+    return true;
+}
 
+bool D3D11Backend::make_objects(std::string& why) {
     bool ok = SUCCEEDED(device_->CreateVertexShader(g_vs_draw, sizeof g_vs_draw, nullptr, &vs_draw_)) &&
               SUCCEEDED(device_->CreateVertexShader(g_vs_quad, sizeof g_vs_quad, nullptr, &vs_quad_)) &&
               SUCCEEDED(device_->CreatePixelShader(g_ps_draw, sizeof g_ps_draw, nullptr, &ps_draw_)) &&
@@ -329,43 +385,29 @@ bool D3D11Backend::start(bool force_warp, std::string& why) {
     return true;
 }
 
-GpuImage* D3D11Backend::make_colour(int w, int h) {
-    auto* image = new GpuImage();
-    image->w = w;
-    image->h = h;
+bool D3D11Backend::make_image(GpuImage* image) {
     D3D11_TEXTURE2D_DESC d = {};
-    d.Width = w;
-    d.Height = h;
+    d.Width = image->w;
+    d.Height = image->h;
     d.MipLevels = 1;
     d.ArraySize = 1;
-    d.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
     d.SampleDesc.Count = 1;
     d.Usage = D3D11_USAGE_DEFAULT;
-    d.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
-    if (FAILED(device_->CreateTexture2D(&d, nullptr, &image->texture)) ||
-        FAILED(device_->CreateShaderResourceView(image->texture, nullptr, &image->view)) ||
-        FAILED(device_->CreateRenderTargetView(image->texture, nullptr, &image->target))) {
-        free(image);
-        patch::log("LocoFixDraw: a %dx%d picture could not be made on the graphics card", w, h);
-        return nullptr;
+    if (!image->is_depth) {
+        d.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        d.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
+        if (FAILED(device_->CreateTexture2D(&d, nullptr, &image->texture)) ||
+            FAILED(device_->CreateShaderResourceView(image->texture, nullptr, &image->view)) ||
+            FAILED(device_->CreateRenderTargetView(image->texture, nullptr, &image->target))) {
+            release_image(image);
+            patch::log("LocoFixDraw: a %dx%d picture could not be made on the graphics card", image->w, image->h);
+            return false;
+        }
+        const float black[4] = {0, 0, 0, 1};
+        context_->ClearRenderTargetView(image->target, black);
+        return true;
     }
-    const float black[4] = {0, 0, 0, 1};
-    context_->ClearRenderTargetView(image->target, black);
-    return image;
-}
-
-GpuImage* D3D11Backend::make_depth(int w, int h) {
-    auto* image = new GpuImage();
-    image->w = w;
-    image->h = h;
-    D3D11_TEXTURE2D_DESC d = {};
-    d.Width = w;
-    d.Height = h;
-    d.MipLevels = 1;
-    d.ArraySize = 1;
     d.Format = DXGI_FORMAT_R16_TYPELESS;
-    d.SampleDesc.Count = 1;
-    d.Usage = D3D11_USAGE_DEFAULT;
     d.BindFlags = D3D11_BIND_DEPTH_STENCIL | D3D11_BIND_SHADER_RESOURCE;
     D3D11_DEPTH_STENCIL_VIEW_DESC dv = {};
     dv.Format = DXGI_FORMAT_D16_UNORM;
@@ -377,20 +419,96 @@ GpuImage* D3D11Backend::make_depth(int w, int h) {
     if (FAILED(device_->CreateTexture2D(&d, nullptr, &image->texture)) ||
         FAILED(device_->CreateDepthStencilView(image->texture, &dv, &image->depth)) ||
         FAILED(device_->CreateShaderResourceView(image->texture, &sv, &image->view))) {
-        free(image);
-        patch::log("LocoFixDraw: a %dx%d z-buffer could not be made on the graphics card", w, h);
-        return nullptr;
+        release_image(image);
+        patch::log("LocoFixDraw: a %dx%d z-buffer could not be made on the graphics card", image->w, image->h);
+        return false;
     }
     context_->ClearDepthStencilView(image->depth, D3D11_CLEAR_DEPTH, 0.0f, 0);
-    return image;
+    return true;
 }
 
-void D3D11Backend::free(GpuImage* image) {    if (!image) return;
+void D3D11Backend::release_image(GpuImage* image) {
     release(image->depth);
     release(image->target);
     release(image->view);
     release(image->texture);
+}
+
+GpuImage* D3D11Backend::make_colour(int w, int h) {
+    auto* image = new GpuImage();
+    image->w = w;
+    image->h = h;
+    if (!make_image(image)) {
+        delete image;
+        return nullptr;
+    }
+    images_.insert(image);
+    return image;
+}
+
+GpuImage* D3D11Backend::make_depth(int w, int h) {
+    auto* image = new GpuImage();
+    image->w = w;
+    image->h = h;
+    image->is_depth = true;
+    if (!make_image(image)) {
+        delete image;
+        return nullptr;
+    }
+    images_.insert(image);
+    return image;
+}
+
+void D3D11Backend::free(GpuImage* image) {
+    if (!image) return;
+    images_.erase(image);
+    release_image(image);
     delete image;
+}
+
+// A lost device (DXGI_ERROR_DEVICE_REMOVED / _RESET at a present, or the test's c40092): a new device - a card again,
+// else WARP - and every image made again on it, black; the objects see the new generation and upload their copies in
+// memory again before they next use one (draw_ddraw.cpp Surface::image). When no device can be made the old one is
+// kept (its calls do nothing, nothing crashes) and the next present a second later tries again.
+void D3D11Backend::recover(HRESULT reason) {
+    if (next_try_ && static_cast<int>(GetTickCount() - next_try_) < 0) return;
+    static int count = 0;
+    if (++count <= 5)
+        patch::log("LocoFixDraw: the graphics device was lost (%08lX) - making it again", static_cast<unsigned long>(reason));
+    ID3D11Device* old_device = device_;
+    ID3D11DeviceContext* old_context = context_;
+    IDXGIFactory* old_factory = factory_;
+    if (old_context) old_context->ClearState();
+    release_objects();
+    for (GpuImage* image : images_) release_image(image);
+    device_ = nullptr;
+    context_ = nullptr;
+    factory_ = nullptr;
+    std::string why;
+    if (!make_device(force_warp_, why) || !make_objects(why)) {
+        patch::log("LocoFixDraw: the device could not be made again (%s) - tried again in a second", why.c_str());
+        release_objects();
+        release(factory_);
+        release(context_);
+        release(device_);
+        device_ = old_device;   // the lost one: its calls do nothing
+        context_ = old_context;
+        factory_ = old_factory;
+        make_objects(why);
+        for (GpuImage* image : images_) make_image(image);
+        next_try_ = GetTickCount() + 1000;
+        return;
+    }
+    if (old_context) old_context->Release();
+    if (old_factory) old_factory->Release();
+    if (old_device) old_device->Release();
+    int lost = 0;
+    for (GpuImage* image : images_)
+        if (!make_image(image)) ++lost;
+    next_try_ = 0;
+    ++generation_;
+    patch::log("LocoFixDraw: the device made again on %s (%d pictures made again%s)", name_.c_str(), static_cast<int>(images_.size()),
+               lost ? ", some could not be" : "");
 }
 
 bool D3D11Backend::make_scratch(Scratch& s, int w, int h, DXGI_FORMAT format, D3D11_USAGE usage, UINT bind, UINT cpu) {
@@ -418,14 +536,14 @@ bool D3D11Backend::make_scratch(Scratch& s, int w, int h, DXGI_FORMAT format, D3
 }
 
 void D3D11Backend::upload(GpuImage* image, const RECT& r, const uint32_t* rgba, int pitch) {
-    if (!image || r.right <= r.left || r.bottom <= r.top) return;
+    if (!image || !image->texture || r.right <= r.left || r.bottom <= r.top) return;
     const D3D11_BOX box = {static_cast<UINT>(r.left), static_cast<UINT>(r.top), 0, static_cast<UINT>(r.right),
                            static_cast<UINT>(r.bottom), 1};
     context_->UpdateSubresource(image->texture, 0, &box, rgba, pitch, 0);
 }
 
 void D3D11Backend::read(GpuImage* image, const RECT& r, uint32_t* rgba, int pitch) {
-    if (!image || r.right <= r.left || r.bottom <= r.top) return;
+    if (!image || !image->texture || r.right <= r.left || r.bottom <= r.top) return;
     const uint64_t key = static_cast<uint64_t>(image->w) << 32 | static_cast<uint64_t>(image->h) << 1;
     Scratch& s = staging_[key];
     if (!make_scratch(s, image->w, image->h, DXGI_FORMAT_R8G8B8A8_UNORM, D3D11_USAGE_STAGING, 0, D3D11_CPU_ACCESS_READ)) return;
@@ -526,7 +644,7 @@ void D3D11Backend::quad(ID3D11RenderTargetView* target, ID3D11DepthStencilView* 
 }
 
 void D3D11Backend::upload_depth(GpuImage* depth, const RECT& r, const uint16_t* values, int pitch) {
-    if (!depth || r.right <= r.left || r.bottom <= r.top) return;
+    if (!depth || !depth->depth || r.right <= r.left || r.bottom <= r.top) return;
     const int w = r.right - r.left, h = r.bottom - r.top;
     if (!make_scratch(upload_depth_, depth->w, depth->h, DXGI_FORMAT_R16_UNORM, D3D11_USAGE_DEFAULT, D3D11_BIND_SHADER_RESOURCE, 0))
         return;
@@ -540,7 +658,7 @@ void D3D11Backend::upload_depth(GpuImage* depth, const RECT& r, const uint16_t* 
 }
 
 bool D3D11Backend::read_depth(GpuImage* depth, const RECT& r, uint16_t* values, int pitch) {
-    if (!depth) return false;
+    if (!depth || !depth->texture) return false;
     const uint64_t key = static_cast<uint64_t>(depth->w) << 32 | static_cast<uint64_t>(depth->h) << 1 | 1;
     Scratch& s = staging_[key];
     if (s.texture && (s.w != depth->w || s.h != depth->h)) release(s.texture);
@@ -590,7 +708,7 @@ void D3D11Backend::fill_depth(GpuImage* depth, const RECT& r, float z) {
 
 void D3D11Backend::copy(GpuImage* dst, const RECT& d, GpuImage* src, const RECT& s, CopyMode mode, uint32_t key, bool r565,
                         bool linear) {
-    if (!dst || !src || !dst->target) return;
+    if (!dst || !src || !dst->target || !src->texture) return;
     // a whole same-sized plain copy between two images is one copy of the card
     if (mode == CopyMode::Plain && d.right - d.left == s.right - s.left && d.bottom - d.top == s.bottom - s.top && dst != src) {
         const D3D11_BOX box = {static_cast<UINT>(s.left), static_cast<UINT>(s.top), 0, static_cast<UINT>(s.right),
@@ -621,6 +739,7 @@ void D3D11Backend::write_back(GpuImage* image, const RECT& r, const uint16_t* pi
         before_ = make_colour((std::max)(w, before_ ? before_->w : 0), (std::max)(h, before_ ? before_->h : 0));
         if (!before_) return;
     }
+    if (!before_->texture) return;
     const D3D11_BOX box = {0, 0, 0, static_cast<UINT>(w), static_cast<UINT>(h), 1};
     context_->UpdateSubresource(pixels_.texture, 0, &box, pixels, w * 2, 0);
     const D3D11_BOX from = {static_cast<UINT>(r.left), static_cast<UINT>(r.top), 0, static_cast<UINT>(r.right), static_cast<UINT>(r.bottom), 1};
@@ -828,16 +947,52 @@ bool D3D11Backend::swap_chain_for(HWND window) {
 }
 
 bool D3D11Backend::present(HWND window, GpuImage* image, const RECT& src, const RECT& dst, bool linear) {
-    if (!image || !swap_chain_for(window)) return false;
+    if (next_try_) {   // a device that could not be made again: try again now and then
+        recover(DXGI_ERROR_DEVICE_REMOVED);
+        return false;
+    }
+    if (!image) return false;
+    if (!swap_chain_for(window)) {
+        const HRESULT reason = device_->GetDeviceRemovedReason();
+        if (reason != S_OK) recover(reason);
+        return false;
+    }
     const float black[4] = {0, 0, 0, 1};
     if (dst.left > 0 || dst.top > 0 || dst.right < swap_w_ || dst.bottom < swap_h_) context_->ClearRenderTargetView(swap_target_, black);
     quad(swap_target_, nullptr, swap_w_, swap_h_, dst, image->view, image->w, image->h, src, ps_copy_, nullptr, nullptr, linear);
     context_->OMSetRenderTargets(0, nullptr, nullptr);
-    const HRESULT hr = swap_->Present(0, 0);
+    if (capture_) {   // test mode: the window's picture as it goes to the screen (the buffer is undefined after Present)
+        capture_ = false;
+        ID3D11Texture2D* back = nullptr;
+        if (SUCCEEDED(swap_->GetBuffer(0, __uuidof(ID3D11Texture2D), reinterpret_cast<void**>(&back)))) {
+            Scratch s;
+            if (make_scratch(s, swap_w_, swap_h_, DXGI_FORMAT_R8G8B8A8_UNORM, D3D11_USAGE_STAGING, 0, D3D11_CPU_ACCESS_READ)) {
+                const D3D11_BOX box = {0, 0, 0, static_cast<UINT>(swap_w_), static_cast<UINT>(swap_h_), 1};
+                context_->CopySubresourceRegion(s.texture, 0, 0, 0, 0, back, 0, &box);
+                D3D11_MAPPED_SUBRESOURCE m;
+                if (SUCCEEDED(context_->Map(s.texture, 0, D3D11_MAP_READ, 0, &m))) {
+                    captured_.resize(static_cast<size_t>(swap_w_) * swap_h_);
+                    for (int y = 0; y < swap_h_; ++y)
+                        std::memcpy(&captured_[static_cast<size_t>(y) * swap_w_], static_cast<const uint8_t*>(m.pData) + y * m.RowPitch,
+                                    static_cast<size_t>(swap_w_) * 4);
+                    captured_w_ = swap_w_;
+                    captured_h_ = swap_h_;
+                    context_->Unmap(s.texture, 0);
+                }
+                release(s.texture);
+            }
+            back->Release();
+        }
+    }
+    HRESULT hr = swap_->Present(0, 0);
+    if (simulate_lost_) {
+        simulate_lost_ = false;
+        hr = DXGI_ERROR_DEVICE_REMOVED;
+        patch::log("LocoFixDraw: the device taken as lost (test)");
+    }
     if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET) {
-        static bool said = false;
-        if (!said) patch::log("LocoFixDraw: the graphics device was removed (%08lX)", static_cast<unsigned long>(device_->GetDeviceRemovedReason()));
-        said = true;
+        const HRESULT reason = device_->GetDeviceRemovedReason();
+        recover(reason != S_OK ? reason : hr);
         return false;
     }
     return SUCCEEDED(hr);
