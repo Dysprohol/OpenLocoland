@@ -12,7 +12,13 @@
 // at first and 10 million a minute later, every part of the overlay and the engine's own walks over the lists
 // slower with it - the longer the editor stayed open, the slower it drew.
 //
-// After every frame whose clock did not move, the lists are compacted the way Game_Step compacts them: the
+// The same with a fixed step whose clock never comes to a multiple of 4: the determinism probe and the network mode
+// (mp.cpp) start the clock at 10 and add 16 ms a step (10, 26, 42 ...), so Game_Step never compacted a list in a
+// match - the health bars and texts drawn every frame left their slots behind, and a PvP match got slower minute by
+// minute (from 25 to 3 frames a second in a few minutes of play).
+//
+// After every frame whose clock is not a multiple of 4 (whether it moved or not), the lists are compacted the way
+// Game_Step compacts them: the
 // objects slide down over the gaps in their order, the count shrinks (the array is kept; Game_Step frees an
 // empty one, which changes nothing a list's reader sees). Nothing else changes: the same objects in the same
 // order, so every walk and every picture is the same. perf::off(103) (test command 40060): the engine's way.
@@ -40,7 +46,9 @@ void layer_lists_frame_end() {
     const bool still = g_known && now == g_last_time;
     g_last_time = now;
     g_known = true;
-    if (!w || !still || (now & 3) == 0 || perf::off(103)) return;   // Game_Step compacts them on such a step itself
+    // Game_Step compacts them itself on a step whose clock is a multiple of 4 - every other frame here, still or not
+    if (!w || (now & 3) == 0 || perf::off(103)) return;
+    (void)still;
     for (int layer = 0; layer < LAYERS; ++layer) {
         uint8_t* list = w + W_LAYERS + layer * LIST_SIZE;
         int& count = *reinterpret_cast<int*>(list + LIST_COUNT);
