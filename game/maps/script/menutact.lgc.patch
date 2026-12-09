@@ -142,15 +142,48 @@
 +     menu_editor_how=PlayedFromEditor();
 +     if(menu_editor_how) EditorRowCreate(EDITOR_ROW_X,EDITOR_ROW_Y,EditorRowText());
    }
-@@ -275,2 +388,3 @@
+@@ -204,2 +317,6 @@
+       MenuAction(471,j,act_menustanddown);
++#ifdef PVP
++  // a network match (LocoFix's network mode): no RESTART MISSION - the map would load again on this machine alone
++  MenuAction(471,1,act_menudisable);
++#endif
+ //  MenuAction(471,2,act_menudisable);
+@@ -275,2 +392,3 @@
      Genocide(508);
 +    OptFieldsKill();
  
-@@ -301,2 +415,3 @@
+@@ -301,2 +419,3 @@
    MenuCreate(496,1,X+MENU_OPTIONS_SHIFT_X+72+99,Y+MENU_OPTIONS_SHIFT_Y+9,2220);
 +  OptFieldsCreate(X,Y,2220,2300);
    optionsmenu_created=1;
-@@ -477,4 +592,20 @@
+@@ -381,3 +500,5 @@
+    {
++#ifndef PVP
+       Pause(1);
++#endif
+       ScrollLock(1);
+@@ -426,3 +547,5 @@
+    {
++#ifndef PVP
+       Pause(1);
++#endif
+       ScrollLock(1);
+@@ -468,3 +591,13 @@
+         while (Action(MenuFind(467,i),ACT_GET_ANIMATION)==act_menudisable)
++#ifdef PVP
++        if(mdir==1)   // RESTART MISSION is off in a network match: Tab goes past it
++        {
++           if(GetInputState()&INPUT_SHIFT) mdir=0;
++           else mdir=2;
++        }
++#endif
+      }
++#ifdef PVP
++     if(mvid==471 && mdir==1) mvid=0;   // RESTART MISSION: nothing in a network match
++#endif
+ 
+@@ -477,4 +610,20 @@
       {
 -         if(GetCountFromList(load_list)-1>curr_page){ curr_page++;PlaySFX(24);}
 +         if((menu_state==0 && menu_brief_pages-1>curr_page) || (menu_state!=0 && GetCountFromList(load_list)-1>curr_page)){ curr_page++;PlaySFX(24);}
@@ -172,7 +205,11 @@
 +        BackToEditor();
 +        return;
       }
-@@ -492,3 +623,7 @@
+@@ -491,4 +640,11 @@
+         {
++#ifdef PVP
++           return;   // never a restart of the map in a network match (its page cannot be opened anyway)
++#endif
             Effect(eff_fade,0);
 +#ifdef CUSTOM_MAP
 +           Load(GetString("strings","MapsPath")+CUSTOM_MAP);
@@ -180,15 +217,15 @@
             Load(GetString("strings","MapsPath")+"maps\\l"+sprintf("%02i",LEVEL+1)+"\\l"+sprintf("%02i",LEVEL+1)+".map");
 +#endif
             return;
-@@ -535,2 +670,3 @@
+@@ -535,2 +691,3 @@
       }
 +     OptFieldsClick(mvid);
       if(mvid==495)
-@@ -616,2 +752,3 @@
+@@ -616,2 +773,3 @@
     if(menu_start_text){Destroy(menu_start_text);menu_start_text=0;}
 +   KillEditorRow();
     KillLevelMenu();
-@@ -626,2 +763,3 @@
+@@ -626,2 +784,3 @@
     ScrollLock(0);
 +   if(menu_editor_hold){ menu_editor_hold=0; BackToEditor(); }
  }

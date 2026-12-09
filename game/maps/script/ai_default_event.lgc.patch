@@ -1,0 +1,51 @@
+--- maps/script/ai_default_event.lgc
++++ maps/script/ai_default_event.lgc
+@@ -150,4 +150,8 @@
+      {
++#ifdef PVP   // a match: the crate's money to the army that took it, either player's
++        SetMoney(Action( Action(unit,ACT_GET_GOAL),ACT_GET_ARMY ),GetMoney(Action( Action(unit,ACT_GET_GOAL),ACT_GET_ARMY ))+100);
++#else
+         if( Action( Action(unit,ACT_GET_GOAL),ACT_GET_ARMY )==0 )
+           SetMoney(0,GetMoney(0)+100);
++#endif
+         Action(unit,ANI_DEATH,0,0);
+@@ -414,3 +418,7 @@
+   Action(unit,ACT_SET_BEHAVE,0);
++#ifdef PVP   // the side of this machine's player (PvpSide, pvp_on.lgc): 0 its own army, 1 the other player's
++  if(PvpSide(Action(unit,ACT_GET_ARMY))==0)
++#else
+   if(!Action(unit,ACT_GET_ARMY))
++#endif
+       Message("MineSet",GetX(unit),GetY(unit));
+@@ -458,3 +466,7 @@
+ //                Action(unit,ANI_DEATH,0,0);
++#ifdef PVP   // the side of this machine's player (PvpSide, pvp_on.lgc): 0 its own army, 1 the other player's
++                Message("MineRemoved"+itoa(PvpSide(Action(unit,ACT_GET_ARMY))),GetX(unit),GetY(unit));
++#else
+                 Message("MineRemoved"+itoa(Action(unit,ACT_GET_ARMY)),GetX(unit),GetY(unit));
++#endif
+                 MineRemove(unit);
+@@ -469,3 +481,7 @@
+     {
++#ifdef PVP   // the side of this machine's player (PvpSide, pvp_on.lgc): 0 its own army, 1 the other player's
++       Message("MineExplode"+itoa(PvpSide(Action(enemy,ACT_GET_ARMY))),GetX(unit),GetY(unit));
++#else
+        Message("MineExplode"+itoa(Action(enemy,ACT_GET_ARMY)),GetX(unit),GetY(unit));
++#endif
+        Action(unit,ANI_DEATH2);//если на мину наехал не ремонтник, то она взрывается сразу
+@@ -483,3 +499,7 @@
+ { 
++#ifdef PVP   // the side of this machine's player (PvpSide, pvp_on.lgc): 0 its own army, 1 the other player's
++  Message("MineBlast"+itoa(PvpSide(Action(unit,ACT_GET_ARMY))),GetX(unit),GetY(unit));
++#else
+   Message("MineBlast"+itoa(Action(unit,ACT_GET_ARMY)),GetX(unit),GetY(unit));
++#endif
+   MineBlast(unit); 
+@@ -503,3 +523,7 @@
+   if( time_game_total!=-1 )//для депо рожденных не при загрузке карты
++#ifdef PVP   // the side of this machine's player (PvpSide, pvp_on.lgc): 0 its own army, 1 the other player's
++     Message("MasterBirth"+itoa(PvpSide(Action(unit,ACT_GET_ARMY))),GetX(unit),GetY(unit));
++#else
+      Message("MasterBirth"+itoa(Action(unit,ACT_GET_ARMY)),GetX(unit),GetY(unit));
++#endif
+ }

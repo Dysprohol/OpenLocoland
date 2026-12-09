@@ -21,7 +21,9 @@
 //   1 - GameWorld_Run then returns before the frame (its own path for that value, which the
 //   original BeginScene never used): nothing is drawn, nothing moves, the game time is held as
 //   the engine holds it while the game is not active (g_gameTime = g_prevGameTime) and the loop
-//   sleeps 10 ms a turn. The first frame after a restore draws everything again.
+//   sleeps 10 ms a turn. The first frame after a restore draws everything again. In the network mode (mp.cpp) the
+//   frame goes on without drawing instead (g_mp_nodraw): the step was already counted and its turn's commands ran,
+//   so its simulation must run as on the other machine.
 // - A surface can still be lost in the middle of a frame. Lock and Unlock of the surfaces'
 //   IDirectDrawSurface7 vtables (dgVoodoo's; each vtable once, found from the game's surfaces)
 //   are guarded: a Lock called from the game's code or LocoFix's that fails gets a stand-in -
@@ -37,6 +39,9 @@
 void zoom_view_restored();   // zoom_view.cpp: a zoom's own surfaces made again after a loss
 bool edit_soft_unlock(void* surface);   // editor_edit.cpp: the overlay's memory in place of the back buffer's lock
 void test_frame();   // test.cpp: LOCOFIX_TEST_FREEZE's clock, a frame on
+extern "C" int g_mp_nodraw;   // mp.cpp: this frame of the network mode is not drawn (the simulation goes on)
+extern "C" int g_mp_test_lost;   // mp.cpp: LOCOFIX_MP_NODRAWTEST mode 3 - the surfaces taken as lost
+bool mp_on();                 // mp.cpp
 
 #include <ddraw.h>
 #include <intrin.h>
@@ -196,10 +201,11 @@ bool any_lost(uint8_t* g) {
 int __fastcall begin_scene_run(uint8_t* g, void*) {
     test_frame();
     guard_surfaces(g);
-    if (any_lost(g)) {
+    if (mp_on() && g_mp_nodraw) return 0;   // a frame without drawing: no scene to begin
+    if (g_mp_test_lost || any_lost(g)) {
         auto* ddraw = field<IDirectDraw7>(g, G_DDRAW);
         const HRESULT hr = ddraw ? ddraw->RestoreAllSurfaces() : DDERR_GENERIC;
-        if (FAILED(hr) || any_lost(g)) {
+        if (FAILED(hr) || any_lost(g) || g_mp_test_lost) {
             if (!g_lost) {
                 g_lost = true;
                 g_skipped = 0;
@@ -208,6 +214,10 @@ int __fastcall begin_scene_run(uint8_t* g, void*) {
                            static_cast<unsigned long>(hr));
             }
             ++g_skipped;
+            if (mp_on()) {   // the network mode: the step was counted and its commands ran - the simulation must go on
+                g_mp_nodraw = 1;
+                return 0;
+            }
             *reinterpret_cast<uint32_t*>(G_GAME_TIME) = *reinterpret_cast<uint32_t*>(G_PREV_GAME_TIME);
             Sleep(10);
             return 1;   // GameWorld_Run returns before the frame

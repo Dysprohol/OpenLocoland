@@ -1427,10 +1427,15 @@ main()
     DriveNoEnemy();
 #endif
     InitDefault();
+#ifdef PVP
+    // a match (LocoFix's network mode): the same money and hit points for both armies, no reinforcement
+    PvpInit();
+#else
     // the reinforcement arrives at the point locomotive (VID 5, army 3) at
     // the west end of the main line and is pushed onto the line
     if(player_x || player_y)
       AddReinforcement();
+#endif
     // the push lines run from the dead end along the track: trains are pushed
     // out of the factory (and the reinforcement off the line's end), and no
     // train may enter them the other way - in this order:
@@ -1452,9 +1457,21 @@ main()
     // as mission 4 does it with SetPosition(0,1579))
     SetPosition(0, 1536);
 #ifndef SANDBOX_DRIVE_TEST
+#ifndef PVP
     SetCleverEnemyAttack(1);
 #endif
+#endif
   }
+#ifdef PVP
+  // a match: the rules and the result on both machines every step, the game's own tact never behind the Esc
+  // menu or the end screen (they are this machine's own, MenuTact and MenuEnd only show), no enemy AI
+  PvpTact();
+  MenuEnd();
+  MenuTact();
+  GameTact();
+  ArrivalsTact();   // the arrivals of the map (the editor writes the call below, in the original tact)
+  return;
+#endif
   if( !MenuEnd() )
     if( !MenuTact() )
     {

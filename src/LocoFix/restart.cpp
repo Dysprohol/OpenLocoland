@@ -65,6 +65,7 @@ bool briefing_pages_extern(uint8_t* world, int function);   // briefing_pages.cp
 bool campaigns_extern(uint8_t* world, int function);   // campaigns.cpp: the players' campaigns, 232-236
 bool mods_scripts_extern(uint8_t* world, int function);   // mods_scripts.cpp: ModScriptsStarted() 229
 bool restart_game(bool editor, const std::string& map, bool back_to_editor = false, const std::string& briefing = "");
+int mp_match_money();                               // mp.cpp: --mp-money, -1 when not given
 
 namespace {
 
@@ -86,6 +87,10 @@ constexpr size_t WORLD_FLAGS = 0x004;
 constexpr uint32_t SCRIPTS_OFF = 0x20000;        // World flags: World_CallScript does nothing
 constexpr size_t O_VID = 0x1c, V_CLASS = 0x10;
 constexpr int B_ENGINE = 21;
+constexpr int EXTERN_MATCH_MONEY = 198;  // MatchMoney(): each army's money at the start of the match (--mp-money, HOST
+                                         // GAME's; mp.cpp), -1 when not given (pvp_tact.lgc: the map's PVP_MONEY)
+constexpr int EXTERN_LOCAL_ARMY = 199;   // LocalArmy(): the army of this machine's player (pvp_tact.lgc: only to show); 240, its
+                                         // first number, is the engine's FirstTrain (export.lgc) - taken from every script
 constexpr uintptr_t SCRIPT_PUSH_INT = 0x442700;  // void __thiscall Script_PushInt(Script*, int)
 constexpr size_t WORLD_SCRIPT = 0x14c;
 // the scripts' Players key (player_registry.cpp moves it to HKEY_CURRENT_USER) and the menu's flag
@@ -157,6 +162,14 @@ int __fastcall CallExtern_restart(uint8_t* world, void* edx, int function) {
     }
     if (function == EXTERN_EDITOR_INTERFACE_SIZE_MAX) {   // ... the editor's (its own pictures too)
         reinterpret_cast<PushInt_t>(SCRIPT_PUSH_INT)(world + WORLD_SCRIPT, nullptr, interface_editor_max_for_window());
+        return 0;
+    }
+    if (function == EXTERN_MATCH_MONEY) {
+        reinterpret_cast<PushInt_t>(SCRIPT_PUSH_INT)(world + WORLD_SCRIPT, nullptr, mp_match_money());
+        return 0;
+    }
+    if (function == EXTERN_LOCAL_ARMY) {   // World.army (+0x21c): in the network mode the local player's army (mp.cpp)
+        reinterpret_cast<PushInt_t>(SCRIPT_PUSH_INT)(world + WORLD_SCRIPT, nullptr, *reinterpret_cast<int*>(world + 0x21c));
         return 0;
     }
     if (custom_maps_extern(world, function)) return 0;

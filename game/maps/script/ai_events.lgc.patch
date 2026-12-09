@@ -1,0 +1,44 @@
+--- maps/script/ai_events.lgc
++++ maps/script/ai_events.lgc
+@@ -8,2 +8,5 @@
+    int addon=0;
++#ifdef PVP
++   return;   // a match: army 1 is a player, no AI builds in its factories
++#endif
+    string depo_free;
+@@ -246,2 +249,5 @@
+    dTrainCreated(train);
++#ifdef PVP
++   return;   // a match: army 1 is a player, not the AI
++#endif
+    if(Action(train,act_getarmy,0,0)==1)
+@@ -274,2 +280,5 @@
+    int i=0,j=0,k=0,m=0;
++#ifdef PVP
++   return;   // a match: army 1 is a player, not the AI
++#endif
+    if(Action(unit,act_getarmy,0,0)==1)
+@@ -312,2 +321,5 @@
+    dDepoDestroy(depo);
++#ifdef PVP
++   return;   // a match: army 1 is a player, not the AI
++#endif
+    if(Action(depo,act_getarmy,0,0)==1){
+@@ -335,2 +347,5 @@
+   int i=0,j=0;
++#ifdef PVP
++   return;   // a match: army 1 is a player, not the AI
++#endif
+   if(Action(unit,ACT_GET_ARMY,0,0)==1)
+@@ -359,2 +374,5 @@
+   int i=0;
++#ifdef PVP
++   return;   // a match: army 1 is a player, not the AI
++#endif
+   if(Action(train,act_getarmy,0,0)==1)
+@@ -383,2 +401,5 @@
+ {
++#ifdef PVP
++   return;   // a match: army 1 is a player, not the AI
++#endif
+    if(Action(train1,ACT_GET_ARMY)==1 && Action(train2,ACT_GET_ARMY)==1)

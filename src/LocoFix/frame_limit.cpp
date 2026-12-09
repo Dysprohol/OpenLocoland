@@ -30,6 +30,11 @@
 #pragma comment(lib, "winmm.lib")
 
 void add_launcher_label(int id, const char* key);   // language.cpp
+bool mp_on();   // mp.cpp: the network mode
+bool mp_chat_visible();                                         // mp.cpp: the chat has something to show
+void mp_draw_chat(HDC dc, const RECT& picture, double scale);   // mp.cpp: ... drawn on the picture
+extern "C" int g_mp_nodraw;   // mp.cpp: this frame of the network mode is not drawn
+extern "C" int g_mp_skipdraw;   // mp.cpp: a step between two pictures
 
 // test_map.cpp: --test-map - the map to load in place of the requested one (once, the
 // first level) and whether it really loaded.
@@ -50,7 +55,7 @@ void red_lights_level_loading(const char* map);  // red_lights.cpp
 void wholes_level_loading(const char* map);   // wholes.cpp: the kinds of wholes maps\script\wholes.lgc works
 const char* custom_maps_level_guard(const char* map);   // custom_maps.cpp: a map that is not there - the menu
 void zoom_after_frame();   // zoom.cpp: the wheel's zoom changes the screen between two frames
-void layer_lists_frame_end();   // layer_lists.cpp: the world's layer lists compacted while the clock stands still
+void layer_lists_frame_end();   // layer_lists.cpp: the world's layer lists compacted when Game_Step did not compact them
 void sound_volumes_level_loading(const char* map);   // sound_volumes.cpp
 void mods_scripts_level_loading(const char* map);   // mods_scripts.cpp: the mods' scripts the level joins, checked
 void mods_scripts_level_loaded();                   // mods_scripts.cpp
@@ -84,6 +89,12 @@ constexpr int BOXES_MIDDLE = 10;
 using EndScene_t = void(__fastcall*)(uint8_t* g, void* edx, int present);
 const auto g_end_scene = reinterpret_cast<EndScene_t>(END_SCENE);
 
+// The network mode (mp.cpp): one frame is one step of the simulation (16 ms of game time), so the player's frame limit
+// would be the pace of both games - 30 fps would slow the match down to half for both, none at all would run it as
+// fast as the slower machine draws. There the limit is the step's own: a frame every 16 ms (62.5 fps), whatever
+// FrameLimit says (the setting itself is left as it is).
+constexpr int64_t MP_FRAME_MS = 16;
+
 int64_t g_frequency = 0;   // QueryPerformanceCounter ticks per second
 int64_t g_period = 0;      // ticks per frame, 0 = no limit
 int64_t g_next = 0;        // earliest start of the next frame
@@ -104,6 +115,10 @@ void set_limit(int limit) {
         timer_resolution = true;
     }
     g_period = g_limit ? g_frequency / g_limit : 0;
+    if (mp_on()) {   // the network mode: a frame is a step of 16 ms (mp.cpp), so the frame rate is the pace of both games
+        if (!timer_resolution) { timeBeginPeriod(1); timer_resolution = true; }
+        g_period = g_frequency * MP_FRAME_MS / 1000;
+    }
     g_next = 0;
 }
 
@@ -205,14 +220,18 @@ int __fastcall LevelLoad_measured(void* world, void* edx, const char* name) {
 
 void __fastcall EndScene_limited(uint8_t* g, void* edx, int present) {
     prof::Lap lap;
-    g_end_scene(g, edx, present);
+    if (!g_mp_nodraw) g_end_scene(g, edx, present);   // the network mode's frame without drawing: nothing to present
     lap.to(prof::PRESENT);
+    if (g_mp_skipdraw) {   // the network mode: a step between two pictures (mp.cpp run_steps) - no wait, no frame
+        layer_lists_frame_end();
+        return;
+    }
     if (g_period) wait_for_next_frame();
     lap.to(prof::WAIT);
     count_frame();
     prof::frame_end();
     zoom_after_frame();
-    layer_lists_frame_end();   // layer_lists.cpp: the lists compacted when the clock stood still (fix 103)
+    layer_lists_frame_end();   // layer_lists.cpp: the lists compacted when Game_Step did not (fix 103)
 }
 
 // ---- settings ----
@@ -238,7 +257,9 @@ void save_settings() {
 }
 
 void log_settings() {
-    if (g_limit) patch::log("frame limit: %d fps, counter %s", g_limit, g_counter ? "on" : "off");
+    if (mp_on()) patch::log("frame limit: the network mode's, a frame every %d ms (FrameLimit %d not used), counter %s",
+                            static_cast<int>(MP_FRAME_MS), g_limit, g_counter ? "on" : "off");
+    else if (g_limit) patch::log("frame limit: %d fps, counter %s", g_limit, g_counter ? "on" : "off");
     else patch::log("frame limit: off, counter %s", g_counter ? "on" : "off");
 }
 
@@ -351,7 +372,16 @@ bool is_call(uintptr_t address, uintptr_t target) {
 // Called by screen_scaling.cpp on the back buffer with the final picture, just before the
 // present. `picture` is where the logical screen landed in the window, `scale` its zoom.
 void draw_fps_counter(IDirectDrawSurface7* back_buffer, const RECT& picture, double scale) {
-    if (!g_counter || g_counter_value < 0 || !back_buffer) return;
+    const bool chat = mp_chat_visible();   // the network match's chat (mp.cpp) is drawn here too
+    if (!back_buffer || (!chat && (!g_counter || g_counter_value < 0))) return;
+    if (chat) {
+        HDC dc;
+        if (SUCCEEDED(back_buffer->GetDC(&dc))) {
+            mp_draw_chat(dc, picture, scale);
+            back_buffer->ReleaseDC(dc);
+        }
+    }
+    if (!g_counter || g_counter_value < 0) return;
     const int height = static_cast<int>(13 * scale + 0.5);
     if (!g_font || g_font_height != height) {
         if (g_font) DeleteObject(g_font);

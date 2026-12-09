@@ -1,0 +1,77 @@
+// PvP: the rules of a match of two players, army 0 against army 1, in LocoFix's network mode
+// (docs/dev/lockstep-design.md, section 8). Compiled only with PVP (maps\script\pvp_on.lgc, which LocoFix opens
+// in place of pvp.lgc in the network mode). Both machines run this in the same steps: nothing here may read the
+// state of one machine (keys, the mouse, the menu, the screen, the registry, files), except where it is said
+// that the result is only shown.
+// the money of each army at the start of a match (a map may define its own first). Before #ifdef PVP, not in it:
+// the game's compiler, skipping a block, ends it at the first #endif it meets - a nested one included -, so
+// without PVP the rest of the block was compiled and no map compiled out of the network mode.
+#ifndef PVP_MONEY
+#define PVP_MONEY 1000
+#endif
+#ifdef PVP
+// LocalArmy() (extern 199): declared in pvp_on.lgc
+int pvp_result=0;       // 0 the match goes on, 1 army 0 won, 2 army 1 won, 3 a draw (both lost in one check)
+int pvp_check_time=0;   // the game time of the last check of the result
+int pvp_shown=0;        // this machine's end screen is on (only shown)
+
+// At the start: the same money and the same hit points for both armies (the difficulty of the single player
+// game - InitDefault's coefficients for army 0 - does not count in a match). The money is HOST GAME's
+// (MatchMoney, the host's choice), the map's PVP_MONEY when the match was started without one.
+PvpInit()
+{
+  int i,money;
+  money=MatchMoney();
+  if( money<0 ) money=PVP_MONEY;
+  SetMoney(0,money);
+  SetMoney(1,money);
+  for( i=0; i<255 && DIFF_NVID_ARRAY[i]; i++ )
+  {
+    SetHpCoeff(DIFF_NVID_ARRAY[i],0,DIFF_HARD_ARMY0);
+    SetHpCoeff(DIFF_NVID_ARRAY[i],1,DIFF_HARD_ARMY0);
+    SetHpCoeff(DIFF_NVID_ARRAY[i],3,DIFF_HARD_ARMY1);
+  }
+}
+
+// The units and factories of an army: the same list for both armies (NoArmyUnits counts army 0 without its
+// factories and the others with them).
+PvpUnits(int army)
+{
+  int i,n;
+  n=0;
+  for( i=0; ARMY1_NVID_ARRAY[i]; i++ )
+    n=n+GetVid(ARMY1_NVID_ARRAY[i],VID_COUNT0+army);
+  return n;
+}
+
+// Every step, on both machines, never behind the menu: an army with no unit and no factory has lost - both
+// armies looked at in the same check, so both losing at once is a draw. The end screen is this machine's:
+// Win() when its own army (LocalArmy()) won, Loose() otherwise - only shown (end and the end screen's variables
+// are this machine's own: mp.cpp leaves them out of the hash), the match is over for both.
+PvpTact()
+{
+  int lost0,lost1;
+  if( !pvp_result && GetTime()-pvp_check_time>5000 )
+  {
+    pvp_check_time=GetTime();
+    lost0=0;
+    lost1=0;
+    if( PvpUnits(0)==0 ) lost0=1;
+    if( PvpUnits(1)==0 ) lost1=1;
+    if( lost0 && lost1 ) pvp_result=3;
+    else if( lost1 ) pvp_result=1;
+    else if( lost0 ) pvp_result=2;
+  }
+  if( pvp_result && !pvp_shown )
+  {
+    // the same on both machines first: the match stops (Win and Loose do not stop it alike - Loose pauses at
+    // once, Win after its effect)
+    SetAutoReBirth(0);
+    Pause(1);
+    pvp_shown=1;
+    if( pvp_result==1+LocalArmy() ) Win();
+    else Loose();
+  }
+}
+#endif
+int option_pvp_tact=0;

@@ -9,7 +9,8 @@
 // candidate of another army - or of any army when the shooter's weapon has flag 0x80 -, not one
 // whose VID has flag 0x20000 (hidden), and of army 2 only with that weapon flag, or for a shooter
 // of army 1 at a train (spriteClass 0x15) after script SetEnemyCanAttackNeutralTrains (World
-// flags 0x2). So no one fires at a neutral on its own, a neutral with BEH_AGGRESSIVE fires at
+// flags 0x2). (In the network mode never: neither player's units fire at the neutrals on their
+// own, mp.cpp.) So no one fires at a neutral on its own, a neutral with BEH_AGGRESSIVE fires at
 // ours, the enemy and the pirates alike, and the pirates fire at ours and the enemy but not at the
 // neutrals. A shot hurts through the death explosion of its projectile, Object_Action case 15
 // (0x447cc3 ...): every object in the explosion's box gets ACT_DAMAGE 85 (var1 the damage, var2
@@ -50,6 +51,8 @@
 #include <fstream>
 #include <string>
 #include <unordered_map>
+
+bool mp_on();   // mp.cpp: the network mode
 
 namespace {
 
@@ -165,7 +168,8 @@ int __cdecl may_target(void* shooter, void* target) {
     const bool any_army = (at<uint32_t>(at<void*>(at<void*>(shooter, O_VID), V_WEAPON), W_FLAGS) & 0x80) != 0;
     if (from == to && !any_army) return 0;
     if (at<uint32_t>(vid, V_FLAGS) & 0x20000) return 0;
-    const bool neutral_trains = (at<uint32_t>(*reinterpret_cast<void**>(G_WORLD), WORLD_FLAGS) & 2) != 0 &&
+    // the network mode: no side fires at the neutrals' trains on its own - army 1 is a player there, not the computer
+    const bool neutral_trains = !mp_on() && (at<uint32_t>(*reinterpret_cast<void**>(G_WORLD), WORLD_FLAGS) & 2) != 0 &&
                                 from == 1 && at<int>(vid, V_CLASS) == 0x15;
     const bool crate = at<int>(at<void*>(shooter, O_VID), 4) == VID_CRATE;   // Vid.nvid
     if (g_on && !crate) {   // a peaceful army fires only at whom it holds a grudge against; an army against all sides
@@ -224,6 +228,10 @@ __declspec(naked) void hit_whole() {
     }
 }
 
+// The army bits of the player's enemy: army 1 (0x400); the network mode (mp.cpp) makes it the other army's, so
+// the player of army 1 sees and handles army 0 as the enemy.
+extern "C" uint32_t g_factions_enemy_bits = 0x400;
+
 // The player's tests of the enemy, `and eax,0xc00 / cmp eax,0x400` (eax the object's flags): the same
 // flags for the jumps after it, with the pirates of a FACTIONS map as the enemy. eax is the army's
 // bits after it, as there (0x400 for the pirates; only the tests use it).
@@ -241,9 +249,9 @@ __declspec(naked) void enemy_test() {
         jne compare
         cmp byte ptr [g_on], 0
         je compare
-        mov eax, 0x400
+        mov eax, g_factions_enemy_bits
     compare:
-        cmp eax, 0x400
+        cmp eax, g_factions_enemy_bits
         ret
     }
 }

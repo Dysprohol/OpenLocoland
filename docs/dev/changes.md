@@ -2317,6 +2317,62 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       thread, with the pool and with the pool's parts delayed at random, and the same held frame pixel for pixel; in
       check mode a worker that calls the engine stops the game with a line in LocoFix.log. Not checked: the row
       switched during a mission, the memory with eight threads (seven stacks of 256 KB are reserved).
+  209. a network match of two players, army 0 against army 1, in lockstep (`mp.cpp`, `determinism.cpp`;
+      `docs/dev/lockstep-design.md`, `docs/dev/determinism-rules.md`). Each machine runs the whole simulation; only
+      the players' commands and the state's hash go over TCP. In a match the simulation is made deterministic: a
+      fixed 16 ms step and a virtual real-time clock, the x87 control word `0x027f` at the level's load and every
+      step (`DDSCL_FPUPRESERVE`), a random generator for the simulation apart from the view's (the scene, the sound,
+      the interface phases), interface objects (VID class 10, 19, VID 603) without a random draw and outside the
+      hash, the exe's new heap blocks zeroed, `CivRobot +0xb4` set by its constructor, the squall in the step instead
+      of the scene. Simulation objects get a number of the match's own when they are made (`GameWorld_CreateObject`;
+      the number ends when the object's block is released, and an object the engine deletes at once gets none):
+      commands and the hash name objects by it. A turn is 4 steps; commands run 2 turns after they are given, army
+      0's first. Every step's hash goes to `logs\mp_det.txt`, the first step of each turn is compared with the other
+      machine's, and a difference is `DESYNC` in `logs\mp.txt` with both machines' state of the next step. Before
+      the match the two games compare LocoFix.dll, Locoland.exe, `objects.res`, the merged mods, the map, its script,
+      `maps\script\*.lgc`, the language pack's scripts, the language, the seed, the speed and the money, and refuse
+      with what differs. Started with `--mp-army <0|1>` and `--mp-host <port>` / `--mp-join <host[:port]>`
+      (`--mp-seed`, `--mp-speed`, `--mp-money`), or from the menu (174). The speed is the host's, 0.5-2.0, for the
+      whole match.
+  211. the commands of a match are checked before they run (`mp.cpp` `owned()`), alike on both machines: the
+      command's army is the machine it came from; its object is numbered, of that army and of the class its function
+      needs (a train or a factory, told by its vtable); every argument is of its kind and in the range the input can
+      give (queue indexes, a vehicle of the factory's list, coordinates on the map, a train command only stop, mine
+      or patrol, the six acts the input gives); a command that fails is skipped on both. A packet only for a turn the
+      other machine can be at, at most 64 commands; anything else ends the match, and so do 60 s without a packet.
+      In a match the process runs with DEP (`SetProcessDEPPolicy`): Locoland.exe has a fixed base and no
+      NX_COMPAT, so data from a packet must never run as code.
+  212. the two armies under the same rules in a match (`mp.cpp`, `factions.cpp`). Where the engine took the player to
+      be army 0, a match uses the local army in the interface (`Player_CanSelect`, the enemy of an attack order,
+      `Player_CanBuild`'s money, the flagman's highlight, the route marks, the units' numbers, enemy mines) and the
+      object's army in the rules: a shooter of either army spares a train with a car of its own army in it (in the
+      engine only army 0's did); nobody targets the neutrals' trains on its own (army 1 did on maps calling
+      `SetEnemyCanAttackNeutralTrains(1)`); coupling another army's car releases it from the coupling side's units
+      for either side (in the engine only for cars not of army 0); R sends a train to its own army's repair point.
+      Both armies' factories share the build lists.
+  213. a match's pace apart from its pictures (`mp.cpp` `run_steps`, `mp_gate`, `mp_wndproc`, `frame_limit.cpp`,
+      `lost_surfaces.cpp`, `minimap.cpp`). As many 16 ms steps run as the wall clock asks for, up to 4 between two
+      pictures, and only the frame's first pass draws; a step that starts a turn waits for the other machine's packet
+      without holding the picture. A frame that cannot be drawn - the window without focus, in GDI mode, its surfaces
+      lost - still runs its step without drawing. The window is moved by LocoFix itself, so Windows' modal move loop
+      never stops the game, and its system menu does not open in a match. The frame is 16 ms whatever the launcher's
+      frame limit.
+  214. the match in the scripts (`game/maps/script/pvp.lgc`, `pvp_on.lgc`, `pvp_tact.lgc`, the `PVP` parts of
+      `header.lgc`, `menutact.lgc`, `dokeys.lgc`, `ai_events.lgc`, `ai_default_event.lgc`,
+      `ai_default_event_inherit.lgc`, sandbox; `options.cpp`, `restart.cpp`). In a match LocoFix opens `pvp.lgc` as
+      `pvp_on.lgc` (`#define PVP 1`). Under `PVP`: no AI for army 1; both armies start with the host's money and the
+      same hit points (the difficulty does not count); the result - an army without units and factories has lost,
+      both at once a draw - is computed alike on both machines, and each shows its own end screen by `LocalArmy()`;
+      the map's logic runs every step, not behind the Esc menu; the Esc menu does not pause the match, the map takes
+      no input while it is open, its cursor is the arrow, and RESTART MISSION is off; the cheat keys are off; D and
+      Ctrl+D are commands; event messages are the player's own ("train destroyed" / "enemy train destroyed", by
+      `PvpSide`), "mine set" only for the side that set it; a money crate pays the army that took it (it paid only
+      army 0). The script variables of one machine's own (the music, the Esc menu and its options page, the end
+      screen, the registry's player) are left out of the hash (`LOCOFIX_DET_SVSKIP`).
+  215. a chat in a match (`mp.cpp`): Tab opens a line, Enter sends it, Esc or Tab closes it; while it is open every
+      key is the line's. A line is at most 100 printable characters, in its own packets between the turns'; the last
+      6 lines show for 15 s, "You:" green and "Opponent:" orange, the game's own lines (the hint at the start) light
+      blue; at most 3 of the other player's lines a second are shown. Every line is also in `logs\mp.txt`.
   217. two reads of released memory in the engine (`script_refs.cpp`; BUGS.md F50 and F51), in every game:
       `Object_OnObjectDeleted` (0x445ed0) compared a command-list entry's whole type with 0x4a and left an entry the
       engine had put aside (`Engine_Action` 70) pointing at its deleted goal - now the low byte is compared (0x445f3c),
