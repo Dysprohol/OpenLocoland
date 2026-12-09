@@ -2090,6 +2090,26 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       made again a second later, after 30 s the train goes as it is. Checked in the test rig: a build placing the
       second car where it could not couple, our trains at a buffer stop and at -213,-132 - a car taken away 60
       times in 30 s, no message on the screen; the build of the change took none away in any test.
+  188. the census of the drawing calls and the choice of our own drawing layer (`draw_census.cpp`, `options.cpp`;
+      engine.md "LocoFixDraw, our own drawing layer"; stage 0 of the plan for v0.2.15 to draw without dgVoodoo). In
+      test mode, `DrawCalls` = 1 counts every DirectDraw and Direct3D 7 call of the engine and of LocoFix with the
+      shape of the call into logs\draw_calls.txt and draw_frames.txt (off for players). The launcher's Graphics list
+      has a fourth line, "LocoFixDraw (test)" (`GraphicsApi` 3; dgVoodoo.conf is then left alone; an older LocoFix reads
+      3 as Automatic); with any other line nothing changes. Measured in the test rig with dgVoodoo: the menu, missions 1,
+      13 and 18, the editor, 1024x768 and 1600x900 in a window - every method and call shape is listed in the control
+      notes; not measured: full screen, a movie, the FPS counter, Alt+Tab.
+  189. LocoFixDraw, our own DirectDraw 7 and Direct3D 7 on Direct3D 11 (`draw_layer.cpp`, `draw_ddraw.cpp`,
+      `draw_device.cpp`, `draw_d3d11.cpp`, `draw_backend.h`, `draw_shaders.hlsl`; engine.md "LocoFixDraw, our own
+      drawing layer"), chosen with the launcher's "LocoFixDraw (test)": the exe's two DDRAW imports go to LocoFix and the
+      game draws without dgVoodoo, in a window or in full screen over the monitor (the mode stretched with its
+      proportions, the mouse mapped to it, the cursor held in the picture).
+      The rules dgVoodoo's picture follows are kept: 32-bit render targets, a lock that cuts to 16 bits and an unlock
+      that puts back only the 2 x 2 blocks of the changed pixels, Blts into 16-bit surfaces cut on the card, 16-bit
+      textures widened to 32 bits. Graphics card at feature level 10.0 or better, else WARP; the shaders
+      compiled into the DLL at build time (`tools/build_locofix.py`, the SDK's fxc). Test mode: `LOCOFIX_TEST_FREEZE`,
+      c40090 / c40091 (pictures of the layer), `DrawLayerWarp`. Checked in the test rig (held frames of the same
+      game time, the game's own screenshots of both layers compared pixel by pixel): see the control notes of
+      2026-12-09.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
