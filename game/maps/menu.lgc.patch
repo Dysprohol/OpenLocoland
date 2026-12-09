@@ -295,7 +295,7 @@
 -      if (k<j) Action(MenuCreate(468,j,X+xmaps[j],Y+ymaps[j],20),act_menudisable,0,0);
 +      if (k<j && !option_unlock_all) Action(MenuCreate(468,j,X+xmaps[j],Y+ymaps[j],20),act_menudisable,0,0);
        else 
-@@ -285,2 +505,1031 @@
+@@ -285,2 +505,1032 @@
    levelmenu_created=1;
 +}
 +KillCustomMenu()
@@ -1123,13 +1123,14 @@
 +  else if(multi_page==MP_HOST)
 +  {
 +    MultiRow(0,MA_PASSWORD,MultiText("MenuMultiPassword","PASSWORD:"),LanField(1));
-+    MultiRow(1,MA_PORT,MultiText("MenuMultiPort","PORT:"),LanField(2));
-+    MultiRow(2,MA_MAP,MultiText("MenuMultiMap","MAP:"),"< "+LanMap(multi_map)+" >");
-+    MultiRow(3,MA_SPEED,MultiText("MenuMultiSpeed","SPEED:"),"< "+itoa(multi_speed/10)+"."+itoa(multi_speed-multi_speed/10*10)+" >");
-+    MultiRow(4,MA_MONEY,MultiText("MenuMultiMoney","START MONEY:"),"< $"+itoa(multi_money)+" >");
-+    if(st==LAN_BUSY) MultiRow(5,MA_INFO,MultiText("MenuMultiStarting","STARTING..."),"");
-+    else MultiRow(5,MA_HOST,MultiText("MenuMultiDoHost","HOST"),"");
-+    MultiRow(6,MA_BACK,MultiText("MenuMultiBack","BACK"),"");
++    MultiRow(1,MA_INFO,MultiText("MenuMultiPasswordHint","A STRONG PASSWORD STOPS CHAT EAVESDROPPING"),"");   // why a long one
++    MultiRow(2,MA_PORT,MultiText("MenuMultiPort","PORT:"),LanField(2));
++    MultiRow(3,MA_MAP,MultiText("MenuMultiMap","MAP:"),"< "+LanMap(multi_map)+" >");
++    MultiRow(4,MA_SPEED,MultiText("MenuMultiSpeed","SPEED:"),"< "+itoa(multi_speed/10)+"."+itoa(multi_speed-multi_speed/10*10)+" >");
++    MultiRow(5,MA_MONEY,MultiText("MenuMultiMoney","START MONEY:"),"< $"+itoa(multi_money)+" >");
++    if(st==LAN_BUSY) MultiRow(6,MA_INFO,MultiText("MenuMultiStarting","STARTING..."),"");
++    else MultiRow(6,MA_HOST,MultiText("MenuMultiDoHost","HOST"),"");
++    MultiRow(7,MA_BACK,MultiText("MenuMultiBack","BACK"),"");
 +  }
 +  else if(multi_page==MP_WAIT)
 +  {
@@ -1154,7 +1155,7 @@
 +  }
 +  LanFocus(0);
 +  if(multi_page==MP_HOST && multi_row==0) LanFocus(1);
-+  if(multi_page==MP_HOST && multi_row==1) LanFocus(2);
++  if(multi_page==MP_HOST && multi_row==2) LanFocus(2);
 +  if(multi_page==MP_JOIN && multi_row==0) LanFocus(3);
 +  if(multi_page==MP_JOIN && multi_row==1) LanFocus(1);
 +  for(j=0;j<3;j++)
