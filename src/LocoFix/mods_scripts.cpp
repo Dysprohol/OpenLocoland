@@ -34,6 +34,9 @@ std::vector<std::string> mods_type_names(const std::string& id);     // mods.cpp
 
 namespace {
 
+constexpr int EXTERN_MOD_SCRIPTS_STARTED = 229;   // ModScriptsStarted(): level.lgc's ModsTact(), after the MapInit()s
+constexpr uintptr_t G_GAME_TIME = 0x4a9d64;       // the game's clock, ms
+constexpr char LEVEL_FILE[] = "mods\\.merged\\scripts\\level.lgc";
 constexpr char CHECK_FILE[] = "mods\\.merged\\scripts\\check.lgc";
 constexpr char TEMPLATE[] = "maps\\template\\template.lgc";
 
@@ -44,6 +47,9 @@ std::vector<mod_scripts::Prepared> g_mods;      // their scripts, the same order
 std::vector<int> g_bytes;                       // each one's code, from check 1 (-1 not known)
 
 std::string g_level_file;   // the joined scripts of the level being loaded (absolute), or "" (the shipped empty file)
+std::string g_level_map;    // that level's map
+bool g_opened = false;      // the level's compile opened maps\script\mods.lgc
+bool g_started = false;     // ModScriptsStarted() came
 
 void line(const std::string& text) {
     patch::log("mods: %s", text.c_str());
@@ -113,7 +119,7 @@ std::vector<int> with_needs(int i) {
 std::string level_text(const std::string& map, const std::vector<std::string>& in_use, const std::vector<int>& joined) {
     std::vector<const mod_scripts::Prepared*> with;
     for (int k : joined) with.push_back(&g_mods[k]);
-    return mod_scripts::level_text(map, in_use, with, 229);
+    return mod_scripts::level_text(map, in_use, with, EXTERN_MOD_SCRIPTS_STARTED);
 }
 
 // One compile of `lgc` with `text` in place of maps\script\mods.lgc ("" - the shipped empty file).
@@ -207,14 +213,79 @@ void prepare() {
 
 }  // namespace
 
-// frame_limit.cpp's Level_Load wrapper, before the custom maps' guard compiles the map's script. For now the mods'
-// scripts are read, renamed and checked (check 1) at the first level load; no level joins them yet.
+// frame_limit.cpp's Level_Load wrapper, before the custom maps' guard compiles the map's script: which mods' scripts
+// the level joins, checked with the map's script (check 2).
 void mods_scripts_level_loading(const char* map) {
-    (void)map;
     g_level_file.clear();
+    g_level_map = map ? map : "";
+    g_opened = g_started = false;
     if (g_folder.empty()) g_folder = patch::game_folder();
-    if (mods_in_use().empty()) return;
-    prepare();
+    const std::string m = map ? map : "";
+    const size_t slash = m.find_last_of("\\/"), dot = m.find_last_of('.');
+    if (m.empty() || slash == std::string::npos || dot == std::string::npos || dot < slash) return;
+    if (!mods_in_use().empty()) prepare();   // none in use: still a line for a mod the map uses that is not
+    const std::string dir = m.substr(0, slash), name = m.substr(slash + 1, dot - slash - 1);
+    const bool absolute = m.size() > 1 && (m[1] == ':' || m[0] == '\\');
+    std::vector<std::string> notes;
+    const std::vector<mods_merge::ModSource> sources = mods_merge::mod_sources(g_folder + "mods", g_folder + "maps", notes);
+    if (sources.empty()) return;
+    const mods_merge::MapMods used = mods_merge::map_mods(absolute ? dir : g_folder + dir, name, sources);
+    // the mods of the level: those the map uses that are in use, and what they depend on, can work with or build on
+    std::vector<std::string> ids;
+    for (const mods_merge::MapMod& u : used.used) {
+        ids.push_back(u.id);
+        if (index_of(u.id) < 0 && u.found && GetFileAttributesA((u.source.path + "\\scripts").c_str()) != INVALID_FILE_ATTRIBUTES)
+            line(m + " uses " + u.id + ", which is not in use - its script does not run");
+    }
+    std::vector<std::string> in_use;
+    std::vector<int> joined = mod_scripts::level_mods(g_in, g_mods, ids, in_use);
+    if (joined.empty()) return;
+    const std::string lgc = m.substr(0, dot) + ".lgc";
+    const bool script_there = GetFileAttributesA((absolute ? lgc : g_folder + lgc).c_str()) != INVALID_FILE_ATTRIBUTES;
+    std::string text = level_text(m, in_use, joined);
+    if (script_there && !compile_with(lgc, LEVEL_FILE, text).ok) {
+        // the map's own script without them: when that fails too, the error is the map's, said as always
+        if (!compile_with(lgc, LEVEL_FILE, "").ok) {
+            line(m + ": its own script does not compile - the mods' scripts are not joined");
+            return;
+        }
+        std::vector<int> kept;
+        for (int k : joined) {
+            std::string down;
+            for (const std::string& n : g_mods[k].needs)
+                if (down.empty() && std::find(kept.begin(), kept.end(), index_of(n)) == kept.end()) down = n;
+            if (!down.empty()) {
+                line(m + ": " + g_mods[k].id + "'s script is left out on this map - the script of " + down + ", which it builds on, is");
+                continue;
+            }
+            std::vector<int> trial = kept;
+            trial.push_back(k);
+            const ScriptCheck check = compile_with(lgc, LEVEL_FILE, level_text(m, in_use, trial));
+            if (check.ok) {
+                kept = trial;
+            } else {
+                line(m + ": " + g_mods[k].id + "'s script is left out on this map - with it the map's script does not compile: " +
+                     in_mods_words(check.line));
+            }
+        }
+        joined = kept;
+        if (joined.empty()) return;
+        text = level_text(m, in_use, joined);
+    }
+    if (!write_if_differs(LEVEL_FILE, text)) {
+        line(m + ": " + LEVEL_FILE + " could not be written - the mods' scripts do not run");
+        return;
+    }
+    g_level_file = g_folder + LEVEL_FILE;
+    std::string list;
+    for (int k : joined) list += (list.empty() ? "" : ", ") + g_mods[k].id;
+    line(m + ": mods' scripts: " + list);
+}
+
+// After the level loaded.
+void mods_scripts_level_loaded() {
+    if (!g_level_file.empty() && !g_opened)
+        line(g_level_map + ": its script does not include maps\\script\\header.lgc - the mods' scripts do not run");
 }
 
 // options.cpp's CreateFileA: the file the game opens in place of maps\script\mods.lgc, else "".
@@ -224,7 +295,21 @@ std::string mods_scripts_file(const char* path) {
     const std::string p = lower(path);
     if (p.size() < file.size() || p.compare(p.size() - file.size(), file.size(), file) != 0) return {};
     if (p.size() > file.size() && p[p.size() - file.size() - 1] != '\\') return {};
+    g_opened = true;
     return g_level_file;
+}
+
+// restart.cpp's Script_CallExtern: ModScriptsStarted() (229), which pushes nothing.
+bool mods_scripts_extern(uint8_t* world, int function) {
+    (void)world;
+    if (function != EXTERN_MOD_SCRIPTS_STARTED) return false;
+    if (!g_started) {
+        g_started = true;
+        char when[64];
+        std::snprintf(when, sizeof when, "%.1f s of play", *reinterpret_cast<const uint32_t*>(G_GAME_TIME) / 1000.0);
+        line(g_level_map + ": mods' scripts started (" + when + ")");
+    }
+    return true;
 }
 
 // A mod's script left out, for the editor's and the menu's mod lines: "" when it runs (or it has none), else why.

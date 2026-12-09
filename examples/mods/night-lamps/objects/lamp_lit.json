@@ -1,0 +1,7 @@
+{
+  "format": 1,
+  "note": "The lamp lit: a copy of the game's lit street lamp (VID 158), with its light. Not offered in the palette - the script makes it out of lamp.",
+  "base": "game:158",
+  "palette": false,
+  "names": {"en": "Night lamp (lit)", "pl": "Latarnia nocna (zapalona)", "de": "Nachtlaterne (an)", "cs": "Noční lampa (rozsvícená)", "hu": "Éjszakai lámpa (ég)", "ru": "Ночной фонарь (горит)"}
+}

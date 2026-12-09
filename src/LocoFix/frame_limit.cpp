@@ -53,6 +53,7 @@ void zoom_after_frame();   // zoom.cpp: the wheel's zoom changes the screen betw
 void layer_lists_frame_end();   // layer_lists.cpp: the world's layer lists compacted while the clock stands still
 void sound_volumes_level_loading(const char* map);   // sound_volumes.cpp
 void mods_scripts_level_loading(const char* map);   // mods_scripts.cpp: the mods' scripts the level joins, checked
+void mods_scripts_level_loaded();                   // mods_scripts.cpp
 bool editor_level_running();   // editor.cpp: the editor's Run the level (Ctrl+R) is on
 
 namespace {
@@ -188,6 +189,7 @@ int __fastcall LevelLoad_measured(void* world, void* edx, const char* name) {
     editor_level_loading(world);
     sound_volumes_level_loading(map);
     const int result = g_level_load(world, edx, map);
+    mods_scripts_level_loaded();
     test_map_check(world);
     mods_level_loaded(world);
     frozen_level_loaded(world);

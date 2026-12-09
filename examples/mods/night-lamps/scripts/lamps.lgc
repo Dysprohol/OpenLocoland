@@ -1,0 +1,36 @@
+// Night lamps: the lamps of this mod are lit for the evening and the night and dark for the day and the morning,
+// on every map that has one of them. Nothing is written into the map's script: the game joins this file to the
+// level's script when the map holds one of the mod's lamps.
+//
+// The time of day is the game's own (maps\script\daynight.lgc): SetDayNightGamma_mode is 0 for the day, 1 the
+// evening, 2 the night and 3 the morning.
+
+int dark, lit;    // the numbers of this mod's two types in this game - they differ from one computer to another
+int shown = -1;   // what the lamps show now: 0 dark, 1 lit, -1 not decided yet
+
+// Once, at the first step of play.
+MapInit()
+{
+  dark = GetModVid("lamp");       // a name of this mod's own: the game reads it as "night-lamps:lamp"
+  lit = GetModVid("lamp_lit");
+}
+
+// Every step of play: the lamps change only when the time of day does.
+MapLoop()
+{
+  int night;
+  if (!dark || !lit) return;
+  night = SetDayNightGamma_mode == 1 || SetDayNightGamma_mode == 2;
+  if (night == shown) return;
+  shown = night;
+  if (night)
+  {
+    ReplaceUnit(dark, lit);
+    Log("night-lamps: the lamps are lit");    // error.log: a line for the modder, the player does not see it
+  }
+  else
+  {
+    ReplaceUnit(lit, dark);
+    Log("night-lamps: the lamps are dark");
+  }
+}

@@ -63,6 +63,7 @@ bool custom_maps_extern(uint8_t* world, int function);   // custom_maps.cpp: 204
 bool script_safety_extern(uint8_t* world, int function);   // script_safety.cpp: Exec, files and registry of a map's script
 bool briefing_pages_extern(uint8_t* world, int function);   // briefing_pages.cpp: BriefingPages 215, BriefingPageFile 213, BriefingPageText 214
 bool campaigns_extern(uint8_t* world, int function);   // campaigns.cpp: the players' campaigns, 232-236
+bool mods_scripts_extern(uint8_t* world, int function);   // mods_scripts.cpp: ModScriptsStarted() 229
 bool restart_game(bool editor, const std::string& map, bool back_to_editor = false, const std::string& briefing = "");
 
 namespace {
@@ -160,6 +161,7 @@ int __fastcall CallExtern_restart(uint8_t* world, void* edx, int function) {
     }
     if (custom_maps_extern(world, function)) return 0;
     if (mods_extern(world, function)) return 0;
+    if (mods_scripts_extern(world, function)) return 0;
     if (briefing_pages_extern(world, function)) return 0;
     if (campaigns_extern(world, function)) return 0;
     if (function == EXTERN_REMOVE_CAR) {   // RemoveCar(unit): a car taken away with no script event, 1 when it was

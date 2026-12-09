@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "name": "Night lamps",
+  "version": "1.0",
+  "author": "OpenLocoland",
+  "description": "A street lamp that lights up for the evening and the night and goes dark for the day, on any map it is placed on. The two looks are the game's own lamps; the mod's script switches them as the day turns, so nothing is written into a map's script.",
+  "scripts": ["lamps.lgc"]
+}

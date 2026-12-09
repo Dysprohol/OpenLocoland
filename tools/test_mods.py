@@ -1048,6 +1048,86 @@ SCRIPT_CASES = {
 }
 
 
+# Which mods' scripts a level joins (mod_scripts.h level_mods, res_tool.py level_mods): case -> ({"mods": {folder: files},
+# "maps": {map: {"files": {file: text}, "mods": {folder: files}}}}, the file the level of maps\m1\m1.map gets, line for
+# line, or ["no mods' scripts"]). A map uses a mod by its objects (m1.mods), its script's tags or GetModVid, and what
+# those require; the level takes also what they build on.
+LIB = mod("Glow library", **{"scripts/lib.lgc": "int glows;\nLightOn(int x) { glows++; return x; }\nMapInit() {}\n"})
+PLANTS = mod("Plants", requires="glow-lib", objects__tsv=mortar("glow"),
+             **{"scripts/p.lgc": "Bloom(int x) { return glow_lib::LightOn(x); }\nMapLoop() { Bloom(1); }\n"})
+GARDEN = mod("Garden", requires="plants", objects__tsv=mortar("rake"), **{"scripts/g.lgc": "MapLoop() { plants::Bloom(2); }\n"})
+LEVEL_CASES = {
+    # three deep, a library with scripts and no objects at the bottom, the map naming only the top one
+    "level-chain": ({"mods": {"glow-lib": LIB, "plants": PLANTS, "garden": GARDEN,
+                              "other": mod("Other", objects__tsv=mortar("pot"), **{"scripts/o.lgc": "MapLoop() {}\n"})},
+                     "maps": {"m1": {"files": {"m1.mods": "1301\tgarden:rake\n"}, "mods": {}}}},
+                    ["// The mods' scripts of maps\\m1\\m1.map (written by OpenLocoland; docs/dev/mods.md \"A mod's script\")",
+                     "#define MODS_TACT 1", "#define MOD_glow_lib 1", "#define MOD_plants 1", "#define MOD_garden 1",
+                     '#include "mods\\.merged\\scripts\\glow-lib\\lib.lgc"', '#include "mods\\.merged\\scripts\\plants\\p.lgc"',
+                     '#include "mods\\.merged\\scripts\\garden\\g.lgc"', "extern ModScriptsStarted() 229;", "ModsTact()", "{",
+                     "  iff(1) mod_glow_lib__MapInit();", "  iff(1) ModScriptsStarted();", "  mod_plants__MapLoop();",
+                     "  mod_garden__MapLoop();", "}"]),
+    # the map uses nothing; a mod with a script that no map of it uses is not joined
+    "level-none": ({"mods": {"glow-lib": LIB, "plants": PLANTS},
+                    "maps": {"m1": {"files": {"m1.lgc": "// nothing of a mod\n"}, "mods": {}}}},
+                   ["no mods' scripts"]),
+    # by the script's GetModVid, a mod of the map's own folder; a mod gone and one switched off join nothing
+    "level-script-and-map": ({"mods": {"glow-lib": LIB, "off": dict(mod("Off", objects__tsv=mortar("x"),
+                                                                        **{"scripts/o.lgc": "MapLoop() {}\n"}),
+                                                                    **{"mod.ini": "[mod]\nname=Off\nenabled=0\n"})},
+                              "maps": {"m1": {"files": {"m1.lgc": 'x = GetModVid("plants:glow"); y = GetModVid("off:x");\n'
+                                                                  "z = 1305/*gone:car*/;\n"},
+                                              "mods": {"plants": PLANTS}}}},
+                             ["// The mods' scripts of maps\\m1\\m1.map (written by OpenLocoland; docs/dev/mods.md \"A mod's script\")",
+                              "#define MODS_TACT 1", "#define MOD_glow_lib 1", "#define MOD_plants 1",
+                              '#include "mods\\.merged\\scripts\\glow-lib\\lib.lgc"', '#include "mods\\.merged\\scripts\\plants\\p.lgc"',
+                              "extern ModScriptsStarted() 229;", "ModsTact()", "{", "  iff(1) mod_glow_lib__MapInit();",
+                              "  iff(1) ModScriptsStarted();", "  mod_plants__MapLoop();", "}"]),
+    # a used mod whose script is refused: nothing to join
+    "level-refused": ({"mods": {"keys": mod("Keys", objects__tsv=mortar("k"), **{"scripts/k.lgc": "MapLoop() { GetKey(); }\n"})},
+                       "maps": {"m1": {"files": {"m1.mods": "1300\tkeys:k\n"}, "mods": {}}}},
+                      ["no mods' scripts"]),
+}
+
+
+def level_case(res_path, work, case, layout, expected):
+    """One case of LEVEL_CASES: both give the same level file, the one expected."""
+    game = os.path.join(work, case)
+    if os.path.isdir(game):
+        shutil.rmtree(game)
+    mods_dir, maps_dir = os.path.join(game, "mods"), os.path.join(game, "maps")
+    write_case(mods_dir, layout["mods"])
+    os.makedirs(mods_dir, exist_ok=True)
+    for m, parts in layout["maps"].items():
+        write_case(os.path.join(maps_dir, m, "mods"), parts["mods"])
+        os.makedirs(os.path.join(maps_dir, m), exist_ok=True)
+        for file, content in dict(parts["files"], **{m + ".map": b"MAP"}).items():
+            with open(os.path.join(maps_dir, m, file), "wb") as f:
+                f.write(content if isinstance(content, bytes) else content.encode("utf-8"))
+    r = subprocess.run([TEST_EXE, "--level", res_path, mods_dir, maps_dir, "m1"], capture_output=True, text=True, encoding="latin-1")
+    if r.returncode != 0:
+        raise SystemExit(f"test_mods.exe --level failed: {r.stderr}")
+    c = r.stdout.splitlines()
+    sources = res_tool.mod_sources(mods_dir, maps_dir)[0]
+    _, _, applied, _ = res_tool.apply_mods(open(res_path, "rb").read(), mods_dir, maps_dir=maps_dir)
+    path_of = {s[0]: s[1] for s in sources}
+    mods = [res_tool.mod_scripts_input(f, path_of[f], [n for n, _ in added]) for f, added in applied]
+    prepared = res_tool.prepare_mod_scripts(mods)
+    used, _ = res_tool.map_mods(os.path.join(maps_dir, "m1"), "m1", sources)
+    in_use, joined = res_tool.level_mods(mods, prepared, [u[0] for u in used])
+    py = (res_tool.scripts_level_text("maps\\m1\\m1.map", in_use, [prepared[k] for k in joined], 229).replace("\r\n", "\n").splitlines()
+          if joined else ["no mods' scripts"])
+    problems = []
+    if c != py:
+        problems.append("the files differ:\n  C++:    " + "\n          ".join(c) + "\n  Python: " + "\n          ".join(py))
+    if py != expected:
+        problems.append("expected:\n          " + "\n          ".join(expected))
+    print(f"{case}: {'ok' if not problems else 'FAILED'}" + "".join("\n  " + p for p in problems))
+    for line in py:
+        print("    " + line)
+    return not problems
+
+
 def scripts_case(res_path, work, case, mods, expected):
     """One case of SCRIPT_CASES: both outputs the same, and holding the lines expected."""
     mods_dir = os.path.join(work, case)
@@ -1532,6 +1612,9 @@ def main(argv):
         cases[case] = None
     for case, (mods, expected) in SCRIPT_CASES.items():
         failures += not scripts_case(res_path, work, case, mods, expected)
+        cases[case] = None
+    for case, (layout, expected) in LEVEL_CASES.items():
+        failures += not level_case(res_path, work, case, layout, expected)
         cases[case] = None
     cases["fields"] = None
     print(f"{len(cases) - failures} of {len(cases)} cases agree")

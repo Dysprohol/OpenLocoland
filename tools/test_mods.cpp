@@ -79,8 +79,46 @@ int scripts_main(char** argv) {
     return 0;
 }
 
+// test_mods.exe --level <objects.res> <mods folder> <maps folder> <map>: the file the level of maps\<map>\<map>.map
+// gets in place of maps\script\mods.lgc (mod_scripts.h level_mods, level_text), or "no mods' scripts".
+int level_main(char** argv) {
+    std::string data, why;
+    mods_merge::Res res;
+    if (!mods_merge::read_file(argv[2], data) || !mods_merge::read_res(data, res, why)) return 2;
+    std::vector<std::pair<std::string, int>> numbers;
+    std::vector<std::string> order, notes;
+    const auto sources = mods_merge::mod_sources(argv[3], argv[4], notes);
+    const auto results = mods_merge::apply_mods(res, sources, numbers, &order);
+    std::vector<mod_scripts::ModIn> in;
+    for (const std::string& id : order)
+        for (const auto& r : results)
+            if (r.folder == id) {
+                std::vector<std::string> types;
+                for (const auto& [name, n] : r.objects) types.push_back(name);
+                for (const auto& s : sources)
+                    if (s.id == id) in.push_back(mod_scripts::mod_in(id, s.path, types));
+            }
+    const std::vector<mod_scripts::Prepared> prepared = mod_scripts::prepare_all(in);
+    const std::string map = argv[5];
+    const mods_merge::MapMods used = mods_merge::map_mods(std::string(argv[4]) + "\\" + map, map, sources);
+    std::vector<std::string> ids, in_use;
+    for (const auto& u : used.used) ids.push_back(u.id);
+    const std::vector<int> joined = mod_scripts::level_mods(in, prepared, ids, in_use);
+    if (joined.empty()) {
+        std::printf("no mods' scripts\n");
+        return 0;
+    }
+    std::vector<const mod_scripts::Prepared*> with;
+    for (int k : joined) with.push_back(&prepared[k]);
+    std::string level = mod_scripts::level_text("maps\\" + map + "\\" + map + ".map", in_use, with, 229);
+    level.erase(std::remove(level.begin(), level.end(), '\r'), level.end());
+    std::printf("%s", level.c_str());
+    return 0;
+}
+
 int main(int argc, char** argv) {
     if (argc == 4 && std::string(argv[1]) == "--scripts") return scripts_main(argv);
+    if (argc == 6 && std::string(argv[1]) == "--level") return level_main(argv);
     if (argc == 5 && std::string(argv[1]) == "--map-mods") return map_mods_main(argv);
     std::string maps, version;
     for (bool more = true; more;) {   // --maps <folder>, --version <OpenLocoland's version a mod.json may ask for>, at the end

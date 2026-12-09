@@ -1262,6 +1262,32 @@ def prepare_mod_scripts(mods):
     return out
 
 
+def level_mods(mods, prepared, used):
+    """The mods a level joins (mod_scripts.h level_mods): (the ids of the level's mods in use, the indices of those
+    whose script is ready). `mods` and `prepared` in the mods' order, `used` the map's map_mods ids."""
+    def index(ident):
+        for i, p in enumerate(prepared):
+            if _alower(p["id"]) == _alower(ident):
+                return i
+        return -1
+    take = [False] * len(prepared)
+    for u in used:
+        if index(u) >= 0:
+            take[index(u)] = True
+    more = True
+    while more:
+        more = False
+        for k in range(len(prepared)):
+            if not take[k]:
+                continue
+            for ident in list(mods[k].get("depends", [])) + list(mods[k].get("optional", [])) + list(prepared[k]["needs"]):
+                d = index(ident)
+                if d >= 0 and not take[d]:
+                    take[d] = more = True
+    in_use = [prepared[k]["id"] for k in range(len(prepared)) if take[k]]
+    return in_use, [k for k in range(len(prepared)) if take[k] and prepared[k]["ok"] and prepared[k]["files"]]
+
+
 def scripts_level_text(map_name, in_use, joined, started_extern):
     """The file a level's compile opens in place of maps\\script\\mods.lgc (mod_scripts.h level_text)."""
     t = f"// The mods' scripts of {map_name} (written by OpenLocoland; docs/dev/mods.md \"A mod's script\")\r\n"

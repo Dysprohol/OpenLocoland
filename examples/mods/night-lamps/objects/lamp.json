@@ -1,0 +1,7 @@
+{
+  "format": 1,
+  "note": "The lamp as it stands by day: a copy of the game's dark street lamp (VID 157). The mod's script turns it into lamp_lit for the evening and the night.",
+  "base": "game:157",
+  "palette": {"group": "GroupRailway", "army": 0},
+  "names": {"en": "Night lamp", "pl": "Latarnia nocna", "de": "Nachtlaterne", "cs": "Noční lampa", "hu": "Éjszakai lámpa", "ru": "Ночной фонарь"}
+}

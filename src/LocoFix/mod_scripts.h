@@ -549,6 +549,43 @@ inline std::vector<Prepared> prepare_all(const std::vector<ModIn>& mods) {
     return out;
 }
 
+// The mods a level joins, for a map that uses the mods `used` (map_mods' ids, any case): those of them in use, and the
+// mods those depend on, may work with (optional) or build on, closed over - a library with scripts and no objects comes
+// with the mod that needs it. `in` and `prepared` in the mods' order; `in_use` gets the ids of the level's mods in use
+// (MOD_<id>), and the result is the indices of those whose script is ready, in the same order.
+inline std::vector<int> level_mods(const std::vector<ModIn>& in, const std::vector<Prepared>& prepared,
+                                   const std::vector<std::string>& used, std::vector<std::string>& in_use) {
+    const auto index = [&](const std::string& id) {
+        for (size_t i = 0; i < prepared.size(); ++i)
+            if (lower(prepared[i].id) == lower(id)) return static_cast<int>(i);
+        return -1;
+    };
+    std::vector<bool> take(prepared.size(), false);
+    for (const std::string& u : used)
+        if (index(u) >= 0) take[index(u)] = true;
+    for (bool more = true; more;) {
+        more = false;
+        for (size_t k = 0; k < prepared.size(); ++k) {
+            if (!take[k]) continue;
+            std::vector<std::string> ids = in[k].depends;
+            ids.insert(ids.end(), in[k].optional.begin(), in[k].optional.end());
+            ids.insert(ids.end(), prepared[k].needs.begin(), prepared[k].needs.end());
+            for (const std::string& id : ids) {
+                const int d = index(id);
+                if (d >= 0 && !take[d]) take[d] = more = true;
+            }
+        }
+    }
+    std::vector<int> joined;
+    in_use.clear();
+    for (size_t k = 0; k < prepared.size(); ++k) {
+        if (!take[k]) continue;
+        in_use.push_back(prepared[k].id);
+        if (prepared[k].ok && !prepared[k].files.empty()) joined.push_back(static_cast<int>(k));
+    }
+    return joined;
+}
+
 // The file a level's compile opens in place of maps\script\mods.lgc: the mods' renamed files, each by its own include
 // (its path in mods\.merged\scripts\<id>\, so the compiler's errors name it), and ModsTact(), which GameTact() calls
 // every step of play: the mods' MapInit() once, at the first, then their MapLoop(), in the mods' order. `in_use`: the
