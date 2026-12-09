@@ -688,6 +688,21 @@ tiles of a ground image (each tile becomes a DirectDraw surface through `VidConv
 the RLE runs, the shadow points (`VidConverter_BuildShadowPoints`, 0x42b670) and the bounding box. The
 errors of the picture classes go through `Picture_LogError` (0x42c470) as `PICTURE '<name>'`.
 
+**A run of no pixels** (LocoFix `sprite_runs.cpp`, `BUGS.md` F46). A sprite's row is runs of a byte skip, a byte count
+and the count's pixels ([formats.md](formats.md) "objects.res"); a run whose count is 0 is a gap only - the game's
+encoder writes a skip over 255 as (255, 0) runs, and some modders' exporters end every row with one that skips to the
+picture's width. `SpriteVid_Draw` (0x450f10) draws the kind with a height for each pixel (imageFlags 1 | 4 | 8, the
+game's own sprites) with a loop that tests the count only after its first pixel (`dec [ebp-10h]` / `jg` at 0x4516c8
+for a run the view does not cut, 0x451907 for one inside the view's edges; `SpriteVid32_Draw` the same at 0x450788 and
+0x4509c7), so the original drew one pixel for a run of 0: at the end of its skip, its height the two bytes after the
+run's head and its colour the palette entry of the first of them. After a row's last run that is the row's end, 0 -
+black, 128 below the object -, after a (255, 0) the next run's head. The pixel goes through the depth test as any, so
+it shows where it is above what is drawn there. The engine's other kinds of sprite, its spans
+(`Vid_BlendSpanDepth16`, also in `SpriteVid_DrawIntoTile`) and `SpriteVid_MarkGroundHeight` test the count before the
+first pixel; the three loops of the depth kind for a run the view's edge cuts get a count above 0 from their own
+tests. LocoFix leaves the loop out for a run of 0 (a stub in place of the `mov ecx,[g_drawDepth]` before each of the
+four loops); test command 40097 gives the engine's own way back, so the same held frame is taken both ways.
+
 **Compressed frames.** A `.vid` whose HEAD flags carry bit 0x100 is stored arithmetic-coded. The
 loader builds an `ImageCodec` object - 0x2808 bytes: a vtable, a mode and 256 frequency models - and
 gives it to `ResFile_ReadPacked` (0x436a10), which calls the codec through its vtable slot +0x20;

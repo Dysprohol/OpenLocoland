@@ -57,6 +57,7 @@ void frame_limit_exit();
 void install_script_random();
 void install_factory_progress();
 void install_vid_record();
+void install_sprite_runs();
 void install_script_log();
 void install_script_value();
 void install_world_script();
@@ -245,6 +246,7 @@ BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID) {
         install_script_random();
         install_factory_progress();
         install_vid_record();   // an object type's record of nDir below 1 or a weapon below 0 read safely (vid_record.cpp)
+        install_sprite_runs();   // a sprite's run of 0 pixels draws nothing (sprite_runs.cpp)
         install_script_log();
         install_script_value();
         install_world_script();

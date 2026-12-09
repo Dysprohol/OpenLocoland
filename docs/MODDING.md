@@ -202,6 +202,12 @@ without heights casts no shadow; `logs\mods.txt` says that too. Better give your
 decoration, building and unit of the game has them, and the game hides and covers things by them. If a picture should cast none (something flat),
 give each frame a single point.
 
+**Empty runs.** A row of a picture is stored as runs: so many pixels to skip, then so many pixels to draw. Some tools
+also write runs with nothing to draw, for example one at the end of every row that skips to the picture's edge. That is
+allowed. The original game, and OpenLocoland up to 0.2.15-beta.1, drew one stray pixel for each such run in a picture with heights, and
+once the thing stood more than 128 above the ground you saw it: a thin black line beside the object, or a few coloured
+dots. The game no longer does that, so you don't have to change your tool or your pictures.
+
 **Where it stands.** The game stands an object on the middle of its picture's frame. That is where the editor's
 yellow ring goes and where the tree meets the ground. So the foot of the trunk has to be in the middle of the frame,
 and the frame is mostly empty below it: the game's small tree has a frame 150 px tall, the tree drawn from row 33

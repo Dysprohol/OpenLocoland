@@ -40,6 +40,7 @@ bool draw_layer_dump();    // draw_layer.cpp: the picture our drawing layer show
 bool draw_layer_dump_depth(int w, int h);   // draw_layer.cpp: its z-buffer, to a file
 bool draw_layer_lose_device();   // draw_layer.cpp: its device taken as lost at the next present
 bool draw_layer_capture_window();   // draw_layer.cpp: the window's picture of the next present, to a file
+extern bool g_sprite_runs_original;          // sprite_runs.cpp: the engine's own loops for a run of 0 pixels
 void install_recorder();   // recorder.cpp
 
 namespace {
@@ -125,6 +126,9 @@ constexpr UINT TEST_DRAW_WINDOW = 40093;
 // c40094: the game's window (not full screen) to the next client size of 800x600, 1600x900, 1280x1024, 1024x768 in turn;
 // c40095 minimises it, c40096 restores it - what a player does with the window's frame, for either drawing layer.
 constexpr UINT TEST_WINDOW_SIZE = 40094, TEST_WINDOW_MIN = 40095, TEST_WINDOW_RESTORE = 40096;
+// c40097: a sprite's run of 0 pixels drawn the engine's own way (one stray pixel) and again not (sprite_runs.cpp), so
+// with the clock held the same frame is taken both ways.
+constexpr UINT TEST_SPRITE_RUNS = 40097;
 constexpr UINT_PTR BURST_TIMER = 0x7A12;
 constexpr uintptr_t G_GRAPHICS = 0x4a9a14, SAVE_SCREENSHOT = 0x40f8c0, G_GAME_TIME = 0x4a9d64;
 constexpr size_t GRAPHICS_SCREEN_W = 0x20c, GRAPHICS_SCREEN_H = 0x210;
@@ -218,6 +222,11 @@ LRESULT CALLBACK test_wndproc(HWND window, UINT m, WPARAM w, LPARAM l) {
     if (m == WM_COMMAND && LOWORD(w) == TEST_PERF) {
         perf::g_original = !perf::g_original;
         patch::log("test: drawing by %s", perf::g_original ? "the engine's own code" : "LocoFix's cheaper code");
+        return 0;
+    }
+    if (m == WM_COMMAND && LOWORD(w) == TEST_SPRITE_RUNS) {
+        g_sprite_runs_original = !g_sprite_runs_original;
+        patch::log("test: a sprite's run of 0 pixels %s", g_sprite_runs_original ? "drawn the engine's own way (one stray pixel)" : "draws nothing");
         return 0;
     }
     if (m == WM_COMMAND && LOWORD(w) == TEST_DRAW_RANDOM) {

@@ -6,7 +6,8 @@
 // this->data + this->frameOffsets[obj->frame] - the count n of its shadow's points and the n points (three
 // shorts: x and y in the image, the height), the first row and the row count (shorts), then per row runs of a
 // byte skip, a byte count and the count's pixels, a row ended by a zero short; a count of 0 with a skip is a
-// longer gap (the draw's loops pass over it). SpriteVid_DrawShadow (0x451df0), SpriteVid_DrawIntoTile
+// longer gap (the draw's loops pass over it - for a sprite with heights since sprite_runs.cpp, BUGS.md F46: the
+// original drew one stray pixel there). SpriteVid_DrawShadow (0x451df0), SpriteVid_DrawIntoTile
 // (0x4520f0: a decal baked into the ground in play) and SpriteVid_MarkGroundHeight (0x44fb60) read the same
 // frame the same way.
 //

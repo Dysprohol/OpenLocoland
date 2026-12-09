@@ -2215,6 +2215,16 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       its conf moved there from `game/`) into `draw\dgVoodoo\` for the test rig's comparisons; the licence file
       Setup ships is only `OpenLocoland-LICENSE.txt`. The guides (GUIDE.md, PRZEWODNIK.md) have "Other drawing
       layers", the README a line pointing to it.
+  199. a sprite's run of no pixels draws nothing (`sprite_runs.cpp`, BUGS.md F46, engine.md "A run of no pixels"; a
+      player's report on Discord, 2026-12-06: a black line beside a mod's object raised more than 128 above the ground).
+      The engine drew one stray pixel for each run of 0 pixels in a sprite with heights: black, 128 below the object, at
+      the end of every row of pictures whose exporter ends rows so - a line beside the object once it stands more than
+      128 above what is behind it, with any mod's object of such pictures, tables or JSON, the sizes written or measured;
+      and a few coloured dots by the game's mine 165 turned to direction 224 and by its volcano 290, whose pictures skip
+      more than 255 pixels that way. The four drawing loops now leave such a run out. The picture of l09, l15, l18, l12
+      and l13 changes by exactly those dots (BUGS.md F46 lists them), on the maintainer's word of 2026-12-09; nothing
+      else of any picture changes. Test command 40097 switches the engine's own way back, so the same frame is taken
+      both ways.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

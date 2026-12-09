@@ -223,18 +223,21 @@ CASES = {
 }
 
 
-def sprite(looks, flags=0xd, width=40, height=80):
+def sprite(looks, flags=0xd, width=40, height=80, empty_runs=False):
     """A sprite .vid's bytes for the sizes' cases (not a picture of the game): a frame per look, each a block of
     `w` x `h` drawn pixels standing on the middle row of the box (the object's place), x from 4, its pixels' height half
     their rows above the middle (with flags 0xd; 0x9 has no heights). Measured: the width w, the tallest pixel h // 2,
-    or without heights h (the rows above the middle)."""
+    or without heights h (the rows above the middle). With `empty_runs` each row also has runs of 0 pixels, as some
+    exporters write them (engine.md "A run of no pixels"): its skip of 4 as (1, 0) (3, w), and one more to the width at
+    its end - the same picture."""
     foot = height // 2
     frames = []
     for w, h in looks:
         rec = struct.pack("<hhh", 0, foot - h, h + 1)   # no shadow points, the first row, the rows
         for y in range(foot - h, foot + 1):
-            rec += bytes([4, w]) + (b"".join(struct.pack("<H", 1024 + 8 * ((foot - y) // 2)) for _ in range(w)) if flags & 4 else b"")
-            rec += bytes([7]) * w + b"\0\0"
+            rec += (bytes([1, 0, 3, w]) if empty_runs else bytes([4, w])) + \
+                (b"".join(struct.pack("<H", 1024 + 8 * ((foot - y) // 2)) for _ in range(w)) if flags & 4 else b"")
+            rec += bytes([7]) * w + (bytes([width - 4 - w, 0]) if empty_runs and width > 4 + w else b"") + b"\0\0"
         frames.append(struct.pack("<I", len(rec)) + rec)
     head = struct.pack("<HHhhh", flags, 71, len(frames), width, height)
     return res_tool.write_chunks([(b"HEAD", 0x80000000, 0, [head]), (b"PAL ", 0x80000000, 0, [bytes(768)]),
@@ -254,6 +257,7 @@ SIZE_CASES = {
                         "one\t2\tOBJECT\t1\t0\t-1\t\t5\tvid\\tree.vid\n"            # sizeX 0 given, the others measured
                         "steps\t2\tOBJECT\t1\t\t\t\t3\tvid\\tree.vid\n"             # STAND 2: the looks are frames 0, 2, 4
                         "flat\t2\tOBJECT\t1\t\t\t\t5\tvid\\flat.vid\n"              # no heights: sizeZ the rows above
+                        "runs\t2\tOBJECT\t1\t\t\t\t5\tvid\\runs.vid\n"              # runs of 0 pixels: the same as tree
                         "game\t2\tOBJECT\t1\t\t\t\t1\tvid\\258.vid\n"               # the game's picture
                         "lost\t2\tOBJECT\t1\t\t\t\t1\tvid\\nothing.vid\n"           # no such file
                         "junk\t2\tOBJECT\t1\t\t\t\t1\tvid\\junk.vid\n"              # not a picture
@@ -262,9 +266,10 @@ SIZE_CASES = {
                         "259\t\t\t\t-1\t\t\t\t\n",                                  # ... and -1 written as it is
                         animations__tsv="nvid\tanim\tframes\nsteps\tSTAND\t2\n",
                         **{"vid/tree.vid": sprite(SIZE_LOOKS), "vid/flat.vid": sprite(SIZE_LOOKS, 0x9),
+                           "vid/runs.vid": sprite(SIZE_LOOKS, empty_runs=True),
                            "vid/junk.vid": b"RES not a picture"})},
-              ["a: on - 10 new objects, 0 new weapons, 0 new sounds, 56 values - no animation rows, so STAND 1 (a frame a direction): "
-               "empty, flat, game, junk, kept, lost, minus, nopic, one",
+              ["a: on - 11 new objects, 0 new weapons, 0 new sounds, 61 values - no animation rows, so STAND 1 (a frame a direction): "
+               "empty, flat, game, junk, kept, lost, minus, nopic, one, runs",
                "a:empty: sizes 30 20 15 from its picture vid\\tree.vid",
                "a:flat: sizes 30 20 30 from its picture vid\\flat.vid (no heights of its pixels: sizeZ is how far it reaches above "
                "its middle)",
@@ -274,9 +279,10 @@ SIZE_CASES = {
                "a:minus: sizes 30 20 15 from its picture vid\\tree.vid",
                "a:nopic: sizeX 30, sizeY 20 (a bush's) - it names no picture (imageFile)",
                "a:one: sizeY 20, sizeZ 15 from its picture vid\\tree.vid",
+               "a:runs: sizes 30 20 15 from its picture vid\\runs.vid",
                "a:steps: sizes 20 13 10 from its picture vid\\tree.vid"],
               {"kept": (384, 384, 384), "empty": (30, 20, 15), "minus": (30, 20, 15), "one": (0, 20, 15), "steps": (20, 13, 10),
-               "flat": (30, 20, 30), "game": (22, 15, 28), "lost": (30, 20, 30), "junk": (30, 20, 30), "nopic": (30, 20, 9),
+               "flat": (30, 20, 30), "runs": (30, 20, 15), "game": (22, 15, 28), "lost": (30, 20, 30), "junk": (30, 20, 30), "nopic": (30, 20, 9),
                "258": (10, 10, 20), "259": (-1, None, None)}),
     "sizes-restool": ({"r": mod("R", OBJ__ini=b"".join(l + b"\r\n" for l in [
                           DASHES_B, b"NVid=tree", b"SpriteClass=B_Object", b"SizeXYZ=", b"NoDir=5", b"VidName=vid\\tree.vid",

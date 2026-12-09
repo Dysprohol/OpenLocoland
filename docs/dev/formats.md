@@ -103,7 +103,8 @@ first, then the count palette bytes - and an R5G6B5 short without a palette. The
 encoder was canonical: a run covers every drawn pixel up to the next gap, more than 255
 pixels continue in runs with skip 0, a skip over 255 is written as (255, 0) runs, the first
 and last row hold drawn pixels and an empty frame is top 0, height 0 - so the pixels and a
-mask give the same bytes back (all 11264 frames). A record with size 2 holds the index of
+mask give the same bytes back (all 11264 frames). A run of 0 pixels is a gap only; the original game drew one
+stray pixel for it in a sprite with heights, which LocoFix stops (engine.md "A run of no pixels"). A record with size 2 holds the index of
 an earlier frame, which is reused (2311 frames); one frame of `vid\344.vid` is cut short.
 Frames are ordered by animation (`ANI_...`), then direction, then animation step: frame =
 start of the animation + direction x frames per direction + step, where direction =
