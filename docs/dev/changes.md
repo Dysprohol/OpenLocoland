@@ -2413,6 +2413,10 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       (ASCII only); `lan.cpp` looks the five ends a match has up as `LanMatchWon`, `LanMatchLost`, `LanMatchDraw`,
       `LanMatchLeft`, `LanOtherLeft`, and any other reason stays English. German writes ae/oe/ue (the page shows its
       messages in capitals, the pack has no capital umlauts).
+  184. a network match's attack and salute take only Units (`mp.cpp` `owned()`, `is_unit`): the target of ACT 32 and
+      the unit of ACT 9 from the other machine were any numbered live object, a shell or an effect too, whose heap
+      block is smaller than a Unit's that the act's code reads; now they are of the C++ classes built on `Unit`, and
+      the target is the other army's or a neutral train, as the input gives it.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

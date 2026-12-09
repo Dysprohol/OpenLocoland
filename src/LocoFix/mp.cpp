@@ -525,7 +525,8 @@ void kill_unit(void* t) {
 // - each argument is of the kind and in the range the command takes: an object as a numbered object, a rail point as
 //   a rail point, a number in the range the input gives (a queue index in the queue, a vehicle from the factory's
 //   list, a coordinate on the map, a bar slot 0-9), the number of arguments exact; Action only with the acts the
-//   input gives (9, 32, 35, 37, 150, 151);
+//   input gives (9, 32, 35, 37, 150, 151), an attack's target and a salute's unit a Unit (is_unit: never a shell, an
+//   effect or a rail, whose smaller block the act would read as a Unit's), the target the other army's or a neutral train;
 // - C_SPEED is no longer given (the match's speed is the host's): left out, before anything of it is read.
 // A packet from the other machine is data: nothing in it may become an address, an index outside its array or a
 // call of a function on an object of another class.
@@ -538,6 +539,19 @@ int nvid_of(void* o) { void* v = at<void*>(o, O_VID); return v ? at<int>(v, 0x04
 constexpr uintptr_t VT_ENGINE = 0x47536c, VT_DEPO = 0x47533c;
 bool is_train(void* o) { return at<uintptr_t>(o, 0) == VT_ENGINE && class_of(o) == CLASS_TRAIN; }
 bool is_factory(void* o) { return at<uintptr_t>(o, 0) == VT_DEPO && nvid_of(o) == VID_FACTORY; }
+// A Unit: the C++ classes built on Unit (ctor 0x44c0a0, vtable 0x475a94) - Engine, Depo, Building (0x475274),
+// Creature (0x475318) and CivRobot (0x4759b0) on it, Avia (0x475220) on its base 0x475854, and class 7 (0x4754c0).
+// The rest of the world's classes - the shells (Cannon 0x4752bc), the effects (0x475538, 0x475558, 0x4755a0), Rail,
+// Region, Terrain and GameObject itself - are smaller and have no Unit fields. An act's target and the salute's
+// unit are Units: the input gives them as the unit under the cursor; a shell or an effect given instead would be read
+// by the act's code at a Unit's offsets past its own heap block.
+bool is_unit(void* o) {
+    switch (at<uintptr_t>(o, 0)) {
+    case 0x475a94: case VT_ENGINE: case VT_DEPO: case 0x475274: case 0x475318: case 0x4759b0: case 0x475220:
+    case 0x475854: case 0x4754c0: return true;
+    }
+    return false;
+}
 uint32_t army_of(void* o) { return (at<uint32_t>(o, O_FLAGS) >> 10) & 3; }
 bool zero(const Command& c, int i) { return c.args[i].tag == RAW && c.args[i].v == 0; }
 bool obj_arg(const Command& c, int i) { return c.args[i].tag == OBJ; }
@@ -596,8 +610,14 @@ bool owned(const Command& c, uint32_t self, const uint32_t* a) {
     case C_ACTION: {
         if (!n(4) || c.args[0].tag != RAW || !zero(c, 3)) return false;
         switch (a[0]) {
-        case 9: return zero(c, 1) && zero(c, 2);                                              // the salute of a selection
-        case 32: return obj_arg(c, 1) && a[1] != self && zero(c, 2);                          // ACT_ATTACK (unit)
+        case 9: return is_unit(t) && zero(c, 1) && zero(c, 2);                                // the salute of a selection
+        case 32: {   // ACT_ATTACK (unit): as the input gives it (Player_HandleMouse 0x431a1c): a Unit of the other army, or a
+                     // neutral train (army 2)
+            if (!obj_arg(c, 1) || a[1] == self || !zero(c, 2) || !is_unit(t)) return false;
+            void* target = reinterpret_cast<void*>(a[1]);
+            const uint32_t side = army_of(target);
+            return is_unit(target) && (side == (c.army ^ 1u) || (side == 2 && is_train(target)));
+        }
         case 35: return factory && num_below(c, 1, 0x10000) && in_build_list(t, a[1]) && zero(c, 2);   // ACT_BUILD_UNIT (nvid)
         case 37: return num_below(c, 1, static_cast<uint32_t>(map_w + margin)) && num_below(c, 2, static_cast<uint32_t>(map_h + margin));   // ACT_COOR_ATTACK (x, y)
         case 150: case 151:                                                                   // ACT_LINK_ENGINE / ACT_CLASH_ENGINE (engine)
