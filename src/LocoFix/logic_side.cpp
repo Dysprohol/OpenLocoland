@@ -1,4 +1,4 @@
-// The game's logic and the drawing kept apart (engine.md "What the game's logic may touch"; changes.md 203-205).
+// The game's logic and the drawing kept apart (engine.md "What the game's logic may touch"; changes.md 203-206).
 //
 // The wind is simulation: Object_ComputeMove drifts the objects of VID flag 0x1000 by Graphics.wind and its direction,
 // Object_Action turns objects to it. During a squall (ENV_SQUALL 0x80) Graphics_UpdateSquall
@@ -24,9 +24,20 @@
 // no action returns the whole flags, a saved map stores only the army), so nothing followed from it; still, the game's
 // state should hold nothing the heap decides: the constructor starts from 0 (mov edx,[esi+0x28] -> xor edx,edx).
 //
-// Test mode: LOCOFIX_TEST_LOGIC_OLD=squall,class7,flags keeps those (any of them) the engine's way.
+// The engine's memory comes cleared (crt_new 0x456b11, the operator new every object, list and string of the exe is
+// made with: _nh_malloc 0x459664, then the block filled with 0). The C runtime's small-block heap hands out reused
+// memory as it was, and a constructor that leaves a field unset leaves what was there: CivRobot_Construct (0x437180)
+// sets +0xa8, +0xac and +0xb0 but never +0xb4, the flag that makes CivRobot_Action look for the nearest object at once
+// (CivRobot_Action 0x437860) - so a civil robot (mission 4's patrols) took its first decision at its first update or at
+// the next 2048 ms of game time by what an earlier object had left in that memory, and two runs of one seed went
+// different ways at frame 5. With the memory cleared every such field starts as on fresh pages, the same in every run.
+//
+// Test mode: LOCOFIX_TEST_LOGIC_OLD=squall,class7,flags,memory keeps those (any of them) the engine's way;
+// LOCOFIX_TEST_FILL=<hex byte> fills new memory with that byte instead of 0 (two runs with 00 and ff show whether
+// anything of the logic reads memory nobody wrote).
 #include "patch.h"
 
+#include <cstdlib>
 #include <cstring>
 
 namespace {
@@ -37,6 +48,14 @@ constexpr uintptr_t SCENE_CALL_SQUALL = 0x40f6a7;     // Graphics_DrawScene: cal
 constexpr uintptr_t UPDATE_SQUALL = 0x4102d0;
 constexpr uintptr_t CLASS7_ON_SCREEN_TEST = 0x418c49;   // jne 0x418ce6: the point left of the view -> the ground
 constexpr uintptr_t CONSTRUCT_FLAGS_READ = 0x445905;    // mov edx,[esi+0x28]: the flags the new object's memory had
+constexpr uintptr_t CRT_NEW = 0x456b11, NH_MALLOC = 0x459664;
+int g_fill = 0;
+
+void* __cdecl new_cleared(size_t size) {
+    void* p = reinterpret_cast<void*(__cdecl*)(size_t, int)>(NH_MALLOC)(size, 1);
+    if (p) std::memset(p, g_fill, size);
+    return p;
+}
 
 using DrawScene_t = void(__fastcall*)(void* g, void* edx, int draw);
 using UpdateSquall_t = void(__fastcall*)(void* g, void* edx);
@@ -97,5 +116,16 @@ void install_logic_side() {
         patch::write(CONSTRUCT_FLAGS_READ, flags_zero, sizeof flags_zero);
     } else {
         patch::log("skipped an object's flags from 0: unexpected bytes");
+    }
+    // operator new: the memory cleared
+    char fill[8] = {};
+    if (GetEnvironmentVariableA("LOCOFIX_TEST", fill, sizeof fill) && fill[0] == '1' &&
+        GetEnvironmentVariableA("LOCOFIX_TEST_FILL", fill, sizeof fill))
+        g_fill = static_cast<int>(std::strtoul(fill, nullptr, 16)) & 0xff;
+    const uint8_t new_start[] = {0x6A, 0x01, 0xFF, 0x74, 0x24, 0x08};   // push 1 / push [esp+8]
+    if (old_way("memory")) {
+        patch::log("test: the engine's new memory as the heap had it (the engine's way)");
+    } else if (patch::redirect(CRT_NEW, new_start, sizeof new_start, reinterpret_cast<void*>(&new_cleared), "operator new")) {
+        patch::log("the engine's new memory cleared%s", g_fill ? " - test: filled with another byte" : "");
     }
 }
