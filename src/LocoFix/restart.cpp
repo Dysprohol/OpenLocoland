@@ -64,6 +64,7 @@ bool script_safety_extern(uint8_t* world, int function);   // script_safety.cpp:
 bool briefing_pages_extern(uint8_t* world, int function);   // briefing_pages.cpp: BriefingPages 215, BriefingPageFile 213, BriefingPageText 214
 bool campaigns_extern(uint8_t* world, int function);   // campaigns.cpp: the players' campaigns, 232-236
 bool restart_game(bool editor, const std::string& map, bool back_to_editor = false, const std::string& briefing = "");
+int mp_match_money();                               // mp.cpp: --mp-money, -1 when not given
 
 namespace {
 
@@ -79,7 +80,11 @@ constexpr int EXTERN_MOUSE_WHEEL = 201;       // GetMouseWheel(): the menu's cus
 constexpr int EXTERN_PLAYED_FROM_EDITOR = 202;   // PlayedFromEditor(): the Esc menu (menutact.lgc.patch)
 constexpr int EXTERN_BACK_TO_EDITOR = 203;       // BackToEditor()
 constexpr int EXTERN_INTERFACE_SIZE_MAX = 207;   // InterfaceSizeMax(): the settings page (optfields.lgc)
-constexpr int EXTERN_EDITOR_INTERFACE_SIZE_MAX = 208;   // EditorInterfaceSizeMax(): the same page
+constexpr int EXTERN_EDITOR_INTERFACE_SIZE_MAX = 208;
+constexpr int EXTERN_MATCH_MONEY = 198;  // MatchMoney(): each army's money at the start of the match (--mp-money, HOST
+                                         // GAME's; mp.cpp), -1 when not given (pvp_tact.lgc: the map's PVP_MONEY)
+constexpr int EXTERN_LOCAL_ARMY = 199;   // LocalArmy(): the army of this machine's player (pvp_tact.lgc: only to show); 240, its
+                                         // first number, is the engine's FirstTrain (export.lgc) - taken from every script
 constexpr uintptr_t SCRIPT_PUSH_INT = 0x442700;  // void __thiscall Script_PushInt(Script*, int)
 constexpr size_t WORLD_SCRIPT = 0x14c;
 // the scripts' Players key (player_registry.cpp moves it to HKEY_CURRENT_USER) and the menu's flag
@@ -151,6 +156,14 @@ int __fastcall CallExtern_restart(uint8_t* world, void* edx, int function) {
     }
     if (function == EXTERN_EDITOR_INTERFACE_SIZE_MAX) {   // ... the editor's (its own pictures too)
         reinterpret_cast<PushInt_t>(SCRIPT_PUSH_INT)(world + WORLD_SCRIPT, nullptr, interface_editor_max_for_window());
+        return 0;
+    }
+    if (function == EXTERN_MATCH_MONEY) {
+        reinterpret_cast<PushInt_t>(SCRIPT_PUSH_INT)(world + WORLD_SCRIPT, nullptr, mp_match_money());
+        return 0;
+    }
+    if (function == EXTERN_LOCAL_ARMY) {   // World.army (+0x21c): in the network mode the local player's army (mp.cpp)
+        reinterpret_cast<PushInt_t>(SCRIPT_PUSH_INT)(world + WORLD_SCRIPT, nullptr, *reinterpret_cast<int*>(world + 0x21c));
         return 0;
     }
     if (custom_maps_extern(world, function)) return 0;

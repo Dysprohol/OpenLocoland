@@ -54,6 +54,9 @@
 extern "C" int g_det_phase = 0;   // the phase of GameWorld_Run for the callers log (see det_mark)
 extern "C" void __cdecl det_mark(int id);   // a border between two phases of the frame (LOCOFIX_DET_WATCH)
 extern "C" IMAGE_DOS_HEADER __ImageBase;
+void mp_step(uint8_t* world);   // mp.cpp: the network mode's turn (commands, the other machine)
+void mp_level_start();          // mp.cpp
+extern "C" int g_mp_nodraw;     // mp.cpp: this frame of the network mode is not drawn
 
 namespace {
 
@@ -72,6 +75,10 @@ constexpr unsigned REAL_TIME_START = 1000000;
 template <typename T> T at(const void* p, size_t offset) { return *reinterpret_cast<const T*>(static_cast<const uint8_t*>(p) + offset); }
 
 FILE* g_file = nullptr;
+uint32_t g_last_hash = 0;   // the world's hash at the start of the step about to run (write_step)
+// LOCOFIX_DET_CODEHASH=1: the script's bytecode in the hash too - `iff` turns its statement into a jump past it the
+// first time its condition holds (docs/dev/engine.md), so a script's state is in its code as well as its variables.
+bool g_code_hash = false;
 int g_step_ms = 0;
 bool g_split = false;
 unsigned g_view_state = 12345;
@@ -203,7 +210,7 @@ using DrawScene_t = void(__fastcall*)(void* g, void* edx, int draw);
 void __fastcall DrawScene_det(void* g, void* edx, int draw) {
     det_mark(12);
     ++g_in_scene;
-    if (!g_nodraw) reinterpret_cast<DrawScene_t>(DRAW_SCENE)(g, edx, draw);
+    if (!g_nodraw && !g_mp_nodraw) reinterpret_cast<DrawScene_t>(DRAW_SCENE)(g, edx, draw);
     --g_in_scene;
     det_mark(13);
 }
@@ -374,6 +381,15 @@ void write_step(const uint8_t* world) {
         }
     }
     all.add(*reinterpret_cast<const uint32_t*>(CRT_HOLDRAND));
+    uint32_t code_h = 0;
+    if (g_code_hash) {   // Script +0x34 code, +0x38 codeSize (World +0x14c)
+        const uint8_t* code = at<const uint8_t*>(world, 0x14c + 0x34);
+        const int size = at<int>(world, 0x14c + 0x38);
+        Fnv c;
+        for (int i = 0; code && i + 4 <= size; i += 4) c.add(at<uint32_t>(code, i));
+        code_h = c.h;
+        all.add(code_h);
+    }
     // the map hash (g_objectMap 0x4a9c10): the unit list and every cell list, in their order, as object numbers
     Fnv om;
     if (const uint8_t* map = *reinterpret_cast<const uint8_t* const*>(0x4a9c10)) {
@@ -391,6 +407,7 @@ void write_step(const uint8_t* world) {
         }
     }
     all.add(om.h);
+    g_last_hash = all.h;
     std::fprintf(g_file, "S %u t %u h %08x o %d sim %u view %u L", g_step, *reinterpret_cast<const unsigned*>(G_GAME_TIME),
                  all.h, objects, g_sim_calls, g_view_calls);
     for (uint32_t h : layer_hash) std::fprintf(g_file, " %08x", h);
@@ -400,6 +417,7 @@ void write_step(const uint8_t* world) {
     std::fprintf(g_file, " om %08x", om.h);
     std::fprintf(g_file, " r %08x m %d %d %d %d sv %08x", *reinterpret_cast<const uint32_t*>(CRT_HOLDRAND), money[0], money[1],
                  money[2], money[3], script.h);
+    if (g_code_hash) std::fprintf(g_file, " sc %08x", code_h);
     std::fputc('\n', g_file);
     if (g_step % 60 == 0) std::fflush(g_file);
 }
@@ -961,7 +979,10 @@ int __fastcall GameStep_det(void* world_, void* edx) {
         uint16_t cw = static_cast<uint16_t>(g_fpu_cw);
         __asm fldcw cw
     }
-    if (!(at<uint32_t>(world, WORLD_FLAGS) & 0x20)) fuzz_step(static_cast<uint8_t*>(world_));
+    if (!(at<uint32_t>(world, WORLD_FLAGS) & 0x20)) {
+        mp_step(static_cast<uint8_t*>(world_));
+        fuzz_step(static_cast<uint8_t*>(world_));
+    }
     const int result = g_game_step(world_, edx);
     if (g_squall_fix && !(at<uint32_t>(world, WORLD_FLAGS) & 0x20))
         if (void* graphics = *reinterpret_cast<void**>(0x4a9a14))
@@ -1011,9 +1032,11 @@ extern "C" __declspec(naked) void det_civ_construct() {
         ret
     }
 }
+extern "C" void __cdecl det_mp_level_start();
 extern "C" __declspec(naked) void det_level_start() {
     __asm {
         call det_fpu_set
+        call det_mp_level_start
         mov eax, g_det_army
         cmp eax, -1
         je keep
@@ -1029,6 +1052,30 @@ extern "C" __declspec(naked) void det_level_start() {
 }
 
 extern "C" void __cdecl det_mark(int id) { mark_impl(id); }
+
+// For mp.cpp (the network mode runs on the probe's machinery).
+unsigned det_step() { return g_step ? g_step - 1 : 0; }
+unsigned det_next_step() { return g_step; }   // the step the next Game_Step starts
+void det_request_dump(unsigned step) { g_dump_step = static_cast<int>(step); }   // mp.cpp: the state after a desync
+// A script int variable by its name (0 when there is none): mp.cpp reads pvp_result (pvp_tact.lgc).
+int det_script_int(const char* name) {
+    const uint8_t* world = *reinterpret_cast<const uint8_t* const*>(G_WORLD);
+    if (!world) return 0;
+    const int count = at<int>(world, SCRIPT_SYMBOL_COUNT);
+    const uint8_t* symbols = at<const uint8_t*>(world, SCRIPT_SYMBOLS);
+    const uint8_t* stack = at<const uint8_t*>(world, SCRIPT_STACK);
+    for (int i = 0; symbols && stack && i < count; ++i) {
+        const uint8_t* sym = symbols + i * 0x18;
+        const char* n = at<const char*>(sym, 0x00);
+        if (at<uint8_t>(sym, 0x04) != 1 || !n || std::strcmp(n, name) != 0) continue;
+        const uint8_t* slot = stack + at<int>(sym, 0x0c) * 0xc;
+        return (at<uint8_t>(slot, 0) & 2) ? at<int>(slot, 4) : 0;
+    }
+    return 0;
+}
+uint32_t det_last_hash() { return g_last_hash; }
+bool det_is_ui_vid(const void* vid) { return is_ui_vid(vid); }
+extern "C" void __cdecl det_mp_level_start() { mp_level_start(); }
 
 // The calls of GameWorld_Run around which the frame's phases are told apart (the callers log's phase, the watch's
 // borders): World_CallScript (s), Menu_Update (m), MouseTip_Update (t), World_UpdateScroll (c), each player's
@@ -1061,6 +1108,9 @@ DET_WRAP(4)
 
 // test.cpp's install_test_mode (test mode only).
 void install_determinism() {
+    static bool installed = false;   // test mode and the network mode (mp.cpp) can both ask for it
+    if (installed) return;
+    installed = true;
     char value[MAX_PATH + 16] = {};
     if (!GetEnvironmentVariableA("LOCOFIX_DET", value, sizeof value)) return;
     g_step_ms = std::atoi(value);
@@ -1097,14 +1147,16 @@ void install_determinism() {
     g_ui_fix = GetEnvironmentVariableA("LOCOFIX_DET_UIFIX", opt, sizeof opt) && opt[0] == '1';
     g_ui_rand = GetEnvironmentVariableA("LOCOFIX_DET_UIRAND", opt, sizeof opt) && opt[0] == '1';
     g_deep = GetEnvironmentVariableA("LOCOFIX_DET_DEEP", opt, sizeof opt) && opt[0] == '1';
+    g_code_hash = GetEnvironmentVariableA("LOCOFIX_DET_CODEHASH", opt, sizeof opt) && opt[0] == '1';
     if (GetEnvironmentVariableA("LOCOFIX_DET_FUZZ", opt, sizeof opt) && opt[0]) {
         g_fuzz = static_cast<unsigned>(std::strtoul(opt, nullptr, 10)) | 1u;
         if (const char* c = std::strchr(opt, ',')) g_fuzz_period = static_cast<unsigned>(std::atoi(c + 1)) | 1u;
     }
     g_mask_hide = GetEnvironmentVariableA("LOCOFIX_DET_MASKHIDE", opt, sizeof opt) && opt[0] == '1';
     g_squall_fix = GetEnvironmentVariableA("LOCOFIX_DET_SQUALLFIX", opt, sizeof opt) && opt[0] == '1';
-    if (GetEnvironmentVariableA("LOCOFIX_DET_SVSKIP", opt, sizeof opt))
-        for (const char* p = opt; *p;) {
+    static char skip[4096];
+    if (GetEnvironmentVariableA("LOCOFIX_DET_SVSKIP", skip, sizeof skip))
+        for (const char* p = skip; *p;) {
             const char* comma = std::strchr(p, ',');
             const size_t n = comma ? static_cast<size_t>(comma - p) : std::strlen(p);
             if (n) g_sv_skip.emplace_back(p, n);

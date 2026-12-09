@@ -1,0 +1,2044 @@
+// The network mode (docs/dev/lockstep-design.md): two players, army 0 against army 1, each on his own machine, in
+// lockstep - both machines run the same simulation from the same commands, only the commands and the state's hash
+// go over the network.
+//
+//   Locoland.exe --no-launcher --test-map <map> --mp-army <0|1>
+//                [--mp-host <port> | --mp-join <host[:port]>]
+//                [--mp-seed <n>] [--mp-speed <0.5-2.0>] [--mp-money <n>] [--mp-log <file>]
+//
+// --mp-army alone is the loopback mode: one machine, its own commands through the same queue and delay.
+// --mp-host / --mp-join: TCP to the other machine; the host plays army 0 by convention, the joiner army 1.
+//
+// What it does:
+// - The simulation the same on both machines: the determinism probe's machinery (determinism.cpp, checked in
+//   docs/dev/lockstep-design.md section 4) runs as the mode's engine: a fixed 16 ms step, a virtual real time, the x87
+//   control word, a view generator apart from the simulation's (scene, sound, the interface's phases), the squall
+//   in the step, interface objects without random numbers, zeroed heap blocks, CivRobot +0xb4; the world's hash
+//   every step (logs\mp_det.txt). Objects of the simulation get a number of the mode's own when they are made
+//   (GameWorld_CreateObject, interface types left out): commands name objects by it.
+// - Commands: while Player_HandleInput runs (the frame's input phase, det_mark), the engine's functions that
+//   change the world - Action with ACT 9 / 32 / 35 / 37 / 150 / 151 on any object class, Engine_MoveToPoint,
+//   Engine_SetTrainCommand, Train_Detach, Object_ClearCommands, Player_SetFlagman, the depot queue's functions,
+//   Train_ToggleFire, Unit_ToggleBehave, Train_GoToNearestRepair, Player_SetBarSlot - do not run: they become a
+//   command of the local army for turn T + DELAY (a turn is TURN_STEPS steps). At the start of a turn's first step
+//   the turn's commands of army 0 and then of army 1 run through the same functions, on both machines. The game
+//   speed is the host's --mp-speed (0.5-2.0) for the whole match (the keys' change is taken back). Arguments: an object as its number, a rail point as its index in g_railMap, a
+//   player as its army, anything else as it is.
+// - The network: at the start of each turn a packet goes to the other machine - the commands given since the
+//   last one (for turn T + DELAY) and the hash of the turn's first step; the turn waits for the other machine's
+//   packet of the same turn. A different hash is written to the log as DESYNC (LOCOFIX_MP_STRICT=1: the game ends).
+// - The interface's "the player is army 0" (docs/dev/lockstep-design.md, section 7), the local army's instead (as
+//   before for army 0): Player_CanSelect, Player_HandleMouse's own target, Player_CanBuild's money check (every
+//   army), the four enemy tests (through factions.cpp's g_factions_enemy_bits), and Train_GoToNearestRepair's mask
+//   (the train's own army - it runs in the simulation for both).
+// - PvP in the scripts: maps\script\pvp.lgc opens as pvp_on.lgc (#define PVP 1, options.cpp), pvp_tact.lgc has
+//   the match's rules and result; LocalArmy() (extern 199, restart.cpp) only picks the end screen. The script
+//   variables of this machine's own (the music, the Esc menu, the end screen, the registry's player) are left out of
+//   the hash (LOCOFIX_DET_SVSKIP below).
+// LOCOFIX_MP_FUZZ=<seed>[,<period>] (tests): random commands of the local army into the queue, as a player would
+// give them. LOCOFIX_MP_KILL=<army>,<step> (tests): that army destroyed, to see the end of a match.
+#include <winsock2.h>   // before patch.h's windows.h (which would bring the old winsock.h)
+#include <ws2tcpip.h>
+
+#include "patch.h"
+
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <limits>
+#include <map>
+#include <memory>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+#pragma comment(lib, "ws2_32.lib")
+
+extern "C" int g_det_phase;           // determinism.cpp: the phase of the frame ('i' while Player_HandleInput runs)
+extern "C" int g_mp_army = 0;         // the local army, for the naked stubs below
+extern "C" uint32_t g_factions_enemy_bits;   // factions.cpp: the army bits of the player's enemy (its enemy tests)
+
+// Player_CanSelect (0x432364: mov edx,[eax+0x28] / test dh,0xc - "the unit is army 0"): the unit is the player's
+// (ecx) own army. ZF for the je that follows, edx as before.
+extern "C" __declspec(naked) void mp_can_select_army() {
+    __asm {
+        mov edx, [eax + 0x28]
+        push eax
+        mov eax, edx
+        shr eax, 10
+        and eax, 3
+        cmp eax, [ecx + 0x0c]
+        pop eax
+        ret
+    }
+}
+// Player_HandleMouse (0x431503: mov eax,[edi+0x28] / test ah,0xc - "the target is ours, army 0"): the local army.
+extern "C" __declspec(naked) void mp_target_own_army() {
+    __asm {
+        mov eax, [edi + 0x28]
+        push eax
+        shr eax, 10
+        and eax, 3
+        cmp eax, g_mp_army
+        pop eax
+        ret
+    }
+}
+// Object_FindTarget (0x44a120 ... 0x44a13d): a shooter of army 0 does not take a train with a car of army 0 in it (the
+// player's car the enemy coupled to its train - it is to be got back, to a repair point, not shot at); army 1 has no
+// such test. In the network mode both players' units spare a train with a car of their own army: the shooter's army,
+// 0 or 1, to Engine_HasArmy (0x407fe0: a car of that army in the train). The neutrals and the pirates keep the
+// engine's rule, which never applied to them. edi the shooter, esi the candidate; eax, ecx and edx are free.
+extern "C" uintptr_t g_mp_own_cars_take = 0x44a13e, g_mp_own_cars_skip = 0x44a163, g_mp_has_army = 0x407fe0;
+extern "C" __declspec(naked) void mp_own_cars() {
+    __asm {
+        mov eax, [edi + 0x28]
+        shr eax, 10
+        and eax, 3
+        cmp eax, 1
+        ja take
+        mov ecx, [esi + 0x1c]
+        cmp dword ptr [ecx + 0x10], 0x15
+        jne take
+        push eax
+        mov ecx, esi
+        call dword ptr [g_mp_has_army]
+        test eax, eax
+        jnz skip
+    take:
+        jmp dword ptr [g_mp_own_cars_take]
+    skip:
+        jmp dword ptr [g_mp_own_cars_skip]
+    }
+}
+// Engine_HandleContact (0x40acfc: mov eax,[ebx+0x28] / test ah,0xc / je): after a coupling of two armies' trains every
+// car of the new train that is not of army 0 gets Car_ReleasePursuers (0x40b050: whoever has it as its target loses
+// that order) - green coupling a red car makes green's units let the car go, red coupling a green car does nothing
+// for red's. In the network mode the cars not of the coupling train's army (esi, the one that drove in) - army 0's
+// rule for both. ZF set: keep the car's pursuers (the je that follows); eax as the original leaves it is not used.
+// The interface's own "army 0" in the drawing (docs/dev/lockstep-design.md, section 7): the local army's instead.
+// World_ShowsUnitInfo (0x41e8c2: mov eax,[ecx+0x220] - players[0]): the local player (World.army, +0x21c), whose
+// selected unit (+0x24) gets the highlight.
+extern "C" __declspec(naked) void mp_info_player() {
+    __asm {
+        mov eax, [ecx + 0x21c]
+        and eax, 3
+        mov eax, [ecx + eax * 4 + 0x220]
+        ret
+    }
+}
+// Train_Update / Train_Stop (0x408b2a, 0x40bb41: mov ecx,[eax+0x28] / test ch,0xc - "the local flagman is army 0",
+// eax the flagman): the route markers (Train_ShowRoute) for the local army's flagman. ZF for the jne, ecx as before.
+extern "C" __declspec(naked) void mp_flagman_army() {
+    __asm {
+        mov ecx, [eax + 0x28]
+        push ecx
+        shr ecx, 10
+        and ecx, 3
+        cmp ecx, g_mp_army
+        pop ecx
+        ret
+    }
+}
+// Unit_DrawInfo (0x44c46c, 0x44c561: mov eax,[esi+0x28] / test ah,0xc - "the unit is army 0"): the local army's
+// units get their numbers and the flagman's marker. ZF for the jne, eax as before.
+extern "C" __declspec(naked) void mp_info_army() {
+    __asm {
+        mov eax, [esi + 0x28]
+        push eax
+        shr eax, 10
+        and eax, 3
+        cmp eax, g_mp_army
+        pop eax
+        ret
+    }
+}
+// GameWorld_Run (0x423729: test [eax+0x28],esi / jne 0x4238e2 and 0x423a34: test [eax+0x28],esi / jne 0x423a9e,
+// esi = 0xc00, eax the local flagman): the route markers kept up for the local army's flagman.
+extern "C" uintptr_t g_mp_route1_take = 0x423732, g_mp_route1_skip = 0x4238e2;
+extern "C" uintptr_t g_mp_route2_take = 0x423a39, g_mp_route2_skip = 0x423a9e;
+extern "C" __declspec(naked) void mp_route1() {
+    __asm {
+        push ecx
+        mov ecx, [eax + 0x28]
+        shr ecx, 10
+        and ecx, 3
+        cmp ecx, g_mp_army
+        pop ecx
+        jne skip
+        jmp dword ptr [g_mp_route1_take]
+    skip:
+        jmp dword ptr [g_mp_route1_skip]
+    }
+}
+extern "C" __declspec(naked) void mp_route2() {
+    __asm {
+        push ecx
+        mov ecx, [eax + 0x28]
+        shr ecx, 10
+        and ecx, 3
+        cmp ecx, g_mp_army
+        pop ecx
+        jne skip
+        jmp dword ptr [g_mp_route2_take]
+    skip:
+        jmp dword ptr [g_mp_route2_skip]
+    }
+}
+// GameWorld_Run's gate (0x42367a-0x423694: the window not active and no debug flag, or g_graphics flag 0x1 - the GDI
+// mode of WM_ENTERMENULOOP / WM_ENTERSIZEMOVE - holds the game time back and returns before the frame). It comes after
+// Game_Step, where the network mode already counted the step and ran its turn's commands (determinism.cpp's wrapper,
+// mp_step): the frame's simulation (the script, the objects) would be left out on this machine alone, and the two games
+// part. Here the frame always goes on, and in those cases without drawing (g_mp_nodraw: no BeginScene, no scene, no
+// present - lost_surfaces.cpp, determinism.cpp, frame_limit.cpp); eax = World flags, as the code at 0x4236ae wants it.
+extern "C" int g_mp_nodraw = 0;   // this frame is not drawn
+extern "C" int g_mp_skipdraw = 0;   // a step between two pictures (run_steps): not drawn either
+extern "C" int g_mp_test_lost = 0;   // LOCOFIX_MP_NODRAWTEST mode 3: lost_surfaces.cpp takes the surfaces as lost
+extern "C" uintptr_t g_mp_gate_run = 0x4236ae;
+extern "C" __declspec(naked) void mp_gate() {
+    __asm {
+        mov eax, [edi + 4]
+        mov ecx, 0x4a9a14
+        mov ecx, [ecx]
+        mov edx, g_mp_skipdraw
+        mov g_mp_nodraw, edx
+        test al, 8
+        jz nodraw
+        test byte ptr [ecx], 1
+        jz run
+    nodraw:
+        mov g_mp_nodraw, 1
+    run:
+        jmp dword ptr [g_mp_gate_run]
+    }
+}
+extern "C" __declspec(naked) void mp_coupling_army() {
+    __asm {
+        mov eax, [ebx + 0x28]
+        xor eax, [esi + 0x28]
+        test ah, 0x0c
+        ret
+    }
+}
+void install_determinism();           // determinism.cpp
+void install_heap_guard();            // heap_guard.cpp (tests: LOCOFIX_MP_HEAPGUARD)
+bool heap_guard_check();
+bool heap_guard_on();
+void heap_guard_stats(size_t* blocks, size_t* bytes, size_t* quarantined);
+void install_recorder();              // recorder.cpp (the seed of the simulation's random numbers)
+unsigned det_step();                  // determinism.cpp: the step about to run (0 = the level's first)
+unsigned det_next_step();             // determinism.cpp: the step the next Game_Step starts
+uint32_t det_last_hash();             // determinism.cpp: the world's hash at the start of that step
+bool det_is_ui_vid(const void* vid);  // determinism.cpp
+int det_script_int(const char* name); // determinism.cpp
+void det_request_dump(unsigned step); // determinism.cpp: every object and script variable of that step to the log
+extern "C" IMAGE_DOS_HEADER __ImageBase;
+
+namespace {
+
+constexpr uintptr_t G_WORLD = 0x4a9d38, G_OBJECT_MAP = 0x4a9c10, G_RAIL_MAP = 0x5ced30;
+constexpr size_t WORLD_FLAGS = 0x04, WORLD_SPEED = 0x0c, WORLD_LAYERS = 0x4c, WORLD_ARMY = 0x21c, WORLD_PLAYERS = 0x220;
+constexpr size_t O_VID = 0x1c, O_FLAGS = 0x28;
+constexpr unsigned TURN_STEPS = 4, DELAY = 2;
+// The most commands of one machine in a turn (64 ms): a player gives a few; a packet with more is not this protocol
+// (the match ends), and what the local input gave above it waits for the next turn.
+constexpr unsigned MAX_TURN_COMMANDS = 64;
+
+template <typename T> T& at(void* p, size_t offset) { return *reinterpret_cast<T*>(static_cast<uint8_t*>(p) + offset); }
+uint8_t* world() { return *reinterpret_cast<uint8_t**>(G_WORLD); }
+
+bool g_on = false;
+int g_army = 0;
+FILE* g_log = nullptr;
+
+// ---- object numbers ----
+std::unordered_map<const void*, uint32_t> g_id_of;
+std::unordered_map<uint32_t, void*> g_obj_of;
+uint32_t g_next_id = 1;
+
+using CreateObject_t = void*(__fastcall*)(void*, void*, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t);
+CreateObject_t g_create_object = nullptr;
+// GameWorld_CreateObject can give back an object it has already deleted: a train that finds no rail under it
+// ("rail 1" in the engine's error log; campaign maps' scripts make such when the place is taken) deletes itself in
+// its construction and the pointer comes back all the same. Such an object is not read and gets no number - the
+// number would name released memory (seen under the checking heap: its VID read as 0xDDDDDDDD).
+// g_released: the blocks released on the game's thread while a CreateObject runs (the outermost one clears it).
+std::vector<const void*> g_released;
+int g_creating = 0;
+void* __fastcall CreateObject_mp(void* w, void* edx, uint32_t a, uint32_t b, uint32_t c, uint32_t d, uint32_t e, uint32_t f) {
+    const size_t mark = g_released.size();
+    ++g_creating;
+    void* o = g_create_object(w, edx, a, b, c, d, e, f);
+    --g_creating;
+    const bool gone = o && std::find(g_released.begin() + mark, g_released.end(), o) != g_released.end();
+    if (!g_creating) g_released.clear();
+    if (gone) return o;
+    if (o && !det_is_ui_vid(at<void*>(o, O_VID))) {
+        auto old = g_id_of.find(o);
+        if (old != g_id_of.end()) g_obj_of.erase(old->second);   // the address of a deleted object, used again
+        g_id_of[o] = g_next_id;
+        g_obj_of[g_next_id] = o;
+        ++g_next_id;
+    }
+    return o;
+}
+
+// An object's number ends with the object: when its block is released (the C runtime's free -> HeapFree through the
+// exe's import; objects are made and deleted on the game's thread). Without this the number kept the address, and
+// alive() below said yes again as soon as ANY object lay there - also one the mode does not number (an interface
+// object, made in another order and at other addresses on each machine): a command naming an object long gone
+// (LOCOFIX_MP_STRESS sends such; a changed game can) then ran on one machine, on whatever lay at that address, and
+// was skipped on the other - seen as X / SKIP differences and a passing DESYNC in a stressed pair.
+constexpr uintptr_t IAT_HEAP_FREE = 0x4750dc;
+BOOL(WINAPI* g_heap_free)(HANDLE, DWORD, LPVOID) = nullptr;
+DWORD g_game_thread = 0;
+BOOL WINAPI HeapFree_mp(HANDLE heap, DWORD flags, LPVOID p) {
+    if (p && GetCurrentThreadId() == g_game_thread) {
+        if (g_creating && g_released.size() < 4096) g_released.push_back(p);
+        auto it = g_id_of.find(p);
+        if (it != g_id_of.end()) { g_obj_of.erase(it->second); g_id_of.erase(it); }
+    }
+    return g_heap_free(heap, flags, p);
+}
+
+// Whether o is an object of this step's world: in a layer list (an object can be out of the world for a while).
+bool alive(void* o) {
+    uint8_t* w = world();
+    if (!w || !o) return false;
+    for (int l = 0; l < 16; ++l) {
+        uint8_t* list = w + WORLD_LAYERS + l * 0x10;
+        const int count = at<int>(list, 0x04);
+        void** items = at<void**>(list, 0x0c);
+        for (int i = 0; items && i < count; ++i)
+            if (items[i] == o) return true;
+    }
+    return false;
+}
+
+// ---- arguments ----
+enum Tag : uint8_t { RAW = 0, OBJ = 1, DOT = 2, PLAYER = 3 };
+struct Arg { uint8_t tag; uint32_t v; };
+
+int dot_index(uint32_t v) {
+    uint8_t* map = reinterpret_cast<uint8_t*>(G_RAIL_MAP);
+    const int count = at<int>(map, 0x10 + 0x04);
+    void** items = at<void**>(map, 0x10 + 0x0c);
+    for (int i = 0; items && i < count; ++i)
+        if (reinterpret_cast<uint32_t>(items[i]) == v) return i;
+    return -1;
+}
+
+Arg encode(uint32_t v) {
+    if (!v) return {RAW, 0};
+    auto it = g_id_of.find(reinterpret_cast<const void*>(v));
+    if (it != g_id_of.end() && alive(reinterpret_cast<void*>(v))) return {OBJ, it->second};
+    if (uint8_t* w = world())
+        for (int a = 0; a < 4; ++a)
+            if (at<uint32_t>(w, WORLD_PLAYERS + 4 * a) == v) return {PLAYER, static_cast<uint32_t>(a)};
+    const int dot = dot_index(v);
+    if (dot >= 0) return {DOT, static_cast<uint32_t>(dot)};
+    return {RAW, v};
+}
+
+bool decode(const Arg& a, uint32_t& out) {
+    switch (a.tag) {
+    case RAW: out = a.v; return true;
+    case OBJ: {
+        auto it = g_obj_of.find(a.v);
+        if (it == g_obj_of.end() || !alive(it->second)) return false;
+        out = reinterpret_cast<uint32_t>(it->second);
+        return true;
+    }
+    case PLAYER: out = world() ? at<uint32_t>(world(), WORLD_PLAYERS + 4 * (a.v & 3)) : 0; return out != 0;
+    case DOT: {
+        uint8_t* map = reinterpret_cast<uint8_t*>(G_RAIL_MAP);
+        const int dots = at<int>(map, 0x10 + 0x04);
+        if (dots <= 0 || a.v >= static_cast<uint32_t>(dots)) return false;   // unsigned: no negative index from a packet
+        out = reinterpret_cast<uint32_t>(at<void**>(map, 0x10 + 0x0c)[a.v]);
+        return true;
+    }
+    }
+    return false;
+}
+
+// ---- commands ----
+enum Type : uint8_t {
+    C_ACTION = 1, C_MOVE, C_SETCMD, C_DETACH, C_CLEAR, C_FLAGMAN, C_DEPO_REPLACE, C_DEPO_REMOVE, C_DEPO_PAUSE,
+    C_DEPO_UP, C_DEPO_DOWN, C_FIRE, C_BEHAVE, C_REPAIR, C_BARSLOT, C_SPEED, C_TRAIN_DEATH, C_KILL
+};
+const char* const TYPE_NAMES[] = {"?", "action", "move", "setcmd", "detach", "clear", "flagman", "depo-replace",
+                                  "depo-remove", "depo-pause", "depo-up", "depo-down", "fire", "behave", "repair",
+                                  "barslot", "speed", "train-death", "kill"};
+#pragma pack(push, 1)
+struct Command {
+    uint8_t type, army, nargs, pad;
+    Arg self;
+    Arg args[6];
+};
+#pragma pack(pop)
+
+std::vector<Command> g_pending;                    // the local army's commands since the last packet
+std::map<unsigned, std::vector<Command>> g_turns;   // turn -> the commands to run at its start (both armies)
+bool g_executing = false;
+
+bool intercepting() { return g_on && !g_executing && g_det_phase == 'i'; }
+
+void enqueue(Type type, const void* self, std::initializer_list<uint32_t> args) {
+    Command c = {};
+    c.type = type;
+    c.army = static_cast<uint8_t>(g_army);
+    c.self = encode(reinterpret_cast<uint32_t>(self));
+    for (uint32_t a : args) c.args[c.nargs++] = encode(a);
+    g_pending.push_back(c);
+}
+
+// The originals (trampolines) and the stubs that take their place while the input phase runs.
+using F0 = int(__fastcall*)(void*, void*);
+using F1 = int(__fastcall*)(void*, void*, uint32_t);
+using F2 = int(__fastcall*)(void*, void*, uint32_t, uint32_t);
+using F4 = int(__fastcall*)(void*, void*, uint32_t, uint32_t, uint32_t, uint32_t);
+using F5 = int(__fastcall*)(void*, void*, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t);
+F5 o_move = nullptr;
+F4 o_setcmd = nullptr;
+F1 o_detach = nullptr, o_flagman = nullptr, o_depo_remove = nullptr, o_depo_pause = nullptr, o_depo_up = nullptr,
+   o_depo_down = nullptr;
+F0 o_clear = nullptr, o_fire = nullptr, o_behave = nullptr, o_repair = nullptr;
+F2 o_depo_replace = nullptr, o_barslot = nullptr;
+constexpr uintptr_t PLAYERBASE_SET_FLAGMAN = 0x42e060;
+
+int __fastcall s_move(void* t, void* e, uint32_t a, uint32_t b, uint32_t c, uint32_t d, uint32_t f) {
+    if (!intercepting()) return o_move(t, e, a, b, c, d, f);
+    enqueue(C_MOVE, t, {a, b, c, d, f});
+    return 0;
+}
+int __fastcall s_setcmd(void* t, void* e, uint32_t a, uint32_t b, uint32_t c, uint32_t d) {
+    if (!intercepting()) return o_setcmd(t, e, a, b, c, d);
+    enqueue(C_SETCMD, t, {a, b, c, d});
+    return 0;
+}
+#define STUB1(name, type)                                              \
+    int __fastcall s_##name(void* t, void* e, uint32_t a) {           \
+        if (!intercepting()) return o_##name(t, e, a);                 \
+        enqueue(type, t, {a});                                         \
+        return 0;                                                      \
+    }
+#define STUB0(name, type)                                              \
+    int __fastcall s_##name(void* t, void* e) {                        \
+        if (!intercepting()) return o_##name(t, e);                    \
+        enqueue(type, t, {});                                          \
+        return 0;                                                      \
+    }
+#define STUB2(name, type)                                              \
+    int __fastcall s_##name(void* t, void* e, uint32_t a, uint32_t b) { \
+        if (!intercepting()) return o_##name(t, e, a, b);              \
+        enqueue(type, t, {a, b});                                      \
+        return 0;                                                      \
+    }
+STUB1(detach, C_DETACH)
+STUB1(flagman, C_FLAGMAN)
+STUB1(depo_remove, C_DEPO_REMOVE)
+STUB1(depo_pause, C_DEPO_PAUSE)
+STUB1(depo_up, C_DEPO_UP)
+STUB1(depo_down, C_DEPO_DOWN)
+STUB0(clear, C_CLEAR)
+STUB0(fire, C_FIRE)
+STUB0(behave, C_BEHAVE)
+// Train_GoToNearestRepair looks for repair points (VID 104 / 105) of army 0 and 2 (GETSPRITE_ARMY0 | ARMY2 at
+// 0x408905 and 0x40892e); it runs in the simulation for both armies, so the mask follows the train's army.
+// (The command's execution goes through here too: execute's C_REPAIR used to call the original with army 0's masks,
+// so army 1's train went to army 0's repair point.)
+int repair_own(void* t, void* e) {
+    const uint32_t army = (at<uint32_t>(t, O_FLAGS) >> 10) & 3;
+    const uint32_t masks[2] = {0x40868u | (0x10000u << army), 0x40869u | (0x10000u << army)};
+    patch::write(0x408906, &masks[0], 4);
+    patch::write(0x40892f, &masks[1], 4);
+    if (g_log) {   // the point the engine will pick (its World_FindNearest, 0x420840, with the same masks and range)
+        using Find_t = void*(__fastcall*)(void* world, void* edx, uint32_t mask, float x, float y, float range);
+        void* point = nullptr;
+        for (uint32_t m : masks)
+            if (!point) point = reinterpret_cast<Find_t>(0x420840)(world(), nullptr, m, at<float>(t, 0x30), at<float>(t, 0x34), 15000.0f);
+        std::fprintf(g_log, "REPAIR train of army %u -> %s of army %d\n", army, point ? "a repair point" : "nothing",
+                     point ? static_cast<int>((at<uint32_t>(point, O_FLAGS) >> 10) & 3) : -1);
+    }
+    return o_repair(t, e);
+}
+int __fastcall s_repair(void* t, void* e) {
+    if (intercepting()) { enqueue(C_REPAIR, t, {}); return 0; }
+    return repair_own(t, e);
+}
+STUB2(depo_replace, C_DEPO_REPLACE)
+STUB2(barslot, C_BARSLOT)
+
+// Action (vtable slot 1 of the world's classes): the acts that change the world are commands, the rest (the many
+// queries) run at once.
+std::map<uintptr_t, F4> g_action_orig;   // vtable -> the class's original Action
+bool world_act(uint32_t act) { return act == 9 || act == 32 || act == 35 || act == 37 || act == 150 || act == 151; }
+F4 action_of(void* self) {
+    auto it = g_action_orig.find(at<uintptr_t>(self, 0));
+    return it == g_action_orig.end() ? nullptr : it->second;
+}
+int __fastcall s_action(void* t, void* e, uint32_t act, uint32_t a, uint32_t b, uint32_t c) {
+    F4 orig = action_of(t);
+    if (intercepting() && world_act(act)) {
+        enqueue(C_ACTION, t, {act, a, b, c});
+        return 0;
+    }
+    return orig ? orig(t, e, act, a, b, c) : 0;
+}
+
+void log_command(const char* what, unsigned step, const Command& c) {
+    if (!g_log) return;
+    std::fprintf(g_log, "%s %u a%d %s self %d:%u", what, step, c.army, c.type <= C_KILL ? TYPE_NAMES[c.type] : "?", c.self.tag,
+                 c.self.v);
+    for (int i = 0; i < c.nargs; ++i) std::fprintf(g_log, " %d:%u", c.args[i].tag, c.args[i].v);
+    std::fputc('\n', g_log);
+}
+
+float g_speed = 1.0f;   // the game speed both machines agree on
+float g_match_speed = 1.0f;   // --mp-speed: the host's choice for the whole match (0.5-2.0), the joiner takes it
+int g_match_money = -1;       // --mp-money: each army's money at the start (HOST GAME's, 0-20000); -1 not given:
+                              // the map's PVP_MONEY (pvp_tact.lgc, MatchMoney - extern 198, restart.cpp)
+
+// The D key's end of a vehicle (C_KILL): what dokeys.lgc's Action(Flagman(0), act_death) does in a single game. The
+// script's Action (extern 79, 0x43eb1a) sends an act below 17 not to the object's Action (vtable slot 1) but to
+// Object_OldAction (0x4488c0, thiscall, the act alone), where act_death (15) puts the object into its death for good
+// - the vtable's Action only takes the hit points to 0 there, and damage (ACT_DAMAGE) first brings a heavily damaged
+// car down to its platform with full hit points.
+constexpr uintptr_t OBJECT_OLD_ACTION = 0x4488c0;
+void kill_unit(void* t) {
+    if (alive(t)) reinterpret_cast<F1>(OBJECT_OLD_ACTION)(t, nullptr, 15);
+}
+
+// Every command is checked before it runs, alike on both machines (a command left out is left out on both: REJECT in
+// the log), against what the local input can give (docs/dev/lockstep-design.md, section 6):
+// - its army is the machine it came from (stamped in mp_step, not taken from the packet); its own object - the train,
+//   the car, the factory - is of that army, its player is that army's, a selected unit is that army's or none: a
+//   changed game cannot give orders to the other side's units;
+// - its own object is a numbered object or a player, never a raw address, and of the class its function is written
+//   for (an engine's method on a factory would read the factory as an engine);
+// - each argument is of the kind and in the range the command takes: an object as a numbered object, a rail point as
+//   a rail point, a number in the range the input gives (a queue index in the queue, a vehicle from the factory's
+//   list, a coordinate on the map, a bar slot 0-9), the number of arguments exact; Action only with the acts the
+//   input gives (9, 32, 35, 37, 150, 151);
+// - C_SPEED is no longer given (the match's speed is the host's): left out, before anything of it is read.
+// A packet from the other machine is data: nothing in it may become an address, an index outside its array or a
+// call of a function on an object of another class.
+constexpr int CLASS_TRAIN = 0x15, VID_FACTORY = 102;
+int class_of(void* o) { void* v = at<void*>(o, O_VID); return v ? at<int>(v, 0x10) : -1; }
+int nvid_of(void* o) { void* v = at<void*>(o, O_VID); return v ? at<int>(v, 0x04) : -1; }
+// The class a method is written for is the object's C++ class, not what its VID says: World_CreateObject (0x423ee0)
+// makes an Engine (0xad0 bytes, vtable 0x47536c) for spriteClass 0x15 and a Depo (0x498 bytes, vtable 0x47533c) for
+// spriteClass 0x18, so the vtable is the proof (a mod's objects.res may give VID 102 another class).
+constexpr uintptr_t VT_ENGINE = 0x47536c, VT_DEPO = 0x47533c;
+bool is_train(void* o) { return at<uintptr_t>(o, 0) == VT_ENGINE && class_of(o) == CLASS_TRAIN; }
+bool is_factory(void* o) { return at<uintptr_t>(o, 0) == VT_DEPO && nvid_of(o) == VID_FACTORY; }
+uint32_t army_of(void* o) { return (at<uint32_t>(o, O_FLAGS) >> 10) & 3; }
+bool zero(const Command& c, int i) { return c.args[i].tag == RAW && c.args[i].v == 0; }
+bool obj_arg(const Command& c, int i) { return c.args[i].tag == OBJ; }
+bool dot_or_zero(const Command& c, int i) { return c.args[i].tag == DOT || zero(c, i); }
+bool obj_or_zero(const Command& c, int i) { return c.args[i].tag == OBJ || zero(c, i); }
+bool num_below(const Command& c, int i, uint32_t below) { return c.args[i].tag == RAW && c.args[i].v < below; }
+bool coord(const Command& c, int i, float lo, float hi) {
+    if (c.args[i].tag != RAW) return false;
+    float f;
+    std::memcpy(&f, &c.args[i].v, 4);
+    return f == f && f >= lo && f <= hi;   // not NaN, in the range
+}
+bool in_build_list(void* factory, uint32_t nvid) {
+    const int n = at<int>(factory, 0x94);
+    const short* items = at<short*>(factory, 0x9c);
+    for (int k = 0; items && k < n && k < 256; ++k)
+        if (static_cast<uint32_t>(static_cast<uint16_t>(items[k])) == nvid) return true;
+    return false;
+}
+bool same_train(void* engine, void* car) {
+    for (size_t link : {size_t(0xa4), size_t(0xa8)}) {
+        void* p = engine;
+        for (int k = 0; p && k < 256; ++k, p = at<void*>(p, link))
+            if (p == car) return true;
+    }
+    return false;
+}
+
+bool owned(const Command& c, uint32_t self, const uint32_t* a) {
+    if (c.army > 1) return false;
+    uint8_t* w = world();
+    if (!w) return false;
+    const float map_w = at<float>(w, 0x28), map_h = at<float>(w, 0x2c), margin = 2000.0f;
+    const auto n = [&](int want) { return c.nargs == want; };
+    if (c.type == C_FLAGMAN || c.type == C_BARSLOT) {
+        if (c.self.tag != PLAYER || (c.self.v & 3) != c.army) return false;
+        if (c.type == C_FLAGMAN) {   // the unit selected: this army's train or factory, or none
+            if (!n(1)) return false;
+            if (zero(c, 0)) return true;
+            if (!obj_arg(c, 0)) return false;
+            void* u = reinterpret_cast<void*>(a[0]);
+            return army_of(u) == c.army && (is_train(u) || is_factory(u));
+        }
+        if (!n(2) || !obj_arg(c, 0) || !num_below(c, 1, 10)) return false;   // (unit, slot 0-9)
+        void* u = reinterpret_cast<void*>(a[0]);
+        return army_of(u) == c.army && is_train(u);
+    }
+    if (c.self.tag != OBJ) return false;
+    void* t = reinterpret_cast<void*>(self);
+    // the salute (ACT 9, no arguments) goes to the unit clicked, of any side (HandleInput 0x43211d): only it may be another's
+    const bool salute = c.type == C_ACTION && c.nargs == 4 && c.args[0].tag == RAW && c.args[0].v == 9;
+    if (army_of(t) != c.army && !salute) return false;
+    const bool train = is_train(t), factory = is_factory(t);
+    const int queue = factory ? at<int>(t, 0x494) : 0;
+    switch (c.type) {
+    case C_ACTION: {
+        if (!n(4) || c.args[0].tag != RAW || !zero(c, 3)) return false;
+        switch (a[0]) {
+        case 9: return zero(c, 1) && zero(c, 2);                                              // the salute of a selection
+        case 32: return obj_arg(c, 1) && a[1] != self && zero(c, 2);                          // ACT_ATTACK (unit)
+        case 35: return factory && num_below(c, 1, 0x10000) && in_build_list(t, a[1]) && zero(c, 2);   // ACT_BUILD_UNIT (nvid)
+        case 37: return num_below(c, 1, static_cast<uint32_t>(map_w + margin)) && num_below(c, 2, static_cast<uint32_t>(map_h + margin));   // ACT_COOR_ATTACK (x, y)
+        case 150: case 151:                                                                   // ACT_LINK_ENGINE / ACT_CLASH_ENGINE (engine)
+            return train && obj_arg(c, 1) && a[1] != self && is_train(reinterpret_cast<void*>(a[1])) && zero(c, 2);
+        }
+        return false;
+    }
+    case C_MOVE:   // Engine_MoveToPoint (x, y, z, unused, screen)
+        return train && n(5) && coord(c, 0, -margin, map_w + margin) && coord(c, 1, -margin, map_h + margin) &&
+               coord(c, 2, -10000.0f, 10000.0f) && zero(c, 3) && num_below(c, 4, 2);
+    case C_SETCMD:   // Engine_SetTrainCommand (command, goal, goal's rail point, patrol's rail point)
+        // only what the input gives (HandleInput 0x430dec, 0x430e86, 0x4315a8, 0x4319f5): stop (0, 0, 0, 0), mine
+        // (0x18, 0, rail point) and patrol (0x19, 0, rail point) - never a goal object. The engine keeps 5 bits of
+        // the command, so any other number is one of its 32 commands (link 0x1a, attack 0x1c ...) with a goal whose
+        // class nothing has checked: those come only through Action, which checks it.
+        if (!train || !n(4) || c.args[0].tag != RAW || !zero(c, 1)) return false;
+        if (a[0] == 0) return zero(c, 2) && zero(c, 3);
+        return (a[0] == 0x18 || a[0] == 0x19) && dot_or_zero(c, 2) && dot_or_zero(c, 3);
+    case C_DETACH:   // Train_Detach (a car of this train)
+        return train && n(1) && obj_arg(c, 0) && is_train(reinterpret_cast<void*>(a[0])) &&
+               same_train(t, reinterpret_cast<void*>(a[0]));
+    case C_DEPO_REMOVE: case C_DEPO_PAUSE:   // (index in the queue)
+        return factory && n(1) && num_below(c, 0, static_cast<uint32_t>(queue > 0 ? queue : 0));
+    case C_DEPO_UP:      return factory && n(1) && num_below(c, 0, static_cast<uint32_t>(queue > 0 ? queue : 0)) && a[0] >= 1;
+    case C_DEPO_DOWN:    return factory && n(1) && num_below(c, 0, static_cast<uint32_t>(queue > 1 ? queue - 1 : 0));
+    case C_DEPO_REPLACE:   // (index, nvid from the factory's list)
+        return factory && n(2) && num_below(c, 0, static_cast<uint32_t>(queue > 0 ? queue : 0)) && num_below(c, 1, 0x10000) &&
+               in_build_list(t, a[1]);
+    case C_FIRE: case C_REPAIR: case C_TRAIN_DEATH: return train && n(0);
+    case C_CLEAR: case C_BEHAVE: case C_KILL: return (train || factory) && n(0);   // the selected unit, as the input
+    default: return false;   // anything else
+    }
+}
+
+// The commands left out are written to the log, but not without end: a machine that sends nothing else would fill
+// the other one's disk (MAX_TURN_COMMANDS a turn, some 15 turns a second).
+unsigned g_left_out = 0;
+constexpr unsigned LEFT_OUT_LOGGED = 5000;
+bool log_left_out() {
+    if (++g_left_out == LEFT_OUT_LOGGED + 1 && g_log) std::fprintf(g_log, "REJECT / SKIP: more than %u, no longer written\n", LEFT_OUT_LOGGED);
+    return g_left_out <= LEFT_OUT_LOGGED;
+}
+
+void execute(const Command& c, unsigned step) {
+    // not a command of this protocol (a broken or changed packet); C_SPEED is no longer one (the match's speed is the
+    // host's, from the handshake) - it used to skip the decoding of its object, and owned() then read through 0
+    if (c.type < C_ACTION || c.type > C_KILL || c.type == C_SPEED || c.nargs > 6) {
+        if (g_log && log_left_out()) std::fprintf(g_log, "REJECT %u a%u type %u nargs %u\n", step, c.army, c.type, c.nargs);
+        return;
+    }
+    uint32_t self = 0, a[6] = {};
+    bool ok = decode(c.self, self);
+    for (int i = 0; ok && i < c.nargs; ++i) ok = decode(c.args[i], a[i]);
+    if (ok && !owned(c, self, a)) {
+        if (log_left_out()) log_command("REJECT", step, c);
+        return;
+    }
+    if (ok || log_left_out()) log_command(ok ? "X" : "SKIP", step, c);
+    if (!ok) return;
+    void* t = reinterpret_cast<void*>(self);
+    g_executing = true;
+    switch (c.type) {
+    case C_ACTION: if (F4 f = action_of(t)) f(t, nullptr, a[0], a[1], a[2], a[3]); break;
+    case C_MOVE: o_move(t, nullptr, a[0], a[1], a[2], a[3], a[4]); break;
+    case C_SETCMD: o_setcmd(t, nullptr, a[0], a[1], a[2], a[3]); break;
+    case C_DETACH: o_detach(t, nullptr, a[0]); break;
+    case C_CLEAR: o_clear(t, nullptr); break;
+    case C_FLAGMAN:   // the other army's player: only the world's part (Player_SetFlagman also switches the local panel)
+        if (c.army == g_army) o_flagman(t, nullptr, a[0]);
+        else reinterpret_cast<F1>(PLAYERBASE_SET_FLAGMAN)(t, nullptr, a[0]);
+        break;
+    case C_DEPO_REPLACE: o_depo_replace(t, nullptr, a[0], a[1]); break;
+    case C_DEPO_REMOVE: o_depo_remove(t, nullptr, a[0]); break;
+    case C_DEPO_PAUSE: o_depo_pause(t, nullptr, a[0]); break;
+    case C_DEPO_UP: o_depo_up(t, nullptr, a[0]); break;
+    case C_DEPO_DOWN: o_depo_down(t, nullptr, a[0]); break;
+    case C_FIRE: o_fire(t, nullptr); break;
+    case C_BEHAVE: o_behave(t, nullptr); break;
+    case C_REPAIR: repair_own(t, nullptr); break;
+    case C_BARSLOT: o_barslot(t, nullptr, a[0], a[1]); break;
+    case C_TRAIN_DEATH:   // dokeys.lgc's Ctrl+D: every engine of the flagman's train, ACT_FIRST_ENGINE / ACT_NEXT_ENGINE
+        if (F4 f = action_of(t)) {
+            std::vector<void*> engines;
+            for (void* e = reinterpret_cast<void*>(f(t, nullptr, 154, 0, 0, 0)); e && engines.size() < 256;) {
+                engines.push_back(e);
+                F4 fe = action_of(e);
+                e = fe ? reinterpret_cast<void*>(fe(e, nullptr, 156, 0, 0, 0)) : nullptr;
+            }
+            for (void* e : engines) kill_unit(e);
+        }
+        break;
+    case C_KILL: kill_unit(t); break;
+    }
+    g_executing = false;
+}
+
+// ---- the network ----
+SOCKET g_sock = INVALID_SOCKET;
+bool g_net = false;
+std::string g_host;   // --mp-join host
+int g_port = 0;
+bool g_hosting = false;
+bool g_strict = false;
+std::map<unsigned, std::pair<uint32_t, std::vector<Command>>> g_received;   // turn -> its packet's step hash, commands
+uint32_t g_desyncs = 0;
+bool g_match_over = false;   // pvp_result (pvp_tact.lgc) set: each machine shows its own end, the hashes no longer agree
+
+#pragma pack(push, 1)
+struct PacketHead { uint32_t magic, turn, step, hash, count; };
+int evil_test();   // LOCOFIX_MP_EVILTEST (tests, below)
+#pragma pack(pop)
+constexpr uint32_t MAGIC = 0x4c4f434d;   // "MCOL"
+
+// Every byte of the match goes through these three.
+int net_send(const char* p, int n) { return send(g_sock, p, n, 0); }
+int net_recv(char* p, int n) { return recv(g_sock, p, n, 0); }
+bool net_wait(long ms) {   // something to read within ms milliseconds
+    fd_set set;
+    timeval tv = {ms / 1000, (ms % 1000) * 1000};
+    FD_ZERO(&set);
+    FD_SET(g_sock, &set);
+    return select(0, &set, nullptr, nullptr, &tv) > 0;
+}
+
+bool send_all(const void* p, int n) {
+    const char* b = static_cast<const char*>(p);
+    while (n > 0) {
+        const int k = net_send(b, n);
+        if (k <= 0) return false;
+        b += k; n -= k;
+    }
+    return true;
+}
+bool recv_all(void* p, int n) {
+    char* b = static_cast<char*>(p);
+    while (n > 0) {
+        const int k = net_recv(b, n);
+        if (k <= 0) return false;
+        b += k; n -= k;
+    }
+    return true;
+}
+
+void fail(const char* why) {
+    patch::log("mp: %s - the game ends", why);
+    if (g_log) { std::fprintf(g_log, "END %s\n", why); std::fflush(g_log); }
+    char quiet[8] = {};   // LOCOFIX_MP_NOBOX=1: no message box (the tests run unattended)
+    if (!GetEnvironmentVariableA("LOCOFIX_MP_NOBOX", quiet, sizeof quiet) || quiet[0] != '1') {
+        const std::string text = std::string("The network game ends:\n\n") + why;
+        MessageBoxA(nullptr, text.c_str(), "OpenLocoland", MB_OK | MB_ICONWARNING | MB_TOPMOST);
+    }
+    ExitProcess(3);
+}
+
+void connect_peer() {
+    WSADATA wsa;
+    WSAStartup(MAKEWORD(2, 2), &wsa);
+    const DWORD start = GetTickCount();
+    if (g_hosting) {
+        SOCKET ls = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+        BOOL yes = TRUE;
+        setsockopt(ls, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&yes), sizeof yes);
+        sockaddr_in a = {};
+        a.sin_family = AF_INET;
+        a.sin_port = htons(static_cast<u_short>(g_port));
+        a.sin_addr.s_addr = htonl(INADDR_ANY);
+        if (bind(ls, reinterpret_cast<sockaddr*>(&a), sizeof a) != 0 || listen(ls, 1) != 0) fail("the port could not be opened");
+        patch::log("mp: waiting for the other player on port %d", g_port);
+        fd_set set;
+        timeval tv = {120, 0};
+        FD_ZERO(&set);
+        FD_SET(ls, &set);
+        if (select(0, &set, nullptr, nullptr, &tv) <= 0) fail("no other player came within 120 s");
+        g_sock = accept(ls, nullptr, nullptr);
+        closesocket(ls);
+    } else {
+        addrinfo hints = {}, *res = nullptr;
+        hints.ai_family = AF_INET;
+        hints.ai_socktype = SOCK_STREAM;
+        if (getaddrinfo(g_host.c_str(), std::to_string(g_port).c_str(), &hints, &res) != 0 || !res) fail("the host's address is not known");
+        for (;;) {
+            g_sock = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+            if (connect(g_sock, res->ai_addr, static_cast<int>(res->ai_addrlen)) == 0) break;
+            closesocket(g_sock);
+            if (GetTickCount() - start > 120000) fail("the host did not answer within 120 s");
+            Sleep(200);
+        }
+        freeaddrinfo(res);
+    }
+    if (g_sock == INVALID_SOCKET) fail("no connection");
+    BOOL nodelay = TRUE;
+    setsockopt(g_sock, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&nodelay), sizeof nodelay);
+    // a packet begun and not finished (a few bytes, then nothing) must not hold the game for ever: a receive waits 60 s at
+    // most, then recv_all fails and the match ends (the select before a packet waits as long)
+    DWORD wait_ms = 60000;
+    setsockopt(g_sock, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&wait_ms), sizeof wait_ms);
+    patch::log("mp: connected (%s), %u ms", g_hosting ? "host" : "joined", GetTickCount() - start);
+}
+
+// ---- the handshake: both machines must run the same game (docs/dev/lockstep-design.md, section 3) ----
+uint32_t fnv_bytes(const void* p, size_t n, uint32_t h = 2166136261u) {
+    const uint8_t* b = static_cast<const uint8_t*>(p);
+    for (size_t i = 0; i < n; ++i) { h ^= b[i]; h *= 16777619u; }
+    return h;
+}
+uint32_t file_hash(const std::string& path) {   // 0: no such file
+    FILE* f = std::fopen(path.c_str(), "rb");
+    if (!f) return 0;
+    uint32_t h = 2166136261u;
+    char buf[65536];
+    for (size_t n; (n = std::fread(buf, 1, sizeof buf, f)) > 0;) h = fnv_bytes(buf, n, h);
+    std::fclose(f);
+    return h ? h : 1;
+}
+uint32_t files_hash(const std::string& folder, const char* pattern) {   // the names and contents, by name
+    std::vector<std::string> names;
+    WIN32_FIND_DATAA fd;
+    HANDLE find = FindFirstFileA((folder + pattern).c_str(), &fd);
+    if (find != INVALID_HANDLE_VALUE) {
+        do if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) names.push_back(fd.cFileName);
+        while (FindNextFileA(find, &fd));
+        FindClose(find);
+    }
+    std::sort(names.begin(), names.end(), [](const std::string& a, const std::string& b) { return _stricmp(a.c_str(), b.c_str()) < 0; });
+    uint32_t h = 2166136261u;
+    for (const std::string& n : names) {
+        std::string lower = n;
+        for (char& c : lower) c = static_cast<char>(tolower(static_cast<unsigned char>(c)));
+        h = fnv_bytes(lower.data(), lower.size(), h);
+        const uint32_t fh = file_hash(folder + n);
+        h = fnv_bytes(&fh, 4, h);
+    }
+    return h;
+}
+std::string module_path(HMODULE m) { char p[MAX_PATH] = {}; GetModuleFileNameA(m, p, MAX_PATH); return p; }
+std::string g_seed_text;
+
+#pragma pack(push, 1)
+struct Hello {
+    uint32_t magic, protocol, army;
+    uint32_t locofix, exe, objects, mods, map, script, scripts, lang_scripts, seed;
+    char language[8];
+    char map_name[96];
+    float speed;         // the game speed this machine was given (--mp-speed); the host's is the match's
+    uint32_t hosting;    // 1: the host
+    int32_t money;       // each army's money at the start (--mp-money, -1 the map's): both the same
+};
+#pragma pack(pop)
+constexpr uint32_t HELLO = 0x4f4c4c48, PROTOCOL = 4;   // 3: the chat (CHAT packets); 4: the money at the start
+
+Hello make_hello() {
+    Hello h = {};
+    h.magic = HELLO;
+    h.protocol = PROTOCOL;
+    h.army = static_cast<uint32_t>(g_army);
+    const std::string game = patch::game_folder();
+    h.locofix = file_hash(module_path(reinterpret_cast<HMODULE>(&__ImageBase)));
+    h.exe = file_hash(module_path(nullptr));
+    h.objects = file_hash(game + "objects.res");
+    h.mods = files_hash(game + "mods\\.merged\\", "*");
+    const char* level = world() ? at<const char*>(world(), 0x14) : nullptr;
+    std::string map = level ? level : "";
+    std::snprintf(h.map_name, sizeof h.map_name, "%s", map.c_str());
+    h.map = file_hash(game + map);
+    if (map.size() > 4) h.script = file_hash(game + map.substr(0, map.size() - 4) + ".lgc");
+    h.scripts = files_hash(game + "maps\\script\\", "*.lgc");
+    HKEY key;
+    char lang[8] = {};
+    DWORD size = sizeof lang;
+    if (RegOpenKeyExA(HKEY_CURRENT_USER, "SOFTWARE\\Gromada\\Locoland", 0, KEY_QUERY_VALUE, &key) == ERROR_SUCCESS) {
+        RegQueryValueExA(key, "Language", nullptr, nullptr, reinterpret_cast<BYTE*>(lang), &size);
+        RegCloseKey(key);
+    }
+    lang[sizeof lang - 1] = 0;
+    std::snprintf(h.language, sizeof h.language, "%s", lang);
+    h.lang_scripts = lang[0] ? files_hash(game + "lang\\" + lang + "\\maps\\script\\", "*.lgc") : 0;
+    h.seed = static_cast<uint32_t>(std::strtoul(g_seed_text.c_str(), nullptr, 10));
+    h.speed = g_match_speed;
+    h.hosting = g_hosting ? 1 : 0;
+    h.money = g_match_money;
+    return h;
+}
+
+// This build of the game for the menu's HELLO (lan.cpp): a game is joined only by the same LocoFix.dll and
+// Locoland.exe - the handshake above checks the rest once the match starts.
+std::string game_version() {
+    char t[48];
+    std::snprintf(t, sizeof t, "lf-%08x:exe-%08x", file_hash(module_path(reinterpret_cast<HMODULE>(&__ImageBase))),
+                  file_hash(module_path(nullptr)));
+    return t;
+}
+
+void handshake() {
+    Hello mine = make_hello();
+    if (evil_test() == 3) {   // LOCOFIX_MP_EVILTEST=3: texts without an end
+        std::memset(mine.language, 'e', sizeof mine.language);
+        std::memset(mine.map_name, 'm', sizeof mine.map_name);
+    }
+    Hello theirs = {};
+    if (!send_all(&mine, sizeof mine) || !recv_all(&theirs, sizeof theirs) || theirs.magic != HELLO) fail("no handshake from the other player");
+    theirs.language[sizeof theirs.language - 1] = 0;   // the other machine's texts end within their fields, whatever it sent
+    theirs.map_name[sizeof theirs.map_name - 1] = 0;
+    std::string diff;
+    auto check = [&](const char* what, uint32_t a, uint32_t b) {
+        if (a != b) { char t[96]; std::snprintf(t, sizeof t, "%s%s %08x vs %08x", diff.empty() ? "" : ", ", what, a, b); diff += t; }
+    };
+    check("protocol", mine.protocol, theirs.protocol);
+    check("LocoFix.dll", mine.locofix, theirs.locofix);
+    check("Locoland.exe", mine.exe, theirs.exe);
+    check("objects.res", mine.objects, theirs.objects);
+    check("mods", mine.mods, theirs.mods);
+    check("the map", mine.map, theirs.map);
+    check("the map's script", mine.script, theirs.script);
+    check("maps\\script", mine.scripts, theirs.scripts);
+    check("the language's scripts", mine.lang_scripts, theirs.lang_scripts);
+    check("--mp-seed", mine.seed, theirs.seed);
+    check("--mp-money", static_cast<uint32_t>(mine.money), static_cast<uint32_t>(theirs.money));
+    if (_stricmp(mine.language, theirs.language) != 0) diff += std::string(diff.empty() ? "" : ", ") + "language " + mine.language + " vs " + theirs.language;
+    if (_stricmp(mine.map_name, theirs.map_name) != 0) diff += std::string(diff.empty() ? "" : ", ") + "map " + mine.map_name + " vs " + theirs.map_name;
+    if (mine.army == theirs.army) diff += std::string(diff.empty() ? "" : ", ") + "both play the same army";
+    if (g_log) std::fprintf(g_log, "HELLO mine LocoFix %08x exe %08x objects %08x map %s %08x/%08x scripts %08x lang %s %08x seed %u\n",
+                            mine.locofix, mine.exe, mine.objects, mine.map_name, mine.map, mine.script, mine.scripts,
+                            mine.language, mine.lang_scripts, mine.seed);
+    if (!diff.empty()) {
+        if (g_log) std::fprintf(g_log, "HANDSHAKE FAILED: %s\n", diff.c_str());
+        const std::string text = "The two games are not the same: " + diff;
+        fail(text.c_str());
+    }
+    if (theirs.hosting && theirs.speed >= 0.5f && theirs.speed <= 2.0f) g_match_speed = theirs.speed;   // the host sets the pace
+    g_speed = g_match_speed;
+    if (g_log) std::fprintf(g_log, "SPEED %.2f (the host's)\n", g_match_speed);
+    patch::log("mp: the handshake agrees (LocoFix %08x, map %s, language %s); the game speed %.2f, the host's", mine.locofix,
+               mine.map_name, mine.language, g_match_speed);
+}
+
+// A packet of the other machine only for a turn it can be at: the turn this machine waits for or the next two (the
+// other machine is at most a turn ahead - it waits for this one's packets too), once. Anything else is not this
+// protocol: the match ends (a packet for any turn would also make g_received grow without end).
+void accept_packet(const PacketHead& h, unsigned turn_now, std::vector<Command>&& cmds) {
+    if (h.turn < turn_now || h.turn > turn_now + DELAY + 2 || g_received.count(h.turn))
+        fail("the other player sent a packet out of turn");
+    g_received[h.turn] = {h.hash, std::move(cmds)};
+}
+
+// ---- the chat (Tab in a network match) ----
+// Text the two players write each other: not a command - nothing of the simulation, no turn -, so it goes in a packet
+// of its own between the turns' packets: a PacketHead with CHAT_MAGIC and count = the text's bytes (1..CHAT_MAX),
+// then the text. Printable ASCII only, on both sides (the other machine's bytes are checked like any of its packet:
+// a longer one ends the match; other bytes are dropped). Shown on this screen (mp_draw_chat, frame_limit.cpp's
+// drawing of the FPS counter), the last CHAT_LINES lines for CHAT_SHOW_MS each; at most CHAT_PER_SECOND of the other
+// player's in a second are shown (a flood is read and let go). System lines (CHAT_SYSTEM) are this game's own - the
+// hint at the match's start - and never go to the other game.
+constexpr uint32_t CHAT_MAGIC = 0x5448434d;   // "MCHT"
+constexpr size_t CHAT_MAX = 100;
+constexpr size_t CHAT_LINES = 6;
+constexpr DWORD CHAT_SHOW_MS = 15000;
+constexpr int CHAT_PER_SECOND = 3;
+// A line's class: the player's own, the other player's, or this game's own word to the player (a system line: no
+// name before it, its own colour, never sent).
+enum ChatKind { CHAT_MINE, CHAT_THEIRS, CHAT_SYSTEM };
+struct ChatLine { std::string text; ChatKind kind; DWORD at; };
+std::vector<ChatLine> g_chat;          // the last lines, oldest first
+std::vector<std::string> g_chat_out;   // written here, to go with the next turn's packet
+bool g_typing = false;
+std::string g_chat_input;
+
+std::string chat_clean(const char* p, size_t n) {
+    std::string t;
+    for (size_t i = 0; i < n && t.size() < CHAT_MAX; ++i)
+        if (p[i] >= 0x20 && p[i] <= 0x7e) t += p[i];
+    return t;
+}
+
+void chat_add(const std::string& text, ChatKind kind) {
+    if (kind == CHAT_THEIRS) {   // the other player's: CHAT_PER_SECOND a second at most
+        static DWORD second = 0;
+        static int count = 0;
+        const DWORD now = GetTickCount();
+        if (now - second >= 1000) { second = now; count = 0; }
+        if (++count > CHAT_PER_SECOND) return;
+    }
+    g_chat.push_back({text, kind, GetTickCount()});
+    if (g_chat.size() > CHAT_LINES) g_chat.erase(g_chat.begin());
+    if (g_log) {
+        std::fprintf(g_log, "CHAT %s %s\n", kind == CHAT_MINE ? "mine" : kind == CHAT_THEIRS ? "theirs" : "system", text.c_str());
+        std::fflush(g_log);
+    }
+}
+
+// One packet of the other machine: a turn's (accept_packet) or a chat line.
+void read_packet(unsigned turn_now) {
+    PacketHead h;
+    if (!recv_all(&h, sizeof h)) fail("the other player is gone (receive)");
+    if (h.magic == CHAT_MAGIC) {
+        if (h.count == 0 || h.count > CHAT_MAX) fail("the other player sent a chat line that is not one");
+        char text[CHAT_MAX];
+        if (!recv_all(text, static_cast<int>(h.count))) fail("the other player is gone (chat)");
+        const std::string t = chat_clean(text, h.count);
+        if (!t.empty()) chat_add(t, CHAT_THEIRS);
+        return;
+    }
+    if (h.magic != MAGIC || h.count > MAX_TURN_COMMANDS) fail("the other player is gone (receive)");
+    std::vector<Command> cmds(h.count);
+    if (h.count && !recv_all(cmds.data(), static_cast<int>(h.count * sizeof(Command)))) fail("the other player is gone (commands)");
+    accept_packet(h, turn_now, std::move(cmds));
+}
+
+void exchange(unsigned turn, unsigned step, uint32_t hash, std::vector<Command>& mine) {
+    if (g_sock == INVALID_SOCKET) {
+        connect_peer();
+        handshake();
+        // the match begins: how to write to the other player
+        chat_add("Hint: You can communicate with your opponent by pressing TAB, writing the message and then pressing ENTER.",
+                 CHAT_SYSTEM);
+    }
+    if (evil_test() == 2 && turn == 50) {   // LOCOFIX_MP_EVILTEST=2: a packet for a turn far ahead
+        const PacketHead bad = {MAGIC, turn + 1000, step, hash, 0};
+        send_all(&bad, sizeof bad);
+    }
+    if (evil_test() == 4 && turn == 50) {   // LOCOFIX_MP_EVILTEST=4: a packet with more commands than a turn takes
+        const std::vector<Command> many(MAX_TURN_COMMANDS + 1);
+        const PacketHead bad = {MAGIC, turn, step, hash, static_cast<uint32_t>(many.size())};
+        send_all(&bad, sizeof bad);
+        send_all(many.data(), static_cast<int>(many.size() * sizeof(Command)));
+    }
+    for (const std::string& line : g_chat_out) {   // the chat lines written since the last turn, before its packet
+        const PacketHead ch = {CHAT_MAGIC, 0, 0, 0, static_cast<uint32_t>(line.size())};
+        if (!send_all(&ch, sizeof ch) || !send_all(line.data(), static_cast<int>(line.size()))) fail("the other player is gone (send)");
+    }
+    g_chat_out.clear();
+    const PacketHead head = {MAGIC, turn, step, hash, static_cast<uint32_t>(mine.size())};
+    if (!send_all(&head, sizeof head) || (!mine.empty() && !send_all(mine.data(), static_cast<int>(mine.size() * sizeof(Command)))))
+        fail("the other player is gone (send)");
+    while (g_received.find(turn) == g_received.end()) {
+        if (!net_wait(60000)) fail("nothing from the other player for 60 s");
+        read_packet(turn);
+    }
+}
+
+// ---- the test commands (LOCOFIX_MP_FUZZ) ----
+unsigned g_fuzz = 0, g_fuzz_next = 0, g_fuzz_period = 120;
+unsigned fuzz_rand() { g_fuzz = g_fuzz * 1103515245u + 12345u; return (g_fuzz >> 8) & 0xffffff; }
+// LOCOFIX_MP_CHEATTEST=1 (tests): the fuzzer orders the other side's trains, factories and selection, as a changed game
+// could - owned() must leave every such command out, on both machines alike.
+// LOCOFIX_MP_EVILTEST=1 (tests): besides the fuzzer's orders, a command a hostile game could send - put into the packet
+// as it is, past enqueue: raw addresses, indices out of their arrays (negative too), NaN, an engine's command on a
+// factory, unknown types and acts, too many arguments, a car of another train, the other side's unit selected. Every
+// one must be left out (REJECT) or not decode (SKIP), alike on both machines, and nothing may crash.
+// =2: one packet for a turn far ahead (the match must end: "out of turn"); =3: a Hello whose texts have no end;
+// =4: one packet with more commands than a turn takes (the match must end).
+int evil_test() {
+    static int mode = -1;
+    if (mode < 0) { char v[4] = {}; mode = GetEnvironmentVariableA("LOCOFIX_MP_EVILTEST", v, sizeof v) ? v[0] - '0' : 0; }
+    return mode;
+}
+unsigned g_evil_sent = 0;
+void evil_command(const std::vector<void*>& engines, const std::vector<void*>& depots, const std::vector<void*>& targets,
+                  void* own_other) {
+    if (evil_test() != 1) return;
+    Command c = {};
+    c.army = static_cast<uint8_t>(g_army);
+    auto id = [](void* o) -> Arg { auto it = g_id_of.find(o); return it != g_id_of.end() ? Arg{OBJ, it->second} : Arg{RAW, 0}; };
+    void* e = engines.empty() ? nullptr : engines[fuzz_rand() % engines.size()];
+    void* d = depots.empty() ? nullptr : depots[fuzz_rand() % depots.size()];
+    void* any = targets.empty() ? nullptr : targets[fuzz_rand() % targets.size()];
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    uint32_t nanbits; std::memcpy(&nanbits, &nan, 4);
+    switch (fuzz_rand() % 20) {
+    case 0: c.type = static_cast<uint8_t>(20 + fuzz_rand() % 200); c.self = id(e); break;                 // unknown type
+    case 1: c.type = C_MOVE; c.self = {RAW, 0x00400000u + (fuzz_rand() & 0xfff0)}; c.nargs = 5; break;   // a raw address as the object
+    case 2: c.type = C_DEPO_PAUSE; c.self = id(d); c.nargs = 1; c.args[0] = {RAW, 0xffffffffu}; break;    // index -1
+    case 3: c.type = C_DEPO_DOWN; c.self = id(d); c.nargs = 1; c.args[0] = {RAW, 0x80000000u}; break;     // index far below
+    case 4: c.type = C_MOVE; c.self = id(e); c.nargs = 5; c.args[0] = {RAW, nanbits}; c.args[1] = {RAW, nanbits}; break;   // NaN
+    case 5: c.type = C_MOVE; c.self = id(d); c.nargs = 5; break;                                           // an engine's method on a factory
+    case 6: c.type = C_ACTION; c.self = id(e); c.nargs = 4; c.args[0] = {RAW, 85}; c.args[1] = {RAW, 1000000}; break;   // an act the input never gives
+    case 7: c.type = C_ACTION; c.self = id(e); c.nargs = 4; c.args[0] = {RAW, 32}; c.args[1] = {RAW, 0x00475000}; break;   // a raw target
+    case 8: c.type = C_SETCMD; c.self = id(e); c.nargs = 4; c.args[1] = {RAW, 0x0047a000}; break;          // a raw goal
+    case 9: c.type = C_CLEAR; c.self = id(e); c.nargs = 7; break;                                          // too many arguments
+    case 10: c.type = C_MOVE; c.self = id(e); c.nargs = 5; c.args[0] = {DOT, 0xfffffff0u}; break;         // a rail point far out
+    case 11: c.type = C_DETACH; c.self = id(e); c.nargs = 1; c.args[0] = id(any); break;                    // a car of any train
+    case 12: c.type = C_FLAGMAN; c.self = {PLAYER, static_cast<uint32_t>(g_army)}; c.nargs = 1; c.args[0] = id(any); break;   // any unit selected
+    case 14: c.type = C_SPEED; c.self = {OBJ, 0}; break;                                                   // C_SPEED with an object that is none
+    case 15: c.type = C_SPEED; c.self = id(e); c.nargs = 1; c.args[0] = {RAW, 0x41200000}; break;          // C_SPEED (10.0)
+    case 16: c.type = C_SETCMD; c.self = id(e); c.nargs = 4; c.args[0] = {RAW, 0x1a}; c.args[1] = id(d); break;   // link with a factory as the goal
+    case 17: c.type = C_SETCMD; c.self = id(e); c.nargs = 4; c.args[0] = {RAW, 0x11c}; c.args[1] = id(any); break;   // a command the input never gives
+    case 18: c.type = fuzz_rand() % 2 ? C_KILL : C_CLEAR; c.self = id(own_other); break;                   // the end of an own object that is no unit
+    case 19: c.type = C_DEPO_PAUSE; c.self = id(e); c.nargs = 1; c.args[0] = {RAW, 0}; break;              // a factory's method on an engine
+    case 13: c.type = C_DEPO_REPLACE; c.self = id(d); c.nargs = 2; c.args[0] = {RAW, 0}; c.args[1] = {RAW, 9999}; break;   // a vehicle not on the list
+    }
+    g_pending.push_back(c);
+    ++g_evil_sent;
+}
+
+int fuzz_army() {
+    static int cheat = -1;
+    if (cheat < 0) { char v[4] = {}; cheat = GetEnvironmentVariableA("LOCOFIX_MP_CHEATTEST", v, sizeof v) && v[0] == '1'; }
+    return cheat ? 1 - g_army : g_army;
+}
+void fuzz(unsigned step) {
+    if (!g_fuzz || step < g_fuzz_next) return;
+    g_fuzz_next = step + 1 + fuzz_rand() % (2 * g_fuzz_period);
+    const uint8_t* map = *reinterpret_cast<const uint8_t* const*>(G_OBJECT_MAP);
+    uint8_t* w = world();
+    if (!map || !w) return;
+    std::vector<void*> engines, depots, targets;
+    void* own_other = nullptr;   // an object of this army that is neither a train nor a factory (EVILTEST)
+    void* const* units = *reinterpret_cast<void* const* const*>(map + 0x40);
+    for (int i = 0; units && i < *reinterpret_cast<const int*>(map + 0x38); ++i) {
+        void* u = units[i];
+        void* vid = u ? at<void*>(u, O_VID) : nullptr;
+        if (!vid || !g_id_of.count(u)) continue;
+        const int cls = at<int>(vid, 0x10);
+        const int army = static_cast<int>((at<uint32_t>(u, O_FLAGS) >> 10) & 3);
+        if (army == fuzz_army() && cls == 21) engines.push_back(u);
+        if (army == fuzz_army() && cls == 24) depots.push_back(u);
+        if (cls == 2 || cls == 3 || cls == 21 || cls == 24) targets.push_back(u);
+        if (army == g_army && cls != 21 && cls != 24 && !own_other) own_other = u;
+    }
+    if (evil_test()) evil_command(engines, depots, targets, own_other);
+    const unsigned action = fuzz_rand() % 7;
+    const bool before = g_executing;
+    g_executing = true;   // enqueue only (encode needs the world)
+    if (action <= 2 && !engines.empty()) {
+        void* e = engines[fuzz_rand() % engines.size()];
+        if (action == 0) {
+            const float x = static_cast<float>(fuzz_rand() % static_cast<unsigned>(at<float>(w, 0x28) > 1 ? at<float>(w, 0x28) : 1));
+            const float y = static_cast<float>(fuzz_rand() % static_cast<unsigned>(at<float>(w, 0x2c) > 1 ? at<float>(w, 0x2c) : 1));
+            const float z = 0.0f;
+            uint32_t xi, yi, zi;
+            std::memcpy(&xi, &x, 4); std::memcpy(&yi, &y, 4); std::memcpy(&zi, &z, 4);
+            enqueue(C_CLEAR, e, {});
+            enqueue(C_MOVE, e, {xi, yi, zi, 0, 1});
+        } else if (action == 1 && !targets.empty()) {
+            void* t = targets[fuzz_rand() % targets.size()];
+            const uint32_t acts[3] = {32, 150, 151};
+            uint32_t act = acts[fuzz_rand() % 3];
+            if (class_of(t) != CLASS_TRAIN) act = 32;   // as the input: the link and the clash only with a train
+            if (t != e) enqueue(C_ACTION, e, {act, reinterpret_cast<uint32_t>(t), 0, 0});
+        } else {
+            enqueue(C_SETCMD, e, {0, 0, 0, 0});
+        }
+    } else if (action == 3 && !depots.empty()) {
+        void* d = depots[fuzz_rand() % depots.size()];
+        const int n = at<int>(d, 0x90 + 0x04);
+        const short* items = at<short*>(d, 0x90 + 0x0c);
+        if (n > 0 && items) enqueue(C_ACTION, d, {35, static_cast<uint32_t>(items[fuzz_rand() % static_cast<unsigned>(n)]), 0, 0});
+    } else if (action == 6 && !engines.empty()) {   // R: to the nearest repair point of the train's own army
+        enqueue(C_REPAIR, engines[fuzz_rand() % engines.size()], {});
+    } else if (action == 4 && !depots.empty()) {
+        void* d = depots[fuzz_rand() % depots.size()];
+        if (at<int>(d, 0x494) > 0) enqueue(C_DEPO_PAUSE, d, {fuzz_rand() % static_cast<unsigned>(at<int>(d, 0x494))});
+    } else if (!targets.empty()) {
+        std::vector<void*> own;
+        for (void* t : targets)   // as the input (Player_CanSelect): a train or a factory
+            if (static_cast<int>(army_of(t)) == fuzz_army() && (class_of(t) == CLASS_TRAIN || nvid_of(t) == VID_FACTORY)) own.push_back(t);
+        void* player = at<void*>(w, WORLD_PLAYERS + 4 * g_army);
+        if (!own.empty() && player) enqueue(C_FLAGMAN, player, {reinterpret_cast<uint32_t>(own[fuzz_rand() % own.size()])});
+    }
+    g_executing = before;
+}
+
+// LOCOFIX_MP_STRESS=<seed>[,<most a turn>] (tests): the engine behind the checks. Every turn up to MAX_TURN_COMMANDS
+// commands (the second number, 64 when not given) of every type, each of the shape owned() lets through - as a changed
+// game that keeps to the protocol would send, far faster than a hand gives them: moves to the map's edges and
+// beyond (the margin, any height), mines and patrols at any rail point, attacks on any numbered object, links and
+// clashes with any train, cars detached, every queue function of the factories, selections, bar slots, fire,
+// behaviour, repair and, seldom, the end of a unit or a train. A part of the objects is taken by number (some are
+// gone: SKIP). The commands go into the packet as they are, past the input's hooks. Without a network (--mp-army
+// alone) one game gives both armies' commands. What is looked for: an exception (LocoFix.log), the engine's own
+// error log, a hang, and in a pair a desync.
+unsigned g_stress = 0, g_stress_most = MAX_TURN_COMMANDS;
+unsigned stress_rand() { g_stress = g_stress * 1103515245u + 12345u; return (g_stress >> 8) & 0xffffff; }
+uint32_t float_bits(float f) { uint32_t u; std::memcpy(&u, &f, 4); return u; }
+float stress_coord(float size, float margin) {
+    switch (stress_rand() % 8) {
+    case 0: return -margin;
+    case 1: return size + margin;
+    case 2: return 0.0f;
+    case 3: return size;
+    case 4: return -margin + static_cast<float>(stress_rand() % static_cast<unsigned>(size + 2 * margin + 1));
+    case 5: return static_cast<float>(stress_rand() % 1000) / 7.0f - 3.0f;   // near an edge, not whole
+    default: return static_cast<float>(stress_rand() % static_cast<unsigned>(size > 1 ? size : 1));
+    }
+}
+void stress(unsigned step) {
+    if (!g_stress || step % TURN_STEPS != 0) return;
+    const uint8_t* map = *reinterpret_cast<const uint8_t* const*>(G_OBJECT_MAP);
+    uint8_t* w = world();
+    if (!map || !w) return;
+    const unsigned mode = stress_rand() % 8;   // a full turn half of the time, a quiet one sometimes
+    unsigned count = mode < 4 ? g_stress_most : mode < 7 ? stress_rand() % (g_stress_most + 1) : 0;
+    if (g_pending.size() >= MAX_TURN_COMMANDS) return;
+    if (count > MAX_TURN_COMMANDS - g_pending.size()) count = MAX_TURN_COMMANDS - static_cast<unsigned>(g_pending.size());
+    if (!count) return;
+    std::vector<void*> engines[2], depots[2], trains, units;
+    void* const* list = *reinterpret_cast<void* const* const*>(map + 0x40);
+    for (int i = 0; list && i < *reinterpret_cast<const int*>(map + 0x38); ++i) {
+        void* u = list[i];
+        if (!u || !at<void*>(u, O_VID) || !g_id_of.count(u)) continue;
+        units.push_back(u);
+        const uint32_t army = army_of(u);
+        if (is_train(u)) { trains.push_back(u); if (army < 2) engines[army].push_back(u); }
+        if (is_factory(u) && army < 2) depots[army].push_back(u);
+    }
+    const float map_w = at<float>(w, 0x28), map_h = at<float>(w, 0x2c), margin = 2000.0f;
+    const int dots = at<int>(reinterpret_cast<uint8_t*>(G_RAIL_MAP), 0x10 + 0x04);
+    auto id = [](void* o) -> Arg { auto it = g_id_of.find(o); return it != g_id_of.end() ? Arg{OBJ, it->second} : Arg{RAW, 0}; };
+    auto pick = [](const std::vector<void*>& v) -> void* { return v.empty() ? nullptr : v[stress_rand() % v.size()]; };
+    auto any_object = [&]() -> Arg {   // a unit of the map, or any number given so far (a shell, a wreck, one long gone)
+        if (stress_rand() % 3 == 0 && g_next_id > 1) return {OBJ, 1 + stress_rand() % (g_next_id - 1)};
+        return id(pick(units));
+    };
+    auto dot = [&]() -> Arg { return dots > 0 && stress_rand() % 8 ? Arg{DOT, stress_rand() % static_cast<unsigned>(dots)} : Arg{RAW, 0}; };
+    auto raw = [](uint32_t v) -> Arg { return {RAW, v}; };
+    for (unsigned k = 0; k < count; ++k) {
+        const int army = g_net ? g_army : static_cast<int>(stress_rand() & 1);
+        void* e = pick(engines[army]);
+        void* d = pick(depots[army]);
+        Command c = {};
+        c.army = static_cast<uint8_t>(army);
+        const unsigned r = stress_rand() % 1000;
+        if (r < 170 && e) {   // a move, with the commands cleared first as the input does (not always)
+            if (stress_rand() % 4) { Command clear = {}; clear.type = C_CLEAR; clear.army = c.army; clear.self = id(e); g_pending.push_back(clear); }
+            const float z = stress_rand() % 4 == 0 ? (stress_rand() % 2 ? 10000.0f : -10000.0f) : stress_rand() % 4 == 1 ? static_cast<float>(stress_rand() % 20000) - 10000.0f : 0.0f;
+            c.type = C_MOVE; c.self = id(e); c.nargs = 5;
+            c.args[0] = raw(float_bits(stress_coord(map_w, margin))); c.args[1] = raw(float_bits(stress_coord(map_h, margin)));
+            c.args[2] = raw(float_bits(z)); c.args[3] = raw(0); c.args[4] = raw(stress_rand() & 1);
+        } else if (r < 270 && e) {   // stop, mine, patrol
+            const uint32_t cmds[3] = {0, 0x18, 0x19};
+            c.type = C_SETCMD; c.self = id(e); c.nargs = 4; c.args[0] = raw(cmds[stress_rand() % 3]); c.args[1] = raw(0);
+            if (c.args[0].v) { c.args[2] = dot(); c.args[3] = dot(); } else { c.args[2] = raw(0); c.args[3] = raw(0); }
+        } else if (r < 400 && e) {   // attack anything
+            c.type = C_ACTION; c.self = id(e); c.nargs = 4; c.args[0] = raw(32); c.args[1] = any_object(); c.args[2] = raw(0); c.args[3] = raw(0);
+        } else if (r < 470 && e) {   // link / clash with any train (its own cars too)
+            c.type = C_ACTION; c.self = id(e); c.nargs = 4; c.args[0] = raw(stress_rand() & 1 ? 150 : 151); c.args[1] = id(pick(trains));
+            c.args[2] = raw(0); c.args[3] = raw(0);
+        } else if (r < 530 && e) {   // attack a place
+            c.type = C_ACTION; c.self = id(e); c.nargs = 4; c.args[0] = raw(37);
+            c.args[1] = raw(stress_rand() % static_cast<unsigned>(map_w + margin)); c.args[2] = raw(stress_rand() % static_cast<unsigned>(map_h + margin));
+            c.args[3] = raw(0);
+        } else if (r < 560) {   // the salute of anything
+            c.type = C_ACTION; c.self = any_object(); c.nargs = 4; c.args[0] = raw(9);
+        } else if (r < 620 && e) {   // a car of this train detached
+            std::vector<void*> cars;
+            for (size_t link : {size_t(0xa4), size_t(0xa8)})
+                for (void* p = e; p && cars.size() < 64; p = at<void*>(p, link)) cars.push_back(p);
+            c.type = C_DETACH; c.self = id(e); c.nargs = 1; c.args[0] = id(cars[stress_rand() % cars.size()]);
+        } else if (r < 720 && d) {   // build
+            const int n = at<int>(d, 0x94);
+            const short* items = at<short*>(d, 0x9c);
+            if (n <= 0 || !items) continue;
+            c.type = C_ACTION; c.self = id(d); c.nargs = 4; c.args[0] = raw(35);
+            c.args[1] = raw(static_cast<uint16_t>(items[stress_rand() % static_cast<unsigned>(n)]));
+        } else if (r < 820 && d) {   // the queue: remove, pause, up, down, replace (an index of now; the queue may be shorter by then)
+            const int queue = at<int>(d, 0x494);
+            if (queue <= 0) continue;
+            const Type types[5] = {C_DEPO_REMOVE, C_DEPO_PAUSE, C_DEPO_UP, C_DEPO_DOWN, C_DEPO_REPLACE};
+            c.type = types[stress_rand() % 5]; c.self = id(d); c.nargs = 1; c.args[0] = raw(stress_rand() % static_cast<unsigned>(queue));
+            if (c.type == C_DEPO_REPLACE) {
+                const int n = at<int>(d, 0x94);
+                const short* items = at<short*>(d, 0x9c);
+                if (n <= 0 || !items) continue;
+                c.nargs = 2; c.args[1] = raw(static_cast<uint16_t>(items[stress_rand() % static_cast<unsigned>(n)]));
+            }
+        } else if (r < 870) {   // a selection, or none
+            void* u = stress_rand() % 3 ? e : d;
+            c.type = C_FLAGMAN; c.self = {PLAYER, static_cast<uint32_t>(army)}; c.nargs = 1; c.args[0] = u && stress_rand() % 8 ? id(u) : raw(0);
+        } else if (r < 900 && e) {
+            c.type = C_BARSLOT; c.self = {PLAYER, static_cast<uint32_t>(army)}; c.nargs = 2; c.args[0] = id(e); c.args[1] = raw(stress_rand() % 10);
+        } else if (r < 990 && (e || d)) {   // fire, behaviour, repair, the commands cleared
+            const Type types[4] = {C_FIRE, C_REPAIR, C_BEHAVE, C_CLEAR};
+            c.type = types[stress_rand() % 4];
+            c.self = id(c.type == C_FIRE || c.type == C_REPAIR || !d || stress_rand() % 2 ? e : d);
+            if (c.self.tag != OBJ) continue;
+        } else if (r >= 997 && stress_rand() % 100 == 0 && (e || d)) {   // seldom (3 in 100000): the end of a unit or of a train
+            c.type = stress_rand() % 2 && e ? C_TRAIN_DEATH : C_KILL;
+            c.self = id(c.type == C_TRAIN_DEATH || !d || stress_rand() % 4 ? e : d);
+            if (c.self.tag != OBJ) continue;
+        } else {
+            continue;
+        }
+        if (g_pending.size() < 2 * MAX_TURN_COMMANDS) g_pending.push_back(c);
+    }
+}
+
+// LOCOFIX_MP_SELFTEST=1 (tests): at step 100 the local player's Player_CanSelect (0x432360) on a train of each army
+// is written to the log - the interface's "the player is army 0" made the local army's.
+bool g_selftest = false;
+void selftest(unsigned step) {
+    if (!g_selftest || step != 100) return;
+    const uint8_t* map = *reinterpret_cast<const uint8_t* const*>(G_OBJECT_MAP);
+    uint8_t* w = world();
+    if (!map || !w) return;
+    void* player = at<void*>(w, WORLD_PLAYERS + 4 * g_army);
+    void* trains[2] = {};
+    void* const* units = *reinterpret_cast<void* const* const*>(map + 0x40);
+    for (int i = 0; units && i < *reinterpret_cast<const int*>(map + 0x38); ++i) {
+        void* u = units[i];
+        void* vid = u ? at<void*>(u, O_VID) : nullptr;
+        const int army = u ? static_cast<int>((at<uint32_t>(u, O_FLAGS) >> 10) & 3) : -1;
+        if (vid && at<int>(vid, 0x10) == 21 && army < 2 && !trains[army]) trains[army] = u;
+    }
+    using CanSelect_t = int(__fastcall*)(void*, void*, void*);
+    for (int a = 0; a < 2; ++a)
+        if (g_log && player && trains[a])
+            std::fprintf(g_log, "SELFTEST local army %d: CanSelect(train of army %d) = %d\n", g_army, a,
+                         reinterpret_cast<CanSelect_t>(0x432360)(player, nullptr, trains[a]));
+}
+
+// LOCOFIX_MP_KILL=<army>,<step> (tests, on both machines): every unit, building and factory of the army is damaged
+// beyond its hit points (ACT_DAMAGE) at the start of that step and every 50 steps after it (cars coupled to
+// others outlive the first time) - the end of a match without playing one out.
+int g_kill_army = -1;
+unsigned g_kill_step = 0;
+void kill_army(unsigned step) {
+    if (g_kill_army < 0 || step < g_kill_step || (step - g_kill_step) % 50 != 0) return;   // again every 50 steps
+    const uint8_t* map = *reinterpret_cast<const uint8_t* const*>(G_OBJECT_MAP);
+    if (!map) return;
+    std::vector<void*> victims;
+    void* const* units = *reinterpret_cast<void* const* const*>(map + 0x40);
+    for (int i = 0; units && i < *reinterpret_cast<const int*>(map + 0x38); ++i)
+        if (units[i] && static_cast<int>((at<uint32_t>(units[i], O_FLAGS) >> 10) & 3) == g_kill_army) victims.push_back(units[i]);
+    g_executing = true;
+    for (void* u : victims)   // ACT_DAMAGE (85: amount, attacker, 0) beyond any hit points
+        if (F4 f = action_of(u)) f(u, nullptr, 85, 1000000, 0, 0);
+    g_executing = false;
+    if (g_log) std::fprintf(g_log, "KILL step %u army %d: %zu objects\n", step, g_kill_army, victims.size());
+}
+
+// The factories' build lists the same for both armies: a map's enemy factory has none of its own (army 1's AI builds
+// from the script's queue, ACT_ADD_ITEM is never needed), so in PvP every factory (VID 102) of army 0 or 1 gets the
+// units of every such factory's list it lacks, in the order they are first met (the objects' order, the same on both
+// machines). At step 0, after its hash, through the factory's Action (ACT_ADD_ITEM 54), as a script would.
+void share_build_lists() {
+    const uint8_t* map = *reinterpret_cast<const uint8_t* const*>(G_OBJECT_MAP);
+    if (!map) return;
+    std::vector<void*> factories;
+    std::vector<short> all;
+    void* const* units = *reinterpret_cast<void* const* const*>(map + 0x40);
+    for (int i = 0; units && i < *reinterpret_cast<const int*>(map + 0x38); ++i) {
+        void* u = units[i];
+        void* vid = u ? at<void*>(u, O_VID) : nullptr;
+        if (!vid || at<int>(vid, 0x04) != 102 || ((at<uint32_t>(u, O_FLAGS) >> 10) & 3) > 1) continue;
+        factories.push_back(u);
+        const int n = at<int>(u, 0x94);
+        const short* items = at<short*>(u, 0x9c);
+        for (int k = 0; items && k < n; ++k)
+            if (std::find(all.begin(), all.end(), items[k]) == all.end()) all.push_back(items[k]);
+    }
+    int added = 0;
+    g_executing = true;
+    for (void* f : factories)
+        for (short item : all) {
+            const int n = at<int>(f, 0x94);
+            const short* items = at<short*>(f, 0x9c);
+            if (items && std::find(items, items + n, item) != items + n) continue;
+            if (F4 act = action_of(f)) { act(f, nullptr, 54, static_cast<uint32_t>(item), 0, 0); ++added; }
+        }
+    g_executing = false;
+    if (g_log) std::fprintf(g_log, "BUILD LISTS %zu factories, %zu units, %d added\n", factories.size(), all.size(), added);
+    patch::log("mp: the factories' build lists shared - %zu factories of armies 0 and 1, %zu units, %d added",
+               factories.size(), all.size(), added);
+}
+
+}  // namespace
+
+// ---- the simulation's pace apart from the pictures (docs/dev/lockstep-design.md section 5) ----
+// A step is 16 ms of game time and GameWorld_Run does one step and one picture, so the match went as fast as the
+// slower machine drew (25-30 pictures a second here: the match at 40-50%). Here GameWorld_Run (GameWorld vtable
+// slot 3, called by WinMain) is called as often as the wall clock asks for steps: the first call of a frame draws, up
+// to MAX_STEPS - 1 more run without drawing (g_mp_skipdraw: the gate above makes them g_mp_nodraw - no scene, no
+// minimap, no present, no wait). A step that starts a turn whose packet from the other machine is not here yet is
+// left for the next frame, so the picture does not stand while the other machine catches up. The wall clock's debt
+// is capped (MAX_STEPS steps): after a long stall the game goes on from there instead of rushing.
+constexpr int MAX_STEPS = 4;
+int g_turbo = 0;   // LOCOFIX_MP_TURBO=<n> (tests): n steps a picture, as fast as the machine runs them
+using Run_t = int(__fastcall*)(void* world, void* edx);
+Run_t g_run_orig = nullptr;
+int64_t g_qpf = 0, g_step_ticks = 0, g_last_frame = 0, g_debt = 0;
+unsigned g_frames_drawn = 0, g_steps_run = 0;   // for the log: pictures and steps since the last line
+
+// Without waiting: the packet of the turn the next step starts is here (or the next step starts no turn).
+bool turn_ready() {
+    if (!g_net || g_sock == INVALID_SOCKET) return true;
+    const unsigned step = det_next_step();
+    if (step % TURN_STEPS != 0) return true;
+    const unsigned turn = step / TURN_STEPS;
+    while (g_received.find(turn) == g_received.end()) {
+        if (!net_wait(0)) return false;
+        read_packet(turn);
+    }
+    return true;
+}
+
+int __fastcall run_steps(void* w, void* edx) {
+    uint8_t* world = static_cast<uint8_t*>(w);
+    LARGE_INTEGER t;
+    QueryPerformanceCounter(&t);
+    const int64_t now = t.QuadPart;
+    if (!g_last_frame || (at<uint32_t>(world, WORLD_FLAGS) & 0x60) || g_match_over) {   // a level loads, or none runs
+        g_last_frame = now;
+        g_debt = 0;
+        return g_run_orig(w, edx);
+    }
+    g_debt += now - g_last_frame;
+    g_last_frame = now;
+    int steps = static_cast<int>(g_debt / g_step_ticks);
+    if (steps < 1) steps = 1;   // the frame limit (16 ms a picture) keeps a fast machine at one step a picture
+    if (steps > MAX_STEPS) steps = MAX_STEPS;
+    if (g_turbo) { steps = g_turbo; g_debt = 0; }   // LOCOFIX_MP_TURBO (tests): that many steps a picture, whatever the clock
+    g_debt -= steps * g_step_ticks;
+    if (g_debt > MAX_STEPS * g_step_ticks) g_debt = MAX_STEPS * g_step_ticks;
+    if (g_debt < -g_step_ticks) g_debt = -g_step_ticks;
+    int result = g_run_orig(w, edx);   // the picture, and its step
+    int done = 1;
+    for (; done < steps && result == 0; ++done) {
+        if (at<uint32_t>(world, WORLD_FLAGS) & 0x60) break;   // a level to load: its own frames
+        if (!turn_ready()) break;                             // the other machine is behind: the step waits for it
+        g_mp_skipdraw = 1;
+        result = g_run_orig(w, edx);
+        g_mp_skipdraw = 0;
+    }
+    g_debt += (steps - done) * g_step_ticks;   // the steps left out are still owed
+    if (g_debt > MAX_STEPS * g_step_ticks) g_debt = MAX_STEPS * g_step_ticks;
+    ++g_frames_drawn;
+    g_steps_run += done;
+    return result;
+}
+
+// The local player's HandleInput while this machine's Esc menu is open: left out (see install_mp).
+using HandleInput_t = int(__fastcall*)(void* player, void* edx, void* mouse);
+HandleInput_t g_handle_input = nullptr;
+constexpr uintptr_t G_CURSOR = 0x4a9d44;     // g_cursor: the cursor sprite
+constexpr uintptr_t CURSOR_SET = 0x4256b0;   // void __thiscall Cursor_SetCursor(Cursor*, int type): 0 the arrow
+bool menu_open() { return det_script_int("MENU_STATE") != 0; }   // MENU_DISABLE (constants.lgc) is 0
+int __fastcall HandleInput_mp(void* player, void* edx, void* mouse) {
+    uint8_t* w = world();
+    static bool menu_was_open = false;
+    if (w && player == at<void*>(w, WORLD_PLAYERS + 4 * g_army)) {
+        const bool open = menu_open();
+        // The Esc menu opened: the cursor the map gave it (attack, move ...) back to the arrow - a single game does it
+        // with the pause (script Pause: Cursor_SetCursor(g_cursor, 0)), which PvP has not; the map's input is left out
+        // while the menu is open, so nothing sets it again until it closes.
+        if (open && !menu_was_open)
+            if (void* cursor = *reinterpret_cast<void**>(G_CURSOR))
+                reinterpret_cast<void(__fastcall*)(void*, void*, int)>(CURSOR_SET)(cursor, nullptr, 0);
+        menu_was_open = open;
+        if (open) return 0;
+    }
+    return g_handle_input(player, edx, mouse);
+}
+
+// LOCOFIX_MP_NODRAWTEST=<step>,<count>,<mode> (tests): from that step for count steps the frame cannot be drawn on this
+// machine - mode 1 the GDI mode (g_graphics flag 0x1), 2 the window not active (World flags 0x8 off), 3 the surfaces
+// lost and not restored (lost_surfaces.cpp) - to see that the games stay the same.
+void nodraw_test(unsigned step) {
+    static int from = -2, count = 0, mode = 0;
+    if (from == -2) {
+        char v[64] = {};
+        from = -1;
+        if (GetEnvironmentVariableA("LOCOFIX_MP_NODRAWTEST", v, sizeof v)) std::sscanf(v, "%d,%d,%d", &from, &count, &mode);
+    }
+    if (from < 0) return;
+    const bool in = step >= static_cast<unsigned>(from) && step < static_cast<unsigned>(from + count);
+    uint8_t* g = *reinterpret_cast<uint8_t**>(0x4a9a14);
+    uint8_t* w = world();
+    if (mode == 1 && g) *g = static_cast<uint8_t>(in ? (*g | 1) : (*g & ~1));
+    if (mode == 2 && w) at<uint32_t>(w, WORLD_FLAGS) = in ? (at<uint32_t>(w, WORLD_FLAGS) & ~8u) : (at<uint32_t>(w, WORLD_FLAGS) | 8u);
+    if (mode == 3) g_mp_test_lost = in;
+    if (step == static_cast<unsigned>(from) && g_log) std::fprintf(g_log, "NODRAWTEST mode %d from step %u for %d\n", mode, step, count);
+}
+
+// determinism.cpp's Level_Load start: the numbers and the turns begin again with the level.
+void set_player_types() {   // the local player reads this machine's mouse; the other one is a "computer" (no input)
+    uint8_t* w = world();
+    if (!w) return;
+    for (int a = 0; a < 2; ++a)
+        if (void* p = at<void*>(w, WORLD_PLAYERS + 4 * a)) at<int>(p, 0x08) = a == g_army ? 1 : 2;
+}
+
+void mp_level_start() {
+    if (!g_on) return;
+    set_player_types();
+    g_id_of.clear();
+    g_obj_of.clear();
+    g_next_id = 1;
+    g_pending.clear();
+    g_turns.clear();
+    g_speed = g_match_speed;
+    g_match_over = false;
+    g_left_out = 0;
+}
+
+void mp_dep_test(unsigned step);   // LOCOFIX_MP_DEPTEST, below
+
+// determinism.cpp's Game_Step wrapper, at the start of each step of a level (not while one loads), after the hash.
+void mp_step(uint8_t* w) {
+    if (!g_on || !w) return;
+    const unsigned step = det_step();
+    if (step == 0) { set_player_types(); share_build_lists(); }
+    // the game speed stays the match's (the host's --mp-speed, 0.5-2.0, 1.0 when not
+    // given): a change made by the keys (GameWorld_Run, after the input) is taken back - in PvP neither player changes
+    // the pace of both during the match. (C_SPEED stays in the protocol, unused.)
+    at<float>(w, WORLD_SPEED) = g_speed;
+    if (g_log && step % 1024 == 0 && step) {
+        std::fprintf(g_log, "PACE step %u: %u pictures, %u steps\n", step, g_frames_drawn, g_steps_run);
+        g_frames_drawn = g_steps_run = 0;
+    }
+    fuzz(step);
+    stress(step);
+    kill_army(step);
+    nodraw_test(step);
+    selftest(step);
+    mp_dep_test(step);
+    if (step % TURN_STEPS != 0) { at<float>(w, WORLD_SPEED) = g_speed; return; }
+    const unsigned turn = step / TURN_STEPS;
+    std::vector<Command> mine;   // this turn's: the first MAX_TURN_COMMANDS, the rest stays for the next turn
+    if (g_pending.size() > MAX_TURN_COMMANDS) {
+        mine.assign(g_pending.begin(), g_pending.begin() + MAX_TURN_COMMANDS);
+        g_pending.erase(g_pending.begin(), g_pending.begin() + MAX_TURN_COMMANDS);
+    } else {
+        mine.swap(g_pending);
+    }
+    for (Command& c : mine) c.pad = 0;
+    std::vector<Command>& later = g_turns[turn + DELAY];
+    if (g_net) {
+        exchange(turn, step, det_last_hash(), mine);
+        auto& got = g_received[turn];
+        const uint32_t theirs = got.first;
+        if (!g_match_over && det_script_int("pvp_result")) {
+            g_match_over = true;
+            if (g_log) std::fprintf(g_log, "OVER turn %u step %u result %d\n", turn, step, det_script_int("pvp_result"));
+            patch::log("mp: the match is over at step %u (pvp_result %d)", step, det_script_int("pvp_result"));
+        }
+        if (g_match_over) {
+            // the end screens (Win / Loose, menuend.lgc) differ by design: nothing more to compare
+        } else if (theirs != det_last_hash()) {
+            ++g_desyncs;
+            if (g_log) std::fprintf(g_log, "DESYNC turn %u step %u mine %08x theirs %08x\n", turn, step, det_last_hash(), theirs);
+            patch::log("mp: DESYNC at step %u (mine %08x, theirs %08x)", step, det_last_hash(), theirs);
+            if (g_desyncs == 1) {   // the first one: every object and script variable of the next step, on both machines
+                det_request_dump(step + 1);
+                if (g_log) std::fprintf(g_log, "DUMP of step %u in logs\\mp_det.txt (compare it with the other machine's)\n", step + 1);
+            }
+            if (g_strict) fail("the two games parted");
+        } else if (g_log && turn % 64 == 0) {
+            std::fprintf(g_log, "T %u step %u hash %08x same\n", turn, step, det_last_hash());
+        }
+        // both armies' commands for turn + DELAY, army 0's first
+        std::vector<Command> merged;
+        const std::vector<Command>& a0 = g_army == 0 ? mine : got.second;
+        const std::vector<Command>& a1 = g_army == 0 ? got.second : mine;
+        merged.insert(merged.end(), a0.begin(), a0.end());
+        merged.insert(merged.end(), a1.begin(), a1.end());
+        // the army of a command is the machine it came from, whatever its packet says (owned() checks it)
+        for (size_t i = 0; i < merged.size(); ++i) merged[i].army = static_cast<uint8_t>(i < a0.size() ? 0 : 1);
+        later.insert(later.end(), merged.begin(), merged.end());
+        g_received.erase(turn);
+    } else {
+        later.insert(later.end(), mine.begin(), mine.end());
+    }
+    for (const Command& c : mine) log_command("Q", step, c);
+    auto now = g_turns.find(turn);
+    if (now != g_turns.end()) {
+        for (const Command& c : now->second) execute(c, step);
+        g_turns.erase(now);
+    }
+    at<float>(w, WORLD_SPEED) = g_speed;
+    if (g_log && step % 256 == 0) std::fflush(g_log);
+}
+
+bool mp_on() { return g_on; }
+int mp_match_money() { return g_on ? g_match_money : -1; }
+
+// frame_limit.cpp, on the picture just before it is presented: the chat's lines and the line being written, bottom
+// left above the bar. True when there is something to draw (the caller makes the device context then).
+bool mp_chat_visible() {
+    if (!g_on || !g_net) return false;
+    if (g_typing) return true;
+    const DWORD now = GetTickCount();
+    for (const ChatLine& c : g_chat)
+        if (now - c.at < CHAT_SHOW_MS) return true;
+    return false;
+}
+void mp_draw_chat(HDC dc, const RECT& picture, double scale) {
+    static HFONT font = nullptr;
+    static int font_height = 0;
+    const int height = static_cast<int>(14 * scale + 0.5);
+    if (!font || font_height != height) {
+        if (font) DeleteObject(font);
+        font = CreateFontW(-height, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+                           ANTIALIASED_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Tahoma");
+        font_height = height;
+    }
+    const HGDIOBJ old = SelectObject(dc, font);
+    SetBkMode(dc, TRANSPARENT);
+    const int x = picture.left + static_cast<int>(12 * scale + 0.5);
+    int y = picture.bottom - static_cast<int>(90 * scale + 0.5);   // above the state bar
+    const int step = height + static_cast<int>(3 * scale + 0.5);
+    auto line = [&](const std::string& text, COLORREF colour) {
+        std::wstring wt(text.begin(), text.end());
+        SetTextColor(dc, RGB(0, 0, 0));   // a shadow, readable on any ground
+        TextOutW(dc, x + 1, y + 1, wt.c_str(), static_cast<int>(wt.size()));
+        SetTextColor(dc, colour);
+        TextOutW(dc, x, y, wt.c_str(), static_cast<int>(wt.size()));
+    };
+    if (g_typing) line("Say: " + g_chat_input + "_", RGB(255, 255, 255));
+    y -= step;
+    const DWORD now = GetTickCount();
+    for (size_t i = g_chat.size(); i-- > 0;) {
+        const ChatLine& c = g_chat[i];
+        if (!g_typing && now - c.at >= CHAT_SHOW_MS) continue;
+        if (c.kind == CHAT_SYSTEM) line(c.text, RGB(128, 208, 255));
+        else line((c.kind == CHAT_MINE ? "You: " : "Opponent: ") + c.text, c.kind == CHAT_MINE ? RGB(96, 255, 64) : RGB(255, 176, 64));
+        y -= step;
+    }
+    SelectObject(dc, old);
+}
+
+// For lan.cpp: this build and a map as the menu's handshake compares them (the match handshake's hashes).
+std::string mp_game_version() { return game_version(); }
+std::string mp_map_hash(const std::string& map) {
+    const std::string game = patch::game_folder();
+    char t[24];
+    std::snprintf(t, sizeof t, "%08x%08x", file_hash(game + map),
+                  map.size() > 4 ? file_hash(game + map.substr(0, map.size() - 4) + ".lgc") : 0u);
+    return t;
+}
+
+// The game window keeps running behind other windows (as in test mode, test.cpp): WM_ACTIVATEAPP with FALSE is not
+// passed on. On it World_HandleMessage clears World flags 0x8, after which GameWorld_Run sleeps and the simulation
+// stands while the turns go on - the other machine runs ahead and the hashes differ from the next turn (seen with
+// two windows on one desktop: the one without focus). The other player cannot wait for a window in the background.
+namespace {
+constexpr uintptr_t IAT_REGISTER_CLASS = 0x4751b8;
+WNDPROC g_mp_game_wndproc = nullptr;
+ATOM(WINAPI* g_mp_register_class)(const WNDCLASSA*) = nullptr;
+// Moving the window by its title bar: Windows runs a modal loop of its own (DefWindowProc, WM_ENTERSIZEMOVE) until the
+// button is let go, and the game's loop stands all that time - no steps, no turns, and the other machine waits: a drag
+// paused the match for both (seen with a Windows player). Here the window is moved without that loop: the
+// button on the title bar takes the mouse (SetCapture) and every move places the window (SetWindowPos), while the game
+// runs on. The window's system menu (its icon, Alt+Space) has such a loop too, so it does not open in a match.
+bool g_dragging = false;
+POINT g_drag_grab = {};   // the cursor's place in the window when the drag began
+bool drag_message(HWND window, UINT m, WPARAM w, LPARAM) {
+    if (m == WM_NCLBUTTONDOWN && w == HTCAPTION) {
+        RECT r;
+        POINT p;
+        GetWindowRect(window, &r);
+        GetCursorPos(&p);
+        g_drag_grab = {p.x - r.left, p.y - r.top};
+        g_dragging = true;
+        SetCapture(window);
+        return true;
+    }
+    if (m == WM_NCLBUTTONDOWN && w == HTSYSMENU) return true;
+    if (m == WM_NCRBUTTONUP && w == HTCAPTION) return true;   // the system menu by the right button on the title bar
+    if (m == WM_SYSCOMMAND && ((w & 0xfff0) == SC_KEYMENU || (w & 0xfff0) == SC_MOUSEMENU || (w & 0xfff0) == SC_MOVE)) return true;
+    if (!g_dragging) return false;
+    if (m == WM_MOUSEMOVE) {
+        POINT p;
+        GetCursorPos(&p);
+        SetWindowPos(window, nullptr, p.x - g_drag_grab.x, p.y - g_drag_grab.y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        return true;
+    }
+    if (m == WM_LBUTTONUP) {
+        g_dragging = false;
+        ReleaseCapture();
+        return true;
+    }
+    if (m == WM_CAPTURECHANGED) g_dragging = false;
+    return false;
+}
+
+// The chat's line: Tab opens it (not while the Esc menu is open); while it is open every key press is the line's -
+// printable characters (ToAscii), Backspace, Ctrl+V -, Enter sends it, Esc or Tab closes it; none reaches the game.
+bool chat_key(WPARAM w, LPARAM l) {
+    if (!g_typing) {
+        if (w != VK_TAB || (l & 0x40000000) || menu_open()) return false;
+        g_typing = true;
+        g_chat_input.clear();
+        return true;
+    }
+    const bool ctrl = GetKeyState(VK_CONTROL) < 0;
+    if (w == VK_RETURN) {
+        if (!g_chat_input.empty()) {
+            g_chat_out.push_back(g_chat_input);
+            chat_add(g_chat_input, CHAT_MINE);
+        }
+        g_typing = false;
+    } else if (w == VK_ESCAPE || w == VK_TAB) {
+        g_typing = false;
+    } else if (w == VK_BACK) {
+        if (!g_chat_input.empty()) g_chat_input.pop_back();
+    } else if (ctrl && w == 'V') {
+        if (OpenClipboard(nullptr)) {
+            if (HANDLE h = GetClipboardData(CF_TEXT))
+                if (const char* p = static_cast<const char*>(GlobalLock(h))) {
+                    const std::string t = chat_clean(p, strnlen(p, CHAT_MAX));
+                    g_chat_input = (g_chat_input + t).substr(0, CHAT_MAX);
+                    GlobalUnlock(h);
+                }
+            CloseClipboard();
+        }
+    } else if (!ctrl) {
+        BYTE keys[256];
+        WORD ch[2] = {};
+        if (GetKeyboardState(keys) && ToAscii(static_cast<UINT>(w), (l >> 16) & 0xff, keys, ch, 0) == 1 && ch[0] >= 0x20 &&
+            ch[0] <= 0x7e && g_chat_input.size() < CHAT_MAX)
+            g_chat_input += static_cast<char>(ch[0]);
+    }
+    return true;
+}
+
+LRESULT CALLBACK mp_wndproc(HWND window, UINT m, WPARAM w, LPARAM l) {
+    if (m == WM_ACTIVATEAPP && !w) return 0;
+    if (g_on && drag_message(window, m, w, l)) return 0;
+    if (g_on && g_net && m == WM_KEYDOWN && chat_key(w, l)) return 0;   // the chat (Tab)
+    // dokeys.lgc's D (the flagman dies) and Ctrl+D (its train's engines): DoKeys runs in the simulation on
+    // both machines and reads this machine's keys, so in PvP it returns at once; here the key becomes a command of the
+    // local army for its own flagman (players[local] + 0x10, the unit its player selected). The script's act_death (15,
+    // obsolete.lgc) goes to Object_OldAction as the script's Action sends it (kill_unit) - the unit dies for good at once.
+    // (WM_KEYDOWN: the game translates no message, so there is no WM_CHAR; a held key's repeats left out)
+    if (m == WM_KEYDOWN && !(l & 0x40000000) && w == 'D' && g_on && !g_match_over && !menu_open())
+        if (uint8_t* wr = world())
+            if (void* player = at<void*>(wr, WORLD_PLAYERS + 4 * g_army))
+                if (void* flagman = at<void*>(player, 0x10))
+                    if (alive(flagman) && static_cast<int>((at<uint32_t>(flagman, O_FLAGS) >> 10) & 3) == g_army) {
+                        const bool before = g_executing;
+                        g_executing = false;
+                        if (GetKeyState(VK_CONTROL) < 0) enqueue(C_TRAIN_DEATH, flagman, {});
+                        else enqueue(C_KILL, flagman, {});
+                        g_executing = before;
+                    }
+    return CallWindowProcA(g_mp_game_wndproc, window, m, w, l);
+}
+ATOM WINAPI mp_register_class(const WNDCLASSA* cls) {
+    WNDCLASSA copy = *cls;
+    g_mp_game_wndproc = copy.lpfnWndProc;
+    copy.lpfnWndProc = &mp_wndproc;
+    return g_mp_register_class(&copy);
+}
+
+// DEP for a network game. Locoland.exe (2003) has no NX_COMPAT in its header, so Windows lets a 32-bit process run
+// code from its heap, stack and data - with the exe's fixed base that makes any memory error a packet could reach
+// (mp.cpp checks every command; the engine behind them is not proven) simple to use. SetProcessDEPPolicy turns DEP on
+// for this process for good (it cannot be taken back): after it only pages made executable run. LocoFix's own code
+// outside its image is on such pages (patch.h's trampolines, the stubs of depth_blits / script_random / script_log /
+// shadow_leak: VirtualAlloc with PAGE_EXECUTE_READWRITE), and dgVoodoo's DDraw.dll / D3DImm.dll are NX_COMPAT.
+// ATL thunk emulation stays on (flag 2 not given): an old display driver's or overlay's thunks keep working.
+// LOCOFIX_MP_NODEP=1 leaves the process as it was. The joined exe does not use ASLR either way (no relocations).
+void enable_dep() {
+    char v[4] = {};
+    if (GetEnvironmentVariableA("LOCOFIX_MP_NODEP", v, sizeof v) && v[0] == '1') { patch::log("mp: DEP left as it is (LOCOFIX_MP_NODEP)"); return; }
+    const HMODULE k = GetModuleHandleA("kernel32.dll");
+    using Set_t = BOOL(WINAPI*)(DWORD);
+    using Get_t = BOOL(WINAPI*)(HANDLE, DWORD*, BOOL*);
+    const Set_t set = k ? reinterpret_cast<Set_t>(GetProcAddress(k, "SetProcessDEPPolicy")) : nullptr;
+    const Get_t get = k ? reinterpret_cast<Get_t>(GetProcAddress(k, "GetProcessDEPPolicy")) : nullptr;
+    if (!set) { patch::log("mp: DEP not turned on - this Windows has no SetProcessDEPPolicy"); return; }
+    const BOOL done = set(1);   // PROCESS_DEP_ENABLE
+    const DWORD error = done ? 0 : GetLastError();
+    DWORD flags = 0;
+    BOOL permanent = FALSE;
+    const BOOL read = get ? get(GetCurrentProcess(), &flags, &permanent) : FALSE;
+    if (done || (read && (flags & 1)))
+        patch::log("mp: DEP on for this process (flags %lu, %s)", flags, permanent ? "for good" : "not permanent");
+    else
+        patch::log("mp: DEP could not be turned on (error %lu, flags %lu) - the system's DEP setting may be AlwaysOff", error, flags);
+}
+
+// LOCOFIX_MP_DEPTEST=<step> (tests): at that step a function made of one byte on the heap (ret) is called. With DEP the
+// process ends there with an access violation (crash_log.cpp writes it to LocoFix.log); without, the log says it ran.
+void dep_test(unsigned step) {
+    static int at_step = -2;
+    if (at_step == -2) {
+        char v[16] = {};
+        at_step = GetEnvironmentVariableA("LOCOFIX_MP_DEPTEST", v, sizeof v) ? std::atoi(v) : -1;
+    }
+    if (at_step < 0 || step != static_cast<unsigned>(at_step)) return;
+    uint8_t* code = static_cast<uint8_t*>(std::malloc(16));
+    if (!code) return;
+    code[0] = 0xC3;
+    if (g_log) { std::fprintf(g_log, "DEPTEST step %u: calling a byte of the heap at %p\n", step, static_cast<void*>(code)); std::fflush(g_log); }
+    patch::log("mp: DEPTEST - calling a byte of the heap");
+    reinterpret_cast<void (*)()>(code)();
+    if (g_log) { std::fprintf(g_log, "DEPTEST: the heap's byte ran - DEP is OFF\n"); std::fflush(g_log); }
+    patch::log("mp: DEPTEST - the heap's byte ran: DEP is OFF");
+    std::free(code);
+}
+
+
+// LOCOFIX_MP_HEAPGUARD=1 (tests): heap_guard.cpp's checking heap under the game's blocks, walked every
+// LOCOFIX_MP_HEAPCHECK steps (64 when not given): a write past a block's end, before its start or into a released
+// block ends the run with the step in the logs (which block: LocoFix.log).
+// LOCOFIX_MP_HEAPTEST=<step>[,<kind>] (tests): the mistakes the guard must find, made on purpose at that step with
+// the game's own operator new / delete - kind 1 (default) a word written 0xa8 bytes into a block of 0x78 (a larger
+// class's method on a smaller object), 2 a word written into a released block, 3 a byte just past a block's end.
+void heap_test(unsigned step) {
+    static int at_step = -2, kind = 1;
+    if (at_step == -2) {
+        char v[16] = {};
+        at_step = GetEnvironmentVariableA("LOCOFIX_MP_HEAPTEST", v, sizeof v) ? std::atoi(v) : -1;
+        if (const char* c = std::strchr(v, ',')) kind = std::atoi(c + 1);
+    }
+    if (at_step < 0 || step != static_cast<unsigned>(at_step)) return;
+    volatile uint8_t* block = static_cast<uint8_t*>(reinterpret_cast<void*(__cdecl*)(size_t)>(0x456b11)(0x78));
+    if (!block) return;
+    if (kind == 2) reinterpret_cast<void(__cdecl*)(void*)>(0x456a00)(const_cast<uint8_t*>(block));
+    const size_t at = kind == 1 ? 0xa8 : kind == 2 ? 0x30 : 0x78;
+    block[at] = 0x41;
+    patch::log("mp: HEAPTEST kind %d - a byte written at +0x%x of a block of 0x78 at %p", kind, static_cast<unsigned>(at), const_cast<uint8_t*>(block));
+}
+void heap_check(unsigned step) {
+    static int every = -2;
+    if (every == -2) {
+        char v[16] = {};
+        every = GetEnvironmentVariableA("LOCOFIX_MP_HEAPCHECK", v, sizeof v) ? std::atoi(v) : 64;
+    }
+    if (!heap_guard_on() || every <= 0 || step % static_cast<unsigned>(every) != 0) return;
+    if (step % 4096 == 0 && g_log) {
+        size_t blocks, bytes, kept;
+        heap_guard_stats(&blocks, &bytes, &kept);
+        std::fprintf(g_log, "HEAPGUARD step %u: %zu blocks, %zu KB, %zu KB released and kept\n", step, blocks, bytes >> 10, kept >> 10);
+    }
+    if (heap_guard_check()) return;
+    if (g_log) { std::fprintf(g_log, "HEAP DAMAGED, found at step %u (the block: LocoFix.log)\n", step); std::fflush(g_log); }
+    fail("the game wrote outside a heap block (heap guard)");
+}
+
+}  // namespace
+
+void mp_dep_test(unsigned step) { dep_test(step); heap_test(step); heap_check(step); }
+
+void install_mp() {
+    std::string army, host, join, seed, logname;
+    if (!patch::take_switch("--mp-army", nullptr, &army)) return;
+    g_army = std::atoi(army.c_str()) & 1;
+    if (patch::take_switch("--mp-host", nullptr, &host)) { g_hosting = true; g_net = true; g_port = std::atoi(host.c_str()); }
+    if (patch::take_switch("--mp-join", nullptr, &join)) {
+        g_net = true;
+        const size_t colon = join.rfind(':');
+        g_host = join.substr(0, colon);
+        g_port = colon == std::string::npos ? 7790 : std::atoi(join.c_str() + colon + 1);
+    }
+    if (!patch::take_switch("--mp-seed", nullptr, &seed)) seed = "4242";
+    std::string speed;
+    if (patch::take_switch("--mp-speed", nullptr, &speed)) {   // the host's game speed for the match, 0.5-2.0
+        const float v = static_cast<float>(std::atof(speed.c_str()));
+        g_match_speed = v < 0.5f ? 0.5f : v > 2.0f ? 2.0f : v;
+        g_match_speed = static_cast<float>(static_cast<int>(g_match_speed * 10.0f + 0.5f)) / 10.0f;   // in tenths
+    }
+    g_speed = g_match_speed;
+    std::string money;
+    if (patch::take_switch("--mp-money", nullptr, &money)) {   // the session's money at the start, 0-20000
+        const int v = std::atoi(money.c_str());
+        g_match_money = v < 0 ? 0 : v > 20000 ? 20000 : v;
+    }
+    g_seed_text = seed;
+    if (g_net) enable_dep();   // before the first byte from the other machine
+    g_mp_register_class = *reinterpret_cast<decltype(g_mp_register_class)*>(IAT_REGISTER_CLASS);
+    void* register_class = reinterpret_cast<void*>(&mp_register_class);
+    patch::write(IAT_REGISTER_CLASS, &register_class, sizeof register_class);   // the game runs without focus too
+    if (!patch::take_switch("--mp-log", nullptr, &logname)) logname = "logs\\mp.txt";
+    char value[64] = {};
+    g_strict = GetEnvironmentVariableA("LOCOFIX_MP_STRICT", value, sizeof value) && value[0] == '1';
+    g_selftest = GetEnvironmentVariableA("LOCOFIX_MP_SELFTEST", value, sizeof value) && value[0] == '1';
+    if (GetEnvironmentVariableA("LOCOFIX_MP_KILL", value, sizeof value) && value[0]) {
+        g_kill_army = std::atoi(value);
+        if (const char* c = std::strchr(value, ',')) g_kill_step = static_cast<unsigned>(std::atoi(c + 1));
+    }
+    if (GetEnvironmentVariableA("LOCOFIX_MP_STRESS", value, sizeof value) && value[0]) {
+        g_stress = static_cast<unsigned>(std::strtoul(value, nullptr, 10)) * 2654435761u + static_cast<unsigned>(g_army) * 131u + 7u;
+        if (const char* c = std::strchr(value, ',')) g_stress_most = (std::min)(static_cast<unsigned>(std::atoi(c + 1)), MAX_TURN_COMMANDS);
+    }
+    if (GetEnvironmentVariableA("LOCOFIX_MP_HEAPGUARD", value, sizeof value) && value[0] == '1') install_heap_guard();
+    if (GetEnvironmentVariableA("LOCOFIX_MP_TURBO", value, sizeof value) && value[0]) g_turbo = (std::max)(1, std::atoi(value));
+    if (GetEnvironmentVariableA("LOCOFIX_MP_FUZZ", value, sizeof value) && value[0]) {
+        g_fuzz = static_cast<unsigned>(std::strtoul(value, nullptr, 10)) * 2654435761u + static_cast<unsigned>(g_army) * 97u + 1u;
+        if (const char* c = std::strchr(value, ',')) g_fuzz_period = static_cast<unsigned>(std::atoi(c + 1)) | 1u;
+    }
+    // the probe's fixes as the mode's engine (docs/dev/lockstep-design.md section 4)
+    struct { const char* name; const char* value; } env[] = {
+        {"LOCOFIX_DET", "16,logs\\mp_det.txt"}, {"LOCOFIX_RECORD_SEED", seed.c_str()}, {"LOCOFIX_DET_SPLIT", "1"},
+        {"LOCOFIX_DET_UIRAND", "1"}, {"LOCOFIX_DET_UIFIX", "1"}, {"LOCOFIX_DET_ZEROALLOC", "1"}, {"LOCOFIX_DET_CIVFIX", "1"},
+        {"LOCOFIX_DET_MASKHIDE", "1"}, {"LOCOFIX_DET_SQUALLFIX", "1"}, {"LOCOFIX_DET_FPU", "27f"},
+        {"LOCOFIX_DET_FPUPRESERVE", "1"}, {"LOCOFIX_DET_CODEHASH", "1"}, {"LOCOFIX_DET_SVSKIP", "MusicFileNumber,music_turn,mvid,mdir,mclick,curr_page,menu_temp_gamma,end,we_are_win,"
+                               "MENU_STATE_END,FinalScores,TotalScores,GivenRang,MenuEndGameTimeMSec,End_gamma,"
+                               "alpha_appear,pvp_shown,MenuEndTime,menu_time_sec,time_pause,time_pause2,menu_loading_time,keypressed,defpl,defle,"
+                               // menutact.lgc / constants.lgc: the Esc menu's and the end screen's own (audit of the scripts)
+                               "MENU_STATE,menu_state,start,mouse_over_vid,music_volume,sound_volume,SCRX,SCRY,active_map,reading,"
+                               "readX,readY,readNUM,curr_player,usermenu_created,levelmenu_created,creditsmenu_created,"
+                               "helpmenu_created,exitmenu_created,optionsmenu_created,h_pl_name,h_pl_diff,menu_prev,menu_next,"
+                               "menu_start,menu_start_text,load_list,mouse_swap,menu_editor_lamp,menu_editor_text,menu_editor_how,"
+                               "menu_editor_hold,menu_editor_x,menu_editor_y,menu_editor_w,menu_brief_pages,pause_mx,pause_my,"
+                               "menu_brief_text,menu_brief_head,back_pict,menu_pict,X,Y,"
+                               // the Esc menu's OPTIONS page (menutact.lgc, optfields.lgc): its bars, texts and fields hold
+                               // interface objects of this machine; without them the page opened made a
+                               // DESYNC of the script variables alone ("sv")
+                               "mbars,mtext,users,user_text,user_play,user_delete,user_exists,user_diff,xmaps,ymaps,readnametext,"
+                               "opt_editor,opt_editor_max,opt_editor_name,opt_editor_value,opt_interface,opt_interface_max,"
+                               "opt_interface_name,opt_interface_value,opt_minimap,opt_minimap_name,opt_minimap_value,opt_shadows,"
+                               "opt_shadows_name,opt_shadows_value,opt_text,opt_text_z,opt_x,opt_y,opt_z"}};   // this machine's own: the music, the menus, the end screen
+    for (const auto& e : env)
+        if (!GetEnvironmentVariableA(e.name, value, sizeof value)) SetEnvironmentVariableA(e.name, e.value);
+    char army_text[8];
+    std::snprintf(army_text, sizeof army_text, "%d", g_army);
+    SetEnvironmentVariableA("LOCOFIX_DET_ARMY", army_text);
+    install_recorder();
+    install_determinism();
+    g_log = std::fopen(logname.c_str(), "w");
+
+    // the Esc menu of this machine is open (MENU_STATE of menutact.lgc, this machine's own): the local player's
+    // HandleInput is left out, as the single game's pause leaves out every player's (GameWorld_Run 0x423b99, World flags
+    // 0x10) - in a match the menu does not pause, and the map under it took the clicks, the selection and the cursor
+    const uintptr_t input_slot = 0x4758c4 + 6 * 4;   // Player vtable: HandleInput (determinism.cpp's wrapper in it)
+    g_handle_input = *reinterpret_cast<HandleInput_t*>(input_slot);
+    void* input = reinterpret_cast<void*>(&HandleInput_mp);
+    patch::write(input_slot, &input, 4);
+
+    // object numbers: GameWorld vtable slot 8 (CreateObject)
+    const uintptr_t create_slot = 0x4756f4 + 8 * 4;
+    g_game_thread = GetCurrentThreadId();
+    g_heap_free = *reinterpret_cast<decltype(g_heap_free)*>(IAT_HEAP_FREE);   // heap_guard.cpp's, when that is on
+    void* heap_free = reinterpret_cast<void*>(&HeapFree_mp);
+    patch::write(IAT_HEAP_FREE, &heap_free, 4);
+    g_create_object = *reinterpret_cast<CreateObject_t*>(create_slot);
+    void* create = reinterpret_cast<void*>(&CreateObject_mp);
+    patch::write(create_slot, &create, 4);
+
+    // the world-changing functions of the input phase
+    struct Hook { uintptr_t address; std::vector<uint8_t> start; void* stub; void** original; const char* name; };
+    const Hook hooks[] = {
+        {0x4089b0, {0x8B, 0x44, 0x24, 0x14, 0x56}, reinterpret_cast<void*>(&s_move), reinterpret_cast<void**>(&o_move), "Engine_MoveToPoint (mp)"},
+        {0x4078f0, {0x6A, 0xFF, 0x68, 0x9B, 0x25, 0x47, 0x00}, reinterpret_cast<void*>(&s_setcmd), reinterpret_cast<void**>(&o_setcmd), "Engine_SetTrainCommand (mp)"},
+        {0x409120, {0x53, 0x55, 0x56, 0x57, 0x8B, 0xF1}, reinterpret_cast<void*>(&s_detach), reinterpret_cast<void**>(&o_detach), "Train_Detach (mp)"},
+        {0x44b020, {0x53, 0x55, 0x56, 0x8B, 0xF1}, reinterpret_cast<void*>(&s_clear), reinterpret_cast<void**>(&o_clear), "Object_ClearCommands (mp)"},
+        {0x4308e0, {0x56, 0x8B, 0xF1, 0x57, 0x8B, 0x7C, 0x24, 0x0C}, reinterpret_cast<void*>(&s_flagman), reinterpret_cast<void**>(&o_flagman), "Player_SetFlagman (mp)"},
+        {0x404ce0, {0x56, 0x8B, 0xF1, 0x8B, 0x86, 0x94, 0x04, 0x00, 0x00}, reinterpret_cast<void*>(&s_depo_remove), reinterpret_cast<void**>(&o_depo_remove), "Depo_RemoveFromQueue (mp)"},
+        {0x4050e0, {0x56, 0x8B, 0xF1, 0x57, 0x8B, 0x7C, 0x24, 0x0C}, reinterpret_cast<void*>(&s_depo_pause), reinterpret_cast<void**>(&o_depo_pause), "Depo_TogglePause (mp)"},
+        {0x405270, {0x8B, 0x44, 0x24, 0x04, 0x8B, 0x91, 0x94, 0x04, 0x00, 0x00}, reinterpret_cast<void*>(&s_depo_up), reinterpret_cast<void**>(&o_depo_up), "Depo_MoveUp (mp)"},
+        {0x405250, {0x8B, 0x54, 0x24, 0x04, 0x56}, reinterpret_cast<void*>(&s_depo_down), reinterpret_cast<void**>(&o_depo_down), "Depo_MoveDown (mp)"},
+        {0x407d70, {0x8B, 0x41, 0x1C, 0x8B, 0x80, 0x04, 0x04, 0x00, 0x00}, reinterpret_cast<void*>(&s_fire), reinterpret_cast<void**>(&o_fire), "Train_ToggleFire (mp)"},
+        {0x44cb60, {0x8B, 0x41, 0x1C, 0x8B, 0x50, 0x10}, reinterpret_cast<void*>(&s_behave), reinterpret_cast<void**>(&o_behave), "Unit_ToggleBehave (mp)"},
+        {0x4088e0, {0x83, 0xEC, 0x08, 0x56, 0x8B, 0xF1}, reinterpret_cast<void*>(&s_repair), reinterpret_cast<void**>(&o_repair), "Train_GoToNearestRepair (mp)"},
+        {0x430a10, {0x55, 0x8B, 0x6C, 0x24, 0x0C}, reinterpret_cast<void*>(&s_barslot), reinterpret_cast<void**>(&o_barslot), "Player_SetBarSlot (mp)"},
+    };
+    int hooked = 0;
+    for (const Hook& h : hooks) {
+        *h.original = patch::hook(h.address, h.start.data(), h.start.size(), h.stub, h.name);
+        if (*h.original) ++hooked;
+        else patch::log("mp: %s is not as expected - not a command", h.name);
+    }
+    // Depo_ReplaceInQueue: factory_log.cpp hooks its start, so its two calls in Player_HandlePanelAction instead
+    o_depo_replace = reinterpret_cast<F2>(0x404fd0);
+    for (uintptr_t site : {uintptr_t(0x4312f8), uintptr_t(0x431312)}) {
+        uint8_t call[5] = {0xE8};
+        const int32_t rel = static_cast<int32_t>(0x404fd0 - (site + 5));
+        std::memcpy(call + 1, &rel, 4);
+        if (patch::check(site, call, sizeof call)) { patch::write_call(site, nullptr, 0, reinterpret_cast<void*>(&s_depo_replace), 5); ++hooked; }
+        else patch::log("mp: the call of Depo_ReplaceInQueue at %08x is not as expected", static_cast<unsigned>(site));
+    }
+    // Action: vtable slot 1 of the world's classes (not the interface's Frame, Text, Cursor)
+    const uintptr_t action_slots[] = {0x475224, 0x475278, 0x4752c0, 0x47531c, 0x475340, 0x475370, 0x4754c4, 0x47553c,
+                                      0x47555c, 0x4755a4, 0x475858, 0x475954, 0x475990, 0x4759b4, 0x475a40, 0x475a78, 0x475a98};
+    void* stub = reinterpret_cast<void*>(&s_action);
+    for (uintptr_t slot : action_slots) {
+        g_action_orig[slot - 4] = *reinterpret_cast<F4*>(slot);
+        patch::write(slot, &stub, 4);
+    }
+    // the interface's "the player is army 0" (docs/dev/lockstep-design.md, section 7); for army 0 as before
+    g_mp_army = g_army;
+    int fixes = 0;
+    const uint8_t can_select[] = {0x8B, 0x50, 0x28, 0xF6, 0xC6, 0x0C};
+    if (patch::check(0x432364, can_select, sizeof can_select)) { patch::write_call(0x432364, nullptr, 0, reinterpret_cast<void*>(&mp_can_select_army), 6); ++fixes; }
+    const uint8_t own_target[] = {0x8B, 0x47, 0x28, 0xF6, 0xC4, 0x0C};
+    if (patch::check(0x431503, own_target, sizeof own_target)) { patch::write_call(0x431503, nullptr, 0, reinterpret_cast<void*>(&mp_target_own_army), 6); ++fixes; }
+    const uint8_t money_army0[] = {0x75, 0x10};   // Player_CanBuild: the money only for army 0 -> for every army
+    if (patch::check(0x4323b7, money_army0, sizeof money_army0)) { const uint8_t nops[] = {0x90, 0x90}; patch::write(0x4323b7, nops, 2); ++fixes; }
+    // the simulation's rules of army 0 for both armies (docs/dev/lockstep-design.md, section 7): a car of one's own
+    // army spares its train, and no one fires at the neutrals' trains on its own (factions.cpp's may_target; here also
+    // the engine's own test, in case factions.cpp did not take it over: je -> jmp, the neutral is not a target)
+    int sim = 0;
+    const uint8_t own_cars[] = {0x8B, 0x47, 0x28, 0xF6, 0xC4, 0x0C, 0x75, 0x16, 0x8B, 0x46, 0x1C, 0x83, 0x78, 0x10, 0x15,
+                                0x75, 0x0D, 0x6A, 0x00, 0x8B, 0xCE, 0xE8, 0xA6, 0xDE, 0xFB, 0xFF, 0x85, 0xC0, 0x75, 0x25};
+    if (patch::check(0x44a120, own_cars, sizeof own_cars)) { patch::write_call(0x44a120, nullptr, 0, reinterpret_cast<void*>(&mp_own_cars), 5, true); ++sim; }
+    else patch::log("mp: Object_FindTarget's test of army 0's cars is not as expected");
+    const uint8_t neutral_trains[] = {0x0F, 0x84, 0x8C, 0x01, 0x00, 0x00};   // je 0x44a163 (World flag 2 off)
+    if (patch::check(0x449fd1, neutral_trains, sizeof neutral_trains)) {
+        const uint8_t never[] = {0xE9, 0x8D, 0x01, 0x00, 0x00, 0x90};          // jmp 0x44a163
+        patch::write(0x449fd1, never, sizeof never);
+        ++sim;
+    } else patch::log("mp: Object_FindTarget's test of the neutrals' trains is not as expected");
+    const uint8_t coupling[] = {0x8B, 0x43, 0x28, 0xF6, 0xC4, 0x0C, 0x74, 0x07};   // ... / je 0x40ad0b
+    if (patch::check(0x40acfc, coupling, sizeof coupling)) { patch::write_call(0x40acfc, nullptr, 0, reinterpret_cast<void*>(&mp_coupling_army), 6); ++sim; }
+    else patch::log("mp: Engine_HandleContact's test of army 0's cars is not as expected");
+    // the frame's gate: the simulation always runs, a frame that cannot be drawn is not drawn (g_mp_nodraw)
+    const uint8_t gate[] = {0x8B, 0x47, 0x04, 0xA8, 0x08, 0x75, 0x09, 0xF6, 0x87, 0x9C, 0x22, 0x00, 0x00, 0x02, 0x74, 0x0B,
+                            0x8B, 0x0D, 0x14, 0x9A, 0x4A, 0x00, 0xF6, 0x01, 0x01, 0x74, 0x19};
+    if (patch::check(0x42367a, gate, sizeof gate)) { patch::write_call(0x42367a, nullptr, 0, reinterpret_cast<void*>(&mp_gate), sizeof gate, true); ++fixes; }
+    else patch::log("mp: GameWorld_Run's gate is not as expected - a frame held back would part the games");
+    // the drawing's "army 0": the highlight of the selected unit, the route markers, the units' numbers
+    const uint8_t info_player[] = {0x8B, 0x81, 0x20, 0x02, 0x00, 0x00};
+    if (patch::check(0x41e8c2, info_player, sizeof info_player)) { patch::write_call(0x41e8c2, nullptr, 0, reinterpret_cast<void*>(&mp_info_player), 6); ++fixes; }
+    const uint8_t flagman_army0[] = {0x8B, 0x48, 0x28, 0xF6, 0xC5, 0x0C};
+    for (uintptr_t site : {uintptr_t(0x408b2a), uintptr_t(0x40bb41)})
+        if (patch::check(site, flagman_army0, sizeof flagman_army0)) { patch::write_call(site, nullptr, 0, reinterpret_cast<void*>(&mp_flagman_army), 6); ++fixes; }
+    const uint8_t route1[] = {0x85, 0x70, 0x28, 0x0F, 0x85, 0xB0, 0x01, 0x00, 0x00};   // test [eax+0x28],esi / jne 0x4238e2
+    if (patch::check(0x423729, route1, sizeof route1)) { patch::write_call(0x423729, nullptr, 0, reinterpret_cast<void*>(&mp_route1), 9, true); ++fixes; }
+    const uint8_t route2[] = {0x85, 0x70, 0x28, 0x75, 0x65};                           // test [eax+0x28],esi / jne 0x423a9e
+    if (patch::check(0x423a34, route2, sizeof route2)) { patch::write_call(0x423a34, nullptr, 0, reinterpret_cast<void*>(&mp_route2), 5, true); ++fixes; }
+    const uint8_t info_army0[] = {0x8B, 0x46, 0x28, 0xF6, 0xC4, 0x0C};
+    for (uintptr_t site : {uintptr_t(0x44c46c), uintptr_t(0x44c561)})
+        if (patch::check(site, info_army0, sizeof info_army0)) { patch::write_call(site, nullptr, 0, reinterpret_cast<void*>(&mp_info_army), 6); ++fixes; }
+    const uint8_t info_hidden_army1[] = {0x81, 0xF9, 0x00, 0x04, 0x00, 0x00};   // cmp ecx,0x400: a mine (VID 0x20000) of army 1 shows no info
+    if (patch::check(0x44c282, info_hidden_army1, sizeof info_hidden_army1)) {
+        const uint32_t enemy = static_cast<uint32_t>(1 - g_army) << 10;
+        patch::write(0x44c284, &enemy, 4);
+        ++fixes;
+    }
+    // the steps' own pace (run_steps; LOCOFIX_MP_STEPLOCK=1: one step a picture, as before)
+    if (!(GetEnvironmentVariableA("LOCOFIX_MP_STEPLOCK", value, sizeof value) && value[0] == '1')) {
+        const uintptr_t run_slot = 0x4756f4 + 3 * 4;   // GameWorld vtable: GameWorld_Run
+        if (*reinterpret_cast<const uintptr_t*>(run_slot) == 0x423550) {
+            LARGE_INTEGER f;
+            QueryPerformanceFrequency(&f);
+            g_qpf = f.QuadPart;
+            g_step_ticks = g_qpf * 16 / 1000;
+            g_run_orig = reinterpret_cast<Run_t>(0x423550);
+            void* run = reinterpret_cast<void*>(&run_steps);
+            patch::write(run_slot, &run, sizeof run);
+            ++fixes;
+        } else patch::log("mp: GameWorld_Run's vtable slot is not as expected - one step a picture");
+    }
+    g_factions_enemy_bits = static_cast<uint32_t>(1 - g_army) << 10;   // the four tests factions.cpp took over
+    const uint8_t enemy_army1[] = {0x3D, 0x00, 0x04, 0x00, 0x00};   // cmp eax,0x400: "the enemy is army 1" -> the other army
+    for (uintptr_t site : {uintptr_t(0x431919), uintptr_t(0x431a1c), uintptr_t(0x4320be), uintptr_t(0x432125)})
+        if (patch::check(site, enemy_army1, sizeof enemy_army1)) {
+            const uint32_t enemy = static_cast<uint32_t>(1 - g_army) << 10;
+            patch::write(site + 1, &enemy, 4);
+            ++fixes;
+        }
+    g_on = true;
+    patch::log("mp: %d interface checks of army 0 made the local army's here, the enemy tests through factions.cpp (%s); "
+               "%d of 3 rules of army 0 for both armies (targeting, coupling)", fixes, g_factions_enemy_bits ? "army 1" : "army 0", sim);
+    patch::log("mp: army %d, %s, seed %s, turn %u steps, delay %u turns; %d of %zu functions and %zu Action slots as commands",
+               g_army, g_net ? (g_hosting ? "hosting" : "joining") : "loopback", seed.c_str(), TURN_STEPS, DELAY, hooked,
+               sizeof hooks / sizeof hooks[0] + 2, sizeof action_slots / sizeof action_slots[0]);
+}

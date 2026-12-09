@@ -80,6 +80,7 @@
 #include <ddraw.h>
 #include <cstdlib>
 #include <vector>
+extern "C" int g_mp_nodraw;   // mp.cpp: a frame of the network mode that is not drawn
 
 int interface_scale();                 // interface_scale.cpp
 int interface_original_nvid(int nvid);
@@ -538,6 +539,7 @@ using MinimapDraw_t = void(__fastcall*)(Minimap* m, void* edx);
 MinimapDraw_t g_minimap_draw = nullptr;
 void side_colours();
 void __fastcall minimap_draw(Minimap* m, void* edx) {
+    if (g_mp_nodraw) return;   // the network mode's frame without drawing (a step between two pictures)
     side_colours();
     float vw, vh;
     uint8_t* g = graphics();

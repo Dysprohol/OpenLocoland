@@ -14,6 +14,7 @@ void install_language();
 void install_editor_text();
 void install_window();
 void install_test_mode();
+void install_mp();
 void install_resolutions();
 void install_mode_list();
 void install_camera();
@@ -248,6 +249,7 @@ BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID) {
         // Screen scaling hooks RegisterClassA after test mode and calls test mode's
         // hook in turn, so test mode supplies the virtual cursor and screen scaling maps it.
         install_test_mode();
+        install_mp();   // the network mode, --mp-army (mp.cpp): after test mode, on the probe's machinery
         install_screen_scaling();
         install_shadow_stencil();   // overlapping shadows as one shade, the settings page's choice (shadow_stencil.cpp)
         install_zoom();   // after screen scaling: the zoom's view draws through it (zoom.cpp, zoom_view.cpp)

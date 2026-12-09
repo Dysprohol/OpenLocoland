@@ -36,6 +36,8 @@ std::wstring launcher_text(const char* key, const wchar_t* fallback);   // langu
 void add_launcher_relabel(void (*relabel)(HWND dialog));                // language.cpp
 std::string wholes_file(const char* path);   // wholes.cpp: a whole's kind switched on for the level (wholes_<kind>_on.lgc)
 
+bool mp_on();   // mp.cpp: the network mode - the scripts' PVP (maps\script\pvp.lgc opens as pvp_on.lgc)
+
 namespace {
 
 constexpr uintptr_t IAT_CreateFileA = 0x4750f8;
@@ -172,6 +174,11 @@ HANDLE WINAPI CreateFileA_options(LPCSTR name, DWORD access, DWORD share, LPSECU
                                   DWORD disposition, DWORD flags, HANDLE template_file) {
     std::string variant;
     if (disposition == OPEN_EXISTING) variant = option_file(name);
+    if (disposition == OPEN_EXISTING && variant.empty() && name && mp_on()) {
+        const size_t n = std::strlen(name);
+        if (n >= 7 && _stricmp(name + n - 7, "pvp.lgc") == 0 && (n == 7 || name[n - 8] == '\\' || name[n - 8] == '/'))
+            variant = std::string(name, n - 4) + "_on.lgc";
+    }
     if (disposition == OPEN_EXISTING && variant.empty()) variant = wholes_file(name);
     return g_create_file(variant.empty() ? name : variant.c_str(), access, share, security, disposition, flags,
                          template_file);

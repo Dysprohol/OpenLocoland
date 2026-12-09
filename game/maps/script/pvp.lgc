@@ -1,0 +1,4 @@
+// LocoFix's network mode is off: no PVP, the maps play as they always did. LocoFix (mp.cpp, options.cpp)
+// opens pvp_on.lgc in place of this file when the game runs in the network mode (docs/dev/lockstep-design.md).
+// (A file of its own must end with a declaration: the compiler reads one after the last directive.)
+int option_pvp=0;

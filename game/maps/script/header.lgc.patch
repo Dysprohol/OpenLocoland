@@ -1,6 +1,14 @@
 --- maps/script/header.lgc
 +++ maps/script/header.lgc
-@@ -22,2 +22,3 @@
+@@ -13,2 +13,3 @@
+ #include "maps\script\constants.lgc"
++#include "maps\script\pvp.lgc"   // PVP in LocoFix's network mode (pvp_on.lgc, mp.cpp)
+ #include "maps\script\basefunctions.lgc"
+@@ -22,2 +23,3 @@
  #include "maps\script\SetArmyGamma.lgc"
 +#include "maps\script\armyside.lgc"
  #include "maps\script\reinforcement.lgc"
+@@ -32,2 +34,3 @@
+ #include "maps\script\ai_events.lgc"
++#include "maps\script\pvp_tact.lgc"   // the rules of a PvP match (LocoFix's network mode)
+ 

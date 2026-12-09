@@ -1,6 +1,6 @@
 --- dokeys.lgc
 +++ dokeys.lgc
-@@ -1,289 +1,359 @@
+@@ -1,289 +1,362 @@
 -#define SCR_X  72              //коорд от центра помощи по строительству
 -#define SCR_Y 167              //коорд от центра помощи по строительству
 -
@@ -355,6 +355,9 @@
 +DoKeys()
 +{
 +  int i;
++#ifdef PVP
++  return;   // a match: the keys act on Flagman(0) and the cheats - none of them
++#endif
 +  if(!BuildMode){
 +#ifdef KEYS_ENABLE
 +     if(KEYS_ENABLE){

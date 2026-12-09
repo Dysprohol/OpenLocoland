@@ -1,0 +1,14 @@
+// LocoFix's network mode: PVP - a match of two players, army 0 against army 1 (pvp_tact.lgc).
+#define PVP 1
+extern LocalArmy() 199;   // LocoFix (restart.cpp): the army of this machine's player - only to show
+extern MatchMoney() 198;   // LocoFix (restart.cpp, mp.cpp --mp-money): each army's money at the start, HOST GAME's; -1 not given
+// A message's side for this machine (ai_default_event*.lgc): 0 its player's own army, 1 the other player's - the
+// single game's 0 (ours) and 1 (the enemy) -, any other army as it is. Only for what is shown: both machines run the
+// events, each shows them from its own side (a message makes only interface objects, outside the hash).
+PvpSide(int army)
+{
+  if( army==LocalArmy() ) return 0;
+  if( army==1-LocalArmy() ) return 1;
+  return army;
+}
+int option_pvp=1;
