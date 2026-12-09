@@ -1059,6 +1059,7 @@ extern "C" void __cdecl det_mark(int id) { mark_impl(id); }
 unsigned det_step() { return g_step ? g_step - 1 : 0; }
 unsigned det_next_step() { return g_step; }   // the step the next Game_Step starts
 void det_request_dump(unsigned step) { g_dump_step = static_cast<int>(step); }   // mp.cpp: the state after a desync
+void det_flush() { if (g_file) std::fflush(g_file); }   // mp.cpp: the log complete before a desync's report
 // A script int variable by its name (0 when there is none): mp.cpp reads pvp_result (pvp_tact.lgc).
 int det_script_int(const char* name) {
     const uint8_t* world = *reinterpret_cast<const uint8_t* const*>(G_WORLD);

@@ -2447,6 +2447,15 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       first wrong byte), the whole handshake within 15 s; a limit was 15 s for each receive, so one who sent a byte
       every few seconds held the host - which takes one connection at a time - for hours. The joiner waits up to
       30 s for the host's CHALLENGE, since the host may be busy with another connection for 15 s.
+  190. a desync ends a match of the menu (`mp.cpp`, `report.cpp`): both machines see it at the same turn, write the
+      full state of the next step, then a report to the desktop (`OpenLocoland-desync-host|join-<date>.zip`: the
+      problem report's files with `mp.txt` and `mp_det.txt`) and show a message box with its path, asking for both
+      players' zips to be sent privately to the maintainers (a direct message on the project's Discord, not a public
+      post: the zip holds the game's logs); after OK the game ends. Until now the match went on
+      after a desync, the two games showing two different matches, and only the log said so. The texts
+      (`MpDesync`, `MpDesyncReport`, `MpDesyncAsk`, `MpDesyncNoReport`) are in cs, de, hu and pl. The reports - this
+      one and the launcher's - write the IPv4 addresses of the network lines `<address>`, and restart.cpp logs the
+      match key as `<key>`. `LOCOFIX_MP_EVILTEST=6` (tests) makes a desync at step 200.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
