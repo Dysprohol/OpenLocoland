@@ -2053,6 +2053,18 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       factory's posts at 125 (before 70); l12 and l06 opened and saved with no edit: every object as it was (1600 and
       1412). Also checked: a red and a green semaphore placed on POLIGON and the level played - red and green in play,
       as with the build before these changes.
+  184. a factory or a repair point placed onto the track stands so low that the track is seen running through it
+      (`editor_edit.cpp` `BUILDING_UNDER_POINTS`, `building_vid`, `plan_place`, `plan_resnap`; editor-objects.md "The
+      factory's and the repair point's height"; the maintainer, 2026-12-09: "the repair point and the factory should
+      have the height at which the track is seen passing through them; on my maps I take care of it, and it would be
+      better so by default"). They were placed at the ground's height, 6 under the rail points, the floor over the
+      rails; now 18 under the points of their track, on the ground and on raised track alike - the value of his maps (17
+      of the 32 buildings he set by hand: 12 under the ground beside track on the ground) and among the missions' (53
+      buildings, 13 - 21 under the points). A building dragged or turned keeps its height against its track, so a map's
+      buildings keep theirs; PgUp / PgDn and Home (the ground) as before; the missions unchanged. Checked in the test
+      rig (before and after): a factory at a dead end and a repair point on the ground track at 58 (before 70),
+      both on a line 55 high at 113 (before 70); the repair point lifted 8 with PgUp and dragged along the line kept 121,
+      Home put it on the ground. Waits for the maintainer's look at the pictures (a look changed on purpose).
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

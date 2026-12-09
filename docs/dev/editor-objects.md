@@ -134,6 +134,19 @@ of a ramp), the mine on its rail point's bed, the crate 9 over its point as on t
 keeps its height. l12 and l06 (the missions with track objects on raised track) opened in the editor and saved with no
 edit: their 1600 and 1412 objects the same (VID, place, height, direction, army, commands) before and after.
 
+**The factory's and the repair point's height** (`editor_edit.cpp` `BUILDING_UNDER_POINTS`, `building_vid`, `plan_place`,
+`plan_resnap`; the maintainer, 2026-12-09: the repair point and the factory should stand by default at the height at which
+the track is seen running through them, as he sets them by hand on his maps). Placed onto the track, a factory or a repair
+point now stands 18 under the rail points of its track (on track on the ground: 12 under the ground; on raised track the
+same 18 under its rails), where they stood at the ground's height before (6 under the points) and the rails ran under the
+building's floor. The value is the one of his maps: of the 60 factories and repair points of the 17 maps in his game,
+28 stand at the editor's old 6 under the points and 17 of the other 32 at 18 - 12 under the ground beside track on the
+ground (FlatFields, Guarded Highground, Road to home, Sand-off, SHEN-KA-DOO, Two Sides ChokePoint, foundry, thecliff) -,
+the rest 4 - 22 under them; the missions' 53 stand 13 - 21 under the points, most at 18 - 21.
+A building dragged along the track or turned keeps the height it has against
+its track (a map's building at the ground's height stays so), PgUp / PgDn lift it as any object and Home puts it on the
+ground as before. Nothing changes in a map's buildings until they are moved, nor in the missions.
+
 **Placing helps: the grid, onto the track, the height, the turn, scattering** (`editor_edit.cpp`
 "placing helps", `plan_place`, `decal_step`; GitHub issue #5, the suggestions of paulevsGitch). While an
 object of the palette or a decal is to be placed, a row above the strip holds them, and the status line's

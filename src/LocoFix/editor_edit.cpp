@@ -1051,6 +1051,10 @@ struct TrackLevel {   // where an object of the track went onto it: the rail poi
 };
 bool snap(int nvid, float& x, float& y, int& direction, UiText& reason, TrackLevel* track = nullptr);
 float track_object_z(uint8_t* v, float x, float y, const TrackLevel& track);   // its height there, below
+// The factory's and the repair point's height placed: this much under the rail points of its track, so the track is seen
+// running through the building (below, track_object_z).
+constexpr float BUILDING_UNDER_POINTS = 18;
+bool building_vid(int nvid);
 bool raised_track(uint8_t* v, const TrackLevel& track, float& bed);
 void onto_raised_level(uint8_t* v, float sx, float sy, float& x, float& y);
 float crate_height(float x, float y, float ground);   // a money crate on a rail point, below
@@ -3865,6 +3869,15 @@ Resnap plan_resnap(uint8_t* o, float x, float y, int direction, bool free) {
     // snapped: at a raised track's bed (track_object_z), else on the ground as before
     float z = p.snapped && !crate ? track_object_z(vid_of(o), x, y, track) : ground_z(vid_of(o), x, y);
     if (p.snapped && crate) z = crate_height(x, y, z);   // above the rails, as the missions' crates
+    if (p.snapped && building_vid(nvid_of(o)) && !std::isnan(track.level)) {
+        // a factory or a repair point keeps the height it had against its track (BUILDING_UNDER_POINTS placed, a map's
+        // own as it is): the rail points where it stands now, read as snap reads them
+        float ox = at<float>(o, O_X), oy = at<float>(o, O_Y);
+        int od = at<int>(o, O_DIRECTION);
+        TrackLevel was;
+        UiText none;
+        if (snap(nvid_of(o), ox, oy, od, none, &was) && !std::isnan(was.level)) z = track.level + (at<float>(o, O_Z) - was.level);
+    }
     p.moves = true;
     p.x = x;
     p.y = y;
@@ -5052,6 +5065,7 @@ PlacePlan plan_place(POINT p, int nvid, uint8_t* v) {
             pl.y = y;
             pl.direction = direction;
             pl.z = nvid == VID_CRATE ? ground_z(v, x, y) : track_object_z(v, x, y, track);   // at a raised track's bed
+            if (building_vid(nvid) && !std::isnan(track.level)) pl.z = track.level - BUILDING_UNDER_POINTS;   // the track seen through it
             if (nvid == VID_CRATE) pl.z = crate_height(x, y, pl.z);   // above the rails, as the missions' crates
         } else if (on_its_point(nvid)) {   // nowhere else
             pl.why = pl.missing;
@@ -11622,6 +11636,16 @@ bool raised_track(uint8_t* v, const TrackLevel& track, float& bed) {
     bed = track.level - RAIL_BED;
     return bed - ground_z(v, track.x, track.y) > RAISED_TRACK;
 }
+// The factory and the repair point placed onto the track stand BUILDING_UNDER_POINTS (18) under its rail points, on the
+// ground and on raised track alike, so the rails are seen running through the building's floor (the maintainer,
+// 2026-12-09: "the repair point and the factory should have the height at which the track is seen passing through them;
+// on my maps I take care of it, and it would be better so by default"). Measured: on his maps the buildings he set by
+// hand stand 12 under the ground beside track on the ground - 18 under its rail points -, the missions' 13 - 21 under
+// them (most 18 - 21); at the ground's height (6 under the points) the floor covers the rails. A drag along the
+// track keeps the height the building has against its track (plan_resnap), so a map's buildings keep theirs; PgUp,
+// PgDn and Home (the ground) work on it as on any object.
+bool building_vid(int nvid) { return nvid == VID_DEPOT || nvid == VID_WORKSHOP; }
+
 float track_object_z(uint8_t* v, float x, float y, const TrackLevel& track) {
     const float ground = ground_z(v, x, y);
     float bed = 0;
