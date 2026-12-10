@@ -1461,11 +1461,21 @@ void exchange(unsigned turn, unsigned step, uint32_t hash, std::vector<Command>&
         send_message(&bad, sizeof bad, many.data(), static_cast<int>(many.size() * sizeof(Command)));
     }
     if (evil_test() == 5 && turn == 50) g_ch.spoil_next = true;   // LOCOFIX_MP_EVILTEST=5: a record changed on the way
-    if (evil_test() == 7 && turn == 50) {   // LOCOFIX_MP_EVILTEST=7: only chat lines from here on, no turn
-        patch::log("mp: EVILTEST 7 - chat lines only, one a second, no more turns");
-        const std::string line = "EVILTEST 7";
+    if ((evil_test() == 7 || evil_test() == 8) && turn == 50) {   // LOCOFIX_MP_EVILTEST=7 / 8: only chat lines, no turn
+        const bool flood = evil_test() == 8;
+        patch::log(flood ? "mp: EVILTEST 8 - chat lines only, as fast as they go, no more turns"
+                         : "mp: EVILTEST 7 - chat lines only, one a second, no more turns");
+        const std::string line = flood ? "EVILTEST 8" : "EVILTEST 7";
         const PacketHead ch = {CHAT_MAGIC, 0, 0, 0, static_cast<uint32_t>(line.size())};
         for (;;) {
+            if (flood) {   // a thousand records in one send: the other side's socket never runs dry
+                std::string m(reinterpret_cast<const char*>(&ch), sizeof ch);
+                m += line;
+                std::string batch;
+                for (int i = 0; i < 1000; ++i) batch += g_ch.seal(m.data(), m.size(), MAX_RECORD);
+                if (!send_all(batch.data(), static_cast<int>(batch.size()))) fail("the other player is gone (send)");
+                continue;
+            }
             if (!send_message(&ch, sizeof ch, line.data(), static_cast<int>(line.size()))) fail("the other player is gone (send)");
             Sleep(1000);
         }
@@ -1484,7 +1494,9 @@ void exchange(unsigned turn, unsigned step, uint32_t hash, std::vector<Command>&
     QueryPerformanceCounter(&from);
     const lan_auth::Deadline by = turn_deadline(turn);
     while (g_received.find(turn - DELAY) == g_received.end()) {   // the packet with the other machine's commands for this turn
-        if (!by.readable(g_sock)) fail("nothing from the other player for 60 s");
+        // by.over() first: past the time readable() still says yes while a record waits, and a game that keeps the
+        // socket full of chat lines would hold this loop for ever (the window not answering); chat keeps no match alive
+        if (by.over() || !by.readable(g_sock)) fail("nothing from the other player for 60 s");
         read_packet(turn, by);
     }
     QueryPerformanceCounter(&to);
@@ -1580,7 +1592,9 @@ unsigned fuzz_rand() { g_fuzz = g_fuzz * 1103515245u + 12345u; return (g_fuzz >>
 // one must be left out (REJECT) or not decode (SKIP), alike on both machines, and nothing may crash.
 // =2: one packet for a turn far ahead (the match must end: "out of turn"); =3: a Hello whose texts have no end;
 // =4: one packet with more commands than a turn takes (the match must end); =7: from turn 50 on only chat lines, one
-// a second, and no turn's packet (the other side must end after 60 s: chat does not keep a match alive).
+// a second, and no turn's packet (the other side must end after 60 s: chat does not keep a match alive); =8: the
+// same with the lines sent as fast as they go, so the other side's socket always has one waiting (it must still end
+// after 60 s).
 int evil_test() {
     static int mode = -1;
     if (mode < 0) { char v[16] = {}; mode = GetEnvironmentVariableA("LOCOFIX_MP_EVILTEST", v, sizeof v) && v[0] ? v[0] - '0' : 0; }
