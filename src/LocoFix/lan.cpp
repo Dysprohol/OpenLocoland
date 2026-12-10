@@ -763,7 +763,10 @@ bool start_match() {
     }
     patch::log("lan: into the match");
     // the match key goes in the environment the match's game inherits, which reads it and clears it at once
-    // (mp.cpp install_mp) - not on its command line, where any program of this computer could read it
+    // (mp.cpp install_mp), and this game clears it as soon as the new one has started. Not on the command line: a
+    // command line is kept in the system's records of started processes and shown by the Task Manager and the like,
+    // an environment is not. Programs of the same user can still read a process's environment as they can its
+    // command line - for the short time the key is in it
     SetEnvironmentVariableA("LOCOFIX_MP_KEY", key.c_str());
     // the host's: the joiner's address, whose connection the match's game never refuses for strangers filling it
     if (!peer.empty()) SetEnvironmentVariableA("LOCOFIX_MP_PEER", peer.c_str());
