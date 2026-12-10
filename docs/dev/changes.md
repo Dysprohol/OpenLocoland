@@ -2597,6 +2597,13 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       2026-12-10: from the Vehicles palette to Train arrivals the preview car stayed under the cursor, also while an
       entry was picked). Mission settings, Train arrivals, a factory's panel, the Menu, the Help and Check the track
       put the Place tool and the Decals brush down (Select); it does not come back by itself.
+  251. a kind's colour on a map (editor-ground.md "The colour of a kind"; paulevs's suggestion "VID colorisation in
+      Editor", 2026-12-10). The object's panel gets KIND'S COLOUR: GAME'S, DARK STONE, ASH, SAND, RUST, MOSS - worked
+      out from the kind's own colours - and OWN... (red, green, blue, all darker / lighter), every army the same, shown
+      at once and saved in the editor's block of the map's script as the engine's gamma (`SetVidData(.., VID_GAMMA +
+      army, ..)`), a mod's kind by name. SEEN AT previews the evening, night or morning light while the panel is open.
+      Kinds wearing the armies' colours and maps with their own script show a note instead. Maps without it are
+      written as before.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

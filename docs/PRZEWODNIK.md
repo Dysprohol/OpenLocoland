@@ -466,6 +466,19 @@ Semafor ma tu też kolor i linię, a fortyfikacja, kopalnia i cytadela - działo
 (puste, działo albo rakiety). Gdy panel jest otwarty, gniazda są ponumerowane na murze, a kliknięcie
 działa otwiera panel jego budowli. Prawy przycisk gdzie indziej albo `Esc` zamyka panel.
 
+**KOLOR RODZAJU** w panelu daje każdemu obiektowi tego rodzaju, każdej armii, kolor na tej mapie:
+budynki zostają tymi samymi budynkami, tylko w innym kolorze. **CIEMNY KAMIEN**, **POPIOL**, **PIASEK**,
+**RDZA** i **MECH** są liczone z własnych kolorów tego rodzaju, więc każdy dobrze na nim wygląda;
+**WLASNY...** otwiera **CZERWONY**, **ZIELONY** i **NIEBIESKI** z `-` / `+` oraz **WSZYSTKO**: **CIEMNIEJ** /
+**JASNIEJ**. **Z GRY** przywraca kolor gry. Kolor widać od razu, cofa go Ctrl+Z i zapisuje się w skrypcie
+mapy, więc jest też w Run the level i w grze. **PORA DNIA** pokazuje całą mapę w świetle wieczoru, nocy
+albo ranka (pora dnia z Ustawień misji), dopóki panel jest otwarty - to tylko podgląd, światło mapy
+zostaje. Jednostka albo flaga nosi kolor swojej armii, więc jej panel o tym mówi zamiast tego; mapa z
+własnym skryptem (bez bloku edytora) pokazuje wiersz, ale go nie zmienia.
+
+Jak przemalować budynek na ciemny kamień: kliknij go prawym przyciskiem, w **KOLOR RODZAJU** kliknij
+**CIEMNY KAMIEN**, potem **PORA DNIA**: **NOC**, żeby zobaczyć go nocą, i zapisz mapę.
+
 W każdym panelu (obiektu, przyjazdów, fabryki) wiersz stanu u góry mówi, co robi wiersz panelu pod
 myszą. To, co można kliknąć, jest w nawiasach, np. [TAK]. Pozostałe napisy mówią, czym jest wiersz
 albo co jest ustawione.

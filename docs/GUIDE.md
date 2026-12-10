@@ -479,6 +479,19 @@ has the gun in each socket: empty, a cannon or missiles. While the panel is open
 numbered on the wall, and a click on a gun opens its host's panel. The right button elsewhere, or Esc,
 closes it.
 
+**KIND'S COLOUR** in the panel gives every object of that kind, of every army, a colour on this map: the
+buildings stay the same buildings, only in another colour. **DARK STONE**, **ASH**, **SAND**, **RUST** and
+**MOSS** are worked out from that kind's own colours, so each looks right on it; **OWN...** opens
+**RED**, **GREEN** and **BLUE** with `-` / `+`, and **ALL**: **DARKER** / **LIGHTER**. **GAME'S** puts the game's
+colour back. The colour shows at once, it is a step of Ctrl+Z, and it is saved in the map's script, so it is
+there in Run the level and in the game. **SEEN AT** shows the whole map in the light of the evening, the
+night or the morning (Mission settings' time of day) until the panel closes - only a preview, the map's
+own light stays. A unit or a flag wears its army's colour, so its panel says so instead; a map with its own
+script (no editor block) shows the row but does not change it.
+
+How to recolour a building to dark stone: right-click one, click **DARK STONE** in **KIND'S COLOUR**,
+then **SEEN AT**: **NIGHT** to see it at night, and save the map.
+
 In every panel (an object's, the Arrivals panel, a factory's) the status line at the top says what the
 row under the mouse does. What you can click is in brackets, [LIKE THIS]; the other texts tell you
 what a row is or what is set.

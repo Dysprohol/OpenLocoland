@@ -580,6 +580,32 @@ the normal look, since `setarmygamma.lgc.patch`). The gammas are converted as
 takes bit 7 of the byte below), so the held colours are the script's to the bit - the editor's own
 conversion had red one step weaker (0x2e for 0xe83917's 0x2f).
 
+**The colour of a kind** (`editor_vid_colour.cpp`; paulevs's suggestion "VID colorisation in Editor",
+2026-12-10). The object's panel row KIND'S COLOUR gives a kind (a VID) a colour on this map, every army the
+same. It is the engine's gamma of a picture, the one the armies' colours use: per channel out = c x (256 -
+darken) / 256 + brighten, given by the script as `SetVidData(nvid, VID_GAMMA + army, 0xAARRGGBB)` (a byte below
+0x80 darkens by byte x 2, from 0x80 up it brightens by (255 - byte) x 2), so nothing new runs in a match: the
+mission script sets it when the level starts, as `setarmygamma.lgc` does for the units. The editor paints the
+held level at once with the same call the script ends in (`SetVidData` 18-21: the VID's `SetGamma`, vtable slot
+7, for armies 0-3), which also repaints the VIDs sharing its picture (the ring at Vid+0x408); the row names them
+(ALSO CHANGES). The ready colours are worked out from the kind's own picture: the average of its palette's
+colours weighted by how many pixels use them (up to 16 frames sampled; the palette is 32-bit BGRA or 16-bit,
+decoded with the engine's masks), then a gamma per channel that brings that average to DARK STONE 5A5C64, ASH
+8E8E8A, SAND C8A878, RUST 8C4A2C or MOSS 5E6E3E - a fixed gamma for all kinds made the bright ones grey and the
+dark ones black (compared in the rig). OWN... steps a channel by 16 levels; GAME'S takes the kind's
+lines out of the script. A kind is saved in the editor's main block, after the armies' colours, as four
+`SetVidData` calls; a mod's kind by its name (`N/*mod:name*/`, the number given when the game opens the script)
+inside `if( N/*mod:name*/>=0 )`, so a missing mod costs nothing, and the editor writes such a line back as it
+read it. Lines of the author's own outside the block are left as they are and only noted. A map whose script
+the editor does not write (a campaign's mission, the author's own script) shows the row without its choices.
+A kind wearing the armies' colours (a ring member with an army gamma the map did not give: units, cars, flags,
+the sharers 61, 64, 307) gets a note instead, as a colour for every army would undo the sides. SEEN AT shows
+the level in the light of one of the four times of day (Mission settings' START_DAYNIGHT, the template's
+GAMMA1-4) with `Graphics::SetGamma` (0x4101d0) while the panel is open; the map's own light comes back when the
+panel closes and before every save, as the GRPH chunk of the map stores the light. Measured in the rig: a kind's
+four palettes repaint in 0.03 ms, the whole level's light in about 3 ms. Undo is one step of the history; the
+next map loaded starts from the game's colours (the originals are kept per VID and put back).
+
 **On the track** (`editor_edit.cpp`, the section of the same name). The authors put these on the
 track (measured over the 20 missions): every factory (VID 102) at the dead end of a straight spur,
 turned the way out along it (the nearest rail 1-38 px away), every repair point (104) on a straight
