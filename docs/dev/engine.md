@@ -360,6 +360,28 @@ LocoFixDraw is supported), dgVoodoo2's"; the report's summary (`report.cpp`) has
 `draw\` with a `dgVoodoo.conf`'s settings and the launcher's choice. Setup carries no layer of anyone else (build.py:
 an update moves the dgVoodoo2 of an install up to v0.2.14 into `draw\dgVoodoo\`, release.md "What Setup does").
 
+**Adding dgVoodoo2 from the launcher** (`src/LocoFix/draw_voodoo.cpp`). The Graphics list's last line, "Picture or
+stability problems? Try dgVoodoo2..." (the dropped list made as wide as it), is no layer: picking it puts the list back on the layer it showed and opens a small window of three
+steps for a player whose computer has trouble with LocoFixDraw - (1) "Open the page" opens dgVoodoo2's page in the
+player's browser (`ShellExecute`; no network request of ours), (2) "Choose the zip..." (a file window that starts in
+Downloads) or the zip dropped onto the window, (3) the zip is read: only its `MS\x86\DDraw.dll`, `MS\x86\D3DImm.dll`
+and `dgVoodoo.conf` are unpacked (`zip_read.h` `read_zip` with a `want`, under any top folder), the two DLLs checked to
+be 32-bit PE DLLs whose version resource names dgVoodoo, and written under OUR names into `draw\dgVoodoo\` - no path
+of the zip is used for writing, nothing of it is run (the control panel stays in the zip). With them a `layer.ini`
+(the name with the version of the DLL's FileDescription, "dgVoodoo 2.87.5", else of the author's zip name
+`dgVoodoo2_87_5.zip`) and a `dgVoodoo.conf`: the zip's own with the settings OpenLocoland shipped up to v0.2.14 set in
+it (the table `SETTINGS`, the values of `external/dgVoodoo2/dgVoodoo.conf` that build.md "Graphics and dgVoodoo"
+explains), or those settings alone when the zip has none. The files go to `<name>.new` first and are moved over their
+place only when all are written, so a folder that cannot be written stays as it was. A `draw\dgVoodoo\` holding
+`DDraw.dll` or `D3DImm.dll` already is replaced only after a question, and then only those two and `layer.ini`: its
+`dgVoodoo.conf` (the player's settings) and every other file stay. When the game started on that dgVoodoo2 (its DLLs
+are loaded) the window says how to replace it instead. Then the gateway reads `draw\` again
+(`draw_layer_relist`: a loaded layer keeps its DLL, the layer in use stays in use), the launcher lists the new layer
+and picks it, and the window says in one sentence that it is somebody else's program, used at the player's own risk,
+and how to go back. Its plain answers: not a zip; not dgVoodoo2's zip; only 64-bit files; a damaged zip; the folder
+cannot be written (with Windows' words). `LocoFix.log` has a "dgVoodoo2 window: ..." line for each. We never carry,
+host or download dgVoodoo2 (closed freeware with its own terms).
+
 Our fixes that are tuned to dgVoodoo2's behaviour, and where each is active:
 
 | fix | LocoFixDraw | dgVoodoo2 (in `draw\`, or beside the exe) | any other layer | why |

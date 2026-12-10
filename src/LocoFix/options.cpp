@@ -20,7 +20,9 @@
 // then every layer the player put into draw\<name>\ by its name (an update of an install up to v0.2.14 put its
 // dgVoodoo2 there). Picking another than LocoFixDraw says once that it is somebody else's program, which runs with the
 // game's rights, and that only LocoFixDraw is supported; the "?" beside the list opens "Other drawing layers" of the
-// guide. The choice is DrawLayer next to the options, taken at OK, before the game makes its DirectDraw. dgVoodoo2's own
+// guide. The list's last line, "...Try dgVoodoo2...", is no layer: it opens the window that puts the dgVoodoo2 the player
+// downloaded into draw\dgVoodoo\ (draw_voodoo.cpp), then lists and picks it. The choice is DrawLayer next to the
+// options, taken at OK, before the game makes its DirectDraw. dgVoodoo2's own
 // settings are its dgVoodoo.conf in its folder: the launcher no longer writes it (the old choice of DirectX 11 / 12,
 // GraphicsApi 1 / 2, is carried into draw\dgVoodoo\dgVoodoo.conf once, draw_gateway.cpp). LocoFix.log says which layer
 // drew ("drawing layer: ...") and, at the first level load, which Direct3D.
@@ -29,6 +31,7 @@
 
 #include <shellapi.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <string>
 #include <utility>
@@ -44,6 +47,7 @@ std::string draw_layer_chosen();                                      // draw_ga
 void draw_layer_choose(const std::string& id);                        // draw_gateway.cpp: the launcher's OK
 std::string draw_layer_in_use();                                      // draw_gateway.cpp: for the log line
 bool draw_layer_active(std::string* device);   // draw_layer.cpp: LocoFixDraw draws, on which device
+bool add_dgvoodoo_window(HWND owner, std::string* id);   // draw_voodoo.cpp: the launcher's "...Try dgVoodoo2..."
 
 bool mp_on();   // mp.cpp: the network mode - the scripts' PVP (maps\script\pvp.lgc opens as pvp_on.lgc)
 
@@ -61,8 +65,10 @@ constexpr int ID_GRAPHICS_HELP = 1124;   // "?": the guide's "Other drawing laye
 constexpr int ROW_Y = 208;        // dialog units: under the frame limit's row (frame_limit.cpp, 194)
 constexpr int GRAPHICS_Y = 222;   // the graphics row under it (mods.cpp's row follows at 236, update_check.cpp's at 250)
 constexpr int ROW_HEIGHT = 28;    // dialog units added to the launcher: the two rows
+constexpr UINT WM_ADD_DGVOODOO = WM_APP + 46;   // posted when the Graphics list's "...Try dgVoodoo2..." is picked
 
-std::vector<std::pair<std::string, std::wstring>> g_layers;   // the Graphics list's lines: {id, name}
+std::vector<std::pair<std::string, std::wstring>> g_layers;   // the Graphics list's lines: {id, name}; then "...Try dgVoodoo2..."
+int g_pick = 0;          // the line of g_layers picked last (the list goes back to it from "...Try dgVoodoo2...")
 bool g_warned = false;   // an outside layer's warning said once in this launcher
 constexpr wchar_t GUIDE_EN[] = L"https://github.com/Dysprohol/OpenLocoland/blob/main/docs/GUIDE.md#other-drawing-layers";
 
@@ -105,7 +111,31 @@ void log_options() {
     patch::log("options: cheats %s, all missions %s", g_cheats.on ? "on" : "off", g_unlock.on ? "on" : "off");
 }
 
-// The Graphics list filled from the layers (draw_gateway.cpp), the chosen one picked.
+// The dropped list as wide as its longest line (the last one says what it is for and is longer than the box), never
+// narrower than the box: the launcher itself keeps its size.
+void fit_dropped_width(HWND list) {
+    HDC dc = GetDC(list);
+    HGDIOBJ old = SelectObject(dc, reinterpret_cast<HGDIOBJ>(SendMessageW(list, WM_GETFONT, 0, 0)));
+    RECT box = {};
+    GetWindowRect(list, &box);
+    LONG widest = box.right - box.left;
+    const LRESULT n = SendMessageW(list, CB_GETCOUNT, 0, 0);
+    for (LRESULT i = 0; i < n; ++i) {
+        const LRESULT len = SendMessageW(list, CB_GETLBTEXTLEN, i, 0);
+        if (len <= 0 || len > 255) continue;
+        wchar_t text[256] = {};
+        SendMessageW(list, CB_GETLBTEXT, i, reinterpret_cast<LPARAM>(text));
+        SIZE size = {};
+        if (GetTextExtentPoint32W(dc, text, static_cast<int>(len), &size))
+            widest = std::max<LONG>(widest, size.cx + GetSystemMetrics(SM_CXVSCROLL) + 2 * GetSystemMetrics(SM_CXEDGE) + 8);
+    }
+    SelectObject(dc, old);
+    ReleaseDC(list, dc);
+    SendMessageW(list, CB_SETDROPPEDWIDTH, static_cast<WPARAM>(widest), 0);
+}
+
+// The Graphics list filled from the layers (draw_gateway.cpp), the chosen one picked, and last the line that opens the
+// window adding dgVoodoo2 ("Picture or stability problems? Try dgVoodoo2...").
 void fill_graphics(HWND list) {
     SendMessageW(list, CB_RESETCONTENT, 0, 0);
     g_layers = draw_layer_list();
@@ -115,7 +145,25 @@ void fill_graphics(HWND list) {
         SendMessageW(list, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(g_layers[i].second.c_str()));
         if (_stricmp(g_layers[i].first.c_str(), chosen.c_str()) == 0) pick = static_cast<int>(i);
     }
+    SendMessageW(list, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(launcher_text("voodoo_add", L"Picture or stability problems? Try dgVoodoo2...").c_str()));
     SendMessageW(list, CB_SETCURSEL, pick, 0);
+    g_pick = pick;
+    fit_dropped_width(list);
+}
+
+// "...Try dgVoodoo2..." picked: the window (draw_voodoo.cpp); a dgVoodoo2 put into draw\ is listed and picked - the window
+// said already that it is somebody else's program, so warn_outside does not say it again.
+void add_dgvoodoo(HWND dialog) {
+    std::string id;
+    if (!add_dgvoodoo_window(dialog, &id)) return;
+    HWND list = GetDlgItem(dialog, ID_GRAPHICS);
+    fill_graphics(list);
+    for (size_t i = 0; i < g_layers.size(); ++i)
+        if (_stricmp(g_layers[i].first.c_str(), id.c_str()) == 0) {
+            SendMessageW(list, CB_SETCURSEL, static_cast<WPARAM>(i), 0);
+            g_pick = static_cast<int>(i);
+        }
+    g_warned = true;
 }
 
 // An outside layer picked: said plainly, once.
@@ -338,7 +386,10 @@ void relabel_graphics(HWND dialog) {
     if (!list) return;
     const LRESULT pick = SendMessageW(list, CB_GETCURSEL, 0, 0);
     fill_graphics(list);
-    if (pick >= 0) SendMessageW(list, CB_SETCURSEL, pick, 0);
+    if (pick >= 0 && pick < static_cast<LRESULT>(g_layers.size())) {
+        SendMessageW(list, CB_SETCURSEL, pick, 0);
+        g_pick = static_cast<int>(pick);
+    }
 }
 
 INT_PTR CALLBACK launcher_proc(HWND dialog, UINT m, WPARAM w, LPARAM l) {
@@ -350,7 +401,17 @@ INT_PTR CALLBACK launcher_proc(HWND dialog, UINT m, WPARAM w, LPARAM l) {
     }
     if (m == WM_COMMAND && LOWORD(w) == ID_GRAPHICS && HIWORD(w) == CBN_SELCHANGE) {
         const LRESULT pick = SendDlgItemMessageW(dialog, ID_GRAPHICS, CB_GETCURSEL, 0, 0);
-        if (pick > 0 && pick < static_cast<LRESULT>(g_layers.size())) warn_outside(dialog);
+        if (pick == static_cast<LRESULT>(g_layers.size())) {   // "...Try dgVoodoo2...": back to the layer, then the window
+            SendDlgItemMessageW(dialog, ID_GRAPHICS, CB_SETCURSEL, static_cast<WPARAM>(g_pick), 0);
+            PostMessageW(dialog, WM_ADD_DGVOODOO, 0, 0);
+        } else if (pick >= 0 && pick < static_cast<LRESULT>(g_layers.size())) {
+            g_pick = static_cast<int>(pick);
+            if (pick > 0) warn_outside(dialog);
+        }
+    }
+    if (m == WM_ADD_DGVOODOO) {
+        add_dgvoodoo(dialog);
+        return TRUE;
     }
     const INT_PTR result = g_launcher_proc(dialog, m, w, l);
     if (m == WM_INITDIALOG) add_launcher_row(dialog);

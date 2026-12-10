@@ -7,7 +7,8 @@
 //   - every folder of draw\ in the game folder that holds a layer: draw\<name>\ with its DLLs and a short description,
 //     layer.ini ([layer] name = what the list shows, file = the DLL that exports the two functions, note = a line for
 //     the player; without a description the folder's name and DDraw.dll) - somebody else's program, put there by the
-//     player (an update of an install up to v0.2.14 moved its dgVoodoo2 into draw\dgVoodoo\, build.py);
+//     player, by hand or for dgVoodoo2 through the launcher's "...Try dgVoodoo2..." from the zip the player downloaded
+//     (draw_voodoo.cpp; an update of an install up to v0.2.14 moved its dgVoodoo2 into draw\dgVoodoo\, build.py);
 //   - a DDraw.dll beside the exe that is not Windows' own (the exe's import loads it at start), and under Wine, Wine's
 //     own DirectDraw.
 // An outside layer's DLL is loaded by its full path when it is chosen, after the other DLLs of its folder (dgVoodoo2's
@@ -410,6 +411,25 @@ std::vector<std::pair<std::string, std::wstring>> draw_layer_list() {
         else if (l.id != SYSTEM) out.push_back({l.id, l.name});
     }
     return out;
+}
+
+// The launcher's dgVoodoo2 dialog (draw_voodoo.cpp) put a layer into draw\: the folders read again. A layer already
+// loaded keeps its DLL (the dialog never replaces the files of a loaded one), and the layer in use stays in use.
+void draw_layer_relist() {
+    std::vector<Layer> old;
+    old.swap(g_layers);
+    const std::string current = old.empty() ? std::string() : old[g_current].id;
+    g_listed = false;
+    list_layers();
+    for (Layer& l : g_layers)
+        for (const Layer& o : old)
+            if (o.id != OURS && o.create && _stricmp(o.id.c_str(), l.id.c_str()) == 0 && o.folder == l.folder) {
+                l.loaded = true;
+                l.create = o.create;
+                l.enumerate = o.enumerate;
+            }
+    const int i = current.empty() ? -1 : find(current);
+    g_current = i >= 0 ? static_cast<size_t>(i) : 0;
 }
 
 // The id the list shows as chosen: the layer in use, or before the first DirectDraw call the one saved.

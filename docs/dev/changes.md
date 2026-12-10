@@ -2521,6 +2521,11 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       `logs\mods.txt` and is left out, the mod loaded: before, it left the whole mod out (`mods_merge.h` `WARNINGS`, the
       one list of the mistakes that are only warnings, the same in `res_tool.py`; the launcher counts only the mods not
       loaded; `mod_convert.py` still refuses such a column, which the other form would lose).
+  242. the launcher's Graphics list ends with "Picture or stability problems? Try dgVoodoo2...": a small window of three steps (open dgVoodoo2's page in
+      the browser, choose or drop the zip the player downloaded, the two 32-bit DLLs taken into `draw\dgVoodoo\` with a
+      `layer.ini` and the settings OpenLocoland used up to v0.2.14), then the layer listed and picked
+      (`draw_voodoo.cpp`, `options.cpp`, `draw_gateway.cpp` `draw_layer_relist`; engine.md "Adding dgVoodoo2 from the
+      launcher"). Nothing is downloaded or run by us; a dgVoodoo2 already there is replaced only after a question.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

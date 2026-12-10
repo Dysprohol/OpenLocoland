@@ -38,8 +38,9 @@ REPO = getattr(sys, "_MEIPASS", None) or os.path.dirname(os.path.dirname(os.path
 SOURCES = os.path.join(REPO, "src", "LocoFix")
 OUT_DIR = os.path.join(REPO, "build", "LocoFix")
 DLL = os.path.join(OUT_DIR, "LocoFix.dll")
-# system DLLs only the launcher's update check uses (update_check.cpp): loaded at its first call
-DELAY_LOAD = " ".join(f"/DELAYLOAD:{d}" for d in ("winhttp.dll", "bcrypt.dll", "shell32.dll", "ole32.dll"))
+# system DLLs only the launcher's update check (update_check.cpp) and its dgVoodoo2 window (draw_voodoo.cpp: the file
+# window) use: loaded at their first call
+DELAY_LOAD = " ".join(f"/DELAYLOAD:{d}" for d in ("winhttp.dll", "bcrypt.dll", "shell32.dll", "ole32.dll", "comdlg32.dll"))
 DEV_VERSION = "dev"   # patch.h's LOCOFIX_VERSION when none is given
 # where a release build compiles (the same path locally and in the release workflow; see above)
 FIXED_SOURCES = r"C:\ProgramData\OpenLocoland\LocoFix-src"
