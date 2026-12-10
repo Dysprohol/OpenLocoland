@@ -485,7 +485,10 @@ opens this page, MAP EDITOR starts the editor on the template, MULTIPLAYER opens
 (`EnableButtons`: 467 for the game's pages, 949 direction 0 for this page, its custom maps and
 campaigns, 3 for the MODS page), all are off with no player, and Tab goes on from EXIT to OL and
 MODS. The menu's states 8 (`MENU_MODULE`), 9 (`MENU_CAMPAIGNS`) and 10 (`MENU_MODS`) are ours, with
-titles `MenuHeader8`-`10`.
+titles `MenuHeader8`-`10`. The end screen after a mission (`menuend.lgc`) is drawn on the same picture: there the
+four stand off (`act_menudisable`, the game's lit glass with the sign faint) beside the game's own buttons, which
+it shows off but one - until 2026-12-10 the side column's sockets were empty black holes there (the maintainer's
+wish: ours lit when inactive as the game's are).
 
 The page is the custom maps page's empty picture (VID 484) with two rows of lit lamps (VID 472):
 CUSTOM MAPS and CUSTOM CAMPAIGNS (`MenuModuleRow0`-`1`), the players' own maps and campaigns (below,

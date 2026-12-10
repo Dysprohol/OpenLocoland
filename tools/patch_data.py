@@ -1893,8 +1893,8 @@ def make_menu_field(vid_folder, output):
 # (vid\469back.vid, 122 x 25: two read-outs, the speed's and the money's) made SEARCH_PLATE wide: the right
 # end of its money read-out, mirrored for the left end, and a clean column of it repeated between. Both are
 # 16-bit sprites without a palette, two frames: 0 dark, 1 lit (the read-out's green, the magnifier's glass
-# glowing); the magnifier has a third, 2 off - grey and dim, for the windows that have no search (Arrivals,
-# a factory's panel, Menu). Black is a sprite's transparent colour, so no drawn pixel is darker than DARKEST.
+# glowing); the magnifier has a third, 2 off - the game's off look (lit glass, faint sign), for the windows
+# that have no search (Arrivals, a factory's panel, Menu). Black is a sprite's transparent colour, so no drawn pixel is darker than DARKEST.
 SEARCH_PLATE = 252
 SEARCH_PLATE_END = 100        # the money plate's columns from here to its right edge: the right end
 SEARCH_PLATE_MIDDLE = 99      # the column repeated (brass, read-out, brass; no sign, no rivet)
@@ -1988,18 +1988,19 @@ def make_editor_search(vid_folder, plate_output, lens_output):
 
         # the magnifier: drawn four times as big and reduced, on the socket's dark glass (the read-out's
         # green), a ring and a handle in the read-outs' signs' green (the speed's arrows, the money's $);
-        # off: the same in dim greys, as the frame's sockets that do nothing in a window
+        # off: the game's own off look, as the frame's sockets that do nothing in a window - its buttons' OPEN, the
+        # glass lit olive and the sign faint in it (VID 471's colours, measured), softened as theirs is
         k, n = 4, SEARCH_LENS
         frames = []
         for look in ("dark", "lit", "off"):
             on = look == "lit"
             big = Image.new("RGBA", (n * k, n * k), (0, 0, 0, 0))
             d = ImageDraw.Draw(big)
-            glass = (0, 104, 0) if on else (34, 34, 34) if look == "off" else (0, 46, 0)
-            rim = (0, 70, 0) if on else (24, 24, 24) if look == "off" else (0, 30, 0)
+            glass = (0, 104, 0) if on else (72, 88, 48) if look == "off" else (0, 46, 0)
+            rim = (0, 70, 0) if on else (52, 66, 26) if look == "off" else (0, 30, 0)
             d.ellipse((0, 0, n * k - 1, n * k - 1), fill=rim + (255,))
             d.ellipse((2 * k, 2 * k, (n - 2) * k - 1, (n - 2) * k - 1), fill=glass + (255,))
-            sign = (150, 255, 60) if on else (88, 88, 88) if look == "off" else (40, 150, 0)
+            sign = (150, 255, 60) if on else (56, 72, 22) if look == "off" else (40, 150, 0)
             cx, cy, r = 12.5 * k, 12.5 * k, 6.5 * k   # the lens, up and left of the middle
             d.ellipse((cx - r, cy - r, cx + r, cy + r), outline=sign + (255,), width=int(2.2 * k))
             if on:   # light in the lens
@@ -2008,6 +2009,10 @@ def make_editor_search(vid_folder, plate_output, lens_output):
             x0, y0 = cx + r * math.cos(a), cy + r * math.sin(a)
             d.line((x0, y0, 22.5 * k, 22.5 * k), fill=sign + (255,), width=int(3.4 * k))
             small = big.resize((n, n), Image.LANCZOS)
+            if look == "off":   # blurred as the game's off buttons, the disc's edge kept
+                from PIL import ImageFilter
+                soft = small.filter(ImageFilter.GaussianBlur(0.8))
+                small = Image.composite(soft, small, small.getchannel("A").point(lambda a: 255 if a == 255 else 0))
             px = small.load()
             for y in range(n):   # the disc's soft edge laid onto the socket's black
                 for x in range(n):
@@ -2060,10 +2065,9 @@ def _army_flag(tile, colour):
     return tile
 
 
-# The off look: the buttons' own (OPEN, the pause menu's disabled ones) is as bright as the normal one, only
-# blurred - side by side in the editor's sockets the two could not be told apart (seen in the test rig), so
-# its disc is a dark grey here.
-SOCKET_OFF = ((100, 100, 100), 143)
+# The off look is the buttons' own (OPEN, the lit glass with the sign faint, as the game's menus show a button
+# that does nothing), in every army's colour the same: the flag's OPEN as it is. Until 2026-12-10 it was a dark
+# grey disc, for the two looks are close side by side; the maintainer asked for the game's lit look.
 
 
 def make_editor_sockets(vid_folder, output):
@@ -2109,7 +2113,7 @@ def make_editor_sockets(vid_folder, output):
                     else:
                         name, frame = "467butt", animation * 7 + SOCKET_FLAG_DIRECTION
                         colour = SOCKET_ARMY_COLOURS[picture - len(SOCKET_FROM_471)]
-                    image = (_army_flag(tile(name, frame), SOCKET_OFF) if animation == SOCKET_ANIMATIONS[-1]
+                    image = (tile(name, frame) if animation == SOCKET_ANIMATIONS[-1]
                              else _army_flag(tile(name, frame), colour))
                     frames.append((image, tiles_of[name][frame]))
         except ValueError:

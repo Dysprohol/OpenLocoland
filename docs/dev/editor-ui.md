@@ -202,7 +202,8 @@ unchanged in All objects.
 the window's bottom right holds the magnifier in every window of the frame: in All objects, Vehicles and the help
 it is the search's (dark, lit under the mouse and while a search is typed or the field waits, the field under the
 window); in Train arrivals, a factory's panel and Menu, which have no search, it is VID 947's third frame - the
-magnifier in dim greys on a dark grey disc (`patch_data.make_editor_search`), as a socket that does nothing - with
+magnifier faint in the game's lit off glass (`patch_data.make_editor_search`; a dim grey disc until 2026-12-10), as a
+socket that does nothing - with
 no field under the window, and the status line says "Search: this window has none" (`SearchNone`) with the mouse
 over it. **Menu**
 has a row per command - the lamp of the custom maps page (VID 472, pulsing under the mouse) and the
@@ -252,8 +253,10 @@ frame = picture x 4 + look; enlarged with the editor's interface size as its oth
 buttons (VID 471) - the notes, the restart arrow, options, ?, the door and the play arrow - and the main menu's flag
 (VID 467) in the four colours (its green disc and sign recoloured by brightness - a lit pixel gets the colour itself, so the lit sign stays apart from the lit disc -, the brass rim kept: the game's own
 army shift on the green button turns red into orange). The looks are VID 471's animations: normal (STAND), chosen
-(STOP_MOVE, the pause menu's open page), under the mouse (GO) and off - VID 471's own off look (OPEN) is as bright as
-the normal one, only blurred, so the two could not be told apart side by side; off is a dark grey disc here.
+(STOP_MOVE, the pause menu's open page), under the mouse (GO) and off - VID 471's own off look (OPEN, the lit glass
+with the sign faint in it; the flag's the same in every army's colour), as the game's menus show a button that does
+nothing. Until 2026-12-10 off was a dark grey disc, for side by side the two looks are close; the maintainer asked for
+the game's lit look in every socket of ours.
 What the pictures mean in the game's own menus, against their meaning here: the notes are the pause menu's briefing
 (the mission's text) - here Mission settings, the mission's text and rules; the circular arrow is RESTART MISSION -
 here Undo, one step back (the status line says Undo (Ctrl+Z); it was the maintainer's choice); options, ? (the

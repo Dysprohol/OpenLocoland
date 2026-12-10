@@ -2498,6 +2498,11 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
   235. the editor's RANDOM MIRROR: OFF / ON while the Place tool scatters a plain object: each one scattered turned over
       left to right or not, at random, as Ctrl+M turns one over (`editor_edit.cpp` `g_random_mirror`; paulevs's
       suggestion on the project's Discord).
+  236. our round sockets show the game's own lit look when inactive, as the game's do (the maintainer's wish of
+      2026-12-10): the main menu picture's side column holds its four buttons off on the end screen after a mission
+      (`menuend.lgc`; empty black holes before), and the editor's frame sockets and its search socket that do nothing
+      show the buttons' own off look, the lit glass with the sign faint (`patch_data.make_editor_sockets`,
+      `make_editor_search`; a dark grey disc before). The active looks are as they were.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
