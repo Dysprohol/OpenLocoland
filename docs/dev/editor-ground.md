@@ -2004,7 +2004,35 @@ water and lava strokes erased after saving and loading, and mission 15's river, 
 rim the stroke left before (the same cells, tiles and depth numbers as above); lava painted on the
 sandbox, saved, loaded, taken away and a hill raised there - plain grass and the hill's own light, where
 the build with this change alone left the orange ring; a faint dash of the loaded lake's shore can stay
-where no square had the liquid's tiles. **Region**: drag its rectangle; it is picked at its dashed frame (inside it the
+where no square had the liquid's tiles.
+
+**The depth after water is taken away** (2026-12-10; `ground_depth_follow_cells`; paulevs's Discord report "Terrain
+Editor can left incorrect pixels"). The Water tool lowers the picture a pixel at a time, by the brush's soft edge, and
+the GRID a cell at a time; its right button gave the cells back whole but the picture's depth again only by the edge's
+weight (and over ground the Ground height tool had moved since the level was read, back toward the picture as read,
+apart from the GRID). Several dabs along a drag so left a ring round the brush's way whose depth stood up to 16 levels
+under the ground it shows - a liquid whose tiles still covered the square showed there on dry land, and the relief
+("The relief": its "seen" path keeps a pixel's offset from its cell) carried the ring on through every later stroke.
+Now a pixel's depth comes back whole where its ground is back: the cell its original picture shows (the point x,
+y + the original's level), when the GRID there stands within 2 levels of that level again - inside the brush, and past
+it on the cells this dab gave back (there with the cell's own colour, `land_at_original`, as the brush's colour stops at
+its edge). Where the original was made anew (the land of a map loaded again, above) the depth is that land's. Checked in
+the test rig (English, 1024 x 768) with the same steps on the build before and after: a lava lake drawn over two
+painted bands of sand on a 1024 x 768 meadow at 70 and taken away along the same line - the colours and the GRID exactly
+back on both, the depth changed against the start at 16,066 px before (10,694 of them more than 1.5 levels under
+the ground), at 348 px after (11
+more than 1.5 levels, at most 3.4: where the lake's dabs reached a little farther than the eraser's, 12 levels over its
+liquid); taken away after saving and loading - the depth exactly back (0 px), the colours the land of above; every undo
+and redo exact. The other four kinds, a lake of each in its own row over sand and taken away in turn: the depth changed at 85,160 px
+before, at 1,188 after (109 more than 1.5 levels under the ground, against 47,984); undo of the four strokes
+exact on both. Two things the same on both builds: a kind's tiles stay where another kind's lake reached into their
+square when the stroke ended (light water's 6 tiles here, the dark water lake under them taken away later - nothing
+shows, the ground is over them), and after saving and loading a swamp's land comes back on the middle of the lake only
+- the swamps' bed (61) lies over their level (54), so the rest of the bed counts as dry ground and stays lowered, its
+colours the bed's (736 GRID cells off, faint dark bands on the picture). Both wait for the decision on what a map keeps
+of the ground under its liquids (REPORT of 2026-12-10).
+
+**Region**: drag its rectangle; it is picked at its dashed frame (inside it the
 objects under it are), its panel sets the size, the explosions (as they are, on water, on lava), the
 fog (none or the missions' mist, dust, haze, glow, set around its level), over the region or the
 whole view, steady, rising once at the start or pulsing ("A fog that rises or pulses") - all of it kept in the history (`Region_InitFog` for the fog, the VID pairs set

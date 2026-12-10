@@ -1983,7 +1983,10 @@ void ground_lower(float x, float y, float radius, int bed, int texture, bool res
             // the bed is the water's look: the ground's own colour comes back whole wherever the brush
             // reaches (blended by its edge, the bed painted along the edge of a drag stayed as an orange
             // ring once lava was taken away - issue #20, 12), its height by the brush's edge as before
-            g_heights[i] = static_cast<uint16_t>(g_heights[i] + (g_original_heights[i] - g_heights[i]) * w);
+            // its height: whole, where its ground is back (ground_depth_follow_cells, after the dab's cells) - blended by
+            // the brush's edge it stood under the ground in a ring, and over ground the Ground height tool had moved since
+            // the level was read it went back toward the picture as read, apart from the GRID
+            if (made) g_heights[i] = g_original_heights[i];
             g_pixels[i] = made ? g_original_pixels[i] : land_at_original(px, py, i);
             g_shaded[i] = 0;   // the ground's own colour: the stroke's end shades it again where a shadow falls
             if (w >= 0.5f) g_textures_of[i] = NO_TEXTURE;
@@ -1994,6 +1997,52 @@ void ground_lower(float x, float y, float radius, int bed, int texture, bool res
         if (tex) g_pixels[i] = blend(g_pixels[i], shade_kept(i, sample(g_textures[texture], px, py, first_lay(g_textures[texture]))), w * 0.85f);
         if (tex && w * 0.85f >= 0.5f) g_textures_of[i] = static_cast<uint8_t>(texture);
     });
+}
+
+// The Water tool lowers the picture a pixel at a time, by the brush's soft edge, and the GRID a cell at a time; its right
+// button gave the GRID's cells back whole but the picture's depth again by the edge's weight only - several dabs along a
+// drag left a ring round the brush's way whose depth stood up to 16 levels under the ground it shows (2026-12-10, a lake
+// drawn and taken away along the same line: the colours and the GRID exactly as before, 16,066 px of the depth not; a
+// Discord report, "the terrain editor can leave incorrect pixels"). A pixel's ground is the cell its original picture
+// shows (the point x, y + its original level); when that cell is back at its original level, so is the pixel's depth.
+int ground_depth_follow_cells(float x, float y, float radius, const std::function<int(int, int)>& level,
+                              const std::function<bool(int, int)>& given) {
+    if (!g_ready || g_original_heights.size() != g_heights.size()) return 0;
+    int cx, cy;
+    to_picture(x, y, cx, cy);
+    const int r = static_cast<int>(std::ceil(radius)) + 12;   // a cell's pixels reach 8 px past its middle, and its slope's
+    const int x0 = (std::max)(0, cx - r), y0 = (std::max)(0, cy - r), x1 = (std::min)(g_w, cx + r + 1), y1 = (std::min)(g_h, cy + r + 1);
+    if (x0 >= x1 || y0 >= y1) return 0;
+    int n = 0, px0 = g_w, py0 = g_h, px1 = -1, py1 = -1;
+    for (int py = y0; py < y1; ++py)
+        for (int px = x0; px < x1; ++px) {
+            const size_t i = static_cast<size_t>(py) * g_w + px;
+            const uint16_t o = g_original_heights[i];
+            if (g_heights[i] == o) continue;
+            const float shown = (o - 1026) / 8.0f;   // the level the original shows here, and its cell
+            const int gx = floor_int((px + g_left + 0.5f) / 8), gy = floor_int((py + g_top + 0.5f + shown) / 8);
+            const int now = level(gx, gy);
+            if (now < 0 || std::fabs(now - shown) > DEPTH_AGREE) continue;   // the ground there is not the original's
+            const bool inside = (px - cx) * (px - cx) + (py - cy) * (py - cy) <= radius * radius;
+            if (!inside && !given(gx, gy)) continue;   // not this dab's: the water beside the brush stays as it is
+            g_heights[i] = o;
+            if (!inside) {   // the brush gave its colour back where it reached; past it, the cell's own
+                g_pixels[i] = land_at_original(px, py, i);
+                if (g_shaded.size() == g_pixels.size()) g_shaded[i] = 0;
+                if (g_textures_of.size() == g_pixels.size()) g_textures_of[i] = NO_TEXTURE;
+            }
+            ++n;
+            px0 = (std::min)(px0, px);
+            py0 = (std::min)(py0, py);
+            px1 = (std::max)(px1, px);
+            py1 = (std::max)(py1, py);
+        }
+    if (n) {
+        touch(px0, py0);
+        touch(px1, py1);
+        upload(px0, py0, px1 + 1, py1 + 1);
+    }
+    return n;
 }
 
 void ground_relief(const short* from, const short* to, int gw, int gh, int cx0, int cy0, int cx1, int cy1, int z_lo,

@@ -159,6 +159,12 @@ bool ground_land_window(float x, float y, float reach, int level, int tolerance,
 // with a texture (-1: none); `restore` puts the original heights and colours back - with `land`, the
 // land it describes where the original is under the liquid.
 void ground_lower(float x, float y, float radius, int bed, int texture, bool restore, const LandBack* land = nullptr);
+// The Water tool's right button, after a dab gave the GRID cells back: a pixel whose original picture shows a cell that
+// stands now at the level it shows there (`level(cx, cy)`: the cell's level, -1 off the GRID) gets its original depth
+// whole - inside the brush's circle (x, y, radius), and near it where `given(cx, cy)` (the dab gave that cell back; its
+// colour too). The picture and the GRID come back together. The pixels changed.
+int ground_depth_follow_cells(float x, float y, float radius, const std::function<int(int, int)>& level,
+                              const std::function<bool(int, int)>& given);
 // The GRID cell cx, cy given back as land at `level` by the Water tool during a stroke (where the original
 // is under a liquid): the picture and the ground's own colours there are flat ground lit as such, and the
 // relief lights it from there (the picture's light cell is part of the stroke's step).

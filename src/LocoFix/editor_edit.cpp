@@ -9904,6 +9904,7 @@ void ground_dab(float sx, float sy, bool first) {
     if (first) track = track_cells();
     const int cx0 = (std::max)(0, static_cast<int>((sx - r) / 8)), cx1 = (std::min)(grid_width() - 1, static_cast<int>((sx + r) / 8));
     const int cy0 = (std::max)(0, static_cast<int>((sy - r) / 8)), cy1 = (std::min)(grid_height() - 1, static_cast<int>((sy + r + 240) / 8));
+    std::set<rail::Cell> back_now;   // the right button: the cells this dab gave back
     for (int cy = cy0; cy <= cy1; ++cy)
         for (int cx = cx0; cx <= cx1; ++cx) {
             const rail::Cell c{cx, cy};
@@ -9931,9 +9932,17 @@ void ground_dab(float sx, float sy, bool first) {
             }
             g_gstroke.grid_before.emplace(c, now);
             set_ground_cell(cx, cy, want);
+            if (g_gstroke.erase) back_now.insert(c);
         }
-    // the right button or Shift: the tiles of the squares left dry go when the stroke ends
-    if (g_gstroke.erase) return;
+    // the right button or Shift: the picture's depth comes back with the cells (ground_depth_follow_cells); the tiles of
+    // the squares left dry go when the stroke ends
+    if (g_gstroke.erase) {
+        ground_depth_follow_cells(
+            sx, sy, r,
+            [](int cx, int cy) { return cx < 0 || cy < 0 || cx >= grid_width() || cy >= grid_height() ? -1 : static_cast<int>(ground_cell(cx, cy)); },
+            [&](int cx, int cy) { return back_now.count({cx, cy}) > 0; });
+        return;
+    }
     // the tiles of the kind over the brush, where missing; a square with another kind's tile loses it
     // (water_dab_squares), so painting one water over another replaces it
     water_dab_squares(sx, sy, r, g_gstroke.level, g_gstroke.tiles, g_gstroke.others, [&](int i, int j, bool taken) {
