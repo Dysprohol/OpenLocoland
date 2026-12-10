@@ -295,7 +295,14 @@ def main():
     p.add_argument("--x86", metavar="PYTHON",
                    help="also a 32-bit Setup, build\\release\\Setup-x86.exe, frozen by this 32-bit Python (python.exe "
                         "of a venv with the pinned packages)")
+    p.add_argument("--x86-pins", metavar="FILE",
+                   help="only write the pinned packages the 32-bit build needs (tools\\requirements-release.txt but "
+                        "X86_NOT_NEEDED) to FILE, for pip install -r in its venv, and stop")
     a = p.parse_args()
+    if a.x86_pins:
+        with open(a.x86_pins, "w", encoding="utf-8") as f:
+            f.write("".join(f"{n}=={v}\n" for n, v in pins().items() if n not in X86_NOT_NEEDED))
+        return
     if a.x86:
         check_x86(a.x86)
     ver = version()
