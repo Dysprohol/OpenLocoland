@@ -1068,6 +1068,10 @@ ends the repair within 50 px; with no point of its army the old point stays (the
 hold it. LocoFix.log says each pick (`repair:` lines, with each searched point's cost and the searches' time); a
 class of two points cost 0.1 ms on POLIGON and 0.4-0.8 ms on a 2048 x 2048 map with some 30 trains (the rig,
 2026-12-10), once per key press or per AI train starting a repair (and its 3 s retries while it stands).
+When the player has no repair point of their own, R says so on the message lines of the train's army's player, as
+the scripts' `MessageText` (script 114, 0x4325b0 with a `String*` and the place as floats): `[Editor]
+PlayRepairCapture` going to a neutral one (its place is the line's click), `PlayRepairNone` with none to go to or
+only a ruin. Not in a match: a message's line is an object of the world, made there for one machine's player only.
 
 **Fire on damaged cars**: at half hp `Object_SetHp` (0x44a840) starts ANI_WOUND, whose child is
 for every car and gun the fire generator VID 300 - a Linker (B_LINKER, `Linker.parent` +0x80) that

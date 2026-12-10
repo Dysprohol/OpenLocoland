@@ -2664,6 +2664,10 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       its point when a train needs one (`repair_choice.cpp`, `game/maps/script/trainstact.lgc.patch`, extern 188
       `RepairPointFor`; in a match `mp.cpp`'s `C_REPAIR` runs the same rule). A map with at most one point of each
       kind - every mission - plays as before.
+  260. R says when the player has no repair point of their own (engine.md "The repair point a train goes to"): "NO
+      REPAIR POINT OF YOURS - THE TRAIN GOES TO CAPTURE ONE!" when it sends the train to a neutral one, "NO REPAIR
+      POINT OF YOURS!" when there is none to go to; before, R did nothing there without a word (`[Editor]
+      PlayRepairCapture`, `PlayRepairNone`, every pack; not in a network match).
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

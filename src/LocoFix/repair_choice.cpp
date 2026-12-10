@@ -26,14 +26,17 @@
 // of a match, where the key is a command of its army that runs here at the turn's step (mp.cpp's C_REPAIR). The
 // search writes the train's route (Engine.path) - put back after the measuring - and the search's own globals, which
 // every search sets again.
+#include "editor_text.h"
 #include "patch.h"
 
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <string>
 #include <windows.h>
 
 bool mp_repair_command(void* train);   // mp.cpp: in a match's input phase, the key's command is queued (true)
+bool mp_on();                          // mp.cpp: the network mode
 
 namespace {
 
@@ -44,11 +47,14 @@ constexpr uintptr_t ENGINE_GET_FIRST = 0x409570;        // Engine method -> the 
 constexpr uintptr_t RAILMAP_NEAREST_DOT_3D = 0x4350e0;  // RailMap method (int x, y, z) -> RailDot
 constexpr uintptr_t RAILPOS_ROUTE_LENGTH = 0x4352e0;    // RailPos method (goalDot, goal, command, engine) -> cost
 constexpr uintptr_t SCRIPT_PUSH_OBJECT = 0x4427b0;      // Script method (object)
+constexpr uintptr_t MESSAGE_TEXT = 0x4325b0;            // Player method (String* text, float x, y): script 114
 constexpr uintptr_t G_WORLD = 0x4a9d38;
 constexpr uintptr_t G_RAIL_MAP = 0x5ced30;
 
 constexpr int EXTERN_REPAIR_POINT_FOR = 188;   // RepairPointFor(int unit): trainstact.lgc.patch
 constexpr size_t WORLD_SCRIPT = 0x14c, WORLD_SCRIPT_COUNT = 0x150, WORLD_SCRIPT_VALUES = 0x158;
+constexpr size_t WORLD_PLAYERS = 0x220;        // Player*[4], by army
+constexpr float NO_PLACE = -999999.0f;         // a message with no place on the map (the scripts' -999999)
 constexpr size_t W_LAYERS = 0x4c, LIST_SIZE = 0x10, LIST_COUNT = 0x4, LIST_ITEMS = 0xc;
 constexpr int LAYERS = 13;                     // FindNearestSprite's layers 0-12
 constexpr size_t O_VID = 0x1c, O_FLAGS = 0x28, O_X = 0x30, O_Y = 0x34, O_Z = 0x38, O_UPLINK = 0x44;
@@ -69,6 +75,7 @@ using Dot_t = uint8_t*(__fastcall*)(uint8_t* map, void* edx, int x, int y, int z
 using Route_t = int(__fastcall*)(uint8_t* pos, void* edx, uint8_t* dot, uint8_t* goal, int command, uint8_t* engine);
 using PushObject_t = void(__fastcall*)(uint8_t* script, void* edx, uint8_t* object);
 using Go_t = int(__fastcall*)(uint8_t* engine, void* edx);
+using MessageText_t = void(__fastcall*)(uint8_t* player, void* edx, char** text, float x, float y);
 
 struct Value {   // a value of the script's stack, as script_value.h has it
     uint8_t flags;   // 0x10: an object
@@ -204,11 +211,30 @@ void log_pick(const char* who, uint8_t* car, const Pick& p) {
 
 Go_t g_go = nullptr;
 
+// What the key R does when the player has no repair point of their own, said on the message lines of the train's
+// army's player, as the scripts' MessageText does: going to a neutral one, which a map may let them capture (its
+// place is the line's click), or none to go to (a ruin repairs nobody either). Not in a match: a message's line is
+// an object of the world, made for one machine's player only.
+void tell(uint8_t* car, const Pick& p) {
+    if (mp_on() || (p.point && p.klass[0] == 'o')) return;   // the own point: nothing to tell
+    const int army = army_of(car);
+    uint8_t* player = at<uint8_t*>(world(), WORLD_PLAYERS + 4 * army);
+    if (!player) return;
+    const bool capture = p.point && p.klass[0] == 'n';
+    static std::string text;
+    text = capture ? ui_text("PlayRepairCapture", "NO REPAIR POINT OF YOURS - THE TRAIN GOES TO CAPTURE ONE!")
+                   : ui_text("PlayRepairNone", "NO REPAIR POINT OF YOURS!");
+    char* chars = text.data();
+    reinterpret_cast<MessageText_t>(MESSAGE_TEXT)(player, nullptr, &chars, capture ? at<float>(p.point, O_X) : NO_PLACE,
+                                                  capture ? at<float>(p.point, O_Y) : NO_PLACE);
+}
+
 // Train_GoToNearestRepair (thiscall Engine*): the key R of the flagman's train, and mp.cpp's C_REPAIR.
 int __fastcall go_to_repair(uint8_t* car, void*) {
     if (mp_repair_command(car)) return 0;
     const Pick p = pick_point(car, false);
     log_pick("the key R:", car, p);
+    tell(car, p);
     if (!p.point) return 0;
     reinterpret_cast<Move_t>(ENGINE_MOVE_TO_POINT)(car, nullptr, at<float>(p.point, O_X), at<float>(p.point, O_Y),
                                                    at<float>(p.point, O_Z), 0, 0);
