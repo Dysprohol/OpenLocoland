@@ -1262,7 +1262,8 @@ def scripts_case(res_path, work, case, mods, expected):
 def build_test_host():
     os.makedirs(OUT_DIR, exist_ok=True)
     source = os.path.join(HERE, "test_mods.cpp")
-    headers = [os.path.join(REPO, "src", "LocoFix", h) for h in ("mods_merge.h", "vid_sizes.h", "mod_json.h", "mod_fields.h", "mod_scripts.h")]
+    headers = [os.path.join(REPO, "src", "LocoFix", h) for h in ("mods_merge.h", "vid_sizes.h", "mod_json.h", "mod_fields.h", "mod_scripts.h",
+                                                                 "mods_zips.h", "zip_read.h", "zip_read.cpp")]
     if os.path.isfile(TEST_EXE) and os.path.getmtime(TEST_EXE) >= max(os.path.getmtime(f) for f in [source] + headers):
         return
     bat = vcvars32()
@@ -1273,7 +1274,7 @@ def build_test_host():
         f.write("@echo off\r\n")
         f.write(f'call "{bat}" >nul || exit /b 1\r\n')
         f.write(f'cd /d "{OUT_DIR}"\r\n')
-        f.write(f'cl /nologo /O2 /MT /EHsc /utf-8 /W4 /std:c++17 "{source}" /Fe:test_mods.exe\r\n')
+        f.write(f'cl /nologo /O2 /MT /EHsc /utf-8 /W4 /std:c++17 "{source}" "{headers[-1]}" /Fe:test_mods.exe\r\n')
     result = subprocess.run(["cmd", "/c", script], capture_output=True, text=True, errors="replace")
     if result.returncode != 0:
         sys.exit("test host build failed:\n" + result.stdout + result.stderr)
@@ -1626,6 +1627,232 @@ def use_case(work, case, layout, expected):
     return not problems
 
 
+# ---- mods and maps as zips (src/LocoFix/mods_zips.h, tools/mods_zips.py; docs/dev/mods.md "Mods as zips") ----
+
+def example_files(name, top=None):
+    """The files of examples\\mods\\<name> as a zip's entries {name in the zip: bytes}, under `top`/ (default: the
+    mod's own name; "" for the zip's root)."""
+    folder = os.path.join(REPO, "examples", "mods", name)
+    top = name if top is None else top
+    out = {}
+    for base, _, files in os.walk(folder):
+        for f in sorted(files):
+            path = os.path.join(base, f)
+            rel = os.path.relpath(path, folder).replace("\\", "/")
+            with open(path, "rb") as fh:
+                out[(top + "/" if top else "") + rel] = fh.read()
+    return out
+
+
+def with_version(files, top, version):
+    """`files` with the mod.ini under `top`/ saying version=`version`."""
+    out = dict(files)
+    key = top + "/mod.ini"
+    text = out[key].decode("utf-8").replace("version=1.0", "version=" + version)
+    out[key] = text.encode("utf-8")
+    return out
+
+
+def zip_bytes(entries):
+    """A zip of `entries` {name: bytes}, deflated, the names as given (a "../" too)."""
+    import io
+    import zipfile
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, data in entries.items():
+            z.writestr(zipfile.ZipInfo(name, (2026, 12, 10, 12, 0, 0)), data, zipfile.ZIP_DEFLATED)
+    return buf.getvalue()
+
+
+def damaged(entries):
+    """A zip whose first file's packed data has a byte changed: read, but not unpacked (CRC or inflate)."""
+    z = bytearray(zip_bytes(entries))
+    name_len, extra = struct.unpack_from("<HH", z, 26)
+    z[30 + name_len + extra + 2] ^= 0x55
+    return bytes(z)
+
+
+MAP_FILES = {"brief.lst": b"brief.txt\r\n", "brief.txt": b"A test map\r\n", "win.txt": b"Won\r\n"}
+
+
+def test_map(name, top=None, mods=None):
+    """A small custom map's files (the stand-in taker does not read them) as a zip's entries, with mods it brings along."""
+    top = name if top is None else top
+    p = top + "/" if top else ""
+    out = {p + name + ".map": b"MAP " + name.encode(), p + name + ".lgc": b"// title: " + name.upper().encode() + b"\r\n",
+           p + name + ".vid": b"VID" * 100, p + "hiscores": b"not the map's", p + "tools.bat": b"@echo off\r\n"}
+    out.update({p + k: v for k, v in MAP_FILES.items()})
+    for mod_name in mods or []:
+        out.update({p + "mods/" + k: v for k, v in example_files(mod_name).items()})
+    return out
+
+
+def folder_of(name, version=None):
+    """An example mod as a folder layout {file: bytes} for write_case (mod.ini's version changed when given)."""
+    files = {k.split("/", 1)[1]: v for k, v in example_files(name).items()}
+    if version:
+        files["mod.ini"] = files["mod.ini"].decode("utf-8").replace("version=1.0", "version=" + version).encode("utf-8")
+    return files
+
+
+# case -> {"mods": {folder: files}, "maps": {folder: files}, "zips": {"mods\\x.zip": bytes}, "kept": {"mods\\.zips\\x": bytes}},
+#         the log's lines of the first start, those of the second, "not taken" of the two
+ZIP_CASES = {
+    "zip-alone": ({"zips": {"mods\\gear-car.zip": zip_bytes(example_files("gear-car"))}}, [
+        "mods\\gear-car.zip: the mod gear-car taken in: mods\\gear-car",
+        "mods\\gear-car.zip: moved to mods\\.zips\\gear-car.zip"], [], (0, 0)),
+    "zip-root": ({"zips": {"mods\\My Lamps.zip": zip_bytes(example_files("night-lamps", ""))}}, [
+        "mods\\My Lamps.zip: the mod My Lamps taken in: mods\\My Lamps",
+        "mods\\My Lamps.zip: moved to mods\\.zips\\My Lamps.zip"], [], (0, 0)),
+    "zip-same-folder": ({"mods": {"gear-car": folder_of("gear-car")}, "zips": {"mods\\gear-car.zip": zip_bytes(example_files("gear-car"))}}, [
+        "mods\\gear-car.zip: the mod gear-car is in mods\\gear-car already, the same files",
+        "mods\\gear-car.zip: moved to mods\\.zips\\gear-car.zip"], [], (0, 0)),
+    "zip-newer": ({"mods": {"gear-car": dict(folder_of("gear-car"), **{"objects.tsv": b"nvid\tmaxHp\n"})},
+                   "zips": {"mods\\gear-car.zip": zip_bytes(with_version(example_files("gear-car"), "gear-car", "1.1"))}}, [
+        "mods\\gear-car.zip: the mod gear-car taken in: its version 1.1 replaces 1.0 in mods\\gear-car, the old folder is kept as "
+        "mods\\.zips\\gear-car 1.0",
+        "mods\\gear-car.zip: moved to mods\\.zips\\gear-car.zip"], [], (0, 0)),
+    "zip-not-newer": ({"mods": {"gear-car": dict(folder_of("gear-car"), **{"objects.tsv": b"nvid\tmaxHp\n"})},
+                       "zips": {"mods\\gear-car.zip": zip_bytes(example_files("gear-car"))}}, [
+        "mods\\gear-car.zip: the mod gear-car not taken: mods\\gear-car has other files and is not older (1.0, the zip's 1.0) - rename or "
+        "remove that folder, and the game takes the zip in at its next start",
+        "mods\\gear-car.zip: stays where it is (not all of it taken in)"], "same", (1, 1)),
+    "zip-older": ({"mods": {"gear-car": folder_of("gear-car", "2.0")},
+                   "zips": {"mods\\gear-car.zip": zip_bytes(example_files("gear-car"))}}, [
+        "mods\\gear-car.zip: the mod gear-car not taken: mods\\gear-car has other files and is not older (2.0, the zip's 1.0) - rename or "
+        "remove that folder, and the game takes the zip in at its next start",
+        "mods\\gear-car.zip: stays where it is (not all of it taken in)"], "same", (1, 1)),
+    "zip-not-a-mod": ({"mods": {"textures": {"grass.png": b"PNG"}},
+                       "zips": {"mods\\textures.zip": zip_bytes({"textures/mod.ini": b"[mod]\nname=T\nversion=1.0\n"})}}, [
+        "mods\\textures.zip: the mod textures not taken: mods\\textures is there and is not a mod - rename or remove it, and the game "
+        "takes the zip in at its next start",
+        "mods\\textures.zip: stays where it is (not all of it taken in)"], "same", (1, 1)),
+    "zip-two-versions": ({"zips": {"mods\\a.zip": zip_bytes(example_files("gear-car")),
+                                   "mods\\b.zip": zip_bytes(with_version(example_files("gear-car"), "gear-car", "1.2"))}}, [
+        "mods\\a.zip: the mod gear-car (1.0) not needed: mods\\b.zip has a newer one (1.2)",
+        "mods\\a.zip: moved to mods\\.zips\\a.zip",
+        "mods\\b.zip: the mod gear-car taken in: mods\\gear-car",
+        "mods\\b.zip: moved to mods\\.zips\\b.zip"], [], (0, 0)),
+    "zip-two-same": ({"zips": {"mods\\a.zip": zip_bytes(example_files("gear-car")), "mods\\b.zip": zip_bytes(example_files("gear-car"))}}, [
+        "mods\\a.zip: the mod gear-car taken in: mods\\gear-car",
+        "mods\\a.zip: moved to mods\\.zips\\a.zip",
+        "mods\\b.zip: the mod gear-car is the same as in mods\\a.zip",
+        "mods\\b.zip: moved to mods\\.zips\\b.zip"], [], (0, 0)),
+    "zip-two-differ": ({"zips": {"mods\\a.zip": zip_bytes(example_files("gear-car")),
+                                 "mods\\b.zip": zip_bytes(dict(example_files("gear-car"), **{"gear-car/objects.tsv": b"nvid\tmaxHp\n"}))}}, [
+        "mods\\a.zip: the mod gear-car not taken: mods\\b.zip has it too, the same version (1.0) with other files - keep one of the two zips",
+        "mods\\a.zip: stays where it is (not all of it taken in)",
+        "mods\\b.zip: the mod gear-car not taken: mods\\a.zip has it too, the same version (1.0) with other files - keep one of the two zips",
+        "mods\\b.zip: stays where it is (not all of it taken in)"], "same", (2, 2)),
+    "zip-map": ({"zips": {"mods\\SeaShore.zip": zip_bytes(test_map("SeaShore", mods=["gear-car"]))}}, [
+        "mods\\SeaShore.zip: SeaShore: 2 file(s) left in the zip, not a map's data: SeaShore/hiscores, SeaShore/tools.bat",
+        "mods\\SeaShore.zip: the map SeaShore taken in: maps\\SeaShore",
+        "mods\\SeaShore.zip: moved to mods\\.zips\\SeaShore.zip"], [], (0, 0)),
+    "zip-map-in-maps": ({"zips": {"maps\\Spiral.zip": zip_bytes(test_map("Spiral", top=""))}}, [
+        "maps\\Spiral.zip: Spiral: 2 file(s) left in the zip, not a map's data: hiscores, tools.bat",
+        "maps\\Spiral.zip: the map Spiral taken in: maps\\Spiral",
+        "maps\\Spiral.zip: moved to maps\\.zips\\Spiral.zip"], [], (0, 0)),
+    "zip-map-there": ({"maps": {"Spiral": {"Spiral.map": b"MAP Spiral, edited"}}, "zips": {"maps\\Spiral.zip": zip_bytes(test_map("Spiral"))}}, [
+        "maps\\Spiral.zip: Spiral: 2 file(s) left in the zip, not a map's data: Spiral/hiscores, Spiral/tools.bat",
+        "maps\\Spiral.zip: the map Spiral not taken: maps\\Spiral has other files",
+        "maps\\Spiral.zip: stays where it is (not all of it taken in)"], "same", (1, 1)),
+    "zip-pack": ({"zips": {"mods\\pack.zip": zip_bytes(dict({"pack/readme.md": b"read me"},
+                                                            **{"pack/" + k: v for k, v in dict(example_files("gear-car"), **example_files("night-lamps")).items()},
+                                                            **test_map("Duel")))}}, [
+        "mods\\pack.zip: Duel: 2 file(s) left in the zip, not a map's data: Duel/hiscores, Duel/tools.bat",
+        "mods\\pack.zip: the map Duel taken in: maps\\Duel",
+        "mods\\pack.zip: the mod gear-car taken in: mods\\gear-car",
+        "mods\\pack.zip: the mod night-lamps taken in: mods\\night-lamps",
+        "mods\\pack.zip: 1 file(s) of no mod or map left in the zip: pack/readme.md",
+        "mods\\pack.zip: moved to mods\\.zips\\pack.zip"], [], (0, 0)),
+    "zip-not-data": ({"zips": {"mods\\mortar-test.zip": zip_bytes(dict(example_files("mortar-test"), **{"mortar-test/cleanup.bat": b"del *.vid\r\n",
+                                                                                                         "mortar-test/run.exe": b"MZ"}))}}, [
+        "mods\\mortar-test.zip: mortar-test: 6 file(s) left in the zip, not a mod's data: mortar-test/model/make_texture.py, "
+        "mortar-test/model/mortar_gun.blend, mortar-test/model/render_mortar_gun.py, mortar-test/model/to_vid.py, mortar-test/cleanup.bat, ...",
+        "mods\\mortar-test.zip: the mod mortar-test taken in: mods\\mortar-test",
+        "mods\\mortar-test.zip: moved to mods\\.zips\\mortar-test.zip"], [], (0, 0)),
+    "zip-unsafe": ({"zips": {"mods\\up.zip": zip_bytes(dict(example_files("gear-car"), **{"gear-car/../../evil.txt": b"x"})),
+                             "mods\\drive.zip": zip_bytes(dict(example_files("gear-car"), **{"C:/evil.txt": b"x"})),
+                             "mods\\device.zip": zip_bytes(dict(example_files("gear-car"), **{"gear-car/con.txt": b"x"})),
+                             "mods\\absolute.zip": zip_bytes(dict(example_files("gear-car"), **{"/evil.txt": b"x"}))}}, [
+        "mods\\absolute.zip: not taken - a file's name in it points outside its folder, to a drive or a device: /evil.txt",
+        "mods\\device.zip: not taken - a file's name in it points outside its folder, to a drive or a device: gear-car/con.txt",
+        "mods\\drive.zip: not taken - a file's name in it points outside its folder, to a drive or a device: C:/evil.txt",
+        "mods\\up.zip: not taken - a file's name in it points outside its folder, to a drive or a device: gear-car/../../evil.txt"],
+                   "same", (4, 4)),
+    "zip-damaged": ({"zips": {"mods\\cut.zip": zip_bytes(example_files("gear-car"))[:200],
+                              "mods\\bad.zip": damaged(example_files("gear-car"))}}, [
+        "mods\\bad.zip: not taken - the zip is damaged",
+        "mods\\cut.zip: not taken - it is not a zip file"], "same", (2, 2)),
+    "zip-neither": ({"zips": {"mods\\backup.zip": zip_bytes({"notes/readme.txt": b"mine"})}}, [
+        "mods\\backup.zip: no mod or map in it (no mod.ini, mod.json or .map) - left as it is"], "same", (0, 0)),
+    "zip-put-away-again": ({"kept": {"mods\\.zips\\gear-car.zip": b"an older zip"},
+                            "zips": {"mods\\gear-car.zip": zip_bytes(example_files("gear-car"))}}, [
+        "mods\\gear-car.zip: the mod gear-car taken in: mods\\gear-car",
+        "mods\\gear-car.zip: moved to mods\\.zips\\gear-car (2).zip"], [], (0, 0)),
+}
+
+
+def tree(folder):
+    """{relative path: bytes} of every file under `folder`, and every empty folder as path\\ -> None."""
+    out = {}
+    for base, dirs, files in os.walk(folder):
+        for f in files:
+            with open(os.path.join(base, f), "rb") as fh:
+                out[os.path.relpath(os.path.join(base, f), folder)] = fh.read()
+        if not dirs and not files:
+            out[os.path.relpath(base, folder) + "\\"] = None
+    return out
+
+
+def zip_case(work, case, layout, first, second, counts):
+    """One case of ZIP_CASES: the same game folder taken in by both, twice; True when the lines, the counts and the
+    folders agree and are what is expected."""
+    import mods_zips
+    games = {}
+    for side in ("c", "py"):
+        game = os.path.join(work, case, side)
+        if os.path.isdir(os.path.join(work, case)) and side == "c":
+            shutil.rmtree(os.path.join(work, case))
+        write_case(os.path.join(game, "mods"), layout.get("mods", {}))
+        write_case(os.path.join(game, "maps"), layout.get("maps", {}))
+        os.makedirs(os.path.join(game, "mods"), exist_ok=True)
+        os.makedirs(os.path.join(game, "maps"), exist_ok=True)
+        for rel, data in dict(layout.get("zips", {}), **layout.get("kept", {})).items():
+            os.makedirs(os.path.dirname(os.path.join(game, rel)), exist_ok=True)
+            with open(os.path.join(game, rel), "wb") as f:
+                f.write(data)
+        games[side] = game
+    problems, shown_lines = [], []
+    for run, expected, count in ((1, first, counts[0]), (2, first if second == "same" else second, counts[1])):
+        r = subprocess.run([TEST_EXE, "--zips", games["c"]], capture_output=True, text=True, encoding="utf-8")
+        if r.returncode != 0:
+            raise SystemExit(f"test_mods.exe --zips failed: {r.stderr}")
+        c = r.stdout.splitlines()
+        py, left = mods_zips.take(games["py"], mods_zips.copy_map(games["py"]))
+        py = py + [f"not taken {left}"]
+        if c != py:
+            problems.append(f"start {run}: the lines differ:\n  C++:    " + "\n          ".join(c) + "\n  Python: " + "\n          ".join(py))
+        if py != expected + [f"not taken {count}"]:
+            problems.append(f"start {run}: expected:\n          " + "\n          ".join(expected + [f"not taken {count}"]))
+        tc, tp = tree(games["c"]), tree(games["py"])
+        if tc != tp:
+            problems.append(f"start {run}: the folders differ: only C++ {sorted(set(tc) - set(tp))}, only Python {sorted(set(tp) - set(tc))}, "
+                            f"other bytes {sorted(k for k in set(tc) & set(tp) if tc[k] != tp[k])}")
+        if run == 1:
+            after_first = tp
+            shown_lines = py
+        elif tp != after_first:
+            problems.append("the second start changed the folders")
+        outside = [k for k in tp if not (k.startswith("mods\\") or k.startswith("maps\\"))]
+        if outside:
+            problems.append(f"written outside mods\\ and maps\\: {outside}")
+    print(f"{case}: {'ok' if not problems else 'FAILED'}" + "".join("\n  " + p for p in problems))
+    for line in shown_lines:
+        print("    " + line)
+    return not problems
+
+
 def main(argv):
     sample = None
     if "--restool-sample" in argv[:-1]:   # a folder RESTool's Unpack wrote for this objects.res: compared byte for byte
@@ -1767,6 +1994,9 @@ def main(argv):
         cases[case] = None
     for case, (layout, expected) in LEVEL_CASES.items():
         failures += not level_case(res_path, work, case, layout, expected)
+        cases[case] = None
+    for case, (layout, first, second, counts) in ZIP_CASES.items():
+        failures += not zip_case(work, case, layout, first, second, counts)
         cases[case] = None
     cases["fields"] = None
     print(f"{len(cases) - failures} of {len(cases)} cases agree")

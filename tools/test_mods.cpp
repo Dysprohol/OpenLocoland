@@ -12,6 +12,7 @@
 // Exit code 2 when objects.res cannot be read.
 #include "../src/LocoFix/mod_scripts.h"
 #include "../src/LocoFix/mods_merge.h"
+#include "../src/LocoFix/mods_zips.h"
 
 #include <cstdio>
 
@@ -125,8 +126,41 @@ int plain_numbers_main(char** argv) {
     return 0;
 }
 
+// test_mods.exe --zips <game folder>: the zips of its mods\ and maps\ taken in (mods_zips.h take), a map by a plain copy into
+// maps\<name>\ (the game's taker is the editor's import, editor_exchange.cpp, tried in the test rig): the log's lines,
+// then "not taken <n>" (tools/test_mods.py does the same with tools/mods_zips.py).
+int zips_main(char** argv) {
+    std::string game = argv[2];
+    if (game.back() != '\\') game += '\\';
+    const auto copy_map = [&](const mods_zips::Thing& t, std::string& line) {
+        const std::string dir = game + "maps\\" + t.id;
+        if (!mods_zips::exists(dir)) {
+            for (const zipfile::Entry& e : t.data)
+                if (!mods_zips::write_whole(dir + "\\" + e.name, e.data)) {
+                    line = "the map " + t.id + " not taken: maps\\" + t.id + " cannot be written";
+                    return mods_zips::Outcome::Waits;
+                }
+            line = "the map " + t.id + " taken in: maps\\" + t.id;
+            return mods_zips::Outcome::Taken;
+        }
+        bool same = true;
+        for (const zipfile::Entry& e : t.data) {
+            std::string there;
+            same = same && mods_merge::read_file(dir + "\\" + e.name, there) && there == e.data;
+        }
+        line = same ? "the map " + t.id + " is in maps\\" + t.id + " already, the same files"
+                    : "the map " + t.id + " not taken: maps\\" + t.id + " has other files";
+        return same ? mods_zips::Outcome::Same : mods_zips::Outcome::Waits;
+    };
+    const mods_zips::Result r = mods_zips::take(game, copy_map);
+    for (const std::string& line : r.lines) std::printf("%s\n", line.c_str());
+    std::printf("not taken %u\n", static_cast<unsigned>(r.not_taken));
+    return 0;
+}
+
 int main(int argc, char** argv) {
     if (argc == 3 && std::string(argv[1]) == "--plain-numbers") return plain_numbers_main(argv);
+    if (argc == 3 && std::string(argv[1]) == "--zips") return zips_main(argv);
     if (argc == 4 && std::string(argv[1]) == "--scripts") return scripts_main(argv);
     if (argc == 6 && std::string(argv[1]) == "--level") return level_main(argv);
     if (argc == 5 && std::string(argv[1]) == "--map-mods") return map_mods_main(argv);
