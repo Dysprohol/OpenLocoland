@@ -3060,11 +3060,17 @@ CarPlan plan_car_at(float sx, float sy);
 extern bool g_random_turn;   // the placing helps' TURN (below)
 extern int g_random_direction;
 void roll_turn();
+constexpr float ON_TRACK = 8;   // px on the screen: the cursor is on the track there
+
 CarPlan plan_car(POINT mouse) {
     uint8_t* w = world();
     const float sx = at<float>(w, W_CAMERA_X) + mouse.x, sy = at<float>(w, W_CAMERA_Y) + mouse.y;
     CarPlan p = plan_car_at(sx, sy);
     if (p.couple_to || p.other_army) return p;
+    // the cursor on a track (a few px from it): the car goes there - not to the end of a train on the next track, which
+    // with tracks 25 px apart is within END_SNAP of a point of this one (rig 2026-12-10: a car clicked onto the lower
+    // of two tracks 25 px apart went to the end of the train on the upper one)
+    if (p.ok && p.spot.found && p.spot.gap <= ON_TRACK) return p;
     // none met along the rails: the end the cursor is at - not when the cursor is on that train's own track, where the
     // reach along the rails decides alone (on a vertical track END_SNAP's 32 px on the screen are 48 along the rails, so a
     // car went to one end of a train from farther than to the other, and was refused there - 2026-12-09)
