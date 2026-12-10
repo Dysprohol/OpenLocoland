@@ -2472,6 +2472,11 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       an object's whole flags. The check before a match also covers the mods' scripts joined into the level
       (`mods\.merged\scripts\`). A match's scripts get `cheats.lgc` whatever the launcher's Cheats says (one
       player's Cheats ended the match at its first step); outside a match the option works as before.
+  229. a network match: waiting for the other machine is not time this one owes (`mp.cpp` `run_steps`, `exchange`): a
+      step that stood waiting for the other machine's turn packet had that wait counted as steps owed, so the next
+      picture ran 2 steps, reached the next turn's edge early, waited again - and the game stayed at half the pictures
+      for the rest of the match (the host of the real match of 2026-12-09). The wait is left out; a stall of the
+      machine itself is still caught up. `LOCOFIX_MP_HOLD=<ms>` (tests): one side stands still once at step 400.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
