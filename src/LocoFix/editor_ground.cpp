@@ -1552,6 +1552,26 @@ float picture_shading(int px, int py) {
 // shows, the relief is the picture's own: painting keeps the picture's drawn light there (picture_shading), not the GRID's.
 constexpr float PICTURE_RELIEF = 2;
 
+// The right button's original at pixel i (px, py): the original picture's colour of the ground point the pixel shows now, and
+// that colour as the land keeps it. Where a Ground height or Water tool stroke moved the ground since the map was read, the
+// pixel shows another point than it did in the original picture - its original pixel is another ground's - and its height
+// texel is the stroke's: the colour comes from the original picture's pixel of the point it shows (the land's row of it,
+// land_index), relit for the slope the point has now against the one it had, as the relief relights the ground it moves. The
+// height texel stays: the right button takes the paint away, not the ground's shape. Until 2026-12-10 it put the original's
+// colour and height back pixel by pixel: on a hill raised since, the flat ground's height under the hill - the liquid next
+// to it drawn over the ground, ground of a hollow over the liquid in it - and the colours of the ground the hill hid (the
+// maintainer's paint on hills by a sheet of water, 2026-12-10).
+void original_shown(int px, int py, size_t i, const Grid& ground, bool land, uint16_t& colour, uint16_t& land_colour) {
+    colour = land_colour = g_original_pixels[i];
+    if (!land || g_heights[i] == g_original_heights[i]) return;
+    const float gx = px + g_left + 0.5f, gy = py + g_top + (g_heights[i] - 1026) / 8.0f;
+    const long long j = land_index(px, gx, gy);
+    if (j < 0) return;
+    land_colour = g_original_pixels[static_cast<size_t>(j)];
+    const float light = ground.z ? ground.light(gx, gy) / land_light().light(gx, gy) : 1.0f;
+    colour = lit(land_colour, (std::max)(0.55f, (std::min)(1.4f, light)));
+}
+
 void ground_paint(float x, float y, float radius, int texture, bool restore, float strength, bool hard, const short* grid, int gw,
                   int gh) {
     read_textures();
@@ -1568,7 +1588,9 @@ void ground_paint(float x, float y, float radius, int texture, bool restore, flo
         uint16_t c = 0;
         land_colour = 0;
         if (alpha != 0) {
-            c = restore ? g_original_pixels[i] : sample(g_textures[texture], px, py);
+            uint16_t original_land = 0;
+            if (restore) original_shown(px, py, i, ground, land, c, original_land);
+            else c = sample(g_textures[texture], px, py);
             // the texture lit as the relief lights the ground there (the point the pixel shows: its
             // screen row plus its height texel's level): painted flat, a hill or a slope lost its shading;
             // the land gets it lit for the GRID the land is kept for
@@ -1580,7 +1602,7 @@ void ground_paint(float x, float y, float radius, int texture, bool restore, flo
             const float gx = px + g_left + 0.5f, gy = py + g_top + pz;
             const bool relief = grid && !restore && std::fabs(pz - ground.at(gx, gy)) > PICTURE_RELIEF;
             const float relief_light = relief ? picture_shading(px, py) : 1.0f;
-            if (land) land_colour = restore || !grid ? c : lit(c, relief ? relief_light : land_light().light(gx, gy));
+            if (land) land_colour = restore ? original_land : !grid ? c : lit(c, relief ? relief_light : land_light().light(gx, gy));
             if (!restore && grid) c = lit(c, relief ? relief_light : ground.light(gx, gy));
             c = shade_kept(i, c);
         }
@@ -1596,7 +1618,6 @@ void ground_paint(float x, float y, float radius, int texture, bool restore, flo
             if (alpha < 255) a *= alpha / 255.0f;
             if (land) land_paint(px, py, i, land_colour, a);
             g_pixels[i] = blend(g_pixels[i], colour, a);
-            if (restore) g_heights[i] = static_cast<uint16_t>(g_heights[i] + (g_original_heights[i] - g_heights[i]) * a);
             if (a >= 0.5f) g_textures_of[i] = restore || alpha < 255 ? NO_TEXTURE : static_cast<uint8_t>(texture);
         }, hard);
         return;

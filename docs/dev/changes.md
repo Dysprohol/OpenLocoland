@@ -2640,6 +2640,11 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       liquid showed there on dry land, and the relief kept the offset for good. Now the depth comes back with the
       cell. Ground height's new mode REPAIR puts the picture's depth under the brush to the ground it shows, the
       colours and the GRID untouched, one step of the history, for maps an earlier build left so.
+  257. Paint's right button keeps the ground's shape (editor-ground.md "Paint the ground"; the maintainer, 2026-12-10).
+      It put back the original picture's colour and height pixel by pixel: on a hill raised or a hollow dug since the
+      map was read, the flat ground's depth - a liquid beside the hill drawn over it, the hollow's ground over its
+      liquid - and the colours the hill had hidden. It now takes the original's colour of the ground point the pixel
+      shows, relit for its slope, and leaves the depth as it is.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
