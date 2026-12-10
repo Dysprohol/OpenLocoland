@@ -36,8 +36,8 @@
 //   never waited for. A different hash is written to the log as DESYNC (LOCOFIX_MP_STRICT=1: the game ends).
 // - The interface's "the player is army 0" (docs/dev/lockstep-design.md, section 7), the local army's instead (as
 //   before for army 0): Player_CanSelect, Player_HandleMouse's own target, Player_CanBuild's money check (every
-//   army), the four enemy tests (through factions.cpp's g_factions_enemy_bits), and Train_GoToNearestRepair's mask
-//   (the train's own army - it runs in the simulation for both).
+//   army), and the four enemy tests (through factions.cpp's g_factions_enemy_bits). Train_GoToNearestRepair is
+//   repair_choice.cpp's always: the train's own army's repair points first, the same rule for both armies.
 // - PvP in the scripts: maps\script\pvp.lgc opens as pvp_on.lgc (#define PVP 1, options.cpp), pvp_tact.lgc has
 //   the match's rules and result; LocalArmy() (extern 199, restart.cpp) only picks the end screen. The script
 //   variables of this machine's own (the music, the Esc menu, the end screen, the registry's player) are left out of
@@ -266,6 +266,8 @@ void det_flush();                     // determinism.cpp: its log written out
 void desync_report(bool hosting, const std::string& facts, const std::wstring& ended, bool ask);   // report.cpp: the zip, the question
 extern "C" IMAGE_DOS_HEADER __ImageBase;
 
+void repair_choice_go(void* car);   // repair_choice.cpp
+
 namespace {
 
 constexpr uintptr_t G_WORLD = 0x4a9d38, G_OBJECT_MAP = 0x4a9c10, G_RAIL_MAP = 0x5ced30;
@@ -457,7 +459,7 @@ F5 o_move = nullptr;
 F4 o_setcmd = nullptr;
 F1 o_detach = nullptr, o_flagman = nullptr, o_depo_remove = nullptr, o_depo_pause = nullptr, o_depo_up = nullptr,
    o_depo_down = nullptr;
-F0 o_clear = nullptr, o_fire = nullptr, o_behave = nullptr, o_repair = nullptr;
+F0 o_clear = nullptr, o_fire = nullptr, o_behave = nullptr;
 F2 o_depo_replace = nullptr, o_barslot = nullptr;
 constexpr uintptr_t PLAYERBASE_SET_FLAGMAN = 0x42e060;
 
@@ -498,28 +500,13 @@ STUB1(depo_down, C_DEPO_DOWN)
 STUB0(clear, C_CLEAR)
 STUB0(fire, C_FIRE)
 STUB0(behave, C_BEHAVE)
-// Train_GoToNearestRepair looks for repair points (VID 104 / 105) of army 0 and 2 (GETSPRITE_ARMY0 | ARMY2 at
-// 0x408905 and 0x40892e); it runs in the simulation for both armies, so the mask follows the train's army.
-// (The command's execution goes through here too: execute's C_REPAIR used to call the original with army 0's masks,
-// so army 1's train went to army 0's repair point.)
-int repair_own(void* t, void* e) {
-    const uint32_t army = (at<uint32_t>(t, O_FLAGS) >> 10) & 3;
-    const uint32_t masks[2] = {0x40868u | (0x10000u << army), 0x40869u | (0x10000u << army)};
-    patch::write(0x408906, &masks[0], 4);
-    patch::write(0x40892f, &masks[1], 4);
-    if (g_log) {   // the point the engine will pick (its World_FindNearest, 0x420840, with the same masks and range)
-        using Find_t = void*(__fastcall*)(void* world, void* edx, uint32_t mask, float x, float y, float range);
-        void* point = nullptr;
-        for (uint32_t m : masks)
-            if (!point) point = reinterpret_cast<Find_t>(0x420840)(world(), nullptr, m, at<float>(t, 0x30), at<float>(t, 0x34), 15000.0f);
-        std::fprintf(g_log, "REPAIR train of army %u -> %s of army %d\n", army, point ? "a repair point" : "nothing",
-                     point ? static_cast<int>((at<uint32_t>(point, O_FLAGS) >> 10) & 3) : -1);
-    }
-    return o_repair(t, e);
-}
-int __fastcall s_repair(void* t, void* e) {
-    if (intercepting()) { enqueue(C_REPAIR, t, {}); return 0; }
-    return repair_own(t, e);
+// Train_GoToNearestRepair (the key R) is LocoFix's own always (repair_choice.cpp: the train's own army's repair points
+// first, the nearest by the route); in a match its key is a command of the train's army, queued here in the input
+// phase and run by execute's C_REPAIR at the turn's step, from the simulation's state alone.
+bool repair_command(void* train) {
+    if (!intercepting()) return false;
+    enqueue(C_REPAIR, train, {});
+    return true;
 }
 STUB2(depo_replace, C_DEPO_REPLACE)
 STUB2(barslot, C_BARSLOT)
@@ -747,7 +734,7 @@ void execute(const Command& c, unsigned step) {
     case C_DEPO_DOWN: o_depo_down(t, nullptr, a[0]); break;
     case C_FIRE: o_fire(t, nullptr); break;
     case C_BEHAVE: o_behave(t, nullptr); break;
-    case C_REPAIR: repair_own(t, nullptr); break;
+    case C_REPAIR: repair_choice_go(t); break;
     case C_BARSLOT: o_barslot(t, nullptr, a[0], a[1]); break;
     case C_TRAIN_DEATH:   // dokeys.lgc's Ctrl+D: every engine of the flagman's train, ACT_FIRST_ENGINE / ACT_NEXT_ENGINE
         if (F4 f = action_of(t)) {
@@ -875,6 +862,9 @@ bool send_message(const void* a, int na, const void* b = nullptr, int nb = 0) {
 }
 
 }  // namespace
+
+// repair_choice.cpp's key R: true when it became a command of the match (see repair_command)
+bool mp_repair_command(void* train) { return repair_command(train); }
 
 // A part of the match that could not go in (install_mp, and determinism.cpp's probe under it): every one is said in
 // LocoFix.log, and the match does not start - the game ends with the first of them as the reason (mp_register_class),
@@ -2673,7 +2663,6 @@ void install_mp() {
         {0x405250, {0x8B, 0x54, 0x24, 0x04, 0x56}, reinterpret_cast<void*>(&s_depo_down), reinterpret_cast<void**>(&o_depo_down), "Depo_MoveDown (mp)"},
         {0x407d70, {0x8B, 0x41, 0x1C, 0x8B, 0x80, 0x04, 0x04, 0x00, 0x00}, reinterpret_cast<void*>(&s_fire), reinterpret_cast<void**>(&o_fire), "Train_ToggleFire (mp)"},
         {0x44cb60, {0x8B, 0x41, 0x1C, 0x8B, 0x50, 0x10}, reinterpret_cast<void*>(&s_behave), reinterpret_cast<void**>(&o_behave), "Unit_ToggleBehave (mp)"},
-        {0x4088e0, {0x83, 0xEC, 0x08, 0x56, 0x8B, 0xF1}, reinterpret_cast<void*>(&s_repair), reinterpret_cast<void**>(&o_repair), "Train_GoToNearestRepair (mp)"},
         {0x430a10, {0x55, 0x8B, 0x6C, 0x24, 0x0C}, reinterpret_cast<void*>(&s_barslot), reinterpret_cast<void**>(&o_barslot), "Player_SetBarSlot (mp)"},
     };
     int hooked = 0;

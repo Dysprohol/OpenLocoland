@@ -27,6 +27,7 @@ void install_linked_phase();
 void install_mirrored();
 void install_adopt_command();
 void install_repair_fire();
+void install_repair_choice();
 void install_level_types();
 void install_side_flash();
 void install_lava_robots();
@@ -240,6 +241,7 @@ BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID) {
         install_mirrored();   // objects drawn turned over left to right (mirrored.cpp)
         install_adopt_command();
         install_repair_fire();   // a car repaired above half hp keeps none of its fires (repair_fire.cpp)
+        install_repair_choice();   // the key R and the enemy's AI: own repair points first, nearest by the route (repair_choice.cpp)
         install_side_flash();    // a side's capture flash tints the whole screen (side_flash.cpp)
         install_lava_robots();
         install_train_fold();

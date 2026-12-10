@@ -239,6 +239,13 @@ The missions play as they always did. Here is what changed:
 - **A steady frame rate** (60 at first) instead of the game using a whole processor core.
 - **Your progress carries over.** The first time you start OpenLocoland, it takes over the profile you
   had in the original: the missions won, the scores, the settings.
+- **R takes a damaged train to the right repair point.** R sends your selected train to be repaired.
+  Before, it went to the repair point nearest in a straight line, a neutral one too (which repairs none
+  of your cars), even when the rails took it all the way round the map. Now it goes to your own repair
+  point nearest by the track. Only when you have none does it go to the nearest neutral one (a map may
+  let you capture it as you come). The enemy's trains do the same: each goes to its side's repair point
+  nearest by the track when it needs one, no longer all to the same one. The missions play as before:
+  none of them has two repair points of one side.
 - **Fixes** of some crashes and mistakes of the original: a crash when the repair point took over an
   enemy car, crashes in some mission scripts, a car kind the factory could never build,
   the mouse stuck at the bottom of the screen on a second monitor placed left of or above the main

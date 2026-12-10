@@ -2654,6 +2654,16 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       says "chat" in a match and the info panel otherwise), it grows with the interface's size and narrows its font
       when a pack's words would not fit. Not in the editor, the menus or the Esc menu; while the chat is being written
       K is a letter of the line. Only a view: the clock and the keyboard, nothing of the simulation.
+  259. A damaged train goes to its own army's repair point nearest by the rails (engine.md "The repair point a train
+      goes to", BUGS.md F57; the maintainer, 2026-12-10: "own before the not captured, the same for everyone, it is a
+      repair of the game's mechanics", "the nearest one logically by the route"). The key R took the repair point
+      nearest in a straight line among the player's and the neutral ones alike, so a train could be sent to a
+      neutral point that repairs nobody, or across the map by the rails; the enemy's trains all went to one point
+      chosen at the level's start. Now, for every side: the own army's points first, the neutral ones only when it
+      has none, the ruins last, and among them the nearest by the engine's own route search; the enemy's AI picks
+      its point when a train needs one (`repair_choice.cpp`, `game/maps/script/trainstact.lgc.patch`, extern 188
+      `RepairPointFor`; in a match `mp.cpp`'s `C_REPAIR` runs the same rule). A map with at most one point of each
+      kind - every mission - plays as before.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

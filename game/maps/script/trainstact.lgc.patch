@@ -1,0 +1,47 @@
+--- maps/script/trainstact.lgc
++++ maps/script/trainstact.lgc
+@@ -1,1 +1,22 @@
++
++// OpenLocoland: a train that needs repairing goes to the repair point of its own army nearest to it by the route
++// it would drive, picked when it needs one (LocoFix, repair_choice.cpp; docs/dev/engine.md "Repair car and arsenal").
++// Before, every train went to the last repair point of the unit list, chosen once at the level's start.
++extern RepairPointFor(int unit) 188;
++int ai_repair_x[16]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0},
++    ai_repair_y[16]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
++
++// the point of train i: its army's nearest by the route; x, y (the old point) when RepairPointFor finds none
++RepairTarget(int i, int x, int y)
++{
++   int point;
++   point=RepairPointFor(ai_trains[i]);
++   if(point)
++   {
++      x=GetX(point);
++      y=GetY(point);
++   }
++   ai_repair_x[i]=x;
++   ai_repair_y[i]=y;
++}
+ 
+@@ -380,2 +401,3 @@
+                    ai_trains_task[i]=ATA_REPAIR;
++                   RepairTarget(i,EnemyMasterX,EnemyMasterY);
+                    ai_trains_time2[i]=0;
+@@ -744,3 +766,3 @@
+            {
+-               Action(ai_trains[i],ACT_MOVE,EnemyMasterX,EnemyMasterY);
++               Action(ai_trains[i],ACT_MOVE,ai_repair_x[i],ai_repair_y[i]);
+                ai_trains_time2[i]=GetTime();
+@@ -752,3 +774,6 @@
+                if( GetVid(104 ,VID_COUNT1)>0)
+-                  Action(ai_trains[i],ACT_MOVE,EnemyMasterX,EnemyMasterY);
++               {
++                  RepairTarget(i,EnemyMasterX,EnemyMasterY);
++                  Action(ai_trains[i],ACT_MOVE,ai_repair_x[i],ai_repair_y[i]);
++               }
+                else
+@@ -765,3 +790,3 @@
+           //починку
+-          if((SizeToZ(ai_trains[i],EnemyMasterX,EnemyMasterY)<50)
++          if((SizeToZ(ai_trains[i],ai_repair_x[i],ai_repair_y[i])<50)
+              ||

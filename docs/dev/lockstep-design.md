@@ -281,7 +281,7 @@ command of the local army for a later turn (`enqueue`). The executor calls the s
 | `C_DEPO_REPLACE`, `C_DEPO_REMOVE`, `C_DEPO_PAUSE`, `C_DEPO_UP`, `C_DEPO_DOWN` | the factory queue's functions | the factory panel |
 | `C_FIRE` | `Train_ToggleFire` 0x407d70 | Ctrl+A |
 | `C_BEHAVE` | `Unit_ToggleBehave` 0x44cb60 | A |
-| `C_REPAIR` | `Train_GoToNearestRepair` 0x4088e0, with the train's army's mask | R |
+| `C_REPAIR` | `repair_choice_go` (the key R's `Train_GoToNearestRepair` 0x4088e0, LocoFix's own: the train's army's points first) | R |
 | `C_BARSLOT` | `Player_SetBarSlot` 0x430a10 | Shift+digit |
 | `C_KILL`, `C_TRAIN_DEATH` | `Object_OldAction` with act 15 / the train's death, as the script's `Action(Flagman(0), act_death)` | D, Ctrl+D |
 
@@ -326,7 +326,9 @@ match uses the local army in the interface and the object's own army in the rule
   `g_factions_enemy_bits` (`factions.cpp`).
 - **Coupling another army's car:** orders against the coupled cars are cancelled for the cars whose army differs
   from the coupling train's (`mp_coupling_army` in place of 0x40acfc); in the engine only cars not of army 0.
-- **Repair:** R sends a train to the nearest repair point of its own army.
+- **Repair:** R sends a train to its own army's repair point nearest by the route (then a neutral one, then a
+  ruin), the same rule as outside a match (engine.md "The repair point a train goes to"): a command of its army,
+  queued in the input phase and run at the turn's step (`C_REPAIR`, `repair_choice_go`).
 - **The factory build lists** are shared by both armies.
 
 ## 8. The match in the scripts

@@ -564,7 +564,7 @@ script that calls the engine's function, whatever the script declared. `Briefing
 nearest train of the player at once (no enemy repair point on the map: ammunition below 10 or health below 40 is
 `ATA_CLASH`) or to a repair point (health below 70 is `ATA_REPAIR`). `tools\test_script_externs.py` (CI) checks the
 numbers against the 122 cases of `re/symbols.csv`. The numbers `export.lgc` does not declare: 78, 91-95, 129, 149-151,
-186-191, 198-209, 213-229, 232-238 (the opcodes end at 254); ours so far 91-94, 150, 186-187, 189-191 (the MULTIPLAYER page and the match, `lan.cpp`, `restart.cpp`), 198-209, 213-229 and 232-238 (150 `EntryTrain`, the arrivals' runner: a car on an entry's own track, `arrival_entry.cpp`; 219 `LanMap`; 218 `RemoveCar`, the arrivals' runner: a car taken away with the script's events off; 229 `ModScriptsStarted`, declared only in the mods' scripts' level file, mods.md "A mod's script"), and 210 and 211
+186-191, 198-209, 213-229, 232-238 (the opcodes end at 254); ours so far 91-94, 150, 186-187, 189-191 (the MULTIPLAYER page and the match, `lan.cpp`, `restart.cpp`), 188 (`RepairPointFor`, the enemy's repair point, `repair_choice.cpp`, "The repair point a train goes to"), 198-209, 213-229 and 232-238 (150 `EntryTrain`, the arrivals' runner: a car on an entry's own track, `arrival_entry.cpp`; 219 `LanMap`; 218 `RemoveCar`, the arrivals' runner: a car taken away with the script's events off; 229 `ModScriptsStarted`, declared only in the mods' scripts' level file, mods.md "A mod's script"), and 210 and 211
 (`EditorBriefing`, `CustomMapTitle`), which `export.lgc` declares as `GetStatistics` and `CalcStatistics` but the
 engine does not implement. `script_safety.cpp` alone wraps the engine's own functions on purpose (`Exec`, the files,
 the registry). Most of ours are declared in the one script that calls them; `GetModVid` (228, a mod's type's number by
@@ -1036,6 +1036,38 @@ repair point went from 45 to 150 hp at once, the gun wagon behind it stayed at 2
 repair point's one-way push line (push_flag 1, as the missions have it) the train is pushed through
 and the wagon came to 75 - full, the player's army has 1.5x hp - as it passed), and takes over
 enemy wagons brought by a locomotive of another army.
+
+**The repair point a train goes to** (`repair_choice.cpp`, BUGS.md F57). The key R of the flagman's train
+(`Player_HandleHotkey` 0x430c70) calls `Train_GoToNearestRepair` (0x4088e0), which in the original takes the repair
+point nearest to the train in a straight line (`FindNearestSprite` 0x420840 - the longer side plus half the shorter,
+15000 px) among VID 104 of army 0 and army 2 alike (mask 0x50868), and only when there is none a ruin of one (VID 105,
+0x50869), then `Engine_MoveToPoint` to it. A neutral point repairs nobody (`Building_UpdateWorkshop` repairs its own
+army's cars only), so a train sent there stood, unless the map's script captures the point as it comes
+(`LMasterCapture` of missions 2, 3, 6, 8, 16; `CaptureTact` of editor maps); and the nearest in a straight line could
+be across the map by the rails (the rig: POLIGON's train on the top line was sent to a neutral point under it in a
+straight line and drove round the map). The enemy's AI (`TrainsTact`) sent every damaged train to one point, the last
+army-1 repair point of the unit list, chosen once in its `iff(1)` at the level's start - a train beside another
+point of its own drove to that one (the maintainer's map "Road to home", 2026-12-10), and a destroyed point stayed
+the goal while another stood. LocoFix now hooks 0x4088e0 always and picks by classes, in order: the train's own
+army's repair points, then the neutral ones (army 2), then the ruins of both; the first class with any gives the
+point. Within it the nearest by the route the train would drive: `RailPos_GetRouteLength` (0x4352e0) from the first
+car's front to the rail point nearest to the building (`RailMap_FindNearestDot3D`, as `Engine_MoveToPoint` takes
+it), with `COM_ENGINE_MOVE` - the engine's own search of `Train_StartRoute`, so one-way lines, dead ends, the room to
+reverse and the links other moving trains cross count as they do when the train sets off. The search writes the
+train's route (`Engine.path`, `pathLength`), which is put back after each point; its globals and the points' costs
+are set again by every search (`RailMap_BeginSearch`). A point the search does not reach (cost 0xffff) is no
+candidate while another of its class is reached; when none is, the class's nearest in a straight line, as before.
+A class of one point takes it without any search, so a map with at most one repair point of each class - all 20
+missions - plays as before, step for step. The points are walked as `FindNearestSprite` walks them (layers 0-12,
+each list from its end), ties to the first: the world's state alone, the same on both machines of a match, where the
+key is a command of the train's army (`mp.cpp` `C_REPAIR`, run at the turn's step). The enemy's AI asks for its own
+army's points only: `RepairPointFor(unit)` (188, `game/maps/script/trainstact.lgc.patch`), called when a train
+starts needing a repair and again at each of its 3 s retries, and the train's own goal (`ai_repair_x`, `ai_repair_y`)
+ends the repair within 50 px; with no point of its army the old point stays (there is none: the gate
+`GetVid(104, VID_COUNT1)` sends such a train to `ATA_CLASH`). The AI captures nothing, so a neutral point would only
+hold it. LocoFix.log says each pick (`repair:` lines, with each searched point's cost and the searches' time); a
+class of two points cost 0.1 ms on POLIGON and 0.4-0.8 ms on a 2048 x 2048 map with some 30 trains (the rig,
+2026-12-10), once per key press or per AI train starting a repair (and its 3 s retries while it stands).
 
 **Fire on damaged cars**: at half hp `Object_SetHp` (0x44a840) starts ANI_WOUND, whose child is
 for every car and gun the fire generator VID 300 - a Linker (B_LINKER, `Linker.parent` +0x80) that

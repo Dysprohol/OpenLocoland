@@ -234,6 +234,13 @@ Misje grają się tak jak zawsze. Oto, co się zmieniło:
 - **Stała liczba klatek** (domyślnie 60), więc gra nie zajmuje już całego rdzenia procesora.
 - **Postępy przechodzą z oryginału.** Przy pierwszym uruchomieniu OpenLocoland przejmuje profil z
   oryginału: wygrane misje, wyniki i ustawienia.
+- **R prowadzi uszkodzony pociąg do właściwego punktu naprawczego.** R wysyła zaznaczony pociąg do
+  naprawy. Dotąd jechał do punktu naprawczego najbliższego w linii prostej, także neutralnego (który
+  twoich wagonów nie naprawia), nawet gdy tory prowadziły do niego naokoło całej mapy. Teraz jedzie do
+  twojego punktu naprawczego najbliższego po torach. Do najbliższego neutralnego jedzie dopiero wtedy,
+  gdy własnego nie masz (mapa może pozwolić przejąć go po drodze). Pociągi wroga robią tak samo: każdy
+  jedzie do najbliższego po torach punktu naprawczego swojej strony, gdy potrzebuje naprawy, a nie
+  wszystkie do jednego. Misje toczą się jak dotąd: w żadnej strona nie ma dwóch punktów naprawczych.
 - **Poprawki** części awarii i błędów oryginału, m.in.: awaria, gdy punkt naprawczy przejmował
   wagon wroga, awarie niektórych skryptów misji, rodzaj wagonu, którego fabryka nigdy nie mogła
   zbudować, mysz utykająca na dole ekranu przy drugim monitorze po lewej albo nad głównym, brakujące
