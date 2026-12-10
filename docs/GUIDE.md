@@ -21,6 +21,7 @@ Contents:
 6. [Tutorial: your first mission](#6-tutorial-your-first-mission)
 7. [Keys and tools of the editor](#7-keys-and-tools-of-the-editor)
 8. [Questions and problems](#8-questions-and-problems)
+9. [Multiplayer (experimental)](#9-multiplayer-experimental)
 
 ## 1. Installing, updating, uninstalling
 
@@ -99,7 +100,9 @@ If the button cannot reach GitHub (no internet, or the project has moved), the l
 shows the project's address, which it takes from `update.txt` in the game folder. A later Setup may
 change that file, and so may you.
 
-**Privacy.** The update check is the only part of OpenLocoland that goes online. This is all it does:
+**Privacy.** Besides a multiplayer match, which connects only to the other player's computer at the
+address you type (see [multiplayer](#9-multiplayer-experimental)), the update check is the only part of
+OpenLocoland that goes online. This is all it does:
 - It asks GitHub which release is the latest, at
   `https://api.github.com/repos/Dysprohol/OpenLocoland/releases/latest`. It asks when you press
   **Check for updates**. With **Check for updates at start** ticked, it also asks when the launcher
@@ -121,10 +124,12 @@ To turn the automatic check off, untick **Check for updates at start**. The butt
 whenever you want it.
 Setup itself does not go online: its **GitHub** link only opens your browser when you click it.
 
-**Uninstalling.** Run `Setup.exe` and press **Uninstall**. It removes the shortcuts and the game
-folder with everything in it. (OpenLocoland is not listed in Windows "Apps".) The Steam game stays as
-it is. To keep your own maps, copy them somewhere first (each one is a folder in `maps\`, see
-[sharing a map](#13-save-export-and-share)), and your pictures in `mods\textures\` too.
+**Uninstalling.** Run `Setup.exe` and press **Uninstall**. It removes the shortcuts and the game.
+(OpenLocoland is not listed in Windows "Apps".) The Steam game stays as it is. When the game folder
+holds files of your own - maps made in the editor or added, mods, high scores, screenshots - Setup asks
+whether to keep them: **Yes** leaves them where they are and removes everything else, so a later install
+into that folder has them again; **No** removes the folder with everything in it, and closing the
+question removes nothing.
 
 ## 2. The first start
 
@@ -237,7 +242,8 @@ Left of the menu's buttons stands a short column with four more, OpenLocoland's 
 - **OL** opens the **OPENLOCOLAND** page: **CUSTOM MAPS** and **CUSTOM CAMPAIGNS**, for campaigns made
   by players (see below).
 - The hammer and wrench (**Map editor**) starts the editor, see [the map editor](#5-the-map-editor).
-- The two arrows (**Multiplayer**) are a work in progress, so the button is off for now.
+- The two arrows (**Multiplayer**) open the **MULTIPLAYER** page: a match of two players on one local
+  network, see [multiplayer](#9-multiplayer-experimental).
 - The cog (**Mods**) opens the **MODS** page: the mods the game found in its `mods` folder when it
   started, a lit lamp beside each one in use, and for the others whether they are off (the launcher's
   **Mods** box) or could not be loaded (`logs\mods.txt` tells you why).
@@ -1524,6 +1530,90 @@ Windows' own DirectDraw when there is none.
 OpenLocoland's changes, so no LocoFixDraw and no `draw` folder either. Windows' own DirectDraw does not
 draw this game well, so put a layer's DLLs right beside `Locoland.exe` there - dgVoodoo2's `DDraw.dll` and
 `D3DImm.dll`. An update leaves the dgVoodoo2 an older OpenLocoland put there where it is.
+
+## 9. Multiplayer (experimental)
+
+The two arrows in the menu's side column open the **MULTIPLAYER** page: a match of two players, each on
+their own computer, one against the other. This is the first test version of it, so expect rough edges,
+and please tell us what you find.
+
+**What you both need.**
+- The same version of OpenLocoland on both computers (it is written in the main menu's bottom right
+  corner). The game's language may differ: a Polish and an English game can play together.
+- Two computers on one local network - at home, the ones on the same router. There is no lobby and no
+  server: the one who joins types the host's address. A VPN that puts two computers into one network may
+  work too, but we have not tried it.
+- One map so far: **PERMAFROST**, the map of mission 17 made the same on both sides for two players.
+  Each player starts with a kamikaze by their station and a big locomotive with a flamethrower car that
+  comes in from the map's edge.
+
+**Hosting.** On the MULTIPLAYER page choose **HOST GAME** and fill in its rows (up and down or the mouse
+wheel choose a row, left and right change it, Enter does it, Esc goes a page back):
+- **PASSWORD** - 6 to 32 letters, digits or signs. Tell it to the other player. The password itself is
+  never sent over the network, and a strong one keeps your chat from eavesdroppers.
+- **PORT** - 7790. Change it only if another program uses that port.
+- **MAP** - PERMAFROST. (SANDBOX, also in the list, is the editor's bare test ground.)
+- **SPEED** - the game's speed, 0.5 to 2.0.
+- **START MONEY** - each army's money at the start, the same for both.
+
+Then **HOST**. The page shows **YOUR ADDRESS:** - this computer's addresses with the port, for example
+`192.168.1.20:7790` - and waits for the other player. Give them the address of your home network (it
+usually starts with `192.168.` or `10.`). **CANCEL** stops waiting.
+
+The first time you host, **Windows asks whether to let the game through its firewall**, and it names the
+game **"Steam Application"**. Allow it - for private networks is enough at home - or the other player
+cannot reach you. If you closed that window, look for "Steam Application" under "Allow an app through
+firewall" in Windows' firewall settings.
+
+**Joining.** Choose **JOIN GAME**, type the host's **ADDRESS** (for example `192.168.1.20`; add `:port`
+only when the host changed it from 7790) and the **PASSWORD**, then **JOIN**. When the two games have
+proved to each other that they know the password, both start again straight into the match. The host
+commands the first army, the one who joined the second.
+
+**In the match** you play as in a mission, with a few differences:
+- The side that has no units and no factories left loses; both at once is a draw.
+- The Esc menu does not pause the game - the other player plays on - and there is no restart and no
+  cheat keys.
+- **Tab** opens a chat line at the bottom: type, **Enter** sends it, **Esc** or Tab closes it. A line
+  holds up to 100 characters, plain letters without accents.
+- Leaving the match ends it for both. A match also ends when one game has heard nothing from the other
+  for a minute.
+
+After the match both games come back to the MULTIPLAYER page, which says how it ended: "You won the
+match.", "You lost the match.", "The match ended in a draw.", "You left the match." or "The other player
+left the match."
+
+**When joining does not work**, the page says why in its last lines:
+- "Wrong password." - type it again, exactly as the host wrote it.
+- "Nobody answers there - is the game hosted, the address and the port right?" - the host has not pressed
+  HOST yet, the address or the port is wrong, or the host's firewall does not let the game through (see
+  above).
+- "Something answers there, but not a hosted OpenLocoland game." - the address or the port points at
+  another program.
+- "The host has another version of the game." - update both games to the same version.
+- "You do not have the game's map" or "Your copy of the game's map is not the same as the host's" - the
+  two installs differ; the same version of OpenLocoland on both sides puts it right.
+- "The host did not prove it knows the password - not the game you meant." - check the address.
+- "The host closed the connection." - the host cancelled, or its game closed.
+
+The host's page notes the tries that failed, too: "A player tried a wrong password", "A player came
+with another version of the game", "The player who came does not have this map, or not the same", each
+with the address they came from. "The port could not be opened (another program uses it?)" means that
+port is taken: choose another one, and tell the joiner.
+
+**Two games on one computer.** To try it on your own, make a copy of the whole game folder (**Game
+folder** in the launcher opens it) somewhere else, and start `Locoland.exe` in each of the two folders.
+Host in one, and in the other join with the address `127.0.0.1`. Both windows keep running side by side;
+the one you clicked last takes the keys and the mouse.
+
+**If the match ends with a desync.** Both computers run the whole battle themselves and compare it all the
+time. If the two games ever stop agreeing (a *desync*), the match cannot go on: it ends on both computers
+at once, and each game puts a zip on its own desktop (`OpenLocoland-desync-host-...zip` or
+`OpenLocoland-desync-join-...zip`), says so in a small window and asks whether to open GitHub's page for
+a new problem report, as **Report a problem** does; then the game closes. Please open one report and
+attach **both players'** zips to it - the two together show where the games parted. The zips hold the
+game's logs, not your name: the user folder is written as `<user>`, and the network addresses and the
+chat's words are left out.
 
 ---
 

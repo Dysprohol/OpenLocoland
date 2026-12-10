@@ -21,6 +21,7 @@ Spis treści:
 6. [Samouczek: twoja pierwsza misja](#6-samouczek-twoja-pierwsza-misja)
 7. [Klawisze i narzędzia edytora](#7-klawisze-i-narzędzia-edytora)
 8. [Pytania i problemy](#8-pytania-i-problemy)
+9. [Gra wieloosobowa (eksperymentalna)](#9-gra-wieloosobowa-eksperymentalna)
 
 ## 1. Instalacja, aktualizacja, odinstalowanie
 
@@ -96,7 +97,9 @@ Zmiana pola zapisuje się od razu.
 Gdy GitHub nie odpowiada (nie ma internetu albo projekt się przeniósł), okienko mówi o tym i podaje
 adres projektu z pliku `update.txt` w folderze gry. Ten plik może zmienić późniejszy Setup albo ty.
 
-**Prywatność.** Sprawdzanie aktualizacji to jedyna część OpenLocoland, która łączy się z internetem.
+**Prywatność.** Poza meczem gry wieloosobowej, który łączy się tylko z komputerem drugiego gracza pod
+wpisanym adresem (zob. [grę wieloosobową](#9-gra-wieloosobowa-eksperymentalna)), sprawdzanie
+aktualizacji to jedyna część OpenLocoland, która łączy się z internetem.
 Oto dokładnie, co robi:
 - Pyta GitHuba (`https://api.github.com/repos/Dysprohol/OpenLocoland/releases/latest`), które wydanie
   jest najnowsze. Robi to, gdy klikniesz **Sprawdź aktualizacje**, a przy zaznaczonym **Sprawdzaj
@@ -117,11 +120,12 @@ Oto dokładnie, co robi:
 Odznacz **Sprawdzaj aktualizacje przy starcie**, a okienko przestanie sprawdzać samo; przycisk dalej działa. Sam Setup nie
 łączy się z internetem: jego link **GitHub** tylko otwiera przeglądarkę, gdy go klikniesz.
 
-**Odinstalowanie.** Uruchom `Setup.exe` i kliknij **Odinstaluj**. Instalator usunie skróty i folder
-gry ze wszystkim, co w nim jest (OpenLocoland nie figuruje w „Aplikacjach” Windows). Gra ze Steama
-zostaje bez zmian. Jeśli chcesz zachować swoje mapy, najpierw je skopiuj - każda to
-folder w `maps\` (zob. [udostępnianie mapy](#13-zapis-eksport-i-udostępnianie)). Skopiuj też swoje
-obrazki z `mods\textures\`.
+**Odinstalowanie.** Uruchom `Setup.exe` i kliknij **Odinstaluj**. Instalator usunie skróty i grę
+(OpenLocoland nie figuruje w „Aplikacjach” Windows). Gra ze Steama zostaje bez zmian. Jeśli w folderze
+gry są twoje własne pliki - mapy z edytora i dodane, mody, tabele wyników, zrzuty ekranu - instalator
+zapyta, czy je zachować: **Tak** zostawia je na miejscu i usuwa całą resztę, więc późniejsza instalacja
+w tym folderze znajdzie je z powrotem; **Nie** usuwa folder ze wszystkim, co w nim jest, a zamknięcie
+pytania niczego nie usuwa.
 
 ## 2. Pierwsze uruchomienie
 
@@ -233,7 +237,8 @@ Na lewo od przycisków menu stoi krótka kolumna z czterema kolejnymi, przyciska
 - **OL** otwiera stronę **OPENLOCOLAND**: **WLASNE MAPY** i **WLASNE KAMPANIE**, na kampanie zrobione
   przez graczy (o nich niżej).
 - Młotek i klucz (**Edytor map**) uruchamia edytor (zob. [edytor map](#5-edytor-map)).
-- Dwie strzałki (**Gra wieloosobowa**) to praca w toku, więc na razie przycisk jest wyłączony.
+- Dwie strzałki (**Gra wieloosobowa**) otwierają stronę **GRA WIELOOSOBOWA**: mecz dwóch graczy w jednej
+  sieci lokalnej, zob. [grę wieloosobową](#9-gra-wieloosobowa-eksperymentalna).
 - Zębatka (**Mody**) otwiera stronę **MODY**: mody, które gra znalazła w swoim folderze `mods` przy
   starcie, zapaloną lampkę przy każdym w użyciu, a przy pozostałych, czy są wyłączone (pole **Mody** w
   okienku startowym), czy nie dało się ich wczytać (`logs\mods.txt` mówi dlaczego).
@@ -1488,6 +1493,88 @@ przez DirectDraw samego Windowsa.
 zmian OpenLocoland, więc nie ma też LocoFixDraw ani folderu `draw`. DirectDraw samego Windowsa słabo
 rysuje tę grę, więc tam włóż DLL-e warstwy wprost obok `Locoland.exe` - `DDraw.dll` i `D3DImm.dll`
 dgVoodoo2. Aktualizacja zostawia na miejscu dgVoodoo2, które położył tam starszy OpenLocoland.
+
+## 9. Gra wieloosobowa (eksperymentalna)
+
+Dwie strzałki w bocznej kolumnie menu otwierają stronę **GRA WIELOOSOBOWA**: mecz dwóch graczy, każdego na
+swoim komputerze, jeden przeciw drugiemu. To pierwsza, testowa wersja, więc spodziewaj się
+niedoróbek - i daj nam znać, co znajdziesz.
+
+**Czego potrzebujecie obaj.**
+- Tej samej wersji OpenLocoland na obu komputerach (jest napisana w prawym dolnym rogu menu głównego).
+  Język gry może być inny: gra polska i angielska zagrają ze sobą.
+- Dwóch komputerów w jednej sieci lokalnej - w domu: podłączonych do tego samego routera. Nie ma
+  poczekalni ani serwera: ten, kto dołącza, wpisuje adres hosta. VPN, który łączy dwa komputery w jedną
+  sieć, może też zadziałać, ale tego nie sprawdzaliśmy.
+- Na razie jednej mapy: **PERMAFROST**, mapy misji 17 zrobionej tak samo po obu stronach, dla dwóch
+  graczy. Każdy zaczyna z kamikadze przy swojej stacji i dużą lokomotywą z wagonem z miotaczem ognia,
+  która wjeżdża z krawędzi mapy.
+
+**Zakładanie gry.** Na stronie GRA WIELOOSOBOWA wybierz **ZAŁÓŻ GRĘ** i wypełnij wiersze (strzałki w górę
+i w dół albo kółko myszy wybierają wiersz, w lewo i w prawo go zmieniają, Enter wykonuje, Esc cofa o
+stronę):
+- **HASŁO** - od 6 do 32 liter, cyfr lub znaków. Podaj je drugiemu graczowi. Samo hasło nigdy nie idzie
+  przez sieć, a silne chroni wasz czat przed podsłuchem.
+- **PORT** - 7790. Zmień go tylko wtedy, gdy ten port zajmuje inny program.
+- **MAPA** - PERMAFROST. (SANDBOX, też na liście, to goły poligon edytora.)
+- **TEMPO** - szybkość gry, od 0,5 do 2,0.
+- **PIENIĄDZE** - pieniądze każdej armii na start, po równo dla obu.
+
+Potem **ZAŁÓŻ**. Strona pokazuje **TWÓJ ADRES:** - adresy tego komputera z portem, na przykład
+`192.168.1.20:7790` - i czeka na drugiego gracza. Podaj mu adres z twojej sieci domowej (zwykle zaczyna
+się od `192.168.` albo `10.`). **ANULUJ** przestaje czekać.
+
+Przy pierwszym założeniu gry **Windows zapyta, czy przepuścić grę przez zaporę**, i nazwie ją
+**„Steam Application”**. Zezwól - w domu wystarczą sieci prywatne - inaczej drugi gracz się do ciebie nie
+połączy. Jeśli to okno zostało zamknięte, poszukaj „Steam Application” w ustawieniach zapory Windows, w
+„Zezwalaj aplikacji na dostęp przez zaporę”.
+
+**Dołączanie.** Wybierz **DOŁĄCZ DO GRY**, wpisz **ADRES** hosta (na przykład `192.168.1.20`; `:port`
+dopisz tylko wtedy, gdy host zmienił go z 7790) i **HASŁO**, potem **DOŁĄCZ**. Kiedy obie gry udowodnią
+sobie nawzajem, że znają hasło, obie uruchomią się od nowa prosto w mecz. Host dowodzi pierwszą armią,
+dołączający drugą.
+
+**W meczu** grasz jak w misji, z kilkoma różnicami:
+- Przegrywa strona, której nie zostały żadne jednostki ani fabryki; obie naraz to remis.
+- Menu pod Esc nie zatrzymuje gry - drugi gracz gra dalej - i nie ma restartu ani kodów.
+- **Tab** otwiera linijkę czatu na dole ekranu: pisz, **Enter** wysyła, **Esc** albo Tab zamyka. Linijka
+  mieści do 100 znaków, zwykłe litery bez polskich znaków.
+- Wyjście z meczu kończy go dla obu. Mecz kończy się też, gdy jedna gra przez minutę nie dostała nic
+  od drugiej.
+
+Po meczu obie gry wracają na stronę GRA WIELOOSOBOWA, która mówi, jak się skończył: „Mecz wygrany.”,
+„Mecz przegrany.”, „Mecz zakończył się remisem.”, „Mecz opuszczony.” albo „Drugi gracz opuścił mecz.”
+
+**Kiedy dołączenie się nie udaje**, strona mówi dlaczego, w ostatnich linijkach:
+- „Złe hasło.” - wpisz je jeszcze raz, dokładnie tak, jak napisał host.
+- „Nikt tam nie odpowiada - czy gra jest założona, a adres i port dobre?” - host nie kliknął jeszcze
+  ZAŁÓŻ, adres albo port jest zły, albo zapora hosta nie przepuszcza gry (zob. wyżej).
+- „Coś tam odpowiada, ale to nie założona gra OpenLocoland.” - adres albo port prowadzi do innego
+  programu.
+- „Host ma inną wersję gry.” - zaktualizujcie obie gry do tej samej wersji.
+- „Nie masz mapy tej gry” albo „Twoja kopia mapy tej gry różni się od kopii hosta” - instalacje się
+  różnią; ta sama wersja OpenLocoland po obu stronach to naprawia.
+- „Host nie udowodnił, że zna hasło - to nie ta gra.” - sprawdź adres.
+- „Host zamknął połączenie.” - host anulował albo jego gra się zamknęła.
+
+Strona hosta też zapisuje nieudane próby: „Gracz podał złe hasło”, „Przyszedł gracz z inną wersją gry”,
+„Gracz, który przyszedł, nie ma tej mapy albo ma inną” - każda z adresem, z którego przyszedł. „Nie da
+się otworzyć portu (używa go inny program?)” znaczy, że port jest zajęty: wybierz inny i powiedz o nim
+dołączającemu.
+
+**Dwie gry na jednym komputerze.** Żeby spróbować samemu, skopiuj cały folder gry (**Folder gry** w
+okienku startowym go otwiera) w inne miejsce i uruchom `Locoland.exe` w każdym z dwóch folderów. W
+jednym załóż grę, w drugim dołącz pod adres `127.0.0.1`. Oba okna działają obok siebie; klawisze i
+mysz bierze to, w które klikniesz.
+
+**Jeśli mecz kończy się rozjazdem (desync).** Oba komputery liczą całą bitwę same i przez cały czas ją
+porównują. Jeśli gry przestaną się zgadzać (*desync*), mecz nie może iść dalej: kończy się na obu
+komputerach naraz, a każda gra kładzie na swoim pulpicie zip (`OpenLocoland-desync-host-...zip` albo
+`OpenLocoland-desync-join-...zip`), mówi o tym w małym okienku i pyta, czy otworzyć na GitHubie stronę
+nowego zgłoszenia - tak jak **Zgłoś problem**; potem gra się zamyka. Załóżcie jedno zgłoszenie i
+dołączcie do niego zipy **obu graczy** - dopiero razem pokazują, gdzie gry się rozeszły. Zipy mają logi
+gry, nie twoje imię: folder użytkownika jest zapisany jako `<user>`, a adresy sieciowe i słowa z czatu
+są pominięte.
 
 ---
 
