@@ -1054,6 +1054,13 @@ until you press **CONVERT TO ARRIVALS** in the Arrivals panel.
   **CHASES** (after the target until it is gone, then back). The selected train shows its area as a
   ring, with a dotted line from the train to its middle. Hostile means by the map's rules: the
   neutrals start no fight.
+- **AT AN ENEMY**, for a train on **PATROL**: what it does when a hostile train comes near. **KEEPS ITS
+  ROUTE** - it drives on and its guns fire in passing, as patrols always did. **RETURNS** - it leaves the
+  route for a hostile train within the distance (- 300 PX +), and comes back once the target is gone or
+  240 px farther from where it left. **CHASES** - after the target until it is gone. Then it drives to
+  the nearer end of its route and patrols again. The enemy's patrol is its AI's: its **RETURNS** goes
+  after a hostile train near the ends of its route and comes back, as before; its other two choices
+  work as for the others.
 - A train that another side takes in play (its locomotive destroyed, your locomotive couples to its
   wagons) loses its order for good and does only what its new side tells it.
 - **TARGET: PICK...**, then click a unit or building of another army (a fort: one of its guns). The

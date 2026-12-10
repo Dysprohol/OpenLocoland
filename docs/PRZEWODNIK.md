@@ -1029,6 +1029,12 @@ odczepianiem i usuwaniem na mapie z przyjazdami ma on te wiersze (mapa ze starsz
   i to, co potem: **WRACA** na miejsce, gdy cel zginie albo odjedzie 240 px za strefę, albo **SCIGA**
   cel, aż zginie, i dopiero wraca. Zaznaczony pociąg pokazuje strefę jako okrąg i kropkowaną linię do
   jej środka. Kto jest wrogi, mówią zasady mapy: neutralni nie zaczynają walki.
+- **PRZY WROGU**, dla pociągu na **PATROLU**: co robi, gdy w pobliżu pojawi się wrogi pociąg. **TRZYMA SIE
+  TRASY** - jedzie dalej, a jego działa strzelają w przejeździe, jak patrole zawsze. **WRACA** - zjeżdża
+  z trasy do wrogiego pociągu w zasięgu (- 300 PX +) i wraca, gdy cel zginie albo odjedzie 240 px dalej
+  od miejsca, z którego zjechał. **SCIGA** - jedzie za celem, aż zginie. Potem dojeżdża do bliższego końca
+  trasy i znowu patroluje. Patrol wroga to patrol jego AI: jego **WRACA** rusza za wrogim pociągiem blisko
+  końców trasy i wraca, jak dotąd; dwa pozostałe wybory działają jak u innych.
 - Pociąg, który przejmie inna strona (w grze: jego lokomotywa zniszczona, a twoja lokomotywa sprzęga
   się z jego wagonami), traci rozkaz na dobre. Potem robi już tylko to, co każe mu nowa strona.
 - **CEL: WSKAZ...** i kliknięcie jednostki albo budynku innej armii (przy fortyfikacji jednego z jej

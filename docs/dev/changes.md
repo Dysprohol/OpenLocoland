@@ -2620,6 +2620,12 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       difficulty keeps the car's share. A car never changed is saved as before. Checked in the test rig: 40 % and 3
       shells after a save, a load and the level's start (hp 20/50, then 30/75 at the difficulty's full value; 3 shells),
       Undo / Redo of each step, one car alone with THIS CAR.
+  254. a patrol of the editor's map may leave its route for a hostile train (`editor_mission.cpp` `OrderPatrol`,
+      `editor_edit.cpp` `patrol_fight_row`; editor-mission.md "A patrol at an enemy"): the train's panel's AT AN ENEMY -
+      KEEPS ITS ROUTE (the engine's patrol, as before), RETURNS (after it within the distance, back once it is gone or
+      240 px farther) or CHASES (after it until it is gone, then back to the route's nearer end). The enemy's RETURNS
+      stays its AI's patrol. In the test rig RETURNS left the route at 18 s and came back after the target was gone at
+      105 s; CHASES followed the enemy's train onto another track; KEEPS ITS ROUTE drove as before.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

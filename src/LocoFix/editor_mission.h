@@ -53,6 +53,8 @@ struct TrainPatrol {
     int target = 0;   // TASK_TARGET: the VID of the object at to_x, to_y (screen) and to_z (its height)
     int wait = 0;     // the order starts `wait` s after the level starts
     int radius = 300, chase = 0;   // TASK_AREA: the watched area's radius (px); 0 back to its own place, 1 chases its target
+                                   // TASK_PATROL: at a hostile train within `radius` of it 0 keeps its route (the enemy's: its
+                                   // AI's patrol), 1 chases, 2 returns, 3 keeps its route (the enemy's too)
 };
 // An enemy train of the script's start (start_trains*: the AI makes it when the level starts) or of
 // Mission settings' queue as the dialog reads it.

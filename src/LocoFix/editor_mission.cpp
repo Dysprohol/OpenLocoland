@@ -1752,7 +1752,18 @@ const char* const ARRIVALS_RUNNER[] = {
     "  if( order_task[i]==-2 )",
     "    Action(u,ACT_MOVE,order_to_x[i],order_to_y[i]+order_to_z[i]);",
     "  if( order_task[i]==-3 )",
+    "  {",
     "    PatrolEngine(u,order_to_x[i],order_to_y[i]);",
+    "    if( order_chase[i]==1 || order_chase[i]==2 )   // it leaves its route for a hostile train (OrderPatrol)",
+    "    {",
+    "      order_home_x[i]=GetX(u);   // the route's first end: where it starts to patrol",
+    "      order_home_y[i]=GetY(u);",
+    "      order_state[i]=7;",
+    "      order_target[i]=0;",
+    "      Log(\"ORDER \"+itoa(i+1)+\" task -3 train 1 patrols \"+itoa(GetX(u))+\",\"+itoa(GetY(u))+\" - \"+itoa(order_to_x[i])+\",\"+itoa(order_to_y[i])+\" radius \"+itoa(order_radius[i])+\" chase \"+itoa(order_chase[i])+\" at \"+itoa(t)+\" s\");",
+    "      return 1;",
+    "    }",
+    "  }",
     "  if( order_task[i]>=0 )",
     "  {",
     "    k=find_num();",
@@ -1921,6 +1932,101 @@ const char* const ARRIVALS_RUNNER[] = {
     "  Log(\"ORDER \"+itoa(i+1)+\" area: attacks VID \"+itoa(GetUnitVid(f))+\" army \"+itoa(Action(f,ACT_GET_ARMY))+\" at \"+itoa(t)+\" s, \"+itoa(SizeTo(f,px,py))+\" px from the area's centre, the train at \"+itoa(GetX(u))+\",\"+itoa(GetY(u)));",
     "  return 1;",
     "}",
+    "// OrderPatrol(i,t): a patrolling train that leaves its route for a hostile train - order_chase 2 RETURNS,",
+    "// 1 CHASES; 0 and 3 keep to the route, the engine's patrol alone (every map before 2026-12-10). order_state",
+    "// 7 on its route, 8 after a target, 9 on its way back. It takes the nearest hostile train within",
+    "// order_radius of itself (ACT_ATTACK, OrderFoe) and keeps where it left the route (order_leave): RETURNS",
+    "// lets the target go once it is 240 px past the radius from there, CHASES once it is gone. Then the next",
+    "// one within the radius of the train, else it drives back to the nearer end of its route (ACT_MOVE) and",
+    "// patrols from there to the other end (PatrolEngine from a place between the ends would shorten the route).",
+    "int order_leave_x[256];",
+    "int order_leave_y[256];",
+    "OrderPatrol(int i,int t)",
+    "{",
+    "  int u,f,r,k,hx,hy,ex,ey;",
+    "  u=order_unit[i];",
+    "  if( !GetUnitVid(u) )",
+    "  {",
+    "    order_state[i]=2;",
+    "    Log(\"ORDER \"+itoa(i+1)+\" patrol: the train is lost at \"+itoa(t)+\" s\");",
+    "    return 0;",
+    "  }",
+    "  r=order_radius[i];",
+    "  hx=order_home_x[i];",
+    "  hy=order_home_y[i];",
+    "  ex=order_to_x[i];",
+    "  ey=order_to_y[i]+order_to_z[i];",
+    "  if( order_state[i]==8 )",
+    "  {",
+    "    k=0;",
+    "    if( order_target[i] )",
+    "      if( GetUnitVid(order_target[i]) )",
+    "      {",
+    "        k=1;",
+    "        if( order_chase[i]==2 && i<256 )",
+    "          if( SizeTo(order_target[i],order_leave_x[i],order_leave_y[i])>r+240 )",
+    "            k=0;",
+    "      }",
+    "    if( k )",
+    "      return 0;",
+    "    f=OrderFoe(Action(u,ACT_GET_ARMY),GetX(u),GetY(u),r);",
+    "    if( f && order_chase[i]==2 && i<256 )   // RETURNS: not one past where it lets a target go",
+    "      if( SizeTo(f,order_leave_x[i],order_leave_y[i])>r+240 )",
+    "        f=0;",
+    "    if( f && f!=order_target[i] )   // the next one near",
+    "    {",
+    "      order_target[i]=f;",
+    "      Action(u,ACT_ATTACK,f);",
+    "      Log(\"ORDER \"+itoa(i+1)+\" patrol: attacks VID \"+itoa(GetUnitVid(f))+\" army \"+itoa(Action(f,ACT_GET_ARMY))+\" at \"+itoa(t)+\" s, \"+itoa(SizeTo(f,GetX(u),GetY(u)))+\" px from the train\");",
+    "      return 1;",
+    "    }",
+    "    order_state[i]=9;",
+    "    order_target[i]=0;",
+    "    if( SizeTo(u,hx,hy)<=SizeTo(u,ex,ey) )",
+    "      Action(u,ACT_MOVE,hx,hy);",
+    "    else",
+    "      Action(u,ACT_MOVE,ex,ey);",
+    "    Log(\"ORDER \"+itoa(i+1)+\" patrol: back to its route at \"+itoa(t)+\" s from \"+itoa(GetX(u))+\",\"+itoa(GetY(u)));",
+    "    return 1;",
+    "  }",
+    "  f=OrderFoe(Action(u,ACT_GET_ARMY),GetX(u),GetY(u),r);",
+    "  if( f && order_chase[i]==2 && order_state[i]==9 && i<256 )   // on its way back: the same",
+    "    if( SizeTo(f,order_leave_x[i],order_leave_y[i])>r+240 )",
+    "      f=0;",
+    "  if( f )",
+    "  {",
+    "    if( order_state[i]==7 && i<256 )   // where it leaves the route",
+    "    {",
+    "      order_leave_x[i]=GetX(u);",
+    "      order_leave_y[i]=GetY(u);",
+    "    }",
+    "    order_target[i]=f;",
+    "    order_state[i]=8;",
+    "    Action(u,ACT_ATTACK,f);",
+    "    Log(\"ORDER \"+itoa(i+1)+\" patrol: attacks VID \"+itoa(GetUnitVid(f))+\" army \"+itoa(Action(f,ACT_GET_ARMY))+\" at \"+itoa(t)+\" s, \"+itoa(SizeTo(f,GetX(u),GetY(u)))+\" px from the train at \"+itoa(GetX(u))+\",\"+itoa(GetY(u)));",
+    "    return 1;",
+    "  }",
+    "  if( order_state[i]!=9 )",
+    "    return 0;",
+    "  if( MissionAt(u,hx,hy) )   // at an end: the patrol again, to the other end",
+    "    PatrolEngine(u,order_to_x[i],order_to_y[i]);",
+    "  else if( MissionAt(u,ex,ey) )",
+    "    PatrolEngine(u,hx,hy);",
+    "  else",
+    "  {",
+    "    if( !Action(u,ACT_GET_SPEED) )   // stopped short of it: on again",
+    "    {",
+    "      if( SizeTo(u,hx,hy)<=SizeTo(u,ex,ey) )",
+    "        Action(u,ACT_MOVE,hx,hy);",
+    "      else",
+    "        Action(u,ACT_MOVE,ex,ey);",
+    "    }",
+    "    return 0;",
+    "  }",
+    "  order_state[i]=7;",
+    "  Log(\"ORDER \"+itoa(i+1)+\" patrol: on its route again at \"+itoa(t)+\" s at \"+itoa(GetX(u))+\",\"+itoa(GetY(u)));",
+    "  return 1;",
+    "}",
     "// OrderKept(i,t): the train of order i is still of the army the order was given for (order_army, its",
     "// army when it was found or built again). One another army has (MissionOwner) keeps nothing of the",
     "// order: the runner gives it no more commands (order_state 6, for good - taken back later, it is not",
@@ -1945,7 +2051,7 @@ const char* const ARRIVALS_RUNNER[] = {
     "{",
     "  int i;",
     "  for( i=0; i<ORDERS; i++ )",
-    "    if( order_state[i]>=1 && order_state[i]<=5 )   // 6: dropped",
+    "    if( order_state[i]>=1 && order_state[i]<=9 && order_state[i]!=6 )   // 6: dropped",
     "      if( OrderKept(i,t) )",
     "      {",
     "        if( order_state[i]==1 )",
@@ -1954,6 +2060,8 @@ const char* const ARRIVALS_RUNNER[] = {
     "          OrderTarget(i,t);",
     "        else if( order_state[i]==4 || order_state[i]==5 )",
     "          OrderArea(i,t);",
+    "        else if( order_state[i]>=7 )",
+    "          OrderPatrol(i,t);",
     "      }",
     "}",
     "// ArrivalOnPoint(i): a train of a patrol (-3) that reached its point (MissionAt: either end there)",
@@ -3002,8 +3110,11 @@ void read_orders(const Parsed& p, std::vector<TrainPatrol>& out) {
         } else if (task == -6) t.task = TASK_ATTACK;
         else if (task == -7) t.task = TASK_GUARD;
         else if (task == -2) t.task = TASK_DRIVE;
-        else if (task == -3) t.task = TASK_PATROL;
-        else if (task == 10 || task == 11) t.task = TASK_ATTACK;
+        else if (task == -3) {
+            t.task = TASK_PATROL;
+            t.chase = to_int(column("order_chase", i));
+            if (t.chase) t.radius = to_int(column("order_radius", i));
+        } else if (task == 10 || task == 11) t.task = TASK_ATTACK;
         else if (task >= 0 && task < POSTS) {
             t.task = TASK_GUARD;
             t.to_x = define_int("ATA_STAND" + std::to_string(task) + "_X");
@@ -3521,7 +3632,7 @@ std::vector<std::string> settings_block(const Mission& m, const ArrivalsState& a
             // target) the runner's: -2 drive, -3 patrol, -4 target, -5 area, -6 hunt (attack), -7 guard a point
             if (o.army == 1 && o.task == TASK_ATTACK) task = "ATA_FIGHT";
             else if (o.army == 1 && o.task == TASK_GUARD) task = post(o.to_x, o.to_y);
-            else if (o.army == 1 && o.task == TASK_PATROL) task = patrol(o.from_x, o.from_y, o.to_x, o.to_y);
+            else if (o.army == 1 && o.task == TASK_PATROL && !o.chase) task = patrol(o.from_x, o.from_y, o.to_x, o.to_y);   // RETURNS: its AI's
             else if (o.task == TASK_DRIVE) task = "-2";
             else if (o.task == TASK_PATROL) task = "-3";
             else if (o.task == TASK_TARGET && o.target) task = "-4";
@@ -3684,11 +3795,18 @@ std::vector<std::string> settings_block(const Mission& m, const ArrivalsState& a
         texts("order_from_y", [](const Ordered& o) { return std::to_string(o.order.from_line ? o.order.from_y : 0); });
         texts("order_from_z", [](const Ordered& o) { return std::to_string(o.order.from_line ? o.order.from_z : 0); });
         texts("order_tvid", [](const Ordered& o) { return o.order.task == TASK_TARGET ? vid_ref(o.order.target) : std::string("0"); });
-        // the area's radius and chase: TASK_AREA's own; the others' hunt the whole map and chase, guard 150 px
+        // the area's radius and chase: TASK_AREA's own; the others' hunt the whole map and chase, guard 150 px; a patrol's
+        // (OrderPatrol): 0 keeps to its route as every patrol before 2026-12-10, 1 chases, 2 returns, 3 keeps to its
+        // route though it is the enemy's (whose patrol with 0 is its AI's)
         texts("order_radius", [](const Ordered& o) {
-            return std::to_string(o.task == "-5" ? o.order.radius : o.task == "-6" ? 30000 : o.task == "-7" ? 150 : 0);
+            return std::to_string(o.task == "-5" || (o.task == "-3" && o.order.chase) ? o.order.radius
+                                  : o.task == "-6"                                 ? 30000
+                                  : o.task == "-7"                                 ? 150
+                                                                                   : 0);
         });
-        texts("order_chase", [](const Ordered& o) { return std::string(o.task == "-6" || (o.task == "-5" && o.order.chase) ? "1" : "0"); });
+        texts("order_chase", [](const Ordered& o) {
+            return o.task == "-3" ? std::to_string(o.order.chase) : std::string(o.task == "-6" || (o.task == "-5" && o.order.chase) ? "1" : "0");
+        });
         // the train's own place, which it goes back to (the runner's: where it stands when it gets the order)
         texts("order_home_x", [](const Ordered&) { return std::string("0"); });
         texts("order_home_y", [](const Ordered&) { return std::string("0"); });

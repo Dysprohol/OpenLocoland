@@ -1102,6 +1102,30 @@ turning 310 px away caused nothing in 70 s; with CHASES and the roles swapped (t
 1437,1375 at 100 s once the train was gone. In the editor: AREA... and a click on the grass set the area
 on 1550,930, the ring there and the dotted line from the train.
 
+**A patrol at an enemy** (2026-12-10, `OrderPatrol` of the runner, `editor_edit.cpp` `patrol_fight_row`; the
+maintainer's question whether a patrol chases or returns). Before, a patrol of ours, the neutrals' or the pirates'
+never left its route - `PatrolEngine` (COM_ENGINE_PATROL) drives to and fro and the guns fire in passing (in the rig
+72 s beside a firing enemy, never off the route) -, while the enemy's patrol is its AI's (`ATA_PATROLn`): it goes
+after a hostile train near its route's ends and comes back. On a map that runs arrivals the train's panel now has AT
+AN ENEMY: KEEPS ITS ROUTE / RETURNS / CHASES, with the distance (- 300 PX +) for the last two. Stored as the order's
+`order_chase` (0 the army's default - KEEPS ITS ROUTE, the enemy's RETURNS, its AI's as before -, 1 CHASES, 2
+RETURNS, 3 KEEPS ITS ROUTE) and `order_radius`, written only when the choice is not 0, so an old map's arrays stay as
+they were (its script, written again at a save, carries the new runner all the same). The enemy's patrol goes to its
+AI only with 0; its other two are the runner's. The runner's order states 7 (on its route), 8 (after a target) and 9
+(back to its route): from 7 or 9 a hostile train within the distance of the train (`OrderFoe`) is attacked
+(`ACT_ATTACK`) and the place where it left the route kept (`order_leave`); RETURNS lets the target go once it is 240
+px past the distance from there and takes no other one farther than that from there, CHASES once it is gone; then the next one within the distance, else `ACT_MOVE` to
+the nearer end of the route, and from there `PatrolEngine` to the other end (from a place between the ends it would
+shorten the route). LocoFix's error.log names each step ("ORDER 1 patrol: attacks VID 20 army 1 at 18 s, 341 px from
+the train at 1095,1375", "back to its route", "on its route again"). Checked in the test rig (ts6, ptest: the mortar
+train of ours patrolling 1437,1375 - 700,1299, the enemy's gun train driving to 1250,1249 and stopping on the
+parallel track at 1344,1325, the distance 400): KEEPS ITS ROUTE drove the whole route back and forth for 108 s as
+before (807 - 1422); RETURNS left it at 18 s, stood at 1175,1375 firing, took the enemy's locomotive at 61 s and the
+gun car again at 69 s, and at 105 s, the enemy gone, drove back towards the route's near end (1294 at 108 s); CHASES
+left it at 18 s, crossed to the enemy's track at 69 s and followed it east to 1573,1325 until its own first car, the
+one that holds the order, was destroyed at 105 s ("patrol: the train is lost"; the rest of the train then stands, as
+with AREA). The patrols of the arrivals (`arrival_task` -3) have no AT AN ENEMY yet.
+
 **A captured train loses its order** (2026-11-21, the maintainer's report: trains that had a guard or patrol
 order in the editor kept it after the player captured them). How the player takes an enemy train is the
 engine's (the original's exploit, kept): its locomotive destroyed, the player's locomotive couples to its

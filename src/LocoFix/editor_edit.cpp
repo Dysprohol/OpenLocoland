@@ -580,6 +580,7 @@ struct Order {
     int target = 0;   // TASK_TARGET: the VID of the object at x, y (screen), z its height
     int wait = 0;     // it starts `wait` s after the level starts
     int radius = 300, chase = 0;   // TASK_AREA: the watched area round x, y (anywhere; the train stays put); 1 chases its target out of it
+                                   // TASK_PATROL: 0 keeps its route (the enemy's: its AI's), 1 chases, 2 returns, 3 keeps its route
 };
 std::map<uint8_t*, Order> g_patrols;
 
@@ -3598,7 +3599,7 @@ void set_train_order(uint8_t* c, int task, float sx, float sy) {
         order.rebuild_wait = old.rebuild_wait;
         order.wait = old.wait;
         order.radius = old.radius;
-        order.chase = old.chase;
+        order.chase = old.task == order.task ? old.chase : 0;   // an area's CHASES is not a patrol's (patrol_fight_row)
     }
     const std::vector<uint8_t*> cars = all_cars();
     const std::vector<State> before = states(cars);
@@ -19669,6 +19670,50 @@ void area_row(uint8_t* o, const Order& order, std::vector<ContextRow>& rows) {
                                 "its place when it is gone"}});
 }
 
+// AT AN ENEMY: what a patrolling train does at a hostile train within the distance of it (its order's chase, the runner's
+// OrderPatrol, editor_mission.cpp): KEEPS ITS ROUTE - drives on, its guns fire in passing (the engine's patrol: every map
+// before 2026-12-10) -, RETURNS - leaves the route for it, lets it go 240 px past the distance from where it left and
+// drives back to its route -, CHASES - after it until it is gone, then back. The enemy's patrol is its AI's (ATA_PATROLn),
+// which goes after a hostile train near its route's ends and comes back: its RETURNS, as before; its other two are the
+// runner's. Stored: 0 the army's own default (ours, the neutrals', the pirates': KEEPS ITS ROUTE; the enemy's: RETURNS),
+// 1 CHASES, 2 RETURNS, 3 KEEPS ITS ROUTE.
+void patrol_fight_row(uint8_t* o, const Order& order, std::vector<ContextRow>& rows) {
+    auto set = [o](int radius, int chase) {
+        const std::vector<uint8_t*> cars = all_cars();
+        const std::vector<State> before = states(cars);
+        for (uint8_t* k : train_of(o)) {
+            Order now;
+            if (!order_of(k, now)) continue;
+            now.radius = (std::max)(50, (std::min)(2000, radius));
+            now.chase = chase;
+            set_order(k, true, now);
+        }
+        commit_cars({"OpPatrolFight", "patrol at an enemy"}, cars, before);
+    };
+    const bool enemy = army_of(o) == 1;
+    static std::string radius_text;
+    const int r = order.radius, c = order.chase;
+    const bool keeps = c == 3 || (c == 0 && !enemy), returns = c == 2 || (c == 0 && enemy);
+    const int keeps_value = enemy ? 3 : 0, returns_value = enemy ? 0 : 2;
+    radius_text = ui_printf(ui_format("CtxAreaRadius", "%d PX"), r);
+    ContextRow row{{"CtxPatrolFight", "AT AN ENEMY:"},
+                   {{{"CtxPatrolKeeps", "KEEPS ITS ROUTE"}, keeps, [set, r, keeps_value] { set(r, keeps_value); }},
+                    {{"CtxAreaReturns", "RETURNS"}, returns, [set, r, returns_value] { set(r, returns_value); }},
+                    {{"CtxAreaChases", "CHASES"}, c == 1, [set, r] { set(r, 1); }}},
+                   enemy ? UiText{"TipPatrolFightEnemy", "At an enemy: RETURNS - its AI's patrol: after a hostile train near the ends of its "
+                                                         "route, then back (as before); KEEPS ITS ROUTE - drives on, its guns fire in passing; "
+                                                         "CHASES - after a hostile train within the distance until it is gone, then back"}
+                         : UiText{"TipPatrolFight", "At an enemy: KEEPS ITS ROUTE - drives on, its guns fire in passing (as before); RETURNS - "
+                                                    "leaves the route for a hostile train within the distance and comes back once it is gone "
+                                                    "or 240 px farther; CHASES - after it until it is gone, then back to the route"}};
+    if (c == 1 || c == 2) {   // the distance (the enemy's AI has its own)
+        row.choices.push_back({{nullptr, "-"}, false, [set, r, c] { set(r - 50, c); }});
+        row.choices.push_back({{nullptr, radius_text.c_str()}, true, nullptr});
+        row.choices.push_back({{nullptr, "+"}, false, [set, r, c] { set(r + 50, c); }});
+    }
+    rows.push_back(row);
+}
+
 // A train's TARGET (any army, a map that runs arrivals): an object it attacks when the level starts (the
 // runner's ACT_ATTACK; the enemy's train goes to its AI once the target is gone) - it replaces the
 // train's other order; and its START: at once or n s after the level starts (order_wait).
@@ -20391,6 +20436,7 @@ std::vector<ContextRow> context_rows(uint8_t* o) {
         rows.push_back(orders);
         if (!fights.choices.empty()) rows.push_back(fights);
         if (has && order.task == TASK_AREA) area_row(o, order, rows);
+        if (has && order.task == TASK_PATROL && mission_arrivals().on) patrol_fight_row(o, order, rows);
         if (mission_arrivals().on) target_rows(o, rows);
         rebuild_row(o, rows);
         push_kind_colour(rows, nvid);
