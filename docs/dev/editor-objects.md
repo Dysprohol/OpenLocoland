@@ -1012,6 +1012,15 @@ the game: The Factory - 2 places, the rails laid twice at 852,1025 and 1065,1025
 its order (its dead end 1739.5,725 is linked in the game, above), J round and back, J with Help open,
 Esc; l01 - "nothing to report"; `tjtest` - 43 places in `check-track`'s order (1775,125 twice, 35.5,100 at
 two heights ...), a snapped run laid between two J's mending one: "4 of 42".
+It also counts, for LocoFix.log only, the pixels of a map's own ground picture whose depth stands more than 2 levels off
+the ground they show (`check_ground_depth`, `ground_depth_true`; 2026-12-10, editor-ground.md "REPAIR"): outside the
+liquids' tile squares, in the picture's 128 px squares agreeing 90 % and more, with the farthest one's place
+("check the track: the ground's depth - 3002368 px seen, 5071 over the ground, 0 under it, the farthest 30.6 levels at
+114,207; left: ..."). It does not tell the author: a map begun on a mission's ground keeps that ground's own relief,
+which no rule of the picture alone tells from a fault - the same count over the missions' own pictures gives l02
+23,104, l11 63,007, l18 83,940 (l05, l06, l07, l08, l12, l15, l17 0) -, and a map does not say whether it holds one. A
+fresh Water tool lake counts 0 (its shore lies in its tile squares), SeaShoreTest 5,071 (its slivers, all of them), a
+lake erased by a build before 2026-12-10 10,018 (its ring).
 
 **What the joints cost a frame** (The Factory, 369 rails, 1889 objects; 1920 x 1080 in a window,
 `LOCOFIX_PROFILE=1`, `-Visible`, one run of each build against 9f602d3; the shared settings had the frame

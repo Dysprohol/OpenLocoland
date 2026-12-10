@@ -15838,6 +15838,28 @@ void check_end() {
     g_check_status.clear();
 }
 
+std::function<int(float, float)> liquid_over_map();   // the liquids' tiles over a screen point (below)
+// Check the track's count asks only the picture's 128 px squares agreeing with their ground at least so much
+// (ground_depth_true): SeaShoreTest's slivers stood in squares agreeing 91-95 %, a mission's ground mostly under 50 %.
+constexpr float CHECK_DEPTH_SQUARES = 0.9f;
+// Check the track also counts the pixels of the ground's picture whose depth stands off the ground they show (more than 2
+// levels, ground_depth_true; 2026-12-10, a Discord report: "random areas permanently above fluids", "that damage is
+// irreparable"): over it they hide a liquid and objects there, under it they show a liquid on dry ground. Outside the
+// liquids' tile squares and in the picture's squares agreeing 90 % and more, with the farthest one's place - in LocoFix.log
+// only: a map begun on a mission's ground keeps that ground's own relief, which no rule of the picture alone tells from a
+// fault (l02 23,104 px, l11 63,007, l18 83,940 counted so; l05, l06 ... 0), and a map does not say whether it holds one, so
+// the author is not told of faults that may be none. Nothing is changed. Not on a campaign's own picture as it came.
+void check_ground_depth() {
+    const char* map = at<const char*>(world(), W_LEVEL_FILE);
+    if (!map || !grid() || !ground_ready() || !ground_own()) return;
+    const double began = ground_clock();
+    const DepthTruth d = ground_depth_true(grid(), grid_width(), grid_height(), 0, 0, grid_width() - 1, grid_height() - 1, 0, 0, 0, false,
+                                           liquid_over_map(), CHECK_DEPTH_SQUARES);
+    patch::log("edit: check the track: the ground's depth - %d px seen, %d over the ground, %d under it, the farthest %.1f levels at %d,%d; "
+               "left: %d px off at a liquid's shore, %d in squares of a relief of the picture's own (%.0f ms)",
+               d.seen, d.over, d.under, d.worst, d.x, d.y, d.by_liquid, d.by_square, ground_clock() - began);
+}
+
 void check_track_start() {
     const bool uncovered = rails_out_of_ground_all();   // the rails out from under the ground's picture first
     const TrackJoints& j = track_joints();
@@ -15859,12 +15881,14 @@ void check_track_start() {
                      ui_printf(ui_format("CheckExitClosedLine", "the car to bring cannot leave at %d,%d: a red light faces it - make it green (T)"),
                                car.x, car.y),
                      4000);
+        check_ground_depth();
         return;
     }
     if (list.empty()) {
         g_check_on = false;
         g_check_status.clear();
         if (!uncovered) MESSAGE("MsgCheckNothing", "check the track: nothing to report - every rail end joins the track or ends it, no rail is laid twice");
+        check_ground_depth();
         panel_notice(ui_text("CheckFineTitle", "THE TRACK IS FINE"),
                      ui_printf(ui_format("CheckFineLine", "%d rails checked: every joint holds, no rail is laid twice"),
                                static_cast<int>(map_rails().size())),
@@ -15874,6 +15898,7 @@ void check_track_start() {
     g_check_on = true;
     put_tool_down();
     MESSAGE("MsgCheckStart", "check the track: %d places to look at (J: the next)", static_cast<int>(list.size()));
+    check_ground_depth();
     check_show(j, list, 0);
 }
 
@@ -23189,8 +23214,10 @@ static DepthRail depth_rail(const RailObject& o) {
             {o.rail.z0 - 6.0f, (o.rail.z0 + o.rail.z1) / 2.0f - 6, o.rail.z1 - 6.0f}};
 }
 
-// The liquids' tiles: the highest level over a screen point whose tile covers it, -1 none.
-static std::function<int(float, float)> liquid_over_map() {
+// The liquids' tiles: the highest level over a screen point whose tile covers it, -1 none (declared above, in
+// the file's own names, for the Ground height tool's REPAIR).
+namespace {
+std::function<int(float, float)> liquid_over_map() {
     const WaterSquares m = water_squares();
     return [m](float sx, float sy) {
         int top = -1;
@@ -23202,6 +23229,7 @@ static std::function<int(float, float)> liquid_over_map() {
         return top;
     };
 }
+}  // namespace
 
 // After the editor's own tools - a line laid, a Ground height or Water stroke, a paste, a building's footprint -: the
 // ground's picture put down under the rails whose place (x, y) or screen point (x, y - z) lies in the box (map px, 48 more
