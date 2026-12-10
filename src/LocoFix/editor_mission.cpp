@@ -3334,7 +3334,7 @@ std::vector<std::string> settings_block(const Mission& m, const ArrivalsState& a
         }
         if (d.show) define("DELIVERY_SHOW", "1");
         out.push_back(d.exit ? "int delivery_had=0,delivery_left=0,delivery_unit=0,delivery_u=0,delivery_dx=0,delivery_dy=0,"
-                               "delivery_along=0,delivery_across=0,delivery_c=0,delivery_near=0,delivery_end=0,delivery_sent=0;"
+                               "delivery_along=0,delivery_across=0,delivery_c=0,delivery_near=0,delivery_far=0,delivery_end=0,delivery_sent=0;"
                              : "int delivery_had=0,delivery_left=0,delivery_unit=0,delivery_u=0,delivery_dx=0,delivery_dy=0;");
         if (d.exit)
             patch::log("mission: a car to bring - VID %d out through the exit %d,%d - %d,%d%s%s", d.nvid, d.x, d.y, d.lx, d.ly,
@@ -4026,9 +4026,11 @@ std::vector<std::string> delivery_point_tact(const std::string& indent) {
 // as anywhere, and the rule cannot be met (the editor says so: the TRANSPORT rows, the pick, Check the track). The
 // train is sent once while it stands (delivery_sent, cleared when it moves), not every half second. A train longer than
 // the track past the edge holds the car short of the lights: when any of its cars stands within 48 px of that track's
-// end, the train is as far out as it can go, and that is a win too. A car that leaves the box's reach (not past the
-// lights) is let go, so another one can be watched. DELIVERY_LOSE as the point's rule; a car gone out is a win before
-// it counts.
+// end, the train is as far out as it can go, and that is a win too. Both - the send and the end - only for a car seen
+// more than 120 px from the lights since it was taken (delivery_far): a train of the player's arriving through that
+// entry with such a car, standing in at the lights before its arrival's order, is neither sent back out nor counted
+// as gone. A car that leaves the box's reach (not past the lights) is let go, so another one can be watched.
+// DELIVERY_LOSE as the point's rule; a car gone out is a win before it counts.
 std::vector<std::string> delivery_exit_tact(const std::string& indent) {
     static const char* const LINES[] = {
         "// a car to bring out through an exit (Mission settings' TRANSPORT) - written by the map editor",
@@ -4051,6 +4053,7 @@ std::vector<std::string> delivery_exit_tact(const std::string& indent) {
         "          if( delivery_dx*delivery_dx+delivery_dy*delivery_dy<=DELIVERY_NEAR*DELIVERY_NEAR && delivery_dx*DELIVERY_UX+delivery_dy*DELIVERY_UY<0 )",
         "          {",
         "            delivery_unit=delivery_u;",
+        "            delivery_far=0;",
         "            delivery_sent=0;",
         "          }",
         "        }",
@@ -4069,6 +4072,8 @@ std::vector<std::string> delivery_exit_tact(const std::string& indent) {
         "      delivery_unit=0;",
         "    else",
         "    {",
+        "      if( delivery_dx*delivery_dx+delivery_dy*delivery_dy>14400 )",
+        "        delivery_far=1;   // it came from the map: not an arrival standing in at the entry",
         "      delivery_near=0;",
         "      delivery_end=0;",
         "      for( delivery_c=Action(delivery_unit,ACT_FIRST_ENGINE); delivery_c; delivery_c=Action(delivery_c,ACT_NEXT_ENGINE) )",
@@ -4085,7 +4090,7 @@ std::vector<std::string> delivery_exit_tact(const std::string& indent) {
         "      delivery_c=Action(delivery_unit,ACT_FIRST_ENGINE);",
         "      if( delivery_c && Action(delivery_c,ACT_GET_SPEED) )",
         "        delivery_sent=0;",
-        "      if( DELIVERY_OPEN && delivery_c && !Action(delivery_c,ACT_GET_SPEED) )",
+        "      if( DELIVERY_OPEN && delivery_far && delivery_c && !Action(delivery_c,ACT_GET_SPEED) )",
         "      {",
         "        if( delivery_end )",
         "        {",

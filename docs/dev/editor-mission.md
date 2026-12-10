@@ -491,6 +491,12 @@ lights, was sent again every half second. Now a train standing with any of its c
 (`DELIVERY_TX`, `DELIVERY_TY`) is as far out as it can go, and that is a win too ("the train of VID n stands at the end
 of the track past the exit x,y - won"); and a standing train is sent once (`delivery_sent`, cleared when it moves).
 
+**An arrival of the player's through the exit** (the same review). A train of the player's arriving through that
+entry with such a car stands in at the lights for a moment before its arrival's order; the rule took the car (on the
+map's side, within 400 px) and sent the train back out - a win without a move. Now the sending and the win at the
+track's end wait for the car to have been more than 120 px from the lights since it was taken (`delivery_far`): an
+arrival standing in is left to its order.
+
 **Pumpkins** (2026-12-03, the maintainer's wish of that day; `editor_mission.cpp` `read_mission` / `settings_block`,
 `editor_mission_panel.cpp` the page WORLD, `game/editor/palette.tsv`, help page 46; changes.md 148). The plants of
 missions 4, 10 and 11 that fly up, burst and grow again elsewhere are the game's own mechanism, and the editor only

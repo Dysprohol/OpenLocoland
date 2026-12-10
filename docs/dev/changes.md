@@ -2582,6 +2582,7 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       goes out: any other of the player's stops at the exit's lights, so none can stand past the edge and hold an
       arrival through that entry off for ever. A train longer than the track past the edge, with the car at its end,
       wins when it stands at the end of that track; a train standing at the exit is sent on once, not every half second.
+      A train of the player's arriving through that entry with the car is left to its arrival's order.
   248. arrivals at neighbouring entries no longer wait for each other (editor-mission.md "Train arrivals"; the
       maintainer, 2026-12-10, his "Road to home": ENTRY 1 and ENTRY 2 on parallel lines 112 px apart, the second train
       coming only after the first had driven off). The runner waited while any car stood within 180 px of the entry;
