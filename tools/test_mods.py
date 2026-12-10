@@ -1537,6 +1537,64 @@ def json_case_checks(case, py):
     return problems
 
 
+# A map's script naming a mod's type by a plain number (mods_merge.h plain_type_numbers, the lines of logs\mods.txt):
+# the script and the lines expected ("<line> <number> | <source>"). Taken: the whole value of a type's argument of the
+# engine's functions, after ACT_CHANGE_VID, given to a name with "vid" in it; not: arithmetic, coordinates, times, a
+# number named by its comment, comments, texts, the editor's blocks, numbers outside the pool 1300-2047.
+PLAIN_SCRIPT = """// <editor> the mission's settings
+#define START_VID 1310
+// </editor>
+#define GLOWING_FLOWER_VID 1307
+#define GLOWING_FLOWER_LIGHT_START_VID 1321
+#define FLOWER_X 1500
+GenerateOcean() {
+  int tile_vid = 1306;
+  int named_vid = 1306/*test-plants:sea_water*/;
+  int edge_side_y = 56 * 1000 / 1333;
+  int wave_vid_gizmo = 1333;
+  int far_vid = 2048;
+  CreateSprite(tile_vid, 1352, 1465, 0);
+  CreateSprite(1335, x, y, z);
+  CreateSprite( 5,163,1675,76);
+  ChangeZUnit(1334, ocean_height + 2);
+  ReplaceUnit(1333, 1332);
+  SetPushLine(1966,1476,1965,1476,0);
+  Action(light, ACT_SET_TIMER, 1500);
+  Action(light, ACT_CHANGE_VID, 1323);
+  if (GetUnitVid(flower) == 1307) x = 1306 + 1;
+  // CreateSprite(1336, x, y, z);
+  /* ChangeZUnit(1337, 0); */
+  PrintGoal("CreateSprite(1338, 0, 0, 0)");
+  Max(1306, 1);
+}
+"""
+PLAIN_EXPECTED = ["4 1307 | #define GLOWING_FLOWER_VID 1307",
+                  "5 1321 | #define GLOWING_FLOWER_LIGHT_START_VID 1321",
+                  "8 1306 | int tile_vid = 1306;",
+                  "11 1333 | int wave_vid_gizmo = 1333;",
+                  "14 1335 | CreateSprite(1335, x, y, z);",
+                  "16 1334 | ChangeZUnit(1334, ocean_height + 2);",
+                  "17 1333 | ReplaceUnit(1333, 1332);",
+                  "17 1332 | ReplaceUnit(1333, 1332);",
+                  "20 1323 | Action(light, ACT_CHANGE_VID, 1323);"]
+
+
+def plain_case(work):
+    """PLAIN_SCRIPT through test_mods.exe --plain-numbers: True when the lines are PLAIN_EXPECTED."""
+    path = os.path.join(work, "plain.lgc")
+    with open(path, "w", encoding="latin-1", newline="\r\n") as f:
+        f.write(PLAIN_SCRIPT)
+    r = subprocess.run([TEST_EXE, "--plain-numbers", path], capture_output=True, text=True, encoding="latin-1")
+    got = r.stdout.splitlines()
+    ok = r.returncode == 0 and got == PLAIN_EXPECTED
+    print(f"plain-numbers: {'ok' if ok else 'FAILED'}")
+    for line in got:
+        print("    " + line)
+    if not ok:
+        print("  expected:\n    " + "\n    ".join(PLAIN_EXPECTED))
+    return ok
+
+
 def use_case(work, case, layout, expected):
     """One case of USE_CASES: the mods the map m1 uses, by both; True when they agree and give what is expected."""
     game = os.path.join(work, case)
@@ -1693,6 +1751,8 @@ def main(argv):
             "name mortar-test: car en Charybdis mortar car", "name mortar-test: car pl Wagon z moździerzem Charybdy"], None)}).items():
         failures += not json_case(res_path, work, case, mods, expected, things, version)
         cases[case] = None
+    failures += not plain_case(work)
+    cases["plain-numbers"] = None
     for folder in [os.path.join(examples, n) for n in sorted(os.listdir(examples))] + round_trips:
         failures += not round_trip(res_path, work, folder)
         cases["round-trip " + folder] = None

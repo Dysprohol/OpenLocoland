@@ -1099,10 +1099,71 @@ std::string renumber_script(const std::string& data, std::vector<std::string>& c
     return out + data.substr(at);
 }
 
+std::map<std::string, std::string> g_plain_seen;   // a map's script (lower case) -> its plain numbers' lines last said
+
+// A map's own script (a .lgc beside a .map of its name) that writes a mod's type as a plain number (mods_merge.h
+// plain_type_numbers): a line each in logs\mods.txt - the number, whose it was when the map was saved (the map's .mods)
+// or whose it is in this game, and how to write it so that every game finds it. Only said; the script runs as written.
+// Asked after a map maker's ocean, made by its script with the numbers of the game it was made in, became a grid of
+// lights elsewhere.
+void plain_numbers_lines(const std::string& rel, const std::string& data) {
+    const std::string map_rel = rel.substr(0, rel.size() - 4) + ".map";
+    if (GetFileAttributesA((g_folder + map_rel).c_str()) == INVALID_FILE_ATTRIBUTES) return;
+    const std::vector<mods_merge::PlainNumber> found = mods_merge::plain_type_numbers(data);
+    std::map<int, std::string> saved;   // the map's .mods: number -> mod:name when it was saved
+    std::string table;
+    if (mods_merge::read_file(g_folder + table_of_map(map_rel), table)) {
+        size_t a = 0;
+        while (a < table.size()) {
+            size_t b = table.find('\n', a);
+            if (b == std::string::npos) b = table.size();
+            std::string line = table.substr(a, b - a);
+            a = b + 1;
+            while (!line.empty() && line.back() == '\r') line.pop_back();
+            const size_t tab = line.find('\t');
+            long long number = 0;
+            if (line.empty() || line[0] == '#' || tab == std::string::npos || !mods_merge::parse_int(line.substr(0, tab), number)) continue;
+            saved[static_cast<int>(number)] = mods_merge::trim(line.substr(tab + 1));
+        }
+    }
+    std::vector<std::string> lines;
+    for (const mods_merge::PlainNumber& p : found) {
+        const std::string num = std::to_string(p.number);
+        std::string whose, id;
+        const auto s = saved.find(p.number);
+        const auto here = in_use() ? g_names.find(p.number) : g_names.end();
+        if (s != saved.end()) {
+            id = s->second;
+            const int now = number_now(id);
+            whose = "the map's .mods: " + id + " when it was saved; in this game " +
+                    (now < 0 ? std::string("its mod is not in use") : now == p.number ? "the same number" : std::to_string(now));
+        } else if (here != g_names.end()) {
+            id = here->second.id;
+            whose = "in this game " + id + " (the map's .mods does not name it)";
+        } else {
+            whose = "no type has it in this game (the map's .mods does not name it)";
+        }
+        const std::string named = id.empty() ? "mod:name" : id;
+        lines.push_back(rel + " line " + std::to_string(p.line) + ": " + num + " is a plain number where a type's number goes (" +
+                        p.source + ") - " + whose + "; a mod's type has another number in another game: write it by name, GetModVid(\"" +
+                        named + "\") or " + num + "/*" + named + "*/");
+    }
+    std::string said;
+    for (const std::string& l : lines) said += l + "\n";
+    std::string& seen = g_plain_seen[lower_path(rel)];
+    if (seen == said) return;
+    seen = said;
+    const size_t most = 20;
+    for (size_t k = 0; k < lines.size() && k < most; ++k) map_line(lines[k]);
+    if (lines.size() > most) map_line(rel + ": " + std::to_string(lines.size() - most) + " more such numbers");
+}
+
 // The script to open for `rel` (relative to the game folder): a copy with mods' numbers put right, or "" for itself.
 std::string script_copy(const std::string& rel) {
     std::string data;
-    if (!mods_merge::read_file(g_folder + rel, data) || data.find("*/") == std::string::npos) return "";
+    if (!mods_merge::read_file(g_folder + rel, data)) return "";
+    plain_numbers_lines(rel, data);
+    if (data.find("*/") == std::string::npos) return "";
     std::vector<std::string> changed;
     int count = 0;
     const std::string renumbered = renumber_script(data, changed, count);

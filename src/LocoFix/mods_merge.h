@@ -3036,4 +3036,147 @@ inline std::vector<ModResult> apply_mods(Res& res, const std::string& mods_dir, 
     return apply_mods(res, mod_sources(mods_dir, "", notes), numbers, applied_order, game_folder);
 }
 
+// ---- a plain mod's number in a map's script ----
+//
+// A map's script that names a mod's type by its number - `int tile_vid = 1306;`, `CreateSprite(1306, x, y, z)` - works
+// only in the game it was written in: every game gives the mods' types their numbers as it starts (the pool, numbers.tsv),
+// and the game puts right only the objects placed on the map (its .mods) and a number written with its name,
+// "1306/*mod:name*/" (mods.cpp script_copy). plain_type_numbers finds the plain numbers of the pool (POOL_FIRST..POOL_LAST)
+// that stand where a type's number goes, for a line in logs\mods.txt; nothing is changed. "Where a type's number goes",
+// so that a map's coordinates, times and ratios of the same size are not taken (none of 1234 scripts at hand, the game's
+// missions and their includes among them, has one there; a map maker's `edge_side_x * 1000 / 1333` is not either):
+// - the whole value of an argument the engine takes as a type's number: CreateSprite's, ChangeZUnit's, GetVidData's,
+//   SetVidData's, Genocide's, AskPlace's, MenuFind's, MenuAction's and MenuCreate's first, both of ReplaceUnit;
+// - the value after ACT_CHANGE_VID (`Action(u, ACT_CHANGE_VID, 1323)`);
+// - the whole value given to a name with "vid" in it: `int edge_vid = 1334;`, `wave_vid = 1332;`,
+//   `#define GLOWING_FLOWER_VID 1307`.
+// Comments, texts in quotes and the editor's blocks ("// <editor ..." to "// </editor ...") are skipped; a number with a
+// comment straight after it is the named form and is not taken.
+struct PlainNumber {
+    int line;            // 1 = the file's first
+    int number;
+    std::string source;  // the line, trimmed, at most 80 characters
+};
+
+inline std::vector<PlainNumber> plain_type_numbers(const std::string& s) {
+    struct Tok {
+        int line;
+        char kind;   // 'n' a plain number, 'm' a number named by the comment after it, 'w' a word, 'd' #define, 'p' a sign
+        std::string text;
+    };
+    const auto word_char = [](char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'; };
+    const auto digit = [](char c) { return c >= '0' && c <= '9'; };
+    std::vector<Tok> t;
+    const size_t n = s.size();
+    size_t i = 0;
+    int line = 1;
+    bool editor = false, line_start = true;
+    while (i < n) {
+        const char c = s[i];
+        if (c == '\n') { ++line; ++i; line_start = true; continue; }
+        if (c == ' ' || c == '\t' || c == '\r') { ++i; continue; }
+        if (s.compare(i, 2, "//") == 0) {
+            size_t e = s.find('\n', i);
+            if (e == std::string::npos) e = n;
+            const std::string comment = s.substr(i, e - i);
+            if (comment.find("// </editor") != std::string::npos) editor = false;
+            else if (comment.find("// <editor") != std::string::npos) editor = true;
+            i = e;
+            continue;
+        }
+        if (s.compare(i, 2, "/*") == 0) {
+            size_t e = s.find("*/", i + 2);
+            e = e == std::string::npos ? n : e + 2;
+            line += static_cast<int>(std::count(s.begin() + i, s.begin() + e, '\n'));
+            i = e;
+            continue;
+        }
+        if (c == '"' || c == '\'') {
+            size_t e = i + 1;
+            while (e < n && s[e] != c && s[e] != '\n') e += s[e] == '\\' ? 2 : 1;
+            i = e + 1;
+            line_start = false;
+            continue;
+        }
+        Tok k{line, 'p', std::string(1, c)};
+        size_t e = i + 1;
+        if (c == '#' && line_start) {
+            while (e < n && word_char(s[e])) ++e;
+            k.kind = 'd';
+        } else if (digit(c)) {
+            while (e < n && (word_char(s[e]) || s[e] == '.')) ++e;
+            const bool plain = std::all_of(s.begin() + i, s.begin() + e, digit);
+            k.kind = s.compare(e, 2, "/*") == 0 ? 'm' : plain ? 'n' : 'w';
+        } else if (word_char(c)) {
+            while (e < n && word_char(s[e])) ++e;
+            k.kind = 'w';
+        } else if (e < n && (s[e] == '=' && std::strchr("=!<>+-*/", c))) {
+            ++e;
+        }
+        k.text = s.substr(i, e - i);
+        line_start = false;
+        if (!editor) t.push_back(k);
+        i = e;
+    }
+    const auto lower = [](std::string w) {
+        for (char& ch : w) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        return w;
+    };
+    const auto has_vid = [&](const std::string& w) { return lower(w).find("vid") != std::string::npos; };
+    const auto type_argument = [&](const std::string& f, int arg) {
+        static const char* const first[] = {"createsprite", "changezunit", "getviddata", "setviddata", "genocide",
+                                            "askplace", "menufind", "menuaction", "menucreate"};
+        const std::string w = lower(f);
+        if (w == "replaceunit") return arg <= 1;
+        if (arg != 0) return false;
+        for (const char* name : first)
+            if (w == name) return true;
+        return false;
+    };
+    std::vector<PlainNumber> out;
+    for (size_t k = 0; k < t.size(); ++k) {
+        if (t[k].kind != 'n' || t[k].text.size() > 4) continue;
+        const int number = std::atoi(t[k].text.c_str());
+        if (number < POOL_FIRST || number > POOL_LAST || k == 0) continue;
+        const Tok& prev = t[k - 1];
+        const Tok* next = k + 1 < t.size() ? &t[k + 1] : nullptr;
+        bool found = false;
+        if (k >= 2 && t[k - 2].kind == 'd' && t[k - 2].text == "#define" && prev.kind == 'w') {
+            // #define NAME <number>, alone to the line's end
+            found = has_vid(prev.text) && (!next || next->line != t[k].line);
+        } else if (next && next->kind == 'p' && (next->text == ")" || next->text == "," || next->text == ";" || next->text == "}")) {
+            if (prev.text == "=" && k >= 2 && t[k - 2].kind == 'w') {
+                found = has_vid(t[k - 2].text);
+            } else if (prev.text == "," && k >= 2 && lower(t[k - 2].text) == "act_change_vid") {
+                found = true;
+            } else if (prev.text == "(" || prev.text == ",") {
+                // which argument of which call: back to the call's "(" at this depth
+                int depth = 0, arg = 0;
+                for (size_t j = k; j-- > 0;) {
+                    const std::string& x = t[j].text;
+                    if (t[j].kind != 'p') continue;
+                    if (x == ")") ++depth;
+                    else if (x == "(" && depth > 0) --depth;
+                    else if (x == "(") {
+                        found = j > 0 && t[j - 1].kind == 'w' && type_argument(t[j - 1].text, arg);
+                        break;
+                    } else if (x == "," && depth == 0) ++arg;
+                    else if (x == ";" || x == "{" || x == "}") break;
+                }
+            }
+        }
+        if (!found) continue;
+        size_t a = 0;
+        for (int l = 1; l < t[k].line && a != std::string::npos; ++l) {
+            a = s.find('\n', a);
+            if (a != std::string::npos) ++a;
+        }
+        std::string src = a == std::string::npos ? "" : s.substr(a, s.find('\n', a) == std::string::npos ? std::string::npos : s.find('\n', a) - a);
+        src = trim(src);
+        if (src.size() > 80) src = src.substr(0, 77) + "...";
+        out.push_back({t[k].line, number, src});
+    }
+    return out;
+}
+
 }  // namespace mods_merge

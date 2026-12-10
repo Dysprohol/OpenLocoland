@@ -116,7 +116,17 @@ int level_main(char** argv) {
     return 0;
 }
 
+// test_mods.exe --plain-numbers <script>: the plain mods' numbers where a type's number goes (mods_merge.h
+// plain_type_numbers), a line "<line> <number> | <source>" each.
+int plain_numbers_main(char** argv) {
+    std::string data;
+    if (!mods_merge::read_file(argv[2], data)) return 2;
+    for (const auto& p : mods_merge::plain_type_numbers(data)) std::printf("%d %d | %s\n", p.line, p.number, p.source.c_str());
+    return 0;
+}
+
 int main(int argc, char** argv) {
+    if (argc == 3 && std::string(argv[1]) == "--plain-numbers") return plain_numbers_main(argv);
     if (argc == 4 && std::string(argv[1]) == "--scripts") return scripts_main(argv);
     if (argc == 6 && std::string(argv[1]) == "--level") return level_main(argv);
     if (argc == 5 && std::string(argv[1]) == "--map-mods") return map_mods_main(argv);

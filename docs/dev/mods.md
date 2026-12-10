@@ -677,6 +677,30 @@ makes the mod one the map uses, as the comment does ("The mods a map uses" below
 runs is not seen. Asked by a modder on Discord (2026-12-05: his lights made by the map's script with their numbers
 written in).
 
+**A plain mod's number in a map's script** (`mods_merge.h` `plain_type_numbers`, `mods.cpp` `plain_numbers_lines`;
+`tools/test_mods.py` "plain-numbers"). A map's own code that writes a mod's type as a plain number - `int tile_vid =
+1306;`, `ChangeZUnit(1306, h)` - works only in the game it was written in, and nothing said so: a map maker's ocean,
+made by its script with the numbers of the game it was made in, became in another game a grid of a light that had
+1306 there, and 1332-1335 did not exist ("Invalid nvid" in `error.log` only). The objects placed on the map are put right by the map's `.mods`;
+numbers in the code cannot be, a number does not say what it is (the same script divides by 1333, the old number of
+one of its types). So when the game opens a map's own script (a `.lgc` beside a `.map` of its name - also Run the
+level's copy and a held map in the editor), `logs\mods.txt` and `LocoFix.log` get a line for each number of the pool
+(1300-2047) that stands, plain, where a type's number goes: the whole value of a type's argument of the engine's
+functions (the first of `CreateSprite`, `ChangeZUnit`, `GetVidData`, `SetVidData`, `Genocide`, `AskPlace`, `MenuFind`,
+`MenuAction`, `MenuCreate`, both of `ReplaceUnit`), the value after `ACT_CHANGE_VID`, or the whole value given to a name
+with "vid" in it (an assignment, an initializer, a `#define`) - comments, texts, the editor's blocks and the named form
+`1306/*mod:name*/` left out. The line names the script's line, the number, whose it was when the map was saved (the
+`.mods`) and its number in this game - or, for a number the `.mods` does not name (a type only the script makes),
+whose it is in this game or that none has it - and the two ways to write it ("maps\SeaShoreTest\SeaShoreTest.lgc line
+2304: 1306 is a plain number where a type's number goes (int tile_vid = 1306;) - the map's .mods:
+test-plants:sea_water when it was saved; in this game 1314; ... write it by name, GetModVid("test-plants:sea_water") or
+1306/*test-plants:sea_water*/"); in the author's own game too, where the numbers still agree. At most 20 lines a script,
+said again only when they change. Only said: the script runs as written. Measured on 1234 scripts at hand (the
+game's missions and their includes, OpenLocoland's and players' maps): only the two maps of that author have such a
+number - 11 lines, every one a type; in other places of the same scripts the pool's numbers are coordinates (`SetPushLine(1966,
+1476, ...)`, `#define ATA_STAND0_X 1882`) and are not taken. A comparison `GetUnitVid(u) == 1307` is not taken either
+(the same reason: an `==` against a coordinate looks alike).
+
 **A mod's script** (`mod_scripts.h` the reading and the renaming, `res_tool.py` `prepare_mod_scripts` the same rule;
 `mods_scripts.cpp` the checks and the level's file, `mods_scripts_guard.cpp` the guard; the design:
 `notes\plany\plan-mod-scripts.md` and its decisions of 2026-12-09; asked by a modder on Discord, "Custom mod scripts",

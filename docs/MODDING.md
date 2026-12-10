@@ -592,6 +592,12 @@ right now - or 0 when the mod is not there, switched off or not loaded, so the `
 nothing. Every map's script has it, nothing to declare. A map whose script names your mod this way uses it, as one
 with your things placed on it does: the editor's **Export map** packs the mod along.
 
+A number written plainly - `int tile_vid = 1306;` - works only in your own game: another game gives your things other
+numbers. The game tells you where your map's script does that: `logs\mods.txt` gets a line for each such number, with
+the line of the script and the name that number had when the map was saved. Write those as `GetModVid("mod:name")`, or
+keep the number with the name in a comment right after it, `1306/*test-plants:sea_water*/`, which the game puts right
+as it opens the script.
+
 ## Your mod's own script
 
 Some things need a little behaviour, not just values: lamps that light up at night, plants that glow, a building that
