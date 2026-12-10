@@ -2336,7 +2336,7 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
   210. HOST GAME / JOIN GAME on the main menu's MULTIPLAYER page (`lan.cpp`, `lan_auth.h`, `sha256.h`,
       `game/maps/menu.lgc.patch`, `maps\pvp.lst`, VIDs 964-965 in `game/objects.override`, `patch_data.make_menu_page`,
       `make_menu_field`, `build.py`). The side column's third button, which did nothing, opens the page. HOST GAME:
-      a password of 6 to 32 characters, the port (7790), a map of `maps\pvp.lst`, the speed and each army's money at
+      a password of 10 to 32 characters, the port (7790), a map of `maps\pvp.lst`, the speed and each army's money at
       the start (0-20000 $ in steps of 50); the game listens on every interface and shows the machine's addresses,
       three at most and "+ N OTHER INTERFACES" for the rest. JOIN GAME: the host's address, `:port` when it is not
       7790, and the password. The password is never sent: both sides prove they know it with HMACs over

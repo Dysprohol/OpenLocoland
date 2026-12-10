@@ -1123,7 +1123,7 @@
 +  else if(multi_page==MP_HOST)
 +  {
 +    MultiRow(0,MA_PASSWORD,MultiText("MenuMultiPassword","PASSWORD:"),LanField(1));
-+    MultiRow(1,MA_INFO,MultiText("MenuMultiPasswordHint","A STRONG PASSWORD STOPS CHAT EAVESDROPPING"),"");   // why a long one
++    MultiRow(1,MA_INFO,MultiText("MenuMultiPasswordHint","10 TO 32 CHARACTERS, ONLY FOR THIS GAME"),"");   // a long one, used nowhere else
 +    MultiRow(2,MA_PORT,MultiText("MenuMultiPort","PORT:"),LanField(2));
 +    MultiRow(3,MA_MAP,MultiText("MenuMultiMap","MAP:"),"< "+LanMap(multi_map)+" >");
 +    MultiRow(4,MA_SPEED,MultiText("MenuMultiSpeed","SPEED:"),"< "+itoa(multi_speed/10)+"."+itoa(multi_speed-multi_speed/10*10)+" >");

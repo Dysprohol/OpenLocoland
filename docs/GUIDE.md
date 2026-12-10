@@ -1632,8 +1632,9 @@ and please tell us what you find.
 
 **Hosting.** On the MULTIPLAYER page choose **HOST GAME** and fill in its rows (up and down or the mouse
 wheel choose a row, left and right change it, Enter does it, Esc goes a page back):
-- **PASSWORD** - 6 to 32 letters, digits or signs. Tell it to the other player. The password itself is
-  never sent over the network, and a strong one keeps your chat from eavesdroppers.
+- **PASSWORD** - 10 to 32 letters, digits or signs, best one you use nowhere else. Tell it to the other
+  player. The password itself is never sent over the network, and a strong one keeps your chat from
+  eavesdroppers.
 - **PORT** - 7790. Change it only if another program uses that port.
 - **MAP** - PERMAFROST. (SANDBOX, also in the list, is the editor's bare test ground.)
 - **SPEED** - the game's speed, 0.5 to 2.0.

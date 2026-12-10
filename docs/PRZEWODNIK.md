@@ -1595,8 +1595,9 @@ niedoróbek - i daj nam znać, co znajdziesz.
 **Zakładanie gry.** Na stronie GRA WIELOOSOBOWA wybierz **ZAŁÓŻ GRĘ** i wypełnij wiersze (strzałki w górę
 i w dół albo kółko myszy wybierają wiersz, w lewo i w prawo go zmieniają, Enter wykonuje, Esc cofa o
 stronę):
-- **HASŁO** - od 6 do 32 liter, cyfr lub znaków. Podaj je drugiemu graczowi. Samo hasło nigdy nie idzie
-  przez sieć, a silne chroni wasz czat przed podsłuchem.
+- **HASŁO** - od 10 do 32 liter, cyfr lub znaków, najlepiej takie, którego nie używasz nigdzie indziej.
+  Podaj je drugiemu graczowi. Samo hasło nigdy nie idzie przez sieć, a silne chroni wasz czat przed
+  podsłuchem.
 - **PORT** - 7790. Zmień go tylko wtedy, gdy ten port zajmuje inny program.
 - **MAPA** - PERMAFROST. (SANDBOX, też na liście, to goły poligon edytora.)
 - **TEMPO** - szybkość gry, od 0,5 do 2,0.

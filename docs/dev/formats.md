@@ -510,7 +510,7 @@ page. Credits and Help also turn with Page Up / Page Down and the mouse wheel.
 The MULTIPLAYER page (`MENU_MULTI`, 11; the side column's third button) starts a network match over the LAN, one
 game hosting and the other joining (`src/LocoFix/lan.cpp`, `docs/dev/lockstep-design.md`). It is one of its pages at a
 time, rows of text on a page picture of its own (VID 964: VID 484 without its bar) without lamps - a button in
-brackets, the row chosen white: HOST GAME and JOIN GAME; HOST GAME's page (the game's password - 6 to 32
+brackets, the row chosen white: HOST GAME and JOIN GAME; HOST GAME's page (the game's password - 10 to 32
 characters -, the port, 7790 at first, the map of `maps\pvp.lst`, the speed 0.5-2.0 and the money at the start 0-20000
 by 50, left / right, then HOST); while it waits for the other player (this machine's addresses with the port, the
 map and the money, CANCEL); JOIN GAME's page (the host's address - an IP or a name, `:port` when it is not 7790 - and

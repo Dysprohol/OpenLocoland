@@ -90,7 +90,7 @@ enum Text {
 constexpr size_t SHOWN_ADDRESSES = 3;
 constexpr size_t PAGE_WIDTH = 44;   // characters of the menu font in a line of the page
 
-constexpr int MIN_PASSWORD = 6, MAX_PASSWORD = 32, MAX_ADDRESS = 64;
+constexpr int MIN_PASSWORD = 10, MAX_PASSWORD = 32, MAX_ADDRESS = 64;
 constexpr int MONEY_MIN = 0, MONEY_MAX = 20000, MONEY_STEP = 50;   // each army's money at the start
 bool money_ok(int v) { return v >= MONEY_MIN && v <= MONEY_MAX && v % MONEY_STEP == 0; }
 constexpr DWORD READ_MS = 15000;     // the joiner: a line of the host must come within this
@@ -668,7 +668,7 @@ bool refuse(const std::string& why) {
 
 std::string check_password(const std::string& password) {
     if (password.size() < MIN_PASSWORD || password.size() > MAX_PASSWORD || !printable(password))
-        return ui_text("LanBadPassword", "The password: 6 to 32 letters, digits or signs.");
+        return ui_text("LanBadPassword", "The password: 10 to 32 letters, digits or signs.");
     return "";
 }
 

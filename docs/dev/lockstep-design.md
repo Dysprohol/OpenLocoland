@@ -17,7 +17,7 @@ keep so that this stays true are in `docs/dev/determinism-rules.md`.
 The main menu's MULTIPLAYER page has two pages of its own.
 
 **HOST GAME.** The host chooses:
-- a password, 6 to 32 printable characters;
+- a password, 10 to 32 printable characters;
 - a port, 7790 unless changed;
 - the map, from `maps\pvp.lst` (`<map> = <title>` a line; only maps that are there are offered);
 - the speed, 0.5-2.0 in steps of 0.1;
