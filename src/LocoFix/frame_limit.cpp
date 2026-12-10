@@ -45,6 +45,7 @@ void editor_level_loading(void* world);
 const char* editor_level_redirect(const char* map);
 void editor_level_loaded(void* world);
 void frozen_level_loaded(void* world);   // frozen.cpp
+void unit_state_level_loaded(void* world, bool held);   // unit_state.cpp
 void mirrored_level_loaded(void* world, bool held);   // mirrored.cpp
 void shadow_bake_level_loaded(void* world, bool held);   // shadow_bake.cpp
 void mods_level_loaded(void* world);   // mods.cpp
@@ -217,6 +218,7 @@ int __fastcall LevelLoad_measured(void* world, void* edx, const char* name) {
     mods_level_loaded(world);
     frozen_level_loaded(world);
     editor_level_loaded(world);
+    unit_state_level_loaded(world, editor_level_held());
     mirrored_level_loaded(world, editor_level_held());
     shadow_bake_level_loaded(world, editor_level_held());
     return result;
