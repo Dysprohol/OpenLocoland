@@ -191,14 +191,16 @@ destroyed. Commands and the hash name objects by these numbers.
   before the simulation: army 0's commands first, then army 1's, each in the order given.
 - **The delay is the match's** (protocol 7). Before the Hellos the host sends 5 echoes (`PING` / `PONG` records,
   each its index) and times them; DELAY is the fewest turns that hold half the median echo (one way) with a margin
-  of 30 ms and the echoes' spread, 1 to 8: 1 on a home network, 2 at 60 ms one way, 3 at 100 ms. The host's Hello
+  of 30 ms and the echoes' spread, 1 to 8: 1 on a home network, 2 at 60 ms one way, 3 at 100 ms. A game of
+  protocol 6 or before sends its Hello where an echo is due: this game says it as the Hellos' check does (`protocol
+  00000007 vs 00000006`), not as no handshake (the older one only sees no handshake). The host's Hello
   carries it (`delay`; the joiner's is 0); the joiner takes it, a value outside 1-8 ends the match. Both write it
   to `logs\mp.txt` (`DELAY <n> turns`) before step 0, and it never changes in the match. `LOCOFIX_MP_DELAY=<n>`
   (tests) makes the host send that one whatever the echoes.
 - **A turn waits for the other machine's packet of DELAY turns back** (an empty one is sent too): the one with its
   commands for this turn and its hash of that turn's first step, compared then. A network quicker than DELAY turns
   is never waited for; a slower one makes the turns wait. The other machine is at most DELAY turns ahead, so a
-  packet for a turn before the one waited for or more than DELAY + 1 turns ahead ends the match. Until protocol 6
+  packet for a turn before the one waited for or more than DELAY + 1 turns ahead ends the match. Until protocol 7
   a turn waited for the other machine's packet of the same turn, whatever DELAY: every turn took the network's
   one-way time on top of its 64 ms. Nothing for 60 s ends the match.
 - **The simulation's pace is apart from the picture** (`run_steps` in place of `GameWorld_Run`): a wall-clock

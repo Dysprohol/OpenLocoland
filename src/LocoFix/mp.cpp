@@ -1164,6 +1164,18 @@ std::string game_version() {
 constexpr uint32_t PING = 0x474e4950, PONG = 0x474e4f50;   // "PING", "PONG"
 constexpr unsigned ECHOES = 5;
 unsigned g_echo_ms = 0, g_echo_spread_ms = 0;
+// A Hello where an echo was due: a game of protocol 6 or before, which sends its Hello first - said as the Hellos'
+// check says it, not as no handshake
+void older_game(const std::string& in) {
+    uint32_t head[2] = {};
+    if (in.size() < sizeof head) return;
+    std::memcpy(head, in.data(), sizeof head);
+    if (head[0] != HELLO) return;
+    char t[96];
+    std::snprintf(t, sizeof t, "protocol %08x vs %08x", PROTOCOL, head[1]);
+    if (g_log) std::fprintf(g_log, "HANDSHAKE FAILED: %s\n", t);
+    fail(("The two games are not the same: " + std::string(t)).c_str());
+}
 unsigned pick_delay() {
     LARGE_INTEGER f;
     QueryPerformanceFrequency(&f);
@@ -1175,6 +1187,7 @@ unsigned pick_delay() {
         if (!send_message(ping, sizeof ping)) fail("no handshake from the other player");
         const std::string in = recv_message("no handshake from the other player");
         QueryPerformanceCounter(&b);
+        older_game(in);
         uint32_t pong[2] = {};
         if (in.size() != sizeof pong) fail("no handshake from the other player");
         std::memcpy(pong, in.data(), sizeof pong);
@@ -1191,6 +1204,7 @@ unsigned pick_delay() {
 void answer_echoes() {
     for (uint32_t i = 0; i < ECHOES; ++i) {
         const std::string in = recv_message("no handshake from the other player");
+        older_game(in);
         uint32_t ping[2] = {};
         if (in.size() != sizeof ping) fail("no handshake from the other player");
         std::memcpy(ping, in.data(), sizeof ping);
@@ -1255,8 +1269,8 @@ void handshake() {
     }
     g_speed = g_match_speed;
     if (g_log) std::fprintf(g_log, "SPEED %.2f (the host's)\n", g_match_speed);
-    patch::log("mp: the handshake agrees (LocoFix %08x, map %s, language %s); the game speed %.2f, the host's", mine.locofix,
-               mine.map_name, mine.language, g_match_speed);
+    patch::log("mp: the handshake agrees (LocoFix %08x, map %s, language %s); the game speed %.2f, the host's; the turn delay %u",
+               mine.locofix, mine.map_name, mine.language, g_match_speed, DELAY);
 }
 
 // A packet of the other machine only for a turn it can be at: from the one this machine waits for (DELAY turns back)
@@ -2607,7 +2621,8 @@ void install_mp() {
     g_on = true;
     patch::log("mp: %d interface checks of army 0 made the local army's here, the enemy tests through factions.cpp (%s); "
                "%d of 3 rules of army 0 for both armies (targeting, coupling)", fixes, g_factions_enemy_bits ? "army 1" : "army 0", sim);
-    patch::log("mp: army %d, %s, seed %s, turn %u steps, delay %u turns; %d of %zu functions and %zu Action slots as commands",
-               g_army, g_net ? (g_hosting ? "hosting" : "joining") : "loopback", seed.c_str(), TURN_STEPS, DELAY, hooked,
+    patch::log("mp: army %d, %s, seed %s, turn %u steps, delay %s; %d of %zu functions and %zu Action slots as commands",
+               g_army, g_net ? (g_hosting ? "hosting" : "joining") : "loopback", seed.c_str(), TURN_STEPS,
+               g_net ? "at the handshake" : (std::to_string(DELAY) + " turns").c_str(), hooked,
                sizeof hooks / sizeof hooks[0] + 2, sizeof action_slots / sizeof action_slots[0]);
 }
