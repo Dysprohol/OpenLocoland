@@ -770,7 +770,7 @@ void run_host_net(std::shared_ptr<Game> gp) {
     // gets a new one - from a new connection, the server gives a connection one nameplate. MAX_FAILED of them, then
     // hosting ends and the player hosts again: a code has two words (one guess in 65536 is right), and a host that
     // took new codes for ever would give one who only knows the nameplate as many guesses as it likes, nobody looking.
-    constexpr int MAX_FAILED = 3;
+    static constexpr int MAX_FAILED = 3;   // static: MSVC wants a local constant captured by a lambda otherwise
     int failed_meetings = 0;
     for (;;) {
         auto m = std::make_shared<wormhole::Meeting>();
