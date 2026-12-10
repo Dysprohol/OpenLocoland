@@ -986,8 +986,8 @@ void connect_peer() {
     if (!g_key_error.empty()) fail(g_key_error.c_str());
     if (g_hosting) {
         SOCKET ls = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-        BOOL yes = TRUE;
-        setsockopt(ls, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&yes), sizeof yes);
+        BOOL yes = TRUE;   // the port ours alone, as the menu's (lan.cpp): SO_REUSEADDR let another program bind it too
+        setsockopt(ls, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, reinterpret_cast<const char*>(&yes), sizeof yes);
         sockaddr_in a = {};
         a.sin_family = AF_INET;
         a.sin_port = htons(static_cast<u_short>(g_port));
