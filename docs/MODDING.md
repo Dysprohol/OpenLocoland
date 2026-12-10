@@ -573,7 +573,8 @@ stays on even when the launcher's **Mods** box is off, because the map needs it,
 menu shows it as "with the map ...".
 
 Two things to keep in mind: the mod takes its object numbers as the game starts, whether its map is played
-or not, and only data travels with a map - tables, texts, pictures and sounds. After importing a map with a
+or not, and only what the game reads from a mod travels with a map - tables, texts, scripts, pictures and sounds.
+After importing a map with a
 mod that is new to your game, the game has to start again before the map opens; the editor offers to do it.
 
 ## Your mod's things in a map's script

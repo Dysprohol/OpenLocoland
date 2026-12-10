@@ -17,14 +17,17 @@
 //
 // The mods a map brings along (maps\<name>\mods\<id>\, docs/dev/mods.md) travel with it as <name>/mods/<id>/...: the
 // export packs the mods the map uses (its <map>.mods table, its scripts' tags, their requires=: mods.cpp's mods_map_use),
-// from its folder or from elsewhere, and leaves out a mod of its folder that nothing uses. A mod is data only, so only data files go in and come out
-// (mod_data_file: tables, texts, pictures, sounds), and every part of such a path is checked (safe_part): nothing of
-// it is written outside maps\<new>\mods\.
+// from its folder or from elsewhere, and leaves out a mod of its folder that nothing uses. Only the kinds of file the game
+// reads from a mod go in and come out (mod_data_file, the list of mods_zips.h: tables, texts, scripts, pictures, sounds -
+// a zip of a mod and a map's package carry the same), and every part of such a path is checked (safe_part): nothing of
+// it is written outside maps\<new>\mods\. A package of a version before the mods' scripts has none and imports as before;
+// this package in such a version leaves the scripts out (its log counts them) and the rest comes in.
 #include "patch.h"
 #include "editor_exchange.h"
 #include "zip_read.h"
 #include "custom_maps.h"
 #include "mods.h"
+#include "mods_zips.h"
 
 #include <algorithm>
 #include <cctype>
@@ -257,16 +260,10 @@ std::string folder_part(const std::string& path) {
 
 // ---- the mods a map brings along ----
 
-// A file a mod may hold: its tables and texts, pictures and sounds - data, nothing that runs.
-bool mod_data_file(const std::string& name) {
-    static const char* const kinds[] = {".ini", ".tsv", ".json", ".txt", ".vid", ".png", ".bmp", ".jpg", ".jpeg", ".wav"};
-    const std::string l = lower(name);
-    for (const char* k : kinds) {
-        const size_t n = std::strlen(k);
-        if (l.size() > n && l.compare(l.size() - n, n, k) == 0) return true;
-    }
-    return false;
-}
+// A file a mod may hold: its tables and texts, its scripts (scripts\*.lgc, run in the level's script machine under the
+// mods' rules, docs/dev/mods.md "A mod's script"), pictures and sounds - nothing Windows runs. One list with the zips
+// (mods_zips::mod_file): until 2026-12-10 this one had no .lgc, and a mod's script was lost on the way with its map.
+bool mod_data_file(const std::string& name) { return mods_zips::mod_file(name); }
 
 // One part of a mod file's path as a package names it: a plain name of a file or folder, never "..", a drive, a
 // device of Windows (con, nul ...) or a name Windows would change (a trailing dot or space).
@@ -283,7 +280,8 @@ bool safe_part(const std::string& part) {
 }
 
 // A package's path of a mod's file below the map's folder ("mods/gear-car/vid/835.vid", either slash) as the map's
-// folder holds it ("mods\gear-car\vid\835.vid"), or "" when it is not one: mods\<id>\<at most 4 folders>\<a data file>.
+// folder holds it ("mods\gear-car\vid\835.vid"), or "" when it is not one: mods\<id>\<at most 5 folders>\<a data file>
+// (as deep as the export packs - pack_mod_tree - and a zip takes: mods_zips::MAX_DEPTH parts).
 std::string mod_file_path(const std::string& path) {
     std::vector<std::string> parts;
     size_t a = 0;
@@ -293,7 +291,7 @@ std::string mod_file_path(const std::string& path) {
         parts.push_back(path.substr(a, b - a));
         a = b + 1;
     }
-    if (parts.size() < 3 || parts.size() > 7 || lower(parts[0]) != "mods" || !mod_data_file(parts.back())) return "";
+    if (parts.size() < 3 || parts.size() > mods_zips::MAX_DEPTH || lower(parts[0]) != "mods" || !mod_data_file(parts.back())) return "";
     std::string out;
     for (const std::string& p : parts) {
         if (!safe_part(p)) return "";

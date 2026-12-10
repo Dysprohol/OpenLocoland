@@ -826,10 +826,15 @@ running game). The launcher's box **Mods** unticked keeps a map's mods: as the g
 it merges again with only the maps' copies (numbered as before), and the mods of `mods\` are listed as off;
 a map needs its mods to be whole. The MODS page lists a map's mod as "Gear platform (with the map gearcar)"
 (`ModWithMap` of `[Editor]`, every pack). Its script finds its types by their names, as above, so the map's
-numbers and its script are put right on another computer too. A map's mod is data, as every mod: the editor's
-export packs the mods the map uses (below), from `maps\<map>\mods\` or from elsewhere, as `<map>/mods/<id>/...`, data
-files only (`.ini .tsv .json .txt .vid .png .bmp .jpg .jpeg .wav`); the import takes only such files, every part of
-their paths a plain name (no `..`, no drive, no device name, no link followed), into `maps\<new>\mods\`, and
+numbers and its script are put right on another computer too. The editor's export packs the mods the map uses
+(below), from `maps\<map>\mods\` or from elsewhere, as `<map>/mods/<id>/...`, only the kinds of file the game reads
+from a mod - the list of "Mods as zips" (`mods_zips::mod_file`: `.ini .tsv .json .txt .lgc .vid .png .bmp .jpg .jpeg
+.wav`), so a map's package and a mod's zip carry the same; up to 2026-12-10 the exchange had a list of its own without
+`.lgc`, and a mod's `scripts\` were lost on the way. A package of an older version has no scripts and imports as before;
+a package with scripts imported by such a version leaves them out (its LocoFix.log: "N files of its mods left out") and
+takes the rest - the mod then runs without its script there (v0.2.14 also leaves out `.json`, so a mod of `mod.json`
+alone is no mod in it). The import takes only such files, at most 5 folders below the mod's (as the export packs and a
+zip takes), every part of their paths a plain name (no `..`, no drive, no device name, no link followed), into `maps\<new>\mods\`, and
 on Overwrite only the old map's files and its `mods\` folder go (`editor_exchange.cpp`). A map imported with
 mods this run has not merged is opened only after a new start (the editor asks and starts the game again on
 it): opened at once, its objects of those mods would be left out - and lost at its next save. Rename and copy

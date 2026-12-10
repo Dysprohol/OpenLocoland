@@ -1356,7 +1356,8 @@ menu.
 ### 13. Zapis, eksport i udostępnianie
 
 **Eksport.** Menu → **EKSPORT MAPY** pakuje bieżącą mapę - mapę, jej pomalowany teren, skrypt, teksty i
-odprawę - do jednego pliku `.zip`; okno zapisu otwiera się na Pulpicie. Najpierw zapisz zmiany (edytor
+odprawę - do jednego pliku `.zip`. Do paczki idą też mody, których mapa używa, z ich obrazkami,
+dźwiękami i skryptami, więc u znajomego mapa jest cała. Okno zapisu otwiera się na Pulpicie. Najpierw zapisz zmiany (edytor
 to zaproponuje). Map kampanii i pustego szablonu nie da się eksportować.
 
 **Import.** Menu → **IMPORT MAPY** bierze taki `.zip` (także spakowany ponownie przez Windows) i dodaje

@@ -2557,6 +2557,9 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       already: the same files, only the zip is put away; a newer version replaces the folder (kept in `mods\.zips\`);
       otherwise the folder stays and the zip waits, and the launcher's Mods line notes it ("zips not taken: 1").
       Only the kinds of file the game reads are unpacked; a file name pointing outside its folder refuses the zip.
+      The map exchange (File > Export / Import map, and a map's zip) takes the same kinds since: a mod's `scripts\*.lgc`
+      had been left out of a map's package and of its import, so a map's mod came without its script (mods.md "Mods a
+      map brings along").
   246. the launcher's window of the mods and the custom maps (`mods_window.cpp`, `mods.cpp` `window_content`,
       `custom_maps.cpp` `custom_maps_found`; mods.md "The launcher's window of the mods"; the maintainer's wish of
       2026-12-10: the Mods line shows only "Gear platform and 2 more"): a small "..." at the line's end, or a click

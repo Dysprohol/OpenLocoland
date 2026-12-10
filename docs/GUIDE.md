@@ -1388,7 +1388,8 @@ the menus' click.
 ### 13. Save, export and share
 
 **Export.** Menu → **EXPORT MAP** packs the current map - the map, its painted ground, its script, texts
-and briefing - into one `.zip` file. The save dialog starts on the Desktop. Save your edits first; the
+and briefing - into one `.zip` file. The mods the map uses go into it too, with their pictures, sounds and
+scripts, so the map is whole in your friend's game. The save dialog starts on the Desktop. Save your edits first; the
 editor offers to. Campaign maps and the empty template cannot be exported.
 
 **Import.** Menu → **IMPORT MAP** takes such a `.zip`, also one Windows has packed again, and puts the
