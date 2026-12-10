@@ -558,23 +558,35 @@ map's track should still stay within 7500 px (the crossing grid).
 size, editor-ui.md), where nothing is drawn;
 the outside gets a dim 32 px grid and the map's edge a frame, so an empty map stands out - the track
 out there stays visible between the lines. The tools of the ground and the liquids keep to one rule there
-(`on_frame`, `frame_cell_y`, `frame_tile_rows`, `keep_on_frame` in editor_edit.cpp; 2026-12-10, the maintainer
+(`on_frame`, `brush_row`, `frame_row`, `frame_dy`, `frame_tile_rows`, `keep_on_frame` in editor_edit.cpp; 2026-12-10, the maintainer
 and paulevs's reports): the ground stands its level over the frame ("A new map"), so the map's first rows are
 drawn over the top line, out of sight in play, and at the bottom a band shows the last row going on down to the
 line. A dab, click or drag of Ground height, Paint or Water off the frame does nothing (over the top line too);
 in the band it is the last row's - the Water tool's cells there are that row's, its tiles and a sheet's go into
-the squares past the map whose drawn part is over the frame (as a rising sheet's did, `flood_rows`), and the
-Ground height brush is drawn round the cursor there. A region (the Region tool's rectangle, a Water stroke's
+the squares past the map whose drawn part is over the frame (as a rising sheet's did, `flood_rows`). The Ground
+height brush and the Water tool's dab work round the cursor there, where the brush is drawn: the brush's cells past
+the map are the last row's while they are drawn over the frame (`brush_row`, `frame_row`), and a dab's distance to
+the last row runs to the frame (`frame_dy`) - until that evening the brush was laid round the last row's own
+ground, the band's height (70 px) over the cursor, and a click at the frame raised a hill there, where nobody
+clicked (the maintainer). A region (the Region tool's rectangle, a Water stroke's
 splash region, a sheet's) and a liquid's effect marks stand on the frame, and a drag that ends off it puts them
 back on its edge. The parts of the liquids' tiles past the frame are painted black under its lines: a tile is a
 128 px square drawn wherever the picture under it is lower than its level, and past the picture there is none.
 An empty Water stroke no longer takes another kind's splash region of the same splashes (a light water stroke
-begun in a swamp sheet took its rain region). Checked in the test rig (a 1024 x 768 map at 70 with a whole-map
+begun in a swamp sheet took its rain region). What the tools left past the frame before the rule is tidied when
+the map is saved (`tidy_map_edges`, one step of the history): a liquid's effect mark standing off the frame goes (the
+played game never showed it), a liquid's splash region reaching past it is cut to it, its part on the map as it was;
+one wholly off the frame and every other region stay (a script may name them). None of the campaign's l09, l11, l12,
+l13, l17 has a liquid's mark off the frame. Checked in the test rig (a 1024 x 768 map at 70 with a whole-map
 swamp at 65; the same steps before and after): over the top line Paint 481 x 31 px, Ground height 5 cells, Water
 454 cells, 4 tiles and 7 effect marks before - nothing after; in the band Water 42 cells and 4 tiles before, 146
 cells and 8 tiles (4 in the squares past the map) after; a region dragged across the bottom line stood at
 750,840 on a 768 map before, inside after; effect marks and regions off the frame 8 before, 0 after; the map
-saved, loaded and saved again the same bytes.
+saved, loaded and saved again the same bytes. The brush in the band (the same steps before and after, 1024 x 768 and 1920 x 1080 at 70):
+a Ground height click held at the frame raised 9 cells in the last three rows before, 5 cells in the last row,
+under the cursor, after; a Water drag in the band lowered no cell of the last row and left a purple strip of the
+bed under its surface (355 px at 1024 x 768) before, 47 and 73 cells and no strip after; the map saved and loaded
+has the same objects.
 
 **The armies' colours.** The colours of the armies are not in `objects.res`: the mission script sets
 them when the level starts (`SetArmyGamma()` of `maps\script\setarmygamma.lgc`, called by

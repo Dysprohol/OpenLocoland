@@ -2477,8 +2477,26 @@ float last_row_screen(float sx) {
     return (grid_height() - 1) * 8 + 4.0f - ground_cell(cx, grid_height() - 1);
 }
 
-// A screen point of a brush as the cells see it: in the band, the last row's.
-float frame_cell_y(float sx, float sy) { return grid() ? (std::min)(sy, last_row_screen(sx)) : sy; }
+// A brush in the band at the bottom is round the cursor, as its outline is drawn - not round the last row's ground, the
+// band's height (70 px on a new map) over it: a click at the frame raised a hill that far up, where nobody clicked (the
+// maintainer, 2026-12-10). Its middle is the row past the map the cursor shows (cursor_cell gives the last row, whose
+// ground that is) ...
+int brush_row(const rail::Cell& c, float y) {
+    const int gh = grid() ? grid_height() : 0;
+    return gh > 0 && c.second == gh - 1 && y >= gh * 8.0f ? static_cast<int>(std::floor(y / 8)) : c.second;
+}
+
+// ... and its cells past the map are the last row's while they are drawn over the frame (the band), none below it (-1).
+int frame_row(int cx, int cy) {
+    const int gh = grid_height();
+    if (cy < gh) return cy;
+    const int x = (std::max)(0, (std::min)(grid_width() - 1, cx));
+    return cy * 8 + 4 - ground_cell(x, gh - 1) < gh * 8 ? gh - 1 : -1;
+}
+
+// How far down the screen a point sy is from a cell's ground drawn at drawn_y: the last row's goes on down to the frame
+// (the band), so a point in the band is on it - the Water tool's dab there takes the last row under the cursor.
+float frame_dy(int cy, float drawn_y, float sy) { return grid() && cy == grid_height() - 1 && sy > drawn_y ? 0.0f : sy - drawn_y; }
 
 // An object's point on the screen kept on the frame: true when it had to move.
 bool keep_on_frame(uint8_t* o) {
@@ -8951,51 +8969,63 @@ void height_dab(const rail::Cell& centre) {
     const int w = grid_width(), h = grid_height();
     const Brush brush = g_stroke.brush;
     if (brush == Brush::Repair) {   // the GRID stays: the picture's depth of the ground under the brush put to it
-        if (!g_stroke.relief || !in_grid(centre)) return;
-        const float x = centre.first * 8 + 4.0f, y = centre.second * 8 + 4.0f - ground_cell(centre.first, centre.second);
-        const DepthTruth d = ground_depth_true(grid(), w, h, centre.first - g_radius, centre.second - g_radius, centre.first + g_radius,
-                                               centre.second + g_radius, x, y, (g_radius + 0.5f) * 8, true);
+        // (in the band at the bottom, the last row's: the map's edges)
+        const rail::Cell middle{centre.first, centre.first >= 0 && centre.first < w && centre.second >= 0 ? frame_row(centre.first, centre.second) : -1};
+        if (!g_stroke.relief || !in_grid(middle)) return;
+        const float x = middle.first * 8 + 4.0f, y = middle.second * 8 + 4.0f - ground_cell(middle.first, middle.second);
+        const DepthTruth d = ground_depth_true(grid(), w, h, middle.first - g_radius, middle.second - g_radius, middle.first + g_radius,
+                                               middle.second + g_radius, x, y, (g_radius + 0.5f) * 8, true);
         g_stroke.repaired_over += d.over;
         g_stroke.repaired_under += d.under;
         return;
     }
     const float blend = (std::min)(1.0f, g_strength * 0.4f);   // Flatten and Smooth: how far toward the aim a step goes
-    std::vector<std::pair<rail::Cell, short>> heights;
+    // the GRID's cells under the brush and their weight: in the band at the bottom the brush's cells past the map are the
+    // last row's while they are drawn over the frame, that row's cell taking the strongest of them (the map's edges)
+    std::map<rail::Cell, float> under;
     for (int dy = -g_radius; dy <= g_radius; ++dy)
         for (int dx = -g_radius; dx <= g_radius; ++dx) {
-            if (dx * dx + dy * dy > g_radius * g_radius) continue;
-            const rail::Cell c = {centre.first + dx, centre.second + dy};
-            if (c.first < 0 || c.first >= w || c.second < 0 || c.second >= h || keep_track_cell(c)) continue;
-            const int z = ground_cell(c.first, c.second);
-            int to = z;
-            const float weight = brush_weight(std::sqrt(static_cast<float>(dx * dx + dy * dy)) / (g_radius + 0.5f));
-            if (brush == Brush::Raise || brush == Brush::Lower) {
-                // the step's parts of a level kept for the cell's next step - so hills come out round
-                float& part = g_stroke.parts[c];
-                part += g_strength * weight;
-                const int n = static_cast<int>(part);
-                part -= n;
-                to = brush == Brush::Raise ? z + n : z - n;
-            } else if (brush == Brush::Flatten) {
-                to = static_cast<int>(std::lround(z + (g_stroke.level - z) * (std::min)(1.0f, 2 * weight * blend)));
-            } else if (brush == Brush::Rough) {
-                const uint32_t r = mix(g_stroke.seed + static_cast<uint32_t>(g_stroke.steps) * 2654435761u +
-                                       static_cast<uint32_t>(c.first) * 40503u + static_cast<uint32_t>(c.second) * 9973u);
-                to = z + static_cast<int>(std::lround(((r & 1023) / 511.5f - 1) * g_strength * 0.5f * weight));
-            } else {
-                int sum = 0, n = 0;
-                for (int ny = -1; ny <= 1; ++ny)
-                    for (int nx = -1; nx <= 1; ++nx) {
-                        const int px = c.first + nx, py = c.second + ny;
-                        if (px < 0 || px >= w || py < 0 || py >= h) continue;
-                        sum += ground_cell(px, py);
-                        ++n;
-                    }
-                to = static_cast<int>(std::lround(z + (static_cast<double>(sum) / n - z) * (std::min)(1.0f, weight * blend * 2)));
-            }
-            to = (std::max)(MIN_Z, (std::min)(MAX_Z, to));
-            if (to != z) heights.push_back({c, static_cast<short>(to)});
+            const int cx = centre.first + dx, cy = centre.second + dy;
+            if (dx * dx + dy * dy > g_radius * g_radius || cx < 0 || cx >= w || cy < 0) continue;
+            const int row = frame_row(cx, cy);
+            if (row < 0) continue;
+            float& weight = under[{cx, row}];
+            weight = (std::max)(weight, brush_weight(std::sqrt(static_cast<float>(dx * dx + dy * dy)) / (g_radius + 0.5f)));
         }
+    std::vector<std::pair<rail::Cell, short>> heights;
+    for (const auto& cell : under) {
+        const rail::Cell c = cell.first;
+        if (keep_track_cell(c)) continue;
+        const int z = ground_cell(c.first, c.second);
+        int to = z;
+        const float weight = cell.second;
+        if (brush == Brush::Raise || brush == Brush::Lower) {
+            // the step's parts of a level kept for the cell's next step - so hills come out round
+            float& part = g_stroke.parts[c];
+            part += g_strength * weight;
+            const int n = static_cast<int>(part);
+            part -= n;
+            to = brush == Brush::Raise ? z + n : z - n;
+        } else if (brush == Brush::Flatten) {
+            to = static_cast<int>(std::lround(z + (g_stroke.level - z) * (std::min)(1.0f, 2 * weight * blend)));
+        } else if (brush == Brush::Rough) {
+            const uint32_t r = mix(g_stroke.seed + static_cast<uint32_t>(g_stroke.steps) * 2654435761u +
+                                   static_cast<uint32_t>(c.first) * 40503u + static_cast<uint32_t>(c.second) * 9973u);
+            to = z + static_cast<int>(std::lround(((r & 1023) / 511.5f - 1) * g_strength * 0.5f * weight));
+        } else {
+            int sum = 0, n = 0;
+            for (int ny = -1; ny <= 1; ++ny)
+                for (int nx = -1; nx <= 1; ++nx) {
+                    const int px = c.first + nx, py = c.second + ny;
+                    if (px < 0 || px >= w || py < 0 || py >= h) continue;
+                    sum += ground_cell(px, py);
+                    ++n;
+                }
+            to = static_cast<int>(std::lround(z + (static_cast<double>(sum) / n - z) * (std::min)(1.0f, weight * blend * 2)));
+        }
+        to = (std::max)(MIN_Z, (std::min)(MAX_Z, to));
+        if (to != z) heights.push_back({c, static_cast<short>(to)});
+    }
     apply_heights(heights);
 }
 
@@ -9020,7 +9050,8 @@ void height_step(bool again = false) {
             return;
         }
     }
-    const rail::Cell centre = cursor_cell(x, y);
+    rail::Cell centre = cursor_cell(x, y);
+    centre.second = brush_row(centre, y);   // in the band at the bottom: round the cursor (the map's edges)
     if (centre == g_stroke.last && !again) return;
     const rail::Cell from = g_stroke.last;
     g_stroke.last = centre;
@@ -10093,7 +10124,6 @@ void ground_dab(float sx, float sy, bool first) {
     const int cx0 = (std::max)(0, static_cast<int>((sx - r) / 8)), cx1 = (std::min)(grid_width() - 1, static_cast<int>((sx + r) / 8));
     const int cy0 = (std::max)(0, static_cast<int>((sy - r) / 8)), cy1 = (std::min)(grid_height() - 1, static_cast<int>((sy + r + 240) / 8));
     std::set<rail::Cell> back_now;   // the right button: the cells this dab gave back
-    const float cell_sy = frame_cell_y(sx, sy);   // in the band at the bottom, the last row's (the map's edges)
     for (int cy = cy0; cy <= cy1; ++cy)
         for (int cx = cx0; cx <= cx1; ++cx) {
             const rail::Cell c{cx, cy};
@@ -10107,7 +10137,8 @@ void ground_dab(float sx, float sy, bool first) {
                 const int over = liquid_over(cx * 8 + 4.0f, cy * 8 + 4.0f - original);
                 land = over >= 0 && original < over;
             }
-            const float d = std::hypot(cx * 8 + 4 - sx, cy * 8 + 4 - (land ? g_gstroke.land.level : original) - cell_sy) / r;
+            // in the band at the bottom the last row's ground goes on under the cursor (the map's edges, frame_dy)
+            const float d = std::hypot(cx * 8 + 4 - sx, frame_dy(cy, cy * 8 + 4.0f - (land ? g_gstroke.land.level : original), sy)) / r;
             if (d >= 1) continue;
             short want = now;
             if (land) want = static_cast<short>((std::max)(static_cast<int>(now), g_gstroke.land.level));
@@ -16699,18 +16730,18 @@ void draw_ground_tool(bool heights) {
     if (heights) {
         const std::set<rail::Cell> track = g_stroke.active ? g_stroke.track : g_track_covered ? std::set<rail::Cell>() : track_cells();
         const int reach = g_radius;   // the brush's cells (the contours show the rest)
-        // in the band at the bottom (the map's edges) the brush is drawn round the cursor: the band's rows past the
-        // last one are that row's ground going on, drawn down to the frame (the stroke changes the last row)
-        const int gh = grid_height();
-        const int centre_row = c.second == gh - 1 && y >= gh * 8.0f ? static_cast<int>(std::floor(y / 8)) : c.second;
+        // in the band at the bottom (the map's edges) the brush is drawn round the cursor, where it works (height_dab):
+        // the band's rows past the last one are that row's ground going on, drawn down to the frame
+        const int centre_row = brush_row(c, y);
         for (int dy = -reach; dy <= reach; ++dy)
             for (int dx = -reach; dx <= reach; ++dx) {
                 const int cx = c.first + dx, cy = centre_row + dy;
                 if (cx < 0 || cx >= grid_width() || cy < 0) continue;
-                const int z = ground_cell(cx, (std::min)(cy, gh - 1));
-                if (cy >= gh && cy * 8 + 4 - z >= gh * 8) continue;   // past the band: below the frame
+                const int row = frame_row(cx, cy);
+                if (row < 0) continue;   // past the band: below the frame
+                const int z = ground_cell(cx, row);
                 const bool in = dx * dx + dy * dy <= g_radius * g_radius;
-                const uint32_t rgb = track.count({cx, (std::min)(cy, gh - 1)}) ? 0x808080 : level_colour(z);
+                const uint32_t rgb = track.count({cx, row}) ? 0x808080 : level_colour(z);
                 if (!in) continue;
                 const float sx = cx * 8 + 4 - cam_x, sy = cy * 8 + 4 - z - cam_y;
                 fill(graphics(), nullptr, sx - 2, sy - 2, sx + 2, sy + 2, 0xc0000000u | rgb);
@@ -23060,8 +23091,54 @@ void edit_saved() { g_dirty = false; }
 // a turned car came back from a save looking the other way. The look does not change (a step of 256).
 void edit_end_strokes(const char* why) { end_strokes(why); }
 
+// The map's edges, before a save: what the liquids' tools put past the frame before their rule (2026-12-10) is tidied in
+// the map written. A liquid's effect mark standing off the frame goes - the played game never showed it (its view stops
+// at the map's edges) and the editor drew it in the black past the frame (the maintainer's lake at the bottom edge, about
+// 20 marks under the frame). A liquid's splash region reaching past the frame is cut to it, its part on the map as it
+// was; one wholly off the frame is left, as is every other region (a script may name it). Nothing on the frame changes.
+// One step of the history (Ctrl+Z brings them back).
+void tidy_map_edges() {
+    if (!grid()) return;
+    const float fw = grid_width() * 8.0f - 1, fh = grid_height() * 8.0f - 1;
+    std::vector<uint8_t*> marks, regions;
+    for_each_object([&](uint8_t* o) {
+        if (removed(o)) return;
+        const float x = at<float>(o, O_X), sy = at<float>(o, O_Y) - at<float>(o, O_Z);
+        if (is_liquid_mark(o)) {
+            if (!on_frame(x, sy)) marks.push_back(o);
+        } else if (is_region(o) && region_splash(o)) {
+            const float hw = at<float>(o, RG_WIDTH) / 2, hh = at<float>(o, RG_HEIGHT) / 2;
+            const bool past = x - hw < 0 || sy - hh < 0 || x + hw > fw || sy + hh > fh;
+            const bool on = x + hw > 0 && sy + hh > 0 && x - hw < fw && sy - hh < fh;
+            if (past && on) regions.push_back(o);
+        }
+    });
+    if (marks.empty() && regions.empty()) return;
+    std::vector<uint8_t*> objects = marks;
+    objects.insert(objects.end(), regions.begin(), regions.end());
+    const std::vector<State> before = states(objects);
+    for (size_t i = 0; i < marks.size(); ++i) {
+        State gone = before[i];
+        gone.present = false;
+        apply(marks[i], gone);
+    }
+    for (uint8_t* o : regions) {
+        const float x = at<float>(o, O_X), z = at<float>(o, O_Z), sy = at<float>(o, O_Y) - z;
+        const float hw = at<float>(o, RG_WIDTH) / 2, hh = at<float>(o, RG_HEIGHT) / 2;
+        const float l = (std::max)(0.0f, x - hw), t = (std::max)(0.0f, sy - hh), r = (std::min)(fw, x + hw), b = (std::min)(fh, sy + hh);
+        reinterpret_cast<MoveTo_t>(OBJECT_MOVE_TO)(o, nullptr, (l + r) / 2, (t + b) / 2 + z, z);
+        at<float>(o, RG_WIDTH) = r - l;
+        at<float>(o, RG_HEIGHT) = b - t;
+    }
+    commit({"OpDelete", "delete"}, objects, before);
+    patch::log("edit: the map's edges - %u liquid effect marks off the frame taken away, %u liquid splash regions cut to the frame "
+               "(before the save)",
+               static_cast<unsigned>(marks.size()), static_cast<unsigned>(regions.size()));
+}
+
 void edit_before_save() {
     end_strokes("the map saved");   // the saved map has no half of a stroke
+    tidy_map_edges();   // after the strokes: what a stroke left past the frame is in it
     bake_follow_flush();
     rats_before_save();
     unsigned kept = 0;
