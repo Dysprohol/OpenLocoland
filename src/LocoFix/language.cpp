@@ -394,6 +394,27 @@ std::string language_code() {
     return g_current >= 0 ? g_packs[g_current].code : "en";
 }
 
+// A pack's own name (the launcher's list: "Polski", "Deutsch") in the chosen pack's code page, for the game's texts; its
+// code in capitals when there is no such pack or the name has letters that code page does not have.
+std::string language_name_text(const std::string& code) {
+    for (const Pack& p : g_packs) {
+        if (_stricmp(p.code.c_str(), code.c_str()) != 0) continue;
+        const UINT page = g_current >= 0 ? g_packs[g_current].codepage : 1252;
+        BOOL lost = FALSE;
+        const int n = WideCharToMultiByte(page, 0, p.name.c_str(), -1, nullptr, 0, nullptr, &lost);
+        if (n > 1 && !lost) {
+            std::string out(static_cast<size_t>(n), '\0');
+            WideCharToMultiByte(page, 0, p.name.c_str(), -1, &out[0], n, nullptr, &lost);
+            out.resize(static_cast<size_t>(n - 1));
+            if (!lost) return out;
+        }
+        break;
+    }
+    std::string upper = code;
+    for (char& c : upper) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    return upper;
+}
+
 // The chosen pack's code page (1252 without packs).
 unsigned language_codepage() {
     return g_current >= 0 ? g_packs[g_current].codepage : 1252;

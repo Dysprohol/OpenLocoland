@@ -58,6 +58,8 @@
 
 std::string mp_game_version();                       // mp.cpp: this build (LocoFix.dll, Locoland.exe)
 std::string mp_map_hash(const std::string& map);     // mp.cpp: the map and its script, as the handshake has them
+std::string language_code();                          // language.cpp: the game's language ("en")
+std::string language_name_text(const std::string& code);   // language.cpp: a language's own name, for the page
 bool restart_args(const std::string& args);          // restart.cpp: the game again with these switches
 
 namespace {
@@ -299,6 +301,14 @@ void timeouts(SOCKET s) {
     setsockopt(s, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&nodelay), sizeof nodelay);
 }
 
+// A language's code as the other machine sends it: a pack's folder name, 1-8 letters, digits or '-'.
+bool language_ok(const std::string& code) {
+    if (code.empty() || code.size() > 8) return false;
+    for (char c : code)
+        if (!std::isalnum(static_cast<unsigned char>(c)) && c != '-') return false;
+    return true;
+}
+
 // ---- the host ----
 
 // One joiner on c, the protocol of docs/dev/lockstep-design.md section 2. True: the match is agreed (g.key, g.seed set).
@@ -361,8 +371,10 @@ bool host_one(Game& g, SOCKET c, const uint8_t salt[16], const uint8_t key[32], 
         std::lock_guard<std::mutex> l(g.mu);
         speed = g.a_speed, money = g.a_money;
     }
+    // the game's language too: the match's scripts differ between languages, so two languages are refused here, in
+    // words, before either game starts again for the match (whose own check of the scripts' hashes stays the guard)
     if (!send_record(c, ch, "SETTINGS " + std::to_string(seed) + " " + std::to_string(speed) + " " + std::to_string(money) + " " +
-                                mp_map_hash(map.path) + " " + map.path))
+                                mp_map_hash(map.path) + " " + language_code() + " " + map.path))
         return false;
     if (!read_record(c, ch, line, whole)) {
         if (whole.over()) patch::log("lan: %s did not finish the handshake within %u s - disconnected", from.c_str(), lan_auth::HANDSHAKE_MS / 1000);
@@ -370,6 +382,11 @@ bool host_one(Game& g, SOCKET c, const uint8_t salt[16], const uint8_t key[32], 
     }
     if (line != "READY") {
         if (line == "ERROR map") g.note(std::string(ui_text("LanTheirMap", "The player who came does not have this map, or not the same: ")) + from);
+        if (line.compare(0, 15, "ERROR language ") == 0 && language_ok(line.substr(15))) {
+            patch::log("lan: %s has the game in another language (%s) - refused", from.c_str(), line.substr(15).c_str());
+            g.note(std::string(ui_text("LanTheirLanguage", "A player came with the game in another language: ")) +
+                   language_name_text(line.substr(15)));
+        }
         return false;
     }
     std::lock_guard<std::mutex> l(g.mu);
@@ -525,25 +542,31 @@ void run_join(std::shared_ptr<Game> gp) {
         return;
     }
     if (!read_record(s, ch, line, lan_auth::Deadline(READ_MS))) { failed("LanLost", "The host closed the connection."); return; }
-    w = words(line, 6);
-    if (w.size() != 6 || w[0] != "SETTINGS") {
+    w = words(line, 7);   // SETTINGS seed speed money map's hash language map
+    if (w.size() != 7 || w[0] != "SETTINGS") {
         failed("LanNotGame", "Something answers there, but not a hosted OpenLocoland game.");
         return;
     }
     const long long seed = std::atoll(w[1].c_str());
     const int speed = std::atoi(w[2].c_str()), money = std::atoi(w[3].c_str());
     const std::vector<Map> maps = read_maps();
-    const int mi = map_index(maps, w[5]);
+    const int mi = map_index(maps, w[6]);
     if (seed < 1 || seed > 0x7fffffff || speed < 5 || speed > 20 || !money_ok(money) || w[2] != std::to_string(speed) ||
-        w[3] != std::to_string(money)) {
+        w[3] != std::to_string(money) || !language_ok(w[5])) {
         failed("LanNotGame", "Something answers there, but not a hosted OpenLocoland game.");
+        return;
+    }
+    if (_stricmp(w[5].c_str(), language_code().c_str()) != 0) {   // before the map: the language is the plainer answer
+        send_record(s, ch, "ERROR language " + language_code());
+        patch::log("lan: the host has the game in another language (%s) - not joined", w[5].c_str());
+        failed("LanLanguageDiffers", "The host has the game in another language: ", language_name_text(w[5]));
         return;
     }
     if (mi < 0 || mp_map_hash(maps[mi].path) != w[4]) {
         send_record(s, ch, "ERROR map");
         failed(mi < 0 ? "LanMissingMap" : "LanMapDiffers",
                mi < 0 ? "You do not have the game's map: " : "Your copy of the game's map is not the same as the host's: ",
-               w[5].size() <= 64 ? w[5] : std::string("?"));
+               w[6].size() <= 64 ? w[6] : std::string("?"));
         return;
     }
     if (!send_record(s, ch, "READY")) { failed("LanLost", "The host closed the connection."); return; }

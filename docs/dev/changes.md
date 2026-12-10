@@ -2477,6 +2477,11 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       picture ran 2 steps, reached the next turn's edge early, waited again - and the game stayed at half the pictures
       for the rest of the match (the host of the real match of 2026-12-09). The wait is left out; a stall of the
       machine itself is still caught up. `LOCOFIX_MP_HOLD=<ms>` (tests): one side stands still once at step 400.
+  230. the MULTIPLAYER page refuses two game languages in its handshake (`lan.cpp`, `language.cpp`): the host sends
+      its language with the settings, a joiner with another one answers `ERROR language`, and both pages say so in
+      words, naming the other player's language as the launcher's list names it (`LanTheirLanguage`,
+      `LanLanguageDiffers`; cs, de, hu, pl). Until now the lobby let them in and the match, after both games started
+      again, refused with a line of hashes. That check of the scripts' hashes stays as the guard.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
