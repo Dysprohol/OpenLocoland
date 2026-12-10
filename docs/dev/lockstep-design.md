@@ -329,6 +329,9 @@ match uses the local army in the interface and the object's own army in the rule
 - **Repair:** R sends a train to its own army's repair point nearest by the route (then a neutral one, then a
   ruin), the same rule as outside a match (engine.md "The repair point a train goes to"): a command of its army,
   queued in the input phase and run at the turn's step (`C_REPAIR`, `repair_choice_go`).
+  The hook is `repair_choice.cpp`'s, installed before the match's; a match does not start without it
+  (`mp_hook_missing`, as for the hooks of the list): the original would run on the pressing machine alone. Test:
+  `LOCOFIX_TEST_NO_REPAIR_HOOK=1` leaves it out.
 - **The factory build lists** are shared by both armies.
 
 ## 8. The match in the scripts

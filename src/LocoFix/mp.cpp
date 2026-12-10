@@ -267,6 +267,7 @@ void desync_report(bool hosting, const std::string& facts, const std::wstring& e
 extern "C" IMAGE_DOS_HEADER __ImageBase;
 
 void repair_choice_go(void* car);   // repair_choice.cpp
+bool repair_choice_hooked();        // repair_choice.cpp: the key R's hook is in (installed before install_mp)
 
 namespace {
 
@@ -2680,6 +2681,10 @@ void install_mp() {
         if (patch::check(site, call, sizeof call)) { patch::write_call(site, nullptr, 0, reinterpret_cast<void*>(&s_depo_replace), 5); ++hooked; }
         else mp_hook_missing("a call of Depo_ReplaceInQueue is not as expected");
     }
+    // Train_GoToNearestRepair is repair_choice.cpp's hook, not in the list above: without it the key R would run the
+    // original in the input phase on this machine alone, never as C_REPAIR
+    if (repair_choice_hooked()) ++hooked;
+    else mp_hook_missing("Train_GoToNearestRepair (repair_choice.cpp) is not as expected - not a command");
     // Action: vtable slot 1 of the world's classes (not the interface's Frame, Text, Cursor)
     const uintptr_t action_slots[] = {0x475224, 0x475278, 0x4752c0, 0x47531c, 0x475340, 0x475370, 0x4754c4, 0x47553c,
                                       0x47555c, 0x4755a4, 0x475858, 0x475954, 0x475990, 0x4759b4, 0x475a40, 0x475a78, 0x475a98};

@@ -275,8 +275,19 @@ bool repair_choice_extern(uint8_t* w, int function) {
 }
 
 void install_repair_choice() {
+    // LOCOFIX_TEST_NO_REPAIR_HOOK=1 (tests): the hook is left out, as on an exe whose bytes differ - a match must then
+    // refuse to start (mp.cpp)
+    char test[8] = "";
+    if (GetEnvironmentVariableA("LOCOFIX_TEST_NO_REPAIR_HOOK", test, sizeof test) && test[0] == '1') {
+        patch::log("repair: LOCOFIX_TEST_NO_REPAIR_HOOK - Train_GoToNearestRepair is not hooked");
+        return;
+    }
     // sub esp,8 / push esi / mov esi,ecx
     const uint8_t start[] = {0x83, 0xEC, 0x08, 0x56, 0x8B, 0xF1};
     g_go = reinterpret_cast<Go_t>(patch::hook(TRAIN_GO_TO_NEAREST_REPAIR, start, sizeof start,
                                               reinterpret_cast<void*>(&go_to_repair), "Train_GoToNearestRepair"));
 }
+
+// mp.cpp: a match starts only with the key R hooked - unhooked, the original would run in the input phase on the
+// pressing machine alone, never as the match's C_REPAIR command.
+bool repair_choice_hooked() { return g_go != nullptr; }
