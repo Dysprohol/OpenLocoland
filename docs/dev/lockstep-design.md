@@ -298,7 +298,9 @@ includes `pvp.lgc` after `constants.lgc` (a language pack replaces `constants.lg
   shared script for both armies in the same check (every 5 s of game time): an army without units and factories
   has lost, both at once is a draw. On a result both
   machines `SetAutoReBirth(0)` and `Pause(1)`, and each shows its own end screen by `LocalArmy()` (extern 199,
-  the local army). After a result the hashes are no longer compared.
+  the local army). After a result the hashes are no longer compared from the turn that saw it on (`OVER` in
+  `logs\mp.txt`); the DELAY turns before it, played before the end but compared only at that turn or later, still
+  are, so a desync just before the end is still found.
 - **The logic runs every step**: the map's logic is not behind the Esc menu's gate. The Esc menu does not pause the
   game (`menutact.lgc`); while it is open the local player's input to the map is skipped (`HandleInput_mp`), and
   Tab moves past RESTART MISSION, which is off.
@@ -334,8 +336,8 @@ whether to open GitHub's page for a new issue (`report_question`); the page's te
 desync", the side (host or join), the map, the turn and step of the first desync, the two hashes, the problem
 report's facts and a request to attach both players' zips to that one issue - the player attaches the zip, nothing
 is sent by itself. Explorer opens with the zip selected and the game ends (no way back to the menu). The tests' matches (`--mp-host` / `--mp-join` without a key) only log a desync, as before;
-`LOCOFIX_MP_STRICT=1` ends any match at once. `LOCOFIX_MP_EVILTEST=6` (tests) adds 1 to this side's money at step
-200: a desync.
+`LOCOFIX_MP_STRICT=1` ends any match at once. `LOCOFIX_MP_EVILTEST=6[,<step>]` (tests) adds 1 to this side's money at
+step 200 (or the one given): a desync.
 
 ## 10. The chat
 

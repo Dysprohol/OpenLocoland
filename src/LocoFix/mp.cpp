@@ -783,10 +783,12 @@ int64_t g_waited = 0;   // performance-counter ticks spent waiting for the other
 int64_t g_wait_sum = 0, g_wait_max = 0;
 unsigned g_wait_turns = 0, g_frames_held = 0;
 bool g_match_over = false;   // pvp_result (pvp_tact.lgc) set: each machine shows its own end, the hashes no longer agree
+unsigned g_over_turn = 0;    // the turn that saw it: the hashes of the turns before it, played before the end, still compared
 
 struct PacketHead { uint32_t magic, turn, step, hash, count; };
 static_assert(sizeof(PacketHead) == 20 && std::has_unique_object_representations_v<PacketHead>, "a packet head's bytes");
 int evil_test();   // LOCOFIX_MP_EVILTEST (tests, below)
+unsigned evil_step();
 constexpr uint32_t MAGIC = 0x4c4f434d;   // "MCOL"
 
 // Every byte of the match goes through these three.
@@ -1459,8 +1461,19 @@ unsigned fuzz_rand() { g_fuzz = g_fuzz * 1103515245u + 12345u; return (g_fuzz >>
 // =4: one packet with more commands than a turn takes (the match must end).
 int evil_test() {
     static int mode = -1;
-    if (mode < 0) { char v[4] = {}; mode = GetEnvironmentVariableA("LOCOFIX_MP_EVILTEST", v, sizeof v) ? v[0] - '0' : 0; }
+    if (mode < 0) { char v[16] = {}; mode = GetEnvironmentVariableA("LOCOFIX_MP_EVILTEST", v, sizeof v) && v[0] ? v[0] - '0' : 0; }
     return mode;
+}
+// LOCOFIX_MP_EVILTEST=6[,<step>]: the step of its desync (200 when not given)
+unsigned evil_step() {
+    static unsigned at_step = 0;
+    if (!at_step) {
+        char v[16] = {};
+        GetEnvironmentVariableA("LOCOFIX_MP_EVILTEST", v, sizeof v);
+        const char* c = std::strchr(v, ',');
+        at_step = c && std::atoi(c + 1) > 0 ? static_cast<unsigned>(std::atoi(c + 1)) : 200;
+    }
+    return at_step;
 }
 unsigned g_evil_sent = 0;
 void evil_command(const std::vector<void*>& engines, const std::vector<void*>& depots, const std::vector<void*>& targets,
@@ -1906,6 +1919,7 @@ void mp_level_start() {
     g_turns.clear();
     g_speed = g_match_speed;
     g_match_over = false;
+    g_over_turn = 0;
     g_left_out = 0;
 }
 
@@ -1959,7 +1973,7 @@ void mp_step(uint8_t* w) {
             chat_add(line, CHAT_MINE);
         }
     }
-    if (evil_test() == 6 && step == 200)   // LOCOFIX_MP_EVILTEST=6: this side's money +1 - a desync
+    if (evil_test() == 6 && step == evil_step())   // LOCOFIX_MP_EVILTEST=6[,<step>]: this side's money +1 - a desync
         if (void* player = at<void*>(w, WORLD_PLAYERS + 4 * g_army)) ++at<uint32_t>(player, 0x04);
     if (step == 0) { set_player_types(); share_build_lists(); }
     // the game speed stays the match's (the host's --mp-speed, 0.5-2.0, 1.0 when not
@@ -2003,6 +2017,7 @@ void mp_step(uint8_t* w) {
         g_mine_for[turn + DELAY] = mine;
         if (!g_match_over && det_script_int("pvp_result")) {
             g_match_over = true;
+            g_over_turn = turn;
             if (g_log) std::fprintf(g_log, "OVER turn %u step %u result %d\n", turn, step, det_script_int("pvp_result"));
             patch::log("mp: the match is over at step %u (pvp_result %d)", step, det_script_int("pvp_result"));
         }
@@ -2010,8 +2025,10 @@ void mp_step(uint8_t* w) {
             const unsigned from = turn - DELAY, from_step = from * TURN_STEPS;
             auto& got = g_received[from];
             const uint32_t theirs = got.first, ours = g_hash_of[from];
-            if (g_match_over) {
-                // the end screens (Win / Loose, menuend.lgc) differ by design: nothing more to compare
+            if (g_match_over && from >= g_over_turn) {
+                // the end screens (Win / Loose, menuend.lgc) differ by design: nothing more to compare from the turn
+                // that saw the end on (a turn's hash is of the step before it); the DELAY turns before it were played
+                // before the end and are compared as any other
             } else if (theirs != ours) {
                 ++g_desyncs;
                 if (g_log) std::fprintf(g_log, "DESYNC turn %u step %u mine %08x theirs %08x\n", from, from_step, ours, theirs);
