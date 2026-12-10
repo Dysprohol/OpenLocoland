@@ -151,6 +151,24 @@ line numbers, with each jump and call as the number of the instruction it goes t
 does - one number - refuses the match. Code that cannot be read into instructions is hashed as its bytes, so it
 agrees only with the same bytes. The step's hash takes the code the same way (section 9).
 
+What the strings' absence leaves open (checked 2026-12-10). The files' own hashes are still compared as bytes,
+strings and all: every `maps\script\*.lgc` of the game's own (the language-blind ones and the four files' own
+versions), the map's script and the mods' scripts. Only the packs' copies are compared through the logic alone, and
+there are four: `constants.lgc`, `debug_functions.lgc`, `menuend.lgc` and `trainstactfunctions.lgc`, in `lang\en`
+and `lang\pl`. In them a string's text steers nothing before a match's end:
+- `constants.lgc` has none in its code (an `#include` path is compiled in, not kept as a string);
+- `debug_functions.lgc` and `trainstactfunctions.lgc` only build lines for `PrintText`, `Log` and `PrintDebug`;
+- `menuend.lgc` does use texts beyond the screen: file names (`FOpen` of `maps\hiscores`, `win.txt`, `loose.txt`),
+  the maps it loads (`Load` of `maps\menu.map`, the outro), registry names for the player's scores and rank
+  (`GetReg` / `SetReg` under `SOFTWARE\Gromada\steam\Players`), a string compare (`iff(s1==GetReg(...) && ...)`, the
+  score table's own row) and a string's length (`strlen`, a name cut for the table). All of it runs only in the end
+  screen (`MENU_STATE_END`), after `Win()` / `Loose()`, which in a match come only with `pvp_result` - when the
+  hashes are no longer compared anyway.
+
+So an edited text in one of these copies that would steer logic passes the handshake, but today only the end screen
+has such texts. A new pack copy of another script would be compared only through its logic too; one with a text that
+steers the match would pass unseen.
+
 **What the protection gives and does not give.** The password is never sent, and a recorded handshake cannot be
 replayed. Both sides know the other knows the password before any setting is taken, the joiner proving first, and
 the match connection accepts only the two games of that handshake. Everything after the proofs - the menu's
