@@ -219,4 +219,30 @@ inline bool unhex(const std::string& s, uint8_t* out, size_t n) {
     return true;
 }
 
+// A listening socket on every address at that port, ours alone (SO_EXCLUSIVEADDRUSE: Windows' SO_REUSEADDR would let
+// another program bind the port beside it). The menu's game and the match's game take the same port one after the
+// other, and so does HOST GAME after a match: the process before may still be ending, its connections closing. So
+// while the port is "in use" (WSAEADDRINUSE) it is tried again every 250 ms for up to wait_ms - never with a weaker
+// bind, which would let another program share the port again. INVALID_SOCKET when it is not ours by then; *tries
+// counts the binds.
+inline SOCKET listen_exclusive(unsigned short port, int backlog, DWORD wait_ms, int* tries = nullptr) {
+    const DWORD start = GetTickCount();
+    for (int n = 1;; ++n) {
+        if (tries) *tries = n;
+        SOCKET ls = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+        if (ls == INVALID_SOCKET) return ls;
+        BOOL yes = TRUE;
+        setsockopt(ls, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, reinterpret_cast<const char*>(&yes), sizeof yes);
+        sockaddr_in a = {};
+        a.sin_family = AF_INET;
+        a.sin_port = htons(port);
+        a.sin_addr.s_addr = htonl(INADDR_ANY);
+        if (bind(ls, reinterpret_cast<sockaddr*>(&a), sizeof a) == 0 && listen(ls, backlog) == 0) return ls;
+        const int error = WSAGetLastError();
+        closesocket(ls);
+        if (error != WSAEADDRINUSE || GetTickCount() - start >= wait_ms) return INVALID_SOCKET;
+        Sleep(250);
+    }
+}
+
 }   // namespace lan_auth

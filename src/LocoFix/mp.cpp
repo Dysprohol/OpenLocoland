@@ -1000,15 +1000,12 @@ void connect_peer() {
     const DWORD start = GetTickCount();
     if (!g_key_error.empty()) fail(g_key_error.c_str());
     if (g_hosting) {
-        SOCKET ls = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-        BOOL yes = TRUE;   // the port ours alone, as the menu's (lan.cpp): SO_REUSEADDR let another program bind it too
-        setsockopt(ls, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, reinterpret_cast<const char*>(&yes), sizeof yes);
-        sockaddr_in a = {};
-        a.sin_family = AF_INET;
-        a.sin_port = htons(static_cast<u_short>(g_port));
-        a.sin_addr.s_addr = htonl(INADDR_ANY);
-        if (bind(ls, reinterpret_cast<sockaddr*>(&a), sizeof a) != 0 || listen(ls, 8) != 0) fail("the port could not be opened");
-        patch::log("mp: waiting for the other player on port %d", g_port);
+        // the port ours alone, as the menu's (SO_REUSEADDR let another program bind it too); the menu's game that had
+        // it a moment ago may still be ending, so a port in use is tried again for 10 s (lan_auth::listen_exclusive)
+        int tries = 0;
+        const SOCKET ls = lan_auth::listen_exclusive(static_cast<unsigned short>(g_port), 8, 10000, &tries);
+        if (ls == INVALID_SOCKET) fail("the port could not be opened");
+        patch::log("mp: waiting for the other player on port %d (bound at try %d)", g_port, tries);
         // With --mp-key: until one who proves the key comes, all of it within COME_MS - up to MAX_JOINERS connections
         // in their proofs at once, MAX_FROM_ONE from one address (more are closed at once).
         constexpr DWORD COME_MS = 120000;

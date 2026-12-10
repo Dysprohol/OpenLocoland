@@ -425,15 +425,10 @@ void run_host(std::shared_ptr<Game> gp) {
     uint8_t salt[16], key[32];
     if (!lan_auth::random(salt, sizeof salt)) { g.set(LAN_FAILED, ui_text("LanNoRandom", "No random numbers from the system.")); return; }
     lan_auth::derive(password, salt, key);   // once for the game: every joiner gets the same salt, fresh nonces
-    SOCKET ls = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-    BOOL yes = TRUE;   // the port ours alone: Windows' SO_REUSEADDR would let another program take it from under us
-    setsockopt(ls, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, reinterpret_cast<const char*>(&yes), sizeof yes);
-    sockaddr_in a = {};
-    a.sin_family = AF_INET;
-    a.sin_port = htons(static_cast<u_short>(port));
-    a.sin_addr.s_addr = htonl(INADDR_ANY);
-    if (bind(ls, reinterpret_cast<sockaddr*>(&a), sizeof a) != 0 || listen(ls, 4) != 0) {
-        closesocket(ls);
+    int tries = 0;   // the port ours alone; a match just ended may still hold it a moment (lan_auth::listen_exclusive)
+    const SOCKET ls = lan_auth::listen_exclusive(static_cast<unsigned short>(port), 8, 5000, &tries);
+    if (tries > 1) patch::log("lan: port %d %s at bind %d", port, ls == INVALID_SOCKET ? "still in use" : "ours", tries);
+    if (ls == INVALID_SOCKET) {
         g.set(LAN_FAILED, std::string(ui_text("LanNoPort", "The port could not be opened (another program uses it?): ")) + std::to_string(port));
         return;
     }
