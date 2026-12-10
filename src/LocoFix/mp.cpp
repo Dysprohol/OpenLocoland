@@ -2019,7 +2019,7 @@ void mp_step(uint8_t* w) {
                 if (g_desyncs == 1) {   // the first one: every object and script variable of the next step, on both machines
                     g_desync_turn = from, g_desync_step = from_step, g_desync_mine = ours, g_desync_theirs = theirs;
                     det_request_dump(step + 1);
-                    if (g_log) std::fprintf(g_log, "DUMP of step %u in logs\mp_det.txt (compare it with the other machine's)\n", step + 1);
+                    if (g_log) std::fprintf(g_log, "DUMP of step %u in logs\\mp_det.txt (compare it with the other machine's)\n", step + 1);
                 }
                 if (g_strict) fail("the two games parted");
                 if (g_keyed && !g_desync_end) g_desync_end = step + 1;   // a match of the menu ends once that step is dumped
