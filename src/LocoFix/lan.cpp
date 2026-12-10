@@ -4,8 +4,9 @@
 // know the password (lan_auth.h) - it never goes over the network - and the host hands over the match's settings:
 //
 //   - both games start again into the match: the host as
-//     `Locoland.exe --test-map <map> --mp-army 0 --mp-host <port> --mp-key <key> --mp-seed <s> --mp-speed <v> --mp-money <m>`,
-//     the joiner with `--mp-army 1 --mp-join <host>:<port>` instead (mp.cpp connects again and checks the key);
+//     `Locoland.exe --test-map <map> --mp-army 0 --mp-host <port> --mp-seed <s> --mp-speed <v> --mp-money <m>`,
+//     the joiner with `--mp-army 1 --mp-join <host>:<port>` instead, the match key in the environment it inherits
+//     (LOCOFIX_MP_KEY, cleared by the new game at once) - mp.cpp connects again and checks the key;
 //   - when the match ends - its result left for the main menu, the Esc menu's way out, the other player gone, a
 //     desync - the game starts again at the main menu with `--mp-back <text>`: the MULTIPLAYER page shows how it ended.
 //
@@ -728,18 +729,25 @@ bool start_match() {
     static std::atomic<bool> started{false};
     auto g = current();
     if (!g) return false;
-    std::string args;
+    std::string args, key;
     {
         std::lock_guard<std::mutex> l(g->mu);
         if (g->state != LAN_MATCHED || started.exchange(true)) return false;
         args = " --test-map \"" + g->match_map + "\"";
         if (g->hosting) args += " --mp-army 0 --mp-host " + std::to_string(g->port);
         else args += " --mp-army 1 --mp-join " + g->host + ":" + std::to_string(g->port);
-        args += " --mp-key " + g->key + " --mp-seed " + std::to_string(g->seed) + " --mp-speed " + speed_text(g->match_speed) +
+        args += " --mp-seed " + std::to_string(g->seed) + " --mp-speed " + speed_text(g->match_speed) +
                 " --mp-money " + std::to_string(g->match_money);
+        key = g->key;
     }
     patch::log("lan: into the match");
-    return restart_args(args);
+    // the match key goes in the environment the match's game inherits, which reads it and clears it at once
+    // (mp.cpp install_mp) - not on its command line, where any program of this computer could read it
+    SetEnvironmentVariableA("LOCOFIX_MP_KEY", key.c_str());
+    const bool ok = restart_args(args);
+    SetEnvironmentVariableA("LOCOFIX_MP_KEY", nullptr);
+    SecureZeroMemory(&key[0], key.size());
+    return ok;
 }
 
 // ---- the menu's functions ----

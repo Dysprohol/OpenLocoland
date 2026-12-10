@@ -2488,8 +2488,19 @@ void install_mp() {
         g_host = join.substr(0, colon);
         g_port = colon == std::string::npos ? lan_auth::PORT : std::atoi(join.c_str() + colon + 1);
     }
+    // The menu's match key (lan.cpp), 64 hex: LOCOFIX_MP_KEY, inherited from the menu's game and cleared here at once
+    // (so in no command line, nor in a game this one starts); --mp-key <key> by hand or from a tool.
     std::string key;
-    if (patch::take_switch("--mp-key", nullptr, &key)) {   // the menu's match key (lan.cpp): 64 hex
+    char env_key[96] = {};
+    const DWORD env_n = GetEnvironmentVariableA("LOCOFIX_MP_KEY", env_key, sizeof env_key);
+    if (env_n) SetEnvironmentVariableA("LOCOFIX_MP_KEY", nullptr);
+    bool keyed = patch::take_switch("--mp-key", nullptr, &key);
+    if (!keyed && env_n) {
+        keyed = true;
+        if (env_n < sizeof env_key) key = env_key;   // longer: no key, said below
+    }
+    SecureZeroMemory(env_key, sizeof env_key);
+    if (keyed) {
         // given wrong, the game still starts in the network mode and ends at the connection with the reason: a
         // network match must never become a single game without a word
         g_keyed = true;

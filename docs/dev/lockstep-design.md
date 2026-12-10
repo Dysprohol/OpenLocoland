@@ -94,7 +94,10 @@ match key = HMAC-SHA256(K, "OL-LAN-2 match" | secret | T)
 ## 3. The match connection
 
 The restarted games get `--mp-host <port>` (the host) or `--mp-join <host:port>` (the joiner), `--mp-army`,
-`--mp-seed`, `--mp-speed`, `--mp-money` and `--mp-key <64 hex>`. The password and K stay in the menu's process.
+`--mp-seed`, `--mp-speed` and `--mp-money`; the match key (64 hex) goes in the environment the new game inherits,
+`LOCOFIX_MP_KEY`, which it reads and clears at once - not on the command line, where any program of the computer
+could read it (`--mp-key <64 hex>` still gives it by hand or from a tool). The password and K stay in the menu's
+process.
 
 The host's game listens on the same port; the joiner's game connects, retrying for up to 120 s while the host's
 game loads. Before anything else the two prove the match key to each other and agree on the keys of the connection
