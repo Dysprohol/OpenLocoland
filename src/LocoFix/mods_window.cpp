@@ -230,9 +230,10 @@ void show(HWND owner, const Content& content) {
     DialogTemplate t(L"Mods and custom maps", W, H);
     t.item(dialog::EDIT, L"", ID_DETAILS, ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_VSCROLL | WS_BORDER, 7, DETAILS_TOP, W - 14,
            DETAILS_H);
-    t.item(dialog::BUTTON, L"", ID_OPEN_MODS, BS_PUSHBUTTON | WS_TABSTOP, 7, BUTTONS_TOP, 92, 14);
-    t.item(dialog::BUTTON, L"", ID_OPEN_MAPS, BS_PUSHBUTTON | WS_TABSTOP, 103, BUTTONS_TOP, 92, 14);
-    t.item(dialog::BUTTON, L"", ID_OPEN_LOG, BS_PUSHBUTTON | WS_TABSTOP, 199, BUTTONS_TOP, 80, 14);
+    // the buttons as wide as the longest of the six languages need (Hungarian's "logs\mods.txt megnyitása" was cut at 80)
+    t.item(dialog::BUTTON, L"", ID_OPEN_MODS, BS_PUSHBUTTON | WS_TABSTOP, 7, BUTTONS_TOP, 90, 14);
+    t.item(dialog::BUTTON, L"", ID_OPEN_MAPS, BS_PUSHBUTTON | WS_TABSTOP, 100, BUTTONS_TOP, 90, 14);
+    t.item(dialog::BUTTON, L"", ID_OPEN_LOG, BS_PUSHBUTTON | WS_TABSTOP, 193, BUTTONS_TOP, 86, 14);
     t.item(dialog::BUTTON, L"", IDCANCEL, BS_DEFPUSHBUTTON | WS_TABSTOP, W - 57, BUTTONS_TOP, 50, 14);
     Window w;
     w.content = &content;

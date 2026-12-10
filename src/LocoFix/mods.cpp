@@ -1649,7 +1649,7 @@ mods_window::Content window_content() {
     mods.columns = {launcher_text("modlist_col_name", L"Name"), launcher_text("modlist_col_version", L"Version"),
                     launcher_text("modlist_col_author", L"Author"), launcher_text("modlist_col_state", L"State"),
                     launcher_text("modlist_col_from", L"Where from")};
-    mods.widths = {74, 34, 58, 92, 60};
+    mods.widths = {72, 30, 50, 100, 60};   // the state widest: the longest warnings (Russian) fit
     mods.empty = launcher_text("modlist_no_mods", L"No mods yet. Put a mod's folder, or its zip, into the mods folder: the game takes it in "
                                                   L"at its next start.");
     for (const Mod& m : g_mods) {
@@ -1667,7 +1667,7 @@ mods_window::Content window_content() {
             state = warnings ? counted("modlist_warnings", L"in use, warnings: %1", warnings) : launcher_text("modlist_on", L"in use");
             row.tone = warnings ? Tone::warning : Tone::plain;
         } else if (m.off) {
-            state = launcher_text("modlist_off", L"off: the Mods box is not ticked");
+            state = launcher_text("modlist_off", L"off");   // why in the box under the list (its report line)
             row.tone = Tone::off;
         } else {
             state = launcher_text("modlist_not_loaded", L"not loaded");
