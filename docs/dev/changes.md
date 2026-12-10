@@ -2487,6 +2487,10 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       of many maps had no order a player could follow.
   232. the launcher's Mods line shows the note of the mods not loaded in bold red at its end (`mods.cpp` `draw_status`):
       in the same black text as the names of the mods in use it was easy to miss. Nothing changes while every mod loads.
+  233. a mod's type with the game's own flag `P_SkipMapEd` (0x2000) and no palette row is not in the editor's palette
+      (`mods.cpp` `read_palette`), as a `palette.tsv` row with the group `-` leaves one out: a mod marks a light or a
+      dead form the way the game marks its own. A palette row (or a JSON `"palette"`) still puts it in - a copy of one
+      of the game's types inherits its flags.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

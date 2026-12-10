@@ -346,7 +346,13 @@ car	GroupTrainCombat	0
 car_gun	-	0
 ```
 
-The group is a key of `game/editor/palette.tsv`; empty is MODS.
+The group is a key of `game/editor/palette.tsv`; empty is MODS. A type with no row here (nor a JSON `"palette"`)
+whose `flags` hold the game's own `P_SkipMapEd` (0x2000, "not placed in the map editor") is left out of the palette
+as `-` leaves it out (`read_palette`; `logs\LocoFix.log` says "not in the editor's palette (P_SkipMapEd)" for each):
+a light or a dead form marked the way the game marks its own (paulevs's suggestion on the project's Discord,
+2026-12-06). A row wins over the flag, since a copy of one of the game's types takes its flags with it: 392 of the
+game's 804 types have it - the street lamp 157, which the example `night-lamps` offers in GroupRailway, among them -
+and 8 of those are in the editor's palette all the same. `res_tool.py show` says which applies.
 
 **A thing riding on a car.** A car carries one type linked on it (`linkNvid`, at `linkOffsetX/Y/Z` from the car's
 middle: forward, aside, up), and that type may carry one of its own, and so on: the engine makes the chain with the car,

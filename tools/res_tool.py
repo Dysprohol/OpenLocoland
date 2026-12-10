@@ -2954,8 +2954,16 @@ def show_thing(folder, name):
             if i == ident:
                 lines.append(f"  {'palette':<14} {(group or '(MODS)') + ' ' + str(army):<36} its JSON file" +
                              (" (a part written in place: not offered)" if group == "-" else ""))
+        flags = next((v.strip(SPACE) for c, v, _ in reversed(values) if c == "flags"), "")
+        skip = False   # the game's own P_SkipMapEd (0x2000): not in the editor's palette without a row (mods.cpp read_palette)
+        for part in flags.replace(" ", "|").split("|"):
+            try:
+                skip = skip or part == "P_SkipMapEd" or (part != "" and int(part, 0) & 0x2000 != 0)
+            except ValueError:
+                pass
         if not side("palette.tsv", ident) and not any(i == ident for i, _, _ in jpalette):
-            lines.append(f"  {'palette':<14} in the group MODS (no palette.tsv row)")
+            lines.append(f"  {'palette':<14} " + ("not offered: its flags hold P_SkipMapEd and no palette row puts it in" if skip
+                                                  else "in the group MODS (no palette.tsv row) - unless the type it copies has P_SkipMapEd"))
         for i, code, text in jnames:
             if i == ident:
                 lines.append(f"  name {code:<9} {text:<36} its JSON file")

@@ -164,7 +164,13 @@ std::map<std::string, std::string> read_units(const std::string& path) {
 }
 
 // A mod's palette.tsv: nvid (the mod's name of the object), group (empty: GroupMods; "-": not in the palette), army.
-void read_palette(const Mod& mod, const std::string& path) {
+// A type with no row (nor a JSON "palette") whose flags hold the game's own P_SkipMapEd (0x2000: "not placed in the
+// map editor") is not in the palette either (paulevs's suggestion on the project's Discord, 2026-12-06: the flag the
+// game's own types use, so a mod needs no palette.tsv row "-" for a light or a dead form). A row wins over the flag: a
+// copy of one of the game's types inherits its flags - the street lamp 157, which the example night-lamps offers in
+// GroupRailway, has the flag, as 392 of the game's 804 types do (8 of them are in game/editor/palette.tsv anyway).
+constexpr uint32_t P_SKIP_MAP_ED = 0x2000;
+void read_palette(const Mod& mod, const std::string& path, const mods_merge::Res& res) {
     std::map<std::string, std::pair<std::string, int>> rows;
     mods_merge::Tsv tsv;
     std::string why;
@@ -188,6 +194,11 @@ void read_palette(const Mod& mod, const std::string& path) {
     for (const auto& [id, nvid] : mod.objects) {
         const auto row = rows.find(id);
         if (row != rows.end() && row->second.first == "-") continue;   // not in the palette: a car's gun, a dead form ...
+        const mods_merge::Object* ob = mod_icons::object_of(res, nvid);
+        if (row == rows.end() && ob && ob->fixed.size() >= 12 && (mods_merge::u32(ob->fixed, 0x08) & P_SKIP_MAP_ED)) {   // no row: the flag
+            patch::log("mods: %s:%s - not in the editor's palette (P_SkipMapEd)", mod.folder.c_str(), id.c_str());
+            continue;
+        }
         const ObjectName& name = g_names[nvid];
         std::string english = !name.english.empty() ? name.english
                             : !name.own.empty()     ? narrow(wide(name.own, 1251), CP_UTF8)
@@ -666,7 +677,7 @@ void merge(bool maps_only = false) {
             for (const mods_merge::Object& ob : res.objects)
                 if (ob.nvid == nvid) n.own = ob.name;
         }
-        read_palette(m, path);
+        read_palette(m, path, res);
         read_events(m, path, game_types);
     }
     g_followers.clear();   // a merge with no mod applied leaves no follower of an earlier one
