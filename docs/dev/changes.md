@@ -2712,6 +2712,9 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       and only to a train of their own army. U and Shift+U are gone, the panel's UNCOUPLE and COUPLE rows became one
       COUPLING (C) row, the selected train shows its couplings, and a train's order now follows one rule (joined: the
       staying train's; apart or a car deleted: the part with the locomotive) instead of the car that happened to hold it.
+  267. The Water tool's eraser leaves the ground under a Region tool's sheet as it is (editor-ground.md "Sheets of
+      water and lava"; the maintainer, 2026-12-10). It raised the ground under the sheet as if it were a lake's bed
+      and painted the land's colours over it; now it takes the sheet's squares the brush went over and nothing else.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

@@ -571,7 +571,8 @@ region, w którym wybuchy rozpryskują wodę.
   czasu zostaje, jaka była, a wiersz stanu mówi dlaczego. Kwadraty, które się zmienią, są obrysowane.
 - Prawy przycisk albo Shift+przeciąganie zabiera każdą wodę, także na mapie zapisanej wcześniej i na
   jeziorach samych misji. Zostaje suchy ląd, tak wysoki jak teren wokół, w kolorach pobliskiego
-  gruntu.
+  gruntu. Tafla położona narzędziem Region leży na terenie, więc tam znikają tylko jej kwadraty, a
+  teren zostaje, jaki był.
 
 Robot piechoty, który wejdzie w lawę (poniżej jej poziomu, tam gdzie lawa przykrywa teren), ginie.
 Woda nikomu nie szkodzi, chyba że tak postanowi skrypt mapy (misje 11, 16 i 17).

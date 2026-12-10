@@ -9981,6 +9981,13 @@ std::map<rail::Cell, short> g_grid_original;   // the cells the Water tool chang
 std::map<int, std::vector<uint8_t>> g_water_cover;
 void water_cover_forget() { g_water_cover.clear(); }
 
+// The squares the Region tool laid a sheet's tile in since the level was read: (VID, square). The Water tool's right
+// button or Shift takes such a tile away where its brush goes and leaves the ground under it as it is - a sheet lies
+// over the ground, it dug no bed (the maintainer, 2026-12-10: before, it raised the ground under a sheet as a lake's
+// bed, 348 cells, and painted the land's colours over it). A lake dug by the Water tool, a mission's lake and a sheet
+// of a map read again give the land back as before.
+std::set<std::pair<int, std::pair<int, int>>> g_sheet_tiles;
+
 struct GroundStroke {
     bool active = false, water = false, erase = false;
     bool gap = false;                        // the cursor went over the bar or the rows: no dabs from there
@@ -10436,7 +10443,8 @@ void start_ground_stroke(bool water, bool erase = false) {
         kind_squares(m, k.nvid, g_gstroke.tiles);
         for (const WaterKind& other : WATER_KINDS) g_gstroke.levels[other.nvid] = other.nvid == k.nvid ? g_gstroke.level : m.level(other.nvid);
         for (const auto& s : m.kinds)
-            for (int n : s.second) g_gstroke.liquid.insert({n, s.first});
+            for (int n : s.second)   // taking away: no land comes back under a sheet's tile (g_sheet_tiles)
+                if (!g_gstroke.erase || !g_sheet_tiles.count({n, s.first})) g_gstroke.liquid.insert({n, s.first});
     }
     ground_stroke_begin();
     if (water && g_gstroke.erase) {
@@ -10624,6 +10632,11 @@ void ground_dab(float sx, float sy, bool first) {
         }
     };
     water_dab_squares(sx, sy, r, g_gstroke.level, g_gstroke.tiles, lay);
+    {   // a sheet's square the brush digs in is a lake's from now on (g_sheet_tiles)
+        const auto a = tile_square(sx - r, sy - r, g_gstroke.level), b = tile_square(sx + r, sy + r, g_gstroke.level);
+        for (int j = a.second; j <= b.second; ++j)
+            for (int i = a.first; i <= b.first; ++i) g_sheet_tiles.erase({k.nvid, {i, j}});
+    }
     while (took) {   // a tile taken may free a held square of another row (two levels)
         took = false;
         const std::set<std::pair<int, int>> held = g_gstroke.held;
@@ -10764,7 +10777,18 @@ void end_ground_stroke() {
                 const auto a = tile_square(g_gstroke.x0, g_gstroke.y0, l), b = tile_square(g_gstroke.x1, g_gstroke.y1, l);
                 for (int j = (std::max)(0, a.second); j <= b.second && j * 128 < grid_height() * 8; ++j)
                     for (int i = (std::max)(0, a.first); i <= b.first && i * 128 < grid_width() * 8; ++i) {
-                        if (!wet.count({w.nvid, {i, j}}) || square_wet(i, j, l)) continue;
+                        if (!wet.count({w.nvid, {i, j}})) continue;
+                        if (g_sheet_tiles.count({w.nvid, {i, j}})) {   // a sheet's tile: where the brush went over its square
+                            bool reached = false;
+                            for (const auto& d : g_gstroke.dabs) {
+                                const float nx = (std::max)(128.0f * i, (std::min)(d.first, 128.0f * i + 128));
+                                const float ny = (std::max)(128.0f * j - l, (std::min)(d.second, 128.0f * j - l + 128));
+                                if (std::hypot(d.first - nx, d.second - ny) < g_paint_radius) reached = true;
+                            }
+                            if (!reached) continue;
+                        } else if (square_wet(i, j, l)) {
+                            continue;
+                        }
                         for (uint8_t* o : water_in_square(i, j, [&](const WaterKind& v) { return v.nvid == w.nvid; }))
                             if (!removed(o)) take(o);
                     }
@@ -11131,6 +11155,7 @@ void lay_sheet(float l, float t, float r, float b, bool away) {
                 none.present = false;
                 before.push_back(none);
                 ++made;
+                g_sheet_tiles.insert({k->nvid, {i, j}});
             }
         }
     uint8_t* region = sheet_region(*k);
@@ -11279,6 +11304,7 @@ void edit_flood_sheet(bool changed) {
         for (int i = 0; i < qw; ++i)
             if (!taken.count({i, j}))
                 if (uint8_t* o = create(k->nvid, 64.0f + 128 * i, 64.0f + 128 * j, static_cast<float>(f.from), 0, 0)) {
+                    g_sheet_tiles.insert({k->nvid, {i, j}});
                     objects.push_back(o);
                     State none = state_of(o);
                     none.present = false;
@@ -23329,6 +23355,7 @@ void edit_reset() {
     ground_reset();
     g_grid_original.clear();
     water_cover_forget();
+    g_sheet_tiles.clear();
     g_gstroke = GroundStroke();
     g_region_drag = false;
     g_entry_drag = EntryDrag();

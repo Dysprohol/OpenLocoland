@@ -586,7 +586,9 @@ to the new kind only once you have painted over all of it there, in one stroke o
 it stays as it was, and the status line says so. The squares that will change are outlined first.
 
 The right button or Shift+drag takes any water away. On a map saved before, and on a mission's own
-lakes, it leaves dry ground as high as the land around, coloured like the ground nearby.
+lakes, it leaves dry ground as high as the land around, coloured like the ground nearby. A sheet you
+laid with the Region tool lies over the ground, so there it takes only the sheet's squares away and
+leaves the ground as it is.
 
 One kind of water has one level on a map, as in the missions. An infantry robot that walks into lava,
 where it covers the ground, dies there. Water harms nobody unless a map's script says so (missions 11,

@@ -2357,6 +2357,13 @@ In the game the lava kills an infantry robot (VID 70) that walks into it, wherev
 covers its place dies with the game's death and the explosion on lava (LocoFix `lava_robots.cpp`, changes.md 66);
 a sheet kept under the ground is harmless there, as it is hidden. The water stays as it was: only the scripts of
 missions 11, 16 and 17 harm units below their `WATER_Z`.
+The Water tool's right button or Shift over a sheet the Region tool laid since the level was read takes its tiles away
+in the 128 px squares the brush went over and leaves the ground under them as it is (`g_sheet_tiles`; the maintainer,
+2026-12-10): a sheet dug no bed, and the eraser raised the ground under it as a lake's (348 cells of a sheet of lava
+over sand at 72, the land's colours over the sand). A square the Water tool's brush digs in later is a lake's; a lake
+of the Water tool, a mission's lake and a sheet of a map read again give the land back as before. Checked in the
+test rig (a lava sheet at 72 over flat sand at 70, a stroke of the right button over it): 348 GRID cells and
+22,237 px of colour and depth changed before, 0 and 0 after, 3 of its 18 tiles taken; undone, the same bytes.
 
 **Shadows baked into the ground** (2026-12-02; the Select tool's **SHADOWS: INTO THE GROUND / LIVE**;
 `src/LocoFix/shadow_bake.cpp`, `editor_ground.cpp` and `editor_edit.cpp` "baked shadows"). A wish of the Discord:
