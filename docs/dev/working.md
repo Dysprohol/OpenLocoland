@@ -139,6 +139,13 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
 - `tools\rig\rig.ps1` - the test rig: runs `test_game.ps1`, `test_missions.ps1` or the installer
   inside Windows Sandbox, off the user's screen, at a chosen guest resolution, several sessions' jobs
   side by side; see "The test rig".
+- `tools\ground_fuzz.py` - random series of the editor's ground and liquid tools in the test rig (Ground height in
+  every mode, the Water tool's kinds and its eraser, the Region tool's sheets, Paint, undo, redo, save and load), a
+  seed each, exported at checkpoints and checked: Check the track's count of the depth, the effects' marks over their
+  water, nothing left where the eraser went over everything, no stretched texture, undo and redo giving the map back.
+  `run --game build\X --seeds 1-5 --steps 30` is the quick one (one rig job, some 25 minutes); `minimise` shortens a
+  failing seed's series; `steps --seed N` prints a seed's steps for a run by hand. Its guest script is
+  `toolsig\guest\editor_steps.ps1`.
 - `tools\test_script_externs.py` - no script function of LocoFix takes a number the engine implements
   (`extern Name(...) N;` of `game\` and the `EXTERN_...` constants of `src\LocoFix` against the cases of
   `Script_CallExtern` in `re/symbols.csv`; engine.md "LocoFix's own script functions"). Needs only the repository;

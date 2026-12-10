@@ -2715,6 +2715,12 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
   267. The Water tool's eraser leaves the ground under a Region tool's sheet as it is (editor-ground.md "Sheets of
       water and lava"; the maintainer, 2026-12-10). It raised the ground under the sheet as if it were a lake's bed
       and painted the land's colours over it; now it takes the sheet's squares the brush went over and nothing else.
+  268. The Water tool's eraser leaves the picture's depth on the ground it gives back (editor-ground.md "The ground's
+      picture, water, regions"; the maintainer's video of 2026-12-10, water left behind in steps). Where Ground height
+      had raised a hill or dug a pit beside the lake, the eraser put the picture back to the flat ground read with the
+      level: up to 15 levels under a hill, over a pit, and the lake's squares there kept their tiles. Now the pixels it
+      went over are laid on the ground they show; `tools\ground_fuzz.py` runs random series of the ground and liquid
+      tools in the test rig and checks the depth, the effects' marks, the eraser, stretched texture and undo/redo.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

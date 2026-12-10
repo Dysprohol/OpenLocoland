@@ -276,8 +276,10 @@ struct DepthTruth {
     int x = 0, y = 0;   // the screen point of the pixel found farthest off
     float worst = 0;
 };
+// `cell`, when given: only the pixels whose ground point lies in a GRID cell it says yes to (the cells a stroke gave back).
 DepthTruth ground_depth_true(const short* grid, int gw, int gh, int cx0, int cy0, int cx1, int cy1, float x, float y, float radius,
-                             bool fix, const std::function<int(float, float)>& liquid = nullptr, float square_agree = 0);
+                             bool fix, const std::function<int(float, float)>& liquid = nullptr, float square_agree = 0,
+                             const std::function<bool(int, int)>& cell = nullptr);
 // Saving (editor.cpp save_map): whether the picture was painted and has to be written with the map;
 // the image file it is written as for the map file `map` (a game path) - <map's folder>\<name>.vid,
 // never a campaign ground's name; ground_write writes the picture into `file` a tile at a time (the

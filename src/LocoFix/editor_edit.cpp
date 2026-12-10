@@ -10656,6 +10656,29 @@ bool square_wet(int i, int j, int level) {
     return false;
 }
 
+// The Water tool's eraser gives the GRID's cells back whole and the picture's depth a pixel at a time, after the original
+// it was read with (ground_lower, ground_depth_follow_cells); where the ground was changed since - a hill raised beside the
+// lake, its foot then lowered by the lake's bed - no original tells the depth, and the bed's pixels stayed under the
+// ground given back: a liquid's colour drawn there, the square's tile kept as wet (the test rig's random series, a hill
+// above a lake drawn and taken away, 2026-12-10: 333 px up to 6 levels under, the maintainer's water left in steps). So
+// in the stroke's rectangle the pixels showing a cell that is no liquid's bed any more (its GRID not under the level the
+// Water tool found it at) are put on that cell's ground, as REPAIR does - before the stroke ends, so its step holds them
+// and the tiles' squares are weighed with them; a square of the picture with relief of its own (a mission's ground:
+// under 90 % of it agrees) keeps it, and a lake's bed beside the brush keeps its shore.
+void erase_depth_to_cells() {
+    if (g_gstroke.x1 < g_gstroke.x0) return;
+    auto cell = [](float v) { return static_cast<int>(std::floor(v / 8)); };
+    const int cx0 = cell(g_gstroke.x0), cx1 = cell(g_gstroke.x1);
+    const int cy0 = cell(g_gstroke.y0), cy1 = cell(g_gstroke.y1 + static_cast<float>(MAX_Z));
+    const DepthTruth d = ground_depth_true(grid(), grid_width(), grid_height(), cx0, cy0, cx1, cy1, 0, 0, 0, true, nullptr, 0.9f,
+                                           [&](int cx, int cy) {
+                                               const auto o = g_grid_original.find(rail::Cell{cx, cy});
+                                               return o == g_grid_original.end() || ground_cell(cx, cy) >= o->second;
+                                           });
+    if (d.over || d.under)
+        patch::log("edit: water away: %d px of the picture put up and %d down onto the ground given back", d.under, d.over);
+}
+
 void end_ground_stroke() {
     if (!g_gstroke.active) return;
     ground_steps_flush();   // the moves not painted yet: the stroke's last dabs
@@ -10665,6 +10688,7 @@ void end_ground_stroke() {
     // screen of the map (y - z): the ground's points are as far below it as they stand high.
     if (g_gstroke.water && g_gstroke.x1 >= g_gstroke.x0)
         rails_out_of_ground(g_gstroke.x0, g_gstroke.y0, g_gstroke.x1, g_gstroke.y1 + static_cast<float>(MAX_Z));
+    if (g_gstroke.water && g_gstroke.erase) erase_depth_to_cells();
     const std::shared_ptr<PaintPatch> paint = ground_stroke_end();
     stroke_timing_end(g_gstroke.water ? "water" : g_gstroke.gravel ? "bed" : "paint", static_cast<int>(g_gstroke.dabs.size()));
     std::vector<uint8_t*> objects;

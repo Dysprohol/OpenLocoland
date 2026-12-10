@@ -2039,7 +2039,11 @@ int ground_depth_follow_cells(float x, float y, float radius, const std::functio
         for (int px = x0; px < x1; ++px) {
             const size_t i = static_cast<size_t>(py) * g_w + px;
             const uint16_t o = g_original_heights[i];
-            if (g_heights[i] == o) continue;
+            // the Water tool only lowers: a pixel standing over its original was raised by Ground height since the level was
+            // read - a hill's point, which the original's cell (flat ground below the hill, back at its level) does not
+            // tell about; put down to it, the hill's picture stood up to 15 levels under its GRID (the test rig's random
+            // series, seed 1: a hill, then the Water tool's eraser over it, 2026-12-10)
+            if (g_heights[i] >= o) continue;
             const float shown = (o - 1026) / 8.0f;   // the level the original shows here, and its cell
             const int gx = floor_int((px + g_left + 0.5f) / 8), gy = floor_int((py + g_top + 0.5f + shown) / 8);
             const int now = level(gx, gy);
@@ -2904,7 +2908,8 @@ DepthRepair ground_rails_put_down(const short* grid, int gw, int gh, const std::
 }
 
 DepthTruth ground_depth_true(const short* grid, int gw, int gh, int cx0, int cy0, int cx1, int cy1, float x, float y, float radius,
-                             bool fix, const std::function<int(float, float)>& liquid, float square_agree) {
+                             bool fix, const std::function<int(float, float)>& liquid, float square_agree,
+                             const std::function<bool(int, int)>& cell) {
     DepthTruth d;
     if (!g_ready || !grid) return d;
     cx0 = (std::max)(0, cx0);
@@ -2915,7 +2920,8 @@ DepthTruth ground_depth_true(const short* grid, int gw, int gh, int cx0, int cy0
     const Grid t{grid, gw, gh};
     const auto inside = [&](int gx, int r, float gy) {
         return gy >= cy0 * 8 && gy < (cy1 + 1) * 8 &&
-               (radius <= 0 || (gx + 0.5f - x) * (gx + 0.5f - x) + (r + 0.5f - y) * (r + 0.5f - y) <= radius * radius);
+               (radius <= 0 || (gx + 0.5f - x) * (gx + 0.5f - x) + (r + 0.5f - y) * (r + 0.5f - y) <= radius * radius) &&
+               (!cell || cell(gx / 8, floor_int(gy / 8)));
     };
     // the picture's 128 px squares that agree with their ground (square_agree), as the load's repair weighs them
     const int sw = (g_w + 127) / 128, sh = (g_h + 127) / 128;

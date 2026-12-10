@@ -2117,6 +2117,19 @@ shows, the ground is over them), and after saving and loading a swamp's land com
 colours the bed's (736 GRID cells off, faint dark bands on the picture). Both wait for the decision on what a map keeps
 of the ground under its liquids (not decided yet).
 
+The original says nothing where Ground height moved the ground since the level was read: a hill raised beside the lake,
+its foot then lowered by the lake's bed, or a pit dug there. The Water tool only lowers, so a pixel standing over its
+original is a hill's and is not put back to it (`ground_depth_follow_cells`); and when the eraser's stroke ends, the
+pixels in its rectangle that show a cell which is no liquid's bed any more (its GRID not under the level the Water tool
+found it at) are laid on that cell's ground, as REPAIR lays them (`erase_depth_to_cells`, `ground_depth_true` with a
+cell filter; a 128 px square agreeing under 90 % keeps its own relief), before the stroke's step is recorded and the
+squares' tiles weighed. Found by `tools\ground_fuzz.py` (2026-12-10): a hill, a lake of lava beside it, the eraser over
+both - 210 px up to 15 levels under the GRID's ground; a pit dug and erased over - 113 px up to 3.5 levels over it; a
+plateau with a light lake at its foot, sand painted along the shore and the lake taken away along its own line - 333 px
+up to 6 levels under. After: 0 px off on all three (Check the track's count), the lake's 26 tiles all taken, undo of
+the eraser gives the lake back with the same picture and GRID (its tiles back at the end of the object list), redo
+the same bytes again.
+
 **REPAIR** (2026-12-10; the Ground height tool's sixth mode, `M` after ROUGH; `ground_depth_true`; paulevs's Discord
 reports of that day, "random areas permanently above fluids", "that damage is irreparable"). The picture's depth of the
 ground the brush covers is put to the ground seen there (`each_seen`, the engine's walk of a column, as "The relief"
