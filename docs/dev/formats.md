@@ -731,7 +731,9 @@ own, `<folder>.vid`; nothing else makes it one. The page lists every such folder
 `script`, `outro`, the template and the editor's scratch (`_new*`, `_run` and `_run2` ..., a folder marked with
 `editor_new.txt`): the menu's script calls LocoFix's `ListCustomMaps()` (extern 204, free in
 `export.lgc`) in `ReadCustomList`, which writes `maps\custom.lst` anew when it changed - POLIGON
-first, then the maps in the order the list had them, then the new ones by name; a folder is written
+first, then the maps by their titles from A to Z, case ignored (two of one title by folder name; before
+2026-12-10 the maps kept the order the list had them and only new ones came after by folder name, which a
+page of many maps could not be searched by - paulevs's suggestion on the project's Discord); a folder is written
 as spelled on disk and compared without case, so a map is never listed twice and a folder that is
 gone leaves the list. A custom map has one name: its title is its folder's name in ASCII capitals
 (`clean_title`: no quotes or backslashes, at most 24 characters - the menu's font, the same list in

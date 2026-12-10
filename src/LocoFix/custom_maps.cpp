@@ -13,8 +13,8 @@
 // not compile is not loaded outside the editor (custom_maps_level_guard): the main menu comes
 // instead, and CustomMapScriptError() (209) gives the page why.
 //
-// The list is a cache: POLIGON first, then the maps in the order the list had them, then the new
-// ones by name; a folder is written as it is spelled on disk and compared without case, so a
+// The list is a cache: POLIGON first, then the maps by their titles, A to Z (the folder's name
+// where two titles are the same); a folder is written as it is spelled on disk and compared without case, so a
 // folder is never listed twice. A map has one name: its title is the folder's name in ASCII
 // capitals (the menu's font, the same list in every language), and the editor writes the same into
 // its script's "// title:" and BRIEF_HEADER on every save, rename and import - only POLIGON's is
@@ -386,25 +386,24 @@ std::vector<Entry> scan() {
         bring_in_line(folder);
         if (custom_map_exists(folder)) found.push_back(folder);
     }
-    // POLIGON, the order of the list as it was, the new ones by name
-    std::vector<std::string> order{"sandbox"};
-    const std::vector<std::string> old = lines_of(read_file(LIST));
-    for (size_t i = 0; i < old.size(); i += 2)
-        if (!trim(old[i]).empty()) order.push_back(trim(old[i]));
-    std::vector<std::string> rest = found;
-    std::sort(rest.begin(), rest.end(), [](const std::string& a, const std::string& b) { return lstrcmpiA(a.c_str(), b.c_str()) < 0; });
-    order.insert(order.end(), rest.begin(), rest.end());
+    // POLIGON first, then the others by their titles as the page shows them, A to Z (a suggestion of paulevs on the
+    // project's Discord, 2026-12-06: before, the maps kept the order of the list as it was and only new ones came
+    // after it by folder name, so a page of many maps had no order a player could follow); the same title by folder
     std::vector<Entry> list;
-    for (const std::string& want : order)
-        for (const std::string& folder : found) {
-            if (!same(want, folder)) continue;
-            bool listed = false;
-            for (const Entry& e : list) listed |= same(e.folder, folder);
-            if (!listed) {
-                const std::string t = title_of(folder);
-                list.push_back({folder, t, t});
-            }
+    for (const std::string& folder : found) {
+        bool listed = false;
+        for (const Entry& e : list) listed |= same(e.folder, folder);
+        if (!listed) {
+            const std::string t = title_of(folder);
+            list.push_back({folder, t, t});
         }
+    }
+    std::stable_sort(list.begin(), list.end(), [](const Entry& a, const Entry& b) {
+        const bool pa = same(a.folder, "sandbox"), pb = same(b.folder, "sandbox");
+        if (pa != pb) return pa;
+        const int by_title = lstrcmpiA(a.title.c_str(), b.title.c_str());
+        return by_title != 0 ? by_title < 0 : lstrcmpiA(a.folder.c_str(), b.folder.c_str()) < 0;
+    });
     for (size_t i = 0; i < list.size(); ++i) {   // the same title twice: " 2", " 3" ...
         int n = 1;
         for (size_t j = 0; j < i; ++j) n += same(list[j].own, list[i].own) ? 1 : 0;
@@ -617,7 +616,7 @@ bool custom_map_rename(const std::string& from, const std::string& to, bool remo
             return false;
         }
     patch::log("custom maps: %s copied as %s (%u files)", old_dir.c_str(), new_dir.c_str(), static_cast<unsigned>(files.size()));
-    {   // the renamed map keeps its place on the page
+    {   // the list says the new folder at once (the page sorts it by its new title when it is made again)
         std::vector<std::string> lines = lines_of(read_file(LIST));
         std::string data;
         for (size_t i = 0; i < lines.size(); ++i) data += (i % 2 == 0 && same(trim(lines[i]), from) ? to : lines[i]) + "\r\n";
