@@ -2491,6 +2491,10 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       (`mods.cpp` `read_palette`), as a `palette.tsv` row with the group `-` leaves one out: a mod marks a light or a
       dead form the way the game marks its own. A palette row (or a JSON `"palette"`) still puts it in - a copy of one
       of the game's types inherits its flags.
+  234. the end screen's losses table goes onto as many pages as it needs, 18 kinds a page, the dashed line under its
+      header saying which page of how many (`menuend.lgc`, BUGS.md F52): before, a mission where more kinds of units
+      took part ran the table past its frame and over the buttons (Нэйт's report on the project's Discord). Up to 18
+      kinds the screen is as before.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

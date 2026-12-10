@@ -1,6 +1,14 @@
 --- maps/script/menuend.lgc
 +++ maps/script/menuend.lgc
-@@ -114,3 +114,7 @@
+@@ -6,2 +6,7 @@
+ #define A2_LENGTH   8
++// OpenLocoland: the losses table goes on over as many pages as it needs, LOSS_ROWS units a page - the original
++// printed every unit in one text, which ran past the frame and over the buttons when many kinds took part
++#ifndef LOSS_ROWS
++#define LOSS_ROWS 18
++#endif
+ 
+@@ -114,3 +119,7 @@
     int file;
 +#ifdef HISCORES_FILE
 +   file=FOpen(HISCORES_FILE);
@@ -8,7 +16,7 @@
     file=FOpen("maps\\l"+sprintf("%02i",LEVEL+1)+"\\hiscores");
 +#endif
     for(i=0;i<5;i++){
-@@ -124,3 +128,7 @@
+@@ -124,3 +133,7 @@
     int file;
 +#ifdef HISCORES_FILE
 +   file=FCreate(HISCORES_FILE);
@@ -16,7 +24,29 @@
     file=FCreate("maps\\l"+sprintf("%02i",LEVEL+1)+"\\hiscores");
 +#endif
     for(i=0;i<5;i++){
-@@ -174,3 +182,7 @@
+@@ -151,3 +164,3 @@
+   string s,s1,s2,s3,s4;
+-  int i,j,file;
++  int i,j,file,loss_n,loss_last,loss_k;
+   if(menu_brief_text) { Destroy(menu_brief_text ); menu_brief_text =0; }
+@@ -161,2 +174,11 @@
+   iff(1)curr_page=0;
++  loss_n=0;
++  for(i=0; i<255 && SCORE_NVID_ARRAY[i];i++)
++  {
++    if(GetVid(SCORE_NVID_ARRAY[i],VID_KILLEDUNIT0)||GetVid(SCORE_NVID_ARRAY[i],VID_KILLEDUNIT1)||GetVid(SCORE_NVID_ARRAY[i],VID_RECOLORUNIT1))
++      loss_n++;
++  }
++  loss_last=2;
++  if(loss_n>LOSS_ROWS) loss_last=1+(loss_n+LOSS_ROWS-1)/LOSS_ROWS;
++  if(curr_page>loss_last) curr_page=loss_last;
+   menu_start=MenuCreate(477,0,X,Y+131,2230);
+@@ -165,3 +187,3 @@
+     menu_prev=MenuCreate(475,0,X-151,Y+131,2230);
+-  if(curr_page<2)
++  if(curr_page<loss_last)
+     menu_next=MenuCreate(476,0,X+152,Y+131,2230);
+@@ -174,3 +196,7 @@
        //поздравление
 +#ifdef WIN_FILE
 +      file=FOpen(WIN_FILE);
@@ -24,7 +54,7 @@
        file=FOpen("maps\\l"+sprintf("%02i",LEVEL+1)+"\\win.txt");
 +#endif
        we_are_win=1;
-@@ -204,3 +216,7 @@
+@@ -204,3 +230,7 @@
      {
 +#ifdef LOOSE_FILE
 +      file=FOpen(LOOSE_FILE);
@@ -32,18 +62,47 @@
        file=FOpen("maps\\l"+sprintf("%02i",LEVEL+1)+"\\loose.txt");
 +#endif
        s=FReadText(file)+"\n\r";
-@@ -341,2 +357,3 @@
+@@ -215,3 +245,3 @@
+   }
+-  else if(curr_page==1)
++  else if(curr_page<loss_last)
+   {
+@@ -219,4 +249,7 @@
+       s=s+"\n\r";
+-      s=s+"--------------------------------------------\n\r";
++      s2="--------------------------------------------";
++      if(loss_last>2) s2="---------------------------------------- "+itoa(curr_page)+"/"+itoa(loss_last-1);
++      s=s+s2+"\n\r";
+       j=2;
++      loss_k=0;
+       for(i=0; i<255 && SCORE_NVID_ARRAY[i];i++)
+@@ -228,2 +261,5 @@
+          {
++          loss_k++;
++          if(loss_k>(curr_page-1)*LOSS_ROWS && loss_k<=curr_page*LOSS_ROWS)
++          {
+             s1=GetString("Units",SCORE_NVID_ARRAY[i]);
+@@ -241,2 +277,3 @@
+             j++;
++          }
+          }
+@@ -246,3 +283,3 @@
+   }
+-  else if(curr_page==2)
++  else if(curr_page==loss_last)
+   //очки
+@@ -341,2 +378,3 @@
        FinalScores=BONUS_LEVEL_SCORES+time_bonus+money_bonus+(ScoresByArmy[1]-ScoresByArmy[0]+ScoresByArmy[2]-ScoresByArmy[3])/100;
 +#ifndef CUSTOM_MAP
        k=GetReg("SOFTWARE\\Gromada\\steam\\Players","s"+itoa(defpl)+"l"+itoa(LEVEL),"0");
-@@ -357,2 +374,6 @@
+@@ -357,2 +395,6 @@
        StoreScores();
 +#else
 +      TotalScores=GetPlayerScores(defpl);
 +      GivenRang=0;
 +#endif
        //запись в таблицу рекордов на уровне
-@@ -366,3 +387,7 @@
+@@ -366,3 +408,7 @@
        hiscores_text2=hiscores_text;
 +#ifdef HISCORES_FILE
 +      file=FOpen(HISCORES_FILE);
@@ -51,7 +110,7 @@
        file=FOpen("maps\\l"+sprintf("%02i",LEVEL+1)+"\\hiscores");
 +#endif
        for(i=0;i<5;i++){
-@@ -386,3 +411,7 @@
+@@ -386,3 +432,7 @@
        FClose(file);
 +#ifdef HISCORES_FILE
 +      file=FCreate(HISCORES_FILE+".txt");
@@ -59,7 +118,7 @@
        file=FCreate("maps\\l"+sprintf("%02i",LEVEL+1)+"\\hiscores.txt");
 +#endif
        FWrite(file,GetString("strings","MenuBriefHiscores")+"\n\r\n\r"+hiscores_text);
-@@ -494,2 +523,20 @@
+@@ -494,2 +544,20 @@
  
 +#ifdef CUSTOM_MAP
 +// A mission of a players' campaign won (initdefault.lgc wrote which campaign and place it is): the player's
@@ -80,31 +139,31 @@
 +}
 +#endif
  ImmediateWin()
-@@ -505,2 +552,3 @@
+@@ -505,2 +573,3 @@
    defpl=GetReg("SOFTWARE\\Gromada\\steam\\Players","pd","-1");
 +#ifndef CUSTOM_MAP
    if (defpl>-1)
-@@ -508,3 +556,3 @@
+@@ -508,3 +577,3 @@
      defle=GetReg("SOFTWARE\\Gromada\\steam\\Players","l"+itoa(defpl),0);
 -    if (defle<=LEVEL)
 +    if (defle==LEVEL)
      {
-@@ -516,2 +564,5 @@
+@@ -516,2 +585,5 @@
    }
 +#else
 +  CampaignWin();   // a players' campaign's mission
 +#endif
  }
-@@ -520,2 +571,3 @@
+@@ -520,2 +592,3 @@
    defpl=GetReg("SOFTWARE\\Gromada\\steam\\Players","pd","-1");
 +#ifndef CUSTOM_MAP
    if (defpl>-1)
-@@ -523,3 +575,3 @@
+@@ -523,3 +596,3 @@
      defle=GetReg("SOFTWARE\\Gromada\\steam\\Players","l"+itoa(defpl),0);
 -    if (defle<=LEVEL)
 +    if (defle==LEVEL)
      {
-@@ -531,2 +583,5 @@
+@@ -531,2 +604,5 @@
    }
 +#else
 +  CampaignWin();   // a players' campaign's mission
