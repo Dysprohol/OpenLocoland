@@ -772,6 +772,7 @@ int g_port = 0;
 bool g_hosting = false;
 bool g_keyed = false;          // --mp-key given: a match of the menu (lan.cpp), back to its page when it ends
 uint8_t g_key[lan_auth::KEY];  // the match key
+std::string g_peer_ip;         // the host of a menu's match: the joiner's address from the menu (LOCOFIX_MP_PEER)
 std::string g_key_error;       // --mp-key given wrong: the match ends with it at its connection (not a single game)
 bool g_strict = false;
 std::map<unsigned, std::pair<uint32_t, std::vector<Command>>> g_received;   // turn -> its packet's step hash, commands
@@ -1063,7 +1064,19 @@ void connect_peer() {
             inet_ntop(AF_INET, &from.sin_addr, ip, sizeof ip);
             size_t same = 0;
             for (const Joiner& j : pending) same += j.ip == ip;
-            if (pending.size() >= MAX_JOINERS || same >= MAX_FROM_ONE) {
+            // the joiner the menu matched (its address, LOCOFIX_MP_PEER) is never refused for strangers: the oldest
+            // proof of another address makes room for it
+            if (!g_peer_ip.empty() && g_peer_ip == ip && pending.size() >= MAX_JOINERS) {
+                for (auto it = pending.begin(); it != pending.end(); ++it)
+                    if (it->ip != ip) {
+                        patch::log("mp: %s dropped - its place is the joiner's from the menu", it->ip.c_str());
+                        forget(*it);
+                        pending.erase(it);
+                        break;
+                    }
+            }
+            const bool theirs = !g_peer_ip.empty() && g_peer_ip == ip && pending.size() < MAX_JOINERS;
+            if (!theirs && (pending.size() >= MAX_JOINERS || same >= MAX_FROM_ONE)) {
                 if (now - refused_said >= 10000) {   // said once in a while: a flood does not fill the log
                     patch::log("mp: %s refused - %u proofs at once at most, %u from one address", ip, static_cast<unsigned>(MAX_JOINERS),
                                static_cast<unsigned>(MAX_FROM_ONE));
@@ -2506,6 +2519,9 @@ void install_mp() {
         if (env_n < sizeof env_key) key = env_key;   // longer: no key, said below
     }
     SecureZeroMemory(env_key, sizeof env_key);
+    char peer[INET_ADDRSTRLEN] = {};
+    if (GetEnvironmentVariableA("LOCOFIX_MP_PEER", peer, sizeof peer) && g_hosting) g_peer_ip = peer;
+    SetEnvironmentVariableA("LOCOFIX_MP_PEER", nullptr);
     if (keyed) {
         // given wrong, the game still starts in the network mode and ends at the connection with the reason: a
         // network match must never become a single game without a word

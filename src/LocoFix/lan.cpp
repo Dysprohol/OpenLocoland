@@ -232,6 +232,7 @@ struct Game {
     int port = lan_auth::PORT, map = -1, a_speed = 10, a_money = 1000;
     // the match
     std::string match_map, key;
+    std::string peer;   // the host's: the address of the joiner the match is with (its place in the match is kept)
     int match_speed = 10, match_money = 1000;
     uint32_t seed = 0;
     std::atomic<bool> closing{false};
@@ -386,6 +387,7 @@ bool host_one(Game& g, SOCKET c, const uint8_t salt[16], const uint8_t key[32], 
     g.match_map = map.path;
     g.match_speed = speed;
     g.match_money = money;
+    g.peer = from;
     g.state = LAN_MATCHED;
     g.message.clear();
     patch::log("lan: %s joined - the match on %s, speed %s, money %d", from.c_str(), map.path.c_str(), speed_text(speed).c_str(), money);
@@ -724,7 +726,7 @@ bool start_match() {
     static std::atomic<bool> started{false};
     auto g = current();
     if (!g) return false;
-    std::string args, key;
+    std::string args, key, peer;
     {
         std::lock_guard<std::mutex> l(g->mu);
         if (g->state != LAN_MATCHED || started.exchange(true)) return false;
@@ -734,13 +736,17 @@ bool start_match() {
         args += " --mp-seed " + std::to_string(g->seed) + " --mp-speed " + speed_text(g->match_speed) +
                 " --mp-money " + std::to_string(g->match_money);
         key = g->key;
+        peer = g->hosting ? g->peer : std::string();
     }
     patch::log("lan: into the match");
     // the match key goes in the environment the match's game inherits, which reads it and clears it at once
     // (mp.cpp install_mp) - not on its command line, where any program of this computer could read it
     SetEnvironmentVariableA("LOCOFIX_MP_KEY", key.c_str());
+    // the host's: the joiner's address, whose connection the match's game never refuses for strangers filling it
+    if (!peer.empty()) SetEnvironmentVariableA("LOCOFIX_MP_PEER", peer.c_str());
     const bool ok = restart_args(args);
     SetEnvironmentVariableA("LOCOFIX_MP_KEY", nullptr);
+    SetEnvironmentVariableA("LOCOFIX_MP_PEER", nullptr);
     SecureZeroMemory(&key[0], key.size());
     return ok;
 }
