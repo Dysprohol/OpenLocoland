@@ -1,7 +1,8 @@
 // The game's side of a LAN match (docs/dev/lockstep-design.md, sections 1-3): HOST GAME and JOIN GAME of the menu's MULTIPLAYER page.
 // The host's game listens on a port of every interface of its machine; the other player's connects to it with the
-// address (IP or name, :port or the default PORT) and the game's password. The two prove to each other that they
-// know the password (lan_auth.h) - it never goes over the network - and the host hands over the match's settings:
+// address (IP or name, :port or the default PORT) and the game's password. The two agree on a key from the password
+// (SPAKE2, as a match through the internet does from its code: lan_auth.h, spake2.h) - the password never goes over
+// the network, nor anything a guess of it could be tested against - and the host hands over the match's settings:
 //
 //   - both games start again into the match: the host as
 //     `Locoland.exe --test-map <map> --mp-army 0 --mp-host <port> --mp-seed <s> --mp-speed <v> --mp-money <m>`,
@@ -55,6 +56,7 @@
 #include "editor_text.h"
 #include "lan_auth.h"
 #include "patch.h"
+#include "spake2.h"
 #include "wormhole.h"
 #include "wormhole_key.h"
 
@@ -125,9 +127,9 @@ constexpr unsigned MAX_JOINERS = 32, MAX_JOINERS_FROM_ONE = 2;
 // password earlier in this hosting gets lan_auth::FIRST_MS (5 s). Strangers who send slowly hold a place no longer.
 constexpr DWORD HELLO_MS = 2000;
 constexpr DWORD RECENT_MS = 20000;   // the window of the count of an address's connections (Game::recent)
-// After the right HELLO the joiner derives the key from the password (PBKDF2, 600 000 rounds) before its PROOF: so
-// long a handshake is not pushed out for a newcomer, whatever its address's count (a player who pressed JOIN twice
-// has a count of 2 and was pushed out by strangers of 1 while it was still counting).
+// After a HELLO of the game (the right version, a SPAKE2 message) the host's PAKE goes and the joiner's PROOF is
+// awaited: so long a handshake is not pushed out for a newcomer, whatever its address's count (a player who pressed
+// JOIN twice has a count of 2 and would be pushed out by strangers of 1).
 constexpr DWORD PROOF_MS = 8000;
 
 struct Map {
@@ -273,7 +275,7 @@ struct Game {
         std::string ip;
         DWORD at;               // accepted (GetTickCount)
         bool proved = false;    // came to the password and gave the right one: never pushed out
-        DWORD challenged = 0;   // the right HELLO came and the CHALLENGE went (GetTickCount): not pushed out for PROOF_MS
+        DWORD challenged = 0;   // the right HELLO came and the PAKE went (GetTickCount): not pushed out for PROOF_MS
         bool pushed = false;    // pushed out for a newcomer: shut down, its thread ends it
     };
     std::vector<Pending> conns;       // the host's joiners in their handshakes: shut down by LanCancel too
@@ -371,7 +373,7 @@ void timeouts(SOCKET s) {
 // by the first joiner to finish, when several are in their handshakes (host_joiner below). The joiner's HELLO must
 // come within HELLO_MS of the accept (lan_auth::FIRST_MS from an address that proved the password before), the whole
 // handshake within HANDSHAKE_MS.
-bool host_one(Game& g, SOCKET c, const uint8_t salt[16], const uint8_t key[32], const Map& map, const std::string& from) {
+bool host_one(Game& g, SOCKET c, const std::string& password, const Map& map, const std::string& from) {
     DWORD hello_ms;
     {
         std::lock_guard<std::mutex> l(g.mu);
@@ -383,9 +385,9 @@ bool host_one(Game& g, SOCKET c, const uint8_t salt[16], const uint8_t key[32], 
         g_stranger_log.say(patch::log, "lan: %s sent no HELLO of the game within %u s - disconnected", from.c_str(), hello_ms / 1000);
         return false;
     }
-    std::vector<std::string> w = words(line, 4);
-    if (w.size() != 4 || w[0] != "HELLO" || w[1] != "OL-LAN") return false;   // not our game: no word
-    if (w[2] != "3") {
+    std::vector<std::string> w = words(line, 5);
+    if (w.size() < 4 || w[0] != "HELLO" || w[1] != "OL-LAN") return false;   // not our game: no word
+    if (w[2] != "4") {
         send_line(c, "ERROR protocol");
         g.note(std::string(ui_text("LanTheirProtocol", "A player came with another version of the game: ")) + from);
         return false;
@@ -395,25 +397,27 @@ bool host_one(Game& g, SOCKET c, const uint8_t salt[16], const uint8_t key[32], 
         g.note(std::string(ui_text("LanTheirVersion", "A player came with another version of the game: ")) + from);
         return false;
     }
-    uint8_t nh[16], nj[16], pj[32], expect[32], mine[32], pub_h[32], pub_j[32], secret[32];
-    if (!lan_auth::random(nh, sizeof nh) || !lan_auth::key_pair(mine, pub_h)) return false;
-    struct Wipe {   // the private key and the secret go with this joiner
-        uint8_t* a; uint8_t* b;
-        ~Wipe() { SecureZeroMemory(a, 32); SecureZeroMemory(b, 32); }
-    } wipe{mine, secret};
-    g.challenge(c);   // the joiner counts its key now: not pushed out for a while (PROOF_MS)
-    if (!send_line(c, "CHALLENGE " + lan_auth::hex(salt, 16) + " " + lan_auth::hex(nh, 16) + " " + lan_auth::hex(pub_h, 32)) ||
-        !read_line(c, line, whole)) {
+    // The key from the password: our SPAKE2 message for the joiner's. The joiner then proves it has the same key
+    // before the host says anything made with it: one who guesses gets "ERROR password" and no more.
+    std::string theirs;
+    uint8_t random[spake2::RANDOM], mine[spake2::MESSAGE], key[32], pj[32], expect[32];
+    struct Wipe {   // the key goes with this joiner
+        uint8_t* a;
+        ~Wipe() { SecureZeroMemory(a, 32); }
+    } wipe{key};
+    spake2::Side pake;
+    if (w.size() != 5 || !wormhole_key::unhex(w[4], theirs) || !lan_auth::random(random, sizeof random)) return false;
+    pake.start(password, lan_auth::PAKE_ID, random, mine);
+    SecureZeroMemory(random, sizeof random);
+    if (!pake.finish(reinterpret_cast<const uint8_t*>(theirs.data()), theirs.size(), key)) return false;   // not a message of the game's
+    g.challenge(c);   // a HELLO of the game: its place is kept for its proof (PROOF_MS)
+    if (!send_line(c, "PAKE " + lan_auth::hex(mine, sizeof mine)) || !read_line(c, line, whole)) {
         if (whole.over()) g_stranger_log.say(patch::log, "lan: %s did not finish the handshake within %u s - disconnected", from.c_str(), lan_auth::HANDSHAKE_MS / 1000);
         return false;
     }
-    w = words(line, 4);
-    if (w.size() != 4 || w[0] != "PROOF" || !lan_auth::unhex(w[1], nj, 16) || !lan_auth::unhex(w[2], pub_j, 32) ||
-        !lan_auth::unhex(w[3], pj, 32))
-        return false;
-    using lan_auth::bytes;
-    const std::string t = bytes(salt, 16) + bytes(nh, 16) + bytes(nj, 16) + bytes(pub_h, 32) + bytes(pub_j, 32);
-    lan_auth::mac(key, lan_auth::JOIN, t, "", expect);
+    w = words(line, 2);
+    if (w.size() != 2 || w[0] != "PROOF" || !lan_auth::unhex(w[1], pj, 32)) return false;
+    lan_auth::mac(key, lan_auth::JOIN, "", "", expect);
     if (!lan_auth::same(pj, expect, 32)) {
         Sleep(WRONG_MS);
         send_line(c, "ERROR password");
@@ -423,11 +427,11 @@ bool host_one(Game& g, SOCKET c, const uint8_t salt[16], const uint8_t key[32], 
     }
     g.prove(c, from);   // knows the password: its place is no longer given to a newcomer
     uint8_t ph[32], match[32], seed_b[4];
-    lan_auth::mac(key, lan_auth::HOST, t, "", ph);
+    lan_auth::mac(key, lan_auth::HOST, "", "", ph);
     if (!send_line(c, "WELCOME " + lan_auth::hex(ph, 32))) return false;
     lan_auth::Channel ch;   // from here on encrypted: the settings, the joiner's answer
-    if (!lan_auth::secret(mine, pub_j, secret) || !ch.start(key, lan_auth::KEY_HOST, lan_auth::KEY_JOIN, secret, t, true)) return false;
-    lan_auth::mac(key, lan_auth::MATCH, bytes(secret, 32), t, match);
+    if (!ch.start(key, lan_auth::KEY_HOST, lan_auth::KEY_JOIN, "", true)) return false;
+    lan_auth::mac(key, lan_auth::MATCH, "", "", match);
     if (!lan_auth::random(seed_b, 4)) return false;
     uint32_t seed = (static_cast<uint32_t>(seed_b[0]) << 24 | seed_b[1] << 16 | seed_b[2] << 8 | seed_b[3]) & 0x7fffffff;
     if (!seed) seed = 1;
@@ -465,6 +469,7 @@ bool host_one(Game& g, SOCKET c, const uint8_t salt[16], const uint8_t key[32], 
     std::lock_guard<std::mutex> l(g.mu);
     if (g.closing) return false;   // the hosting stopped meanwhile
     g.key = lan_auth::hex(match, 32);
+    SecureZeroMemory(match, sizeof match);
     g.seed = seed;
     g.match_map = map.path;
     g.match_speed = speed;
@@ -478,9 +483,9 @@ bool host_one(Game& g, SOCKET c, const uint8_t salt[16], const uint8_t key[32], 
 
 // The hosting's own: what every joiner's handshake needs (its thread may outlast run_host).
 struct HostKeys {
-    uint8_t salt[16], key[32];
+    std::string password;   // every joiner's SPAKE2 is made with it
     Map map;
-    ~HostKeys() { SecureZeroMemory(key, sizeof key); }
+    ~HostKeys() { if (!password.empty()) SecureZeroMemory(&password[0], password.size()); }
 };
 
 // A joiner's handshake, in a thread of its own: the host takes several at once (MAX_JOINERS, MAX_JOINERS_FROM_ONE
@@ -488,7 +493,7 @@ struct HostKeys {
 // again, or sends slowly, keeps nobody else out.
 void host_joiner(std::shared_ptr<Game> gp, std::shared_ptr<HostKeys> k, SOCKET c, std::string ip) {
     Game& g = *gp;
-    if (!g.closing) host_one(g, c, k->salt, k->key, k->map, ip);
+    if (!g.closing) host_one(g, c, k->password, k->map, ip);
     {
         std::lock_guard<std::mutex> l(g.mu);
         g.conns.erase(std::remove_if(g.conns.begin(), g.conns.end(), [c](const Game::Pending& p) { return p.s == c; }), g.conns.end());
@@ -506,9 +511,6 @@ void run_host(std::shared_ptr<Game> gp) {
     }
     const std::vector<Map> maps = read_maps();
     if (mi < 0 || mi >= static_cast<int>(maps.size())) { g.set(LAN_FAILED, ui_text("LanNoMap", "No such map.")); return; }
-    uint8_t salt[16], key[32];
-    if (!lan_auth::random(salt, sizeof salt)) { g.set(LAN_FAILED, ui_text("LanNoRandom", "No random numbers from the system.")); return; }
-    lan_auth::derive(password, salt, key);   // once for the game: every joiner gets the same salt, fresh nonces
     int tries = 0;   // the port ours alone; a match just ended may still hold it a moment (lan_auth::listen_exclusive)
     const SOCKET ls = lan_auth::listen_exclusive(static_cast<unsigned short>(port), 8, 5000, &tries);
     if (tries > 1) patch::log("lan: port %d %s at bind %d", port, ls == INVALID_SOCKET ? "still in use" : "ours", tries);
@@ -527,9 +529,7 @@ void run_host(std::shared_ptr<Game> gp) {
     for (const std::string& a : g.addresses) shown += (shown.empty() ? "" : ", ") + a;
     patch::log("lan: hosting on port %d (%s)", port, shown.c_str());
     auto keys = std::make_shared<HostKeys>();
-    std::memcpy(keys->salt, salt, sizeof salt);
-    std::memcpy(keys->key, key, sizeof key);
-    SecureZeroMemory(key, sizeof key);
+    keys->password = password;
     keys->map = maps[mi];
     DWORD refused_said = GetTickCount() - 10000;
     while (!g.closing) {
@@ -637,32 +637,31 @@ void run_join(std::shared_ptr<Game> gp) {
     } close_it{g, s};
     if (!connected) { failed("LanNoAnswer", "Nobody answers there - is the game hosted, the address and the port right?"); return; }
     timeouts(s);
-    std::string line;
-    // an older host took one joiner at a time and could be busy with another (lan_auth::HANDSHAKE_MS at most)
-    if (!send_line(s, "HELLO OL-LAN 3 " + version) || !read_line(s, line, lan_auth::Deadline(lan_auth::HANDSHAKE_MS + READ_MS))) {
-        failed("LanNotGame", "Something answers there, but not a hosted OpenLocoland game.");
-        return;
-    }
-    std::vector<std::string> w = words(line, 4);
-    uint8_t salt[16], nh[16], pub_h[32];
-    if (line == "ERROR version" || line == "ERROR protocol") { failed("LanVersion", "The host has another version of the game."); return; }
-    if (w.size() != 4 || w[0] != "CHALLENGE" || !lan_auth::unhex(w[1], salt, 16) || !lan_auth::unhex(w[2], nh, 16) ||
-        !lan_auth::unhex(w[3], pub_h, 32)) {
-        failed("LanNotGame", "Something answers there, but not a hosted OpenLocoland game.");
-        return;
-    }
-    uint8_t key[32], nj[16], pj[32], expect[32], ph[32], mine[32], pub_j[32], secret[32];
+    std::string line, theirs;
+    uint8_t random[spake2::RANDOM], mine[spake2::MESSAGE], key[32], pj[32], expect[32], ph[32];
     struct Wipe {
-        uint8_t* a; uint8_t* b; uint8_t* c;
-        ~Wipe() { SecureZeroMemory(a, 32); SecureZeroMemory(b, 32); SecureZeroMemory(c, 32); }
-    } wipe{key, mine, secret};
-    lan_auth::derive(password, salt, key);
-    if (!lan_auth::random(nj, sizeof nj) || !lan_auth::key_pair(mine, pub_j)) { failed("LanNoRandom", "No random numbers from the system."); return; }
-    using lan_auth::bytes;
-    const std::string t = bytes(salt, 16) + bytes(nh, 16) + bytes(nj, 16) + bytes(pub_h, 32) + bytes(pub_j, 32);
-    lan_auth::mac(key, lan_auth::JOIN, t, "", pj);
-    if (!send_line(s, "PROOF " + lan_auth::hex(nj, 16) + " " + lan_auth::hex(pub_j, 32) + " " + lan_auth::hex(pj, 32)) ||
-        !read_line(s, line, lan_auth::Deadline(READ_MS))) {
+        uint8_t* a;
+        ~Wipe() { SecureZeroMemory(a, 32); }
+    } wipe{key};
+    spake2::Side pake;   // the key from the password: our SPAKE2 message goes with HELLO, the host's comes back
+    if (!lan_auth::random(random, sizeof random)) { failed("LanNoRandom", "No random numbers from the system."); return; }
+    pake.start(password, lan_auth::PAKE_ID, random, mine);
+    SecureZeroMemory(random, sizeof random);
+    // an older host took one joiner at a time and could be busy with another (lan_auth::HANDSHAKE_MS at most)
+    if (!send_line(s, "HELLO OL-LAN 4 " + version + " " + lan_auth::hex(mine, sizeof mine)) ||
+        !read_line(s, line, lan_auth::Deadline(lan_auth::HANDSHAKE_MS + READ_MS))) {
+        failed("LanNotGame", "Something answers there, but not a hosted OpenLocoland game.");
+        return;
+    }
+    if (line == "ERROR version" || line == "ERROR protocol") { failed("LanVersion", "The host has another version of the game."); return; }
+    std::vector<std::string> w = words(line, 2);
+    if (w.size() != 2 || w[0] != "PAKE" || !wormhole_key::unhex(w[1], theirs) ||
+        !pake.finish(reinterpret_cast<const uint8_t*>(theirs.data()), theirs.size(), key)) {
+        failed("LanNotGame", "Something answers there, but not a hosted OpenLocoland game.");
+        return;
+    }
+    lan_auth::mac(key, lan_auth::JOIN, "", "", pj);
+    if (!send_line(s, "PROOF " + lan_auth::hex(pj, 32)) || !read_line(s, line, lan_auth::Deadline(READ_MS))) {
         failed("LanLost", "The host closed the connection.");
         return;
     }
@@ -672,14 +671,14 @@ void run_join(std::shared_ptr<Game> gp) {
         failed("LanNotGame", "Something answers there, but not a hosted OpenLocoland game.");
         return;
     }
-    lan_auth::mac(key, lan_auth::HOST, t, "", expect);
+    lan_auth::mac(key, lan_auth::HOST, "", "", expect);
     if (!lan_auth::same(ph, expect, 32)) {   // it let us in without knowing the password: not the host we meant
         patch::log("lan: %s did not prove it knows the password", host.c_str());
         failed("LanHostNoPassword", "The host did not prove it knows the password - not the game you meant. Disconnected.");
         return;
     }
     lan_auth::Channel ch;   // from here on encrypted: the settings, our answer
-    if (!lan_auth::secret(mine, pub_h, secret) || !ch.start(key, lan_auth::KEY_HOST, lan_auth::KEY_JOIN, secret, t, false)) {
+    if (!ch.start(key, lan_auth::KEY_HOST, lan_auth::KEY_JOIN, "", false)) {
         failed("LanNotGame", "Something answers there, but not a hosted OpenLocoland game.");
         return;
     }
@@ -712,9 +711,10 @@ void run_join(std::shared_ptr<Game> gp) {
         return;
     }
     uint8_t match[32];
-    lan_auth::mac(key, lan_auth::MATCH, bytes(secret, 32), t, match);
+    lan_auth::mac(key, lan_auth::MATCH, "", "", match);
     std::lock_guard<std::mutex> l(g.mu);
     g.key = lan_auth::hex(match, 32);
+    SecureZeroMemory(match, sizeof match);
     g.seed = static_cast<uint32_t>(seed);
     g.match_map = maps[mi].path;
     g.match_speed = speed;
@@ -835,7 +835,7 @@ void run_host_net(std::shared_ptr<Game> gp) {
             std::lock_guard<std::mutex> l(g.mu);
             speed = g.a_speed, money = g.a_money;
         }
-        // as OL-LAN-2's SETTINGS, with the relay before the map (the map's path is the line's last word)
+        // as the local network's SETTINGS, with the relay before the map (the map's path is the line's last word)
         if (!m->send("SETTINGS " + std::to_string(seed) + " " + std::to_string(speed) + " " + std::to_string(money) + " " + mp_map_hash(map.path) +
                      " " + servers.relay + " " + map.path) ||
             !m->receive(answer, READ_MS)) {

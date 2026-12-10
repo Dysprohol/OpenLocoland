@@ -2924,6 +2924,22 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       A Hashcash stamp is made for 24 bits at most (was 28: a minute at every connection). A `ws://` meeting server
       is named in the log as one without TLS. The relay's token goes as plain TCP by the relay's protocol: one who
       reads it can keep a match from starting and nothing more (noted at `RELAY_TOKEN`).
+  314. a LAN match agrees its key as a match through the internet does (`lan.cpp`, `lan_auth.h`, `sha256.h`,
+      `mp.cpp`; protocol OL-LAN 4, docs/dev/lockstep-design.md section 2). The menu's connection had its own
+      agreement: PBKDF2 of the password with the host's salt, an X25519 key pair each and proofs over the nonces.
+      The joiner's proof - heard on the network, or given to anything that answered as a host - could be tried
+      against a dictionary of passwords at leisure. Now both sides send one SPAKE2 message (`spake2.h`, the
+      wormhole's own: HELLO carries the joiner's, the new PAKE line the host's) and prove the key that comes of it;
+      a listener learns nothing of the password and a false host or joiner gets one guess a connection. The
+      records' keys and the match key come from that key alone (it is of one connection). PBKDF2, the salt, the
+      nonces and the key pairs of the menu's connection are gone, and `tools/test_sha256.cpp`'s PBKDF2 vectors with
+      them; the match's own connection (mp.cpp, the same for LAN and internet) is as it was. A game of the old
+      protocol is told `ERROR protocol` either way. Checked under Wine 10.0, two games on one machine: a LAN
+      match with the right password, a wrong password (both pages say so), and by hand-made connections an
+      OL-LAN-2 HELLO, a HELLO without a SPAKE2 message, the identity, a non-point, and a valid element with a
+      wrong proof; a match through the internet again after it. (Made on protocol 2 with one joiner at a time; put
+      onto protocol 3's host of several joiners at once on 2026-12-11 as protocol 4, each joiner's thread making its
+      own SPAKE2 with the hosting's password.)
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

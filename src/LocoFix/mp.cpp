@@ -951,7 +951,7 @@ bool host_proof(Joiner& j) {   // all of the joiner's answer is in: its proof ri
     if (ok) {
         lan_auth::mac(g_key, lan_auth::MATCH_HOST, t, "", proof);
         ok = send_to(j.s, proof, sizeof proof) && lan_auth::secret(j.mine, j.in + lan_auth::NONCE, secret) &&
-             g_ch.start(g_key, lan_auth::MATCH_KEY_HOST, lan_auth::MATCH_KEY_JOIN, secret, t, true);
+             g_ch.start(g_key, lan_auth::MATCH_KEY_HOST, lan_auth::MATCH_KEY_JOIN, lan_auth::bytes(secret, PUB) + t, true);
     }
     SecureZeroMemory(secret, sizeof secret);
     return ok;
@@ -981,7 +981,7 @@ void join_proof() {
     lan_auth::mac(g_key, lan_auth::MATCH_HOST, t, "", expect);
     if (!lan_auth::same(proof, expect, 32)) fail("the host did not prove it is the game you joined");
     const bool keys = lan_auth::secret(mine, their, secret) &&
-                      g_ch.start(g_key, lan_auth::MATCH_KEY_HOST, lan_auth::MATCH_KEY_JOIN, secret, t, false);
+                      g_ch.start(g_key, lan_auth::MATCH_KEY_HOST, lan_auth::MATCH_KEY_JOIN, lan_auth::bytes(secret, PUB) + t, false);
     SecureZeroMemory(mine, sizeof mine);
     SecureZeroMemory(secret, sizeof secret);
     if (!keys) fail("no keys for the match's connection (the host's key is not one, or the system has no AES-GCM)");

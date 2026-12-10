@@ -41,7 +41,7 @@ When both sides agree, both games start again into the match (`restart_args`) wi
 the speed, the money and the match key on the command line (section 3). When the match ends, both start again at
 the MULTIPLAYER page, which shows how it ended (`--mp-back`).
 
-## 2. The menu's handshake (protocol OL-LAN 3)
+## 2. The menu's handshake (protocol OL-LAN 4)
 
 A TCP connection to the host's port. Up to WELCOME it carries lines of printable ASCII ending in `\n`, at most 512
 bytes each, binary values in lowercase hex; after WELCOME, records encrypted with the keys the handshake agreed
@@ -55,20 +55,24 @@ handshake without the right password comes from an address that connected more o
 newcomer's: the oldest of that address's is closed for it. A player connects once, a stranger who holds places must
 connect again and again (2 s each), so the player gets in and the stranger only waits for a free place. A handshake
 that gave the right password is never closed for anyone, nor one in the 8 s after its right HELLO, while its joiner
-derives the key from the password (a player who pressed JOIN twice has a count of 2 and was closed for strangers of
-1 while it was still counting). The first joiner to finish its handshake is the match; the others' connections are
+answers the host's PAKE with its proof (a player who pressed JOIN twice has a count of 2 and would be closed for
+strangers of 1). The first joiner to finish its handshake is the match; the others' connections are
 closed then. So one who connects again and again, sends slowly, or holds every place from a few addresses keeps no
 other player out. A known limit of the experimental version: a stranger who connects from many addresses (some 80 or
 more), each no more often than a player (once in 40 s), can still hold every place, and the player then waits for
-one to come free. The joiner waits up to 30 s for CHALLENGE, then 15 s
-for each line or record. Each side makes an X25519 key pair (RFC 7748, `x25519.h`) for this connection
-alone, its private key from `BCryptGenRandom`.
+one to come free. The joiner waits up to 30 s for PAKE, then 15 s
+for each line or record.
+
+The two agree on a key from the password with SPAKE2 - the same agreement, and the same code (`spake2.h`), as a
+match through the internet makes from its code (`wormhole.cpp`): Ed25519, symmetric mode, as python-spake2's
+`SPAKE2_Symmetric`. Each side's message is 33 bytes (`S` and a group element), its random scalar from
+`BCryptGenRandom`.
 
 ```
-J -> H   HELLO OL-LAN 3 <version>
-H -> J   CHALLENGE <salt, 16 bytes> <nonce_H, 16 bytes> <pub_H, 32 bytes>
+J -> H   HELLO OL-LAN 4 <version> <pake_J, 33 bytes>
+H -> J   PAKE <pake_H, 33 bytes>
            (or ERROR protocol / ERROR version, then close)
-J -> H   PROOF <nonce_J, 16 bytes> <pub_J, 32 bytes> <proof_J, 32 bytes>
+J -> H   PROOF <proof_J, 32 bytes>
 H -> J   WELCOME <proof_H, 32 bytes>
            (or, after a 1 s pause, ERROR password, then close)
          -- from here on encrypted --
@@ -79,28 +83,29 @@ H -> J   GO
            (or ERROR taken - another joiner was told GO first -, then close)
 ```
 
-The keys and proofs (`lan_auth.h`; `|` is concatenation, labels are their ASCII bytes without a terminator):
+The keys and proofs (`lan_auth.h`; labels are their ASCII bytes without a terminator):
 
 ```
-K         = PBKDF2-HMAC-SHA256(password, salt, 600000 rounds, 32 bytes)
-T         = salt | nonce_H | nonce_J | pub_H | pub_J
-proof_J   = HMAC-SHA256(K, "OL-LAN-2 join" | T)
-proof_H   = HMAC-SHA256(K, "OL-LAN-2 host" | T)
-secret    = X25519(own private key, other's pub)            all zeros (a point of small order): no game
-key_H     = HMAC-SHA256(K, "OL-LAN-2 key host" | secret | T)     AES-256 key of the host's records
-key_J     = HMAC-SHA256(K, "OL-LAN-2 key join" | secret | T)     of the joiner's
-match key = HMAC-SHA256(K, "OL-LAN-2 match" | secret | T)
+K         = SPAKE2(password, identity "OL-LAN-4", pake_J, pake_H)     32 bytes; both messages are in it
+proof_J   = HMAC-SHA256(K, "OL-LAN-4 join")
+proof_H   = HMAC-SHA256(K, "OL-LAN-4 host")
+key_H     = HMAC-SHA256(K, "OL-LAN-4 key host")     AES-256 key of the host's records
+key_J     = HMAC-SHA256(K, "OL-LAN-4 key join")     of the joiner's
+match key = HMAC-SHA256(K, "OL-LAN-4 match")
 ```
 
-- The host draws the salt once per hosted game (`BCryptGenRandom`) and derives K once; every joiner gets the same
-  salt, a fresh nonce_H and a fresh key pair. The joiner derives K from the salt; the password never goes over the
-  network.
+- The password never goes over the network, and nothing that goes can be used to test a guess of it: one who
+  listens learns nothing, and one who takes a side's place (a false host, a false joiner) gets one guess a
+  connection - its key is right or it is not - with nothing to try more guesses on afterwards. Protocols 2 and 3
+  (PBKDF2 of the password with the host's salt, and proofs over nonces) left that open: the joiner's proof,
+  recorded or given to a false host, could be tried against a dictionary at home.
+- A message that is not an element of the group (not a point, the identity, a point outside the prime-order
+  subgroup, the side's own message sent back) ends the connection without a word.
 - The host compares proof_J in constant time; a wrong one gets `ERROR password` after 1 s and the connection is
-  closed. proof_H is sent only after a right proof_J, and the joiner checks it before it reads anything more. Both
-  proofs cover both public keys, so no one without K can put a key of their own in.
-- Only the version, the salt, the nonces, the public keys and the proofs go in the clear; the game's settings go
-  encrypted. The match key comes from the X25519 secret as well, so a recording of the handshake gives it to no one,
-  not even to one who learns the password later.
+  closed. proof_H is sent only after a right proof_J, and the joiner checks it before it reads anything more.
+- Only the version and the two SPAKE2 messages and proofs go in the clear; the game's settings go encrypted. K is
+  of one connection (both sides' random scalars are in it), so a recording of the handshake gives the match key to
+  no one, not even to one who learns the password later.
 - `<version>` is `lf-<hash of LocoFix.dll>:exe-<hash of Locoland.exe>`. The joiner compares the map hash with its
   own copy of the map (the `.map` and its `.lgc`).
 - The host handles up to 32 joiners at once, 2 from one address; the first to send READY is the match and is told
@@ -109,9 +114,10 @@ match key = HMAC-SHA256(K, "OL-LAN-2 match" | secret | T)
   then refused). `GO` is the last word: if the host cancels, or the joiner's connection breaks, in the moment after
   `GO` went, one side starts the match and the other does not, and the one that did ends it after the match's 120 s
   of waiting for the other (section 3) with its message - a known limit of the experimental version (a word back
-  after `GO` would close it, at the cost of a protocol 4).
-- The protocol version fixes the lines, the round count and the labels (the labels keep the name `OL-LAN-2` in
-  protocol 3: its keys and proofs are those of protocol 2).
+  after `GO` would close it, at the cost of another protocol number).
+- The protocol version fixes the lines and the labels. Protocol 4 is protocol 3 with the key from SPAKE2; a game
+  of protocol 2 or 3 that joins gets `ERROR protocol`, and one that hosts answers `ERROR protocol` to a HELLO of 4.
+  Both pages then say the other has another version of the game.
 
 ## 3. The match connection
 

@@ -1,5 +1,5 @@
-// SHA-256 (FIPS 180-4), HMAC-SHA256 (RFC 2104), PBKDF2-HMAC-SHA256 (RFC 8018) and HKDF-SHA256 (RFC 5869) for the
-// password of a LAN match (lan_auth.h, docs/dev/lockstep-design.md) and the wormhole's keys. Ours rather than bcrypt.dll's, so it is the same on every Windows and under
+// SHA-256 (FIPS 180-4), HMAC-SHA256 (RFC 2104) and HKDF-SHA256 (RFC 5869) for the keys of a match of the menu
+// (lan_auth.h, spake2.h, wormhole_key.h; docs/dev/lockstep-design.md). Ours rather than bcrypt.dll's, so it is the same on every Windows and under
 // Wine. Header-only and portable: tools/test_sha256.cpp checks it natively against the standards' vectors.
 #pragma once
 
@@ -91,7 +91,7 @@ inline std::string hex(const uint8_t* p, size_t n) {
     return s;
 }
 
-// HMAC-SHA256 with the key's inner and outer states prepared once (PBKDF2 uses the same key 2 * rounds times).
+// HMAC-SHA256 with the key's inner and outer states prepared once (HKDF uses the same key for every block).
 class Hmac {
 public:
     Hmac(const void* key, size_t n) {
@@ -117,29 +117,6 @@ public:
 private:
     Hash inner_, outer_;
 };
-
-// PBKDF2-HMAC-SHA256: n bytes of key from password and salt in rounds rounds.
-inline void pbkdf2(const std::string& password, const uint8_t* salt, size_t salt_n, unsigned rounds, uint8_t* out, size_t n) {
-    const Hmac hmac(password.data(), password.size());
-    for (uint32_t block = 1; n > 0; ++block) {
-        std::string s(reinterpret_cast<const char*>(salt), salt_n);
-        s += static_cast<char>(block >> 24);
-        s += static_cast<char>(block >> 16);
-        s += static_cast<char>(block >> 8);
-        s += static_cast<char>(block);
-        uint8_t u[32], t[32];
-        hmac.mac(s.data(), s.size(), u);
-        std::memcpy(t, u, 32);
-        for (unsigned r = 1; r < rounds; ++r) {
-            hmac.mac(u, 32, u);
-            for (int i = 0; i < 32; ++i) t[i] ^= u[i];
-        }
-        const size_t k = n < 32 ? n : 32;
-        std::memcpy(out, t, k);
-        out += k;
-        n -= k;
-    }
-}
 
 // HKDF-SHA256 (RFC 5869): n bytes (at most 255 * 32) from a key, a salt (none: as the RFC's 32 zero bytes) and an
 // info - the wormhole's keys (wormhole.cpp, spake2.h).
