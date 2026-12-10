@@ -222,7 +222,10 @@ fog of war). Those are about fairness, not about taking over a machine.
   with `LOCOFIX_TEST=1` takes its mouse from the test (`test.cpp`: `WM_APP+1` becomes the mouse message, the real
   mouse is ignored, as for `tools\test_game.ps1`), and its keys as posted `WM_KEYDOWN`, so a rig script can play
   it. `logs\mp.txt` follows each command: `I <step>` the step it was given in, `Q <step>` the turn it was sent
-  with, `X <step>` the step it ran in, on both machines.
+  with, `X <step>` the step it ran in, on both machines. A side's probe is always the match's: a `LOCOFIX_DET`
+  already in its environment is not installed by test mode before the match's settings (`--mp-army` still on the
+  command line), so the two machines never hash different things. Its value still counts, as any of the match's
+  settings given in the environment: `LOCOFIX_DET=16` writes the steps to `logs\det.txt`, not `logs\mp_det.txt`.
 - **The probe.** Outside a match `determinism.cpp` (`LOCOFIX_TEST=1 LOCOFIX_DET=16` and the
   `LOCOFIX_DET_*` switches listed in its header) runs one game with the same fixes and writes the hash
   of every step, so two single-player runs can be compared without a network.

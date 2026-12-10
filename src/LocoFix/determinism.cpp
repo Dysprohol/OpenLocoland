@@ -1278,11 +1278,24 @@ void det_missing(const char* what) {
     if (mp_installing()) mp_hook_missing(what);
 }
 
+// A match's side before install_mp has run (--mp-army still on the command line, mp.cpp takes it out).
+static bool match_to_come() {
+    const char* at = GetCommandLineA();
+    while (*at) {
+        while (*at == ' ' || *at == '	') ++at;
+        if (patch::read_token(at) == "--mp-army") return true;
+    }
+    return false;
+}
+
 void install_determinism() {
     // test mode and the network mode (mp.cpp) can both ask for it; test mode asks first, before a match has set
-    // LOCOFIX_DET, so only an ask with LOCOFIX_DET set counts (a match's side in test mode, its input from the test)
+    // LOCOFIX_DET, so only an ask with LOCOFIX_DET set counts (a match's side in test mode, its input from the test).
+    // A match's side waits for the match's own ask whatever the environment held: its LOCOFIX_DET and the match's
+    // settings (mp.cpp) go in together, or the two machines would hash different things (a false DESYNC)
     static bool installed = false;
     if (installed) return;
+    if (!mp_installing() && match_to_come()) return;
     char value[MAX_PATH + 16] = {};
     if (!GetEnvironmentVariableA("LOCOFIX_DET", value, sizeof value)) return;
     installed = true;
