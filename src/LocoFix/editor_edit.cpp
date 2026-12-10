@@ -68,6 +68,7 @@
 #include "shadow_bake.h"
 #include "rail_net.h"
 #include "rail_rules.h"
+#include "editor_vid_colour.h"
 #include <windowsx.h>
 #include <ddraw.h>
 #include <algorithm>
@@ -867,6 +868,7 @@ struct Operation {
     bool start = false;                  // the script's start trains changed (CONVERT made trains of them)
     std::vector<EnemyTrain> start_before, start_after;
     std::shared_ptr<const void> settings_before, settings_after;   // Mission settings (the window) changed
+    std::shared_ptr<const void> colours_before, colours_after;     // the colours of kinds (editor_vid_colour.cpp)
     uint32_t serial = 0;   // commit's number of the step (the baked shadows that follow it, below)
 };
 
@@ -1144,6 +1146,7 @@ void undo(bool redo) {
         mission_settings_restore(redo ? op.settings_after : op.settings_before);
         edit_army_colours();
     }
+    if (op.colours_before) kind_colour_restore(redo ? op.colours_after : op.colours_before);
     to.push_back(op);
     g_dirty = true;
     select(nullptr);
@@ -14465,6 +14468,10 @@ void merge_steps(unsigned n, const UiText& what) {
             if (!merged.settings_before) merged.settings_before = op.settings_before;
             merged.settings_after = op.settings_after;
         }
+        if (op.colours_before) {
+            if (!merged.colours_before) merged.colours_before = op.colours_before;
+            merged.colours_after = op.colours_after;
+        }
     }
     if (paints.size() == 1) merged.paint = paints[0];
     else if (paints.size() > 1 && ground_paintable(true)) merged.paint = ground_merge_patches(paints);
@@ -19925,6 +19932,14 @@ void step_frozen(uint8_t* o, int by) {
     if (n > 0 && now >= 0) set_frozen(o, ((now + by) % n + n) % n);
 }
 
+// KIND'S COLOUR (editor_vid_colour.cpp): its rows, or for a kind wearing the armies' colours the note
+static void push_kind_colour(std::vector<ContextRow>& rows, int nvid) {
+    for (const KindColourRow& k : kind_colour_rows(nvid)) {
+        rows.push_back({k.label, {}, k.tip});
+        for (const KindColourChoice& c : k.choices) rows.back().choices.push_back({c.text, c.current, c.act});
+    }
+}
+
 std::vector<ContextRow> context_rows(uint8_t* o) {
     std::vector<ContextRow> rows;
     const int nvid = nvid_of(o);
@@ -20095,6 +20110,7 @@ std::vector<ContextRow> context_rows(uint8_t* o) {
         if (has && order.task == TASK_AREA) area_row(o, order, rows);
         if (mission_arrivals().on) target_rows(o, rows);
         rebuild_row(o, rows);
+        push_kind_colour(rows, nvid);
         rows.push_back({{"CtxDelete", "DELETE (DEL):"},
                         {{{"CtxDeleteCar", "CAR"}, false, [o] {
                               delete_objects({o});
@@ -20253,6 +20269,7 @@ std::vector<ContextRow> context_rows(uint8_t* o) {
         }
         rows.push_back(row);
     }
+    push_kind_colour(rows, nvid);
     rows.push_back({{"CtxDelete", "DELETE (DEL):"},
                     {{{"CtxDeleteIt", "DELETE"}, false, [o] {
                           delete_objects(group_of(o));
@@ -20721,6 +20738,7 @@ void draw_overlay() {
     void* g = graphics();
     if (!w || !g) return;
     ++g_overlay_frame;
+    kind_colour_frame();   // the light's preview ends with its panel
     const OverlayDrawing drawing;
     const float cam_x = at<float>(w, W_CAMERA_X), cam_y = at<float>(w, W_CAMERA_Y);
     g_ui = interface_editor_scale();   // the editor's interface this frame, the cursor with it
@@ -22845,6 +22863,7 @@ void edit_level_held() {
     for (FactoryTrain& t : mission_factories().queue)
         if (!t.factory && (t.fx || t.fy)) find_plan_factory(t);
     set_army_gammas();
+    kind_colour_held();   // the map's colours of kinds (editor_vid_colour.cpp)
     interface_copy_colours(2);   // the icons' bigger copies lit the same (the editor's interface size)
     interface_copy_colours(3);
     // Reset palette cache so editor icons use correct frames after run mode
@@ -23130,6 +23149,17 @@ void edit_commit_settings(const UiText& what, const std::shared_ptr<const void>&
     g_dirty = true;
     edit_army_colours();   // the player's side
     MESSAGE("MsgMissionSetting", "mission settings: %s", what.get());
+}
+
+// A change of a kind's colour (the object's panel, editor_vid_colour.cpp) as one step of the history: they were `before`.
+void edit_commit_colours(const UiText& what, const std::shared_ptr<const void>& before) {
+    Operation op{what, {}, {}, false, {}, {}};
+    op.colours_before = before;
+    op.colours_after = kind_colour_state();
+    g_undo.push_back(op);
+    g_redo.clear();
+    trim_history();
+    g_dirty = true;
 }
 
 // Esc in the editor, before the Menu panel would open: it ends what is under way - an object's or a

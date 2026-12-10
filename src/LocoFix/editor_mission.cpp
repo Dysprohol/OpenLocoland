@@ -42,6 +42,7 @@
 #include "custom_maps.h"
 #include "zip_read.h"
 #include "mods.h"
+#include "editor_vid_colour.h"
 
 #include <algorithm>
 #include <cctype>
@@ -3841,6 +3842,8 @@ std::vector<std::string> push_block(const std::string& indent) {
                       p.y, p.to_x, p.to_y);
         out.push_back(indent + line);
     }
+    const std::vector<std::string> colours = kind_colour_block(indent);   // the colours of kinds (editor_vid_colour.cpp)
+    out.insert(out.end(), colours.begin(), colours.end());
     if (map_mine_chances() > 0) {
         const std::vector<std::string> mines = mine_block(indent);
         out.insert(out.end(), mines.begin(), mines.end());
@@ -4727,6 +4730,7 @@ void mission_load(const std::string& map) {
         TrainPatrol t;
         if (g_managed && in_main && trim(lines[i]).rfind("//", 0) != 0 && parse_patrol(lines[i], t)) g_patrols.push_back(t);
     }
+    kind_colour_load(lines, g_managed ? b.main_open : -1, g_managed ? b.main_close : -1);
     g_mission = read_mission(p, g_managed, map);
     if (g_own_script && !p.defines.count("TYKVA_COUNT")) g_mission.pumpkins = true;   // the author's own script: the game's 20
     g_parsed = p;
