@@ -70,6 +70,7 @@ constexpr UINT WM_ADD_DGVOODOO = WM_APP + 46;   // posted when the Graphics list
 std::vector<std::pair<std::string, std::wstring>> g_layers;   // the Graphics list's lines: {id, name}; then "...Try dgVoodoo2..."
 int g_pick = 0;          // the line of g_layers picked last (the list goes back to it from "...Try dgVoodoo2...")
 bool g_warned = false;   // an outside layer's warning said once in this launcher
+HFONT g_list_font = nullptr;   // the Graphics list's font: the dialog's in its TrueType form (add_launcher_row)
 constexpr wchar_t GUIDE_EN[] = L"https://github.com/Dysprohol/OpenLocoland/blob/main/docs/GUIDE.md#other-drawing-layers";
 
 struct Option {
@@ -358,7 +359,13 @@ void add_launcher_row(HWND dialog) {
     HWND list = CreateWindowExW(0, L"COMBOBOX", L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST, r.left,
                                 r.top, r.right - r.left, r.bottom - r.top, dialog,
                                 reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_GRAPHICS)), instance, nullptr);
-    SendMessageW(list, WM_SETFONT, reinterpret_cast<WPARAM>(font), FALSE);
+    // The dialog's MS Sans Serif in its TrueType form, as update_check.cpp's row: the bitmap font has the letters of
+    // code page 1252 only, and the list's last line is in the player's language - in Russian its letters came out as bars.
+    LOGFONTW lf = {};
+    GetObjectW(font, sizeof lf, &lf);
+    lstrcpyW(lf.lfFaceName, L"Microsoft Sans Serif");
+    if (!g_list_font) g_list_font = CreateFontIndirectW(&lf);
+    SendMessageW(list, WM_SETFONT, reinterpret_cast<WPARAM>(g_list_font ? g_list_font : font), FALSE);
     fill_graphics(list);
     r = dialog_rect(dialog, 182, GRAPHICS_Y, 12, 12);
     HWND help = CreateWindowExW(0, L"BUTTON", L"?", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, r.left, r.top, r.right - r.left,
@@ -414,6 +421,10 @@ INT_PTR CALLBACK launcher_proc(HWND dialog, UINT m, WPARAM w, LPARAM l) {
         return TRUE;
     }
     const INT_PTR result = g_launcher_proc(dialog, m, w, l);
+    if (m == WM_DESTROY && g_list_font) {
+        DeleteObject(g_list_font);
+        g_list_font = nullptr;
+    }
     if (m == WM_INITDIALOG) add_launcher_row(dialog);
     return result;
 }

@@ -544,15 +544,15 @@ INT_PTR CALLBACK window_proc(HWND dialog, UINT m, WPARAM wp, LPARAM lp) {
 bool add_dgvoodoo_window(HWND owner, std::string* id) {
     using dialog::DialogTemplate;
     const short W = 250, TEXT_W = 160, BUTTON_X = 172, BUTTON_W = 71;
-    DialogTemplate t(L"Add dgVoodoo2", W, 170);
+    DialogTemplate t(L"Add dgVoodoo2", W, 186);
     t.item(dialog::STATIC, L"", ID_INTRO, SS_LEFT, 7, 7, W - 14, 34);
     t.item(dialog::STATIC, L"", ID_STEP1, SS_LEFT, 7, 47, TEXT_W, 18);
     t.item(dialog::BUTTON, L"", ID_OPEN, BS_PUSHBUTTON | WS_TABSTOP, BUTTON_X, 46, BUTTON_W, 14);
     t.item(dialog::STATIC, L"", ID_STEP2, SS_LEFT, 7, 69, TEXT_W, 18);
     t.item(dialog::BUTTON, L"", ID_CHOOSE, BS_DEFPUSHBUTTON | WS_TABSTOP, BUTTON_X, 68, BUTTON_W, 14);
     t.item(dialog::STATIC, L"", ID_STEP3, SS_LEFT, 7, 91, W - 14, 26);
-    t.item(dialog::STATIC, L"", ID_STATUS, SS_LEFT, 7, 119, W - 14, 26);
-    t.item(dialog::BUTTON, L"", IDCANCEL, BS_PUSHBUTTON | WS_TABSTOP, W - 57, 149, 50, 14);
+    t.item(dialog::STATIC, L"", ID_STATUS, SS_LEFT, 7, 119, W - 14, 42);   // five lines: the longest messages (Russian) take that many
+    t.item(dialog::BUTTON, L"", IDCANCEL, BS_PUSHBUTTON | WS_TABSTOP, W - 57, 165, 50, 14);
     Window w;
     DialogBoxIndirectParamW(GetModuleHandleW(nullptr), t.get(), owner, window_proc, reinterpret_cast<LPARAM>(&w));
     if (w.added && id) *id = FOLDER;
