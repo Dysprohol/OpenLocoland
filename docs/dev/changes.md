@@ -2587,7 +2587,7 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       now it waits only for a car on the entry's own track, along the rails as far as the train needs (LocoFix's
       function 150, `arrival_entry.cpp`: the rails' links in their order, so every machine answers the same). Two
       arrivals at one entry and a train standing on the entry's track still hold an arrival as before. Maps get it
-      when saved again in the editor.
+      when saved again in the editor. The end of a wait is logged once, not again at each try while the AI is full.
   249. Train arrivals' + NEW picks the entry first, then the train (editor-mission.md "A new arrival"; the maintainer,
       2026-12-10). The window steps aside for the entry's pick; a click makes the arrival there and shows THE
       AUTHORS' TRAINS to choose its train; Esc during the pick makes nothing.

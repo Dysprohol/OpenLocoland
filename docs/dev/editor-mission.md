@@ -714,8 +714,8 @@ called from the block `// <editor tact>` after main()'s `TrainsTact();`. Once a 
 looks at each arrival: its time and condition; then it waits while a car stands on its entry's own track
 (`EntryTrain(x, y, reach)`, LocoFix's function 150: from the rail point nearest the entry along the rails, both
 ways, as far as the train needs - 48 px a car and one more, 180 px at least - `ARRIVAL n wave w waits at t s: VID
-v of army a stands on its entry's track`, once a wave, and `... comes at t s: its entry's track is free` after a
-wait) or the AI has its 16 trains (`find_num()`). Till 2026-12-10 it waited for any car within 180 px of the entry
+v of army a stands on its entry's track`, once a wave, and `... comes at t s: its entry's track is free` once after
+a wait - not again at each try while the AI is full or the car is not made) or the AI has its 16 trains (`find_num()`). Till 2026-12-10 it waited for any car within 180 px of the entry
 (`FindNearestSprite(GETSPRITE_CLASS+B_ENGINE, ...)`, as l13), so two entries on parallel lines closer than that - his
 "Road to home": 112 px - held each other's trains: the second started only after the first had driven off. Two
 arrivals at one entry still come one after the other, and a train of any army on the entry's track still holds it.
