@@ -43,11 +43,17 @@ the MULTIPLAYER page, which shows how it ended (`--mp-back`).
 A TCP connection to the host's port. Up to WELCOME it carries lines of printable ASCII ending in `\n`, at most 512
 bytes each, binary values in lowercase hex; after WELCOME, records encrypted with the keys the handshake agreed
 (the same records as the match's, section 3: length, AES-256-GCM, tag), each a line of at most 512 bytes. The host
-takes up to 8 connections at once, at most 2 from one address (more are closed at once), each in a thread of its
-own, and limits each: the HELLO must come within 5 s of the accept (a line that does not begin `HELLO OL-LAN ` ends
-the connection at its first wrong byte), the whole handshake within 15 s; otherwise the connection is closed. The
-first joiner to finish its handshake is the match; the others' connections are closed then. So one who connects
-again and again, or sends slowly, keeps no other player out. The joiner waits up to 30 s for CHALLENGE, then 15 s
+takes up to 32 connections at once, at most 2 from one address (a third is closed at once), each in a thread of its
+own, and limits each: the HELLO must come within 2 s of the accept (5 s from an address that gave the right password
+earlier in this hosting; the joiner's game reads its version before it connects and sends HELLO at once), a line
+that does not begin `HELLO OL-LAN ` ends the connection at its first wrong byte, and the whole handshake must be done
+within 15 s; otherwise the connection is closed. When all 32 places are taken, a newcomer still gets one if some
+handshake without the right password comes from an address that connected more often in the last 20-40 s than the
+newcomer's: the oldest of that address's is closed for it. A player connects once, a stranger who holds places must
+connect again and again (2 s each), so the player always gets in and the stranger only waits for a free place; a
+handshake that gave the right password is never closed for anyone. The first joiner to finish its handshake is the
+match; the others' connections are closed then. So one who connects again and again, sends slowly, or holds every
+place from many addresses keeps no other player out. The joiner waits up to 30 s for CHALLENGE, then 15 s
 for each line or record. Each side makes an X25519 key pair (RFC 7748, `x25519.h`) for this connection
 alone, its private key from `BCryptGenRandom`.
 
@@ -90,7 +96,7 @@ match key = HMAC-SHA256(K, "OL-LAN-2 match" | secret | T)
   not even to one who learns the password later.
 - `<version>` is `lf-<hash of LocoFix.dll>:exe-<hash of Locoland.exe>`. The joiner compares the map hash with its
   own copy of the map (the `.map` and its `.lgc`).
-- The host handles up to 8 joiners at once, 2 from one address; the first to send READY is the match and is told
+- The host handles up to 32 joiners at once, 2 from one address; the first to send READY is the match and is told
   `GO`; one later gets `ERROR taken` and the page says another player joined first. Only after `GO` does the joiner
   go into the match (protocol 3; protocol 2 had no `GO`, and a slower joiner went into a match whose key the host
   then refused).
