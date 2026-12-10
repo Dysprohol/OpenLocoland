@@ -420,6 +420,8 @@ void enqueue(Type type, const void* self, std::initializer_list<uint32_t> args) 
     c.self = encode(reinterpret_cast<uint32_t>(self));
     for (uint32_t a : args) c.args[c.nargs++] = encode(a);
     g_pending.push_back(c);
+    // the step it was given in: with the Q line (sent) and the X line (run) the order's way through the turns
+    if (g_log) std::fprintf(g_log, "I %u a%d %s\n", det_step(), c.army, TYPE_NAMES[c.type]);
 }
 
 // The originals (trampolines) and the stubs that take their place while the input phase runs.

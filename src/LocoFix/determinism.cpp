@@ -1127,11 +1127,13 @@ void det_missing(const char* what) {
 }
 
 void install_determinism() {
-    static bool installed = false;   // test mode and the network mode (mp.cpp) can both ask for it
+    // test mode and the network mode (mp.cpp) can both ask for it; test mode asks first, before a match has set
+    // LOCOFIX_DET, so only an ask with LOCOFIX_DET set counts (a match's side in test mode, its input from the test)
+    static bool installed = false;
     if (installed) return;
-    installed = true;
     char value[MAX_PATH + 16] = {};
     if (!GetEnvironmentVariableA("LOCOFIX_DET", value, sizeof value)) return;
+    installed = true;
     g_step_ms = std::atoi(value);
     if (g_step_ms <= 0 || g_step_ms > 71) return;
     const char* comma = std::strchr(value, ',');

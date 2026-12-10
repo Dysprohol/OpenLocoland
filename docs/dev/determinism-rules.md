@@ -217,6 +217,12 @@ fog of war). Those are about fairness, not about taking over a machine.
 - **A different second machine.** The cheap differences are the ones that catch most bugs: a different window
   size, the other army, another language, a window without focus (`LOCOFIX_MP_NODRAWTEST`), the mouse moving over
   different things.
+- **A player's own input.** The fuzzer puts commands straight into the queue; a click goes the long way, through
+  the window's messages, `Player_HandleInput` and the stubs that turn an engine call into a command. A side started
+  with `LOCOFIX_TEST=1` takes its mouse from the test (`test.cpp`: `WM_APP+1` becomes the mouse message, the real
+  mouse is ignored, as for `tools\test_game.ps1`), and its keys as posted `WM_KEYDOWN`, so a rig script can play
+  it. `logs\mp.txt` follows each command: `I <step>` the step it was given in, `Q <step>` the turn it was sent
+  with, `X <step>` the step it ran in, on both machines.
 - **The probe.** Outside a match `determinism.cpp` (`LOCOFIX_TEST=1 LOCOFIX_DET=16` and the
   `LOCOFIX_DET_*` switches listed in its header) runs one game with the same fixes and writes the hash
   of every step, so two single-player runs can be compared without a network.
