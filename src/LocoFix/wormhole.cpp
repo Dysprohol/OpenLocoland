@@ -23,6 +23,7 @@
 #include <condition_variable>
 #include <cstdio>
 #include <deque>
+#include <functional>
 #include <map>
 #include <set>
 #include <mutex>
@@ -45,6 +46,8 @@ constexpr unsigned ANSWER_MS = 15000;    // the server's answer to a command; th
 constexpr unsigned PING_MS = 20000;      // while a step waits for the other side: the connection kept in use
 constexpr size_t MAX_MESSAGE = 16384;    // a message of the server: more is not one of this protocol
 constexpr size_t MAX_LINE = 512;         // the application's line (lan.cpp's SETTINGS)
+constexpr size_t MAX_PAKE = 256;         // the first message's body, as hex: {"pake_v1": "<66 hex>"} is 164
+constexpr size_t MAX_EVENTS = 64;        // the server's messages not yet read by a step: a meeting has a dozen in all
 
 std::wstring widen(const std::string& s) { return std::wstring(s.begin(), s.end()); }   // ASCII
 
@@ -64,21 +67,59 @@ struct Event {
 };
 
 // The connection: the reading thread's and the steps', under its mutex.
+//
+// The handles are the reading thread's to use and another thread's to close (closing one is the only way to end a
+// WinHTTP call that waits). So that a closed handle's number is never used as a handle again: the reading thread
+// counts itself into every WinHTTP call (Use) and starts none once `closing` is set; close() closes the handles and
+// then waits until that thread is out of its call; and no handle of any connection is made while one closes
+// (g_handles) - a number freed here cannot become another connection's handle before the call that still holds it
+// has ended.
+std::mutex g_handles;
+
 struct Conn {
     std::mutex mu;
     std::condition_variable cv;
     std::deque<Event> events;
     HINTERNET session = nullptr, connection = nullptr, request = nullptr, socket = nullptr;
     bool closing = false;
+    int in_use = 0;   // the reading thread is in a WinHTTP call (0 or 1)
 
-    void push(Event::Kind kind, const std::string& text = "") {
+    // The reading thread's WinHTTP call: false when the connection is being closed (the call is then not made).
+    struct Use {
+        Conn& c;
+        bool ok;
+        explicit Use(Conn& conn) : c(conn) {
+            std::lock_guard<std::mutex> l(c.mu);
+            ok = !c.closing;
+            if (ok) ++c.in_use;
+        }
+        ~Use() {
+            if (!ok) return;
+            std::lock_guard<std::mutex> l(c.mu);
+            --c.in_use;
+            c.cv.notify_all();
+        }
+        explicit operator bool() const { return ok; }
+    };
+
+    // false: the queue is full (nothing is added)
+    bool push(Event::Kind kind, const std::string& text = "") {
         std::lock_guard<std::mutex> l(mu);
+        if (kind == Event::MESSAGE && events.size() >= MAX_EVENTS) return false;
         events.push_back({kind, text});
         cv.notify_all();
+        return true;
     }
-    // Closes the handles: a call that waits on one of them ends with an error.
-    void close() {
+    void events_full() {   // the reading thread stops: what is queued is read, then the connection counts as ended
         std::lock_guard<std::mutex> l(mu);
+        events.push_back({Event::CLOSED, "the server sends more messages than a meeting has"});
+        cv.notify_all();
+    }
+    // Closes the handles: a call that waits on one of them ends with an error. Returns when the reading thread is
+    // out of that call (5 s at most: a call that would not end must not hold the menu).
+    void close() {
+        std::lock_guard<std::mutex> making(g_handles);
+        std::unique_lock<std::mutex> l(mu);
         closing = true;
         if (socket) WinHttpCloseHandle(socket);
         if (request) WinHttpCloseHandle(request);
@@ -86,12 +127,15 @@ struct Conn {
         if (session) WinHttpCloseHandle(session);
         socket = request = connection = session = nullptr;
         cv.notify_all();
+        cv.wait_for(l, std::chrono::seconds(5), [this] { return in_use == 0; });
     }
 };
 
 std::string last_error(const char* what) { return std::string(what) + " (error " + std::to_string(GetLastError()) + ")"; }
 
-// The reading thread: the connection to url (ws:// or wss://), then every message into the queue.
+// The reading thread: the connection to url (ws:// or wss://), then every message into the queue. It uses its own
+// copies of the handles, each call under Conn::Use; a call refused or ended because the connection is being closed
+// ends the thread without a word (nobody reads the queue any more).
 void reader(std::shared_ptr<Conn> c, std::string url) {
     bool secure = false;
     if (url.compare(0, 6, "wss://") == 0) { secure = true; url = "https://" + url.substr(6); }
@@ -107,57 +151,82 @@ void reader(std::shared_ptr<Conn> c, std::string url) {
     parts.dwUrlPathLength = 1024;
     if (!WinHttpCrackUrl(wide.c_str(), 0, 0, &parts)) { c->push(Event::FAILED, "the server's address is not one"); return; }
 
-    auto step = [&c](HINTERNET Conn::*slot, HINTERNET h) {   // false: no handle, or cancelled meanwhile
-        std::lock_guard<std::mutex> l(c->mu);
-        if (c->closing) {
-            if (h) WinHttpCloseHandle(h);
-            return false;
+    // A handle made and put into its slot; null: none (`what` failed: said), or the connection is being closed.
+    auto make = [&c](HINTERNET Conn::*slot, const char* what, const std::function<HINTERNET()>& open) -> HINTERNET {
+        std::lock_guard<std::mutex> making(g_handles);
+        HINTERNET h = nullptr;
+        {
+            Conn::Use use(*c);
+            if (!use) return nullptr;
+            h = open();
         }
+        if (!h) { c->push(Event::FAILED, last_error(what)); return nullptr; }
+        std::lock_guard<std::mutex> l(c->mu);
+        if (c->closing) { WinHttpCloseHandle(h); return nullptr; }
         (*c).*slot = h;
-        return h != nullptr;
+        return h;
     };
     const std::wstring agent = L"OpenLocoland/" + widen(LOCOFIX_VERSION);
-    HINTERNET session = WinHttpOpen(agent.c_str(), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
-    if (!session) session = WinHttpOpen(agent.c_str(), WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
-    if (!step(&Conn::session, session)) { c->push(Event::FAILED, last_error("WinHttpOpen")); return; }
-    // no receive timeout: a host waits for the other player as long as it likes; the steps have their own deadlines
-    WinHttpSetTimeouts(session, 15000, 15000, 15000, 0);
-    if (!step(&Conn::connection, WinHttpConnect(session, host, parts.nPort, 0))) { c->push(Event::FAILED, last_error("WinHttpConnect")); return; }
-    HINTERNET request = WinHttpOpenRequest(c->connection, L"GET", path[0] ? path : L"/", nullptr, WINHTTP_NO_REFERER,
-                                           WINHTTP_DEFAULT_ACCEPT_TYPES, secure ? WINHTTP_FLAG_SECURE : 0);
-    if (!step(&Conn::request, request)) { c->push(Event::FAILED, last_error("WinHttpOpenRequest")); return; }
+    const HINTERNET session = make(&Conn::session, "WinHttpOpen", [&] {
+        HINTERNET h = WinHttpOpen(agent.c_str(), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+        if (!h) h = WinHttpOpen(agent.c_str(), WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+        // no receive timeout: a host waits for the other player as long as it likes; the steps have their own deadlines
+        if (h) WinHttpSetTimeouts(h, 15000, 15000, 15000, 0);
+        return h;
+    });
+    if (!session) return;
+    const HINTERNET connection = make(&Conn::connection, "WinHttpConnect", [&] { return WinHttpConnect(session, host, parts.nPort, 0); });
+    if (!connection) return;
+    const HINTERNET request = make(&Conn::request, "WinHttpOpenRequest", [&] {
+        return WinHttpOpenRequest(connection, L"GET", path[0] ? path : L"/", nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
+                                  secure ? WINHTTP_FLAG_SECURE : 0);
+    });
+    if (!request) return;
     DWORD status = 0, size = sizeof status;
-    if (!WinHttpSetOption(request, WINHTTP_OPTION_UPGRADE_TO_WEB_SOCKET, nullptr, 0) ||
-        !WinHttpSendRequest(request, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
-        !WinHttpReceiveResponse(request, nullptr)) {
-        c->push(Event::FAILED, last_error("no answer from the server"));
-        return;
+    {
+        Conn::Use use(*c);   // the request and the server's answer: the calls that wait
+        if (!use) return;
+        if (!WinHttpSetOption(request, WINHTTP_OPTION_UPGRADE_TO_WEB_SOCKET, nullptr, 0) ||
+            !WinHttpSendRequest(request, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
+            !WinHttpReceiveResponse(request, nullptr)) {
+            c->push(Event::FAILED, last_error("no answer from the server"));
+            return;
+        }
+        if (!WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &status, &size,
+                                 WINHTTP_NO_HEADER_INDEX) || status != 101) {
+            c->push(Event::FAILED, "the server answered " + std::to_string(status) + ", not as a WebSocket");
+            return;
+        }
     }
-    if (!WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &status, &size,
-                             WINHTTP_NO_HEADER_INDEX) || status != 101) {
-        c->push(Event::FAILED, "the server answered " + std::to_string(status) + ", not as a WebSocket");
-        return;
-    }
-    HINTERNET socket = WinHttpWebSocketCompleteUpgrade(request, 0);
-    if (!step(&Conn::socket, socket)) { c->push(Event::FAILED, last_error("WinHttpWebSocketCompleteUpgrade")); return; }
+    const HINTERNET socket = make(&Conn::socket, "WinHttpWebSocketCompleteUpgrade", [&] { return WinHttpWebSocketCompleteUpgrade(request, 0); });
+    if (!socket) return;
     {
         std::lock_guard<std::mutex> l(c->mu);
-        if (c->request) WinHttpCloseHandle(c->request);
+        if (c->request) WinHttpCloseHandle(c->request);   // null: close() has closed it
         c->request = nullptr;
     }
     c->push(Event::OPEN);
     std::string message;
     char buffer[4096];
     for (;;) {
-        DWORD read = 0;
+        DWORD read = 0, error;
         WINHTTP_WEB_SOCKET_BUFFER_TYPE type = WINHTTP_WEB_SOCKET_BINARY_MESSAGE_BUFFER_TYPE;
-        const DWORD error = WinHttpWebSocketReceive(socket, buffer, sizeof buffer, &read, &type);
+        {
+            Conn::Use use(*c);
+            if (!use) return;
+            error = WinHttpWebSocketReceive(socket, buffer, sizeof buffer, &read, &type);
+        }
         if (error != NO_ERROR) { c->push(Event::CLOSED, "the connection ended (error " + std::to_string(error) + ")"); return; }
         if (type == WINHTTP_WEB_SOCKET_CLOSE_BUFFER_TYPE) { c->push(Event::CLOSED, "the server closed the connection"); return; }
         message.append(buffer, read);
         if (message.size() > MAX_MESSAGE) { c->push(Event::CLOSED, "a message of the server is too long"); return; }
         if (type == WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE || type == WINHTTP_WEB_SOCKET_BINARY_MESSAGE_BUFFER_TYPE) {
-            c->push(Event::MESSAGE, message);
+            // a server that sends faster than the steps read (they wait on the queue all the time but for a Hashcash
+            // stamp's seconds) is not one of this protocol: its messages are not kept without end
+            if (!c->push(Event::MESSAGE, message)) {
+                c->events_full();
+                return;
+            }
             message.clear();
         }
     }
@@ -237,6 +306,11 @@ Servers servers() {
     if (!mailbox.empty()) {
         if (valid_mailbox(mailbox)) s.mailbox = mailbox;
         else patch::log("wormhole: \"wormholeMailbox\" is not a ws:// or wss:// address - the default is used");
+        // the key agreement does not need the server's TLS (the server itself is not trusted with anything), but
+        // without it everyone on the way reads the nameplate and who meets whom, and can end or hold up a meeting
+        if (s.mailbox.compare(0, 5, "ws://") == 0)
+            patch::log("wormhole: warning - the meeting server %s is reached without TLS (ws://): the match stays encrypted, but anyone "
+                       "on the way sees the meeting and can disturb it; wss:// is the safe one", s.mailbox.c_str());
     }
     if (!relay.empty()) {
         if (relay.compare(0, 4, "tcp:") == 0) relay = relay.substr(4);   // as the `wormhole` tool writes it
@@ -338,7 +412,10 @@ struct Meeting::Impl {
                 // message counts, the server may send one twice
                 if (from == side && plain(ph, 32)) echoed.insert(ph);
                 if (from != side && plain(from, 64) && their_side.empty()) their_side = from;
-                if (from == their_side && plain(ph, 32) && body.size() <= 2 * MAX_MESSAGE && !theirs.count(ph)) theirs[ph] = body;
+                // only the three phases a meeting has are kept (one who knows the nameplate alone can add as many
+                // messages of any phase as the server lets it)
+                if (from == their_side && (ph == "pake" || ph == "version" || ph == "0") && body.size() <= 2 * MAX_MESSAGE && !theirs.count(ph))
+                    theirs[ph] = body;
                 if (!type && theirs.count(phase)) return true;
                 continue;
             }
@@ -508,7 +585,8 @@ bool Meeting::agree(const std::string& code, const std::string& game, unsigned w
     std::string json, element;
     mod_json::Value v;
     std::string bad;
-    if (!wormhole_key::unhex(p.theirs["pake"], json) || !mod_json::read(json, "pake", v, bad) || !wormhole_key::unhex(text_of(v, "pake_v1"), element) ||
+    // the one message read before the other side has proved it knows the code: no longer than it has to be
+    if (p.theirs["pake"].size() > MAX_PAKE || !wormhole_key::unhex(p.theirs["pake"], json) || !mod_json::read(json, "pake", v, bad) || !wormhole_key::unhex(text_of(v, "pake_v1"), element) ||
         !pake.finish(reinterpret_cast<const uint8_t*>(element.data()), element.size(), p.key))
         return p.fail(NOT_GAME, "the other side's first message is not a key agreement's");
     p.have_key = true;

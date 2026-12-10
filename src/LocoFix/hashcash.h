@@ -22,8 +22,9 @@
 
 namespace hashcash {
 
-// The most a server may ask of this game: 2^28 tries are about a minute of one core. More is refused, not tried.
-constexpr unsigned MAX_BITS = 28;
+// The most a server may ask of this game: 2^24 tries are a few seconds of one core, and a server may ask again at
+// every connection (wormhole.cpp connects again up to five times). More is refused, not tried.
+constexpr unsigned MAX_BITS = 24;
 constexpr size_t MAX_RESOURCE = 200, RANDOM = 16;
 
 inline unsigned zero_bits(const uint8_t d[sha1::SIZE]) {   // at the digest's start

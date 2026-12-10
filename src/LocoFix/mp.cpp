@@ -1007,6 +1007,12 @@ std::string recv_message(const char* what, const lan_auth::Deadline* by = nullpt
 // HMAC of the match key (it tells the relay, and one who reads the line on the way, nothing of the key); the side
 // 8 random bytes, so that the relay does not take the two for one. What follows `ok` is the match's own
 // connection, the proof of the match key first: one who took the other game's place at the relay fails it.
+//
+// A risk that stays, and comes with the Transit Relay protocol itself: the line goes to the relay as plain TCP, so
+// the relay and anyone on the way of either game read the token, and can come to the relay with it before the
+// other game does. Such a one cannot prove the match key, so it reads nothing and plays nothing - but the relay has
+// then glued the token's two connections and the real player finds nobody: the match does not start (both games
+// go back to the menu, and a new code makes a new token). Nothing worse than that: a match kept from starting.
 constexpr const char* RELAY_TOKEN = "OL-LAN-2 relay token";
 void relay_connect(DWORD start) {
     constexpr DWORD WAIT_MS = 120000;   // the relay, and then the other game at it: it loads for a while

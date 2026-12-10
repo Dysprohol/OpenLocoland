@@ -2910,6 +2910,20 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       by hand in the menu; a wrong code; a host waiting past the server's ping at 60 s; the cryptography against
       python-spake2, PyNaCl and RFC 5869 (`tools/test_wormhole_crypto.cpp`, `.py`, `tools/test_hashcash.cpp`), the
       meeting against the Python `wormhole` library (`tools/wormhole_peer.py`). Not run on Windows itself yet.
+  313. the match through the internet hardened after a review (`mod_json.h`, `wormhole.cpp`, `lan.cpp`, `hashcash.h`,
+      `mp.cpp`). The JSON reader called itself for every `{` and `[` with no limit, and the other side's first
+      message (`pake`) is read before it has proved anything: one who knew a host's nameplate alone (a small number)
+      could send some 8000 brackets and run the waiting game's thread out of its 1 MB stack. The reader now refuses
+      more than 200 levels, and the first message more than 256 characters. A host stops after three meetings in a
+      row that did not become the match (a wrong code, another version or map, silence) and says so, instead of
+      taking new codes for ever - each was one more guess in 65536 for whoever kept coming. The joiner no longer
+      connects to the relay the host's SETTINGS name: it must be the joiner's own (the default, or its
+      `"wormholeRelay"`), else the meeting ends with `ERROR relay` and a message on both pages - a host could name a
+      machine of its own to learn the joiner's address, or one on the joiner's network. Of the other side's
+      messages only the phases `pake`, `version` and `0` are kept, and the queue of the server's messages holds 64.
+      A Hashcash stamp is made for 24 bits at most (was 28: a minute at every connection). A `ws://` meeting server
+      is named in the log as one without TLS. The relay's token goes as plain TCP by the relay's protocol: one who
+      reads it can keep a match from starting and nothing more (noted at `RELAY_TOKEN`).
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

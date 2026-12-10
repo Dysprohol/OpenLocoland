@@ -767,7 +767,11 @@ void run_host_net(std::shared_ptr<Game> gp) {
     const wormhole::Servers servers = wormhole::servers();
     patch::log("lan: hosting through the internet (the meeting server %s, the relay %s)", servers.mailbox.c_str(), servers.relay.c_str());
     // A code a meeting: one who comes with a wrong code, another version or another map spends it, and the host
-    // gets a new one - from a new connection, the server gives a connection one nameplate.
+    // gets a new one - from a new connection, the server gives a connection one nameplate. MAX_FAILED of them, then
+    // hosting ends and the player hosts again: a code has two words (one guess in 65536 is right), and a host that
+    // took new codes for ever would give one who only knows the nameplate as many guesses as it likes, nobody looking.
+    constexpr int MAX_FAILED = 3;
+    int failed_meetings = 0;
     for (;;) {
         auto m = std::make_shared<wormhole::Meeting>();
         struct Leave {
@@ -792,16 +796,26 @@ void run_host_net(std::shared_ptr<Game> gp) {
             g.state = LAN_HOSTING;
         }
         patch::log("lan: waiting under a code (nameplate %s)", nameplate.c_str());   // the words are the secret: not logged
-        auto again = [&g](const char* key, const char* english) {   // this one did not become the match: a new code
+        // this one did not become the match: a new code (true), or after MAX_FAILED of them the end of hosting
+        auto again = [&g, &failed_meetings](const char* key, const char* english) {
+            patch::log("lan: %s", english);   // what the page says, in the log's language
+            if (++failed_meetings >= MAX_FAILED) {
+                patch::log("lan: %d meetings in a row failed - hosting ends", failed_meetings);
+                if (!g.closing)
+                    g.set(LAN_FAILED, ui_text("LanNetTooMany", "Three players in a row came with a wrong code, another version or another map. "
+                                                               "Hosting has stopped - host again for a new code."));
+                return false;
+            }
             std::lock_guard<std::mutex> l(g.mu);
             g.message = ui_text(key, english);
             g.addresses.assign(1, "...");
+            return true;
         };
         if (!m->agree(code, mp_game_version(), 0, theirs)) {
             if (g.closing) return;
             patch::log("lan: a meeting failed: %s", m->said().c_str());
             if (m->why() == wormhole::WRONG_CODE || m->why() == wormhole::NOT_GAME || m->why() == wormhole::NOBODY) {
-                again("LanNetTheirCode", "A player tried a wrong code. The code is a new one now.");
+                if (!again("LanNetTheirCode", "A player tried a wrong code. The code is a new one now.")) return;
                 continue;
             }
             g.set(LAN_FAILED, meeting_text(*m, true));
@@ -809,7 +823,7 @@ void run_host_net(std::shared_ptr<Game> gp) {
         }
         if (theirs != mp_game_version()) {
             patch::log("lan: the player who came has another version of the game");
-            again("LanNetTheirVersion", "A player came with another version of the game. The code is a new one now.");
+            if (!again("LanNetTheirVersion", "A player came with another version of the game. The code is a new one now.")) return;
             continue;
         }
         uint8_t seed_b[4], match[32];
@@ -828,11 +842,14 @@ void run_host_net(std::shared_ptr<Game> gp) {
             if (g.closing) return;
             patch::log("lan: a meeting failed: %s", m->said().c_str());
             if (m->why() == wormhole::LOST || m->why() == wormhole::SERVER_SAID) { g.set(LAN_FAILED, meeting_text(*m, true)); return; }
-            again("LanNetPlayerSilent", "The player who came went silent. The code is a new one now.");
+            if (!again("LanNetPlayerSilent", "The player who came went silent. The code is a new one now.")) return;
             continue;
         }
         if (answer != "READY") {
-            again("LanNetTheirMap", "The player who came does not have this map, or not the same. The code is a new one now.");
+            if (!(answer == "ERROR relay"
+                      ? again("LanNetTheirRelay", "The player who came has another relay server set. The code is a new one now.")
+                      : again("LanNetTheirMap", "The player who came does not have this map, or not the same. The code is a new one now.")))
+                return;
             continue;
         }
         m->subkey(MATCH_KEY, match);
@@ -894,6 +911,15 @@ void run_join_net(std::shared_ptr<Game> gp) {
         failed(ui_text("LanNotGame", not_game));
         return;
     }
+    // The relay is this game's own (the default, or OpenLocoland.json's), never one the host names: the game
+    // connects to it, so a host free to name one could send the joiner to any machine and port - its own, to learn
+    // the joiner's address, or one on the joiner's own network. Two players with a relay of their own both set it.
+    if (lstrcmpiA(w[5].c_str(), servers.relay.c_str()) != 0) {
+        patch::log("lan: the host's relay is not this game's (%s) - refused", servers.relay.c_str());
+        m->send("ERROR relay");
+        failed(ui_text("LanNetRelayDiffers", "The host uses another relay server than this game. Both games must have the same one set."));
+        return;
+    }
     if (mi < 0 || mp_map_hash(maps[mi].path) != w[4]) {
         m->send("ERROR map");
         failed(std::string(mi < 0 ? ui_text("LanMissingMap", "You do not have the game's map: ")
@@ -913,7 +939,7 @@ void run_join_net(std::shared_ptr<Game> gp) {
     g.match_speed = speed;
     g.match_money = money;
     g.map_title = maps[mi].title;
-    g.relay = w[5];
+    g.relay = servers.relay;
     g.state = LAN_MATCHED;
     g.message.clear();
     patch::log("lan: joined through the internet - the match on %s, speed %s, money %d", g.match_map.c_str(), speed_text(speed).c_str(), money);
