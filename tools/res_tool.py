@@ -2054,7 +2054,14 @@ def json_files(folder, order):
     return out
 
 
-def json_parts(folder, name, requires, st, order=(), notes=None, skip_base=False, tables=(), places=None):
+# The kinds of a mod's mistakes that are only warnings (mods_merge.h WARNINGS, the same list): the mod is applied
+# without the part the warning names, a "warning: ..." line after its line in the report; every other mistake leaves
+# the whole mod out. The maintainer sorts them one kind at a time (2026-12-10): a kind moves by being put in or taken
+# out. "unknown-column": a table's column, a JSON thing's key, its animation's field or its palette block's key.
+WARNINGS = {"unknown-column"}
+
+
+def json_parts(folder, name, requires, st, order=(), notes=None, skip_base=False, tables=(), places=None, slips=None):
     r"""What a mod's JSON files give the tables: (parts as mod_parts gives them - a part per file and table, `where`
     naming each cell given by its path in the file -, [(type, group, army)] of the palette, [(type, language, name)]).
     `st` (a ModState) gives the things a "base" names; without it a base is an error, or left out with `skip_base`.
@@ -2156,9 +2163,14 @@ def json_parts(folder, name, requires, st, order=(), notes=None, skip_base=False
                 text = str(value)
                 return text.replace("/", "\\") if KINDS[tbl][col] == "t" and col != "name" else text
 
-            def unknown(where, key, keys, of):
+            def unknown(where, key, keys, of):   # True: a warning (the key left out), else the mod's error
                 like = next((k for k in keys if k.lower() == key.lower()), None)
-                fail(where, f"no field {key} in {of}" + (f" - {like}?" if like else ""))
+                text = f"no field {key} in {of}" + (f" - {like}?" if like else "")
+                if "unknown-column" not in WARNINGS:
+                    fail(where, text)
+                if slips is not None:
+                    slips.append(f"{shown}: {where}: {text} - left out")
+                return True
             given = set()
             for key, value in pairs:
                 where = prefix + key
@@ -2194,8 +2206,9 @@ def json_parts(folder, name, requires, st, order=(), notes=None, skip_base=False
                                 continue
                             c = COLUMN_ALIASES["animations"].get(fkey, fkey)
                             if c not in KINDS["animations"]:
-                                unknown(fwhere, fkey, [c for c, _ in OBJ_ANIM] + [k for k in COLUMN_ALIASES["animations"] if k != "NVid"],
-                                        "an animation")
+                                if unknown(fwhere, fkey, [c for c, _ in OBJ_ANIM] + [k for k in COLUMN_ALIASES["animations"] if k != "NVid"],
+                                           "an animation"):
+                                    continue
                             if c in aseen:
                                 fail(fwhere, f"the field {c} twice")
                             aseen.add(c)
@@ -2254,8 +2267,9 @@ def json_parts(folder, name, requires, st, order=(), notes=None, skip_base=False
                     c = COLUMN_ALIASES[table].get(key, key)
                     if c not in kinds or c in MOD_KEYS[table]:
                         extra = ["animations", "palette", "names"] if table == "objects" else []
-                        unknown(where, key, [c for c in kinds] + [k for k, v in COLUMN_ALIASES[table].items() if v in kinds] +
-                                ["base", "id", "note"] + extra, what)
+                        if unknown(where, key, [c for c in kinds] + [k for k, v in COLUMN_ALIASES[table].items() if v in kinds] +
+                                   ["base", "id", "note"] + extra, what):
+                            continue
                     if c in given:
                         fail(where, f"the field {c} twice")
                     given.add(c)
@@ -2395,7 +2409,7 @@ def record_cells(st, table, n):
     return dict([("param", str(p))] + [(f"file{i + 1}", f.decode(ENCODING)) for i, f in enumerate(files)]), {}
 
 
-def mod_parts(folder):
+def mod_parts(folder, slips=None):
     """The rows a mod folder's files give the tables, in the order they are applied: [(table, file, columns, [(line,
     row)], where)] - a table's .tsv first (`where` None), then what RESTool's files give it (`where`: for each row the
     line and field of each cell given). DataError naming the file."""
@@ -2419,8 +2433,14 @@ def mod_parts(folder):
         for i, c in enumerate(columns):
             if c in columns[:i]:
                 raise DataError(f"{fname}: the column {c} twice")
-            if c not in MOD_KEYS[table] and c not in KINDS[table]:
+        for c in [c for c in columns if c not in MOD_KEYS[table] and c not in KINDS[table]]:
+            if "unknown-column" not in WARNINGS:
                 raise DataError(f"{fname}: no column {c} in {table}")
+            if slips is not None:   # a warning: the column left out
+                slips.append(f"{fname}: no column {c} in {table} - left out")
+            columns = [x for x in columns if x != c]
+            rows = [(n, {k: v for k, v in row.items() if k != c}) for n, row in rows]
+            files[table] = (columns, rows)
         for k in MOD_KEYS[table]:
             if k not in columns:
                 raise DataError(f"{fname}: the key column {k} is missing")
@@ -2456,8 +2476,10 @@ def apply_mod(st, folder, name, requires, new_objects, rel_folder=None):
     objects, new weapons, new sounds, values); raises DataError or ModConflict."""
     manifest, _ = manifest_of(folder)
     # the mod's JSON files after its tables and RESTool's files (json_parts), each table's rows in that order
-    tparts, places = mod_parts(folder), {}
-    jparts, st.palette, st.names = json_parts(folder, name, requires, st, manifest["order"], tables=tparts, places=places)
+    slips = []   # the mistakes that are only warnings (WARNINGS), for the report's lines
+    tparts, places = mod_parts(folder, slips), {}
+    jparts, st.palette, st.names = json_parts(folder, name, requires, st, manifest["order"], tables=tparts, places=places,
+                                              slips=slips)
     json_doubles(folder, places)
     parts = sorted(tparts + jparts, key=lambda p: MOD_TABLES.index(p[0]))
     # the mod's own new objects, weapons and sounds: the names in their key column, numbered first, so any row can
@@ -2494,7 +2516,7 @@ def apply_mod(st, folder, name, requires, new_objects, rel_folder=None):
                 records.append(bytearray(0x44) if table == "weapons" else [0, [b""] * SOUND_FILES])
     # the report's lines after the mod's: what its manifest and folders keep for later, nDir below 1, the sizes taken
     # from pictures, then the warnings
-    st.notes = [f"{name}:{note}" for note in manifest["notes"]]
+    st.notes = [f"warning: {name}: {slip}" for slip in slips] + [f"{name}:{note}" for note in manifest["notes"]]
     values = 0
     # what the game takes in silence but nothing uses (as mods_merge.h): numbers that point at nothing, the mod's
     # weapons and sounds no row names, the side files' names

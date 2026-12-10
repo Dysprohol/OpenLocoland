@@ -95,6 +95,13 @@ def dump(obj, indent=0):
     return json.dumps(obj, ensure_ascii=False)
 
 
+def refuse_slips(slips):
+    """What the game only warns of (res_tool.WARNINGS: an unknown column or key, left out) the converter refuses: the
+    other form would lose it without a word."""
+    if slips:
+        raise DataError(slips[0].replace(" - left out", "") + " - rename it or take it out first (the other form would lose it)")
+
+
 def to_json(folder, out):
     """Writes the JSON form of the mod in `folder` to `out`; returns what it wrote, a line each."""
     if os.path.exists(out):
@@ -103,7 +110,9 @@ def to_json(folder, out):
     manifest, bad = res_tool.manifest_of(folder)
     if bad:
         raise DataError(bad)
-    parts = res_tool.mod_parts(folder)
+    slips = []
+    parts = res_tool.mod_parts(folder, slips)
+    refuse_slips(slips)
     notes = {}
     for table in ("objects", "animations", "weapons", "sounds"):
         found = comments(os.path.join(folder, table + ".tsv"))
@@ -414,9 +423,10 @@ def to_tables(folder, out, res_path=None):
     st = res_tool.ModState(open(res_path, "rb").read()) if res_path else None
     if st is not None:
         st.ids = {t: {} for t in st.ids}
-    notes = {}
+    notes, slips = {}, []
     parts, palette, names = res_tool.json_parts(folder, mod, requires, st, manifest["order"], notes,
-                                                tables=res_tool.mod_parts(folder))
+                                                tables=res_tool.mod_parts(folder, slips), slips=slips)
+    refuse_slips(slips)
     written = []
     os.makedirs(out)
     tables = {}

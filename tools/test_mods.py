@@ -181,10 +181,9 @@ CASES = {
                    "b": "not loaded - weapons.tsv:2: behave 'CALM': 'CALM' is not a behaviour (beh_aggressive, beh_active, "
                         "beh_careful, BEH_HAUNT, BEH_BIGFIRE) nor a number",
                    "c": "not loaded - objects.tsv:2: flags 'HIDE|0x1ffffffff': does not fit in 32 bits"}, None),
-    "bad-column": ({"a": mod("A", objects__tsv="nvid\tmaxHP\n258\t5\n"), "b": mod("B", objects__tsv="maxHp\n5\n"),
+    "bad-column": ({"b": mod("B", objects__tsv="maxHp\n5\n"),
                     "c": mod("C", animations__tsv="nvid\tframes\n258\t5\n")},
-                   {"a": "not loaded - objects.tsv: no column maxHP in objects",
-                    "b": "not loaded - objects.tsv: the key column nvid is missing",
+                   {"b": "not loaded - objects.tsv: the key column nvid is missing",
                     "c": "not loaded - animations.tsv: the key column anim is missing"}, None),
     "too-many-cells": ({"a": mod("A", objects__tsv="nvid\tmaxHp\n258\t5\t6\n")},
                        {"a": "not loaded - objects.tsv:2: 3 cells, 2 columns"}, None),
@@ -399,6 +398,21 @@ WARN_CASES["in-step"] = ({"s": mod("S", objects__tsv=WARN_HEAD.replace("\timageF
                  "t:alone: syncWithParent: no type links it (linkNvid) - it is nobody's part, so the value does nothing",
                  "t:post.link: syncWithParent: starts on the frame of the type it is linked on (t:post); the two stay in step when their pictures change frame at the same pace (LocoFix.log says it for each pair)",
                  "u: not loaded - objects.tsv:2: syncWithParent 'yes': not a number"])
+# An unknown column or key is only a warning (mods_merge.h WARNINGS): the mod is applied without it, a line says so -
+# syncWithParent misspelt in a table, in a JSON thing, in its animation and in its palette block
+WARN_CASES["unknown-column"] = ({"v": mod("V", objects__tsv=WARN_HEAD.replace("\timageFile", "\tsyncWithParrent\timageFile") +
+                                          "post\t2\tOBJECT\t1\t1\t1\t1\t0\t0\t1\tvid\\258.vid\n"),
+                                 "w": jmod("W", objects__post='{"format": 1, "base": "game:151", "syncwithparent": 1, '
+                                                             '"animations": {"STAND": {"frames": 1, "speeed": 2}}, '
+                                                             '"palette": {"group": "GroupRailway", "armi": 0}}')},
+                                ["v: on - 1 new objects, 0 new weapons, 0 new sounds, 9 values - no animation rows, so STAND 1 (a frame a "
+                                 "direction): post",
+                                 "warning: v: objects.tsv: no column syncWithParrent in objects - left out",
+                                 "w: on - 1 new objects, 0 new weapons, 0 new sounds, 144 values",
+                                 "warning: w: objects\\post.json: syncwithparent: no field syncwithparent in an object type - "
+                                 "syncWithParent? - left out",
+                                 "warning: w: objects\\post.json: animations.STAND.speeed: no field speeed in an animation - left out",
+                                 "warning: w: objects\\post.json: palette.armi: no field armi in a palette block - left out"])
 
 
 BS = "\\"
@@ -493,7 +507,10 @@ JSON_CASES = {
         "zg": {"objects__x": '﻿{"format": 1, "maxHp": 5,}\n// end'},
         "zh": {"objects__x": b'{"format": 1, "name": "\xff"}'},
     }.items()}, [
-      'a: not loaded - objects\\x.json: maxhp: no field maxhp in an object type - maxHp?',
+      'a: on - 1 new objects, 0 new weapons, 0 new sounds, 0 values - no animation rows, so STAND 1 (a frame a direction): x',
+      'warning: a: objects\\x.json: maxhp: no field maxhp in an object type - maxHp? - left out',
+      'a:x: no nDir: one direction taken',
+      "a:x: sizes 30 20 30 (a bush's) - it names no picture (imageFile)",
       'b: not loaded - objects\\x.json: format 2: this OpenLocoland reads format 1 - the mod needs a newer one',
       'c: not loaded - objects\\x.json: format: missing - every file says "format": 1',
       'd: not loaded - objects\\x.json:3:3: a comma is missing before this',

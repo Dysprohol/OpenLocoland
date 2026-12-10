@@ -82,7 +82,13 @@ by it, and a type of `nDir` 0 ended the game as it loaded (BUGS.md F44, now guar
 therefore gives a mod's new type of `nDir` below 1 - or with no `nDir` at all, which a new type's zeros were - 1, its
 picture read as one look, and leaves a type the mod does not add (the game's, or a required mod's) as it is; a line
 each in `logs\mods.txt`: "test-plants:sea_waves: nDir 0: one direction taken", "a:102: nDir 0 in objects.tsv:6 is
-below 1 - its nDir 8 kept". Nothing is refused for it. Unpack the game's file to see the rows to start from:
+below 1 - its nDir 8 kept". Nothing is refused for it. **A column the table does not have** (a misspelt
+name, or one of a newer OpenLocoland) is a warning, not a mistake: the mod is loaded without that column, and a line
+in `logs\mods.txt` names the mod, the file and the column - "warning: v: objects.tsv: no column syncWithParrent in
+objects - left out". Which mistakes are only warnings is one list, `WARNINGS` in `mods_merge.h` and in `res_tool.py`
+(the maintainer's word of 2026-12-10: they are sorted one kind at a time); today it holds the unknown column alone,
+and every other mistake still leaves the mod out. A warning is not counted in the launcher's "N not loaded", and the
+player sees it nowhere but in `logs\mods.txt` (and `LocoFix.log`). Unpack the game's file to see the rows to start from:
 
 ```
 python tools\res_tool.py unpack <game>\objects.res <a folder of your own>
@@ -207,9 +213,11 @@ worked example; here is the rule.
   `1e2`), a key written twice is an error. Our tools write plain JSON any program reads (`mod_convert.py`).
 - *Every file says its format*: `"format": 1` at a file's top (and in `mod.json`); missing, not a whole number, or higher
   than the reader knows (`JSON_FORMAT`) leaves the mod out with "format 2: this OpenLocoland reads format 1 - the mod
-  needs a newer one". An unknown key is an error naming the file and the key, with the field it probably meant when
-  only the case differs ("maxhp: no field maxhp in an object type - maxHp?"); `"note"` (anything) and keys starting
-  with `x-` are skipped, and `"$schema"` at a file's top.
+  needs a newer one". An unknown key - of a thing, of its animation, of its palette block - is a warning (the list
+  `WARNINGS`, as an unknown column above): the key is left out, the mod loaded, and `logs\mods.txt` names the file and
+  the key, with the field it probably meant when only the case differs ("warning: w: objects\post.json:
+  syncwithparent: no field syncwithparent in an object type - syncWithParent? - left out"); `"note"` (anything) and
+  keys starting with `x-` are skipped, and `"$schema"` at a file's top.
 - *The manifest*, `mod.json`: `format`, `id` (when given, the folder's name), `name`, `version`, `author`,
   `description`, `openlocoland` (the version it needs: a game with a lower one leaves it out, "it needs OpenLocoland 0.3
   or newer, this is 0.2.15"; a build without a version number, `dev`, takes it), `depends` (a list: what `requires=`

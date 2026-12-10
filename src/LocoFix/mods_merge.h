@@ -85,6 +85,20 @@ struct Failure {   // an error in a mod, or a conflict with another one (`other`
     std::string other;
 };
 
+// The kinds of a mod's mistakes that are only warnings: the mod is applied without the part the warning names, and its
+// line in logs\mods.txt says so ("warning: ..."). Every other mistake leaves the whole mod out. The maintainer sorts
+// them one kind at a time (2026-12-10: "an unknown column could give a warning; we will sort slowly what is a warning
+// and what an error"): a kind moves by being put in or taken out of WARNINGS. res_tool.py WARNINGS is the same list.
+enum class Slip {
+    UnknownColumn,   // a table's column, a JSON thing's key, its animation's field or its palette block's key not known
+};
+constexpr Slip WARNINGS[] = {Slip::UnknownColumn};
+inline bool warning_only(Slip slip) {
+    for (Slip w : WARNINGS)
+        if (w == slip) return true;
+    return false;
+}
+
 // ---- the file ----
 
 inline uint32_t u32(const std::string& s, size_t o) {
@@ -1701,6 +1715,7 @@ struct JsonThings {
     std::set<std::pair<std::string, std::string>> based;      // this mod's things a base names
 
     JsonThings(const State& s, const std::string& n, const std::vector<std::string>& r) : st(s), name(n), requires(r) {}
+    mutable std::vector<std::string> warnings;   // the lines of what was left out as a warning (unknown)
 
     [[noreturn]] void fail(const std::string& where, const std::string& text) const {
         throw JsonFail{shown + ": " + where + (where.empty() ? "" : ": ") + text};
@@ -1754,11 +1769,14 @@ struct JsonThings {
         tsv.rows[row].second[i] = text;
         tsv.labels[row][i] = label;
     }
-    [[noreturn]] void unknown(const std::string& where, const std::string& key, const std::vector<std::string>& keys, const std::string& of) const {
+    // An unknown key: a warning (warnings, the key left out; returns) or the mod's error (throws) - Slip::UnknownColumn.
+    void unknown(const std::string& where, const std::string& key, const std::vector<std::string>& keys, const std::string& of) const {
         std::string like;
         for (const std::string& k : keys)
             if (like.empty() && lower(k) == lower(key)) like = k;
-        fail(where, "no field " + key + " in " + of + (like.empty() ? "" : " - " + like + "?"));
+        const std::string text = "no field " + key + " in " + of + (like.empty() ? "" : " - " + like + "?");
+        if (!warning_only(Slip::UnknownColumn)) fail(where, text);
+        warnings.push_back(shown + ": " + where + ": " + text + " - left out");
     }
     static bool game_number(const std::string& t) {
         long long n = 0;
@@ -1875,6 +1893,7 @@ struct JsonThings {
                             for (const ColumnAlias& al : COLUMN_ALIASES)
                                 if (std::string(al.table) == "animations" && std::string(al.restool) != "NVid") keys.push_back(al.restool);
                             unknown(fwhere, fkey, keys, "an animation");
+                            continue;   // a warning: the field left out
                         }
                         if (std::find(aseen.begin(), aseen.end(), c) != aseen.end()) fail(fwhere, "the field " + c + " twice");
                         aseen.push_back(c);
@@ -1937,6 +1956,7 @@ struct JsonThings {
                     if (tbl == "objects")
                         for (const char* extra : {"animations", "palette", "names"}) keys.push_back(extra);
                     unknown(where, k, keys, what);
+                    continue;   // a warning: the key left out
                 }
                 if (std::find(given.begin(), given.end(), c) != given.end()) fail(where, "the field " + c + " twice");
                 given.push_back(c);
@@ -2131,7 +2151,8 @@ inline bool read_json(const std::string& folder, const std::string& name, const 
                       const std::vector<std::string>& order, std::vector<std::pair<std::string, Tsv>>& parts,
                       std::vector<ThingPalette>& palette, std::vector<ThingName>& names, std::string& why,
                       const std::vector<std::pair<std::string, const Tsv*>>& tables = {},
-                      std::set<std::pair<std::string, std::string>>* based = nullptr) {
+                      std::set<std::pair<std::string, std::string>>* based = nullptr,
+                      std::vector<std::string>* warnings = nullptr) {
     JsonThings reader(st, name, requires);
     reader.tables = tables;
     std::vector<std::pair<std::string, std::string>> all;   // (kind, file name), every name checked first
@@ -2199,6 +2220,7 @@ inline bool read_json(const std::string& folder, const std::string& name, const 
     palette = reader.palette;
     names = reader.names;
     if (based) *based = reader.based;
+    if (warnings) warnings->insert(warnings->end(), reader.warnings.begin(), reader.warnings.end());
     return true;
 }
 
@@ -2382,6 +2404,7 @@ inline void in_step_lines(const State& st, const std::string& name, const std::m
 inline bool apply_mod(State& st, const std::string& folder, const std::string& name, const std::vector<std::string>& requires,
                       int counts[4], Failure& fail, std::vector<std::pair<std::string, int>>& new_objects, const std::string& rel_folder = "") {
     const char* const TABLES[] = {"objects", "animations", "weapons", "sounds", "constants"};
+    std::vector<std::string> slips;   // the mistakes that are only warnings (WARNINGS), for the report's lines
     struct File {
         std::string table;
         Tsv tsv;
@@ -2415,11 +2438,21 @@ inline bool apply_mod(State& st, const std::string& folder, const std::string& n
                 fail.text = file + ": the column " + f.tsv.columns[i] + " twice";
                 return false;
             }
-        for (const std::string& c : f.tsv.columns)
-            if (std::find(f.keys.begin(), f.keys.end(), c) == f.keys.end() && !find_column(f.columns, f.ncol, c)) {
+        for (size_t i = 0; i < f.tsv.columns.size();) {
+            const std::string c = f.tsv.columns[i];
+            if (std::find(f.keys.begin(), f.keys.end(), c) != f.keys.end() || find_column(f.columns, f.ncol, c)) {
+                ++i;
+                continue;
+            }
+            if (!warning_only(Slip::UnknownColumn)) {
                 fail.text = file + ": no column " + c + " in " + t;
                 return false;
             }
+            slips.push_back(file + ": no column " + c + " in " + t + " - left out");   // the column dropped
+            f.tsv.columns.erase(f.tsv.columns.begin() + static_cast<long>(i));
+            for (auto& row : f.tsv.rows)
+                if (i < row.second.size()) row.second.erase(row.second.begin() + static_cast<long>(i));
+        }
         for (const std::string& k : f.keys)
             if (std::find(f.tsv.columns.begin(), f.tsv.columns.end(), k) == f.tsv.columns.end()) {
                 fail.text = file + ": the key column " + k + " is missing";
@@ -2443,7 +2476,7 @@ inline bool apply_mod(State& st, const std::string& folder, const std::string& n
     std::vector<std::pair<std::string, const Tsv*>> others;   // the tables' and RESTool's rows, whose things a base may name
     for (const File& f : files) others.emplace_back(f.table, &f.tsv);
     std::set<std::pair<std::string, std::string>> based;   // the mod's things a base names (they are used)
-    if (!read_json(folder, name, requires, st, manifest.order, json, st.palette, st.names, fail.text, others, &based)) return false;
+    if (!read_json(folder, name, requires, st, manifest.order, json, st.palette, st.names, fail.text, others, &based, &slips)) return false;
     if (!json_doubles(folder, st.palette, st.names, fail.text)) return false;
     for (auto& [t, tsv] : json) {
         File f;
@@ -2516,6 +2549,7 @@ inline bool apply_mod(State& st, const std::string& folder, const std::string& n
     // the report's lines after the mod's: what its manifest and folders keep for later, nDir below 1, the sizes taken
     // from pictures, then the warnings
     st.notes.clear();
+    for (const std::string& slip : slips) st.notes.push_back("warning: " + name + ": " + slip);
     for (const std::string& note : manifest.notes) st.notes.push_back(name + ":" + note);
     int values = 0;
     // What the game takes in silence but nothing uses, for the report's lines after those (docs/dev/mods.md "Links the
