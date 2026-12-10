@@ -413,6 +413,15 @@ std::vector<std::pair<std::string, std::wstring>> draw_layer_list() {
     return out;
 }
 
+// A dgVoodoo2 is among the layers the launcher lists (in draw\ or beside the exe): its Graphics list then leaves out the
+// line that adds one (options.cpp).
+bool draw_layer_has_dgvoodoo() {
+    list_layers();
+    for (const Layer& l : g_layers)
+        if (l.dgvoodoo && l.id != SYSTEM) return true;
+    return false;
+}
+
 // The launcher's dgVoodoo2 dialog (draw_voodoo.cpp) put a layer into draw\: the folders read again. A layer already
 // loaded keeps its DLL (the dialog never replaces the files of a loaded one), and the layer in use stays in use.
 void draw_layer_relist() {

@@ -44,6 +44,7 @@ std::string wholes_file(const char* path);   // wholes.cpp: a whole's kind switc
 std::string mods_scripts_file(const char* path);   // mods_scripts.cpp: the mods' joined scripts of the level, for maps\script\mods.lgc
 std::vector<std::pair<std::string, std::wstring>> draw_layer_list();   // draw_gateway.cpp: the layers, ours first
 std::string draw_layer_chosen();                                      // draw_gateway.cpp: the one chosen
+bool draw_layer_has_dgvoodoo();                                       // draw_gateway.cpp: a dgVoodoo2 is listed already
 void draw_layer_choose(const std::string& id);                        // draw_gateway.cpp: the launcher's OK
 std::string draw_layer_in_use();                                      // draw_gateway.cpp: for the log line
 bool draw_layer_active(std::string* device);   // draw_layer.cpp: LocoFixDraw draws, on which device
@@ -136,7 +137,8 @@ void fit_dropped_width(HWND list) {
 }
 
 // The Graphics list filled from the layers (draw_gateway.cpp), the chosen one picked, and last the line that opens the
-// window adding dgVoodoo2 ("Picture or stability problems? Try dgVoodoo2...").
+// window adding dgVoodoo2 ("Picture or stability problems? Try dgVoodoo2...") - only while the game has no dgVoodoo2:
+// with one listed the line would offer what is there (the picker then never gives the index past the layers).
 void fill_graphics(HWND list) {
     SendMessageW(list, CB_RESETCONTENT, 0, 0);
     g_layers = draw_layer_list();
@@ -146,7 +148,8 @@ void fill_graphics(HWND list) {
         SendMessageW(list, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(g_layers[i].second.c_str()));
         if (_stricmp(g_layers[i].first.c_str(), chosen.c_str()) == 0) pick = static_cast<int>(i);
     }
-    SendMessageW(list, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(launcher_text("voodoo_add", L"Picture or stability problems? Try dgVoodoo2...").c_str()));
+    if (!draw_layer_has_dgvoodoo())
+        SendMessageW(list, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(launcher_text("voodoo_add", L"Picture or stability problems? Try dgVoodoo2...").c_str()));
     SendMessageW(list, CB_SETCURSEL, pick, 0);
     g_pick = pick;
     fit_dropped_width(list);

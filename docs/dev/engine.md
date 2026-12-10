@@ -361,7 +361,7 @@ LocoFixDraw is supported), dgVoodoo2's"; the report's summary (`report.cpp`) has
 an update moves the dgVoodoo2 of an install up to v0.2.14 into `draw\dgVoodoo\`, release.md "What Setup does").
 
 **Adding dgVoodoo2 from the launcher** (`src/LocoFix/draw_voodoo.cpp`). The Graphics list's last line, "Picture or
-stability problems? Try dgVoodoo2..." (the dropped list made as wide as it), is no layer: picking it puts the list back on the layer it showed and opens a small window of three
+stability problems? Try dgVoodoo2..." (the dropped list made as wide as it; left out while a dgVoodoo2 is listed already, in `draw\` or beside the exe - `draw_layer_has_dgvoodoo`), is no layer: picking it puts the list back on the layer it showed and opens a small window of three
 steps for a player whose computer has trouble with LocoFixDraw - (1) "Open the page" opens dgVoodoo2's page in the
 player's browser (`ShellExecute`; no network request of ours), (2) "Choose the zip..." (a file window that starts in
 Downloads) or the zip dropped onto the window, (3) the zip is read: only its `MS\x86\DDraw.dll`, `MS\x86\D3DImm.dll`

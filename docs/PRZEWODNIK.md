@@ -1544,7 +1544,8 @@ przeniosła twoje dgVoodoo2 do `draw\dgVoodoo\`, więc możesz do niego wrócić
 wybrane DirectX 11 albo 12, aktualizacja sama wybrała je z powrotem.
 
 **Dodanie dgVoodoo2 z okienka startowego.** Ostatnia pozycja listy Grafika, **Kłopoty z obrazem lub
-stabilnością? Spróbuj dgVoodoo2...**, otwiera małe okno, które prowadzi przez całość:
+stabilnością? Spróbuj dgVoodoo2...**, otwiera małe okno, które prowadzi przez całość. Tej pozycji nie ma, gdy gra
+ma już dgVoodoo2: wtedy wystarczy wybrać z listy **dgVoodoo**:
 
 1. **Otwórz stronę** otwiera w twojej przeglądarce stronę dgVoodoo2,
    [dege.freeweb.hu/dgVoodoo2](https://dege.freeweb.hu/dgVoodoo2/). Pobierz tam najnowszy zip.

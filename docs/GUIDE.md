@@ -1583,7 +1583,8 @@ had into `draw\dgVoodoo\`, so you can go back to it in the list; if you had pick
 there, the update picked dgVoodoo2 for you again.
 
 **Adding dgVoodoo2 from the launcher.** The last line of the Graphics list, **Picture or stability problems? Try
-dgVoodoo2...**, opens a small window that walks you through it:
+dgVoodoo2...**, opens a small window that walks you through it. The line is there only while the game has no
+dgVoodoo2 yet; once one is in the list (as **dgVoodoo**), just pick it:
 
 1. **Open the page** opens dgVoodoo2's page, [dege.freeweb.hu/dgVoodoo2](https://dege.freeweb.hu/dgVoodoo2/),
    in your browser. Download its newest zip there.

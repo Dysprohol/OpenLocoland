@@ -2526,6 +2526,8 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       `layer.ini` and the settings OpenLocoland used up to v0.2.14), then the layer listed and picked
       (`draw_voodoo.cpp`, `options.cpp`, `draw_gateway.cpp` `draw_layer_relist`; engine.md "Adding dgVoodoo2 from the
       launcher"). Nothing is downloaded or run by us; a dgVoodoo2 already there is replaced only after a question.
+      The line is left out while the game has a dgVoodoo2 already (the maintainer, 2026-12-10: it offered what was
+      there).
   243. a car placed at a train's end in the editor with the army left to the game (the palette's ARMY row or the bar's
       marker at AS IN THE MISSIONS) joins that train and takes its army (`editor_edit.cpp` `army_left_to_game`,
       `couples_with`, `place_car`; editor-ground.md "Trains, the vehicles' palette, patrols"; the maintainer,
