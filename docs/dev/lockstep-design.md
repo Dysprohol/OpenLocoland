@@ -57,9 +57,9 @@ J -> H   PROOF <nonce_J, 16 bytes> <pub_J, 32 bytes> <proof_J, 32 bytes>
 H -> J   WELCOME <proof_H, 32 bytes>
            (or, after a 1 s pause, ERROR password, then close)
          -- from here on encrypted --
-H -> J   SETTINGS <seed> <speed in tenths> <money> <map hash> <language> <map path>
+H -> J   SETTINGS <seed> <speed in tenths> <money> <map hash> <map path>
 J -> H   READY
-           (or ERROR language <the joiner's language> / ERROR map, then close)
+           (or ERROR map, then close)
 ```
 
 The keys and proofs (`lan_auth.h`; `|` is concatenation, labels are their ASCII bytes without a terminator):

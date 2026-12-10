@@ -2477,11 +2477,6 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       picture ran 2 steps, reached the next turn's edge early, waited again - and the game stayed at half the pictures
       for the rest of the match (the host of the real match of 2026-12-09). The wait is left out; a stall of the
       machine itself is still caught up. `LOCOFIX_MP_HOLD=<ms>` (tests): one side stands still once at step 400.
-  230. the MULTIPLAYER page refuses two game languages in its handshake (`lan.cpp`, `language.cpp`): the host sends
-      its language with the settings, a joiner with another one answers `ERROR language`, and both pages say so in
-      words, naming the other player's language as the launcher's list names it (`LanTheirLanguage`,
-      `LanLanguageDiffers`; cs, de, hu, pl). Until now the lobby let them in and the match, after both games started
-      again, refused with a line of hashes. That check of the scripts' hashes stays as the guard.
   231. the custom maps page lists the maps by their titles from A to Z, POLIGON first (`custom_maps.cpp` `scan`): before,
       the maps kept the order `maps\custom.lst` had them in and only new ones came after it by folder name, so a page
       of many maps had no order a player could follow.
