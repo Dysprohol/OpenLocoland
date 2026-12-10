@@ -299,6 +299,16 @@ patrols"; since 2026-12-03), so the army chosen is the one the preview and the p
 by a train's end of another army took that train's colours. Drawn by the engine's own palettes (engine.md "Shared pictures and the armies' colours": `draw_vid_in`), so on a
 map whose player took another side's colour the preview follows it as the placed objects do (OURS red on a red-side map).
 
+**A window ends placing** (`editor_edit.cpp` `put_tool_down`; the maintainer's report of 2026-12-10: from the
+Vehicles palette to Train arrivals, the preview car kept hanging under the cursor, also while an entry was picked).
+Opening a window of another task - Mission settings, Train arrivals (also from its strip entry, which opens the panel
+without taking the bar), a factory's panel, the Menu, the Help - and Check the track put the Place tool (the bar's
+buildings, All objects, Vehicles) and the Decals brush down: the bar goes to Select, as the key 1 does, the preview
+is gone and a stroke or a line being laid ends. Every PICK on the map starts from one of these windows, so it never
+shows a preview. The tool does not come back when the window closes; the author takes it again. Only the palettes
+(All objects, Vehicles) keep it: what is picked there is the tool. One place does it, `editor_panel.cpp` `open()`
+for every window but the palette, and `check_track_start`.
+
 **The bar's Bridges** (the maintainer's wish of 2026-11-30). The upper row's empty cell, after Vehicles, is the Bridges
 tool: its icon two arches of the arched bridge in the bar's lit green (VID 958 frame 0, made at build time with the
 gamma the bar gives VID 939, so the rest of VID 958 - the row's pictures - keeps its colours); what it does is

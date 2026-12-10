@@ -2214,6 +2214,25 @@ void choose_entry(int i) {
     }
 }
 
+// A window or a mode that starts another task - Mission settings, Train arrivals, a factory's panel, the Menu, the
+// Help, Check the track; every PICK on the map starts from one of these windows - puts the placing down: the Place
+// tool (an object of the bar, of All objects or of Vehicles, with its preview under the cursor) and the Decals brush
+// give way to Select, as the key 1 takes it, so no preview hangs under the cursor while a point is picked and no click
+// places anything after the window closes. The tool does not come back by itself; the author picks it again. The
+// palettes (All objects, Vehicles) keep it: a pick there is what sets it.
+void put_tool_down() {
+    if (tool() != Tool::Place && tool() != Tool::Decals) return;
+    end_strokes("the tool put down");
+    end_line();
+    g_push_started = false;
+    for (int i = 0; i < ENTRY_COUNT; ++i)
+        if (ENTRIES[i].tool == Tool::Select) {
+            g_entry = i;
+            break;
+        }
+    patch::log("edit: the placing tool put down for a window or a pick - Select");
+}
+
 // The palette's entry (0 All objects, 1 Vehicles) takes the bar without opening the palette: the
 // object picked in the palette or the strip is placed with it.
 void take_palette_entry(int which) {
@@ -15694,6 +15713,7 @@ void check_track_start() {
         return;
     }
     g_check_on = true;
+    put_tool_down();
     MESSAGE("MsgCheckStart", "check the track: %d places to look at (J: the next)", static_cast<int>(list.size()));
     check_show(j, list, 0);
 }
@@ -23026,6 +23046,9 @@ void edit_pick_arrival(int what) {
 }
 
 bool edit_arrival_picking() { return g_arrival_pick != ArrivalPick::None; }
+
+// editor_panel.cpp's windows of another task put the placing down (put_tool_down).
+void edit_put_tool_down() { put_tool_down(); }
 
 // The Arrivals panel's + NEW: the next click on the map takes the new arrival's entry, and the arrival is made there
 // (arrivals_new_at); the right button or Esc go back to the panel and nothing is made.

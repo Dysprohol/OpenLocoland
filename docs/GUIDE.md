@@ -756,6 +756,10 @@ To add an arrival:
 4. The arrival is on the list - a train of ours, at the start, once. Open it to change who comes,
    when, how often and what it does. Ctrl+Z takes it away again.
 
+Opening this panel, Mission settings, a factory's panel, the Menu, the Help or Check the track puts
+down the object you were placing: the bar goes back to Select, and you pick the object again when you
+need it.
+
 ![The Arrivals list](img/arrivals-en.jpg)
 
 An arrival has one setting to a row. A new one starts as a train of ours that drives to a point.

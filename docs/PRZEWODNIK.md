@@ -737,6 +737,10 @@ Jak dodać przyjazd:
 4. Przyjazd jest na liście - pociąg naszych, na początku, raz. Otwórz go, żeby zmienić, kto przyjeżdża,
    kiedy, jak często i co robi. Ctrl+Z znów go zabiera.
 
+Otwarcie tego panelu, Ustawień misji, panelu fabryki, Menu, Pomocy albo Sprawdz tory odkłada
+obiekt do stawiania: pasek wraca do narzędzia Zaznacz, a obiekt wybierasz znowu, kiedy będzie
+potrzebny.
+
 ![Lista przyjazdów](img/arrivals-pl.jpg)
 
 Otwarty przyjazd ma po wierszu na każdą sprawę (nowy to pociąg naszych, który jedzie do punktu):

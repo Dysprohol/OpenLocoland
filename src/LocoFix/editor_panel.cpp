@@ -91,6 +91,7 @@ bool factory_has_back();
 void factory_open(void* factory);
 // editor_mission_panel.cpp: the Mission settings window
 void mission_panel_open();
+void edit_put_tool_down();   // editor_edit.cpp: the placing tool put down (Select)
 void mission_panel_draw(POINT mouse);
 bool mission_panel_message(UINT m, WPARAM w, POINT mouse);   // true when the window took it
 bool edit_ctrl_down();   // editor_edit.cpp: Ctrl held, as the editor knows it
@@ -1379,6 +1380,7 @@ void draw_search(POINT m) {
 // ---- input ----
 
 void open(Panel panel) {
+    if (panel != Panel::None && panel != Panel::Palette) edit_put_tool_down();   // a window of another task: no placing
     if (g_panel == Panel::Mission && panel != Panel::Mission) mission_panel_closed();
     if (panel == Panel::Mission && g_panel != Panel::Mission) mission_panel_open();
     g_panel = panel;
