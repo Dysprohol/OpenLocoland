@@ -18,10 +18,12 @@
 // the group MODS and army 0 by default.
 #include "patch.h"
 
+#include "editor_exchange.h"
 #include "editor_text.h"
 #include "mod_icons.h"
 #include "mods.h"
 #include "mods_merge.h"
+#include "mods_zips.h"
 #include "vid_shadow.h"
 
 #include <cctype>
@@ -77,6 +79,7 @@ std::string g_folder;   // the game folder, with a trailing backslash
 bool g_enabled = true;  // the launcher's box
 bool g_maps_only = false;   // the merge holds only the mods the maps bring along (the box not ticked)
 std::vector<std::string> g_source_notes;        // which copies of a mod were left (mods_merge::mod_sources)
+mods_zips::Result g_zips;                       // the zips of mods\ and maps\ taken in as the game started (mods_zips.h)
 std::vector<Mod> g_mods;
 std::string g_merged;   // objects.res with the mods; empty when no mod applies
 std::string g_problem;  // objects.res could not be read
@@ -827,6 +830,10 @@ void write_report(bool used) {
         for (const std::string& note : m.notes) std::fprintf(f, "%s\r\n", note.c_str());
     }
     for (const std::string& note : g_source_notes) std::fprintf(f, "%s\r\n", note.c_str());
+    if (!g_zips.lines.empty()) {   // docs/dev/mods.md "Mods as zips"
+        std::fprintf(f, "Zips in mods\\ and maps\\, taken in as the game started (before the mods above were applied):\r\n");
+        for (const std::string& line : g_zips.lines) std::fprintf(f, "%s\r\n", line.c_str());
+    }
     if (!g_order.empty()) {   // the order the mods were applied in: each after the mods it requires or can work with
         std::string order;
         for (const std::string& folder : g_order) order += (order.empty() ? "" : ", ") + folder;
@@ -1495,7 +1502,8 @@ int text_width(HWND line, const std::wstring& text, const std::wstring& note = s
     return size.cx + bold_size.cx;
 }
 
-// The line beside the box: the mods in use by their names, and how many were left out. With `line` given the names
+// The line beside the box: the mods in use by their names, and how many were left out (and how many zips of mods or
+// maps were not taken in, mods_zips.h: one note, "2 not loaded, zips not taken: 1 - see logs\mods.txt"). With `line` given the names
 // are as many as the line holds, then "and N more" - or, when not even one fits beside that, how many are in use:
 // every name of fifty mods ran past the line's end, cut with three dots, and nothing said how many there were (the
 // maintainer's question of 2026-12-03). The note of the mods left out is kept before the names: whole with the
@@ -1509,8 +1517,19 @@ std::wstring status_text(HWND line = nullptr) {
         else if (m.line.compare(0, 10, "not loaded") == 0) ++left_out;
     }
     g_status_note.clear();
-    if (names.empty() && !left_out) return launcher_text("mods_none", L"none in use");
-    const std::wstring failed = left_out ? counted("mods_failed", L"%1 not loaded - see logs\\mods.txt", left_out) : L"";
+    const size_t zips = g_zips.not_taken;
+    if (names.empty() && !left_out && !zips) return launcher_text("mods_none", L"none in use");
+    const auto note = [&](bool whole) {   // whole: with where to look, at its end
+        std::wstring out;
+        if (left_out)
+            out = whole && !zips ? counted("mods_failed", L"%1 not loaded - see logs\\mods.txt", left_out)
+                                 : counted("mods_failed_short", L"%1 not loaded", left_out);
+        if (zips)
+            out += (out.empty() ? L"" : L", ") + (whole ? counted("mods_zips", L"zips not taken: %1 - see logs\\mods.txt", zips)
+                                                        : counted("mods_zips_short", L"zips not taken: %1", zips));
+        return out;
+    };
+    const std::wstring failed = note(true);
     g_status_note = failed;
     const auto with_note = [](const std::wstring& text, const std::wstring& note) {
         return note.empty() ? text : text.empty() ? note : text + L"; " + note;
@@ -1530,7 +1549,7 @@ std::wstring status_text(HWND line = nullptr) {
     }
     const std::wstring count = counted("mods_count", L"%1 in use", names.size());
     if (failed.empty() || text_width(line, with_note(count, failed), failed) <= r.right) return with_note(count, failed);
-    g_status_note = counted("mods_failed_short", L"%1 not loaded", left_out);
+    g_status_note = note(false);
     return with_note(count, g_status_note);
 }
 
@@ -1838,6 +1857,17 @@ void install_sound_log() {
 void install_mods() {
     g_folder = patch::game_folder();
     g_enabled = read_enabled();
+    // the zips of mods and maps lying in mods\ and maps\ first, so their mods are merged in this start (mods_zips.h)
+    g_zips = mods_zips::take(g_folder, [](const mods_zips::Thing& t, std::string& line) {
+        std::vector<PackageFile> files;
+        for (const zipfile::Entry& e : t.data) files.push_back({e.name, e.data});
+        switch (exchange_take_map(files, line)) {
+        case ZipMap::Taken: return mods_zips::Outcome::Taken;
+        case ZipMap::Same: return mods_zips::Outcome::Same;
+        default: return mods_zips::Outcome::Waits;
+        }
+    });
+    for (const std::string& line : g_zips.lines) patch::log("mods: zip %s", line.c_str());
     merge();
     for (const Mod& m : g_mods) {
         patch::log("mods: %s: %s", m.folder.c_str(), m.line.c_str());
