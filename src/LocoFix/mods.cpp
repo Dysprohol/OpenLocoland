@@ -1374,17 +1374,43 @@ std::wstring counted(const char* key, const wchar_t* fallback, size_t n) {
     return text;
 }
 
-// The width of a text in the line's own font, in pixels.
-int text_width(HWND line, const std::wstring& text) {
+// The note of the mods left out, as the line shows it now (whole or short; empty with none left out): drawn bold and
+// red at the line's end (draw_status), so a mod that was not loaded is not missed among the names (paulevs's suggestion
+// on the project's Discord, 2026-12-07: before, the note was in the same black text as the names).
+std::wstring g_status_note;
+constexpr COLORREF NOTE_RED = RGB(200, 0, 0);
+
+// The line's font made bold (made once, from the font the dialog gave it).
+HFONT bold_font(HWND line) {
+    static HFONT bold = nullptr;
+    if (bold) return bold;
+    const HFONT font = reinterpret_cast<HFONT>(SendMessageW(line, WM_GETFONT, 0, 0));
+    LOGFONTW lf = {};
+    if (!font || !GetObjectW(font, sizeof lf, &lf)) return nullptr;
+    lf.lfWeight = FW_BOLD;
+    bold = CreateFontIndirectW(&lf);
+    return bold;
+}
+
+// The width of a text in the line's own font, in pixels; a note of the mods left out at its end in the bold font it
+// is drawn in.
+int text_width(HWND line, const std::wstring& text, const std::wstring& note = std::wstring()) {
     HDC dc = GetDC(line);
     if (!dc) return 0;
     const HFONT font = reinterpret_cast<HFONT>(SendMessageW(line, WM_GETFONT, 0, 0));
     const HGDIOBJ old = font ? SelectObject(dc, font) : nullptr;
-    SIZE size = {};
-    GetTextExtentPoint32W(dc, text.c_str(), static_cast<int>(text.size()), &size);
+    const bool noted = !note.empty() && text.size() >= note.size() && text.compare(text.size() - note.size(), note.size(), note) == 0;
+    const std::wstring plain = noted ? text.substr(0, text.size() - note.size()) : text;
+    SIZE size = {}, bold_size = {};
+    GetTextExtentPoint32W(dc, plain.c_str(), static_cast<int>(plain.size()), &size);
+    if (noted) {
+        const HFONT bold = bold_font(line);
+        if (bold) SelectObject(dc, bold);
+        GetTextExtentPoint32W(dc, note.c_str(), static_cast<int>(note.size()), &bold_size);
+    }
     if (old) SelectObject(dc, old);
     ReleaseDC(line, dc);
-    return size.cx;
+    return size.cx + bold_size.cx;
 }
 
 // The line beside the box: the mods in use by their names, and how many were left out. With `line` given the names
@@ -1400,8 +1426,10 @@ std::wstring status_text(HWND line = nullptr) {
         if (m.applied) names.push_back(wide(m.name, CP_UTF8));
         else if (m.line.compare(0, 10, "not loaded") == 0) ++left_out;
     }
+    g_status_note.clear();
     if (names.empty() && !left_out) return launcher_text("mods_none", L"none in use");
     const std::wstring failed = left_out ? counted("mods_failed", L"%1 not loaded - see logs\\mods.txt", left_out) : L"";
+    g_status_note = failed;
     const auto with_note = [](const std::wstring& text, const std::wstring& note) {
         return note.empty() ? text : text.empty() ? note : text + L"; " + note;
     };
@@ -1412,15 +1440,45 @@ std::wstring status_text(HWND line = nullptr) {
     };
     const std::wstring whole = with_note(joined(names.size()), failed);
     RECT r = {};
-    if (names.empty() || !line || !GetClientRect(line, &r) || r.right <= 0 || text_width(line, whole) <= r.right) return whole;
+    if (names.empty() || !line || !GetClientRect(line, &r) || r.right <= 0 || text_width(line, whole, failed) <= r.right) return whole;
     for (size_t shown = names.size() - 1; shown >= 1; --shown) {
         const std::wstring text =
             with_note(joined(shown) + L" " + counted("mods_more", L"and %1 more", names.size() - shown), failed);
-        if (text_width(line, text) <= r.right) return text;
+        if (text_width(line, text, failed) <= r.right) return text;
     }
     const std::wstring count = counted("mods_count", L"%1 in use", names.size());
-    if (failed.empty() || text_width(line, with_note(count, failed)) <= r.right) return with_note(count, failed);
-    return with_note(count, counted("mods_failed_short", L"%1 not loaded", left_out));
+    if (failed.empty() || text_width(line, with_note(count, failed), failed) <= r.right) return with_note(count, failed);
+    g_status_note = counted("mods_failed_short", L"%1 not loaded", left_out);
+    return with_note(count, g_status_note);
+}
+
+// The line drawn (SS_OWNERDRAW): its text as a static draws it, the note of the mods left out bold and red at its end.
+void draw_status(const DRAWITEMSTRUCT* d) {
+    const int length = GetWindowTextLengthW(d->hwndItem);
+    std::wstring text(static_cast<size_t>(length) + 1, L'\0');
+    text.resize(static_cast<size_t>(GetWindowTextW(d->hwndItem, text.data(), length + 1)));
+    const std::wstring& note = g_status_note;
+    const bool noted = !note.empty() && text.size() >= note.size() && text.compare(text.size() - note.size(), note.size(), note) == 0;
+    const std::wstring plain = noted ? text.substr(0, text.size() - note.size()) : text;
+    RECT r = d->rcItem;
+    FillRect(d->hDC, &r, GetSysColorBrush(COLOR_BTNFACE));
+    SetBkMode(d->hDC, TRANSPARENT);
+    const HFONT font = reinterpret_cast<HFONT>(SendMessageW(d->hwndItem, WM_GETFONT, 0, 0));
+    const HGDIOBJ old = font ? SelectObject(d->hDC, font) : nullptr;
+    const UINT how = DT_LEFT | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS;
+    SetTextColor(d->hDC, GetSysColor(COLOR_WINDOWTEXT));
+    if (!plain.empty()) {
+        DrawTextW(d->hDC, plain.c_str(), static_cast<int>(plain.size()), &r, how);
+        SIZE size = {};
+        GetTextExtentPoint32W(d->hDC, plain.c_str(), static_cast<int>(plain.size()), &size);
+        r.left += size.cx;
+    }
+    if (noted && r.left < r.right) {
+        if (const HFONT bold = bold_font(d->hwndItem)) SelectObject(d->hDC, bold);
+        SetTextColor(d->hDC, NOTE_RED);
+        DrawTextW(d->hDC, note.c_str(), static_cast<int>(note.size()), &r, how);
+    }
+    if (old) SelectObject(d->hDC, old);
 }
 
 void relabel(HWND dialog) {
@@ -1444,7 +1502,7 @@ void add_row(HWND dialog) {
     SendMessageW(box, WM_SETFONT, font, FALSE);
     SendMessageW(box, BM_SETCHECK, g_enabled ? BST_CHECKED : BST_UNCHECKED, 0);
     r = dialog_rect(dialog, 60, ROW_Y + 1, 120, 9);
-    HWND line = CreateWindowExW(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE | SS_LEFT | SS_NOPREFIX | SS_ENDELLIPSIS,
+    HWND line = CreateWindowExW(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE | SS_OWNERDRAW | SS_NOPREFIX,   // draw_status
                                 r.left, r.top, r.right - r.left, r.bottom - r.top, dialog,
                                 reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_MODS_STATUS)), instance, nullptr);
     SendMessageW(line, WM_SETFONT, font, FALSE);
@@ -1452,6 +1510,10 @@ void add_row(HWND dialog) {
 }
 
 INT_PTR CALLBACK launcher_proc(HWND dialog, UINT m, WPARAM w, LPARAM l) {
+    if (m == WM_DRAWITEM && w == ID_MODS_STATUS) {
+        draw_status(reinterpret_cast<const DRAWITEMSTRUCT*>(l));
+        return TRUE;
+    }
     if (m == WM_COMMAND && LOWORD(w) == IDOK && GetDlgItem(dialog, ID_MODS)) {
         g_enabled = IsDlgButtonChecked(dialog, ID_MODS) == BST_CHECKED;
         save_enabled();

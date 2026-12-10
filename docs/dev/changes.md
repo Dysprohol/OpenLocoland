@@ -2485,6 +2485,8 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
   231. the custom maps page lists the maps by their titles from A to Z, POLIGON first (`custom_maps.cpp` `scan`): before,
       the maps kept the order `maps\custom.lst` had them in and only new ones came after it by folder name, so a page
       of many maps had no order a player could follow.
+  232. the launcher's Mods line shows the note of the mods not loaded in bold red at its end (`mods.cpp` `draw_status`):
+      in the same black text as the names of the mods in use it was easy to miss. Nothing changes while every mod loads.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

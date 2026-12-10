@@ -837,7 +837,10 @@ under the cursor while the Place tool holds a mod's type or the selection holds 
 **Switching mods off.** The launcher's row under Cheat keys and All missions: the box **Mods** (ticked by
 default) and beside it the names of the mods in use - as many as the line holds, then "and N more", or "N in
 use" when not even one fits (`status_text`; every name of fifty mods ran past the line's end; checked in the rig on
-2026-12-03 with 2, 12 and 50 mods, two of them not loaded, in English, Polish, Russian and German). The whole list
+2026-12-03 with 2, 12 and 50 mods, two of them not loaded, in English, Polish, Russian and German). The note of the
+mods not loaded ("1 not loaded - see logs\mods.txt") ends the line in bold red since 2026-12-10, the names before it as
+before (the line is drawn by `draw_status`, SS_OWNERDRAW; paulevs's suggestion on the project's Discord: in the same
+black text a mod left out was easy to miss); nothing changes while every mod loads. The whole list
 is on the menu's MODS page and in `logs\mods.txt`. Unticked, the game starts as if there were no mods in
 `mods\` - the game's own objects.res, the names and the palette as they were, and a map's mods' objects left
 out as above, and no mod's ground textures in the editor - but the mods the maps bring along stay in use (above), their
