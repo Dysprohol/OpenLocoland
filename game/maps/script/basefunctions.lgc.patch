@@ -1,6 +1,16 @@
 --- maps/script/basefunctions.lgc
 +++ maps/script/basefunctions.lgc
-@@ -220,3 +220,7 @@
+@@ -144,6 +144,9 @@
+ GetDifficulty()
+ {
+   int i=0,j=0;
++#ifdef PVP
++  return 2;   // DIFF_NORMAL: in a match the same on both machines, not this player's registry
++#endif
+   i=GetReg("SOFTWARE\\Gromada\\steam\\Players","pd","0");
+   j=GetReg("SOFTWARE\\Gromada\\steam\\Players","d"+itoa(i),"2");
+   return j;
+@@ -220,3 +223,7 @@
     int file;
 +#ifdef OBJECTIVES_FILE
 +   file=FOpen(OBJECTIVES_FILE);
