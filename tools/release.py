@@ -27,6 +27,10 @@ r"""Builds the release: build\release\Setup.exe, the installer of OpenLocoland.
    build\release\Setup.zip - Setup.exe at the zip's root, as the launcher's update check
    (update_check.cpp, PREFER_SETUP_ZIP) expects it. Not a release asset unless the maintainer makes
    it one; the one-file Setup.exe stays the asset every installed launcher finds.
+6. with --x86 <python> (off by default) also a 32-bit Setup, build\release\Setup-x86.exe: the same
+   installer, payload, version resource and manifest frozen by a 32-bit Python 3.13 (a venv of its own
+   with the pinned packages, docs/dev/release.md "A 32-bit Setup"), so it runs on a 32-bit Windows too.
+   The game is 32-bit already; only Setup was not. Setup.exe is built first and comes out the same.
 """
 import argparse
 import os
@@ -237,11 +241,63 @@ def pack_zip(folder, zip_path):
                 z.write(path, safe_relpath(path, folder).replace(os.sep, "/"))
 
 
+def pins():
+    """The packages pinned in tools/requirements-release.txt: {name: version}."""
+    found = {}
+    with open(os.path.join(REPO, "tools", "requirements-release.txt"), encoding="utf-8") as f:
+        for line in f:
+            line = line.split("#")[0].strip()
+            if "==" in line:
+                name, ver = line.split("==")
+                found[name.strip().lower()] = ver.strip()
+    return found
+
+
+# Pinned packages the 32-bit build does without: they are the developers' tools (tools/requirements.txt), no module
+# of Setup imports them (the 64-bit Setup holds nothing of them either), and they have no 32-bit wheel for
+# Python 3.13 (capstone 5.0.9: 2026-12-10).
+X86_NOT_NEEDED = {"capstone"}
+
+
+def check_x86(python):
+    """`python` (--x86) is a 32-bit Python of the same version as this one, with every pinned package (but
+    X86_NOT_NEEDED) at its pinned version: else the release stops, before anything is frozen."""
+    probe = ("import importlib.metadata as m, json, struct, sys\n"
+             "names = json.loads(sys.argv[1])\n"
+             "def v(n):\n"
+             "    try: return m.version(n)\n"
+             "    except m.PackageNotFoundError: return None\n"
+             "print(json.dumps([list(sys.version_info[:3]), struct.calcsize('P') * 8, {n: v(n) for n in names}]))")
+    import json
+    wanted = pins()
+    try:
+        out = subprocess.run([python, "-I", "-c", probe, json.dumps(sorted(wanted))], capture_output=True, text=True,
+                             check=True).stdout
+    except (OSError, subprocess.CalledProcessError) as e:
+        sys.exit(f"--x86 {python}: does not run ({e})")
+    ver, bits, found = json.loads(out)
+    if bits != 32:
+        sys.exit(f"--x86 {python}: a {bits}-bit Python, not a 32-bit one")
+    if tuple(ver) != tuple(sys.version_info[:3]):
+        sys.exit(f"--x86 {python}: Python {'.'.join(map(str, ver))}, not {'.'.join(map(str, sys.version_info[:3]))} "
+                 "as the 64-bit build's")
+    wrong = [f"{n} {found[n] or 'missing'} (pinned {v})" for n, v in sorted(wanted.items())
+             if n not in X86_NOT_NEEDED and (found[n] or "").lower() != v.lower()]
+    if wrong:
+        sys.exit(f"--x86 {python}: not the pinned packages of tools/requirements-release.txt: {', '.join(wrong)}")
+
+
 def main():
-    p = argparse.ArgumentParser(description="Builds build\\release\\Setup.exe (and with --zip Setup.zip).")
+    p = argparse.ArgumentParser(description="Builds build\\release\\Setup.exe (and with --zip Setup.zip, with --x86 "
+                                            "Setup-x86.exe).")
     p.add_argument("--zip", action="store_true",
                    help="also the one-folder Setup packed as build\\release\\Setup.zip (not a release asset by default)")
+    p.add_argument("--x86", metavar="PYTHON",
+                   help="also a 32-bit Setup, build\\release\\Setup-x86.exe, frozen by this 32-bit Python (python.exe "
+                        "of a venv with the pinned packages)")
     a = p.parse_args()
+    if a.x86:
+        check_x86(a.x86)
     ver = version()
     print(f"OpenLocoland {ver}")
     dll = build_locofix.build(os.path.join(OUT, "LocoFix"), ver)
@@ -256,11 +312,11 @@ def main():
     version_resource(ver, version_file)
     with open(manifest, "w", encoding="utf-8") as f:
         f.write(MANIFEST)
-    def freeze(shape, dist, workpath):
+    def freeze(shape, dist, workpath, python=sys.executable):
         # in two steps, the spec file between them: PyInstaller's command line can leave modules out, but
         # not files a hook collects (UNUSED_DATA)
         os.makedirs(workpath, exist_ok=True)
-        subprocess.run([sys.executable, "-m", "PyInstaller.utils.cliutils.makespec", shape, "--windowed",
+        subprocess.run([python, "-m", "PyInstaller.utils.cliutils.makespec", shape, "--windowed",
                         "--noupx", "--version-file", version_file, "--manifest", manifest,
                         "--name", "Setup", "--specpath", workpath,
                         "--paths", tools, "--add-data", f"{payload_zip}{os.pathsep}.",
@@ -276,7 +332,7 @@ def main():
                             f".startswith({UNUSED_DATA!r})]\npyz = PYZ(")
         with open(spec, "w", encoding="utf-8") as f:
             f.write(text)
-        subprocess.run([sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean",
+        subprocess.run([python, "-m", "PyInstaller", "--noconfirm", "--clean",
                         "--distpath", dist, "--workpath", workpath, spec], check=True,
                        # a fixed hash seed: with a random one PyInstaller writes base_library.zip's entries
                        # in another order each time (the release workflow's Setup is compared with a local one)
@@ -290,6 +346,14 @@ def main():
         zip_path = os.path.join(OUT, "Setup.zip")
         pack_zip(os.path.join(onedir, "Setup"), zip_path)
         print(f"{zip_path}: {os.path.getsize(zip_path) / 1e6:.1f} MB (one folder; not a release asset by default)")
+    if a.x86:
+        # frozen into a folder of its own (the same name, Setup, so the spec and the archive are made as the
+        # 64-bit one's), then moved beside Setup.exe under its own name
+        x86 = os.path.join(OUT, "x86")
+        freeze("--onefile", x86, os.path.join(OUT, "pyinstaller-x86"), a.x86)
+        setup_x86 = os.path.join(OUT, "Setup-x86.exe")
+        os.replace(os.path.join(x86, "Setup.exe"), setup_x86)
+        print(f"{setup_x86}: {os.path.getsize(setup_x86) / 1e6:.1f} MB, 32-bit, version {ver}")
 
 
 if __name__ == "__main__":
