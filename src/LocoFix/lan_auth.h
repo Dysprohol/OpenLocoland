@@ -43,10 +43,12 @@ constexpr DWORD FIRST_MS = 5000, HANDSHAKE_MS = 15000;
 class Deadline {
 public:
     explicit Deadline(DWORD ms) : end_(GetTickCount() + ms) {}
-    // Waits until s has something to read (or is closed); false when the time is up first.
+    // Waits until s has something to read (or is closed); false when the time is up first. With the time already up
+    // it still looks once without waiting: what came while this machine stood (a window dragged, the computer asleep)
+    // is read, not taken for silence.
     bool readable(SOCKET s) const {
-        const LONG left = static_cast<LONG>(end_ - GetTickCount());
-        if (left <= 0) return false;
+        LONG left = static_cast<LONG>(end_ - GetTickCount());
+        if (left < 0) left = 0;
         fd_set set;
         FD_ZERO(&set);
         FD_SET(s, &set);
