@@ -68,6 +68,7 @@
 #include <deque>
 #include <iterator>
 #include <limits>
+#include <list>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -912,34 +913,46 @@ void fail(const char* why) {
 // --mp-key: both sides prove they have the match key and agree on the keys of the records (lan_auth.h,
 // docs/dev/lockstep-design.md section 3). The host sends "OLM2", its nonce and an X25519 public key of this connection
 // alone; the joiner its nonce, its public key and its proof; the host its proof - HMACs of the match key over both
-// nonces and both public keys. Host: false when the one who connected has no right proof (it is dropped, the host
-// waits for the next); joiner: the match ends.
+// nonces and both public keys. Host: one who connected without a right proof is dropped, the host waits for the
+// others and the next; joiner: the match ends.
 constexpr size_t PUB = x25519::SIZE;
 std::string match_transcript(const uint8_t* nh, const uint8_t* nj, const uint8_t* ph, const uint8_t* pj) {
     using lan_auth::bytes;
     return bytes(nh, lan_auth::NONCE) + bytes(nj, lan_auth::NONCE) + bytes(ph, PUB) + bytes(pj, PUB);
 }
-bool host_proof(SOCKET) {
-    uint8_t nh[lan_auth::NONCE], mine[PUB], pub[PUB], in[lan_auth::NONCE + PUB + 32], expect[32], proof[32], secret[PUB];
-    if (!lan_auth::random(nh, sizeof nh) || !lan_auth::key_pair(mine, pub)) return false;
+// The host's side, for one who connected: several are proved at once (connect_peer), each its answer within
+// lan_auth::FIRST_MS of the accept - one who connects again and again, or sends slowly, keeps nobody else out.
+struct Joiner {
+    SOCKET s = INVALID_SOCKET;
+    std::string ip;
+    DWORD at = 0;   // the accept
+    uint8_t nh[lan_auth::NONCE], mine[PUB], pub[PUB], in[lan_auth::NONCE + PUB + 32];
+    size_t got = 0;   // of in
+};
+bool send_to(SOCKET s, const void* p, int n) { return send(s, static_cast<const char*>(p), n, 0) == n; }
+void forget(Joiner& j) {   // its private key with it
+    SecureZeroMemory(j.mine, sizeof j.mine);
+    if (j.s != INVALID_SOCKET) closesocket(j.s);
+    j.s = INVALID_SOCKET;
+}
+bool host_hello(Joiner& j) {   // "OLM2", the nonce, the public key of this connection
+    if (!lan_auth::random(j.nh, sizeof j.nh) || !lan_auth::key_pair(j.mine, j.pub)) return false;
     char head[4 + lan_auth::NONCE + PUB];
     std::memcpy(head, "OLM2", 4);
-    std::memcpy(head + 4, nh, sizeof nh);
-    std::memcpy(head + 4 + lan_auth::NONCE, pub, PUB);
-    const lan_auth::Deadline first(lan_auth::FIRST_MS);   // the joiner's answer is all of its handshake: FIRST_MS for it
-    bool ok = send_all(head, sizeof head) && recv_all(in, sizeof in, &first);
-    std::string t;
-    if (ok) {
-        t = match_transcript(nh, in, pub, in + lan_auth::NONCE);
-        lan_auth::mac(g_key, lan_auth::MATCH_JOIN, t, "", expect);
-        ok = lan_auth::same(in + lan_auth::NONCE + PUB, expect, 32);
-    }
+    std::memcpy(head + 4, j.nh, sizeof j.nh);
+    std::memcpy(head + 4 + lan_auth::NONCE, j.pub, PUB);
+    return send_to(j.s, head, sizeof head);
+}
+bool host_proof(Joiner& j) {   // all of the joiner's answer is in: its proof right, ours sent, the records' keys agreed
+    uint8_t expect[32], proof[32], secret[PUB];
+    const std::string t = match_transcript(j.nh, j.in, j.pub, j.in + lan_auth::NONCE);
+    lan_auth::mac(g_key, lan_auth::MATCH_JOIN, t, "", expect);
+    bool ok = lan_auth::same(j.in + lan_auth::NONCE + PUB, expect, 32);
     if (ok) {
         lan_auth::mac(g_key, lan_auth::MATCH_HOST, t, "", proof);
-        ok = send_all(proof, sizeof proof) && lan_auth::secret(mine, in + lan_auth::NONCE, secret) &&
+        ok = send_to(j.s, proof, sizeof proof) && lan_auth::secret(j.mine, j.in + lan_auth::NONCE, secret) &&
              g_ch.start(g_key, lan_auth::MATCH_KEY_HOST, lan_auth::MATCH_KEY_JOIN, secret, t, true);
     }
-    SecureZeroMemory(mine, sizeof mine);
     SecureZeroMemory(secret, sizeof secret);
     return ok;
 }
@@ -992,30 +1005,80 @@ void connect_peer() {
         a.sin_family = AF_INET;
         a.sin_port = htons(static_cast<u_short>(g_port));
         a.sin_addr.s_addr = htonl(INADDR_ANY);
-        if (bind(ls, reinterpret_cast<sockaddr*>(&a), sizeof a) != 0 || listen(ls, 1) != 0) fail("the port could not be opened");
+        if (bind(ls, reinterpret_cast<sockaddr*>(&a), sizeof a) != 0 || listen(ls, 8) != 0) fail("the port could not be opened");
         patch::log("mp: waiting for the other player on port %d", g_port);
-        for (;;) {   // with --mp-key: until one who proves the key comes
-            const DWORD spent = GetTickCount() - start;
-            if (spent >= 120000) fail("no other player came within 120 s");
+        // With --mp-key: until one who proves the key comes, all of it within COME_MS - up to MAX_JOINERS connections
+        // in their proofs at once, MAX_FROM_ONE from one address (more are closed at once).
+        constexpr DWORD COME_MS = 120000;
+        constexpr size_t MAX_JOINERS = 8, MAX_FROM_ONE = 2;
+        std::list<Joiner> pending;   // in place: a private key is never copied
+        DWORD refused_said = start - 10000;
+        while (g_sock == INVALID_SOCKET) {
+            DWORD now = GetTickCount();
+            if (now - start >= COME_MS) fail("no other player came within 120 s");
+            DWORD wait = COME_MS - (now - start);
             fd_set set;
-            const DWORD left = 120000 - spent;
-            timeval tv = {static_cast<long>(left / 1000), static_cast<long>(left % 1000) * 1000};
             FD_ZERO(&set);
             FD_SET(ls, &set);
-            if (select(0, &set, nullptr, nullptr, &tv) <= 0) fail("no other player came within 120 s");
+            for (const Joiner& j : pending) {
+                FD_SET(j.s, &set);
+                const DWORD left = now - j.at >= lan_auth::FIRST_MS ? 0 : lan_auth::FIRST_MS - (now - j.at);
+                if (left < wait) wait = left;
+            }
+            timeval tv = {static_cast<long>(wait / 1000), static_cast<long>(wait % 1000) * 1000};
+            if (select(0, &set, nullptr, nullptr, &tv) < 0) fail("no connection");
+            now = GetTickCount();
+            for (auto it = pending.begin(); it != pending.end();) {   // the answers as they come
+                Joiner& j = *it;
+                const char* why = nullptr;
+                if (FD_ISSET(j.s, &set)) {
+                    const int k = recv(j.s, reinterpret_cast<char*>(j.in) + j.got, static_cast<int>(sizeof j.in - j.got), 0);
+                    if (k <= 0) why = "closed the connection";
+                    else if ((j.got += k) == sizeof j.in) {
+                        if (host_proof(j)) {
+                            g_sock = j.s;
+                            j.s = INVALID_SOCKET;
+                            forget(j);
+                            pending.erase(it);
+                            break;
+                        }
+                        why = "did not prove the match key";
+                    }
+                }
+                if (!why && now - j.at >= lan_auth::FIRST_MS) why = "did not prove the match key within the time";
+                if (why) {
+                    patch::log("mp: %s %s - dropped", j.ip.c_str(), why);
+                    forget(j);
+                    it = pending.erase(it);
+                } else {
+                    ++it;
+                }
+            }
+            if (g_sock != INVALID_SOCKET || !FD_ISSET(ls, &set)) continue;
             sockaddr_in from = {};
             int n = sizeof from;
-            g_sock = accept(ls, reinterpret_cast<sockaddr*>(&from), &n);
-            if (g_sock == INVALID_SOCKET || !g_keyed) break;
-            DWORD proof_ms = 15000;
-            setsockopt(g_sock, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&proof_ms), sizeof proof_ms);
-            if (host_proof(g_sock)) break;
+            const SOCKET c = accept(ls, reinterpret_cast<sockaddr*>(&from), &n);
+            if (c == INVALID_SOCKET) continue;
+            if (!g_keyed) { g_sock = c; break; }   // the tests' match: the connection as it comes
             char ip[INET_ADDRSTRLEN] = {};
             inet_ntop(AF_INET, &from.sin_addr, ip, sizeof ip);
-            patch::log("mp: %s did not prove the match key within %u s - dropped", ip, lan_auth::FIRST_MS / 1000);
-            closesocket(g_sock);
-            g_sock = INVALID_SOCKET;
+            size_t same = 0;
+            for (const Joiner& j : pending) same += j.ip == ip;
+            if (pending.size() >= MAX_JOINERS || same >= MAX_FROM_ONE) {
+                if (now - refused_said >= 10000) {   // said once in a while: a flood does not fill the log
+                    patch::log("mp: %s refused - %u proofs at once at most, %u from one address", ip, static_cast<unsigned>(MAX_JOINERS),
+                               static_cast<unsigned>(MAX_FROM_ONE));
+                    refused_said = now;
+                }
+                closesocket(c);
+                continue;
+            }
+            pending.emplace_back();
+            Joiner& j = pending.back();
+            j.s = c, j.ip = ip, j.at = now;
+            if (!host_hello(j)) { forget(j); pending.pop_back(); }
         }
+        for (Joiner& j : pending) forget(j);   // the others who were still proving
         closesocket(ls);
     } else {
         addrinfo hints = {}, *res = nullptr;
