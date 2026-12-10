@@ -222,7 +222,8 @@ destroyed. Commands and the hash name objects by these numbers.
   is never waited for; a slower one makes the turns wait. The other machine is at most DELAY turns ahead, so a
   packet for a turn before the one waited for or more than DELAY + 1 turns ahead ends the match. Until protocol 7
   a turn waited for the other machine's packet of the same turn, whatever DELAY: every turn took the network's
-  one-way time on top of its 64 ms. Nothing for 60 s ends the match.
+  one-way time on top of its 64 ms. A turn whose packet has not come 60 s after it began to wait ends the match:
+  chat lines in between, or a record sent a byte at a time, do not make the wait longer (`turn_deadline`).
 - **The simulation's pace is apart from the picture** (`run_steps` in place of `GameWorld_Run`): a wall-clock
   accumulator decides how many 16 ms steps are due in a frame, 1 to 4; only the first pass of the frame draws.
   Before a pass that starts a turn, the other machine's packet is checked without waiting; when it is not there

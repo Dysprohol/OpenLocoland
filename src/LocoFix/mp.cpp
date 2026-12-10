@@ -966,13 +966,15 @@ void join_proof() {
 }
 
 // One record of the other machine, as it was sent: the match ends when it is not one or (--mp-key) its tag is wrong.
-std::string recv_message(const char* what) {
+// by: all of it by then (a turn's wait, below), or the match ends as when nothing came.
+std::string recv_message(const char* what, const lan_auth::Deadline* by = nullptr) {
     uint8_t len[2];
-    if (!recv_all(len, 2)) fail(what);
+    const char* late = "nothing from the other player for 60 s";
+    if (!recv_all(len, 2, by)) fail(by && by->over() ? late : what);
     const unsigned n = len[0] | static_cast<unsigned>(len[1]) << 8;
     if (n == 0 || n > MAX_RECORD) fail("the other player sent a message that is not one");
     std::string m(g_ch.body(n), '\0');
-    if (!recv_all(&m[0], static_cast<int>(m.size()))) fail(what);
+    if (!recv_all(&m[0], static_cast<int>(m.size()), by)) fail(by && by->over() ? late : what);
     if (!g_ch.open(len, m)) fail("a message of the other player was changed on the way (its tag is wrong)");
     return m;
 }
@@ -1327,9 +1329,20 @@ void chat_add(const std::string& text, ChatKind kind) {
     }
 }
 
-// One packet of the other machine: a turn's (accept_packet) or a chat line.
-void read_packet(unsigned turn_now) {
-    const std::string m = recv_message("the other player is gone (receive)");
+// The other machine's packet a turn waits for must come within TURN_WAIT_MS of the turn's first look for it: chat
+// lines in between, or a record sent a byte at a time, make that no longer (only a turn's packet moves the match on).
+constexpr DWORD TURN_WAIT_MS = 60000;
+unsigned g_waiting_turn = ~0u;
+DWORD g_waiting_since = 0;
+lan_auth::Deadline turn_deadline(unsigned turn) {
+    if (turn != g_waiting_turn) { g_waiting_turn = turn; g_waiting_since = GetTickCount(); }
+    const DWORD spent = GetTickCount() - g_waiting_since;
+    return lan_auth::Deadline(spent >= TURN_WAIT_MS ? 0 : TURN_WAIT_MS - spent);
+}
+
+// One packet of the other machine: a turn's (accept_packet) or a chat line, all of it by the turn's deadline.
+void read_packet(unsigned turn_now, const lan_auth::Deadline& by) {
+    const std::string m = recv_message("the other player is gone (receive)", &by);
     PacketHead h;
     if (m.size() < sizeof h) fail("the other player is gone (receive)");
     std::memcpy(&h, m.data(), sizeof h);
@@ -1364,6 +1377,15 @@ void exchange(unsigned turn, unsigned step, uint32_t hash, std::vector<Command>&
         send_message(&bad, sizeof bad, many.data(), static_cast<int>(many.size() * sizeof(Command)));
     }
     if (evil_test() == 5 && turn == 50) g_ch.spoil_next = true;   // LOCOFIX_MP_EVILTEST=5: a record changed on the way
+    if (evil_test() == 7 && turn == 50) {   // LOCOFIX_MP_EVILTEST=7: only chat lines from here on, no turn
+        patch::log("mp: EVILTEST 7 - chat lines only, one a second, no more turns");
+        const std::string line = "EVILTEST 7";
+        const PacketHead ch = {CHAT_MAGIC, 0, 0, 0, static_cast<uint32_t>(line.size())};
+        for (;;) {
+            if (!send_message(&ch, sizeof ch, line.data(), static_cast<int>(line.size()))) fail("the other player is gone (send)");
+            Sleep(1000);
+        }
+    }
     for (const std::string& line : g_chat_out) {   // the chat lines written since the last turn, before its packet
         const PacketHead ch = {CHAT_MAGIC, 0, 0, 0, static_cast<uint32_t>(line.size())};
         if (!send_message(&ch, sizeof ch, line.data(), static_cast<int>(line.size()))) fail("the other player is gone (send)");
@@ -1376,9 +1398,10 @@ void exchange(unsigned turn, unsigned step, uint32_t hash, std::vector<Command>&
     if (turn < DELAY) return;   // the first turns run no commands of the other machine: nothing to wait for
     LARGE_INTEGER from, to;
     QueryPerformanceCounter(&from);
+    const lan_auth::Deadline by = turn_deadline(turn);
     while (g_received.find(turn - DELAY) == g_received.end()) {   // the packet with the other machine's commands for this turn
-        if (!net_wait(60000)) fail("nothing from the other player for 60 s");
-        read_packet(turn);
+        if (!by.readable(g_sock)) fail("nothing from the other player for 60 s");
+        read_packet(turn, by);
     }
     QueryPerformanceCounter(&to);
     const int64_t waited = to.QuadPart - from.QuadPart;
@@ -1472,7 +1495,8 @@ unsigned fuzz_rand() { g_fuzz = g_fuzz * 1103515245u + 12345u; return (g_fuzz >>
 // factory, unknown types and acts, too many arguments, a car of another train, the other side's unit selected. Every
 // one must be left out (REJECT) or not decode (SKIP), alike on both machines, and nothing may crash.
 // =2: one packet for a turn far ahead (the match must end: "out of turn"); =3: a Hello whose texts have no end;
-// =4: one packet with more commands than a turn takes (the match must end).
+// =4: one packet with more commands than a turn takes (the match must end); =7: from turn 50 on only chat lines, one
+// a second, and no turn's packet (the other side must end after 60 s: chat does not keep a match alive).
 int evil_test() {
     static int mode = -1;
     if (mode < 0) { char v[16] = {}; mode = GetEnvironmentVariableA("LOCOFIX_MP_EVILTEST", v, sizeof v) && v[0] ? v[0] - '0' : 0; }
@@ -1824,9 +1848,10 @@ bool turn_ready() {
     if (step % TURN_STEPS != 0) return true;
     const unsigned turn = step / TURN_STEPS;
     if (turn < DELAY) return true;
+    const lan_auth::Deadline by = turn_deadline(turn);
     while (g_received.find(turn - DELAY) == g_received.end()) {
-        if (!net_wait(0)) return false;
-        read_packet(turn);
+        if (by.over() || !net_wait(0)) return false;   // a flood of chat lines does not hold the picture either
+        read_packet(turn, by);
     }
     return true;
 }
