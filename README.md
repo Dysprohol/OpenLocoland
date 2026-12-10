@@ -7,10 +7,11 @@
 **Locoland** (Gromada, 2003) is a little-known strategy game about armed trains: you lay track,
 send out locomotives with cannons and rocket launchers, and drive the invaders out of a land of
 living trains. **OpenLocoland** is an open, maintained version of it for today's Windows: it runs in a
-window or on full screen in any resolution, plays well on a wide screen and fixes some of the old
-crashes and bugs. It has a **map editor inside the game** (work in progress), so you can make your own
-missions and share them, and the first steps of **mod support**: your own units, pictures and sounds
-in a folder.
+window or on full screen in any resolution, draws the picture with a drawing layer of its own, plays
+well on a wide screen and fixes some of the old crashes and bugs. It has a **map editor inside the
+game** (work in progress), so you can make your own missions and share them, the first steps of **mod
+support**: your own units, pictures, sounds and scripts in a folder, and a first, **experimental
+multiplayer**: two players against each other on one local network.
 
 It is an unofficial fan project, not affiliated with the rights holders of Locoland. It does not
 contain the game: you need your own copy of
@@ -22,6 +23,8 @@ together from it on your computer. Your Steam game stays untouched.
 - Windows 10 or 11.
 - Locoland from Steam, in any of its languages (the Polish and the Czech CD editions work too, see
   [Which copies of the game work](#which-copies-of-the-game-work)).
+- For multiplayer: two computers on one local network, both with the same version of OpenLocoland (see
+  [Known limits](#known-limits)).
 - Linux is not supported (see [Known limits](#known-limits)).
 
 ## Installing
@@ -35,13 +38,15 @@ together from it on your computer. Your Steam game stays untouched.
 
 Running a newer `Setup.exe` updates the game and keeps your maps, scores and progress; **Check for
 updates** in the launcher finds a newer release and asks before it downloads and installs it. Setup's
-**Uninstall** removes the game folder and the shortcuts; the Steam game stays.
+**Uninstall** removes the game and the shortcuts, and asks whether to keep the files that are yours -
+the maps you made or added, mods, high scores, screenshots; the Steam game stays.
 
 ## What is in it
 
 - **Some of the game's bugs fixed.** Some of the original's crashes, missing sounds, a car the factory
   could never build, wagons that coupled the wrong way round at a buffer stop, units that lost their
-  army's colour, and shadows that lit up what stood in them. The bugs still open are listed in
+  army's colour, shadows that lit up what stood in them, and a stray line of pixels beside an object
+  raised high above the ground. The bugs still open are listed in
   [BUGS.md](BUGS.md).
 - **Wide screen and today's screens.** The game runs in a window or on full screen in any resolution
   up to 4K, shows more of the map on a wide screen and keeps a steady frame rate (60 at first). The mouse
@@ -49,26 +54,35 @@ updates** in the launcher finds a newer release and asks before it downloads and
   twice or three times as big. Overlapping shadows can stay as in the original or become one even shade
   (the game's settings page).
 - **A second column in the main menu**, in the game's own look: the OpenLocoland page with the custom
-  maps, the map editor, the mods page, and a place kept for multiplayer, which is not built yet. The
-  Credits end with OpenLocoland's thanks.
+  maps, the map editor, the multiplayer page and the mods page. The Credits end with OpenLocoland's
+  thanks.
+- **Multiplayer (experimental).** Two players, each on their own computer, play one map against each
+  other: one hosts a game with a password, the other joins it by the host's address, and both games
+  run the same battle step by step, with a chat on Tab. It works on one local network, between two
+  games of the same version (in two different languages too), on one map made for it so far,
+  PERMAFROST. If the two games ever stop agreeing, the match ends and each game offers a report, as
+  **Report a problem** does. It is a first test: see [Known limits](#known-limits) and the guide's
+  [Multiplayer](docs/GUIDE.md#9-multiplayer-experimental).
 - **A map editor inside the game (work in progress).** Make your own missions and play them at once:
   lay track and bridges, shape and paint the ground, put up buildings with their guns, give trains
   their orders, send in new trains during the mission, plan what the enemy's factory builds and decide
   who fights whom. Select several objects at once, copy them (trains with the rails under them), mirror
-  them, and copy between two editors. Mission settings has rising water, the player's side, a car to
-  bring as a way to win, and more. Shadows can be baked into the ground, and the help inside the editor
-  can be searched.
+  them, and copy between two editors. Bridges keep one level over falling ground, and what is placed
+  on a raised track stands at the track's height. Mission settings has rising water, the player's
+  side, a car to bring as a way to win, and more. Shadows can be baked into the ground, and the help
+  inside the editor can be searched.
 - **Mods, first steps.** A folder in `mods` can change the game's values or add objects, cars, guns
   and weapons of its own, with its own pictures, icons, sounds, names and ground textures for the
-  editor. The tables can use the names RESTool shows instead of numbers, or RESTool's own text files.
-  Mods never claim fixed numbers, so a map made with a mod opens on another computer, and a map can
+  editor. The tables can use the names RESTool shows instead of numbers, or RESTool's own text files,
+  and a mod's things can also be written as JSON files, one a thing. A mod can bring scripts of its
+  own for the maps that use it, and build on other mods. Mods never claim fixed numbers, so a map made with a mod opens on another computer, and a map can
   carry the mods it uses. A new object without its sizes gets them measured from its picture. Mods are
   switched on and off in the launcher. Start with [Your first mod](docs/MODDING.md); two example mods,
   [OpenLocoland-v0.2.14-example-mods.zip](https://github.com/Dysprohol/OpenLocoland/releases/download/v0.2.14/OpenLocoland-v0.2.14-example-mods.zip),
   are on the release page (Setup does not install them).
 - **Custom maps.** The OpenLocoland page of the menu holds **POLIGON**, a ready mission to try, and
-  every map you make or get from a friend. A map goes to a friend as one file and turns up on their
-  custom maps page.
+  every map you make or get from a friend, listed by title from A to Z. A map goes to a friend as one
+  file and turns up on their custom maps page.
   **[Download a map - The Factory (8 MB)](https://github.com/Dysprohol/OpenLocoland/releases/download/v0.2.12/TheFactory-1.4.zip)**
   and add it in the editor with Menu > IMPORT MAP.
 - **A first custom campaign, Alternative Story**, with one mission so far: **Shen-Ka-Doo** by owczar
@@ -79,7 +93,8 @@ updates** in the launcher finds a newer release and asks before it downloads and
   language. Volunteers can translate the game into their own language without git (see
   [TRANSLATING.md](docs/TRANSLATING.md)).
 - **A launcher** that shows the version you have, checks for updates and asks before it installs one,
-  lets you pick what draws the picture - our own LocoFixDraw, or another drawing layer you add (see
+  lets you pick what draws the picture - our own LocoFixDraw, or another drawing layer you add, such as
+  dgVoodoo2 from a zip you download yourself (see
   [Other drawing layers](docs/GUIDE.md#other-drawing-layers)) - and packs the logs for a problem report.
 - **An OpenLocoland logo at the start** in place of the original intro movies; any key or a click
   skips it.
@@ -113,7 +128,8 @@ The [trailer](https://www.youtube.com/watch?v=04BeRSnfL6o) and more videos of th
 ## Guides
 
 - [GUIDE.md](docs/GUIDE.md) (English) and [PRZEWODNIK.md](docs/PRZEWODNIK.md) (Polish) - the player's
-  guide: installing, what is new in the game, custom maps, the editor with a step-by-step first mission.
+  guide: installing, what is new in the game, custom maps, the editor with a step-by-step first mission,
+  multiplayer.
 - [Your first mod](docs/MODDING.md) - a walk-through for making a mod, and
   [MODDING-constants.md](docs/MODDING-constants.md), the names a mod's tables can use.
 - [TRANSLATING.md](docs/TRANSLATING.md) - translating the game into your language.
@@ -130,15 +146,17 @@ options or the editor.
 
 ## Privacy
 
-The update check in the launcher is the only part of OpenLocoland that goes online. It asks GitHub
+Besides a multiplayer match, which connects only to the other player's computer at the address you
+type (its traffic is encrypted), the update check in the launcher is the only part of OpenLocoland
+that goes online. It asks GitHub
 (`api.github.com`) for the latest release when you press **Check for updates**, and on its own when
 the launcher opens, at most once a day; with **Include pre-releases** ticked it asks for the list of
 releases instead, sending the same. If it got no answer, it tries again the next time. The request
 carries the version you have and nothing about you; GitHub sees your IP address, as any website does.
 Untick **Check for updates at start** to turn the automatic check off. A new `Setup.exe` is downloaded
 only when you say yes (or, if you ticked **Download updates automatically**, it is downloaded and then
-waits for your yes before it installs). Setup itself does not go online; its GitHub link only opens
-your browser when you click it.
+waits for your yes before it installs). Setup itself does not go online; its GitHub link, like the
+launcher's link to dgVoodoo2's page, only opens your browser when you click it.
 
 ## Known limits
 
@@ -147,7 +165,13 @@ your browser when you click it.
   (drawn by Wine's own DirectDraw, without a graphics card in that test, so slowly).
 - The CD editions with another program file (Italian, the English beta/demo) install only as they are,
   without OpenLocoland's changes.
-- Multiplayer is a place in the menu only; nothing is behind it yet.
+- **Multiplayer is experimental.** Two players only, one map made for it so far, and both games must
+  be the same version of OpenLocoland. The two computers find each other only by the host's address
+  on one local network: there is no lobby and no server yet (a VPN that puts two computers into one
+  network may work, but we have not tried it). It has been played on one real pair of computers and
+  otherwise in our own test setup, so expect problems, and please report them. The first time a game
+  is hosted, Windows asks whether to let it through the firewall and calls it "Steam Application":
+  allow it, or the other player cannot join.
 - The German, Hungarian, Czech and Russian texts of the newest things are short translations nobody has
   checked yet.
 - OpenLocoland is not listed in Windows "Apps"; uninstall it with Setup.
@@ -161,7 +185,9 @@ processor, the memory, the graphics card with its driver, the game's settings an
 what went wrong while the game ran. It never holds your name or anything else about you: the path of
 your user folder is written as `<user>`, and no save, map or other file of yours goes in. Nothing is
 sent anywhere by itself - you attach the zip to an issue on GitHub yourself (the launcher asks before
-it opens that page in your browser). A map that shows the problem helps a lot.
+it opens that page in your browser). A map that shows the problem helps a lot. When a multiplayer
+match ends because the two games stopped agreeing (a desync), each game packs such a zip on its own
+desktop and offers the same: please attach both players' zips to one issue.
 
 ## How it was made
 
@@ -184,8 +210,8 @@ Plans, not promises; the order can change.
 
 - **Drawing on the graphics card.** Moving the game's drawing onto the graphics card step by step,
   with the same look, for smoother big views and dense maps.
-- **Multiplayer.** The engine already lists network functions for its mission scripts, but the
-  authors never wrote them. The goal is to play with or against a friend.
+- **Multiplayer beyond the first test.** More maps for a match, and an easier way to find each other
+  than typing an address.
 - **New missions.** Our own missions and custom campaigns of maps made in the editor, next to the
   original twenty.
 - **Mods grown up.** More that a mod can change, then a tool for making mods.
@@ -233,7 +259,8 @@ I, Dysprohol, the author of OpenLocoland, would like to thank everyone who helpe
 ## Credits
 
 * **Locoland** was originally developed by Gromada and published by ESDigital Games.
-* **dgVoodoo2**, which drew the game up to v0.2.14, was created by Dege.
+* **dgVoodoo2**, which drew the game up to v0.2.14 and which the launcher can add as another drawing
+  layer, was created by Dege.
 
 ## ☕ Support
 
