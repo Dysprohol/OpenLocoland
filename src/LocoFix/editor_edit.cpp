@@ -62,6 +62,7 @@
 #include "editor_mission.h"
 #include "editor_text.h"
 #include "frozen.h"
+#include "unit_state.h"
 #include "ground.h"
 #include "mirrored.h"
 #include "mods.h"
@@ -463,6 +464,8 @@ struct State {
     // a unit: its behave (BEH_..., bit 1 BEH_AGGRESSIVE: it fires on its own)
     bool unit = false;
     int behave = 0;
+    // a train car: its life in percent and its shells as the author set them (unit_state.h), -1 full
+    int life = -1, shells = -1;
     // a factory: its build list (Unit.items, the order of its F keys)
     bool factory = false;
     std::vector<short> items;
@@ -671,6 +674,8 @@ State state_of(uint8_t* o) {
         s.wait = s.patrol ? order.wait : 0;
         s.radius = s.patrol ? order.radius : 300;
         s.chase = s.patrol ? order.chase : 0;
+        s.life = unit_state::life(o);
+        s.shells = unit_state::shells(o);
     }
     if (is_region(o)) {
         s.region = true;
@@ -817,6 +822,8 @@ void apply(uint8_t* o, const State& s) {
     if (car && s.present && s.car) restore_car(o, s);
     if (s.present && s.region && is_region(o)) restore_region(o, s);
     if (s.present && s.unit && at<int>(o, O_BEHAVE) != s.behave) act(o, ACT_SET_BEHAVE, s.behave);
+    if (s.present && s.car && class_of(o) == B_ENGINE && (s.life != unit_state::life(o) || s.shells != unit_state::shells(o)))
+        unit_state::set(o, s.life, s.shells);
     if (s.present && s.frozen != frozen::held(o)) frozen::hold(o, s.frozen);
     if (s.present && s.mirrored != mirrored::is(o)) mirrored::set(o, s.mirrored);
     if (s.present && s.baked != shadow_bake::is(o)) shadow_bake::set(o, s.baked);
@@ -1619,6 +1626,15 @@ std::vector<uint8_t*> group_of(uint8_t* o) {
     for (uint8_t* p : pieces_on(o))
         if (p) group.push_back(p);
     return group;
+}
+
+// For the log: each unit's army, behave (BEH_...), hit points and ammunition (Unit.ammo / 64 shells).
+constexpr size_t O_HP = 0x54, O_AMMO = 0x80;
+void log_units(const char* when, const std::vector<uint8_t*>& objects) {
+    for (uint8_t* o : objects)
+        if (o && is_unit_class(class_of(o)))
+            patch::log("edit: %s: VID %d army %d behave %d hp %d ammo %d", when, nvid_of(o), army_of(o), at<int>(o, O_BEHAVE),
+                       at<int>(o, O_HP), at<int>(o, O_AMMO) / 64);
 }
 
 // A gun put into a socket of a host: its place, height and direction, the host's army.
@@ -2447,6 +2463,7 @@ UiText marker_in_play() {
 
 void select(uint8_t* o) {
     g_selection = o ? group_of(o) : std::vector<uint8_t*>();
+    log_units("selected", g_selection);
     g_several.clear();   // one object, or none
     if (tool() != Tool::PushLine) g_push_selected = -1;   // a line selected in the Select tool
     if (o && is_marker(o)) {   // its parking army 3 is not what it is in play
@@ -2899,7 +2916,7 @@ struct CarPlan {
 // ARMY row, the bar's marker at AS IN THE MISSIONS - army_left_to_game): the missions give some types to the enemy or
 // the neutrals (the Nuclear Mortar, the Goods Car), and such a car put behind the author's own engine stood alone in
 // the enemy's army (the maintainer, 2026-12-10: "it does not understand that I want to add it to the train"). An army
-// chosen on purpose (the ARMY row, A, the marker set to OURS, ENEMY, NEUTRAL or PIRATES) is kept: the car couples only
+// chosen on purpose (the ARMY row, K, the marker set to OURS, ENEMY, NEUTRAL or PIRATES) is kept: the car couples only
 // to a train of that army, and by a train of another one it stands alone in it. Until 2026-12-03 every car was coupled
 // and took the train's army whatever was chosen, its picture under the cursor too (the maintainer: "switching the
 // colour stopped working for the choice of the army of the object being placed" - an enemy gun car and an enemy gear
@@ -2907,7 +2924,7 @@ struct CarPlan {
 // type counted as chosen. A whole train changes its army with A on it.
 constexpr float CAR_APART = 44;   // a car placed apart from a train's end car: their middles at least about a car's length (48) apart
 // The army of what is placed was left to the game: a palette's pick (cars are the Vehicles palette's) with its ARMY
-// row at AS IN THE MISSIONS (-1). A sets the row (next_army), the marker steps it, so both count as chosen.
+// row at AS IN THE MISSIONS (-1). K sets the row (next_army), the marker steps it, so both count as chosen.
 bool army_left_to_game() { return is_palette(entry()) && panel_palette_army(palette_of(entry())) < 0; }
 bool couples_with(uint8_t* train_car) { return army_left_to_game() || army_of(train_car) == place_army(); }
 
@@ -3026,7 +3043,7 @@ CarPlan plan_car_at(float sx, float sy) {
     if (hit.car && is_end(hit.car) && !couples_with(hit.car)) {
         p.other_army = hit.car;   // placed alone in the army chosen, if it does not stand on the other train's end car
         if (std::hypot(at<float>(hit.car, O_X) - p.spot.x, at<float>(hit.car, O_Y) - p.spot.y) < CAR_APART) {
-            p.why = {"WhyCarOtherArmy", "a train of another army ends here (A: the army placed)"};
+            p.why = {"WhyCarOtherArmy", "a train of another army ends here (K: the army placed)"};
             return p;
         }
     } else if (hit.car && is_end(hit.car)) {
@@ -4321,30 +4338,61 @@ void faction_behave(uint8_t* o) {
         act(o, ACT_SET_BEHAVE, at<int>(o, O_BEHAVE) | 1);
 }
 
-// The army of the selection: the object's and its guns' (a whole's: its faction, its other pieces army 0).
-void set_army(int army) {
-    if (g_selection.empty() || class_of(g_selection[0]) == B_RAIL) return;
-    if (nvid_of(g_selection[0]) == VID_CRATE) {   // always the pirates' (CRATE_ARMY)
-        MESSAGE("MsgCrateArmy",
-                "a money crate is always the pirates' (army 3), as the game makes it: any train of ours or the enemy can take it");
-        return;
-    }
-    const std::vector<State> before = states(g_selection);
-    uint8_t* host = g_selection[0];
+// The army of one object's group: the object's and its guns' (a whole's: its faction, its other pieces army 0). The
+// army alone: a unit's activity (behave) stays as it was - the key A and the ACTIVITY or IT FIRES row set that.
+void group_army(const std::vector<uint8_t*>& group, int army) {
+    uint8_t* host = group[0];
     const std::vector<Piece>& kinds = kinds_of(host);
     const std::vector<uint8_t*> pieces = pieces_on(host);
-    for (uint8_t* o : g_selection) {
-        const int was = army_of(o);
+    for (uint8_t* o : group) {
         const auto piece = std::find(pieces.begin(), pieces.end(), o);
         if (o != host && piece != pieces.end())   // a piece of a whole: the faction's or army 0
             act(o, ACT_SET_ARMY, piece_army(kinds[piece - pieces.begin()], army));
         else   // the host and its guns (a whole's army is its faction)
             act(o, ACT_SET_ARMY, army);
-        if (army_of(o) != was) faction_behave(o);
+        if (is_car(o)) unit_state::apply(o);   // its life as the same share of the new army's full value
     }
-    commit({"OpArmy", "army"}, g_selection, before);
-    MESSAGE("MsgArmy", "VID %d: army %d (%s)", nvid_of(host), army, army_name(army));
-    if (is_marker(host)) message_by([] { return std::string(pirate_engine_note()); });
+}
+
+// The army of the selection; with `all_selected` (the key K) of every object of a selection of several, one step of
+// the history (before 2026-12-10 the key took the first object's group alone).
+void set_army(int army, bool all_selected = false) {
+    if (g_selection.empty()) return;
+    std::vector<std::vector<uint8_t*>> groups;
+    const std::vector<uint8_t*> many = all_selected ? several() : std::vector<uint8_t*>();
+    std::vector<uint8_t*> all;
+    bool crate = false;
+    auto take = [&](const std::vector<uint8_t*>& group) {
+        if (group.empty() || class_of(group[0]) == B_RAIL) return;
+        if (nvid_of(group[0]) == VID_CRATE) {   // always the pirates' (CRATE_ARMY)
+            crate = true;
+            return;
+        }
+        if (std::find(all.begin(), all.end(), group[0]) != all.end()) return;   // a car of a train taken already
+        groups.push_back(group);
+        for (uint8_t* o : group)
+            if (std::find(all.begin(), all.end(), o) == all.end()) all.push_back(o);
+    };
+    if (many.empty()) take(g_selection);
+    else
+        for (uint8_t* o : many) take(group_of(o));
+    if (groups.empty()) {
+        if (crate)
+            MESSAGE("MsgCrateArmy",
+                    "a money crate is always the pirates' (army 3), as the game makes it: any train of ours or the enemy can take it");
+        return;
+    }
+    const std::vector<State> before = states(all);
+    log_units("army before", all);
+    for (const std::vector<uint8_t*>& group : groups) group_army(group, army);
+    log_units("army after", all);
+    commit({"OpArmy", "army"}, all, before);
+    uint8_t* host = groups[0][0];
+    if (groups.size() > 1)
+        MESSAGE("MsgArmySeveral", "%u objects: army %d (%s)", static_cast<unsigned>(groups.size()), army, army_name(army));
+    else
+        MESSAGE("MsgArmy", "VID %d: army %d (%s)", nvid_of(host), army, army_name(army));
+    if (groups.size() == 1 && is_marker(host)) message_by([] { return std::string(pirate_engine_note()); });
 }
 
 void next_army() {
@@ -4353,7 +4401,7 @@ void next_army() {
         MESSAGE("MsgPlaceArmy", "place: %s (VID %d), army %d (%s)", place_label(), place_nvid(), place_army(), army_name(place_army()));
         return;
     }
-    if (!g_selection.empty()) set_army((army_of(g_selection[0]) + 1) & 3);
+    if (!g_selection.empty()) set_army((army_of(g_selection[0]) + 1) & 3, true);
 }
 
 void toggle_semaphore() {
@@ -5305,7 +5353,7 @@ void place(POINT p) {
     commit({"OpPlace", "place"}, objects, before);
     if (g_random_turn) roll_turn();   // the next one turned anew (the preview shows it)
     if (g_random_lift_on) roll_lift();   // and at another height
-    g_selection = group_of(o);   // the new one is selected (L on a post, A, Del)
+    g_selection = group_of(o);   // the new one is selected (L on a post, K, Del)
     // a building: the ground under it at its height, the ring around half way (map_tool.py place)
     if (class_of(o) == B_BUILDING || class_of(o) == B_DEPO) {
         g_undo.back().grid = flatten_under(o);
@@ -5730,9 +5778,10 @@ bool clip_of(const std::vector<uint8_t*>& chosen, Copy& copy, std::vector<uint8_
 // "OLX1", then per object a byte of flags - 1 taken only for the cars (Clip.for_cars), 2 a train's order follows
 // (its task, point, height, REBUILT WHEN LOST, target, start, area, chase, and the point as one of the copy's rail
 // points) - and a mod's object's name (mods_name_of: its length in 2 bytes, then the name), by which a game with
-// the mod numbered otherwise finds its own number.
+// the mod numbered otherwise finds its own number;
+// "OLX2", then per object two ints: a car's life in percent and its shells as the author set them (unit_state.h), -1 full.
 constexpr uint32_t CLIP_MAGIC = 0x424f4c4f, CLIP_VERSION = 1, CLIP_VERSION_TRACK = 2, CLIP_BAKED = 0x444b4142,
-                   CLIP_MORE = 0x31584c4f;
+                   CLIP_MORE = 0x31584c4f, CLIP_STATE = 0x32584c4f;
 constexpr uint32_t CLIP_MAX_OBJECTS = 4096, CLIP_MAX_ITEMS = 256, CLIP_MAX_LINES = 1024;
 UINT clip_format() {
     static const UINT format = RegisterClipboardFormatA("OpenLocoland editor objects");
@@ -5840,6 +5889,11 @@ std::string clip_bytes(const Copy& copy) {
         }
         w.put(static_cast<uint16_t>((std::min)(c.mod.size(), size_t{200})));
         w.bytes.append(c.mod.substr(0, 200));
+    }
+    w.put(CLIP_STATE);
+    for (const Clip& c : copy.objects) {
+        w.put(static_cast<int32_t>(c.state.life));
+        w.put(static_cast<int32_t>(c.state.shells));
     }
     return w.bytes;
 }
@@ -6003,6 +6057,21 @@ int clip_from_clipboard(Copy& copy, bool& other) {
         }
         if (r.ok) read.objects = more;
         else patch::log("edit: the clipboard's tail is cut short - the copy taken without it");
+    }
+    // the cars' life and shells (CLIP_STATE), when the copying editor wrote them
+    if (r.ok && r.pos + 4 + 8 * read.objects.size() <= bytes.size()) {
+        ClipReader b = r;
+        if (b.get<uint32_t>() == CLIP_STATE) {
+            std::vector<Clip> with = read.objects;
+            for (Clip& c : with) {
+                c.state.life = b.get<int32_t>();
+                c.state.shells = b.get<int32_t>();
+            }
+            if (b.ok) {
+                read.objects = with;
+                r.pos = b.pos;
+            }
+        }
     }
     for (size_t i = 0; i < read.objects.size(); ++i) {
         Clip& c = read.objects[i];
@@ -12957,6 +13026,7 @@ TrainPut put_copy_train(const Copy& copy, const std::vector<int>& train, size_t 
         car_call(ENGINE_LEAVE_DOTS, o);
         unlink_car(o);
         if (c.state.unit && at<int>(o, O_BEHAVE) != c.state.behave) act(o, ACT_SET_BEHAVE, c.state.behave);
+        if (is_car(o) && (c.state.life >= 0 || c.state.shells >= 0)) unit_state::set(o, c.state.life, c.state.shells);
         made.push_back(o);
         index.push_back(i);
     }
@@ -13193,6 +13263,7 @@ void paste_at(const Copy& copy, float x, float y, const UiText& what, Aim aim) {
                 continue;
             }
             if (c.state.unit && at<int>(o, O_BEHAVE) != c.state.behave) act(o, ACT_SET_BEHAVE, c.state.behave);
+            if (is_car(o) && (c.state.life >= 0 || c.state.shells >= 0)) unit_state::set(o, c.state.life, c.state.shells);
             made.push_back(o);
             made_of[ci] = o;
         }
@@ -19331,7 +19402,7 @@ void finish_entry_drag() {
 // game's [Units] name, else the editor's) and per row a label and its choices - the army (the
 // script's order: ours, enemy, neutral, pirates), turning, a semaphore's colour and line, a host's
 // sockets (empty / tower with a cannon / missile tower; the citadel's pirate tower) and delete. A
-// click on a choice does it (one step of the history, as the keys A, R, E, T, L, Del do), a click
+// click on a choice does it (one step of the history, as the keys K, A, R, E, T, L, Del do), a click
 // elsewhere, the right button or Esc close the panel.
 
 
@@ -19432,9 +19503,14 @@ std::vector<uint8_t*> armed_of(uint8_t* o) {
     return out;
 }
 
+void car_activity(uint8_t* o, bool on);   // a car's activity, below
 void set_fires(uint8_t* o, bool on, const UiText& what) {
     const std::vector<uint8_t*> members = armed_of(o);
     if (members.empty()) return;
+    if (is_car(o)) {   // a train: its activity (the ACTIVITY row), of the car or the whole train as SETS says
+        car_activity(o, on);
+        return;
+    }
     const std::vector<State> before = states(members);
     for (uint8_t* m : members) act(m, ACT_SET_BEHAVE, on ? (at<int>(m, O_BEHAVE) | 1) : (at<int>(m, O_BEHAVE) & ~1));
     commit({"OpFires", "fires on its own"}, members, before);
@@ -19460,6 +19536,25 @@ bool in_fights(uint8_t* o) {
 // (behave bit 1 cleared) made a crate no train could take, and its army's fight rule is not its own (the maintainer's
 // question of 2026-12-03: why does a crate with money have attack settings?) -, a neutrals' or pirates' decoration
 // (sprite type 1 or 2, unarmed) and a mine (VID flag 0x20000, unarmed).
+// A train's row of the same bit, in the game's own word (strings.ini 459 "Activity", the key A on a gun car, Ctrl+A for
+// the whole train): ACTIVE - its guns take a target in range on their own (behave bit 1, Engine_UpdateAttack), PASSIVE -
+// only at what it is told to attack; what "on their own" means under the army's fight rule is the tip's. A fort's and
+// a tower's rows stay IT FIRES: the game has no activity switch for them (Unit_ToggleBehave: cars and factories only).
+constexpr const char* ACTIVITY_TIP = "Activity (the key A for the car, Ctrl+A for the whole train, as in the game): ACTIVE - its guns "
+                                     "fire on their own at enemies in range; PASSIVE - only at what it is told to attack";
+bool car_active(uint8_t* c);    // below
+bool train_active(uint8_t* c);
+void sets_row(uint8_t* o, std::vector<ContextRow>& rows);
+extern bool g_state_one_car;
+void activity_row(uint8_t* o, const UiText& tip, std::vector<ContextRow>& rows) {
+    sets_row(o, rows);
+    const bool on = g_state_one_car ? car_active(o) : train_active(o);
+    const UiText active{"CtxActive", "ACTIVE"}, passive{"CtxPassive", "PASSIVE"};
+    rows.push_back({{"CtxActivity", "ACTIVITY:"},
+                    {{active, on, [o, active] { set_fires(o, true, active); }}, {passive, !on, [o, passive] { set_fires(o, false, passive); }}},
+                    tip});
+}
+
 void faction_rows(uint8_t* o, std::vector<ContextRow>& rows) {
     const std::vector<uint8_t*> group = group_of(o);
     if (std::none_of(group.begin(), group.end(), in_fights)) return;
@@ -19467,9 +19562,18 @@ void faction_rows(uint8_t* o, std::vector<ContextRow>& rows) {
     const std::vector<uint8_t*> members = armed_of(o);
     const bool on = std::any_of(members.begin(), members.end(), [](uint8_t* m) { return (at<int>(m, O_BEHAVE) & 1) != 0; });
     if (!mission_managed()) {   // a campaign map: the engine's rules
-        if (army != 2) return;
+        if (army != 2) {   // ours, the enemy's, the pirates': a train's activity, as on a map of the editor
+            if (members.empty() || !is_car(o)) return;
+            activity_row(o, {"TipActivity", ACTIVITY_TIP}, rows);
+            return;
+        }
         rows.push_back({{"CtxNeutralFight", "IN A FIGHT:"}, {{{"CtxNobodyFires", "NO ONE FIRES AT IT"}, true, nullptr}}});
         if (members.empty()) return;
+        if (is_car(o)) {
+            activity_row(o, {"TipActivityCampaignNeutral", "Activity: ACTIVE - the neutral train's guns fire on their own at every side "
+                                                               "in range (the campaign's rules); PASSIVE - they never fire"}, rows);
+            return;
+        }
         const UiText yes{"CtxFiresYes", "AT ALL IN RANGE"}, no{"CtxFiresNo", "NO"};
         rows.push_back({{"CtxFires", "IT FIRES:"},
                         {{yes, on, [o, yes] { set_fires(o, true, yes); }}, {no, !on, [o, no] { set_fires(o, false, no); }}}});
@@ -19499,6 +19603,14 @@ void faction_rows(uint8_t* o, std::vector<ContextRow>& rows) {
                                      "every pirate of the map"}});
     }
     if (members.empty()) return;
+    if (is_car(o)) {
+        activity_row(o,
+                     calm ? UiText{"TipActivityCalm", "Activity: ACTIVE - its guns fire back at whoever attacks it (its army answers only "
+                                                      "attackers); PASSIVE - they never fire"}
+                          : UiText{"TipActivity", ACTIVITY_TIP},
+                     rows);
+        return;
+    }
     if (calm) {
         const UiText back{"CtxFiresBack", "WHEN ATTACKED"}, never{"CtxFiresNever", "NEVER"};
         rows.push_back({{"CtxFires", "IT FIRES:"},
@@ -19940,6 +20052,176 @@ static void push_kind_colour(std::vector<ContextRow>& rows, int nvid) {
     }
 }
 
+// ---- a car's activity, life and ammunition ----
+//
+// The game's ACTIVITY (strings.ini 459, its manual's "ENGINE ACTIVITY SWITCH A (CTRL+A)"): Unit_ToggleBehave (0x44cb60,
+// the key A on the selected car) flips behave bit 2 (BEH_ACTIVE) of a car with power (a locomotive) and bit 1
+// (BEH_AGGRESSIVE) of a car without; Train_ToggleFire (0x407d70, Ctrl+A) sets every car of the train to the opposite of
+// the selected car's - bit 1 of a car whose power less its mass is at most 1, bit 2 of the others. Only bit 1 does
+// something to a train: a gun car with it takes a target in range on its own (Engine_UpdateAttack); the locomotive's
+// bit 2 only lights its point. Unit_GetBehaveIndicator (0x44cba0) shows the car's own bit: VID 459 frame 0 lit, 2 dark.
+// The editor's keys are the game's (the maintainer's word of 2026-12-10): A the selected car, Ctrl+A its whole train;
+// the panel's ACTIVITY row the car or the train as its SETS row says. The army is the key K.
+// LIFE and AMMO set the car's hit points (a share of its army's full value, its turret's with it) and shells, kept in
+// the map by unit_state.cpp.
+constexpr size_t V_WEAPON_OF = 0x404, V_MAX_HP_ARMY = 0x388, WP_POWER = 0x10, WP_MASS = 0x0c;
+bool car_powered(uint8_t* c) {
+    uint8_t* w = at<uint8_t*>(vid_of(c), V_WEAPON_OF);
+    return w && at<float>(w, WP_POWER) != 0;
+}
+int activity_bit(uint8_t* c) { return car_powered(c) ? 2 : 1; }   // the game's A
+bool car_active(uint8_t* c) { return (at<int>(c, O_BEHAVE) & activity_bit(c)) != 0; }
+int ctrl_a_bit(uint8_t* c) {   // the game's Ctrl+A
+    uint8_t* w = at<uint8_t*>(vid_of(c), V_WEAPON_OF);
+    return w && at<float>(w, WP_POWER) - at<float>(w, WP_MASS) > 1 ? 2 : 1;
+}
+bool train_active(uint8_t* c) { return (at<int>(c, O_BEHAVE) & ctrl_a_bit(c)) != 0; }
+int car_max_hp(uint8_t* c) { return at<int>(vid_of(c), V_MAX_HP_ARMY + 4 * (army_of(c) & 3)); }
+int car_life(uint8_t* c) {   // in percent of its army's full value
+    const int m = car_max_hp(c);
+    return m > 0 ? static_cast<int>(std::lround(100.0 * at<int>(c, O_HP) / m)) : 100;
+}
+int car_shells(uint8_t* c) { return at<int>(c, O_AMMO) / 64; }
+bool g_state_one_car = false;   // the rows set THIS CAR rather than THE WHOLE TRAIN
+std::vector<uint8_t*> state_cars(uint8_t* o) { return g_state_one_car ? std::vector<uint8_t*>{o} : train_of(o); }
+
+// Each car's activity on or off, one step of the history: `whole` by the game's Ctrl+A (ctrl_a_bit), else by its A.
+void set_activity(const std::vector<uint8_t*>& cars, bool on, bool whole) {
+    if (cars.empty()) return;
+    const std::vector<State> before = states(cars);
+    log_units("activity before", cars);
+    for (uint8_t* c : cars) {
+        const int bit = whole ? ctrl_a_bit(c) : activity_bit(c);
+        act(c, ACT_SET_BEHAVE, on ? (at<int>(c, O_BEHAVE) | bit) : (at<int>(c, O_BEHAVE) & ~bit));
+    }
+    log_units("activity after", cars);
+    commit({"OpActivity", "activity"}, cars, before);
+    MESSAGE("MsgActivity", "activity of %u cars: %s", static_cast<unsigned>(cars.size()),
+            on ? ui_text("CtxActive", "ACTIVE") : ui_text("CtxPassive", "PASSIVE"));
+}
+void car_activity(uint8_t* o, bool on) {
+    if (g_state_one_car) set_activity({o}, on, false);
+    else set_activity(train_of(o), on, true);
+}
+
+// The keys: A the selected car's activity (each car of a selection of several, by the first one's), Ctrl+A the whole
+// train's (each train of the selection), as the game's keys do.
+void activity_key(bool whole) {
+    std::vector<uint8_t*> roots = several();
+    if (roots.empty() && !g_selection.empty()) roots.push_back(g_selection[0]);
+    std::vector<uint8_t*> cars;
+    for (uint8_t* o : roots)
+        if (is_car(o) && !removed(o)) {
+            for (uint8_t* c : whole ? train_of(o) : std::vector<uint8_t*>{o})
+                if (std::find(cars.begin(), cars.end(), c) == cars.end()) cars.push_back(c);
+        }
+    if (cars.empty()) {
+        MESSAGE("MsgActivityCars", "A switches the selected car's activity, Ctrl+A its whole train's; K changes the army");
+        return;
+    }
+    set_activity(cars, whole ? !train_active(cars[0]) : !car_active(cars[0]), whole);
+}
+
+void step_life(uint8_t* o, int by) {
+    const std::vector<uint8_t*> cars = state_cars(o);
+    int low = 100, high = 0;
+    for (uint8_t* c : cars) low = (std::min)(low, car_life(c)), high = (std::max)(high, car_life(c));
+    const int to = (std::max)(10, (std::min)(100, (by < 0 ? low : high) + by));
+    const std::vector<State> before = states(cars);
+    for (uint8_t* c : cars) unit_state::set(c, to, unit_state::shells(c));
+    log_units("life", cars);
+    commit({"OpLife", "life"}, cars, before);
+    MESSAGE("MsgLife", "life of %u cars: %d %%", static_cast<unsigned>(cars.size()), to);
+}
+void step_ammo(uint8_t* o, int by) {
+    const std::vector<uint8_t*> cars = state_cars(o);
+    const std::vector<State> before = states(cars);
+    int shells = 0;
+    for (uint8_t* c : cars)
+        if (const int m = unit_state::max_shells(c)) {
+            shells = (std::max)(0, (std::min)(m, car_shells(c) + by));
+            unit_state::set(c, unit_state::life(c), shells);
+        }
+    log_units("ammo", cars);
+    commit({"OpAmmo", "ammunition"}, cars, before);
+    MESSAGE("MsgAmmo", "ammunition of %u cars: %d shells", static_cast<unsigned>(cars.size()), shells);
+}
+// SETS: whether the rows below set the whole train or the selected car (a train of two cars or more).
+void sets_row(uint8_t* o, std::vector<ContextRow>& rows) {
+    if (train_of(o).size() < 2) return;
+    for (const ContextRow& r : rows)
+        if (r.label.key && std::strcmp(r.label.key, "CtxStateFor") == 0) return;
+    rows.push_back({{"CtxStateFor", "SETS:"},
+                    {{{"CtxStateTrain", "THE WHOLE TRAIN"}, !g_state_one_car, [] { g_state_one_car = false; }},
+                     {{"CtxStateCar", "THIS CAR"}, g_state_one_car, [] { g_state_one_car = true; }}},
+                    {"TipStateFor", "Whether ACTIVITY, LIFE and AMMO set the whole train or only this car"}});
+}
+void state_rows(uint8_t* o, std::vector<ContextRow>& rows) {
+    const std::vector<uint8_t*> cars = state_cars(o);
+    static std::string life_text, ammo_text;
+    sets_row(o, rows);
+    int low = 100, high = 0;
+    for (uint8_t* c : cars) low = (std::min)(low, car_life(c)), high = (std::max)(high, car_life(c));
+    life_text = low == high ? ui_printf(ui_format("CtxLifeValue", "%d %%"), low) : ui_printf(ui_format("CtxLifeRange", "%d-%d %%"), low, high);
+    rows.push_back({{"CtxLife", "LIFE:"},
+                    {{{nullptr, "-"}, false, [o] { step_life(o, -10); }}, {{nullptr, life_text.c_str()}, true, nullptr},
+                     {{nullptr, "+"}, false, [o] { step_life(o, 10); }}},
+                    {"TipLife", "Life: the car's hit points in steps of 10 %, kept in the map; the level's difficulty changes the "
+                                "full value, not the share"}});
+    int armed = 0, shells = -1, most = 0;
+    bool same = true;
+    for (uint8_t* c : cars)
+        if (const int m = unit_state::max_shells(c)) {
+            ++armed;
+            same = same && (shells < 0 || (shells == car_shells(c) && most == m));
+            shells = car_shells(c), most = m;
+        }
+    if (armed) {
+        ammo_text = same ? ui_printf(ui_format("CtxAmmoOf", "%d OF %d"), shells, most) : std::string(ui_text("CtxMixed", "MIXED"));
+        rows.push_back({{"CtxAmmo", "AMMO:"},
+                        {{{nullptr, "-"}, false, [o] { step_ammo(o, -1); }}, {{nullptr, ammo_text.c_str()}, true, nullptr},
+                         {{nullptr, "+"}, false, [o] { step_ammo(o, 1); }}},
+                        {"TipAmmo", "Ammunition: the shells of the car's gun, kept in the map"}});
+    }
+}
+
+// The engine's unit marks (Unit_Draw 0x44c240), which it draws only with the units' bars shown (World_ShowsUnitInfo: World
+// flag 0x400, the key I, or the unit under the cursor) and only for the player's and the enemy's units - the activity
+// point (VID 459) for the player's alone: in the held level at the same places for the cars of every army, always -
+// the health bar (VID 462, frame by Object_GetHp255: a gun car's is its turret's), the ammunition bar (VID 461, by
+// Unit_GetAmmo255) and the activity point (frame 0 lit, 2 dark: Unit_GetBehaveIndicator's).
+constexpr uintptr_t OBJECT_GET_HP255 = 0x449800, UNIT_GET_AMMO255 = 0x44d7e0, WORLD_SHOWS_UNIT_INFO = 0x41e8b0;
+using ObjInt_t = int(__fastcall*)(uint8_t* o, void* edx);
+using ShowsInfo_t = int(__fastcall*)(uint8_t* world, void* edx, uint8_t* o);
+constexpr size_t V_NDIR = 0x64;
+void draw_activity_points(float cam_x, float cam_y) {
+    uint8_t* point = vid_by_number(459);
+    uint8_t* hp_bar = vid_by_number(462);
+    uint8_t* ammo_bar = vid_by_number(461);
+    if (!point || !hp_bar || !ammo_bar) return;
+    const float L = std::floor(at<float>(point, V_SIZE_X));
+    auto bar = [&](uint8_t* v, int value255, float ox, float sy, float z) {
+        if (value255 <= 0) return;
+        const int n = at<int>(v, V_NDIR);
+        const float w = at<float>(v, V_SIZE_X);
+        draw_vid(v, n - ((n * value255) >> 8) - 1, (L + w + 1) * 0.5f + ox - w * 0.5f, sy, z);
+    };
+    for_each_object([&](uint8_t* c) {
+        if (!is_car(c) || removed(c)) return;
+        const bool engine = reinterpret_cast<ShowsInfo_t>(WORLD_SHOWS_UNIT_INFO)(world(), nullptr, c) != 0;
+        const int army = army_of(c);
+        const float ox = at<float>(c, O_X) - cam_x, sy = at<float>(c, O_Y) - at<float>(c, O_Z) - cam_y + 1900;
+        if (!(engine && army <= 1)) {
+            bar(hp_bar, reinterpret_cast<ObjInt_t>(OBJECT_GET_HP255)(c, nullptr), ox, sy, 1896);
+            bar(ammo_bar, reinterpret_cast<ObjInt_t>(UNIT_GET_AMMO255)(c, nullptr), ox, sy, 1893);
+        }
+        if (!(engine && army == 0)) {
+            const float wb = at<float>(hp_bar, V_SIZE_X);
+            draw_vid(point, car_active(c) ? 0 : 2, ox - (L + wb + 1) * 0.5f + static_cast<float>(static_cast<int>(L) / 2) - 1, sy - 2, 1893);
+        }
+    });
+}
+
 std::vector<ContextRow> context_rows(uint8_t* o) {
     std::vector<ContextRow> rows;
     const int nvid = nvid_of(o);
@@ -20046,6 +20328,7 @@ std::vector<ContextRow> context_rows(uint8_t* o) {
     }
     faction_rows(o, rows);
     if (is_car(o)) {   // its train: the army's rules (above, and the red lights), the train, its orders, delete
+        state_rows(o, rows);
         red_light_row(o, rows);
         ContextRow train{{"CtxTrain", "TRAIN:"}, {{{"CtxReverse", "TURN ROUND (R)"}, false, [o] { reverse_train(o); }}}};
         if (car_prev(o) || car_next(o)) train.choices.push_back({{"CtxTurnCar", "TURN CAR (E)"}, false, [o] { turn_car(o); }});
@@ -20359,7 +20642,7 @@ struct LabelTip {
     const char *label, *key, *english;
 };
 const LabelTip LABEL_TIPS[] = {
-    {"CtxArmy", "TipCtxArmy", "Army: whose it is - ours, the enemy's, the neutrals' or the pirates' (A)"},
+    {"CtxArmy", "TipCtxArmy", "Army: whose it is - ours, the enemy's, the neutrals' or the pirates' (K)"},
     {"CtxNeutralFight", "TipCtxFight", "In a fight: whom it fights by the rules of the map"},
     {"CtxFires", "TipCtxFires", "It fires: whether its guns fire on their own"},
     {"CtxTrain", "TipCtxTrain", "Train: turn it round (R), turn this car alone (E)"},
@@ -20754,6 +21037,7 @@ void draw_overlay() {
     g_frame_times.contours += ground_clock() - began;
     lap.to(prof::ED_HEIGHTS);
     for (uint8_t* o : g_selection) circle(o, 1);
+    draw_activity_points(cam_x, cam_y);
     draw_several(cam_x, cam_y);
     // a selected train's patrol: its far point, marked like the route markers' squares
     int px = 0, py = 0;
@@ -21809,6 +22093,7 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
         else if (ctrl && w == 'C') copy_selection();
         else if (ctrl && w == 'V') paste();
         else if (ctrl && w == 'D') duplicate();
+        else if (ctrl && w == 'A') activity_key(true);   // the train's activity, as the game's Ctrl+A
         else if (ctrl && w == 'M') mirror_selection(shift_down() ? mirror::Axis::TopBottom : mirror::Axis::LeftRight);
         else if (ctrl && w == 'G') {
             g_grid_on = !g_grid_on;
@@ -21909,7 +22194,8 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
         else if (w == 'L' && tool() != Tool::PushLine && tool() != Tool::Track) post_line(shift_down());
         else if (w == 'R') turn(1);
         else if (w == 'E') turn(-1);
-        else if (w == 'A') next_army();
+        else if (w == 'K') next_army();   // the army: of what is placed next, or of the selection (2026-12-10: A before)
+        else if (w == 'A') activity_key(false);   // the selected car's activity, as the game's A
         else if (w == 'T') toggle_semaphore();
         else if (w == VK_ESCAPE) {
             if (g_arrival_pick != ArrivalPick::None) {
@@ -21946,7 +22232,7 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
         return true;
     }
     case WM_CHAR:   // the debug keys of the game are characters (DebugMode): ours are not for it
-        return std::strchr("rReEaAtTlLuUcChHfF[]0123456789\x1b\x1a\x19", static_cast<int>(w)) != nullptr ||
+        return std::strchr("rReEaAkKtTlLuUcChHfF[]0123456789\x1b\x1a\x19\x01", static_cast<int>(w)) != nullptr ||
                (w == '\r' && ctrl_down()) ||   // Ctrl+M (the mirror) comes as the character of Enter
                (tool() == Tool::PushLine && (w == 's' || w == 'S')) ||
                ((tool() == Tool::Height || tool() == Tool::Decals) && std::strchr("+-=mM", static_cast<int>(w))) ||

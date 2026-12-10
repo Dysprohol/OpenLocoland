@@ -276,7 +276,7 @@ plant - place the army chosen for placing, which is ONE choice for everything th
 (`editor_panel.cpp` `g_palette_army`; the maintainer, 2026-12-03: "always from one source for everything, so that
 it does not change the army on me when I switch to another tool" - until then the Vehicles palette kept a row of
 its own, OURS at the start, beside All objects' row, and going from one to the other changed the army; the
-Vehicles palette offers AS IN THE MISSIONS too now, which gives its vehicles ours): the palettes' army row (its socket, A in the Place tool,
+Vehicles palette offers AS IN THE MISSIONS too now, which gives its vehicles ours): the palettes' army row (its socket, K in the Place tool - A until 2026-12-10 -,
 the bar's flag marker below); AS IN THE MISSIONS leaves each its own (the fort and the mining plant the enemy's, the
 factory and the repair point ours) - until then these four always placed their own and only the palettes' entries
 followed the row. The money crate stays army 3 (what the game makes of a crate) and the posts are no side's. The

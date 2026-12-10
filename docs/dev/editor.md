@@ -86,7 +86,7 @@ front of the game's:
 - File > About (Alt+F10) and File > Exit (Alt+F4); with edits not saved, Load, Play, Back, Exit
   and closing the window ask whether to save them first,
 - Edit: Undo (Ctrl+Z), Redo (Ctrl+Y), Delete (Del), Turn right (R), Turn left (E), Next army
-  (A), Semaphore red/green (T) - the commands of "Editing objects" below (ids 40030-40036),
+  (K; A until 2026-12-10, when A became the activity as in the game), Semaphore red/green (T) - the commands of "Editing objects" below (ids 40030-40036),
 - Options > Run the level (a check item; LocoFix's own, id 40010).
 
 The menu of the exe says F3, F2 and F1, but its accelerators (`AppAccel`, loaded in every mode)

@@ -783,7 +783,7 @@ hand). Across the window's bottom
 an army row (ARMY: AS IN THE MISSIONS - All objects only, its first choice -, OURS, ENEMY, NEUTRAL,
 PIRATES; the Vehicles palette starts on OURS) sets the army of what is placed next, the chosen one
 underlined (`panel_palette_army`) - All objects' row also that of the bar's Factory, Repair point, Fort and Mining
-plant, AS IN THE MISSIONS leaving each its own (editor-ui.md "The bar's tools and the army placed"); A in the Place tool steps through the armies the same way, the
+plant, AS IN THE MISSIONS leaving each its own (editor-ui.md "The bar's tools and the army placed"); K in the Place tool (A until 2026-12-10) steps through the armies the same way, the
 status line names the one placed ("..., army 1 (enemy)"), and a car coupled to a train still takes the
 train's army. Checked in the game in Polish and English: a fort's panel with its army changed to ours and its sockets set to a
 cannon and a missile tower (both turned with it), a mining plant with its cannon, a citadel with
@@ -1432,8 +1432,8 @@ spot and the status line says so ("Nuclear Mortar: joins the train of VID 20, pl
 after the click `MsgCarJoined`). The missions give some vehicles to the enemy (the Nuclear Mortar 75, VID 62) or the
 neutrals (the Goods Car 95 and four other civil and supply cars), and from 2026-12-03 to 2026-12-10 that army counted
 as chosen: the maintainer's Nuclear Mortar put behind his own engine and gear platform stood alone as the enemy's
-(changes.md 243). An army chosen on purpose - the ARMY row, the marker or A set to OURS, ENEMY, NEUTRAL or PIRATES
-(A while placing sets the row) - is kept: the car is coupled only to a train of that army, and next to a train of
+(changes.md 243). An army chosen on purpose - the ARMY row, the marker or K set to OURS, ENEMY, NEUTRAL or PIRATES
+(K while placing sets the row; A until 2026-12-10) - is kept: the car is coupled only to a train of that army, and next to a train of
 another one it stands alone in it and the status line says so ("Gun: placed as enemy - not coupled to the train of
 VID 25 (ours)", `StatusCarOtherArmy`), and a spot on that train's end car, closer than 44 px to its middle
 (`CAR_APART`), is refused ("a car of a train stands here", or `WhyCarOtherArmy` where the end is met along the
@@ -1442,7 +1442,7 @@ so (changes.md 150; the maintainer: switching the army of the object placed stop
 gun car and an enemy gear platform put behind his own engine and placed as his own). Cars come only from the
 palettes (the All objects palette hands a car to the Vehicles entry); a paste or Ctrl+D lays copied cars as they
 were copied, coupled to each other and in their own armies, and joins no train. A whole train changes its army with
-A on it. The selected car's train: U uncouples
+K on it. The selected car's train: U uncouples
 the car from the car in front (the car and those behind it are a new train), Shift+U from the car
 behind it (the car and those in front stay, the rest is the new train) - nothing is laid again: every
 car keeps its place and ends; the panel's UNCOUPLE row shows IN FRONT OF IT (U) / BEHIND IT (SHIFT+U)
@@ -1470,7 +1470,7 @@ car comes back from a save and a load turned (checked: a locomotive turned in th
 a mortar at its end, saved, loaded, and in Run the level driven both ways by the enemy's AI, coupled,
 each car's look kept through the AI's turns). A drag lays the whole train again with the dragged car at
 the spot under the cursor and the others before and behind it in their order, each with its way in the
-train, Del deletes the car and Shift+Del (the Delete tool with Shift) the train, A sets the army of the
+train, Del deletes the car and Shift+Del (the Delete tool with Shift) the train, K sets the army of the
 train. Its panel (the right button) has the army, TRAIN: turn round / turn car (with a neighbour) /
 couple, UNCOUPLE: in front of it / behind it, PATROL: none / to a point... (the next click on the track is the far end) and
 DELETE: car / train. Every change keeps the couplings, both ends (`RailPos`), the turned-round flag
@@ -1485,6 +1485,45 @@ A train needs a locomotive to drive (a tub alone stays: the missions' civil trai
 with tubs). Saved, a car's SPRD is the missions' 40 bytes - both `RailPos` and the ids of the cars in
 front and behind -, its couplings the same both ways as in all 20 missions (checked over the 197
 cars).
+
+**A train's activity, life and ammunition** (2026-12-10, `editor_edit.cpp` "a car's activity, life and ammunition",
+`unit_state.cpp`; the maintainer: one key always for the army, K; A for the selected car's activity and Ctrl+A for the
+whole train's, as in the game; a vehicle's state is its life, its ammunition and its activity, of one car or of the whole
+train). Until then A stepped the army, and a change of army also set the activity the army's rules give
+(`faction_behave`), so the author could not have a passive train of ours or an active neutral one. Now the army and
+the activity are apart:
+- K steps the army of the selection - every selected object of a box, one step of the history (`set_army`,
+  `MsgArmySeveral`) - and, while placing, of what is placed; the behave bits stay as they are (`group_army`).
+  `faction_behave` runs only when an object is placed in a neutral's or a pirate's army. A while placing does nothing.
+- A on a car toggles that car's activity as `Unit_ToggleBehave` (0x44cb60) does - a weapon power of 0 sets or clears
+  behave bit 1 (`BEH_AGGRESSIVE`, the only bit `Engine_UpdateAttack` reads for taking targets), another bit 2 -, Ctrl+A
+  the whole train's as `Train_ToggleFire` (0x407d70): every car the opposite of the selected one's, bit 1 where the
+  car's weapon power less its mass is at most 1, else bit 2 (`activity_key`, `set_activity`, `OpActivity`; a box: the
+  selected cars, or with Ctrl their trains). Behave is saved with the object, so a map keeps it as the game does.
+- The car's panel: SETS: THE WHOLE TRAIN / THIS CAR (`g_state_one_car`, for the rows under it), ACTIVITY: ACTIVE /
+  PASSIVE (the game's word, strings.ini 459; for the whole train it sets the locomotive's bit too), LIFE: - n % + in
+  steps of 10 % and AMMO: - n OF m + a shell at a time (a car whose gun has no limit, 999999, or no gun: no row). A
+  fort, a tower and the other armed buildings keep IT FIRES: the game has no activity switch for them.
+- The life and the shells are kept by a command at the bottom of the car's own stack, `{171, life % or -1, shells or
+  -1, "Stat"}` (`ACT_UNIT_STATE`, `CommandList_PushBottom` 0x438790), which `Level_Save` saves with the object's other
+  commands (as the frozen frame's 170). At each level load (`unit_state_level_loaded`, from the Level_Load wrapper after
+  `editor_level_loaded`) it is applied: `ACT_SET_HP` 88 with the share of the type's `maxHpArmy` (+0x388) on the car and
+  its turret (the linked object whose VID is the car's +0x5c), and `ACT_ADD_AMMO` 93 by the difference of shells (Unit
+  ammo +0x80 is shells x 64); outside the held editor the command is then taken out of the stack, so nothing in play
+  sees it. The difficulty rescales the full value afterwards (`Vid_SetHpCoeff`), and the car keeps its share. Both -1
+  removes the command, so a car never changed saves the same bytes as before.
+- Every step is one step of the history (the object's state keeps `life`, `shells`); copy and paste carry them in the
+  clipboard's tail `OLX2` (per object: life, shells), after `BAKD` and `OLX1`.
+- The held level draws every car's life and ammunition bars and the activity dot of every army, not only the
+  player's, beside what the engine draws itself (`draw_activity_points`).
+Checked in the test rig (ts6, English and Polish, ptest: a mortar, a locomotive and a mortar of ours patrolling, the
+enemy's gun train driving near): A on the first mortar - only its behave changed (1 -> 0); Ctrl+A - all three (the
+locomotive 2 -> 0); K - the army of all three 0 -> 1, the behave as it was; three Ctrl+Z took back the army, the
+train's and the car's activity, in that order. The whole train at 40 % and 3 shells (THE WHOLE TRAIN) was saved,
+loaded ("unit state: VID 25 at 1341,1375: life 40 %, shells 3 of 20 (hp 20)") and run: the record has hp 20/50 and 3
+shells at the start, 30/75 once the difficulty set the full value; Ctrl+Z took back one shell's step and Ctrl+Y redid
+it. With THIS CAR only the selected mortar had 40 % and 3 shells; the whole train passive and then A on the other
+mortar: in play that one, active, fired a shell within 3 s (20 -> 19) and the passive one kept its 3 all the run.
 
 **The golden gear and its family** (2026-12-02). The campaign's golden gear (VID 835: `vid\835.vid`, a turn of 32
 frames, its halo 558 linked on it), its pedestals (832 open, 833 closed - 833 is the state a click on 832 turns it to,

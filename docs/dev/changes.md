@@ -2604,6 +2604,22 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       army, ..)`), a mod's kind by name. SEEN AT previews the evening, night or morning light while the panel is open.
       Kinds wearing the armies' colours and maps with their own script show a note instead. Maps without it are
       written as before.
+  252. the editor's army and activity are two things (`editor_edit.cpp` `set_army`, `activity_key`; editor-ground.md "A
+      train's activity, life and ammunition"; the maintainer, 2026-12-10: one key always for the army, K; A the
+      activity of the car, Ctrl+A of the whole train, as in the game): K steps the army of the selection - a box's every
+      object in one step of the history - or of what is placed, and no longer changes the activity; A and Ctrl+A set the
+      behave bits as the game's own keys do, and the train's panel has SETS: THE WHOLE TRAIN / THIS CAR and ACTIVITY:
+      ACTIVE / PASSIVE (forts and towers keep IT FIRES). The held level shows the life and ammunition bars and the
+      activity dot of every army's cars. Until then A stepped the army and the army's change set the activity its rules
+      give, so a passive train of ours could not be made. The status line, the messages, the tips, the menu (Next army
+      K), the help pages 4 and 8, the new pages 48 and 49 and GUIDE / PRZEWODNIK say K for the army in every pack.
+  253. a car's life and ammunition set in the editor are kept in the map and hold when the level starts (`unit_state.cpp`,
+      `editor_edit.cpp` `step_life`, `step_ammo`): LIFE - n % + by 10 % and AMMO - n OF m + by a shell, for the whole
+      train or one car, saved as a command of the car's own stack (171, the life's percent, the shells, "Stat") that
+      each level load applies (`ACT_SET_HP` on the car and its turret, `ACT_ADD_AMMO`) and, in play, takes out; the
+      difficulty keeps the car's share. A car never changed is saved as before. Checked in the test rig: 40 % and 3
+      shells after a save, a load and the level's start (hp 20/50, then 30/75 at the difficulty's full value; 3 shells),
+      Undo / Redo of each step, one car alone with THIS CAR.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

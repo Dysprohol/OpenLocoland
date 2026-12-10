@@ -333,7 +333,7 @@ What you see:
   above the strip: the kind of rail and its ramp, or the gravel bed, for Track; the textures for Paint
   the ground; the cars for Vehicles; the theme's objects for All objects.
   Factory, Repair point, Fort and Mining plant place the army chosen in the palette's army row: press
-  A, or click the flag marker above the ? and menu buttons. AS IN THE MISSIONS gives each its usual
+  K, or click the flag marker above the ? and menu buttons. AS IN THE MISSIONS gives each its usual
   army. The flag shows that army in its colour on this map, and so does the preview at the cursor.
   Next to it, a lamp shows the player's side of the map; click it for Mission settings. In the bottom
   right corner is the game's minimap; click it to move the view there.
@@ -450,7 +450,8 @@ licence lets you put them into a map you share.
 | move | drag it. Shift+arrows move it a pixel, Ctrl+Shift+arrows 8, for when the grid does not suit; a key held down is one undo. A car, a rail, a mine, a factory, a repair point and a semaphore keep to the track: drag those |
 | turn | R / E or Ctrl+wheel |
 | raise / lower | PgUp / PgDn by 4 (with Shift by 16), or Shift+wheel: from 512 below the ground to 400 above. Home puts it back on the ground. The status line shows its height above the ground |
-| change its army | A: ours, enemy, neutral, pirates; the flags change colour. While placing, A sets the army of the next object |
+| change its army | K: ours, enemy, neutral, pirates; the flags change colour. While placing, K sets the army of the next object; with several things selected, K changes them all |
+| switch its activity | A on a car: that car's activity, Ctrl+A: its whole train's, as in the game (see "A train's activity, life and ammunition" below) |
 | delete | Del (Shift+Del: a whole train). The Delete tool: click, or drag with the button held to delete everything the cursor passes over (one undo step); Shift+click deletes a whole section of track. The row above the bar is a filter: **TAKES** everything, or only the rails, the plants and decor, the buildings, the units and trains, the effects, or **THIS KIND** (Alt+click an object to choose it); **ARMY** keeps it to one side's units and buildings. The rest under the cursor stays |
 | undo / redo | Ctrl+Z / Ctrl+Y, for every change; the last 500 steps are kept |
 | copy / paste / beside | Ctrl+C / Ctrl+V / Ctrl+D. Ctrl+V puts the copy where the cursor is. What you copy also goes to the Windows clipboard, so you can paste it in a second editor running next to this one, on another map: a fort with its guns, a frozen windmill, whatever you copied |
@@ -948,7 +949,7 @@ older map gets the rest with CONVERT in the Arrivals panel.
   part of its name (Backspace takes a letter back). The page shows what matches; Enter takes the
   first, Esc clears the search.
   The **ARMY** row under the icons sets whose it will be: AS IN THE MISSIONS, OURS, ENEMY, NEUTRAL or
-  PIRATES (the Vehicles palette starts on ours). `A` while placing does the same.
+  PIRATES (the Vehicles palette starts on ours). `K` while placing does the same.
   Good to know:
   - the **mining plant** has one gun socket and goes onto the track like the fort, as 29 of the
     missions' 30 do. The citadel, walls, buildings and robots are here too;
@@ -1000,9 +1001,9 @@ older map gets the rest with CONVERT in the Arrivals panel.
   train's end on that track (put right at its last car, almost touching it), or dropped right beside the train's last car, it
   is coupled to it. With the army left at **AS IN THE MISSIONS** it joins the train in the train's army, whatever
   the missions give that car (a Nuclear Mortar behind your own engine is yours); with an army you chose (the
-  **ARMY** row, `A`, the bar's marker) it joins only a train of that army, and by a train of another army it stands
+  **ARMY** row, `K`, the bar's marker) it joins only a train of that army, and by a train of another army it stands
   alone, in the army you chose.
-  Make the enemy's train: choose **ENEMY** in the palette's **ARMY** row (or `A` while placing, or `A`
+  Make the enemy's train: choose **ENEMY** in the palette's **ARMY** row (or `K` while placing, or `K`
   on the placed train), then place a locomotive and a gun car. The army you choose is one for everything
   you place - both palettes and the bar's factory, repair point, fort and mining plant - and stays when
   you take another tool; **AS IN THE MISSIONS** gives each object the army the missions give it (vehicles:
@@ -1034,7 +1035,7 @@ older map gets the rest with CONVERT in the Arrivals panel.
   arrow (the status line says so).
 - **More enemy trains**: more trains on the map with their orders, the enemy's arrivals (step 5), and
   the trains the enemy's factory builds, its plan (step 6). For those the enemy needs a factory: put
-  one (key 5) at a dead end of its own and press `A` to make it the enemy's.
+  one (key 5) at a dead end of its own and press `K` to make it the enemy's.
 - A **money crate** (strip) lies on the track. A unit of the player that takes it gets 100.
 
 **A train's panel** (right-click one of its cars). Besides its army, turning, uncoupling and delete, a
@@ -1070,8 +1071,24 @@ until you press **CONVERT TO ARRIVALS** in the Arrivals panel.
   along a one-way line against its arrow, where your and the enemy's trains are held, and off the map
   at the level's exit, onto the hidden track. Not up a factory's line to its door, though. One rule for
   the whole army.
-- **IT FIRES: ON ITS OWN** or **ONLY WHEN TOLD**. Every armed unit has this row; a neutral one has
-  **WHEN ATTACKED** or **NEVER**.
+- **ACTIVITY: ACTIVE** or **PASSIVE**, with **SETS**, **LIFE** and **AMMO**: see below. A fort, a tower
+  and the other armed buildings have **IT FIRES: ON ITS OWN** or **ONLY WHEN TOLD** instead (a neutral
+  one **WHEN ATTACKED** or **NEVER**): the game has no activity switch for them.
+
+**A train's activity, life and ammunition.** The army and the activity are two things:
+- `K` changes the army: of the selected train or object, or, while placing, of what you place next. With
+  a box of several things selected, `K` changes them all at once.
+- `A` switches the **activity** of the selected car, `Ctrl+A` of its whole train, as the same keys do in
+  the game. An active car's guns fire on their own at enemies in range; a passive car's guns fire only at
+  what it is told to attack. In the editor every car, of every army, shows its life and ammunition bars
+  and the activity dot beside them: lit is active, dark is passive.
+- The train's panel: **SETS: THE WHOLE TRAIN** or **THIS CAR** says what the next rows change.
+  **ACTIVITY: ACTIVE / PASSIVE**. **LIFE: - 100 % +** in steps of 10 %. **AMMO: - 20 OF 20 +**, a shell
+  at a time; a car with no gun has no AMMO row. The life and the shells are saved with the map, and the car
+  has them when the level starts, at every difficulty: the difficulty changes the full value, the car
+  keeps its share. Ctrl+Z undoes each change.
+
+![A train's activity, life and ammunition](img/train-state-en.jpg)
 
 ![A train's panel](img/train-panel-en.jpg)
 
@@ -1473,7 +1490,8 @@ arched bridge or a span onto it.
 | wheel | zoom over the map; nothing over the bar and its rows; in the help and the palette: turn the pages |
 | Ctrl+0 | zoom back to 100 % |
 | R / E, Ctrl+wheel | turn by one step of the object's directions (R right, E left). Turn round a train (E: only the selected car), a wreck on the track, a semaphore beside the track, a repair point and, in the Push line tool, the line. A factory follows its track (help page 15). A selection with rails, or of several things, turns as one block by a quarter (help page 43; with nothing selected: the copy, for Ctrl+V). Track tool, while a section is under way: R / E the next / the previous way of the run |
-| A | the next army; while placing: the army of the next object |
+| K | the next army (of everything selected); while placing: the army of the next object |
+| A / Ctrl+A | the activity of the selected car / of its whole train, as in the game |
 | T | semaphore red / green; on a line: pushing on / off |
 | L / Shift+L | a line at the selected semaphore that lets trains in / keeps them out |
 | Del / Shift+Del | delete / delete a whole train or section |

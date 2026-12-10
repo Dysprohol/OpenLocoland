@@ -2,7 +2,7 @@ KEYS
 
 TOOLS OF THE BAR        1-9, 0
 TURN (PAGE 15)          R / E, CTRL+WHEEL
-NEXT ARMY               A
+ARMY / ACTIVITY         K / A, CTRL+A
 SEMAPHORE RED / GREEN   T
 PUSH LINE AT SEMAPHORE  L / SHIFT+L
 RAISE / LOWER AN OBJECT PGUP / PGDN

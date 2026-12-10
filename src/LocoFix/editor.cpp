@@ -1080,7 +1080,7 @@ void about(HWND owner) {
                         "Load (Alt+F3) loads a map, Save (Alt+F2) saves the\n"
                         "current state of the map as a .map file.\n\n"
                         "Click an object to select it, drag it to move it; R / E or\n"
-                        "Ctrl+wheel turn it, A changes its army, T switches a semaphore, Del\n"
+                        "Ctrl+wheel turn it, K changes its army, T switches a semaphore, Del\n"
                         "removes it, Ctrl+Z / Ctrl+Y undo and redo. The bar at the bottom\n"
                         "places new objects ([ and ] pick the decal); Esc or the right\n"
                         "button go back to selecting. Track (3) lays rails, the Push line\n"

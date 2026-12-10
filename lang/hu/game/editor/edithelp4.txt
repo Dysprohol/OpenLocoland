@@ -2,7 +2,7 @@ BILLENTYÛK
 
 A SÁV ESZKÖZEI          1-9, 0
 FORGATÁS (15. OLDAL)    R / E, CTRL+GÖRGÕ
-KÖVETKEZÕ SEREG         A
+SEREG / AKTIVITÁS       K / A, CTRL+A
 SZEMAFOR PIROS / ZÖLD   T
 SZAKASZ A SZEMAFORNÁL   L / SHIFT+L
 OBJEKTUM FEL / LE       PGUP / PGDN

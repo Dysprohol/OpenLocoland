@@ -325,7 +325,7 @@ Co widać:
   tematu dla Wszystkich obiektów.
 
   Fabryka, Punkt naprawczy, Fortyfikacja i Kopalnia stawiają armię wybraną w rzędzie armii palety.
-  Zmienisz ją klawiszem `A` albo kliknięciem znacznika z flagą nad gałkami (JAK W MISJACH: każdy
+  Zmienisz ją klawiszem `K` albo kliknięciem znacznika z flagą nad gałkami (JAK W MISJACH: każdy
   obiekt swoją). Flaga ma kolor tej armii na tej mapie, a podgląd przy kursorze pokazuje obiekt, jego
   działa i części w jej kolorach. Obok flagi lampka pokazuje stronę gracza (kliknięcie otwiera
   Ustawienia misji). W prawym dolnym rogu jest minimapa; kliknięcie w nią przesuwa tam widok.
@@ -438,7 +438,8 @@ licencja pozwala umieścić je w mapie, którą udostępniasz.
 | przesunięcie | przeciągnij obiekt. Shift+strzałki przesuwają go o piksel, Ctrl+Shift+strzałki o 8 - gdy siatka nie pasuje. Przytrzymany klawisz to jeden krok cofania. Wagonu, szyny, miny, fabryki, punktu naprawczego i semafora tak nie przesuniesz: trzymają się toru, przeciągnij je |
 | obrót | R / E albo Ctrl+kółko |
 | wyżej / niżej | PgUp / PgDn o 4 (z Shiftem o 16) albo Shift+kółko, od 512 pod ziemią do 400 nad nią. Home stawia obiekt z powrotem na ziemi. Wysokość nad ziemią widać w wierszu stanu |
-| zmiana armii | A: nasi, wróg, neutralni, piraci; flagi zmieniają kolor. Przy stawianiu A wybiera armię następnego obiektu |
+| zmiana armii | K: nasi, wróg, neutralni, piraci; flagi zmieniają kolor. Przy stawianiu K wybiera armię następnego obiektu; przy kilku zaznaczonych rzeczach K zmienia wszystkie |
+| przełączenie aktywności | A na wagonie: aktywność tego wagonu, Ctrl+A: całego składu, jak w grze (niżej: "Aktywność, życie i amunicja pociągu") |
 | usunięcie | Del (Shift+Del: cały pociąg). Narzędzie Usun: kliknij obiekt albo przeciągnij z wciśniętym przyciskiem, a zniknie wszystko, nad czym przejdzie kursor (jeden krok cofania). Shift+klik: cały odcinek toru. Rząd nad paskiem to filtr: **BIERZE** wszystko albo tylko szyny, rośliny i ozdoby, budynki, jednostki i pociągi, efekty, albo **TEN RODZAJ** (Alt+klik na obiekcie go wybiera); **ARMIA** zawęża to do jednostek i budynków jednej strony. Reszta pod kursorem zostaje |
 | cofnij / ponów | Ctrl+Z / Ctrl+Y - każdą zmianę, do 500 ostatnich kroków |
 | kopiuj / wstaw / obok | Ctrl+C / Ctrl+V / Ctrl+D. Ctrl+V wstawia kopię pod kursorem. Skopiowane rzeczy trafiają też do schowka Windows, więc wstawisz je w drugim edytorze, uruchomionym obok, na innej mapie: fortyfikację z działami, zamrożony młyn, cokolwiek skopiowałeś |
@@ -925,7 +926,7 @@ przyciskiem PRZESTAW w panelu przyjazdów).
   Kliknij obiekt, a potem postaw go na mapie. Żeby go znaleźć, pisz przy otwartej palecie jego numer
   VID albo część nazwy (Backspace cofa literę): strona pokaże to, co pasuje, `Enter` weźmie pierwszy, a
   `Esc` czyści szukanie. Wiersz **ARMIA** pod ikonami ustala, czyj będzie obiekt: JAK W MISJACH,
-  NASI, WROG, NEUTRALNI albo PIRACI (paleta Pojazdy zaczyna od naszych). `A` przy stawianiu robi to
+  NASI, WROG, NEUTRALNI albo PIRACI (paleta Pojazdy zaczyna od naszych). `K` przy stawianiu robi to
   samo.
 
   Warto wiedzieć:
@@ -980,9 +981,9 @@ przyciskiem PRZESTAW w panelu przyjazdów).
   pociągu na tym samym torze (tuż przy ostatnim wagonie, prawie na styk) albo tuż obok jego ostatniego wagonu
   dołącza się do niego. Przy armii zostawionej na **JAK W MISJACH** wagon wchodzi do pociągu w jego armii, cokolwiek
   dają mu misje (Nuclear Mortar za twoją lokomotywą jest twój); przy armii wybranej przez ciebie (wiersz **ARMIA**,
-  `A`, znacznik na pasku) dołącza tylko do pociągu tej armii, a przy pociągu innej armii stoi osobno, w wybranej
+  `K`, znacznik na pasku) dołącza tylko do pociągu tej armii, a przy pociągu innej armii stoi osobno, w wybranej
   armii. Zrób pociąg wroga: wybierz **WROG** w wierszu
-  **ARMIA** palety (albo naciśnij `A` przy stawianiu lub na postawionym pociągu) i postaw lokomotywę i
+  **ARMIA** palety (albo naciśnij `K` przy stawianiu lub na postawionym pociągu) i postaw lokomotywę i
   działo. Wybrana armia jest jedna dla wszystkiego, co stawiasz - obu palet oraz fabryki, punktu
   naprawczego, fortu i kopalni z paska - i zostaje, gdy bierzesz inne narzędzie; **JAK W MISJACH** daje
   każdemu obiektowi armię, jaką ma w misjach (pojazdom przeważnie naszą; wagon postawiony przy końcu pociągu - armię pociągu). Pociąg bez **lokomotywy** nie pojedzie. Na zaznaczonym wagonie:
@@ -1010,7 +1011,7 @@ przyciskiem PRZESTAW w panelu przyjazdów).
   (wiersz stanu to powie).
 - **Więcej pociągów wroga**: kolejne pociągi z rozkazami, przyjazdy wroga (krok 5) i plan jego
   fabryki (krok 6). Do planu wróg potrzebuje fabryki: postaw ją (klawisz 5) na osobnym ślepym końcu i
-  naciśnij `A`, żeby była wroga.
+  naciśnij `K`, żeby była wroga.
 - **Skrzynka z pieniedzmi** (listwa) leży na torze. Jednostka gracza, która ją zbierze, dostaje 100.
 
 **Panel pociągu** otwierasz prawym przyciskiem na dowolnym jego wagonie. Poza armią, obrotem,
@@ -1045,8 +1046,24 @@ odczepianiem i usuwaniem na mapie z przyjazdami ma on te wiersze (mapa ze starsz
   prąd linią jednokierunkową, na której twoje pociągi i pociągi wroga stają, a wyjazd z poziomu
   wypuszcza go też poza mapę, na ukryty tor. Tylko linią fabryki pod jej bramę nie wjedzie. To jedna
   zasada dla całej armii.
-- **STRZELA: SAMO** albo **NA ROZKAZ** - ten wiersz ma każda uzbrojona jednostka. Neutralna ma do
-  wyboru **W ODPOWIEDZI** albo **NIGDY**.
+- **AKTYWNOSC: AKTYWNY** albo **BIERNY**, a do tego **USTAWIA**, **ZYCIE** i **AMUNICJA** - opis niżej.
+  Fort, wieża i inne uzbrojone budynki mają zamiast tego **STRZELA: SAMO** albo **NA ROZKAZ** (neutralne
+  **W ODPOWIEDZI** albo **NIGDY**): gra nie ma dla nich przełącznika aktywności.
+
+**Aktywność, życie i amunicja pociągu.** Armia i aktywność to dwie różne rzeczy:
+- `K` zmienia armię: zaznaczonego pociągu albo obiektu, a przy stawianiu - tego, co postawisz. Gdy ramką
+  zaznaczysz kilka rzeczy, `K` zmienia je wszystkie naraz.
+- `A` przełącza **aktywność** zaznaczonego wagonu, `Ctrl+A` całego jego składu - tak samo jak te klawisze
+  w grze. Działa aktywnego wagonu same strzelają do wroga w zasięgu, a biernego tylko do tego, co mają
+  rozkaz atakować. W edytorze każdy wagon każdej armii ma paski życia i amunicji, a obok nich kropkę
+  aktywności: jasna to aktywny, ciemna - bierny.
+- W panelu pociągu: **USTAWIA: CALY SKLAD** albo **TEN WAGON** mówi, co zmieniają wiersze pod nim.
+  **AKTYWNOSC: AKTYWNY / BIERNY**. **ZYCIE: - 100 % +** co 10 %. **AMUNICJA: - 20 Z 20 +**, po jednym
+  pocisku; wagon bez działa nie ma wiersza AMUNICJA. Życie i pociski zapisują się z mapą i wagon ma je
+  po starcie poziomu, na każdym poziomie trudności: trudność zmienia pełną wartość, a wagon zachowuje
+  swój udział. Ctrl+Z cofa każdą zmianę.
+
+![Aktywność, życie i amunicja pociągu](img/train-state-pl.jpg)
 
 ![Panel pociągu](img/train-panel-pl.jpg)
 
@@ -1437,7 +1454,8 @@ gdzie był. Czy podnosisz ziemię przez most, to już twoja sprawa. **NA MOSTY**
 | kółko | powiększenie nad mapą; nad paskiem i jego wierszami nic; w pomocy i palecie: strony |
 | Ctrl+0 | powiększenie z powrotem na 100 % |
 | R / E, Ctrl+kółko | obrót o jeden kierunek obiektu (R w prawo, E w lewo); zawraca pociąg (E: tylko zaznaczony wagon), wrak na torze, semafor przy torze, a w narzędziu Linia jednokierunkowa linię. Fabryka i punkt naprawczy stoją wzdłuż swojego toru; punkt naprawczy R / E zawraca (strona pomocy 15). Zaznaczenie z szynami albo kilku rzeczy obraca się całe o ćwierć obrotu (strona pomocy 43; gdy nic nie zaznaczono: kopia, do Ctrl+V). W narzędziu Tory, gdy odcinek jest zaczęty: R / E następna / poprzednia droga odcinka |
-| A | następna armia; przy stawianiu: armia następnego obiektu |
+| K | następna armia (wszystkiego, co zaznaczone); przy stawianiu: armia następnego obiektu |
+| A / Ctrl+A | aktywność zaznaczonego wagonu / całego jego składu, jak w grze |
 | T | semafor czerwony / zielony; na linii: pchanie tak / nie |
 | L / Shift+L | linia przy zaznaczonym semaforze: wpuszcza / zatrzymuje |
 | Del / Shift+Del | usuń / usuń cały pociąg albo odcinek |

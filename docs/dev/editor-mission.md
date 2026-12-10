@@ -1181,7 +1181,7 @@ on the top track, a crate 17 px from it), played; the money says whether the cra
 
 Now (`in_fights` in `editor_edit.cpp`, `may_target` in `factions.cpp`): a crate keeps the engine's own test whatever
 the fight rules of the map's armies (so it also no longer takes a neutral train as its goal, which paid nothing); its
-panel has no ARMY, IN A FIGHT or IT FIRES row; a crate placed is always army 3, A does not change it (`CRATE_ARMY`,
+panel has no ARMY, IN A FIGHT or IT FIRES row; a crate placed is always army 3, K (A until 2026-12-10) does not change it (`CRATE_ARMY`,
 `MsgCrateArmy`); and a map opened in the editor has its crates of another army, or without bit 1, put back as the
 game makes them (`edit_repair_crates`, said in the status line, kept with the next save) - a crate of army 0 could
 never be taken by the player, and one of army 1 or 2 would be another rule than the game's. The rule for the fight
