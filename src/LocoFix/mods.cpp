@@ -1541,7 +1541,8 @@ std::wstring status_text(HWND line = nullptr) {
     };
     const std::wstring whole = with_note(joined(names.size()), failed);
     RECT r = {};
-    if (names.empty() || !line || !GetClientRect(line, &r) || r.right <= 0 || text_width(line, whole, failed) <= r.right) return whole;
+    if (!line || !GetClientRect(line, &r) || r.right <= 0 || text_width(line, whole, failed) <= r.right) return whole;
+    if (names.empty()) return g_status_note = note(false);
     for (size_t shown = names.size() - 1; shown >= 1; --shown) {
         const std::wstring text =
             with_note(joined(shown) + L" " + counted("mods_more", L"and %1 more", names.size() - shown), failed);
@@ -1550,7 +1551,11 @@ std::wstring status_text(HWND line = nullptr) {
     const std::wstring count = counted("mods_count", L"%1 in use", names.size());
     if (failed.empty() || text_width(line, with_note(count, failed), failed) <= r.right) return with_note(count, failed);
     g_status_note = note(false);
-    return with_note(count, g_status_note);
+    const std::wstring shorter = with_note(count, g_status_note);
+    if (text_width(line, shorter, g_status_note) <= r.right) return shorter;
+    // Not even beside the count (a note of the mods left out and of the zips together, or a long language): the note
+    // alone, so its numbers are not cut off with three dots; how many are in use is on the menu's MODS page.
+    return g_status_note;
 }
 
 // The line drawn (SS_OWNERDRAW): its text as a static draws it, the note of the mods left out bold and red at its end.

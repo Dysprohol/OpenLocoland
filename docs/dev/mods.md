@@ -919,7 +919,8 @@ starts, before the mods are merged, every `*.zip` lying in `mods\` or in `maps\`
 - **What the player sees.** Nothing in the way when all is well: the mod's name in the launcher's Mods line and on the
   MODS page, the map on its page. A zip of a mod or map not taken in (it waits, or is damaged or refused) adds a note
   in bold red to the line ("zips not taken: 1 - see logs\mods.txt", `mods_zips` in the language packs, after the
-  note of the mods not loaded); a zip of neither adds none. `logs\mods.txt` has a part "Zips in mods\ and maps\" with
+  note of the mods not loaded; shorter when the line is full, and alone, without "4 in use", when not even the short one
+  fits beside it, so its number is never cut off); a zip of neither adds none. `logs\mods.txt` has a part "Zips in mods\ and maps\" with
   a line for each zip - what each mod or map in it became and why, the files left in it, and where the zip is now
   ("mods\gear-car.zip: the mod gear-car not taken: mods\gear-car has other files and is not older (1.0, the zip's
   1.0) - rename or remove that folder, and the game takes the zip in at its next start"); `LocoFix.log` the same
