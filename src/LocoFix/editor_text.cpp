@@ -16,6 +16,7 @@
 #include <cctype>
 #include <cstdarg>
 #include <cstdio>
+#include <mutex>
 #include <unordered_map>
 
 unsigned language_codepage();   // language.cpp
@@ -29,6 +30,10 @@ constexpr const char* MISSING = "\x01";
 using GetString_t = DWORD(WINAPI*)(LPCSTR, LPCSTR, LPCSTR, LPSTR, DWORD, LPCSTR);
 
 std::unordered_map<std::string, std::string> g_texts;   // key -> the text in use
+// The menu's thread is not the only one asking: the MULTIPLAYER page's threads (lan.cpp: the host, its joiners, the
+// joiner) take their messages here too, so the table is read and grown under a lock. Its texts stay where they are
+// once made (an unordered_map moves no element when it grows), so the pointers handed out stay good without it.
+std::mutex g_texts_lock;
 bool g_english = false;                                  // ui_english
 
 std::string ini_path() { return patch::game_folder() + "strings.ini"; }
@@ -80,6 +85,7 @@ std::string conversions(const std::string& format) {
 
 const std::string& lookup(const char* key, const char* english, bool format) {
     const std::string id = std::string(format ? "f:" : "t:") + key;
+    std::lock_guard<std::mutex> lock(g_texts_lock);
     auto it = g_texts.find(id);
     if (it != g_texts.end()) return it->second;
     bool found = false;
