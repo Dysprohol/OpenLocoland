@@ -42,6 +42,8 @@
 // LOCOFIX_MP_FUZZ=<seed>[,<period>] (tests): random commands of the local army into the queue, as a player would
 // give them. LOCOFIX_MP_KILL=<army>,<step> (tests): that army destroyed, to see the end of a match.
 // LOCOFIX_MP_CHATTEST=1 (tests): at step 100 a chat line as if the player typed it (a desync's report leaves it out).
+// LOCOFIX_MP_HOLD=<ms> (tests): this side stands still once, at step 400 (a turn's edge), for that long - as a machine
+// that stalls; the other side then waits for its packet.
 #include <winsock2.h>   // before patch.h's windows.h (which would bring the old winsock.h)
 #include <ws2tcpip.h>
 #include "editor_text.h"
@@ -1806,6 +1808,13 @@ void mp_step(uint8_t* w) {
     if (!g_on || !w) return;
     const unsigned step = det_step();
     if (g_desync_end && step >= g_desync_end) end_on_desync();
+    if (step == 400) {   // LOCOFIX_MP_HOLD=<ms> (tests): this side stands still once
+        char hold[12] = {};
+        if (GetEnvironmentVariableA("LOCOFIX_MP_HOLD", hold, sizeof hold) && std::atoi(hold) > 0) {
+            if (g_log) { std::fprintf(g_log, "HOLD step %u: %d ms\n", step, std::atoi(hold)); std::fflush(g_log); }
+            Sleep(static_cast<DWORD>(std::atoi(hold)));
+        }
+    }
     if (step == 100 && g_net) {   // LOCOFIX_MP_CHATTEST=1 (tests): a chat line as if typed, to see it kept out of a report
         char chat[8] = {};
         if (GetEnvironmentVariableA("LOCOFIX_MP_CHATTEST", chat, sizeof chat) && chat[0] == '1') {
