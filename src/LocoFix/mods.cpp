@@ -1481,6 +1481,16 @@ HFONT bold_font(HWND line) {
     return bold;
 }
 
+// The width of a text in the font selected into `dc`, in pixels, as DrawTextW draws it: GetTextExtentPoint32W does not
+// take the font's fallback for letters it lacks, and Russian was measured too short - the red note was drawn over the
+// end of the Russian "4 in use;" in the rig (2026-12-10).
+int drawn_width(HDC dc, const std::wstring& text) {
+    if (text.empty()) return 0;
+    RECT r = {0, 0, 0, 0};
+    DrawTextW(dc, text.c_str(), static_cast<int>(text.size()), &r, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
+    return r.right - r.left;
+}
+
 // The width of a text in the line's own font, in pixels; a note of the mods left out at its end in the bold font it
 // is drawn in.
 int text_width(HWND line, const std::wstring& text, const std::wstring& note = std::wstring()) {
@@ -1490,16 +1500,15 @@ int text_width(HWND line, const std::wstring& text, const std::wstring& note = s
     const HGDIOBJ old = font ? SelectObject(dc, font) : nullptr;
     const bool noted = !note.empty() && text.size() >= note.size() && text.compare(text.size() - note.size(), note.size(), note) == 0;
     const std::wstring plain = noted ? text.substr(0, text.size() - note.size()) : text;
-    SIZE size = {}, bold_size = {};
-    GetTextExtentPoint32W(dc, plain.c_str(), static_cast<int>(plain.size()), &size);
+    int width = drawn_width(dc, plain);
     if (noted) {
         const HFONT bold = bold_font(line);
         if (bold) SelectObject(dc, bold);
-        GetTextExtentPoint32W(dc, note.c_str(), static_cast<int>(note.size()), &bold_size);
+        width += drawn_width(dc, note);
     }
     if (old) SelectObject(dc, old);
     ReleaseDC(line, dc);
-    return size.cx + bold_size.cx;
+    return width;
 }
 
 // The line beside the box: the mods in use by their names, and how many were left out (and how many zips of mods or
@@ -1575,9 +1584,7 @@ void draw_status(const DRAWITEMSTRUCT* d) {
     SetTextColor(d->hDC, GetSysColor(COLOR_WINDOWTEXT));
     if (!plain.empty()) {
         DrawTextW(d->hDC, plain.c_str(), static_cast<int>(plain.size()), &r, how);
-        SIZE size = {};
-        GetTextExtentPoint32W(d->hDC, plain.c_str(), static_cast<int>(plain.size()), &size);
-        r.left += size.cx;
+        r.left += drawn_width(d->hDC, plain);
     }
     if (noted && r.left < r.right) {
         if (const HFONT bold = bold_font(d->hwndItem)) SelectObject(d->hDC, bold);
