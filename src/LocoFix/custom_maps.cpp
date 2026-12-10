@@ -62,8 +62,9 @@ constexpr size_t MESSAGE_WIDTH = 44;  // characters of the menu font in a line u
 constexpr DWORD QUIET_MS = 3000;      // a folder renamed or copied by hand is brought in line after this
 constexpr int EXTERN_LIST = 204, EXTERN_CHANGED = 205, EXTERN_PROBLEM = 206, EXTERN_SCRIPT_ERROR = 209;
 constexpr int EXTERN_IMPORT = 216, EXTERN_DELETE = 217;   // ImportCustomMap(), DeleteCustomMap(string folder): the page's bar and icons
-constexpr int EXTERN_EDITOR_BRIEFING = 149, EXTERN_TITLE = 150;   // EditorBriefing(), CustomMapTitle(string folder):
-// not 210 and 211: those are the engine's GetStatistics and CalcStatistics (export.lgc) - taken from every script
+constexpr int EXTERN_EDITOR_BRIEFING = 210, EXTERN_TITLE = 211;   // EditorBriefing(int what), CustomMapTitle(string folder):
+// export.lgc declares 210 and 211 as GetStatistics and CalcStatistics, but the engine does not implement them
+// (engine.md, "Unknown extern"), so nothing is taken from a script; players' editor maps already carry these numbers
 constexpr uintptr_t SCRIPT_PUSH_INT = 0x442700;      // void __thiscall Script_PushInt(Script*, int)
 constexpr uintptr_t SCRIPT_PUSH_STRING = 0x442550;   // void __thiscall Script_PushString(Script*, char** text): a copy
 constexpr uintptr_t CRT_NEW = 0x456b11;

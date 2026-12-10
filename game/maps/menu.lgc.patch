@@ -337,8 +337,8 @@
 +// File > Play the map in the editor (src/LocoFix/restart.cpp --briefing): EditorBriefing() (210) gives once the
 +// folder of the map played, whose briefing the menu opens at its start as this page does - a player's way into
 +// the map, so the author sees the briefing before the play; CustomMapTitle(folder) (211) its title on this page.
-+extern EditorBriefing(int what=0) 149;   // 0 the folder under maps\ (once), 1 its map's file
-+extern CustomMapTitle(string folder) 150;
++extern EditorBriefing(int what=0) 210;   // 0 the folder under maps\ (once), 1 its map's file
++extern CustomMapTitle(string folder) 211;
 +// Reads the list: counts its maps (custom_count) and keeps the custom_rows of them from
 +// custom_top on (custom_shown), keeping custom_top within the list.
 +ReadCustomList()

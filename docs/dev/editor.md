@@ -199,10 +199,10 @@ from the `Level_Load` wrapper of `frame_limit.cpp`); the Esc menu's restart of t
 count. Since 2026-12-01 (GitHub issue #23 point 6: "Play map should start with the briefing menu before actually
 playing the map - this allows to check anything written in the briefing fits correctly") Play the map starts the
 game on `maps\menu.map` with `--return-editor --briefing <map>` (`restart.cpp`): the menu asks LocoFix
-`EditorBriefing()` (extern 149, `menu.lgc.patch`) at its start - once, so a later visit of the menu does not open it
+`EditorBriefing()` (extern 210, `menu.lgc.patch`) at its start - once, so a later visit of the menu does not open it
 again - and with a player chosen it opens that map's briefing as the custom maps page does (`active_map` from
 `EditorBriefing(1)`, the map's file - a campaign's map lies at `maps\custom_story\<campaign>\<map>\`, not at
-`maps\<folder>\<folder>.map`; `brief_list`, `CustomMapTitle(folder)`, extern 150, `SetMenuBriefState(-1)`): the title, the briefing's pages and
+`maps\<folder>\<folder>.map`; `brief_list`, `CustomMapTitle(folder)`, extern 211, `SetMenuBriefState(-1)`): the title, the briefing's pages and
 the start button, whose Load plays the map; its back arrow leads to the custom maps page as there. The way back to
 the editor is then the menu loading after a map was played (the menu loaded first does not count); with no player
 yet the menu asks for one first, as at any start, and the briefing is not opened. Run the level (Ctrl+R) stays the
