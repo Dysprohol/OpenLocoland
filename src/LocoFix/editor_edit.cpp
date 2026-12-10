@@ -4848,6 +4848,11 @@ void set_snap_track(int nvid, bool on) {
 int g_place_lift = 0;
 bool g_random_turn = false;
 int g_random_direction = 0;      // the turn drawn for the next object
+// RANDOM MIRROR (paulevs's suggestion on the project's Discord, 2026-12-03: "random mirroring for scatter tool"):
+// each object scattered by the Place tool is turned over left to right or not, at random, as Ctrl+M turns one
+// over (mirrored.h: only a VID whose frames can be); the one a click places stays as the preview shows it. Off at
+// first.
+bool g_random_mirror = false;
 // RANDOM HEIGHT (GitHub issue #23 point 5: "a random height offset within small user defined bounds, when
 // placing bushes with scatter"): what scatters gets its height above the ground (HEIGHT) plus a whole number
 // drawn from -range to +range; the first one of a stroke, where the preview stands, the one drawn in
@@ -9047,6 +9052,7 @@ void decal_step(bool first) {
             px = pl.x, py = pl.y, pz = pl.z, direction = pl.direction;
         }
         if (uint8_t* o = create(nvid, px, py, pz, direction, g_stroke.army)) {
+            if (scatter && !decal && g_random_mirror && random_below(2)) mirrored::set(o, true);   // RANDOM MIRROR
             bake_new(o);   // baked when the stroke's step is committed: once for the stroke, not each frame
             g_stroke.made.push_back(o);
             ++placed;
@@ -9213,6 +9219,11 @@ void end_decal_stroke() {
         for (uint8_t* o : g_stroke.made)
             lifts += " " + std::to_string(static_cast<int>(std::lround(at<float>(o, O_Z) - ground_z(vid_of(o), at<float>(o, O_X), at<float>(o, O_Y)))));
         patch::log("edit: random height +-%d over %d: above the ground%s", g_random_lift_range, g_place_lift, lifts.c_str());
+    }
+    if (g_random_mirror && !is_decal(nvid) && !g_stroke.made.empty()) {   // RANDOM MIRROR: how many were turned over, for the log
+        size_t turned = 0;
+        for (uint8_t* o : g_stroke.made) turned += mirrored::is(o) ? 1 : 0;
+        patch::log("edit: random mirror: %u of %u turned over", static_cast<unsigned>(turned), static_cast<unsigned>(g_stroke.made.size()));
     }
 }
 
@@ -18379,6 +18390,19 @@ std::vector<OptionGroup> option_groups() {
             if (on) {
                 groups.push_back(option_number({"OptSize", "SIZE:"}, g_radius, 0, MAX_RADIUS, 1, "MsgRadius", "radius %d"));
                 groups.push_back(option_number({"OptSpacing", "SPACING:"}, g_spacing, MIN_SPACING, MAX_SPACING, SPACING_STEP, "MsgSpacing", "spacing %d px"));
+                uint8_t* sv = vid_by_number(nvid);
+                if (!is_decal(nvid) && sv && mirrored::can(sv)) {   // RANDOM MIRROR: OFF / ON
+                    auto said = [] {
+                        MESSAGE("MsgRandomMirror", "objects scattered turned over left to right at random: %s",
+                                g_random_mirror ? ui_text("WordOn", "on") : ui_text("WordOff", "off"));
+                    };
+                    OptionGroup mirror{option_label({"OptRandomMirror", "RANDOM MIRROR:"}),
+                                       option_button({"OptOff", "OFF"}, !g_random_mirror, [said] { g_random_mirror = false; said(); }),
+                                       option_button({"OptOn", "ON"}, g_random_mirror, [said] { g_random_mirror = true; said(); })};
+                    mirror[1].tip = ui_text("TipRandomMirrorOff", "every object scattered as the preview shows it");
+                    mirror[2].tip = ui_text("TipRandomMirrorOn", "about half of the objects scattered turned over left to right, at random");
+                    groups.push_back(mirror);
+                }
             }
         }
         uint8_t* v = vid_by_number(nvid);

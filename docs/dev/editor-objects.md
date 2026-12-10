@@ -226,6 +226,12 @@ third line names them; each is a key as well, and all start off (as before):
   for what is placed one by one, nothing changes. `LocoFix.log` lists the heights a stroke gave ("edit: random height
   +-n over h: above the ground ..."). Checked in the rig: 27 flowers scattered at +-16 stood from 13 below to 14 above
   the ground, one undo took them away.
+- **RANDOM MIRROR: OFF / ON** (paulevs's suggestion on the project's Discord, 2026-12-03, "random mirroring for
+  scatter tool"; `g_random_mirror`): under SIZE and SPACING while the Place tool scatters a plain object whose frames
+  can be turned over (`mirrored::can`; not the decals): each one a drag scatters is turned over left to right or not,
+  at random, as Ctrl+M turns one over ("Mirroring"), so a field of one plant shows both of its sides. The first one, a
+  click's, stays as the preview shows it. Off at first, not kept between runs, no key. `LocoFix.log` says how many a
+  stroke turned over ("edit: random mirror: k of n turned over"); the mark goes into the map with each one.
 Checked in the game on a copy of mission 2: the arched bridge snapped onto the left line (1029,724,-81),
 Ctrl+G and two flowers (220) on the grid (1216,832 and 1216,864), PgUp three times - the next one 12 above
 the ground -, Q - placed at direction 16, R drew 28 -, X and a drag scattering 20 flowers, a cart

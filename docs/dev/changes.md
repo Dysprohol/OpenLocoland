@@ -2495,6 +2495,9 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       header saying which page of how many (`menuend.lgc`, BUGS.md F52): before, a mission where more kinds of units
       took part ran the table past its frame and over the buttons (Нэйт's report on the project's Discord). Up to 18
       kinds the screen is as before.
+  235. the editor's RANDOM MIRROR: OFF / ON while the Place tool scatters a plain object: each one scattered turned over
+      left to right or not, at random, as Ctrl+M turns one over (`editor_edit.cpp` `g_random_mirror`; paulevs's
+      suggestion on the project's Discord).
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
