@@ -565,8 +565,9 @@ z brzegiem, kładzie powierzchnię wody i dodaje jej efekty (kręgi na wodzie, b
 region, w którym wybuchy rozpryskują wodę.
 
 - Jeden rodzaj wody ma na całej mapie jeden poziom, tak jak w misjach.
-- Gra rysuje wodę w kwadratach 128 px, po jednym rodzaju na kwadrat, więc przeciągnięcie jednym
-  rodzajem po drugim podmienia go w całych kwadratach (przed malowaniem są obrysowane).
+- Gra rysuje wodę w kwadratach 128 px, po jednym rodzaju na kwadrat. Inna woda w kwadracie zmienia się
+  na nowy rodzaj dopiero wtedy, gdy zamalujesz ją tam całą, jednym pociągnięciem albo kilkoma. Do tego
+  czasu zostaje, jaka była, a wiersz stanu mówi dlaczego. Kwadraty, które się zmienią, są obrysowane.
 - Prawy przycisk albo Shift+przeciąganie zabiera każdą wodę, także na mapie zapisanej wcześniej i na
   jeziorach samych misji. Zostaje suchy ląd, tak wysoki jak teren wokół, w kolorach pobliskiego
   gruntu.

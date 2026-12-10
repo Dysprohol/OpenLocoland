@@ -1931,34 +1931,41 @@ picture and the GRID under the brush to the bed (the level - 25, the shore slopi
 adds the kind's tiles where missing on the 128 grid at the map's level of that kind, and when the
 stroke ends scatters its generators (water circles 504 and noise 510, swamp bubbles 206 and circles
 337, lava eruptions 441) as far apart as the missions have them and grows one region turning
-explosions there into splashes on water or lava. Dragging one kind over another replaces it in the
-squares the brush reaches (that square's tiles and generators of the other kind go, a kind left without
-tiles loses its splash region). One kind a square is the engine's rule, not the editor's: a tile shows
-wherever the ground's picture is below its level, so two kinds in one 128 px square would show each
-other, the higher covering the lower - and none of the 20 campaign maps has two kinds of water at all.
-So the tool shows it first: while the cursor is over the map (no Shift, no stroke of the right
-button), every square a dab there would take from another kind is outlined in magenta on a dark edge
-(it reads on water, swamp and lava), where that kind's tile lies - on the 128 grid at its own level,
-on its water -, and the status line adds "replaces the other water in the outlined squares"; squares
-of the chosen kind or without water get none. One function decides it for the outline and for the
-stroke (`water_dab_squares`: the brush's box on the 128 grid at the stroke's level, on the map, no tile
-of the kind yet; taken when another kind's tile is there), with the level the stroke would take
-(`water_stroke_level`) and the map's tiles in one pass (`water_squares`), so the outline cannot
-disagree with the stroke: checked in the game by `map_tool.py list` of the map saved before and
-after a click - dark water in a light lake's middle (2 squares) and at its edge (4, mostly grass, a
-corner of their tile in the box), lava where light, dark and swamp water meet (4), the 8 px and the
-200 px brush (2 and 14), dark water over lava standing 8 above the others (the outline on the lava
-tile), a lake on raised ground at 166, the view scrolled, 1920 x 1080 (6), after Run the level and
-back; Polish and English; 60 fps over a big lake with 16 squares outlined, the tool's part of the
-frame 0.06 ms (0.03 before). During a held stroke the outline seldom shows: each dab replaces the
-squares as the cursor reaches them, so a dab at the cursor finds them taken already. Two things the
-rule does that the outline cannot show: the squares are taken at the new kind's level, so where it
-differs from the other kind's (a kind new on the map begun on dry ground lies k.below under that
-ground - lava begun on a lake's shore came out at 58 over water at 50) the replaced tiles stand that
-many pixels off the old ones and a strip of the old lake bed as high shows bare along one edge; and
-a higher kind's bed is kept above a lower kind's level, so replacing that higher kind with the lower
-one leaves its bed (lava's, at 52 over water at 50) bare where the lower water does not reach. A kind new on the map begun in another kind's water takes that water's
-level, so its tiles cover all of the other's water in the squares it takes over - measured from the
+explosions there into splashes on water or lava. Dragging one kind over another replaces it in a 128 px
+square only once its brush has gone over all of the other kind's water there (that square's tiles and generators
+of the other kind go, a kind left without tiles loses its splash region); until then the other water stays as it
+is and the new kind lays no tile in that square (it is held; the stroke's generators stand over its own tiles
+only). One kind a square is the engine's rule, not the editor's: a tile shows wherever the ground's picture is
+below its level, so two kinds in one 128 px square would show each other, the higher covering the lower - and none
+of the 20 campaign maps has two kinds of water at all. Until 2026-12-10 the tool replaced the other kind's tile of
+every square its brush's box touched, so a short stroke in another kind's lake turned whole squares of it over: the
+maintainer's Road to home, a few dabs of swamp in a dark lake - "13 taken away" and 256 x 256 px of purple; the test
+rig's same case (a 60 px stroke of swamp in a 560 x 300 dark lake) took 29 tiles and generators. Now (option C of
+that day's report, his choice) the rule is `tile_overlaps` and `tile_gone_over` in editor_edit.cpp: the squares are
+compared on the screen, each kind at its own level (a tile at level l is drawn l px higher, so a kind at another
+level meets a strip of one or two squares of another row - not the square of the same number, which is what the
+tool compared before), and another kind's tile counts only when its water shows where the two meet (a lava pit dug
+a row below a lake meets only the lake's dry strip); such a tile goes over to the new kind when every pixel of its
+water on the frame lies under the new kind's brush - in this stroke or that kind's earlier ones since the level was
+read or a step undone or redone (`g_water_cover`: an undo may bring water back under it) -, and a tile of the other
+kind with no water at all goes with the square. The tool shows it first: while the cursor is over the map (no
+Shift, no stroke of the right button), every tile of another kind a dab there would replace is outlined in magenta
+on a dark edge (it reads on water, swamp and lava), where it lies - on the 128 grid at its own level -, and the
+status line adds "replaces the other water in the outlined squares"; when the dab meets another kind's water and
+replaces none, it adds "the other water stays: paint over all of it in a square to change it", and a stroke that
+left squares held ends with `MsgWaterKept` ("4 squares keep the other water"). The outline and the stroke use the
+same functions with the level the stroke would take (`water_stroke_level`) and the map's tiles in one pass
+(`water_squares`). Checked in the test rig (2026-12-10, the same steps before and after; `tile_overlap.py`): the 60
+px stroke of swamp in the dark lake took 29 before and 0 after, the lake unchanged, the status line saying why; a
+small dark lake painted over with swamp in four strokes was replaced as before (8 taken: 4 tiles, 4 generators); a
+dark lake at 50 and lava at 58 (laid first on dry ground a row below the lake: 4 tiles, nothing taken, before and
+after) - a short lava stroke over the lake took nothing, painting the lake over took all its tiles; no pixel under
+two kinds where the ground is below both in any state. Two things the rule still does: a kind new on the map begun
+on dry ground lies k.below under that ground (lava begun on a lake's shore came out at 58 over water at 50), so the
+tiles that replace a lake stand that many pixels off its old ones; and a higher kind's bed is kept above a lower
+kind's level, so a stroke of the higher kind in the lower one's held squares digs a bed that shows no water (lava's,
+at 52 over water at 50) until the square goes over. A kind new on the map begun in another kind's water takes that
+water's level, so its tiles cover all of the other's water in the squares it takes over - measured from the
 ground there, the other's bed, it came out below that bed, and around the brush the replaced squares
 showed their bed bare; a kind already on the map keeps its level (all its tiles stand at one). The right button or Shift takes the water of every kind back: the
 picture's heights and the GRID inside the brush's circle go back to the original, and its colour to the

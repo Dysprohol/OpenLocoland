@@ -580,8 +580,9 @@ Pick **Water and lava** in the strip. Its row has **KIND** (light water, dark wa
 lava; `W` cycles them) and **SIZE**. Drag to lay it: the tool lowers the ground into a basin with a
 shore, lays the surface and adds its effects (circles on the water, bubbles, lava eruptions) and a
 region where explosions splash.
-One kind laid over another replaces it in whole 128 px squares, as the game draws water; the squares
-a stroke would replace are outlined first.
+The game draws water in 128 px squares, one kind to a square. Another kind's water in a square changes
+to the new kind only once you have painted over all of it there, in one stroke or several. Until then
+it stays as it was, and the status line says so. The squares that will change are outlined first.
 
 The right button or Shift+drag takes any water away. On a map saved before, and on a mission's own
 lakes, it leaves dry ground as high as the land around, coloured like the ground nearby.

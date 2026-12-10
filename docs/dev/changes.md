@@ -2673,6 +2673,12 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       level over the top line and laid water and its effect marks there, Water laid nothing in the band at the
       bottom, and a region could be made or dragged past the map. Now nothing works off the frame, the band is
       the last row's, regions and effect marks stay on the frame, and the liquids' tiles are not drawn past it.
+  262. Another kind's water goes over to the Water tool's kind only once painted over whole (editor-ground.md "The
+      ground's picture, water, regions"; the maintainer's Road to home, 2026-12-10). A short stroke in another kind's
+      lake replaced the whole 128 px squares its brush's box touched, and they showed purple; the squares were also
+      compared by number, not where each kind's level draws them. Now a square changes kind once the kind's brush has
+      gone over all of the other water there, the squares are compared on the screen at each kind's level, and the
+      outline and the status line say which squares change and why the others do not.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

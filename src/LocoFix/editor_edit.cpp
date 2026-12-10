@@ -1095,12 +1095,14 @@ void give_post_line(uint8_t* o);
 std::vector<int> lines_going_with(const std::vector<uint8_t*>& objects);
 void end_strokes(const char* why = nullptr);   // the mouse, below
 bool ground_paintable(bool quiet);   // the ground's picture, below
+void water_cover_forget();   // the Water tool's, below
 
 void undo(bool redo) {
     // a stroke under way is a step of its own first: what it keeps of the ground before it is the
     // ground as it is now, so an undo in its middle (Ctrl+Z with the button held) took back the step
     // before it, and the stroke's own undo later brought that step back with nothing left to undo
     end_strokes(redo ? "redo" : "undo");
+    water_cover_forget();   // where each kind's brush went: the water it went over may be back
     bake_follow_flush();   // the last step complete, with its baked shadows
     auto& from = redo ? g_redo : g_undo;
     auto& to = redo ? g_undo : g_redo;
@@ -9515,6 +9517,11 @@ constexpr int MIN_PAINT_RADIUS = 8, MAX_PAINT_RADIUS = 200, PAINT_STEP = 8, WATE
 constexpr int MIN_BED_WIDTH = 8, MAX_BED_WIDTH = 64, BED_WIDTH_STEP = 4;
 std::map<rail::Cell, short> g_grid_original;   // the cells the Water tool changed, as the level had them
 
+// The Water tool: each kind's brush over the frame's 8 px cells, its strokes' since the level was read or a step was
+// undone or redone (tile_gone_over: a lake painted over with another kind in several strokes goes over to it).
+std::map<int, std::vector<uint8_t>> g_water_cover;
+void water_cover_forget() { g_water_cover.clear(); }
+
 struct GroundStroke {
     bool active = false, water = false, erase = false;
     bool gap = false;                        // the cursor went over the bar or the rows: no dabs from there
@@ -9522,7 +9529,8 @@ struct GroundStroke {
     int kind = 0;                            // Water: its kind (W during the stroke is for the next one)
     std::map<rail::Cell, short> grid_before;
     std::set<std::pair<int, int>> tiles;     // Water: the 128 squares with a tile of the kind
-    std::set<std::pair<int, int>> others;    // ... and with a tile of another kind (replaced by this one where the brush goes)
+    std::set<std::pair<int, int>> held;      // Water: the squares left to another kind's water (not all of it gone over)
+    unsigned replaced = 0;                   // Water: the other kinds' tiles it replaced
     std::map<int, int> levels;               // Water: each kind's level on the map at the start (its tiles' VID -> level, -1 none)
     std::vector<uint8_t*> made;              // Water: the tiles made; the bed: the decals laid
     bool gravel = false, decals = false;     // the gravel bed's band; laid as decals (a campaign terrain)
@@ -9791,25 +9799,96 @@ int water_stroke_level(const WaterKind& k, const WaterSquares& m) {
 
 // The squares a dab of the Water tool at the screen point sx, sy (brush r) of a stroke at `level`
 // lays its kind's tile in: those of the brush's box on the 128 grid at that level, on the map, without
-// a tile of the kind (`tiles`); f(i, j, taken) for each, `taken` when the square has another kind's
-// tile (`others`) - two kinds in one square would show each other (a tile shows wherever the picture
-// is below its level), so the dab replaces that square's water. The one rule for both: ground_dab lays
-// and replaces by it, the tool's preview outlines the taken squares by it.
+// a tile of the kind (`tiles`); f(i, j) for each.
 template <typename F>
-void water_dab_squares(float sx, float sy, float r, int level, const std::set<std::pair<int, int>>& tiles,
-                       const std::set<std::pair<int, int>>& others, F f) {
+void water_dab_squares(float sx, float sy, float r, int level, const std::set<std::pair<int, int>>& tiles, F f) {
     const auto a = tile_square(sx - r, sy - r, level), b = tile_square(sx + r, sy + r, level);
     for (int j = a.second; j <= b.second; ++j)
         for (int i = a.first; i <= b.first; ++i) {
             if (i < 0 || j < 0 || i * 128 >= grid_width() * 8 || j >= frame_tile_rows(level) || tiles.count({i, j})) continue;
-            f(i, j, others.count({i, j}) > 0);
+            f(i, j);
         }
 }
 
-// The squares of the map with a tile of the kind `nvid` (tiles) and with another kind's (others).
-void split_water_squares(const WaterSquares& m, int nvid, std::set<std::pair<int, int>>& tiles, std::set<std::pair<int, int>>& others) {
+// The squares of the map with a tile of the kind `nvid`.
+void kind_squares(const WaterSquares& m, int nvid, std::set<std::pair<int, int>>& tiles) {
     for (const auto& s : m.kinds)
-        for (int n : s.second) (n == nvid ? tiles : others).insert(s.first);
+        for (int n : s.second)
+            if (n == nvid) tiles.insert(s.first);
+}
+
+// Another kind's water in a square of this one (the purple squares, the maintainer's map of 2026-12-10).
+//
+// A tile shows wherever the picture is below its level, so two kinds whose tiles are drawn over one place show each
+// other: the Water tool replaced the other kind's tile of every square its brush's box touched, and a 60 px stroke of
+// swamp in a lake of dark water turned 256 x 256 px of the lake purple (29 tiles taken in the maintainer's Road to
+// home). Now a square goes over to the new kind only when its brush has gone over all of the other water that the
+// other kind's tile there shows (tile_gone_over: in this stroke or in the kind's earlier ones, g_water_cover); until
+// then that water stays as it was and the new kind lays no tile there (the square is `held`) - painting a whole lake
+// over with another kind, in one stroke or several, still replaces it square by square, as the brush gets to the last
+// of its water. The squares are compared on the screen, each kind at its own level
+// (tile_overlaps): a tile at level l is drawn l px higher, so a kind at another level meets one or two squares of
+// another row, not the one of the same number.
+
+bool under_water_in(int i, int y0, int y1, int level);   // below
+
+// f(kind, i, j2, level, meets) for each tile of another kind (has(kind, i, j2)) whose square on the screen meets that of
+// a tile of `nvid` at (i, j, level); `meets`: its water shows where they meet (the picture there below its level) - a
+// kind at another level meets a strip of the next row's square, most often dry: a lava pit dug a row below a lake is
+// no lake's; levels: each kind's level (-1: none on the map).
+template <typename Has, typename F>
+void tile_overlaps(int i, int j, int level, int nvid, const std::map<int, int>& levels, Has has, F f) {
+    const int top = 128 * j - level;
+    for (const auto& kl : levels) {
+        if (kl.first == nvid || kl.second < 0) continue;
+        for (int j2 = j - 4; j2 <= j + 4; ++j2) {
+            const int t2 = 128 * j2 - kl.second;
+            if (t2 < top + 128 && t2 + 128 > top && has(kl.first, i, j2))
+                f(kl.first, i, j2, kl.second, under_water_in(i, (std::max)(top, t2), (std::min)(top, t2) + 128, kl.second));
+        }
+    }
+}
+
+// A kind's brush over the frame's 8 px cells (their middles in the circle).
+void cover_dab(int nvid, float sx, float sy, float r) {
+    const int w = grid_width(), h = grid_height();
+    if (w <= 0 || h <= 0) return;
+    std::vector<uint8_t>& cover = g_water_cover[nvid];
+    if (cover.size() != static_cast<size_t>(w) * h) cover.assign(static_cast<size_t>(w) * h, 0);
+    const int x0 = (std::max)(0, static_cast<int>(std::floor((sx - r) / 8))), x1 = (std::min)(w - 1, static_cast<int>(std::floor((sx + r) / 8)));
+    const int y0 = (std::max)(0, static_cast<int>(std::floor((sy - r) / 8))), y1 = (std::min)(h - 1, static_cast<int>(std::floor((sy + r) / 8)));
+    for (int y = y0; y <= y1; ++y)
+        for (int x = x0; x <= x1; ++x)
+            if (std::hypot(x * 8 + 4 - sx, y * 8 + 4 - sy) < r) cover[static_cast<size_t>(y) * w + x] = 1;
+}
+
+bool covered(const std::vector<uint8_t>* cover, float x, float y) {
+    if (!cover || cover->size() != static_cast<size_t>(grid_width()) * grid_height() || x < 0 || y < 0) return false;
+    const int cx = static_cast<int>(x / 8), cy = static_cast<int>(y / 8);
+    return cx < grid_width() && cy < grid_height() && (*cover)[static_cast<size_t>(cy) * grid_width() + cx];
+}
+
+// Whether the picture of the 128 px column i between the screen rows y0 and y1 is below `level` anywhere on the frame.
+bool under_water_in(int i, int y0, int y1, int level) {
+    for (int y = y0; y < y1; ++y)
+        for (int x = 128 * i; x < 128 * i + 128; ++x)
+            if (on_frame(x + 0.5f, y + 0.5f) && under_water(x + 0.5f, y + 0.5f, level, 0)) return true;
+    return false;
+}
+
+// Whether all of the water a tile at (i, j, level) shows on the frame (the picture below its level, pixel by pixel: a
+// grid of 8 px missed a lake's last rows at a square's edge, and the tile went with them) lies under the brush of the kind `nvid` so far (its strokes', g_water_cover) or a dab at ex, ey of brush er (er 0: none).
+bool tile_gone_over(int i, int j, int level, int nvid, float ex, float ey, float er) {
+    const auto it = g_water_cover.find(nvid);
+    const std::vector<uint8_t>* cover = it == g_water_cover.end() ? nullptr : &it->second;
+    for (int b = 0; b < 128; ++b)
+        for (int a = 0; a < 128; ++a) {
+            const float x = 128.0f * i + a + 0.5f, y = 128.0f * j - level + b + 0.5f;
+            if (!on_frame(x, y) || !under_water(x, y, level, 0)) continue;
+            if ((er > 0 && std::hypot(x - ex, y - ey) < er) || covered(cover, x, y)) continue;
+            return false;
+        }
+    return true;
 }
 
 // The highest liquid over a screen point of the map as the stroke began: the level of each kind whose
@@ -9895,7 +9974,7 @@ void start_ground_stroke(bool water, bool erase = false) {
             const int l = other.nvid == k.nvid ? -1 : m.level(other.nvid);
             if (l >= 0 && l < g_gstroke.level) g_gstroke.bed = (std::max)(g_gstroke.bed, (std::min)(l + 2, g_gstroke.level - 2));
         }
-        split_water_squares(m, k.nvid, g_gstroke.tiles, g_gstroke.others);
+        kind_squares(m, k.nvid, g_gstroke.tiles);
         for (const WaterKind& other : WATER_KINDS) g_gstroke.levels[other.nvid] = other.nvid == k.nvid ? g_gstroke.level : m.level(other.nvid);
         for (const auto& s : m.kinds)
             for (int n : s.second) g_gstroke.liquid.insert({n, s.first});
@@ -9929,10 +10008,10 @@ template <typename Kinds> std::vector<uint8_t*> water_in_square(int i, int j, Ki
     return out;
 }
 
-// The water of every kind but `keep` in a square taken away (kept in the stroke for the history):
-// painting one water over another replaces it this way.
-void take_water_in_square(int i, int j, const WaterKind* keep) {
-    for (uint8_t* o : water_in_square(i, j, [&](const WaterKind& w) { return !keep || w.nvid != keep->nvid; })) {
+// The water of the kind `nvid` in a square taken away (kept in the stroke for the history): painting one water over
+// all of another replaces it this way.
+void take_water_in_square(int i, int j, int nvid) {
+    for (uint8_t* o : water_in_square(i, j, [&](const WaterKind& w) { return w.nvid == nvid; })) {
         State s = state_of(o);
         g_gstroke.taken.push_back({o, s});
         s.present = false;
@@ -10053,18 +10132,45 @@ void ground_dab(float sx, float sy, bool first) {
             [&](int cx, int cy) { return back_now.count({cx, cy}) > 0; });
         return;
     }
-    // the tiles of the kind over the brush, where missing; a square with another kind's tile loses it
-    // (water_dab_squares), so painting one water over another replaces it
-    water_dab_squares(sx, sy, r, g_gstroke.level, g_gstroke.tiles, g_gstroke.others, [&](int i, int j, bool taken) {
-        if (taken) {
-            take_water_in_square(i, j, &k);
-            g_gstroke.others.erase({i, j});
+    // the tiles of the kind over the brush, where missing; another kind's water there goes over to this one only when
+    // the stroke has gone over all of it (tile_overlaps, tile_gone_over), else the square is held
+    cover_dab(k.nvid, sx, sy, r);
+    bool took = false;
+    auto lay = [&](int i, int j) {
+        std::vector<std::pair<int, int>> over;   // (kind, row) of the other tiles it would be drawn over
+        bool all = true;
+        tile_overlaps(
+            i, j, g_gstroke.level, k.nvid, g_gstroke.levels, [](int n, int ii, int jj) { return g_gstroke.liquid.count({n, {ii, jj}}) > 0; },
+            [&](int n, int ii, int jj, int l, bool meets) {
+                // its water where they meet: all of it gone over, or the square held; a tile of it with no water at all
+                // (a dry square of a lake) goes with the square too
+                if (!meets && under_water_in(ii, 128 * jj - l, 128 * jj - l + 128, l)) return;
+                over.push_back({n, jj});
+                if (meets && !tile_gone_over(ii, jj, l, k.nvid, 0, 0, 0)) all = false;
+            });
+        if (!all) {
+            g_gstroke.held.insert({i, j});
+            return;
         }
+        for (const auto& o : over) {
+            take_water_in_square(i, o.second, o.first);
+            g_gstroke.liquid.erase({o.first, {i, o.second}});
+            ++g_gstroke.replaced;
+            took = true;
+        }
+        g_gstroke.held.erase({i, j});
         if (uint8_t* t = create(k.nvid, 64.0f + 128 * i, 64.0f + 128 * j, static_cast<float>(g_gstroke.level), 0, 0)) {
             g_gstroke.made.push_back(t);
             g_gstroke.tiles.insert({i, j});
         }
-    });
+    };
+    water_dab_squares(sx, sy, r, g_gstroke.level, g_gstroke.tiles, lay);
+    while (took) {   // a tile taken may free a held square of another row (two levels)
+        took = false;
+        const std::set<std::pair<int, int>> held = g_gstroke.held;
+        for (const auto& q : held)
+            if (!g_gstroke.tiles.count(q)) lay(q.first, q.second);
+    }
 }
 
 // Water at a screen point: the picture lower than the level there.
@@ -10133,6 +10239,7 @@ void end_ground_stroke() {
                 for (const auto& place : places) {
                     const float px = place.first, py = place.second;
                     if (!on_frame(px, py) || !under_water(px, py, level, 3)) continue;   // on the frame (the map's edges)
+                    if (!g_gstroke.tiles.count(tile_square(px, py, level))) continue;   // over its own water, not a square held
                     bool close_by = false;
                     for_each_object([&](uint8_t* o) {
                         if (!close_by && !removed(o) && nvid_of(o) == e.first &&
@@ -10262,9 +10369,15 @@ void end_ground_stroke() {
         g_undo.pop_back();
         patch::log("edit: the step is not kept - no memory for its picture");
     }
-    if (g_gstroke.water)
+    if (g_gstroke.water) {
         MESSAGE("MsgWater", "%s: level %d, %u tiles, %u effects, %u cells of ground, %u taken away", ui_text(WATER_KINDS[g_gstroke.kind].key, WATER_KINDS[g_gstroke.kind].english),
                 g_gstroke.level, static_cast<unsigned>(g_gstroke.made.size()), effects, static_cast<unsigned>(g_gstroke.grid_before.size()), gone);
+        unsigned held = 0;
+        for (const auto& q : g_gstroke.held) held += g_gstroke.tiles.count(q) == 0;
+        if (held && !g_gstroke.erase)
+            MESSAGE("MsgWaterKept", "%s: %u squares keep the other water - paint over all of it in a square to change it",
+                    ui_text(WATER_KINDS[g_gstroke.kind].key, WATER_KINDS[g_gstroke.kind].english), held);
+    }
     else if (g_gstroke.gravel)
         MESSAGE("MsgBedLaid", "gravel bed (%s): %u rails, %s, %u decals laid, %u taken away",
                 g_gstroke.erase ? ui_text("WordOriginal", "the original") : bed_kind_name(g_bed_kind),
@@ -16688,14 +16801,14 @@ void draw_paint_tool() {
     // kind's tile lies - on the 128 grid at its level, on its water -, before and during a stroke; none
     // while the water is taken away (Shift, a stroke of the right button)
     WaterSquares water;
-    int replaced = 0;
+    int replaced = 0, kept = 0;
     if (tool() == Tool::Water) {
         water = water_squares();
         if (!erase && !(g_gstroke.active && g_gstroke.erase)) {
             const bool stroke = g_gstroke.active && g_gstroke.water;
             const WaterKind& k = WATER_KINDS[stroke ? g_gstroke.kind : g_water_kind];
-            std::set<std::pair<int, int>> tiles, others;
-            if (!stroke) split_water_squares(water, k.nvid, tiles, others);
+            std::set<std::pair<int, int>> tiles;
+            if (!stroke) kind_squares(water, k.nvid, tiles);
             float sx, sy;
             mouse_on_map(sx, sy);
             const bool here = on_frame(sx, sy);   // off it a dab does nothing, nothing outlined (the map's edges)
@@ -16708,20 +16821,38 @@ void draw_paint_tool() {
                 fill_rect(l, t + width, l + width, b - width, argb);
                 fill_rect(rr - width, t + width, rr, b - width, argb);
             };
-            water_dab_squares(sx, sy, r, stroke ? g_gstroke.level : water_stroke_level(k, water), stroke ? g_gstroke.tiles : tiles,
-                              stroke ? g_gstroke.others : others, [&](int i, int j, bool taken) {
-                                  if (!taken || !here) return;
-                                  ++replaced;
-                                  const auto in = water.kinds.find({i, j});
-                                  if (in == water.kinds.end()) return;
-                                  for (int n : in->second) {
-                                      if (n == k.nvid) continue;
-                                      const int l = water.level(n);
-                                      const float x0 = 128.0f * i - cam_x, y0 = 128.0f * j - l - cam_y;
-                                      frame(x0 + 1, y0 + 1, x0 + 127, y0 + 127, 5, 0xd0000000);   // a dark edge: it reads on water, swamp and lava
-                                      frame(x0 + 2, y0 + 2, x0 + 126, y0 + 126, 3, 0xffff40ff);
-                                  }
-                              });
+            // the other kinds' tiles a dab here would replace, by the stroke's rule (tile_overlaps, tile_gone_over): outlined
+            // only when the dab, with the stroke so far, goes over all of their water; the others it meets stay (`kept`)
+            const int level = stroke ? g_gstroke.level : water_stroke_level(k, water);
+            std::set<std::pair<int, std::pair<int, int>>> shown;
+            water_dab_squares(sx, sy, r, level, stroke ? g_gstroke.tiles : tiles, [&](int i, int j) {
+                if (!here) return;
+                std::vector<std::pair<int, std::pair<int, int>>> over;
+                bool all = true;
+                tile_overlaps(
+                    i, j, level, k.nvid, water.levels,
+                    [&](int n, int ii, int jj) {
+                        const auto in = water.kinds.find({ii, jj});
+                        return in != water.kinds.end() && std::find(in->second.begin(), in->second.end(), n) != in->second.end();
+                    },
+                    [&](int n, int ii, int jj, int l, bool meets) {
+                        if (!meets) return;
+                        over.push_back({n, {ii, jj}});
+                        if (!tile_gone_over(ii, jj, l, k.nvid, sx, sy, r)) all = false;
+                    });
+                if (over.empty()) return;
+                if (!all) {
+                    ++kept;
+                    return;
+                }
+                for (const auto& o : over) {
+                    if (!shown.insert(o).second) continue;
+                    ++replaced;
+                    const float x0 = 128.0f * o.second.first - cam_x, y0 = 128.0f * o.second.second - water.level(o.first) - cam_y;
+                    frame(x0 + 1, y0 + 1, x0 + 127, y0 + 127, 5, 0xd0000000);   // a dark edge: it reads on water, swamp and lava
+                    frame(x0 + 2, y0 + 2, x0 + 126, y0 + 126, 3, 0xffff40ff);
+                }
+            });
         }
     }
     for (int k = 0; k < 32; ++k) {
@@ -16777,6 +16908,10 @@ void draw_paint_tool() {
         if (replaced) {
             const size_t used = std::strlen(text);
             std::snprintf(text + used, sizeof text - used, "%s", ui_text("StatusWaterReplaces", " - replaces the other water in the outlined squares"));
+        } else if (kept) {   // why a small stroke in another kind's water changes nothing
+            const size_t used = std::strlen(text);
+            std::snprintf(text + used, sizeof text - used, "%s",
+                          ui_text("StatusWaterKeeps", " - the other water stays: paint over all of it in a square to change it"));
         }
     }
     g_ground_status = text;
@@ -22624,6 +22759,7 @@ void edit_reset() {
     g_pick_factory = nullptr;
     ground_reset();
     g_grid_original.clear();
+    water_cover_forget();
     g_gstroke = GroundStroke();
     g_region_drag = false;
     g_entry_drag = EntryDrag();
