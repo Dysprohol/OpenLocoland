@@ -44,6 +44,9 @@
 // LOCOFIX_MP_CHATTEST=1 (tests): at step 100 a chat line as if the player typed it (a desync's report leaves it out).
 // LOCOFIX_MP_HOLD=<ms> (tests): this side stands still once, at step 400 (a turn's edge), for that long - as a machine
 // that stalls; the other side then waits for its packet.
+// LOCOFIX_MP_FRAMEADD=<ms> (tests): every picture of this side takes that much longer - a machine whose frames come
+// slower than the other's, so it is the one waited for. LOCOFIX_MP_OLDPACE=1 (tests): the wait for the other machine
+// counted as time owed, as before the fix of the pace (changes.md 229), to see the lock it made.
 #include <winsock2.h>   // before patch.h's windows.h (which would bring the old winsock.h)
 #include <ws2tcpip.h>
 #include "editor_text.h"
@@ -760,6 +763,10 @@ unsigned g_desync_end = 0;   // a desync in a match of the menu: the step whose 
 unsigned g_desync_turn = 0, g_desync_step = 0;   // the first desync, for the report's text
 uint32_t g_desync_mine = 0, g_desync_theirs = 0;
 int64_t g_waited = 0;   // performance-counter ticks spent waiting for the other machine's turn packet since the last frame
+// For the PACE line: since the last one, the waits for the other machine's turn packet (their sum, how many turns
+// waited longer than 1 ms, the longest) and the pictures whose further steps stood for a packet not yet here.
+int64_t g_wait_sum = 0, g_wait_max = 0;
+unsigned g_wait_turns = 0, g_frames_held = 0;
 bool g_match_over = false;   // pvp_result (pvp_tact.lgc) set: each machine shows its own end, the hashes no longer agree
 
 struct PacketHead { uint32_t magic, turn, step, hash, count; };
@@ -1250,7 +1257,13 @@ void exchange(unsigned turn, unsigned step, uint32_t hash, std::vector<Command>&
         read_packet(turn);
     }
     QueryPerformanceCounter(&to);
-    g_waited += to.QuadPart - from.QuadPart;   // run_steps: waiting for the other machine is not time this one owes
+    const int64_t waited = to.QuadPart - from.QuadPart;
+    g_waited += waited;   // run_steps: waiting for the other machine is not time this one owes
+    LARGE_INTEGER f;
+    QueryPerformanceFrequency(&f);
+    g_wait_sum += waited;
+    if (waited > g_wait_max) g_wait_max = waited;
+    if (waited * 1000 > f.QuadPart) ++g_wait_turns;
 }
 
 // LOCOFIX_MP_RAWFUZZ=<seed>[,<most a turn>] (tests): commands as a hostile game could put into its packets, made of
@@ -1662,6 +1675,8 @@ void share_build_lists() {
 // is capped (MAX_STEPS steps): after a long stall the game goes on from there instead of rushing.
 constexpr int MAX_STEPS = 4;
 int g_turbo = 0;   // LOCOFIX_MP_TURBO=<n> (tests): n steps a picture, as fast as the machine runs them
+int g_frame_add = 0;      // LOCOFIX_MP_FRAMEADD=<ms> (tests): each picture that much longer
+bool g_old_pace = false;  // LOCOFIX_MP_OLDPACE=1 (tests): the wait counted as owed, as before
 using Run_t = int(__fastcall*)(void* world, void* edx);
 Run_t g_run_orig = nullptr;
 int64_t g_qpf = 0, g_step_ticks = 0, g_last_frame = 0, g_debt = 0;
@@ -1694,7 +1709,7 @@ int __fastcall run_steps(void* w, void* edx) {
     // the time since the last frame, less what this machine stood waiting for the other's turn packet: counted as
     // owed, that wait made the next picture run 2 steps, reach the next turn's edge early, wait again - and stay at
     // 2 steps a picture for the rest of the match. A stall of this machine itself still counts and is caught up.
-    g_debt += now - g_last_frame - g_waited;
+    g_debt += now - g_last_frame - (g_old_pace ? 0 : g_waited);
     g_waited = 0;
     g_last_frame = now;
     int steps = static_cast<int>(g_debt / g_step_ticks);
@@ -1708,7 +1723,7 @@ int __fastcall run_steps(void* w, void* edx) {
     int done = 1;
     for (; done < steps && result == 0; ++done) {
         if (at<uint32_t>(world, WORLD_FLAGS) & 0x60) break;   // a level to load: its own frames
-        if (!turn_ready()) break;                             // the other machine is behind: the step waits for it
+        if (!turn_ready()) { ++g_frames_held; break; }        // the other machine is behind: the step waits for it
         g_mp_skipdraw = 1;
         result = g_run_orig(w, edx);
         g_mp_skipdraw = 0;
@@ -1717,6 +1732,7 @@ int __fastcall run_steps(void* w, void* edx) {
     if (g_debt > MAX_STEPS * g_step_ticks) g_debt = MAX_STEPS * g_step_ticks;
     ++g_frames_drawn;
     g_steps_run += done;
+    if (g_frame_add > 0) Sleep(static_cast<DWORD>(g_frame_add));
     return result;
 }
 
@@ -1842,8 +1858,17 @@ void mp_step(uint8_t* w) {
     // the pace of both during the match. (C_SPEED stays in the protocol, unused.)
     at<float>(w, WORLD_SPEED) = g_speed;
     if (g_log && step % 1024 == 0 && step) {
-        std::fprintf(g_log, "PACE step %u: %u pictures, %u steps\n", step, g_frames_drawn, g_steps_run);
-        g_frames_drawn = g_steps_run = 0;
+        LARGE_INTEGER f, t;
+        QueryPerformanceFrequency(&f);
+        QueryPerformanceCounter(&t);
+        static int64_t last = 0;   // the wall clock's time of these 1024 steps (none for the first line)
+        const long long took = last ? (t.QuadPart - last) * 1000 / f.QuadPart : 0;
+        last = t.QuadPart;
+        std::fprintf(g_log, "PACE step %u: %u pictures, %u steps, %lld ms, waited %lld ms in %u turns (longest %lld ms), %u pictures held\n",
+                     step, g_frames_drawn, g_steps_run, took, g_wait_sum * 1000 / f.QuadPart, g_wait_turns, g_wait_max * 1000 / f.QuadPart,
+                     g_frames_held);
+        g_frames_drawn = g_steps_run = g_wait_turns = g_frames_held = 0;
+        g_wait_sum = g_wait_max = 0;
     }
     fuzz(step);
     stress(step);
@@ -2258,6 +2283,8 @@ void install_mp() {
         if (const char* c = std::strchr(value, ',')) g_raw_most = (std::min)(static_cast<unsigned>(std::atoi(c + 1)), MAX_TURN_COMMANDS);
     }
     if (GetEnvironmentVariableA("LOCOFIX_MP_TURBO", value, sizeof value) && value[0]) g_turbo = (std::max)(1, std::atoi(value));
+    if (GetEnvironmentVariableA("LOCOFIX_MP_FRAMEADD", value, sizeof value) && value[0]) g_frame_add = (std::min)(200, std::atoi(value));
+    g_old_pace = GetEnvironmentVariableA("LOCOFIX_MP_OLDPACE", value, sizeof value) && value[0] == '1';
     if (GetEnvironmentVariableA("LOCOFIX_MP_FUZZ", value, sizeof value) && value[0]) {
         g_fuzz = static_cast<unsigned>(std::strtoul(value, nullptr, 10)) * 2654435761u + static_cast<unsigned>(g_army) * 97u + 1u;
         if (const char* c = std::strchr(value, ',')) g_fuzz_period = static_cast<unsigned>(std::atoi(c + 1)) | 1u;
