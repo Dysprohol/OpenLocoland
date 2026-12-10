@@ -95,6 +95,11 @@
 #              client again (and puts back the size the last job asked for). -Hide closes it for you.
 # -Stop        shut the box down (the running jobs finish first; queued ones wait for the next box);
 #              -Kill stops it at once
+# -Network     the box gets the network (Windows Sandbox's own, behind this computer's NAT): for a job that
+#              must reach another machine (the two-machines network match test) and nothing else. A box has
+#              no network by default; a job with -Network needs a box started with it, a job without needs one
+#              started without - otherwise nothing is queued and the call says so (-Restart [-Network] when
+#              the box is idle). -Restart without -Network gives the box back with no network.
 # -Restart     once no job runs or waits, a new box with THIS rig.ps1's agent (after the rig changed;
 #              -MaxJobs / -MaxGames / -MemoryMB take effect then)
 # -LinkBuild   this worktree's build folder becomes a link to <builds>\<worktree> (rig-place.json): only
@@ -113,7 +118,7 @@ param(
   [string]$Out = "", [double]$Timeout = 30, [switch]$Fresh, [int]$IdleMinutes = 10,
   [switch]$Exclusive, [switch]$Shared, [int]$MaxJobs = 10, [int]$MaxGames = 12, [double]$GamesGB = 16, [string]$DefaultResolution = "1920x1080", [double]$MaxWait = 120,
   [switch]$Status, [switch]$Monitors, [switch]$Look, [Alias("Show")][switch]$Peek, [switch]$Front, [switch]$Hide, [switch]$Stop, [switch]$Kill, [switch]$Restart,
-  [switch]$LinkBuild, [switch]$ShowWsb, [string]$ShowGuestPath = "", [string]$Place = ""
+  [switch]$LinkBuild, [switch]$Network, [switch]$ShowWsb, [string]$ShowGuestPath = "", [string]$Place = ""
 )
 $ErrorActionPreference = "Stop"
 $rigDir = $PSScriptRoot
@@ -352,7 +357,7 @@ function Box-Config {
   if ($gamesDir) { $maps += "<MappedFolder><HostFolder>$gamesDir</HostFolder><SandboxFolder>C:\rig\games</SandboxFolder><ReadOnly>false</ReadOnly></MappedFolder>" }
   $gpu = "Enable"   # Disable is ignored by Windows Sandbox 0.8.114 (the guest keeps the GPU) - -Warp instead
   # no double quotes anywhere: the text goes to wsb.exe on its command line
-  return "<Configuration><VGpu>$gpu</VGpu><Networking>Disable</Networking><AudioInput>Disable</AudioInput><VideoInput>Disable</VideoInput>" +
+  return "<Configuration><VGpu>$gpu</VGpu><Networking>$(if ($Network) { 'Enable' } else { 'Disable' })</Networking><AudioInput>Disable</AudioInput><VideoInput>Disable</VideoInput>" +
          "<ClipboardRedirection>Disable</ClipboardRedirection><PrinterRedirection>Disable</PrinterRedirection><MemoryInMB>$MemoryMB</MemoryInMB>" +
          "<MappedFolders>$($maps -join '')</MappedFolders>" +
          "<LogonCommand><Command>powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Minimized -File $agent</Command></LogonCommand></Configuration>"
@@ -417,7 +422,7 @@ function Start-Box {
     Kill-Box; throw "the box's agent did not come up in 180 s - box stopped (its window: $home_\start-error.png)"
   }
   # what the box sees of the host (a box started by an older rig.ps1 has neither: no C:\host2, game copies on its own disk)
-  $b = @{ started = $t.ToString("o"); vgpu = $gpu; wsb = [bool]$wsbExe }
+  $b = @{ started = $t.ToString("o"); vgpu = $gpu; wsb = [bool]$wsbExe; network = [bool]$Network }
   if ($second) { $b.host2 = $second }
   if ($gamesDir) { $b.games = $gamesDir }
   Write-Box $b
@@ -701,6 +706,10 @@ if (@($spec.Game, $spec.Tools, $spec.Runner, $spec.Setup, $spec.Script) | Where-
   if ($b -and -not [string]::Equals("$($b.host2)", $second, [StringComparison]::OrdinalIgnoreCase)) {
     throw "the running box has $(if ($b.host2) { "$($b.host2) as C:\host2, not $second" } else { 'no second folder (C:\host2): it was started by a rig.ps1 older than rig-place.json, or before the place file named it' }) - and this job's files are there. Wait until the box is idle, then rig.ps1 -Restart starts one with this place (nothing was queued)" }
 }
+# a job runs only in a box of its own network setting (-Network): never another's job in a box with the network
+$b = Read-Box
+if ($b -and (BoxRunning) -and ([bool]$b.network -ne [bool]$Network)) {
+  throw "the running box has $(if ($b.network) { 'the network' } else { 'no network' }) and this job $(if ($Network) { 'asks for it (-Network)' } else { 'must not have it' }) - nothing was queued. When the box is idle: rig.ps1 -Restart$(if ($Network) { ' -Network' })" }
 $q = Join-Path $io "queue\$id"
 # <id>.alive beside the job: touched while this script waits, so the agent can withdraw a job whose
 # caller is gone (it would hold up the queue for nobody)
