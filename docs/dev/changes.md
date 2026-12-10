@@ -2503,6 +2503,9 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       (`menuend.lgc`; empty black holes before), and the editor's frame sockets and its search socket that do nothing
       show the buttons' own off look, the lit glass with the sign faint (`patch_data.make_editor_sockets`,
       `make_editor_search`; a dark grey disc before). The active looks are as they were.
+  240. the editor's ONTO TRACK places a mod's own plain type its VID's `altitude` above the rails' line, HEIGHT on top
+      of it (`editor_edit.cpp` `altitude_on_track`; paulevs's suggestion on the project's Discord); not for the
+      classes and types whose altitude the engine reads itself, and the game's own types as before.
   241. a mod's column or JSON key the game does not know (a typo, or one of a newer version) is a warning in
       `logs\mods.txt` and is left out, the mod loaded: before, it left the whole mod out (`mods_merge.h` `WARNINGS`, the
       one list of the mistakes that are only warnings, the same in `res_tool.py`; the launcher counts only the mods not

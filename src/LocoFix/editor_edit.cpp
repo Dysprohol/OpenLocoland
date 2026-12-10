@@ -5032,6 +5032,24 @@ int bridge_direction(int nvid, int along) {
     return way >= 48 && way <= 80 ? 0 : way > 80 && way <= 112 ? 64 : way >= 16 && way < 48 ? 192 : -1;
 }
 
+// ONTO THE TRACK (N): a mod's type stands its VID's altitude above the track's line (paulevs's suggestion on the
+// project's Discord, "use altitude as an offset when object is snapped to rails": a bridge or a ramp of a mod), HEIGHT
+// on top of it as before. Only where the engine reads nothing of the altitude for the object: not an Avia or a
+// Balloon (their flight height), a Cannon, a CivRobot (the step it climbs), a Rail (its points' height), nor a type
+// that moves (Object_Move, Object_FindObstacle: the step it climbs) or bobs (P_Wave, GroundVid_Draw: the swing).
+// The game's own types keep their place: the plain ones with an altitude are the gravel beds 612, 615-617, which the
+// track lays. Only the moment of placing: a map saved keeps its heights.
+float altitude_on_track(int nvid, uint8_t* v) {
+    constexpr size_t VID_ALTITUDE = 0x60, VID_CAN_MOVE = 0x410;
+    constexpr int B_CANNON = 5;
+    constexpr uint32_t P_WAVE = 0x10000;
+    if (!v || !mods_object(nvid)) return 0;
+    const int c = at<int>(v, V_CLASS);
+    if (c == B_AVIA || c == B_BALLOON || c == B_CANNON || c == B_CIV_ROBOT || c == B_RAIL) return 0;
+    if (at<int>(v, VID_CAN_MOVE) || (at<uint32_t>(v, V_FLAGS) & P_WAVE)) return 0;
+    return at<float>(v, VID_ALTITUDE);
+}
+
 PlacePlan plan_place(POINT p, int nvid, uint8_t* v) {
     PlacePlan pl;
     map_point(p, v, pl.x, pl.y, pl.z);
@@ -5087,7 +5105,7 @@ PlacePlan plan_place(POINT p, int nvid, uint8_t* v) {
                 if (o.nvid == nvid) below = o.below_points;
             pl.x = spot.x;
             pl.y = spot.y;
-            pl.z = spot.z - below;
+            pl.z = spot.z - below + altitude_on_track(nvid, v);   // a mod's altitude above the line
             pl.how = Placed::Track;
             // turned by the link under it, as the track's buildings: along it to the nearest of its own directions (R / E
             // the way), an arched bridge by the missions' table (bridge_direction)
@@ -5220,6 +5238,8 @@ void place(POINT p) {
         MESSAGE("MsgNotCreated", "VID %d could not be created", made);
         return;
     }
+    if (pl.how == Placed::Track && !on_track_vid(made) && altitude_on_track(made, v) != 0)
+        patch::log("edit: VID %d onto the track at z %.0f: %.0f above the line (its altitude)", made, pl.z, altitude_on_track(made, v));
     objects.push_back(o);
     if (entry().red) set_red(o, true);
     bake_new(o);   // a plant's, a stone's shadow into the ground (with the step's commit)

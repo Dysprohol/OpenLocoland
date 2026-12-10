@@ -174,6 +174,16 @@ third line names them; each is a key as well, and all start off (as before):
   their 133 lie by the kind of link, not by its angle: 0 on every horizontal link, 64 on a diagonal falling to the
   right, 192 on one rising (`bridge_direction`); on a vertical link (no mission has one) and the truss span 191
   (none lies on a link's line) keep the turn chosen. Shift places where the cursor is.
+  A mod's own type goes onto the line its VID's `altitude` higher (paulevs's suggestion on the project's Discord,
+  2026-12-10: a mod's bridge or ramp says in its row how high it stands over the rails; `altitude_on_track`), and HEIGHT
+  adds to that as before. Only where the engine reads nothing of the altitude for the type: not an Avia or a Balloon
+  (their flight height), a Cannon (shells, smoke: their rise), a CivRobot (the step it climbs), a Rail (its points'
+  height), a type that moves (`canMove`: `Object_Move` keeps it the altitude over the ground, `Object_FindObstacle`
+  takes it for the step it climbs) or one that bobs (`P_Wave`, `GroundVid_Draw`). The game's own types keep their
+  place: the plain standing ones with an altitude are the gravel beds 612, 615-617 (the Track tool lays them) and
+  water sheets (199, 205, 229, 276, 293, 930, 750 bob), so the rule is for mods' types alone. Only the moment of
+  placing: a saved map keeps its heights. `LocoFix.log` says it: "edit: VID 805 onto the track at z 101: 20 above
+  the line (its altitude)".
 - **HEIGHT** before placing (PgUp / PgDn by 4, Shift by 16, Home 0; the row's HEIGHT: - n +, -512 to
   400): the preview stands at that height above the ground and so do the objects placed (and the decals
   of the Decals tool) until it is changed; not for the VIDs the game always puts on the ground, the cars,
