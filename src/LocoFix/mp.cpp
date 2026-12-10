@@ -755,6 +755,7 @@ uint32_t g_desyncs = 0;
 unsigned g_desync_end = 0;   // a desync in a match of the menu: the step whose state goes into the report, then the end
 unsigned g_desync_turn = 0, g_desync_step = 0;   // the first desync, for the report's text
 uint32_t g_desync_mine = 0, g_desync_theirs = 0;
+int64_t g_waited = 0;   // performance-counter ticks spent waiting for the other machine's turn packet since the last frame
 bool g_match_over = false;   // pvp_result (pvp_tact.lgc) set: each machine shows its own end, the hashes no longer agree
 
 struct PacketHead { uint32_t magic, turn, step, hash, count; };
@@ -1241,10 +1242,14 @@ void exchange(unsigned turn, unsigned step, uint32_t hash, std::vector<Command>&
     const PacketHead head = {MAGIC, turn, step, hash, static_cast<uint32_t>(mine.size())};
     if (!send_message(&head, sizeof head, mine.data(), static_cast<int>(mine.size() * sizeof(Command))))
         fail("the other player is gone (send)");
+    LARGE_INTEGER from, to;
+    QueryPerformanceCounter(&from);
     while (g_received.find(turn) == g_received.end()) {
         if (!net_wait(60000)) fail("nothing from the other player for 60 s");
         read_packet(turn);
     }
+    QueryPerformanceCounter(&to);
+    g_waited += to.QuadPart - from.QuadPart;   // run_steps: waiting for the other machine is not time this one owes
 }
 
 // LOCOFIX_MP_RAWFUZZ=<seed>[,<most a turn>] (tests): commands as a hostile game could put into its packets, made of
@@ -1682,9 +1687,14 @@ int __fastcall run_steps(void* w, void* edx) {
     if (!g_last_frame || (at<uint32_t>(world, WORLD_FLAGS) & 0x60) || g_match_over) {   // a level loads, or none runs
         g_last_frame = now;
         g_debt = 0;
+        g_waited = 0;
         return g_run_orig(w, edx);
     }
-    g_debt += now - g_last_frame;
+    // the time since the last frame, less what this machine stood waiting for the other's turn packet: counted as
+    // owed, that wait made the next picture run 2 steps, reach the next turn's edge early, wait again - and stay at
+    // 2 steps a picture for the rest of the match. A stall of this machine itself still counts and is caught up.
+    g_debt += now - g_last_frame - g_waited;
+    g_waited = 0;
     g_last_frame = now;
     int steps = static_cast<int>(g_debt / g_step_ticks);
     if (steps < 1) steps = 1;   // the frame limit (16 ms a picture) keeps a fast machine at one step a picture
