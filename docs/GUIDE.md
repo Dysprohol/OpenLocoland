@@ -1317,7 +1317,8 @@ The settings:
   map through one of its entries - **PICK** shows the map's lines out past the edge, click the one
   meant. The player's train with such a car in it may then drive out along that line (every other
   train still stops at its lights), and one that stops at the lights with such a car drives on out by itself; the mission is
-  won once the car is past them. **SHOW THE PLACE** - YES: the game marks the place with the
+  won once the car is past them, or once its train stands at the end of the track out there (a long
+  train with the car at its end). **SHOW THE PLACE** - YES: the game marks the place with the
   player's flag beside the track and a blinking dot on the minimap (NO by default). Beating the
   enemy still wins too. The objectives are your own words - say where to go, e.g. "Escape with the
   gear before the pursuit catches you!".

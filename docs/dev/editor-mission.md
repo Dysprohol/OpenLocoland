@@ -484,6 +484,13 @@ every other train of the player's stops at the exit's lights as at any. A mod's 
 `1303/*gear-car:platform*/`, and the script's number is remapped as the level loads, so `red_lights.cpp` takes the
 name in the comment to this game's number (`mods_number_of`), the number itself only without one.
 
+**A train longer than the track past the edge** (the same review). The rule sends a train standing at the exit to the
+last rail point past the edge, and wins when the car is 24 px past the lights; with the car at the train's end and
+less track out there than the cars before it, the car never got past and the train, standing within 60 px of the
+lights, was sent again every half second. Now a train standing with any of its cars within 48 px of that last point
+(`DELIVERY_TX`, `DELIVERY_TY`) is as far out as it can go, and that is a win too ("the train of VID n stands at the end
+of the track past the exit x,y - won"); and a standing train is sent once (`delivery_sent`, cleared when it moves).
+
 **Pumpkins** (2026-12-03, the maintainer's wish of that day; `editor_mission.cpp` `read_mission` / `settings_block`,
 `editor_mission_panel.cpp` the page WORLD, `game/editor/palette.tsv`, help page 46; changes.md 148). The plants of
 missions 4, 10 and 11 that fly up, burst and grow again elsewhere are the game's own mechanism, and the editor only

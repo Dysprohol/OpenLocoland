@@ -1286,7 +1286,8 @@ Ustawienia:
   mapę jednym z jej wjazdów - **WSKAZ** pokazuje linie mapy wychodzące za krawędź, kliknij tę
   właściwą. Pociąg gracza z takim wagonem w składzie może wtedy tą linią wyjechać (każdy inny pociąg
   nadal staje przy jej światłach), a pociąg z takim wagonem, który stanie przy światłach, sam jedzie dalej; misja jest
-  wygrana, gdy wagon minie światła. **POKAZ MIEJSCE** - TAK: gra zaznacza miejsce flagą gracza obok
+  wygrana, gdy wagon minie światła albo gdy jego pociąg stanie na końcu toru za krawędzią (długi
+  pociąg z wagonem na końcu). **POKAZ MIEJSCE** - TAK: gra zaznacza miejsce flagą gracza obok
   toru i migającym punktem na minimapie (domyślnie NIE). Pokonanie wroga nadal też wygrywa. Zadania
   piszesz własnymi słowami - napisz, dokąd jechać, np. "Ucieknij z zębatką, zanim dopadnie cię
   pogoń!".

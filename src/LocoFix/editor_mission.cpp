@@ -3334,7 +3334,7 @@ std::vector<std::string> settings_block(const Mission& m, const ArrivalsState& a
         }
         if (d.show) define("DELIVERY_SHOW", "1");
         out.push_back(d.exit ? "int delivery_had=0,delivery_left=0,delivery_unit=0,delivery_u=0,delivery_dx=0,delivery_dy=0,"
-                               "delivery_along=0,delivery_across=0,delivery_c=0,delivery_near=0;"
+                               "delivery_along=0,delivery_across=0,delivery_c=0,delivery_near=0,delivery_end=0,delivery_sent=0;"
                              : "int delivery_had=0,delivery_left=0,delivery_unit=0,delivery_u=0,delivery_dx=0,delivery_dy=0;");
         if (d.exit)
             patch::log("mission: a car to bring - VID %d out through the exit %d,%d - %d,%d%s%s", d.nvid, d.x, d.y, d.lx, d.ly,
@@ -4023,8 +4023,12 @@ std::vector<std::string> delivery_point_tact(const std::string& indent) {
 // (DELIVERY_TX, DELIVERY_TY + DELIVERY_TZ) - the player cannot click a point past the map's edge, and the engine lets
 // the player's trains along that one line (red_lights.cpp) - only when the exit is open (DELIVERY_OPEN 1: no red light
 // at its end faces the trains going out, map_exit_closed). A closed one is not forced: the train stops at the red light
-// as anywhere, and the rule cannot be met (the editor says so: the TRANSPORT rows, the pick, Check the track). A car that leaves the box's reach (not past the lights) is
-// let go, so another one can be watched. DELIVERY_LOSE as the point's rule; a car gone out is a win before it counts.
+// as anywhere, and the rule cannot be met (the editor says so: the TRANSPORT rows, the pick, Check the track). The
+// train is sent once while it stands (delivery_sent, cleared when it moves), not every half second. A train longer than
+// the track past the edge holds the car short of the lights: when any of its cars stands within 48 px of that track's
+// end, the train is as far out as it can go, and that is a win too. A car that leaves the box's reach (not past the
+// lights) is let go, so another one can be watched. DELIVERY_LOSE as the point's rule; a car gone out is a win before
+// it counts.
 std::vector<std::string> delivery_exit_tact(const std::string& indent) {
     static const char* const LINES[] = {
         "// a car to bring out through an exit (Mission settings' TRANSPORT) - written by the map editor",
@@ -4045,7 +4049,10 @@ std::vector<std::string> delivery_exit_tact(const std::string& indent) {
         "          delivery_dx=GetX(delivery_u)-DELIVERY_X;",
         "          delivery_dy=GetY(delivery_u)-GetZ(delivery_u)-DELIVERY_Y;",
         "          if( delivery_dx*delivery_dx+delivery_dy*delivery_dy<=DELIVERY_NEAR*DELIVERY_NEAR && delivery_dx*DELIVERY_UX+delivery_dy*DELIVERY_UY<0 )",
+        "          {",
         "            delivery_unit=delivery_u;",
+        "            delivery_sent=0;",
+        "          }",
         "        }",
         "  if( delivery_unit )",
         "  {",
@@ -4063,18 +4070,34 @@ std::vector<std::string> delivery_exit_tact(const std::string& indent) {
         "    else",
         "    {",
         "      delivery_near=0;",
+        "      delivery_end=0;",
         "      for( delivery_c=Action(delivery_unit,ACT_FIRST_ENGINE); delivery_c; delivery_c=Action(delivery_c,ACT_NEXT_ENGINE) )",
         "      {",
         "        delivery_dx=GetX(delivery_c)-DELIVERY_X;",
         "        delivery_dy=GetY(delivery_c)-GetZ(delivery_c)-DELIVERY_Y;",
         "        if( delivery_dx*delivery_dx+delivery_dy*delivery_dy<=3600 )",
         "          delivery_near=1;",
+        "        delivery_dx=GetX(delivery_c)-DELIVERY_TX;",
+        "        delivery_dy=GetY(delivery_c)-GetZ(delivery_c)-DELIVERY_TY;",
+        "        if( delivery_dx*delivery_dx+delivery_dy*delivery_dy<=2304 )",
+        "          delivery_end=1;",
         "      }",
         "      delivery_c=Action(delivery_unit,ACT_FIRST_ENGINE);",
-        "      if( DELIVERY_OPEN && delivery_near && delivery_c && !Action(delivery_c,ACT_GET_SPEED) )",
+        "      if( delivery_c && Action(delivery_c,ACT_GET_SPEED) )",
+        "        delivery_sent=0;",
+        "      if( DELIVERY_OPEN && delivery_c && !Action(delivery_c,ACT_GET_SPEED) )",
         "      {",
-        "        Log(\"DELIVERY: the train of VID \"+itoa(DELIVERY_NVID)+\" stands at the exit \"+itoa(DELIVERY_X)+\",\"+itoa(DELIVERY_Y)+\" - out to \"+itoa(DELIVERY_TX)+\",\"+itoa(DELIVERY_TY)+\" at \"+itoa(GetTime())+\" ms\");",
-        "        Action(delivery_c,ACT_MOVE,DELIVERY_TX,DELIVERY_TY+DELIVERY_TZ);",
+        "        if( delivery_end )",
+        "        {",
+        "          Log(\"DELIVERY: the train of VID \"+itoa(DELIVERY_NVID)+\" stands at the end of the track past the exit \"+itoa(DELIVERY_X)+\",\"+itoa(DELIVERY_Y)+\", \"+itoa(GetTime())+\" ms - won\");",
+        "          Win();",
+        "        }",
+        "        else if( delivery_near && !delivery_sent )",
+        "        {",
+        "          delivery_sent=1;",
+        "          Log(\"DELIVERY: the train of VID \"+itoa(DELIVERY_NVID)+\" stands at the exit \"+itoa(DELIVERY_X)+\",\"+itoa(DELIVERY_Y)+\" - out to \"+itoa(DELIVERY_TX)+\",\"+itoa(DELIVERY_TY)+\" at \"+itoa(GetTime())+\" ms\");",
+        "          Action(delivery_c,ACT_MOVE,DELIVERY_TX,DELIVERY_TY+DELIVERY_TZ);",
+        "        }",
         "      }",
         "    }",
         "  }",
