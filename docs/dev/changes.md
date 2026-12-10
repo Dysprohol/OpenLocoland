@@ -2477,6 +2477,14 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       picture ran 2 steps, reached the next turn's edge early, waited again - and the game stayed at half the pictures
       for the rest of the match (the host of the real match of 2026-12-09). The wait is left out; a stall of the
       machine itself is still caught up. `LOCOFIX_MP_HOLD=<ms>` (tests): one side stands still once at step 400.
+  230. a network match between two games in different languages (`determinism.cpp`, `mp.cpp`): the language packs'
+      copies of the scripts differ only in texts, but a text in the bytecode moves every jump after it, and the
+      handshake compared the pack's script files and the language itself, so two languages could not play. The
+      handshake now compares the script's logic - the compiled code without its texts and line numbers, jumps and
+      calls as instruction numbers - and only tells the language (protocol 6); the step's hash takes the code the
+      same way. A script that differs in what it does is still refused (lockstep-design.md, "Languages"). A match
+      side in test mode (`LOCOFIX_TEST=1`) now runs with its fixed step and hashes, and `mp.txt`'s `I` lines give
+      the step each order was given in.
   231. the custom maps page lists the maps by their titles from A to Z, POLIGON first (`custom_maps.cpp` `scan`): before,
       the maps kept the order `maps\custom.lst` had them in and only new ones came after it by folder name, so a page
       of many maps had no order a player could follow.
