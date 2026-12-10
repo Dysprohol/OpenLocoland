@@ -132,18 +132,45 @@ const Flood& mission_flood();
 // a car and has none left (destroyed, or coupled into another army's train). The map's own rules stay: destroying
 // the enemy still wins, losing every unit still loses. Written into the block "// <editor tact>" (delivery_tact)
 // only with a place picked.
+// The goal may instead be AN EXIT (`exit`): one of the map's entry lines - a push line with one end past the map's
+// edge -, x, y its end on the map (where its lights stand) and lx, ly its end past the edge. Won when such a car has
+// gone out through it: seen on the map side, then its middle 24 px or more past x, y along the line (the whole car
+// past the lights); the player's trains pass that line against its way (red_lights.cpp), and a train of the car that
+// stands at the lights is driven out along the track. `show`: the place drawn for the player in the game (only drawn,
+// delivery_mark.cpp).
 struct Delivery {
     bool on = false;
     int nvid = 0;        // the kind of car: any, a mod's too (0: none yet - the panel takes the first it offers)
     int x = 0, y = 0;    // 0, 0: no place yet
     int radius = 60;
     bool lose = true;
+    bool exit = false;   // the goal: a point (false) or an exit
+    int lx = 0, ly = 0;  // the exit line's end past the edge
+    bool show = false;   // the place shown in the game
     bool operator==(const Delivery& o) const {
-        return on == o.on && nvid == o.nvid && x == o.x && y == o.y && radius == o.radius && lose == o.lose;
+        return on == o.on && nvid == o.nvid && x == o.x && y == o.y && radius == o.radius && lose == o.lose && exit == o.exit &&
+               lx == o.lx && ly == o.ly && show == o.show;
     }
 };
 const Delivery& mission_delivery();
+// An entry line of the map seen as an exit (editor_edit.cpp, the held level): a push line of the editor's or of the
+// script's with one end past the map's edge, its ends as their rail points' screen positions - x, y the end on the map,
+// lx, ly the one past the edge.
+struct MapExit {
+    int x, y, lx, ly;
+};
+std::vector<MapExit> map_exits();
+// The way out of an exit (editor_edit.cpp): from the line's end past the edge along the track away from the map to its
+// end (tx, ty its screen point, tz its height) - where a train of the car to bring is sent -, and the line's way out
+// as a unit vector times 256 (ux, uy, from x, y toward lx, ly). False when no rail point is near the ends.
+struct ExitWay {
+    int tx = 0, ty = 0, tz = 0, ux = 0, uy = 0;
+};
+bool map_exit_way(int x, int y, int lx, int ly, ExitWay& way);
 constexpr int DELIVERY_MIN_R = 20, DELIVERY_MAX_R = 400;
+constexpr int DELIVERY_NEAR = 400;   // an exit: a car of its kind this near the lights is watched (its train may be long)
+// a place picked: the point, or the exit's two ends
+inline bool delivery_placed(const Delivery& d) { return d.on && (d.x || d.y) && (!d.exit || d.lx || d.ly); }
 // A link of the rail network the rising water closes to the enemy's trains (editor-mission.md "Rising water"): the
 // script's SetSemaphore(x, y, 5, 0) - x, y a screen point where the engine's lookup finds exactly the link's two
 // points - once the water stands FLOOD_SHUT levels over `level`, the higher of the two points' z (where a car on it
@@ -360,7 +387,7 @@ enum MissionSetting : int {
     MS_QUEUE, MS_OBJECTIVES, MS_WIN, MS_LOSE, MS_BRIEF, MS_WEATHER = 116, MS_MUSIC = 118, MS_FLIES = 124, MS_FLY_COUNT,
     MS_SIDE = 128, MS_FLOOD, MS_FLOOD_KIND, MS_FLOOD_FROM, MS_FLOOD_TO, MS_FLOOD_START, MS_FLOOD_TIME, MS_FLOOD_REPEAT,
     MS_FLOOD_RAIN, MS_FLOOD_TEXT, MS_DELIVERY, MS_DELIVERY_VID, MS_DELIVERY_X, MS_DELIVERY_Y, MS_DELIVERY_RADIUS, MS_DELIVERY_LOSE,
-    MS_PUMPKINS, MS_PUMPKIN_LIMIT
+    MS_PUMPKINS, MS_PUMPKIN_LIMIT, MS_DELIVERY_EXIT, MS_DELIVERY_LX, MS_DELIVERY_LY, MS_DELIVERY_SHOW
 };
 // The pumpkins (VID 545, placed from the palette) as the missions 4, 10 and 11 have them: ai_default_event.lgc's F546_15
 // sows seeds while fewer than TYKVA_COUNT of them are on the map (MS_PUMPKINS "1" and MS_PUMPKIN_LIMIT the number),

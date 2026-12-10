@@ -92,6 +92,7 @@ void zoom_editor_settle();                      // a glide under way to its step
 double zoom_relative();
 void army_gamma_from_script(uint32_t v, uint32_t& darken, uint32_t& brighten);   // army_colours.cpp
 int draw_vid_army(int army);   // army_colours.cpp: the army whose colours Graphics_DrawVid draws in
+void delivery_mark_scene();    // delivery_mark.cpp: the car to bring's place shown in play
 const char* object_name(int nvid);  // editor_panel.cpp: the palette's names of the objects
 bool palette_state(int nvid, int& behave, std::vector<short>& items);   // editor_panel.cpp
 int palette_icon(int nvid);                                             // editor_panel.cpp
@@ -138,6 +139,7 @@ void panel_open_arrivals();         // editor_panel.cpp: the Arrivals panel (edi
 void panel_open_mission();          // editor_panel.cpp: the Mission settings window (editor_mission_panel.cpp)
 bool mission_panel_point(int x, int y, int z, bool second);   // editor_mission_panel.cpp: a start train's point picked
 std::string mission_panel_pick_status(int x, int y);           // and the status line while it is picked
+bool mission_panel_picking_exit();   // editor_mission_panel.cpp: the pick is the car to bring's exit (the exits shown)
 void arrivals_reset();
 void factory_reset();   // editor_factory.cpp
 int arrivals_selected();
@@ -19076,7 +19078,31 @@ void draw_arrivals() {
             square(static_cast<int>(x0 + (x1 - x0) * d / len), static_cast<int>(y0 + (y1 - y0) * d / len), 2, argb);
     };
     const int i = arrivals_selected();
-    if (g_arrival_pick != ArrivalPick::None) {   // the rail point a click takes
+    if (g_arrival_pick != ArrivalPick::None && g_pick_mission && mission_panel_picking_exit()) {   // the car to bring's exit
+        const std::vector<MapExit> exits = map_exits();
+        int nearest = -1;   // the one a click takes: its end on the map nearest to the cursor's rail point
+        if (uint8_t* d = cursor_dot()) {
+            const POINT p = dot_screen(d);
+            long best = 0x7fffffff;
+            for (size_t k = 0; k < exits.size(); ++k) {
+                const long dx = exits[k].x - p.x, dy = exits[k].y - p.y, ex = exits[k].lx - p.x, ey = exits[k].ly - p.y;
+                const long d2 = (std::min)(dx * dx + dy * dy, ex * ex + ey * ey);
+                if (d2 < best) best = d2, nearest = static_cast<int>(k);
+            }
+        }
+        for (size_t k = 0; k < exits.size(); ++k) {
+            const MapExit& e = exits[k];
+            const bool lit = static_cast<int>(k) == nearest;
+            dashes(e.x, e.y, e.lx, e.ly, lit ? 0xe000ffff : 0xc0ff9020);
+            square(e.x, e.y, lit ? 7.0f : 6.0f, lit ? 0xe000ffff : 0xe0ff9020);
+            square(e.x, e.y, 3, 0xe0000000);
+            draw_text(FONT_TIPS, e.x - cx + 10, e.y - cy - 7, ui_printf(ui_format("MapExit", "EXIT %d"), static_cast<int>(k) + 1).c_str(),
+                      false, 3);
+        }
+        g_arrival_status = nearest >= 0 ? mission_panel_pick_status(exits[nearest].x, exits[nearest].y)
+                                     : ui_text("MwPickNoExit", "The car to bring: the map has no line out of it - lay one past the edge "
+                                                               "(the Push line tool, or an arrival's PUT LIGHTS); Esc goes back");
+    } else if (g_arrival_pick != ArrivalPick::None) {   // the rail point a click takes
         if (uint8_t* d = cursor_dot()) {
             const POINT p = dot_screen(d);
             square(p.x, p.y, 5, 0xe000ffff);
@@ -21169,6 +21195,7 @@ void __fastcall DrawScene_editor(void* g, void* edx, int draw) {
         g_draw_scene(g, edx, draw);
     }
     g_frame_times.scene += ground_clock() - began;
+    if (draw && !held) delivery_mark_scene();   // the car to bring's flag over a level that runs
     const soft::Window soft_window;   // the overlay's software pictures without a lock (fix 61)
     if (held) {
         ++g_frame_times.frames;
@@ -21192,6 +21219,75 @@ void __fastcall DrawScene_editor(void* g, void* edx, int draw) {
 // The map's mines with a chance other than ALWAYS - editor_mission.cpp writes their roll into the script when there
 // is one (a mine's chance).
 int map_mine_chances() { return mine_chances(); }
+
+// editor_mission.cpp, the car to bring's goal AN EXIT: the map's entry lines seen as exits - each push line of the
+// editor's and of the script's whose ends' rail points (as SetPushLine takes them: RailMap_FindNearestDot) lie one past
+// the map's edge and one on it, once each.
+std::vector<MapExit> map_exits() {
+    std::vector<MapExit> out;
+    auto add = [&](const PushLine& l) {
+        uint8_t* b = nearest_dot(l.bx, l.by);
+        uint8_t* e = nearest_dot(l.ex, l.ey);
+        if (!b || !e || b == e) return;
+        const POINT pb = dot_screen(b), pe = dot_screen(e);
+        const bool ob = outside_map(pb.x, pb.y), oe = outside_map(pe.x, pe.y);
+        if (ob == oe) return;
+        const MapExit x = ob ? MapExit{pe.x, pe.y, pb.x, pb.y} : MapExit{pb.x, pb.y, pe.x, pe.y};
+        for (const MapExit& o : out)
+            if (o.x == x.x && o.y == x.y && o.lx == x.lx && o.ly == x.ly) return;
+        out.push_back(x);
+    };
+    for (const PushLine& l : mission_push_lines()) add(l);
+    for (const PushLine& l : mission_script_push_lines()) add(l);
+    return out;
+}
+
+// The way out of an exit (editor_mission.h ExitWay): the line's way out as a unit vector times 256, from its rail point
+// on the map to the one past the edge, and the end of the track beyond - from the line's end past the edge, each step
+// the link that turns least from the way so far, while it turns less than 45 degrees (a train turns round only at a V)
+// and stays past the edge, 64 points at most. A train of the car to bring is sent there: with its front at the track's
+// end, as much of it as the track holds is past the lights.
+bool map_exit_way(int x, int y, int lx, int ly, ExitWay& way) {
+    uint8_t* in = nearest_dot(x, y);
+    uint8_t* out = nearest_dot(lx, ly);
+    const POINT a = in ? dot_screen(in) : POINT{x, y}, b = out ? dot_screen(out) : POINT{lx, ly};
+    const float wx0 = static_cast<float>(b.x - a.x), wy0 = static_cast<float>(b.y - a.y), len = std::hypot(wx0, wy0);
+    if (len > 0) {
+        way.ux = static_cast<int>(std::lround(wx0 / len * 256));
+        way.uy = static_cast<int>(std::lround(wy0 / len * 256));
+    }
+    way.tx = b.x;
+    way.ty = b.y;
+    way.tz = out ? at<int>(out, DOT_Z) : 0;
+    if (!in || !out || len <= 0) return false;
+    float wx = wx0 / len, wy = wy0 / len;
+    uint8_t* prev = in;
+    uint8_t* at_dot = out;
+    for (int step = 0; step < 64; ++step) {
+        const POINT pa = dot_screen(at_dot);
+        uint8_t* best = nullptr;
+        float best_c = 0.7f, bx = 0, by = 0;
+        for (int k = 0; k < dot_links(at_dot); ++k) {
+            uint8_t* o = dot_link(at_dot, k);
+            if (!o || o == prev) continue;
+            const POINT po = dot_screen(o);
+            const float ox = static_cast<float>(po.x - pa.x), oy = static_cast<float>(po.y - pa.y), ol = std::hypot(ox, oy);
+            if (ol <= 0 || !outside_map(po.x, po.y)) continue;
+            const float c = (ox * wx + oy * wy) / ol;
+            if (c > best_c) best_c = c, best = o, bx = ox / ol, by = oy / ol;
+        }
+        if (!best) break;
+        wx = bx;
+        wy = by;
+        prev = at_dot;
+        at_dot = best;
+    }
+    const POINT t = dot_screen(at_dot);
+    way.tx = t.x;
+    way.ty = t.y;
+    way.tz = at<int>(at_dot, DOT_Z);
+    return true;
+}
 
 // editor_mission.cpp: how many objects of a VID the map holds (the wholes its script works itself).
 int map_objects_of(int nvid) {

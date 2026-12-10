@@ -52,6 +52,7 @@ bool editor_level_held();                // editor.cpp
 void restart_level_loading(const char* map);   // restart.cpp
 void factions_level_loading(const char* map);  // factions.cpp
 void red_lights_level_loading(const char* map);  // red_lights.cpp
+void delivery_mark_level_loading(const char* map);  // delivery_mark.cpp
 void wholes_level_loading(const char* map);   // wholes.cpp: the kinds of wholes maps\script\wholes.lgc works
 void level_types_loading(void* world);   // level_types.cpp: Level_Loads counted
 const char* custom_maps_level_guard(const char* map);   // custom_maps.cpp: a map that is not there - the menu
@@ -204,6 +205,7 @@ int __fastcall LevelLoad_measured(void* world, void* edx, const char* name) {
     restart_level_loading(map);
     factions_level_loading(map);
     red_lights_level_loading(map);
+    delivery_mark_level_loading(map);
     wholes_level_loading(map);
     editor_level_loading(world);
     sound_volumes_level_loading(map);

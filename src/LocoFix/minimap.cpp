@@ -91,6 +91,9 @@ double zoom_view_room();
 bool factions_pirates();   // factions.cpp
 int player_side();         // army_colours.cpp
 int army_shows(int army);  // army_colours.cpp
+// the car to bring's place (delivery_mark.cpp) among the dots
+void delivery_mark_minimap(float left, float top, float width, float height, int scale,
+                           void (*put)(float x, float y, int w, int h, uint32_t colour));
 
 namespace {
 
@@ -538,14 +541,26 @@ void __fastcall brighten_view(void* g, void*, const Minimap* m, float, float, fl
 using MinimapDraw_t = void(__fastcall*)(Minimap* m, void* edx);
 MinimapDraw_t g_minimap_draw = nullptr;
 void side_colours();
+const Minimap* g_marked = nullptr;
+void put_mark(float x, float y, int w, int h, uint32_t colour) {
+    if (g_marked) put_block(g_marked, x, y, w, h, colour);
+}
+void mark(const Minimap* m) {
+    g_marked = m;
+    delivery_mark_minimap(m->left, m->top, m->width, m->height, g_size, &put_mark);
+    g_marked = nullptr;
+}
 void __fastcall minimap_draw(Minimap* m, void* edx) {
     if (g_mp_nodraw) return;   // the network mode's frame without drawing (a step between two pictures)
     side_colours();
     float vw, vh;
     uint8_t* g = graphics();
     if (perf::off(58) || !g || (at<uint32_t>(g, 0) & 2) || at<void*>(g, 0x208) || zoom_view_world_view(vw, vh) ||
-        !(m->width >= 1 && m->height >= 1 && m->width <= 4096 && m->height <= 4096))
-        return g_minimap_draw(m, edx);
+        !(m->width >= 1 && m->height >= 1 && m->width <= 4096 && m->height <= 4096)) {
+        g_minimap_draw(m, edx);
+        mark(m);
+        return;
+    }
     g_points.left = static_cast<int>(m->left);
     g_points.top = static_cast<int>(m->top);
     g_points.w = static_cast<int>(m->width);
@@ -559,6 +574,7 @@ void __fastcall minimap_draw(Minimap* m, void* edx) {
     g_points.on = true;
     const int64_t began = prof::on() ? prof::now() : 0;
     g_minimap_draw(m, edx);
+    mark(m);
     put_points();   // the dots
     if (began) prof::add_put_stage(prof::PS_MINIMAP_DRAW, prof::now() - began);
     g_points.on = false;

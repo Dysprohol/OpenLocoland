@@ -124,6 +124,8 @@ const char* const OWN[] = {"CUSTOM_MAP", "MONEY", "START_DAYNIGHT", "RAIN", "NUK
                            "FLOOD_FILE", "FLOOD_Z1", "FLOOD_Z2", "FLOOD_SHUT", "FLOOD_ARMY", "FLOOD_GATES",
                            // a car to bring (Mission settings' TRANSPORT)
                            "DELIVERY", "DELIVERY_NVID", "DELIVERY_X", "DELIVERY_Y", "DELIVERY_R", "DELIVERY_LOSE",
+                           "DELIVERY_EXIT", "DELIVERY_LX", "DELIVERY_LY", "DELIVERY_TX", "DELIVERY_TY", "DELIVERY_TZ", "DELIVERY_UX",
+                           "DELIVERY_UY", "DELIVERY_NEAR", "DELIVERY_SHOW",
                            // the pumpkins' limit (Mission settings; 0: they do not spread)
                            "TYKVA_COUNT"};
 constexpr int POSTS = 10;               // ATA_STAND0 ... ATA_STAND9
@@ -3129,6 +3131,10 @@ Mission read_mission(const Parsed& p, bool block, const std::string& map) {
         d.y = to_int(get("DELIVERY_Y", "0"));
         d.radius = (std::max)(DELIVERY_MIN_R, (std::min)(DELIVERY_MAX_R, to_int(get("DELIVERY_R", "60"), 60)));
         d.lose = to_int(get("DELIVERY_LOSE", "1"), 1) != 0;
+        d.exit = to_int(get("DELIVERY_EXIT", "0")) != 0;   // the goal an exit: its line's end past the edge
+        d.lx = to_int(get("DELIVERY_LX", "0"));
+        d.ly = to_int(get("DELIVERY_LY", "0"));
+        d.show = to_int(get("DELIVERY_SHOW", "0")) != 0;   // drawn for the player (delivery_mark.cpp)
     }
     // the pumpkins: 0 none sown (NO), else the limit. No define: NO in a script the editor writes (its next save writes
     // the 0), YES 20 - what the game plays, ai_default_event.lgc's #ifndef - in one it does not (the campaign's 17
@@ -3283,7 +3289,7 @@ std::vector<std::string> settings_block(const Mission& m, const ArrivalsState& a
         define("WATER_Z", std::to_string(wz));
         patch::log("mission: WATER_Z %d - a unit below the water takes damage every second (gametact.lgc)", wz);
     }
-    if (m.delivery.on && (m.delivery.x || m.delivery.y)) {
+    if (delivery_placed(m.delivery)) {
         // a car to bring: delivery_tact in the block "// <editor tact>" reads these and keeps its state in the variables
         const Delivery& d = m.delivery;
         define("DELIVERY", "1");
@@ -3292,9 +3298,30 @@ std::vector<std::string> settings_block(const Mission& m, const ArrivalsState& a
         define("DELIVERY_Y", std::to_string(d.y));
         define("DELIVERY_R", std::to_string(d.radius));
         define("DELIVERY_LOSE", d.lose ? "1" : "0");
-        out.push_back("int delivery_had=0,delivery_left=0,delivery_unit=0,delivery_u=0,delivery_dx=0,delivery_dy=0;");
-        patch::log("mission: a car to bring - VID %d to %d,%d within %d px%s", d.nvid, d.x, d.y, d.radius,
-                   d.lose ? ", lost with the last of them" : "");
+        if (d.exit) {   // out through an exit: its line, the way out and where the train is sent (delivery_tact)
+            ExitWay way;
+            if (!map_exit_way(d.x, d.y, d.lx, d.ly, way))
+                patch::log("mission: the car to bring's exit %d,%d - %d,%d has no track near it", d.x, d.y, d.lx, d.ly);
+            define("DELIVERY_EXIT", "1");
+            define("DELIVERY_LX", std::to_string(d.lx));
+            define("DELIVERY_LY", std::to_string(d.ly));
+            define("DELIVERY_TX", std::to_string(way.tx));
+            define("DELIVERY_TY", std::to_string(way.ty));
+            define("DELIVERY_TZ", std::to_string(way.tz));
+            define("DELIVERY_UX", std::to_string(way.ux));
+            define("DELIVERY_UY", std::to_string(way.uy));
+            define("DELIVERY_NEAR", std::to_string(DELIVERY_NEAR));
+        }
+        if (d.show) define("DELIVERY_SHOW", "1");
+        out.push_back(d.exit ? "int delivery_had=0,delivery_left=0,delivery_unit=0,delivery_u=0,delivery_dx=0,delivery_dy=0,"
+                               "delivery_along=0,delivery_across=0,delivery_c=0,delivery_near=0;"
+                             : "int delivery_had=0,delivery_left=0,delivery_unit=0,delivery_u=0,delivery_dx=0,delivery_dy=0;");
+        if (d.exit)
+            patch::log("mission: a car to bring - VID %d out through the exit %d,%d - %d,%d%s%s", d.nvid, d.x, d.y, d.lx, d.ly,
+                       d.lose ? ", lost with the last of them" : "", d.show ? ", shown" : "");
+        else
+            patch::log("mission: a car to bring - VID %d to %d,%d within %d px%s%s", d.nvid, d.x, d.y, d.radius,
+                       d.lose ? ", lost with the last of them" : "", d.show ? ", shown" : "");
     }
     // The pumpkins, always written (ai_default_event.lgc's #ifndef would give a script without the line 20): NO is
     // TYKVA_COUNT 0 (a burst sows no seeds), YES the limit chosen.
@@ -3931,7 +3958,7 @@ std::vector<std::string> flood_tact(const std::string& indent) {
 // text). With DELIVERY_LOSE the game's Loose() once the player had such a car and has none left. Only the
 // scripts' own functions, as flood_tact. A mod's car is named by its mod (vid_ref): on a computer without that mod
 // DELIVERY_NVID opens as -1 and the rule rests.
-std::vector<std::string> delivery_tact(const std::string& indent) {
+std::vector<std::string> delivery_point_tact(const std::string& indent) {
     static const char* const LINES[] = {
         "// a car to bring (Mission settings' TRANSPORT) - written by the map editor",
         "if( DELIVERY_NVID>0 && OneTimeInHalfSecond() )",
@@ -3965,6 +3992,84 @@ std::vector<std::string> delivery_tact(const std::string& indent) {
     std::vector<std::string> out;
     for (const char* line : LINES) out.push_back(indent + line);
     return out;
+}
+
+// The goal AN EXIT (Delivery::exit): twice a second, the car watched - one of DELIVERY_NVID of army 0, not dying, found
+// in the box round the exit's lights (DELIVERY_X, DELIVERY_Y) within DELIVERY_NEAR px and on the map's side of them
+// (FirstInBox sees only the map, so a car is taken while it is still on it and followed by its variable, which the
+// engine clears when it is deleted) - is measured along the exit line (DELIVERY_UX, DELIVERY_UY: the way out, times
+// 256): its middle 24 px or more past the lights and within 48 px of the line is Win(). Otherwise its train, standing
+// (ACT_GET_SPEED 0) with a car within 60 px of the lights, is sent out to the end of the track past the edge
+// (DELIVERY_TX, DELIVERY_TY + DELIVERY_TZ) - the player cannot click a point past the map's edge, and the engine lets
+// the player's trains along that one line (red_lights.cpp). A car that leaves the box's reach (not past the lights) is
+// let go, so another one can be watched. DELIVERY_LOSE as the point's rule; a car gone out is a win before it counts.
+std::vector<std::string> delivery_exit_tact(const std::string& indent) {
+    static const char* const LINES[] = {
+        "// a car to bring out through an exit (Mission settings' TRANSPORT) - written by the map editor",
+        "if( DELIVERY_NVID>0 && OneTimeInHalfSecond() )",
+        "{",
+        "  delivery_left=GetVid(DELIVERY_NVID,VID_COUNT0);",
+        "  if( delivery_left )",
+        "    delivery_had=1;",
+        "  if( delivery_unit )",
+        "    if( Action(delivery_unit,act_getarmy,0,0)!=0 || GetAnimation(delivery_unit)>=ANI_DEATH )",
+        "      delivery_unit=0;",
+        "  if( !delivery_unit )",
+        "    for( delivery_u=FirstInBox(DELIVERY_X-DELIVERY_NEAR,DELIVERY_Y-DELIVERY_NEAR,DELIVERY_X+DELIVERY_NEAR,DELIVERY_Y+DELIVERY_NEAR+400);"
+        " delivery_u; delivery_u=NextInBox() )",
+        "      if( !delivery_unit && GetUnitVid(delivery_u)==DELIVERY_NVID )",
+        "        if( Action(delivery_u,act_getarmy,0,0)==0 && GetAnimation(delivery_u)<ANI_DEATH )",
+        "        {",
+        "          delivery_dx=GetX(delivery_u)-DELIVERY_X;",
+        "          delivery_dy=GetY(delivery_u)-GetZ(delivery_u)-DELIVERY_Y;",
+        "          if( delivery_dx*delivery_dx+delivery_dy*delivery_dy<=DELIVERY_NEAR*DELIVERY_NEAR && delivery_dx*DELIVERY_UX+delivery_dy*DELIVERY_UY<0 )",
+        "            delivery_unit=delivery_u;",
+        "        }",
+        "  if( delivery_unit )",
+        "  {",
+        "    delivery_dx=GetX(delivery_unit)-DELIVERY_X;",
+        "    delivery_dy=GetY(delivery_unit)-GetZ(delivery_unit)-DELIVERY_Y;",
+        "    delivery_along=(delivery_dx*DELIVERY_UX+delivery_dy*DELIVERY_UY)/256;",
+        "    delivery_across=(delivery_dx*DELIVERY_UY-delivery_dy*DELIVERY_UX)/256;",
+        "    if( delivery_along>=24 && delivery_across<=48 && delivery_across>=-48 )",
+        "    {",
+        "      Log(\"DELIVERY: VID \"+itoa(DELIVERY_NVID)+\" out through the exit \"+itoa(DELIVERY_X)+\",\"+itoa(DELIVERY_Y)+\" at \"+itoa(GetX(delivery_unit))+\",\"+itoa(GetY(delivery_unit)-GetZ(delivery_unit))+\", \"+itoa(GetTime())+\" ms - won\");",
+        "      Win();",
+        "    }",
+        "    else if( delivery_dx*delivery_dx+delivery_dy*delivery_dy>DELIVERY_NEAR*DELIVERY_NEAR )",
+        "      delivery_unit=0;",
+        "    else",
+        "    {",
+        "      delivery_near=0;",
+        "      for( delivery_c=Action(delivery_unit,ACT_FIRST_ENGINE); delivery_c; delivery_c=Action(delivery_c,ACT_NEXT_ENGINE) )",
+        "      {",
+        "        delivery_dx=GetX(delivery_c)-DELIVERY_X;",
+        "        delivery_dy=GetY(delivery_c)-GetZ(delivery_c)-DELIVERY_Y;",
+        "        if( delivery_dx*delivery_dx+delivery_dy*delivery_dy<=3600 )",
+        "          delivery_near=1;",
+        "      }",
+        "      delivery_c=Action(delivery_unit,ACT_FIRST_ENGINE);",
+        "      if( delivery_near && delivery_c && !Action(delivery_c,ACT_GET_SPEED) )",
+        "      {",
+        "        Log(\"DELIVERY: the train of VID \"+itoa(DELIVERY_NVID)+\" stands at the exit \"+itoa(DELIVERY_X)+\",\"+itoa(DELIVERY_Y)+\" - out to \"+itoa(DELIVERY_TX)+\",\"+itoa(DELIVERY_TY)+\" at \"+itoa(GetTime())+\" ms\");",
+        "        Action(delivery_c,ACT_MOVE,DELIVERY_TX,DELIVERY_TY+DELIVERY_TZ);",
+        "      }",
+        "    }",
+        "  }",
+        "  if( DELIVERY_LOSE && delivery_had && !delivery_left )",
+        "  {",
+        "    Log(\"DELIVERY: no VID \"+itoa(DELIVERY_NVID)+\" of the player's left - lost\");",
+        "    Loose();",
+        "  }",
+        "}",
+    };
+    std::vector<std::string> out;
+    for (const char* line : LINES) out.push_back(indent + line);
+    return out;
+}
+
+std::vector<std::string> delivery_tact(const std::string& indent, bool exit) {
+    return exit ? delivery_exit_tact(indent) : delivery_point_tact(indent);
 }
 
 // The pumpkins sown (Mission settings' PUMPKINS YES, editor_mission.h) in main(), after TrainsTact() (the block
@@ -4042,7 +4147,8 @@ enum : int {
     IDC_FLOOD_TIME = MS_FLOOD_TIME, IDC_FLOOD_REPEAT = MS_FLOOD_REPEAT, IDC_FLOOD_RAIN = MS_FLOOD_RAIN, IDC_FLOOD_TEXT = MS_FLOOD_TEXT,
     IDC_DELIVERY = MS_DELIVERY, IDC_DELIVERY_VID = MS_DELIVERY_VID, IDC_DELIVERY_X = MS_DELIVERY_X, IDC_DELIVERY_Y = MS_DELIVERY_Y,
     IDC_DELIVERY_RADIUS = MS_DELIVERY_RADIUS, IDC_DELIVERY_LOSE = MS_DELIVERY_LOSE, IDC_PUMPKINS = MS_PUMPKINS,
-    IDC_PUMPKIN_LIMIT = MS_PUMPKIN_LIMIT
+    IDC_PUMPKIN_LIMIT = MS_PUMPKIN_LIMIT, IDC_DELIVERY_EXIT = MS_DELIVERY_EXIT, IDC_DELIVERY_LX = MS_DELIVERY_LX,
+    IDC_DELIVERY_LY = MS_DELIVERY_LY, IDC_DELIVERY_SHOW = MS_DELIVERY_SHOW
 };
 // The rising water's kinds of liquid: the sheets the editor lays (editor_edit.cpp WATER_KINDS), by their texts.
 struct FloodKind {
@@ -4339,7 +4445,12 @@ std::string apply_fields(const Fields& f, Mission& n) {
         Delivery d = n.delivery;
         d.on = get(IDC_DELIVERY) == L"1";
         d.lose = get(IDC_DELIVERY_LOSE) != L"0";
-        int vid = d.nvid, x = d.x, y = d.y, r = d.radius;
+        if (f.count(IDC_DELIVERY_EXIT)) d.exit = get(IDC_DELIVERY_EXIT) == L"1";
+        if (f.count(IDC_DELIVERY_SHOW)) d.show = get(IDC_DELIVERY_SHOW) == L"1";
+        int vid = d.nvid, x = d.x, y = d.y, r = d.radius, lx = d.lx, ly = d.ly;
+        if (f.count(IDC_DELIVERY_LX) && f.count(IDC_DELIVERY_LY) && (!number(IDC_DELIVERY_LX, lx) || !number(IDC_DELIVERY_LY, ly)) &&
+            error.empty())
+            error = ui_text("ErrDeliveryExit", "A car to bring: its exit, a line out of the map");
         if (d.on && (!number(IDC_DELIVERY_VID, vid) || vid <= 0 || vid > 2047) && error.empty())
             error = ui_text("ErrDeliveryVid", "A car to bring: pick the kind of car");
         if ((!number(IDC_DELIVERY_X, x) || !number(IDC_DELIVERY_Y, y) || x < 0 || y < 0) && error.empty())
@@ -4350,6 +4461,8 @@ std::string apply_fields(const Fields& f, Mission& n) {
         d.x = x;
         d.y = y;
         d.radius = r;
+        d.lx = lx;
+        d.ly = ly;
         n.delivery = d;
     }
     if (f.count(IDC_PUMPKINS)) {   // the pumpkins: YES / NO, the limit kept within 1..PUMPKINS_MAX (no refusal)
@@ -4452,6 +4565,10 @@ Fields current_fields() {
     f[IDC_DELIVERY_Y] = std::to_wstring(d.y);
     f[IDC_DELIVERY_RADIUS] = std::to_wstring(d.radius);
     f[IDC_DELIVERY_LOSE] = d.lose ? L"1" : L"0";
+    f[IDC_DELIVERY_EXIT] = d.exit ? L"1" : L"0";
+    f[IDC_DELIVERY_LX] = std::to_wstring(d.lx);
+    f[IDC_DELIVERY_LY] = std::to_wstring(d.ly);
+    f[IDC_DELIVERY_SHOW] = d.show ? L"1" : L"0";
     f[IDC_PUMPKINS] = s.pumpkins ? L"1" : L"0";   // the pumpkins
     f[IDC_PUMPKIN_LIMIT] = std::to_wstring(s.pumpkin_limit);
     return f;
@@ -4583,9 +4700,14 @@ void mission_load(const std::string& map) {
         patch::log("mission: rising water read - VID %d from level %d to %d, %d s after the start, over %d s%s%s%s", f.nvid, f.from, f.to,
                    f.start, f.time, f.repeat ? ", again and again" : "", f.rain ? ", with rain" : "", f.text.empty() ? "" : ", a warning");
     }
-    if (g_mission.delivery.on)
-        patch::log("mission: a car to bring read - VID %d to %d,%d within %d px%s", g_mission.delivery.nvid, g_mission.delivery.x,
-                   g_mission.delivery.y, g_mission.delivery.radius, g_mission.delivery.lose ? ", lost with the last of them" : "");
+    if (g_mission.delivery.on && g_mission.delivery.exit)
+        patch::log("mission: a car to bring read - VID %d out through the exit %d,%d - %d,%d%s%s", g_mission.delivery.nvid,
+                   g_mission.delivery.x, g_mission.delivery.y, g_mission.delivery.lx, g_mission.delivery.ly,
+                   g_mission.delivery.lose ? ", lost with the last of them" : "", g_mission.delivery.show ? ", shown" : "");
+    else if (g_mission.delivery.on)
+        patch::log("mission: a car to bring read - VID %d to %d,%d within %d px%s%s", g_mission.delivery.nvid, g_mission.delivery.x,
+                   g_mission.delivery.y, g_mission.delivery.radius, g_mission.delivery.lose ? ", lost with the last of them" : "",
+                   g_mission.delivery.show ? ", shown" : "");
     patch::log("mission: %s (%s) - %s%s, %u push lines of the editor, %u of the script, %u start trains, %u in the queue, %s",
                script_of(map).c_str(), file_stamp(text).c_str(), g_managed ? "an editor mission" : "no editor blocks",
                g_own_script ? " - the author's own script, the editor writes nothing into it" : "",
@@ -4917,7 +5039,7 @@ void mission_save(const std::string& map, const std::string& from) {
     // main()'s block after TrainsTact(): the arrivals' call and the rising water (flood_tact); a map that runs no
     // arrivals gets the block for the water alone, and keeps it (emptied) when the water is taken away
     const bool tact_block = b.tact_open >= 0 && b.tact_close > b.tact_open;
-    const bool delivery = g_mission.delivery.on && (g_mission.delivery.x || g_mission.delivery.y);   // a car to bring, with its place
+    const bool delivery = delivery_placed(g_mission.delivery);   // a car to bring, with its place
     const bool can_tact = tact_block || (b.header >= 0 && b.trains_tact > b.header);
     const bool pumpkins = g_mission.pumpkins;   // their sowing at the start (pumpkins_tact)
     auto tact = [&](const std::string& indent) {
@@ -4928,7 +5050,7 @@ void mission_save(const std::string& map, const std::string& from) {
             lines.insert(lines.end(), water.begin(), water.end());
         }
         if (delivery) {
-            const std::vector<std::string> car = delivery_tact(indent);
+            const std::vector<std::string> car = delivery_tact(indent, g_mission.delivery.exit);
             lines.insert(lines.end(), car.begin(), car.end());
         }
         if (pumpkins) {
@@ -5127,7 +5249,9 @@ static bool plan_of_line(const std::string& text, FactoryTrain& t) {
 // side (the player's side: 0 the game's green, 1 red, 2 yellow, 3 black), the rising water's flood (0/1),
 // flood_kind (its tiles' VID: 204, 199, 205, 229, 293), flood_from, flood_to (levels), flood_start, flood_time (s),
 // flood_repeat, flood_rain (0/1) and flood_text (the warning), a car to bring's delivery (0/1), delivery_vid,
-// delivery_x, delivery_y (its place, screen coordinates), delivery_radius (px) and delivery_lose (0/1), the pumpkins'
+// delivery_x, delivery_y (its place, screen coordinates), delivery_radius (px), delivery_lose (0/1), delivery_exit (0/1:
+// the goal an exit, delivery_x, delivery_y then its line's end on the map), delivery_lx, delivery_ly (the line's end past
+// the edge) and delivery_show (0/1: the place shown in the game), the pumpkins'
 // pumpkins (0/1: they spread or not) and pumpkins_limit (1-999),
 // music (the files of music\ the level plays in turn, separated by commas, e.g. mus05.ogg, mus07.ogg;
 // empty: none), limit,
@@ -5149,7 +5273,8 @@ bool mission_settings_from_file(const std::string& path) {
         {"flood_from", IDC_FLOOD_FROM}, {"flood_to", IDC_FLOOD_TO}, {"flood_start", IDC_FLOOD_START}, {"flood_time", IDC_FLOOD_TIME},
         {"flood_repeat", IDC_FLOOD_REPEAT}, {"flood_rain", IDC_FLOOD_RAIN}, {"flood_text", IDC_FLOOD_TEXT},
         {"delivery", IDC_DELIVERY}, {"delivery_vid", IDC_DELIVERY_VID}, {"delivery_x", IDC_DELIVERY_X}, {"delivery_y", IDC_DELIVERY_Y},
-        {"delivery_radius", IDC_DELIVERY_RADIUS}, {"delivery_lose", IDC_DELIVERY_LOSE},
+        {"delivery_radius", IDC_DELIVERY_RADIUS}, {"delivery_lose", IDC_DELIVERY_LOSE}, {"delivery_exit", IDC_DELIVERY_EXIT},
+        {"delivery_lx", IDC_DELIVERY_LX}, {"delivery_ly", IDC_DELIVERY_LY}, {"delivery_show", IDC_DELIVERY_SHOW},
         {"pumpkins", IDC_PUMPKINS}, {"pumpkins_limit", IDC_PUMPKIN_LIMIT}};
     Fields fields = current_fields();
     std::map<int, bool> cleared;

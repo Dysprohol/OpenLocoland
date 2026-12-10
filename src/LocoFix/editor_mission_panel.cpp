@@ -107,7 +107,7 @@ enum Row {
     R_TITLE, R_HEADER, R_OBJECTIVES, R_WIN, R_LOSE, R_BRIEF, R_SIDE, R_MONEY, R_ARRIVALS, R_WAVES, R_TRAIN, R_START, R_PLAN,
     R_ATTACKERS, R_TIME, R_WEATHER, R_RAIN, R_NUKE, R_FLIERS, R_FLY_COUNT, R_FLOOD, R_LIQUID, R_FROM, R_TO, R_AFTER, R_FOR,
     R_REPEAT, R_RAIN_WITH, R_WARNING, R_PREVIEW, R_MUSIC, R_SCRIPT, R_DELIVERY, R_DELIVERY_CAR, R_DELIVERY_PLACE, R_DELIVERY_RADIUS,
-    R_DELIVERY_LOSE, R_PUMPKINS, R_PUMPKIN_LIMIT, ROWS
+    R_DELIVERY_LOSE, R_PUMPKINS, R_PUMPKIN_LIMIT, R_DELIVERY_GOAL, R_DELIVERY_SHOW, ROWS
 };
 struct RowInfo {
     int row, page;
@@ -216,6 +216,14 @@ const std::vector<RowInfo>& rows() {
                         "where they start, otherwise a few start at random places. NO: placed ones burst once without seeds"}},
         {R_PUMPKIN_LIMIT, PAGE_WORLD, {"MwPumpkinLimit", "AT MOST"}, {{"MissionPumpkinLimit", "Pumpkins on the map at most:"}},
          {"MwTipPumpkinLimit", "- +: 1, with Shift 10; the seeds stop once this many pumpkins are on the map (the game's 20)"}},
+        // the car to bring's goal and its mark (drawn on the TRANSPORT page between THE CAR and THE PLACE, and last)
+        {R_DELIVERY_GOAL, PAGE_TRANSPORT, {"MwDeliveryGoal", "THE GOAL"},
+         {{"MwDeliveryPoint", "A POINT"}, {"MwDeliveryExit", "AN EXIT"}, {"MissionDeliveryGoal", "The car is brought to a point or out of the map"}},
+         {"MwTipDeliveryGoal", "A POINT: won when the car comes near the place; AN EXIT: won when it drives out of the map through the line "
+                               "picked - the player's trains may pass it, one standing at its lights is driven out"}},
+        {R_DELIVERY_SHOW, PAGE_TRANSPORT, {"MwDeliveryShow", "SHOW THE PLACE"}, {{"MissionDeliveryShow", "The place is shown to the player"}},
+         {"MwTipDeliveryShow", "YES: in the game the place blinks on the minimap and a flag stands beside it; the objectives' text is still "
+                               "yours to write"}},
     };
     return list;
 }
@@ -1053,7 +1061,7 @@ void pick(int train, bool patrol) {
         if (!(mission_flood() == g_flood_at_open)) edit_flood_sheet(true);
         g_open = false;
     }
-    if (train == PICK_DELIVERY) patch::log("mission window: pick the place of the car to bring");
+    if (train == PICK_DELIVERY) patch::log("mission window: pick the %s of the car to bring", flag_of(MS_DELIVERY_EXIT) ? "exit" : "place");
     else if (train < 0) patch::log("mission window: pick a point for a new start train");
     else patch::log("mission window: pick a point for start train %d%s", train + 1, patrol ? " (its patrol's other end)" : "");
     edit_pick_mission(patrol);
@@ -1306,21 +1314,47 @@ float draw_transport_page(float y) {
     y += ROW;
     wrapped(value_x(), y, ui_upper(name ? name : "?"));   // its name under it, in the column
     y += ROW;
-    // the place: x, y and PICK
+    // the goal: A POINT / AN EXIT (a goal changed takes its place again: the point's and the exit's are other picks)
+    x = label(y, R_DELIVERY_GOAL);
+    const bool exit = flag_of(MS_DELIVERY_EXIT);
+    auto goal = [](bool to_exit) {
+        return [to_exit] {
+            if (flag_of(MS_DELIVERY_EXIT) == to_exit) return;
+            change_row(R_DELIVERY_GOAL, {{MS_DELIVERY_EXIT, to_exit ? L"1" : L"0"}, {MS_DELIVERY_X, L"0"}, {MS_DELIVERY_Y, L"0"},
+                                         {MS_DELIVERY_LX, L"0"}, {MS_DELIVERY_LY, L"0"}});
+            pick(PICK_DELIVERY, false);
+        };
+    };
+    x = choice(x, y, ui_text("MwDeliveryPoint", "A POINT"), !exit, on ? std::function<void()>(goal(false)) : std::function<void()>());
+    choice(x, y, ui_text("MwDeliveryExit", "AN EXIT"), exit, on ? std::function<void()>(goal(true)) : std::function<void()>());
+    y += ROW;
+    // the place: x, y and PICK (an exit: its end on the map, where its lights stand)
     x = label(y, R_DELIVERY_PLACE);
     const int px = value_of(MS_DELIVERY_X), py = value_of(MS_DELIVERY_Y);
-    const std::string place = px || py ? ui_printf("%d, %d", px, py) : ui_text("MwDeliveryNoPlace", "NONE YET");
-    x = choice(x, y, place, on && !px && !py, nullptr);
+    const bool placed = (px || py) && (!exit || value_of(MS_DELIVERY_LX) || value_of(MS_DELIVERY_LY));
+    const std::string place = !placed ? ui_text("MwDeliveryNoPlace", "NONE YET")
+                              : exit  ? ui_printf(ui_format("MwDeliveryExitAt", "EXIT %d, %d"), px, py)
+                                      : ui_printf("%d, %d", px, py);
+    x = choice(x, y, place, on && !placed, nullptr);
     if (on) choice(x, y, ui_text("ArrPick", "PICK"), false, [] { pick(PICK_DELIVERY, false); });
     y += ROW;
     x = label(y, R_DELIVERY_RADIUS);
-    const std::string radius = ui_printf("%d PX", value_of(MS_DELIVERY_RADIUS));
-    if (on) number(x, y, R_DELIVERY_RADIUS, MS_DELIVERY_RADIUS, radius, 10, 50, DELIVERY_MIN_R, DELIVERY_MAX_R);
+    const std::string radius = exit ? ui_text("MwDeliveryPast", "PAST THE LIGHTS") : ui_printf("%d PX", value_of(MS_DELIVERY_RADIUS));
+    if (on && !exit) number(x, y, R_DELIVERY_RADIUS, MS_DELIVERY_RADIUS, radius, 10, 50, DELIVERY_MIN_R, DELIVERY_MAX_R);
     else choice(x, y, radius, false, nullptr);
     y += ROW;
     x = label(y, R_DELIVERY_LOSE);
     if (on) yes_no(x, y, R_DELIVERY_LOSE, MS_DELIVERY_LOSE);
     else choice(x, y, text(flag_of(MS_DELIVERY_LOSE) ? YES : NO), false, nullptr);
+    y += ROW;
+    x = label(y, R_DELIVERY_SHOW);   // NO first: the default, as the maps made before have it
+    const bool shown = flag_of(MS_DELIVERY_SHOW);
+    if (on) {
+        x = choice(x, y, text(NO), !shown, [] { change_row(R_DELIVERY_SHOW, {{MS_DELIVERY_SHOW, L"0"}}); });
+        choice(x, y, text(YES), shown, [] { change_row(R_DELIVERY_SHOW, {{MS_DELIVERY_SHOW, L"1"}}); });
+    } else {
+        choice(x, y, text(shown ? YES : NO), false, nullptr);
+    }
     return y + ROW;
 }
 
@@ -1851,6 +1885,26 @@ void mission_panel_reset() {
 // true when the patrol's other end is to be picked next.
 bool mission_panel_point(int x, int y, int z, bool second) {
     (void)z;
+    if (g_pick.train == PICK_DELIVERY && flag_of(MS_DELIVERY_EXIT)) {   // the car to bring's exit: the one nearest the rail point
+        const std::vector<MapExit> exits = map_exits();
+        const MapExit* nearest = nullptr;
+        long best = 0x7fffffff;
+        for (const MapExit& e : exits) {
+            const long dx = e.x - x, dy = e.y - y, ex = e.lx - x, ey = e.ly - y;
+            const long d2 = (std::min)(dx * dx + dy * dy, ex * ex + ey * ey);
+            if (d2 < best) best = d2, nearest = &e;
+        }
+        g_pick.train = -1;
+        if (!nearest) {
+            patch::log("mission window: the car to bring's exit - the map has no line out of it");
+            return false;
+        }
+        change_row(R_DELIVERY_PLACE, {{MS_DELIVERY_X, std::to_wstring(nearest->x)}, {MS_DELIVERY_Y, std::to_wstring(nearest->y)},
+                                      {MS_DELIVERY_LX, std::to_wstring(nearest->lx)}, {MS_DELIVERY_LY, std::to_wstring(nearest->ly)},
+                                      {MS_DELIVERY, L"1"}});
+        patch::log("mission window: the car to bring's exit %d,%d - %d,%d", nearest->x, nearest->y, nearest->lx, nearest->ly);
+        return false;
+    }
     if (g_pick.train == PICK_DELIVERY) {   // the car to bring's place
         change_row(R_DELIVERY_PLACE, {{MS_DELIVERY_X, std::to_wstring(x)}, {MS_DELIVERY_Y, std::to_wstring(y)}, {MS_DELIVERY, L"1"}});
         g_pick.train = -1;
@@ -1888,7 +1942,14 @@ bool mission_panel_point(int x, int y, int z, bool second) {
 }
 
 // The status line while a start train's point is picked.
+// editor_edit.cpp: the pick is the car to bring's exit - the map's exits are drawn, and a click takes the nearest.
+bool mission_panel_picking_exit() { return g_pick.train == PICK_DELIVERY && flag_of(MS_DELIVERY_EXIT); }
+
 std::string mission_panel_pick_status(int x, int y) {
+    if (mission_panel_picking_exit())
+        return ui_printf(ui_format("MwPickDeliveryExit", "The car to bring: its exit, the line out of the map at %d,%d - click near it; "
+                                                         "the right button or Esc go back"),
+                         x, y);
     if (g_pick.train == PICK_DELIVERY)
         return ui_printf(ui_format("MwPickDelivery", "The car to bring: its place, rail point %d,%d - click it; the right button or Esc go back"), x, y);
     if (g_pick.train < 0)

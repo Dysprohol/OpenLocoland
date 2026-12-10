@@ -74,6 +74,7 @@ void install_mods_guard();
 void install_player_registry();
 void install_level_save();
 void install_editor();
+void install_delivery_mark();
 void restart_wait();
 void install_options();
 void install_mods();
@@ -285,6 +286,7 @@ BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID) {
         install_region_pulse();
         install_region_fog();
         install_editor();   // after screen scaling: its window procedure goes in front
+        install_delivery_mark();   // after the editor: the scene's wrapper of its own out of editor mode (delivery_mark.cpp)
         install_level_save();
         install_test_map();
         install_frame_limit();

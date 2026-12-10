@@ -23,6 +23,14 @@
 // mark of one train would have to follow every car, and the map keeps nothing of the kind; the army
 // is kept by every car and saved with the map.
 //
+// The exit of a car to bring (editor-mission.md "A car to bring"): on a map whose script has `#define DELIVERY_EXIT 1`
+// with `DELIVERY_LX` / `DELIVERY_LY` (the screen point of the exit line's end past the map's edge, as SetPushLine
+// takes it), the trains of army 0, the player's, may run along that one line against its direction - out of the map
+// through the entry the author chose for the rule - and every other army's trains stop at it as before. The line is
+// found as SetPushLine found its begin (RailMap_FindNearestDot: the point with links nearest by its screen position)
+// and a link's far point belongs to it when the way back along the line's push links ends there. Its push is
+// untouched: arrivals coming in along it are pushed in as before.
+//
 // A factory's exit line keeps the engine's rule for every army. A factory (VID 102) releases its cars
 // onto the line that starts at its door; a train let through it drove up that line to the door (seen
 // on a copy of a reporter's map: a pirate train ordered to a point on its factory's line stood at the
@@ -39,6 +47,29 @@
 #include <unordered_map>
 #include <utility>
 #include <vector>
+
+// The values of the map script's `#define <name> <value>` lines (each on a line of its own) that LocoFix reads as the
+// level loads - PASS_RED_LIGHTS and the car to bring's DELIVERY... (delivery_mark.cpp) -, by name.
+std::unordered_map<std::string, std::string> map_script_defines(const char* map) {
+    std::unordered_map<std::string, std::string> out;
+    std::string path = map ? map : "";
+    const size_t dot = path.find_last_of('.');
+    if (dot == std::string::npos) return out;
+    std::ifstream in(patch::game_folder() + path.substr(0, dot) + ".lgc");
+    static const std::string KEY = "#define";
+    std::string line;
+    while (std::getline(in, line)) {
+        const size_t start = line.find_first_not_of(" \t");
+        if (start == std::string::npos || line.compare(start, KEY.size(), KEY) != 0) continue;
+        size_t n = line.find_first_not_of(" \t", start + KEY.size());
+        if (n == start + KEY.size() || n == std::string::npos) continue;
+        const size_t e = line.find_first_of(" \t", n);
+        if (e == std::string::npos) continue;
+        const std::string name = line.substr(n, e - n);
+        if (name == "PASS_RED_LIGHTS" || name.rfind("DELIVERY", 0) == 0) out[name] = line.substr(e);
+    }
+    return out;
+}
 
 namespace {
 
@@ -115,30 +146,93 @@ int __cdecl exit_point(const void* d) {
 }
 int(__cdecl* g_exit_point)(const void*) = &exit_point;
 
-// RailDot_CanPass's last test: edx gets the far point's pushLink; for a train of a chosen army a
-// value that is never the backLink (esi + 1), so the link passes - unless the far point (ecx) is on a
-// factory's exit line. eax is free here (the original's next lines do not read it).
+// ---- the exit of a car to bring ----
+constexpr uintptr_t G_RAIL_MAP = 0x5ced30;   // RailMap: dots at +0x10 (PtrArray: count +4, items +0xc)
+constexpr size_t RAIL_MAP_COUNT = 0x14, RAIL_MAP_ITEMS = 0x1c, DOT_Z = 0xe8;
+bool g_out_on = false;                // DELIVERY_EXIT 1 with its line's outer end
+int g_out_x = 0, g_out_y = 0;         // that end, screen coordinates
+const void* g_out_first = nullptr;    // its rail point, found at the first question
+bool g_out_found = false;
+std::unordered_map<const void*, bool> g_out_of;   // a rail point: on that line
+
+// The first point of the one-way line through `d`: back along the push links to the point no link of the line
+// leads to (as exit_point walks it).
+const void* line_first(const void* d) {
+    const void* first = d;
+    for (int step = 0; step < 256; ++step) {
+        const void* before = nullptr;
+        const int links = at<int>(first, DOT_LINK_COUNT);
+        for (int k = 0; k < links && k < 6 && !before; ++k) {
+            const void* n = link_dot(first, k);
+            const int push = n ? at<int>(n, DOT_PUSH) : -1;
+            if (push >= 0 && push < 6 && link_dot(n, push) == first && n != d) before = n;
+        }
+        if (!before) break;
+        first = before;
+    }
+    return first;
+}
+
+// 1 when `d` lies on the exit line of the car to bring.
+int out_point(const void* d) {
+    if (!g_out_on || !d) return 0;
+    if (!g_out_found) {   // RailMap_FindNearestDot of the line's outer end: squared ints, the first of equals
+        g_out_found = true;
+        const uint8_t* map = reinterpret_cast<const uint8_t*>(G_RAIL_MAP);
+        const int count = at<int>(map, RAIL_MAP_COUNT);
+        const void* const* items = at<const void* const*>(map, RAIL_MAP_ITEMS);
+        int best = 0xfffffff;
+        for (int i = 0; items && i < count; ++i) {
+            const void* p = items[i];
+            if (!p || at<int>(p, DOT_LINK_COUNT) < 1) continue;
+            const int dx = at<int>(p, DOT_X) - g_out_x, dy = at<int>(p, DOT_Y) - at<int>(p, DOT_Z) - g_out_y;
+            if (dx * dx + dy * dy < best) {
+                best = dx * dx + dy * dy;
+                g_out_first = p;
+            }
+        }
+        if (g_out_first)
+            patch::log("red lights: the exit of the car to bring - the line from %d,%d: the player's trains drive out along it",
+                       at<int>(g_out_first, DOT_X), at<int>(g_out_first, DOT_Y) - at<int>(g_out_first, DOT_Z));
+    }
+    if (!g_out_first) return 0;
+    const auto known = g_out_of.find(d);
+    if (known != g_out_of.end()) return known->second;
+    const bool on = line_first(d) == g_out_first;
+    g_out_of[d] = on;
+    return on;
+}
+
+// 1 when a train of army `army` may enter the rail point `d` against its one-way line: an army of PASS_RED_LIGHTS
+// anywhere but on a factory's exit line, the player's on the exit of the car to bring.
+int __cdecl passes(const void* d, int army) {
+    if (((g_mask >> army) & 1) && !exit_point(d)) return 1;
+    return army == 0 && out_point(d);
+}
+int(__cdecl* g_passes)(const void*, int) = &passes;
+
+// RailDot_CanPass's last test: edx gets the far point's pushLink; when it leads back (the link is entered against a
+// one-way line) and the train may pass there (passes), a value that is never the backLink (esi + 1), so the link
+// passes. eax is free here (the original's next lines do not read it), ecx is cleared after it.
 __declspec(naked) void can_pass_test() {
     __asm {
         mov edx, [ecx + 0xc]
         test ebp, ebp
         jz done
+        cmp edx, esi
+        jne done
+        mov eax, [ebp + 0x28]
+        shr eax, 10
+        and eax, 3
         push ecx
-        mov ecx, [ebp + 0x28]
-        shr ecx, 10
-        and ecx, 3
-        mov eax, g_mask
-        shr eax, cl
+        push eax
+        push ecx
+        call dword ptr [g_passes]
+        add esp, 8
         pop ecx
-        test al, 1
-        jz done
-        push edx
-        push ecx
-        call dword ptr [g_exit_point]
-        add esp, 4
-        pop edx
+        mov edx, [ecx + 0xc]
         test eax, eax
-        jnz done
+        jz done
         lea edx, [esi + 1]
     done:
         xor ecx, ecx
@@ -146,53 +240,34 @@ __declspec(naked) void can_pass_test() {
     }
 }
 
-// Train_Update's test of a car heading into a one-way line against it: a train of a chosen army
-// goes on as if the line were not there - but not into a factory's exit line (the far point, edx).
-// ecx and edx are loaded again on both ways on; eax is kept.
+// Train_Update's test of a car heading into a one-way line against it: a train that may pass there (passes, by the
+// army of the train's first car) goes on as if the line were not there. ecx and edx are loaded again on both ways
+// on; eax is kept.
 __declspec(naked) void against_test() {
     __asm {
         cmp [edx + 0xc], edi
         jne no
-        push edx
+        push eax
         mov ecx, [esi + 0x28]
         shr ecx, 10
         and ecx, 3
-        mov edx, g_mask
-        shr edx, cl
-        test dl, 1
-        pop edx
-        jz yes
-        push eax
+        push ecx
         push edx
-        call dword ptr [g_exit_point]
-        add esp, 4
+        call dword ptr [g_passes]
+        add esp, 8
         mov ecx, eax
         pop eax
         test ecx, ecx
-        jnz yes
+        jnz no
+        jmp dword ptr [g_against_yes]
     no:
         jmp dword ptr [g_against_no]
-    yes:
-        jmp dword ptr [g_against_yes]
     }
 }
 
-// The value of `#define PASS_RED_LIGHTS <n>` on a line of its own in the map's script, 0 without it.
-unsigned script_mask(const char* map) {
-    std::string path = map ? map : "";
-    const size_t dot = path.find_last_of('.');
-    if (dot == std::string::npos) return 0;
-    std::ifstream in(patch::game_folder() + path.substr(0, dot) + ".lgc");
-    static const std::string KEY = "#define PASS_RED_LIGHTS";
-    std::string line;
-    while (std::getline(in, line)) {
-        const size_t start = line.find_first_not_of(" \t");
-        if (start == std::string::npos || line.compare(start, KEY.size(), KEY) != 0) continue;
-        const std::string rest = line.substr(start + KEY.size());
-        if (rest.empty() || (rest[0] != ' ' && rest[0] != '\t')) continue;
-        return static_cast<unsigned>(std::strtoul(rest.c_str(), nullptr, 0)) & 15u;
-    }
-    return 0;
+long define_value(const std::unordered_map<std::string, std::string>& d, const char* name) {
+    const auto it = d.find(name);
+    return it == d.end() ? 0 : std::strtol(it->second.c_str(), nullptr, 0);
 }
 
 }  // namespace
@@ -200,11 +275,24 @@ unsigned script_mask(const char* map) {
 // frame_limit.cpp's Level_Load wrapper, before a level loads.
 void red_lights_level_loading(const char* map) {
     const unsigned was = g_mask;
-    g_mask = script_mask(map);
+    const auto defines = map_script_defines(map);
+    g_mask = static_cast<unsigned>(define_value(defines, "PASS_RED_LIGHTS")) & 15u;
     g_factories_read = false;   // the new level's factories and rail points
     g_exit_of.clear();
     if (g_mask || was)
         patch::log("red lights: %s - trains of armies mask %u pass the one-way lines", map ? map : "?", g_mask);
+    const bool out_was = g_out_on;   // the exit of a car to bring
+    g_out_on = define_value(defines, "DELIVERY") != 0 && define_value(defines, "DELIVERY_EXIT") != 0;
+    g_out_x = static_cast<int>(define_value(defines, "DELIVERY_LX"));
+    g_out_y = static_cast<int>(define_value(defines, "DELIVERY_LY"));
+    g_out_first = nullptr;
+    g_out_found = false;
+    g_out_of.clear();
+    if (g_out_on)
+        patch::log("red lights: %s - the exit of the car to bring from %d,%d is open to the player's trains", map ? map : "?", g_out_x,
+                   g_out_y);
+    else if (out_was)
+        patch::log("red lights: %s - no exit of a car to bring", map ? map : "?");
 }
 
 unsigned red_lights_mask() { return g_mask; }
