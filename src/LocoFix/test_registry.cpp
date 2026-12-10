@@ -20,7 +20,11 @@
 // resolves its imports itself may have none to replace - LocoFix.log says so). test_game.ps1 writes the test key's settings before each run.
 // LOCOFIX_TEST_KEY=1 does the same without the rest of test mode (the real mouse, the game paused when
 // it is not in front), for a scripted check that needs those. Otherwise nothing is replaced.
+// LOCOFIX_TEST_KEY_NAME=<letters or digits> (tests, up to 16) takes HKCU\SOFTWARE\Gromada\Locoland-test-<name> instead:
+// two games of one Windows user with settings of their own, e.g. the two sides of a network match test in two languages.
 #include "patch.h"
+
+#include <cctype>
 
 namespace {
 
@@ -35,6 +39,7 @@ OpenKey_t g_open = nullptr;
 CreateKey_t g_create = nullptr;
 GetValue_t g_get = nullptr;
 bool g_on = false;
+std::string g_key = TEST_KEY;   // the test key, or Locoland-test-<LOCOFIX_TEST_KEY_NAME>
 
 // True, with the test key's path in `out`, for a path under the player's key.
 bool moved(HKEY root, LPCSTR path, std::string& out) {
@@ -43,7 +48,7 @@ bool moved(HKEY root, LPCSTR path, std::string& out) {
     while (*p == '\\') ++p;
     const size_t n = sizeof REAL_KEY - 1;
     if (_strnicmp(p, REAL_KEY, n) != 0 || (p[n] != '\0' && p[n] != '\\')) return false;
-    out = TEST_KEY + std::string(p + n);
+    out = g_key + std::string(p + n);
     return true;
 }
 
@@ -104,6 +109,13 @@ void install_test_registry() {
     const bool on = (GetEnvironmentVariableA("LOCOFIX_TEST", test, sizeof test) && test[0] == '1') ||
                     (GetEnvironmentVariableA("LOCOFIX_TEST_KEY", key_only, sizeof key_only) && key_only[0] == '1');
     if (!on) return;
+    char name[24] = {};
+    const DWORD name_n = GetEnvironmentVariableA("LOCOFIX_TEST_KEY_NAME", name, sizeof name);
+    if (name_n > 0 && name_n <= 16) {
+        bool plain = true;
+        for (DWORD i = 0; i < name_n; ++i) plain = plain && std::isalnum(static_cast<unsigned char>(name[i])) != 0;
+        if (plain) g_key = std::string(TEST_KEY) + "-" + name;
+    }
     HMODULE advapi = GetModuleHandleA("advapi32.dll");
     if (!advapi) advapi = LoadLibraryA("advapi32.dll");
     g_open = reinterpret_cast<OpenKey_t>(GetProcAddress(advapi, "RegOpenKeyExA"));
@@ -123,7 +135,7 @@ void install_test_registry() {
     const int own = self ? replace_imports(self, names, targets, 3) : 0;
     g_on = exe > 0;
     if (g_on)
-        patch::log("test mode: settings in HKCU\\%s, not HKCU\\%s (%d imports of the exe, %d of LocoFix)", TEST_KEY,
+        patch::log("test mode: settings in HKCU\\%s, not HKCU\\%s (%d imports of the exe, %d of LocoFix)", g_key.c_str(),
                    REAL_KEY, exe, own);
     else
         patch::log("test mode: the exe's registry imports not found - its settings NOT kept apart");
