@@ -2567,6 +2567,15 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       `logs\mods.txt` (written again first, so it is this start's). The launcher keeps its size; the Mods line is 13
       dialog units narrower for the button.
   248. arrivals at neighbouring entries no longer wait for each other (editor-mission.md "Train arrivals"; the
+  249. a car to bring may leave the map through an exit, and its place may be shown (editor-mission.md "Out through an
+      exit"; the maintainer, 2026-12-10, for his map "Road to home"). Mission settings' TRANSPORT gets THE GOAL - A POINT
+      as before or AN EXIT, picked among the map's lines out past its edge - and SHOW THE PLACE (NO by default). With an
+      exit, the player's trains (army 0) may drive out along that one line, which the engine refused (`red_lights.cpp`);
+      a train standing at its lights with the car is sent on out, and the mission is won once the car is past the
+      lights (not while it stands there); LOST WITH IT works as for a point. SHOW THE PLACE draws a blinking dot on the
+      minimap and the player's flag beside the track (`delivery_mark.cpp`), only drawn, so a network match is the same
+      with it. A map with a point and the place not shown is written byte for byte as before.
+  250. arrivals at neighbouring entries no longer wait for each other (editor-mission.md "Train arrivals"; the
       maintainer, 2026-12-10, his "Road to home": ENTRY 1 and ENTRY 2 on parallel lines 112 px apart, the second train
       coming only after the first had driven off). The runner waited while any car stood within 180 px of the entry;
       now it waits only for a car on the entry's own track, along the rails as far as the train needs (LocoFix's

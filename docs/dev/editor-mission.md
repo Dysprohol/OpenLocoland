@@ -421,6 +421,45 @@ example mod (VID 1300 on that install; sandbox, 1920 x 1080): YES took it as the
 `#define DELIVERY_NVID 1300/*gear-car:platform*/`, the game opened it by name ("1 mods' numbers by name, all as they
 are here") and the train driven to the place won ("DELIVERY: VID 1300 brought to 958,961 - won").
 
+**Out through an exit** (2026-12-10, the maintainer's wish for his map "Road to home": the gear platform escapes at the
+right edge's entry; `editor_mission.cpp` `delivery_exit_tact`, `editor_edit.cpp` `map_exits` / `map_exit_way`,
+`red_lights.cpp` the exit's line, `delivery_mark.cpp` the place shown, help page 45; changes.md 245). What was there
+before (seen in the rig on a copy of his map): an entry is a one-way line from past the edge onto the map, with its
+lights at the map-side end, and a train ordered out along it does not move - the route search refuses a link entered
+against a line (`RailDot_CanPass`) - while a line running toward the lights pushes a train up to them and leaves it
+there; a car past the edge is never found by `FirstInBox`, which sees only the map's grid (a car standing at 2165,1467
+of a 2048 map was read by GetX but never returned); and in play the camera stops at the edge, so the player cannot
+click a point past the lights. The page TRANSPORT gets two rows at its end. THE GOAL: A POINT (the rule above, as it
+was) or AN EXIT; switching starts the pick. With AN EXIT the place row reads EXIT x, y and its PICK shows every line of
+the map that leaves it - a push line with one end on the map and the other past its edge (an arrival's PUT LIGHTS
+lays one; `map_exits`) - as dashes with a square and EXIT n at the map-side end, the one nearest the cursor lit; a
+click takes the nearest (MapExit x, y: the end on the map, lx, ly: the end past the edge); a map with none says so on
+the status line. WITHIN reads PAST THE LIGHTS and is not edited. SHOW THE PLACE: NO (the default) or YES. The
+settings' block then gets `DELIVERY_EXIT 1`, `DELIVERY_LX`, `DELIVERY_LY`, and what the save works out from the track
+(`map_exit_way`): `DELIVERY_UX`, `DELIVERY_UY` (the way out along the line, times 256) and `DELIVERY_TX`, `DELIVERY_TY`,
+`DELIVERY_TZ` (the last rail point of the track past the edge, followed from the line's outer end with the least turn,
+staying outside the map), `DELIVERY_NEAR` 400; `DELIVERY_SHOW 1` only when on. A map with the goal A POINT and SHOW NO
+is written byte for byte as before. The engine side: on such a map the trains of army 0 may run along that one line
+against its direction (`red_lights.cpp`: the line found by its outer end as SetPushLine finds its points, both tests
+- the route search and `Train_Update` - asked only for travel against a line), so the player's train can drive out
+there; every other army's trains, and the player's at every other line, stop as before, and the line's push is
+untouched. The script (`delivery_exit_tact`, twice a second): a car of the kind, army 0, not dying, within 400 px of
+the lights on the map's side is taken and followed by its variable (the engine clears a variable holding a unit that
+is deleted, BUGS F32); its middle measured along the way out - 24 px or more past the lights and within 48 px of the
+line is `Win()` (log: "DELIVERY: VID n out through the exit x,y at X,Y, t ms - won"), so a car standing at the lights
+does not win; a train standing (speed 0) with a car within 60 px of the lights is sent on to `DELIVERY_TX`,
+`DELIVERY_TY` (log: "... stands at the exit ... - out to ..."), as the player cannot order it there. LOST WITH IT as
+for a point. The place shown (`delivery_mark.cpp`, only drawn, the real clock - nothing of it is in the world or read
+by the simulation; determinism-rules.md): a dot of a building's size on the minimap that blinks white over a dark
+ring, and the player's flag (VID 175, the fort's and the mining plant's, in the player's colours, waving) 56 px beside
+the track at the place, on the side up on the screen, so it covers neither the track nor the lights; not in the
+held editor, shown in Run the level and in the game. The objectives stay the author's own text (an exit's map says
+e.g. "Escape with the gear before the pursuit catches you!"; the test file's `objectives:` takes it as typed). Test
+file keys `delivery_exit`, `delivery_lx`, `delivery_ly`, `delivery_show`. Points to mind: on "Road to home" the line
+running toward the lights pushes any of the player's trains there, so a train that reaches it with the car is driven
+out at once; an arrival coming in through the same entry with the car would be driven back out; the exit stays open
+for the player's trains even when the car's mod is missing (the rule then rests, `DELIVERY_NVID` -1).
+
 **Pumpkins** (2026-12-03, the maintainer's wish of that day; `editor_mission.cpp` `read_mission` / `settings_block`,
 `editor_mission_panel.cpp` the page WORLD, `game/editor/palette.tsv`, help page 46; changes.md 148). The plants of
 missions 4, 10 and 11 that fly up, burst and grow again elsewhere are the game's own mechanism, and the editor only

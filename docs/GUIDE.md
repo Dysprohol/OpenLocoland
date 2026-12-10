@@ -1313,8 +1313,24 @@ The settings:
   player's cars of that kind will do. **THE PLACE** - **PICK**, then click the track where it is to
   arrive (YES without a place asks for it at once). **WITHIN** - how near the place it must come.
   **LOST WITH IT** - YES: the mission is lost when the last such car is destroyed or taken by the
-  enemy. Beating the enemy still wins too. Say in the objectives where to go, and put something at
-  the place so the player sees it.
+  enemy. **THE GOAL** - **A POINT** (the place on the track) or **AN EXIT**: the car is to leave the
+  map through one of its entries - **PICK** shows the map's lines out past the edge, click the one
+  meant. The player's trains may then drive out along that line (other armies' still stop at its
+  lights), and one that stops at the lights with such a car drives on out by itself; the mission is
+  won once the car is past them. **SHOW THE PLACE** - YES: the game marks the place with the
+  player's flag beside the track and a blinking dot on the minimap (NO by default). Beating the
+  enemy still wins too. The objectives are your own words - say where to go, e.g. "Escape with the
+  gear before the pursuit catches you!".
+
+  To make a map won by getting away with a car, step by step:
+  1. Give the map a way out: a track that runs on past the edge, with a **Push line** on it (or an
+     arrival's entry and its **PUT LIGHTS**).
+  2. In Mission settings, on the TRANSPORT page, set **A CAR TO BRING** to YES and choose **THE CAR**
+     with **<** **>** (a mod's car too, such as the gear).
+  3. Set **THE GOAL** to **AN EXIT**, press **PICK** and click the line out the car is to take.
+  4. If you like, **LOST WITH IT** - YES (losing the car loses the mission) and **SHOW THE PLACE** -
+     YES; then write the objectives on the MISSION page.
+  5. Try it with Run the level: drive the car out, past the lights - the mission is won.
 - **Objectives**, the **win** and **loss** texts and the **briefing** (a line `---` starts the
   briefing's next page). The window shows their first lines, and **EDIT...** opens a box over the game
   to write one: OK keeps the text, Cancel leaves it. When the map is saved, they are written in

@@ -1282,8 +1282,24 @@ Ustawienia:
   modów; wystarczy dowolny taki wagon gracza. **MIEJSCE** - **WSKAŻ**, potem klik na torze, gdzie
   wagon ma dojechać (TAK bez miejsca od razu o nie prosi). **W PROMIENIU** - jak blisko miejsca musi
   podjechać. **PRZEGRANA Z NIM** - TAK: misja przegrana, gdy ostatni taki wagon zostanie zniszczony
-  albo zabrany przez wroga. Pokonanie wroga nadal też wygrywa. Napisz w zadaniach, dokąd jechać, i
-  postaw coś na miejscu, żeby gracz je widział.
+  albo zabrany przez wroga. **CEL** - **PUNKT** (miejsce na torze) albo **WYJAZD**: wagon ma opuścić
+  mapę jednym z jej wjazdów - **WSKAZ** pokazuje linie mapy wychodzące za krawędź, kliknij tę
+  właściwą. Pociągi gracza mogą wtedy tą linią wyjechać (pociągi innych armii nadal stają przy jej
+  światłach), a pociąg z takim wagonem, który stanie przy światłach, sam jedzie dalej; misja jest
+  wygrana, gdy wagon minie światła. **POKAZ MIEJSCE** - TAK: gra zaznacza miejsce flagą gracza obok
+  toru i migającym punktem na minimapie (domyślnie NIE). Pokonanie wroga nadal też wygrywa. Zadania
+  piszesz własnymi słowami - napisz, dokąd jechać, np. "Ucieknij z zębatką, zanim dopadnie cię
+  pogoń!".
+
+  Jak zrobić mapę, którą wygrywa się ucieczką z wagonem, krok po kroku:
+  1. Daj mapie drogę na zewnątrz: tor, który biegnie dalej za krawędź, a na nim **Linia
+     jednokierunkowa** (albo wjazd przyjazdu i jego **POSTAW SWIATLA**).
+  2. W Ustawieniach misji, na stronie TRANSPORT, ustaw **WAGON DO DOWIEZIENIA** na TAK i wybierz
+     **WAGON** strzałkami **<** **>** (może być wagon z moda, na przykład zębatka).
+  3. Ustaw **CEL** na **WYJAZD**, kliknij **WSKAZ** i kliknij linię, którą wagon ma odjechać.
+  4. Jeśli chcesz, **PRZEGRANA Z NIM** - TAK (utrata wagonu to przegrana) i **POKAZ MIEJSCE** - TAK;
+     potem napisz zadania na stronie MISJA.
+  5. Wypróbuj to przez Uruchom poziom: wywieź wagon za światła - misja jest wygrana.
 - **Zadania**, teksty **zwycięstwa** i **porażki** oraz **odprawa** (linia `---` zaczyna następną
   stronę). Okno pokazuje ich pierwsze linie, a **EDYTUJ...** otwiera nad grą okienko do pisania (OK
   zostawia tekst, Anuluj go nie zmienia). Przy zapisie mapy teksty są zapisywane wielkimi literami, po
