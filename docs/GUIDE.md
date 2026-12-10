@@ -226,9 +226,10 @@ The missions play as they always did. Here is what changed:
   was not the enemy's glowed the same pale yellow, yours and the neutrals' alike. Now yours glow pale
   green, lighter than the selected train. The neutrals' stay yellow and the enemy's red.
 - **The middle mouse button** drags the map, in the missions too.
-- **The keys at a glance.** Press **K** in a mission and a small table of the keys shows at the top of
+- **The keys at a glance.** Press **F1** in a mission and a small table of the keys shows at the top of
   the screen for 8 seconds: selecting, moving and attacking with the mouse, the engines' numbers, the
-  repair point, the factory, centring the view. **K** again hides it at once. It grows with the
+  repair point, the factory, centring the view. **F1** again hides it at once. While a factory is
+  selected, F1 builds its first car as it always did, and the table does not show. It grows with the
   interface's size, and the help pages under Help in the main menu still have the full list.
 - **Zoom with the mouse wheel.** In a mission, turn the wheel away from you to bring the map closer, up
   to three times, or towards you to see more of it, until the map fills the screen (never past its
@@ -1701,8 +1702,8 @@ commands the first army, the one who joined the second.
 - **Tab** opens a chat line at the bottom: type, **Enter** sends it, **Esc** or Tab closes it. A line
   holds up to 100 characters, plain letters without accents.
 - At the start of the match the table of the keys shows at the top of the screen for 12 seconds;
-  **K** shows it again for 8 seconds and hides it at once. While you write in the chat, K is just a
-  letter of your line.
+  **F1** shows it again for 8 seconds and hides it at once (not while a factory is selected: there F1
+  builds). While you write in the chat, F1 leaves it alone.
 - Leaving the match ends it for both. A match also ends when one game has heard nothing from the other
   for a minute.
 

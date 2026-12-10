@@ -397,8 +397,8 @@ read and dropped). System lines (the game's own, such as the hint at the start) 
 chat does not touch the simulation.
 
 The keys' card (`controls_card.cpp`) shows at the top centre for 12 s once the other machine is connected, the same
-moment as the hint, and for 8 s on K (hidden again by K); a K while the line is open is a letter of the line, as the
-chat takes the keys first. It is a view only, as the chat is.
+moment as the hint, and for 8 s on F1 (hidden again by F1; not while a factory's build list is open, where F1 builds);
+an F1 while the line is open is left to the line, as the chat takes the keys first. It is a view only, as the chat is.
 
 ## 11. The end of a match
 

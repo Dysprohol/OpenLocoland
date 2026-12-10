@@ -2648,12 +2648,16 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       liquid - and the colours the hill had hidden. It now takes the original's colour of the ground point the pixel
       shows, relit for its slope, and leaves the depth as it is.
   258. The keys at a glance (`controls_card.cpp`; lockstep-design.md "The chat"; the maintainer's choice of 2026-12-10, the
-      mock-up "a small table on a dark see-through box"). K - the virtual key, so the same key on every layout, without
-      Shift, Ctrl or Alt - shows a table of the game's keys at the top centre for 8 s, and K while it is shown hides it;
-      a network match shows it at its start for 12 s. Its words are each pack's, from the game's own help pages (TAB
-      says "chat" in a match and the info panel otherwise), it grows with the interface's size and narrows its font
-      when a pack's words would not fit. Not in the editor, the menus or the Esc menu; while the chat is being written
-      K is a letter of the line. Only a view: the clock and the keyboard, nothing of the simulation.
+      mock-up "a small table on a dark see-through box"). F1, without Shift, Ctrl or Alt, shows a table of the game's
+      keys at the top centre for 8 s, and F1 while it is shown hides it; a network match shows it at its start for 12 s.
+      While a factory's build list is open F1 builds its first car as ever (`depot_rows.cpp` tells the card) and the
+      card leaves it alone; its row says so. Its words are each pack's, from the game's own help pages (TAB says "chat"
+      in a match and the info panel otherwise), it grows with the interface's size and narrows its font when a pack's
+      words would not fit. Not in the editor, the menus or the Esc menu, nor while the chat is being written. F1 and not
+      a letter: with the cheats on the scripts read letters (and the cheats' build mode every lowercase one, 1-9 and
+      Page Up / Down); each of F1-F12 builds a car that some player's factory of the campaign has, so none is free all
+      the time, and F1 has no other meaning (the authors' F1 help is commented out of the scripts). Only a view: the
+      clock and the keyboard, nothing of the simulation.
   259. A damaged train goes to its own army's repair point nearest by the rails (engine.md "The repair point a train
       goes to", BUGS.md F57; the maintainer, 2026-12-10: "own before the not captured, the same for everyone, it is a
       repair of the game's mechanics", "the nearest one logically by the route"). The key R took the repair point

@@ -137,6 +137,9 @@ using StringAssign_t = char**(__fastcall*)(char** self, void* edx, char** source
 
 SetPanel_t g_set_panel = nullptr;
 HandlePanelAction_t g_handle_panel_action = nullptr;
+// The local player's panel at its last Player_HandleInput: a factory's build list, where the engine reads
+// F1-F12 as builds (the same test as Player_HandleInput's, the panel without its 0x10 bit).
+bool g_factory_list_open = false;
 UpdateStateBar_t g_update_state_bar = nullptr;
 MouseTipText_t g_mouse_tip_text = nullptr;
 
@@ -630,6 +633,7 @@ void __fastcall set_panel(void* player, void* edx, int panel) {
 }
 
 void __fastcall handle_panel_action(void* player, void* edx, int object, int* index) {
+    g_factory_list_open = panel_of(player) == PANEL_DEPOT_LIST;   // the controls card's F1 (controls_card.cpp)
     if (index && panel_of(player) == PANEL_DEPOT_LIST &&
         bar_count(player) >= PANEL_OBJECTS + EXTRA_OBJECTS) {
         uint8_t** items = bar_items(player);
@@ -700,6 +704,8 @@ int unit_price(int nvid) {
     uint8_t* vid = vid_by_number(nvid);
     return vid ? reinterpret_cast<BuildTime_t>(VID_GET_BUILD_TIME_SEC)(vid, nullptr) : 0;
 }
+
+bool factory_list_open() { return g_factory_list_open; }
 
 void install_depot_rows() {
     // push -1 / push 0x473d38 / mov eax,fs:[0]

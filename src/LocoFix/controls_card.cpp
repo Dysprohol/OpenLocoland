@@ -1,9 +1,17 @@
 // The controls card: a small table of the keys on a dark see-through box at the top centre of the picture.
 //
-// A network match shows it at its start for 12 s; K (the virtual key, so the same key on every keyboard layout,
-// without Shift, Ctrl or Alt) shows it for 8 s anywhere in a level, and K again while it is shown hides it at once.
-// A game of one player shows it only on K. Not in the editor, the menus, the intro, nor while the Esc menu is
-// open; K while the chat is being written goes into the chat's line (mp.cpp's chat takes the keys first).
+// A network match shows it at its start for 12 s; F1 (without Shift, Ctrl or Alt) shows it for 8 s anywhere in a
+// level, and F1 again while it is shown hides it at once - except while a factory's build list is open, where F1
+// builds its first car as ever (Player_HandleInput reads F1-F12 only then). A game of one player shows it only on
+// F1. Not in the editor, the menus, the intro, nor while the Esc menu is open; F1 while the chat is being written
+// is left to the chat's line (mp.cpp's chat takes the keys first).
+//
+// F1, not a letter: with the launcher's Cheats on the scripts read letters as developer keys (dokeys.lgc: h, x, W,
+// B, A, K, D, M, #) and the cheats' build mode reads every lowercase letter as a vehicle, 1-9 and Page Up / Down
+// too. Each of F1-F12 builds a car of the factory's list (VIDs 5 10 20 25 80 85 45 30 35 82 97 90), and each of
+// them is in a player's factory in the campaign, so none is free all the time; outside a factory's list the
+// engine, the scripts (the authors' F1 help in menutact.lgc is commented out), the cheats and the rest of LocoFix
+// (the editor's F1 Help is the editor's only) read F1 nowhere.
 //
 // Only a view: it reads the wall clock and the keyboard, never the simulation's state, and changes nothing of it
 // (docs/dev/determinism-rules.md). It is drawn with the FPS counter and the chat, on the picture just before it is
@@ -26,6 +34,7 @@ bool mp_net();                   // mp.cpp: ... with another machine (the chat)
 bool mp_chat_typing();           // mp.cpp: the chat's line is being written
 int interface_scale();           // interface_scale.cpp
 unsigned language_codepage();    // language.cpp
+bool factory_list_open();        // depot_rows.cpp: F1-F12 build (Player_HandleInput)
 
 namespace {
 
@@ -105,7 +114,7 @@ const Row ROWS[] = {
     {"ControlsCard11", "F1-F12, [ ]\tfactory: build a car"},
     {"ControlsCard12", "C\tcentre on it"},
     {nullptr, nullptr},   // TAB: the chat in a match, the info panel in a game of one player
-    {"ControlsCard14", "K\tshow this again"},
+    {"ControlsCard14", "F1\tthis card (no factory open)"},
 };
 constexpr int COUNT = sizeof ROWS / sizeof ROWS[0];
 
@@ -142,18 +151,18 @@ void dark_box(HDC dc, int x, int y, int w, int h) {
 // The match begins (mp.cpp, once the other machine is connected): the card for 12 s.
 void controls_card_match_start() { show(START_MS, "at the match's start"); }
 
-// The game window's WM_KEYDOWN (screen_scaling.cpp's window procedure). The game gets every key as ever, K too: it
-// has no meaning there outside the cheats' build mode.
+// The game window's WM_KEYDOWN (screen_scaling.cpp's window procedure). The game gets every key as ever, F1 too:
+// with a factory's build list open it builds, and then the card leaves it alone.
 void controls_card_key(WPARAM w, LPARAM l) {
-    if (w != 'K' || (l & 0x40000000)) return;   // a held key's repeats left out
+    if (w != VK_F1 || (l & 0x40000000)) return;   // a held key's repeats left out
     if (GetKeyState(VK_SHIFT) < 0 || GetKeyState(VK_CONTROL) < 0 || GetKeyState(VK_MENU) < 0) return;
-    if (mp_chat_typing() || !in_level() || menu_open()) return;
+    if (mp_chat_typing() || !in_level() || menu_open() || factory_list_open()) return;
     if (shown_now()) {
         g_until = 0;
         g_was_shown = false;
-        patch::log("controls card: hidden by K (%.1f s shown)", (GetTickCount() - g_since) / 1000.0);
+        patch::log("controls card: hidden by F1 (%.1f s shown)", (GetTickCount() - g_since) / 1000.0);
     } else {
-        show(KEY_MS, "by K");
+        show(KEY_MS, "by F1");
     }
 }
 
