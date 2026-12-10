@@ -225,6 +225,7 @@ I, Dysprohol, the author of OpenLocoland, would like to thank everyone who helpe
 - **JohnVitoScaletta** - the Czech fan translation of the game
 - **just_Martin** - the logo, the trailer and the official YouTube channel
 - **owczar** - the map Shen-Ka-Doo, the first mission of Alternative Story
+- **Yeriyahu** - the base of multiplayer: two players over the network in deterministic lockstep
 - **paulevs** - modding work, bug reports, ideas and the translation of the object flags
 - **siohaza** - RESTool, whose names the modding tables follow
 - Everyone who reported bugs and sent ideas on GitHub and Discord
