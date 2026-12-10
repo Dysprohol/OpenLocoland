@@ -546,6 +546,7 @@ void put_mark(float x, float y, int w, int h, uint32_t colour) {
     if (g_marked) put_block(g_marked, x, y, w, h, colour);
 }
 void mark(const Minimap* m) {
+    if (!m || !graphics()) return;   // the engine's way below is also taken with no graphics: PutPoint needs them
     g_marked = m;
     delivery_mark_minimap(m->left, m->top, m->width, m->height, g_size, &put_mark);
     g_marked = nullptr;
