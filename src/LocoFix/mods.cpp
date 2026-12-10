@@ -18,12 +18,14 @@
 // the group MODS and army 0 by default.
 #include "patch.h"
 
+#include "custom_maps.h"
 #include "editor_exchange.h"
 #include "editor_text.h"
 #include "mod_icons.h"
 #include "mods.h"
 #include "mods_merge.h"
 #include "mods_zips.h"
+#include "mods_window.h"
 #include "vid_shadow.h"
 
 #include <cctype>
@@ -50,6 +52,7 @@ constexpr char REG_VALUE[] = "Mods";
 constexpr int ID_RESOLUTION = 1001;
 constexpr int ID_MODS = 1160;          // launcher_layout.cpp puts them in the game's part
 constexpr int ID_MODS_STATUS = 1161;
+constexpr int ID_MODS_LIST = 1162;     // the "..." at the line's end: the window of the mods and the custom maps
 constexpr int ROW_Y = 236;        // dialog units: under the options' graphics row (options.cpp, 222); launcher_layout.cpp moves it
 constexpr int ROW_HEIGHT = 14;    // dialog units added to the launcher (update_check.cpp's rows follow at 250)
 constexpr char MERGED[] = "mods\\.merged\\objects.res";
@@ -1598,6 +1601,188 @@ void relabel(HWND dialog) {
     if (HWND line = GetDlgItem(dialog, ID_MODS_STATUS)) SetWindowTextW(line, status_text(line).c_str());
 }
 
+// ---- the window of the mods and the custom maps (mods_window.cpp), from the "..." at the Mods line's end ----
+
+// A launcher text with its %1 replaced by a text.
+std::wstring filled(const char* key, const wchar_t* fallback, const std::wstring& value) {
+    std::wstring text = launcher_text(key, fallback);
+    const size_t at = text.find(L"%1");
+    if (at != std::wstring::npos) text.replace(at, 2, value);
+    return text;
+}
+
+std::wstring utf8(const std::string& s) { return wide(s, CP_UTF8); }
+
+bool same_id(const std::string& a, const std::string& b) { return lstrcmpiA(a.c_str(), b.c_str()) == 0; }
+
+// The mods a custom map needs: the mods of its <map>.mods table (what it held when it was saved), by id, in order.
+std::vector<std::string> map_needs(const std::string& folder) {
+    std::vector<std::string> needs;
+    std::string table;
+    if (!mods_merge::read_file(g_folder + table_of_map("maps\\" + folder + "\\" + folder + ".map"), table)) return needs;
+    size_t a = 0;
+    while (a < table.size()) {
+        size_t b = table.find('\n', a);
+        if (b == std::string::npos) b = table.size();
+        std::string line = table.substr(a, b - a);
+        a = b + 1;
+        while (!line.empty() && line.back() == '\r') line.pop_back();
+        const size_t tab = line.find('\t');
+        if (line.empty() || line[0] == '#' || tab == std::string::npos) continue;
+        const std::string id = mods_merge::trim(line.substr(tab + 1));
+        const std::string mod = id.substr(0, id.find(':'));
+        bool listed = mod.empty();
+        for (const std::string& n : needs) listed = listed || same_id(n, mod);
+        if (!listed) needs.push_back(mod);
+    }
+    return needs;
+}
+
+mods_window::Content window_content() {
+    using mods_window::Row;
+    using mods_window::Tone;
+    mods_window::Content content;
+    const std::wstring nl = L"\r\n";
+
+    // the mods: every one found, in the order of logs\mods.txt
+    mods_window::Page mods;
+    mods.columns = {launcher_text("modlist_col_name", L"Name"), launcher_text("modlist_col_version", L"Version"),
+                    launcher_text("modlist_col_author", L"Author"), launcher_text("modlist_col_state", L"State"),
+                    launcher_text("modlist_col_from", L"Where from")};
+    mods.widths = {74, 34, 58, 92, 60};
+    mods.empty = launcher_text("modlist_no_mods", L"No mods yet. Put a mod's folder, or its zip, into the mods folder: the game takes it in "
+                                                  L"at its next start.");
+    for (const Mod& m : g_mods) {
+        std::string ignored;
+        const auto keys = mods_merge::read_manifest(g_folder + m.rel, ignored).keys;
+        const auto key = [&](const char* k) {
+            const auto it = keys.find(k);
+            return it != keys.end() ? utf8(it->second) : std::wstring();
+        };
+        size_t warnings = 0;
+        for (const std::string& n : m.notes) warnings += n.compare(0, 9, "warning: ") == 0 ? 1 : 0;
+        Row row;
+        std::wstring state;
+        if (m.applied) {
+            state = warnings ? counted("modlist_warnings", L"in use, warnings: %1", warnings) : launcher_text("modlist_on", L"in use");
+            row.tone = warnings ? Tone::warning : Tone::plain;
+        } else if (m.off) {
+            state = launcher_text("modlist_off", L"off: the Mods box is not ticked");
+            row.tone = Tone::off;
+        } else {
+            state = launcher_text("modlist_not_loaded", L"not loaded");
+            row.tone = Tone::error;
+        }
+        std::wstring from = launcher_text("modlist_from_folder", L"mods folder");
+        if (!m.map.empty()) {
+            from = filled("modlist_from_map", L"came with the map %1", utf8(m.map));
+        } else {
+            for (const mods_zips::ZipSummary& z : g_zips.zips)
+                for (const std::string& id : z.mods)
+                    if (same_id(id, m.folder)) from = filled("modlist_from_zip", L"from %1, at this start", utf8(z.label.substr(z.label.find('\\') + 1)));
+        }
+        row.cells = {utf8(m.name), key("version"), key("author"), state, from};
+        // why first (logs\mods.txt's line and the warnings), then where it is, its description last: a long
+        // description hid the reason under the box's end (rig, 2026-12-10)
+        std::wstring d = utf8(m.name) + L" - " + state;
+        d += nl + L"logs\\mods.txt: " + utf8(m.folder + ": " + m.line);
+        size_t shown = 0;
+        for (const std::string& n : m.notes)
+            if (n.compare(0, 9, "warning: ") == 0 && ++shown <= 20) d += nl + utf8(n);
+        d += nl + utf8(m.rel) + L" (" + from + L")";
+        const std::wstring description = key("description");
+        if (!description.empty()) d += nl + description;
+        row.details = d;
+        mods.rows.push_back(row);
+    }
+    mods.tab = counted("modlist_tab_mods", L"Mods (%1)", mods.rows.size());
+
+    // the custom maps, as their page lists them, with the mods each one needs
+    mods_window::Page maps;
+    maps.columns = {launcher_text("modlist_col_map", L"Map"), launcher_text("modlist_col_folder", L"Folder"),
+                    launcher_text("modlist_col_needs", L"Mods it needs"), launcher_text("modlist_col_state", L"State")};
+    maps.widths = {90, 76, 86, 60};
+    maps.empty = launcher_text("modlist_no_maps", L"No custom maps yet. Make one in the editor, or put a map's zip into the mods folder.");
+    for (const auto& [folder, title] : custom_maps_found()) {
+        Row row;
+        const std::vector<std::string> needs = map_needs(folder);
+        std::wstring listed, missing;
+        std::vector<std::string> missing_ids;
+        for (const std::string& id : needs) {
+            listed += (listed.empty() ? L"" : L", ") + utf8(id);
+            bool there = false;
+            for (const Mod& m : g_mods) there = there || (m.applied && same_id(m.folder, id));
+            if (!there) {
+                missing += (missing.empty() ? L"" : L", ") + utf8(id);
+                missing_ids.push_back(id);
+            }
+        }
+        const std::string problem = custom_map_problem(folder, false);
+        std::wstring state;
+        if (!problem.empty()) {
+            state = launcher_text("modlist_map_broken", L"cannot be opened");
+            row.tone = Tone::error;
+        } else if (!missing.empty()) {
+            state = filled("modlist_map_missing", L"missing: %1", missing);
+            row.tone = Tone::error;
+        } else {
+            state = launcher_text("modlist_map_ready", L"ready");
+        }
+        row.cells = {utf8(title), utf8(folder), listed.empty() ? launcher_text("modlist_none", L"none") : listed, state};
+        std::wstring d = utf8(title) + L" - " + state + nl + L"maps\\" + utf8(folder);
+        if (!problem.empty()) d += nl + utf8(problem);
+        if (!missing.empty())
+            d += nl + filled("modlist_map_missing_why",
+                             L"Without %1 the map opens without that mod's objects. Put the mod into the mods folder (and tick Mods).", missing);
+        row.details = d;
+        maps.rows.push_back(row);
+    }
+    maps.tab = counted("modlist_tab_maps", L"Custom maps (%1)", maps.rows.size());
+
+    content.pages.push_back(mods);
+    content.pages.push_back(maps);
+
+    // the zips the game looked at as it started (mods_zips.h), when there were any
+    if (!g_zips.zips.empty()) {
+        mods_window::Page zips;
+        zips.columns = {launcher_text("modlist_col_zip", L"Zip"), launcher_text("modlist_col_what", L"What happened")};
+        zips.widths = {110, 200};
+        for (const mods_zips::ZipSummary& z : g_zips.zips) {
+            Row row;
+            std::wstring what;
+            switch (z.fate) {
+            case mods_zips::Fate::Taken: what = launcher_text("modlist_zip_taken", L"taken in, the zip put into .zips"); break;
+            case mods_zips::Fate::Waits:
+                what = launcher_text("modlist_zip_waits", L"waits: not all of it taken in");
+                row.tone = Tone::error;
+                break;
+            case mods_zips::Fate::Refused:
+                what = launcher_text("modlist_zip_refused", L"not taken: the zip cannot be used");
+                row.tone = Tone::error;
+                break;
+            case mods_zips::Fate::Neither:
+                what = launcher_text("modlist_zip_neither", L"no mod or map in it, left as it is");
+                row.tone = Tone::off;
+                break;
+            }
+            row.cells = {utf8(z.label), what};
+            std::wstring d = utf8(z.label) + L" - " + what;
+            for (const std::string& line : z.lines) d += nl + utf8(line);
+            row.details = d;
+            zips.rows.push_back(row);
+        }
+        zips.tab = counted("modlist_tab_zips", L"Zips (%1)", zips.rows.size());
+        content.pages.push_back(zips);
+    }
+    content.write_log = [] { write_report(in_use()); };   // the game writes it again as it opens objects.res
+    return content;
+}
+
+void open_window(HWND dialog) {
+    patch::log("mods: the window of the mods and the custom maps opened from the launcher");
+    mods_window::show(dialog, window_content());
+}
+
 void add_row(HWND dialog) {
     if (!GetDlgItem(dialog, ID_RESOLUTION)) return;
     const RECT row = dialog_rect(dialog, 0, 0, 0, ROW_HEIGHT);
@@ -1615,16 +1800,31 @@ void add_row(HWND dialog) {
     SendMessageW(box, WM_SETFONT, font, FALSE);
     SendMessageW(box, BM_SETCHECK, g_enabled ? BST_CHECKED : BST_UNCHECKED, 0);
     r = dialog_rect(dialog, 60, ROW_Y + 1, 120, 9);
-    HWND line = CreateWindowExW(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE | SS_OWNERDRAW | SS_NOPREFIX,   // draw_status
+    // SS_NOTIFY: a click on the line opens the window of the mods too (with the hand cursor over it)
+    HWND line = CreateWindowExW(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE | SS_OWNERDRAW | SS_NOPREFIX | SS_NOTIFY,   // draw_status
                                 r.left, r.top, r.right - r.left, r.bottom - r.top, dialog,
                                 reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_MODS_STATUS)), instance, nullptr);
     SendMessageW(line, WM_SETFONT, font, FALSE);
+    // the "..." at the line's end: launcher_layout.cpp puts it there and narrows the line by its width
+    r = dialog_rect(dialog, 182, ROW_Y, 14, 10);
+    HWND more = CreateWindowExW(0, L"BUTTON", L"...", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, r.left, r.top, r.right - r.left,
+                                r.bottom - r.top, dialog, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_MODS_LIST)), instance, nullptr);
+    SendMessageW(more, WM_SETFONT, font, FALSE);
     SetWindowTextW(line, status_text(line).c_str());   // with its font: the names are measured in it
 }
 
 INT_PTR CALLBACK launcher_proc(HWND dialog, UINT m, WPARAM w, LPARAM l) {
     if (m == WM_DRAWITEM && w == ID_MODS_STATUS) {
         draw_status(reinterpret_cast<const DRAWITEMSTRUCT*>(l));
+        return TRUE;
+    }
+    if (m == WM_COMMAND && (LOWORD(w) == ID_MODS_LIST || (LOWORD(w) == ID_MODS_STATUS && HIWORD(w) == STN_CLICKED))) {
+        open_window(dialog);
+        return TRUE;
+    }
+    if (m == WM_SETCURSOR && reinterpret_cast<HWND>(w) == GetDlgItem(dialog, ID_MODS_STATUS)) {
+        SetCursor(LoadCursorA(nullptr, IDC_HAND));   // IDC_HAND is the A form here (no UNICODE)
+        SetWindowLongPtrW(dialog, DWLP_MSGRESULT, TRUE);
         return TRUE;
     }
     if (m == WM_COMMAND && LOWORD(w) == IDOK && GetDlgItem(dialog, ID_MODS)) {
@@ -1646,6 +1846,9 @@ INT_PTR WINAPI DialogBoxParamA_mods(HINSTANCE instance, LPCSTR name, HWND parent
 }
 
 }  // namespace
+
+// launcher_layout.cpp, after it put the Mods line in its place: the line measured again at its width there.
+void mods_launcher_relabel(HWND dialog) { relabel(dialog); }
 
 // level_save.cpp, after a map was saved: <map>.mods beside it with the mods' objects it holds, or none.
 void mods_map_saved(const std::string& map) {

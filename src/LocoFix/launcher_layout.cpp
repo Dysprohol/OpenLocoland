@@ -19,6 +19,7 @@
 #include <vector>
 
 void update_rows_fit(HWND dialog);   // update_check.cpp
+void mods_launcher_relabel(HWND dialog);   // mods.cpp
 
 namespace {
 
@@ -33,7 +34,7 @@ constexpr int ID_CHEATS = 1120, ID_UNLOCK = 1121, ID_GRAPHICS_LABEL = 1122, ID_G
 constexpr int ID_CHECK = 1130, ID_AT_START = 1131, ID_LINK = 1132, ID_STATUS = 1133, ID_GET = 1134,
               ID_PRERELEASES = 1135, ID_VERSION = 1136, ID_COPY = 1137, ID_AUTO_DOWNLOAD = 1138;// update_check.cpp
 constexpr int ID_REPORT = 1140, ID_FOLDER = 1141;                                    // report.cpp
-constexpr int ID_MODS = 1160, ID_MODS_STATUS = 1161;                                // mods.cpp
+constexpr int ID_MODS = 1160, ID_MODS_STATUS = 1161, ID_MODS_LIST = 1162;           // mods.cpp
 constexpr int ID_LINE_1 = 1150, ID_LINE_2 = 1151;                                    // ours: the lines
 const int OFF_SCREEN[] = {1000, 1006, 1007, 1008, 1009, 1010, 1012};
 
@@ -109,7 +110,9 @@ void game_rows(HWND d, int x, int y, int w) {
     put(d, ID_CHEATS, x, y + 16, SPLIT - 3, 10);
     put(d, ID_UNLOCK, x + SPLIT, y + 16, w - SPLIT, 10);
     put(d, ID_MODS, x, y + 30, 44, 10);   // the box, its line beside it: the mods in use
-    put(d, ID_MODS_STATUS, x + 46, y + 31, w - 46, 8);
+    put(d, ID_MODS_STATUS, x + 46, y + 31, w - 46 - 13, 8);   // then the "..." that opens the window of the mods
+    put(d, ID_MODS_LIST, x + w - 12, y + 29, 12, 10);
+    mods_launcher_relabel(d);   // the line's names measured again at its width here
     align(d, ID_LANGUAGE_LABEL, SS_LEFT);
 }
 
@@ -198,7 +201,7 @@ void size_window(HWND d, int w, int h, bool centre) {
 // The Tab key's order: the windows' order in the dialog.
 void tab_order(HWND d, HWND picture) {
     static const int ORDER[] = {ID_FULL_SCREEN, ID_RESOLUTION, ID_GRAPHICS_LABEL, ID_GRAPHICS, ID_GRAPHICS_HELP, ID_COUNTER, ID_LIMIT_LABEL, ID_LIMIT,
-                                ID_LINE_1, ID_LANGUAGE_LABEL, ID_LANGUAGE, ID_CHEATS, ID_UNLOCK, ID_MODS, ID_MODS_STATUS, ID_LINE_2, ID_VERSION, ID_COPY, ID_CHECK, ID_LINK,
+                                ID_LINE_1, ID_LANGUAGE_LABEL, ID_LANGUAGE, ID_CHEATS, ID_UNLOCK, ID_MODS, ID_MODS_STATUS, ID_MODS_LIST, ID_LINE_2, ID_VERSION, ID_COPY, ID_CHECK, ID_LINK,
                                 ID_AT_START, ID_AUTO_DOWNLOAD, ID_PRERELEASES, ID_STATUS, ID_GET, ID_REPORT, ID_FOLDER, IDOK, IDCANCEL};
     std::vector<HWND> order = {picture};
     for (int id : ORDER) order.push_back(GetDlgItem(d, id));
