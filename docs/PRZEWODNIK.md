@@ -758,7 +758,9 @@ Pasek nad tytułem pokazuje prawdziwy problem razem z przyciskiem, który go nap
 - światła na drodze, ale bez linii do nich - **LINIA DO SWIATEL**,
 - brak lokomotywy w składzie albo brak punktu.
 
-Fala czeka, dopóki na wjeździe stoi pociąg. Do listy wracasz strzałką na dole po lewej, `Esc` albo
+Fala czeka, dopóki na torze jej wjazdu stoi pociąg - pociąg na sąsiedniej linii jej nie wstrzymuje, więc dwa
+przyjazdy na początku na dwóch równoległych wjazdach przyjeżdżają razem. Mapa zapisana przed 10.12.2026 nadal
+czeka na każdy pociąg blisko wjazdu, dopóki nie zapiszesz jej znowu w edytorze. Do listy wracasz strzałką na dole po lewej, `Esc` albo
 prawym przyciskiem. Kliknięcie wjazdu albo punktu na mapie otwiera jego przyjazd. Wjazd przeciągnięty
 narzędziem Zaznacz przesuwa się po torze, a każdy przyjazd z niego przybywa z miejsca, gdzie go puścisz.
 Każdą zmianę cofa `Ctrl+Z`.

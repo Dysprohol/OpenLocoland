@@ -2566,6 +2566,13 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       reason as `logs\mods.txt` says it. It only shows and opens the mods folder, the maps folder and
       `logs\mods.txt` (written again first, so it is this start's). The launcher keeps its size; the Mods line is 13
       dialog units narrower for the button.
+  248. arrivals at neighbouring entries no longer wait for each other (editor-mission.md "Train arrivals"; the
+      maintainer, 2026-12-10, his "Road to home": ENTRY 1 and ENTRY 2 on parallel lines 112 px apart, the second train
+      coming only after the first had driven off). The runner waited while any car stood within 180 px of the entry;
+      now it waits only for a car on the entry's own track, along the rails as far as the train needs (LocoFix's
+      function 150, `arrival_entry.cpp`: the rails' links in their order, so every machine answers the same). Two
+      arrivals at one entry and a train standing on the entry's track still hold an arrival as before. Maps get it
+      when saved again in the editor.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

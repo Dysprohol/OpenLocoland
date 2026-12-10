@@ -778,7 +778,9 @@ If something is wrong, the strip above the title names it, with a button that me
 - lights on the way in, but no line to them: **LINE TO THE LIGHTS**;
 - no locomotive in the train, or no point.
 
-A wave waits while a train stands on its entry.
+A wave waits while a train stands on its entry's own track - a train on a neighbouring line does not hold it, so
+two arrivals at the start on two parallel entries come together. A map saved before 2026-12-10 still waits for
+any train near the entry until you save it again in the editor.
 
 The arrow at the bottom left, Esc or the right button take you back to the list. Click an entry or a
 point on the map to open its arrival. Drag an entry along the track with the Select tool, and every

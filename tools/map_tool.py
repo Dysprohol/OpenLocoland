@@ -628,7 +628,7 @@ ARRIVALS_RUNNER = r"""// ArrivalsTact() brings the trains of the arrays arrival_
 // arrival_every s after the one before, arrival_times of them or without end) and its condition
 // holds - or, with arrival_or, also earlier when the condition holds; a train the player pays for
 // comes only while the money is there and is paid as it starts to come. It waits while a train
-// stands at its entry (180 px) or the AI has its 16 trains. Its cars are made as StartCreateTrain
+// stands on its entry's track or the AI has its 16 trains. Its cars are made as StartCreateTrain
 // makes a train - each by Create on an occupied place, where the engine lays it on the nearest free
 // track and couples it -, the first on the entry's rail point, each next one on the place of the
 // last one, so the engine lays it behind the last car and the train keeps its order (ArrivalTry);
@@ -640,6 +640,9 @@ ARRIVALS_RUNNER = r"""// ArrivalsTact() brings the trains of the arrays arrival_
 // RemoveCar(unit): LocoFix takes a car away as Destroy does but with the script's events off, so a car
 // of a train being made that did not couple goes unseen (restart.cpp).
 extern RemoveCar(int unit) 218;
+// EntryTrain(x,y,reach): LocoFix walks the rails from the entry's point (x, y: screen) both ways as far as
+// reach px of track and gives the first car standing there, 1+VID*4+army, or 0 when the way is free.
+extern EntryTrain(int x,int y,int reach) 150;
 ArrivalTrains(int army)
 {
   return GetVid(5,VID_COUNT0+army)+GetVid(10,VID_COUNT0+army)+GetVid(97,VID_COUNT0+army);
@@ -943,7 +946,9 @@ ArrivalDone(int i,int t)
 // made again a second later (RemoveCar: unseen, no script event); after 30 s without a car the train
 // goes as it is. The train gets its
 // order once it is whole and stands - pushed off the entry's line, 30 s at most. A wave waits while
-// a train stands within 180 px of the entry (the log says so once) or the AI has its 16 trains.
+// a car stands on its entry's track, from the entry along the rails both ways as far as its train's
+// length and one car more, 180 px at least (EntryTrain: a train on another line is not in the way;
+// the log says so once), or the AI has its 16 trains.
 // The editor decides from the rails which way the train grows (arrival_out_x/y): the second car is made
 // beside the first one's outer end (ArrivalNext), so the engine couples it there and the first car
 // comes in first; where the track out of the map cannot take it the train grows into the map and is made
@@ -1020,16 +1025,25 @@ ArrivalTry(int i,int t)
     return 0;
   if( arrival_if[i]==8 && !ArrivalIf(i) )
     return 0;
-  v=FindNearestSprite(GETSPRITE_CLASS+B_ENGINE,arrival_x[i],arrival_y[i]+arrival_z[i],180);
+  arr_gettype(temp_array,arrival_type[i]);
+  x=0;
+  for( h=0; h<30 && temp_array[h]; h++ )
+    x++;
+  y=48*x+48;   // the train's length and a car more, 180 px at least
+  if( y<180 )
+    y=180;
+  v=EntryTrain(arrival_x[i],arrival_y[i],y);
   if( v )
   {
     if( !arrival_since[i] )
     {
       arrival_since[i]=t+1;
-      Log("ARRIVAL "+itoa(i+1)+" wave "+itoa(arrival_done[i]+1)+" waits at "+itoa(t)+" s: VID "+itoa(GetUnitVid(v))+" of army "+itoa(Action(v,act_getarmy,0,0))+" stands within 180 px of its entry");
+      Log("ARRIVAL "+itoa(i+1)+" wave "+itoa(arrival_done[i]+1)+" waits at "+itoa(t)+" s: VID "+itoa((v-1)/4)+" of army "+itoa((v-1)%4)+" stands on its entry's track");
     }
     return 0;
   }
+  if( arrival_since[i] )
+    Log("ARRIVAL "+itoa(i+1)+" wave "+itoa(arrival_done[i]+1)+" comes at "+itoa(t)+" s: its entry's track is free");
   if( arrival_army[i]==1 )
     if( find_num()<0 )
       return 0;

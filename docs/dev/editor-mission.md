@@ -648,9 +648,16 @@ after the start trains' and the queue's) before `TrainsTactDeclares.lgc`, the co
 the block `// <editor arrivals>` after `header.lgc` - the same text in every map (`ARRIVALS_RUNNER` of
 `editor_mission.cpp` and of `map_tool.py`, kept the same), so an exported map runs in any game -,
 called from the block `// <editor tact>` after main()'s `TrainsTact();`. Once a second `ArrivalTry`
-looks at each arrival: its time and condition; then it waits while a car stands within 180 px of the
-entry (`FindNearestSprite(GETSPRITE_CLASS+B_ENGINE, ...)`, as l13 - `ARRIVAL n wave w waits at t s: VID
-v of army a stands within 180 px of its entry`, once a wave) or the AI has its 16 trains (`find_num()`).
+looks at each arrival: its time and condition; then it waits while a car stands on its entry's own track
+(`EntryTrain(x, y, reach)`, LocoFix's function 150: from the rail point nearest the entry along the rails, both
+ways, as far as the train needs - 48 px a car and one more, 180 px at least - `ARRIVAL n wave w waits at t s: VID
+v of army a stands on its entry's track`, once a wave, and `... comes at t s: its entry's track is free` after a
+wait) or the AI has its 16 trains (`find_num()`). Till 2026-12-10 it waited for any car within 180 px of the entry
+(`FindNearestSprite(GETSPRITE_CLASS+B_ENGINE, ...)`, as l13), so two entries on parallel lines closer than that - his
+"Road to home": 112 px - held each other's trains: the second started only after the first had driven off. Two
+arrivals at one entry still come one after the other, and a train of any army on the entry's track still holds it.
+A map saved before gets the new wait when it is saved again in the editor (the runner is written on save, not
+changed when a map loads); it needs a LocoFix that knows function 150.
 It makes the cars (up to 30: the scripts' `temp_array`, which `arr_cpp` fills) in the army (behave | 1
 for the other armies) the way `StartCreateTrain` (`trainstactfunctions.lgc`) and `AddReinforcement` make
 a train: `Create` on an occupied place, where the engine lays the car on the nearest free track and
