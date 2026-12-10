@@ -1477,21 +1477,34 @@ folder by its name, under LocoFixDraw. An update from 0.2.14 or older has alread
 had into `draw\dgVoodoo\`, so you can go back to it in the list; if you had picked DirectX 11 or 12
 there, the update picked dgVoodoo2 for you again.
 
-**Putting one in, dgVoodoo2 as the example:**
+**Adding dgVoodoo2 from the launcher.** The last line of the Graphics list, **Picture or stability problems? Try
+dgVoodoo2...**, opens a small window that walks you through it:
 
-1. Download dgVoodoo2 from its page, [dege.freeweb.hu/dgVoodoo2](https://dege.freeweb.hu/dgVoodoo2/),
-   and unpack the zip somewhere.
-2. Make the folder `draw\dgVoodoo` in the game folder.
-3. Copy into it, from the zip's `MS\x86` folder (the 32-bit ones - Locoland is a 32-bit game),
-   `DDraw.dll` and `D3DImm.dll`.
-4. Optional: a text file `layer.ini` in the same folder, so the list shows a name you like:
+1. **Open the page** opens dgVoodoo2's page, [dege.freeweb.hu/dgVoodoo2](https://dege.freeweb.hu/dgVoodoo2/),
+   in your browser. Download its newest zip there.
+2. **Choose the zip...** - pick the zip you downloaded (the window starts in your Downloads folder), or
+   drop the zip onto the window.
+3. The launcher takes the two 32-bit files the game needs out of the zip (`MS\x86\DDraw.dll` and
+   `MS\x86\D3DImm.dll` - Locoland is a 32-bit game), puts them into `draw\dgVoodoo\` with the settings
+   OpenLocoland used, and picks dgVoodoo2 in the list. Nothing in the zip is run. Press OK to play on it;
+   to go back, pick LocoFixDraw.
+
+If there is a dgVoodoo2 in `draw\dgVoodoo\` already, the window asks before it replaces it, and its
+`dgVoodoo.conf` stays as it is. It tells you when the file is not a zip, not dgVoodoo2's zip, or holds only
+the 64-bit files.
+
+**By hand**, for dgVoodoo2 or any other layer:
+
+1. Make the folder `draw\dgVoodoo` in the game folder (the folder's name is up to you).
+2. Copy into it, from the zip's `MS\x86` folder, `DDraw.dll` and `D3DImm.dll`.
+3. Optional: a text file `layer.ini` in the same folder, so the list shows a name you like:
 
        [layer]
        name = dgVoodoo 2.87
        file = DDraw.dll
 
    Without it the list shows the folder's name, and `DDraw.dll` is the file used.
-5. Start the game, pick it under Graphics and press OK. To go back, pick LocoFixDraw.
+4. Start the game, pick it under Graphics and press OK. To go back, pick LocoFixDraw.
 
 dgVoodoo2's own settings are its `dgVoodoo.conf` in that folder; its control panel (`dgVoodooCpl.exe`
 from the zip) writes one. What OpenLocoland used: scaling "stretched, keep aspect ratio", full screen

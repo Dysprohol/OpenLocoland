@@ -1441,14 +1441,26 @@ pokazuje każdy taki folder po nazwie, pod LocoFixDraw. Aktualizacja z wersji 0.
 przeniosła twoje dgVoodoo2 do `draw\dgVoodoo\`, więc możesz do niego wrócić na liście; jeśli było tam
 wybrane DirectX 11 albo 12, aktualizacja sama wybrała je z powrotem.
 
-**Jak włożyć warstwę, na przykładzie dgVoodoo2:**
+**Dodanie dgVoodoo2 z okienka startowego.** Ostatnia pozycja listy Grafika, **Kłopoty z obrazem lub
+stabilnością? Spróbuj dgVoodoo2...**, otwiera małe okno, które prowadzi przez całość:
 
-1. Pobierz dgVoodoo2 z jego strony, [dege.freeweb.hu/dgVoodoo2](https://dege.freeweb.hu/dgVoodoo2/),
-   i rozpakuj zip gdziekolwiek.
-2. Zrób folder `draw\dgVoodoo` w folderze gry.
-3. Skopiuj do niego z folderu `MS\x86` zipa (32-bitowe - Locoland to gra 32-bitowa) `DDraw.dll` i
-   `D3DImm.dll`.
-4. Nieobowiązkowo: plik tekstowy `layer.ini` w tym samym folderze, żeby lista pokazała nazwę, jaką
+1. **Otwórz stronę** otwiera w twojej przeglądarce stronę dgVoodoo2,
+   [dege.freeweb.hu/dgVoodoo2](https://dege.freeweb.hu/dgVoodoo2/). Pobierz tam najnowszy zip.
+2. **Wybierz zip...** - wskaż pobrany zip (okno zaczyna w folderze Pobrane) albo upuść zip na okno.
+3. Okienko startowe wyjmuje z zipa dwa 32-bitowe pliki potrzebne grze (`MS\x86\DDraw.dll` i
+   `MS\x86\D3DImm.dll` - Locoland to gra 32-bitowa), kładzie je do `draw\dgVoodoo\` z ustawieniami,
+   których używał OpenLocoland, i wybiera dgVoodoo2 na liście. Nic z zipa nie jest uruchamiane. Kliknij
+   OK, żeby na nim grać; żeby wrócić, wybierz LocoFixDraw.
+
+Jeśli w `draw\dgVoodoo\` już jest jakieś dgVoodoo2, okno zapyta, zanim je zastąpi, a jego
+`dgVoodoo.conf` zostanie, jak jest. Powie też wprost, gdy plik nie jest zipem, nie jest zipem dgVoodoo2
+albo ma tylko pliki 64-bitowe.
+
+**Ręcznie**, dla dgVoodoo2 albo każdej innej warstwy:
+
+1. Zrób folder `draw\dgVoodoo` w folderze gry (nazwa folderu jest dowolna).
+2. Skopiuj do niego z folderu `MS\x86` zipa `DDraw.dll` i `D3DImm.dll`.
+3. Nieobowiązkowo: plik tekstowy `layer.ini` w tym samym folderze, żeby lista pokazała nazwę, jaką
    lubisz:
 
        [layer]
@@ -1456,7 +1468,7 @@ wybrane DirectX 11 albo 12, aktualizacja sama wybrała je z powrotem.
        file = DDraw.dll
 
    Bez niego lista pokazuje nazwę folderu, a używany jest plik `DDraw.dll`.
-5. Uruchom grę, wybierz ją w Grafice i kliknij OK. Żeby wrócić, wybierz LocoFixDraw.
+4. Uruchom grę, wybierz ją w Grafice i kliknij OK. Żeby wrócić, wybierz LocoFixDraw.
 
 Ustawienia samego dgVoodoo2 to jego `dgVoodoo.conf` w tym folderze; zapisuje go jego panel
 (`dgVoodooCpl.exe` z zipa). OpenLocoland używał: skalowania „rozciągnij, zachowaj proporcje”, pełnego
