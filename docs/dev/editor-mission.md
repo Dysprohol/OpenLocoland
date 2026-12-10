@@ -457,7 +457,10 @@ the place on the page TRANSPORT (`MwDeliveryClosed`: "! RED LIGHT CLOSES THE EXI
 most - the page holds 13, and a longer one pushed WITHIN onto a part of its own), PICK drawing a closed exit red with the status line saying why (`MwPickExitClosed`), and Check the track
 (a message, `MsgCheckExitClosed`, and when the track has nothing to report the notice THE EXIT IS CLOSED with the view
 moved there). The rule A POINT (any rail point, within its radius) stays as it was, an exit being one more kind of
-goal. The script (`delivery_exit_tact`, twice a second): a car of the kind, army 0, not dying, within 400 px of
+goal. The lights are read when the map is saved: a light switched while the level runs (a script's `SetAnimation`)
+neither opens nor closes the exit - help page 45 says that the save reads them. The script's defines LocoFix reads as
+the level loads (`map_script_defines`: PASS_RED_LIGHTS and DELIVERY...) take a name's first `#define` line, as the
+reading of PASS_RED_LIGHTS before it did; the editor writes each once. The script (`delivery_exit_tact`, twice a second): a car of the kind, army 0, not dying, within 400 px of
 the lights on the map's side is taken and followed by its variable (the engine clears a variable holding a unit that
 is deleted, BUGS F32); its middle measured along the way out - 24 px or more past the lights and within 48 px of the
 line is `Win()` (log: "DELIVERY: VID n out through the exit x,y at X,Y, t ms - won"), so a car standing at the lights

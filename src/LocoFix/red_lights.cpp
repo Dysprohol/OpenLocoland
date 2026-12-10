@@ -74,7 +74,8 @@ std::unordered_map<std::string, std::string> map_script_defines(const char* map)
         const size_t e = line.find_first_of(" \t", n);
         if (e == std::string::npos) continue;
         const std::string name = line.substr(n, e - n);
-        if (name == "PASS_RED_LIGHTS" || name.rfind("DELIVERY", 0) == 0) out[name] = line.substr(e);
+        // the first line of a name counts, as the editor writes each once (PASS_RED_LIGHTS was read so before)
+        if (name == "PASS_RED_LIGHTS" || name.rfind("DELIVERY", 0) == 0) out.emplace(name, line.substr(e));
     }
     return out;
 }

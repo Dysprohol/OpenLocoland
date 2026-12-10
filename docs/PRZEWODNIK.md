@@ -1299,8 +1299,8 @@ Ustawienia:
   2. W Ustawieniach misji, na stronie TRANSPORT, ustaw **WAGON DO DOWIEZIENIA** na TAK i wybierz
      **WAGON** strzałkami **<** **>** (może być wagon z moda, na przykład zębatka).
   3. Ustaw **CEL** na **WYJAZD**, kliknij **WSKAZ** i kliknij linię, którą wagon ma odjechać.
-     Decydują światła na jej końcu po stronie mapy: te zwrócone do pociągów wyjeżdżających muszą
-     być zielone. Czerwone zamyka wyjazd - wtedy mówi o tym wiersz na stronie TRANSPORT, pasek stanu
+     Decydują światła na jej końcu po stronie mapy, takie, jakie są przy zapisie mapy: te zwrócone
+     do pociągów wyjeżdżających muszą być zielone. Czerwone zamyka wyjazd - wtedy mówi o tym wiersz na stronie TRANSPORT, pasek stanu
      przy wskazywaniu i **Sprawdź tory**, a w grze pociąg staje przy nim jak wszędzie. Zaznacz
      światło i naciśnij **T**, żeby było zielone. (Cel **PUNKT** dalej działa w dowolnym miejscu toru.)
   4. Jeśli chcesz, **PRZEGRANA Z NIM** - TAK (utrata wagonu to przegrana) i **POKAZ MIEJSCE** - TAK;
