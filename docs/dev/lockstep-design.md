@@ -38,7 +38,7 @@ When both sides agree, both games start again into the match (`restart_args`) wi
 the speed, the money and the match key on the command line (section 3). When the match ends, both start again at
 the MULTIPLAYER page, which shows how it ended (`--mp-back`).
 
-## 2. The menu's handshake (protocol OL-LAN-2)
+## 2. The menu's handshake (protocol OL-LAN 3)
 
 A TCP connection to the host's port. Up to WELCOME it carries lines of printable ASCII ending in `\n`, at most 512
 bytes each, binary values in lowercase hex; after WELCOME, records encrypted with the keys the handshake agreed
@@ -52,7 +52,7 @@ for each line or record. Each side makes an X25519 key pair (RFC 7748, `x25519.h
 alone, its private key from `BCryptGenRandom`.
 
 ```
-J -> H   HELLO OL-LAN 2 <version>
+J -> H   HELLO OL-LAN 3 <version>
 H -> J   CHALLENGE <salt, 16 bytes> <nonce_H, 16 bytes> <pub_H, 32 bytes>
            (or ERROR protocol / ERROR version, then close)
 J -> H   PROOF <nonce_J, 16 bytes> <pub_J, 32 bytes> <proof_J, 32 bytes>
@@ -62,6 +62,8 @@ H -> J   WELCOME <proof_H, 32 bytes>
 H -> J   SETTINGS <seed> <speed in tenths> <money> <map hash> <map path>
 J -> H   READY
            (or ERROR map, then close)
+H -> J   GO
+           (or ERROR taken - another joiner was told GO first -, then close)
 ```
 
 The keys and proofs (`lan_auth.h`; `|` is concatenation, labels are their ASCII bytes without a terminator):
@@ -88,8 +90,12 @@ match key = HMAC-SHA256(K, "OL-LAN-2 match" | secret | T)
   not even to one who learns the password later.
 - `<version>` is `lf-<hash of LocoFix.dll>:exe-<hash of Locoland.exe>`. The joiner compares the map hash with its
   own copy of the map (the `.map` and its `.lgc`).
-- The host handles up to 8 joiners at once, 2 from one address; the first to finish is the match.
-- The protocol version fixes the round count and the labels.
+- The host handles up to 8 joiners at once, 2 from one address; the first to send READY is the match and is told
+  `GO`; one later gets `ERROR taken` and the page says another player joined first. Only after `GO` does the joiner
+  go into the match (protocol 3; protocol 2 had no `GO`, and a slower joiner went into a match whose key the host
+  then refused).
+- The protocol version fixes the lines, the round count and the labels (the labels keep the name `OL-LAN-2` in
+  protocol 3: its keys and proofs are those of protocol 2).
 
 ## 3. The match connection
 

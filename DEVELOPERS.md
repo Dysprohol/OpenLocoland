@@ -127,7 +127,7 @@ Paragraphs: Simulation and view; Randomness, time and memory; Input and commands
 
 ### [lockstep-design.md](docs/dev/lockstep-design.md) (~18 KB)
 
-Sections: "The network match"; "Starting a match"; "The menu's handshake (protocol OL-LAN-1)"; "The match connection"; "The deterministic mode"; "Steps, turns and the pace"; "Commands"; "Two players in the engine"; "The match in the scripts"; "The hash and a desync"; "The chat"; "The end of a match".
+Sections: "The network match"; "Starting a match"; "The menu's handshake (protocol OL-LAN 3)"; "The match connection"; "The deterministic mode"; "Steps, turns and the pace"; "Commands"; "Two players in the engine"; "The match in the scripts"; "The hash and a desync"; "The chat"; "The end of a match".
 
 ### [changes.md](docs/dev/changes.md) (~43 KB)
 

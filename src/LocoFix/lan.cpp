@@ -234,6 +234,7 @@ struct Game {
     int port = lan_auth::PORT, map = -1, a_speed = 10, a_money = 1000;
     // the match
     std::string match_map, key;
+    bool claimed = false;   // the host's: a joiner is being told GO (lan.cpp host_one)
     std::string peer;   // the host's: the address of the joiner the match is with (its place in the match is kept)
     int match_speed = 10, match_money = 1000;
     uint32_t seed = 0;
@@ -322,7 +323,7 @@ bool host_one(Game& g, SOCKET c, const uint8_t salt[16], const uint8_t key[32], 
     }
     std::vector<std::string> w = words(line, 4);
     if (w.size() != 4 || w[0] != "HELLO" || w[1] != "OL-LAN") return false;   // not our game: no word
-    if (w[2] != "2") {
+    if (w[2] != "3") {
         send_line(c, "ERROR protocol");
         g.note(std::string(ui_text("LanTheirProtocol", "A player came with another version of the game: ")) + from);
         return false;
@@ -382,8 +383,23 @@ bool host_one(Game& g, SOCKET c, const uint8_t salt[16], const uint8_t key[32], 
         if (line == "ERROR map") g.note(std::string(ui_text("LanTheirMap", "The player who came does not have this map, or not the same: ")) + from);
         return false;
     }
+    {   // the first to come this far is the match: it is told GO, a later one that another was quicker
+        std::unique_lock<std::mutex> l(g.mu);
+        if (g.closing) return false;
+        if (g.state == LAN_MATCHED || g.claimed) {
+            l.unlock();
+            send_record(c, ch, "ERROR taken");
+            return false;
+        }
+        g.claimed = true;
+    }
+    if (!send_record(c, ch, "GO")) {
+        std::lock_guard<std::mutex> l(g.mu);
+        g.claimed = false;
+        return false;
+    }
     std::lock_guard<std::mutex> l(g.mu);
-    if (g.state == LAN_MATCHED || g.closing) return false;   // another joiner was quicker, or the hosting stopped
+    if (g.closing) return false;   // the hosting stopped meanwhile
     g.key = lan_auth::hex(match, 32);
     g.seed = seed;
     g.match_map = map.path;
@@ -524,7 +540,7 @@ void run_join(std::shared_ptr<Game> gp) {
     timeouts(s);
     std::string line;
     // an older host took one joiner at a time and could be busy with another (lan_auth::HANDSHAKE_MS at most)
-    if (!send_line(s, "HELLO OL-LAN 2 " + mp_game_version()) || !read_line(s, line, lan_auth::Deadline(lan_auth::HANDSHAKE_MS + READ_MS))) {
+    if (!send_line(s, "HELLO OL-LAN 3 " + mp_game_version()) || !read_line(s, line, lan_auth::Deadline(lan_auth::HANDSHAKE_MS + READ_MS))) {
         failed("LanNotGame", "Something answers there, but not a hosted OpenLocoland game.");
         return;
     }
@@ -591,6 +607,11 @@ void run_join(std::shared_ptr<Game> gp) {
         return;
     }
     if (!send_record(s, ch, "READY")) { failed("LanLost", "The host closed the connection."); return; }
+    if (!read_record(s, ch, line, lan_auth::Deadline(READ_MS)) || line != "GO") {   // the host's word that this is the match
+        if (line == "ERROR taken") failed("LanTaken", "Another player joined this game first.");
+        else failed("LanLost", "The host closed the connection.");
+        return;
+    }
     uint8_t match[32];
     lan_auth::mac(key, lan_auth::MATCH, bytes(secret, 32), t, match);
     std::lock_guard<std::mutex> l(g.mu);
