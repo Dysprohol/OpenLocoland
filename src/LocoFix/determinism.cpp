@@ -507,6 +507,21 @@ void write_step(const uint8_t* world) {
     uint32_t money[4] = {};
     for (int p = 0; p < 4; ++p)
         if (const void* player = at<const void*>(world, WORLD_PLAYERS + 4 * p)) all.add(money[p] = at<uint32_t>(player, 0x04));
+    // the wind (Object_ComputeMove drifts the objects of VID flag 0x1000 by it, Object_Action turns objects to it):
+    // Graphics +0xbac its direction, +0xbb0 its strength, the squall's bit ENV_SQUALL 0x80 of +0xba8, the wind before
+    // the squall (g_squallWind 0x47a5e8) and the squall's start (g_squallStart 0x4a9a20) - the logic's alone since
+    // logic_side.cpp. Not the other environment bits: the drawing of the rain and the snow moves their "starting" and
+    // "stopping" states by the frames it draws, and nothing of the logic reads them.
+    uint32_t wind_h = 0;
+    if (const uint8_t* g = *reinterpret_cast<const uint8_t* const*>(0x4a9a14)) {
+        Fnv w;
+        w.add(at<uint32_t>(g, 0xba8) & 0x80);
+        w.add(at<uint32_t>(g, 0xbac));
+        w.add(at<uint32_t>(g, 0xbb0));
+        w.add(*reinterpret_cast<const uint32_t*>(0x47a5e8));
+        w.add(*reinterpret_cast<const uint32_t*>(0x4a9a20));
+        all.add(wind_h = w.h);
+    }
     Fnv script;
     const int symbols_count = at<int>(world, SCRIPT_SYMBOL_COUNT);
     const uint8_t* symbols = at<const uint8_t*>(world, SCRIPT_SYMBOLS);
@@ -558,6 +573,7 @@ void write_step(const uint8_t* world) {
     std::fprintf(g_file, " r %08x m %d %d %d %d sv %08x", *reinterpret_cast<const uint32_t*>(CRT_HOLDRAND), money[0], money[1],
                  money[2], money[3], script.h);
     if (g_code_hash) std::fprintf(g_file, " sc %08x", code_h);
+    std::fprintf(g_file, " w %08x", wind_h);
     std::fputc('\n', g_file);
     if (g_step % 60 == 0) std::fflush(g_file);
 }

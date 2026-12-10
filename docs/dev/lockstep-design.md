@@ -346,8 +346,9 @@ includes `pvp.lgc` after `constants.lgc` (a language pack replaces `constants.lg
 
 Every step the world's hash is computed (`logs\mp_det.txt`): every simulation object of the 16 layer lists in their
 order (by number: VID, flags, position, speed, HP, animation, direction, frame, timer, commands, and its target and
-links as numbers), the order of the spatial grid and of the unit list, the four players' money, the script's
-variables and bytecode, and the simulation generator's state. The bytecode counts as its logic (section 3,
+links as numbers), the order of the spatial grid and of the unit list, the four players' money, the wind (its
+direction and strength, the squall's bit and its two globals - not the rain's and snow's starting and stopping
+bits, which the drawing moves), the script's variables and bytecode, and the simulation generator's state. The bytecode counts as its logic (section 3,
 "Languages") and what the running script changed in it since the level began - an `iff` writes a jump over its
 statement's first instruction, the mods' guard turns a call into a push - each change as the instruction it changed,
 its new opcode and, for a jump or a call, the instruction it now goes to: two games in different languages agree.
