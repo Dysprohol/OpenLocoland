@@ -1931,6 +1931,11 @@ void mp_level_start() {
     g_next_id = 1;
     g_pending.clear();
     g_turns.clear();
+    // a level's turns count from 0: nothing of an earlier level's may stand for one of this level's (a level that
+    // loads while the connection lives - the match then ends out of turn - must not take an old packet or hash)
+    g_received.clear();
+    g_mine_for.clear();
+    g_hash_of.clear();
     g_speed = g_match_speed;
     g_match_over = false;
     g_over_turn = 0;
