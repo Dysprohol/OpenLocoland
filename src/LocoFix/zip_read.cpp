@@ -61,7 +61,7 @@ struct Huffman {
     short counts[16] = {};
     std::vector<short> symbols;
     void build(const short* lengths, int n) {
-        std::fill(std::begin(counts), std::end(counts), 0);
+        std::fill(std::begin(counts), std::end(counts), static_cast<short>(0));
         for (int i = 0; i < n; ++i) ++counts[lengths[i]];
         counts[0] = 0;
         short offsets[16] = {};
@@ -181,15 +181,17 @@ uint32_t u32(const std::string& d, size_t at) { return at + 4 <= d.size() ? u16(
 // `n` bytes from `at` lie inside `z`.
 bool fits(const std::string& z, size_t at, size_t n) { return at <= z.size() && z.size() - at >= n; }
 
-bool read_zip_checked(const std::string& z, std::vector<Entry>& entries, std::string& error, const Want& want) {
-    size_t end = std::string::npos;
+// The end record of the central directory, npos when there is none.
+size_t end_record(const std::string& z) {
     for (size_t i = z.size() >= 22 ? z.size() - 22 : 0; i + 22 <= z.size() && i + 0x10000 + 22 >= z.size(); --i) {
-        if (u32(z, i) == 0x06054b50) {
-            end = i;
-            break;
-        }
+        if (u32(z, i) == 0x06054b50) return i;
         if (!i) break;
     }
+    return std::string::npos;
+}
+
+bool read_zip_checked(const std::string& z, std::vector<Entry>& entries, std::string& error, const Want& want) {
+    const size_t end = end_record(z);
     if (end == std::string::npos) {
         error = "not a zip file";
         return false;
@@ -253,6 +255,46 @@ bool read_zip(const std::string& z, std::vector<Entry>& entries, std::string& er
         error = "a damaged zip file";
     }
     entries.clear();
+    return false;
+}
+
+bool list_zip(const std::string& z, std::vector<Info>& files, std::string& error) {
+    files.clear();
+    try {
+        const size_t end = end_record(z);
+        if (end == std::string::npos) {
+            error = "not a zip file";
+            return false;
+        }
+        const uint32_t count = u16(z, end + 10);
+        size_t at = u32(z, end + 16);
+        for (uint32_t k = 0; k < count; ++k) {
+            if (!fits(z, at, 46) || u32(z, at) != 0x02014b50 ||
+                !fits(z, at + 46, static_cast<size_t>(u16(z, at + 28)) + u16(z, at + 30) + u16(z, at + 32))) {
+                error = "a damaged zip file";
+                return false;
+            }
+            const uint32_t method = u16(z, at + 10), crc = u32(z, at + 16), packed = u32(z, at + 20), size = u32(z, at + 24);
+            const uint32_t name_len = u16(z, at + 28), local = u32(z, at + 42);
+            Info i;
+            i.name = z.substr(at + 46, name_len);
+            i.size = size;
+            i.crc = crc;
+            at += 46 + name_len + u16(z, at + 30) + u16(z, at + 32);
+            if (i.name.empty() || i.name.back() == '/' || i.name.back() == '\\') continue;   // a folder
+            if (!fits(z, local, 30) || u32(z, local) != 0x04034b50 ||
+                !fits(z, static_cast<size_t>(local) + 30 + u16(z, local + 26) + u16(z, local + 28), packed) ||
+                (method == 0 && size != packed) || (method == 8 && size > static_cast<unsigned long long>(packed) * 1032 + 1024)) {
+                error = "a damaged zip file";
+                return false;
+            }
+            files.push_back(i);
+        }
+        return true;
+    } catch (const std::exception&) {
+        error = "a damaged zip file";
+    }
+    files.clear();
     return false;
 }
 

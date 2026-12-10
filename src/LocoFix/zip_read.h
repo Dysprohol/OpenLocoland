@@ -39,4 +39,12 @@ bool inflate(const std::string& in, std::string& out, size_t expected);
 using Want = std::function<bool(const std::string& name)>;
 bool read_zip(const std::string& z, std::vector<Entry>& entries, std::string& error, const Want& want = {});
 
+// Every file of the zip `z` by its name, its size unpacked and its CRC, nothing unpacked (the mods' zips, mods_zips.h:
+// the limits and the names are checked before anything is unpacked); every record checked as read_zip checks it.
+struct Info {
+    std::string name;
+    uint32_t size = 0, crc = 0;
+};
+bool list_zip(const std::string& z, std::vector<Info>& files, std::string& error);
+
 }  // namespace zipfile
