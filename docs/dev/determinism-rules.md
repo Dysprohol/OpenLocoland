@@ -181,7 +181,7 @@ What the game does about it, in layers:
    code outside its image (trampolines, stubs) is on pages made executable. The menu's process, which runs the
    LAN handshake, has no DEP: its parsing must stay text only, with fixed lengths.
 4. **The engine behind the checks is tested too.** A valid command can still reach a memory bug of the engine
-   itself (an attack on an object that later disappears made two use-after-free reads, BUGS.md F46, F47). The
+   itself (an attack on an object that later disappears made two use-after-free reads, BUGS.md F50, F51). The
    stress fuzzer (`LOCOFIX_MP_STRESS`: every kind of command the checks let through, also on long-gone objects)
    under the checking heap (`LOCOFIX_MP_HEAPGUARD`) looks for them; such a bug is fixed at its source. The checks
    themselves get commands of random bytes (`LOCOFIX_MP_RAWFUZZ`).
@@ -218,7 +218,7 @@ fog of war). Those are about fairness, not about taking over a machine.
   `LOCOFIX_DET_*` switches listed in its header) runs one game with the same fixes and writes the hash
   of every step, so two single-player runs can be compared without a network.
 - **Memory.** `LOCOFIX_MP_HEAPGUARD=1` puts a checking heap under the game's blocks (`heap_guard.cpp`); with
-  `LOCOFIX_MP_STRESS` it found two reads of released memory in the engine (BUGS.md F46, F47).
+  `LOCOFIX_MP_STRESS` it found two reads of released memory in the engine (BUGS.md F50, F51).
 
 What has not been checked yet: matches on Windows against Wine and on Intel against AMD through the network mode
 itself (the probe's single-player runs were), long matches on campaign maps (PvP has only the sandbox and

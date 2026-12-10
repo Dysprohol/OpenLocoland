@@ -2332,7 +2332,7 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       the match the two games compare LocoFix.dll, Locoland.exe, `objects.res`, the merged mods, the map, its script,
       `maps\script\*.lgc`, the language pack's scripts, the language, the seed, the speed and the money, and refuse
       with what differs. Started with `--mp-army <0|1>` and `--mp-host <port>` / `--mp-join <host[:port]>`
-      (`--mp-seed`, `--mp-speed`, `--mp-money`), or from the menu (174). The speed is the host's, 0.5-2.0, for the
+      (`--mp-seed`, `--mp-speed`, `--mp-money`), or from the menu (210). The speed is the host's, 0.5-2.0, for the
       whole match.
   210. HOST GAME / JOIN GAME on the main menu's MULTIPLAYER page (`lan.cpp`, `lan_auth.h`, `sha256.h`,
       `game/maps/menu.lgc.patch`, `maps\pvp.lst`, VIDs 964-965 in `game/objects.override`, `patch_data.make_menu_page`,
@@ -2348,8 +2348,8 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       empty page picture without its bar (VID 964, made from VIDs 483 and 484), its text fields drawn as the player
       page's name fields (VID 965); the row chosen is white, a button is in brackets, the mouse over a row chooses it;
       the fields take printable characters, Backspace and Ctrl+V. The menu's functions are LocoFix's externs 91-92,
-      186-187, 189-191, 93-94 and 219; `LocalArmy()` 199 and `MatchMoney()` 198 serve the match's scripts (173,
-      178).
+      93-94, 186-187, 189-191 and 219; `LocalArmy()` 199 and `MatchMoney()` 198 serve the match's scripts (209,
+      214).
   211. the commands of a match are checked before they run (`mp.cpp` `owned()`), alike on both machines: the
       command's army is the machine it came from; its object is numbered, of that army and of the class its function
       needs (a train or a factory, told by its vtable); every argument is of its kind and in the range the input can
@@ -2404,20 +2404,18 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
   218. in every game: a faction's grudge goes with its object (`factions.cpp`, from `script_refs.cpp`'s
       `Object_Destruct`), so a new object at a freed one's address no longer inherits it; the world's layer lists
       are compacted after every frame whose step did not do it (`layer_lists.cpp`) - with a fixed step the game clock
-      never comes to a multiple of 4 ms, where the engine compacts them; and `EditorBriefing()` and `CustomMapTitle()`
-      are LocoFix's externs 149 and 150, no longer 210 and 211, which `export.lgc` declares as the engine's
-      `GetStatistics` and `CalcStatistics`.
-  183. the MULTIPLAYER page in the language packs (`lang/*/game/strings.override.ini`, `lan.cpp`): the page's texts
+      never comes to a multiple of 4 ms, where the engine compacts them.
+  219. the MULTIPLAYER page in the language packs (`lang/*/game/strings.override.ini`, `lan.cpp`): the page's texts
       (`[strings]` `MenuHeader11`, `MenuMulti*`) and its messages and the last match's end (`[Editor]` `Lan*`, read
       by `ui_text`) in cs, de, hu and pl. The match's end comes from `mp.cpp` in English through the command line
       (ASCII only); `lan.cpp` looks the five ends a match has up as `LanMatchWon`, `LanMatchLost`, `LanMatchDraw`,
       `LanMatchLeft`, `LanOtherLeft`, and any other reason stays English. German writes ae/oe/ue (the page shows its
       messages in capitals, the pack has no capital umlauts).
-  184. a network match's attack and salute take only Units (`mp.cpp` `owned()`, `is_unit`): the target of ACT 32 and
+  220. a network match's attack and salute take only Units (`mp.cpp` `owned()`, `is_unit`): the target of ACT 32 and
       the unit of ACT 9 from the other machine were any numbered live object, a shell or an effect too, whose heap
       block is smaller than a Unit's that the act's code reads; now they are of the C++ classes built on `Unit`, and
       the target is the other army's or a neutral train, as the input gives it.
-  185. a network match's connection is encrypted (`mp.cpp`, `x25519.h`, `lan_auth.h`, `tools/test_x25519.cpp`): the
+  221. a network match's connection is encrypted (`mp.cpp`, `x25519.h`, `lan_auth.h`, `tools/test_x25519.cpp`): the
       proof of the match key ("OLM2") carries an X25519 public key of each side, which both proofs cover, and the
       X25519 secret with the match key gives an AES-256 key for each direction; every message after it - the `Hello`,
       each turn's packet, each chat line - is a record encrypted with AES-256-GCM (Windows' CNG), the record's number
@@ -2425,29 +2423,29 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       even with the password learnt later. The protocol is 5; without `--mp-key` (tests) the records go unencrypted.
       `LOCOFIX_MP_EVILTEST=5` (tests) sends a record changed on the way at turn 50. X25519 is TweetNaCl's (public
       domain), checked by `tools/test_x25519.cpp` against RFC 7748's vectors.
-  186. HOST GAME says under the password why a strong one matters (`game/maps/menu.lgc.patch`, `[strings]`
+  222. HOST GAME says under the password why a strong one matters (`game/maps/menu.lgc.patch`, `[strings]`
       `MenuMultiPasswordHint` in en, cs, de, hu and pl): a strong password keeps the chat from eavesdroppers. The row
       is text only - up / down and the mouse pass over it.
-  187. the menu's handshake encrypts the game's settings (`lan.cpp`, `lan_auth.h`; protocol OL-LAN-2): CHALLENGE and
+  223. the menu's handshake encrypts the game's settings (`lan.cpp`, `lan_auth.h`; protocol OL-LAN-2): CHALLENGE and
       PROOF carry an X25519 public key of each side, which both password proofs cover, and after WELCOME (now only
       the host's proof) the settings - seed, speed, money, map - and the joiner's READY / ERROR map go as records
       encrypted with AES-256-GCM under keys from the X25519 secret. Only the version, the salt, the nonces, the
       public keys and the proofs are in the clear. The match key comes from the secret too, so a recorded handshake
       does not give it even with the password learnt later. The record layer (`lan_auth::Channel`) is shared with
       the match's connection.
-  188. the match's messages have a layout fixed in the code, not left to the compiler (`mp.cpp`): `Command`,
+  224. the match's messages have a layout fixed in the code, not left to the compiler (`mp.cpp`): `Command`,
       `Arg`, `PacketHead` and `Hello` have every gap as a field of its own (an `Arg`'s three bytes after the tag,
       zero, were padding and left the machine as whatever the stack held) and their sizes and offsets checked by
       `static_assert`; the build stops on anything but 32-bit x86 and on floats other than IEEE 754. A record's
       nonce is written byte by byte (little-endian) instead of copying the counter. `Snap` (`determinism.cpp`,
       compared with `memcmp`), the heap guard's block head and the engine's script value (`lan.cpp`) are checked
       the same way. The bytes on the wire are the same as before.
-  189. the host limits a connection's handshake (`lan.cpp`, `mp.cpp`, `lan_auth::Deadline`): the joiner's first
+  225. the host limits a connection's handshake (`lan.cpp`, `mp.cpp`, `lan_auth::Deadline`): the joiner's first
       message within 5 s of the accept (in the menu a line that does not begin `HELLO OL-LAN ` is dropped at its
       first wrong byte), the whole handshake within 15 s; a limit was 15 s for each receive, so one who sent a byte
       every few seconds held the host - which takes one connection at a time - for hours. The joiner waits up to
       30 s for the host's CHALLENGE, since the host may be busy with another connection for 15 s.
-  190. a desync ends a match of the menu (`mp.cpp`, `report.cpp`): both machines see it at the same turn, write the
+  226. a desync ends a match of the menu (`mp.cpp`, `report.cpp`): both machines see it at the same turn, write the
       full state of the next step, then a report to the desktop (`OpenLocoland-desync-host|join-<date>.zip`: the
       problem report's files with `mp.txt` and `mp_det.txt`) and show a message box with its path, asking for both
       players' zips to be sent privately to the maintainers (a direct message on the project's Discord, not a public
@@ -2456,7 +2454,7 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       (`MpDesync`, `MpDesyncReport`, `MpDesyncAsk`, `MpDesyncNoReport`) are in cs, de, hu and pl. The reports - this
       one and the launcher's - write the IPv4 addresses of the network lines `<address>`, and restart.cpp logs the
       match key as `<key>`. `LOCOFIX_MP_EVILTEST=6` (tests) makes a desync at step 200.
-  191. `LOCOFIX_MP_RAWFUZZ=<seed>[,<most a turn>]` (tests, `mp.cpp`): commands as a hostile game could put into its
+  227. `LOCOFIX_MP_RAWFUZZ=<seed>[,<most a turn>]` (tests, `mp.cpp`): commands as a hostile game could put into its
       packets, of random fields (any type, army, argument count, tag and value: edge numbers, NaN, raw addresses,
       object and rail point numbers out of range) and the queue's own commands with bytes changed, plus chat packets
       of random bytes. Found: the log of a command (`log_command`) wrote as many arguments as its count said, up to
