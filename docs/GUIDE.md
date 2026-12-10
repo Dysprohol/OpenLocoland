@@ -163,8 +163,11 @@ of the picture, in three parts - the picture, the game, the updates - and the bu
   or a map you got as a zip can go into `mods` as it is: the game unpacks it itself when it starts (a map
   goes to your own maps) and puts the zip away into `mods\.zips`. If a folder of that mod is there already,
   a newer version replaces it (the old one is kept in `mods\.zips`); otherwise your folder stays, the zip
-  waits, and the line says "zips not taken" - `logs\mods.txt` tells you what to do. To make a mod of your
-  own: [Your first mod](MODDING.md).
+  waits, and the line says "zips not taken" - `logs\mods.txt` tells you what to do. The **...** at the
+  line's end (or a click on the line) opens the whole list: every mod with its version, author and state
+  - and why one was not loaded -, your custom maps with the mods each needs (one that is missing is
+  shown in red), and what became of the zips; its buttons open the mods and maps folders. To make a mod
+  of your own: [Your first mod](MODDING.md).
 - **Check for updates** - the last part on the right. It tells you whether there is a newer OpenLocoland, see
   [updating](#1-installing-updating-uninstalling).
 - **Report a problem** and **Game folder** - bottom left, see [questions and problems](#8-questions-and-problems); **OK**

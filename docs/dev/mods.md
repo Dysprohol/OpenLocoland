@@ -947,6 +947,32 @@ functions `ModCount()`, `ModName(n)` and `ModState(n)` (externs 224-226, `mods.c
 OPENLOCOLAND page"); it only shows them. A mod switched off by `enabled=0` in its own mod.ini is listed as not
 loaded (`logs\mods.txt`: "off (enabled=0 in its mod.ini)").
 
+**The launcher's window of the mods** (`mods_window.cpp`, filled by `mods.cpp` `window_content`; the maintainer's
+wish of 2026-12-10: the line shows "Gear platform and 2 more", and the whole list, the custom maps alike, should open
+from the launcher too). A small "..." at the Mods line's end (12 x 10 dialog units; the line is 13 narrower for it, the
+launcher keeps its size and nothing else moves - `launcher_layout.cpp` puts both and has the line measured again at
+its width), or a click on the line itself (SS_NOTIFY, the hand cursor), opens a modal window "Mods and custom maps"
+with a tab for each page, a list (comctl32's list view, loaded as `update_check.cpp`'s hints load it) and under it a
+box with the picked row in full:
+- **Mods**: every mod found, in the order of `logs\mods.txt` - name, version and author (mod.ini / mod.json), the
+  state (in use; in use with N warnings, dark yellow - the report's "warning: " lines; off, grey; not loaded, red)
+  and where from (the mods folder; "from gear-car.zip, at this start" when `mods_zips.h` took it in at this start;
+  "came with the map X" for a mod a map brings along). The box: the report's line first (the reason a mod was not
+  loaded) and its warnings, then its folder, its description last.
+- **Custom maps**: the maps the page lists, in its order (`custom_maps_found`, which only looks - a folder whose
+  files carry another name is renamed by the page, not here), with the mods each one needs (its `<map>.mods` table,
+  "The mods a map uses") and its state: ready, "missing: ghost-car" (a needed mod not in use, red) or "cannot be
+  opened" (`custom_map_problem`).
+- **Zips**, when the game looked at any as it started: each zip's fate (taken in, waits, not taken, neither a mod
+  nor a map) and its lines of `logs\mods.txt` in the box.
+
+The rows are drawn in MS Sans Serif's TrueType form, as the Graphics list (Russian came out as bars in the bitmap
+font). The buttons open the mods folder, the maps folder and `logs\mods.txt` - written again first, as things stand
+(the game writes it as it opens objects.res, after the launcher: before, the file is the last start's). The window
+only shows and opens: nothing is switched, moved or deleted there. It shows the state the game started with: a box
+Mods unticked in this launcher takes effect after OK, as before. Checked in the test rig on 2026-12-10 (English,
+Polish, Russian; a mod in use, one not loaded, one with a warning, a map whose mod is missing, five zips).
+
 **Checking a mod without the game.** `res_tool.py mods` applies a mods folder exactly as the game does and
 prints the same report with the numbers (the merged file is for a look with `unpack`; the game makes its
 own); with a fourth argument it reads and writes a number table as the game does, and with `--maps` it takes

@@ -160,7 +160,10 @@ częściach - obraz, gra, aktualizacje - a przyciski na dole:
   albo mapę w pliku zip możesz wrzucić do `mods` bez rozpakowywania: gra zrobi to sama przy
   starcie (mapa trafi do twoich map), a zip odłoży do `mods\.zips`. Jeśli folder tego moda już jest,
   nowsza wersja go zastąpi (stary zostaje w `mods\.zips`); inaczej twój folder zostaje, zip czeka, a w
-  wierszu widać "pominięte zipy" - `logs\mods.txt` mówi, co zrobić. Jak zrobić własny mod:
+  wierszu widać "pominięte zipy" - `logs\mods.txt` mówi, co zrobić. Przycisk **...** na końcu
+  wiersza (albo kliknięcie w wiersz) otwiera całą listę: każdy mod z wersją, autorem i stanem - a przy
+  niewczytanym, dlaczego -, twoje własne mapy z modami, których potrzebują (brakujący na czerwono),
+  i to, co stało się z zipami; przyciski otwierają folder modów i folder map. Jak zrobić własny mod:
   [Your first mod](MODDING.md) (po angielsku).
 - **Sprawdź aktualizacje** - ostatnia część po prawej. Sprawdza, czy jest nowsza wersja OpenLocoland (zob.
   [aktualizacja](#1-instalacja-aktualizacja-odinstalowanie)).
