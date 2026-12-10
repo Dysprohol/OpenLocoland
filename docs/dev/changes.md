@@ -2544,6 +2544,11 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       coupled. With ENEMY chosen, or A pressed, the Mortar stood alone; OURS chosen at our train and the army left at an
       enemy train coupled (a gun car placed as the enemy's); Undo took the car out and the train was of two again; a
       save and load kept the train of three whole, the Mortar in army 0.
+  244. a map's changes to the object types end with the map (BUGS.md F56, `level_types.cpp`): what a script may change of
+      a type with SetVidData - the armies' colours, hp, speed, the children, hidden, the weapon's values, an exchange of two
+      types - goes back to what objects.res and the mods made as the level is released, so a map that darkened the game's
+      buildings no longer leaves them dark on the maps loaded after it. The missions set their colours again as they load
+      and play as before (missions 1, 4 and 13 each loaded after a copy of itself: the frame records the same before and after).
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

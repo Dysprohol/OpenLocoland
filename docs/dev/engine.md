@@ -609,6 +609,26 @@ folder written as before; the 20 missions, five players' maps (Capture The Gear,
 SHEN-KA-DOO, Guarded Highground, paulevs's ProceduralMap) and the menu's settings page with no refusal; a link
 asked once over the game's window (screenshot), turned down, not asked again, `https://x y` refused.
 
+**A level's changes to the types** (`level_types.cpp`, BUGS.md F56). `SetVidData` (163) writes into the type, the record every
+object of the VID reads: 1 maxHp, 18-21 an army's colour (the type's `SetGamma`, which paints that army's palette of the
+picture), 26 the ammo, 38-45 the armies' hp, 48 speed, 49 the weapon's lifeTime (and `needsTimer` of every type with that
+weapon), 50 detectRange, 51 aim, 52 an exchange of two types (`World_ExchangeVids`), 54 moveMask, 55 buildTime, 56
+hidden, 57 notCreateAsChild, 58 frameSpeed, 59 the link, 60-76 the children, 92-108 their counts, 124 damage; 29-33
+the kill counters. The types are loaded once, from `objects.res` (the mods merged into it), and `Level_Release` puts
+back only the counters (`Vid_ResetCounters`: live and killed objects, `maxHpArmy` = maxHp): the rest stayed for every
+later level of that game. The missions make the same calls on every level - `InitDefault` gives the units and the flags
+their colours (`SetArmyGamma`), the difficulty's hp (`SetHpCoeff`, armies 0, 1 and 3) and clears the rain's children of
+750 and 752 that `daynight.lgc` set; `fly.lgc` gives the flies their speed each time it starts; the menu and the logo set
+nothing - so no mission leans on a change carried over, and the original never showed it. Since 2026-12-10 LocoFix
+keeps those values of every type and the weapons' records at the first release (`Level_Load` releases before every
+level, the first one too, before any map or script) and puts back what differs at each release after it, before the
+next map and its script load: the colours through the type's `SetGamma` (so the palettes are painted again, and
+`army_colours.cpp` keeps the shared pictures' owners), an exchange undone, the weapons' records copied back; a line
+`level types: <n> changed by the level, back as objects.res made them - <what> <how many>; VIDs ...` says what. The
+editor gives a held level its armies' colours again after the load (editor-ground.md "The armies' colours"), and
+the state bar hides its types at every release (`status_bar.cpp`), so both are the same at each release as at the
+first. Both machines of a network match load the same `objects.res`, so the types are the same on both.
+
 ## Support library
 
 The small pieces the rest of the engine is built on: the `String`, the error log and the CRC32.

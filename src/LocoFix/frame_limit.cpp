@@ -53,6 +53,7 @@ void restart_level_loading(const char* map);   // restart.cpp
 void factions_level_loading(const char* map);  // factions.cpp
 void red_lights_level_loading(const char* map);  // red_lights.cpp
 void wholes_level_loading(const char* map);   // wholes.cpp: the kinds of wholes maps\script\wholes.lgc works
+void level_types_loading(void* world);   // level_types.cpp: Level_Loads counted
 const char* custom_maps_level_guard(const char* map);   // custom_maps.cpp: a map that is not there - the menu
 void zoom_after_frame();   // zoom.cpp: the wheel's zoom changes the screen between two frames
 void layer_lists_frame_end();   // layer_lists.cpp: the world's layer lists compacted when Game_Step did not compact them
@@ -192,6 +193,7 @@ using LevelLoad_t = int(__fastcall*)(void* world, void* edx, const char* name);
 const auto g_level_load = reinterpret_cast<LevelLoad_t>(LEVEL_LOAD);
 
 int __fastcall LevelLoad_measured(void* world, void* edx, const char* name) {
+    level_types_loading(world);   // counted: the types are taken at the first release (level_types.cpp)
     report_level();
     const char* asked = editor_level_redirect(test_map_replace(name));
     mods_scripts_level_loading(asked);   // before the custom maps' guard compiles the map's script: with the mods' scripts

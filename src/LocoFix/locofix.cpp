@@ -27,6 +27,7 @@ void install_linked_phase();
 void install_mirrored();
 void install_adopt_command();
 void install_repair_fire();
+void install_level_types();
 void install_side_flash();
 void install_lava_robots();
 void install_train_fold();
@@ -255,6 +256,7 @@ BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID) {
         install_status_bar();
         install_minimap();
         install_army_colours();
+        install_level_types();   // a level's changes to the object types end with the level (level_types.cpp)
         install_rain();
         install_fpu_word();   // the game's logic on the x87 control word Direct3D 7 gave it (fpu_word.cpp)
         install_draw_random();   // the drawing's and the sound's own random numbers, not the simulation's (draw_random.cpp)
