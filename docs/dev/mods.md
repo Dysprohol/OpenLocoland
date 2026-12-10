@@ -876,6 +876,59 @@ under the cursor while the Place tool holds a mod's type or the selection holds 
 `HintFromMod`, a line under the tool's keys), and the palette window's line under the icons ("mod: Charybdis Mortar Star",
 `PaletteFromMod`, after the name and the VID).
 
+**Mods as zips** (`mods_zips.h`, `mods.cpp` `install_mods`, `editor_exchange.cpp` `exchange_take_map`; `tools\mods_zips.py`
+is the same rule, compared with it by `test_mods.py`; asked by the maintainer on 2026-12-10, his `mods\` holding the
+zips beside the folders unpacked from them, and two maps' zips put there by mistake). Players get mods and maps from
+the project's Discord as zips and drop them where they think they belong; nobody has to unpack anything. As LocoFix
+starts, before the mods are merged, every `*.zip` lying in `mods\` or in `maps\` (not in their subfolders) is looked at:
+
+- **What is taken.** A mod: a `mod.ini` or `mod.json` at the zip's root - the folder is then the zip's name
+  (`My Lamps.zip` -> `mods\My Lamps\`) - or in a folder, whose name is the mod's id. A custom map: a `.map` at the root or
+  in a folder, with what the editor's export packs beside it (its `mods\<id>\` too), put into `maps\<name>\` by the map
+  import's own code - the name the import would give it (`exchange_import_name`), and a folder of the game's or one that
+  is not a custom map is never written (`<name>_2` ...). A zip may hold several of them, also inside one wrapping
+  folder (a mod or map at most two folders deep); each is taken by itself. A zip with none is left where it is, with
+  one line in the log.
+- **Unpacked once.** A mod goes into `mods\<id>\`, where everything else reads it as any mod's folder; it is in use in
+  the same start, and a map is on the custom maps page. A zip whose every mod and map was taken in, or was there
+  already, is moved to `.zips\` beside where it lay (`mods\.zips\gear-car.zip`, `maps\.zips\...`; `gear-car (2).zip`
+  when the name is taken): it is not looked at again, does not lie beside its folder, and the player still has it. A
+  folder whose name starts with a dot is no mod and no map, so nothing in `.zips\` is used. Nothing of the player's is
+  ever deleted.
+- **A mod that is there already** (by its id, the folder's name). The same files - every file the zip would give is in
+  the folder with the same bytes; files the player added do not count -: only the zip is put away. Other files and a
+  newer version (`version=` of mod.ini, `"version"` of mod.json, compared as `mod_sources` compares a map's copy):
+  the old folder is moved to `mods\.zips\<id> <its version>\` (`<id> old` with none) and the zip's mod takes its place.
+  Other files and not a newer version: the folder stays and the zip stays where it lies, looked at again at every
+  start, until the player removes or renames the folder. A folder of that name that is not a mod (`mods\textures\`)
+  is never touched. Two zips of one mod: the newest version counts and an older zip is put away; the same version and
+  the same files, the first by name is taken; the same version with other files, neither is taken.
+- **A map that is there already.** The same files (as the import would write them, or as the zip holds them - a folder
+  unpacked by hand): the zip is put away. Other files: the map stays and the zip waits (a map has no version, and the
+  player may have edited it in the editor).
+- **Only what the game reads, nothing that runs.** A zip is another player's data. Only the kinds of file the game
+  reads from a mod are unpacked (`.ini .tsv .json .txt .lgc .vid .png .bmp .jpg .jpeg .wav`, for a map also `.map .mods
+  .lst`); the rest (a `.bat`, an `.exe`, a mod's sources such as `model\*.blend` or `*.py`) stays in the zip and the log
+  names it. A file's name with a part that is empty (an absolute path), only dots (`..`), holds a `:` (a drive) or
+  names a device of Windows (`con`, `nul`, `com1` ...) makes the whole zip refused - no honest zip has one; a name
+  Windows would change or cannot hold, or one not in ASCII, leaves that file in the zip. Not taken at all: a zip over
+  100 MB, of more than 4000 files, unpacking to more than 200 MB, or with a file over 64 MB (a map's own ground is
+  12 MB). A mod is written into `mods\.zips\.unpacking\` first and moved into `mods\` whole, so a write that fails
+  leaves no half mod (that folder is LocoFix's own and is cleared each time); a map the same way in
+  `maps\.zips\.unpacking\`.
+- **What the player sees.** Nothing in the way when all is well: the mod's name in the launcher's Mods line and on the
+  MODS page, the map on its page. A zip of a mod or map not taken in (it waits, or is damaged or refused) adds a note
+  in bold red to the line ("zips not taken: 1 - see logs\mods.txt", `mods_zips` in the language packs, after the
+  note of the mods not loaded); a zip of neither adds none. `logs\mods.txt` has a part "Zips in mods\ and maps\" with
+  a line for each zip - what each mod or map in it became and why, the files left in it, and where the zip is now
+  ("mods\gear-car.zip: the mod gear-car not taken: mods\gear-car has other files and is not older (1.0, the zip's
+  1.0) - rename or remove that folder, and the game takes the zip in at its next start"); `LocoFix.log` the same
+  lines as "mods: zip ...".
+
+The host test (`test_mods.py`, 19 cases `zip-*`) runs the C++ and the Python side on the same folders twice - the
+second start must change nothing - and compares their lines and the folders after; a map there is copied plainly (the
+game's import is tried in the test rig).
+
 **Switching mods off.** The launcher's row under Cheat keys and All missions: the box **Mods** (ticked by
 default) and beside it the names of the mods in use - as many as the line holds, then "and N more", or "N in
 use" when not even one fits (`status_text`; every name of fifty mods ran past the line's end; checked in the rig on

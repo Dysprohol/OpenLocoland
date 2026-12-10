@@ -719,6 +719,8 @@ your mod gets their scripts along, even when nothing of theirs is placed on it -
 
 ## Sharing your mod
 
-Zip the folder and share it. Only your own work may be in it: your tables, your pictures, your sounds, your
+Zip the folder and share it - a player drops the zip into the game's `mods` folder as it is, and the game unpacks
+it when it starts (put a `version=` in your mod.ini and raise it with each release: a newer zip replaces an older
+folder, an older one never does). Only your own work may be in it: your tables, your pictures, your sounds, your
 texts - never one of the game's files, nor a changed copy of one (a mod names the game's files instead, the
 player has them already). That keeps mods free to share, as OpenLocoland itself is.

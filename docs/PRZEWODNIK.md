@@ -156,8 +156,12 @@ częściach - obraz, gra, aktualizacje - a przyciski na dole:
 - **Mody** - wiersz pod nimi. Mody to foldery, które wkładasz do folderu `mods` gry; dodają do gry nowe
   rzeczy, na przykład osobne działo w edytorze. Pole włącza albo wyłącza je wszystkie (na początku są
   włączone), a obok widać nazwy modów w użyciu. Jeśli któregoś nie dało się wczytać, też to tam widać,
-  a `logs\mods.txt` w folderze gry mówi dlaczego. Odznacz pole, a gra będzie taka jak wcześniej.
-  Jak zrobić własny mod: [Your first mod](MODDING.md) (po angielsku).
+  a `logs\mods.txt` w folderze gry mówi dlaczego. Odznacz pole, a gra będzie taka jak wcześniej. Mod
+  albo mapę w pliku zip możesz wrzucić do `mods` bez rozpakowywania: gra zrobi to sama przy
+  starcie (mapa trafi do twoich map), a zip odłoży do `mods\.zips`. Jeśli folder tego moda już jest,
+  nowsza wersja go zastąpi (stary zostaje w `mods\.zips`); inaczej twój folder zostaje, zip czeka, a w
+  wierszu widać "nie rozpakowano zipów" - `logs\mods.txt` mówi, co zrobić. Jak zrobić własny mod:
+  [Your first mod](MODDING.md) (po angielsku).
 - **Sprawdź aktualizacje** - ostatnia część po prawej. Sprawdza, czy jest nowsza wersja OpenLocoland (zob.
   [aktualizacja](#1-instalacja-aktualizacja-odinstalowanie)).
 - **Zgłoś problem** i **Folder gry** - na dole po lewej, zob. [pytania i problemy](#8-pytania-i-problemy);

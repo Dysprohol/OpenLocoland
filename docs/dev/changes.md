@@ -2258,6 +2258,14 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       Primitive drifts). The example `examples\mods\blinking-post` (a post with a blinking lamp and its light, the
       pictures drawn by its `model\make_pictures.py`). `P_OnePhase` (0x1000000) is now documented from the code:
       no random start for every object of the type, and a region's tiles on one frame (`Region_Draw`).
+  202. mods and custom maps as zips (`mods_zips.h`, `mods.cpp`, `editor_exchange.cpp` `exchange_take_map`,
+      `zip_read.cpp` `list_zip`, `tools\mods_zips.py`; mods.md "Mods as zips"; asked by the maintainer, 2026-12-10, his
+      `mods\` holding zips beside the folders unpacked from them): a zip lying in `mods\` or `maps\` is taken in as the
+      game starts, before the mods are merged - a mod into `mods\<id>\` (in use in the same start), a map into
+      `maps\<name>\` by the map import's code - and moved to `.zips\` beside where it lay. A mod there as a folder
+      already: the same files, only the zip is put away; a newer version replaces the folder (kept in `mods\.zips\`);
+      otherwise the folder stays and the zip waits, and the launcher's Mods line notes it ("zips not taken: 1").
+      Only the kinds of file the game reads are unpacked; a file name pointing outside its folder refuses the zip.
       Checked in the test rig (the sandbox, four posts of the example): placed in the editor, after Run the level and
       after the map was saved and played with a fixed seed, every light blinks with its own lamp and the posts out of
       step with each other (object dumps: 160 of 160 pairs in step; the mod without the field on the build before
