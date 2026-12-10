@@ -2626,6 +2626,13 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       240 px farther) or CHASES (after it until it is gone, then back to the route's nearer end). The enemy's RETURNS
       stays its AI's patrol. In the test rig RETURNS left the route at 18 s and came back after the target was gone at
       105 s; CHASES followed the enemy's train onto another track; KEEPS ITS ROUTE drove as before.
+  255. the editor's wheel and Ctrl+wheel can be swapped (`editor_edit.cpp` `wheel_swapped`, `editor_panel.cpp`
+      `wheel_text`; editor-ui.md "The wheel the other way round"; the maintainer, 2026-12-10): the Menu panel's line
+      WHEEL: ZOOM / TOOL on its title's line, kept between runs (`EditorWheelSwap`, off by default, so nothing changes
+      until it is clicked). With TOOL the plain wheel turns, sizes the brush and sets the ramp and Ctrl+wheel zooms;
+      Shift+wheel, the open windows' wheel, the played game and Quick test are the same either way. The status lines,
+      the hints, the object panel's TURN tip, the About box and the help pages name the gesture of the setting in every
+      pack.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

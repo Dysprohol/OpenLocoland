@@ -402,6 +402,12 @@ Obrót, rozmiar pędzla, rampa Torów i promień rozrzucania są pod Ctrl+kółk
 działają jak zawsze. Nad paskiem i jego wierszami kółko nic nie robi, a w otwartym panelu (pomoc,
 paleta) przewraca strony.
 
+Jeśli wolisz obracać i zmieniać pędzel samym kółkiem, otwórz okno Menu i kliknij **KOLKO: POWIEKSZENIE**
+w linii jego tytułu. Zmieni się na **KOLKO: NARZEDZIE**: teraz kółko obraca, zmienia pędzel i ustawia
+rampę, a Ctrl+kółko powiększa. Drugie kliknięcie przywraca to, co było. Edytor pamięta twój wybór, a wiersz
+stanu, podpowiedzi i strony pomocy podają wtedy właściwy ruch. Sama gra (misja, szybki test mapy) i tak
+powiększa samym kółkiem.
+
 **Własne tekstury** (pierwszy krok w stronę modów). Włóż obrazki do folderu `mods\textures\` w
 folderze gry (Setup zakłada go razem z notką). **Malowanie terenu** pokaże je za teksturami gry, po
 napisie **WLASNE:**, w kolejności nazw plików; nazwę pliku widać pod myszą i w wierszu stanu. Zasady:
@@ -1459,6 +1465,7 @@ gdzie był. Czy podnosisz ziemię przez most, to już twoja sprawa. **NA MOSTY**
 |---|---|
 | kółko | powiększenie nad mapą; nad paskiem i jego wierszami nic; w pomocy i palecie: strony |
 | Ctrl+0 | powiększenie z powrotem na 100 % |
+| Menu: KOLKO: POWIEKSZENIE / NARZEDZIE | zamienia to, co w edytorze robią kółko i Ctrl+kółko (wiersze niżej są dla POWIEKSZENIA) |
 | R / E, Ctrl+kółko | obrót o jeden kierunek obiektu (R w prawo, E w lewo); zawraca pociąg (E: tylko zaznaczony wagon), wrak na torze, semafor przy torze, a w narzędziu Linia jednokierunkowa linię. Fabryka i punkt naprawczy stoją wzdłuż swojego toru; punkt naprawczy R / E zawraca (strona pomocy 15). Zaznaczenie z szynami albo kilku rzeczy obraca się całe o ćwierć obrotu (strona pomocy 43; gdy nic nie zaznaczono: kopia, do Ctrl+V). W narzędziu Tory, gdy odcinek jest zaczęty: R / E następna / poprzednia droga odcinka |
 | K | następna armia (wszystkiego, co zaznaczone); przy stawianiu: armia następnego obiektu |
 | A / Ctrl+A | aktywność zaznaczonego wagonu / całego jego składu, jak w grze |

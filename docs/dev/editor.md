@@ -454,7 +454,8 @@ cursor is on the panel, whose rows have their tips in the status line. Checked i
 Checked in Polish: each of the four parts of the player, the two buttons, Train arrivals and Mission
 settings, the hint after a rest (the strip's empty slot, no button, has none). The Menu panel's line in the strip above its title, HINTS UNDER THE
 CURSOR: ON / OFF (`PanelHintsOn` / `Off`, its tip `TipHints`), turns them off and on; `EditorHints`
-(DWORD, next to `FrameLimit`, on when missing) keeps it. Checked in Polish and English: the Track
+(DWORD, next to `FrameLimit`, on when missing) keeps it. The panel's other setting, WHEEL: ZOOM / TOOL on its
+title's line, is in editor-ui.md "The wheel the other way round". Checked in Polish and English: the Track
 tool's hint after a rest, the Decals entry's above the bar, the Paint tool's at the view's right edge
 pulled inside it, the Menu line turning them off - no hint after a rest then.
 

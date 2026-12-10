@@ -410,6 +410,12 @@ What the wheel used to do for the tools - turning, a brush's size, the Track too
 scatter's radius - is now Ctrl+wheel; Shift+wheel and the keys work as before. Over the bar and its
 rows the wheel does nothing, and in an open panel (the help, the palette) it turns the pages.
 
+If you would rather turn and size things with the plain wheel, open the Menu panel and click **WHEEL:
+ZOOM** on the line of its title. It becomes **WHEEL: TOOL**: now the wheel turns, sizes the brush and sets
+the ramp, and Ctrl+wheel zooms. Click it again to go back. The editor remembers your choice, and the status
+line, the hints and the help pages then name the right gesture. The game itself (a mission, a quick test of
+your map) zooms with the plain wheel either way.
+
 The bar, the rows, the panels and the status line keep their size, and on the map everything works as
 before. Zoomed out, the editor runs slower. **QUICK TEST, NO SAVE** starts at the game's own zoom, and
 when you come back you get yours again.
@@ -1496,6 +1502,7 @@ arched bridge or a span onto it.
 |---|---|
 | wheel | zoom over the map; nothing over the bar and its rows; in the help and the palette: turn the pages |
 | Ctrl+0 | zoom back to 100 % |
+| Menu: WHEEL: ZOOM / TOOL | swaps what the wheel and Ctrl+wheel do in the editor (the rows below are for ZOOM) |
 | R / E, Ctrl+wheel | turn by one step of the object's directions (R right, E left). Turn round a train (E: only the selected car), a wreck on the track, a semaphore beside the track, a repair point and, in the Push line tool, the line. A factory follows its track (help page 15). A selection with rails, or of several things, turns as one block by a quarter (help page 43; with nothing selected: the copy, for Ctrl+V). Track tool, while a section is under way: R / E the next / the previous way of the run |
 | K | the next army (of everything selected); while placing: the army of the next object |
 | A / Ctrl+A | the activity of the selected car / of its whole train, as in the game |

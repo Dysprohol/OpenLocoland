@@ -106,6 +106,8 @@ bool edit_hints_on();           // editor_edit.cpp: the hints under the cursor (
 bool edit_check_on();           // editor_edit.cpp: Check the track goes through its list - J, also over a panel
 void edit_check_step(int by);
 void edit_set_hints(bool on);
+bool edit_wheel_swapped();      // editor_edit.cpp: the wheel over the map the other way round (the Menu panel's WHEEL line)
+void edit_set_wheel_swapped(bool on);
 bool edit_can_undo();           // editor_edit.cpp: the history has a step to undo
 int mission_player_side();      // editor_mission.cpp: the colour the player took (0 the game's, 1-3)
 std::string language_code();    // language.cpp: the chosen pack's code ("en" without packs)
@@ -804,6 +806,67 @@ bool on_hints(POINT m) {
            std::fabs(m.y - y) < 10;
 }
 
+// The Menu panel's line on its title's line, at the right: what the plain wheel does over the map - WHEEL: ZOOM (as in
+// play; Ctrl+wheel the tools') or WHEEL: TOOL (the plain wheel turns, sizes the brush, sets the ramp; Ctrl+wheel zooms).
+// A click swaps them (editor_edit.cpp "the mouse wheel in the editor"); its lamp is lit while it is TOOL, the setting
+// that is not the default. The title's line, not a ninth row nor the strip above the title: the strip has the hints'
+// line, which fills it in Polish, and a ninth row would move the eight rows closer (the two mock-ups of 2026-12-10;
+// this one, A, nothing else moves).
+const char* wheel_text() {
+    return edit_wheel_swapped() ? ui_text("PanelWheelTool", "WHEEL: TOOL") : ui_text("PanelWheelZoom", "WHEEL: ZOOM");
+}
+
+// the line's text: its left end (the wider of its two texts ends at the rows' right end, so the lamp stays where it
+// is at a click) and its middle (the title's)
+Place wheel_place() {
+    const Place p = picture();
+    float tw, th;
+    edit_font_size(FONT_TITLE, tw, th);
+    const float wide = (std::max)(text_width(FONT_TEXT, ui_text("PanelWheelZoom", "WHEEL: ZOOM")),
+                                  text_width(FONT_TEXT, ui_text("PanelWheelTool", "WHEEL: TOOL")));
+    const float x = p.x + MENU_RIGHT - wide;
+    static bool said = false;
+    const float title_end = p.x + TITLE_X + text_width(FONT_TITLE, ui_text("PanelMenuHeader", "EDITOR"));
+    if (!said && th > 0 && title_end + MENU_GAP > x - LAMP_TEXT - 12) {
+        said = true;
+        patch::log("panel: the Menu panel's WHEEL line runs %.0f px into its title", title_end + MENU_GAP - (x - LAMP_TEXT - 12));
+    }
+    return {x, p.y + TITLE_Y + th / 2};
+}
+
+bool on_wheel(POINT m) {
+    if (g_panel != Panel::Menu) return false;
+    const Place t = wheel_place();
+    return m.x >= t.x - LAMP_TEXT - 12 && m.x < picture().x + MENU_RIGHT + 4 && std::fabs(m.y - t.y) < 10;
+}
+
+// A help page's line as the wheel is now: with WHEEL: TOOL the pages' CTRL+WHEEL (turning, a brush's size, the ramp) is
+// the plain wheel and the zoom's WHEEL, CTRL+0 (page 3) is CTRL+WHEEL, CTRL+0 - in the pack's word for the wheel as its
+// pages write it (HelpWheel); the other wheels of the pages (a window's pages, the list, a click of the wheel) and every
+// other line as they are.
+std::string help_wheel(const std::string& line) {
+    if (!edit_wheel_swapped()) return line;
+    std::string out = line;
+    // the pack's word, then the English page's (a page the pack has not translated)
+    for (const std::string wheel : {std::string(ui_text("HelpWheel", "WHEEL")), std::string("WHEEL")}) {
+        const std::string tool = "CTRL+" + wheel, zoom = wheel + ", CTRL+0", from = out;
+        out.clear();
+        for (size_t i = 0; i < from.size();) {
+            if (from.compare(i, tool.size(), tool) == 0) {
+                out += wheel;
+                i += tool.size();
+            } else if (from.compare(i, zoom.size(), zoom) == 0) {
+                out += "CTRL+" + zoom;
+                i += zoom.size();
+            } else {
+                out += from[i++];
+            }
+        }
+        if (wheel == "WHEEL") break;
+    }
+    return out;
+}
+
 // a page's CONTENTS in the strip above the title (the search's list has it too)
 bool on_contents(POINT m) {
     const Place p = picture();
@@ -1009,8 +1072,8 @@ void draw_help(POINT m) {
         float y = p.y + TEXT_Y;
         const std::vector<std::wstring> words = help_search_words();   // a page opened from the search: its words marked
         for (const std::string& line : g_pages[g_page]) {
-            if (words.empty()) draw_line(p.x + TEXT_X, y, line, FONT_TEXT);
-            else draw_marked(p.x + TEXT_X, y, line, words);
+            if (words.empty()) draw_line(p.x + TEXT_X, y, help_wheel(line), FONT_TEXT);
+            else draw_marked(p.x + TEXT_X, y, help_wheel(line), words);
             y += h;
         }
     }
@@ -1027,6 +1090,9 @@ void draw_menu(POINT m) {
     const Place p = picture();   // the hints' line in the strip above the title, lit while they are on
     draw_lamp(p.x + STRIP_X, p.y + STRIP_Y + h / 2, on_hints(m) || edit_hints_on());
     edit_draw_text(on_hints(m) ? FONT_LIT : FONT_TEXT, p.x + STRIP_X + LAMP_TEXT, p.y + STRIP_Y, hints_text(), STEP + 3);
+    const Place wheel = wheel_place();   // the wheel's line on the title's line, at the right
+    draw_lamp(wheel.x - LAMP_TEXT, wheel.y, on_wheel(m) || edit_wheel_swapped());
+    edit_draw_text(on_wheel(m) ? FONT_LIT : FONT_TEXT, wheel.x, wheel.y - h / 2, wheel_text(), STEP + 3);
     for (int i = 0; i < COMMAND_COUNT; ++i) {
         const Place r = row_place(i);
         draw_lamp(r.x, r.y, i == hover);
@@ -1710,6 +1776,9 @@ const char* panel_tip(POINT m) {
                                         "top-bottom; with nothing selected, the copy for Ctrl+V");
         if (row >= 0 && COMMANDS[row].id == ID_FILES)
             return ui_text("TipFiles", "Rename the map (its folder and files) or delete it");
+        if (on_wheel(m))
+            return ui_text("TipWheel", "The mouse wheel over the map. ZOOM: the wheel zooms, Ctrl+wheel turns, sizes the brush or sets "
+                                       "the ramp. TOOL: the other way round. A click swaps them");
         if (on_hints(m))
             return ui_text("TipHints", "A few words beside the cursor when it rests: the keys of the tool; a click turns them off or on");
         if (row >= 0 && COMMANDS[row].id == ID_PLAY)
@@ -1791,6 +1860,10 @@ bool panel_message(HWND window, UINT m, WPARAM w, POINT mouse) {
         else if (g_panel == Panel::Menu && on_hints(mouse)) {
             edit_set_hints(!edit_hints_on());
             patch::log("panel: hints under the cursor %s", edit_hints_on() ? "on" : "off");
+        }
+        else if (g_panel == Panel::Menu && on_wheel(mouse)) {
+            edit_set_wheel_swapped(!edit_wheel_swapped());
+            patch::log("panel: the wheel over the map: %s", edit_wheel_swapped() ? "the tools' - Ctrl+wheel zooms" : "the zoom - Ctrl+wheel the tools'");
         }
         else if (g_panel == Panel::Menu && row_at(mouse) >= 0) run(window, row_at(mouse));
         else if (g_panel == Panel::Help) help_click(mouse);
@@ -2313,6 +2386,11 @@ bool tip_box(POINT m, float* box, const char*& sides) {
             sides = "abrl";
             return set(a->x - 3, a->y - 1, a->x + a->w + 3, a->y + h + 1);
         }
+    }
+    if (on_wheel(m)) {   // the wheel's line on the title's line
+        sides = "abrl";
+        const Place t = wheel_place();
+        return set(t.x - LAMP_TEXT - 12, t.y - 10, p.x + MENU_RIGHT + 4, t.y + 10);
     }
     if (on_contents(m) || on_hints(m)) {   // the strip above the title
         sides = "abrl";

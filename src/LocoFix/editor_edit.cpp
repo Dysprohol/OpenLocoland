@@ -2302,9 +2302,17 @@ void no_mouse() { g_mouse = g_win_mouse = {-1, -1}; }
 
 // The mouse wheel in the editor, in one place: the keys held for the zoom (zoom.cpp) and for the tools (a brush's
 // size, the Track tool's ramp, turning what is placed or selected, the scatter's radius, a post's side), 0 = none.
-// The plain wheel zooms as in play; Ctrl+wheel is the tools'. To turn it round, swap the two.
-constexpr int WHEEL_ZOOM_KEYS = 0;
-constexpr int WHEEL_TOOL_KEYS = MK_CONTROL;
+// The plain wheel zooms as in play and Ctrl+wheel is the tools' - or, the Menu panel's line WHEEL: TOOL chosen
+// (wheel_swapped, EditorWheelSwap in the registry, off when missing; the maintainer's wish of 2026-12-10), the other
+// way round: the plain wheel the tools' and Ctrl+wheel the zoom. Shift+wheel, Alt (as no key: the wheel's message
+// has no Alt), the open windows' wheel (editor_panel.cpp, editor_mission_panel.cpp) and the played game's are the same
+// either way.
+bool wheel_swapped();   // below, by the hints' switch
+int wheel_zoom_keys() { return wheel_swapped() ? MK_CONTROL : 0; }
+int wheel_tool_keys() { return wheel_swapped() ? 0 : MK_CONTROL; }
+// A text that names the tools' wheel ("Ctrl+wheel" in the pack's words, WordCtrlWheel) as the editor has it now: with
+// the wheel swapped the plain wheel's words (WordWheel) instead; else the text itself.
+const char* wheel_words(const char* text);
 bool on_bar(float x, float y);       // below
 bool on_options(float x, float y);
 int bar_entry_at(float x, float y);
@@ -16437,7 +16445,7 @@ void draw_ground_tool(bool heights) {
         }
         const bool inside = c.first >= 0 && c.first < grid_width() && c.second >= 0 && c.second < grid_height();
         std::snprintf(text, sizeof text,
-                      ui_format("StatusHeight", "Ground height: %s (M), radius %d (Ctrl+wheel), strength %d, edge %s - the ground here %d%s"),
+                      wheel_words(ui_format("StatusHeight", "Ground height: %s (M), radius %d (Ctrl+wheel), strength %d, edge %s - the ground here %d%s")),
                       brush_name(), g_radius, g_strength, g_hard_edge ? ui_text("WordHard", "hard") : ui_text("WordSoft", "soft"),
                       inside ? ground_cell(c.first, c.second) : 0,
                       g_flatten_level >= 0 ? ui_printf(ui_format("StatusLevelTaken", " - Flatten to %d (Alt+click)"), g_flatten_level).c_str() : "");
@@ -16456,7 +16464,7 @@ void draw_ground_tool(bool heights) {
                             decal_sink(decal_nvid()), 0);
         const char* name = object_name(decal_nvid());
         std::snprintf(text, sizeof text,
-                      ui_format("StatusDecals", "Decals: %s, VID %d ([ ]), direction %d (R / E), radius %d (Ctrl+wheel, + -), spacing %d px (< >) - Shift takes away"),
+                      wheel_words(ui_format("StatusDecals", "Decals: %s, VID %d ([ ]), direction %d (R / E), radius %d (Ctrl+wheel, + -), spacing %d px (< >) - Shift takes away")),
                       name ? name : "?", decal_nvid(), v ? to_step(g_place_direction, at<int>(v, V_ND_DIR)) : 0, g_radius, g_spacing);
     }
     g_ground_status = text;
@@ -16552,19 +16560,19 @@ void draw_paint_tool() {
         draw_bed_reach(mx, my, r, erase);
         if (g_bed_away && g_paint_objects)   // KIND: NONE - the left button takes away as the right one (what it does first: the line is long)
             std::snprintf(text, sizeof text,
-                          ui_format("StatusBedAway", "Track - PAINT BED: NONE - drag along the rails: the bed objects away (dotted: where); [ ]: a kind, brush %d px (Ctrl+wheel)"),
+                          wheel_words(ui_format("StatusBedAway", "Track - PAINT BED: NONE - drag along the rails: the bed objects away (dotted: where); [ ]: a kind, brush %d px (Ctrl+wheel)")),
                           g_paint_radius);
         else if (g_bed_away)
             std::snprintf(text, sizeof text,
-                          ui_format("StatusBedAwayBand", "Track - PAINT BED: NONE - drag along the rails: the bed away, original back (dotted: where); [ ]: a kind, width %d px, brush %d px (Ctrl+wheel), strength %d, edge %s"),
+                          wheel_words(ui_format("StatusBedAwayBand", "Track - PAINT BED: NONE - drag along the rails: the bed away, original back (dotted: where); [ ]: a kind, width %d px, brush %d px (Ctrl+wheel), strength %d, edge %s")),
                           g_bed_width, g_paint_radius, g_paint_strength, g_paint_hard ? ui_text("WordHard", "hard") : ui_text("WordSoft", "soft"));
         else if (g_paint_objects)   // the objects: no width, strength or edge; the right button takes them away
             std::snprintf(text, sizeof text,
-                          ui_format("StatusBedObjects", "Track - PAINT BED (dotted: where it goes): %s ([ ]), brush %d px (Ctrl+wheel) - %s; the right button takes the beds away"),
+                          wheel_words(ui_format("StatusBedObjects", "Track - PAINT BED (dotted: where it goes): %s ([ ]), brush %d px (Ctrl+wheel) - %s; the right button takes the beds away")),
                           bed_kind_name(g_bed_kind), g_paint_radius, ui_text("WordBedDecals", "decals under the rails"));
         else
             std::snprintf(text, sizeof text,
-                          ui_format("StatusBed", "Track - PAINT BED (dotted: where it goes): %s ([ ]), width %d px, brush %d px (Ctrl+wheel), strength %d, edge %s - %s; the right button puts the original back"),
+                          wheel_words(ui_format("StatusBed", "Track - PAINT BED (dotted: where it goes): %s ([ ]), width %d px, brush %d px (Ctrl+wheel), strength %d, edge %s - %s; the right button puts the original back")),
                           bed_kind_name(g_bed_kind), g_bed_width, g_paint_radius, g_paint_strength,
                           g_paint_hard ? ui_text("WordHard", "hard") : ui_text("WordSoft", "soft"),
                           ui_text("WordBedPainted", "painted into the picture"));
@@ -16577,7 +16585,7 @@ void draw_paint_tool() {
             fill(graphics(), nullptr, mx + r + 5, my - 7, mx + r + 19, my + 7, 0xff000000 | rgb);
         }
         std::snprintf(text, sizeof text,
-                      ui_format("StatusPaint", "Paint - TEXTURE: %s ([ ]), brush %d px (Ctrl+wheel), strength %d, edge %s - the right button puts the original back"),
+                      wheel_words(ui_format("StatusPaint", "Paint - TEXTURE: %s ([ ]), brush %d px (Ctrl+wheel), strength %d, edge %s - the right button puts the original back")),
                       ground_texture_name(g_texture), g_paint_radius, g_paint_strength,
                       g_paint_hard ? ui_text("WordHard", "hard") : ui_text("WordSoft", "soft"));
         // pictures of mods\textures that could not be taken (also LEFT OUT in the row, which a narrow
@@ -16590,7 +16598,7 @@ void draw_paint_tool() {
     } else {
         const WaterKind& k = WATER_KINDS[g_water_kind];
         const int level = water.level(k.nvid);
-        std::snprintf(text, sizeof text, ui_format("StatusWater", "Water: %s (W), level %s, brush %d px (Ctrl+wheel, + -) - Shift takes it away"),
+        std::snprintf(text, sizeof text, wheel_words(ui_format("StatusWater", "Water: %s (W), level %s, brush %d px (Ctrl+wheel, + -) - Shift takes it away")),
                       ui_text(k.key, k.english), level >= 0 ? std::to_string(level).c_str() : ui_text("WordNew", "new"), g_paint_radius);
         if (replaced) {
             const size_t used = std::strlen(text);
@@ -17696,6 +17704,51 @@ void set_hints(bool on) {
     RegCloseKey(key);
 }
 
+// The wheel over the map the other way round ("the mouse wheel in the editor", above): the Menu panel's line WHEEL:
+// ZOOM / TOOL (editor_panel.cpp) switches it, EditorWheelSwap (DWORD, next to EditorHints, off when missing) keeps it.
+bool g_wheel_loaded = false, g_wheel_swapped = false;
+
+bool wheel_swapped() {
+    if (!g_wheel_loaded) {
+        g_wheel_loaded = true;
+        HKEY key;
+        if (RegOpenKeyExA(HKEY_CURRENT_USER, MUSIC_KEY, 0, KEY_QUERY_VALUE, &key) == ERROR_SUCCESS) {
+            DWORD on = 0, size = sizeof on, type = 0;
+            if (RegQueryValueExA(key, "EditorWheelSwap", nullptr, &type, reinterpret_cast<BYTE*>(&on), &size) == ERROR_SUCCESS &&
+                type == REG_DWORD)
+                g_wheel_swapped = on != 0;
+            RegCloseKey(key);
+        }
+        if (g_wheel_swapped) patch::log("edit: the wheel over the map: the tools' - Ctrl+wheel zooms (EditorWheelSwap)");
+    }
+    return g_wheel_swapped;
+}
+
+void set_wheel_swapped(bool on) {
+    g_wheel_swapped = on;
+    g_wheel_loaded = true;
+    HKEY key;
+    if (RegCreateKeyExA(HKEY_CURRENT_USER, MUSIC_KEY, 0, nullptr, 0, KEY_SET_VALUE, nullptr, &key, nullptr) != ERROR_SUCCESS) return;
+    const DWORD value = on;
+    RegSetValueExA(key, "EditorWheelSwap", 0, REG_DWORD, reinterpret_cast<const BYTE*>(&value), sizeof value);
+    RegCloseKey(key);
+}
+
+const char* wheel_words(const char* text) {
+    if (!text || !wheel_swapped()) return text;
+    // each text once, kept: a hint or a status line may hold its pointer while it is shown
+    static std::map<std::string, std::string> made;
+    const auto found = made.find(text);
+    if (found != made.end()) return found->second.c_str();
+    std::string out = text;
+    const auto swap_words = [&out](const std::string& from, const std::string& to) {
+        for (size_t at = 0; !from.empty() && (at = out.find(from, at)) != std::string::npos; at += to.size()) out.replace(at, from.size(), to);
+    };
+    swap_words(ui_text("WordCtrlWheel", "Ctrl+wheel"), ui_text("WordWheel", "wheel"));
+    swap_words("Ctrl+wheel", "wheel");   // a text the pack has not translated: in English
+    return made.emplace(text, out).first->second.c_str();
+}
+
 // The few words of a tool (its key tips).
 const char* hint_of(Tool t) {
     switch (t) {
@@ -17711,7 +17764,7 @@ const char* hint_of(Tool t) {
         return g_track_bed ? (g_paint_objects ? ui_text("HintBedObjects", "drag along the rails: gravel bed, right: beds away")
                                               : ui_text("HintBed", "drag along the rails: gravel bed, right: original back"))
                : !g_line.empty() ? ui_text("HintTrackLine", "click: lay, R / E: another way, right: cancel, middle: delete a rail")
-                                 : ui_text("HintTrack", "click: start / end, Ctrl+wheel: ramp, V: kind, middle: delete a rail");
+                                 : wheel_words(ui_text("HintTrack", "click: start / end, Ctrl+wheel: ramp, V: kind, middle: delete a rail"));
     case Tool::Place: return ui_text("HintPlace", "click: place, R / E: turn, Shift: where the cursor is");
     case Tool::Decals:
         return ui_text("HintDecals", "click / drag: scatter, R / E: turn, [ ]: decal, Shift: take away");
@@ -17837,7 +17890,7 @@ void toggle_scatter() {
     scatter_save();
     const char* name = object_name(nvid);
     MESSAGE("MsgScatter", "%s (VID %d): %s", name ? name : "?", nvid,
-            scatter_on(nvid) ? ui_text("WordScatter", "a drag scatters it (radius: Ctrl+wheel, + -; spacing < >)") : ui_text("WordOneByOne", "placed one by one"));
+            scatter_on(nvid) ? wheel_words(ui_text("WordScatter", "a drag scatters it (radius: Ctrl+wheel, + -; spacing < >)")) : ui_text("WordOneByOne", "placed one by one"));
 }
 
 // The status line of the placing helps (the Place tool, the Decals tool's decals).
@@ -20814,7 +20867,7 @@ void draw_context() {
             continue;
         }
         const ContextRow& row = rows[r - 1];
-        if (row.tip.key || *row.tip.english) g_context_tips.push_back({x, ry, x + CONTEXT_WIDTH, ry + CONTEXT_ROW, row.tip.get()});
+        if (row.tip.key || *row.tip.english) g_context_tips.push_back({x, ry, x + CONTEXT_WIDTH, ry + CONTEXT_ROW, wheel_words(row.tip.get())});
         const std::vector<ContextPiece> pieces = context_pieces(row, x + 10 + CONTEXT_LABEL * cw, x + 10 + CONTEXT_LABEL * cw, right, cw);
         const int lines = pieces.empty() ? 1 : pieces.back().line + 1;
         // one line in the row's middle as always; a row of two lines (a long one in German or Hungarian) has
@@ -21528,7 +21581,7 @@ void draw_interface() {
                               static_cast<int>(std::lround(lift_of(g_selection[0])))).c_str());
     if (tool() == Tool::Track && !g_track_bed) {
         char bed[400];
-        std::snprintf(bed, sizeof bed, ui_format("StatusRailLevel", "rail (V): %s, level %d, every rail %s (Ctrl+wheel, PgUp / PgDn), under it (B: the bed): %s"),
+        std::snprintf(bed, sizeof bed, wheel_words(ui_format("StatusRailLevel", "rail (V): %s, level %d, every rail %s (Ctrl+wheel, PgUp / PgDn), under it (B: the bed): %s")),
                       rail_kind_name(RAIL_KINDS[g_rail_kind]), track_level(),
                       g_ramp > 0 ? ui_text("WordClimbs", "climbs") : g_ramp < 0 ? ui_text("WordDescends", "descends")
                                                                      : ui_text("WordFlat", "flat"),
@@ -22096,15 +22149,18 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
             delete_rail_at_cursor();
         return false;
     case WM_MOUSEWHEEL: {
-        // the wheel's two meanings (WHEEL_ZOOM_KEYS, WHEEL_TOOL_KEYS above); Shift+wheel is always the tool's
+        // the wheel's two meanings (wheel_zoom_keys, wheel_tool_keys above); Shift+wheel is always the tool's
         // (the selected object's height, or the tool's own use with Shift as before)
         const int keys = (g_ctrl || GetKeyState(VK_CONTROL) < 0 || (GET_KEYSTATE_WPARAM(w) & MK_CONTROL)) ? MK_CONTROL : 0;
-        if (!shift_down() && keys == WHEEL_ZOOM_KEYS) {   // the zoom (zoom.cpp) over the map; nothing over the interface
+        if (!shift_down() && keys == wheel_zoom_keys()) {   // the zoom (zoom.cpp) over the map; nothing over the interface
+            if (g_test) patch::log("edit: wheel %d: the zoom (%s)", GET_WHEEL_DELTA_WPARAM(w) / WHEEL_DELTA, keys ? "Ctrl held" : "no key");
             if (!mouse_on_interface()) zoom_editor_wheel(GET_WHEEL_DELTA_WPARAM(w) / WHEEL_DELTA);
             return true;
         }
-        if (!shift_down() && keys != WHEEL_TOOL_KEYS) return true;
-        if (g_test) patch::log("edit: wheel %d: the tool's (%s held)", GET_WHEEL_DELTA_WPARAM(w) / WHEEL_DELTA, shift_down() ? "Shift" : "Ctrl");
+        if (!shift_down() && keys != wheel_tool_keys()) return true;
+        if (g_test)
+            patch::log("edit: wheel %d: the tool's (%s)", GET_WHEEL_DELTA_WPARAM(w) / WHEEL_DELTA,
+                       shift_down() ? "Shift held" : keys ? "Ctrl held" : "no key");
         if (brush_tool())   // the brushes: the wheel sizes the brush, as + and - do
             brush_size(GET_WHEEL_DELTA_WPARAM(w) > 0 ? 1 : -1);
         else if (tool() == Tool::Track)   // the next rail climbs / falls a step, as PgUp / PgDn; nothing turns
@@ -22575,6 +22631,10 @@ void edit_draw_picture(int nvid, int frame, float x, float y, int step);   // be
 // editor_panel.cpp's Menu panel: the hints under the cursor on or off (kept in the registry).
 bool edit_hints_on() { return hints_on(); }
 void edit_set_hints(bool on) { set_hints(on); }
+// editor_panel.cpp's Menu line WHEEL: ZOOM / TOOL; editor.cpp's and the help's texts that name the tools' wheel
+bool edit_wheel_swapped() { return wheel_swapped(); }
+void edit_set_wheel_swapped(bool on) { set_wheel_swapped(on); }
+const char* edit_wheel_words(const char* text) { return wheel_words(text); }
 // The panels' texts (editor_panel.cpp, the rows of editor_rows.cpp): written by the software, each locking
 // the back and the depth buffer - with dgVoodoo a lock after Direct3D drawing reads the picture back, a
 // sync with the GPU each time. The Menu panel's fifteen lines took 10 ms a frame at 1024 x 768 (issue #9:

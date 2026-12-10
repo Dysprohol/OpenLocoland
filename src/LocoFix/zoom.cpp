@@ -33,8 +33,8 @@
 // menu its screen). A level change gives the level its own zoom.
 //
 // The map editor (a level held, editor.cpp): its window procedure takes the wheel over the map and passes it in
-// (zoom_editor_wheel; which keys mean the zoom there and which its tools: WHEEL_ZOOM_KEYS / WHEEL_TOOL_KEYS in
-// editor_edit.cpp) - the same steps, caps and anchor; not while one of its panels is open or a drag or a stroke is
+// (zoom_editor_wheel; which keys mean the zoom there and which its tools: wheel_zoom_keys / wheel_tool_keys in
+// editor_edit.cpp, the plain wheel and Ctrl+wheel, swapped by the Menu panel's WHEEL line) - the same steps, caps and anchor; not while one of its panels is open or a drag or a stroke is
 // under way. Ctrl+0 puts the level's own zoom back (zoom_editor_reset). Run the level loads a level (its own zoom),
 // which zooms with the game's own wheel as a mission does (editor_zoom: the editor's way only while a level is held);
 // coming back, editor.cpp asks for the editor's zoom again (zoom_editor_restore). The editor's camera margin past the
@@ -143,7 +143,7 @@ int g_step = 0;       // the index of the step in effect or being glided to
 bool g_made = false;  // the steps made for this level
 double g_zoom = 1.0;  // the zoom drawn now (a step, or between two in a glide)
 
-int g_editor_notches = 0;   // the editor's Ctrl+wheel, taken after the frame as the wheel is
+int g_editor_notches = 0;   // the editor's zoom gesture (zoom_editor_wheel), taken after the frame as the wheel is
 bool g_editor_reset = false;   // Ctrl+0
 double g_restore_zoom = 0;     // the editor back from Run the level: its zoom (0 = none), the view's middle
 float g_restore_x = 0, g_restore_y = 0;
@@ -409,7 +409,8 @@ void editor_after_frame(uint8_t* w) {
 
 }  // namespace
 
-// editor_edit.cpp: Ctrl+wheel in the editor (notches > 0 away from the player: in), taken after the frame.
+// editor_edit.cpp: the editor's zoom gesture (the plain wheel, or Ctrl+wheel with WHEEL: TOOL; notches > 0 away from
+// the player: in), taken after the frame.
 void zoom_editor_wheel(int notches) { g_editor_notches += notches; }
 
 // editor_edit.cpp: Ctrl+0 - the level's own zoom again (after the frame).

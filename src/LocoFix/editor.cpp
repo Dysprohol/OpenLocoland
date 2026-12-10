@@ -103,6 +103,7 @@ void edit_message_saved(const std::string& map);
 void panel_saved(const std::string& file);   // editor_panel.cpp: the SAVED notice
 void panel_saved_lines(const std::string& mods, const std::string& warning);   // and the mods the map uses under it
 void edit_message_line(const std::string& text);
+const char* edit_wheel_words(const char* text);   // editor_edit.cpp: "Ctrl+wheel" as the Menu panel's WHEEL line has it
 void edit_message_size(const char* key, const char* english, int w, int h);
 void install_editor_edit();
 void edit_level_held();
@@ -1073,7 +1074,7 @@ std::string choose_map(HWND owner, bool save) {
 void about(HWND owner) {
     DialogScope scope;
     ui_message_box(owner,
-                ui_text("AboutText",
+                edit_wheel_words(ui_text("AboutText",
                         "OpenLocoland\n\n"
                         "Locoland (Gromada, 2003) with the LocoFix fixes.\n\n"
                         "Editor mode - the engine's mode for the authors' map editor:\n"
@@ -1087,7 +1088,7 @@ void about(HWND owner) {
                         "tool (4) marks one-way lines (T flag, S semaphores),\n"
                         "Mission settings (the gear) edits the mission and its texts.\n\n"
                         "The ? and the menu button at the left end of the bar: the help\n"
-                        "and every command of the editor; Ctrl+R runs or holds the level."),
+                        "and every command of the editor; Ctrl+R runs or holds the level.")),
                 ui_text("AboutTitle", "About"), MB_OK | MB_ICONINFORMATION);
 }
 

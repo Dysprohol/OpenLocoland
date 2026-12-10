@@ -117,7 +117,7 @@ Paragraphs: Ground, gravel bed, decals; The relief and the heights of objects; A
 
 Sections: "Editor mode" (continued).
 
-Paragraphs: Map exchange; The texts of the editor; Clickable texts; The Help and Menu buttons; The help's search; The search's socket in every window; The frame's sockets; The bar's tools and the army placed; A window ends placing; The bar's Bridges; The bar's upper row and its markers; The minimap in the editor; Ctrl+R; No window menu; Full screen, 1920 x 1080; The interface's size in the editor; Zoom in the editor; The frame and the profiler.
+Paragraphs: Map exchange; The texts of the editor; Clickable texts; The Help and Menu buttons; The help's search; The search's socket in every window; The frame's sockets; The bar's tools and the army placed; A window ends placing; The bar's Bridges; The bar's upper row and its markers; The minimap in the editor; Ctrl+R; No window menu; Full screen, 1920 x 1080; The interface's size in the editor; Zoom in the editor; The wheel the other way round; The frame and the profiler.
 
 ### [determinism-rules.md](docs/dev/determinism-rules.md) (~14 KB)
 

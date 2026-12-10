@@ -467,8 +467,8 @@ back to 100 % (help page 3). What the wheel did for the tools until then moved t
 size, the Track tool's ramp, turning what is placed or selected, the scatter's radius, a post's side (the keys
 stay: R / E, + / -, PgUp / PgDn); Shift+wheel is as before (the selected object's height); an open panel takes
 the wheel first (Help's pages, the palette's pages); over the bar, its rows, an object's panel and the music
-player the plain wheel does nothing (as in play over the bar); the wheel's click is unchanged. The two meanings
-are one pair of constants in `editor_edit.cpp` (`WHEEL_ZOOM_KEYS`, `WHEEL_TOOL_KEYS`), to swap if wanted. The
+player the plain wheel does nothing (as in play over the bar); the wheel's click is unchanged. An author can swap
+the two meanings in the Menu panel ("The wheel the other way round" below; `wheel_zoom_keys`, `wheel_tool_keys`). The
 status line says " - zoom 50% (Ctrl+0: 100%)" (`StatusZoom`) after "not saved" while zoomed, nothing at 100 %.
 No zoom while a panel is open or a drag or a stroke is under way (`refused`, in the test log). How: the map is
 drawn at the zoom in a logical screen of the window / z and stretched to the window, as in play; the editor's
@@ -533,6 +533,40 @@ pixel for pixel 3cf0f07's (27 steps; only the map's own animations differ) and a
 MB, the address space 659 -> 678 MB of 2048. A 4096 x 3072 map: 100 % 78.5 fps, 2/3 33.8 (its last step: 1/2 and
 the whole map are over the pixel cap), 327 MB private. Zoomed out the void's 1-pixel grid past the map's edge
 thins with the shrink.
+
+**The wheel the other way round** (`editor_edit.cpp` "the mouse wheel in the editor", `editor_panel.cpp` "the Menu
+panel's line on its title's line"; the maintainer's wish of 2026-12-10: the wheel and Ctrl+wheel in the editor as an
+option of the editor). The Menu panel has a line on its title's line, at the right, in the rows' look: **WHEEL:
+ZOOM** (`PanelWheelZoom`, the default: the plain wheel zooms, Ctrl+wheel is the tools', all as above) or **WHEEL:
+TOOL** (`PanelWheelTool`: the plain wheel is the tools' - a held object's turn, a brush's size, the Track tool's
+ramp, the scatter's radius, a post's side, a selection's turn - and Ctrl+wheel zooms). A click swaps them; its lamp is
+lit while it is TOOL; its tip (`TipWheel`) says both. `EditorWheelSwap` (DWORD, next to `EditorHints`, off when
+missing) keeps it between runs, so the editor comes back as it was left. It is a pure swap of the two gestures,
+nothing else: Shift+wheel stays the selected object's height; Alt+wheel is the plain wheel (the wheel's message has
+no Alt; before too); over the bar, its rows, an object's panel and the music player the zoom's gesture does nothing
+and the tools' gesture works, as before (so with TOOL the plain wheel there turns or sizes, and Ctrl+wheel there does
+nothing); in a tool with no value for the wheel (Delete, Region, Bridges, Select with nothing selected but the copy
+for Ctrl+V) the tools' gesture does what it did (nothing, or turns the copy) - the plain wheel does not fall back to
+the zoom there, so that one gesture always zooms and selecting an object never turns the plain wheel from a zoom
+into a turn. An open window (Help, the palette, Mission settings, Train arrivals, a factory) takes the wheel first, as
+before, the same with either setting; the played game, Play the map and Quick test (Run the level) zoom with the
+game's own plain wheel, as before (the option is read only while a level is held). The texts that name the tools'
+wheel say the gesture of the setting: the status lines and hints of the brushes, the Track tool, the scatter, the
+object panel's TURN row's tip and the About box go through `wheel_words`, which with TOOL puts the pack's
+`WordWheel` for its `WordCtrlWheel` (and the English words in a text the pack has not translated); the help pages
+go through `help_wheel` at drawing, which puts the pack's `HelpWheel` for CTRL+`HelpWheel` and CTRL+`HelpWheel`,
+CTRL+0 for `HelpWheel`, CTRL+0 (page 3's zoom), leaving the other wheels of the pages (a window's pages, a list, a
+click of the wheel) as they are. Why the title's line: the strip above the title holds the hints' line, which fills
+it in Polish, and a ninth row would have moved the eight rows closer (the two mock-ups of 2026-12-10, A chosen as the
+one where nothing else moves); the wider of the two texts ends at the rows' right end and the lamp stays put at a
+click; the log says once if a pack's line would run into the title. Checked in the test rig (2026-12-10, the sandbox map,
+1024 x 768, English; five games in one box, the test key kept between them): with nothing set, the plain wheel zoomed
+and Ctrl+wheel turned a held car (direction 128, 0), set the Track tool's ramp and sized the Paint brush; the line
+clicked (EditorWheelSwap 1) - the plain wheel did those and Ctrl+wheel zoomed, the Paint status line said "(wheel)",
+help pages 3 and 15 the new gestures; a new game read it back and did the same, Quick test zoomed with the plain wheel
+and the editor's zoom came back after it; clicked again (0) and a new game zoomed with the plain wheel; mission 1
+played with EditorWheelSwap 1 zoomed with the plain wheel and Ctrl+wheel as before. Polish and Hungarian: the line
+beside the title, help page 3 with the pack's word.
 
 **The frame and the profiler** (`src/LocoFix/profile.cpp`, `profile.h`). `LOCOFIX_PROFILE=1` in the
 environment (`$env:LOCOFIX_PROFILE = "1"` before `test_game.ps1`) or the DWORD `EditorProfile` = 1 next
