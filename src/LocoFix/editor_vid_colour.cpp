@@ -22,7 +22,9 @@
 // script colours outside the editor's block, and a map whose script the editor does not write shows the row read-only.
 //
 // Saved: the editor's main block (editor_mission.cpp push_block) gets one line per kind, after the player's side, with
-// the value on all four armies - a mod's kind by its name ("1306/*folder:name*/", put right as the game opens the
+// the value on all four armies, marked in its fourth byte (KIND_COLOUR_MARK, 0x4B: the map's light is laid over the
+// colour, army_colours.cpp; a game without it ignores the byte and adds the light, as before; a block of before the
+// mark is read the same and written marked) - a mod's kind by its name ("1306/*folder:name*/", put right as the game opens the
 // script, -1 without the mod) behind an `if` so a map without the mod runs as before. Nothing set: nothing written, so
 // a map saved before is saved byte for byte as it was. Loaded back from the block alone; the author's own SetVidData
 // lines elsewhere are never changed. The block runs after InitDefault and the author's start code, so in play the
@@ -146,7 +148,7 @@ void paint(int nvid, uint32_t value) {
     if (!paintable(v)) return;
     for (int a = 0; a < 4; ++a)
         if (!g_game[a].count(nvid)) g_game[a][nvid] = at<Gamma>(v, V_ARMY_GAMMA + 8 * a);
-    const Gamma g = to_gamma(value);
+    const Gamma g = to_gamma(value | KIND_COLOUR_MARK);   // as the script's line: the light over it (army_colours.cpp)
     for (int a = 0; a < 4; ++a) set_gamma(v, value ? g : g_game[a][nvid], a);
 }
 
@@ -520,7 +522,7 @@ void kind_colour_load(const std::vector<std::string>& lines, int main_open, int 
             if (!id.empty() && id.find(':') != std::string::npos) nvid = mods_number(id);
             if (nvid < 0) {   // a mod not in use: its line stays in the block
                 if (in_block && (!c[3].matched || c[3].str() == "0"))
-                    g_missing[id] = static_cast<uint32_t>(std::stoul(c[4].str(), nullptr, 0));
+                    g_missing[id] = static_cast<uint32_t>(std::stoul(c[4].str(), nullptr, 0)) & 0xffffffu;
                 continue;
             }
             if (!in_block) {
@@ -528,7 +530,7 @@ void kind_colour_load(const std::vector<std::string>& lines, int main_open, int 
                 continue;
             }
             if (c[3].matched && c[3].str() != "0") continue;   // the value of army 0 stands for the four
-            g_state.colours[nvid] = static_cast<uint32_t>(std::stoul(c[4].str(), nullptr, 0));
+            g_state.colours[nvid] = static_cast<uint32_t>(std::stoul(c[4].str(), nullptr, 0)) & 0xffffffu;   // marked or not (a block written before the mark)
             if (!id.empty()) g_mod_names[nvid] = id;
         }
     }
@@ -540,7 +542,8 @@ void kind_colour_load(const std::vector<std::string>& lines, int main_open, int 
 std::vector<std::string> kind_colour_block(const std::string& indent) {
     std::vector<std::string> out;
     if (g_state.colours.empty() && g_missing.empty()) return out;
-    out.push_back(indent + "// the colours of kinds on this map (the object's panel: KIND'S COLOUR), every army the same");
+    out.push_back(indent + "// the colours of kinds on this map (the object's panel: KIND'S COLOUR), every army the same; 0x4B.....: the map's "
+                           "light over the colour");
     std::vector<std::pair<std::string, uint32_t>> kinds;   // (the reference, the value)
     for (const auto& [nvid, value] : g_state.colours) {
         std::string id = mods_id(nvid);
@@ -554,7 +557,7 @@ std::vector<std::string> kind_colour_block(const std::string& indent) {
         const bool mod = ref.find("/*") != std::string::npos;
         const int nvid = std::atoi(ref.c_str());
         char hex[16];
-        std::snprintf(hex, sizeof hex, "0x%06X", value);
+        std::snprintf(hex, sizeof hex, "0x%08X", (value & 0xffffffu) | KIND_COLOUR_MARK);
         std::string calls;
         for (int a = 0; a < 4; ++a)
             calls += std::string(a ? " " : "") + "SetVidData(" + ref + ", VID_GAMMA" + (a ? "+" + std::to_string(a) : "") + ", " + hex + ");";

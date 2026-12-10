@@ -33,6 +33,22 @@
 // all four armies and another only two (SetPlayerSide: armies 0 and 1). An army no sharer was ever given
 // is painted as the engine does (all of them untinted), and so is a VID alone.
 //
+// ---- a kind's colour under the map's light ----
+//
+// The palette of an army is the original with the army's shift and the map's light (Graphics+0xba0/0xba4, read
+// when it is painted) ADDED byte by byte with saturation (Gamma_AddSaturated, paddusb) - a darkening summed with
+// the night's. A kind the editor gave a colour (editor_vid_colour.cpp, "KIND'S COLOUR") went navy at night: the
+// night (GAMMA3 0x715131: red -226, green -162, blue -98) and a kind darkened to a grey took the whole of its green
+// while some blue stayed (the maintainer, 2026-12-10). For those kinds the light is laid OVER the kind's colour
+// instead - out = light(kind(c)): darken = k + l - k x l / 256, brighten = b x (256 - l) / 256 + light's - by
+// giving the engine the kind's shift times (256 - the light's darkening) / 256 per channel before it adds the
+// light. The mark is the script value's fourth byte, KIND_COLOUR_MARK (0x4B......, darken's top byte 0x96 or 0x97
+// after Gamma_FromScriptInt): the engine paints only the three channels (SpriteVid_ApplyGamma, SpriteVid32_ApplyGamma
+// and Color_ApplyGamma never read the fourth byte), so a version without this paints such a map as before, the
+// sum. Every other shift - the armies' colours, an author's own SetVidData, the highlights - is painted as before,
+// to the bit. The VID keeps the shift it was given (its armyGamma), so a change of the light paints it again from
+// that. Only palettes change: nothing of the simulation reads them.
+//
 // ---- the highlight of the selected ----
 //
 // GameWorld_Run (0x423732 ...) lights the player's flagman (and the object on it, its +0x40) with the gamma
@@ -49,6 +65,7 @@
 // a lighter shade of the player's colour instead, on every side (other_highlight), the neutrals' and the
 // pirates' still CNST 22. A map with the game's colours gets the engine's flagman and enemy glows exactly. The
 // four loads become calls of ours (the registers they clear after them, as before).
+#include "editor_vid_colour.h"
 #include "mods.h"
 #include "patch.h"
 
@@ -123,6 +140,39 @@ bool same(const Gamma& a, const Gamma& b) { return a.darken == b.darken && a.bri
 
 uint8_t* vid_by_number(int nvid);
 
+constexpr uintptr_t G_GRAPHICS = 0x4a9a14;
+constexpr int G_LIGHT = 0xba0;                        // Graphics' gamma: the map's light
+constexpr int V_SPRITE_CLASS = 0x10, V_FLAGS = 0x14;   // class 8 and flag 0x800: painted without the light
+
+bool kind_colour_marked(const Gamma& g) { return (g.darken >> 25) == (KIND_COLOUR_MARK >> 24); }
+
+// The kind's shift as the engine must add it to the light for the light to lie over it (above).
+Gamma under_light(uint8_t* vid, const Gamma& kind) {
+    Gamma light = {0, 0};
+    uint8_t* graphics = *reinterpret_cast<uint8_t**>(G_GRAPHICS);
+    if (graphics && at<int>(vid, V_SPRITE_CLASS) != 8 && !(at<uint32_t>(vid, V_FLAGS) & 0x800)) light = at<Gamma>(graphics, G_LIGHT);
+    Gamma out = {kind.darken & 0xff000000u, kind.brighten & 0xff000000u};
+    for (int shift = 0; shift < 24; shift += 8) {
+        const uint32_t keep = 256 - ((light.darken >> shift) & 0xff);
+        out.darken |= ((((kind.darken >> shift) & 0xff) * keep + 128) >> 8) << shift;
+        out.brighten |= ((((kind.brighten >> shift) & 0xff) * keep + 128) >> 8) << shift;
+    }
+    return out;
+}
+
+// The engine's painting of palette `army` (0-3) from `gamma`: a kind's colour the light lies over, the VID keeping
+// the shift it was given.
+void paint_army(uint8_t* vid, void* edx, Gamma* gamma, unsigned army) {
+    if (!kind_colour_marked(*gamma)) {
+        g_set_gamma(vid, edx, gamma, army);
+        return;
+    }
+    const Gamma given = *gamma;
+    Gamma painted = under_light(vid, given);
+    g_set_gamma(vid, edx, &painted, army);
+    at<Gamma>(vid, V_ARMY_GAMMA + 8 * static_cast<int>(army)) = given;
+}
+
 void __fastcall sprite_set_gamma(uint8_t* vid, void* edx, Gamma* gamma, unsigned army) {
     if (army == LIGHT && (at<uint16_t>(vid, V_IMAGE_FLAGS) & PER_ARMY) && at<uint8_t*>(vid, V_NEXT_SHARED) != vid) {
         // the engine's own for this flag: slot 7 for each army with the VID's own colours - here only for the
@@ -131,7 +181,7 @@ void __fastcall sprite_set_gamma(uint8_t* vid, void* edx, Gamma* gamma, unsigned
             uint8_t* owner = last_given(vid, a);
             Gamma& own = at<Gamma>(vid, V_ARMY_GAMMA + 8 * a);
             if (!owner || owner == vid) {
-                g_set_gamma(vid, edx, &own, static_cast<unsigned>(a));
+                paint_army(vid, edx, &own, static_cast<unsigned>(a));
                 continue;
             }
             // the log names, once, a picture the engine would have painted in other colours: the colours of
@@ -145,12 +195,15 @@ void __fastcall sprite_set_gamma(uint8_t* vid, void* edx, Gamma* gamma, unsigned
         return;
     }
     if (army < LIGHT) g_given[vid].when[army] = ++g_clock;
-    g_set_gamma(vid, edx, gamma, army);
+    if (army < LIGHT)
+        paint_army(vid, edx, gamma, army);
+    else
+        g_set_gamma(vid, edx, gamma, army);
     if (army < LIGHT)   // the mods' types with pictures of their own that wear this VID's colours (mods.cpp plan_colours)
         for (int follower : mods_colour_followers(nvid_of(vid)))
             if (uint8_t* f = vid_by_number(follower); f && f != vid) {
                 g_given[f].when[army] = ++g_clock;
-                g_set_gamma(f, edx, gamma, army);
+                paint_army(f, edx, gamma, army);
             }
 }
 

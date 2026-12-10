@@ -874,6 +874,12 @@ own again afterwards (the constructor counted it in its VID's army and the destr
 The engine still picks and paints the palette, so the picture is what an object of that army shows on this map -
 on a map whose player took another side's colour too -, and a VID with no per-army palettes looks the same in every
 army. The editor's Place previews use it (editor-ui.md "The bar's tools and the army placed").
+The light is ADDED to an army's shift: the palette is the original through `SpriteVid_ApplyGamma` (slot 12; 32-bit
+`SpriteVid32_ApplyGamma`; one colour `Color_ApplyGamma`: per channel c x (256 - darken) / 256 + brighten, the fourth
+byte never read) with the shift plus Graphics' gamma (+0xba0/+0xba4, read at the painting) byte by byte with
+saturation (`Gamma_AddSaturated` 0x44ebe0, paddusb), except for class 8 and VID flag 0x800, which take no light. A
+shift whose fourth byte carries `KIND_COLOUR_MARK` (the editor's colour of a kind) gets the light laid over it
+instead (`army_colours.cpp` `under_light`; editor-ground.md "The colour of a kind").
 
 ## Trains and rails
 

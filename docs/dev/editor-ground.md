@@ -634,6 +634,20 @@ GAMMA1-4) with `Graphics::SetGamma` (0x4101d0) while the panel is open; the map'
 panel closes and before every save, as the GRPH chunk of the map stores the light. Measured in the rig: a kind's
 four palettes repaint in 0.03 ms, the whole level's light in about 3 ms. Undo is one step of the history; the
 next map loaded starts from the game's colours (the originals are kept per VID and put back).
+The night. The engine paints an army's palette with the army's shift and the map's light added byte by byte
+(`Gamma_AddSaturated`, paddusb, in `SpriteVid_SetGamma`), so a darkening sums with the night's (the template's
+GAMMA3 0x715131: red -226, green -162, blue -98): a white dome brought to a dark stone (green -130) lost all its
+green at night and kept some blue - navy (the maintainer, 2026-12-10). Only darkening the ready colours could not
+help; it is the sum. So the block's values carry a mark in the script value's fourth byte (`KIND_COLOUR_MARK`,
+0x4B......: `SetVidData(149, VID_GAMMA, 0x4B3B26FB)`), and `army_colours.cpp` gives the engine, for a marked shift
+only, the kind's darkening and brightening times (256 - the light's darkening) / 256 per channel: added to the
+light that is out = light(kind(c)), the light laid over the colour, as over the game's own (a dark stone at night
+is the night's grey). The VID keeps the shift it was given, so every change of the light - the times of day, the
+rain, the editor's SEEN AT, all through `Graphics::SetGamma` - paints it again from that. The fourth byte is
+never read by the painting (`SpriteVid_ApplyGamma`, `SpriteVid32_ApplyGamma`, `Color_ApplyGamma`: three
+channels), so a game without the mark paints such a map as before, the light added; the armies' colours and an
+author's own `SetVidData` lines have no mark and are painted to the bit as before. A block written before the mark
+is read the same and written marked at the next save; in the editor it shows marked from the load on.
 
 **On the track** (`editor_edit.cpp`, the section of the same name). The authors put these on the
 track (measured over the 20 missions): every factory (VID 102) at the dead end of a straight spur,

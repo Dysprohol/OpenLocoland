@@ -507,7 +507,7 @@ buildings stay the same buildings, only in another colour. **DARK STONE**, **ASH
 colour back. The colour shows at once, it is a step of Ctrl+Z, and it is saved in the map's script, so it is
 there in Run the level and in the game. **SEEN AT** shows the whole map in the light of the evening, the
 night or the morning (Mission settings' time of day) until the panel closes - only a preview, the map's
-own light stays. A unit or a flag wears its army's colour, so its panel says so instead; a map with its own
+own light stays. The colour darkens in the evening and at night the way the game's own colours do. A unit or a flag wears its army's colour, so its panel says so instead; a map with its own
 script (no editor block) shows the row but does not change it.
 
 How to recolour a building to dark stone: right-click one, click **DARK STONE** in **KIND'S COLOUR**,

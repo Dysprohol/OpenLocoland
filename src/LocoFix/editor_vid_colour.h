@@ -10,6 +10,11 @@
 #include <string>
 #include <vector>
 
+// The fourth byte of a kind's colour in the script (SetVidData(nvid, VID_GAMMA + army, KIND_COLOUR_MARK | 0xRRGGBB)):
+// the engine paints only the three channels, so the game without it paints the colour as the armies' are painted, the
+// map's light added; LocoFix lays the light over it (army_colours.cpp "a kind's colour under the map's light").
+constexpr uint32_t KIND_COLOUR_MARK = 0x4B000000;
+
 // A row of the object's panel as the panel has it (editor_edit.cpp ContextRow / Choice): a label, its choices (a
 // choice with no act is a note, lit when current) and the row's tip.
 struct KindColourChoice {

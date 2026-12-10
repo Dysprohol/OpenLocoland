@@ -2668,6 +2668,11 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       REPAIR POINT OF YOURS - THE TRAIN GOES TO CAPTURE ONE!" when it sends the train to a neutral one, "NO REPAIR
       POINT OF YOURS!" when there is none to go to; before, R did nothing there without a word (`[Editor]
       PlayRepairCapture`, `PlayRepairNone`, every pack; not in a network match).
+  260. In the band at the bottom of the map's frame the Ground height brush and the Water tool's dab work round the
+      cursor, where the brush is drawn (editor-ground.md "The map's frame"; the maintainer, 2026-12-10). They were
+      laid round the last row's ground, the band's height over the cursor: a click at the frame raised a hill
+      70 px above it. A map loaded or saved loses the liquids' effect marks the tools had left off the frame, and a liquid's
+      splash region reaching past the frame is cut to it.
   261. The map's edges keep one rule for the tools of the ground and the liquids (editor-ground.md "The map's
       frame"; the maintainer and paulevs, 2026-12-10). Paint, Ground height and Water worked up to the ground's
       level over the top line and laid water and its effect marks there, Water laid nothing in the band at the
@@ -2679,17 +2684,23 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       compared by number, not where each kind's level draws them. Now a square changes kind once the kind's brush has
       gone over all of the other water there, the squares are compared on the screen at each kind's level, and the
       outline and the status line say which squares change and why the others do not.
-  260. In the band at the bottom of the map's frame the Ground height brush and the Water tool's dab work round the
-      cursor, where the brush is drawn (editor-ground.md "The map's frame"; the maintainer, 2026-12-10). They were
-      laid round the last row's ground, the band's height over the cursor: a click at the frame raised a hill
-      70 px above it. A map loaded or saved loses the liquids' effect marks the tools had left off the frame, and a liquid's
-      splash region reaching past the frame is cut to it.
   263. an infantry car placed in the editor is active (`editor_edit.cpp` `create`; editor-ground.md "A train's activity,
       life and ammunition"; the maintainer, 2026-12-10: "the car with robots should be active by default"). A new
       object takes the behave of one of its kind on the map, or else of the missions' first one, and the infantry car
       (VID 82) stands only in l15, both of the player's passive, so every one placed was passive while every gun car
       was active. Now one placed new, of any army, gets behave bit 1; a paste, an undo and a mirror keep their own state,
       and a map saved before keeps its cars as they are.
+  264. a kind's colour from the editor darkens with the night as the game's own colours do (army_colours.cpp "a
+      kind's colour under the map's light", editor-ground.md "The colour of a kind"; the maintainer, 2026-12-10: the
+      dark stone went navy at night). The engine adds the map's light to a picture's colour shift byte by byte, so
+      the night's darkening (red -226, green -162, blue -98) summed with a kind darkened to a grey took the whole of
+      its red and green and left blue. The editor's block now marks its values in the script value's fourth byte
+      (0x4B......), which the engine's painting never reads, and for a marked shift LocoFix lays the light over the
+      kind's colour: the kind's shift times (256 - the light's darkening) / 256 per channel, before the engine adds
+      the light - the same for the rain, the change between the times of day and the editor's SEEN AT. Every other
+      shift (the armies' colours, an author's own SetVidData) is painted as before; a game without this reads the
+      fourth byte as nothing and paints the map as before. A block saved before is read as it was and written
+      marked.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

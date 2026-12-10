@@ -493,7 +493,7 @@ budynki zostają tymi samymi budynkami, tylko w innym kolorze. **CIEMNY KAMIEN**
 **JASNIEJ**. **Z GRY** przywraca kolor gry. Kolor widać od razu, cofa go Ctrl+Z i zapisuje się w skrypcie
 mapy, więc jest też w Run the level i w grze. **PORA DNIA** pokazuje całą mapę w świetle wieczoru, nocy
 albo ranka (pora dnia z Ustawień misji), dopóki panel jest otwarty - to tylko podgląd, światło mapy
-zostaje. Jednostka albo flaga nosi kolor swojej armii, więc jej panel o tym mówi zamiast tego; mapa z
+zostaje. Wieczorem i nocą kolor ciemnieje tak, jak kolory samej gry. Jednostka albo flaga nosi kolor swojej armii, więc jej panel o tym mówi zamiast tego; mapa z
 własnym skryptem (bez bloku edytora) pokazuje wiersz, ale go nie zmienia.
 
 Jak przemalować budynek na ciemny kamień: kliknij go prawym przyciskiem, w **KOLOR RODZAJU** kliknij
