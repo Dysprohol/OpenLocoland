@@ -2446,13 +2446,13 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       30 s for the host's CHALLENGE, since the host may be busy with another connection for 15 s.
   226. a desync ends a match of the menu (`mp.cpp`, `report.cpp`): both machines see it at the same turn, write the
       full state of the next step, then a report to the desktop (`OpenLocoland-desync-host|join-<date>.zip`: the
-      problem report's files with `mp.txt` and `mp_det.txt`) and show a message box with its path, asking for both
-      players' zips to be sent privately to the maintainers (a direct message on the project's Discord, not a public
-      post: the zip holds the game's logs); after OK the game ends. Until now the match went on
-      after a desync, the two games showing two different matches, and only the log said so. The texts
-      (`MpDesync`, `MpDesyncReport`, `MpDesyncAsk`, `MpDesyncNoReport`) are in cs, de, hu and pl. The reports - this
-      one and the launcher's - write the IPv4 addresses of the network lines `<address>`, and restart.cpp logs the
-      match key as `<key>`. `LOCOFIX_MP_EVILTEST=6` (tests) makes a desync at step 200.
+      problem report's files with `mp.txt`, its chat lines written out, and `mp_det.txt`) and offer it the way the
+      launcher's "Report a problem" does: the match ended (`MpDesync`, in cs, de, hu and pl), the zip's name and
+      the question about GitHub's page for a new issue (`report_question`), whose text names the desync, the side,
+      the map, the turn and step, the two hashes and asks for both players' zips in that one issue; then the game
+      ends. Until now the match went on after a desync, the two games showing two different matches, and only the
+      log said so. The reports - this one and the launcher's - write the IPv4 addresses of the network lines and a
+      host given by its name `<address>`, and restart.cpp logs the match key as `<key>`. `LOCOFIX_MP_EVILTEST=6` (tests) makes a desync at step 200.
   227. `LOCOFIX_MP_RAWFUZZ=<seed>[,<most a turn>]` (tests, `mp.cpp`): commands as a hostile game could put into its
       packets, of random fields (any type, army, argument count, tag and value: edge numbers, NaN, raw addresses,
       object and rail point numbers out of range) and the queue's own commands with bytes changed, plus chat packets

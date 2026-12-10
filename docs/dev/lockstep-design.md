@@ -292,10 +292,13 @@ In a match of the menu (`--mp-key`) a desync ends the match on both machines: ea
 the next step is in `mp_det.txt` each writes a report to the desktop, `OpenLocoland-desync-host-<date>.zip` or
 `OpenLocoland-desync-join-<date>.zip` (`report.cpp`: the files of the launcher's problem report - summary, LocoFix.log,
 error logs, edition, mods - with `mp.txt` and `mp_det.txt`; the user's folder written `<user>`, the IPv4 addresses
-of the network lines `<address>`, the match key `<key>`). A message box gives the report's path and asks the player
-to send the zip privately to the maintainers (a direct message on the project's Discord, not a public post: it holds
-the game's logs), and the other player theirs; after OK the game ends (no way back to the
-menu). The tests' matches (`--mp-host` / `--mp-join` without a key) only log a desync, as before;
+of the network lines and a host given by its name `<address>`, the match key `<key>`, and the players' chat lines of
+`mp.txt` only as `CHAT mine <n characters>`). Then the game does what the launcher's "Report a problem" does: a
+message box says the match ended because the two games stopped agreeing (`MpDesync`), names the zip and asks
+whether to open GitHub's page for a new issue (`report_question`); the page's text is filled in with "Multiplayer
+desync", the side (host or join), the map, the turn and step of the first desync, the two hashes, the problem
+report's facts and a request to attach both players' zips to that one issue - the player attaches the zip, nothing
+is sent by itself. Explorer opens with the zip selected and the game ends (no way back to the menu). The tests' matches (`--mp-host` / `--mp-join` without a key) only log a desync, as before;
 `LOCOFIX_MP_STRICT=1` ends any match at once. `LOCOFIX_MP_EVILTEST=6` (tests) adds 1 to this side's money at step
 200: a desync.
 

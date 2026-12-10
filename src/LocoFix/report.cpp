@@ -617,8 +617,10 @@ std::string url_encode(const std::string& utf8) {
     return out;
 }
 
-// The text of the GitHub issue: what to write, and the facts that are no one's personal data.
-std::wstring issue_url(const std::string& zip_name) {
+// The text of the GitHub issue: what to write, and the facts that are no one's personal data. `desync`: a network
+// match's desync (mp.cpp's facts: the side, the map, the turn and step, the two hashes) - the issue asks for both
+// players' zips.
+std::wstring issue_url(const std::string& zip_name, const std::string& desync = {}) {
     std::string edition, code;
     read_edition(edition, code);
     using RtlGetVersion_t = LONG(WINAPI*)(OSVERSIONINFOW*);
@@ -627,14 +629,22 @@ std::wstring issue_url(const std::string& zip_name) {
     if (rtl) rtl(&os);
     DWORD api = 0;
     reg_dword(HKEY_CURRENT_USER, REG_KEY, "GraphicsApi", api);
-    const std::string body = format(
-        "**What happened** (and what you expected instead):\n\n\n"
-        "**How to make it happen again** (the mission or map, the steps):\n\n\n"
-        "Please attach the zip from your desktop: %s\n\n"
-        "---\nOpenLocoland: %s\nGame: %s\nWindows: %lu.%lu.%lu\nGraphics cards: %s\nGraphics: %s\n",
-        zip_name.c_str(), LOCOFIX_VERSION, code.empty() ? "not recorded" : code.c_str(), os.dwMajorVersion, os.dwMinorVersion,
+    const std::string ask =
+        desync.empty()
+            ? format("**What happened** (and what you expected instead):\n\n\n"
+                     "**How to make it happen again** (the mission or map, the steps):\n\n\n"
+                     "Please attach the zip from your desktop: %s\n\n",
+                     zip_name.c_str())
+            : format("**Multiplayer desync**: the match ended because the two games stopped agreeing.\n\n"
+                     "**What the players did just before** (if you remember):\n\n\n"
+                     "Please attach the zips of BOTH players to this one issue - each player has one on the desktop "
+                     "(OpenLocoland-desync-host-... and OpenLocoland-desync-join-...). This one: %s\n\n",
+                     zip_name.c_str());
+    const std::string body = ask + format(
+        "---\n%sOpenLocoland: %s\nGame: %s\nWindows: %lu.%lu.%lu\nGraphics cards: %s\nGraphics: %s\n",
+        desync.c_str(), LOCOFIX_VERSION, code.empty() ? "not recorded" : code.c_str(), os.dwMajorVersion, os.dwMinorVersion,
         os.dwBuildNumber, g_card.empty() ? "?" : g_card.c_str(), api == 1 ? "DirectX 11" : api == 2 ? "DirectX 12" : api == 3 ? "LocoFixDraw (test)" : "Automatic");
-    const std::string url = std::string("?title=&body=") + url_encode(body);
+    const std::string url = std::string("?title=") + (desync.empty() ? "" : "Multiplayer%20desync") + "&body=" + url_encode(body);
     std::wstring w = NEW_ISSUE_URL;
     for (char c : url) w += static_cast<wchar_t>(static_cast<unsigned char>(c));
     return w;
@@ -705,6 +715,37 @@ std::string mask_addresses(const std::string& text) {
             }
         }
     }
+    // a host given by its name (JOIN GAME takes a name as well as an address): the word after these, up to the port
+    for (const char* mark : {"--mp-join ", "lan: joining ", "lan: joined "}) {
+        for (size_t at = out.find(mark); at != std::string::npos; at = out.find(mark, at + 1)) {
+            const size_t from = at + std::strlen(mark);
+            size_t to = from;
+            while (to < out.size() && out[to] != ':' && out[to] != ' ' && out[to] != '\r' && out[to] != '\n') ++to;
+            if (to > from && out.compare(from, to - from, "<address>") != 0) out.replace(from, to - from, "<address>");
+        }
+    }
+    return out;
+}
+
+// mp.txt for a report: the players' chat written out - each line as "CHAT mine <n characters>" (the game's own
+// system lines stay). The zip is attached to a public issue.
+std::string without_chat(const std::string& text) {
+    std::string out;
+    out.reserve(text.size());
+    for (size_t start = 0; start < text.size();) {
+        size_t end = text.find('\n', start);
+        end = end == std::string::npos ? text.size() : end + 1;
+        std::string line = text.substr(start, end - start);
+        start = end;
+        for (const char* kind : {"CHAT mine ", "CHAT theirs "}) {
+            const size_t n = std::strlen(kind);
+            if (line.compare(0, n, kind) != 0) continue;
+            size_t chars = line.size() - n;
+            while (chars && (line[n + chars - 1] == '\n' || line[n + chars - 1] == '\r')) --chars;
+            line = format("%s<%u characters>\n", kind, static_cast<unsigned>(chars));
+        }
+        out += line;
+    }
     return out;
 }
 
@@ -763,6 +804,31 @@ std::wstring write_zip(const std::vector<std::pair<std::string, std::string>>& f
     return path;
 }
 
+// report_question with the zip's name in it.
+std::wstring report_question_text(const std::string& zip_name) {
+    std::wstring question = text_of(
+        "report_question",
+        L"The report is on your desktop: %1\n\nOpen GitHub's page for a new problem report in your browser? You attach the zip "
+        L"there yourself - nothing is sent by itself.");
+    const size_t mark = question.find(L"%1");
+    if (mark != std::wstring::npos) question.replace(mark, 2, std::wstring(zip_name.begin(), zip_name.end()));
+    return question;
+}
+
+// After the player's answer: the zip's folder, and GitHub's page when the answer was yes.
+void answered(HWND owner, bool open, const std::wstring& path, const std::wstring& url) {
+    show_in_folder(path);
+    if (!open) {
+        patch::log("report: GitHub's page not opened (the player's answer)");
+        return;
+    }
+    const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+    const INT_PTR opened = reinterpret_cast<INT_PTR>(ShellExecuteW(owner, L"open", url.c_str(), nullptr, nullptr,
+                                                                   SW_SHOWNORMAL));
+    if (SUCCEEDED(com)) CoUninitialize();
+    patch::log("report: GitHub's new issue page %s", opened > 32 ? "opened in the browser" : "did not open");
+}
+
 // The report: the zip on the desktop, the question about GitHub's page, the zip's folder opened.
 void make_report(HWND dialog) {
     std::string zip_name;
@@ -777,26 +843,12 @@ void make_report(HWND dialog) {
         return;
     }
     // the question first, then the folder: an Explorer window opened before it covered the question
-    std::wstring question = text_of(
-        "report_question",
-        L"The report is on your desktop: %1\n\nOpen GitHub's page for a new problem report in your browser? You attach the zip "
-        L"there yourself - nothing is sent by itself.");
-    const size_t mark = question.find(L"%1");
-    if (mark != std::wstring::npos) question.replace(mark, 2, std::wstring(zip_name.begin(), zip_name.end()));
+    const std::wstring question = report_question_text(zip_name);
     const std::wstring url = issue_url(zip_name);   // no name, no path: it can be in the log
     patch::log("report: GitHub's page asked about: %ls", url.c_str());
     const bool open = MessageBoxW(dialog, question.c_str(), L"OpenLocoland",
                                   MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2 | MB_SETFOREGROUND) == IDYES;
-    show_in_folder(path);
-    if (!open) {
-        patch::log("report: GitHub's page not opened (the player's answer)");
-        return;
-    }
-    const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
-    const INT_PTR opened = reinterpret_cast<INT_PTR>(ShellExecuteW(dialog, L"open", url.c_str(), nullptr, nullptr,
-                                                                   SW_SHOWNORMAL));
-    if (SUCCEEDED(com)) CoUninitialize();
-    patch::log("report: GitHub's new issue page %s", opened > 32 ? "opened in the browser" : "did not open");
+    answered(dialog, open, path, url);
 }
 
 // ---- the launcher ----
@@ -952,13 +1004,38 @@ void __cdecl log_write(void* log, const char* format, ...) {
 }  // namespace
 
 // mp.cpp, after a desync: the report as OpenLocoland-desync-<host|join>-<date>.zip on the desktop - the problem report's
-// files with the match's mp.txt and mp_det.txt (the hash of every step, the state of the step after the desync); the
-// side in the name tells the two players' reports apart in one issue. Its path; empty when it could not be written.
-std::wstring desync_report(bool hosting) {
+// files with the match's mp.txt (the players' chat written out) and mp_det.txt (the hash of every step, the state of
+// the step after the desync); the side in the name tells the two players' reports apart in one issue. Then what the
+// launcher's "Report a problem" does: `ended` (the match ended, in the player's language) and report_question - GitHub's
+// page for a new issue, its text filled in with `facts` and a request for both players' zips; the player attaches the
+// zip there, nothing is sent by itself - and the zip's folder. `ask` false (LOCOFIX_MP_NOBOX=1, the tests): no question,
+// the page's address only in LocoFix.log.
+void desync_report(bool hosting, const std::string& facts, const std::wstring& ended, bool ask) {
     std::string zip_name;
     DWORD error = 0;
-    return write_zip(report_files({"mp.txt", "mp_det.txt"}), hosting ? "OpenLocoland-desync-host" : "OpenLocoland-desync-join",
-                     zip_name, error);
+    auto files = report_files({"mp.txt", "mp_det.txt"});
+    for (auto& file : files)
+        if (file.first == "mp.txt") file.second = without_chat(file.second);
+    const std::wstring path =
+        write_zip(files, hosting ? "OpenLocoland-desync-host" : "OpenLocoland-desync-join", zip_name, error);
+    std::wstring text = ended + L"\n\n";
+    if (path.empty()) {
+        std::wstring failed = text_of("report_failed", L"The report could not be written to the desktop (error %1).");
+        const size_t mark = failed.find(L"%1");
+        if (mark != std::wstring::npos) failed.replace(mark, 2, std::to_wstring(error));
+        if (ask) MessageBoxW(nullptr, (text + failed).c_str(), L"OpenLocoland", MB_OK | MB_ICONWARNING | MB_TOPMOST | MB_SETFOREGROUND);
+        return;
+    }
+    text += report_question_text(zip_name);
+    const std::wstring url = issue_url(zip_name, patch::mask_user(facts));   // no name, no path: it can be in the log
+    patch::log("report: GitHub's page asked about: %ls", url.c_str());
+    if (!ask) {
+        patch::log("report: no question (LOCOFIX_MP_NOBOX=1) - GitHub's page not opened");
+        return;
+    }
+    const bool open = MessageBoxW(nullptr, text.c_str(), L"OpenLocoland",
+                                  MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2 | MB_TOPMOST | MB_SETFOREGROUND) == IDYES;
+    answered(nullptr, open, path, url);
 }
 
 // At the start of LocoFix.log (locofix.cpp, before the exe is looked at).
