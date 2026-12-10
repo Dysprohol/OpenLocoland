@@ -958,13 +958,15 @@ older map gets the rest with CONVERT in the Arrivals panel.
   settings' TRANSPORT can make bringing it somewhere the mission's goal.
   A car goes on the track under the cursor (where two tracks are near, the nearer one). Near a
   train's end on that track (put right at its last car, almost touching it), or dropped right beside the train's last car, it
-  is coupled to it - when the train is of the army chosen for the car; by a train of another army the car stands
+  is coupled to it. With the army left at **AS IN THE MISSIONS** it joins the train in the train's army, whatever
+  the missions give that car (a Nuclear Mortar behind your own engine is yours); with an army you chose (the
+  **ARMY** row, `A`, the bar's marker) it joins only a train of that army, and by a train of another army it stands
   alone, in the army you chose.
   Make the enemy's train: choose **ENEMY** in the palette's **ARMY** row (or `A` while placing, or `A`
   on the placed train), then place a locomotive and a gun car. The army you choose is one for everything
   you place - both palettes and the bar's factory, repair point, fort and mining plant - and stays when
   you take another tool; **AS IN THE MISSIONS** gives each object the army the missions give it (vehicles:
-  ours).
+  mostly ours; a car put at a train's end takes the train's).
   - `U` uncouples in front of the selected car, `Shift+U` behind it; nothing moves. The car's panel (right
     click) also has **BOTH SIDES**, and then the car stands alone.
   - `C` couples it to the train met along the same track (not one on a parallel track). The panel's

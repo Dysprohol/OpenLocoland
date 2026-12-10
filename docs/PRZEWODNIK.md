@@ -938,12 +938,14 @@ przyciskiem PRZESTAW w panelu przyjazdów).
 
   Wagon staje na torze pod kursorem (gdy blisko są dwa tory - na bliższym), a postawiony blisko końca
   pociągu na tym samym torze (tuż przy ostatnim wagonie, prawie na styk) albo tuż obok jego ostatniego wagonu
-  dołącza się do niego - jeśli pociąg jest tej armii, którą wybrałeś dla wagonu; przy pociągu innej armii wagon
-  stoi osobno, w wybranej armii. Zrób pociąg wroga: wybierz **WROG** w wierszu
+  dołącza się do niego. Przy armii zostawionej na **JAK W MISJACH** wagon wchodzi do pociągu w jego armii, cokolwiek
+  dają mu misje (Nuclear Mortar za twoją lokomotywą jest twój); przy armii wybranej przez ciebie (wiersz **ARMIA**,
+  `A`, znacznik na pasku) dołącza tylko do pociągu tej armii, a przy pociągu innej armii stoi osobno, w wybranej
+  armii. Zrób pociąg wroga: wybierz **WROG** w wierszu
   **ARMIA** palety (albo naciśnij `A` przy stawianiu lub na postawionym pociągu) i postaw lokomotywę i
   działo. Wybrana armia jest jedna dla wszystkiego, co stawiasz - obu palet oraz fabryki, punktu
   naprawczego, fortu i kopalni z paska - i zostaje, gdy bierzesz inne narzędzie; **JAK W MISJACH** daje
-  każdemu obiektowi armię, jaką ma w misjach (pojazdom naszą). Pociąg bez **lokomotywy** nie pojedzie. Na zaznaczonym wagonie:
+  każdemu obiektowi armię, jaką ma w misjach (pojazdom przeważnie naszą; wagon postawiony przy końcu pociągu - armię pociągu). Pociąg bez **lokomotywy** nie pojedzie. Na zaznaczonym wagonie:
   - `U` odczepia przed nim, `Shift+U` za nim (nic się przy tym nie przesuwa); panel wagonu (prawy klik)
     ma jeszcze **Z OBU STRON** i wtedy wagon zostaje sam,
   - `C` doczepia go do pociągu spotkanego wzdłuż tego samego toru (nie na torze obok); wiersz **DOCZEP**

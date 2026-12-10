@@ -1398,15 +1398,25 @@ at its rail points, which lie up to a link past its end (37.5 on a vertical trac
 track or branch": measured on four straight tracks, a train of three each way, a car clicked every 4 - 5 px from each
 end coupled up to 33 at one end and 45 or 48 at the other on a vertical track, cars matched at 38 - 48 being refused
 there (the maintainer could not add a car at a train's top end), and up to 35 - 38 on the diagonals; now at all 16 ends
-the farthest click coupled lies at 33 - 36 and the nearest one left alone at 37 - 40. Only a train of the
-army the car is placed with is coupled to (`couples_with`: `place_army`, the palette's ARMY row, A, the bar's marker,
-or the missions' army with AS IN THE MISSIONS): next to a train of another army the car stands alone in its own army
-and the status line says so ("Gun: placed as enemy - not coupled to the train of VID 25 (ours)", `StatusCarOtherArmy`),
-and a spot on that train's end car, closer than 44 px to its middle (`CAR_APART`), is refused ("a car of a train
-stands here", or `WhyCarOtherArmy` where the end is met along the rails). Until 2026-12-03 the car was coupled and
-took the train's army whatever was chosen, and the preview showed it so (changes.md 150; the maintainer: switching
-the army of the object placed stopped working - his log has an enemy gun car and an enemy gear platform put behind
-his own engine and placed as his own). A whole train changes its army with A on it. The selected car's train: U uncouples
+the farthest click coupled lies at 33 - 36 and the nearest one left alone at 37 - 40. The army decides
+which trains a car joins (`couples_with`). With the army left to the game - the palette's ARMY row, or the bar's
+marker, at AS IN THE MISSIONS (`army_left_to_game`) - a car placed at a train's end is coupled to it and takes the
+train's army, whatever army the missions give its type: the preview shows it in the train's colours at the coupled
+spot and the status line says so ("Nuclear Mortar: joins the train of VID 20, placed as ours", `StatusCarJoins`;
+after the click `MsgCarJoined`). The missions give some vehicles to the enemy (the Nuclear Mortar 75, VID 62) or the
+neutrals (the Goods Car 95 and four other civil and supply cars), and from 2026-12-03 to 2026-12-10 that army counted
+as chosen: the maintainer's Nuclear Mortar put behind his own engine and gear platform stood alone as the enemy's
+(changes.md 243). An army chosen on purpose - the ARMY row, the marker or A set to OURS, ENEMY, NEUTRAL or PIRATES
+(A while placing sets the row) - is kept: the car is coupled only to a train of that army, and next to a train of
+another one it stands alone in it and the status line says so ("Gun: placed as enemy - not coupled to the train of
+VID 25 (ours)", `StatusCarOtherArmy`), and a spot on that train's end car, closer than 44 px to its middle
+(`CAR_APART`), is refused ("a car of a train stands here", or `WhyCarOtherArmy` where the end is met along the
+rails). Until 2026-12-03 the car was coupled and took the train's army whatever was chosen, and the preview showed it
+so (changes.md 150; the maintainer: switching the army of the object placed stopped working - his log has an enemy
+gun car and an enemy gear platform put behind his own engine and placed as his own). Cars come only from the
+palettes (the All objects palette hands a car to the Vehicles entry); a paste or Ctrl+D lays copied cars as they
+were copied, coupled to each other and in their own armies, and joins no train. A whole train changes its army with
+A on it. The selected car's train: U uncouples
 the car from the car in front (the car and those behind it are a new train), Shift+U from the car
 behind it (the car and those in front stay, the rest is the new train) - nothing is laid again: every
 car keeps its place and ends; the panel's UNCOUPLE row shows IN FRONT OF IT (U) / BEHIND IT (SHIFT+U)

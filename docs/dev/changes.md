@@ -2526,6 +2526,24 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       `layer.ini` and the settings OpenLocoland used up to v0.2.14), then the layer listed and picked
       (`draw_voodoo.cpp`, `options.cpp`, `draw_gateway.cpp` `draw_layer_relist`; engine.md "Adding dgVoodoo2 from the
       launcher"). Nothing is downloaded or run by us; a dgVoodoo2 already there is replaced only after a question.
+  243. a car placed at a train's end in the editor with the army left to the game (the palette's ARMY row or the bar's
+      marker at AS IN THE MISSIONS) joins that train and takes its army (`editor_edit.cpp` `army_left_to_game`,
+      `couples_with`, `place_car`; editor-ground.md "Trains, the vehicles' palette, patrols"; the maintainer,
+      2026-12-10: "it still does not understand that I want to put something into the train, it was meant to work in
+      every direction"). Since change 150 the army the missions give a type counted as chosen, and the missions give
+      some vehicles to the enemy (the Nuclear Mortar 75, VID 62) or the neutrals (the Goods Car 95 and four more): his
+      Nuclear Mortar put behind his own engine and gear platform on SkyIslands stood alone as the enemy's - the
+      reach at the ends was not the cause. The preview shows the car in the train's colours at the coupled spot and
+      the status line says "Nuclear Mortar: joins the train of VID 20, placed as ours" (`StatusCarJoins`, after the
+      click `MsgCarJoined`). An army chosen on purpose (OURS, ENEMY, NEUTRAL or PIRATES in the ARMY row, with A or
+      the marker) is kept as change 150 made it: coupled only to a train of that army, else alone. In the test rig
+      (couple4.map's four straight lines at rail level 76, each with a train of two facing either way - the eight rail
+      directions -, a Nuclear Mortar with the army left clicked 24, 32 and 44 beyond each end): coupled in the train's army at every end while the gap
+      to the end car was at most 9 - 12, alone at 13 - 14 and more, the same on all 16 ends (the reach of 36 as
+      2026-12-09 made it); on his SkyIslands both ends of a train on the raised diagonal track and on the bridge
+      coupled. With ENEMY chosen, or A pressed, the Mortar stood alone; OURS chosen at our train and the army left at an
+      enemy train coupled (a gun car placed as the enemy's); Undo took the car out and the train was of two again; a
+      save and load kept the train of three whole, the Mortar in army 0.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

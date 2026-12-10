@@ -2870,15 +2870,21 @@ struct CarPlan {
     uint8_t* met = nullptr;            // the car met first along the rails from the spot, however far its end (plan_car)
 };
 
-// A car placed couples only to a train of the army it is placed with (place_army: the palette's ARMY row, A, the
-// bar's marker, or with AS IN THE MISSIONS the army the missions give it - what the status line names when it is
-// picked): a train's end of another army nearby leaves it standing alone in its own army. Until 2026-12-03 it was
-// coupled and took the train's army whatever was chosen, its picture under the cursor too (the maintainer:
-// "switching the colour stopped working for the choice of the army of the object being placed" - an enemy gun car
-// and an enemy gear platform put behind his own engine came out his own, green; with the reach of 140 px of
-// 2026-12-02 nearly every car put on a track with trains did). A whole train changes its army with A on it.
+// A car placed at a train's end couples to it and takes its army when the army was left to the game (the palette's
+// ARMY row, the bar's marker at AS IN THE MISSIONS - army_left_to_game): the missions give some types to the enemy or
+// the neutrals (the Nuclear Mortar, the Goods Car), and such a car put behind the author's own engine stood alone in
+// the enemy's army (the maintainer, 2026-12-10: "it does not understand that I want to add it to the train"). An army
+// chosen on purpose (the ARMY row, A, the marker set to OURS, ENEMY, NEUTRAL or PIRATES) is kept: the car couples only
+// to a train of that army, and by a train of another one it stands alone in it. Until 2026-12-03 every car was coupled
+// and took the train's army whatever was chosen, its picture under the cursor too (the maintainer: "switching the
+// colour stopped working for the choice of the army of the object being placed" - an enemy gun car and an enemy gear
+// platform put behind his own engine came out his own, green); from then to 2026-12-10 the army the missions give a
+// type counted as chosen. A whole train changes its army with A on it.
 constexpr float CAR_APART = 44;   // a car placed apart from a train's end car: their middles at least about a car's length (48) apart
-bool couples_with(uint8_t* train_car) { return army_of(train_car) == place_army(); }
+// The army of what is placed was left to the game: a palette's pick (cars are the Vehicles palette's) with its ARMY
+// row at AS IN THE MISSIONS (-1). A sets the row (next_army), the marker steps it, so both count as chosen.
+bool army_left_to_game() { return is_palette(entry()) && panel_palette_army(palette_of(entry())) < 0; }
+bool couples_with(uint8_t* train_car) { return army_left_to_game() || army_of(train_car) == place_army(); }
 
 // The car under the cursor goes onto the link nearest to it (track_spot) - where two tracks are within
 // reach, the nearer one -, and couples to the free end of the train met first along the rails from
@@ -3117,6 +3123,7 @@ void commit_cars(const UiText& what, const std::vector<uint8_t*>& cars, const st
 }
 
 uint8_t* create(int nvid, float x, float y, float z, int direction, int army);
+void faction_behave(uint8_t* o);   // below
 
 void place_car(POINT mouse) {
     const int nvid = place_nvid();
@@ -3145,6 +3152,7 @@ void place_car(POINT mouse) {
     patch::log("edit: car VID %d placed on the link %s - %s (%.1f px from the cursor, the next link apart %.1f px): %s", nvid,
                dot_name(p.spot.from).c_str(), dot_name(p.spot.to).c_str(), p.spot.gap, p.spot.next, car_dots_text(o).c_str());
     UiText refused;
+    bool joined = false;   // coupled in the train's army, not the one the missions give the type
     if (p.other_army)
         patch::log("edit: car VID %d placed alone in army %d - the train of VID %d there is army %d", nvid, place_army(),
                    nvid_of(p.other_army), army_of(p.other_army));
@@ -3181,7 +3189,13 @@ void place_car(POINT mouse) {
         } else {
             patch::log("edit: car VID %d coupled to VID %d, %.0f px along the rails: %s", nvid, nvid_of(p.couple_to), p.couple_cost,
                        car_dots_text(o).c_str());
-            if (army_of(o) != army_of(p.couple_to)) act(o, ACT_SET_ARMY, army_of(p.couple_to));
+            if (army_of(o) != army_of(p.couple_to)) {   // the army left to the game: the train's (couples_with)
+                patch::log("edit: car VID %d takes the train's army %d (the army left as in the missions: %d)", nvid, army_of(p.couple_to),
+                           army_of(o));
+                act(o, ACT_SET_ARMY, army_of(p.couple_to));
+                faction_behave(o);
+                joined = true;
+            }
         }
     }
     occupy_all();
@@ -3190,6 +3204,9 @@ void place_car(POINT mouse) {
     g_selection = group_of(o);
     const size_t length = train_of(o).size();
     if (refused.english[0]) MESSAGE("MsgCarNotCoupled", "placed VID %d alone - not coupled: %s", nvid, refused.get());
+    else if (joined)
+        MESSAGE("MsgCarJoined", "%s: joined the train, placed as %s - a train of %u", place_label(), army_name(army_of(o)),
+                static_cast<unsigned>(length));
     else
         MESSAGE("MsgCarPlaced", "placed VID %d at %.0f,%.0f direction %d army %d - a train of %u", nvid, at<float>(o, O_X),
                 at<float>(o, O_Y), at<int>(o, O_DIRECTION), army_of(o), static_cast<unsigned>(length));
@@ -20699,8 +20716,12 @@ void draw_overlay() {
                                p.couple_to ? army_of(p.couple_to) : place_army());
                 if (p.couple_to) {
                     circle(p.couple_to, 1);
-                    g_place_status = ui_printf(ui_format("StatusCarCouples", "%s: coupled to the train of VID %d"), place_label(),
-                                               nvid_of(p.couple_to));
+                    if (army_of(p.couple_to) != place_army())   // the army left to the game: it joins in the train's (couples_with)
+                        g_place_status = ui_printf(ui_format("StatusCarJoins", "%s: joins the train of VID %d, placed as %s"), place_label(),
+                                                   nvid_of(p.couple_to), army_name(army_of(p.couple_to)));
+                    else
+                        g_place_status = ui_printf(ui_format("StatusCarCouples", "%s: coupled to the train of VID %d"), place_label(),
+                                                   nvid_of(p.couple_to));
                 } else if (p.other_army) {   // the army chosen is kept: the train's end there is another army's
                     g_place_status = ui_printf(ui_format("StatusCarOtherArmy", "%s: placed as %s - not coupled to the train of VID %d (%s)"),
                                                place_label(), army_name(place_army()), nvid_of(p.other_army), army_name(army_of(p.other_army)));
