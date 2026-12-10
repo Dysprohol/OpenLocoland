@@ -3336,7 +3336,7 @@ std::vector<uint8_t*> dots_around(uint8_t* c, float reach) {
 // car as it faced), checked by lay_problem (`allowed`: the points it may take; the cars' own are added). On a problem
 // every car is put back as it was and the reason comes back; else the cars brought in have the staying train's army
 // and the train one order (settle_order). Not a step of the history: the caller commits it with what else it did.
-UiText join_trains(uint8_t* stay, bool at_front, const std::vector<uint8_t*>& incoming, std::vector<uint8_t*> allowed) {
+UiText join_one_way(uint8_t* stay, bool at_front, const std::vector<uint8_t*>& incoming, std::vector<uint8_t*> allowed) {
     const std::vector<uint8_t*> everyone = all_cars();
     const std::vector<State> was = states(everyone);
     const std::vector<uint8_t*> staying = train_of(stay);
@@ -3365,6 +3365,36 @@ UiText join_trains(uint8_t* stay, bool at_front, const std::vector<uint8_t*>& in
         if (army_of(k) != army_of(stay)) act(k, ACT_SET_ARMY, army_of(stay));
     settle_order(joined, has, order);
     occupy_all();
+    return {};
+}
+
+bool end_toward(uint8_t* c, uint8_t* n);   // below
+
+// Two trains joined, `incoming` (cars from the end that couples) brought to the end of `stay`'s train (at its front
+// or rear). The engine lays a brought car along the way a switch is set, so a train standing on a switch's other
+// branch could not be brought to a train on the stem ("a car would go onto another track or branch"), while the
+// same two trains coupled the other way round - C from the branch's car brought the stem's train (rig 2026-12-10,
+// a train across a switch). So when the one way is refused, `stay`'s train is laid behind the incoming one instead:
+// the same cars on the same rails, each car's place moved at most by the gap, and the result is kept as the one way
+// gives it - one train in `stay`'s army, the order by the rule above (the staying train's, else the incoming one's).
+UiText join_trains(uint8_t* stay, bool at_front, const std::vector<uint8_t*>& incoming, std::vector<uint8_t*> allowed) {
+    const int army = army_of(stay);
+    Order order;
+    const bool has = first_order(train_of(stay), order) || first_order(incoming, order);
+    const UiText why = join_one_way(stay, at_front, incoming, allowed);
+    if (!why.english[0] || incoming.empty()) return why;
+    uint8_t* other = incoming.front();
+    const std::vector<uint8_t*> theirs = train_of(other);
+    const bool other_front = theirs.size() == 1 ? end_toward(other, stay) : other == theirs.front();
+    std::vector<uint8_t*> mine = train_of(stay);
+    if (mine.front() != stay) std::reverse(mine.begin(), mine.end());
+    if (join_one_way(other, other_front, mine, allowed).english[0]) return why;
+    const std::vector<uint8_t*> joined = train_of(stay);
+    for (uint8_t* k : joined)
+        if (army_of(k) != army) act(k, ACT_SET_ARMY, army);
+    settle_order(joined, has, order);
+    patch::log("edit: the train of VID %d could not be laid behind VID %d (%s) - the train of VID %d was laid behind it instead",
+               nvid_of(other), nvid_of(stay), why.english, nvid_of(stay));
     return {};
 }
 
