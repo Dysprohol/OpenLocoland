@@ -91,6 +91,7 @@
 #           command and goal) and the level's events (win, loss, level change) to logs\record.txt
 #           (LOCOFIX_RECORD, src/LocoFix/recorder.cpp); -Seed n gives the game's random numbers the seed n at
 #           every level load instead of the time (LOCOFIX_RECORD_SEED)
+# -Env      more environment for the game, "NAME=value,..." - e.g. "LOCOFIX_TEST_WORLD_FLAGS=400" (every unit's bars)
 # -Visible  run on the user's desktop as before. Without it a run is quiet: the script starts itself
 #           again on a Win32 desktop of its own (CreateDesktop), so neither the start window nor the
 #           game's window comes up, takes the focus or gets a taskbar button on the user's screen, and
@@ -104,7 +105,7 @@
 # If the full screen box is disabled and the test should run in a window, the game is
 # closed without clicking OK - so the display mode is not switched.
 param([string]$Exe = (Join-Path (Split-Path (Split-Path $PSScriptRoot)) "Locoland\Locoland.exe"), [int]$Wait = 60, [string]$Shot = "", [int]$ClickOk = 0, [switch]$Screen, [int]$SetFull = -1, [string]$Steps = "", [string]$WaitFor = "", [int]$LogWait = 60, [string]$Language = "", [string]$Map = "", [switch]$LastShotOnly, [switch]$Menu, [switch]$Editor, [switch]$Visible,
-      [string]$Resolution = "1024x768", [int]$Cheats = 0, [int]$UnlockMissions = 0, [int]$FrameLimit = 60, [int]$FpsCounter = 0, [string]$Reg = "", [switch]$ResetTestKey, [string]$TestScreen = "", [string]$PickMode = "", [string]$TestDpi = "", [switch]$Ask, [int]$Record = 0, [string]$Seed = "")
+      [string]$Resolution = "1024x768", [int]$Cheats = 0, [int]$UnlockMissions = 0, [int]$FrameLimit = 60, [int]$FpsCounter = 0, [string]$Reg = "", [switch]$ResetTestKey, [string]$TestScreen = "", [string]$PickMode = "", [string]$TestDpi = "", [switch]$Ask, [int]$Record = 0, [string]$Seed = "", [string]$Env = "")
 Add-Type @"
 using System; using System.Runtime.InteropServices; using System.Text;
 public class W {
@@ -261,6 +262,11 @@ if ($TestScreen) { $env:LOCOFIX_TEST_SCREEN = $TestScreen }
 if ($TestDpi) { $env:LOCOFIX_TEST_DPI = $TestDpi }
 if ($Record -gt 0) { $env:LOCOFIX_RECORD = "$Record" } else { Remove-Item Env:LOCOFIX_RECORD -ErrorAction SilentlyContinue }
 if ($Seed) { $env:LOCOFIX_RECORD_SEED = $Seed } else { Remove-Item Env:LOCOFIX_RECORD_SEED -ErrorAction SilentlyContinue }
+# -Env: more environment of the game, "NAME=value,NAME=value" (LOCOFIX_TEST_... switches of test mode)
+foreach ($pair in ($Env -split ',' | Where-Object { $_ -match '=' })) {
+  $n, $v = $pair -split '=', 2
+  if (-not $envBefore.ContainsKey($n)) { $envBefore[$n] = [Environment]::GetEnvironmentVariable($n, "Process") }
+  [Environment]::SetEnvironmentVariable($n, $v, "Process") }
 $p = Start-Process @start
 Remove-Item Env:LOCOFIX_TEST_SCREEN, Env:LOCOFIX_TEST_DPI -ErrorAction SilentlyContinue   # the game has its copy
 function Get-Wins { $script:wins = New-Object System.Collections.ArrayList
@@ -484,6 +490,16 @@ if ($Steps) {
       $goal = if ($flagman -ne 0) { & $obj ([long][W]::Rd($p.Id, $flagman + 0x3c)) } else { "-" }
       $command = if ($flagman -ne 0) { (([W]::Rd($p.Id, $flagman + 0x28)) -shr 2) -band 0x1f } else { "-" }
       "Cursor: type={0} under={1} flagman goal={2} command={3}" -f [W]::Rd($p.Id, [long][W]::Rd($p.Id, 0x4a9d44) + 0x48), (& $obj $under), $goal, $command
+      # the train of the flagman (else of the unit under the cursor), car by car from the first (Engine prevCar +0xa4,
+      # nextCar +0xa8; a car's VID has spriteClass 0x15): VID/army behave hp ammo (Unit.behave +0x8c, hp +0x54, ammo +0x80 / 64)
+      $car = if ($flagman -ne 0) { $flagman } else { $under }
+      if ($car -ne 0 -and ([W]::Rd($p.Id, [long][W]::Rd($p.Id, $car + 0x1c) + 0x10)) -eq 0x15) {
+        for ($i = 0; $i -lt 200 -and ([long][W]::Rd($p.Id, $car + 0xa4)) -ne 0; $i++) { $car = [long][W]::Rd($p.Id, $car + 0xa4) }
+        $cars = @(); for ($i = 0; $i -lt 40 -and $car -ne 0; $i++) {
+          $cars += "{0}/{1} beh={2} hp={3} ammo={4}" -f [W]::Rd($p.Id, [long][W]::Rd($p.Id, $car + 0x1c) + 4), ((([W]::Rd($p.Id, $car + 0x28)) -shr 10) -band 3), [W]::Rd($p.Id, $car + 0x8c), [W]::Rd($p.Id, $car + 0x54), [Math]::Floor([W]::Rd($p.Id, $car + 0x80) / 64)
+          $car = [long][W]::Rd($p.Id, $car + 0xa8) }
+        "Train: " + ($cars -join "; ")
+      } else { "Train: -" }
     } elseif ($vk -eq 't') {
       # the tooltip under the virtual cursor: MouseTip_Update 0x4257f0 keeps the current
       # tip text in the String at 0x4a9d58, so a test can check that a hover hit the
