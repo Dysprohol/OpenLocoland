@@ -1100,6 +1100,7 @@ std::string renumber_script(const std::string& data, std::vector<std::string>& c
 }
 
 std::map<std::string, std::string> g_plain_seen;   // a map's script (lower case) -> its plain numbers' lines last said
+std::map<std::string, std::string> g_plain_first;  // the numbers and their lines' code -> the script they were said for
 
 // A map's own script (a .lgc beside a .map of its name) that writes a mod's type as a plain number (mods_merge.h
 // plain_type_numbers): a line each in logs\mods.txt - the number, whose it was when the map was saved (the map's .mods)
@@ -1148,11 +1149,20 @@ void plain_numbers_lines(const std::string& rel, const std::string& data) {
                         p.source + ") - " + whose + "; a mod's type has another number in another game: write it by name, GetModVid(\"" +
                         named + "\") or " + num + "/*" + named + "*/");
     }
-    std::string said;
+    std::string said, same;
     for (const std::string& l : lines) said += l + "\n";
+    for (const mods_merge::PlainNumber& p : found) same += std::to_string(p.number) + " " + p.source + "\n";
     std::string& seen = g_plain_seen[lower_path(rel)];
     if (seen == said) return;
     seen = said;
+    // Run the level's copy (maps\_run, its .mods written with this game's numbers) or another copy of a script already
+    // said: one line, the other one's lines say whose each number was
+    std::string& first = g_plain_first[same];
+    if (!found.empty() && !first.empty() && lower_path(first) != lower_path(rel)) {
+        map_line(rel + ": the same " + std::to_string(found.size()) + " plain numbers of mods' types as " + first + " (above)");
+        return;
+    }
+    if (!found.empty() && first.empty()) first = rel;
     const size_t most = 20;
     for (size_t k = 0; k < lines.size() && k < most; ++k) map_line(lines[k]);
     if (lines.size() > most) map_line(rel + ": " + std::to_string(lines.size() - most) + " more such numbers");

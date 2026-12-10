@@ -695,7 +695,11 @@ whose it is in this game or that none has it - and the two ways to write it ("ma
 2304: 1306 is a plain number where a type's number goes (int tile_vid = 1306;) - the map's .mods:
 test-plants:sea_water when it was saved; in this game 1314; ... write it by name, GetModVid("test-plants:sea_water") or
 1306/*test-plants:sea_water*/"); in the author's own game too, where the numbers still agree. At most 20 lines a script,
-said again only when they change. Only said: the script runs as written. Measured on 1234 scripts at hand (the
+said again only when they change. Run the level's copy (`maps\_run`) gets one line when its numbers are the held map's
+("maps\_run\_run.lgc: the same 7 plain numbers of mods' types as maps\SeaShoreTest\SeaShoreTest.lgc (above)"): its
+`.mods` is written with this game's numbers, so the map's own lines are the ones that know whose each number was - and
+once the editor has saved such a map in another game, its `.mods` has this game's numbers too and the lines can only
+say whose a number is here. Only said: the script runs as written. Measured on 1234 scripts at hand (the
 game's missions and their includes, OpenLocoland's and players' maps): only the two maps of that author have such a
 number - 11 lines, every one a type; in other places of the same scripts the pool's numbers are coordinates (`SetPushLine(1966,
 1476, ...)`, `#define ATA_STAND0_X 1882`) and are not taken. A comparison `GetUnitVid(u) == 1307` is not taken either
