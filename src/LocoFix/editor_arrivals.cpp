@@ -42,6 +42,7 @@ void edit_commit_arrivals(const UiText& what, const ArrivalsState& before);
 void edit_convert_arrivals();
 bool edit_reinforcement_marker(int& x, int& y, int& z);
 void edit_pick_arrival(int what);   // 1 the entry, 2 the task's point (a patrol's second next)
+void edit_pick_new_arrival();       // + NEW: the entry picked first, then arrivals_new_at
 int edit_entry_state(int arrival);  // 0 on the map, 1 its entry line is there, 2 none yet, -1 no track there
 void edit_add_entry_line(int arrival);
 bool edit_entry_lights(int arrival, POINT& at);   // the pair of posts on the entry's way in
@@ -70,6 +71,8 @@ Screen g_screen = Screen::List;
 int g_selected = 0, g_list_page = 0, g_template_page = 0;
 int g_car = -1, g_first_car = 0;   // the train's chosen car (-1 none), the first one shown
 int g_insert_at = -1;              // where the Vehicles palette's car goes in (-1: at the end)
+bool g_new = false;                // the templates are the train of an arrival + NEW just made: a pick or a step
+                                   // back goes to the list
 float g_cw = 8, g_ch = 13;
 float g_px = 0, g_py = 0;   // the picture's middle
 
@@ -333,19 +336,9 @@ void draw_list_screen() {
         const std::string limit = ai_limit();
         if (!limit.empty()) put(g_px + LEFT, g_py + BOTTOM - ROW, limit);
     }
-    // + NEW, COPY n, DELETE n (the arrival opened last), the pages
-    float x = put(g_px + LEFT, g_py + BOTTOM, ui_text("ArrNew", "+ NEW"), false, [] {
-        change_all({"OpArrivalAdd", "add arrival"}, [](ArrivalsState& s) {
-            Arrival a;
-            a.cars = {5, 20, 20};
-            if (!s.list.empty()) {   // at the entry of the chosen one
-                const Arrival& p = s.list[(std::max)(0, (std::min)(g_selected, static_cast<int>(s.list.size()) - 1))];
-                a.x = p.x, a.y = p.y, a.z = p.z, a.entry = p.entry;
-            }
-            s.list.push_back(a);
-            open_arrival(static_cast<int>(s.list.size()) - 1);
-        });
-    });
+    // + NEW (its entry picked on the map first, then its train: arrivals_new_at), COPY n, DELETE n (the arrival
+    // opened last), the pages
+    float x = put(g_px + LEFT, g_py + BOTTOM, ui_text("ArrNew", "+ NEW"), false, [] { edit_pick_new_arrival(); });
     if (valid()) {
         x = put(x + g_cw, g_py + BOTTOM, ui_printf(ui_format("ArrCopyN", "COPY %d"), g_selected + 1), false, [] {
             change_all({"OpArrivalCopy", "copy arrival"}, [](ArrivalsState& s) {
@@ -578,15 +571,22 @@ void draw_templates_screen() {
         put(g_px + LEFT + 2 * g_cw, y, fit(mission_author_train_name(t[i]), g_px + LEFT + 2 * g_cw, UI_CLICKABLE_EXTRA), false, [i] {
             const std::vector<int> cars = mission_author_trains()[i].cars;
             change({"OpArrivalTemplate", "arrival template"}, [cars](Arrival& r) { r.cars = cars; });
-            g_screen = Screen::Arrival;
+            g_screen = g_new ? Screen::List : Screen::Arrival;
+            g_new = false;
         });
         y += ROW;
     }
+    float x = g_px + LEFT;
     if (pages > 1) {
-        float x = put(g_px + LEFT, g_py + BOTTOM, "<", false, [] { --g_template_page; });
+        x = put(x, g_py + BOTTOM, "<", false, [] { --g_template_page; });
         x = put(x, g_py + BOTTOM, ui_printf("%d/%d", g_template_page + 1, pages));
-        put(x, g_py + BOTTOM, ">", false, [pages] { g_template_page = (std::min)(pages - 1, g_template_page + 1); });
+        x = put(x, g_py + BOTTOM, ">", false, [pages] { g_template_page = (std::min)(pages - 1, g_template_page + 1); }) + g_cw;
     }
+    if (g_new)   // a new arrival: its own cars instead, on its screen (+ CAR there)
+        put(x, g_py + BOTTOM, ui_text("ArrNewOwnCars", "ITS OWN CARS..."), false, [] {
+            g_new = false;
+            open_arrival(g_selected);
+        });
 }
 
 // A text over as many rows as it needs, wrapped at spaces within the panel's width (a word longer than a row is
@@ -687,8 +687,30 @@ const char* arrivals_tip(POINT m) {
 bool arrivals_has_back() { return mission_arrivals().on && g_screen != Screen::List; }
 bool arrivals_back() {
     if (!arrivals_has_back()) return false;
-    g_screen = g_screen == Screen::Templates ? Screen::Arrival : Screen::List;
+    g_screen = g_screen == Screen::Templates && !g_new ? Screen::Arrival : Screen::List;
+    g_new = false;   // a new arrival keeps the train it was made with
     return true;
+}
+
+// + NEW's entry picked on the map (editor_edit.cpp): the arrival made there - ours, the engine and two gun cars (the
+// authors' LIGHT GUN), at the start, once, driving to a point still to pick - as one step of the history, and the authors' trains shown to
+// choose its train (a click takes one and goes back to the list; ITS OWN CARS... opens its screen; a step back keeps
+// the train it has). The rest stays as made, to change in its row later.
+void arrivals_new_at(int x, int y, int z) {
+    change_all({"OpArrivalAdd", "add arrival"}, [x, y, z](ArrivalsState& s) {
+        Arrival a;
+        a.cars = {5, 20, 20};
+        a.x = x, a.y = y, a.z = z, a.entry = true;
+        s.list.push_back(a);
+        g_selected = static_cast<int>(s.list.size()) - 1;
+    });
+    g_list_page = g_selected / LIST_PAGE;
+    g_car = -1;
+    g_first_car = 0;
+    g_template_page = 0;
+    g_screen = Screen::Templates;
+    g_new = true;
+    patch::log("arrivals: + NEW - arrival %d made at its entry %d,%d, its train next", g_selected + 1, x, y);
 }
 
 // The Vehicles palette picked a car for the chosen arrival's train: at its end, or after the car picked
@@ -731,4 +753,5 @@ void arrivals_reset() {
     g_screen = Screen::List;
     g_selected = 0;
     g_list_page = 0;
+    g_new = false;
 }

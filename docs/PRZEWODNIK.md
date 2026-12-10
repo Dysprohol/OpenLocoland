@@ -726,7 +726,16 @@ przywraca oryginał pod wszystkimi). Jedno pociągnięcie to jedno cofnięcie.
 **Przyjazdy pociagow** (na listwie) otwiera panel z pociągami, które w czasie misji wjeżdżają na mapę:
 pociąg gracza na start, posiłki, fale wroga. Najpierw widzisz ich listę, każdy przyjazd w dwóch
 wierszach zwykłych słów („1. NASI, WJAZD 1: Lokomotywa + WAGONY: 1”, „NA POCZATKU, RAZ”). Kliknięcie
-otwiera przyjazd, **+ NOWY** tworzy nowy, a **KOPIUJ n** i **USUN n** działają na ostatnio otwartym.
+otwiera przyjazd, a **KOPIUJ n** i **USUN n** działają na ostatnio otwartym.
+
+Jak dodać przyjazd:
+1. Kliknij **+ NOWY**. Okno usuwa się na bok, a mapa czeka na wjazd.
+2. Kliknij punkt toru jego wjazdu, na linii za krawędzią. (Esc albo prawy przycisk wracają i nic nie
+   dodają.)
+3. Pojawiają się pociągi autorów: kliknij jeden albo **WLASNE WAGONY...**, żeby złożyć skład wagon po
+   wagonie.
+4. Przyjazd jest na liście - pociąg naszych, na początku, raz. Otwórz go, żeby zmienić, kto przyjeżdża,
+   kiedy, jak często i co robi. Ctrl+Z znów go zabiera.
 
 ![Lista przyjazdów](img/arrivals-pl.jpg)
 

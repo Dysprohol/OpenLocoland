@@ -2573,6 +2573,9 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       function 150, `arrival_entry.cpp`: the rails' links in their order, so every machine answers the same). Two
       arrivals at one entry and a train standing on the entry's track still hold an arrival as before. Maps get it
       when saved again in the editor.
+  247. Train arrivals' + NEW picks the entry first, then the train (editor-mission.md "A new arrival"; the maintainer,
+      2026-12-10). The window steps aside for the entry's pick; a click makes the arrival there and shows THE
+      AUTHORS' TRAINS to choose its train; Esc during the pick makes nothing.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

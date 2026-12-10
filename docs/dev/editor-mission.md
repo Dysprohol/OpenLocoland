@@ -1171,7 +1171,7 @@ to their points), so the only rule is a locomotive somewhere in the train.
 panel, Mission settings' ARRIVALS... on its PLAYER page) is drawn
 in editor_panel.cpp's frame, in three screens. The list: each arrival in two rows of plain words
 (number, army, entry, the first car's name and the number of cars; when and how often), a click
-opening it, + NEW (ours, a locomotive and two gun cars, at the entry of the one chosen), COPY n and
+opening it, + NEW (the entry first, see **A new arrival** below), COPY n and
 DELETE n for the one opened last, pages of five (every row stays above the button bar). An arrival, one thing a row: WHO (the four armies from the value column, or a character after the label where they do not fit there - German WER: took a second row, and a driving arrival's POINT: row fell into the button bar, 2026-12-09); CARS (the palette's
 icons over three rows, in the train's order - on the left what goes for the whole train: + CAR opens the Vehicles
 palette, which adds the car picked at the end and goes back, TEMPLATE... the list of the authors' trains of the normal
@@ -1213,6 +1213,16 @@ takes an entry's or a point's rail point unsets it in the same step of the histo
 (`edit_arrivals_track_gone`), so no marker stays in the grass and Ctrl+Z brings it back. Test mode: `arrival:` lines
 of the `M<file>` settings (`arrival_of_line`: `army=`, `cars=`, `at=x,y,z`, `first=`, `every=`,
 `times=`, `if=`, `n=`, `earlier=`, `task=`, `to=`, `to2=`, `raid=`, `msg=`).
+
+**A new arrival** (`editor_arrivals.cpp` `arrivals_new_at`, `editor_edit.cpp` `edit_pick_new_arrival`; the
+maintainer, 2026-12-10: "point first where from, then the choice of what"). + NEW starts at once the entry's pick, as
+PICK at an arrival's entry: the window steps aside and the cursor shows the rail point and the entry lines; a click
+makes the arrival there (ours, the engine and two gun cars, at the start, once, driving to a point still to pick: one step of the history)
+and the panel comes back on THE AUTHORS' TRAINS: a click there takes that train and goes back to the list; ITS OWN
+CARS... opens the arrival's own screen (+ CAR); Esc or the back button keeps the train it was made with. The rest
+(who, when, how often, the task) stays as made, to change in its rows. The right button or Esc during the pick go
+back to the list and make nothing - no arrival to delete afterwards; Undo takes the made one away in one step.
+Till then + NEW made the arrival at once at the entry of the one chosen (or at none) and opened all its rows.
 
 Checked in play (three test maps on POLIGON's ground and track, scripts in the editor's format with a
 logger of the trains' places every 5 s - the `ARRIVAL` lines of the runner in `error.log`; the maps

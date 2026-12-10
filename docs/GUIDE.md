@@ -746,7 +746,15 @@ one undo.
 **Train arrivals**, in the strip, opens a panel with the trains that come onto the map during the
 mission: the player's train at the start, reinforcements, enemy waves. It lists them, each in two
 lines of plain words ("1. OURS, ENTRY 1: Engine + CARS: 1", "AT THE START, ONCE"). Click one to open
-it. **+ NEW** makes one; **COPY n** and **DELETE n** act on the one you opened last.
+it. **COPY n** and **DELETE n** act on the one you opened last.
+
+To add an arrival:
+1. Press **+ NEW**. The window steps aside and the map waits for the entry.
+2. Click the rail point of its entry, on the line past the edge. (Esc or the right button go back and
+   add nothing.)
+3. The authors' trains come up: click one, or **ITS OWN CARS...** to put the train together car by car.
+4. The arrival is on the list - a train of ours, at the start, once. Open it to change who comes,
+   when, how often and what it does. Ctrl+Z takes it away again.
 
 ![The Arrivals list](img/arrivals-en.jpg)
 

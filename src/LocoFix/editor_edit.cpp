@@ -144,6 +144,7 @@ void arrivals_reset();
 void factory_reset();   // editor_factory.cpp
 int arrivals_selected();
 void arrivals_select(int i);
+void arrivals_new_at(int x, int y, int z);   // editor_arrivals.cpp: + NEW, its entry picked
 void panel_open_factory(void* factory);   // editor_panel.cpp: a factory's panel (editor_factory.cpp)
 void edit_commit_arrivals(const UiText& what, const ArrivalsState& before);   // below
 void edit_army_colours();   // below: the armies' colours after the player's side changed
@@ -18919,6 +18920,7 @@ ArrivalPick g_arrival_pick = ArrivalPick::None;
 int g_pick_queue = -1;            // the pick is for this train of the enemy's factory queue
 bool g_pick_mission = false;      // ... for a start train of the Mission settings window (mission_panel_point)
 uint8_t* g_pick_factory = nullptr;   // whose panel comes back after it
+bool g_pick_new = false;          // ... for a new arrival (the panel's + NEW): made once its entry is picked
 std::string g_arrival_status;
 constexpr float ENTRY_INSIDE = 50;   // the entry line ends this far inside the map
 
@@ -18936,6 +18938,7 @@ uint8_t* cursor_dot() {
 
 // Back to the panel the pick was made for.
 void back_to_panel() {
+    g_pick_new = false;   // a new arrival's pick given up: nothing made
     if (g_pick_mission) {
         g_pick_mission = false;
         panel_open_mission();
@@ -18994,6 +18997,14 @@ void pick_arrival_at(uint8_t* d) {
     }
     if (g_pick_queue >= 0) {
         pick_queue_at(d);
+        return;
+    }
+    if (g_pick_new) {   // + NEW: the arrival made at the entry picked, its train chosen next
+        g_pick_new = false;
+        g_arrival_pick = ArrivalPick::None;
+        if (!d) MESSAGE("MsgPushNoTrack", "push line: the map has no track");
+        else arrivals_new_at(dot_screen(d).x, dot_screen(d).y, at<int>(d, DOT_Z));
+        panel_open_arrivals();
         return;
     }
     const ArrivalPick what = g_arrival_pick;
@@ -19111,6 +19122,10 @@ void draw_arrivals() {
                                    ? ui_printf(ui_format("StatusQueuePick", "Factory train %d: rail point %d,%d - click it; the right "
                                                                             "button or Esc go back to the panel"),
                                                g_pick_queue + 1, p.x, p.y)
+                               : g_pick_new
+                                   ? ui_printf(ui_format("StatusArrivalNewPick", "New arrival: its entry at rail point %d,%d - click it; "
+                                                                                 "the right button or Esc go back, nothing made"),
+                                               p.x, p.y)
                                    : ui_printf(ui_format("StatusArrivalPick", "Arrival %d: rail point %d,%d (height %d) - click it; "
                                                                               "the right button or Esc go back to the panel"),
                                                i + 1, p.x, p.y, at<int>(d, DOT_Z));
@@ -22975,6 +22990,7 @@ void edit_pick_queue_point(void* factory, int train) {
     g_context = nullptr;
     g_pick_queue = train;
     g_pick_mission = false;
+    g_pick_new = false;
     g_pick_factory = static_cast<uint8_t*>(factory);
     g_arrival_pick = ArrivalPick::Point;
     MESSAGE("MsgQueuePick", "factory train %d: click the rail point of its task", train + 1);
@@ -23003,12 +23019,25 @@ void edit_pick_arrival(int what) {
     g_context = nullptr;
     g_pick_queue = -1;
     g_pick_mission = false;
+    g_pick_new = false;
     g_arrival_pick = what == 1 ? ArrivalPick::Entry : ArrivalPick::Point;
     MESSAGE("MsgArrivalPick", "arrival %d: click the rail point of its %s", arrivals_selected() + 1,
             what == 1 ? ui_text("WordEntry", "entry") : ui_text("WordPoint", "point"));
 }
 
 bool edit_arrival_picking() { return g_arrival_pick != ArrivalPick::None; }
+
+// The Arrivals panel's + NEW: the next click on the map takes the new arrival's entry, and the arrival is made there
+// (arrivals_new_at); the right button or Esc go back to the panel and nothing is made.
+void edit_pick_new_arrival() {
+    panel_reset();
+    g_context = nullptr;
+    g_pick_queue = -1;
+    g_pick_mission = false;
+    g_pick_new = true;
+    g_arrival_pick = ArrivalPick::Entry;
+    MESSAGE("MsgArrivalNewPick", "new arrival: click the rail point of its entry");
+}
 
 // The Mission settings window's PICK (editor_mission_panel.cpp): the next click on the map takes a rail point for a
 // start train - `second` its patrol's other end -, the window steps aside until then; the right button or Esc go
@@ -23017,6 +23046,7 @@ void edit_pick_mission(bool second) {
     panel_reset();
     g_context = nullptr;
     g_pick_queue = -1;
+    g_pick_new = false;
     g_pick_mission = true;
     g_arrival_pick = second ? ArrivalPick::Second : ArrivalPick::Point;
 }
