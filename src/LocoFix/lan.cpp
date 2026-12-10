@@ -43,10 +43,12 @@
 #include "lan_auth.h"
 #include "patch.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -94,6 +96,7 @@ bool money_ok(int v) { return v >= MONEY_MIN && v <= MONEY_MAX && v % MONEY_STEP
 constexpr DWORD READ_MS = 15000;     // the joiner: a line of the host must come within this
 constexpr DWORD WRONG_MS = 1000;     // the host's pause before it answers a wrong password: guessing is slow
 constexpr size_t MAX_LINE = 512;
+constexpr unsigned MAX_JOINERS = 8, MAX_JOINERS_FROM_ONE = 2;   // the host's handshakes at once: all, from one address
 
 struct Map {
     std::string path, title;
@@ -231,7 +234,8 @@ struct Game {
     uint32_t seed = 0;
     std::atomic<bool> closing{false};
     SOCKET sock = INVALID_SOCKET;     // the connection (or the listening socket): shut down by LanCancel
-    SOCKET conn = INVALID_SOCKET;     // the host's joiner of the moment: shut down by LanCancel too
+    std::vector<SOCKET> conns;        // the host's joiners in their handshakes: shut down by LanCancel too
+    std::map<std::string, int> joining;   // their addresses: how many from each
 
     void set(int st, const std::string& msg) {
         std::lock_guard<std::mutex> l(mu);
@@ -301,8 +305,9 @@ void timeouts(SOCKET s) {
 
 // ---- the host ----
 
-// One joiner on c, the protocol of docs/dev/lockstep-design.md section 2. True: the match is agreed (g.key, g.seed set).
-// The joiner's HELLO must come within lan_auth::FIRST_MS of the accept, the whole handshake within HANDSHAKE_MS.
+// One joiner on c, the protocol of docs/dev/lockstep-design.md section 2. True: the match is agreed (g.key, g.seed set) -
+// by the first joiner to finish, when several are in their handshakes (host_joiner below). The joiner's HELLO must
+// come within lan_auth::FIRST_MS of the accept, the whole handshake within HANDSHAKE_MS.
 bool host_one(Game& g, SOCKET c, const uint8_t salt[16], const uint8_t key[32], const Map& map, const std::string& from) {
     const lan_auth::Deadline first(lan_auth::FIRST_MS), whole(lan_auth::HANDSHAKE_MS);
     std::string line;
@@ -373,6 +378,7 @@ bool host_one(Game& g, SOCKET c, const uint8_t salt[16], const uint8_t key[32], 
         return false;
     }
     std::lock_guard<std::mutex> l(g.mu);
+    if (g.state == LAN_MATCHED || g.closing) return false;   // another joiner was quicker, or the hosting stopped
     g.key = lan_auth::hex(match, 32);
     g.seed = seed;
     g.match_map = map.path;
@@ -382,6 +388,26 @@ bool host_one(Game& g, SOCKET c, const uint8_t salt[16], const uint8_t key[32], 
     g.message.clear();
     patch::log("lan: %s joined - the match on %s, speed %s, money %d", from.c_str(), map.path.c_str(), speed_text(speed).c_str(), money);
     return true;
+}
+
+// The hosting's own: what every joiner's handshake needs (its thread may outlast run_host).
+struct HostKeys {
+    uint8_t salt[16], key[32];
+    Map map;
+    ~HostKeys() { SecureZeroMemory(key, sizeof key); }
+};
+
+// A joiner's handshake, in a thread of its own: the host takes several at once (MAX_JOINERS, MAX_JOINERS_FROM_ONE
+// from one address), so one who connects again and again, or sends slowly, keeps nobody else out.
+void host_joiner(std::shared_ptr<Game> gp, std::shared_ptr<HostKeys> k, SOCKET c, std::string ip) {
+    Game& g = *gp;
+    if (!g.closing) host_one(g, c, k->salt, k->key, k->map, ip);
+    {
+        std::lock_guard<std::mutex> l(g.mu);
+        g.conns.erase(std::remove(g.conns.begin(), g.conns.end(), c), g.conns.end());
+        if (--g.joining[ip] <= 0) g.joining.erase(ip);
+    }
+    closesocket(c);
 }
 
 void run_host(std::shared_ptr<Game> gp) {
@@ -419,7 +445,17 @@ void run_host(std::shared_ptr<Game> gp) {
     std::string shown;
     for (const std::string& a : g.addresses) shown += (shown.empty() ? "" : ", ") + a;
     patch::log("lan: hosting on port %d (%s)", port, shown.c_str());
+    auto keys = std::make_shared<HostKeys>();
+    std::memcpy(keys->salt, salt, sizeof salt);
+    std::memcpy(keys->key, key, sizeof key);
+    SecureZeroMemory(key, sizeof key);
+    keys->map = maps[mi];
+    DWORD refused_said = GetTickCount() - 10000;
     while (!g.closing) {
+        {
+            std::lock_guard<std::mutex> l(g.mu);
+            if (g.state == LAN_MATCHED) break;
+        }
         fd_set set;
         timeval tv = {0, 200000};
         FD_ZERO(&set);
@@ -431,21 +467,28 @@ void run_host(std::shared_ptr<Game> gp) {
         if (c == INVALID_SOCKET) continue;
         char ip[INET_ADDRSTRLEN] = {};
         inet_ntop(AF_INET, &from.sin_addr, ip, sizeof ip);
+        bool take;
+        {
+            std::lock_guard<std::mutex> l(g.mu);
+            take = g.state != LAN_MATCHED && g.conns.size() < MAX_JOINERS && g.joining[ip] < MAX_JOINERS_FROM_ONE;
+            if (take) { g.conns.push_back(c); ++g.joining[ip]; }
+            else if (g.joining[ip] == 0) g.joining.erase(ip);
+        }
+        if (!take) {   // one address holds no more than its share, the others still get in
+            if (GetTickCount() - refused_said >= 10000) {   // said once in a while: a flood does not fill the log
+                patch::log("lan: %s refused - %u handshakes at once at most, %u from one address", ip, MAX_JOINERS, MAX_JOINERS_FROM_ONE);
+                refused_said = GetTickCount();
+            }
+            closesocket(c);
+            continue;
+        }
         timeouts(c);
-        {
-            std::lock_guard<std::mutex> l(g.mu);
-            g.conn = c;
-        }
-        const bool matched = !g.closing && host_one(g, c, salt, key, maps[mi], ip);   // one at a time: the others wait
-        {
-            std::lock_guard<std::mutex> l(g.mu);
-            g.conn = INVALID_SOCKET;
-        }
-        closesocket(c);
-        if (matched) break;
+        std::thread(host_joiner, gp, keys, c, std::string(ip)).detach();
     }
     closesocket(ls);
     g.hold(INVALID_SOCKET);
+    std::lock_guard<std::mutex> l(g.mu);   // matched or stopped: the handshakes still going end now
+    for (SOCKET c : g.conns) shutdown(c, SD_BOTH);
 }
 
 // ---- the joiner ----
@@ -479,7 +522,7 @@ void run_join(std::shared_ptr<Game> gp) {
     if (!connected) { failed("LanNoAnswer", "Nobody answers there - is the game hosted, the address and the port right?"); return; }
     timeouts(s);
     std::string line;
-    // the host may be busy with another who connected (lan_auth::HANDSHAKE_MS at most) before it answers us
+    // an older host took one joiner at a time and could be busy with another (lan_auth::HANDSHAKE_MS at most)
     if (!send_line(s, "HELLO OL-LAN 2 " + mp_game_version()) || !read_line(s, line, lan_auth::Deadline(lan_auth::HANDSHAKE_MS + READ_MS))) {
         failed("LanNotGame", "Something answers there, but not a hosted OpenLocoland game.");
         return;
@@ -602,7 +645,7 @@ void cancel() {
     g->closing = true;
     std::lock_guard<std::mutex> l(g->mu);
     if (g->sock != INVALID_SOCKET) shutdown(g->sock, SD_BOTH);   // wakes a connection's thread (it closes the socket)
-    if (g->conn != INVALID_SOCKET) shutdown(g->conn, SD_BOTH);
+    for (SOCKET c : g->conns) shutdown(c, SD_BOTH);
 }
 
 bool busy() {

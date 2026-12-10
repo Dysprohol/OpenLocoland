@@ -32,7 +32,8 @@ constexpr unsigned ROUNDS = 600000;   // PBKDF2's: fixed by the protocol's versi
 
 // The host's limits on one who connects, until it has proved the password (the menu's connection) or the match key
 // (the match's): its first message within FIRST_MS of the accept, the whole handshake within HANDSHAKE_MS. The host
-// takes one connection at a time - a connection that sends slowly, or nothing, holds the others back no longer.
+// takes several connections at once (a few from one address), so one who connects again and again, sends slowly or
+// nothing keeps no other player out.
 constexpr DWORD FIRST_MS = 5000, HANDSHAKE_MS = 15000;
 
 // A point in time a connection's reads must finish by (each read waits only for what is left).
