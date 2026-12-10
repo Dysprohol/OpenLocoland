@@ -772,6 +772,7 @@ int g_port = 0;
 bool g_hosting = false;
 bool g_keyed = false;          // --mp-key given: a match of the menu (lan.cpp), back to its page when it ends
 uint8_t g_key[lan_auth::KEY];  // the match key
+lan_auth::LogGate g_stranger_log;   // the lines about strangers at the match's port, a few a second (lan_auth.h)
 std::string g_peer_ip;         // the host of a menu's match: the joiner's address from the menu (LOCOFIX_MP_PEER)
 std::string g_key_error;       // --mp-key given wrong: the match ends with it at its connection (not a single game)
 bool g_strict = false;
@@ -1047,7 +1048,7 @@ void connect_peer() {
                 }
                 if (!why && now - j.at >= lan_auth::FIRST_MS) why = "did not prove the match key within the time";
                 if (why) {
-                    patch::log("mp: %s %s - dropped", j.ip.c_str(), why);
+                    g_stranger_log.say(patch::log, "mp: %s %s - dropped", j.ip.c_str(), why);
                     forget(j);
                     it = pending.erase(it);
                 } else {

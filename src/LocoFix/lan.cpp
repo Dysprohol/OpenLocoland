@@ -66,6 +66,8 @@ void mp_enable_dep();                                // mp.cpp: DEP for this pro
 
 namespace {
 
+lan_auth::LogGate g_stranger_log;   // the host's lines about who came, a few a second (lan_auth.h)
+
 // LanState()
 enum State {
     LAN_OFF = 0,       // nothing under way
@@ -315,7 +317,7 @@ bool host_one(Game& g, SOCKET c, const uint8_t salt[16], const uint8_t key[32], 
     const lan_auth::Deadline first(lan_auth::FIRST_MS), whole(lan_auth::HANDSHAKE_MS);
     std::string line;
     if (!read_line(c, line, first, "HELLO OL-LAN ")) {
-        patch::log("lan: %s sent no HELLO of the game within %u s - disconnected", from.c_str(), lan_auth::FIRST_MS / 1000);
+        g_stranger_log.say(patch::log, "lan: %s sent no HELLO of the game within %u s - disconnected", from.c_str(), lan_auth::FIRST_MS / 1000);
         return false;
     }
     std::vector<std::string> w = words(line, 4);
@@ -338,7 +340,7 @@ bool host_one(Game& g, SOCKET c, const uint8_t salt[16], const uint8_t key[32], 
     } wipe{mine, secret};
     if (!send_line(c, "CHALLENGE " + lan_auth::hex(salt, 16) + " " + lan_auth::hex(nh, 16) + " " + lan_auth::hex(pub_h, 32)) ||
         !read_line(c, line, whole)) {
-        if (whole.over()) patch::log("lan: %s did not finish the handshake within %u s - disconnected", from.c_str(), lan_auth::HANDSHAKE_MS / 1000);
+        if (whole.over()) g_stranger_log.say(patch::log, "lan: %s did not finish the handshake within %u s - disconnected", from.c_str(), lan_auth::HANDSHAKE_MS / 1000);
         return false;
     }
     w = words(line, 4);
@@ -351,7 +353,7 @@ bool host_one(Game& g, SOCKET c, const uint8_t salt[16], const uint8_t key[32], 
     if (!lan_auth::same(pj, expect, 32)) {
         Sleep(WRONG_MS);
         send_line(c, "ERROR password");
-        patch::log("lan: %s gave a wrong password", from.c_str());
+        g_stranger_log.say(patch::log, "lan: %s gave a wrong password", from.c_str());
         g.note(std::string(ui_text("LanTheirPassword", "A player tried a wrong password: ")) + from);
         return false;
     }
@@ -373,7 +375,7 @@ bool host_one(Game& g, SOCKET c, const uint8_t salt[16], const uint8_t key[32], 
                                 mp_map_hash(map.path) + " " + map.path))
         return false;
     if (!read_record(c, ch, line, whole)) {
-        if (whole.over()) patch::log("lan: %s did not finish the handshake within %u s - disconnected", from.c_str(), lan_auth::HANDSHAKE_MS / 1000);
+        if (whole.over()) g_stranger_log.say(patch::log, "lan: %s did not finish the handshake within %u s - disconnected", from.c_str(), lan_auth::HANDSHAKE_MS / 1000);
         return false;
     }
     if (line != "READY") {

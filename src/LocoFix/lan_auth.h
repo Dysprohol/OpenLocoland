@@ -21,7 +21,10 @@
 #include "sha256.h"
 #include "x25519.h"
 
+#include <cstdarg>
 #include <cstdint>
+#include <cstdio>
+#include <mutex>
 #include <cstring>
 #include <string>
 
@@ -244,5 +247,36 @@ inline SOCKET listen_exclusive(unsigned short port, int backlog, DWORD wait_ms, 
         Sleep(250);
     }
 }
+
+// The log's lines about strangers (no HELLO, a wrong password, too slow, dropped): one who connects again and again
+// would otherwise write thousands a second to LocoFix.log, each with its file opened and closed. At most PER_SECOND
+// such lines a second; the ones left out are counted, and the next line written says how many there were.
+class LogGate {
+public:
+    static constexpr unsigned PER_SECOND = 3;
+    void say(void (*log)(const char*, ...), const char* format, ...) {
+        char text[512];
+        va_list a;
+        va_start(a, format);
+        std::vsnprintf(text, sizeof text, format, a);
+        va_end(a);
+        unsigned skipped = 0;
+        {
+            std::lock_guard<std::mutex> l(mu_);
+            const DWORD now = GetTickCount();
+            if (now - start_ >= 1000) start_ = now, written_ = 0;
+            if (written_ >= PER_SECOND) { ++held_; return; }
+            ++written_;
+            skipped = held_;
+            held_ = 0;
+        }
+        if (skipped) log("%s (and %u more lines like it before it, not written)", text, skipped);
+        else log("%s", text);
+    }
+private:
+    std::mutex mu_;
+    DWORD start_ = 0;
+    unsigned written_ = 0, held_ = 0;
+};
 
 }   // namespace lan_auth
