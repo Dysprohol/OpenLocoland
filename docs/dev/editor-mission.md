@@ -443,7 +443,21 @@ is written byte for byte as before. The engine side: on such a map the trains of
 against its direction (`red_lights.cpp`: the line found by its outer end as SetPushLine finds its points, both tests
 - the route search and `Train_Update` - asked only for travel against a line), so the player's train can drive out
 there; every other army's trains, and the player's at every other line, stop as before, and the line's push is
-untouched. The script (`delivery_exit_tact`, twice a second): a car of the kind, army 0, not dying, within 400 px of
+untouched. **The lights decide** (the maintainer, 2026-12-10: on his map two green lights stand at the exit, and a red
+one only needs saying that the train must be let out). In the engine a semaphore is only a picture - its colour ties
+to no rail (MAP_RULES.md 7) - and what refused the player's train was the line itself (`RailDot_CanPass`: no route
+into a link against a one-way line; `Train_Update`: a train heading into one stops), green posts or red. So the save
+reads the posts: `map_exit_closed` (editor_edit.cpp) takes the semaphores within 60 px of the exit's rail point on the
+map that face the trains going out (a post faces the trains it is for, so its facing runs against the way out; on
+"Road to home" the pair at 2023 is one facing in, for the arrivals, and one facing the map, both green) and writes
+`DELIVERY_OPEN 1` when none of them is red, `0` when one is. Only an open exit lets the player's trains out
+(`red_lights.cpp` reads `DELIVERY_OPEN`) and sends a standing train on; a closed one is not forced: the train stops at
+the red light as anywhere and the rule cannot be met, nothing more. The editor says so in three places - a line under
+the place on the page TRANSPORT (`MwDeliveryClosed`: "! RED LIGHT CLOSES THE EXIT (T)", two lines at
+most - the page holds 13, and a longer one pushed WITHIN onto a part of its own), PICK drawing a closed exit red with the status line saying why (`MwPickExitClosed`), and Check the track
+(a message, `MsgCheckExitClosed`, and when the track has nothing to report the notice THE EXIT IS CLOSED with the view
+moved there). The rule A POINT (any rail point, within its radius) stays as it was, an exit being one more kind of
+goal. The script (`delivery_exit_tact`, twice a second): a car of the kind, army 0, not dying, within 400 px of
 the lights on the map's side is taken and followed by its variable (the engine clears a variable holding a unit that
 is deleted, BUGS F32); its middle measured along the way out - 24 px or more past the lights and within 48 px of the
 line is `Win()` (log: "DELIVERY: VID n out through the exit x,y at X,Y, t ms - won"), so a car standing at the lights

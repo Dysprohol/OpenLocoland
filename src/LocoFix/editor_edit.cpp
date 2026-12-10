@@ -15702,6 +15702,25 @@ void check_track_start() {
     const bool uncovered = rails_out_of_ground_all();   // the rails out from under the ground's picture first
     const TrackJoints& j = track_joints();
     const std::vector<size_t> list = check_list(j);
+    // the car to bring's exit closed by a red light (Mission settings' TRANSPORT, AN EXIT): said before the track's places
+    const Delivery& car = mission_delivery();
+    const bool closed = car.on && car.exit && (car.x || car.y) && map_exit_closed(car.x, car.y, car.lx, car.ly);
+    if (closed) {
+        MESSAGE("MsgCheckExitClosed", "check the track: the car to bring's exit at %d,%d is closed - a red light faces the trains going "
+                                      "out, so the rule cannot be met; make the light green (T)",
+                car.x, car.y);
+        patch::log("edit: check the track: the car to bring's exit %d,%d - %d,%d is closed by a red light", car.x, car.y, car.lx, car.ly);
+    }
+    if (list.empty() && closed) {
+        g_check_on = false;
+        g_check_status.clear();
+        if (uint8_t* w = world()) reinterpret_cast<SetPosition_t>(SET_POSITION)(w, nullptr, static_cast<float>(car.x), static_cast<float>(car.y), 0);
+        panel_notice(ui_text("CheckExitClosedTitle", "THE EXIT IS CLOSED"),
+                     ui_printf(ui_format("CheckExitClosedLine", "the car to bring cannot leave at %d,%d: a red light faces it - make it green (T)"),
+                               car.x, car.y),
+                     4000);
+        return;
+    }
     if (list.empty()) {
         g_check_on = false;
         g_check_status.clear();
@@ -19124,14 +19143,21 @@ void draw_arrivals() {
         for (size_t k = 0; k < exits.size(); ++k) {
             const MapExit& e = exits[k];
             const bool lit = static_cast<int>(k) == nearest;
-            dashes(e.x, e.y, e.lx, e.ly, lit ? 0xe000ffff : 0xc0ff9020);
-            square(e.x, e.y, lit ? 7.0f : 6.0f, lit ? 0xe000ffff : 0xe0ff9020);
+            const bool closed = map_exit_closed(e.x, e.y, e.lx, e.ly);   // a red light faces the trains going out
+            dashes(e.x, e.y, e.lx, e.ly, closed ? 0xe0ff3030 : lit ? 0xe000ffff : 0xc0ff9020);
+            square(e.x, e.y, lit ? 7.0f : 6.0f, closed ? 0xe0ff3030 : lit ? 0xe000ffff : 0xe0ff9020);
             square(e.x, e.y, 3, 0xe0000000);
             draw_text(FONT_TIPS, e.x - cx + 10, e.y - cy - 7, ui_printf(ui_format("MapExit", "EXIT %d"), static_cast<int>(k) + 1).c_str(),
                       false, 3);
         }
-        g_arrival_status = nearest >= 0 ? mission_panel_pick_status(exits[nearest].x, exits[nearest].y)
-                                     : ui_text("MwPickNoExit", "The car to bring: the map has no line out of it - lay one past the edge "
+        const MapExit* n = nearest >= 0 ? &exits[nearest] : nullptr;
+        g_arrival_status = n && map_exit_closed(n->x, n->y, n->lx, n->ly)
+                               ? ui_printf(ui_format("MwPickExitClosed", "The car to bring: the exit at %d,%d is closed - a red light faces the "
+                                                                         "trains going out; make it green (select it, T) or pick another; the "
+                                                                         "right button or Esc go back"),
+                                           n->x, n->y)
+                           : n ? mission_panel_pick_status(n->x, n->y)
+                               : ui_text("MwPickNoExit", "The car to bring: the map has no line out of it - lay one past the edge "
                                                                "(the Push line tool, or an arrival's PUT LIGHTS); Esc goes back");
     } else if (g_arrival_pick != ArrivalPick::None) {   // the rail point a click takes
         if (uint8_t* d = cursor_dot()) {
@@ -21322,6 +21348,25 @@ bool map_exit_way(int x, int y, int lx, int ly, ExitWay& way) {
     way.ty = t.y;
     way.tz = at<int>(at_dot, DOT_Z);
     return true;
+}
+
+// The car to bring's exit closed (editor_mission.h): a red semaphore within 60 px of the rail point at the exit's end
+// on the map that faces the trains going out - a post faces the trains it is for (MAP_RULES.md 7), and those come from
+// the map's side, so its facing runs against the way out. Its own end's pair on "Road to home": the post facing in
+// (direction 64, toward the edge) is for the arrivals, the one facing the map (192) for the trains going out.
+bool map_exit_closed(int x, int y, int lx, int ly) {
+    uint8_t* in = nearest_dot(x, y);
+    if (!in) return false;
+    const float px = dot_wx(in), py = dot_wy(in), wx = static_cast<float>(lx - x), wy = static_cast<float>(ly - y);
+    bool closed = false;
+    for_each_object([&](uint8_t* o) {
+        if (closed || removed(o) || nvid_of(o) != VID_SEMAPHORE || !red(o)) return;
+        if (std::hypot(at<float>(o, O_X) - px, at<float>(o, O_Y) - py) > 60) return;
+        float fx, fy;
+        facing_of(at<int>(o, O_DIRECTION), fx, fy);
+        if (fx * wx + fy * wy < 0) closed = true;
+    });
+    return closed;
 }
 
 // editor_mission.cpp: how many objects of a VID the map holds (the wholes its script works itself).

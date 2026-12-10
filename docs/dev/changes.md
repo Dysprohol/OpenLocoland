@@ -2566,26 +2566,27 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       reason as `logs\mods.txt` says it. It only shows and opens the mods folder, the maps folder and
       `logs\mods.txt` (written again first, so it is this start's). The launcher keeps its size; the Mods line is 13
       dialog units narrower for the button.
-  248. arrivals at neighbouring entries no longer wait for each other (editor-mission.md "Train arrivals"; the
-  249. a car to bring may leave the map through an exit, and its place may be shown (editor-mission.md "Out through an
+  247. a car to bring may leave the map through an exit, and its place may be shown (editor-mission.md "Out through an
       exit"; the maintainer, 2026-12-10, for his map "Road to home"). Mission settings' TRANSPORT gets THE GOAL - A POINT
       as before or AN EXIT, picked among the map's lines out past its edge - and SHOW THE PLACE (NO by default). With an
       exit, the player's trains (army 0) may drive out along that one line, which the engine refused (`red_lights.cpp`);
       a train standing at its lights with the car is sent on out, and the mission is won once the car is past the
       lights (not while it stands there); LOST WITH IT works as for a point. SHOW THE PLACE draws a blinking dot on the
       minimap and the player's flag beside the track (`delivery_mark.cpp`), only drawn, so a network match is the same
-      with it. A map with a point and the place not shown is written byte for byte as before.
-  250. arrivals at neighbouring entries no longer wait for each other (editor-mission.md "Train arrivals"; the
+      with it. A map with a point and the place not shown is written byte for byte as before. The exit's lights decide:
+      green (or none) facing the trains going out opens it; a red one closes it, and the editor says so on the page,
+      during the pick and in Check the track - the train is not forced past a red light.
+  248. arrivals at neighbouring entries no longer wait for each other (editor-mission.md "Train arrivals"; the
       maintainer, 2026-12-10, his "Road to home": ENTRY 1 and ENTRY 2 on parallel lines 112 px apart, the second train
       coming only after the first had driven off). The runner waited while any car stood within 180 px of the entry;
       now it waits only for a car on the entry's own track, along the rails as far as the train needs (LocoFix's
       function 150, `arrival_entry.cpp`: the rails' links in their order, so every machine answers the same). Two
       arrivals at one entry and a train standing on the entry's track still hold an arrival as before. Maps get it
       when saved again in the editor.
-  247. Train arrivals' + NEW picks the entry first, then the train (editor-mission.md "A new arrival"; the maintainer,
+  249. Train arrivals' + NEW picks the entry first, then the train (editor-mission.md "A new arrival"; the maintainer,
       2026-12-10). The window steps aside for the entry's pick; a click makes the arrival there and shows THE
       AUTHORS' TRAINS to choose its train; Esc during the pick makes nothing.
-  248. a window of another task ends placing (editor-ui.md "A window ends placing"; the maintainer's report of
+  250. a window of another task ends placing (editor-ui.md "A window ends placing"; the maintainer's report of
       2026-12-10: from the Vehicles palette to Train arrivals the preview car stayed under the cursor, also while an
       entry was picked). Mission settings, Train arrivals, a factory's panel, the Menu, the Help and Check the track
       put the Place tool and the Decals brush down (Select); it does not come back by itself.

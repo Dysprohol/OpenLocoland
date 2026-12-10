@@ -25,8 +25,11 @@
 //
 // The exit of a car to bring (editor-mission.md "A car to bring"): on a map whose script has `#define DELIVERY_EXIT 1`
 // with `DELIVERY_LX` / `DELIVERY_LY` (the screen point of the exit line's end past the map's edge, as SetPushLine
-// takes it), the trains of army 0, the player's, may run along that one line against its direction - out of the map
-// through the entry the author chose for the rule - and every other army's trains stop at it as before. The line is
+// takes it) and `DELIVERY_OPEN 1`, the trains of army 0, the player's, may run along that one line against its direction
+// - out of the map through the entry the author chose for the rule - and every other army's trains stop at it as before.
+// The lights decide: the line itself holds every train (MAP_RULES.md 5 - a semaphore is only a picture to the engine, its
+// colour ties to nothing), so the editor writes DELIVERY_OPEN from the posts at the exit's end on the map - 0 when a red
+// one faces the trains going out (editor_edit.cpp map_exit_closed) - and a closed exit stays as it was. The line is
 // found as SetPushLine found its begin (RailMap_FindNearestDot: the point with links nearest by its screen position)
 // and a link's far point belongs to it when the way back along the line's push links ends there. Its push is
 // untouched: arrivals coming in along it are pushed in as before.
@@ -282,7 +285,8 @@ void red_lights_level_loading(const char* map) {
     if (g_mask || was)
         patch::log("red lights: %s - trains of armies mask %u pass the one-way lines", map ? map : "?", g_mask);
     const bool out_was = g_out_on;   // the exit of a car to bring
-    g_out_on = define_value(defines, "DELIVERY") != 0 && define_value(defines, "DELIVERY_EXIT") != 0;
+    g_out_on = define_value(defines, "DELIVERY") != 0 && define_value(defines, "DELIVERY_EXIT") != 0 &&
+               define_value(defines, "DELIVERY_OPEN") != 0;   // its lights green (or none) - the editor wrote what they say
     g_out_x = static_cast<int>(define_value(defines, "DELIVERY_LX"));
     g_out_y = static_cast<int>(define_value(defines, "DELIVERY_LY"));
     g_out_first = nullptr;
@@ -290,6 +294,9 @@ void red_lights_level_loading(const char* map) {
     g_out_of.clear();
     if (g_out_on)
         patch::log("red lights: %s - the exit of the car to bring from %d,%d is open to the player's trains", map ? map : "?", g_out_x,
+                   g_out_y);
+    else if (define_value(defines, "DELIVERY") != 0 && define_value(defines, "DELIVERY_EXIT") != 0)
+        patch::log("red lights: %s - the exit of the car to bring from %d,%d has a red light: closed as before", map ? map : "?", g_out_x,
                    g_out_y);
     else if (out_was)
         patch::log("red lights: %s - no exit of a car to bring", map ? map : "?");

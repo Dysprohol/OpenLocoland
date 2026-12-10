@@ -1338,6 +1338,11 @@ float draw_transport_page(float y) {
     x = choice(x, y, place, on && !placed, nullptr);
     if (on) choice(x, y, ui_text("ArrPick", "PICK"), false, [] { pick(PICK_DELIVERY, false); });
     y += ROW;
+    if (on && exit && placed && map_exit_closed(px, py, value_of(MS_DELIVERY_LX), value_of(MS_DELIVERY_LY))) {
+        // the lights decide: a red one facing the trains going out keeps the car in, and the rule is never met
+        wrapped(value_x(), y, ui_text("MwDeliveryClosed", "! RED LIGHT CLOSES THE EXIT (T)"));
+        y += ROW;
+    }
     x = label(y, R_DELIVERY_RADIUS);
     const std::string radius = exit ? ui_text("MwDeliveryPast", "PAST THE LIGHTS") : ui_printf("%d PX", value_of(MS_DELIVERY_RADIUS));
     if (on && !exit) number(x, y, R_DELIVERY_RADIUS, MS_DELIVERY_RADIUS, radius, 10, 50, DELIVERY_MIN_R, DELIVERY_MAX_R);

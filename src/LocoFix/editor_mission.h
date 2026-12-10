@@ -167,6 +167,9 @@ struct ExitWay {
     int tx = 0, ty = 0, tz = 0, ux = 0, uy = 0;
 };
 bool map_exit_way(int x, int y, int lx, int ly, ExitWay& way);
+// The exit closed to the player's trains going out (editor_edit.cpp): a red semaphore at its end on the map that faces
+// them (MAP_RULES.md 7). The lights decide: green or none lets the car out, red keeps the rule from being met.
+bool map_exit_closed(int x, int y, int lx, int ly);
 constexpr int DELIVERY_MIN_R = 20, DELIVERY_MAX_R = 400;
 constexpr int DELIVERY_NEAR = 400;   // an exit: a car of its kind this near the lights is watched (its train may be long)
 // a place picked: the point, or the exit's two ends

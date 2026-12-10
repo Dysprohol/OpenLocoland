@@ -124,7 +124,7 @@ const char* const OWN[] = {"CUSTOM_MAP", "MONEY", "START_DAYNIGHT", "RAIN", "NUK
                            "FLOOD_FILE", "FLOOD_Z1", "FLOOD_Z2", "FLOOD_SHUT", "FLOOD_ARMY", "FLOOD_GATES",
                            // a car to bring (Mission settings' TRANSPORT)
                            "DELIVERY", "DELIVERY_NVID", "DELIVERY_X", "DELIVERY_Y", "DELIVERY_R", "DELIVERY_LOSE",
-                           "DELIVERY_EXIT", "DELIVERY_LX", "DELIVERY_LY", "DELIVERY_TX", "DELIVERY_TY", "DELIVERY_TZ", "DELIVERY_UX",
+                           "DELIVERY_EXIT", "DELIVERY_OPEN", "DELIVERY_LX", "DELIVERY_LY", "DELIVERY_TX", "DELIVERY_TY", "DELIVERY_TZ", "DELIVERY_UX",
                            "DELIVERY_UY", "DELIVERY_NEAR", "DELIVERY_SHOW",
                            // the pumpkins' limit (Mission settings; 0: they do not spread)
                            "TYKVA_COUNT"};
@@ -3317,6 +3317,9 @@ std::vector<std::string> settings_block(const Mission& m, const ArrivalsState& a
             if (!map_exit_way(d.x, d.y, d.lx, d.ly, way))
                 patch::log("mission: the car to bring's exit %d,%d - %d,%d has no track near it", d.x, d.y, d.lx, d.ly);
             define("DELIVERY_EXIT", "1");
+            const bool open = !map_exit_closed(d.x, d.y, d.lx, d.ly);   // the lights decide (red_lights.cpp lets out only an open one)
+            define("DELIVERY_OPEN", open ? "1" : "0");
+            if (!open) patch::log("mission: the car to bring's exit %d,%d is closed by a red light - the rule cannot be met", d.x, d.y);
             define("DELIVERY_LX", std::to_string(d.lx));
             define("DELIVERY_LY", std::to_string(d.ly));
             define("DELIVERY_TX", std::to_string(way.tx));
@@ -4015,7 +4018,9 @@ std::vector<std::string> delivery_point_tact(const std::string& indent) {
 // 256): its middle 24 px or more past the lights and within 48 px of the line is Win(). Otherwise its train, standing
 // (ACT_GET_SPEED 0) with a car within 60 px of the lights, is sent out to the end of the track past the edge
 // (DELIVERY_TX, DELIVERY_TY + DELIVERY_TZ) - the player cannot click a point past the map's edge, and the engine lets
-// the player's trains along that one line (red_lights.cpp). A car that leaves the box's reach (not past the lights) is
+// the player's trains along that one line (red_lights.cpp) - only when the exit is open (DELIVERY_OPEN 1: no red light
+// at its end faces the trains going out, map_exit_closed). A closed one is not forced: the train stops at the red light
+// as anywhere, and the rule cannot be met (the editor says so: the TRANSPORT rows, the pick, Check the track). A car that leaves the box's reach (not past the lights) is
 // let go, so another one can be watched. DELIVERY_LOSE as the point's rule; a car gone out is a win before it counts.
 std::vector<std::string> delivery_exit_tact(const std::string& indent) {
     static const char* const LINES[] = {
@@ -4063,7 +4068,7 @@ std::vector<std::string> delivery_exit_tact(const std::string& indent) {
         "          delivery_near=1;",
         "      }",
         "      delivery_c=Action(delivery_unit,ACT_FIRST_ENGINE);",
-        "      if( delivery_near && delivery_c && !Action(delivery_c,ACT_GET_SPEED) )",
+        "      if( DELIVERY_OPEN && delivery_near && delivery_c && !Action(delivery_c,ACT_GET_SPEED) )",
         "      {",
         "        Log(\"DELIVERY: the train of VID \"+itoa(DELIVERY_NVID)+\" stands at the exit \"+itoa(DELIVERY_X)+\",\"+itoa(DELIVERY_Y)+\" - out to \"+itoa(DELIVERY_TX)+\",\"+itoa(DELIVERY_TY)+\" at \"+itoa(GetTime())+\" ms\");",
         "        Action(delivery_c,ACT_MOVE,DELIVERY_TX,DELIVERY_TY+DELIVERY_TZ);",

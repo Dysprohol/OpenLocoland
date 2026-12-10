@@ -1328,6 +1328,10 @@ The settings:
   2. In Mission settings, on the TRANSPORT page, set **A CAR TO BRING** to YES and choose **THE CAR**
      with **<** **>** (a mod's car too, such as the gear).
   3. Set **THE GOAL** to **AN EXIT**, press **PICK** and click the line out the car is to take.
+     The lights at its end on the map decide: the ones facing the trains going out must be green.
+     A red one closes the exit - then the line on the TRANSPORT page, the status line during PICK
+     and **Check the track** say so, and in the game the train stops at it as anywhere. Select the
+     light and press **T** to make it green. (The rule **A POINT** still works anywhere on the track.)
   4. If you like, **LOST WITH IT** - YES (losing the car loses the mission) and **SHOW THE PLACE** -
      YES; then write the objectives on the MISSION page.
   5. Try it with Run the level: drive the car out, past the lights - the mission is won.

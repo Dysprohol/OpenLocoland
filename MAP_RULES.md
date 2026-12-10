@@ -243,6 +243,10 @@ PASS_RED_LIGHTS <mask>`, bit n army n; any train's panel, AT RED LIGHTS: DRIVES 
 every army, at first the neutrals and the pirates only; LocoFix `red_lights.cpp`). One rule per army: the engine keeps nothing
 per train that would survive a train turning round or coupling.
 
+**[editor]** The exit of a car to bring (Mission settings' TRANSPORT, AN EXIT) lets the player's trains out along its
+one line when its lights let them: no red post at the line's end on the map facing the trains going out (7) - the
+save writes `DELIVERY_OPEN` from them, as the posts themselves hold no train.
+
 ## 6. Buildings
 
 The factory, the repair point, the fort and the mining plant are nDir 8: the direction is chosen,
