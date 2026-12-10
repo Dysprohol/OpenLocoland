@@ -513,7 +513,9 @@ void write_step(const uint8_t* world) {
     // logic_side.cpp. Not the other environment bits: the drawing of the rain and the snow moves their "starting" and
     // "stopping" states by the frames it draws, and nothing of the logic reads them.
     uint32_t wind_h = 0;
+    int squall = 0;   // in the S line: q1 while a squall blows
     if (const uint8_t* g = *reinterpret_cast<const uint8_t* const*>(0x4a9a14)) {
+        squall = (at<uint32_t>(g, 0xba8) & 0x80) != 0;
         Fnv w;
         w.add(at<uint32_t>(g, 0xba8) & 0x80);
         w.add(at<uint32_t>(g, 0xbac));
@@ -573,7 +575,7 @@ void write_step(const uint8_t* world) {
     std::fprintf(g_file, " r %08x m %d %d %d %d sv %08x", *reinterpret_cast<const uint32_t*>(CRT_HOLDRAND), money[0], money[1],
                  money[2], money[3], script.h);
     if (g_code_hash) std::fprintf(g_file, " sc %08x", code_h);
-    std::fprintf(g_file, " w %08x", wind_h);
+    std::fprintf(g_file, " w %08x q%d", wind_h, squall);
     std::fputc('\n', g_file);
     if (g_step % 60 == 0) std::fflush(g_file);
 }
