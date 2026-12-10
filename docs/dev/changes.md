@@ -2578,7 +2578,9 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       minimap and the player's flag beside the track (`delivery_mark.cpp`), only drawn, so a network match is the same
       with it. A map with a point and the place not shown is written byte for byte as before. The exit's lights decide:
       green (or none) facing the trains going out opens it; a red one closes it, and the editor says so on the page,
-      during the pick and in Check the track - the train is not forced past a red light.
+      during the pick and in Check the track - the train is not forced past a red light. Only a train with the car in it
+      goes out: any other of the player's stops at the exit's lights, so none can stand past the edge and hold an
+      arrival through that entry off for ever.
   248. arrivals at neighbouring entries no longer wait for each other (editor-mission.md "Train arrivals"; the
       maintainer, 2026-12-10, his "Road to home": ENTRY 1 and ENTRY 2 on parallel lines 112 px apart, the second train
       coming only after the first had driven off). The runner waited while any car stood within 180 px of the entry;

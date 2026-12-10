@@ -471,8 +471,18 @@ held editor, shown in Run the level and in the game. The objectives stay the aut
 e.g. "Escape with the gear before the pursuit catches you!"; the test file's `objectives:` takes it as typed). Test
 file keys `delivery_exit`, `delivery_lx`, `delivery_ly`, `delivery_show`. Points to mind: on "Road to home" the line
 running toward the lights pushes any of the player's trains there, so a train that reaches it with the car is driven
-out at once; an arrival coming in through the same entry with the car would be driven back out; the exit stays open
-for the player's trains even when the car's mod is missing (the rule then rests, `DELIVERY_NVID` -1).
+out at once; an arrival coming in through the same entry with the car would be driven back out; with the car's mod
+missing the rule rests (`DELIVERY_NVID` -1) and the exit stays closed.
+
+**Only the car's train goes out** (2026-12-10, a review of the branch). At first the exit let every train of the
+player's out, so any of them could drive past the edge and stand on the track there, and an arrival through that entry
+would wait for it for ever (`EntryTrain` sees it) - a way to hold the enemy's reinforcements off for good that the
+original never had; the original's exploits stay, ours are not added. `passes()` now gets the car too (`ebp` in
+RailDot_CanPass's test, `esi` in Train_Update's - each pushes it as a third argument) and lets army 0 against the
+exit's line only when that car's train (prevCar to the first, then nextCar, 64 at most) has a car of `DELIVERY_NVID`:
+every other train of the player's stops at the exit's lights as at any. A mod's car is written
+`1303/*gear-car:platform*/`, and the script's number is remapped as the level loads, so `red_lights.cpp` takes the
+name in the comment to this game's number (`mods_number_of`), the number itself only without one.
 
 **Pumpkins** (2026-12-03, the maintainer's wish of that day; `editor_mission.cpp` `read_mission` / `settings_block`,
 `editor_mission_panel.cpp` the page WORLD, `game/editor/palette.tsv`, help page 46; changes.md 148). The plants of

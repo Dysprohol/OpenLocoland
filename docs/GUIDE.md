@@ -1315,8 +1315,8 @@ The settings:
   **LOST WITH IT** - YES: the mission is lost when the last such car is destroyed or taken by the
   enemy. **THE GOAL** - **A POINT** (the place on the track) or **AN EXIT**: the car is to leave the
   map through one of its entries - **PICK** shows the map's lines out past the edge, click the one
-  meant. The player's trains may then drive out along that line (other armies' still stop at its
-  lights), and one that stops at the lights with such a car drives on out by itself; the mission is
+  meant. The player's train with such a car in it may then drive out along that line (every other
+  train still stops at its lights), and one that stops at the lights with such a car drives on out by itself; the mission is
   won once the car is past them. **SHOW THE PLACE** - YES: the game marks the place with the
   player's flag beside the track and a blinking dot on the minimap (NO by default). Beating the
   enemy still wins too. The objectives are your own words - say where to go, e.g. "Escape with the

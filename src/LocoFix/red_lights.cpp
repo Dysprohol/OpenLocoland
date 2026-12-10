@@ -25,8 +25,12 @@
 //
 // The exit of a car to bring (editor-mission.md "A car to bring"): on a map whose script has `#define DELIVERY_EXIT 1`
 // with `DELIVERY_LX` / `DELIVERY_LY` (the screen point of the exit line's end past the map's edge, as SetPushLine
-// takes it) and `DELIVERY_OPEN 1`, the trains of army 0, the player's, may run along that one line against its direction
-// - out of the map through the entry the author chose for the rule - and every other army's trains stop at it as before.
+// takes it) and `DELIVERY_OPEN 1`, a train of army 0, the player's, that has a car of DELIVERY_NVID in it may run along
+// that one line against its direction - out of the map through the entry the author chose for the rule - and every
+// other train stops at it as before: the player's other trains too, so none drives out to stand on the track past the
+// edge, where an arrival through that entry would wait for it for ever (a way to hold the enemy's reinforcements off
+// for good, which the original never had). A mod's car is written `1303/*gear-car:platform*/`; the name gives this
+// game's number (mods_number_of), as the script's own number is remapped when the level loads.
 // The lights decide: the line itself holds every train (MAP_RULES.md 5 - a semaphore is only a picture to the engine, its
 // colour ties to nothing), so the editor writes DELIVERY_OPEN from the posts at the exit's end on the map - 0 when a red
 // one faces the trains going out (editor_edit.cpp map_exit_closed) - and a closed exit stays as it was. The line is
@@ -42,6 +46,7 @@
 // line to its first point, and a line whose first point lies within 100 px of a factory (the campaign's
 // lines start 22-79 px from theirs) is not passed. A repair point's (VID 104) line runs through the
 // building, which a train may drive through either way: it stays passable.
+#include "mods.h"
 #include "patch.h"
 #include <cstdint>
 #include <cstdlib>
@@ -153,6 +158,7 @@ int(__cdecl* g_exit_point)(const void*) = &exit_point;
 constexpr uintptr_t G_RAIL_MAP = 0x5ced30;   // RailMap: dots at +0x10 (PtrArray: count +4, items +0xc)
 constexpr size_t RAIL_MAP_COUNT = 0x14, RAIL_MAP_ITEMS = 0x1c, DOT_Z = 0xe8;
 bool g_out_on = false;                // DELIVERY_EXIT 1 with its line's outer end
+int g_out_nvid = -1;                  // the car to bring's VID: only a train with such a car goes out
 int g_out_x = 0, g_out_y = 0;         // that end, screen coordinates
 const void* g_out_first = nullptr;    // its rail point, found at the first question
 bool g_out_found = false;
@@ -206,13 +212,28 @@ int out_point(const void* d) {
     return on;
 }
 
-// 1 when a train of army `army` may enter the rail point `d` against its one-way line: an army of PASS_RED_LIGHTS
-// anywhere but on a factory's exit line, the player's on the exit of the car to bring.
-int __cdecl passes(const void* d, int army) {
-    if (((g_mask >> army) & 1) && !exit_point(d)) return 1;
-    return army == 0 && out_point(d);
+// Whether the train of `car` (an Engine: prevCar / nextCar, engine.md "A train") holds a car of the VID to bring.
+constexpr size_t E_PREV = 0xa4, E_NEXT = 0xa8;
+bool carries(const void* car) {
+    if (!car || g_out_nvid < 0) return false;
+    const void* c = car;
+    for (int k = 0; k < 64 && at<const void*>(c, E_PREV); ++k) c = at<const void*>(c, E_PREV);
+    for (int k = 0; k < 64 && c; ++k, c = at<const void*>(c, E_NEXT)) {
+        const void* vid = at<const void*>(c, O_VID);
+        if (vid && at<int>(vid, 4) == g_out_nvid) return true;
+    }
+    return false;
 }
-int(__cdecl* g_passes)(const void*, int) = &passes;
+
+// 1 when a train of army `army` (its car `car`) may enter the rail point `d` against its one-way line: an army of
+// PASS_RED_LIGHTS anywhere but on a factory's exit line; on the exit of the car to bring the player's train that has
+// such a car in it - any other train of the player's stops at the exit's lights as before, so none can drive out to
+// stand on the track past the edge (where an arrival through that entry would wait for it for ever).
+int __cdecl passes(const void* d, int army, const void* car) {
+    if (((g_mask >> army) & 1) && !exit_point(d)) return 1;
+    return army == 0 && out_point(d) && carries(car);
+}
+int(__cdecl* g_passes)(const void*, int, const void*) = &passes;
 
 // RailDot_CanPass's last test: edx gets the far point's pushLink; when it leads back (the link is entered against a
 // one-way line) and the train may pass there (passes), a value that is never the backLink (esi + 1), so the link
@@ -228,10 +249,11 @@ __declspec(naked) void can_pass_test() {
         shr eax, 10
         and eax, 3
         push ecx
+        push ebp
         push eax
         push ecx
         call dword ptr [g_passes]
-        add esp, 8
+        add esp, 12
         pop ecx
         mov edx, [ecx + 0xc]
         test eax, eax
@@ -254,10 +276,11 @@ __declspec(naked) void against_test() {
         mov ecx, [esi + 0x28]
         shr ecx, 10
         and ecx, 3
+        push esi
         push ecx
         push edx
         call dword ptr [g_passes]
-        add esp, 8
+        add esp, 12
         mov ecx, eax
         pop eax
         test ecx, ecx
@@ -289,12 +312,20 @@ void red_lights_level_loading(const char* map) {
                define_value(defines, "DELIVERY_OPEN") != 0;   // its lights green (or none) - the editor wrote what they say
     g_out_x = static_cast<int>(define_value(defines, "DELIVERY_LX"));
     g_out_y = static_cast<int>(define_value(defines, "DELIVERY_LY"));
+    g_out_nvid = -1;   // DELIVERY_NVID: a mod's car is written "1303/*gear-car:platform*/" - its name gives this game's number
+    if (const auto it = defines.find("DELIVERY_NVID"); it != defines.end()) {
+        const std::string& v = it->second;
+        const size_t a = v.find("/*"), b = a == std::string::npos ? a : v.find("*/", a + 2);
+        const int named = b == std::string::npos ? -1 : mods_number_of(v.substr(a + 2, b - a - 2));
+        g_out_nvid = named >= 0 ? named : static_cast<int>(std::strtol(v.c_str(), nullptr, 0));
+        if (g_out_nvid <= 0) g_out_nvid = -1;
+    }
     g_out_first = nullptr;
     g_out_found = false;
     g_out_of.clear();
     if (g_out_on)
-        patch::log("red lights: %s - the exit of the car to bring from %d,%d is open to the player's trains", map ? map : "?", g_out_x,
-                   g_out_y);
+        patch::log("red lights: %s - the exit of the car to bring from %d,%d is open to the player's trains with a VID %d", map ? map : "?",
+                   g_out_x, g_out_y, g_out_nvid);
     else if (define_value(defines, "DELIVERY") != 0 && define_value(defines, "DELIVERY_EXIT") != 0)
         patch::log("red lights: %s - the exit of the car to bring from %d,%d has a red light: closed as before", map ? map : "?", g_out_x,
                    g_out_y);

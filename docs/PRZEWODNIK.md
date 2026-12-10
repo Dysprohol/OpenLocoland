@@ -1284,8 +1284,8 @@ Ustawienia:
   podjechać. **PRZEGRANA Z NIM** - TAK: misja przegrana, gdy ostatni taki wagon zostanie zniszczony
   albo zabrany przez wroga. **CEL** - **PUNKT** (miejsce na torze) albo **WYJAZD**: wagon ma opuścić
   mapę jednym z jej wjazdów - **WSKAZ** pokazuje linie mapy wychodzące za krawędź, kliknij tę
-  właściwą. Pociągi gracza mogą wtedy tą linią wyjechać (pociągi innych armii nadal stają przy jej
-  światłach), a pociąg z takim wagonem, który stanie przy światłach, sam jedzie dalej; misja jest
+  właściwą. Pociąg gracza z takim wagonem w składzie może wtedy tą linią wyjechać (każdy inny pociąg
+  nadal staje przy jej światłach), a pociąg z takim wagonem, który stanie przy światłach, sam jedzie dalej; misja jest
   wygrana, gdy wagon minie światła. **POKAZ MIEJSCE** - TAK: gra zaznacza miejsce flagą gracza obok
   toru i migającym punktem na minimapie (domyślnie NIE). Pokonanie wroga nadal też wygrywa. Zadania
   piszesz własnymi słowami - napisz, dokąd jechać, np. "Ucieknij z zębatką, zanim dopadnie cię
