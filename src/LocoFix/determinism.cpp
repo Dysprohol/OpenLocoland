@@ -886,6 +886,11 @@ void load_play(const char* path) {
 
 void mark_impl(int id) {
     g_det_phase = MARK_PHASE[id];
+    static bool input_seen = false;   // once: the players' input phase runs (a match's commands are taken in it)
+    if (id == 10 && !input_seen) {
+        input_seen = true;
+        patch::log("test: determinism probe - the players' input phase (HandleInput) runs at step %u", g_step);
+    }
     if (g_poison >= 0) poison_stack();
     uint8_t* world = *reinterpret_cast<uint8_t**>(G_WORLD);
     if (!world || (at<uint32_t>(world, WORLD_FLAGS) & 0x20)) {   // a level loads
@@ -1322,6 +1327,10 @@ void install_determinism() {
                 det_missing(what);
             }
         }
+    }
+    // A player's HandleInput (phase 'i') also in every network match: mp.cpp turns what a player does into the match's
+    // commands only inside it (intercepting()); without the phase nothing would become a command.
+    if (g_callers_file || g_watch || g_input_watch || g_ui_rand || mp_installing()) {
         const uintptr_t slot = 0x4758c4 + 6 * 4;   // Player vtable: HandleInput
         g_det_target[4] = *reinterpret_cast<const uintptr_t*>(slot);
         void* stub = reinterpret_cast<void*>(&det_wrap_4);
