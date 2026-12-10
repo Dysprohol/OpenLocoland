@@ -598,9 +598,16 @@ game, as mission 15's flood does; Mission settings' **Rising water** writes that
 The **Ground height** tool shapes the ground. Its row above the bar has:
 - the mode: **RAISE/LOWER** (the left button raises, the right one lowers), **FLATTEN**, **SMOOTH**,
   **RAMP** (drag from one point to another for an even slope between their levels, e.g. a driveway up
-  to a plateau) and **ROUGH** (a slight random unevenness). `M` steps through the modes;
+  to a plateau), **ROUGH** (a slight random unevenness) and **REPAIR** (below). `M` steps through the modes;
 - **SIZE** (Ctrl+wheel too), **STRENGTH** (how fast it works) and **EDGE**, soft or hard (hard for
   cliffs and plateaus).
+
+**REPAIR** changes no height and no colour. The ground's picture knows how high each of its points
+is, so water and objects show in front of it or behind it; older editors could leave patches of it
+off the ground - water showing on dry land, a rim of stray pixels where a lake was taken away, or land
+hiding a lake for good. Drag REPAIR over such a place and it is put right; one undo takes it back. Use
+it only where you see a fault: it also evens out a lake's shore and the hills drawn into the picture
+of a mission's own ground, if you begin a map on one.
 
 Shift flattens and Ctrl smooths for one stroke, without changing the mode. The brush keeps working
 while you hold it still, and the status line always shows the level under the cursor.

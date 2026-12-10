@@ -587,7 +587,13 @@ Narzędzie **Wysokosc terenu** kształtuje teren. W jego rzędzie nad paskiem wy
 - **WYGLADZ**,
 - **RAMPA** - przeciągnij z jednego punktu do drugiego, a dostaniesz równy spadek między ich
   poziomami, np. podjazd na płaskowyż,
-- **NIEROWNOSCI** - lekkie, losowe nierówności.
+- **NIEROWNOSCI** - lekkie, losowe nierówności,
+- **NAPRAWA** - nie zmienia ani wysokości, ani kolorów. Obraz terenu wie, jak wysoko leży każdy jego
+  punkt, i dzięki temu wodę i obiekty widać przed nim albo za nim. Starsze edytory mogły zostawić
+  płaty obrazu obok terenu: wodę na suchym lądzie, obwódkę dziwnych pikseli po zabranym jeziorze albo
+  ląd, który na zawsze zakrywa jezioro. Przeciągnij NAPRAWĘ po takim miejscu, a zostanie poprawione;
+  jedno cofnięcie to przywraca. Używaj jej tylko tam, gdzie widzisz błąd: wyrównuje też brzeg jeziora
+  i wzgórza narysowane w obrazie własnego terenu misji, jeśli na takim zaczniesz mapę.
 
 Są tam też **ROZMIAR** (także Ctrl+kółko), **SILA** (jak szybko pędzel działa) i **KRAWEDZ** miękka
 albo twarda (twarda robi urwiska i płaskowyże). `M` przełącza tryby, a Shift wyrównuje i Ctrl wygładza

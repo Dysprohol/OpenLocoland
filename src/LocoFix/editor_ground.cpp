@@ -2882,6 +2882,70 @@ DepthRepair ground_rails_put_down(const short* grid, int gw, int gh, const std::
     return d;
 }
 
+DepthTruth ground_depth_true(const short* grid, int gw, int gh, int cx0, int cy0, int cx1, int cy1, float x, float y, float radius,
+                             bool fix, const std::function<int(float, float)>& liquid, float square_agree) {
+    DepthTruth d;
+    if (!g_ready || !grid) return d;
+    cx0 = (std::max)(0, cx0);
+    cy0 = (std::max)(0, cy0);
+    cx1 = (std::min)(gw - 1, cx1);
+    cy1 = (std::min)(gh - 1, cy1);
+    if (cx1 < cx0 || cy1 < cy0) return d;
+    const Grid t{grid, gw, gh};
+    const auto inside = [&](int gx, int r, float gy) {
+        return gy >= cy0 * 8 && gy < (cy1 + 1) * 8 &&
+               (radius <= 0 || (gx + 0.5f - x) * (gx + 0.5f - x) + (r + 0.5f - y) * (r + 0.5f - y) <= radius * radius);
+    };
+    // the picture's 128 px squares that agree with their ground (square_agree), as the load's repair weighs them
+    const int sw = (g_w + 127) / 128, sh = (g_h + 127) / 128;
+    std::vector<uint8_t> good;
+    if (square_agree > 0) {
+        std::vector<int> seen(static_cast<size_t>(sw) * sh, 0), agree(seen.size(), 0);
+        each_seen(t, cx0 * 8, (cx1 + 1) * 8, g_w, g_h, g_left, g_top, [&](int px, int py, int gx, int r, float gy, float z) {
+            if (!inside(gx, r, gy)) return;
+            const size_t q = static_cast<size_t>(py / 128) * sw + px / 128;
+            ++seen[q];
+            if (std::fabs((g_heights[static_cast<size_t>(py) * g_w + px] - (1026 + 8 * z)) / 8) <= DEPTH_AGREE) ++agree[q];
+        });
+        good.assign(seen.size(), 0);
+        for (size_t q = 0; q < seen.size(); ++q) good[q] = seen[q] && agree[q] >= seen[q] * square_agree;
+    }
+    int px0 = g_w, py0 = g_h, px1 = -1, py1 = -1;
+    each_seen(t, cx0 * 8, (cx1 + 1) * 8, g_w, g_h, g_left, g_top, [&](int px, int py, int gx, int r, float gy, float z) {
+        if (!inside(gx, r, gy)) return;
+        ++d.seen;
+        const size_t i = static_cast<size_t>(py) * g_w + px;
+        const float level = 1026 + 8 * z, off = (g_heights[i] - level) / 8;
+        if (std::fabs(off) <= DEPTH_AGREE) return;
+        if (!good.empty() && !good[static_cast<size_t>(py / 128) * sw + px / 128]) {   // relief of the picture's own
+            ++d.by_square;
+            return;
+        }
+        if (liquid && liquid(static_cast<float>(gx), static_cast<float>(r)) >= 0) {   // a lake's shore as the Water tool draws it
+            ++d.by_liquid;
+            return;
+        }
+        ++(off > 0 ? d.over : d.under);
+        if (std::fabs(off) > std::fabs(d.worst)) {
+            d.worst = off;
+            d.x = gx;
+            d.y = r;
+        }
+        if (!fix) return;
+        g_heights[i] = static_cast<uint16_t>((std::max)(0L, (std::min)(65535L, std::lround(level))));
+        px0 = (std::min)(px0, px);
+        py0 = (std::min)(py0, py);
+        px1 = (std::max)(px1, px);
+        py1 = (std::max)(py1, py);
+    });
+    if (fix && px1 >= px0) {
+        touch(px0, py0);
+        touch(px1, py1);
+        upload(px0, py0, px1 + 1, py1 + 1);
+    }
+    return d;
+}
+
 double ground_clock() {
     static LARGE_INTEGER frequency = {};
     if (!frequency.QuadPart) QueryPerformanceFrequency(&frequency);

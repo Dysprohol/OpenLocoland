@@ -8505,9 +8505,10 @@ std::vector<uint8_t*> section_of(uint8_t* start) {
 // again (their height above it is kept: a fort's guns on its wall) and the stroke is one step
 // of the history. Every height goes through World_SetGroundZ.
 
-enum class Brush { Raise, Lower, Flatten, Smooth, Ramp, Rough };
-const char* const BRUSH_NAMES[] = {"raise", "lower", "flatten", "smooth", "ramp", "rough"};
-const char* const BRUSH_KEYS[] = {"BrushRaise", "BrushLower", "BrushFlatten", "BrushSmooth", "BrushRamp", "BrushRough"};
+// Repair (2026-12-10): the GRID stays; the picture's depth under the brush is put to the ground it shows (ground_depth_true)
+enum class Brush { Raise, Lower, Flatten, Smooth, Ramp, Rough, Repair };
+const char* const BRUSH_NAMES[] = {"raise", "lower", "flatten", "smooth", "ramp", "rough", "repair"};
+const char* const BRUSH_KEYS[] = {"BrushRaise", "BrushLower", "BrushFlatten", "BrushSmooth", "BrushRamp", "BrushRough", "BrushRepair"};
 Brush g_brush = Brush::Raise;   // the mode (Lower is Raise's right button)
 const char* brush_name(Brush b) { return ui_text(BRUSH_KEYS[static_cast<int>(b)], BRUSH_NAMES[static_cast<int>(b)]); }
 const char* brush_name() { return brush_name(g_brush); }
@@ -8597,6 +8598,7 @@ struct Stroke {
     bool dirty = false;
     int dx0 = 0, dy0 = 0, dx1 = -1, dy1 = -1, dz_lo = 1 << 20, dz_hi = -(1 << 20);
     std::vector<int> rows_lo, rows_hi;   // ... and in each column the first and last row changed (ground_relief)
+    int repaired_over = 0, repaired_under = 0;   // Repair: the pixels put to the ground, from over it and from under it
 } g_stroke;
 
 bool ground_paintable(bool quiet);   // the ground's picture, below
@@ -8725,7 +8727,8 @@ bool start_height_stroke(bool right) {
     stroke_timing_begin();
     g_stroke.right = right;
     g_stroke.brush = right ? Brush::Lower : g_brush;
-    if (shift_down()) g_stroke.brush = Brush::Flatten;   // for the stroke, the mode stays
+    if (g_brush == Brush::Repair) g_stroke.brush = Brush::Repair;   // either button, Shift or Ctrl: the brush only
+    else if (shift_down()) g_stroke.brush = Brush::Flatten;   // for the stroke, the mode stays
     else if (g_ctrl || GetKeyState(VK_CONTROL) < 0) g_stroke.brush = Brush::Smooth;
     if (!g_track_covered) g_stroke.track = track_cells();   // the track's cells and their ring stay as they are
     float x, y;
@@ -8747,6 +8750,16 @@ bool start_height_stroke(bool right) {
         g_stroke.relief = true;
         g_stroke.grid_from.assign(grid(), grid() + grid_width() * grid_height());
         ground_stroke_begin();
+    }
+    if (g_stroke.brush == Brush::Repair) {
+        if (!g_stroke.relief) {   // no picture to repair (too big, no memory: said by ground_paintable)
+            g_stroke.active = false;
+            return false;
+        }
+        // no whole map at once: a picture cannot tell a fault from what was drawn so on purpose - a Water tool lake's
+        // shore (outside its liquid squares too), or the relief of a mission's ground a map was begun on (l18's: 83,940
+        // px off in squares agreeing 90 % and more, no liquid there) -, and a map does not say whether it holds one
+        return true;
     }
     for_each_object([&](uint8_t* o) {
         if (is_bridge(o) && !removed(o)) g_stroke.bridges.push_back({o, ground_z(vid_of(o), at<float>(o, O_X), at<float>(o, O_Y))});
@@ -8879,6 +8892,15 @@ void height_dab(const rail::Cell& centre) {
     ++g_stroke.steps;
     const int w = grid_width(), h = grid_height();
     const Brush brush = g_stroke.brush;
+    if (brush == Brush::Repair) {   // the GRID stays: the picture's depth of the ground under the brush put to it
+        if (!g_stroke.relief || !in_grid(centre)) return;
+        const float x = centre.first * 8 + 4.0f, y = centre.second * 8 + 4.0f - ground_cell(centre.first, centre.second);
+        const DepthTruth d = ground_depth_true(grid(), w, h, centre.first - g_radius, centre.second - g_radius, centre.first + g_radius,
+                                               centre.second + g_radius, x, y, (g_radius + 0.5f) * 8, true);
+        g_stroke.repaired_over += d.over;
+        g_stroke.repaired_under += d.under;
+        return;
+    }
     const float blend = (std::min)(1.0f, g_strength * 0.4f);   // Flatten and Smooth: how far toward the aim a step goes
     std::vector<std::pair<rail::Cell, short>> heights;
     for (int dy = -g_radius; dy <= g_radius; ++dy)
@@ -8952,6 +8974,28 @@ void end_height_stroke() {
     if (!g_stroke.active) return;
     relief_flush();
     g_stroke.active = false;
+    if (g_stroke.brush == Brush::Repair) {   // one step of the history with the picture's patch, the GRID as it was
+        const std::shared_ptr<PaintPatch> p = g_stroke.relief ? ground_stroke_end() : nullptr;
+        stroke_timing_end("repair", g_stroke.steps);
+        const int n = g_stroke.repaired_over + g_stroke.repaired_under;
+        if (!n || !p) {
+            if (p) ground_apply(*p, false);
+            MESSAGE("MsgRepairNothing", "ground: repair - the picture's depth agrees with the ground here (nothing more than 2 levels off)");
+            return;
+        }
+        Operation op{{"OpDepthRepaired", "the ground's depth repaired"}, {}, {}, false, {}, {}};
+        op.paint = p;
+        g_undo.push_back(op);
+        g_redo.clear();
+        trim_history();
+        g_dirty = true;
+        patch::log("edit: ground: repair - the picture's depth put to the ground at %d px (%d stood over it, %d under it)", n,
+                   g_stroke.repaired_over, g_stroke.repaired_under);
+        MESSAGE("MsgRepairDone", "ground: repair - the picture's depth put to the ground at %d px (%d stood over it and hid a liquid "
+                                 "or objects, %d under it and showed a liquid on dry ground) - Ctrl+Z puts it back",
+                n, g_stroke.repaired_over, g_stroke.repaired_under);
+        return;
+    }
     std::vector<GridChange> changes;
     for (const auto& c : g_stroke.before) {
         const short now = ground_cell(c.first.first, c.first.second);
@@ -18810,7 +18854,8 @@ std::vector<OptionGroup> option_groups() {
                      {Brush::Flatten, "OptFlatten", "FLATTEN"},
                      {Brush::Smooth, "OptSmooth", "SMOOTH"},
                      {Brush::Ramp, "OptRamp", "RAMP"},
-                     {Brush::Rough, "OptRough", "ROUGH"}};
+                     {Brush::Rough, "OptRough", "ROUGH"},
+                     {Brush::Repair, "OptRepair", "REPAIR"}};
         for (const auto& m : MODES) {
             const Brush b = m.brush;
             modes.push_back(option_button({m.key, m.english}, g_brush == b, [b] {
@@ -22240,7 +22285,8 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
             set_line_building(g_push_selected, !mission_push_lines()[g_push_selected].no_building);
         else if (tool() == Tool::Height && w == 'M') {
             g_brush = g_brush == Brush::Raise ? Brush::Flatten : g_brush == Brush::Flatten ? Brush::Smooth
-                    : g_brush == Brush::Smooth ? Brush::Ramp : g_brush == Brush::Ramp ? Brush::Rough : Brush::Raise;
+                    : g_brush == Brush::Smooth ? Brush::Ramp : g_brush == Brush::Ramp ? Brush::Rough
+                    : g_brush == Brush::Rough ? Brush::Repair : Brush::Raise;
             MESSAGE("MsgBrush", "ground: %s", brush_name());
         } else if (brush_tool() && (w == VK_OEM_PLUS || w == VK_ADD || w == VK_OEM_MINUS || w == VK_SUBTRACT)) {
             brush_size(w == VK_OEM_PLUS || w == VK_ADD ? 1 : -1);

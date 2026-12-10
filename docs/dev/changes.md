@@ -2633,6 +2633,13 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       Shift+wheel, the open windows' wheel, the played game and Quick test are the same either way. The status lines,
       the hints, the object panel's TURN tip, the About box and the help pages name the gesture of the setting in every
       pack.
+  256. The ground's depth stays with its heights (editor-ground.md "The depth after water is taken away" and "REPAIR";
+      paulevs's Discord reports of 2026-12-10, "Fluid regions can cause texture loss on the terrain" and "Terrain
+      Editor can left incorrect pixels"). The Water tool's right button gave the GRID back but the picture's depth
+      only by the brush's weight, so its soft edge left a ring of pixels up to 16 levels under the ground: a lake's
+      liquid showed there on dry land, and the relief kept the offset for good. Now the depth comes back with the
+      cell. Ground height's new mode REPAIR puts the picture's depth under the brush to the ground it shows, the
+      colours and the GRID untouched, one step of the history, for maps an earlier build left so.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

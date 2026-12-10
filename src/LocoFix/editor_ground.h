@@ -253,6 +253,31 @@ DepthRepair ground_depth_repair(const std::string& image, float x, float y, cons
 // patch of the history holds it.
 DepthRepair ground_rails_put_down(const short* grid, int gw, int gh, const std::vector<DepthRail>& rails,
                                   const std::function<int(float, float)>& liquid);
+// The Ground height tool's REPAIR (and Check the track's count, `fix` false): the depth of every pixel the GRID's ground of the
+// cells cx0..cx1, cy0..cy1 shows - with `radius` > 0 only the ground points whose screen place (x, y - z) lies within it of
+// x, y - put to the ground seen there where it stands more than DEPTH_AGREE (2) levels over or under it. The depth is the
+// ground's, so a liquid shows wherever the ground is under it and nowhere else (a pixel left standing over a lake's ground
+// hid the liquid there for good; one under the ground showed it on dry land). The colours stay. The brush, where the author
+// puts it, passes nothing more; Check the track's count keeps to what the editor and the game drew on purpose, which a
+// picture alone cannot tell from a fault for sure (it still counts a mission ground's relief in squares that agree well:
+// check_ground_depth):
+// - `liquid` (the highest liquid's level whose tile covers a screen point, -1 none): a pixel in a liquid's 128 px tile
+//   square is left (`by_liquid`). The Water tool draws a lake's shore a pixel at a time and lowers the GRID a cell at a
+//   time, so around every lake the two differ on purpose (a lava lake of one drag: 7,336 px over and 22,113 under, 3,432 of
+//   them more than 16 levels - as far as a fault), all of it inside the lake's tile squares;
+// - `square_agree` > 0: only the picture's 128 px squares whose seen pixels agree with their ground at least that share are
+//   asked, as the load's repair (ground_depth_repair, at 0.95) weighs them (`by_square`). A mission's picture has relief of
+//   its own the GRID does not hold (l01: 449,847 of 717,272 pixels seen stand off, l12: 2,816,366 of 3,020,800, nearly all in
+//   squares agreeing under 50 %), and a map begun on one keeps it.
+// `over` and `under` count the pixels found each way, `seen` the pixels looked at; with `fix`, inside a stroke
+// (ground_stroke_begin), so the step's patch holds it.
+struct DepthTruth {
+    int seen = 0, over = 0, under = 0, by_liquid = 0, by_square = 0;
+    int x = 0, y = 0;   // the screen point of the pixel found farthest off
+    float worst = 0;
+};
+DepthTruth ground_depth_true(const short* grid, int gw, int gh, int cx0, int cy0, int cx1, int cy1, float x, float y, float radius,
+                             bool fix, const std::function<int(float, float)>& liquid = nullptr, float square_agree = 0);
 // Saving (editor.cpp save_map): whether the picture was painted and has to be written with the map;
 // the image file it is written as for the map file `map` (a game path) - <map's folder>\<name>.vid,
 // never a campaign ground's name; ground_write writes the picture into `file` a tile at a time (the

@@ -1237,7 +1237,7 @@ rows' part `ed-rows`, medians of 2 s windows, four views each, other jobs runnin
 at the normal size and 17.1 -> 18.8 at twice, Paint 4.2 -> 4.8 and 9.2 -> 10.1, Bridges 2.4 -> 2.7 and 5.1 -> 5.5;
 the frames' rate within the runs' noise. The set choice's underline (a Direct3D fill) has no shadow. A build without
 the copy draws the texts alone). Ground height: the modes
-RAISE/LOWER, FLATTEN, SMOOTH, RAMP, ROUGH, SIZE - n +, STRENGTH - n +, EDGE SOFT / HARD; Paint: a
+RAISE/LOWER, FLATTEN, SMOOTH, RAMP, ROUGH, REPAIR (2026-12-10, "REPAIR"), SIZE - n +, STRENGTH - n +, EDGE SOFT / HARD; Paint: a
 swatch of each texture (until 2026-11-30 after a MODE: TEXTURE / GRAVEL BED, the bed now the Track tool's) (its mean colour, the chosen one framed, its
 name right above it under the mouse as the strip's icons have theirs - since 2026-11-20; the player's
 own after them behind OWN:, see "Paint the ground"; `texture_groups` cuts them into groups no wider than
@@ -2030,7 +2030,29 @@ square when the stroke ended (light water's 6 tiles here, the dark water lake un
 shows, the ground is over them), and after saving and loading a swamp's land comes back on the middle of the lake only
 - the swamps' bed (61) lies over their level (54), so the rest of the bed counts as dry ground and stays lowered, its
 colours the bed's (736 GRID cells off, faint dark bands on the picture). Both wait for the decision on what a map keeps
-of the ground under its liquids (REPORT of 2026-12-10).
+of the ground under its liquids (not decided yet).
+
+**REPAIR** (2026-12-10; the Ground height tool's sixth mode, `M` after ROUGH; `ground_depth_true`; paulevs's Discord
+reports of that day, "random areas permanently above fluids", "that damage is irreparable"). The picture's depth of the
+ground the brush covers is put to the ground seen there (`each_seen`, the engine's walk of a column, as "The relief"
+draws) where it stands more than 2 levels off; the GRID and the colours stay, objects too; one step of the history
+holding the picture's patch (`OpDepthRepaired`, "the ground's depth repaired"); either button, Shift and Ctrl change
+nothing. It repairs every pixel it reaches, so it is for the places the author sees a fault: the Water tool draws a
+lake's shore a pixel at a time over GRID cells lowered whole, so along every lake the picture and the GRID differ on
+purpose (a lava lake of one drag: 7,336 px over the ground and 22,113 under it, 3,432 of them more than 16 levels), and
+a mission's picture has relief of its own the GRID does not hold (l01: 449,847 of its 717,272 pixels seen stand off,
+l12: 2,816,366 of 3,020,800); the brush makes those follow the cells too. There is no whole map at once: no rule of the
+picture alone told the faults from those - SeaShoreTest's slivers stood in 128 px squares agreeing 91-95 % with their
+ground, which is where the missions' pictures keep thousands of their own pixels too (l18: 83,940 off in squares
+agreeing 90 % and more, outside every liquid), and a map does not say whether it was begun on a mission's ground (a
+Shift+click over the whole map was tried and taken out the same day). Check the track counts the faults it can, for
+LocoFix.log only (editor-objects.md "Check the track"). Checked in the test rig (English, 1024 x 768) on a copy of SeaShoreTest:
+opened and saved, its `.vid` byte for byte as before (SHA-256 337e0956...); one drag of REPAIR at size 10 along its
+slivers put the depth to the ground at all 5,071 of its pixels (all of them over it, 16-32 levels; the load's repair had
+left them, their 128 px squares agreeing 91-95 %), nothing else changed - the colours, the GRID and the other pixels'
+depth the same -; undone, the `.vid` as before again (337e0956...), redone, saved and loaded: 0 px off, the load's
+repair finding nothing. On a lava lake drawn the same day a drag across it made the shore follow the cells at 5,590 px,
+undone exactly.
 
 **Region**: drag its rectangle; it is picked at its dashed frame (inside it the
 objects under it are), its panel sets the size, the explosions (as they are, on water, on lava), the
