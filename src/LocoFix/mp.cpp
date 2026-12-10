@@ -1057,9 +1057,11 @@ void connect_peer() {
             inet_ntop(AF_INET, &from.sin_addr, ip, sizeof ip);
             size_t same = 0;
             for (const Joiner& j : pending) same += j.ip == ip;
-            // the joiner the menu matched (its address, LOCOFIX_MP_PEER) is never refused for strangers: the oldest
-            // proof of another address makes room for it
-            if (!g_peer_ip.empty() && g_peer_ip == ip && pending.size() >= MAX_JOINERS) {
+            // the joiner the menu matched (its address, LOCOFIX_MP_PEER) is not refused for strangers of other
+            // addresses: the oldest proof of another address makes room for it. Its own address keeps the limit of
+            // MAX_FROM_ONE as any other's - so it never holds every place, and one of another address is always there
+            // to go - and a connection from it pushes out none of its own address.
+            if (!g_peer_ip.empty() && g_peer_ip == ip && same < MAX_FROM_ONE && pending.size() >= MAX_JOINERS) {
                 for (auto it = pending.begin(); it != pending.end(); ++it)
                     if (it->ip != ip) {
                         patch::log("mp: %s dropped - its place is the joiner's from the menu", it->ip.c_str());
@@ -1068,8 +1070,7 @@ void connect_peer() {
                         break;
                     }
             }
-            const bool theirs = !g_peer_ip.empty() && g_peer_ip == ip && pending.size() < MAX_JOINERS;
-            if (!theirs && (pending.size() >= MAX_JOINERS || same >= MAX_FROM_ONE)) {
+            if (pending.size() >= MAX_JOINERS || same >= MAX_FROM_ONE) {
                 if (now - refused_said >= 10000) {   // said once in a while: a flood does not fill the log
                     patch::log("mp: %s refused - %u proofs at once at most, %u from one address", ip, static_cast<unsigned>(MAX_JOINERS),
                                static_cast<unsigned>(MAX_FROM_ONE));
