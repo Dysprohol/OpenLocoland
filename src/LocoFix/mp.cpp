@@ -811,6 +811,7 @@ bool send_message(const void* a, int na, const void* b = nullptr, int nb = 0) {
 bool g_mp_installing = false;
 std::string g_hook_error;
 bool mp_installing() { return g_mp_installing; }
+bool factions_enemy_tests();   // factions.cpp: its enemy_test answers the player's four tests of the enemy
 void mp_hook_missing(const char* what) {
     patch::log("mp: %s - the match will not start", what);
     if (g_hook_error.empty()) g_hook_error = what;
@@ -2406,7 +2407,8 @@ void install_mp() {
             const uint32_t enemy = static_cast<uint32_t>(1 - g_army) << 10;
             patch::write(site + 1, &enemy, 4);
             ++fixes;
-        } else mp_hook_missing("a test of the enemy army 1 is not as expected");
+        } else if (!factions_enemy_tests())   // factions.cpp takes the four over in every game, from g_factions_enemy_bits
+            mp_hook_missing("a test of the enemy army 1 is not as expected");
     g_mp_installing = false;
     g_on = true;
     patch::log("mp: %d interface checks of army 0 made the local army's here, the enemy tests through factions.cpp (%s); "

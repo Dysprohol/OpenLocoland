@@ -231,6 +231,7 @@ __declspec(naked) void hit_whole() {
 // The army bits of the player's enemy: army 1 (0x400); the network mode (mp.cpp) makes it the other army's, so
 // the player of army 1 sees and handles army 0 as the enemy.
 extern "C" uint32_t g_factions_enemy_bits = 0x400;
+bool g_enemy_tests_taken = false;   // ENEMY_TESTS below go through enemy_test (mp.cpp asks: factions_enemy_tests())
 
 // The player's tests of the enemy, `and eax,0xc00 / cmp eax,0x400` (eax the object's flags): the same
 // flags for the jumps after it, with the pirates of a FACTIONS map as the enemy. eax is the army's
@@ -290,6 +291,9 @@ bool script_has_factions(const char* map) {
 
 }  // namespace
 
+// mp.cpp: the four tests of the enemy (ENEMY_TESTS) go through enemy_test, so its own patch of them is not needed.
+bool factions_enemy_tests() { return g_enemy_tests_taken; }
+
 void factions_object_deleted(void* object) { g_grudges.erase(object); }
 
 // Whether army 3 of this level is the editor's pirates (FACTIONS): minimap.cpp draws them black.
@@ -334,4 +338,5 @@ void install_factions() {
             return;
         }
     for (uintptr_t a : ENEMY_TESTS) patch::write_call(a, nullptr, 0, reinterpret_cast<void*>(&enemy_test), sizeof enemy, false);
+    g_enemy_tests_taken = true;
 }
