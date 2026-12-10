@@ -1227,11 +1227,18 @@ Hello make_hello() {
 
 // This build of the game for the menu's HELLO (lan.cpp): a game is joined only by the same LocoFix.dll and
 // Locoland.exe - the handshake above checks the rest once the match starts.
+// Read once (the files do not change while the game runs): the MULTIPLAYER page's host compares it with every HELLO,
+// and a stranger sending HELLOs from many connections at once must not make every one of them read both files.
 std::string game_version() {
-    char t[48];
-    std::snprintf(t, sizeof t, "lf-%08x:exe-%08x", file_hash(module_path(reinterpret_cast<HMODULE>(&__ImageBase))),
-                  file_hash(module_path(nullptr)));
-    return t;
+    static std::once_flag once;
+    static std::string version;
+    std::call_once(once, [] {
+        char t[48];
+        std::snprintf(t, sizeof t, "lf-%08x:exe-%08x", file_hash(module_path(reinterpret_cast<HMODULE>(&__ImageBase))),
+                      file_hash(module_path(nullptr)));
+        version = t;
+    });
+    return version;
 }
 
 // The match's turn delay (docs/dev/lockstep-design.md section 5). A turn's packet goes at its start and is needed
