@@ -1,0 +1,568 @@
+// A meeting of two games on a magic-wormhole Mailbox server: the WebSocket
+// (Windows' own WinHTTP: the TLS and the WebSocket both), the server's messages, and on them the wormhole client
+// protocol of wormhole_key.h and spake2.h - until both games hold the same key and have passed each other one line.
+// lan.cpp's INTERNET hosting and joining call it; the match itself then goes through a Transit Relay (mp.cpp).
+//
+// The connection has a thread of its own, which connects and then only reads: every message of the server goes into
+// a queue. The steps (connect, allocate, claim, agree ...) run on the caller's thread, send, and wait on the queue
+// with their own deadlines; WinHTTP's handles are synchronous and wait for ever. cancel() ends the step that waits;
+// leave() then tells the server (the nameplate released, the mailbox closed) and closes the handles, which ends the
+// reading thread's wait.
+#include "wormhole.h"
+
+#include "hashcash.h"
+#include "lan_auth.h"
+#include "mod_json.h"
+#include "patch.h"
+#include "spake2.h"
+#include "wormhole_key.h"
+
+#include <winhttp.h>
+
+#include <atomic>
+#include <condition_variable>
+#include <cstdio>
+#include <deque>
+#include <map>
+#include <set>
+#include <mutex>
+#include <thread>
+
+#pragma comment(lib, "winhttp.lib")
+
+namespace wormhole {
+
+namespace {
+
+// Least Authority's public servers (Winden's): its terms let other applications use them (TERMS.md section 1.6 of
+// github.com/LeastAuthority/destiny, read 2026-12-10). The relay's TCP port; relay.winden.app answers as a
+// WebSocket on 443 too, which the match does not use.
+constexpr const char* DEFAULT_MAILBOX = "wss://mailbox.winden.app/v1";
+constexpr const char* DEFAULT_RELAY = "relay.winden.app:4001";
+
+constexpr unsigned CONNECT_MS = 20000;   // the connection and the server's welcome
+constexpr unsigned ANSWER_MS = 15000;    // the server's answer to a command; the other side's next message once it is there
+constexpr unsigned PING_MS = 20000;      // while a step waits for the other side: the connection kept in use
+constexpr size_t MAX_MESSAGE = 16384;    // a message of the server: more is not one of this protocol
+constexpr size_t MAX_LINE = 512;         // the application's line (lan.cpp's SETTINGS)
+
+std::wstring widen(const std::string& s) { return std::wstring(s.begin(), s.end()); }   // ASCII
+
+std::string json_string(const std::string& s) {
+    std::string out = "\"";
+    for (const unsigned char c : s) {
+        if (c == '"' || c == '\\') { out += '\\'; out += static_cast<char>(c); }
+        else if (c < 0x20 || c > 0x7e) { char u[8]; std::snprintf(u, sizeof u, "\\u%04x", c); out += u; }
+        else out += static_cast<char>(c);
+    }
+    return out + "\"";
+}
+
+struct Event {
+    enum Kind { OPEN, FAILED, MESSAGE, CLOSED } kind;
+    std::string text;
+};
+
+// The connection: the reading thread's and the steps', under its mutex.
+struct Conn {
+    std::mutex mu;
+    std::condition_variable cv;
+    std::deque<Event> events;
+    HINTERNET session = nullptr, connection = nullptr, request = nullptr, socket = nullptr;
+    bool closing = false;
+
+    void push(Event::Kind kind, const std::string& text = "") {
+        std::lock_guard<std::mutex> l(mu);
+        events.push_back({kind, text});
+        cv.notify_all();
+    }
+    // Closes the handles: a call that waits on one of them ends with an error.
+    void close() {
+        std::lock_guard<std::mutex> l(mu);
+        closing = true;
+        if (socket) WinHttpCloseHandle(socket);
+        if (request) WinHttpCloseHandle(request);
+        if (connection) WinHttpCloseHandle(connection);
+        if (session) WinHttpCloseHandle(session);
+        socket = request = connection = session = nullptr;
+        cv.notify_all();
+    }
+};
+
+std::string last_error(const char* what) { return std::string(what) + " (error " + std::to_string(GetLastError()) + ")"; }
+
+// The reading thread: the connection to url (ws:// or wss://), then every message into the queue.
+void reader(std::shared_ptr<Conn> c, std::string url) {
+    bool secure = false;
+    if (url.compare(0, 6, "wss://") == 0) { secure = true; url = "https://" + url.substr(6); }
+    else if (url.compare(0, 5, "ws://") == 0) url = "http://" + url.substr(5);
+    else { c->push(Event::FAILED, "the server's address is neither ws:// nor wss://"); return; }
+    const std::wstring wide = widen(url);
+    wchar_t host[256] = {}, path[1024] = {};
+    URL_COMPONENTS parts = {};
+    parts.dwStructSize = sizeof parts;
+    parts.lpszHostName = host;
+    parts.dwHostNameLength = 256;
+    parts.lpszUrlPath = path;
+    parts.dwUrlPathLength = 1024;
+    if (!WinHttpCrackUrl(wide.c_str(), 0, 0, &parts)) { c->push(Event::FAILED, "the server's address is not one"); return; }
+
+    auto step = [&c](HINTERNET Conn::*slot, HINTERNET h) {   // false: no handle, or cancelled meanwhile
+        std::lock_guard<std::mutex> l(c->mu);
+        if (c->closing) {
+            if (h) WinHttpCloseHandle(h);
+            return false;
+        }
+        (*c).*slot = h;
+        return h != nullptr;
+    };
+    const std::wstring agent = L"OpenLocoland/" + widen(LOCOFIX_VERSION);
+    HINTERNET session = WinHttpOpen(agent.c_str(), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    if (!session) session = WinHttpOpen(agent.c_str(), WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    if (!step(&Conn::session, session)) { c->push(Event::FAILED, last_error("WinHttpOpen")); return; }
+    // no receive timeout: a host waits for the other player as long as it likes; the steps have their own deadlines
+    WinHttpSetTimeouts(session, 15000, 15000, 15000, 0);
+    if (!step(&Conn::connection, WinHttpConnect(session, host, parts.nPort, 0))) { c->push(Event::FAILED, last_error("WinHttpConnect")); return; }
+    HINTERNET request = WinHttpOpenRequest(c->connection, L"GET", path[0] ? path : L"/", nullptr, WINHTTP_NO_REFERER,
+                                           WINHTTP_DEFAULT_ACCEPT_TYPES, secure ? WINHTTP_FLAG_SECURE : 0);
+    if (!step(&Conn::request, request)) { c->push(Event::FAILED, last_error("WinHttpOpenRequest")); return; }
+    DWORD status = 0, size = sizeof status;
+    if (!WinHttpSetOption(request, WINHTTP_OPTION_UPGRADE_TO_WEB_SOCKET, nullptr, 0) ||
+        !WinHttpSendRequest(request, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
+        !WinHttpReceiveResponse(request, nullptr)) {
+        c->push(Event::FAILED, last_error("no answer from the server"));
+        return;
+    }
+    if (!WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &status, &size,
+                             WINHTTP_NO_HEADER_INDEX) || status != 101) {
+        c->push(Event::FAILED, "the server answered " + std::to_string(status) + ", not as a WebSocket");
+        return;
+    }
+    HINTERNET socket = WinHttpWebSocketCompleteUpgrade(request, 0);
+    if (!step(&Conn::socket, socket)) { c->push(Event::FAILED, last_error("WinHttpWebSocketCompleteUpgrade")); return; }
+    {
+        std::lock_guard<std::mutex> l(c->mu);
+        if (c->request) WinHttpCloseHandle(c->request);
+        c->request = nullptr;
+    }
+    c->push(Event::OPEN);
+    std::string message;
+    char buffer[4096];
+    for (;;) {
+        DWORD read = 0;
+        WINHTTP_WEB_SOCKET_BUFFER_TYPE type = WINHTTP_WEB_SOCKET_BINARY_MESSAGE_BUFFER_TYPE;
+        const DWORD error = WinHttpWebSocketReceive(socket, buffer, sizeof buffer, &read, &type);
+        if (error != NO_ERROR) { c->push(Event::CLOSED, "the connection ended (error " + std::to_string(error) + ")"); return; }
+        if (type == WINHTTP_WEB_SOCKET_CLOSE_BUFFER_TYPE) { c->push(Event::CLOSED, "the server closed the connection"); return; }
+        message.append(buffer, read);
+        if (message.size() > MAX_MESSAGE) { c->push(Event::CLOSED, "a message of the server is too long"); return; }
+        if (type == WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE || type == WINHTTP_WEB_SOCKET_BINARY_MESSAGE_BUFFER_TYPE) {
+            c->push(Event::MESSAGE, message);
+            message.clear();
+        }
+    }
+}
+
+const mod_json::Value* member(const mod_json::Value& v, const char* key, mod_json::Value::Kind kind) {
+    if (v.kind != mod_json::Value::Object) return nullptr;
+    const mod_json::Value* m = v.get(key);
+    return m && m->kind == kind ? m : nullptr;
+}
+std::string text_of(const mod_json::Value& v, const char* key) {
+    const mod_json::Value* m = member(v, key, mod_json::Value::String);
+    return m ? m->text : "";
+}
+
+bool plain(const std::string& s, size_t max) {   // printable ASCII, not empty
+    if (s.empty() || s.size() > max) return false;
+    for (const unsigned char ch : s)
+        if (ch < 0x20 || ch > 0x7e) return false;
+    return true;
+}
+
+std::string read_file(const std::string& path, size_t max) {
+    std::string data;
+    FILE* f = std::fopen(path.c_str(), "rb");
+    if (!f) return data;
+    char buf[65536];
+    for (size_t n; data.size() <= max && (n = std::fread(buf, 1, sizeof buf, f)) > 0;) data.append(buf, n);
+    std::fclose(f);
+    return data.size() <= max ? data : "";
+}
+
+bool valid_mailbox(const std::string& url) {
+    const size_t at = url.compare(0, 6, "wss://") == 0 ? 6 : url.compare(0, 5, "ws://") == 0 ? 5 : 0;
+    if (!at || url.size() > 200 || url.size() == at) return false;
+    for (size_t i = at; i < url.size(); ++i) {
+        const char ch = url[i];
+        if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '.' || ch == '-' || ch == ':' ||
+              ch == '/' || ch == '_'))
+            return false;
+    }
+    return true;
+}
+
+}   // namespace
+
+bool valid_relay(const std::string& relay) {
+    const size_t colon = relay.rfind(':');
+    if (colon == std::string::npos || colon == 0 || colon > 253 || relay.size() - colon - 1 < 1 || relay.size() - colon - 1 > 5) return false;
+    for (size_t i = 0; i < colon; ++i) {
+        const char ch = relay[i];
+        if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '.' || ch == '-')) return false;
+    }
+    int port = 0;
+    for (size_t i = colon + 1; i < relay.size(); ++i) {
+        if (relay[i] < '0' || relay[i] > '9') return false;
+        port = port * 10 + (relay[i] - '0');
+    }
+    return port >= 1 && port <= 65535;
+}
+
+Servers servers() {
+    Servers s{DEFAULT_MAILBOX, DEFAULT_RELAY};
+    // LOCOFIX_WORMHOLE_MAILBOX / _RELAY (tests): before the file's
+    char env[256] = {};
+    std::string mailbox, relay;
+    if (GetEnvironmentVariableA("LOCOFIX_WORMHOLE_MAILBOX", env, sizeof env) && env[0]) mailbox = env;
+    env[0] = 0;
+    if (GetEnvironmentVariableA("LOCOFIX_WORMHOLE_RELAY", env, sizeof env) && env[0]) relay = env;
+    const std::string data = read_file(patch::game_folder() + "OpenLocoland.json", 16 << 20);
+    mod_json::Value root;
+    std::string why;
+    if (!data.empty() && mod_json::read(data, "OpenLocoland.json", root, why)) {
+        if (mailbox.empty()) mailbox = text_of(root, "wormholeMailbox");
+        if (relay.empty()) relay = text_of(root, "wormholeRelay");
+    }
+    if (!mailbox.empty()) {
+        if (valid_mailbox(mailbox)) s.mailbox = mailbox;
+        else patch::log("wormhole: \"wormholeMailbox\" is not a ws:// or wss:// address - the default is used");
+    }
+    if (!relay.empty()) {
+        if (relay.compare(0, 4, "tcp:") == 0) relay = relay.substr(4);   // as the `wormhole` tool writes it
+        if (valid_relay(relay)) s.relay = relay;
+        else patch::log("wormhole: \"wormholeRelay\" is not host:port - the default is used");
+    }
+    return s;
+}
+
+struct Meeting::Impl {
+    std::shared_ptr<Conn> conn;
+    std::atomic<bool> cancelled{false};
+    Why why = NONE;
+    std::string said;
+    std::string side, their_side, nameplate, mailbox;
+    bool claimed = false, opened = false, have_key = false;
+    uint8_t key[32] = {};
+    std::map<std::string, std::string> theirs;   // the other side's messages: phase -> body (hex)
+    unsigned pings = 0;
+    std::string url;                               // the server's, for rejoin()
+    std::map<std::string, std::string> mine;       // our messages: phase -> body (hex), sent again after rejoin()
+    std::set<std::string> echoed;                  // those of them the server has sent back: it has them
+    bool leaving = false;   // leave(): its last commands go out, and their answers are waited for, cancelled or not
+
+    ~Impl() {
+        if (conn) conn->close();
+        SecureZeroMemory(key, sizeof key);
+    }
+    bool fail(Why w, const std::string& text) {
+        why = cancelled ? CANCELLED : w;
+        said = text;
+        return false;
+    }
+    bool send_json(const std::string& json) {
+        HINTERNET socket;
+        {
+            std::lock_guard<std::mutex> l(conn->mu);
+            socket = conn->socket;
+        }
+        if (!socket) return fail(LOST, "no connection");
+        const DWORD error = WinHttpWebSocketSend(socket, WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE, const_cast<char*>(json.data()),
+                                                 static_cast<DWORD>(json.size()));
+        if (error != NO_ERROR) return fail(LOST, "the connection ended (error " + std::to_string(error) + ")");
+        return true;
+    }
+    bool command(const std::string& type, const std::string& fields = "") {
+        return send_json("{\"type\": " + json_string(type) + (fields.empty() ? "" : ", " + fields) + "}");
+    }
+
+    // The next event within ms (0: no limit); false with why set: cancelled, the connection gone, the time up (NOBODY).
+    bool next(Event& e, const lan_auth::Deadline* by) {
+        std::unique_lock<std::mutex> l(conn->mu);
+        for (;;) {
+            if (cancelled && !leaving) return fail(CANCELLED, "");
+            if (!conn->events.empty()) break;
+            if (by && by->over()) return fail(NOBODY, "no answer in time");
+            conn->cv.wait_for(l, std::chrono::milliseconds(100));
+        }
+        e = std::move(conn->events.front());
+        conn->events.pop_front();
+        return true;
+    }
+    // Waits for the server's message of `type` (into out); the other side's messages met on the way are kept. With
+    // phase: for the other side's message of that phase instead. ms 0: until cancel, with pings on the way.
+    bool wait(const char* type, const std::string& phase, unsigned ms, mod_json::Value* out) {
+        if (!type && theirs.count(phase)) return true;
+        const lan_auth::Deadline by(ms ? ms : 1);
+        DWORD pinged = GetTickCount();
+        for (;;) {
+            Event e;
+            const lan_auth::Deadline tick(1000);
+            if (!next(e, ms ? &by : &tick)) {
+                if (why != NOBODY || ms) return false;
+                why = NONE;   // no limit: only a second went by
+                if (GetTickCount() - pinged >= PING_MS) {
+                    pinged = GetTickCount();
+                    if (!command("ping", "\"ping\": " + std::to_string(++pings)) && !rejoin()) return false;
+                }
+                continue;
+            }
+            if (e.kind == Event::CLOSED || e.kind == Event::FAILED) {
+                // the long wait (a host for its joiner) outlives a connection: the mailbox is the server's, and keeps
+                // what was sent
+                if (ms || cancelled || !rejoin(e.text)) return fail(LOST, e.text);
+                continue;
+            }
+            if (e.kind != Event::MESSAGE) continue;
+            mod_json::Value m;
+            std::string bad;
+            if (!mod_json::read(e.text, "message", m, bad) || m.kind != mod_json::Value::Object) return fail(NO_SERVER, "the server sent what is not a message");
+            const std::string t = text_of(m, "type");
+            if (t == "error") {
+                const std::string word = text_of(m, "error");
+                return fail(word == "crowded" ? CROWDED : SERVER_SAID, plain(word, 200) ? word : "an error");
+            }
+            if (t == "message") {
+                const std::string from = text_of(m, "side"), ph = text_of(m, "phase"), body = text_of(m, "body");
+                // the other side is the first that is not ours (the server lets two into a mailbox); a phase's first
+                // message counts, the server may send one twice
+                if (from == side && plain(ph, 32)) echoed.insert(ph);
+                if (from != side && plain(from, 64) && their_side.empty()) their_side = from;
+                if (from == their_side && plain(ph, 32) && body.size() <= 2 * MAX_MESSAGE && !theirs.count(ph)) theirs[ph] = body;
+                if (!type && theirs.count(phase)) return true;
+                continue;
+            }
+            if (type && t == type) {
+                if (out) *out = m;
+                return true;
+            }
+        }
+    }
+    // A connection to the server, up to `bind`: its welcome, the permission it asks for.
+    bool enter() {
+        conn = std::make_shared<Conn>();
+        std::thread(reader, conn, url).detach();
+        const lan_auth::Deadline by(CONNECT_MS);
+        Event e;
+        if (!next(e, &by)) return fail(NO_SERVER, "the server did not answer");
+        if (e.kind != Event::OPEN) return fail(NO_SERVER, e.text);
+        mod_json::Value m;
+        if (!wait("welcome", "", CONNECT_MS, &m)) {
+            if (why == NOBODY || why == LOST) why = NO_SERVER;
+            return false;
+        }
+        const mod_json::Value* w = member(m, "welcome", mod_json::Value::Object);
+        if (!w) return fail(NO_SERVER, "the server's welcome is not one");
+        const std::string error = text_of(*w, "error");
+        if (!error.empty()) return fail(SERVER_SAID, plain(error, 300) ? error : "an error");
+        if (const mod_json::Value* perm = member(*w, "permission-required", mod_json::Value::Object)) {
+            if (!perm->has("none")) {
+                const mod_json::Value* hc = member(*perm, "hashcash", mod_json::Value::Object);
+                const mod_json::Value* bits_v = hc ? member(*hc, "bits", mod_json::Value::Number) : nullptr;
+                const std::string resource = hc ? text_of(*hc, "resource") : "";
+                unsigned bits = 0;
+                bool number = bits_v && !bits_v->text.empty() && bits_v->text.size() <= 3;
+                if (number)
+                    for (const char ch : bits_v->text) {
+                        if (ch < '0' || ch > '9') { number = false; break; }
+                        bits = bits * 10 + static_cast<unsigned>(ch - '0');
+                    }
+                if (!number || !hashcash::askable(bits, resource))
+                    return fail(PERMISSION, hc ? "a Hashcash stamp this game cannot make (more than " + std::to_string(hashcash::MAX_BITS) + " bits, or its resource)"
+                                                 : "no permission method this game knows");
+                SYSTEMTIME now;
+                GetSystemTime(&now);
+                char date[8];
+                std::snprintf(date, sizeof date, "%02u%02u%02u", static_cast<unsigned>(now.wYear % 100), static_cast<unsigned>(now.wMonth), static_cast<unsigned>(now.wDay));
+                uint8_t random[hashcash::RANDOM];
+                if (!lan_auth::random(random, sizeof random)) return fail(NO_SERVER, "no random numbers from the system");
+                patch::log("wormhole: the server asks for a Hashcash stamp of %u bits", bits);
+                const DWORD t = GetTickCount();
+                const std::string stamp = hashcash::mint(bits, resource, date, hashcash::random_part(random), &cancelled);
+                if (stamp.empty()) return fail(CANCELLED, "");
+                patch::log("wormhole: the stamp took %lu ms", GetTickCount() - t);
+                if (!command("submit-permissions", "\"method\": \"hashcash\", \"stamp\": " + json_string(stamp))) return false;
+            }
+        }
+        return command("bind", "\"appid\": " + json_string(wormhole_key::APPID) + ", \"side\": " + json_string(side));
+    }
+    // The connection ended while the meeting waits: a new one, the same side bound, the nameplate claimed and the
+    // mailbox opened again (the server then sends the mailbox's messages again; a phase's first counts), and our
+    // messages it has not sent back added again. Five tries, 3 s apart.
+    bool rejoin(const std::string& ended = "") {
+        const Why was = why;
+        const std::string was_said = said.empty() ? ended : said;
+        patch::log("wormhole: the connection to the server ended (%s) - connecting again", was_said.c_str());
+        for (int tries = 0; tries < 5 && !cancelled; ++tries) {
+            if (tries)
+                for (int i = 0; i < 30 && !cancelled; ++i) Sleep(100);
+            conn->close();
+            mod_json::Value m;
+            if (!enter()) {
+                if (why == SERVER_SAID || why == PERMISSION) return false;
+                continue;
+            }
+            if (claimed && (!command("claim", "\"nameplate\": " + json_string(nameplate)) || !wait("claimed", "", ANSWER_MS, &m))) continue;
+            if (opened && !command("open", "\"mailbox\": " + json_string(mailbox))) continue;
+            bool sent = true;
+            for (const auto& it : mine)
+                if (!echoed.count(it.first)) sent = sent && command("add", "\"phase\": " + json_string(it.first) + ", \"body\": " + json_string(it.second));
+            if (!sent) continue;
+            why = NONE;
+            said.clear();
+            return true;
+        }
+        if (cancelled) return fail(CANCELLED, "");
+        why = was == NONE ? LOST : was;
+        said = was_said;
+        return false;
+    }
+    std::string random_hex(size_t n) {
+        std::string b(n, '\0');
+        if (!lan_auth::random(reinterpret_cast<uint8_t*>(&b[0]), n)) return "";
+        return wormhole_key::hex(b);
+    }
+    bool add(const std::string& phase, const std::string& body_hex) {
+        mine[phase] = body_hex;
+        return command("add", "\"phase\": " + json_string(phase) + ", \"body\": " + json_string(body_hex));
+    }
+    bool add_sealed(const std::string& phase, const std::string& message) {
+        uint8_t nonce[secretbox::NONCE];
+        if (!lan_auth::random(nonce, sizeof nonce)) return fail(NO_SERVER, "no random numbers from the system");
+        return add(phase, wormhole_key::seal(key, side, phase, message, nonce));
+    }
+    // The other side's message of a phase, opened (its key is of the phase and of the side that sealed it);
+    // WRONG_CODE when it does not open.
+    bool open_theirs(const std::string& phase, std::string& out) {
+        const auto it = theirs.find(phase);
+        if (it == theirs.end()) return fail(NOBODY, "no message");
+        if (!wormhole_key::open(key, their_side, phase, it->second, out)) return fail(WRONG_CODE, "the other side's message does not open");
+        return true;
+    }
+};
+
+Meeting::Meeting() : p_(new Impl) {}
+Meeting::~Meeting() = default;
+Why Meeting::why() const { return p_->why; }
+const std::string& Meeting::said() const { return p_->said; }
+
+void Meeting::cancel() {
+    p_->cancelled = true;
+    if (p_->conn) {
+        std::lock_guard<std::mutex> l(p_->conn->mu);
+        p_->conn->cv.notify_all();
+    }
+}
+
+bool Meeting::connect(const std::string& url) {
+    Impl& p = *p_;
+    p.side = p.random_hex(8);
+    if (p.side.empty()) return p.fail(NO_SERVER, "no random numbers from the system");
+    p.url = url;
+    return p.enter();
+}
+
+bool Meeting::allocate(std::string& nameplate) {
+    Impl& p = *p_;
+    mod_json::Value m;
+    if (!p.command("allocate") || !p.wait("allocated", "", ANSWER_MS, &m)) return false;
+    nameplate = text_of(m, "nameplate");
+    if (!wormhole_key::digits(nameplate) || nameplate.size() > wormhole_key::MAX_NAMEPLATE) return p.fail(NO_SERVER, "the server's nameplate is not one");
+    return true;
+}
+
+bool Meeting::claim(const std::string& nameplate) {
+    Impl& p = *p_;
+    mod_json::Value m;
+    if (!p.command("claim", "\"nameplate\": " + json_string(nameplate)) || !p.wait("claimed", "", ANSWER_MS, &m)) return false;
+    p.nameplate = nameplate;
+    p.claimed = true;
+    p.mailbox = text_of(m, "mailbox");
+    if (!plain(p.mailbox, 64)) return p.fail(NO_SERVER, "the server's mailbox is not one");
+    if (!p.command("open", "\"mailbox\": " + json_string(p.mailbox))) return false;
+    p.opened = true;
+    return true;
+}
+
+bool Meeting::agree(const std::string& code, const std::string& game, unsigned wait_ms, std::string& their_game) {
+    Impl& p = *p_;
+    spake2::Side pake;
+    uint8_t random[spake2::RANDOM], mine[spake2::MESSAGE];
+    if (!lan_auth::random(random, sizeof random)) return p.fail(NO_SERVER, "no random numbers from the system");
+    pake.start(code, wormhole_key::APPID, random, mine);
+    SecureZeroMemory(random, sizeof random);
+    const std::string mine_json = "{\"pake_v1\": \"" + sha256::hex(mine, sizeof mine) + "\"}";
+    if (!p.add("pake", wormhole_key::hex(mine_json))) return false;
+    if (!p.wait(nullptr, "pake", wait_ms, nullptr)) return false;
+    // the other side is there: from now on its messages come at once
+    std::string json, element;
+    mod_json::Value v;
+    std::string bad;
+    if (!wormhole_key::unhex(p.theirs["pake"], json) || !mod_json::read(json, "pake", v, bad) || !wormhole_key::unhex(text_of(v, "pake_v1"), element) ||
+        !pake.finish(reinterpret_cast<const uint8_t*>(element.data()), element.size(), p.key))
+        return p.fail(NOT_GAME, "the other side's first message is not a key agreement's");
+    p.have_key = true;
+    if (!p.add_sealed("version", "{\"app_versions\": {\"ol\": 1, \"game\": " + json_string(game) + "}}")) return false;
+    if (!p.wait(nullptr, "version", ANSWER_MS, nullptr)) return false;
+    std::string versions;
+    if (!p.open_theirs("version", versions)) return false;
+    mod_json::Value root;
+    const mod_json::Value* app = mod_json::read(versions, "version", root, bad) ? member(root, "app_versions", mod_json::Value::Object) : nullptr;
+    const mod_json::Value* ol = app ? member(*app, "ol", mod_json::Value::Number) : nullptr;
+    if (!ol || ol->text != "1") return p.fail(NOT_GAME, "the other side is not an OpenLocoland game of this protocol");
+    their_game = text_of(*app, "game");
+    if (!plain(their_game, 200)) return p.fail(NOT_GAME, "the other side's version is not one");
+    return true;
+}
+
+bool Meeting::send(const std::string& line) {
+    Impl& p = *p_;
+    if (!p.have_key || !plain(line, MAX_LINE)) return p.fail(NOT_GAME, "not a line");
+    return p.add_sealed("0", line);
+}
+
+bool Meeting::receive(std::string& line, unsigned wait_ms) {
+    Impl& p = *p_;
+    if (!p.have_key) return p.fail(NOT_GAME, "no key");
+    if (!p.wait(nullptr, "0", wait_ms, nullptr)) return false;
+    if (!p.open_theirs("0", line)) return false;
+    if (!plain(line, MAX_LINE)) return p.fail(NOT_GAME, "the other side's line is not one");
+    return true;
+}
+
+void Meeting::subkey(const std::string& purpose, uint8_t out[32]) { wormhole_key::subkey(p_->key, purpose, out, 32); }
+
+void Meeting::leave(bool happy) {
+    Impl& p = *p_;
+    if (!p.conn) return;
+    const Why why = p.why;
+    const std::string said = p.said;
+    p.leaving = true;
+    bool open;
+    {
+        std::lock_guard<std::mutex> l(p.conn->mu);
+        open = p.conn->socket != nullptr;
+    }
+    if (open && why != LOST && why != NO_SERVER) {
+        // the server's answers are waited for briefly, so that it has both before the connection goes
+        if (p.claimed && p.command("release", "\"nameplate\": " + json_string(p.nameplate))) p.wait("released", "", 2000, nullptr);
+        if (p.opened && p.command("close", "\"mailbox\": " + json_string(p.mailbox) + ", \"mood\": " + json_string(happy ? "happy" : why == WRONG_CODE ? "scary" : why == NOBODY || why == CANCELLED ? "lonely" : "errory")))
+            p.wait("closed", "", 2000, nullptr);
+    }
+    p.claimed = p.opened = false;
+    p.conn->close();
+    p.why = why;
+    p.said = said;
+}
+
+}   // namespace wormhole

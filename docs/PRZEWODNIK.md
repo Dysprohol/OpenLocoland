@@ -257,7 +257,7 @@ Na lewo od przycisków menu stoi krótka kolumna z czterema kolejnymi, przyciska
   przez graczy (o nich niżej).
 - Młotek i klucz (**Edytor map**) uruchamia edytor (zob. [edytor map](#5-edytor-map)).
 - Dwie strzałki (**Gra wieloosobowa**) otwierają stronę **GRA WIELOOSOBOWA**: mecz dwóch graczy w jednej
-  sieci lokalnej, zob. [grę wieloosobową](#9-gra-wieloosobowa-eksperymentalna).
+  sieci lokalnej albo przez internet, zob. [grę wieloosobową](#9-gra-wieloosobowa-eksperymentalna).
 - Zębatka (**Mody**) otwiera stronę **MODY**: mody, które gra znalazła w swoim folderze `mods` przy
   starcie, zapaloną lampkę przy każdym w użyciu, a przy pozostałych, czy są wyłączone (pole **Mody** w
   okienku startowym), czy nie dało się ich wczytać (`logs\mods.txt` mówi dlaczego).
@@ -1713,9 +1713,10 @@ niedoróbek - i daj nam znać, co znajdziesz.
 **Czego potrzebujecie obaj.**
 - Tej samej wersji OpenLocoland na obu komputerach (jest napisana w prawym dolnym rogu menu głównego).
   Język gry może być inny: gra polska i angielska zagrają ze sobą.
-- Dwóch komputerów w jednej sieci lokalnej - w domu: podłączonych do tego samego routera. Nie ma
-  poczekalni ani serwera: ten, kto dołącza, wpisuje adres hosta. VPN, który łączy dwa komputery w jedną
-  sieć, może też zadziałać, ale tego nie sprawdzaliśmy.
+- Dwóch komputerów w jednej sieci lokalnej - w domu: podłączonych do tego samego routera - albo każdego
+  z połączeniem z internetem (zob. „Przez internet” niżej). Nie ma poczekalni: ten, kto dołącza, wpisuje
+  adres hosta albo kod od hosta. VPN, który łączy dwa komputery w jedną sieć, może też zadziałać, ale
+  tego nie sprawdzaliśmy.
 - Jednej z dwóch map, każda zrobiona tak samo po obu stronach, dla dwóch graczy:
   - **PERMAFROST**, zamarznięta równina misji 17. Każdy zaczyna z kamikadze przy swojej stacji i dużą
     lokomotywą z wagonem z miotaczem ognia, która wjeżdża z krawędzi mapy.
@@ -1723,7 +1724,10 @@ niedoróbek - i daj nam znać, co znajdziesz.
     i na południu. Każdy zaczyna z małą lokomotywą między dwoma wagonami z działem, która wjeżdża
     z krawędzi mapy.
 
-**Zakładanie gry.** Na stronie GRA WIELOOSOBOWA wybierz **ZAŁÓŻ GRĘ** i wypełnij wiersze (strzałki w górę
+Strona GRA WIELOOSOBOWA pyta najpierw, jak jesteście połączeni: **SIEĆ LOKALNA** czy **INTERNET**. Następna
+strona ma **ZAŁÓŻ GRĘ** i **DOŁĄCZ DO GRY** dla wybranej drogi.
+
+**Zakładanie gry w sieci lokalnej.** Wybierz **SIEĆ LOKALNA**, potem **ZAŁÓŻ GRĘ**, i wypełnij wiersze (strzałki w górę
 i w dół albo kółko myszy wybierają wiersz, w lewo i w prawo go zmieniają, Enter wykonuje, Esc cofa o
 stronę):
 - **HASŁO** - od 10 do 32 liter, cyfr lub znaków, najlepiej takie, którego nie używasz nigdzie indziej.
@@ -1743,10 +1747,27 @@ Przy pierwszym założeniu gry **Windows zapyta, czy przepuścić grę przez zap
 połączy. Jeśli to okno zostało zamknięte, poszukaj „Steam Application” w ustawieniach zapory Windows, w
 „Zezwalaj aplikacji na dostęp przez zaporę”.
 
-**Dołączanie.** Wybierz **DOŁĄCZ DO GRY**, wpisz **ADRES** hosta (na przykład `192.168.1.20`; `:port`
+**Dołączanie w sieci lokalnej.** Wybierz **SIEĆ LOKALNA**, potem **DOŁĄCZ DO GRY**, wpisz **ADRES** hosta (na przykład `192.168.1.20`; `:port`
 dopisz tylko wtedy, gdy host zmienił go z 7790) i **HASŁO**, potem **DOŁĄCZ**. Kiedy obie gry udowodnią
 sobie nawzajem, że znają hasło, obie uruchomią się od nowa prosto w mecz. Host dowodzi pierwszą armią,
 dołączający drugą.
+
+**Przez internet.** Dwóch graczy, którzy nie są w jednej sieci, spotyka się przez kod zamiast adresu.
+Nikt nie otwiera portu w routerze ani w zaporze: obie gry łączą się na zewnątrz, z serwerem spotkań, a
+potem z przekaźnikiem, który przekazuje mecz między nimi.
+- Host wybiera **INTERNET**, potem **ZAŁÓŻ GRĘ**, ustawia mapę, tempo i pieniądze, potem **ZAŁÓŻ**. Strona pokazuje
+  **TWÓJ KOD:** - liczbę i dwa słowa, na przykład `7-crossover-clockwork`. Podaj go drugiemu graczowi
+  drogą, której ufasz (rozmowa, komunikator). Hasła nie ma: kod jest hasłem, nowym dla każdej gry, i kto
+  go zna, może zająć miejsce drugiego gracza.
+- Drugi gracz wybiera **INTERNET**, potem **DOŁĄCZ DO GRY**, wpisuje kod w polu **KOD:**, potem **DOŁĄCZ**.
+
+Kod wystarcza na jedną próbę. Gdy ktoś przyjdzie ze złym kodem, inną wersją albo inną mapą, strona hosta
+to napisze i pokaże nowy kod: podaj ten nowy. Sam mecz jest szyfrowany między dwiema grami kluczem
+zrobionym z kodu, tak jak mecz w sieci lokalnej kluczem z hasła; serwery po drodze widzą tylko, kto się
+łączy i ile danych przesyła, nie rozkazy ani czat. To publiczne serwery projektu magic-wormhole
+prowadzone przez Least Authority (`mailbox.winden.app`, `relay.winden.app`), używane na warunkach tej
+firmy. Każdy rozkaz idzie przez przekaźnik, więc gra odpowiada trochę
+później niż w sieci lokalnej - tym później, im dalej przekaźnik jest od was obu.
 
 **W meczu** grasz jak w misji, z kilkoma różnicami:
 - Przegrywa strona, której nie zostały żadne jednostki ani fabryki; obie naraz to remis.
@@ -1773,6 +1794,11 @@ Po meczu obie gry wracają na stronę GRA WIELOOSOBOWA, która mówi, jak się s
   różnią; ta sama wersja OpenLocoland po obu stronach to naprawia.
 - „Host nie udowodnił, że zna hasło - to nie ta gra.” - sprawdź adres.
 - „Host zamknął połączenie.” - host anulował albo jego gra się zamknęła.
+- „Zły kod.” - któreś słowo kodu nie jest tym od hosta; host ma teraz nowy kod, poproś o niego.
+- „Pod tym kodem nie czeka żadna gra - czy kod jest dobrze wpisany, a host nadal czeka?” - pod liczbą z
+  początku kodu nie czeka żaden host.
+- „Serwer spotkań nie odpowiada - czy jest połączenie z internetem?” - ten komputer nie może połączyć się
+  z serwerem spotkań; tak samo kończy się zapora, która nie wypuszcza niczego do internetu.
 
 Strona hosta też zapisuje nieudane próby: „Gracz podał złe hasło”, „Przyszedł gracz z inną wersją gry”,
 „Gracz, który przyszedł, nie ma tej mapy albo ma inną” - każda z adresem, z którego przyszedł. „Nie da

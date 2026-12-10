@@ -25,17 +25,29 @@
 //   extern LanMap(int n) 219;                       // 1..n: its title
 //   extern LanStart() 94;                           // after LAN_MATCHED: into the match (the game starts again)
 //   extern LanFocus(int field) 91;                  // typing goes into field 1 (the password), 2 (HOST GAME's port)
-//                                                   // or 3 (JOIN GAME's address); 0 nowhere; -1 .. -3 empty that field
+//                                                   // 3 (JOIN GAME's address) or 4 (its code, through the
+//                                                   // internet); 0 nowhere; -1 .. -4 empty that field
 //   extern LanField(int field) 92;                  // its text
+//
+//   extern LanHostNet(int map, int speed, int money) 151;   // HOST GAME through the internet (below): 1 when it starts
+//   extern LanJoinNet(string code) 149;                     // JOIN GAME through the internet; 0: LanText(0) says why
+//
+// A match through the internet: neither game listens. The host's game takes a code
+// from a magic-wormhole Mailbox server ("7-crossover-clockwork": LanText(5), as the LAN host's address) and waits
+// there; the joiner types the code (<digits>-<word>-<word>) into a field of its own. The player chooses LAN or
+// INTERNET first, so what is typed is never guessed to be one or the other. The two agree on a key from the code (wormhole.cpp),
+// the host hands over the same settings, and both games start again with `--mp-relay-host <relay>` /
+// `--mp-relay-join <relay>` in place of --mp-host / --mp-join: mp.cpp meets the other game at the Transit Relay.
 //
 // The fields are LocoFix's, not the script's: the engine turns keys into GetKey's codes with arrows and
 // signs on the same numbers ('(' is VK_DOWN), and has no clipboard. While a field has the focus, the game
 // window's key presses that make a character (ToAscii, printable ASCII) go into it and not to the game,
 // Backspace takes one out, Ctrl+V pastes; Enter, Esc, Tab and the arrows still reach the script.
 //
-// LOCOFIX_LAN_TEST (tests, no menu needed): "host:<port>:<password>:<map>:<speed>[:<money>]" or
-// "join:<address>:<password>" (the address host or host;port - ':' separates the fields) - a thread of the test does
-// what the menu would, then starts the match.
+// LOCOFIX_LAN_TEST (tests, no menu needed): "host:<port>:<password>:<map>:<speed>[:<money>]",
+// "nethost:<map>:<speed>[:<money>]" (through the internet: its code goes to LocoFix.log as "lan test: code ...") or
+// "join:<address>:<password>" (the address host or host;port - ':' separates the fields) or "netjoin:<code>" - a
+// thread of the test does what the menu would, then starts the match.
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <iphlpapi.h>
@@ -43,6 +55,8 @@
 #include "editor_text.h"
 #include "lan_auth.h"
 #include "patch.h"
+#include "wormhole.h"
+#include "wormhole_key.h"
 
 #include <algorithm>
 #include <atomic>
@@ -92,6 +106,7 @@ enum Text {
     TEXT_ADDRESS3 = 16,
     TEXT_HIDDEN = 17,     // how many more addresses the page does not show ("" none): "+ 2 OTHER INTERFACES"
     TEXT_HIDDEN_FORM = 18,   // the form of the word after that number: "1", "2" (2-4, 22-24 ...) or "5" (the rest)
+    TEXT_NET = 19,        // "1" when the game under way is one through the internet (TEXT_ADDRESS is then its code)
 };
 constexpr size_t SHOWN_ADDRESSES = 3;
 constexpr size_t PAGE_WIDTH = 44;   // characters of the menu font in a line of the page
@@ -279,6 +294,10 @@ struct Game {
         for (Pending& p : conns)
             if (p.s == c) p.proved = true;
     }
+    // a game through the internet
+    bool internet = false;
+    std::string code, relay;                    // the joiner's code as typed; the match's relay (the host's choice)
+    std::shared_ptr<wormhole::Meeting> meeting;   // the meeting of the moment: cancelled by LanCancel
 
     void set(int st, const std::string& msg) {
         std::lock_guard<std::mutex> l(mu);
@@ -707,11 +726,204 @@ void run_join(std::shared_ptr<Game> gp) {
                speed_text(speed).c_str(), money);
 }
 
+// ---- through the internet ----
+
+constexpr const char* MATCH_KEY = "openlocoland/match-key";   // the match key: this subkey of the wormhole's key
+
+// Why a meeting's step failed, for the page.
+std::string meeting_text(const wormhole::Meeting& m, bool hosting) {
+    switch (m.why()) {
+    case wormhole::NO_SERVER: return ui_text("LanNetNoServer", "The meeting server does not answer - is there a connection to the internet?");
+    case wormhole::SERVER_SAID: return std::string(ui_text("LanNetRefused", "The meeting server refused: ")) + m.said();
+    case wormhole::PERMISSION: return ui_text("LanNetPermission", "The meeting server asks for a permission this game cannot give.");
+    case wormhole::LOST: return ui_text("LanNetLost", "The connection to the meeting server ended.");
+    case wormhole::NOBODY:
+        return hosting ? ui_text("LanNetPlayerGone", "The player who came went silent.")
+                       : ui_text("LanNetNoGame", "No game waits under this code - is it typed right, and is the host still waiting?");
+    case wormhole::WRONG_CODE: return ui_text("LanNetWrongCode", "Wrong code.");
+    case wormhole::CROWDED: return ui_text("LanNetCrowded", "Two players have already met under this code.");
+    case wormhole::NOT_GAME: return ui_text("LanNotGame", "Something answers there, but not a hosted OpenLocoland game.");
+    default: return "";
+    }
+}
+
+// The meeting of the moment, for LanCancel; false when the game is being closed.
+bool hold_meeting(Game& g, const std::shared_ptr<wormhole::Meeting>& m) {
+    std::lock_guard<std::mutex> l(g.mu);
+    g.meeting = m;
+    return !g.closing;
+}
+
+void run_host_net(std::shared_ptr<Game> gp) {
+    Game& g = *gp;
+    int mi;
+    {
+        std::lock_guard<std::mutex> l(g.mu);
+        mi = g.map;
+    }
+    const std::vector<Map> maps = read_maps();
+    if (mi < 0 || mi >= static_cast<int>(maps.size())) { g.set(LAN_FAILED, ui_text("LanNoMap", "No such map.")); return; }
+    const Map& map = maps[mi];
+    const wormhole::Servers servers = wormhole::servers();
+    patch::log("lan: hosting through the internet (the meeting server %s, the relay %s)", servers.mailbox.c_str(), servers.relay.c_str());
+    // A code a meeting: one who comes with a wrong code, another version or another map spends it, and the host
+    // gets a new one - from a new connection, the server gives a connection one nameplate.
+    for (;;) {
+        auto m = std::make_shared<wormhole::Meeting>();
+        struct Leave {
+            Game& g; std::shared_ptr<wormhole::Meeting> m; bool happy = false;
+            ~Leave() { m->leave(happy); hold_meeting(g, nullptr); }
+        } leave{g, m};
+        if (!hold_meeting(g, m)) return;
+        std::string nameplate, theirs, answer;
+        uint8_t pick[2];
+        if (!m->connect(servers.mailbox) || !m->allocate(nameplate) || !m->claim(nameplate) || !lan_auth::random(pick, sizeof pick)) {
+            if (!g.closing) {
+                patch::log("lan: the meeting server: %s", m->said().c_str());
+                g.set(LAN_FAILED, m->why() == wormhole::NONE ? ui_text("LanNoRandom", "No random numbers from the system.") : meeting_text(*m, true));
+            }
+            return;
+        }
+        const std::string code = nameplate + "-" + wormhole_key::words(pick[0], pick[1]);
+        {
+            std::lock_guard<std::mutex> l(g.mu);
+            if (g.closing) return;
+            g.addresses.assign(1, ui_upper(code));
+            g.state = LAN_HOSTING;
+        }
+        patch::log("lan: waiting under a code (nameplate %s)", nameplate.c_str());   // the words are the secret: not logged
+        auto again = [&g](const char* key, const char* english) {   // this one did not become the match: a new code
+            std::lock_guard<std::mutex> l(g.mu);
+            g.message = ui_text(key, english);
+            g.addresses.assign(1, "...");
+        };
+        if (!m->agree(code, mp_game_version(), 0, theirs)) {
+            if (g.closing) return;
+            patch::log("lan: a meeting failed: %s", m->said().c_str());
+            if (m->why() == wormhole::WRONG_CODE || m->why() == wormhole::NOT_GAME || m->why() == wormhole::NOBODY) {
+                again("LanNetTheirCode", "A player tried a wrong code. The code is a new one now.");
+                continue;
+            }
+            g.set(LAN_FAILED, meeting_text(*m, true));
+            return;
+        }
+        if (theirs != mp_game_version()) {
+            patch::log("lan: the player who came has another version of the game");
+            again("LanNetTheirVersion", "A player came with another version of the game. The code is a new one now.");
+            continue;
+        }
+        uint8_t seed_b[4], match[32];
+        if (!lan_auth::random(seed_b, 4)) { g.set(LAN_FAILED, ui_text("LanNoRandom", "No random numbers from the system.")); return; }
+        uint32_t seed = (static_cast<uint32_t>(seed_b[0]) << 24 | seed_b[1] << 16 | seed_b[2] << 8 | seed_b[3]) & 0x7fffffff;
+        if (!seed) seed = 1;
+        int speed, money;
+        {
+            std::lock_guard<std::mutex> l(g.mu);
+            speed = g.a_speed, money = g.a_money;
+        }
+        // as OL-LAN-2's SETTINGS, with the relay before the map (the map's path is the line's last word)
+        if (!m->send("SETTINGS " + std::to_string(seed) + " " + std::to_string(speed) + " " + std::to_string(money) + " " + mp_map_hash(map.path) +
+                     " " + servers.relay + " " + map.path) ||
+            !m->receive(answer, READ_MS)) {
+            if (g.closing) return;
+            patch::log("lan: a meeting failed: %s", m->said().c_str());
+            if (m->why() == wormhole::LOST || m->why() == wormhole::SERVER_SAID) { g.set(LAN_FAILED, meeting_text(*m, true)); return; }
+            again("LanNetPlayerSilent", "The player who came went silent. The code is a new one now.");
+            continue;
+        }
+        if (answer != "READY") {
+            again("LanNetTheirMap", "The player who came does not have this map, or not the same. The code is a new one now.");
+            continue;
+        }
+        m->subkey(MATCH_KEY, match);
+        leave.happy = true;
+        std::lock_guard<std::mutex> l(g.mu);
+        g.key = lan_auth::hex(match, 32);
+        SecureZeroMemory(match, sizeof match);
+        g.seed = seed;
+        g.match_map = map.path;
+        g.match_speed = speed;
+        g.match_money = money;
+        g.relay = servers.relay;
+        g.state = LAN_MATCHED;
+        g.message.clear();
+        patch::log("lan: a player joined through the internet - the match on %s, speed %s, money %d", map.path.c_str(), speed_text(speed).c_str(), money);
+        return;
+    }
+}
+
+void run_join_net(std::shared_ptr<Game> gp) {
+    Game& g = *gp;
+    std::string code;
+    {
+        std::lock_guard<std::mutex> l(g.mu);
+        code = g.code;
+    }
+    auto failed = [&g](const std::string& why) {
+        if (!g.closing) g.set(LAN_FAILED, why);
+    };
+    const wormhole::Servers servers = wormhole::servers();
+    auto m = std::make_shared<wormhole::Meeting>();
+    struct Leave {
+        Game& g; std::shared_ptr<wormhole::Meeting> m; bool happy = false;
+        ~Leave() { m->leave(happy); hold_meeting(g, nullptr); }
+    } leave{g, m};
+    if (!hold_meeting(g, m)) return;
+    std::string theirs, line;
+    // the host's first message is already in the mailbox when the code is right: READ_MS for it is "nobody there"
+    if (!m->connect(servers.mailbox) || !m->claim(wormhole_key::nameplate_of(code)) || !m->agree(code, mp_game_version(), READ_MS, theirs)) {
+        patch::log("lan: the meeting failed: %s", m->said().c_str());
+        failed(meeting_text(*m, false));
+        return;
+    }
+    if (theirs != mp_game_version()) { failed(ui_text("LanVersion", "The host has another version of the game.")); return; }
+    if (!m->receive(line, READ_MS)) {
+        patch::log("lan: the meeting failed: %s", m->said().c_str());
+        failed(m->why() == wormhole::NOBODY ? ui_text("LanLost", "The host closed the connection.") : meeting_text(*m, false));
+        return;
+    }
+    const std::vector<std::string> w = words(line, 7);
+    const char* const not_game = "Something answers there, but not a hosted OpenLocoland game.";
+    if (w.size() != 7 || w[0] != "SETTINGS") { failed(ui_text("LanNotGame", not_game)); return; }
+    const long long seed = std::atoll(w[1].c_str());
+    const int speed = std::atoi(w[2].c_str()), money = std::atoi(w[3].c_str());
+    const std::vector<Map> maps = read_maps();
+    const int mi = map_index(maps, w[6]);
+    if (seed < 1 || seed > 0x7fffffff || speed < 5 || speed > 20 || !money_ok(money) || w[2] != std::to_string(speed) ||
+        w[3] != std::to_string(money) || !wormhole::valid_relay(w[5])) {
+        failed(ui_text("LanNotGame", not_game));
+        return;
+    }
+    if (mi < 0 || mp_map_hash(maps[mi].path) != w[4]) {
+        m->send("ERROR map");
+        failed(std::string(mi < 0 ? ui_text("LanMissingMap", "You do not have the game's map: ")
+                                  : ui_text("LanMapDiffers", "Your copy of the game's map is not the same as the host's: ")) +
+               (w[6].size() <= 64 ? w[6] : std::string("?")));
+        return;
+    }
+    if (!m->send("READY")) { failed(meeting_text(*m, false)); return; }
+    uint8_t match[32];
+    m->subkey(MATCH_KEY, match);
+    leave.happy = true;
+    std::lock_guard<std::mutex> l(g.mu);
+    g.key = lan_auth::hex(match, 32);
+    SecureZeroMemory(match, sizeof match);
+    g.seed = static_cast<uint32_t>(seed);
+    g.match_map = maps[mi].path;
+    g.match_speed = speed;
+    g.match_money = money;
+    g.map_title = maps[mi].title;
+    g.relay = w[5];
+    g.state = LAN_MATCHED;
+    g.message.clear();
+    patch::log("lan: joined through the internet - the match on %s, speed %s, money %d", g.match_map.c_str(), speed_text(speed).c_str(), money);
+}
+
 // ---- the menu's side ----
 
 std::mutex g_mu;   // g_game
 std::shared_ptr<Game> g_game;
-std::string g_field[4] = {"", "", "7790", ""};   // the menu's fields: 1 the password, 2 HOST GAME's port, 3 JOIN
+std::string g_field[5] = {"", "", "7790", "", ""};   // the menu's fields: 1 the password, 2 HOST GAME's port, 3 JOIN
                                                  // GAME's address (the menu's thread)
 int g_focus = 0;
 WNDPROC g_prev_wndproc = nullptr;
@@ -748,6 +960,7 @@ void cancel() {
     std::lock_guard<std::mutex> l(g->mu);
     if (g->sock != INVALID_SOCKET) shutdown(g->sock, SD_BOTH);   // wakes a connection's thread (it closes the socket)
     for (const Game::Pending& p : g->conns) shutdown(p.s, SD_BOTH);
+    if (g->meeting) g->meeting->cancel();   // its thread leaves the server and ends
 }
 
 bool busy() {
@@ -774,11 +987,12 @@ std::string check_password(const std::string& password) {
     return "";
 }
 
-bool host(const std::string& password, const std::string& port_in, int map, int speed, int money) {
+// internet: through a Mailbox server and a relay (no password, no port: the server's code is both)
+bool host(const std::string& password, const std::string& port_in, int map, int speed, int money, bool internet = false) {
     if (busy()) return false;
     g_result.clear();   // the last match's end: shown until the next try
-    const std::string port = trim(port_in).empty() ? std::to_string(lan_auth::PORT) : trim(port_in);
-    std::string why = check_password(password);
+    const std::string port = internet || trim(port_in).empty() ? std::to_string(lan_auth::PORT) : trim(port_in);
+    std::string why = internet ? "" : check_password(password);
     if (why.empty() && !valid_port(port)) why = ui_text("LanBadPort", "The port: a number 1-65535.");
     const std::vector<Map> maps = read_maps();
     if (why.empty() && (map < 0 || map >= static_cast<int>(maps.size()))) why = ui_text("LanNoMap", "No such map.");
@@ -791,11 +1005,32 @@ bool host(const std::string& password, const std::string& port_in, int map, int 
     g->hosting = true;
     g->password = password, g->port = std::atoi(port.c_str()), g->map = map, g->a_speed = speed, g->a_money = money;
     g->map_title = maps[map].title, g->speed = speed_text(speed), g->money = std::to_string(money);
+    g->internet = internet;
     {
         std::lock_guard<std::mutex> l(g_mu);
         g_game = g;
     }
-    std::thread(run_host, g).detach();
+    std::thread(internet ? run_host_net : run_host, g).detach();
+    return true;
+}
+
+// JOIN GAME through the internet: the host's code, which is the password too.
+bool join_net(const std::string& typed) {
+    if (busy()) return false;
+    g_result.clear();
+    const std::string code = wormhole_key::code_of(typed);
+    if (code.empty()) return refuse(ui_text("LanNetBadCode", "The code: a number and two words, as 7-crossover-clockwork."));
+    cancel();
+    wsa_start();
+    auto g = std::make_shared<Game>();
+    g->internet = true;
+    g->code = code;
+    {
+        std::lock_guard<std::mutex> l(g_mu);
+        g_game = g;
+    }
+    patch::log("lan: joining a code (nameplate %s)", wormhole_key::nameplate_of(code).c_str());
+    std::thread(run_join_net, g).detach();
     return true;
 }
 
@@ -834,7 +1069,8 @@ bool start_match() {
         std::lock_guard<std::mutex> l(g->mu);
         if (g->state != LAN_MATCHED || started.exchange(true)) return false;
         args = " --test-map \"" + g->match_map + "\"";
-        if (g->hosting) args += " --mp-army 0 --mp-host " + std::to_string(g->port);
+        if (g->internet) args += std::string(g->hosting ? " --mp-army 0 --mp-relay-host " : " --mp-army 1 --mp-relay-join ") + g->relay;
+        else if (g->hosting) args += " --mp-army 0 --mp-host " + std::to_string(g->port);
         else args += " --mp-army 1 --mp-join " + g->host + ":" + std::to_string(g->port);
         args += " --mp-seed " + std::to_string(g->seed) + " --mp-speed " + speed_text(g->match_speed) +
                 " --mp-money " + std::to_string(g->match_money);
@@ -942,6 +1178,7 @@ std::string text_of(int what) {
         if (n == 1) return "1";
         return n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? "2" : "5";
     }
+    case TEXT_NET: return g->internet ? "1" : "";
     case TEXT_MAP: return g->map_title;
     case TEXT_SPEED: return g->speed;
     case TEXT_MONEY: return g->money;
@@ -954,6 +1191,7 @@ void field_add(const std::string& t) {
     for (char c : t) {
         if (c < 0x20 || c > 0x7e || g_field[g_focus].size() >= max) continue;
         if (g_focus == 2 && (c < '0' || c > '9')) continue;
+        if (g_focus == 4 && !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-')) continue;
         if (g_focus == 3 && !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '-' || c == ':'))
             continue;
         g_field[g_focus] += c;
@@ -962,7 +1200,7 @@ void field_add(const std::string& t) {
 
 // The game window's keys for the fields (see LanFocus above).
 LRESULT CALLBACK field_wndproc(HWND window, UINT m, WPARAM w, LPARAM l) {
-    if (m == WM_KEYDOWN && g_focus >= 1 && g_focus <= 3) {
+    if (m == WM_KEYDOWN && g_focus >= 1 && g_focus <= 4) {
         const bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
         if (ctrl && w == 'V') {
             std::string text;
@@ -995,8 +1233,8 @@ LRESULT CALLBACK field_wndproc(HWND window, UINT m, WPARAM w, LPARAM l) {
 }
 
 void focus(uint8_t* world, int field) {
-    if (field < 0 && field >= -3) { g_field[-field].clear(); return; }
-    g_focus = field >= 1 && field <= 3 ? field : 0;
+    if (field < 0 && field >= -4) { g_field[-field].clear(); return; }
+    g_focus = field >= 1 && field <= 4 ? field : 0;
     constexpr size_t WORLD_HWND = 0x214;
     HWND window = world ? *reinterpret_cast<HWND*>(world + WORLD_HWND) : nullptr;
     if (!g_prev_wndproc && window)
@@ -1016,8 +1254,11 @@ void test_thread(std::string spec) {
     Sleep(4000);   // the menu up: restart needs the window
     patch::log("lan test: %s", f[0].c_str());
     bool ok = false;
+    if (f[0] == "nethost" && f.size() >= 3)   // nethost:<map>:<speed>[:<money>] - the code goes to LocoFix.log (tests only)
+        ok = host("", "", std::atoi(f[1].c_str()) - 1, std::atoi(f[2].c_str()), f.size() >= 4 ? std::atoi(f[3].c_str()) : 1000, true);
     if (f[0] == "host" && f.size() >= 5)
         ok = host(f[2], f[1], std::atoi(f[3].c_str()) - 1, std::atoi(f[4].c_str()), f.size() >= 6 ? std::atoi(f[5].c_str()) : 1000);
+    if (f[0] == "netjoin" && f.size() >= 2) ok = join_net(f[1]);
     if (f[0] == "join" && f.size() >= 3) {
         std::string address = f[1];
         for (char& c : address) if (c == ';') c = ':';
@@ -1034,6 +1275,14 @@ void test_thread(std::string spec) {
             st = g->state;
             msg = g->message;
         }
+        if (st == LAN_HOSTING && g->internet) {   // the test's joiner reads the code here; never logged otherwise
+            static std::string told;
+            std::lock_guard<std::mutex> l(g->mu);
+            if (!g->addresses.empty() && g->addresses[0] != told && g->addresses[0] != "...") {
+                told = g->addresses[0];
+                patch::log("lan test: code %s", told.c_str());
+            }
+        }
         if (st == LAN_MATCHED) { start_match(); return; }   // the menu's MultiTick may have done it already
         if (st == LAN_FAILED) { patch::log("lan test: %s", msg.c_str()); return; }
     }
@@ -1045,12 +1294,12 @@ void test_thread(std::string spec) {
 // restart.cpp's Script_CallExtern hook: the numbers above.
 enum {
     EX_STATE = 189, EX_TEXT = 190, EX_HOST = 191, EX_JOIN = 186, EX_CANCEL = 187, EX_MAPS = 93, EX_MAP = 219, EX_START = 94,
-    EX_FOCUS = 91, EX_FIELD = 92,
+    EX_FOCUS = 91, EX_FIELD = 92, EX_HOST_NET = 151, EX_JOIN_NET = 149,
 };
 bool lan_extern(uint8_t* world, int function) {
     switch (function) {
     case EX_STATE: case EX_TEXT: case EX_HOST: case EX_JOIN: case EX_CANCEL: case EX_MAPS: case EX_MAP: case EX_START:
-    case EX_FOCUS: case EX_FIELD:
+    case EX_FOCUS: case EX_FIELD: case EX_HOST_NET: case EX_JOIN_NET:
         break;
     default:
         return false;   // not one of ours (the numbers are not one range: 204-217 are other LocoFix functions')
@@ -1074,6 +1323,12 @@ bool lan_extern(uint8_t* world, int function) {
         sc.push_int(host(password, port, map - 1, speed, money) ? 1 : 0);
         break;
     }
+    case EX_HOST_NET: {
+        const int money = sc.pop_int(), speed = sc.pop_int(), map = sc.pop_int();
+        sc.push_int(host("", "", map - 1, speed, money, true) ? 1 : 0);
+        break;
+    }
+    case EX_JOIN_NET: sc.push_int(join_net(sc.pop_string()) ? 1 : 0); break;
     case EX_JOIN: {
         const std::string password = sc.pop_string(), address = sc.pop_string();
         sc.push_int(join(address, password) ? 1 : 0);
@@ -1091,7 +1346,7 @@ bool lan_extern(uint8_t* world, int function) {
     case EX_FOCUS: focus(world, sc.pop_int()); break;
     case EX_FIELD: {
         const int n = sc.pop_int();
-        sc.push_string(n >= 1 && n <= 3 ? g_field[n] : "");
+        sc.push_string(n >= 1 && n <= 4 ? g_field[n] : "");
         break;
     }
     }

@@ -2891,6 +2891,25 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       lines 45 lines apart: one of them was left unplaced there since 2026-12-09 (`editions.py check`: ru-steam
       24 exact, 1 not placed; now 24 exact, 1 shifted). The other depots place every change at its own line as
       before.
+  312. a match through the internet with a code, no port opened (`wormhole.cpp`, `wormhole_key.h`, `spake2.h`,
+      `secretbox.h`, `sha1.h`, `hashcash.h`, `wormhole_words.h`, `lan.cpp`, `mp.cpp`, `game/maps/menu.lgc.patch`).
+      The MULTIPLAYER page asks first for the way, LOCAL NETWORK or INTERNET, and
+      then has HOST GAME and JOIN GAME of it. INTERNET's HOST GAME: the map, the speed and the money, no password
+      and no port. The game takes a code from a magic-wormhole Mailbox server ("7-crossover-clockwork":
+      the server's number, two words of the game's) and shows it; the other player types it into INTERNET's JOIN GAME, a
+      field for the code alone. The two games agree on a key from the code (SPAKE2, as the `wormhole` tool does: its client protocol on
+      the wire, our own AppID), the host hands over the settings, and both start again with `--mp-relay-host` /
+      `--mp-relay-join <relay>`: each connects out to a Transit Relay, which glues the two connections of one token
+      (an HMAC of the match key), and the match's own proof and AES-GCM records run through it unchanged. A wrong
+      code, another version or another map spends the code and the host gets a new one. The servers are Least
+      Authority's (`wss://mailbox.winden.app/v1`, `relay.winden.app:4001`) unless `OpenLocoland.json` names others
+      (`"wormholeMailbox"`, `"wormholeRelay"`). The Mailbox connection is Windows' WinHTTP WebSocket; a host's
+      connection that ends while it waits is made again. Hashcash stamps for a server that asks for them are
+      implemented but met no server yet. Checked under Wine 10.0, two games on one machine: matches from the code to
+      the handshake through local servers and through the Winden ones (turn delay 2), by `LOCOFIX_LAN_TEST` and
+      by hand in the menu; a wrong code; a host waiting past the server's ping at 60 s; the cryptography against
+      python-spake2, PyNaCl and RFC 5869 (`tools/test_wormhole_crypto.cpp`, `.py`, `tools/test_hashcash.cpp`), the
+      meeting against the Python `wormhole` library (`tools/wormhole_peer.py`). Not run on Windows itself yet.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

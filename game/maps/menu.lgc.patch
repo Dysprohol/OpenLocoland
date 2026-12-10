@@ -295,7 +295,7 @@
 -      if (k<j) Action(MenuCreate(468,j,X+xmaps[j],Y+ymaps[j],20),act_menudisable,0,0);
 +      if (k<j && !option_unlock_all) Action(MenuCreate(468,j,X+xmaps[j],Y+ymaps[j],20),act_menudisable,0,0);
        else 
-@@ -285,2 +505,1032 @@
+@@ -285,2 +505,1114 @@
    levelmenu_created=1;
 +}
 +KillCustomMenu()
@@ -987,17 +987,22 @@
 +    CreateModsMenu();
 +  }
 +}
-+// The MULTIPLAYER page (MENU_MULTI, the side column's third button): a network match over the LAN, one game hosting,
-+// the other joining (src/LocoFix/lan.cpp, docs/dev/lockstep-design.md). Its pages, one at a time (multi_page):
-+//   MP_MAIN   HOST GAME, JOIN GAME (and how the last match ended);
-+//   MP_HOST   the game's password (6 characters at least: typed, LocoFix's fields, LanFocus), the port, the map
-+//             (maps\pvp.lst), the speed (0.5-2.0) and the money at the start, HOST;
-+//   MP_WAIT   hosted: this machine's addresses for the other player (one a row, three at most, then "+ 2 OTHER
-+//             INTERFACES"), the map, the speed and the money, CANCEL;
-+//   MP_JOIN   the host's address (IP or name, :port when it is not the default) and the password, JOIN.
-+// When both games have proved the password to each other the game starts again into the match (LanStart), whatever
-+// page is open; after the match it comes back here (LocoFix --mp-back) with how it ended. A row: a click, or
-+// up / down (the wheel) and Enter; left / right change the map, the speed and the money; Esc goes a page back.
++// The MULTIPLAYER page (MENU_MULTI, the side column's third button): a network match, one game hosting, the other
++// joining - over the LAN (src/LocoFix/lan.cpp, docs/dev/lockstep-design.md) or through the internet with a code.
++// Its pages, one at a time (multi_page):
++//   MP_MAIN   LOCAL NETWORK or INTERNET (and how the last match ended): multi_net, which the next pages follow;
++//   MP_MODE   HOST GAME, JOIN GAME of that way;
++//   MP_HOST   LAN: the game's password (6 characters at least: typed, LocoFix's fields, LanFocus), the port, the
++//             map (maps\pvp.lst), the speed (0.5-2.0) and the money at the start, HOST;
++//   MP_NET    internet: the map, the speed and the money, HOST - no password and no port;
++//   MP_WAIT   hosted. LAN: this machine's addresses for the other player (one a row, three at most, then "+ 2 OTHER
++//             INTERFACES"); internet: the code the meeting server gave. The map, the speed and the money, CANCEL;
++//   MP_JOIN   LAN: the host's address (IP or name, :port when it is not the default) and the password; internet: the
++//             host's code alone (a field of its own). JOIN.
++// When both games have proved the password or the code to each other the game starts again into the match
++// (LanStart), whatever page is open; after the match it comes back here (LocoFix --mp-back) with how it ended. A
++// row: a click, or up / down (the wheel) and Enter; left / right change the map, the speed and the money; Esc goes
++// a page back.
 +extern LanFocus(int field) 91;
 +extern LanField(int field) 92;
 +extern LanState() 189;
@@ -1008,10 +1013,14 @@
 +extern LanMaps() 93;
 +extern LanMap(int n) 219;
 +extern LanStart() 94;
++extern LanHostNet(int map,int speed,int money) 151;
++extern LanJoinNet(string code) 149;
 +#define MP_MAIN      0
 +#define MP_HOST      1
 +#define MP_WAIT      2
 +#define MP_JOIN      3
++#define MP_NET       4
++#define MP_MODE      5
 +#define MP_ROWS      8      // rows of a page at most
 +#define MP_Y        -60     // the first row, from the centre of the picture (the OPENLOCOLAND page's)
 +#define MP_DY        18     // between the rows
@@ -1040,8 +1049,13 @@
 +#define MA_ADDRESS   43
 +#define MA_PORT      44
 +#define MA_MONEY     46
++#define MA_HOST_NET  48
++#define MA_LAN_MODE  49
++#define MA_NET_MODE  50
++#define MA_CODE      51
 +int multi_mx=-1,multi_my=-1;   // where the mouse was: a row under it becomes the chosen one when it moves
 +int multi_created=0,multi_page=0,multi_row=-1,multi_map=1,multi_speed=10,multi_started=0;
++int multi_net=0;       // the way chosen on MP_MAIN: 0 the local network, 1 the internet
 +int multi_money=1000;   // each army's money at the start of the match (HOST GAME: 0-20000, by 50)
 +int multi_text[]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};   // rows' texts (labels, values), the message's lines
 +int multi_act[]={0,0,0,0,0,0,0,0};
@@ -1082,14 +1096,14 @@
 +MultiRow(int j,int act,string label,string value)
 +{
 +  multi_act[j]=act;
-+  if(act!=MA_INFO && act!=MA_PASSWORD && act!=MA_MAP && act!=MA_SPEED && act!=MA_MONEY && act!=MA_ADDRESS && act!=MA_PORT)
++  if(act!=MA_INFO && act!=MA_PASSWORD && act!=MA_MAP && act!=MA_SPEED && act!=MA_MONEY && act!=MA_ADDRESS && act!=MA_PORT && act!=MA_CODE)
 +    label="["+label+"]";
 +  if(j==multi_row && act!=MA_INFO)
 +  {
 +    label=LanText(13)+label;
 +    if(value!="") value=LanText(13)+value;
 +  }
-+  if(act==MA_PASSWORD || act==MA_ADDRESS || act==MA_PORT)   // a text field: its box behind the value
++  if(act==MA_PASSWORD || act==MA_ADDRESS || act==MA_PORT || act==MA_CODE)   // a text field: its box behind the value
 +    MenuCreate(MP_FIELD,j,X+MP_VALUE_X-6+MP_FIELD_W/2,Y+MP_Y+j*MP_DY-1,15);
 +  if(label!="")
 +    multi_text[j]=PrintText(X+CUSTOM_X-12,Y+MP_Y+j*MP_DY-6+100,100,label,2);
@@ -1100,8 +1114,8 @@
 +MultiShown()
 +{
 +  string s;
-+  s=itoa(multi_page)+"|"+itoa(LanState())+"|"+itoa(multi_row)+"|"+itoa(multi_map)+"|"+itoa(multi_speed)+"|"+itoa(multi_money)+"|";
-+  if(multi_page==MP_HOST || multi_page==MP_JOIN) s=s+LanField(1)+"|"+LanField(2)+"|"+LanField(3)+"|";
++  s=itoa(multi_page)+"|"+itoa(multi_net)+"|"+itoa(LanState())+"|"+itoa(multi_row)+"|"+itoa(multi_map)+"|"+itoa(multi_speed)+"|"+itoa(multi_money)+"|";
++  if(multi_page==MP_HOST || multi_page==MP_JOIN) s=s+LanField(1)+"|"+LanField(2)+"|"+LanField(3)+"|"+LanField(4)+"|";
 +  if(multi_page==MP_WAIT) s=s+LanText(5)+"|"+LanText(15)+"|"+LanText(16)+"|"+LanText(17)+"|";
 +  s=s+LanText(10)+"|"+LanText(11)+"|"+LanText(12);
 +  return s;
@@ -1116,9 +1130,27 @@
 +  st=LanState();
 +  if(multi_page==MP_MAIN)
 +  {
-+    MultiRow(0,MA_INFO,MultiText("MenuMultiLan","A GAME OVER THE LOCAL NETWORK:"),"");
++    MultiRow(0,MA_INFO,MultiText("MenuMultiNetwork","A GAME OVER THE NETWORK:"),"");
++    MultiRow(2,MA_LAN_MODE,MultiText("MenuMultiLanMode","LOCAL NETWORK"),"");
++    MultiRow(3,MA_NET_MODE,MultiText("MenuMultiNetMode","INTERNET"),"");
++  }
++  else if(multi_page==MP_MODE)
++  {
++    if(multi_net) MultiRow(0,MA_INFO,MultiText("MenuMultiNet","A GAME THROUGH THE INTERNET:"),"");
++    else MultiRow(0,MA_INFO,MultiText("MenuMultiLan","A GAME OVER THE LOCAL NETWORK:"),"");
 +    MultiRow(2,MA_HOST_PAGE,MultiText("MenuMultiHostPage","HOST GAME"),"");
 +    MultiRow(3,MA_JOIN_PAGE,MultiText("MenuMultiJoinPage","JOIN GAME"),"");
++    MultiRow(5,MA_BACK,MultiText("MenuMultiBack","BACK"),"");
++  }
++  else if(multi_page==MP_NET)
++  {
++    MultiRow(0,MA_INFO,MultiText("MenuMultiNetHint","THE GAME GIVES A CODE FOR THE OTHER PLAYER"),"");
++    MultiRow(2,MA_MAP,MultiText("MenuMultiMap","MAP:"),"< "+LanMap(multi_map)+" >");
++    MultiRow(3,MA_SPEED,MultiText("MenuMultiSpeed","SPEED:"),"< "+itoa(multi_speed/10)+"."+itoa(multi_speed-multi_speed/10*10)+" >");
++    MultiRow(4,MA_MONEY,MultiText("MenuMultiMoney","START MONEY:"),"< $"+itoa(multi_money)+" >");
++    if(st==LAN_BUSY) MultiRow(5,MA_INFO,MultiText("MenuMultiStarting","STARTING..."),"");
++    else MultiRow(5,MA_HOST_NET,MultiText("MenuMultiDoHost","HOST"),"");
++    MultiRow(6,MA_BACK,MultiText("MenuMultiBack","BACK"),"");
 +  }
 +  else if(multi_page==MP_HOST)
 +  {
@@ -1135,7 +1167,8 @@
 +  else if(multi_page==MP_WAIT)
 +  {
 +    MultiRow(0,MA_INFO,MultiText("MenuMultiWaiting","WAITING FOR THE OTHER PLAYER..."),"");
-+    MultiRow(1,MA_INFO,MultiText("MenuMultiAddress","YOUR ADDRESS:"),LanText(5));
++    if(LanText(19)=="1") MultiRow(1,MA_INFO,MultiText("MenuMultiCode","YOUR CODE:"),LanText(5));
++    else MultiRow(1,MA_INFO,MultiText("MenuMultiAddress","YOUR ADDRESS:"),LanText(5));
 +    n=2;   // more networks: an address a row, three at most, then how many are not shown
 +    if(LanText(15)!="") { MultiRow(n,MA_INFO,"",LanText(15)); n++; }
 +    if(LanText(16)!="") { MultiRow(n,MA_INFO,"",LanText(16)); n++; }
@@ -1147,8 +1180,16 @@
 +  }
 +  else if(multi_page==MP_JOIN)
 +  {
-+    MultiRow(0,MA_ADDRESS,MultiText("MenuMultiHostAddress","ADDRESS:"),LanField(3));
-+    MultiRow(1,MA_PASSWORD,MultiText("MenuMultiPassword","PASSWORD:"),LanField(1));
++    if(multi_net)
++    {
++      MultiRow(0,MA_CODE,MultiText("MenuMultiCodeField","CODE:"),LanField(4));
++      MultiRow(1,MA_INFO,MultiText("MenuMultiJoinHint","THE HOST GIVES YOU THE CODE"),"");
++    }
++    else
++    {
++      MultiRow(0,MA_ADDRESS,MultiText("MenuMultiHostAddress","ADDRESS:"),LanField(3));
++      MultiRow(1,MA_PASSWORD,MultiText("MenuMultiPassword","PASSWORD:"),LanField(1));
++    }
 +    if(st==LAN_BUSY) MultiRow(3,MA_INFO,MultiText("MenuMultiJoining","JOINING..."),"");
 +    else MultiRow(3,MA_JOIN,MultiText("MenuMultiJoin","JOIN"),"");
 +    MultiRow(4,MA_BACK,MultiText("MenuMultiBack","BACK"),"");
@@ -1156,8 +1197,9 @@
 +  LanFocus(0);
 +  if(multi_page==MP_HOST && multi_row==0) LanFocus(1);
 +  if(multi_page==MP_HOST && multi_row==2) LanFocus(2);
-+  if(multi_page==MP_JOIN && multi_row==0) LanFocus(3);
-+  if(multi_page==MP_JOIN && multi_row==1) LanFocus(1);
++  if(multi_page==MP_JOIN && multi_row==0 && !multi_net) LanFocus(3);
++  if(multi_page==MP_JOIN && multi_row==0 && multi_net) LanFocus(4);
++  if(multi_page==MP_JOIN && multi_row==1 && !multi_net) LanFocus(1);
 +  for(j=0;j<3;j++)
 +    if(LanText(10+j)!="")
 +      multi_text[2*MP_ROWS+j]=PrintText(X+CUSTOM_X-12,Y+MP_MSG_Y+j*MP_MSG_DY+100,100,LanText(10+j),2);
@@ -1184,7 +1226,12 @@
 +  curr_page=0;
 +  brief_exists=0;
 +  multi_page=MP_MAIN;
-+  if(LanState()==LAN_HOSTING) multi_page=MP_WAIT;
++  if(LanState()==LAN_HOSTING)
++  {
++    multi_page=MP_WAIT;
++    multi_net=0;
++    if(LanText(19)=="1") multi_net=1;
++  }
 +  multi_row=-1;
 +  if(multi_map<1 || multi_map>LanMaps()) multi_map=1;
 +  SetMenuState(MENU_MULTI);
@@ -1219,8 +1266,16 @@
 +  a=multi_act[j];
 +  if(a==MA_INFO) return 0;
 +  multi_row=j;
-+  if(a==MA_HOST_PAGE) { LanCancel(); MultiPage(MP_HOST); }
++  if(a==MA_LAN_MODE) { multi_net=0; MultiPage(MP_MODE); }
++  else if(a==MA_NET_MODE) { multi_net=1; MultiPage(MP_MODE); }
++  else if(a==MA_HOST_PAGE)
++  {
++    LanCancel();
++    if(multi_net) MultiPage(MP_NET);
++    else MultiPage(MP_HOST);
++  }
 +  else if(a==MA_JOIN_PAGE) { LanCancel(); MultiPage(MP_JOIN); }
++  else if(a==MA_HOST_NET) { PlaySFX(24); LanHostNet(multi_map,multi_speed,multi_money); }
 +  else if(a==MA_MAP)
 +  {
 +    PlaySFX(24);
@@ -1247,9 +1302,24 @@
 +    if(multi_money<0) multi_money=20000;
 +  }
 +  else if(a==MA_HOST) { PlaySFX(24); LanHost(LanField(1),LanField(2),multi_map,multi_speed,multi_money); }
-+  else if(a==MA_JOIN) { PlaySFX(24); LanJoin(LanField(3),LanField(1)); }
-+  else if(a==MA_BACK) { LanCancel(); MultiPage(MP_MAIN); }
-+  else if(a==MA_CANCEL) { LanCancel(); MultiPage(MP_HOST); }
++  else if(a==MA_JOIN)
++  {
++    PlaySFX(24);
++    if(multi_net) LanJoinNet(LanField(4));
++    else LanJoin(LanField(3),LanField(1));
++  }
++  else if(a==MA_BACK)
++  {
++    LanCancel();
++    if(multi_page==MP_MODE) MultiPage(MP_MAIN);
++    else MultiPage(MP_MODE);
++  }
++  else if(a==MA_CANCEL)
++  {
++    LanCancel();
++    if(multi_net) MultiPage(MP_NET);
++    else MultiPage(MP_HOST);
++  }
 +  CreateMultiMenu();
 +  return 1;
 +}
@@ -1286,7 +1356,12 @@
 +  }
 +  if(menu_state!=MENU_MULTI || brief_exists || !multi_created) return;
 +  if(st==LAN_HOSTING && multi_page!=MP_WAIT) { multi_page=MP_WAIT; multi_row=-1; }
-+  if(multi_page==MP_WAIT && st!=LAN_HOSTING && st!=LAN_MATCHED) { multi_page=MP_HOST; multi_row=-1; }   // it failed: why, there
++  if(multi_page==MP_WAIT && st!=LAN_HOSTING && st!=LAN_MATCHED)   // it failed: why, on the page it was hosted from
++  {
++    multi_page=MP_HOST;
++    if(multi_net) multi_page=MP_NET;
++    multi_row=-1;
++  }
 +  if(MultiShown()!=multi_shown) CreateMultiMenu();
 +}
 +// The page's input (main, menu_state==MENU_MULTI): the mouse over a row chooses it, a click or Enter does it, up / down
@@ -1324,24 +1399,31 @@
 +MultiEscape()
 +{
 +  PlaySFX(24);
-+  if(multi_page==MP_HOST || multi_page==MP_JOIN) { LanCancel(); MultiPage(MP_MAIN); return 1; }
-+  if(multi_page==MP_WAIT) { LanCancel(); MultiPage(MP_HOST); return 1; }
++  if(multi_page==MP_MODE) { MultiPage(MP_MAIN); return 1; }
++  if(multi_page==MP_HOST || multi_page==MP_JOIN || multi_page==MP_NET) { LanCancel(); MultiPage(MP_MODE); return 1; }
++  if(multi_page==MP_WAIT)
++  {
++    LanCancel();
++    if(multi_net) MultiPage(MP_NET);
++    else MultiPage(MP_HOST);
++    return 1;
++  }
 +  return 0;
  }
-@@ -373,2 +1622,4 @@
+@@ -373,2 +1705,4 @@
       DelReg("SOFTWARE\\Gromada\\steam\\Players","pstatebar"+itoa(num));
 +     for(i=CampaignCount();i>0;i--)   // the players' campaigns' progress
 +        DelReg(CAMP_PLAYERS,"c"+itoa(num)+"_"+CampaignFolder(i));
       if(num==GetReg("SOFTWARE\\Gromada\\steam\\Players","pd","-1"))
-@@ -414,2 +1665,3 @@
+@@ -414,2 +1748,3 @@
      Genocide(508);
 +    OptFieldsKill();
  
-@@ -440,2 +1692,3 @@
+@@ -440,2 +1775,3 @@
    MenuCreate(496,1,X+MENU_OPTIONS_SHIFT_X+72+99,Y+MENU_OPTIONS_SHIFT_Y+9,20);
 +  OptFieldsCreate(X,Y,20,300);
    optionsmenu_created=1;
-@@ -592,2 +1845,12 @@
+@@ -592,2 +1928,12 @@
        }
 +      for (i=0;i<OL_BUTTONS_N;i++){
 +        GetRCX(OL_BTN_X);GetRCY(BTN_Y+BTN_DY*i);
@@ -1354,7 +1436,7 @@
 +        custom_y=CUSTOM_Y;
 +      }
        GetRCX(BAR_X);GetRCY(BAR_Y);
-@@ -598,4 +1861,31 @@
+@@ -598,4 +1944,31 @@
        maps_def();
 +      custom_msg=CustomMapScriptError();   // a custom map's script failed: LocoFix brought the game back here
 +      custom_msg_long=custom_msg!="";
@@ -1387,7 +1469,7 @@
 +        }
 +        else if(custom_msg=="" && !GetReg("SOFTWARE\\Gromada\\steam\\Players","return","0")){
             EnableButtons(0);
-@@ -603,2 +1893,8 @@
+@@ -603,2 +1976,8 @@
             CreateUserMenu();
 +        }
 +        else if(custom_msg!="" || GetReg("SOFTWARE\\Gromada\\steam\\Players","return","0")=="2")
@@ -1396,7 +1478,7 @@
 +           SetMenuState(MENU_CUSTOM);
 +           CreateCustomMenu();
          }
-@@ -647,9 +1943,22 @@
+@@ -647,9 +2026,22 @@
        if (start){
 +        MultiTick();   // HOST GAME / JOIN GAME: a match agreed starts, the MULTIPLAYER page follows the hosting
          mvid=MenuVid(); i=MenuDir();
@@ -1420,12 +1502,12 @@
 +           if(i==MENU_CUSTOM || i==MENU_MODULE || i==MENU_CAMPAIGNS) i=MENU_EXIT+1;
 +           if(i==MENU_MODS) i=MENU_EXIT+2;
             do{
-@@ -657,3 +1966,3 @@
+@@ -657,3 +2049,3 @@
                 {
 -                  if (--i<0) i=MENU_EXIT;
 +                  if (--i<0) i=k;
                 }
-@@ -661,18 +1970,90 @@
+@@ -661,18 +2053,90 @@
                 {
 -                  if (++i>MENU_EXIT) i=0;
 +                  if (++i>k) i=0;
@@ -1526,7 +1608,7 @@
 +               else SetMenuState(menu_state);
 +            }
          }
-@@ -687,2 +2068,16 @@
+@@ -687,2 +2151,16 @@
              }
 +           else if(brief_exists && brief_state==-2 && CampaignMissionProblem(camp_open,camp_mission)!="")
 +           {
@@ -1543,7 +1625,7 @@
 +              CreateCustomMenu();
 +           }
             else
-@@ -708,3 +2103,30 @@
+@@ -708,3 +2186,30 @@
          //при нажатии на текст брифинга, при нажатии ' ' или Enter в брифинге
 -        if( mvid==467 ){
 +        if( mvid==OL_BUTTONS ){
@@ -1575,7 +1657,7 @@
 +        }
 +        else if( mvid==467 ){
            PlaySFX(24);
-@@ -715,2 +2137,7 @@
+@@ -715,2 +2220,7 @@
            KillLevelMenu();
 +          KillCustomMenu();
 +          KillHubMenu();
@@ -1583,7 +1665,7 @@
 +          KillCampMenu();
 +          KillMultiMenu();
            KillOptionsMenu();
-@@ -738,2 +2165,107 @@
+@@ -738,2 +2248,107 @@
            }
 +        }
 +        else if (menu_state==MENU_CUSTOM && !brief_exists){
@@ -1691,7 +1773,7 @@
 +          if((GetKey()==VK_RETURN || GetKey()==VK_SPACE) && hub_row>-1) k=hub_row;
 +          if(k>-1) HubSelect(k);
          }
-@@ -950,2 +2482,3 @@
+@@ -950,2 +2565,3 @@
           mvid=MenuVid(); i=MenuDir();
 +         OptFieldsClick(mvid);
           if(mvid==495)

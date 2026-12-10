@@ -1,5 +1,5 @@
-// SHA-256 (FIPS 180-4), HMAC-SHA256 (RFC 2104) and PBKDF2-HMAC-SHA256 (RFC 8018) for the password of a LAN match
-// (lan_auth.h, docs/dev/lockstep-design.md). Ours rather than bcrypt.dll's, so it is the same on every Windows and under
+// SHA-256 (FIPS 180-4), HMAC-SHA256 (RFC 2104), PBKDF2-HMAC-SHA256 (RFC 8018) and HKDF-SHA256 (RFC 5869) for the
+// password of a LAN match (lan_auth.h, docs/dev/lockstep-design.md) and the wormhole's keys. Ours rather than bcrypt.dll's, so it is the same on every Windows and under
 // Wine. Header-only and portable: tools/test_sha256.cpp checks it natively against the standards' vectors.
 #pragma once
 
@@ -138,6 +138,25 @@ inline void pbkdf2(const std::string& password, const uint8_t* salt, size_t salt
         std::memcpy(out, t, k);
         out += k;
         n -= k;
+    }
+}
+
+// HKDF-SHA256 (RFC 5869): n bytes (at most 255 * 32) from a key, a salt (none: as the RFC's 32 zero bytes) and an
+// info - the wormhole's keys (wormhole.cpp, spake2.h).
+inline void hkdf(const void* key, size_t key_n, const void* salt, size_t salt_n, const void* info, size_t info_n, uint8_t* out, size_t n) {
+    uint8_t prk[32], t[32];
+    Hmac(salt, salt_n).mac(key, key_n, prk);
+    const Hmac expand(prk, 32);
+    std::string block;
+    for (uint8_t i = 1; n > 0; ++i) {
+        block.append(static_cast<const char*>(info), info_n);
+        block += static_cast<char>(i);
+        expand.mac(block.data(), block.size(), t);
+        const size_t k = n < 32 ? n : 32;
+        std::memcpy(out, t, k);
+        out += k;
+        n -= k;
+        block.assign(reinterpret_cast<const char*>(t), 32);
     }
 }
 

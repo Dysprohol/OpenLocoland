@@ -15,7 +15,9 @@ keep so that this stays true are in `docs/dev/determinism-rules.md`.
 
 ## 1. Starting a match
 
-The main menu's MULTIPLAYER page has two pages of its own.
+The main menu's MULTIPLAYER page asks first for the way, LOCAL NETWORK or INTERNET, then has two pages of its own
+for it. This document is the local network's; INTERNET starts the same match through a code and a relay instead of
+an address and a port.
 
 **HOST GAME.** The host chooses:
 - a password, 10 to 32 printable characters;
