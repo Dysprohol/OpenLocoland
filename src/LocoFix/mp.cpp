@@ -1009,6 +1009,26 @@ uint32_t files_hash(const std::string& folder, const char* pattern) {   // the n
     }
     return h;
 }
+// A folder and its subfolders, names and contents: mods\.merged\scripts\, the mods' scripts joined into the level's
+// (mods_scripts.cpp: level.lgc, and each mod's renamed files in a folder of its own).
+uint32_t tree_hash(const std::string& folder, const std::string& under = "") {
+    uint32_t h = files_hash(folder + under, "*");
+    h = fnv_bytes(under.data(), under.size(), h);
+    std::vector<std::string> subs;
+    WIN32_FIND_DATAA fd;
+    HANDLE find = FindFirstFileA((folder + under + "*").c_str(), &fd);
+    if (find != INVALID_HANDLE_VALUE) {
+        do if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && fd.cFileName[0] != '.') subs.push_back(fd.cFileName);
+        while (FindNextFileA(find, &fd));
+        FindClose(find);
+    }
+    std::sort(subs.begin(), subs.end(), [](const std::string& a, const std::string& b) { return _stricmp(a.c_str(), b.c_str()) < 0; });
+    for (const std::string& s : subs) {
+        const uint32_t sh = tree_hash(folder, under + s + "\\");
+        h = fnv_bytes(&sh, 4, h);
+    }
+    return h;
+}
 std::string module_path(HMODULE m) { char p[MAX_PATH] = {}; GetModuleFileNameA(m, p, MAX_PATH); return p; }
 std::string g_seed_text;
 
@@ -1036,7 +1056,7 @@ Hello make_hello() {
     h.locofix = file_hash(module_path(reinterpret_cast<HMODULE>(&__ImageBase)));
     h.exe = file_hash(module_path(nullptr));
     h.objects = file_hash(game + "objects.res");
-    h.mods = files_hash(game + "mods\\.merged\\", "*");
+    h.mods = files_hash(game + "mods\\.merged\\", "*") ^ tree_hash(game + "mods\\.merged\\scripts\\");   // the mods' scripts too
     const char* level = world() ? at<const char*>(world(), 0x14) : nullptr;
     std::string map = level ? level : "";
     std::snprintf(h.map_name, sizeof h.map_name, "%s", map.c_str());
@@ -2215,12 +2235,17 @@ void install_mp() {
         g_fuzz = static_cast<unsigned>(std::strtoul(value, nullptr, 10)) * 2654435761u + static_cast<unsigned>(g_army) * 97u + 1u;
         if (const char* c = std::strchr(value, ',')) g_fuzz_period = static_cast<unsigned>(std::atoi(c + 1)) | 1u;
     }
-    // the probe's fixes as the mode's engine (docs/dev/lockstep-design.md section 4)
+    // the probe's fixes as the mode's engine (docs/dev/lockstep-design.md section 4). What every game already has is
+    // not switched on again here: the x87 word 0x007f (fpu_word.cpp; the probe's fldcw before every step only holds it
+    // there), the squall after the scene (logic_side.cpp), the drawing's and the sound's own random numbers
+    // (draw_random.cpp), operator new's blocks cleared and with them CivRobot +0xb4 (logic_side.cpp), an object's
+    // flags from 0 (logic_side.cpp) - the whole flags hashed, so a difference there would show as a DESYNC. The match
+    // adds the rest: malloc's other blocks cleared too, the interface's types without a random draw and outside the
+    // hash, the hidden flag outside the hash.
     struct { const char* name; const char* value; } env[] = {
-        {"LOCOFIX_DET", "16,logs\\mp_det.txt"}, {"LOCOFIX_RECORD_SEED", seed.c_str()}, {"LOCOFIX_DET_SPLIT", "1"},
-        {"LOCOFIX_DET_UIRAND", "1"}, {"LOCOFIX_DET_UIFIX", "1"}, {"LOCOFIX_DET_ZEROALLOC", "1"}, {"LOCOFIX_DET_CIVFIX", "1"},
-        {"LOCOFIX_DET_MASKHIDE", "1"}, {"LOCOFIX_DET_SQUALLFIX", "1"}, {"LOCOFIX_DET_FPU", "27f"},
-        {"LOCOFIX_DET_FPUPRESERVE", "1"}, {"LOCOFIX_DET_CODEHASH", "1"}, {"LOCOFIX_DET_SVSKIP", "MusicFileNumber,music_turn,mvid,mdir,mclick,curr_page,menu_temp_gamma,end,we_are_win,"
+        {"LOCOFIX_DET", "16,logs\\mp_det.txt"}, {"LOCOFIX_RECORD_SEED", seed.c_str()},
+        {"LOCOFIX_DET_UIFIX", "1"}, {"LOCOFIX_DET_ZEROALLOC", "1"}, {"LOCOFIX_DET_FULLFLAGS", "1"},
+        {"LOCOFIX_DET_MASKHIDE", "1"}, {"LOCOFIX_DET_FPU", "7f"}, {"LOCOFIX_DET_CODEHASH", "1"}, {"LOCOFIX_DET_SVSKIP", "MusicFileNumber,music_turn,mvid,mdir,mclick,curr_page,menu_temp_gamma,end,we_are_win,"
                                "MENU_STATE_END,FinalScores,TotalScores,GivenRang,MenuEndGameTimeMSec,End_gamma,"
                                "alpha_appear,pvp_shown,MenuEndTime,menu_time_sec,time_pause,time_pause2,menu_loading_time,keypressed,defpl,defle,"
                                // menutact.lgc / constants.lgc: the Esc menu's and the end screen's own (audit of the scripts)

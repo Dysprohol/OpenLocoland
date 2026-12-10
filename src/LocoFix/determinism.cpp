@@ -1181,7 +1181,13 @@ void install_determinism() {
         const uint8_t call_squall[] = {0xE8, 0x24, 0x0C, 0x00, 0x00};
         const uint8_t nops[] = {0x90, 0x90, 0x90, 0x90, 0x90};
         if (patch::check(0x40f6a7, call_squall, sizeof call_squall)) patch::write(0x40f6a7, nops, sizeof nops);
-        else { patch::log("test: determinism probe - the squall's call is not as expected"); g_squall_fix = false; }
+        else if (patch::check(0x40f6a7, nops, sizeof nops)) {   // logic_side.cpp's: after the scene, in every game
+            patch::log("test: determinism probe - the squall is already after the scene (logic_side.cpp), no SQUALLFIX");
+            g_squall_fix = false;
+        } else {
+            det_missing("the squall's call is not as expected");
+            g_squall_fix = false;
+        }
     }
     g_select = GetEnvironmentVariableA("LOCOFIX_DET_SELECT", opt, sizeof opt) && opt[0] == '1';
     if (GetEnvironmentVariableA("LOCOFIX_DET_ORDERS", opt, sizeof opt)) {

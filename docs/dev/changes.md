@@ -2320,11 +2320,10 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
   209. a network match of two players, army 0 against army 1, in lockstep (`mp.cpp`, `determinism.cpp`;
       `docs/dev/lockstep-design.md`, `docs/dev/determinism-rules.md`). Each machine runs the whole simulation; only
       the players' commands and the state's hash go over TCP. In a match the simulation is made deterministic: a
-      fixed 16 ms step and a virtual real-time clock, the x87 control word `0x027f` at the level's load and every
-      step (`DDSCL_FPUPRESERVE`), a random generator for the simulation apart from the view's (the scene, the sound,
-      the interface phases), interface objects (VID class 10, 19, VID 603) without a random draw and outside the
-      hash, the exe's new heap blocks zeroed, `CivRobot +0xb4` set by its constructor, the squall in the step instead
-      of the scene. Simulation objects get a number of the match's own when they are made (`GameWorld_CreateObject`;
+      fixed 16 ms step and a virtual real-time clock, the x87 control word `0x007f` held at the level's load and
+      before every step, interface objects (VID class 10, 19, VID 603) without a random draw and outside the hash,
+      the exe's new heap blocks zeroed; with what every game has (202-206: the word, the squall after the scene, the
+      drawing's own random numbers, operator new's blocks cleared, an object's flags from 0). Simulation objects get a number of the match's own when they are made (`GameWorld_CreateObject`;
       the number ends when the object's block is released, and an object the engine deletes at once gets none):
       commands and the hash name objects by it. A turn is 4 steps; commands run 2 turns after they are given, army
       0's first. Every step's hash goes to `logs\mp_det.txt`, the first step of each turn is compared with the other
@@ -2462,6 +2461,16 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       are left out before (`nargs > 6`); it writes at most six now. An hour of it (with `LOCOFIX_MP_STRESS` and
       `LOCOFIX_MP_FUZZ`) after the fix's cause: some 4400 single games and 450 network matches of 20000 steps, no
       other crash, no desync, nothing for `LOCOFIX_MP_HEAPGUARD`.
+  228. the network match on the game's own fixes (`game_loop.cpp`, `mp.cpp`, `determinism.cpp`, `fpu_word.cpp`,
+      `logic_side.cpp`, `profile.cpp`, `recorder.cpp`): GameWorld_Run's vtable slot and the call of Graphics_DrawScene
+      in GameWorld_Run are each one chain in a fixed order (`game_loop.h`) - the match's steps call the x87 word's
+      guard before every step, the match's scene gate sits inside the squall's update after the scene; a part of
+      the match that cannot go in, or a chain something else took over, is said in `LocoFix.log` and the match does
+      not start (the game ends with the reason, back on the MULTIPLAYER page for a match of the menu). A match
+      computes on 0x007f as a single game does (no `DDSCL_FPUPRESERVE`, no 0x027f), takes the squall, the drawing's
+      random numbers, the cleared memory and the flags from 0 from 202-206 instead of switches of its own, and hashes
+      an object's whole flags. The check before a match also covers the mods' scripts joined into the level
+      (`mods\.merged\scripts\`).
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

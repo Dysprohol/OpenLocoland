@@ -150,17 +150,18 @@ out; the game's version goes in the clear; the match key is on the processes' co
 ## 4. The deterministic mode
 
 In a match `mp.cpp` turns on `determinism.cpp`'s fixes, each closing one way in which two machines' simulations
-would differ:
+would differ. Some of them every game has (changes.md 202-206): the match does not switch those on again, it runs on
+them as a single game does:
 
 | Fix | What it closes |
 |---|---|
 | a fixed step of 16 ms of game time (times the match's speed); `g_realTime` virtual (starts at 1,000,000, grows by the step); no loading frame driven by the clock | the engine's step taken from the wall clock, and the wall clock read by the simulation and the level's loading |
-| the x87 control word `0x027f` at the level's load and at every step; `DDSCL_FPUPRESERVE` | Direct3D switching the FPU to 24 bits |
-| two random generators in the exe's `rand`: the simulation's (seeded by the match) and the view's (the scene, the sound and the interface phases) | random draws of the drawing, the sound and the interface |
+| the x87 control word `0x007f` - as Direct3D 7 set it in 2003 and every game has it (`fpu_word.cpp`) - held at the level's load and before every step | a drawing layer or a library leaving another word |
+| the drawing's and the sound's own random numbers, and those of the interface's objects made through the engine (every game: `draw_random.cpp`) | random draws of the drawing, the sound and the interface |
 | interface types (VID class 10 B_TEXT, 19 B_FRAME, VID 603) without a phase random draw, without an object number, outside the hash | texts, messages, route markers and panels made for one player only |
-| new blocks of the exe's heap zeroed; the `CivRobot` constructor sets `+0xb4` | reads of uninitialised memory |
-| `Graphics_UpdateSquall` in the step instead of the scene | the wind changed only in drawn frames |
-| the object flag 0x8000 (hidden from the local army) and the upper flag bits outside the hash | object state that depends on who is looking |
+| new blocks of the exe's heap zeroed: `operator new`'s in every game (`logic_side.cpp`, with them `CivRobot +0xb4`), in a match also those of `malloc`'s other callers (`_heap_alloc`) | reads of uninitialised memory |
+| `Graphics_UpdateSquall` after the scene, on every step (every game: `logic_side.cpp`) | the wind changed only in drawn frames |
+| the object flag 0x8000 (hidden from the local army) outside the hash; the upper flag bits, which start from 0 in every game (`logic_side.cpp`), in it | object state that depends on who is looking |
 | faction grudges cleared with their object (`factions.cpp`, from `Object_Destruct`) | a new object inheriting a dead one's grudge at the same address |
 | DEP for the process (`SetProcessDEPPolicy`) | data from a packet executed as code |
 

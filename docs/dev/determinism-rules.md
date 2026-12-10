@@ -90,8 +90,9 @@ player's train was somewhere else". The rules below are cheaper than the debuggi
    are made (its `_heap_alloc`), but LocoFix's own allocations and the stack are not, and a field the engine "never
    sets" can hold anything (`CivRobot +0xb4` was the first desync found). New structs and new fields in engine
    objects get explicit values.
-10. **Floating point the engine's way.** The engine computes on x87 with the control word `0x027f` (53 bits, set at
-    level load and every step - D3D would switch it to 24 bits on Windows); with +, -, x, / and `fsqrt` every CPU
+10. **Floating point the engine's way.** The engine computes on x87 with the control word `0x007f` (24 bits, as
+    Direct3D 7 set it in 2003 - every game holds it, `fpu_word.cpp`, and a match puts it back at level load and before
+    every step); with +, -, x, / and `fsqrt` every CPU
     gives the same bits. LocoFix is built with SSE2, and both machines run the same DLL (the handshake checks its
     hash), so its own +, -, x, / and `sqrt` agree too. Do not bring CRT
     `sin`/`cos`/`atan2`/`pow`/`exp` into the simulation: their results are not guaranteed to match across CPUs and
