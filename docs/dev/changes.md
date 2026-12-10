@@ -2647,6 +2647,13 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       map was read, the flat ground's depth - a liquid beside the hill drawn over it, the hollow's ground over its
       liquid - and the colours the hill had hidden. It now takes the original's colour of the ground point the pixel
       shows, relit for its slope, and leaves the depth as it is.
+  258. The keys at a glance (`controls_card.cpp`; lockstep-design.md "The chat"; the maintainer's choice of 2026-12-10, the
+      mock-up "a small table on a dark see-through box"). K - the virtual key, so the same key on every layout, without
+      Shift, Ctrl or Alt - shows a table of the game's keys at the top centre for 8 s, and K while it is shown hides it;
+      a network match shows it at its start for 12 s. Its words are each pack's, from the game's own help pages (TAB
+      says "chat" in a match and the info panel otherwise), it grows with the interface's size and narrows its font
+      when a pack's words would not fit. Not in the editor, the menus or the Esc menu; while the chat is being written
+      K is a letter of the line. Only a view: the clock and the keyboard, nothing of the simulation.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

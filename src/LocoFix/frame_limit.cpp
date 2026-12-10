@@ -33,6 +33,8 @@ void add_launcher_label(int id, const char* key);   // language.cpp
 bool mp_on();   // mp.cpp: the network mode
 bool mp_chat_visible();                                         // mp.cpp: the chat has something to show
 void mp_draw_chat(HDC dc, const RECT& picture, double scale);   // mp.cpp: ... drawn on the picture
+bool controls_card_visible();                                    // controls_card.cpp: the keys' card
+void controls_card_draw(HDC dc, const RECT& picture, double scale);
 extern "C" int g_mp_nodraw;   // mp.cpp: this frame of the network mode is not drawn
 extern "C" int g_mp_skipdraw;   // mp.cpp: a step between two pictures
 
@@ -379,11 +381,13 @@ bool is_call(uintptr_t address, uintptr_t target) {
 // present. `picture` is where the logical screen landed in the window, `scale` its zoom.
 void draw_fps_counter(IDirectDrawSurface7* back_buffer, const RECT& picture, double scale) {
     const bool chat = mp_chat_visible();   // the network match's chat (mp.cpp) is drawn here too
-    if (!back_buffer || (!chat && (!g_counter || g_counter_value < 0))) return;
-    if (chat) {
+    const bool card = controls_card_visible();   // and the keys' card (controls_card.cpp)
+    if (!back_buffer || (!chat && !card && (!g_counter || g_counter_value < 0))) return;
+    if (chat || card) {
         HDC dc;
         if (SUCCEEDED(back_buffer->GetDC(&dc))) {
-            mp_draw_chat(dc, picture, scale);
+            if (card) controls_card_draw(dc, picture, scale);
+            if (chat) mp_draw_chat(dc, picture, scale);
             back_buffer->ReleaseDC(dc);
         }
     }

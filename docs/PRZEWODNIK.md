@@ -221,6 +221,10 @@ Misje grają się tak jak zawsze. Oto, co się zmieniło:
   myszą tak samo bladożółto. Teraz twoje świecą bladozielono (jaśniej niż zaznaczony pociąg),
   neutralne dalej żółto, a wrogie czerwono.
 - **Środkowy przycisk myszy** przeciąga mapę, także w misjach.
+- **Klawisze w pigułce.** Naciśnij **K** w misji, a na górze ekranu na 8 sekund pokaże się mała tabelka
+  klawiszy: wybieranie, ruch i atak myszą, numery pociągów, punkt naprawczy, fabryka, centrowanie
+  widoku. Ponowne **K** od razu ją chowa. Rośnie razem z rozmiarem interfejsu, a pełna lista dalej jest
+  na stronach Pomocy w menu głównym.
 - **Przybliżanie i oddalanie kółkiem myszy.** W misji obróć kółko od siebie, żeby przybliżyć mapę
   (najwyżej trzy razy), a do siebie, żeby zobaczyć jej więcej - aż wypełni ekran. Widok zmienia się
   płynnie, po trochu na ząbek, a przybliżony obraz zostaje ostry. Punkt pod kursorem zostaje na
@@ -1636,6 +1640,8 @@ dołączający drugą.
 - Menu pod Esc nie zatrzymuje gry - drugi gracz gra dalej - i nie ma restartu ani kodów.
 - **Tab** otwiera linijkę czatu na dole ekranu: pisz, **Enter** wysyła, **Esc** albo Tab zamyka. Linijka
   mieści do 100 znaków, zwykłe litery bez polskich znaków.
+- Na początku meczu tabelka klawiszy pokazuje się na górze ekranu na 12 sekund; **K** pokazuje ją znowu
+  na 8 sekund i od razu chowa. Kiedy piszesz na czacie, K jest po prostu literą twojej linijki.
 - Wyjście z meczu kończy go dla obu. Mecz kończy się też, gdy jedna gra przez minutę nie dostała nic
   od drugiej.
 

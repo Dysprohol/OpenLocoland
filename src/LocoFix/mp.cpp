@@ -260,6 +260,7 @@ uint32_t det_script_logic(const uint8_t* world, bool* readable);   // determinis
 std::string language_code();          // language.cpp: the game's language ("en")
 bool det_is_ui_vid(const void* vid);  // determinism.cpp
 int det_script_int(const char* name); // determinism.cpp
+void controls_card_match_start();     // controls_card.cpp: the keys shown at the match's start
 void det_request_dump(unsigned step); // determinism.cpp: every object and script variable of that step to the log
 void det_flush();                     // determinism.cpp: its log written out
 void desync_report(bool hosting, const std::string& facts, const std::wstring& ended, bool ask);   // report.cpp: the zip, the question
@@ -1457,6 +1458,7 @@ void exchange(unsigned turn, unsigned step, uint32_t hash, std::vector<Command>&
         // the match begins: how to write to the other player
         chat_add("Hint: You can communicate with your opponent by pressing TAB, writing the message and then pressing ENTER.",
                  CHAT_SYSTEM);
+        controls_card_match_start();   // the keys, at the top centre for a while (controls_card.cpp)
     }
     if (evil_test() == 2 && turn == 50) {   // LOCOFIX_MP_EVILTEST=2: a packet for a turn far ahead
         const PacketHead bad = {MAGIC, turn + 1000, step, hash, 0};
@@ -2208,6 +2210,8 @@ void mp_step(uint8_t* w) {
 }
 
 bool mp_on() { return g_on; }
+bool mp_net() { return g_on && g_net; }
+bool mp_chat_typing() { return g_on && g_net && g_typing; }   // controls_card.cpp: K goes into the chat's line
 int mp_match_money() { return g_on ? g_match_money : -1; }
 
 // frame_limit.cpp, on the picture just before it is presented: the chat's lines and the line being written, bottom

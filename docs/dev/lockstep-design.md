@@ -394,6 +394,10 @@ game. A line has at most 100 printable ASCII characters and travels in its own p
 read and dropped). System lines (the game's own, such as the hint at the start) are drawn in another colour. The
 chat does not touch the simulation.
 
+The keys' card (`controls_card.cpp`) shows at the top centre for 12 s once the other machine is connected, the same
+moment as the hint, and for 8 s on K (hidden again by K); a K while the line is open is a letter of the line, as the
+chat takes the keys first. It is a view only, as the chat is.
+
 ## 11. The end of a match
 
 A match ends with a result (section 8), when the other player leaves, when a turn waits 60 s, when a packet breaks

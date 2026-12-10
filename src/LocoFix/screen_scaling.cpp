@@ -34,6 +34,7 @@
 
 // frame_limit.cpp: the FPS counter, drawn on the final picture
 void draw_fps_counter(IDirectDrawSurface7* back_buffer, const RECT& picture, double scale);
+void controls_card_key(WPARAM w, LPARAM l);   // controls_card.cpp: K shows / hides the keys' card
 // menu_version.cpp: the version in the main menu, on the final picture
 void draw_menu_version(IDirectDrawSurface7* target, const RECT& window, const RECT& picture);
 // menu_version.cpp: the wall beyond the sides of the menu's picture, in the bars
@@ -516,6 +517,7 @@ bool to_logical(POINT& p) {
 }
 
 LRESULT CALLBACK scaling_wndproc(HWND window, UINT m, WPARAM w, LPARAM l) {
+    if (m == WM_KEYDOWN) controls_card_key(w, l);   // passed on to the game as well
     if (m == WM_CREATE) {   // the game window's title is OpenLocoland's version alone (version_text.h), not the
         const LRESULT r = CallWindowProcA(g_game_wndproc, window, m, w, l);   // exe's "Locoland v 1.02", as the launcher's
         SetWindowTextA(window, openlocoland_title().c_str());

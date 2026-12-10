@@ -226,6 +226,10 @@ The missions play as they always did. Here is what changed:
   was not the enemy's glowed the same pale yellow, yours and the neutrals' alike. Now yours glow pale
   green, lighter than the selected train. The neutrals' stay yellow and the enemy's red.
 - **The middle mouse button** drags the map, in the missions too.
+- **The keys at a glance.** Press **K** in a mission and a small table of the keys shows at the top of
+  the screen for 8 seconds: selecting, moving and attacking with the mouse, the engines' numbers, the
+  repair point, the factory, centring the view. **K** again hides it at once. It grows with the
+  interface's size, and the help pages under Help in the main menu still have the full list.
 - **Zoom with the mouse wheel.** In a mission, turn the wheel away from you to bring the map closer, up
   to three times, or towards you to see more of it, until the map fills the screen (never past its
   edges). It zooms a little with every notch, smoothly, and stays sharp when you zoom in. The point
@@ -1675,6 +1679,9 @@ commands the first army, the one who joined the second.
   cheat keys.
 - **Tab** opens a chat line at the bottom: type, **Enter** sends it, **Esc** or Tab closes it. A line
   holds up to 100 characters, plain letters without accents.
+- At the start of the match the table of the keys shows at the top of the screen for 12 seconds;
+  **K** shows it again for 8 seconds and hides it at once. While you write in the chat, K is just a
+  letter of your line.
 - Leaving the match ends it for both. A match also ends when one game has heard nothing from the other
   for a minute.
 
