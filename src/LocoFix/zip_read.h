@@ -1,10 +1,12 @@
 // The zip reader shared by the map exchange (editor_exchange.cpp: File > Import map) and the launcher's
-// update check (update_check.cpp: a one-folder Setup packed as a zip): CRC-32, inflate (RFC 1951:
+// update check (update_check.cpp: a one-folder Setup packed as a zip), and the launcher's dgVoodoo2 dialog
+// (draw_voodoo.cpp: the zip the player downloaded): CRC-32, inflate (RFC 1951:
 // stored, fixed and dynamic blocks) and a whole zip read in memory (stored or deflated entries, each
 // checked by its size and CRC). Moved here from editor_exchange.cpp.
 #pragma once
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -31,7 +33,10 @@ bool inflate(const std::string& in, std::string& out, size_t expected);
 
 // Every file of the zip `z` (folders left out), in the order of its central directory; false with
 // `error` ("not a zip file", "a damaged zip file", "a file of the zip ... ") when it cannot be read -
-// every record and every file's data checked to lie inside `z`, no exception thrown.
-bool read_zip(const std::string& z, std::vector<Entry>& entries, std::string& error);
+// every record and every file's data checked to lie inside `z`, no exception thrown. With `want`, only the files
+// whose name it answers true for are unpacked and returned (the launcher's dgVoodoo2 dialog needs two files of a zip
+// of a hundred, draw_voodoo.cpp); the other files' records are still checked, their data is not.
+using Want = std::function<bool(const std::string& name)>;
+bool read_zip(const std::string& z, std::vector<Entry>& entries, std::string& error, const Want& want = {});
 
 }  // namespace zipfile

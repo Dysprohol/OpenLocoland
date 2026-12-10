@@ -181,7 +181,7 @@ uint32_t u32(const std::string& d, size_t at) { return at + 4 <= d.size() ? u16(
 // `n` bytes from `at` lie inside `z`.
 bool fits(const std::string& z, size_t at, size_t n) { return at <= z.size() && z.size() - at >= n; }
 
-bool read_zip_checked(const std::string& z, std::vector<Entry>& entries, std::string& error) {
+bool read_zip_checked(const std::string& z, std::vector<Entry>& entries, std::string& error, const Want& want) {
     size_t end = std::string::npos;
     for (size_t i = z.size() >= 22 ? z.size() - 22 : 0; i + 22 <= z.size() && i + 0x10000 + 22 >= z.size(); --i) {
         if (u32(z, i) == 0x06054b50) {
@@ -209,6 +209,7 @@ bool read_zip_checked(const std::string& z, std::vector<Entry>& entries, std::st
         e.name = z.substr(at + 46, name_len);
         at += 46 + name_len + extra + comment;
         if (e.name.empty() || e.name.back() == '/' || e.name.back() == '\\') continue;   // a folder
+        if (want && !want(e.name)) continue;   // a file the caller does not need: neither unpacked nor checked
         // the local header, its name and extra field, and the data inside the file
         if (!fits(z, local, 30) || u32(z, local) != 0x04034b50) {
             error = "a damaged zip file";
@@ -243,9 +244,9 @@ bool read_zip_checked(const std::string& z, std::vector<Entry>& entries, std::st
 
 // read_zip_checked, and no exception out of it: a zip of another player is untrusted input, and the
 // map import reports a failure instead of ending the game (no memory for it is one too).
-bool read_zip(const std::string& z, std::vector<Entry>& entries, std::string& error) {
+bool read_zip(const std::string& z, std::vector<Entry>& entries, std::string& error, const Want& want) {
     try {
-        return read_zip_checked(z, entries, error);
+        return read_zip_checked(z, entries, error, want);
     } catch (const std::bad_alloc&) {
         error = "the zip is too big to read";
     } catch (const std::exception&) {
