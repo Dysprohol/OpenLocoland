@@ -960,7 +960,8 @@ bool host_proof(Joiner& j) {   // all of the joiner's answer is in: its proof ri
 void join_proof() {
     uint8_t nj[lan_auth::NONCE], mine[PUB], pub[PUB], out[lan_auth::NONCE + PUB + 32], proof[32], expect[32], secret[PUB];
     char head[4 + lan_auth::NONCE + PUB];
-    if (!recv_all(head, sizeof head) || std::memcmp(head, "OLM2", 4) != 0)
+    const lan_auth::Deadline by(lan_auth::HANDSHAKE_MS);   // all of the host's side: a byte at a time holds us no longer
+    if (!recv_all(head, sizeof head, &by) || std::memcmp(head, "OLM2", 4) != 0)
         fail("the host did not answer as a hosted game of the menu (or it was stopped)");
     const uint8_t* nh = reinterpret_cast<const uint8_t*>(head + 4);
     const uint8_t* their = nh + lan_auth::NONCE;
@@ -969,7 +970,7 @@ void join_proof() {
     std::memcpy(out, nj, sizeof nj);
     std::memcpy(out + lan_auth::NONCE, pub, PUB);
     lan_auth::mac(g_key, lan_auth::MATCH_JOIN, t, "", out + lan_auth::NONCE + PUB);
-    if (!send_all(out, sizeof out) || !recv_all(proof, sizeof proof)) fail("the host refused the connection (not the game you joined?)");
+    if (!send_all(out, sizeof out) || !recv_all(proof, sizeof proof, &by)) fail("the host refused the connection (not the game you joined?)");
     lan_auth::mac(g_key, lan_auth::MATCH_HOST, t, "", expect);
     if (!lan_auth::same(proof, expect, 32)) fail("the host did not prove it is the game you joined");
     const bool keys = lan_auth::secret(mine, their, secret) &&
@@ -980,10 +981,10 @@ void join_proof() {
 }
 
 // One record of the other machine, as it was sent: the match ends when it is not one or (--mp-key) its tag is wrong.
-// by: all of it by then (a turn's wait, below), or the match ends as when nothing came.
-std::string recv_message(const char* what, const lan_auth::Deadline* by = nullptr) {
+// by: all of it by then (a turn's wait, below, or the handshake's), or the match ends with late.
+std::string recv_message(const char* what, const lan_auth::Deadline* by = nullptr,
+                         const char* late = "nothing from the other player for 60 s") {
     uint8_t len[2];
-    const char* late = "nothing from the other player for 60 s";
     if (!recv_all(len, 2, by)) fail(by && by->over() ? late : what);
     const unsigned n = len[0] | static_cast<unsigned>(len[1]) << 8;
     if (n == 0 || n > MAX_RECORD) fail("the other player sent a message that is not one");
@@ -1242,6 +1243,13 @@ void older_game(const std::string& in) {
     if (g_log) std::fprintf(g_log, "HANDSHAKE FAILED: %s\n", t);
     fail(("The two games are not the same: " + std::string(t)).c_str());
 }
+// The handshake's records (the echoes, the Hellos) all within HANDSHAKE_WAIT_MS of its start: both games are in the
+// level by then, so they come at once; a record sent a byte at a time holds the game no longer.
+constexpr DWORD HANDSHAKE_WAIT_MS = 60000;
+lan_auth::Deadline g_handshake_by(HANDSHAKE_WAIT_MS);
+std::string handshake_message() {
+    return recv_message("no handshake from the other player", &g_handshake_by, "no handshake from the other player");
+}
 unsigned pick_delay() {
     LARGE_INTEGER f;
     QueryPerformanceFrequency(&f);
@@ -1251,7 +1259,7 @@ unsigned pick_delay() {
         LARGE_INTEGER a, b;
         QueryPerformanceCounter(&a);
         if (!send_message(ping, sizeof ping)) fail("no handshake from the other player");
-        const std::string in = recv_message("no handshake from the other player");
+        const std::string in = handshake_message();
         QueryPerformanceCounter(&b);
         older_game(in);
         uint32_t pong[2] = {};
@@ -1269,7 +1277,7 @@ unsigned pick_delay() {
 }
 void answer_echoes() {
     for (uint32_t i = 0; i < ECHOES; ++i) {
-        const std::string in = recv_message("no handshake from the other player");
+        const std::string in = handshake_message();
         older_game(in);
         uint32_t ping[2] = {};
         if (in.size() != sizeof ping) fail("no handshake from the other player");
@@ -1281,6 +1289,7 @@ void answer_echoes() {
 }
 
 void handshake() {
+    g_handshake_by = lan_auth::Deadline(HANDSHAKE_WAIT_MS);
     unsigned picked = 0;
     if (g_hosting) picked = pick_delay();
     else answer_echoes();
@@ -1292,7 +1301,7 @@ void handshake() {
     }
     Hello theirs = {};
     if (!send_message(&mine, sizeof mine)) fail("no handshake from the other player");
-    const std::string in = recv_message("no handshake from the other player");
+    const std::string in = handshake_message();
     if (in.size() != sizeof theirs) fail("no handshake from the other player");
     std::memcpy(&theirs, in.data(), sizeof theirs);
     if (theirs.magic != HELLO) fail("no handshake from the other player");

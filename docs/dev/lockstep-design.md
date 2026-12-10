@@ -120,6 +120,8 @@ proof is the match, and the others still proving are closed. All of it must be d
 while a proof is being read. So one who connects again and again, or sends slowly, keeps the joiner out no longer.
 The joiner ends the match if the host's proof is wrong. Without `--mp-key` the connection is taken as it comes -
 only in the tests, with `LOCOFIX_MP_NOKEY=1`; without that switch such a game ends at once with the reason.
+The joiner gives the host's side of the proof 15 s in all, and the handshake's records after it (the echoes of
+section 5, the Hellos) must all come within 60 s: a record sent a byte at a time holds neither game longer.
 
 From then on every message - the `Hello`, a turn's packet (section 5), a chat line (section 10) - is one record:
 
