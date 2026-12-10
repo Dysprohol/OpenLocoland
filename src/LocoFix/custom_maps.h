@@ -3,6 +3,8 @@
 #pragma once
 #include <cstdint>
 #include <string>
+#include <utility>
+#include <vector>
 
 // The folder of maps\ that holds the players' campaigns: maps\custom_story\<campaign>\campaign.ini
 // (campaigns.cpp). Not a map, and not a name for one.
@@ -31,6 +33,9 @@ std::string custom_map_retitled(const std::string& script, const std::string& na
 std::string custom_map_title(const std::string& folder);
 // Looks through maps\ and writes maps\custom.lst for the menu (only when it changed).
 void custom_maps_list();
+// The maps the page would list, in its order: folder and title (the launcher's window of the mods, mods_window.cpp).
+// Only looks: a folder whose files carry another name is not renamed here (the page does that), so it is not listed.
+std::vector<std::pair<std::string, std::string>> custom_maps_found();
 // Why the map of the folder cannot be opened now, in the pack's words (capitals, for the menu's
 // font: `menu`) - empty when it can.
 std::string custom_map_problem(const std::string& folder, bool menu);

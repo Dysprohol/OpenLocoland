@@ -122,9 +122,21 @@ struct Zip {
 // the line saying what became of it.
 using MapTaker = std::function<Outcome(const Thing& map, std::string& line)>;
 
+// What became of one zip, for the launcher's window of the mods (mods_window.cpp); its lines are the ones of `lines`.
+enum class Fate { Taken, Waits, Refused, Neither };
+struct ZipSummary {
+    std::string label;                // mods\gear-car.zip
+    Fate fate = Fate::Neither;        // Taken: all of it in (or there already), the zip put away; Waits: some of it not
+                                      // taken, the zip where it lies; Refused: not read (damaged, unsafe, too big);
+                                      // Neither: no mod or map in it
+    std::vector<std::string> lines;   // its lines, without the label
+    std::vector<std::string> mods;    // the mods taken in from it at this start (Taken or Replaced), by id
+};
+
 struct Result {
     std::vector<std::string> lines;   // for logs\mods.txt and LocoFix.log
     size_t not_taken = 0;             // zips of mods or maps left where they lie (the launcher's note)
+    std::vector<ZipSummary> zips;     // the same, one entry for each zip
 };
 
 inline std::vector<std::string> split(const std::string& name) {
@@ -495,36 +507,50 @@ inline Result take(const std::string& game, const MapTaker& take_map) {
     }
     // each zip: what it gave, and where it is now
     for (Zip& z : zips) {
+        ZipSummary summary;
+        summary.label = z.label;
+        const auto say = [&](const std::string& line) {
+            result.lines.push_back(z.label + ": " + line);
+            summary.lines.push_back(line);
+        };
+        const auto keep = [&](Fate fate) {
+            summary.fate = fate;
+            result.zips.push_back(summary);
+        };
         if (!z.error.empty()) {
-            result.lines.push_back(z.label + ": not taken - " + z.error);
+            say("not taken - " + z.error);
             ++result.not_taken;
+            keep(Fate::Refused);
             continue;
         }
         if (z.things.empty()) {
-            result.lines.push_back(z.label + ": no mod or map in it (no mod.ini, mod.json or .map) - left as it is");
+            say("no mod or map in it (no mod.ini, mod.json or .map) - left as it is");
+            keep(Fate::Neither);
             continue;
         }
         bool all = true;
         for (const Thing& t : z.things) {
             if (!t.skipped.empty())
-                result.lines.push_back(z.label + ": " + t.id + ": " + std::to_string(t.skipped.size()) + " file(s) left in the zip, not " +
-                                       (t.map ? "a map's" : "a mod's") + " data: " + listed(t.skipped));
-            result.lines.push_back(z.label + ": " + t.line);
+                say(t.id + ": " + std::to_string(t.skipped.size()) + " file(s) left in the zip, not " + (t.map ? "a map's" : "a mod's") +
+                    " data: " + listed(t.skipped));
+            say(t.line);
             all = all && done(t.outcome);
+            if (!t.map && (t.outcome == Outcome::Taken || t.outcome == Outcome::Replaced)) summary.mods.push_back(t.id);
         }
-        if (!z.outside.empty())
-            result.lines.push_back(z.label + ": " + std::to_string(z.outside.size()) + " file(s) of no mod or map left in the zip: " + listed(z.outside));
+        if (!z.outside.empty()) say(std::to_string(z.outside.size()) + " file(s) of no mod or map left in the zip: " + listed(z.outside));
         if (!all) {
-            result.lines.push_back(z.label + ": stays where it is (not all of it taken in)");
+            say("stays where it is (not all of it taken in)");
             ++result.not_taken;
+            keep(Fate::Waits);
             continue;
         }
         const std::string dir = game + z.where + "\\.zips";
         const std::string put = free_name(dir, z.name.substr(0, z.name.size() - 4), ".zip");
         if ((is_dir(dir) || CreateDirectoryA(dir.c_str(), nullptr)) && MoveFileA(z.path.c_str(), (dir + "\\" + put).c_str()))
-            result.lines.push_back(z.label + ": moved to " + z.where + "\\.zips\\" + put);
+            say("moved to " + z.where + "\\.zips\\" + put);
         else
-            result.lines.push_back(z.label + ": cannot be moved to " + z.where + "\\.zips - it is looked at again at the next start");
+            say("cannot be moved to " + z.where + "\\.zips - it is looked at again at the next start");
+        keep(Fate::Taken);
     }
     if (is_dir(unpacking)) remove_tree(unpacking);
     return result;

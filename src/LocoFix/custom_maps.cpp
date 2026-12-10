@@ -375,7 +375,7 @@ struct Entry {
     std::string folder, title, own;   // `own`: the script's, before " 2" ...
 };
 
-std::vector<Entry> scan() {
+std::vector<Entry> scan(bool fix = true) {
     std::vector<std::string> found;
     for (const std::string& folder : entries("maps", true)) {
         if (campaign_folder(folder) || same(folder, "script") || same(folder, "outro") || same(folder, "template") ||
@@ -383,7 +383,7 @@ std::vector<Entry> scan() {
             campaign_folder_named(folder) ||                             // one at the old place too
             pvp_folder(folder))
             continue;
-        bring_in_line(folder);
+        if (fix) bring_in_line(folder);
         if (custom_map_exists(folder)) found.push_back(folder);
     }
     // POLIGON first, then the others by their titles as the page shows them, A to Z (a suggestion of paulevs on the
@@ -549,6 +549,12 @@ void custom_maps_list() {
     const bool same_list = read_file(LIST) == data && exists(LIST);
     if (!same_list && !write_file(LIST, data)) patch::log("custom maps: %s cannot be written", LIST);
     else patch::log("custom maps: %u maps on the page%s", static_cast<unsigned>(list.size()), same_list ? "" : " (the list written anew)");
+}
+
+std::vector<std::pair<std::string, std::string>> custom_maps_found() {
+    std::vector<std::pair<std::string, std::string>> out;
+    for (const Entry& e : scan(false)) out.emplace_back(e.folder, e.title);
+    return out;
 }
 
 std::string custom_map_problem(const std::string& folder, bool menu) {
