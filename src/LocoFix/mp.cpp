@@ -243,6 +243,8 @@ void install_recorder();              // recorder.cpp (the seed of the simulatio
 unsigned det_step();                  // determinism.cpp: the step about to run (0 = the level's first)
 unsigned det_next_step();             // determinism.cpp: the step the next Game_Step starts
 uint32_t det_last_hash();             // determinism.cpp: the world's hash at the start of that step
+uint32_t det_script_logic(const uint8_t* world, bool* readable);   // determinism.cpp: the script's code without its texts
+std::string language_code();          // language.cpp: the game's language ("en")
 bool det_is_ui_vid(const void* vid);  // determinism.cpp
 int det_script_int(const char* name); // determinism.cpp
 void det_request_dump(unsigned step); // determinism.cpp: every object and script variable of that step to the log
@@ -1043,7 +1045,7 @@ std::string g_seed_text;
 
 struct Hello {
     uint32_t magic, protocol, army;
-    uint32_t locofix, exe, objects, mods, map, script, scripts, lang_scripts, seed;
+    uint32_t locofix, exe, objects, mods, map, script, scripts, logic, seed;   // logic: the compiled script without its texts
     char language[8];
     char map_name[96];
     float speed;         // the game speed this machine was given (--mp-speed); the host's is the match's
@@ -1054,7 +1056,8 @@ static_assert(sizeof(Hello) == 164 && offsetof(Hello, language) == 48 && offseto
               offsetof(Hello, money) == 160, "a Hello's bytes");
 static_assert(sizeof(Hello) <= MAX_RECORD && sizeof(PacketHead) + (MAX_TURN_COMMANDS + 1) * sizeof(Command) <= MAX_RECORD,
               "a message longer than a record");
-constexpr uint32_t HELLO = 0x4f4c4c48, PROTOCOL = 5;   // 3: the chat (CHAT packets); 4: the money at the start; 5: records
+constexpr uint32_t HELLO = 0x4f4c4c48, PROTOCOL = 6;   // 3: the chat (CHAT packets); 4: the money at the start; 5: records;
+                                                      // 6: the script's logic in place of the language's script files
 
 Hello make_hello() {
     Hello h = {};
@@ -1072,16 +1075,13 @@ Hello make_hello() {
     h.map = file_hash(game + map);
     if (map.size() > 4) h.script = file_hash(game + map.substr(0, map.size() - 4) + ".lgc");
     h.scripts = files_hash(game + "maps\\script\\", "*.lgc");
-    HKEY key;
-    char lang[8] = {};
-    DWORD size = sizeof lang;
-    if (RegOpenKeyExA(HKEY_CURRENT_USER, "SOFTWARE\\Gromada\\Locoland", 0, KEY_QUERY_VALUE, &key) == ERROR_SUCCESS) {
-        RegQueryValueExA(key, "Language", nullptr, nullptr, reinterpret_cast<BYTE*>(lang), &size);
-        RegCloseKey(key);
-    }
-    lang[sizeof lang - 1] = 0;
-    std::snprintf(h.language, sizeof h.language, "%s", lang);
-    h.lang_scripts = lang[0] ? files_hash(game + "lang\\" + lang + "\\maps\\script\\", "*.lgc") : 0;
+    // The language is only told: two games in different languages play together. Their packs' copies of the scripts
+    // differ only in texts (comments, debug lines, the end screen's score line), which the logic leaves out; any other
+    // difference in the script as the game compiled it refuses the match (docs/dev/lockstep-design.md, "Languages").
+    std::snprintf(h.language, sizeof h.language, "%s", language_code().c_str());
+    bool readable = false;
+    h.logic = det_script_logic(world(), &readable);
+    if (!readable && g_log) std::fprintf(g_log, "SCRIPT not read into its instructions: its bytes compared as they are\n");
     h.seed = static_cast<uint32_t>(std::strtoul(g_seed_text.c_str(), nullptr, 10));
     h.speed = g_match_speed;
     h.hosting = g_hosting ? 1 : 0;
@@ -1124,15 +1124,14 @@ void handshake() {
     check("the map", mine.map, theirs.map);
     check("the map's script", mine.script, theirs.script);
     check("maps\\script", mine.scripts, theirs.scripts);
-    check("the language's scripts", mine.lang_scripts, theirs.lang_scripts);
+    check("the script's logic", mine.logic, theirs.logic);
     check("--mp-seed", mine.seed, theirs.seed);
     check("--mp-money", static_cast<uint32_t>(mine.money), static_cast<uint32_t>(theirs.money));
-    if (_stricmp(mine.language, theirs.language) != 0) diff += std::string(diff.empty() ? "" : ", ") + "language " + mine.language + " vs " + theirs.language;
     if (_stricmp(mine.map_name, theirs.map_name) != 0) diff += std::string(diff.empty() ? "" : ", ") + "map " + mine.map_name + " vs " + theirs.map_name;
     if (mine.army == theirs.army) diff += std::string(diff.empty() ? "" : ", ") + "both play the same army";
-    if (g_log) std::fprintf(g_log, "HELLO mine LocoFix %08x exe %08x objects %08x map %s %08x/%08x scripts %08x lang %s %08x seed %u\n",
+    if (g_log) std::fprintf(g_log, "HELLO mine LocoFix %08x exe %08x objects %08x map %s %08x/%08x scripts %08x logic %08x lang %s (theirs %s) seed %u\n",
                             mine.locofix, mine.exe, mine.objects, mine.map_name, mine.map, mine.script, mine.scripts,
-                            mine.language, mine.lang_scripts, mine.seed);
+                            mine.logic, mine.language, theirs.language, mine.seed);
     if (!diff.empty()) {
         if (g_log) std::fprintf(g_log, "HANDSHAKE FAILED: %s\n", diff.c_str());
         const std::string text = "The two games are not the same: " + diff;

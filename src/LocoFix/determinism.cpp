@@ -311,6 +311,147 @@ uint32_t object_hash(const void* o) {
     return f.h;
 }
 
+// The script's code as two games in different languages hold it alike (docs/dev/lockstep-design.md, "Languages"). The
+// language packs' scripts differ from each other only in their texts - comments and the string literals of debug
+// lines and the end screen's score line - and a text is in the bytecode itself (0x02 and its characters), so every
+// jump, call and statement after it sits at another offset. What decides the game is the rest: the opcodes, the
+// numbers, the variables' slots, the externs, where each jump and call goes. So the code is read once, as compiled,
+// into its instructions (engine.md "Bytecode"), and hashed without the texts and the statements' line numbers, with
+// every jump and call as the number of the instruction it goes to: the code's logic. A step's hash takes that and
+// what the running script changed in its code since - an `iff` turned into a jump past its statement (0x1c written
+// over the statement's first instruction), a mod's call made a push (mods_scripts_guard.cpp) - as the instruction
+// changed, its new opcode and, for a jump or a call, the instruction it now goes to. Code that cannot be read so (an
+// opcode the engine does not have, a jump into an instruction's middle) is hashed whole, as before: two games then
+// agree only with the same bytes.
+struct CodeMap {
+    const uint8_t* code = nullptr;
+    int size = 0;
+    std::string level;
+    std::vector<uint8_t> original;   // the code as it was first read
+    std::vector<int> starts;         // each instruction's offset
+    bool ok = false;
+    uint32_t logic = 0;
+    int failed_at = -1;
+};
+CodeMap g_code;
+
+// The bytes of an instruction's operand, -1 for an opcode the engine does not have.
+int operand_bytes(const uint8_t* code, int at_, int size) {
+    const uint8_t op = code[at_];
+    switch (op) {
+    case 0x01: case 0x18: case 0x19: case 0x1c: case 0x1d: case 0x1e:
+    case 0x20: case 0x21: case 0x22: case 0x23: case 0x24: case 0x25: case 0x26:
+        return 4;
+    case 0x27:
+        return 5;   // the slot and the binary opcode
+    case 0x02: {    // a text to its zero
+        const void* end = std::memchr(code + at_ + 1, 0, static_cast<size_t>(size - at_ - 1));
+        return end ? static_cast<int>(static_cast<const uint8_t*>(end) - (code + at_ + 1)) + 1 : -1;
+    }
+    default:
+        return (op >= 0x03 && op <= 0x17) || op == 0x1a || op == 0x1f || op == 0x28 || (op >= 0x41 && op <= 0xfe) ? 0 : -1;
+    }
+}
+
+// The instruction starting at that offset (the code's end counts as one more), -1 for none.
+int instruction_at(const CodeMap& m, int offset) {
+    if (offset == m.size) return static_cast<int>(m.starts.size());
+    const auto it = std::lower_bound(m.starts.begin(), m.starts.end(), offset);
+    return it != m.starts.end() && *it == offset ? static_cast<int>(it - m.starts.begin()) : -1;
+}
+
+int32_t operand(const uint8_t* code, int at_) {
+    int32_t v;
+    std::memcpy(&v, code + at_ + 1, 4);
+    return v;
+}
+
+bool goes_to(uint8_t op) { return op == 0x18 || op == 0x1c || op == 0x1d || op == 0x1e; }
+
+// A jump's or a call's instruction number, from the operand at `at_` (a jump's offset counts from its operand).
+int target_of(const CodeMap& m, const uint8_t* code, int at_) {
+    if (code[at_] == 0x1e) return instruction_at(m, operand(code, at_));   // a call: an offset from the code's start
+    return instruction_at(m, at_ + 1 + operand(code, at_));
+}
+
+// Reads the code into its instructions and its logic; m.ok false when it cannot be read so.
+void decode(CodeMap& m, const uint8_t* code, int size) {
+    m.code = code, m.size = size;
+    if (!code || size <= 0) return;
+    int p = 0;
+    while (p < size) {
+        const int n = operand_bytes(code, p, size);
+        if (n < 0 || p + 1 + n > size) break;
+        m.starts.push_back(p);
+        p += 1 + n;
+    }
+    m.ok = p == size;
+    Fnv logic;
+    for (size_t i = 0; m.ok && i < m.starts.size(); ++i) {
+        const int at_ = m.starts[i];
+        const uint8_t op = code[at_];
+        logic.add(op);
+        if (goes_to(op)) {
+            const int t = target_of(m, code, at_);
+            if (t < 0) { m.ok = false, p = at_; break; }
+            logic.add(static_cast<uint32_t>(t));
+        } else if (op == 0x01 || (op >= 0x20 && op <= 0x27)) {
+            logic.add(static_cast<uint32_t>(operand(code, at_)));
+            if (op == 0x27) logic.add(code[at_ + 5]);
+        }   // 0x02's text and 0x19's line number left out
+    }
+    m.logic = logic.h;
+    m.failed_at = m.ok ? -1 : p;
+}
+
+void read_code(const uint8_t* code, int size) {
+    if (g_code.code == code && g_code.size == size && g_code.level == g_level) return;
+    g_code = CodeMap{};
+    g_code.level = g_level;
+    decode(g_code, code, size);
+    if (code && size > 0) g_code.original.assign(code, code + size);
+    if (g_code.ok)
+        patch::log("test: determinism probe - the script's code read: %zu instructions in %d bytes, its logic %08x", g_code.starts.size(),
+                   size, g_code.logic);
+    else
+        patch::log("test: determinism probe - the script's code could not be read at byte %d: its bytes hashed as they are", g_code.failed_at);
+}
+
+// The hash of the script's code for a step (the "sc" of the S line).
+uint32_t code_state(const uint8_t* code, int size) {
+    read_code(code, size);
+    Fnv c;
+    if (!g_code.ok) {
+        for (int i = 0; code && i + 4 <= size; i += 4) c.add(at<uint32_t>(code, i));
+        return c.h;
+    }
+    c.add(g_code.logic);
+    const uint8_t* orig = g_code.original.data();
+    for (int p = 0; p < size; ) {
+        if (p + 8 <= size && std::memcmp(code + p, orig + p, 8) == 0) { p += 8; continue; }
+        if (code[p] == orig[p]) { ++p; continue; }
+        const auto it = std::upper_bound(g_code.starts.begin(), g_code.starts.end(), p) - 1;
+        const int i = static_cast<int>(it - g_code.starts.begin());
+        c.add(static_cast<uint32_t>(i));
+        if (*it != p) {   // within an instruction: the byte as it is now
+            c.add(static_cast<uint32_t>(p - *it));
+            c.add(code[p]);
+            ++p;
+            continue;
+        }
+        const uint8_t op = code[p];
+        c.add(op);
+        int n = operand_bytes(code, p, size);
+        if (n < 0 || n > 4 || p + 1 + n > size) n = 0;   // nothing an `iff` or the mods' guard writes: its byte alone
+        if (n == 4 && std::memcmp(code + p + 1, orig + p + 1, 4) != 0) {   // a new operand: where it goes, or its value
+            if (goes_to(op)) c.add(static_cast<uint32_t>(target_of(g_code, code, p)));
+            else c.add(static_cast<uint32_t>(operand(code, p)));
+        }
+        p += 1 + n;
+    }
+    return c.h;
+}
+
 void write_step(const uint8_t* world) {
     Fnv all;
     uint32_t layer_hash[16];
@@ -386,11 +527,7 @@ void write_step(const uint8_t* world) {
     all.add(*reinterpret_cast<const uint32_t*>(CRT_HOLDRAND));
     uint32_t code_h = 0;
     if (g_code_hash) {   // Script +0x34 code, +0x38 codeSize (World +0x14c)
-        const uint8_t* code = at<const uint8_t*>(world, 0x14c + 0x34);
-        const int size = at<int>(world, 0x14c + 0x38);
-        Fnv c;
-        for (int i = 0; code && i + 4 <= size; i += 4) c.add(at<uint32_t>(code, i));
-        code_h = c.h;
+        code_h = code_state(at<const uint8_t*>(world, 0x14c + 0x34), at<int>(world, 0x14c + 0x38));
         all.add(code_h);
     }
     // the map hash (g_objectMap 0x4a9c10): the unit list and every cell list, in their order, as object numbers
@@ -1084,6 +1221,21 @@ int det_script_int(const char* name) {
     return 0;
 }
 uint32_t det_last_hash() { return g_last_hash; }
+
+// The script's logic for the network match's handshake (mp.cpp): the same for two games whose scripts differ only in
+// their texts (write_step above, "The script's code"); `readable` false when the code could not be read into its
+// instructions - the hash is then of its bytes as they are.
+uint32_t det_script_logic(const uint8_t* world, bool* readable) {
+    CodeMap m;
+    const uint8_t* code = world ? at<const uint8_t*>(world, 0x14c + 0x34) : nullptr;
+    const int size = world ? at<int>(world, 0x14c + 0x38) : 0;
+    decode(m, code, size);
+    if (readable) *readable = m.ok;
+    if (m.ok) return m.logic;
+    Fnv c;
+    for (int i = 0; code && i < size; ++i) c.add(code[i]);
+    return c.h;
+}
 bool det_is_ui_vid(const void* vid) { return is_ui_vid(vid); }
 extern "C" void __cdecl det_mp_level_start() { mp_level_start(); }
 

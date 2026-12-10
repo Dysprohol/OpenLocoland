@@ -131,10 +131,24 @@ The messages (`Hello` 164 bytes, `PacketHead` 20, `Command` 60 with its `Arg`s o
 u32) go as they lie in memory: little-endian, floats IEEE 754, every gap a field of its own; `static_assert`s in
 `mp.cpp` pin the sizes and offsets, so another compiler cannot change the bytes on the wire.
 
-Then both send `Hello` (protocol 5): the army, the hashes of LocoFix.dll, Locoland.exe, `objects.res`, the merged
-mods (`mods\.merged\`), the map file, its script, all `maps\script\*.lgc` and the language pack's scripts, the
-language code, the seed, the speed, whether it hosts, and the money. Any difference ends the game with a message
-naming what differs; the armies must differ. The host's speed and money are the match's.
+Then both send `Hello` (protocol 6): the army, the hashes of LocoFix.dll, Locoland.exe, `objects.res`, the merged
+mods (`mods\.merged\`), the map file, its script, all `maps\script\*.lgc`, the logic of the script as the game
+compiled it (below), the language code (only told, not compared), the seed, the speed, whether it hosts, and the
+money. Any difference ends the game with a message naming what differs; the armies must differ. The host's speed and
+money are the match's. Protocol 6 put the script's logic where protocol 5 had the hash of the language pack's script
+files, and stopped comparing the language: a game of protocol 5 and one of 6 refuse each other.
+
+**Languages.** Two games in different languages play together. The language packs' copies of the scripts
+(`lang\<code>\maps\script\`, in en and pl; cs, de, hu and ru use the game's own) differ from each other and from the
+game's only in texts: comments, the strings of debug lines (`debug_functions.lgc`, the AI's debug prints in
+`trainstactfunctions.lgc`) and the end screen's score line (`menuend.lgc`). A string goes only to the screen
+(`PrintText`, objects the hash leaves out) and to string variables (not hashed). But a string is in the bytecode
+(0x02 and its characters), so each one moves every jump and call after it: the raw code differs. The logic is the
+compiled code read into its instructions (engine.md "Bytecode") and hashed without its strings and its statements'
+line numbers, with each jump and call as the number of the instruction it goes to (`det_script_logic`,
+`determinism.cpp`); every opcode, number, variable slot and extern still counts, so a script that differs in what it
+does - one number - refuses the match. Code that cannot be read into instructions is hashed as its bytes, so it
+agrees only with the same bytes. The step's hash takes the code the same way (section 9).
 
 **What the protection gives and does not give.** The password is never sent, and a recorded handshake cannot be
 replayed. Both sides know the other knows the password before any setting is taken, the joiner proving first, and
@@ -283,7 +297,11 @@ includes `pvp.lgc` after `constants.lgc` (a language pack replaces `constants.lg
 Every step the world's hash is computed (`logs\mp_det.txt`): every simulation object of the 16 layer lists in their
 order (by number: VID, flags, position, speed, HP, animation, direction, frame, timer, commands, and its target and
 links as numbers), the order of the spatial grid and of the unit list, the four players' money, the script's
-variables and bytecode, and the simulation generator's state. Each turn's packet carries the hash of that turn's
+variables and bytecode, and the simulation generator's state. The bytecode counts as its logic (section 3,
+"Languages") and what the running script changed in it since the level began - an `iff` writes a jump over its
+statement's first instruction, the mods' guard turns a call into a push - each change as the instruction it changed,
+its new opcode and, for a jump or a call, the instruction it now goes to: two games in different languages agree.
+Each turn's packet carries the hash of that turn's
 first step; the other machine compares it with its own. A difference is written as `DESYNC` in `logs\mp.txt`, and at
 the first one both machines write the full state of the next step to `logs\mp_det.txt`, so the two files point to
 the first object that differs. There is no recovery: the engine cannot save its whole state.
