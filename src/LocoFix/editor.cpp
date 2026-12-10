@@ -1444,17 +1444,7 @@ bool import_package(HWND window, const std::string& zip_given, Import mode) {
         return false;
     }
     // the folder's name: the package's own, or what of it the rules allow (custom_maps.cpp)
-    std::string name = p.name;
-    if (!map_name_problem(name).empty()) {
-        name.clear();
-        for (char c : p.name)
-            if (c >= 32 && c < 127 && !std::strchr("\\/:*?\"<>|", c)) name += c;
-        while (!name.empty() && (name.back() == ' ' || name.back() == '.')) name.pop_back();
-        while (!name.empty() && name.front() == ' ') name.erase(0, 1);
-        name = name.substr(0, 60);
-        if (!map_name_problem(name).empty() && map_name_problem(name + "_2").empty()) name += "_2";   // a game folder's name
-        if (!map_name_problem(name).empty()) name = "imported";
-    }
+    std::string name = exchange_import_name(p.name);
     bool overwrite = false;
     if (folder_exists(name)) {
         Import choice = mode;

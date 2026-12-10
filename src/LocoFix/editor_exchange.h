@@ -21,6 +21,16 @@ struct MapModsUse;   // mods.h
 bool exchange_export(const std::string& map, const std::string& zip, std::string& error, int& files, MapModsUse* mods = nullptr);
 // Reads a package; false (with `error`) when it is not a map's.
 bool exchange_read(const std::string& zip, Package& p, std::string& error);
+// The same, of the package's files already read (names as in the zip); `label` names it in the log.
+bool exchange_read_entries(const std::vector<PackageFile>& entries, const std::string& label, Package& p, std::string& error);
+// The folder's name a package of that name is imported as: its own, or what of it the custom maps page's rules allow
+// (custom_maps.cpp map_name_problem) - before any folder already there is looked at.
+std::string exchange_import_name(const std::string& package_name);
+// A map of a zip lying in mods\ or maps\ as the game starts (mods_zips.h, docs/dev/mods.md "Mods as zips"): its files
+// named as in its folder ("x.map", "mods\<id>\mod.ini"), taken into maps\<name>\ as File > Import map takes a
+// package - but nothing asked and nothing overwritten. `line` says what became of it.
+enum class ZipMap { Taken, Same, Waits };
+ZipMap exchange_take_map(const std::vector<PackageFile>& files, std::string& line);
 // Unpacks it into maps\<name>\ (renamed from its own name when they differ; `overwrite`: the old
 // files there go first). The map's path, or empty with `error`.
 std::string exchange_install(const Package& p, const std::string& name, bool overwrite, std::string& error);

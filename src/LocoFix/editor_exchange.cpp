@@ -430,10 +430,16 @@ bool exchange_export(const std::string& map, const std::string& zip, std::string
 // ---- import ----
 
 bool exchange_read(const std::string& zip, Package& p, std::string& error) {
-    std::vector<Entry> entries;
-    if (!read_zip(read_file(zip), entries, error)) return false;
+    std::vector<Entry> read;
+    if (!read_zip(read_file(zip), read, error)) return false;
+    std::vector<PackageFile> entries;
+    for (Entry& e : read) entries.push_back({std::move(e.name), std::move(e.data)});
+    return exchange_read_entries(entries, zip, p, error);
+}
+
+bool exchange_read_entries(const std::vector<PackageFile>& entries, const std::string& label, Package& p, std::string& error) {
     std::string map_entry;
-    for (const Entry& e : entries)
+    for (const PackageFile& e : entries)
         if (lower(e.name).size() > 4 && lower(e.name).compare(lower(e.name).size() - 4, 4, ".map") == 0 &&
             (map_entry.empty() || e.name.size() < map_entry.size()))
             map_entry = e.name;
@@ -444,7 +450,7 @@ bool exchange_read(const std::string& zip, Package& p, std::string& error) {
     const std::string dir = folder_part(map_entry);
     p.name = base_name(map_entry).substr(0, base_name(map_entry).size() - 4);
     int left = 0;
-    for (const Entry& e : entries) {
+    for (const PackageFile& e : entries) {
         if (folder_part(e.name) == dir) {
             p.files.push_back({base_name(e.name), e.data});
         } else if (starts_with_ci(e.name, dir + "mods/") && e.name.back() != '/' && e.name.back() != '\\') {
@@ -453,7 +459,7 @@ bool exchange_read(const std::string& zip, Package& p, std::string& error) {
             else ++left;
         }
     }
-    if (left) patch::log("exchange: %s - %d files of its mods left out (not a mod's data file, or a name that is not safe)", zip.c_str(), left);
+    if (left) patch::log("exchange: %s - %d files of its mods left out (not a mod's data file, or a name that is not safe)", label.c_str(), left);
     for (const PackageFile& e : p.files) {
         if (lower(e.name) == lower(p.name + ".map")) p.ground = map_ground_image_of(e.data);
         if (lower(e.name) == lower(p.name + ".lgc")) {
@@ -599,3 +605,110 @@ bool exchange_write(const std::string& folder, const PackageFile& f) {
 }
 
 bool exchange_campaign_ground(const Package& p) { return p.ground.empty() || campaign_image(p.ground); }
+
+std::string exchange_import_name(const std::string& package_name) {
+    std::string name = package_name;
+    if (!map_name_problem(name).empty()) {
+        name.clear();
+        for (char c : package_name)
+            if (c >= 32 && c < 127 && !std::strchr("\\/:*?\"<>|", c)) name += c;
+        while (!name.empty() && (name.back() == ' ' || name.back() == '.')) name.pop_back();
+        while (!name.empty() && name.front() == ' ') name.erase(0, 1);
+        name = name.substr(0, 60);
+        if (!map_name_problem(name).empty() && map_name_problem(name + "_2").empty()) name += "_2";   // a game folder's name
+        if (!map_name_problem(name).empty()) name = "imported";
+    }
+    return name;
+}
+
+// ---- a map of a zip lying in mods\ or maps\ as the game starts (mods_zips.h) ----
+
+namespace {
+
+bool is_folder(const std::string& path) {
+    const DWORD a = GetFileAttributesA(path.c_str());
+    return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_DIRECTORY);
+}
+
+// A folder of the game's own making (maps\.zips\.unpacking) and all in it, gone.
+void remove_own_tree(const std::string& dir, int depth = 0) {
+    if (depth > 16) return;
+    WIN32_FIND_DATAA f;
+    HANDLE h = FindFirstFileA((dir + "\\*").c_str(), &f);
+    if (h != INVALID_HANDLE_VALUE) {
+        do {
+            const std::string n = f.cFileName, path = dir + "\\" + n;
+            if (n == "." || n == "..") continue;
+            if (f.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+                remove_own_tree(path, depth + 1);
+            } else {
+                SetFileAttributesA(path.c_str(), FILE_ATTRIBUTE_NORMAL);
+                DeleteFileA(path.c_str());
+            }
+        } while (FindNextFileA(h, &f));
+        FindClose(h);
+    }
+    RemoveDirectoryA(dir.c_str());
+}
+
+}  // namespace
+
+// The folder's name as the editor's import makes it (exchange_import_name); a folder there of the game's, or one that is
+// not on the custom maps page, is never written - the next free <name>_2, _3 ... as the import does, or one that holds
+// this very map already. A custom map of that name with other files is not overwritten: the zip waits (the player may
+// have edited the map). Written into maps\.zips\.unpacking\<name> first, then moved into maps whole.
+ZipMap exchange_take_map(const std::vector<PackageFile>& files, std::string& line) {
+    std::vector<PackageFile> entries;   // as a zip names them, so exchange_read_entries takes a map's mods along
+    for (const PackageFile& f : files) {
+        std::string n = f.name;
+        std::replace(n.begin(), n.end(), '\\', '/');
+        entries.push_back({n, f.data});
+    }
+    Package p;
+    std::string error;
+    if (!exchange_read_entries(entries, "a zip's map", p, error)) {
+        line = "a map not taken: " + error;
+        return ZipMap::Waits;
+    }
+    const std::string base = exchange_import_name(p.name);
+    for (int k = 1; k < 100; ++k) {
+        const std::string name = k == 1 ? base : base + "_" + std::to_string(k), dir = "maps\\" + name;
+        const std::vector<PackageFile> renamed = exchange_renamed(p, name);
+        if (GetFileAttributesA(dir.c_str()) == INVALID_FILE_ATTRIBUTES) {
+            const std::string temp = "maps\\.zips\\.unpacking\\" + name;
+            if (is_folder(temp)) remove_own_tree(temp);
+            CreateDirectoryA("maps\\.zips", nullptr);
+            CreateDirectoryA("maps\\.zips\\.unpacking", nullptr);
+            bool ok = CreateDirectoryA(temp.c_str(), nullptr) != 0;
+            for (const PackageFile& f : renamed) ok = ok && exchange_write(temp, f);
+            ok = ok && MoveFileA(temp.c_str(), dir.c_str());
+            remove_own_tree("maps\\.zips\\.unpacking");
+            if (!ok) {
+                line = "the map " + p.name + " not taken: " + dir + " cannot be written";
+                return ZipMap::Waits;
+            }
+            patch::log("exchange: a zip's map %s (%s) unpacked into %s, %u files", p.name.c_str(), p.title.c_str(), dir.c_str(),
+                       static_cast<unsigned>(renamed.size()));
+            line = "the map " + p.name + " taken in: " + dir + (exchange_campaign_ground(p) ? ", on a campaign terrain" : ", with its own ground");
+            return ZipMap::Taken;
+        }
+        // the same files: each as the import would write it, or - under its own name - as the zip holds it (a folder
+        // unpacked by hand)
+        bool same = is_folder(dir);
+        for (size_t i = 0; same && i < renamed.size(); ++i) {
+            const std::string there = read_file(dir + "\\" + renamed[i].name);
+            same = there == renamed[i].data || (name == p.name && i < p.files.size() && there == p.files[i].data);
+        }
+        if (same) {
+            line = "the map " + p.name + " is in " + dir + " already, the same files";
+            return ZipMap::Same;
+        }
+        if (custom_map_exists(name) && !game_map_folder(name)) {
+            line = "the map " + p.name + " not taken: " + dir + " has other files - rename or remove that folder, and the game takes the "
+                   "zip in at its next start";
+            return ZipMap::Waits;
+        }
+    }
+    line = "the map " + p.name + " not taken: no free folder's name for it in maps";
+    return ZipMap::Waits;
+}
