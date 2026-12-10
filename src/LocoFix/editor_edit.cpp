@@ -2587,11 +2587,11 @@ void select(uint8_t* o) {
 //  - a car is placed on the track (a link within 40 px of the cursor, facing along it, R turns it
 //    the other way); placed at a train's free end (within 70 px) it is coupled behind it and gets
 //    its army; on a car in the middle of a train it is refused,
-//  - U uncouples the selected car from the car in front, C couples the selected end car to the
-//    nearest free end of another train (the other train is laid behind it and takes its army),
+//  - C uncouples or couples at the selected car's end nearest the cursor (one coupling for everything,
+//    below: placing, C, the panel, a drag and Ctrl+V couple only through join_trains),
 //    R / E turn the train round, a drag moves the whole train along the track (the dragged car to
 //    where it is dropped, the others behind and in front of it as they were), Del deletes the car,
-//    Shift+Del the train, A sets the army of the train,
+//    Shift+Del the train, K sets the army of the train,
 //  - a train patrols between where it stands and a rail point chosen on the map: the script's
 //    PatrolEngine(train, x, y) with the point's screen position (Engine_CommandToPoint takes the
 //    rail point nearest to it, COM_ENGINE_PATROL turns round at each end), written in main()'s
@@ -2784,10 +2784,21 @@ WalkHit rail_walk(const std::vector<WalkStart>& starts, float reach, const std::
     std::vector<std::pair<uint8_t*, uint8_t*>> owner;   // point -> car
     for (uint8_t* c : others)
         for (uint8_t* d : car_dots(c)) owner.push_back({d, c});
+    // A point two touching cars share (the end of one is where the next begins) belongs to the one nearer the walk's
+    // start: the first car met, not the second of a train whose first car touches (C brought that train in the wrong
+    // order before, 2026-12-10).
+    float ref_x = 0, ref_y = 0;
+    if (!starts.empty() && starts[0].dot)
+        ref_x = static_cast<float>(at<int>(starts[0].dot, DOT_X)), ref_y = static_cast<float>(at<int>(starts[0].dot, DOT_Y));
     auto car_at = [&](uint8_t* d) -> uint8_t* {
+        uint8_t* best = nullptr;
+        float best_d = 1e9f;
         for (const auto& p : owner)
-            if (p.first == d) return p.second;
-        return nullptr;
+            if (p.first == d) {
+                const float dd = std::hypot(at<float>(p.second, O_X) - ref_x, at<float>(p.second, O_Y) - ref_y);
+                if (dd < best_d) best = p.second, best_d = dd;
+            }
+        return best;
     };
     struct Node {
         uint8_t* dot;
@@ -2858,6 +2869,31 @@ struct EndStart {
 
 bool end_point(uint8_t* c, bool front, float& x, float& y, float& z) { return pos_point(c + (front ? E_FRONT_DOT : E_REAR_DOT), x, y, z); }
 
+// The way out of one end of a car (its front end, E_FRONT_DOT, or its rear one): on from the one of that end's two
+// points farther from the car's middle. False when the end stands on no link.
+bool end_walk(uint8_t* c, bool front, WalkStart& out) {
+    uint8_t* pos = c + (front ? E_FRONT_DOT : E_REAR_DOT);
+    uint8_t* d = at<uint8_t*>(pos, POS_DOT);
+    const int k = at<int>(pos, POS_LINK);
+    if (!d || k < 0 || k >= links_of(d)) return false;
+    uint8_t* l = link_at(d, k);
+    uint8_t* q = at<uint8_t*>(l, LINK_DOT);
+    if (!q) return false;
+    const float cx = at<float>(c, O_X), cy = at<float>(c, O_Y);
+    const float to_d = std::hypot(at<int>(d, DOT_X) - cx, at<int>(d, DOT_Y) - cy);
+    const float to_q = std::hypot(at<int>(q, DOT_X) - cx, at<int>(q, DOT_Y) - cy);
+    const float length = static_cast<float>(at<int>(l, LINK_LENGTH)), distance = static_cast<float>(at<int>(pos, POS_DISTANCE));
+    if (to_q >= to_d) {
+        out = {q, at<uint8_t>(l, LINK_DIRECTION), (std::max)(0.0f, length - distance)};
+    } else {
+        const int back = at<int>(l, 0x8);   // RailLink.backLink: from q back to d
+        const int heading = back >= 0 && back < links_of(q) ? at<uint8_t>(link_at(q, back), LINK_DIRECTION)
+                                                            : (at<uint8_t>(l, LINK_DIRECTION) + 128) & 255;
+        out = {d, heading, (std::max)(0.0f, distance)};
+    }
+    return true;
+}
+
 std::vector<EndStart> end_starts(uint8_t* c) {
     std::vector<EndStart> out;
     if (car_prev(c) && car_next(c)) return out;   // a car in the middle has no free end
@@ -2868,26 +2904,9 @@ std::vector<EndStart> end_starts(uint8_t* c) {
                                               std::hypot(rx - at<float>(neighbour, O_X), ry - at<float>(neighbour, O_Y));
     for (const bool front : {true, false}) {
         if (neighbour && front != front_free) continue;   // the end toward its neighbour
-        uint8_t* pos = c + (front ? E_FRONT_DOT : E_REAR_DOT);
-        uint8_t* d = at<uint8_t*>(pos, POS_DOT);
-        const int k = at<int>(pos, POS_LINK);
-        if (!d || k < 0 || k >= links_of(d)) continue;
-        uint8_t* l = link_at(d, k);
-        uint8_t* q = at<uint8_t*>(l, LINK_DOT);
-        if (!q) continue;
-        const float cx = at<float>(c, O_X), cy = at<float>(c, O_Y);
-        const float to_d = std::hypot(at<int>(d, DOT_X) - cx, at<int>(d, DOT_Y) - cy);
-        const float to_q = std::hypot(at<int>(q, DOT_X) - cx, at<int>(q, DOT_Y) - cy);
-        const float length = static_cast<float>(at<int>(l, LINK_LENGTH)), distance = static_cast<float>(at<int>(pos, POS_DISTANCE));
-        const bool head = neighbour ? car_prev(c) == nullptr : front;
-        if (to_q >= to_d) {
-            out.push_back({{q, at<uint8_t>(l, LINK_DIRECTION), (std::max)(0.0f, length - distance)}, head});
-        } else {
-            const int back = at<int>(l, 0x8);   // RailLink.backLink: from q back to d
-            const int heading = back >= 0 && back < links_of(q) ? at<uint8_t>(link_at(q, back), LINK_DIRECTION)
-                                                                : (at<uint8_t>(l, LINK_DIRECTION) + 128) & 255;
-            out.push_back({{d, heading, (std::max)(0.0f, distance)}, head});
-        }
+        WalkStart start;
+        if (!end_walk(c, front, start)) continue;
+        out.push_back({start, neighbour ? car_prev(c) == nullptr : front});
     }
     return out;
 }
@@ -3242,6 +3261,113 @@ void commit_cars(const UiText& what, const std::vector<uint8_t*>& cars, const st
     commit(what, objects, was);
 }
 
+// ---- one coupling for everything ----
+//
+// The maintainer, 2026-12-10: "coupling and uncoupling in the editor are to be one system, not the mishmash of
+// now: one key, C, and correct uncoupling and coupling in every case". Before, C coupled, U and Shift+U uncoupled
+// in front of and behind the car (by the engine's chain, which after R is the other way on the screen), the panel
+// had five choices for it, only a placed car coupled on its own - a train dragged or pasted to touch another stood
+// apart, with nothing to show it - and a train's order stayed on whatever car held it (after R and an uncoupling
+// the lone last car could keep the train's patrol). Now two trains become one only through join_trains (placing a
+// car, C, the panel, a drag, Ctrl+V) and a train comes apart only through cut_between (C, the panel, a cut-out;
+// a car deleted in the middle unlinks itself, the engine's way),
+// and both keep a train's order by one rule (settle_order):
+//  - joined: the train that stays keeps its order, else the one brought in gives its own; on the new first car,
+//  - apart: the order goes with the part that has a locomotive; when both or neither have one, with the part of the
+//    train's first car.
+// The cars brought in take the army of the train they join (one train, one army: K on a car sets its whole train);
+// each car keeps its own activity (A sets one car's, Ctrl+A the train's).
+
+bool is_locomotive(uint8_t* c) { return nvid_of(c) == VID_LOCOMOTIVE || nvid_of(c) == 10; }
+
+// The order of the first of `cars` that holds one.
+bool first_order(const std::vector<uint8_t*>& cars, Order& out) {
+    for (uint8_t* k : cars)
+        if (order_of(k, out)) return true;
+    return false;
+}
+
+// `train` (head to tail) with `order` on its first car alone (`on` false: no order).
+void settle_order(const std::vector<uint8_t*>& train, bool on, const Order& order) {
+    for (uint8_t* k : train) set_order(k, false, {});
+    if (on && !train.empty()) set_order(train.front(), true, order);
+}
+
+// After the train `whole` (its cars head to tail as they were) came apart: its order to one part (the rule above).
+void orders_after_split(const std::vector<uint8_t*>& whole, bool had, const Order& order) {
+    if (!had) return;
+    std::vector<std::vector<uint8_t*>> parts;
+    std::set<uint8_t*> seen;
+    for (uint8_t* k : whole) {
+        if (removed(k) || seen.count(k)) continue;
+        const std::vector<uint8_t*> part = train_of(k);
+        seen.insert(part.begin(), part.end());
+        parts.push_back(part);
+    }
+    size_t keeper = 0, locos = 0;
+    for (size_t i = 0; i < parts.size(); ++i)
+        if (std::any_of(parts[i].begin(), parts[i].end(), is_locomotive)) {
+            if (!locos) keeper = i;
+            ++locos;
+        }
+    if (locos != 1) keeper = 0;   // the part of the first car that stays (parts are in the train's order)
+    for (size_t i = 0; i < parts.size(); ++i) settle_order(parts[i], i == keeper, order);
+    if (!parts.empty())
+        patch::log("edit: the train's order (task %d) stays with the part of VID %d (%u cars)%s", order.task, nvid_of(parts[keeper].front()),
+                   static_cast<unsigned>(parts[keeper].size()), locos == 1 ? ", the one with the locomotive" : ", the train's first car's");
+}
+
+// The rail points along the track both ways from a car's ends, up to `reach`.
+std::vector<uint8_t*> dots_around(uint8_t* c, float reach) {
+    std::vector<WalkStart> starts;
+    for (size_t e : {E_FRONT_DOT, E_REAR_DOT})
+        if (uint8_t* d = at<uint8_t*>(c, e)) {
+            const int k = at<int>(c, e + POS_LINK);
+            if (k < 0 || k >= links_of(d)) continue;
+            const int heading = at<uint8_t>(link_at(d, k), LINK_DIRECTION);
+            starts.push_back({d, heading, 0});
+            starts.push_back({d, (heading + 128) & 255, 0});
+        }
+    return rail_walk(starts, reach, {}).walked;
+}
+
+// Two trains become one: `incoming` (its cars from the end that couples) laid car by car at the free end of `stay`'s
+// train - its head's end when `at_front` - with the engine's own coupling (Engine_AttachToTrain: the gap closed, each
+// car as it faced), checked by lay_problem (`allowed`: the points it may take; the cars' own are added). On a problem
+// every car is put back as it was and the reason comes back; else the cars brought in have the staying train's army
+// and the train one order (settle_order). Not a step of the history: the caller commits it with what else it did.
+UiText join_trains(uint8_t* stay, bool at_front, const std::vector<uint8_t*>& incoming, std::vector<uint8_t*> allowed) {
+    const std::vector<uint8_t*> everyone = all_cars();
+    const std::vector<State> was = states(everyone);
+    const std::vector<uint8_t*> staying = train_of(stay);
+    Order order;
+    const bool has = first_order(staying, order) || first_order(incoming, order);
+    for (uint8_t* k : everyone)
+        for (uint8_t* d : car_dots(k)) allowed.push_back(d);
+    std::vector<int> facing;
+    for (uint8_t* k : incoming) facing.push_back(at<int>(k, O_DIRECTION));
+    for (uint8_t* k : everyone) car_call(ENGINE_LEAVE_DOTS, k);
+    for (uint8_t* k : incoming) car_prev(k) = car_next(k) = nullptr;
+    normalize_chain(stay);
+    for (size_t i = 0; i < incoming.size(); ++i) {
+        attach_car(incoming[i], stay, i == 0 && at_front);
+        keep_facing(incoming[i], facing[i]);
+    }
+    const std::vector<uint8_t*> joined = train_of(stay);
+    const UiText why = joined.size() != staying.size() + incoming.size() ? UiText{"WhyLayOff", "a car would stand off the rails"}
+                                                                          : lay_problem(joined, allowed);
+    if (why.english[0]) {
+        restore_states(everyone, was);
+        occupy_all();
+        return why;
+    }
+    for (uint8_t* k : incoming)
+        if (army_of(k) != army_of(stay)) act(k, ACT_SET_ARMY, army_of(stay));
+    settle_order(joined, has, order);
+    occupy_all();
+    return {};
+}
+
 uint8_t* create(int nvid, float x, float y, float z, int direction, int army);
 void faction_behave(uint8_t* o);   // below
 
@@ -3276,11 +3402,7 @@ void place_car(POINT mouse) {
     if (p.other_army)
         patch::log("edit: car VID %d placed alone in army %d - the train of VID %d there is army %d", nvid, place_army(),
                    nvid_of(p.other_army), army_of(p.other_army));
-    if (p.couple_to) {
-        const std::vector<uint8_t*> others = train_of(p.couple_to);
-        const std::vector<State> was = states(others);
-        const State alone = state_of(o);
-        normalize_chain(p.couple_to);
+    if (p.couple_to) {   // the one way trains are joined (join_trains): the new car is the train brought in
         const std::vector<uint8_t*> train = train_of(p.couple_to);
         const bool at_front = p.couple_to == train.front() &&
                               (train.size() > 1 || [&] {   // a single car: the end of it nearer to the new one
@@ -3289,30 +3411,23 @@ void place_car(POINT mouse) {
                                          pos_point(p.couple_to + E_REAR_DOT, rx, ry, rz) &&
                                          std::hypot(fx - p.spot.x, fy - p.spot.y) < std::hypot(rx - p.spot.x, ry - p.spot.y);
                               }());
-        attach_car(o, p.couple_to, at_front);
-        keep_facing(o, p.direction);
         std::vector<uint8_t*> allowed = p.path;
-        for (uint8_t* k : others)
-            for (uint8_t* d : car_dots(k)) allowed.push_back(d);
         // a car's length and a link past the spot (LAY_WALK): with 80 a car coupled at a vertical train's end (links of 37.5)
         // could stand on a point beyond it and was refused as "onto another track or branch" (2026-12-09)
         for (uint8_t* d : rail_walk(spot_starts(p.spot), LAY_WALK, {}).walked) allowed.push_back(d);
         allowed.push_back(p.spot.from);
         allowed.push_back(p.spot.to);
-        const UiText why = lay_problem(train_of(o), allowed);
+        const int own_army = army_of(o);
+        const UiText why = join_trains(p.couple_to, at_front, {o}, allowed);
         if (why.english[0]) {   // left standing where it was put, alone
             patch::log("edit: car VID %d not coupled to VID %d (%.0f px along the rails): %s", nvid, nvid_of(p.couple_to), p.couple_cost,
                        why.english);
-            restore_states(others, was);
-            apply(o, alone);
             refused = why;
         } else {
             patch::log("edit: car VID %d coupled to VID %d, %.0f px along the rails: %s", nvid, nvid_of(p.couple_to), p.couple_cost,
                        car_dots_text(o).c_str());
-            if (army_of(o) != army_of(p.couple_to)) {   // the army left to the game: the train's (couples_with)
-                patch::log("edit: car VID %d takes the train's army %d (the army left as in the missions: %d)", nvid, army_of(p.couple_to),
-                           army_of(o));
-                act(o, ACT_SET_ARMY, army_of(p.couple_to));
+            if (army_of(o) != own_army) {   // the army left to the game: the train's (couples_with)
+                patch::log("edit: car VID %d takes the train's army %d (the army left as in the missions: %d)", nvid, army_of(o), own_army);
                 faction_behave(o);
                 joined = true;
             }
@@ -3333,93 +3448,86 @@ void place_car(POINT mouse) {
     if (is_marker(o)) message_by([] { return std::string(pirate_engine_note()); });
 }
 
-// U: the coupling in front of the car comes apart - the car and the cars behind it become a train of
-// their own; Shift+U (`behind`): the coupling behind it - the car and the cars in front of it stay, the
-// rest behind it is the new train. Nothing is laid again: every car keeps its ends on the rails where
-// they are (the log says so). The first car of a train has no coupling in front, the last none behind.
-void uncouple(uint8_t* c, bool behind) {
-    if (!is_car(c) || (behind ? !car_next(c) : !car_prev(c))) {
-        if (behind) MESSAGE("MsgUncoupleLast", "Shift+U uncouples the cars behind this one - it is the last of its train");
-        else MESSAGE("MsgUncoupleFirst", "U uncouples a car from the car in front - this one is the first of its train");
-        return;
+// ---- C: the coupling at a car's end ----
+//
+// C acts on the selected car's end nearest the cursor (on the screen; the picture shows it before the key, the
+// status line says what it will do): coupled there - the train comes apart between the car and that neighbour,
+// nothing laid again; a free end - the train met first along the track from it within COUPLE_FAR is brought and
+// coupled there (join_trains: laid car by car behind the end, taking this train's army); nothing to do there - the
+// status line says why. With a box of several cars: those of one train, one after another, are cut out as a train
+// of their own; cars of two trains join the two where their ends meet along the track. The car's panel has the same
+// as COUPLING (C): one choice for each end of the car (UNCOUPLE / COUPLE, IN FRONT OF IT / BEHIND IT) and TAKE IT
+// OUT for a car in the middle. U and Shift+U, which uncoupled by the engine's chain (after R the other way on the
+// screen), are gone. Each is one step of the history.
+
+// The car coupled at each end of `c` (its front end, E_FRONT_DOT, and its rear one), by the places: the neighbour
+// whose middle is nearer that end.
+struct EndNeighbours {
+    uint8_t* at[2] = {nullptr, nullptr};
+};
+EndNeighbours end_neighbours(uint8_t* c) {
+    EndNeighbours e;
+    uint8_t* prev = car_prev(c);
+    uint8_t* next = car_next(c);
+    float p[2][3];
+    if (!end_point(c, true, p[0][0], p[0][1], p[0][2]) || !end_point(c, false, p[1][0], p[1][1], p[1][2])) {
+        e.at[0] = prev, e.at[1] = next;
+        return e;
     }
-    const std::vector<uint8_t*> cars = all_cars();
-    const std::vector<State> before = states(cars);
-    uint8_t* front = behind ? c : car_prev(c);   // the coupling between these two comes apart
-    uint8_t* back = behind ? car_next(c) : c;
-    car_next(front) = nullptr;
-    car_prev(back) = nullptr;
-    occupy_all();
-    commit_cars({"OpUncouple", "uncouple"}, cars, before);
-    g_selection = group_of(c);
-    bool kept = true;
-    for (size_t i = 0; i < cars.size(); ++i)
-        kept &= std::memcmp(cars[i] + E_FRONT_DOT, before[i].front, sizeof before[i].front) == 0 &&
-                std::memcmp(cars[i] + E_REAR_DOT, before[i].rear, sizeof before[i].rear) == 0 &&
-                at<float>(cars[i], O_X) == before[i].x && at<float>(cars[i], O_Y) == before[i].y &&
-                at<int>(cars[i], O_DIRECTION) == before[i].direction;
-    const unsigned ahead = static_cast<unsigned>(train_of(front).size()), rest = static_cast<unsigned>(train_of(back).size());
-    patch::log("edit: uncoupled %s VID %d (between VID %d and VID %d): trains of %u and %u cars, every car's place and ends %s",
-               behind ? "behind" : "in front of", nvid_of(c), nvid_of(front), nvid_of(back), ahead, rest, kept ? "kept" : "MOVED");
-    if (behind) MESSAGE("MsgUncoupledBehind", "uncoupled behind the car: this car in a train of %u, a train of %u cars behind", ahead, rest);
-    else MESSAGE("MsgUncoupled", "uncoupled in front of the car: a train of %u cars ahead, this car in a train of %u", ahead, rest);
+    auto d = [&](int k, uint8_t* n) { return std::hypot(p[k][0] - at<float>(n, O_X), p[k][1] - at<float>(n, O_Y)); };
+    if (prev && next) {
+        if (d(0, prev) + d(1, next) <= d(0, next) + d(1, prev)) e.at[0] = prev, e.at[1] = next;
+        else e.at[0] = next, e.at[1] = prev;
+    } else if (uint8_t* n = prev ? prev : next) {
+        e.at[d(0, n) <= d(1, n) ? 0 : 1] = n;
+    }
+    return e;
 }
 
-// BOTH SIDES (the panel): a car in the middle taken out of its train - the couplings in front of it and
-// behind it come apart in one step of the history: the cars ahead a train, this car alone, the cars
-// behind another train; nothing is laid again.
-void uncouple_both(uint8_t* c) {
-    if (!is_car(c) || !car_prev(c) || !car_next(c)) {
-        uncouple(c, car_next(c) != nullptr);
-        return;
-    }
-    const std::vector<uint8_t*> cars = all_cars();
-    const std::vector<State> before = states(cars);
-    uint8_t* front = car_prev(c);
-    uint8_t* back = car_next(c);
-    car_next(front) = nullptr;
-    car_prev(c) = car_next(c) = nullptr;
-    car_prev(back) = nullptr;
-    occupy_all();
-    commit_cars({"OpUncouple", "uncouple"}, cars, before);
-    g_selection = group_of(c);
-    const unsigned ahead = static_cast<unsigned>(train_of(front).size()), rest = static_cast<unsigned>(train_of(back).size());
-    patch::log("edit: VID %d taken out of its train (between VID %d and VID %d): trains of %u, 1 and %u cars", nvid_of(c),
-               nvid_of(front), nvid_of(back), ahead, rest);
-    MESSAGE("MsgUncoupledBoth", "uncoupled on both sides: a train of %u cars ahead, this car alone, a train of %u cars behind", ahead, rest);
+// The end of `c` toward its train's head (IN FRONT OF IT on the panel): the end its prevCar is at; a car at the head,
+// its free end; a lone car, its front end.
+bool end_in_front(uint8_t* c, bool front) {
+    const EndNeighbours e = end_neighbours(c);
+    uint8_t* here = e.at[front ? 0 : 1];
+    uint8_t* there = e.at[front ? 1 : 0];
+    if (here) return here == car_prev(c);
+    if (there) return there == car_next(c);
+    return front;
 }
 
-// The other train C couples to: the free end met first walking the rails from a free end of the car
-// within COUPLE_REACH (rail_walk) - a train on a parallel track or across is not reached; nullptr when
-// none is. `front`: met from the car's front end; `path`: the points walked to it.
-// `side`: -1 either free end, 0 only the end on the train's head side (no car in front of it; a lone car:
-// its front), 1 only the other; `reach` along the rails.
-uint8_t* coupling_partner(uint8_t* c, bool* front, float* cost, std::vector<uint8_t*>* path, int side = -1, float reach = COUPLE_REACH) {
-    if (!is_car(c) || !is_end(c)) return nullptr;
-    const std::vector<uint8_t*> own = train_of(c);
-    std::vector<uint8_t*> others;
-    for (uint8_t* k : all_cars())
-        if (std::find(own.begin(), own.end(), k) == own.end()) others.push_back(k);
-    uint8_t* best = nullptr;
-    float best_cost = 0;
-    for (const EndStart& st : end_starts(c)) {
-        if (side >= 0 && st.front != (side == 0)) continue;
-        const WalkHit hit = rail_walk({st.start}, reach, others);
-        if (hit.car && is_end(hit.car) && (!best || hit.cost < best_cost)) {
-            best = hit.car;
-            best_cost = hit.cost;
-            if (front) *front = st.front;
-            if (cost) *cost = hit.cost;
-            if (path) *path = hit.path;
-        }
-    }
-    return best;
+// The place of a car's end on the screen (the map's x, y - z).
+bool end_screen(uint8_t* c, bool front, float& sx, float& sy) {
+    float x, y, z;
+    if (!end_point(c, front, x, y, z)) return false;
+    sx = x, sy = y - z;
+    return true;
 }
 
-uint8_t* coupling_partner(uint8_t* c, int side = -1) { return coupling_partner(c, nullptr, nullptr, nullptr, side, COUPLE_FAR); }
+// The end of `c` nearer to the car `n` (its middle).
+bool end_toward(uint8_t* c, uint8_t* n) {
+    float fx, fy, rx, ry;
+    if (!end_screen(c, true, fx, fy) || !end_screen(c, false, rx, ry)) return true;
+    const float nx = at<float>(n, O_X), ny = at<float>(n, O_Y) - at<float>(n, O_Z);
+    return std::hypot(fx - nx, fy - ny) <= std::hypot(rx - nx, ry - ny);
+}
 
-// The nearest free end of another train by the straight line (only for the log: what the old rule
-// would have coupled).
+// What C does.
+struct CouplingStep {
+    enum Kind { Nothing, Apart, Join, CutOut };
+    Kind kind = Nothing;
+    uint8_t* car = nullptr;        // the selected car
+    bool front = false;            // Apart / Join: its end (front or rear)
+    uint8_t* other = nullptr;      // Apart: the car coupled there; Join: the other train's end car met
+    float cost = 0;                // Join: along the rails
+    std::vector<uint8_t*> path;    // Join: the points walked to it
+    std::vector<uint8_t*> cars;    // CutOut: the cars taken out, in the train's order
+    UiText why;                    // Nothing: why
+    std::string why_text;          // Nothing: the reason with its numbers (the status line)
+    float sx = 0, sy = 0;          // where it acts, on the screen (map x, y - z)
+};
+
+// The nearest free end of a train other than `c`'s, by the straight line (the reason C has nothing to couple: a
+// train near by on another track).
 uint8_t* nearest_end_by_line(uint8_t* c, float& d) {
     const std::vector<uint8_t*> own = train_of(c);
     uint8_t* best = nullptr;
@@ -3432,56 +3540,291 @@ uint8_t* nearest_end_by_line(uint8_t* c, float& d) {
     return best;
 }
 
-void couple(uint8_t* c, int side = -1) {
-    bool from_front = false;
-    float cost = 0;
-    std::vector<uint8_t*> path;
-    uint8_t* e = coupling_partner(c, &from_front, &cost, &path, side, COUPLE_FAR);
-    if (!e) {
-        float d = 0;
-        uint8_t* line = is_car(c) ? nearest_end_by_line(c, d) : nullptr;
-        patch::log("edit: couple VID %d: no free end along the rails within %d px (by the straight line: %s %.0f px)", nvid_of(c),
-                   static_cast<int>(COUPLE_FAR), line ? ui_printf("VID %d", nvid_of(line)).c_str() : "none", line ? d : 0.0f);
-        MESSAGE("MsgNoPartner", "C couples an end car to the end of another train along the track within %d px - none here",
-                static_cast<int>(COUPLE_FAR));
+// The train met first along the rails from the end `front` of `c` within `reach`, among `others`.
+WalkHit walk_from_end(uint8_t* c, bool front, float reach, const std::vector<uint8_t*>& others) {
+    WalkStart start;
+    if (!end_walk(c, front, start)) return {};
+    return rail_walk({start}, reach, others);
+}
+
+std::vector<uint8_t*> cars_but(const std::vector<uint8_t*>& own) {
+    std::vector<uint8_t*> others;
+    for (uint8_t* k : all_cars())
+        if (std::find(own.begin(), own.end(), k) == own.end()) others.push_back(k);
+    return others;
+}
+
+// C at one end of a car.
+CouplingStep step_at_end(uint8_t* c, bool front) {
+    CouplingStep s;
+    s.car = c;
+    s.front = front;
+    if (!is_car(c) || removed(c)) return s;
+    float ex = 0, ey = 0;
+    end_screen(c, front, ex, ey);
+    s.sx = ex, s.sy = ey;
+    if (uint8_t* n = end_neighbours(c).at[front ? 0 : 1]) {
+        s.kind = CouplingStep::Apart;
+        s.other = n;
+        float nx, ny;
+        if (end_screen(n, end_toward(n, c), nx, ny)) s.sx = (ex + nx) / 2, s.sy = (ey + ny) / 2;
+        return s;
+    }
+    const WalkHit hit = walk_from_end(c, front, COUPLE_FAR, cars_but(train_of(c)));
+    if (hit.car && is_end(hit.car)) {
+        s.kind = CouplingStep::Join;
+        s.other = hit.car;
+        s.cost = hit.cost;
+        s.path = hit.path;
+        float nx, ny;
+        if (end_screen(hit.car, end_toward(hit.car, c), nx, ny)) s.sx = (ex + nx) / 2, s.sy = (ey + ny) / 2;
+        return s;
+    }
+    if (hit.car) {
+        s.why = {"WhyCMiddle", "the track from this end meets a car in the middle of a train (VID %d)"};
+        s.why_text = ui_printf(s.why.get(), nvid_of(hit.car));
+        return s;
+    }
+    float d = 0;
+    uint8_t* line = nearest_end_by_line(c, d);
+    if (line && d < 150) {
+        s.why = {"WhyCOtherTrack", "the nearest train's end (VID %d, %.0f px) is on another track"};
+        s.why_text = ui_printf(s.why.get(), nvid_of(line), d);
+    } else {
+        s.why = {"WhyCNone", "no train's end along the track within %d px of this end"};
+        s.why_text = ui_printf(s.why.get(), static_cast<int>(COUPLE_FAR));
+    }
+    return s;
+}
+
+// C on the car `c` with the cursor at the screen point (sx, sy): the car's end nearer to it.
+CouplingStep step_for(uint8_t* c, float sx, float sy) {
+    float fx, fy, rx, ry;
+    if (!is_car(c) || removed(c) || !end_screen(c, true, fx, fy) || !end_screen(c, false, rx, ry)) return {};
+    return step_at_end(c, std::hypot(fx - sx, fy - sy) <= std::hypot(rx - sx, ry - sy));
+}
+
+// C on a box of several: the selected cars of one train one after another cut out, or two trains joined. `applies`
+// false: not a box of several cars (C on the selected car then).
+CouplingStep step_for_box(const std::vector<uint8_t*>& roots, bool& applies) {
+    CouplingStep s;
+    std::vector<uint8_t*> cars;
+    for (uint8_t* r : roots)
+        if (is_car(r) && !removed(r) && std::find(cars.begin(), cars.end(), r) == cars.end()) cars.push_back(r);
+    applies = cars.size() >= 2;
+    if (!applies) return s;
+    std::vector<uint8_t*> heads;
+    for (uint8_t* k : cars)
+        if (std::find(heads.begin(), heads.end(), train_of(k).front()) == heads.end()) heads.push_back(train_of(k).front());
+    s.car = cars[0];
+    if (heads.size() == 1) {
+        const std::vector<uint8_t*> train = train_of(cars[0]);
+        std::vector<size_t> place;
+        for (uint8_t* k : cars) place.push_back(static_cast<size_t>(std::find(train.begin(), train.end(), k) - train.begin()));
+        std::sort(place.begin(), place.end());
+        if (place.size() == train.size()) {   // the whole train: C at the end of the car clicked last
+            applies = false;
+            return s;
+        }
+        if (place.back() - place.front() + 1 != place.size()) {
+            s.why = {"WhyCNotInRow", "the selected cars are not one after another in their train"};
+            s.why_text = s.why.get();
+            return s;
+        }
+        s.kind = CouplingStep::CutOut;
+        for (size_t i = place.front(); i <= place.back(); ++i) s.cars.push_back(train[i]);
+        s.sx = at<float>(s.cars[0], O_X), s.sy = at<float>(s.cars[0], O_Y) - at<float>(s.cars[0], O_Z);
+        return s;
+    }
+    if (heads.size() > 2) {
+        s.why = {"WhyCTrains", "cars of %u trains are selected - C joins two trains or cuts cars out of one"};
+        s.why_text = ui_printf(s.why.get(), static_cast<unsigned>(heads.size()));
+        return s;
+    }
+    // two trains: the one of the car clicked last stays, the other is brought to it where their ends meet along the track
+    uint8_t* mine = !g_selection.empty() && std::find(cars.begin(), cars.end(), g_selection[0]) != cars.end() ? g_selection[0] : cars[0];
+    const std::vector<uint8_t*> own = train_of(mine);
+    const std::vector<uint8_t*> theirs = train_of(heads[0] == own.front() ? heads[1] : heads[0]);
+    for (uint8_t* e : {own.front(), own.back()})
+        for (const bool front : {true, false}) {
+            if (end_neighbours(e).at[front ? 0 : 1]) continue;
+            const WalkHit hit = walk_from_end(e, front, COUPLE_FAR, theirs);
+            if (hit.car && is_end(hit.car) && (s.kind != CouplingStep::Join || hit.cost < s.cost)) {
+                s = step_at_end(e, front);
+                s.kind = CouplingStep::Join;
+                s.other = hit.car, s.cost = hit.cost, s.path = hit.path;
+            }
+        }
+    if (s.kind != CouplingStep::Join) {
+        s.why = {"WhyCTwoApart", "the two trains' ends do not meet along the track within %d px"};
+        s.why_text = ui_printf(s.why.get(), static_cast<int>(COUPLE_FAR));
+    }
+    return s;
+}
+
+// The coupling between the neighbours a and b comes apart - nothing laid again.
+void cut_between(uint8_t* a, uint8_t* b) {
+    if (car_next(a) == b) car_next(a) = nullptr, car_prev(b) = nullptr;
+    else if (car_prev(a) == b) car_prev(a) = nullptr, car_next(b) = nullptr;
+}
+
+// The trains of `whole`'s cars now, as "2 + 1" for the status line.
+std::string parts_text(const std::vector<uint8_t*>& whole) {
+    std::string out;
+    std::set<uint8_t*> seen;
+    for (uint8_t* k : whole) {
+        if (removed(k) || seen.count(k)) continue;
+        const std::vector<uint8_t*> part = train_of(k);
+        seen.insert(part.begin(), part.end());
+        out += (out.empty() ? "" : " + ") + std::to_string(part.size());
+    }
+    return out;
+}
+
+// The step done, one step of the history.
+void do_coupling(const CouplingStep& s) {
+    if (s.kind == CouplingStep::Nothing) {
+        if (s.car) MESSAGE("MsgCNothing", "C: %s", s.why_text.empty() ? s.why.get() : s.why_text.c_str());
+        else MESSAGE("MsgCSelect", "C couples and uncouples train cars: select a car, point at its end and press C");
         return;
     }
     const std::vector<uint8_t*> cars = all_cars();
     const std::vector<State> before = states(cars);
-    std::vector<uint8_t*> other = train_of(e);
-    if (other.front() != e) std::reverse(other.begin(), other.end());   // from the end that couples
-    const std::vector<uint8_t*> own = train_of(c);
-    std::vector<uint8_t*> allowed = path;   // the points the other train may take: the way to it, its own, ours
-    for (uint8_t* k : cars)
-        for (uint8_t* d : car_dots(k)) allowed.push_back(d);
-    const bool at_front = c == own.front() && from_front;
-    normalize_chain(c);
-    std::vector<int> facing;
-    for (uint8_t* k : other) facing.push_back(at<int>(k, O_DIRECTION));
-    for (uint8_t* k : cars) car_call(ENGINE_LEAVE_DOTS, k);
-    for (uint8_t* k : other) car_prev(k) = car_next(k) = nullptr;
-    for (size_t i = 0; i < other.size(); ++i) {
-        attach_car(other[i], c, i == 0 && at_front);
-        keep_facing(other[i], facing[i]);
-    }
-    const UiText why = lay_problem(train_of(c), allowed);
-    if (why.english[0]) {
-        restore_states(cars, before);
+    if (s.kind == CouplingStep::Apart || s.kind == CouplingStep::CutOut) {
+        const std::vector<uint8_t*> whole = train_of(s.car);
+        Order order;
+        const bool had = first_order(whole, order);
+        if (s.kind == CouplingStep::Apart) {
+            cut_between(s.car, s.other);
+        } else {
+            if (uint8_t* p = car_prev(s.cars.front())) cut_between(p, s.cars.front());
+            if (uint8_t* n = car_next(s.cars.back())) cut_between(s.cars.back(), n);
+        }
+        orders_after_split(whole, had, order);
         occupy_all();
-        patch::log("edit: couple VID %d to VID %d (%.0f px along the rails) refused: %s", nvid_of(c), nvid_of(e), cost, why.english);
+        commit_cars({"OpUncouple", "uncouple"}, cars, before);
+        g_selection = group_of(s.car);
+        bool kept = true;
+        for (size_t i = 0; i < cars.size(); ++i)
+            kept &= std::memcmp(cars[i] + E_FRONT_DOT, before[i].front, sizeof before[i].front) == 0 &&
+                    std::memcmp(cars[i] + E_REAR_DOT, before[i].rear, sizeof before[i].rear) == 0 &&
+                    at<float>(cars[i], O_X) == before[i].x && at<float>(cars[i], O_Y) == before[i].y;
+        const std::string parts = parts_text(whole);
+        if (s.kind == CouplingStep::Apart) {
+            patch::log("edit: C uncoupled VID %d (its %s end) from VID %d: trains of %s cars, every car's place and ends %s", nvid_of(s.car),
+                       s.front ? "front" : "rear", nvid_of(s.other), parts.c_str(), kept ? "kept" : "MOVED");
+            MESSAGE("MsgCApart", "uncoupled between VID %d and VID %d: trains of %s cars", nvid_of(s.car), nvid_of(s.other), parts.c_str());
+        } else {
+            patch::log("edit: C cut %u cars out of the train of VID %d: trains of %s cars, every car's place and ends %s",
+                       static_cast<unsigned>(s.cars.size()), nvid_of(whole.front()), parts.c_str(), kept ? "kept" : "MOVED");
+            MESSAGE("MsgCCutOut", "%u cars cut out as a train of their own: trains of %s cars", static_cast<unsigned>(s.cars.size()), parts.c_str());
+        }
+        return;
+    }
+    // Join: the other train is brought to the selected car's end
+    const std::vector<uint8_t*> own = train_of(s.car);
+    std::vector<uint8_t*> other = train_of(s.other);
+    if (other.front() != s.other) std::reverse(other.begin(), other.end());   // from the end that couples
+    const bool at_front = own.size() == 1 ? s.front : s.car == own.front();
+    const int their_army = army_of(s.other);
+    const UiText why = join_trains(s.car, at_front, other, s.path);
+    if (why.english[0]) {
+        patch::log("edit: C: VID %d not coupled to VID %d (%.0f px along the rails): %s", nvid_of(s.car), nvid_of(s.other), s.cost, why.english);
         MESSAGE("MsgCoupleRefused", "C: the trains are not coupled - %s", why.get());
         return;
     }
-    for (uint8_t* k : other)
-        if (army_of(k) != army_of(c)) act(k, ACT_SET_ARMY, army_of(c));
-    occupy_all();
     commit_cars({"OpCouple", "couple"}, cars, before);
-    g_selection = group_of(c);
+    g_selection = group_of(s.car);
     std::string laid;
     for (uint8_t* k : other) laid += ui_printf(" [%d: %s]", nvid_of(k), car_dots_text(k).c_str());
-    patch::log("edit: coupled VID %d (its %s end) to VID %d, %.0f px along the rails: a train of %u;%s", nvid_of(c),
-               from_front ? "front" : "rear", nvid_of(e), cost, static_cast<unsigned>(train_of(c).size()), laid.c_str());
-    MESSAGE("MsgCoupled", "coupled: a train of %u cars", static_cast<unsigned>(train_of(c).size()));
+    const unsigned length = static_cast<unsigned>(train_of(s.car).size());
+    patch::log("edit: C coupled VID %d (its %s end) to VID %d, %.0f px along the rails: a train of %u;%s", nvid_of(s.car),
+               s.front ? "front" : "rear", nvid_of(s.other), s.cost, length, laid.c_str());
+    if (their_army != army_of(s.car))
+        MESSAGE("MsgCoupledArmy", "coupled: a train of %u cars - the cars brought in are %s now", length, army_name(army_of(s.car)));
+    else
+        MESSAGE("MsgCoupled", "coupled: a train of %u cars", length);
+}
+
+// What C would do now: a box of several cars, else the selected car's end nearest the cursor.
+CouplingStep coupling_now() {
+    if (const std::vector<uint8_t*> roots = several(); !roots.empty()) {
+        bool applies = false;
+        CouplingStep s = step_for_box(roots, applies);
+        if (applies) return s;
+    }
+    if (g_selection.empty() || !is_car(g_selection[0])) return {};
+    uint8_t* w = world();
+    return step_for(g_selection[0], at<float>(w, W_CAMERA_X) + g_mouse.x, at<float>(w, W_CAMERA_Y) + g_mouse.y);
+}
+
+// What C would do, for the status line.
+std::string coupling_status(const CouplingStep& s) {
+    switch (s.kind) {
+    case CouplingStep::Apart: {
+        const std::vector<uint8_t*> train = train_of(s.car);
+        const size_t a = static_cast<size_t>(std::find(train.begin(), train.end(), s.car) - train.begin());
+        const size_t b = static_cast<size_t>(std::find(train.begin(), train.end(), s.other) - train.begin());
+        const size_t cut = (std::max)(a, b);   // the cars before it stay one train, the rest the other
+        return ui_printf(ui_format("StatusCApart", "C: uncouples here, between VID %d and VID %d - trains of %u + %u cars"), nvid_of(s.car),
+                         nvid_of(s.other), static_cast<unsigned>(cut), static_cast<unsigned>(train.size() - cut));
+    }
+    case CouplingStep::Join:
+        if (army_of(s.other) != army_of(s.car))
+            return ui_printf(ui_format("StatusCJoinArmy", "C: brings the train of VID %d here (%.0f px along the track) and couples it - it becomes %s"),
+                             nvid_of(s.other), s.cost, army_name(army_of(s.car)));
+        return ui_printf(ui_format("StatusCJoin", "C: brings the train of VID %d here (%.0f px along the track) and couples it"), nvid_of(s.other), s.cost);
+    case CouplingStep::CutOut:
+        return ui_printf(ui_format("StatusCCutOut", "C: cuts the %u selected cars out as a train of their own"), static_cast<unsigned>(s.cars.size()));
+    default:
+        return s.car ? ui_printf(ui_format("StatusCNothing", "C: nothing here - %s"), s.why_text.empty() ? s.why.get() : s.why_text.c_str()) : std::string();
+    }
+}
+
+// A train moved or pasted (`any` its car) with a free end touching the free end of another train of its army - the
+// car's middle within PLACE_COUPLE_REACH of that end along the rails, as for a placed car - is joined to it (the
+// moved one brought in: it closes the gap). `note`: a train touched but of another army, which stays apart; `not_with`:
+// cars whose trains it is not coupled to (trains dragged together).
+unsigned join_touching(uint8_t* any, std::string* note, const std::set<uint8_t*>* not_with = nullptr) {
+    unsigned joined = 0;
+    for (int round = 0; round < 2; ++round) {   // each end of the train once
+        const std::vector<uint8_t*> own = train_of(any);
+        bool done = false;
+        for (uint8_t* e : {own.front(), own.back()}) {
+            for (const bool front : {true, false}) {
+                if (done || end_neighbours(e).at[front ? 0 : 1]) continue;
+                const WalkHit hit = walk_from_end(e, front, COUPLE_WALK, cars_but(own));
+                if (!hit.car || !is_end(hit.car) || end_gap(hit.car, at<float>(e, O_X), at<float>(e, O_Y)) > PLACE_COUPLE_REACH) continue;
+                if (not_with && not_with->count(hit.car)) continue;
+                if (army_of(hit.car) != army_of(e)) {
+                    patch::log("edit: the train of VID %d touches the train of VID %d of army %d - not coupled (another army)", nvid_of(e),
+                               nvid_of(hit.car), army_of(hit.car));
+                    if (note)
+                        *note = ui_printf(ui_format("MsgTouchOtherArmy", " - not coupled to the train of VID %d (%s): another army, C couples it"),
+                                          nvid_of(hit.car), army_name(army_of(hit.car)));
+                    continue;
+                }
+                std::vector<uint8_t*> incoming = own;
+                if (incoming.front() != e) std::reverse(incoming.begin(), incoming.end());
+                const std::vector<uint8_t*> theirs = train_of(hit.car);
+                const bool at_front = hit.car == theirs.front() && (theirs.size() > 1 || end_in_front(hit.car, end_toward(hit.car, e)));
+                std::vector<uint8_t*> allowed = hit.path;
+                for (uint8_t* k : incoming)
+                    for (uint8_t* d : dots_around(k, 104)) allowed.push_back(d);
+                const UiText why = join_trains(hit.car, at_front, incoming, allowed);
+                if (why.english[0]) {
+                    patch::log("edit: the train of VID %d touches VID %d - not coupled: %s", nvid_of(e), nvid_of(hit.car), why.english);
+                    continue;
+                }
+                patch::log("edit: the train of VID %d coupled to VID %d where it touches it: a train of %u", nvid_of(e), nvid_of(hit.car),
+                           static_cast<unsigned>(train_of(any).size()));
+                ++joined;
+                done = true;
+            }
+        }
+        if (!done) break;
+    }
+    return joined;
 }
 
 // The rail points every car of a train stands on, for the log ("the same" after a turn).
@@ -3867,9 +4210,15 @@ void end_drag() {
         const std::vector<State> before = states(cars);
         UiText why;
         if (move_train(c, sx, sy, &why)) {
+            std::string other;   // dropped touching a train of its army: coupled to it (join_touching), in the same step
+            const unsigned joined = join_touching(c, &other);
             commit_cars({"OpMoveTrain", "move train"}, cars, before);
-            MESSAGE("MsgTrainMoved", "the train of %u cars moved: VID %d at %.0f,%.0f", static_cast<unsigned>(train_of(c).size()),
-                    nvid_of(c), at<float>(c, O_X), at<float>(c, O_Y));
+            if (joined)
+                MESSAGE("MsgTrainMovedJoined", "the train moved and coupled to the train it touches: a train of %u cars",
+                        static_cast<unsigned>(train_of(c).size()));
+            else
+                MESSAGE("MsgTrainMoved", "the train of %u cars moved: VID %d at %.0f,%.0f%s", static_cast<unsigned>(train_of(c).size()),
+                        nvid_of(c), at<float>(c, O_X), at<float>(c, O_Y), other.c_str());
             for (uint8_t* t : train_of(c))   // dragged beyond the edge (or so) the pirates' engine goes at the start
                 if (is_marker(t)) {
                     message_by([] { return std::string(pirate_engine_note()); });
@@ -4633,6 +4982,21 @@ void delete_objects(const std::vector<uint8_t*>& chosen) {
     if (rails)
         for (uint8_t* c : all_cars())
             if (std::find(objects.begin(), objects.end(), c) == objects.end()) others.push_back(c);
+    // a train's order on a car that goes: to the part of its train that stays, by the rule of an uncoupling
+    // (orders_after_split; until 2026-12-10 the order went with the car) - those cars in the step too
+    struct Orphan {
+        std::vector<uint8_t*> whole;
+        Order order;
+    };
+    std::vector<Orphan> orphans;
+    for (uint8_t* o : objects) {
+        Order order;
+        if (!is_car(o) || !order_of(o, order)) continue;
+        orphans.push_back({train_of(o), order});
+        for (uint8_t* k : orphans.back().whole)
+            if (std::find(objects.begin(), objects.end(), k) == objects.end() && std::find(others.begin(), others.end(), k) == others.end())
+                others.push_back(k);
+    }
     const ArrivalsState arrivals_before = mission_arrivals();
     // a factory's or repair point's push line and its posts go with it
     const std::vector<PushLine> lines_before = mission_push_lines();
@@ -4667,6 +5031,11 @@ void delete_objects(const std::vector<uint8_t*>& chosen) {
     for (size_t i = going + crates.size(); i < objects.size(); ++i) {   // the cars that stay
         pos_relink(objects[i] + E_FRONT_DOT, before[i].front_to);
         pos_relink(objects[i] + E_REAR_DOT, before[i].rear_to);
+    }
+    for (const Orphan& o : orphans) {
+        for (uint8_t* k : o.whole)
+            if (removed(k)) set_order(k, false, {});
+        orders_after_split(o.whole, true, o.order);
     }
     unsigned script_lines = 0, lines_gone = 0;
     if (rails) {
@@ -13589,6 +13958,16 @@ void paste_at(const Copy& copy, float x, float y, const UiText& what, Aim aim) {
             ++lines_made;
         }
     const unsigned orders_dropped = paste_orders(copy, made_of, x, y);
+    // Ctrl+V onto a track: a pasted train touching a train of its army on the map is coupled to it, as a train dropped
+    // there (join_touching; the copy's own trains stay as they were copied); Ctrl+D lays its copy beside the original and
+    // couples nothing
+    unsigned joined = 0;
+    std::string touch_note;
+    if (onto && what.key && std::strcmp(what.key, "OpPaste") == 0) {
+        const std::set<uint8_t*> pasted(made.begin(), made.end());
+        for (uint8_t* o : made)
+            if (is_car(o) && !removed(o)) joined += join_touching(o, &touch_note, &pasted);
+    }
     if (made.empty() && onto && cars_why.english[0]) {   // the track there has no room for a car (another train stands there)
         occupy_all();
         MESSAGE("MsgPasteNoRoom", "the train is not put onto this track here: %s", cars_why.get());
@@ -13653,6 +14032,8 @@ void paste_at(const Copy& copy, float x, float y, const UiText& what, Aim aim) {
             else if (cars_out) text += ui_printf(ui_format("MsgCarsNotPut", " - %u train cars left out: no rails under them"), cars_out);
             if (orders_dropped)
                 text += ui_printf(ui_format("MsgOrdersDropped", " - %u orders left out: their point is not on this map's track"), orders_dropped);
+            if (joined) text += ui_text("MsgPasteJoined", " - coupled to the train it touches");
+            else text += touch_note;
             return text;
         };
         if (onto) {
@@ -14735,6 +15116,15 @@ void lay_dragged_trains(const std::vector<uint8_t*>& roots, float dx, float dy, 
         if (keep) commit_cars({"OpMoveTrain", "move train"}, cars, before);
         ++(along ? own : trains);
     }
+    // laid, each touching a train of its army that is not of the selection is coupled to it, as a train dragged alone
+    // (trains dragged together stay as they were among themselves)
+    if (keep)
+        for (uint8_t* r : roots) {
+            if (!is_car(r) || removed(r)) continue;
+            const std::vector<uint8_t*> cars = all_cars();
+            const std::vector<State> before = states(cars);
+            if (join_touching(r, nullptr, &done)) commit_cars({"OpCouple", "couple"}, cars, before);
+        }
 }
 
 void drop_several(float dx, float dy) {
@@ -20776,18 +21166,29 @@ std::vector<ContextRow> context_rows(uint8_t* o) {
         ContextRow train{{"CtxTrain", "TRAIN:"}, {{{"CtxReverse", "TURN ROUND (R)"}, false, [o] { reverse_train(o); }}}};
         if (car_prev(o) || car_next(o)) train.choices.push_back({{"CtxTurnCar", "TURN CAR (E)"}, false, [o] { turn_car(o); }});
         rows.push_back(train);
-        // every coupling the car has comes apart (both: it alone), every free end couples to the train met
-        // first along the rails from it (2026-12-02: the first car of a train showed only BEHIND IT - its
-        // front end has no coupling to undo; there it can couple now)
-        ContextRow apart{{"CtxUncoupleRow", "UNCOUPLE:"}, {}};
-        if (car_prev(o)) apart.choices.push_back({{"CtxUncoupleFront", "IN FRONT OF IT (U)"}, false, [o] { uncouple(o, false); }});
-        if (car_next(o)) apart.choices.push_back({{"CtxUncoupleBehind", "BEHIND IT (SHIFT+U)"}, false, [o] { uncouple(o, true); }});
-        if (car_prev(o) && car_next(o)) apart.choices.push_back({{"CtxUncoupleBoth", "BOTH SIDES"}, false, [o] { uncouple_both(o); }});
-        if (!apart.choices.empty()) rows.push_back(apart);
-        ContextRow join{{"CtxCoupleRow", "COUPLE (C):"}, {}};
-        if (!car_prev(o) && coupling_partner(o, 0)) join.choices.push_back({{"CtxCoupleFront", "IN FRONT OF IT"}, false, [o] { couple(o, 0); }});
-        if (!car_next(o) && coupling_partner(o, 1)) join.choices.push_back({{"CtxCoupleBehind", "BEHIND IT"}, false, [o] { couple(o, 1); }});
-        if (!join.choices.empty()) rows.push_back(join);
+        // C's choices at each end of the car (step_at_end: what C does there), IN FRONT OF IT first; a car in the middle
+        // also out of its train on both sides (until 2026-12-10 two rows, UNCOUPLE: and COUPLE (C):)
+        ContextRow coupling{{"CtxCouplingRow", "COUPLING (C):"}, {}};
+        for (const bool toward_head : {true, false})
+            for (const bool front : {true, false}) {
+                if (end_in_front(o, front) != toward_head) continue;
+                const CouplingStep s = step_at_end(o, front);
+                if (s.kind == CouplingStep::Apart)
+                    coupling.choices.push_back({toward_head ? UiText{"CtxUncoupleFront", "UNCOUPLE IN FRONT"} : UiText{"CtxUncoupleBehind", "UNCOUPLE BEHIND"},
+                                                false, [o, front] { do_coupling(step_at_end(o, front)); }});
+                else if (s.kind == CouplingStep::Join)
+                    coupling.choices.push_back({toward_head ? UiText{"CtxCoupleFront", "COUPLE IN FRONT"} : UiText{"CtxCoupleBehind", "COUPLE BEHIND"},
+                                                false, [o, front] { do_coupling(step_at_end(o, front)); }});
+            }
+        if (car_prev(o) && car_next(o))
+            coupling.choices.push_back({{"CtxTakeOut", "TAKE IT OUT"}, false, [o] {
+                                            CouplingStep s;
+                                            s.kind = CouplingStep::CutOut;
+                                            s.car = o;
+                                            s.cars = {o};
+                                            do_coupling(s);
+                                        }});
+        if (!coupling.choices.empty()) rows.push_back(coupling);
         Order order;
         const bool has = train_order(o, order);
         auto pick = [o](int task) {
@@ -21090,8 +21491,7 @@ const LabelTip LABEL_TIPS[] = {
     {"CtxNeutralFight", "TipCtxFight", "In a fight: whom it fights by the rules of the map"},
     {"CtxFires", "TipCtxFires", "It fires: whether its guns fire on their own"},
     {"CtxTrain", "TipCtxTrain", "Train: turn it round (R), turn this car alone (E)"},
-    {"CtxUncoupleRow", "TipCtxUncouple", "Uncouple: in front of this car (U - it and the cars behind it are a new train) or behind it (Shift+U - the cars behind it), or on both sides (it alone); nothing moves"},
-    {"CtxCoupleRow", "TipCtxCouple", "Couple: at a free end, the train met first along the track from it comes and couples there (C - the nearer end)"},
+    {"CtxCouplingRow", "TipCtxCoupling", "Coupling: uncouple at an end of this car (nothing moves), couple at a free end (the train met along the track comes), or take it out; C does it at the end nearest the cursor"},
     {"CtxDelete", "TipCtxDelete", "Delete: this object (Del) - a car, or its whole train (Shift+Del)"},
     {"CtxTurn", "TipCtxTurn", "Turn: R / E or Ctrl+wheel"},
     {"CtxPostFor", "TipCtxPostFor", "For trains: the way the trains this post is for go - the other way turns it round"},
@@ -21460,6 +21860,81 @@ void draw_several(float cam_x, float cam_y) {
     }
 }
 
+// ---- the couplings on the screen ----
+//
+// In the Select tool the selected train shows where it is coupled and where not: a small green square between each two
+// coupled cars, an orange one where its free end touches another train's free end without a coupling (a train
+// dropped or placed there of another army, or uncoupled) - before 2026-12-10 two trains standing end to end looked like
+// one. The place C acts on is a bigger square (coupling_now: the selected car's end nearest the cursor): orange where C
+// uncouples, green where it couples (the train it brings circled), red at the two ends of cars it cuts out; the status
+// line says what it does (coupling_status).
+std::string g_couple_status;   // the Select tool's line: what C does
+constexpr float TOUCH_ON_SCREEN = 14;   // a free end this near another train's free end, on the screen: "touching"
+
+void draw_couplings(float cam_x, float cam_y) {
+    g_couple_status.clear();
+    if (tool() != Tool::Select || g_drag.active) return;
+    std::vector<uint8_t*> trains;   // a car of each selected train
+    auto add = [&](uint8_t* o) {
+        if (!is_car(o) || removed(o)) return;
+        uint8_t* head = train_of(o).front();
+        if (std::find(trains.begin(), trains.end(), head) == trains.end()) trains.push_back(head);
+    };
+    for (uint8_t* o : g_selection) add(o);
+    for (uint8_t* o : several()) add(o);
+    if (trains.empty()) return;
+    auto square = [&](float x, float y, float r, uint32_t argb) {
+        fill_rect(x - cam_x - r - 1, y - cam_y - r - 1, x - cam_x + r + 1, y - cam_y + r + 1, 0xc0000000);
+        fill_rect(x - cam_x - r, y - cam_y - r, x - cam_x + r, y - cam_y + r, argb);
+    };
+    auto joint = [&](uint8_t* a, uint8_t* b, float& x, float& y) {
+        float ax, ay, bx, by;
+        if (!end_screen(a, end_toward(a, b), ax, ay) || !end_screen(b, end_toward(b, a), bx, by)) return false;
+        x = (ax + bx) / 2, y = (ay + by) / 2;
+        return true;
+    };
+    std::vector<std::pair<float, float>> free_ends;   // every train's free ends on the screen, with their train's head
+    std::vector<uint8_t*> free_heads;
+    for (uint8_t* c : all_cars())
+        for (const bool front : {true, false}) {
+            float x, y;
+            if (!end_neighbours(c).at[front ? 0 : 1] && end_screen(c, front, x, y)) {
+                free_ends.push_back({x, y});
+                free_heads.push_back(train_of(c).front());
+            }
+        }
+    for (uint8_t* head : trains) {
+        const std::vector<uint8_t*> train = train_of(head);
+        for (size_t i = 0; i + 1 < train.size(); ++i) {
+            float x, y;
+            if (joint(train[i], train[i + 1], x, y)) square(x, y, 2, 0xf040d040);
+        }
+        for (uint8_t* e : {train.front(), train.back()})
+            for (const bool front : {true, false}) {
+                float x, y;
+                if (end_neighbours(e).at[front ? 0 : 1] || !end_screen(e, front, x, y)) continue;
+                for (size_t k = 0; k < free_ends.size(); ++k)
+                    if (free_heads[k] != head && std::hypot(free_ends[k].first - x, free_ends[k].second - y) <= TOUCH_ON_SCREEN) {
+                        square((x + free_ends[k].first) / 2, (y + free_ends[k].second) / 2, 2, 0xf0f0a020);
+                        break;
+                    }
+            }
+    }
+    const CouplingStep s = coupling_now();
+    g_couple_status = coupling_status(s);
+    if (s.kind == CouplingStep::Apart) square(s.sx, s.sy, 4, 0xf0f07020);
+    if (s.kind == CouplingStep::Join) {
+        square(s.sx, s.sy, 4, 0xf060f060);
+        for (uint8_t* k : train_of(s.other)) circle(k, 1);
+    }
+    if (s.kind == CouplingStep::CutOut)
+        for (const std::pair<uint8_t*, uint8_t*>& cut : {std::make_pair(car_prev(s.cars.front()), s.cars.front()),
+                                                          std::make_pair(s.cars.back(), car_next(s.cars.back()))}) {
+            float x, y;
+            if (cut.first && cut.second && joint(cut.first, cut.second, x, y)) square(x, y, 4, 0xf0f03030);
+        }
+}
+
 void draw_overlay() {
     uint8_t* w = world();
     void* g = graphics();
@@ -21481,6 +21956,7 @@ void draw_overlay() {
     g_frame_times.contours += ground_clock() - began;
     lap.to(prof::ED_HEIGHTS);
     for (uint8_t* o : g_selection) circle(o, 1);
+    draw_couplings(cam_x, cam_y);
     draw_activity_points(cam_x, cam_y);
     draw_several(cam_x, cam_y);
     // a selected train's patrol: its far point, marked like the route markers' squares
@@ -21916,6 +22392,8 @@ void draw_interface() {
                               delete_filter_text().c_str()).c_str());
     if (tool() == Tool::Place && !g_place_status.empty() && !under)
         status_line(v.l, v.t + LINE_HEIGHT, g_place_status.c_str());
+    if (tool() == Tool::Select && !g_couple_status.empty() && !under)   // what C does (draw_couplings)
+        status_line(v.l, v.t + LINE_HEIGHT, g_couple_status.c_str());
     const bool helps = (tool() == Tool::Place && !nothing_picked() && place_nvid() > 0 &&
                         at<int>(vid_by_number(place_nvid()) ? vid_by_number(place_nvid()) : vid_by_number(VID_GROUND), V_CLASS) != B_ENGINE) ||
                        tool() == Tool::Decals;
@@ -22658,8 +23136,9 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
         else if (w == VK_DELETE)
             delete_objects(shift_down() && !g_selection.empty() && class_of(g_selection[0]) == B_RAIL
                                ? section_of(g_selection[0]) : g_selection);
-        else if (w == 'U' && !g_selection.empty() && is_car(g_selection[0])) uncouple(g_selection[0], shift_down());   // Shift: behind it
-        else if (w == 'C' && !g_selection.empty() && is_car(g_selection[0])) couple(g_selection[0]);
+        else if (w == 'C') do_coupling(coupling_now());   // the one coupling key: at the selected car's end nearest the cursor
+        else if (w == 'U' && !g_selection.empty() && is_car(g_selection[0]))   // U / Shift+U uncoupled until 2026-12-10
+            MESSAGE("MsgUGone", "U is gone: C uncouples and couples - at the end of the selected car nearest the cursor");
         else if (w == 'L' && tool() != Tool::PushLine && tool() != Tool::Track) post_line(shift_down());
         else if (w == 'R') turn(1);
         else if (w == 'E') turn(-1);

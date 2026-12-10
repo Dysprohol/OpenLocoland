@@ -1485,18 +1485,46 @@ so (changes.md 150; the maintainer: switching the army of the object placed stop
 gun car and an enemy gear platform put behind his own engine and placed as his own). Cars come only from the
 palettes (the All objects palette hands a car to the Vehicles entry); a paste or Ctrl+D lays copied cars as they
 were copied, coupled to each other and in their own armies, and joins no train. A whole train changes its army with
-K on it. The selected car's train: U uncouples
-the car from the car in front (the car and those behind it are a new train), Shift+U from the car
-behind it (the car and those in front stay, the rest is the new train) - nothing is laid again: every
-car keeps its place and ends; the panel's UNCOUPLE row shows IN FRONT OF IT (U) / BEHIND IT (SHIFT+U)
-only where there is a coupling, and a car in the middle BOTH SIDES too (`uncouple_both`: the car alone, one step of
-the history) -, C couples an end car
-to the free end of another train met along the rails within 300 px (`COUPLE_FAR`; 70 until 2026-12-02) - the
-panel's COUPLE (C) row shows IN FRONT OF IT / BEHIND IT for each free end of the car that has such a train
-(`coupling_partner` by the end; until 2026-12-02 COUPLE sat in the TRAIN row with no end to choose, and the first car
-of a train - a gun, VID 20, in the maintainer's report - showed only UNCOUPLE: BEHIND IT, its front end having no
-coupling to undo; a missile launcher in the middle showed both) - (the other train is laid behind it car by car,
-keeping each car's look, and takes its army), R turns the train round - `Train_Reverse` swaps its head
+K on it. **One coupling, C** (2026-12-10; the maintainer: "coupling and uncoupling in the editor are to be one
+system, not the mishmash of now: one key, C, and correct uncoupling and coupling in every case"). Two trains become
+one only through `join_trains` and a train comes apart only through `cut_between` (`editor_edit.cpp` "one coupling
+for everything", "C: the coupling at a car's end"):
+- C acts on the selected car's end nearest the cursor (`coupling_now`, `step_for`). Coupled there: the train comes
+  apart between the car and that neighbour, every car keeping its place and ends. A free end: the train met first
+  along the rails from it within 300 px (`COUPLE_FAR`) is brought and coupled there - laid car by car behind the end
+  with the engine's coupling, the gap closed, each car facing as it did - and takes the selected train's army.
+  Nothing to do there: the status line says why (`WhyCNone` no train's end along the track within 300 px,
+  `WhyCOtherTrack` the nearest end is on another track, `WhyCMiddle` the track meets a car in the middle of a train).
+- A box of several cars (`step_for_box`): cars of one train, one after another, are cut out as a train of their own
+  (not one after another: said); cars of two trains join the two where their ends meet along the track, the train of
+  the car clicked last staying; the whole of one train: C on the car clicked last.
+- The car's panel has the same as one row, COUPLING (C): UNCOUPLE IN FRONT / UNCOUPLE BEHIND where the car is coupled,
+  COUPLE IN FRONT / COUPLE BEHIND at a free end with a train to bring (`step_at_end` for each end; IN FRONT is the end
+  toward the train's head) and TAKE IT OUT for a car in the middle.
+- Placing a car at a train's end couples it through `join_trains` (the rules above, unchanged), and so does a train
+  dragged or pasted (Ctrl+V onto a track) so that its free end touches the free end of a train of its army - its end
+  car's middle within the 36 px of a placed car (`join_touching`); the moved train is brought, so it closes the gap, in
+  the same step of the history as the move. Touching a train of another army it stays apart and the status line says
+  so ("- not coupled to the train of VID 20 (ours): another army, C couples it"). Trains dragged together stay as they
+  were among themselves; Ctrl+D lays its copy beside the original and couples nothing.
+- A train's order (PATROL, DRIVE TO, GUARD, AREA, a target, the hunt) is kept by one rule (`settle_order`, on the
+  train's first car): joined, the staying train's order, else the one brought in gives its own; apart (C, TAKE IT OUT,
+  a cut-out, a car deleted - `delete_objects`), the part with a locomotive (VID 5 or 10) keeps it, and when both or
+  neither have one, the part of the train's first car. Before, the order stayed on whatever car held it: after R and
+  an uncoupling the lone last car kept the train's patrol, two trains coupled kept two orders, and deleting the car
+  that held it lost it.
+- In the Select tool the selected train shows its couplings (`draw_couplings`): a small green square between each two
+  coupled cars, an orange one where a free end touches another train's free end without a coupling (14 px on the
+  screen); the place C acts on is a bigger square - orange where it uncouples, green where it couples (the train it
+  brings circled), red at both ends of a cut-out - and the line under the status line says what C does
+  (`coupling_status`: "C: uncouples here, between VID 20 and VID 75 - trains of 2 + 1 cars").
+- U and Shift+U, which uncoupled in front of and behind the car by the engine's chain (after R the other way on the
+  screen), are gone (U says so); the panel's UNCOUPLE row (IN FRONT OF IT (U), BEHIND IT (SHIFT+U), BOTH SIDES) and
+  COUPLE (C) row became COUPLING (C).
+Each is one step of the history. The engine's coupling (`Engine_AttachToTrain`) decides the joined train's head: a car
+coupled at a train's head end turns the train round first, so the old last car leads, as in play. Until 2026-12-10 C
+was "the nearer free end" with no picture of which, and the other train took the selected one's army without a word.
+R turns the train round - `Train_Reverse` swaps its head
 and every car's ends and toggles every car's "stands backwards" flag (engineFlags bit 0), which keeps
 each car facing the way it was (nothing turned on the screen, a lone car neither); the editor toggles
 the flags back, so every car faces the other way and the train's order is reversed, every car on its
@@ -1514,8 +1542,8 @@ a mortar at its end, saved, loaded, and in Run the level driven both ways by the
 each car's look kept through the AI's turns). A drag lays the whole train again with the dragged car at
 the spot under the cursor and the others before and behind it in their order, each with its way in the
 train, Del deletes the car and Shift+Del (the Delete tool with Shift) the train, K sets the army of the
-train. Its panel (the right button) has the army, TRAIN: turn round / turn car (with a neighbour) /
-couple, UNCOUPLE: in front of it / behind it, PATROL: none / to a point... (the next click on the track is the far end) and
+train. Its panel (the right button) has the army, TRAIN: turn round / turn car (with a neighbour),
+COUPLING (C) (above), PATROL: none / to a point... (the next click on the track is the far end) and
 DELETE: car / train. Every change keeps the couplings, both ends (`RailPos`), the turned-round flag
 and the patrol of every car of the map before and after it, so undo puts every train back
 (`ACT_UNDO_REMOVE`/`INSERT` of a car unlink and relink its neighbours; the couplings are set again
@@ -1585,7 +1613,7 @@ its maps. A car carrying the gear is the example mod `gear-car` ([mods.md](mods.
 platform"), not a type of the game's: both are the game's own objects joined as a mod joins a car and its gun.
 
 **On the train's own track** (2026-11-05). What the editor does to a train never takes a car onto a
-neighbouring track. R, E and U lay nothing again (the log says "rail points the same" / "ends kept").
+neighbouring track. R, E and an uncoupling lay nothing again (the log says "rail points the same" / "ends kept").
 C and a placed car find their partner by walking the rail links (`rail_walk`) from the car's free end -
 the end farther from its neighbour, on from the farther of its end's two points - up to 70 px: a walk
 goes on through a point only on a link that turns at most 0x30 from the way it came (a train turns

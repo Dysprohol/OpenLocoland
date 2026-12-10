@@ -2668,29 +2668,29 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       REPAIR POINT OF YOURS - THE TRAIN GOES TO CAPTURE ONE!" when it sends the train to a neutral one, "NO REPAIR
       POINT OF YOURS!" when there is none to go to; before, R did nothing there without a word (`[Editor]
       PlayRepairCapture`, `PlayRepairNone`, every pack; not in a network match).
-  260. In the band at the bottom of the map's frame the Ground height brush and the Water tool's dab work round the
+  261. In the band at the bottom of the map's frame the Ground height brush and the Water tool's dab work round the
       cursor, where the brush is drawn (editor-ground.md "The map's frame"; the maintainer, 2026-12-10). They were
       laid round the last row's ground, the band's height over the cursor: a click at the frame raised a hill
       70 px above it. A map loaded or saved loses the liquids' effect marks the tools had left off the frame, and a liquid's
       splash region reaching past the frame is cut to it.
-  261. The map's edges keep one rule for the tools of the ground and the liquids (editor-ground.md "The map's
+  262. The map's edges keep one rule for the tools of the ground and the liquids (editor-ground.md "The map's
       frame"; the maintainer and paulevs, 2026-12-10). Paint, Ground height and Water worked up to the ground's
       level over the top line and laid water and its effect marks there, Water laid nothing in the band at the
       bottom, and a region could be made or dragged past the map. Now nothing works off the frame, the band is
       the last row's, regions and effect marks stay on the frame, and the liquids' tiles are not drawn past it.
-  262. Another kind's water goes over to the Water tool's kind only once painted over whole (editor-ground.md "The
+  263. Another kind's water goes over to the Water tool's kind only once painted over whole (editor-ground.md "The
       ground's picture, water, regions"; the maintainer's Road to home, 2026-12-10). A short stroke in another kind's
       lake replaced the whole 128 px squares its brush's box touched, and they showed purple; the squares were also
       compared by number, not where each kind's level draws them. Now a square changes kind once the kind's brush has
       gone over all of the other water there, the squares are compared on the screen at each kind's level, and the
       outline and the status line say which squares change and why the others do not.
-  263. an infantry car placed in the editor is active (`editor_edit.cpp` `create`; editor-ground.md "A train's activity,
+  264. an infantry car placed in the editor is active (`editor_edit.cpp` `create`; editor-ground.md "A train's activity,
       life and ammunition"; the maintainer, 2026-12-10: "the car with robots should be active by default"). A new
       object takes the behave of one of its kind on the map, or else of the missions' first one, and the infantry car
       (VID 82) stands only in l15, both of the player's passive, so every one placed was passive while every gun car
       was active. Now one placed new, of any army, gets behave bit 1; a paste, an undo and a mirror keep their own state,
       and a map saved before keeps its cars as they are.
-  264. a kind's colour from the editor darkens with the night as the game's own colours do (army_colours.cpp "a
+  265. a kind's colour from the editor darkens with the night as the game's own colours do (army_colours.cpp "a
       kind's colour under the map's light", editor-ground.md "The colour of a kind"; the maintainer, 2026-12-10: the
       dark stone went navy at night). The engine adds the map's light to a picture's colour shift byte by byte, so
       the night's darkening (red -226, green -162, blue -98) summed with a kind darkened to a grey took the whole of
@@ -2701,6 +2701,13 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       shift (the armies' colours, an author's own SetVidData) is painted as before; a game without this reads the
       fourth byte as nothing and paints the map as before. A block saved before is read as it was and written
       marked.
+  266. One coupling in the editor, the key C (editor-ground.md "Trains, the vehicles' palette, patrols"; the maintainer,
+      2026-12-10: one key and correct coupling and uncoupling in every case). C acts at the selected car's end nearest
+      the cursor - uncouples there, or brings the next train along the track and couples it -, on a box of cars cuts
+      them out or joins their two trains; placing, a drag and Ctrl+V onto a track couple through the same function,
+      and only to a train of their own army. U and Shift+U are gone, the panel's UNCOUPLE and COUPLE rows became one
+      COUPLING (C) row, the selected train shows its couplings, and a train's order now follows one rule (joined: the
+      staying train's; apart or a car deleted: the part with the locomotive) instead of the car that happened to hold it.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

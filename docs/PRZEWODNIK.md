@@ -1013,11 +1013,21 @@ przyciskiem PRZESTAW w panelu przyjazdów).
   działo. Wybrana armia jest jedna dla wszystkiego, co stawiasz - obu palet oraz fabryki, punktu
   naprawczego, fortu i kopalni z paska - i zostaje, gdy bierzesz inne narzędzie; **JAK W MISJACH** daje
   każdemu obiektowi armię, jaką ma w misjach (pojazdom przeważnie naszą; wagon postawiony przy końcu pociągu - armię pociągu). Pociąg bez **lokomotywy** nie pojedzie. Na zaznaczonym wagonie:
-  - `U` odczepia przed nim, `Shift+U` za nim (nic się przy tym nie przesuwa); panel wagonu (prawy klik)
-    ma jeszcze **Z OBU STRON** i wtedy wagon zostaje sam,
-  - `C` doczepia go do pociągu spotkanego wzdłuż tego samego toru (nie na torze obok); wiersz **DOCZEP**
-    w panelu daje to przy każdym wolnym końcu wagonu, przed nim albo za nim, więc doczepisz też pierwszy
-    i ostatni wagon pociągu,
+  - **Jeden klawisz łączy i rozłącza: `C`.** Zaznacz wagon i wskaż kursorem jeden z jego końców; mały kwadrat
+    w tym miejscu pokazuje, co zrobi `C`, a wiersz pod wierszem stanu mówi to słowami.
+    - *Jak rozłączyć skład*: wskaż koniec, którym wagon jest połączony z sąsiadem (pomarańczowy kwadrat), i
+      naciśnij `C`. Skład rozłącza się w tym miejscu, nic się nie przesuwa.
+    - *Jak doczepić wagon albo pociąg*: wskaż jego wolny koniec (zielony kwadrat) i naciśnij `C`. Pociąg, który
+      stoi dalej na tym samym torze (do 300 px; nie na torze obok), podjeżdża i doczepia się tam, a armię
+      dostaje od pociągu zaznaczonego.
+    - Zaznacz kilka wagonów ramką: `C` wyjmuje je z pociągu jako osobny pociąg, a gdy należą do dwóch
+      pociągów, łączy te dwa.
+    - Wagon postawiony przy końcu pociągu doczepia się od razu (wyżej), tak samo pociąg przeciągnięty albo
+      wklejony (`Ctrl+V`) tak, że dotyka pociągu swojej armii. Gdy dotyka pociągu innej armii, stoi osobno i
+      wiersz stanu to mówi; `C` go doczepi.
+    - Zaznaczony pociąg ma małe zielone kwadraty tam, gdzie wagony są połączone, i pomarańczowy tam, gdzie tylko
+      dotyka innego pociągu. Panel wagonu (prawy klik) ma to samo w wierszu **LACZENIE (C)** oraz
+      **WYJMIJ GO** dla wagonu w środku. Rozkazy pociągu zostają przy części z lokomotywą,
   - `R` zawraca pociąg, a `E` obraca jeden wagon w miejscu (lokomotywa tyłem w środku, działo na końcu),
   - przeciąganie kładzie pociąg na torze pod kursorem. Gdy się tam nie mieści (za krótki ślepy tor,
     inny pociąg), zostaje, a wiersz stanu mówi dlaczego.
@@ -1493,7 +1503,7 @@ gdzie był. Czy podnosisz ziemię przez most, to już twoja sprawa. **NA MOSTY**
 | L / Shift+L | linia przy zaznaczonym semaforze: wpuszcza / zatrzymuje |
 | Del / Shift+Del | usuń / usuń cały pociąg albo odcinek |
 | Ctrl+Z / Ctrl+Y | cofnij / ponów |
-| U / Shift+U / C | odczep przed wagonem / za nim / doczep go (do pociągu na jego torze) |
+| C | na końcu zaznaczonego wagonu najbliżej kursora: odczep tam albo doczep następny pociąg na torze; z ramką wagonów: wyjmij je |
 | `[` `]` | następny obiekt w rzędzie nad paskiem, następna tekstura |
 | `<` `>` | odstęp dekoracji |
 | Ctrl+kółko, `+` `-` | rozmiar pędzla (Wysokosc terenu, Dekoracje, Malowanie, Woda), promień rozrzucania |

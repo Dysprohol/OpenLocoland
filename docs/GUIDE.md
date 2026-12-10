@@ -1036,11 +1036,21 @@ older map gets the rest with CONVERT in the Arrivals panel.
   you place - both palettes and the bar's factory, repair point, fort and mining plant - and stays when
   you take another tool; **AS IN THE MISSIONS** gives each object the army the missions give it (vehicles:
   mostly ours; a car put at a train's end takes the train's).
-  - `U` uncouples in front of the selected car, `Shift+U` behind it; nothing moves. The car's panel (right
-    click) also has **BOTH SIDES**, and then the car stands alone.
-  - `C` couples it to the train met along the same track (not one on a parallel track). The panel's
-    **COUPLE** row offers it at each free end of the car - in front of it or behind it -, so the first and
-    the last car of a train can be coupled too.
+  - **One key couples and uncouples: `C`.** Select a car and point at one of its ends; the small square
+    there shows what `C` will do, and the line under the status line says it in words.
+    - *To uncouple a train*: point at the end where the car is coupled to its neighbour (orange square) and
+      press `C`. The train comes apart there; nothing moves.
+    - *To couple a car or a train*: point at its free end (green square) and press `C`. The train standing
+      next along the same track (within 300 px; not one on a parallel track) comes up and is coupled there,
+      and it takes the army of the train you selected.
+    - Select several cars with a box: `C` cuts them out of their train as a train of their own, or, when
+      they belong to two trains, couples those two.
+    - A car placed at a train's end is coupled at once (above), and so is a train you drag or paste
+      (`Ctrl+V`) so that it touches a train of its own army. Touching a train of another army it stays
+      apart, and the status line tells you; `C` couples it.
+    - The selected train shows small green squares where its cars are coupled and an orange one where it only
+      touches another train. The car's panel (right click) has the same in its **COUPLING (C)** row,
+      and **TAKE IT OUT** for a car in the middle. The train's orders stay with the part that has the locomotive.
   - `R` turns the train round, `E` one car in its place (a locomotive backwards in the middle, a gun car
     at the end).
   - A drag lays the train on the track under the cursor. When it does not fit there (a dead end too
@@ -1532,7 +1542,7 @@ arched bridge or a span onto it.
 | L / Shift+L | a line at the selected semaphore that lets trains in / keeps them out |
 | Del / Shift+Del | delete / delete a whole train or section |
 | Ctrl+Z / Ctrl+Y | undo / redo |
-| U / Shift+U / C | uncouple in front of / behind the car; couple it to the train along its track |
+| C | at the selected car's end nearest the cursor: uncouple there, or couple the next train along the track; with a box of cars: cut them out |
 | `[` `]` | the next object of the row above the bar, or the next texture |
 | `<` `>` | the decals' spacing |
 | Ctrl+wheel, `+` `-` | the brush's size (Ground height, Decals, Paint, Water), the scatter's radius |
