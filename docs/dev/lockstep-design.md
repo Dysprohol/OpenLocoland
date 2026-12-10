@@ -127,16 +127,17 @@ ends the match), the record and its tag, and uses nothing of it before the tag i
 another order on the way fails its tag: its number is in the nonce, and the keys are this connection's. Without
 `--mp-key` (the tests' `--mp-host` / `--mp-join`) the records go as they are, length and message.
 
-The messages (`Hello` 164 bytes, `PacketHead` 20, `Command` 60 with its `Arg`s of 8: a tag, three zero bytes, a
+The messages (`Hello` 168 bytes, `PacketHead` 20, `Command` 60 with its `Arg`s of 8: a tag, three zero bytes, a
 u32) go as they lie in memory: little-endian, floats IEEE 754, every gap a field of its own; `static_assert`s in
 `mp.cpp` pin the sizes and offsets, so another compiler cannot change the bytes on the wire.
 
-Then both send `Hello` (protocol 6): the army, the hashes of LocoFix.dll, Locoland.exe, `objects.res`, the merged
-mods (`mods\.merged\`), the map file, its script, all `maps\script\*.lgc`, the logic of the script as the game
-compiled it (below), the language code (only told, not compared), the seed, the speed, whether it hosts, and the
-money. Any difference ends the game with a message naming what differs; the armies must differ. The host's speed and
-money are the match's. Protocol 6 put the script's logic where protocol 5 had the hash of the language pack's script
-files, and stopped comparing the language: a game of protocol 5 and one of 6 refuse each other.
+Then both send `Hello` (protocol 7; the host's echoes come before it, section 5): the army, the hashes of
+LocoFix.dll, Locoland.exe, `objects.res`, the merged mods (`mods\.merged\`), the map file, its script, all
+`maps\script\*.lgc`, the logic of the script as the game compiled it (below), the language code (only told, not
+compared), the seed, the speed, whether it hosts, and the money. Any difference ends the game with a message naming
+what differs; the armies must differ. The host's speed and money are the match's, and the host's Hello carries the
+match's turn delay. Protocol 6 put the script's logic where protocol 5 had the hash of the language pack's script
+files, and stopped comparing the language: games of different protocols refuse each other.
 
 **Languages.** Two games in different languages play together. The language packs' copies of the scripts
 (`lang\<code>\maps\script\`, in en and pl; cs, de, hu and ru use the game's own) differ from each other and from the
@@ -186,10 +187,20 @@ destroyed. Commands and the hash name objects by these numbers.
 
 ## 5. Steps, turns and the pace
 
-- **A turn is 4 steps (64 ms).** Commands given in turn T run at the start of turn T + 2, at the step boundary
+- **A turn is 4 steps (64 ms).** Commands given in turn T run at the start of turn T + DELAY, at the step boundary
   before the simulation: army 0's commands first, then army 1's, each in the order given.
-- **A turn waits for the other machine's packet** for that turn (an empty one is sent too). Nothing for 60 s ends
-  the match.
+- **The delay is the match's** (protocol 7). Before the Hellos the host sends 5 echoes (`PING` / `PONG` records,
+  each its index) and times them; DELAY is the fewest turns that hold half the median echo (one way) with a margin
+  of 30 ms and the echoes' spread, 1 to 8: 1 on a home network, 2 at 60 ms one way, 3 at 100 ms. The host's Hello
+  carries it (`delay`; the joiner's is 0); the joiner takes it, a value outside 1-8 ends the match. Both write it
+  to `logs\mp.txt` (`DELAY <n> turns`) before step 0, and it never changes in the match. `LOCOFIX_MP_DELAY=<n>`
+  (tests) makes the host send that one whatever the echoes.
+- **A turn waits for the other machine's packet of DELAY turns back** (an empty one is sent too): the one with its
+  commands for this turn and its hash of that turn's first step, compared then. A network quicker than DELAY turns
+  is never waited for; a slower one makes the turns wait. The other machine is at most DELAY turns ahead, so a
+  packet for a turn before the one waited for or more than DELAY + 1 turns ahead ends the match. Until protocol 6
+  a turn waited for the other machine's packet of the same turn, whatever DELAY: every turn took the network's
+  one-way time on top of its 64 ms. Nothing for 60 s ends the match.
 - **The simulation's pace is apart from the picture** (`run_steps` in place of `GameWorld_Run`): a wall-clock
   accumulator decides how many 16 ms steps are due in a frame, 1 to 4; only the first pass of the frame draws.
   Before a pass that starts a turn, the other machine's packet is checked without waiting; when it is not there
@@ -199,6 +210,12 @@ destroyed. Commands and the hash name objects by these numbers.
   `WM_ACTIVATEAPP(FALSE)` does not reach the game, and the window is dragged by LocoFix itself (`mp_wndproc`), so
   Windows' modal move loop never stops the frames; the window's system menu does not open in a match.
 - **The frame is 16 ms** whatever the player's `FrameLimit` (`frame_limit.cpp`).
+- **The log of the pace.** Every 1024 steps `logs\mp.txt` gets a `PACE` line: the pictures and steps since the last
+  one, their wall time, the time this side stood waiting for the other machine's packets (the sum, the turns that
+  waited more than 1 ms, the longest) and the pictures whose further steps stood for a packet not yet there. Tests:
+  `LOCOFIX_MP_LAG=<ms>` holds every record this side sends that long (a thread sends them in order),
+  `LOCOFIX_MP_FRAMEADD=<ms>` makes each picture longer, `LOCOFIX_MP_OLDPACE=1` counts a wait as time owed (as before
+  changes.md 229), `LOCOFIX_MP_HOLD=<ms>` stands still once at step 400.
 - **The speed is the host's** for the whole match; the speed keys' change is taken back.
 
 ## 6. Commands

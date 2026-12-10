@@ -24,13 +24,15 @@
 //   change the world - Action with ACT 9 / 32 / 35 / 37 / 150 / 151 on any object class, Engine_MoveToPoint,
 //   Engine_SetTrainCommand, Train_Detach, Object_ClearCommands, Player_SetFlagman, the depot queue's functions,
 //   Train_ToggleFire, Unit_ToggleBehave, Train_GoToNearestRepair, Player_SetBarSlot - do not run: they become a
-//   command of the local army for turn T + DELAY (a turn is TURN_STEPS steps). At the start of a turn's first step
-//   the turn's commands of army 0 and then of army 1 run through the same functions, on both machines. The game
+//   command of the local army for turn T + DELAY (a turn is TURN_STEPS steps; DELAY the match's, picked by the
+//   host). At the start of a turn's first step the turn's commands of army 0 and then of army 1 run through the
+//   same functions, on both machines. The game
 //   speed is the host's --mp-speed (0.5-2.0) for the whole match (the keys' change is taken back). Arguments: an object as its number, a rail point as its index in g_railMap, a
 //   player as its army, anything else as it is.
 // - The network: at the start of each turn a packet goes to the other machine - the commands given since the
 //   last one (for turn T + DELAY) and the hash of the turn's first step; the turn waits for the other machine's
-//   packet of the same turn. A different hash is written to the log as DESYNC (LOCOFIX_MP_STRICT=1: the game ends).
+//   packet of turn T - DELAY, the one with its commands for this turn, so a network quicker than DELAY turns is
+//   never waited for. A different hash is written to the log as DESYNC (LOCOFIX_MP_STRICT=1: the game ends).
 // - The interface's "the player is army 0" (docs/dev/lockstep-design.md, section 7), the local army's instead (as
 //   before for army 0): Player_CanSelect, Player_HandleMouse's own target, Player_CanBuild's money check (every
 //   army), the four enemy tests (through factions.cpp's g_factions_enemy_bits), and Train_GoToNearestRepair's mask
@@ -56,15 +58,21 @@
 #include "game_loop.h"
 
 #include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
 #include <cstddef>
 #include <cstring>
+#include <deque>
 #include <iterator>
 #include <limits>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <string>
+#include <thread>
 #include <type_traits>
 #include <unordered_map>
 #include <vector>
@@ -260,7 +268,12 @@ namespace {
 constexpr uintptr_t G_WORLD = 0x4a9d38, G_OBJECT_MAP = 0x4a9c10, G_RAIL_MAP = 0x5ced30;
 constexpr size_t WORLD_FLAGS = 0x04, WORLD_SPEED = 0x0c, WORLD_LAYERS = 0x4c, WORLD_ARMY = 0x21c, WORLD_PLAYERS = 0x220;
 constexpr size_t O_VID = 0x1c, O_FLAGS = 0x28;
-constexpr unsigned TURN_STEPS = 4, DELAY = 2;
+constexpr unsigned TURN_STEPS = 4;
+// DELAY: the turns between a command given and its turn, the match's own: the host picks it from the echoes before
+// the Hellos (pick_delay) and sends it in its Hello. LOCOFIX_MP_DELAY=<1..8> (tests): the host's pick, whatever the echoes.
+unsigned DELAY = 2;
+constexpr unsigned MAX_DELAY = 8;
+bool g_delay_forced = false;
 // The most commands of one machine in a turn (64 ms): a player gives a few; a packet with more is not this protocol
 // (the match ends), and what the local input gave above it waits for the next turn.
 constexpr unsigned MAX_TURN_COMMANDS = 64;
@@ -414,6 +427,8 @@ static_assert(sizeof(Command) == 60 && offsetof(Command, self) == 4 && std::has_
 
 std::vector<Command> g_pending;                    // the local army's commands since the last packet
 std::map<unsigned, std::vector<Command>> g_turns;   // turn -> the commands to run at its start (both armies)
+std::map<unsigned, std::vector<Command>> g_mine_for;   // a network match: turn -> this machine's commands for it, sent
+std::map<unsigned, uint32_t> g_hash_of;               // a network match: turn -> this machine's hash of its first step
 bool g_executing = false;
 
 bool intercepting() { return g_on && !g_executing && g_det_phase == 'i'; }
@@ -812,12 +827,44 @@ bool recv_all(void* p, int n, const lan_auth::Deadline* by = nullptr) {   // by:
 constexpr unsigned MAX_RECORD = 4096;   // more than any message: a turn's packet of MAX_TURN_COMMANDS + 1 commands
 lan_auth::Channel g_ch;
 
+// LOCOFIX_MP_LAG=<ms> (tests): every record of this side held that long before it goes, as over a slow network (one
+// way); the records keep their order. A thread of its own sends them when due, so a wait for the other machine
+// does not hold them back.
+int g_lag_ms = 0;
+struct Lagged { std::chrono::steady_clock::time_point due; std::string bytes; };
+std::mutex g_lag_mu;
+std::condition_variable g_lag_cv;
+std::deque<Lagged> g_lag_q;
+bool g_lag_failed = false;
+void lag_sender() {
+    std::unique_lock<std::mutex> l(g_lag_mu);
+    for (;;) {
+        if (g_lag_q.empty()) { g_lag_cv.wait(l); continue; }
+        if (std::chrono::steady_clock::now() < g_lag_q.front().due) { g_lag_cv.wait_until(l, g_lag_q.front().due); continue; }
+        const std::string b = std::move(g_lag_q.front().bytes);
+        g_lag_q.pop_front();
+        l.unlock();
+        const bool sent = send_all(b.data(), static_cast<int>(b.size()));
+        l.lock();
+        if (!sent) g_lag_failed = true;
+    }
+}
+
 // One message: a, then b (may be empty), as one record - in one send, so with TCP_NODELAY one segment.
 bool send_message(const void* a, int na, const void* b = nullptr, int nb = 0) {
     std::string m(static_cast<const char*>(a), static_cast<size_t>(na));
     if (nb > 0) m.append(static_cast<const char*>(b), static_cast<size_t>(nb));
     const std::string r = g_ch.seal(m.data(), m.size(), MAX_RECORD);
-    return !r.empty() && send_all(r.data(), static_cast<int>(r.size()));
+    if (r.empty()) return false;
+    if (g_lag_ms > 0) {
+        static bool started = false;
+        if (!started) { started = true; std::thread(lag_sender).detach(); }
+        std::lock_guard<std::mutex> l(g_lag_mu);
+        g_lag_q.push_back({std::chrono::steady_clock::now() + std::chrono::milliseconds(g_lag_ms), r});
+        g_lag_cv.notify_one();
+        return !g_lag_failed;
+    }
+    return send_all(r.data(), static_cast<int>(r.size()));
 }
 
 }  // namespace
@@ -1058,13 +1105,15 @@ struct Hello {
     float speed;         // the game speed this machine was given (--mp-speed); the host's is the match's
     uint32_t hosting;    // 1: the host
     int32_t money;       // each army's money at the start (--mp-money, -1 the map's): both the same
+    uint32_t delay;      // the host's: the match's turn delay (1..MAX_DELAY); the joiner's 0
 };
-static_assert(sizeof(Hello) == 164 && offsetof(Hello, language) == 48 && offsetof(Hello, speed) == 152 &&
-              offsetof(Hello, money) == 160, "a Hello's bytes");
+static_assert(sizeof(Hello) == 168 && offsetof(Hello, language) == 48 && offsetof(Hello, speed) == 152 &&
+              offsetof(Hello, money) == 160 && offsetof(Hello, delay) == 164, "a Hello's bytes");
 static_assert(sizeof(Hello) <= MAX_RECORD && sizeof(PacketHead) + (MAX_TURN_COMMANDS + 1) * sizeof(Command) <= MAX_RECORD,
               "a message longer than a record");
-constexpr uint32_t HELLO = 0x4f4c4c48, PROTOCOL = 6;   // 3: the chat (CHAT packets); 4: the money at the start; 5: records;
-                                                      // 6: the script's logic in place of the language's script files
+constexpr uint32_t HELLO = 0x4f4c4c48, PROTOCOL = 7;   // 3: the chat (CHAT packets); 4: the money at the start; 5: records;
+                                                      // 6: the script's logic in place of the language's script files;
+                                                      // 7: the echoes before the Hellos, the host's turn delay in its Hello
 
 Hello make_hello() {
     Hello h = {};
@@ -1105,8 +1154,56 @@ std::string game_version() {
     return t;
 }
 
+// The match's turn delay (docs/dev/lockstep-design.md section 5). A turn's packet goes at its start and is needed
+// DELAY turns (64 ms each) later, when the commands it carries run: the other machine waits only when the network
+// takes longer. The host times ECHOES echoes before the Hellos; the delay is the fewest turns that hold half the
+// median echo (one way) with a margin of 30 ms and the echoes' spread - 1 on a home network, 2 at 60 ms one way.
+// The joiner takes the host's from its Hello; both log it before step 0, and it never changes in the match.
+constexpr uint32_t PING = 0x474e4950, PONG = 0x474e4f50;   // "PING", "PONG"
+constexpr unsigned ECHOES = 5;
+unsigned g_echo_ms = 0, g_echo_spread_ms = 0;
+unsigned pick_delay() {
+    LARGE_INTEGER f;
+    QueryPerformanceFrequency(&f);
+    std::vector<double> ms;
+    for (uint32_t i = 0; i < ECHOES; ++i) {
+        const uint32_t ping[2] = {PING, i};
+        LARGE_INTEGER a, b;
+        QueryPerformanceCounter(&a);
+        if (!send_message(ping, sizeof ping)) fail("no handshake from the other player");
+        const std::string in = recv_message("no handshake from the other player");
+        QueryPerformanceCounter(&b);
+        uint32_t pong[2] = {};
+        if (in.size() != sizeof pong) fail("no handshake from the other player");
+        std::memcpy(pong, in.data(), sizeof pong);
+        if (pong[0] != PONG || pong[1] != i) fail("no handshake from the other player");
+        ms.push_back(static_cast<double>(b.QuadPart - a.QuadPart) * 1000.0 / static_cast<double>(f.QuadPart));
+    }
+    std::sort(ms.begin(), ms.end());
+    const double median = ms[ECHOES / 2], spread = ms.back() - ms.front();
+    g_echo_ms = static_cast<unsigned>(median + 0.5), g_echo_spread_ms = static_cast<unsigned>(spread + 0.5);
+    const double need = median / 2 + 30 + spread;
+    const unsigned d = static_cast<unsigned>(std::ceil(need / (TURN_STEPS * 16.0)));
+    return (std::min)(MAX_DELAY, (std::max)(1u, d));
+}
+void answer_echoes() {
+    for (uint32_t i = 0; i < ECHOES; ++i) {
+        const std::string in = recv_message("no handshake from the other player");
+        uint32_t ping[2] = {};
+        if (in.size() != sizeof ping) fail("no handshake from the other player");
+        std::memcpy(ping, in.data(), sizeof ping);
+        if (ping[0] != PING || ping[1] != i) fail("no handshake from the other player");
+        const uint32_t pong[2] = {PONG, i};
+        if (!send_message(pong, sizeof pong)) fail("no handshake from the other player");
+    }
+}
+
 void handshake() {
+    unsigned picked = 0;
+    if (g_hosting) picked = pick_delay();
+    else answer_echoes();
     Hello mine = make_hello();
+    mine.delay = g_hosting ? (g_delay_forced ? DELAY : picked) : 0;
     if (evil_test() == 3) {   // LOCOFIX_MP_EVILTEST=3: texts without an end
         std::memset(mine.language, 'e', sizeof mine.language);
         std::memset(mine.map_name, 'm', sizeof mine.map_name);
@@ -1145,17 +1242,26 @@ void handshake() {
         fail(text.c_str());
     }
     if (theirs.hosting && theirs.speed >= 0.5f && theirs.speed <= 2.0f) g_match_speed = theirs.speed;   // the host sets the pace
+    if (g_hosting) {
+        DELAY = mine.delay;
+        if (g_log) std::fprintf(g_log, "DELAY %u turns (%s; echo median %u ms, spread %u ms)\n", DELAY,
+                                g_delay_forced ? "LOCOFIX_MP_DELAY" : "picked", g_echo_ms, g_echo_spread_ms);
+    } else {
+        if (!theirs.hosting || theirs.delay < 1 || theirs.delay > MAX_DELAY) fail("the other player sent a turn delay that is not one");
+        DELAY = theirs.delay;
+        if (g_log) std::fprintf(g_log, "DELAY %u turns (the host's)\n", DELAY);
+    }
     g_speed = g_match_speed;
     if (g_log) std::fprintf(g_log, "SPEED %.2f (the host's)\n", g_match_speed);
     patch::log("mp: the handshake agrees (LocoFix %08x, map %s, language %s); the game speed %.2f, the host's", mine.locofix,
                mine.map_name, mine.language, g_match_speed);
 }
 
-// A packet of the other machine only for a turn it can be at: the turn this machine waits for or the next two (the
-// other machine is at most a turn ahead - it waits for this one's packets too), once. Anything else is not this
-// protocol: the match ends (a packet for any turn would also make g_received grow without end).
+// A packet of the other machine only for a turn it can be at: from the one this machine waits for (DELAY turns back)
+// to DELAY turns ahead and one more (the other machine waits for this one's packets too), once. Anything else is not
+// this protocol: the match ends (a packet for any turn would also make g_received grow without end).
 void accept_packet(const PacketHead& h, unsigned turn_now, std::vector<Command>&& cmds) {
-    if (h.turn < turn_now || h.turn > turn_now + DELAY + 2 || g_received.count(h.turn))
+    if (h.turn + DELAY < turn_now || h.turn > turn_now + DELAY + 1 || g_received.count(h.turn))
         fail("the other player sent a packet out of turn");
     g_received[h.turn] = {h.hash, std::move(cmds)};
 }
@@ -1250,9 +1356,11 @@ void exchange(unsigned turn, unsigned step, uint32_t hash, std::vector<Command>&
     const PacketHead head = {MAGIC, turn, step, hash, static_cast<uint32_t>(mine.size())};
     if (!send_message(&head, sizeof head, mine.data(), static_cast<int>(mine.size() * sizeof(Command))))
         fail("the other player is gone (send)");
+    g_hash_of[turn] = hash;
+    if (turn < DELAY) return;   // the first turns run no commands of the other machine: nothing to wait for
     LARGE_INTEGER from, to;
     QueryPerformanceCounter(&from);
-    while (g_received.find(turn) == g_received.end()) {
+    while (g_received.find(turn - DELAY) == g_received.end()) {   // the packet with the other machine's commands for this turn
         if (!net_wait(60000)) fail("nothing from the other player for 60 s");
         read_packet(turn);
     }
@@ -1688,7 +1796,8 @@ bool turn_ready() {
     const unsigned step = det_next_step();
     if (step % TURN_STEPS != 0) return true;
     const unsigned turn = step / TURN_STEPS;
-    while (g_received.find(turn) == g_received.end()) {
+    if (turn < DELAY) return true;
+    while (g_received.find(turn - DELAY) == g_received.end()) {
         if (!net_wait(0)) return false;
         read_packet(turn);
     }
@@ -1887,43 +1996,53 @@ void mp_step(uint8_t* w) {
     }
     for (Command& c : mine) c.pad = 0;
     rawfuzz(mine);
-    std::vector<Command>& later = g_turns[turn + DELAY];
     if (g_net) {
+        // this turn's packet goes now with the commands for turn + DELAY; the one this turn waits for is the other
+        // machine's of DELAY turns back, with its commands for this turn and its hash of that turn's first step
         exchange(turn, step, det_last_hash(), mine);
-        auto& got = g_received[turn];
-        const uint32_t theirs = got.first;
+        g_mine_for[turn + DELAY] = mine;
         if (!g_match_over && det_script_int("pvp_result")) {
             g_match_over = true;
             if (g_log) std::fprintf(g_log, "OVER turn %u step %u result %d\n", turn, step, det_script_int("pvp_result"));
             patch::log("mp: the match is over at step %u (pvp_result %d)", step, det_script_int("pvp_result"));
         }
-        if (g_match_over) {
-            // the end screens (Win / Loose, menuend.lgc) differ by design: nothing more to compare
-        } else if (theirs != det_last_hash()) {
-            ++g_desyncs;
-            if (g_log) std::fprintf(g_log, "DESYNC turn %u step %u mine %08x theirs %08x\n", turn, step, det_last_hash(), theirs);
-            patch::log("mp: DESYNC at step %u (mine %08x, theirs %08x)", step, det_last_hash(), theirs);
-            if (g_desyncs == 1) {   // the first one: every object and script variable of the next step, on both machines
-                g_desync_turn = turn, g_desync_step = step, g_desync_mine = det_last_hash(), g_desync_theirs = theirs;
-                det_request_dump(step + 1);
-                if (g_log) std::fprintf(g_log, "DUMP of step %u in logs\\mp_det.txt (compare it with the other machine's)\n", step + 1);
+        if (turn >= DELAY) {
+            const unsigned from = turn - DELAY, from_step = from * TURN_STEPS;
+            auto& got = g_received[from];
+            const uint32_t theirs = got.first, ours = g_hash_of[from];
+            if (g_match_over) {
+                // the end screens (Win / Loose, menuend.lgc) differ by design: nothing more to compare
+            } else if (theirs != ours) {
+                ++g_desyncs;
+                if (g_log) std::fprintf(g_log, "DESYNC turn %u step %u mine %08x theirs %08x\n", from, from_step, ours, theirs);
+                patch::log("mp: DESYNC at step %u (mine %08x, theirs %08x)", from_step, ours, theirs);
+                if (g_desyncs == 1) {   // the first one: every object and script variable of the next step, on both machines
+                    g_desync_turn = from, g_desync_step = from_step, g_desync_mine = ours, g_desync_theirs = theirs;
+                    det_request_dump(step + 1);
+                    if (g_log) std::fprintf(g_log, "DUMP of step %u in logs\mp_det.txt (compare it with the other machine's)\n", step + 1);
+                }
+                if (g_strict) fail("the two games parted");
+                if (g_keyed && !g_desync_end) g_desync_end = step + 1;   // a match of the menu ends once that step is dumped
+            } else if (g_log && from % 64 == 0) {
+                std::fprintf(g_log, "T %u step %u hash %08x same\n", from, from_step, ours);
             }
-            if (g_strict) fail("the two games parted");
-            if (g_keyed && !g_desync_end) g_desync_end = step + 1;   // a match of the menu ends once that step is dumped
-        } else if (g_log && turn % 64 == 0) {
-            std::fprintf(g_log, "T %u step %u hash %08x same\n", turn, step, det_last_hash());
+            // both armies' commands for this turn, army 0's first
+            const std::vector<Command> own = std::move(g_mine_for[turn]);
+            g_mine_for.erase(turn);
+            std::vector<Command> merged;
+            const std::vector<Command>& a0 = g_army == 0 ? own : got.second;
+            const std::vector<Command>& a1 = g_army == 0 ? got.second : own;
+            merged.insert(merged.end(), a0.begin(), a0.end());
+            merged.insert(merged.end(), a1.begin(), a1.end());
+            // the army of a command is the machine it came from, whatever its packet says (owned() checks it)
+            for (size_t i = 0; i < merged.size(); ++i) merged[i].army = static_cast<uint8_t>(i < a0.size() ? 0 : 1);
+            std::vector<Command>& now_cmds = g_turns[turn];
+            now_cmds.insert(now_cmds.end(), merged.begin(), merged.end());
+            g_received.erase(from);
+            g_hash_of.erase(from);
         }
-        // both armies' commands for turn + DELAY, army 0's first
-        std::vector<Command> merged;
-        const std::vector<Command>& a0 = g_army == 0 ? mine : got.second;
-        const std::vector<Command>& a1 = g_army == 0 ? got.second : mine;
-        merged.insert(merged.end(), a0.begin(), a0.end());
-        merged.insert(merged.end(), a1.begin(), a1.end());
-        // the army of a command is the machine it came from, whatever its packet says (owned() checks it)
-        for (size_t i = 0; i < merged.size(); ++i) merged[i].army = static_cast<uint8_t>(i < a0.size() ? 0 : 1);
-        later.insert(later.end(), merged.begin(), merged.end());
-        g_received.erase(turn);
     } else {
+        std::vector<Command>& later = g_turns[turn + DELAY];
         later.insert(later.end(), mine.begin(), mine.end());
     }
     for (const Command& c : mine) log_command("Q", step, c);
@@ -2284,6 +2403,11 @@ void install_mp() {
     }
     if (GetEnvironmentVariableA("LOCOFIX_MP_TURBO", value, sizeof value) && value[0]) g_turbo = (std::max)(1, std::atoi(value));
     if (GetEnvironmentVariableA("LOCOFIX_MP_FRAMEADD", value, sizeof value) && value[0]) g_frame_add = (std::min)(200, std::atoi(value));
+    if (GetEnvironmentVariableA("LOCOFIX_MP_LAG", value, sizeof value) && value[0]) g_lag_ms = (std::min)(1000, (std::max)(0, std::atoi(value)));
+    if (GetEnvironmentVariableA("LOCOFIX_MP_DELAY", value, sizeof value) && value[0]) {
+        DELAY = static_cast<unsigned>((std::min)(static_cast<int>(MAX_DELAY), (std::max)(1, std::atoi(value))));
+        g_delay_forced = true;
+    }
     g_old_pace = GetEnvironmentVariableA("LOCOFIX_MP_OLDPACE", value, sizeof value) && value[0] == '1';
     if (GetEnvironmentVariableA("LOCOFIX_MP_FUZZ", value, sizeof value) && value[0]) {
         g_fuzz = static_cast<unsigned>(std::strtoul(value, nullptr, 10)) * 2654435761u + static_cast<unsigned>(g_army) * 97u + 1u;

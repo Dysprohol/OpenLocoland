@@ -2506,6 +2506,14 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       (`menuend.lgc`; empty black holes before), and the editor's frame sockets and its search socket that do nothing
       show the buttons' own off look, the lit glass with the sign faint (`patch_data.make_editor_sockets`,
       `make_editor_search`; a dark grey disc before). The active looks are as they were.
+  237. a network match waits for the other machine only when the network is slower than the turn delay (`mp.cpp`):
+      each turn waited for the other machine's packet of the same turn, so DELAY hid nothing and every turn took the
+      network's one-way time on top of its 64 ms - at 60 ms each way the match ran at about half speed. A turn now
+      waits for the packet of DELAY turns back, the one with the other machine's commands for it, and compares that
+      packet's hash then. The delay is the match's own: the host times five echoes before the Hellos and picks the
+      fewest turns that hold half the median echo with a margin (1 on a home network, 2 at 60 ms one way), sends it in
+      its Hello and both write it to `mp.txt` (protocol 7). The PACE lines give the wall time and the waits;
+      `LOCOFIX_MP_LAG=<ms>` and `LOCOFIX_MP_DELAY=<n>` (tests) add a latency and force the delay.
   240. the editor's ONTO TRACK places a mod's own plain type its VID's `altitude` above the rails' line, HEIGHT on top
       of it (`editor_edit.cpp` `altitude_on_track`; paulevs's suggestion on the project's Discord); not for the
       classes and types whose altitude the engine reads itself, and the game's own types as before.
