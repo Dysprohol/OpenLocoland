@@ -2505,6 +2505,12 @@ void mp_enable_dep() {
 
 void install_mp() {
     std::string army, host, join, seed, logname;
+    // Test mode, LOCOFIX_TEST=1 and LOCOFIX_TEST_DEP=1: DEP for this process from its start, as a menu's game has it
+    // after HOST GAME or JOIN GAME was cancelled - to run the menu, the intro, a mission or the editor under it
+    char dep_test[4] = {};
+    if (GetEnvironmentVariableA("LOCOFIX_TEST_DEP", dep_test, sizeof dep_test) && dep_test[0] == '1' &&
+        GetEnvironmentVariableA("LOCOFIX_TEST", dep_test, sizeof dep_test) && dep_test[0] == '1')
+        mp_enable_dep();
     if (!patch::take_switch("--mp-army", nullptr, &army)) return;
     g_mp_installing = true;
     g_army = std::atoi(army.c_str()) & 1;

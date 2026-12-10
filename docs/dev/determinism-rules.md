@@ -183,8 +183,10 @@ What the game does about it, in layers:
    before the connection is made; it cannot be taken back). Data, heap and stack no longer run as code; LocoFix's
    code outside its image (trampolines, stubs) is on pages made executable. The menu's process gets it too when
    HOST GAME or JOIN GAME opens its first socket (`lan.cpp`): the LAN handshake reads a stranger's bytes before any
-   password is proved. A game that never hosts or joins is left as it was; its parsing must still stay text only,
-   with fixed lengths.
+   password is proved, and keeps it for the rest of its life - the intro, a campaign or the editor run under DEP
+   after a cancelled HOST GAME. Test mode's `LOCOFIX_TEST_DEP=1` (with `LOCOFIX_TEST=1`) turns it on at a game's
+   start, to run those under it in the test rig. A game that never hosts or joins is left as it was; its parsing
+   must still stay text only, with fixed lengths.
 4. **The engine behind the checks is tested too.** A valid command can still reach a memory bug of the engine
    itself (an attack on an object that later disappears made two use-after-free reads, BUGS.md F50, F51). The
    stress fuzzer (`LOCOFIX_MP_STRESS`: every kind of command the checks let through, also on long-gone objects)
