@@ -19,6 +19,7 @@
 // word in 2003, so nothing needs another one; LocoFix's own code is compiled for SSE2 and does not use the word.
 // One fldcw a frame when it differs. Test mode: LOCOFIX_TEST_FPU_WORD=0 starts without the guard (the layer's word
 // stays), the test command 40071 switches it.
+#include "game_loop.h"
 #include "patch.h"
 
 void fpu_game_word_now();
@@ -26,10 +27,10 @@ void fpu_game_word_now();
 namespace {
 
 constexpr unsigned short GAME_WORD = 0x007f;   // 24-bit precision, round to nearest, all exceptions masked
-constexpr uintptr_t VTBL_RUN = 0x4756f4 + 3 * 4;   // GameWorld vtable slot 3: GameWorld_Run, called by WinMain
 constexpr uintptr_t GAME_WORLD_RUN = 0x423550;
 
 bool g_off = false;
+uintptr_t g_run_next = GAME_WORLD_RUN;   // the next of the Run chain (game_loop.h)
 unsigned g_corrections = 0;
 
 unsigned short word() {
@@ -45,7 +46,7 @@ using Run_t = int(__fastcall*)(void* world, void* edx);
 
 int __fastcall run(void* world, void* edx) {
     fpu_game_word_now();
-    return reinterpret_cast<Run_t>(GAME_WORLD_RUN)(world, edx);
+    return reinterpret_cast<Run_t>(g_run_next)(world, edx);
 }
 
 }  // namespace
@@ -80,12 +81,10 @@ void install_fpu_word() {
     if (GetEnvironmentVariableA("LOCOFIX_TEST", value, sizeof value) && value[0] == '1' &&
         GetEnvironmentVariableA("LOCOFIX_TEST_FPU_WORD", value, sizeof value) && value[0] == '0')
         g_off = true;
-    if (*reinterpret_cast<uintptr_t*>(VTBL_RUN) != GAME_WORLD_RUN) {
+    if (!game_run_hook(RUN_FPU_WORD, reinterpret_cast<void*>(&run), &g_run_next, "the game's x87 control word")) {
         patch::log("skipped the game's x87 control word: GameWorld's vtable is not the expected one");
         return;
     }
-    const uintptr_t ours = reinterpret_cast<uintptr_t>(&run);
-    patch::write(VTBL_RUN, &ours, sizeof ours);
     patch::log("the game's x87 control word: 0x%04x at every turn of the loop and level load%s (the word now 0x%04x)",
                GAME_WORD, g_off ? " - test: off at the start" : "", word());
 }

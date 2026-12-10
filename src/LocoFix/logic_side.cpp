@@ -35,6 +35,7 @@
 // Test mode: LOCOFIX_TEST_LOGIC_OLD=squall,class7,flags,memory keeps those (any of them) the engine's way;
 // LOCOFIX_TEST_FILL=<hex byte> fills new memory with that byte instead of 0 (two runs with 00 and ff show whether
 // anything of the logic reads memory nobody wrote).
+#include "game_loop.h"
 #include "patch.h"
 
 #include <cstdlib>
@@ -88,8 +89,10 @@ void install_logic_side() {
         patch::log("skipped the logic's side of the frame: unexpected bytes");
         return;
     }
-    g_scene = RUN_CALL_DRAW_SCENE + 5 + *reinterpret_cast<const int32_t*>(scene_call + 1);
-    patch::write_call(RUN_CALL_DRAW_SCENE, nullptr, 0, reinterpret_cast<void*>(&scene_then_logic), 5);
+    if (!game_scene_hook(SCENE_LOGIC_SIDE, reinterpret_cast<void*>(&scene_then_logic), &g_scene, "the logic's side of the frame")) {
+        patch::log("skipped the logic's side of the frame: the scene's call is someone else's");
+        return;
+    }
     if (!old_way("squall")) {
         const uint8_t nops[] = {0x90, 0x90, 0x90, 0x90, 0x90};
         patch::write(SCENE_CALL_SQUALL, nops, sizeof nops);

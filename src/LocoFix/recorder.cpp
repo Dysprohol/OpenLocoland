@@ -48,6 +48,7 @@
 // under a "D <frame>" line, to find what parts two records.
 // Test mode always logs the x87 control word of the game thread at a level's first frame, at its 300th, and whenever it
 // changes ("x87 control word"): the precision and rounding every float of the simulation is computed with.
+#include "game_loop.h"
 #include "patch.h"
 
 #include <intrin.h>
@@ -504,11 +505,8 @@ void install_recorder() {
                 patch::log("test: rand() not counted");
             // Graphics_DrawVid's calls: draw_random.cpp's hook says when it runs (draw_rand_depth)
             // call Graphics_DrawScene in GameWorld_Run (or whoever took that call over before)
-            const auto* site = reinterpret_cast<const uint8_t*>(RUN_CALL_DRAW_SCENE);
-            if (site[0] == 0xE8) {
-                g_draw_scene = reinterpret_cast<DrawScene_t>(RUN_CALL_DRAW_SCENE + 5 + *reinterpret_cast<const int32_t*>(site + 1));
-                patch::write_call(RUN_CALL_DRAW_SCENE, nullptr, 0, reinterpret_cast<void*>(&scene_counted), 5);
-            } else {
+            if (!game_scene_hook(SCENE_RECORDER, reinterpret_cast<void*>(&scene_counted),
+                                 reinterpret_cast<uintptr_t*>(&g_draw_scene), "the scene's rand() calls counted")) {
                 patch::log("test: the scene's rand() calls not told apart: unexpected bytes at %08X", static_cast<unsigned>(RUN_CALL_DRAW_SCENE));
             }
         }

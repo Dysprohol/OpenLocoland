@@ -47,6 +47,7 @@
 #include "lan_auth.h"
 
 #include "patch.h"
+#include "game_loop.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -803,6 +804,18 @@ bool send_message(const void* a, int na, const void* b = nullptr, int nb = 0) {
 }
 
 }  // namespace
+
+// A part of the match that could not go in (install_mp, and determinism.cpp's probe under it): every one is said in
+// LocoFix.log, and the match does not start - the game ends with the first of them as the reason (mp_register_class),
+// never a match that plays on without it (one step a picture, a frame held back, a rule of army 0).
+bool g_mp_installing = false;
+std::string g_hook_error;
+bool mp_installing() { return g_mp_installing; }
+void mp_hook_missing(const char* what) {
+    patch::log("mp: %s - the match will not start", what);
+    if (g_hook_error.empty()) g_hook_error = what;
+}
+
 bool restart_args(const std::string& args);   // restart.cpp
 std::string lan_back_args(const std::string& result);   // lan.cpp
 std::string match_result_text();   // below: how a decided match ended for this side ("" when it is not decided)
@@ -2039,6 +2052,10 @@ LRESULT CALLBACK mp_wndproc(HWND window, UINT m, WPARAM w, LPARAM l) {
     return CallWindowProcA(g_mp_game_wndproc, window, m, w, l);
 }
 ATOM WINAPI mp_register_class(const WNDCLASSA* cls) {
+    // every fix is in by now: a chain of the game's loop that something else took over afterwards stops the match too
+    std::string why;
+    if (!game_loop_intact(&why)) mp_hook_missing(why.c_str());
+    if (!g_hook_error.empty()) fail(("a part of the network game could not be installed (" + g_hook_error + ")").c_str());
     WNDCLASSA copy = *cls;
     g_mp_game_wndproc = copy.lpfnWndProc;
     copy.lpfnWndProc = &mp_wndproc;
@@ -2139,6 +2156,7 @@ void mp_dep_test(unsigned step) { dep_test(step); heap_test(step); heap_check(st
 void install_mp() {
     std::string army, host, join, seed, logname;
     if (!patch::take_switch("--mp-army", nullptr, &army)) return;
+    g_mp_installing = true;
     g_army = std::atoi(army.c_str()) & 1;
     if (patch::take_switch("--mp-host", nullptr, &host)) { g_hosting = true; g_net = true; g_port = std::atoi(host.c_str()); }
     if (patch::take_switch("--mp-join", nullptr, &join)) {
@@ -2267,7 +2285,7 @@ void install_mp() {
     for (const Hook& h : hooks) {
         *h.original = patch::hook(h.address, h.start.data(), h.start.size(), h.stub, h.name);
         if (*h.original) ++hooked;
-        else patch::log("mp: %s is not as expected - not a command", h.name);
+        else mp_hook_missing((std::string(h.name) + " is not as expected - not a command").c_str());
     }
     // Depo_ReplaceInQueue: factory_log.cpp hooks its start, so its two calls in Player_HandlePanelAction instead
     o_depo_replace = reinterpret_cast<F2>(0x404fd0);
@@ -2276,7 +2294,7 @@ void install_mp() {
         const int32_t rel = static_cast<int32_t>(0x404fd0 - (site + 5));
         std::memcpy(call + 1, &rel, 4);
         if (patch::check(site, call, sizeof call)) { patch::write_call(site, nullptr, 0, reinterpret_cast<void*>(&s_depo_replace), 5); ++hooked; }
-        else patch::log("mp: the call of Depo_ReplaceInQueue at %08x is not as expected", static_cast<unsigned>(site));
+        else mp_hook_missing("a call of Depo_ReplaceInQueue is not as expected");
     }
     // Action: vtable slot 1 of the world's classes (not the interface's Frame, Text, Cursor)
     const uintptr_t action_slots[] = {0x475224, 0x475278, 0x4752c0, 0x47531c, 0x475340, 0x475370, 0x4754c4, 0x47553c,
@@ -2291,10 +2309,13 @@ void install_mp() {
     int fixes = 0;
     const uint8_t can_select[] = {0x8B, 0x50, 0x28, 0xF6, 0xC6, 0x0C};
     if (patch::check(0x432364, can_select, sizeof can_select)) { patch::write_call(0x432364, nullptr, 0, reinterpret_cast<void*>(&mp_can_select_army), 6); ++fixes; }
+    else mp_hook_missing("Player's test of a selectable army is not as expected");
     const uint8_t own_target[] = {0x8B, 0x47, 0x28, 0xF6, 0xC4, 0x0C};
     if (patch::check(0x431503, own_target, sizeof own_target)) { patch::write_call(0x431503, nullptr, 0, reinterpret_cast<void*>(&mp_target_own_army), 6); ++fixes; }
+    else mp_hook_missing("Player's test of an own target is not as expected");
     const uint8_t money_army0[] = {0x75, 0x10};   // Player_CanBuild: the money only for army 0 -> for every army
     if (patch::check(0x4323b7, money_army0, sizeof money_army0)) { const uint8_t nops[] = {0x90, 0x90}; patch::write(0x4323b7, nops, 2); ++fixes; }
+    else mp_hook_missing("Player_CanBuild's money of army 0 is not as expected");
     // the simulation's rules of army 0 for both armies (docs/dev/lockstep-design.md, section 7): a car of one's own
     // army spares its train, and no one fires at the neutrals' trains on its own (factions.cpp's may_target; here also
     // the engine's own test, in case factions.cpp did not take it over: je -> jmp, the neutral is not a target)
@@ -2302,53 +2323,56 @@ void install_mp() {
     const uint8_t own_cars[] = {0x8B, 0x47, 0x28, 0xF6, 0xC4, 0x0C, 0x75, 0x16, 0x8B, 0x46, 0x1C, 0x83, 0x78, 0x10, 0x15,
                                 0x75, 0x0D, 0x6A, 0x00, 0x8B, 0xCE, 0xE8, 0xA6, 0xDE, 0xFB, 0xFF, 0x85, 0xC0, 0x75, 0x25};
     if (patch::check(0x44a120, own_cars, sizeof own_cars)) { patch::write_call(0x44a120, nullptr, 0, reinterpret_cast<void*>(&mp_own_cars), 5, true); ++sim; }
-    else patch::log("mp: Object_FindTarget's test of army 0's cars is not as expected");
+    else mp_hook_missing("Object_FindTarget's test of army 0's cars is not as expected");
     const uint8_t neutral_trains[] = {0x0F, 0x84, 0x8C, 0x01, 0x00, 0x00};   // je 0x44a163 (World flag 2 off)
     if (patch::check(0x449fd1, neutral_trains, sizeof neutral_trains)) {
         const uint8_t never[] = {0xE9, 0x8D, 0x01, 0x00, 0x00, 0x90};          // jmp 0x44a163
         patch::write(0x449fd1, never, sizeof never);
         ++sim;
-    } else patch::log("mp: Object_FindTarget's test of the neutrals' trains is not as expected");
+    } else mp_hook_missing("Object_FindTarget's test of the neutrals' trains is not as expected");
     const uint8_t coupling[] = {0x8B, 0x43, 0x28, 0xF6, 0xC4, 0x0C, 0x74, 0x07};   // ... / je 0x40ad0b
     if (patch::check(0x40acfc, coupling, sizeof coupling)) { patch::write_call(0x40acfc, nullptr, 0, reinterpret_cast<void*>(&mp_coupling_army), 6); ++sim; }
-    else patch::log("mp: Engine_HandleContact's test of army 0's cars is not as expected");
+    else mp_hook_missing("Engine_HandleContact's test of army 0's cars is not as expected");
     // the frame's gate: the simulation always runs, a frame that cannot be drawn is not drawn (g_mp_nodraw)
     const uint8_t gate[] = {0x8B, 0x47, 0x04, 0xA8, 0x08, 0x75, 0x09, 0xF6, 0x87, 0x9C, 0x22, 0x00, 0x00, 0x02, 0x74, 0x0B,
                             0x8B, 0x0D, 0x14, 0x9A, 0x4A, 0x00, 0xF6, 0x01, 0x01, 0x74, 0x19};
     if (patch::check(0x42367a, gate, sizeof gate)) { patch::write_call(0x42367a, nullptr, 0, reinterpret_cast<void*>(&mp_gate), sizeof gate, true); ++fixes; }
-    else patch::log("mp: GameWorld_Run's gate is not as expected - a frame held back would part the games");
+    else mp_hook_missing("GameWorld_Run's gate is not as expected - a frame held back would part the games");
     // the drawing's "army 0": the highlight of the selected unit, the route markers, the units' numbers
     const uint8_t info_player[] = {0x8B, 0x81, 0x20, 0x02, 0x00, 0x00};
     if (patch::check(0x41e8c2, info_player, sizeof info_player)) { patch::write_call(0x41e8c2, nullptr, 0, reinterpret_cast<void*>(&mp_info_player), 6); ++fixes; }
+    else mp_hook_missing("the drawing's player of the selection is not as expected");
     const uint8_t flagman_army0[] = {0x8B, 0x48, 0x28, 0xF6, 0xC5, 0x0C};
     for (uintptr_t site : {uintptr_t(0x408b2a), uintptr_t(0x40bb41)})
         if (patch::check(site, flagman_army0, sizeof flagman_army0)) { patch::write_call(site, nullptr, 0, reinterpret_cast<void*>(&mp_flagman_army), 6); ++fixes; }
+        else mp_hook_missing("a test of the flagman's army 0 is not as expected");
     const uint8_t route1[] = {0x85, 0x70, 0x28, 0x0F, 0x85, 0xB0, 0x01, 0x00, 0x00};   // test [eax+0x28],esi / jne 0x4238e2
     if (patch::check(0x423729, route1, sizeof route1)) { patch::write_call(0x423729, nullptr, 0, reinterpret_cast<void*>(&mp_route1), 9, true); ++fixes; }
+    else mp_hook_missing("the first route markers' test is not as expected");
     const uint8_t route2[] = {0x85, 0x70, 0x28, 0x75, 0x65};                           // test [eax+0x28],esi / jne 0x423a9e
     if (patch::check(0x423a34, route2, sizeof route2)) { patch::write_call(0x423a34, nullptr, 0, reinterpret_cast<void*>(&mp_route2), 5, true); ++fixes; }
+    else mp_hook_missing("the second route markers' test is not as expected");
     const uint8_t info_army0[] = {0x8B, 0x46, 0x28, 0xF6, 0xC4, 0x0C};
     for (uintptr_t site : {uintptr_t(0x44c46c), uintptr_t(0x44c561)})
         if (patch::check(site, info_army0, sizeof info_army0)) { patch::write_call(site, nullptr, 0, reinterpret_cast<void*>(&mp_info_army), 6); ++fixes; }
+        else mp_hook_missing("a test of the units' info of army 0 is not as expected");
     const uint8_t info_hidden_army1[] = {0x81, 0xF9, 0x00, 0x04, 0x00, 0x00};   // cmp ecx,0x400: a mine (VID 0x20000) of army 1 shows no info
     if (patch::check(0x44c282, info_hidden_army1, sizeof info_hidden_army1)) {
         const uint32_t enemy = static_cast<uint32_t>(1 - g_army) << 10;
         patch::write(0x44c284, &enemy, 4);
         ++fixes;
-    }
+    } else mp_hook_missing("the hidden mines' test of army 1 is not as expected");
     // the steps' own pace (run_steps; LOCOFIX_MP_STEPLOCK=1: one step a picture, as before)
     if (!(GetEnvironmentVariableA("LOCOFIX_MP_STEPLOCK", value, sizeof value) && value[0] == '1')) {
-        const uintptr_t run_slot = 0x4756f4 + 3 * 4;   // GameWorld vtable: GameWorld_Run
-        if (*reinterpret_cast<const uintptr_t*>(run_slot) == 0x423550) {
-            LARGE_INTEGER f;
-            QueryPerformanceFrequency(&f);
-            g_qpf = f.QuadPart;
-            g_step_ticks = g_qpf * 16 / 1000;
-            g_run_orig = reinterpret_cast<Run_t>(0x423550);
-            void* run = reinterpret_cast<void*>(&run_steps);
-            patch::write(run_slot, &run, sizeof run);
+        LARGE_INTEGER f;
+        QueryPerformanceFrequency(&f);
+        g_qpf = f.QuadPart;
+        g_step_ticks = g_qpf * 16 / 1000;
+        // GameWorld_Run's slot: run_steps first, the x87 word's guard (fpu_word.cpp) under it before every step
+        if (game_run_hook(RUN_MATCH_STEPS, reinterpret_cast<void*>(&run_steps), reinterpret_cast<uintptr_t*>(&g_run_orig),
+                          "the match's steps (mp)"))
             ++fixes;
-        } else patch::log("mp: GameWorld_Run's vtable slot is not as expected - one step a picture");
+        else mp_hook_missing("GameWorld_Run's vtable slot is not as expected - one step a picture");
     }
     g_factions_enemy_bits = static_cast<uint32_t>(1 - g_army) << 10;   // the four tests factions.cpp took over
     const uint8_t enemy_army1[] = {0x3D, 0x00, 0x04, 0x00, 0x00};   // cmp eax,0x400: "the enemy is army 1" -> the other army
@@ -2357,7 +2381,8 @@ void install_mp() {
             const uint32_t enemy = static_cast<uint32_t>(1 - g_army) << 10;
             patch::write(site + 1, &enemy, 4);
             ++fixes;
-        }
+        } else mp_hook_missing("a test of the enemy army 1 is not as expected");
+    g_mp_installing = false;
     g_on = true;
     patch::log("mp: %d interface checks of army 0 made the local army's here, the enemy tests through factions.cpp (%s); "
                "%d of 3 rules of army 0 for both armies (targeting, coupling)", fixes, g_factions_enemy_bits ? "army 1" : "army 0", sim);

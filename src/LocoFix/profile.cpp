@@ -28,6 +28,7 @@
 // (sampler.cpp) at the first frame.
 #include "profile.h"
 #include "patch.h"
+#include "game_loop.h"
 #include <algorithm>
 #include <cstdio>
 #include <intrin.h>
@@ -333,8 +334,8 @@ void install_profile() {
     g_draw_layer = reinterpret_cast<DrawLayer_t>(
         patch::hook(DRAW_LAYER, draw_layer, sizeof draw_layer, reinterpret_cast<void*>(&DrawLayer_profiled), "World_DrawLayer"));
     if (!g_draw_layer) return;
-    g_scene_target = RUN_CALL_DRAW_SCENE + 5 + *reinterpret_cast<const int32_t*>(call_scene + 1);
-    patch::write_call(RUN_CALL_DRAW_SCENE, nullptr, 0, reinterpret_cast<void*>(&DrawScene_profiled), 5);
+    if (!game_scene_hook(SCENE_PROFILE, reinterpret_cast<void*>(&DrawScene_profiled), &g_scene_target, "the profiler"))
+        patch::log("the profiler: the scene's time not measured");
     // sub esp,0x7c / mov eax,[esp+0x80]
     const uint8_t surface_lock[] = {0x83, 0xEC, 0x7C, 0x8B, 0x84, 0x24, 0x80, 0x00, 0x00, 0x00};
     g_surface_lock = reinterpret_cast<SurfaceLock_t>(

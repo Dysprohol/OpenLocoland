@@ -39,6 +39,7 @@
 // input state is the recorded one, whatever the mouse does. LOCOFIX_DET_HUMAN=1 (test.cpp) lets the real mouse
 // and keyboard play the game in test mode, for a recorded game played by hand.
 // Nothing of this runs outside test mode.
+#include "game_loop.h"
 #include "patch.h"
 
 #include <algorithm>
@@ -64,7 +65,7 @@ namespace {
 constexpr uintptr_t G_WORLD = 0x4a9d38, G_GAME_TIME = 0x4a9d64, G_REAL_TIME = 0x4a9d68, CRT_HOLDRAND = 0x47fa6c;
 constexpr uintptr_t GAME_STEP = 0x41f3a0, GAME_STEP_TIME = 0x41f3b3, LEVEL_LOAD_REAL_TIME = 0x41df11;
 constexpr uintptr_t SHOW_LOADING_FRAME = 0x40f780;
-constexpr uintptr_t CRT_RAND = 0x456efc, DRAW_SCENE = 0x40f0c0, RUN_CALL_DRAW_SCENE = 0x423a0f;
+constexpr uintptr_t CRT_RAND = 0x456efc, DRAW_SCENE = 0x40f0c0;
 constexpr uintptr_t SOUND_PICK = 0x4434e0, SOUND_PICK_END = 0x443550, SOUND_PROCESS = 0x444950, SOUND_PROCESS_END = 0x444d60;
 constexpr size_t WORLD_FLAGS = 0x04, WORLD_LEVEL_FILE = 0x14, WORLD_LAYERS = 0x4c, WORLD_PLAYERS = 0x220;
 constexpr size_t SCRIPT_SYMBOL_COUNT = 0x14c + 0x14, SCRIPT_SYMBOLS = 0x14c + 0x1c, SCRIPT_STACK = 0x14c + 0x0c;
@@ -208,10 +209,11 @@ int __cdecl rand_det() {
 }
 
 using DrawScene_t = void(__fastcall*)(void* g, void* edx, int draw);
+uintptr_t g_scene_next = DRAW_SCENE;   // the next of the scene's chain (game_loop.h): Graphics_DrawScene
 void __fastcall DrawScene_det(void* g, void* edx, int draw) {
     det_mark(12);
     ++g_in_scene;
-    if (!g_nodraw && !g_mp_nodraw) reinterpret_cast<DrawScene_t>(DRAW_SCENE)(g, edx, draw);
+    if (!g_nodraw && !g_mp_nodraw) reinterpret_cast<DrawScene_t>(g_scene_next)(g, edx, draw);
     --g_in_scene;
     det_mark(13);
 }
@@ -1110,6 +1112,15 @@ DET_WRAP(3)
 DET_WRAP(4)
 
 // test.cpp's install_test_mode (test mode only).
+bool mp_installing();                  // mp.cpp: install_mp is running - every part of the match must go in
+void mp_hook_missing(const char* what);   // mp.cpp: the match will not start, with this reason
+
+// A part of the probe that could not go in: a line in LocoFix.log; in a match it stops the match from starting.
+void det_missing(const char* what) {
+    patch::log("test: determinism probe - %s", what);
+    if (mp_installing()) mp_hook_missing(what);
+}
+
 void install_determinism() {
     static bool installed = false;   // test mode and the network mode (mp.cpp) can both ask for it
     if (installed) return;
@@ -1144,7 +1155,7 @@ void install_determinism() {
             patch::write_call(0x414791, nullptr, 0, reinterpret_cast<void*>(&det_coop), 5);
             patch::log("test: determinism probe - SetCooperativeLevel with DDSCL_FPUPRESERVE");
         } else {
-            patch::log("test: determinism probe - SetCooperativeLevel is not as expected, no DDSCL_FPUPRESERVE");
+            det_missing("SetCooperativeLevel is not as expected, no DDSCL_FPUPRESERVE");
         }
     }
     g_ui_fix = GetEnvironmentVariableA("LOCOFIX_DET_UIFIX", opt, sizeof opt) && opt[0] == '1';
@@ -1193,7 +1204,7 @@ void install_determinism() {
         if (patch::check(0x4371cf, civ_vtable, sizeof civ_vtable))
             patch::write_call(0x4371cf, nullptr, 0, reinterpret_cast<void*>(&det_civ_construct), 6);
         else
-            patch::log("test: determinism probe - CivRobot_Construct is not as expected, no CIVFIX");
+            det_missing("CivRobot_Construct is not as expected, no CIVFIX");
     }
     char jit[32] = {};
     const bool jitter = GetEnvironmentVariableA("LOCOFIX_DET_HEAPJIT", jit, sizeof jit) != 0;
@@ -1205,6 +1216,7 @@ void install_determinism() {
         const uint8_t alloc_start[] = {0xA1, 0x08, 0x40, 0x5D, 0x00};
         g_heap_alloc = reinterpret_cast<HeapAlloc_t>(patch::hook(0x459690, alloc_start, sizeof alloc_start,
                                                                   reinterpret_cast<void*>(&heap_alloc_jitter), "_heap_alloc (determinism)"));
+        if (!g_heap_alloc) det_missing("_heap_alloc is not as expected");
     }
     if (GetEnvironmentVariableA("LOCOFIX_DET_HEAP", opt, sizeof opt)) {
         // the game's heap shifted: blocks of the game's own allocator (crt_new), every other one freed again, so the
@@ -1226,7 +1238,7 @@ void install_determinism() {
                                  0xD7, 0xA3, 0x68, 0x9D, 0x4A, 0x00, 0xA1, 0x64, 0x9D, 0x4A, 0x00, 0x83, 0xFE,
                                  0x47, 0xA3, 0x60, 0x9D, 0x4A, 0x00, 0x76, 0x05, 0xBE, 0x47, 0x00, 0x00, 0x00};
     if (!patch::check(GAME_STEP_TIME, step_time, sizeof step_time)) {
-        patch::log("test: determinism probe - Game_Step is not as expected, nothing done");
+        det_missing("Game_Step is not as expected, nothing done");
         return;
     }
     uint8_t code[sizeof step_time];
@@ -1245,12 +1257,12 @@ void install_determinism() {
         const uint8_t nop[] = {0x90};
         patch::write_call(0x41d1a9, nullptr, 0, reinterpret_cast<void*>(&det_level_start), 6);
         (void)nop;
-    }
+    } else det_missing("the level load's start is not as expected");
     if (patch::check(LEVEL_LOAD_REAL_TIME, real_start, sizeof real_start)) {
         uint8_t mov[6] = {0xB8, 0, 0, 0, 0, 0x90};   // mov eax, REAL_TIME_START
         std::memcpy(mov + 1, &REAL_TIME_START, 4);
         patch::write(LEVEL_LOAD_REAL_TIME, mov, sizeof mov);
-    }
+    } else det_missing("the level load's real time is not as expected");
     // Graphics_ShowLoadingFrame: while a level loads it sets g_realTime to the wall clock and draws a frame of the
     // loading picture whenever the picture's frame time has passed - so what that frame does (LocoFix's frame hooks)
     // falls at a point of the load that depends on how fast the load ran, and with it the order of the load's
@@ -1259,14 +1271,12 @@ void install_determinism() {
     if (patch::check(SHOW_LOADING_FRAME, loading_start, sizeof loading_start)) {
         const uint8_t ret4[] = {0xC2, 0x04, 0x00};
         patch::write(SHOW_LOADING_FRAME, ret4, sizeof ret4);
-    }
+    } else det_missing("Graphics_ShowLoadingFrame is not as expected");
     const uint8_t rand_start[] = {0xA1, 0x6C, 0xFA, 0x47, 0x00};
-    patch::redirect(CRT_RAND, rand_start, sizeof rand_start, reinterpret_cast<void*>(&rand_det), "rand (determinism)");
-    const uint8_t call_scene[] = {0xE8, 0xAC, 0xB6, 0xFE, 0xFF};
-    if (patch::check(RUN_CALL_DRAW_SCENE, call_scene, sizeof call_scene))
-        patch::write_call(RUN_CALL_DRAW_SCENE, nullptr, 0, reinterpret_cast<void*>(&DrawScene_det), 5);
-    else
-        patch::log("test: determinism probe - the call of Graphics_DrawScene is someone else's, view calls not told apart");
+    if (!patch::redirect(CRT_RAND, rand_start, sizeof rand_start, reinterpret_cast<void*>(&rand_det), "rand (determinism)"))
+        det_missing("rand is not as expected");
+    if (!game_scene_hook(SCENE_MATCH, reinterpret_cast<void*>(&DrawScene_det), &g_scene_next, "the determinism probe"))
+        det_missing("the call of Graphics_DrawScene is someone else's, view calls not told apart");
     g_watch = GetEnvironmentVariableA("LOCOFIX_DET_WATCH", opt, sizeof opt) && (opt[0] == '1' || opt[0] == '2');
     g_watch_all = g_watch && opt[0] == '2';
     g_watch_noscene = GetEnvironmentVariableA("LOCOFIX_DET_INPUTWATCH_NOSCENE", opt, sizeof opt) && opt[0] == '1';
@@ -1300,7 +1310,11 @@ void install_determinism() {
             const int32_t rel = static_cast<int32_t>(g_det_target[i] - (sites[i] + 5));
             std::memcpy(call + 1, &rel, 4);
             if (patch::check(sites[i], call, sizeof call)) patch::write_call(sites[i], nullptr, 0, stubs[i], 5);
-            else patch::log("test: determinism probe - the call at %08x is not as expected", static_cast<unsigned>(sites[i]));
+            else {
+                char what[64];
+                std::snprintf(what, sizeof what, "the call at %08x is not as expected", static_cast<unsigned>(sites[i]));
+                det_missing(what);
+            }
         }
         const uintptr_t slot = 0x4758c4 + 6 * 4;   // Player vtable: HandleInput
         g_det_target[4] = *reinterpret_cast<const uintptr_t*>(slot);
@@ -1310,6 +1324,7 @@ void install_determinism() {
     const uint8_t step_start[] = {0x83, 0xEC, 0x28, 0x53, 0x55, 0x56, 0x57};
     g_game_step = reinterpret_cast<GameStep_t>(
         patch::hook(GAME_STEP, step_start, sizeof step_start, reinterpret_cast<void*>(&GameStep_det), "Game_Step (determinism)"));
+    if (!g_game_step) det_missing("Game_Step's start is not as expected");
     patch::log("test: determinism probe - fixed step %d ms, real time from %u, view random numbers %s, steps to %s; "
                "draw %s, army %d, fpu %d, orders %d, watch %d, input watch %d, rec %d, play %d, poison %d", g_step_ms, REAL_TIME_START,
                g_split ? "split off" : "shared", file.c_str(), g_nodraw ? "off" : "on", g_det_army, g_fpu_cw, g_order_count,
