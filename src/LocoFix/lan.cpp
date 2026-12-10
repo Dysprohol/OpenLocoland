@@ -61,6 +61,7 @@
 std::string mp_game_version();                       // mp.cpp: this build (LocoFix.dll, Locoland.exe)
 std::string mp_map_hash(const std::string& map);     // mp.cpp: the map and its script, as the handshake has them
 bool restart_args(const std::string& args);          // restart.cpp: the game again with these switches
+void mp_enable_dep();                                // mp.cpp: DEP for this process, before the first socket
 
 namespace {
 
@@ -683,6 +684,7 @@ bool host(const std::string& password, const std::string& port_in, int map, int 
     if (why.empty() && (speed < 5 || speed > 20 || !money_ok(money))) why = "speed 0.5-2.0, money 0-20000 by 50";
     if (!why.empty()) return refuse(why);
     cancel();
+    mp_enable_dep();
     wsa_start();
     auto g = std::make_shared<Game>();
     g->hosting = true;
@@ -708,6 +710,7 @@ bool join(const std::string& address_in, const std::string& password) {
     const std::string why = check_password(password);
     if (!why.empty()) return refuse(why);
     cancel();
+    mp_enable_dep();
     wsa_start();
     auto g = std::make_shared<Game>();
     g->host = h, g->port = std::atoi(port.c_str()), g->password = password;

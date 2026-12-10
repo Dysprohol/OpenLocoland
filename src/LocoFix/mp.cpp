@@ -2405,6 +2405,13 @@ void heap_check(unsigned step) {
 
 void mp_dep_test(unsigned step) { dep_test(step); heap_test(step); heap_check(step); }
 
+// DEP for this process, once: the match's (install_mp) and the menu's before HOST GAME / JOIN GAME open their first
+// socket (lan.cpp) - the lobby's parser reads a stranger's bytes before any password is proved.
+void mp_enable_dep() {
+    static bool done = false;
+    if (!done) { done = true; enable_dep(); }
+}
+
 void install_mp() {
     std::string army, host, join, seed, logname;
     if (!patch::take_switch("--mp-army", nullptr, &army)) return;
@@ -2441,7 +2448,7 @@ void install_mp() {
         g_match_money = v < 0 ? 0 : v > 20000 ? 20000 : v;
     }
     g_seed_text = seed;
-    if (g_net) enable_dep();   // before the first byte from the other machine
+    if (g_net) mp_enable_dep();   // before the first byte from the other machine
     g_mp_register_class = *reinterpret_cast<decltype(g_mp_register_class)*>(IAT_REGISTER_CLASS);
     void* register_class = reinterpret_cast<void*>(&mp_register_class);
     patch::write(IAT_REGISTER_CLASS, &register_class, sizeof register_class);   // the game runs without focus too
