@@ -557,7 +557,24 @@ map's track should still stay within 7500 px (the crossing grid).
 **The map's frame.** The camera of a held level goes 300 px past the map (times the editor's interface
 size, editor-ui.md), where nothing is drawn;
 the outside gets a dim 32 px grid and the map's edge a frame, so an empty map stands out - the track
-out there stays visible between the lines.
+out there stays visible between the lines. The tools of the ground and the liquids keep to one rule there
+(`on_frame`, `frame_cell_y`, `frame_tile_rows`, `keep_on_frame` in editor_edit.cpp; 2026-12-10, the maintainer
+and paulevs's reports): the ground stands its level over the frame ("A new map"), so the map's first rows are
+drawn over the top line, out of sight in play, and at the bottom a band shows the last row going on down to the
+line. A dab, click or drag of Ground height, Paint or Water off the frame does nothing (over the top line too);
+in the band it is the last row's - the Water tool's cells there are that row's, its tiles and a sheet's go into
+the squares past the map whose drawn part is over the frame (as a rising sheet's did, `flood_rows`), and the
+Ground height brush is drawn round the cursor there. A region (the Region tool's rectangle, a Water stroke's
+splash region, a sheet's) and a liquid's effect marks stand on the frame, and a drag that ends off it puts them
+back on its edge. The parts of the liquids' tiles past the frame are painted black under its lines: a tile is a
+128 px square drawn wherever the picture under it is lower than its level, and past the picture there is none.
+An empty Water stroke no longer takes another kind's splash region of the same splashes (a light water stroke
+begun in a swamp sheet took its rain region). Checked in the test rig (a 1024 x 768 map at 70 with a whole-map
+swamp at 65; the same steps before and after): over the top line Paint 481 x 31 px, Ground height 5 cells, Water
+454 cells, 4 tiles and 7 effect marks before - nothing after; in the band Water 42 cells and 4 tiles before, 146
+cells and 8 tiles (4 in the squares past the map) after; a region dragged across the bottom line stood at
+750,840 on a 768 map before, inside after; effect marks and regions off the frame 8 before, 0 after; the map
+saved, loaded and saved again the same bytes.
 
 **The armies' colours.** The colours of the armies are not in `objects.res`: the mission script sets
 them when the level starts (`SetArmyGamma()` of `maps\script\setarmygamma.lgc`, called by

@@ -2668,6 +2668,11 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       REPAIR POINT OF YOURS - THE TRAIN GOES TO CAPTURE ONE!" when it sends the train to a neutral one, "NO REPAIR
       POINT OF YOURS!" when there is none to go to; before, R did nothing there without a word (`[Editor]
       PlayRepairCapture`, `PlayRepairNone`, every pack; not in a network match).
+  261. The map's edges keep one rule for the tools of the ground and the liquids (editor-ground.md "The map's
+      frame"; the maintainer and paulevs, 2026-12-10). Paint, Ground height and Water worked up to the ground's
+      level over the top line and laid water and its effect marks there, Water laid nothing in the band at the
+      bottom, and a region could be made or dragged past the map. Now nothing works off the frame, the band is
+      the last row's, regions and effect marks stay on the frame, and the liquids' tiles are not drawn past it.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

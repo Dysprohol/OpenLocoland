@@ -338,7 +338,10 @@ What you see:
 
 - **The map**, as its author made it, standing still. Nothing moves and no script runs while you edit.
   Around the map is a dim grid, and the map's edge has a frame. You can scroll 300 px past the edge,
-  more with a bigger **EDITOR INTERFACE**, and lay track out there.
+  more with a bigger **EDITOR INTERFACE**, and lay track out there. The ground and water tools work only
+  inside the frame. The ground stands a little above it, so its last row carries on in a band down to the
+  bottom line. A brush in that band changes the last row, and water fills it. Regions and the water's
+  bubbles and smoke stay inside the frame.
 - **The bar** at the bottom, in the look of the game's state bar. Tools 1 - 0 sit in its slots, more
   tools in the **strip** above it. The chosen tool is framed and has a **row** of its own settings
   above the strip: the kind of rail and its ramp, or the gravel bed, for Track; the textures for Paint

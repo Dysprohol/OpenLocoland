@@ -2447,6 +2447,55 @@ void map_point(POINT p, uint8_t* vid, float& x, float& y, float& z) {
     y = screen_y + z;
 }
 
+// ---- the map's edges for the tools of the ground and the liquids (2026-12-10) ----
+//
+// The picture and every object are drawn in screen coordinates - a ground point (x, y, z) at (x, y - z) -, and the
+// map's frame is the map at z 0 (editor-ground.md "The map's frame"). So the ground stands its level over the frame:
+// at the bottom a band of screen rows between the last row's ground and the frame's line shows that row's ground
+// going on (as high as the ground there, 70 px on a new map), and at the top the map's first rows are drawn over the
+// frame, out of sight of the played game. One rule for the tools of the ground and the liquids (it was a patch a
+// tool: cursor_cell's band for Ground height, flood_rows for a rising sheet; the Water tool laid neither cells nor
+// tiles in the band and worked 70 px over the top line, the Region tool made a region past the map; the
+// maintainer and hud-strip's report, 2026-12-10):
+// - the frame on the screen is where they work: a dab or a click over the top line, or beside the map, does nothing;
+// - the band at the bottom is the last row's: its cells are the last row's (frame_cell), and the tiles of a sheet or a
+//   lake go into the squares past the map whose drawn part is over the frame (frame_tile_rows);
+// - a region and a liquid's effect marks stand on the frame (keep_on_frame).
+bool on_frame(float sx, float sy) {
+    return grid() && sx >= 0 && sy >= 0 && sx < grid_width() * 8.0f && sy < grid_height() * 8.0f;
+}
+
+// The rows of the 128 grid a kind's tiles at `level` may lie in: those of the map and those past its last row that are
+// drawn over the frame (a tile at level z is drawn z px higher).
+int frame_tile_rows(int level) { return (grid_height() * 8 - 1 + (std::max)(0, level)) / 128 + 1; }
+
+// The screen row the last row's ground is drawn at in the column of sx: below it, down to the frame, the band.
+float last_row_screen(float sx) {
+    const int cx = (std::max)(0, (std::min)(grid_width() - 1, static_cast<int>(std::floor(sx / 8))));
+    return (grid_height() - 1) * 8 + 4.0f - ground_cell(cx, grid_height() - 1);
+}
+
+// A screen point of a brush as the cells see it: in the band, the last row's.
+float frame_cell_y(float sx, float sy) { return grid() ? (std::min)(sy, last_row_screen(sx)) : sy; }
+
+// An object's point on the screen kept on the frame: true when it had to move.
+bool keep_on_frame(uint8_t* o) {
+    if (!grid() || !o) return false;
+    const float x = at<float>(o, O_X), z = at<float>(o, O_Z), sy = at<float>(o, O_Y) - z;
+    const float nx = (std::max)(0.0f, (std::min)(grid_width() * 8.0f - 1, x)), ny = (std::max)(0.0f, (std::min)(grid_height() * 8.0f - 1, sy));
+    if (nx == x && ny == sy) return false;
+    reinterpret_cast<MoveTo_t>(OBJECT_MOVE_TO)(o, nullptr, nx, ny + z, z);
+    return true;
+}
+
+// A liquid's effect mark: the bubbles, smoke or steam the Water tool lays over its water.
+bool is_liquid_mark(uint8_t* o) {
+    const int n = nvid_of(o);
+    for (const WaterKind& k : WATER_KINDS)
+        if (n == k.effect || (k.second && n == k.second)) return true;
+    return false;
+}
+
 bool liftable(uint8_t* o);   // the height of an object, below
 float lift_of(uint8_t* o);
 
@@ -3898,6 +3947,8 @@ void end_drag() {
                 patch::log("edit: region moved %d levels - its fog now %d-%d", dz, s.fog_low + dz, s.fog_high + dz);
             }
         }
+        for (uint8_t* r : g_drag.objects)   // a region or a liquid's mark stays on the frame (the map's edges)
+            if (is_region(r) || is_liquid_mark(r)) keep_on_frame(r);
         commit({"OpMove", "move"}, g_drag.objects, g_drag.before);
         MESSAGE("MsgMoved", "moved VID %d to %.0f,%.0f,%.0f", nvid_of(o), at<float>(o, O_X), at<float>(o, O_Y), at<float>(o, O_Z));
     }
@@ -8722,6 +8773,11 @@ bool start_height_stroke(bool right) {
         }
         if (!ground_paintable(true) && ground_prepare_failed()) return false;   // it said MsgGroundNoMemory
     }
+    {
+        float sx, sy;
+        mouse_on_map(sx, sy);
+        if (grid() && !on_frame(sx, sy)) return false;   // over the top line or beside the map (the map's edges)
+    }
     g_stroke = Stroke();
     g_stroke.active = true;
     stroke_timing_begin();
@@ -8954,6 +9010,14 @@ void height_step(bool again = false) {
         return;
     }
     float x, y;
+    {
+        float sx, sy;
+        mouse_on_map(sx, sy);
+        if (!on_frame(sx, sy)) {   // off the frame (the map's edges): nothing, and the way back on begins anew
+            g_stroke.gap = true;
+            return;
+        }
+    }
     const rail::Cell centre = cursor_cell(x, y);
     if (centre == g_stroke.last && !again) return;
     const rail::Cell from = g_stroke.last;
@@ -9737,7 +9801,7 @@ void water_dab_squares(float sx, float sy, float r, int level, const std::set<st
     const auto a = tile_square(sx - r, sy - r, level), b = tile_square(sx + r, sy + r, level);
     for (int j = a.second; j <= b.second; ++j)
         for (int i = a.first; i <= b.first; ++i) {
-            if (i < 0 || j < 0 || i * 128 >= grid_width() * 8 || j * 128 >= grid_height() * 8 || tiles.count({i, j})) continue;
+            if (i < 0 || j < 0 || i * 128 >= grid_width() * 8 || j >= frame_tile_rows(level) || tiles.count({i, j})) continue;
             f(i, j, others.count({i, j}) > 0);
         }
 }
@@ -9936,6 +10000,7 @@ void ground_dab(float sx, float sy, bool first) {
         if (g_gstroke.erase && g_gstroke.decals) take_beds_near(sx, sy, r);   // loose beds too
         return;
     }
+    if (!on_frame(sx, sy)) return;   // over the top line or beside the map: nothing (the map's edges)
     if (!g_gstroke.water) {
         ground_paint(sx, sy, r, g_texture, g_gstroke.erase, g_paint_strength / static_cast<float>(MAX_STRENGTH), g_paint_hard, grid(),
                      grid_width(), grid_height());
@@ -9949,6 +10014,7 @@ void ground_dab(float sx, float sy, bool first) {
     const int cx0 = (std::max)(0, static_cast<int>((sx - r) / 8)), cx1 = (std::min)(grid_width() - 1, static_cast<int>((sx + r) / 8));
     const int cy0 = (std::max)(0, static_cast<int>((sy - r) / 8)), cy1 = (std::min)(grid_height() - 1, static_cast<int>((sy + r + 240) / 8));
     std::set<rail::Cell> back_now;   // the right button: the cells this dab gave back
+    const float cell_sy = frame_cell_y(sx, sy);   // in the band at the bottom, the last row's (the map's edges)
     for (int cy = cy0; cy <= cy1; ++cy)
         for (int cx = cx0; cx <= cx1; ++cx) {
             const rail::Cell c{cx, cy};
@@ -9962,7 +10028,7 @@ void ground_dab(float sx, float sy, bool first) {
                 const int over = liquid_over(cx * 8 + 4.0f, cy * 8 + 4.0f - original);
                 land = over >= 0 && original < over;
             }
-            const float d = std::hypot(cx * 8 + 4 - sx, cy * 8 + 4 - (land ? g_gstroke.land.level : original) - sy) / r;
+            const float d = std::hypot(cx * 8 + 4 - sx, cy * 8 + 4 - (land ? g_gstroke.land.level : original) - cell_sy) / r;
             if (d >= 1) continue;
             short want = now;
             if (land) want = static_cast<short>((std::max)(static_cast<int>(now), g_gstroke.land.level));
@@ -10066,7 +10132,7 @@ void end_ground_stroke() {
                         places.push_back({x + (random_below(1001) - 500) / 1000.0f * s * 0.6f, y + (random_below(1001) - 500) / 1000.0f * s * 0.6f});
                 for (const auto& place : places) {
                     const float px = place.first, py = place.second;
-                    if (!under_water(px, py, level, 3)) continue;
+                    if (!on_frame(px, py) || !under_water(px, py, level, 3)) continue;   // on the frame (the map's edges)
                     bool close_by = false;
                     for_each_object([&](uint8_t* o) {
                         if (!close_by && !removed(o) && nvid_of(o) == e.first &&
@@ -10097,6 +10163,15 @@ void end_ground_stroke() {
                 t = (std::min)(t, ry - hh);
                 r = (std::max)(r, rx + hw);
                 b = (std::max)(b, ry + hh);
+            }
+            // its rectangle on the frame (the map's edges): a stroke along the edge set it past the map
+            l = (std::max)(0.0f, l);
+            t = (std::max)(0.0f, t);
+            r = (std::min)(grid_width() * 8.0f - 1, r);
+            b = (std::min)(grid_height() * 8.0f - 1, b);
+            if (r < l) r = l;
+            if (b < t) b = t;
+            if (region) {
                 reinterpret_cast<MoveTo_t>(OBJECT_MOVE_TO)(region, nullptr, (l + r) / 2, (t + b) / 2 + level, static_cast<float>(level));
             } else if ((region = create(VID_REGION, (l + r) / 2, (t + b) / 2 + level, static_cast<float>(level), 0, 0)) != nullptr) {
                 add(region);
@@ -10149,9 +10224,13 @@ void end_ground_stroke() {
         for (const WaterKind& w : WATER_KINDS) {
             const int l = g_gstroke.levels.count(w.nvid) ? g_gstroke.levels[w.nvid] : -1;
             if (l < 0) continue;
+            // the region is the splash's: another kind with the same splashes at that level keeps it (an empty stroke
+            // of light water begun in a swamp took the swamp's rain region, 2026-12-10)
             bool left = false;
             for_each_object([&](uint8_t* o) {
-                if (!left && !removed(o) && nvid_of(o) == w.nvid) left = true;
+                if (left || removed(o) || !is_water_tile(nvid_of(o))) return;
+                for (const WaterKind& v : WATER_KINDS)
+                    if (v.nvid == nvid_of(o) && v.splash == w.splash && std::fabs(at<float>(o, O_Z) - l) < 2) left = true;
             });
             if (left) continue;
             std::vector<uint8_t*> regions;
@@ -10347,8 +10426,18 @@ void lay_sheet(float l, float t, float r, float b, bool away);   // below
 
 void finish_region(float sx, float sy) {
     g_region_drag = false;
-    const float l = (std::min)(sx, static_cast<float>(g_region_start.x)), r = (std::max)(sx, static_cast<float>(g_region_start.x));
-    const float t = (std::min)(sy, static_cast<float>(g_region_start.y)), b = (std::max)(sy, static_cast<float>(g_region_start.y));
+    float l = (std::min)(sx, static_cast<float>(g_region_start.x)), r = (std::max)(sx, static_cast<float>(g_region_start.x));
+    float t = (std::min)(sy, static_cast<float>(g_region_start.y)), b = (std::max)(sy, static_cast<float>(g_region_start.y));
+    if (grid()) {   // the rectangle on the frame (the map's edges): a region or a sheet past the map is no part of it
+        l = (std::max)(0.0f, l);
+        t = (std::max)(0.0f, t);
+        r = (std::min)(grid_width() * 8.0f - 1, r);
+        b = (std::min)(grid_height() * 8.0f - 1, b);
+        if (r < l || b < t) {
+            MESSAGE("MsgRegionSmall", "a region: drag its rectangle (16 px at least)");
+            return;
+        }
+    }
     if (g_region_kind > 0) {   // a sheet of water or lava over the rectangle (the missions' way)
         lay_sheet(l, t, r, b, shift_down());
         return;
@@ -10448,7 +10537,7 @@ void lay_sheet(float l, float t, float r, float b, bool away) {
         if (nvid_of(o) == k->nvid) mine_at[q] = o;
         (nvid_of(o) == k->nvid ? mine : others).insert(q);
     });
-    const int qw = (grid_width() * 8 + 127) / 128, qh = (grid_height() * 8 + 127) / 128;
+    const int qw = (grid_width() * 8 + 127) / 128, qh = frame_tile_rows(level);   // with the band's (the map's edges)
     unsigned made = 0, gone = 0;
     for (int j = (std::max)(0, a.second); j <= (std::min)(qh - 1, z.second); ++j)
         for (int i = (std::max)(0, a.first); i <= (std::min)(qw - 1, z.first); ++i) {
@@ -10476,6 +10565,7 @@ void lay_sheet(float l, float t, float r, float b, bool away) {
     if (!away && made && !region) {   // the kind's splash region, as the missions have it
         const float cx = (l + r) / 2, cy = (t + b) / 2;
         if ((region = create(sheet_region_vid(*k), cx, cy + level + 1, static_cast<float>(level + 1), 0, 0)) != nullptr) {
+            keep_on_frame(region);   // the map's edges
             at<float>(region, RG_WIDTH) = 32;
             at<float>(region, RG_HEIGHT) = 32;
             at<uint32_t>(region, RG_FLAGS) |= 8u;
@@ -10589,7 +10679,7 @@ const WaterKind* water_kind(int nvid) {
 }
 
 // The squares of the 128 grid the sheet of a flood rising to `to` must cover: the map's and the rows below it.
-int flood_rows(int to) { return (grid_height() * 8 - 1 + (std::max)(0, to)) / 128 + 1; }
+int flood_rows(int to) { return frame_tile_rows(to); }   // the map's edges
 
 }  // namespace
 
@@ -16496,13 +16586,18 @@ void draw_ground_tool(bool heights) {
     if (heights) {
         const std::set<rail::Cell> track = g_stroke.active ? g_stroke.track : g_track_covered ? std::set<rail::Cell>() : track_cells();
         const int reach = g_radius;   // the brush's cells (the contours show the rest)
+        // in the band at the bottom (the map's edges) the brush is drawn round the cursor: the band's rows past the
+        // last one are that row's ground going on, drawn down to the frame (the stroke changes the last row)
+        const int gh = grid_height();
+        const int centre_row = c.second == gh - 1 && y >= gh * 8.0f ? static_cast<int>(std::floor(y / 8)) : c.second;
         for (int dy = -reach; dy <= reach; ++dy)
             for (int dx = -reach; dx <= reach; ++dx) {
-                const int cx = c.first + dx, cy = c.second + dy;
-                if (cx < 0 || cx >= grid_width() || cy < 0 || cy >= grid_height()) continue;
-                const int z = ground_cell(cx, cy);
+                const int cx = c.first + dx, cy = centre_row + dy;
+                if (cx < 0 || cx >= grid_width() || cy < 0) continue;
+                const int z = ground_cell(cx, (std::min)(cy, gh - 1));
+                if (cy >= gh && cy * 8 + 4 - z >= gh * 8) continue;   // past the band: below the frame
                 const bool in = dx * dx + dy * dy <= g_radius * g_radius;
-                const uint32_t rgb = track.count({cx, cy}) ? 0x808080 : level_colour(z);
+                const uint32_t rgb = track.count({cx, (std::min)(cy, gh - 1)}) ? 0x808080 : level_colour(z);
                 if (!in) continue;
                 const float sx = cx * 8 + 4 - cam_x, sy = cy * 8 + 4 - z - cam_y;
                 fill(graphics(), nullptr, sx - 2, sy - 2, sx + 2, sy + 2, 0xc0000000u | rgb);
@@ -16603,6 +16698,7 @@ void draw_paint_tool() {
             if (!stroke) split_water_squares(water, k.nvid, tiles, others);
             float sx, sy;
             mouse_on_map(sx, sy);
+            const bool here = on_frame(sx, sy);   // off it a dab does nothing, nothing outlined (the map's edges)
             uint8_t* w = world();
             const float cam_x = at<float>(w, W_CAMERA_X), cam_y = at<float>(w, W_CAMERA_Y);
             FillBatch batch;
@@ -16614,7 +16710,7 @@ void draw_paint_tool() {
             };
             water_dab_squares(sx, sy, r, stroke ? g_gstroke.level : water_stroke_level(k, water), stroke ? g_gstroke.tiles : tiles,
                               stroke ? g_gstroke.others : others, [&](int i, int j, bool taken) {
-                                  if (!taken) return;
+                                  if (!taken || !here) return;
                                   ++replaced;
                                   const auto in = water.kinds.find({i, j});
                                   if (in == water.kinds.end()) return;
@@ -21709,6 +21805,27 @@ void draw_map_frame() {
         for (float x = std::ceil((x0 + cam_x) / 32) * 32 - cam_x; x < x1; x += 32) fill(graphics(), nullptr, x, y0, x + 1, y1, 0x50607080);
         for (float y = std::ceil((y0 + cam_y) / 32) * 32 - cam_y; y < y1; y += 32) fill(graphics(), nullptr, x0, y, x1, y + 1, 0x50607080);
     };
+    // A liquid's tile is a 128 px square drawn wherever the picture under it is lower than its level, and off the
+    // picture there is no picture: the tiles of the first and the last rows (and of the band's squares past the last,
+    // the map's edges) showed in the black past the frame, up to their level over the top line and the rest of the
+    // square under the bottom one. The parts of the tiles off the frame are put back to the black here, before its
+    // lines; in a played map the view stops at the map's edges (2026-12-10).
+    for_each_object([&](uint8_t* o) {
+        if (removed(o) || !is_water_tile(nvid_of(o))) return;
+        const float x0 = at<float>(o, O_X) - 64 - cam_x, y0 = at<float>(o, O_Y) - at<float>(o, O_Z) - 64 - cam_y, x1 = x0 + 128, y1 = y0 + 128;
+        if (x1 <= v.l || x0 >= v.r || y1 <= v.t || y0 >= v.b) return;
+        auto black = [&](float a, float b2, float c, float d) {
+            a = (std::max)(a, v.l);
+            b2 = (std::max)(b2, v.t);
+            c = (std::min)(c, v.r);
+            d = (std::min)(d, v.b);
+            if (a < c && b2 < d) fill(graphics(), nullptr, a, b2, c, d, 0xff000000u);
+        };
+        if (y0 < t) black(x0, y0, x1, (std::min)(y1, t));
+        if (y1 > b) black(x0, (std::max)(y0, b), x1, y1);
+        if (x0 < l) black(x0, (std::max)(y0, t), (std::min)(x1, l), (std::min)(y1, b));
+        if (x1 > r) black((std::max)(x0, r), (std::max)(y0, t), x1, (std::min)(y1, b));
+    });
     outside(v.l, v.t, v.r, t);   // above the map
     outside(v.l, b, v.r, v.b);   // below
     outside(v.l, t, l, b);       // left
