@@ -50,10 +50,14 @@ that does not begin `HELLO OL-LAN ` ends the connection at its first wrong byte,
 within 15 s; otherwise the connection is closed. When all 32 places are taken, a newcomer still gets one if some
 handshake without the right password comes from an address that connected more often in the last 20-40 s than the
 newcomer's: the oldest of that address's is closed for it. A player connects once, a stranger who holds places must
-connect again and again (2 s each), so the player always gets in and the stranger only waits for a free place; a
-handshake that gave the right password is never closed for anyone. The first joiner to finish its handshake is the
-match; the others' connections are closed then. So one who connects again and again, sends slowly, or holds every
-place from many addresses keeps no other player out. The joiner waits up to 30 s for CHALLENGE, then 15 s
+connect again and again (2 s each), so the player gets in and the stranger only waits for a free place. A handshake
+that gave the right password is never closed for anyone, nor one in the 8 s after its right HELLO, while its joiner
+derives the key from the password (a player who pressed JOIN twice has a count of 2 and was closed for strangers of
+1 while it was still counting). The first joiner to finish its handshake is the match; the others' connections are
+closed then. So one who connects again and again, sends slowly, or holds every place from a few addresses keeps no
+other player out. A known limit of the experimental version: a stranger who connects from many addresses (some 80 or
+more), each no more often than a player (once in 40 s), can still hold every place, and the player then waits for
+one to come free. The joiner waits up to 30 s for CHALLENGE, then 15 s
 for each line or record. Each side makes an X25519 key pair (RFC 7748, `x25519.h`) for this connection
 alone, its private key from `BCryptGenRandom`.
 

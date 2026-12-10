@@ -110,6 +110,10 @@ constexpr unsigned MAX_JOINERS = 32, MAX_JOINERS_FROM_ONE = 2;
 // password earlier in this hosting gets lan_auth::FIRST_MS (5 s). Strangers who send slowly hold a place no longer.
 constexpr DWORD HELLO_MS = 2000;
 constexpr DWORD RECENT_MS = 20000;   // the window of the count of an address's connections (Game::recent)
+// After the right HELLO the joiner derives the key from the password (PBKDF2, 600 000 rounds) before its PROOF: so
+// long a handshake is not pushed out for a newcomer, whatever its address's count (a player who pressed JOIN twice
+// has a count of 2 and was pushed out by strangers of 1 while it was still counting).
+constexpr DWORD PROOF_MS = 8000;
 
 struct Map {
     std::string path, title;
@@ -254,6 +258,7 @@ struct Game {
         std::string ip;
         DWORD at;               // accepted (GetTickCount)
         bool proved = false;    // came to the password and gave the right one: never pushed out
+        DWORD challenged = 0;   // the right HELLO came and the CHALLENGE went (GetTickCount): not pushed out for PROOF_MS
         bool pushed = false;    // pushed out for a newcomer: shut down, its thread ends it
     };
     std::vector<Pending> conns;       // the host's joiners in their handshakes: shut down by LanCancel too
@@ -261,6 +266,12 @@ struct Game {
     // how often each address connected lately: this window's count and the one before (RECENT_MS each)
     std::map<std::string, std::pair<unsigned, unsigned>> recent;
     DWORD recent_at = GetTickCount();
+
+    void challenge(SOCKET c) {
+        std::lock_guard<std::mutex> l(mu);
+        for (Pending& p : conns)
+            if (p.s == c) p.challenged = GetTickCount() | 1;
+    }
 
     void prove(SOCKET c, const std::string& ip) {
         std::lock_guard<std::mutex> l(mu);
@@ -371,6 +382,7 @@ bool host_one(Game& g, SOCKET c, const uint8_t salt[16], const uint8_t key[32], 
         uint8_t* a; uint8_t* b;
         ~Wipe() { SecureZeroMemory(a, 32); SecureZeroMemory(b, 32); }
     } wipe{mine, secret};
+    g.challenge(c);   // the joiner counts its key now: not pushed out for a while (PROOF_MS)
     if (!send_line(c, "CHALLENGE " + lan_auth::hex(salt, 16) + " " + lan_auth::hex(nh, 16) + " " + lan_auth::hex(pub_h, 32)) ||
         !read_line(c, line, whole)) {
         if (whole.over()) g_stranger_log.say(patch::log, "lan: %s did not finish the handshake within %u s - disconnected", from.c_str(), lan_auth::HANDSHAKE_MS / 1000);
@@ -540,7 +552,7 @@ void run_host(std::shared_ptr<Game> gp) {
                 if (p.pushed) continue;
                 ++live;
                 if (p.ip == ip) ++mine;
-                if (p.proved) continue;
+                if (p.proved || (p.challenged && now - p.challenged < PROOF_MS)) continue;
                 const unsigned n = often(p.ip);
                 if (!victim || n > victim_n || (n == victim_n && now - p.at > now - victim->at)) victim = &p, victim_n = n;
             }
