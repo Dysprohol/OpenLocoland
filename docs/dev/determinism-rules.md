@@ -115,7 +115,9 @@ player's train was somewhere else". The rules below are cheaper than the debuggi
 13. **Local settings must not change the rules.** Options in the launcher or the registry (difficulty, frame
     limit, interface size, language, cheats, mods switched on) differ between players. If a new option changes the
     simulation, either it is part of the match's handshake (both must agree) or the match forces one value (as the
-    frame limit is forced to 16 ms in a match). The cheat keys are off in a match (`dokeys.lgc` under `PVP`).
+    frame limit is forced to 16 ms in a match). The cheat keys are off in a match (`dokeys.lgc` under `PVP`),
+    and a match's scripts always get the "off" files of the launcher's Cheats and All missions (`options.cpp`):
+    `cheats_on.lgc` would change the scripts' state, which the step hash covers.
 
 ### Scripts and data
 

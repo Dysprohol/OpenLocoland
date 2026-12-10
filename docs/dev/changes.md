@@ -2470,7 +2470,8 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       computes on 0x007f as a single game does (no `DDSCL_FPUPRESERVE`, no 0x027f), takes the squall, the drawing's
       random numbers, the cleared memory and the flags from 0 from 202-206 instead of switches of its own, and hashes
       an object's whole flags. The check before a match also covers the mods' scripts joined into the level
-      (`mods\.merged\scripts\`).
+      (`mods\.merged\scripts\`). A match's scripts get `cheats.lgc` whatever the launcher's Cheats says (one
+      player's Cheats ended the match at its first step); outside a match the option works as before.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

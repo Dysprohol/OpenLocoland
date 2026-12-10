@@ -70,11 +70,12 @@ struct Option {
     const char* value;   // registry value
     const char* file;    // the script file of the "off" state, relative to the game folder
     bool on;
+    int said;            // LocoFix.log said which file the scripts got: -1 not yet, 0 outside a match, 1 in one
 };
 
 Option g_options[] = {
-    {"Cheats", "maps\\script\\cheats.lgc", false},
-    {"UnlockMissions", "maps\\script\\unlock.lgc", false},
+    {"Cheats", "maps\\script\\cheats.lgc", false, -1},
+    {"UnlockMissions", "maps\\script\\unlock.lgc", false, -1},
 };
 Option& g_cheats = g_options[0];
 Option& g_unlock = g_options[1];
@@ -213,17 +214,29 @@ using CreateFileA_t = HANDLE(WINAPI*)(LPCSTR, DWORD, DWORD, LPSECURITY_ATTRIBUTE
 CreateFileA_t g_create_file = nullptr;   // language.cpp's hook, or the system function
 
 // `path` with "_on" before the extension when it names the file of an option that is on: the
-// path the script compiler opens, relative to the game folder or absolute in it.
+// path the script compiler opens, relative to the game folder or absolute in it. In a network match
+// the scripts get the "off" files whatever the options say: what the scripts compile goes into the
+// match's step hash, so one player's Cheats would end the match at its first step (and the cheat
+// keys do nothing in a match anyway, dokeys.lgc returns under PVP). The options themselves and the
+// registry stay as the player set them; a match's game is started again for the menu when it ends.
 std::string option_file(const char* path) {
     if (!path) return {};
     std::string p = path;
     for (char& c : p)
         if (c == '/') c = '\\';
-    for (const Option& o : g_options) {
+    for (Option& o : g_options) {
         const size_t n = std::strlen(o.file);
         if (!o.on || p.size() < n || _stricmp(p.c_str() + p.size() - n, o.file) != 0) continue;
         if (p.size() > n && p[p.size() - n - 1] != '\\') continue;
-        return p.substr(0, p.size() - 4) + "_on" + p.substr(p.size() - 4);
+        const bool match = mp_on();
+        const std::string on_file = p.substr(0, p.size() - 4) + "_on" + p.substr(p.size() - 4);
+        if (o.said != int(match)) {   // which file the scripts got: once, and again when a match begins
+            o.said = int(match);
+            patch::log(match ? "options: %s is on, but a network match's scripts get %s" : "options: %s is on - the scripts get %s",
+                       o.value, match ? o.file : on_file.c_str());
+        }
+        if (match) return {};
+        return on_file;
     }
     return {};
 }
