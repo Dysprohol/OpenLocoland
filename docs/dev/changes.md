@@ -2684,6 +2684,12 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       laid round the last row's ground, the band's height over the cursor: a click at the frame raised a hill
       70 px above it. A map loaded or saved loses the liquids' effect marks the tools had left off the frame, and a liquid's
       splash region reaching past the frame is cut to it.
+  263. an infantry car placed in the editor is active (`editor_edit.cpp` `create`; editor-ground.md "A train's activity,
+      life and ammunition"; the maintainer, 2026-12-10: "the car with robots should be active by default"). A new
+      object takes the behave of one of its kind on the map, or else of the missions' first one, and the infantry car
+      (VID 82) stands only in l15, both of the player's passive, so every one placed was passive while every gun car
+      was active. Now one placed new, of any army, gets behave bit 1; a paste, an undo and a mirror keep their own state,
+      and a map saved before keeps its cars as they are.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

@@ -1545,6 +1545,13 @@ the activity are apart:
   clipboard's tail `OLX2` (per object: life, shells), after `BAKD` and `OLX1`.
 - The held level draws every car's life and ammunition bars and the activity dot of every army, not only the
   player's, beside what the engine draws itself (`draw_activity_points`).
+- A car placed new takes the behave of one of its kind on the map, or of the missions' first one (`copy_unit_state`,
+  the palette's table). The infantry car (VID 82), whose shells are its robots, stands only in l15, both of the player's
+  with behave 0, so it came passive while every gun car came active; since 2026-12-10 (the maintainer's word) `create`
+  gives a new one bit 1 in every army. A paste, an undo and a mirror give a car its own state back; a map saved before
+  keeps its cars as they are (A once on such a car, or placing it again). The arrivals' cars are made in play by the
+  runner as the authors' `StartCreateTrain` makes a train - the weapon's default behave, bit 1 added for every army but
+  the player's - so a player's arrival has its gun cars and its infantry car alike passive.
 Checked in the test rig (ts6, English and Polish, ptest: a mortar, a locomotive and a mortar of ours patrolling, the
 enemy's gun train driving near): A on the first mortar - only its behave changed (1 -> 0); Ctrl+A - all three (the
 locomotive 2 -> 0); K - the army of all three 0 -> 1, the behave as it was; three Ctrl+Z took back the army, the

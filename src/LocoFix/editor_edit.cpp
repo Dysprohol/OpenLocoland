@@ -226,7 +226,7 @@ constexpr int CURSOR_ARROW = 0, CURSOR_MOVE = 2, CURSOR_SELECT = 7, CURSOR_DELET
 // VIDs
 constexpr int VID_GROUND = 1024, VID_DEPOT = 102, VID_WORKSHOP = 104, VID_GUN = 115, VID_SEMAPHORE = 152,
               VID_FORT = 162, VID_LOCOMOTIVE = 5, VID_CIRCLE = 460, VID_ICONS = 455, VID_CRATE = 169,
-              VID_MINE = 86, VID_MINE_MARKER = 89;
+              VID_MINE = 86, VID_MINE_MARKER = 89, VID_INFANTRY_CAR = 82;
 constexpr int CRATE_ARMY = 3;   // the money crate's army: the pirates', as the game makes every crate (its weapon's army)
 // the bar: the state bar's base, its side tiles (game/objects.override), the depot panel's strip,
 // the frame of the chosen slot, the editor's icons (patch_data.make_editor_icons) and two fonts:
@@ -4918,6 +4918,10 @@ uint8_t* create(int nvid, float x, float y, float z, int direction, int army) {
     copy_unit_state(o);
     faction_behave(o);
     if (nvid == VID_MINE) act(o, ACT_SET_BEHAVE, 0);   // unarmed: F086_0 arms it in play (mines, below)
+    // The infantry car (its robots are its shells) placed new is ACTIVE in every army, as the gun cars are: the state
+    // copied above is the passive one of the two in l15 or a passive one of the map (the maintainer's word of
+    // 2026-12-10). A paste, an undo and a mirror give it its own state again after this.
+    if (nvid == VID_INFANTRY_CAR && !(at<int>(o, O_BEHAVE) & 1)) act(o, ACT_SET_BEHAVE, at<int>(o, O_BEHAVE) | 1);
     place_rat(o);   // a polar rat walks and slides as l16's (the polar rats, above)
     place_parade_robot(o);   // a robot on parade salutes as the outro's
     return o;
