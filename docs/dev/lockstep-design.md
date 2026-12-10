@@ -115,7 +115,8 @@ The host proves up to 8 connections at once, 2 from one address (more are closed
 right proof, or without all of the joiner's answer within 5 s of the accept, and goes on waiting; the first right
 proof is the match, and the others still proving are closed. All of it must be done within 120 s of the start, also
 while a proof is being read. So one who connects again and again, or sends slowly, keeps the joiner out no longer.
-The joiner ends the match if the host's proof is wrong. Without `--mp-key` the connection is taken as it comes.
+The joiner ends the match if the host's proof is wrong. Without `--mp-key` the connection is taken as it comes -
+only in the tests, with `LOCOFIX_MP_NOKEY=1`; without that switch such a game ends at once with the reason.
 
 From then on every message - the `Hello`, a turn's packet (section 5), a chat line (section 10) - is one record:
 

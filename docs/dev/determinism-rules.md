@@ -211,8 +211,8 @@ fog of war). Those are about fairness, not about taking over a machine.
   the first step of each turn with the other machine; a difference is a `DESYNC` line in `logs\mp.txt` and the
   state of the next step from both sides. `LOCOFIX_MP_STRICT=1` ends the game at the first one.
 - **Play it against itself.** `--mp-army 0` alone runs a match through the full command queue on one machine;
-  two games with `--mp-host <port>` and `--mp-join 127.0.0.1:<port>` (and the same `--mp-seed`) run a real pair
-  on one computer, without the menu.
+  two games with `--mp-host <port>` and `--mp-join 127.0.0.1:<port>` (and the same `--mp-seed`, both with
+  `LOCOFIX_MP_NOKEY=1`) run a real pair on one computer, without the menu.
 - **Random players.** `LOCOFIX_MP_FUZZ=<seed>[,<period>]` gives random commands of the local army - on both sides
   it exercises the command layer for thousands of steps. A feature that adds a command should be added to the
   fuzzer.

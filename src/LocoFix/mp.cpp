@@ -11,7 +11,8 @@
 // --mp-key: the match key of the menu's HOST GAME / JOIN GAME (lan.cpp, docs/dev/lockstep-design.md): before anything
 // else on the connection both sides prove they have it (lan_auth.h); the host takes no other connection, the joiner
 // talks to no other host. Such a match goes back to the menu's MULTIPLAYER page when it ends. Without --mp-key (by
-// hand, tools' tests) the connection is taken as it comes.
+// hand, tools' tests) the connection is taken as it comes, unencrypted - only with LOCOFIX_MP_NOKEY=1; otherwise the
+// game ends at once with the reason (a network game must not take whoever comes by mistake).
 //
 // What it does:
 // - The simulation the same on both machines: the determinism probe's machinery (determinism.cpp, checked in
@@ -2496,6 +2497,15 @@ void install_mp() {
         if (!g_net) g_key_error = "the game was started with --mp-key but neither --mp-host nor --mp-join";
         if (!g_key_error.empty()) patch::log("mp: %s", g_key_error.c_str());
         g_net = true;
+    }
+    if (g_net && !g_keyed) {   // a match without the key takes whoever connects first, unencrypted: the tests' only
+        char v[4] = {};
+        if (GetEnvironmentVariableA("LOCOFIX_MP_NOKEY", v, sizeof v) && v[0] == '1') {
+            patch::log("mp: a network game without the match key (LOCOFIX_MP_NOKEY=1, tests)");
+        } else {
+            g_key_error = "a network game without the match key is for tests only (LOCOFIX_MP_NOKEY=1) - start it from the MULTIPLAYER page";
+            patch::log("mp: %s", g_key_error.c_str());
+        }
     }
     if (!patch::take_switch("--mp-seed", nullptr, &seed)) seed = "4242";
     std::string speed;
