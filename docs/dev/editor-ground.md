@@ -574,7 +574,7 @@ back on its edge. The parts of the liquids' tiles past the frame are painted bla
 128 px square drawn wherever the picture under it is lower than its level, and past the picture there is none.
 An empty Water stroke no longer takes another kind's splash region of the same splashes (a light water stroke
 begun in a swamp sheet took its rain region). What the tools left past the frame before the rule is tidied when
-the map is saved (`tidy_map_edges`, one step of the history): a liquid's effect mark standing off the frame goes (the
+the map is loaded and when it is saved (`tidy_map_edges`, one step of the history): a liquid's effect mark standing off the frame goes (the
 played game never showed it), a liquid's splash region reaching past it is cut to it, its part on the map as it was;
 one wholly off the frame and every other region stay (a script may name them). None of the campaign's l09, l11, l12,
 l13, l17 has a liquid's mark off the frame. Checked in the test rig (a 1024 x 768 map at 70 with a whole-map

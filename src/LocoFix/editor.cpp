@@ -109,6 +109,7 @@ void install_editor_edit();
 void edit_level_held();
 void edit_army_colours();
 void edit_repair_depth();   // editor_edit.cpp: an older version's depth over the ground, repaired
+void tidy_map_edges();      // editor_edit.cpp: liquids' marks and splash regions past the map's frame, tidied
 void edit_repair_crates();  // editor_edit.cpp: money crates of another army or without their pick-up, put right
 void edit_touch();
 void edit_flood_sheet(bool changed);   // editor_edit.cpp: the rising water's sheet over the map at its start level; `changed`: its settings were
@@ -2081,6 +2082,7 @@ void editor_level_loaded(void* w) {
             }
             edit_repair_depth();
             edit_repair_crates();
+            tidy_map_edges();   // what the tools left past the frame before its rule (the map's edges)
         }
         // a script that does not compile: the level is held without it (script_check.cpp), said last so
         // the status line keeps it

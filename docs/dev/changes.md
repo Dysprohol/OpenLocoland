@@ -2682,7 +2682,7 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
   260. In the band at the bottom of the map's frame the Ground height brush and the Water tool's dab work round the
       cursor, where the brush is drawn (editor-ground.md "The map's frame"; the maintainer, 2026-12-10). They were
       laid round the last row's ground, the band's height over the cursor: a click at the frame raised a hill
-      70 px above it. A map saved loses the liquids' effect marks the tools had left off the frame, and a liquid's
+      70 px above it. A map loaded or saved loses the liquids' effect marks the tools had left off the frame, and a liquid's
       splash region reaching past the frame is cut to it.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose

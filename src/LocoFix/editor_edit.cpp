@@ -23091,8 +23091,8 @@ void edit_saved() { g_dirty = false; }
 // a turned car came back from a save looking the other way. The look does not change (a step of 256).
 void edit_end_strokes(const char* why) { end_strokes(why); }
 
-// The map's edges, before a save: what the liquids' tools put past the frame before their rule (2026-12-10) is tidied in
-// the map written. A liquid's effect mark standing off the frame goes - the played game never showed it (its view stops
+// The map's edges, when a map is loaded and before a save: what the liquids' tools put past the frame before their rule
+// (2026-12-10) is tidied. A liquid's effect mark standing off the frame goes - the played game never showed it (its view stops
 // at the map's edges) and the editor drew it in the black past the frame (the maintainer's lake at the bottom edge, about
 // 20 marks under the frame). A liquid's splash region reaching past the frame is cut to it, its part on the map as it
 // was; one wholly off the frame is left, as is every other region (a script may name it). Nothing on the frame changes.
@@ -23132,7 +23132,7 @@ void tidy_map_edges() {
     }
     commit({"OpDelete", "delete"}, objects, before);
     patch::log("edit: the map's edges - %u liquid effect marks off the frame taken away, %u liquid splash regions cut to the frame "
-               "(before the save)",
+               "(the map loaded or saved; Ctrl+Z puts them back)",
                static_cast<unsigned>(marks.size()), static_cast<unsigned>(regions.size()));
 }
 
