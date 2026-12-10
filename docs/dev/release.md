@@ -111,6 +111,48 @@ For the same result locally, the venv has the pinned packages, Python is 3.13.1 
 built with the same toolset: `set LOCOFIX_MSVC=14.29` and `set LOCOFIX_WINSDK=10.0.19041.0` before
 `release.py` make sure of it on a machine with more than one Visual Studio.
 
+**A 32-bit Setup** is built only on request (the maintainer's decision, 2026-12-10): it is not a release
+asset, the release workflow does not build it, and the README promises no 32-bit Windows. The game is 32-bit
+(`Locoland.exe`, `LocoFix.dll`), and so is everything an install starts or loads from Windows (Explorer for
+the game's start; kernel32, shell32 and ole32 through ctypes), but `Setup.exe` is frozen by a 64-bit Python
+and does not start on a 32-bit Windows. `release.py --x86 <python>` also freezes the same installer with a
+32-bit Python 3.13.1 into `build\release\Setup-x86.exe`, after `Setup.exe`, which comes out as without the
+option: the same payload zip, version resource, manifest and spec, `PYTHONHASHSEED=0`. Its interpreter is the
+python.exe of a venv of its own; `release.py` refuses one that is not 32-bit, not the version of the 64-bit
+build's Python, or without the pinned packages:
+
+```bat
+rem once: Python 3.13.1 32-bit (python.org's Windows installer (32-bit), or its MSIs unpacked with msiexec /a)
+<python 3.13.1 x86>\python.exe -m venv .venv-x86
+.venv\Scripts\python tools\release.py --x86-pins build\x86-pins.txt
+.venv-x86\Scripts\pip install --only-binary=:all: -r build\x86-pins.txt
+rem each time it is asked for
+.venv\Scripts\python tools\release.py --x86 .venv-x86\Scripts\python.exe
+```
+
+`--x86-pins` writes the pins of `tools/requirements-release.txt` but `capstone` (`release.X86_NOT_NEEDED`: a
+developers' tool no module of Setup imports, with no 32-bit wheel of 5.0.9), so the two venvs have the same
+versions. Checked (2026-12-10, on the commit that added the option): every PE file in `Setup-x86.exe` (23: the
+bootloader, python313.dll, the VC runtime, Tcl/Tk, Pillow's .pyd, LocoFix.dll in the payload) is x86; its
+manifest is byte for byte `Setup.exe`'s; two builds are the same apart from timestamps; `Setup.exe` of the
+commit before and after the option differs only in the version string. The 32-bit Setup is about 2 MB smaller
+(24.4 MB): the local 64-bit build also packs `ucrtbase.dll` and the `api-ms-win-*.dll` forwarders it finds on
+`PATH` (a JDK's `bin`, here), which Windows 10 has anyway. In the test rig - a 64-bit Windows 11, so the
+32-bit Setup ran there as a 32-bit program, not on a 32-bit Windows - both Setups of the commit installed the
+same 1606 files, byte for byte apart from the install's own log and the paths in its record, in English and
+Czech (Polish and Russian cannot be built from the rig's English Steam copy, by either); the game the 32-bit
+one installed ran mission 1; both uninstalled clean. The 32-bit Setup took about 50 s against 40 s, held
+about 165 MB against 178 MB at its peak, and used at most about 370 MB of its address space (2 GB on a 32-bit
+Windows). On VirusTotal (2026-12-10) the 64-bit Setup had the usual 2 of 68 (APEX, Bkav), the 32-bit one 10
+of 70: BitDefender's "Gen:Variant.Draftor.49741", the same name in six engines built on BitDefender's (ALYac,
+Arcabit, Emsisoft, GData, MicroWorld-eScan, VIPRE), Bkav, CTX and Zillya. Not checked: a real 32-bit
+Windows 10 (there was none), Setup's window (only `--silent`), an update over an install. The launcher's
+update check takes the first release asset ending with `Setup.exe` (`update_check.cpp`), so on a 32-bit
+system it would fetch the 64-bit Setup, which does not start there: a player given the 32-bit Setup updates
+with a new 32-bit Setup, not through the launcher. Nor is it support for Windows XP, Vista or 7: Python
+3.13 needs Windows 8.1 or newer, and the game itself stops on XP at functions XP lacks - `LocoFix.dll` imports
+`RegGetValueA` (Vista and newer), the first one missing on a tester's XP machine (2026-12-10).
+
 **Every edition before the tag.** `python tools\editions.py check --run` builds the game from
 every edition of it we know and starts each one (an hour or so for all of them); a release waits
 until its table has no FAILED, "no menu" or LOGIC. `tools/editions.py` is a developer's tool, not

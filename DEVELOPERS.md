@@ -143,4 +143,4 @@ Paragraphs: A record of a level's units; Threads: the worker pool; The test rig;
 
 Sections: "Release"; "Distribution"; "Next".
 
-Paragraphs: Built by GitHub Actions; Every edition before the tag; What Setup does; Updating; A run stopped half way; The package's shape; Uninstalling; Checked; By hand; Rights holders; Working on one's own copy; What can be shared; What must not be shared; Published that way.
+Paragraphs: Built by GitHub Actions; A 32-bit Setup; Every edition before the tag; What Setup does; Updating; A run stopped half way; The package's shape; Uninstalling; Checked; By hand; Rights holders; Working on one's own copy; What can be shared; What must not be shared; Published that way.
