@@ -103,7 +103,10 @@ match key = HMAC-SHA256(K, "OL-LAN-2 match" | secret | T)
 - The host handles up to 32 joiners at once, 2 from one address; the first to send READY is the match and is told
   `GO`; one later gets `ERROR taken` and the page says another player joined first. Only after `GO` does the joiner
   go into the match (protocol 3; protocol 2 had no `GO`, and a slower joiner went into a match whose key the host
-  then refused).
+  then refused). `GO` is the last word: if the host cancels, or the joiner's connection breaks, in the moment after
+  `GO` went, one side starts the match and the other does not, and the one that did ends it after the match's 120 s
+  of waiting for the other (section 3) with its message - a known limit of the experimental version (a word back
+  after `GO` would close it, at the cost of a protocol 4).
 - The protocol version fixes the lines, the round count and the labels (the labels keep the name `OL-LAN-2` in
   protocol 3: its keys and proofs are those of protocol 2).
 
