@@ -127,6 +127,9 @@ const char* const OWN[] = {"CUSTOM_MAP", "MONEY", "START_DAYNIGHT", "RAIN", "NUK
                            "DELIVERY", "DELIVERY_NVID", "DELIVERY_X", "DELIVERY_Y", "DELIVERY_R", "DELIVERY_LOSE",
                            "DELIVERY_EXIT", "DELIVERY_OPEN", "DELIVERY_LX", "DELIVERY_LY", "DELIVERY_TX", "DELIVERY_TY", "DELIVERY_TZ", "DELIVERY_UX",
                            "DELIVERY_UY", "DELIVERY_NEAR", "DELIVERY_SHOW", "DELIVERY_DROP", "DELIVERY_CARGO",
+                           // how the mission ends (Mission settings' WIN CONDITIONS), each only when not as before
+                           "WIN_BEAT_ENEMY", "LOSE_EVERYTHING", "WIN_WHEN_ALL", "LOSE_WHEN_ALL", "GOALS_SHOWN", "GOAL_BEAT",
+                           "GOAL_CAR", "GOAL_EVERYTHING", "GOAL_CAR_LOST",
                            // the pumpkins' limit (Mission settings; 0: they do not spread)
                            "TYKVA_COUNT"};
 constexpr int POSTS = 10;               // ATA_STAND0 ... ATA_STAND9
@@ -160,6 +163,7 @@ struct Mission {
     std::vector<int> plan_armies;   // writing: the army of each plan entry's factory (mission_save)
     Flood flood;   // the rising water (editor_mission.h)
     Delivery delivery;   // a car to bring (editor_mission.h)
+    EndRules end;        // how the mission ends (editor_mission.h)
     // the pumpkins (ai_default_event.lgc's TYKVA_COUNT, editor_mission.h): they sow seeds while fewer than the limit
     // are on the map; not spreading is TYKVA_COUNT 0 (the limit is kept for YES again while the window is open). Off
     // unless the author turns them on (the maintainer's word of 2026-12-03), as the fliers start at none.
@@ -498,6 +502,7 @@ bool parse_push_line(const std::string& raw, PushLine& out) {
 struct Blocks {
     int open = -1, close = -1, main_open = -1, main_close = -1;
     int arrivals_open = -1, arrivals_close = -1, tact_open = -1, tact_close = -1;
+    int goals_open = -1, goals_close = -1;   // how the mission ends (goals_block), when not as before
     int header = -1, trains_tact = -1;   // #include "maps\script\header.lgc", the first TrainsTact(); after it
     bool found() const { return open >= 0 && close > open && main_open >= 0 && main_close > main_open; }
     bool arrivals() const { return arrivals_open >= 0 && arrivals_close > arrivals_open && tact_open >= 0 && tact_close > tact_open; }
@@ -515,6 +520,8 @@ Blocks find_blocks(const std::vector<std::string>& lines) {
         else if (starts_with(t, "// </editor arrivals>")) b.arrivals_close = i;
         else if (starts_with(t, "// <editor tact>")) b.tact_open = i;
         else if (starts_with(t, "// </editor tact>")) b.tact_close = i;
+        else if (starts_with(t, "// <editor goals>")) b.goals_open = i;
+        else if (starts_with(t, "// </editor goals>")) b.goals_close = i;
         const std::string code = trim(code_of(t));
         if (b.header < 0 && starts_with(code, "#include") && lstrcmpiA(code.c_str(), "#include \"maps\\script\\header.lgc\"") == 0)
             b.header = i;
@@ -2950,6 +2957,8 @@ const char ARRIVALS_OPEN[] = "// <editor arrivals> the trains that arrive (the A
 const char ARRIVALS_CLOSE[] = "// </editor arrivals>";
 const char TACT_OPEN[] = "// <editor tact> the arrivals - written by the map editor when the map is saved";
 const char TACT_CLOSE[] = "// </editor tact>";
+const char GOALS_OPEN[] = "// <editor goals> how the mission ends - written by the map editor when the map is saved";
+const char GOALS_CLOSE[] = "// </editor goals>";
 
 // The authors' templates (TrainsTactDeclares.lgc, the normal difficulty), the defence trains aside
 // (they have no locomotive and do not drive in).
@@ -3344,6 +3353,17 @@ Mission read_mission(const Parsed& p, bool block, const std::string& map) {
         d.show = to_int(get("DELIVERY_SHOW", "0")) != 0;   // drawn for the player (delivery_mark.cpp)
         d.drop = to_int(get("DELIVERY_DROP", "0")) != 0;   // destroyed, it leaves its cargo on the track
     }
+    {   // how the mission ends: each define there only when it is not as the game always had it
+        EndRules& e = m.end;
+        e.beat = to_int(get("WIN_BEAT_ENEMY", "1"), 1) != 0;
+        e.everything = to_int(get("LOSE_EVERYTHING", "1"), 1) != 0;
+        e.win_all = to_int(get("WIN_WHEN_ALL", "0")) != 0;
+        e.lose_all = to_int(get("LOSE_WHEN_ALL", "0")) != 0;
+        e.shown = (std::max)(0, (std::min)(2, to_int(get("GOALS_SHOWN", "1"), 1)));
+        const char* const goals[GOAL_KINDS] = {"GOAL_BEAT", "GOAL_CAR", "GOAL_EVERYTHING", "GOAL_CAR_LOST"};
+        for (int i = 0; i < GOAL_KINDS; ++i)
+            if (p.defines.count(goals[i])) e.goal[i] = from_pack(unquote(p.defines.at(goals[i])));
+    }
     // the pumpkins: 0 none sown (NO), else the limit. No define: NO in a script the editor writes (its next save writes
     // the 0), YES 20 - what the game plays, ai_default_event.lgc's #ifndef - in one it does not (the campaign's 17
     // missions without the line, a script without the editor's blocks), which the window only shows.
@@ -3583,7 +3603,20 @@ std::vector<std::string> settings_block(const Mission& m, const ArrivalsState& a
     }
     out.push_back("  return \"\";");
     out.push_back("}");
-    define("OBJECTIVES_FILE", quoted_path(folder + "\\objectives.txt"));
+    {   // how the mission ends (WIN CONDITIONS): only what is not as the game always had it; the runner (goals_block)
+        // reads them. GOALS SHOWN NO leaves the objectives' file out: basefunctions.lgc's PrintObjectives (the start, O)
+        // then prints nothing.
+        const EndRules& e = m.end;
+        if (!e.beat) define("WIN_BEAT_ENEMY", "0");
+        if (!e.everything) define("LOSE_EVERYTHING", "0");
+        if (e.win_all) define("WIN_WHEN_ALL", "1");
+        if (e.lose_all) define("LOSE_WHEN_ALL", "1");
+        if (e.shown != 1) define("GOALS_SHOWN", std::to_string(e.shown));
+        const char* const goals[GOAL_KINDS] = {"GOAL_BEAT", "GOAL_CAR", "GOAL_EVERYTHING", "GOAL_CAR_LOST"};
+        for (int i = 0; i < GOAL_KINDS; ++i)
+            if (!e.goal[i].empty()) define(goals[i], "\"" + to_pack(e.goal[i]) + "\"");
+    }
+    if (m.end.shown) define("OBJECTIVES_FILE", quoted_path(folder + "\\objectives.txt"));
     define("WIN_FILE", quoted_path(folder + "\\win.txt"));
     define("LOOSE_FILE", quoted_path(folder + "\\loose.txt"));
     define("BRIEF_LIST", quoted_path(folder + "\\brief.lst"));
@@ -4508,6 +4541,119 @@ std::vector<std::string> delivery_tact(const std::string& indent, bool exit, boo
     return lines;
 }
 
+// How the mission ends (EndRules, editor_mission.h; Mission settings' WIN CONDITIONS), when it is not as the game always
+// had it (end_rules_written): the block "// <editor goals>" after the arrivals' (or header.lgc's line) holds the
+// runner. Each condition has a slot of the goals' block (goals_block.cpp: 0-3 the wins, 4-7 the losses, in the page's
+// order) and a state - 1 open, 2 met (a win's), 3 happened (a loss's) - kept once reached. GoalsTact() runs first in
+// "// <editor tact>": on its first call it opens the conditions (and, GOALS SHOWN ALWAYS, gives the block its lines:
+// SetGoalsShown 95, SetGoal 129 - LocoFix's, a game without them logs the call and plays on); then a loss ends the
+// mission (LOSE WHEN ANY: the first, ALL: every one), else a win - a tie is the loss, as in the missions, where the
+// template's Loose() came after its Win(). The car to bring calls GoalHit with its slots (end_rules_calls), and the
+// template's own Win() and Loose() in main() - the enemy beaten, everything lost - become GoalsWin() and GoalsLoose()
+// by the two #defines at the block's end (the script's lexer puts a define's text in place of the name from there
+// on; the runner above them, the scripts of header.lgc and the cheat key W keep the game's own). The car lost is not
+// counted once the car was brought (an exit's car leaves the map).
+struct GoalSlots {
+    int beat = -1, car = -1, everything = -1, car_lost = -1;
+};
+GoalSlots goal_slots(const Mission& m) {
+    GoalSlots g;
+    int win = 0, lose = 4;
+    if (m.end.beat) g.beat = win++;
+    if (delivery_placed(m.delivery)) g.car = win++;
+    if (m.end.everything) g.everything = lose++;
+    if (delivery_placed(m.delivery) && m.delivery.lose) g.car_lost = lose++;
+    return g;
+}
+
+// A condition's sentence in the goals' block: the author's, else the kind's own of the pack (the car's by its goal and
+// cargo), in capitals of the pack's code page, without what would end the script's string.
+std::string goal_sentence(const Mission& m, int kind) {
+    std::string t = to_pack(m.end.goal[kind]);
+    if (t.empty()) {
+        const Delivery& d = m.delivery;
+        switch (kind) {
+        case GOAL_BEAT: t = ui_text("GoalBeat", "DESTROY THE ENEMY"); break;
+        case GOAL_CAR: t = d.exit ? ui_text("GoalCarExit", "TAKE THE CAR OUT OF THE MAP") : ui_text("GoalCar", "BRING THE CAR TO ITS PLACE"); break;
+        case GOAL_EVERYTHING: t = ui_text("GoalEverything", "KEEP YOUR ARMY GOING"); break;
+        default: t = d.drop ? ui_text("GoalCargo", "KEEP THE CARGO") : ui_text("GoalCarLost", "KEEP THE CAR"); break;
+        }
+    }
+    for (char& c : t)
+        if (c == '"' || c == '\\' || c == '\r' || c == '\n') c = ' ';
+    return ui_upper(t);
+}
+
+std::vector<std::string> goals_block(const Mission& m) {
+    const GoalSlots g = goal_slots(m);
+    const bool always = m.end.shown == 2;
+    std::vector<std::pair<int, int>> used;   // slot, kind
+    if (g.beat >= 0) used.push_back({g.beat, GOAL_BEAT});
+    if (g.car >= 0) used.push_back({g.car, GOAL_CAR});
+    if (g.everything >= 0) used.push_back({g.everything, GOAL_EVERYTHING});
+    if (g.car_lost >= 0) used.push_back({g.car_lost, GOAL_CAR_LOST});
+    std::vector<std::string> out = {
+        "// the ways to win and to lose (Mission settings' WIN CONDITIONS) - written by the map editor",
+        "extern SetGoalsShown(int mode) 95;   // LocoFix's goals' block (goals_block.cpp)",
+        "extern SetGoal(int slot,int state,string text) 129;",
+        "int goal_state[]={0,0,0,0,0,0,0,0};",
+        "int goals_on=0,goals_end=0,goals_i=0,goals_k=0,goals_m=0;",
+        "GoalText(int slot)",
+        "{",
+    };
+    for (const auto& [slot, kind] : used) {
+        out.push_back("  if( slot==" + std::to_string(slot) + " )");
+        out.push_back("    return \"" + goal_sentence(m, kind) + "\";");
+    }
+    out.insert(out.end(), {"  return \"\";", "}",
+                           "// a condition met (a win's) or happened (a loss's): kept so",
+                           "GoalHit(int slot)", "{", "  if( goal_state[slot]!=1 )", "    return;"});
+    if (g.car_lost >= 0 && g.car >= 0) {   // the car brought (an exit's has left the map): no more lost
+        out.push_back("  if( slot==" + std::to_string(g.car_lost) + " && goal_state[" + std::to_string(g.car) + "]==2 )");
+        out.push_back("    return;");
+    }
+    out.insert(out.end(), {"  if( slot<4 )", "    goal_state[slot]=2;", "  else", "    goal_state[slot]=3;",
+                           "  Log(\"GOALS: \"+itoa(slot)+\" \"+GoalText(slot)+\" - \"+itoa(goal_state[slot]));"});
+    if (always) out.push_back("  SetGoal(slot,goal_state[slot],GoalText(slot));");
+    out.insert(out.end(), {"}", "// the template's own Win() in main(): the enemy beaten", "GoalsWin()", "{"});
+    if (g.beat >= 0) out.push_back("  GoalHit(" + std::to_string(g.beat) + ");");
+    out.insert(out.end(), {"}", "// the template's own Loose() in main(): everything lost", "GoalsLoose()", "{"});
+    if (g.everything >= 0) out.push_back("  GoalHit(" + std::to_string(g.everything) + ");");
+    out.insert(out.end(), {"}", "GoalsTact()", "{", "  if( goals_end )", "    return;", "  if( !goals_on )", "  {", "    goals_on=1;"});
+    for (const auto& [slot, kind] : used) out.push_back("    goal_state[" + std::to_string(slot) + "]=1;");
+    if (always) {
+        out.push_back("    SetGoalsShown(2);");
+        for (const auto& [slot, kind] : used)
+            out.push_back("    SetGoal(" + std::to_string(slot) + ",1,GoalText(" + std::to_string(slot) + "));");
+    }
+    const auto count = [&](int from, int state, bool all, const char* end, const char* what) {
+        out.insert(out.end(), {"  goals_k=0;", "  goals_m=0;",
+                               "  for( goals_i=" + std::to_string(from) + "; goals_i<" + std::to_string(from + 4) + "; goals_i++ )",
+                               "    if( goal_state[goals_i] )", "    {", "      goals_k++;",
+                               "      if( goal_state[goals_i]==" + std::to_string(state) + " )", "        goals_m++;", "    }",
+                               std::string("  if( goals_m") + (all ? " && goals_m==goals_k" : "") + " )", "  {", "    goals_end=1;",
+                               std::string("    Log(\"GOALS: ") + what + " - \"+itoa(goals_m)+\" of \"+itoa(goals_k));",
+                               std::string("    ") + end + "();", "    return;", "  }"});
+    };
+    out.insert(out.end(), {"  }"});
+    count(4, 3, m.end.lose_all, "Loose", m.end.lose_all ? "every way to lose happened - lost" : "lost");
+    count(0, 2, m.end.win_all, "Win", m.end.win_all ? "every condition met - won" : "won");
+    out.insert(out.end(), {"}", "#define Win GoalsWin", "#define Loose GoalsLoose"});
+    return out;
+}
+
+// The car to bring's own Win() and Loose() in its lines, when the goals' runner is written: its conditions' slots.
+void end_rules_calls(std::vector<std::string>& lines, const Mission& m) {
+    const GoalSlots g = goal_slots(m);
+    for (std::string& l : lines) {
+        const size_t at = l.find_first_not_of(' ');
+        if (at == std::string::npos) continue;
+        if (l.compare(at, std::string::npos, "Win();") == 0) l = l.substr(0, at) + "GoalHit(" + std::to_string(g.car) + ");";
+        else if (l.compare(at, std::string::npos, "Loose();") == 0)
+            l = l.substr(0, at) + "GoalHit(" + std::to_string(g.car_lost >= 0 ? g.car_lost : 7) + ");";
+    }
+}
+
 // The pumpkins sown (Mission settings' PUMPKINS YES, editor_mission.h) in main(), after TrainsTact() (the block
 // "// <editor tact>"): at the first call, a map that holds pumpkins of its author's (or their seeds) starts with those
 // and nothing is sown; else PUMPKINS_SOW are sown - mission 4's start, 4 for its 20 - by the game's own seeds: twice a
@@ -4584,7 +4730,10 @@ enum : int {
     IDC_DELIVERY = MS_DELIVERY, IDC_DELIVERY_VID = MS_DELIVERY_VID, IDC_DELIVERY_X = MS_DELIVERY_X, IDC_DELIVERY_Y = MS_DELIVERY_Y,
     IDC_DELIVERY_RADIUS = MS_DELIVERY_RADIUS, IDC_DELIVERY_LOSE = MS_DELIVERY_LOSE, IDC_PUMPKINS = MS_PUMPKINS,
     IDC_PUMPKIN_LIMIT = MS_PUMPKIN_LIMIT, IDC_DELIVERY_EXIT = MS_DELIVERY_EXIT, IDC_DELIVERY_LX = MS_DELIVERY_LX,
-    IDC_DELIVERY_LY = MS_DELIVERY_LY, IDC_DELIVERY_SHOW = MS_DELIVERY_SHOW, IDC_DELIVERY_DROP = MS_DELIVERY_DROP
+    IDC_DELIVERY_LY = MS_DELIVERY_LY, IDC_DELIVERY_SHOW = MS_DELIVERY_SHOW, IDC_DELIVERY_DROP = MS_DELIVERY_DROP,
+    IDC_END_BEAT = MS_END_BEAT, IDC_END_EVERYTHING = MS_END_EVERYTHING, IDC_END_WIN_ALL = MS_END_WIN_ALL,
+    IDC_END_LOSE_ALL = MS_END_LOSE_ALL, IDC_GOALS_SHOWN = MS_GOALS_SHOWN, IDC_GOAL_BEAT = MS_GOAL_BEAT, IDC_GOAL_CAR = MS_GOAL_CAR,
+    IDC_GOAL_EVERYTHING = MS_GOAL_EVERYTHING, IDC_GOAL_CAR_LOST = MS_GOAL_CAR_LOST
 };
 // The rising water's kinds of liquid: the sheets the editor lays (editor_edit.cpp WATER_KINDS), by their texts.
 struct FloodKind {
@@ -4902,6 +5051,24 @@ std::string apply_fields(const Fields& f, Mission& n) {
         d.ly = ly;
         n.delivery = d;
     }
+    if (f.count(IDC_END_BEAT)) {   // how the mission ends: switches, ANY / ALL, the goals shown and their sentences
+        EndRules e = n.end;
+        e.beat = get(IDC_END_BEAT) != L"0";
+        if (f.count(IDC_END_EVERYTHING)) e.everything = get(IDC_END_EVERYTHING) != L"0";
+        if (f.count(IDC_END_WIN_ALL)) e.win_all = get(IDC_END_WIN_ALL) == L"1";
+        if (f.count(IDC_END_LOSE_ALL)) e.lose_all = get(IDC_END_LOSE_ALL) == L"1";
+        int shown = e.shown;
+        if (f.count(IDC_GOALS_SHOWN) && number(IDC_GOALS_SHOWN, shown)) e.shown = (std::max)(0, (std::min)(2, shown));
+        const int goals[GOAL_KINDS] = {IDC_GOAL_BEAT, IDC_GOAL_CAR, IDC_GOAL_EVERYTHING, IDC_GOAL_CAR_LOST};
+        for (int i = 0; i < GOAL_KINDS; ++i)
+            if (f.count(goals[i])) {   // one line, no quotes nor backslashes (it is a string of the script)
+                std::wstring t = get(goals[i]);
+                for (wchar_t& c : t)
+                    if (c == L'"' || c == L'\\' || c == L'\r' || c == L'\n') c = L' ';
+                e.goal[i] = from_pack(trim(to_pack(t)));
+            }
+        n.end = e;
+    }
     if (f.count(IDC_PUMPKINS)) {   // the pumpkins: YES / NO, the limit kept within 1..PUMPKINS_MAX (no refusal)
         n.pumpkins = get(IDC_PUMPKINS) != L"0";
         int limit = n.pumpkin_limit;
@@ -5007,6 +5174,16 @@ Fields current_fields() {
     f[IDC_DELIVERY_LY] = std::to_wstring(d.ly);
     f[IDC_DELIVERY_SHOW] = d.show ? L"1" : L"0";
     f[IDC_DELIVERY_DROP] = d.drop ? L"1" : L"0";
+    const EndRules& e = s.end;   // how the mission ends
+    f[IDC_END_BEAT] = e.beat ? L"1" : L"0";
+    f[IDC_END_EVERYTHING] = e.everything ? L"1" : L"0";
+    f[IDC_END_WIN_ALL] = e.win_all ? L"1" : L"0";
+    f[IDC_END_LOSE_ALL] = e.lose_all ? L"1" : L"0";
+    f[IDC_GOALS_SHOWN] = std::to_wstring(e.shown);
+    f[IDC_GOAL_BEAT] = e.goal[GOAL_BEAT];
+    f[IDC_GOAL_CAR] = e.goal[GOAL_CAR];
+    f[IDC_GOAL_EVERYTHING] = e.goal[GOAL_EVERYTHING];
+    f[IDC_GOAL_CAR_LOST] = e.goal[GOAL_CAR_LOST];
     f[IDC_PUMPKINS] = s.pumpkins ? L"1" : L"0";   // the pumpkins
     f[IDC_PUMPKIN_LIMIT] = std::to_wstring(s.pumpkin_limit);
     return f;
@@ -5190,6 +5367,8 @@ std::string mission_arrivals_refusal() {
 const std::vector<TrainTemplate>& mission_train_templates() { return templates(); }
 const Flood& mission_flood() { return g_mission.flood; }
 const Delivery& mission_delivery() { return g_mission.delivery; }
+const EndRules& mission_end_rules() { return g_mission.end; }
+std::string mission_goal_sentence(int kind) { return goal_sentence(g_mission, kind); }
 
 // The authors' trains as the game's scripts have them, for the panels' TEMPLATE... lists: every
 // int this_trainNN[] of maps\script\TrainsTactDeclares.lgc (with the name of the ATT_ define before
@@ -5482,15 +5661,18 @@ void mission_save(const std::string& map, const std::string& from) {
     const bool delivery = delivery_placed(g_mission.delivery);   // a car to bring, with its place
     const bool can_tact = tact_block || (b.header >= 0 && b.trains_tact > b.header);
     const bool pumpkins = g_mission.pumpkins;   // their sowing at the start (pumpkins_tact)
+    const bool goals = end_rules_written(g_mission.end) && can_tact;   // how the mission ends (goals_block)
     auto tact = [&](const std::string& indent) {
         std::vector<std::string> lines;
+        if (goals) lines.push_back(indent + "GoalsTact();   // how the mission ends - first: the conditions opened");
         if (arrivals.on) lines.push_back(indent + "ArrivalsTact();");
         if (g_mission.flood.on) {
             const std::vector<std::string> water = flood_tact(indent);
             lines.insert(lines.end(), water.begin(), water.end());
         }
         if (delivery) {
-            const std::vector<std::string> car = delivery_tact(indent, g_mission.delivery.exit, g_mission.delivery.drop);
+            std::vector<std::string> car = delivery_tact(indent, g_mission.delivery.exit, g_mission.delivery.drop);
+            if (goals) end_rules_calls(car, g_mission);
             lines.insert(lines.end(), car.begin(), car.end());
         }
         if (pumpkins) {
@@ -5505,6 +5687,10 @@ void mission_save(const std::string& map, const std::string& from) {
     } else if (g_mission.delivery.on && !delivery) {
         patch::log("mission: the car to bring has no place yet - not written");
         edit_message_text("MsgDeliveryNoPlace", "saved without the car to bring: pick its place first (Mission settings, TRANSPORT)");
+    }
+    if (end_rules_written(g_mission.end) && !can_tact) {
+        patch::log("mission: %s has no TrainsTact(); after header.lgc - its win conditions are not written", script.c_str());
+        edit_message_text("MsgGoalsNotWritten", "saved without the win conditions: the script has no TrainsTact();");
     }
     if (pumpkins && !can_tact)
         patch::log("mission: %s has no TrainsTact(); after header.lgc - no pumpkins are sown on it", script.c_str());
@@ -5525,7 +5711,7 @@ void mission_save(const std::string& map, const std::string& from) {
     }
     if (tact_block) {
         splices.push_back({b.tact_open, b.tact_close, tact(indent_of(b.tact_open))});
-    } else if (can_tact && (arrivals.on || g_mission.flood.on || delivery || pumpkins)) {
+    } else if (can_tact && (arrivals.on || g_mission.flood.on || delivery || pumpkins || goals)) {
         const std::string indent = indent_of(b.trains_tact);
         std::vector<std::string> block{indent + TACT_OPEN};
         const std::vector<std::string> body = tact(indent);
@@ -5533,7 +5719,24 @@ void mission_save(const std::string& map, const std::string& from) {
         block.push_back(indent + TACT_CLOSE);
         splices.push_back({b.trains_tact, b.trains_tact + 1, block});
     }
-    std::sort(splices.begin(), splices.end(), [](const Splice& a, const Splice& c) { return a.after < c.after; });
+    // how the mission ends: its block after the arrivals' (or header.lgc's line), written only when not as before - a map
+    // whose conditions came back to the game's own loses the block, markers and all, and is as it was
+    if (b.goals_open >= 0 && b.goals_close > b.goals_open) {
+        if (goals) {
+            std::vector<std::string> body = goals_block(g_mission);
+            splices.push_back({b.goals_open, b.goals_close, body});
+        } else {
+            splices.push_back({b.goals_open - 1, b.goals_close + 1, {}});
+        }
+    } else if (goals) {
+        std::vector<std::string> block{GOALS_OPEN};
+        const std::vector<std::string> body = goals_block(g_mission);
+        block.insert(block.end(), body.begin(), body.end());
+        block.push_back(GOALS_CLOSE);
+        const int after = b.arrivals_close > b.arrivals_open && b.arrivals_open >= 0 ? b.arrivals_close : b.header;
+        splices.push_back({after, after + 1, block});
+    }
+    std::stable_sort(splices.begin(), splices.end(), [](const Splice& a, const Splice& c) { return a.after < c.after; });
     std::vector<std::string> out;
     int next = 0;
     for (const Splice& s : splices) {
@@ -5716,7 +5919,10 @@ bool mission_settings_from_file(const std::string& path) {
         {"delivery", IDC_DELIVERY}, {"delivery_vid", IDC_DELIVERY_VID}, {"delivery_x", IDC_DELIVERY_X}, {"delivery_y", IDC_DELIVERY_Y},
         {"delivery_radius", IDC_DELIVERY_RADIUS}, {"delivery_lose", IDC_DELIVERY_LOSE}, {"delivery_exit", IDC_DELIVERY_EXIT},
         {"delivery_lx", IDC_DELIVERY_LX}, {"delivery_ly", IDC_DELIVERY_LY}, {"delivery_show", IDC_DELIVERY_SHOW},
-        {"delivery_drop", IDC_DELIVERY_DROP},
+        {"delivery_drop", IDC_DELIVERY_DROP}, {"end_beat", IDC_END_BEAT}, {"end_everything", IDC_END_EVERYTHING},
+        {"end_win_all", IDC_END_WIN_ALL}, {"end_lose_all", IDC_END_LOSE_ALL}, {"goals_shown", IDC_GOALS_SHOWN},
+        {"goal_beat", IDC_GOAL_BEAT}, {"goal_car", IDC_GOAL_CAR}, {"goal_everything", IDC_GOAL_EVERYTHING},
+        {"goal_car_lost", IDC_GOAL_CAR_LOST},
         {"pumpkins", IDC_PUMPKINS}, {"pumpkins_limit", IDC_PUMPKIN_LIMIT}};
     Fields fields = current_fields();
     std::map<int, bool> cleared;

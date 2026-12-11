@@ -99,7 +99,7 @@ struct Word {
 };
 const Word PAGE_NAMES[PAGES] = {{"MissionPageMission", "MISSION"}, {"MissionPageBrief", "BRIEFING"}, {"MissionPagePlayer", "PLAYER"},
                                 {"MissionPageEnemy", "ENEMY"},     {"MissionPageWorld", "WORLD"},    {"MissionPageWater", "WATER"},
-                                {"MissionPageTransport", "TRANSPORT"}, {"MissionPageMusic", "MUSIC"}, {"MissionPageScript", "SCRIPT"}};
+                                {"MissionPageEnd", "GOALS"}, {"MissionPageMusic", "MUSIC"}, {"MissionPageScript", "SCRIPT"}};
 
 // Every setting of the window: its page, its label, the words of its choices and of the old dialog's label (for
 // the search), and what the status line says while the mouse is over its row.
@@ -107,7 +107,8 @@ enum Row {
     R_TITLE, R_HEADER, R_OBJECTIVES, R_WIN, R_LOSE, R_BRIEF, R_SIDE, R_MONEY, R_ARRIVALS, R_WAVES, R_TRAIN, R_START, R_PLAN,
     R_ATTACKERS, R_TIME, R_WEATHER, R_RAIN, R_NUKE, R_FLIERS, R_FLY_COUNT, R_FLOOD, R_LIQUID, R_FROM, R_TO, R_AFTER, R_FOR,
     R_REPEAT, R_RAIN_WITH, R_WARNING, R_PREVIEW, R_MUSIC, R_SCRIPT, R_DELIVERY, R_DELIVERY_CAR, R_DELIVERY_PLACE, R_DELIVERY_RADIUS,
-    R_DELIVERY_LOSE, R_PUMPKINS, R_PUMPKIN_LIMIT, R_DELIVERY_GOAL, R_DELIVERY_SHOW, R_DELIVERY_DROP, ROWS
+    R_DELIVERY_LOSE, R_PUMPKINS, R_PUMPKIN_LIMIT, R_DELIVERY_GOAL, R_DELIVERY_SHOW, R_DELIVERY_DROP, R_WIN_WHEN, R_COND_BEAT,
+    R_WIN_ADD, R_LOSE_WHEN, R_COND_EVERYTHING, R_LOSE_ADD, R_GOALS_SHOWN, R_SELECTED, R_GOAL_TEXT, ROWS
 };
 struct RowInfo {
     int row, page;
@@ -199,18 +200,20 @@ const std::vector<RowInfo>& rows() {
          {{"MissionWritesScript", "The editor writes the map's script (its marked blocks)"}},
          {"MwTipWrites", "No: the author's own script - a save writes nothing into it, also under a new name"}},
         // a car to bring (Delivery, editor_mission.h): the rows' order is the enum's
-        {R_DELIVERY, PAGE_TRANSPORT, {"MwDelivery", "A CAR TO BRING"}, {{"MissionDelivery", "Bring a car to a place: the mission is won"}},
-         {"MwTipDelivery", "Won when a car of this kind of the player's reaches the place - the enemy's defeat still wins too"}},
+        {R_DELIVERY, PAGE_TRANSPORT, {"MwCondCar", "BRING A CAR"},
+         {{"MwDelivery", "A CAR TO BRING"}, {"MissionDelivery", "Bring a car to a place: the mission is won"}},
+         {"MwTipCondCar", "Won when a car of this kind of the player's reaches the place, or leaves the map through the exit"}},
         {R_DELIVERY_CAR, PAGE_TRANSPORT, {"MwDeliveryCar", "THE CAR"}, {{"MissionDeliveryCar", "The car to bring:"}},
          {"MwTipDeliveryCar", "< >: the kind of car, the golden gear car first; any of the player's of that kind will do"}},
         {R_DELIVERY_PLACE, PAGE_TRANSPORT, {"MwDeliveryPlace", "THE PLACE"}, {{"MissionDeliveryPlace", "Its place on the map:"}},
          {"MwTipDeliveryPlace", "PICK, then a click on the track where the car is to arrive; the right button or Esc come back"}},
         {R_DELIVERY_RADIUS, PAGE_TRANSPORT, {"MwDeliveryRadius", "WITHIN"}, {{"MissionDeliveryRadius", "Arrived within (px):"}},
          {"MwTipDeliveryRadius", "- +: 10 px, with Shift 50 px; how near the place the car must come"}},
-        {R_DELIVERY_LOSE, PAGE_TRANSPORT, {"MwDeliveryLose", "LOST WITH IT"},
-         {{"MissionDeliveryLose", "The mission is lost when the last such car is destroyed or taken"}},
-         {"MwTipDeliveryLose", "YES: the player loses when no such car of theirs is left - destroyed, or coupled into the enemy's train; "
-                               "with IT LIES, when a train of another side takes its cargo"}},
+        {R_DELIVERY_LOSE, PAGE_TRANSPORT, {"MwCondCarLost", "THE CAR LOST"},
+         {{"MwDeliveryLose", "LOST WITH IT"}, {"MwCondCargo", "CARGO TAKEN"},
+          {"MissionDeliveryLose", "The mission is lost when the last such car is destroyed or taken"}},
+         {"MwTipDeliveryLose", "Lost when no car of that kind of the player's is left - destroyed, or coupled into the enemy's train; "
+                               "with IT LIES (the car's settings), when a train of another side takes its cargo"}},
         // the pumpkins (VID 545 of the palette, missions 4, 10 and 11): the rows' order is the enum's
         {R_PUMPKINS, PAGE_WORLD, {"MwPumpkins", "PUMPKINS"}, {{"MissionPumpkins", "Pumpkins spread over the map"}, {"Obj545", "Pumpkin"}},
          {"MwTipPumpkins", "YES: pumpkins grow on the map and seed themselves, up to AT MOST; put some down yourself (All objects > Pumpkin) to choose "
@@ -230,6 +233,29 @@ const std::vector<RowInfo>& rows() {
          {{"MwDeliveryGone", "IS GONE"}, {"MwDeliveryLies", "IT LIES"}, {"MissionDeliveryDrop", "A destroyed car leaves its cargo on the track"}},
          {"MwTipDeliveryDrop", "IT LIES: a destroyed car leaves its cargo on the track - a train of any side with a repair car stops "
                                "at it and makes a new car with it for one mine; arrivals may come WHEN THE CARGO IS DROPPED to take it"}},
+        // how the mission ends (EndRules): the WIN CONDITIONS page's two lists, the conditions in them, what is shown
+        {R_WIN_WHEN, PAGE_TRANSPORT, {"MwWinWhen", "WIN WHEN"},
+         {{"MwAny", "ANY"}, {"MwAll", "ALL"}, {"MissionWinWhen", "How the mission is won"}},
+         {"MwTipWinWhen", "ANY: the first condition met wins; ALL: every one, each kept once met. A click on a condition: its settings below"}},
+        {R_COND_BEAT, PAGE_TRANSPORT, {"MwCondBeat", "BEAT THE ENEMY"}, {{"MissionCondBeat", "The enemy has no units left"}},
+         {"MwTipCondBeat", "The game's own rule: won when the enemy had units and has none left, and no more of its trains are to come"}},
+        {R_WIN_ADD, PAGE_TRANSPORT, {"MwWinAdd", "ADD A WAY TO WIN"}, {{"MwCondAdd", "+ ADD"}},
+         {"MwTipCondAdd", "+ ADD: a condition of a kind not in the list yet"}},
+        {R_LOSE_WHEN, PAGE_TRANSPORT, {"MwLoseWhen", "LOSE WHEN"},
+         {{"MwAny", "ANY"}, {"MwAll", "ALL"}, {"MissionLoseWhen", "How the mission is lost"}},
+         {"MwTipLoseWhen", "ANY: the first way to lose ends the mission; ALL: every one. Lost and won at once is lost"}},
+        {R_COND_EVERYTHING, PAGE_TRANSPORT, {"MwCondEverything", "LOSE EVERYTHING"}, {{"MissionCondEverything", "The player has nothing left"}},
+         {"MwTipCondEverything", "The game's own rule: lost when the player had units and has none left, nor a factory, nor trains to come"}},
+        {R_LOSE_ADD, PAGE_TRANSPORT, {"MwLoseAdd", "ADD A WAY TO LOSE"}, {{"MwCondAdd", "+ ADD"}},
+         {"MwTipCondAdd", "+ ADD: a condition of a kind not in the list yet"}},
+        {R_GOALS_SHOWN, PAGE_TRANSPORT, {"MwGoalsShown", "GOALS SHOWN"},
+         {{"MwGoalsNo", "NO"}, {"MwGoalsStart", "AT START"}, {"MwGoalsAlways", "ALWAYS"}, {"MissionGoalsShown", "Objectives shown in the game"}},
+         {"MwTipGoalsShown", "AT START: the objectives' text at the start and on O, as before; ALWAYS: the goals' lines at the top right too, "
+                             "green once met, red once lost; NO: nothing is told"}},
+        {R_SELECTED, PAGE_TRANSPORT, {"MwCondSelected", "THE CONDITION"}, {{"MwCondRemove", "REMOVE"}},
+         {"MwTipCondSelected", "The settings of the condition picked in the lists; REMOVE takes it out"}},
+        {R_GOAL_TEXT, PAGE_TRANSPORT, {"MwGoalText", "GOAL LINE"}, {{"MissionGoalText", "The goal's line at the top right"}},
+         {"MwTipGoalText", "The condition's line in the goals' block (GOALS SHOWN ALWAYS); a click and typing, empty: the kind's own"}},
     };
     return list;
 }
@@ -284,6 +310,10 @@ struct Pick {
     bool second = false; // the patrol's other end next
     bool patrol = false; // the pick was for PATROLS (the train becomes a patrol with its second point)
 } g_pick;
+
+// WIN CONDITIONS: the condition picked (GoalKind, -1 the first in the lists), + ADD open (1 the wins' list, 2 the losses')
+int g_cond = -1;
+int g_adding = 0;
 
 // the search
 std::string g_search;   // in the system's code page (an ANSI window's WM_CHAR)
@@ -410,7 +440,7 @@ void typing_end(bool keep) {
     const int setting = g_typing;
     g_typing = 0;
     if (keep && g_typed != mission_value(setting)) {
-        const int row = setting == MS_TITLE ? R_TITLE : setting == MS_HEADER ? R_HEADER : R_WARNING;
+        const int row = setting == MS_TITLE ? R_TITLE : setting == MS_HEADER ? R_HEADER : setting >= MS_GOAL_BEAT ? R_GOAL_TEXT : R_WARNING;
         change_row(row, {{setting, g_typed}});
     }
     g_typed.clear();
@@ -508,6 +538,12 @@ void search_clear() {
 
 void go_to_row(int row) {
     g_page = row_info(row).page;
+    if (row == R_COND_BEAT) g_cond = GOAL_BEAT;   // WIN CONDITIONS: the row's condition picked
+    else if (row == R_COND_EVERYTHING) g_cond = GOAL_EVERYTHING;
+    else if (row == R_DELIVERY_LOSE) g_cond = GOAL_CAR_LOST;
+    else if (row == R_DELIVERY || row == R_DELIVERY_CAR || row == R_DELIVERY_PLACE || row == R_DELIVERY_RADIUS || row == R_DELIVERY_GOAL ||
+             row == R_DELIVERY_SHOW || row == R_DELIVERY_DROP)
+        g_cond = GOAL_CAR;
     g_sub = Sub::None;
     g_lit_row = row;
     g_goto_row = row;   // the part that has it, once the page is measured
@@ -1274,6 +1310,32 @@ float draw_water_page(float y) {
     return y + ROW;
 }
 
+// ---- WIN CONDITIONS (PAGE_TRANSPORT; EndRules, editor_mission.h) ----
+//
+// Two lists - WIN WHEN and LOSE WHEN, each ANY / ALL, its conditions one a row (a click picks one: its settings under the
+// lists) and + ADD for a kind not in it yet - then GOALS SHOWN, then the picked condition's settings: its name and
+// REMOVE, the car to bring's rows for BRING A CAR, and its line in the goals' block. The conditions are today's settings:
+// BEAT THE ENEMY and LOSE EVERYTHING the template's rules (on unless switched off), BRING A CAR the car to bring
+// (MS_DELIVERY), THE CAR LOST its LOST WITH IT (MS_DELIVERY_LOSE; CARGO TAKEN when its cargo lies).
+const Word COND_NAMES[GOAL_KINDS] = {{"MwCondBeat", "BEAT THE ENEMY"}, {"MwCondCar", "BRING A CAR"},
+                                     {"MwCondEverything", "LOSE EVERYTHING"}, {"MwCondCarLost", "THE CAR LOST"}};
+const int COND_ROWS[GOAL_KINDS] = {R_COND_BEAT, R_DELIVERY, R_COND_EVERYTHING, R_DELIVERY_LOSE};
+const int GOAL_SETTINGS[GOAL_KINDS] = {MS_GOAL_BEAT, MS_GOAL_CAR, MS_GOAL_EVERYTHING, MS_GOAL_CAR_LOST};
+
+bool cond_in(int kind) {
+    switch (kind) {
+    case GOAL_BEAT: return flag_of(MS_END_BEAT);
+    case GOAL_CAR: return flag_of(MS_DELIVERY);
+    case GOAL_EVERYTHING: return flag_of(MS_END_EVERYTHING);
+    default: return flag_of(MS_DELIVERY) && flag_of(MS_DELIVERY_LOSE);
+    }
+}
+bool cond_can_add(int kind) { return !cond_in(kind) && (kind != GOAL_CAR_LOST || flag_of(MS_DELIVERY)); }
+std::string cond_name(int kind) {
+    if (kind == GOAL_CAR_LOST && flag_of(MS_DELIVERY_DROP)) return ui_text("MwCondCargo", "CARGO TAKEN");
+    return text(COND_NAMES[kind]);
+}
+
 // The car to bring (Delivery): the kinds of car the row steps through - the mods' cars first (a car made to be carried
 // is most likely one of them: the gear platform of examples/mods/gear-car), then the player's cars of the Vehicles
 // palette (hold_units: the locomotives, the cars), and the map's own if it is another.
@@ -1286,10 +1348,14 @@ std::vector<int> delivery_cars() {
     return list;
 }
 
-float draw_transport_page(float y) {
-    float x = label(y, R_DELIVERY);
-    const bool on = flag_of(MS_DELIVERY);
-    x = choice(x, y, text(YES), on, [] {
+void cond_add(int kind) {
+    g_adding = 0;
+    g_cond = kind;
+    switch (kind) {
+    case GOAL_BEAT: change_row(R_COND_BEAT, {{MS_END_BEAT, L"1"}}); break;
+    case GOAL_EVERYTHING: change_row(R_COND_EVERYTHING, {{MS_END_EVERYTHING, L"1"}}); break;
+    case GOAL_CAR_LOST: change_row(R_DELIVERY_LOSE, {{MS_DELIVERY_LOSE, L"1"}}); break;
+    default: {
         // no place yet - a map that had no such rule: the place starts shown (SHOW THE PLACE YES, which the author may
         // turn off, for a puzzle); a map saved with the rule keeps its own choice
         const bool fresh = !value_of(MS_DELIVERY_X) && !value_of(MS_DELIVERY_Y);
@@ -1298,15 +1364,89 @@ float draw_transport_page(float y) {
         if (fresh) values[MS_DELIVERY_SHOW] = L"1";
         change_row(R_DELIVERY, values);
         if (fresh) pick(PICK_DELIVERY, false);   // no place yet: pick it at once
+    }
+    }
+}
+
+void cond_remove(int kind) {
+    g_cond = -1;
+    switch (kind) {
+    case GOAL_BEAT: change_row(R_COND_BEAT, {{MS_END_BEAT, L"0"}}); break;
+    case GOAL_EVERYTHING: change_row(R_COND_EVERYTHING, {{MS_END_EVERYTHING, L"0"}}); break;
+    case GOAL_CAR_LOST: change_row(R_DELIVERY_LOSE, {{MS_DELIVERY_LOSE, L"0"}}); break;
+    default: change_row(R_DELIVERY, {{MS_DELIVERY, L"0"}}); break;
+    }
+}
+
+// A condition of a list: its name a choice (the picked one set), what it watches after it in the values' column.
+void cond_row(float& y, int kind) {
+    const int row = COND_ROWS[kind];
+    begin_unit(y, row);
+    const RowInfo& r = row_info(row);
+    const bool lit = row == g_lit_row;
+    g_rows.kind = "label";
+    const std::string name = cond_name(kind);
+    const float end = g_rows.put(col_x(), y, name, g_cond == kind, [kind] {
+        g_cond = kind;
+        g_adding = 0;
+        patch::log("mission window: the condition %s picked", COND_NAMES[kind].english);
     });
-    choice(x, y, text(NO), !on, [] { change_row(R_DELIVERY, {{MS_DELIVERY, L"0"}}); });
+    if (lit) fill(col_x(), y - g_ch / 2 + g_ch, end - g_cw, y - g_ch / 2 + g_ch + 2, 0xe0f0e080);
+    g_rows.tip(col_x() - 4, y - ROW / 2, right_x(), y + ROW / 2, ui_text(r.tip.key, r.tip.english));
+    g_rows.kind = "value";
+    std::string what;
+    switch (kind) {
+    case GOAL_BEAT: what = ui_text("MwCondBeatWhat", "NO ENEMY LEFT"); break;
+    case GOAL_EVERYTHING: what = ui_text("MwCondEverythingWhat", "NOTHING LEFT"); break;
+    case GOAL_CAR_LOST: what = ui_printf("VID %d", value_of(MS_DELIVERY_VID)); break;
+    default: {
+        const int px = value_of(MS_DELIVERY_X), py = value_of(MS_DELIVERY_Y);
+        const bool exit = flag_of(MS_DELIVERY_EXIT);
+        const bool placed = (px || py) && (!exit || value_of(MS_DELIVERY_LX) || value_of(MS_DELIVERY_LY));
+        what = !placed ? ui_text("MwDeliveryNoPlace", "NONE YET")
+               : exit  ? ui_printf(ui_format("MwDeliveryExitAt", "EXIT %d, %d"), px, py)
+                       : ui_printf("%d, %d", px, py);
+    }
+    }
+    choice((std::max)(value_x(), end), y, what, false, nullptr);
     y += ROW;
+}
+
+// + ADD under a list (1 the wins', 2 the losses'), open: the kinds that may come in, and CANCEL; none: no row.
+void add_row(float& y, int row, int list) {
+    std::vector<int> kinds;
+    for (int k : list == 1 ? std::vector<int>{GOAL_BEAT, GOAL_CAR} : std::vector<int>{GOAL_EVERYTHING, GOAL_CAR_LOST})
+        if (cond_can_add(k)) kinds.push_back(k);
+    if (kinds.empty()) return;
+    begin_unit(y, row);
+    const RowInfo& r = row_info(row);
+    g_rows.tip(col_x() - 4, y - ROW / 2, right_x(), y + ROW / 2, ui_text(r.tip.key, r.tip.english));
+    if (g_adding != list) {
+        g_rows.put(col_x(), y, ui_text("MwCondAdd", "+ ADD"), false, [list] { g_adding = list; });
+    } else {
+        float x = col_x();
+        for (int k : kinds) x = choice(x, y, cond_name(k), false, [k] { cond_add(k); }, col_x());
+        choice(x, y, ui_text("ArrCancel", "CANCEL"), false, [] { g_adding = 0; }, col_x());
+    }
+    y += ROW;
+}
+
+// ANY / ALL of a list.
+float any_all(float& y, int row, int setting) {
+    float x = label(y, row);
+    const bool all = flag_of(setting);
+    x = choice(x, y, ui_text("MwAny", "ANY"), !all, [row, setting] { change_row(row, {{setting, L"0"}}); });
+    return choice(x, y, ui_text("MwAll", "ALL"), all, [row, setting] { change_row(row, {{setting, L"1"}}); });
+}
+
+// BRING A CAR's own rows: the car, the goal, the place, how near, what its destruction leaves, the place shown.
+float draw_car_rows(float y) {
     // the car: < VID n > on the label's row, its name on the next (a name does not fit after the label)
-    x = label(y, R_DELIVERY_CAR, 2);
+    float x = label(y, R_DELIVERY_CAR, 2);
     const int vid = value_of(MS_DELIVERY_VID);
     const char* name = object_name(vid);
     const std::string vid_text = ui_printf("VID %d", vid);
-    if (on) {
+    {
         const std::vector<int> cars = delivery_cars();
         const int at = static_cast<int>(std::find(cars.begin(), cars.end(), vid) - cars.begin());
         const int n = static_cast<int>(cars.size());
@@ -1317,8 +1457,6 @@ float draw_transport_page(float y) {
         x = g_rows.put(x, y, "<", false, to(-1));
         x = g_rows.put(x, y, vid_text);
         g_rows.put(x, y, ">", false, to(1));
-    } else {
-        choice(x, y, vid_text, false, nullptr);
     }
     y += ROW;
     wrapped(value_x(), y, ui_upper(name ? name : "?"));   // its name under it, in the column
@@ -1334,49 +1472,82 @@ float draw_transport_page(float y) {
             pick(PICK_DELIVERY, false);
         };
     };
-    x = choice(x, y, ui_text("MwDeliveryPoint", "A POINT"), !exit, on ? std::function<void()>(goal(false)) : std::function<void()>());
-    choice(x, y, ui_text("MwDeliveryExit", "AN EXIT"), exit, on ? std::function<void()>(goal(true)) : std::function<void()>());
+    x = choice(x, y, ui_text("MwDeliveryPoint", "A POINT"), !exit, goal(false));
+    choice(x, y, ui_text("MwDeliveryExit", "AN EXIT"), exit, goal(true));
     y += ROW;
     // the place: x, y and PICK (an exit: its end on the map, where its lights stand)
     x = label(y, R_DELIVERY_PLACE);
     const int px = value_of(MS_DELIVERY_X), py = value_of(MS_DELIVERY_Y);
     const bool placed = (px || py) && (!exit || value_of(MS_DELIVERY_LX) || value_of(MS_DELIVERY_LY));
-    const std::string place = !placed ? ui_text("MwDeliveryNoPlace", "NONE YET")
-                              : exit  ? ui_printf(ui_format("MwDeliveryExitAt", "EXIT %d, %d"), px, py)
-                                      : ui_printf("%d, %d", px, py);
-    x = choice(x, y, place, on && !placed, nullptr);
-    if (on) choice(x, y, ui_text("ArrPick", "PICK"), false, [] { pick(PICK_DELIVERY, false); });
+    const std::string place_text = !placed ? ui_text("MwDeliveryNoPlace", "NONE YET")
+                                   : exit  ? ui_printf(ui_format("MwDeliveryExitAt", "EXIT %d, %d"), px, py)
+                                           : ui_printf("%d, %d", px, py);
+    x = choice(x, y, place_text, !placed, nullptr);
+    choice(x, y, ui_text("ArrPick", "PICK"), false, [] { pick(PICK_DELIVERY, false); });
     y += ROW;
-    if (on && exit && placed && map_exit_closed(px, py, value_of(MS_DELIVERY_LX), value_of(MS_DELIVERY_LY))) {
+    if (exit && placed && map_exit_closed(px, py, value_of(MS_DELIVERY_LX), value_of(MS_DELIVERY_LY))) {
         // the lights decide: a red one facing the trains going out keeps the car in, and the rule is never met
         wrapped(value_x(), y, ui_text("MwDeliveryClosed", "! RED LIGHT CLOSES THE EXIT (T)"));
         y += ROW;
     }
     x = label(y, R_DELIVERY_RADIUS);
     const std::string radius = exit ? ui_text("MwDeliveryPast", "PAST THE LIGHTS") : ui_printf("%d PX", value_of(MS_DELIVERY_RADIUS));
-    if (on && !exit) number(x, y, R_DELIVERY_RADIUS, MS_DELIVERY_RADIUS, radius, 10, 50, DELIVERY_MIN_R, DELIVERY_MAX_R);
+    if (!exit) number(x, y, R_DELIVERY_RADIUS, MS_DELIVERY_RADIUS, radius, 10, 50, DELIVERY_MIN_R, DELIVERY_MAX_R);
     else choice(x, y, radius, false, nullptr);
     y += ROW;
     x = label(y, R_DELIVERY_DROP);   // IS GONE first: the default, as the maps made before have it
     const bool lies = flag_of(MS_DELIVERY_DROP);
-    if (on) {
-        x = choice(x, y, ui_text("MwDeliveryGone", "IS GONE"), !lies, [] { change_row(R_DELIVERY_DROP, {{MS_DELIVERY_DROP, L"0"}}); });
-        choice(x, y, ui_text("MwDeliveryLies", "IT LIES"), lies, [] { change_row(R_DELIVERY_DROP, {{MS_DELIVERY_DROP, L"1"}}); });
-    } else {
-        choice(x, y, lies ? ui_text("MwDeliveryLies", "IT LIES") : ui_text("MwDeliveryGone", "IS GONE"), false, nullptr);
-    }
-    y += ROW;
-    x = label(y, R_DELIVERY_LOSE);
-    if (on) yes_no(x, y, R_DELIVERY_LOSE, MS_DELIVERY_LOSE);
-    else choice(x, y, text(flag_of(MS_DELIVERY_LOSE) ? YES : NO), false, nullptr);
+    x = choice(x, y, ui_text("MwDeliveryGone", "IS GONE"), !lies, [] { change_row(R_DELIVERY_DROP, {{MS_DELIVERY_DROP, L"0"}}); });
+    choice(x, y, ui_text("MwDeliveryLies", "IT LIES"), lies, [] { change_row(R_DELIVERY_DROP, {{MS_DELIVERY_DROP, L"1"}}); });
     y += ROW;
     x = label(y, R_DELIVERY_SHOW);   // NO first: the default, as the maps made before have it
     const bool shown = flag_of(MS_DELIVERY_SHOW);
-    if (on) {
-        x = choice(x, y, text(NO), !shown, [] { change_row(R_DELIVERY_SHOW, {{MS_DELIVERY_SHOW, L"0"}}); });
-        choice(x, y, text(YES), shown, [] { change_row(R_DELIVERY_SHOW, {{MS_DELIVERY_SHOW, L"1"}}); });
+    x = choice(x, y, text(NO), !shown, [] { change_row(R_DELIVERY_SHOW, {{MS_DELIVERY_SHOW, L"0"}}); });
+    choice(x, y, text(YES), shown, [] { change_row(R_DELIVERY_SHOW, {{MS_DELIVERY_SHOW, L"1"}}); });
+    return y + ROW;
+}
+
+float draw_transport_page(float y) {
+    if (g_cond >= 0 && !cond_in(g_cond)) g_cond = -1;
+    for (int k : {GOAL_BEAT, GOAL_CAR, GOAL_EVERYTHING, GOAL_CAR_LOST})
+        if (g_cond < 0 && cond_in(k)) g_cond = k;
+    any_all(y, R_WIN_WHEN, MS_END_WIN_ALL);
+    y += ROW;
+    for (int k : {GOAL_BEAT, GOAL_CAR})
+        if (cond_in(k)) cond_row(y, k);
+    add_row(y, R_WIN_ADD, 1);
+    any_all(y, R_LOSE_WHEN, MS_END_LOSE_ALL);
+    y += ROW;
+    for (int k : {GOAL_EVERYTHING, GOAL_CAR_LOST})
+        if (cond_in(k)) cond_row(y, k);
+    add_row(y, R_LOSE_ADD, 2);
+    // the goals shown: NO / AT START (as before) / ALWAYS
+    float x = label(y, R_GOALS_SHOWN);
+    const int shown = value_of(MS_GOALS_SHOWN);
+    const Word modes[3] = {{"MwGoalsNo", "NO"}, {"MwGoalsStart", "AT START"}, {"MwGoalsAlways", "ALWAYS"}};
+    for (int i = 0; i < 3; ++i)
+        x = choice(x, y, text(modes[i]), shown == i, [i] { change_row(R_GOALS_SHOWN, {{MS_GOALS_SHOWN, std::to_wstring(i)}}); });
+    y += ROW;
+    if (g_cond < 0) return y;
+    // the condition picked: its name and REMOVE, its own rows, its line in the goals' block
+    const int kind = g_cond;
+    begin_unit(y, R_SELECTED);
+    g_rows.tip(col_x() - 4, y - ROW / 2, right_x(), y + ROW / 2, ui_text(row_info(R_SELECTED).tip.key, row_info(R_SELECTED).tip.english));
+    g_rows.kind = "note";
+    x = g_rows.put(col_x(), y, "-- " + cond_name(kind) + " --");
+    g_rows.kind = "value";
+    choice(x, y, ui_text("MwCondRemove", "REMOVE"), false, [kind] { cond_remove(kind); }, col_x());
+    y += ROW;
+    if (kind == GOAL_CAR) y = draw_car_rows(y);
+    x = label(y, R_GOAL_TEXT);
+    const int setting = GOAL_SETTINGS[kind];
+    if (g_typing != setting && mission_value(setting).empty()) {   // the kind's own, until the author types one
+        const std::string own = mission_goal_sentence(kind);
+        auto act = [setting] { typing_start(setting, 40); };
+        if (x + (own.size() + UI_CLICKABLE_EXTRA) * g_cw <= right_x() + 0.5f) g_rows.put(x, y, own, false, act);
+        else wrapped(x, y, own, act);
     } else {
-        choice(x, y, text(shown ? YES : NO), false, nullptr);
+        typed_line(x, y, setting, 40, true);
     }
     return y + ROW;
 }
@@ -1663,7 +1834,9 @@ void mission_panel_draw(POINT m) {
     g_ch = g_rows.ch;
     g_label = label_column(g_page);
     const bool searching = !g_search.empty();
-    const char* title = searching ? ui_text("PaletteSearchTitle", "SEARCH") : ui_text(PAGE_NAMES[g_page].key, PAGE_NAMES[g_page].english);
+    const char* title = searching                  ? ui_text("PaletteSearchTitle", "SEARCH")
+                        : g_page == PAGE_TRANSPORT ? ui_text("MissionPageEndTitle", "WIN CONDITIONS")   // the list's GOALS
+                                                   : ui_text(PAGE_NAMES[g_page].key, PAGE_NAMES[g_page].english);
     panel_frame(VID_PICTURE, title);
     panel_picture(g_px, g_py);
     // every page's parts for the strip's count (measured again now and then: the language, the settings)

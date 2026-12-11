@@ -156,6 +156,33 @@ struct Delivery {
     }
 };
 const Delivery& mission_delivery();
+// How the mission ends (Mission settings' WIN CONDITIONS, editor-mission.md "The ways to win and to lose"): the
+// conditions to win - BEAT THE ENEMY, the template's own rule (the enemy had units and has none left, nor trains to
+// come), and BRING A CAR (Delivery) - and to lose - LOSE EVERYTHING, the template's (no unit, factory nor train to
+// come), and THE CAR LOST (Delivery::lose: the last such car gone, or with its cargo lying, the cargo taken). ANY: the
+// first met ends it (the game as it always was); ALL: every one, each kept once met. A goal's sentence shown in the
+// game (GOALS SHOWN ALWAYS: the goals' block, goals_block.cpp) is the kind's own of the pack unless the author typed
+// one. A map that changes none of it is written as before, byte for byte (end_rules_written).
+enum GoalKind { GOAL_BEAT, GOAL_CAR, GOAL_EVERYTHING, GOAL_CAR_LOST, GOAL_KINDS };
+struct EndRules {
+    bool beat = true;          // WIN WHEN: BEAT THE ENEMY
+    bool everything = true;    // LOSE WHEN: LOSE EVERYTHING
+    bool win_all = false;      // WIN WHEN ALL (false: ANY)
+    bool lose_all = false;     // LOSE WHEN ALL
+    int shown = 1;             // GOALS SHOWN: 0 NO (no objectives at all), 1 AT START (the objectives' text, as before), 2 ALWAYS
+    std::wstring goal[GOAL_KINDS];   // the sentences the author typed (empty: the kind's own)
+    bool operator==(const EndRules& o) const {
+        for (int i = 0; i < GOAL_KINDS; ++i)
+            if (goal[i] != o.goal[i]) return false;
+        return beat == o.beat && everything == o.everything && win_all == o.win_all && lose_all == o.lose_all && shown == o.shown;
+    }
+};
+const EndRules& mission_end_rules();
+// A condition's line in the goals' block as a save writes it (the author's, else the kind's own of the pack), capitals.
+std::string mission_goal_sentence(int kind);
+// The script's runner of the conditions is needed (the block "// <editor goals>"): a rule of the template switched off,
+// ALL, or the goals shown always. GOALS SHOWN NO alone only leaves the objectives' file out.
+inline bool end_rules_written(const EndRules& e) { return !e.beat || !e.everything || e.win_all || e.lose_all || e.shown == 2; }
 // An entry line of the map seen as an exit (editor_edit.cpp, the held level): a push line of the editor's or of the
 // script's with one end past the map's edge, its ends as their rail points' screen positions - x, y the end on the map,
 // lx, ly the one past the edge.
@@ -397,7 +424,8 @@ enum MissionSetting : int {
     MS_SIDE = 128, MS_FLOOD, MS_FLOOD_KIND, MS_FLOOD_FROM, MS_FLOOD_TO, MS_FLOOD_START, MS_FLOOD_TIME, MS_FLOOD_REPEAT,
     MS_FLOOD_RAIN, MS_FLOOD_TEXT, MS_DELIVERY, MS_DELIVERY_VID, MS_DELIVERY_X, MS_DELIVERY_Y, MS_DELIVERY_RADIUS, MS_DELIVERY_LOSE,
     MS_PUMPKINS, MS_PUMPKIN_LIMIT, MS_DELIVERY_EXIT, MS_DELIVERY_LX, MS_DELIVERY_LY, MS_DELIVERY_SHOW,
-    MS_DELIVERY_DROP
+    MS_DELIVERY_DROP, MS_END_BEAT, MS_END_EVERYTHING, MS_END_WIN_ALL, MS_END_LOSE_ALL, MS_GOALS_SHOWN, MS_GOAL_BEAT, MS_GOAL_CAR,
+    MS_GOAL_EVERYTHING, MS_GOAL_CAR_LOST
 };
 // The pumpkins (VID 545, placed from the palette) as the missions 4, 10 and 11 have them: ai_default_event.lgc's F546_15
 // sows seeds while fewer than TYKVA_COUNT of them are on the map (MS_PUMPKINS "1" and MS_PUMPKIN_LIMIT the number),
