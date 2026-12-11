@@ -2212,6 +2212,18 @@ the brush: the random series' seed 3 (a rough and a ramp, the eraser over the wh
 599 px up to 4 levels over their cells. It now takes only the pixels the Water tool lowered in the session or the `.lakes`
 file gave back (`g_water_lowered`); seed 3 passes and B1's rim stays at 0.
 
+The random series' scribble-and-clean scenario (`ground_fuzz.py --clean`) showed two more (2026-12-11). A new kind of
+liquid begun in another kind's water takes that water's level (`water_stroke_level`); "in it" was the picture under its
+level alone, which is all of a flat map once a sheet of the Region tool lies on it two levels over the ground - lava
+begun far from a light water sheet came out at the sheet's level, its tiles flooded the dry ground of their squares, and
+the eraser took that ground for a mission's lake and raised it to the dry land around (seed 11: 176 GRID cells 7
+levels up). It now needs the other kind's tile in the square too. And Ground height moves the objects standing on
+the cells it changes, a liquid's generators with them: an eruption generator lifted 18 levels by FLATTEN over a lava
+lake's bed was never found at the lava's level again and outlived the lake (seed 12). The eraser now also takes a
+generator in whose square no tile of a kind it belongs to is left. What `--clean` still leaves on those seeds is the
+other tools': FLATTEN over a liquid's bed draws it up to 2 levels over the ground (REPAIR counts that as agreeing),
+and a soft brush's right button leaves some paint at the trail's edge.
+
 paulevs's way of the same (Discord, 2026-12-10) is the next step: liquids as data of their own, kept apart from the
 ground and laid onto it only when the map is saved, so the editor never loses the ground under them and a lake can be
 moved or changed later. That changes where every tool of the ground reads and writes, and the map's own file for the

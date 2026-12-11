@@ -10320,10 +10320,17 @@ int water_stroke_level(const WaterKind& k, const WaterSquares& m) {
     const int cy = (std::max)(0, (std::min)(grid_height() - 1, static_cast<int>(y) / 8));
     float sx, sy;
     mouse_on_map(sx, sy);
+    // in another kind's water: under its level and in a square with its tile. Under the level alone was all of a flat map
+    // once a sheet lay over it (the Region tool lays a sheet 2 levels over the ground): lava begun far from a light water
+    // sheet took its level, 2 over the ground, and its tiles flooded the dry ground of their squares, which the eraser then
+    // took for a mission's lake and raised to the land around - 176 GRID cells 7 levels up (the test rig's --clean seed
+    // 11, 2026-12-11)
     int over = -1;
     for (const WaterKind& other : WATER_KINDS) {
         const int l = other.nvid == k.nvid ? -1 : m.level(other.nvid);
-        if (l > over && under_water(sx, sy, l, 0)) over = l;
+        if (l <= over || !under_water(sx, sy, l, 0)) continue;
+        const auto at = m.kinds.find(tile_square(sx, sy, l));
+        if (at != m.kinds.end() && std::find(at->second.begin(), at->second.end(), other.nvid) != at->second.end()) over = l;
     }
     return over >= 0 ? over : (std::max)(3, ground_cell(cx, cy) - k.below);
 }
@@ -10930,7 +10937,16 @@ void end_ground_stroke() {
                             if (!removed(o)) take(o);
                     }
             }
-            // the generators no longer over their water go
+            // the generators no longer over their water go: where the picture under them is not under the level any more,
+            // or where no tile of a kind they belong to is left in their square at all - Ground height moves the objects on
+            // the cells it changes, a liquid's generators too, and one lifted 18 levels by FLATTEN over a lava lake's bed
+            // was never found at the lava's level again (the test rig's random series, --clean seed 12: an eruption
+            // generator 441 left after every lake was taken away, 2026-12-11)
+            std::set<std::pair<int, std::pair<int, int>>> left;   // the tiles left: (VID, square)
+            for_each_object([&](uint8_t* o) {
+                if (!removed(o) && is_water_tile(nvid_of(o)))
+                    left.insert({nvid_of(o), {static_cast<int>(std::floor(at<float>(o, O_X) / 128)), static_cast<int>(std::floor(at<float>(o, O_Y) / 128))}});
+            });
             std::vector<uint8_t*> dry;
             for_each_object([&](uint8_t* o) {
                 if (removed(o)) return;
@@ -10939,7 +10955,18 @@ void end_ground_stroke() {
                 if (sx < g_gstroke.x0 - 128 || sx > g_gstroke.x1 + 128 || sy < g_gstroke.y0 - 128 || sy > g_gstroke.y1 + 128) return;
                 for (const WaterKind& w : WATER_KINDS) {
                     const int l = g_gstroke.levels.count(w.nvid) ? g_gstroke.levels[w.nvid] : -1;
-                    if (l >= 0 && (n == w.effect || (w.second && n == w.second)) && std::fabs(at<float>(o, O_Z) - l - 1) < 3 && !under_water(sx, sy, l)) {
+                    if (l < 0 || (n != w.effect && (!w.second || n != w.second))) continue;
+                    if (std::fabs(at<float>(o, O_Z) - l - 1) < 3 && !under_water(sx, sy, l)) {
+                        dry.push_back(o);
+                        return;
+                    }
+                    // a tile of any kind with this generator in its square (the map's x, y: the tiles' and the generators'
+                    // places on the map stay where they were made, only their height moves)
+                    const std::pair<int, int> square{static_cast<int>(std::floor(sx / 128)), static_cast<int>(std::floor(at<float>(o, O_Y) / 128))};
+                    bool tile = false;
+                    for (const WaterKind& v : WATER_KINDS)
+                        if ((n == v.effect || (v.second && n == v.second)) && left.count({v.nvid, square})) tile = true;
+                    if (!tile) {
                         dry.push_back(o);
                         return;
                     }

@@ -2858,6 +2858,12 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
   297. The Water tool's eraser takes a lake's splash region away when the lake goes, also where a sheet of another
       kind with the same splashes lies elsewhere at about its level (editor-ground.md "The map's frame"): a swamp drawn
       and taken away beside a far dark water sheet left its region (one object) behind.
+  304. The Water tool takes another kind's level only where it is begun in that kind's water (a tile of it in the
+      square), not anywhere under that level (editor-ground.md "The ground under the lakes"): with a sheet of
+      the Region tool lying two levels over a flat map, a lake begun far from it came out at the sheet's level and
+      flooded the dry ground of its squares, which the eraser then raised to the land around.
+  305. The Water tool's eraser takes a liquid's generators whose square has no tile of their kind left, also where
+      Ground height has lifted them with the ground (an eruption generator outlived the lava lake under FLATTEN).
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
