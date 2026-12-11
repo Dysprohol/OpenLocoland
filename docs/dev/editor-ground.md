@@ -814,7 +814,21 @@ plant 7 px from a fort's gun, two forts with a socket on the same point and a ca
 panel): before, dragging, turning, deleting the second fort or the mining plant took the first
 one's gun; now each moves, turns, is copied, pasted, deleted, undone and loaded with its own guns;
 the 20 missions give every host the same guns and pieces as before (compared by their places:
-all 73 guns and the wholes' pieces). The bar's entry 0, All objects, opens the palette: a
+all 73 guns and the wholes' pieces). The guns are in the palette on their own too (the maintainer's
+word of 2026-12-11, asked on the project's Discord): the gun turret 110 and the missile turret 115 in
+industry, the pirate missile turret 117 in pirates (`Obj117`: the game names it as 115), army as in
+the missions (the enemy's). Placed within 24 px (`GUN_REACH`) of a free socket of a fort, a mining
+plant or a citadel - its foot on the map or the socket itself on the screen, as a flag's slot - a gun
+goes into that socket as the panel's row would put it (`Placed::Socket`, `gun_socket_near`: the
+socket's place and height, the host's direction, `own_part`; the status line says so, Shift places
+it at the cursor instead); anywhere else it stands alone. A lone gun is held by no host (`held_near`
+finds none within 10 px of a socket), so it is an object like any other: a click selects it, its
+panel has the army, the turn, the height and delete, and it moves, turns, mirrors, is copied and
+deleted by itself. The engine plays a lone gun as one on a host: in the test rig (sandbox, a cannon, a
+missile turret and a pirate one of army 0 beside an enemy train) each aimed and fired at the train
+and took it from 100 to 50 hp, was shot at and destroyed; error.log has "SPRITE 110: 154 Action()
+have not this act" while it is attacked (the engine asks the attacker's ACT_FIRST_ENGINE of it, as of
+a rail; harmless), and nothing else. The bar's entry 0, All objects, opens the palette: a
 panel like Help with the groups down the left (meadow, forest, desert, ice, volcanic, swamp, park,
 pirates, city, industry, railway, flags and crates, wrecks, units and creatures, effects, others - "The
 palette's groups and search" below); the chosen group's name is the panel's title, ALL

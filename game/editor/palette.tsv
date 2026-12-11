@@ -168,6 +168,7 @@ GroupPirates	140	1
 GroupPirates	149	1		
 GroupPirates	148	1		
 GroupPirates	144	1		
+GroupPirates	117	1	Obj117	Pirate missile turret
 GroupCity	816	0	Obj816	Tall building 1
 GroupCity	808	0	Obj808	Tall building 2
 GroupCity	819	0	Obj819	Tall building 3
@@ -202,6 +203,8 @@ GroupCity	890	0	Obj890	Roof grass
 GroupCity	817	0	Obj817	Curb stone
 GroupCity	853	0	Obj853	Desert curb
 GroupIndustry	165	1		
+GroupIndustry	110	1		
+GroupIndustry	115	1		
 GroupIndustry	168	0	Obj168	Mine annex
 GroupIndustry	166	0	Obj166	Conveyor
 GroupIndustry	167	0	Obj167	Mine crane

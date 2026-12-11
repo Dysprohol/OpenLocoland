@@ -999,6 +999,11 @@ older map gets the rest with CONVERT in the Arrivals panel.
   Good to know:
   - the **mining plant** has one gun socket and goes onto the track like the fort, as 29 of the
     missions' 30 do. The citadel, walls, buildings and robots are here too;
+  - the fort's **gun turret** and **missile turret** (industry) and the citadel's **pirate missile turret**
+    (pirates) are here on their own too. Put one by a free socket of a fort, a mining plant or a citadel
+    and it goes into that socket, as the host's panel would put it; anywhere else, or with Shift, it stands
+    alone: a click selects the gun itself, it has its own panel, moves, turns and copies by itself, and in
+    the game it fires at the enemy like a fort's;
   - a **polar rat** walks and slides down a slope in a loop, like the rats of mission 16. Its route
     begins where you put it and moves with it. It looks best on an icy hill, as there;
   - the brick arch and the truss span go onto the track under the rails with `N` (ONTO TRACK), like

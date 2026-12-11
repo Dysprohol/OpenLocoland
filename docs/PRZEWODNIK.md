@@ -974,6 +974,11 @@ przyciskiem PRZESTAW w panelu przyjazdów).
   Warto wiedzieć:
   - Są w niej **kopalnia** (jedno gniazdo na działo; staje na torze jak fortyfikacja, tak jak 29 z 30
     kopalń w misjach), cytadela, mury, budynki i roboty.
+  - Są w niej też osobno **wieża z działem** i **wieża rakietowa** fortyfikacji (PRZEMYSL) oraz
+    **piracka wieża rakietowa** cytadeli (PIRACI). Postawiona przy wolnym gnieździe fortyfikacji, kopalni
+    albo cytadeli wchodzi w to gniazdo, tak jak z panelu budowli; gdzie indziej albo z Shiftem stoi
+    sama: kliknięcie zaznacza ją samą, ma własny panel, sama się przesuwa, obraca i kopiuje, a w grze
+    strzela do wroga jak wieża fortyfikacji.
   - Nie ma w niej latarni dziennej i nocnej, zniszczonej fabryki ani zjeżdżającego arktycznego
     szczura: te gra robi sama. Latarnia z tematu KOLEJ świeci w nocy.
   - **Arktyczny szczur** z palety chodzi i zjeżdża po zboczu w kółko, jak szczury z misji 16. Jego

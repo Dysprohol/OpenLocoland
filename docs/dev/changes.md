@@ -2838,6 +2838,11 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       button does, and a soft one over a soft trail left a rim round its line - 10,415 px of a 34,521 px trail after one
       pass, 7,348 after two -; it lays the original with a hard edge at full strength now, and EDGE and STRENGTH are for
       painting only.
+  303. the fort's gun turret and missile turret and the citadel's pirate missile turret are in the editor's
+      palette on their own (industry, pirates): placed by a free socket of a fort, a mining plant or a citadel
+      a gun goes into it as the host's panel puts it, anywhere else (or with Shift) it stands alone - selected,
+      turned, moved, copied and deleted by itself, and in the game it aims and fires like a fort's (editor-ground.md
+      "The object's panel, the guns' sockets, the palette").
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

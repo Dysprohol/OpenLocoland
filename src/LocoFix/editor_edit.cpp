@@ -5567,7 +5567,7 @@ bool turn_free(int nvid) { return (!on_track_vid(nvid) || nvid == VID_CRATE) && 
 // stood in the row for a flag, a wreck and the track's objects too and did nothing for them).
 bool own_height(int nvid, uint8_t* v) { return vid_liftable(v) && turn_free(nvid) && !wreck_vid(nvid); }
 
-enum class Placed { As, Track, Shift, Far, Slot, Pole, Loose };
+enum class Placed { As, Track, Shift, Far, Slot, Pole, Loose, Socket };
 
 struct PlacePlan {
     bool ok = false;
@@ -5579,7 +5579,38 @@ struct PlacePlan {
     uint8_t* flag_host = nullptr;  // Placed::Slot: a flag into this host's slot
     size_t flag_slot = 0;
     bool flag_no_slot = false;     // Placed::Pole with Shift held: no flagpole or station near
+    uint8_t* gun_host = nullptr;   // Placed::Socket: a gun into this host's free socket
+    size_t gun_slot = 0;
 };
+
+// A fort's, a mining plant's or a citadel's gun from the palette (VIDs 110, 115, 117; the maintainer's word of
+// 2026-12-11, asked on the project's Discord): placed within GUN_REACH of a free socket - its foot on the map, or
+// the socket itself on the screen, as a flag's slot - it goes into that socket, as the host's panel's SOCKET row
+// puts it (at the socket's place and height, turned as the host, the editor's own part of that host); anywhere else
+// or with Shift held it stands alone, an object of its own: the engine plays a lone gun as one on a host (it aims,
+// fires at the enemy in its reach, is hit and destroyed - checked in the test rig, 2026-12-11).
+constexpr float GUN_REACH = 24;
+bool gun_socket_near(float x, float y, float sx, float sy, uint8_t*& host, size_t& slot) {
+    float best = GUN_REACH;
+    host = nullptr;
+    for_each_object([&](uint8_t* o) {
+        if (removed(o) || is_gun(nvid_of(o))) return;
+        const std::vector<Socket> sockets = sockets_at(o, at<int>(o, O_DIRECTION));
+        if (sockets.empty() || std::hypot(at<float>(o, O_X) - x, at<float>(o, O_Y) - y) > HOLD_HOSTS) return;
+        const std::vector<uint8_t*> held = held_by(o, true, sockets.size());
+        for (size_t i = 0; i < sockets.size(); ++i) {
+            if (held[i]) continue;   // taken
+            const float px = at<float>(o, O_X) + sockets[i].dx, py = at<float>(o, O_Y) + sockets[i].dy;
+            const float d = (std::min)(std::hypot(px - x, py - y), std::hypot(px - sx, py - at<float>(o, O_Z) - sockets[i].dz - sy));
+            if (d < best) {
+                best = d;
+                host = o;
+                slot = i;
+            }
+        }
+    });
+    return host != nullptr;
+}
 
 // A factory whose door an object of VID v standing at x, y (not `self`) would be in: the boxes of the
 // units a factory builds at its middle and of the object overlap and share a moveMask bit.
@@ -5679,6 +5710,13 @@ PlacePlan plan_place(POINT p, int nvid, uint8_t* v) {
             pl.how = Placed::Pole;
             pl.flag_no_slot = free;
         }
+    } else if (is_gun(nvid) && !free && gun_socket_near(pl.x, pl.y, sx, sy, pl.gun_host, pl.gun_slot)) {
+        const Socket& socket = sockets_at(pl.gun_host, at<int>(pl.gun_host, O_DIRECTION))[pl.gun_slot];
+        pl.how = Placed::Socket;
+        pl.x = at<float>(pl.gun_host, O_X) + socket.dx;
+        pl.y = at<float>(pl.gun_host, O_Y) + socket.dy;
+        pl.z = at<float>(pl.gun_host, O_Z) + socket.dz;
+        pl.direction = at<int>(pl.gun_host, O_DIRECTION);
     } else if (wreck_vid(nvid)) {
         if (free) pl.how = Placed::Shift;
         else if (wreck_spot(nvid, sx, sy, g_place_direction, pl.x, pl.y, pl.z, pl.direction)) pl.how = Placed::Track;
@@ -5733,8 +5771,8 @@ PlacePlan plan_place(POINT p, int nvid, uint8_t* v) {
     }
     if (nvid == VID_CRATE) pl.z += CRATE_LIFT;   // a step over its rail point or the ground
     // the height set before placing (PgUp / PgDn / Home), not for what the track or a flag decides
-    if (g_place_lift && own_height(nvid, v)) pl.z += g_place_lift;
-    if (random_lift_for(nvid) && own_height(nvid, v)) pl.z += g_random_lift;   // RANDOM HEIGHT's next
+    if (g_place_lift && own_height(nvid, v) && pl.how != Placed::Socket) pl.z += g_place_lift;
+    if (random_lift_for(nvid) && own_height(nvid, v) && pl.how != Placed::Socket) pl.z += g_random_lift;   // RANDOM HEIGHT's next
     if (pl.how != Placed::Slot && factory_door(pl.how == Placed::Pole ? vid_by_number(VID_FLAGPOLE) : v, pl.x, pl.y, nullptr)) {
         pl.why = {"PlaceDoor", "the factory's door - the factory deletes what stands there when it builds a unit"};
         return pl;
@@ -5764,6 +5802,9 @@ std::string plan_status(const PlacePlan& pl) {
     case Placed::Shift: return ui_printf(ui_format("StatusPlaceFree", "%s: where the cursor is (Shift)"), place_label());
     case Placed::Loose: return ui_printf(ui_format("StatusPlaceLoose", "%s: where the cursor is, off the track (ONTO TRACK: OFF, N)"), place_label());
     case Placed::Far: return ui_printf(ui_format("StatusPlaceFar", "%s: where the cursor is - %s"), place_label(), pl.missing.get());
+    case Placed::Socket:
+        return ui_printf(ui_format("StatusGunSocket", "%s: into the free socket of the %s (Shift: on its own, where the cursor is)"),
+                         place_label(), ui_unit_name(nvid_of(pl.gun_host)));
     case Placed::Slot:
         return ui_printf(ui_format("StatusFlagSlot", "%s: onto the %s (Shift)"), place_label(),
                          nvid_of(pl.flag_host) == VID_STATION ? ui_text("WordStation", "station") : ui_text("WordFlagpole", "flagpole"));
@@ -5847,6 +5888,13 @@ void place(POINT p) {
     if (!o) {
         MESSAGE("MsgNotCreated", "VID %d could not be created", made);
         return;
+    }
+    if (pl.how == Placed::Socket) {   // into the host's socket: the editor's part of that host
+        own_part(o, pl.gun_host);
+        patch::log("edit: VID %d into socket %u of VID %d at %.0f,%.0f", made, static_cast<unsigned>(pl.gun_slot), nvid_of(pl.gun_host),
+                   at<float>(pl.gun_host, O_X), at<float>(pl.gun_host, O_Y));
+    } else if (is_gun(made)) {
+        patch::log("edit: VID %d on its own at %.0f,%.0f,%.0f army %d", made, pl.x, pl.y, pl.z, army_of(o));
     }
     if (pl.how == Placed::Track && !on_track_vid(made) && altitude_on_track(made, v) != 0)
         patch::log("edit: VID %d onto the track at z %.0f: %.0f above the line (its altitude)", made, pl.z, altitude_on_track(made, v));
