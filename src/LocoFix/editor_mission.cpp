@@ -126,7 +126,7 @@ const char* const OWN[] = {"CUSTOM_MAP", "MONEY", "START_DAYNIGHT", "RAIN", "NUK
                            // a car to bring (Mission settings' TRANSPORT)
                            "DELIVERY", "DELIVERY_NVID", "DELIVERY_X", "DELIVERY_Y", "DELIVERY_R", "DELIVERY_LOSE",
                            "DELIVERY_EXIT", "DELIVERY_OPEN", "DELIVERY_LX", "DELIVERY_LY", "DELIVERY_TX", "DELIVERY_TY", "DELIVERY_TZ", "DELIVERY_UX",
-                           "DELIVERY_UY", "DELIVERY_NEAR", "DELIVERY_SHOW",
+                           "DELIVERY_UY", "DELIVERY_NEAR", "DELIVERY_SHOW", "DELIVERY_DROP", "DELIVERY_CARGO",
                            // the pumpkins' limit (Mission settings; 0: they do not spread)
                            "TYKVA_COUNT"};
 constexpr int POSTS = 10;               // ATA_STAND0 ... ATA_STAND9
@@ -3264,6 +3264,7 @@ Mission read_mission(const Parsed& p, bool block, const std::string& map) {
         d.lx = to_int(get("DELIVERY_LX", "0"));
         d.ly = to_int(get("DELIVERY_LY", "0"));
         d.show = to_int(get("DELIVERY_SHOW", "0")) != 0;   // drawn for the player (delivery_mark.cpp)
+        d.drop = to_int(get("DELIVERY_DROP", "0")) != 0;   // destroyed, it leaves its cargo on the track
     }
     // the pumpkins: 0 none sown (NO), else the limit. No define: NO in a script the editor writes (its next save writes
     // the 0), YES 20 - what the game plays, ai_default_event.lgc's #ifndef - in one it does not (the campaign's 17
@@ -3445,15 +3446,24 @@ std::vector<std::string> settings_block(const Mission& m, const ArrivalsState& a
             define("DELIVERY_NEAR", std::to_string(DELIVERY_NEAR));
         }
         if (d.show) define("DELIVERY_SHOW", "1");
+        if (d.drop) {   // the cargo left on the track (cargo_tact): what lies there - the campaign's golden gear
+            define("DELIVERY_DROP", "1");
+            define("DELIVERY_CARGO", std::to_string(DELIVERY_CARGO));
+        }
         out.push_back(d.exit ? "int delivery_had=0,delivery_left=0,delivery_unit=0,delivery_u=0,delivery_dx=0,delivery_dy=0,"
                                "delivery_along=0,delivery_across=0,delivery_c=0,delivery_near=0,delivery_far=0,delivery_end=0,delivery_sent=0;"
                              : "int delivery_had=0,delivery_left=0,delivery_unit=0,delivery_u=0,delivery_dx=0,delivery_dy=0;");
+        if (d.drop) {
+            out.push_back("int cargo_car=0,cargo_w=0,cargo_cx=0,cargo_cy=0,cargo_cz=0,cargo_g=0;");
+            out.push_back("int cargo_lies=0,cargo_x=0,cargo_y=0,cargo_z=0,cargo_drops=0;");
+        }
+        const char* lost = d.lose ? ", lost with the last of them" : "";
         if (d.exit)
-            patch::log("mission: a car to bring - VID %d out through the exit %d,%d - %d,%d%s%s", d.nvid, d.x, d.y, d.lx, d.ly,
-                       d.lose ? ", lost with the last of them" : "", d.show ? ", shown" : "");
+            patch::log("mission: a car to bring - VID %d out through the exit %d,%d - %d,%d%s%s%s", d.nvid, d.x, d.y, d.lx, d.ly,
+                       lost, d.show ? ", shown" : "", d.drop ? ", its cargo dropped when destroyed" : "");
         else
-            patch::log("mission: a car to bring - VID %d to %d,%d within %d px%s%s", d.nvid, d.x, d.y, d.radius,
-                       d.lose ? ", lost with the last of them" : "", d.show ? ", shown" : "");
+            patch::log("mission: a car to bring - VID %d to %d,%d within %d px%s%s%s", d.nvid, d.x, d.y, d.radius, lost,
+                       d.show ? ", shown" : "", d.drop ? ", its cargo dropped when destroyed" : "");
     }
     // The pumpkins, always written (ai_default_event.lgc's #ifndef would give a script without the line 20): NO is
     // TYKVA_COUNT 0 (a burst sows no seeds), YES the limit chosen.
@@ -4239,8 +4249,63 @@ std::vector<std::string> delivery_exit_tact(const std::string& indent) {
     return out;
 }
 
-std::vector<std::string> delivery_tact(const std::string& indent, bool exit) {
-    return exit ? delivery_exit_tact(indent) : delivery_point_tact(indent);
+// The cargo (Delivery::drop, the TRANSPORT page's WHEN DESTROYED: IT LIES), inside delivery_tact's half-second block.
+// The car carrying it is watched (cargo_car, and cargo_w 1: the engine clears a variable holding a unit the moment the
+// unit is deleted, so the handle alone cannot tell it went): the player's first car of DELIVERY_NVID found on the map;
+// its place kept. Destroyed, the cargo lies there - DELIVERY_CARGO made on that point (the golden gear 835 and its
+// halo, a map object no train stops at) - and cargo_drops counts it.
+std::vector<std::string> cargo_tact() {
+    static const char* const LINES[] = {
+        "  if( cargo_w )",
+        "    if( !cargo_car || !GetUnitVid(cargo_car) || GetAnimation(cargo_car)>=ANI_DEATH )",
+        "    {",
+        "      cargo_w=0;",
+        "      cargo_car=0;",
+        "      cargo_g=Create(DELIVERY_CARGO,cargo_cx,cargo_cy,cargo_cz);",
+        "      cargo_lies=1;",
+        "      cargo_x=cargo_cx;",
+        "      cargo_y=cargo_cy;",
+        "      cargo_z=cargo_cz;",
+        "      cargo_drops=cargo_drops+1;",
+        "      Log(\"CARGO: the car of VID \"+itoa(DELIVERY_NVID)+\" destroyed at \"+itoa(cargo_x)+\",\"+itoa(cargo_y-cargo_z)+\", \"+itoa(GetTime())+\" ms - its cargo lies there, drop \"+itoa(cargo_drops));",
+        "      Message(\"CargoDropped\",cargo_x,cargo_y);",
+        "    }",
+        "  if( !cargo_w && !cargo_lies && delivery_left )",
+        "    for( delivery_u=FirstInBox(-4096,-4096,32767,32767); delivery_u; delivery_u=NextInBox() )",
+        "      if( !cargo_w && GetUnitVid(delivery_u)==DELIVERY_NVID )",
+        "        if( Action(delivery_u,act_getarmy,0,0)==0 && GetAnimation(delivery_u)<ANI_DEATH )",
+        "        {",
+        "          cargo_car=delivery_u;",
+        "          cargo_w=1;",
+        "          Log(\"CARGO: watching the car \"+itoa(cargo_car)+\" of VID \"+itoa(DELIVERY_NVID)+\" at \"+itoa(GetX(cargo_car))+\",\"+itoa(GetY(cargo_car)-GetZ(cargo_car)));",
+        "        }",
+        "  if( cargo_car )",
+        "  {",
+        "    cargo_cx=GetX(cargo_car);",
+        "    cargo_cy=GetY(cargo_car);",
+        "    cargo_cz=GetZ(cargo_car);",
+        "  }",
+    };
+    return std::vector<std::string>(std::begin(LINES), std::end(LINES));
+}
+
+std::vector<std::string> delivery_tact(const std::string& indent, bool exit, bool drop) {
+    std::vector<std::string> lines = exit ? delivery_exit_tact(indent) : delivery_point_tact(indent);
+    if (!drop) return lines;
+    // the cargo's lines go in after the count's loss, at the block's end
+    const std::string loss = "if( DELIVERY_LOSE && delivery_had && !delivery_left )";   // an exit's own if, a point's else if
+    auto at = std::find_if(lines.begin(), lines.end(), [&](const std::string& l) {
+        return l == indent + "  " + loss || l == indent + "  else " + loss;
+    });
+    if (at == lines.end() || std::distance(at, lines.end()) < 6) {
+        patch::log("mission: the car to bring's tact has no loss line - its cargo is not written");
+        return lines;
+    }
+    at += 5;   // the if, {, Log, Loose, }
+    std::vector<std::string> cargo;
+    for (const std::string& l : cargo_tact()) cargo.push_back(l[0] == '#' ? l : indent + l);
+    lines.insert(at, cargo.begin(), cargo.end());
+    return lines;
 }
 
 // The pumpkins sown (Mission settings' PUMPKINS YES, editor_mission.h) in main(), after TrainsTact() (the block
@@ -4319,7 +4384,7 @@ enum : int {
     IDC_DELIVERY = MS_DELIVERY, IDC_DELIVERY_VID = MS_DELIVERY_VID, IDC_DELIVERY_X = MS_DELIVERY_X, IDC_DELIVERY_Y = MS_DELIVERY_Y,
     IDC_DELIVERY_RADIUS = MS_DELIVERY_RADIUS, IDC_DELIVERY_LOSE = MS_DELIVERY_LOSE, IDC_PUMPKINS = MS_PUMPKINS,
     IDC_PUMPKIN_LIMIT = MS_PUMPKIN_LIMIT, IDC_DELIVERY_EXIT = MS_DELIVERY_EXIT, IDC_DELIVERY_LX = MS_DELIVERY_LX,
-    IDC_DELIVERY_LY = MS_DELIVERY_LY, IDC_DELIVERY_SHOW = MS_DELIVERY_SHOW
+    IDC_DELIVERY_LY = MS_DELIVERY_LY, IDC_DELIVERY_SHOW = MS_DELIVERY_SHOW, IDC_DELIVERY_DROP = MS_DELIVERY_DROP
 };
 // The rising water's kinds of liquid: the sheets the editor lays (editor_edit.cpp WATER_KINDS), by their texts.
 struct FloodKind {
@@ -4618,6 +4683,7 @@ std::string apply_fields(const Fields& f, Mission& n) {
         d.lose = get(IDC_DELIVERY_LOSE) != L"0";
         if (f.count(IDC_DELIVERY_EXIT)) d.exit = get(IDC_DELIVERY_EXIT) == L"1";
         if (f.count(IDC_DELIVERY_SHOW)) d.show = get(IDC_DELIVERY_SHOW) == L"1";
+        if (f.count(IDC_DELIVERY_DROP)) d.drop = get(IDC_DELIVERY_DROP) == L"1";
         int vid = d.nvid, x = d.x, y = d.y, r = d.radius, lx = d.lx, ly = d.ly;
         if (f.count(IDC_DELIVERY_LX) && f.count(IDC_DELIVERY_LY) && (!number(IDC_DELIVERY_LX, lx) || !number(IDC_DELIVERY_LY, ly)) &&
             error.empty())
@@ -4740,6 +4806,7 @@ Fields current_fields() {
     f[IDC_DELIVERY_LX] = std::to_wstring(d.lx);
     f[IDC_DELIVERY_LY] = std::to_wstring(d.ly);
     f[IDC_DELIVERY_SHOW] = d.show ? L"1" : L"0";
+    f[IDC_DELIVERY_DROP] = d.drop ? L"1" : L"0";
     f[IDC_PUMPKINS] = s.pumpkins ? L"1" : L"0";   // the pumpkins
     f[IDC_PUMPKIN_LIMIT] = std::to_wstring(s.pumpkin_limit);
     return f;
@@ -5222,7 +5289,7 @@ void mission_save(const std::string& map, const std::string& from) {
             lines.insert(lines.end(), water.begin(), water.end());
         }
         if (delivery) {
-            const std::vector<std::string> car = delivery_tact(indent, g_mission.delivery.exit);
+            const std::vector<std::string> car = delivery_tact(indent, g_mission.delivery.exit, g_mission.delivery.drop);
             lines.insert(lines.end(), car.begin(), car.end());
         }
         if (pumpkins) {
@@ -5423,7 +5490,8 @@ static bool plan_of_line(const std::string& text, FactoryTrain& t) {
 // flood_repeat, flood_rain (0/1) and flood_text (the warning), a car to bring's delivery (0/1), delivery_vid,
 // delivery_x, delivery_y (its place, screen coordinates), delivery_radius (px), delivery_lose (0/1), delivery_exit (0/1:
 // the goal an exit, delivery_x, delivery_y then its line's end on the map), delivery_lx, delivery_ly (the line's end past
-// the edge) and delivery_show (0/1: the place shown in the game), the pumpkins'
+// the edge), delivery_show (0/1: the place shown in the game) and delivery_drop (0/1: destroyed, it leaves its cargo on
+// the track), the pumpkins'
 // pumpkins (0/1: they spread or not) and pumpkins_limit (1-999),
 // music (the files of music\ the level plays in turn, separated by commas, e.g. mus05.ogg, mus07.ogg;
 // empty: none), limit,
@@ -5447,6 +5515,7 @@ bool mission_settings_from_file(const std::string& path) {
         {"delivery", IDC_DELIVERY}, {"delivery_vid", IDC_DELIVERY_VID}, {"delivery_x", IDC_DELIVERY_X}, {"delivery_y", IDC_DELIVERY_Y},
         {"delivery_radius", IDC_DELIVERY_RADIUS}, {"delivery_lose", IDC_DELIVERY_LOSE}, {"delivery_exit", IDC_DELIVERY_EXIT},
         {"delivery_lx", IDC_DELIVERY_LX}, {"delivery_ly", IDC_DELIVERY_LY}, {"delivery_show", IDC_DELIVERY_SHOW},
+        {"delivery_drop", IDC_DELIVERY_DROP},
         {"pumpkins", IDC_PUMPKINS}, {"pumpkins_limit", IDC_PUMPKIN_LIMIT}};
     Fields fields = current_fields();
     std::map<int, bool> cleared;

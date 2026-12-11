@@ -107,7 +107,7 @@ enum Row {
     R_TITLE, R_HEADER, R_OBJECTIVES, R_WIN, R_LOSE, R_BRIEF, R_SIDE, R_MONEY, R_ARRIVALS, R_WAVES, R_TRAIN, R_START, R_PLAN,
     R_ATTACKERS, R_TIME, R_WEATHER, R_RAIN, R_NUKE, R_FLIERS, R_FLY_COUNT, R_FLOOD, R_LIQUID, R_FROM, R_TO, R_AFTER, R_FOR,
     R_REPEAT, R_RAIN_WITH, R_WARNING, R_PREVIEW, R_MUSIC, R_SCRIPT, R_DELIVERY, R_DELIVERY_CAR, R_DELIVERY_PLACE, R_DELIVERY_RADIUS,
-    R_DELIVERY_LOSE, R_PUMPKINS, R_PUMPKIN_LIMIT, R_DELIVERY_GOAL, R_DELIVERY_SHOW, ROWS
+    R_DELIVERY_LOSE, R_PUMPKINS, R_PUMPKIN_LIMIT, R_DELIVERY_GOAL, R_DELIVERY_SHOW, R_DELIVERY_DROP, ROWS
 };
 struct RowInfo {
     int row, page;
@@ -224,6 +224,10 @@ const std::vector<RowInfo>& rows() {
         {R_DELIVERY_SHOW, PAGE_TRANSPORT, {"MwDeliveryShow", "SHOW THE PLACE"}, {{"MissionDeliveryShow", "The place is shown to the player"}},
          {"MwTipDeliveryShow", "YES: in the game the place blinks on the minimap and a flag stands beside it; the objectives' text is still "
                                "yours to write"}},
+        // its cargo when it is destroyed (drawn before LOST WITH IT)
+        {R_DELIVERY_DROP, PAGE_TRANSPORT, {"MwDeliveryDrop", "WHEN DESTROYED"},
+         {{"MwDeliveryGone", "IS GONE"}, {"MwDeliveryLies", "IT LIES"}, {"MissionDeliveryDrop", "A destroyed car leaves its cargo on the track"}},
+         {"MwTipDeliveryDrop", "IT LIES: a destroyed car leaves its cargo on the track"}},
     };
     return list;
 }
@@ -1347,6 +1351,15 @@ float draw_transport_page(float y) {
     const std::string radius = exit ? ui_text("MwDeliveryPast", "PAST THE LIGHTS") : ui_printf("%d PX", value_of(MS_DELIVERY_RADIUS));
     if (on && !exit) number(x, y, R_DELIVERY_RADIUS, MS_DELIVERY_RADIUS, radius, 10, 50, DELIVERY_MIN_R, DELIVERY_MAX_R);
     else choice(x, y, radius, false, nullptr);
+    y += ROW;
+    x = label(y, R_DELIVERY_DROP);   // IS GONE first: the default, as the maps made before have it
+    const bool lies = flag_of(MS_DELIVERY_DROP);
+    if (on) {
+        x = choice(x, y, ui_text("MwDeliveryGone", "IS GONE"), !lies, [] { change_row(R_DELIVERY_DROP, {{MS_DELIVERY_DROP, L"0"}}); });
+        choice(x, y, ui_text("MwDeliveryLies", "IT LIES"), lies, [] { change_row(R_DELIVERY_DROP, {{MS_DELIVERY_DROP, L"1"}}); });
+    } else {
+        choice(x, y, lies ? ui_text("MwDeliveryLies", "IT LIES") : ui_text("MwDeliveryGone", "IS GONE"), false, nullptr);
+    }
     y += ROW;
     x = label(y, R_DELIVERY_LOSE);
     if (on) yes_no(x, y, R_DELIVERY_LOSE, MS_DELIVERY_LOSE);

@@ -149,9 +149,10 @@ struct Delivery {
     bool exit = false;   // the goal: a point (false) or an exit
     int lx = 0, ly = 0;  // the exit line's end past the edge
     bool show = false;   // the place shown in the game
+    bool drop = false;   // destroyed, the car leaves its cargo on the track for any side's repair car (false: it is gone)
     bool operator==(const Delivery& o) const {
         return on == o.on && nvid == o.nvid && x == o.x && y == o.y && radius == o.radius && lose == o.lose && exit == o.exit &&
-               lx == o.lx && ly == o.ly && show == o.show;
+               lx == o.lx && ly == o.ly && show == o.show && drop == o.drop;
     }
 };
 const Delivery& mission_delivery();
@@ -174,6 +175,7 @@ bool map_exit_way(int x, int y, int lx, int ly, ExitWay& way);
 bool map_exit_closed(int x, int y, int lx, int ly);
 constexpr int DELIVERY_MIN_R = 20, DELIVERY_MAX_R = 400;
 constexpr int DELIVERY_NEAR = 400;   // an exit: a car of its kind this near the lights is watched (its train may be long)
+constexpr int DELIVERY_CARGO = 835;  // the cargo a destroyed car leaves (DELIVERY_DROP): the campaign's golden gear, its halo linked
 // a place picked: the point, or the exit's two ends
 inline bool delivery_placed(const Delivery& d) { return d.on && (d.x || d.y) && (!d.exit || d.lx || d.ly); }
 // A link of the rail network the rising water closes to the enemy's trains (editor-mission.md "Rising water"): the
@@ -392,7 +394,8 @@ enum MissionSetting : int {
     MS_QUEUE, MS_OBJECTIVES, MS_WIN, MS_LOSE, MS_BRIEF, MS_WEATHER = 116, MS_MUSIC = 118, MS_FLIES = 124, MS_FLY_COUNT,
     MS_SIDE = 128, MS_FLOOD, MS_FLOOD_KIND, MS_FLOOD_FROM, MS_FLOOD_TO, MS_FLOOD_START, MS_FLOOD_TIME, MS_FLOOD_REPEAT,
     MS_FLOOD_RAIN, MS_FLOOD_TEXT, MS_DELIVERY, MS_DELIVERY_VID, MS_DELIVERY_X, MS_DELIVERY_Y, MS_DELIVERY_RADIUS, MS_DELIVERY_LOSE,
-    MS_PUMPKINS, MS_PUMPKIN_LIMIT, MS_DELIVERY_EXIT, MS_DELIVERY_LX, MS_DELIVERY_LY, MS_DELIVERY_SHOW
+    MS_PUMPKINS, MS_PUMPKIN_LIMIT, MS_DELIVERY_EXIT, MS_DELIVERY_LX, MS_DELIVERY_LY, MS_DELIVERY_SHOW,
+    MS_DELIVERY_DROP
 };
 // The pumpkins (VID 545, placed from the palette) as the missions 4, 10 and 11 have them: ai_default_event.lgc's F546_15
 // sows seeds while fewer than TYKVA_COUNT of them are on the map (MS_PUMPKINS "1" and MS_PUMPKIN_LIMIT the number),
