@@ -1443,6 +1443,12 @@ The settings:
   number with **<** **>**. A target the player takes counts as destroyed, one the enemy takes as
   lost. The mark goes with the object when you move it, a copy of it is no target, and Ctrl+Z
   brings back a deleted one with its mark. With GOALS SHOWN ALWAYS the line counts them: 1 / 3.
+- **Capture buildings** (WIN CONDITIONS, **CAPTURE BUILDINGS** in WIN WHEN) - won when the player holds
+  so many more factories, repair points, forts and mines than at the start, taken from the enemy or
+  standing empty. A building the player loses takes one off the count. **HOW MANY** - **ALL** (no such
+  building left that is not the player's; a destroyed one does not stand in the way) or a number with
+  **<** **>**, up to the buildings on the map that are not the player's. A map where the player
+  already has them all never meets it.
 - **Bring a car** (WIN CONDITIONS, **BRING A CAR** in WIN WHEN) - bring a car of the kind you choose
   to its place. **THE CAR** - **<** **>** go through the kinds, the mods' cars first; any of the
   player's cars of that kind will do. **THE PLACE** - **PICK**, then click the track where it is to

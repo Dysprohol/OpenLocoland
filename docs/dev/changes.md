@@ -2868,6 +2868,8 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       "Destroy all"; help page 52).
   299. WIN CONDITIONS: DESTROY THE TARGETS and THE TARGETS LOST, objects marked on the map to destroy or to defend,
       any, all or a number of them (editor-mission.md "The targets"; help page 53).
+  307. WIN CONDITIONS: CAPTURE BUILDINGS, won once the player holds so many more factories, repair points, forts and
+      mines than at the start, or every one (editor-mission.md "Capture buildings"; help page 54).
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

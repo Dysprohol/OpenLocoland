@@ -625,6 +625,20 @@ counts once, for good. The condition is met when the count reaches HOW MANY, cap
 line is the sentence with "k / N", given anew to the goals' block (SetGoal) at each count with GOALS SHOWN ALWAYS.
 "Not checked / later": the targets marked on the map in play (only the editor draws them).
 
+**Capture buildings** (2026-12-11, stage 2b; changes.md 307; `editor_mission.cpp` `goals_block`,
+`editor_mission_panel.cpp`, `target_mark.cpp` `buildings_not_players`). CAPTURE BUILDINGS in WIN WHEN counts the
+buildings a player can take - the factory 102, the repair point 104, the fort 162 and the mine 165 - by the script's
+own counts, `GetVid(n, VID_COUNT0)` the player's and `GetVid(n, VID_COUNT)` less it everybody else's, so a building
+placed by a mod's script or rebuilt counts as any other. `EndRules::capture` holds HOW MANY - 1..`CAPTURE_MAX` (64) or
+`TARGETS_ALL` 99 - saved as `WIN_CAPTURE`. The goals' block's first tact keeps the player's count (`cap_start`) and
+caps the number at the buildings that are not the player's then (`cap_need`; none: never met, the line says 0); each
+tact the count is the player's buildings over the start (never below 0), so one the player loses takes one off and
+one lost and taken back counts nothing. The number is met when the count reaches it; ALL when the player has taken one
+or more and nobody else has any left - a destroyed building does not stand in the way (the fort and the mine cannot be
+destroyed: `maxHp` 0). The goal line is "CAPTURE BUILDINGS k / N", given anew at each change with GOALS SHOWN ALWAYS;
+`GOALS: buildings ...` lines in error.log say the start and each change. The page shows HOW MANY as ALL or < n >, up
+to the buildings not the player's on the map as it is in the editor, and the condition's row "ALL OF 6".
+
 **Pumpkins** (2026-12-03, the maintainer's wish of that day; `editor_mission.cpp` `read_mission` / `settings_block`,
 `editor_mission_panel.cpp` the page WORLD, `game/editor/palette.tsv`, help page 46; changes.md 148). The plants of
 missions 4, 10 and 11 that fly up, burst and grow again elsewhere are the game's own mechanism, and the editor only

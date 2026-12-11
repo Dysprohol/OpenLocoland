@@ -119,6 +119,17 @@ void counted_now() {
     g_seen[DEFEND] = static_cast<int>(list(DEFEND).size());
 }
 
+int buildings_not_players() {
+    int n = 0;
+    each_object(*reinterpret_cast<void**>(G_WORLD), [&](uint8_t* o) {
+        uint8_t* v = at<uint8_t*>(o, O_VID);
+        if (!v || (at<uint32_t>(o, O_FLAGS) & REMOVED)) return;
+        const int nvid = at<int>(v, V_NVID);
+        if ((nvid == 102 || nvid == 104 || nvid == 162 || nvid == 165) && ((at<uint32_t>(o, O_FLAGS) >> 10) & 3) != 0) ++n;
+    });
+    return n;
+}
+
 }  // namespace target_mark
 
 void target_mark_level_loaded(void* w, bool held) {

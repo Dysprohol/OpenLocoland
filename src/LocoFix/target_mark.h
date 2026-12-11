@@ -32,6 +32,9 @@ std::vector<Target> list(int kind);
 // The lists' sizes taken as they are now: a change of the window's own (DROP, CLEAR) is said by the window, not as a
 // target gone from the map.
 void counted_now();
+// CAPTURE BUILDINGS: the map's factories, repair points, forts and mines (VID 102, 104, 162, 165) that are not the
+// player's (army 0) - the most the condition's HOW MANY can ask for.
+int buildings_not_players();
 
 }  // namespace target_mark
 

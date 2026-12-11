@@ -163,7 +163,7 @@ const Delivery& mission_delivery();
 // first met ends it (the game as it always was); ALL: every one, each kept once met. A goal's sentence shown in the
 // game (GOALS SHOWN ALWAYS: the goals' block, goals_block.cpp) is the kind's own of the pack unless the author typed
 // one. A map that changes none of it is written as before, byte for byte (end_rules_written).
-enum GoalKind { GOAL_BEAT, GOAL_CAR, GOAL_EVERYTHING, GOAL_CAR_LOST, GOAL_SURVIVE, GOAL_DESTROY_ALL, GOAL_TARGETS, GOAL_DEFEND, GOAL_KINDS };
+enum GoalKind { GOAL_BEAT, GOAL_CAR, GOAL_EVERYTHING, GOAL_CAR_LOST, GOAL_SURVIVE, GOAL_DESTROY_ALL, GOAL_TARGETS, GOAL_DEFEND, GOAL_CAPTURE, GOAL_KINDS };
 struct EndRules {
     bool beat = true;          // WIN WHEN: BEAT THE ENEMY
     bool everything = true;    // LOSE WHEN: LOSE EVERYTHING
@@ -175,13 +175,16 @@ struct EndRules {
     // WIN WHEN: DESTROY THE TARGETS, LOSE WHEN: THE TARGETS LOST - how many of the marked objects (target_mark.h) must
     // go: 1..TARGETS_MAX, TARGETS_ALL every one; 0 not a condition
     int targets = 0, defend = 0;
+    // WIN WHEN: CAPTURE BUILDINGS - how many factories, repair points, forts and mines the player must have more than at
+    // the start: 1..n, TARGETS_ALL none left that is not the player's; 0 not a condition
+    int capture = 0;
     std::wstring goal[GOAL_KINDS];   // the sentences the author typed (empty: the kind's own)
     bool operator==(const EndRules& o) const {
         for (int i = 0; i < GOAL_KINDS; ++i)
             if (goal[i] != o.goal[i]) return false;
         return beat == o.beat && everything == o.everything && win_all == o.win_all && lose_all == o.lose_all && shown == o.shown &&
                survive == o.survive && destroy_all == o.destroy_all && targets == o.targets &&
-               defend == o.defend;
+               defend == o.defend && capture == o.capture;
     }
 };
 const EndRules& mission_end_rules();
@@ -190,9 +193,10 @@ std::string mission_goal_sentence(int kind);
 // The script's runner of the conditions is needed (the block "// <editor goals>"): a rule of the template switched off,
 // ALL, or the goals shown always. GOALS SHOWN NO alone only leaves the objectives' file out.
 inline bool end_rules_written(const EndRules& e) {
-    return !e.beat || !e.everything || e.win_all || e.lose_all || e.shown == 2 || e.survive || e.destroy_all || e.targets || e.defend;
+    return !e.beat || !e.everything || e.win_all || e.lose_all || e.shown == 2 || e.survive || e.destroy_all || e.targets || e.defend || e.capture;
 }
 constexpr int TARGETS_MAX = 16, TARGETS_ALL = 99;   // the targets' HOW MANY: a number, or ALL (as many as there are)
+constexpr int CAPTURE_MAX = 64;   // CAPTURE BUILDINGS' HOW MANY: a number up to it, or TARGETS_ALL
 constexpr int SURVIVE_DEFAULT = 10, SURVIVE_MAX = 240;   // SURVIVE's minutes: when added, the most
 // An entry line of the map seen as an exit (editor_edit.cpp, the held level): a push line of the editor's or of the
 // script's with one end past the map's edge, its ends as their rail points' screen positions - x, y the end on the map,
@@ -437,7 +441,7 @@ enum MissionSetting : int {
     MS_PUMPKINS, MS_PUMPKIN_LIMIT, MS_DELIVERY_EXIT, MS_DELIVERY_LX, MS_DELIVERY_LY, MS_DELIVERY_SHOW,
     MS_DELIVERY_DROP, MS_END_BEAT, MS_END_EVERYTHING, MS_END_WIN_ALL, MS_END_LOSE_ALL, MS_GOALS_SHOWN, MS_GOAL_BEAT, MS_GOAL_CAR,
     MS_GOAL_EVERYTHING, MS_GOAL_CAR_LOST, MS_END_SURVIVE, MS_GOAL_SURVIVE, MS_END_DESTROY_ALL, MS_GOAL_DESTROY_ALL,
-    MS_END_TARGETS, MS_GOAL_TARGETS, MS_END_DEFEND, MS_GOAL_DEFEND
+    MS_END_TARGETS, MS_GOAL_TARGETS, MS_END_DEFEND, MS_GOAL_DEFEND, MS_END_CAPTURE, MS_GOAL_CAPTURE
 };
 // The pumpkins (VID 545, placed from the palette) as the missions 4, 10 and 11 have them: ai_default_event.lgc's F546_15
 // sows seeds while fewer than TYKVA_COUNT of them are on the map (MS_PUMPKINS "1" and MS_PUMPKIN_LIMIT the number),

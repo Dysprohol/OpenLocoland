@@ -1408,6 +1408,12 @@ Ustawienia:
   przejęty przez gracza liczy się jak zniszczony, przejęty przez wroga - jak stracony. Znacznik idzie
   za obiektem przy przesuwaniu, kopia obiektu nie jest celem, a Ctrl+Z przywraca usunięty cel razem
   ze znacznikiem. Przy CELE NA EKRANIE: ZAWSZE linia liczy cele: 1 / 3.
+- **Przejmij budynki** (WARUNKI, **PRZEJMIJ BUDYNKI** w WYGRANA, GDY) - wygrana, gdy gracz ma o tyle
+  więcej fabryk, punktów naprawczych, fortów i kopalni niż na starcie - odebranych wrogowi albo
+  niczyich. Budynek, który gracz straci, odejmuje jeden. **ILE** - **WSZYSTKIE** (nie został żaden
+  taki budynek, który nie jest gracza; zniszczony nie przeszkadza) albo liczba strzałkami **<** **>**,
+  najwyżej tyle, ile budynków na mapie nie jest gracza. Na mapie, na której gracz ma już wszystkie,
+  warunek nigdy się nie spełni.
 - **Przywieź wagon** (WARUNKI, **PRZYWIEZ WAGON** w WYGRANA, GDY) - dowieźć wagon wybranego
   rodzaju na jego miejsce. **WAGON** - **<** **>** przechodzą przez rodzaje, najpierw wagony z
   modów; wystarczy dowolny taki wagon gracza. **MIEJSCE** - **WSKAŻ**, potem klik na torze, gdzie

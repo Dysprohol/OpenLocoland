@@ -135,7 +135,7 @@ const char* const OWN[] = {"CUSTOM_MAP", "MONEY", "START_DAYNIGHT", "RAIN", "NUK
                            // how the mission ends (Mission settings' WIN CONDITIONS), each only when not as before
                            "WIN_BEAT_ENEMY", "LOSE_EVERYTHING", "WIN_WHEN_ALL", "LOSE_WHEN_ALL", "GOALS_SHOWN", "GOAL_BEAT",
                            "GOAL_CAR", "GOAL_EVERYTHING", "GOAL_CAR_LOST", "WIN_SURVIVE", "GOAL_SURVIVE", "WIN_DESTROY_ALL", "GOAL_DESTROY_ALL",
-                           "WIN_TARGETS", "GOAL_TARGETS", "LOSE_TARGETS", "GOAL_DEFEND",
+                           "WIN_TARGETS", "GOAL_TARGETS", "LOSE_TARGETS", "GOAL_DEFEND", "WIN_CAPTURE", "GOAL_CAPTURE",
                            // the pumpkins' limit (Mission settings; 0: they do not spread)
                            "TYKVA_COUNT"};
 constexpr int POSTS = 10;               // ATA_STAND0 ... ATA_STAND9
@@ -3372,8 +3372,10 @@ Mission read_mission(const Parsed& p, bool block, const std::string& map) {
         auto how_many = [](int n) { return n >= TARGETS_ALL ? TARGETS_ALL : (std::max)(0, (std::min)(TARGETS_MAX, n)); };
         e.targets = how_many(to_int(get("WIN_TARGETS", "0")));
         e.defend = how_many(to_int(get("LOSE_TARGETS", "0")));
+        const int capture = to_int(get("WIN_CAPTURE", "0"));
+        e.capture = capture >= TARGETS_ALL ? TARGETS_ALL : (std::max)(0, (std::min)(CAPTURE_MAX, capture));
         const char* const goals[GOAL_KINDS] = {"GOAL_BEAT", "GOAL_CAR", "GOAL_EVERYTHING", "GOAL_CAR_LOST", "GOAL_SURVIVE",
-                                               "GOAL_DESTROY_ALL", "GOAL_TARGETS", "GOAL_DEFEND"};
+                                               "GOAL_DESTROY_ALL", "GOAL_TARGETS", "GOAL_DEFEND", "GOAL_CAPTURE"};
         for (int i = 0; i < GOAL_KINDS; ++i)
             if (p.defines.count(goals[i])) e.goal[i] = from_pack(unquote(p.defines.at(goals[i])));
     }
@@ -3629,8 +3631,9 @@ std::vector<std::string> settings_block(const Mission& m, const ArrivalsState& a
         if (e.destroy_all) define("WIN_DESTROY_ALL", vid_ref(e.destroy_all));   // the kind
         if (e.targets) define("WIN_TARGETS", std::to_string(e.targets));   // how many: a number, 99 ALL
         if (e.defend) define("LOSE_TARGETS", std::to_string(e.defend));
+        if (e.capture) define("WIN_CAPTURE", std::to_string(e.capture));   // how many buildings more: a number, 99 ALL
         const char* const goals[GOAL_KINDS] = {"GOAL_BEAT", "GOAL_CAR", "GOAL_EVERYTHING", "GOAL_CAR_LOST", "GOAL_SURVIVE",
-                                               "GOAL_DESTROY_ALL", "GOAL_TARGETS", "GOAL_DEFEND"};
+                                               "GOAL_DESTROY_ALL", "GOAL_TARGETS", "GOAL_DEFEND", "GOAL_CAPTURE"};
         for (int i = 0; i < GOAL_KINDS; ++i)
             if (!e.goal[i].empty()) define(goals[i], "\"" + to_pack(e.goal[i]) + "\"");
     }
@@ -4591,7 +4594,7 @@ std::vector<std::string> delivery_tact(const std::string& indent, bool exit, boo
 // on; the runner above them, the scripts of header.lgc and the cheat key W keep the game's own). The car lost is not
 // counted once the car was brought (an exit's car leaves the map).
 struct GoalSlots {
-    int beat = -1, car = -1, survive = -1, destroy_all = -1, targets = -1, everything = -1, car_lost = -1, defend = -1;
+    int beat = -1, car = -1, survive = -1, destroy_all = -1, targets = -1, capture = -1, everything = -1, car_lost = -1, defend = -1;
 };
 GoalSlots goal_slots(const Mission& m) {
     GoalSlots g;
@@ -4601,6 +4604,7 @@ GoalSlots goal_slots(const Mission& m) {
     if (m.end.survive) g.survive = win++;
     if (m.end.destroy_all && win < 4) g.destroy_all = win++;   // the goals' block has four slots for the wins
     if (m.end.targets && win < 4) g.targets = win++;
+    if (m.end.capture && win < 4) g.capture = win++;
     if (m.end.everything) g.everything = lose++;
     if (delivery_placed(m.delivery) && m.delivery.lose) g.car_lost = lose++;
     if (m.end.defend && lose < 8) g.defend = lose++;
@@ -4625,6 +4629,7 @@ std::string goal_sentence(const Mission& m, int kind) {
         }
         case GOAL_TARGETS: t = ui_text("GoalTargets", "DESTROY THE TARGETS"); break;
         case GOAL_DEFEND: t = ui_text("GoalDefend", "DEFEND THE TARGETS"); break;
+        case GOAL_CAPTURE: t = ui_text("GoalCapture", "CAPTURE BUILDINGS"); break;
         default: t = d.drop ? ui_text("GoalCargo", "KEEP THE CARGO") : ui_text("GoalCarLost", "KEEP THE CAR"); break;
         }
     }
@@ -4642,6 +4647,7 @@ std::vector<std::string> goals_block(const Mission& m) {
     if (g.survive >= 0) used.push_back({g.survive, GOAL_SURVIVE});
     if (g.destroy_all >= 0) used.push_back({g.destroy_all, GOAL_DESTROY_ALL});
     if (g.targets >= 0) used.push_back({g.targets, GOAL_TARGETS});
+    if (g.capture >= 0) used.push_back({g.capture, GOAL_CAPTURE});
     if (g.everything >= 0) used.push_back({g.everything, GOAL_EVERYTHING});
     if (g.car_lost >= 0) used.push_back({g.car_lost, GOAL_CAR_LOST});
     if (g.defend >= 0) used.push_back({g.defend, GOAL_DEFEND});
@@ -4676,10 +4682,12 @@ std::vector<std::string> goals_block(const Mission& m) {
                                "int " + p + "_u[16];", "int " + p + "_a[16];", "int " + p + "_gone[16];",
                                "int " + p + "_m=" + n + "," + p + "_n=0," + p + "_k=0," + p + "_need=0;"});
     }
+    if (g.capture >= 0)   // CAPTURE BUILDINGS: the four kinds of buildings, the player's at the start, how many to count
+        out.insert(out.end(), {"int cap_v[]={102,104,162,165};", "int cap_start=0,cap_k=0,cap_need=0;"});
     out.insert(out.end(), {"GoalText(int slot)", "{"});
     for (const auto& [slot, kind] : used) {
         out.push_back("  if( slot==" + std::to_string(slot) + " )");
-        const char* p = kind == GOAL_TARGETS ? "tgt_d" : kind == GOAL_DEFEND ? "tgt_f" : nullptr;
+        const char* p = kind == GOAL_TARGETS ? "tgt_d" : kind == GOAL_DEFEND ? "tgt_f" : kind == GOAL_CAPTURE ? "cap" : nullptr;
         if (p)   // with its count: k / N
             out.push_back("    return \"" + goal_sentence(m, kind) + " \"+itoa(" + p + "_k)+\" / \"+itoa(" + p + "_need);");
         else
@@ -4730,9 +4738,29 @@ std::vector<std::string> goals_block(const Mission& m) {
         if (always) out.insert(out.end(), {"        else if( goal_state[" + s + "]==1 )", "          SetGoal(" + s + ",1,GoalText(" + s + "));"});
         out.insert(out.end(), {"      }", "    }", "  }", "}"});
     }
+    if (g.capture >= 0) {   // CAPTURE BUILDINGS: the player's buildings over those of the start; ALL: nobody else has one
+        const std::string s = std::to_string(g.capture), n = std::to_string(m.end.capture);
+        const bool all = m.end.capture >= TARGETS_ALL;
+        out.insert(out.end(), {
+            "// the buildings of the four kinds: 0 the player's, 1 everybody else's", "cap_count(int a)", "{", "  int i,n;", "  n=0;",
+            "  for( i=0; i<4; i++ )", "    if( a==0 )", "      n=n+GetVid(cap_v[i],VID_COUNT0);", "    else",
+            "      n=n+GetVid(cap_v[i],VID_COUNT)-GetVid(cap_v[i],VID_COUNT0);", "  return n;", "}",
+            "cap_find()", "{", "  int o;", "  cap_start=cap_count(0);", "  o=cap_count(1);", "  if( " + n + "<o )", "    cap_need=" + n + ";",
+            "  else", "    cap_need=o;",
+            "  Log(\"GOALS: buildings to capture - the player has \"+itoa(cap_start)+\", the others \"+itoa(o)+\", \"+itoa(cap_need)+\" to count\");",
+            "}",
+            "cap_tact()", "{", "  int k,o;", "  k=cap_count(0)-cap_start;", "  if( k<0 )", "    k=0;", "  o=cap_count(1);",
+            "  if( k!=cap_k )", "  {", "    cap_k=k;",
+            "    Log(\"GOALS: buildings captured \"+itoa(cap_k)+\" / \"+itoa(cap_need)+\" - the others have \"+itoa(o));"});
+        if (always) out.insert(out.end(), {"    if( goal_state[" + s + "]==1 )", "      SetGoal(" + s + ",1,GoalText(" + s + "));"});
+        out.insert(out.end(), {"  }", "  if( goal_state[" + s + "]==1 && cap_need && " +
+                                          (all ? std::string("k>0 && !o") : std::string("k>=cap_need")) + " )",
+                               "    GoalHit(" + s + ");", "}"});
+    }
     out.insert(out.end(), {"GoalsTact()", "{", "  if( goals_end )", "    return;", "  if( !goals_on )", "  {", "    goals_on=1;"});
     for (const auto& [slot, kind] : used) out.push_back("    goal_state[" + std::to_string(slot) + "]=1;");
     for (const Side& sd : sides) out.push_back("    " + std::string(sd.p) + "_find();");
+    if (g.capture >= 0) out.push_back("    cap_find();");
     if (always) {
         out.push_back("    SetGoalsShown(2);");
         for (const auto& [slot, kind] : used)
@@ -4760,6 +4788,7 @@ std::vector<std::string> goals_block(const Mission& m) {
                                "    if( !GetVid(WIN_DESTROY_ALL,VID_COUNT1) )", "      GoalHit(" + s + ");"});
     }
     for (const Side& sd : sides) out.push_back("  " + std::string(sd.p) + "_tact();");
+    if (g.capture >= 0) out.push_back("  cap_tact();");
     count(4, 3, m.end.lose_all, "Loose", m.end.lose_all ? "every way to lose happened - lost" : "lost");
     count(0, 2, m.end.win_all, "Win", m.end.win_all ? "every condition met - won" : "won");
     out.insert(out.end(), {"}", "#define Win GoalsWin", "#define Loose GoalsLoose"});
@@ -4859,7 +4888,8 @@ enum : int {
     IDC_END_LOSE_ALL = MS_END_LOSE_ALL, IDC_GOALS_SHOWN = MS_GOALS_SHOWN, IDC_GOAL_BEAT = MS_GOAL_BEAT, IDC_GOAL_CAR = MS_GOAL_CAR,
     IDC_GOAL_EVERYTHING = MS_GOAL_EVERYTHING, IDC_GOAL_CAR_LOST = MS_GOAL_CAR_LOST, IDC_END_SURVIVE = MS_END_SURVIVE,
     IDC_GOAL_SURVIVE = MS_GOAL_SURVIVE, IDC_END_DESTROY_ALL = MS_END_DESTROY_ALL, IDC_GOAL_DESTROY_ALL = MS_GOAL_DESTROY_ALL,
-    IDC_END_TARGETS = MS_END_TARGETS, IDC_GOAL_TARGETS = MS_GOAL_TARGETS, IDC_END_DEFEND = MS_END_DEFEND, IDC_GOAL_DEFEND = MS_GOAL_DEFEND
+    IDC_END_TARGETS = MS_END_TARGETS, IDC_GOAL_TARGETS = MS_GOAL_TARGETS, IDC_END_DEFEND = MS_END_DEFEND, IDC_GOAL_DEFEND = MS_GOAL_DEFEND,
+    IDC_END_CAPTURE = MS_END_CAPTURE, IDC_GOAL_CAPTURE = MS_GOAL_CAPTURE
 };
 // The rising water's kinds of liquid: the sheets the editor lays (editor_edit.cpp WATER_KINDS), by their texts.
 struct FloodKind {
@@ -5178,7 +5208,7 @@ std::string apply_fields(const Fields& f, Mission& n) {
         n.delivery = d;
     }
     if (f.count(IDC_END_BEAT) || f.count(IDC_END_SURVIVE) || f.count(IDC_END_DESTROY_ALL) || f.count(IDC_END_TARGETS) ||
-        f.count(IDC_END_DEFEND)) {   // how the mission ends: switches, ANY / ALL, the goals shown
+        f.count(IDC_END_DEFEND) || f.count(IDC_END_CAPTURE)) {   // how the mission ends: switches, ANY / ALL, the goals shown
         EndRules e = n.end;                                        // and their sentences
         if (f.count(IDC_END_BEAT)) e.beat = get(IDC_END_BEAT) != L"0";
         int survive = e.survive;
@@ -5189,13 +5219,16 @@ std::string apply_fields(const Fields& f, Mission& n) {
         int targets = e.targets, defend = e.defend;
         if (f.count(IDC_END_TARGETS) && number(IDC_END_TARGETS, targets)) e.targets = how_many(targets);
         if (f.count(IDC_END_DEFEND) && number(IDC_END_DEFEND, defend)) e.defend = how_many(defend);
+        int capture = e.capture;
+        if (f.count(IDC_END_CAPTURE) && number(IDC_END_CAPTURE, capture))
+            e.capture = capture >= TARGETS_ALL ? TARGETS_ALL : (std::max)(0, (std::min)(CAPTURE_MAX, capture));
         if (f.count(IDC_END_EVERYTHING)) e.everything = get(IDC_END_EVERYTHING) != L"0";
         if (f.count(IDC_END_WIN_ALL)) e.win_all = get(IDC_END_WIN_ALL) == L"1";
         if (f.count(IDC_END_LOSE_ALL)) e.lose_all = get(IDC_END_LOSE_ALL) == L"1";
         int shown = e.shown;
         if (f.count(IDC_GOALS_SHOWN) && number(IDC_GOALS_SHOWN, shown)) e.shown = (std::max)(0, (std::min)(2, shown));
         const int goals[GOAL_KINDS] = {IDC_GOAL_BEAT, IDC_GOAL_CAR, IDC_GOAL_EVERYTHING, IDC_GOAL_CAR_LOST, IDC_GOAL_SURVIVE,
-                                       IDC_GOAL_DESTROY_ALL, IDC_GOAL_TARGETS, IDC_GOAL_DEFEND};
+                                       IDC_GOAL_DESTROY_ALL, IDC_GOAL_TARGETS, IDC_GOAL_DEFEND, IDC_GOAL_CAPTURE};
         for (int i = 0; i < GOAL_KINDS; ++i)
             if (f.count(goals[i])) {   // one line, no quotes nor backslashes (it is a string of the script)
                 std::wstring t = get(goals[i]);
@@ -5328,6 +5361,8 @@ Fields current_fields() {
     f[IDC_GOAL_TARGETS] = e.goal[GOAL_TARGETS];
     f[IDC_END_DEFEND] = std::to_wstring(e.defend);
     f[IDC_GOAL_DEFEND] = e.goal[GOAL_DEFEND];
+    f[IDC_END_CAPTURE] = std::to_wstring(e.capture);
+    f[IDC_GOAL_CAPTURE] = e.goal[GOAL_CAPTURE];
     f[IDC_PUMPKINS] = s.pumpkins ? L"1" : L"0";   // the pumpkins
     f[IDC_PUMPKIN_LIMIT] = std::to_wstring(s.pumpkin_limit);
     return f;
@@ -6093,6 +6128,7 @@ bool mission_settings_from_file(const std::string& path) {
         {"goal_car_lost", IDC_GOAL_CAR_LOST}, {"end_survive", IDC_END_SURVIVE}, {"goal_survive", IDC_GOAL_SURVIVE},
         {"end_destroy_all", IDC_END_DESTROY_ALL}, {"goal_destroy_all", IDC_GOAL_DESTROY_ALL},
         {"end_targets", IDC_END_TARGETS}, {"goal_targets", IDC_GOAL_TARGETS}, {"end_defend", IDC_END_DEFEND}, {"goal_defend", IDC_GOAL_DEFEND},
+        {"end_capture", IDC_END_CAPTURE}, {"goal_capture", IDC_GOAL_CAPTURE},
         {"pumpkins", IDC_PUMPKINS}, {"pumpkins_limit", IDC_PUMPKIN_LIMIT}};
     Fields fields = current_fields();
     std::map<int, bool> cleared;
