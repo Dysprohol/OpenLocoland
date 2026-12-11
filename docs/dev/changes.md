@@ -2843,6 +2843,10 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       a gun goes into it as the host's panel puts it, anywhere else (or with Shift) it stands alone - selected,
       turned, moved, copied and deleted by itself, and in the game it aims and fires like a fort's (editor-ground.md
       "The object's panel, the guns' sockets, the palette").
+  301. a fort, a mining plant or a citadel placed in the editor has its guns in the sockets at once: they stood as
+      empty pits (the first picture of a gun rising out of the ground, which the editor never plays on) until the
+      map was loaded again, as did a gun set in a socket from the panel, pasted or placed alone (editor-ground.md
+      "The object's panel, the guns' sockets, the palette").
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

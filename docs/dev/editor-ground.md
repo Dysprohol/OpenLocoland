@@ -824,7 +824,12 @@ socket's place and height, the host's direction, `own_part`; the status line say
 it at the cursor instead); anywhere else it stands alone. A lone gun is held by no host (`held_near`
 finds none within 10 px of a socket), so it is an object like any other: a click selects it, its
 panel has the army, the turn, the height and delete, and it moves, turns, mirrors, is copied and
-deleted by itself. The engine plays a lone gun as one on a host: in the test rig (sandbox, a cannon, a
+deleted by itself. Every gun the editor makes is shown standing at once (`create`: ANI_STAND, the
+maintainer's report of 2026-12-11): the engine starts a new gun in its BIRTH, the tower rising out of its
+pit, which a held level never plays, so a fort, a mining plant or a citadel placed from the palette stood
+with empty pits in its sockets - the preview under the cursor had the guns - and so did a gun set in a
+socket's row, pasted or placed alone, until the map was loaded again. The engine plays a lone gun as one
+on a host: in the test rig (sandbox, a cannon, a
 missile turret and a pirate one of army 0 beside an enemy train) each aimed and fired at the train
 and took it from 100 to 50 hp, was shot at and destroyed; error.log has "SPRITE 110: 154 Action()
 have not this act" while it is attacked (the engine asks the attacker's ACT_FIRST_ENGINE of it, as of

@@ -5354,6 +5354,11 @@ uint8_t* create(int nvid, float x, float y, float z, int direction, int army) {
     copy_unit_state(o);
     faction_behave(o);
     if (nvid == VID_MINE) act(o, ACT_SET_BEHAVE, 0);   // unarmed: F086_0 arms it in play (mines, below)
+    // A gun is made in its BIRTH (the tower rising out of its pit), which a held level never plays on: a fort, a mining
+    // plant or a citadel placed from the palette stood with empty pits in its sockets, and so did a gun placed alone,
+    // set in a socket's row or pasted, until the map was loaded again (then STAND, as every object of a loading level;
+    // the maintainer's report of 2026-12-11). Shown standing at once.
+    if (is_gun(nvid)) reinterpret_cast<SetInt_t>(OBJECT_SET_ANIMATION)(o, nullptr, ANI_STAND);
     // The infantry car (its robots are its shells) placed new is ACTIVE in every army, as the gun cars are: the state
     // copied above is the passive one of the two in l15 or a passive one of the map (the maintainer's word of
     // 2026-12-10). A paste, an undo and a mirror give it its own state again after this.
