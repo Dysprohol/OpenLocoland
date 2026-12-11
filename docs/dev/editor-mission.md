@@ -470,8 +470,9 @@ for a point. The place shown (`delivery_mark.cpp`, only drawn, the real clock - 
 by the simulation; determinism-rules.md): a dot of a building's size on the minimap that blinks white over a dark
 ring, and the player's flag (VID 175, the fort's and the mining plant's, in the player's colours, waving) 56 px beside
 the track at the place, on the side up on the screen, so it covers neither the track nor the lights; not in the
-held editor, shown in Run the level and in the game. The objectives stay the author's own text (an exit's map says
-e.g. "Escape with the gear before the pursuit catches you!"; the test file's `objectives:` takes it as typed). Test
+held editor, shown in Run the level and in the game. The objectives stay the
+author's own text (an exit's map says e.g. "Escape with the gear before the pursuit catches you!"; the test file's
+`objectives:` takes it as typed). Test
 file keys `delivery_exit`, `delivery_lx`, `delivery_ly`, `delivery_show`. Points to mind: on "Road to home" the line
 running toward the lights pushes any of the player's trains there, so a train that reaches it with the car is driven
 out at once; an arrival coming in through the same entry with the car would be driven back out; with the car's mod
@@ -499,6 +500,40 @@ entry with such a car stands in at the lights for a moment before its arrival's 
 map's side, within 400 px) and sent the train back out - a win without a move. Now the sending and the win at the
 track's end wait for the car to have been more than 120 px from the lights since it was taken (`delivery_far`): an
 arrival standing in is left to its order.
+
+**The cargo left on the track** (2026-12-10, the maintainer's wish for "Road to home": the gear, lost with its platform,
+should lie on the track like a crate and be taken back by whoever comes first with a repair car; `editor_mission.cpp`
+`cargo_tact`, `ARRIVALS_RUNNER` its CARGO lines, `editor_mission_panel.cpp` WHEN DESTROYED, `editor_arrivals.cpp`
+WHEN THE CARGO IS DROPPED and TAKES THE CARGO, help page 51; changes.md 267-270). The page TRANSPORT gets WHEN
+DESTROYED: IS GONE (the default, the rule as it was) or IT LIES (`Delivery::drop`, the settings' `DELIVERY_DROP 1` and
+`DELIVERY_CARGO 835`). What lies there is always the campaign's golden gear 835 - its halo 558 comes with it from
+`Create` - for any kind of car to bring, the mod's platform or a game car without a cargo of its own: a map object no
+train stops at and that reads as a thing to pick up. The script (`cargo_tact`, inside `delivery_tact`'s half-second
+block, as `OneTimeInHalfSecond` cannot be asked twice in a tick): the player's first car of the kind found is watched
+(`cargo_car`), its place kept; once its handle is cleared or it dies (the engine clears a variable holding a deleted
+unit at once), the gear is made on that point, `cargo_lies` 1, `cargo_drops` counts it, and the message `CargoDropped`
+is shown. While it lies, a standing train (speed 0) with a car within 40 px of it and a repair car 85 with a mine in it
+counts six half-seconds (3 s, as the mine pick-up's `F086_0` acts after about 3 s) and takes it: the mine spent
+(`ACT_ADD_AMMO -1`; the repair car holds one), a new car of `DELIVERY_NVID` made on the train's end car nearer the cargo and coupled
+(`ACT_IN_TRAIN`; when it is not, it is removed with `RemoveCar` and tried again a second later), set to that train's
+army, the gear destroyed, the new car watched (on an exit, the player's new car is the exit's `delivery_unit` at once
+with `delivery_far` 1: a car from the map, so its train wins standing at the track's end even when it took the cargo
+near the lights); `CargoTaken0` (ours) or `CargoTaken1` (the enemy's) - in a match
+`CargoTaken`+`PvpSide`. A repair car without a mine at the cargo is logged once and the player is told
+(`CargoNoMine`) when it is theirs. **One train at a time, the same on every machine**: the train already counting keeps
+its turn while it stands there; otherwise the first train with a mine that the engine's box walk (`FirstInBox` /
+`NextInBox`, the world's own order) meets. Two sides arriving in the same tick: the one met first counts, the other
+waits until the first leaves or takes it. All of it runs on game time in the simulation, so a network match stays the
+same (determinism-rules.md). LOST WITH IT with IT LIES: lost once the car carrying the cargo is in a train of another
+army than the player's - taken from the track, or coupled by the engine - instead of when the last such car is gone;
+the exit rule finds the new car as it found the first (a car of the kind, army 0), so a retaken gear still escapes.
+The arrivals: WHEN THE CARGO IS DROPPED (`IF_CARGO_DROPPED`, code 12, an arrival's alone - the factory plan does not
+offer it) comes once a drop (`cargo_drops > arrival_done`; new: from the start, EACH TIME); TAKES THE CARGO
+(`TASK_TAKE`, written -8, any army) keeps the train out of the AI and sends it (`ACT_MOVE`) to where the cargo lies,
+again when it lies somewhere else; with none lying - somebody took it - the enemy's train goes to an AI slot with
+ATA_FIGHT and the others' stop. Both are offered only while the map's cargo is on; a TAKES THE CARGO left when it is
+turned off is written as the army's usual order. The runner's lines for this are marked `CARGO` and written only on a
+map with IT LIES (`arrivals_runner`), so every other map, arrivals or not, is written byte for byte as before.
 
 **Pumpkins** (2026-12-03, the maintainer's wish of that day; `editor_mission.cpp` `read_mission` / `settings_block`,
 `editor_mission_panel.cpp` the page WORLD, `game/editor/palette.tsv`, help page 46; changes.md 148). The plants of

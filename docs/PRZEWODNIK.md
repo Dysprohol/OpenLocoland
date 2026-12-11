@@ -798,11 +798,16 @@ Otwarty przyjazd ma po wierszu na każdą sprawę (nowy to pociąg naszych, któ
   od końca toru. Tam pociąg powstaje, wagon za wagonem, i rusza, gdy jest cały. Jeśli na wjeździe nie
   ma świateł, cały pociąg stoi za nim.
 - **KIEDY** - **NA POCZATKU**, **PO** jakimś czasie, **GDY GRACZ NIE MA POCIAGU** albo **GDY GRACZ
-  ZAPLACI** podaną kwotę. Dwa ostatnie mają jeszcze **NIE WCZESNIEJ NIZ** po jakimś czasie.
+  ZAPLACI** podaną kwotę. Dwa ostatnie mają jeszcze **NIE WCZESNIEJ NIZ** po jakimś czasie. Na mapie,
+  na której wagon do dowiezienia zostawia ładunek (TRANSPORT, **GDY ZNISZCZONY** - **LEZY**), jest też
+  **GDY LADUNEK UPUSZCZONY**: przyjazd przybywa raz za każdym upuszczeniem ładunku (**ZA KAZDYM RAZEM**).
 - **POWTORZ** - **RAZ**, ileś **RAZY** albo **BEZ KONCA**, **CO** tyle sekund.
 - **POTEM** - pociąg naszych, neutralnych i piratów **STOI**, **JEDZIE DO PUNKTU** albo **PATROLUJE**
   między dwoma punktami. Pociąg wroga **ATAKUJE**, **PILNUJE PUNKTU** albo **PATROLUJE** (robi to AI
-  gry). Punkty wskazujesz przyciskiem **WSKAZ** na torze, poza główną linią.
+  gry). Punkty wskazujesz przyciskiem **WSKAZ** na torze, poza główną linią. Gdy na mapie jest
+  ładunek, pociąg każdej armii może też dostać **ZABIERA LADUNEK**: jedzie tam, gdzie ładunek leży, i
+  zabiera go, jeśli ma wagon naprawczy z miną. Gdy ktoś inny zabierze go pierwszy, pociąg wroga
+  przechodzi do AI i atakuje, a pozostałe stają.
 - **KOMUNIKAT** u góry po prawej: **TAK** albo **NIE** - czy gra ogłosi „przybyły posiłki” (dla naszych
   i wroga).
 
@@ -1363,7 +1368,13 @@ Ustawienia:
   (ale nie taki, który dopiero tym wjazdem przyjechał); misja jest
   wygrana, gdy wagon minie światła albo gdy jego pociąg stanie na końcu toru za krawędzią (długi
   pociąg z wagonem na końcu). **POKAZ MIEJSCE** - TAK: gra zaznacza miejsce flagą gracza obok
-  toru i migającym punktem na minimapie (domyślnie NIE). Pokonanie wroga nadal też wygrywa. Zadania
+  toru i migającym punktem na minimapie (domyślnie NIE). **GDY ZNISZCZONY** - **PRZEPADA** (jak
+  dotąd, domyślnie) albo **LEZY**: zniszczony wagon zostawia na torze swój ładunek, złotą zębatkę.
+  Pociąg dowolnej strony z wagonem naprawczym, który postoi przy ładunku 3 sekundy, zabiera go za
+  jedną minę: do tego pociągu dochodzi nowy wagon tego samego rodzaju z ładunkiem, w jego armii.
+  Wagon naprawczy bez miny go nie zabierze (gracz dostaje o tym komunikat). Przy LEZY **PRZEGRANA Z
+  NIM** znaczy: przegrana, gdy ładunek zabierze inna strona, a zasada ucieczki przechodzi na nowy
+  wagon. Pokonanie wroga nadal też wygrywa. Zadania
   piszesz własnymi słowami - napisz, dokąd jechać, np. "Ucieknij z zębatką, zanim dopadnie cię
   pogoń!".
 
@@ -1380,6 +1391,18 @@ Ustawienia:
   4. Jeśli chcesz, **PRZEGRANA Z NIM** - TAK (utrata wagonu to przegrana) i **POKAZ MIEJSCE** - TAK;
      potem napisz zadania na stronie MISJA.
   5. Wypróbuj to przez Uruchom poziom: wywieź wagon za światła - misja jest wygrana.
+
+  Jak zrobić misję „ucieknij z zębatką, zanim wróg ją odbierze”:
+  1. Zrób mapę jak wyżej, z wagonem z zębatką, który ma wyjechać wyjazdem.
+  2. Na stronie TRANSPORT ustaw **GDY ZNISZCZONY** na **LEZY** i **PRZEGRANA Z NIM** na TAK.
+  3. Daj graczowi wagon naprawczy z minami, w pociągu z zębatką albo tuż za nim, żeby dało się
+     podnieść utraconą zębatkę.
+  4. W panelu przyjazdów dodaj pociąg wroga z wagonem naprawczym (i kilkoma działami) na wjeździe,
+     którym nadjeżdża pościg. **KIEDY** - **GDY LADUNEK UPUSZCZONY**, **POTEM** - **ZABIERA LADUNEK**.
+     Za każdym upuszczeniem zębatki przyjeżdża po nią jeden taki pociąg.
+  5. Napisz zadania, na przykład „Ucieknij z zębatką. Jeśli spadnie, odbierz ją, zanim zrobi to
+     wróg!”, i wypróbuj przez Uruchom poziom: zestrzel własny wagon z zębatką i ścigaj się z pociągiem
+     wroga do ładunku.
 - **Zadania**, teksty **zwycięstwa** i **porażki** oraz **odprawa** (linia `---` zaczyna następną
   stronę). Okno pokazuje ich pierwsze linie, a **EDYTUJ...** otwiera nad grą okienko do pisania (OK
   zostawia tekst, Anuluj go nie zmienia). Przy zapisie mapy teksty są zapisywane wielkimi literami, po

@@ -820,11 +820,16 @@ An arrival has one setting to a row. A new one starts as a train of ours that dr
   the end of the track. The train is made there, car behind car, and sets off once it is whole. With
   no lights at the entry, the whole train lies behind it.
 - **WHEN** - **AT THE START**, **AFTER** a time, **WHEN THE PLAYER HAS NO TRAIN** or **WHEN THE PLAYER
-  PAYS** an amount. The last two can also wait **NOT BEFORE** a time.
+  PAYS** an amount. The last two can also wait **NOT BEFORE** a time. On a map whose car to bring
+  leaves its cargo (TRANSPORT, **WHEN DESTROYED** - **IT LIES**) there is also **WHEN THE CARGO IS
+  DROPPED**: the arrival comes once each time the cargo is dropped (**EACH TIME**).
 - **REPEAT** - **ONCE**, a number of **TIMES** or **WITHOUT END**, **EVERY** so many seconds.
 - **THEN** - ours, the neutrals' and the pirates' train **STAYS**, **DRIVES TO A POINT** or **PATROLS**
   between two points. The enemy's **ATTACKS**, **GUARDS A POINT** or **PATROLS**, done by the game's
-  AI. **PICK** the points on the track, off the main line.
+  AI. **PICK** the points on the track, off the main line. With the cargo on the map, any army's
+  train may also **TAKE THE CARGO**: it drives to where the cargo lies and takes it if it has a
+  repair car with a mine. If someone else takes it first, the enemy's train goes to the AI to
+  attack and the others' stop.
 - **MESSAGE**, top right: **YES** or **NO** ("reinforcements have arrived", for ours and the enemy's).
 
 If something is wrong, the strip above the title names it, with a button that mends it:
@@ -1398,8 +1403,13 @@ The settings:
   (not one that has only just come in through that entry); the mission is
   won once the car is past them, or once its train stands at the end of the track out there (a long
   train with the car at its end). **SHOW THE PLACE** - YES: the game marks the place with the
-  player's flag beside the track and a blinking dot on the minimap (NO by default). Beating the
-  enemy still wins too. The objectives are your own words - say where to go, e.g. "Escape with the
+  player's flag beside the track and a blinking dot on the minimap (NO by default). **WHEN
+  DESTROYED** - **IS GONE** (as before, the default) or **IT LIES**: a destroyed car leaves its cargo,
+  a golden gear, on the track. A train of any side with a repair car in it that stands by the cargo
+  for 3 seconds takes it for one mine: a new car of the same kind with the cargo is coupled to that
+  train, in its army. A repair car without a mine cannot take it (the player is told). With IT LIES,
+  **LOST WITH IT** means: lost when another side takes the cargo, and the escape rule follows the new
+  car. Beating the enemy still wins too. The objectives are your own words - say where to go, e.g. "Escape with the
   gear before the pursuit catches you!".
 
   To make a map won by getting away with a car, step by step:
@@ -1416,6 +1426,18 @@ The settings:
   4. If you like, **LOST WITH IT** - YES (losing the car loses the mission) and **SHOW THE PLACE** -
      YES; then write the objectives on the MISSION page.
   5. Try it with Run the level: drive the car out, past the lights - the mission is won.
+
+  To make the mission "escape with the gear before the enemy takes it back":
+  1. Make the map as above, with the gear's car to be driven out through an exit.
+  2. On the TRANSPORT page set **WHEN DESTROYED** to **IT LIES** and **LOST WITH IT** to YES.
+  3. Give the player a repair car with mines, in the gear's train or close behind it, so a lost gear
+     can be picked up again.
+  4. In the Arrivals panel add an enemy train with a repair car in it (and some guns), at the entry
+     the pursuit comes from. **WHEN** - **WHEN THE CARGO IS DROPPED**, **THEN** - **TAKE THE CARGO**.
+     Each time the gear is dropped, one such train comes for it.
+  5. Write the objectives, for example "Escape with the gear. If it falls, take it back before the
+     enemy does!", and try it with Run the level: shoot your own gear car, then race the enemy's
+     train to the cargo.
 - **Objectives**, the **win** and **loss** texts and the **briefing** (a line `---` starts the
   briefing's next page). The window shows their first lines, and **EDIT...** opens a box over the game
   to write one: OK keeps the text, Cancel leaves it. When the map is saved, they are written in

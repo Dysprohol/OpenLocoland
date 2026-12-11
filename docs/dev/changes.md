@@ -2731,6 +2731,28 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       and `SetGoal(slot, state, text)` (129, slots 0-3 to win, 4-7 to lose; state 0 hidden, 1 open, 2 met, 3 failed).
       Both push nothing, so a game without them logs "Unknown extern" and plays the map on without the block. A new
       level or a restart starts with none; only a view, the same in a network match on both machines.
+  271. a car to bring may leave its cargo on the track when destroyed (editor-mission.md "The cargo left on the track";
+      the maintainer, 2026-12-10, for "Road to home"). Mission settings' TRANSPORT gets WHEN DESTROYED: IS GONE (as
+      before, the default) or IT LIES. With IT LIES the destroyed car leaves the campaign's golden gear (835, its halo
+      with it) on its point, for any kind of car to bring, and the player sees CARGO DROPPED!. A map with IS GONE - every
+      map made before - is written byte for byte as before: the settings, the tact and the arrivals' runner get their
+      cargo lines only with IT LIES.
+  272. the cargo is taken by any side's repair car (the same entry). A standing train with a car within 40 px of the
+      cargo and a repair car (85) with a mine takes it after 3 s, as a repair car takes a mine: the mine is spent and a
+      new car of the kind, carrying the cargo, is coupled at the train's end nearer the cargo, in that train's army - the player,
+      the enemy, or the second player of a match. Without a mine it takes nothing and the player is told (NO MINE TO
+      TAKE THE CARGO!). One train at a time, the first the engine's box walk meets, so two machines of a match agree;
+      everything runs on game time in the simulation. The exit's and the point's rules follow the new car; on an exit,
+      the player's new car counts as one come from the map, so its train wins standing at the track's end out there
+      even when it took the cargo near the lights.
+  273. arrivals WHEN THE CARGO IS DROPPED with the order TAKES THE CARGO (the same entry; the Arrivals panel, offered
+      only on a map whose cargo lies). Such an arrival comes once for each drop, from the entry the author picks, and its
+      train - of any army - drives to the cargo and, with a repair car with a mine, takes it. When someone else takes it
+      first, the enemy's train goes to the AI to attack and the others' stop. The factory's plan does not offer the
+      condition.
+  274. lost when another side takes the cargo (the same entry). With IT LIES, LOST WITH IT means the mission is lost once
+      the car carrying the cargo is in a train of another army than the player's - taken from the track or coupled by
+      the engine - instead of when the last such car is gone.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
