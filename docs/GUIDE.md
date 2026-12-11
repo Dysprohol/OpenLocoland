@@ -572,7 +572,7 @@ Pick **Paint the ground** in the strip. Its row above the bar has:
   textures) and **EDGE**, soft or hard.
 
 Paint by dragging with the left button. The right button (or Shift+drag) puts the original picture
-back. Alt+click takes the texture under the cursor, also from a picture painted and saved before. A
+back, all of it in one pass: EDGE and STRENGTH are for painting only. Alt+click takes the texture under the cursor, also from a picture painted and saved before. A
 stroke begun on the map goes on under the bar until you let go.
 
 Paint a sand path where the track will run, and some patches of other textures. The painted picture

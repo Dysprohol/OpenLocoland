@@ -2833,6 +2833,11 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       name cut with ".." at 28 characters, whole in the hint), in the windows' menu font, the FPS counter beside
       it on the left; a long status line at the top left wraps at a word before the counter and the player
       instead of pushing the player down (editor.md "Music while editing").
+  302. Paint's right button (and Shift) takes the paint away in one pass, whatever EDGE and STRENGTH say (editor-ground.md
+      "Paint the ground"; the maintainer's decision, 2026-12-11): it used the brush's edge and strength as the left
+      button does, and a soft one over a soft trail left a rim round its line - 10,415 px of a 34,521 px trail after one
+      pass, 7,348 after two -; it lays the original with a hard edge at full strength now, and EDGE and STRENGTH are for
+      painting only.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

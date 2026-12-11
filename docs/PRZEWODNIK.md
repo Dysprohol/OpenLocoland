@@ -556,7 +556,8 @@ Wybierz **Malowanie terenu** z listwy. Jego rząd nad paskiem ma:
 Tekstury wybierają też `[` i `]`. Dalej w rzędzie są **ROZMIAR** (8 - 200 px; także Ctrl+kółko),
 **SILA** (ile pokrywa jedno pociągnięcie; słabszym zmieszasz tekstury) i **KRAWEDZ** miękka albo twarda.
 Maluj, przeciągając z lewym przyciskiem. Prawy przycisk (albo Shift+przeciąganie) przywraca oryginalny
-obraz. Alt+klik pobiera teksturę spod kursora, także z obrazu pomalowanego i zapisanego wcześniej.
+obraz, cały za jednym przejazdem: KRAWEDZ i SILA są tylko do malowania. Alt+klik pobiera teksturę
+spod kursora, także z obrazu pomalowanego i zapisanego wcześniej.
 Pociągnięcie zaczęte na mapie trwa też nad paskiem, dopóki nie puścisz przycisku. Namaluj piaszczystą
 drogę tam, gdzie pobiegną tory, i kilka plam innych tekstur. Pomalowany obraz zapisuje się razem z mapą.
 

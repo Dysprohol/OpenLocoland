@@ -422,10 +422,10 @@ def plan_clean(seed, scribbles):
                 s += f",k{HEIGHT_MODES['repair']}:659@1," + ",".join(f"l{x0 - 110:.0f}:{y:.0f}-{x0 + 110:.0f}:{y:.0f}@2" for y in rows)
         else:
             way = r.choice(["right button along it", "another texture, then the right button"])
-            s = f"k{TOOLS['paint']}:698@1,k{PAINT_ROW['soft']}:618@1"
+            s = f"k{TOOLS['paint']}:698@1,k{PAINT_ROW['soft']}:618@1"   # a SOFT edge: the right button takes all the same
             if way.startswith("another"):
                 s += f",k{165 + 20 * r.randint(0, 23)}:659@1,{drag('l', seg)}"
-            s += f",{drag('b', seg)},{drag('b', seg)}"
+            s += f",{drag('b', seg)}"   # one pass
         out.append((f"clean {what}: {way}", s, None))
         ways.append((what, way))
     out.append(("cleaned", c.save, "cleaned " + json.dumps(ways)))
@@ -555,14 +555,10 @@ def plan_dense(seed, steps):
             meta = {"path": seg, "radius": c.radius, "strength": c.strength, "hard": hard, "button": button, "texture": texture}
             tag = "paint " + json.dumps(meta)
             tool = f"paint {'hard' if hard else 'soft'}{' right' if button == 'b' else ''}"
-            # the way back and the cleaning: the HARD right button, a little wider, twice (a soft one leaves a rim by nature)
-            wide = [f"k{PAINT_ROW['size+']}:618@1"] * 3
-            back = clean = (f"k{TOOLS['paint']}:698@1,k{PAINT_ROW['hard']}:618@1," + ",".join(wide) + "," +
-                            drag("b", seg) + "," + drag("b", seg) + "," + ",".join([f"k{PAINT_ROW['size-']}:618@1"] * 3))
-            for _ in range(3):
-                c.press("size+")
-            for _ in range(3):
-                c.press("size-")
+            # the way back and the cleaning: one pass of the right button along it, the brush as it is (the right button
+            # takes all the paint whatever EDGE and STRENGTH say)
+            back = f"k{TOOLS['paint']}:698@1," + drag("b", seg)
+            clean = ("paint", seg, c.radius)   # at the cleaning: the brush back to this trail's size first
         elif what in ("water", "rekind", "two liquids"):
             ka, kb = r.sample(list(WATER_KINDS), 2)
             w = f"k{TOOLS['water']}:698@1"
@@ -598,6 +594,14 @@ def plan_dense(seed, steps):
     add(steps + 1, "", "end", [c.checkpoint("scribbled")])
     ways = []
     for field, tool, clean in reversed(done):
+        if isinstance(clean, tuple):
+            _, seg, radius = clean
+            presses = []
+            while c.radius != radius:
+                b = "size+" if c.radius < radius else "size-"
+                presses.append(f"k{PAINT_ROW[b]}:618@1")
+                c.press(b)
+            clean = ",".join([f"k{TOOLS['paint']}:698@1"] + presses + [drag("b", seg)])
         if clean:
             add(steps + 2, field, "clean", [(f"clean [{field}] {tool}", clean, None)])
             ways.append((f"[{field}] {tool}", "its way back" if not tool.startswith(("height", "repair")) or field == "B" else "FLATTEN"))
@@ -920,7 +924,8 @@ def paint_check(st):
             for x in range(box[0], box[2]):
                 if pa[x, y] != pb[x, y]:
                     changed.add((x, y))
-    reach = 1.0 + (0.01 if meta["hard"] else 0.07)
+    hard = meta["hard"] or meta["button"] == "b"   # the right button: always a hard edge (since 2026-12-11)
+    reach = 1.0 + (0.01 if hard else 0.07)
     near = trail(meta, st.w, st.h, reach + 2.0 / meta["radius"])
     outside = [p for p in changed if p not in near]
     if outside:
@@ -942,9 +947,9 @@ def paint_check(st):
         mean = lambda ks: (lambda v: sum(v) / len(v) if v else None)([x for k in ks for x in bins.get(k, [])])
         core, rim = mean(range(0, 8)), mean(range(17, 19))
         if core is not None and rim is not None and core >= 12:
-            if meta["hard"] and rim < 0.3 * core:
+            if hard and rim < 0.3 * core:
                 out.append(f"paint: a HARD edge fades (the change at 0.85-0.95 of the radius {rim:.0f}, inside {core:.0f})")
-            if not meta["hard"]:
+            if not hard:
                 if rim > 0.6 * core:
                     out.append(f"paint: a SOFT edge does not fade (the change at 0.85-0.95 of the radius {rim:.0f}, inside {core:.0f})")
                 ring = [mean([k]) for k in range(10, 20)]
@@ -1092,9 +1097,9 @@ def reverse_check(st):
     d = differences(st.zip, base, st)
     REVERSED.append((st.seed, st.step, meta["what"], meta["kind"]) + d)
     # exact by design: the eraser over a lake of this session (the ground under it given back), a sheet taken away, the
-    # GRID after FLATTEN at the ground's level; the right button takes the paint away but keeps the ground's light as it
-    # is, and FLATTEN's picture is drawn again: their numbers go to the table only
-    if meta["kind"] in ("eraser", "sheet away", "way back") and any(d):
+    # right button over its trail (one pass gives the original back, since 2026-12-11), the GRID after FLATTEN at the
+    # ground's level; FLATTEN's picture is drawn again: its numbers go to the table only
+    if meta["kind"] in ("eraser", "sheet away", "right button", "way back") and any(d):
         return [f"reverse: {meta['what']} taken back by the {meta['kind']} differs from before it by {d[0]} colour px, {d[1]} depth px, {d[2]} GRID cells, {d[3]} objects"]
     if meta["kind"] == "flatten" and d[2]:
         return [f"reverse: FLATTEN to the ground's level left {d[2]} GRID cells off"]

@@ -10560,8 +10560,12 @@ void ground_dab(float sx, float sy, bool first) {
     }
     if (!on_frame(sx, sy)) return;   // over the top line or beside the map: nothing (the map's edges)
     if (!g_gstroke.water) {
-        ground_paint(sx, sy, r, g_texture, g_gstroke.erase, g_paint_strength / static_cast<float>(MAX_STRENGTH), g_paint_hard, grid(),
-                     grid_width(), grid_height());
+        // the right button (and Shift) takes the paint away to the original in one pass, with a hard edge at full strength
+        // whatever EDGE and STRENGTH say - those are the left button's: a soft one left a rim of the trail round its line,
+        // up to 15 % of the paint after two passes (the maintainer's decision, 2026-12-11)
+        const bool erase = g_gstroke.erase;
+        ground_paint(sx, sy, r, g_texture, erase, erase ? 1.0f : g_paint_strength / static_cast<float>(MAX_STRENGTH),
+                     erase || g_paint_hard, grid(), grid_width(), grid_height());
         return;
     }
     const WaterKind& k = WATER_KINDS[g_gstroke.kind];
