@@ -611,7 +611,8 @@ field by field, the mark not among them, so a copy is no target. TAKE (`edit_sel
 marks what can be destroyed - its type has hit points (`Vid.maxHp`, the field `Object_FindTarget` takes a target by)
 and is no decal (class 8) - and says in the status line how many were taken, skipped, already marked or over the limit
 of 16 a kind; DROP takes the selection's marks away, CLEAR every one, NEXT puts the view on the next target. The held
-editor draws a small crosshair over each target (red to destroy, blue to defend; over the scene, `DrawScene_editor`
+editor draws a small crosshair over each target (red to destroy, blue to defend; 13 px, over a car's activity point,
+over a building's top; over the scene, `DrawScene_editor`
 - a ring of dots round the foot ran into one chain on a train and was dropped at the maintainer's word) and says in the status line when one leaves the list (deleted: "a target is gone
 from the list ... Ctrl+Z brings a deleted one back"). A condition with no target marked is said at the save and by
 Check the track (`mission_targets_problem`) and shows NONE - NEVER MET on its page. In play the marks are taken out of

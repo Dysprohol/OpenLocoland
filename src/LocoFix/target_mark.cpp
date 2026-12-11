@@ -42,7 +42,9 @@ constexpr int LAYERS = 16;
 constexpr size_t V_NVID = 0x04, V_CLASS = 0x10, V_SIZE_Y = 0x20, V_SIZE_Z = 0x24, V_MAX_HP = 0x28;
 constexpr int CLASS_DECAL = 8;
 constexpr size_t G_VIEW = 0x220;   // Graphics' view rectangle: left, right, top, bottom (floats)
-constexpr float SIGHT_R = 7;       // the crosshair's circle; its four ticks reach 4 px beyond it
+constexpr float SIGHT_R = 4;       // the crosshair's circle; its four ticks reach 3 px beyond it (13 px in all)
+constexpr int CLASS_ENGINE = 21;   // a train's car: its activity point (editor_edit.cpp) is ACTIVITY_UP over its foot
+constexpr float ACTIVITY_UP = 29;  // measured on the screen (rig tgt9): the point's middle above the car's foot
 
 int g_seen[3] = {-1, -1, -1};   // the targets of each kind the last frame counted (-1: not yet, a level loaded)
 
@@ -162,25 +164,26 @@ void target_mark_draw() {
         for (int c = 0; c < 3; ++c) middle |= (static_cast<uint32_t>(from[c] + (to[c] - from[c]) * pulse) & 255) << (16 - 8 * c);
         for (const target_mark::Target& t : target_mark::list(k)) {
             uint8_t* v = at<uint8_t*>(t.o, O_VID);
-            // over the object: its height and half its depth above its foot (a car's top, a factory's upper part)
-            const float h = v ? (std::min)(140.0f, at<float>(v, V_SIZE_Z) + at<float>(v, V_SIZE_Y) / 2) : 20.0f;
-            const float mx = t.x - cx, my = t.y - t.z - cy - h - SIGHT_R - 6;   // the crosshair's middle on the screen
-            const float out = SIGHT_R + 6;
+            // a car's just over its activity point; anything else over its top (its height and half its depth)
+            const bool car = v && at<int>(v, V_CLASS) == CLASS_ENGINE;
+            const float h = car ? ACTIVITY_UP + 5 + 2 : v ? (std::min)(140.0f, at<float>(v, V_SIZE_Z) + at<float>(v, V_SIZE_Y) / 2) : 20.0f;
+            const float mx = std::floor(t.x - cx), my = std::floor(t.y - t.z - cy - h - SIGHT_R - 3);   // its middle on the screen
+            const float out = SIGHT_R + 4;
             if (mx < view[0] - out || mx > view[1] + out || my < view[2] - out || my > view[3] + out) continue;
-            // the parts: the circle's points and the four ticks, first a dark edge of each, then the colour
+            // the parts, one pixel wide: the circle's points and the four ticks, first a dark edge round each, then the colour
             for (int pass = 0; pass < 2; ++pass) {
                 const float e = pass ? 0.0f : 1.0f;
                 const uint32_t c = pass ? middle : 0xff1a1408;
-                for (int d = 0; d < 28; ++d) {
-                    const float a = d * 6.2831853f / 28, x = mx + SIGHT_R * std::cos(a), y = my + SIGHT_R * std::sin(a);
-                    fill(g, nullptr, x - 1 - e, y - 1 - e, x + 1 + e, y + 1 + e, c);
+                for (int d = 0; d < 16; ++d) {
+                    const float a = d * 6.2831853f / 16;
+                    const float x = std::floor(mx + SIGHT_R * std::cos(a) + 0.5f), y = std::floor(my + SIGHT_R * std::sin(a) + 0.5f);
+                    fill(g, nullptr, x - e, y - e, x + 1 + e, y + 1 + e, c);
                 }
-                const float a = SIGHT_R - 3, b = SIGHT_R + 4;   // a tick from inside the circle to beyond it
-                fill(g, nullptr, mx - b - e, my - 1 - e, mx - a + e, my + 1 + e, c);
-                fill(g, nullptr, mx + a - e, my - 1 - e, mx + b + e, my + 1 + e, c);
-                fill(g, nullptr, mx - 1 - e, my - b - e, mx + 1 + e, my - a + e, c);
-                fill(g, nullptr, mx - 1 - e, my + a - e, mx + 1 + e, my + b + e, c);
-                fill(g, nullptr, mx - 1 - e, my - 1 - e, mx + 1 + e, my + 1 + e, c);
+                const float a = SIGHT_R - 1, b = SIGHT_R + 3;   // a tick from inside the circle to beyond it
+                fill(g, nullptr, mx - b - e, my - e, mx - a + 1 + e, my + 1 + e, c);
+                fill(g, nullptr, mx + a - e, my - e, mx + b + 1 + e, my + 1 + e, c);
+                fill(g, nullptr, mx - e, my - b - e, mx + 1 + e, my - a + 1 + e, c);
+                fill(g, nullptr, mx - e, my + a - e, mx + 1 + e, my + b + 1 + e, c);
             }
         }
     }
