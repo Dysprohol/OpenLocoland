@@ -13,6 +13,21 @@ exports are checked offline:
   columns   no stretched texture: no run of 16 or more equal pixels down a column of the picture beyond the fresh map's
   undo      undo after a step gives the map before it (the picture byte for byte, the GRID, the objects as a set); redo
             after undo the map after it
+  paint     after a Paint stroke (a checkpoint right before it and right after it): the colours changed only within the
+            brush's trail - the disks of its radius along the drag, in the picture's pixels (Paint lays a disk round the
+            screen point under the cursor) -, no straight edge along x or y longer than 24 px in the change that the
+            trail's own outline does not have (a rectangle of paint), the depth not changed (either button), and the
+            edge as the brush's EDGE says: HARD as strong at its rim as inside, SOFT fading with no step in it
+            and, at full strength, the trail's inside painted all over - no rim or patch of the old ground left in it
+            (a liquid's shore included), the liquids' tiles and sheets not moved
+  restored  a trail painted, a liquid laid over it and the whole area erased in the same session: where the ground is
+            back at its height, its colours are the painted ones
+  whole     at the seed's end Ctrl+Z as far as the history goes gives the map at the history's start (the new map, or the
+            last load: a load starts the history again) and Ctrl+Y all the way the map at the end, the same as `undo`
+  reverse   a change and the tool's own way back (the Water eraser over a lake of this session, Paint's right button over
+            its trail, a Region sheet taken away, FLATTEN back to the ground's level) against the map before the change:
+            colour px, depth px, GRID cells and objects that differ, into the run's table (reverse.md); a way back that
+            should give the map back exactly (the eraser, the sheet, FLATTEN's GRID) fails when it does not
 
     python tools/ground_fuzz.py run --game build\X [--seeds 1-5] [--steps 30] [--name fuzz] [--timeout 60] [--weights ..]
     python tools/ground_fuzz.py check <folder of a run>
@@ -63,6 +78,32 @@ def line(r, longest=320):
     return f"{x0}:{y0}-{x1}:{y1}"
 
 
+EDGE_VIEW = 200   # the view an edge stroke is drawn in: the map's right and bottom edges at screen 824, 568
+
+
+def edge_line(r):
+    """A drag (the picture's pixels) from a point of the area over the map's right or bottom edge or its corner. The
+    mouse at the screen's edge scrolls the view, so such a drag is made with the view at EDGE_VIEW, EDGE_VIEW, where
+    those edges are inside the screen (drag())."""
+    x0, y0 = r.randint(300, AREA[2]), r.randint(260, AREA[3])
+    x1, y1 = r.choice([(1040, r.randint(260, 760)), (r.randint(300, 1010), 784), (1040, 784)])
+    return f"{x0}:{y0}-{x1}:{y1}" if r.random() < 0.5 else f"{x1}:{y1}-{x0}:{y0}"
+
+
+def drag(button, seg):
+    """A drag's rig steps; one over the map's right or bottom edge in the view moved for it, and the view back."""
+    x0, y0, x1, y1 = segment(seg)
+    if max(x0, x1) <= 1000 and max(y0, y1) <= AREA[3] + 60:
+        return f"{button}{seg}@2"
+    v = EDGE_VIEW
+    return f"V{v}:{v}@2,{button}{x0 - v:.0f}:{y0 - v:.0f}-{x1 - v:.0f}:{y1 - v:.0f}@2,V0:0@2"
+
+
+def segment(text):
+    (x0, y0), (x1, y1) = [tuple(map(float, e.split(":"))) for e in text.split("-")]
+    return x0, y0, x1, y1
+
+
 # ---- the steps ----
 #
 # A kind of step is a function registered with @step(name, weight): given the seed's random numbers `r` and the seed's
@@ -88,9 +129,38 @@ class Context:
         self.seed = seed
         self.map = f"maps\\fz{seed}\\fz{seed}.map"
         self.save = f"S{self.map}@3"
+        self.radius, self.strength = 40, 5   # Paint's and Water's brush (px) and Paint's strength, as the editor starts
+        self.spots = []                     # screen points where liquids, sheets and hills were laid: paint goes there too
 
     def checkpoint(self, tag="point"):
         return ("checkpoint", self.save, tag)
+
+    def press(self, button):
+        if button in ("size-", "size+"):
+            self.radius = max(8, min(200, self.radius + (8 if button == "size+" else -8)))
+        elif button in ("strength-", "strength+"):
+            self.strength = max(1, min(5, self.strength + (1 if button == "strength+" else -1)))
+
+    def spot(self, r):
+        return r.choice(self.spots[-6:]) if self.spots and r.random() < 0.7 else point(r)
+
+    def near_line(self, r):
+        """A drag through a place something was laid (a liquid's shore, a sheet, a hill) or anywhere; now and then from a
+        map's edge or corner."""
+        if r.random() < 0.15:
+            return edge_line(r)
+        if not self.spots or r.random() < 0.4:
+            return line(r)
+        x, y = r.choice(self.spots[-6:])
+        a, n = r.uniform(0, 2 * math.pi), r.randint(40, 220)
+        x0, y0 = int(x - n / 2 * math.cos(a)), int(y - n / 2 * math.sin(a))
+        x1, y1 = int(x + n / 2 * math.cos(a)), int(y + n / 2 * math.sin(a))
+        cl = lambda v, lo, hi: max(lo, min(hi, v))
+        return f"{cl(x0, 16, 1000)}:{cl(y0, 16, AREA[3] + 60)}-{cl(x1, 16, 1000)}:{cl(y1, 16, AREA[3] + 60)}"
+
+    def laid(self, seg):
+        (x0, y0), (x1, y1) = [map(int, e.split(":")) for e in seg.split("-")]
+        self.spots.append(((x0 + x1) // 2, (y0 + y1) // 2))
 
 
 def brush_row(r, row, y, choices=("size-", "size+", "strength-", "strength+")):
@@ -106,17 +176,56 @@ def height_step(r, c):
     if how < 0.4:
         x, y = point(r)
         s += [f"k{x}:{y}@1"] * r.randint(1, 4)
-    elif how < 0.8:
-        s.append(f"l{line(r)}@2")
+        c.spots.append((x, y))
     else:
-        s.append(f"b{line(r)}@2")
+        seg = line(r) if r.random() < 0.85 else edge_line(r)
+        s.append(drag('l' if how < 0.8 else 'b', seg))
+        c.laid(seg)
     return [(f"height {mode}", ",".join(s), None)]
 
 
 @step("water", 18)
 def water_step(r, c):
     kind = r.choice(list(WATER_KINDS))
-    return [(f"water {kind}", f"k{TOOLS['water']}:698@1,k{WATER_KINDS[kind]}:659@1,l{line(r)}@2", None)]
+    seg = line(r) if r.random() < 0.85 else edge_line(r)
+    c.laid(seg)
+    return [(f"water {kind}", f"k{TOOLS['water']}:698@1,k{WATER_KINDS[kind]}:659@1,{drag('l', seg)}", None)]
+
+
+@step("rekind", 5)
+def rekind_step(r, c):
+    # a liquid laid, then another kind drawn over it along the same line (the rule C: a stroke changes the kind)
+    a, b = r.sample(list(WATER_KINDS), 2)
+    seg = line(r)
+    c.laid(seg)
+    w = f"k{TOOLS['water']}:698@1"
+    return [(f"rekind {a} -> {b}", f"{w},k{WATER_KINDS[a]}:659@1,l{seg}@2,k{WATER_KINDS[b]}:659@1,l{seg}@2", None)]
+
+
+@step("lakes", 4)
+def lakes_step(r, c):
+    # two kinds side by side, the second a little higher up the screen (another ground, another level)
+    a, b = r.sample(list(WATER_KINDS), 2)
+    x0, y0, x1, y1 = segment(line(r, 200))
+    d = r.randint(50, 90)
+    s1, s2 = f"{x0:.0f}:{y0:.0f}-{x1:.0f}:{y1:.0f}", f"{x0:.0f}:{max(4, y0 - d):.0f}-{x1:.0f}:{max(4, y1 - d):.0f}"
+    c.laid(s1)
+    c.laid(s2)
+    w = f"k{TOOLS['water']}:698@1"
+    return [(f"lakes {a} + {b}", f"{w},k{WATER_KINDS[a]}:659@1,l{s1}@2,k{WATER_KINDS[b]}:659@1,l{s2}@2", None)]
+
+
+@step("object", 6)
+def object_step(r, c):
+    # a footbridge (the maintainer's paint by a lake had one), a gun turret or a run of track, at a place something
+    # was laid - over water, on a shore or a slope
+    x, y = c.spot(r)
+    what = r.choice(["footbridge", "turret", "track"])
+    if what == "track":
+        s = f"51@1,l{max(4, x - 90)}:{y}-{min(1019, x + 90)}:{max(4, y + r.randint(-40, 40))}@2,27@1"
+    else:
+        s = f"P{184 if what == 'footbridge' else 110}:0@1,k{x}:{y}@2,27@1"
+    return [(f"object {what}", s, None)]
 
 
 @step("unwater", 8)
@@ -129,14 +238,75 @@ def sheet_step(r, c):
     kind = r.choice(list(SHEET_KINDS))
     x0, y0 = point(r)
     x1, y1 = min(AREA[2], x0 + r.randint(60, 300)), min(AREA[3], y0 + r.randint(60, 200))
+    c.spots.append(((x0 + x1) // 2, (y0 + y1) // 2))
     return [(f"sheet {kind}", f"k{TOOLS['region']}:698@1,k{SHEET_KINDS[kind]}:659@1,l{x0}:{y0}-{x1}:{y1}@2", None)]
+
+
+def paint_stroke(r, c, button=None):
+    """Paint's steps and what the checks need to know of the stroke (its drag, the brush's radius, strength and edge)."""
+    texture = r.randint(0, 23)
+    s = [f"k{TOOLS['paint']}:698@1", f"k{165 + 20 * texture}:659@1"]
+    for _ in range(r.randint(0, 3)):
+        b = r.choice(["size-", "size+", "strength-", "strength+"])
+        s.append(f"k{PAINT_ROW[b]}:618@1")
+        c.press(b)
+    hard = r.random() < 0.5
+    s.append(f"k{PAINT_ROW['hard' if hard else 'soft']}:618@1")
+    button = button or r.choice("lb")
+    seg = c.near_line(r)
+    s.append(drag(button, seg))
+    meta = {"path": seg, "radius": c.radius, "strength": c.strength, "hard": hard, "button": button, "texture": texture}
+    return ",".join(s), meta
 
 
 @step("paint", 18)
 def paint_step(r, c):
-    s = [f"k{TOOLS['paint']}:698@1", f"k{165 + 20 * r.randint(0, 23)}:659@1"] + brush_row(r, PAINT_ROW, 618)
-    s.append(f"{r.choice('lb')}{line(r)}@2")
-    return [("paint", ",".join(s), None)]
+    s, meta = paint_stroke(r, c)
+    return [c.checkpoint(), ("paint", s, None), c.checkpoint("paint " + json.dumps(meta))]
+
+
+@step("paintwater", 4)
+def paintwater_step(r, c):
+    # a trail painted, a liquid laid over it and everything erased: the painted ground comes back (the same session)
+    s, meta = paint_stroke(r, c, "l")
+    kind = r.choice(list(WATER_KINDS))
+    w = f"k{TOOLS['water']}:698@1,k{WATER_KINDS[kind]}:659@1,{drag('l', meta['path'])}"
+    erase = eraseall_step(r, c)[0]
+    return [c.checkpoint(), ("paint", s, None), c.checkpoint("painted " + json.dumps(meta)), (f"water {kind}", w, None),
+            erase, c.checkpoint("restored")]
+
+
+@step("reverse", 8)
+def reverse_step(r, c):
+    # a change and the tool's own way back, against the map before the change (reverse_check, the run's reverse.md)
+    kind = r.choice(["eraser", "right button", "sheet away", "flatten"])
+    seg = line(r, 220)
+    x0, y0, x1, y1 = segment(seg)
+    if kind == "eraser":
+        w = r.choice(list(WATER_KINDS))
+        do = f"k{TOOLS['water']}:698@1,k{WATER_KINDS[w]}:659@1,l{seg}@2"
+        back = f"k{TOOLS['water']}:698@1,b{seg}@2"
+        what = f"water {w}"
+    elif kind == "right button":
+        s, meta = paint_stroke(r, c, "l")
+        do, back, what = s, f"k{TOOLS['paint']}:698@1,b{meta['path']}@2", f"paint {meta['radius']} px"
+    elif kind == "sheet away":
+        w = r.choice(list(SHEET_KINDS))
+        xa, ya = point(r)
+        xb, yb = min(AREA[2], xa + r.randint(60, 260)), min(AREA[3], ya + r.randint(60, 180))
+        do = f"k{TOOLS['region']}:698@1,k{SHEET_KINDS[w]}:659@1,l{xa}:{ya}-{xb}:{yb}@2"
+        back = f"k{TOOLS['region']}:698@1,p{(xa + xb) // 2}:{(ya + yb) // 2}@2"
+        what = f"sheet {w}"
+    else:
+        x, y = point(r)
+        do = f"k{TOOLS['height']}:698@1,k{HEIGHT_MODES['raise']}:659@1," + ",".join([f"k{x}:{y}@1"] * r.randint(1, 3))
+        # FLATTEN at the new map's level (70): Alt+click on ground no stroke has touched (the area's corner), then over it
+        back = (f"k{HEIGHT_MODES['flatten']}:659@1,K18,k{AREA[0] - 120}:{AREA[1] - 90}@1,U18@1," +
+                ",".join(f"l{x - 90}:{y + dy}-{x + 90}:{y + dy}@2" for dy in (-60, -30, 0, 30, 60)))
+        what = "hill"
+    c.laid(seg)
+    return [c.checkpoint("rev-base"), (f"{what} ({kind} back)", do, None), (f"{kind}", back, None),
+            c.checkpoint("reverse " + json.dumps({"kind": kind, "what": what}))]
 
 
 @step("undo", 6)
@@ -157,7 +327,7 @@ def redo_step(r, c):
 
 @step("saveload", 3)
 def saveload_step(r, c):
-    return [("saveload", f"{c.save},L{c.map}@6", None)]
+    return [("saveload", f"{c.save},L{c.map}@6", None), c.checkpoint("base")]   # a load starts the history again
 
 
 @step("eraseall", 3)
@@ -166,6 +336,7 @@ def eraseall_step(r, c):
     for y in range(AREA[1] - 60, AREA[3] + 100, 120):
         s.append(f"b{AREA[0] - 100}:{y}-{AREA[2] + 100}:{y}@2")
     s += ["109"] * 20   # back to 40
+    c.radius = 40
     return [("eraseall", ",".join(s), None), c.checkpoint("erased")]
 
 
@@ -181,7 +352,76 @@ def plan(seed, steps, weights=None):
         out += added
         if added[-1][0] != "checkpoint" and r.random() < 0.25:
             out.append(c.checkpoint())
-    out.append(c.checkpoint())
+    out.append(c.checkpoint("end"))
+    # the whole way back and forth (more presses than the history holds: 500)
+    out += [("undo all", "K17,r90:600,U17@8", None), c.checkpoint("whole-undo"),
+            ("redo all", "K17,r89:600,U17@8", None), c.checkpoint("whole-redo")]
+    return out
+
+
+def plan_clean(seed, scribbles):
+    """The scenario of an author who scribbles on a clean map and then cleans it all with the tools, no Ctrl+Z: phase 1
+    lays liquids, sheets, hills and hollows and textures, one over another; phase 2 takes each away again, the newest
+    first, a way picked at random for it. The checkpoint "cleaned" is compared with the clean map (clean_check); the
+    first export is the clean map, "scribbled" the map before the cleaning."""
+    r = random.Random(seed * 7919 + 17)
+    c = Context(seed)
+    out = [("new", f"Nfz{seed}:20:1024:768:70@6,V0:0@2,{c.save}", "clean")]
+    done = []
+    for _ in range(scribbles):
+        what = r.choices(["water", "sheet", "height", "paint"], [3, 1, 3, 3])[0]
+        if what == "water":
+            kind, seg = r.choice(list(WATER_KINDS)), line(r, 240)
+            out.append((f"water {kind}", f"k{TOOLS['water']}:698@1,k{WATER_KINDS[kind]}:659@1,l{seg}@2", None))
+            done.append(("water " + kind, seg))
+        elif what == "sheet":
+            kind = r.choice(list(SHEET_KINDS))
+            xa, ya = point(r)
+            xb, yb = min(AREA[2], xa + r.randint(60, 240)), min(AREA[3], ya + r.randint(60, 160))
+            out.append((f"sheet {kind}", f"k{TOOLS['region']}:698@1,k{SHEET_KINDS[kind]}:659@1,l{xa}:{ya}-{xb}:{yb}@2", None))
+            done.append(("sheet " + kind, f"{xa}:{ya}-{xb}:{yb}"))
+        elif what == "height":
+            x, y = point(r)
+            up = r.random() < 0.5
+            out.append((f"{'hill' if up else 'hollow'}", f"k{TOOLS['height']}:698@1,k{HEIGHT_MODES['raise']}:659@1," +
+                        ",".join([f"{'k' if up else 'p'}{x}:{y}@1"] * r.randint(1, 3)), None))
+            done.append(("hill" if up else "hollow", f"{x}:{y}-{x}:{y}"))
+        else:
+            sx, meta = paint_stroke(r, c, "l")
+            out += [c.checkpoint(), ("paint", sx, None), c.checkpoint("paint " + json.dumps(meta))]
+            done.append((f"texture {meta['texture']}", meta["path"]))
+    out.append(c.checkpoint("scribbled"))
+    ways = []
+    w_tool = f"k{TOOLS['water']}:698@1"
+    for what, seg in reversed(done):
+        x0, y0, x1, y1 = segment(seg)
+        if what.startswith("water"):
+            way = r.choice(["eraser along it", "eraser in two pieces", "eraser over everything"])
+            if way == "eraser along it":
+                s = f"{w_tool},107,107,107,107,b{seg}@2,109,109,109,109"
+            elif way == "eraser in two pieces":
+                mx, my = (x0 + x1) / 2, (y0 + y1) / 2
+                s = f"{w_tool},107,107,107,107,b{x0:.0f}:{y0:.0f}-{mx:.0f}:{my:.0f}@2,b{mx:.0f}:{my:.0f}-{x1:.0f}:{y1:.0f}@2,109,109,109,109"
+            else:
+                s = eraseall_step(r, c)[0][1]
+        elif what.startswith("sheet"):
+            way = "right click on the sheet"
+            s = f"k{TOOLS['region']}:698@1,p{(x0 + x1) / 2:.0f}:{(y0 + y1) / 2:.0f}@2"
+        elif what in ("hill", "hollow"):
+            way = r.choice(["FLATTEN at the ground's level", "FLATTEN, then REPAIR"])
+            s = (f"k{TOOLS['height']}:698@1,k{HEIGHT_MODES['flatten']}:659@1,K18,k{AREA[0] - 120}:{AREA[1] - 90}@1,U18@1," +
+                 ",".join(f"l{x0 - 110:.0f}:{y0 + dy:.0f}-{x0 + 110:.0f}:{y0 + dy:.0f}@2" for dy in range(-90, 91, 30)))
+            if way.endswith("REPAIR"):
+                s += f",k{HEIGHT_MODES['repair']}:659@1," + ",".join(f"l{x0 - 110:.0f}:{y0 + dy:.0f}-{x0 + 110:.0f}:{y0 + dy:.0f}@2" for dy in range(-90, 91, 30))
+        else:
+            way = r.choice(["right button along it", "another texture, then the right button"])
+            s = f"k{TOOLS['paint']}:698@1,k{PAINT_ROW['soft']}:618@1"
+            if way.startswith("another"):
+                s += f",k{165 + 20 * r.randint(0, 23)}:659@1,l{seg}@2"
+            s += f",b{seg}@2,b{seg}@2"
+        out.append((f"clean {what}: {way}", s, None))
+        ways.append((what, way))
+    out.append(("cleaned", c.save, "cleaned " + json.dumps(ways)))
     return out
 
 
@@ -274,7 +514,10 @@ def columns(colour, run=16):
 def depth_lines(folder):
     """Check the track's counts of the depth in the run's log, in order: (over, under, the farthest and where)."""
     out = []
-    for l in open(os.path.join(folder, "LocoFix.log"), encoding="utf-8", errors="replace"):
+    log = os.path.join(folder, "LocoFix.log")
+    if not os.path.exists(log):   # a run stopped by the rig's time limit leaves no log: the other checks still run
+        return out
+    for l in open(log, encoding="utf-8", errors="replace"):
         m = re.search(r"check the track: the ground's depth - \d+ px seen, (\d+) over the ground, (\d+) under it, "
                       r"the farthest (-?[\d.]+) levels at (\d+,\d+); left: \d+ px off at a liquid's shore, (\d+) in squares", l)
         if m:
@@ -363,6 +606,266 @@ def undo_check(st):
     return []
 
 
+def state_of(z, st):
+    """An export's state, read once for the seed (memo)."""
+    cache = st.memo.setdefault("states", {})
+    if z not in cache:
+        cache.clear()   # only the last two are needed
+        cache[z] = read_state(unpack(z, st.work))
+    return cache[z]
+
+
+def trail(meta, w, h, reach):
+    """The pixels within `reach` x the brush's radius of the drag: {(x, y): (distance over the radius, where along the
+    drag 0..1)} in the box round it."""
+    x0, y0, x1, y1 = segment(meta["path"])
+    rad = meta["radius"]
+    dx, dy = x1 - x0, y1 - y0
+    ll = dx * dx + dy * dy
+    out = {}
+    m = rad * reach + 2
+    for y in range(max(0, int(min(y0, y1) - m)), min(h, int(max(y0, y1) + m) + 1)):
+        for x in range(max(0, int(min(x0, x1) - m)), min(w, int(max(x0, x1) + m) + 1)):
+            t = 0.0 if ll == 0 else max(0.0, min(1.0, ((x + 0.5 - x0) * dx + (y + 0.5 - y0) * dy) / ll))
+            d = math.hypot(x + 0.5 - (x0 + t * dx), y + 0.5 - (y0 + t * dy)) / rad
+            if d <= reach:
+                out[(x, y)] = (d, t)
+    return out
+
+
+def straight_edges(mask, inside, w, h, run=24):
+    """Straight edges of `mask` (a set of pixels) along x or y of `run` px or more where `inside` (the trail) has no edge
+    within 2 px: (length, x, y, along)."""
+    found = []
+    for along in ("x", "y"):
+        lines = {}
+        for (x, y) in mask:
+            nb = (x, y + 1) if along == "x" else (x + 1, y)
+            for a, b in (((x, y), nb), (((x, y - 1) if along == "x" else (x - 1, y)), (x, y))):
+                if (a in mask) != (b in mask):
+                    key = a[1] if along == "x" else a[0]
+                    lines.setdefault(key, set()).add(a[0] if along == "x" else a[1])
+        for key, pos in lines.items():
+            pos = sorted(pos)
+            start = prev = pos[0]
+            for p in pos[1:] + [None]:
+                if p is not None and p == prev + 1:
+                    prev = p
+                    continue
+                if prev - start + 1 >= run:
+                    near = False
+                    for q in range(start, prev + 1, 4):
+                        for k in range(-2, 4):
+                            a = (q, key + k) if along == "x" else (key + k, q)
+                            b = (q, key + k + 1) if along == "x" else (key + k + 1, q)
+                            if (a in inside) != (b in inside):
+                                near = True
+                    if not near:
+                        found.append((prev - start + 1, start if along == "x" else key, key if along == "x" else start, along))
+                if p is not None:
+                    start = prev = p
+    return found
+
+
+SHORE_MEAN, SHORE_GRAIN = 0.03, 1.15  # the shore band against the trail's inside: brightness, grain (paint_check)
+
+
+@check
+def paint_check(st):
+    kind, _, text = st.tag.partition(" ")
+    if kind not in ("paint", "painted") or not st.prev:
+        return []
+    meta = json.loads(text)
+    _, _, _, Hb, colb = state_of(st.prev, st)
+    out = []
+    moved = sum(1 for a, b in zip(st.H, Hb) if a != b)
+    if moved:
+        out.append(f"paint: the depth changed at {moved} px (Paint lays colours only)")
+    pa, pb = st.colour.load(), colb.load()
+    from PIL import ImageChops
+    box = ImageChops.difference(st.colour, colb).getbbox()
+    changed = set()
+    if box:
+        for y in range(box[1], box[3]):
+            for x in range(box[0], box[2]):
+                if pa[x, y] != pb[x, y]:
+                    changed.add((x, y))
+    reach = 1.0 + (0.01 if meta["hard"] else 0.07)
+    near = trail(meta, st.w, st.h, reach + 2.0 / meta["radius"])
+    outside = [p for p in changed if p not in near]
+    if outside:
+        xs, ys = [p[0] for p in outside], [p[1] for p in outside]
+        out.append(f"paint: {len(outside)} px changed outside the brush's trail (x {min(xs)}-{max(xs)}, y {min(ys)}-{max(ys)})")
+    inside = {p for p, (d, t) in near.items() if d < 1.0}
+    edges = straight_edges(changed, inside, st.w, st.h)
+    if edges:
+        n, x, y, along = max(edges)
+        out.append(f"paint: a straight edge of the change along {along}, {n} px at {x},{y} (a patch with straight sides)")
+    # the edge: mean colour change by the distance from the drag (its middle part: the ends are round)
+    x0, y0, x1, y1 = segment(meta["path"])
+    if math.hypot(x1 - x0, y1 - y0) >= meta["radius"] and meta["radius"] >= 16:
+        bins = {}
+        for (x, y), (d, t) in near.items():
+            if 0.2 <= t <= 0.8 and d < 1.0:
+                a, b = pa[x, y], pb[x, y]
+                bins.setdefault(min(19, int(d * 20)), []).append(abs(a[0] - b[0]) + abs(a[1] - b[1]) + abs(a[2] - b[2]))
+        mean = lambda ks: (lambda v: sum(v) / len(v) if v else None)([x for k in ks for x in bins.get(k, [])])
+        core, rim = mean(range(0, 8)), mean(range(17, 19))
+        if core is not None and rim is not None and core >= 12:
+            if meta["hard"] and rim < 0.3 * core:
+                out.append(f"paint: a HARD edge fades (the change at 0.85-0.95 of the radius {rim:.0f}, inside {core:.0f})")
+            if not meta["hard"]:
+                if rim > 0.6 * core:
+                    out.append(f"paint: a SOFT edge does not fade (the change at 0.85-0.95 of the radius {rim:.0f}, inside {core:.0f})")
+                ring = [mean([k]) for k in range(10, 20)]
+                for k in range(len(ring) - 1):
+                    if ring[k] is not None and ring[k + 1] is not None and ring[k] - ring[k + 1] > 0.5 * core:
+                        out.append(f"paint: a step in a SOFT edge at {0.5 + 0.05 * k:.2f} of the radius ({ring[k]:.0f} -> {ring[k + 1]:.0f}, inside {core:.0f})")
+                        break
+    # a liquid's tiles and sheets: Paint does not move them (and the depth not changed above: the water's edge stays
+    # pixel for pixel)
+    objs_b = state_of(st.prev, st)[1]
+    liquid = lambda objs: sorted(o for o in objs if o[0] in TILES or o[0] in SHEETS or o[0] in MARKS)
+    if liquid(objs_b) != liquid(st.objs):
+        out.append("paint: the liquids' tiles, sheets or marks changed")
+    # at full strength the trail's inside is painted all over: no rim or patch of the old ground left in it
+    if meta["strength"] == 5 and meta["button"] == "l":
+        core = [p for p, (d, t) in near.items() if d < (0.85 if meta["hard"] else 0.45) and 0.1 <= t <= 0.9]
+        if len(core) > 200:
+            kept = [p for p in core if p not in changed]
+            if len(kept) < 0.5 * len(core) and len(kept) > 0.03 * len(core):
+                xs, ys = [p[0] for p in kept], [p[1] for p in kept]
+                out.append(f"paint: {len(kept)} of {len(core)} px inside a full-strength trail kept the old ground "
+                           f"(x {min(xs)}-{max(xs)}, y {min(ys)}-{max(ys)})")
+    # by a shore (a depth step of more than 3 levels within 6 px: land by a liquid's floor) the paint is the texture as
+    # inside the trail: as bright and as grainy (a band of the old ground's pattern along the shore, the maintainer's
+    # "rozmazane", 2026-12-11)
+    if meta["strength"] == 5 and meta["button"] == "l":
+        lum = lambda c: 2 * c[0] + 4 * c[1] + c[2]
+        band, inner = [], []
+        W = st.w
+        for (x, y), (d, t) in near.items():
+            if d >= (0.85 if meta["hard"] else 0.45) or (x, y) not in changed:
+                continue
+            h = st.H[y * W + x]
+            around = lambda k: [st.H[yy * W + xx] - h for xx, yy in ((x - k, y), (x + k, y), (x, y - k), (x, y + k))
+                                if 0 <= xx < W and 0 <= yy < st.h]
+            near6, near12 = around(6), around(12)
+            if any(abs(v) > 24 for v in near6):
+                if all(v <= 24 for v in near6):   # the land's side of the step (the floor's is under the liquid)
+                    band.append((h, lum(pa[x, y])))
+            elif all(abs(v) <= 24 for v in near12):
+                inner.append((h, lum(pa[x, y])))
+        if band:
+            level = sorted(h for h, _ in band)[len(band) // 2]
+            inner = [v for v in inner if abs(v[0] - level) <= 24]
+        if len(band) >= 60 and len(inner) >= 200:
+            import statistics
+            mb, mi = statistics.mean(a for _, a in band), statistics.mean(a for _, a in inner)
+            sb, si = statistics.pstdev(a for _, a in band), statistics.pstdev(a for _, a in inner)
+            if abs(mb - mi) > SHORE_MEAN * mi or sb > SHORE_GRAIN * max(si, 1):
+                out.append(f"paint: by a shore the paint differs from the rest of the trail ({len(band)} px: brightness "
+                           f"{mb:.0f} against {mi:.0f}, grain {sb:.0f} against {si:.0f})")
+    if kind == "painted":
+        st.memo["painted"] = (meta, st.H, st.colour, st.grid)
+    return out
+
+
+@check
+def restored_check(st):
+    if st.tag != "restored" or "painted" not in st.memo:
+        return []
+    meta, Hp, colp, gridp = st.memo.pop("painted")
+    pa, pp = st.colour.load(), colp.load()
+    same = differ = 0
+    for (x, y), (d, t) in trail(meta, st.w, st.h, 0.6).items():
+        i = y * st.w + x
+        if st.H[i] != Hp[i]:
+            continue
+        same += 1
+        a, b = pa[x, y], pp[x, y]
+        if abs(a[0] - b[0]) + abs(a[1] - b[1]) + abs(a[2] - b[2]) > 24:
+            differ += 1
+    if same == 0:
+        return ["restored: the ground under the trail did not come back to its height"]
+    if differ > 0.02 * same:
+        return [f"restored: {differ} of {same} px of the painted trail (the ground back at its height) lost their colours"]
+    return []
+
+
+def differences(za, zb, st):
+    """Colour px (more than a step of 565 apart), depth px, GRID cells and objects (as sets) between two exports."""
+    ga, oa, _, Ha, ca = state_of(za, st)
+    gb, ob, _, Hb, cb = state_of(zb, st)
+    from PIL import ImageChops
+    diff = ImageChops.difference(ca, cb).convert("L").point(lambda v: 255 if v > 8 else 0)
+    colour = sum(1 for v in diff.getdata() if v)
+    depth = sum(1 for a, b in zip(Ha, Hb) if a != b)
+    cells = sum(1 for ra, rb in zip(ga, gb) for a, b in zip(ra, rb) if a != b)
+    sa = sorted((n, round(x), round(y), round(z)) for n, x, y, z in oa)
+    sb = sorted((n, round(x), round(y), round(z)) for n, x, y, z in ob)
+    objects = len(set(sa) ^ set(sb))
+    return colour, depth, cells, objects
+
+
+CLEANED = []   # the run's table: (seed, what was scribbled and how it was cleaned, colour px, depth px, GRID cells, objects)
+
+
+@check
+def clean_check(st):
+    if st.tag == "clean":
+        st.memo["clean"] = st.zip
+        return []
+    if not st.tag.startswith("cleaned ") or "clean" not in st.memo:
+        return []
+    ways = json.loads(st.tag.partition(" ")[2])
+    d = differences(st.zip, st.memo["clean"], st)
+    CLEANED.append((st.seed, "; ".join(f"{a}: {b}" for a, b in ways)) + d)
+    return [f"cleaned: the map differs from the clean one by {d[0]} colour px, {d[1]} depth px, {d[2]} GRID cells, {d[3]} objects"] if any(d) else []
+
+
+@check
+def whole_check(st):
+    if st.tag in ("point",) and "base" not in st.memo:
+        st.memo["base"] = st.zip   # the new map: the history's start
+    if st.tag == "base":
+        st.memo["base"] = st.zip
+    if st.tag == "end":
+        st.memo["end"] = st.zip
+    if st.tag == "whole-undo" and "base" in st.memo:
+        d = differences(st.zip, st.memo["base"], st)
+        if any(d):
+            return [f"whole undo: the map differs from the history's start by {d[0]} colour px, {d[1]} depth px, {d[2]} GRID cells, {d[3]} objects"]
+    if st.tag == "whole-redo" and "end" in st.memo:
+        d = differences(st.zip, st.memo["end"], st)
+        if any(d):
+            return [f"whole redo: the map differs from the end by {d[0]} colour px, {d[1]} depth px, {d[2]} GRID cells, {d[3]} objects"]
+    return []
+
+
+REVERSED = []   # the run's table: (seed, step, what, the way back, colour px, depth px, GRID cells, objects)
+
+
+@check
+def reverse_check(st):
+    if st.tag == "rev-base":
+        st.memo["rev-base"] = st.zip
+        return []
+    if not st.tag.startswith("reverse ") or "rev-base" not in st.memo:
+        return []
+    meta = json.loads(st.tag.partition(" ")[2])
+    d = differences(st.zip, st.memo.pop("rev-base"), st)
+    REVERSED.append((st.seed, st.step, meta["what"], meta["kind"]) + d)
+    # exact by design: the eraser over a lake of this session (the ground under it given back), a sheet taken away, the
+    # GRID after FLATTEN at the ground's level; the right button takes the paint away but keeps the ground's light as it
+    # is, and FLATTEN's picture is drawn again: their numbers go to the table only
+    if meta["kind"] in ("eraser", "sheet away") and any(d):
+        return [f"reverse: {meta['what']} taken back by the {meta['kind']} differs from before it by {d[0]} colour px, {d[1]} depth px, {d[2]} GRID cells, {d[3]} objects"]
+    if meta["kind"] == "flatten" and d[2]:
+        return [f"reverse: FLATTEN to the ground's level left {d[2]} GRID cells off"]
+    return []
+
+
 def check_run(folder, quiet=False):
     """Checks the exports of a run (its plan.json): the failures, by seed."""
     p = json.load(open(os.path.join(folder, "plan.json")))
@@ -380,7 +883,7 @@ def check_run(folder, quiet=False):
             d = unpack(z, work)
             st = State()
             st.grid, st.objs, (st.w, st.h), st.H, st.colour = read_state(d)
-            st.tag, st.zip, st.prev, st.memo, st.work = tag, z, prev, memo, work
+            st.tag, st.zip, st.prev, st.memo, st.work, st.seed, st.step = tag, z, prev, memo, work, seed, k
             st.depth = depths[at] if at < len(depths) else None
             st.label_before = info["actions"][k - 1][0] if k else None
             at += 1
@@ -393,7 +896,19 @@ def check_run(folder, quiet=False):
     return failures, p
 
 
-def report(failures, p):
+def report(failures, p, folder=None):
+    if CLEANED:
+        rows = ["| seed | scribbled and cleaned (newest first) | colour px | depth px | GRID cells | objects |", "|---|---|---|---|---|---|"]
+        rows += [f"| {a} | {b} | {c} | {d} | {e} | {f} |" for a, b, c, d, e, f in CLEANED]
+        print("\nscribbled, cleaned with the tools, against the clean map:\n" + "\n".join(rows))
+        if folder:
+            open(os.path.join(folder, "cleaned.md"), "w").write("\n".join(rows) + "\n")
+    if REVERSED:
+        rows = ["| seed | step | change | way back | colour px | depth px | GRID cells | objects |", "|---|---|---|---|---|---|---|---|"]
+        rows += [f"| {a} | {b} | {c} | {d} | {e} | {f} | {g} | {h} |" for a, b, c, d, e, f, g, h in REVERSED]
+        print("\nthe tools' ways back against the map before the change:\n" + "\n".join(rows))
+        if folder:
+            open(os.path.join(folder, "reverse.md"), "w").write("\n".join(rows) + "\n")
     if not failures:
         print("\nall checks passed")
         return 0
@@ -470,6 +985,7 @@ def main():
     sub = ap.add_subparsers(dest="cmd", required=True)
     a = sub.add_parser("run"); a.add_argument("--game", required=True); a.add_argument("--seeds", default="1-5")
     a.add_argument("--steps", type=int, default=30); a.add_argument("--name", default="fuzz"); a.add_argument("--timeout", type=int, default=60)
+    a.add_argument("--clean", action="store_true", help="the scribble-and-clean scenario (plan_clean): --steps scribbles a seed")
     c = sub.add_parser("check"); c.add_argument("folder")
     s = sub.add_parser("steps"); s.add_argument("--seed", type=int, required=True); s.add_argument("--steps", type=int, default=30)
     m = sub.add_parser("minimise"); m.add_argument("--game", required=True); m.add_argument("--seed", type=int, required=True)
@@ -483,8 +999,13 @@ def main():
         return 0
     if o.cmd == "minimise":
         return minimise(o.game, o.seed, o.steps, o.name, o.tries, o.timeout, weights_of(o.weights))
-    folder = run(o.game, seeds_of(o.seeds), o.steps, o.name, o.timeout, weights_of(o.weights)) if o.cmd == "run" else o.folder
-    return report(*check_run(folder))
+    if o.cmd == "run":
+        clean = getattr(o, "clean", False)
+        folder = run(o.game, seeds_of(o.seeds), o.steps, o.name, o.timeout, weights_of(o.weights),
+                     actions_of=(lambda seed: plan_clean(seed, o.steps)) if clean else None)
+    else:
+        folder = o.folder
+    return report(*check_run(folder), folder)
 
 
 if __name__ == "__main__":
