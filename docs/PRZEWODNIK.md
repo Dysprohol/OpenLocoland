@@ -699,6 +699,10 @@ koniec. Gdy nie ma czego sprawdzać, okienko na środku ekranu mówi, że tory s
 jest na stronie 33 pomocy. Najpierw odsłania szyny, które zakrywa obraz terenu (widać tylko końce
 podkładów): obraz schodzi pod nimi w dół, jedno cofnięcie. Edytor robi to sam po położeniu torów,
 kształtowaniu terenu albo wodzie przy szynach.
+Mówi też o linii jednokierunkowej, której końców nie łączy tor, i o przyjeździe, przy którego wjeździe
+nie ma toru, a kamera staje przy pierwszym z nich: gra taką linię albo przyjazd pomija (pociąg nie
+przyjeżdża, poziom startuje normalnie). Połóż tam tor albo usuń linię czy przyjazd; zapis mapy mówi o
+tym także w wierszu stanu.
 
 Główną linię połóż jak w misjach: **zza zachodniej krawędzi** (przewiń widok nad siatkę) przez mapę,
 żeby pociągi przyjeżdżały i odjeżdżały poza zasięgiem wzroku. Potem zrób bocznicę na fabrykę:

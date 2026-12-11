@@ -11633,6 +11633,9 @@ std::vector<FloodGate> map_flood_gates(int to, int shut, int& missed) {
     return gates;
 }
 
+bool edit_arrival_no_track(const Arrival& a);   // an arrival whose entry has no track (the arrivals, below)
+int edit_push_lines_no_way(POINT* first = nullptr);   // push lines with no way between their ends (the push lines, below)
+
 namespace {
 
 struct Trace {
@@ -11750,6 +11753,25 @@ const char* push_error(const char* error) {
     return error;
 }
 
+
+}  // namespace
+
+// The push lines (the editor's and the script's) whose ends are not joined by rails ("Can't PushLineFindDot"): the game
+// leaves them out (push_line_guard.cpp - the engine hung on one when a car stood on the end's track). Their number; the
+// first one's begin in `first`.
+int edit_push_lines_no_way(POINT* first) {
+    int n = 0;
+    const std::vector<PushLine>* lists[] = {&mission_push_lines(), &mission_script_push_lines()};
+    for (const auto* list : lists)
+        for (const PushLine& l : *list) {
+            const Trace t = trace(l);
+            if (!t.error || std::strcmp(t.error, "Can't PushLineFindDot") != 0) continue;
+            if (!n++ && first) *first = POINT{l.bx, l.by};
+        }
+    return n;
+}
+
+namespace {
 
 void log_push_lines() {
     const std::vector<PushLine>* lists[] = {&mission_push_lines(), &mission_script_push_lines()};
@@ -16624,6 +16646,50 @@ void check_track_start() {
                                       "out, so the rule cannot be met; make the light green (T)",
                 car.x, car.y);
         patch::log("edit: check the track: the car to bring's exit %d,%d - %d,%d is closed by a red light", car.x, car.y, car.lx, car.ly);
+    }
+    // a push line with no way between its ends: the game leaves it out; the first one shown
+    POINT pl{};
+    if (const int ways = edit_push_lines_no_way(&pl)) {
+        MESSAGE("MsgCheckPushNoWay", "check the track: %d push line(s) have no way along the track between their ends - the game leaves "
+                                     "them out (Push line: lay the track or delete the line)", ways);
+        patch::log("edit: check the track: %d push line(s) with no way between their ends, the first from %d,%d", ways, pl.x, pl.y);
+        if (list.empty() && !closed) {
+            g_check_on = false;
+            g_check_status.clear();
+            if (uint8_t* w = world()) reinterpret_cast<SetPosition_t>(SET_POSITION)(w, nullptr, static_cast<float>(pl.x), static_cast<float>(pl.y), 0);
+            panel_notice(ui_text("CheckPushTitle", "A PUSH LINE IS LEFT OUT"),
+                         ui_printf(ui_format("CheckPushLine", "the push line from %d,%d has no way along the track to its end - the game "
+                                                              "leaves it out; lay the track or delete the line"),
+                                   pl.x, pl.y),
+                         4000);
+            check_ground_depth();
+            return;
+        }
+    }
+    // an arrival whose entry has no track (edit_arrival_no_track): left out of the map's script; the first one shown
+    int no_track = -1;
+    const ArrivalsState& arrivals = mission_arrivals();
+    for (size_t i = 0; arrivals.on && i < arrivals.list.size(); ++i)
+        if (edit_arrival_no_track(arrivals.list[i])) {
+            patch::log("edit: check the track: arrival %d - its entry %d,%d has no track, left out", static_cast<int>(i) + 1,
+                       arrivals.list[i].x, arrivals.list[i].y);
+            if (no_track < 0) no_track = static_cast<int>(i);
+        }
+    if (no_track >= 0) {
+        const Arrival& a = arrivals.list[static_cast<size_t>(no_track)];
+        MESSAGE("MsgCheckArrivalNoTrack", "check the track: ARRIVAL %d: its entry has no track - left out (Arrivals: PICK THE ENTRY or DELETE)",
+                no_track + 1);
+        if (list.empty() && !closed) {
+            g_check_on = false;
+            g_check_status.clear();
+            if (uint8_t* w = world()) reinterpret_cast<SetPosition_t>(SET_POSITION)(w, nullptr, static_cast<float>(a.x), static_cast<float>(a.y), 0);
+            panel_notice(ui_text("CheckArrivalTitle", "AN ARRIVAL IS LEFT OUT"),
+                         ui_printf(ui_format("CheckArrivalLine", "ARRIVAL %d: its entry at %d,%d has no track - it does not come; pick its entry again or delete it"),
+                                   no_track + 1, a.x, a.y),
+                         4000);
+            check_ground_depth();
+            return;
+        }
     }
     if (list.empty() && closed) {
         g_check_on = false;
@@ -24611,12 +24677,22 @@ bool edit_escape() {
 
 // The entry of an arrival: 0 on the map (no line needed), 1 its entry line is there, 2 none yet,
 // -1 no track there.
+// An arrival whose entry has no track: no rail point within 4 px of its point (the track was taken away after the
+// arrival was added, or moved). Its cars would be made where no rail is, and the level hung at its start there
+// (2026-12-11, a test map whose arrivals' entry -89,1299 had no track): the map's script gets it left out
+// (editor_mission.cpp, arrival_times), the Arrivals panel says NO TRACK, Check the track names it.
+bool edit_arrival_no_track(const Arrival& a) {
+    if (!a.entry || !world()) return false;
+    uint8_t* d = nearest_dot(a.x, a.y);
+    return !d || std::abs(dot_screen(d).x - a.x) > 4 || std::abs(dot_screen(d).y - a.y) > 4;
+}
+
 int edit_entry_state(int i) {
     const ArrivalsState& s = mission_arrivals();
     if (i < 0 || i >= static_cast<int>(s.list.size()) || !s.list[i].entry) return -1;
     const Arrival& a = s.list[i];
+    if (edit_arrival_no_track(a)) return -1;
     uint8_t* d = nearest_dot(a.x, a.y);
-    if (!d || std::abs(dot_screen(d).x - a.x) > 4 || std::abs(dot_screen(d).y - a.y) > 4) return -1;
     if (!outside_map(a.x, a.y)) return 0;
     return has_entry_line(d) ? 1 : 2;
 }

@@ -2790,6 +2790,16 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
   290. the goals' block is not drawn over the screens of a mission's end (VICTORY, a defeat) nor over any other
       menu's picture (`goals_block.cpp`): those screens come from the script's own menu (menuend.lgc), which the Esc
       menu's test did not see. Only the drawing - the goals stay as they are.
+  291. a push line with no way between its ends no longer hangs the game (`push_line_guard.cpp`; engine.md "The rail
+      network"). SetPushLine (0x4346b0) floods from the end's rail point and walks back from the begin's; the flood
+      also answers "found" at a car standing on the rails, so with the two points on track not joined by rails and a
+      car on the end's part the walk started from a point never reached and never moved - the level stopped after its
+      first frame (2026-12-11: a sandbox map whose track was changed under the template's lines; the build before the
+      round's changes hung the same). The guard looks for a way along the links first and, without one, leaves the
+      line out with one line in LocoFix.log, as the engine does when no car stands there; every other line goes to the
+      engine unchanged. In the editor, Check the track names such a line (and an arrival whose entry has no track,
+      which the map's script now leaves out: its count of times is written as -1 - times and read back) and goes to
+      the first; saving says so in the status line.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

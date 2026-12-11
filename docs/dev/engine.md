@@ -942,6 +942,13 @@ for that army - the AI scripts use it to hold trains), `pushLink`/`pushFlag` (sc
 `SetPushLine`: a one-way line - no train may enter it against its direction; with
 push_flag the train on it is pushed: factory exits) and `occupant` (the car standing there).
 The rail debug view (World flag 0x2000) draws all of it.
+A push line (`SetPushLine`, 0x4346b0) floods from its end's point (`RailDot_Flood`) and walks back
+from its begin's, each step to the neighbour one flood step nearer. The flood is the route search's
+too and answers "found" also at a car standing on the rails, so when the two points are not joined
+by rails and a car stands on the end's part, the walk starts from a point the flood never reached,
+finds no nearer neighbour and never ends: the level hung after its first frame. LocoFix
+(`push_line_guard.cpp`) looks for a way along the links first and leaves such a line out with one
+log line; the editor's Check the track names it (changes.md 276).
 
 **A train** is a chain of `Engine` objects (B_ENGINE - locomotives, wagons, the repair car
 VID 85, the arsenal VID 45, the brander VID 97 ...) through `prevCar`/`nextCar`; the first car

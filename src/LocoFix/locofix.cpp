@@ -19,6 +19,7 @@ void install_mp();
 void install_resolutions();
 void install_mode_list();
 void install_camera();
+void install_push_line_guard();
 void install_view_culling();
 void install_profile();
 void install_birth_animation();
@@ -232,6 +233,7 @@ BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID) {
         install_resolutions();
         install_mode_list();
         install_camera();
+        install_push_line_guard();   // a push line with no way between its ends is left out, not hung on (push_line_guard.cpp)
         install_view_culling();
         install_logic_side();   // before the profiler and the test record: they call on what it calls (logic_side.cpp)
         install_profile();

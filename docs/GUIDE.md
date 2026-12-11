@@ -718,6 +718,10 @@ the one before, and `Esc` when you are done. When there is nothing to look at, a
 the screen says the track is fine. Help page 33 sums it up. It first brings back any rails that the
 ground's picture covers (only their sleepers' ends showing): the picture goes down under them, one undo.
 The editor does the same by itself after you lay track, shape the ground or lay water near rails.
+It also tells you about a one-way line with no track joining its two ends and an arrival whose entry
+has no track, and takes the camera to the first one: the game leaves such a line or arrival out (it
+does not come, and the level starts as usual). Lay the track there, or delete the line or the arrival;
+saving the map says so in the status line too.
 
 Now lay the main line the way the missions do: from **past the west edge** (scroll out over the grid)
 across the map, so trains come and go out of sight. Then make a spur for the factory: a branch off the

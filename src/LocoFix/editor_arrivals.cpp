@@ -329,6 +329,7 @@ void draw_list_screen() {
         const float x = g_px + LEFT;
         std::string head = std::to_string(i + 1) + ". " + ui_text(ARMY_KEYS[a.army & 3], ARMY_NAMES[a.army & 3]) + ", ";
         head += a.entry ? ui_printf(ui_format("ArrListEntry", "ENTRY %d"), entry_number(a)) : ui_text("ArrListNoEntry", "NO ENTRY");
+        if (a.entry && edit_entry_state(i) < 0) head += std::string(" ") + ui_text("ArrListNoTrack", "(NO TRACK: LEFT OUT)");
         head += ": " + train_words(a);
         // the two rows are one choice: lit together under the mouse
         const bool over = hover(x - 2, y - ROW / 2, x + WIDTH * g_cw, y + ROW * 1.5f);

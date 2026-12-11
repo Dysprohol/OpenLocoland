@@ -60,7 +60,9 @@ bool editor_unsaved_map(const std::string& map);   // editor.cpp: the editor's n
 std::vector<UnitUnlock> edit_place_unlocks(std::vector<UnitUnlock>& unlocks);   // editor_edit.cpp: the factories' places now, the units to write
 std::string language_file(const std::string& path);   // language.cpp: the pack's copy of a file
 std::vector<int> edit_place_plans(std::vector<FactoryTrain>& plans);   // editor_edit.cpp: the plans' factories now, their armies
-std::vector<std::pair<POINT, POINT>> edit_arrival_ways(const std::vector<Arrival>& list);   // editor_edit.cpp: each entry's points in and out
+std::vector<std::pair<POINT, POINT>> edit_arrival_ways(const std::vector<Arrival>& list);
+bool edit_arrival_no_track(const Arrival& a);   // editor_edit.cpp: no rail point at its entry
+int edit_push_lines_no_way(POINT* first = nullptr);   // editor_edit.cpp: push lines the game leaves out (no way between the ends)   // editor_edit.cpp: each entry's points in and out
 int unit_price(int nvid);   // depot_rows.cpp: a unit's price in a factory
 const char* object_name(int nvid);   // editor_panel.cpp: the palette's (the game's) name of an object
 
@@ -3240,6 +3242,7 @@ void read_arrivals(const Parsed& p, ArrivalsState& s) {
         a.first = value("arrival_first", i);
         a.every = value("arrival_every", i);
         a.times = value("arrival_times", i);
+        if (a.times < 0) a.times = -1 - a.times;   // left out when saved: its entry had no track (settings_block)
         a.cond = (std::max)(0, (std::min)(IF_COUNT - 1, value("arrival_if", i)));
         a.cond_n = value("arrival_if_n", i);
         a.earlier = value("arrival_or", i) != 0;
@@ -3848,7 +3851,9 @@ std::vector<std::string> settings_block(const Mission& m, const ArrivalsState& a
         column("arrival_z", number(&Arrival::z));
         column("arrival_first", number(&Arrival::first));
         column("arrival_every", number(&Arrival::every));
-        column("arrival_times", number(&Arrival::times));
+        // an arrival whose entry has no track is left out: its times written as -1 - times (the runner's "arrival_times[i]
+        // && arrival_done[i]>=arrival_times[i]" never lets it come; read back as it was). Every other one as before.
+        column("arrival_times", [&](size_t i) { return std::to_string(edit_arrival_no_track(l[i]) ? -1 - l[i].times : l[i].times); });
         column("arrival_if", number(&Arrival::cond));
         column("arrival_if_n", number(&Arrival::cond_n));
         column("arrival_or", [&](size_t i) { return std::string(l[i].earlier ? "1" : "0"); });
@@ -5697,6 +5702,21 @@ void mission_save(const std::string& map, const std::string& from) {
     if (g_mission.flood.on && !can_tact) {
         patch::log("mission: %s has no TrainsTact(); after header.lgc - its rising water is not written", script.c_str());
         edit_message_text("MsgFloodNotWritten", "saved without the rising water: the script has no TrainsTact();");
+    }
+    if (const int ways = edit_push_lines_no_way()) {
+        patch::log("mission: %d push line(s) with no way between their ends - the game leaves them out", ways);
+        edit_message_text("MsgPushNoWay", "saved: a push line with no way along the track is left out by the game - see Check the track");
+    }
+    if (arrivals.on) {
+        int left = 0;
+        for (size_t i = 0; i < arrivals.list.size(); ++i)
+            if (edit_arrival_no_track(arrivals.list[i])) {
+                ++left;
+                patch::log("mission: arrival %d - its entry %d,%d has no track: left out", static_cast<int>(i) + 1, arrivals.list[i].x,
+                           arrivals.list[i].y);
+            }
+        if (left)
+            edit_message_text("MsgArrivalNoTrack", "saved: an arrival whose entry has no track is left out - see Train arrivals (NO TRACK)");
     }
     if (arrivals.on && !b.arrivals()) {
         const std::vector<std::string> runner = arrivals_runner(delivery_placed(g_mission.delivery) && g_mission.delivery.drop);

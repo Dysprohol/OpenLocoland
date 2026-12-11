@@ -17,14 +17,22 @@
 // Returns 0 when the way is free, else 1 + the car's VID * 4 + its army (the runner logs them). Reads only the rail
 // map and the cars' places, in the order of the points' links - the same on every machine of a network match, and it
 // changes nothing.
+//
+// An entry with no rail point within ENTRY_NO_TRACK px (the track taken away after the arrival was added, a script
+// edited by hand): 1, "VID 0 stands on its entry's track", so the runner waits and never makes a car there - it would
+// be made where no rail is, and the level hung at its start (2026-12-11, a test map whose arrivals' entry -89,1299 had
+// no track). Every runner since EntryTrain asks this first; the editor leaves such an arrival out of the script when
+// the map is saved (editor_mission.cpp, arrival_times). Said once in LocoFix.log per entry.
 #include "patch.h"
 #include "script_value.h"
+#include <algorithm>
 #include <cstdint>
 #include <vector>
 
 namespace {
 
-constexpr int EXTERN_ENTRY_TRAIN = 150;   // EntryTrain(int x, int y, int reach): not implemented by the engine
+constexpr int EXTERN_ENTRY_TRAIN = 150;
+constexpr int ENTRY_NO_TRACK = 8;   // px on the screen from the entry's point to the nearest rail point   // EntryTrain(int x, int y, int reach): not implemented by the engine
 constexpr uintptr_t G_RAIL_MAP = 0x5ced30;   // RailMap: dots at +0x10 (PtrArray: count +4, items +0xc)
 constexpr size_t RAIL_MAP_COUNT = 0x14, RAIL_MAP_ITEMS = 0x1c;
 constexpr size_t DOT_LINK_COUNT = 0x18, DOT_LINKS = 0x1c, LINK_SIZE = 0x14, LINK_LENGTH = 0x4, DOT_OCCUPANT = 0xdc;
@@ -55,7 +63,15 @@ int entry_train(int x, int y, int reach) {
         const int dx = at<int>(d, DOT_X) - x, dy = at<int>(d, DOT_Y) - at<int>(d, DOT_Z) - y;
         if (dx * dx + dy * dy < best) best = dx * dx + dy * dy, start = d;
     }
-    if (!start) return 0;
+    if (!start || best > ENTRY_NO_TRACK * ENTRY_NO_TRACK) {
+        static std::vector<std::pair<int, int>> said;
+        if (std::find(said.begin(), said.end(), std::make_pair(x, y)) == said.end()) {
+            said.push_back({x, y});
+            patch::log("ARRIVAL at the entry %d,%d: no track there (the nearest rail point %s) - it waits, no car is made", x, y,
+                       start ? "farther than 8 px" : "none");
+        }
+        return 1;
+    }
     struct Step { const void* dot; int length; };
     std::vector<Step> todo{{start, 0}};
     std::vector<const void*> seen{start};
