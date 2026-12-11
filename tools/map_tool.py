@@ -2763,6 +2763,7 @@ ArrivalsTact()
 MISSION_SCRIPT = r"""// Mission script of a map: the map, its ground image and this script make a level.
 // The blocks between "// <editor>" and "// </editor>", "// <editor main>" and "// </editor main>",
 // "// <editor arrivals>" and "// </editor arrivals>", "// <editor tact>" and "// </editor tact>"
+// and, on a map whose win conditions are not the game's own, "// <editor goals>" and "// </editor goals>"
 // belong to the map editor of the game (LocoFix, DEVELOPERS.md "Editor mode"): File > Mission
 // settings..., the Push line tool and the Arrivals panel change them and the editor writes them
 // anew when the map is saved. The rest of the file stays as it is - the mission's own code goes there.
@@ -3322,7 +3323,10 @@ def new_map(template, folder, objects_res=None, vid=None, script=False, size=Non
     the ground's OBJ record, GRPH, HEAD and GRID) and nothing else - no other objects, no
     groups, no players. `vid` points the ground at another image, `script` writes
     `<folder name>.lgc`, a mission that runs as it is (MISSION_SCRIPT, with the map editor's
-    blocks), and its texts (MISSION_TEXTS)."""
+    blocks), and its texts (MISSION_TEXTS). Its win conditions are the game's own (beat the enemy,
+    lose everything, any of them, the objectives shown at the start), so it has no block
+    "// <editor goals>": the editor writes that one when the map is saved with other conditions
+    (Mission settings' WIN CONDITIONS, DEVELOPERS.md "The ways to win and to lose")."""
     model = read_map(open(template, "rb").read(),
                      object_info(objects_res or find_objects_res(template)))
     for key in ("objects", "vids", "grid"):

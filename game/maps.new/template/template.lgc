@@ -1,6 +1,7 @@
 // Mission script of a map: the map, its ground image and this script make a level.
 // The blocks between "// <editor>" and "// </editor>", "// <editor main>" and "// </editor main>",
 // "// <editor arrivals>" and "// </editor arrivals>", "// <editor tact>" and "// </editor tact>"
+// and, on a map whose win conditions are not the game's own, "// <editor goals>" and "// </editor goals>"
 // belong to the map editor of the game (LocoFix, DEVELOPERS.md "Editor mode"): File > Mission
 // settings..., the Push line tool and the Arrivals panel change them and the editor writes them
 // anew when the map is saved. The rest of the file stays as it is - the mission's own code goes there.
