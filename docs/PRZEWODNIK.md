@@ -1026,9 +1026,10 @@ przyciskiem PRZESTAW w panelu przyjazdów).
     w tym miejscu pokazuje, co zrobi `C`, a wiersz pod wierszem stanu mówi to słowami.
     - *Jak rozłączyć skład*: wskaż koniec, którym wagon jest połączony z sąsiadem (pomarańczowy kwadrat), i
       naciśnij `C`. Skład rozłącza się w tym miejscu, nic się nie przesuwa.
-    - *Jak doczepić wagon albo pociąg*: wskaż jego wolny koniec (zielony kwadrat) i naciśnij `C`. Pociąg, który
-      stoi dalej na tym samym torze (do 300 px; nie na torze obok), podjeżdża i doczepia się tam, a armię
-      dostaje od pociągu zaznaczonego.
+    - *Jak doczepić wagon albo pociąg*: wskaż jego wolny koniec (zielony kwadrat) i naciśnij `C`. Pociąg, który stoi
+      tuż przy tym końcu na tym samym torze (przerwa najwyżej 36 px, jak przy stawianiu wagonu; nie na torze
+      obok), doczepia się tam, przerwa się zamyka, a armię dostaje od pociągu zaznaczonego. Pociągu stojącego
+      dalej C nie rusza: najpierw przeciągnij go do końca.
     - Zaznacz kilka wagonów ramką: `C` wyjmuje je z pociągu jako osobny pociąg, a gdy należą do dwóch
       pociągów, łączy te dwa.
     - Wagon postawiony przy końcu pociągu doczepia się od razu (wyżej), tak samo pociąg przeciągnięty albo

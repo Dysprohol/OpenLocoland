@@ -1051,9 +1051,10 @@ older map gets the rest with CONVERT in the Arrivals panel.
     there shows what `C` will do, and the line under the status line says it in words.
     - *To uncouple a train*: point at the end where the car is coupled to its neighbour (orange square) and
       press `C`. The train comes apart there; nothing moves.
-    - *To couple a car or a train*: point at its free end (green square) and press `C`. The train standing
-      next along the same track (within 300 px; not one on a parallel track) comes up and is coupled there,
-      and it takes the army of the train you selected.
+    - *To couple a car or a train*: point at its free end (green square) and press `C`. A train standing right
+      at that end on the same track (a gap of 36 px at most, as when you place a car; not one on a parallel
+      track) is coupled there, the gap closed, and it takes the army of the train you selected. A train farther
+      off is left where it is: drag it up to the end first.
     - Select several cars with a box: `C` cuts them out of their train as a train of their own, or, when
       they belong to two trains, couples those two.
     - A car placed at a train's end is coupled at once (above), and so is a train you drag or paste

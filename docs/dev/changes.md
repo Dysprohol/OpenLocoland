@@ -2718,7 +2718,9 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       switch is set, the staying train is laid behind it instead, with the same result. A car clicked onto one of two
       tracks 25 px apart stays on that track, not at the end of the other one's train. A car lying wholly within one
       diagonal link (longer than a car) sees a train behind either of its ends. And C names "another track" only for
-      a train not met along the rails from either end of the selected train.
+      a train not met along the rails from either end of the selected train. C couples only a train standing right
+      at the end, its end within 36 px as for a car placed (the maintainer, 2026-12-11: 300 px was too far); one
+      farther off stays where it is.
   267. The Water tool's eraser leaves the ground under a Region tool's sheet as it is (editor-ground.md "Sheets of
       water and lava"; the maintainer, 2026-12-10). It raised the ground under the sheet as if it were a lake's bed
       and painted the land's colours over it; now it takes the sheet's squares the brush went over and nothing else.

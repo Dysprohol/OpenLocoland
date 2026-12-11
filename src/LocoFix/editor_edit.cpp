@@ -2607,7 +2607,9 @@ constexpr float CAR_REACH = 40, COUPLE_REACH = 70, CAR_OVERLAP = 30;
 // along the rails (two cars' length, COUPLE_REACH was under one and a half), and when none is met there
 // but the cursor is within END_SNAP px of a train's free end on the screen, the car goes to that end -
 // the train meant, not a spot on a track beside it; the panel's COUPLE and C bring the train met first
-// from a free end up to COUPLE_FAR along the rails (the other train is laid behind it, as before).
+// from a free end up to COUPLE_FAR along the rails (the other train is laid behind it, as before; since 2026-12-11 C
+// only within PLACE_COUPLE_REACH of the end, as a car placed - COUPLE_FAR is left for telling a train behind from one
+// on another track).
 // 2026-12-03 (the maintainer: the car jumps to a train from much too far): 140 px along the rails and 60 px
 // on the screen became 72 and 40 - the car's middle within a car and a half of the train's end, so only a car
 // put down at the train goes to it; one put a car's length away stands alone (C couples it). The same evening
@@ -3597,6 +3599,12 @@ std::vector<uint8_t*> cars_but(const std::vector<uint8_t*>& own) {
     return others;
 }
 
+// How far the end of `c` (its front or rear) is from the nearer end of `other`, in the links' measure (end_gap).
+float ends_gap(uint8_t* c, bool front, uint8_t* other) {
+    float x, y, z;
+    return end_point(c, front, x, y, z) ? end_gap(other, x, y) : 1e9f;
+}
+
 // C at one end of a car.
 CouplingStep step_at_end(uint8_t* c, bool front) {
     CouplingStep s;
@@ -3613,7 +3621,10 @@ CouplingStep step_at_end(uint8_t* c, bool front) {
         if (end_screen(n, end_toward(n, c), nx, ny)) s.sx = (ex + nx) / 2, s.sy = (ey + ny) / 2;
         return s;
     }
-    const WalkHit hit = walk_from_end(c, front, COUPLE_FAR, cars_but(train_of(c)));
+    // only a train whose end is within PLACE_COUPLE_REACH of this end, the reach of a car placed (the maintainer,
+    // 2026-12-11: 300 px along the track was much too far - a train standing far off jumped to the car)
+    WalkHit hit = walk_from_end(c, front, COUPLE_WALK, cars_but(train_of(c)));
+    if (hit.car && ends_gap(c, front, hit.car) > PLACE_COUPLE_REACH) hit = WalkHit();
     if (hit.car && is_end(hit.car)) {
         s.kind = CouplingStep::Join;
         s.other = hit.car;
@@ -3647,7 +3658,7 @@ CouplingStep step_at_end(uint8_t* c, bool front) {
         s.why_text = ui_printf(s.why.get(), nvid_of(line), d);
     } else {
         s.why = {"WhyCNone", "no train's end along the track within %d px of this end"};
-        s.why_text = ui_printf(s.why.get(), static_cast<int>(COUPLE_FAR));
+        s.why_text = ui_printf(s.why.get(), static_cast<int>(PLACE_COUPLE_REACH));
     }
     return s;
 }
@@ -3703,8 +3714,9 @@ CouplingStep step_for_box(const std::vector<uint8_t*>& roots, bool& applies) {
     for (uint8_t* e : {own.front(), own.back()})
         for (const bool front : {true, false}) {
             if (end_neighbours(e).at[front ? 0 : 1]) continue;
-            const WalkHit hit = walk_from_end(e, front, COUPLE_FAR, theirs);
-            if (hit.car && is_end(hit.car) && (s.kind != CouplingStep::Join || hit.cost < s.cost)) {
+            const WalkHit hit = walk_from_end(e, front, COUPLE_WALK, theirs);
+            if (hit.car && is_end(hit.car) && ends_gap(e, front, hit.car) <= PLACE_COUPLE_REACH &&
+                (s.kind != CouplingStep::Join || hit.cost < s.cost)) {
                 s = step_at_end(e, front);
                 s.kind = CouplingStep::Join;
                 s.other = hit.car, s.cost = hit.cost, s.path = hit.path;
@@ -3712,7 +3724,7 @@ CouplingStep step_for_box(const std::vector<uint8_t*>& roots, bool& applies) {
         }
     if (s.kind != CouplingStep::Join) {
         s.why = {"WhyCTwoApart", "the two trains' ends do not meet along the track within %d px"};
-        s.why_text = ui_printf(s.why.get(), static_cast<int>(COUPLE_FAR));
+        s.why_text = ui_printf(s.why.get(), static_cast<int>(PLACE_COUPLE_REACH));
     }
     return s;
 }

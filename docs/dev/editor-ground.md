@@ -1498,9 +1498,10 @@ one only through `join_trains` and a train comes apart only through `cut_between
 for everything", "C: the coupling at a car's end"):
 - C acts on the selected car's end nearest the cursor (`coupling_now`, `step_for`). Coupled there: the train comes
   apart between the car and that neighbour, every car keeping its place and ends. A free end: the train met first
-  along the rails from it within 300 px (`COUPLE_FAR`) is brought and coupled there - laid car by car behind the end
+  along the rails from it whose end is within `PLACE_COUPLE_REACH` (36 px, `ends_gap`; 300 px until the maintainer's
+  word of 2026-12-11, "too far") is brought and coupled there - laid car by car behind the end
   with the engine's coupling, the gap closed, each car facing as it did - and takes the selected train's army.
-  Nothing to do there: the status line says why (`WhyCNone` no train's end along the track within 300 px,
+  Nothing to do there: the status line says why (`WhyCNone` no train's end along the track within 36 px,
   `WhyCOtherTrack` the nearest end is on another track, `WhyCMiddle` the track meets a car in the middle of a train).
 - A box of several cars (`step_for_box`): cars of one train, one after another, are cut out as a train of their own
   (not one after another: said); cars of two trains join the two where their ends meet along the track, the train of
