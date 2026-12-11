@@ -243,11 +243,11 @@ PASS_RED_LIGHTS <mask>`, bit n army n; any train's panel, AT RED LIGHTS: DRIVES 
 every army, at first the neutrals and the pirates only; LocoFix `red_lights.cpp`). One rule per army: the engine keeps nothing
 per train that would survive a train turning round or coupling.
 
-**[editor]** The exit of a car to bring (Mission settings' TRANSPORT, AN EXIT) lets the player's train that has such a
+**[editor]** The exit of a car to bring (Mission settings' WIN CONDITIONS, BRING A CAR: AN EXIT) lets the player's train that has such a
 car in it out along its one line - no other train - when its lights let them: no red post at the line's end on the map facing the trains going out (7) - the
 save writes `DELIVERY_OPEN` from them, as the posts themselves hold no train.
 
-**[editor]** A car to bring whose cargo lies (TRANSPORT, WHEN DESTROYED: IT LIES) leaves the golden gear 835 where it
+**[editor]** A car to bring whose cargo lies (WIN CONDITIONS, BRING A CAR: WHEN DESTROYED: IT LIES) leaves the golden gear 835 where it
 was destroyed; a standing train of any army with a car within 40 px of it and a repair car 85 with a mine takes it
 after 3 s for that mine, as a new car of the kind coupled at its end nearer the cargo. The gear blocks no train. A repair car
 without a mine takes nothing. Only one train counts at a time (the first the engine's box walk meets).

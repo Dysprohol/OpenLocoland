@@ -2773,6 +2773,11 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       file goes with the map in the exchange, the zip, a rename and a delete, the game does not read it, and a map
       without lakes or a file that does not match the map is as before. The eraser also lays the picture's depth on the
       cells it gave back over its whole stroke, not a dab's circle only (a rim of up to 2 levels under at its soft edge).
+  278. Mission settings' TRANSPORT page is WIN CONDITIONS (editor-mission.md "The ways to win and to lose"): the
+      ways to win and to lose as two lists, ANY or ALL each, the game's own rules (beat the enemy, lose everything)
+      as conditions that can be removed, the car to bring and its loss as conditions, and the goals shown at the
+      start (as before), always (the goals' block at the top right) or not at all. A map that changes none of it
+      is saved byte for byte as before.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

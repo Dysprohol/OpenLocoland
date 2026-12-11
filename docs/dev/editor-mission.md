@@ -423,7 +423,7 @@ are here") and the train driven to the place won ("DELIVERY: VID 1300 brought to
 
 **Out through an exit** (2026-12-10, the maintainer's wish for his map "Road to home": the gear platform escapes at the
 right edge's entry; `editor_mission.cpp` `delivery_exit_tact`, `editor_edit.cpp` `map_exits` / `map_exit_way`,
-`red_lights.cpp` the exit's line, `delivery_mark.cpp` the place shown, help page 45; changes.md 245, 271). What was there
+`red_lights.cpp` the exit's line, `delivery_mark.cpp` the place shown, help page 45; changes.md 245, 275). What was there
 before (seen in the rig on a copy of his map): an entry is a one-way line from past the edge onto the map, with its
 lights at the map-side end, and a train ordered out along it does not move - the route search refuses a link entered
 against a line (`RailDot_CanPass`) - while a line running toward the lights pushes a train up to them and leaves it
@@ -511,7 +511,7 @@ arrival standing in is left to its order.
 **The cargo left on the track** (2026-12-10, the maintainer's wish for "Road to home": the gear, lost with its platform,
 should lie on the track like a crate and be taken back by whoever comes first with a repair car; `editor_mission.cpp`
 `cargo_tact`, `ARRIVALS_RUNNER` its CARGO lines, `editor_mission_panel.cpp` WHEN DESTROYED, `editor_arrivals.cpp`
-WHEN THE CARGO IS DROPPED and TAKES THE CARGO, help page 51; changes.md 267-270). The page TRANSPORT gets WHEN
+WHEN THE CARGO IS DROPPED and TAKES THE CARGO, help page 51; changes.md 271-274). The page TRANSPORT gets WHEN
 DESTROYED: IS GONE (the default, the rule as it was) or IT LIES (`Delivery::drop`, the settings' `DELIVERY_DROP 1` and
 `DELIVERY_CARGO 835`). What lies there is always the campaign's golden gear 835 - its halo 558 comes with it from
 `Create` - for any kind of car to bring, the mod's platform or a game car without a cargo of its own: a map object no
@@ -541,6 +541,37 @@ again when it lies somewhere else; with none lying - somebody took it - the enem
 ATA_FIGHT and the others' stop. Both are offered only while the map's cargo is on; a TAKES THE CARGO left when it is
 turned off is written as the army's usual order. The runner's lines for this are marked `CARGO` and written only on a
 map with IT LIES (`arrivals_runner`), so every other map, arrivals or not, is written byte for byte as before.
+
+**The ways to win and to lose** (2026-12-11, the maintainer's wish for a page of win conditions, layout A of the
+mock-ups; `editor_mission.cpp` `goals_block` / `goal_slots` / `end_rules_calls`, `editor_mission_panel.cpp`
+`draw_transport_page`, `EndRules` in `editor_mission.h`, help page 45; changes.md 276). The page that was TRANSPORT is
+WIN CONDITIONS (GOALS in the list on the left): WIN WHEN and LOSE WHEN, each ANY / ALL, their conditions one a row (a
+click picks one, its settings under the lists, with REMOVE), + ADD for a kind a list does not hold yet, GOALS SHOWN NO
+/ AT START / ALWAYS. The conditions of this stage are the settings the map had: BEAT THE ENEMY and LOSE EVERYTHING are
+the template's own rules in main() (`NoArmyUnits` with `map_enemy` / `map_player` and `ArrivalsLeft`, `IsNoDepo`),
+BRING A CAR is the car to bring (`MS_DELIVERY`) and THE CAR LOST its LOST WITH IT (`MS_DELIVERY_LOSE`; named CARGO
+TAKEN with IT LIES); the car's own rows show under the lists when it is picked. Each condition has a goal line, the
+kind's own sentence of the pack (`GoalBeat`, `GoalCar` / `GoalCarExit`, `GoalEverything`, `GoalCarLost` / `GoalCargo`)
+unless the author types one (GOAL LINE), saved as `GOAL_BEAT`, `GOAL_CAR`, `GOAL_EVERYTHING`, `GOAL_CAR_LOST` only
+when typed. The settings' block gets `WIN_BEAT_ENEMY 0`, `LOSE_EVERYTHING 0`, `WIN_WHEN_ALL 1`, `LOSE_WHEN_ALL 1`,
+`GOALS_SHOWN 0` / `2` only when they differ from the game's way, and GOALS SHOWN NO leaves `OBJECTIVES_FILE` out (the
+objectives are then printed neither at the start nor on O, basefunctions.lgc's `#ifdef`). A map with none of it is
+written byte for byte as before. Otherwise (`end_rules_written`: a rule switched off, ALL, or ALWAYS) the block
+"// <editor goals>" goes after the arrivals' block (or header.lgc's line) and `GoalsTact();` first into
+"// <editor tact>". Each condition gets a slot of the goals' block (`goals_block.cpp`, notes\round8\goals-contract.md:
+0-3 the wins, 4-7 the losses, in the lists' order) and a state - 1 open, 2 met, 3 happened - kept once reached
+(`GoalHit`); the first `GoalsTact()` opens them and, with ALWAYS, calls `SetGoalsShown(2)` and `SetGoal` for each
+(externs 95 and 129, declared in the block - a game without them logs the call and plays on), and `GoalHit` calls
+`SetGoal` again only when a state changes. Then a loss (LOSE WHEN ANY: one; ALL: every one) is the game's `Loose()`,
+else a win the game's `Win()`: a tie is lost, as in the missions, where the template's `Loose()` came after its
+`Win()`. The car to bring's lines call `GoalHit` with its slots in place of `Win()` / `Loose()` (`end_rules_calls`);
+the template's own calls in main() - which may stand in another form in an older map - are taken by two defines at the
+block's end, `#define Win GoalsWin` and `#define Loose GoalsLoose`: the script's lexer puts a define's text in place of
+a name from there on (engine.md "Loading"), so the runner above them, header.lgc's scripts and the cheat key W keep the
+game's own `Win()`, and every `Win()` after them - the template's, or one of the author's - counts as BEAT THE ENEMY,
+every `Loose()` as LOSE EVERYTHING (nothing, when that condition is not in its list). THE CAR LOST is not counted once
+the car was brought (an exit's car leaves the map). Other end rules outside the page: a map's own script (the SCRIPT
+page), and the rising water, which ends nothing itself - drowned units count for LOSE EVERYTHING.
 
 **Pumpkins** (2026-12-03, the maintainer's wish of that day; `editor_mission.cpp` `read_mission` / `settings_block`,
 `editor_mission_panel.cpp` the page WORLD, `game/editor/palette.tsv`, help page 46; changes.md 148). The plants of

@@ -801,7 +801,7 @@ Otwarty przyjazd ma po wierszu na każdą sprawę (nowy to pociąg naszych, któ
   ma świateł, cały pociąg stoi za nim.
 - **KIEDY** - **NA POCZATKU**, **PO** jakimś czasie, **GDY GRACZ NIE MA POCIAGU** albo **GDY GRACZ
   ZAPLACI** podaną kwotę. Dwa ostatnie mają jeszcze **NIE WCZESNIEJ NIZ** po jakimś czasie. Na mapie,
-  na której wagon do dowiezienia zostawia ładunek (TRANSPORT, **GDY ZNISZCZONY** - **LEZY**), jest też
+  na której wagon do dowiezienia zostawia ładunek (WARUNKI, **PRZYWIEZ WAGON**: **GDY ZNISZCZONY** - **LEZY**), jest też
   **GDY LADUNEK UPUSZCZONY**: przyjazd przybywa raz za każdym upuszczeniem ładunku (**ZA KAZDYM RAZEM**).
 - **POWTORZ** - **RAZ**, ileś **RAZY** albo **BEZ KONCA**, **CO** tyle sekund.
 - **POTEM** - pociąg naszych, neutralnych i piratów **STOI**, **JEDZIE DO PUNKTU** albo **PATROLUJE**
@@ -1010,7 +1010,7 @@ przyciskiem PRZESTAW w panelu przyjazdów).
   grupę wybranego wagonu i jego numer, np. WAGONY BOJOWE 5 / 23. Do tych grup trafiają też wagony z modów.
   Przykładowy mod `gear-car` (w `examples\mods`, skopiowany do folderu `mods` gry) dodaje do zaopatrzenia
   **platformę z zębatką**: platformę ze złotą zębatką, którą wróg ukradł w kampanii. Gdy zginie, zębatka
-  przepada w błysku; strona TRANSPORT w Ustawieniach misji może z jej dowiezienia zrobić cel misji.
+  przepada w błysku; strona WARUNKI w Ustawieniach misji może z jej dowiezienia zrobić cel misji.
 
   Wagon staje na torze pod kursorem (gdy blisko są dwa tory - na bliższym), a postawiony blisko końca
   pociągu na tym samym torze (tuż przy ostatnim wagonie, prawie na styk) albo tuż obok jego ostatniego wagonu
@@ -1358,12 +1358,27 @@ Ustawienia:
   całej mapie, na poziomie początkowym, żeby mogła rosnąć wszędzie. W edytorze **F** pokazuje, co zaleje
   poziom końcowy: teren na niebiesko, czerwone znaki na szynach i jednostkach pod wodą i zielony tam,
   dokąd pojadą pociągi wroga.
-- **Wagon do dowiezienia** (TRANSPORT) - jeszcze jeden sposób na wygraną: dowieźć wagon wybranego
+- **Jak kończy się misja** (strona WARUNKI ZWYCIESTWA, na liście po lewej WARUNKI). Dwie listy:
+  **WYGRANA, GDY** i **PRZEGRANA, GDY**, każda z **DOWOLNY** (pierwszy spełniony warunek kończy misję -
+  dawny sposób gry i ustawienie na start) albo **WSZYSTKIE** (każdy; warunek liczy się, odkąd raz był
+  spełniony, nawet jeśli już nie jest). Kliknięcie warunku pokazuje pod listami jego ustawienia, z
+  **USUN**; **+ DODAJ** pod listą wstawia rodzaj, którego na niej jeszcze nie ma. **POKONAJ WROGA**
+  (wróg miał jednostki i już ich nie ma, a jego pociągi nie mają już przyjechać) i **STRAC WSZYSTKO**
+  (żadnej jednostki, fabryki ani pociągu w drodze) to zasady samej gry: każda mapa zaczyna z nimi, a
+  mapa, która je zostawia, z DOWOLNY, zapisuje się dokładnie jak dotąd. Bez POKONAJ WROGA zniszczenie
+  wroga nie daje wygranej - dają ją tylko twoje pozostałe warunki; bez żadnego warunku misja sama się
+  nie kończy. Wygrana i przegrana w tej samej chwili to przegrana. **CELE NA EKRANIE** - **NA
+  STARCIE** (jak dotąd: tekst zadań na początku i pod klawiszem O), **ZAWSZE** (do tego linia
+  każdego warunku w prawym górnym rogu ekranu, biała, póki otwarty, zielona po spełnieniu, czerwona
+  po przegranej - **LINIA CELU** w ustawieniach warunku to ta linia: kliknij ją i wpisz własną albo
+  zostaw tę rodzaju) albo **NIE** (gracz nie dostaje żadnych celów, na zagadkę). Linie celów wymagają
+  tej wersji gry: w starszej mapa działa tak samo, tylko bez nich.
+- **Przywieź wagon** (WARUNKI, **PRZYWIEZ WAGON** w WYGRANA, GDY) - dowieźć wagon wybranego
   rodzaju na jego miejsce. **WAGON** - **<** **>** przechodzą przez rodzaje, najpierw wagony z
   modów; wystarczy dowolny taki wagon gracza. **MIEJSCE** - **WSKAŻ**, potem klik na torze, gdzie
-  wagon ma dojechać (TAK bez miejsca od razu o nie prosi). **W PROMIENIU** - jak blisko miejsca musi
-  podjechać. **PRZEGRANA Z NIM** - TAK: misja przegrana, gdy ostatni taki wagon zostanie zniszczony
-  albo zabrany przez wroga. **CEL** - **PUNKT** (miejsce na torze) albo **WYJAZD**: wagon ma opuścić
+  wagon ma dojechać (dodany bez miejsca od razu o nie prosi). **W PROMIENIU** - jak blisko miejsca musi
+  podjechać. **WAGON STRACONY** w PRZEGRANA, GDY: misja przegrana, gdy ostatni taki wagon zostanie
+  zniszczony albo zabrany przez wroga. **CEL** - **PUNKT** (miejsce na torze) albo **WYJAZD**: wagon ma opuścić
   mapę jednym z jej wjazdów - **WSKAZ** pokazuje linie mapy wychodzące za krawędź, kliknij tę
   właściwą. Pociąg gracza z takim wagonem w składzie może wtedy tą linią wyjechać (każdy inny pociąg
   nadal staje przy jej światłach), a pociąg z takim wagonem, który stanie przy światłach, sam jedzie dalej
@@ -1376,29 +1391,31 @@ Ustawienia:
   dotąd, domyślnie) albo **LEZY**: zniszczony wagon zostawia na torze swój ładunek, złotą zębatkę.
   Pociąg dowolnej strony z wagonem naprawczym, który postoi przy ładunku 3 sekundy, zabiera go za
   jedną minę: do tego pociągu dochodzi nowy wagon tego samego rodzaju z ładunkiem, w jego armii.
-  Wagon naprawczy bez miny go nie zabierze (gracz dostaje o tym komunikat). Przy LEZY **PRZEGRANA Z
-  NIM** znaczy: przegrana, gdy ładunek zabierze inna strona, a zasada ucieczki przechodzi na nowy
-  wagon. Pokonanie wroga nadal też wygrywa. Zadania
+  Wagon naprawczy bez miny go nie zabierze (gracz dostaje o tym komunikat). Przy LEZY przegrana
+  nazywa się **LADUNEK ZABRANY**: przegrana, gdy ładunek zabierze inna strona, a zasada ucieczki
+  przechodzi na nowy wagon. POKONAJ WROGA nadal też wygrywa, póki jest w WYGRANA, GDY (przy
+  WSZYSTKIE potrzebne jest jedno i drugie). Zadania
   piszesz własnymi słowami - napisz, dokąd jechać, np. "Ucieknij z zębatką, zanim dopadnie cię
   pogoń!".
 
   Jak zrobić mapę, którą wygrywa się ucieczką z wagonem, krok po kroku:
   1. Daj mapie drogę na zewnątrz: tor, który biegnie dalej za krawędź, a na nim **Linia
      jednokierunkowa** (albo wjazd przyjazdu i jego **POSTAW SWIATLA**).
-  2. W Ustawieniach misji, na stronie TRANSPORT, ustaw **WAGON DO DOWIEZIENIA** na TAK i wybierz
-     **WAGON** strzałkami **<** **>** (może być wagon z moda, na przykład zębatka).
+  2. W Ustawieniach misji, na stronie WARUNKI, kliknij **+ DODAJ** pod WYGRANA, GDY i wybierz
+     **PRZYWIEZ WAGON**; **WAGON** wybierz strzałkami **<** **>** (może być wagon z moda, na przykład
+     zębatka).
   3. Ustaw **CEL** na **WYJAZD**, kliknij **WSKAZ** i kliknij linię, którą wagon ma odjechać.
      Decydują światła na jej końcu po stronie mapy, takie, jakie są przy zapisie mapy: te zwrócone
-     do pociągów wyjeżdżających muszą być zielone. Czerwone zamyka wyjazd - wtedy mówi o tym wiersz na stronie TRANSPORT, pasek stanu
+     do pociągów wyjeżdżających muszą być zielone. Czerwone zamyka wyjazd - wtedy mówi o tym wiersz pod PRZYWIEZ WAGON, pasek stanu
      przy wskazywaniu i **Sprawdź tory**, a w grze pociąg staje przy nim jak wszędzie. Zaznacz
      światło i naciśnij **T**, żeby było zielone. (Cel **PUNKT** dalej działa w dowolnym miejscu toru.)
-  4. Jeśli chcesz, **PRZEGRANA Z NIM** - TAK (utrata wagonu to przegrana) i **POKAZ MIEJSCE** - TAK;
-     potem napisz zadania na stronie MISJA.
+  4. Jeśli chcesz, dodaj **WAGON STRACONY** do PRZEGRANA, GDY (utrata wagonu to przegrana) i usuń
+     POKONAJ WROGA, jeśli wygrywać ma tylko ucieczka; potem napisz zadania na stronie MISJA.
   5. Wypróbuj to przez Uruchom poziom: wywieź wagon za światła - misja jest wygrana.
 
   Jak zrobić misję „ucieknij z zębatką, zanim wróg ją odbierze”:
   1. Zrób mapę jak wyżej, z wagonem z zębatką, który ma wyjechać wyjazdem.
-  2. Na stronie TRANSPORT ustaw **GDY ZNISZCZONY** na **LEZY** i **PRZEGRANA Z NIM** na TAK.
+  2. Pod PRZYWIEZ WAGON ustaw **GDY ZNISZCZONY** na **LEZY** i dodaj **LADUNEK ZABRANY** do PRZEGRANA, GDY.
   3. Daj graczowi wagon naprawczy z minami, w pociągu z zębatką albo tuż za nim, żeby dało się
      podnieść utraconą zębatkę.
   4. W panelu przyjazdów dodaj pociąg wroga z wagonem naprawczym (i kilkoma działami) na wjeździe,

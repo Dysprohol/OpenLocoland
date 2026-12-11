@@ -824,7 +824,7 @@ An arrival has one setting to a row. A new one starts as a train of ours that dr
   no lights at the entry, the whole train lies behind it.
 - **WHEN** - **AT THE START**, **AFTER** a time, **WHEN THE PLAYER HAS NO TRAIN** or **WHEN THE PLAYER
   PAYS** an amount. The last two can also wait **NOT BEFORE** a time. On a map whose car to bring
-  leaves its cargo (TRANSPORT, **WHEN DESTROYED** - **IT LIES**) there is also **WHEN THE CARGO IS
+  leaves its cargo (WIN CONDITIONS, **BRING A CAR**: **WHEN DESTROYED** - **IT LIES**) there is also **WHEN THE CARGO IS
   DROPPED**: the arrival comes once each time the cargo is dropped (**EACH TIME**).
 - **REPEAT** - **ONCE**, a number of **TIMES** or **WITHOUT END**, **EVERY** so many seconds.
 - **THEN** - ours, the neutrals' and the pirates' train **STAYS**, **DRIVES TO A POINT** or **PATROLS**
@@ -1035,7 +1035,7 @@ older map gets the rest with CONVERT in the Arrivals panel.
   Cars from mods join these groups too. The example mod `gear-car` (in `examples\mods`, copied into the
   game's `mods` folder) adds the **gear platform** to the supply cars: a platform carrying the golden
   gear the enemy stole in the campaign. If it is destroyed, the gear is lost with a flash; Mission
-  settings' TRANSPORT can make bringing it somewhere the mission's goal.
+  settings' WIN CONDITIONS page can make bringing it somewhere the mission's goal.
   A car goes on the track under the cursor (where two tracks are near, the nearer one). Near a
   train's end on that track (put right at its last car, almost touching it), or dropped right beside the train's last car, it
   is coupled to it. With the army left at **AS IN THE MISSIONS** it joins the train in the train's army, whatever
@@ -1394,12 +1394,27 @@ The settings:
   Closing the window lays the liquid's sheet over the whole map at the start level, so it can rise
   everywhere. In the editor, **F** shows what the end level floods: blue the ground it covers, red
   marks on the rails and units under it, green where the enemy's trains will go.
-- **A car to bring** (TRANSPORT) - one more way to win: bring a car of the kind you choose to its
-  place. **THE CAR** - **<** **>** go through the kinds, the mods' cars first; any of the
+- **How the mission ends** (the WIN CONDITIONS page, GOALS in the list on the left). Two lists:
+  **WIN WHEN** and **LOSE WHEN**, each with **ANY** (the first condition met ends the mission - the
+  game's old way, and the start) or **ALL** (every one; each counts once it was met, even if it is not
+  any more). A click on a condition shows its settings under the lists, with **REMOVE**; **+ ADD**
+  under a list puts in a kind it does not hold yet. **BEAT THE ENEMY** (the enemy had units and has
+  none left, and no more of its trains are to come) and **LOSE EVERYTHING** (no unit, no factory, no
+  train still to come) are the game's own rules: every map starts with them, and a map that keeps
+  them, with ANY, is saved exactly as before. Without BEAT THE ENEMY, destroying the enemy does not
+  win - only your other conditions do; with no condition at all the mission never ends by itself.
+  Lost and won in the same moment counts as lost. **GOALS SHOWN** - **AT START** (as before: the
+  objectives' text at the start and on O), **ALWAYS** (also each condition's line at the top right of
+  the screen, white while open, green once met, red once lost - **GOAL LINE** in a condition's
+  settings is that line: click it and type your own, or leave the kind's own) or **NO** (nothing is
+  told, for a puzzle). The goals' lines need this version of the game: an older one plays the map
+  the same way, only without them.
+- **Bring a car** (WIN CONDITIONS, **BRING A CAR** in WIN WHEN) - bring a car of the kind you choose
+  to its place. **THE CAR** - **<** **>** go through the kinds, the mods' cars first; any of the
   player's cars of that kind will do. **THE PLACE** - **PICK**, then click the track where it is to
-  arrive (YES without a place asks for it at once). **WITHIN** - how near the place it must come.
-  **LOST WITH IT** - YES: the mission is lost when the last such car is destroyed or taken by the
-  enemy. **THE GOAL** - **A POINT** (the place on the track) or **AN EXIT**: the car is to leave the
+  arrive (adding it without a place asks for one at once). **WITHIN** - how near the place it must come.
+  **THE CAR LOST** in LOSE WHEN: the mission is lost when the last such car is destroyed or taken by
+  the enemy. **THE GOAL** - **A POINT** (the place on the track) or **AN EXIT**: the car is to leave the
   map through one of its entries - **PICK** shows the map's lines out past the edge, click the one
   meant. The player's train with such a car in it may then drive out along that line (every other
   train still stops at its lights), and one that stops at the lights with such a car drives on out by itself
@@ -1413,28 +1428,28 @@ The settings:
   a golden gear, on the track. A train of any side with a repair car in it that stands by the cargo
   for 3 seconds takes it for one mine: a new car of the same kind with the cargo is coupled to that
   train, in its army. A repair car without a mine cannot take it (the player is told). With IT LIES,
-  **LOST WITH IT** means: lost when another side takes the cargo, and the escape rule follows the new
-  car. Beating the enemy still wins too. The objectives are your own words - say where to go, e.g. "Escape with the
+  the loss reads **CARGO TAKEN**: lost when another side takes the cargo, and the escape rule follows
+  the new car. BEAT THE ENEMY still wins too while it is in WIN WHEN (with ALL, both are needed). The objectives are your own words - say where to go, e.g. "Escape with the
   gear before the pursuit catches you!".
 
   To make a map won by getting away with a car, step by step:
   1. Give the map a way out: a track that runs on past the edge, with a **Push line** on it (or an
      arrival's entry and its **PUT LIGHTS**).
-  2. In Mission settings, on the TRANSPORT page, set **A CAR TO BRING** to YES and choose **THE CAR**
-     with **<** **>** (a mod's car too, such as the gear).
+  2. In Mission settings, on the WIN CONDITIONS page, press **+ ADD** under WIN WHEN and pick
+     **BRING A CAR**; choose **THE CAR** with **<** **>** (a mod's car too, such as the gear).
   3. Set **THE GOAL** to **AN EXIT**, press **PICK** and click the line out the car is to take.
      The lights at its end on the map decide, as they are when the map is saved: the ones facing
      the trains going out must be green.
-     A red one closes the exit - then the line on the TRANSPORT page, the status line during PICK
+     A red one closes the exit - then the line under BRING A CAR, the status line during PICK
      and **Check the track** say so, and in the game the train stops at it as anywhere. Select the
      light and press **T** to make it green. (The rule **A POINT** still works anywhere on the track.)
-  4. If you like, **LOST WITH IT** - YES (losing the car loses the mission) and **SHOW THE PLACE** -
-     YES; then write the objectives on the MISSION page.
+  4. If you like, add **THE CAR LOST** to LOSE WHEN (losing the car loses the mission), and remove
+     BEAT THE ENEMY if only the escape should win; then write the objectives on the MISSION page.
   5. Try it with Run the level: drive the car out, past the lights - the mission is won.
 
   To make the mission "escape with the gear before the enemy takes it back":
   1. Make the map as above, with the gear's car to be driven out through an exit.
-  2. On the TRANSPORT page set **WHEN DESTROYED** to **IT LIES** and **LOST WITH IT** to YES.
+  2. Under BRING A CAR set **WHEN DESTROYED** to **IT LIES**, and add **CARGO TAKEN** to LOSE WHEN.
   3. Give the player a repair car with mines, in the gear's train or close behind it, so a lost gear
      can be picked up again.
   4. In the Arrivals panel add an enemy train with a repair car in it (and some guns), at the entry
