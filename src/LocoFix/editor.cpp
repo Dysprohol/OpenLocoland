@@ -109,6 +109,8 @@ void install_editor_edit();
 void edit_level_held();
 void edit_army_colours();
 void edit_repair_depth();   // editor_edit.cpp: an older version's depth over the ground, repaired
+void edit_lakes_read();     // editor_edit.cpp: the ground under the lakes, kept next to the map, put back
+void edit_lakes_write(const std::string& map);   // ... and written after a save
 void tidy_map_edges();      // editor_edit.cpp: liquids' marks and splash regions past the map's frame, tidied
 void edit_repair_crates();  // editor_edit.cpp: money crates of another army or without their pick-up, put right
 void edit_touch();
@@ -868,7 +870,10 @@ bool save_map(const std::string& path, bool say = true) {
     }
     const std::string from = g_current.empty() ? "" : game_path(g_current);   // the map the editor stands on
     g_current = path;
-    if (!scratch) edit_saved();
+    if (!scratch) {
+        edit_lakes_write(target);
+        edit_saved();
+    }
     if (!image.empty() && !along) patch::log("ground: the painted picture saved as %s", image.c_str());
     if (along) patch::log("editor: %s takes its ground along as %s", target.c_str(), image.c_str());
     // its mission: the script (a new map gets one), the texts, the custom maps page
@@ -2080,6 +2085,7 @@ void editor_level_loaded(void* w) {
                 else if (band == 1)
                     edit_message_size("MsgMapLarge", "a big map (%d x %d px): when painting the ground, save often", pw, ph);
             }
+            edit_lakes_read();   // first: the picture's hash is the one read
             edit_repair_depth();
             edit_repair_crates();
             tidy_map_edges();   // what the tools left past the frame before its rule (the map's edges)

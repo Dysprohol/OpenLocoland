@@ -585,8 +585,11 @@ The game draws water in 128 px squares, one kind to a square. Another kind's wat
 to the new kind only once you have painted over all of it there, in one stroke or several. Until then
 it stays as it was, and the status line says so. The squares that will change are outlined first.
 
-The right button or Shift+drag takes any water away. On a map saved before, and on a mission's own
-lakes, it leaves dry ground as high as the land around, coloured like the ground nearby. A sheet you
+The right button or Shift+drag takes any water away. It gives back the ground that was there before
+the lake, its height and its textures, also after the map was saved and loaded again: the editor keeps
+that ground in a small file next to the map (`<name>.lakes`), which goes with the map when you export,
+rename or zip it. On a map saved by an older version, and on a mission's own lakes, it leaves dry
+ground as high as the land around, coloured like the ground nearby. A sheet you
 laid with the Region tool lies over the ground, so there it takes only the sheet's squares away and
 leaves the ground as it is.
 

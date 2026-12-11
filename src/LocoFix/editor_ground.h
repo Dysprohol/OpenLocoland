@@ -280,6 +280,24 @@ struct DepthTruth {
 DepthTruth ground_depth_true(const short* grid, int gw, int gh, int cx0, int cy0, int cx1, int cy1, float x, float y, float radius,
                              bool fix, const std::function<int(float, float)>& liquid = nullptr, float square_agree = 0,
                              const std::function<bool(int, int)>& cell = nullptr);
+// The ground under the lakes, kept next to the map (editor_edit.cpp "the ground under the lakes, kept next to the map"):
+// ground_hash - the picture as written by the next save (the one read while it is not painted), 0 when not ready;
+// ground_frame - the picture's size and its top left corner on the map's screen; ground_lake_pixels - the pixels whose
+// original (the ground before the Water tool and the other tools of this session) differs from the picture where
+// `in_lake(px, py)`, with the original's depth and the colour the eraser gives back there (land_at_original); ground_lake_take - those originals put back after a load (and the land's colours
+// there), and the land's GRID and light at the cells given (the levels before the lake). The pixels taken.
+struct LakeGround {
+    std::vector<uint32_t> index;    // the pixel (py * width + px)
+    std::vector<uint16_t> height, colour;   // its original depth and colour
+};
+struct LakeCell {
+    int cx, cy;
+    short level;   // the cell's level before the Water tool lowered it
+};
+uint64_t ground_hash();
+void ground_frame(int& w, int& h, float& left, float& top);
+LakeGround ground_lake_pixels(const std::function<bool(int, int)>& in_lake);
+int ground_lake_take(const LakeGround& g, const std::vector<LakeCell>& cells);
 // Saving (editor.cpp save_map): whether the picture was painted and has to be written with the map;
 // the image file it is written as for the map file `map` (a game path) - <map's folder>\<name>.vid,
 // never a campaign ground's name; ground_write writes the picture into `file` a tile at a time (the

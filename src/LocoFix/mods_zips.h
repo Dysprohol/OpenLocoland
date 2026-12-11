@@ -84,7 +84,8 @@ inline bool mod_file(const std::string& name) {
 }
 
 // ... and from a map's folder: those and the map, its table of mods' numbers, its lists.
-inline bool map_file(const std::string& name) { return mod_file(name) || ends_with(name, ".map") || ends_with(name, ".mods") || ends_with(name, ".lst"); }
+inline bool map_file(const std::string& name) { return mod_file(name) || ends_with(name, ".map") || ends_with(name, ".mods") || ends_with(name, ".lst") ||
+                                                   ends_with(name, ".lakes"); }
 
 enum class Outcome { None, Taken, Same, Replaced, Older, SameAs, Waits };
 

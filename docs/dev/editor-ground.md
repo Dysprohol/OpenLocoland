@@ -2124,6 +2124,35 @@ shows, the ground is over them), and after saving and loading a swamp's land com
 colours the bed's (736 GRID cells off, faint dark bands on the picture). Both wait for the decision on what a map keeps
 of the ground under its liquids (not decided yet).
 
+**The ground under the lakes** (2026-12-11; `editor_edit.cpp` "the ground under the lakes, kept next to the map"). The
+second of the two is taken by a file of the editor's own next to the map, `<map>.lakes`: what the session knew of the
+ground before its lakes, so the eraser after a load is the eraser of the session. Written after every save of a map of
+its own (not Run the level's copy) when the ground was read in the session: the cells the Water tool lowered with their
+levels before it (`g_grid_original`), and the pixels of the liquids' 128 px squares whose original differs from the
+picture, with the original's depth and the colour the eraser gives back there (`land_at_original`: Paint's strokes of the
+session under the lake in it). Binary, little-endian: `OLLAKES1`, the GRID's and the picture's sizes, FNV-1a 64 hashes
+of the GRID and of the picture as saved, the cells (x, y, level as 16-bit), the pixels as runs of neighbours, their depth
+as runs of one value, their colours (565) raw. Nothing under a lake (no liquid tiles, or every lake taken away) writes
+no file and deletes an old one; without the ground read in the session (no ground tool used) the file is left as it
+is. Read when a map is loaded into the editor (not on the way back from Run the level), first of the load's repairs:
+the hashes must match the map as loaded, else the file is said in the log and left unused, and the map behaves as before
+(a map changed since by an older version, the file of another map, a file cut short or of another version). Taken in,
+the cells go back into `g_grid_original` and the land's GRID, light and shade, the pixels into the picture's originals
+and the land - the eraser's "the original under the lake" path (`want = original`) gives them back exactly, a swamp's
+bed over its level included. The game does not read it; the exchange's package, the map's zip (`mods_zips.h`
+`map_file`), the rename and the delete take it as one of the map's `<map>.*` files. Measured in the test rig (build of
+2026-12-11): B1 (a lava lake across two sand strips, saved, loaded, taken away) - 0 colour px, 0 depth px, 0 GRID
+cells from the map before the lake (32,577 colour px and 345 depth px before); one lake of each of the four other kinds
+over sand, saved, loaded, taken away - 0 / 0 / 0 (the swamps' 736 cells before); `fra.lakes` 148,344 bytes (68 KB in
+the zip, the map's .vid 3 MB), the four lakes' 461,822 bytes; SeaShoreTest and a copy of Road to home opened and saved:
+no file, the .vid and the GRID byte for byte as they were. The file holds at most the liquids' squares of the picture
+(six bytes a pixel at worst), and is written anew on each save, so it never grows past the map's lakes.
+
+paulevs's way of the same (Discord, 2026-12-10) is the next step: liquids as data of their own, kept apart from the
+ground and laid onto it only when the map is saved, so the editor never loses the ground under them and a lake can be
+moved or changed later. That changes where every tool of the ground reads and writes, and the map's own file for the
+game stays as it is; the `.lakes` file is the part of it that a map needs today.
+
 The original says nothing where Ground height moved the ground since the level was read: a hill raised beside the lake,
 its foot then lowered by the lake's bed, or a pit dug there. The Water tool only lowers, so a pixel standing over its
 original is a hill's and is not put back to it (`ground_depth_follow_cells`); and when the eraser's stroke ends, the

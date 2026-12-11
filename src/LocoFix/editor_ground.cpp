@@ -179,6 +179,7 @@ std::vector<uint16_t> g_land_before;   // their colours before the stroke, LAND_
 bool g_prepare_failed = false;   // the last ground_prepare ran out of memory
 bool g_stroke_shadows = false;   // the stroke is the baked shadows' own (ground_shadows*): its end makes them again for nothing
 bool g_stroke_lost = false;      // the last ground_stroke_end had no memory for its patch
+uint64_t g_read_hash = 0;        // the picture as it was read (ground_hash; the ground under the lakes, editor_edit.cpp)
 // ground_too_big's answer for the level's map (read once)
 std::string g_size_map;
 bool g_size_over = false;
@@ -1331,6 +1332,8 @@ bool ground_prepare(const std::string& map, float x, float y, void* vid, const s
         g_shaded.assign(n, 0);
         g_original_pixels = g_pixels;
         g_original_heights = g_heights;
+        g_read_hash = 0;
+        g_read_hash = ground_hash();
         g_stroke_pixels.reserve(n);
         g_stroke_heights.reserve(n);
         g_stroke_textures.reserve(n);
@@ -3003,4 +3006,66 @@ std::string ground_save_image(const std::string& map) {
 bool ground_write(const std::string& file) {
     memory_test_point("save");
     return g_ready && write_ground_picture(file, g_w, g_h, g_pixels, g_heights, g_light_lit ? GROUND_SPEED_LIT : GROUND_SPEED);
+}
+
+// ---- the ground under the lakes (editor_edit.cpp "the ground under the lakes, kept next to the map") ----
+
+uint64_t ground_hash() {
+    if (!g_ready) return 0;
+    if (g_read_hash && !g_painted) return g_read_hash;   // the picture on disk is the one read
+    uint64_t h = 1469598103934665603ULL;   // FNV-1a, a 16-bit value at a time
+    auto add = [&](uint32_t v) {
+        h ^= v;
+        h *= 1099511628211ULL;
+    };
+    add(static_cast<uint32_t>(g_w));
+    add(static_cast<uint32_t>(g_h));
+    for (uint16_t v : g_pixels) add(v);
+    for (uint16_t v : g_heights) add(v);
+    return h;
+}
+
+void ground_frame(int& w, int& h, float& left, float& top) {
+    w = g_ready ? g_w : 0;
+    h = g_ready ? g_h : 0;
+    left = g_left;
+    top = g_top;
+}
+
+LakeGround ground_lake_pixels(const std::function<bool(int, int)>& in_lake) {
+    LakeGround g;
+    if (!g_ready || g_original_heights.size() != g_heights.size()) return g;
+    for (int py = 0; py < g_h; ++py)
+        for (int px = 0; px < g_w; ++px) {
+            const size_t i = static_cast<size_t>(py) * g_w + px;
+            if (g_original_heights[i] == g_heights[i] && g_original_pixels[i] == g_pixels[i]) continue;
+            if (!in_lake(px, py)) continue;
+            g.index.push_back(static_cast<uint32_t>(i));
+            g.height.push_back(g_original_heights[i]);
+            // the colour the eraser gives back there (the land of the point it shows at its original depth: Paint's
+            // strokes of the session in it), not the picture as read
+            g.colour.push_back(land_at_original(px, py, i));
+        }
+    return g;
+}
+
+int ground_lake_take(const LakeGround& g, const std::vector<LakeCell>& cells) {
+    if (!g_ready || g.index.size() != g.height.size() || g.index.size() != g.colour.size()) return 0;
+    const bool land = land_on();
+    int n = 0;
+    for (size_t k = 0; k < g.index.size(); ++k) {
+        const size_t i = g.index[k];
+        if (i >= g_heights.size()) continue;
+        g_original_heights[i] = g.height[k];
+        g_original_pixels[i] = g.colour[k];
+        if (land) g_land[i] = g.colour[k];   // the land under the lake: the ground's own colours, as before it
+        ++n;
+    }
+    if (land)   // the GRID the land is kept for and the light it and the picture carry: the ground before the lake
+        for (const LakeCell& c : cells) {
+            if (c.cx < 0 || c.cy < 0 || c.cx >= g_land_gw || c.cy >= g_land_gh) continue;
+            const size_t j = static_cast<size_t>(c.cy) * g_land_gw + c.cx;
+            g_land_grid[j] = g_land_light[j] = g_shade[j] = c.level;
+        }
+    return n;
 }

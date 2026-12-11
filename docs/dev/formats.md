@@ -730,7 +730,8 @@ strategic map's second page with its editor row (`ol_buttons` in `menu.lgc`).
 
 **Map files** (`src/LocoFix/custom_maps.cpp`). A custom map is a folder of `maps\` that holds
 `<folder>.map` - with its script `<folder>.lgc`, its texts, `brief.lst` and, with a picture of its
-own, `<folder>.vid`; nothing else makes it one. The page lists every such folder, however it came
+own, `<folder>.vid` (and the editor's `<folder>.lakes`, the ground under its lakes - editor-ground.md "The ground
+under the lakes"; the game does not read it); nothing else makes it one. The page lists every such folder, however it came
 (saved in the editor, imported, copied in by hand, renamed in Explorer), but the campaign's `lNN`,
 `script`, `outro`, the template and the editor's scratch (`_new*`, `_run` and `_run2` ..., a folder marked with
 `editor_new.txt`): the menu's script calls LocoFix's `ListCustomMaps()` (extern 204, free in

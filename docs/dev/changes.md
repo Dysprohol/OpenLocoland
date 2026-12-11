@@ -2766,6 +2766,13 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       train, a small locomotive between two gun cars, brought in from beyond the map's edge - the green one at
       mission 5's entry, the red one on the track beyond the north edge, which was mission 5's exit. `pvp.lst`
       lists it second; mission 5 itself is untouched.
+  277. The Water tool's eraser gives the ground back exactly after a save and a load too (editor-ground.md "The ground
+      under the lakes"; the maintainer's videos of 2026-12-10). The map's file holds only the lake's bed, so after a
+      load the eraser rebuilt land from the dry ground around: colours lost, a swamp's bed left lowered. The editor now
+      keeps the ground under its lakes next to the map, in `<map>.lakes`, and puts it back when the map is loaded; the
+      file goes with the map in the exchange, the zip, a rename and a delete, the game does not read it, and a map
+      without lakes or a file that does not match the map is as before. The eraser also lays the picture's depth on the
+      cells it gave back over its whole stroke, not a dab's circle only (a rim of up to 2 levels under at its soft edge).
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

@@ -10667,6 +10667,13 @@ bool square_wet(int i, int j, int level) {
 // under 90 % of it agrees) keeps it, and a lake's bed beside the brush keeps its shore.
 void erase_depth_to_cells() {
     if (g_gstroke.x1 < g_gstroke.x0) return;
+    // first the original's depth where its cell is back, over the whole stroke and not a dab's circle only: the lake's dabs
+    // reach a little farther than the eraser's along the same line, and its soft edge left a rim up to 2 levels under
+    // (B1: 345 px, within what the check below calls agreeing)
+    const float cx = (g_gstroke.x0 + g_gstroke.x1) / 2, cy = (g_gstroke.y0 + g_gstroke.y1) / 2;
+    ground_depth_follow_cells(cx, cy, std::hypot(g_gstroke.x1 - g_gstroke.x0, g_gstroke.y1 - g_gstroke.y0) / 2 + 8,
+                              [](int x, int y) { return x >= 0 && y >= 0 && x < grid_width() && y < grid_height() ? ground_cell(x, y) : -1; },
+                              [](int, int) { return false; });
     auto cell = [](float v) { return static_cast<int>(std::floor(v / 8)); };
     const int cx0 = cell(g_gstroke.x0), cx1 = cell(g_gstroke.x1);
     const int cy0 = cell(g_gstroke.y0), cy1 = cell(g_gstroke.y1 + static_cast<float>(MAX_Z));
@@ -25145,4 +25152,223 @@ void editor_baked_objects(std::vector<uint8_t*>& out) {
     for_each_object([&](uint8_t* o) {
         if (shadow_bake::is(o)) out.push_back(o);
     });
+}
+
+// ---- the ground under the lakes, kept next to the map ----
+//
+// The map's file holds the GRID and the picture as they are: under a lake of the Water tool the bed. In the editor's
+// session the ground before the lake is known (the GRID's cells the tool lowered, g_grid_original, and the picture as read,
+// the land), so its eraser gives the ground back exactly; after a save and a load it was not, and the eraser guessed a
+// level and colours from the dry ground around (start_land) - colours, depth and GRID came back off, a swamp's bed (over
+// its level) stayed lowered. So the editor keeps that ground next to the map, in <map>.lakes: the cells' levels and the
+// pixels' depth and colour before the lake, in the 128 px squares of the liquids' tiles, and puts them back when the map
+// is loaded - the eraser after a load is the eraser of the session. The game does not read it; it goes with the map in
+// the exchange's package and the map's zip, its renaming and deletion (custom_maps.cpp, editor_exchange.cpp take every file
+// of the folder named <map>.*). It is written only when there is something under a lake (a map without lakes has none, an
+// old one is deleted), and holds the hashes of the GRID and the picture it was written with: a map changed since by
+// another version, or the file of another map, does not match, and the map is loaded as before (2026-12-11).
+namespace {
+
+constexpr char LAKES_MAGIC[8] = {'O', 'L', 'L', 'A', 'K', 'E', 'S', '1'};
+
+std::string lakes_file_of(const std::string& map) {
+    const size_t dot = map.find_last_of('.'), slash = map.find_last_of('\\');
+    return (dot == std::string::npos || (slash != std::string::npos && dot < slash) ? map : map.substr(0, dot)) + ".lakes";
+}
+
+uint64_t grid_hash() {
+    uint64_t h = 1469598103934665603ULL;
+    auto add = [&](uint32_t v) {
+        h ^= v;
+        h *= 1099511628211ULL;
+    };
+    add(static_cast<uint32_t>(grid_width()));
+    add(static_cast<uint32_t>(grid_height()));
+    if (const short* g = grid())
+        for (int i = 0; i < grid_width() * grid_height(); ++i) add(static_cast<uint16_t>(g[i]));
+    return h;
+}
+
+void put32(std::string& s, uint32_t v) {
+    for (int k = 0; k < 4; ++k) s += static_cast<char>((v >> (8 * k)) & 255);
+}
+void put16(std::string& s, uint16_t v) {
+    s += static_cast<char>(v & 255);
+    s += static_cast<char>(v >> 8);
+}
+struct Reader {
+    const std::string& s;
+    size_t at = 0;
+    bool ok = true;
+    uint32_t u32() {
+        if (at + 4 > s.size()) return ok = false, 0;
+        uint32_t v = 0;
+        for (int k = 0; k < 4; ++k) v |= static_cast<uint32_t>(static_cast<uint8_t>(s[at + k])) << (8 * k);
+        at += 4;
+        return v;
+    }
+    uint16_t u16() {
+        if (at + 2 > s.size()) return ok = false, 0;
+        const uint16_t v = static_cast<uint16_t>(static_cast<uint8_t>(s[at]) | static_cast<uint8_t>(s[at + 1]) << 8);
+        at += 2;
+        return v;
+    }
+};
+
+}  // namespace
+
+// After a save (editor.cpp save_map, not Run the level's copy): <map>.lakes written, or deleted when nothing lies under a
+// lake. Without the picture read in this session (no ground tool used) the file stays as it is: the map's picture and the
+// lakes did not change.
+void edit_lakes_write(const std::string& map) {
+    if (!ground_ready() || !grid()) return;
+    const std::string file = lakes_file_of(map);
+    std::map<int, std::set<std::pair<int, int>>> squares;   // the liquids' tiles: by level, their squares
+    for_each_object([&](uint8_t* o) {
+        if (removed(o) || !is_water_tile(nvid_of(o))) return;
+        squares[static_cast<int>(std::lround(at<float>(o, O_Z)))].insert(
+            {static_cast<int>(std::floor(at<float>(o, O_X) / 128)), static_cast<int>(std::floor(at<float>(o, O_Y) / 128))});
+    });
+    std::vector<LakeCell> cells;
+    LakeGround pixels;
+    if (!squares.empty()) {
+        for (const auto& c : g_grid_original)
+            if (c.first.first < grid_width() && c.first.second < grid_height() && ground_cell(c.first.first, c.first.second) != c.second)
+                cells.push_back({c.first.first, c.first.second, c.second});
+        int w, h;
+        float left, top;
+        ground_frame(w, h, left, top);
+        pixels = ground_lake_pixels([&](int px, int py) {
+            const float sx = px + left + 0.5f, sy = py + top + 0.5f;
+            for (const auto& l : squares)
+                if (l.second.count(tile_square(sx, sy, l.first))) return true;
+            return false;
+        });
+    }
+    if (cells.empty() && pixels.index.empty()) {
+        if (DeleteFileA(file.c_str())) patch::log("lakes: nothing under a lake of %s - %s deleted", map.c_str(), file.c_str());
+        return;
+    }
+    // the pixels as runs of neighbours (a lake's rows), their depth as runs of one value
+    std::string runs, depth, colour;
+    uint32_t n_runs = 0;
+    for (size_t k = 0; k < pixels.index.size();) {
+        size_t e = k + 1;
+        while (e < pixels.index.size() && pixels.index[e] == pixels.index[e - 1] + 1) ++e;
+        put32(runs, pixels.index[k]);
+        put32(runs, static_cast<uint32_t>(e - k));
+        ++n_runs;
+        k = e;
+    }
+    uint32_t n_depth = 0;
+    for (size_t k = 0; k < pixels.height.size();) {
+        size_t e = k + 1;
+        while (e < pixels.height.size() && e - k < 65535 && pixels.height[e] == pixels.height[k]) ++e;
+        put16(depth, pixels.height[k]);
+        put16(depth, static_cast<uint16_t>(e - k));
+        ++n_depth;
+        k = e;
+    }
+    for (uint16_t c : pixels.colour) put16(colour, c);
+    int pw, ph;
+    float left, top;
+    ground_frame(pw, ph, left, top);
+    std::string out(LAKES_MAGIC, 8);
+    put32(out, static_cast<uint32_t>(grid_width()));
+    put32(out, static_cast<uint32_t>(grid_height()));
+    put32(out, static_cast<uint32_t>(pw));
+    put32(out, static_cast<uint32_t>(ph));
+    const uint64_t gh = grid_hash(), ih = ground_hash();
+    put32(out, static_cast<uint32_t>(gh));
+    put32(out, static_cast<uint32_t>(gh >> 32));
+    put32(out, static_cast<uint32_t>(ih));
+    put32(out, static_cast<uint32_t>(ih >> 32));
+    put32(out, static_cast<uint32_t>(cells.size()));
+    for (const LakeCell& c : cells) {
+        put16(out, static_cast<uint16_t>(c.cx));
+        put16(out, static_cast<uint16_t>(c.cy));
+        put16(out, static_cast<uint16_t>(c.level));
+    }
+    put32(out, static_cast<uint32_t>(pixels.index.size()));
+    put32(out, n_runs);
+    out += runs;
+    put32(out, n_depth);
+    out += depth;
+    out += colour;
+    const std::string temp = file + ".saving";
+    FILE* f = nullptr;
+    if (fopen_s(&f, temp.c_str(), "wb") != 0) f = nullptr;
+    const bool written = f && std::fwrite(out.data(), 1, out.size(), f) == out.size();
+    if (f) std::fclose(f);
+    if (!written || !MoveFileExA(temp.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+        DeleteFileA(temp.c_str());
+        DeleteFileA(file.c_str());   // an old one would not match the map now: the map is loaded as before
+        patch::log("lakes: %s could not be written - the ground under its lakes is not kept", file.c_str());
+        return;
+    }
+    patch::log("lakes: %s written - %u cells and %u px under the lakes (%u bytes)", file.c_str(), static_cast<unsigned>(cells.size()),
+               static_cast<unsigned>(pixels.index.size()), static_cast<unsigned>(out.size()));
+}
+
+// When a map is loaded into the editor (editor.cpp, not on the way back from Run the level): <map>.lakes read and put back,
+// when it is there and matches the map.
+void edit_lakes_read() {
+    const char* level = at<const char*>(world(), W_LEVEL_FILE);
+    if (!level || !grid()) return;
+    const std::string file = lakes_file_of(level);
+    if (GetFileAttributesA(file.c_str()) == INVALID_FILE_ATTRIBUTES) return;
+    std::string data;
+    FILE* f = nullptr;
+    if (fopen_s(&f, file.c_str(), "rb") == 0 && f) {
+        char buf[65536];
+        size_t got;
+        while ((got = std::fread(buf, 1, sizeof buf, f)) > 0) data.append(buf, got);
+        std::fclose(f);
+    }
+    if (data.size() < 8 || data.compare(0, 8, std::string(LAKES_MAGIC, 8)) != 0) {
+        patch::log("lakes: %s is not a file of this version - not used", file.c_str());
+        return;
+    }
+    if (!ground_paintable(true)) return;
+    Reader r{data, 8};
+    const uint32_t gw = r.u32(), gh = r.u32(), pw = r.u32(), ph = r.u32();
+    uint64_t grid_h = r.u32();
+    grid_h |= static_cast<uint64_t>(r.u32()) << 32;
+    uint64_t image_h = r.u32();
+    image_h |= static_cast<uint64_t>(r.u32()) << 32;
+    int w, h;
+    float left, top;
+    ground_frame(w, h, left, top);
+    if (!r.ok || gw != static_cast<uint32_t>(grid_width()) || gh != static_cast<uint32_t>(grid_height()) || pw != static_cast<uint32_t>(w) ||
+        ph != static_cast<uint32_t>(h) || grid_h != grid_hash() || image_h != ground_hash()) {
+        patch::log("lakes: %s does not match the map (changed since it was written) - not used, the map is as it is", file.c_str());
+        return;
+    }
+    std::vector<LakeCell> cells(r.u32());
+    for (LakeCell& c : cells) {
+        c.cx = r.u16();
+        c.cy = r.u16();
+        c.level = static_cast<short>(r.u16());
+    }
+    LakeGround pixels;
+    const uint32_t n = r.u32(), n_runs = r.u32();
+    for (uint32_t k = 0; k < n_runs && r.ok; ++k) {
+        const uint32_t from = r.u32(), len = r.u32();
+        for (uint32_t i = 0; i < len && pixels.index.size() < n; ++i) pixels.index.push_back(from + i);
+    }
+    const uint32_t n_depth = r.u32();
+    for (uint32_t k = 0; k < n_depth && r.ok; ++k) {
+        const uint16_t v = r.u16(), count = r.u16();
+        for (uint32_t i = 0; i < count && pixels.height.size() < n; ++i) pixels.height.push_back(v);
+    }
+    for (uint32_t k = 0; k < n && r.ok; ++k) pixels.colour.push_back(r.u16());
+    if (!r.ok || pixels.index.size() != n || pixels.height.size() != n || pixels.colour.size() != n) {
+        patch::log("lakes: %s is cut short - not used", file.c_str());
+        return;
+    }
+    for (const LakeCell& c : cells)
+        if (c.cx < grid_width() && c.cy < grid_height()) g_grid_original.emplace(rail::Cell{c.cx, c.cy}, c.level);
+    const int taken = ground_lake_take(pixels, cells);
+    patch::log("lakes: %s read - the ground under the lakes as before them: %u cells, %d px", file.c_str(),
+               static_cast<unsigned>(cells.size()), taken);
 }
