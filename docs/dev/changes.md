@@ -2721,6 +2721,10 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       level: up to 15 levels under a hill, over a pit, and the lake's squares there kept their tiles. Now the pixels it
       went over are laid on the ground they show; `tools\ground_fuzz.py` runs random series of the ground and liquid
       tools in the test rig and checks the depth, the effects' marks, the eraser, stretched texture and undo/redo.
+  269. The heights' contour lines in the editor are whole rings on steep sides too (editor-ground.md "Reading the
+      heights"): a dash for every contour two cells cross, at its own level, instead of one at the pair's mean height,
+      which broke the rings and drew double stairs along the seam of a hollow dug in several strokes (the maintainer,
+      2026-12-10). Only the lines drawn over the view change; the ground was right.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

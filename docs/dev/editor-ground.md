@@ -357,9 +357,16 @@ end. Checked: a ramp dragged from 400,200 to 600,300 and down onto the bar, let 
   begins, now named in the status line ("flatten to level 92"): begun on the track it gives a plateau
   at the track's level - the way to put a line and its factory on a hill: lay the line up its ramps
   (Track tool PgUp, 11 levels each), raise the ground around the top, flatten it starting on the track.
-- *Reading the heights.* Contour lines every 4 levels over the whole view (a dash where two
-  neighbouring cells are on two sides of a level, at their height, coloured blue - green - red by it,
-  every 20 levels brighter), always with the Ground height tool and with any tool after H.
+- *Reading the heights.* Contour lines every 4 levels over the whole view, always with the Ground height
+  tool and with any tool after H: between two neighbouring cells' middles a dash for every level of 4 the
+  ground crosses there, where it crosses it (the ground taken linear between the middles) and drawn at
+  that level, coloured blue - green - red by it, every 20 levels brighter; on a pair crossing more than 24
+  (a cliff) only every 20th. Until 2026-12-11 a pair had one dash, at the pair's mean height: a steep side
+  showed one ring of several, at a height none of them has, so the rings broke where a slope steepened and
+  stood in double stairs along the seam of a hollow dug in several strokes - the maintainer's report of
+  2026-12-10, which looked like seams in the ground; the picture and its depth there were right (the rig:
+  touching and overlapping hollows, a hollow beside a hill, a hollow widened piece by piece, on painted
+  ground and under a sheet - the depth 0 px off the GRID, undo, redo, save and load the same bytes).
 - *The ground under the cursor* (`map_point`, used by the brush, placing, the Track tool's start and
   the decals) is the ground point nearest to the viewer whose y - z reaches the cursor, searched down
   the column as far as its highest cell allows; it was two guesses from the flat ground, which on a

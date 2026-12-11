@@ -17167,23 +17167,38 @@ void draw_contours() {
     const int cx1 = (std::min)(gw - 2, static_cast<int>((v.r + cam_x) / 8) + 1);
     const int cy0 = (std::max)(0, static_cast<int>(std::floor((v.t + cam_y) / 8)) - 1);
     const int cy1 = (std::min)(gh - 2, static_cast<int>((v.b + cam_y + MAX_Z) / 8) + 1);
-    auto band = [](int z) { return z >= 0 ? z / CONTOUR : -((-z + CONTOUR - 1) / CONTOUR); };
-    auto line = [&](int a, int b, float sx, float sy, bool vertical) {
-        if (band(a) == band(b)) return;
-        if (sx < v.l || sx > v.r || sy < v.t || sy > v.b) return;
-        const int top = (std::max)(a, b);
-        const bool major = band(top) * CONTOUR % CONTOUR_MAJOR == 0;
-        const float along = 4.5f, across = major ? 1.0f : 0.75f;
-        const uint32_t argb = (major ? 0xd0000000u : 0x90000000u) | (major ? 0xfff0c0 : level_colour(top));
-        if (vertical) fill(graphics(), nullptr, sx - across, sy - along, sx + across, sy + along, argb);
-        else fill(graphics(), nullptr, sx - along, sy - across, sx + along, sy + across, argb);
+    // every contour the ground crosses between two cells' middles gets its own dash, where the ground (linear between
+    // the middles) is at its level and drawn at that level: on a steep side many close rings. One dash a pair of cells
+    // at the pair's mean height (until 2026-12-11) broke the rings where the slope steepened - a step of 20 levels
+    // between two cells showed one contour of its five, at a height none of them has - and the dashes of the sides of a
+    // hollow dug in several strokes stood in double stairs along the strokes' seam
+    constexpr int MAX_CROSSED = 24;   // more on one pair (a cliff): only every 20th level
+    auto line = [&](int a, int b, float mx, float my, bool across_x) {
+        if (a == b) return;
+        const int lo = (std::min)(a, b), hi = (std::max)(a, b);
+        const int first = (lo >= 0 ? lo / CONTOUR : -((-lo + CONTOUR - 1) / CONTOUR)) + 1;   // the first level over lo, of the 4s
+        const int count = hi >= first * CONTOUR ? (hi - first * CONTOUR) / CONTOUR + 1 : 0;
+        if (!count) return;
+        const bool majors_only = count > MAX_CROSSED;
+        for (int k = 0; k < count; ++k) {
+            const int level = (first + k) * CONTOUR;
+            const bool major = level % CONTOUR_MAJOR == 0;
+            if (majors_only && !major) continue;
+            const float t = static_cast<float>(level - a) / static_cast<float>(b - a);   // 0 at a's middle, 1 at b's
+            const float sx = mx + (across_x ? 8 * t : 0) - cam_x, sy = my + (across_x ? 0 : 8 * t) - level - cam_y;
+            if (sx < v.l || sx > v.r || sy < v.t || sy > v.b) continue;
+            const float along = 4.5f, across = major ? 1.0f : 0.75f;
+            const uint32_t argb = (major ? 0xd0000000u : 0x90000000u) | (major ? 0xfff0c0 : level_colour(level));
+            if (across_x) fill(graphics(), nullptr, sx - across, sy - along, sx + across, sy + along, argb);
+            else fill(graphics(), nullptr, sx - along, sy - across, sx + along, sy + across, argb);
+        }
     };
     for (int cy = cy0; cy <= cy1; ++cy)
         for (int cx = cx0; cx <= cx1; ++cx) {
             const int z = ground_cell(cx, cy), zr = ground_cell(cx + 1, cy), zd = ground_cell(cx, cy + 1);
-            // between this cell and the one to the right: a line across x; below: a line across y
-            line(z, zr, cx * 8 + 8 - cam_x, cy * 8 + 4 - (z + zr) / 2.0f - cam_y, true);
-            line(z, zd, cx * 8 + 4 - cam_x, cy * 8 + 8 - (z + zd) / 2.0f - cam_y, false);
+            // from this cell's middle to the right one's: dashes across x; to the one below: across y
+            line(z, zr, cx * 8 + 4.0f, cy * 8 + 4.0f, true);
+            line(z, zd, cx * 8 + 4.0f, cy * 8 + 4.0f, false);
         }
 }
 
