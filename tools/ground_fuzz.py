@@ -30,6 +30,7 @@ exports are checked offline:
             should give the map back exactly (the eraser, the sheet, FLATTEN's GRID) fails when it does not
 
     python tools/ground_fuzz.py run --game build\X [--seeds 1-5] [--steps 30] [--name fuzz] [--timeout 60] [--weights ..]
+    python tools/ground_fuzz.py run --dense --game build\X --seeds 21 --steps 45 [--name dense]   (see "the dense scenario")
     python tools/ground_fuzz.py check <folder of a run>
     python tools/ground_fuzz.py steps --seed 3 [--steps 30] [--weights ..]   (prints the seed's steps, for a run by hand)
     python tools/ground_fuzz.py minimise --game build\X --seed 3 [--steps 30] [--name fuzzmin] [--tries 20] [--weights ..]
@@ -429,6 +430,229 @@ def plan_clean(seed, scribbles):
         ways.append((what, way))
     out.append(("cleaned", c.save, "cleaned " + json.dumps(ways)))
     return out
+
+
+# ---- the dense scenario: every tool, one over another, on the same few places ----
+#
+# The real faults of the eraser came where the tools overlap - ground height, then Paint, then a liquid, then the
+# eraser over the same place -, and a plain run spreads its steps over the map and seldom does that. `--dense` keeps a
+# seed's steps in three fields: A on flat ground, B on the slopes of a hill laid before the clean map's checkpoint, C over
+# the map's bottom right corner. Each step picks a field (the last one again more often than not) and a place in it (one
+# of the field's last places more often than not), so a place gets several different tools on it and the same tool
+# again. A checkpoint follows every step (depth, marks, paint, ...); a third of the steps are taken back at once by the
+# tool's own way back and compared with the map before them (reverse); then everything is cleaned with the tools, the
+# newest first, against the clean map (cleaned), and Ctrl+Z goes the whole way back (whole). A failing checkpoint
+# writes the shortest series that should give it again (the new map, the field's own steps before it, the failing step:
+# the fields do not touch) into the run's folder, `repro_<seed>_<step>.txt`; the run's `dense.md` counts, by tool, how
+# often it was used and how often it left something.
+
+FIELDS = {"A": (200, 150, 480, 400), "B": (560, 220, 840, 500), "C": (800, 560, 1040, 784)}   # screen at view 0, 0
+HILL_B = (700, 360)   # the hill whose slopes field B is on
+DENSE_GROUPS = {}     # seed -> [(group, field, tool)] for each action of its plan
+HEIGHT_SIZE_STEPS = 6   # the height brush's radius for the cleaning, in cells (8 px; the editor's 0-12, 2 at start)
+
+
+def at(button, x, y, wait=1):
+    """A click (k left, p right) at a point of the picture; past the screen's edge or under the bar in the moved view."""
+    if x <= 1000 and y <= BAR_TOP:
+        return f"{button}{x:.0f}:{y:.0f}@{wait}"
+    v = EDGE_VIEW
+    return f"V{v}:{v}@2,{button}{x - v:.0f}:{y - v:.0f}@{wait},V0:0@2"
+
+
+def height_brush(size, hard=True):
+    """The height brush at a known size and edge, whatever it was (the smallest first), at full strength."""
+    return ",".join([f"k{HEIGHT_ROW['size-']}:659@1"] * 13 + [f"k{HEIGHT_ROW['size+']}:659@1"] * size +
+                    [f"k{HEIGHT_ROW['strength+']}:659@1"] * 5 + [f"k{HEIGHT_ROW['hard' if hard else 'soft']}:659@1"])
+
+
+def flatten_over(box, level_point=(40, 40), repair=False):
+    """FLATTEN (at the level Alt+click takes at `level_point`, untouched ground of the new map's level) in rows over a
+    box of the picture, a little more below it (lowered ground is drawn lower on the screen); REPAIR over it after."""
+    x0, y0, x1, y1 = box
+    rows = range(int(max(16, y0 - 60)), int(y1 + 120), 40)   # the brush 48 px round
+    xs = (max(16, x0 - 60), x1 + 60)
+    strokes = ",".join(drag("l", f"{xs[0]:.0f}:{y:.0f}-{xs[1]:.0f}:{y:.0f}") for y in rows)
+    s = (f"k{TOOLS['height']}:698@1,k{HEIGHT_MODES['flatten']}:659@1,{height_brush(HEIGHT_SIZE_STEPS)},"
+         f"K18,k{level_point[0]}:{level_point[1]}@1,U18@1,{strokes}")
+    if repair:
+        s += f",k{HEIGHT_MODES['repair']}:659@1,{strokes}"
+    return s
+
+
+def plan_dense(seed, steps):
+    """The dense scenario's actions (see above); DENSE_GROUPS[seed] says each action's step, field and tool."""
+    r = random.Random(seed * 104729 + 3)
+    c = Context(seed)
+    out, groups = [], []
+
+    def add(group, field, tool, actions):
+        out.extend(actions)
+        groups.extend([(group, field, tool)] * len(actions))
+
+    hill = (f"k{TOOLS['height']}:698@1,k{HEIGHT_MODES['raise']}:659@1,{height_brush(10, hard=False)},"
+            + ",".join([at("k", *HILL_B)] * 6))
+    add(0, "", "new", [("new", f"Nfz{seed}:20:1024:768:70@6,V0:0@2,{c.save}", "base"),
+                       ("hill for B", hill, None), c.checkpoint("clean")])
+    places = {f: [] for f in FIELDS}
+    done = []   # (field, tool, what, its way back's steps)
+    field = r.choice(list(FIELDS))
+    for g in range(1, steps + 1):
+        if r.random() > 0.6:
+            field = r.choice(list(FIELDS))
+        x0, y0, x1, y1 = FIELDS[field]
+        if places[field] and r.random() < 0.75:
+            px, py = r.choice(places[field][-4:])
+        else:
+            px, py = r.randint(x0, x1), r.randint(y0, y1)
+            if field == "C" and px < 1020 and py < 764 and r.random() < 0.5:   # over the edge itself, often
+                px, py = r.choice([(r.randint(1000, 1040), py), (px, r.randint(744, 784))])
+        places[field].append((px, py))
+        a, n = r.uniform(0, 2 * math.pi), r.randint(40, 200)
+        cl = lambda v, lo, hi: max(lo, min(hi, v))
+        seg = (f"{cl(px - n / 2 * math.cos(a), 16, 1040):.0f}:{cl(py - n / 2 * math.sin(a), 16, 784):.0f}-"
+               f"{cl(px + n / 2 * math.cos(a), 16, 1040):.0f}:{cl(py + n / 2 * math.sin(a), 16, 784):.0f}")
+        sx0, sy0, sx1, sy1 = segment(seg)
+        box = (min(sx0, sx1) - c.radius, min(sy0, sy1) - c.radius, max(sx0, sx1) + c.radius, max(sy0, sy1) + c.radius)
+        kinds = ["height", "paint", "water", "rekind", "two liquids", "eraser", "sheet", "repair"]
+        what = r.choices(kinds, [5, 5, 4, 1, 1, 2, 1, 0 if field == "B" else 1])[0]   # B: no way back to its slopes for REPAIR
+        tag, back = "point", None
+        if what == "height":
+            modes = ["raise", "lower"] if field == "B" else ["raise", "lower", "flatten", "smooth", "ramp", "rough"]
+            mode = r.choice(modes)
+            size = r.randint(1, 8)
+            hb = f"k{TOOLS['height']}:698@1,k{HEIGHT_MODES['raise' if mode == 'lower' else mode]}:659@1,{height_brush(size, r.random() < 0.5)}"
+            if mode in ("raise", "lower"):
+                clicks = r.randint(1, 3)
+                b, other = ("k", "p") if mode == "raise" else ("p", "k")
+                s = hb + "," + ",".join([at(b, px, py)] * clicks)
+                back = hb + "," + ",".join([at(other, px, py)] * clicks)   # the other button, as many clicks
+                tool = f"height {mode}"
+                hbox = (px - 60, py - 60, px + 60, py + 60)
+            else:
+                if mode == "flatten":   # at a level taken somewhere in the field
+                    hb += f",K18,{at('k', r.randint(x0, x1), r.randint(y0, y1))},U18@1"
+                s = hb + "," + drag("l", seg)
+                tool = f"height {mode}"
+                hbox = box
+            clean = back if field == "B" else flatten_over(hbox, repair=r.random() < 0.3)
+            if field != "B" and mode not in ("raise", "lower"):
+                back = None   # no exact way back of its own
+        elif what == "repair":
+            s = f"k{TOOLS['height']}:698@1,k{HEIGHT_MODES['repair']}:659@1,{height_brush(r.randint(1, HEIGHT_SIZE_STEPS))},{drag('l', seg)}"
+            tool, clean = "repair", (None if field == "B" else flatten_over(box))
+        elif what == "paint":
+            texture = r.randint(0, 23)
+            s = [f"k{TOOLS['paint']}:698@1", f"k{165 + 20 * texture}:659@1"]
+            for _ in range(r.randint(0, 3)):
+                b = r.choice(["size-", "size+", "strength-", "strength+"])
+                s.append(f"k{PAINT_ROW[b]}:618@1")
+                c.press(b)
+            hard = r.random() < 0.5
+            button = "l" if r.random() < 0.8 else "b"
+            s += [f"k{PAINT_ROW['hard' if hard else 'soft']}:618@1", drag(button, seg)]
+            s = ",".join(s)
+            meta = {"path": seg, "radius": c.radius, "strength": c.strength, "hard": hard, "button": button, "texture": texture}
+            tag = "paint " + json.dumps(meta)
+            tool = f"paint {'hard' if hard else 'soft'}{' right' if button == 'b' else ''}"
+            # the way back and the cleaning: the HARD right button, a little wider, twice (a soft one leaves a rim by nature)
+            wide = [f"k{PAINT_ROW['size+']}:618@1"] * 3
+            back = clean = (f"k{TOOLS['paint']}:698@1,k{PAINT_ROW['hard']}:618@1," + ",".join(wide) + "," +
+                            drag("b", seg) + "," + drag("b", seg) + "," + ",".join([f"k{PAINT_ROW['size-']}:618@1"] * 3))
+            for _ in range(3):
+                c.press("size+")
+            for _ in range(3):
+                c.press("size-")
+        elif what in ("water", "rekind", "two liquids"):
+            ka, kb = r.sample(list(WATER_KINDS), 2)
+            w = f"k{TOOLS['water']}:698@1"
+            s = f"{w},k{WATER_KINDS[ka]}:659@1,{drag('l', seg)}"
+            if what == "rekind":
+                s += f",k{WATER_KINDS[kb]}:659@1,{drag('l', seg)}"
+            elif what == "two liquids":   # another kind across it
+                cross = (f"{cl(px - n / 2 * math.sin(a), 16, 1040):.0f}:{cl(py + n / 2 * math.cos(a), 16, 784):.0f}-"
+                         f"{cl(px + n / 2 * math.sin(a), 16, 1040):.0f}:{cl(py - n / 2 * math.cos(a), 16, 784):.0f}")
+                s += f",k{WATER_KINDS[kb]}:659@1,{drag('l', cross)}"
+                seg = f"{seg};{cross}"
+            tool = "water" if what == "water" else what
+            parts = seg.split(";")
+            back = clean = f"{w},107,107,107,107," + ",".join(drag("b", p) for p in parts) + ",109,109,109,109"
+        elif what == "eraser":
+            s = f"k{TOOLS['water']}:698@1,{drag('b', seg)}"
+            tool, clean = "eraser", None
+        else:   # a sheet
+            kind = r.choice(list(SHEET_KINDS))
+            xa, ya = min(px, x1 - 60), min(py, y1 - 60)
+            xb, yb = min(x1, xa + r.randint(60, 200)), min(y1, ya + r.randint(60, 160))
+            s = f"k{TOOLS['region']}:698@1,k{SHEET_KINDS[kind]}:659@1,{drag('l', f'{xa}:{ya}-{xb}:{yb}')}"
+            back = clean = (f"k{TOOLS['region']}:698@1,k{SHEET_KINDS[kind]}:659@1,K16,"
+                            f"{drag('l', f'{xa - 8}:{ya - 8}-{xb + 8}:{yb + 8}')},U16@1")
+            tool = f"sheet {kind}"
+        label = f"[{field}] {tool}"
+        if back and r.random() < 0.33:
+            add(g, field, tool, [(label, s, None), c.checkpoint(tag), (f"[{field}] {tool}: way back", back, None),
+                                 c.checkpoint("reverse2 " + json.dumps({"kind": "way back", "what": tool}))])
+            continue   # taken back: nothing to clean
+        add(g, field, tool, [(label, s, None), c.checkpoint(tag)])
+        done.append((field, tool, clean))
+    add(steps + 1, "", "end", [c.checkpoint("scribbled")])
+    ways = []
+    for field, tool, clean in reversed(done):
+        if clean:
+            add(steps + 2, field, "clean", [(f"clean [{field}] {tool}", clean, None)])
+            ways.append((f"[{field}] {tool}", "its way back" if not tool.startswith(("height", "repair")) or field == "B" else "FLATTEN"))
+    add(steps + 3, "", "end", [("cleaned", c.save, "cleaned " + json.dumps(ways)),
+                               ("undo all", "K17,r90:900,U17@8", None), c.checkpoint("whole-undo"),
+                               ("redo all", "K17,r89:900,U17@8", None), c.checkpoint("whole-redo")])
+    DENSE_GROUPS[seed] = groups
+    return out
+
+
+def dense_repro(seed, actions, groups, k):
+    """The shortest series that should give the failure at action k again: the new map and the hill, every earlier step's
+    actions of the same field (no checkpoints), and the failing step's own actions up to k."""
+    g, field, _ = groups[k]
+    keep = []
+    for i, (a, gr) in enumerate(zip(actions[: k + 1], groups)):
+        if gr[0] == 0 or gr[0] == g or (gr[1] == field and a[0] != "checkpoint"):
+            keep.append(a)
+    return keep
+
+
+def dense_report(failures, p, folder):
+    """The run's dense.md: by seed and tool, the uses, the checkpoints that failed after it, the largest number in their
+    findings; and the files of the shortest series, one for each failing step."""
+    rows = ["| seed | tool | used | left something | largest (px / cells) |", "|---|---|---|---|---|"]
+    repros = []
+    for seed, info in p["seeds"].items():
+        groups = info.get("groups")
+        if not groups:
+            continue
+        actions = info["actions"]
+        used, bad, worst = {}, {}, {}
+        for i, (g, field, tool) in enumerate(groups):
+            if actions[i][0] != "checkpoint" and tool not in ("new", "end"):
+                used[tool] = used.get(tool, 0) + 1
+        seen = set()
+        for k, what in failures.get(seed, []):
+            g, field, tool = groups[k]
+            if (g, tool) in seen or tool in ("new", "end"):
+                continue
+            seen.add((g, tool))
+            bad[tool] = bad.get(tool, 0) + 1
+            worst[tool] = max([worst.get(tool, 0)] + [int(n) for n in re.findall(r"\d+", what.split(":", 1)[-1])][:1])
+            keep = dense_repro(int(seed), actions, groups, k)
+            name = f"repro_{seed}_{k:03d}.txt"
+            text = steps_of(int(seed), keep)[0]
+            open(os.path.join(folder, name), "w").write(
+                f"# seed {seed}, step {k} [{field}] {tool}: {what}\n# " + " | ".join(a for a, s, c in keep if a != "checkpoint") +
+                "\n# not run again: the field's steps alone should give it (the fields do not touch)\n" + text + "\n")
+            repros.append(f"{name}: [{field}] {tool}: {what}")
+        for tool in sorted(used):
+            rows.append(f"| {seed} | {tool} | {used[tool]} | {bad.get(tool, 0)} | {worst.get(tool, '')} |")
+    text = "\n".join(rows) + "\n\nshortest series:\n" + "\n".join(repros or ["(none)"]) + "\n"
+    print("\nby tool, in the dense fields:\n" + text)
+    open(os.path.join(folder, "dense.md"), "w").write(text)
 
 
 def steps_of(seed, actions):
@@ -836,7 +1060,7 @@ def whole_check(st):
         st.memo["base"] = st.zip   # the new map: the history's start
     if st.tag == "base":
         st.memo["base"] = st.zip
-    if st.tag == "end":
+    if st.tag == "end" or st.tag.startswith("cleaned "):
         st.memo["end"] = st.zip
     if st.tag == "whole-undo" and "base" in st.memo:
         d = differences(st.zip, st.memo["base"], st)
@@ -857,15 +1081,20 @@ def reverse_check(st):
     if st.tag == "rev-base":
         st.memo["rev-base"] = st.zip
         return []
-    if not st.tag.startswith("reverse ") or "rev-base" not in st.memo:
+    exports = st.memo.get("exports", [])
+    if st.tag.startswith("reverse2 ") and len(exports) >= 3:   # the dense steps': the export before the step's own
+        base = exports[-3]
+    elif st.tag.startswith("reverse ") and "rev-base" in st.memo:
+        base = st.memo.pop("rev-base")
+    else:
         return []
     meta = json.loads(st.tag.partition(" ")[2])
-    d = differences(st.zip, st.memo.pop("rev-base"), st)
+    d = differences(st.zip, base, st)
     REVERSED.append((st.seed, st.step, meta["what"], meta["kind"]) + d)
     # exact by design: the eraser over a lake of this session (the ground under it given back), a sheet taken away, the
     # GRID after FLATTEN at the ground's level; the right button takes the paint away but keeps the ground's light as it
     # is, and FLATTEN's picture is drawn again: their numbers go to the table only
-    if meta["kind"] in ("eraser", "sheet away") and any(d):
+    if meta["kind"] in ("eraser", "sheet away", "way back") and any(d):
         return [f"reverse: {meta['what']} taken back by the {meta['kind']} differs from before it by {d[0]} colour px, {d[1]} depth px, {d[2]} GRID cells, {d[3]} objects"]
     if meta["kind"] == "flatten" and d[2]:
         return [f"reverse: FLATTEN to the ground's level left {d[2]} GRID cells off"]
@@ -891,6 +1120,7 @@ def check_run(folder, quiet=False):
             st.grid, st.objs, (st.w, st.h), st.H, st.colour = read_state(d)
             st.tag, st.zip, st.prev, st.memo, st.work, st.seed, st.step = tag, z, prev, memo, work, seed, k
             st.depth = depths[at] if at < len(depths) else None
+            memo.setdefault("exports", []).append(z)
             st.label_before = info["actions"][k - 1][0] if k else None
             at += 1
             found = [f for c in CHECKS for f in c(st)]
@@ -953,6 +1183,8 @@ def run(game, seeds, steps, name, timeout, weights=None, actions_of=None):
         text, exports = steps_of(seed, actions)
         all_steps.append(text)
         info[str(seed)] = {"actions": actions, "exports": exports}
+        if seed in DENSE_GROUPS:
+            info[str(seed)]["groups"] = DENSE_GROUPS[seed]
     maps = ";".join(f"maps\\fz{s}" for s in seeds)
     out = rig(game, name, ",".join(all_steps), timeout, maps)
     os.makedirs(out, exist_ok=True)
@@ -992,8 +1224,10 @@ def main():
     a = sub.add_parser("run"); a.add_argument("--game", required=True); a.add_argument("--seeds", default="1-5")
     a.add_argument("--steps", type=int, default=30); a.add_argument("--name", default="fuzz"); a.add_argument("--timeout", type=int, default=60)
     a.add_argument("--clean", action="store_true", help="the scribble-and-clean scenario (plan_clean): --steps scribbles a seed")
+    a.add_argument("--dense", action="store_true", help="every tool one over another in three small fields (plan_dense): --steps steps a seed")
     c = sub.add_parser("check"); c.add_argument("folder")
     s = sub.add_parser("steps"); s.add_argument("--seed", type=int, required=True); s.add_argument("--steps", type=int, default=30)
+    s.add_argument("--dense", action="store_true")
     m = sub.add_parser("minimise"); m.add_argument("--game", required=True); m.add_argument("--seed", type=int, required=True)
     m.add_argument("--steps", type=int, default=30); m.add_argument("--name", default="fuzzmin"); m.add_argument("--tries", type=int, default=20)
     m.add_argument("--timeout", type=int, default=20)
@@ -1001,17 +1235,20 @@ def main():
         x.add_argument("--weights", default="", help="name=weight,... (the steps: " + ", ".join(STEPS) + "; 0 leaves one out)")
     o = ap.parse_args()
     if o.cmd == "steps":
-        print(steps_of(o.seed, plan(o.seed, o.steps, weights_of(o.weights)))[0])
+        print(steps_of(o.seed, plan_dense(o.seed, o.steps) if o.dense else plan(o.seed, o.steps, weights_of(o.weights)))[0])
         return 0
     if o.cmd == "minimise":
         return minimise(o.game, o.seed, o.steps, o.name, o.tries, o.timeout, weights_of(o.weights))
     if o.cmd == "run":
-        clean = getattr(o, "clean", False)
-        folder = run(o.game, seeds_of(o.seeds), o.steps, o.name, o.timeout, weights_of(o.weights),
-                     actions_of=(lambda seed: plan_clean(seed, o.steps)) if clean else None)
+        actions_of = ((lambda seed: plan_dense(seed, o.steps)) if o.dense else
+                      (lambda seed: plan_clean(seed, o.steps)) if o.clean else None)
+        folder = run(o.game, seeds_of(o.seeds), o.steps, o.name, o.timeout, weights_of(o.weights), actions_of=actions_of)
     else:
         folder = o.folder
-    return report(*check_run(folder), folder)
+    failures, p = check_run(folder)
+    if any(i.get("groups") for i in p["seeds"].values()):
+        dense_report(failures, p, folder)
+    return report(failures, p, folder)
 
 
 if __name__ == "__main__":
