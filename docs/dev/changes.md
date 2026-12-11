@@ -2712,6 +2712,13 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       and only to a train of their own army. U and Shift+U are gone, the panel's UNCOUPLE and COUPLE rows became one
       COUPLING (C) row, the selected train shows its couplings, and a train's order now follows one rule (joined: the
       staying train's; apart or a car deleted: the part with the locomotive) instead of the car that happened to hold it.
+      Checked in the test rig on 2026-12-11 on a curve, across a switch, on tracks 25 to 100 px apart, past the map's
+      edge, after R and E and with six kinds of order through save, load and Run the level; that mended four things. A
+      train on a switch's branch joins one on the stem: when the engine refuses to lay the brought train the way the
+      switch is set, the staying train is laid behind it instead, with the same result. A car clicked onto one of two
+      tracks 25 px apart stays on that track, not at the end of the other one's train. A car lying wholly within one
+      diagonal link (longer than a car) sees a train behind either of its ends. And C names "another track" only for
+      a train not met along the rails from either end of the selected train.
   267. The Water tool's eraser leaves the ground under a Region tool's sheet as it is (editor-ground.md "Sheets of
       water and lava"; the maintainer, 2026-12-10). It raised the ground under the sheet as if it were a lake's bed
       and painted the land's colours over it; now it takes the sheet's squares the brush went over and nothing else.
