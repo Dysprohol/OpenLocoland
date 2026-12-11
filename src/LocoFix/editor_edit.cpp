@@ -65,6 +65,7 @@
 #include "unit_state.h"
 #include "ground.h"
 #include "mirrored.h"
+#include "target_mark.h"
 #include "mods.h"
 #include "shadow_bake.h"
 #include "rail_net.h"
@@ -473,6 +474,7 @@ struct State {
     int frozen = -1;
     // drawn turned over left to right (mirrored.h): the mirror of an object whose pictures have no mirrored look
     bool mirrored = false;
+    int goal_target = 0;   // a target of WIN CONDITIONS (target_mark.h), 0 none
     // its shadow baked into the ground's picture (shadow_bake.h, "baked shadows" below)
     bool baked = false;
     // a polar rat's route (rat_route_code), -1 none
@@ -694,6 +696,7 @@ State state_of(uint8_t* o) {
     }
     s.frozen = frozen::held(o);
     s.mirrored = mirrored::is(o);
+    s.goal_target = target_mark::kind(o);
     s.baked = shadow_bake::is(o);
     s.rat = rat_route_code(o);
     if (nvid_of(o) == VID_DEPOT) {
@@ -827,6 +830,7 @@ void apply(uint8_t* o, const State& s) {
         unit_state::set(o, s.life, s.shells);
     if (s.present && s.frozen != frozen::held(o)) frozen::hold(o, s.frozen);
     if (s.present && s.mirrored != mirrored::is(o)) mirrored::set(o, s.mirrored);
+    if (s.present && s.goal_target != target_mark::kind(o)) target_mark::set(o, s.goal_target);
     if (s.present && s.baked != shadow_bake::is(o)) shadow_bake::set(o, s.baked);
     if (s.present && s.rat >= 0 && s.rat != rat_route_code(o)) give_rat_route_code(o, s.rat);   // its route, from where it stands (a save moves it along)
     if (s.present && s.factory && state_of(o).items != s.items) {
@@ -14159,6 +14163,7 @@ void paste_at(const Copy& copy, float x, float y, const UiText& what, Aim aim) {
         st.x = px, st.y = py, st.z = pz;
         st.present = true;
         st.car = false;
+        st.goal_target = 0;   // a copy is no target of WIN CONDITIONS (target_mark.h)
         if (!copy.baked_known) st.baked = bake_new(o);   // from an editor that did not say: as a new object
         else if (st.baked && !ground_paintable(true)) st.baked = false;   // no picture to bake into: its own shadow
         apply(o, st);
@@ -16777,6 +16782,8 @@ void check_track_start() {
                 car.x, car.y);
         patch::log("edit: check the track: the car to bring's exit %d,%d - %d,%d is closed by a red light", car.x, car.y, car.lx, car.ly);
     }
+    std::string mission_targets_problem();   // editor_mission_panel.cpp: DESTROY / DEFEND THE TARGETS with no target left
+    if (const std::string targets = mission_targets_problem(); !targets.empty()) message_by([&] { return targets; });
     // a push line with no way between its ends: the game leaves it out; the first one shown
     POINT pl{};
     if (const int ways = edit_push_lines_no_way(&pl)) {
@@ -23058,6 +23065,7 @@ void __fastcall DrawScene_editor(void* g, void* edx, int draw) {
     }
     g_frame_times.scene += ground_clock() - began;
     if (draw && !held) delivery_mark_scene();   // the car to bring's flag over a level that runs
+    if (held) target_mark_draw();   // WIN CONDITIONS' targets: their rings over the objects (target_mark.cpp)
     const soft::Window soft_window;   // the overlay's software pictures without a lock (fix 61)
     if (held) {
         ++g_frame_times.frames;
@@ -25822,3 +25830,7 @@ void edit_lakes_read() {
     patch::log("lakes: %s read - the ground under the lakes as before them: %u cells, %d px (%.0f ms with the picture read)", file.c_str(),
                static_cast<unsigned>(cells.size()), taken, lakes_ms(t0));
 }
+
+// editor_mission_panel.cpp, WIN CONDITIONS' TAKE THE SELECTED: the objects selected now (a selection of several's roots,
+// or the one selected).
+std::vector<uint8_t*> edit_selected_objects() { return selected_roots(); }
