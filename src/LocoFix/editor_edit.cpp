@@ -17388,7 +17388,10 @@ void draw_contours() {
     const int cx0 = (std::max)(0, static_cast<int>(std::floor((v.l + cam_x) / 8)) - 1);
     const int cx1 = (std::min)(gw - 2, static_cast<int>((v.r + cam_x) / 8) + 1);
     const int cy0 = (std::max)(0, static_cast<int>(std::floor((v.t + cam_y) / 8)) - 1);
-    const int cy1 = (std::min)(gh - 2, static_cast<int>((v.b + cam_y + MAX_Z) / 8) + 1);
+    // and the rows past the map whose ground is drawn over the frame: the last row's going on (frame_row), so the rings of
+    // a hill at the bottom edge run down to the frame; the pairs stopped at the last row but one, and the bottom's
+    // contours broke off a row over the map's edge (the maintainer, 2026-12-11)
+    const int cy1 = (std::min)(gh - 1 + MAX_Z / 8 + 1, static_cast<int>((v.b + cam_y + MAX_Z) / 8) + 1);
     // every contour the ground crosses between two cells' middles gets its own dash, where the ground (linear between
     // the middles) is at its level and drawn at that level: on a steep side many close rings. One dash a pair of cells
     // at the pair's mean height (until 2026-12-11) broke the rings where the slope steepened - a step of 20 levels
@@ -17417,10 +17420,12 @@ void draw_contours() {
     };
     for (int cy = cy0; cy <= cy1; ++cy)
         for (int cx = cx0; cx <= cx1; ++cx) {
-            const int z = ground_cell(cx, cy), zr = ground_cell(cx + 1, cy), zd = ground_cell(cx, cy + 1);
+            const int row = frame_row(cx, cy), right = frame_row(cx + 1, cy), below = frame_row(cx, cy + 1);
+            if (row < 0) continue;   // below the frame
+            const int z = ground_cell(cx, row);
             // from this cell's middle to the right one's: dashes across x; to the one below: across y
-            line(z, zr, cx * 8 + 4.0f, cy * 8 + 4.0f, true);
-            line(z, zd, cx * 8 + 4.0f, cy * 8 + 4.0f, false);
+            if (right >= 0) line(z, ground_cell(cx + 1, right), cx * 8 + 4.0f, cy * 8 + 4.0f, true);
+            if (below >= 0) line(z, ground_cell(cx, below), cx * 8 + 4.0f, cy * 8 + 4.0f, false);
         }
 }
 

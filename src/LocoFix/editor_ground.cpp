@@ -2206,6 +2206,7 @@ void ground_relief(const short* from, const short* to, int gw, int gh, int cx0, 
     const Grid lit_for{land ? g_shade.data() : to, gw, gh};
     const float map_h = static_cast<float>(gh) * 8;   // the ground's points are 0 <= y < map_h
     const int changed_x0 = cx0, changed_x1 = cx1;   // (rows_lo / rows_hi: of these columns)
+    const bool last_row = cy1 >= gh - 1;   // the map's last row changed: its ground goes on down to the frame (below)
     // the cells around the changed ones too: the heights between the middles and the light use them
     cx0 = (std::max)(0, cx0 - 2);
     cy0 = (std::max)(0, cy0 - 2);
@@ -2223,7 +2224,11 @@ void ground_relief(const short* from, const short* to, int gw, int gh, int cx0, 
             }
         }
     // the screen rows where the changed ground showed or shows now
-    const int s_lo = cy0 * 8 - z_max - 1, s_hi = (cy1 + 1) * 8 - z_min + 1;
+    // - and with the map's last row, every row down to the frame: below that row's ground the band shows it going on (the
+    // GRID read past the map is that row's, frame_row in editor_edit.cpp), as high as it stands. Drawn only down to the
+    // row's own ground, raised there it showed as a line - its edge - over the old band (the maintainer, 2026-12-11:
+    // "the bottom strip still cuts it off", only Ground height: Water and Paint draw what is under the cursor)
+    const int s_lo = cy0 * 8 - z_max - 1, s_hi = last_row ? (std::max)((cy1 + 1) * 8 - z_min + 1, gh * 8 - 1) : (cy1 + 1) * 8 - z_min + 1;
     const int y_start = s_hi + column_max + 1, y_end = s_lo + column_min - 1;
     // the first cell middle (8k + 4) above y_start: the walk steps from middle to middle by an integer
     // (in single precision, 8 * floor((ya - 4.0001f) / 8) + 4 gave ya itself from 2060 down the map -
@@ -2280,7 +2285,7 @@ void ground_relief(const short* from, const short* to, int gw, int gh, int cx0, 
                             zx = (std::max)({zx, a, b2});
                         }
                     band_lo = (std::max)(s_lo, r0 * 8 - zx - 1);
-                    band_hi = (std::min)(s_hi, (r1 + 1) * 8 - zn + 1);
+                    band_hi = r1 >= gh - 1 ? s_hi : (std::min)(s_hi, (r1 + 1) * 8 - zn + 1);   // the last row's: to the frame
                 }
             }
             if (band_hi < band_lo) continue;

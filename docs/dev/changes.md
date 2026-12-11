@@ -2838,15 +2838,6 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       button does, and a soft one over a soft trail left a rim round its line - 10,415 px of a 34,521 px trail after one
       pass, 7,348 after two -; it lays the original with a hard edge at full strength now, and EDGE and STRENGTH are for
       painting only.
-  303. the fort's gun turret and missile turret and the citadel's pirate missile turret are in the editor's
-      palette on their own (industry, pirates): placed by a free socket of a fort, a mining plant or a citadel
-      a gun goes into it as the host's panel puts it, anywhere else (or with Shift) it stands alone - selected,
-      turned, moved, copied and deleted by itself, and in the game it aims and fires like a fort's (editor-ground.md
-      "The object's panel, the guns' sockets, the palette").
-  301. a fort, a mining plant or a citadel placed in the editor has its guns in the sockets at once: they stood as
-      empty pits (the first picture of a gun rising out of the ground, which the editor never plays on) until the
-      map was loaded again, as did a gun set in a socket from the panel, pasted or placed alone (editor-ground.md
-      "The object's panel, the guns' sockets, the palette").
   296. The Water tool's eraser on a campaign terrain gives the ground back as it was (editor-ground.md "The ground under
       the lakes"). The picture of a campaign map's terrain has a relief of its own that does not follow the GRID; a lake
       laid there and taken away left part of its bed in the picture and 4 of its 8 tiles (since 268), bushes and paths
@@ -2858,6 +2849,17 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
   297. The Water tool's eraser takes a lake's splash region away when the lake goes, also where a sheet of another
       kind with the same splashes lies elsewhere at about its level (editor-ground.md "The map's frame"): a swamp drawn
       and taken away beside a far dark water sheet left its region (one object) behind.
+  299. WIN CONDITIONS: DESTROY THE TARGETS and THE TARGETS LOST, objects marked on the map to destroy or to defend,
+      any, all or a number of them (editor-mission.md "The targets"; help page 53).
+  301. a fort, a mining plant or a citadel placed in the editor has its guns in the sockets at once: they stood as
+      empty pits (the first picture of a gun rising out of the ground, which the editor never plays on) until the
+      map was loaded again, as did a gun set in a socket from the panel, pasted or placed alone (editor-ground.md
+      "The object's panel, the guns' sockets, the palette").
+  303. the fort's gun turret and missile turret and the citadel's pirate missile turret are in the editor's
+      palette on their own (industry, pirates): placed by a free socket of a fort, a mining plant or a citadel
+      a gun goes into it as the host's panel puts it, anywhere else (or with Shift) it stands alone - selected,
+      turned, moved, copied and deleted by itself, and in the game it aims and fires like a fort's (editor-ground.md
+      "The object's panel, the guns' sockets, the palette").
   304. The Water tool takes another kind's level only where it is begun in that kind's water (a tile of it in the
       square), not anywhere under that level (editor-ground.md "The ground under the lakes"): with a sheet of
       the Region tool lying two levels over a flat map, a lake begun far from it came out at the sheet's level and
@@ -2866,13 +2868,18 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       Ground height has lifted them with the ground (an eruption generator outlived the lava lake under FLATTEN).
   306. WIN CONDITIONS: DESTROY ALL, a way to win once the enemy has nothing of one kind left (editor-mission.md
       "Destroy all"; help page 52).
-  299. WIN CONDITIONS: DESTROY THE TARGETS and THE TARGETS LOST, objects marked on the map to destroy or to defend,
-      any, all or a number of them (editor-mission.md "The targets"; help page 53).
   307. WIN CONDITIONS: CAPTURE BUILDINGS, won once the player holds so many more factories, repair points, forts and
       mines than at the start, or every one (editor-mission.md "Capture buildings"; help page 54).
   308. WIN CONDITIONS' targets shown in play: a red crosshair at each target to destroy (with the health bars: the key I
       or the cursor), a small blue shield at each to defend (always), while it stands (editor-mission.md "The targets in
       play").
+  309. Ground height at the map's bottom edge draws the raised or lowered last row down to the frame (editor-ground.md
+      "The map's frame"; the maintainer, 2026-12-11: "the bottom strip still cuts it off", the only tool that does):
+      below the last row's ground the band shows that row going on, and the relief redrew the rows only down to the
+      row's own ground - a click at the frame raised a line, its edge, over the old band (69 rows of the band under it
+      at 1024 x 768 left as they were, their depth 15 levels too low); it draws every row down to the frame now. The
+      contours take the band's rows too (frame_row) and run down to the frame; they stopped a row over the map's edge.
+      Not the screen's bottom strip: the same hill raised at the window's bottom and at its middle saved the same bytes.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
