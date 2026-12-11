@@ -1437,8 +1437,9 @@ The settings:
   ones to destroy are gone, lost when so many of the ones to defend are. Select the objects on the
   map (a click, Ctrl+click, a box), open the condition and press **TAKE**: only what the game can
   destroy is taken - trains' cars, buildings, guns, 16 at most - and the status line says how
-  many were taken and how many were skipped. In the editor a target has a small crosshair at the left end
-  of its health bar, red to destroy, blue to defend. **NEXT** shows them on the map one by one, **DROP** takes the selected
+  many were taken and how many were skipped. A target has a small mark by its health bar, in the editor
+  and in the game: a red crosshair to destroy (in the game with the health bars - the key I, or under the
+  cursor), a blue shield to defend (always). **NEXT** shows them on the map one by one, **DROP** takes the selected
   ones off the list and **CLEAR** all of them. **HOW MANY** - **ANY** (one is enough), **ALL** or a
   number with **<** **>**. A target the player takes counts as destroyed, one the enemy takes as
   lost. The mark goes with the object when you move it, a copy of it is no target, and Ctrl+Z

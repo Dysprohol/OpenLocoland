@@ -53,6 +53,7 @@ void frozen_level_loaded(void* world);   // frozen.cpp
 void unit_state_level_loaded(void* world, bool held);   // unit_state.cpp
 void mirrored_level_loaded(void* world, bool held);   // mirrored.cpp
 void target_mark_level_loaded(void* world, bool held);   // target_mark.cpp
+void target_mark_level_loading(const char* map);         // target_mark.cpp
 void shadow_bake_level_loaded(void* world, bool held);   // shadow_bake.cpp
 void mods_level_loaded(void* world);   // mods.cpp
 bool editor_level_held();                // editor.cpp
@@ -214,6 +215,7 @@ int __fastcall LevelLoad_measured(void* world, void* edx, const char* name) {
     factions_level_loading(map);
     red_lights_level_loading(map);
     delivery_mark_level_loading(map);
+    target_mark_level_loading(map);   // WIN CONDITIONS' targets: shown in play when the script has the condition
     goals_level_loading();
     wholes_level_loading(map);
     editor_level_loading(world);

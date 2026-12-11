@@ -41,5 +41,10 @@ int buildings_not_players();
 // frame_limit.cpp's Level_Load wrapper, after the level is loaded: in play the marks go out of the stacks (the
 // script finds its targets by their type and place, editor_mission.cpp); in the editor they stay.
 void target_mark_level_loaded(void* world, bool held);
-// editor_edit.cpp's DrawScene_editor, the scene drawn: a crosshair over each target, in the held editor only.
+// frame_limit.cpp's Level_Load wrapper, before the level loads: which conditions its script has (shown in play).
+void target_mark_level_loading(const char* map);
+// A crosshair at each target - in the held editor the map's marks (editor_edit.cpp's DrawScene_editor calls it), in
+// play the targets of the map's conditions while they stand (after the scene's layer 9: install_target_mark, called
+// by locofix.cpp). Only drawn: the simulation reads none of it.
 void target_mark_draw();
+void install_target_mark();

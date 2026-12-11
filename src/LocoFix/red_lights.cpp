@@ -57,7 +57,8 @@
 #include <vector>
 
 // The values of the map script's `#define <name> <value>` lines (each on a line of its own) that LocoFix reads as the
-// level loads - PASS_RED_LIGHTS and the car to bring's DELIVERY... (delivery_mark.cpp) -, by name.
+// level loads - PASS_RED_LIGHTS, the car to bring's DELIVERY... (delivery_mark.cpp) and the targets' WIN_TARGETS and
+// LOSE_TARGETS (target_mark.cpp) -, by name.
 std::unordered_map<std::string, std::string> map_script_defines(const char* map) {
     std::unordered_map<std::string, std::string> out;
     std::string path = map ? map : "";
@@ -75,7 +76,8 @@ std::unordered_map<std::string, std::string> map_script_defines(const char* map)
         if (e == std::string::npos) continue;
         const std::string name = line.substr(n, e - n);
         // the first line of a name counts, as the editor writes each once (PASS_RED_LIGHTS was read so before)
-        if (name == "PASS_RED_LIGHTS" || name.rfind("DELIVERY", 0) == 0) out.emplace(name, line.substr(e));
+        if (name == "PASS_RED_LIGHTS" || name.rfind("DELIVERY", 0) == 0 || name == "WIN_TARGETS" || name == "LOSE_TARGETS")
+            out.emplace(name, line.substr(e));
     }
     return out;
 }

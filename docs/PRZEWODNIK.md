@@ -1402,7 +1402,8 @@ Ustawienia:
   zniszczenia, przegrana - gdy tyle zginie z tych do obrony. Zaznacz obiekty na mapie (klik,
   Ctrl+klik, ramka), otwórz warunek i naciśnij **WEZ**: bierze tylko to, co gra potrafi zniszczyć -
   wagony, budynki, działa, najwyżej 16 - a wiersz stanu mówi, ile wzięto i ile pominięto. W
-  edytorze cel ma mały celownik przy lewym końcu paska życia: czerwony do zniszczenia, niebieski do obrony. **DALEJ**
+  edytorze i w grze cel ma mały znak przy pasku życia: czerwony celownik do zniszczenia (w grze razem z
+  paskami - klawisz I albo pod kursorem), niebieską tarczę do obrony (zawsze). **DALEJ**
   pokazuje je po kolei na mapie, **ODRZUC** zdejmuje z listy zaznaczone, **WYCZYSC** wszystkie.
   **ILE** - **DOWOLNY** (wystarczy jeden), **WSZYSTKIE** albo liczba strzałkami **<** **>**. Cel
   przejęty przez gracza liczy się jak zniszczony, przejęty przez wroga - jak stracony. Znacznik idzie

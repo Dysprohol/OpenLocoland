@@ -2870,6 +2870,9 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       any, all or a number of them (editor-mission.md "The targets"; help page 53).
   307. WIN CONDITIONS: CAPTURE BUILDINGS, won once the player holds so many more factories, repair points, forts and
       mines than at the start, or every one (editor-mission.md "Capture buildings"; help page 54).
+  308. WIN CONDITIONS' targets shown in play: a red crosshair at each target to destroy (with the health bars: the key I
+      or the cursor), a small blue shield at each to defend (always), while it stands (editor-mission.md "The targets in
+      play").
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

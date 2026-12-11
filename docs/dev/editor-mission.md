@@ -611,9 +611,9 @@ field by field, the mark not among them, so a copy is no target. TAKE (`edit_sel
 marks what can be destroyed - its type has hit points (`Vid.maxHp`, the field `Object_FindTarget` takes a target by)
 and is no decal (class 8) - and says in the status line how many were taken, skipped, already marked or over the limit
 of 16 a kind; DROP takes the selection's marks away, CLEAR every one, NEXT puts the view on the next target. The held
-editor draws a small crosshair over each target (red to destroy, blue to defend; 5 x 5 px, the size of a car's activity point,
-just over that square left of the car's health bar; on a building at the left end of its health bar, where the
-engine draws it in play; over the scene, `DrawScene_editor`
+editor draws a small mark at each target - a red crosshair to destroy (5 x 5 px, the size of a car's activity point), a
+small blue shield to defend (5 x 6 px) - just over that square left of the car's health bar; on the factory and the
+repair point left of their wide health bar, at its height, where the engine draws it in play; over the scene, `DrawScene_editor`
 - a ring of dots round the foot ran into one chain on a train and was dropped at the maintainer's word) and says in the status line when one leaves the list (deleted: "a target is gone
 from the list ... Ctrl+Z brings a deleted one back"). A condition with no target marked is said at the save and by
 Check the track (`mission_targets_problem`) and shows NONE - NEVER MET on its page. In play the marks are taken out of
@@ -624,7 +624,14 @@ logged and left out) and keeps its army; then every tact a target that is gone, 
 player (army 0) for one to destroy, the enemy (army 1) for one to defend, when it was not theirs at the start -
 counts once, for good. The condition is met when the count reaches HOW MANY, capped at the targets found; its goal
 line is the sentence with "k / N", given anew to the goals' block (SetGoal) at each count with GOALS SHOWN ALWAYS.
-"Not checked / later": the targets marked on the map in play (only the editor draws them).
+"**The targets in play.** The player sees the same marks (`target_mark.cpp`): as the level loads the map's marks of a
+condition its script has (`#define WIN_TARGETS` / `LOSE_TARGETS`, read by `map_script_defines`) become the list shown -
+the object, its type and its army then. They are drawn after the scene's layer 9 (the units and their bars:
+Graphics_DrawScene's call at 0x40f5ac), each while it stands - not dead, not taken by the side it counts for, the same
+object in the world's lists. A crosshair is drawn when the engine shows the object's bars (`World_ShowsUnitInfo`: every
+one with the key I, else the one under the cursor), a shield always (the maintainer's word, 2026-12-11). Only drawn:
+nothing written, the real clock for the pulse, the same on every machine of a match (checked: missions 1, 4, 13 frame
+records the same as without it, a network match on PERMAFROST with 16 targets the same on both sides).
 
 **Capture buildings** (2026-12-11, stage 2b; changes.md 307; `editor_mission.cpp` `goals_block`,
 `editor_mission_panel.cpp`, `target_mark.cpp` `buildings_not_players`). CAPTURE BUILDINGS in WIN WHEN counts the
