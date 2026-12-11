@@ -15,8 +15,9 @@
 // Only a view: the script decides every state on the simulation's time, the same on both machines of a network
 // match; this keeps the last values and draws them, nothing goes back into the game (docs/dev/determinism-rules.md).
 // Drawn with the controls card, the chat and the FPS counter on the picture just before it is presented
-// (frame_limit.cpp), so in both drawing layers; under the card, which is drawn over it. Its size follows the
-// player's interface size and the window's zoom: the font's pixels times both, nearest pixel.
+// (frame_limit.cpp), so in both drawing layers, in a game, a network match and the editor's Run the level; under
+// the card, which is drawn over it. Its size follows the player's interface size and the window's zoom: the font's
+// pixels times both, nearest pixel.
 #include "patch.h"
 #include "editor_text.h"
 #include "script_value.h"
@@ -27,6 +28,7 @@
 #include <vector>
 
 bool controls_card_in_level();   // controls_card.cpp: a level is being played (not the menus, the editor, the outro)
+bool editor_level_running();     // editor.cpp: the editor's Run the level (the editor's mode stays on through it)
 bool menu_open();                // mp.cpp: the Esc menu
 int interface_scale();           // interface_scale.cpp
 std::string language_code();     // language.cpp
@@ -178,7 +180,7 @@ bool goals_visible() {
         for (const Goal& g : g_goals) any = any || (g.state && !g.text.empty());
     }
     ReleaseSRWLockShared(&g_lock);
-    return any && controls_card_in_level() && !menu_open();
+    return any && (controls_card_in_level() || editor_level_running()) && !menu_open();
 }
 
 namespace {
