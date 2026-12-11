@@ -637,8 +637,17 @@ def dense_report(failures, p, folder):
         for i, (g, field, tool) in enumerate(groups):
             if actions[i][0] != "checkpoint" and tool not in ("new", "end"):
                 used[tool] = used.get(tool, 0) + 1
-        seen = set()
+        # only what a step brought: a finding the checkpoint before it had too (the same text) is an older step's
+        found = {}
         for k, what in failures.get(seed, []):
+            found.setdefault(k, []).extend(what.split("; "))
+        new, before = [], []
+        for name, k, tag in info["exports"]:
+            now = found.get(k, [])
+            new += [(k, w) for w in now if w not in before]
+            before = now
+        seen = set()
+        for k, what in new:
             g, field, tool = groups[k]
             if (g, tool) in seen or tool in ("new", "end"):
                 continue
