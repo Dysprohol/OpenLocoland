@@ -30,6 +30,7 @@
 bool controls_card_in_level();   // controls_card.cpp: a level is being played (not the menus, the editor, the outro)
 bool editor_level_running();     // editor.cpp: the editor's Run the level (the editor's mode stays on through it)
 bool menu_open();                // mp.cpp: the Esc menu
+bool menu_background_shown();    // screen_scaling.cpp: a menu's picture on the screen (VID 465 / 466: the end of a mission)
 int interface_scale();           // interface_scale.cpp
 std::string language_code();     // language.cpp
 unsigned language_codepage();    // language.cpp: the pack's code page
@@ -196,7 +197,9 @@ bool goals_visible() {
         for (const Goal& g : g_goals) any = any || (g.state && !g.text.empty());
     }
     ReleaseSRWLockShared(&g_lock);
-    return any && (controls_card_in_level() || editor_level_running()) && !menu_open();
+    // not over the screens of a mission's end (VICTORY, a defeat: menuend.lgc, MENU_STATE_END - not MENU_STATE) nor
+    // over any other menu: only the drawing, the goals stay as they are
+    return any && (controls_card_in_level() || editor_level_running()) && !menu_open() && !menu_background_shown();
 }
 
 namespace {

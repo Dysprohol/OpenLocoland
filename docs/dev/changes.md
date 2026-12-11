@@ -2778,6 +2778,9 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       as conditions that can be removed, the car to bring and its loss as conditions, and the goals shown at the
       start (as before), always (the goals' block at the top right) or not at all. A map that changes none of it
       is saved byte for byte as before.
+  290. the goals' block is not drawn over the screens of a mission's end (VICTORY, a defeat) nor over any other
+      menu's picture (`goals_block.cpp`): those screens come from the script's own menu (menuend.lgc), which the Esc
+      menu's test did not see. Only the drawing - the goals stay as they are.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
