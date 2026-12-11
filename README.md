@@ -1,5 +1,18 @@
 ![OpenLocoland logo](docs/img/openlocoland_logo.png)
 
+<p align="center">
+  <a href="https://github.com/Dysprohol/OpenLocoland/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/Dysprohol/OpenLocoland?label=release"></a>
+  <a href="https://github.com/Dysprohol/OpenLocoland/releases"><img alt="Latest test version" src="https://img.shields.io/github/v/release/Dysprohol/OpenLocoland?include_prereleases&label=test%20version&color=orange"></a>
+  <a href="https://github.com/Dysprohol/OpenLocoland/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/Dysprohol/OpenLocoland/total?label=downloads"></a>
+  <a href="LICENSE"><img alt="License: GPL-3.0" src="https://img.shields.io/github/license/Dysprohol/OpenLocoland?label=license"></a>
+  <a href="https://discord.gg/meYzd2gTgf"><img alt="Discord" src="https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white"></a>
+  <a href="https://ko-fi.com/Dysprohol"><img alt="Ko-fi" src="https://img.shields.io/badge/Ko--fi-support-ff5e5b?logo=ko-fi&logoColor=white"></a>
+</p>
+
+> **Test version:** [v0.2.15-beta.2](https://github.com/Dysprohol/OpenLocoland/releases/tag/v0.2.15-beta.2), with the first
+> experimental multiplayer, is out for testing. It is a pre-release: expect problems, and please tell us what you find. The
+> stable version is [v0.2.14](https://github.com/Dysprohol/OpenLocoland/releases/latest).
+
 ![A battle of armed trains on the custom map Shen-Ka-Doo, at 1920 x 1080](docs/img/widescreen.jpg)
 
 *A staged battle on the custom map Shen-Ka-Doo, made by owczar in the map editor.*
