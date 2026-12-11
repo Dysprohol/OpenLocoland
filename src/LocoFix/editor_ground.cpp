@@ -2332,7 +2332,13 @@ void ground_relief(const short* from, const short* to, int gw, int gh, int cx0, 
                             // seen in the start picture: its texel relit by the new slope, its height
                             // texel moved from the shown point's level to the new one (a picture's own fine
                             // relief kept)
-                            height = round_int(g_stroke_heights[src] + 8 * (zt - zs));
+                            // A texel within one unit of its point's level holds no relief of the picture's own,
+                            // only an earlier stroke's rounding to the unit: carried on, it stayed when the ground
+                            // went back - a hill raised and flattened at 70 again left 256 px of its depth an
+                            // eighth of a level off, in a grain (the maintainer's "scribble, then clean it with the
+                            // tools", 2026-12-11)
+                            const float fine = g_stroke_heights[src] - (1026 + 8 * zs);
+                            height = round_int(1026 + 8 * zt + (std::fabs(fine) <= 1.0f ? 0.0f : fine));
                         } else {
                             // hidden there (behind ground in front that the stroke brought down): the texel
                             // at its old row is that ground's, so the colour is that one's with its light

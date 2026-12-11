@@ -2821,6 +2821,11 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       the GRID there (its cells are down at the bed), and Paint lit it as that fall: a line lit up to white (or dark) and
       a band of the old ground's grain about 8 px wide along the shore. A pixel at the level of one of its cells and not on
       a wall is lit by its own surface now; the campaigns' drawn relief (l13's spikes and walls) keeps the picture's light.
+  294. Ground brought back by Ground height is the same depth it was (editor-ground.md "The relief and the heights of
+      objects"; the maintainer, 2026-12-11: scribble, then clean it with the tools). The relief carried every height
+      texel's difference from its point's level as the picture's own relief, an earlier stroke's rounding to an eighth
+      of a level too: a hill raised and flattened at its level again left a grain of such eighths in the depth. A
+      difference within one unit is taken as rounding now.
   295. the editor's music player (top right) has quieter and louder under its switches, with ten bars for the level:
       the game's own music volume, set as the settings page sets it (the Players key's "music", steps of 3 of 29,
       SetMusicVolume), so that page shows the same value and the file plays on; and the orange box of the tips' font

@@ -109,7 +109,10 @@ and the tester's "how do I change an object's height" had no answer either. Now:
   showed): a point's texel is the one of the two rows around its old screen row whose point is nearest
   to it, its height texel moved from that point's level to its own new one - on a slope seen at a
   grazing angle one row is several px of ground, levels apart, and at a crest the row just above shows
-  the ground behind it. A point the start picture did not show - hidden behind ground in front of it
+  the ground behind it. A height texel within one unit (an eighth of a level) of its point's level is
+  taken as that level: the unit is an earlier stroke's rounding, not relief of the picture's own, and
+  carried on it stayed when the ground went back (since 2026-12-11; a hill raised and flattened at 70
+  again left 256 px of its depth an eighth of a level off, in a grain, the colours equal; now 0). A point the start picture did not show - hidden behind ground in front of it
   that the stroke lowers: a hill flattened or smoothed away, the track's cutting through it, a second
   lowering stroke in front of a first one's pit - has no texel there; it takes the colour of the
   ground that hid it with that ground's light taken out and its own put in, and the height of its own
