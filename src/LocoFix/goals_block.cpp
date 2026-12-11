@@ -32,6 +32,7 @@ bool editor_level_running();     // editor.cpp: the editor's Run the level (the 
 bool menu_open();                // mp.cpp: the Esc menu
 int interface_scale();           // interface_scale.cpp
 std::string language_code();     // language.cpp
+unsigned language_codepage();    // language.cpp: the pack's code page
 
 namespace {
 
@@ -123,6 +124,21 @@ std::string pop_text(uint8_t* world) {
     const sv::Value& top = values[--count];
     if (top.flags & 1) return top.text ? top.text : "";
     return std::to_string(top.value);
+}
+
+// A letter the font has no picture for is drawn as the one it is written for: the Russian Ё (CP1251 A8) as Е (C5) -
+// the objectives' font of the Russian pack has no Ё, as the game's own texts do not use it.
+bool cell_empty(const Font& f, unsigned char code) {
+    const int cx = (code % 16) * f.cell_w, cy = (code / 16) * f.cell_h;
+    for (int y = 0; y < f.cell_h - 1; ++y)
+        for (int x = 0; x < f.cell_w - 1; ++x)
+            if (f.pixels[static_cast<size_t>(cy + y) * f.w + cx + x]) return false;
+    return true;
+}
+
+unsigned char drawn_code(const Font& f, unsigned char code) {
+    if (code == 0xa8 && language_codepage() == 1251 && cell_empty(f, code)) return 0xc5;
+    return code;
 }
 
 struct Line {
@@ -233,7 +249,7 @@ void make_block(int max_letters, unsigned version, const std::vector<Line>& sour
         const std::string& t = lines[i].text;
         const int x0 = width - static_cast<int>(t.size()) * letter_w, y0 = static_cast<int>(i) * step;
         for (size_t c = 0; c < t.size(); ++c) {
-            const auto code = static_cast<unsigned char>(t[c]);
+            const unsigned char code = drawn_code(f, static_cast<unsigned char>(t[c]));
             const int cx = (code % 16) * f.cell_w, cy = (code / 16) * f.cell_h;
             for (int y = 0; y < letter_h; ++y)
                 for (int x = 0; x < letter_w; ++x) {
