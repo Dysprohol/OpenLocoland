@@ -12,7 +12,8 @@
 // so the marks are taken out of the stacks as the level is loaded to be played: the engine never sees the command (it
 // would log an act it does not have and drop it).
 //
-// In the held editor each target has a small crosshair over it - red to destroy, blue to defend - drawn over the
+// In the held editor each target has a small crosshair at its foot, just over the square left of its health bar (a
+// car's activity point) - red to destroy, blue to defend - drawn over the
 // scene (editor_edit.cpp's DrawScene_editor), pulsing by the real clock. A ring of dots round the foot was tried
 // first: a train's targets ran into one red chain and the maintainer wanted something quieter (2026-12-11). Only
 // drawn: nothing here is read by the simulation.
@@ -39,12 +40,17 @@ constexpr uint32_t REMOVED = 0x100;   // the editor's delete (editor_edit.cpp)
 constexpr size_t LIST_COUNT = 0x04, LIST_ITEMS = 0x0c;
 constexpr size_t W_LAYERS = 0x4c, W_LIST_SIZE = 0x10, W_CAMERA_X = 0x44, W_CAMERA_Y = 0x48;
 constexpr int LAYERS = 16;
-constexpr size_t V_NVID = 0x04, V_CLASS = 0x10, V_SIZE_Y = 0x20, V_SIZE_Z = 0x24, V_MAX_HP = 0x28;
+constexpr size_t V_NVID = 0x04, V_CLASS = 0x10, V_MAX_HP = 0x28;
 constexpr int CLASS_DECAL = 8;
 constexpr size_t G_VIEW = 0x220;   // Graphics' view rectangle: left, right, top, bottom (floats)
-constexpr float SIGHT_R = 4;       // the crosshair's circle; its four ticks reach 3 px beyond it (13 px in all)
-constexpr int CLASS_ENGINE = 21;   // a train's car: its activity point (editor_edit.cpp) is ACTIVITY_UP over its foot
-constexpr float ACTIVITY_UP = 29;  // measured on the screen (rig tgt9): the point's middle above the car's foot
+// The crosshair: a plus of 5 x 5 px without its middle, the size of a car's activity point, with a dark edge (7 x 7).
+// Where it stands, from the object's foot (its x, y - z on the screen): a car's just over its activity point, the small
+// square left of the health bar (editor_edit.cpp draw_activity_points; the square measured 5 px, its middle 15 px left
+// of the foot and 5 px under it - rig tgt12, 1920x1080); anything else at the left end of its health bar, which the
+// engine (Unit_Draw 0x44c240) centres at the foot as a car's, with no activity point before it (the factory, the repair
+// point) - in the editor that bar is not drawn.
+constexpr int CLASS_ENGINE = 21;
+constexpr float SIGHT_CAR_DX = -14, SIGHT_DX = -10, SIGHT_DY = -2;
 
 int g_seen[3] = {-1, -1, -1};   // the targets of each kind the last frame counted (-1: not yet, a level loaded)
 
@@ -175,26 +181,17 @@ void target_mark_draw() {
         for (int c = 0; c < 3; ++c) middle |= (static_cast<uint32_t>(from[c] + (to[c] - from[c]) * pulse) & 255) << (16 - 8 * c);
         for (const target_mark::Target& t : target_mark::list(k)) {
             uint8_t* v = at<uint8_t*>(t.o, O_VID);
-            // a car's just over its activity point; anything else over its top (its height and half its depth)
             const bool car = v && at<int>(v, V_CLASS) == CLASS_ENGINE;
-            const float h = car ? ACTIVITY_UP + 5 + 2 : v ? (std::min)(140.0f, at<float>(v, V_SIZE_Z) + at<float>(v, V_SIZE_Y) / 2) : 20.0f;
-            const float mx = std::floor(t.x - cx), my = std::floor(t.y - t.z - cy - h - SIGHT_R - 3);   // its middle on the screen
-            const float out = SIGHT_R + 4;
-            if (mx < view[0] - out || mx > view[1] + out || my < view[2] - out || my > view[3] + out) continue;
-            // the parts, one pixel wide: the circle's points and the four ticks, first a dark edge round each, then the colour
+            const float mx = std::floor(t.x - cx) + (car ? SIGHT_CAR_DX : SIGHT_DX), my = std::floor(t.y - t.z - cy) + SIGHT_DY;   // its middle
+            if (mx < view[0] - 4 || mx > view[1] + 4 || my < view[2] - 4 || my > view[3] + 4) continue;
+            // the plus's four arms, 2 px each round the empty middle: first a dark edge round each, then the colour
             for (int pass = 0; pass < 2; ++pass) {
                 const float e = pass ? 0.0f : 1.0f;
                 const uint32_t c = pass ? middle : 0xff1a1408;
-                for (int d = 0; d < 16; ++d) {
-                    const float a = d * 6.2831853f / 16;
-                    const float x = std::floor(mx + SIGHT_R * std::cos(a) + 0.5f), y = std::floor(my + SIGHT_R * std::sin(a) + 0.5f);
-                    fill(g, nullptr, x - e, y - e, x + 1 + e, y + 1 + e, c);
-                }
-                const float a = SIGHT_R - 1, b = SIGHT_R + 3;   // a tick from inside the circle to beyond it
-                fill(g, nullptr, mx - b - e, my - e, mx - a + 1 + e, my + 1 + e, c);
-                fill(g, nullptr, mx + a - e, my - e, mx + b + 1 + e, my + 1 + e, c);
-                fill(g, nullptr, mx - e, my - b - e, mx + 1 + e, my - a + 1 + e, c);
-                fill(g, nullptr, mx - e, my + a - e, mx + 1 + e, my + b + 1 + e, c);
+                fill(g, nullptr, mx - 2 - e, my - e, mx - 1 + 1 + e, my + 1 + e, c);
+                fill(g, nullptr, mx + 1 - e, my - e, mx + 2 + 1 + e, my + 1 + e, c);
+                fill(g, nullptr, mx - e, my - 2 - e, mx + 1 + e, my - 1 + 1 + e, c);
+                fill(g, nullptr, mx - e, my + 1 - e, mx + 1 + e, my + 2 + 1 + e, c);
             }
         }
     }
