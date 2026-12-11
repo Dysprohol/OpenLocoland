@@ -484,7 +484,7 @@ map stays by the cursor.
 
 **Music while editing** (`editor_edit.cpp`, "the editor's music"). A held level plays nothing (its script
 does not run, and the way back from a run stops the music, above), so the editor has a small player in the
-top right corner of the view, in the status line's font: the file's name, `|<`, `>` (`||` while it plays)
+top right corner of the view: the file's name, `|<`, `>` (`||` while it plays)
 and `>|` - the files of the game's `music\` folder but the menu's (`mission_music_files`, the list of
 Mission settings' drop-downs), the one under the mouse underlined and said in the status line; it stands
 on the first line of the top whose status text does not reach it (`g_status_ends`), and its box is part of
@@ -497,7 +497,29 @@ keep the choice, so the editor comes back silent unless it was playing. A dialog
 sound is fed while one is open, "The menu" above). Only the held level ticks it
 (`music_tick` from the overlay): Run the level loads the map running and its script's
 `PlayMusicFile(music0)` names the level's file, Play the map is a game of its own, and the way back
-stops the run's music as before - then the player names its file again. With the player off, `music_tick` stops
+stops the run's music as before - then the player names its file again. Under the file's switches `-` and `+`
+with ten bars between them set the game's own music volume (`music_volume_step`), exactly as the settings page of
+the menus does (menu.lgc, menutact.lgc): "music" in the Players key (0-29 as a text, HKCU through
+`player_registry.cpp`; a missing value is 29, one outside 0-29 is 14), a step of 3 (0 below 3, 29 above 25), and
+`SetMusicVolume(v * 100 / 29)` (0x444fc0, 0 under 4), so the settings page shows the new value and the file plays
+on - stopped or playing, nothing is started or stopped; a bar is lit per 3 (29 all ten). LocoFix.log: "editor
+music: quieter - the music volume 29 -> 26 of 29 ...". The look (2026-12-11, the maintainer's wish: no orange
+box, a frame that fits the game): two plates one under the other - the windows' search field (VID 946, the state
+bar's money plate made long, brass round a green read-out) made the player's width - the picture's two ends and
+its middle column repeated between, each piece drawn under the engine's software clip (`music_plate`) - and the
+texts in the windows' menu font (VID 2, lit VID 7 under the mouse, as the windows' rows); without that picture, or
+with it not drawn by the software, the rows' dark plate with its brass edge. The plates are as wide as the file's
+name needs (a player's own music may have a long name), growing to the left with the right edge fixed, the
+switches at the right; the volume's plate under it is as wide as `-`, the bars and `+` need, at the right edge,
+whatever the name (the maintainer's word, 2026-12-11), and the map left of it stays the map's; a name over 28 characters is cut with "..", the whole name in the
+hint under the cursor and in the status line. The FPS counter stands beside it on the left, in the same row
+(`fps_counter_beside`, frame_limit.cpp: told every frame the player is drawn, so a played level has the counter
+at its usual place). It always stands in the top row: a status line at the top left that would reach the FPS
+counter or the player's plates wraps at a word onto the next row before them, in the same style, and the lines
+under it go down by that much (`status_line`, `status_room`: the counter's and the plates' last places; the
+maintainer's word of 2026-12-11) - until then the player went down a row under a long status line. The hint and the status line name the two new switches (`HintMusicQuieter`,
+`TipMusicQuieter` ...). Checked in the test rig (English, FPS counter on) at 1024 x 768 and 1920 x 1080 with the
+interface at x2, with mus01 and two files put into the box's game: a name of 24 characters and one of 43 (cut). With the player off, `music_tick` stops
 any music that still plays in the held level ("editor music: ... was playing in the held level"): issue #26
 point 3 heard a lost run's music (Loose, menuend.lgc, `PlayWAV` = `PlayMusicFile` of mus00) go on in the editor;
 in the test rig both ways back - the run ending and the loss screen's CONTINUE, which leaves for the menu - stop it

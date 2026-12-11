@@ -18076,14 +18076,65 @@ constexpr float LINE_HEIGHT = 14;
 // A line of the status in the mouse tips' font, which has its own box behind every
 // character - the look of the game's tips.
 std::vector<std::pair<float, float>> g_status_ends;   // this frame's status lines: their top, how far right they reach
+// A status line too long for its row wraps, at a word, before what stands at the top right: the FPS counter and the
+// music player's two plates (below; the last frame's places - the status is drawn before them). The lines under it
+// go down by the rows it took (the maintainer's word of 2026-12-11: "the notices wrap where they meet the counter").
+std::vector<std::pair<float, int>> g_status_wraps;   // this frame's: a line's asked top, the rows it took past its first
+Box g_music_upper{0, 0, 0, 0}, g_music_lower{0, 0, 0, 0};   // the music player's plates (the editor's music, below)
+}   // namespace
+bool fps_counter_box(RECT& box);   // frame_limit.cpp
+namespace {
+
+// The left edge of the first thing right of x on the row from y, LINE_HEIGHT high (no limit: a huge number).
+float status_room(float x, float y) {
+    float limit = 1e9f;
+    auto take = [&](float l, float t, float r, float b) {
+        if (r > l && t < y + LINE_HEIGHT && b > y && l > x) limit = (std::min)(limit, l);
+    };
+    take(g_music_upper.l, g_music_upper.t, g_music_upper.r, g_music_upper.b);
+    take(g_music_lower.l, g_music_lower.t, g_music_lower.r, g_music_lower.b);
+    RECT f;
+    if (fps_counter_box(f)) {
+        const float s = static_cast<float>(g_ui);
+        take(f.left / s, f.top / s, f.right / s, f.bottom / s);
+    }
+    return limit;
+}
 
 void status_line(float x, float y, const char* text, int step = 5) {   // step: in front of what (draw_screen)
     UiDrawing ui;
     float cw = 6;
     if (uint8_t* v = vid_by_number(FONT_TIPS)) cw = at<float>(v, V_SIZE_X);
-    g_status_ends.push_back({y, x + 2 + cw * (std::strlen(text) + 2)});
-    if (vid_by_number(FONT_TIPS)) draw_text(FONT_TIPS, x + 2, y + 1, (std::string(" ") + text + " ").c_str(), false, step);
-    else reinterpret_cast<Printf_t>(PRINTF)(graphics(), (x + 6) * drawn_scale(), (y + 2) * drawn_scale(), "%s", text);
+    if (!vid_by_number(FONT_TIPS)) {
+        g_status_ends.push_back({y, x + 2 + cw * (std::strlen(text) + 2)});
+        reinterpret_cast<Printf_t>(PRINTF)(graphics(), (x + 6) * drawn_scale(), (y + 2) * drawn_scale(), "%s", text);
+        return;
+    }
+    const float asked = y;
+    for (const auto& w : g_status_wraps)
+        if (w.first < asked) y += LINE_HEIGHT * static_cast<float>(w.second);
+    std::string rest = text;
+    int rows = 0;
+    while (true) {
+        // the line's band reaches x + 2 + cw * (its characters + 2); 4 pixels kept free before the limit
+        const float limit = status_room(x, y);
+        const size_t fit = limit > 1e8f ? rest.size() : static_cast<size_t>((std::max)(8.0f, (limit - 4 - x - 2) / cw - 2));
+        std::string line = rest;
+        rest.clear();
+        if (line.size() > fit && rows < 5) {
+            size_t cut = line.rfind(' ', fit);
+            if (cut == std::string::npos || cut < fit / 3) cut = fit;   // no space in the line's last two thirds: cut it
+            rest = line.substr(cut);
+            line.resize(cut);
+            rest.erase(0, rest.find_first_not_of(' '));
+        }
+        g_status_ends.push_back({y, x + 2 + cw * (line.size() + 2)});
+        draw_text(FONT_TIPS, x + 2, y + 1, (" " + line + " ").c_str(), false, step);
+        if (rest.empty()) break;
+        y += LINE_HEIGHT;
+        ++rows;
+    }
+    if (rows) g_status_wraps.push_back({asked, rows});
 }
 
 
@@ -18423,7 +18474,7 @@ bool minimap_click(POINT m) {
 // silent unless it was playing. Only the held level has it: a level that runs (Run the level) starts its
 // own music (initdefault.lgc's PlayMusicFile(music0) names its file), Play the map is a game of its own,
 // and the way back stops the run's music as before; the player then starts its file again. It stands
-// on the first line of the top whose status text does not reach it, so it never covers that text.
+// in the top row; a status line that would reach it wraps before it (status_line).
 
 constexpr uintptr_t G_SOUND_OBJECT = 0x5d3a54, PLAY_MUSIC_FILE = 0x445090;
 constexpr size_t SOUND_MUSIC_NAME = 0x3d8;   // g_sound: the music file's name (a String)
@@ -18436,7 +18487,7 @@ struct MusicPlayer {
 MusicPlayer g_music;
 struct MusicHit {
     float l, t, r, b;
-    int what;   // 0 the name, -1 before, 1 next, 2 play / stop
+    int what;   // 0 the name, -1 before, 1 next, 2 play / stop, 3 quieter, 4 louder
 };
 std::vector<MusicHit> g_music_hits;
 Box g_music_box{0, 0, 0, 0};
@@ -18520,47 +18571,202 @@ void music_toggle() {
     MESSAGE("MsgMusicOn", "music: %s %s", g_music.file.c_str(), g_music.on ? ui_text("WordMusicPlays", "plays") : ui_text("WordMusicStops", "stopped"));
 }
 
-// The player, right-aligned at the top, on the first line its status text leaves free.
+// The game's music volume, the settings page's: "music" in the Players key (player_registry.cpp moves it to
+// HKCU\SOFTWARE\Gromada\Locoland\Players), 0-29 as a text; menu.lgc and menutact.lgc read it with
+// GetReg(..., "29") (a value outside 0-29 is 14), step it by 3 (down: 0 below 3, up: 29 above 25), write it
+// back with SetReg and set SetMusic(v * 100 / 29, 0 under 4) - SetMusicVolume (0x444fc0, script function 131).
+// The player's quieter / louder do exactly that, so the settings page shows the same value. The file plays on:
+// SetMusicVolume only sets the sound's volume (+0x3c8), as the settings page does while the menu's music plays.
+constexpr char MUSIC_PLAYERS_KEY[] = "SOFTWARE\\Gromada\\Locoland\\Players";
+constexpr uintptr_t MUSIC_SET_VOLUME = 0x444fc0;
+constexpr size_t SOUND_MUSIC_VOLUME = 0x3c8;
+constexpr int MUSIC_VOLUME_MAX = 29, MUSIC_VOLUME_STEP = 3;
+int g_music_volume = -1;       // 0-29, -1 not read yet
+DWORD g_music_volume_read = 0;  // when it was read (the settings page of Run the level may change it)
+
+int music_volume() {
+    if (g_music_volume >= 0 && GetTickCount() - g_music_volume_read < 1000) return g_music_volume;
+    char text[32] = "29";
+    DWORD size = sizeof text - 1;
+    if (RegGetValueA(HKEY_CURRENT_USER, MUSIC_PLAYERS_KEY, "music", RRF_RT_REG_SZ, nullptr, text, &size) != ERROR_SUCCESS)
+        lstrcpynA(text, "29", sizeof text);
+    const int v = std::atoi(text);
+    g_music_volume = v > MUSIC_VOLUME_MAX || v < 0 ? 14 : v;
+    g_music_volume_read = GetTickCount();
+    return g_music_volume;
+}
+
+int music_volume_tenths(int v) { return (v + 1) / 3; }   // the ten bars lit: 29 all, 26 nine ... 2 one, 0 none
+
+void music_volume_step(int by) {
+    const int was = music_volume();
+    const int v = by < 0 ? (was > 2 ? was - MUSIC_VOLUME_STEP : 0) : (was < 26 ? was + MUSIC_VOLUME_STEP : MUSIC_VOLUME_MAX);
+    HKEY key;
+    if (RegCreateKeyExA(HKEY_CURRENT_USER, MUSIC_PLAYERS_KEY, 0, nullptr, 0, KEY_SET_VALUE, nullptr, &key, nullptr) == ERROR_SUCCESS) {
+        char text[16];
+        wsprintfA(text, "%d", v);
+        RegSetValueExA(key, "music", 0, REG_SZ, reinterpret_cast<const BYTE*>(text), static_cast<DWORD>(std::strlen(text) + 1));
+        RegCloseKey(key);
+    }
+    g_music_volume = v;
+    g_music_volume_read = GetTickCount();
+    int volume = v * 100 / MUSIC_VOLUME_MAX;
+    if (volume < 4) volume = 0;
+    auto* sound = *reinterpret_cast<uint8_t**>(G_SOUND_OBJECT);
+    using SetVolume_t = void(__fastcall*)(void* sound, void* edx, int volume);
+    if (sound) reinterpret_cast<SetVolume_t>(MUSIC_SET_VOLUME)(sound, nullptr, volume);
+    patch::log("editor music: %s - the music volume %d -> %d of 29 (Players music; SetMusicVolume %d, the sound's now %d; %s %s)",
+               by < 0 ? "quieter" : "louder", was, v, volume, sound ? *reinterpret_cast<int*>(sound + SOUND_MUSIC_VOLUME) : -1,
+               g_music.file.c_str(), g_music.on ? "plays" : "stopped");
+}
+
+// The player, right-aligned at the top: the name and the file's switches on one plate, quieter, the volume's
+// ten bars and louder on a second under it. The plates are the windows' search field (VID 946: the state bar's
+// money plate made long, brass round a green read-out) cut or stretched to the player's width - its two ends
+// and, between them, the read-out's middle (the same column all along), each piece under the engine's clip -
+// and the texts the windows' menu font, lit under the mouse. Without that picture (or not drawn by the software,
+// where the clip does not hold) the rows' dark plate with its brass edge. The plates are as wide as the file's
+// name needs (a player's own music may have a long one), growing to the left: the switches and the volume row
+// stay at the right edge; a name over MUSIC_NAME_MAX characters is cut with "..", the whole name said in the
+// hint and the status line. It stands in the top row (a long status line wraps before it), and the FPS
+// counter stands beside it, on its left (fps_counter_beside, frame_limit.cpp), as it stood beside the old one.
+constexpr int MUSIC_PLATE_VID = 946, MUSIC_FONT = 2, MUSIC_FONT_LIT = 7;   // the windows' menu font and its lit one
+constexpr float MUSIC_PLATE_W = 252, MUSIC_PLATE_H = 25, MUSIC_PAD = 12;   // the picture; its read-out from 12 in
+constexpr float MUSIC_PLATE_END = 22;   // the picture's two ends; the columns between are all the same
+constexpr float MUSIC_BAR_W = 3, MUSIC_BAR_GAP = 2;
+constexpr size_t MUSIC_NAME_MAX = 28;   // the name's characters shown at most
+// in front of the status lines (step 5), which wrap before it: no line runs over it
+constexpr int MUSIC_STEP = 7;
+Box g_music_name_box{0, 0, 0, 0};       // the name on the plate
+bool g_music_name_cut = false;          // shown cut
+void rows_plate(const Box& box);   // the rows' look (below)
+void rows_edge(const Box& box);
+bool software_vid(int nvid);
+}   // namespace
+void fps_counter_beside(int right, int middle);   // frame_limit.cpp
+namespace {
+
+bool inside_box(const Box& b, POINT m) { return m.x >= b.l && m.x < b.r && m.y >= b.t && m.y < b.b; }
+
+// The plate of the read-out made l ... r wide (the interface's screen), its top at t: the picture's left half at
+// the left, its right half at the right, and its middle columns repeated between - each piece under the clip.
+void music_plate(float l, float t, float r) {
+    const int s = drawn_scale();
+    const int kept[4] = {clip(DRAW_CLIP_LEFT), clip(DRAW_CLIP_TOP), clip(DRAW_CLIP_RIGHT), clip(DRAW_CLIP_BOTTOM)};
+    const float half = MUSIC_PLATE_W / 2, middle = std::floor((l + r) / 2);
+    struct Piece {
+        float from, to, picture;   // the columns drawn, the picture's left edge
+    };
+    std::vector<Piece> pieces;
+    if (r - l <= MUSIC_PLATE_W) {
+        pieces.push_back({l, middle, l});
+        pieces.push_back({middle, r, r - MUSIC_PLATE_W});
+    } else {
+        pieces.push_back({l, l + half, l});
+        const float run = MUSIC_PLATE_W - 2 * MUSIC_PLATE_END;   // the middle's columns in one copy
+        for (float x = l + half; x < r - half; x += run) pieces.push_back({x, (std::min)(x + run, r - half), x - MUSIC_PLATE_END});
+        pieces.push_back({r - half, r, r - MUSIC_PLATE_W});
+    }
+    for (const Piece& p : pieces) {
+        clip(DRAW_CLIP_LEFT) = (std::max)(kept[0], static_cast<int>(p.from * s));
+        clip(DRAW_CLIP_RIGHT) = (std::min)(kept[2], static_cast<int>(p.to * s));
+        clip(DRAW_CLIP_TOP) = (std::max)(kept[1], static_cast<int>(t * s));
+        clip(DRAW_CLIP_BOTTOM) = (std::min)(kept[3], static_cast<int>((t + MUSIC_PLATE_H) * s));
+        if (clip(DRAW_CLIP_LEFT) < clip(DRAW_CLIP_RIGHT) && clip(DRAW_CLIP_TOP) < clip(DRAW_CLIP_BOTTOM))
+            draw_screen(MUSIC_PLATE_VID, 0, p.picture + half, t + MUSIC_PLATE_H / 2, MUSIC_STEP);
+    }
+    clip(DRAW_CLIP_LEFT) = kept[0];
+    clip(DRAW_CLIP_TOP) = kept[1];
+    clip(DRAW_CLIP_RIGHT) = kept[2];
+    clip(DRAW_CLIP_BOTTOM) = kept[3];
+}
+
 void music_draw() {
     UiDrawing ui;
     g_music_hits.clear();
-    g_music_box = {0, 0, 0, 0};
+    const Box was = g_music_box;   // last frame's
+    g_music_box = g_music_name_box = g_music_upper = g_music_lower = {0, 0, 0, 0};
     music_load();
-    uint8_t* font = vid_by_number(FONT_TIPS);
+    uint8_t* font = vid_by_number(MUSIC_FONT);
     if (!font || g_music.file.empty()) return;
     const float cw = at<float>(font, V_SIZE_X), ch = at<float>(font, V_SIZE_Y);
     std::string name = g_music.file;
     if (name.size() > 4 && _stricmp(name.c_str() + name.size() - 4, ".ogg") == 0) name.resize(name.size() - 4);
-    const struct {
-        std::string text;
-        int what;
-    } parts[] = {{" " + name + " ", 0}, {" |< ", -1}, {g_music.on ? " || " : " > ", 2}, {" >| ", 1}};
-    float width = 0;
-    for (const auto& p : parts) width += cw * p.text.size();
+    for (char& c : name) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));   // the menu font's letters
+    g_music_name_cut = name.size() > MUSIC_NAME_MAX;
+    if (g_music_name_cut) name = name.substr(0, MUSIC_NAME_MAX - 2) + "..";
+    // the switches from the right edge, each in a slot of four characters (> and || the same, so nothing moves)
+    struct Part {
+        const char* text;
+        int what;   // MusicHit's
+    };
+    const Part upper[] = {{"|<", -1}, {g_music.on ? "||" : ">", 2}, {">|", 1}};
+    const float slot = 4 * cw, switches = 3 * slot, name_w = cw * static_cast<float>(name.size() + 1);
+    // the volume's plate: as wide as - (two characters' slot), the bars and + need, at the right edge whatever the name
+    const float key = 2 * cw, bars = 10 * MUSIC_BAR_W + 9 * MUSIC_BAR_GAP, lower_w = key + cw / 2 + bars + cw / 2 + key;
+    const float lower_plate = lower_w + 2 * MUSIC_PAD;
+    const float width = (std::max)(name_w + switches + 2 * MUSIC_PAD, lower_plate), height = 2 * MUSIC_PLATE_H;
     const Box v = ui_view();
-    const float right = v.r - 4, left = right - width;
-    float top = v.t;
-    for (int row = 0; row < 8; ++row, top += LINE_HEIGHT) {
-        bool free = true;
-        for (const auto& e : g_status_ends)
-            if (std::fabs(e.first - top) < 1 && e.second + 8 > left) free = false;
-        if (free) break;
-    }
-    g_music_box = {left - 2, top, right + 2, top + LINE_HEIGHT};
-    const auto fill = ui_fill;
+    const float right = v.r - 2, left = right - width, inner = right - MUSIC_PAD;
     const POINT m = ui_mouse();
-    float x = left;
-    for (const auto& p : parts) {
-        const float w = cw * p.text.size();
-        const bool hover = p.what && m.x >= x && m.x < x + w && m.y >= top && m.y < top + LINE_HEIGHT;
-        draw_text(FONT_TIPS, x, top + 1, p.text.c_str());
-        if (hover) fill(graphics(), nullptr, x + cw, top + ch + 1, x + w - cw, top + ch + 3, 0xfff0e080);
-        if (p.what) g_music_hits.push_back({x, top, x + w, top + LINE_HEIGHT, p.what});
-        x += w;
+    const float top = v.t;   // always the top row: a long status line wraps before it (status_line, above)
+    g_music_box = {left, top, right, top + height};   // both plates' box (the hint goes under it)
+    g_music_upper = {left, top, right, top + MUSIC_PLATE_H};
+    g_music_lower = {right - lower_plate, top + MUSIC_PLATE_H, right, top + height};
+    if (was.l != left || was.t != top)
+        patch::log("editor music: the player at %d, %d - %d, %d (the interface's screen; the name %u characters%s)", static_cast<int>(left),
+                   static_cast<int>(top), static_cast<int>(right), static_cast<int>(top + height), static_cast<unsigned>(name.size()),
+                   g_music_name_cut ? ", cut" : "");
+    const float s = static_cast<float>(g_ui);   // the counter is drawn in the window's pixels
+    fps_counter_beside(static_cast<int>((v.r - left) * s) + 6, static_cast<int>((top + MUSIC_PLATE_H / 2) * s));
+    const bool plate = vid_by_number(MUSIC_PLATE_VID) && software_vid(MUSIC_PLATE_VID);
+    if (!plate) {
+        for (const Box* b : {&g_music_upper, &g_music_lower}) {
+            rows_plate(*b);
+            rows_edge(*b);
+        }
+    }
+    const float text_y[2] = {top + (MUSIC_PLATE_H - ch) / 2, top + MUSIC_PLATE_H + (MUSIC_PLATE_H - ch) / 2};
+    auto hover = [&](float l, float t, float r) { return m.x >= l && m.x < r && m.y >= t && m.y < t + MUSIC_PLATE_H; };
+    const float lower_x = inner - lower_w;   // the volume row at the right edge too, under the switches
+    {
+        SoftwareLock locked;   // the plates and the texts under one lock
+        if (plate) {
+            music_plate(left, top, right);
+            music_plate(g_music_lower.l, top + MUSIC_PLATE_H, right);
+        }
+        float x = inner - switches - name_w;
+        draw_text(MUSIC_FONT, x, text_y[0], name.c_str(), false, MUSIC_STEP + 1);
+        g_music_name_box = {x, top, x + name_w, top + MUSIC_PLATE_H};
+        x = inner - switches;
+        for (const Part& p : upper) {
+            const float in = std::floor((slot - cw * static_cast<float>(std::strlen(p.text))) / 2);
+            draw_text(hover(x, top, x + slot) ? MUSIC_FONT_LIT : MUSIC_FONT, x + in, text_y[0], p.text, false, MUSIC_STEP + 1);
+            g_music_hits.push_back({x, top, x + slot, top + MUSIC_PLATE_H, p.what});
+            x += slot;
+        }
+        const float t = top + MUSIC_PLATE_H;
+        const float in = std::floor((key - cw) / 2);   // - and + in the middle of their slots
+        draw_text(hover(lower_x, t, lower_x + key) ? MUSIC_FONT_LIT : MUSIC_FONT, lower_x + in, text_y[1], "-", false, MUSIC_STEP + 1);
+        g_music_hits.push_back({lower_x, t, lower_x + key, t + MUSIC_PLATE_H, 3});
+        const float plus = inner - key;
+        draw_text(hover(plus, t, plus + key) ? MUSIC_FONT_LIT : MUSIC_FONT, plus + in, text_y[1], "+", false, MUSIC_STEP + 1);
+        g_music_hits.push_back({plus, t, plus + key, t + MUSIC_PLATE_H, 4});
+    }
+    // the ten bars, rising as a volume's wedge: lit up to the volume, the read-out's dark green after it
+    const int lit = music_volume_tenths(music_volume());
+    const float bx = lower_x + key + cw / 2, base = top + MUSIC_PLATE_H + MUSIC_PLATE_H / 2 + 5;
+    for (int i = 0; i < 10; ++i) {
+        const float fi = static_cast<float>(i), l = bx + fi * (MUSIC_BAR_W + MUSIC_BAR_GAP), h = 3 + fi;
+        ui_fill(graphics(), nullptr, l, base - h, l + MUSIC_BAR_W, base, i < lit ? 0xff60ff40 : 0xff1e4a14);
     }
 }
 
-bool on_music(float x, float y) { return x >= g_music_box.l && x < g_music_box.r && y >= g_music_box.t && y < g_music_box.b; }
+bool on_music(float x, float y) {   // on one of the two plates (the map left of the volume's is the map's)
+    for (const Box* b : {&g_music_upper, &g_music_lower})
+        if (x >= b->l && x < b->r && y >= b->t && y < b->b) return true;
+    return false;
+}
 
 // What the button under the mouse does, for the status line, or nullptr.
 const char* music_tip(POINT m) {
@@ -18571,10 +18777,20 @@ const char* music_tip(POINT m) {
                 tip = ui_printf(g_music.on ? ui_format("TipMusicStop", "Music: %s plays - a click stops it")
                                            : ui_format("TipMusicPlay", "Music: %s - a click plays it while you edit (the map's own music: Mission settings)"),
                                 g_music.file.c_str());
+            else if (h.what >= 3)
+                tip = ui_printf(h.what == 3 ? ui_format("TipMusicQuieter", "Music: quieter (now %d / 10) - the game's music volume, as on the settings page")
+                                            : ui_format("TipMusicLouder", "Music: louder (now %d / 10) - the game's music volume, as on the settings page"),
+                                music_volume_tenths(music_volume()));
             else
                 tip = ui_text(h.what < 0 ? "TipMusicPrevious" : "TipMusicNext", h.what < 0 ? "Music: the file before" : "Music: the next file");
             return tip.c_str();
         }
+    if (inside_box(g_music_name_box, m)) {   // the name: the whole of it, as the play switch says it
+        tip = ui_printf(g_music.on ? ui_format("TipMusicStop", "Music: %s plays - a click stops it")
+                                   : ui_format("TipMusicPlay", "Music: %s - a click plays it while you edit (the map's own music: Mission settings)"),
+                        g_music.file.c_str());
+        return tip.c_str();
+    }
     return on_music(static_cast<float>(m.x), static_cast<float>(m.y)) ? ui_text("TipMusic", "Music while you edit") : nullptr;
 }
 
@@ -18584,8 +18800,11 @@ const char* music_hint(POINT m) {
         if (m.x >= h.l && m.x < h.r && m.y >= h.t && m.y < h.b)
             return h.what < 0 ? ui_text("HintMusicPrevious", "the music file before")
                  : h.what == 1 ? ui_text("HintMusicNext", "the next music file")
+                 : h.what == 3 ? ui_text("HintMusicQuieter", "quieter music")
+                 : h.what == 4 ? ui_text("HintMusicLouder", "louder music")
                  : g_music.on ? ui_text("HintMusicStop", "stop the music")
                               : ui_text("HintMusicPlay", "play the music while you edit");
+    if (g_music_name_cut && inside_box(g_music_name_box, m)) return g_music.file.c_str();   // a long name: the whole of it
     return on_music(static_cast<float>(m.x), static_cast<float>(m.y))
                ? ui_text("HintMusicName", "music while you edit (the map's own: Mission settings)") : nullptr;
 }
@@ -18596,6 +18815,7 @@ bool music_click(POINT m) {
     for (const MusicHit& h : g_music_hits)
         if (m.x >= h.l && m.x < h.r && m.y >= h.t && m.y < h.b) {
             if (h.what == 2) music_toggle();
+            else if (h.what >= 3) music_volume_step(h.what == 3 ? -1 : 1);
             else music_choose(h.what);
             break;
         }
@@ -22396,7 +22616,7 @@ bool control_at(POINT m, ControlHint& h) {
     if (const char* t = music_hint(m)) {   // the player at the top right: under it
         h.box = g_music_box;
         for (const MusicHit& hit : g_music_hits)
-            if (mx >= hit.l && mx < hit.r && my >= hit.t && my < hit.b) h.box = {hit.l, hit.t, hit.r, hit.b};
+            if (mx >= hit.l && mx < hit.r && my >= hit.t && my < hit.b) h.box = {hit.l, hit.t, hit.r, g_music_box.b};   // under both rows
         h.text = t;
         h.sides = "blra";
         return true;
@@ -22528,6 +22748,7 @@ void draw_interface() {
     const Box v = ui_view();
     const POINT um = ui_mouse();
     g_status_ends.clear();
+    g_status_wraps.clear();
     music_tick();
     char status[400];
     char tool_text[160];

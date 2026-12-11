@@ -363,8 +363,11 @@ What you see:
   beside it, and in the status line. **HINTS UNDER THE CURSOR**, at the top of the Menu panel, turns
   them off and on.
 - **Music**, in the top right corner, with the file's name: `|<` the one before, `>` plays it while you
-  edit (`||` stops it), `>|` the next. Listen through the game's music this way and pick the map's own
-  in Mission settings. It is off at first; the editor remembers whether it played and which file.
+  edit (`||` stops it), `>|` the next; under them `-` quieter and `+` louder, with ten bars for the volume -
+  the game's own music volume, the same as on the settings page. A long file name is cut with `..`; the hint
+  under the cursor shows the whole of it. Listen through the game's music this way
+  and pick the map's own in Mission settings. It is off at first; the editor remembers whether it played and
+  which file.
   **QUICK TEST, NO SAVE** and **PLAY THE SAVED MAP** play the map's own music.
 - **The ? and menu buttons**, at the left end of the bar, where the game has its pause button.
   **?** (or F1) opens the help: 45 pages with everything in this chapter, in short. It opens on its

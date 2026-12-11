@@ -2821,6 +2821,13 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       the GRID there (its cells are down at the bed), and Paint lit it as that fall: a line lit up to white (or dark) and
       a band of the old ground's grain about 8 px wide along the shore. A pixel at the level of one of its cells and not on
       a wall is lit by its own surface now; the campaigns' drawn relief (l13's spikes and walls) keeps the picture's light.
+  295. the editor's music player (top right) has quieter and louder under its switches, with ten bars for the level:
+      the game's own music volume, set as the settings page sets it (the Players key's "music", steps of 3 of 29,
+      SetMusicVolume), so that page shows the same value and the file plays on; and the orange box of the tips' font
+      gave way to two of the windows' brass plates with a green read-out, as wide as the file's name needs (a long
+      name cut with ".." at 28 characters, whole in the hint), in the windows' menu font, the FPS counter beside
+      it on the left; a long status line at the top left wraps at a word before the counter and the player
+      instead of pushing the player down (editor.md "Music while editing").
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

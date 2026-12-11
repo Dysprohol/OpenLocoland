@@ -354,8 +354,10 @@ Co widać:
   obok pojawia się to, co on robi; wiersz stanu mówi to samo. **PODPOWIEDZI POD KURSOREM** na górze
   panelu Menu je wyłącza i włącza.
 - **Muzyka** w prawym górnym rogu: nazwa pliku, `|<` poprzedni, `>` gra go podczas edycji (`||`
-  zatrzymuje), `>|` następny - żeby przesłuchać muzykę gry przed wyborem muzyki mapy w Ustawieniach
-  misji. Na początku wyłączona; edytor pamięta, czy grała i co. **TEST BEZ ZAPISU** i **ZAGRAJ
+  zatrzymuje), `>|` następny, a pod nimi `-` ciszej i `+` głośniej, z dziesięcioma kreskami głośności -
+  to głośność muzyki samej gry, ta sama co na stronie ustawień. Długą nazwę pliku widać skróconą `..`, a całą
+  w podpowiedzi pod kursorem. Tak przesłuchasz muzykę gry przed wyborem
+  muzyki mapy w Ustawieniach misji. Na początku wyłączona; edytor pamięta, czy grała i co. **TEST BEZ ZAPISU** i **ZAGRAJ
   ZAPISANA MAPE** grają już muzykę samej mapy.
 - **Przyciski ? i menu** na lewym końcu paska, tam, gdzie gra ma przycisk pauzy.
 

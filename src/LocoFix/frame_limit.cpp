@@ -15,7 +15,8 @@
 // or none). OK saves both in the registry next to the game's settings (FpsCounter,
 // FrameLimit; default off and 60). The counter is drawn by screen_scaling.cpp on the
 // final picture just before it is presented (draw_fps_counter), at the top edge left of
-// the game speed and money boxes, so it covers no part of the interface.
+// the game speed and money boxes, so it covers no part of the interface (in the editor left of its music
+// player, fps_counter_beside).
 //
 // LocoFix.log gets the measured frame rate of every level with the game clock against
 // the real time (the game's own "Average fps" in error.log comes out as 0 for missions), and of
@@ -383,6 +384,26 @@ bool is_call(uintptr_t address, uintptr_t target) {
 
 // Called by screen_scaling.cpp on the back buffer with the final picture, just before the
 // present. `picture` is where the logical screen landed in the window, `scale` its zoom.
+// The editor's music player (editor_edit.cpp) at the top right, as wide as its file's name needs: the counter
+// stands beside it, on its left - `right` pixels from the picture's right edge, its middle `middle` pixels from
+// the top. Told every frame the player is drawn; a frame without it (a played level) puts the counter back.
+int g_beside_right = 0, g_beside_middle = 0;
+DWORD g_beside_at = 0;
+void fps_counter_beside(int right, int middle) {
+    g_beside_right = right;
+    g_beside_middle = middle;
+    g_beside_at = GetTickCount();
+}
+
+// Where the counter was drawn last (the picture's pixels), for the editor's status line, which wraps before it:
+// false when it was not drawn just now.
+RECT g_counter_box{};
+DWORD g_counter_at = 0;
+bool fps_counter_box(RECT& box) {
+    box = g_counter_box;
+    return g_counter && g_counter_at && GetTickCount() - g_counter_at < 250;
+}
+
 void draw_fps_counter(IDirectDrawSurface7* back_buffer, const RECT& picture, double scale) {
     const bool chat = mp_chat_visible();   // the network match's chat (mp.cpp) is drawn here too
     const bool card = controls_card_visible();   // and the keys' card (controls_card.cpp)
@@ -418,8 +439,11 @@ void draw_fps_counter(IDirectDrawSurface7* back_buffer, const RECT& picture, dou
     const HGDIOBJ old_font = SelectObject(dc, g_font);
     SIZE size;
     GetTextExtentPoint32W(dc, text, length, &size);
-    const int x = picture.right - static_cast<int>(BOXES_WIDTH * scale + 0.5) - size.cx;
-    const int y = picture.top + static_cast<int>(BOXES_MIDDLE * scale + 0.5) - size.cy / 2;
+    const bool beside = g_beside_at && GetTickCount() - g_beside_at < 250;   // the editor's music player drawn just now
+    const int x = picture.right - (beside ? g_beside_right : static_cast<int>(BOXES_WIDTH * scale + 0.5)) - size.cx;
+    const int y = picture.top + (beside ? g_beside_middle : static_cast<int>(BOXES_MIDDLE * scale + 0.5)) - size.cy / 2;
+    g_counter_box = {x - picture.left, y - picture.top, x - picture.left + size.cx + 1, y - picture.top + size.cy + 1};
+    g_counter_at = GetTickCount();
     SetBkMode(dc, TRANSPARENT);
     SetTextColor(dc, RGB(0, 0, 0));   // shadow, readable on any ground
     TextOutW(dc, x + 1, y + 1, text, length);
