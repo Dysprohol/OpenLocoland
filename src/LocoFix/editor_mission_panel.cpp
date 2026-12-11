@@ -2045,6 +2045,11 @@ void mission_panel_next_player() {
     g_search.clear();
 }
 
+// The help page of the window's page: WIN CONDITIONS has its own (help page 45), the rest the window's (page 9).
+const char* mission_panel_help_file() {
+    return g_page == PAGE_TRANSPORT && g_search.empty() ? "maps\\edithelp45.txt" : "maps\\edithelp9.txt";
+}
+
 void mission_panel_open() {
     g_open = true;
     g_flood_at_open = mission_flood();

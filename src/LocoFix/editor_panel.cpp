@@ -98,6 +98,7 @@ bool edit_ctrl_down();   // editor_edit.cpp: Ctrl held, as the editor knows it
 void mission_panel_closed();   // the window closed (not stepped aside for a pick)
 void mission_panel_reset();
 const char* mission_panel_tip(POINT mouse);
+const char* mission_panel_help_file();   // the help page of the window's page (WIN CONDITIONS: 45)
 bool edit_arrival_picking();   // editor_edit.cpp: a point for the Arrivals panel is being picked
 void edit_fill(float l, float t, float r, float b, uint32_t argb);
 bool edit_escape();            // editor_edit.cpp: Esc ends what is under way there (true when it did)
@@ -1573,7 +1574,7 @@ int window_help_page() {
                        : g_panel == Panel::Arrivals ? "maps\\edithelp13.txt"   // TRAIN ARRIVALS
                        : g_panel == Panel::Factory  ? "maps\\edithelp14.txt"   // WHAT A FACTORY BUILDS
                        : g_panel == Panel::Menu     ? "maps\\edithelp10.txt"   // SAVING AND PLAYING (the Menu panel's commands)
-                       : g_panel == Panel::Mission  ? "maps\\edithelp9.txt"    // THE MISSION
+                       : g_panel == Panel::Mission  ? mission_panel_help_file()   // THE MISSION, WIN CONDITIONS 45
                                                     : nullptr;
     if (!file) return -1;
     load_pages();
