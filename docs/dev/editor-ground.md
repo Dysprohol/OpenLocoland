@@ -583,7 +583,10 @@ splash region, a sheet's) and a liquid's effect marks stand on the frame, and a 
 back on its edge. The parts of the liquids' tiles past the frame are painted black under its lines: a tile is a
 128 px square drawn wherever the picture under it is lower than its level, and past the picture there is none.
 An empty Water stroke no longer takes another kind's splash region of the same splashes (a light water stroke
-begun in a swamp sheet took its rain region). What the tools left past the frame before the rule is tidied when
+begun in a swamp sheet took its rain region). Such tiles keep a region only where they lie under it: a region over
+the whole map (flag 8) for any of them, the Water tool's own over its rectangle - a dark water sheet laid with the
+Region tool far away at about a swamp's level kept the region of a swamp drawn and taken away there (the random
+series' seed 9, its `reverse` check: one object left over, 2026-12-11). What the tools left past the frame before the rule is tidied when
 the map is loaded and when it is saved (`tidy_map_edges`, one step of the history): a liquid's effect mark standing off the frame goes (the
 played game never showed it), a liquid's splash region reaching past it is cut to it, its part on the map as it was;
 one wholly off the frame and every other region stay (a script may name them). None of the campaign's l09, l11, l12,

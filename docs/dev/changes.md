@@ -2855,6 +2855,9 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       Its stroke as a whole gives the depth back only to the pixels the Water tool lowered: a stroke across the map
       also put back ground that Ground height had lowered far from the brush (599 px up to 4 levels over their cells).
       `tools\mods_zips.py` takes a map's `.lakes` too, as `mods_zips.h` does.
+  297. The Water tool's eraser takes a lake's splash region away when the lake goes, also where a sheet of another
+      kind with the same splashes lies elsewhere at about its level (editor-ground.md "The map's frame"): a swamp drawn
+      and taken away beside a far dark water sheet left its region (one object) behind.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

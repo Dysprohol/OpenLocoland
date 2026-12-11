@@ -10952,19 +10952,28 @@ void end_ground_stroke() {
             const int l = g_gstroke.levels.count(w.nvid) ? g_gstroke.levels[w.nvid] : -1;
             if (l < 0) continue;
             // the region is the splash's: another kind with the same splashes at that level keeps it (an empty stroke
-            // of light water begun in a swamp took the swamp's rain region, 2026-12-10)
-            bool left = false;
+            // of light water begun in a swamp took the swamp's rain region, 2026-12-10) - where its tiles are under the
+            // region: a region over the whole map (flag 8) for any of them, the Water tool's own over its rectangle only.
+            // A sheet of dark water laid by the Region tool far away at about the swamp's level kept the region of a swamp
+            // drawn and taken away (the test rig's random series, seed 9, its `reverse` check: one object left, 2026-12-11)
+            std::vector<std::pair<float, float>> left;   // the screen's middles of the tiles of the splash at that level
             for_each_object([&](uint8_t* o) {
-                if (left || removed(o) || !is_water_tile(nvid_of(o))) return;
+                if (removed(o) || !is_water_tile(nvid_of(o))) return;
                 for (const WaterKind& v : WATER_KINDS)
-                    if (v.nvid == nvid_of(o) && v.splash == w.splash && std::fabs(at<float>(o, O_Z) - l) < 2) left = true;
+                    if (v.nvid == nvid_of(o) && v.splash == w.splash && std::fabs(at<float>(o, O_Z) - l) < 2)
+                        left.push_back({at<float>(o, O_X), at<float>(o, O_Y) - at<float>(o, O_Z)});
             });
-            if (left) continue;
             std::vector<uint8_t*> regions;
             for_each_object([&](uint8_t* o) {
-                if (!removed(o) && is_region(o) && (nvid_of(o) == VID_REGION || nvid_of(o) == VID_REGION_RAIN) && region_splash(o) == w.splash &&
-                    std::fabs(at<float>(o, O_Z) - l) < 2)
-                    regions.push_back(o);
+                if (removed(o) || !is_region(o) || (nvid_of(o) != VID_REGION && nvid_of(o) != VID_REGION_RAIN) || region_splash(o) != w.splash ||
+                    std::fabs(at<float>(o, O_Z) - l) >= 2)
+                    return;
+                const bool whole = (at<uint32_t>(o, RG_FLAGS) & 8u) != 0;
+                const float rx = at<float>(o, O_X), ry = at<float>(o, O_Y) - at<float>(o, O_Z);
+                const float hw = at<float>(o, RG_WIDTH) / 2, hh = at<float>(o, RG_HEIGHT) / 2;
+                for (const auto& t : left)   // a tile's 128 px square over the region's rectangle
+                    if (whole || (std::fabs(t.first - rx) < hw + 64 && std::fabs(t.second - ry) < hh + 64)) return;
+                regions.push_back(o);
             });
             for (uint8_t* o : regions) take(o);
         }
