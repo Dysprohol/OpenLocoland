@@ -23065,7 +23065,7 @@ void __fastcall DrawScene_editor(void* g, void* edx, int draw) {
     }
     g_frame_times.scene += ground_clock() - began;
     if (draw && !held) delivery_mark_scene();   // the car to bring's flag over a level that runs
-    if (held) target_mark_draw();   // WIN CONDITIONS' targets: their rings over the objects (target_mark.cpp)
+    if (held) target_mark_draw();   // WIN CONDITIONS' targets: a crosshair over each (target_mark.cpp)
     const soft::Window soft_window;   // the overlay's software pictures without a lock (fix 61)
     if (held) {
         ++g_frame_times.frames;
