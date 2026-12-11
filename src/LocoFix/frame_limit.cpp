@@ -35,6 +35,8 @@ bool mp_chat_visible();                                         // mp.cpp: the c
 void mp_draw_chat(HDC dc, const RECT& picture, double scale);   // mp.cpp: ... drawn on the picture
 bool controls_card_visible();                                    // controls_card.cpp: the keys' card
 void controls_card_draw(HDC dc, const RECT& picture, double scale);
+bool goals_visible();                                           // goals_block.cpp: the map's goals
+void goals_draw(HDC dc, const RECT& picture, double scale);
 extern "C" int g_mp_nodraw;   // mp.cpp: this frame of the network mode is not drawn
 extern "C" int g_mp_skipdraw;   // mp.cpp: a step between two pictures
 
@@ -56,6 +58,7 @@ void restart_level_loading(const char* map);   // restart.cpp
 void factions_level_loading(const char* map);  // factions.cpp
 void red_lights_level_loading(const char* map);  // red_lights.cpp
 void delivery_mark_level_loading(const char* map);  // delivery_mark.cpp
+void goals_level_loading();                         // goals_block.cpp: no goals' lines in a new level
 void wholes_level_loading(const char* map);   // wholes.cpp: the kinds of wholes maps\script\wholes.lgc works
 void level_types_loading(void* world);   // level_types.cpp: Level_Loads counted
 const char* custom_maps_level_guard(const char* map);   // custom_maps.cpp: a map that is not there - the menu
@@ -209,6 +212,7 @@ int __fastcall LevelLoad_measured(void* world, void* edx, const char* name) {
     factions_level_loading(map);
     red_lights_level_loading(map);
     delivery_mark_level_loading(map);
+    goals_level_loading();
     wholes_level_loading(map);
     editor_level_loading(world);
     sound_volumes_level_loading(map);
@@ -382,10 +386,12 @@ bool is_call(uintptr_t address, uintptr_t target) {
 void draw_fps_counter(IDirectDrawSurface7* back_buffer, const RECT& picture, double scale) {
     const bool chat = mp_chat_visible();   // the network match's chat (mp.cpp) is drawn here too
     const bool card = controls_card_visible();   // and the keys' card (controls_card.cpp)
-    if (!back_buffer || (!chat && !card && (!g_counter || g_counter_value < 0))) return;
-    if (chat || card) {
+    const bool goals = goals_visible();          // and the map's goals (goals_block.cpp), under the card
+    if (!back_buffer || (!chat && !card && !goals && (!g_counter || g_counter_value < 0))) return;
+    if (chat || card || goals) {
         HDC dc;
         if (SUCCEEDED(back_buffer->GetDC(&dc))) {
+            if (goals) goals_draw(dc, picture, scale);
             if (card) controls_card_draw(dc, picture, scale);
             if (chat) mp_draw_chat(dc, picture, scale);
             back_buffer->ReleaseDC(dc);

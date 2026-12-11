@@ -2725,6 +2725,12 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       heights"): a dash for every contour two cells cross, at its own level, instead of one at the pair's mean height,
       which broke the rings and drew double stairs along the seam of a hollow dug in several strokes (the maintainer,
       2026-12-10). Only the lines drawn over the view change; the ground was right.
+  270. The goals' block: a map's script may show its goals at the top right, under the speed and money plates, in the
+      game's own font of the objectives - white an open goal, green one met, red one failed (engine.md "LocoFix's own
+      script functions", `goals_block.cpp`). Two script functions: `SetGoalsShown(mode)` (95, 2 = the block drawn)
+      and `SetGoal(slot, state, text)` (129, slots 0-3 to win, 4-7 to lose; state 0 hidden, 1 open, 2 met, 3 failed).
+      Both push nothing, so a game without them logs "Unknown extern" and plays the map on without the block. A new
+      level or a restart starts with none; only a view, the same in a network match on both machines.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

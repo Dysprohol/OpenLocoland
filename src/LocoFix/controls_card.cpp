@@ -166,6 +166,9 @@ void controls_card_key(WPARAM w, LPARAM l) {
     }
 }
 
+// goals_block.cpp: the goals' block is drawn in the same levels as the card
+bool controls_card_in_level() { return in_level(); }
+
 bool controls_card_visible() { return shown_now() && !menu_open(); }
 
 // frame_limit.cpp, on the picture just before it is presented; `scale` the window's zoom of the picture.

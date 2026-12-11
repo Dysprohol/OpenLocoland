@@ -64,6 +64,7 @@ bool script_safety_extern(uint8_t* world, int function);   // script_safety.cpp:
 bool briefing_pages_extern(uint8_t* world, int function);   // briefing_pages.cpp: BriefingPages 215, BriefingPageFile 213, BriefingPageText 214
 bool campaigns_extern(uint8_t* world, int function);   // campaigns.cpp: the players' campaigns, 232-236
 bool repair_choice_extern(uint8_t* world, int function);   // repair_choice.cpp: RepairPointFor, 188
+bool goals_extern(uint8_t* world, int function);   // goals_block.cpp: SetGoalsShown 95, SetGoal 129, the goals' block
 bool mods_scripts_extern(uint8_t* world, int function);   // mods_scripts.cpp: ModScriptsStarted() 229
 bool arrival_entry_extern(uint8_t* world, int function);   // arrival_entry.cpp: EntryTrain() 150, the arrivals' runner
 bool restart_game(bool editor, const std::string& map, bool back_to_editor = false, const std::string& briefing = "");
@@ -184,6 +185,7 @@ int __fastcall CallExtern_restart(uint8_t* world, void* edx, int function) {
     if (arrival_entry_extern(world, function)) return 0;
     if (campaigns_extern(world, function)) return 0;
     if (repair_choice_extern(world, function)) return 0;
+    if (goals_extern(world, function)) return 0;
     if (function == EXTERN_REMOVE_CAR) {   // RemoveCar(unit): a car taken away with no script event, 1 when it was
         // The arrivals' runner takes away a car of a train being made that did not couple. Destroy (the object's
         // Delete(1)) runs the engine's destructor, which calls the script's UnitDestroy for every car and

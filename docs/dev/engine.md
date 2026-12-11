@@ -564,9 +564,12 @@ script that calls the engine's function, whatever the script declared. `Briefing
 nearest train of the player at once (no enemy repair point on the map: ammunition below 10 or health below 40 is
 `ATA_CLASH`) or to a repair point (health below 70 is `ATA_REPAIR`). `tools\test_script_externs.py` (CI) checks the
 numbers against the 122 cases of `re/symbols.csv`. The numbers `export.lgc` does not declare: 78, 91-95, 129, 149-151,
-186-191, 198-209, 213-229, 232-238 (the opcodes end at 254); ours so far 91-94, 150, 186-187, 189-191 (the MULTIPLAYER page and the match, `lan.cpp`, `restart.cpp`), 188 (`RepairPointFor`, the enemy's repair point, `repair_choice.cpp`, "The repair point a train goes to"), 198-209, 213-229 and 232-238 (150 `EntryTrain`, the arrivals' runner: a car on an entry's own track, `arrival_entry.cpp`; 219 `LanMap`; 218 `RemoveCar`, the arrivals' runner: a car taken away with the script's events off; 229 `ModScriptsStarted`, declared only in the mods' scripts' level file, mods.md "A mod's script"), and 210 and 211
+186-191, 198-209, 213-229, 232-238 (the opcodes end at 254); ours so far 91-95, 129, 150, 186-187, 189-191 (the MULTIPLAYER page and the match, `lan.cpp`, `restart.cpp`), 188 (`RepairPointFor`, the enemy's repair point, `repair_choice.cpp`, "The repair point a train goes to"), 198-209, 213-229 and 232-238 (150 `EntryTrain`, the arrivals' runner: a car on an entry's own track, `arrival_entry.cpp`; 219 `LanMap`; 218 `RemoveCar`, the arrivals' runner: a car taken away with the script's events off; 229 `ModScriptsStarted`, declared only in the mods' scripts' level file, mods.md "A mod's script"), and 210 and 211
 (`EditorBriefing`, `CustomMapTitle`), which `export.lgc` declares as `GetStatistics` and `CalcStatistics` but the
-engine does not implement. `script_safety.cpp` alone wraps the engine's own functions on purpose (`Exec`, the files,
+engine does not implement; 95 `SetGoalsShown(int mode)` and 129 `SetGoal(int slot, int state, string text)` are the
+goals' block (`goals_block.cpp`: a map's goals drawn at the top right in the objectives' font, white open, green met,
+red failed; slots 0-3 to win, 4-7 to lose; mode 2 draws it), declared in the map's own script - both push nothing,
+as `MessageText`, so a game without them only logs "Unknown extern" for each call and plays on. `script_safety.cpp` alone wraps the engine's own functions on purpose (`Exec`, the files,
 the registry). Most of ours are declared in the one script that calls them; `GetModVid` (228, a mod's type's number by
 its name, mods.md "A mod's type in a map's script") is for any map's script, so `export.lgc` declares it
 (`game/maps/script/export.lgc.patch`), as it declares the engine's own.
