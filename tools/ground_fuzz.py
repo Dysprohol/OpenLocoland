@@ -25,7 +25,7 @@ exports are checked offline:
   whole     at the seed's end Ctrl+Z as far as the history goes gives the map at the history's start (the new map, or the
             last load: a load starts the history again) and Ctrl+Y all the way the map at the end, the same as `undo`
   reverse   a change and the tool's own way back (the Water eraser over a lake of this session, Paint's right button over
-            its trail, a Region sheet taken away, FLATTEN back to the ground's level) against the map before the change:
+            its trail, a Region sheet taken away with Shift+drag, FLATTEN back to the ground's level) against the map before the change:
             colour px, depth px, GRID cells and objects that differ, into the run's table (reverse.md); a way back that
             should give the map back exactly (the eraser, the sheet, FLATTEN's GRID) fails when it does not
 
@@ -60,7 +60,7 @@ MARKS = {504, 510, 206, 337, 441}    # the liquids' effect marks (generators), a
 HEIGHT_MODES = {"raise": 90, "flatten": 185, "smooth": 260, "ramp": 330, "rough": 390, "repair": 455}
 HEIGHT_ROW = {"size-": 600, "size+": 650, "strength-": 750, "strength+": 795, "soft": 905, "hard": 958}
 WATER_KINDS = {"light": 235, "dark": 390, "swamp": 518, "swamp2": 630, "lava": 745}
-SHEET_KINDS = {"light": 195, "dark": 350, "swamp": 500, "swamp2": 607, "lava": 732}
+SHEET_KINDS = {"light": 280, "dark": 435, "swamp": 583, "swamp2": 690, "lava": 815}   # MAKES: REGION, then the kinds
 PAINT_ROW = {"size-": 471, "size+": 530, "strength-": 609, "strength+": 670, "soft": 812, "hard": 868}
 TOOLS = {"height": 327, "paint": 368, "water": 409, "region": 450}
 
@@ -78,6 +78,7 @@ def line(r, longest=320):
     return f"{x0}:{y0}-{x1}:{y1}"
 
 
+BAR_TOP = 580    # the lowest screen row a drag goes to: the tools' rows start under it
 EDGE_VIEW = 200   # the view an edge stroke is drawn in: the map's right and bottom edges at screen 824, 568
 
 
@@ -295,14 +296,16 @@ def reverse_step(r, c):
         xa, ya = point(r)
         xb, yb = min(AREA[2], xa + r.randint(60, 260)), min(AREA[3], ya + r.randint(60, 180))
         do = f"k{TOOLS['region']}:698@1,k{SHEET_KINDS[w]}:659@1,l{xa}:{ya}-{xb}:{yb}@2"
-        back = f"k{TOOLS['region']}:698@1,p{(xa + xb) // 2}:{(ya + yb) // 2}@2"
+        # Shift+drag over its rectangle takes the kind's tiles and, with the last of them, its region (the right
+        # button opens the region's panel)
+        back = f"k{TOOLS['region']}:698@1,k{SHEET_KINDS[w]}:659@1,K16,l{xa - 8}:{ya - 8}-{xb + 8}:{yb + 8}@2,U16@1"
         what = f"sheet {w}"
     else:
         x, y = point(r)
         do = f"k{TOOLS['height']}:698@1,k{HEIGHT_MODES['raise']}:659@1," + ",".join([f"k{x}:{y}@1"] * r.randint(1, 3))
         # FLATTEN at the new map's level (70): Alt+click on ground no stroke has touched (the area's corner), then over it
         back = (f"k{HEIGHT_MODES['flatten']}:659@1,K18,k{AREA[0] - 120}:{AREA[1] - 90}@1,U18@1," +
-                ",".join(f"l{x - 90}:{y + dy}-{x + 90}:{y + dy}@2" for dy in (-60, -30, 0, 30, 60)))
+                ",".join(f"l{x - 90}:{min(BAR_TOP, y + dy)}-{x + 90}:{min(BAR_TOP, y + dy)}@2" for dy in (-60, -30, 0, 30, 60)))
         what = "hill"
     c.laid(seg)
     return [c.checkpoint("rev-base"), (f"{what} ({kind} back)", do, None), (f"{kind}", back, None),
@@ -398,27 +401,30 @@ def plan_clean(seed, scribbles):
         if what.startswith("water"):
             way = r.choice(["eraser along it", "eraser in two pieces", "eraser over everything"])
             if way == "eraser along it":
-                s = f"{w_tool},107,107,107,107,b{seg}@2,109,109,109,109"
+                s = f"{w_tool},107,107,107,107,{drag('b', seg)},109,109,109,109"
             elif way == "eraser in two pieces":
                 mx, my = (x0 + x1) / 2, (y0 + y1) / 2
-                s = f"{w_tool},107,107,107,107,b{x0:.0f}:{y0:.0f}-{mx:.0f}:{my:.0f}@2,b{mx:.0f}:{my:.0f}-{x1:.0f}:{y1:.0f}@2,109,109,109,109"
+                s = (f"{w_tool},107,107,107,107,{drag('b', f'{x0:.0f}:{y0:.0f}-{mx:.0f}:{my:.0f}')},"
+                     f"{drag('b', f'{mx:.0f}:{my:.0f}-{x1:.0f}:{y1:.0f}')},109,109,109,109")
             else:
                 s = eraseall_step(r, c)[0][1]
         elif what.startswith("sheet"):
-            way = "right click on the sheet"
-            s = f"k{TOOLS['region']}:698@1,p{(x0 + x1) / 2:.0f}:{(y0 + y1) / 2:.0f}@2"
+            way = "Shift+drag over the sheet"
+            kind = what.split()[1]
+            s = f"k{TOOLS['region']}:698@1,k{SHEET_KINDS[kind]}:659@1,K16,l{x0 - 8:.0f}:{y0 - 8:.0f}-{x1 + 8:.0f}:{y1 + 8:.0f}@2,U16@1"
         elif what in ("hill", "hollow"):
             way = r.choice(["FLATTEN at the ground's level", "FLATTEN, then REPAIR"])
+            rows = sorted({min(BAR_TOP, max(20, y0 + dy)) for dy in range(-90, 91, 30)})   # drags above the bar
             s = (f"k{TOOLS['height']}:698@1,k{HEIGHT_MODES['flatten']}:659@1,K18,k{AREA[0] - 120}:{AREA[1] - 90}@1,U18@1," +
-                 ",".join(f"l{x0 - 110:.0f}:{y0 + dy:.0f}-{x0 + 110:.0f}:{y0 + dy:.0f}@2" for dy in range(-90, 91, 30)))
+                 ",".join(f"l{x0 - 110:.0f}:{y:.0f}-{x0 + 110:.0f}:{y:.0f}@2" for y in rows))
             if way.endswith("REPAIR"):
-                s += f",k{HEIGHT_MODES['repair']}:659@1," + ",".join(f"l{x0 - 110:.0f}:{y0 + dy:.0f}-{x0 + 110:.0f}:{y0 + dy:.0f}@2" for dy in range(-90, 91, 30))
+                s += f",k{HEIGHT_MODES['repair']}:659@1," + ",".join(f"l{x0 - 110:.0f}:{y:.0f}-{x0 + 110:.0f}:{y:.0f}@2" for y in rows)
         else:
             way = r.choice(["right button along it", "another texture, then the right button"])
             s = f"k{TOOLS['paint']}:698@1,k{PAINT_ROW['soft']}:618@1"
             if way.startswith("another"):
-                s += f",k{165 + 20 * r.randint(0, 23)}:659@1,l{seg}@2"
-            s += f",b{seg}@2,b{seg}@2"
+                s += f",k{165 + 20 * r.randint(0, 23)}:659@1,{drag('l', seg)}"
+            s += f",{drag('b', seg)},{drag('b', seg)}"
         out.append((f"clean {what}: {way}", s, None))
         ways.append((what, way))
     out.append(("cleaned", c.save, "cleaned " + json.dumps(ways)))
