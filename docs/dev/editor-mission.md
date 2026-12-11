@@ -589,6 +589,16 @@ runner's clock and lockstep" above) - before it counts the losses and the wins, 
 wins over it. Its own line is the pack's `GoalSurvive` ("HOLD OUT FOR %d MIN."). Help page 52 describes the kinds
 one by one.
 
+**Destroy all** (2026-12-11, stage 2b; changes.md 298). DESTROY ALL in WIN WHEN is `EndRules::destroy_all`, a kind's
+VID (0: not in the list), saved as `WIN_DESTROY_ALL <vid_ref>` - a mod's kind by its name, as the car to bring's, so
+on a computer without that mod it opens as -1 and the condition rests (never met). The kinds THE KIND steps through
+(`destroy_kinds`): the factory 102, the repair point 104, the fort 162, the mine 165, then `hold_units` (the trains'
+cars, the mods' cars) and the map's own. It is met when `GetVid(WIN_DESTROY_ALL, VID_COUNT1)` - the enemy's, army 1 -
+is 0, so taking them counts as much as destroying them, and a kind the enemy has none of at the start is met on the
+first tact (the first `GoalsTact()` logs the count: "GOALS: destroy all of VID n - the enemy has k"). Its line is
+the pack's `GoalDestroyAll` with the palette's name. The goals' block has four slots for the wins, so + ADD offers no
+fifth (`cond_can_add`), and `goal_slots` leaves a fifth out.
+
 **Pumpkins** (2026-12-03, the maintainer's wish of that day; `editor_mission.cpp` `read_mission` / `settings_block`,
 `editor_mission_panel.cpp` the page WORLD, `game/editor/palette.tsv`, help page 46; changes.md 148). The plants of
 missions 4, 10 and 11 that fly up, burst and grow again elsewhere are the game's own mechanism, and the editor only

@@ -1392,6 +1392,11 @@ Ustawienia:
   o dziesięć (po dodaniu 10, najwyżej 240). Przy DOWOLNY wystarczy wytrzymać - STRAC WSZYSTKO może
   jeszcze wcześniej zakończyć misję; przy WSZYSTKIE trzeba też spełnić pozostałe warunki wygranej,
   przed upływem czasu albo po nim.
+- **Zniszcz wszystkie** (WARUNKI, **ZNISZCZ WSZYSTKIE** w WYGRANA, GDY) - wygrana, gdy wrogowi
+  (czerwonym) nie został żaden obiekt jednego rodzaju, zniszczony albo przejęty. **RODZAJ** - **<**
+  **>** przechodzą przez budynki (fabryka, punkt naprawczy, fort, kopalnia), potem wagony pociągów
+  i wagony z modów. Rodzaj, którego wróg nie ma już na starcie, jest spełniony od razu. W WYGRANA,
+  GDY mieszczą się najwyżej cztery warunki.
 - **Przywieź wagon** (WARUNKI, **PRZYWIEZ WAGON** w WYGRANA, GDY) - dowieźć wagon wybranego
   rodzaju na jego miejsce. **WAGON** - **<** **>** przechodzą przez rodzaje, najpierw wagony z
   modów; wystarczy dowolny taki wagon gracza. **MIEJSCE** - **WSKAŻ**, potem klik na torze, gdzie

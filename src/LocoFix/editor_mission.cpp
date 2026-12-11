@@ -131,7 +131,7 @@ const char* const OWN[] = {"CUSTOM_MAP", "MONEY", "START_DAYNIGHT", "RAIN", "NUK
                            "DELIVERY_UY", "DELIVERY_NEAR", "DELIVERY_SHOW", "DELIVERY_DROP", "DELIVERY_CARGO",
                            // how the mission ends (Mission settings' WIN CONDITIONS), each only when not as before
                            "WIN_BEAT_ENEMY", "LOSE_EVERYTHING", "WIN_WHEN_ALL", "LOSE_WHEN_ALL", "GOALS_SHOWN", "GOAL_BEAT",
-                           "GOAL_CAR", "GOAL_EVERYTHING", "GOAL_CAR_LOST", "WIN_SURVIVE", "GOAL_SURVIVE",
+                           "GOAL_CAR", "GOAL_EVERYTHING", "GOAL_CAR_LOST", "WIN_SURVIVE", "GOAL_SURVIVE", "WIN_DESTROY_ALL", "GOAL_DESTROY_ALL",
                            // the pumpkins' limit (Mission settings; 0: they do not spread)
                            "TYKVA_COUNT"};
 constexpr int POSTS = 10;               // ATA_STAND0 ... ATA_STAND9
@@ -3364,7 +3364,9 @@ Mission read_mission(const Parsed& p, bool block, const std::string& map) {
         e.lose_all = to_int(get("LOSE_WHEN_ALL", "0")) != 0;
         e.shown = (std::max)(0, (std::min)(2, to_int(get("GOALS_SHOWN", "1"), 1)));
         e.survive = (std::max)(0, (std::min)(SURVIVE_MAX, to_int(get("WIN_SURVIVE", "0"))));
-        const char* const goals[GOAL_KINDS] = {"GOAL_BEAT", "GOAL_CAR", "GOAL_EVERYTHING", "GOAL_CAR_LOST", "GOAL_SURVIVE"};
+        e.destroy_all = (std::max)(0, to_int(get("WIN_DESTROY_ALL", "0")));   // a mod's kind by its name (vid_ref)
+        const char* const goals[GOAL_KINDS] = {"GOAL_BEAT", "GOAL_CAR", "GOAL_EVERYTHING", "GOAL_CAR_LOST", "GOAL_SURVIVE",
+                                               "GOAL_DESTROY_ALL"};
         for (int i = 0; i < GOAL_KINDS; ++i)
             if (p.defines.count(goals[i])) e.goal[i] = from_pack(unquote(p.defines.at(goals[i])));
     }
@@ -3617,7 +3619,9 @@ std::vector<std::string> settings_block(const Mission& m, const ArrivalsState& a
         if (e.lose_all) define("LOSE_WHEN_ALL", "1");
         if (e.shown != 1) define("GOALS_SHOWN", std::to_string(e.shown));
         if (e.survive) define("WIN_SURVIVE", std::to_string(e.survive));   // minutes
-        const char* const goals[GOAL_KINDS] = {"GOAL_BEAT", "GOAL_CAR", "GOAL_EVERYTHING", "GOAL_CAR_LOST", "GOAL_SURVIVE"};
+        if (e.destroy_all) define("WIN_DESTROY_ALL", vid_ref(e.destroy_all));   // the kind
+        const char* const goals[GOAL_KINDS] = {"GOAL_BEAT", "GOAL_CAR", "GOAL_EVERYTHING", "GOAL_CAR_LOST", "GOAL_SURVIVE",
+                                               "GOAL_DESTROY_ALL"};
         for (int i = 0; i < GOAL_KINDS; ++i)
             if (!e.goal[i].empty()) define(goals[i], "\"" + to_pack(e.goal[i]) + "\"");
     }
@@ -4578,7 +4582,7 @@ std::vector<std::string> delivery_tact(const std::string& indent, bool exit, boo
 // on; the runner above them, the scripts of header.lgc and the cheat key W keep the game's own). The car lost is not
 // counted once the car was brought (an exit's car leaves the map).
 struct GoalSlots {
-    int beat = -1, car = -1, survive = -1, everything = -1, car_lost = -1;
+    int beat = -1, car = -1, survive = -1, destroy_all = -1, everything = -1, car_lost = -1;
 };
 GoalSlots goal_slots(const Mission& m) {
     GoalSlots g;
@@ -4586,6 +4590,7 @@ GoalSlots goal_slots(const Mission& m) {
     if (m.end.beat) g.beat = win++;
     if (delivery_placed(m.delivery)) g.car = win++;
     if (m.end.survive) g.survive = win++;
+    if (m.end.destroy_all && win < 4) g.destroy_all = win++;   // the goals' block has four slots for the wins
     if (m.end.everything) g.everything = lose++;
     if (delivery_placed(m.delivery) && m.delivery.lose) g.car_lost = lose++;
     return g;
@@ -4602,6 +4607,11 @@ std::string goal_sentence(const Mission& m, int kind) {
         case GOAL_CAR: t = d.exit ? ui_text("GoalCarExit", "TAKE THE CAR OUT OF THE MAP") : ui_text("GoalCar", "BRING THE CAR TO ITS PLACE"); break;
         case GOAL_EVERYTHING: t = ui_text("GoalEverything", "KEEP YOUR ARMY GOING"); break;
         case GOAL_SURVIVE: t = ui_printf(ui_format("GoalSurvive", "HOLD OUT FOR %d MIN."), m.end.survive); break;
+        case GOAL_DESTROY_ALL: {
+            const char* name = object_name(m.end.destroy_all);
+            t = ui_printf(ui_format("GoalDestroyAll", "DESTROY ALL (%s)"), name ? name : std::to_string(m.end.destroy_all).c_str());
+            break;
+        }
         default: t = d.drop ? ui_text("GoalCargo", "KEEP THE CARGO") : ui_text("GoalCarLost", "KEEP THE CAR"); break;
         }
     }
@@ -4617,6 +4627,7 @@ std::vector<std::string> goals_block(const Mission& m) {
     if (g.beat >= 0) used.push_back({g.beat, GOAL_BEAT});
     if (g.car >= 0) used.push_back({g.car, GOAL_CAR});
     if (g.survive >= 0) used.push_back({g.survive, GOAL_SURVIVE});
+    if (g.destroy_all >= 0) used.push_back({g.destroy_all, GOAL_DESTROY_ALL});
     if (g.everything >= 0) used.push_back({g.everything, GOAL_EVERYTHING});
     if (g.car_lost >= 0) used.push_back({g.car_lost, GOAL_CAR_LOST});
     std::vector<std::string> out = {
@@ -4662,11 +4673,18 @@ std::vector<std::string> goals_block(const Mission& m) {
                                std::string("    Log(\"GOALS: ") + what + " - \"+itoa(goals_m)+\" of \"+itoa(goals_k));",
                                std::string("    ") + end + "();", "    return;", "  }"});
     };
+    if (g.destroy_all >= 0)
+        out.push_back("    if( WIN_DESTROY_ALL>0 ) Log(\"GOALS: destroy all of VID \"+itoa(WIN_DESTROY_ALL)+\" - the enemy has \"+itoa(GetVid(WIN_DESTROY_ALL,VID_COUNT1)));");
     out.insert(out.end(), {"  }"});
     if (g.survive >= 0)   // SURVIVE: met when the mission's own time (GetTime, the simulation's) reaches the minutes
         out.insert(out.end(), {"  if( goal_state[" + std::to_string(g.survive) + "]==1 && GetTime()>=" +
                                    std::to_string(m.end.survive) + "*60000 )",
                                "    GoalHit(" + std::to_string(g.survive) + ");"});
+    if (g.destroy_all >= 0) {   // DESTROY ALL: met when the enemy has none of the kind (WIN_DESTROY_ALL: -1 without its mod)
+        const std::string s = std::to_string(g.destroy_all);
+        out.insert(out.end(), {"  if( goal_state[" + s + "]==1 && WIN_DESTROY_ALL>0 )",
+                               "    if( !GetVid(WIN_DESTROY_ALL,VID_COUNT1) )", "      GoalHit(" + s + ");"});
+    }
     count(4, 3, m.end.lose_all, "Loose", m.end.lose_all ? "every way to lose happened - lost" : "lost");
     count(0, 2, m.end.win_all, "Win", m.end.win_all ? "every condition met - won" : "won");
     out.insert(out.end(), {"}", "#define Win GoalsWin", "#define Loose GoalsLoose"});
@@ -4765,7 +4783,7 @@ enum : int {
     IDC_END_BEAT = MS_END_BEAT, IDC_END_EVERYTHING = MS_END_EVERYTHING, IDC_END_WIN_ALL = MS_END_WIN_ALL,
     IDC_END_LOSE_ALL = MS_END_LOSE_ALL, IDC_GOALS_SHOWN = MS_GOALS_SHOWN, IDC_GOAL_BEAT = MS_GOAL_BEAT, IDC_GOAL_CAR = MS_GOAL_CAR,
     IDC_GOAL_EVERYTHING = MS_GOAL_EVERYTHING, IDC_GOAL_CAR_LOST = MS_GOAL_CAR_LOST, IDC_END_SURVIVE = MS_END_SURVIVE,
-    IDC_GOAL_SURVIVE = MS_GOAL_SURVIVE
+    IDC_GOAL_SURVIVE = MS_GOAL_SURVIVE, IDC_END_DESTROY_ALL = MS_END_DESTROY_ALL, IDC_GOAL_DESTROY_ALL = MS_GOAL_DESTROY_ALL
 };
 // The rising water's kinds of liquid: the sheets the editor lays (editor_edit.cpp WATER_KINDS), by their texts.
 struct FloodKind {
@@ -5083,17 +5101,20 @@ std::string apply_fields(const Fields& f, Mission& n) {
         d.ly = ly;
         n.delivery = d;
     }
-    if (f.count(IDC_END_BEAT) || f.count(IDC_END_SURVIVE)) {   // how the mission ends: switches, ANY / ALL, the goals shown
+    if (f.count(IDC_END_BEAT) || f.count(IDC_END_SURVIVE) || f.count(IDC_END_DESTROY_ALL)) {   // how the mission ends: switches, ANY / ALL, the goals shown
         EndRules e = n.end;                                        // and their sentences
         if (f.count(IDC_END_BEAT)) e.beat = get(IDC_END_BEAT) != L"0";
         int survive = e.survive;
         if (f.count(IDC_END_SURVIVE) && number(IDC_END_SURVIVE, survive)) e.survive = (std::max)(0, (std::min)(SURVIVE_MAX, survive));
+        int kind = e.destroy_all;
+        if (f.count(IDC_END_DESTROY_ALL) && number(IDC_END_DESTROY_ALL, kind)) e.destroy_all = (std::max)(0, kind);
         if (f.count(IDC_END_EVERYTHING)) e.everything = get(IDC_END_EVERYTHING) != L"0";
         if (f.count(IDC_END_WIN_ALL)) e.win_all = get(IDC_END_WIN_ALL) == L"1";
         if (f.count(IDC_END_LOSE_ALL)) e.lose_all = get(IDC_END_LOSE_ALL) == L"1";
         int shown = e.shown;
         if (f.count(IDC_GOALS_SHOWN) && number(IDC_GOALS_SHOWN, shown)) e.shown = (std::max)(0, (std::min)(2, shown));
-        const int goals[GOAL_KINDS] = {IDC_GOAL_BEAT, IDC_GOAL_CAR, IDC_GOAL_EVERYTHING, IDC_GOAL_CAR_LOST, IDC_GOAL_SURVIVE};
+        const int goals[GOAL_KINDS] = {IDC_GOAL_BEAT, IDC_GOAL_CAR, IDC_GOAL_EVERYTHING, IDC_GOAL_CAR_LOST, IDC_GOAL_SURVIVE,
+                                       IDC_GOAL_DESTROY_ALL};
         for (int i = 0; i < GOAL_KINDS; ++i)
             if (f.count(goals[i])) {   // one line, no quotes nor backslashes (it is a string of the script)
                 std::wstring t = get(goals[i]);
@@ -5220,6 +5241,8 @@ Fields current_fields() {
     f[IDC_GOAL_CAR_LOST] = e.goal[GOAL_CAR_LOST];
     f[IDC_END_SURVIVE] = std::to_wstring(e.survive);
     f[IDC_GOAL_SURVIVE] = e.goal[GOAL_SURVIVE];
+    f[IDC_END_DESTROY_ALL] = std::to_wstring(e.destroy_all);
+    f[IDC_GOAL_DESTROY_ALL] = e.goal[GOAL_DESTROY_ALL];
     f[IDC_PUMPKINS] = s.pumpkins ? L"1" : L"0";   // the pumpkins
     f[IDC_PUMPKIN_LIMIT] = std::to_wstring(s.pumpkin_limit);
     return f;
@@ -5974,6 +5997,7 @@ bool mission_settings_from_file(const std::string& path) {
         {"end_win_all", IDC_END_WIN_ALL}, {"end_lose_all", IDC_END_LOSE_ALL}, {"goals_shown", IDC_GOALS_SHOWN},
         {"goal_beat", IDC_GOAL_BEAT}, {"goal_car", IDC_GOAL_CAR}, {"goal_everything", IDC_GOAL_EVERYTHING},
         {"goal_car_lost", IDC_GOAL_CAR_LOST}, {"end_survive", IDC_END_SURVIVE}, {"goal_survive", IDC_GOAL_SURVIVE},
+        {"end_destroy_all", IDC_END_DESTROY_ALL}, {"goal_destroy_all", IDC_GOAL_DESTROY_ALL},
         {"pumpkins", IDC_PUMPKINS}, {"pumpkins_limit", IDC_PUMPKIN_LIMIT}};
     Fields fields = current_fields();
     std::map<int, bool> cleared;

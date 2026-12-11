@@ -2864,6 +2864,8 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       flooded the dry ground of its squares, which the eraser then raised to the land around.
   305. The Water tool's eraser takes a liquid's generators whose square has no tile of their kind left, also where
       Ground height has lifted them with the ground (an eruption generator outlived the lava lake under FLATTEN).
+  306. WIN CONDITIONS: DESTROY ALL, a way to win once the enemy has nothing of one kind left (editor-mission.md
+      "Destroy all"; help page 52).
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

@@ -1428,6 +1428,10 @@ The settings:
   Shift by ten (10 when you add it, at most 240). With ANY the player only has to last - LOSE
   EVERYTHING can still end it before; with ALL the other ways to win have to be met too, before the
   time is up or after.
+- **Destroy all** (WIN CONDITIONS, **DESTROY ALL** in WIN WHEN) - won once the enemy (red) has
+  nothing of one kind left, destroyed or taken. **THE KIND** - **<** **>** go through the buildings
+  (the factory, the repair point, the fort, the mine), then the trains' cars and the mods' cars. A
+  kind the enemy has none of at the start is met at once. WIN WHEN holds four conditions at most.
 - **Bring a car** (WIN CONDITIONS, **BRING A CAR** in WIN WHEN) - bring a car of the kind you choose
   to its place. **THE CAR** - **<** **>** go through the kinds, the mods' cars first; any of the
   player's cars of that kind will do. **THE PLACE** - **PICK**, then click the track where it is to
