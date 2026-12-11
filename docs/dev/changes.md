@@ -2800,6 +2800,16 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       engine unchanged. In the editor, Check the track names such a line (and an arrival whose entry has no track,
       which the map's script now leaves out: its count of times is written as -1 - times and read back) and goes to
       the first; saving says so in the status line.
+  292. the picked entry of a factory's queue follows its unit or is dropped (`depot_rows.cpp`, `factory_log.cpp`;
+      `BUGS.md` F58, engine.md "The factory panels"): `Player.queueEntry` was a number only a click on the queue
+      changed, so a finished unit left the mark on the next one or past the queue, another unit selected kept it
+      (the factory's list then replaced a queued unit, or played the click and built nothing) and it outlived the
+      level. Now a unit finished before it moves it up; its own unit finished, another unit or none selected, a
+      number past the queue or the level's end (`Player_ReleaseLevel` hooked) leave nothing picked and the queue's
+      panel goes back to the list; the same factory clicked again keeps it, as before. Interface only (no command,
+      not in a match's hash). Checked in the test rig on mission 5 against the build before (the factory's state
+      read after each step): every case of F58 before, none after; missions 1, 4 and 13 recorded the same; a
+      match on CLIFFWOOD with both factories building, steps the same.
   293. Paint by a shore lays the texture as on the rest of the ground (editor-ground.md "Paint the ground"; the
       maintainer, 2026-12-10 and 11: blurred by the water, on flat ground too). The land beside a liquid stands over
       the GRID there (its cells are down at the bed), and Paint lit it as that fall: a line lit up to white (or dark) and

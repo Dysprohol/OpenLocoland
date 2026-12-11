@@ -466,7 +466,8 @@ if ($Steps) {
       "Mouse: buttons=0x{0:x} world={1},{2} screen={3},{4} camera={5},{6} hover vid={7}" -f ([W]::Rd($p.Id, $world + 0x230)), (& $f 0x238), (& $f 0x23c), (& $f 0x240), (& $f 0x244), (& $f 0x44), (& $f 0x48), $hoverVid
       # the human player's state bar (World.players[0], struct Player): panel, bar objects,
       # the screen position of bar objects 80 and 102 (the first icon of the depot list and of
-      # its second row, LocoFix depot_rows.cpp) and the flagman depot's queue
+      # its second row, LocoFix depot_rows.cpp), the flagman depot's queue and the entry of it picked (Player.queueEntry
+      # +0x30, -1 none)
       $player = [long][W]::Rd($p.Id, $world + 0x220)
       $count = [W]::Rd($p.Id, $player + 0x18); $items = [long][W]::Rd($p.Id, $player + 0x20)
       $g = { param($o, $k) [BitConverter]::ToSingle([BitConverter]::GetBytes([W]::Rd($p.Id, $o + $k)), 0) }
@@ -480,7 +481,7 @@ if ($Steps) {
       $some = foreach ($i in 0..($count - 1)) { if ($i -ge 0 -and $i -lt $count) { $o = [long][W]::Rd($p.Id, $items + 4 * $i); $v = [long][W]::Rd($p.Id, $o + 0x1c); $hid = if ((([W]::Rd($p.Id, $o + 0x28)) -band 0x8000) -or (([W]::Rd($p.Id, $v + 0x14)) -band 0x400)) { "h" } else { "" }; "${i}:" + [W]::Rd($p.Id, $v + 4) + "@" + (& $pos $i) + $hid } }
       "Bar objects: " + ($some -join " ")
       $fm = if ($flagman -ne 0) { "{0}@{1},{2}" -f [W]::Rd($p.Id, [long][W]::Rd($p.Id, $flagman + 0x1c) + 4), [int](& $g $flagman 0x30), [int](& $g $flagman 0x34) } else { "-" }
-      "Bar: panel={0} objects={1} icon80={2} icon102={3} queue={4} flagman={5}" -f (([W]::Rd($p.Id, $player + 0x2c)) -band 0xffef), $count, (& $pos 80), (& $pos 102), $queue, $fm
+      "Bar: panel={0} objects={1} icon80={2} icon102={3} queue={4} flagman={5} entry={6}" -f (([W]::Rd($p.Id, $player + 0x2c)) -band 0xffef), $count, (& $pos 80), (& $pos 102), $queue, $fm, [int][W]::Rd($p.Id, $player + 0x30)
       "Money: {0}" -f [W]::Rd($p.Id, $player + 4)   # PlayerBase.money of the human player (script GetMoney(0))
       # the cursor's type (g_cursor 0x4a9d44, its animation +0x48: the type of Cursor_SetCursor, the names in
       # g_cursorNames), the object under the cursor (Player+0x24) as VID/army/hp, and the flagman's goal (+0x3c) and

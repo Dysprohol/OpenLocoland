@@ -1412,7 +1412,10 @@ two extra units) and its price, the build time in seconds. `Player_CanBuild` ref
 `Player_CanAfford` needs money for the build time - only the difference to the entry that is being
 replaced while it is picked. A click on an icon and the function keys add or replace an entry
 (`Player_HandlePanelAction`, `Depo_AddToQueue`...); the picked entry is edited from panel 5 (pause,
-up, down, remove). `StateBar_DrawUnitIcon` draws an entry. An icon's army is its state: 3 buildable, 2
+up, down, remove). The picked entry is `Player.queueEntry` (+0x30, -1 none), a number in the flagman's queue: in
+the original only a click on the queue set it or put it back to none, so it stayed when a finished unit moved the
+later entries up, when another unit was selected and when the level ended (`BUGS.md` F58); LocoFix
+(`depot_rows.cpp`, with `factory_log.cpp`'s `Depo_ReleaseUnit` hook) keeps it on its unit or drops it. `StateBar_DrawUnitIcon` draws an entry. An icon's army is its state: 3 buildable, 2
 not (greyed; `Player_HandlePanelAction` refuses its click and key by it), 1 an empty slot - decided only by
 `Player_SetPanel`; `Player_UpdateStateBar` draws the queue every frame but never the list, so in the
 original the list kept the state of the moment the factory was selected (`BUGS.md` F34). LocoFix

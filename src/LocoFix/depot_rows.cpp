@@ -86,6 +86,7 @@ namespace {
 constexpr uintptr_t SET_PANEL = 0x42f210;
 constexpr uintptr_t HANDLE_PANEL_ACTION = 0x430ff0;
 constexpr uintptr_t UPDATE_STATE_BAR = 0x4301e0;
+constexpr uintptr_t RELEASE_LEVEL = 0x42e3b0;   // Player_ReleaseLevel
 constexpr uintptr_t MOUSE_TIP_TEXT = 0x41f5c0;       // World_GetMouseTipText
 constexpr uintptr_t DRAW_UNIT_ICON = 0x42f120;       // StateBar_DrawUnitIcon
 constexpr uintptr_t STRING_ASSIGN = 0x4264c0;
@@ -591,6 +592,53 @@ void hide_marker(void* player) {
     if (x > off) reinterpret_cast<MoveTo_t>(OBJECT_MOVE_TO)(marker, nullptr, off, at<float>(marker, 0x34), at<float>(marker, 0x38));
 }
 
+// The picked entry of a factory's queue (Player.queueEntry, +0x30, -1 none: the entry the panel's pause / up / down /
+// remove act on, and which a unit of the list replaces while it is picked). In the original only a click on the
+// queue (Player_HandlePanelAction) set it or put it back to none, so it outlived what it pointed at: a finished unit
+// takes its entry out of the queue and moves the later ones up (Depo_ReleaseUnit) while the number stayed - the
+// mark on the next unit, or past the queue; another factory selected kept it - its list then replaced that factory's
+// entry of the number instead of adding, or (the number past its queue) played the click and did nothing; and
+// Player_ReleaseLevel left it for the next level, the next mission, a restart, a saved game loaded. Now the mark
+// follows its unit: when the factory finishes a unit before it, it moves up with it; when it finishes the picked
+// unit itself, or the player is on another unit or none, or the number is past the queue, or the level ends,
+// nothing is picked (and the queue's panel goes back to the list). The original's own rule stays: the same factory
+// clicked again keeps its entry picked. Only this machine's interface: never a command, nothing of the
+// simulation's state (a network match's hash has no Player+0x30).
+constexpr int PLAYER_FLAGMAN = 0x10;
+constexpr int PLAYER_QUEUE_ENTRY = 0x30;
+constexpr int DEPO_COUNT = 0x494;   // Depo.queueCount
+struct Picked {
+    void* player = nullptr;
+    uint8_t* factory = nullptr;   // the factory whose queue the entry is of
+};
+Picked g_picked[4];
+
+int& queue_entry(void* player) { return at<int>(player, PLAYER_QUEUE_ENTRY); }
+Picked* picked_of(void* player, bool make) {
+    for (Picked& p : g_picked)
+        if (p.player == player) return &p;
+    if (make)
+        for (Picked& p : g_picked)
+            if (!p.player) { p.player = player; return &p; }
+    return nullptr;
+}
+void drop_entry(void* player, const char* why) {
+    int& entry = queue_entry(player);
+    if (entry >= 0) patch::log("factory queue: the picked entry %d is no longer picked - %s", entry + 1, why);
+    entry = -1;
+    if (Picked* p = picked_of(player, false)) *p = Picked();
+}
+// before the panel acts on it: true when an entry was picked and no longer is
+bool drop_stale_entry(void* player) {
+    if (queue_entry(player) < 0) return false;
+    uint8_t* flagman = at<uint8_t*>(player, PLAYER_FLAGMAN);
+    const Picked* p = picked_of(player, false);
+    if (!flagman || !p || p->factory != flagman) drop_entry(player, "another unit selected, or none");
+    else if (queue_entry(player) >= at<int>(flagman, DEPO_COUNT)) drop_entry(player, "past the queue");
+    else return false;
+    return true;
+}
+
 void set_panel_laid_out(void* player, void* edx, int panel) {
     if (g_menu.player == player) g_menu = Menu();   // the engine takes the bar back to its 80 objects
     const int wanted = panel & ~0x10;
@@ -633,6 +681,13 @@ void __fastcall set_panel(void* player, void* edx, int panel) {
 }
 
 void __fastcall handle_panel_action(void* player, void* edx, int object, int* index) {
+    // the queue's panel of an entry that is gone (here, or its unit built - factory_queue_released): the list again,
+    // and nothing of the old panel's click or key (its remove / pause / up / down would act on entry -1)
+    const bool dropped = drop_stale_entry(player);
+    if ((dropped || queue_entry(player) < 0) && panel_of(player) == PANEL_DEPOT_QUEUE) {
+        reinterpret_cast<SetPanel_t>(SET_PANEL)(player, nullptr, PANEL_DEPOT_LIST);
+        return;
+    }
     g_factory_list_open = panel_of(player) == PANEL_DEPOT_LIST;   // the controls card's F1 (controls_card.cpp)
     if (index && panel_of(player) == PANEL_DEPOT_LIST &&
         bar_count(player) >= PANEL_OBJECTS + EXTRA_OBJECTS) {
@@ -656,6 +711,19 @@ void __fastcall handle_panel_action(void* player, void* edx, int object, int* in
     factory_log_panel(1);   // a build asked for meanwhile is the panel's (factory_log.cpp)
     g_handle_panel_action(player, edx, object, index);
     factory_log_panel(-1);
+    if (queue_entry(player) >= 0) {   // picked now: of the flagman's queue
+        if (Picked* p = picked_of(player, true)) p->factory = at<uint8_t*>(player, PLAYER_FLAGMAN);
+    } else if (Picked* p = picked_of(player, false)) {
+        *p = Picked();
+    }
+}
+
+// Player_ReleaseLevel (Level_Release for every player, and the editor when the level is held): nothing picked
+using ReleaseLevel_t = void(__fastcall*)(void* player, void* edx);
+ReleaseLevel_t g_release_level = nullptr;
+void __fastcall release_level(void* player, void* edx) {
+    drop_entry(player, "the level ends");
+    g_release_level(player, edx);
 }
 
 // Player_UpdateStateBar, every frame: the panel made again when the factory's list is another, and after
@@ -707,6 +775,22 @@ int unit_price(int nvid) {
 
 bool factory_list_open() { return g_factory_list_open; }
 
+// factory_log.cpp: the factory finished the unit of its queue's entry `index` (0-based) and took it out - a picked
+// entry after it moves up with its unit, the picked one itself is no longer picked
+void factory_queue_released(uint8_t* factory, int index) {
+    for (Picked& p : g_picked) {
+        if (!p.player || p.factory != factory) continue;
+        int& entry = queue_entry(p.player);
+        if (entry == index) {
+            drop_entry(p.player, "its unit is built");
+        } else if (entry > index) {
+            patch::log("factory queue: the picked entry %d moves up to %d with its unit (entry %d built)", entry + 1,
+                       entry, index + 1);
+            --entry;
+        }
+    }
+}
+
 void install_depot_rows() {
     // push -1 / push 0x473d38 / mov eax,fs:[0]
     const uint8_t set_panel_start[] = {0x6A, 0xFF, 0x68, 0x38, 0x3D, 0x47, 0x00,
@@ -727,6 +811,11 @@ void install_depot_rows() {
     g_update_state_bar = reinterpret_cast<UpdateStateBar_t>(patch::hook(
         UPDATE_STATE_BAR, update_start, sizeof update_start, reinterpret_cast<void*>(&update_state_bar),
         "Player_UpdateStateBar"));
+    // push ebx / push esi / push edi / mov edi,ecx
+    const uint8_t release_level_start[] = {0x53, 0x56, 0x57, 0x8B, 0xF9};
+    g_release_level = reinterpret_cast<ReleaseLevel_t>(patch::hook(
+        RELEASE_LEVEL, release_level_start, sizeof release_level_start, reinterpret_cast<void*>(&release_level),
+        "Player_ReleaseLevel"));
     // push -1 / push 0x473237 / mov eax,fs:[0]
     const uint8_t tip_start[] = {0x6A, 0xFF, 0x68, 0x37, 0x32, 0x47, 0x00, 0x64, 0xA1, 0x00, 0x00, 0x00, 0x00};
     g_mouse_tip_text = reinterpret_cast<MouseTipText_t>(patch::hook(

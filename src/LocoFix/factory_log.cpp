@@ -4,8 +4,9 @@
 // "Factories"): Depo_AddToQueue (0x404dd0, ACT_BUILD_UNIT of Depo_Action) appends a VID when there is
 // room and the army has the money, Depo_ReplaceInQueue (0x404fd0, the player's panel) exchanges the
 // VID of an entry, and Depo_ReleaseUnit (0x405290, when the entry's time is up) makes the unit of the
-// entry being built and takes it out of the queue. The three are hooked only to log, one line per
-// event, around the engine's own code, which runs unchanged:
+// entry being built and takes it out of the queue. The three are hooked to log, one line per event, around the
+// engine's own code, which runs unchanged (a release also tells depot_rows.cpp, whose picked entry of the queue
+// follows its unit):
 //
 //   factory: army 1 at 1313,565 queued VID 45 (queue 3/10) at 61 s - a command
 //   factory: army 0 at 319,1035 queued VID 20 (queue 1/10) at 75 s - the player's panel
@@ -22,6 +23,8 @@
 #include "patch.h"
 
 #include <cstdio>
+
+void factory_queue_released(uint8_t* factory, int index);   // depot_rows.cpp
 
 namespace {
 
@@ -120,6 +123,7 @@ int __fastcall release_unit(uint8_t* depo, void* edx, int a, int b) {
     if (count_of(depo) < before) {
         std::snprintf(what, sizeof what, "released VID %d", nvid);
         line(depo, what, "", "");
+        factory_queue_released(depo, building - 1);   // a picked entry follows its unit (depot_rows.cpp)
         return result;
     }
     const uint32_t now = game_ms();   // "Depo can't create unit": logged once while it repeats
