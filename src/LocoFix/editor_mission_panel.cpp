@@ -209,7 +209,8 @@ const std::vector<RowInfo>& rows() {
          {"MwTipDeliveryRadius", "- +: 10 px, with Shift 50 px; how near the place the car must come"}},
         {R_DELIVERY_LOSE, PAGE_TRANSPORT, {"MwDeliveryLose", "LOST WITH IT"},
          {{"MissionDeliveryLose", "The mission is lost when the last such car is destroyed or taken"}},
-         {"MwTipDeliveryLose", "YES: the player loses when no such car of theirs is left - destroyed, or coupled into the enemy's train"}},
+         {"MwTipDeliveryLose", "YES: the player loses when no such car of theirs is left - destroyed, or coupled into the enemy's train; "
+                               "with IT LIES, when a train of another side takes its cargo"}},
         // the pumpkins (VID 545 of the palette, missions 4, 10 and 11): the rows' order is the enum's
         {R_PUMPKINS, PAGE_WORLD, {"MwPumpkins", "PUMPKINS"}, {{"MissionPumpkins", "Pumpkins spread over the map"}, {"Obj545", "Pumpkin"}},
          {"MwTipPumpkins", "YES: pumpkins grow on the map and seed themselves, up to AT MOST; put some down yourself (All objects > Pumpkin) to choose "

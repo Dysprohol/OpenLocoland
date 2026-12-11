@@ -3539,7 +3539,7 @@ std::vector<std::string> settings_block(const Mission& m, const ArrivalsState& a
                 out.push_back("extern RemoveCar(int unit) 218;");
             }
         }
-        const char* lost = d.lose ? ", lost with the last of them" : "";
+        const char* lost = !d.lose ? "" : d.drop ? ", lost when another army takes its cargo" : ", lost with the last of them";
         if (d.exit)
             patch::log("mission: a car to bring - VID %d out through the exit %d,%d - %d,%d%s%s%s", d.nvid, d.x, d.y, d.lx, d.ly,
                        lost, d.show ? ", shown" : "", d.drop ? ", its cargo dropped when destroyed" : "");
@@ -4343,7 +4343,9 @@ std::vector<std::string> delivery_exit_tact(const std::string& indent) {
 // mine: the mine is spent (ACT_ADD_AMMO -1), a new car of DELIVERY_NVID is made on the train's end car nearer the cargo
 // - the engine couples it there - in the train's army, the cargo lying taken away, and that car is watched. One train
 // counts at a time: the one counting keeps its turn while it stands there; the next is the first the engine's box walk
-// meets (the same on every machine of a match). A repair car with no mine is told so once (its side's player).
+// meets (the same on every machine of a match). A repair car with no mine is told so once (its side's player). With
+// DELIVERY_LOSE the mission is lost once the car carrying the cargo is in a train of another army than the player's -
+// taken from the track, or coupled by the engine - instead of when the last such car is gone.
 std::vector<std::string> cargo_tact() {
     static const char* const LINES[] = {
         "  if( cargo_w )",
@@ -4470,6 +4472,12 @@ std::vector<std::string> cargo_tact() {
         "      }",
         "    }",
         "  }",
+        "  if( DELIVERY_LOSE && cargo_car )",
+        "    if( Action(cargo_car,act_getarmy,0,0)!=0 )",
+        "    {",
+        "      Log(\"CARGO: the car carrying it is in a train of army \"+itoa(Action(cargo_car,act_getarmy,0,0))+\" - lost\");",
+        "      Loose();",
+        "    }",
     };
     return std::vector<std::string>(std::begin(LINES), std::end(LINES));
 }
@@ -4477,7 +4485,7 @@ std::vector<std::string> cargo_tact() {
 std::vector<std::string> delivery_tact(const std::string& indent, bool exit, bool drop) {
     std::vector<std::string> lines = exit ? delivery_exit_tact(indent) : delivery_point_tact(indent);
     if (!drop) return lines;
-    // the cargo's lines go in after the count's loss, at the block's end
+    // the count's loss gives way to the cargo's; the cargo's lines go in before the block's end
     const std::string loss = "if( DELIVERY_LOSE && delivery_had && !delivery_left )";   // an exit's own if, a point's else if
     auto at = std::find_if(lines.begin(), lines.end(), [&](const std::string& l) {
         return l == indent + "  " + loss || l == indent + "  else " + loss;
@@ -4486,7 +4494,7 @@ std::vector<std::string> delivery_tact(const std::string& indent, bool exit, boo
         patch::log("mission: the car to bring's tact has no loss line - its cargo is not written");
         return lines;
     }
-    at += 5;   // the if, {, Log, Loose, }
+    at = lines.erase(at, at + 5);   // the if, {, Log, Loose, }
     std::vector<std::string> cargo;
     for (const std::string& l : cargo_tact()) cargo.push_back(l[0] == '#' ? l : indent + l);
     // an exit: the car the player's train made by taking the cargo is the exit's car at once, one from the map (not an
