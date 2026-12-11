@@ -1,15 +1,17 @@
 // The place of a car to bring, shown to the player (Mission settings' TRANSPORT, SHOW THE PLACE YES; editor-mission.md
 // "A car to bring"). On a map whose script has `#define DELIVERY 1` and `#define DELIVERY_SHOW 1`, the place - the point,
 // or the exit's end on the map where its lights stand (DELIVERY_X, DELIVERY_Y, screen coordinates) - is shown in two
-// ways the player already reads:
+// ways:
+//  - on the ground, a ring of dots round the place - its WITHIN (DELIVERY_R) for a point, RING_EXIT px round the exit's
+//    lights - each dot dark-edged with a golden middle that pulses, so it reads on grass, snow, sand and lava alike;
+//    every dot at the ground's height under it (drawn at y - z), drawn right after the ground (World_DrawLayer 1,
+//    Direct3D) and before the units (layers 2-4, drawn in software over it), so the trains pass over the ring;
 //  - on the minimap, a dot of a building's size (Minimap_PutBigDot's 4 x 4) that blinks white over a dark ring, put
-//    with the minimap's own dots (minimap.cpp calls delivery_mark_minimap);
-//  - on the map, the player's flag - the flag the fort and the mining plant fly (VID 175), in the player's colours,
-//    waving through its standing frames - planted 56 px beside the track at the place, on the side above it on the
-//    screen, so it covers neither the track nor the lights, drawn after the world (Graphics_DrawScene) while the view
-//    shows it.
+//    with the minimap's own dots (minimap.cpp calls delivery_mark_minimap).
+// (Before the ring the player's flag stood beside the track there; it was dropped once the ring read well on its own.)
+// The ring is in the map's own pixels, so the zoom scales it as it scales the ground.
 // Only drawn: nothing here is an object of the world, nothing is read by the simulation or written to it, and the time
-// it blinks and waves by is the real clock (GetTickCount), not the game's - so a network match is the same with it on
+// it pulses and blinks by is the real clock (GetTickCount), not the game's - so a network match is the same with it on
 // either side or not (docs/dev/determinism-rules.md). The rule itself is the script's (editor_mission.cpp
 // delivery_tact); the mark stays while the level runs.
 #include "patch.h"
@@ -18,28 +20,29 @@
 #include <cstdlib>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 std::unordered_map<std::string, std::string> map_script_defines(const char* map);   // red_lights.cpp
 bool editor_mode_on();                    // editor.cpp
 bool editor_level_held();                 // editor.cpp: the editor holds the level (not Run the level)
-int draw_vid_army(int army);              // army_colours.cpp: the army whose colours Graphics_DrawVid draws in
-void delivery_mark_scene();               // below
 
 namespace {
 
 constexpr uintptr_t G_WORLD = 0x4a9d38, G_GRAPHICS = 0x4a9a14;
-constexpr uintptr_t DRAW_SCENE = 0x40f0c0;   // Graphics_DrawScene (thiscall, one argument)
-constexpr uintptr_t DRAW_VID = 0x411a00;     // Graphics_DrawVid
 constexpr uintptr_t G_RAIL_MAP = 0x5ced30;   // RailMap: dots at +0x10 (PtrArray: count +4, items +0xc)
 constexpr size_t RAIL_MAP_COUNT = 0x14, RAIL_MAP_ITEMS = 0x1c;
-constexpr size_t DOT_LINK_COUNT = 0x18, DOT_LINKS = 0x1c, DOT_LINK_SIZE = 0x14, DOT_X = 0xe0, DOT_Y = 0xe4, DOT_Z = 0xe8;
-constexpr size_t W_CAMERA_X = 0x44, W_CAMERA_Y = 0x48, W_MAP_W = 0x28, W_MAP_H = 0x2c, W_VID_COUNT = 0x290, W_VIDS = 0x294;
-constexpr size_t G_VIEW = 0x220;   // Graphics' view rectangle: left, top, right, bottom (floats)
-constexpr size_t V_ND_DIR = 0x64, V_DIR_HALF_STEP = 0x340, V_ANIM_FIRST = 0x2ac, V_ANIM_COUNT = 0x2f0;
-constexpr int VID_FLAG = 175;      // the flag of the fort and the mining plant
-constexpr float BESIDE = 56;       // the flag's foot this far from the track (the lights stand 24 px from it)
-using DrawVid_t = void(__fastcall*)(void* g, void* edx, void* vid, int frame, float x, float y, float z);
-using DrawScene_t = void(__fastcall*)(void* g, void* edx, int draw);
+constexpr size_t DOT_LINK_COUNT = 0x18, DOT_X = 0xe0, DOT_Y = 0xe4, DOT_Z = 0xe8;
+constexpr size_t W_CAMERA_X = 0x44, W_CAMERA_Y = 0x48, W_MAP_W = 0x28, W_MAP_H = 0x2c;
+constexpr size_t G_VIEW = 0x220;   // Graphics' view rectangle: left, right, top, bottom (floats; camera.cpp)
+constexpr uintptr_t DRAW_LAYER = 0x41fa70;           // World_DrawLayer (thiscall: layer)
+constexpr uintptr_t SCENE_CALL_LAYER_1 = 0x40f271;   // Graphics_DrawScene: call World_DrawLayer(g_world, 1), the ground's last
+constexpr uintptr_t FILL_RECT = 0x412cd0;            // Graphics_FillRect (thiscall: left, top, right, bottom, colour)
+constexpr uintptr_t GET_GROUND_Z = 0x420ec0;         // GetGroundZ (thiscall: x, y; reads the GRID without bounds)
+constexpr float RING_EXIT = 40;    // the ring round an exit's lights
+constexpr float RING_STEP = 12;    // px between the ring's dots (24 at least)
+using DrawLayer_t = void(__fastcall*)(void* w, void* edx, int layer);
+using FillRect_t = void(__fastcall*)(void* g, void* edx, float l, float t, float r, float b, uint32_t colour);
+using GroundZ_t = float(__fastcall*)(void* w, void* edx, float x, float y);
 
 template <typename T> T at(const void* p, size_t offset) { return *reinterpret_cast<const T*>(static_cast<const uint8_t*>(p) + offset); }
 
@@ -47,27 +50,18 @@ struct Mark {
     bool on = false;
     int x = 0, y = 0;         // the place, screen coordinates
     bool exit = false;
-    int lx = 0, ly = 0;       // an exit's end past the edge
     bool placed = false;      // the rail point read (at the first frame: the level's track is there by then)
     float mx = 0, my = 0, z = 0;   // the place on the map (x, y + z) and its height
-    float fx = 0, fy = 0;     // the flag's foot, map coordinates
+    int radius = 0;           // the point's WITHIN (DELIVERY_R)
+    std::vector<float> ring;  // the ring's dots: x, y - z (map coordinates, as drawn), in pairs
 } g_mark;
 
-DrawScene_t g_draw_scene = nullptr;
-
-uint8_t* vid_by_number(int nvid) {   // World.vids, as army_colours.cpp reads it
-    uint8_t* w = *reinterpret_cast<uint8_t**>(G_WORLD);
-    if (!w || nvid < 0 || nvid >= at<int>(w, W_VID_COUNT)) return nullptr;
-    return reinterpret_cast<uint8_t**>(w + W_VIDS)[nvid];
-}
-
-// The place's rail point (the nearest by its screen position, as the script's points are taken) and the track's way
-// there: the flag goes BESIDE px off it, on the side that is up on the screen.
+// The place's rail point (the nearest by its screen position, as the script's points are taken): its height; and the
+// ring round it.
 void place() {
     g_mark.placed = true;
     g_mark.mx = static_cast<float>(g_mark.x);
     g_mark.my = static_cast<float>(g_mark.y);
-    float wx = 1, wy = 0;   // the track's way at the place
     const uint8_t* map = reinterpret_cast<const uint8_t*>(G_RAIL_MAP);
     const int count = at<int>(map, RAIL_MAP_COUNT);
     const void* const* items = at<const void* const*>(map, RAIL_MAP_ITEMS);
@@ -81,26 +75,23 @@ void place() {
     }
     if (best && best_d < 40 * 40) {
         g_mark.z = static_cast<float>(at<int>(best, DOT_Z));
-        const void* o = at<const void*>(best, DOT_LINKS);   // its first link
-        if (o) {
-            wx = static_cast<float>(at<int>(o, DOT_X) - at<int>(best, DOT_X));
-            wy = static_cast<float>((at<int>(o, DOT_Y) - at<int>(o, DOT_Z)) - (at<int>(best, DOT_Y) - at<int>(best, DOT_Z)));
-        }
     }
-    if (g_mark.exit) {   // an exit: along its line
-        wx = static_cast<float>(g_mark.lx - g_mark.x);
-        wy = static_cast<float>(g_mark.ly - g_mark.y);
-    }
-    const float len = std::hypot(wx, wy);
-    if (len > 0) wx /= len, wy /= len;
-    else wx = 1, wy = 0;
-    float nx = -wy, ny = wx;   // across the track, the side up on the screen
-    if (ny > 0 || (ny == 0 && nx > 0)) nx = -nx, ny = -ny;
     g_mark.my = static_cast<float>(g_mark.y) + g_mark.z;
-    g_mark.fx = g_mark.mx + nx * BESIDE;
-    g_mark.fy = g_mark.my + ny * BESIDE;
-    patch::log("delivery mark: the place %d,%d (height %.0f) - the flag at %.0f,%.0f, a dot on the minimap", g_mark.x, g_mark.y,
-               g_mark.z, g_mark.fx, g_mark.fy - g_mark.z);
+    // the ring on the ground: its dots round the place in the map's plane, each at the ground's height there
+    uint8_t* w = *reinterpret_cast<uint8_t**>(G_WORLD);
+    const float r = g_mark.exit ? RING_EXIT : static_cast<float>((std::max)(8, g_mark.radius));
+    const int dots = (std::max)(24, static_cast<int>(6.2831853f * r / RING_STEP));
+    const float map_w = w ? at<float>(w, W_MAP_W) : 0, map_h = w ? at<float>(w, W_MAP_H) : 0;
+    g_mark.ring.clear();
+    for (int k = 0; w && map_w > 0 && map_h > 0 && k < dots; ++k) {
+        const float a = k * 6.2831853f / dots, px = g_mark.mx + r * std::cos(a), py = g_mark.my + r * std::sin(a);
+        const float gx = (std::max)(0.0f, (std::min)(map_w - 1, px)), gy = (std::max)(0.0f, (std::min)(map_h - 1, py));
+        const float gz = reinterpret_cast<GroundZ_t>(GET_GROUND_Z)(w, nullptr, gx, gy);
+        g_mark.ring.push_back(px);
+        g_mark.ring.push_back(py - gz);
+    }
+    patch::log("delivery mark: the place %d,%d (height %.0f) - a ring of %u dots, %.0f px round it, a dot on the minimap", g_mark.x,
+               g_mark.y, g_mark.z, static_cast<unsigned>(g_mark.ring.size() / 2), r);
 }
 
 bool showing() {
@@ -110,35 +101,37 @@ bool showing() {
     return true;
 }
 
-// The flag, after the world (both ways of drawing the scene: ours below, the editor's DrawScene_editor).
-void draw_flag() {
+// The ring, over the ground and under the units: dark 6 x 6 dots with a 4 x 4 middle that pulses between gold and pale
+// yellow once in 1.2 s (the real clock: only drawn).
+void draw_ring() {
     uint8_t* w = *reinterpret_cast<uint8_t**>(G_WORLD);
     void* g = *reinterpret_cast<void**>(G_GRAPHICS);
-    uint8_t* v = vid_by_number(VID_FLAG);
-    if (!w || !g || !v) return;
+    if (!w || !g || g_mark.ring.empty()) return;
     const float* view = reinterpret_cast<const float*>(static_cast<uint8_t*>(g) + G_VIEW);
-    const float x = g_mark.fx - at<float>(w, W_CAMERA_X), y = g_mark.fy - at<float>(w, W_CAMERA_Y);
-    if (x < view[0] - 64 || x > view[2] + 64 || y - g_mark.z < view[1] - 16 || y - g_mark.z > view[3] + 160) return;
-    const int dirs = (std::max)(1, at<int>(v, V_ND_DIR));
-    const int index = ((64 + at<int>(v, V_DIR_HALF_STEP)) & 255) * dirs >> 8;   // turned to the east
-    const int frames = (std::max)(1, at<int>(v, V_ANIM_COUNT));
-    const int frame = at<int>(v, V_ANIM_FIRST) + index * frames + static_cast<int>(GetTickCount() / 100 % frames);
-    const int before = draw_vid_army(0);
-    reinterpret_cast<DrawVid_t>(DRAW_VID)(g, nullptr, v, frame, x, y, g_mark.z);
-    draw_vid_army(before);
+    const float cx = at<float>(w, W_CAMERA_X), cy = at<float>(w, W_CAMERA_Y);
+    const float k = 0.5f + 0.5f * std::sin(GetTickCount() % 1200 * 6.2831853f / 1200);
+    auto mix = [k](int from, int to) { return static_cast<uint32_t>(from + (to - from) * k) & 255; };
+    const uint32_t middle = 0xff000000 | mix(0xe0, 0xff) << 16 | mix(0xa8, 0xf4) << 8 | mix(0x20, 0x90);
+    const auto fill = reinterpret_cast<FillRect_t>(FILL_RECT);
+    for (size_t i = 0; i + 1 < g_mark.ring.size(); i += 2) {
+        const float x = g_mark.ring[i] - cx, y = g_mark.ring[i + 1] - cy;
+        if (x < view[0] - 4 || x > view[1] + 4 || y < view[2] - 4 || y > view[3] + 4) continue;
+        fill(g, nullptr, x - 3, y - 3, x + 3, y + 3, 0xff1a1408);
+        fill(g, nullptr, x - 2, y - 2, x + 2, y + 2, middle);
+    }
 }
 
-void __fastcall draw_scene(void* g, void* edx, int draw) {
-    g_draw_scene(g, edx, draw);
-    if (draw) delivery_mark_scene();
+// Graphics_DrawScene's call of World_DrawLayer(g_world, 1): the ground drawn, the ring over it.
+void __fastcall draw_ground_layer(void* w, void* edx, int layer) {
+    reinterpret_cast<DrawLayer_t>(DRAW_LAYER)(w, edx, layer);
+    if (showing()) draw_ring();
 }
 
 }  // namespace
 
-// The scene is drawn: the flag over the world (editor_edit.cpp's DrawScene_editor calls it in editor mode).
-void delivery_mark_scene() {
-    if (showing()) draw_flag();
-}
+// The scene is drawn (editor_edit.cpp's DrawScene_editor calls it in editor mode): nothing more since the flag went -
+// the ring is drawn with the ground (draw_ground_layer).
+void delivery_mark_scene() {}
 
 // minimap.cpp, after the engine's dots: the place's dot, `put(x, y, w, h, colour)` a block of the minimap's pixels at its
 // scaled place (x, y the top left), `scale` the minimap's step. Lit 600 ms of each 900.
@@ -164,19 +157,18 @@ void delivery_mark_level_loading(const char* map) {
     g_mark.x = value("DELIVERY_X");
     g_mark.y = value("DELIVERY_Y");
     g_mark.exit = value("DELIVERY_EXIT") != 0;
-    g_mark.lx = value("DELIVERY_LX");
-    g_mark.ly = value("DELIVERY_LY");
+    g_mark.radius = value("DELIVERY_R");
     if (g_mark.on && !g_mark.x && !g_mark.y) g_mark.on = false;
     if (g_mark.on)
         patch::log("delivery mark: %s - the %s at %d,%d is shown", map ? map : "?", g_mark.exit ? "exit" : "place", g_mark.x, g_mark.y);
 }
 
-// After the editor (locofix.cpp): out of editor mode the scene gets a wrapper of its own; in editor mode the editor's
-// DrawScene_editor wraps it and calls delivery_mark_scene.
+// After the editor (locofix.cpp): Graphics_DrawScene's call of the ground's last layer, in every mode (the held editor
+// shows nothing: showing()).
 void install_delivery_mark() {
-    if (editor_mode_on()) return;
-    // sub esp,0x10 / push ebx / push ebp / push esi / mov esi,ecx
-    const uint8_t start[] = {0x83, 0xEC, 0x10, 0x53, 0x55, 0x56, 0x8B, 0xF1};
-    g_draw_scene = reinterpret_cast<DrawScene_t>(
-        patch::hook(DRAW_SCENE, start, sizeof start, reinterpret_cast<void*>(&draw_scene), "Graphics_DrawScene (delivery mark)"));
+    const uint8_t call_layer[] = {0xE8, 0xFA, 0x07, 0x01, 0x00};   // call World_DrawLayer (layer 1)
+    if (patch::check(SCENE_CALL_LAYER_1, call_layer, sizeof call_layer))
+        patch::write_call(SCENE_CALL_LAYER_1, nullptr, 0, reinterpret_cast<void*>(&draw_ground_layer), 5);
+    else
+        patch::log("delivery mark: Graphics_DrawScene's call of the ground's layer 1 is not as expected - no ring");
 }

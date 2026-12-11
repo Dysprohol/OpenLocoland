@@ -1367,8 +1367,10 @@ Ustawienia:
   nadal staje przy jej światłach), a pociąg z takim wagonem, który stanie przy światłach, sam jedzie dalej
   (ale nie taki, który dopiero tym wjazdem przyjechał); misja jest
   wygrana, gdy wagon minie światła albo gdy jego pociąg stanie na końcu toru za krawędzią (długi
-  pociąg z wagonem na końcu). **POKAZ MIEJSCE** - TAK: gra zaznacza miejsce flagą gracza obok
-  toru i migającym punktem na minimapie (domyślnie NIE). **GDY ZNISZCZONY** - **PRZEPADA** (jak
+  pociąg z wagonem na końcu). **POKAZ MIEJSCE** - TAK: gra rysuje na ziemi kółko wokół
+  miejsca - dla punktu tak duże jak **W PROMIENIU**, dla wyjazdu wokół świateł - i migający punkt na
+  minimapie; pociągi przejeżdżają po kółku. Nowa reguła startuje z TAK (NIE na zagadkę; mapa
+  zapisana z NIE tak zostaje). **GDY ZNISZCZONY** - **PRZEPADA** (jak
   dotąd, domyślnie) albo **LEZY**: zniszczony wagon zostawia na torze swój ładunek, złotą zębatkę.
   Pociąg dowolnej strony z wagonem naprawczym, który postoi przy ładunku 3 sekundy, zabiera go za
   jedną minę: do tego pociągu dochodzi nowy wagon tego samego rodzaju z ładunkiem, w jego armii.

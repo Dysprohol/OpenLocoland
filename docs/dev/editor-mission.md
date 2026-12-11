@@ -423,7 +423,7 @@ are here") and the train driven to the place won ("DELIVERY: VID 1300 brought to
 
 **Out through an exit** (2026-12-10, the maintainer's wish for his map "Road to home": the gear platform escapes at the
 right edge's entry; `editor_mission.cpp` `delivery_exit_tact`, `editor_edit.cpp` `map_exits` / `map_exit_way`,
-`red_lights.cpp` the exit's line, `delivery_mark.cpp` the place shown, help page 45; changes.md 245). What was there
+`red_lights.cpp` the exit's line, `delivery_mark.cpp` the place shown, help page 45; changes.md 245, 271). What was there
 before (seen in the rig on a copy of his map): an entry is a one-way line from past the edge onto the map, with its
 lights at the map-side end, and a train ordered out along it does not move - the route search refuses a link entered
 against a line (`RailDot_CanPass`) - while a line running toward the lights pushes a train up to them and leaves it
@@ -434,7 +434,8 @@ was) or AN EXIT; switching starts the pick. With AN EXIT the place row reads EXI
 the map that leaves it - a push line with one end on the map and the other past its edge (an arrival's PUT LIGHTS
 lays one; `map_exits`) - as dashes with a square and EXIT n at the map-side end, the one nearest the cursor lit; a
 click takes the nearest (MapExit x, y: the end on the map, lx, ly: the end past the edge); a map with none says so on
-the status line. WITHIN reads PAST THE LIGHTS and is not edited. SHOW THE PLACE: NO (the default) or YES. The
+the status line. WITHIN reads PAST THE LIGHTS and is not edited. SHOW THE PLACE: YES or NO - YES when A CAR TO BRING is
+turned on with no place yet (a map without the rule; a map saved with the rule keeps its own, NO included). The
 settings' block then gets `DELIVERY_EXIT 1`, `DELIVERY_LX`, `DELIVERY_LY`, and what the save works out from the track
 (`map_exit_way`): `DELIVERY_UX`, `DELIVERY_UY` (the way out along the line, times 256) and `DELIVERY_TX`, `DELIVERY_TY`,
 `DELIVERY_TZ` (the last rail point of the track past the edge, followed from the line's outer end with the least turn,
@@ -468,9 +469,15 @@ does not win; a train standing (speed 0) with a car within 60 px of the lights i
 `DELIVERY_TY` (log: "... stands at the exit ... - out to ..."), as the player cannot order it there. LOST WITH IT as
 for a point. The place shown (`delivery_mark.cpp`, only drawn, the real clock - nothing of it is in the world or read
 by the simulation; determinism-rules.md): a dot of a building's size on the minimap that blinks white over a dark
-ring, and the player's flag (VID 175, the fort's and the mining plant's, in the player's colours, waving) 56 px beside
-the track at the place, on the side up on the screen, so it covers neither the track nor the lights; not in the
-held editor, shown in Run the level and in the game. The objectives stay the
+ring, and a ring of dots on the ground round the place - WITHIN (`DELIVERY_R`) for a point, 40 px round the lights
+for an exit - every dot dark-edged (6 x 6) with a 4 x 4 middle that pulses gold to pale yellow once in 1.2 s, each at
+the ground's height under it (`GetGroundZ`, drawn at y - z) and spaced about 12 px. It is drawn right after the
+ground: Graphics_DrawScene's call of `World_DrawLayer(g_world, 1)` (0x40f271) goes to `draw_ground_layer`, which
+draws the layer and then the ring with `Graphics_FillRect` while the back buffer is not locked, so the units of
+layers 2-4, drawn in software afterwards, cover it - the trains drive over it. In the map's own pixels, so the zoom
+scales it with the ground. Not in the held editor, shown in Run the level and in the game. (Until 2026-12-10 the
+player's flag, VID 175, stood 56 px beside the track there instead; it never showed, as it read Graphics' view
+rectangle - left, right, top, bottom - in the wrong order, and it was dropped for the ring.) The objectives stay the
 author's own text (an exit's map says e.g. "Escape with the gear before the pursuit catches you!"; the test file's
 `objectives:` takes it as typed). Test
 file keys `delivery_exit`, `delivery_lx`, `delivery_ly`, `delivery_show`. Points to mind: on "Road to home" the line

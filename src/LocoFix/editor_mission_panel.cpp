@@ -223,8 +223,8 @@ const std::vector<RowInfo>& rows() {
          {"MwTipDeliveryGoal", "A POINT: won when the car comes near the place; AN EXIT: won when it drives out of the map through the line "
                                "picked - the player's trains may pass it, one standing at its lights is driven out"}},
         {R_DELIVERY_SHOW, PAGE_TRANSPORT, {"MwDeliveryShow", "SHOW THE PLACE"}, {{"MissionDeliveryShow", "The place is shown to the player"}},
-         {"MwTipDeliveryShow", "YES: in the game the place blinks on the minimap and a flag stands beside it; the objectives' text is still "
-                               "yours to write"}},
+         {"MwTipDeliveryShow", "YES (a new rule's start): in the game a ring lies round the place and a dot blinks on the minimap; "
+                               "NO for a puzzle. The objectives' text is still yours to write"}},
         // its cargo when it is destroyed (drawn before LOST WITH IT)
         {R_DELIVERY_DROP, PAGE_TRANSPORT, {"MwDeliveryDrop", "WHEN DESTROYED"},
          {{"MwDeliveryGone", "IS GONE"}, {"MwDeliveryLies", "IT LIES"}, {"MissionDeliveryDrop", "A destroyed car leaves its cargo on the track"}},
@@ -1290,11 +1290,14 @@ float draw_transport_page(float y) {
     float x = label(y, R_DELIVERY);
     const bool on = flag_of(MS_DELIVERY);
     x = choice(x, y, text(YES), on, [] {
-        if (value_of(MS_DELIVERY_VID) <= 0)   // no kind yet: the first the row offers
-            change_row(R_DELIVERY, {{MS_DELIVERY, L"1"}, {MS_DELIVERY_VID, std::to_wstring(delivery_cars().front())}});
-        else
-            change_row(R_DELIVERY, {{MS_DELIVERY, L"1"}});
-        if (!value_of(MS_DELIVERY_X) && !value_of(MS_DELIVERY_Y)) pick(PICK_DELIVERY, false);   // no place yet: pick it at once
+        // no place yet - a map that had no such rule: the place starts shown (SHOW THE PLACE YES, which the author may
+        // turn off, for a puzzle); a map saved with the rule keeps its own choice
+        const bool fresh = !value_of(MS_DELIVERY_X) && !value_of(MS_DELIVERY_Y);
+        MissionValues values = {{MS_DELIVERY, L"1"}};
+        if (value_of(MS_DELIVERY_VID) <= 0) values[MS_DELIVERY_VID] = std::to_wstring(delivery_cars().front());   // no kind yet: the first offered
+        if (fresh) values[MS_DELIVERY_SHOW] = L"1";
+        change_row(R_DELIVERY, values);
+        if (fresh) pick(PICK_DELIVERY, false);   // no place yet: pick it at once
     });
     choice(x, y, text(NO), !on, [] { change_row(R_DELIVERY, {{MS_DELIVERY, L"0"}}); });
     y += ROW;

@@ -2753,6 +2753,11 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
   274. lost when another side takes the cargo (the same entry). With IT LIES, LOST WITH IT means the mission is lost once
       the car carrying the cargo is in a train of another army than the player's - taken from the track or coupled by
       the engine - instead of when the last such car is gone.
+  275. the place of a car to bring is a ring on the ground (`delivery_mark.cpp`; editor-mission.md "A car to bring").
+      SHOW THE PLACE draws a ring of pulsing golden dots round the place - WITHIN for a point, round the lights for an
+      exit - over the ground and under the units, with the blinking dot on the minimap; the flag that was to stand
+      beside the track never showed (the view rectangle read in the wrong order) and is gone. A car to bring turned on
+      on a map without the rule starts with SHOW THE PLACE YES; a saved map keeps its own choice, byte for byte.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

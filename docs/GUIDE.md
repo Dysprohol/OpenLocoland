@@ -1402,8 +1402,10 @@ The settings:
   train still stops at its lights), and one that stops at the lights with such a car drives on out by itself
   (not one that has only just come in through that entry); the mission is
   won once the car is past them, or once its train stands at the end of the track out there (a long
-  train with the car at its end). **SHOW THE PLACE** - YES: the game marks the place with the
-  player's flag beside the track and a blinking dot on the minimap (NO by default). **WHEN
+  train with the car at its end). **SHOW THE PLACE** - YES: the game draws a ring on the ground
+  round the place - **WITHIN** for a point, round the lights for an exit - and a blinking dot
+  on the minimap; the trains drive over the ring. A new rule starts on YES (NO for a puzzle; a map
+  saved with NO keeps it). **WHEN
   DESTROYED** - **IS GONE** (as before, the default) or **IT LIES**: a destroyed car leaves its cargo,
   a golden gear, on the track. A train of any side with a repair car in it that stands by the cargo
   for 3 seconds takes it for one mine: a new car of the same kind with the cargo is coupled to that
