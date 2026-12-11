@@ -599,6 +599,31 @@ first tact (the first `GoalsTact()` logs the count: "GOALS: destroy all of VID n
 the pack's `GoalDestroyAll` with the palette's name. The goals' block has four slots for the wins, so + ADD offers no
 fifth (`cond_can_add`), and `goal_slots` leaves a fifth out.
 
+**The targets** (2026-12-11, stage 2b; changes.md 299; `target_mark.cpp`, `editor_mission_panel.cpp` `targets_take` /
+`draw_targets_rows`, `editor_mission.cpp` `goals_block`). DESTROY THE TARGETS in WIN WHEN and THE TARGETS LOST in LOSE
+WHEN count objects the author marks: `EndRules::targets` / `defend` hold HOW MANY - 1..16, or `TARGETS_ALL` 99 for
+every one (ANY is 1) - saved as `WIN_TARGETS` / `LOSE_TARGETS`. The mark is a command of the object's own stack,
+{ACT_TARGET 173, kind (1 destroy, 2 defend), 0, "Targ"}, as `mirrored.h`'s: it goes with the object when it is moved
+and is saved and loaded with the map; the editor's delete takes the object out of the layer lists and its undo puts it
+back with its stack, and the history's state of an object keeps the kind too (`State::goal_target`), so Ctrl+Z gives
+a deleted target back marked. A copy, a paste (between two editors too) and a duplicate set the new object's state
+field by field, the mark not among them, so a copy is no target. TAKE (`edit_selected_objects`, the selection's roots)
+marks what can be destroyed - its type has hit points (`Vid.maxHp`, the field `Object_FindTarget` takes a target by)
+and is no decal (class 8) - and says in the status line how many were taken, skipped, already marked or over the limit
+of 16 a kind; DROP takes the selection's marks away, CLEAR every one, NEXT puts the view on the next target. The held
+editor draws a ring of dots round each target's foot (red to destroy, blue to defend), over the scene
+(`DrawScene_editor`; drawn with the ground as the delivery ring, a bridge under a train hid it) and says in the status line when one leaves the list (deleted: "a target is gone
+from the list ... Ctrl+Z brings a deleted one back"). A condition with no target marked is said at the save and by
+Check the track (`mission_targets_problem`) and shows NONE - NEVER MET on its page. In play the marks are taken out of
+the stacks as the level loads (`target_mark_level_loaded`), and the goals' block carries the targets as they were
+saved - their VIDs and map x, y in arrays (`tgt_d_*` to destroy, `tgt_f_*` to defend). Its first tact finds each by
+its VID within 24 px of its place (the nearest not already taken: a train may have moved a little; one not found is
+logged and left out) and keeps its army; then every tact a target that is gone, dying, or taken by the captor - the
+player (army 0) for one to destroy, the enemy (army 1) for one to defend, when it was not theirs at the start -
+counts once, for good. The condition is met when the count reaches HOW MANY, capped at the targets found; its goal
+line is the sentence with "k / N", given anew to the goals' block (SetGoal) at each count with GOALS SHOWN ALWAYS.
+"Not checked / later": the targets marked on the map in play (only the editor draws them).
+
 **Pumpkins** (2026-12-03, the maintainer's wish of that day; `editor_mission.cpp` `read_mission` / `settings_block`,
 `editor_mission_panel.cpp` the page WORLD, `game/editor/palette.tsv`, help page 46; changes.md 148). The plants of
 missions 4, 10 and 11 that fly up, burst and grow again elsewhere are the game's own mechanism, and the editor only

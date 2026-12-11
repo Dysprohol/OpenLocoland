@@ -30,6 +30,7 @@
 #include "editor_rows.h"
 #include "editor_text.h"
 #include "mods.h"
+#include "target_mark.h"
 
 #include <algorithm>
 #include <cmath>
@@ -51,6 +52,7 @@ void edit_commit_settings(const UiText& what, const std::shared_ptr<const void>&
 void edit_pick_mission(bool second);
 void edit_flood_sheet(bool changed);
 void edit_message_built(const std::function<std::string()>& build);
+std::vector<uint8_t*> edit_selected_objects();   // the objects selected now (WIN CONDITIONS' TAKE THE SELECTED)
 void edit_open_enemy_factory();
 bool edit_shift_down();
 bool edit_ctrl_down();   // Ctrl held, as the editor knows it (its messages too)
@@ -108,7 +110,8 @@ enum Row {
     R_ATTACKERS, R_TIME, R_WEATHER, R_RAIN, R_NUKE, R_FLIERS, R_FLY_COUNT, R_FLOOD, R_LIQUID, R_FROM, R_TO, R_AFTER, R_FOR,
     R_REPEAT, R_RAIN_WITH, R_WARNING, R_PREVIEW, R_MUSIC, R_SCRIPT, R_DELIVERY, R_DELIVERY_CAR, R_DELIVERY_PLACE, R_DELIVERY_RADIUS,
     R_DELIVERY_LOSE, R_PUMPKINS, R_PUMPKIN_LIMIT, R_DELIVERY_GOAL, R_DELIVERY_SHOW, R_DELIVERY_DROP, R_WIN_WHEN, R_COND_BEAT,
-    R_WIN_ADD, R_LOSE_WHEN, R_COND_EVERYTHING, R_LOSE_ADD, R_GOALS_SHOWN, R_SELECTED, R_GOAL_TEXT, R_COND_SURVIVE, R_SURVIVE_MINUTES, R_COND_DESTROY_ALL, R_DESTROY_ALL_KIND, ROWS
+    R_WIN_ADD, R_LOSE_WHEN, R_COND_EVERYTHING, R_LOSE_ADD, R_GOALS_SHOWN, R_SELECTED, R_GOAL_TEXT, R_COND_SURVIVE, R_SURVIVE_MINUTES, R_COND_DESTROY_ALL, R_DESTROY_ALL_KIND,
+    R_COND_TARGETS, R_COND_DEFEND, R_TARGETS_LIST, R_TARGETS_TAKE, R_TARGETS_HOW, ROWS
 };
 struct RowInfo {
     int row, page;
@@ -266,6 +269,19 @@ const std::vector<RowInfo>& rows() {
                                  "is met at once"}},
         {R_DESTROY_ALL_KIND, PAGE_TRANSPORT, {"MwDestroyAllKind", "THE KIND"}, {{"MissionDestroyAllKind", "The kind to destroy"}},
          {"MwTipDestroyAllKind", "< > go through the kinds: the buildings, then the trains' cars and the mods' cars"}},
+        {R_COND_TARGETS, PAGE_TRANSPORT, {"MwCondTargets", "DESTROY THE TARGETS"}, {{"MissionCondTargets", "Objects marked on the map to destroy"}},
+         {"MwTipCondTargets", "Won when so many of the objects marked on the map (red rings) are destroyed - one the player takes "
+                              "counts as destroyed"}},
+        {R_COND_DEFEND, PAGE_TRANSPORT, {"MwCondDefend", "THE TARGETS LOST"}, {{"MissionCondDefend", "Objects marked on the map to defend"}},
+         {"MwTipCondDefend", "Lost when so many of the objects marked on the map (blue rings) are destroyed - one the enemy takes "
+                             "counts as lost"}},
+        {R_TARGETS_LIST, PAGE_TRANSPORT, {"MwTargetsList", "THE TARGETS"}, {{"MissionTargetsList", "The targets marked on the map"}},
+         {"MwTipTargetsList", "How many objects are marked; NEXT shows the next one on the map, CLEAR takes every mark away"}},
+        {R_TARGETS_TAKE, PAGE_TRANSPORT, {"MwTargetsTake", "SELECTED"}, {{"MissionTargetsTake", "Take the selected objects as targets"}},
+         {"MwTipTargetsTake", "TAKE marks the objects selected on the map (a click, Ctrl+click, a box) - only what can be destroyed, "
+                              "16 at most; DROP takes the selected ones off the list"}},
+        {R_TARGETS_HOW, PAGE_TRANSPORT, {"MwTargetsHow", "HOW MANY"}, {{"MissionTargetsHow", "How many targets must go"}},
+         {"MwTipTargetsHow", "ANY: one is enough, ALL: every one; < > a number of them"}},
     };
     return list;
 }
@@ -552,6 +568,9 @@ void go_to_row(int row) {
     else if (row == R_COND_EVERYTHING) g_cond = GOAL_EVERYTHING;
     else if (row == R_COND_SURVIVE || row == R_SURVIVE_MINUTES) g_cond = GOAL_SURVIVE;
     else if (row == R_COND_DESTROY_ALL || row == R_DESTROY_ALL_KIND) g_cond = GOAL_DESTROY_ALL;
+    else if (row == R_COND_TARGETS) g_cond = GOAL_TARGETS;
+    else if (row == R_COND_DEFEND) g_cond = GOAL_DEFEND;
+    else if ((row == R_TARGETS_LIST || row == R_TARGETS_TAKE || row == R_TARGETS_HOW) && g_cond != GOAL_DEFEND) g_cond = GOAL_TARGETS;
     else if (row == R_DELIVERY_LOSE) g_cond = GOAL_CAR_LOST;
     else if (row == R_DELIVERY || row == R_DELIVERY_CAR || row == R_DELIVERY_PLACE || row == R_DELIVERY_RADIUS || row == R_DELIVERY_GOAL ||
              row == R_DELIVERY_SHOW || row == R_DELIVERY_DROP)
@@ -1331,11 +1350,14 @@ float draw_water_page(float y) {
 // (MS_DELIVERY), THE CAR LOST its LOST WITH IT (MS_DELIVERY_LOSE; CARGO TAKEN when its cargo lies).
 const Word COND_NAMES[GOAL_KINDS] = {{"MwCondBeat", "BEAT THE ENEMY"}, {"MwCondCar", "BRING A CAR"},
                                      {"MwCondEverything", "LOSE EVERYTHING"}, {"MwCondCarLost", "THE CAR LOST"},
-                                     {"MwCondSurvive", "SURVIVE"}, {"MwCondDestroyAll", "DESTROY ALL"}};
-const int COND_ROWS[GOAL_KINDS] = {R_COND_BEAT, R_DELIVERY, R_COND_EVERYTHING, R_DELIVERY_LOSE, R_COND_SURVIVE, R_COND_DESTROY_ALL};
+                                     {"MwCondSurvive", "SURVIVE"}, {"MwCondDestroyAll", "DESTROY ALL"},
+                                     {"MwCondTargets", "DESTROY THE TARGETS"}, {"MwCondDefend", "THE TARGETS LOST"}};
+const int COND_ROWS[GOAL_KINDS] = {R_COND_BEAT,    R_DELIVERY,         R_COND_EVERYTHING, R_DELIVERY_LOSE,
+                                   R_COND_SURVIVE, R_COND_DESTROY_ALL, R_COND_TARGETS,    R_COND_DEFEND};
 const int GOAL_SETTINGS[GOAL_KINDS] = {MS_GOAL_BEAT, MS_GOAL_CAR, MS_GOAL_EVERYTHING, MS_GOAL_CAR_LOST, MS_GOAL_SURVIVE,
-                                       MS_GOAL_DESTROY_ALL};
-const std::vector<int> WIN_KINDS = {GOAL_BEAT, GOAL_CAR, GOAL_SURVIVE, GOAL_DESTROY_ALL};   // WIN WHEN's, in its order
+                                       MS_GOAL_DESTROY_ALL, MS_GOAL_TARGETS, MS_GOAL_DEFEND};
+const std::vector<int> WIN_KINDS = {GOAL_BEAT, GOAL_CAR, GOAL_SURVIVE, GOAL_DESTROY_ALL, GOAL_TARGETS};   // WIN WHEN's, in its order
+const std::vector<int> LOSE_KINDS = {GOAL_EVERYTHING, GOAL_CAR_LOST, GOAL_DEFEND};                       // LOSE WHEN's
 
 bool cond_in(int kind) {
     switch (kind) {
@@ -1344,6 +1366,8 @@ bool cond_in(int kind) {
     case GOAL_EVERYTHING: return flag_of(MS_END_EVERYTHING);
     case GOAL_SURVIVE: return value_of(MS_END_SURVIVE) > 0;
     case GOAL_DESTROY_ALL: return value_of(MS_END_DESTROY_ALL) > 0;
+    case GOAL_TARGETS: return value_of(MS_END_TARGETS) > 0;
+    case GOAL_DEFEND: return value_of(MS_END_DEFEND) > 0;
     default: return flag_of(MS_DELIVERY) && flag_of(MS_DELIVERY_LOSE);
     }
 }
@@ -1364,6 +1388,91 @@ std::vector<int> destroy_kinds() {
     if (now > 0 && std::find(list.begin(), list.end(), now) == list.end()) list.push_back(now);
     return list;
 }
+// DESTROY THE TARGETS / THE TARGETS LOST: the marks of the map (target_mark.h), the setting with HOW MANY (a number,
+// TARGETS_ALL every one).
+int targets_mark(int kind) { return kind == GOAL_DEFEND ? target_mark::DEFEND : target_mark::DESTROY; }
+int targets_setting(int kind) { return kind == GOAL_DEFEND ? MS_END_DEFEND : MS_END_TARGETS; }
+int targets_row(int kind) { return kind == GOAL_DEFEND ? R_COND_DEFEND : R_COND_TARGETS; }
+// "ALL OF 5", "2 OF 5", "ANY OF 5"
+std::string targets_what(int kind) {
+    const int how = value_of(targets_setting(kind)), marked = static_cast<int>(target_mark::list(targets_mark(kind)).size());
+    const std::string many = how >= TARGETS_ALL ? ui_text("MwAll", "ALL") : how == 1 ? ui_text("MwAny", "ANY") : std::to_string(how);
+    return ui_printf(ui_format("MwTargetsOf", "%s OF %d"), many.c_str(), marked);
+}
+int g_next_target = 0;   // NEXT's place in the list
+
+// TAKE: the selected objects that can be destroyed marked (16 a kind at most); the status line says what was taken
+// and what was not, and why.
+void targets_take(int kind) {
+    const int mark = targets_mark(kind);
+    const std::vector<uint8_t*> selected = edit_selected_objects();
+    int taken = 0, skipped = 0, already = 0, over = 0;
+    int count = static_cast<int>(target_mark::list(mark).size());
+    for (uint8_t* o : selected) {
+        if (!target_mark::can(o)) ++skipped;
+        else if (target_mark::kind(o) == mark) ++already;
+        else if (count >= target_mark::MAX) ++over;
+        else {
+            target_mark::set(o, mark);
+            ++taken;
+            ++count;
+        }
+    }
+    target_mark::counted_now();
+    patch::log("mission window: TAKE for %s - %u selected: %d taken, %d skipped (nothing can destroy them), %d already, %d over the "
+               "limit; %d in the list",
+               COND_NAMES[kind].english, static_cast<unsigned>(selected.size()), taken, skipped, already, over, count);
+    if (selected.empty()) {
+        edit_message_built([] { return ui_text("MsgTargetsNoneSelected", "select the objects on the map first: a click, Ctrl+click or a box"); });
+        return;
+    }
+    const bool destroy = kind == GOAL_TARGETS;
+    edit_message_built([=] {
+        return ui_printf(ui_format(destroy ? "MsgTargetsTaken" : "MsgDefendTaken",
+                                   destroy ? "targets to destroy: %d taken, %d skipped (nothing can destroy them: no hit points), %d "
+                                             "already, %d over the limit of 16 - %d in all; one you take counts as destroyed"
+                                           : "targets to defend: %d taken, %d skipped (nothing can destroy them: no hit points), %d "
+                                             "already, %d over the limit of 16 - %d in all; one the enemy takes counts as lost"),
+                         taken, skipped, already, over, count);
+    });
+}
+
+// DROP: the selected ones off the list; CLEAR: every one.
+void targets_drop(int kind, bool all) {
+    const int mark = targets_mark(kind);
+    std::vector<uint8_t*> objects;
+    if (all)
+        for (const target_mark::Target& t : target_mark::list(mark)) objects.push_back(t.o);
+    else
+        objects = edit_selected_objects();
+    int dropped = 0;
+    for (uint8_t* o : objects)
+        if (target_mark::kind(o) == mark) {
+            target_mark::set(o, 0);
+            ++dropped;
+        }
+    target_mark::counted_now();
+    const int left = static_cast<int>(target_mark::list(mark).size());
+    patch::log("mission window: %s for %s - %d off the list, %d left", all ? "CLEAR" : "DROP", COND_NAMES[kind].english, dropped, left);
+    edit_message_built([=] { return ui_printf(ui_format("MsgTargetsDropped", "targets: %d taken off the list, %d left"), dropped, left); });
+}
+
+// NEXT: the view to the next target, the status line says which.
+void targets_next(int kind) {
+    const std::vector<target_mark::Target> list = target_mark::list(targets_mark(kind));
+    if (list.empty()) return;
+    const int i = (g_next_target++ % static_cast<int>(list.size()) + static_cast<int>(list.size())) % static_cast<int>(list.size());
+    const target_mark::Target& t = list[static_cast<size_t>(i)];
+    using SetPosition_t = void(__fastcall*)(void* world, void* edx, float x, float y, int mode);
+    if (void* w = *reinterpret_cast<void**>(0x4a9d38))   // the world: SetPosition (0x41c680), the view's middle there
+        reinterpret_cast<SetPosition_t>(0x41c680)(w, nullptr, t.x, t.y - t.z, 0);
+    const char* name = object_name(t.nvid);
+    const std::string what = name ? ui_upper(name) : ui_printf("VID %d", t.nvid);
+    const int n = static_cast<int>(list.size()), x = static_cast<int>(t.x), y = static_cast<int>(t.y);
+    patch::log("mission window: NEXT target %d of %d - VID %d at %d,%d", i + 1, n, t.nvid, x, y);
+    edit_message_built([=] { return ui_printf(ui_format("MsgTargetsNext", "target %d of %d: %s at %d,%d"), i + 1, n, what.c_str(), x, y); });
+}
+
 std::string cond_name(int kind) {
     if (kind == GOAL_CAR_LOST && flag_of(MS_DELIVERY_DROP)) return ui_text("MwCondCargo", "CARGO TAKEN");
     return text(COND_NAMES[kind]);
@@ -1390,6 +1499,8 @@ void cond_add(int kind) {
     case GOAL_CAR_LOST: change_row(R_DELIVERY_LOSE, {{MS_DELIVERY_LOSE, L"1"}}); break;
     case GOAL_SURVIVE: change_row(R_COND_SURVIVE, {{MS_END_SURVIVE, std::to_wstring(SURVIVE_DEFAULT)}}); break;
     case GOAL_DESTROY_ALL: change_row(R_COND_DESTROY_ALL, {{MS_END_DESTROY_ALL, std::to_wstring(destroy_kinds().front())}}); break;
+    case GOAL_TARGETS: change_row(R_COND_TARGETS, {{MS_END_TARGETS, std::to_wstring(TARGETS_ALL)}}); break;   // ALL, as at first
+    case GOAL_DEFEND: change_row(R_COND_DEFEND, {{MS_END_DEFEND, L"1"}}); break;                              // ANY: one lost
     default: {
         // no place yet - a map that had no such rule: the place starts shown (SHOW THE PLACE YES, which the author may
         // turn off, for a puzzle); a map saved with the rule keeps its own choice
@@ -1411,6 +1522,8 @@ void cond_remove(int kind) {
     case GOAL_CAR_LOST: change_row(R_DELIVERY_LOSE, {{MS_DELIVERY_LOSE, L"0"}}); break;
     case GOAL_SURVIVE: change_row(R_COND_SURVIVE, {{MS_END_SURVIVE, L"0"}}); break;
     case GOAL_DESTROY_ALL: change_row(R_COND_DESTROY_ALL, {{MS_END_DESTROY_ALL, L"0"}}); break;
+    case GOAL_TARGETS: change_row(R_COND_TARGETS, {{MS_END_TARGETS, L"0"}}); break;   // the marks stay (CLEAR takes them away)
+    case GOAL_DEFEND: change_row(R_COND_DEFEND, {{MS_END_DEFEND, L"0"}}); break;
     default: change_row(R_DELIVERY, {{MS_DELIVERY, L"0"}}); break;
     }
 }
@@ -1438,6 +1551,8 @@ void cond_row(float& y, int kind) {
     case GOAL_CAR_LOST: what = ui_printf("VID %d", value_of(MS_DELIVERY_VID)); break;
     case GOAL_SURVIVE: what = ui_printf(ui_format("MwSurviveMin", "%d MIN"), value_of(MS_END_SURVIVE)); break;
     case GOAL_DESTROY_ALL: what = ui_printf("VID %d", value_of(MS_END_DESTROY_ALL)); break;
+    case GOAL_TARGETS:
+    case GOAL_DEFEND: what = targets_what(kind); break;
     default: {
         const int px = value_of(MS_DELIVERY_X), py = value_of(MS_DELIVERY_Y);
         const bool exit = flag_of(MS_DELIVERY_EXIT);
@@ -1454,7 +1569,7 @@ void cond_row(float& y, int kind) {
 // + ADD under a list (1 the wins', 2 the losses'), open: the kinds that may come in, and CANCEL; none: no row.
 void add_row(float& y, int row, int list) {
     std::vector<int> kinds;
-    for (int k : list == 1 ? WIN_KINDS : std::vector<int>{GOAL_EVERYTHING, GOAL_CAR_LOST})
+    for (int k : list == 1 ? WIN_KINDS : LOSE_KINDS)
         if (cond_can_add(k)) kinds.push_back(k);
     if (kinds.empty()) return;
     begin_unit(y, row);
@@ -1546,9 +1661,41 @@ float draw_car_rows(float y) {
     return y + ROW;
 }
 
+// The targets' own rows: how many are marked with NEXT and CLEAR, TAKE and DROP for the selection, HOW MANY.
+float draw_targets_rows(float y, int kind) {
+    const int setting = targets_setting(kind), row = targets_row(kind);
+    const int marked = static_cast<int>(target_mark::list(targets_mark(kind)).size());
+    float x = label(y, R_TARGETS_LIST);
+    x = choice(x, y, marked ? std::to_string(marked) : ui_text("MwTargetsNone", "NONE - NEVER MET"), !marked, nullptr);
+    if (marked) {
+        x = choice(x, y, ui_text("MwTargetsNext", "NEXT"), false, [kind] { targets_next(kind); });
+        choice(x, y, ui_text("MwTargetsClear", "CLEAR"), false, [kind] { targets_drop(kind, true); });
+    }
+    y += ROW;
+    x = label(y, R_TARGETS_TAKE);
+    x = choice(x, y, ui_text("MwTargetsTakeIt", "TAKE"), false, [kind] { targets_take(kind); });
+    choice(x, y, ui_text("MwTargetsDrop", "DROP"), false, [kind] { targets_drop(kind, false); });
+    y += ROW;
+    // HOW MANY: ANY (1) / ALL (TARGETS_ALL, as many as are marked) / < n >
+    x = label(y, R_TARGETS_HOW);
+    const int how = value_of(setting), top = (std::max)(1, (std::min)(TARGETS_MAX, marked));
+    const int shown = how >= TARGETS_ALL ? top : how;
+    auto set = [setting, row](int to) { return [setting, row, to] { change_row(row, {{setting, std::to_wstring(to)}}); }; };
+    x = choice(x, y, ui_text("MwAny", "ANY"), how == 1, set(1));
+    x = choice(x, y, ui_text("MwAll", "ALL"), how >= TARGETS_ALL, set(TARGETS_ALL));
+    const std::string n_text = std::to_string(shown);
+    x = place(x, y, (2 * (1 + UI_CLICKABLE_EXTRA) + n_text.size() + 2) * g_cw, value_x());
+    x = g_rows.put(x, y, "<", false, set((std::max)(1, shown - 1)));
+    x = g_rows.put(x, y, n_text);
+    g_rows.put(x, y, ">", false, set((std::min)(top, shown + 1)));
+    return y + ROW;
+}
+
 float draw_transport_page(float y) {
     if (g_cond >= 0 && !cond_in(g_cond)) g_cond = -1;
-    for (int k : {GOAL_BEAT, GOAL_CAR, GOAL_SURVIVE, GOAL_DESTROY_ALL, GOAL_EVERYTHING, GOAL_CAR_LOST})
+    for (int k : WIN_KINDS)
+        if (g_cond < 0 && cond_in(k)) g_cond = k;
+    for (int k : LOSE_KINDS)
         if (g_cond < 0 && cond_in(k)) g_cond = k;
     any_all(y, R_WIN_WHEN, MS_END_WIN_ALL);
     y += ROW;
@@ -1557,7 +1704,7 @@ float draw_transport_page(float y) {
     add_row(y, R_WIN_ADD, 1);
     any_all(y, R_LOSE_WHEN, MS_END_LOSE_ALL);
     y += ROW;
-    for (int k : {GOAL_EVERYTHING, GOAL_CAR_LOST})
+    for (int k : LOSE_KINDS)
         if (cond_in(k)) cond_row(y, k);
     add_row(y, R_LOSE_ADD, 2);
     // the goals shown: NO / AT START (as before) / ALWAYS
@@ -1605,6 +1752,7 @@ float draw_transport_page(float y) {
         wrapped(value_x(), y, ui_upper(name ? name : "?"));
         y += ROW;
     }
+    if (kind == GOAL_TARGETS || kind == GOAL_DEFEND) y = draw_targets_rows(y, kind);
     x = label(y, R_GOAL_TEXT);
     const int setting = GOAL_SETTINGS[kind];
     if (g_typing != setting && mission_value(setting).empty()) {   // the kind's own, until the author types one
@@ -2240,4 +2388,15 @@ std::string mission_panel_layout() {
                      g_page + 1, PAGE_NAMES[g_page].english, g_part + 1, g_parts[g_page], parts_before(g_page) + g_part + 1, total,
                      g_px + LEFT, col_x(), value_x(), right_x(), g_py + TOP - ROW / 2, g_py + BOTTOM + ROW / 2,
                      !g_search.empty() ? "the search" : g_sub != Sub::None ? "a sub-page" : "the page");
+}
+
+// editor_edit.cpp, Check the track: DESTROY THE TARGETS or THE TARGETS LOST in the lists with no target marked - the
+// status line's line, empty when all is well.
+std::string mission_targets_problem() {
+    const EndRules& e = mission_end_rules();
+    if (e.targets && target_mark::list(target_mark::DESTROY).empty())
+        return ui_text("MsgCheckTargetsNone", "check: DESTROY THE TARGETS has no target marked - it is never met (WIN CONDITIONS: TAKE)");
+    if (e.defend && target_mark::list(target_mark::DEFEND).empty())
+        return ui_text("MsgCheckDefendNone", "check: THE TARGETS LOST has no target marked - it never happens (WIN CONDITIONS: TAKE)");
+    return {};
 }

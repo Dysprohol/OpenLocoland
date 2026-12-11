@@ -1432,6 +1432,17 @@ The settings:
   nothing of one kind left, destroyed or taken. **THE KIND** - **<** **>** go through the buildings
   (the factory, the repair point, the fort, the mine), then the trains' cars and the mods' cars. A
   kind the enemy has none of at the start is met at once. WIN WHEN holds four conditions at most.
+- **Destroy the targets** and **the targets lost** (WIN CONDITIONS, **DESTROY THE TARGETS** in WIN
+  WHEN, **THE TARGETS LOST** in LOSE WHEN) - objects you mark on the map: won when so many of the
+  ones to destroy are gone, lost when so many of the ones to defend are. Select the objects on the
+  map (a click, Ctrl+click, a box), open the condition and press **TAKE**: only what the game can
+  destroy is taken - trains' cars, buildings, guns, 16 at most - and the status line says how
+  many were taken and how many were skipped. In the editor a target has a ring round it, red to
+  destroy, blue to defend. **NEXT** shows them on the map one by one, **DROP** takes the selected
+  ones off the list and **CLEAR** all of them. **HOW MANY** - **ANY** (one is enough), **ALL** or a
+  number with **<** **>**. A target the player takes counts as destroyed, one the enemy takes as
+  lost. The mark goes with the object when you move it, a copy of it is no target, and Ctrl+Z
+  brings back a deleted one with its mark. With GOALS SHOWN ALWAYS the line counts them: 1 / 3.
 - **Bring a car** (WIN CONDITIONS, **BRING A CAR** in WIN WHEN) - bring a car of the kind you choose
   to its place. **THE CAR** - **<** **>** go through the kinds, the mods' cars first; any of the
   player's cars of that kind will do. **THE PLACE** - **PICK**, then click the track where it is to

@@ -2866,6 +2866,8 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       Ground height has lifted them with the ground (an eruption generator outlived the lava lake under FLATTEN).
   306. WIN CONDITIONS: DESTROY ALL, a way to win once the enemy has nothing of one kind left (editor-mission.md
       "Destroy all"; help page 52).
+  299. WIN CONDITIONS: DESTROY THE TARGETS and THE TARGETS LOST, objects marked on the map to destroy or to defend,
+      any, all or a number of them (editor-mission.md "The targets"; help page 53).
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

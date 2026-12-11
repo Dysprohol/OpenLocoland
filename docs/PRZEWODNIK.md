@@ -1397,6 +1397,17 @@ Ustawienia:
   **>** przechodzą przez budynki (fabryka, punkt naprawczy, fort, kopalnia), potem wagony pociągów
   i wagony z modów. Rodzaj, którego wróg nie ma już na starcie, jest spełniony od razu. W WYGRANA,
   GDY mieszczą się najwyżej cztery warunki.
+- **Zniszcz cele** i **cele stracone** (WARUNKI, **ZNISZCZ CELE** w WYGRANA, GDY, **CELE STRACONE** w
+  PRZEGRANA, GDY) - obiekty oznaczone na mapie: wygrana, gdy zginie ich tyle, ile trzeba, z tych do
+  zniszczenia, przegrana - gdy tyle zginie z tych do obrony. Zaznacz obiekty na mapie (klik,
+  Ctrl+klik, ramka), otwórz warunek i naciśnij **WEZ**: bierze tylko to, co gra potrafi zniszczyć -
+  wagony, budynki, działa, najwyżej 16 - a wiersz stanu mówi, ile wzięto i ile pominięto. W
+  edytorze cel ma wokół siebie pierścień: czerwony do zniszczenia, niebieski do obrony. **DALEJ**
+  pokazuje je po kolei na mapie, **ODRZUC** zdejmuje z listy zaznaczone, **WYCZYSC** wszystkie.
+  **ILE** - **DOWOLNY** (wystarczy jeden), **WSZYSTKIE** albo liczba strzałkami **<** **>**. Cel
+  przejęty przez gracza liczy się jak zniszczony, przejęty przez wroga - jak stracony. Znacznik idzie
+  za obiektem przy przesuwaniu, kopia obiektu nie jest celem, a Ctrl+Z przywraca usunięty cel razem
+  ze znacznikiem. Przy CELE NA EKRANIE: ZAWSZE linia liczy cele: 1 / 3.
 - **Przywieź wagon** (WARUNKI, **PRZYWIEZ WAGON** w WYGRANA, GDY) - dowieźć wagon wybranego
   rodzaju na jego miejsce. **WAGON** - **<** **>** przechodzą przez rodzaje, najpierw wagony z
   modów; wystarczy dowolny taki wagon gracza. **MIEJSCE** - **WSKAŻ**, potem klik na torze, gdzie
