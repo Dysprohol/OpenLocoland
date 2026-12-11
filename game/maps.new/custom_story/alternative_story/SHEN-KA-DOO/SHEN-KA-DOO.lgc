@@ -42,8 +42,8 @@
 #define STG_DESTROY_TIME 10
 #define MUSIC_FILES 3
 #define MUSIC_FILE0 "music\\mus11.ogg"
-#define MUSIC_FILE1 "music\\mus01.ogg"
-#define MUSIC_FILE2 "music\\mus05.ogg"
+#define MUSIC_FILE1 "music\\mus05.ogg"
+#define MUSIC_FILE2 "music\\mus09.ogg"
 #define music0 MissionMusic()
 #define music1 MissionMusic()
 int music_turn=-1;
@@ -69,43 +69,24 @@ MissionMusic()
 #define PLAYER_REINFORCEMENT 2
 int player_reinforcement_train[]={5,0};
 #define LIMIT_ATACKERS 2
-int this_train14[]={25,25,25,45,10,0};
-int this_train34[]={35,10,35,35,0};
-int this_train24[]={80,80,80,10,0};
-int this_train64[]={82,82,5,0};
 #define ARRIVALS 2
 int this_train4[]={10,45,20,20,20,0};
-int this_train16[]={25,10,30,25,85,0};
-int this_train17[]={20,10,45,25,25,0};
-int this_train18[]={10,20,45,25,25,0};
-#define ATA_PATROL0_X1 70
-#define ATA_PATROL0_Y1 1886
-#define ATA_PATROL0_X2 336
-#define ATA_PATROL0_Y2 1136
+int this_train14[]={25,10,30,25,85,0};
+int this_train16[]={25,25,45,10,20,0};
 int this_train54[]={90,90,10,80,0};
-int this_train56[]={90,90,10,20,0};
-int this_train66[]={82,82,82,10,0};
-int this_train57[]={90,10,90,90,0};
-#define ATA_PATROL1_X1 2342
-#define ATA_PATROL1_Y1 136
-#define ATA_PATROL1_X2 2271
-#define ATA_PATROL1_Y2 1036
-int this_train6[]={45,10,20,20,20,0};
-#define ATA_PATROL2_X1 585
-#define ATA_PATROL2_Y1 411
-#define ATA_PATROL2_X2 2023
-#define ATA_PATROL2_Y2 261
-int this_train7[]={20,5,20,0};
-int this_train8[]={20,20,10,45,25,0};
-#define ATA_PATROL3_X1 1188
-#define ATA_PATROL3_Y1 636
-#define ATA_PATROL3_X2 1579
-#define ATA_PATROL3_Y2 1211
-int this_train26[]={20,5,20,20,0};
+int this_train56[]={90,10,90,90,0};
+int this_train6[]={20,5,20,0};
+int this_train64[]={82,82,82,10,0};
+int this_train57[]={90,90,10,20,0};
+int this_train17[]={25,10,45,25,25,0};
+int this_train7[]={20,20,10,45,25,0};
+int this_train8[]={20,5,20,20,0};
+int this_train18[]={20,10,45,20,20,0};
+int this_train24[]={10,20,45,20,20,0};
 #define ORDERS 12
 #define UNLOCKS 0
 #define UNIT_LIMITS 0
-#define PLANS 14
+#define PLANS 12
 #define PRICES 0
 #define CLEVER_ATTACK 1
 #define FACTIONS 1
@@ -116,11 +97,11 @@ int start_trains_x[]={0};
 int start_trains_y[]={0};
 int start_trains_renew[]={0};
 int start_trains_random_task[]={0};
-int level_queue_times[]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
-int level_queue_trains[]={-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1};
-int level_queue_task[]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
+int level_queue_times[]={0,0,0,0,0,0,0,0,0,0,0,0,0};
+int level_queue_trains[]={-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1};
+int level_queue_task[]={0,0,0,0,0,0,0,0,0,0,0,0,0};
 int arrival_army[]={0,0,0};
-int arrival_type[]={4,16,0};
+int arrival_type[]={4,14,0};
 int arrival_x[]={1792,2466,0};
 int arrival_y[]={2399,2399,0};
 int arrival_z[]={76,76,0};
@@ -147,27 +128,32 @@ int arrival_head[]={0,0,0};
 int arrival_at_x[]={0,0,0};
 int arrival_at_y[]={0,0,0};
 int arrival_since[]={0,0,0};
+int arrival_in_x[]={1863,2395,0};
+int arrival_in_y[]={2475,2475,0};
+int arrival_out_x[]={0,0,0};
+int arrival_out_y[]={0,0,0};
+int arrival_rev[]={0,0,0};
 #define PUSH_LINES 10
 int push_bx[]={1774,2466,230,2218,2111,2040,1455,-53,780,443,0};
-int push_by[]={2036,2161,1586,2361,2361,2361,2361,849,2361,2061,0};
+int push_by[]={2036,2161,1586,2361,2361,2361,2336,849,2336,2061,0};
 int push_ex[]={1774,2466,461,2200,2129,2058,1455,17,780,301,0};
-int push_ey[]={2136,1911,1461,2286,2286,2286,2286,811,2286,2161,0};
+int push_ey[]={2136,1911,1461,2286,2286,2286,2261,811,2261,2161,0};
 int push_of_x[]={1774,2484,372,0,0,0,0,0,0,425,0};
 int push_of_y[]={2134,2112,1637,0,0,0,0,0,0,2150,0};
-int order_vid[]={20,90,25,97,90,82,90,45,20,20,20,20,0};
-int order_x[]={507,70,35,177,1947,106,638,2342,590,1154,620,1199,0};
-int order_y[]={1357,1955,1002,1126,884,1072,2128,211,483,1160,1287,705,0};
-int order_task[]={-5,ATA_PATROL0,-5,-5,-5,-5,-5,ATA_PATROL1,ATA_PATROL2,-4,-5,ATA_PATROL3,0};
-int order_type[]={17,54,14,ATT_KAMIKAZE_UNIT,56,66,57,6,7,7,8,26,0};
-int order_to_x[]={549,336,230,549,1792,159,407,2271,2023,2130,656,1579,0};
-int order_to_y[]={1311,1136,986,511,874,936,1786,1036,261,2059,1236,1211,0};
-int order_to_z[]={76,76,76,76,76,76,76,76,76,66,76,76,0};
+int order_vid[]={25,90,90,20,20,82,90,25,97,20,20,20,0};
+int order_x[]={622,70,638,1126,1154,106,1947,35,177,620,1199,2336,0};
+int order_y[]={1438,1955,2128,308,1160,1072,884,1170,1126,1287,705,185,0};
+int order_task[]={-5,-3,-5,-3,ATA_FIGHT,-5,-5,-5,-5,-5,-3,-3,0};
+int order_type[]={16,54,56,6,6,64,57,17,ATT_KAMIKAZE_UNIT,7,8,18,0};
+int order_to_x[]={443,336,407,1898,0,159,1934,230,549,549,904,2271,0};
+int order_to_y[]={1161,1136,1786,149,0,936,911,986,511,1086,836,1036,0};
+int order_to_z[]={76,76,76,76,0,76,76,76,76,76,76,76,0};
 int order_from_x[]={0,0,0,0,0,0,0,0,0,0,0,0,0};
 int order_from_y[]={0,0,0,0,0,0,0,0,0,0,0,0,0};
 int order_from_z[]={0,0,0,0,0,0,0,0,0,0,0,0,0};
-int order_tvid[]={0,0,0,0,0,0,0,0,0,610,0,0,0};
-int order_radius[]={350,0,500,800,300,400,400,0,0,0,300,0,0};
-int order_chase[]={0,0,0,0,0,0,0,0,0,0,0,0,0};
+int order_tvid[]={0,0,0,0,0,0,0,0,0,0,0,0,0};
+int order_radius[]={350,300,400,300,0,400,300,500,850,350,200,300,0};
+int order_chase[]={1,1,1,1,0,1,1,1,1,1,1,1,0};
 int order_home_x[]={0,0,0,0,0,0,0,0,0,0,0,0,0};
 int order_home_y[]={0,0,0,0,0,0,0,0,0,0,0,0,0};
 int order_wait[]={0,0,0,0,0,0,0,0,0,0,0,0,0};
@@ -182,38 +168,38 @@ int unlock_time[]={0};
 int limit_army[]={0};
 int limit_vid[]={0};
 int limit_max[]={0};
-int plan_type[]={14,34,24,ATT_LIGHT_FIRE,64,18,54,56,66,ATT_MEDIUM_FIRE,4,ATT_LIGHT_GUN,8,ATT_MEDIUM_GUN,0};
-int plan_task[]={ATA_FIGHT,ATA_FIGHT,ATA_FIGHT,ATA_FIGHT,ATA_FIGHT,ATA_FIGHT,ATA_PATROL0,ATA_FIGHT,ATA_FIGHT,ATA_FIGHT,ATA_PATROL1,ATA_PATROL2,ATA_FIGHT,ATA_PATROL3,0};
-int plan_when[]={0,0,0,0,0,3,3,3,3,3,3,3,3,3,0};
-int plan_first[]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
-int plan_every[]={10,10,10,10,10,30,30,30,30,30,30,30,30,30,0};
-int plan_times[]={0,0,0,0,0,0,0,0,2,0,0,0,0,0,0};
-int plan_if[]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
-int plan_if_n[]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
-int plan_prev[]={-1,0,1,2,3,4,5,6,7,8,9,10,11,12,0};
-int plan_fx[]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
-int plan_fy[]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
-int plan_army[]={1,1,1,1,1,1,1,1,1,1,1,1,1,1,0};
-int plan_renew[]={0,0,0,0,0,1,1,1,1,1,1,1,1,1,0};
-int plan_order[]={0,0,0,0,0,1,2,5,6,7,8,9,11,12,0};
-int plan_to_x[]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
-int plan_to_y[]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
-int plan_to_z[]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
-int plan_to2_x[]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
-int plan_to2_y[]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
-int plan_state[]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
-int plan_done[]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
-int plan_last[]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
-int plan_since[]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
-int plan_slot[]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
-int plan_fifo[]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
-int plan_next[]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
-int plan_base[]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
-int plan_unit[]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
-int plan_loco[]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
-int plan_lost[]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
-int plan_fires[]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
-int plan_wait[]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
+int plan_type[]={ATT_MEDIUM_AIR,ATT_LIGHT_FIRE,ATT_LIGHT_DESANT,16,54,ATT_MEDIUM_FIRE,ATT_LIGHT_GUN,64,57,7,ATT_MEDIUM_GUN,24,0};
+int plan_task[]={ATA_FIGHT,ATA_FIGHT,ATA_FIGHT,ATA_FIGHT,ATA_FIGHT,ATA_FIGHT,ATA_FIGHT,ATA_FIGHT,ATA_FIGHT,ATA_FIGHT,ATA_FIGHT,ATA_FIGHT,0};
+int plan_when[]={0,0,0,3,3,3,3,3,3,3,3,3,0};
+int plan_first[]={0,0,0,0,0,0,0,0,0,0,0,0,0};
+int plan_every[]={10,10,10,30,10,10,30,30,20,30,30,20,0};
+int plan_times[]={0,0,0,0,0,0,0,2,0,0,0,0,0};
+int plan_if[]={0,0,0,0,0,0,0,0,0,0,0,0,0};
+int plan_if_n[]={0,0,0,0,0,0,0,0,0,0,0,0,0};
+int plan_prev[]={-1,0,1,2,3,4,5,6,7,8,9,10,0};
+int plan_fx[]={0,0,0,0,0,0,0,0,0,0,0,0,0};
+int plan_fy[]={0,0,0,0,0,0,0,0,0,0,0,0,0};
+int plan_army[]={1,1,1,1,1,1,1,1,1,1,1,1,0};
+int plan_renew[]={0,0,0,1,1,1,1,1,1,1,1,1,0};
+int plan_order[]={0,0,0,1,2,3,4,6,7,10,11,12,0};
+int plan_to_x[]={0,0,0,0,0,0,0,0,0,0,0,0,0};
+int plan_to_y[]={0,0,0,0,0,0,0,0,0,0,0,0,0};
+int plan_to_z[]={0,0,0,0,0,0,0,0,0,0,0,0,0};
+int plan_to2_x[]={0,0,0,0,0,0,0,0,0,0,0,0,0};
+int plan_to2_y[]={0,0,0,0,0,0,0,0,0,0,0,0,0};
+int plan_state[]={0,0,0,0,0,0,0,0,0,0,0,0,0};
+int plan_done[]={0,0,0,0,0,0,0,0,0,0,0,0,0};
+int plan_last[]={0,0,0,0,0,0,0,0,0,0,0,0,0};
+int plan_since[]={0,0,0,0,0,0,0,0,0,0,0,0,0};
+int plan_slot[]={0,0,0,0,0,0,0,0,0,0,0,0,0};
+int plan_fifo[]={0,0,0,0,0,0,0,0,0,0,0,0,0};
+int plan_next[]={0,0,0,0,0,0,0,0,0,0,0,0,0};
+int plan_base[]={0,0,0,0,0,0,0,0,0,0,0,0,0};
+int plan_unit[]={0,0,0,0,0,0,0,0,0,0,0,0,0};
+int plan_loco[]={0,0,0,0,0,0,0,0,0,0,0,0,0};
+int plan_lost[]={0,0,0,0,0,0,0,0,0,0,0,0,0};
+int plan_fires[]={0,0,0,0,0,0,0,0,0,0,0,0,0};
+int plan_wait[]={0,0,0,0,0,0,0,0,0,0,0,0,0};
 int price_vid[]={0};
 int price_of[]={0};
 // </editor>
@@ -243,14 +229,21 @@ int price_of[]={0};
 // arrival_every s after the one before, arrival_times of them or without end) and its condition
 // holds - or, with arrival_or, also earlier when the condition holds; a train the player pays for
 // comes only while the money is there and is paid as it starts to come. It waits while a train
-// stands at its entry (180 px) or the AI has its 16 trains. Its cars are made as StartCreateTrain
+// stands on its entry's track or the AI has its 16 trains. Its cars are made as StartCreateTrain
 // makes a train - each by Create on an occupied place, where the engine lays it on the nearest free
 // track and couples it -, the first on the entry's rail point, each next one on the place of the
 // last one, so the engine lays it behind the last car and the train keeps its order (ArrivalTry);
-// the train gets its order once all its cars are in it: the enemy's goes to the AI (TrainsTact)
-// with its task, the others' first car gets the order to drive to arrival_to. An arrival without
-// its entry (0,0) never comes.
+// the panel's first car comes into the map first, whatever the entry (ArrivalNext).
+// The train gets its order once all its cars are in it: the enemy's goes to the AI (TrainsTact) with
+// its task, the others' first car gets the order to drive to arrival_to. An arrival without its
+// entry (0,0) never comes.
 // ArrivalsLeft(army): the waves of an army still to come.
+// RemoveCar(unit): LocoFix takes a car away as Destroy does but with the script's events off, so a car
+// of a train being made that did not couple goes unseen (restart.cpp).
+extern RemoveCar(int unit) 218;
+// EntryTrain(x,y,reach): LocoFix walks the rails from the entry's point (x, y: screen) both ways as far as
+// reach px of track and gives the first car standing there, 1+VID*4+army, or 0 when the way is free.
+extern EntryTrain(int x,int y,int reach) 150;
 ArrivalTrains(int army)
 {
   return GetVid(5,VID_COUNT0+army)+GetVid(10,VID_COUNT0+army)+GetVid(97,VID_COUNT0+army);
@@ -406,12 +399,25 @@ ArrivalsLeft(int army)
           n++;
   return n;
 }
+// ArrivalRev(i): arrival i's train is being made from its last car.
+ArrivalRev(int i)
+{
+  return arrival_rev[i];
+}
 // ArrivalCar(i,j,x,y,z): the car j of arrival i's train made at x, y (its height in it), z, in its
-// army; arrival_car and arrival_at_x/y: that car and where the engine laid it.
+// army - counted from the train's last car while ArrivalRev; arrival_car and arrival_at_x/y: that
+// car and where the engine laid it.
 ArrivalCar(int i,int j,int x,int y,int z)
 {
-  int u;
+  int u,k,n;
   arr_gettype(temp_array,arrival_type[i]);
+  if( ArrivalRev(i) )
+  {
+    n=0;
+    for( k=0; k<30 && temp_array[k]; k++ )
+      n++;
+    j=n-1-j;
+  }
   u=Create(temp_array[j],x,y,z);
   if( !u )
     return 0;
@@ -423,9 +429,53 @@ ArrivalCar(int i,int j,int x,int y,int z)
   arrival_at_y[i]=GetY(u);
   return u;
 }
+// ArrivalNext(i,u): the second car of arrival i's train, made on its first car u, 16-22 px from its
+// middle out along the line from arrival_in_x/y to the entry (22-31 px in along it while ArrivalRev;
+// 36 px out was laid apart at times and did not couple, 16 px in went out at -159,329): the engine couples
+// a car made on a train behind the end of it the car lies nearer (Engine_AttachToTrain), and one made
+// on the lone first car's middle at either end, by the link it takes. The line is the entry's, not the
+// first car's, which the engine may lay a little way in. On u's middle for an entry with no way in.
+ArrivalNext(int i,int u)
+{
+  int x,y,dx,dy,m,k;
+  x=GetX(u);
+  y=GetY(u);
+  dx=arrival_x[i]-arrival_in_x[i];
+  dy=arrival_y[i]+arrival_z[i]-arrival_in_y[i];
+  if( ArrivalRev(i) )
+  {
+    dx=-dx;
+    dy=-dy;
+  }
+  m=dx;
+  if( m<0 )
+    m=-m;
+  if( dy>m )
+    m=dy;
+  if( -dy>m )
+    m=-dy;
+  if( (arrival_in_x[i] || arrival_in_y[i]) && m>0 )
+  {
+    k=16;
+    if( ArrivalRev(i) )
+      k=22;
+    x=x+dx*k/m;
+    y=y+dy*k/m;
+  }
+  return ArrivalCar(i,1,x,y,GetZ(u));
+}
+// ArrivalInward(i,u,h): car u, the second one made of arrival i's train, lies on the way in from the
+// first one, h (nearer arrival_in_x/y, a car's length in from the entry, than h). 0 for an entry with
+// no way in (arrival_in_x/y 0,0).
+ArrivalInward(int i,int u,int h)
+{
+  if( !arrival_in_x[i] && !arrival_in_y[i] )
+    return 0;
+  return SizeTo(u,arrival_in_x[i],arrival_in_y[i])<SizeTo(h,arrival_in_x[i],arrival_in_y[i]);
+}
 // ArrivalDone(i,t): the train of arrival i is made (arrival_head is in it): its order, given to its
-// first car, its message and the log - the cars planned, then its cars from the first one made,
-// and when it is not whole, how many of them came.
+// first car, its message and the log - the cars planned, then its cars from the one that comes in
+// first, and when it is not whole, how many of them came.
 ArrivalDone(int i,int t)
 {
   int j,k,n,u;
@@ -478,7 +528,10 @@ ArrivalDone(int i,int t)
   s=" cars "+s;
   s="ARRIVAL "+itoa(i+1)+" army "+itoa(arrival_army[i])+" wave "+itoa(arrival_done[i])+" at "+itoa(t)+" s task "+itoa(arrival_task[i])+" slot "+itoa(k)+s;
   Log(s);
-  MissionCarsFrom(u,arrival_head[i]);
+  if( ArrivalRev(i) )   // made from its last car: the last one made comes in first
+    MissionCarsFrom(u,arrival_car[i]);
+  else
+    MissionCarsFrom(u,arrival_head[i]);
   s="ARRIVAL "+itoa(i+1)+" made "+mission_cars;
   if( mission_count<n )
     s=s+" - not whole: "+itoa(mission_count)+" of its "+itoa(n)+" cars, sent as it is";
@@ -491,9 +544,17 @@ ArrivalDone(int i,int t)
 // behind it and the train keeps its order - at once while the train stands, and while the entry's
 // push line moves it on only once the last car has left its place (40 px), so a long train does not
 // reach back past the end of the track behind the entry. A car that did not couple is taken away and
-// made again a second later; after 30 s without a car the train goes as it is. The train gets its
+// made again a second later (RemoveCar: unseen, no script event); after 30 s without a car the train
+// goes as it is. The train gets its
 // order once it is whole and stands - pushed off the entry's line, 30 s at most. A wave waits while
-// a train stands within 180 px of the entry (the log says so once) or the AI has its 16 trains.
+// a car stands on its entry's track, from the entry along the rails both ways as far as its train's
+// length and one car more, 180 px at least (EntryTrain: a train on another line is not in the way;
+// the log says so once), or the AI has its 16 trains.
+// The editor decides from the rails which way the train grows (arrival_out_x/y): the second car is made
+// beside the first one's outer end (ArrivalNext), so the engine couples it there and the first car
+// comes in first; where the track out of the map cannot take it the train grows into the map and is made
+// from its last car (arrival_rev 1), the second car beside the inner end. Nothing is taken
+// away for it; a second car that still lies the other way (ArrivalInward) is only logged.
 ArrivalTry(int i,int t)
 {
   int h,u,v,x,y,go;
@@ -517,16 +578,24 @@ ArrivalTry(int i,int t)
         return 0;
       x=arrival_at_x[i];
       y=arrival_at_y[i];
-      v=ArrivalCar(i,arrival_part[i],GetX(u),GetY(u),GetZ(u));
+      if( arrival_part[i]==1 )
+        v=ArrivalNext(i,u);
+      else
+        v=ArrivalCar(i,arrival_part[i],GetX(u),GetY(u),GetZ(u));
       if( v )
         if( Action(h,ACT_IN_TRAIN,v,0) )
         {
+          if( arrival_part[i]==1 && ArrivalInward(i,v,h)!=ArrivalRev(i) )
+            Log("ARRIVAL "+itoa(i+1)+" at "+itoa(t)+" s: its second car came the other way at its entry - the train comes in from its other end");
           arrival_part[i]=arrival_part[i]+1;
           arrival_since[i]=t;
           return 0;
         }
-      if( v )
-        Destroy(v);
+      if( v )   // taken away with no script event (RemoveCar: no TRAIN DESTROYED, no UnitDestroy)
+      {
+        Log("ARRIVAL "+itoa(i+1)+" at "+itoa(t)+" s: its car "+itoa(arrival_part[i]+1)+" did not couple - taken away, made again in a second");
+        RemoveCar(v);
+      }
       arrival_car[i]=u;
       arrival_at_x[i]=x;
       arrival_at_y[i]=y;
@@ -557,19 +626,34 @@ ArrivalTry(int i,int t)
     return 0;
   if( arrival_if[i]==8 && !ArrivalIf(i) )
     return 0;
-  v=FindNearestSprite(GETSPRITE_CLASS+B_ENGINE,arrival_x[i],arrival_y[i]+arrival_z[i],180);
+  arr_gettype(temp_array,arrival_type[i]);
+  x=0;
+  for( h=0; h<30 && temp_array[h]; h++ )
+    x++;
+  y=48*x+48;   // the train's length and a car more, 180 px at least
+  if( y<180 )
+    y=180;
+  v=EntryTrain(arrival_x[i],arrival_y[i],y);
   if( v )
   {
     if( !arrival_since[i] )
     {
       arrival_since[i]=t+1;
-      Log("ARRIVAL "+itoa(i+1)+" wave "+itoa(arrival_done[i]+1)+" waits at "+itoa(t)+" s: VID "+itoa(GetUnitVid(v))+" of army "+itoa(Action(v,act_getarmy,0,0))+" stands within 180 px of its entry");
+      Log("ARRIVAL "+itoa(i+1)+" wave "+itoa(arrival_done[i]+1)+" waits at "+itoa(t)+" s: VID "+itoa((v-1)/4)+" of army "+itoa((v-1)%4)+" stands on its entry's track");
     }
     return 0;
+  }
+  if( arrival_since[i] )
+  {
+    Log("ARRIVAL "+itoa(i+1)+" wave "+itoa(arrival_done[i]+1)+" comes at "+itoa(t)+" s: its entry's track is free");
+    arrival_since[i]=0;   // said once: a full AI or a car not made tries again quietly
   }
   if( arrival_army[i]==1 )
     if( find_num()<0 )
       return 0;
+  arrival_rev[i]=0;
+  if( (arrival_in_x[i] || arrival_in_y[i]) && !arrival_out_x[i] && !arrival_out_y[i] )
+    arrival_rev[i]=1;   // too little track out of the map: the train grows into it
   h=ArrivalCar(i,0,arrival_x[i],arrival_y[i]+arrival_z[i],arrival_z[i]);
   if( !h )
     return 0;
@@ -1118,6 +1202,26 @@ CaptureTrain(int x,int y,int r)
       }
   return found;
 }
+// CaptureColour(): the flash of the player's capture in the colour the player's army shows (Mission
+// settings: "Player's side", PLAYER_SIDE; a map without it is the green side). The
+// colour's top byte asks LocoFix for the side's colour (side_flash.cpp: 0x01 red and yellow hold the other
+// channels back a little, 0x03 the black side's dark violet); green is the missions' 0x006000. A game
+// without armyside.lgc (SIDE_COLOURS) shows the game's colours, so the green.
+int capture_flash[]={0x006000,0x01600000,0x01606000,0x03606060};
+CaptureColour()
+{
+  int side;
+  side=0;
+#ifdef PLAYER_SIDE
+  side=PLAYER_SIDE;
+#endif
+#ifndef SIDE_COLOURS
+  side=0;
+#endif
+  if( side<0 || side>3 )
+    side=0;
+  return capture_flash[side];
+}
 // The neutral buildings are listed first and looked at after, so the engine's walk of the units and its
 // walk of a box are never under way together.
 CaptureTact()
@@ -1151,7 +1255,7 @@ CaptureTact()
     if( u )
     {
       PlaySFX(25);
-      Effect(eff_nuke,0x006000);
+      Effect(eff_nuke,CaptureColour());
       Log("CAPTURE vid "+itoa(v)+" at "+itoa(x)+","+itoa(y)+" by a train at "+itoa(GetX(u))+","+itoa(GetY(u))+", "+itoa(SizeTo(u,x,y))+" px from it");
       Action(b,act_setarmy,0,0);
     }
@@ -1247,7 +1351,18 @@ OrderTry(int i,int t)
   if( order_task[i]==-2 )
     Action(u,ACT_MOVE,order_to_x[i],order_to_y[i]+order_to_z[i]);
   if( order_task[i]==-3 )
+  {
     PatrolEngine(u,order_to_x[i],order_to_y[i]);
+    if( order_chase[i]==1 || order_chase[i]==2 )   // it leaves its route for a hostile train (OrderPatrol)
+    {
+      order_home_x[i]=GetX(u);   // the route's first end: where it starts to patrol
+      order_home_y[i]=GetY(u);
+      order_state[i]=7;
+      order_target[i]=0;
+      Log("ORDER "+itoa(i+1)+" task -3 train 1 patrols "+itoa(GetX(u))+","+itoa(GetY(u))+" - "+itoa(order_to_x[i])+","+itoa(order_to_y[i])+" radius "+itoa(order_radius[i])+" chase "+itoa(order_chase[i])+" at "+itoa(t)+" s");
+      return 1;
+    }
+  }
   if( order_task[i]>=0 )
   {
     k=find_num();
@@ -1416,6 +1531,101 @@ OrderArea(int i,int t)
   Log("ORDER "+itoa(i+1)+" area: attacks VID "+itoa(GetUnitVid(f))+" army "+itoa(Action(f,ACT_GET_ARMY))+" at "+itoa(t)+" s, "+itoa(SizeTo(f,px,py))+" px from the area's centre, the train at "+itoa(GetX(u))+","+itoa(GetY(u)));
   return 1;
 }
+// OrderPatrol(i,t): a patrolling train that leaves its route for a hostile train - order_chase 2 RETURNS,
+// 1 CHASES; 0 and 3 keep to the route, the engine's patrol alone (every map before 2026-12-10). order_state
+// 7 on its route, 8 after a target, 9 on its way back. It takes the nearest hostile train within
+// order_radius of itself (ACT_ATTACK, OrderFoe) and keeps where it left the route (order_leave): RETURNS
+// lets the target go once it is 240 px past the radius from there, CHASES once it is gone. Then the next
+// one within the radius of the train, else it drives back to the nearer end of its route (ACT_MOVE) and
+// patrols from there to the other end (PatrolEngine from a place between the ends would shorten the route).
+int order_leave_x[256];
+int order_leave_y[256];
+OrderPatrol(int i,int t)
+{
+  int u,f,r,k,hx,hy,ex,ey;
+  u=order_unit[i];
+  if( !GetUnitVid(u) )
+  {
+    order_state[i]=2;
+    Log("ORDER "+itoa(i+1)+" patrol: the train is lost at "+itoa(t)+" s");
+    return 0;
+  }
+  r=order_radius[i];
+  hx=order_home_x[i];
+  hy=order_home_y[i];
+  ex=order_to_x[i];
+  ey=order_to_y[i]+order_to_z[i];
+  if( order_state[i]==8 )
+  {
+    k=0;
+    if( order_target[i] )
+      if( GetUnitVid(order_target[i]) )
+      {
+        k=1;
+        if( order_chase[i]==2 && i<256 )
+          if( SizeTo(order_target[i],order_leave_x[i],order_leave_y[i])>r+240 )
+            k=0;
+      }
+    if( k )
+      return 0;
+    f=OrderFoe(Action(u,ACT_GET_ARMY),GetX(u),GetY(u),r);
+    if( f && order_chase[i]==2 && i<256 )   // RETURNS: not one past where it lets a target go
+      if( SizeTo(f,order_leave_x[i],order_leave_y[i])>r+240 )
+        f=0;
+    if( f && f!=order_target[i] )   // the next one near
+    {
+      order_target[i]=f;
+      Action(u,ACT_ATTACK,f);
+      Log("ORDER "+itoa(i+1)+" patrol: attacks VID "+itoa(GetUnitVid(f))+" army "+itoa(Action(f,ACT_GET_ARMY))+" at "+itoa(t)+" s, "+itoa(SizeTo(f,GetX(u),GetY(u)))+" px from the train");
+      return 1;
+    }
+    order_state[i]=9;
+    order_target[i]=0;
+    if( SizeTo(u,hx,hy)<=SizeTo(u,ex,ey) )
+      Action(u,ACT_MOVE,hx,hy);
+    else
+      Action(u,ACT_MOVE,ex,ey);
+    Log("ORDER "+itoa(i+1)+" patrol: back to its route at "+itoa(t)+" s from "+itoa(GetX(u))+","+itoa(GetY(u)));
+    return 1;
+  }
+  f=OrderFoe(Action(u,ACT_GET_ARMY),GetX(u),GetY(u),r);
+  if( f && order_chase[i]==2 && order_state[i]==9 && i<256 )   // on its way back: the same
+    if( SizeTo(f,order_leave_x[i],order_leave_y[i])>r+240 )
+      f=0;
+  if( f )
+  {
+    if( order_state[i]==7 && i<256 )   // where it leaves the route
+    {
+      order_leave_x[i]=GetX(u);
+      order_leave_y[i]=GetY(u);
+    }
+    order_target[i]=f;
+    order_state[i]=8;
+    Action(u,ACT_ATTACK,f);
+    Log("ORDER "+itoa(i+1)+" patrol: attacks VID "+itoa(GetUnitVid(f))+" army "+itoa(Action(f,ACT_GET_ARMY))+" at "+itoa(t)+" s, "+itoa(SizeTo(f,GetX(u),GetY(u)))+" px from the train at "+itoa(GetX(u))+","+itoa(GetY(u)));
+    return 1;
+  }
+  if( order_state[i]!=9 )
+    return 0;
+  if( MissionAt(u,hx,hy) )   // at an end: the patrol again, to the other end
+    PatrolEngine(u,order_to_x[i],order_to_y[i]);
+  else if( MissionAt(u,ex,ey) )
+    PatrolEngine(u,hx,hy);
+  else
+  {
+    if( !Action(u,ACT_GET_SPEED) )   // stopped short of it: on again
+    {
+      if( SizeTo(u,hx,hy)<=SizeTo(u,ex,ey) )
+        Action(u,ACT_MOVE,hx,hy);
+      else
+        Action(u,ACT_MOVE,ex,ey);
+    }
+    return 0;
+  }
+  order_state[i]=7;
+  Log("ORDER "+itoa(i+1)+" patrol: on its route again at "+itoa(t)+" s at "+itoa(GetX(u))+","+itoa(GetY(u)));
+  return 1;
+}
 // OrderKept(i,t): the train of order i is still of the army the order was given for (order_army, its
 // army when it was found or built again). One another army has (MissionOwner) keeps nothing of the
 // order: the runner gives it no more commands (order_state 6, for good - taken back later, it is not
@@ -1440,7 +1650,7 @@ OrdersTact(int t)
 {
   int i;
   for( i=0; i<ORDERS; i++ )
-    if( order_state[i]>=1 && order_state[i]<=5 )   // 6: dropped
+    if( order_state[i]>=1 && order_state[i]<=9 && order_state[i]!=6 )   // 6: dropped
       if( OrderKept(i,t) )
       {
         if( order_state[i]==1 )
@@ -1449,6 +1659,8 @@ OrdersTact(int t)
           OrderTarget(i,t);
         else if( order_state[i]==4 || order_state[i]==5 )
           OrderArea(i,t);
+        else if( order_state[i]>=7 )
+          OrderPatrol(i,t);
       }
 }
 // ArrivalOnPoint(i): a train of a patrol (-3) that reached its point (MissionAt: either end there)
@@ -2373,10 +2585,49 @@ main() {
     SetPushLine(2218, 2361, 2200, 2286, 1);
     SetPushLine(2111, 2361, 2129, 2286, 1);
     SetPushLine(2040, 2361, 2058, 2286, 1);
-    SetPushLine(1455, 2361, 1455, 2286, 1);
+    SetPushLine(1455, 2336, 1455, 2261, 1);
     SetPushLine(-53, 849, 17, 811, 1);
-    SetPushLine(780, 2361, 780, 2286, 1);
+    SetPushLine(780, 2336, 780, 2261, 1);
     SetPushLine(443, 2061, 301, 2161, 1);
+    // the mines' chances (a mine's panel: CHANCE) - each mine rolls once and goes when it loses (its direction:
+    // 128 one time in three, 1-100 a chance of 100 less it in a hundred); a point left open is closed again
+    {
+      int ed_mine,ed_mine_d,ed_mine_gone,ed_mine_rolled,ed_mine_left;
+      ed_mine_rolled=0;
+      ed_mine_left=0;
+      for( ed_mine=FirstUnit(U_UNIT); ed_mine; ed_mine=NextUnit() )
+        if( GetUnitVid(ed_mine)==86 )
+        {
+          ed_mine_d=GetDirection(ed_mine);
+          if( ed_mine_d==128 || (ed_mine_d>0 && ed_mine_d<=100) )
+          {
+            ed_mine_rolled++;
+            ed_mine_gone=0;
+            if( ed_mine_d==128 )
+            {
+              if( Random(2) )
+                ed_mine_gone=1;
+            }
+            else if( Random(99)<ed_mine_d )
+              ed_mine_gone=1;
+            if( ed_mine_gone )
+            {
+              Log("MINE at "+itoa(GetX(ed_mine))+","+itoa(GetY(ed_mine))+" army "+itoa(Action(ed_mine,ACT_GET_ARMY))+" chance "+itoa(ed_mine_d)+" goes");
+              Destroy(ed_mine);
+            }
+            else
+            {
+              Log("MINE at "+itoa(GetX(ed_mine))+","+itoa(GetY(ed_mine))+" army "+itoa(Action(ed_mine,ACT_GET_ARMY))+" chance "+itoa(ed_mine_d)+" stays");
+              ed_mine_left++;
+            }
+          }
+        }
+      for( ed_mine=FirstUnit(U_UNIT); ed_mine; ed_mine=NextUnit() )
+        if( GetUnitVid(ed_mine)==86 )
+          if( Action(ed_mine,ACT_GET_BEHAVE)&BEH_AGGRESSIVE )
+            SetSemaphore(GetX(ed_mine),GetY(ed_mine)-GetZ(ed_mine),Action(ed_mine,ACT_GET_ARMY)+4,0);
+      Log("MINES "+itoa(ed_mine_left)+" of "+itoa(ed_mine_rolled)+" rolled stay; the armies' mines: "+itoa(GetVid(86,VID_COUNT0))+" "+itoa(GetVid(86,VID_COUNT1))+" "+itoa(GetVid(86,VID_COUNT2))+" "+itoa(GetVid(86,VID_COUNT3)));
+    }
     // </editor main>
     SetCleverEnemyAttack(1);
   }
