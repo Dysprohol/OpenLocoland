@@ -2879,9 +2879,16 @@ bool end_walk(uint8_t* c, bool front, WalkStart& out) {
     uint8_t* l = link_at(d, k);
     uint8_t* q = at<uint8_t*>(l, LINK_DOT);
     if (!q) return false;
+    // the point past the end, outward from the car's middle: measured along the way from the middle to the end, not by
+    // the distance from the middle - a car that lies wholly within one link (a diagonal link, 52 in the links' measure,
+    // is longer than a car) has both points nearly as far from its middle, and both its ends walked the same way, so C
+    // at the other end did not see a train standing behind it on the same track (rig 2026-12-10, a car on the curve)
     const float cx = at<float>(c, O_X), cy = at<float>(c, O_Y);
-    const float to_d = std::hypot(at<int>(d, DOT_X) - cx, at<int>(d, DOT_Y) - cy);
-    const float to_q = std::hypot(at<int>(q, DOT_X) - cx, at<int>(q, DOT_Y) - cy);
+    float ex = cx, ey = cy, ez = 0;
+    pos_point(pos, ex, ey, ez);
+    const float ux = ex - cx, uy = ey - cy;
+    const float to_d = (at<int>(d, DOT_X) - ex) * ux + (at<int>(d, DOT_Y) - ey) * uy;
+    const float to_q = (at<int>(q, DOT_X) - ex) * ux + (at<int>(q, DOT_Y) - ey) * uy;
     const float length = static_cast<float>(at<int>(l, LINK_LENGTH)), distance = static_cast<float>(at<int>(pos, POS_DISTANCE));
     if (to_q >= to_d) {
         out = {q, at<uint8_t>(l, LINK_DIRECTION), (std::max)(0.0f, length - distance)};
