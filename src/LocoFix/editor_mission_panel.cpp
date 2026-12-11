@@ -270,10 +270,10 @@ const std::vector<RowInfo>& rows() {
         {R_DESTROY_ALL_KIND, PAGE_TRANSPORT, {"MwDestroyAllKind", "THE KIND"}, {{"MissionDestroyAllKind", "The kind to destroy"}},
          {"MwTipDestroyAllKind", "< > go through the kinds: the buildings, then the trains' cars and the mods' cars"}},
         {R_COND_TARGETS, PAGE_TRANSPORT, {"MwCondTargets", "DESTROY THE TARGETS"}, {{"MissionCondTargets", "Objects marked on the map to destroy"}},
-         {"MwTipCondTargets", "Won when so many of the objects marked on the map (red rings) are destroyed - one the player takes "
+         {"MwTipCondTargets", "Won when so many of the objects marked on the map (red crosshairs) are destroyed - one the player takes "
                               "counts as destroyed"}},
         {R_COND_DEFEND, PAGE_TRANSPORT, {"MwCondDefend", "THE TARGETS LOST"}, {{"MissionCondDefend", "Objects marked on the map to defend"}},
-         {"MwTipCondDefend", "Lost when so many of the objects marked on the map (blue rings) are destroyed - one the enemy takes "
+         {"MwTipCondDefend", "Lost when so many of the objects marked on the map (blue crosshairs) are destroyed - one the enemy takes "
                              "counts as lost"}},
         {R_TARGETS_LIST, PAGE_TRANSPORT, {"MwTargetsList", "THE TARGETS"}, {{"MissionTargetsList", "The targets marked on the map"}},
          {"MwTipTargetsList", "How many objects are marked; NEXT shows the next one on the map, CLEAR takes every mark away"}},

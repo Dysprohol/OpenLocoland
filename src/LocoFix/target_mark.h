@@ -38,5 +38,5 @@ void counted_now();
 // frame_limit.cpp's Level_Load wrapper, after the level is loaded: in play the marks go out of the stacks (the
 // script finds its targets by their type and place, editor_mission.cpp); in the editor they stay.
 void target_mark_level_loaded(void* world, bool held);
-// editor_edit.cpp's DrawScene_editor, the scene drawn: the targets' rings over it, in the held editor only.
+// editor_edit.cpp's DrawScene_editor, the scene drawn: a crosshair over each target, in the held editor only.
 void target_mark_draw();
