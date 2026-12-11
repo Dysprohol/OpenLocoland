@@ -520,7 +520,13 @@ block, as `OneTimeInHalfSecond` cannot be asked twice in a tick): the player's f
 (`cargo_car`), its place kept; once its handle is cleared or it dies (the engine clears a variable holding a deleted
 unit at once), the gear is made on that point, `cargo_lies` 1, `cargo_drops` counts it, and the message `CargoDropped`
 is shown. While it lies, a standing train (speed 0) with a car within 40 px of it and a repair car 85 with a mine in it
-counts six half-seconds (3 s, as the mine pick-up's `F086_0` acts after about 3 s) and takes it: the mine spent
+lays it as a mine (the maintainer's wish, 2026-12-11), as the engine has a repair car lay one (`Engine_Action` 0x406cb0,
+its action 0x56: stopped with COM_ENGINE_MINE it makes the welding smoke VID 588 at itself every step and, past
+`Options.mineLayTime` - CNST 17, 2000 ms - from `mineStartTime`, the laying's effect 595 at the point, the mine 86 and
+one mine less; the car's own animation stays the standing one): from the half-second it is first counted (`cargo_t`,
+`GetTime`) a block after the half-second one makes the smoke 588 at the repair car every step, and a train that moves
+- or a repair car gone - stops it and the time starts again when it stands; past 2000 ms the half-second block makes
+the effect 595 on the cargo and takes it: the mine spent
 (`ACT_ADD_AMMO -1`; the repair car holds one), a new car of `DELIVERY_NVID` made on the train's end car nearer the cargo and coupled
 (`ACT_IN_TRAIN`; when it is not, it is removed with `RemoveCar` and tried again a second later), set to that train's
 army, the gear destroyed, the new car watched (on an exit, the player's new car is the exit's `delivery_unit` at once

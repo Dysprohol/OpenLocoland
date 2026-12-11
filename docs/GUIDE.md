@@ -1437,7 +1437,8 @@ The settings:
   saved with NO keeps it). **WHEN
   DESTROYED** - **IS GONE** (as before, the default) or **IT LIES**: a destroyed car leaves its cargo,
   a golden gear, on the track. A train of any side with a repair car in it that stands by the cargo
-  for 3 seconds takes it for one mine: a new car of the same kind with the cargo is coupled to that
+  for 2 seconds takes it for one mine - its repair car smokes as when it lays a mine, and a train that
+  moves starts again - and a new car of the same kind with the cargo is coupled to that
   train, in its army. A repair car without a mine cannot take it (the player is told). With IT LIES,
   the loss reads **CARGO TAKEN**: lost when another side takes the cargo, and the escape rule follows
   the new car. BEAT THE ENEMY still wins too while it is in WIN WHEN (with ALL, both are needed). The objectives are your own words - say where to go, e.g. "Escape with the

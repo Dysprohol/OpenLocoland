@@ -1400,8 +1400,9 @@ Ustawienia:
   minimapie; pociągi przejeżdżają po kółku. Nowa reguła startuje z TAK (NIE na zagadkę; mapa
   zapisana z NIE tak zostaje). **GDY ZNISZCZONY** - **PRZEPADA** (jak
   dotąd, domyślnie) albo **LEZY**: zniszczony wagon zostawia na torze swój ładunek, złotą zębatkę.
-  Pociąg dowolnej strony z wagonem naprawczym, który postoi przy ładunku 3 sekundy, zabiera go za
-  jedną minę: do tego pociągu dochodzi nowy wagon tego samego rodzaju z ładunkiem, w jego armii.
+  Pociąg dowolnej strony z wagonem naprawczym, który postoi przy ładunku 2 sekundy, zabiera go za
+  jedną minę - wagon naprawczy dymi przy tym jak przy stawianiu miny, a pociąg, który ruszy, zaczyna
+  od nowa - i do tego pociągu dochodzi nowy wagon tego samego rodzaju z ładunkiem, w jego armii.
   Wagon naprawczy bez miny go nie zabierze (gracz dostaje o tym komunikat). Przy LEZY przegrana
   nazywa się **LADUNEK ZABRANY**: przegrana, gdy ładunek zabierze inna strona, a zasada ucieczki
   przechodzi na nowy wagon. POKONAJ WROGA nadal też wygrywa, póki jest w WYGRANA, GDY (przy

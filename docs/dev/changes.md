@@ -2789,6 +2789,10 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       is saved byte for byte as before.
   279. WIN CONDITIONS: SURVIVE, a way to win by holding out so many minutes of the game's time (editor-mission.md
       "Survive"; help page 52).
+  280. a repair car taking the cargo lays it as a mine (editor-mission.md "The cargo left on the track"): the
+      welding smoke the engine makes while a mine is laid, every step while the train stands, the laying's effect on
+      the cargo when it is taken, and the mine's own time, 2 s (it was 3 s); a train that moves starts again. Every
+      side the same - the player, an enemy's arrival that takes the cargo, either player of a match.
   290. the goals' block is not drawn over the screens of a mission's end (VICTORY, a defeat) nor over any other
       menu's picture (`goals_block.cpp`): those screens come from the script's own menu (menuend.lgc), which the Esc
       menu's test did not see. Only the drawing - the goals stay as they are.
