@@ -2800,6 +2800,11 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       engine unchanged. In the editor, Check the track names such a line (and an arrival whose entry has no track,
       which the map's script now leaves out: its count of times is written as -1 - times and read back) and goes to
       the first; saving says so in the status line.
+  293. Paint by a shore lays the texture as on the rest of the ground (editor-ground.md "Paint the ground"; the
+      maintainer, 2026-12-10 and 11: blurred by the water, on flat ground too). The land beside a liquid stands over
+      the GRID there (its cells are down at the bed), and Paint lit it as that fall: a line lit up to white (or dark) and
+      a band of the old ground's grain about 8 px wide along the shore. A pixel at the level of one of its cells and not on
+      a wall is lit by its own surface now; the campaigns' drawn relief (l13's spikes and walls) keeps the picture's light.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

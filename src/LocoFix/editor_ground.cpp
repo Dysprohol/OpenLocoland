@@ -1555,6 +1555,71 @@ float picture_shading(int px, int py) {
 // shows, the relief is the picture's own: painting keeps the picture's drawn light there (picture_shading), not the GRID's.
 constexpr float PICTURE_RELIEF = 2;
 
+// A shore, not the picture's own relief: the pixel (or one Grid::light reads beside it, off_nearby) off the GRID's
+// ground by more than PICTURE_RELIEF, but at the level
+// of one of the four cells around it (within PICTURE_RELIEF) and not on a wall (the depth two rows above or below it
+// within a level of its own). By a liquid the cells under it are down at its floor and the ground beside it is not: the
+// GRID between the cells' middles falls from the land to the floor, the land's pixels and the floor's stay at their
+// cell's level. Such a pixel is flat land (or floor) by a step of the GRID, and until 2026-12-11 Paint took it for relief
+// drawn into the picture and lit the texture with the old picture's brightness pattern (picture_shading): a band of the
+// old ground's pattern a few pixels wide along every shore, on flat ground too (the maintainer's "rozmazane" by the
+// water, 2026-12-10 and 11). l13's spikes and walls are off every cell's level or climb a level a row: still relief.
+bool shore_pixel(int px, int py, size_t i, float pz, const short* grid, int gw, int gh, float gx, float gy) {
+    const float fx = gx / 8 - 0.5f, fy = gy / 8 - 0.5f;
+    const int x0 = floor_int(fx), y0 = floor_int(fy);
+    bool level = false;
+    for (int k = 0; k < 4 && !level; ++k) {
+        const int cx = (std::max)(0, (std::min)(gw - 1, x0 + (k & 1))), cy = (std::max)(0, (std::min)(gh - 1, y0 + (k >> 1)));
+        level = std::fabs(pz - grid[cy * gw + cx]) <= PICTURE_RELIEF;
+    }
+    if (!level) return false;
+    const int h = g_heights[i];
+    const int up = std::abs(g_heights[static_cast<size_t>((std::max)(0, py - 2)) * g_w + px] - h);
+    const int down = std::abs(g_heights[static_cast<size_t>((std::min)(g_h - 1, py + 2)) * g_w + px] - h);
+    return (std::min)(up, down) <= 8;
+}
+
+// One of the pixels 4 px across or down from (px, py) - the points Grid::light reads its slope at - off the GRID's ground
+// it shows by more than PICTURE_RELIEF: the GRID's light there is the slope of a step the picture does not have (the
+// land's pixels next to a liquid's bed lit as the bank's slope, a bright line along the shore).
+bool off_nearby(int px, int py, const Grid& ground) {
+    const int at[4][2] = {{px - 4, py}, {px + 4, py}, {px, py - 4}, {px, py + 4}};
+    for (const auto& p : at) {
+        if (p[0] < 0 || p[1] < 0 || p[0] >= g_w || p[1] >= g_h) continue;
+        const float z = (g_heights[static_cast<size_t>(p[1]) * g_w + p[0]] - 1026) / 8.0f;
+        if (std::fabs(z - ground.at(p[0] + g_left + 0.5f, p[1] + g_top + z)) > PICTURE_RELIEF) return true;
+    }
+    return false;
+}
+
+// The light of the surface pixel (px, py) shows, from the picture's height texture: its slope across (4 px each side)
+// and down the ground (the rows 4 px above and below it, each at the ground point it shows), the gentler side of each,
+// a neighbour more than 3 levels off on another surface (the liquid's bed beside the land) left out. For a shore
+// pixel (shore_pixel): flat land lit as flat ground (1), a slope as the GRID would light it away from the shore.
+float surface_light(int px, int py, size_t i) {
+    const int h = g_heights[i];
+    const float gy = py + (h - 1026) / 8.0f;
+    // the slope toward one neighbour (dx across, or down the ground at the point it shows), none off another surface
+    auto slope = [&](int x, int y, bool across, float& out) {
+        if (x < 0 || y < 0 || x >= g_w || y >= g_h) return false;
+        const int v = g_heights[static_cast<size_t>(y) * g_w + x];
+        if (std::abs(v - h) > 24) return false;
+        const float run = across ? static_cast<float>(x - px) : y + (v - 1026) / 8.0f - gy;
+        if (std::fabs(run) < 0.5f) return false;
+        out = (v - h) / 8.0f / run;
+        return true;
+    };
+    // of the two sides, the gentler: by a shore the land's side is flat and the other one already the bank going down
+    auto gentler = [&](bool ok1, float s1, bool ok2, float s2) {
+        if (ok1 && ok2) return std::fabs(s1) <= std::fabs(s2) ? s1 : s2;
+        return ok1 ? s1 : ok2 ? s2 : 0.0f;
+    };
+    float l = 0, r = 0, a = 0, b = 0;
+    const bool ol = slope(px - 4, py, true, l), orr = slope(px + 4, py, true, r);
+    const bool oa = slope(px, py - 4, false, a), ob = slope(px, py + 4, false, b);
+    return Grid::light_of(gentler(ol, l, orr, r), gentler(oa, a, ob, b));
+}
+
 // The right button's original at pixel i (px, py): the original picture's colour of the ground point the pixel shows now, and
 // that colour as the land keeps it. Where a Ground height or Water tool stroke moved the ground since the map was read, the
 // pixel shows another point than it did in the original picture - its original pixel is another ground's - and its height
@@ -1603,8 +1668,11 @@ void ground_paint(float x, float y, float radius, int texture, bool restore, flo
             // ground there or not). Elsewhere, as before
             const float pz = (g_heights[i] - 1026) / 8.0f;
             const float gx = px + g_left + 0.5f, gy = py + g_top + pz;
-            const bool relief = grid && !restore && std::fabs(pz - ground.at(gx, gy)) > PICTURE_RELIEF;
-            const float relief_light = relief ? picture_shading(px, py) : 1.0f;
+            const bool off = grid && !restore && std::fabs(pz - ground.at(gx, gy)) > PICTURE_RELIEF;
+            const bool shore = grid && !restore && (off || off_nearby(px, py, ground)) &&
+                               shore_pixel(px, py, i, pz, grid, gw, gh, gx, gy);
+            const bool relief = off || shore;
+            const float relief_light = shore ? surface_light(px, py, i) : off ? picture_shading(px, py) : 1.0f;
             if (land) land_colour = restore ? original_land : !grid ? c : lit(c, relief ? relief_light : land_light().light(gx, gy));
             if (!restore && grid) c = lit(c, relief ? relief_light : ground.light(gx, gy));
             c = shade_kept(i, c);
