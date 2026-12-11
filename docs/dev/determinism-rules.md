@@ -237,5 +237,5 @@ fog of war). Those are about fairness, not about taking over a machine.
   `LOCOFIX_MP_STRESS` it found two reads of released memory in the engine (BUGS.md F50, F51).
 
 What has not been checked yet: matches on Windows against Wine and on Intel against AMD through the network mode
-itself (the probe's single-player runs were), long matches on campaign maps (PvP has only the sandbox and
-PERMAFROST). Nothing yet refuses a PvP map whose logic calls a local-state script function.
+itself (the probe's single-player runs were), long matches on campaign maps (PvP has only the sandbox,
+PERMAFROST and CLIFFWOOD). Nothing yet refuses a PvP map whose logic calls a local-state script function.

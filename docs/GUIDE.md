@@ -1693,9 +1693,12 @@ and please tell us what you find.
 - Two computers on one local network - at home, the ones on the same router. There is no lobby and no
   server: the one who joins types the host's address. A VPN that puts two computers into one network may
   work too, but we have not tried it.
-- One map so far: **PERMAFROST**, the map of mission 17 made the same on both sides for two players.
-  Each player starts with a kamikaze by their station and a big locomotive with a flamethrower car that
-  comes in from the map's edge.
+- One of two maps, each made the same on both sides for two players:
+  - **PERMAFROST**, the frozen plain of mission 17. Each player starts with a kamikaze by their station
+    and a big locomotive with a flamethrower car that comes in from the map's edge.
+  - **CLIFFWOOD**, the green meadows and cliffs of mission 5, with a river between the two bases and a
+    bridge over it in the north and in the south. Each player starts with a small locomotive between two
+    gun cars that comes in from the map's edge.
 
 **Hosting.** On the MULTIPLAYER page choose **HOST GAME** and fill in its rows (up and down or the mouse
 wheel choose a row, left and right change it, Enter does it, Esc goes a page back):
@@ -1703,7 +1706,7 @@ wheel choose a row, left and right change it, Enter does it, Esc goes a page bac
   player. The password itself is never sent over the network, and a strong one keeps your chat from
   eavesdroppers.
 - **PORT** - 7790. Change it only if another program uses that port.
-- **MAP** - PERMAFROST. (SANDBOX, also in the list, is the editor's bare test ground.)
+- **MAP** - PERMAFROST or CLIFFWOOD. (SANDBOX, also in the list, is the editor's bare test ground.)
 - **SPEED** - the game's speed, 0.5 to 2.0.
 - **START MONEY** - each army's money at the start, the same for both.
 

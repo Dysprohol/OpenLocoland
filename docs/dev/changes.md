@@ -2758,6 +2758,14 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       exit - over the ground and under the units, with the blinking dot on the minimap; the flag that was to stand
       beside the track never showed (the view rectangle read in the wrong order) and is gone. A car to bring turned on
       on a map without the rule starts with SHOW THE PLACE YES; a saved map keeps its own choice, byte for byte.
+  276. CLIFFWOOD, a second map for a match (`game/maps.new/cliffwood`, `maps\pvp.lst`; the maintainer, 2026-12-11:
+      mission 5's green map "was planned for multiplayer too"): mission 5's map, made as PERMAFROST is - `base.json`
+      names the player's own `maps\l05\l05.map`, `objects.tsv` takes out the player's train beyond the edge, the
+      reinforcement's marker and the enemy's four mine markers, and gives the red factory the green one's build
+      list; the script has no enemy AI, no arrivals and no mines of the AI. Each player starts with mission 5's own
+      train, a small locomotive between two gun cars, brought in from beyond the map's edge - the green one at
+      mission 5's entry, the red one on the track beyond the north edge, which was mission 5's exit. `pvp.lst`
+      lists it second; mission 5 itself is untouched.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

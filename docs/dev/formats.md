@@ -277,7 +277,8 @@ build makes `maps\<folder>\<folder>.map` from the player's own copy of it with t
 `game/maps.override` applies one (the key column id; `remove`, changed columns, new objects). The ground stays the
 mission's picture (the map's ground object names it), so the repository holds none of the game's files; the
 script, the texts and the other files of the folder are copied as for any new map. `game/maps.new/permafrost` is
-such a map (mission 17 for two players, `maps\pvp.lst`); its `pvp_only.txt` keeps it off the custom maps page
+such a map (mission 17 for two players, `maps\pvp.lst`), and so is `game/maps.new/cliffwood` (mission 5); their
+`pvp_only.txt` keeps them off the custom maps page
 (`custom_maps.cpp`: a map of network matches, with no enemy of its own).
 
 **A map to play** - the way the missions do it. `map_tool.py copy <folder> <map> <nvid>` adds

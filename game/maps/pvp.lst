@@ -1,4 +1,5 @@
 ; The maps a network match (HOST GAME on the MULTIPLAYER page) can be played on (LocoFix lan.cpp, docs/dev/lockstep-design.md):
 ; "<map> = <title>" a line. Both players need the same map; the menu offers only maps that are there; the first is chosen at the start.
 maps\permafrost\permafrost.map = PERMAFROST
+maps\cliffwood\cliffwood.map = CLIFFWOOD
 maps\sandbox\sandbox.map = SANDBOX

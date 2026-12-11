@@ -1653,9 +1653,12 @@ niedoróbek - i daj nam znać, co znajdziesz.
 - Dwóch komputerów w jednej sieci lokalnej - w domu: podłączonych do tego samego routera. Nie ma
   poczekalni ani serwera: ten, kto dołącza, wpisuje adres hosta. VPN, który łączy dwa komputery w jedną
   sieć, może też zadziałać, ale tego nie sprawdzaliśmy.
-- Na razie jednej mapy: **PERMAFROST**, mapy misji 17 zrobionej tak samo po obu stronach, dla dwóch
-  graczy. Każdy zaczyna z kamikadze przy swojej stacji i dużą lokomotywą z wagonem z miotaczem ognia,
-  która wjeżdża z krawędzi mapy.
+- Jednej z dwóch map, każda zrobiona tak samo po obu stronach, dla dwóch graczy:
+  - **PERMAFROST**, zamarznięta równina misji 17. Każdy zaczyna z kamikadze przy swojej stacji i dużą
+    lokomotywą z wagonem z miotaczem ognia, która wjeżdża z krawędzi mapy.
+  - **CLIFFWOOD**, zielone łąki i urwiska misji 5, z rzeką między bazami i mostem przez nią na północy
+    i na południu. Każdy zaczyna z małą lokomotywą między dwoma wagonami z działem, która wjeżdża
+    z krawędzi mapy.
 
 **Zakładanie gry.** Na stronie GRA WIELOOSOBOWA wybierz **ZAŁÓŻ GRĘ** i wypełnij wiersze (strzałki w górę
 i w dół albo kółko myszy wybierają wiersz, w lewo i w prawo go zmieniają, Enter wykonuje, Esc cofa o
@@ -1664,7 +1667,7 @@ stronę):
   Podaj je drugiemu graczowi. Samo hasło nigdy nie idzie przez sieć, a silne chroni wasz czat przed
   podsłuchem.
 - **PORT** - 7790. Zmień go tylko wtedy, gdy ten port zajmuje inny program.
-- **MAPA** - PERMAFROST. (SANDBOX, też na liście, to goły poligon edytora.)
+- **MAPA** - PERMAFROST albo CLIFFWOOD. (SANDBOX, też na liście, to goły poligon edytora.)
 - **TEMPO** - szybkość gry, od 0,5 do 2,0.
 - **PIENIĄDZE** - pieniądze każdej armii na start, po równo dla obu.
 

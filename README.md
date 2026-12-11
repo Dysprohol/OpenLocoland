@@ -59,8 +59,8 @@ the maps you made or added, mods, high scores, screenshots; the Steam game stays
 - **Multiplayer (experimental).** Two players, each on their own computer, play one map against each
   other: one hosts a game with a password, the other joins it by the host's address, and both games
   run the same battle step by step, with a chat on Tab. It works on one local network, between two
-  games of the same version (in two different languages too), on one map made for it so far,
-  PERMAFROST. If the two games ever stop agreeing, the match ends and each game offers a report, as
+  games of the same version (in two different languages too), on two maps made for it so far,
+  PERMAFROST and CLIFFWOOD. If the two games ever stop agreeing, the match ends and each game offers a report, as
   **Report a problem** does. It is a first test: see [Known limits](#known-limits) and the guide's
   [Multiplayer](docs/GUIDE.md#9-multiplayer-experimental).
 - **A map editor inside the game (work in progress).** Make your own missions and play them at once:

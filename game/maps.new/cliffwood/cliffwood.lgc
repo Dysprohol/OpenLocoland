@@ -1,0 +1,154 @@
+// CLIFFWOOD for two players: the map of mission 5 (maps\l05\l05.map, which build.py takes from the player's own
+// game - game/maps.new/cliffwood/base.json - with the changes of objects.tsv: the player's train beyond the edge,
+// the reinforcement's marker and the enemy's four mine markers taken out, the red factory given the green one's
+// build list). Green meadows and cliffs with a river down the middle, crossed by two bridges; the green base (army 0)
+// in the south-west, the red one (army 1) in the north-east, each with a factory, a repair point and a line that
+// comes in from beyond the map's edge (green: from the south-west corner, red: from beyond the north edge).
+//
+// A network match only (maps\pvp.lst, LocoFix's network mode: PVP, pvp_tact.lgc): both players start alike -
+// mission 5's own train, a small locomotive (VID 5) between two gun cars (VID 20), made beyond the map's edge on
+// their entry line, which its push line brings onto the map at once, as a reinforcement. The match is lost by the
+// army with no unit and no factory (PvpTact). The custom maps page does not list the map (pvp_only.txt): without
+// PVP it runs with no enemy, the win and loss of the mission as mission 5 checks them.
+
+#define LEVEL 0
+#define CUSTOM_MAP "maps\\cliffwood\\cliffwood.map"
+#define MONEY 600
+#define music0 "music\\mus07.ogg"
+#define music1 "music\\mus08.ogg"
+#define MUXI 0
+#define MUXI_NVID 422
+#define CIVIL 0
+// mission 5's weather: dark clouds now and then, an evening start
+#define RAIN 1
+#define RAIN_TYPE 3
+#define RAIN_ROUND_POWER 10
+#define NUKE 0
+#define NUKE_TIME 10
+#define NO_RAIN_TIME 10
+#define RAIN_TIME 20
+#define SQUALL 1
+#define TORNADO 0
+#define QUAKE_DELAY 0
+#define START_DAYNIGHT 2
+#define GAMMA1 0x00000000
+#define GAMMA2 0x00f4203d
+#define GAMMA3 0x006b6523
+#define GAMMA4 0x001108ee
+#define RAIN_GAMMA1 0x00101010
+#define RAIN_GAMMA2 0x00f4203d
+#define RAIN_GAMMA3 0x006b6523
+#define RAIN_GAMMA4 0x001108ee
+#define ENV_SOUND_DAY 0
+#define ENV_SOUND_NIGHT 0
+#define ENV_SOUND_FREQ 30
+#define OBJECTIVES_FILE "maps\\cliffwood\\objectives.txt"
+#define WIN_FILE "maps\\cliffwood\\win.txt"
+#define LOOSE_FILE "maps\\cliffwood\\loose.txt"
+#define BRIEF_LIST "maps\\cliffwood\\brief.lst"
+#define BRIEF_HEADER "CLIFFWOOD"
+#define HISCORES_FILE "maps\\cliffwood\\hiscores"
+#define PLAYER_REINFORCEMENT 0
+#define AI_REINFORCEMENT 0
+int player_reinforcement_train[]={5,0};
+
+#include "maps\script\TrainsTactDeclares.lgc"
+// the arrays the tactics read (without them TrainsTact() would put an AI train at 0, 0 - BUGS.md F10)
+int start_trains[]={-1};
+int start_trains_task[]={0};
+int start_trains_x[]={0};
+int start_trains_y[]={0};
+int start_trains_renew[]={0};
+int start_trains_random_task[]={0};
+int level_queue_times[]={0};
+int level_queue_trains[]={-1};
+int level_queue_task[]={0};
+
+#include "maps\script\header.lgc"
+
+// The start trains' places (the ground under them, not the screen; the rails beyond the edges lie at a height of
+// 66): green on the line south of the map, between its dead end (390) and the bend up into the map (177); red on
+// the line north of the map, between its dead end (1526) and the bend down into the map (1881) - about as far
+// from the map along the rails as the green one.
+#define CW_TRAIN0_X 300
+#define CW_TRAIN0_Y 1725
+#define CW_TRAIN1_X 1700
+#define CW_TRAIN1_Y -75
+#define CW_TRAIN_Z 66
+
+// CwTrain(pa,px,py): army pa's start train at (px, py) - mission 5's way of making a train: a gun car, the
+// locomotive and a gun car at one point, which the engine lines up on the rails - with the message of a
+// reinforcement for the player whose army it is (PvpSide: only shown).
+CwTrain(int pa,int px,int py)
+{
+  int u;
+  u=Create(20,px,py,CW_TRAIN_Z);
+  Action(u,ACT_SET_ARMY,pa,0);
+  u=Create(5,px,py,CW_TRAIN_Z);
+  Action(u,ACT_SET_ARMY,pa,0);
+  Action(Create(20,px,py,CW_TRAIN_Z),ACT_SET_ARMY,pa,0);
+#ifdef PVP
+  if( PvpSide(pa)==0 )
+#else
+  if( pa==0 )
+#endif
+  {
+    PlaySFX(100);
+    Message("ReinforcementArrived",GetX(u),GetY(u));
+  }
+}
+
+main()
+{
+  iff(1)
+  {
+    InitDefault();
+#ifdef PVP
+    // a match: the same money and hit points for both armies
+    PvpInit();
+#endif
+    // the push lines of mission 5 (screen points): trains are pushed onto the map from the entries and out of the
+    // factories and the repair points, and no train may enter them the other way; mission 5's red end of the
+    // track beyond the north edge was its exit (1952,35 -> 1952,60, not pushed) - here it is red's entry, from
+    // the dead end beyond the edge down into the map, as the green one
+    SetPushLine( 407,1637, 108,1461,1);   // green entry: from beyond the south-west corner up into the map
+    SetPushLine(1526,-141,1952,  60,1);   // red entry: from beyond the north edge down into the map
+    SetPushLine( 460,1036, 460,1156,1);   // green factory
+    SetPushLine( 319,1385, 319,1138,1);   // green repair point
+    SetPushLine(1596, 511,1596, 383,1);   // red factory
+    SetPushLine(1737, 161,1737, 386,1);   // red repair point
+    CwTrain(0,CW_TRAIN0_X,CW_TRAIN0_Y);
+    CwTrain(1,CW_TRAIN1_X,CW_TRAIN1_Y);
+    // each player looks at their own base (the camera is this machine's own: only shown)
+#ifdef PVP
+    if( LocalArmy()==1 )
+      SetPosition(MapSizeX(),0);
+    else
+      SetPosition(0,MapSizeY());
+#else
+    SetPosition(0,MapSizeY());
+#endif
+  }
+#ifdef PVP
+  // a match: the rules and the result on both machines every step, the game's own tact never behind the Esc
+  // menu or the end screen (they are this machine's own, MenuTact and MenuEnd only show), no enemy AI
+  PvpTact();
+  MenuEnd();
+  MenuTact();
+  GameTact();
+  return;
+#endif
+  if( !MenuEnd() )
+    if( !MenuTact() )
+    {
+      GameTact();
+      if( OneTimeIn5Second() )
+      {
+        if( !NoArmyUnits(1) )
+          Win();
+        if( !NoArmyUnits(0) )
+          if( IsNoDepo() )
+            Loose();
+      }
+    }
+}

@@ -10,7 +10,8 @@ keep so that this stays true are in `docs/dev/determinism-rules.md`.
 - `src/LocoFix/lan.cpp`, `src/LocoFix/lan_auth.h` - the menu's HOST GAME / JOIN GAME and the password's proof.
 - `game/maps/menu.lgc.patch` - the MULTIPLAYER page; `game/maps/pvp.lst` - the maps a match can be played on.
 - `game/maps/script/pvp.lgc`, `pvp_on.lgc`, `pvp_tact.lgc` and the `PVP` parts of the scripts' patches - the match's
-  rules in the scripts; `game/maps.new/permafrost` - a map made for it.
+  rules in the scripts; `game/maps.new/permafrost` and `game/maps.new/cliffwood` - maps made for it (missions 17 and
+  5, formats.md "A map made from a mission").
 
 ## 1. Starting a match
 
