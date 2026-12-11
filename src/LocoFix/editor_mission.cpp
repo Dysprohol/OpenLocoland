@@ -3454,8 +3454,10 @@ std::vector<std::string> settings_block(const Mission& m, const ArrivalsState& a
                                "delivery_along=0,delivery_across=0,delivery_c=0,delivery_near=0,delivery_far=0,delivery_end=0,delivery_sent=0;"
                              : "int delivery_had=0,delivery_left=0,delivery_unit=0,delivery_u=0,delivery_dx=0,delivery_dy=0;");
         if (d.drop) {
-            out.push_back("int cargo_car=0,cargo_w=0,cargo_cx=0,cargo_cy=0,cargo_cz=0,cargo_g=0;");
+            out.push_back("int cargo_car=0,cargo_w=0,cargo_cx=0,cargo_cy=0,cargo_cz=0,cargo_g=0,cargo_by=0,cargo_wait=0,cargo_said=0,cargo_f=0,"
+                          "cargo_n=0,cargo_k=0,cargo_v=0,cargo_e=0,cargo_keep=0,cargo_a=0;");
             out.push_back("int cargo_lies=0,cargo_x=0,cargo_y=0,cargo_z=0,cargo_drops=0;");
+            if (!arrivals.on) out.push_back("extern RemoveCar(int unit) 218;");   // else the arrivals' runner has it
         }
         const char* lost = d.lose ? ", lost with the last of them" : "";
         if (d.exit)
@@ -4251,9 +4253,15 @@ std::vector<std::string> delivery_exit_tact(const std::string& indent) {
 
 // The cargo (Delivery::drop, the TRANSPORT page's WHEN DESTROYED: IT LIES), inside delivery_tact's half-second block.
 // The car carrying it is watched (cargo_car, and cargo_w 1: the engine clears a variable holding a unit the moment the
-// unit is deleted, so the handle alone cannot tell it went): the player's first car of DELIVERY_NVID found on the map;
-// its place kept. Destroyed, the cargo lies there - DELIVERY_CARGO made on that point (the golden gear 835 and its
-// halo, a map object no train stops at) - and cargo_drops counts it.
+// unit is deleted, so the handle alone cannot tell it went): the player's first car of DELIVERY_NVID found on the map,
+// then the car made for whoever takes it, of any army; its place kept. Destroyed, the cargo lies there - DELIVERY_CARGO
+// made on that point (the golden gear 835 and its halo, a map object no train stops at) - and cargo_drops counts it.
+// While it lies, a standing train with a car within 40 px of it and a repair car (85) with a mine in it takes it after
+// 3 s of standing, as a repair car takes a mine: the mine is spent (ACT_ADD_AMMO -1), a new car of DELIVERY_NVID is
+// made on the train's end car nearer the cargo - the engine couples it there - in the train's army, the cargo lying
+// taken away, and that car is watched. One train counts at a time: the one counting keeps its turn while it stands
+// there; the next is the first the engine's box walk meets (the same on every machine of a match). A repair car with no
+// mine is told so once (its side's player).
 std::vector<std::string> cargo_tact() {
     static const char* const LINES[] = {
         "  if( cargo_w )",
@@ -4267,6 +4275,8 @@ std::vector<std::string> cargo_tact() {
         "      cargo_y=cargo_cy;",
         "      cargo_z=cargo_cz;",
         "      cargo_drops=cargo_drops+1;",
+        "      cargo_by=0;",
+        "      cargo_said=0;",
         "      Log(\"CARGO: the car of VID \"+itoa(DELIVERY_NVID)+\" destroyed at \"+itoa(cargo_x)+\",\"+itoa(cargo_y-cargo_z)+\", \"+itoa(GetTime())+\" ms - its cargo lies there, drop \"+itoa(cargo_drops));",
         "      Message(\"CargoDropped\",cargo_x,cargo_y);",
         "    }",
@@ -4284,6 +4294,99 @@ std::vector<std::string> cargo_tact() {
         "    cargo_cx=GetX(cargo_car);",
         "    cargo_cy=GetY(cargo_car);",
         "    cargo_cz=GetZ(cargo_car);",
+        "  }",
+        "  if( cargo_lies )",
+        "  {",
+        "    cargo_v=0;",
+        "    cargo_e=0;",
+        "    cargo_keep=0;",
+        "    for( delivery_u=FirstInBox(cargo_x-40,cargo_y-cargo_z-40,cargo_x+40,cargo_y-cargo_z+440); delivery_u; delivery_u=NextInBox() )",
+        "      if( GetAnimation(delivery_u)<ANI_DEATH && GetUnitVid(delivery_u)!=DELIVERY_CARGO )",
+        "      {",
+        "        delivery_dx=GetX(delivery_u)-cargo_x;",
+        "        delivery_dy=GetY(delivery_u)-GetZ(delivery_u)-cargo_y+cargo_z;",
+        "        cargo_f=0;",
+        "        if( delivery_dx*delivery_dx+delivery_dy*delivery_dy<=1600 )",
+        "          cargo_f=Action(delivery_u,ACT_FIRST_ENGINE);",
+        "        if( cargo_f )",
+        "          if( !Action(cargo_f,ACT_GET_SPEED) )",
+        "            for( cargo_n=cargo_f; cargo_n; cargo_n=Action(cargo_n,ACT_NEXT_ENGINE) )",
+        "              if( GetUnitVid(cargo_n)==85 && GetAnimation(cargo_n)<ANI_DEATH )",
+        "              {",
+        "                if( cargo_n==cargo_by )",
+        "                  cargo_keep=1;",
+        "                if( Action(cargo_n,ACT_GET_AMMO,0,0)>0 )",
+        "                {",
+        "                  if( !cargo_v )",
+        "                    cargo_v=cargo_n;",
+        "                }",
+        "                else if( !cargo_e )",
+        "                  cargo_e=cargo_n;",
+        "              }",
+        "      }",
+        "    if( !cargo_keep )",
+        "    {",
+        "      cargo_by=cargo_v;",
+        "      cargo_wait=0;",
+        "    }",
+        "    if( !cargo_by && cargo_e && cargo_e!=cargo_said )",
+        "    {",
+        "      cargo_said=cargo_e;",
+        "      cargo_a=Action(cargo_e,ACT_GET_ARMY);",
+        "      Log(\"CARGO: the repair car \"+itoa(cargo_e)+\" of army \"+itoa(cargo_a)+\" at the cargo has no mine - it cannot take it\");",
+        "#ifdef PVP",
+        "      if( PvpSide(cargo_a)==0 )",
+        "#else",
+        "      if( cargo_a==0 )",
+        "#endif",
+        "        Message(\"CargoNoMine\",cargo_x,cargo_y);",
+        "    }",
+        "    if( cargo_by )",
+        "    {",
+        "      cargo_wait=cargo_wait+1;",
+        "      if( cargo_wait==1 )",
+        "        Log(\"CARGO: the train of the repair car \"+itoa(cargo_by)+\" of army \"+itoa(Action(cargo_by,ACT_GET_ARMY))+\" stands at the cargo, \"+itoa(GetTime())+\" ms\");",
+        "      if( cargo_wait>=6 && Action(cargo_by,ACT_GET_AMMO,0,0)>0 )   // 3 s standing",
+        "      {",
+        "        cargo_a=Action(cargo_by,ACT_GET_ARMY);",
+        "        cargo_f=Action(cargo_by,ACT_FIRST_ENGINE);",
+        "        for( cargo_k=cargo_f; cargo_k; cargo_k=Action(cargo_k,ACT_NEXT_ENGINE) )",
+        "          cargo_n=cargo_k;",
+        "        cargo_k=(GetX(cargo_f)-cargo_x)*(GetX(cargo_f)-cargo_x)+(GetY(cargo_f)-GetZ(cargo_f)-cargo_y+cargo_z)*(GetY(cargo_f)-GetZ(cargo_f)-cargo_y+cargo_z);",
+        "        delivery_dx=GetX(cargo_n)-cargo_x;",
+        "        delivery_dy=GetY(cargo_n)-GetZ(cargo_n)-cargo_y+cargo_z;",
+        "        if( cargo_k<delivery_dx*delivery_dx+delivery_dy*delivery_dy )   // the train's end nearer the cargo",
+        "          cargo_n=cargo_f;",
+        "        cargo_v=Create(DELIVERY_NVID,GetX(cargo_n),GetY(cargo_n),GetZ(cargo_n));",
+        "        if( cargo_v && Action(cargo_f,ACT_IN_TRAIN,cargo_v,0) )",
+        "        {",
+        "          Action(cargo_v,ACT_SET_ARMY,cargo_a,0);",
+        "          Action(cargo_by,ACT_ADD_AMMO,-1,0);",
+        "          Destroy(cargo_g);",
+        "          cargo_g=0;",
+        "          cargo_lies=0;",
+        "          cargo_car=cargo_v;",
+        "          cargo_w=1;",
+        "          Log(\"CARGO: taken by the train of army \"+itoa(cargo_a)+\" (repair car \"+itoa(cargo_by)+\", a mine spent) at \"+itoa(GetTime())+\" ms: its new car \"+itoa(cargo_v)+\" at \"+itoa(GetX(cargo_v))+\",\"+itoa(GetY(cargo_v)-GetZ(cargo_v)));",
+        "          cargo_by=0;",
+        "#ifdef PVP",
+        "          Message(\"CargoTaken\"+itoa(PvpSide(cargo_a)),cargo_x,cargo_y);",
+        "#else",
+        "          if( cargo_a )",
+        "            Message(\"CargoTaken1\",cargo_x,cargo_y);",
+        "          else",
+        "            Message(\"CargoTaken0\",cargo_x,cargo_y);",
+        "#endif",
+        "        }",
+        "        else",
+        "        {",
+        "          if( cargo_v )",
+        "            RemoveCar(cargo_v);",
+        "          Log(\"CARGO: the new car did not couple behind the train of the repair car \"+itoa(cargo_by)+\" - again in a second\");",
+        "          cargo_wait=4;",
+        "        }",
+        "      }",
+        "    }",
         "  }",
     };
     return std::vector<std::string>(std::begin(LINES), std::end(LINES));
@@ -4304,6 +4407,13 @@ std::vector<std::string> delivery_tact(const std::string& indent, bool exit, boo
     at += 5;   // the if, {, Log, Loose, }
     std::vector<std::string> cargo;
     for (const std::string& l : cargo_tact()) cargo.push_back(l[0] == '#' ? l : indent + l);
+    // an exit: the car the player's train made by taking the cargo is the exit's car at once, one from the map (not an
+    // arrival standing at the entry), so its train wins standing at the track's end even when it took the cargo near it
+    const auto made = std::find(cargo.begin(), cargo.end(), indent + "          cargo_car=cargo_v;");
+    if (exit && made != cargo.end())
+        cargo.insert(made, {indent + "          if( !cargo_a )", indent + "          {",
+                            indent + "            delivery_unit=cargo_v;", indent + "            delivery_far=1;",
+                            indent + "            delivery_sent=0;", indent + "          }"});
     lines.insert(at, cargo.begin(), cargo.end());
     return lines;
 }
