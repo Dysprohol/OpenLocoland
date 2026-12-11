@@ -909,10 +909,91 @@ constexpr uint16_t GROUND_SPEED = 71, GROUND_SPEED_LIT = 72;   // editor_newmap.
 constexpr float OLD_LIGHT[3] = {-0.42f, -0.50f, 0.76f};
 bool g_light_lit = true;
 
+// The band past the map's bottom edge (the rows between the last row's ground and the frame, editor_edit.cpp "the map's
+// edges"): the last row's ground going down - or up - smoothly to the edge's level over BAND_TAPER px, lit as any ground.
+// The edge's level under a column is the most common last-row level within BAND_REACH cells either way, its mean over
+// BAND_SMOOTH cells either way (a wide plateau's level changes across smoothly): a hill or a hollow at the edge is rounded
+// off at its foot, ground that ends before the edge leaves the band flat. The last row going on straight down (until
+// 2026-12-11) drew a raise there as a line, then as straight stripes to the frame, unlit (issue #20); a mirror of the
+// ground over the edge drew a hill standing just over it a second time (the maintainer's choice of the taper).
+constexpr float BAND_TAPER = 64;
+constexpr int BAND_REACH = 16, BAND_SMOOTH = 8;
+
+void band_levels(const short* z, int w, int h, std::vector<float>& out) {
+    const short* last = z + static_cast<size_t>(h - 1) * w;
+    std::vector<int> common(static_cast<size_t>(w));
+    std::vector<short> window;
+    for (int cx = 0; cx < w; ++cx) {
+        window.assign(last + (std::max)(0, cx - BAND_REACH), last + (std::min)(w - 1, cx + BAND_REACH) + 1);
+        std::sort(window.begin(), window.end());
+        int best = window[0], count = 0;
+        for (size_t i = 0; i < window.size();) {
+            size_t j = i;
+            while (j < window.size() && window[j] == window[i]) ++j;
+            const int n = static_cast<int>(j - i);   // a tie: the level nearest the column's own
+            if (n > count || (n == count && std::abs(window[i] - last[cx]) < std::abs(best - last[cx]))) {
+                best = window[i];
+                count = n;
+            }
+            i = j;
+        }
+        common[static_cast<size_t>(cx)] = best;
+    }
+    out.assign(static_cast<size_t>(w), 0.0f);
+    for (int cx = 0; cx < w; ++cx) {
+        int sum = 0, n = 0;
+        for (int c = (std::max)(0, cx - BAND_SMOOTH); c <= (std::min)(w - 1, cx + BAND_SMOOTH); ++c, ++n) sum += common[static_cast<size_t>(c)];
+        out[static_cast<size_t>(cx)] = static_cast<float>(sum) / n;
+    }
+}
+
+// The edge's level at x (band_levels between the cells' middles). The levels of the last few GRIDs asked are kept, a
+// thread's own (the relief and Paint ask from the pool's threads), each with its last row: worked out again when the row
+// differs.
+float band_level(const short* z, int w, int h, float x) {
+    struct Kept {
+        const short* z = nullptr;
+        int w = 0;
+        std::vector<short> row;
+        std::vector<float> levels;
+    };
+    thread_local Kept kept[4];
+    thread_local int next = 0;
+    const short* row = z + static_cast<size_t>(h - 1) * w;
+    Kept* k = nullptr;
+    for (Kept& e : kept)
+        if (e.z == z && e.w == w && std::memcmp(e.row.data(), row, sizeof(short) * w) == 0) k = &e;
+    if (!k) {
+        k = &kept[next];
+        next = (next + 1) % 4;
+        k->z = z;
+        k->w = w;
+        k->row.assign(row, row + w);
+        band_levels(z, w, h, k->levels);
+    }
+    const float fx = x / 8 - 0.5f;
+    const int x0 = floor_int(fx);
+    const float tx = fx - x0;
+    const auto level = [&](int c) { return k->levels[static_cast<size_t>((std::max)(0, (std::min)(w - 1, c)))]; };
+    return level(x0) + (level(x0 + 1) - level(x0)) * tx;
+}
+
+// The band's ground at y past the edge: `last` the last row's ground at the column, `base` the edge's level there.
+float band_taper(float y, float edge, float last, float base) {
+    const float t = (std::min)(1.0f, (y - edge) / BAND_TAPER);
+    return last + (base - last) * (1 - std::cos(t * 3.14159265f)) / 2;
+}
+
 struct Grid {
     const short* z;
     int w, h;
+    // a point past the bottom edge (the band)
+    float band(float x, float y) const {
+        const float edge = h * 8.0f;
+        return band_taper(y, edge, at(x, edge - 0.001f), band_level(z, w, h, x));
+    }
     float at(float x, float y) const {
+        if (y >= h * 8.0f) return band(x, y);
         const float fx = x / 8 - 0.5f, fy = y / 8 - 0.5f;
         const int x0 = floor_int(fx), y0 = floor_int(fy);
         const float tx = fx - x0, ty = fy - y0;
@@ -946,10 +1027,13 @@ struct GridColumn {
     const Grid* grid = nullptr;
     float x = 0;
     int lo = 0, hi = -1;
+    float band_last = 0, band_base = 0;   // Grid::band's for this column
     std::vector<float> rows;
     void make(const Grid& g, float column_x, int first, int last) {
         grid = &g;
         x = column_x;
+        band_last = g.at(x, g.h * 8 - 0.001f);
+        band_base = band_level(g.z, g.w, g.h, x);
         lo = (std::max)(0, first);
         hi = (std::min)(g.h - 1, last);
         if (hi < lo) return;
@@ -967,6 +1051,7 @@ struct GridColumn {
         const float fy = y / 8 - 0.5f;
         const int y0 = floor_int(fy);
         const float ty = fy - y0;
+        if (y >= grid->h * 8.0f) return band_taper(y, grid->h * 8.0f, band_last, band_base);   // the band (Grid::band)
         const int ra = (std::max)(0, (std::min)(grid->h - 1, y0)), rb = (std::max)(0, (std::min)(grid->h - 1, y0 + 1));
         if (ra < lo || rb > hi || ra > hi || rb < lo) return grid->at(x, y);
         const float top = rows[static_cast<size_t>(ra - lo)], bottom = rows[static_cast<size_t>(rb - lo)];
@@ -2206,7 +2291,7 @@ void ground_relief(const short* from, const short* to, int gw, int gh, int cx0, 
     const Grid lit_for{land ? g_shade.data() : to, gw, gh};
     const float map_h = static_cast<float>(gh) * 8;   // the ground's points are 0 <= y < map_h
     const int changed_x0 = cx0, changed_x1 = cx1;   // (rows_lo / rows_hi: of these columns)
-    const bool last_row = cy1 >= gh - 1;   // the map's last row changed: its ground goes on down to the frame (below)
+    const bool last_row = cy1 >= gh - 1;   // the band takes its ground from the last row (Grid::band): drawn down to the frame
     // the cells around the changed ones too: the heights between the middles and the light use them
     cx0 = (std::max)(0, cx0 - 2);
     cy0 = (std::max)(0, cy0 - 2);
@@ -2224,10 +2309,9 @@ void ground_relief(const short* from, const short* to, int gw, int gh, int cx0, 
             }
         }
     // the screen rows where the changed ground showed or shows now
-    // - and with the map's last row, every row down to the frame: below that row's ground the band shows it going on (the
-    // GRID read past the map is that row's, frame_row in editor_edit.cpp), as high as it stands. Drawn only down to the
-    // row's own ground, raised there it showed as a line - its edge - over the old band (the maintainer, 2026-12-11:
-    // "the bottom strip still cuts it off", only Ground height: Water and Paint draw what is under the cursor)
+    // - and with the last row, every row down to the frame (the band, Grid::band). Drawn only down to the last row's own
+    // ground, raised there it showed as a line - its edge - over the old band (the maintainer, 2026-12-11: "the bottom
+    // strip still cuts it off", only Ground height: Water and Paint draw what is under the cursor)
     const int s_lo = cy0 * 8 - z_max - 1, s_hi = last_row ? (std::max)((cy1 + 1) * 8 - z_min + 1, gh * 8 - 1) : (cy1 + 1) * 8 - z_min + 1;
     const int y_start = s_hi + column_max + 1, y_end = s_lo + column_min - 1;
     // the first cell middle (8k + 4) above y_start: the walk steps from middle to middle by an integer
@@ -2362,13 +2446,13 @@ void ground_relief(const short* from, const short* to, int gw, int gh, int cx0, 
                                                   ? shown[static_cast<size_t>(row - o_lo)]
                                                   : y;
                         const float zs = F.at(shown_y);
-                        // a point beyond the map's first or last row of ground (the walk goes on past them, the
-                        // GRID read at its edge row there): no ground of its own, the picture's rows the ground
-                        // does not reach - drawn unlit. Lit as the edge row's slope across, every such row took the
+                        // a point before the map's first row of ground (the walk goes on past it, the GRID read at
+                        // its edge row there): no ground of its own - drawn unlit (past the last row: the band, lit as
+                        // any, Grid::band). Lit as the edge row's slope across, every such row took the
                         // edge's light: ground lowered at the map's bottom edge drew a dark band with straight
                         // sides from the hollow down to the frame (issue #20, 1: "the smearing at the top and at
                         // the bottom")
-                        const bool beyond = y < 0 || y >= map_h;
+                        const bool beyond = y < 0;
                         int height;
                         const bool seen = !off && s_old <= old_top + 0.5f;
                         if (seen) {
@@ -2453,6 +2537,8 @@ void ground_relief(const short* from, const short* to, int gw, int gh, int cx0, 
     touch(px1, py1);
     upload(px0, py0, px1 + 1, py1 + 1);
 }
+
+float ground_band_z(const short* z, int w, int h, float x, float y) { return Grid{z, w, h}.at(x, y); }
 
 bool campaign_ground_image(const std::string& image) {
     // maps\lNN\lNN.vid

@@ -2880,6 +2880,11 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       at 1024 x 768 left as they were, their depth 15 levels too low); it draws every row down to the frame now. The
       contours take the band's rows too (frame_row) and run down to the frame; they stopped a row over the map's edge.
       Not the screen's bottom strip: the same hill raised at the window's bottom and at its middle saved the same bytes.
+  310. In the band below the map's bottom edge the last row's ground goes smoothly down (or up) to the edge's level
+      (editor-ground.md "The map's frame"; the maintainer's choice, 2026-12-11, of a taper over a mirror of the ground
+      over the edge): it was the last row going on straight down, so after 309 a hill at the edge drew straight
+      contours to the frame and an unlit stretch; now its foot is rounded off, lit, its contours closed, and ground
+      that ends before the edge leaves the band flat.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

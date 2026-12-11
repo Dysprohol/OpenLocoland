@@ -2490,12 +2490,19 @@ int brush_row(const rail::Cell& c, float y) {
     return gh > 0 && c.second == gh - 1 && y >= gh * 8.0f ? static_cast<int>(std::floor(y / 8)) : c.second;
 }
 
-// ... and its cells past the map are the last row's while they are drawn over the frame (the band), none below it (-1).
+// The ground drawn at a cell's middle, past the map's last row too (the band: editor_ground.cpp, Grid::band)
+int band_z(int cx, int cy) {
+    if (cy < grid_height()) return ground_cell(cx, cy);
+    return static_cast<int>(std::lround(ground_band_z(grid(), grid_width(), grid_height(), cx * 8 + 4.0f, cy * 8 + 4.0f)));
+}
+
+// ... and its cells past the map are the last row's while they are drawn over the frame (the band takes its ground from
+// that row, going down smoothly to the edge's level), none below it (-1).
 int frame_row(int cx, int cy) {
     const int gh = grid_height();
     if (cy < gh) return cy;
     const int x = (std::max)(0, (std::min)(grid_width() - 1, cx));
-    return cy * 8 + 4 - ground_cell(x, gh - 1) < gh * 8 ? gh - 1 : -1;
+    return cy * 8 + 4 - band_z(x, cy) < gh * 8 ? gh - 1 : -1;
 }
 
 // How far down the screen a point sy is from a cell's ground drawn at drawn_y: the last row's goes on down to the frame
@@ -17422,10 +17429,10 @@ void draw_contours() {
         for (int cx = cx0; cx <= cx1; ++cx) {
             const int row = frame_row(cx, cy), right = frame_row(cx + 1, cy), below = frame_row(cx, cy + 1);
             if (row < 0) continue;   // below the frame
-            const int z = ground_cell(cx, row);
+            const int z = band_z(cx, cy);
             // from this cell's middle to the right one's: dashes across x; to the one below: across y
-            if (right >= 0) line(z, ground_cell(cx + 1, right), cx * 8 + 4.0f, cy * 8 + 4.0f, true);
-            if (below >= 0) line(z, ground_cell(cx, below), cx * 8 + 4.0f, cy * 8 + 4.0f, false);
+            if (right >= 0) line(z, band_z(cx + 1, cy), cx * 8 + 4.0f, cy * 8 + 4.0f, true);
+            if (below >= 0) line(z, band_z(cx, cy + 1), cx * 8 + 4.0f, cy * 8 + 4.0f, false);
         }
 }
 
@@ -17484,7 +17491,7 @@ void draw_ground_tool(bool heights) {
                 const bool in = dx * dx + dy * dy <= g_radius * g_radius;
                 const uint32_t rgb = track.count({cx, row}) ? 0x808080 : level_colour(z);
                 if (!in) continue;
-                const float sx = cx * 8 + 4 - cam_x, sy = cy * 8 + 4 - z - cam_y;
+                const float sx = cx * 8 + 4 - cam_x, sy = cy * 8 + 4 - band_z(cx, cy) - cam_y;
                 fill(graphics(), nullptr, sx - 2, sy - 2, sx + 2, sy + 2, 0xc0000000u | rgb);
             }
         const rail::Cell ramp_end = g_stroke.gap && in_grid(g_stroke.ramp_to) ? g_stroke.ramp_to : c;

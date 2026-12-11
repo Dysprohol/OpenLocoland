@@ -599,11 +599,14 @@ saved, loaded and saved again the same bytes. The brush in the band (the same st
 a Ground height click held at the frame raised 9 cells in the last three rows before, 5 cells in the last row,
 under the cursor, after; a Water drag in the band lowered no cell of the last row and left a purple strip of the
 bed under its surface (355 px at 1024 x 768) before, 47 and 73 cells and no strip after; the map saved and loaded
-has the same objects. The relief (Ground height) draws a change of the last row down to the frame - the band is that row's ground,
-the GRID read past the map is that row's - and the contours take the band's rows the same way (`frame_row`), so a
-hill at the edge has its rings down to the frame. The band's points stay unlit (issue #20: lit by the last row's slope
-across, a hollow there drew a dark band with straight sides down to the frame), so a ridge raised there shows by
-its depth, its contours and its edge, not by its light.
+has the same objects. In the band the last row's ground goes down - or up - smoothly to the edge's level over 64 px (Grid::band in
+editor_ground.cpp: the most common last-row level within 16 cells either way, its mean over 8 cells either way), lit
+as any ground; the relief draws a change of the last row down to the frame, and the contours and the brush's cells
+past the map stand on that ground (`band_z`, `frame_row`). So a hill or a hollow at the edge is rounded off at its
+foot with its contours closed, and ground that ends before the edge leaves the band flat (the maintainer's choice,
+2026-12-11, over a mirror of the ground over the edge, which drew a hill standing just over it a second time; before,
+the band was the last row going on straight down: a raise drew a line, then straight stripes to the frame, unlit
+after issue #20).
 
 **The armies' colours.** The colours of the armies are not in `objects.res`: the mission script sets
 them when the level starts (`SetArmyGamma()` of `maps\script\setarmygamma.lgc`, called by

@@ -11,6 +11,10 @@
 // 1025-1027, at 70: 1586, at 144: 2181); objects and water are drawn against these depths.
 inline uint16_t picture_height(int level) { return static_cast<uint16_t>(1026 + 8 * level); }
 
+// The ground at a point of a GRID of w x h cells (8 px each), past the map's bottom edge too: the band, the last row's
+// ground going down smoothly to the edge's level (editor_ground.cpp, Grid::band).
+float ground_band_z(const short* z, int w, int h, float x, float y);
+
 // A stroke's rectangle of the picture before and after it (one step of the history).
 struct PaintPatch {
     int x = 0, y = 0, w = 0, h = 0;

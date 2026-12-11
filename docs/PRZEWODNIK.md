@@ -331,8 +331,9 @@ Co widać:
 - **Mapę** taką, jaką ją zrobiono, w bezruchu: nic się nie rusza i żaden skrypt nie działa. Wokół mapy
   jest przyciemniona siatka, a krawędź ma ramkę. Widok przewiniesz 300 px poza krawędź (więcej, gdy
   powiększysz **INTERFEJS EDYTORA**), bo tory mogą biec tam dalej. Narzędzia terenu i wody działają tylko
-  w ramce. Teren stoi trochę nad nią, więc jego ostatni rząd ciągnie się pasem aż do dolnej linii. Pędzel w
-  tym pasie zmienia ostatni rząd, a woda go wypełnia. Regiony oraz bąble i dym wody zostają w ramce.
+  w ramce. Teren stoi trochę nad nią, więc aż do dolnej linii biegnie pas, w którym ziemia ostatniego rzędu
+  gładko schodzi (albo wznosi się) do poziomu krawędzi wokół. Pędzel w tym pasie zmienia ostatni rząd, a
+  woda go wypełnia. Regiony oraz bąble i dym wody zostają w ramce.
 - **Pasek** na dole, podobny do paska stanu gry. Narzędzia 1 - 0 siedzą w jego gniazdach, a kolejne na
   **listwie** nad nim. Wybrane narzędzie ma ramkę, a nad listwą swój **rząd** ustawień: rodzaj szyny i
   rampę albo podsypkę dla Torów, tekstury dla Malowania terenu, listę wagonów dla Pojazdów, obiekty
