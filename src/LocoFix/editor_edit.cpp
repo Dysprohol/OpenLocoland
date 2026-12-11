@@ -3630,7 +3630,19 @@ CouplingStep step_at_end(uint8_t* c, bool front) {
     }
     float d = 0;
     uint8_t* line = nearest_end_by_line(c, d);
-    if (line && d < 150) {
+    // "another track" only when that train cannot be met along the rails from any end of this train either: one
+    // behind the train, on its own track, is not on another track (rig 2026-12-10: C at a curve train's outer end
+    // named the car behind the train's other end)
+    bool behind = false;
+    if (line) {
+        const std::vector<uint8_t*> own = train_of(c), them = train_of(line);
+        for (uint8_t* k : {own.front(), own.back()})
+            for (bool f : {true, false}) {
+                const WalkHit h = walk_from_end(k, f, COUPLE_FAR, cars_but(own));
+                if (h.car && std::find(them.begin(), them.end(), h.car) != them.end()) behind = true;
+            }
+    }
+    if (line && d < 150 && !behind) {
         s.why = {"WhyCOtherTrack", "the nearest train's end (VID %d, %.0f px) is on another track"};
         s.why_text = ui_printf(s.why.get(), nvid_of(line), d);
     } else {
