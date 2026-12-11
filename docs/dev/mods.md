@@ -913,7 +913,7 @@ starts, before the mods are merged, every `*.zip` lying in `mods\` or in `maps\`
   player may have edited it in the editor).
 - **Only what the game reads, nothing that runs.** A zip is another player's data. Only the kinds of file the game
   reads from a mod are unpacked (`.ini .tsv .json .txt .lgc .vid .png .bmp .jpg .jpeg .wav`, for a map also `.map .mods
-  .lst`); the rest (a `.bat`, an `.exe`, a mod's sources such as `model\*.blend` or `*.py`) stays in the zip and the log
+  .lst .lakes`); the rest (a `.bat`, an `.exe`, a mod's sources such as `model\*.blend` or `*.py`) stays in the zip and the log
   names it. A file's name with a part that is empty (an absolute path), only dots (`..`), holds a `:` (a drive) or
   names a device of Windows (`con`, `nul`, `com1` ...) makes the whole zip refused - no honest zip has one; a name
   Windows would change or cannot hold, or one not in ASCII, leaves that file in the zip. Not taken at all: a zip over

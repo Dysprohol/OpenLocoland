@@ -841,6 +841,8 @@ bool save_map(const std::string& path, bool say = true) {
     std::string image;
     bool along = false;
     g_save_said = false;
+    LARGE_INTEGER save_t0, save_t1, save_f;
+    QueryPerformanceCounter(&save_t0);
     for (int attempt = 0;; ++attempt) {
         bool written = false, no_memory = false;
         std::string failed;
@@ -870,10 +872,14 @@ bool save_map(const std::string& path, bool say = true) {
     }
     const std::string from = g_current.empty() ? "" : game_path(g_current);   // the map the editor stands on
     g_current = path;
+    QueryPerformanceCounter(&save_t1);
     if (!scratch) {
         edit_lakes_write(target);
         edit_saved();
     }
+    QueryPerformanceFrequency(&save_f);
+    patch::log("editor: %s written in %.0f ms", target.c_str(),
+               1000.0 * static_cast<double>(save_t1.QuadPart - save_t0.QuadPart) / static_cast<double>(save_f.QuadPart));
     if (!image.empty() && !along) patch::log("ground: the painted picture saved as %s", image.c_str());
     if (along) patch::log("editor: %s takes its ground along as %s", target.c_str(), image.c_str());
     // its mission: the script (a new map gets one), the texts, the custom maps page

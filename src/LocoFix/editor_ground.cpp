@@ -160,6 +160,14 @@ bool g_stroke = false;
 // smeared (issue #20, 7), and ground raised out of lava or water showed the bed painted under it
 // (12). Empty when there was no memory for it: the relief draws from the picture as before.
 std::vector<uint16_t> g_land;
+// a pixel whose original the Water tool's eraser made anew (ground_lower: the land given back where the original was
+// under a liquid, land_take_original): its land is at the row of the point it shows (land_index); every other pixel's
+// original is the picture as read, and its land is the land's pixel i (land_at_original)
+std::vector<uint8_t> g_original_made;
+// a pixel the Water tool lowered in this session, or whose ground under a lake <map>.lakes gave back: the eraser's
+// stroke as a whole gives the original's depth back to these only (erase_depth_to_cells), not to ground that Ground
+// height lowered
+std::vector<uint8_t> g_water_lowered;
 std::vector<short> g_land_grid;
 // the GRID whose light the land's colours carry: g_land_grid's, but the level of the Water tool's land
 // given back where it was laid (flat ground of a flat window, ground_shade_follow)
@@ -1189,7 +1197,12 @@ int land_row_of(int px, int py, size_t i) {
 // (without the land, the original picture's pixel).
 uint16_t land_at_original(int px, int py, size_t i) {
     if (!land_on()) return g_original_pixels[i];
-    const long long j = land_index(px, px + g_left + 0.5f, py + g_top + (g_original_heights[i] - 1026) / 8.0f);
+    // the original as read: the land's pixel i is what the picture showed here. Read by the GRID's level the row was
+    // another one wherever the picture's depth does not follow the GRID exactly - on a campaign terrain's relief the Water
+    // tool's eraser drew bushes and paths shifted over the whole of its way (l05's terrain: 153,760 px, 2026-12-11)
+    if (g_original_made.size() == g_land.size() && !g_original_made[i]) return g_land[i];
+    const float x = px + g_left + 0.5f, y = py + g_top + (g_original_heights[i] - 1026) / 8.0f;
+    const long long j = land_index(px, x, y);
     return j < 0 ? g_original_pixels[i] : g_land[static_cast<size_t>(j)];
 }
 
@@ -1363,6 +1376,8 @@ bool ground_prepare(const std::string& map, float x, float y, void* vid, const s
         try {
             memory_test_point("land");
             g_land = g_pixels;
+            g_original_made.assign(g_pixels.size(), 0);
+            g_water_lowered.assign(g_pixels.size(), 0);
             g_land_grid.assign(grid, grid + static_cast<size_t>(gw) * gh);
             g_shade = g_land_grid;
             g_land_light = g_land_grid;
@@ -1372,6 +1387,8 @@ bool ground_prepare(const std::string& map, float x, float y, void* vid, const s
             g_land_gh = gh;
         } catch (const std::bad_alloc&) {
             release(g_land);
+            release(g_original_made);
+            release(g_water_lowered);
             release(g_land_grid);
             release(g_land_light);
             release(g_land_kept);
@@ -1428,6 +1445,8 @@ void ground_reset() {
     release(g_shaded);
     release(g_stroke_shaded);
     release(g_land);
+    release(g_original_made);
+    release(g_water_lowered);
     release(g_land_grid);
     release(g_land_light);
     release(g_land_kept);
@@ -2058,12 +2077,19 @@ void ground_lower(float x, float y, float radius, int bed, int texture, bool res
         // level give back, and a pixel the session painted keeps its own original
         const uint16_t original = g_original_heights[i];
         bool made = false;   // the original made anew here
+        bool over_known = false;
         if (restore && land && land->top >= 0 && original < picture_height(land->level)) {
             const int over = land->water(px + g_left + 0.5f, py + g_top + 0.5f);
+            // the ground as read in a liquid's square that the Water tool laid in this session or that the map's file next to
+            // it (<map>.lakes) told about (`known`): the original there is dry ground, however low - on a campaign terrain's
+            // relief a sand valley under a new lake's level was raised to the land around and given its window's colours
+            // (l05, 2026-12-11)
+            if (over >= 0 && land->known && land->known(px + g_left + 0.5f, py + g_top + 0.5f, over)) over_known = true;
             const bool started = g_stroke_heights.size() == g_heights.size();   // as the stroke found it
             const bool unchanged = (started ? g_stroke_heights[i] : g_heights[i]) == original &&
                                    (started ? g_stroke_pixels[i] : g_pixels[i]) == g_original_pixels[i];
-            if (over >= 0 && (original < picture_height(over) || unchanged)) {
+            if (over >= 0 && !over_known && (original < picture_height(over) || unchanged)) {
+                if (g_original_made.size() == g_pixels.size()) g_original_made[i] = 1;
                 g_original_heights[i] = (std::max)(picture_height(land->level), g_heights[i]);
                 if (land->wx >= 0) g_original_pixels[i] = land_texel(*land, px, py);
                 else g_original_pixels[i] = started ? g_stroke_pixels[i] : g_pixels[i];   // no dry window: the colours stay
@@ -2085,7 +2111,10 @@ void ground_lower(float x, float y, float radius, int bed, int texture, bool res
             return;
         }
         const float lowered = g_heights[i] + (bed_height - g_heights[i]) * w;
-        if (lowered < g_heights[i]) g_heights[i] = static_cast<uint16_t>(lowered);
+        if (lowered < g_heights[i]) {
+            g_heights[i] = static_cast<uint16_t>(lowered);
+            if (g_water_lowered.size() == g_heights.size()) g_water_lowered[i] = 1;
+        }
         if (tex) g_pixels[i] = blend(g_pixels[i], shade_kept(i, sample(g_textures[texture], px, py, first_lay(g_textures[texture]))), w * 0.85f);
         if (tex && w * 0.85f >= 0.5f) g_textures_of[i] = static_cast<uint8_t>(texture);
     });
@@ -2098,13 +2127,14 @@ void ground_lower(float x, float y, float radius, int bed, int texture, bool res
 // Discord report, "the terrain editor can leave incorrect pixels"). A pixel's ground is the cell its original picture
 // shows (the point x, y + its original level); when that cell is back at its original level, so is the pixel's depth.
 int ground_depth_follow_cells(float x, float y, float radius, const std::function<int(int, int)>& level,
-                              const std::function<bool(int, int)>& given) {
+                              const std::function<bool(int, int)>& given, bool water_only) {
     if (!g_ready || g_original_heights.size() != g_heights.size()) return 0;
     int cx, cy;
     to_picture(x, y, cx, cy);
     const int r = static_cast<int>(std::ceil(radius)) + 12;   // a cell's pixels reach 8 px past its middle, and its slope's
     const int x0 = (std::max)(0, cx - r), y0 = (std::max)(0, cy - r), x1 = (std::min)(g_w, cx + r + 1), y1 = (std::min)(g_h, cy + r + 1);
     if (x0 >= x1 || y0 >= y1) return 0;
+    const bool land = land_on();
     int n = 0, px0 = g_w, py0 = g_h, px1 = -1, py1 = -1;
     for (int py = y0; py < y1; ++py)
         for (int px = x0; px < x1; ++px) {
@@ -2115,10 +2145,18 @@ int ground_depth_follow_cells(float x, float y, float radius, const std::functio
             // tell about; put down to it, the hill's picture stood up to 15 levels under its GRID (the test rig's random
             // series, seed 1: a hill, then the Water tool's eraser over it, 2026-12-10)
             if (g_heights[i] >= o) continue;
+            if (water_only && g_water_lowered.size() == g_heights.size() && !g_water_lowered[i]) continue;
             const float shown = (o - 1026) / 8.0f;   // the level the original shows here, and its cell
             const int gx = floor_int((px + g_left + 0.5f) / 8), gy = floor_int((py + g_top + 0.5f + shown) / 8);
             const int now = level(gx, gy);
-            if (now < 0 || std::fabs(now - shown) > DEPTH_AGREE) continue;   // the ground there is not the original's
+            // the ground there is the original's: the level the original shows, or - on a picture with a relief of its own,
+            // a campaign map's terrain, whose depth does not follow the GRID - the cell back at its level as the map was read
+            // (the land's GRID). Without the second, the eraser left a lake's bed in the picture of a mission's terrain:
+            // 23,882 px of a lava lake on l05's terrain, its squares wet and 4 of its 8 tiles kept (2026-12-11; the eraser of
+            // before 2026-12-10 put the original back there)
+            const bool as_read = land && gx >= 0 && gy >= 0 && gx < g_land_gw && gy < g_land_gh &&
+                                 now == g_land_grid[static_cast<size_t>(gy) * g_land_gw + gx];
+            if (now < 0 || (std::fabs(now - shown) > DEPTH_AGREE && !as_read)) continue;
             const bool inside = (px - cx) * (px - cx) + (py - cy) * (py - cy) <= radius * radius;
             if (!inside && !given(gx, gy)) continue;   // not this dab's: the water beside the brush stays as it is
             g_heights[i] = o;
@@ -3133,6 +3171,7 @@ int ground_lake_take(const LakeGround& g, const std::vector<LakeCell>& cells) {
         g_original_heights[i] = g.height[k];
         g_original_pixels[i] = g.colour[k];
         if (land) g_land[i] = g.colour[k];   // the land under the lake: the ground's own colours, as before it
+        if (g_water_lowered.size() == g_heights.size()) g_water_lowered[i] = 1;
         ++n;
     }
     if (land)   // the GRID the land is kept for and the light it and the picture carry: the ground before the lake

@@ -2847,6 +2847,14 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       empty pits (the first picture of a gun rising out of the ground, which the editor never plays on) until the
       map was loaded again, as did a gun set in a socket from the panel, pasted or placed alone (editor-ground.md
       "The object's panel, the guns' sockets, the palette").
+  296. The Water tool's eraser on a campaign terrain gives the ground back as it was (editor-ground.md "The ground under
+      the lakes"). The picture of a campaign map's terrain has a relief of its own that does not follow the GRID; a lake
+      laid there and taken away left part of its bed in the picture and 4 of its 8 tiles (since 268), bushes and paths
+      redrawn shifted over the whole way of the brush, and a valley under the lake's level raised to the land around.
+      Measured on l05's ground: colour 183,507 -> 0 px, depth 39,609 -> 58 px, 5 -> 0 GRID cells, 4 -> 0 tiles left.
+      Its stroke as a whole gives the depth back only to the pixels the Water tool lowered: a stroke across the map
+      also put back ground that Ground height had lowered far from the brush (599 px up to 4 levels over their cells).
+      `tools\mods_zips.py` takes a map's `.lakes` too, as `mods_zips.h` does.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

@@ -2171,6 +2171,44 @@ the zip, the map's .vid 3 MB), the four lakes' 461,822 bytes; SeaShoreTest and a
 no file, the .vid and the GRID byte for byte as they were. The file holds at most the liquids' squares of the picture
 (six bytes a pixel at worst), and is written anew on each save, so it never grows past the map's lakes.
 
+Checked further on the same day (build fr22): renamed (`R`), the old folder went whole with its `.lakes` and the new one's
+was read, the eraser after it 0 / 0 / 0; exported and imported on a fresh copy of the game (`I`), and as a zip dropped
+into `maps\` (unpacked at the start, put away into `maps\.zips\`) - 0 / 0 / 0 after the load; a map whose `.lakes` an
+older version left behind when it saved the map changed (Paint and Ground height there) - "does not match", and the
+eraser's result byte for byte the one of the same map without the file; Run the level (its `_run` copy has no file)
+and the game itself on a map with the file (52 s played, the file neither opened nor changed); a map of 2048 x 2048
+with five lakes of four kinds: 3,210 cells and 202,663 px, 453,570 bytes, written in 37 ms of a save of 84 - 98 ms
+(the same map's save before its lakes 28 - 38 ms; l05's 473 - 534 ms, its file 23 ms), read in 72 ms with the picture.
+Delete the map sends the folder to the Recycle Bin as a whole (`custom_map_remove`); the test rig's box has no Recycle
+Bin (`SHFileOperation` 120), so that one was not seen there.
+
+A campaign terrain - a lava lake on l05's ground in a new map (`N<name>:4`) and on l05 itself, taken away with a wide
+brush - showed three faults of the eraser itself, in the session as after a load; the file gave back the session's
+result in each. The picture of a campaign terrain has a relief of its own: its depth does not follow the GRID (on l05 1.7
+million of its 3 million pixels stand over their cells). (1) Since the eraser's depth fix of 2026-12-10 a pixel got its
+original depth back only where that depth showed its cell's level (`ground_depth_follow_cells`): on such a picture
+23,882 px of the lake kept the bed's depth, their squares counted as wet and 4 of the 8 tiles stayed - now also where
+the cell is back at its level as the map was read (the land's GRID). (2) The colour came from the land's row of the
+point the pixel's original shows, read by the GRID's level (`land_at_original`): on such a picture another row, so the
+whole of the brush's way got bushes and paths shifted - 153,760 px of dry ground, 29,746 of the lake; now a pixel whose
+original is as read takes the land's own pixel (the land is the picture as read, and as Paint painted it), and only an
+original the eraser made anew (`g_original_made`) its row. (3) Where the ground as read is lower than the new liquid -
+a valley in the lake's square - the eraser took it for a mission's lake and raised it to the land around
+(`start_land`), the pixels and 5 cells; in a square the Water tool dug in this session or that `.lakes` told about
+(`LandBack::known`) the ground as read is kept, and its tile goes when the brush went over the square and every cell
+there is back (`square_dug_back`; before, the valley under the level kept the square wet and a pool of lava stayed).
+Measured against l05's picture (the new map on its ground): colour 183,507 -> 0 px, depth 39,609 -> 58 px (2 - 5
+levels, at the top left of the brush's way: `erase_depth_to_cells` laying a few pixels of the relief on their cells),
+GRID 5 -> 0 cells, tiles 4 -> 0; in the session and after a load alike. On l05 itself the same, but its picture was
+also laid down under 56 of its 380 rails at the load (`edit_repair_depth`, 110,090 px - what any load of a painted
+campaign map does, lake or not).
+
+The eraser's depth over its whole stroke (`erase_depth_to_cells`, a circle round the stroke's rectangle) gave the original
+back to any pixel under it whose cell agreed, so a stroke across the map reached ground Ground height had lowered far from
+the brush: the random series' seed 3 (a rough and a ramp, the eraser over the whole map, a hill, the eraser again) left
+599 px up to 4 levels over their cells. It now takes only the pixels the Water tool lowered in the session or the `.lakes`
+file gave back (`g_water_lowered`); seed 3 passes and B1's rim stays at 0.
+
 paulevs's way of the same (Discord, 2026-12-10) is the next step: liquids as data of their own, kept apart from the
 ground and laid onto it only when the map is saved, so the editor never loses the ground under them and a lake can be
 moved or changed later. That changes where every tool of the ground reads and writes, and the map's own file for the

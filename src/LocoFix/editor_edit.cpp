@@ -10445,6 +10445,19 @@ void start_land(float sx, float sy) {
     for (const auto& t : g_gstroke.liquid) land.top = (std::max)(land.top, g_gstroke.levels[t.first]);
     if (land.top < 0) return;
     land.water = liquid_over;
+    {   // the squares the Water tool dug in (its cells' originals kept), by the liquid's level - a mission's lake's are not
+        auto dug = std::make_shared<std::map<int, std::set<std::pair<int, int>>>>();
+        land.known = [dug](float x, float y, int level) {
+            auto at = dug->find(level);
+            if (at == dug->end()) {
+                std::set<std::pair<int, int>>& s = (*dug)[level];
+                for (const auto& c : g_grid_original)
+                    s.insert(tile_square(c.first.first * 8 + 4.0f, c.first.second * 8 + 4.0f - level, level));
+                at = dug->find(level);
+            }
+            return at->second.count(tile_square(x, y, level)) > 0;
+        };
+    }
     int here = liquid_over(sx, sy);
     if (here < 0) here = land.top;
     int level = -1, count = 0;
@@ -10640,7 +10653,10 @@ void ground_dab(float sx, float sy, bool first) {
             bool land = false;
             if (g_gstroke.erase && g_gstroke.land.top >= 0 && original < g_gstroke.land.top) {
                 const int over = liquid_over(cx * 8 + 4.0f, cy * 8 + 4.0f - original);
-                land = over >= 0 && original < over;
+                // not in a square the Water tool dug in this session or <map>.lakes told about: its ground there is the
+                // original, however low (a valley under a new lake's level on a campaign terrain was raised, l05, 2026-12-11)
+                land = over >= 0 && original < over &&
+                       !(g_gstroke.land.known && g_gstroke.land.known(cx * 8 + 4.0f, cy * 8 + 4.0f - over, over));
             }
             // in the band at the bottom the last row's ground goes on under the cursor (the map's edges, frame_dy)
             const float d = std::hypot(cx * 8 + 4 - sx, frame_dy(cy, cy * 8 + 4.0f - (land ? g_gstroke.land.level : original), sy)) / r;
@@ -10717,6 +10733,22 @@ void ground_dab(float sx, float sy, bool first) {
 // Water at a screen point: the picture lower than the level there.
 bool under_water(float sx, float sy, int level, int margin = 0) { return ground_level_at(sx, sy) < level - margin; }
 
+// A tile's square the Water tool dug in (in this session, or as <map>.lakes tells) whose every cell it lowered is back at
+// its level before: the water there is gone, though ground lower than the level may lie in it - the original's own (a
+// valley on a campaign terrain under a new lake's level: its tile was kept as wet and lava showed in the valley, l05,
+// 2026-12-11).
+bool square_dug_back(int i, int j) {
+    bool dug = false;
+    for (int cy = j * 16; cy < j * 16 + 16 && cy < grid_height(); ++cy)
+        for (int cx = i * 16; cx < i * 16 + 16 && cx < grid_width(); ++cx) {
+            const auto o = g_grid_original.find(rail::Cell{cx, cy});
+            if (o == g_grid_original.end()) continue;
+            if (ground_cell(cx, cy) < o->second) return false;
+            dug = true;
+        }
+    return dug;
+}
+
 // A tile's square still has water somewhere.
 bool square_wet(int i, int j, int level) {
     for (int y = 0; y < 128; y += 8)
@@ -10738,11 +10770,14 @@ void erase_depth_to_cells() {
     if (g_gstroke.x1 < g_gstroke.x0) return;
     // first the original's depth where its cell is back, over the whole stroke and not a dab's circle only: the lake's dabs
     // reach a little farther than the eraser's along the same line, and its soft edge left a rim up to 2 levels under
-    // (B1: 345 px, within what the check below calls agreeing)
+    // (B1: 345 px, within what the check below calls agreeing). Only the pixels the Water tool lowered (`water_only`): the
+    // circle round a stroke across the map reaches far past the brush, and there the ground Ground height lowered since the
+    // map was read got its original back over its cells - 599 px up to 4 levels over them (the test rig's random series,
+    // seed 3: a rough and a ramp, the eraser over the whole map, a hill, the eraser again; 2026-12-11)
     const float cx = (g_gstroke.x0 + g_gstroke.x1) / 2, cy = (g_gstroke.y0 + g_gstroke.y1) / 2;
     ground_depth_follow_cells(cx, cy, std::hypot(g_gstroke.x1 - g_gstroke.x0, g_gstroke.y1 - g_gstroke.y0) / 2 + 8,
                               [](int x, int y) { return x >= 0 && y >= 0 && x < grid_width() && y < grid_height() ? ground_cell(x, y) : -1; },
-                              [](int, int) { return false; });
+                              [](int, int) { return false; }, true);
     auto cell = [](float v) { return static_cast<int>(std::floor(v / 8)); };
     const int cx0 = cell(g_gstroke.x0), cx1 = cell(g_gstroke.x1);
     const int cy0 = cell(g_gstroke.y0), cy1 = cell(g_gstroke.y1 + static_cast<float>(MAX_Z));
@@ -10878,15 +10913,17 @@ void end_ground_stroke() {
                 for (int j = (std::max)(0, a.second); j <= b.second && j * 128 < grid_height() * 8; ++j)
                     for (int i = (std::max)(0, a.first); i <= b.first && i * 128 < grid_width() * 8; ++i) {
                         if (!wet.count({w.nvid, {i, j}})) continue;
-                        if (g_sheet_tiles.count({w.nvid, {i, j}})) {   // a sheet's tile: where the brush went over its square
-                            bool reached = false;
+                        auto reached = [&] {   // the brush went over the square
                             for (const auto& d : g_gstroke.dabs) {
                                 const float nx = (std::max)(128.0f * i, (std::min)(d.first, 128.0f * i + 128));
                                 const float ny = (std::max)(128.0f * j - l, (std::min)(d.second, 128.0f * j - l + 128));
-                                if (std::hypot(d.first - nx, d.second - ny) < g_paint_radius) reached = true;
+                                if (std::hypot(d.first - nx, d.second - ny) < g_paint_radius) return true;
                             }
-                            if (!reached) continue;
-                        } else if (square_wet(i, j, l)) {
+                            return false;
+                        };
+                        if (g_sheet_tiles.count({w.nvid, {i, j}})) {   // a sheet's tile: where the brush went over its square
+                            if (!reached()) continue;
+                        } else if (square_wet(i, j, l) && !(square_dug_back(i, j) && reached())) {
                             continue;
                         }
                         for (uint8_t* o : water_in_square(i, j, [&](const WaterKind& v) { return v.nvid == w.nvid; }))
@@ -25581,6 +25618,13 @@ struct Reader {
     }
 };
 
+double lakes_ms(const LARGE_INTEGER& t0) {
+    LARGE_INTEGER t1, f;
+    QueryPerformanceCounter(&t1);
+    QueryPerformanceFrequency(&f);
+    return 1000.0 * static_cast<double>(t1.QuadPart - t0.QuadPart) / static_cast<double>(f.QuadPart);
+}
+
 }  // namespace
 
 // After a save (editor.cpp save_map, not Run the level's copy): <map>.lakes written, or deleted when nothing lies under a
@@ -25588,6 +25632,8 @@ struct Reader {
 // lakes did not change.
 void edit_lakes_write(const std::string& map) {
     if (!ground_ready() || !grid()) return;
+    LARGE_INTEGER t0;
+    QueryPerformanceCounter(&t0);
     const std::string file = lakes_file_of(map);
     std::map<int, std::set<std::pair<int, int>>> squares;   // the liquids' tiles: by level, their squares
     for_each_object([&](uint8_t* o) {
@@ -25672,8 +25718,8 @@ void edit_lakes_write(const std::string& map) {
         patch::log("lakes: %s could not be written - the ground under its lakes is not kept", file.c_str());
         return;
     }
-    patch::log("lakes: %s written - %u cells and %u px under the lakes (%u bytes)", file.c_str(), static_cast<unsigned>(cells.size()),
-               static_cast<unsigned>(pixels.index.size()), static_cast<unsigned>(out.size()));
+    patch::log("lakes: %s written - %u cells and %u px under the lakes (%u bytes, %.0f ms)", file.c_str(), static_cast<unsigned>(cells.size()),
+               static_cast<unsigned>(pixels.index.size()), static_cast<unsigned>(out.size()), lakes_ms(t0));
 }
 
 // When a map is loaded into the editor (editor.cpp, not on the way back from Run the level): <map>.lakes read and put back,
@@ -25695,6 +25741,8 @@ void edit_lakes_read() {
         patch::log("lakes: %s is not a file of this version - not used", file.c_str());
         return;
     }
+    LARGE_INTEGER t0;
+    QueryPerformanceCounter(&t0);
     if (!ground_paintable(true)) return;
     Reader r{data, 8};
     const uint32_t gw = r.u32(), gh = r.u32(), pw = r.u32(), ph = r.u32();
@@ -25735,6 +25783,6 @@ void edit_lakes_read() {
     for (const LakeCell& c : cells)
         if (c.cx < grid_width() && c.cy < grid_height()) g_grid_original.emplace(rail::Cell{c.cx, c.cy}, c.level);
     const int taken = ground_lake_take(pixels, cells);
-    patch::log("lakes: %s read - the ground under the lakes as before them: %u cells, %d px", file.c_str(),
-               static_cast<unsigned>(cells.size()), taken);
+    patch::log("lakes: %s read - the ground under the lakes as before them: %u cells, %d px (%.0f ms with the picture read)", file.c_str(),
+               static_cast<unsigned>(cells.size()), taken, lakes_ms(t0));
 }
