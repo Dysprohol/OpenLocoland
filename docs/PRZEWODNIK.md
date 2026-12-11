@@ -1378,6 +1378,12 @@ Ustawienia:
   po przegranej - **LINIA CELU** w ustawieniach warunku to ta linia: kliknij ją i wpisz własną albo
   zostaw tę rodzaju) albo **NIE** (gracz nie dostaje żadnych celów, na zagadkę). Linie celów wymagają
   tej wersji gry: w starszej mapa działa tak samo, tylko bez nich.
+- **Przetrwaj** (WARUNKI, **PRZETRWAJ** w WYGRANA, GDY) - wygrana, gdy misja trwa już tyle minut
+  czasu gry, bez względu na to, co zostało na mapie: zegar stoi, gdy gra jest zatrzymana, i biegnie
+  szybciej przy wyższej prędkości gry. **MINUTY** - **-** i **+** zmieniają o minutę, z Shiftem
+  o dziesięć (po dodaniu 10, najwyżej 240). Przy DOWOLNY wystarczy wytrzymać - STRAC WSZYSTKO może
+  jeszcze wcześniej zakończyć misję; przy WSZYSTKIE trzeba też spełnić pozostałe warunki wygranej,
+  przed upływem czasu albo po nim.
 - **Przywieź wagon** (WARUNKI, **PRZYWIEZ WAGON** w WYGRANA, GDY) - dowieźć wagon wybranego
   rodzaju na jego miejsce. **WAGON** - **<** **>** przechodzą przez rodzaje, najpierw wagony z
   modów; wystarczy dowolny taki wagon gracza. **MIEJSCE** - **WSKAŻ**, potem klik na torze, gdzie

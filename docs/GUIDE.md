@@ -1414,6 +1414,12 @@ The settings:
   settings is that line: click it and type your own, or leave the kind's own) or **NO** (nothing is
   told, for a puzzle). The goals' lines need this version of the game: an older one plays the map
   the same way, only without them.
+- **Survive** (WIN CONDITIONS, **SURVIVE** in WIN WHEN) - won once the mission has gone on so many
+  minutes of the game's time, whatever is left on the map: the clock stops while the game is paused
+  and runs faster at a higher game speed. **MINUTES** - **-** and **+** change it by a minute, with
+  Shift by ten (10 when you add it, at most 240). With ANY the player only has to last - LOSE
+  EVERYTHING can still end it before; with ALL the other ways to win have to be met too, before the
+  time is up or after.
 - **Bring a car** (WIN CONDITIONS, **BRING A CAR** in WIN WHEN) - bring a car of the kind you choose
   to its place. **THE CAR** - **<** **>** go through the kinds, the mods' cars first; any of the
   player's cars of that kind will do. **THE PLACE** - **PICK**, then click the track where it is to

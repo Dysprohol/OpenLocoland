@@ -2787,6 +2787,8 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       as conditions that can be removed, the car to bring and its loss as conditions, and the goals shown at the
       start (as before), always (the goals' block at the top right) or not at all. A map that changes none of it
       is saved byte for byte as before.
+  279. WIN CONDITIONS: SURVIVE, a way to win by holding out so many minutes of the game's time (editor-mission.md
+      "Survive"; help page 52).
   290. the goals' block is not drawn over the screens of a mission's end (VICTORY, a defeat) nor over any other
       menu's picture (`goals_block.cpp`): those screens come from the script's own menu (menuend.lgc), which the Esc
       menu's test did not see. Only the drawing - the goals stay as they are.

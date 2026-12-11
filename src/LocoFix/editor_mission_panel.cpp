@@ -108,7 +108,7 @@ enum Row {
     R_ATTACKERS, R_TIME, R_WEATHER, R_RAIN, R_NUKE, R_FLIERS, R_FLY_COUNT, R_FLOOD, R_LIQUID, R_FROM, R_TO, R_AFTER, R_FOR,
     R_REPEAT, R_RAIN_WITH, R_WARNING, R_PREVIEW, R_MUSIC, R_SCRIPT, R_DELIVERY, R_DELIVERY_CAR, R_DELIVERY_PLACE, R_DELIVERY_RADIUS,
     R_DELIVERY_LOSE, R_PUMPKINS, R_PUMPKIN_LIMIT, R_DELIVERY_GOAL, R_DELIVERY_SHOW, R_DELIVERY_DROP, R_WIN_WHEN, R_COND_BEAT,
-    R_WIN_ADD, R_LOSE_WHEN, R_COND_EVERYTHING, R_LOSE_ADD, R_GOALS_SHOWN, R_SELECTED, R_GOAL_TEXT, ROWS
+    R_WIN_ADD, R_LOSE_WHEN, R_COND_EVERYTHING, R_LOSE_ADD, R_GOALS_SHOWN, R_SELECTED, R_GOAL_TEXT, R_COND_SURVIVE, R_SURVIVE_MINUTES, ROWS
 };
 struct RowInfo {
     int row, page;
@@ -256,6 +256,11 @@ const std::vector<RowInfo>& rows() {
          {"MwTipCondSelected", "The settings of the condition picked in the lists; REMOVE takes it out"}},
         {R_GOAL_TEXT, PAGE_TRANSPORT, {"MwGoalText", "GOAL LINE"}, {{"MissionGoalText", "The goal's line at the top right"}},
          {"MwTipGoalText", "The condition's line in the goals' block (GOALS SHOWN ALWAYS); a click and typing, empty: the kind's own"}},
+        {R_COND_SURVIVE, PAGE_TRANSPORT, {"MwCondSurvive", "SURVIVE"}, {{"MissionCondSurvive", "The player holds out so many minutes"}},
+         {"MwTipCondSurvive", "Won when the mission has gone on so many minutes of the game's time (a pause stops it), whatever is "
+                              "left - with LOSE WHEN the player may still lose before"}},
+        {R_SURVIVE_MINUTES, PAGE_TRANSPORT, {"MwSurviveMinutes", "MINUTES"}, {{"MissionSurviveMinutes", "Minutes to hold out"}},
+         {"MwTipSurviveMinutes", "How long the player has to hold out: - and + a minute, with Shift ten"}},
     };
     return list;
 }
@@ -540,6 +545,7 @@ void go_to_row(int row) {
     g_page = row_info(row).page;
     if (row == R_COND_BEAT) g_cond = GOAL_BEAT;   // WIN CONDITIONS: the row's condition picked
     else if (row == R_COND_EVERYTHING) g_cond = GOAL_EVERYTHING;
+    else if (row == R_COND_SURVIVE || row == R_SURVIVE_MINUTES) g_cond = GOAL_SURVIVE;
     else if (row == R_DELIVERY_LOSE) g_cond = GOAL_CAR_LOST;
     else if (row == R_DELIVERY || row == R_DELIVERY_CAR || row == R_DELIVERY_PLACE || row == R_DELIVERY_RADIUS || row == R_DELIVERY_GOAL ||
              row == R_DELIVERY_SHOW || row == R_DELIVERY_DROP)
@@ -1318,15 +1324,17 @@ float draw_water_page(float y) {
 // BEAT THE ENEMY and LOSE EVERYTHING the template's rules (on unless switched off), BRING A CAR the car to bring
 // (MS_DELIVERY), THE CAR LOST its LOST WITH IT (MS_DELIVERY_LOSE; CARGO TAKEN when its cargo lies).
 const Word COND_NAMES[GOAL_KINDS] = {{"MwCondBeat", "BEAT THE ENEMY"}, {"MwCondCar", "BRING A CAR"},
-                                     {"MwCondEverything", "LOSE EVERYTHING"}, {"MwCondCarLost", "THE CAR LOST"}};
-const int COND_ROWS[GOAL_KINDS] = {R_COND_BEAT, R_DELIVERY, R_COND_EVERYTHING, R_DELIVERY_LOSE};
-const int GOAL_SETTINGS[GOAL_KINDS] = {MS_GOAL_BEAT, MS_GOAL_CAR, MS_GOAL_EVERYTHING, MS_GOAL_CAR_LOST};
+                                     {"MwCondEverything", "LOSE EVERYTHING"}, {"MwCondCarLost", "THE CAR LOST"},
+                                     {"MwCondSurvive", "SURVIVE"}};
+const int COND_ROWS[GOAL_KINDS] = {R_COND_BEAT, R_DELIVERY, R_COND_EVERYTHING, R_DELIVERY_LOSE, R_COND_SURVIVE};
+const int GOAL_SETTINGS[GOAL_KINDS] = {MS_GOAL_BEAT, MS_GOAL_CAR, MS_GOAL_EVERYTHING, MS_GOAL_CAR_LOST, MS_GOAL_SURVIVE};
 
 bool cond_in(int kind) {
     switch (kind) {
     case GOAL_BEAT: return flag_of(MS_END_BEAT);
     case GOAL_CAR: return flag_of(MS_DELIVERY);
     case GOAL_EVERYTHING: return flag_of(MS_END_EVERYTHING);
+    case GOAL_SURVIVE: return value_of(MS_END_SURVIVE) > 0;
     default: return flag_of(MS_DELIVERY) && flag_of(MS_DELIVERY_LOSE);
     }
 }
@@ -1355,6 +1363,7 @@ void cond_add(int kind) {
     case GOAL_BEAT: change_row(R_COND_BEAT, {{MS_END_BEAT, L"1"}}); break;
     case GOAL_EVERYTHING: change_row(R_COND_EVERYTHING, {{MS_END_EVERYTHING, L"1"}}); break;
     case GOAL_CAR_LOST: change_row(R_DELIVERY_LOSE, {{MS_DELIVERY_LOSE, L"1"}}); break;
+    case GOAL_SURVIVE: change_row(R_COND_SURVIVE, {{MS_END_SURVIVE, std::to_wstring(SURVIVE_DEFAULT)}}); break;
     default: {
         // no place yet - a map that had no such rule: the place starts shown (SHOW THE PLACE YES, which the author may
         // turn off, for a puzzle); a map saved with the rule keeps its own choice
@@ -1374,6 +1383,7 @@ void cond_remove(int kind) {
     case GOAL_BEAT: change_row(R_COND_BEAT, {{MS_END_BEAT, L"0"}}); break;
     case GOAL_EVERYTHING: change_row(R_COND_EVERYTHING, {{MS_END_EVERYTHING, L"0"}}); break;
     case GOAL_CAR_LOST: change_row(R_DELIVERY_LOSE, {{MS_DELIVERY_LOSE, L"0"}}); break;
+    case GOAL_SURVIVE: change_row(R_COND_SURVIVE, {{MS_END_SURVIVE, L"0"}}); break;
     default: change_row(R_DELIVERY, {{MS_DELIVERY, L"0"}}); break;
     }
 }
@@ -1399,6 +1409,7 @@ void cond_row(float& y, int kind) {
     case GOAL_BEAT: what = ui_text("MwCondBeatWhat", "NO ENEMY LEFT"); break;
     case GOAL_EVERYTHING: what = ui_text("MwCondEverythingWhat", "NOTHING LEFT"); break;
     case GOAL_CAR_LOST: what = ui_printf("VID %d", value_of(MS_DELIVERY_VID)); break;
+    case GOAL_SURVIVE: what = ui_printf(ui_format("MwSurviveMin", "%d MIN"), value_of(MS_END_SURVIVE)); break;
     default: {
         const int px = value_of(MS_DELIVERY_X), py = value_of(MS_DELIVERY_Y);
         const bool exit = flag_of(MS_DELIVERY_EXIT);
@@ -1415,7 +1426,7 @@ void cond_row(float& y, int kind) {
 // + ADD under a list (1 the wins', 2 the losses'), open: the kinds that may come in, and CANCEL; none: no row.
 void add_row(float& y, int row, int list) {
     std::vector<int> kinds;
-    for (int k : list == 1 ? std::vector<int>{GOAL_BEAT, GOAL_CAR} : std::vector<int>{GOAL_EVERYTHING, GOAL_CAR_LOST})
+    for (int k : list == 1 ? std::vector<int>{GOAL_BEAT, GOAL_CAR, GOAL_SURVIVE} : std::vector<int>{GOAL_EVERYTHING, GOAL_CAR_LOST})
         if (cond_can_add(k)) kinds.push_back(k);
     if (kinds.empty()) return;
     begin_unit(y, row);
@@ -1509,11 +1520,11 @@ float draw_car_rows(float y) {
 
 float draw_transport_page(float y) {
     if (g_cond >= 0 && !cond_in(g_cond)) g_cond = -1;
-    for (int k : {GOAL_BEAT, GOAL_CAR, GOAL_EVERYTHING, GOAL_CAR_LOST})
+    for (int k : {GOAL_BEAT, GOAL_CAR, GOAL_SURVIVE, GOAL_EVERYTHING, GOAL_CAR_LOST})
         if (g_cond < 0 && cond_in(k)) g_cond = k;
     any_all(y, R_WIN_WHEN, MS_END_WIN_ALL);
     y += ROW;
-    for (int k : {GOAL_BEAT, GOAL_CAR})
+    for (int k : {GOAL_BEAT, GOAL_CAR, GOAL_SURVIVE})
         if (cond_in(k)) cond_row(y, k);
     add_row(y, R_WIN_ADD, 1);
     any_all(y, R_LOSE_WHEN, MS_END_LOSE_ALL);
@@ -1539,6 +1550,12 @@ float draw_transport_page(float y) {
     choice(x, y, ui_text("MwCondRemove", "REMOVE"), false, [kind] { cond_remove(kind); }, col_x());
     y += ROW;
     if (kind == GOAL_CAR) y = draw_car_rows(y);
+    if (kind == GOAL_SURVIVE) {   // the minutes: - n + (with Shift ten)
+        x = label(y, R_SURVIVE_MINUTES);
+        const int minutes = value_of(MS_END_SURVIVE);
+        number(x, y, R_SURVIVE_MINUTES, MS_END_SURVIVE, ui_printf(ui_format("MwSurviveMin", "%d MIN"), minutes), 1, 10, 1, SURVIVE_MAX);
+        y += ROW;
+    }
     x = label(y, R_GOAL_TEXT);
     const int setting = GOAL_SETTINGS[kind];
     if (g_typing != setting && mission_value(setting).empty()) {   // the kind's own, until the author types one

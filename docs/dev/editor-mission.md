@@ -573,6 +573,16 @@ every `Loose()` as LOSE EVERYTHING (nothing, when that condition is not in its l
 the car was brought (an exit's car leaves the map). Other end rules outside the page: a map's own script (the SCRIPT
 page), and the rising water, which ends nothing itself - drowned units count for LOSE EVERYTHING.
 
+**Survive** (2026-12-11, the first kind of stage 2b; changes.md 279). SURVIVE in WIN WHEN is `EndRules::survive`
+minutes (0: not in the list; + ADD puts `SURVIVE_DEFAULT` 10; MINUTES - + a minute, with Shift ten, 1 to
+`SURVIVE_MAX` 240), saved as `WIN_SURVIVE <minutes>` (a typed goal line as `GOAL_SURVIVE`); the define alone makes the
+goals' block written. Its slot follows the car's among the wins. `GoalsTact()` meets it when `GetTime()` reaches the
+minutes - `g_gameTime`, the simulation's milliseconds since the level began, which stops while the game is paused,
+runs at the game's speed and in a match moves by the fixed step on both machines (editor-ui.md "Ctrl+R", "The
+runner's clock and lockstep" above) - before it counts the losses and the wins, so a loss in the same tick still
+wins over it. Its own line is the pack's `GoalSurvive` ("HOLD OUT FOR %d MIN."). Help page 52 describes the kinds
+one by one.
+
 **Pumpkins** (2026-12-03, the maintainer's wish of that day; `editor_mission.cpp` `read_mission` / `settings_block`,
 `editor_mission_panel.cpp` the page WORLD, `game/editor/palette.tsv`, help page 46; changes.md 148). The plants of
 missions 4, 10 and 11 that fly up, burst and grow again elsewhere are the game's own mechanism, and the editor only
