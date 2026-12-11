@@ -6,10 +6,12 @@ of the game when it is assembled (build.py). Two kinds of change files:
 <file>.patch          a unified diff against the original <file> (scripts, menus). Made
                       and applied byte for byte: the game files are CP1250/CP1251 with CRLF
                       line endings, which the patch keeps. Each change (hunk) is placed by
-                      its lines, byte for byte: at its line number, or where they occur once
-                      in the file (an original with other lines added or changed elsewhere,
-                      as another language's Steam depot has); otherwise applying fails and
-                      says which change could not be placed.
+                      its lines, byte for byte: at its line number, or as far from it as the
+                      change ahead of it was placed (lines that occur twice in the file, in an
+                      original with a line more above them), or where they occur once in the
+                      file (an original with other lines added or changed elsewhere, as another
+                      language's Steam depot has); otherwise applying fails and says which
+                      change could not be placed.
 <name>.override.ini   values for <name>.ini (strings.ini): only the keys we change, so the
                       file reads like a translation and holds nothing of the original.
 
@@ -102,17 +104,27 @@ def _hunks(patch):
 def apply_patch(original, patch, name="file", placed=None):
     """Applies a patch from make_patch (or diff -u). Each hunk is placed by its lines: at its line
     number when the file has its "before" lines (the removed and context ones, byte for byte)
-    there, else where they occur exactly once in the file - an original with lines added, removed
-    or changed elsewhere (another language's Steam depot) takes the patch too. Raises PatchError
+    there, else as far from its line number as the hunk ahead of it was placed (so lines that
+    occur twice in the file are placed in an original with a line more or less above them), else
+    where they occur exactly once in the file - an original with lines added, removed or changed
+    elsewhere (another language's Steam depot) takes the patch too. Raises PatchError
     (a ValueError) when a hunk's lines occur nowhere, more than once, or before the hunk ahead of
     it. `placed`, a list, gets each hunk's offset from its line number (0: placed there)."""
     src = _lines(original)
     hunks = _hunks(patch)
-    out, pos = [], 0
+    out, pos, shift = [], 0, 0
     for number, (start, rows) in enumerate(hunks, 1):
         before = [text for sign, text in rows if sign != b"+"]
         n = len(before)
-        if not (start >= pos and src[start:start + n] == before):
+        if shift and n and start + shift >= pos and src[start + shift:start + shift + n] == before:
+            if placed is not None:
+                placed.append(shift)
+            start += shift
+        elif start >= pos and src[start:start + n] == before:
+            shift = 0
+            if placed is not None:
+                placed.append(0)
+        else:
             found = [i for i in range(len(src) - n + 1) if src[i:i + n] == before] if n else []
             if len(found) != 1 or found[0] < pos:
                 first = next((i for i, (sign, _) in enumerate(rows) if sign != b" "), 0)
@@ -121,9 +133,8 @@ def apply_patch(original, patch, name="file", placed=None):
                                  text[:40] + ("..." if len(text) > 40 else ""))
             if placed is not None:
                 placed.append(found[0] - start)
+            shift = found[0] - start
             start = found[0]
-        elif placed is not None:
-            placed.append(0)
         out += src[pos:start]
         pos = start
         for sign, text in rows:
@@ -153,9 +164,13 @@ def tests():
         changed.replace(b"\r\n", b"\n")                                  # line endings kept as they are
     cp = b"\xe8\xf9\xe0\r\n" + original                                  # bytes of a code page
     assert apply_patch(cp, patch) == b"\xe8\xf9\xe0\r\n" + changed
+    # the second hunk's lines twice in the file: it goes as far from its line as the first hunk went
+    twin = b"line 14\r\nline 15\r\nline 16\r\nadded 2\r\n"
+    assert apply_patch(twin + original, patch) == twin + changed
     for broken, found in [(original.replace(b"line 15\r\n", b"line 15 \r\n"), 0),   # changed
                           (original.replace(b"line 16\r\n", b""), 0),               # missing
-                          (shifted.replace(b"added 1\r\n", b"line 14\r\nline 15\r\nline 16\r\n"), 2)]:
+                          (original.replace(b"line 8\r\n", b"line 8\r\nline 14\r\nline 15\r\nline 16\r\n"),
+                           2)]:   # twice, after a first hunk placed at its own line: nothing to go by
         try:
             apply_patch(broken, patch, "t.txt")
         except PatchError as e:
@@ -171,6 +186,25 @@ def tests():
         assert e.found == 1 and e.hunk == 2
     else:
         raise AssertionError("hunks placed out of order")
+    # lines that occur twice, in a file with a line more above them: each hunk goes as far from its
+    # line number as the hunk ahead of it (the Russian depot's menutact.lgc)
+    block = b"if x\r\n{\r\n   Pause(1);\r\n   Lock(1);\r\n}\r\n"
+    twice = b"head 1\r\nhead 2\r\n" + block + b"between\r\n" + block + b"tail\r\n"
+    wrapped = twice.replace(b"head 1\r\n", b"HEAD 1\r\n").replace(
+        b"   Pause(1);\r\n", b"#ifndef P\r\n   Pause(1);\r\n#endif\r\n")
+    patch2 = make_patch(twice, wrapped, "t.txt")
+    placed = []
+    assert apply_patch(twice, patch2, placed=placed) == wrapped and placed == [0, 0, 0], placed
+    placed = []
+    assert apply_patch(b"one more\r\n" + twice, patch2, placed=placed) == b"one more\r\n" + wrapped
+    assert placed == [1, 1, 1], placed
+    try:                                    # with no hunk placed ahead of them the twin lines stay unplaced
+        apply_patch(b"one more\r\n" + twice, make_patch(twice, twice.replace(
+            b"   Pause(1);\r\n", b"#ifndef P\r\n   Pause(1);\r\n#endif\r\n"), "t.txt"))
+    except PatchError as e:
+        assert e.found == 2 and e.hunk == 1
+    else:
+        raise AssertionError("twin lines placed with nothing to go by")
     print("patch_text: placement tests passed")
 
 

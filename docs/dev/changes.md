@@ -2885,6 +2885,12 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       over the edge): it was the last row going on straight down, so after 309 a hill at the edge drew straight
       contours to the frame and an unlit stretch; now its foot is rounded off, lit, its contours closed, and ground
       that ends before the edge leaves the band flat.
+  311. A change of a script patch whose lines occur twice in the file is placed as far from its line number as
+      the change ahead of it (`tools/patch_text.py` `apply_patch`). The Russian Steam depot's `menutact.lgc` has a
+      line more than the others, and the network match's two `#ifndef PVP` changes around `Pause(1)` have twin
+      lines 45 lines apart: one of them was left unplaced there since 2026-12-09 (`editions.py check`: ru-steam
+      24 exact, 1 not placed; now 24 exact, 1 shifted). The other depots place every change at its own line as
+      before.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
