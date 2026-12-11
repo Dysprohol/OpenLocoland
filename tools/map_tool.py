@@ -622,7 +622,8 @@ def unpack_map(path, folder, objects_res=None):
 
 
 # The runner of the arrivals: the block "// <editor arrivals>" of a mission script, as the map
-# editor writes it (ARRIVALS_RUNNER of src/LocoFix/editor_mission.cpp - keep the two the same).
+# editor writes it (ARRIVALS_RUNNER of src/LocoFix/editor_mission.cpp without its CARGO lines, which only a map whose
+# car to bring leaves its cargo gets - keep the two the same).
 ARRIVALS_RUNNER = r"""// ArrivalsTact() brings the trains of the arrays arrival_*[] (the settings' block above), once a
 // second: a wave comes when its time is there (the first after arrival_first s, the next ones
 // arrival_every s after the one before, arrival_times of them or without end) and its condition

@@ -228,7 +228,7 @@ const std::vector<RowInfo>& rows() {
         {R_DELIVERY_DROP, PAGE_TRANSPORT, {"MwDeliveryDrop", "WHEN DESTROYED"},
          {{"MwDeliveryGone", "IS GONE"}, {"MwDeliveryLies", "IT LIES"}, {"MissionDeliveryDrop", "A destroyed car leaves its cargo on the track"}},
          {"MwTipDeliveryDrop", "IT LIES: a destroyed car leaves its cargo on the track - a train of any side with a repair car stops "
-                               "at it and makes a new car with it for one mine"}},
+                               "at it and makes a new car with it for one mine; arrivals may come WHEN THE CARGO IS DROPPED to take it"}},
     };
     return list;
 }

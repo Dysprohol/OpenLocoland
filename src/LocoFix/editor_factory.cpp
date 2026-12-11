@@ -706,7 +706,7 @@ float draw_cars(const FactoryTrain& t, float y) {
 int next_condition(int code, int by) {
     std::vector<int> codes;
     for (const Condition& c : mission_conditions())
-        if (c.code != IF_NONE && (c.enemy || !enemy())) codes.push_back(c.code);
+        if (c.code != IF_NONE && c.code != IF_CARGO_DROPPED && (c.enemy || !enemy())) codes.push_back(c.code);   // the cargo's is an arrival's alone
     auto at = std::find(codes.begin(), codes.end(), code);
     const int i = at == codes.end() ? 0 : static_cast<int>(at - codes.begin());
     return codes[(i + by + codes.size()) % codes.size()];

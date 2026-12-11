@@ -144,9 +144,15 @@ void change_all(const UiText& what, const std::function<void(ArrivalsState&)>& f
     if (!(mission_arrivals() == before)) edit_commit_arrivals(what, before);
 }
 
-// The tasks an army's train can get: the enemy's the AI does, the others' stay, drive or patrol.
+// The map's car to bring leaves its cargo when destroyed (TRANSPORT's WHEN DESTROYED: IT LIES): arrivals may come for it.
+bool cargo_on() { return mission_delivery().on && mission_delivery().drop; }
+
+// The tasks an army's train can get: the enemy's the AI does, the others' stay, drive or patrol; any army's takes the
+// dropped cargo when the map has one.
 std::vector<int> tasks_of(int army) {
-    return army == 1 ? std::vector<int>{TASK_ATTACK, TASK_GUARD, TASK_PATROL} : std::vector<int>{TASK_NONE, TASK_DRIVE, TASK_PATROL};
+    std::vector<int> t = army == 1 ? std::vector<int>{TASK_ATTACK, TASK_GUARD, TASK_PATROL} : std::vector<int>{TASK_NONE, TASK_DRIVE, TASK_PATROL};
+    if (cargo_on()) t.push_back(TASK_TAKE);
+    return t;
 }
 
 void set_army(Arrival& a, int army) {
@@ -165,12 +171,13 @@ bool needs_point(const Arrival& a) { return a.task == TASK_GUARD || a.task == TA
 
 // ---- WHEN and REPEAT: the arrival's time and condition as one choice ----
 
-enum class When { AtStart, After, NoTrain, Pays, Other };
+enum class When { AtStart, After, NoTrain, Pays, Dropped, Other };
 
 When when_of(const Arrival& a) {
     if (a.cond == IF_NONE) return a.first > 0 ? When::After : When::AtStart;
     if (a.cond == IF_NO_TRAIN && !a.earlier) return When::NoTrain;
     if (a.cond == IF_MONEY && !a.earlier) return When::Pays;
+    if (a.cond == IF_CARGO_DROPPED && !a.earlier) return When::Dropped;
     return When::Other;   // another condition of an older map: shown as it is
 }
 
@@ -180,6 +187,14 @@ void set_when(Arrival& a, When w) {
         a.earlier = false;
         if (w == When::AtStart) a.first = 0;
         else if (a.first <= 0) a.first = 30;
+    } else if (w == When::Dropped) {   // a wave each time the cargo is dropped, from the start
+        if (a.cond != IF_CARGO_DROPPED) {
+            a.first = 0;
+            a.every = 0;
+            a.times = 0;
+        }
+        a.cond = IF_CARGO_DROPPED;
+        a.earlier = false;
     } else {
         if (w == When::Pays && a.cond != IF_MONEY) a.cond_n = 300;
         a.cond = w == When::NoTrain ? IF_NO_TRAIN : IF_MONEY;
@@ -222,9 +237,11 @@ std::string when_words(const Arrival& a) {
     case When::After: w = ui_printf(ui_format("ArrListAfter", "AFTER %s"), seconds(a.first).c_str()); break;
     case When::NoTrain: w = ui_text("ArrListNoTrain", "WHEN THE PLAYER HAS NO TRAIN"); break;
     case When::Pays: w = ui_printf(ui_format("ArrListPays", "WHEN THE PLAYER PAYS %d"), a.cond_n); break;
+    case When::Dropped: w = ui_text("ArrWhenDropped", "WHEN THE CARGO IS DROPPED"); break;
     case When::Other: w = ui_text(mission_condition(a.cond).key, mission_condition(a.cond).english); break;
     }
     if (a.times == 1) return w + ", " + ui_text("ArrOnce", "ONCE");
+    if (a.times == 0 && when_of(a) == When::Dropped && a.every == 0) return w + ", " + ui_text("ArrEachTime", "EACH TIME");
     const std::string every = seconds(a.every);
     if (a.times == 0) return w + ", " + ui_printf(ui_format("ArrListEndless", "WITHOUT END EVERY %s"), every.c_str());
     return w + ", " + ui_printf(ui_format("ArrListTimes", "%d TIMES EVERY %s"), a.times, every.c_str());
@@ -260,7 +277,7 @@ bool problem_of(const Arrival& a, int i, Problem& p) {
         p = {ui_text("ArrProbPoint", "! NO POINT YET"), ui_text("ArrFixPick", "PICK IT"), [] { edit_pick_arrival(2); }};
     } else if (a.task == TASK_PATROL && !a.tx2 && !a.ty2) {
         p = {ui_text("ArrProbSecond", "! NO OTHER END YET"), ui_text("ArrFixPick", "PICK IT"), [] { edit_pick_arrival(2); }};
-    } else if (a.army == 1 && a.times == 0 && when_of(a) != When::NoTrain && when_of(a) != When::Pays) {
+    } else if (a.army == 1 && a.times == 0 && when_of(a) != When::NoTrain && when_of(a) != When::Pays && when_of(a) != When::Dropped) {
         p = {ui_text("ArrProbEndless", "! WITHOUT END: THE MAP IS NOT WON"), ui_text("ArrFixTen", "10 TIMES"),
              [] { change({"OpArrivalTimes", "arrival waves"}, [](Arrival& r) { r.times = 10; }); }};
     } else if (a.task == TASK_NONE &&
@@ -449,6 +466,10 @@ float draw_when(const Arrival& a, float y) {
             change({"OpArrivalWhen", "arrival time"}, [by](Arrival& r) { r.cond_n = (std::max)(50, r.cond_n + by * 50); });
         });
     y += ROW;
+    if (cargo_on() || w == When::Dropped) {   // the car to bring's cargo dropped: a wave a drop
+        put(vx, y, ui_text("ArrWhenDropped", "WHEN THE CARGO IS DROPPED"), w == When::Dropped, pick(When::Dropped));
+        y += ROW;
+    }
     if (w == When::Other) {   // a condition of an older map, as it is
         const Condition& c = mission_condition(a.cond);   // the conditions' one list (editor_mission.h)
         std::string text = ui_text(c.key, c.english);
@@ -505,8 +526,11 @@ float draw_repeat(const Arrival& a, float y) {
 }
 
 float draw_then(const Arrival& a, float y) {
-    static const char* const KEYS[] = {"ArrTaskNone", "ArrTaskAttack", "ArrTaskForts", "ArrTaskGuard", "ArrTaskPatrol", "ArrTaskDrive"};
-    static const char* const NAMES[] = {"STAYS", "ATTACKS", "THE FORTS", "GUARDS A POINT", "PATROLS", "DRIVES TO A POINT"};
+    static const char* const KEYS[] = {"ArrTaskNone", "ArrTaskAttack", "ArrTaskForts", "ArrTaskGuard", "ArrTaskPatrol",
+                                       "ArrTaskDrive", "",            "",           "ArrTaskTake"};
+    static const char* const NAMES[] = {"STAYS", "ATTACKS", "THE FORTS", "GUARDS A POINT", "PATROLS", "DRIVES TO A POINT", "", "",
+                                        "TAKES THE CARGO"};
+    static_assert(sizeof(KEYS) / sizeof(KEYS[0]) == TASK_TAKE + 1, "a task's words by its number");
     float x = label(y, "ArrThen", "THEN:");
     for (int t : tasks_of(a.army)) {
         const std::string name = ui_text(KEYS[t], NAMES[t]);

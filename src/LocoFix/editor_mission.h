@@ -203,6 +203,7 @@ enum ArrivalTask : int {
     TASK_DRIVE,        // ours, the neutrals, the pirates: drive to the point (ACT_MOVE)
     TASK_TARGET,       // a train of the map, any army: attack the object (VID `target`) at the point (ACT_ATTACK)
     TASK_AREA,         // a train of the map, any army: stays put and defends the area of `radius` round the point (the runner)
+    TASK_TAKE,         // an arrival, any army: drives to the dropped cargo of the car to bring and takes it (the runner, -8)
 };
 enum ArrivalIf : int {
     IF_NONE = 0,
@@ -217,6 +218,7 @@ enum ArrivalIf : int {
     IF_CAMPAIGN,         // no train and a neutral factory stands (the campaign's reinforcements)
     IF_OWN_FACTORY,      // no locomotive and a factory of the player's (the old template's, POLIGON's second wave)
     IF_MANY_TRAINS,      // the player has more than n locomotives and branders (11: added after the others, the maps keep their codes)
+    IF_CARGO_DROPPED,    // the car to bring dropped its cargo once more than the arrival has come (12: a wave a drop; not MissionIf's)
     IF_COUNT
 };
 // The conditions as one list - the WHEN of an arrival and of a factory's plan entry (later of the

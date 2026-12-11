@@ -624,6 +624,9 @@ void read_trains(const Parsed& p, Mission& m) {
 // "// <editor arrivals>" (ARRIVALS_RUNNER: the same in every map, so a map exported to another game
 // runs as it is), called from the block "// <editor tact>" after main()'s TrainsTact().
 
+// A line of the runner only a map whose car to bring leaves its cargo gets (arrivals_runner): every other map keeps
+// the runner it had, byte for byte.
+#define CARGO ""
 const char* const ARRIVALS_RUNNER[] = {
     "// ArrivalsTact() brings the trains of the arrays arrival_*[] (the settings' block above), once a",
     "// second: a wave comes when its time is there (the first after arrival_first s, the next ones",
@@ -645,6 +648,10 @@ const char* const ARRIVALS_RUNNER[] = {
     "// EntryTrain(x,y,reach): LocoFix walks the rails from the entry's point (x, y: screen) both ways as far as",
     "// reach px of track and gives the first car standing there, 1+VID*4+army, or 0 when the way is free.",
     "extern EntryTrain(int x,int y,int reach) 150;",
+    CARGO "// The cargo of the car to bring (the TRANSPORT page's WHEN DESTROYED: IT LIES; the block \"// <editor tact>\"",
+    CARGO "// keeps them): cargo_lies while it lies on the track at cargo_x, cargo_y, cargo_z (map point, as Create takes",
+    CARGO "// it), cargo_drops the times it was dropped.",
+    CARGO "int cargo_lies=0,cargo_x=0,cargo_y=0,cargo_z=0,cargo_drops=0;",
     "ArrivalTrains(int army)",
     "{",
     "  return GetVid(5,VID_COUNT0+army)+GetVid(10,VID_COUNT0+army)+GetVid(97,VID_COUNT0+army);",
@@ -688,7 +695,57 @@ const char* const ARRIVALS_RUNNER[] = {
     "}",
     "ArrivalIf(int i)",
     "{",
+    CARGO "  if( arrival_if[i]==12 )   // the cargo dropped once more than this arrival has come: a wave a drop",
+    CARGO "    return cargo_drops>arrival_done[i];",
     "  return MissionIf(arrival_if[i],arrival_if_n[i]);",
+    CARGO "}",
+    CARGO "// ArrivalCargo(i): arrival i's train sent for the cargo (task -8, arrival_unit its first car): driven to it",
+    CARGO "// while it lies, again when it lies somewhere else; with none lying - someone took it - the enemy's goes to",
+    CARGO "// its AI to attack and the others' stand.",
+    CARGO "ArrivalCargo(int i)",
+    CARGO "{",
+    CARGO "  int u,k;",
+    CARGO "  u=arrival_unit[i];",
+    CARGO "  if( arrival_task[i]!=-8 || !u )",
+    CARGO "    return 0;",
+    CARGO "  if( !GetUnitVid(u) || GetAnimation(u)>=ANI_DEATH )",
+    CARGO "  {",
+    CARGO "    arrival_unit[i]=0;",
+    CARGO "    return 0;",
+    CARGO "  }",
+    CARGO "  if( cargo_lies )",
+    CARGO "  {",
+    CARGO "    if( arrival_to_x[i]!=cargo_x || arrival_to_y[i]!=cargo_y )",
+    CARGO "    {",
+    CARGO "      arrival_to_x[i]=cargo_x;",
+    CARGO "      arrival_to_y[i]=cargo_y;",
+    CARGO "      Action(u,ACT_MOVE,cargo_x,cargo_y);",
+    CARGO "      Log(\"ARRIVAL \"+itoa(i+1)+\": its train sent for the cargo at \"+itoa(cargo_x)+\",\"+itoa(cargo_y-cargo_z));",
+    CARGO "    }",
+    CARGO "    return 0;",
+    CARGO "  }",
+    CARGO "  arrival_unit[i]=0;",
+    CARGO "  k=-1;",
+    CARGO "  if( arrival_army[i]==1 )",
+    CARGO "    k=find_num();",
+    CARGO "  if( k>=0 )",
+    CARGO "  {",
+    CARGO "    ai_trains[k]=u;",
+    CARGO "    ai_trains_type[k]=arrival_type[i];",
+    CARGO "    ai_trains_task[k]=ATA_FIGHT;",
+    CARGO "    ai_trains_task2[k]=ATA_NONE;",
+    CARGO "    ai_trains_task_backup[k]=ATA_NONE;",
+    CARGO "    ai_trains_behave[k]=0;",
+    CARGO "    ai_trains_time[k]=GetTime();",
+    CARGO "    ai_trains_random_task[k]=arrival_raid[i];",
+    CARGO "    Log(\"ARRIVAL \"+itoa(i+1)+\": no cargo to take - its train goes to the AI to attack\");",
+    CARGO "  }",
+    CARGO "  else",
+    CARGO "  {",
+    CARGO "    Action(u,ACT_STOP,1,0);",
+    CARGO "    Log(\"ARRIVAL \"+itoa(i+1)+\": no cargo to take - its train stands\");",
+    CARGO "  }",
+    CARGO "  return 0;",
     "}",
     "// MissionCars(u): mission_cars gets the VIDs of the train of u, its first car first.",
     "string mission_cars;",
@@ -897,6 +954,8 @@ const char* const ARRIVALS_RUNNER[] = {
     "  k=-1;",
     "  if( arrival_army[i]==1 )",
     "    k=find_num();",
+    CARGO "  if( arrival_task[i]==-8 )   // for the cargo: no AI slot while it goes for it",
+    CARGO "    k=-1;",
     "  if( k>=0 )",
     "  {",
     "    ai_trains[k]=u;",
@@ -915,6 +974,13 @@ const char* const ARRIVALS_RUNNER[] = {
     "    if( arrival_unit[i] )",
     "      PatrolEngine(arrival_unit[i],arrival_to2_x[i],arrival_to2_y[i]);",
     "    arrival_unit[i]=u;",
+    CARGO "  }",
+    CARGO "  if( arrival_task[i]==-8 )   // for the cargo: sent to it at once, or freed when none lies",
+    CARGO "  {",
+    CARGO "    arrival_unit[i]=u;",
+    CARGO "    arrival_to_x[i]=0;",
+    CARGO "    arrival_to_y[i]=0;",
+    CARGO "    ArrivalCargo(i);",
     "  }",
     "  if( arrival_msg[i] )",
     "  {",
@@ -2863,11 +2929,22 @@ const char* const ARRIVALS_RUNNER[] = {
     "  for( i=0; i<ARRIVALS; i++ )",
     "  {",
     "    ArrivalOnPoint(i);",
+    CARGO "    ArrivalCargo(i);",
     "    ArrivalTry(i,t);",
     "  }",
     "  return 1;",
     "}",
 };
+#undef CARGO
+
+// The runner's lines for a map: the cargo's (marked CARGO) only when the map's car to bring leaves it (Delivery::drop).
+std::vector<std::string> arrivals_runner(bool cargo) {
+    std::vector<std::string> out;
+    for (const char* line : ARRIVALS_RUNNER)
+        if (line[0] != '') out.push_back(line);
+        else if (cargo) out.push_back(line + 1);
+    return out;
+}
 
 const char ARRIVALS_OPEN[] = "// <editor arrivals> the trains that arrive (the Arrivals panel) - written by the map editor when the map is saved";
 const char ARRIVALS_CLOSE[] = "// </editor arrivals>";
@@ -3163,7 +3240,8 @@ void read_arrivals(const Parsed& p, ArrivalsState& s) {
         a.ty = value("arrival_to_y", i);
         a.tz = value("arrival_to_z", i);
         const int task = task_number(column("arrival_task", i));
-        if (task == -2) a.task = TASK_DRIVE;
+        if (task == -8) a.task = TASK_TAKE;   // for the dropped cargo, any army
+        else if (task == -2) a.task = TASK_DRIVE;
         else if (task == -3) {
             a.task = TASK_PATROL;
             a.tx2 = value("arrival_to2_x", i);
@@ -3456,8 +3534,10 @@ std::vector<std::string> settings_block(const Mission& m, const ArrivalsState& a
         if (d.drop) {
             out.push_back("int cargo_car=0,cargo_w=0,cargo_cx=0,cargo_cy=0,cargo_cz=0,cargo_g=0,cargo_by=0,cargo_wait=0,cargo_said=0,cargo_f=0,"
                           "cargo_n=0,cargo_k=0,cargo_v=0,cargo_e=0,cargo_keep=0,cargo_a=0;");
-            out.push_back("int cargo_lies=0,cargo_x=0,cargo_y=0,cargo_z=0,cargo_drops=0;");
-            if (!arrivals.on) out.push_back("extern RemoveCar(int unit) 218;");   // else the arrivals' runner has it
+            if (!arrivals.on) {   // else the arrivals' runner has them (it sends trains for the cargo)
+                out.push_back("int cargo_lies=0,cargo_x=0,cargo_y=0,cargo_z=0,cargo_drops=0;");
+                out.push_back("extern RemoveCar(int unit) 218;");
+            }
         }
         const char* lost = d.lose ? ", lost with the last of them" : "";
         if (d.exit)
@@ -3629,7 +3709,9 @@ std::vector<std::string> settings_block(const Mission& m, const ArrivalsState& a
         define("ARRIVALS", std::to_string(arrivals.list.size()));
         for (const Arrival& a : arrivals.list) {
             a_type.push_back(type_of(a.cars));
-            if (a.army != 1)   // no point: no order
+            if (a.task == TASK_TAKE && delivery_placed(m.delivery) && m.delivery.drop)   // for the dropped cargo (ArrivalCargo), any army
+                a_task.push_back("-8");                                    // (none lying: the enemy attacks, the others stay)
+            else if (a.army != 1)   // no point: no order
                 a_task.push_back(a.task == TASK_DRIVE && (a.tx || a.ty)                       ? "-2"
                                  : a.task == TASK_PATROL && (a.tx || a.ty) && (a.tx2 || a.ty2) ? "-3"
                                                                                                : "-1");
@@ -4255,13 +4337,13 @@ std::vector<std::string> delivery_exit_tact(const std::string& indent) {
 // The car carrying it is watched (cargo_car, and cargo_w 1: the engine clears a variable holding a unit the moment the
 // unit is deleted, so the handle alone cannot tell it went): the player's first car of DELIVERY_NVID found on the map,
 // then the car made for whoever takes it, of any army; its place kept. Destroyed, the cargo lies there - DELIVERY_CARGO
-// made on that point (the golden gear 835 and its halo, a map object no train stops at) - and cargo_drops counts it.
-// While it lies, a standing train with a car within 40 px of it and a repair car (85) with a mine in it takes it after
-// 3 s of standing, as a repair car takes a mine: the mine is spent (ACT_ADD_AMMO -1), a new car of DELIVERY_NVID is
-// made on the train's end car nearer the cargo - the engine couples it there - in the train's army, the cargo lying
-// taken away, and that car is watched. One train counts at a time: the one counting keeps its turn while it stands
-// there; the next is the first the engine's box walk meets (the same on every machine of a match). A repair car with no
-// mine is told so once (its side's player).
+// made on that point (the golden gear 835 and its halo, a map object no train stops at) - and cargo_drops counts it,
+// which the arrivals' WHEN THE CARGO IS DROPPED reads (a wave a drop). While it lies, a standing train with a car
+// within 40 px of it and a repair car (85) with a mine in it takes it after 3 s of standing, as a repair car takes a
+// mine: the mine is spent (ACT_ADD_AMMO -1), a new car of DELIVERY_NVID is made on the train's end car nearer the cargo
+// - the engine couples it there - in the train's army, the cargo lying taken away, and that car is watched. One train
+// counts at a time: the one counting keeps its turn while it stands there; the next is the first the engine's box walk
+// meets (the same on every machine of a match). A repair car with no mine is told so once (its side's player).
 std::vector<std::string> cargo_tact() {
     static const char* const LINES[] = {
         "  if( cargo_w )",
@@ -5227,6 +5309,7 @@ const std::vector<Condition>& mission_conditions() {
         {IF_MONEY, "ArrIfMoney", "THE PLAYER PAYS", true, 300, 50, false},
         {IF_CAMPAIGN, "ArrIfCampaign", "NO TRAIN, A NEUTRAL FACTORY", false, 0, 0, true},
         {IF_OWN_FACTORY, "ArrIfOwnFactory", "NO TRAIN, A FACTORY OF ITS OWN", false, 0, 0, false},
+        {IF_CARGO_DROPPED, "ArrIfCargoDropped", "THE CARGO IS DROPPED", false, 0, 0, false},
     };
     return list;
 }
@@ -5422,14 +5505,14 @@ void mission_save(const std::string& map, const std::string& from) {
         edit_message_text("MsgFloodNotWritten", "saved without the rising water: the script has no TrainsTact();");
     }
     if (arrivals.on && !b.arrivals()) {
-        const std::vector<std::string> runner(std::begin(ARRIVALS_RUNNER), std::end(ARRIVALS_RUNNER));
+        const std::vector<std::string> runner = arrivals_runner(delivery_placed(g_mission.delivery) && g_mission.delivery.drop);
         std::vector<std::string> block{ARRIVALS_OPEN};
         block.insert(block.end(), runner.begin(), runner.end());
         block.push_back(ARRIVALS_CLOSE);
         splices.push_back({b.header, b.header + 1, block});
         patch::log("mission: %s converted to arrivals", script.c_str());
     } else if (arrivals.on) {
-        const std::vector<std::string> runner(std::begin(ARRIVALS_RUNNER), std::end(ARRIVALS_RUNNER));
+        const std::vector<std::string> runner = arrivals_runner(delivery_placed(g_mission.delivery) && g_mission.delivery.drop);
         splices.push_back({b.arrivals_open, b.arrivals_close, runner});
     }
     if (tact_block) {
@@ -5490,7 +5573,7 @@ void mission_save(const std::string& map, const std::string& from) {
 // task=none|attack|forts|guard|patrol|drive, to=x,y,z (its point), to2=x,y (the patrol's second),
 // raid=, msg=0/1.
 static bool arrival_of_line(const std::string& text, Arrival& a) {
-    static const char* const TASKS[] = {"none", "attack", "forts", "guard", "patrol", "drive"};
+    static const char* const TASKS[] = {"none", "attack", "forts", "guard", "patrol", "drive", "", "", "take"};
     a = Arrival();
     for (size_t p = 0; p < text.size();) {
         const size_t e = text.find(' ', p);
