@@ -80,6 +80,7 @@ def line(r, longest=320):
 
 
 BAR_TOP = 580    # the lowest screen row a drag goes to: the tools' rows start under it
+EDGE = None   # --edge: the share of drags made over the map's edge (None: 0.15)
 EDGE_VIEW = 200   # the view an edge stroke is drawn in: the map's right and bottom edges at screen 824, 568
 
 
@@ -149,7 +150,7 @@ class Context:
     def near_line(self, r):
         """A drag through a place something was laid (a liquid's shore, a sheet, a hill) or anywhere; now and then from a
         map's edge or corner."""
-        if r.random() < 0.15:
+        if r.random() < (0.15 if EDGE is None else EDGE):
             return edge_line(r)
         if not self.spots or r.random() < 0.4:
             return line(r)
@@ -180,7 +181,7 @@ def height_step(r, c):
         s += [f"k{x}:{y}@1"] * r.randint(1, 4)
         c.spots.append((x, y))
     else:
-        seg = line(r) if r.random() < 0.85 else edge_line(r)
+        seg = line(r) if r.random() < (0.85 if EDGE is None else 1 - EDGE) else edge_line(r)
         s.append(drag('l' if how < 0.8 else 'b', seg))
         c.laid(seg)
     return [(f"height {mode}", ",".join(s), None)]
@@ -189,7 +190,7 @@ def height_step(r, c):
 @step("water", 18)
 def water_step(r, c):
     kind = r.choice(list(WATER_KINDS))
-    seg = line(r) if r.random() < 0.85 else edge_line(r)
+    seg = line(r) if r.random() < (0.85 if EDGE is None else 1 - EDGE) else edge_line(r)
     c.laid(seg)
     return [(f"water {kind}", f"k{TOOLS['water']}:698@1,k{WATER_KINDS[kind]}:659@1,{drag('l', seg)}", None)]
 
@@ -1239,6 +1240,7 @@ def main():
     a.add_argument("--steps", type=int, default=30); a.add_argument("--name", default="fuzz"); a.add_argument("--timeout", type=int, default=60)
     a.add_argument("--clean", action="store_true", help="the scribble-and-clean scenario (plan_clean): --steps scribbles a seed")
     a.add_argument("--dense", action="store_true", help="every tool one over another in three small fields (plan_dense): --steps steps a seed")
+    a.add_argument("--edge", type=float, default=None, help="the share of drags over the map's right or bottom edge (0.15)")
     c = sub.add_parser("check"); c.add_argument("folder")
     s = sub.add_parser("steps"); s.add_argument("--seed", type=int, required=True); s.add_argument("--steps", type=int, default=30)
     s.add_argument("--dense", action="store_true")
@@ -1248,6 +1250,8 @@ def main():
     for x in (a, s, m):
         x.add_argument("--weights", default="", help="name=weight,... (the steps: " + ", ".join(STEPS) + "; 0 leaves one out)")
     o = ap.parse_args()
+    global EDGE
+    EDGE = getattr(o, "edge", None)
     if o.cmd == "steps":
         print(steps_of(o.seed, plan_dense(o.seed, o.steps) if o.dense else plan(o.seed, o.steps, weights_of(o.weights)))[0])
         return 0
