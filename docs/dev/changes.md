@@ -2981,6 +2981,13 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       (the `wss://` relay) and through Magic Wormhole; a joiner on Destiny against a host on Winden is refused
       with the message on both pages; a wrong code ends the meeting as before. Not checked: under Windows, and
       the build under MSVC.
+  317. the pages of a match through the internet after the maintainer's look at them (2026-12-12): the page of
+      the servers shows a server's name and under it only `PING:` (the two addresses were too much text; they stay
+      in `OpenLocoland.json` and in `LocoFix.log`'s line of a hosted game), an empty line between servers;
+      `LanText(100 + 10 * place + 1)` and `+ 2` and `wormhole::origin` are gone. An empty line stands between the
+      chosen server's name and HOST GAME / JOIN GAME, and before HOST on the host's page. The waiting page names
+      the game server above the code, and the code is `JOIN CODE:` there and on the joiner's field
+      (`MenuMultiCode`, `MenuMultiCodeField` in every pack). Checked under Wine 10.0 by the pages' pictures.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

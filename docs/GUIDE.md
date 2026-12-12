@@ -1793,15 +1793,15 @@ commands the first army, the one who joined the second.
 Nobody opens a port in a router or a firewall: both games connect out, to a meeting server and then to a
 relay that passes the match between them.
 - Both players choose **INTERNET** and then the same **game server** from the list. Each server is shown with
-  its name, the addresses of its meeting server and of its relay, and **PING** - how long the relay takes
+  its name and **PING** - how long its relay takes
   to answer from your computer, in thousandths of a second (`---`: it does not answer now). Two players on
   different servers do not meet: agree on one first, best the one with a low ping for both of you.
 - The host then chooses **HOST GAME**, sets the map, the speed and the money, then **HOST**. The
-  page shows **YOUR CODE:** - a number and twice four letters or digits, for example `7/K3XM/9TQ4`. Tell
+  page shows the server and **JOIN CODE:** - a number and twice four letters or digits, for example `7/K3XM/9TQ4`. Tell
   it to the other player by a way you trust (a call, a messenger); it has no 0, O, 1, I or L, so none of
   its signs can be read as another. There is no password: the code is one, made
   anew for every game, and whoever has it can take the other player's place.
-- The other player chooses **JOIN GAME** on the same server, types the code into **CODE:**, then **JOIN**.
+- The other player chooses **JOIN GAME** on the same server, types the code into **JOIN CODE:**, then **JOIN**.
   Small letters are as good as capitals, and a dash or a space between the parts as good as the stroke.
 
 A code is good for one try. When somebody comes with a wrong code, another version or another map, the

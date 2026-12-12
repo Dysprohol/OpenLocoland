@@ -1756,15 +1756,15 @@ dołączający drugą.
 Nikt nie otwiera portu w routerze ani w zaporze: obie gry łączą się na zewnątrz, z serwerem spotkań, a
 potem z przekaźnikiem, który przekazuje mecz między nimi.
 - Obaj gracze wybierają **INTERNET**, a potem ten sam **serwer gry** z listy. Przy każdym serwerze widać
-  jego nazwę, adresy serwera spotkań i przekaźnika oraz **PING** - ile czasu przekaźnik odpowiada twojemu
+  jego nazwę oraz **PING** - ile czasu jego przekaźnik odpowiada twojemu
   komputerowi, w tysięcznych sekundy (`---`: teraz nie odpowiada). Gracze na różnych serwerach się nie
   spotkają: umówcie się najpierw na jeden, najlepiej ten z niskim pingiem u was obu.
 - Host wybiera potem **ZAŁÓŻ GRĘ**, ustawia mapę, tempo i pieniądze, potem **ZAŁÓŻ**. Strona pokazuje
-  **TWÓJ KOD:** - liczbę i dwa razy po cztery litery lub cyfry, na przykład `7/K3XM/9TQ4`. Podaj go
+  serwer i **KOD DOŁĄCZENIA:** - liczbę i dwa razy po cztery litery lub cyfry, na przykład `7/K3XM/9TQ4`. Podaj go
   drugiemu graczowi drogą, której ufasz (rozmowa, komunikator); nie ma w nim 0, O, 1, I ani L, więc
   żadnego znaku nie da się wziąć za inny. Hasła nie ma: kod jest hasłem, nowym dla każdej gry, i kto
   go zna, może zająć miejsce drugiego gracza.
-- Drugi gracz wybiera na tym samym serwerze **DOŁĄCZ DO GRY**, wpisuje kod w polu **KOD:**, potem **DOŁĄCZ**.
+- Drugi gracz wybiera na tym samym serwerze **DOŁĄCZ DO GRY**, wpisuje kod w polu **KOD DOŁĄCZENIA:**, potem **DOŁĄCZ**.
   Małe litery są równie dobre jak wielkie, a myślnik albo spacja między częściami - jak ukośnik.
 
 Kod wystarcza na jedną próbę. Gdy ktoś przyjdzie ze złym kodem, inną wersją albo inną mapą, strona hosta

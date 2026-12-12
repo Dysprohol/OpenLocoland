@@ -439,12 +439,6 @@ std::string relay_url(const std::string& written) {
     return valid_relay(r) ? r : "";
 }
 
-std::string origin(const std::string& url) {
-    Address a;
-    if (!crack(url, a)) return "";
-    return a.scheme + "://" + a.host + ":" + std::to_string(a.port);
-}
-
 std::vector<Server> server_list() {
     std::vector<Server> list;
     // the key agreement does not need the server's TLS (the server itself is not trusted with anything), but

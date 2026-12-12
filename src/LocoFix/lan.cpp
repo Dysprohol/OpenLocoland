@@ -112,9 +112,8 @@ enum Text {
     TEXT_HIDDEN_FORM = 18,   // the form of the word after that number: "1", "2" (2-4, 22-24 ...) or "5" (the rest)
     TEXT_NET = 19,        // "1" when the game under way is one through the internet (TEXT_ADDRESS is then its code)
     // The game servers of a match through the internet (wormhole.h server_list), 100 + 10 * place (from 0) + what:
-    // 0 the name ("" no such place), 1 the mailbox's origin ("WSS://MAILBOX.WINDEN.APP:443"), 2 the relay's, 3 the
-    // relay's ping ("38 MS", "..." while it is measured, "---" when the relay did not answer). Asking for a ping
-    // measures them all again when the last measuring is PING_EVERY_MS old.
+    // 0 the name ("" no such place), 3 the relay's ping ("38 MS", "..." while it is measured, "---" when the relay
+    // did not answer). Asking for a ping measures them all again when the last measuring is PING_EVERY_MS old.
     TEXT_SERVER = 100,
     TEXT_SERVER_END = 100 + 10 * 16,
 };
@@ -1268,19 +1267,12 @@ std::vector<wormhole::Server> page_servers() {
     }
     return list;
 }
-// An origin as the page shows it: 42 characters of the line's 44 (it is set in by two), a longer one cut with "..".
-std::string page_line(std::string s) {
-    if (s.size() > 42) s = s.substr(0, 40) + "..";
-    return ui_upper(s);
-}
 std::string server_text(int what) {
     const std::vector<wormhole::Server> list = page_servers();
     const size_t place = static_cast<size_t>(what - TEXT_SERVER) / 10;
     if (place >= list.size()) return "";
     switch ((what - TEXT_SERVER) % 10) {
     case 0: return ui_upper(list[place].name);
-    case 1: return page_line(wormhole::origin(list[place].mailbox));
-    case 2: return page_line(wormhole::origin(list[place].relay));
     case 3: return ping_text(list, place);
     default: return "";
     }

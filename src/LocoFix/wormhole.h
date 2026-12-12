@@ -20,8 +20,6 @@ struct Server {
 // The servers the player chooses from, one at least: OpenLocoland.json's "wormholeServers" in the game's folder
 // (a list of {"name", "mailbox", "relay"}), or the game's own list when it names none that is valid.
 std::vector<Server> server_list();
-// "wss://host:443" of an address: its scheme, host and port (the scheme's own when none is written). "" not one.
-std::string origin(const std::string& url);
 // A relay's address as SETTINGS carries it and --mp-relay-host / --mp-relay-join take it: tcp://host:port,
 // ws://host[:port][/path] or wss://... relay_url: the same from what a file may say ("host:port" and the `wormhole`
 // tool's "tcp:host:port" are tcp://host:port); "" when it is not one.
