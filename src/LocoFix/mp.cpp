@@ -54,6 +54,7 @@
 #include <ws2tcpip.h>
 #include "editor_text.h"
 #include "lan_auth.h"
+#include "mods.h"
 
 #include "patch.h"
 #include "game_loop.h"
@@ -1288,7 +1289,12 @@ Hello make_hello() {
     h.locofix = file_hash(module_path(reinterpret_cast<HMODULE>(&__ImageBase)));
     h.exe = file_hash(module_path(nullptr));
     h.objects = file_hash(game + "objects.res");
-    h.mods = files_hash(game + "mods\\.merged\\", "*") ^ tree_hash(game + "mods\\.merged\\scripts\\");   // the mods' scripts too
+    // The merged mods only when the game opened their objects.res in place of its own (mods.cpp): the folder stays
+    // on the disk when the launcher's Mods box is off, and two games with the same folder, one using it and one not,
+    // would agree here and play with different types. 0: this game plays without mods.
+    if (mods_opened_merged())
+        h.mods = files_hash(game + "mods\\.merged\\", "*") ^ tree_hash(game + "mods\\.merged\\scripts\\");   // the mods' scripts too
+    if (mods_opened_merged() && !h.mods) h.mods = 1;
     const char* level = world() ? at<const char*>(world(), 0x14) : nullptr;
     std::string map = level ? level : "";
     std::snprintf(h.map_name, sizeof h.map_name, "%s", map.c_str());
@@ -1306,6 +1312,7 @@ Hello make_hello() {
     h.speed = g_match_speed;
     h.hosting = g_hosting ? 1 : 0;
     h.money = g_match_money;
+    if (g_log) std::fprintf(g_log, "MODS %s\n", mods_opened_merged() ? "in use" : "not in use");
     return h;
 }
 
@@ -1417,7 +1424,7 @@ void handshake() {
     check("LocoFix.dll", mine.locofix, theirs.locofix);
     check("Locoland.exe", mine.exe, theirs.exe);
     check("objects.res", mine.objects, theirs.objects);
-    check("mods", mine.mods, theirs.mods);
+    check("mods (in use on one side only, or not the same)", mine.mods, theirs.mods);
     check("the map", mine.map, theirs.map);
     check("the map's script", mine.script, theirs.script);
     check("maps\\script", mine.scripts, theirs.scripts);

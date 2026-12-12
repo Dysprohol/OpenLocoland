@@ -169,7 +169,8 @@ u32) go as they lie in memory: little-endian, floats IEEE 754, every gap a field
 `mp.cpp` pin the sizes and offsets, so another compiler cannot change the bytes on the wire.
 
 Then both send `Hello` (protocol 7; the host's echoes come before it, section 5): the army, the hashes of
-LocoFix.dll, Locoland.exe, `objects.res`, the merged mods (`mods\.merged\`), the map file, its script, all
+LocoFix.dll, Locoland.exe, `objects.res`, the merged mods (`mods\.merged\` - only when the game opened its
+`objects.res` in place of its own, 0 otherwise: the folder stays on the disk when mods are off), the map file, its script, all
 `maps\script\*.lgc`, the logic of the script as the game compiled it (below), the language code (only told, not
 compared), the seed, the speed, whether it hosts, and the money. Any difference ends the game with a message naming
 what differs; the armies must differ. The host's speed and money are the match's, and the host's Hello carries the
