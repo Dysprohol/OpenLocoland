@@ -1259,6 +1259,50 @@ uint32_t tree_hash(const std::string& folder, const std::string& under = "") {
     }
     return h;
 }
+// A file as the game opens it: through the exe's import of CreateFileA, where the language pack's and the mods'
+// copies take the place of the game's own (language.cpp, mods.cpp). 0: no such file.
+constexpr uintptr_t IAT_CREATE_FILE = 0x4750f8;
+uint32_t opened_hash(const std::string& path) {
+    using CreateFileA_t = HANDLE(WINAPI*)(LPCSTR, DWORD, DWORD, LPSECURITY_ATTRIBUTES, DWORD, DWORD, HANDLE);
+    const HANDLE f = (*reinterpret_cast<CreateFileA_t*>(IAT_CREATE_FILE))(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                                                                         OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return 0;
+    uint32_t h = 2166136261u;
+    static char buf[1 << 18];
+    for (DWORD n = 0; ReadFile(f, buf, sizeof buf, &n, nullptr) && n > 0;) h = fnv_bytes(buf, n, h);
+    CloseHandle(f);
+    return h ? h : 1;
+}
+// The pictures of the world's types: each type's image file (VID +0x29c - `vid\005.vid`, a map's ground
+// `maps\l17\l17.vid`, a mod's own), its name and its bytes as the game opens them, by name. A picture is not only
+// drawn: the ground's carries the heights of the map, and an object's own are written into the world's grid where it
+// stands (SpriteVid_MarkGroundHeight), which the scripts and the units read - two games with different pictures part.
+// The interface's types are left out (det_is_ui_vid: nothing of the simulation, and a language pack may have its own).
+constexpr size_t WORLD_VIDS = 0x294, VID_IMAGE_FILE = 0x29c;
+constexpr int WORLD_VID_SLOTS = 0x800;
+uint32_t pictures_hash(unsigned* count) {
+    std::vector<std::string> names;
+    if (uint8_t* w = world())
+        for (int n = 0; n < WORLD_VID_SLOTS; ++n) {
+            void* vid = at<void*>(w, WORLD_VIDS + 4 * n);
+            if (!vid || det_is_ui_vid(vid)) continue;
+            const char* file = at<const char*>(vid, VID_IMAGE_FILE);
+            if (!file || !*file) continue;
+            std::string name(file, strnlen(file, MAX_PATH));
+            for (char& c : name) c = c == '/' ? '\\' : static_cast<char>(tolower(static_cast<unsigned char>(c)));
+            names.push_back(name);
+        }
+    std::sort(names.begin(), names.end());
+    names.erase(std::unique(names.begin(), names.end()), names.end());
+    uint32_t h = 2166136261u;
+    for (const std::string& name : names) {
+        h = fnv_bytes(name.data(), name.size(), h);
+        const uint32_t fh = opened_hash(name);
+        h = fnv_bytes(&fh, 4, h);
+    }
+    if (count) *count = static_cast<unsigned>(names.size());
+    return h;
+}
 std::string module_path(HMODULE m) { char p[MAX_PATH] = {}; GetModuleFileNameA(m, p, MAX_PATH); return p; }
 std::string g_seed_text;
 
@@ -1271,14 +1315,16 @@ struct Hello {
     uint32_t hosting;    // 1: the host
     int32_t money;       // each army's money at the start (--mp-money, -1 the map's): both the same
     uint32_t delay;      // the host's: the match's turn delay (1..MAX_DELAY); the joiner's 0
+    uint32_t pictures;   // the image files of the world's types, as the game opens them (pictures_hash)
 };
-static_assert(sizeof(Hello) == 168 && offsetof(Hello, language) == 48 && offsetof(Hello, speed) == 152 &&
-              offsetof(Hello, money) == 160 && offsetof(Hello, delay) == 164, "a Hello's bytes");
+static_assert(sizeof(Hello) == 172 && offsetof(Hello, language) == 48 && offsetof(Hello, speed) == 152 &&
+              offsetof(Hello, money) == 160 && offsetof(Hello, delay) == 164 && offsetof(Hello, pictures) == 168, "a Hello's bytes");
 static_assert(sizeof(Hello) <= MAX_RECORD && sizeof(PacketHead) + (MAX_TURN_COMMANDS + 1) * sizeof(Command) <= MAX_RECORD,
               "a message longer than a record");
-constexpr uint32_t HELLO = 0x4f4c4c48, PROTOCOL = 7;   // 3: the chat (CHAT packets); 4: the money at the start; 5: records;
+constexpr uint32_t HELLO = 0x4f4c4c48, PROTOCOL = 8;   // 3: the chat (CHAT packets); 4: the money at the start; 5: records;
                                                       // 6: the script's logic in place of the language's script files;
-                                                      // 7: the echoes before the Hellos, the host's turn delay in its Hello
+                                                      // 7: the echoes before the Hellos, the host's turn delay in its Hello;
+                                                      // 8: the pictures of the world's types
 
 Hello make_hello() {
     Hello h = {};
@@ -1312,7 +1358,11 @@ Hello make_hello() {
     h.speed = g_match_speed;
     h.hosting = g_hosting ? 1 : 0;
     h.money = g_match_money;
-    if (g_log) std::fprintf(g_log, "MODS %s\n", mods_opened_merged() ? "in use" : "not in use");
+    unsigned pictures = 0;
+    const DWORD t = GetTickCount();
+    h.pictures = pictures_hash(&pictures);
+    if (g_log) std::fprintf(g_log, "MODS %s\nPICTURES %u files %08x, %lu ms\n", mods_opened_merged() ? "in use" : "not in use", pictures,
+                            h.pictures, GetTickCount() - t);
     return h;
 }
 
@@ -1425,6 +1475,7 @@ void handshake() {
     check("Locoland.exe", mine.exe, theirs.exe);
     check("objects.res", mine.objects, theirs.objects);
     check("mods (in use on one side only, or not the same)", mine.mods, theirs.mods);
+    check("the pictures (.vid)", mine.pictures, theirs.pictures);
     check("the map", mine.map, theirs.map);
     check("the map's script", mine.script, theirs.script);
     check("maps\\script", mine.scripts, theirs.scripts);

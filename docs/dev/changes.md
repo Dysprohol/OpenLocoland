@@ -2918,6 +2918,17 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       only then, 0 otherwise ("mods (in use on one side only, or not the same)"). Checked under Wine, two games on
       one machine with `examples/mods/gear-car`: both with mods the match starts; the joiner's box off, its
       `mods\.merged\` still there: refused at the handshake on both sides.
+  315. Network match: the pictures are compared (the same review). `Hello` hashed the map and its script, but no
+      `.vid`: not the map's ground (`maps\l17\l17.vid` for PERMAFROST - the heights of the map are in it), not the
+      objects' pictures (`vid\*.vid`, whose own heights go into the world's grid where an object stands,
+      `SpriteVid_MarkGroundHeight`, read by `GetGroundZ` and `AskPlace`), not a mod's. Two games with a different
+      ground or picture passed the handshake. `Hello` (protocol 8, 172 bytes) now carries `pictures`: the image
+      file of every type of the world but the interface's (VID +0x29c; `det_is_ui_vid` leaves those out, a language
+      pack may have its own), each name and its bytes as the game opens them - through the exe's import of
+      `CreateFileA`, so a language pack's or a mod's copy counts in place of the game's file (`pictures_hash`).
+      Checked under Wine, two games on one machine, PERMAFROST: 471 files in about 0.2 s, the same on both; one
+      bit changed in the joiner's `maps\l17\l17.vid`: refused on both sides ("the pictures (.vid)"); with
+      `gear-car` on both sides 473 files, the same. Not hashed still: `Locoland.cfg`, a mod's `syncWithParent`.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

@@ -164,18 +164,21 @@ ends the match), the record and its tag, and uses nothing of it before the tag i
 another order on the way fails its tag: its number is in the nonce, and the keys are this connection's. Without
 `--mp-key` (the tests' `--mp-host` / `--mp-join`) the records go as they are, length and message.
 
-The messages (`Hello` 168 bytes, `PacketHead` 20, `Command` 60 with its `Arg`s of 8: a tag, three zero bytes, a
+The messages (`Hello` 172 bytes, `PacketHead` 20, `Command` 60 with its `Arg`s of 8: a tag, three zero bytes, a
 u32) go as they lie in memory: little-endian, floats IEEE 754, every gap a field of its own; `static_assert`s in
 `mp.cpp` pin the sizes and offsets, so another compiler cannot change the bytes on the wire.
 
-Then both send `Hello` (protocol 7; the host's echoes come before it, section 5): the army, the hashes of
+Then both send `Hello` (protocol 8; the host's echoes come before it, section 5): the army, the hashes of
 LocoFix.dll, Locoland.exe, `objects.res`, the merged mods (`mods\.merged\` - only when the game opened its
 `objects.res` in place of its own, 0 otherwise: the folder stays on the disk when mods are off), the map file, its script, all
-`maps\script\*.lgc`, the logic of the script as the game compiled it (below), the language code (only told, not
+`maps\script\*.lgc`, the logic of the script as the game compiled it (below), the pictures (the image file of every
+type of the world but the interface's - the ground's, the objects', a mod's -, name and bytes as the game opens
+them: a picture carries heights the simulation reads), the language code (only told, not
 compared), the seed, the speed, whether it hosts, and the money. Any difference ends the game with a message naming
 what differs; the armies must differ. The host's speed and money are the match's, and the host's Hello carries the
 match's turn delay. Protocol 6 put the script's logic where protocol 5 had the hash of the language pack's script
-files, and stopped comparing the language: games of different protocols refuse each other.
+files, and stopped comparing the language; protocol 8 added the pictures (a `Hello` of 172 bytes): games of
+different protocols refuse each other.
 
 **Languages.** Two games in different languages play together. The language packs' copies of the scripts
 (`lang\<code>\maps\script\`, in en and pl; cs, de, hu and ru use the game's own) differ from each other and from the
