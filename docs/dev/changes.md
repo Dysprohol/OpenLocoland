@@ -3008,6 +3008,31 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       their keys. Not reached: the script engine's own copies of what the menu's fields show. Checked:
       `test_sha256`, `test_x25519`, `test_hashcash` and `test_wormhole_crypto` (against the Python library) pass,
       also under ASan/UBSan; under Wine a LAN match and a match through the internet connect and play as before.
+  320. The password and the code leave the process's memory with the page they were on (after 319, which left "the
+      script engine's own copies" out). A search of the whole memory of the game at the menu for a password typed
+      on JOIN GAME found, after the page was left: the field itself (`g_field[1]`, cleared only when a match
+      started - the menu never called `LanFocus(-n)`), and six copies of the text `MultiShown` builds every frame
+      ("3|0|0|4|1|10|1000|<password>|7790|..."), in blocks the game's C runtime had released without clearing.
+      Now: (1) `menu.lgc`'s `MultiForget` clears the password and the code fields (`LanFocus(-1)`, `(-4)`) when
+      MULTIPLAYER shows another page than HOST GAME / JOIN GAME and when the menu leaves MULTIPLAYER, before the
+      page's rows are deleted, and asks `MultiShown` once more - a script function's own variables keep their last
+      value until it is called again, and its `s` held the password (found by the same search: one copy left when
+      the page was left for another button of the menu). A password typed is typed again after coming back.
+      (2) `lan.cpp` clears every block the game releases (`HeapFree` through the exe's import, 0x4750dc, as
+      `mp.cpp` hooks it in a match) while the script is being handed a secret - `LanField(1)`, `(4)`, the host's
+      code in `LanText(5)`, a field forgotten - in that picture and the 7 after it (counted at the end of
+      `GameWorld_Run`, `RUN_LAN_SECRETS` of game_loop.h; pictures and not time, so a game standing still uses
+      none up); not otherwise, since the game has reads of released blocks that work by luck
+      (`GameWorld_CreateObject`, mp.cpp). (3) `push_string` hands the
+      engine the field itself, not a copy of ours; `cancel` clears the host's code at once, not when the meeting's
+      thread has ended. Checked under Wine with a test build that searches every readable page of the process for
+      a text (and for its tail alone: a released block's first bytes are reused by the heap): the password typed
+      on JOIN GAME and left on the page for 10 s: still there (6 copies, the page shows it); then BACK, or another
+      button of the menu, or a JOIN that fails and BACK: 0 copies; typed on HOST GAME
+      and hosting: 1 (the one the joiners' handshakes are made with), 0 after CANCEL; a code typed on the
+      internet's JOIN GAME: 0 after BACK or another button; the code an internet host is shown (read off the
+      screen): 8 while shown, 0 right after CANCEL. A LAN match and one through the internet play as before. Not
+      looked for: the password while the page shows it (6 copies, all in use), the window's messages of the keys.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

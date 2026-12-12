@@ -56,6 +56,7 @@
 #include <iphlpapi.h>
 
 #include "editor_text.h"
+#include "game_loop.h"
 #include "lan_auth.h"
 #include "patch.h"
 #include "spake2.h"
@@ -150,6 +151,37 @@ struct WipeAtEnd {   // on every way out of a function
     std::string& s;
     ~WipeAtEnd() { wipe(s); }
 };
+
+// What the menu's script makes of a secret. The script shows the password and the code as they are, so it holds
+// copies of them - the text of what the page shows that it builds every frame, the rows' text objects, the values
+// on its stack - and the game's C runtime releases those without clearing them: they lay in the heap after the page
+// was left (found with a search of the process's memory, changes 320). In the picture in which the script is handed
+// a secret or forgets one, and the FREE_WIPE_PICTURES - 1 pictures after it (the page left: its rows deleted, its
+// text replaced - in that picture or, when the hosting ended by itself, in the next), every block the game releases
+// is set to zero first - the C runtime's free -> HeapFree through the exe's import, as in mp.cpp. Only then: the
+// game has reads of released blocks that work by luck (mp.cpp, GameWorld_CreateObject), none met on the menu.
+// Pictures, not time: a game that stands still (its window minimised) uses none of them up.
+constexpr uintptr_t IAT_HEAP_FREE = 0x4750dc, GAME_WORLD_RUN = 0x423550;
+constexpr int FREE_WIPE_PICTURES = 8;
+BOOL(WINAPI* g_heap_free)(HANDLE, DWORD, LPVOID) = nullptr;
+std::atomic<int> g_free_wipe{0};   // the pictures left in which what the game releases is cleared
+BOOL WINAPI HeapFree_wipe(HANDLE heap, DWORD flags, LPVOID p) {
+    if (p && g_free_wipe.load(std::memory_order_relaxed) > 0) {
+        const SIZE_T n = HeapSize(heap, 0, p);
+        if (n != static_cast<SIZE_T>(-1)) SecureZeroMemory(p, n);
+    }
+    return g_heap_free(heap, flags, p);
+}
+// The script is handed a secret now, or one it was handed is forgotten: what it releases from here on is cleared.
+void secret_with_script() { g_free_wipe = FREE_WIPE_PICTURES; }
+// A picture of the game is over (the Run chain, game_loop.h; the script ran inside it).
+uintptr_t g_run_next = GAME_WORLD_RUN;
+int __fastcall run_picture(void* world, void* edx) {
+    using Run_t = int(__fastcall*)(void*, void*);
+    const int r = reinterpret_cast<Run_t>(g_run_next)(world, edx);
+    if (g_free_wipe.load(std::memory_order_relaxed) > 0) --g_free_wipe;
+    return r;
+}
 
 std::string trim(const std::string& s) {
     size_t a = 0, b = s.size();
@@ -1035,6 +1067,10 @@ std::shared_ptr<Game> current() {
     std::lock_guard<std::mutex> l(g_mu);
     return g_game;
 }
+bool hosting_net() {   // a game hosted through the internet: its address is its code
+    const auto g = current();
+    return g && g->internet && g->hosting;
+}
 
 void cancel() {
     std::shared_ptr<Game> g;
@@ -1048,6 +1084,8 @@ void cancel() {
     if (g->sock != INVALID_SOCKET) shutdown(g->sock, SD_BOTH);   // wakes a connection's thread (it closes the socket)
     for (const Game::Pending& p : g->conns) shutdown(p.s, SD_BOTH);
     if (g->meeting) g->meeting->cancel();   // its thread leaves the server and ends
+    if (g->internet)   // the code the page showed: not kept until that thread has ended
+        for (std::string& a : g->addresses) wipe(a);
 }
 
 bool busy() {
@@ -1217,9 +1255,9 @@ struct Script {
         using PushInt_t = void(__fastcall*)(uint8_t*, void*, int);
         reinterpret_cast<PushInt_t>(SCRIPT_PUSH_INT)(world + WORLD_SCRIPT, nullptr, v);
     }
-    void push_string(std::string t) {
+    void push_string(const std::string& t) {   // the engine takes its own copy; none of ours is made here
         using PushString_t = void(__fastcall*)(uint8_t*, void*, char**);
-        char* p = t.empty() ? const_cast<char*>("") : &t[0];
+        char* p = const_cast<char*>(t.c_str());
         reinterpret_cast<PushString_t>(SCRIPT_PUSH_STRING)(world + WORLD_SCRIPT, nullptr, &p);
     }
     // the arguments, the last on top
@@ -1396,7 +1434,11 @@ LRESULT CALLBACK field_wndproc(HWND window, UINT m, WPARAM w, LPARAM l) {
 }
 
 void focus(uint8_t* world, int field) {
-    if (field < 0 && field >= -4) { wipe(g_field[-field]); return; }
+    if (field < 0 && field >= -4) {   // a field forgotten: the page it was typed on is left
+        if (!g_field[-field].empty()) secret_with_script();
+        wipe(g_field[-field]);
+        return;
+    }
     g_focus = field >= 1 && field <= 4 ? field : 0;
     constexpr size_t WORLD_HWND = 0x214;
     HWND window = world ? *reinterpret_cast<HWND*>(world + WORLD_HWND) : nullptr;
@@ -1481,7 +1523,14 @@ bool lan_extern(uint8_t* world, int function) {
         sc.push_int(st);
         break;
     }
-    case EX_TEXT: sc.push_string(text_of(sc.pop_int())); break;
+    case EX_TEXT: {
+        const int what = sc.pop_int();
+        std::string t = text_of(what);
+        if (what == TEXT_ADDRESS && !t.empty() && hosting_net()) secret_with_script();   // the host's code
+        sc.push_string(t);
+        if (what == TEXT_ADDRESS) wipe(t);
+        break;
+    }
     case EX_HOST: {
         const int money = sc.pop_int(), speed = sc.pop_int(), map = sc.pop_int();
         const std::string port = sc.pop_string();
@@ -1521,7 +1570,10 @@ bool lan_extern(uint8_t* world, int function) {
     case EX_FOCUS: focus(world, sc.pop_int()); break;
     case EX_FIELD: {
         const int n = sc.pop_int();
-        sc.push_string(n >= 1 && n <= 4 ? g_field[n] : "");
+        static const std::string none;
+        const bool secret = n == 1 || n == 4;   // the password, the code
+        if (secret && !g_field[n].empty()) secret_with_script();
+        sc.push_string(n >= 1 && n <= 4 ? g_field[n] : none);
         break;
     }
     }
@@ -1539,6 +1591,12 @@ void install_lan() {
     // the fields never move in memory as they grow (none is longer than MAX_ADDRESS): a field emptied is wiped
     // where it is, with no earlier copy of the password or the code left behind by a reallocation
     for (std::string& f : g_field) f.reserve(MAX_ADDRESS + 1);
+    // (without the pictures' end nothing would switch the clearing off again: then it is not installed)
+    if (game_run_hook(RUN_LAN_SECRETS, reinterpret_cast<void*>(&run_picture), &g_run_next, "the menu's secrets")) {
+        g_heap_free = *reinterpret_cast<decltype(g_heap_free)*>(IAT_HEAP_FREE);
+        void* heap_free = reinterpret_cast<void*>(&HeapFree_wipe);
+        patch::write(IAT_HEAP_FREE, &heap_free, sizeof heap_free);
+    } else patch::log("lan: what the menu's script releases of a password is not cleared: GameWorld's vtable is not the expected one");
     patch::take_switch("--mp-back", nullptr, &g_result);
     if (!g_result.empty()) patch::log("lan: back from a match: %s", g_result.c_str());
     char spec[256] = {};
