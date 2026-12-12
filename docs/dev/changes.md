@@ -2891,6 +2891,16 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       lines 45 lines apart: one of them was left unplaced there since 2026-12-09 (`editions.py check`: ru-steam
       24 exact, 1 not placed; now 24 exact, 1 shifted). The other depots place every change at its own line as
       before.
+  312. Network match: orders the engine takes but the input never gives are left out (`mp.cpp` `owned()`,
+      lockstep-design.md section 6; a review of the commands, 2026-12-11, read from the code and not played): the
+      input's rules sit in `Player_HandleMouse`, `Player_HandleInput` and the factory panel, so a changed game
+      could send, with no desync, a coupling to the other player's train with its locomotive (`Train_IsUnpowered`
+      is asked at 0x43187d only, `Engine_CanCoupleWith` couples whatever has the link command), a ram of its own
+      train, an attack given to a fort's gun or a mine, an attack on a mine its type hides, a salute of the other
+      player's units (the animation is set at once) or of a dying one, a unit over its limit (`Player_CanBuild`
+      only greys the panel) and a queue entry replaced by a dearer one without the money (`Depo_ReplaceInQueue`
+      takes the price unasked: the money went below 0). Each is now checked as the input checks it, from the
+      world alone. Built, not yet run in a match.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
