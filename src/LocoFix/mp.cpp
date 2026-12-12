@@ -54,6 +54,7 @@
 #include <ws2tcpip.h>
 #include "editor_text.h"
 #include "lan_auth.h"
+#include "mods.h"
 
 #include "patch.h"
 #include "game_loop.h"
@@ -566,6 +567,10 @@ void kill_unit(void* t) {
 //   list, a coordinate on the map, a bar slot 0-9), the number of arguments exact; Action only with the acts the
 //   input gives (9, 32, 35, 37, 150, 151), an attack's target and a salute's unit a Unit (is_unit: never a shell, an
 //   effect or a rail, whose smaller block the act would read as a Unit's), the target the other army's or a neutral train;
+// - an order the engine would take but the input never gives is left out too (the rules before owned()): coupling
+//   to a train that has its locomotive and no car of one's own, ramming one's own train, an attack or an attack of a
+//   point by anything but a train, an attack on a hidden mine or on what is only captured, a salute of the other
+//   player's units (but the golem) or of a dying unit, a unit over its limit, a queue entry replaced on credit;
 // - C_SPEED is no longer given (the match's speed is the host's): left out, before anything of it is read.
 // A packet from the other machine is data: nothing in it may become an address, an index outside its array or a
 // call of a function on an object of another class.
@@ -619,6 +624,70 @@ bool same_train(void* engine, void* car) {
     return false;
 }
 
+// What the input never gives although the engine would take it (docs/dev/lockstep-design.md, section 6): the rules
+// below are Player_HandleMouse's, HandleInput's and the factory panel's own, read from the world alone - never from a
+// player's panel or cursor, which only that player's machine has.
+constexpr uintptr_t TRAIN_HAS_ARMY = 0x407fe0, TRAIN_IS_UNPOWERED = 0x408970, TRAINSTATS_COMPUTE = 0x40bee0,
+                    OBJECT_HAS_TOWER_NEARBY = 0x432240, VID_BUILD_TIME_SEC = 0x44e440, G_DEFAULT_VID = 0x5d3a60;
+constexpr size_t O_ANIMATION = 0x48, VID_SPRITE_TYPE = 0x0c, VID_FLAGS = 0x14;
+constexpr uint32_t VID_INVISIBLE_FOR_ENEMY = 0x20000;   // Object_Construct hides such an object from the other armies
+constexpr int ANI_DEATH = 15, VID_GOLEM = 409, VID_AIRSHIP_CART = 35, CLASS_DEPO = 0x18, QUEUE_ENTRIES = 100;
+// Coupling (Player_HandleMouse 0x431804): to a train with a car of one's own army in it (Train_HasArmy), or to one
+// without a working locomotive (Train_IsUnpowered, called by the input alone: Engine_CanCoupleWith 0x40ab30 couples
+// whatever has the link command, so a train of the other player with its locomotive could be coupled and towed off).
+bool may_couple(void* other, uint32_t army) {
+    return reinterpret_cast<F1>(TRAIN_HAS_ARMY)(other, nullptr, army) || reinterpret_cast<F0>(TRAIN_IS_UNPOWERED)(other, nullptr);
+}
+// Ramming (0x4314a0 - 0x43153f, 0x431b91): the train can drive - TrainStats' power / mass * 8 over 7, which is power
+// not below mass (compared, not divided: the same whatever the compiler) - or the car is the airship's cart.
+bool can_ram(void* car) {
+    if (nvid_of(car) == VID_AIRSHIP_CART) return true;
+    uint8_t stats[0x80] = {};   // TrainStats (fields up to +0x3c)
+    reinterpret_cast<F1>(TRAINSTATS_COMPUTE)(stats, nullptr, reinterpret_cast<uint32_t>(car));
+    const float power = at<float>(stats, 0x0c), mass = at<float>(stats, 0x10);
+    return mass > 0.0f && power >= mass;
+}
+// An attack's target as the cursor gives it (0x4318c9, 0x431a3f): a sprite type over 2, not an object its type hides
+// from the other armies (a mine: never under the other player's cursor), and not what the cursor captures instead -
+// Object_HasTowerNearby (0x432240, the object alone, its `this` unused): a fort or a mining plant no tower guards.
+bool attackable(void* target) {
+    void* vid = at<void*>(target, O_VID);
+    if (!vid || at<uint32_t>(vid, VID_SPRITE_TYPE) <= 2 || (at<uint32_t>(vid, VID_FLAGS) & VID_INVISIBLE_FOR_ENEMY)) return false;
+    return !reinterpret_cast<F1>(OBJECT_HAS_TOWER_NEARBY)(nullptr, nullptr, reinterpret_cast<uint32_t>(target));
+}
+// The type of a number as the factory's functions take it (Depo_AddToQueue 0x404df1): the world's, else the default one.
+void* vid_by_number(uint8_t* w, uint32_t nvid) {
+    void* v = static_cast<int>(nvid) < at<int>(w, 0x290) ? at<void*>(w, 0x294 + 4 * nvid) : nullptr;
+    return v ? v : *reinterpret_cast<void**>(G_DEFAULT_VID);
+}
+int price_of(void* vid) { return vid ? reinterpret_cast<F0>(VID_BUILD_TIME_SEC)(vid, nullptr) : 0; }
+// The unit limits (Player_CanBuild 0x432390, which only greys the panel's entry - Depo_AddToQueue and
+// Depo_ReplaceInQueue know none): the army's units of the type and those in its factories' queues against the type's
+// limit for the army (+0x348), all four armies' and the queued against the total one (+0x344); below 0 is no limit.
+// Not Player_CanBuild itself: it reads the player's panel (Player_CanAfford: the entry picked there), which the
+// other machine does not have, and counts army 0's queues for every army. `but` / `index`: the entry being replaced.
+bool within_limits(uint8_t* w, uint32_t army, uint32_t nvid, void* but = nullptr, uint32_t index = 0) {
+    void* vid = vid_by_number(w, nvid);
+    if (!vid) return false;
+    const int max_army = at<int>(vid, 0x348 + 4 * army), max_all = at<int>(vid, 0x344);
+    if (max_army < 0 && max_all < 0) return true;
+    int queued = 0;
+    if (const uint8_t* map = *reinterpret_cast<const uint8_t* const*>(G_OBJECT_MAP)) {
+        void* const* units = *reinterpret_cast<void* const* const*>(map + 0x40);
+        for (int i = 0; units && i < *reinterpret_cast<const int*>(map + 0x38); ++i) {
+            void* u = units[i];
+            if (!u || at<uintptr_t>(u, 0) != VT_DEPO || class_of(u) != CLASS_DEPO || army_of(u) != army) continue;
+            const int n = (std::min)(at<int>(u, 0x494), QUEUE_ENTRIES);
+            for (int k = 0; k < n; ++k)
+                if (at<uint16_t>(u, 0xa4 + 2 * k) == nvid && !(u == but && static_cast<uint32_t>(k) == index)) ++queued;
+        }
+    }
+    int all = queued;
+    for (int k = 0; k < 4; ++k) all += at<int>(vid, 0x358 + 4 * k);
+    if (max_army >= 0 && at<int>(vid, 0x358 + 4 * army) + queued >= max_army) return false;
+    return max_all < 0 || all < max_all;
+}
+
 bool owned(const Command& c, uint32_t self, const uint32_t* a) {
     if (c.army > 1) return false;
     uint8_t* w = world();
@@ -649,18 +718,32 @@ bool owned(const Command& c, uint32_t self, const uint32_t* a) {
     case C_ACTION: {
         if (!n(4) || c.args[0].tag != RAW || !zero(c, 3)) return false;
         switch (a[0]) {
-        case 9: return is_unit(t) && zero(c, 1) && zero(c, 2);                                // the salute of a selection
+        case 9: {   // the salute of the unit clicked (HandleInput 0x43211d): one's own or a pirate's (army 3) unit, a
+                    // neutral that is no train, of the other player only the golem - and never a unit in its death
+                    // (Object_Action sets the animation at once, which would take the unit out of its dying)
+            if (!is_unit(t) || !zero(c, 1) || !zero(c, 2) || at<int>(t, O_ANIMATION) == ANI_DEATH) return false;
+            const uint32_t side = army_of(t);
+            if (side == (c.army ^ 1u)) return nvid_of(t) == VID_GOLEM;
+            return side != 2 || class_of(t) != CLASS_TRAIN;
+        }
         case 32: {   // ACT_ATTACK (unit): as the input gives it (Player_HandleMouse 0x431a1c): a Unit of the other army, or a
-                     // neutral train (army 2)
-            if (!obj_arg(c, 1) || a[1] == self || !zero(c, 2) || !is_unit(t)) return false;
+                     // neutral train (army 2) that the cursor can give (attackable), and only to the selected train
+                     // (never to a fort's gun or a mine, which no one selects)
+            if (!train || !obj_arg(c, 1) || a[1] == self || !zero(c, 2)) return false;
             void* target = reinterpret_cast<void*>(a[1]);
             const uint32_t side = army_of(target);
-            return is_unit(target) && (side == (c.army ^ 1u) || (side == 2 && is_train(target)));
+            return is_unit(target) && (side == (c.army ^ 1u) || (side == 2 && is_train(target))) && attackable(target);
         }
-        case 35: return factory && num_below(c, 1, 0x10000) && in_build_list(t, a[1]) && zero(c, 2);   // ACT_BUILD_UNIT (nvid)
-        case 37: return num_below(c, 1, static_cast<uint32_t>(map_w + margin)) && num_below(c, 2, static_cast<uint32_t>(map_h + margin));   // ACT_COOR_ATTACK (x, y)
-        case 150: case 151:                                                                   // ACT_LINK_ENGINE / ACT_CLASH_ENGINE (engine)
-            return train && obj_arg(c, 1) && a[1] != self && is_train(reinterpret_cast<void*>(a[1])) && zero(c, 2);
+        case 35:   // ACT_BUILD_UNIT (nvid): from the factory's list, within the unit limits
+            return factory && num_below(c, 1, 0x10000) && in_build_list(t, a[1]) && zero(c, 2) && within_limits(w, c.army, a[1]);
+        case 37: return train && num_below(c, 1, static_cast<uint32_t>(map_w + margin)) && num_below(c, 2, static_cast<uint32_t>(map_h + margin));   // ACT_COOR_ATTACK (x, y)
+        case 150: case 151: {   // ACT_LINK_ENGINE / ACT_CLASH_ENGINE (engine): a car of another train
+            if (!train || !obj_arg(c, 1) || a[1] == self || !zero(c, 2)) return false;
+            void* other = reinterpret_cast<void*>(a[1]);
+            if (!is_train(other) || same_train(t, other)) return false;
+            if (a[0] == 150) return may_couple(other, c.army);
+            return army_of(other) != c.army && can_ram(t);   // never one's own train (0x431503)
+        }
         }
         return false;
     }
@@ -682,9 +765,18 @@ bool owned(const Command& c, uint32_t self, const uint32_t* a) {
         return factory && n(1) && num_below(c, 0, static_cast<uint32_t>(queue > 0 ? queue : 0));
     case C_DEPO_UP:      return factory && n(1) && num_below(c, 0, static_cast<uint32_t>(queue > 0 ? queue : 0)) && a[0] >= 1;
     case C_DEPO_DOWN:    return factory && n(1) && num_below(c, 0, static_cast<uint32_t>(queue > 1 ? queue - 1 : 0));
-    case C_DEPO_REPLACE:   // (index, nvid from the factory's list)
-        return factory && n(2) && num_below(c, 0, static_cast<uint32_t>(queue > 0 ? queue : 0)) && num_below(c, 1, 0x10000) &&
-               in_build_list(t, a[1]);
+    case C_DEPO_REPLACE: {   // (index, nvid from the factory's list)
+        if (!(factory && n(2) && num_below(c, 0, static_cast<uint32_t>(queue > 0 ? queue : 0)) && num_below(c, 1, 0x10000) &&
+              in_build_list(t, a[1])) || a[0] >= static_cast<uint32_t>(QUEUE_ENTRIES))
+            return false;
+        // Depo_ReplaceInQueue (0x404fd0) gives the old price back and takes the new one without a look at the money
+        // (the panel's Player_CanAfford does it): the difference must be there, and the new unit within its limits
+        const uint32_t old = at<uint16_t>(t, 0xa4 + 2 * a[0]);
+        if (old == a[1]) return true;
+        void* player = at<void*>(w, WORLD_PLAYERS + 4 * c.army);
+        if (!player || at<int>(player, 0x04) + price_of(vid_by_number(w, old)) < price_of(vid_by_number(w, a[1]))) return false;
+        return within_limits(w, c.army, a[1], t, a[0]);
+    }
     case C_FIRE: case C_REPAIR: case C_TRAIN_DEATH: return train && n(0);
     case C_CLEAR: case C_BEHAVE: case C_KILL: return (train || factory) && n(0);   // the selected unit, as the input
     default: return false;   // anything else
@@ -1167,6 +1259,50 @@ uint32_t tree_hash(const std::string& folder, const std::string& under = "") {
     }
     return h;
 }
+// A file as the game opens it: through the exe's import of CreateFileA, where the language pack's and the mods'
+// copies take the place of the game's own (language.cpp, mods.cpp). 0: no such file.
+constexpr uintptr_t IAT_CREATE_FILE = 0x4750f8;
+uint32_t opened_hash(const std::string& path) {
+    using CreateFileA_t = HANDLE(WINAPI*)(LPCSTR, DWORD, DWORD, LPSECURITY_ATTRIBUTES, DWORD, DWORD, HANDLE);
+    const HANDLE f = (*reinterpret_cast<CreateFileA_t*>(IAT_CREATE_FILE))(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                                                                         OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return 0;
+    uint32_t h = 2166136261u;
+    static char buf[1 << 18];
+    for (DWORD n = 0; ReadFile(f, buf, sizeof buf, &n, nullptr) && n > 0;) h = fnv_bytes(buf, n, h);
+    CloseHandle(f);
+    return h ? h : 1;
+}
+// The pictures of the world's types: each type's image file (VID +0x29c - `vid\005.vid`, a map's ground
+// `maps\l17\l17.vid`, a mod's own), its name and its bytes as the game opens them, by name. A picture is not only
+// drawn: the ground's carries the heights of the map, and an object's own are written into the world's grid where it
+// stands (SpriteVid_MarkGroundHeight), which the scripts and the units read - two games with different pictures part.
+// The interface's types are left out (det_is_ui_vid: nothing of the simulation, and a language pack may have its own).
+constexpr size_t WORLD_VIDS = 0x294, VID_IMAGE_FILE = 0x29c;
+constexpr int WORLD_VID_SLOTS = 0x800;
+uint32_t pictures_hash(unsigned* count) {
+    std::vector<std::string> names;
+    if (uint8_t* w = world())
+        for (int n = 0; n < WORLD_VID_SLOTS; ++n) {
+            void* vid = at<void*>(w, WORLD_VIDS + 4 * n);
+            if (!vid || det_is_ui_vid(vid)) continue;
+            const char* file = at<const char*>(vid, VID_IMAGE_FILE);
+            if (!file || !*file) continue;
+            std::string name(file, strnlen(file, MAX_PATH));
+            for (char& c : name) c = c == '/' ? '\\' : static_cast<char>(tolower(static_cast<unsigned char>(c)));
+            names.push_back(name);
+        }
+    std::sort(names.begin(), names.end());
+    names.erase(std::unique(names.begin(), names.end()), names.end());
+    uint32_t h = 2166136261u;
+    for (const std::string& name : names) {
+        h = fnv_bytes(name.data(), name.size(), h);
+        const uint32_t fh = opened_hash(name);
+        h = fnv_bytes(&fh, 4, h);
+    }
+    if (count) *count = static_cast<unsigned>(names.size());
+    return h;
+}
 std::string module_path(HMODULE m) { char p[MAX_PATH] = {}; GetModuleFileNameA(m, p, MAX_PATH); return p; }
 std::string g_seed_text;
 
@@ -1179,14 +1315,16 @@ struct Hello {
     uint32_t hosting;    // 1: the host
     int32_t money;       // each army's money at the start (--mp-money, -1 the map's): both the same
     uint32_t delay;      // the host's: the match's turn delay (1..MAX_DELAY); the joiner's 0
+    uint32_t pictures;   // the image files of the world's types, as the game opens them (pictures_hash)
 };
-static_assert(sizeof(Hello) == 168 && offsetof(Hello, language) == 48 && offsetof(Hello, speed) == 152 &&
-              offsetof(Hello, money) == 160 && offsetof(Hello, delay) == 164, "a Hello's bytes");
+static_assert(sizeof(Hello) == 172 && offsetof(Hello, language) == 48 && offsetof(Hello, speed) == 152 &&
+              offsetof(Hello, money) == 160 && offsetof(Hello, delay) == 164 && offsetof(Hello, pictures) == 168, "a Hello's bytes");
 static_assert(sizeof(Hello) <= MAX_RECORD && sizeof(PacketHead) + (MAX_TURN_COMMANDS + 1) * sizeof(Command) <= MAX_RECORD,
               "a message longer than a record");
-constexpr uint32_t HELLO = 0x4f4c4c48, PROTOCOL = 7;   // 3: the chat (CHAT packets); 4: the money at the start; 5: records;
+constexpr uint32_t HELLO = 0x4f4c4c48, PROTOCOL = 8;   // 3: the chat (CHAT packets); 4: the money at the start; 5: records;
                                                       // 6: the script's logic in place of the language's script files;
-                                                      // 7: the echoes before the Hellos, the host's turn delay in its Hello
+                                                      // 7: the echoes before the Hellos, the host's turn delay in its Hello;
+                                                      // 8: the pictures of the world's types
 
 Hello make_hello() {
     Hello h = {};
@@ -1197,7 +1335,12 @@ Hello make_hello() {
     h.locofix = file_hash(module_path(reinterpret_cast<HMODULE>(&__ImageBase)));
     h.exe = file_hash(module_path(nullptr));
     h.objects = file_hash(game + "objects.res");
-    h.mods = files_hash(game + "mods\\.merged\\", "*") ^ tree_hash(game + "mods\\.merged\\scripts\\");   // the mods' scripts too
+    // The merged mods only when the game opened their objects.res in place of its own (mods.cpp): the folder stays
+    // on the disk when the launcher's Mods box is off, and two games with the same folder, one using it and one not,
+    // would agree here and play with different types. 0: this game plays without mods.
+    if (mods_opened_merged())
+        h.mods = files_hash(game + "mods\\.merged\\", "*") ^ tree_hash(game + "mods\\.merged\\scripts\\");   // the mods' scripts too
+    if (mods_opened_merged() && !h.mods) h.mods = 1;
     const char* level = world() ? at<const char*>(world(), 0x14) : nullptr;
     std::string map = level ? level : "";
     std::snprintf(h.map_name, sizeof h.map_name, "%s", map.c_str());
@@ -1215,6 +1358,11 @@ Hello make_hello() {
     h.speed = g_match_speed;
     h.hosting = g_hosting ? 1 : 0;
     h.money = g_match_money;
+    unsigned pictures = 0;
+    const DWORD t = GetTickCount();
+    h.pictures = pictures_hash(&pictures);
+    if (g_log) std::fprintf(g_log, "MODS %s\nPICTURES %u files %08x, %lu ms\n", mods_opened_merged() ? "in use" : "not in use", pictures,
+                            h.pictures, GetTickCount() - t);
     return h;
 }
 
@@ -1326,7 +1474,8 @@ void handshake() {
     check("LocoFix.dll", mine.locofix, theirs.locofix);
     check("Locoland.exe", mine.exe, theirs.exe);
     check("objects.res", mine.objects, theirs.objects);
-    check("mods", mine.mods, theirs.mods);
+    check("mods (in use on one side only, or not the same)", mine.mods, theirs.mods);
+    check("the pictures (.vid)", mine.pictures, theirs.pictures);
     check("the map", mine.map, theirs.map);
     check("the map's script", mine.script, theirs.script);
     check("maps\\script", mine.scripts, theirs.scripts);

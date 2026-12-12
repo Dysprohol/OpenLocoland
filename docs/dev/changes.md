@@ -2891,6 +2891,44 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       lines 45 lines apart: one of them was left unplaced there since 2026-12-09 (`editions.py check`: ru-steam
       24 exact, 1 not placed; now 24 exact, 1 shifted). The other depots place every change at its own line as
       before.
+  312. Network match: orders the engine takes but the input never gives are left out (`mp.cpp` `owned()`,
+      lockstep-design.md section 6; a review of the commands, 2026-12-11, read from the code and not played): the
+      input's rules sit in `Player_HandleMouse`, `Player_HandleInput` and the factory panel, so a changed game
+      could send, with no desync, a coupling to the other player's train with its locomotive (`Train_IsUnpowered`
+      is asked at 0x43187d only, `Engine_CanCoupleWith` couples whatever has the link command), a ram of its own
+      train, an attack given to a fort's gun or a mine, an attack on a mine its type hides, a salute of the other
+      player's units (the animation is set at once) or of a dying one, a unit over its limit (`Player_CanBuild`
+      only greys the panel) and a queue entry replaced by a dearer one without the money (`Depo_ReplaceInQueue`
+      takes the price unasked: the money went below 0). Each is now checked as the input checks it, from the
+      world alone. Built, not yet run in a match.
+  313. Network match: army 1's destroyed factory came back unable to build (a player's report, 2026-12-11: "the
+      factory comes back, looks working, but its build list is empty"). The ruin (VID 103) turns back into a
+      factory (VID 102) after 120 s of game time - a new object with no build list; the script gives the destroyed
+      one's list and orders back (`dDepoDestroy` / `dDepoBirth`, `depo_com`) only to army 0 and the neutrals, and
+      army 1's list is not the map's but `mp.cpp`'s `share_build_lists`, given once at step 0. Under `PVP` the
+      script now keeps and gives back army 1's too (`depo_com1`, `ai_default_event_inherit.lgc.patch`). Checked in
+      a loopback match on the sandbox (a test hook destroys one factory at step 300, speed 2.0, 4700 steps): army
+      1's factory came back with a list of 0 units before and of its 14 after, army 0's with its 14 as before.
+  314. Network match: the mods are compared only when the game uses them (a review of the handshake, 2026-12-12).
+      `Hello` hashed `mods\.merged\` as it lies on the disk, and the folder stays there when the launcher's Mods
+      box is switched off: two games with the same merged mods, one with the box ticked and one without, agreed on
+      every hash and then played with different object types (the merged `objects.res` against the game's own) -
+      refused only when the mods also brought scripts (the script's logic). Now `mods.cpp` says whether the game's
+      open of `objects.res` went to the merged one (`mods_opened_merged`), and `Hello`'s mods are the folder's hash
+      only then, 0 otherwise ("mods (in use on one side only, or not the same)"). Checked under Wine, two games on
+      one machine with `examples/mods/gear-car`: both with mods the match starts; the joiner's box off, its
+      `mods\.merged\` still there: refused at the handshake on both sides.
+  315. Network match: the pictures are compared (the same review). `Hello` hashed the map and its script, but no
+      `.vid`: not the map's ground (`maps\l17\l17.vid` for PERMAFROST - the heights of the map are in it), not the
+      objects' pictures (`vid\*.vid`, whose own heights go into the world's grid where an object stands,
+      `SpriteVid_MarkGroundHeight`, read by `GetGroundZ` and `AskPlace`), not a mod's. Two games with a different
+      ground or picture passed the handshake. `Hello` (protocol 8, 172 bytes) now carries `pictures`: the image
+      file of every type of the world but the interface's (VID +0x29c; `det_is_ui_vid` leaves those out, a language
+      pack may have its own), each name and its bytes as the game opens them - through the exe's import of
+      `CreateFileA`, so a language pack's or a mod's copy counts in place of the game's file (`pictures_hash`).
+      Checked under Wine, two games on one machine, PERMAFROST: 471 files in about 0.2 s, the same on both; one
+      bit changed in the joiner's `maps\l17\l17.vid`: refused on both sides ("the pictures (.vid)"); with
+      `gear-car` on both sides 473 files, the same. Not hashed still: `Locoland.cfg`, a mod's `syncWithParent`.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

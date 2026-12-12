@@ -164,17 +164,21 @@ ends the match), the record and its tag, and uses nothing of it before the tag i
 another order on the way fails its tag: its number is in the nonce, and the keys are this connection's. Without
 `--mp-key` (the tests' `--mp-host` / `--mp-join`) the records go as they are, length and message.
 
-The messages (`Hello` 168 bytes, `PacketHead` 20, `Command` 60 with its `Arg`s of 8: a tag, three zero bytes, a
+The messages (`Hello` 172 bytes, `PacketHead` 20, `Command` 60 with its `Arg`s of 8: a tag, three zero bytes, a
 u32) go as they lie in memory: little-endian, floats IEEE 754, every gap a field of its own; `static_assert`s in
 `mp.cpp` pin the sizes and offsets, so another compiler cannot change the bytes on the wire.
 
-Then both send `Hello` (protocol 7; the host's echoes come before it, section 5): the army, the hashes of
-LocoFix.dll, Locoland.exe, `objects.res`, the merged mods (`mods\.merged\`), the map file, its script, all
-`maps\script\*.lgc`, the logic of the script as the game compiled it (below), the language code (only told, not
+Then both send `Hello` (protocol 8; the host's echoes come before it, section 5): the army, the hashes of
+LocoFix.dll, Locoland.exe, `objects.res`, the merged mods (`mods\.merged\` - only when the game opened its
+`objects.res` in place of its own, 0 otherwise: the folder stays on the disk when mods are off), the map file, its script, all
+`maps\script\*.lgc`, the logic of the script as the game compiled it (below), the pictures (the image file of every
+type of the world but the interface's - the ground's, the objects', a mod's -, name and bytes as the game opens
+them: a picture carries heights the simulation reads), the language code (only told, not
 compared), the seed, the speed, whether it hosts, and the money. Any difference ends the game with a message naming
 what differs; the armies must differ. The host's speed and money are the match's, and the host's Hello carries the
 match's turn delay. Protocol 6 put the script's logic where protocol 5 had the hash of the language pack's script
-files, and stopped comparing the language: games of different protocols refuse each other.
+files, and stopped comparing the language; protocol 8 added the pictures (a `Hello` of 172 bytes): games of
+different protocols refuse each other.
 
 **Languages.** Two games in different languages play together. The language packs' copies of the scripts
 (`lang\<code>\maps\script\`, in en and pl; cs, de, hu and ru use the game's own) differ from each other and from the
@@ -319,6 +323,23 @@ both (`REJECT` in `logs\mp.txt`, `SKIP` when its object has gone):
   (`Player_HandleMouse` 0x431a1c), a Unit of the other army or a neutral train;
 - selection only of one's own train or factory.
 
+**Orders the engine takes but the input never gives** are left out as well. The input's own rules are in
+`Player_HandleMouse`, `Player_HandleInput` and the factory panel, not in the functions the commands call, so
+`owned()` repeats them - from the world alone, never from a player's panel or cursor, which only that player's
+machine has:
+
+| Order | The input's rule | Without it |
+|---|---|---|
+| couple (ACT 150) | another train that has a car of one's own army (`Train_HasArmy`) or no working locomotive (`Train_IsUnpowered`, called at 0x43187d only) | `Engine_CanCoupleWith` (0x40ab30) couples whatever has the link command: the other player's train, locomotive and all, could be coupled and towed to a repair point |
+| ram (ACT 151) | another train, not of one's own army (0x431503), by a train that can drive (`TrainStats` power not below mass) or the airship's cart (VID 35) | one's own trains rammed |
+| attack (ACT 32), attack of a point (ACT 37) | given to the selected train | a fort's guns, a mine or a robot ordered where to fire |
+| attack's target | a sprite type over 2, not hidden from the other armies by its type (flag 0x20000 `P_InvisibleForEnemy`: a mine), not what the cursor captures instead (`Object_HasTowerNearby` 0x432240: a fort or mining plant with no tower) | the other player's mines shot without being seen |
+| salute (ACT 9) | one's own or army 3's unit, a neutral that is no train, of the other player only the golem (VID 409; 0x43211d); in a match also never a unit in its death animation | `Object_Action` sets the salute's animation at once, on the other player's units too |
+| build (ACT 35), queue replace | the unit limits `Player_CanBuild` greys the panel by (the army's units of the type and those queued in its factories against `maxUnitArmy`, all armies' against `maxUnit`); for a replace the money for the price's difference (`Player_CanAfford`) | `Depo_AddToQueue` knows no limit, and `Depo_ReplaceInQueue` (0x404fd0) takes the new price without a look at the money: a cheap entry replaced by a dear one left the money below 0 |
+
+`Player_CanBuild` itself is not called: it reads the panel's picked entry (`Player_CanAfford`) and counts army 0's
+queues for every army.
+
 **A packet** is accepted only for a turn the other machine can be at (the current one up to current + 4) and only
 once, with at most 64 commands; anything else ends the match. Local input beyond 64 commands in a turn waits for
 the next one. Strings of `Hello` are cut at the end of their fields.
@@ -369,6 +390,12 @@ includes `pvp.lgc` after `constants.lgc` (a language pack replaces `constants.lg
   Tab moves past RESTART MISSION, which is off.
 - **Messages are relative to the side**: event messages (`ai_default_event*.lgc`) use `PvpSide(army)` (0 one's own,
   1 the other's), and "mine placed" goes only to the one who placed it.
+- **A destroyed factory comes back with its build list for both armies**: a factory's ruin (VID 103) turns back
+  into the factory after its 120 s (the ruin's `lifeTime`), a new object with no build list. `dDepoDestroy` keeps
+  the destroyed factory's list and orders (`GetCommands`) and `dDepoBirth` gives them to the one that comes back
+  (`SetCommands`) - for army 0 and the neutrals in `depo_com`, as the single game does, and under `PVP` for army 1
+  too, in `depo_com1` (`ai_default_event_inherit.lgc`). Army 1's list is the one `share_build_lists` gave it at
+  step 0, which nothing else would give again.
 - **No cheat keys** (`dokeys.lgc`).
 - The script variables of this machine's own - the music, the Esc menu, the end screen, the registry's player
   (`LOCOFIX_DET_SVSKIP` in `mp.cpp`) - are outside the hash; the bytecode is hashed too, because `iff` turns into a
