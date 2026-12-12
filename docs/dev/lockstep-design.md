@@ -386,6 +386,12 @@ includes `pvp.lgc` after `constants.lgc` (a language pack replaces `constants.lg
   Tab moves past RESTART MISSION, which is off.
 - **Messages are relative to the side**: event messages (`ai_default_event*.lgc`) use `PvpSide(army)` (0 one's own,
   1 the other's), and "mine placed" goes only to the one who placed it.
+- **A destroyed factory comes back with its build list for both armies**: a factory's ruin (VID 103) turns back
+  into the factory after its 120 s (the ruin's `lifeTime`), a new object with no build list. `dDepoDestroy` keeps
+  the destroyed factory's list and orders (`GetCommands`) and `dDepoBirth` gives them to the one that comes back
+  (`SetCommands`) - for army 0 and the neutrals in `depo_com`, as the single game does, and under `PVP` for army 1
+  too, in `depo_com1` (`ai_default_event_inherit.lgc`). Army 1's list is the one `share_build_lists` gave it at
+  step 0, which nothing else would give again.
 - **No cheat keys** (`dokeys.lgc`).
 - The script variables of this machine's own - the music, the Esc menu, the end screen, the registry's player
   (`LOCOFIX_DET_SVSKIP` in `mp.cpp`) - are outside the hash; the bytecode is hashed too, because `iff` turns into a

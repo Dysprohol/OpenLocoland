@@ -2901,6 +2901,14 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       only greys the panel) and a queue entry replaced by a dearer one without the money (`Depo_ReplaceInQueue`
       takes the price unasked: the money went below 0). Each is now checked as the input checks it, from the
       world alone. Built, not yet run in a match.
+  313. Network match: army 1's destroyed factory came back unable to build (a player's report, 2026-12-11: "the
+      factory comes back, looks working, but its build list is empty"). The ruin (VID 103) turns back into a
+      factory (VID 102) after 120 s of game time - a new object with no build list; the script gives the destroyed
+      one's list and orders back (`dDepoDestroy` / `dDepoBirth`, `depo_com`) only to army 0 and the neutrals, and
+      army 1's list is not the map's but `mp.cpp`'s `share_build_lists`, given once at step 0. Under `PVP` the
+      script now keeps and gives back army 1's too (`depo_com1`, `ai_default_event_inherit.lgc.patch`). Checked in
+      a loopback match on the sandbox (a test hook destroys one factory at step 300, speed 2.0, 4700 steps): army
+      1's factory came back with a list of 0 units before and of its 14 after, army 0's with its 14 as before.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
