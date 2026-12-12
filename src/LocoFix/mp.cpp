@@ -61,6 +61,7 @@
 
 #include "patch.h"
 #include "game_loop.h"
+#include "wormhole.h"
 
 #include <algorithm>
 #include <chrono>
@@ -760,7 +761,8 @@ void execute(const Command& c, unsigned step) {
 // ---- the network ----
 SOCKET g_sock = INVALID_SOCKET;
 bool g_net = false;
-std::string g_host;   // --mp-join host; with g_relayed the relay's
+std::string g_host;   // --mp-join host
+std::string g_relay;   // with g_relayed: the relay's address (wormhole.h relay_url)
 bool g_relayed = false;   // --mp-relay-host / --mp-relay-join: the connection goes out to a Transit Relay
 int g_port = 0;
 bool g_hosting = false;
@@ -1020,18 +1022,15 @@ void relay_connect(DWORD start) {
     lan_auth::mac(g_key, RELAY_TOKEN, "", "", token);
     if (!lan_auth::random(side, sizeof side)) fail("no random numbers from the system");
     const std::string line = "please relay " + lan_auth::hex(token, sizeof token) + " for side " + lan_auth::hex(side, sizeof side) + "\n";
-    addrinfo hints = {}, *res = nullptr;
-    hints.ai_family = AF_INET;
-    hints.ai_socktype = SOCK_STREAM;
-    if (getaddrinfo(g_host.c_str(), std::to_string(g_port).c_str(), &hints, &res) != 0 || !res) fail("the relay's address is not known");
+    // the relay's own protocol on a TCP connection, or the same inside a WebSocket (ws://, wss://): bytes either way
     for (;;) {
-        g_sock = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-        if (connect(g_sock, res->ai_addr, static_cast<int>(res->ai_addrlen)) == 0) break;
-        closesocket(g_sock);
+        std::string why;
+        g_sock = static_cast<SOCKET>(wormhole::relay_socket(g_relay, 10000, why));
+        if (g_sock != INVALID_SOCKET) break;
+        patch::log("mp: the relay %s: %s", g_relay.c_str(), why.c_str());
         if (GetTickCount() - start > 30000) fail("the relay did not answer within 30 s");
         Sleep(500);
     }
-    freeaddrinfo(res);
     BOOL nodelay = TRUE;
     setsockopt(g_sock, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&nodelay), sizeof nodelay);
     patch::log("mp: at the relay, waiting for the other player");
@@ -2602,9 +2601,11 @@ void install_mp() {
     if (relay_host || patch::take_switch("--mp-relay-join", nullptr, &relay)) {
         g_net = g_relayed = true;
         g_hosting = relay_host;
-        const size_t colon = relay.rfind(':');
-        g_host = relay.substr(0, colon);
-        g_port = colon == std::string::npos ? 4001 : std::atoi(relay.c_str() + colon + 1);
+        g_relay = wormhole::relay_url(relay);   // tcp://host:port, ws:// or wss://; "host:port" is tcp
+        if (g_relay.empty()) {   // the game still starts in the network mode and ends at the connection with the reason
+            g_key_error = "the game was started for a match through a relay without a relay's address";
+            patch::log("mp: %s (%s)", g_key_error.c_str(), relay.c_str());
+        }
     }
     // The menu's match key (lan.cpp), 64 hex: LOCOFIX_MP_KEY, inherited from the menu's game and cleared here at once
     // (so in no command line, nor in a game this one starts); --mp-key <key> by hand or from a tool.

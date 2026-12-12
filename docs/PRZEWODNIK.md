@@ -1755,21 +1755,42 @@ dołączający drugą.
 **Przez internet.** Dwóch graczy, którzy nie są w jednej sieci, spotyka się przez kod zamiast adresu.
 Nikt nie otwiera portu w routerze ani w zaporze: obie gry łączą się na zewnątrz, z serwerem spotkań, a
 potem z przekaźnikiem, który przekazuje mecz między nimi.
-- Host wybiera **INTERNET**, potem **ZAŁÓŻ GRĘ**, ustawia mapę, tempo i pieniądze, potem **ZAŁÓŻ**. Strona pokazuje
+- Obaj gracze wybierają **INTERNET**, a potem ten sam **serwer gry** z listy. Przy każdym serwerze widać
+  jego nazwę, adresy serwera spotkań i przekaźnika oraz **PING** - ile czasu przekaźnik odpowiada twojemu
+  komputerowi, w tysięcznych sekundy (`---`: teraz nie odpowiada). Gracze na różnych serwerach się nie
+  spotkają: umówcie się najpierw na jeden, najlepiej ten z niskim pingiem u was obu.
+- Host wybiera potem **ZAŁÓŻ GRĘ**, ustawia mapę, tempo i pieniądze, potem **ZAŁÓŻ**. Strona pokazuje
   **TWÓJ KOD:** - liczbę i dwa razy po cztery litery lub cyfry, na przykład `7/K3XM/9TQ4`. Podaj go
   drugiemu graczowi drogą, której ufasz (rozmowa, komunikator); nie ma w nim 0, O, 1, I ani L, więc
   żadnego znaku nie da się wziąć za inny. Hasła nie ma: kod jest hasłem, nowym dla każdej gry, i kto
   go zna, może zająć miejsce drugiego gracza.
-- Drugi gracz wybiera **INTERNET**, potem **DOŁĄCZ DO GRY**, wpisuje kod w polu **KOD:**, potem **DOŁĄCZ**.
+- Drugi gracz wybiera na tym samym serwerze **DOŁĄCZ DO GRY**, wpisuje kod w polu **KOD:**, potem **DOŁĄCZ**.
   Małe litery są równie dobre jak wielkie, a myślnik albo spacja między częściami - jak ukośnik.
 
 Kod wystarcza na jedną próbę. Gdy ktoś przyjdzie ze złym kodem, inną wersją albo inną mapą, strona hosta
 to napisze i pokaże nowy kod: podaj ten nowy. Sam mecz jest szyfrowany między dwiema grami kluczem
 zrobionym z kodu, tak jak mecz w sieci lokalnej kluczem z hasła; serwery po drodze widzą tylko, kto się
-łączy i ile danych przesyła, nie rozkazy ani czat. To publiczne serwery projektu magic-wormhole
-prowadzone przez Least Authority (`mailbox.winden.app`, `relay.winden.app`), używane na warunkach tej
-firmy. Każdy rozkaz idzie przez przekaźnik, więc gra odpowiada trochę
+łączy i ile danych przesyła, nie rozkazy ani czat. Na liście są publiczne serwery projektu
+magic-wormhole, używane na warunkach ich gospodarzy: własne serwery projektu, prowadzone przez jego autora
+Briana Warnera, i serwery Least Authority pod dwiema nazwami, które nadaje im ta firma (Destiny i Winden -
+jedna maszyna, ale gra ma je za dwa serwery). Każdy rozkaz idzie przez przekaźnik, więc gra odpowiada trochę
 później niż w sieci lokalnej - tym później, im dalej przekaźnik jest od was obu.
+
+Własną listę wpisuje się do `OpenLocoland.json` w folderze gry, zamiast listy gry - obaj gracze potrzebują
+tego samego wpisu:
+
+```json
+{
+  "wormholeServers": [
+    { "name": "Nasz serwer", "mailbox": "wss://mailbox.example.org/v1", "relay": "tcp://relay.example.org:4001" }
+  ]
+}
+```
+
+`name` to najwyżej 32 zwykłe znaki (bez polskich liter), `mailbox` - serwer Mailbox projektu magic-wormhole
+(`wss://`, albo `ws://` bez szyfrowania spotkania), `relay` - Transit Relay (`tcp://host:port`, albo
+`wss://` / `ws://` dla takiego, który przyjmuje połączenia WebSocket). Czytanych jest do 16 wpisów; błędny
+jest pomijany i wymieniony w `logs\LocoFix.log`.
 
 **W meczu** grasz jak w misji, z kilkoma różnicami:
 - Przegrywa strona, której nie zostały żadne jednostki ani fabryki; obie naraz to remis.

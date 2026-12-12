@@ -2949,6 +2949,38 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       joiner may type small letters, and a dash or spaces for the strokes. Checked: `tools/test_wormhole_crypto.cpp`
       (the alphabet, the even draw, typed forms, 20 texts that are not codes), and under Wine 10.0 a match by such a
       code through local servers.
+  316. a match through the internet goes through a game server the player chooses: a Mailbox server and a
+      Transit Relay under one name (`wormhole.h` `Server`, `server_list`; the maintainer of the multiplayer branch,
+      2026-12-11: a list in the configuration, the two addresses chosen together and never apart). The list is
+      `OpenLocoland.json`'s `"wormholeServers"` (`name` of up to 32 printable ASCII characters, `mailbox`
+      `ws://` or `wss://`, `relay` `tcp://host:port`, `ws://` or `wss://`; 16 entries, a wrong one left out with a
+      log line), which replaces the keys `"wormholeMailbox"` and `"wormholeRelay"` of 312, or the game's own:
+      Magic Wormhole (by Brian Warner) `wss://relay.magic-wormhole.io/v1` + `tcp://transit.magic-wormhole.io:4001`,
+      Destiny (by Least Authority) `wss://mailbox.mw.leastauthority.com/v1` + `tcp://relay.mw.leastauthority.com:4001`,
+      Winden (by Least Authority) `wss://mailbox.winden.app/v1` + `wss://relay.winden.app`. Checked on 2026-12-11:
+      the first two are the defaults of the `wormhole` tool (its `public_relay.py`: "a relay I run on a personal
+      server"; `ws://relay.magic-wormhole.io:4000/v1` is the same server without TLS), the Destiny pair is what the
+      Destiny app is built with (`lib/main_la.dart`) - the addresses on its page, `wss://wormhole.app:4001/v1` and
+      `wss://wormhole.app:4003`, answered nothing - and the Winden pair is the Winden web app's. The four Least
+      Authority names are one machine with one certificate, but the joiner's relay must still be the host's
+      (313), so Destiny and Winden are two servers to the game. MULTIPLAYER -> INTERNET opens the page of the
+      servers (`menu.lgc` `MP_SERVER`): the warning that the other player must choose the same one, then three
+      servers at a time, each its name, the origins (scheme, host, port) of its mailbox and of its relay
+      (`wormhole::origin`; one over 42 characters is cut) and the relay's ping; up and down move the list when it
+      has more. `LanHostNet` and `LanJoinNet` take the server's place in the list, `LanText(100 + 10 * place + 0..3)`
+      gives the page's four lines. The ping is the time a TCP connection to the relay's host and port takes to open
+      (`wormhole::ping_ms`, the shorter of two, each relay in a thread of its own, again when the page asks 10 s
+      later): a Transit Relay says nothing to a connection before the other side has come, so there is no answer
+      to time, and the connection's own handshake is one trip there and back. A relay at `ws://` or `wss://` is
+      reached through WinHTTP's WebSocket (`wormhole::relay_socket`): two threads pass the bytes between it and one
+      end of a socket pair on 127.0.0.1 (the accepted end's peer port checked against ours), each chunk a binary
+      message, so `mp.cpp` reads and writes the relay as before; `--mp-relay-host` and `--mp-relay-join` take the
+      relay's address in that form. The code's field takes the stroke and the space too (315 let the joiner type
+      them, the field did not). Checked under Wine 10.0: the page with the game's list and with a list of six in
+      the file (one wrong, one over-long, the list moving), and matches through local servers, through Winden
+      (the `wss://` relay) and through Magic Wormhole; a joiner on Destiny against a host on Winden is refused
+      with the message on both pages; a wrong code ends the meeting as before. Not checked: under Windows, and
+      the build under MSVC.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

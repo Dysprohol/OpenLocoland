@@ -18,6 +18,7 @@
 #include "wormhole_key.h"
 
 #include <winhttp.h>
+#include <ws2tcpip.h>
 
 #include <atomic>
 #include <condition_variable>
@@ -35,11 +36,24 @@ namespace wormhole {
 
 namespace {
 
-// Least Authority's public servers (Winden's): its terms let other applications use them (TERMS.md section 1.6 of
-// github.com/LeastAuthority/destiny, read 2026-12-10). The relay's TCP port; relay.winden.app answers as a
-// WebSocket on 443 too, which the match does not use.
-constexpr const char* DEFAULT_MAILBOX = "wss://mailbox.winden.app/v1";
-constexpr const char* DEFAULT_RELAY = "relay.winden.app:4001";
+// Least Authority's terms let other applications use its servers (TERMS.md section 1.6 of
+// github.com/LeastAuthority/destiny, read 2026-12-10).
+// The game's own list of servers (wormhole.h server_list), the first the one chosen at the start. Checked on
+// 2026-12-11: each mailbox answers as a Mailbox server, each relay as a Transit Relay.
+//   - magic-wormhole's own public servers, the `wormhole` tool's defaults, run by its author Brian Warner
+//     (public_relay.py: "a relay I run on a personal server"; the tool's ws://relay.magic-wormhole.io:4000/v1 is the
+//     same server without TLS);
+//   - Least Authority's, by the two names it gives them: mailbox.mw.leastauthority.com and relay... are what its
+//     Destiny app is built with (lib/main_la.dart), mailbox.winden.app and relay.winden.app what its Winden web app
+//     is - one machine and one certificate, so a game under either name meets a game under the other. The Destiny
+//     page's wss://wormhole.app:4001/v1 and wss://wormhole.app:4003 answered nothing on that day.
+const Server DEFAULT_SERVERS[] = {
+    {"Magic Wormhole (by Brian Warner)", "wss://relay.magic-wormhole.io/v1", "tcp://transit.magic-wormhole.io:4001"},
+    {"Destiny (by Least Authority)", "wss://mailbox.mw.leastauthority.com/v1", "tcp://relay.mw.leastauthority.com:4001"},
+    {"Winden (by Least Authority)", "wss://mailbox.winden.app/v1", "wss://relay.winden.app"},
+};
+constexpr size_t MAX_SERVERS = 16;   // of a file's list
+constexpr size_t MAX_NAME = 32;      // a server's name: a line of the page, in its brackets
 
 constexpr unsigned CONNECT_MS = 20000;   // the connection and the server's welcome
 constexpr unsigned ANSWER_MS = 15000;    // the server's answer to a command; the other side's next message once it is there
@@ -259,65 +273,270 @@ std::string read_file(const std::string& path, size_t max) {
     return data.size() <= max ? data : "";
 }
 
-bool valid_mailbox(const std::string& url) {
-    const size_t at = url.compare(0, 6, "wss://") == 0 ? 6 : url.compare(0, 5, "ws://") == 0 ? 5 : 0;
-    if (!at || url.size() > 200 || url.size() == at) return false;
-    for (size_t i = at; i < url.size(); ++i) {
-        const char ch = url[i];
-        if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '.' || ch == '-' || ch == ':' ||
-              ch == '/' || ch == '_'))
-            return false;
+// An address taken apart: scheme://host[:port][/path]. tcp needs its port; ws is 80 and wss 443 when none is written.
+struct Address {
+    std::string scheme, host, path;
+    int port = 0;
+};
+bool crack(const std::string& url, Address& a) {
+    const size_t sep = url.find("://");
+    if (sep == std::string::npos || url.size() > 200) return false;
+    a.scheme = url.substr(0, sep);
+    if (a.scheme != "tcp" && a.scheme != "ws" && a.scheme != "wss") return false;
+    const size_t slash = url.find('/', sep + 3);
+    std::string host = url.substr(sep + 3, slash == std::string::npos ? std::string::npos : slash - sep - 3);
+    a.path = slash == std::string::npos ? "" : url.substr(slash);
+    a.port = a.scheme == "ws" ? 80 : a.scheme == "wss" ? 443 : 0;
+    const size_t colon = host.rfind(':');
+    if (colon != std::string::npos) {
+        const std::string digits = host.substr(colon + 1);
+        if (digits.empty() || digits.size() > 5) return false;
+        a.port = 0;
+        for (const char ch : digits) {
+            if (ch < '0' || ch > '9') return false;
+            a.port = a.port * 10 + (ch - '0');
+        }
+        host.resize(colon);
     }
+    if (host.empty() || host.size() > 253 || a.port < 1 || a.port > 65535) return false;
+    for (const char ch : host)
+        if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '.' || ch == '-')) return false;
+    for (const char ch : a.path)
+        if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '.' || ch == '-' || ch == '/' || ch == '_'))
+            return false;
+    if (a.scheme == "tcp" && !a.path.empty()) return false;
+    a.host = host;
+    return true;
+}
+
+bool valid_mailbox(const std::string& url) {
+    Address a;
+    return crack(url, a) && a.scheme != "tcp";
+}
+
+// A TCP connection to host:port within wait_ms; INVALID_SOCKET none. took_ms: the connect alone (not the name's lookup).
+SOCKET tcp_connect(const std::string& host, int port, unsigned wait_ms, double* took_ms = nullptr) {
+    WSADATA wsa;
+    WSAStartup(MAKEWORD(2, 2), &wsa);
+    addrinfo hints = {}, *res = nullptr;
+    hints.ai_family = AF_INET;
+    hints.ai_socktype = SOCK_STREAM;
+    if (getaddrinfo(host.c_str(), std::to_string(port).c_str(), &hints, &res) != 0 || !res) return INVALID_SOCKET;
+    SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    u_long nonblocking = 1;
+    ioctlsocket(s, FIONBIO, &nonblocking);
+    LARGE_INTEGER freq, t0, t1;
+    QueryPerformanceFrequency(&freq);
+    QueryPerformanceCounter(&t0);
+    bool ok = connect(s, res->ai_addr, static_cast<int>(res->ai_addrlen)) == 0;
+    if (!ok && WSAGetLastError() == WSAEWOULDBLOCK) {
+        fd_set w, e;
+        FD_ZERO(&w);
+        FD_ZERO(&e);
+        FD_SET(s, &w);
+        FD_SET(s, &e);
+        timeval tv = {static_cast<long>(wait_ms / 1000), static_cast<long>(wait_ms % 1000) * 1000};
+        ok = select(0, nullptr, &w, &e, &tv) > 0 && FD_ISSET(s, &w);
+    }
+    QueryPerformanceCounter(&t1);
+    freeaddrinfo(res);
+    if (!ok) { closesocket(s); return INVALID_SOCKET; }
+    nonblocking = 0;
+    ioctlsocket(s, FIONBIO, &nonblocking);
+    if (took_ms) *took_ms = static_cast<double>(t1.QuadPart - t0.QuadPart) * 1000.0 / static_cast<double>(freq.QuadPart);
+    return s;
+}
+
+// The WebSocket of a relay, passed to and from a local socket by two threads (relay_socket). The handles are closed
+// when both threads have ended: the one that sends ends when the game closes its socket, and then closes the
+// WebSocket, which ends the one that receives.
+struct Bridge {
+    HINTERNET session = nullptr, connection = nullptr, socket = nullptr;
+    SOCKET local = INVALID_SOCKET;
+    ~Bridge() {
+        if (socket) WinHttpCloseHandle(socket);
+        if (connection) WinHttpCloseHandle(connection);
+        if (session) WinHttpCloseHandle(session);
+        if (local != INVALID_SOCKET) closesocket(local);
+    }
+};
+void bridge_up(std::shared_ptr<Bridge> b) {   // the game's bytes, each chunk a binary message
+    char buffer[16384];
+    for (;;) {
+        const int n = recv(b->local, buffer, sizeof buffer, 0);
+        if (n <= 0) break;
+        if (WinHttpWebSocketSend(b->socket, WINHTTP_WEB_SOCKET_BINARY_MESSAGE_BUFFER_TYPE, buffer, static_cast<DWORD>(n)) != NO_ERROR) break;
+    }
+    shutdown(b->local, SD_BOTH);
+    WinHttpWebSocketClose(b->socket, WINHTTP_WEB_SOCKET_SUCCESS_CLOSE_STATUS, nullptr, 0);   // the receiving thread's call ends
+}
+void bridge_down(std::shared_ptr<Bridge> b) {   // the relay's messages, as bytes
+    char buffer[16384];
+    for (;;) {
+        DWORD read = 0;
+        WINHTTP_WEB_SOCKET_BUFFER_TYPE type = WINHTTP_WEB_SOCKET_BINARY_MESSAGE_BUFFER_TYPE;
+        if (WinHttpWebSocketReceive(b->socket, buffer, sizeof buffer, &read, &type) != NO_ERROR) break;
+        if (type == WINHTTP_WEB_SOCKET_CLOSE_BUFFER_TYPE) break;
+        DWORD sent = 0;
+        while (sent < read) {
+            const int k = send(b->local, buffer + sent, static_cast<int>(read - sent), 0);
+            if (k <= 0) break;
+            sent += static_cast<DWORD>(k);
+        }
+        if (sent < read) break;
+    }
+    shutdown(b->local, SD_BOTH);   // the game's read ends; the sending thread's too
+}
+
+// Two connected sockets of this machine alone (127.0.0.1); false: none.
+bool socket_pair(SOCKET& a, SOCKET& b) {
+    a = b = INVALID_SOCKET;
+    const SOCKET ls = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    sockaddr_in at = {}, mine = {}, theirs = {};
+    at.sin_family = AF_INET;
+    at.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    int n = sizeof at;
+    bool ok = ls != INVALID_SOCKET && bind(ls, reinterpret_cast<sockaddr*>(&at), sizeof at) == 0 && listen(ls, 1) == 0 &&
+              getsockname(ls, reinterpret_cast<sockaddr*>(&at), &n) == 0;
+    if (ok) {
+        a = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+        ok = connect(a, reinterpret_cast<sockaddr*>(&at), sizeof at) == 0;
+    }
+    if (ok) {
+        n = sizeof theirs;
+        b = accept(ls, reinterpret_cast<sockaddr*>(&theirs), &n);
+        n = sizeof mine;
+        // the one accepted is ours and no other program's that connected in that moment
+        ok = b != INVALID_SOCKET && getsockname(a, reinterpret_cast<sockaddr*>(&mine), &n) == 0 && mine.sin_port == theirs.sin_port &&
+             theirs.sin_addr.s_addr == htonl(INADDR_LOOPBACK);
+    }
+    if (ls != INVALID_SOCKET) closesocket(ls);
+    if (!ok) {
+        if (a != INVALID_SOCKET) closesocket(a);
+        if (b != INVALID_SOCKET) closesocket(b);
+        a = b = INVALID_SOCKET;
+        return false;
+    }
+    BOOL nodelay = TRUE;
+    setsockopt(a, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&nodelay), sizeof nodelay);
+    setsockopt(b, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&nodelay), sizeof nodelay);
     return true;
 }
 
 }   // namespace
 
 bool valid_relay(const std::string& relay) {
-    const size_t colon = relay.rfind(':');
-    if (colon == std::string::npos || colon == 0 || colon > 253 || relay.size() - colon - 1 < 1 || relay.size() - colon - 1 > 5) return false;
-    for (size_t i = 0; i < colon; ++i) {
-        const char ch = relay[i];
-        if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '.' || ch == '-')) return false;
-    }
-    int port = 0;
-    for (size_t i = colon + 1; i < relay.size(); ++i) {
-        if (relay[i] < '0' || relay[i] > '9') return false;
-        port = port * 10 + (relay[i] - '0');
-    }
-    return port >= 1 && port <= 65535;
+    Address a;
+    return crack(relay, a);
 }
 
-Servers servers() {
-    Servers s{DEFAULT_MAILBOX, DEFAULT_RELAY};
-    // LOCOFIX_WORMHOLE_MAILBOX / _RELAY (tests): before the file's
-    char env[256] = {};
-    std::string mailbox, relay;
-    if (GetEnvironmentVariableA("LOCOFIX_WORMHOLE_MAILBOX", env, sizeof env) && env[0]) mailbox = env;
-    env[0] = 0;
-    if (GetEnvironmentVariableA("LOCOFIX_WORMHOLE_RELAY", env, sizeof env) && env[0]) relay = env;
-    const std::string data = read_file(patch::game_folder() + "OpenLocoland.json", 16 << 20);
-    mod_json::Value root;
-    std::string why;
-    if (!data.empty() && mod_json::read(data, "OpenLocoland.json", root, why)) {
-        if (mailbox.empty()) mailbox = text_of(root, "wormholeMailbox");
-        if (relay.empty()) relay = text_of(root, "wormholeRelay");
+std::string relay_url(const std::string& written) {
+    std::string r = written;
+    if (r.find("://") == std::string::npos) {
+        if (r.compare(0, 4, "tcp:") == 0) r = r.substr(4);   // as the `wormhole` tool writes it
+        r = "tcp://" + r;
     }
-    if (!mailbox.empty()) {
-        if (valid_mailbox(mailbox)) s.mailbox = mailbox;
-        else patch::log("wormhole: \"wormholeMailbox\" is not a ws:// or wss:// address - the default is used");
-        // the key agreement does not need the server's TLS (the server itself is not trusted with anything), but
-        // without it everyone on the way reads the nameplate and who meets whom, and can end or hold up a meeting
-        if (s.mailbox.compare(0, 5, "ws://") == 0)
+    return valid_relay(r) ? r : "";
+}
+
+std::string origin(const std::string& url) {
+    Address a;
+    if (!crack(url, a)) return "";
+    return a.scheme + "://" + a.host + ":" + std::to_string(a.port);
+}
+
+std::vector<Server> server_list() {
+    std::vector<Server> list;
+    // the key agreement does not need the server's TLS (the server itself is not trusted with anything), but
+    // without it everyone on the way reads the nameplate and who meets whom, and can end or hold up a meeting
+    auto take = [&list](const std::string& name, const std::string& mailbox, const std::string& relay_written, const char* from) {
+        const std::string relay = relay_url(relay_written);
+        if (!plain(name, MAX_NAME) || !valid_mailbox(mailbox) || relay.empty()) {
+            patch::log("wormhole: a server of %s is left out - it needs a \"name\" (1 to %u printable ASCII characters), a \"mailbox\" "
+                       "(ws:// or wss://) and a \"relay\" (tcp://host:port, ws:// or wss://)", from, static_cast<unsigned>(MAX_NAME));
+            return;
+        }
+        if (mailbox.compare(0, 5, "ws://") == 0)
             patch::log("wormhole: warning - the meeting server %s is reached without TLS (ws://): the match stays encrypted, but anyone "
-                       "on the way sees the meeting and can disturb it; wss:// is the safe one", s.mailbox.c_str());
+                       "on the way sees the meeting and can disturb it; wss:// is the safe one", mailbox.c_str());
+        list.push_back({name, mailbox, relay});
+    };
+    // LOCOFIX_WORMHOLE_MAILBOX and _RELAY (tests): the one server there is
+    char mailbox[256] = {}, relay[256] = {};
+    if (GetEnvironmentVariableA("LOCOFIX_WORMHOLE_MAILBOX", mailbox, sizeof mailbox) && mailbox[0] &&
+        GetEnvironmentVariableA("LOCOFIX_WORMHOLE_RELAY", relay, sizeof relay) && relay[0])
+        take("Test", mailbox, relay, "LOCOFIX_WORMHOLE_MAILBOX");
+    if (list.empty()) {
+        const std::string data = read_file(patch::game_folder() + "OpenLocoland.json", 16 << 20);
+        mod_json::Value root;
+        std::string why;
+        if (!data.empty() && mod_json::read(data, "OpenLocoland.json", root, why))
+            if (const mod_json::Value* servers = member(root, "wormholeServers", mod_json::Value::Array))
+                for (const mod_json::Value& v : servers->items) {
+                    if (list.size() >= MAX_SERVERS) break;
+                    take(text_of(v, "name"), text_of(v, "mailbox"), text_of(v, "relay"), "OpenLocoland.json's \"wormholeServers\"");
+                }
     }
-    if (!relay.empty()) {
-        if (relay.compare(0, 4, "tcp:") == 0) relay = relay.substr(4);   // as the `wormhole` tool writes it
-        if (valid_relay(relay)) s.relay = relay;
-        else patch::log("wormhole: \"wormholeRelay\" is not host:port - the default is used");
+    if (list.empty()) list.assign(std::begin(DEFAULT_SERVERS), std::end(DEFAULT_SERVERS));
+    return list;
+}
+
+int ping_ms(const std::string& url, unsigned wait_ms) {
+    Address a;
+    if (!crack(url, a)) return -1;
+    double best = -1;
+    for (int i = 0; i < 2; ++i) {
+        double took = 0;
+        const SOCKET s = tcp_connect(a.host, a.port, wait_ms, &took);
+        if (s == INVALID_SOCKET) break;
+        closesocket(s);
+        if (best < 0 || took < best) best = took;
     }
-    return s;
+    return best < 0 ? -1 : static_cast<int>(best + 0.5) > 0 ? static_cast<int>(best + 0.5) : 1;
+}
+
+uintptr_t relay_socket(const std::string& relay, unsigned wait_ms, std::string& why) {
+    Address a;
+    if (!crack(relay, a)) { why = "the relay's address is not one"; return static_cast<uintptr_t>(INVALID_SOCKET); }
+    if (a.scheme == "tcp") {
+        const SOCKET s = tcp_connect(a.host, a.port, wait_ms);
+        if (s == INVALID_SOCKET) why = "the relay did not answer";
+        return static_cast<uintptr_t>(s);
+    }
+    auto b = std::make_shared<Bridge>();
+    const std::wstring agent = L"OpenLocoland/" + widen(LOCOFIX_VERSION), host = widen(a.host), path = widen(a.path.empty() ? "/" : a.path);
+    b->session = WinHttpOpen(agent.c_str(), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    if (!b->session) b->session = WinHttpOpen(agent.c_str(), WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    if (!b->session) { why = last_error("WinHttpOpen"); return static_cast<uintptr_t>(INVALID_SOCKET); }
+    // the connection and the relay's answer within wait_ms; no time on a receive after it - a match has its own
+    WinHttpSetTimeouts(b->session, static_cast<int>(wait_ms), static_cast<int>(wait_ms), static_cast<int>(wait_ms), 0);
+    b->connection = WinHttpConnect(b->session, host.c_str(), static_cast<INTERNET_PORT>(a.port), 0);
+    if (!b->connection) { why = last_error("WinHttpConnect"); return static_cast<uintptr_t>(INVALID_SOCKET); }
+    const HINTERNET request = WinHttpOpenRequest(b->connection, L"GET", path.c_str(), nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
+                                                 a.scheme == "wss" ? WINHTTP_FLAG_SECURE : 0);
+    if (!request) { why = last_error("WinHttpOpenRequest"); return static_cast<uintptr_t>(INVALID_SOCKET); }
+    DWORD answer_ms = wait_ms, status = 0, size = sizeof status;
+    WinHttpSetOption(request, WINHTTP_OPTION_RECEIVE_RESPONSE_TIMEOUT, &answer_ms, sizeof answer_ms);
+    if (!WinHttpSetOption(request, WINHTTP_OPTION_UPGRADE_TO_WEB_SOCKET, nullptr, 0) ||
+        !WinHttpSendRequest(request, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
+        !WinHttpReceiveResponse(request, nullptr)) {
+        why = last_error("the relay did not answer");
+    } else if (!WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &status, &size,
+                                    WINHTTP_NO_HEADER_INDEX) || status != 101) {
+        why = "the relay answered " + std::to_string(status) + ", not as a WebSocket";
+    } else {
+        b->socket = WinHttpWebSocketCompleteUpgrade(request, 0);
+        if (!b->socket) why = last_error("WinHttpWebSocketCompleteUpgrade");
+    }
+    WinHttpCloseHandle(request);
+    if (!b->socket) return static_cast<uintptr_t>(INVALID_SOCKET);
+    SOCKET mine = INVALID_SOCKET;
+    WSADATA wsa;
+    WSAStartup(MAKEWORD(2, 2), &wsa);
+    if (!socket_pair(mine, b->local)) { why = "no local connection for the relay's WebSocket"; return static_cast<uintptr_t>(INVALID_SOCKET); }
+    std::thread(bridge_up, b).detach();
+    std::thread(bridge_down, b).detach();
+    return static_cast<uintptr_t>(mine);
 }
 
 struct Meeting::Impl {

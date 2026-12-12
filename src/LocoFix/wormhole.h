@@ -5,17 +5,36 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace wormhole {
 
-// The servers of a match through the internet: the defaults, or OpenLocoland.json's "wormholeMailbox" (a wss:// or
-// ws:// address) and "wormholeRelay" (host:port) in the game's folder.
-struct Servers {
-    std::string mailbox, relay;
+// A game server of a match through the internet: a Mailbox server (where the two games meet under a code) and the
+// Transit Relay the match then goes through, chosen together under one name - both players must choose the same.
+//   mailbox   ws://host[:port][/path] or wss://...
+//   relay     tcp://host:port (the relay's own protocol on a TCP connection), or ws:// / wss:// (the same inside a
+//             WebSocket: relay_socket)
+struct Server {
+    std::string name, mailbox, relay;
 };
-Servers servers();
-// "host:port" of a Transit Relay, as SETTINGS carries it and --mp-relay-host / --mp-relay-join take it.
+// The servers the player chooses from, one at least: OpenLocoland.json's "wormholeServers" in the game's folder
+// (a list of {"name", "mailbox", "relay"}), or the game's own list when it names none that is valid.
+std::vector<Server> server_list();
+// "wss://host:443" of an address: its scheme, host and port (the scheme's own when none is written). "" not one.
+std::string origin(const std::string& url);
+// A relay's address as SETTINGS carries it and --mp-relay-host / --mp-relay-join take it: tcp://host:port,
+// ws://host[:port][/path] or wss://... relay_url: the same from what a file may say ("host:port" and the `wormhole`
+// tool's "tcp:host:port" are tcp://host:port); "" when it is not one.
 bool valid_relay(const std::string& relay);
+std::string relay_url(const std::string& written);
+// How long a TCP connection to the address's host and port takes to open, in ms (the shorter of two): a round trip
+// to the server. -1: no connection within wait_ms.
+int ping_ms(const std::string& url, unsigned wait_ms);
+// A connected socket (a SOCKET) to the relay at `relay`: the TCP connection itself, or for ws:// and wss:// one end
+// of a local pair whose other end two threads pass to and from the WebSocket (WinHTTP), each chunk a binary
+// message - so mp.cpp reads and writes the relay as bytes either way. ~0 (INVALID_SOCKET): none within wait_ms, why
+// says what failed.
+uintptr_t relay_socket(const std::string& relay, unsigned wait_ms, std::string& why);
 
 // Why a step of a meeting failed.
 enum Why {

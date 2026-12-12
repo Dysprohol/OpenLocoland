@@ -1792,22 +1792,43 @@ commands the first army, the one who joined the second.
 **Through the internet.** Two players who are not on one network meet with a code instead of an address.
 Nobody opens a port in a router or a firewall: both games connect out, to a meeting server and then to a
 relay that passes the match between them.
-- The host chooses **INTERNET**, then **HOST GAME**, sets the map, the speed and the money, then **HOST**. The
+- Both players choose **INTERNET** and then the same **game server** from the list. Each server is shown with
+  its name, the addresses of its meeting server and of its relay, and **PING** - how long the relay takes
+  to answer from your computer, in thousandths of a second (`---`: it does not answer now). Two players on
+  different servers do not meet: agree on one first, best the one with a low ping for both of you.
+- The host then chooses **HOST GAME**, sets the map, the speed and the money, then **HOST**. The
   page shows **YOUR CODE:** - a number and twice four letters or digits, for example `7/K3XM/9TQ4`. Tell
   it to the other player by a way you trust (a call, a messenger); it has no 0, O, 1, I or L, so none of
   its signs can be read as another. There is no password: the code is one, made
   anew for every game, and whoever has it can take the other player's place.
-- The other player chooses **INTERNET**, then **JOIN GAME**, types the code into **CODE:**, then **JOIN**.
+- The other player chooses **JOIN GAME** on the same server, types the code into **CODE:**, then **JOIN**.
   Small letters are as good as capitals, and a dash or a space between the parts as good as the stroke.
 
 A code is good for one try. When somebody comes with a wrong code, another version or another map, the
 host's page says so and shows a new code: tell that one. The match itself is encrypted between the two
 games with a key made from the code, as a LAN match is with one made from the password; the servers on
-the way see only who connects and how much is sent, not the commands or the chat. They are the public
-servers of the magic-wormhole project run by Least Authority (`mailbox.winden.app`,
-`relay.winden.app`), used under that company's terms for them. Every command goes through the
+the way see only who connects and how much is sent, not the commands or the chat. The list has public
+servers of the magic-wormhole project, used under their keepers' terms: the project's own, run by its
+author Brian Warner, and Least Authority's, under the two names the company gives them (Destiny and
+Winden - one machine, but the game takes them for two servers). Every command goes through the
 relay, so the game answers a little later than on a local network - the further the relay is from both
 of you, the later.
+
+A list of your own goes into `OpenLocoland.json` in the game's folder, in place of the game's - both
+players need the same entry:
+
+```json
+{
+  "wormholeServers": [
+    { "name": "Our server", "mailbox": "wss://mailbox.example.org/v1", "relay": "tcp://relay.example.org:4001" }
+  ]
+}
+```
+
+`name` is up to 32 plain characters, `mailbox` a magic-wormhole Mailbox server (`wss://`, or `ws://`
+without encryption of the meeting), `relay` a Transit Relay (`tcp://host:port`, or `wss://` / `ws://` for
+one that takes WebSocket connections). Up to 16 entries are read; one that is not right is left out and
+named in `logs\LocoFix.log`.
 
 **In the match** you play as in a mission, with a few differences:
 - The side that has no units and no factories left loses; both at once is a draw.
