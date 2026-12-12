@@ -1792,10 +1792,11 @@ commands the first army, the one who joined the second.
 **Through the internet.** Two players who are not on one network meet with a code instead of an address.
 Nobody opens a port in a router or a firewall: both games connect out, to a meeting server and then to a
 relay that passes the match between them.
-- Both players choose **INTERNET** and then the same **game server** from the list. Each server is shown with
-  its name and **PING** - how long its relay takes
-  to answer from your computer, in thousandths of a second (`---`: it does not answer now). Two players on
-  different servers do not meet: agree on one first, best the one with a low ping for both of you.
+- Both players choose **INTERNET** and then the same **game server** from the list. The game connects
+  to no server before you choose one - a server sees the address of whoever connects to it. Once chosen, the
+  page shows the server's name and **PING** - how long its relay takes to answer from your computer, in
+  thousandths of a second (`---`: it does not answer now). Two players on different servers do not meet:
+  agree on one first, best the one with a low ping for both of you.
 - The host then chooses **HOST GAME**, sets the map, the speed and the money, then **HOST**. The
   page shows the server and **JOIN CODE:** - a number and twice four letters or digits, for example `7/K3XM/9TQ4`. Tell
   it to the other player by a way you trust (a call, a messenger); it has no 0, O, 1, I or L, so none of

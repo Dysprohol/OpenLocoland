@@ -2988,6 +2988,13 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       chosen server's name and HOST GAME / JOIN GAME, and before HOST on the host's page. The waiting page names
       the game server above the code, and the code is `JOIN CODE:` there and on the joiner's field
       (`MenuMultiCode`, `MenuMultiCodeField` in every pack). Checked under Wine 10.0 by the pages' pictures.
+  318. the game connects to no game server the player has not chosen (the maintainer of the multiplayer branch,
+      2026-12-12: a ping shows the server the player's address, which needs the player's choice). The page of the
+      servers shows names only, five at a time, and asks for no ping; the page after it shows the chosen server's
+      name and `PING:` above HOST GAME / JOIN GAME. `ping_text` measures the one relay it is asked for (316
+      measured every relay of the list at the first question). Checked under Wine 10.0 with a list of three whose
+      relays are local listening sockets: none gets a connection while the list is shown, and only the chosen
+      one's does after the click.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

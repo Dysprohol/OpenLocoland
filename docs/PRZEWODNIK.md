@@ -1755,10 +1755,11 @@ dołączający drugą.
 **Przez internet.** Dwóch graczy, którzy nie są w jednej sieci, spotyka się przez kod zamiast adresu.
 Nikt nie otwiera portu w routerze ani w zaporze: obie gry łączą się na zewnątrz, z serwerem spotkań, a
 potem z przekaźnikiem, który przekazuje mecz między nimi.
-- Obaj gracze wybierają **INTERNET**, a potem ten sam **serwer gry** z listy. Przy każdym serwerze widać
-  jego nazwę oraz **PING** - ile czasu jego przekaźnik odpowiada twojemu
-  komputerowi, w tysięcznych sekundy (`---`: teraz nie odpowiada). Gracze na różnych serwerach się nie
-  spotkają: umówcie się najpierw na jeden, najlepiej ten z niskim pingiem u was obu.
+- Obaj gracze wybierają **INTERNET**, a potem ten sam **serwer gry** z listy. Gra nie łączy się
+  z żadnym serwerem, zanim go nie wybierzesz - serwer widzi adres każdego, kto się z nim łączy. Po wyborze
+  strona pokazuje nazwę serwera i **PING** - ile czasu jego przekaźnik odpowiada twojemu komputerowi, w
+  tysięcznych sekundy (`---`: teraz nie odpowiada). Gracze na różnych serwerach się nie spotkają: umówcie
+  się najpierw na jeden, najlepiej ten z niskim pingiem u was obu.
 - Host wybiera potem **ZAŁÓŻ GRĘ**, ustawia mapę, tempo i pieniądze, potem **ZAŁÓŻ**. Strona pokazuje
   serwer i **KOD DOŁĄCZENIA:** - liczbę i dwa razy po cztery litery lub cyfry, na przykład `7/K3XM/9TQ4`. Podaj go
   drugiemu graczowi drogą, której ufasz (rozmowa, komunikator); nie ma w nim 0, O, 1, I ani L, więc

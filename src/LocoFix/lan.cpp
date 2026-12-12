@@ -113,7 +113,7 @@ enum Text {
     TEXT_NET = 19,        // "1" when the game under way is one through the internet (TEXT_ADDRESS is then its code)
     // The game servers of a match through the internet (wormhole.h server_list), 100 + 10 * place (from 0) + what:
     // 0 the name ("" no such place), 3 the relay's ping ("38 MS", "..." while it is measured, "---" when the relay
-    // did not answer). Asking for a ping measures them all again when the last measuring is PING_EVERY_MS old.
+    // did not answer). Asking for a ping is what measures it (ping_text): the menu asks for the chosen server's only.
     TEXT_SERVER = 100,
     TEXT_SERVER_END = 100 + 10 * 16,
 };
@@ -1223,36 +1223,37 @@ std::string page_line(const std::string& text, int n) {
     return ui_upper(lines[n]);
 }
 
-// The relays' pings for the page of the game servers: each measured in a thread of its own (wormhole::ping_ms, the
-// time a TCP connection to the relay takes to open - what every command of a match then waits for, there and back).
+// The ping of the relay of the game server the player has chosen (the page after the servers' list): the time a TCP
+// connection to the relay takes to open (wormhole::ping_ms) - what every command of a match then waits for, there
+// and back. Only the relay asked for is measured, and only when the menu asks: a connection shows the server the
+// player's address, so none is made to a server the player has not chosen. Measured in a thread, again when the
+// menu asks PING_EVERY_MS after the last time.
 constexpr DWORD PING_EVERY_MS = 10000, PING_WAIT_MS = 4000;
+struct Ping {
+    int ms = 0;      // > 0 measured, -1 no answer, 0 not measured yet
+    DWORD at = 0;    // the last measuring's start
+};
 struct Pings {
     std::mutex mu;
-    std::map<std::string, int> ms;   // by the relay's address: > 0 measured, -1 no answer; none: not measured yet
-    DWORD at = 0;
-    bool begun = false;
+    std::map<std::string, Ping> of;   // by the relay's address
 };
 std::shared_ptr<Pings> g_pings = std::make_shared<Pings>();
-std::string ping_text(const std::vector<wormhole::Server>& list, size_t place) {
+std::string ping_text(const std::string& relay) {
     std::shared_ptr<Pings> p = g_pings;
     std::lock_guard<std::mutex> l(p->mu);
     const DWORD now = GetTickCount();
-    if (!p->begun || now - p->at >= PING_EVERY_MS) {
-        p->begun = true;
-        p->at = now;
+    const auto it = p->of.find(relay);
+    if (it == p->of.end() || now - it->second.at >= PING_EVERY_MS) {
+        p->of[relay].at = now;
         wsa_start();
-        std::set<std::string> relays;
-        for (const wormhole::Server& s : list) relays.insert(s.relay);
-        for (const std::string& relay : relays)
-            std::thread([p, relay] {
-                const int ms = wormhole::ping_ms(relay, PING_WAIT_MS);
-                std::lock_guard<std::mutex> l(p->mu);
-                p->ms[relay] = ms;
-            }).detach();
+        std::thread([p, relay] {
+            const int ms = wormhole::ping_ms(relay, PING_WAIT_MS);
+            std::lock_guard<std::mutex> l(p->mu);
+            p->of[relay].ms = ms;
+        }).detach();
     }
-    const auto it = p->ms.find(list[place].relay);
-    if (it == p->ms.end()) return "...";
-    return it->second > 0 ? std::to_string(it->second) + " MS" : "---";
+    const int ms = p->of[relay].ms;
+    return ms == 0 ? "..." : ms > 0 ? std::to_string(ms) + " MS" : "---";
 }
 // The list for the page, which asks for a dozen texts a frame: read from the file once in 2 s.
 std::vector<wormhole::Server> page_servers() {
@@ -1273,7 +1274,7 @@ std::string server_text(int what) {
     if (place >= list.size()) return "";
     switch ((what - TEXT_SERVER) % 10) {
     case 0: return ui_upper(list[place].name);
-    case 3: return ping_text(list, place);
+    case 3: return ping_text(list[place].relay);
     default: return "";
     }
 }
