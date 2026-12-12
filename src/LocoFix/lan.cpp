@@ -143,6 +143,14 @@ struct Map {
     std::string path, title;
 };
 
+// A text that held a secret - the password, a code, the match key - set to zero once it is no longer needed
+// (sha256::wipe): it does not stay in the process's memory for a later dump or another program to read.
+void wipe(std::string& s) { sha256::wipe(s); }
+struct WipeAtEnd {   // on every way out of a function
+    std::string& s;
+    ~WipeAtEnd() { wipe(s); }
+};
+
 std::string trim(const std::string& s) {
     size_t a = 0, b = s.size();
     while (a < b && (s[a] == ' ' || s[a] == '\t' || s[a] == '\r' || s[a] == '\n')) ++a;
@@ -309,6 +317,14 @@ struct Game {
     wormhole::Server server;                    // the game server the player chose (wormhole.h)
     std::shared_ptr<wormhole::Meeting> meeting;   // the meeting of the moment: cancelled by LanCancel
 
+    ~Game() {   // with the hosting or the joining: its secrets
+        wipe(password);
+        wipe(code);
+        wipe(key);
+        if (internet)
+            for (std::string& a : addresses) wipe(a);   // the host's code as the page showed it
+    }
+
     void set(int st, const std::string& msg) {
         std::lock_guard<std::mutex> l(mu);
         state = st;
@@ -435,6 +451,10 @@ bool host_one(Game& g, SOCKET c, const std::string& password, const Map& map, co
     }
     g.prove(c, from);   // knows the password: its place is no longer given to a newcomer
     uint8_t ph[32], match[32], seed_b[4];
+    struct WipeMatch {   // the match key, on every way out
+        uint8_t* a;
+        ~WipeMatch() { SecureZeroMemory(a, 32); }
+    } wipe_match{match};
     lan_auth::mac(key, lan_auth::HOST, "", "", ph);
     if (!send_line(c, "WELCOME " + lan_auth::hex(ph, 32))) return false;
     lan_auth::Channel ch;   // from here on encrypted: the settings, the joiner's answer
@@ -516,7 +536,9 @@ void run_host(std::shared_ptr<Game> gp) {
     {
         std::lock_guard<std::mutex> l(g.mu);
         password = g.password, port = g.port, mi = g.map;
+        wipe(g.password);   // this thread has it now, and from here the joiners' handshakes (HostKeys)
     }
+    WipeAtEnd wipe_password{password};
     const std::vector<Map> maps = read_maps();
     if (mi < 0 || mi >= static_cast<int>(maps.size())) { g.set(LAN_FAILED, ui_text("LanNoMap", "No such map.")); return; }
     int tries = 0;   // the port ours alone; a match just ended may still hold it a moment (lan_auth::listen_exclusive)
@@ -538,6 +560,7 @@ void run_host(std::shared_ptr<Game> gp) {
     patch::log("lan: hosting on port %d (%s)", port, shown.c_str());
     auto keys = std::make_shared<HostKeys>();
     keys->password = password;
+    wipe(password);
     keys->map = maps[mi];
     DWORD refused_said = GetTickCount() - 10000;
     while (!g.closing) {
@@ -623,7 +646,9 @@ void run_join(std::shared_ptr<Game> gp) {
     {
         std::lock_guard<std::mutex> l(g.mu);
         host = g.host, password = g.password, port = g.port;
+        wipe(g.password);
     }
+    WipeAtEnd wipe_password{password};
     auto failed = [&g](const char* key, const char* english, const std::string& more = "") {
         if (!g.closing) g.set(LAN_FAILED, std::string(ui_text(key, english)) + more);
     };
@@ -655,6 +680,7 @@ void run_join(std::shared_ptr<Game> gp) {
     if (!lan_auth::random(random, sizeof random)) { failed("LanNoRandom", "No random numbers from the system."); return; }
     pake.start(password, lan_auth::PAKE_ID, random, mine);
     SecureZeroMemory(random, sizeof random);
+    sha256::wipe(password);   // the agreement has its own copy until it ends (spake2::Side)
     // an older host took one joiner at a time and could be busy with another (lan_auth::HANDSHAKE_MS at most)
     if (!send_line(s, "HELLO OL-LAN 4 " + version + " " + lan_auth::hex(mine, sizeof mine)) ||
         !read_line(s, line, lan_auth::Deadline(lan_auth::HANDSHAKE_MS + READ_MS))) {
@@ -813,7 +839,8 @@ void run_host_net(std::shared_ptr<Game> gp) {
             }
             return;
         }
-        const std::string code = wormhole_key::code(nameplate, signs);
+        std::string code = wormhole_key::code(nameplate, signs);
+        WipeAtEnd wipe_code{code};   // with this meeting, whichever way it ends
         SecureZeroMemory(signs, sizeof signs);
         {
             std::lock_guard<std::mutex> l(g.mu);
@@ -834,6 +861,7 @@ void run_host_net(std::shared_ptr<Game> gp) {
             }
             std::lock_guard<std::mutex> l(g.mu);
             g.message = ui_text(key, english);
+            for (std::string& a : g.addresses) wipe(a);   // the code that was spent
             g.addresses.assign(1, "...");
             return true;
         };
@@ -901,7 +929,9 @@ void run_join_net(std::shared_ptr<Game> gp) {
     {
         std::lock_guard<std::mutex> l(g.mu);
         code = g.code;
+        wipe(g.code);
     }
+    WipeAtEnd wipe_code{code};
     auto failed = [&g](const std::string& why) {
         if (!g.closing) g.set(LAN_FAILED, why);
     };
@@ -1086,7 +1116,8 @@ bool host(const std::string& password, const std::string& port_in, int map, int 
 bool join_net(const std::string& typed, int server = 0) {
     if (busy()) return false;
     g_result.clear();
-    const std::string code = wormhole_key::code_of(typed);
+    std::string code = wormhole_key::code_of(typed);
+    WipeAtEnd wipe_code{code};
     if (code.empty()) return refuse(ui_text("LanNetBadCode", "The code: a number and twice four signs, as 7/K3XM/9TQ4."));
     wormhole::Server chosen;
     if (!server_at(server, chosen)) return refuse(ui_text("LanNetNoSuchServer", "No such game server."));
@@ -1146,8 +1177,11 @@ bool start_match() {
         args += " --mp-seed " + std::to_string(g->seed) + " --mp-speed " + speed_text(g->match_speed) +
                 " --mp-money " + std::to_string(g->match_money);
         key = g->key;
+        wipe(g->key);
         peer = g->hosting ? g->peer : std::string();
     }
+    wipe(g_field[1]);   // the password and the code as they were typed: the match needs neither
+    wipe(g_field[4]);
     patch::log("lan: into the match");
     // the match key goes in the environment the match's game inherits, which reads it and clears it at once
     // (mp.cpp install_mp), and this game clears it as soon as the new one has started. Not on the command line: a
@@ -1160,7 +1194,7 @@ bool start_match() {
     const bool ok = restart_args(args);
     SetEnvironmentVariableA("LOCOFIX_MP_KEY", nullptr);
     SetEnvironmentVariableA("LOCOFIX_MP_PEER", nullptr);
-    SecureZeroMemory(&key[0], key.size());
+    wipe(key);
     return ok;
 }
 
@@ -1362,7 +1396,7 @@ LRESULT CALLBACK field_wndproc(HWND window, UINT m, WPARAM w, LPARAM l) {
 }
 
 void focus(uint8_t* world, int field) {
-    if (field < 0 && field >= -4) { g_field[-field].clear(); return; }
+    if (field < 0 && field >= -4) { wipe(g_field[-field]); return; }
     g_focus = field >= 1 && field <= 4 ? field : 0;
     constexpr size_t WORLD_HWND = 0x214;
     HWND window = world ? *reinterpret_cast<HWND*>(world + WORLD_HWND) : nullptr;
@@ -1450,8 +1484,10 @@ bool lan_extern(uint8_t* world, int function) {
     case EX_TEXT: sc.push_string(text_of(sc.pop_int())); break;
     case EX_HOST: {
         const int money = sc.pop_int(), speed = sc.pop_int(), map = sc.pop_int();
-        const std::string port = sc.pop_string(), password = sc.pop_string();
+        const std::string port = sc.pop_string();
+        std::string password = sc.pop_string();
         sc.push_int(host(password, port, map - 1, speed, money) ? 1 : 0);
+        wipe(password);
         break;
     }
     case EX_HOST_NET: {
@@ -1461,13 +1497,16 @@ bool lan_extern(uint8_t* world, int function) {
     }
     case EX_JOIN_NET: {
         const int server = sc.pop_int();
-        const std::string code = sc.pop_string();
+        std::string code = sc.pop_string();
         sc.push_int(join_net(code, server - 1) ? 1 : 0);
+        wipe(code);
         break;
     }
     case EX_JOIN: {
-        const std::string password = sc.pop_string(), address = sc.pop_string();
+        std::string password = sc.pop_string();
+        const std::string address = sc.pop_string();
         sc.push_int(join(address, password) ? 1 : 0);
+        wipe(password);
         break;
     }
     case EX_CANCEL: cancel(); break;
@@ -1497,6 +1536,9 @@ std::string lan_back_args(const std::string& result) {
 }
 
 void install_lan() {
+    // the fields never move in memory as they grow (none is longer than MAX_ADDRESS): a field emptied is wiped
+    // where it is, with no earlier copy of the password or the code left behind by a reallocation
+    for (std::string& f : g_field) f.reserve(MAX_ADDRESS + 1);
     patch::take_switch("--mp-back", nullptr, &g_result);
     if (!g_result.empty()) patch::log("lan: back from a match: %s", g_result.c_str());
     char spec[256] = {};

@@ -275,6 +275,8 @@ public:
         out[0] = 'S';
         std::memcpy(out + 1, mine_, ELEMENT);
         wipe(wide, sizeof wide);
+        wipe(&xb, sizeof xb);
+        wipe(&pws, sizeof pws);   // the password's point: a guess could be tested against it
         started_ = true;
     }
     // The key from the other side's message; false when that is not one (its length, its side byte, not an element
@@ -285,6 +287,10 @@ public:
         const uint8_t* theirs = in + 1;
         if (std::memcmp(theirs, mine_, ELEMENT) == 0) return false;
         point y, s, pws, k;
+        struct Wipe {   // the password's point, the shared point and what led to it, on every way out
+            point &y, &pws, &k;
+            ~Wipe() { wipe(&y, sizeof y); wipe(&pws, sizeof pws); wipe(&k, sizeof k); }
+        } wiped{y, pws, k};
         if (!element(y, theirs)) return false;
         decode(s, S());
         scalarmult(pws, s, pw_);
@@ -304,6 +310,7 @@ public:
         t.add(kb, ELEMENT);
         t.finish(key);
         wipe(kb, sizeof kb);
+        wipe(h, sizeof h);
         return true;
     }
 

@@ -10,9 +10,21 @@
 
 namespace sha256 {
 
+// Bytes that held a secret (a password, a key, what one was made of) set to zero once they are no longer needed -
+// through a volatile pointer, so the compiler does not leave the writes out as writes nothing reads.
+inline void wipe(void* p, size_t n) {
+    volatile uint8_t* b = static_cast<volatile uint8_t*>(p);
+    while (n--) *b++ = 0;
+}
+inline void wipe(std::string& s) {
+    if (!s.empty()) wipe(&s[0], s.size());
+    s.clear();
+}
+
 class Hash {
 public:
     Hash() { reset(); }
+    ~Hash() { wipe(h_, sizeof h_); wipe(block_, sizeof block_); }   // its state may be a key's (Hmac)
     void reset() {
         static const uint32_t init[8] = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
                                          0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
@@ -103,6 +115,8 @@ public:
         inner_.add(pad, 64);
         for (int i = 0; i < 64; ++i) pad[i] = k[i] ^ 0x5c;
         outer_.add(pad, 64);
+        wipe(k, sizeof k);
+        wipe(pad, sizeof pad);
     }
     void mac(const void* data, size_t n, uint8_t out[32]) const {
         Hash in = inner_;
@@ -112,6 +126,7 @@ public:
         Hash out_h = outer_;
         out_h.add(ih, 32);
         out_h.finish(out);
+        wipe(ih, sizeof ih);
     }
 
 private:
@@ -135,6 +150,9 @@ inline void hkdf(const void* key, size_t key_n, const void* salt, size_t salt_n,
         n -= k;
         block.assign(reinterpret_cast<const char*>(t), 32);
     }
+    wipe(prk, sizeof prk);
+    wipe(t, sizeof t);
+    wipe(block);
 }
 
 }   // namespace sha256

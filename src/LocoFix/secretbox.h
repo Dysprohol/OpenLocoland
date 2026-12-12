@@ -7,6 +7,8 @@
 //   a box = nonce (24 bytes) | tag (16) | the message encrypted          (PyNaCl's SecretBox.encrypt)
 #pragma once
 
+#include "sha256.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -140,6 +142,8 @@ inline std::string seal(const std::string& message, const uint8_t nonce[NONCE], 
     std::string box(reinterpret_cast<const char*>(nonce), NONCE);
     box.append(reinterpret_cast<const char*>(tag), TAG);
     box.append(c, 32, std::string::npos);
+    sha256::wipe(padded);                // the message
+    sha256::wipe(&c[0], 32);             // the tag's key
     return box;
 }
 
@@ -160,6 +164,7 @@ inline bool open(const std::string& box, const uint8_t key[KEY], std::string& ou
     std::string m(padded.size(), '\0');
     detail::xsalsa20_xor(reinterpret_cast<uint8_t*>(&m[0]), reinterpret_cast<const uint8_t*>(padded.data()), padded.size(), b, key);
     out.assign(m, 32, std::string::npos);
+    sha256::wipe(m);   // the message's other copy, and the tag's key before it
     return true;
 }
 

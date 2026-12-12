@@ -2995,6 +2995,19 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       measured every relay of the list at the first question). Checked under Wine 10.0 with a list of three whose
       relays are local listening sockets: none gets a connection while the list is shown, and only the chosen
       one's does after the click.
+  319. A match's secrets are set to zero once they are no longer needed (a review of the multiplayer, 2026-12-12):
+      they stayed in the process's memory, for a crash dump or another program of the same user to read. Wiped now
+      (`sha256::wipe`, through a volatile pointer so the compiler keeps the writes): in `spake2.h` the password's
+      point `pw*S` (a guess of the password could be tested against it), the shared point and the points that led
+      to them; in `sha256.h` a `Hash`'s state when it goes (an `Hmac`'s holds the key), the HMAC's pads and inner
+      hash, HKDF's `prk` and blocks; in `secretbox.h` the copies of a message and the tag's key; in `lan.cpp` the
+      password and the code in the hosting's or joining's `Game` as soon as its thread has taken them and in the
+      threads' own copies, the host's code of a meeting that ended, the menu's password and code fields when the
+      match starts (the fields no longer move in memory as they grow, so no earlier copy is left behind), the
+      match key's copies; in `mp.cpp` the match key once the connection's proofs are done and the records have
+      their keys. Not reached: the script engine's own copies of what the menu's fields show. Checked:
+      `test_sha256`, `test_x25519`, `test_hashcash` and `test_wormhole_crypto` (against the Python library) pass,
+      also under ASan/UBSan; under Wine a LAN match and a match through the internet connect and play as before.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

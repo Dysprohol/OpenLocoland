@@ -1173,6 +1173,9 @@ void connect_peer() {
     setsockopt(g_sock, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&wait_ms), sizeof wait_ms);
     if (g_relayed && g_hosting && !relay_host_proof()) fail("the one who came to the relay did not prove it is the game that joined");
     if (g_keyed && !g_hosting) join_proof();
+    // the match key has done its work - the relay's token, the proofs, the keys of the records (g_ch holds those):
+    // the connection is the only one of the match, so the key is not needed again
+    SecureZeroMemory(g_key, sizeof g_key);
     patch::log("mp: connected (%s%s%s), %u ms", g_hosting ? "host" : "joined", g_relayed ? ", through the relay" : "",
                g_keyed ? ", the match key proved, AES-GCM" : "", GetTickCount() - start);
 }
@@ -2627,6 +2630,7 @@ void install_mp() {
         // network match must never become a single game without a word
         g_keyed = true;
         if (!lan_auth::unhex(key, g_key, sizeof g_key)) g_key_error = "the game was started for a match without a valid key (--mp-key)";
+        if (!key.empty()) SecureZeroMemory(&key[0], key.size());
         if (!g_net) g_key_error = "the game was started with --mp-key but neither --mp-host nor --mp-join";
         if (!g_key_error.empty()) patch::log("mp: %s", g_key_error.c_str());
         g_net = true;
