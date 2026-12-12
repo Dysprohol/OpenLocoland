@@ -98,7 +98,7 @@ int main(int argc, char** argv) {
         expect(hex(out, 42), "8da4e775a563c18f715f802a063c5a31b8a11f5c5ee1879ec3454e5f3c738d2d9d201395faa4b61a96c8", "hkdf case 3");
     }
 
-    const char* const code = "7-crossover-clockwork";
+    const char* const code = "7-crossover-clockwork";   // SPAKE2's password in python-spake2's run below: any text
     const char* const py_a = "5348279b6fbd248aa9b300d7d73f3cf2655110885ef883338126dec8915ca72461";
     const char* const py_b = "5305118ee42f6e576f16e6225295027c065e3d263f04f7fb2bb6ebf85851d873db";
     const char* const py_key = "841d0abf088257226e42c1d1ea7833c681873ac5b428368587924bb78f90d96a";
@@ -185,16 +185,34 @@ int main(int argc, char** argv) {
             expect(secretbox::open(secretbox::seal(m, nonce, key), key, back) && back == m, "a round trip");
         }
     }
-    {   // codes
-        expect(wormhole_key::words(0, 0), "adroitness-aardvark", "the first words");
-        expect(wormhole_key::words(255, 255), "yucatan-zulu", "the last words");
-        expect(wormhole_key::code_of("  7-Crossover-CLOCKWORK "), "7-crossover-clockwork", "a typed code");
-        expect(wormhole_key::nameplate_of("123-a-b"), "123", "a code's nameplate");
-        for (const char* bad : {"", "7", "7-crossover", "7-crossover-clockwork-x", "x-crossover-clockwork", "7--clockwork", "7-crossover-",
-                                "-crossover-clockwork", "7-cross over-clockwork", "192.168.1.5:7790", "host-name-x", "7-cr0ssover-clockwork"})
+    {   // codes: <nameplate>/<4 signs>/<4 signs>
+        expect(std::string(wormhole_key::ALPHABET).size() == 31 && wormhole_key::SIGNS == 31, "31 signs");
+        for (const char c : std::string("0O1ILol"))
+            expect(!wormhole_key::sign(c), "a sign that reads as another is not in the alphabet");
+        {   // every sign as likely as any other: 8 bytes each, 8 bytes drawn again
+            int count[256] = {}, again = 0;
+            for (int b = 0; b < 256; ++b) {
+                const char c = wormhole_key::sign_of(static_cast<uint8_t>(b));
+                if (c) ++count[static_cast<uint8_t>(c)];
+                else ++again;
+            }
+            bool even = again == 8;
+            for (size_t i = 0; i < wormhole_key::SIGNS; ++i) even = even && count[static_cast<uint8_t>(wormhole_key::ALPHABET[i])] == 8;
+            expect(even, "sign_of: 8 bytes a sign, 8 drawn again");
+        }
+        expect(wormhole_key::code("7", "K3XM9TQ4"), "7/K3XM/9TQ4", "a code");
+        expect(wormhole_key::code_of("7/K3XM/9TQ4"), "7/K3XM/9TQ4", "a code as shown");
+        expect(wormhole_key::code_of("  7/k3xm/9tq4 "), "7/K3XM/9TQ4", "a typed code");
+        expect(wormhole_key::code_of("7-K3XM-9TQ4"), "7/K3XM/9TQ4", "typed with dashes");
+        expect(wormhole_key::code_of("7 k3xm 9tq4"), "7/K3XM/9TQ4", "typed with spaces");
+        expect(wormhole_key::code_of("123 / K3XM / 9TQ4"), "123/K3XM/9TQ4", "typed with spaces round the strokes");
+        expect(wormhole_key::nameplate_of("123/K3XM/9TQ4"), "123", "a code's nameplate");
+        for (const char* bad : {"", "7", "7/K3XM", "7/K3XM/9TQ4/2222", "X/K3XM/9TQ4", "7//9TQ4", "7/K3XM/", "/K3XM/9TQ4", "7/K3X/M9TQ4",
+                                "7/K3XMM/9TQ", "7/K3XM9TQ4", "192.168.1.5:7790", "7/K0XM/9TQ4", "7/K1XM/9TQ4", "7/KIXM/9TQ4", "7/KLXM/9TQ4",
+                                "7/KOXM/9TQ4", "7/K3XM/9TQ!", "7-crossover-clockwork", "7a/K3XM/9TQ4"})
             expect(wormhole_key::code_of(bad).empty(), bad);
-        expect(wormhole_key::code_of(std::string(40, '1') + "-a-b").size() == 44, "a nameplate of 40 digits");
-        expect(wormhole_key::code_of(std::string(41, '1') + "-a-b").empty(), "a nameplate of 41 digits");
+        expect(wormhole_key::code_of(std::string(40, '1') + "/2222/2222").size() == 50, "a nameplate of 40 digits");
+        expect(wormhole_key::code_of(std::string(41, '1') + "/2222/2222").empty(), "a nameplate of 41 digits");
     }
 
     std::printf(failures ? "%d FAILED\n" : "all passed\n", failures);

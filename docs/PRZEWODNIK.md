@@ -1756,10 +1756,12 @@ dołączający drugą.
 Nikt nie otwiera portu w routerze ani w zaporze: obie gry łączą się na zewnątrz, z serwerem spotkań, a
 potem z przekaźnikiem, który przekazuje mecz między nimi.
 - Host wybiera **INTERNET**, potem **ZAŁÓŻ GRĘ**, ustawia mapę, tempo i pieniądze, potem **ZAŁÓŻ**. Strona pokazuje
-  **TWÓJ KOD:** - liczbę i dwa słowa, na przykład `7-crossover-clockwork`. Podaj go drugiemu graczowi
-  drogą, której ufasz (rozmowa, komunikator). Hasła nie ma: kod jest hasłem, nowym dla każdej gry, i kto
+  **TWÓJ KOD:** - liczbę i dwa razy po cztery litery lub cyfry, na przykład `7/K3XM/9TQ4`. Podaj go
+  drugiemu graczowi drogą, której ufasz (rozmowa, komunikator); nie ma w nim 0, O, 1, I ani L, więc
+  żadnego znaku nie da się wziąć za inny. Hasła nie ma: kod jest hasłem, nowym dla każdej gry, i kto
   go zna, może zająć miejsce drugiego gracza.
 - Drugi gracz wybiera **INTERNET**, potem **DOŁĄCZ DO GRY**, wpisuje kod w polu **KOD:**, potem **DOŁĄCZ**.
+  Małe litery są równie dobre jak wielkie, a myślnik albo spacja między częściami - jak ukośnik.
 
 Kod wystarcza na jedną próbę. Gdy ktoś przyjdzie ze złym kodem, inną wersją albo inną mapą, strona hosta
 to napisze i pokaże nowy kod: podaj ten nowy. Sam mecz jest szyfrowany między dwiema grami kluczem
@@ -1794,7 +1796,7 @@ Po meczu obie gry wracają na stronę GRA WIELOOSOBOWA, która mówi, jak się s
   różnią; ta sama wersja OpenLocoland po obu stronach to naprawia.
 - „Host nie udowodnił, że zna hasło - to nie ta gra.” - sprawdź adres.
 - „Host zamknął połączenie.” - host anulował albo jego gra się zamknęła.
-- „Zły kod.” - któreś słowo kodu nie jest tym od hosta; host ma teraz nowy kod, poproś o niego.
+- „Zły kod.” - litery i cyfry kodu nie są tymi od hosta; host ma teraz nowy kod, poproś o niego.
 - „Pod tym kodem nie czeka żadna gra - czy kod jest dobrze wpisany, a host nadal czeka?” - pod liczbą z
   początku kodu nie czeka żaden host.
 - „Serwer spotkań nie odpowiada - czy jest połączenie z internetem?” - ten komputer nie może połączyć się

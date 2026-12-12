@@ -3,7 +3,9 @@
 // everything of it that needs no network, so tools/test_wormhole_crypto.cpp checks it natively against the Python
 // library. wormhole.cpp is the Mailbox server's side of it.
 //
-//   code       <nameplate>-<word>-<word>      the nameplate the server's, the words the host's (wormhole_words.h)
+//   code       <nameplate>/<4 signs>/<4 signs>   the nameplate the server's; the 8 signs the host's own, each drawn
+//                                                from the system's random numbers out of ALPHABET (31 signs: digits
+//                                                and capitals without 0 O 1 I L, which read alike) - 31^8, 39.6 bits
 //   key        SPAKE2 on the code, the identity the AppID (spake2.h)
 //   a body     secretbox(phase key, the message): nonce | tag | ciphertext, sent as hex
 //   phase key  HKDF-SHA256(key, no salt, info "wormhole:phase:" | SHA256(side) | SHA256(phase), 32 bytes)
@@ -12,7 +14,6 @@
 
 #include "secretbox.h"
 #include "sha256.h"
-#include "wormhole_words.h"
 
 #include <cstdint>
 #include <string>
@@ -24,10 +25,29 @@ constexpr size_t KEY = 32;
 constexpr size_t MAX_NAMEPLATE = 40;   // the server's limit on a nameplate's digits
 constexpr size_t MAX_CODE = 64;        // more than any code of ours: 40 digits would be a server's whim
 
-// The words of a code from two random bytes: the first from the odd list, the second from the even one, as the
-// `wormhole` tool's choose_words(2).
-inline std::string words(uint8_t first, uint8_t second) {
-    return std::string(wormhole_words::odd()[first]) + "-" + wormhole_words::even()[second];
+// The signs of a code's secret part: none that reads as another (0 and O, 1 and I and L are left out).
+constexpr char ALPHABET[] = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
+constexpr size_t SIGNS = sizeof ALPHABET - 1;   // 31
+constexpr size_t GROUP = 4, GROUPS = 2;         // a code's secret: two groups of four
+constexpr char SEPARATOR = '/';
+
+// A sign from a random byte, each as likely as any other: 0 when the byte is to be drawn again (248 = 8 * 31 of the
+// 256 values are taken, so none of the signs comes up more often).
+inline char sign_of(uint8_t random) { return random < 256 - 256 % SIGNS ? ALPHABET[random % SIGNS] : 0; }
+inline bool sign(char c) {
+    for (size_t i = 0; i < SIGNS; ++i)
+        if (ALPHABET[i] == c) return true;
+    return false;
+}
+
+// The code of a nameplate and GROUP * GROUPS signs: "7/K3XM/9TQ4".
+inline std::string code(const std::string& nameplate, const char* signs) {
+    std::string c = nameplate;
+    for (size_t g = 0; g < GROUPS; ++g) {
+        c += SEPARATOR;
+        c.append(signs + g * GROUP, GROUP);
+    }
+    return c;
 }
 
 inline bool digits(const std::string& s) {
@@ -37,30 +57,34 @@ inline bool digits(const std::string& s) {
     return true;
 }
 
-// What was typed, as a code: spaces off the ends, A-Z as a-z. "" when it is not one - <digits>-<letters>-<letters>.
+// What was typed, as a code: a-z as A-Z; '/', '-' or spaces between the three parts (as it was read out or written
+// down) and spaces round them. "" when it is not one - digits, then twice four signs of ALPHABET.
 inline std::string code_of(const std::string& typed) {
-    size_t a = 0, b = typed.size();
-    while (a < b && typed[a] == ' ') ++a;
-    while (b > a && typed[b - 1] == ' ') --b;
-    std::string c = typed.substr(a, b - a);
-    if (c.size() > MAX_CODE) return "";
-    int part = 0;
-    size_t in_part = 0;
-    for (char& ch : c) {
-        if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch - 'A' + 'a');
-        if (ch == '-') {
-            if (in_part == 0 || ++part > 2) return "";
-            in_part = 0;
-        } else if (part == 0 ? (ch >= '0' && ch <= '9') : (ch >= 'a' && ch <= 'z')) {
-            ++in_part;
-        } else {
-            return "";
+    if (typed.size() > MAX_CODE) return "";
+    std::string parts[1 + GROUPS];
+    size_t part = 0;
+    bool in_part = false;
+    for (char ch : typed) {
+        if (ch == ' ' || ch == SEPARATOR || ch == '-') {
+            in_part = false;
+            continue;
         }
+        if (ch >= 'a' && ch <= 'z') ch = static_cast<char>(ch - 'a' + 'A');
+        if (!in_part && !parts[0].empty() && ++part > GROUPS) return "";
+        in_part = true;
+        if (part == 0 ? !(ch >= '0' && ch <= '9') : !sign(ch)) return "";
+        parts[part] += ch;
     }
-    if (part != 2 || in_part == 0 || c.find('-') > MAX_NAMEPLATE) return "";
+    if (part != GROUPS || parts[0].size() > MAX_NAMEPLATE) return "";
+    std::string c = parts[0];
+    for (size_t g = 1; g <= GROUPS; ++g) {
+        if (parts[g].size() != GROUP) return "";
+        c += SEPARATOR;
+        c += parts[g];
+    }
     return c;
 }
-inline std::string nameplate_of(const std::string& code) { return code.substr(0, code.find('-')); }
+inline std::string nameplate_of(const std::string& code) { return code.substr(0, code.find(SEPARATOR)); }
 
 inline void subkey(const uint8_t key[KEY], const std::string& purpose, uint8_t* out, size_t n) {
     sha256::hkdf(key, KEY, "", 0, purpose.data(), purpose.size(), out, n);

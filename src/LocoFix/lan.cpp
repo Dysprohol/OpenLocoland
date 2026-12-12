@@ -34,8 +34,9 @@
 //   extern LanJoinNet(string code) 149;                     // JOIN GAME through the internet; 0: LanText(0) says why
 //
 // A match through the internet: neither game listens. The host's game takes a code
-// from a magic-wormhole Mailbox server ("7-crossover-clockwork": LanText(5), as the LAN host's address) and waits
-// there; the joiner types the code (<digits>-<word>-<word>) into a field of its own. The player chooses LAN or
+// from a magic-wormhole Mailbox server ("7/K3XM/9TQ4": the server's number and eight random signs of the game's,
+// wormhole_key.h; LanText(5), as the LAN host's address) and waits
+// there; the joiner types the code into a field of its own. The player chooses LAN or
 // INTERNET first, so what is typed is never guessed to be one or the other. The two agree on a key from the code (wormhole.cpp),
 // the host hands over the same settings, and both games start again with `--mp-relay-host <relay>` /
 // `--mp-relay-join <relay>` in place of --mp-host / --mp-join: mp.cpp meets the other game at the Transit Relay.
@@ -747,6 +748,18 @@ std::string meeting_text(const wormhole::Meeting& m, bool hosting) {
     }
 }
 
+// The secret part of a new code: each sign drawn from the system's random numbers (wormhole_key::sign_of). False: none.
+bool code_signs(char* out) {
+    for (size_t n = 0; n < wormhole_key::GROUP * wormhole_key::GROUPS;) {
+        uint8_t random[16];
+        if (!lan_auth::random(random, sizeof random)) return false;
+        for (size_t i = 0; i < sizeof random && n < wormhole_key::GROUP * wormhole_key::GROUPS; ++i)
+            if (const char c = wormhole_key::sign_of(random[i])) out[n++] = c;
+        SecureZeroMemory(random, sizeof random);
+    }
+    return true;
+}
+
 // The meeting of the moment, for LanCancel; false when the game is being closed.
 bool hold_meeting(Game& g, const std::shared_ptr<wormhole::Meeting>& m) {
     std::lock_guard<std::mutex> l(g.mu);
@@ -768,8 +781,8 @@ void run_host_net(std::shared_ptr<Game> gp) {
     patch::log("lan: hosting through the internet (the meeting server %s, the relay %s)", servers.mailbox.c_str(), servers.relay.c_str());
     // A code a meeting: one who comes with a wrong code, another version or another map spends it, and the host
     // gets a new one - from a new connection, the server gives a connection one nameplate. MAX_FAILED of them, then
-    // hosting ends and the player hosts again: a code has two words (one guess in 65536 is right), and a host that
-    // took new codes for ever would give one who only knows the nameplate as many guesses as it likes, nobody looking.
+    // hosting ends and the player hosts again: a host that took new codes for ever would give one who only knows the
+    // nameplate as many guesses as it likes, nobody looking (a guess is right once in 31^8, wormhole_key.h).
     static constexpr int MAX_FAILED = 3;   // static: MSVC wants a local constant captured by a lambda otherwise
     int failed_meetings = 0;
     for (;;) {
@@ -780,22 +793,23 @@ void run_host_net(std::shared_ptr<Game> gp) {
         } leave{g, m};
         if (!hold_meeting(g, m)) return;
         std::string nameplate, theirs, answer;
-        uint8_t pick[2];
-        if (!m->connect(servers.mailbox) || !m->allocate(nameplate) || !m->claim(nameplate) || !lan_auth::random(pick, sizeof pick)) {
+        char signs[wormhole_key::GROUP * wormhole_key::GROUPS];
+        if (!m->connect(servers.mailbox) || !m->allocate(nameplate) || !m->claim(nameplate) || !code_signs(signs)) {
             if (!g.closing) {
                 patch::log("lan: the meeting server: %s", m->said().c_str());
                 g.set(LAN_FAILED, m->why() == wormhole::NONE ? ui_text("LanNoRandom", "No random numbers from the system.") : meeting_text(*m, true));
             }
             return;
         }
-        const std::string code = nameplate + "-" + wormhole_key::words(pick[0], pick[1]);
+        const std::string code = wormhole_key::code(nameplate, signs);
+        SecureZeroMemory(signs, sizeof signs);
         {
             std::lock_guard<std::mutex> l(g.mu);
             if (g.closing) return;
             g.addresses.assign(1, ui_upper(code));
             g.state = LAN_HOSTING;
         }
-        patch::log("lan: waiting under a code (nameplate %s)", nameplate.c_str());   // the words are the secret: not logged
+        patch::log("lan: waiting under a code (nameplate %s)", nameplate.c_str());   // the signs are the secret: not logged
         // this one did not become the match: a new code (true), or after MAX_FAILED of them the end of hosting
         auto again = [&g, &failed_meetings](const char* key, const char* english) {
             patch::log("lan: %s", english);   // what the page says, in the log's language
@@ -1045,7 +1059,7 @@ bool join_net(const std::string& typed) {
     if (busy()) return false;
     g_result.clear();
     const std::string code = wormhole_key::code_of(typed);
-    if (code.empty()) return refuse(ui_text("LanNetBadCode", "The code: a number and two words, as 7-crossover-clockwork."));
+    if (code.empty()) return refuse(ui_text("LanNetBadCode", "The code: a number and twice four signs, as 7/K3XM/9TQ4."));
     cancel();
     wsa_start();
     auto g = std::make_shared<Game>();

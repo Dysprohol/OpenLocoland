@@ -1793,10 +1793,12 @@ commands the first army, the one who joined the second.
 Nobody opens a port in a router or a firewall: both games connect out, to a meeting server and then to a
 relay that passes the match between them.
 - The host chooses **INTERNET**, then **HOST GAME**, sets the map, the speed and the money, then **HOST**. The
-  page shows **YOUR CODE:** - a number and two words, for example `7-crossover-clockwork`. Tell it to the
-  other player by a way you trust (a call, a messenger). There is no password: the code is one, made
+  page shows **YOUR CODE:** - a number and twice four letters or digits, for example `7/K3XM/9TQ4`. Tell
+  it to the other player by a way you trust (a call, a messenger); it has no 0, O, 1, I or L, so none of
+  its signs can be read as another. There is no password: the code is one, made
   anew for every game, and whoever has it can take the other player's place.
 - The other player chooses **INTERNET**, then **JOIN GAME**, types the code into **CODE:**, then **JOIN**.
+  Small letters are as good as capitals, and a dash or a space between the parts as good as the stroke.
 
 A code is good for one try. When somebody comes with a wrong code, another version or another map, the
 host's page says so and shows a new code: tell that one. The match itself is encrypted between the two
@@ -1835,7 +1837,7 @@ left the match."
   two installs differ; the same version of OpenLocoland on both sides puts it right.
 - "The host did not prove it knows the password - not the game you meant." - check the address.
 - "The host closed the connection." - the host cancelled, or its game closed.
-- "Wrong code." - a word of the code is not the host's; the host has a new code now, ask for it.
+- "Wrong code." - the code's letters and digits are not the host's; the host has a new code now, ask for it.
 - "No game waits under this code - is it typed right, and is the host still waiting?" - the number at the
   code's start is not one a host waits under.
 - "The meeting server does not answer - is there a connection to the internet?" - this computer cannot

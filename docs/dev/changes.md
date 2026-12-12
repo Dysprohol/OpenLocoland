@@ -2940,6 +2940,15 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       wrong proof; a match through the internet again after it. (Made on protocol 2 with one joiner at a time; put
       onto protocol 3's host of several joiners at once on 2026-12-11 as protocol 4, each joiner's thread making its
       own SPAKE2 with the hosting's password.)
+  315. the code of a match through the internet is `<nameplate>/<4 signs>/<4 signs>`, as `7/K3XM/9TQ4`
+      (`wormhole_key.h`, `lan.cpp` `code_signs`; the maintainer of the multiplayer branch, 2026-12-11: no word list,
+      four cryptographically random signs twice, none that reads as another). The two words of the `wormhole`
+      tool's list (16 bits: one guess in 65536) and `wormhole_words.h` are gone. Each of the eight signs is drawn
+      from `BCryptGenRandom` out of 31 - the digits and capitals without 0, O, 1, I and L - a byte of 248 or more
+      drawn again, so every sign is as likely as any other: 31^8 codes, 39.6 bits, still one guess a code. The
+      joiner may type small letters, and a dash or spaces for the strokes. Checked: `tools/test_wormhole_crypto.cpp`
+      (the alphabet, the even draw, typed forms, 20 texts that are not codes), and under Wine 10.0 a match by such a
+      code through local servers.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
