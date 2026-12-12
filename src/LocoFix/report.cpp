@@ -716,7 +716,7 @@ std::string mask_addresses(const std::string& text) {
         }
     }
     // a host given by its name (JOIN GAME takes a name as well as an address): the word after these, up to the port
-    for (const char* mark : {"--mp-join ", "lan: joining ", "lan: joined "}) {
+    for (const char* mark : {"--mp-join ", "--mp-relay-host ", "--mp-relay-join ", "lan: joining ", "lan: joined "}) {
         for (size_t at = out.find(mark); at != std::string::npos; at = out.find(mark, at + 1)) {
             const size_t from = at + std::strlen(mark);
             size_t to = from;

@@ -3,11 +3,15 @@
 // go over the network.
 //
 //   Locoland.exe --no-launcher --test-map <map> --mp-army <0|1>
-//                [--mp-host <port> | --mp-join <host[:port]>] [--mp-key <64 hex>]
+//                [--mp-host <port> | --mp-join <host[:port]> | --mp-relay-host <relay:port> | --mp-relay-join <relay:port>]
+//                [--mp-key <64 hex>]
 //                [--mp-seed <n>] [--mp-speed <0.5-2.0>] [--mp-money <n>] [--mp-log <file>]
 //
 // --mp-army alone is the loopback mode: one machine, its own commands through the same queue and delay.
 // --mp-host / --mp-join: TCP to the other machine; the host plays army 0 by convention, the joiner army 1.
+// --mp-relay-host / --mp-relay-join: the same two, but each connects out to a magic-wormhole Transit Relay, which
+// glues the two connections that give it the same token: nobody listens.
+// The token comes from the match key, so these need --mp-key.
 // --mp-key: the match key of the menu's HOST GAME / JOIN GAME (lan.cpp, docs/dev/lockstep-design.md): before anything
 // else on the connection both sides prove they have it (lan_auth.h); the host takes no other connection, the joiner
 // talks to no other host. Such a match goes back to the menu's MULTIPLAYER page when it ends. Without --mp-key (by
@@ -57,6 +61,7 @@
 
 #include "patch.h"
 #include "game_loop.h"
+#include "wormhole.h"
 
 #include <algorithm>
 #include <chrono>
@@ -757,6 +762,8 @@ void execute(const Command& c, unsigned step) {
 SOCKET g_sock = INVALID_SOCKET;
 bool g_net = false;
 std::string g_host;   // --mp-join host
+std::string g_relay;   // with g_relayed: the relay's address (wormhole.h relay_url)
+bool g_relayed = false;   // --mp-relay-host / --mp-relay-join: the connection goes out to a Transit Relay
 int g_port = 0;
 bool g_hosting = false;
 bool g_keyed = false;          // --mp-key given: a match of the menu (lan.cpp), back to its page when it ends
@@ -946,9 +953,17 @@ bool host_proof(Joiner& j) {   // all of the joiner's answer is in: its proof ri
     if (ok) {
         lan_auth::mac(g_key, lan_auth::MATCH_HOST, t, "", proof);
         ok = send_to(j.s, proof, sizeof proof) && lan_auth::secret(j.mine, j.in + lan_auth::NONCE, secret) &&
-             g_ch.start(g_key, lan_auth::MATCH_KEY_HOST, lan_auth::MATCH_KEY_JOIN, secret, t, true);
+             g_ch.start(g_key, lan_auth::MATCH_KEY_HOST, lan_auth::MATCH_KEY_JOIN, lan_auth::bytes(secret, PUB) + t, true);
     }
     SecureZeroMemory(secret, sizeof secret);
+    return ok;
+}
+bool relay_host_proof() {   // the host at the relay: the one connection there is, its hello and its proof in turn
+    Joiner j;
+    j.s = g_sock;
+    const lan_auth::Deadline first(lan_auth::FIRST_MS);   // the joiner's answer is all of its handshake: FIRST_MS for it
+    const bool ok = host_hello(j) && recv_all(j.in, sizeof j.in, &first) && host_proof(j);
+    SecureZeroMemory(j.mine, sizeof j.mine);
     return ok;
 }
 void join_proof() {
@@ -968,7 +983,7 @@ void join_proof() {
     lan_auth::mac(g_key, lan_auth::MATCH_HOST, t, "", expect);
     if (!lan_auth::same(proof, expect, 32)) fail("the host did not prove it is the game you joined");
     const bool keys = lan_auth::secret(mine, their, secret) &&
-                      g_ch.start(g_key, lan_auth::MATCH_KEY_HOST, lan_auth::MATCH_KEY_JOIN, secret, t, false);
+                      g_ch.start(g_key, lan_auth::MATCH_KEY_HOST, lan_auth::MATCH_KEY_JOIN, lan_auth::bytes(secret, PUB) + t, false);
     SecureZeroMemory(mine, sizeof mine);
     SecureZeroMemory(secret, sizeof secret);
     if (!keys) fail("no keys for the match's connection (the host's key is not one, or the system has no AES-GCM)");
@@ -988,12 +1003,61 @@ std::string recv_message(const char* what, const lan_auth::Deadline* by = nullpt
     return m;
 }
 
+// --mp-relay-host / --mp-relay-join: both games connect out to the Transit
+// Relay and send it one line, `please relay <token> for side <side>`; the relay answers `ok` when the two
+// connections of one token are there, and from then on passes every byte from one to the other. The token is an
+// HMAC of the match key (it tells the relay, and one who reads the line on the way, nothing of the key); the side
+// 8 random bytes, so that the relay does not take the two for one. What follows `ok` is the match's own
+// connection, the proof of the match key first: one who took the other game's place at the relay fails it.
+//
+// A risk that stays, and comes with the Transit Relay protocol itself: the line goes to the relay as plain TCP, so
+// the relay and anyone on the way of either game read the token, and can come to the relay with it before the
+// other game does. Such a one cannot prove the match key, so it reads nothing and plays nothing - but the relay has
+// then glued the token's two connections and the real player finds nobody: the match does not start (both games
+// go back to the menu, and a new code makes a new token). Nothing worse than that: a match kept from starting.
+constexpr const char* RELAY_TOKEN = "OL-LAN-2 relay token";
+void relay_connect(DWORD start) {
+    constexpr DWORD WAIT_MS = 120000;   // the relay, and then the other game at it: it loads for a while
+    uint8_t token[32], side[8];
+    lan_auth::mac(g_key, RELAY_TOKEN, "", "", token);
+    if (!lan_auth::random(side, sizeof side)) fail("no random numbers from the system");
+    const std::string line = "please relay " + lan_auth::hex(token, sizeof token) + " for side " + lan_auth::hex(side, sizeof side) + "\n";
+    // the relay's own protocol on a TCP connection, or the same inside a WebSocket (ws://, wss://): bytes either way
+    for (;;) {
+        std::string why;
+        g_sock = static_cast<SOCKET>(wormhole::relay_socket(g_relay, 10000, why));
+        if (g_sock != INVALID_SOCKET) break;
+        patch::log("mp: the relay %s: %s", g_relay.c_str(), why.c_str());
+        if (GetTickCount() - start > 30000) fail("the relay did not answer within 30 s");
+        Sleep(500);
+    }
+    BOOL nodelay = TRUE;
+    setsockopt(g_sock, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&nodelay), sizeof nodelay);
+    patch::log("mp: at the relay, waiting for the other player");
+    if (!send_all(line.data(), static_cast<int>(line.size()))) fail("the relay closed the connection");
+    // the answer: "ok\n" once the other game is there; a line that is not it ("bad handshake", "impatient") ends the match
+    const DWORD spent = GetTickCount() - start;
+    const lan_auth::Deadline by(spent < WAIT_MS ? WAIT_MS - spent : 1);
+    std::string answer;
+    for (;;) {
+        char ch;
+        if (!by.readable(g_sock)) fail("the other player did not come to the relay within 120 s");
+        if (net_recv(&ch, 1) != 1) fail("the relay closed the connection");
+        if (ch == '\n') break;
+        if (answer.size() >= 64 || ch < 0x20 || ch > 0x7e) fail("the relay did not answer as one");
+        answer += ch;
+    }
+    if (answer != "ok") fail("the relay refused the connection");
+}
+
 void connect_peer() {
     WSADATA wsa;
     WSAStartup(MAKEWORD(2, 2), &wsa);
     const DWORD start = GetTickCount();
     if (!g_key_error.empty()) fail(g_key_error.c_str());
-    if (g_hosting) {
+    if (g_relayed) {
+        relay_connect(start);
+    } else if (g_hosting) {
         // the port ours alone, as the menu's (SO_REUSEADDR let another program bind it too); the menu's game that had
         // it a moment ago may still be ending, so a port in use is tried again for 10 s (lan_auth::listen_exclusive)
         int tries = 0;
@@ -1107,9 +1171,13 @@ void connect_peer() {
     // most, then recv_all fails and the match ends (the select before a packet waits as long)
     DWORD wait_ms = 60000;
     setsockopt(g_sock, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&wait_ms), sizeof wait_ms);
+    if (g_relayed && g_hosting && !relay_host_proof()) fail("the one who came to the relay did not prove it is the game that joined");
     if (g_keyed && !g_hosting) join_proof();
-    patch::log("mp: connected (%s%s), %u ms", g_hosting ? "host" : "joined", g_keyed ? ", the match key proved, AES-GCM" : "",
-               GetTickCount() - start);
+    // the match key has done its work - the relay's token, the proofs, the keys of the records (g_ch holds those):
+    // the connection is the only one of the match, so the key is not needed again
+    SecureZeroMemory(g_key, sizeof g_key);
+    patch::log("mp: connected (%s%s%s), %u ms", g_hosting ? "host" : "joined", g_relayed ? ", through the relay" : "",
+               g_keyed ? ", the match key proved, AES-GCM" : "", GetTickCount() - start);
 }
 
 // ---- the handshake: both machines must run the same game (docs/dev/lockstep-design.md, section 3) ----
@@ -2531,6 +2599,17 @@ void install_mp() {
         g_host = join.substr(0, colon);
         g_port = colon == std::string::npos ? lan_auth::PORT : std::atoi(join.c_str() + colon + 1);
     }
+    std::string relay;
+    const bool relay_host = patch::take_switch("--mp-relay-host", nullptr, &relay);
+    if (relay_host || patch::take_switch("--mp-relay-join", nullptr, &relay)) {
+        g_net = g_relayed = true;
+        g_hosting = relay_host;
+        g_relay = wormhole::relay_url(relay);   // tcp://host:port, ws:// or wss://; "host:port" is tcp
+        if (g_relay.empty()) {   // the game still starts in the network mode and ends at the connection with the reason
+            g_key_error = "the game was started for a match through a relay without a relay's address";
+            patch::log("mp: %s (%s)", g_key_error.c_str(), relay.c_str());
+        }
+    }
     // The menu's match key (lan.cpp), 64 hex: LOCOFIX_MP_KEY, inherited from the menu's game and cleared here at once
     // (so in no command line, nor in a game this one starts); --mp-key <key> by hand or from a tool.
     std::string key;
@@ -2551,9 +2630,15 @@ void install_mp() {
         // network match must never become a single game without a word
         g_keyed = true;
         if (!lan_auth::unhex(key, g_key, sizeof g_key)) g_key_error = "the game was started for a match without a valid key (--mp-key)";
+        if (!key.empty()) SecureZeroMemory(&key[0], key.size());
         if (!g_net) g_key_error = "the game was started with --mp-key but neither --mp-host nor --mp-join";
         if (!g_key_error.empty()) patch::log("mp: %s", g_key_error.c_str());
         g_net = true;
+    }
+    if (g_relayed && !g_keyed) {   // the relay's token is the key's: no key, no match (and never a single game instead)
+        g_keyed = true;
+        g_key_error = "the game was started for a match through a relay without its key (--mp-key)";
+        patch::log("mp: %s", g_key_error.c_str());
     }
     if (g_net && !g_keyed) {   // a match without the key takes whoever connects first, unencrypted: the tests' only
         char v[4] = {};
