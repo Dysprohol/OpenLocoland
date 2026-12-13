@@ -65,15 +65,17 @@ for each line or record.
 
 The two agree on a key from the password with CPace - the same agreement, and the same code (`cpace.h`), as a
 match through the internet makes from its code (`wormhole.cpp`): draft-irtf-cfrg-cpace-21, the cipher suite
-CPACE-X25519-SHA512 in its symmetric setting (the ordered transcript; no associated data, no session id - the two
-have nothing in common before their first messages but the password). Each side's message is 32 bytes (an X25519
-public key on the generator the password gives), its 32 random bytes from `BCryptGenRandom`.
+CPACE-X25519-SHA512 in its symmetric setting (the ordered transcript; no associated data). The session's id (the
+draft's sid) is a nonce of each side, 16 random bytes, the joiner's first: the joiner's goes with HELLO, the host's
+with its message, so the handshake has no more lines than it had. Each side's message is 32 bytes (an X25519 public
+key on the generator the password and the sid give), its 32 random bytes from `BCryptGenRandom`. A meeting through
+the internet passes its nonces in a phase of its own (`sid`) before the messages (`pake`), the larger nonce first.
 
 ```
-J -> H   HELLO OL-LAN 5 <version> <pake_J, 32 bytes>
-H -> J   PAKE <pake_H, 32 bytes>
+J -> H   HELLO OL-LAN 5 <version> <nonce_J, 16 bytes>
+H -> J   PAKE <nonce_H, 16 bytes> <pake_H, 32 bytes>
            (or ERROR protocol / ERROR version, then close)
-J -> H   PROOF <proof_J, 32 bytes>
+J -> H   PROOF <pake_J, 32 bytes> <proof_J, 32 bytes>
 H -> J   WELCOME <proof_H, 32 bytes>
            (or, after a 1 s pause, ERROR password, then close)
          -- from here on encrypted --
@@ -87,7 +89,7 @@ H -> J   GO
 The keys and proofs (`lan_auth.h`; labels are their ASCII bytes without a terminator):
 
 ```
-K         = CPace(password, CI "OL-LAN-5", pake_J, pake_H)[0..32)     the first half of its ISK; both messages are in it
+K         = CPace(password, CI "OL-LAN-5", sid nonce_J | nonce_H, pake_J, pake_H)[0..32)     the first half of its ISK
 proof_J   = HMAC-SHA256(K, "OL-LAN-5 join")
 proof_H   = HMAC-SHA256(K, "OL-LAN-5 host")
 key_H     = HMAC-SHA256(K, "OL-LAN-5 key host")     AES-256 key of the host's records
@@ -106,7 +108,9 @@ match key = HMAC-SHA256(K, "OL-LAN-5 match")
   adds the password to its message as a multiple of a fixed point; one who kept a handshake and can one day
   compute discrete logarithms (a quantum computer) needs two of them - the fixed point's, once for every match
   ever, and one message's - and then tries passwords at home at the cost of a hash each. In CPace the password
-  makes the generator, and every password tried costs a discrete logarithm of its own. It is not a post-quantum
+  makes the generator, and every password tried costs a discrete logarithm of its own - of this session alone,
+  the generator being of its sid too: what was computed against one handshake is of no use against another made
+  with the same password. It is not a post-quantum
   agreement: a short or guessable password still falls to one who can afford a logarithm a guess.
 - The host compares proof_J in constant time; a wrong one gets `ERROR password` after 1 s and the connection is
   closed. proof_H is sent only after a right proof_J, and the joiner checks it before it reads anything more.

@@ -120,17 +120,21 @@ def main(program):
     for i in range(200):   # a key agreed with the CPace written here, and not agreed on another password
         password = "%d/K3XM/9TQ4/H7WB" % i if i % 3 else hx(os.urandom(1 + i))
         random, theirs = os.urandom(32), os.urandom(32)
-        g = generator(password.encode(), APPID.encode(), b"")
-        r = field_element(password.encode(), APPID.encode(), b"")
+        sid = os.urandom(32) if i % 5 else os.urandom(i)   # two nonces; now and then none or of another length
+        g = generator(password.encode(), APPID.encode(), sid)
+        r = field_element(password.encode(), APPID.encode(), sid)
         squares += int.from_bytes(g, "little") == -A * pow(1 + 2 * r * r, P - 2, P) % P   # the map's first branch
-        mine = binascii.unhexlify(run("cpace", password, APPID, hx(random))[0])
+        mine = binascii.unhexlify(run("cpace", password, APPID, hx(sid), hx(random))[0])
         check(mine == x25519(random, g), "cpace message %d" % i)
         message = x25519(theirs, g)
-        key = isk(b"", x25519(theirs, mine), mine, b"", message, b"")[:32]
-        check(run("cpace", password, APPID, hx(random), hx(message))[1] == hx(key), "cpace key %d" % i)
-        message = x25519(theirs, generator(b"another", APPID.encode(), b""))
-        key = isk(b"", x25519(theirs, mine), mine, b"", message, b"")[:32]
-        check(run("cpace", password, APPID, hx(random), hx(message))[1] != hx(key), "cpace wrong password %d" % i)
+        key = isk(sid, x25519(theirs, mine), mine, b"", message, b"")[:32]
+        check(run("cpace", password, APPID, hx(sid), hx(random), hx(message))[1] == hx(key), "cpace key %d" % i)
+        message = x25519(theirs, generator(b"another", APPID.encode(), sid))
+        key = isk(sid, x25519(theirs, mine), mine, b"", message, b"")[:32]
+        check(run("cpace", password, APPID, hx(sid), hx(random), hx(message))[1] != hx(key), "cpace wrong password %d" % i)
+        message = x25519(theirs, generator(password.encode(), APPID.encode(), sid + b"x"))
+        key = isk(sid + b"x", x25519(theirs, mine), mine, b"", message, b"")[:32]
+        check(run("cpace", password, APPID, hx(sid), hx(random), hx(message))[1] != hx(key), "cpace another session %d" % i)
     check(40 < squares < 160, "both branches of the map were taken (%d of 200 the first)" % squares)
 
     for n in [0, 1, 15, 16, 17, 31, 32, 33, 63, 64, 65, 127, 128, 129, 1000, 5000]:   # PyNaCl's boxes

@@ -6,8 +6,10 @@
 //   code       <nameplate>/<4 signs>/<4 signs>/<4 signs>   the nameplate the server's; the 12 signs the host's own, each drawn
 //                                                from the system's random numbers out of ALPHABET (31 signs: digits
 //                                                and capitals without 0 O 1 I L, which read alike) - 31^12, 59.5 bits
-//   key        CPace on the code, the identity the AppID (cpace.h) - the one step that is not the `wormhole` tool's,
-//              which agrees its key with SPAKE2: the Mailbox server passes either, a message it cannot read
+//   sid        a random nonce of each side (phase "sid"), the larger first: the session's id
+//   key        CPace on the code, the identity the AppID, the sid (cpace.h; phase "pake") - the two steps that are
+//              not the `wormhole` tool's, which agrees its key with SPAKE2: the Mailbox server passes any phase,
+//              messages it does not read
 //   a body     secretbox(phase key, the message): nonce | tag | ciphertext, sent as hex
 //   phase key  HKDF-SHA256(key, no salt, info "wormhole:phase:" | SHA256(side) | SHA256(phase), 32 bytes)
 //   a subkey   HKDF-SHA256(key, no salt, info the purpose)

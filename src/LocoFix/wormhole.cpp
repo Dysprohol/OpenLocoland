@@ -62,7 +62,7 @@ constexpr unsigned ANSWER_MS = 15000;    // the server's answer to a command; th
 constexpr unsigned PING_MS = 20000;      // while a step waits for the other side: the connection kept in use
 constexpr size_t MAX_MESSAGE = 16384;    // a message of the server: more is not one of this protocol
 constexpr size_t MAX_LINE = 512;         // the application's line (lan.cpp's SETTINGS)
-constexpr size_t MAX_PAKE = 256;         // the first message's body, as hex: {"cpace_v1": "<64 hex>"} is 160
+constexpr size_t MAX_PAKE = 256;         // the first two messages' bodies, as hex: {"cpace_v1": "<64 hex>"} is 160
 constexpr size_t MAX_EVENTS = 64;        // the server's messages not yet read by a step: a meeting has a dozen in all
 
 std::wstring widen(const std::string& s) { return std::wstring(s.begin(), s.end()); }   // ASCII
@@ -702,9 +702,9 @@ struct Meeting::Impl {
                 // message counts, the server may send one twice
                 if (from == side && plain(ph, 32)) echoed.insert(ph);
                 if (from != side && plain(from, 64) && their_side.empty()) their_side = from;
-                // only the three phases a meeting has are kept (one who knows the nameplate alone can add as many
+                // only the four phases a meeting has are kept (one who knows the nameplate alone can add as many
                 // messages of any phase as the server lets it)
-                if (from == their_side && (ph == "pake" || ph == "version" || ph == "0") && body.size() <= 2 * MAX_MESSAGE && !theirs.count(ph))
+                if (from == their_side && (ph == "sid" || ph == "pake" || ph == "version" || ph == "0") && body.size() <= 2 * MAX_MESSAGE && !theirs.count(ph))
                     theirs[ph] = body;
                 if (!type && theirs.count(phase)) return true;
                 continue;
@@ -864,21 +864,29 @@ bool Meeting::claim(const std::string& nameplate) {
 bool Meeting::agree(const std::string& code, const std::string& game, unsigned wait_ms, std::string& their_game) {
     Impl& p = *p_;
     cpace::Side pake;
-    uint8_t random[cpace::RANDOM], mine[cpace::MESSAGE];
-    if (!lan_auth::random(random, sizeof random)) return p.fail(NO_SERVER, "no random numbers from the system");
-    pake.start(code, wormhole_key::APPID, random, mine);
+    uint8_t random[cpace::RANDOM], mine[cpace::MESSAGE], nonce[cpace::NONCE];
+    if (!lan_auth::random(random, sizeof random) || !lan_auth::random(nonce, sizeof nonce)) return p.fail(NO_SERVER, "no random numbers from the system");
+    std::string json, element, their_nonce, bad;
+    mod_json::Value v;
+    // The session's id first: a nonce each, in the clear - the key agreement's generator is of it, so what one who
+    // kept this meeting may one day compute against it is of no use against another (cpace.h).
+    if (!p.add("sid", wormhole_key::hex("{\"sid_v1\": \"" + sha256::hex(nonce, sizeof nonce) + "\"}"))) return false;
+    if (!p.wait(nullptr, "sid", wait_ms, nullptr)) return false;
+    // the other side is there: from now on its messages come at once
+    const std::string my_nonce = lan_auth::bytes(nonce, sizeof nonce);
+    // the two messages read before the other side has proved it knows the code: no longer than they have to be
+    if (p.theirs["sid"].size() > MAX_PAKE || !wormhole_key::unhex(p.theirs["sid"], json) || !mod_json::read(json, "sid", v, bad) ||
+        !wormhole_key::unhex(text_of(v, "sid_v1"), their_nonce) || their_nonce.size() != cpace::NONCE || their_nonce == my_nonce)
+        return p.fail(NOT_GAME, "the other side's first message is not a session's id");
+    pake.start(code, wormhole_key::APPID, cpace::ordered_sid(my_nonce, their_nonce), random, mine);
     SecureZeroMemory(random, sizeof random);
     const std::string mine_json = "{\"cpace_v1\": \"" + sha256::hex(mine, sizeof mine) + "\"}";
     if (!p.add("pake", wormhole_key::hex(mine_json))) return false;
-    if (!p.wait(nullptr, "pake", wait_ms, nullptr)) return false;
-    // the other side is there: from now on its messages come at once
-    std::string json, element;
-    mod_json::Value v;
-    std::string bad;
-    // the one message read before the other side has proved it knows the code: no longer than it has to be
+    if (!p.wait(nullptr, "pake", ANSWER_MS, nullptr)) return false;
+    v = mod_json::Value();
     if (p.theirs["pake"].size() > MAX_PAKE || !wormhole_key::unhex(p.theirs["pake"], json) || !mod_json::read(json, "pake", v, bad) || !wormhole_key::unhex(text_of(v, "cpace_v1"), element) ||
         !pake.finish(reinterpret_cast<const uint8_t*>(element.data()), element.size(), p.key))
-        return p.fail(NOT_GAME, "the other side's first message is not a key agreement's");
+        return p.fail(NOT_GAME, "the other side's second message is not a key agreement's");
     p.have_key = true;
     if (!p.add_sealed("version", "{\"app_versions\": {\"ol\": 1, \"game\": " + json_string(game) + "}}")) return false;
     if (!p.wait(nullptr, "version", ANSWER_MS, nullptr)) return false;
