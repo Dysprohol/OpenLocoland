@@ -3033,6 +3033,26 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       internet's JOIN GAME: 0 after BACK or another button; the code an internet host is shown (read off the
       screen): 8 while shown, 0 right after CANCEL. A LAN match and one through the internet play as before. Not
       looked for: the password while the page shows it (6 copies, all in use), the window's messages of the keys.
+  321. a connection lost in the middle of a network match is made again (`mp.cpp`, lockstep-design.md section 12;
+      protocol 8). Until now any break - a cable, Wi-Fi changed for another network, a relay that dropped the pair -
+      ended the match for both ("The other player left the match."), though both games still held the same match,
+      each standing at a turn's edge. Now: a failed send or receive, or a turn's packet 5 s overdue, starts a
+      recovery on both sides; each connects again the way the match first did - the host listens again, the joiner
+      connects, or both go to the relay - with a recovery key made at the first connection's proof (HMAC of the
+      match key over that connection's X25519 secret and transcript), which gives the relay's token, the proofs
+      and new record keys; then each says which turn's packet it needs (`RESUME`) and gets the missing ones again
+      (the last 64 turns' are kept), and the match goes on. The tries: at once, then after 2, 4, 8, 16, 32 and
+      64 s (a public relay limits how often one may come), all within 180 s; a try that did not get out at all
+      (no network on this side: the name not found, nothing answered) is not counted and the next comes after the
+      same wait; one try's connection and the lookup of the relay's name get 3 s each (the lookup on its own
+      thread, beside a connection to the address kept from the match's start), so that this loop does not stand
+      20 s in the system's own wait, and a refusal counts only when the name was found (a NAT without its network
+      refuses by itself). A game that leaves on purpose says so first (`BYE`), so the other ends at once as before; a game
+      that was killed sends none, and the other gives up after its tries ("The connection to the other player was
+      lost.", `LanConnectionLost`). While it lasts a small window says what happens and has a button to leave
+      (`MpLost`, `MpLostTry`, `MpLostWait`, `MpLostLeave`; cs, de, hu and pl). Not made again: a connection lost
+      after the match is decided, and one after ten recoveries of a match. `wormhole::relay_socket` tells whether
+      the relay was reached. Tests: `LOCOFIX_MP_DROPTEST=<step>[,1]`.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

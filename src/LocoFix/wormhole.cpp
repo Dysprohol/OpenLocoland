@@ -20,9 +20,11 @@
 #include <winhttp.h>
 #include <ws2tcpip.h>
 
+#include <algorithm>
 #include <atomic>
 #include <condition_variable>
 #include <cstdio>
+#include <cstring>
 #include <deque>
 #include <functional>
 #include <map>
@@ -314,21 +316,32 @@ bool valid_mailbox(const std::string& url) {
     return crack(url, a) && a.scheme != "tcp";
 }
 
-// A TCP connection to host:port within wait_ms; INVALID_SOCKET none. took_ms: the connect alone (not the name's lookup).
-SOCKET tcp_connect(const std::string& host, int port, unsigned wait_ms, double* took_ms = nullptr) {
-    WSADATA wsa;
-    WSAStartup(MAKEWORD(2, 2), &wsa);
-    addrinfo hints = {}, *res = nullptr;
-    hints.ai_family = AF_INET;
-    hints.ai_socktype = SOCK_STREAM;
-    if (getaddrinfo(host.c_str(), std::to_string(port).c_str(), &hints, &res) != 0 || !res) return INVALID_SOCKET;
+// A TCP connection to host:port within wait_ms (the name's lookup and the connection each); INVALID_SOCKET none.
+// took_ms: the connect alone (not the name's lookup). refused (when given): the host answered and refused the
+// connection (it was reached).
+// The lookup runs on its own thread, because getaddrinfo cannot be given a time and takes about 20 s without a
+// network - which a connection made again in a match (mp.cpp) cannot spend on every try. The address a name gave is
+// kept after a connection to it worked, and such a connection goes to the kept address at once while the name is
+// looked up beside it; a lookup that gives another address is followed. "Refused" is believed only when the lookup
+// worked too: a NAT without its network answers a connection with a reset of its own (seen with VMware's), which
+// looks like the host's refusal, while the name is then not found.
+struct Lookup {
+    std::mutex lock;
+    std::condition_variable changed;
+    bool done = false, ok = false;
+    sockaddr_in to = {};
+};
+std::mutex g_resolved_lock;
+std::map<std::string, sockaddr_in> g_resolved;
+SOCKET connect_within(const sockaddr_in& to, unsigned wait_ms, double* took_ms, bool& refused) {
+    refused = false;
     SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     u_long nonblocking = 1;
     ioctlsocket(s, FIONBIO, &nonblocking);
     LARGE_INTEGER freq, t0, t1;
     QueryPerformanceFrequency(&freq);
     QueryPerformanceCounter(&t0);
-    bool ok = connect(s, res->ai_addr, static_cast<int>(res->ai_addrlen)) == 0;
+    bool ok = connect(s, reinterpret_cast<const sockaddr*>(&to), sizeof to) == 0;
     if (!ok && WSAGetLastError() == WSAEWOULDBLOCK) {
         fd_set w, e;
         FD_ZERO(&w);
@@ -337,13 +350,70 @@ SOCKET tcp_connect(const std::string& host, int port, unsigned wait_ms, double* 
         FD_SET(s, &e);
         timeval tv = {static_cast<long>(wait_ms / 1000), static_cast<long>(wait_ms % 1000) * 1000};
         ok = select(0, nullptr, &w, &e, &tv) > 0 && FD_ISSET(s, &w);
+        int error = 0, size = sizeof error;
+        if (!ok && getsockopt(s, SOL_SOCKET, SO_ERROR, reinterpret_cast<char*>(&error), &size) == 0) refused = error == WSAECONNREFUSED;
+    } else if (!ok) {
+        refused = WSAGetLastError() == WSAECONNREFUSED;
     }
     QueryPerformanceCounter(&t1);
-    freeaddrinfo(res);
     if (!ok) { closesocket(s); return INVALID_SOCKET; }
     nonblocking = 0;
     ioctlsocket(s, FIONBIO, &nonblocking);
     if (took_ms) *took_ms = static_cast<double>(t1.QuadPart - t0.QuadPart) * 1000.0 / static_cast<double>(freq.QuadPart);
+    return s;
+}
+SOCKET tcp_connect(const std::string& host, int port, unsigned wait_ms, double* took_ms = nullptr, bool* refused = nullptr) {
+    bool refused_here = false;
+    if (!refused) refused = &refused_here;
+    *refused = false;
+    WSADATA wsa;
+    WSAStartup(MAKEWORD(2, 2), &wsa);
+    const std::string name = host + ":" + std::to_string(port);
+    const auto lookup = std::make_shared<Lookup>();
+    std::thread([lookup, host, port] {
+        addrinfo hints = {}, *res = nullptr;
+        hints.ai_family = AF_INET;
+        hints.ai_socktype = SOCK_STREAM;
+        const bool ok = getaddrinfo(host.c_str(), std::to_string(port).c_str(), &hints, &res) == 0 && res;
+        std::lock_guard<std::mutex> lock(lookup->lock);
+        if (ok) std::memcpy(&lookup->to, res->ai_addr, (std::min)(static_cast<size_t>(res->ai_addrlen), sizeof lookup->to));
+        if (res) freeaddrinfo(res);
+        lookup->ok = ok;
+        lookup->done = true;
+        lookup->changed.notify_all();
+    }).detach();
+    const DWORD start = GetTickCount();
+    const auto looked_up = [&](sockaddr_in& to) {   // within what is left of wait_ms
+        const DWORD spent = GetTickCount() - start;
+        std::unique_lock<std::mutex> lock(lookup->lock);
+        lookup->changed.wait_for(lock, std::chrono::milliseconds(spent < wait_ms ? wait_ms - spent : 0), [&] { return lookup->done; });
+        if (lookup->done && lookup->ok) to = lookup->to;
+        return lookup->done && lookup->ok;
+    };
+    sockaddr_in kept = {}, to = {};
+    bool have = false;
+    {
+        std::lock_guard<std::mutex> lock(g_resolved_lock);
+        const auto it = g_resolved.find(name);
+        if (it != g_resolved.end()) { kept = it->second; have = true; }
+    }
+    SOCKET s = INVALID_SOCKET;
+    if (have) {
+        to = kept;
+        s = connect_within(kept, wait_ms, took_ms, *refused);
+        if (s == INVALID_SOCKET) {
+            if (!looked_up(to)) { *refused = false; return INVALID_SOCKET; }
+            if (to.sin_addr.s_addr == kept.sin_addr.s_addr) return INVALID_SOCKET;
+            s = connect_within(to, wait_ms, took_ms, *refused);   // the name has another address now
+        }
+    } else {
+        if (!looked_up(to)) return INVALID_SOCKET;
+        s = connect_within(to, wait_ms, took_ms, *refused);
+    }
+    if (s != INVALID_SOCKET) {
+        std::lock_guard<std::mutex> lock(g_resolved_lock);
+        g_resolved[name] = to;
+    }
     return s;
 }
 
@@ -489,12 +559,16 @@ int ping_ms(const std::string& url, unsigned wait_ms) {
     return best < 0 ? -1 : static_cast<int>(best + 0.5) > 0 ? static_cast<int>(best + 0.5) : 1;
 }
 
-uintptr_t relay_socket(const std::string& relay, unsigned wait_ms, std::string& why) {
+uintptr_t relay_socket(const std::string& relay, unsigned wait_ms, std::string& why, bool* reached) {
+    bool reached_here = true;
+    if (!reached) reached = &reached_here;
+    *reached = true;
     Address a;
     if (!crack(relay, a)) { why = "the relay's address is not one"; return static_cast<uintptr_t>(INVALID_SOCKET); }
     if (a.scheme == "tcp") {
-        const SOCKET s = tcp_connect(a.host, a.port, wait_ms);
-        if (s == INVALID_SOCKET) why = "the relay did not answer";
+        bool refused = false;
+        const SOCKET s = tcp_connect(a.host, a.port, wait_ms, nullptr, &refused);
+        if (s == INVALID_SOCKET) { why = refused ? "the relay refused the connection" : "the relay did not answer"; *reached = refused; }
         return static_cast<uintptr_t>(s);
     }
     auto b = std::make_shared<Bridge>();
@@ -514,6 +588,9 @@ uintptr_t relay_socket(const std::string& relay, unsigned wait_ms, std::string& 
     if (!WinHttpSetOption(request, WINHTTP_OPTION_UPGRADE_TO_WEB_SOCKET, nullptr, 0) ||
         !WinHttpSendRequest(request, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
         !WinHttpReceiveResponse(request, nullptr)) {
+        const DWORD error = GetLastError();   // no name, no connection, no answer in time: the relay was not reached
+        *reached = !(error == ERROR_WINHTTP_NAME_NOT_RESOLVED || error == ERROR_WINHTTP_CANNOT_CONNECT || error == ERROR_WINHTTP_TIMEOUT);
+        SetLastError(error);
         why = last_error("the relay did not answer");
     } else if (!WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &status, &size,
                                     WINHTTP_NO_HEADER_INDEX) || status != 101) {

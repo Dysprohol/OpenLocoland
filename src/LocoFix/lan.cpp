@@ -1057,6 +1057,7 @@ std::string result_text() {
         {"The match ended in a draw.", "LanMatchDraw"},
         {"You left the match.", "LanMatchLeft"},
         {"The other player left the match.", "LanOtherLeft"},
+        {"The connection to the other player was lost.", "LanConnectionLost"},
     };
     for (const auto& e : ends)
         if (g_result == e[0]) return ui_text(e[1], e[0]);

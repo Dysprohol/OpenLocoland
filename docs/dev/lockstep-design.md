@@ -176,7 +176,7 @@ The messages (`Hello` 168 bytes, `PacketHead` 20, `Command` 60 with its `Arg`s o
 u32) go as they lie in memory: little-endian, floats IEEE 754, every gap a field of its own; `static_assert`s in
 `mp.cpp` pin the sizes and offsets, so another compiler cannot change the bytes on the wire.
 
-Then both send `Hello` (protocol 7; the host's echoes come before it, section 5): the army, the hashes of
+Then both send `Hello` (protocol 8; the host's echoes come before it, section 5): the army, the hashes of
 LocoFix.dll, Locoland.exe, `objects.res`, the merged mods (`mods\.merged\`), the map file, its script, all
 `maps\script\*.lgc`, the logic of the script as the game compiled it (below), the language code (only told, not
 compared), the seed, the speed, whether it hosts, and the money. Any difference ends the game with a message naming
@@ -265,8 +265,10 @@ destroyed. Commands and the hash name objects by these numbers.
   is never waited for; a slower one makes the turns wait. The other machine is at most DELAY turns ahead, so a
   packet for a turn before the one waited for or more than DELAY + 1 turns ahead ends the match. Until protocol 7
   a turn waited for the other machine's packet of the same turn, whatever DELAY: every turn took the network's
-  one-way time on top of its 64 ms. A turn whose packet has not come 60 s after it began to wait ends the match:
-  chat lines in between, or a record sent a byte at a time, do not make the wait longer (`turn_deadline`).
+  one-way time on top of its 64 ms. A turn whose packet has not come 5 s after it began to wait takes the connection
+  as lost and makes it again (section 12); where it cannot be made again - the match is decided, or ten recoveries
+  are used up - the wait is 60 s and ends the match. Chat lines in between, or a record sent a byte at a time, do
+  not make the wait longer (`turn_deadline`).
 - **The simulation's pace is apart from the picture** (`run_steps` in place of `GameWorld_Run`): a wall-clock
   accumulator decides how many 16 ms steps are due in a frame, 1 to 4; only the first pass of the frame draws.
   Before a pass that starts a turn, the other machine's packet is checked without waiting; when it is not there
@@ -426,8 +428,74 @@ an F1 while the line is open is left to the line, as the chat takes the keys fir
 
 ## 11. The end of a match
 
-A match ends with a result (section 8), when the other player leaves, when a turn waits 60 s, when a packet breaks
-the rules (section 6) or when the handshake disagrees. A match started from the menu then starts the game again at
+A match ends with a result (section 8), when the other player leaves (it says so: `BYE`, section 12), when a lost
+connection does not come back (section 12), when a packet breaks the rules (section 6) or when the handshake
+disagrees. A match started from the menu then starts the game again at
 the MULTIPLAYER page with how it ended: "You won the match.", "You lost the match.", "The match ended in a draw.",
-"You left the match.", "The other player left the match." (translated by the language pack, `Lan*` keys in
-`[Editor]`), or the reason in English. A match started by hand ends with a message box.
+"You left the match.", "The other player left the match.", "The connection to the other player was lost."
+(translated by the language pack, `Lan*` keys in `[Editor]`), or the reason in English. A match started by hand ends with a message box.
+
+## 12. A connection lost in the middle of a match
+
+A connection that breaks does not end the match while both games still run. Each stands at a turn's edge, waiting
+for the other's packet (section 5): the two simulations hold the same match, at most DELAY turns apart, and nothing
+of the state has to travel. So both make the connection again and the match goes on from the turn it stood at. A game
+that was closed or crashed cannot come back - the engine cannot save its state (section 9).
+
+**Lost, or left.** The connection is lost when a send or a receive fails (closed, reset) or when a turn's packet is
+5 s overdue (`LOST_MS`: a packet goes every 64 ms, so that long means a cable, a network that changed, a machine
+asleep). A game that leaves on purpose - the Esc menu's way out, its window closed, the end screen left, any end
+`fail()` gives - first sends `BYE` (a `PacketHead` with `BYE_MAGIC`), and the other ends at once with "The other
+player left the match." A game that was killed sends none: the other tries to connect again until its tries are
+used up. A wrong guess (the other machine only stood for 5 s) costs a connection made again, not the match. Not
+made again: a connection lost once the match is decided (`pvp_result`: each game shows its own end), and one after
+ten recoveries of one match (`MAX_RECOVERIES`) - those end the match as before.
+
+**The recovery key.** At the first connection's proof both sides compute
+
+```
+recovery key = HMAC-SHA256(match key, "OL-LAN-2 match recovery" | X25519 secret | T)
+```
+
+and once that connection stands it takes the match key's place in memory (the match key itself is wiped, as before).
+A connection made again goes the same way as the first, with this key: its token at the relay
+(`HMAC(recovery key, "OL-LAN-2 relay token")` - not the first connection's, which went to the relay in the clear),
+the two proofs, and the records' keys from a new X25519 pair (records count from 0 again under new keys). Nobody
+who saw the first token knows the next before it is used. The key is one for the whole match, not a new one after
+every recovery: a connection that broke between the two proofs would leave the games with different keys, and they
+would never meet again. The Transit Relay takes a token again - it only keeps who waits now (its `server_state.py`;
+tried 2026-12-12 on transit.magic-wormhole.io and relay.mw.leastauthority.com: a token works after a lonely wait
+that was dropped, and after a pair that ended). A game's `side` at the relay is one for the process, so the relay
+never glues a game to its own connection that broke unseen and still waits there; the other game may be glued to
+such a one - its proof then fails within 5 s, both come again, and the dead connection is used up.
+
+**The tries.** The first try comes at once, the next after 2, 4, 8, 16, 32 and 64 s (`RETRY_WAITS_S`: a public relay
+limits how often one may come); the try after the 64 s is the last. Only a try that reached the other end and failed
+there counts and makes the wait longer: the relay or the host refused, closed, or glued the game to a stranger whose
+proof failed. A try that did not get out - the name not found, nothing answered the connection: no network on this
+side - is not counted, and the next comes after the last wait again (2 s when no try has counted yet). So that
+this loop stays quick, one try's connection gets 3 s (`AGAIN_CONNECT_MS`; the system's own wait is about 20 s), and
+a relay's name is looked up on a thread of its own with the same 3 s (`getaddrinfo` takes no time limit and stands
+about 20 s without a network): `tcp_connect` keeps the address of a connection that worked and connects to it at
+once, with the lookup beside it. The lookup also says whether a refusal is the relay's: a NAT that lost its network
+answers a connection with a reset of its own (seen with VMware's NAT), which alone would count as a try that got
+out; a refusal with the name not found is a try that did not get out. A try that reached the relay, or the
+host's listening, waits there for the other game; all of it ends 180 s after the recovery began (`RECOVER_MS`).
+In a LAN match the host listens on its port again and the joiner connects to the same address.
+
+**Where the match stands.** The first record each way of a connection made again is `RESUME`: `need`, the first
+turn of the other's packets this game has not got, and `next`, the turn after the last it sent. Each then sends the
+other's missing packets again, as they went (the last 64 turns' are kept, `g_sent`; the other can be 2 * DELAY + 2
+turns back at most), and the turn that waited goes on. A `need` or `next` that cannot be (beyond what was sent or
+kept) ends the match. Chat lines on their way when the connection broke are not sent again.
+
+**On the screen.** The game's thread stands in the step that needs the packet, as it does for a late one, and the
+picture with it; the connection is made on a thread of its own. A small window over the game's says "The connection
+to the other player was lost.", the try under way or the seconds to the next (`MpLost`, `MpLostTry`, `MpLostWait`),
+and has a button to leave the match (`MpLostLeave`); the game's keys and clicks are dropped meanwhile. In exclusive
+full screen the window may not show; the match waits all the same.
+
+**The log.** `logs\mp.txt`: `LOST step <n>: <why>`, a `RECOVER try <n> at <ms>: <why> - the next in <s> s` for each
+failed try ("did not get out, not counted" when so), `RESUME mine need .. next .., theirs ..: <n> packets sent again`
+and `RESUMED step <n> after <ms>`. Tests: `LOCOFIX_MP_DROPTEST=<step>` closes the connection on this side at that
+step; `<step>,1` sends a `BYE` there instead.

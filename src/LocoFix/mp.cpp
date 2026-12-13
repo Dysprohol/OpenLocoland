@@ -64,6 +64,7 @@
 #include "wormhole.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
@@ -791,6 +792,45 @@ int evil_test();   // LOCOFIX_MP_EVILTEST (tests, below)
 unsigned evil_step();
 constexpr uint32_t MAGIC = 0x4c4f434d;   // "MCOL"
 
+// ---- a connection lost in the middle of a match (docs/dev/lockstep-design.md section 12) ----
+// The two games still hold the same match: each stands at a turn's edge, waiting for the other's packet. So a
+// connection that breaks - closed, reset, or silent for LOST_MS - ends no match: both connect again (recover) and
+// each sends the turns' packets the other has not got (resume). Only a game that says it leaves (BYE) ends it at
+// once.
+constexpr uint32_t BYE_MAGIC = 0x4559424d;      // "MBYE": this game leaves the match, the other need not wait for it
+constexpr uint32_t RESUME_MAGIC = 0x5352424d;   // "MBRS": the first record each way of a connection made again
+constexpr DWORD LOST_MS = 5000;                 // a turn's packet that long overdue: the connection is taken as lost
+constexpr unsigned MAX_RECOVERIES = 10;         // in one match; after them a lost connection ends it, as before
+constexpr unsigned KEEP_TURNS = 64;             // this side's packets kept to send again (the other is 2 * DELAY + 2 back at most)
+// The tries of one recovery: the first at once, then after 2, 4, 8, 16, 32 and 64 s (a relay limits how often one may
+// come); the try after the 64 s is the last. A try that reached the relay or listens waits for the other game until
+// RECOVER_MS from the recovery's start.
+constexpr DWORD RETRY_WAITS_S[] = {2, 4, 8, 16, 32, 64};
+constexpr unsigned RETRIES = sizeof RETRY_WAITS_S / sizeof RETRY_WAITS_S[0];
+constexpr DWORD RECOVER_MS = 180000;
+// One try's connection (to the relay or to the host) gets this long: without a network nothing answers, and the
+// system's own wait (about 20 s) would make the loop of tries that do not get out that slow.
+constexpr DWORD AGAIN_CONNECT_MS = 3000;
+struct Retry { std::string why; };   // thrown by fail() on the recovery's thread: this try did not work
+// A try that did not get out: the relay or the host was not reached at all - no network on this side, its name not
+// found, nothing answered the connection. No relay counted such a try, so it is not one of the RETRIES and the next
+// comes after the same wait as this one; only a try that reached the other end and failed there makes the wait longer.
+bool g_unreached = false;
+struct Fatal { std::string why; };   // thrown there too: the match cannot go on (the other game resumes another match)
+DWORD g_recover_thread = 0;          // the thread of a recovery under way
+bool g_again = false;                // connect_peer makes the match's connection again
+DWORD g_again_by = 0;                // ... and may wait for the other game until then (GetTickCount)
+bool g_resumable = false;            // the handshake is done: from now a lost connection is made again
+unsigned g_recoveries = 0;
+const char* g_lost = nullptr;        // the connection is lost (why) and not yet made again
+bool g_bye_sent = false;
+unsigned g_recv_next = 0;            // the turn of the other machine's next packet (they come in order)
+std::map<unsigned, std::string> g_sent;   // turn -> this machine's packet of it as it was sent (the last KEEP_TURNS)
+uint8_t g_recovery_key[lan_auth::KEY];    // from the first connection's proof: the key of the connections made again
+DWORD ms_until(DWORD by, DWORD now) { return static_cast<int32_t>(by - now) > 0 ? by - now : 1; }
+bool g_dragging = false;             // the window is being moved by its title bar (drag_message, below)
+bool recoverable() { return g_resumable && !g_match_over && g_recoveries < MAX_RECOVERIES; }
+
 // Every byte of the match goes through these three.
 int net_send(const char* p, int n) { return send(g_sock, p, n, 0); }
 int net_recv(char* p, int n) { return recv(g_sock, p, n, 0); }
@@ -891,7 +931,18 @@ std::string lan_back_args(const std::string& result);   // lan.cpp
 std::string match_result_text();   // below: how a decided match ended for this side ("" when it is not decided)
 namespace {
 
+// This game leaves the match and says so (once): the other one ends at once instead of waiting for a connection
+// to come back.
+void send_bye() {
+    if (g_sock == INVALID_SOCKET || !g_resumable || g_lost || g_bye_sent) return;
+    g_bye_sent = true;
+    const PacketHead bye = {BYE_MAGIC, 0, 0, 0, 0};
+    send_message(&bye, sizeof bye);
+}
+
 void fail(const char* why) {
+    if (g_recover_thread && GetCurrentThreadId() == g_recover_thread) throw Retry{why};   // a try of the recovery
+    send_bye();
     patch::log("mp: %s - the game ends", why);
     if (g_log) { std::fprintf(g_log, "END %s\n", why); std::fflush(g_log); }
     if (g_keyed) {   // a match of the menu: back to its MULTIPLAYER page, with the reason in words
@@ -918,6 +969,14 @@ void fail(const char* why) {
 // nonces and both public keys. Host: one who connected without a right proof is dropped, the host waits for the
 // others and the next; joiner: the match ends.
 constexpr size_t PUB = x25519::SIZE;
+// The recovery key: HMAC(match key, MATCH_RECOVERY | the first connection's X25519 secret | its transcript). Once the
+// first connection stands it takes the match key's place (connect_peer), so a connection made again goes the same
+// way with it - its token at the relay, the proofs, the records' keys (a new X25519 secret each time) - and nobody
+// who saw the first connection's token on the way knows the next one before it is used. It is the same for the whole
+// match, not a new one after every recovery: a connection that broke between the two proofs would leave the games
+// with different keys, and they would never meet again. The relay takes a token again (checked 2026-12-12: it only
+// keeps who waits now).
+constexpr const char* MATCH_RECOVERY = "OL-LAN-2 match recovery";
 std::string match_transcript(const uint8_t* nh, const uint8_t* nj, const uint8_t* ph, const uint8_t* pj) {
     using lan_auth::bytes;
     return bytes(nh, lan_auth::NONCE) + bytes(nj, lan_auth::NONCE) + bytes(ph, PUB) + bytes(pj, PUB);
@@ -954,6 +1013,7 @@ bool host_proof(Joiner& j) {   // all of the joiner's answer is in: its proof ri
         lan_auth::mac(g_key, lan_auth::MATCH_HOST, t, "", proof);
         ok = send_to(j.s, proof, sizeof proof) && lan_auth::secret(j.mine, j.in + lan_auth::NONCE, secret) &&
              g_ch.start(g_key, lan_auth::MATCH_KEY_HOST, lan_auth::MATCH_KEY_JOIN, lan_auth::bytes(secret, PUB) + t, true);
+        if (ok) lan_auth::mac(g_key, MATCH_RECOVERY, lan_auth::bytes(secret, PUB) + t, "", g_recovery_key);
     }
     SecureZeroMemory(secret, sizeof secret);
     return ok;
@@ -984,6 +1044,7 @@ void join_proof() {
     if (!lan_auth::same(proof, expect, 32)) fail("the host did not prove it is the game you joined");
     const bool keys = lan_auth::secret(mine, their, secret) &&
                       g_ch.start(g_key, lan_auth::MATCH_KEY_HOST, lan_auth::MATCH_KEY_JOIN, lan_auth::bytes(secret, PUB) + t, false);
+    if (keys) lan_auth::mac(g_key, MATCH_RECOVERY, lan_auth::bytes(secret, PUB) + t, "", g_recovery_key);
     SecureZeroMemory(mine, sizeof mine);
     SecureZeroMemory(secret, sizeof secret);
     if (!keys) fail("no keys for the match's connection (the host's key is not one, or the system has no AES-GCM)");
@@ -991,14 +1052,21 @@ void join_proof() {
 
 // One record of the other machine, as it was sent: the match ends when it is not one or (--mp-key) its tag is wrong.
 // by: all of it by then (a turn's wait, below, or the handshake's), or the match ends with late.
+// lost: when given, a connection that broke or was late sets it (and "" comes back) instead of ending the match.
 std::string recv_message(const char* what, const lan_auth::Deadline* by = nullptr,
-                         const char* late = "nothing from the other player for 60 s") {
+                         const char* late = "nothing from the other player for 60 s", bool* lost = nullptr) {
     uint8_t len[2];
-    if (!recv_all(len, 2, by)) fail(by && by->over() ? late : what);
+    if (!recv_all(len, 2, by)) {
+        if (lost) { *lost = true; return ""; }
+        fail(by && by->over() ? late : what);
+    }
     const unsigned n = len[0] | static_cast<unsigned>(len[1]) << 8;
     if (n == 0 || n > MAX_RECORD) fail("the other player sent a message that is not one");
     std::string m(g_ch.body(n), '\0');
-    if (!recv_all(&m[0], static_cast<int>(m.size()), by)) fail(by && by->over() ? late : what);
+    if (!recv_all(&m[0], static_cast<int>(m.size()), by)) {
+        if (lost) { *lost = true; return ""; }
+        fail(by && by->over() ? late : what);
+    }
     if (!g_ch.open(len, m)) fail("a message of the other player was changed on the way (its tag is wrong)");
     return m;
 }
@@ -1017,17 +1085,27 @@ std::string recv_message(const char* what, const lan_auth::Deadline* by = nullpt
 // go back to the menu, and a new code makes a new token). Nothing worse than that: a match kept from starting.
 constexpr const char* RELAY_TOKEN = "OL-LAN-2 relay token";
 void relay_connect(DWORD start) {
-    constexpr DWORD WAIT_MS = 120000;   // the relay, and then the other game at it: it loads for a while
-    uint8_t token[32], side[8];
+    // the relay, and then the other game at it: it loads for a while; a connection made again: until the recovery's end
+    const DWORD WAIT_MS = g_again ? ms_until(g_again_by, start) : 120000;
+    // the side: one for this game, also in a connection made again - the relay never glues two connections of one
+    // side, so a connection of this game it still holds as waiting (one that broke unseen) is not taken for the
+    // other game. (The other game may still be glued to such a one: its proof then fails, and both come again.)
+    static uint8_t side[8];
+    static bool have_side = false;
+    uint8_t token[32];
     lan_auth::mac(g_key, RELAY_TOKEN, "", "", token);
-    if (!lan_auth::random(side, sizeof side)) fail("no random numbers from the system");
+    if (!have_side && !lan_auth::random(side, sizeof side)) fail("no random numbers from the system");
+    have_side = true;
     const std::string line = "please relay " + lan_auth::hex(token, sizeof token) + " for side " + lan_auth::hex(side, sizeof side) + "\n";
     // the relay's own protocol on a TCP connection, or the same inside a WebSocket (ws://, wss://): bytes either way
     for (;;) {
         std::string why;
-        g_sock = static_cast<SOCKET>(wormhole::relay_socket(g_relay, 10000, why));
+        bool reached = true;
+        g_sock = static_cast<SOCKET>(wormhole::relay_socket(g_relay, g_again ? AGAIN_CONNECT_MS : 10000, why, &reached));
         if (g_sock != INVALID_SOCKET) break;
+        g_unreached = !reached;
         patch::log("mp: the relay %s: %s", g_relay.c_str(), why.c_str());
+        if (g_again) fail("the relay did not answer");   // a recovery waits before it comes again (RETRY_WAITS_S)
         if (GetTickCount() - start > 30000) fail("the relay did not answer within 30 s");
         Sleep(500);
     }
@@ -1041,7 +1119,7 @@ void relay_connect(DWORD start) {
     std::string answer;
     for (;;) {
         char ch;
-        if (!by.readable(g_sock)) fail("the other player did not come to the relay within 120 s");
+        if (!by.readable(g_sock)) fail(g_again ? "the other player did not come back to the relay" : "the other player did not come to the relay within 120 s");
         if (net_recv(&ch, 1) != 1) fail("the relay closed the connection");
         if (ch == '\n') break;
         if (answer.size() >= 64 || ch < 0x20 || ch > 0x7e) fail("the relay did not answer as one");
@@ -1061,18 +1139,24 @@ void connect_peer() {
         // the port ours alone, as the menu's (SO_REUSEADDR let another program bind it too); the menu's game that had
         // it a moment ago may still be ending, so a port in use is tried again for 10 s (lan_auth::listen_exclusive)
         int tries = 0;
-        const SOCKET ls = lan_auth::listen_exclusive(static_cast<unsigned short>(g_port), 8, 10000, &tries);
+        const SOCKET ls = lan_auth::listen_exclusive(static_cast<unsigned short>(g_port), 8, g_again ? 1000 : 10000, &tries);
         if (ls == INVALID_SOCKET) fail("the port could not be opened");
+        // closed however this is left: a recovery's try that fails leaves by fail()'s throw, and the next one binds again
+        struct Listening { SOCKET s; ~Listening() { closesocket(s); } } listening{ls};
+        struct Proving {
+            std::list<Joiner> list;   // in place: a private key is never copied
+            ~Proving() { for (Joiner& j : list) forget(j); }   // the others who were still proving
+        } proving;
+        std::list<Joiner>& pending = proving.list;
         patch::log("mp: waiting for the other player on port %d (bound at try %d)", g_port, tries);
         // With --mp-key: until one who proves the key comes, all of it within COME_MS - up to MAX_JOINERS connections
         // in their proofs at once, MAX_FROM_ONE from one address (more are closed at once).
-        constexpr DWORD COME_MS = 120000;
+        const DWORD COME_MS = g_again ? ms_until(g_again_by, start) : 120000;   // made again: until the recovery's end
         constexpr size_t MAX_JOINERS = 8, MAX_FROM_ONE = 2;
-        std::list<Joiner> pending;   // in place: a private key is never copied
         DWORD refused_said = start - 10000;
         while (g_sock == INVALID_SOCKET) {
             DWORD now = GetTickCount();
-            if (now - start >= COME_MS) fail("no other player came within 120 s");
+            if (now - start >= COME_MS) fail(g_again ? "the other player did not come back" : "no other player came within 120 s");
             DWORD wait = COME_MS - (now - start);
             fd_set set;
             FD_ZERO(&set);
@@ -1148,21 +1232,53 @@ void connect_peer() {
             j.s = c, j.ip = ip, j.at = now;
             if (!host_hello(j)) { forget(j); pending.pop_back(); }
         }
-        for (Joiner& j : pending) forget(j);   // the others who were still proving
-        closesocket(ls);
     } else {
         addrinfo hints = {}, *res = nullptr;
         hints.ai_family = AF_INET;
         hints.ai_socktype = SOCK_STREAM;
-        if (getaddrinfo(g_host.c_str(), std::to_string(g_port).c_str(), &hints, &res) != 0 || !res) fail("the host's address is not known");
+        if (getaddrinfo(g_host.c_str(), std::to_string(g_port).c_str(), &hints, &res) != 0 || !res) {
+            g_unreached = true;
+            fail("the host's address is not known");
+        }
+        sockaddr_storage to = {};
+        const int to_size = static_cast<int>((std::min)(res->ai_addrlen, sizeof to));
+        std::memcpy(&to, res->ai_addr, static_cast<size_t>(to_size));
+        freeaddrinfo(res);
         for (;;) {
             g_sock = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-            if (connect(g_sock, res->ai_addr, static_cast<int>(res->ai_addrlen)) == 0) break;
+            int error = 0;
+            if (!g_again) {
+                if (connect(g_sock, reinterpret_cast<const sockaddr*>(&to), to_size) == 0) break;
+                error = WSAGetLastError();
+            } else {   // made again: within AGAIN_CONNECT_MS
+                u_long nonblocking = 1;
+                ioctlsocket(g_sock, FIONBIO, &nonblocking);
+                bool ok = connect(g_sock, reinterpret_cast<const sockaddr*>(&to), to_size) == 0;
+                error = ok ? 0 : WSAGetLastError();
+                if (!ok && error == WSAEWOULDBLOCK) {
+                    fd_set w, e;
+                    FD_ZERO(&w);
+                    FD_ZERO(&e);
+                    FD_SET(g_sock, &w);
+                    FD_SET(g_sock, &e);
+                    timeval tv = {static_cast<long>(AGAIN_CONNECT_MS / 1000), static_cast<long>(AGAIN_CONNECT_MS % 1000) * 1000};
+                    ok = select(0, nullptr, &w, &e, &tv) > 0 && FD_ISSET(g_sock, &w);
+                    int size = sizeof error;
+                    error = WSAETIMEDOUT;
+                    if (!ok) getsockopt(g_sock, SOL_SOCKET, SO_ERROR, reinterpret_cast<char*>(&error), &size);
+                    if (!ok && error == 0) error = WSAETIMEDOUT;
+                }
+                nonblocking = 0;
+                ioctlsocket(g_sock, FIONBIO, &nonblocking);
+                if (ok) break;
+            }
+            g_unreached = error != WSAECONNREFUSED;   // refused: the host's machine answered
             closesocket(g_sock);
+            g_sock = INVALID_SOCKET;
+            if (g_again) fail("the host did not answer");   // a recovery waits before it comes again (RETRY_WAITS_S)
             if (GetTickCount() - start > 120000) fail("the host did not answer within 120 s");
             Sleep(200);
         }
-        freeaddrinfo(res);
     }
     if (g_sock == INVALID_SOCKET) fail("no connection");
     BOOL nodelay = TRUE;
@@ -1173,9 +1289,14 @@ void connect_peer() {
     setsockopt(g_sock, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&wait_ms), sizeof wait_ms);
     if (g_relayed && g_hosting && !relay_host_proof()) fail("the one who came to the relay did not prove it is the game that joined");
     if (g_keyed && !g_hosting) join_proof();
-    // the match key has done its work - the relay's token, the proofs, the keys of the records (g_ch holds those):
-    // the connection is the only one of the match, so the key is not needed again
-    SecureZeroMemory(g_key, sizeof g_key);
+    // the match key has done its work - the relay's token, the proofs, the keys of the records (g_ch holds those) -
+    // and is not needed again: the recovery key of this first connection takes its place, for the connections made
+    // again should this one break (MATCH_RECOVERY). A connection made again leaves the key as it is.
+    if (!g_again) {
+        if (g_keyed) std::memcpy(g_key, g_recovery_key, sizeof g_key);
+        else SecureZeroMemory(g_key, sizeof g_key);
+    }
+    SecureZeroMemory(g_recovery_key, sizeof g_recovery_key);
     patch::log("mp: connected (%s%s%s), %u ms", g_hosting ? "host" : "joined", g_relayed ? ", through the relay" : "",
                g_keyed ? ", the match key proved, AES-GCM" : "", GetTickCount() - start);
 }
@@ -1252,9 +1373,10 @@ static_assert(sizeof(Hello) == 168 && offsetof(Hello, language) == 48 && offseto
               offsetof(Hello, money) == 160 && offsetof(Hello, delay) == 164, "a Hello's bytes");
 static_assert(sizeof(Hello) <= MAX_RECORD && sizeof(PacketHead) + (MAX_TURN_COMMANDS + 1) * sizeof(Command) <= MAX_RECORD,
               "a message longer than a record");
-constexpr uint32_t HELLO = 0x4f4c4c48, PROTOCOL = 7;   // 3: the chat (CHAT packets); 4: the money at the start; 5: records;
+constexpr uint32_t HELLO = 0x4f4c4c48, PROTOCOL = 8;   // 3: the chat (CHAT packets); 4: the money at the start; 5: records;
                                                       // 6: the script's logic in place of the language's script files;
-                                                      // 7: the echoes before the Hellos, the host's turn delay in its Hello
+                                                      // 7: the echoes before the Hellos, the host's turn delay in its Hello;
+                                                      // 8: a lost connection made again (BYE, RESUME, the recovery key)
 
 Hello make_hello() {
     Hello h = {};
@@ -1434,6 +1556,7 @@ void accept_packet(const PacketHead& h, unsigned turn_now, std::vector<Command>&
     if (h.turn + DELAY < turn_now || h.turn > turn_now + DELAY + 1 || g_received.count(h.turn))
         fail("the other player sent a packet out of turn");
     g_received[h.turn] = {h.hash, std::move(cmds)};
+    if (h.turn >= g_recv_next) g_recv_next = h.turn + 1;
 }
 
 // ---- the chat (Tab in a network match) ----
@@ -1486,15 +1609,22 @@ void chat_add(const std::string& text, ChatKind kind) {
 constexpr DWORD TURN_WAIT_MS = 60000;
 unsigned g_waiting_turn = ~0u;
 DWORD g_waiting_since = 0;
+// While a lost connection can be made again (recoverable) the wait is LOST_MS: a packet goes every turn (64 ms), so
+// one that long overdue means a connection that broke unseen - a cable, a network that changed - and the recovery
+// starts. A wrong guess costs a connection made again, not the match.
 lan_auth::Deadline turn_deadline(unsigned turn) {
     if (turn != g_waiting_turn) { g_waiting_turn = turn; g_waiting_since = GetTickCount(); }
-    const DWORD spent = GetTickCount() - g_waiting_since;
-    return lan_auth::Deadline(spent >= TURN_WAIT_MS ? 0 : TURN_WAIT_MS - spent);
+    const DWORD spent = GetTickCount() - g_waiting_since, most = recoverable() ? LOST_MS : TURN_WAIT_MS;
+    return lan_auth::Deadline(spent >= most ? 0 : most - spent);
 }
 
-// One packet of the other machine: a turn's (accept_packet) or a chat line, all of it by the turn's deadline.
-void read_packet(unsigned turn_now, const lan_auth::Deadline& by) {
-    const std::string m = recv_message("the other player is gone (receive)", &by);
+// One packet of the other machine: a turn's (accept_packet) or a chat line, all of it by the turn's deadline. False:
+// the connection broke or was late, and it can be made again (g_lost says why); when it cannot, the match ends here.
+bool read_packet(unsigned turn_now, const lan_auth::Deadline& by) {
+    bool lost = false;
+    const std::string m = recv_message("the other player is gone (receive)", &by, "nothing from the other player for 60 s",
+                                       recoverable() ? &lost : nullptr);
+    if (lost) { g_lost = by.over() ? "nothing from the other player" : "the connection closed (receive)"; return false; }
     PacketHead h;
     if (m.size() < sizeof h) fail("the other player is gone (receive)");
     std::memcpy(&h, m.data(), sizeof h);
@@ -1503,23 +1633,250 @@ void read_packet(unsigned turn_now, const lan_auth::Deadline& by) {
         if (h.count == 0 || h.count > CHAT_MAX || rest != h.count) fail("the other player sent a chat line that is not one");
         const std::string t = chat_clean(m.data() + sizeof h, h.count);
         if (!t.empty()) chat_add(t, CHAT_THEIRS);
-        return;
+        return true;
+    }
+    if (h.magic == BYE_MAGIC && rest == 0) {   // it left: nothing to wait for (said to it as "left", so no BYE back)
+        g_bye_sent = true;
+        fail("the other player is gone (left the match)");
     }
     if (h.magic != MAGIC || h.count > MAX_TURN_COMMANDS || rest != h.count * sizeof(Command)) fail("the other player is gone (receive)");
     std::vector<Command> cmds(h.count);
     if (h.count) std::memcpy(cmds.data(), m.data() + sizeof h, rest);
     accept_packet(h, turn_now, std::move(cmds));
+    return true;
+}
+
+// ---- the recovery: the match's connection made again (docs/dev/lockstep-design.md section 12) ----
+// On a connection made again each game first says where it stands: the first turn of the other's it has not got
+// (need) and the turn after the last it sent (next). Then each sends the other's missing packets again, as they were
+// (g_sent), and the match goes on from the turn it stood at. Chat lines on their way when the connection broke are
+// not sent again.
+struct Resume { uint32_t magic, need, next; };
+static_assert(sizeof(Resume) == 12 && std::has_unique_object_representations_v<Resume>, "a Resume's bytes");
+void resume() {
+    const lan_auth::Deadline by(lan_auth::HANDSHAKE_MS);
+    const Resume mine = {RESUME_MAGIC, g_recv_next, g_sent.empty() ? 0 : g_sent.rbegin()->first + 1};
+    if (!send_message(&mine, sizeof mine)) fail("the connection broke again");
+    const std::string in = recv_message("the connection broke again", &by, "the other player did not say where its match stands");
+    Resume theirs = {};
+    if (in.size() != sizeof theirs) throw Fatal{"the other player did not resume the match as this game does"};
+    std::memcpy(&theirs, in.data(), sizeof theirs);
+    if (theirs.magic != RESUME_MAGIC) throw Fatal{"the other player did not resume the match as this game does"};
+    // each has every packet the other sent before the ones it asks for, and none it did not send
+    if (theirs.need > mine.next || mine.need > theirs.next || (theirs.need < mine.next && !g_sent.count(theirs.need)))
+        throw Fatal{"the two games cannot go on from where they stand"};
+    unsigned again = 0;
+    for (unsigned t = theirs.need; t < mine.next; ++t, ++again) {
+        const std::string& packet = g_sent[t];
+        if (!send_message(packet.data(), static_cast<int>(packet.size()))) fail("the connection broke again");
+    }
+    if (g_log) std::fprintf(g_log, "RESUME mine need %u next %u, theirs need %u next %u: %u packets sent again\n", mine.need,
+                            mine.next, theirs.need, theirs.next, again);
+}
+
+struct Recovery {
+    std::atomic<unsigned> attempt{1};   // the try under way, or the one waited for
+    std::atomic<DWORD> next_at{0};      // waiting before that try: its time (GetTickCount); 0 while one is under way
+    std::atomic<bool> done{false}, cancel{false};
+    bool ok = false, fatal = false;     // read once done
+    std::string why;
+};
+// The recovery's thread: the game's own keeps its window answering meanwhile (recover). A try is connect_peer - the
+// same way as the match's first connection, with the recovery key - and resume; one that fails leaves by fail()'s
+// throw, and the next comes after RETRY_WAITS_S.
+void recover_thread(Recovery* r) {
+    g_recover_thread = GetCurrentThreadId();
+    const DWORD start = GetTickCount();
+    g_again = true;
+    g_again_by = start + RECOVER_MS;
+    for (unsigned n = 0;;) {   // n: the tries that reached the other end and failed
+        r->attempt = n + 1;
+        r->next_at = 0;
+        g_unreached = false;
+        std::string why;
+        try {
+            connect_peer();
+            resume();
+            r->ok = true;
+            break;
+        } catch (const Retry& e) {
+            why = e.why;
+        } catch (const Fatal& e) {
+            r->why = e.why;
+            r->fatal = true;
+            break;
+        }
+        if (g_sock != INVALID_SOCKET) closesocket(g_sock);
+        g_sock = INVALID_SOCKET;
+        const DWORD now = GetTickCount();
+        const bool out = !g_unreached;   // it got out: one of the RETRIES
+        const bool last = (out && n >= RETRIES) || now - start >= RECOVER_MS;
+        // the wait after a try that got out is the next longer one; after one that did not, the last wait again
+        const DWORD wait_s = RETRY_WAITS_S[(std::min)(out || n == 0 ? n : n - 1, RETRIES - 1)];
+        patch::log("mp: connecting again, try %u%s: %s%s", n + 1, out ? "" : " (did not get out, not counted)", why.c_str(),
+                   last ? " - no more tries" : "");
+        if (g_log) {
+            std::fprintf(g_log, "RECOVER try %u at %u ms%s: %s", n + 1, now - start, out ? "" : " (did not get out, not counted)", why.c_str());
+            if (last) std::fprintf(g_log, "\n");
+            else std::fprintf(g_log, " - the next in %u s\n", wait_s);
+            std::fflush(g_log);
+        }
+        if (last) { r->why = why; break; }
+        if (out) ++n;
+        const DWORD at = now + wait_s * 1000;
+        r->attempt = n + 1;
+        r->next_at = at ? at : 1;
+        while (static_cast<int32_t>(at - GetTickCount()) > 0 && !r->cancel) Sleep(50);
+        if (r->cancel) break;
+    }
+    if (!r->ok && g_sock != INVALID_SOCKET) { closesocket(g_sock); g_sock = INVALID_SOCKET; }
+    g_again = false;
+    g_recover_thread = 0;
+    r->done = true;
+}
+
+// The word to the player while the connection is made again: a small window over the game's, with the way out of the
+// match. The game's own picture stands meanwhile (the step waits inside exchange, as it does for a late packet).
+struct WaitBox {
+    HWND box = nullptr, text = nullptr, button = nullptr;
+    bool leave = false;
+    std::wstring said;
+    static LRESULT CALLBACK proc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
+        if ((m == WM_COMMAND && LOWORD(wp) == 1) || m == WM_CLOSE) {
+            if (WaitBox* b = reinterpret_cast<WaitBox*>(GetWindowLongPtrW(w, GWLP_USERDATA))) b->leave = true;
+            return 0;
+        }
+        return DefWindowProcW(w, m, wp, lp);
+    }
+    void open(HWND owner) {
+        static bool registered = false;
+        if (!registered) {
+            WNDCLASSW c = {};
+            c.lpfnWndProc = &proc;
+            c.hInstance = GetModuleHandleW(nullptr);
+            c.hCursor = LoadCursorW(nullptr, reinterpret_cast<LPCWSTR>(IDC_ARROW));
+            c.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);
+            c.lpszClassName = L"LocoFixMpWait";
+            registered = RegisterClassW(&c) != 0;
+        }
+        const int w = 460, h = 150;
+        RECT r = {0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)};
+        if (owner) GetWindowRect(owner, &r);
+        box = CreateWindowExW(WS_EX_TOPMOST | WS_EX_DLGMODALFRAME, L"LocoFixMpWait", L"OpenLocoland", WS_POPUP | WS_CAPTION,
+                              (r.left + r.right - w) / 2, (r.top + r.bottom - h) / 2, w, h, owner, nullptr, GetModuleHandleW(nullptr), nullptr);
+        if (!box) return;
+        SetWindowLongPtrW(box, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
+        RECT c;
+        GetClientRect(box, &c);
+        text = CreateWindowExW(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE | SS_CENTER, 12, 14, c.right - 24, c.bottom - 64, box, nullptr,
+                               GetModuleHandleW(nullptr), nullptr);
+        button = CreateWindowExW(0, L"BUTTON", ui_wtext("MpLostLeave", "Leave the match").c_str(), WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+                                 (c.right - 170) / 2, c.bottom - 40, 170, 28, box, reinterpret_cast<HMENU>(1), GetModuleHandleW(nullptr), nullptr);
+        const HFONT font = static_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT));
+        SendMessageW(text, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
+        SendMessageW(button, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
+        ShowWindow(box, SW_SHOWNOACTIVATE);
+    }
+    void say(const std::wstring& t) {
+        if (!text || t == said) return;
+        said = t;
+        SetWindowTextW(text, t.c_str());
+    }
+    // The thread's messages while the game's loop stands: the box's own are handled; the game's keys and clicks are let
+    // go (an order given into a standing match would only pile up), the rest goes to its window. True: the player
+    // leaves the match (the box's button, or the game's window closed).
+    bool pump() {
+        MSG m;
+        while (PeekMessageA(&m, nullptr, 0, 0, PM_REMOVE)) {
+            if (m.message == WM_QUIT) { PostQuitMessage(static_cast<int>(m.wParam)); leave = true; break; }
+            const bool ours = box && (m.hwnd == box || IsChild(box, m.hwnd));
+            const bool input = (m.message >= WM_KEYFIRST && m.message <= WM_KEYLAST) || (m.message >= WM_MOUSEFIRST && m.message <= WM_MOUSELAST);
+            if (!ours && input && !g_dragging) continue;
+            DispatchMessageA(&m);
+        }
+        return leave;
+    }
+    void close() {
+        if (box) DestroyWindow(box);
+        box = text = button = nullptr;
+    }
+};
+std::wstring filled(std::wstring t, std::initializer_list<unsigned> numbers) {   // %1, %2 ... in a text of the language pack
+    unsigned i = 1;
+    for (unsigned n : numbers) {
+        const std::wstring mark = L"%" + std::to_wstring(i++);
+        const size_t at = t.find(mark);
+        if (at != std::wstring::npos) t.replace(at, mark.size(), std::to_wstring(n));
+    }
+    return t;
+}
+
+// The connection is lost (g_lost): made again here, on the game's thread, which stands in the step that needs the
+// other machine's packet. Back from here the connection stands and both games have each other's packets up to
+// where they were; when it could not be made, or the player leaves, the match ends.
+void recover() {
+    const DWORD start = GetTickCount();
+    ++g_recoveries;
+    patch::log("mp: the connection is lost (%s) - connecting again (%u of %u in a match)", g_lost, g_recoveries, MAX_RECOVERIES);
+    if (g_log) { std::fprintf(g_log, "LOST step %u: %s\n", det_step(), g_lost); std::fflush(g_log); }
+    if (g_sock != INVALID_SOCKET) closesocket(g_sock);
+    g_sock = INVALID_SOCKET;
+    {   // LOCOFIX_MP_LAG (tests): the records still held were the old connection's
+        std::lock_guard<std::mutex> l(g_lag_mu);
+        g_lag_q.clear();
+        g_lag_failed = false;
+    }
+    Recovery r;
+    std::thread thread(recover_thread, &r);
+    WaitBox box;
+    box.open(world() ? at<HWND>(world(), 0x214) : nullptr);   // World.hwnd
+    const std::wstring lost = ui_wtext("MpLost", "The connection to the other player was lost."),
+                       trying = ui_wtext("MpLostTry", "Connecting again (try %1 of %2)..."),
+                       waiting = ui_wtext("MpLostWait", "The next try (%1 of %2) in %3 s.");
+    while (!r.done) {
+        const DWORD next = r.next_at;
+        const unsigned left = next ? (ms_until(next, GetTickCount()) + 999) / 1000 : 0;
+        box.say(lost + L"\n\n" + (next ? filled(waiting, {r.attempt.load(), RETRIES + 1, left}) : filled(trying, {r.attempt.load(), RETRIES + 1})));
+        if (box.pump()) {   // the player leaves: the other game finds nobody and ends after its own tries
+            r.cancel = true;
+            thread.detach();
+            patch::log("mp: the match is left while connecting again");
+            if (g_log) { std::fprintf(g_log, "END You left the match.\n"); std::fflush(g_log); }
+            if (g_keyed) restart_args(lan_back_args("You left the match."));
+            ExitProcess(3);
+        }
+        MsgWaitForMultipleObjects(0, nullptr, FALSE, 50, QS_ALLINPUT);
+    }
+    thread.join();
+    box.close();
+    if (!r.ok) fail(r.fatal ? r.why.c_str() : "the connection to the other player was lost.");
+    patch::log("mp: connected again after %u ms", GetTickCount() - start);
+    if (g_log) { std::fprintf(g_log, "RESUMED step %u after %u ms\n", det_step(), GetTickCount() - start); std::fflush(g_log); }
+    g_lost = nullptr;
+    g_waiting_turn = ~0u;   // the turn's wait begins anew
+}
+
+int g_drop_step = -1, g_drop_mode = 0;   // LOCOFIX_MP_DROPTEST=<step>[,<mode>] (tests): the connection lost at that step
+void drop_test(unsigned step) {
+    if (g_drop_step < 0 || static_cast<int>(step) != g_drop_step || g_sock == INVALID_SOCKET) return;
+    if (g_log) std::fprintf(g_log, "DROPTEST step %u mode %d\n", step, g_drop_mode);
+    if (g_drop_mode == 1) { send_bye(); return; }   // 1: this game says it leaves (and stays): the other ends at once
+    closesocket(g_sock);                             // 0: the connection closed under the match, on this side
+    g_sock = INVALID_SOCKET;
+    g_lost = "LOCOFIX_MP_DROPTEST";
 }
 
 void exchange(unsigned turn, unsigned step, uint32_t hash, std::vector<Command>& mine) {
-    if (g_sock == INVALID_SOCKET) {
+    if (g_sock == INVALID_SOCKET && !g_lost) {
         connect_peer();
         handshake();
+        g_resumable = true;   // from here a lost connection is made again
         // the match begins: how to write to the other player
         chat_add("Hint: You can communicate with your opponent by pressing TAB, writing the message and then pressing ENTER.",
                  CHAT_SYSTEM);
         controls_card_match_start();   // the keys, at the top centre for a while (controls_card.cpp)
     }
+    drop_test(step);
     if (evil_test() == 2 && turn == 50) {   // LOCOFIX_MP_EVILTEST=2: a packet for a turn far ahead
         const PacketHead bad = {MAGIC, turn + 1000, step, hash, 0};
         send_message(&bad, sizeof bad);
@@ -1549,23 +1906,38 @@ void exchange(unsigned turn, unsigned step, uint32_t hash, std::vector<Command>&
             Sleep(1000);
         }
     }
-    for (const std::string& line : g_chat_out) {   // the chat lines written since the last turn, before its packet
-        const PacketHead ch = {CHAT_MAGIC, 0, 0, 0, static_cast<uint32_t>(line.size())};
-        if (!send_message(&ch, sizeof ch, line.data(), static_cast<int>(line.size()))) fail("the other player is gone (send)");
-    }
-    g_chat_out.clear();
+    // the turn's packet is kept as it goes: a connection made again sends the other machine what it has not got
     const PacketHead head = {MAGIC, turn, step, hash, static_cast<uint32_t>(mine.size())};
-    if (!send_message(&head, sizeof head, mine.data(), static_cast<int>(mine.size() * sizeof(Command))))
-        fail("the other player is gone (send)");
+    std::string packet(reinterpret_cast<const char*>(&head), sizeof head);
+    if (!mine.empty()) packet.append(reinterpret_cast<const char*>(mine.data()), mine.size() * sizeof(Command));
+    g_sent[turn] = packet;
+    while (!g_sent.empty() && g_sent.begin()->first + KEEP_TURNS < turn) g_sent.erase(g_sent.begin());
+    if (!g_lost) {
+        while (!g_chat_out.empty()) {   // the chat lines written since the last turn, before its packet
+            const std::string& line = g_chat_out.front();
+            const PacketHead ch = {CHAT_MAGIC, 0, 0, 0, static_cast<uint32_t>(line.size())};
+            if (!send_message(&ch, sizeof ch, line.data(), static_cast<int>(line.size()))) { g_lost = "the connection closed (send)"; break; }
+            g_chat_out.erase(g_chat_out.begin());
+        }
+        if (!g_lost && !send_message(packet.data(), static_cast<int>(packet.size()))) g_lost = "the connection closed (send)";
+    }
+    if (g_lost && !recoverable()) fail("the other player is gone (send)");
     g_hash_of[turn] = hash;
-    if (turn < DELAY) return;   // the first turns run no commands of the other machine: nothing to wait for
     LARGE_INTEGER from, to;
     QueryPerformanceCounter(&from);
-    const lan_auth::Deadline by = turn_deadline(turn);
-    while (g_received.find(turn - DELAY) == g_received.end()) {   // the packet with the other machine's commands for this turn
+    // the packet with the other machine's commands for this turn (the first turns run none: nothing to wait for);
+    // a lost connection is made again first, whatever the turn - its packet is sent then
+    for (;;) {
+        if (g_lost) recover();
+        if (turn < DELAY || g_received.find(turn - DELAY) != g_received.end()) break;
+        const lan_auth::Deadline by = turn_deadline(turn);
         // by.over() first: past the time readable() still says yes while a record waits, and a game that keeps the
         // socket full of chat lines would hold this loop for ever (the window not answering); chat keeps no match alive
-        if (by.over() || !by.readable(g_sock)) fail("nothing from the other player for 60 s");
+        if (by.over() || !by.readable(g_sock)) {
+            if (!recoverable()) fail("nothing from the other player for 60 s");
+            g_lost = "nothing from the other player";
+            continue;
+        }
         read_packet(turn, by);
     }
     QueryPerformanceCounter(&to);
@@ -2010,6 +2382,7 @@ unsigned g_frames_drawn = 0, g_steps_run = 0;   // for the log: pictures and ste
 
 // Without waiting: the packet of the turn the next step starts is here (or the next step starts no turn).
 bool turn_ready() {
+    if (g_lost) return false;   // the turn's own step makes the connection again (exchange)
     if (!g_net || g_sock == INVALID_SOCKET) return true;
     const unsigned step = det_next_step();
     if (step % TURN_STEPS != 0) return true;
@@ -2018,7 +2391,7 @@ bool turn_ready() {
     const lan_auth::Deadline by = turn_deadline(turn);
     while (g_received.find(turn - DELAY) == g_received.end()) {
         if (by.over() || !net_wait(0)) return false;   // a flood of chat lines does not hold the picture either
-        read_packet(turn, by);
+        if (!read_packet(turn, by)) return false;       // lost: the turn's own step makes the connection again (exchange)
     }
     return true;
 }
@@ -2128,6 +2501,8 @@ void mp_level_start() {
     g_received.clear();
     g_mine_for.clear();
     g_hash_of.clear();
+    g_sent.clear();
+    g_recv_next = 0;
     g_speed = g_match_speed;
     g_match_over = false;
     g_over_turn = 0;
@@ -2360,6 +2735,7 @@ bool mp_leaving_match(const char* map) {
     if (n < 8 || lstrcmpiA(map + n - 8, "menu.map") != 0) return false;
     std::string text = match_result_text();
     if (text.empty()) text = "You left the match.";
+    send_bye();   // the other game ends at once: no connection to wait for
     patch::log("mp: the match is over (%s) - back to the MULTIPLAYER page", text.c_str());
     if (g_log) { std::fprintf(g_log, "END %s\n", text.c_str()); std::fflush(g_log); }
     return restart_args(lan_back_args(text));
@@ -2378,7 +2754,6 @@ ATOM(WINAPI* g_mp_register_class)(const WNDCLASSA*) = nullptr;
 // paused the match for both (seen with a Windows player). Here the window is moved without that loop: the
 // button on the title bar takes the mouse (SetCapture) and every move places the window (SetWindowPos), while the game
 // runs on. The window's system menu (its icon, Alt+Space) has such a loop too, so it does not open in a match.
-bool g_dragging = false;
 POINT g_drag_grab = {};   // the cursor's place in the window when the drag began
 bool drag_message(HWND window, UINT m, WPARAM w, LPARAM) {
     if (m == WM_NCLBUTTONDOWN && w == HTCAPTION) {
@@ -2452,6 +2827,7 @@ bool chat_key(WPARAM w, LPARAM l) {
 
 LRESULT CALLBACK mp_wndproc(HWND window, UINT m, WPARAM w, LPARAM l) {
     if (m == WM_ACTIVATEAPP && !w) return 0;
+    if (m == WM_CLOSE && g_on && g_net) send_bye();   // the game's window closed: the other game need not wait
     if (g_on && drag_message(window, m, w, l)) return 0;
     if (g_on && g_net && m == WM_KEYDOWN && chat_key(w, l)) return 0;   // the chat (Tab)
     // dokeys.lgc's D (the flagman dies) and Ctrl+D (its train's engines): DoKeys runs in the simulation on
@@ -2692,6 +3068,10 @@ void install_mp() {
         g_delay_forced = true;
     }
     g_old_pace = GetEnvironmentVariableA("LOCOFIX_MP_OLDPACE", value, sizeof value) && value[0] == '1';
+    if (GetEnvironmentVariableA("LOCOFIX_MP_DROPTEST", value, sizeof value)) {
+        g_drop_step = std::atoi(value);
+        if (const char* c = std::strchr(value, ',')) g_drop_mode = std::atoi(c + 1);
+    }
     if (GetEnvironmentVariableA("LOCOFIX_MP_FUZZ", value, sizeof value) && value[0]) {
         g_fuzz = static_cast<unsigned>(std::strtoul(value, nullptr, 10)) * 2654435761u + static_cast<unsigned>(g_army) * 97u + 1u;
         if (const char* c = std::strchr(value, ',')) g_fuzz_period = static_cast<unsigned>(std::atoi(c + 1)) | 1u;

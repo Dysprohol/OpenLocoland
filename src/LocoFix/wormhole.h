@@ -32,7 +32,10 @@ int ping_ms(const std::string& url, unsigned wait_ms);
 // of a local pair whose other end two threads pass to and from the WebSocket (WinHTTP), each chunk a binary
 // message - so mp.cpp reads and writes the relay as bytes either way. ~0 (INVALID_SOCKET): none within wait_ms, why
 // says what failed.
-uintptr_t relay_socket(const std::string& relay, unsigned wait_ms, std::string& why);
+// reached (when given, and there is no socket): whether the relay's machine was reached at all - false when its name
+// was not found or nothing answered the connection (no network on this side, or none on the way), true when it
+// answered and refused or answered wrongly. mp.cpp's recovery waits longer before each new try only after the latter.
+uintptr_t relay_socket(const std::string& relay, unsigned wait_ms, std::string& why, bool* reached = nullptr);
 
 // Why a step of a meeting failed.
 enum Why {
