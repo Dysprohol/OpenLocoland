@@ -107,6 +107,9 @@ constexpr int WORLD_CAMERA_X = 0x44;   // World: top-left of the view on the map
 constexpr int ACT_SET_BEHAVE = 95;
 constexpr int ACT_SET_TEXT = 120;
 constexpr int B_DEPO = 0x18;
+constexpr int B_ENGINE = 21;
+constexpr uintptr_t ENGINE_GET_FIRST = 0x409570;   // Engine method -> the first car (prevCar chain)
+constexpr size_t E_NEXT = 0xa8;                    // Engine: nextCar
 constexpr int PANEL_DEPOT_LIST = 2;
 constexpr int PANEL_DEPOT_QUEUE = 5;
 constexpr int MARKER = 20;           // the marker under the flagman's slot (VID 456)
@@ -125,6 +128,7 @@ constexpr int EXTRA_OBJECTS = 1 + 3 * ROW;
 constexpr int SHADOW_FONT = 1200;   // the price font's dark copies at x1, x2, x3 (tools/patch_data.py SHADOW_FONTS)
 
 using SetPanel_t = void(__fastcall*)(void* player, void* edx, int panel);
+using First_t = uint8_t*(__fastcall*)(uint8_t* engine, void* edx);
 using HandlePanelAction_t = void(__fastcall*)(void* player, void* edx, int object, int* index);
 using CreateObject_t = uint8_t*(__fastcall*)(void* world, void* edx, void* vid, float x, float y,
                                              float z, unsigned direction, void* parent);
@@ -160,6 +164,34 @@ void* local_player(void* player) {
     uint8_t* w = world();
     void* lp = w ? at<void*>(w, 0x220 + 4 * (at<int>(w, 0x21c) & 3)) : nullptr;
     return lp ? lp : player;
+}
+int army_of(uint8_t* object);   // below
+int bar_count(void* player);   // below
+uint8_t** bar_items(void* player);   // below
+// The train panel (1): its car icons take the army the engine's copies were made with (players[0]'s, green),
+// so a red player's consist showed green cars. In a match each icon takes its car's army (the maintainer's
+// screenshots, 2026-12-13); the buildings' and the depot list's colours already follow their objects.
+void fix_train_panel_icons(void* player) {
+    if (!mp_on()) return;
+    uint8_t* flagman = at<uint8_t*>(player, 0x10);
+    if (!flagman || at<int>(at<uint8_t*>(flagman, 0x1c), 0x10) != B_ENGINE) return;
+    uint8_t* first = reinterpret_cast<First_t>(ENGINE_GET_FIRST)(flagman, nullptr);
+    if (!first) first = flagman;
+    uint8_t** items = bar_items(player);
+    const int count = bar_count(player);
+    uint8_t* icon0 = FIRST_ICON < count ? items[FIRST_ICON] : nullptr;
+    uint8_t* ivid = icon0 ? at<uint8_t*>(icon0, 0x1c) : nullptr;
+    if (!ivid || at<int>(ivid, 4) != 455) return;   // not the cars' icon slots: leave the bar alone
+    int slot = FIRST_ICON;
+    for (uint8_t* car = first; car && slot < count; car = at<uint8_t*>(car, E_NEXT)) {
+        if (uint8_t* icon = items[slot]) {
+            uint8_t* iv = at<uint8_t*>(icon, 0x1c);
+            if (!iv || at<int>(iv, 4) != 455) break;
+            reinterpret_cast<SetInt_t>(OBJECT_SET_ARMY)(icon, nullptr, army_of(car));
+        }
+        ++slot;
+        if (at<uint8_t*>(car, E_NEXT) == first) break;   // a cycle back to the first car
+    }
 }
 // The palette of a buildable unit's icon: the engine's state code 3 (the pirates' dark) in a single game;
 // in a match the local army's own (0 untinted, 1 red), so the list shows the player's colours as his
@@ -668,6 +700,7 @@ void set_panel_laid_out(void* player, void* edx, int panel) {
         g_set_panel(player, edx, panel);
         if (s > 1) scale_panel(player, s);   // a panel that falls back to the unit bar adds nothing
         make_menu(player);
+        fix_train_panel_icons(player);
         hide_marker(player);
         return;
     }
@@ -686,6 +719,7 @@ void set_panel_laid_out(void* player, void* edx, int panel) {
     for (int i = 0; i < 3; ++i) vids[SWAPPED[i]] = kept[i];
     scale_panel(player, s);
     make_menu(player);
+    fix_train_panel_icons(player);
     hide_marker(player);
 }
 
