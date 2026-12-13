@@ -2891,6 +2891,15 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       lines 45 lines apart: one of them was left unplaced there since 2026-12-09 (`editions.py check`: ru-steam
       24 exact, 1 not placed; now 24 exact, 1 shifted). The other depots place every change at its own line as
       before.
+  312. The train's horn (SFX 153, wav\horn2.wav) seldom (the maintainer's word, 2026-12-13): every sound - the
+      scripts' PlaySFX and the engine's own, the horn on a command among them - goes through PlaySFX (0x4447e0);
+      a hook there (horn_chance.cpp) lets SFX 153 through with a 20% chance from a generator of its own, seeded
+      at install, so four of five commands stay quiet and no other sound changes. A skipped sound changes
+      nothing in the world and the simulation's random numbers are untouched (draw_random.cpp; BUGS.md F52).
+  313. The repair point for the key R and a match's command is by the train's engine's army, not its first
+      car's (repair_choice.cpp, BUGS.md F53; the maintainer's report of 2026-12-13, in a match too): a front
+      car taken from another army keeps that army in its flags, so classes by the front car sent an army-0
+      train to an army-3 point as its own. The route is still measured from the first car's front.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

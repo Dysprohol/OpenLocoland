@@ -137,7 +137,9 @@ const char* const OWN[] = {"CUSTOM_MAP", "MONEY", "START_DAYNIGHT", "RAIN", "NUK
                            "GOAL_CAR", "GOAL_EVERYTHING", "GOAL_CAR_LOST", "WIN_SURVIVE", "GOAL_SURVIVE", "WIN_DESTROY_ALL", "GOAL_DESTROY_ALL",
                            "WIN_TARGETS", "GOAL_TARGETS", "LOSE_TARGETS", "GOAL_DEFEND", "WIN_CAPTURE", "GOAL_CAPTURE",
                            // the pumpkins' limit (Mission settings; 0: they do not spread)
-                           "TYKVA_COUNT"};
+                           "TYKVA_COUNT",
+                            // a match map (Mission settings' MULTIPLAYER; written only when on)
+                            "PVP_MAP", "PVP_MONEY"};
 constexpr int POSTS = 10;               // ATA_STAND0 ... ATA_STAND9
 
 // the train types of TrainsTactDeclares.lgc (ATT_<size>_<kind>)
@@ -175,9 +177,14 @@ struct Mission {
     // unless the author turns them on (the maintainer's word of 2026-12-03), as the fliers start at none.
     bool pumpkins = false;
     int pumpkin_limit = PUMPKINS_DEFAULT;
+    Pvp pvp;   // a match map (editor_mission.h): the settings block and the script's match blocks carry it only when on
 };
 
 Mission g_mission;
+Pvp g_pvp_loaded;   // the match settings as loaded (after the defaults were taken): a save of a map without
+bool g_pvp_loaded_valid = false;   // editor blocks writes them into the author's script only when they changed
+std::vector<int> g_pvp_baked;   // the hit factories' lists of an author's match map (mission_pvp_bake)
+bool g_pvp_baked_valid = false;
 std::vector<PushLine> g_lines, g_script_lines;
 std::vector<TrainPatrol> g_patrols;   // read from main()'s block; written from the held level's trains
 bool g_managed = false;
@@ -341,8 +348,8 @@ std::string text_file(const std::wstring& text) {
 // every language pack (the custom maps page lists the maps of every language). Polish, German
 // and Hungarian letters lose their marks, Cyrillic is written in Latin letters.
 std::string ascii_upper(const std::wstring& text, size_t length) {
-    static const wchar_t FROM[] = L"ĄĆĘŁŃÓŚŹŻ"   // Polish
-                                  L"ÄÖÜÁÉÍÚŐŰ";  // German, Hungarian
+    static const wchar_t FROM[] = L"Ä„Ä†ÄĹĹĂ“ĹšĹąĹ»"   // Polish
+                                  L"Ă„Ă–ĂśĂĂ‰ĂŤĂšĹĹ°";  // German, Hungarian
     static const char* const TO[] = {"A", "C", "E", "L", "N", "O", "S", "Z", "Z",
                                      "AE", "OE", "UE", "A", "E", "I", "U", "O", "U"};
     static const char* const CYRILLIC[] = {"A", "B", "V", "G", "D", "E", "ZH", "Z", "I", "Y", "K", "L", "M", "N", "O", "P",
@@ -351,9 +358,9 @@ std::string ascii_upper(const std::wstring& text, size_t length) {
     std::string out;
     for (wchar_t c : upper(text)) {
         const wchar_t* p = std::wcschr(FROM, c);
-        if (c == L'ß') out += "SS";
-        else if (c == L'Ё') out += "YO";
-        else if (c >= L'А' && c <= L'Я') out += CYRILLIC[c - L'А'];
+        if (c == L'Ăź') out += "SS";
+        else if (c == L'Đ') out += "YO";
+        else if (c >= L'Đ' && c <= L'ĐŻ') out += CYRILLIC[c - L'Đ'];
         else if (p && c) out += TO[p - FROM];
         else if (c >= 32 && c < 127 && c != L'"' && c != L'\\') out += static_cast<char>(c);
         if (out.size() >= length) break;
@@ -509,6 +516,8 @@ struct Blocks {
     int open = -1, close = -1, main_open = -1, main_close = -1;
     int arrivals_open = -1, arrivals_close = -1, tact_open = -1, tact_close = -1;
     int goals_open = -1, goals_close = -1;   // how the mission ends (goals_block), when not as before
+    int pvp_open = -1, pvp_close = -1, pvp_tact_open = -1, pvp_tact_close = -1;  // a match map (MULTIPLAYER)
+    int menu_end = -1;   // the first if( !MenuEnd() ) after the editor main block: the match branch goes before it
     int header = -1, trains_tact = -1;   // #include "maps\script\header.lgc", the first TrainsTact(); after it
     bool found() const { return open >= 0 && close > open && main_open >= 0 && main_close > main_open; }
     bool arrivals() const { return arrivals_open >= 0 && arrivals_close > arrivals_open && tact_open >= 0 && tact_close > tact_open; }
@@ -528,10 +537,15 @@ Blocks find_blocks(const std::vector<std::string>& lines) {
         else if (starts_with(t, "// </editor tact>")) b.tact_close = i;
         else if (starts_with(t, "// <editor goals>")) b.goals_open = i;
         else if (starts_with(t, "// </editor goals>")) b.goals_close = i;
+        else if (starts_with(t, "// <editor pvp tact>")) b.pvp_tact_open = i;
+        else if (starts_with(t, "// </editor pvp tact>")) b.pvp_tact_close = i;
+        else if (starts_with(t, "// <editor pvp>")) b.pvp_open = i;
+        else if (starts_with(t, "// </editor pvp>")) b.pvp_close = i;
         const std::string code = trim(code_of(t));
         if (b.header < 0 && starts_with(code, "#include") && lstrcmpiA(code.c_str(), "#include \"maps\\script\\header.lgc\"") == 0)
             b.header = i;
         else if (b.header >= 0 && b.trains_tact < 0 && code == "TrainsTact();") b.trains_tact = i;
+        else if (b.main_close >= 0 && b.menu_end < 0 && code == "if( !MenuEnd() )") b.menu_end = i;
     }
     return b;
 }
@@ -2965,6 +2979,224 @@ const char TACT_OPEN[] = "// <editor tact> the arrivals - written by the map edi
 const char TACT_CLOSE[] = "// </editor tact>";
 const char GOALS_OPEN[] = "// <editor goals> how the mission ends - written by the map editor when the map is saved";
 const char GOALS_CLOSE[] = "// </editor goals>";
+const char PVP_OPEN[] = "// <editor pvp> the match map's rules (the MULTIPLAYER page) - written by the map editor when the map is saved";
+const char PVP_CLOSE[] = "// </editor pvp>";
+const char PVP_TACT_OPEN[] = "// <editor pvp tact> the match - written by the map editor when the map is saved";
+const char PVP_TACT_CLOSE[] = "// </editor pvp tact>";
+
+// The match map's runner (after header.lgc, with the settings' pvp_vid/pvp_unit/pvp_limit[] and PVP_UNITS):
+// one function, PvpApply, called from the single line of main()'s "<editor pvp tact>" block. In a match
+// (PVP, LocoFix's network mode) it does, once at the first frame, the match money and hit points (PvpInit
+// of pvp_tact.lgc) and exactly the ticked units in every factory of armies 0 and 1 - replacing the network
+// mode's step-0 union of the two armies' lists (mp.cpp share_build_lists) - with their limits for either
+// army (AddUnitLimit's limit first, its army last); then every frame the match rules and result (PvpTact)
+// with the game's tact and no enemy AI, as sandbox.lgc's match branch does. 1 in a match (main() returns
+// there), 0 otherwise; outside a match the body is compiled out.
+std::vector<std::string> pvp_runner() {
+    return {
+        "int pvp_added[]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};",
+        "// The match map's one match function (Mission settings, MULTIPLAYER), called from the single line of main()'s pvp tact block.",
+        "PvpApply()",
+        "{",
+        "  int i,f,a;",
+        "#ifdef PVP",
+        "  iff(1)",
+        "  {",
+        "    PvpInit();",
+        "    for( f=FirstUnit(U_UNIT); f; f=NextUnit() )",
+        "      if( GetUnitVid(f)==102 )",
+        "      {",
+        "        a=Action(f,act_getarmy,0,0);",
+        "        if( a==0 || a==1 )",
+        "        {",
+        "          Action(f,ACT_DELETE_ALL_ITEM,0);",
+        "          for( i=0; i<PVP_UNITS; i++ )",
+        "          if( pvp_unit[i] && !pvp_delay[i] )",
+        "              Action(f,ACT_ADD_ITEM,pvp_vid[i]);",
+        "        }",
+        "      }",
+        "    for( i=0; i<PVP_UNITS; i++ )",
+        "      if( pvp_unit[i] && pvp_limit[i]>0 )",
+        "      {",
+        "        AddUnitLimit(pvp_limit[i],pvp_vid[i],0);",
+        "        AddUnitLimit(pvp_limit[i],pvp_vid[i],1);",
+        "      }",
+        "  }",
+        "  for( i=0; i<PVP_UNITS; i++ )",
+        "    if( pvp_unit[i] && pvp_delay[i]>0 && !pvp_added[i] && (GetTime()-time_game_total)/1000>=pvp_delay[i] )",
+        "    {",
+        "      pvp_added[i]=1;",
+        "      for( f=FirstUnit(U_UNIT); f; f=NextUnit() )",
+        "        if( GetUnitVid(f)==102 )",
+        "        {",
+        "          a=Action(f,act_getarmy,0,0);",
+        "          if( a==0 || a==1 )",
+        "            Action(f,ACT_ADD_ITEM,pvp_vid[i]);",
+        "        }",
+        "    }",
+        "  PvpTact();",
+        "  MenuEnd();",
+        "  MenuTact();",
+        "  GameTact();",
+        "  ArrivalsTact();",
+        "  return 1;",
+        "#endif",
+        "  return 0;",
+        "}",
+    };
+}
+
+// A map without editor blocks (an author's own match script): the match settings that changed, written into
+// the script in place, with nothing duplicated into it - the units that can be built from the start are its
+// factories' lists in the map (mission_pvp_bake); here only: the PVP_MONEY define before header.lgc's include
+// (only when the money changed), the unit limits as AddUnitLimit lines in a marked region right after the
+// script's own PvpInit(), and the delayed units as data before main() with their loop in a marked region
+// right after the script's own PvpTact() (its match branch stays as it is); off: the regions taken out, the
+// money back to what the script had when loaded. "" when an anchor is missing.
+std::string pvp_into_own_script(const std::string& text, const Pvp& now, const Pvp& loaded) {
+    const std::string eol = text.find("\r\n") != std::string::npos ? "\r\n" : "\n";
+    std::vector<std::string> lines = split_lines(text);
+    auto find = [&](const std::function<bool(const std::string&)>& pred) {
+        for (int i = 0; i < static_cast<int>(lines.size()); ++i)
+            if (pred(trim(lines[i]))) return i;
+        return -1;
+    };
+    auto indent = [&](int i) { return lines[i].substr(0, lines[i].find_first_not_of(" \t")); };
+    const std::string money_mark = "// <editor pvp money>";
+    const std::string lim_open = "// <editor pvp limits>", lim_close = "// </editor pvp limits>";
+    const std::string dat_open = "// <editor pvp delay data>", dat_close = "// </editor pvp delay data>";
+    const std::string dly_open = "// <editor pvp delay>", dly_close = "// </editor pvp delay>";
+    auto close_after = [&](int open, const std::string& mark) {
+        for (int i = open + 1; i < static_cast<int>(lines.size()); ++i)
+            if (starts_with(trim(lines[i]), mark.c_str())) return i;
+        return -1;
+    };
+    std::vector<std::string> limits;
+    std::vector<int> delayed_vids, delayed_ats;
+    if (now.on)
+        for (int i = 0; i < PVP_UNIT_COUNT; ++i) {
+            if (now.units[i] && now.limits[i] > 0) {
+                limits.push_back("AddUnitLimit(" + std::to_string(now.limits[i]) + "," + std::to_string(PVP_UNIT_VIDS[i]) + ",0);");
+                limits.push_back("AddUnitLimit(" + std::to_string(now.limits[i]) + "," + std::to_string(PVP_UNIT_VIDS[i]) + ",1);");
+            }
+            if (now.units[i] && now.delays[i] > 0) {
+                delayed_vids.push_back(PVP_UNIT_VIDS[i]);
+                delayed_ats.push_back(now.delays[i]);
+            }
+        }
+    if (now.money != loaded.money) {
+        const int at = find([&](const std::string& t) { return starts_with(t, "#define PVP_MONEY"); });
+        const int header = find([&](const std::string& t) { return starts_with(t, "#include") && t.find("header.lgc") != std::string::npos; });
+        if (at >= 0)
+            lines[at] = indent(at) + "#define PVP_MONEY " + std::to_string(now.money) + "   " + money_mark;
+        else if (header >= 0)
+            lines.insert(lines.begin() + header, "#define PVP_MONEY " + std::to_string(now.money) + "   " + money_mark);
+        else
+            return "";
+    }
+    // the limits, right after the script's own PvpInit()
+    {
+        const int open = find([&](const std::string& t) { return starts_with(t, lim_open.c_str()); });
+        if (!limits.empty()) {
+            if (open >= 0) {
+                const int close = close_after(open, lim_close);
+                if (close < 0) return "";
+                const std::string ind = indent(open);
+                std::vector<std::string> body;
+                for (const std::string& s : limits) body.push_back(ind + s);
+                lines.erase(lines.begin() + open + 1, lines.begin() + close);
+                lines.insert(lines.begin() + open + 1, body.begin(), body.end());
+            } else {
+                const int init = find([&](const std::string& t) { return t == "PvpInit();"; });
+                if (init < 0) return "";
+                const std::string ind = indent(init);
+                std::vector<std::string> block{ind + lim_open};
+                for (const std::string& s : limits) block.push_back(ind + s);
+                block.push_back(ind + lim_close);
+                lines.insert(lines.begin() + init + 1, block.begin(), block.end());
+            }
+        } else if (open >= 0) {
+            const int close = close_after(open, lim_close);
+            if (close >= 0) lines.erase(lines.begin() + open, lines.begin() + close + 1);
+        }
+    }
+    // the delayed units: their data before main(), their loop after the script's own PvpTact()
+    {
+        const int dat = find([&](const std::string& t) { return starts_with(t, dat_open.c_str()); });
+        const int dly = find([&](const std::string& t) { return starts_with(t, dly_open.c_str()); });
+        if (!delayed_vids.empty()) {
+            auto nums = [](const std::vector<int>& v) {
+                std::string out;
+                for (size_t i = 0; i < v.size(); ++i) out += (i ? "," : "") + std::to_string(v[i]);
+                return out;
+            };
+            const std::vector<int> zeros(delayed_vids.size(), 0);
+            std::vector<std::string> data{dat_open, "int pvp_i,pvp_f,pvp_a;",
+                                          "int pvp_added[]={" + nums(zeros) + "};",
+                                          "int pvp_delay_vid[]={" + nums(delayed_vids) + ",0};",
+                                          "int pvp_delay_at[]={" + nums(delayed_ats) + ",0};", dat_close};
+            if (dat >= 0) {
+                const int close = close_after(dat, dat_close);
+                if (close < 0) return "";
+                lines.erase(lines.begin() + dat, lines.begin() + close + 1);
+                lines.insert(lines.begin() + dat, data.begin(), data.end());
+            } else {
+                const int main_at = find([&](const std::string& t) { return t == "main()" || starts_with(t, "main("); });
+                if (main_at < 0) return "";
+                lines.insert(lines.begin() + main_at, data.begin(), data.end());
+            }
+            const std::vector<std::string> loop{
+                dly_open,
+                "for( pvp_i=0; pvp_delay_vid[pvp_i]; pvp_i++ )",
+                "  if( !pvp_added[pvp_i] && (GetTime()-time_game_total)/1000>=pvp_delay_at[pvp_i] )",
+                "  {",
+                "    pvp_added[pvp_i]=1;",
+                "    for( pvp_f=FirstUnit(U_UNIT); pvp_f; pvp_f=NextUnit() )",
+                "      if( GetUnitVid(pvp_f)==102 )",
+                "      {",
+                "        pvp_a=Action(pvp_f,act_getarmy,0,0);",
+                "        if( pvp_a==0 || pvp_a==1 )",
+                "          Action(pvp_f,ACT_ADD_ITEM,pvp_delay_vid[pvp_i]);",
+                "      }",
+                "  }",
+                dly_close};
+            const int dly_now = find([&](const std::string& t) { return starts_with(t, dly_open.c_str()); });
+            if (dly_now >= 0) {
+                const int close = close_after(dly_now, dly_close);
+                if (close < 0) return "";
+                const std::string ind = indent(dly_now);
+                std::vector<std::string> body;
+                for (const std::string& s : loop) body.push_back(ind + s);
+                lines.erase(lines.begin() + dly_now, lines.begin() + close + 1);
+                lines.insert(lines.begin() + dly_now, body.begin(), body.end());
+            } else {
+                const int tact = find([&](const std::string& t) { return t == "PvpTact();"; });
+                if (tact < 0) return "";
+                const std::string ind = indent(tact);
+                std::vector<std::string> block;
+                for (const std::string& s : loop) block.push_back(ind + s);
+                lines.insert(lines.begin() + tact + 1, block.begin(), block.end());
+            }
+        } else {
+            if (dat >= 0) {
+                const int close = close_after(dat, dat_close);
+                if (close >= 0) lines.erase(lines.begin() + dat, lines.begin() + close + 1);
+            }
+            if (dly >= 0) {
+                const int close = close_after(dly, dly_close);
+                if (close >= 0) lines.erase(lines.begin() + dly, lines.begin() + close + 1);
+            }
+        }
+    }
+    if (!now.on) {
+        const int at = find([&](const std::string& t) { return starts_with(t, "#define PVP_MONEY") && t.find(money_mark) != std::string::npos; });
+        if (at >= 0) lines[at] = indent(at) + "#define PVP_MONEY " + std::to_string(loaded.money) + "   " + money_mark;
+    }
+    std::string out;
+    for (size_t i = 0; i < lines.size(); ++i) out += lines[i] + (i + 1 < lines.size() ? eol : "");
+    return out;
+}
+
 
 // The authors' templates (TrainsTactDeclares.lgc, the normal difficulty), the defence trains aside
 // (they have no locomotive and do not drive in).
@@ -3389,6 +3621,28 @@ Mission read_mission(const Parsed& p, bool block, const std::string& map) {
     } else {
         m.pumpkins = !block;
     }
+    if (to_int(get("PVP_MAP", "0")) != 0) {   // a match map (MULTIPLAYER; editor_mission.h Pvp)
+        Pvp& me = m.pvp;
+        me.on = true;
+        me.chosen = true;
+        me.money = (std::max)(0, (std::min)(PVP_MONEY_MAX, to_int(get("PVP_MONEY", "1000"), PVP_MONEY_DEFAULT)));
+        const auto ticks = p.arrays.find("pvp_unit");
+        const auto limits = p.arrays.find("pvp_limit");
+        const auto delays = p.arrays.find("pvp_delay");
+        for (int i = 0; i < PVP_UNIT_COUNT; ++i) {
+            if (ticks != p.arrays.end() && i < static_cast<int>(ticks->second.size())) me.units[i] = to_int(ticks->second[i]) != 0;
+            if (limits != p.arrays.end() && i < static_cast<int>(limits->second.size()))
+                me.limits[i] = (std::max)(0, (std::min)(PVP_LIMIT_MAX, to_int(limits->second[i])));
+            if (delays != p.arrays.end() && i < static_cast<int>(delays->second.size()))
+                me.delays[i] = (std::max)(0, (std::min)(PVP_DELAY_MAX, to_int(delays->second[i])));
+        }
+    } else if (!block && (p.defines.count("PVP_MONEY") || exists(folder_of(map) + "\\pvp_only.txt"))) {
+        // an author's own match map (permafrost, cliffwood: no editor blocks, its own #ifdef PVP main): it
+        // is a match map already - the money from its define (the game's default when it has none), the units
+        // taken from its factories of army 0 once the level is held (mission_pvp_defaults)
+        m.pvp.on = true;
+        m.pvp.money = (std::max)(0, (std::min)(PVP_MONEY_MAX, to_int(get("PVP_MONEY", "1000"), PVP_MONEY_DEFAULT)));
+    }
     m.reinforcements = to_int(get("PLAYER_REINFORCEMENT", "1"), 1);
     AiKnobs& ai = m.factories.ai;
     ai.limit = to_int(get("LIMIT_ATACKERS", "2"), 2);
@@ -3474,6 +3728,26 @@ std::vector<std::string> settings_block(const Mission& m, const ArrivalsState& a
     if (m.weather) define("RAIN_TYPE", std::to_string(m.weather));   // rain is daynight.lgc's default
     define("NUKE", m.nuke ? "1" : "0");
     if (m.side) define("PLAYER_SIDE", std::to_string(m.side));   // the game's green is no line
+    if (m.pvp.on) {   // a match map (MULTIPLAYER): the money, and the units and limits of a match
+        define("PVP_MAP", "1");
+        define("PVP_MONEY", std::to_string(m.pvp.money));
+        define("PVP_UNITS", std::to_string(PVP_UNIT_COUNT));
+        std::vector<std::string> vids, units, limits, delays;
+        for (int i = 0; i < PVP_UNIT_COUNT; ++i) {
+            vids.push_back(std::to_string(PVP_UNIT_VIDS[i]));
+            units.push_back(m.pvp.units[i] ? "1" : "0");
+            limits.push_back(std::to_string(m.pvp.limits[i]));
+            delays.push_back(std::to_string(m.pvp.delays[i]));
+        }
+        vids.push_back("0");
+        units.push_back("0");
+        limits.push_back("0");
+        delays.push_back("0");
+        array("pvp_vid", vids);
+        array("pvp_unit", units);
+        array("pvp_limit", limits);
+        array("pvp_delay", delays);
+    }
     if (m.flood.on) {
         // The rising water, by mission 15's names: trainstact.lgc's #ifdef FLOOD reads FLOOD_Z1, FLOOD_WARNING,
         // FLOOD_SAVE_X/Y and flood_now_z (the AI's trains run to the refuge from under the water, keep off fights
@@ -4889,7 +5163,9 @@ enum : int {
     IDC_GOAL_EVERYTHING = MS_GOAL_EVERYTHING, IDC_GOAL_CAR_LOST = MS_GOAL_CAR_LOST, IDC_END_SURVIVE = MS_END_SURVIVE,
     IDC_GOAL_SURVIVE = MS_GOAL_SURVIVE, IDC_END_DESTROY_ALL = MS_END_DESTROY_ALL, IDC_GOAL_DESTROY_ALL = MS_GOAL_DESTROY_ALL,
     IDC_END_TARGETS = MS_END_TARGETS, IDC_GOAL_TARGETS = MS_GOAL_TARGETS, IDC_END_DEFEND = MS_END_DEFEND, IDC_GOAL_DEFEND = MS_GOAL_DEFEND,
-    IDC_END_CAPTURE = MS_END_CAPTURE, IDC_GOAL_CAPTURE = MS_GOAL_CAPTURE
+    IDC_END_CAPTURE = MS_END_CAPTURE, IDC_GOAL_CAPTURE = MS_GOAL_CAPTURE,
+    IDC_PVP = MS_PVP, IDC_PVP_MONEY = MS_PVP_MONEY, IDC_PVP_UNIT = MS_PVP_UNIT, IDC_PVP_LIMIT = MS_PVP_LIMIT,
+    IDC_PVP_DELAY = MS_PVP_DELAY
 };
 // The rising water's kinds of liquid: the sheets the editor lays (editor_edit.cpp WATER_KINDS), by their texts.
 struct FloodKind {
@@ -5243,6 +5519,30 @@ std::string apply_fields(const Fields& f, Mission& n) {
         int limit = n.pumpkin_limit;
         if (number(IDC_PUMPKIN_LIMIT, limit)) n.pumpkin_limit = (std::max)(1, (std::min)(PUMPKINS_MAX, limit));
     }
+    if (f.count(IDC_PVP)) {   // a match map (MULTIPLAYER): the money, the ticked units and their limits
+        const bool was = n.pvp.on;
+        n.pvp.on = get(IDC_PVP) != L"0";
+        int money = n.pvp.money;
+        if (f.count(IDC_PVP_MONEY) && number(IDC_PVP_MONEY, money))
+            n.pvp.money = (std::max)(0, (std::min)(PVP_MONEY_MAX, money));
+        else if (n.pvp.on && f.count(IDC_PVP_MONEY) && error.empty())
+            error = ui_text("ErrPvpMoney", "Start money: a number");
+        for (int i = 0; i < PVP_UNIT_COUNT; ++i) {
+            if (f.count(IDC_PVP_UNIT + i)) n.pvp.units[i] = get(IDC_PVP_UNIT + i) != L"0";
+            int limit = n.pvp.limits[i];
+            if (f.count(IDC_PVP_LIMIT + i) && number(IDC_PVP_LIMIT + i, limit))
+                n.pvp.limits[i] = (std::max)(0, (std::min)(PVP_LIMIT_MAX, limit));
+            int delay = n.pvp.delays[i];
+            if (f.count(IDC_PVP_DELAY + i) && number(IDC_PVP_DELAY + i, delay))
+                n.pvp.delays[i] = (std::max)(0, (std::min)(PVP_DELAY_MAX, delay));
+        }
+        if (n.pvp.on && !was && !n.pvp.chosen) {   // the first YES: the player's factories' units (held level)
+            const std::vector<int> units = edit_player_factory_units();
+            for (int i = 0; i < PVP_UNIT_COUNT; ++i)
+                n.pvp.units[i] = units.empty() || std::find(units.begin(), units.end(), PVP_UNIT_VIDS[i]) != units.end();
+            n.pvp.chosen = true;
+        }
+    }
     if (!number(IDC_LIMIT, n.factories.ai.limit) && error.empty()) error = ui_text("ErrAttackers", "Enemy attackers at once: a number");
     if (f.count(IDC_WAVES)) {   // a map whose arrivals the editor runs has the Arrivals panel instead
         if (!number(IDC_WAVES, n.reinforcements) && error.empty()) error = ui_text("ErrWaves", "Reinforcement waves: a number");
@@ -5365,6 +5665,13 @@ Fields current_fields() {
     f[IDC_GOAL_CAPTURE] = e.goal[GOAL_CAPTURE];
     f[IDC_PUMPKINS] = s.pumpkins ? L"1" : L"0";   // the pumpkins
     f[IDC_PUMPKIN_LIMIT] = std::to_wstring(s.pumpkin_limit);
+    f[IDC_PVP] = s.pvp.on ? L"1" : L"0";   // a match map (MULTIPLAYER)
+    f[IDC_PVP_MONEY] = std::to_wstring(s.pvp.money);
+    for (int i = 0; i < PVP_UNIT_COUNT; ++i) {
+        f[IDC_PVP_UNIT + i] = s.pvp.units[i] ? L"1" : L"0";
+        f[IDC_PVP_LIMIT + i] = std::to_wstring(s.pvp.limits[i]);
+        f[IDC_PVP_DELAY + i] = std::to_wstring(s.pvp.delays[i]);
+    }
     return f;
 }
 
@@ -5373,6 +5680,38 @@ Fields current_fields() {
 // ---- Mission settings: the in-game window (editor_mission_panel.cpp) ----
 
 MissionValues mission_values() { return current_fields(); }
+
+// The loaded level held (editor_level_loaded, after hold_level): an author's own match map's units are its
+// factories' of army 0 (taken once, as the first YES takes them); the settings as loaded are kept for the
+// save (only a change is written into an author's own script, mission_save).
+void mission_pvp_defaults() {
+    if (g_mission.pvp.on && !g_mission.pvp.chosen) {
+        const std::vector<int> units = edit_player_factory_units();
+        for (int i = 0; i < PVP_UNIT_COUNT; ++i)
+            g_mission.pvp.units[i] = units.empty() || std::find(units.begin(), units.end(), PVP_UNIT_VIDS[i]) != units.end();
+        g_mission.pvp.chosen = true;
+    }
+    g_pvp_loaded = g_mission.pvp;
+    g_pvp_loaded_valid = true;
+}
+
+// Before the map is written (editor.cpp save_map): an author's own match map (no editor blocks) carries its
+// match units as the build lists of its factories of armies 0 and 1 in the map itself, so the page's ticks
+// are the factories' lists and nothing is duplicated into its script for them (its own match branch stays).
+void mission_pvp_bake() {
+    if (g_managed || g_own_script || !g_pvp_loaded_valid || g_map.empty()) return;
+    const Pvp& eff = g_mission.pvp.on ? g_mission.pvp : g_pvp_loaded;   // turned off: back to the loaded units
+    if (!eff.on) return;
+    if (read_file(script_of(g_map)).find("PvpInit();") == std::string::npos) return;   // no match branch to give them to
+    std::vector<int> vids;
+    for (int i = 0; i < PVP_UNIT_COUNT; ++i)
+        if (eff.units[i] && !eff.delays[i]) vids.push_back(PVP_UNIT_VIDS[i]);   // the delayed ones come in the match (below)
+    if (g_pvp_baked_valid && vids == g_pvp_baked) return;
+    edit_match_factory_units(vids);
+    g_pvp_baked = vids;
+    g_pvp_baked_valid = true;
+    patch::log("mission: the factories' unit lists set to the match units for this save (armies 0 and 1)");
+}
 
 std::wstring mission_value(int setting) {
     const Fields f = current_fields();
@@ -5473,6 +5812,8 @@ void mission_load(const std::string& map) {
     }
     kind_colour_load(lines, g_managed ? b.main_open : -1, g_managed ? b.main_close : -1);
     g_mission = read_mission(p, g_managed, map);
+    g_pvp_loaded_valid = false;   // taken by mission_pvp_defaults once the level is held
+    g_pvp_baked_valid = false;
     if (g_own_script && !p.defines.count("TYKVA_COUNT")) g_mission.pumpkins = true;   // the author's own script: the game's 20
     g_parsed = p;
     for (const std::string& line : lines) {   // a type the script defines outside the block (POLIGON's)
@@ -5784,13 +6125,28 @@ void mission_save(const std::string& map, const std::string& from) {
     std::vector<std::string> lines = split_lines(text);
     const Blocks b = find_blocks(lines);
     if (!b.found()) {
-        patch::log("mission: %s has no editor blocks, its settings are not written", script.c_str());
         mines_not_written("no editor blocks");
         wholes_left_to_script(script);
-        // only its title and header lines follow the map's name
-        const std::string retitled = own_name(map).empty() ? text : custom_map_retitled(text, own_name(map));
-        if (retitled != disk && write_file(script, retitled) && retitled != text)
-            patch::log("mission: %s retitled after its name", script.c_str());
+        // only its title and header lines follow the map's name - and, when its match settings changed, they
+        // are written into the author's script in place (pvp_into_own_script: the money define and the limits lines)
+        std::string result = own_name(map).empty() ? text : custom_map_retitled(text, own_name(map));
+        const bool pvp_changed = g_pvp_loaded_valid && !(g_mission.pvp == g_pvp_loaded);
+        bool pvp_applied = false;
+        if (pvp_changed) {
+            const std::string applied = pvp_into_own_script(result, g_mission.pvp, g_pvp_loaded);
+            if (!applied.empty()) {
+                result = applied;
+                pvp_applied = true;
+            } else {
+                patch::log("mission: %s has no editor blocks, its match settings are not written", script.c_str());
+                edit_message_text("MsgPvpNotWritten", "saved without the match rules: the script has no header.lgc include, or no MenuEnd line - see the editor log");
+            }
+        }
+        if (!pvp_changed) patch::log("mission: %s has no editor blocks, its settings are not written", script.c_str());
+        if (result != disk && write_file(script, result)) {
+            if (pvp_applied) patch::log("mission: %s - its match rules written into its own script (the money define and the <editor pvp limits> lines)", script.c_str());
+            else if (result != text) patch::log("mission: %s retitled after its name", script.c_str());
+        }
         g_managed = false;
         g_map = map;
         return;
@@ -5938,6 +6294,46 @@ void mission_save(const std::string& map, const std::string& from) {
         block.push_back(GOALS_CLOSE);
         const int after = b.arrivals_close > b.arrivals_open && b.arrivals_open >= 0 ? b.arrivals_close : b.header;
         splices.push_back({after, after + 1, block});
+    }
+    // a match map (MULTIPLAYER): its one match function (PvpApply, pvp_runner) in a block after header.lgc's line,
+    // called from the single line of its block before the menu check - written only when on, emptied (markers
+    // kept, as the tact block) when off, so a map that is no match map saves byte for byte as it did
+    {
+        const bool on = g_mission.pvp.on;
+        auto tact_lines = [](const std::string& indent) {
+            return std::vector<std::string>{indent + "#ifdef PVP",
+                                            indent + "if( PvpApply() ) return;   // the match map's one match function (the <editor pvp> block)",
+                                            indent + "#endif"};
+        };
+        bool missing = false;
+        if (b.pvp_open >= 0 && b.pvp_close > b.pvp_open) {
+            splices.push_back({b.pvp_open, b.pvp_close, on ? pvp_runner() : std::vector<std::string>{}});
+        } else if (on && b.header >= 0) {
+            std::vector<std::string> block{PVP_OPEN};
+            const std::vector<std::string> body = pvp_runner();
+            block.insert(block.end(), body.begin(), body.end());
+            block.push_back(PVP_CLOSE);
+            splices.push_back({b.header, b.header + 1, block});
+        } else if (on) {
+            missing = true;
+        }
+        if (b.pvp_tact_open >= 0 && b.pvp_tact_close > b.pvp_tact_open) {
+            splices.push_back({b.pvp_tact_open, b.pvp_tact_close,
+                               on ? tact_lines(indent_of(b.pvp_tact_open)) : std::vector<std::string>{}});
+        } else if (on && b.menu_end > 0) {
+            const std::string indent = indent_of(b.menu_end);
+            std::vector<std::string> block{indent + PVP_TACT_OPEN};
+            const std::vector<std::string> body = tact_lines(indent);
+            block.insert(block.end(), body.begin(), body.end());
+            block.push_back(indent + PVP_TACT_CLOSE);
+            splices.push_back({b.menu_end - 1, b.menu_end, block});
+        } else if (on) {
+            missing = true;
+        }
+        if (missing) {
+            patch::log("mission: %s has no header.lgc include or no MenuEnd line - its match rules are not written", script.c_str());
+            edit_message_text("MsgPvpNotWritten", "saved without the match rules: the script has no header.lgc include, or no MenuEnd line - see the editor log");
+        }
     }
     std::stable_sort(splices.begin(), splices.end(), [](const Splice& a, const Splice& c) { return a.after < c.after; });
     std::vector<std::string> out;

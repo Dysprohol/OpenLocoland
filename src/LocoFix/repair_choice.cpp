@@ -20,7 +20,8 @@
 // in a straight line, as before. A class with one point takes it without any search - so a map with at most one
 // point of each class (the 20 missions) plays as before, step for step. The enemy's AI asks for its own army's
 // points only (extern 188 RepairPointFor, trainstact.lgc.patch): it captures nothing, so a neutral point would
-// only hold it.
+// only hold it. The classes are by the train's engine's army, not its first car's: a car taken from another
+// army keeps that army in its flags (BUGS.md F53), and classes by it sent a train to the wrong side's point.
 //
 // The pick reads only the world (the objects' armies and places, the rails, the trains): the same on both machines
 // of a match, where the key is a command of its army that runs here at the turn's step (mp.cpp's C_REPAIR). The
@@ -60,6 +61,7 @@ constexpr int LAYERS = 13;                     // FindNearestSprite's layers 0-1
 constexpr size_t O_VID = 0x1c, O_FLAGS = 0x28, O_X = 0x30, O_Y = 0x34, O_Z = 0x38, O_UPLINK = 0x44;
 constexpr size_t V_NVID = 0x4, V_CLASS = 0x10;
 constexpr size_t E_FRONT = 0xc8, E_PATH = 0x108, E_PATH_LENGTH = 0xacc, PATH_BYTES = 0x9c4;
+constexpr size_t E_NEXT = 0xa8;   // Engine: nextCar (E_PREV 0xa4 the prevCar Engine_GetFirst follows)
 constexpr int B_ENGINE = 21;
 constexpr int VID_REPAIR = 104, VID_RUIN = 105;
 constexpr int COM_ENGINE_MOVE = 0x17;
@@ -97,6 +99,7 @@ struct Class {
 struct Pick {
     uint8_t* point = nullptr;
     const char* klass = "none";
+    int army = 0;         // the train's own army (its engine's): the classes are picked by it
     int cost = -1;        // route cost; -1: taken without a search (one point) or in a straight line
     int points = 0;       // of the class
     int reached = 0;      // of them, reached by the route search
@@ -141,11 +144,29 @@ int route_cost(uint8_t* first, uint8_t* object) {
     return cost >= NO_ROUTE ? NO_ROUTE : cost;
 }
 
+// The train's army is its engine's (the car the key R and a match's command pass): the first car may be a
+// car taken from another army, which keeps that army in its flags (BUGS.md F53) - classes by the front car
+// sent an army-0 train to an army-3 point as its own. A wagon passed instead: its train's engine is walked
+// to from the first car; none found: the passed car's.
+int train_army(uint8_t* car, uint8_t* first) {
+    auto is_engine = [](uint8_t* o) {
+        uint8_t* vid = at<uint8_t*>(o, O_VID);
+        return vid && at<int>(vid, V_CLASS) == B_ENGINE;
+    };
+    if (is_engine(car)) return army_of(car);
+    for (uint8_t* o = first; o; o = at<uint8_t*>(o, E_NEXT)) {
+        if (is_engine(o)) return army_of(o);
+        if (at<uint8_t*>(o, E_NEXT) == first) break;   // a cycle back to the first car: no engine among the cars
+    }
+    return army_of(car);
+}
+
 Pick pick_point(uint8_t* car, bool own_only) {
     Pick p;
     uint8_t* first = reinterpret_cast<First_t>(ENGINE_GET_FIRST)(car, nullptr);
     if (!first) first = car;
-    const int army = army_of(first);
+    const int army = train_army(car, first);
+    p.army = army;
     const Class classes[3] = {
         {"own", VID_REPAIR, 1u << army},
         {"not captured", VID_REPAIR, army == ARMY_NEUTRAL ? 0u : 1u << ARMY_NEUTRAL},
@@ -197,12 +218,12 @@ Pick pick_point(uint8_t* car, bool own_only) {
 
 void log_pick(const char* who, uint8_t* car, const Pick& p) {
     if (!p.point) {
-        patch::log("repair: %s train of army %d at %.0f,%.0f -> no repair point", who, army_of(car), at<float>(car, O_X),
+        patch::log("repair: %s train of army %d at %.0f,%.0f -> no repair point", who, p.army, at<float>(car, O_X),
                    at<float>(car, O_Y));
         return;
     }
     patch::log("repair: %s train of army %d at %.0f,%.0f -> %s point at %.0f,%.0f (army %d), %s; %d of the class, %d "
-               "reached, %.2f ms", who, army_of(car), at<float>(car, O_X), at<float>(car, O_Y), p.klass,
+               "reached, %.2f ms", who, p.army, at<float>(car, O_X), at<float>(car, O_Y), p.klass,
                at<float>(p.point, O_X), at<float>(p.point, O_Y), army_of(p.point),
                p.points == 1 ? "the only one" : p.cost >= 0 ? "nearest by the route" : "none reached: nearest in a straight line",
                p.points, p.reached, p.ms);
@@ -217,7 +238,7 @@ Go_t g_go = nullptr;
 // an object of the world, made for one machine's player only.
 void tell(uint8_t* car, const Pick& p) {
     if (mp_on() || (p.point && p.klass[0] == 'o')) return;   // the own point: nothing to tell
-    const int army = army_of(car);
+    const int army = p.army;
     uint8_t* player = at<uint8_t*>(world(), WORLD_PLAYERS + 4 * army);
     if (!player) return;
     const bool capture = p.point && p.klass[0] == 'n';

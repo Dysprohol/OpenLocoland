@@ -23,6 +23,12 @@ struct PushLine {
 // {0, 0} for none (editor_edit.cpp, the held level): written with the lines for the runner (push_of_x[],
 // push_of_y[]).
 std::vector<POINT> edit_line_buildings();
+// The units of the player's factories now (editor_edit.cpp, the held level): the union of the build
+// lists of the map's factories of army 0, in the order seen. Empty when there is none.
+std::vector<int> edit_player_factory_units();
+// The given units as the build list of every factory of armies 0 and 1 now (editor_edit.cpp): a match
+// map's own script takes both armies' lists as they stand in the map (the network mode unions them).
+void edit_match_factory_units(const std::vector<int>& vids);
 
 // The push lines of the editor's block in main(): the Push line tool edits them.
 std::vector<PushLine>& mission_push_lines();
@@ -105,6 +111,30 @@ bool mission_settings_from_file(const std::string& path);
 // The player's side the mission sets: 0 the game's green, 1 red, 2 yellow, 3 black - the colours of army 0 and
 // of that army swapped (Mission settings, the script's PLAYER_SIDE; armyside.lgc). The player is army 0 either way.
 int mission_player_side();
+
+// A match map (Mission settings' MULTIPLAYER page): the map is a match map when `on` - in a match
+// (LocoFix's network mode, the script's PVP) both armies start with `money` (PVP_MONEY, unless the
+// host gave one), every factory of armies 0 and 1 builds exactly the ticked units of the game's
+// factory list, and a ticked unit has at most `limits` of it on the map for either army (0: none).
+// The ticks default to the union of the player's factories' lists, taken when the author first
+// turns it on (`chosen`, editor_edit.cpp edit_player_factory_units).
+constexpr int PVP_UNIT_COUNT = 14;
+constexpr int PVP_UNIT_VIDS[PVP_UNIT_COUNT] = {5, 10, 20, 25, 80, 85, 45, 30, 35, 82, 97, 90, 75, 62};  // editor_factory.cpp UNITS
+constexpr int PVP_MONEY_DEFAULT = 1000, PVP_MONEY_MAX = 999999, PVP_LIMIT_MAX = 999, PVP_DELAY_MAX = 3600;
+struct Pvp {
+    bool on = false;
+    int money = PVP_MONEY_DEFAULT;
+    bool units[PVP_UNIT_COUNT] = {};
+    int limits[PVP_UNIT_COUNT] = {};   // 0: no limit
+    int delays[PVP_UNIT_COUNT] = {};   // seconds from the match start when the unit can first be built (0: at the start)
+    bool chosen = false;
+    bool operator==(const Pvp& o) const {
+        if (on != o.on || money != o.money || chosen != o.chosen) return false;
+        for (int i = 0; i < PVP_UNIT_COUNT; ++i)
+            if (units[i] != o.units[i] || limits[i] != o.limits[i] || delays[i] != o.delays[i]) return false;
+        return true;
+    }
+};
 
 // The rising water (Mission settings' RISING WATER; editor-mission.md "Rising water"): mission 15's flood for an
 // editor map. `start` s after the level starts the map's sheet of the kind (its tiles, VID `nvid`, and the kind's
@@ -441,7 +471,8 @@ enum MissionSetting : int {
     MS_PUMPKINS, MS_PUMPKIN_LIMIT, MS_DELIVERY_EXIT, MS_DELIVERY_LX, MS_DELIVERY_LY, MS_DELIVERY_SHOW,
     MS_DELIVERY_DROP, MS_END_BEAT, MS_END_EVERYTHING, MS_END_WIN_ALL, MS_END_LOSE_ALL, MS_GOALS_SHOWN, MS_GOAL_BEAT, MS_GOAL_CAR,
     MS_GOAL_EVERYTHING, MS_GOAL_CAR_LOST, MS_END_SURVIVE, MS_GOAL_SURVIVE, MS_END_DESTROY_ALL, MS_GOAL_DESTROY_ALL,
-    MS_END_TARGETS, MS_GOAL_TARGETS, MS_END_DEFEND, MS_GOAL_DEFEND, MS_END_CAPTURE, MS_GOAL_CAPTURE
+    MS_END_TARGETS, MS_GOAL_TARGETS, MS_END_DEFEND, MS_GOAL_DEFEND, MS_END_CAPTURE, MS_GOAL_CAPTURE,
+    MS_PVP, MS_PVP_MONEY, MS_PVP_UNIT, MS_PVP_LIMIT = MS_PVP_UNIT + 14, MS_PVP_DELAY = MS_PVP_LIMIT + 14  // MS_PVP_UNIT+i / MS_PVP_LIMIT+i / MS_PVP_DELAY+i: a match map's ticks / limits / delays, parallel to PVP_UNIT_VIDS
 };
 // The pumpkins (VID 545, placed from the palette) as the missions 4, 10 and 11 have them: ai_default_event.lgc's F546_15
 // sows seeds while fewer than TYKVA_COUNT of them are on the map (MS_PUMPKINS "1" and MS_PUMPKIN_LIMIT the number),
@@ -454,6 +485,12 @@ constexpr int pumpkins_sown(int limit) { return limit < 2 ? limit : limit / 5 > 
 using MissionValues = std::map<int, std::wstring>;
 // Every setting's value now.
 MissionValues mission_values();
+// An author's own match map's defaults (the held level is loaded): the match units of its factories
+// of army 0, taken once (editor_mission.cpp).
+void mission_pvp_defaults();
+// Before the map is written (editor.cpp save_map): an author's own match map's factories of armies 0
+// and 1 given the match units, so the map carries them itself (editor_mission.cpp).
+void mission_pvp_bake();
 std::wstring mission_value(int setting);
 // Sets the values given, the others staying, by the same rules as the old dialog's OK and the test file: ""
 // when they were taken, else the message why not (in the pack's language; `english` gets it in English for

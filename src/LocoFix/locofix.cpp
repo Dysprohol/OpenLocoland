@@ -63,6 +63,7 @@ void install_frame_limit();
 void install_test_map();
 void frame_limit_exit();
 void install_script_random();
+void install_horn_chance();
 void install_factory_progress();
 void install_vid_record();
 void install_sprite_runs();
@@ -267,6 +268,7 @@ BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID) {
         install_fpu_word();   // the game's logic on the x87 control word Direct3D 7 gave it (fpu_word.cpp)
         install_draw_random();   // the drawing's and the sound's own random numbers, not the simulation's (draw_random.cpp)
         install_script_random();
+        install_horn_chance();   // the horn (SFX 153) seldom (horn_chance.cpp)
         install_factory_progress();
         install_vid_record();   // an object type's record of nDir below 1 or a weapon below 0 read safely (vid_record.cpp)
         install_sprite_runs();   // a sprite's run of 0 pixels draws nothing (sprite_runs.cpp)

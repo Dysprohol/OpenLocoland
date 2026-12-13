@@ -838,6 +838,7 @@ bool save_map(const std::string& path, bool say = true) {
     // Run the level's copy in its scratch folder: nothing is saved for the user, and it stays off the
     // custom maps page
     const bool scratch = auto_folder(folder_of(target));
+    mission_pvp_bake();   // an author's own match map: its factories' lists set to the match units, for this save
     std::string image;
     bool along = false;
     g_save_said = false;
@@ -2070,6 +2071,7 @@ void editor_level_loaded(void* w) {
         if (auto_folder(folder_of(g_current))) mark_folder(folder_of(g_current), nullptr);
         mission_load(game_path(map));
         hold_level(world, true);
+        mission_pvp_defaults();   // an author's own match map's units (its factories of army 0, held now)
         if (mission_own_script() && !g_run_back)   // once when it is loaded; a message below may follow it
             edit_message_line(ui_text("MsgOwnScript", "this map's script is the author's own: the editor does not write it "
                                                       "(Mission settings)"));

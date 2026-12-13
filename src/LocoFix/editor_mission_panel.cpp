@@ -3,8 +3,8 @@
 // sockets, the menu page (VID 484), the menu font (VID 2), lit (VID 7) for what is set and what is under the mouse,
 // the set choice underlined - as the Arrivals panel (editor_arrivals.cpp) is.
 //
-// Eight pages, chosen from a list down the left as the palette's groups (MISSION, BRIEFING, PLAYER, ENEMY, WORLD,
-// WATER, MUSIC, SCRIPT; "n / 8" on the strip above the title); on the right the chosen page's settings, one a row:
+// Ten pages, chosen from a list down the left as the palette's groups (MISSION, BRIEFING, PLAYER, ENEMY, WORLD,
+// WATER, GOALS, MUSIC, MULTIPLAYER, SCRIPT; "n / 10" on the strip above the title); on the right the chosen page's settings, one a row:
 //   a choice       [DAY] [EVENING] [NIGHT] [MORNING] - a click sets it (the player's side with its colour's square)
 //   a number       [-] n [+] - a click a step, with Shift a big one; held, again and again (one step of the history)
 //   a line         [POLIGON] - a click, then typed in the game (as the palette's search field), Enter or a click
@@ -94,14 +94,14 @@ const std::vector<int>& hold_units() {
     return units;
 }
 
-enum Page { PAGE_MISSION, PAGE_BRIEF, PAGE_PLAYER, PAGE_ENEMY, PAGE_WORLD, PAGE_WATER, PAGE_TRANSPORT, PAGE_MUSIC, PAGE_SCRIPT, PAGES };
+enum Page { PAGE_MISSION, PAGE_BRIEF, PAGE_PLAYER, PAGE_ENEMY, PAGE_WORLD, PAGE_WATER, PAGE_TRANSPORT, PAGE_MUSIC, PAGE_MULTIPLAYER, PAGE_SCRIPT, PAGES };
 struct Word {
     const char* key;
     const char* english;
 };
 const Word PAGE_NAMES[PAGES] = {{"MissionPageMission", "MISSION"}, {"MissionPageBrief", "BRIEFING"}, {"MissionPagePlayer", "PLAYER"},
                                 {"MissionPageEnemy", "ENEMY"},     {"MissionPageWorld", "WORLD"},    {"MissionPageWater", "WATER"},
-                                {"MissionPageEnd", "GOALS"}, {"MissionPageMusic", "MUSIC"}, {"MissionPageScript", "SCRIPT"}};
+                                {"MissionPageEnd", "GOALS"}, {"MissionPageMusic", "MUSIC"}, {"MissionPageMultiplayer", "MULTIPLAYER"}, {"MissionPageScript", "SCRIPT"}};
 
 // Every setting of the window: its page, its label, the words of its choices and of the old dialog's label (for
 // the search), and what the status line says while the mouse is over its row.
@@ -111,7 +111,8 @@ enum Row {
     R_REPEAT, R_RAIN_WITH, R_WARNING, R_PREVIEW, R_MUSIC, R_SCRIPT, R_DELIVERY, R_DELIVERY_CAR, R_DELIVERY_PLACE, R_DELIVERY_RADIUS,
     R_DELIVERY_LOSE, R_PUMPKINS, R_PUMPKIN_LIMIT, R_DELIVERY_GOAL, R_DELIVERY_SHOW, R_DELIVERY_DROP, R_WIN_WHEN, R_COND_BEAT,
     R_WIN_ADD, R_LOSE_WHEN, R_COND_EVERYTHING, R_LOSE_ADD, R_GOALS_SHOWN, R_SELECTED, R_GOAL_TEXT, R_COND_SURVIVE, R_SURVIVE_MINUTES, R_COND_DESTROY_ALL, R_DESTROY_ALL_KIND,
-    R_COND_TARGETS, R_COND_DEFEND, R_TARGETS_LIST, R_TARGETS_TAKE, R_TARGETS_HOW, R_COND_CAPTURE, R_CAPTURE_HOW, ROWS
+    R_COND_TARGETS, R_COND_DEFEND, R_TARGETS_LIST, R_TARGETS_TAKE, R_TARGETS_HOW, R_COND_CAPTURE, R_CAPTURE_HOW,
+    R_PVP, R_PVP_MONEY, R_PVP_UNITS, R_PVP_ATMOST, R_PVP_AFTER, ROWS
 };
 struct RowInfo {
     int row, page;
@@ -287,6 +288,17 @@ const std::vector<RowInfo>& rows() {
                               "taken from the enemy or the neutrals"}},
         {R_CAPTURE_HOW, PAGE_TRANSPORT, {"MwCaptureHow", "HOW MANY"}, {{"MissionCaptureHow", "How many buildings to capture"}},
          {"MwTipCaptureHow", "ALL: no such building left that is not the player's; < > a number, up to those on the map now"}},
+        // a match map (Pvp, editor_mission.h): the rows' order is the enum's
+        {R_PVP, PAGE_MULTIPLAYER, {"MwPvp", "MATCH MAP"}, {{"MissionPvp", "Match map (multiplayer)"}},
+         {"MwTipPvp", "YES: this map is a match map: in a match both armies start with the money, the units and the limits below. NO: the map plays as it always did, also in a match"}},
+        {R_PVP_MONEY, PAGE_MULTIPLAYER, {"MwPvpMoney", "START MONEY"}, {{"MissionPvpMoney", "Start money in a match"}},
+         {"MwTipPvpMoney", "- +: 50, with Shift 500; each army's money at the start of a match (the host's money in HOST GAME wins when given)"}},
+        {R_PVP_UNITS, PAGE_MULTIPLAYER, {"MwPvpUnits", "UNITS"}, {{"MissionPvpUnits", "Units that can be built in a match"}},
+         {"MwTipPvpUnits", "A click ticks a unit in or out: in a match every factory of armies 0 and 1 builds exactly the ticked units"}},
+        {R_PVP_ATMOST, PAGE_MULTIPLAYER, {"MwPvpAtMost", "AT MOST"}, {{"MissionPvpAtMost", "At most of the unit clicked last"}},
+         {"MwTipPvpAtMost", "- +: 1, with Shift 10; at most of the unit clicked last on the map, for both armies (0: no limit)"}},
+        {R_PVP_AFTER, PAGE_MULTIPLAYER, {"MwPvpAfter", "AFTER"}, {{"MissionPvpAfter", "The unit after a time in a match"}},
+         {"MwTipPvpAfter", "- +: 30 s, with Shift 5 min; in a match the unit can be built only after this time from the start (0: at the start); click its time at the icon: +30 s, Shift+click: -30 s"}},
     };
     return list;
 }
@@ -303,6 +315,7 @@ Flood g_flood_at_open;
 int g_music_sel = -1, g_music_first = 0, g_files_page = 0;
 int g_train_first = 0, g_template_train = -1, g_template_page = 0;   // -1: a new train
 int g_car = -1;   // the reinforcement's car chosen
+int g_pvp_unit = 0;   // the match map's unit clicked last (its AT MOST)
 std::string g_error;       // the last refusal, shown above the title (its page)
 int g_lit_row = -1;        // the setting the search went to, lit until the next click
 int g_part = 0;            // the part of the page shown (a page whose rows do not fit goes on to a next part)
@@ -458,7 +471,8 @@ int error_page(const std::string& english) {
     static const ErrorPage LIST[] = {{"Money:", PAGE_PLAYER},           {"Reinforcement waves:", PAGE_PLAYER}, {"Fliers:", PAGE_WORLD},
                                      {"Music:", PAGE_MUSIC},            {"Rising water:", PAGE_WATER},         {"The title", PAGE_MISSION},
                                      {"A car to bring", PAGE_TRANSPORT},
-                                     {"Enemy attackers", PAGE_ENEMY},   {"Enemy trains", PAGE_ENEMY},          {"At most ten", PAGE_ENEMY}};
+                                     {"Enemy attackers", PAGE_ENEMY},   {"Enemy trains", PAGE_ENEMY},          {"At most ten", PAGE_ENEMY},
+                                     {"Start money", PAGE_MULTIPLAYER}};
     for (const ErrorPage& e : LIST)
         if (english.compare(0, std::strlen(e.start), e.start) == 0) return e.page;
     return g_page;
@@ -1907,6 +1921,90 @@ float draw_templates(float y) {
     return y;
 }
 
+// A match map (Pvp): MATCH MAP yes/no, the start money, the units a match builds (the game's factory
+// units as icons; a click ticks one in or out and chooses it; at an icon its AT MOST limit at the top
+// left - a click there +1, Shift+click -1 - and its AFTER time at the bottom right - a click there
+// +30 s, Shift+click -30 s), and AT MOST for the unit clicked last (its AFTER stepper is on the UNITS row).
+float draw_pvp_page(float y) {
+    float x = label(y, R_PVP);
+    yes_no(x, y, R_PVP, MS_PVP);
+    y += ROW;
+    const bool on = flag_of(MS_PVP);
+    x = label(y, R_PVP_MONEY);
+    if (on)
+        number(x, y, R_PVP_MONEY, MS_PVP_MONEY, std::to_string(value_of(MS_PVP_MONEY)), 50, 500, 0, PVP_MONEY_MAX);
+    else
+        choice(x, y, std::to_string(value_of(MS_PVP_MONEY)), false, nullptr);
+    y += ROW;
+    float ux = label(y, R_PVP_UNITS);
+    if (g_pvp_unit < 0 || g_pvp_unit >= PVP_UNIT_COUNT) g_pvp_unit = 0;
+    if (on) {   // the chosen unit's AFTER stepper, on the UNITS label's row (the page fits whole so)
+        ux = choice(ux, y, ui_text("MwPvpAfter", "AFTER"), false, nullptr);
+        number(ux, y, R_PVP_AFTER, MS_PVP_DELAY + g_pvp_unit, std::to_string(value_of(MS_PVP_DELAY + g_pvp_unit)), 30, 300, 0,
+               PVP_DELAY_MAX);
+    } else
+        choice(ux, y, std::string(ui_text("MwPvpAfter", "AFTER")) + " 0", false, nullptr);
+    // the units as a block across the settings' columns (from col_x, as the lists are), seven a row so the
+    // page fits whole at any font size: a ticked one bright, an unticked dimmed (the factory panel's way),
+    // the one clicked last framed (named over it under the mouse, and on the AT MOST row below)
+    auto delay_text = [](int s) {
+        const int m = s / 60, r = s % 60;
+        return std::to_string(m) + ":" + (r < 10 ? "0" : "") + std::to_string(r);
+    };
+    const int cols = 7;
+    const float pitch = (right_x() - col_x()) / cols;
+    const float first = y + ROW / 2 + ICON / 2;
+    float cy = first;
+    for (int i = 0; i < PVP_UNIT_COUNT; ++i) {
+        cy = first + (i / cols) * ICON;
+        const float cx = col_x() + (i % cols) * pitch + pitch / 2;
+        const bool ticked = flag_of(MS_PVP_UNIT + i);
+        if (!icon(PVP_UNIT_VIDS[i], cx, cy, STEP - 1)) g_rows.put(cx - pitch / 2 + 4, cy, std::to_string(PVP_UNIT_VIDS[i]));
+        if (!ticked) fill(cx - 20, cy - 20, cx + 20, cy + 20, 0xa0000000);   // not built: dim
+        if (on && (i == g_pvp_unit || g_rows.hover(cx - 20, cy - 20, cx + 20, cy + 20))) picture(VID_FRAME, 0, cx, cy, STEP);
+        if (on) {
+            if (ticked) {
+                g_rows.put(cx - pitch / 2 + 2, cy - 13, std::to_string(value_of(MS_PVP_LIMIT + i)));
+                g_rows.area(cx - pitch / 2, cy - 20, cx + 2, cy - 8,
+                            [i] {
+                                g_pvp_unit = i;
+                                const int next = (std::max)(0, (std::min)(PVP_LIMIT_MAX, value_of(MS_PVP_LIMIT + i) + (edit_shift_down() ? -1 : 1)));
+                                change_row(R_PVP_ATMOST, {{MS_PVP_LIMIT + i, std::to_wstring(next)}});
+                            },
+                            object_name(PVP_UNIT_VIDS[i]));
+                g_rows.tip(cx - pitch / 2, cy - 20, cx + 2, cy - 8, ui_text("MwTipPvpAtMostClick", "click: +1, Shift+click: -1 (0: no limit)"), true);
+                const std::string shown = delay_text(value_of(MS_PVP_DELAY + i));
+                g_rows.put(cx + pitch / 2 - 2 - static_cast<float>(shown.size()) * g_cw, cy + 13, shown);
+                g_rows.area(cx + 2, cy + 8, cx + pitch / 2, cy + 20,
+                            [i] {
+                                g_pvp_unit = i;
+                                const int next = (std::max)(0, (std::min)(PVP_DELAY_MAX, value_of(MS_PVP_DELAY + i) + (edit_shift_down() ? -30 : 30)));
+                                change_row(R_PVP_AFTER, {{MS_PVP_DELAY + i, std::to_wstring(next)}});
+                            },
+                            object_name(PVP_UNIT_VIDS[i]));
+                g_rows.tip(cx + 2, cy + 8, cx + pitch / 2, cy + 20,
+                           ui_text("MwTipPvpAfterClick", "click: +30 s, Shift+click: -30 s (0: at the start)"), true);
+            }
+            g_rows.area(cx - pitch / 2, cy - 20, cx + pitch / 2, cy + 20,
+                        [i] {
+                            g_pvp_unit = i;
+                            change_row(R_PVP_UNITS, {{MS_PVP_UNIT + i, flag_of(MS_PVP_UNIT + i) ? L"0" : L"1"}});
+                        },
+                        object_name(PVP_UNIT_VIDS[i]));
+            g_rows.tip(cx - pitch / 2, cy - 20, cx + pitch / 2, cy + 20, ui_upper(object_name(PVP_UNIT_VIDS[i])), false);
+        }
+    }
+    y = cy + ICON / 2 + ROW / 2;
+    x = label(y, R_PVP_ATMOST);
+    if (on) {
+        x = choice(x, y, ui_upper(object_name(PVP_UNIT_VIDS[g_pvp_unit])), false, nullptr);
+        number(x, y, R_PVP_ATMOST, MS_PVP_LIMIT + g_pvp_unit, std::to_string(value_of(MS_PVP_LIMIT + g_pvp_unit)), 1, 10, 0,
+               PVP_LIMIT_MAX);
+    } else
+        choice(x, y, "0", false, nullptr);
+    return y + ROW;
+}
+
 float draw_script_page(float y) {
     float x = label(y, R_SCRIPT, 2);
     const bool own = mission_own_script();
@@ -1961,6 +2059,7 @@ float draw_page(int page, float y) {
     case PAGE_WATER: return draw_water_page(y);
     case PAGE_TRANSPORT: return draw_transport_page(y);
     case PAGE_MUSIC: return draw_music_page(y);
+    case PAGE_MULTIPLAYER: return draw_pvp_page(y);
     default: return draw_script_page(y);
     }
 }
@@ -1971,7 +2070,7 @@ struct Parts {
     std::vector<int> first = {0};
 };
 void show_page(int page);   // below
-int g_parts[PAGES] = {1, 1, 1, 1, 1, 1, 1, 1, 1};   // every page's parts (the strip's count)
+int g_parts[PAGES] = {1, 1, 1, 1, 1, 1, 1, 1, 1, 1};   // every page's parts (the strip's count)
 DWORD g_parts_when = 0;
 
 Parts measure(int page) {

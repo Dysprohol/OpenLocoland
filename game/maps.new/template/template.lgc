@@ -1,7 +1,9 @@
 // Mission script of a map: the map, its ground image and this script make a level.
 // The blocks between "// <editor>" and "// </editor>", "// <editor main>" and "// </editor main>",
-// "// <editor arrivals>" and "// </editor arrivals>", "// <editor tact>" and "// </editor tact>"
-// and, on a map whose win conditions are not the game's own, "// <editor goals>" and "// </editor goals>"
+// "// <editor arrivals>" and "// </editor arrivals>", "// <editor tact>" and "// </editor tact>",
+// "// <editor pvp>" and "// </editor pvp>" with "// <editor pvp tact>" (a match map, Mission
+// settings' MULTIPLAYER page) and, on a map whose win conditions are not the game's own,
+// "// <editor goals>" and "// </editor goals>"
 // belong to the map editor of the game (LocoFix, DEVELOPERS.md "Editor mode"): File > Mission
 // settings..., the Push line tool and the Arrivals panel change them and the editor writes them
 // anew when the map is saved. The rest of the file stays as it is - the mission's own code goes there.
@@ -182,7 +184,12 @@ int price_of[]={0};
 // and start_trains_random_task are the AI's other knobs of the panel), FACTIONS 1 the editor's
 // rules of a fight, which LocoFix applies to a map with it: a neutral (army 2) fires only back, at
 // an army that hit it or a neutral it sees, the pirates (army 3) at every side (MAP_RULES.md 6c).
+// A match map (Mission settings, MULTIPLAYER) adds PVP_MAP 1, PVP_MONEY the money of each army at the
+// start of a match and PVP_UNITS with pvp_vid[]/pvp_unit[] (the units a match's factories build) and
+// pvp_limit[] (at most that many of a unit, 0 none) - absent on a map that is no match map.
 #include "maps\script\header.lgc"
+// <editor pvp> the match map's rules (the MULTIPLAYER page) - written by the map editor when the map is saved
+// </editor pvp>
 // <editor arrivals> the trains that arrive (the Arrivals panel) - written by the map editor when the map is saved
 // ArrivalsTact() brings the trains of the arrays arrival_*[] (the settings' block above), once a
 // second: a wave comes when its time is there (the first after arrival_first s, the next ones
@@ -2340,6 +2347,8 @@ main()
     // </editor main>
     SetCleverEnemyAttack(1);
   }
+  // <editor pvp tact> the match - written by the map editor when the map is saved
+  // </editor pvp tact>
   if( !MenuEnd() )
     if( !MenuTact() )
     {

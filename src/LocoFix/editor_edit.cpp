@@ -24896,6 +24896,35 @@ std::vector<int> edit_factory_items(void* o) {
     return out;
 }
 
+// The units of the player's factories now: the union of the build lists of the map's factories of
+// army 0 (the held level's objects, in their order; each list in its own order). The match map's
+// default units (editor_mission.h Pvp).
+std::vector<int> edit_player_factory_units() {
+    std::vector<int> out;
+    if (!world()) return out;
+    for_each_object([&](uint8_t* o) {
+        if (nvid_of(o) != VID_DEPOT || army_of(o) != 0) return;
+        for (short v : state_of(o).items)
+            if (v > 0 && std::find(out.begin(), out.end(), static_cast<int>(v)) == out.end()) out.push_back(v);
+    });
+    return out;
+}
+
+// The given units as the build list of every factory of armies 0 and 1 now (a match map's own script
+// takes the lists as they stand in the map; the network mode unions the two armies' lists).
+void edit_match_factory_units(const std::vector<int>& vids) {
+    if (!world()) return;
+    for_each_object([&](uint8_t* o) {
+        if (nvid_of(o) != VID_DEPOT) return;
+        const int army = army_of(o);
+        if (army != 0 && army != 1) return;
+        State now = state_of(o);
+        now.items.clear();
+        for (int v : vids) now.items.push_back(static_cast<short>(v));
+        apply(o, now);
+    });
+}
+
 // A factory's build list `items` and the factories' state as they are now (they were `before`), one
 // step of the history.
 void edit_factory_change(void* factory, const std::vector<int>& items, const FactoryState& before, const UiText& what) {
