@@ -244,7 +244,8 @@ The missions play as they always did. Here is what changed:
   Before, it went to the repair point nearest in a straight line, a neutral one too (which repairs none
   of your cars), even when the rails took it all the way round the map. Now it goes to your own repair
   point nearest by the track. Only when you have none does it go to the nearest neutral one (a map may
-  let you capture it as you come). The enemy's trains do the same: each goes to its side's repair point
+  let you capture it as you come). Whose train it is goes by its locomotive: a train that tows the
+  enemy's cars in front of its locomotive still goes to your point, not the enemy's. The enemy's trains do the same: each goes to its side's repair point
   nearest by the track when it needs one, no longer all to the same one. The missions play as before:
   none of them has two repair points of one side.
 - **Fixes** of some crashes and mistakes of the original: a crash when the repair point took over an

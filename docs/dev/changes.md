@@ -2966,6 +2966,18 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       gives the installed `permafrost.map` byte for byte, the new one a map 12 bytes shorter): `BUILD LISTS 2
       factories, 7 units, 0 added` (before: 10), the only trains at step 40 are the two `10, 90` of the start, 700
       steps without a desync. The factory's panel was not looked at.
+  318. The key R sends a train to the repair point of its locomotive's army (`repair_choice.cpp`, engine.md "The
+      repair point a train goes to"; the maintainer, 2026-12-13: "find the locomotive, check its colour and then
+      look for the repair point by that colour"). The pick took the army of the train's first car, so a train
+      towing another army's cars in front of its locomotive - cars it coupled from the other side - went to the
+      other side's repair point, which takes nothing over and repairs none of the train's own cars. Now the army is
+      that of `Engine_FindLocomotive` (0x407fa0, the first car that pulls), the first car's only for a train
+      without one; for the player's key, a match's `C_REPAIR` and the enemy's AI (`RepairPointFor`) alike. A train
+      of one army's cars is picked for as before. Checked under Wine, two games on one machine, sandbox, a test
+      build that gives the orders as each side's commands: green's 5,20 couples a car red left (the train `a1 25,
+      a0 5, a0 20`) and presses R at step 1084 - with the first car's army `train of army 1 ... -> own point at
+      745,500 (army 1)`, now `train of army 0 ... -> own point at 674,1100 (army 0)`; the same line in both
+      games, 1500 steps without a desync. Not played by hand, and not tried in a single-player mission.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

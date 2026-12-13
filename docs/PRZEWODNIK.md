@@ -239,7 +239,9 @@ Misje grają się tak jak zawsze. Oto, co się zmieniło:
   naprawy. Dotąd jechał do punktu naprawczego najbliższego w linii prostej, także neutralnego (który
   twoich wagonów nie naprawia), nawet gdy tory prowadziły do niego naokoło całej mapy. Teraz jedzie do
   twojego punktu naprawczego najbliższego po torach. Do najbliższego neutralnego jedzie dopiero wtedy,
-  gdy własnego nie masz (mapa może pozwolić przejąć go po drodze). Pociągi wroga robią tak samo: każdy
+  gdy własnego nie masz (mapa może pozwolić przejąć go po drodze). O tym, czyj jest pociąg, decyduje
+  lokomotywa: pociąg, który ciągnie wagony wroga przed swoją lokomotywą, też jedzie do twojego punktu,
+  a nie do punktu wroga. Pociągi wroga robią tak samo: każdy
   jedzie do najbliższego po torach punktu naprawczego swojej strony, gdy potrzebuje naprawy, a nie
   wszystkie do jednego. Misje toczą się jak dotąd: w żadnej strona nie ma dwóch punktów naprawczych.
 - **Poprawki** części awarii i błędów oryginału, m.in.: awaria, gdy punkt naprawczy przejmował
