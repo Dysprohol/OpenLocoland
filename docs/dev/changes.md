@@ -3037,6 +3037,21 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       stopped again while the timer is 7000 or more, and the timer is set to 0 when no car is within 30 px. Not
       under `#ifdef PVP`: the missions too. Played by the maintainer in a match of two games on one machine
       (Wine, sandbox, 2026-12-13): the bug before the change, "works" after it. Not measured in the rig.
+  323. A factory destroyed gives back what its queue cost (`factory_log.cpp`, a hook on `Depo_Move`; BUGS.md
+      F60; a player's report of a match, 2026-12-13, the maintainer: "add the refund - in single and in
+      multiplayer"). The original takes a unit's price when it is queued and gives it back only when the panel
+      removes or replaces the entry; a destroyed factory is deleted with its queue, so the money of the units not
+      yet built was gone - in a mission as in a match. Now a factory in its death animation pays every entry's
+      full price back to its army (the one being built too, as the panel's remove does) and empties its queue;
+      a computer's factory too. Checked on this machine under Wine with a test line in a copy of the sandbox's
+      script (both factories: money set to 1000, units queued by `ACT_BUILD_UNIT` at 6 s, `ACT_DAMAGE` 100000 at
+      10 s, `GetMoney` logged each second): one game, the DLL before the change - 915 / 945 before the hit and
+      after it; with the change - 915 / 945 before, 1000 / 1000 after, `factory: army 0 at 319,1035 destroyed -
+      3 queued units paid back, 85 money`. Played by the maintainer in a match of two games on one
+      machine (Wine, sandbox): green's factory with ten VID 20 queued (money 750) destroyed at 128 s - the same
+      line in both games, `destroyed - 10 queued units paid back, 250 money`, the hashes the same up to step 8192;
+      "everything worked". Not run on Windows, not in the rig; the DLL was built with clang-cl here, not by the
+      project's build.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

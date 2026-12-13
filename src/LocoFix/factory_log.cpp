@@ -20,17 +20,29 @@
 // the editor's runner, a mission's own code) carried out by the factory. A refusal, or a release that
 // fails ("Depo can't create unit"), that repeats for the same factory and VID within 5 s is logged once. The place is the factory's map point, the
 // time the game's clock (g_gameTime).
+//
+// A factory destroyed gives back what its queue cost (BUGS.md F60). The price of a unit is taken when it is
+// queued and given back only by the panel's remove and replace; a factory that dies is deleted with its queue
+// (its ruin turns into a new factory with none), so the money of every unit not yet built was lost. Depo_Move
+// (0x4046f0, every tick of the game) is hooked: a factory in its death animation with a queue pays every entry's
+// full price back to its army, as the panel's remove does, and empties the queue (a dying factory builds
+// nothing: Depo_Action's ACT_NEXT_COMMAND returns for an animation of 15 and up). In a mission and in a network
+// match alike - the tick is the simulation's, the same in both games:
+//
+//   factory: army 1 at 1313,565 destroyed - 3 queued units paid back, 135 money (queue 0/10) at 750 s
 #include "patch.h"
 
 #include <cstdio>
 
 void factory_queue_released(uint8_t* factory, int index);   // depot_rows.cpp
+int unit_price(int nvid);                                   // depot_rows.cpp
 
 namespace {
 
 constexpr uintptr_t ADD_TO_QUEUE = 0x404dd0;
 constexpr uintptr_t REPLACE_IN_QUEUE = 0x404fd0;
 constexpr uintptr_t RELEASE_UNIT = 0x405290;
+constexpr uintptr_t DEPO_MOVE = 0x4046f0;
 constexpr uintptr_t G_WORLD = 0x4a9d38;
 constexpr uintptr_t G_GAME_TIME = 0x4a9d64;   // ms, advanced by Game_Step
 
@@ -38,6 +50,7 @@ constexpr uintptr_t G_GAME_TIME = 0x4a9d64;   // ms, advanced by Game_Step
 constexpr int OBJ_FLAGS = 0x28;        // bits 10-11 army
 constexpr int OBJ_X = 0x30;
 constexpr int OBJ_Y = 0x34;
+constexpr int OBJ_ANIMATION = 0x48;    // 15 ANI_DEATH, 16 ANI_DEATH2
 constexpr int DEPO_QUEUE = 0xa4;       // short[100] VIDs
 constexpr int DEPO_BUILDING = 0x48c;   // 1-based entry being built, 0 idle
 constexpr int DEPO_MAX_QUEUE = 0x490;
@@ -48,10 +61,12 @@ constexpr int PLAYER_MONEY = 0x04;
 using AddToQueue_t = int(__fastcall*)(uint8_t* depo, void* edx, int nvid);
 using ReplaceInQueue_t = int(__fastcall*)(uint8_t* depo, void* edx, int index, int nvid);
 using ReleaseUnit_t = int(__fastcall*)(uint8_t* depo, void* edx, int a, int b);
+using Move_t = void(__fastcall*)(uint8_t* depo);
 
 AddToQueue_t g_add = nullptr;
 ReplaceInQueue_t g_replace = nullptr;
 ReleaseUnit_t g_release = nullptr;
+Move_t g_move = nullptr;
 int g_panel = 0;   // > 0 while Player_HandlePanelAction runs
 
 // the last refusal logged, so that one repeating is logged once
@@ -138,6 +153,25 @@ int __fastcall release_unit(uint8_t* depo, void* edx, int a, int b) {
     return result;
 }
 
+// A dying factory pays its queue back and empties it (the file's head).
+void __fastcall depo_move(uint8_t* depo) {
+    const int count = count_of(depo);
+    if (count > 0 && count <= 100 && at<int>(depo, OBJ_ANIMATION) >= 15) {
+        uint8_t* world = *reinterpret_cast<uint8_t**>(G_WORLD);
+        uint8_t* player = world ? at<uint8_t*>(world, WORLD_PLAYERS + 4 * army_of(depo)) : nullptr;
+        int sum = 0;
+        for (int i = 0; i < count; ++i) sum += unit_price(at<short>(depo, DEPO_QUEUE + 2 * i));
+        if (player) *reinterpret_cast<int*>(player + PLAYER_MONEY) += sum;
+        *reinterpret_cast<int*>(depo + DEPO_COUNT) = 0;
+        *reinterpret_cast<int*>(depo + DEPO_BUILDING) = 0;
+        char what[80];
+        std::snprintf(what, sizeof what, "destroyed - %d queued unit%s paid back, %d money", count,
+                      count == 1 ? "" : "s", player ? sum : 0);
+        line(depo, what, "", "");
+    }
+    g_move(depo);
+}
+
 }  // namespace
 
 // depot_rows.cpp: Player_HandlePanelAction begins (1) and ends (-1) - a build asked for meanwhile is the panel's
@@ -157,4 +191,8 @@ void install_factory_log() {
                                                                "Depo_ReplaceInQueue"));
     g_release = reinterpret_cast<ReleaseUnit_t>(patch::hook(RELEASE_UNIT, release_start, sizeof release_start,
                                                             reinterpret_cast<void*>(&release_unit), "Depo_ReleaseUnit"));
+    // mov eax,[g_gameTime]
+    const uint8_t move_start[] = {0xA1, 0x64, 0x9D, 0x4A, 0x00};
+    g_move = reinterpret_cast<Move_t>(
+        patch::hook(DEPO_MOVE, move_start, sizeof move_start, reinterpret_cast<void*>(&depo_move), "Depo_Move"));
 }
