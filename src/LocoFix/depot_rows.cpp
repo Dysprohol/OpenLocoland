@@ -11,7 +11,8 @@
 // After Player_SetPanel has built the depot list (panel 2) we add a row 41 px above it
 // for units 11-20: a strip, ten icons, their build times and hotkey labels, made the way
 // the engine makes its own - the icon frame is the weapon's iconFrame (of the linked VID
-// first), army 3 when Player_CanBuild allows the unit, 2 when it does not, 1 for an empty
+// first), army 3 when Player_CanBuild allows the unit (in a match: the local army's own palette, so the
+// list shows the player's colours), 2 when it does not, 1 for an empty
 // slot. They go at the end of the bar list, which Player_SetPanel trims back to 80 objects
 // every time, so they live and die with the panel.
 //
@@ -160,6 +161,13 @@ void* local_player(void* player) {
     void* lp = w ? at<void*>(w, 0x220 + 4 * (at<int>(w, 0x21c) & 3)) : nullptr;
     return lp ? lp : player;
 }
+// The palette of a buildable unit's icon: the engine's state code 3 (the pirates' dark) in a single game;
+// in a match the local army's own (0 untinted, 1 red), so the list shows the player's colours as his
+// selected trains and buildings do (the maintainer's screenshots, 2026-12-13).
+int buildable_army() {
+    uint8_t* w = world();
+    return mp_on() && w ? at<int>(w, 0x21c) & 3 : 3;
+}
 int bar_count(void* player) { return at<int>(player, 0x18); }
 uint8_t** bar_items(void* player) { return at<uint8_t**>(player, 0x20); }
 int panel_of(void* player) { return at<int>(player, 0x2c) & ~0x10; }
@@ -247,7 +255,7 @@ int add_second_row(void* player, const Shown& shown) {
         int army = 1;
         if (vid && at<int>(vid, 4) != 0) {
             set_unit_icon(icon, vid);
-            army = entry < shown.listed && reinterpret_cast<CanBuild_t>(PLAYER_CAN_BUILD)(local_player(player), nullptr, vid) ? 3 : 2;
+            army = entry < shown.listed && reinterpret_cast<CanBuild_t>(PLAYER_CAN_BUILD)(local_player(player), nullptr, vid) ? buildable_army() : 2;
         }
         reinterpret_cast<SetInt_t>(OBJECT_SET_ARMY)(icon, nullptr, army);
     }
@@ -484,7 +492,7 @@ void refresh_menu(void* player) {
             const int seconds = left > 0 ? (left + 999) / 1000 : 0;
             std::snprintf(text, sizeof text, "%d:%02d", seconds / 60, seconds % 60);
         } else {
-            army = reinterpret_cast<CanBuild_t>(PLAYER_CAN_BUILD)(local_player(player), nullptr, vid) ? 3 : 2;
+            army = reinterpret_cast<CanBuild_t>(PLAYER_CAN_BUILD)(local_player(player), nullptr, vid) ? buildable_army() : 2;
             s.limited = unit_limit(local_player(player), vid, s.used, s.max);
             if (s.limited) std::snprintf(text, sizeof text, "%d/%d", s.used, s.max);
         }
