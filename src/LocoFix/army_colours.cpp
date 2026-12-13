@@ -312,13 +312,16 @@ uint32_t glow(int colour) {
 // The local player's army: in a network match World.army (+0x21c, mp.cpp sets it per connection), else 0.
 int local_army() {
     uint8_t* w = *reinterpret_cast<uint8_t**>(G_WORLD);
-    return mp_on() && w ? at<int>(w, 0x21c) & 3 : 0;
+    if (!mp_on() || !w) return 0;
+    static bool logged = false;
+    const int army = at<int>(w, 0x21c) & 3;
+    if (!logged) {
+        logged = true;
+        patch::log("army colours: the local army is %d in this match", army);
+    }
+    return army;
 }
 uint32_t __cdecl ours_highlight() { return glow(army_shows(local_army())); }
-uint32_t __cdecl enemy_highlight() {
-    const int local = local_army();
-    return glow(army_shows(local == 1 ? 0 : 1));
-}
 
 // The glow of the player's own object under the cursor (the maintainer's decision, 2026-11-29): the engine
 // gives every object under the cursor that is not the enemy's CNST 22, the game's pale yellow - the player's
@@ -334,7 +337,16 @@ constexpr uint32_t OWN_HOVER[4] = {0xE7C7E7, 0x9FFADC, 0xAAD205, 0xE3E5C8};
 uint32_t __cdecl other_highlight(const uint8_t* object) {
     const int army = object ? static_cast<int>((at<uint32_t>(const_cast<uint8_t*>(object), 0x28) >> 10) & 3) : -1;
     const int local = local_army();
-    return army == local ? OWN_HOVER[army_shows(local) & 3] : option(OPT_OTHER_HIGHLIGHT);
+    if (army == local) return OWN_HOVER[army_shows(local) & 3];
+    // the other match army reaches this load in a match (army 0 for a red local: the engine's enemy test is
+    // army 1's): its full glow, in its shown colour, not the pale yellow of the neutrals
+    if (army == 0 || army == 1) return glow(army_shows(army));
+    return option(OPT_OTHER_HIGHLIGHT);
+}
+uint32_t __cdecl enemy_highlight() {
+    // the engine fires this load for objects of army 1 only (the cmp at 0x423910): in a match of the red
+    // local player those are his own, so they take the own hover shade, not the enemy's full glow
+    return local_army() == 1 ? OWN_HOVER[army_shows(1) & 3] : glow(army_shows(1));
 }
 // In place of the load of CNST 22: the object (eax) in, the glow out in eax; ecx and edx are cleared after it.
 __declspec(naked) void other_highlight_stub() {
