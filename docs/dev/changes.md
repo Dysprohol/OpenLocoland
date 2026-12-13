@@ -3249,6 +3249,7 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       picture. Seen under Wine in a match of two games on one machine (sandbox): the first try in both states,
       by the maintainer too; the wider margins on a shown line. The open chat's full width was not seen (the keys
       could not be sent to the window here). Not run on Windows; the DLL was built with clang-cl here.
+  338. Network match: the sides' highlights follow the local army (`army_colours.cpp`, `depot_rows.cpp`; BUGS.md F62; the maintainer's screenshots, 2026-12-13). Ours/enemy/own-hover glows were hard-coded to armies 0/1, so the army-1 player's selected trains and buildings glowed green and the enemy's red, and the factory panel's buildable states and limit counters were counted for army 0; in a match they now follow World.army (the local army) and the local player object. Outside a match unchanged.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
