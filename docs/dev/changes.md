@@ -3081,7 +3081,11 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       tried costs a logarithm of its own. The generator is SHA-512 of the password, the identity and the draft's
       padding, mapped to Curve25519 with Elligator 2 on `x25519.h`'s field, in the same time whatever the password;
       each message is one X25519 public key (32 bytes, was 33), the key the first half of the draft's ISK, and the
-      agreement keeps no copy of the password. The code is `<nameplate>/<4 signs>/<4 signs>/<4 signs>`, as
+      agreement keeps no copy of the password. Each agreement has a session id of its own (the draft's sid: 16
+      random bytes of each side), so a logarithm computed for a password against one handshake is of no use against
+      another: on a local network the joiner's nonce goes with HELLO, the host's with its message and the joiner's
+      message with its proof - four lines as before; a meeting through the internet passes the nonces in a phase
+      `sid` before `pake`, one more message each way. The code is `<nameplate>/<4 signs>/<4 signs>/<4 signs>`, as
       `7/K3XM/9TQ4/H7WB`: 31^12 codes, 59.5 bits (was 31^8, 39.6) - what one who can try codes at home after all
       has to go through. Not compatible with earlier builds: the menu's connection says "another version"
       (`HELLO OL-LAN 5`), a code of eight signs is not a code, and the meeting's first message is `cpace_v1` (was

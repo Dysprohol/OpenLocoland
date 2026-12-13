@@ -5,7 +5,8 @@
 // against afterwards.
 //
 //   g    = Elligator2( SHA512( lv(DSI) | lv(password) | lv(zeros) | lv(id) | lv(sid) )[0..32) )
-//                              DSI "CPace255"; the zeros fill the hash's first block; id: the draft's CI; sid: none
+//                              DSI "CPace255"; the zeros fill the hash's first block; id: the draft's CI; sid: the
+//                              session's id - a random nonce of each side, passed in the clear before the messages
 //   Y    = X25519(y, g)        y: 32 random bytes; sent as it is, 32 bytes
 //   K    = X25519(y, Y')       Y': the other side's; all zeros (Y' of low order) is refused
 //   ISK  = SHA512( lv("CPace255_ISK") | lv(sid) | lv(K) | "oc" | the larger of lv(Y)|lv(AD), lv(Y')|lv(AD') | the other )
@@ -17,7 +18,8 @@
 // Why this and not SPAKE2, which it replaced: the password is in the group's generator, not added to the message
 // as a multiple of a fixed point. One who could one day compute discrete logarithms (a quantum computer) and kept
 // what went over the wire would, with SPAKE2, need two of them and could then try passwords at home at the cost of
-// a hash each; here every password tried costs a discrete logarithm of its own.
+// a hash each; here every password tried costs a discrete logarithm of its own - and, the generator being of this
+// session's sid too, one that is of no use against another session of the same password.
 //
 // The field arithmetic and the ladder are x25519.h's (TweetNaCl): no table look-ups and no branches on secret data -
 // the map from the password's hash to the curve included. Header-only and portable: tools/test_wormhole_crypto.cpp
@@ -35,6 +37,7 @@
 namespace cpace {
 
 constexpr size_t MESSAGE = 32, KEY = 32, RANDOM = 32, ISK = 64;
+constexpr size_t NONCE = 16;   // a side's part of the session's id
 
 namespace detail {
 using x25519::detail::gf;
@@ -157,6 +160,10 @@ inline void isk(const std::string& sid, const uint8_t k[32], const uint8_t ya[32
 }
 }   // namespace detail
 
+// The session's id of two sides' nonces where neither is "the first" (a meeting through the internet): the larger
+// one first, so both sides make the same. Where one is (the joiner of a local network), its nonce goes first.
+inline std::string ordered_sid(const std::string& a, const std::string& b) { return detail::larger(a, b) ? a + b : b + a; }
+
 // One side of one agreement. start() once, then finish() once with the other side's message.
 class Side {
 public:
@@ -165,11 +172,13 @@ public:
     Side& operator=(const Side&) = delete;
     ~Side() { detail::wipe(y_, sizeof y_); }
 
-    // The message for the other side. random: RANDOM bytes nobody else knows (the caller's: BCryptGenRandom). Nothing
-    // of the password is kept: it is in the message alone.
-    void start(const std::string& password, const std::string& id, const uint8_t random[RANDOM], uint8_t out[MESSAGE]) {
+    // The message for the other side. sid: the session's id, the same on both sides and of this session alone (both
+    // sides' nonces). random: RANDOM bytes nobody else knows (the caller's: BCryptGenRandom). Nothing of the password
+    // is kept: it is in the message alone.
+    void start(const std::string& password, const std::string& id, const std::string& sid, const uint8_t random[RANDOM], uint8_t out[MESSAGE]) {
         uint8_t g[32];
-        detail::generator(password, id, "", g);
+        sid_ = sid;
+        detail::generator(password, id, sid_, g);
         std::memcpy(y_, random, RANDOM);
         x25519::scalarmult(mine_, y_, g);
         std::memcpy(out, mine_, MESSAGE);
@@ -187,7 +196,7 @@ public:
         for (int i = 0; i < 32; ++i) d |= k[i];
         const bool ok = d != 0;
         if (ok) {
-            detail::isk("", k, mine_, "", in, "", out);
+            detail::isk(sid_, k, mine_, "", in, "", out);
             std::memcpy(key, out, KEY);
         }
         detail::wipe(k, sizeof k);
@@ -198,6 +207,7 @@ public:
 private:
     bool started_ = false;
     uint8_t y_[32] = {}, mine_[MESSAGE] = {};
+    std::string sid_;
 };
 
 }   // namespace cpace

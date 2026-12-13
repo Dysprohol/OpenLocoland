@@ -4,7 +4,7 @@
 // made by the Python libraries the `wormhole` tool runs on (PyNaCl 1.6.2, magic-wormhole 0.25.0's _key.py,
 // cryptography's HKDF; RFC 5869's own cases 1 and 3). tools/test_wormhole_crypto.py runs this program with random
 // values against those libraries and against a CPace of its own; for it the program takes a command:
-//   cpace <password> <id> <random, 32 bytes hex> [<the other's message, hex>]   -> our message, then the key or REFUSED
+//   cpace <password> <id> <sid hex> <random, 32 bytes hex> [<the other's message, hex>]   -> our message, then the key or REFUSED
 //   seal <key hex> <nonce hex> <message hex>                                    -> the box
 //   open <key hex> <box hex>                                                    -> the message or BAD
 //   hkdf <key hex> <salt hex> <info hex> <n>                                    -> n bytes
@@ -37,15 +37,15 @@ static void expect(bool ok, const char* what) {
 
 static int command(int argc, char** argv) {
     const std::string c = argv[1];
-    if (c == "cpace" && argc >= 5) {
+    if (c == "cpace" && argc >= 6) {
         cpace::Side s;
         uint8_t out[cpace::MESSAGE], key[cpace::KEY];
-        const std::string random = unhex(argv[4]);
+        const std::string random = unhex(argv[5]);
         if (random.size() != cpace::RANDOM) return 2;
-        s.start(argv[2], argv[3], u8(random), out);
+        s.start(argv[2], argv[3], unhex(argv[4]), u8(random), out);
         std::printf("%s\n", hex(out, sizeof out).c_str());
-        if (argc > 5) {
-            const std::string theirs = unhex(argv[5]);
+        if (argc > 6) {
+            const std::string theirs = unhex(argv[6]);
             if (s.finish(u8(theirs), theirs.size(), key)) std::printf("%s\n", hex(key, sizeof key).c_str());
             else std::printf("REFUSED\n");
         }
@@ -134,19 +134,20 @@ int main(int argc, char** argv) {
                "cpace: the size of a length");
     }
     const char* const code = "7/K3XM/9TQ4/H7WB";
+    const std::string sid = unhex("000102030405060708090a0b0c0d0e0f") + unhex("f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff");   // two nonces
     {   // both sides get the key of the parts put together by hand; a password of any length
         for (const std::string& password : {std::string(code), std::string(), std::string("p"), std::string(117, 'x'), std::string(118, 'x'),
                                             std::string(119, 'x'), std::string(400, 'y')}) {
             cpace::Side a, b;
             uint8_t ma[cpace::MESSAGE], mb[cpace::MESSAGE], ka[cpace::KEY], kb[cpace::KEY], g[32], want_a[32], k[32], isk[cpace::ISK];
-            a.start(password, wormhole_key::APPID, u8(entropy('a')), ma);
-            b.start(password, wormhole_key::APPID, u8(entropy('b')), mb);
-            cpace::detail::generator(password, wormhole_key::APPID, "", g);
+            a.start(password, wormhole_key::APPID, sid, u8(entropy('a')), ma);
+            b.start(password, wormhole_key::APPID, sid, u8(entropy('b')), mb);
+            cpace::detail::generator(password, wormhole_key::APPID, sid, g);
             x25519::scalarmult(want_a, u8(entropy('a')), g);
             expect(hex(ma, sizeof ma) == hex(want_a, 32), "cpace: side a's message");
             expect(a.finish(mb, sizeof mb, ka) && b.finish(ma, sizeof ma, kb), "cpace: both finish");
             x25519::scalarmult(k, u8(entropy('a')), mb);
-            cpace::detail::isk("", k, ma, "", mb, "", isk);
+            cpace::detail::isk(sid, k, ma, "", mb, "", isk);
             expect(hex(ka, sizeof ka) == hex(isk, 32), "cpace: side a's key");
             expect(hex(kb, sizeof kb) == hex(isk, 32), "cpace: side b's key");
         }
@@ -154,24 +155,36 @@ int main(int argc, char** argv) {
     {   // another password, another identity: another key
         cpace::Side a, b, c, right;
         uint8_t ma[cpace::MESSAGE], mb[cpace::MESSAGE], mc[cpace::MESSAGE], mr[cpace::MESSAGE], ka[cpace::KEY], kb[cpace::KEY], kc[cpace::KEY], kr[cpace::KEY];
-        a.start(code, wormhole_key::APPID, u8(entropy('a')), ma);
-        b.start("7/K3XM/9TQ4/H7WC", wormhole_key::APPID, u8(entropy('b')), mb);
-        right.start(code, wormhole_key::APPID, u8(entropy('b')), mr);
+        a.start(code, wormhole_key::APPID, sid, u8(entropy('a')), ma);
+        b.start("7/K3XM/9TQ4/H7WC", wormhole_key::APPID, sid, u8(entropy('b')), mb);
+        right.start(code, wormhole_key::APPID, sid, u8(entropy('b')), mr);
         expect(a.finish(mb, sizeof mb, ka) && b.finish(ma, sizeof ma, kb), "cpace: a wrong password still finishes");
         expect(hex(ka, 32) != hex(kb, 32), "cpace: a wrong password, other keys");
         cpace::Side a1;
-        a1.start(code, wormhole_key::APPID, u8(entropy('a')), ma);
+        a1.start(code, wormhole_key::APPID, sid, u8(entropy('a')), ma);
         expect(a1.finish(mr, sizeof mr, kr) && hex(kr, 32) != hex(ka, 32) && hex(kr, 32) != hex(kb, 32), "cpace: not the right password's key");
-        c.start(code, "another/app", u8(entropy('b')), mc);
+        {   // another session's id: another key, and another message from the same random bytes
+            cpace::Side a3, b3;
+            uint8_t m3[cpace::MESSAGE], n3[cpace::MESSAGE], k3[cpace::KEY], l3[cpace::KEY];
+            const std::string other = sid.substr(0, 31) + '\xfe';
+            a3.start(code, wormhole_key::APPID, sid, u8(entropy('a')), m3);
+            b3.start(code, wormhole_key::APPID, other, u8(entropy('b')), n3);
+            expect(hex(n3, 32) != hex(mr, 32), "cpace: another session's id, another message");
+            expect(a3.finish(n3, sizeof n3, k3) && b3.finish(m3, sizeof m3, l3) && hex(k3, 32) != hex(l3, 32) && hex(k3, 32) != hex(kr, 32),
+                   "cpace: another session's id, other keys");
+            const std::string x = unhex("0102"), y = unhex("0103");
+            expect(cpace::ordered_sid(x, y) == y + x && cpace::ordered_sid(y, x) == y + x, "cpace: the session's id of two nonces, the larger first");
+        }
+        c.start(code, "another/app", sid, u8(entropy('b')), mc);
         cpace::Side a2;
-        a2.start(code, wormhole_key::APPID, u8(entropy('a')), ma);
+        a2.start(code, wormhole_key::APPID, sid, u8(entropy('a')), ma);
         expect(a2.finish(mc, sizeof mc, ka) && c.finish(ma, sizeof ma, kc) && hex(ka, 32) != hex(kc, 32), "cpace: another identity, other keys");
     }
     {   // what is not the other side's message
         cpace::Side a, b;
         uint8_t ma[cpace::MESSAGE], mb[cpace::MESSAGE], k[cpace::KEY];
-        a.start(code, wormhole_key::APPID, u8(entropy('a')), ma);
-        b.start(code, wormhole_key::APPID, u8(entropy('b')), mb);
+        a.start(code, wormhole_key::APPID, sid, u8(entropy('a')), ma);
+        b.start(code, wormhole_key::APPID, sid, u8(entropy('b')), mb);
         expect(!a.finish(ma, sizeof ma, k), "cpace: our own message back");
         expect(!a.finish(mb, sizeof mb - 1, k), "cpace: a short message");
         const std::string longer = std::string("S") + std::string(reinterpret_cast<const char*>(mb), sizeof mb);

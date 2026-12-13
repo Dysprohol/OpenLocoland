@@ -135,7 +135,7 @@ constexpr unsigned MAX_JOINERS = 32, MAX_JOINERS_FROM_ONE = 2;
 // password earlier in this hosting gets lan_auth::FIRST_MS (5 s). Strangers who send slowly hold a place no longer.
 constexpr DWORD HELLO_MS = 2000;
 constexpr DWORD RECENT_MS = 20000;   // the window of the count of an address's connections (Game::recent)
-// After a HELLO of the game (the right version, a CPace message) the host's PAKE goes and the joiner's PROOF is
+// After a HELLO of the game (the right version, a nonce) the host's PAKE goes and the joiner's PROOF is
 // awaited: so long a handshake is not pushed out for a newcomer, whatever its address's count (a player who pressed
 // JOIN twice has a count of 2 and would be pushed out by strangers of 1).
 constexpr DWORD PROOF_MS = 8000;
@@ -453,26 +453,28 @@ bool host_one(Game& g, SOCKET c, const std::string& password, const Map& map, co
         g.note(std::string(ui_text("LanTheirVersion", "A player came with another version of the game: ")) + from);
         return false;
     }
-    // The key from the password: our CPace message for the joiner's. The joiner then proves it has the same key
-    // before the host says anything made with it: one who guesses gets "ERROR password" and no more.
-    std::string theirs;
-    uint8_t random[cpace::RANDOM], mine[cpace::MESSAGE], key[32], pj[32], expect[32];
+    // The key from the password: the session's id is the joiner's nonce and ours, our CPace message goes with our
+    // nonce, the joiner's comes back with its proof that it has the same key - before the host says anything made
+    // with it: one who guesses gets "ERROR password" and no more.
+    uint8_t random[cpace::RANDOM], mine[cpace::MESSAGE], theirs[cpace::MESSAGE], nj[cpace::NONCE], nh[cpace::NONCE], key[32], pj[32], expect[32];
     struct Wipe {   // the key goes with this joiner
         uint8_t* a;
         ~Wipe() { SecureZeroMemory(a, 32); }
     } wipe{key};
     cpace::Side pake;
-    if (w.size() != 5 || !wormhole_key::unhex(w[4], theirs) || !lan_auth::random(random, sizeof random)) return false;
-    pake.start(password, lan_auth::PAKE_ID, random, mine);
+    if (w.size() != 5 || !lan_auth::unhex(w[4], nj, sizeof nj) || !lan_auth::random(random, sizeof random) || !lan_auth::random(nh, sizeof nh))
+        return false;   // not a HELLO of the game's
+    pake.start(password, lan_auth::PAKE_ID, lan_auth::bytes(nj, sizeof nj) + lan_auth::bytes(nh, sizeof nh), random, mine);
     SecureZeroMemory(random, sizeof random);
-    if (!pake.finish(reinterpret_cast<const uint8_t*>(theirs.data()), theirs.size(), key)) return false;   // not a message of the game's
     g.challenge(c);   // a HELLO of the game: its place is kept for its proof (PROOF_MS)
-    if (!send_line(c, "PAKE " + lan_auth::hex(mine, sizeof mine)) || !read_line(c, line, whole)) {
+    if (!send_line(c, "PAKE " + lan_auth::hex(nh, sizeof nh) + " " + lan_auth::hex(mine, sizeof mine)) || !read_line(c, line, whole)) {
         if (whole.over()) g_stranger_log.say(patch::log, "lan: %s did not finish the handshake within %u s - disconnected", from.c_str(), lan_auth::HANDSHAKE_MS / 1000);
         return false;
     }
-    w = words(line, 2);
-    if (w.size() != 2 || w[0] != "PROOF" || !lan_auth::unhex(w[1], pj, 32)) return false;
+    w = words(line, 3);
+    if (w.size() != 3 || w[0] != "PROOF" || !lan_auth::unhex(w[1], theirs, sizeof theirs) || !lan_auth::unhex(w[2], pj, 32) ||
+        !pake.finish(theirs, sizeof theirs, key))
+        return false;   // not a message of the game's
     lan_auth::mac(key, lan_auth::JOIN, "", "", expect);
     if (!lan_auth::same(pj, expect, 32)) {
         Sleep(WRONG_MS);
@@ -702,32 +704,37 @@ void run_join(std::shared_ptr<Game> gp) {
     } close_it{g, s};
     if (!connected) { failed("LanNoAnswer", "Nobody answers there - is the game hosted, the address and the port right?"); return; }
     timeouts(s);
-    std::string line, theirs;
-    uint8_t random[cpace::RANDOM], mine[cpace::MESSAGE], key[32], pj[32], expect[32], ph[32];
+    std::string line;
+    uint8_t random[cpace::RANDOM], mine[cpace::MESSAGE], theirs[cpace::MESSAGE], nj[cpace::NONCE], nh[cpace::NONCE], key[32], pj[32], expect[32], ph[32];
     struct Wipe {
         uint8_t* a;
         ~Wipe() { SecureZeroMemory(a, 32); }
     } wipe{key};
-    cpace::Side pake;   // the key from the password: our CPace message goes with HELLO, the host's comes back
-    if (!lan_auth::random(random, sizeof random)) { failed("LanNoRandom", "No random numbers from the system."); return; }
-    pake.start(password, lan_auth::PAKE_ID, random, mine);
-    SecureZeroMemory(random, sizeof random);
-    sha256::wipe(password);   // it is in our message alone: the agreement keeps nothing of it (cpace::Side)
+    // the key from the password: our nonce goes with HELLO, the host's comes back with its CPace message, ours goes
+    // with our proof (the session's id is both nonces, ours first)
+    cpace::Side pake;
+    if (!lan_auth::random(random, sizeof random) || !lan_auth::random(nj, sizeof nj)) { failed("LanNoRandom", "No random numbers from the system."); return; }
     // an older host took one joiner at a time and could be busy with another (lan_auth::HANDSHAKE_MS at most)
-    if (!send_line(s, "HELLO OL-LAN 5 " + version + " " + lan_auth::hex(mine, sizeof mine)) ||
+    if (!send_line(s, "HELLO OL-LAN 5 " + version + " " + lan_auth::hex(nj, sizeof nj)) ||
         !read_line(s, line, lan_auth::Deadline(lan_auth::HANDSHAKE_MS + READ_MS))) {
         failed("LanNotGame", "Something answers there, but not a hosted OpenLocoland game.");
         return;
     }
     if (line == "ERROR version" || line == "ERROR protocol") { failed("LanVersion", "The host has another version of the game."); return; }
-    std::vector<std::string> w = words(line, 2);
-    if (w.size() != 2 || w[0] != "PAKE" || !wormhole_key::unhex(w[1], theirs) ||
-        !pake.finish(reinterpret_cast<const uint8_t*>(theirs.data()), theirs.size(), key)) {
+    std::vector<std::string> w = words(line, 3);
+    if (w.size() != 3 || w[0] != "PAKE" || !lan_auth::unhex(w[1], nh, sizeof nh) || !lan_auth::unhex(w[2], theirs, sizeof theirs)) {
+        failed("LanNotGame", "Something answers there, but not a hosted OpenLocoland game.");
+        return;
+    }
+    pake.start(password, lan_auth::PAKE_ID, lan_auth::bytes(nj, sizeof nj) + lan_auth::bytes(nh, sizeof nh), random, mine);
+    SecureZeroMemory(random, sizeof random);
+    sha256::wipe(password);   // it is in our message alone: the agreement keeps nothing of it (cpace::Side)
+    if (!pake.finish(theirs, sizeof theirs, key)) {
         failed("LanNotGame", "Something answers there, but not a hosted OpenLocoland game.");
         return;
     }
     lan_auth::mac(key, lan_auth::JOIN, "", "", pj);
-    if (!send_line(s, "PROOF " + lan_auth::hex(pj, 32)) || !read_line(s, line, lan_auth::Deadline(READ_MS))) {
+    if (!send_line(s, "PROOF " + lan_auth::hex(mine, sizeof mine) + " " + lan_auth::hex(pj, 32)) || !read_line(s, line, lan_auth::Deadline(READ_MS))) {
         failed("LanLost", "The host closed the connection.");
         return;
     }
