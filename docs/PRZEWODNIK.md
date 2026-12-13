@@ -1825,7 +1825,10 @@ Po meczu obie gry wracają na stronę GRA WIELOOSOBOWA, która mówi, jak się s
   z serwerem spotkań; tak samo kończy się zapora, która nie wypuszcza niczego do internetu.
 
 Strona hosta też zapisuje nieudane próby: „Gracz podał złe hasło”, „Przyszedł gracz z inną wersją gry”,
-„Gracz, który przyszedł, nie ma tej mapy albo ma inną” - każda z adresem, z którego przyszedł. „Nie da
+„Gracz, który przyszedł, nie ma tej mapy albo ma inną” - każda z adresem, z którego przyszedł. Po trzecim
+złym haśle hostowanie się kończy („Trzy razy podano złe hasło.”), tak jak przez internet po trzech graczach
+z rzędu, którzy przyszli ze złym kodem, inną wersją albo inną mapą: wybierz **ZAŁÓŻ GRĘ** jeszcze raz - przez
+internet dostaniesz wtedy nowy kod. „Nie da
 się otworzyć portu (używa go inny program?)” znaczy, że port jest zajęty: wybierz inny i powiedz o nim
 dołączającemu.
 
