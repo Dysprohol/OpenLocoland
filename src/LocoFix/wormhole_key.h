@@ -3,10 +3,11 @@
 // everything of it that needs no network, so tools/test_wormhole_crypto.cpp checks it natively against the Python
 // library. wormhole.cpp is the Mailbox server's side of it.
 //
-//   code       <nameplate>/<4 signs>/<4 signs>   the nameplate the server's; the 8 signs the host's own, each drawn
+//   code       <nameplate>/<4 signs>/<4 signs>/<4 signs>   the nameplate the server's; the 12 signs the host's own, each drawn
 //                                                from the system's random numbers out of ALPHABET (31 signs: digits
-//                                                and capitals without 0 O 1 I L, which read alike) - 31^8, 39.6 bits
-//   key        SPAKE2 on the code, the identity the AppID (spake2.h)
+//                                                and capitals without 0 O 1 I L, which read alike) - 31^12, 59.5 bits
+//   key        CPace on the code, the identity the AppID (cpace.h) - the one step that is not the `wormhole` tool's,
+//              which agrees its key with SPAKE2: the Mailbox server passes either, a message it cannot read
 //   a body     secretbox(phase key, the message): nonce | tag | ciphertext, sent as hex
 //   phase key  HKDF-SHA256(key, no salt, info "wormhole:phase:" | SHA256(side) | SHA256(phase), 32 bytes)
 //   a subkey   HKDF-SHA256(key, no salt, info the purpose)
@@ -28,7 +29,7 @@ constexpr size_t MAX_CODE = 64;        // more than any code of ours: 40 digits 
 // The signs of a code's secret part: none that reads as another (0 and O, 1 and I and L are left out).
 constexpr char ALPHABET[] = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
 constexpr size_t SIGNS = sizeof ALPHABET - 1;   // 31
-constexpr size_t GROUP = 4, GROUPS = 2;         // a code's secret: two groups of four
+constexpr size_t GROUP = 4, GROUPS = 3;         // a code's secret: three groups of four
 constexpr char SEPARATOR = '/';
 
 // A sign from a random byte, each as likely as any other: 0 when the byte is to be drawn again (248 = 8 * 31 of the
@@ -40,7 +41,7 @@ inline bool sign(char c) {
     return false;
 }
 
-// The code of a nameplate and GROUP * GROUPS signs: "7/K3XM/9TQ4".
+// The code of a nameplate and GROUP * GROUPS signs: "7/K3XM/9TQ4/H7WB".
 inline std::string code(const std::string& nameplate, const char* signs) {
     std::string c = nameplate;
     for (size_t g = 0; g < GROUPS; ++g) {
@@ -58,7 +59,7 @@ inline bool digits(const std::string& s) {
 }
 
 // What was typed, as a code: a-z as A-Z; '/', '-' or spaces between the three parts (as it was read out or written
-// down) and spaces round them. "" when it is not one - digits, then twice four signs of ALPHABET.
+// down) and spaces round them. "" when it is not one - digits, then three times four signs of ALPHABET.
 inline std::string code_of(const std::string& typed) {
     if (typed.size() > MAX_CODE) return "";
     std::string parts[1 + GROUPS];
