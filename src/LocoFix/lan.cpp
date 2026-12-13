@@ -126,6 +126,10 @@ constexpr int MONEY_MIN = 0, MONEY_MAX = 20000, MONEY_STEP = 50;   // each army'
 bool money_ok(int v) { return v >= MONEY_MIN && v <= MONEY_MAX && v % MONEY_STEP == 0; }
 constexpr DWORD READ_MS = 15000;     // the joiner: a line of the host must come within this
 constexpr DWORD WRONG_MS = 1000;     // the host's pause before it answers a wrong password: guessing is slow
+// Wrong passwords a hosting takes; with the last it ends and the player hosts again (as a hosting through the
+// internet ends after as many meetings that failed): one who guesses has three tries, not two a second for as long
+// as the game is hosted.
+constexpr int MAX_WRONG_PASSWORDS = 3;
 constexpr size_t MAX_LINE = 512;
 // The host's handshakes at once: all, and from one address. A full queue takes a newcomer still: a handshake without
 // the password of the address that connected most often lately makes room (run_host), so strangers holding every
@@ -327,6 +331,7 @@ struct Game {
     };
     std::vector<Pending> conns;       // the host's joiners in their handshakes: shut down by LanCancel too
     std::set<std::string> proved;     // addresses that gave the right password in this hosting
+    int wrong_passwords = 0;          // in this hosting (MAX_WRONG_PASSWORDS)
     // how often each address connected lately: this window's count and the one before (RECENT_MS each)
     std::map<std::string, std::pair<unsigned, unsigned>> recent;
     DWORD recent_at = GetTickCount();
@@ -480,7 +485,20 @@ bool host_one(Game& g, SOCKET c, const std::string& password, const Map& map, co
         Sleep(WRONG_MS);
         send_line(c, "ERROR password");
         g_stranger_log.say(patch::log, "lan: %s gave a wrong password", from.c_str());
-        g.note(std::string(ui_text("LanTheirPassword", "A player tried a wrong password: ")) + from);
+        bool ended = false;
+        {
+            std::lock_guard<std::mutex> l(g.mu);
+            if (g.state == LAN_HOSTING && !g.claimed && !g.closing) {   // not while a joiner is being told GO
+                ended = ++g.wrong_passwords >= MAX_WRONG_PASSWORDS;
+                if (ended) {   // run_host sees the state and stops: the port closed, the handshakes under way ended
+                    g.state = LAN_FAILED;
+                    g.message = ui_text("LanTooManyPasswords", "A wrong password was tried three times. Hosting has stopped - host again.");
+                } else {
+                    g.message = std::string(ui_text("LanTheirPassword", "A player tried a wrong password: ")) + from;
+                }
+            }
+        }
+        if (ended) patch::log("lan: %d wrong passwords - hosting ends", MAX_WRONG_PASSWORDS);
         return false;
     }
     g.prove(c, from);   // knows the password: its place is no longer given to a newcomer
@@ -515,7 +533,7 @@ bool host_one(Game& g, SOCKET c, const std::string& password, const Map& map, co
     }
     {   // the first to come this far is the match: it is told GO, a later one that another was quicker
         std::unique_lock<std::mutex> l(g.mu);
-        if (g.closing) return false;
+        if (g.closing || g.state == LAN_FAILED) return false;   // stopped, or ended by wrong passwords
         if (g.state == LAN_MATCHED || g.claimed) {
             l.unlock();
             send_record(c, ch, "ERROR taken");
@@ -600,7 +618,7 @@ void run_host(std::shared_ptr<Game> gp) {
     while (!g.closing) {
         {
             std::lock_guard<std::mutex> l(g.mu);
-            if (g.state == LAN_MATCHED) break;
+            if (g.state != LAN_HOSTING) break;   // matched, or ended by wrong passwords (host_one)
         }
         fd_set set;
         timeval tv = {0, 200000};

@@ -113,7 +113,9 @@ match key = HMAC-SHA256(K, "OL-LAN-5 match")
   with the same password. It is not a post-quantum
   agreement: a short or guessable password still falls to one who can afford a logarithm a guess.
 - The host compares proof_J in constant time; a wrong one gets `ERROR password` after 1 s and the connection is
-  closed. proof_H is sent only after a right proof_J, and the joiner checks it before it reads anything more.
+  closed. The third wrong password of a hosting ends it (`MAX_WRONG_PASSWORDS`; the page says so and the player
+  hosts again), as a hosting through the internet ends after three meetings that failed: one who guesses has three
+  tries a hosting, not two a second for as long as the game is hosted. proof_H is sent only after a right proof_J, and the joiner checks it before it reads anything more.
 - Only the version and the two CPace messages and proofs go in the clear; the game's settings go encrypted. K is
   of one connection (both sides' random scalars are in it), so a recording of the handshake gives the match key to
   no one, not even to one who learns the password later.
@@ -192,7 +194,9 @@ Then both send `Hello` (protocol 8; the host's echoes come before it, section 5)
 LocoFix.dll, Locoland.exe, `objects.res`, the merged mods (`mods\.merged\`), the map file, its script, all
 `maps\script\*.lgc`, the logic of the script as the game compiled it (below), the language code (only told, not
 compared), the seed, the speed, whether it hosts, and the money. Any difference ends the game with a message naming
-what differs; the armies must differ. The host's speed and money are the match's, and the host's Hello carries the
+what differs; the armies must differ, and one Hello must be the host's and the other the joiner's - a joiner whose
+Hello says it hosts (it would set the match's speed and turn delay) ends the match as any other difference does.
+The host's speed and money are the match's, and the host's Hello carries the
 match's turn delay. Protocol 6 put the script's logic where protocol 5 had the hash of the language pack's script
 files, and stopped comparing the language: games of different protocols refuse each other.
 
@@ -488,19 +492,26 @@ used up. A wrong guess (the other machine only stood for 5 s) costs a connection
 made again: a connection lost once the match is decided (`pvp_result`: each game shows its own end), and one after
 ten recoveries of one match (`MAX_RECOVERIES`) - those end the match as before.
 
-**The recovery key.** At the first connection's proof both sides compute
+**The next connection's key.** At every connection's proof - the first and each one made again - both sides compute
 
 ```
-recovery key = HMAC-SHA256(match key, "OL-LAN-2 match recovery" | X25519 secret | T)
+next key = HMAC-SHA256(this connection's key, "OL-LAN-2 match recovery" | X25519 secret | T)
 ```
 
-and once that connection stands it takes the match key's place in memory (the match key itself is wiped, as before).
-A connection made again goes the same way as the first, with this key: its token at the relay
-(`HMAC(recovery key, "OL-LAN-2 relay token")` - not the first connection's, which went to the relay in the clear),
-the two proofs, and the records' keys from a new X25519 pair (records count from 0 again under new keys). Nobody
-who saw the first token knows the next before it is used. The key is one for the whole match, not a new one after
-every recovery: a connection that broke between the two proofs would leave the games with different keys, and they
-would never meet again. The Transit Relay takes a token again - it only keeps who waits now (its `server_state.py`;
+and it takes that connection's key's place in memory (the match key itself is gone with the first connection, as
+before). A connection made again goes the same way as the first, with the key the connection before left: its
+token at the relay (`HMAC(key, "OL-LAN-2 relay token")`), the two proofs, and the records' keys from a new X25519
+pair (records count from 0 again under new keys). So every connection has a token of its own: nobody who saw one
+on its way to the relay (in the clear, with a `tcp://` relay) knows the next before it is used, and an old one
+brings nobody to the relay in the other game's place.
+
+The two sides do not take the next key at the same moment: the host when it sends its proof, the joiner when it has
+checked it. A connection that breaks between the two leaves the joiner with the key before. The host therefore
+keeps that one until the joiner's first record of the connection shows it has the new one, and until then takes a
+proof made with either. At the relay, where the token is the key's, such a host waits 20 s under one key's token
+and then under the other's, by turns, until the joiner is there (the joiner waits under its one token until the
+recovery's end); these changes of token are not counted as tries (`mp.txt`: "the other key's token next, not
+counted"). The Transit Relay takes a token again - it only keeps who waits now (its `server_state.py`;
 tried 2026-12-12 on transit.magic-wormhole.io and relay.mw.leastauthority.com: a token works after a lonely wait
 that was dropped, and after a pair that ended). A game's `side` at the relay is one for the process, so the relay
 never glues a game to its own connection that broke unseen and still waits there; the other game may be glued to
@@ -535,4 +546,5 @@ full screen the window may not show; the match waits all the same.
 **The log.** `logs\mp.txt`: `LOST step <n>: <why>`, a `RECOVER try <n> at <ms>: <why> - the next in <s> s` for each
 failed try ("did not get out, not counted" when so), `RESUME mine need .. next .., theirs ..: <n> packets sent again`
 and `RESUMED step <n> after <ms>`. Tests: `LOCOFIX_MP_DROPTEST=<step>` closes the connection on this side at that
-step; `<step>,1` sends a `BYE` there instead.
+step (`<step>+<step>` at each of them); `<step>,1` sends a `BYE` there instead; `LOCOFIX_MP_DROPPROOF=1` makes the
+joiner break its next connection made again once, after its proof and before the host's.

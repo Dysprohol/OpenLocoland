@@ -3095,6 +3095,21 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       ISK; its points of low order refused), `tools/test_wormhole_crypto.py` (200 random agreements against a
       CPace written apart in Python, both branches of the map), and under Wine a LAN match with the right and a
       wrong password and a meeting through a local Mailbox server and relay.
+  325. three findings of a review of the network match (`lan.cpp`, `mp.cpp`; lockstep-design.md sections 2, 3
+      and 12). The third wrong password ends a hosting on a local network (`MAX_WRONG_PASSWORDS`, the page:
+      `LanTooManyPasswords`; cs, de, hu and pl): a wrong password cost a second and the connection, but an address
+      could go on for as long as the game was hosted - two tries a second, 32 at once from many - and a guessable
+      password behind a forwarded port would fall; a hosting through the internet already ended after three failed
+      meetings. A joiner whose Hello says it hosts ends the match: the host took the match's speed from any Hello
+      with `hosting` set, so a changed game that joined could set it (0.5-2.0) against the host's setting; now one
+      Hello must be the host's and the other the joiner's. And every connection made again has a key of its own
+      (protocol 9): the recovery key was one for the whole match, so the token of every connection made again was
+      the same, and one who read it on its way to a `tcp://` relay could come there in a game's place at every
+      later recovery and use up its tries - a match ended, nothing read. Now each connection's proofs leave the
+      next one's key; the host, which has it one message before the joiner, keeps the key before until the
+      joiner's first record and takes a proof made with either, and at the relay waits under either's token by
+      turns - so a connection that breaks between the two proofs still finds the other game. Tests:
+      `LOCOFIX_MP_DROPTEST=<step>+<step>`, `LOCOFIX_MP_DROPPROOF=1`.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
