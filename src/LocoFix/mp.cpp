@@ -1856,6 +1856,7 @@ void recover() {
     g_waiting_turn = ~0u;   // the turn's wait begins anew
 }
 
+bool g_key_log = false;   // LOCOFIX_MP_KEYLOG=1 (tests): the key presses and characters that reach the game, in mp.txt
 int g_drop_step = -1, g_drop_mode = 0;   // LOCOFIX_MP_DROPTEST=<step>[,<mode>] (tests): the connection lost at that step
 void drop_test(unsigned step) {
     if (g_drop_step < 0 || static_cast<int>(step) != g_drop_step || g_sock == INVALID_SOCKET) return;
@@ -2829,7 +2830,23 @@ LRESULT CALLBACK mp_wndproc(HWND window, UINT m, WPARAM w, LPARAM l) {
     if (m == WM_ACTIVATEAPP && !w) return 0;
     if (m == WM_CLOSE && g_on && g_net) send_bye();   // the game's window closed: the other game need not wait
     if (g_on && drag_message(window, m, w, l)) return 0;
-    if (g_on && g_net && m == WM_KEYDOWN && chat_key(w, l)) return 0;   // the chat (Tab)
+    // The chat (Tab). The game's loop translates its messages (TranslateMessage, IAT 0x4751a0), so a key press the
+    // chat took has a WM_CHAR on its way too - and the game's hotkeys are mostly characters (Player_HandleHotkey
+    // 0x430c70 reads the last WM_CHAR: space stops the train, A, R, the digits ...): what was written in the chat
+    // gave the train orders (reported 2026-12-12). The characters of a key the chat took are the chat's as well,
+    // also those of the key that closed the line (Enter, Esc, Tab).
+    static bool chat_took = false;
+    if (g_on && g_net && m == WM_KEYDOWN) {
+        chat_took = chat_key(w, l);
+        if (chat_took) return 0;
+    }
+    if (g_on && g_net && (m == WM_CHAR || m == WM_DEADCHAR) && (chat_took || g_typing)) return 0;
+    // The end screen of a network match goes on only by a click on CONTINUE: its keys (menuend.lgc - space, Enter
+    // and Esc, read with GetKey from the WM_CHAR) are left out. Going on ends the match's connection for both, and
+    // a player who meant to write "gg" and pressed Enter without the chat's line open was gone.
+    if (g_on && g_net && g_match_over && m == WM_CHAR && (w == VK_RETURN || w == VK_SPACE || w == VK_ESCAPE)) return 0;
+    if (g_key_log && g_log && (m == WM_KEYDOWN || m == WM_CHAR) && !(l & 0x40000000))
+        std::fprintf(g_log, "KEY %s %u to the game\n", m == WM_CHAR ? "char" : "down", static_cast<unsigned>(w));
     // dokeys.lgc's D (the flagman dies) and Ctrl+D (its train's engines): DoKeys runs in the simulation on
     // both machines and reads this machine's keys, so in PvP it returns at once; here the key becomes a command of the
     // local army for its own flagman (players[local] + 0x10, the unit its player selected). The script's act_death (15,
@@ -3068,6 +3085,7 @@ void install_mp() {
         g_delay_forced = true;
     }
     g_old_pace = GetEnvironmentVariableA("LOCOFIX_MP_OLDPACE", value, sizeof value) && value[0] == '1';
+    if (GetEnvironmentVariableA("LOCOFIX_MP_KEYLOG", value, sizeof value)) g_key_log = value[0] == '1';
     if (GetEnvironmentVariableA("LOCOFIX_MP_DROPTEST", value, sizeof value)) {
         g_drop_step = std::atoi(value);
         if (const char* c = std::strchr(value, ',')) g_drop_mode = std::atoi(c + 1);

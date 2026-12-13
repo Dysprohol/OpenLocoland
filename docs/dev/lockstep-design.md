@@ -422,6 +422,20 @@ game. A line has at most 100 printable ASCII characters and travels in its own p
 read and dropped). System lines (the game's own, such as the hint at the start) are drawn in another colour. The
 chat does not touch the simulation.
 
+"Nothing reaches the game" takes two messages per key: the game's loop translates its messages (`TranslateMessage`),
+so a key press has a `WM_CHAR` behind it, and the game reads most of its hotkeys from that one (`Player_HandleHotkey`
+0x430c70: space stops the train, A, R, the digits; `GetKey` of the scripts). The chat takes the `WM_KEYDOWN` and the
+characters of a key it took, the key that closes the line included. Until 2026-12-12 it took only the `WM_KEYDOWN`:
+what a player wrote gave the selected train orders, and on the end screen the Enter that sent a line (or a space in
+it) pressed CONTINUE (`menuend.lgc`: space, Enter and Esc go on), which ended the match's connection for both.
+
+The chat works on the end screen too: the match's turns go on behind it (section 11) and carry the lines until one
+player leaves; Tab opens the line there, since the end screen has its own state (`MENU_STATE_END`), not the Esc
+menu's. The end screen itself goes on only by a click on CONTINUE in a network match: its keys (space, Enter, Esc)
+are left out (`mp_wndproc`, their `WM_CHAR` once the match is over), because going on ends the connection for both
+and an Enter pressed without the line open - by a player about to write - did that. `LOCOFIX_MP_KEYLOG=1` (tests) writes every key press and character that reaches the game to `logs\mp.txt`
+(`KEY down <vk>`, `KEY char <code>`).
+
 The keys' card (`controls_card.cpp`) shows at the top centre for 12 s once the other machine is connected, the same
 moment as the hint, and for 8 s on F1 (hidden again by F1; not while a factory's build list is open, where F1 builds);
 an F1 while the line is open is left to the line, as the chat takes the keys first. It is a view only, as the chat is.

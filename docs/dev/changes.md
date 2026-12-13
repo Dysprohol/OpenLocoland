@@ -3053,6 +3053,17 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       (`MpLost`, `MpLostTry`, `MpLostWait`, `MpLostLeave`; cs, de, hu and pl). Not made again: a connection lost
       after the match is decided, and one after ten recoveries of a match. `wormhole::relay_socket` tells whether
       the relay was reached. Tests: `LOCOFIX_MP_DROPTEST=<step>[,1]`.
+  322. what was written in a network match's chat no longer reaches the game (`mp.cpp` `mp_wndproc`,
+      lockstep-design.md section 10; reported 2026-12-12 with v0.2.15 beta 2: digits written in the chat changed the
+      selected train, and with the chat open at the end of a match the game went on to the next screen). The chat
+      took the `WM_KEYDOWN` of its keys, but the game's loop translates messages and the game reads its hotkeys from
+      the `WM_CHAR` that follows (`Player_HandleHotkey` 0x430c70; the scripts' `GetKey`): a space stopped the train,
+      A and R gave it orders, and on the end screen Enter, space or Esc pressed CONTINUE. Now the characters of a
+      key the chat took are the chat's too. Checked with `LOCOFIX_MP_KEYLOG=1` (tests: the keys that reach the
+      game, in `logs\mp.txt`): before, every character of a line and the Enter after it reached the game; after,
+      none. The chat on the end screen stays: the turns go on there and carry the lines. The end screen of a
+      network match goes on only by a click on CONTINUE - space, Enter and Esc no longer do it there (a player
+      about to write who pressed Enter without the line open left the match for both).
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
