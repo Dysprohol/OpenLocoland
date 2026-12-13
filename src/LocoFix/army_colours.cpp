@@ -63,7 +63,10 @@
 // flagman a gold and a light grey glow of ours (glow, below) and the enemy the game's red. Any other object under
 // the cursor the engine lights with CNST 22, the game's pale yellow: since 2026-11-29 the player's own (army 0)
 // a lighter shade of the player's colour instead, on every side (other_highlight), the neutrals' and the
-// pirates' still CNST 22. A map with the game's colours gets the engine's flagman and enemy glows exactly. The
+// pirates' still CNST 22. A map with the game's colours gets the engine's flagman and enemy glows exactly. In
+// a network match the local army is World.army's (mp.cpp sets it per connection): ours, the enemy's and the
+// own hover follow it, so a red player's selected trains and buildings glow red and the enemy's green, as the
+// colours are in a local game. The
 // four loads become calls of ours (the registers they clear after them, as before).
 #include "editor_vid_colour.h"
 #include "mods.h"
@@ -72,6 +75,8 @@
 #include <cstdint>
 #include <cstring>
 #include <unordered_map>
+
+bool mp_on();   // mp.cpp: the network mode (the local army is then World.army, +0x21c)
 #include <unordered_set>
 
 namespace {
@@ -304,8 +309,16 @@ uint32_t glow(int colour) {
     default: return option(OPT_OURS_HIGHLIGHT);
     }
 }
-uint32_t __cdecl ours_highlight() { return glow(army_shows(0)); }
-uint32_t __cdecl enemy_highlight() { return glow(army_shows(1)); }
+// The local player's army: in a network match World.army (+0x21c, mp.cpp sets it per connection), else 0.
+int local_army() {
+    uint8_t* w = *reinterpret_cast<uint8_t**>(G_WORLD);
+    return mp_on() && w ? at<int>(w, 0x21c) & 3 : 0;
+}
+uint32_t __cdecl ours_highlight() { return glow(army_shows(local_army())); }
+uint32_t __cdecl enemy_highlight() {
+    const int local = local_army();
+    return glow(army_shows(local == 1 ? 0 : 1));
+}
 
 // The glow of the player's own object under the cursor (the maintainer's decision, 2026-11-29): the engine
 // gives every object under the cursor that is not the enemy's CNST 22, the game's pale yellow - the player's
@@ -320,7 +333,8 @@ uint32_t __cdecl enemy_highlight() { return glow(army_shows(1)); }
 constexpr uint32_t OWN_HOVER[4] = {0xE7C7E7, 0x9FFADC, 0xAAD205, 0xE3E5C8};
 uint32_t __cdecl other_highlight(const uint8_t* object) {
     const int army = object ? static_cast<int>((at<uint32_t>(const_cast<uint8_t*>(object), 0x28) >> 10) & 3) : -1;
-    return army == 0 ? OWN_HOVER[army_shows(0) & 3] : option(OPT_OTHER_HIGHLIGHT);
+    const int local = local_army();
+    return army == local ? OWN_HOVER[army_shows(local) & 3] : option(OPT_OTHER_HIGHLIGHT);
 }
 // In place of the load of CNST 22: the object (eax) in, the glow out in eax; ecx and edx are cleared after it.
 __declspec(naked) void other_highlight_stub() {
