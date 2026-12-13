@@ -3027,6 +3027,16 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       a1 detach`, green's Ctrl+D (`X 3368 a0 train-death`) takes the green car and the red one stands alone. The
       same lines in both games, no desync. Not clicked by hand: the train's panel still offers the other
       player's car to uncouple, and the command is left out.
+  322. A repair car stands while it takes a mine (`ai_default_event.lgc.patch`, `F086_0`; BUGS.md F59; the
+      maintainer, 2026-12-13, from a player's game: "the repair car should not be able to fly through a mine").
+      The script stopped the car once (`ACT_STOP` 1 when it starts the mine's timer at 10000) and took the mine
+      3 s later with any repair car within 30 px, moving or not: an order in between - in a match also one given
+      just before the stop and carried out after it - drove the car over the mine, which went all the same; and
+      the timer, running on after the car had left, let a car that came within its 10 s pass unstopped and take
+      the mine in passing. Now a car in reach with a command again (`ACT_GET_COMMAND`, 0 after the stop) is
+      stopped again while the timer is 7000 or more, and the timer is set to 0 when no car is within 30 px. Not
+      under `#ifdef PVP`: the missions too. Played by the maintainer in a match of two games on one machine
+      (Wine, sandbox, 2026-12-13): the bug before the change, "works" after it. Not measured in the rig.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
