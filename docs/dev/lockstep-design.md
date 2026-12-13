@@ -15,7 +15,9 @@ keep so that this stays true are in `docs/dev/determinism-rules.md`.
 
 ## 1. Starting a match
 
-The main menu's MULTIPLAYER page has two pages of its own.
+The main menu's MULTIPLAYER page asks first for the way, LOCAL NETWORK or INTERNET, then has two pages of its own
+for it. This document is the local network's; INTERNET starts the same match through a code and a relay instead of
+an address and a port.
 
 **HOST GAME.** The host chooses:
 - a password, 10 to 32 printable characters;
@@ -39,7 +41,7 @@ When both sides agree, both games start again into the match (`restart_args`) wi
 the speed, the money and the match key on the command line (section 3). When the match ends, both start again at
 the MULTIPLAYER page, which shows how it ended (`--mp-back`).
 
-## 2. The menu's handshake (protocol OL-LAN 3)
+## 2. The menu's handshake (protocol OL-LAN 4)
 
 A TCP connection to the host's port. Up to WELCOME it carries lines of printable ASCII ending in `\n`, at most 512
 bytes each, binary values in lowercase hex; after WELCOME, records encrypted with the keys the handshake agreed
@@ -53,20 +55,24 @@ handshake without the right password comes from an address that connected more o
 newcomer's: the oldest of that address's is closed for it. A player connects once, a stranger who holds places must
 connect again and again (2 s each), so the player gets in and the stranger only waits for a free place. A handshake
 that gave the right password is never closed for anyone, nor one in the 8 s after its right HELLO, while its joiner
-derives the key from the password (a player who pressed JOIN twice has a count of 2 and was closed for strangers of
-1 while it was still counting). The first joiner to finish its handshake is the match; the others' connections are
+answers the host's PAKE with its proof (a player who pressed JOIN twice has a count of 2 and would be closed for
+strangers of 1). The first joiner to finish its handshake is the match; the others' connections are
 closed then. So one who connects again and again, sends slowly, or holds every place from a few addresses keeps no
 other player out. A known limit of the experimental version: a stranger who connects from many addresses (some 80 or
 more), each no more often than a player (once in 40 s), can still hold every place, and the player then waits for
-one to come free. The joiner waits up to 30 s for CHALLENGE, then 15 s
-for each line or record. Each side makes an X25519 key pair (RFC 7748, `x25519.h`) for this connection
-alone, its private key from `BCryptGenRandom`.
+one to come free. The joiner waits up to 30 s for PAKE, then 15 s
+for each line or record.
+
+The two agree on a key from the password with SPAKE2 - the same agreement, and the same code (`spake2.h`), as a
+match through the internet makes from its code (`wormhole.cpp`): Ed25519, symmetric mode, as python-spake2's
+`SPAKE2_Symmetric`. Each side's message is 33 bytes (`S` and a group element), its random scalar from
+`BCryptGenRandom`.
 
 ```
-J -> H   HELLO OL-LAN 3 <version>
-H -> J   CHALLENGE <salt, 16 bytes> <nonce_H, 16 bytes> <pub_H, 32 bytes>
+J -> H   HELLO OL-LAN 4 <version> <pake_J, 33 bytes>
+H -> J   PAKE <pake_H, 33 bytes>
            (or ERROR protocol / ERROR version, then close)
-J -> H   PROOF <nonce_J, 16 bytes> <pub_J, 32 bytes> <proof_J, 32 bytes>
+J -> H   PROOF <proof_J, 32 bytes>
 H -> J   WELCOME <proof_H, 32 bytes>
            (or, after a 1 s pause, ERROR password, then close)
          -- from here on encrypted --
@@ -77,28 +83,29 @@ H -> J   GO
            (or ERROR taken - another joiner was told GO first -, then close)
 ```
 
-The keys and proofs (`lan_auth.h`; `|` is concatenation, labels are their ASCII bytes without a terminator):
+The keys and proofs (`lan_auth.h`; labels are their ASCII bytes without a terminator):
 
 ```
-K         = PBKDF2-HMAC-SHA256(password, salt, 600000 rounds, 32 bytes)
-T         = salt | nonce_H | nonce_J | pub_H | pub_J
-proof_J   = HMAC-SHA256(K, "OL-LAN-2 join" | T)
-proof_H   = HMAC-SHA256(K, "OL-LAN-2 host" | T)
-secret    = X25519(own private key, other's pub)            all zeros (a point of small order): no game
-key_H     = HMAC-SHA256(K, "OL-LAN-2 key host" | secret | T)     AES-256 key of the host's records
-key_J     = HMAC-SHA256(K, "OL-LAN-2 key join" | secret | T)     of the joiner's
-match key = HMAC-SHA256(K, "OL-LAN-2 match" | secret | T)
+K         = SPAKE2(password, identity "OL-LAN-4", pake_J, pake_H)     32 bytes; both messages are in it
+proof_J   = HMAC-SHA256(K, "OL-LAN-4 join")
+proof_H   = HMAC-SHA256(K, "OL-LAN-4 host")
+key_H     = HMAC-SHA256(K, "OL-LAN-4 key host")     AES-256 key of the host's records
+key_J     = HMAC-SHA256(K, "OL-LAN-4 key join")     of the joiner's
+match key = HMAC-SHA256(K, "OL-LAN-4 match")
 ```
 
-- The host draws the salt once per hosted game (`BCryptGenRandom`) and derives K once; every joiner gets the same
-  salt, a fresh nonce_H and a fresh key pair. The joiner derives K from the salt; the password never goes over the
-  network.
+- The password never goes over the network, and nothing that goes can be used to test a guess of it: one who
+  listens learns nothing, and one who takes a side's place (a false host, a false joiner) gets one guess a
+  connection - its key is right or it is not - with nothing to try more guesses on afterwards. Protocols 2 and 3
+  (PBKDF2 of the password with the host's salt, and proofs over nonces) left that open: the joiner's proof,
+  recorded or given to a false host, could be tried against a dictionary at home.
+- A message that is not an element of the group (not a point, the identity, a point outside the prime-order
+  subgroup, the side's own message sent back) ends the connection without a word.
 - The host compares proof_J in constant time; a wrong one gets `ERROR password` after 1 s and the connection is
-  closed. proof_H is sent only after a right proof_J, and the joiner checks it before it reads anything more. Both
-  proofs cover both public keys, so no one without K can put a key of their own in.
-- Only the version, the salt, the nonces, the public keys and the proofs go in the clear; the game's settings go
-  encrypted. The match key comes from the X25519 secret as well, so a recording of the handshake gives it to no one,
-  not even to one who learns the password later.
+  closed. proof_H is sent only after a right proof_J, and the joiner checks it before it reads anything more.
+- Only the version and the two SPAKE2 messages and proofs go in the clear; the game's settings go encrypted. K is
+  of one connection (both sides' random scalars are in it), so a recording of the handshake gives the match key to
+  no one, not even to one who learns the password later.
 - `<version>` is `lf-<hash of LocoFix.dll>:exe-<hash of Locoland.exe>`. The joiner compares the map hash with its
   own copy of the map (the `.map` and its `.lgc`).
 - The host handles up to 32 joiners at once, 2 from one address; the first to send READY is the match and is told
@@ -107,9 +114,10 @@ match key = HMAC-SHA256(K, "OL-LAN-2 match" | secret | T)
   then refused). `GO` is the last word: if the host cancels, or the joiner's connection breaks, in the moment after
   `GO` went, one side starts the match and the other does not, and the one that did ends it after the match's 120 s
   of waiting for the other (section 3) with its message - a known limit of the experimental version (a word back
-  after `GO` would close it, at the cost of a protocol 4).
-- The protocol version fixes the lines, the round count and the labels (the labels keep the name `OL-LAN-2` in
-  protocol 3: its keys and proofs are those of protocol 2).
+  after `GO` would close it, at the cost of another protocol number).
+- The protocol version fixes the lines and the labels. Protocol 4 is protocol 3 with the key from SPAKE2; a game
+  of protocol 2 or 3 that joins gets `ERROR protocol`, and one that hosts answers `ERROR protocol` to a HELLO of 4.
+  Both pages then say the other has another version of the game.
 
 ## 3. The match connection
 
@@ -168,7 +176,7 @@ The messages (`Hello` 168 bytes, `PacketHead` 20, `Command` 60 with its `Arg`s o
 u32) go as they lie in memory: little-endian, floats IEEE 754, every gap a field of its own; `static_assert`s in
 `mp.cpp` pin the sizes and offsets, so another compiler cannot change the bytes on the wire.
 
-Then both send `Hello` (protocol 7; the host's echoes come before it, section 5): the army, the hashes of
+Then both send `Hello` (protocol 8; the host's echoes come before it, section 5): the army, the hashes of
 LocoFix.dll, Locoland.exe, `objects.res`, the merged mods (`mods\.merged\`), the map file, its script, all
 `maps\script\*.lgc`, the logic of the script as the game compiled it (below), the language code (only told, not
 compared), the seed, the speed, whether it hosts, and the money. Any difference ends the game with a message naming
@@ -217,6 +225,13 @@ passwords offline against the proofs, so a long password is the defence - it is 
 out; the game's version goes in the clear; the match key is on the processes' command lines and in
 `logs\LocoFix.log`.
 
+**While the first connection is made** (`first_connection`: `connect_peer` and the handshake) the game stands in
+its level's first step - waiting for the other player at the relay or on the port takes up to 120 s. That work runs
+on a thread of its own, and the game's thread takes its window's messages meanwhile, so Windows does not see a game
+that stopped answering, and shows the small window of section 12 with "Connecting to the other player..."
+(`MpConnecting`) and the way out ("Leave the match": back to the MULTIPLAYER page with "You left the match."). A
+failure on the thread ends the match on the game's thread as before.
+
 ## 4. The deterministic mode
 
 In a match `mp.cpp` turns on `determinism.cpp`'s fixes, each closing one way in which two machines' simulations
@@ -257,8 +272,10 @@ destroyed. Commands and the hash name objects by these numbers.
   is never waited for; a slower one makes the turns wait. The other machine is at most DELAY turns ahead, so a
   packet for a turn before the one waited for or more than DELAY + 1 turns ahead ends the match. Until protocol 7
   a turn waited for the other machine's packet of the same turn, whatever DELAY: every turn took the network's
-  one-way time on top of its 64 ms. A turn whose packet has not come 60 s after it began to wait ends the match:
-  chat lines in between, or a record sent a byte at a time, do not make the wait longer (`turn_deadline`).
+  one-way time on top of its 64 ms. A turn whose packet has not come 5 s after it began to wait takes the connection
+  as lost and makes it again (section 12); where it cannot be made again - the match is decided, or ten recoveries
+  are used up - the wait is 60 s and ends the match. Chat lines in between, or a record sent a byte at a time, do
+  not make the wait longer (`turn_deadline`).
 - **The simulation's pace is apart from the picture** (`run_steps` in place of `GameWorld_Run`): a wall-clock
   accumulator decides how many 16 ms steps are due in a frame, 1 to 4; only the first pass of the frame draws.
   Before a pass that starts a turn, the other machine's packet is checked without waiting; when it is not there
@@ -393,8 +410,8 @@ In a match of the menu (`--mp-key`) a desync ends the match on both machines: ea
 the next step is in `mp_det.txt` each writes a report to the desktop, `OpenLocoland-desync-host-<date>.zip` or
 `OpenLocoland-desync-join-<date>.zip` (`report.cpp`: the files of the launcher's problem report - summary, LocoFix.log,
 error logs, edition, mods - with `mp.txt` and `mp_det.txt`; the user's folder written `<user>`, the IPv4 addresses
-of the network lines and a host given by its name `<address>`, the match key `<key>`, and the players' chat lines of
-`mp.txt` only as `CHAT mine <n characters>`). Then the game does what the launcher's "Report a problem" does: a
+of the network lines and a host given by its name `<address>`, the match key `<key>`; the players' chat is not in
+`mp.txt` at all, section 10). Then the game does what the launcher's "Report a problem" does: a
 message box says the match ended because the two games stopped agreeing (`MpDesync`), names the zip and asks
 whether to open GitHub's page for a new issue (`report_question`); the page's text is filled in with "Multiplayer
 desync", the side (host or join), the map, the turn and step of the first desync, the two hashes, the problem
@@ -412,14 +429,98 @@ game. A line has at most 100 printable ASCII characters and travels in its own p
 read and dropped). System lines (the game's own, such as the hint at the start) are drawn in another colour. The
 chat does not touch the simulation.
 
+"Nothing reaches the game" takes two messages per key: the game's loop translates its messages (`TranslateMessage`),
+so a key press has a `WM_CHAR` behind it, and the game reads most of its hotkeys from that one (`Player_HandleHotkey`
+0x430c70: space stops the train, A, R, the digits; `GetKey` of the scripts). The chat takes the `WM_KEYDOWN` and the
+characters of a key it took, the key that closes the line included. Until 2026-12-12 it took only the `WM_KEYDOWN`:
+what a player wrote gave the selected train orders, and on the end screen the Enter that sent a line (or a space in
+it) pressed CONTINUE (`menuend.lgc`: space, Enter and Esc go on), which ended the match's connection for both.
+
+No log has what the players wrote: `logs\mp.txt` gets `CHAT mine` or `CHAT theirs` for a line - that a side wrote
+one, not its text and not its length (the logs are sent around: a report's zip, a tester's). The game's own lines
+(`CHAT system ...`) stay as text.
+
+The chat works on the end screen too: the match's turns go on behind it (section 11) and carry the lines until one
+player leaves; Tab opens the line there, since the end screen has its own state (`MENU_STATE_END`), not the Esc
+menu's. The end screen itself goes on only by a click on CONTINUE in a network match: its keys (space, Enter, Esc)
+are left out (`mp_wndproc`, their `WM_CHAR` once the match is over), because going on ends the connection for both
+and an Enter pressed without the line open - by a player about to write - did that. `LOCOFIX_MP_KEYLOG=1` (tests) writes every key press and character that reaches the game to `logs\mp.txt`
+(`KEY down <vk>`, `KEY char <code>`).
+
 The keys' card (`controls_card.cpp`) shows at the top centre for 12 s once the other machine is connected, the same
 moment as the hint, and for 8 s on F1 (hidden again by F1; not while a factory's build list is open, where F1 builds);
 an F1 while the line is open is left to the line, as the chat takes the keys first. It is a view only, as the chat is.
 
 ## 11. The end of a match
 
-A match ends with a result (section 8), when the other player leaves, when a turn waits 60 s, when a packet breaks
-the rules (section 6) or when the handshake disagrees. A match started from the menu then starts the game again at
+A match ends with a result (section 8), when the other player leaves (it says so: `BYE`, section 12), when a lost
+connection does not come back (section 12), when a packet breaks the rules (section 6) or when the handshake
+disagrees. A match started from the menu then starts the game again at
 the MULTIPLAYER page with how it ended: "You won the match.", "You lost the match.", "The match ended in a draw.",
-"You left the match.", "The other player left the match." (translated by the language pack, `Lan*` keys in
-`[Editor]`), or the reason in English. A match started by hand ends with a message box.
+"You left the match.", "The other player left the match.", "The connection to the other player was lost."
+(translated by the language pack, `Lan*` keys in `[Editor]`), or the reason in English. A match started by hand ends with a message box.
+
+## 12. A connection lost in the middle of a match
+
+A connection that breaks does not end the match while both games still run. Each stands at a turn's edge, waiting
+for the other's packet (section 5): the two simulations hold the same match, at most DELAY turns apart, and nothing
+of the state has to travel. So both make the connection again and the match goes on from the turn it stood at. A game
+that was closed or crashed cannot come back - the engine cannot save its state (section 9).
+
+**Lost, or left.** The connection is lost when a send or a receive fails (closed, reset) or when a turn's packet is
+5 s overdue (`LOST_MS`: a packet goes every 64 ms, so that long means a cable, a network that changed, a machine
+asleep). A game that leaves on purpose - the Esc menu's way out, its window closed, the end screen left, any end
+`fail()` gives - first sends `BYE` (a `PacketHead` with `BYE_MAGIC`), and the other ends at once with "The other
+player left the match." A game that was killed sends none: the other tries to connect again until its tries are
+used up. A wrong guess (the other machine only stood for 5 s) costs a connection made again, not the match. Not
+made again: a connection lost once the match is decided (`pvp_result`: each game shows its own end), and one after
+ten recoveries of one match (`MAX_RECOVERIES`) - those end the match as before.
+
+**The recovery key.** At the first connection's proof both sides compute
+
+```
+recovery key = HMAC-SHA256(match key, "OL-LAN-2 match recovery" | X25519 secret | T)
+```
+
+and once that connection stands it takes the match key's place in memory (the match key itself is wiped, as before).
+A connection made again goes the same way as the first, with this key: its token at the relay
+(`HMAC(recovery key, "OL-LAN-2 relay token")` - not the first connection's, which went to the relay in the clear),
+the two proofs, and the records' keys from a new X25519 pair (records count from 0 again under new keys). Nobody
+who saw the first token knows the next before it is used. The key is one for the whole match, not a new one after
+every recovery: a connection that broke between the two proofs would leave the games with different keys, and they
+would never meet again. The Transit Relay takes a token again - it only keeps who waits now (its `server_state.py`;
+tried 2026-12-12 on transit.magic-wormhole.io and relay.mw.leastauthority.com: a token works after a lonely wait
+that was dropped, and after a pair that ended). A game's `side` at the relay is one for the process, so the relay
+never glues a game to its own connection that broke unseen and still waits there; the other game may be glued to
+such a one - its proof then fails within 5 s, both come again, and the dead connection is used up.
+
+**The tries.** The first try comes at once, the next after 2, 4, 8, 16, 32 and 64 s (`RETRY_WAITS_S`: a public relay
+limits how often one may come); the try after the 64 s is the last. Only a try that reached the other end and failed
+there counts and makes the wait longer: the relay or the host refused, closed, or glued the game to a stranger whose
+proof failed. A try that did not get out - the name not found, nothing answered the connection: no network on this
+side - is not counted, and the next comes after the last wait again (2 s when no try has counted yet). So that
+this loop stays quick, one try's connection gets 3 s (`AGAIN_CONNECT_MS`; the system's own wait is about 20 s), and
+a relay's name is looked up on a thread of its own with the same 3 s (`getaddrinfo` takes no time limit and stands
+about 20 s without a network): `tcp_connect` keeps the address of a connection that worked and connects to it at
+once, with the lookup beside it. The lookup also says whether a refusal is the relay's: a NAT that lost its network
+answers a connection with a reset of its own (seen with VMware's NAT), which alone would count as a try that got
+out; a refusal with the name not found is a try that did not get out. A try that reached the relay, or the
+host's listening, waits there for the other game; all of it ends 180 s after the recovery began (`RECOVER_MS`).
+In a LAN match the host listens on its port again and the joiner connects to the same address.
+
+**Where the match stands.** The first record each way of a connection made again is `RESUME`: `need`, the first
+turn of the other's packets this game has not got, and `next`, the turn after the last it sent. Each then sends the
+other's missing packets again, as they went (the last 64 turns' are kept, `g_sent`; the other can be 2 * DELAY + 2
+turns back at most), and the turn that waited goes on. A `need` or `next` that cannot be (beyond what was sent or
+kept) ends the match. Chat lines on their way when the connection broke are not sent again.
+
+**On the screen.** The game's thread stands in the step that needs the packet, as it does for a late one, and the
+picture with it; the connection is made on a thread of its own. A small window over the game's says "The connection
+to the other player was lost.", the try under way or the seconds to the next (`MpLost`, `MpLostTry`, `MpLostWait`),
+and has a button to leave the match (`MpLostLeave`); the game's keys and clicks are dropped meanwhile. In exclusive
+full screen the window may not show; the match waits all the same.
+
+**The log.** `logs\mp.txt`: `LOST step <n>: <why>`, a `RECOVER try <n> at <ms>: <why> - the next in <s> s` for each
+failed try ("did not get out, not counted" when so), `RESUME mine need .. next .., theirs ..: <n> packets sent again`
+and `RESUMED step <n> after <ms>`. Tests: `LOCOFIX_MP_DROPTEST=<step>` closes the connection on this side at that
+step; `<step>,1` sends a `BYE` there instead.

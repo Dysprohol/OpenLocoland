@@ -2891,15 +2891,192 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       lines 45 lines apart: one of them was left unplaced there since 2026-12-09 (`editions.py check`: ru-steam
       24 exact, 1 not placed; now 24 exact, 1 shifted). The other depots place every change at its own line as
       before.
-  312. The train's horn (SFX 153, wav\horn2.wav) seldom (the maintainer's word, 2026-12-13): every sound - the
+  312. a match through the internet with a code, no port opened (`wormhole.cpp`, `wormhole_key.h`, `spake2.h`,
+      `secretbox.h`, `sha1.h`, `hashcash.h`, `wormhole_words.h`, `lan.cpp`, `mp.cpp`, `game/maps/menu.lgc.patch`).
+      The MULTIPLAYER page asks first for the way, LOCAL NETWORK or INTERNET, and
+      then has HOST GAME and JOIN GAME of it. INTERNET's HOST GAME: the map, the speed and the money, no password
+      and no port. The game takes a code from a magic-wormhole Mailbox server ("7-crossover-clockwork":
+      the server's number, two words of the game's) and shows it; the other player types it into INTERNET's JOIN GAME, a
+      field for the code alone. The two games agree on a key from the code (SPAKE2, as the `wormhole` tool does: its client protocol on
+      the wire, our own AppID), the host hands over the settings, and both start again with `--mp-relay-host` /
+      `--mp-relay-join <relay>`: each connects out to a Transit Relay, which glues the two connections of one token
+      (an HMAC of the match key), and the match's own proof and AES-GCM records run through it unchanged. A wrong
+      code, another version or another map spends the code and the host gets a new one. The servers are Least
+      Authority's (`wss://mailbox.winden.app/v1`, `relay.winden.app:4001`) unless `OpenLocoland.json` names others
+      (`"wormholeMailbox"`, `"wormholeRelay"`). The Mailbox connection is Windows' WinHTTP WebSocket; a host's
+      connection that ends while it waits is made again. Hashcash stamps for a server that asks for them are
+      implemented but met no server yet. Checked under Wine 10.0, two games on one machine: matches from the code to
+      the handshake through local servers and through the Winden ones (turn delay 2), by `LOCOFIX_LAN_TEST` and
+      by hand in the menu; a wrong code; a host waiting past the server's ping at 60 s; the cryptography against
+      python-spake2, PyNaCl and RFC 5869 (`tools/test_wormhole_crypto.cpp`, `.py`, `tools/test_hashcash.cpp`), the
+      meeting against the Python `wormhole` library (`tools/wormhole_peer.py`). Not run on Windows itself yet.
+  313. the match through the internet hardened after a review (`mod_json.h`, `wormhole.cpp`, `lan.cpp`, `hashcash.h`,
+      `mp.cpp`). The JSON reader called itself for every `{` and `[` with no limit, and the other side's first
+      message (`pake`) is read before it has proved anything: one who knew a host's nameplate alone (a small number)
+      could send some 8000 brackets and run the waiting game's thread out of its 1 MB stack. The reader now refuses
+      more than 200 levels, and the first message more than 256 characters. A host stops after three meetings in a
+      row that did not become the match (a wrong code, another version or map, silence) and says so, instead of
+      taking new codes for ever - each was one more guess in 65536 for whoever kept coming. The joiner no longer
+      connects to the relay the host's SETTINGS name: it must be the joiner's own (the default, or its
+      `"wormholeRelay"`), else the meeting ends with `ERROR relay` and a message on both pages - a host could name a
+      machine of its own to learn the joiner's address, or one on the joiner's network. Of the other side's
+      messages only the phases `pake`, `version` and `0` are kept, and the queue of the server's messages holds 64.
+      A Hashcash stamp is made for 24 bits at most (was 28: a minute at every connection). A `ws://` meeting server
+      is named in the log as one without TLS. The relay's token goes as plain TCP by the relay's protocol: one who
+      reads it can keep a match from starting and nothing more (noted at `RELAY_TOKEN`).
+  314. a LAN match agrees its key as a match through the internet does (`lan.cpp`, `lan_auth.h`, `sha256.h`,
+      `mp.cpp`; protocol OL-LAN 4, docs/dev/lockstep-design.md section 2). The menu's connection had its own
+      agreement: PBKDF2 of the password with the host's salt, an X25519 key pair each and proofs over the nonces.
+      The joiner's proof - heard on the network, or given to anything that answered as a host - could be tried
+      against a dictionary of passwords at leisure. Now both sides send one SPAKE2 message (`spake2.h`, the
+      wormhole's own: HELLO carries the joiner's, the new PAKE line the host's) and prove the key that comes of it;
+      a listener learns nothing of the password and a false host or joiner gets one guess a connection. The
+      records' keys and the match key come from that key alone (it is of one connection). PBKDF2, the salt, the
+      nonces and the key pairs of the menu's connection are gone, and `tools/test_sha256.cpp`'s PBKDF2 vectors with
+      them; the match's own connection (mp.cpp, the same for LAN and internet) is as it was. A game of the old
+      protocol is told `ERROR protocol` either way. Checked under Wine 10.0, two games on one machine: a LAN
+      match with the right password, a wrong password (both pages say so), and by hand-made connections an
+      OL-LAN-2 HELLO, a HELLO without a SPAKE2 message, the identity, a non-point, and a valid element with a
+      wrong proof; a match through the internet again after it. (Made on protocol 2 with one joiner at a time; put
+      onto protocol 3's host of several joiners at once on 2026-12-11 as protocol 4, each joiner's thread making its
+      own SPAKE2 with the hosting's password.)
+  315. the code of a match through the internet is `<nameplate>/<4 signs>/<4 signs>`, as `7/K3XM/9TQ4`
+      (`wormhole_key.h`, `lan.cpp` `code_signs`; the maintainer of the multiplayer branch, 2026-12-11: no word list,
+      four cryptographically random signs twice, none that reads as another). The two words of the `wormhole`
+      tool's list (16 bits: one guess in 65536) and `wormhole_words.h` are gone. Each of the eight signs is drawn
+      from `BCryptGenRandom` out of 31 - the digits and capitals without 0, O, 1, I and L - a byte of 248 or more
+      drawn again, so every sign is as likely as any other: 31^8 codes, 39.6 bits, still one guess a code. The
+      joiner may type small letters, and a dash or spaces for the strokes. Checked: `tools/test_wormhole_crypto.cpp`
+      (the alphabet, the even draw, typed forms, 20 texts that are not codes), and under Wine 10.0 a match by such a
+      code through local servers.
+  316. a match through the internet goes through a game server the player chooses: a Mailbox server and a
+      Transit Relay under one name (`wormhole.h` `Server`, `server_list`; the maintainer of the multiplayer branch,
+      2026-12-11: a list in the configuration, the two addresses chosen together and never apart). The list is
+      `OpenLocoland.json`'s `"wormholeServers"` (`name` of up to 32 printable ASCII characters, `mailbox`
+      `ws://` or `wss://`, `relay` `tcp://host:port`, `ws://` or `wss://`; 16 entries, a wrong one left out with a
+      log line), which replaces the keys `"wormholeMailbox"` and `"wormholeRelay"` of 312, or the game's own:
+      Magic Wormhole (by Brian Warner) `wss://relay.magic-wormhole.io/v1` + `tcp://transit.magic-wormhole.io:4001`,
+      Destiny (by Least Authority) `wss://mailbox.mw.leastauthority.com/v1` + `tcp://relay.mw.leastauthority.com:4001`,
+      Winden (by Least Authority) `wss://mailbox.winden.app/v1` + `wss://relay.winden.app`. Checked on 2026-12-11:
+      the first two are the defaults of the `wormhole` tool (its `public_relay.py`: "a relay I run on a personal
+      server"; `ws://relay.magic-wormhole.io:4000/v1` is the same server without TLS), the Destiny pair is what the
+      Destiny app is built with (`lib/main_la.dart`) - the addresses on its page, `wss://wormhole.app:4001/v1` and
+      `wss://wormhole.app:4003`, answered nothing - and the Winden pair is the Winden web app's. The four Least
+      Authority names are one machine with one certificate, but the joiner's relay must still be the host's
+      (313), so Destiny and Winden are two servers to the game. MULTIPLAYER -> INTERNET opens the page of the
+      servers (`menu.lgc` `MP_SERVER`): the warning that the other player must choose the same one, then three
+      servers at a time, each its name, the origins (scheme, host, port) of its mailbox and of its relay
+      (`wormhole::origin`; one over 42 characters is cut) and the relay's ping; up and down move the list when it
+      has more. `LanHostNet` and `LanJoinNet` take the server's place in the list, `LanText(100 + 10 * place + 0..3)`
+      gives the page's four lines. The ping is the time a TCP connection to the relay's host and port takes to open
+      (`wormhole::ping_ms`, the shorter of two, each relay in a thread of its own, again when the page asks 10 s
+      later): a Transit Relay says nothing to a connection before the other side has come, so there is no answer
+      to time, and the connection's own handshake is one trip there and back. A relay at `ws://` or `wss://` is
+      reached through WinHTTP's WebSocket (`wormhole::relay_socket`): two threads pass the bytes between it and one
+      end of a socket pair on 127.0.0.1 (the accepted end's peer port checked against ours), each chunk a binary
+      message, so `mp.cpp` reads and writes the relay as before; `--mp-relay-host` and `--mp-relay-join` take the
+      relay's address in that form. The code's field takes the stroke and the space too (315 let the joiner type
+      them, the field did not). Checked under Wine 10.0: the page with the game's list and with a list of six in
+      the file (one wrong, one over-long, the list moving), and matches through local servers, through Winden
+      (the `wss://` relay) and through Magic Wormhole; a joiner on Destiny against a host on Winden is refused
+      with the message on both pages; a wrong code ends the meeting as before. Not checked: under Windows, and
+      the build under MSVC.
+  317. the pages of a match through the internet after the maintainer's look at them (2026-12-12): the page of
+      the servers shows a server's name and under it only `PING:` (the two addresses were too much text; they stay
+      in `OpenLocoland.json` and in `LocoFix.log`'s line of a hosted game), an empty line between servers;
+      `LanText(100 + 10 * place + 1)` and `+ 2` and `wormhole::origin` are gone. An empty line stands between the
+      chosen server's name and HOST GAME / JOIN GAME, and before HOST on the host's page. The waiting page names
+      the game server above the code, and the code is `JOIN CODE:` there and on the joiner's field
+      (`MenuMultiCode`, `MenuMultiCodeField` in every pack). Checked under Wine 10.0 by the pages' pictures.
+  318. the game connects to no game server the player has not chosen (the maintainer of the multiplayer branch,
+      2026-12-12: a ping shows the server the player's address, which needs the player's choice). The page of the
+      servers shows names only, five at a time, and asks for no ping; the page after it shows the chosen server's
+      name and `PING:` above HOST GAME / JOIN GAME. `ping_text` measures the one relay it is asked for (316
+      measured every relay of the list at the first question). Checked under Wine 10.0 with a list of three whose
+      relays are local listening sockets: none gets a connection while the list is shown, and only the chosen
+      one's does after the click.
+  319. A match's secrets are set to zero once they are no longer needed (a review of the multiplayer, 2026-12-12):
+      they stayed in the process's memory, for a crash dump or another program of the same user to read. Wiped now
+      (`sha256::wipe`, through a volatile pointer so the compiler keeps the writes): in `spake2.h` the password's
+      point `pw*S` (a guess of the password could be tested against it), the shared point and the points that led
+      to them; in `sha256.h` a `Hash`'s state when it goes (an `Hmac`'s holds the key), the HMAC's pads and inner
+      hash, HKDF's `prk` and blocks; in `secretbox.h` the copies of a message and the tag's key; in `lan.cpp` the
+      password and the code in the hosting's or joining's `Game` as soon as its thread has taken them and in the
+      threads' own copies, the host's code of a meeting that ended, the menu's password and code fields when the
+      match starts (the fields no longer move in memory as they grow, so no earlier copy is left behind), the
+      match key's copies; in `mp.cpp` the match key once the connection's proofs are done and the records have
+      their keys. Not reached: the script engine's own copies of what the menu's fields show. Checked:
+      `test_sha256`, `test_x25519`, `test_hashcash` and `test_wormhole_crypto` (against the Python library) pass,
+      also under ASan/UBSan; under Wine a LAN match and a match through the internet connect and play as before.
+  320. The password and the code leave the process's memory with the page they were on (after 319, which left "the
+      script engine's own copies" out). A search of the whole memory of the game at the menu for a password typed
+      on JOIN GAME found, after the page was left: the field itself (`g_field[1]`, cleared only when a match
+      started - the menu never called `LanFocus(-n)`), and six copies of the text `MultiShown` builds every frame
+      ("3|0|0|4|1|10|1000|<password>|7790|..."), in blocks the game's C runtime had released without clearing.
+      Now: (1) `menu.lgc`'s `MultiForget` clears the password and the code fields (`LanFocus(-1)`, `(-4)`) when
+      MULTIPLAYER shows another page than HOST GAME / JOIN GAME and when the menu leaves MULTIPLAYER, before the
+      page's rows are deleted, and asks `MultiShown` once more - a script function's own variables keep their last
+      value until it is called again, and its `s` held the password (found by the same search: one copy left when
+      the page was left for another button of the menu). A password typed is typed again after coming back.
+      (2) `lan.cpp` clears every block the game releases (`HeapFree` through the exe's import, 0x4750dc, as
+      `mp.cpp` hooks it in a match) while the script is being handed a secret - `LanField(1)`, `(4)`, the host's
+      code in `LanText(5)`, a field forgotten - in that picture and the 7 after it (counted at the end of
+      `GameWorld_Run`, `RUN_LAN_SECRETS` of game_loop.h; pictures and not time, so a game standing still uses
+      none up); not otherwise, since the game has reads of released blocks that work by luck
+      (`GameWorld_CreateObject`, mp.cpp). (3) `push_string` hands the
+      engine the field itself, not a copy of ours; `cancel` clears the host's code at once, not when the meeting's
+      thread has ended. Checked under Wine with a test build that searches every readable page of the process for
+      a text (and for its tail alone: a released block's first bytes are reused by the heap): the password typed
+      on JOIN GAME and left on the page for 10 s: still there (6 copies, the page shows it); then BACK, or another
+      button of the menu, or a JOIN that fails and BACK: 0 copies; typed on HOST GAME
+      and hosting: 1 (the one the joiners' handshakes are made with), 0 after CANCEL; a code typed on the
+      internet's JOIN GAME: 0 after BACK or another button; the code an internet host is shown (read off the
+      screen): 8 while shown, 0 right after CANCEL. A LAN match and one through the internet play as before. Not
+      looked for: the password while the page shows it (6 copies, all in use), the window's messages of the keys.
+  321. a connection lost in the middle of a network match is made again (`mp.cpp`, lockstep-design.md section 12;
+      protocol 8). Until now any break - a cable, Wi-Fi changed for another network, a relay that dropped the pair -
+      ended the match for both ("The other player left the match."), though both games still held the same match,
+      each standing at a turn's edge. Now: a failed send or receive, or a turn's packet 5 s overdue, starts a
+      recovery on both sides; each connects again the way the match first did - the host listens again, the joiner
+      connects, or both go to the relay - with a recovery key made at the first connection's proof (HMAC of the
+      match key over that connection's X25519 secret and transcript), which gives the relay's token, the proofs
+      and new record keys; then each says which turn's packet it needs (`RESUME`) and gets the missing ones again
+      (the last 64 turns' are kept), and the match goes on. The tries: at once, then after 2, 4, 8, 16, 32 and
+      64 s (a public relay limits how often one may come), all within 180 s; a try that did not get out at all
+      (no network on this side: the name not found, nothing answered) is not counted and the next comes after the
+      same wait; one try's connection and the lookup of the relay's name get 3 s each (the lookup on its own
+      thread, beside a connection to the address kept from the match's start), so that this loop does not stand
+      20 s in the system's own wait, and a refusal counts only when the name was found (a NAT without its network
+      refuses by itself). A game that leaves on purpose says so first (`BYE`), so the other ends at once as before; a game
+      that was killed sends none, and the other gives up after its tries ("The connection to the other player was
+      lost.", `LanConnectionLost`). While it lasts a small window says what happens and has a button to leave
+      (`MpLost`, `MpLostTry`, `MpLostWait`, `MpLostLeave`; cs, de, hu and pl). Not made again: a connection lost
+      after the match is decided, and one after ten recoveries of a match. `wormhole::relay_socket` tells whether
+      the relay was reached. Tests: `LOCOFIX_MP_DROPTEST=<step>[,1]`.
+  322. what was written in a network match's chat no longer reaches the game (`mp.cpp` `mp_wndproc`,
+      lockstep-design.md section 10; reported 2026-12-12 with v0.2.15 beta 2: digits written in the chat changed the
+      selected train, and with the chat open at the end of a match the game went on to the next screen). The chat
+      took the `WM_KEYDOWN` of its keys, but the game's loop translates messages and the game reads its hotkeys from
+      the `WM_CHAR` that follows (`Player_HandleHotkey` 0x430c70; the scripts' `GetKey`): a space stopped the train,
+      A and R gave it orders, and on the end screen Enter, space or Esc pressed CONTINUE. Now the characters of a
+      key the chat took are the chat's too. Checked with `LOCOFIX_MP_KEYLOG=1` (tests: the keys that reach the
+      game, in `logs\mp.txt`): before, every character of a line and the Enter after it reached the game; after,
+      none. The chat on the end screen stays: the turns go on there and carry the lines. The end screen of a
+      network match goes on only by a click on CONTINUE - space, Enter and Esc no longer do it there (a player
+      about to write who pressed Enter without the line open left the match for both).
+  323. the chat is in no log (`mp.cpp` `chat_add`, lockstep-design.md section 10): `logs\mp.txt` had every line's
+      text, and a report's copy its length; now it has `CHAT mine` / `CHAT theirs` alone (`report.cpp` cuts the text
+      from an `mp.txt` an older build left). And the match's first connection no longer hangs the game
+      (`first_connection`, section 3): the game restarted into the match and stood, taking no messages, until the
+      other player was there - up to 120 s as "not responding". The connection and the handshake run on a thread;
+      the game's thread keeps the window answering and shows "Connecting to the other player..." with "Leave the
+      match" (`MpConnecting`; cs, de, hu and pl). Checked under Wine: the window while a host waits, its button,
+      a handshake that disagrees (different maps) ending both games with the reason, a match with chat.
+  324. The train's horn (SFX 153, wav\horn2.wav) seldom (the maintainer's word, 2026-12-13): every sound - the
       scripts' PlaySFX and the engine's own, the horn on a command among them - goes through PlaySFX (0x4447e0);
       a hook there (horn_chance.cpp) lets SFX 153 through with a 20% chance from a generator of its own, seeded
       at install, so four of five commands stay quiet and no other sound changes. A skipped sound changes
       nothing in the world and the simulation's random numbers are untouched (draw_random.cpp; BUGS.md F52).
-  313. The repair point for the key R and a match's command is by the train's engine's army, not its first
-      car's (repair_choice.cpp, BUGS.md F53; the maintainer's report of 2026-12-13, in a match too): a front
-      car taken from another army keeps that army in its flags, so classes by the front car sent an army-0
-      train to an army-3 point as its own. The route is still measured from the first car's front.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

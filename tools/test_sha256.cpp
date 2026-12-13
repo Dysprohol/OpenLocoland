@@ -1,7 +1,6 @@
 // Tests of src/LocoFix/sha256.h, natively:
 //   g++ -std=c++17 -O2 -fsanitize=address,undefined tools/test_sha256.cpp -o build/test_sha256 && build/test_sha256
-// The standards' vectors (FIPS 180-4 examples, RFC 4231 for HMAC, RFC 7914 section 11 for PBKDF2) and one at the LAN
-// handshake's rounds (lan_auth.h): "password1" with the salt 00..0f, as Python's hashlib.pbkdf2_hmac computes it.
+// The standards' vectors (FIPS 180-4 examples, RFC 4231 for HMAC); HKDF's are in tools/test_wormhole_crypto.cpp.
 #include "../src/LocoFix/sha256.h"
 
 #include <cstdio>
@@ -47,23 +46,6 @@ int main() {
         const std::string m6 = "Test Using Larger Than Block-Size Key - Hash Key First";
         sha256::Hmac(key6.data(), key6.size()).mac(m6.data(), m6.size(), d);
         expect(sha256::hex(d, 32), "60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54", "hmac case 6");
-    }
-    {   // RFC 7914 section 11: PBKDF2-HMAC-SHA256
-        uint8_t k[64];
-        sha256::pbkdf2("passwd", reinterpret_cast<const uint8_t*>("salt"), 4, 1, k, 64);
-        expect(sha256::hex(k, 64),
-               "55ac046e56e3089fec1691c22544b605f94185216dde0465e68b9d57c20dacbc49ca9cccf179b645991664b39d77ef317c71b845b1e30bd509112041d3a19783",
-               "pbkdf2 rfc 7914, 1 round");
-        sha256::pbkdf2("Password", reinterpret_cast<const uint8_t*>("NaCl"), 4, 80000, k, 64);
-        expect(sha256::hex(k, 64),
-               "4ddcd8f60b98be21830cee5ef22701f9641a4418d04c0414aeff08876b34ab56a1d425a1225833549adb841b51c9b3176a272bdebba1d078478f62b397f33c8d",
-               "pbkdf2 rfc 7914, 80000 rounds");
-    }
-    {   // PBKDF2 at lan_auth::ROUNDS
-        uint8_t salt[16], k[32];
-        for (int i = 0; i < 16; ++i) salt[i] = static_cast<uint8_t>(i);
-        sha256::pbkdf2("password1", salt, 16, 600000, k, 32);
-        expect(sha256::hex(k, 32), "b2631bcb83aa611b57e47ea28d7eb33ded59c50e67d6f5c171bbedeb050c2265", "pbkdf2 600000 rounds");
     }
     std::printf(failures ? "%d FAILED\n" : "all passed\n", failures);
     return failures ? 1 : 0;

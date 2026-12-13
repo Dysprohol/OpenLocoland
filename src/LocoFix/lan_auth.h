@@ -1,17 +1,25 @@
-// The cryptography of a LAN match (docs/dev/lockstep-design.md, sections 2 and 3), for both of its connections: the
-// menu's (lan.cpp: the password) and the match's (mp.cpp: the match key the menu's connection left on both sides).
+// The cryptography of a match of the menu (docs/dev/lockstep-design.md, sections 2 and 3), for both of its
+// connections: the menu's on a local network (lan.cpp: the password) and the match's (mp.cpp: the match key the
+// menu's connection - or the meeting through the internet, wormhole.cpp - left on both sides).
 //
-//   K         = PBKDF2-HMAC-SHA256(password, salt, ROUNDS)          32 bytes; salt: the host's, 16 random bytes
-//   T         = salt | nonce_H | nonce_J | pub_H | pub_J               the transcript: pub_* X25519 public keys of
-//                                                                      this connection alone (the match's: no salt)
-//   proof     = HMAC-SHA256(K, label | T)                             "OL-LAN-2 join" first, then "OL-LAN-2 host"
+// The menu's connection (OL-LAN-4) agrees its key as the meeting through the internet does, with SPAKE2 (spake2.h):
+//
+//   K         = SPAKE2(password, the identity "OL-LAN-4")              32 bytes, from one message each way
+//   proof     = HMAC-SHA256(K, label)                                  "OL-LAN-4 join" first, then "OL-LAN-4 host"
+//   keys      = HMAC-SHA256(K, label), one each way                    AES-256-GCM keys of the records (Channel)
+//   match key = HMAC-SHA256(K, "OL-LAN-4 match")
+//
+// Neither side sends the password, nor anything a guess of it could be tested against: one who listens learns
+// nothing of it, one who takes a side's place gets one guess a connection (the proof it gets or gives is right or
+// not) and nothing to try further guesses on at home. K is of this connection alone - both sides' random numbers
+// are in it - so what is encrypted under it cannot be read later even by one who learns the password.
+//
+// The match's connection proves the match key, which is random and of one match:
+//
+//   T         = nonce_H | nonce_J | pub_H | pub_J                      pub_*: X25519 public keys of this connection
+//   proof     = HMAC-SHA256(match key, label | T)                      "... match join" first, then "... match host"
 //   secret    = X25519(own private key, the other's pub)               (x25519.h)
-//   keys      = HMAC-SHA256(K, label | secret | T), one each way       AES-256-GCM keys of the records (Channel)
-//   match key = HMAC-SHA256(K, "OL-LAN-2 match" | secret | T)
-//
-// Neither side sends the password, nor anything an onlooker could replay; the joiner proves first, the host answers
-// with its own proof only to a right one. The proofs cover both public keys, so no one without K can put a key of
-// their own in; what is encrypted with the secret's keys cannot be read later even by one who learns the password.
+//   keys      = HMAC-SHA256(match key, label | secret | T), one each way
 #pragma once
 
 #include <winsock2.h>   // before windows.h (which would bring the old winsock.h)
@@ -31,7 +39,6 @@
 namespace lan_auth {
 
 constexpr int PORT = 7790;          // the host's port when none is given (HOST GAME's field, JOIN GAME's address)
-constexpr unsigned ROUNDS = 600000;   // PBKDF2's: fixed by the protocol's version (OL-LAN-2)
 
 // The host's limits on one who connects, until it has proved the password (the menu's connection) or the match key
 // (the match's): its first message within FIRST_MS of the accept, the whole handshake within HANDSHAKE_MS. The host
@@ -60,23 +67,20 @@ public:
 private:
     DWORD end_;
 };
-constexpr size_t SALT = 16, NONCE = 16, KEY = 32;
-constexpr const char* JOIN = "OL-LAN-2 join";               // the menu's connection (lan.cpp), on K
-constexpr const char* HOST = "OL-LAN-2 host";
-constexpr const char* KEY_HOST = "OL-LAN-2 key host";       // its records' keys: the host's
-constexpr const char* KEY_JOIN = "OL-LAN-2 key join";       // the joiner's
-constexpr const char* MATCH = "OL-LAN-2 match";
-constexpr const char* MATCH_JOIN = "OL-LAN-2 match join";   // the match's connection (mp.cpp), on the match key
+constexpr size_t NONCE = 16, KEY = 32;
+constexpr const char* PAKE_ID = "OL-LAN-4";                 // the menu's connection (lan.cpp): SPAKE2's identity
+constexpr const char* JOIN = "OL-LAN-4 join";               // its proofs, on K
+constexpr const char* HOST = "OL-LAN-4 host";
+constexpr const char* KEY_HOST = "OL-LAN-4 key host";       // its records' keys: the host's
+constexpr const char* KEY_JOIN = "OL-LAN-4 key join";       // the joiner's
+constexpr const char* MATCH = "OL-LAN-4 match";
+constexpr const char* MATCH_JOIN = "OL-LAN-2 match join";   // the match's connection (mp.cpp), on the match key; unchanged since OL-LAN-2
 constexpr const char* MATCH_HOST = "OL-LAN-2 match host";
 constexpr const char* MATCH_KEY_HOST = "OL-LAN-2 match key host";
 constexpr const char* MATCH_KEY_JOIN = "OL-LAN-2 match key join";
 
 inline bool random(uint8_t* p, size_t n) {
     return BCryptGenRandom(nullptr, p, static_cast<ULONG>(n), BCRYPT_USE_SYSTEM_PREFERRED_RNG) == 0;
-}
-
-inline void derive(const std::string& password, const uint8_t salt[SALT], uint8_t key[KEY]) {
-    sha256::pbkdf2(password, salt, SALT, ROUNDS, key, KEY);
 }
 
 // HMAC(key, label | a | b); a and b may be empty.
@@ -123,12 +127,12 @@ public:
     ~Channel() { drop(); }
 
     bool on() const { return out_ != nullptr; }
-    // the keys from the secret: HMAC(key, host_label / join_label | secret | transcript); false: no AES-GCM
-    bool start(const uint8_t key[KEY], const char* host_label, const char* join_label, const uint8_t s[x25519::SIZE],
-               const std::string& transcript, bool hosting) {
+    // the keys: HMAC(key, host_label / join_label | context), one each way; false: no AES-GCM. context: what makes
+    // them this connection's alone when the key is not (the match's connection: its X25519 secret and transcript).
+    bool start(const uint8_t key[KEY], const char* host_label, const char* join_label, const std::string& context, bool hosting) {
         uint8_t h[32], j[32];
-        mac(key, host_label, bytes(s, x25519::SIZE), transcript, h);
-        mac(key, join_label, bytes(s, x25519::SIZE), transcript, j);
+        mac(key, host_label, context, "", h);
+        mac(key, join_label, context, "", j);
         drop();
         out_ = make(hosting ? h : j);
         in_ = make(hosting ? j : h);

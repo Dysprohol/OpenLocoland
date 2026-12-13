@@ -716,7 +716,7 @@ std::string mask_addresses(const std::string& text) {
         }
     }
     // a host given by its name (JOIN GAME takes a name as well as an address): the word after these, up to the port
-    for (const char* mark : {"--mp-join ", "lan: joining ", "lan: joined "}) {
+    for (const char* mark : {"--mp-join ", "--mp-relay-host ", "--mp-relay-join ", "lan: joining ", "lan: joined "}) {
         for (size_t at = out.find(mark); at != std::string::npos; at = out.find(mark, at + 1)) {
             const size_t from = at + std::strlen(mark);
             size_t to = from;
@@ -727,8 +727,9 @@ std::string mask_addresses(const std::string& text) {
     return out;
 }
 
-// mp.txt for a report: the players' chat written out - each line as "CHAT mine <n characters>" (the game's own
-// system lines stay). The zip is attached to a public issue.
+// mp.txt for a report: no chat line's text. The game writes only "CHAT mine" / "CHAT theirs" there (mp.cpp chat_add);
+// an mp.txt left by an older build has the text after it, which is cut here (the game's own system lines stay).
+// The zip is attached to a public issue.
 std::string without_chat(const std::string& text) {
     std::string out;
     out.reserve(text.size());
@@ -740,9 +741,7 @@ std::string without_chat(const std::string& text) {
         for (const char* kind : {"CHAT mine ", "CHAT theirs "}) {
             const size_t n = std::strlen(kind);
             if (line.compare(0, n, kind) != 0) continue;
-            size_t chars = line.size() - n;
-            while (chars && (line[n + chars - 1] == '\n' || line[n + chars - 1] == '\r')) --chars;
-            line = format("%s<%u characters>\n", kind, static_cast<unsigned>(chars));
+            line = std::string(kind, n - 1) + "\n";
         }
         out += line;
     }

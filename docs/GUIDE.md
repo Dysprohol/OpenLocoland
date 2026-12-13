@@ -262,7 +262,7 @@ Left of the menu's buttons stands a short column with four more, OpenLocoland's 
   by players (see below).
 - The hammer and wrench (**Map editor**) starts the editor, see [the map editor](#5-the-map-editor).
 - The two arrows (**Multiplayer**) open the **MULTIPLAYER** page: a match of two players on one local
-  network, see [multiplayer](#9-multiplayer-experimental).
+  network or through the internet, see [multiplayer](#9-multiplayer-experimental).
 - The cog (**Mods**) opens the **MODS** page: the mods the game found in its `mods` folder when it
   started, a lit lamp beside each one in use, and for the others whether they are off (the launcher's
   **Mods** box) or could not be loaded (`logs\mods.txt` tells you why).
@@ -1751,9 +1751,10 @@ and please tell us what you find.
 **What you both need.**
 - The same version of OpenLocoland on both computers (it is written in the main menu's bottom right
   corner). The game's language may differ: a Polish and an English game can play together.
-- Two computers on one local network - at home, the ones on the same router. There is no lobby and no
-  server: the one who joins types the host's address. A VPN that puts two computers into one network may
-  work too, but we have not tried it.
+- Two computers on one local network - at home, the ones on the same router - or each with a connection
+  to the internet (see "Through the internet" below). There is no lobby: the one who joins types the
+  host's address, or the host's code. A VPN that puts two computers into one network may work too, but we
+  have not tried it.
 - One of two maps, each made the same on both sides for two players:
   - **PERMAFROST**, the frozen plain of mission 17. Each player starts with a kamikaze by their station
     and a big locomotive with a flamethrower car that comes in from the map's edge.
@@ -1761,7 +1762,10 @@ and please tell us what you find.
     bridge over it in the north and in the south. Each player starts with a small locomotive between two
     gun cars that comes in from the map's edge.
 
-**Hosting.** On the MULTIPLAYER page choose **HOST GAME** and fill in its rows (up and down or the mouse
+The MULTIPLAYER page first asks how the two of you are connected: **LOCAL NETWORK** or **INTERNET**. The next
+page has **HOST GAME** and **JOIN GAME** for that way.
+
+**Hosting on a local network.** Choose **LOCAL NETWORK**, then **HOST GAME**, and fill in its rows (up and down or the mouse
 wheel choose a row, left and right change it, Enter does it, Esc goes a page back):
 - **PASSWORD** - 10 to 32 letters, digits or signs, best one you use nowhere else. Tell it to the other
   player. The password itself is never sent over the network, and a strong one keeps your chat from
@@ -1780,10 +1784,52 @@ game **"Steam Application"**. Allow it - for private networks is enough at home 
 cannot reach you. If you closed that window, look for "Steam Application" under "Allow an app through
 firewall" in Windows' firewall settings.
 
-**Joining.** Choose **JOIN GAME**, type the host's **ADDRESS** (for example `192.168.1.20`; add `:port`
+**Joining on a local network.** Choose **LOCAL NETWORK**, then **JOIN GAME**, type the host's **ADDRESS** (for example `192.168.1.20`; add `:port`
 only when the host changed it from 7790) and the **PASSWORD**, then **JOIN**. When the two games have
 proved to each other that they know the password, both start again straight into the match. The host
 commands the first army, the one who joined the second.
+
+**Through the internet.** Two players who are not on one network meet with a code instead of an address.
+Nobody opens a port in a router or a firewall: both games connect out, to a meeting server and then to a
+relay that passes the match between them.
+- Both players choose **INTERNET** and then the same **game server** from the list. The game connects
+  to no server before you choose one - a server sees the address of whoever connects to it. Once chosen, the
+  page shows the server's name and **PING** - how long its relay takes to answer from your computer, in
+  thousandths of a second (`---`: it does not answer now). Two players on different servers do not meet:
+  agree on one first, best the one with a low ping for both of you.
+- The host then chooses **HOST GAME**, sets the map, the speed and the money, then **HOST**. The
+  page shows the server and **JOIN CODE:** - a number and twice four letters or digits, for example `7/K3XM/9TQ4`. Tell
+  it to the other player by a way you trust (a call, a messenger); it has no 0, O, 1, I or L, so none of
+  its signs can be read as another. There is no password: the code is one, made
+  anew for every game, and whoever has it can take the other player's place.
+- The other player chooses **JOIN GAME** on the same server, types the code into **JOIN CODE:**, then **JOIN**.
+  Small letters are as good as capitals, and a dash or a space between the parts as good as the stroke.
+
+A code is good for one try. When somebody comes with a wrong code, another version or another map, the
+host's page says so and shows a new code: tell that one. The match itself is encrypted between the two
+games with a key made from the code, as a LAN match is with one made from the password; the servers on
+the way see only who connects and how much is sent, not the commands or the chat. The list has public
+servers of the magic-wormhole project, used under their keepers' terms: the project's own, run by its
+author Brian Warner, and Least Authority's, under the two names the company gives them (Destiny and
+Winden - one machine, but the game takes them for two servers). Every command goes through the
+relay, so the game answers a little later than on a local network - the further the relay is from both
+of you, the later.
+
+A list of your own goes into `OpenLocoland.json` in the game's folder, in place of the game's - both
+players need the same entry:
+
+```json
+{
+  "wormholeServers": [
+    { "name": "Our server", "mailbox": "wss://mailbox.example.org/v1", "relay": "tcp://relay.example.org:4001" }
+  ]
+}
+```
+
+`name` is up to 32 plain characters, `mailbox` a magic-wormhole Mailbox server (`wss://`, or `ws://`
+without encryption of the meeting), `relay` a Transit Relay (`tcp://host:port`, or `wss://` / `ws://` for
+one that takes WebSocket connections). Up to 16 entries are read; one that is not right is left out and
+named in `logs\LocoFix.log`.
 
 **In the match** you play as in a mission, with a few differences:
 - The side that has no units and no factories left loses; both at once is a draw.
@@ -1813,6 +1859,11 @@ left the match."
   two installs differ; the same version of OpenLocoland on both sides puts it right.
 - "The host did not prove it knows the password - not the game you meant." - check the address.
 - "The host closed the connection." - the host cancelled, or its game closed.
+- "Wrong code." - the code's letters and digits are not the host's; the host has a new code now, ask for it.
+- "No game waits under this code - is it typed right, and is the host still waiting?" - the number at the
+  code's start is not one a host waits under.
+- "The meeting server does not answer - is there a connection to the internet?" - this computer cannot
+  reach the meeting server; a firewall that lets nothing out to the internet does that too.
 
 The host's page notes the tries that failed, too: "A player tried a wrong password", "A player came
 with another version of the game", "The player who came does not have this map, or not the same", each

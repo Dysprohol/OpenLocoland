@@ -70,7 +70,7 @@ bool arrival_entry_extern(uint8_t* world, int function);   // arrival_entry.cpp:
 bool restart_game(bool editor, const std::string& map, bool back_to_editor = false, const std::string& briefing = "");
 bool restart_args(const std::string& args);
 int mp_match_money();                               // mp.cpp: --mp-money, -1 when not given
-bool lan_extern(uint8_t* world, int function);     // lan.cpp: the menu's HOST GAME / JOIN GAME, 91-94, 186-187, 189-191, 219
+bool lan_extern(uint8_t* world, int function);     // lan.cpp: the menu's HOST GAME / JOIN GAME, 91-94, 149, 186-191, 219
 bool mp_leaving_match(const char* map);            // mp.cpp: a match of the menu left for the main menu
 
 namespace {
