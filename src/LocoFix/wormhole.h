@@ -63,7 +63,7 @@ public:
     bool connect(const std::string& mailbox_url);
     bool allocate(std::string& nameplate);            // the host: a nameplate of the server's
     bool claim(const std::string& nameplate);         // both: the nameplate's mailbox, opened
-    // The key from the code (SPAKE2) and the first encrypted message each way. wait_ms: how long the other side's
+    // The key from the code (CPace) and the first encrypted message each way. wait_ms: how long the other side's
     // first message may take (0: until cancel()). their_game: the other side's version of the game.
     bool agree(const std::string& code, const std::string& game, unsigned wait_ms, std::string& their_game);
     bool send(const std::string& line);                       // the application's message, one each way (phase 0)

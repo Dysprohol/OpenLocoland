@@ -1798,7 +1798,7 @@ relay that passes the match between them.
   thousandths of a second (`---`: it does not answer now). Two players on different servers do not meet:
   agree on one first, best the one with a low ping for both of you.
 - The host then chooses **HOST GAME**, sets the map, the speed and the money, then **HOST**. The
-  page shows the server and **JOIN CODE:** - a number and twice four letters or digits, for example `7/K3XM/9TQ4`. Tell
+  page shows the server and **JOIN CODE:** - a number and three times four letters or digits, for example `7/K3XM/9TQ4/H7WB`. Tell
   it to the other player by a way you trust (a call, a messenger); it has no 0, O, 1, I or L, so none of
   its signs can be read as another. There is no password: the code is one, made
   anew for every game, and whoever has it can take the other player's place.

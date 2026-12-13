@@ -41,7 +41,7 @@ When both sides agree, both games start again into the match (`restart_args`) wi
 the speed, the money and the match key on the command line (section 3). When the match ends, both start again at
 the MULTIPLAYER page, which shows how it ended (`--mp-back`).
 
-## 2. The menu's handshake (protocol OL-LAN 4)
+## 2. The menu's handshake (protocol OL-LAN 5)
 
 A TCP connection to the host's port. Up to WELCOME it carries lines of printable ASCII ending in `\n`, at most 512
 bytes each, binary values in lowercase hex; after WELCOME, records encrypted with the keys the handshake agreed
@@ -63,14 +63,15 @@ more), each no more often than a player (once in 40 s), can still hold every pla
 one to come free. The joiner waits up to 30 s for PAKE, then 15 s
 for each line or record.
 
-The two agree on a key from the password with SPAKE2 - the same agreement, and the same code (`spake2.h`), as a
-match through the internet makes from its code (`wormhole.cpp`): Ed25519, symmetric mode, as python-spake2's
-`SPAKE2_Symmetric`. Each side's message is 33 bytes (`S` and a group element), its random scalar from
-`BCryptGenRandom`.
+The two agree on a key from the password with CPace - the same agreement, and the same code (`cpace.h`), as a
+match through the internet makes from its code (`wormhole.cpp`): draft-irtf-cfrg-cpace-21, the cipher suite
+CPACE-X25519-SHA512 in its symmetric setting (the ordered transcript; no associated data, no session id - the two
+have nothing in common before their first messages but the password). Each side's message is 32 bytes (an X25519
+public key on the generator the password gives), its 32 random bytes from `BCryptGenRandom`.
 
 ```
-J -> H   HELLO OL-LAN 4 <version> <pake_J, 33 bytes>
-H -> J   PAKE <pake_H, 33 bytes>
+J -> H   HELLO OL-LAN 5 <version> <pake_J, 32 bytes>
+H -> J   PAKE <pake_H, 32 bytes>
            (or ERROR protocol / ERROR version, then close)
 J -> H   PROOF <proof_J, 32 bytes>
 H -> J   WELCOME <proof_H, 32 bytes>
@@ -86,12 +87,12 @@ H -> J   GO
 The keys and proofs (`lan_auth.h`; labels are their ASCII bytes without a terminator):
 
 ```
-K         = SPAKE2(password, identity "OL-LAN-4", pake_J, pake_H)     32 bytes; both messages are in it
-proof_J   = HMAC-SHA256(K, "OL-LAN-4 join")
-proof_H   = HMAC-SHA256(K, "OL-LAN-4 host")
-key_H     = HMAC-SHA256(K, "OL-LAN-4 key host")     AES-256 key of the host's records
-key_J     = HMAC-SHA256(K, "OL-LAN-4 key join")     of the joiner's
-match key = HMAC-SHA256(K, "OL-LAN-4 match")
+K         = CPace(password, CI "OL-LAN-5", pake_J, pake_H)[0..32)     the first half of its ISK; both messages are in it
+proof_J   = HMAC-SHA256(K, "OL-LAN-5 join")
+proof_H   = HMAC-SHA256(K, "OL-LAN-5 host")
+key_H     = HMAC-SHA256(K, "OL-LAN-5 key host")     AES-256 key of the host's records
+key_J     = HMAC-SHA256(K, "OL-LAN-5 key join")     of the joiner's
+match key = HMAC-SHA256(K, "OL-LAN-5 match")
 ```
 
 - The password never goes over the network, and nothing that goes can be used to test a guess of it: one who
@@ -99,11 +100,17 @@ match key = HMAC-SHA256(K, "OL-LAN-4 match")
   connection - its key is right or it is not - with nothing to try more guesses on afterwards. Protocols 2 and 3
   (PBKDF2 of the password with the host's salt, and proofs over nonces) left that open: the joiner's proof,
   recorded or given to a false host, could be tried against a dictionary at home.
-- A message that is not an element of the group (not a point, the identity, a point outside the prime-order
-  subgroup, the side's own message sent back) ends the connection without a word.
+- A message that is not one (not 32 bytes, a point of low order - the shared point comes out all zeros -, the
+  side's own message sent back) ends the connection without a word.
+- Why CPace (protocol 5) and no longer SPAKE2 (protocol 4): against today's computers the two are alike. SPAKE2
+  adds the password to its message as a multiple of a fixed point; one who kept a handshake and can one day
+  compute discrete logarithms (a quantum computer) needs two of them - the fixed point's, once for every match
+  ever, and one message's - and then tries passwords at home at the cost of a hash each. In CPace the password
+  makes the generator, and every password tried costs a discrete logarithm of its own. It is not a post-quantum
+  agreement: a short or guessable password still falls to one who can afford a logarithm a guess.
 - The host compares proof_J in constant time; a wrong one gets `ERROR password` after 1 s and the connection is
   closed. proof_H is sent only after a right proof_J, and the joiner checks it before it reads anything more.
-- Only the version and the two SPAKE2 messages and proofs go in the clear; the game's settings go encrypted. K is
+- Only the version and the two CPace messages and proofs go in the clear; the game's settings go encrypted. K is
   of one connection (both sides' random scalars are in it), so a recording of the handshake gives the match key to
   no one, not even to one who learns the password later.
 - `<version>` is `lf-<hash of LocoFix.dll>:exe-<hash of Locoland.exe>`. The joiner compares the map hash with its
@@ -115,8 +122,9 @@ match key = HMAC-SHA256(K, "OL-LAN-4 match")
   `GO` went, one side starts the match and the other does not, and the one that did ends it after the match's 120 s
   of waiting for the other (section 3) with its message - a known limit of the experimental version (a word back
   after `GO` would close it, at the cost of another protocol number).
-- The protocol version fixes the lines and the labels. Protocol 4 is protocol 3 with the key from SPAKE2; a game
-  of protocol 2 or 3 that joins gets `ERROR protocol`, and one that hosts answers `ERROR protocol` to a HELLO of 4.
+- The protocol version fixes the lines and the labels. Protocol 4 was protocol 3 with the key from SPAKE2,
+  protocol 5 is protocol 4 with the key from CPace; a game of protocol 2, 3 or 4 that joins gets `ERROR protocol`,
+  and one that hosts answers `ERROR protocol` to a HELLO of 5.
   Both pages then say the other has another version of the game.
 
 ## 3. The match connection

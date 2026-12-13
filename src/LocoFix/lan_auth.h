@@ -2,12 +2,12 @@
 // connections: the menu's on a local network (lan.cpp: the password) and the match's (mp.cpp: the match key the
 // menu's connection - or the meeting through the internet, wormhole.cpp - left on both sides).
 //
-// The menu's connection (OL-LAN-4) agrees its key as the meeting through the internet does, with SPAKE2 (spake2.h):
+// The menu's connection (OL-LAN-5) agrees its key as the meeting through the internet does, with CPace (cpace.h):
 //
-//   K         = SPAKE2(password, the identity "OL-LAN-4")              32 bytes, from one message each way
-//   proof     = HMAC-SHA256(K, label)                                  "OL-LAN-4 join" first, then "OL-LAN-4 host"
+//   K         = CPace(password, the identity "OL-LAN-5")               32 bytes, from one message each way
+//   proof     = HMAC-SHA256(K, label)                                  "OL-LAN-5 join" first, then "OL-LAN-5 host"
 //   keys      = HMAC-SHA256(K, label), one each way                    AES-256-GCM keys of the records (Channel)
-//   match key = HMAC-SHA256(K, "OL-LAN-4 match")
+//   match key = HMAC-SHA256(K, "OL-LAN-5 match")
 //
 // Neither side sends the password, nor anything a guess of it could be tested against: one who listens learns
 // nothing of it, one who takes a side's place gets one guess a connection (the proof it gets or gives is right or
@@ -68,12 +68,12 @@ private:
     DWORD end_;
 };
 constexpr size_t NONCE = 16, KEY = 32;
-constexpr const char* PAKE_ID = "OL-LAN-4";                 // the menu's connection (lan.cpp): SPAKE2's identity
-constexpr const char* JOIN = "OL-LAN-4 join";               // its proofs, on K
-constexpr const char* HOST = "OL-LAN-4 host";
-constexpr const char* KEY_HOST = "OL-LAN-4 key host";       // its records' keys: the host's
-constexpr const char* KEY_JOIN = "OL-LAN-4 key join";       // the joiner's
-constexpr const char* MATCH = "OL-LAN-4 match";
+constexpr const char* PAKE_ID = "OL-LAN-5";                 // the menu's connection (lan.cpp): CPace's identity
+constexpr const char* JOIN = "OL-LAN-5 join";               // its proofs, on K
+constexpr const char* HOST = "OL-LAN-5 host";
+constexpr const char* KEY_HOST = "OL-LAN-5 key host";       // its records' keys: the host's
+constexpr const char* KEY_JOIN = "OL-LAN-5 key join";       // the joiner's
+constexpr const char* MATCH = "OL-LAN-5 match";
 constexpr const char* MATCH_JOIN = "OL-LAN-2 match join";   // the match's connection (mp.cpp), on the match key; unchanged since OL-LAN-2
 constexpr const char* MATCH_HOST = "OL-LAN-2 match host";
 constexpr const char* MATCH_KEY_HOST = "OL-LAN-2 match key host";

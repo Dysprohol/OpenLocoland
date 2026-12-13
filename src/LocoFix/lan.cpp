@@ -1,7 +1,7 @@
 // The game's side of a LAN match (docs/dev/lockstep-design.md, sections 1-3): HOST GAME and JOIN GAME of the menu's MULTIPLAYER page.
 // The host's game listens on a port of every interface of its machine; the other player's connects to it with the
 // address (IP or name, :port or the default PORT) and the game's password. The two agree on a key from the password
-// (SPAKE2, as a match through the internet does from its code: lan_auth.h, spake2.h) - the password never goes over
+// (CPace, as a match through the internet does from its code: lan_auth.h, cpace.h) - the password never goes over
 // the network, nor anything a guess of it could be tested against - and the host hands over the match's settings:
 //
 //   - both games start again into the match: the host as
@@ -35,7 +35,7 @@
 //   extern LanJoinNet(string code, int server) 149; // JOIN GAME through the internet; 0: LanText(0) says why
 //
 // A match through the internet: neither game listens. The host's game takes a code
-// from a magic-wormhole Mailbox server ("7/K3XM/9TQ4": the server's number and eight random signs of the game's,
+// from a magic-wormhole Mailbox server ("7/K3XM/9TQ4/H7WB": the server's number and twelve random signs of the game's,
 // wormhole_key.h; LanText(5), as the LAN host's address) and waits
 // there; the joiner types the code into a field of its own. The player chooses LAN or
 // INTERNET first, so what is typed is never guessed to be one or the other. The two agree on a key from the code (wormhole.cpp),
@@ -59,7 +59,7 @@
 #include "game_loop.h"
 #include "lan_auth.h"
 #include "patch.h"
-#include "spake2.h"
+#include "cpace.h"
 #include "wormhole.h"
 #include "wormhole_key.h"
 
@@ -135,7 +135,7 @@ constexpr unsigned MAX_JOINERS = 32, MAX_JOINERS_FROM_ONE = 2;
 // password earlier in this hosting gets lan_auth::FIRST_MS (5 s). Strangers who send slowly hold a place no longer.
 constexpr DWORD HELLO_MS = 2000;
 constexpr DWORD RECENT_MS = 20000;   // the window of the count of an address's connections (Game::recent)
-// After a HELLO of the game (the right version, a SPAKE2 message) the host's PAKE goes and the joiner's PROOF is
+// After a HELLO of the game (the right version, a CPace message) the host's PAKE goes and the joiner's PROOF is
 // awaited: so long a handshake is not pushed out for a newcomer, whatever its address's count (a player who pressed
 // JOIN twice has a count of 2 and would be pushed out by strangers of 1).
 constexpr DWORD PROOF_MS = 8000;
@@ -443,7 +443,7 @@ bool host_one(Game& g, SOCKET c, const std::string& password, const Map& map, co
     }
     std::vector<std::string> w = words(line, 5);
     if (w.size() < 4 || w[0] != "HELLO" || w[1] != "OL-LAN") return false;   // not our game: no word
-    if (w[2] != "4") {
+    if (w[2] != "5") {
         send_line(c, "ERROR protocol");
         g.note(std::string(ui_text("LanTheirProtocol", "A player came with another version of the game: ")) + from);
         return false;
@@ -453,15 +453,15 @@ bool host_one(Game& g, SOCKET c, const std::string& password, const Map& map, co
         g.note(std::string(ui_text("LanTheirVersion", "A player came with another version of the game: ")) + from);
         return false;
     }
-    // The key from the password: our SPAKE2 message for the joiner's. The joiner then proves it has the same key
+    // The key from the password: our CPace message for the joiner's. The joiner then proves it has the same key
     // before the host says anything made with it: one who guesses gets "ERROR password" and no more.
     std::string theirs;
-    uint8_t random[spake2::RANDOM], mine[spake2::MESSAGE], key[32], pj[32], expect[32];
+    uint8_t random[cpace::RANDOM], mine[cpace::MESSAGE], key[32], pj[32], expect[32];
     struct Wipe {   // the key goes with this joiner
         uint8_t* a;
         ~Wipe() { SecureZeroMemory(a, 32); }
     } wipe{key};
-    spake2::Side pake;
+    cpace::Side pake;
     if (w.size() != 5 || !wormhole_key::unhex(w[4], theirs) || !lan_auth::random(random, sizeof random)) return false;
     pake.start(password, lan_auth::PAKE_ID, random, mine);
     SecureZeroMemory(random, sizeof random);
@@ -543,7 +543,7 @@ bool host_one(Game& g, SOCKET c, const std::string& password, const Map& map, co
 
 // The hosting's own: what every joiner's handshake needs (its thread may outlast run_host).
 struct HostKeys {
-    std::string password;   // every joiner's SPAKE2 is made with it
+    std::string password;   // every joiner's CPace is made with it
     Map map;
     ~HostKeys() { if (!password.empty()) SecureZeroMemory(&password[0], password.size()); }
 };
@@ -703,18 +703,18 @@ void run_join(std::shared_ptr<Game> gp) {
     if (!connected) { failed("LanNoAnswer", "Nobody answers there - is the game hosted, the address and the port right?"); return; }
     timeouts(s);
     std::string line, theirs;
-    uint8_t random[spake2::RANDOM], mine[spake2::MESSAGE], key[32], pj[32], expect[32], ph[32];
+    uint8_t random[cpace::RANDOM], mine[cpace::MESSAGE], key[32], pj[32], expect[32], ph[32];
     struct Wipe {
         uint8_t* a;
         ~Wipe() { SecureZeroMemory(a, 32); }
     } wipe{key};
-    spake2::Side pake;   // the key from the password: our SPAKE2 message goes with HELLO, the host's comes back
+    cpace::Side pake;   // the key from the password: our CPace message goes with HELLO, the host's comes back
     if (!lan_auth::random(random, sizeof random)) { failed("LanNoRandom", "No random numbers from the system."); return; }
     pake.start(password, lan_auth::PAKE_ID, random, mine);
     SecureZeroMemory(random, sizeof random);
-    sha256::wipe(password);   // the agreement has its own copy until it ends (spake2::Side)
+    sha256::wipe(password);   // it is in our message alone: the agreement keeps nothing of it (cpace::Side)
     // an older host took one joiner at a time and could be busy with another (lan_auth::HANDSHAKE_MS at most)
-    if (!send_line(s, "HELLO OL-LAN 4 " + version + " " + lan_auth::hex(mine, sizeof mine)) ||
+    if (!send_line(s, "HELLO OL-LAN 5 " + version + " " + lan_auth::hex(mine, sizeof mine)) ||
         !read_line(s, line, lan_auth::Deadline(lan_auth::HANDSHAKE_MS + READ_MS))) {
         failed("LanNotGame", "Something answers there, but not a hosted OpenLocoland game.");
         return;
@@ -852,7 +852,7 @@ void run_host_net(std::shared_ptr<Game> gp) {
     // A code a meeting: one who comes with a wrong code, another version or another map spends it, and the host
     // gets a new one - from a new connection, the server gives a connection one nameplate. MAX_FAILED of them, then
     // hosting ends and the player hosts again: a host that took new codes for ever would give one who only knows the
-    // nameplate as many guesses as it likes, nobody looking (a guess is right once in 31^8, wormhole_key.h).
+    // nameplate as many guesses as it likes, nobody looking (a guess is right once in 31^12, wormhole_key.h).
     static constexpr int MAX_FAILED = 3;   // static: MSVC wants a local constant captured by a lambda otherwise
     int failed_meetings = 0;
     for (;;) {
@@ -1157,7 +1157,7 @@ bool join_net(const std::string& typed, int server = 0) {
     g_result.clear();
     std::string code = wormhole_key::code_of(typed);
     WipeAtEnd wipe_code{code};
-    if (code.empty()) return refuse(ui_text("LanNetBadCode", "The code: a number and twice four signs, as 7/K3XM/9TQ4."));
+    if (code.empty()) return refuse(ui_text("LanNetBadCode", "The code: a number and three times four signs, as 7/K3XM/9TQ4/H7WB."));
     wormhole::Server chosen;
     if (!server_at(server, chosen)) return refuse(ui_text("LanNetNoSuchServer", "No such game server."));
     cancel();

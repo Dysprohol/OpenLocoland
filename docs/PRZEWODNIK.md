@@ -1761,7 +1761,7 @@ potem z przekaźnikiem, który przekazuje mecz między nimi.
   tysięcznych sekundy (`---`: teraz nie odpowiada). Gracze na różnych serwerach się nie spotkają: umówcie
   się najpierw na jeden, najlepiej ten z niskim pingiem u was obu.
 - Host wybiera potem **ZAŁÓŻ GRĘ**, ustawia mapę, tempo i pieniądze, potem **ZAŁÓŻ**. Strona pokazuje
-  serwer i **KOD DOŁĄCZENIA:** - liczbę i dwa razy po cztery litery lub cyfry, na przykład `7/K3XM/9TQ4`. Podaj go
+  serwer i **KOD DOŁĄCZENIA:** - liczbę i trzy razy po cztery litery lub cyfry, na przykład `7/K3XM/9TQ4/H7WB`. Podaj go
   drugiemu graczowi drogą, której ufasz (rozmowa, komunikator); nie ma w nim 0, O, 1, I ani L, więc
   żadnego znaku nie da się wziąć za inny. Hasła nie ma: kod jest hasłem, nowym dla każdej gry, i kto
   go zna, może zająć miejsce drugiego gracza.

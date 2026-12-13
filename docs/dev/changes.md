@@ -3072,6 +3072,25 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       the game's thread keeps the window answering and shows "Connecting to the other player..." with "Leave the
       match" (`MpConnecting`; cs, de, hu and pl). Checked under Wine: the window while a host waits, its button,
       a handshake that disagrees (different maps) ending both games with the reason, a match with chat.
+  324. the key of a match's menu connection and of a meeting through the internet is agreed with CPace, and the
+      code of a meeting has twelve signs (`cpace.h`, `sha512.h`, `wormhole_key.h`, `lan.cpp`, `wormhole.cpp`;
+      protocol OL-LAN 5, lockstep-design.md section 2). SPAKE2 (`spake2.h`, removed with its Ed25519 arithmetic)
+      held against today's attackers, but one who keeps a handshake and can one day compute discrete logarithms
+      needs two of them and then tries passwords at home, a hash each; CPace (draft-irtf-cfrg-cpace-21,
+      CPACE-X25519-SHA512, the symmetric setting) puts the password into the group's generator, so every password
+      tried costs a logarithm of its own. The generator is SHA-512 of the password, the identity and the draft's
+      padding, mapped to Curve25519 with Elligator 2 on `x25519.h`'s field, in the same time whatever the password;
+      each message is one X25519 public key (32 bytes, was 33), the key the first half of the draft's ISK, and the
+      agreement keeps no copy of the password. The code is `<nameplate>/<4 signs>/<4 signs>/<4 signs>`, as
+      `7/K3XM/9TQ4/H7WB`: 31^12 codes, 59.5 bits (was 31^8, 39.6) - what one who can try codes at home after all
+      has to go through. Not compatible with earlier builds: the menu's connection says "another version"
+      (`HELLO OL-LAN 5`), a code of eight signs is not a code, and the meeting's first message is `cpace_v1` (was
+      `pake_v1`; the Mailbox server passes it unread, so it is still any magic-wormhole server - but the `wormhole`
+      tool itself can no longer be the other side). Checked: `tools/test_sha256.cpp` (FIPS 180-4's SHA-512
+      vectors, the padding's edges), `tools/test_wormhole_crypto.cpp` (the draft's vectors B.1: generator, messages, shared point,
+      ISK; its points of low order refused), `tools/test_wormhole_crypto.py` (200 random agreements against a
+      CPace written apart in Python, both branches of the map), and under Wine a LAN match with the right and a
+      wrong password and a meeting through a local Mailbox server and relay.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

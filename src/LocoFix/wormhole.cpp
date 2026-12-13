@@ -1,6 +1,6 @@
 // A meeting of two games on a magic-wormhole Mailbox server: the WebSocket
 // (Windows' own WinHTTP: the TLS and the WebSocket both), the server's messages, and on them the wormhole client
-// protocol of wormhole_key.h and spake2.h - until both games hold the same key and have passed each other one line.
+// protocol of wormhole_key.h and cpace.h - until both games hold the same key and have passed each other one line.
 // lan.cpp's INTERNET hosting and joining call it; the match itself then goes through a Transit Relay (mp.cpp).
 //
 // The connection has a thread of its own, which connects and then only reads: every message of the server goes into
@@ -14,7 +14,7 @@
 #include "lan_auth.h"
 #include "mod_json.h"
 #include "patch.h"
-#include "spake2.h"
+#include "cpace.h"
 #include "wormhole_key.h"
 
 #include <winhttp.h>
@@ -62,7 +62,7 @@ constexpr unsigned ANSWER_MS = 15000;    // the server's answer to a command; th
 constexpr unsigned PING_MS = 20000;      // while a step waits for the other side: the connection kept in use
 constexpr size_t MAX_MESSAGE = 16384;    // a message of the server: more is not one of this protocol
 constexpr size_t MAX_LINE = 512;         // the application's line (lan.cpp's SETTINGS)
-constexpr size_t MAX_PAKE = 256;         // the first message's body, as hex: {"pake_v1": "<66 hex>"} is 164
+constexpr size_t MAX_PAKE = 256;         // the first message's body, as hex: {"cpace_v1": "<64 hex>"} is 160
 constexpr size_t MAX_EVENTS = 64;        // the server's messages not yet read by a step: a meeting has a dozen in all
 
 std::wstring widen(const std::string& s) { return std::wstring(s.begin(), s.end()); }   // ASCII
@@ -863,12 +863,12 @@ bool Meeting::claim(const std::string& nameplate) {
 
 bool Meeting::agree(const std::string& code, const std::string& game, unsigned wait_ms, std::string& their_game) {
     Impl& p = *p_;
-    spake2::Side pake;
-    uint8_t random[spake2::RANDOM], mine[spake2::MESSAGE];
+    cpace::Side pake;
+    uint8_t random[cpace::RANDOM], mine[cpace::MESSAGE];
     if (!lan_auth::random(random, sizeof random)) return p.fail(NO_SERVER, "no random numbers from the system");
     pake.start(code, wormhole_key::APPID, random, mine);
     SecureZeroMemory(random, sizeof random);
-    const std::string mine_json = "{\"pake_v1\": \"" + sha256::hex(mine, sizeof mine) + "\"}";
+    const std::string mine_json = "{\"cpace_v1\": \"" + sha256::hex(mine, sizeof mine) + "\"}";
     if (!p.add("pake", wormhole_key::hex(mine_json))) return false;
     if (!p.wait(nullptr, "pake", wait_ms, nullptr)) return false;
     // the other side is there: from now on its messages come at once
@@ -876,7 +876,7 @@ bool Meeting::agree(const std::string& code, const std::string& game, unsigned w
     mod_json::Value v;
     std::string bad;
     // the one message read before the other side has proved it knows the code: no longer than it has to be
-    if (p.theirs["pake"].size() > MAX_PAKE || !wormhole_key::unhex(p.theirs["pake"], json) || !mod_json::read(json, "pake", v, bad) || !wormhole_key::unhex(text_of(v, "pake_v1"), element) ||
+    if (p.theirs["pake"].size() > MAX_PAKE || !wormhole_key::unhex(p.theirs["pake"], json) || !mod_json::read(json, "pake", v, bad) || !wormhole_key::unhex(text_of(v, "cpace_v1"), element) ||
         !pake.finish(reinterpret_cast<const uint8_t*>(element.data()), element.size(), p.key))
         return p.fail(NOT_GAME, "the other side's first message is not a key agreement's");
     p.have_key = true;

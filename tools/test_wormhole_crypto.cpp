@@ -1,14 +1,14 @@
-// Tests of src/LocoFix/spake2.h, secretbox.h, wormhole_key.h and sha256.h's HKDF, natively:
+// Tests of src/LocoFix/cpace.h, secretbox.h, wormhole_key.h and sha256.h's HKDF, natively:
 //   g++ -std=c++17 -O2 -fsanitize=address,undefined tools/test_wormhole_crypto.cpp -o build/test_wormhole_crypto && build/test_wormhole_crypto
-// The vectors here were made by the Python libraries the `wormhole` tool runs on (python-spake2 0.9, PyNaCl 1.6.2,
-// magic-wormhole 0.25.0's _key.py, cryptography's HKDF; RFC 5869's own cases 1 and 3). tools/test_wormhole_crypto.py
-// runs this program against those libraries with random values (it needs them installed); for it the program takes
-// a command:
-//   spake <password> <id> <random, 64 bytes hex> [<the other's message, hex>]   -> our message, then the key or REFUSED
+// CPace's vectors are the draft's own (draft-irtf-cfrg-cpace-21, appendix B.1: CPACE-X25519-SHA512); the others were
+// made by the Python libraries the `wormhole` tool runs on (PyNaCl 1.6.2, magic-wormhole 0.25.0's _key.py,
+// cryptography's HKDF; RFC 5869's own cases 1 and 3). tools/test_wormhole_crypto.py runs this program with random
+// values against those libraries and against a CPace of its own; for it the program takes a command:
+//   cpace <password> <id> <random, 32 bytes hex> [<the other's message, hex>]   -> our message, then the key or REFUSED
 //   seal <key hex> <nonce hex> <message hex>                                    -> the box
 //   open <key hex> <box hex>                                                    -> the message or BAD
 //   hkdf <key hex> <salt hex> <info hex> <n>                                    -> n bytes
-#include "../src/LocoFix/spake2.h"
+#include "../src/LocoFix/cpace.h"
 #include "../src/LocoFix/wormhole_key.h"
 
 #include <cstdio>
@@ -37,11 +37,11 @@ static void expect(bool ok, const char* what) {
 
 static int command(int argc, char** argv) {
     const std::string c = argv[1];
-    if (c == "spake" && argc >= 5) {
-        spake2::Side s;
-        uint8_t out[spake2::MESSAGE], key[spake2::KEY];
+    if (c == "cpace" && argc >= 5) {
+        cpace::Side s;
+        uint8_t out[cpace::MESSAGE], key[cpace::KEY];
         const std::string random = unhex(argv[4]);
-        if (random.size() != spake2::RANDOM) return 2;
+        if (random.size() != cpace::RANDOM) return 2;
         s.start(argv[2], argv[3], u8(random), out);
         std::printf("%s\n", hex(out, sizeof out).c_str());
         if (argc > 5) {
@@ -75,15 +75,11 @@ static int command(int argc, char** argv) {
     return 2;
 }
 
-// The 64 bytes python-spake2 drew for a side in the vectors' run: SHA256(seed | 0) | SHA256(seed | 1). The library
-// reads them as a big-endian number, spake2.h as a little-endian one: reversed, they are the same scalar.
+// 32 bytes for a side's scalar in the runs below: SHA256(seed).
 static std::string entropy(char seed) {
-    std::string out(64, '\0');
-    for (int i = 0; i < 2; ++i) {
-        const char in[2] = {seed, static_cast<char>(i)};
-        sha256::digest(in, 2, reinterpret_cast<uint8_t*>(&out[32 * i]));
-    }
-    return std::string(out.rbegin(), out.rend());
+    std::string out(32, '\0');
+    sha256::digest(&seed, 1, reinterpret_cast<uint8_t*>(&out[0]));
+    return out;
 }
 
 int main(int argc, char** argv) {
@@ -98,56 +94,115 @@ int main(int argc, char** argv) {
         expect(hex(out, 42), "8da4e775a563c18f715f802a063c5a31b8a11f5c5ee1879ec3454e5f3c738d2d9d201395faa4b61a96c8", "hkdf case 3");
     }
 
-    const char* const code = "7-crossover-clockwork";   // SPAKE2's password in python-spake2's run below: any text
-    const char* const py_a = "5348279b6fbd248aa9b300d7d73f3cf2655110885ef883338126dec8915ca72461";
-    const char* const py_b = "5305118ee42f6e576f16e6225295027c065e3d263f04f7fb2bb6ebf85851d873db";
-    const char* const py_key = "841d0abf088257226e42c1d1ea7833c681873ac5b428368587924bb78f90d96a";
-    {   // both sides of python-spake2's run, from its random bytes
-        spake2::Side a, b;
-        uint8_t ma[spake2::MESSAGE], mb[spake2::MESSAGE], ka[spake2::KEY], kb[spake2::KEY];
-        a.start(code, wormhole_key::APPID, u8(entropy('a')), ma);
-        b.start(code, wormhole_key::APPID, u8(entropy('b')), mb);
-        expect(hex(ma, sizeof ma), py_a, "spake2: side a's message");
-        expect(hex(mb, sizeof mb), py_b, "spake2: side b's message");
-        expect(a.finish(mb, sizeof mb, ka) && b.finish(ma, sizeof ma, kb), "spake2: both finish");
-        expect(hex(ka, sizeof ka), py_key, "spake2: side a's key");
-        expect(hex(kb, sizeof kb), py_key, "spake2: side b's key");
+    {   // the draft's vectors (B.1): the generator, both messages, the shared point, the key of the ordered transcript
+        const std::string ci = unhex("0b415f696e69746961746f720b425f726573706f6e646572"), sid = unhex("7e4b4791d6a8ef019b936c79fb7f2c57");
+        const std::string ya = unhex("21b4f4bd9e64ed355c3eb676a28ebedaf6d8f17bdc365995b319097153044080");
+        const std::string yb = unhex("848b0779ff415f0af4ea14df9dd1d3c29ac41d836c7808896c4eba19c51ac40a");
+        const char* const isk_oc = "eef745e2f6e7ae2b1a1e53da340e777167a07fe150436648c51fb199c11f3cbabfc683a2b48e1af5881940dc398d375c"
+                                   "95e6b4ae9948a45b8770de0656382be4";
+        uint8_t g[32], a[32], b[32], ka[32], kb[32], isk[cpace::ISK];
+        cpace::detail::generator("Password", ci, sid, g);
+        expect(hex(g, 32), "d04bf6d41f6a289632a2e929fa29bebd51092512a7829fdde7d314b62f05a73f", "cpace: the draft's generator");
+        x25519::scalarmult(a, u8(ya), g);
+        x25519::scalarmult(b, u8(yb), g);
+        expect(hex(a, 32), "1d13c89278cdadd826f6d8d7f887701430f8380ddc17611cdd6dc989ce0c9f32", "cpace: the draft's Ya");
+        expect(hex(b, 32), "248cccf6d5cdc3646f0ad593f9e6cef4e69d4945f8372e623512ecea32185623", "cpace: the draft's Yb");
+        x25519::scalarmult(ka, u8(ya), b);
+        x25519::scalarmult(kb, u8(yb), a);
+        expect(hex(ka, 32), "5b067effbdc0b2a0e1d907b21ebb25cfedb96a852179a847c37e43ee71322c6b", "cpace: the draft's K, side a");
+        expect(hex(kb, 32), "5b067effbdc0b2a0e1d907b21ebb25cfedb96a852179a847c37e43ee71322c6b", "cpace: the draft's K, side b");
+        cpace::detail::isk(sid, ka, a, "ADa", b, "ADb", isk);
+        expect(hex(isk, sizeof isk), isk_oc, "cpace: the draft's ISK, side a");
+        cpace::detail::isk(sid, kb, b, "ADb", a, "ADa", isk);
+        expect(hex(isk, sizeof isk), isk_oc, "cpace: the draft's ISK, side b");
+    }
+    {   // the draft's strings (A.3): the order of two, lengths of one and two bytes
+        using cpace::detail::larger;
+        using S = std::string;
+        expect(!larger(S(1, '\0'), S(2, '\0')) && larger(S(1, '\1'), S(2, '\0')) && larger(S(2, '\0'), S(1, '\0')) && !larger(S(2, '\0'), S(1, '\1')) &&
+                   !larger(S("\0\1", 2), S(1, '\1')) && !larger("ABCD", "BCD") && !larger("ABCD", "ABCD"),
+               "cpace: the order of strings");
+        std::string s;
+        cpace::detail::lv(s, "", 0);
+        cpace::detail::lv(s, "1234", 4);
+        cpace::detail::lv(s, std::string(127, 'a'));
+        cpace::detail::lv(s, std::string(128, 'b'));
+        cpace::detail::lv(s, std::string(300, 'c'));
+        expect(s == S(1, '\0') + "\x04" "1234" + "\x7f" + S(127, 'a') + "\x80\x01" + S(128, 'b') + "\xac\x02" + S(300, 'c'), "cpace: lengths");
+        expect(cpace::detail::length_size(0) == 1 && cpace::detail::length_size(127) == 1 && cpace::detail::length_size(128) == 2 &&
+                   cpace::detail::length_size(16383) == 2 && cpace::detail::length_size(16384) == 3,
+               "cpace: the size of a length");
+    }
+    const char* const code = "7/K3XM/9TQ4/H7WB";
+    {   // both sides get the key of the parts put together by hand; a password of any length
+        for (const std::string& password : {std::string(code), std::string(), std::string("p"), std::string(117, 'x'), std::string(118, 'x'),
+                                            std::string(119, 'x'), std::string(400, 'y')}) {
+            cpace::Side a, b;
+            uint8_t ma[cpace::MESSAGE], mb[cpace::MESSAGE], ka[cpace::KEY], kb[cpace::KEY], g[32], want_a[32], k[32], isk[cpace::ISK];
+            a.start(password, wormhole_key::APPID, u8(entropy('a')), ma);
+            b.start(password, wormhole_key::APPID, u8(entropy('b')), mb);
+            cpace::detail::generator(password, wormhole_key::APPID, "", g);
+            x25519::scalarmult(want_a, u8(entropy('a')), g);
+            expect(hex(ma, sizeof ma) == hex(want_a, 32), "cpace: side a's message");
+            expect(a.finish(mb, sizeof mb, ka) && b.finish(ma, sizeof ma, kb), "cpace: both finish");
+            x25519::scalarmult(k, u8(entropy('a')), mb);
+            cpace::detail::isk("", k, ma, "", mb, "", isk);
+            expect(hex(ka, sizeof ka) == hex(isk, 32), "cpace: side a's key");
+            expect(hex(kb, sizeof kb) == hex(isk, 32), "cpace: side b's key");
+        }
     }
     {   // another password, another identity: another key
-        spake2::Side a, b, c;
-        uint8_t ma[spake2::MESSAGE], mb[spake2::MESSAGE], mc[spake2::MESSAGE], ka[spake2::KEY], kb[spake2::KEY], kc[spake2::KEY];
+        cpace::Side a, b, c, right;
+        uint8_t ma[cpace::MESSAGE], mb[cpace::MESSAGE], mc[cpace::MESSAGE], mr[cpace::MESSAGE], ka[cpace::KEY], kb[cpace::KEY], kc[cpace::KEY], kr[cpace::KEY];
         a.start(code, wormhole_key::APPID, u8(entropy('a')), ma);
-        b.start("7-crossover-clockworl", wormhole_key::APPID, u8(entropy('b')), mb);
+        b.start("7/K3XM/9TQ4/H7WC", wormhole_key::APPID, u8(entropy('b')), mb);
+        right.start(code, wormhole_key::APPID, u8(entropy('b')), mr);
+        expect(a.finish(mb, sizeof mb, ka) && b.finish(ma, sizeof ma, kb), "cpace: a wrong password still finishes");
+        expect(hex(ka, 32) != hex(kb, 32), "cpace: a wrong password, other keys");
+        cpace::Side a1;
+        a1.start(code, wormhole_key::APPID, u8(entropy('a')), ma);
+        expect(a1.finish(mr, sizeof mr, kr) && hex(kr, 32) != hex(ka, 32) && hex(kr, 32) != hex(kb, 32), "cpace: not the right password's key");
         c.start(code, "another/app", u8(entropy('b')), mc);
-        expect(a.finish(mb, sizeof mb, ka) && b.finish(ma, sizeof ma, kb), "spake2: a wrong password still finishes");
-        expect(hex(ka, 32) != hex(kb, 32) && hex(ka, 32) != py_key, "spake2: a wrong password, other keys");
-        spake2::Side a2;
+        cpace::Side a2;
         a2.start(code, wormhole_key::APPID, u8(entropy('a')), ma);
-        expect(a2.finish(mc, sizeof mc, ka) && c.finish(ma, sizeof ma, kc) && hex(ka, 32) != hex(kc, 32), "spake2: another identity, other keys");
+        expect(a2.finish(mc, sizeof mc, ka) && c.finish(ma, sizeof ma, kc) && hex(ka, 32) != hex(kc, 32), "cpace: another identity, other keys");
     }
     {   // what is not the other side's message
-        spake2::Side a;
-        uint8_t ma[spake2::MESSAGE], k[spake2::KEY];
+        cpace::Side a, b;
+        uint8_t ma[cpace::MESSAGE], mb[cpace::MESSAGE], k[cpace::KEY];
         a.start(code, wormhole_key::APPID, u8(entropy('a')), ma);
-        const std::string good = unhex(py_b);
-        expect(!a.finish(ma, sizeof ma, k), "spake2: our own message back");
-        expect(!a.finish(u8(good), good.size() - 1, k), "spake2: a short message");
-        std::string m = good;
-        m[0] = 'A';
-        expect(!a.finish(u8(m), m.size(), k), "spake2: the side byte of another mode");
-        m = "S" + std::string(1, '\x01') + std::string(31, '\0');
-        expect(!a.finish(u8(m), m.size(), k), "spake2: the identity");
-        m = "S" + std::string(32, '\0');
-        expect(!a.finish(u8(m), m.size(), k), "spake2: a point of order 4");
-        m = "S" + std::string(1, '\xec') + std::string(30, '\xff') + "\x7f";
-        expect(!a.finish(u8(m), m.size(), k), "spake2: the point of order 2");
-        m = "S" + std::string(1, '\xee') + std::string(30, '\xff') + "\x7f";
-        expect(!a.finish(u8(m), m.size(), k), "spake2: y above the prime");
-        m = good;
-        m[32] = static_cast<char>(m[32] ^ 0x80);   // the same y, the other x: a point, but is it the group's? either way not a crash
-        a.finish(u8(m), m.size(), k);
-        spake2::Side fresh;
-        expect(!fresh.finish(u8(good), good.size(), k), "spake2: finish before start");
+        b.start(code, wormhole_key::APPID, u8(entropy('b')), mb);
+        expect(!a.finish(ma, sizeof ma, k), "cpace: our own message back");
+        expect(!a.finish(mb, sizeof mb - 1, k), "cpace: a short message");
+        const std::string longer = std::string("S") + std::string(reinterpret_cast<const char*>(mb), sizeof mb);
+        expect(!a.finish(u8(longer), longer.size(), k), "cpace: a long message");
+        // the draft's points of low order (B.1.10), on the curve and on its twist: these must be refused ...
+        for (const char* low : {"0000000000000000000000000000000000000000000000000000000000000000",
+                                "0100000000000000000000000000000000000000000000000000000000000000",
+                                "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+                                "e0eb7a7c3b41b8ae1656e3faf19fc46ada098deb9c32b1fd866205165f49b800",
+                                "5f9c95bca3508c24b1d0b1559c83ef5b04445cc4581c8e86d8224eddd09f1157",
+                                "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+                                "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"}) {
+            const std::string m = unhex(low);
+            expect(!a.finish(u8(m), m.size(), k), low);
+        }
+        // ... and these, with the top bit set or above the prime, give what the draft says
+        const std::string s = unhex("af46e36bf0527c9d3b16154b82465edd62144c0ac1fc5a18506a2244ba449aff");
+        const char* const others[][2] = {
+            {"daffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff", "d8e2c776bbacd510d09fd9278b7edcd25fc5ae9adfba3b6e040e8d3b71b21806"},
+            {"dbffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff", "c85c655ebe8be44ba9c0ffde69f2fe10194458d137f09bbff725ce58803cdb38"},
+            {"d9ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff", "db64dafa9b8fdd136914e61461935fe92aa372cb056314e1231bc4ec12417456"},
+            {"cdeb7a7c3b41b8ae1656e3faf19fc46ada098deb9c32b1fd866205165f49b880", "e062dcd5376d58297be2618c7498f55baa07d7e03184e8aada20bca28888bf7a"},
+            {"4c9c95bca3508c24b1d0b1559c83ef5b04445cc4581c8e86d8224eddd09f11d7", "993c6ad11c4c29da9a56f7691fd0ff8d732e49de6250b6c2e80003ff4629a175"}};
+        for (const auto& o : others) {
+            uint8_t q[32];
+            x25519::scalarmult(q, u8(s), u8(unhex(o[0])));
+            expect(hex(q, 32), o[1], o[0]);
+        }
+        expect(a.finish(mb, sizeof mb, k), "cpace: the other side's message after all of those");
+        cpace::Side fresh;
+        expect(!fresh.finish(mb, sizeof mb, k), "cpace: finish before start");
     }
 
     uint8_t key[32];
@@ -185,8 +240,9 @@ int main(int argc, char** argv) {
             expect(secretbox::open(secretbox::seal(m, nonce, key), key, back) && back == m, "a round trip");
         }
     }
-    {   // codes: <nameplate>/<4 signs>/<4 signs>
+    {   // codes: <nameplate>/<4 signs>/<4 signs>/<4 signs>
         expect(std::string(wormhole_key::ALPHABET).size() == 31 && wormhole_key::SIGNS == 31, "31 signs");
+        expect(wormhole_key::GROUP * wormhole_key::GROUPS == 12, "12 signs a code");
         for (const char c : std::string("0O1ILol"))
             expect(!wormhole_key::sign(c), "a sign that reads as another is not in the alphabet");
         {   // every sign as likely as any other: 8 bytes each, 8 bytes drawn again
@@ -200,19 +256,20 @@ int main(int argc, char** argv) {
             for (size_t i = 0; i < wormhole_key::SIGNS; ++i) even = even && count[static_cast<uint8_t>(wormhole_key::ALPHABET[i])] == 8;
             expect(even, "sign_of: 8 bytes a sign, 8 drawn again");
         }
-        expect(wormhole_key::code("7", "K3XM9TQ4"), "7/K3XM/9TQ4", "a code");
-        expect(wormhole_key::code_of("7/K3XM/9TQ4"), "7/K3XM/9TQ4", "a code as shown");
-        expect(wormhole_key::code_of("  7/k3xm/9tq4 "), "7/K3XM/9TQ4", "a typed code");
-        expect(wormhole_key::code_of("7-K3XM-9TQ4"), "7/K3XM/9TQ4", "typed with dashes");
-        expect(wormhole_key::code_of("7 k3xm 9tq4"), "7/K3XM/9TQ4", "typed with spaces");
-        expect(wormhole_key::code_of("123 / K3XM / 9TQ4"), "123/K3XM/9TQ4", "typed with spaces round the strokes");
-        expect(wormhole_key::nameplate_of("123/K3XM/9TQ4"), "123", "a code's nameplate");
-        for (const char* bad : {"", "7", "7/K3XM", "7/K3XM/9TQ4/2222", "X/K3XM/9TQ4", "7//9TQ4", "7/K3XM/", "/K3XM/9TQ4", "7/K3X/M9TQ4",
-                                "7/K3XMM/9TQ", "7/K3XM9TQ4", "192.168.1.5:7790", "7/K0XM/9TQ4", "7/K1XM/9TQ4", "7/KIXM/9TQ4", "7/KLXM/9TQ4",
-                                "7/KOXM/9TQ4", "7/K3XM/9TQ!", "7-crossover-clockwork", "7a/K3XM/9TQ4"})
+        expect(wormhole_key::code("7", "K3XM9TQ4H7WB"), "7/K3XM/9TQ4/H7WB", "a code");
+        expect(wormhole_key::code_of("7/K3XM/9TQ4/H7WB"), "7/K3XM/9TQ4/H7WB", "a code as shown");
+        expect(wormhole_key::code_of("  7/k3xm/9tq4/h7wb "), "7/K3XM/9TQ4/H7WB", "a typed code");
+        expect(wormhole_key::code_of("7-K3XM-9TQ4-H7WB"), "7/K3XM/9TQ4/H7WB", "typed with dashes");
+        expect(wormhole_key::code_of("7 k3xm 9tq4 h7wb"), "7/K3XM/9TQ4/H7WB", "typed with spaces");
+        expect(wormhole_key::code_of("123 / K3XM / 9TQ4 / H7WB"), "123/K3XM/9TQ4/H7WB", "typed with spaces round the strokes");
+        expect(wormhole_key::nameplate_of("123/K3XM/9TQ4/H7WB"), "123", "a code's nameplate");
+        for (const char* bad : {"", "7", "7/K3XM", "7/K3XM/9TQ4", "7/K3XM/9TQ4/H7WB/2222", "X/K3XM/9TQ4/H7WB", "7//9TQ4/H7WB", "7/K3XM/9TQ4/",
+                                "/K3XM/9TQ4/H7WB", "7/K3X/M9TQ4/H7WB", "7/K3XMM/9TQ/H7WB", "7/K3XM9TQ4H7WB", "7/K3XM/9TQ4H7WB", "192.168.1.5:7790",
+                                "7/K0XM/9TQ4/H7WB", "7/K1XM/9TQ4/H7WB", "7/KIXM/9TQ4/H7WB", "7/KLXM/9TQ4/H7WB", "7/KOXM/9TQ4/H7WB", "7/K3XM/9TQ4/H7W!",
+                                "7/K3XM/9TQ4/H7W", "7/K3XM/9TQ4/H7WBB", "7-crossover-clockwork", "7a/K3XM/9TQ4/H7WB"})
             expect(wormhole_key::code_of(bad).empty(), bad);
-        expect(wormhole_key::code_of(std::string(40, '1') + "/2222/2222").size() == 50, "a nameplate of 40 digits");
-        expect(wormhole_key::code_of(std::string(41, '1') + "/2222/2222").empty(), "a nameplate of 41 digits");
+        expect(wormhole_key::code_of(std::string(40, '1') + "/2222/2222/2222").size() == 55, "a nameplate of 40 digits");
+        expect(wormhole_key::code_of(std::string(41, '1') + "/2222/2222/2222").empty(), "a nameplate of 41 digits");
     }
 
     std::printf(failures ? "%d FAILED\n" : "all passed\n", failures);
