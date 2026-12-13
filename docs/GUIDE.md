@@ -1829,7 +1829,7 @@ players need the same entry:
 `name` is up to 32 plain characters, `mailbox` a magic-wormhole Mailbox server (`wss://`, or `ws://`
 without encryption of the meeting), `relay` a Transit Relay (`tcp://host:port`, or `wss://` / `ws://` for
 one that takes WebSocket connections). Up to 16 entries are read; one that is not right is left out and
-named in `logs\LocoFix.log`.
+named in `logs\LocoFix.log`. How to run such a server of your own: [MULTIPLAYER-SERVER.md](MULTIPLAYER-SERVER.md).
 
 **In the match** you play as in a mission, with a few differences:
 - The side that has no units and no factories left loses; both at once is a draw.

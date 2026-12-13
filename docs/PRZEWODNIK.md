@@ -1791,7 +1791,8 @@ tego samego wpisu:
 `name` to najwyżej 32 zwykłe znaki (bez polskich liter), `mailbox` - serwer Mailbox projektu magic-wormhole
 (`wss://`, albo `ws://` bez szyfrowania spotkania), `relay` - Transit Relay (`tcp://host:port`, albo
 `wss://` / `ws://` dla takiego, który przyjmuje połączenia WebSocket). Czytanych jest do 16 wpisów; błędny
-jest pomijany i wymieniony w `logs\LocoFix.log`.
+jest pomijany i wymieniony w `logs\LocoFix.log`. Jak postawić własny taki serwer:
+[MULTIPLAYER-SERVER.md](MULTIPLAYER-SERVER.md) (po angielsku).
 
 **W meczu** grasz jak w misji, z kilkoma różnicami:
 - Przegrywa strona, której nie zostały żadne jednostki ani fabryki; obie naraz to remis.
