@@ -244,7 +244,8 @@ The missions play as they always did. Here is what changed:
   Before, it went to the repair point nearest in a straight line, a neutral one too (which repairs none
   of your cars), even when the rails took it all the way round the map. Now it goes to your own repair
   point nearest by the track. Only when you have none does it go to the nearest neutral one (a map may
-  let you capture it as you come). The enemy's trains do the same: each goes to its side's repair point
+  let you capture it as you come). Whose train it is goes by its locomotive: a train that tows the
+  enemy's cars in front of its locomotive still goes to your point, not the enemy's. The enemy's trains do the same: each goes to its side's repair point
   nearest by the track when it needs one, no longer all to the same one. The missions play as before:
   none of them has two repair points of one side.
 - **Fixes** of some crashes and mistakes of the original: a crash when the repair point took over an
@@ -1756,8 +1757,9 @@ and please tell us what you find.
   host's address, or the host's code. A VPN that puts two computers into one network may work too, but we
   have not tried it.
 - One of two maps, each made the same on both sides for two players:
-  - **PERMAFROST**, the frozen plain of mission 17. Each player starts with a kamikaze by their station
-    and a big locomotive with a flamethrower car that comes in from the map's edge.
+  - **PERMAFROST**, the frozen plain of mission 17. Each player starts with a big locomotive with a
+    flamethrower car that comes in from the map's edge. The factories build no Kamikaze, Nuclear Mortar or
+    Nuclear Missile here.
   - **CLIFFWOOD**, the green meadows and cliffs of mission 5, with a river between the two bases and a
     bridge over it in the north and in the south. Each player starts with a small locomotive between two
     gun cars that comes in from the map's edge.

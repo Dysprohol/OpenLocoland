@@ -1065,9 +1065,10 @@ straight line and drove round the map). The enemy's AI (`TrainsTact`) sent every
 army-1 repair point of the unit list, chosen once in its `iff(1)` at the level's start - a train beside another
 point of its own drove to that one (the maintainer's map "Road to home", 2026-12-10), and a destroyed point stayed
 the goal while another stood. LocoFix now hooks 0x4088e0 always and picks by classes, in order: the train's own
-army's repair points (its engine's army: a front car taken from another army keeps that army's flags,
-F53), then the neutral ones (army 2), then the ruins of both; the first class with any gives the
-point. Within it the nearest by the route the train would drive: `RailPos_GetRouteLength` (0x4352e0) from the first
+army's repair points, then the neutral ones (army 2), then the ruins of both; the first class with any gives the
+point. The train's army is its locomotive's (`Engine_FindLocomotive` 0x407fa0, the first car that pulls), the first
+car's only without one: a train towing another army's cars in front of its locomotive would otherwise go to the
+other side's point, which neither repairs it nor takes the towed cars over (changes.md 318). Within it the nearest by the route the train would drive: `RailPos_GetRouteLength` (0x4352e0) from the first
 car's front to the rail point nearest to the building (`RailMap_FindNearestDot3D`, as `Engine_MoveToPoint` takes
 it), with `COM_ENGINE_MOVE` - the engine's own search of `Train_StartRoute`, so one-way lines, dead ends, the room to
 reverse and the links other moving trains cross count as they do when the train sets off. The search writes the

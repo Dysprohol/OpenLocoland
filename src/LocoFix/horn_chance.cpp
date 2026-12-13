@@ -1,4 +1,4 @@
-// The horn (SFX 153, wav\horn2.wav) seldom (docs/dev/changes.md 312).
+// The horn (SFX 153, wav\horn2.wav) seldom (docs/dev/changes.md 324).
 //
 // Every sound - the scripts' PlaySFX (extern 132) and the engine's own, the train's horn on a command among
 // them - goes through the engine's PlaySFX (0x4447e0, g_sound in ecx). The horn on every command is spam

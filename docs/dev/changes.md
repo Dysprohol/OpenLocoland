@@ -3076,7 +3076,179 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       scripts' PlaySFX and the engine's own, the horn on a command among them - goes through PlaySFX (0x4447e0);
       a hook there (horn_chance.cpp) lets SFX 153 through with a 20% chance from a generator of its own, seeded
       at install, so four of five commands stay quiet and no other sound changes. A skipped sound changes
-      nothing in the world and the simulation's random numbers are untouched (draw_random.cpp; BUGS.md F52).
+      nothing in the world and the simulation's random numbers are untouched (draw_random.cpp; BUGS.md F61).
+  325 Network match: orders the engine takes but the input never gives are left out (`mp.cpp` `owned()`,
+      lockstep-design.md section 6; a review of the commands, 2026-12-11, read from the code and not played): the
+      input's rules sit in `Player_HandleMouse`, `Player_HandleInput` and the factory panel, so a changed game
+      could send, with no desync, a coupling to the other player's train with its locomotive (`Train_IsUnpowered`
+      is asked at 0x43187d only, `Engine_CanCoupleWith` couples whatever has the link command), a ram of its own
+      train, an attack given to a fort's gun or a mine, an attack on a mine its type hides, a salute of the other
+      player's units (the animation is set at once) or of a dying one, a unit over its limit (`Player_CanBuild`
+      only greys the panel) and a queue entry replaced by a dearer one without the money (`Depo_ReplaceInQueue`
+      takes the price unasked: the money went below 0). Each is now checked as the input checks it, from the
+      world alone. Built, not yet run in a match.
+  326 Network match: army 1's destroyed factory came back unable to build (a player's report, 2026-12-11: "the
+      factory comes back, looks working, but its build list is empty"). The ruin (VID 103) turns back into a
+      factory (VID 102) after 120 s of game time - a new object with no build list; the script gives the destroyed
+      one's list and orders back (`dDepoDestroy` / `dDepoBirth`, `depo_com`) only to army 0 and the neutrals, and
+      army 1's list is not the map's but `mp.cpp`'s `share_build_lists`, given once at step 0. Under `PVP` the
+      script now keeps and gives back army 1's too (`depo_com1`, `ai_default_event_inherit.lgc.patch`). Checked in
+      a loopback match on the sandbox (a test hook destroys one factory at step 300, speed 2.0, 4700 steps): army
+      1's factory came back with a list of 0 units before and of its 14 after, army 0's with its 14 as before.
+  327 Network match: the mods are compared only when the game uses them (a review of the handshake, 2026-12-12).
+      `Hello` hashed `mods\.merged\` as it lies on the disk, and the folder stays there when the launcher's Mods
+      box is switched off: two games with the same merged mods, one with the box ticked and one without, agreed on
+      every hash and then played with different object types (the merged `objects.res` against the game's own) -
+      refused only when the mods also brought scripts (the script's logic). Now `mods.cpp` says whether the game's
+      open of `objects.res` went to the merged one (`mods_opened_merged`), and `Hello`'s mods are the folder's hash
+      only then, 0 otherwise ("mods (in use on one side only, or not the same)"). Checked under Wine, two games on
+      one machine with `examples/mods/gear-car`: both with mods the match starts; the joiner's box off, its
+      `mods\.merged\` still there: refused at the handshake on both sides.
+  328 Network match: the pictures are compared (the same review). `Hello` hashed the map and its script, but no
+      `.vid`: not the map's ground (`maps\l17\l17.vid` for PERMAFROST - the heights of the map are in it), not the
+      objects' pictures (`vid\*.vid`, whose own heights go into the world's grid where an object stands,
+      `SpriteVid_MarkGroundHeight`, read by `GetGroundZ` and `AskPlace`), not a mod's. Two games with a different
+      ground or picture passed the handshake. `Hello` (protocol 8, 172 bytes) now carries `pictures`: the image
+      file of every type of the world but the interface's (VID +0x29c; `det_is_ui_vid` leaves those out, a language
+      pack may have its own), each name and its bytes as the game opens them - through the exe's import of
+      `CreateFileA`, so a language pack's or a mod's copy counts in place of the game's file (`pictures_hash`).
+      Checked under Wine, two games on one machine, PERMAFROST: 471 files in about 0.2 s, the same on both; one
+      bit changed in the joiner's `maps\l17\l17.vid`: refused on both sides ("the pictures (.vid)"); with
+      `gear-car` on both sides 473 files, the same. Not hashed still: `Locoland.cfg`, a mod's `syncWithParent`.
+  329 Network match: a coupling calls off the other army's orders to couple to that train (`mp.cpp`
+      `mp_cancel_links`, `mp_coupled` in place of the call at 0x40acd0; lockstep-design.md, section 7; a player's
+      report, 2026-12-13: red's locomotive, green's locomotive and a red car a few metres apart - green orders its
+      locomotive to couple the car, red orders its own to the same car before green's has arrived, and the three
+      become one train with both players' locomotives that takes both players' orders). The order is checked when
+      it is given (`may_couple`: a train with no working locomotive, or with a car of one's own), but
+      `Engine_CanCoupleWith` asks at the contact only for the link command and its goal, and after a coupling of
+      two armies' trains `Train_HandleContact` calls off the attacks on the cars (`Object_CancelAttacksOn`), not the
+      orders to couple. The single player's enemy gives no such orders. Now, right after every coupling that leaves
+      the train with a locomotive, each train of another army than the coupling train's that has
+      `COM_ENGINE_LINK` with its goal in the new train is stopped (`Engine_SetTrainCommand` 0; `L` line in
+      `logs\mp.txt`). The same when red's locomotive comes first: green's order, given to a car standing alone,
+      would have coupled red's whole train. Checked under Wine, two games on one machine, sandbox, a test build
+      that gives the orders as each side's commands (red's 25,10,25 loses its last car and drives 400 px off,
+      green's 5,20 is ordered to the car, red's locomotive is ordered to it when green's is 139 px from it): before,
+      green coupled the car at step 1083 and red's train joined at about 1400 - one train `a0 20, a0 5, a1 25, a1 10,
+      a1 25`; now `L 1083 a1: the order to couple is called off (army 0 coupled the train)`, red's train stands
+      where it was to the end (1500 steps). Red ordered first from beside its car: it couples at step 294, `L 294
+      a0: the order to couple is called off`, green's train stops at 133,1375 (before: still driving to the car
+      with its order). The same lines in both games, no desync; a fuzzed pair (4000 steps): no desync, the rule not met. An order given
+      after the coupling is left out too (`couple_own` in `may_couple`, and in place of `Train_HasArmy` at 0x431839
+      so the cursor offers the same): a car of one's own in the train allows the coupling only while no other
+      army's car with power is in it - the original let the player couple to the enemy's train that held a car of
+      his, which in a match made the same train of two players' locomotives by a second click. Checked the same
+      way, red's order given the step after green coupled: `REJECT 1088 a1 action`, red's train stands, the same in
+      both games. The cursor's side of it was not clicked through.
+  330 PERMAFROST without kamikazes and the two heaviest weapons (`game/maps.new/permafrost`: `permafrost.lgc`,
+      `objects.tsv`, `brief.txt`; GUIDE.md / PRZEWODNIK.md "One of two maps"; the maintainer, 2026-12-13). The
+      start no longer makes a kamikaze (VID 97) on each player's loop - a start is the big locomotive with the
+      flamethrower car alone - and both factories' build lists are `10 25 80 85 45 82 90`: the kamikaze, the
+      Nuclear Mortar (VID 75, range 850) and the Nuclear Missile (VID 62, range 1200) taken out. The green
+      factory has a row in `objects.tsv` now too: a match gives each factory what the other's list has (changes.md
+      "the factories' build lists shared"), so a list cut on one side alone would come back. Checked under Wine, two
+      games on one machine, the map made by `map_tool.apply_map` from the slot's `l17.map` (the old `objects.tsv`
+      gives the installed `permafrost.map` byte for byte, the new one a map 12 bytes shorter): `BUILD LISTS 2
+      factories, 7 units, 0 added` (before: 10), the only trains at step 40 are the two `10, 90` of the start, 700
+      steps without a desync. The factory's panel was not looked at.
+  331 The key R sends a train to the repair point of its locomotive's army (`repair_choice.cpp`, engine.md "The
+      repair point a train goes to"; the maintainer, 2026-12-13: "find the locomotive, check its colour and then
+      look for the repair point by that colour"). The pick took the army of the train's first car, so a train
+      towing another army's cars in front of its locomotive - cars it coupled from the other side - went to the
+      other side's repair point, which takes nothing over and repairs none of the train's own cars. Now the army is
+      that of `Engine_FindLocomotive` (0x407fa0, the first car that pulls), the first car's only for a train
+      without one; for the player's key, a match's `C_REPAIR` and the enemy's AI (`RepairPointFor`) alike. A train
+      of one army's cars is picked for as before. Checked under Wine, two games on one machine, sandbox, a test
+      build that gives the orders as each side's commands: green's 5,20 couples a car red left (the train `a1 25,
+      a0 5, a0 20`) and presses R at step 1084 - with the first car's army `train of army 1 ... -> own point at
+      745,500 (army 1)`, now `train of army 0 ... -> own point at 674,1100 (army 0)`; the same line in both
+      games, 1500 steps without a desync. Not played by hand, and not tried in a single-player mission.
+  332 Network match: a train takes the orders of its locomotive's army (`mp.cpp` `mp_commander`,
+      lockstep-design.md sections 6 and 7; the maintainer, 2026-12-13, who saw both in a game: "the player whose
+      locomotive is coupled has the power ... the original player should lose control of the car and of the whole
+      train while the enemy's locomotive is coupled", "deselect the train when he has it selected and has just lost
+      it"). Selecting (`Player_CanSelect`) and the commands' check (`owned()`) went by the army of the car itself,
+      and a train's orders are the whole train's: the player whose car the other one towed could select that car,
+      drive the other's train off and end all of it with Ctrl+D. Now a car of a train is its locomotive's army's
+      (`Engine_FindLocomotive` 0x407fa0; a train without one, and a factory, as before): in `Player_CanSelect`
+      (0x432364), in the input's "the train to ram is ours" (0x431503) and in `owned()` for every train command, the
+      selection, the bar slot and the train to ram. So the towing player selects the towed car, orders through it
+      and may destroy it (D), and the other player's commands on it are left out. A player whose selected train
+      went to the other army has nothing selected from that step (`drop_lost_flagmen`, each step after the turn's
+      commands; `U` line in `logs\mp.txt`). And a coupling now calls off the orders to ram a car of the coupled
+      train given to the coupling army's other trains (`mp_cancel_links`, `COM_ENGINE_CLASH` 27): the cars were
+      another army's when the order was given, and the engine asks nothing more, so the train rammed its own
+      army's train. Checked under Wine, two games on one machine, sandbox, a test build that gives the orders as
+      each side's commands. Green's 5,20 couples the car red left, which red has selected: before, red's
+      `CanSelect` of it 1, `X 1088 a1 move` (green's train drove from 1290 to 1434), `X 1340 a1 train-death`
+      (green's train gone); now `CanSelect` 0, `U 1084 a1: the selected train is army 0's now, no longer
+      selected`, `REJECT 1088 a1 move`, `REJECT 1340 a1 train-death`, green's `CanSelect` of the car 1 and `X 1360
+      a0 kill` takes the car alone. The ram: green leaves a car, red's 25,10,25 is ordered to couple it and red's
+      20,5,20 to ram it: `L 3192 a1: the order to ram is called off (army 1 coupled the train)`, the second train
+      stands with command 0; with the rule off it kept command 27 behind the first. The same lines in both games,
+      no desync. Not clicked by hand: the cursor over such cars, and the attack order's target, which still goes
+      by the car's own army (a towed car of the other army is offered as a target and the order is left out).
+  333 Network match: towing a car of the other player no longer keeps that player's fire off the train
+      (`mp.cpp` `mp_spare`, lockstep-design.md section 7; the maintainer, who saw it in a game, 2026-12-13:
+      "coupling another's car gives a complete shield against the automatic attacks; other trains should attack
+      the other army's cars - all of them destroyed, the train goes back to its first colour and its first owner
+      has it again"). `Object_FindTarget` leaves out, for a shooter of army 0, every train with a car of army 0 in
+      it - the player's car the enemy coupled, to be got back - and a match gave both players that rule
+      (`mp_own_cars`): a train towing one car of the other player was never fired at by that player's units
+      unless ordered, and the forts' guns take no orders. Now a shooter of army 0 or 1 leaves alone only a car of
+      a train that takes its own army's orders (`mp_commander`: the cars its side's locomotive tows) and a car of
+      the train it stands on (a towed car's gun, found by the top of its links, does not fire at its own train);
+      every other car of the other army is a target. Played by the maintainer in a match of two games on one
+      machine (Wine, sandbox, speed 2.0, 2026-12-13): "the fix works". Not measured in the rig.
+  334 Network match: in a train without a locomotive a player ends and uncouples only their own cars (`mp.cpp`
+      `execute` `C_TRAIN_DEATH`, `owned()` `C_DETACH`; the maintainer, 2026-12-13). Such a train is nobody's as a
+      whole (`mp_commander`: each car its own army's), and it can hold both players' cars - what is left when the
+      locomotive that towed the other player's cars is destroyed. Ctrl+D given through one's own car ended every
+      car of it, the other player's too, and either player could uncouple any car. Now Ctrl+D there ends the cars
+      of the army that gave it, and a car to uncouple must be that army's; a train with a locomotive is as
+      before, all of it its locomotive's army's. Checked under Wine, two games on one machine, sandbox, a test
+      build that gives the orders as each side's commands: red's 25,10,25 couples a car green left and loses its
+      locomotive (D), which leaves the train `a1 25, a0 20`; red's order to uncouple green's car is `REJECT 3348
+      a1 detach`, green's Ctrl+D (`X 3368 a0 train-death`) takes the green car and the red one stands alone. The
+      same lines in both games, no desync. Not clicked by hand: the train's panel still offers the other
+      player's car to uncouple, and the command is left out.
+  335 A repair car stands while it takes a mine (`ai_default_event.lgc.patch`, `F086_0`; BUGS.md F59; the
+      maintainer, 2026-12-13, from a player's game: "the repair car should not be able to fly through a mine").
+      The script stopped the car once (`ACT_STOP` 1 when it starts the mine's timer at 10000) and took the mine
+      3 s later with any repair car within 30 px, moving or not: an order in between - in a match also one given
+      just before the stop and carried out after it - drove the car over the mine, which went all the same; and
+      the timer, running on after the car had left, let a car that came within its 10 s pass unstopped and take
+      the mine in passing. Now a car in reach with a command again (`ACT_GET_COMMAND`, 0 after the stop) is
+      stopped again while the timer is 7000 or more, and the timer is set to 0 when no car is within 30 px. Not
+      under `#ifdef PVP`: the missions too. Played by the maintainer in a match of two games on one machine
+      (Wine, sandbox, 2026-12-13): the bug before the change, "works" after it. Not measured in the rig.
+  336 A factory destroyed gives back what its queue cost (`factory_log.cpp`, a hook on `Depo_Move`; BUGS.md
+      F60; a player's report of a match, 2026-12-13, the maintainer: "add the refund - in single and in
+      multiplayer"). The original takes a unit's price when it is queued and gives it back only when the panel
+      removes or replaces the entry; a destroyed factory is deleted with its queue, so the money of the units not
+      yet built was gone - in a mission as in a match. Now a factory in its death animation pays every entry's
+      full price back to its army (the one being built too, as the panel's remove does) and empties its queue;
+      a computer's factory too. Checked on this machine under Wine with a test line in a copy of the sandbox's
+      script (both factories: money set to 1000, units queued by `ACT_BUILD_UNIT` at 6 s, `ACT_DAMAGE` 100000 at
+      10 s, `GetMoney` logged each second): one game, the DLL before the change - 915 / 945 before the hit and
+      after it; with the change - 915 / 945 before, 1000 / 1000 after, `factory: army 0 at 319,1035 destroyed -
+      3 queued units paid back, 85 money`. Played by the maintainer in a match of two games on one
+      machine (Wine, sandbox): green's factory with ten VID 20 queued (money 750) destroyed at 128 s - the same
+      line in both games, `destroyed - 10 queued units paid back, 250 money`, the hashes the same up to step 8192;
+      "everything worked". Not run on Windows, not in the rig; the DLL was built with clang-cl here, not by the
+      project's build.
+  337 The match's chat on a black translucent ground (`mp.cpp` `mp_draw_chat`, the controls card's box as
+      `ui_dark_box`, `controls_card.cpp`; the maintainer, 2026-12-13: the maps have every colour, and no colour
+      of text shows on all of them). A line shown for its 15 s has the box (black at 150 of 255) under itself, as
+      wide as its text; with the chat open (TAB) one box lies under the whole chat - every line kept and the line
+      being written - always across the picture (the left margin on the right too), whatever the lines' lengths.
+      The rows go by the font's cell (`GetTextMetrics`, taller than its 14 px) with 3 px above and below and 8 px
+      at the sides: the first try's rows of 17 px cut the box under the descenders (the maintainer: "the margins
+      are too thin, the text is cut at the bottom"). The text and its shadow as before. Only this machine's
+      picture. Seen under Wine in a match of two games on one machine (sandbox): the first try in both states,
+      by the maintainer too; the wider margins on a shown line. The open chat's full width was not seen (the keys
+      could not be sent to the window here). Not run on Windows; the DLL was built with clang-cl here.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

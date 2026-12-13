@@ -20,8 +20,14 @@
 // in a straight line, as before. A class with one point takes it without any search - so a map with at most one
 // point of each class (the 20 missions) plays as before, step for step. The enemy's AI asks for its own army's
 // points only (extern 188 RepairPointFor, trainstact.lgc.patch): it captures nothing, so a neutral point would
-// only hold it. The classes are by the train's engine's army, not its first car's: a car taken from another
-// army keeps that army in its flags (BUGS.md F53), and classes by it sent a train to the wrong side's point.
+// only hold it.
+//
+// The train's army is its locomotive's (Engine_FindLocomotive 0x407fa0: the first car that pulls), the first car's
+// only when it has none: a train that tows cars of another army in front of its locomotive (cars coupled from the
+// other side, not yet taken over) had the first car's army, and went to the other side's repair point - which takes
+// nothing over and repairs none of the train's own cars -, where its own point would have made the towed cars its
+// army's (Building_UpdateWorkshop) (the maintainer, 2026-12-13: "find the locomotive, check its colour and then look
+// for the repair point by that colour").
 //
 // The pick reads only the world (the objects' armies and places, the rails, the trains): the same on both machines
 // of a match, where the key is a command of its army that runs here at the turn's step (mp.cpp's C_REPAIR). The
@@ -45,6 +51,7 @@ constexpr uintptr_t TRAIN_GO_TO_NEAREST_REPAIR = 0x4088e0;
 constexpr uintptr_t FIND_NEAREST_SPRITE = 0x420840;     // World method (mask, x, y, range) -> object
 constexpr uintptr_t ENGINE_MOVE_TO_POINT = 0x4089b0;    // Engine method (x, y, z, unused, screen)
 constexpr uintptr_t ENGINE_GET_FIRST = 0x409570;        // Engine method -> the first car
+constexpr uintptr_t ENGINE_FIND_LOCOMOTIVE = 0x407fa0;  // Engine method -> the train's first car that pulls, or 0
 constexpr uintptr_t RAILMAP_NEAREST_DOT_3D = 0x4350e0;  // RailMap method (int x, y, z) -> RailDot
 constexpr uintptr_t RAILPOS_ROUTE_LENGTH = 0x4352e0;    // RailPos method (goalDot, goal, command, engine) -> cost
 constexpr uintptr_t SCRIPT_PUSH_OBJECT = 0x4427b0;      // Script method (object)
@@ -61,7 +68,6 @@ constexpr int LAYERS = 13;                     // FindNearestSprite's layers 0-1
 constexpr size_t O_VID = 0x1c, O_FLAGS = 0x28, O_X = 0x30, O_Y = 0x34, O_Z = 0x38, O_UPLINK = 0x44;
 constexpr size_t V_NVID = 0x4, V_CLASS = 0x10;
 constexpr size_t E_FRONT = 0xc8, E_PATH = 0x108, E_PATH_LENGTH = 0xacc, PATH_BYTES = 0x9c4;
-constexpr size_t E_NEXT = 0xa8;   // Engine: nextCar (E_PREV 0xa4 the prevCar Engine_GetFirst follows)
 constexpr int B_ENGINE = 21;
 constexpr int VID_REPAIR = 104, VID_RUIN = 105;
 constexpr int COM_ENGINE_MOVE = 0x17;
@@ -99,7 +105,7 @@ struct Class {
 struct Pick {
     uint8_t* point = nullptr;
     const char* klass = "none";
-    int army = 0;         // the train's own army (its engine's): the classes are picked by it
+    int army = 0;         // the train's: its locomotive's, the first car's without one
     int cost = -1;        // route cost; -1: taken without a search (one point) or in a straight line
     int points = 0;       // of the class
     int reached = 0;      // of them, reached by the route search
@@ -144,29 +150,12 @@ int route_cost(uint8_t* first, uint8_t* object) {
     return cost >= NO_ROUTE ? NO_ROUTE : cost;
 }
 
-// The train's army is its engine's (the car the key R and a match's command pass): the first car may be a
-// car taken from another army, which keeps that army in its flags (BUGS.md F53) - classes by the front car
-// sent an army-0 train to an army-3 point as its own. A wagon passed instead: its train's engine is walked
-// to from the first car; none found: the passed car's.
-int train_army(uint8_t* car, uint8_t* first) {
-    auto is_engine = [](uint8_t* o) {
-        uint8_t* vid = at<uint8_t*>(o, O_VID);
-        return vid && at<int>(vid, V_CLASS) == B_ENGINE;
-    };
-    if (is_engine(car)) return army_of(car);
-    for (uint8_t* o = first; o; o = at<uint8_t*>(o, E_NEXT)) {
-        if (is_engine(o)) return army_of(o);
-        if (at<uint8_t*>(o, E_NEXT) == first) break;   // a cycle back to the first car: no engine among the cars
-    }
-    return army_of(car);
-}
-
 Pick pick_point(uint8_t* car, bool own_only) {
     Pick p;
     uint8_t* first = reinterpret_cast<First_t>(ENGINE_GET_FIRST)(car, nullptr);
     if (!first) first = car;
-    const int army = train_army(car, first);
-    p.army = army;
+    uint8_t* locomotive = reinterpret_cast<First_t>(ENGINE_FIND_LOCOMOTIVE)(car, nullptr);
+    const int army = p.army = army_of(locomotive ? locomotive : first);
     const Class classes[3] = {
         {"own", VID_REPAIR, 1u << army},
         {"not captured", VID_REPAIR, army == ARMY_NEUTRAL ? 0u : 1u << ARMY_NEUTRAL},
@@ -238,7 +227,7 @@ Go_t g_go = nullptr;
 // an object of the world, made for one machine's player only.
 void tell(uint8_t* car, const Pick& p) {
     if (mp_on() || (p.point && p.klass[0] == 'o')) return;   // the own point: nothing to tell
-    const int army = p.army;
+    const int army = p.army;   // the locomotive's player
     uint8_t* player = at<uint8_t*>(world(), WORLD_PLAYERS + 4 * army);
     if (!player) return;
     const bool capture = p.point && p.klass[0] == 'n';
