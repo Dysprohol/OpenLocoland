@@ -178,11 +178,11 @@ void fix_train_panel_icons(void* player) {
     if (!first) first = flagman;
     uint8_t** items = bar_items(player);
     const int count = bar_count(player);
-    uint8_t* icon0 = FIRST_ICON < count ? items[FIRST_ICON] : nullptr;
+    uint8_t* icon0 = FIRST_TYPE_ICON < count ? items[FIRST_TYPE_ICON] : nullptr;
     uint8_t* ivid = icon0 ? at<uint8_t*>(icon0, 0x1c) : nullptr;
     uint8_t* want = interface_vid(455, interface_scale());
     if (!ivid || (ivid != want && at<int>(ivid, 4) != 455)) return;   // not the cars' icon slots: leave the bar alone
-    int slot = FIRST_ICON;
+    int slot = FIRST_TYPE_ICON;
     for (uint8_t* car = first; car && slot < count; car = at<uint8_t*>(car, E_NEXT)) {
         if (uint8_t* icon = items[slot]) {
             uint8_t* iv = at<uint8_t*>(icon, 0x1c);
