@@ -225,6 +225,13 @@ passwords offline against the proofs, so a long password is the defence - it is 
 out; the game's version goes in the clear; the match key is on the processes' command lines and in
 `logs\LocoFix.log`.
 
+**While the first connection is made** (`first_connection`: `connect_peer` and the handshake) the game stands in
+its level's first step - waiting for the other player at the relay or on the port takes up to 120 s. That work runs
+on a thread of its own, and the game's thread takes its window's messages meanwhile, so Windows does not see a game
+that stopped answering, and shows the small window of section 12 with "Connecting to the other player..."
+(`MpConnecting`) and the way out ("Leave the match": back to the MULTIPLAYER page with "You left the match."). A
+failure on the thread ends the match on the game's thread as before.
+
 ## 4. The deterministic mode
 
 In a match `mp.cpp` turns on `determinism.cpp`'s fixes, each closing one way in which two machines' simulations
@@ -403,8 +410,8 @@ In a match of the menu (`--mp-key`) a desync ends the match on both machines: ea
 the next step is in `mp_det.txt` each writes a report to the desktop, `OpenLocoland-desync-host-<date>.zip` or
 `OpenLocoland-desync-join-<date>.zip` (`report.cpp`: the files of the launcher's problem report - summary, LocoFix.log,
 error logs, edition, mods - with `mp.txt` and `mp_det.txt`; the user's folder written `<user>`, the IPv4 addresses
-of the network lines and a host given by its name `<address>`, the match key `<key>`, and the players' chat lines of
-`mp.txt` only as `CHAT mine <n characters>`). Then the game does what the launcher's "Report a problem" does: a
+of the network lines and a host given by its name `<address>`, the match key `<key>`; the players' chat is not in
+`mp.txt` at all, section 10). Then the game does what the launcher's "Report a problem" does: a
 message box says the match ended because the two games stopped agreeing (`MpDesync`), names the zip and asks
 whether to open GitHub's page for a new issue (`report_question`); the page's text is filled in with "Multiplayer
 desync", the side (host or join), the map, the turn and step of the first desync, the two hashes, the problem
@@ -428,6 +435,10 @@ so a key press has a `WM_CHAR` behind it, and the game reads most of its hotkeys
 characters of a key it took, the key that closes the line included. Until 2026-12-12 it took only the `WM_KEYDOWN`:
 what a player wrote gave the selected train orders, and on the end screen the Enter that sent a line (or a space in
 it) pressed CONTINUE (`menuend.lgc`: space, Enter and Esc go on), which ended the match's connection for both.
+
+No log has what the players wrote: `logs\mp.txt` gets `CHAT mine` or `CHAT theirs` for a line - that a side wrote
+one, not its text and not its length (the logs are sent around: a report's zip, a tester's). The game's own lines
+(`CHAT system ...`) stay as text.
 
 The chat works on the end screen too: the match's turns go on behind it (section 11) and carry the lines until one
 player leaves; Tab opens the line there, since the end screen has its own state (`MENU_STATE_END`), not the Esc

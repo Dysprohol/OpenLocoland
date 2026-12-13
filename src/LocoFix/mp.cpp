@@ -1598,8 +1598,11 @@ void chat_add(const std::string& text, ChatKind kind) {
     }
     g_chat.push_back({text, kind, GetTickCount()});
     if (g_chat.size() > CHAT_LINES) g_chat.erase(g_chat.begin());
+    // The log says only that a side wrote a line - never what, nor how long it was: what the players tell each
+    // other is theirs, and the logs are sent around (a report, a test's zip). The game's own lines stay as text.
     if (g_log) {
-        std::fprintf(g_log, "CHAT %s %s\n", kind == CHAT_MINE ? "mine" : kind == CHAT_THEIRS ? "theirs" : "system", text.c_str());
+        if (kind == CHAT_SYSTEM) std::fprintf(g_log, "CHAT system %s\n", text.c_str());
+        else std::fprintf(g_log, "CHAT %s\n", kind == CHAT_MINE ? "mine" : "theirs");
         std::fflush(g_log);
     }
 }
@@ -1856,6 +1859,49 @@ void recover() {
     g_waiting_turn = ~0u;   // the turn's wait begins anew
 }
 
+// The match's first connection: connect_peer and the handshake on a thread of their own, while the game's thread -
+// which stands in the level's first step - keeps its window answering and shows a small window with the way out.
+// Waiting for the other player at the relay or on the port takes up to 120 s, and a game that does not take its
+// messages that long is "not responding" to Windows, which offers to close it. A failure on the thread leaves by
+// fail()'s Retry (as a try of the recovery does) and ends the match here, on the game's thread, as before.
+void first_connection() {
+    struct First {
+        std::atomic<bool> done{false};
+        bool ok = false;
+        std::string why;
+    } f;
+    std::thread thread([&f] {
+        g_recover_thread = GetCurrentThreadId();
+        try {
+            connect_peer();
+            handshake();
+            f.ok = true;
+        } catch (const Retry& e) {
+            f.why = e.why;
+        } catch (const Fatal& e) {
+            f.why = e.why;
+        }
+        g_recover_thread = 0;
+        f.done = true;
+    });
+    WaitBox box;
+    box.open(world() ? at<HWND>(world(), 0x214) : nullptr);   // World.hwnd
+    box.say(ui_wtext("MpConnecting", "Connecting to the other player..."));
+    while (!f.done) {
+        if (box.pump()) {   // the player leaves before the match began
+            thread.detach();
+            patch::log("mp: the match is left while connecting");
+            if (g_log) { std::fprintf(g_log, "END You left the match.\n"); std::fflush(g_log); }
+            if (g_keyed) restart_args(lan_back_args("You left the match."));
+            ExitProcess(3);
+        }
+        MsgWaitForMultipleObjects(0, nullptr, FALSE, 50, QS_ALLINPUT);
+    }
+    thread.join();
+    box.close();
+    if (!f.ok) fail(f.why.c_str());
+}
+
 bool g_key_log = false;   // LOCOFIX_MP_KEYLOG=1 (tests): the key presses and characters that reach the game, in mp.txt
 int g_drop_step = -1, g_drop_mode = 0;   // LOCOFIX_MP_DROPTEST=<step>[,<mode>] (tests): the connection lost at that step
 void drop_test(unsigned step) {
@@ -1869,8 +1915,7 @@ void drop_test(unsigned step) {
 
 void exchange(unsigned turn, unsigned step, uint32_t hash, std::vector<Command>& mine) {
     if (g_sock == INVALID_SOCKET && !g_lost) {
-        connect_peer();
-        handshake();
+        first_connection();
         g_resumable = true;   // from here a lost connection is made again
         // the match begins: how to write to the other player
         chat_add("Hint: You can communicate with your opponent by pressing TAB, writing the message and then pressing ENTER.",

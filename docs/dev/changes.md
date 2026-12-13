@@ -3064,6 +3064,14 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       none. The chat on the end screen stays: the turns go on there and carry the lines. The end screen of a
       network match goes on only by a click on CONTINUE - space, Enter and Esc no longer do it there (a player
       about to write who pressed Enter without the line open left the match for both).
+  323. the chat is in no log (`mp.cpp` `chat_add`, lockstep-design.md section 10): `logs\mp.txt` had every line's
+      text, and a report's copy its length; now it has `CHAT mine` / `CHAT theirs` alone (`report.cpp` cuts the text
+      from an `mp.txt` an older build left). And the match's first connection no longer hangs the game
+      (`first_connection`, section 3): the game restarted into the match and stood, taking no messages, until the
+      other player was there - up to 120 s as "not responding". The connection and the handshake run on a thread;
+      the game's thread keeps the window answering and shows "Connecting to the other player..." with "Leave the
+      match" (`MpConnecting`; cs, de, hu and pl). Checked under Wine: the window while a host waits, its button,
+      a handshake that disagrees (different maps) ending both games with the reason, a match with chat.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
