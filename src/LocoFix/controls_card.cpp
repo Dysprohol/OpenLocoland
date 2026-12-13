@@ -148,6 +148,9 @@ void dark_box(HDC dc, int x, int y, int w, int h) {
 
 }  // namespace
 
+// mp.cpp: the same box under the chat's lines
+void ui_dark_box(HDC dc, int x, int y, int w, int h) { dark_box(dc, x, y, w, h); }
+
 // The match begins (mp.cpp, once the other machine is connected): the card for 12 s.
 void controls_card_match_start() { show(START_MS, "at the match's start"); }
 

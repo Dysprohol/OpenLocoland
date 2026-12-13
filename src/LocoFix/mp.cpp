@@ -2494,6 +2494,8 @@ bool mp_net() { return g_on && g_net; }
 bool mp_chat_typing() { return g_on && g_net && g_typing; }   // controls_card.cpp: K goes into the chat's line
 int mp_match_money() { return g_on ? g_match_money : -1; }
 
+void ui_dark_box(HDC dc, int x, int y, int w, int h);   // controls_card.cpp: black at 150 of 255 over the picture
+
 // frame_limit.cpp, on the picture just before it is presented: the chat's lines and the line being written, bottom
 // left above the bar. True when there is something to draw (the caller makes the device context then).
 bool mp_chat_visible() {
@@ -2518,23 +2520,52 @@ void mp_draw_chat(HDC dc, const RECT& picture, double scale) {
     SetBkMode(dc, TRANSPARENT);
     const int x = picture.left + static_cast<int>(12 * scale + 0.5);
     int y = picture.bottom - static_cast<int>(90 * scale + 0.5);   // above the state bar
-    const int step = height + static_cast<int>(3 * scale + 0.5);
-    auto line = [&](const std::string& text, COLORREF colour) {
-        std::wstring wt(text.begin(), text.end());
-        SetTextColor(dc, RGB(0, 0, 0));   // a shadow, readable on any ground
-        TextOutW(dc, x + 1, y + 1, wt.c_str(), static_cast<int>(wt.size()));
-        SetTextColor(dc, colour);
-        TextOutW(dc, x, y, wt.c_str(), static_cast<int>(wt.size()));
+    // a line's cell is taller than the font's 14 px (its descenders): the rows go by the cell and a margin above and below
+    TEXTMETRICW metrics = {};
+    GetTextMetricsW(dc, &metrics);
+    const int cell = metrics.tmHeight > height ? metrics.tmHeight : height;
+    const int margin = static_cast<int>(3 * scale + 0.5);
+    const int step = cell + 2 * margin;
+    // what is shown, from the bottom up: the line being written, then the chat's lines, the newest first
+    struct Shown { std::wstring text; COLORREF colour; int row; };
+    std::vector<Shown> shown;
+    auto add = [&](const std::string& text, COLORREF colour, int row) {
+        shown.push_back({std::wstring(text.begin(), text.end()), colour, row});
     };
-    if (g_typing) line("Say: " + g_chat_input + "_", RGB(255, 255, 255));
-    y -= step;
+    if (g_typing) add("Say: " + g_chat_input + "_", RGB(255, 255, 255), 0);
+    int row = 1;
     const DWORD now = GetTickCount();
     for (size_t i = g_chat.size(); i-- > 0;) {
         const ChatLine& c = g_chat[i];
         if (!g_typing && now - c.at >= CHAT_SHOW_MS) continue;
-        if (c.kind == CHAT_SYSTEM) line(c.text, RGB(128, 208, 255));
-        else line((c.kind == CHAT_MINE ? "You: " : "Opponent: ") + c.text, c.kind == CHAT_MINE ? RGB(96, 255, 64) : RGB(255, 176, 64));
-        y -= step;
+        if (c.kind == CHAT_SYSTEM) add(c.text, RGB(128, 208, 255), row);
+        else add((c.kind == CHAT_MINE ? "You: " : "Opponent: ") + c.text, c.kind == CHAT_MINE ? RGB(96, 255, 64) : RGB(255, 176, 64), row);
+        ++row;
+    }
+    // A black translucent ground under the text (the maps have every colour, no colour of text shows on all of them):
+    // while the chat is open (TAB) one box under the whole chat, always across the picture (the left margin on the
+    // right too); otherwise one under each line shown, as wide as it.
+    const int pad = static_cast<int>(8 * scale + 0.5);
+    std::vector<int> widths;
+    int widest = picture.right - 2 * x + picture.left;
+    for (const Shown& s : shown) {
+        SIZE size = {};
+        GetTextExtentPoint32W(dc, s.text.c_str(), static_cast<int>(s.text.size()), &size);
+        widths.push_back(size.cx);
+        if (size.cx > widest) widest = size.cx;
+    }
+    if (g_typing) {
+        ui_dark_box(dc, x - pad, y - (row - 1) * step - margin - pad, widest + 2 * pad, row * step + 2 * pad);
+    } else {
+        for (size_t i = 0; i < shown.size(); ++i)
+            ui_dark_box(dc, x - pad, y - shown[i].row * step - margin, widths[i] + 2 * pad, step);
+    }
+    for (const Shown& s : shown) {
+        const int ty = y - s.row * step;
+        SetTextColor(dc, RGB(0, 0, 0));   // a shadow
+        TextOutW(dc, x + 1, ty + 1, s.text.c_str(), static_cast<int>(s.text.size()));
+        SetTextColor(dc, s.colour);
+        TextOutW(dc, x, ty, s.text.c_str(), static_cast<int>(s.text.size()));
     }
     SelectObject(dc, old);
 }

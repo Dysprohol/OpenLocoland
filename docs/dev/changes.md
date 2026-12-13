@@ -3052,6 +3052,17 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       line in both games, `destroyed - 10 queued units paid back, 250 money`, the hashes the same up to step 8192;
       "everything worked". Not run on Windows, not in the rig; the DLL was built with clang-cl here, not by the
       project's build.
+  324. The match's chat on a black translucent ground (`mp.cpp` `mp_draw_chat`, the controls card's box as
+      `ui_dark_box`, `controls_card.cpp`; the maintainer, 2026-12-13: the maps have every colour, and no colour
+      of text shows on all of them). A line shown for its 15 s has the box (black at 150 of 255) under itself, as
+      wide as its text; with the chat open (TAB) one box lies under the whole chat - every line kept and the line
+      being written - always across the picture (the left margin on the right too), whatever the lines' lengths.
+      The rows go by the font's cell (`GetTextMetrics`, taller than its 14 px) with 3 px above and below and 8 px
+      at the sides: the first try's rows of 17 px cut the box under the descenders (the maintainer: "the margins
+      are too thin, the text is cut at the bottom"). The text and its shadow as before. Only this machine's
+      picture. Seen under Wine in a match of two games on one machine (sandbox): the first try in both states,
+      by the maintainer too; the wider margins on a shown line. The open chat's full width was not seen (the keys
+      could not be sent to the window here). Not run on Windows; the DLL was built with clang-cl here.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
