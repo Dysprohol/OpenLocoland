@@ -330,7 +330,7 @@ machine has:
 
 | Order | The input's rule | Without it |
 |---|---|---|
-| couple (ACT 150) | another train that has a car of one's own army (`Train_HasArmy`) or no working locomotive (`Train_IsUnpowered`, called at 0x43187d only) | `Engine_CanCoupleWith` (0x40ab30) couples whatever has the link command: the other player's train, locomotive and all, could be coupled and towed to a repair point |
+| couple (ACT 150) | another train that has a car of one's own army (`Train_HasArmy`) and no other army's car with power (`couple_own`, a match's own rule, changes.md 316), or no working locomotive (`Train_IsUnpowered`, called at 0x43187d only) | `Engine_CanCoupleWith` (0x40ab30) couples whatever has the link command: the other player's train, locomotive and all, could be coupled and towed to a repair point |
 | ram (ACT 151) | another train, not of one's own army (0x431503), by a train that can drive (`TrainStats` power not below mass) or the airship's cart (VID 35) | one's own trains rammed |
 | attack (ACT 32), attack of a point (ACT 37) | given to the selected train | a fort's guns, a mine or a robot ordered where to fire |
 | attack's target | a sprite type over 2, not hidden from the other armies by its type (flag 0x20000 `P_InvisibleForEnemy`: a mine), not what the cursor captures instead (`Object_HasTowerNearby` 0x432240: a fort or mining plant with no tower) | the other player's mines shot without being seen |
@@ -360,6 +360,12 @@ match uses the local army in the interface and the object's own army in the rule
   `g_factions_enemy_bits` (`factions.cpp`).
 - **Coupling another army's car:** orders against the coupled cars are cancelled for the cars whose army differs
   from the coupling train's (`mp_coupling_army` in place of 0x40acfc); in the engine only cars not of army 0.
+- **Orders to couple to a train another army coupled:** right after a coupling that leaves the train with a
+  locomotive, every train of another army than the coupling train's on its way to couple to it (`COM_ENGINE_LINK`,
+  the goal in the new train) is stopped (`mp_cancel_links`, called by `mp_coupled` in place of the call at
+  0x40acd0): the order was allowed for cars standing alone, and the engine asks nothing more at the contact, so
+  two players ordered to the same cars made one train of both (changes.md 316). An order given afterwards is
+  left out by the rule of section 6 (`couple_own`: no other army's car with power in the train).
 - **Repair:** R sends a train to its own army's repair point nearest by the route (then a neutral one, then a
   ruin), the same rule as outside a match (engine.md "The repair point a train goes to"): a command of its army,
   queued in the input phase and run at the turn's step (`C_REPAIR`, `repair_choice_go`).

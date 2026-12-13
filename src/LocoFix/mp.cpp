@@ -248,6 +248,21 @@ extern "C" __declspec(naked) void mp_coupling_army() {
         ret
     }
 }
+// Engine_HandleContact (0x40acd0: call Engine_SetTrainCommand(0, 0, 0, 0), ecx = esi, the train that drove in - right
+// after every coupling, of one army's trains or of two's): the other armies' orders to couple to the new train are
+// called off first (mp_cancel_links), then the original call, its four arguments and return address as they are.
+extern "C" void __cdecl mp_cancel_links(void* coupler);
+extern "C" uintptr_t g_mp_set_command = 0x4078f0;
+extern "C" __declspec(naked) void mp_coupled() {
+    __asm {
+        push ecx
+        push ecx
+        call mp_cancel_links
+        add esp, 4
+        pop ecx
+        jmp dword ptr [g_mp_set_command]
+    }
+}
 void install_determinism();           // determinism.cpp
 void install_heap_guard();            // heap_guard.cpp (tests: LOCOFIX_MP_HEAPGUARD)
 bool heap_guard_check();
@@ -635,9 +650,52 @@ constexpr int ANI_DEATH = 15, VID_GOLEM = 409, VID_AIRSHIP_CART = 35, CLASS_DEPO
 // Coupling (Player_HandleMouse 0x431804): to a train with a car of one's own army in it (Train_HasArmy), or to one
 // without a working locomotive (Train_IsUnpowered, called by the input alone: Engine_CanCoupleWith 0x40ab30 couples
 // whatever has the link command, so a train of the other player with its locomotive could be coupled and towed off).
-bool may_couple(void* other, uint32_t army) {
-    return reinterpret_cast<F1>(TRAIN_HAS_ARMY)(other, nullptr, army) || reinterpret_cast<F0>(TRAIN_IS_UNPOWERED)(other, nullptr);
+// In a match a car of one's own is not enough when another army's car with power is in the train (the original let
+// the player couple to the enemy's train that had taken a car of his): the other player coupled the car, and one's
+// own locomotive coupled to it would make one train of both players' locomotives, driven by both (changes.md 316).
+// couple_own stands in for Train_HasArmy in the input (0x431839), so the cursor offers what the rule lets through.
+int __fastcall couple_own(void* other, void*, uint32_t army) {
+    if (!reinterpret_cast<F1>(TRAIN_HAS_ARMY)(other, nullptr, army)) return 0;
+    void* p = other;
+    for (int k = 0; k < 256 && at<void*>(p, 0xa4); ++k) p = at<void*>(p, 0xa4);
+    for (int k = 0; p && k < 256; ++k, p = at<void*>(p, 0xa8)) {
+        void* vid = at<void*>(p, O_VID);
+        void* weapon = vid ? at<void*>(vid, 0x404) : nullptr;
+        if (weapon && at<float>(weapon, 0x10) != 0.0f && army_of(p) != army) return 0;   // power, as Train_IsUnpowered reads it
+    }
+    return 1;
 }
+bool may_couple(void* other, uint32_t army) {
+    return couple_own(other, nullptr, army) || reinterpret_cast<F0>(TRAIN_IS_UNPOWERED)(other, nullptr);
+}
+}   // namespace
+// A coupling made a train with `coupler` (a car of the train that drove in) in it, and the train has a locomotive. A
+// train of another army than the coupler's that is on its way to couple to a car of that train (COM_ENGINE_LINK, its
+// goal in the train) stops: the order was given to cars that stood alone (may_couple), and Engine_CanCoupleWith asks
+// at the contact only for the link command and its goal; Object_CancelAttacksOn (0x40b050) calls off only the
+// attacks. So while green's locomotive was coupling a red car, red's locomotive ordered to the same car a moment
+// later still drove up and coupled, and the train had both players' locomotives and took both players' orders; and
+// had red's come first, green's would have coupled red's whole train. The single player's enemy gives no such
+// orders. The command is the same on every car of a train: asked of the first one, given once
+// (Engine_SetTrainCommand stops the whole train).
+extern "C" void __cdecl mp_cancel_links(void* coupler) {
+    constexpr size_t O_GOAL = 0x3c, E_PREV = 0xa4;
+    constexpr uint32_t COMMAND_BITS = 0x7c, COM_ENGINE_LINK = 26;
+    const uint8_t* map = *reinterpret_cast<const uint8_t* const*>(G_OBJECT_MAP);
+    if (!map || !coupler || !o_setcmd || reinterpret_cast<F0>(TRAIN_IS_UNPOWERED)(coupler, nullptr)) return;
+    const uint32_t army = army_of(coupler);
+    void* const* units = *reinterpret_cast<void* const* const*>(map + 0x40);
+    for (int i = 0; units && i < *reinterpret_cast<const int*>(map + 0x38); ++i) {
+        void* u = units[i];
+        if (!u || !is_train(u) || at<void*>(u, E_PREV) || army_of(u) == army) continue;
+        if ((at<uint32_t>(u, O_FLAGS) & COMMAND_BITS) != COM_ENGINE_LINK << 2) continue;
+        void* goal = at<void*>(u, O_GOAL);
+        if (!goal || same_train(u, goal) || !same_train(coupler, goal)) continue;
+        if (g_log) std::fprintf(g_log, "L %u a%u: the order to couple is called off (army %u coupled the train)\n", det_step(), army_of(u), army);
+        o_setcmd(u, nullptr, 0, 0, 0, 0);
+    }
+}
+namespace {
 // Ramming (0x4314a0 - 0x43153f, 0x431b91): the train can drive - TrainStats' power / mass * 8 over 7, which is power
 // not below mass (compared, not divided: the same whatever the compiler) - or the car is the airship's cart.
 bool can_ram(void* car) {
@@ -2886,6 +2944,12 @@ void install_mp() {
     const uint8_t coupling[] = {0x8B, 0x43, 0x28, 0xF6, 0xC4, 0x0C, 0x74, 0x07};   // ... / je 0x40ad0b
     if (patch::check(0x40acfc, coupling, sizeof coupling)) { patch::write_call(0x40acfc, nullptr, 0, reinterpret_cast<void*>(&mp_coupling_army), 6); ++sim; }
     else mp_hook_missing("Engine_HandleContact's test of army 0's cars is not as expected");
+    const uint8_t coupled[] = {0xE8, 0x1B, 0xCC, 0xFF, 0xFF};   // call Engine_SetTrainCommand
+    if (patch::check(0x40acd0, coupled, sizeof coupled)) { patch::write_call(0x40acd0, nullptr, 0, reinterpret_cast<void*>(&mp_coupled), 5); ++sim; }
+    else mp_hook_missing("Engine_HandleContact's stop after a coupling is not as expected");
+    const uint8_t couple_own_call[] = {0xE8, 0xA2, 0x67, 0xFD, 0xFF};   // call Train_HasArmy
+    if (patch::check(0x431839, couple_own_call, sizeof couple_own_call)) { patch::write_call(0x431839, nullptr, 0, reinterpret_cast<void*>(&couple_own), 5); ++sim; }
+    else mp_hook_missing("Player_HandleMouse's test of one's own car in the train to couple is not as expected");
     // the frame's gate: the simulation always runs, a frame that cannot be drawn is not drawn (g_mp_nodraw)
     const uint8_t gate[] = {0x8B, 0x47, 0x04, 0xA8, 0x08, 0x75, 0x09, 0xF6, 0x87, 0x9C, 0x22, 0x00, 0x00, 0x02, 0x74, 0x0B,
                             0x8B, 0x0D, 0x14, 0x9A, 0x4A, 0x00, 0xF6, 0x01, 0x01, 0x74, 0x19};
@@ -2939,7 +3003,7 @@ void install_mp() {
     g_mp_installing = false;
     g_on = true;
     patch::log("mp: %d interface checks of army 0 made the local army's here, the enemy tests through factions.cpp (%s); "
-               "%d of 3 rules of army 0 for both armies (targeting, coupling)", fixes, g_factions_enemy_bits ? "army 1" : "army 0", sim);
+               "%d of 5 rules of army 0 for both armies (targeting, coupling)", fixes, g_factions_enemy_bits ? "army 1" : "army 0", sim);
     patch::log("mp: army %d, %s, seed %s, turn %u steps, delay %s; %d of %zu functions and %zu Action slots as commands",
                g_army, g_net ? (g_hosting ? "hosting" : "joining") : "loopback", seed.c_str(), TURN_STEPS,
                g_net ? "at the handshake" : (std::to_string(DELAY) + " turns").c_str(), hooked,

@@ -2929,6 +2929,32 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       Checked under Wine, two games on one machine, PERMAFROST: 471 files in about 0.2 s, the same on both; one
       bit changed in the joiner's `maps\l17\l17.vid`: refused on both sides ("the pictures (.vid)"); with
       `gear-car` on both sides 473 files, the same. Not hashed still: `Locoland.cfg`, a mod's `syncWithParent`.
+  316. Network match: a coupling calls off the other army's orders to couple to that train (`mp.cpp`
+      `mp_cancel_links`, `mp_coupled` in place of the call at 0x40acd0; lockstep-design.md, section 7; a player's
+      report, 2026-12-13: red's locomotive, green's locomotive and a red car a few metres apart - green orders its
+      locomotive to couple the car, red orders its own to the same car before green's has arrived, and the three
+      become one train with both players' locomotives that takes both players' orders). The order is checked when
+      it is given (`may_couple`: a train with no working locomotive, or with a car of one's own), but
+      `Engine_CanCoupleWith` asks at the contact only for the link command and its goal, and after a coupling of
+      two armies' trains `Train_HandleContact` calls off the attacks on the cars (`Object_CancelAttacksOn`), not the
+      orders to couple. The single player's enemy gives no such orders. Now, right after every coupling that leaves
+      the train with a locomotive, each train of another army than the coupling train's that has
+      `COM_ENGINE_LINK` with its goal in the new train is stopped (`Engine_SetTrainCommand` 0; `L` line in
+      `logs\mp.txt`). The same when red's locomotive comes first: green's order, given to a car standing alone,
+      would have coupled red's whole train. Checked under Wine, two games on one machine, sandbox, a test build
+      that gives the orders as each side's commands (red's 25,10,25 loses its last car and drives 400 px off,
+      green's 5,20 is ordered to the car, red's locomotive is ordered to it when green's is 139 px from it): before,
+      green coupled the car at step 1083 and red's train joined at about 1400 - one train `a0 20, a0 5, a1 25, a1 10,
+      a1 25`; now `L 1083 a1: the order to couple is called off (army 0 coupled the train)`, red's train stands
+      where it was to the end (1500 steps). Red ordered first from beside its car: it couples at step 294, `L 294
+      a0: the order to couple is called off`, green's train stops at 133,1375 (before: still driving to the car
+      with its order). The same lines in both games, no desync; a fuzzed pair (4000 steps): no desync, the rule not met. An order given
+      after the coupling is left out too (`couple_own` in `may_couple`, and in place of `Train_HasArmy` at 0x431839
+      so the cursor offers the same): a car of one's own in the train allows the coupling only while no other
+      army's car with power is in it - the original let the player couple to the enemy's train that held a car of
+      his, which in a match made the same train of two players' locomotives by a second click. Checked the same
+      way, red's order given the step after green coupled: `REJECT 1088 a1 action`, red's train stands, the same in
+      both games. The cursor's side of it was not clicked through.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
