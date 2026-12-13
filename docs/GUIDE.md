@@ -1869,7 +1869,9 @@ left the match."
 
 The host's page notes the tries that failed, too: "A player tried a wrong password", "A player came
 with another version of the game", "The player who came does not have this map, or not the same", each
-with the address they came from. "The port could not be opened (another program uses it?)" means that
+with the address they came from. After the third wrong password hosting stops ("A wrong password was tried
+three times."), as it does through the internet after three players in a row who came with a wrong code,
+another version or another map: choose **HOST GAME** again - through the internet that gives a new code. "The port could not be opened (another program uses it?)" means that
 port is taken: choose another one, and tell the joiner.
 
 **Two games on one computer.** To try it on your own, make a copy of the whole game folder (**Game
