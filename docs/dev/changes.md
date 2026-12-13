@@ -3015,6 +3015,18 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       the train it stands on (a towed car's gun, found by the top of its links, does not fire at its own train);
       every other car of the other army is a target. Played by the maintainer in a match of two games on one
       machine (Wine, sandbox, speed 2.0, 2026-12-13): "the fix works". Not measured in the rig.
+  321. Network match: in a train without a locomotive a player ends and uncouples only their own cars (`mp.cpp`
+      `execute` `C_TRAIN_DEATH`, `owned()` `C_DETACH`; the maintainer, 2026-12-13). Such a train is nobody's as a
+      whole (`mp_commander`: each car its own army's), and it can hold both players' cars - what is left when the
+      locomotive that towed the other player's cars is destroyed. Ctrl+D given through one's own car ended every
+      car of it, the other player's too, and either player could uncouple any car. Now Ctrl+D there ends the cars
+      of the army that gave it, and a car to uncouple must be that army's; a train with a locomotive is as
+      before, all of it its locomotive's army's. Checked under Wine, two games on one machine, sandbox, a test
+      build that gives the orders as each side's commands: red's 25,10,25 couples a car green left and loses its
+      locomotive (D), which leaves the train `a1 25, a0 20`; red's order to uncouple green's car is `REJECT 3348
+      a1 detach`, green's Ctrl+D (`X 3368 a0 train-death`) takes the green car and the red one stands alone. The
+      same lines in both games, no desync. Not clicked by hand: the train's panel still offers the other
+      player's car to uncouple, and the command is left out.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

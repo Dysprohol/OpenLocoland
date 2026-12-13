@@ -376,7 +376,9 @@ match uses the local army in the interface and the object's own army in the rule
   through them and may destroy them; the player they came from cannot select them, and commands on them are left
   out (the car's own army let that player drive the train off or end it with Ctrl+D, changes.md 319). A selected
   train that went to the other army is no longer selected, from that step, on both machines (`drop_lost_flagmen`).
-  A train without a locomotive is each car's own army's, as before.
+  A train without a locomotive is each car's own army's, as before; it can hold both players' cars, and there
+  Ctrl+D ends only the cars of the army that gave it and a player uncouples only a car of their own
+  (changes.md 321).
 - **Orders to ram a train one's own army coupled:** the same moment as the orders to couple above, the coupling
   army's other trains on their way to ram a car of the coupled train (`COM_ENGINE_CLASH`) are stopped.
 - **Repair:** R sends a train to its own army's repair point nearest by the route (then a neutral one, then a

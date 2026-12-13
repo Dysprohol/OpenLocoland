@@ -873,9 +873,14 @@ bool owned(const Command& c, uint32_t self, const uint32_t* a) {
         if (!train || !n(4) || c.args[0].tag != RAW || !zero(c, 1)) return false;
         if (a[0] == 0) return zero(c, 2) && zero(c, 3);
         return (a[0] == 0x18 || a[0] == 0x19) && dot_or_zero(c, 2) && dot_or_zero(c, 3);
-    case C_DETACH:   // Train_Detach (a car of this train)
-        return train && n(1) && obj_arg(c, 0) && is_train(reinterpret_cast<void*>(a[0])) &&
-               same_train(t, reinterpret_cast<void*>(a[0]));
+    case C_DETACH: {   // Train_Detach (a car of this train)
+        if (!(train && n(1) && obj_arg(c, 0))) return false;
+        void* car = reinterpret_cast<void*>(a[0]);
+        if (!is_train(car) || !same_train(t, car)) return false;
+        // a train without a locomotive is nobody's as a whole (mp_commander: each car its own army's): a player
+        // uncouples only a car of their own there, not the other player's cars standing in the same train
+        return reinterpret_cast<F0>(ENGINE_FIND_LOCOMOTIVE)(t, nullptr) || army_of(car) == c.army;
+    }
     case C_DEPO_REMOVE: case C_DEPO_PAUSE:   // (index in the queue)
         return factory && n(1) && num_below(c, 0, static_cast<uint32_t>(queue > 0 ? queue : 0));
     case C_DEPO_UP:      return factory && n(1) && num_below(c, 0, static_cast<uint32_t>(queue > 0 ? queue : 0)) && a[0] >= 1;
@@ -952,7 +957,11 @@ void execute(const Command& c, unsigned step) {
                 F4 fe = action_of(e);
                 e = fe ? reinterpret_cast<void*>(fe(e, nullptr, 156, 0, 0, 0)) : nullptr;
             }
-            for (void* e : engines) kill_unit(e);
+            // a train without a locomotive is nobody's as a whole (mp_commander): only the cars of the army that
+            // gave the order end, the other player's cars standing in the same train stay
+            const bool whole = reinterpret_cast<F0>(ENGINE_FIND_LOCOMOTIVE)(t, nullptr) != 0;
+            for (void* e : engines)
+                if (whole || army_of(e) == c.army) kill_unit(e);
         }
         break;
     case C_KILL: kill_unit(t); break;
