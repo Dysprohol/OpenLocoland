@@ -1402,33 +1402,6 @@ void field_add(const std::string& t) {
 
 // The game window's keys for the fields (see LanFocus above).
 LRESULT CALLBACK field_wndproc(HWND window, UINT m, WPARAM w, LPARAM l) {
-    // Ctrl+C while a game through the internet is waited on: the join code on the clipboard, with a note on the page.
-    if (m == WM_KEYDOWN && w == 'C' && (GetKeyState(VK_CONTROL) & 0x8000) && hosting_net()) {
-        std::string code;
-        if (const auto g = current()) {
-            std::lock_guard<std::mutex> l(g->mu);
-            if (g->state == LAN_HOSTING && !g->addresses.empty()) code = g->addresses[0];
-        }
-        bool copied = false;
-        if (!code.empty() && OpenClipboard(window)) {
-            EmptyClipboard();
-            if (HGLOBAL mem = GlobalAlloc(GMEM_MOVEABLE, code.size() + 1)) {
-                char* p = static_cast<char*>(GlobalLock(mem));
-                std::memcpy(p, code.c_str(), code.size() + 1);
-                GlobalUnlock(mem);
-                if (SetClipboardData(CF_TEXT, mem))
-                    copied = true;
-                else
-                    GlobalFree(mem);
-            }
-            CloseClipboard();
-        }
-        if (copied) {
-            if (const auto g = current()) g->note(ui_text("LanJoinCopied", "The join code is copied - paste it to the other player."));
-            patch::log("lan: the join code copied to the clipboard");
-            return 0;
-        }
-    }
     if (m == WM_KEYDOWN && g_focus >= 1 && g_focus <= 4) {
         const bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
         if (ctrl && w == 'V') {
@@ -1529,12 +1502,12 @@ void test_thread(std::string spec) {
 // restart.cpp's Script_CallExtern hook: the numbers above.
 enum {
     EX_STATE = 189, EX_TEXT = 190, EX_HOST = 191, EX_JOIN = 186, EX_CANCEL = 187, EX_MAPS = 93, EX_MAP = 219, EX_START = 94,
-    EX_FOCUS = 91, EX_FIELD = 92, EX_HOST_NET = 151, EX_JOIN_NET = 149,
+    EX_FOCUS = 91, EX_FIELD = 92, EX_HOST_NET = 151, EX_JOIN_NET = 149, EX_COPY = 239,
 };
 bool lan_extern(uint8_t* world, int function) {
     switch (function) {
     case EX_STATE: case EX_TEXT: case EX_HOST: case EX_JOIN: case EX_CANCEL: case EX_MAPS: case EX_MAP: case EX_START:
-    case EX_FOCUS: case EX_FIELD: case EX_HOST_NET: case EX_JOIN_NET:
+    case EX_FOCUS: case EX_FIELD: case EX_HOST_NET: case EX_JOIN_NET: case EX_COPY:
         break;
     default:
         return false;   // not one of ours (the numbers are not one range: 204-217 are other LocoFix functions')
@@ -1587,6 +1560,35 @@ bool lan_extern(uint8_t* world, int function) {
         break;
     }
     case EX_CANCEL: cancel(); break;
+    case EX_COPY: {   // the waiting page's code row clicked: the code on the clipboard, a note to the player
+        std::string code;
+        if (hosting_net()) {
+            const auto g = current();
+            std::lock_guard<std::mutex> l(g->mu);
+            if (g->state == LAN_HOSTING && !g->addresses.empty()) code = g->addresses[0];
+        }
+        bool copied = false;
+        HWND window = *reinterpret_cast<HWND*>(world + 0x214);
+        if (!code.empty() && OpenClipboard(window)) {
+                EmptyClipboard();
+                if (HGLOBAL mem = GlobalAlloc(GMEM_MOVEABLE, code.size() + 1)) {
+                    char* p = static_cast<char*>(GlobalLock(mem));
+                    std::memcpy(p, code.c_str(), code.size() + 1);
+                    GlobalUnlock(mem);
+                    if (SetClipboardData(CF_TEXT, mem))
+                        copied = true;
+                    else
+                        GlobalFree(mem);
+                }
+                CloseClipboard();
+        }
+        if (copied) {
+            patch::log("lan: the join code copied to the clipboard");
+            MessageBoxW(window, ui_wtext("LanJoinCopied", "The join code is copied - paste it to the other player.").c_str(), L"OpenLocoland",
+                        MB_OK | MB_ICONINFORMATION);
+        }
+        break;
+    }
     case EX_MAPS: sc.push_int(static_cast<int>(read_maps().size())); break;
     case EX_MAP: {
         const int n = sc.pop_int();

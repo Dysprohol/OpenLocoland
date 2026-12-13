@@ -1020,6 +1020,7 @@
 +extern LanStart() 94;
 +extern LanHostNet(int map,int speed,int money,int server) 151;
 +extern LanJoinNet(string code,int server) 149;
++extern LanCopyCode() 239;   // the join code on the clipboard, with a note to the player
 +#define MP_MAIN      0
 +#define MP_HOST      1
 +#define MP_WAIT      2
@@ -1061,6 +1062,7 @@
 +#define MA_NET_MODE  50
 +#define MA_CODE      51
 +#define MA_SERVER    52
++#define MA_COPY      53
 +int multi_mx=-1,multi_my=-1;   // where the mouse was: a row under it becomes the chosen one when it moves
 +int multi_created=0,multi_page=0,multi_row=-1,multi_map=1,multi_speed=10,multi_started=0;
 +int multi_net=0;       // the way chosen on MP_MAIN: 0 the local network, 1 the internet
@@ -1221,7 +1223,7 @@
 +    if(LanText(19)=="1")   // through the internet: the game server, then the code
 +    {
 +      MultiRow(1,MA_INFO,LanText(100+10*(multi_server-1)),"");
-+      MultiRow(2,MA_INFO,MultiText("MenuMultiCode","JOIN CODE:"),LanText(5));
++      MultiRow(2,MA_COPY,MultiText("MenuMultiCode","JOIN CODE:"),LanText(5));
 +      n=3;
 +    }
 +    else MultiRow(1,MA_INFO,MultiText("MenuMultiAddress","YOUR ADDRESS:"),LanText(5));
@@ -1338,6 +1340,7 @@
 +    else MultiPage(MP_HOST);
 +  }
 +  else if(a==MA_JOIN_PAGE) { LanCancel(); MultiPage(MP_JOIN); }
++  else if(a==MA_COPY) LanCopyCode();
 +  else if(a==MA_HOST_NET) { PlaySFX(24); LanHostNet(multi_map,multi_speed,multi_money,multi_server); }
 +  else if(a==MA_MAP)
 +  {
