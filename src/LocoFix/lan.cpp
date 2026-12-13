@@ -1402,6 +1402,33 @@ void field_add(const std::string& t) {
 
 // The game window's keys for the fields (see LanFocus above).
 LRESULT CALLBACK field_wndproc(HWND window, UINT m, WPARAM w, LPARAM l) {
+    // Ctrl+C while a game through the internet is waited on: the join code on the clipboard, with a note on the page.
+    if (m == WM_KEYDOWN && w == 'C' && (GetKeyState(VK_CONTROL) & 0x8000) && hosting_net()) {
+        std::string code;
+        if (const auto g = current()) {
+            std::lock_guard<std::mutex> l(g->mu);
+            if (g->state == LAN_HOSTING && !g->addresses.empty()) code = g->addresses[0];
+        }
+        bool copied = false;
+        if (!code.empty() && OpenClipboard(window)) {
+            EmptyClipboard();
+            if (HGLOBAL mem = GlobalAlloc(GMEM_MOVEABLE, code.size() + 1)) {
+                char* p = static_cast<char*>(GlobalLock(mem));
+                std::memcpy(p, code.c_str(), code.size() + 1);
+                GlobalUnlock(mem);
+                if (SetClipboardData(CF_TEXT, mem))
+                    copied = true;
+                else
+                    GlobalFree(mem);
+            }
+            CloseClipboard();
+        }
+        if (copied) {
+            if (const auto g = current()) g->note(ui_text("LanJoinCopied", "The join code is copied - paste it to the other player."));
+            patch::log("lan: the join code copied to the clipboard");
+            return 0;
+        }
+    }
     if (m == WM_KEYDOWN && g_focus >= 1 && g_focus <= 4) {
         const bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
         if (ctrl && w == 'V') {

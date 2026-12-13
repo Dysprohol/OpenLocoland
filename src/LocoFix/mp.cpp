@@ -2803,6 +2803,7 @@ void nodraw_test(unsigned step) {
 void set_player_types() {   // the local player reads this machine's mouse; the other one is a "computer" (no input)
     uint8_t* w = world();
     if (!w) return;
+    at<int>(w, WORLD_ARMY) = g_army;   // World.army: the local army the interface reads (mp_info_player, LocalArmy) - nothing set it before
     for (int a = 0; a < 2; ++a)
         if (void* p = at<void*>(w, WORLD_PLAYERS + 4 * a)) at<int>(p, 0x08) = a == g_army ? 1 : 2;
 }
