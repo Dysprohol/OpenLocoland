@@ -1755,8 +1755,9 @@ and please tell us what you find.
   server: the one who joins types the host's address. A VPN that puts two computers into one network may
   work too, but we have not tried it.
 - One of two maps, each made the same on both sides for two players:
-  - **PERMAFROST**, the frozen plain of mission 17. Each player starts with a kamikaze by their station
-    and a big locomotive with a flamethrower car that comes in from the map's edge.
+  - **PERMAFROST**, the frozen plain of mission 17. Each player starts with a big locomotive with a
+    flamethrower car that comes in from the map's edge. The factories build no Kamikaze, Nuclear Mortar or
+    Nuclear Missile here.
   - **CLIFFWOOD**, the green meadows and cliffs of mission 5, with a river between the two bases and a
     bridge over it in the north and in the south. Each player starts with a small locomotive between two
     gun cars that comes in from the map's edge.

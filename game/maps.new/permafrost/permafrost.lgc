@@ -1,14 +1,14 @@
 // PERMAFROST for two players: the map of mission 17 (maps\l17\l17.map, which build.py takes from the player's
 // own game - game/maps.new/permafrost/base.json - with the changes of objects.tsv: the start trains and the
-// enemy's arsenal and mortar cars taken out, the red factory given the green one's build list). The plain is
+// enemy's arsenal and mortar cars taken out, both factories given the match's build list - the green one's
+// without the kamikaze (VID 97), the Nuclear Mortar (VID 75) and the Nuclear Missile (VID 62)). The plain is
 // symmetric left to right: the green base (army 0) in the south-west, the red one (army 1) in the north-east,
 // each with a factory, a repair point, a station between two loops and an entry from beyond the map's edge.
 //
 // A network match only (maps\pvp.lst, LocoFix's network mode: PVP, pvp_tact.lgc): both players start alike -
-// a kamikaze (VID 97) on the top line of the loop by their station (the red one where mission 17's AI puts
-// its kamikaze, ATA_STAND2, the green one mirrored) and a big locomotive (VID 10) with a flamethrower car
-// (VID 90) made beyond the map's edge on the entry line, which the entry's push line brings onto the map at
-// once, as a reinforcement. The match is lost by the army with no unit and no factory (PvpTact). The custom
+// a big locomotive (VID 10) with a flamethrower car (VID 90) made beyond the map's edge on the entry line,
+// which the entry's push line brings onto the map at once, as a reinforcement. No one starts with a kamikaze,
+// and no factory builds one. The match is lost by the army with no unit and no factory (PvpTact). The custom
 // maps page does not list the map (pvp_only.txt): without PVP it runs with no enemy, the win and loss of the
 // mission as mission 17 checks them.
 
@@ -64,14 +64,11 @@ int level_queue_task[]={0};
 
 // The screen points (y less the height) of the start: the entries beyond the map's edge on the push lines of
 // main() - the green one south of the map at x 390, the red one north of it at x 2663, the same distance past
-// the edge (the map is 2304 high) - and the kamikazes' places on the loops, x 734 mirroring the AI's 2338.
+// the edge (the map is 2304 high).
 #define PF_ENTRY0_X 390
 #define PF_ENTRY0_Y 2420
 #define PF_ENTRY1_X 2663
 #define PF_ENTRY1_Y -116
-#define PF_KAMIKAZE0_X 734
-#define PF_KAMIKAZE1_X 2338
-#define PF_KAMIKAZE_Y 1052
 #define PF_UNIT_Z 76
 
 // PfUnit(pv,pa,px,py): a unit of VID pv and army pa made at the screen point (px, py) on the rails (the height of the
@@ -84,16 +81,12 @@ PfUnit(int pv,int pa,int px,int py)
   return u;
 }
 
-// PfStart(pa,px,py,pdy): army pa's start - its kamikaze, and its train at the entry (px, py), the locomotive
+// PfStart(pa,px,py,pdy): army pa's start - its train at the entry (px, py), the locomotive
 // first and the flamethrower car behind it (pdy: the way into the map, -1 north, 1 south), with the message of
 // a reinforcement for the player whose army it is (PvpSide: only shown).
 PfStart(int pa,int px,int py,int pdy)
 {
   int u;
-  if( pa==0 )
-    PfUnit(97,pa,PF_KAMIKAZE0_X,PF_KAMIKAZE_Y);
-  else
-    PfUnit(97,pa,PF_KAMIKAZE1_X,PF_KAMIKAZE_Y);
   u=PfUnit(10,pa,px,py);
   PfUnit(90,pa,px,py-pdy*32);
 #ifdef PVP

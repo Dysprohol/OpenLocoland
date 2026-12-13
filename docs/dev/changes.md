@@ -2955,6 +2955,17 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       his, which in a match made the same train of two players' locomotives by a second click. Checked the same
       way, red's order given the step after green coupled: `REJECT 1088 a1 action`, red's train stands, the same in
       both games. The cursor's side of it was not clicked through.
+  317. PERMAFROST without kamikazes and the two heaviest weapons (`game/maps.new/permafrost`: `permafrost.lgc`,
+      `objects.tsv`, `brief.txt`; GUIDE.md / PRZEWODNIK.md "One of two maps"; the maintainer, 2026-12-13). The
+      start no longer makes a kamikaze (VID 97) on each player's loop - a start is the big locomotive with the
+      flamethrower car alone - and both factories' build lists are `10 25 80 85 45 82 90`: the kamikaze, the
+      Nuclear Mortar (VID 75, range 850) and the Nuclear Missile (VID 62, range 1200) taken out. The green
+      factory has a row in `objects.tsv` now too: a match gives each factory what the other's list has (changes.md
+      "the factories' build lists shared"), so a list cut on one side alone would come back. Checked under Wine, two
+      games on one machine, the map made by `map_tool.apply_map` from the slot's `l17.map` (the old `objects.tsv`
+      gives the installed `permafrost.map` byte for byte, the new one a map 12 bytes shorter): `BUILD LISTS 2
+      factories, 7 units, 0 added` (before: 10), the only trains at step 40 are the two `10, 90` of the start, 700
+      steps without a desync. The factory's panel was not looked at.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

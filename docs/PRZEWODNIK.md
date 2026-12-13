@@ -1717,8 +1717,9 @@ niedoróbek - i daj nam znać, co znajdziesz.
   poczekalni ani serwera: ten, kto dołącza, wpisuje adres hosta. VPN, który łączy dwa komputery w jedną
   sieć, może też zadziałać, ale tego nie sprawdzaliśmy.
 - Jednej z dwóch map, każda zrobiona tak samo po obu stronach, dla dwóch graczy:
-  - **PERMAFROST**, zamarznięta równina misji 17. Każdy zaczyna z kamikadze przy swojej stacji i dużą
-    lokomotywą z wagonem z miotaczem ognia, która wjeżdża z krawędzi mapy.
+  - **PERMAFROST**, zamarznięta równina misji 17. Każdy zaczyna z dużą lokomotywą z wagonem z miotaczem
+    ognia, która wjeżdża z krawędzi mapy. Fabryki nie budują tu Kamikaze, Nuclear Mortar ani Nuclear
+    Missile.
   - **CLIFFWOOD**, zielone łąki i urwiska misji 5, z rzeką między bazami i mostem przez nią na północy
     i na południu. Każdy zaczyna z małą lokomotywą między dwoma wagonami z działem, która wjeżdża
     z krawędzi mapy.
