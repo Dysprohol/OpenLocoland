@@ -1042,7 +1042,12 @@ const char* g_lost = nullptr;        // the connection is lost (why) and not yet
 bool g_bye_sent = false;
 unsigned g_recv_next = 0;            // the turn of the other machine's next packet (they come in order)
 std::map<unsigned, std::string> g_sent;   // turn -> this machine's packet of it as it was sent (the last KEEP_TURNS)
-uint8_t g_recovery_key[lan_auth::KEY];    // from the first connection's proof: the key of the connections made again
+// The host's: the key before g_key, while the joiner may still hold it - from the host's proof of a connection until
+// the joiner's first record on it (host_proof, recv_message). g_token_prev: the relay's token of the next try is that
+// key's; g_other_token: this try ended only to take the other token next (recover_thread does not count it).
+uint8_t g_prev_key[lan_auth::KEY];
+bool g_have_prev = false, g_token_prev = false, g_other_token = false;
+bool g_drop_proof = false;   // LOCOFIX_MP_DROPPROOF=1 (tests): the joiner breaks its next connection made again after its proof
 DWORD ms_until(DWORD by, DWORD now) { return static_cast<int32_t>(by - now) > 0 ? by - now : 1; }
 bool g_dragging = false;             // the window is being moved by its title bar (drag_message, below)
 bool recoverable() { return g_resumable && !g_match_over && g_recoveries < MAX_RECOVERIES; }
@@ -1185,13 +1190,17 @@ void fail(const char* why) {
 // nonces and both public keys. Host: one who connected without a right proof is dropped, the host waits for the
 // others and the next; joiner: the match ends.
 constexpr size_t PUB = x25519::SIZE;
-// The recovery key: HMAC(match key, MATCH_RECOVERY | the first connection's X25519 secret | its transcript). Once the
-// first connection stands it takes the match key's place (connect_peer), so a connection made again goes the same
-// way with it - its token at the relay, the proofs, the records' keys (a new X25519 secret each time) - and nobody
-// who saw the first connection's token on the way knows the next one before it is used. It is the same for the whole
-// match, not a new one after every recovery: a connection that broke between the two proofs would leave the games
-// with different keys, and they would never meet again. The relay takes a token again (checked 2026-12-12: it only
-// keeps who waits now).
+// The key of the next connection: HMAC(this connection's key, MATCH_RECOVERY | its X25519 secret | its transcript).
+// Every connection that proves itself - the first and each one made again - takes it for g_key (the match key
+// itself is gone with the first), so the next connection goes the same way with a key of its own - its token at
+// the relay, the proofs, the records' keys - and nobody who saw a token on the way knows the next one before it is
+// used, nor can come to the relay with an old one.
+// The two sides do not take it at the same moment: the host when it sends its proof, the joiner when it has checked
+// it. A connection that breaks between the two leaves the joiner with the key before. So the host keeps that one
+// (g_prev_key) until the joiner's first record of the connection shows it has the new one, and until then takes a
+// proof made with either; at the relay, where the token is the key's, it waits UNSURE_MS under one token and then
+// under the other, by turns (the joiner waits under its one token until the recovery's end).
+constexpr DWORD UNSURE_MS = 20000;
 constexpr const char* MATCH_RECOVERY = "OL-LAN-2 match recovery";
 std::string match_transcript(const uint8_t* nh, const uint8_t* nj, const uint8_t* ph, const uint8_t* pj) {
     using lan_auth::bytes;
@@ -1223,13 +1232,28 @@ bool host_hello(Joiner& j) {   // "OLM2", the nonce, the public key of this conn
 bool host_proof(Joiner& j) {   // all of the joiner's answer is in: its proof right, ours sent, the records' keys agreed
     uint8_t expect[32], proof[32], secret[PUB];
     const std::string t = match_transcript(j.nh, j.in, j.pub, j.in + lan_auth::NONCE);
-    lan_auth::mac(g_key, lan_auth::MATCH_JOIN, t, "", expect);
+    const uint8_t* key = g_key;   // the key the joiner proved: ours, or the one before while it may still hold that
+    lan_auth::mac(key, lan_auth::MATCH_JOIN, t, "", expect);
     bool ok = lan_auth::same(j.in + lan_auth::NONCE + PUB, expect, 32);
+    if (!ok && g_have_prev) {
+        key = g_prev_key;
+        lan_auth::mac(key, lan_auth::MATCH_JOIN, t, "", expect);
+        ok = lan_auth::same(j.in + lan_auth::NONCE + PUB, expect, 32);
+    }
     if (ok) {
-        lan_auth::mac(g_key, lan_auth::MATCH_HOST, t, "", proof);
-        ok = send_to(j.s, proof, sizeof proof) && lan_auth::secret(j.mine, j.in + lan_auth::NONCE, secret) &&
-             g_ch.start(g_key, lan_auth::MATCH_KEY_HOST, lan_auth::MATCH_KEY_JOIN, lan_auth::bytes(secret, PUB) + t, true);
-        if (ok) lan_auth::mac(g_key, MATCH_RECOVERY, lan_auth::bytes(secret, PUB) + t, "", g_recovery_key);
+        uint8_t next[lan_auth::KEY];
+        lan_auth::mac(key, lan_auth::MATCH_HOST, t, "", proof);
+        ok = lan_auth::secret(j.mine, j.in + lan_auth::NONCE, secret) &&
+             g_ch.start(key, lan_auth::MATCH_KEY_HOST, lan_auth::MATCH_KEY_JOIN, lan_auth::bytes(secret, PUB) + t, true);
+        if (ok) {   // the next connection's key is ours from here; the joiner's once it has our proof (MATCH_RECOVERY)
+            lan_auth::mac(key, MATCH_RECOVERY, lan_auth::bytes(secret, PUB) + t, "", next);
+            if (key == g_key) std::memcpy(g_prev_key, g_key, sizeof g_prev_key);   // else the one before stays that
+            std::memcpy(g_key, next, sizeof g_key);
+            g_have_prev = true;
+            g_token_prev = false;
+            ok = send_to(j.s, proof, sizeof proof);
+        }
+        SecureZeroMemory(next, sizeof next);
     }
     SecureZeroMemory(secret, sizeof secret);
     return ok;
@@ -1255,12 +1279,24 @@ void join_proof() {
     std::memcpy(out, nj, sizeof nj);
     std::memcpy(out + lan_auth::NONCE, pub, PUB);
     lan_auth::mac(g_key, lan_auth::MATCH_JOIN, t, "", out + lan_auth::NONCE + PUB);
-    if (!send_all(out, sizeof out) || !recv_all(proof, sizeof proof, &by)) fail("the host refused the connection (not the game you joined?)");
+    if (!send_all(out, sizeof out)) fail("the host refused the connection (not the game you joined?)");
+    if (g_again && g_drop_proof) {   // tests: the connection breaks between the two proofs, once
+        g_drop_proof = false;
+        closesocket(g_sock);
+        g_sock = INVALID_SOCKET;
+        fail("LOCOFIX_MP_DROPPROOF");
+    }
+    if (!recv_all(proof, sizeof proof, &by)) fail("the host refused the connection (not the game you joined?)");
     lan_auth::mac(g_key, lan_auth::MATCH_HOST, t, "", expect);
     if (!lan_auth::same(proof, expect, 32)) fail("the host did not prove it is the game you joined");
     const bool keys = lan_auth::secret(mine, their, secret) &&
                       g_ch.start(g_key, lan_auth::MATCH_KEY_HOST, lan_auth::MATCH_KEY_JOIN, lan_auth::bytes(secret, PUB) + t, false);
-    if (keys) lan_auth::mac(g_key, MATCH_RECOVERY, lan_auth::bytes(secret, PUB) + t, "", g_recovery_key);
+    if (keys) {   // the host has proved it has this connection's keys: the next connection's key is ours now
+        uint8_t next[lan_auth::KEY];
+        lan_auth::mac(g_key, MATCH_RECOVERY, lan_auth::bytes(secret, PUB) + t, "", next);
+        std::memcpy(g_key, next, sizeof g_key);
+        SecureZeroMemory(next, sizeof next);
+    }
     SecureZeroMemory(mine, sizeof mine);
     SecureZeroMemory(secret, sizeof secret);
     if (!keys) fail("no keys for the match's connection (the host's key is not one, or the system has no AES-GCM)");
@@ -1284,6 +1320,10 @@ std::string recv_message(const char* what, const lan_auth::Deadline* by = nullpt
         fail(by && by->over() ? late : what);
     }
     if (!g_ch.open(len, m)) fail("a message of the other player was changed on the way (its tag is wrong)");
+    if (g_have_prev) {   // the joiner has this connection's keys, so the next one's too: the key before is done with
+        SecureZeroMemory(g_prev_key, sizeof g_prev_key);
+        g_have_prev = g_token_prev = false;
+    }
     return m;
 }
 
@@ -1299,17 +1339,21 @@ std::string recv_message(const char* what, const lan_auth::Deadline* by = nullpt
 // other game does. Such a one cannot prove the match key, so it reads nothing and plays nothing - but the relay has
 // then glued the token's two connections and the real player finds nobody: the match does not start (both games
 // go back to the menu, and a new code makes a new token). Nothing worse than that: a match kept from starting.
+// A connection made again has a token of its own each time (MATCH_RECOVERY), so one who read a token cannot use it
+// against a later connection.
 constexpr const char* RELAY_TOKEN = "OL-LAN-2 relay token";
 void relay_connect(DWORD start) {
     // the relay, and then the other game at it: it loads for a while; a connection made again: until the recovery's end
-    const DWORD WAIT_MS = g_again ? ms_until(g_again_by, start) : 120000;
+    // the host that cannot tell which key the joiner holds (g_have_prev): UNSURE_MS under one's token, then the other's
+    const bool unsure = g_again && g_hosting && g_have_prev;
+    const DWORD WAIT_MS = g_again ? (unsure ? (std::min)(UNSURE_MS, ms_until(g_again_by, start)) : ms_until(g_again_by, start)) : 120000;
     // the side: one for this game, also in a connection made again - the relay never glues two connections of one
     // side, so a connection of this game it still holds as waiting (one that broke unseen) is not taken for the
     // other game. (The other game may still be glued to such a one: its proof then fails, and both come again.)
     static uint8_t side[8];
     static bool have_side = false;
     uint8_t token[32];
-    lan_auth::mac(g_key, RELAY_TOKEN, "", "", token);
+    lan_auth::mac(unsure && g_token_prev ? g_prev_key : g_key, RELAY_TOKEN, "", "", token);
     if (!have_side && !lan_auth::random(side, sizeof side)) fail("no random numbers from the system");
     have_side = true;
     const std::string line = "please relay " + lan_auth::hex(token, sizeof token) + " for side " + lan_auth::hex(side, sizeof side) + "\n";
@@ -1335,7 +1379,14 @@ void relay_connect(DWORD start) {
     std::string answer;
     for (;;) {
         char ch;
-        if (!by.readable(g_sock)) fail(g_again ? "the other player did not come back to the relay" : "the other player did not come to the relay within 120 s");
+        if (!by.readable(g_sock)) {
+            if (unsure) {   // not a try that failed: the joiner may wait under the other key's token
+                g_token_prev = !g_token_prev;
+                g_other_token = true;
+                fail("the other player is not at the relay under this key's token");
+            }
+            fail(g_again ? "the other player did not come back to the relay" : "the other player did not come to the relay within 120 s");
+        }
         if (net_recv(&ch, 1) != 1) fail("the relay closed the connection");
         if (ch == '\n') break;
         if (answer.size() >= 64 || ch < 0x20 || ch > 0x7e) fail("the relay did not answer as one");
@@ -1505,14 +1556,9 @@ void connect_peer() {
     setsockopt(g_sock, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&wait_ms), sizeof wait_ms);
     if (g_relayed && g_hosting && !relay_host_proof()) fail("the one who came to the relay did not prove it is the game that joined");
     if (g_keyed && !g_hosting) join_proof();
-    // the match key has done its work - the relay's token, the proofs, the keys of the records (g_ch holds those) -
-    // and is not needed again: the recovery key of this first connection takes its place, for the connections made
-    // again should this one break (MATCH_RECOVERY). A connection made again leaves the key as it is.
-    if (!g_again) {
-        if (g_keyed) std::memcpy(g_key, g_recovery_key, sizeof g_key);
-        else SecureZeroMemory(g_key, sizeof g_key);
-    }
-    SecureZeroMemory(g_recovery_key, sizeof g_recovery_key);
+    // this connection's key has done its work - the relay's token, the proofs, the keys of the records (g_ch holds
+    // those) - and the proofs have put the next connection's in its place (MATCH_RECOVERY), should this one break
+    if (!g_keyed) SecureZeroMemory(g_key, sizeof g_key);
     patch::log("mp: connected (%s%s%s), %u ms", g_hosting ? "host" : "joined", g_relayed ? ", through the relay" : "",
                g_keyed ? ", the match key proved, AES-GCM" : "", GetTickCount() - start);
 }
@@ -1637,8 +1683,9 @@ static_assert(sizeof(Hello) <= MAX_RECORD && sizeof(PacketHead) + (MAX_TURN_COMM
 constexpr uint32_t HELLO = 0x4f4c4c48, PROTOCOL = 9;   // 3: the chat (CHAT packets); 4: the money at the start; 5: records;
                                                       // 6: the script's logic in place of the language's script files;
                                                       // 7: the echoes before the Hellos, the host's turn delay in its Hello;
-                                                      // 8: a lost connection made again (BYE, RESUME, the recovery key), and the pictures of the world's types;
-                                                      // 9: both eights together (each side's 8 alone is refused)
+                                                      // 8: recovery messages and pictures of the world's types;
+                                                      // 9: both sides' 8 together, per-connection recovery keys,
+                                                      //    and a Hello that says which side sent it
 
 Hello make_hello() {
     Hello h = {};
@@ -1806,13 +1853,16 @@ void handshake() {
         const std::string text = "The two games are not the same: " + diff;
         fail(text.c_str());
     }
-    if (theirs.hosting && theirs.speed >= 0.5f && theirs.speed <= 2.0f) g_match_speed = theirs.speed;   // the host sets the pace
+    // one hosts, the other joined: a joiner that says it hosts would set the match's speed and delay, a host that says
+    // it joined leaves them unset
+    if (theirs.hosting > 1 || (theirs.hosting == 1) == g_hosting) fail("the other player's handshake is not of its side (the host's or the joiner's)");
+    if (!g_hosting && theirs.speed >= 0.5f && theirs.speed <= 2.0f) g_match_speed = theirs.speed;   // the host sets the pace
     if (g_hosting) {
         DELAY = mine.delay;
         if (g_log) std::fprintf(g_log, "DELAY %u turns (%s; echo median %u ms, spread %u ms)\n", DELAY,
                                 g_delay_forced ? "LOCOFIX_MP_DELAY" : "picked", g_echo_ms, g_echo_spread_ms);
     } else {
-        if (!theirs.hosting || theirs.delay < 1 || theirs.delay > MAX_DELAY) fail("the other player sent a turn delay that is not one");
+        if (theirs.delay < 1 || theirs.delay > MAX_DELAY) fail("the other player sent a turn delay that is not one");
         DELAY = theirs.delay;
         if (g_log) std::fprintf(g_log, "DELAY %u turns (the host's)\n", DELAY);
     }
@@ -1968,7 +2018,7 @@ void recover_thread(Recovery* r) {
     for (unsigned n = 0;;) {   // n: the tries that reached the other end and failed
         r->attempt = n + 1;
         r->next_at = 0;
-        g_unreached = false;
+        g_unreached = g_other_token = false;
         std::string why;
         try {
             connect_peer();
@@ -1985,14 +2035,15 @@ void recover_thread(Recovery* r) {
         if (g_sock != INVALID_SOCKET) closesocket(g_sock);
         g_sock = INVALID_SOCKET;
         const DWORD now = GetTickCount();
-        const bool out = !g_unreached;   // it got out: one of the RETRIES
+        const bool out = !g_unreached && !g_other_token;   // it got out and failed: one of the RETRIES
+        const char* const not_counted = out ? "" : g_other_token ? " (the other key's token next, not counted)" : " (did not get out, not counted)";
         const bool last = (out && n >= RETRIES) || now - start >= RECOVER_MS;
         // the wait after a try that got out is the next longer one; after one that did not, the last wait again
         const DWORD wait_s = RETRY_WAITS_S[(std::min)(out || n == 0 ? n : n - 1, RETRIES - 1)];
-        patch::log("mp: connecting again, try %u%s: %s%s", n + 1, out ? "" : " (did not get out, not counted)", why.c_str(),
+        patch::log("mp: connecting again, try %u%s: %s%s", n + 1, not_counted, why.c_str(),
                    last ? " - no more tries" : "");
         if (g_log) {
-            std::fprintf(g_log, "RECOVER try %u at %u ms%s: %s", n + 1, now - start, out ? "" : " (did not get out, not counted)", why.c_str());
+            std::fprintf(g_log, "RECOVER try %u at %u ms%s: %s", n + 1, now - start, not_counted, why.c_str());
             if (last) std::fprintf(g_log, "\n");
             else std::fprintf(g_log, " - the next in %u s\n", wait_s);
             std::fflush(g_log);
@@ -2176,9 +2227,11 @@ void first_connection() {
 }
 
 bool g_key_log = false;   // LOCOFIX_MP_KEYLOG=1 (tests): the key presses and characters that reach the game, in mp.txt
-int g_drop_step = -1, g_drop_mode = 0;   // LOCOFIX_MP_DROPTEST=<step>[,<mode>] (tests): the connection lost at that step
+// LOCOFIX_MP_DROPTEST=<step>[+<step>...][,<mode>] (tests): the connection lost at each of those steps
+std::vector<unsigned> g_drop_steps;
+int g_drop_mode = 0;
 void drop_test(unsigned step) {
-    if (g_drop_step < 0 || static_cast<int>(step) != g_drop_step || g_sock == INVALID_SOCKET) return;
+    if (std::find(g_drop_steps.begin(), g_drop_steps.end(), step) == g_drop_steps.end() || g_sock == INVALID_SOCKET) return;
     if (g_log) std::fprintf(g_log, "DROPTEST step %u mode %d\n", step, g_drop_mode);
     if (g_drop_mode == 1) { send_bye(); return; }   // 1: this game says it leaves (and stays): the other ends at once
     closesocket(g_sock);                             // 0: the connection closed under the match, on this side
@@ -3439,9 +3492,15 @@ void install_mp() {
     g_old_pace = GetEnvironmentVariableA("LOCOFIX_MP_OLDPACE", value, sizeof value) && value[0] == '1';
     if (GetEnvironmentVariableA("LOCOFIX_MP_KEYLOG", value, sizeof value)) g_key_log = value[0] == '1';
     if (GetEnvironmentVariableA("LOCOFIX_MP_DROPTEST", value, sizeof value)) {
-        g_drop_step = std::atoi(value);
+        for (const char* p = value; *p && *p != ',';) {
+            g_drop_steps.push_back(static_cast<unsigned>(std::atoi(p)));
+            while (*p >= '0' && *p <= '9') ++p;
+            if (*p == '+') ++p;
+            else break;
+        }
         if (const char* c = std::strchr(value, ',')) g_drop_mode = std::atoi(c + 1);
     }
+    g_drop_proof = GetEnvironmentVariableA("LOCOFIX_MP_DROPPROOF", value, sizeof value) && value[0] == '1';
     if (GetEnvironmentVariableA("LOCOFIX_MP_FUZZ", value, sizeof value) && value[0]) {
         g_fuzz = static_cast<unsigned>(std::strtoul(value, nullptr, 10)) * 2654435761u + static_cast<unsigned>(g_army) * 97u + 1u;
         if (const char* c = std::strchr(value, ',')) g_fuzz_period = static_cast<unsigned>(std::atoi(c + 1)) | 1u;
