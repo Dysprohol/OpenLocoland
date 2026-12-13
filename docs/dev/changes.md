@@ -2978,6 +2978,31 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       a0 5, a0 20`) and presses R at step 1084 - with the first car's army `train of army 1 ... -> own point at
       745,500 (army 1)`, now `train of army 0 ... -> own point at 674,1100 (army 0)`; the same line in both
       games, 1500 steps without a desync. Not played by hand, and not tried in a single-player mission.
+  319. Network match: a train takes the orders of its locomotive's army (`mp.cpp` `mp_commander`,
+      lockstep-design.md sections 6 and 7; the maintainer, 2026-12-13, who saw both in a game: "the player whose
+      locomotive is coupled has the power ... the original player should lose control of the car and of the whole
+      train while the enemy's locomotive is coupled", "deselect the train when he has it selected and has just lost
+      it"). Selecting (`Player_CanSelect`) and the commands' check (`owned()`) went by the army of the car itself,
+      and a train's orders are the whole train's: the player whose car the other one towed could select that car,
+      drive the other's train off and end all of it with Ctrl+D. Now a car of a train is its locomotive's army's
+      (`Engine_FindLocomotive` 0x407fa0; a train without one, and a factory, as before): in `Player_CanSelect`
+      (0x432364), in the input's "the train to ram is ours" (0x431503) and in `owned()` for every train command, the
+      selection, the bar slot and the train to ram. So the towing player selects the towed car, orders through it
+      and may destroy it (D), and the other player's commands on it are left out. A player whose selected train
+      went to the other army has nothing selected from that step (`drop_lost_flagmen`, each step after the turn's
+      commands; `U` line in `logs\mp.txt`). And a coupling now calls off the orders to ram a car of the coupled
+      train given to the coupling army's other trains (`mp_cancel_links`, `COM_ENGINE_CLASH` 27): the cars were
+      another army's when the order was given, and the engine asks nothing more, so the train rammed its own
+      army's train. Checked under Wine, two games on one machine, sandbox, a test build that gives the orders as
+      each side's commands. Green's 5,20 couples the car red left, which red has selected: before, red's
+      `CanSelect` of it 1, `X 1088 a1 move` (green's train drove from 1290 to 1434), `X 1340 a1 train-death`
+      (green's train gone); now `CanSelect` 0, `U 1084 a1: the selected train is army 0's now, no longer
+      selected`, `REJECT 1088 a1 move`, `REJECT 1340 a1 train-death`, green's `CanSelect` of the car 1 and `X 1360
+      a0 kill` takes the car alone. The ram: green leaves a car, red's 25,10,25 is ordered to couple it and red's
+      20,5,20 to ram it: `L 3192 a1: the order to ram is called off (army 1 coupled the train)`, the second train
+      stands with command 0; with the rule off it kept command 27 behind the first. The same lines in both games,
+      no desync. Not clicked by hand: the cursor over such cars, and the attack order's target, which still goes
+      by the car's own army (a towed car of the other army is offered as a target and the order is left out).
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

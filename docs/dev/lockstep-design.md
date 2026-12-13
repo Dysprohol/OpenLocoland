@@ -310,8 +310,9 @@ else as it is.
 **Every command is checked before it runs** (`owned()`), the same way on both machines; one that fails is skipped on
 both (`REJECT` in `logs\mp.txt`, `SKIP` when its object has gone):
 - the command's army is the machine it came from (set when the turn is merged, never read from the packet);
-- its object is numbered (never a raw address), belongs to that army (except the salute, which input gives to the
-  clicked unit of any side) and has the class the function needs - a train (`spriteClass` 0x15, vtable 0x47536c)
+- its object is numbered (never a raw address), takes that army's orders (`mp_commander`: a train's car is its
+  locomotive's army's, whatever its own - section 7; a train without a locomotive and a factory their own army's;
+  except the salute, which input gives to the clicked unit of any side) and has the class the function needs - a train (`spriteClass` 0x15, vtable 0x47536c)
   for train commands, a factory (VID 102, vtable 0x47533c) for factory commands;
 - the arguments follow the command's schema: object numbers, rail point indexes in range, queue indexes below the
   queue's length (up from 1, down below length - 1), a vehicle from the factory's build list, coordinates finite and
@@ -331,7 +332,7 @@ machine has:
 | Order | The input's rule | Without it |
 |---|---|---|
 | couple (ACT 150) | another train that has a car of one's own army (`Train_HasArmy`) and no other army's car with power (`couple_own`, a match's own rule, changes.md 316), or no working locomotive (`Train_IsUnpowered`, called at 0x43187d only) | `Engine_CanCoupleWith` (0x40ab30) couples whatever has the link command: the other player's train, locomotive and all, could be coupled and towed to a repair point |
-| ram (ACT 151) | another train, not of one's own army (0x431503), by a train that can drive (`TrainStats` power not below mass) or the airship's cart (VID 35) | one's own trains rammed |
+| ram (ACT 151) | another train, not one that takes one's own orders (0x431503, by the locomotive's army), by a train that can drive (`TrainStats` power not below mass) or the airship's cart (VID 35) | one's own trains rammed |
 | attack (ACT 32), attack of a point (ACT 37) | given to the selected train | a fort's guns, a mine or a robot ordered where to fire |
 | attack's target | a sprite type over 2, not hidden from the other armies by its type (flag 0x20000 `P_InvisibleForEnemy`: a mine), not what the cursor captures instead (`Object_HasTowerNearby` 0x432240: a fort or mining plant with no tower) | the other player's mines shot without being seen |
 | salute (ACT 9) | one's own or army 3's unit, a neutral that is no train, of the other player only the golem (VID 409; 0x43211d); in a match also never a unit in its death animation | `Object_Action` sets the salute's animation at once, on the other player's units too |
@@ -366,6 +367,15 @@ match uses the local army in the interface and the object's own army in the rule
   0x40acd0): the order was allowed for cars standing alone, and the engine asks nothing more at the contact, so
   two players ordered to the same cars made one train of both (changes.md 316). An order given afterwards is
   left out by the rule of section 6 (`couple_own`: no other army's car with power in the train).
+- **Whose train it is:** a train takes the orders of its locomotive's army (`mp_commander`,
+  `Engine_FindLocomotive` 0x407fa0), not of each car's own: `Player_CanSelect`, the input's own train to ram and
+  every train command's check go by it. The player whose locomotive tows another army's cars selects them, orders
+  through them and may destroy them; the player they came from cannot select them, and commands on them are left
+  out (the car's own army let that player drive the train off or end it with Ctrl+D, changes.md 319). A selected
+  train that went to the other army is no longer selected, from that step, on both machines (`drop_lost_flagmen`).
+  A train without a locomotive is each car's own army's, as before.
+- **Orders to ram a train one's own army coupled:** the same moment as the orders to couple above, the coupling
+  army's other trains on their way to ram a car of the coupled train (`COM_ENGINE_CLASH`) are stopped.
 - **Repair:** R sends a train to its own army's repair point nearest by the route (then a neutral one, then a
   ruin), the same rule as outside a match (engine.md "The repair point a train goes to"): a command of its army,
   queued in the input phase and run at the turn's step (`C_REPAIR`, `repair_choice_go`).

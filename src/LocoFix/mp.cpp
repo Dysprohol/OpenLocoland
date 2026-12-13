@@ -86,29 +86,41 @@ extern "C" int g_det_phase;           // determinism.cpp: the phase of the frame
 extern "C" int g_mp_army = 0;         // the local army, for the naked stubs below
 extern "C" uint32_t g_factions_enemy_bits;   // factions.cpp: the army bits of the player's enemy (its enemy tests)
 
-// Player_CanSelect (0x432364: mov edx,[eax+0x28] / test dh,0xc - "the unit is army 0"): the unit is the player's
-// (ecx) own army. ZF for the je that follows, edx as before.
+// Whose orders a unit takes (mp_commander, below): a train's cars their locomotive's army, anything else its own.
+extern "C" int __cdecl mp_can_command(void* unit, uint32_t army);
+// Player_CanSelect (0x432364: mov edx,[eax+0x28] / test dh,0xc - "the unit is army 0"): the unit takes the orders
+// of the player's (ecx) army. ZF for the je that follows, eax, ecx and edx as before.
 extern "C" __declspec(naked) void mp_can_select_army() {
     __asm {
         mov edx, [eax + 0x28]
         push eax
-        mov eax, edx
-        shr eax, 10
-        and eax, 3
-        cmp eax, [ecx + 0x0c]
+        push ecx
+        push edx
+        push dword ptr [ecx + 0x0c]
+        push eax
+        call mp_can_command
+        add esp, 8
+        cmp eax, 1
+        pop edx
+        pop ecx
         pop eax
         ret
     }
 }
-// Player_HandleMouse (0x431503: mov eax,[edi+0x28] / test ah,0xc - "the target is ours, army 0"): the local army.
+// Player_HandleMouse (0x431503: mov eax,[edi+0x28] / test ah,0xc - "the target is ours, army 0"): the target takes
+// the local army's orders (a train to ram: never one's own, which is its locomotive's army's).
 extern "C" __declspec(naked) void mp_target_own_army() {
     __asm {
+        push ecx
+        push edx
+        push g_mp_army
+        push edi
+        call mp_can_command
+        add esp, 8
+        cmp eax, 1
+        pop edx
+        pop ecx
         mov eax, [edi + 0x28]
-        push eax
-        shr eax, 10
-        and eax, 3
-        cmp eax, g_mp_army
-        pop eax
         ret
     }
 }
@@ -573,7 +585,7 @@ void kill_unit(void* t) {
 // Every command is checked before it runs, alike on both machines (a command left out is left out on both: REJECT in
 // the log), against what the local input can give (docs/dev/lockstep-design.md, section 6):
 // - its army is the machine it came from (stamped in mp_step, not taken from the packet); its own object - the train,
-//   the car, the factory - is of that army, its player is that army's, a selected unit is that army's or none: a
+//   the car, the factory - takes that army's orders (mp_commander: a train its locomotive's army's), its player is that army's, a selected unit is that army's or none: a
 //   changed game cannot give orders to the other side's units;
 // - its own object is a numbered object or a player, never a raw address, and of the class its function is written
 //   for (an engine's method on a factory would read the factory as an engine);
@@ -642,6 +654,7 @@ bool same_train(void* engine, void* car) {
 // What the input never gives although the engine would take it (docs/dev/lockstep-design.md, section 6): the rules
 // below are Player_HandleMouse's, HandleInput's and the factory panel's own, read from the world alone - never from a
 // player's panel or cursor, which only that player's machine has.
+constexpr uintptr_t ENGINE_FIND_LOCOMOTIVE = 0x407fa0;   // Engine method -> the train's first car that pulls, or 0
 constexpr uintptr_t TRAIN_HAS_ARMY = 0x407fe0, TRAIN_IS_UNPOWERED = 0x408970, TRAINSTATS_COMPUTE = 0x40bee0,
                     OBJECT_HAS_TOWER_NEARBY = 0x432240, VID_BUILD_TIME_SEC = 0x44e440, G_DEFAULT_VID = 0x5d3a60;
 constexpr size_t O_ANIMATION = 0x48, VID_SPRITE_TYPE = 0x0c, VID_FLAGS = 0x14;
@@ -668,6 +681,34 @@ int __fastcall couple_own(void* other, void*, uint32_t army) {
 bool may_couple(void* other, uint32_t army) {
     return couple_own(other, nullptr, army) || reinterpret_cast<F0>(TRAIN_IS_UNPOWERED)(other, nullptr);
 }
+// Whose orders a unit takes. A train is its locomotive's army's (Engine_FindLocomotive 0x407fa0: the first car
+// that pulls), whatever army its other cars have: the cars a player's locomotive tows are that player's to select,
+// to order and to destroy, and the player they came from has no say in the train while the locomotive is coupled
+// (the car's own army gave both players the train: the one whose car was towed could drive it off or end all of it
+// with Ctrl+D, changes.md 319). A train without a locomotive, and anything that is no train, is its own army's.
+uint32_t mp_commander(void* unit) {
+    if (!is_train(unit)) return army_of(unit);
+    void* locomotive = reinterpret_cast<void*>(reinterpret_cast<F0>(ENGINE_FIND_LOCOMOTIVE)(unit, nullptr));
+    return army_of(locomotive ? locomotive : unit);
+}
+}   // namespace
+extern "C" int __cdecl mp_can_command(void* unit, uint32_t army) { return unit && mp_commander(unit) == army; }
+namespace {
+// A player whose selected unit no longer takes their orders (the other player's locomotive coupled the train) has
+// nothing selected: at the step it happens, on both machines (the flagman is the world's).
+void drop_lost_flagmen(uint8_t* w, unsigned step) {
+    for (uint32_t army = 0; army < 2; ++army) {
+        void* player = at<void*>(w, WORLD_PLAYERS + 4 * army);
+        void* flagman = player ? at<void*>(player, 0x10) : nullptr;
+        if (!flagman || !is_train(flagman) || mp_commander(flagman) == army) continue;
+        if (g_log) std::fprintf(g_log, "U %u a%u: the selected train is army %u's now, no longer selected\n", step, army, mp_commander(flagman));
+        const bool before = g_executing;
+        g_executing = true;
+        if (static_cast<int>(army) == g_army) o_flagman(player, nullptr, 0);
+        else reinterpret_cast<F1>(PLAYERBASE_SET_FLAGMAN)(player, nullptr, 0);
+        g_executing = before;
+    }
+}
 }   // namespace
 // A coupling made a train with `coupler` (a car of the train that drove in) in it, and the train has a locomotive. A
 // train of another army than the coupler's that is on its way to couple to a car of that train (COM_ENGINE_LINK, its
@@ -677,21 +718,29 @@ bool may_couple(void* other, uint32_t army) {
 // later still drove up and coupled, and the train had both players' locomotives and took both players' orders; and
 // had red's come first, green's would have coupled red's whole train. The single player's enemy gives no such
 // orders. The command is the same on every car of a train: asked of the first one, given once
-// (Engine_SetTrainCommand stops the whole train).
+// (Engine_SetTrainCommand stops the whole train). A train's army here is the one whose orders it takes
+// (mp_commander). And a train of the coupler's own army that is on its way to ram a car of that train
+// (COM_ENGINE_CLASH) stops as well: the cars were another army's when the order was given, and are part of one's own
+// train now.
 extern "C" void __cdecl mp_cancel_links(void* coupler) {
     constexpr size_t O_GOAL = 0x3c, E_PREV = 0xa4;
-    constexpr uint32_t COMMAND_BITS = 0x7c, COM_ENGINE_LINK = 26;
+    constexpr uint32_t COMMAND_BITS = 0x7c, COM_ENGINE_LINK = 26, COM_ENGINE_CLASH = 27;
     const uint8_t* map = *reinterpret_cast<const uint8_t* const*>(G_OBJECT_MAP);
     if (!map || !coupler || !o_setcmd || reinterpret_cast<F0>(TRAIN_IS_UNPOWERED)(coupler, nullptr)) return;
-    const uint32_t army = army_of(coupler);
+    const uint32_t army = mp_commander(coupler);
     void* const* units = *reinterpret_cast<void* const* const*>(map + 0x40);
     for (int i = 0; units && i < *reinterpret_cast<const int*>(map + 0x38); ++i) {
         void* u = units[i];
-        if (!u || !is_train(u) || at<void*>(u, E_PREV) || army_of(u) == army) continue;
-        if ((at<uint32_t>(u, O_FLAGS) & COMMAND_BITS) != COM_ENGINE_LINK << 2) continue;
+        if (!u || !is_train(u) || at<void*>(u, E_PREV)) continue;
+        const uint32_t command = (at<uint32_t>(u, O_FLAGS) & COMMAND_BITS) >> 2;
+        const bool own = mp_commander(u) == army;
+        if (!(command == COM_ENGINE_LINK && !own) && !(command == COM_ENGINE_CLASH && own)) continue;
         void* goal = at<void*>(u, O_GOAL);
         if (!goal || same_train(u, goal) || !same_train(coupler, goal)) continue;
-        if (g_log) std::fprintf(g_log, "L %u a%u: the order to couple is called off (army %u coupled the train)\n", det_step(), army_of(u), army);
+        if (g_log)
+            std::fprintf(g_log, own ? "L %u a%u: the order to ram is called off (army %u coupled the train)\n"
+                                    : "L %u a%u: the order to couple is called off (army %u coupled the train)\n",
+                         det_step(), mp_commander(u), army);
         o_setcmd(u, nullptr, 0, 0, 0, 0);
     }
 }
@@ -759,17 +808,17 @@ bool owned(const Command& c, uint32_t self, const uint32_t* a) {
             if (zero(c, 0)) return true;
             if (!obj_arg(c, 0)) return false;
             void* u = reinterpret_cast<void*>(a[0]);
-            return army_of(u) == c.army && (is_train(u) || is_factory(u));
+            return mp_commander(u) == c.army && (is_train(u) || is_factory(u));
         }
         if (!n(2) || !obj_arg(c, 0) || !num_below(c, 1, 10)) return false;   // (unit, slot 0-9)
         void* u = reinterpret_cast<void*>(a[0]);
-        return army_of(u) == c.army && is_train(u);
+        return mp_commander(u) == c.army && is_train(u);
     }
     if (c.self.tag != OBJ) return false;
     void* t = reinterpret_cast<void*>(self);
     // the salute (ACT 9, no arguments) goes to the unit clicked, of any side (HandleInput 0x43211d): only it may be another's
     const bool salute = c.type == C_ACTION && c.nargs == 4 && c.args[0].tag == RAW && c.args[0].v == 9;
-    if (army_of(t) != c.army && !salute) return false;
+    if (mp_commander(t) != c.army && !salute) return false;   // a train: its locomotive's army
     const bool train = is_train(t), factory = is_factory(t);
     const int queue = factory ? at<int>(t, 0x494) : 0;
     switch (c.type) {
@@ -800,7 +849,7 @@ bool owned(const Command& c, uint32_t self, const uint32_t* a) {
             void* other = reinterpret_cast<void*>(a[1]);
             if (!is_train(other) || same_train(t, other)) return false;
             if (a[0] == 150) return may_couple(other, c.army);
-            return army_of(other) != c.army && can_ram(t);   // never one's own train (0x431503)
+            return mp_commander(other) != c.army && can_ram(t);   // never one's own train (0x431503)
         }
         }
         return false;
@@ -2418,6 +2467,7 @@ void mp_step(uint8_t* w) {
         for (const Command& c : now->second) execute(c, step);
         g_turns.erase(now);
     }
+    drop_lost_flagmen(w, step);
     at<float>(w, WORLD_SPEED) = g_speed;
     if (g_log && step % 256 == 0) std::fflush(g_log);
 }
