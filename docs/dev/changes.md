@@ -3003,6 +3003,18 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       stands with command 0; with the rule off it kept command 27 behind the first. The same lines in both games,
       no desync. Not clicked by hand: the cursor over such cars, and the attack order's target, which still goes
       by the car's own army (a towed car of the other army is offered as a target and the order is left out).
+  320. Network match: towing a car of the other player no longer keeps that player's fire off the train
+      (`mp.cpp` `mp_spare`, lockstep-design.md section 7; the maintainer, who saw it in a game, 2026-12-13:
+      "coupling another's car gives a complete shield against the automatic attacks; other trains should attack
+      the other army's cars - all of them destroyed, the train goes back to its first colour and its first owner
+      has it again"). `Object_FindTarget` leaves out, for a shooter of army 0, every train with a car of army 0 in
+      it - the player's car the enemy coupled, to be got back - and a match gave both players that rule
+      (`mp_own_cars`): a train towing one car of the other player was never fired at by that player's units
+      unless ordered, and the forts' guns take no orders. Now a shooter of army 0 or 1 leaves alone only a car of
+      a train that takes its own army's orders (`mp_commander`: the cars its side's locomotive tows) and a car of
+      the train it stands on (a towed car's gun, found by the top of its links, does not fire at its own train);
+      every other car of the other army is a target. Played by the maintainer in a match of two games on one
+      machine (Wine, sandbox, speed 2.0, 2026-12-13): "the fix works". Not measured in the rig.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that

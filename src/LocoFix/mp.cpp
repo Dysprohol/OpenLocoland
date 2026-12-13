@@ -126,26 +126,25 @@ extern "C" __declspec(naked) void mp_target_own_army() {
 }
 // Object_FindTarget (0x44a120 ... 0x44a13d): a shooter of army 0 does not take a train with a car of army 0 in it (the
 // player's car the enemy coupled to its train - it is to be got back, to a repair point, not shot at); army 1 has no
-// such test. In the network mode both players' units spare a train with a car of their own army: the shooter's army,
-// 0 or 1, to Engine_HasArmy (0x407fe0: a car of that army in the train). The neutrals and the pirates keep the
-// engine's rule, which never applied to them. edi the shooter, esi the candidate; eax, ecx and edx are free.
-extern "C" uintptr_t g_mp_own_cars_take = 0x44a13e, g_mp_own_cars_skip = 0x44a163, g_mp_has_army = 0x407fe0;
+// such test. In a match that rule, given to both players, made any train that towed one car of the other player safe
+// from all of that player's fire that is not ordered - the forts' guns too, which take no orders (the maintainer saw
+// it in a game, 2026-12-13: "coupling another's car gives a complete shield"). So in a match a shooter of army 0 or 1
+// spares (mp_spare, below) only a car of a train that takes its own army's orders - the cars its side's locomotive
+// tows, to be taken over at a repair point - and a car of the train it stands on itself (a towed car's gun does not
+// fire at its own train). Every other car of the other army is a target, whatever train it is in: the cars of a
+// player's train that tows the other's car are shot at one by one, and with all of them gone the car is its first
+// army's train again. The neutrals and the pirates keep the engine's rule, which never applied to them. edi the
+// shooter, esi the candidate; eax, ecx and edx are free.
+extern "C" int __cdecl mp_spare(void* shooter, void* candidate);
+extern "C" uintptr_t g_mp_own_cars_take = 0x44a13e, g_mp_own_cars_skip = 0x44a163;
 extern "C" __declspec(naked) void mp_own_cars() {
     __asm {
-        mov eax, [edi + 0x28]
-        shr eax, 10
-        and eax, 3
-        cmp eax, 1
-        ja take
-        mov ecx, [esi + 0x1c]
-        cmp dword ptr [ecx + 0x10], 0x15
-        jne take
-        push eax
-        mov ecx, esi
-        call dword ptr [g_mp_has_army]
+        push esi
+        push edi
+        call mp_spare
+        add esp, 8
         test eax, eax
         jnz skip
-    take:
         jmp dword ptr [g_mp_own_cars_take]
     skip:
         jmp dword ptr [g_mp_own_cars_skip]
@@ -693,6 +692,15 @@ uint32_t mp_commander(void* unit) {
 }
 }   // namespace
 extern "C" int __cdecl mp_can_command(void* unit, uint32_t army) { return unit && mp_commander(unit) == army; }
+// Object_FindTarget's candidate a shooter leaves alone (mp_own_cars, above): a car of a train that takes the
+// shooter's army's orders, or of the train the shooter is on (a gun is linked to its car: the top of its links).
+extern "C" int __cdecl mp_spare(void* shooter, void* candidate) {
+    if (!shooter || !candidate || army_of(shooter) > 1 || !is_train(candidate)) return 0;
+    if (mp_commander(candidate) == army_of(shooter)) return 1;
+    void* top = shooter;
+    for (int k = 0; k < 8 && at<void*>(top, 0x44); ++k) top = at<void*>(top, 0x44);
+    return is_train(top) && same_train(top, candidate);
+}
 namespace {
 // A player whose selected unit no longer takes their orders (the other player's locomotive coupled the train) has
 // nothing selected: at the step it happens, on both machines (the flagman is the world's).

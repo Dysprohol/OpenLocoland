@@ -356,8 +356,11 @@ match uses the local army in the interface and the object's own army in the rule
   `Unit_DrawInfo` (enemy mines), `World_ShowsUnitInfo`.
 - **Targets:** nobody targets neutral trains on its own (`factions.cpp`'s `may_target` ignores
   `SetEnemyCanAttackNeutralTrains`, and the engine's test at 0x449fd1 always jumps); an order to attack a neutral
-  train still works. A shooter of army 0 or 1 spares a train with a car of its own army in it (`mp_own_cars` in
-  place of 0x44a120 ... 0x44a13d); in the engine only army 0 did. The four enemy tests go through
+  train still works. A shooter of army 0 or 1 spares a car of a train that takes its own army's orders (the cars
+  its side's locomotive tows) and a car of the train it stands on, nothing else (`mp_own_cars` / `mp_spare` in
+  place of 0x44a120 ... 0x44a13d). The engine's rule for army 0 - every train with a car of one's own in it - made
+  a train that towed one car of the other player safe from all that player's fire that is not ordered, the forts'
+  too (changes.md 320). The four enemy tests go through
   `g_factions_enemy_bits` (`factions.cpp`).
 - **Coupling another army's car:** orders against the coupled cars are cancelled for the cars whose army differs
   from the coupling train's (`mp_coupling_army` in place of 0x40acfc); in the engine only cars not of army 0.
