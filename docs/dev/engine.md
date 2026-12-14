@@ -1272,7 +1272,10 @@ list's offsets from the first slot's icon are then multiplied), and the slot und
 with 41 times the scale). `MenuNVidUnderCursor` answers the original's number for a bigger VID, so the
 bar's clicks, the scripts' `MenuVid()` and the mouse tips work unchanged; the icon atlas' army colours
 (the scripts' `SetVid(455, VID_GAMMA + army, ...)`) are copied to its bigger copies whenever the bar is
-built. The choice is `InterfaceScale` "1"-"3" of the Players key (a row of ours on the settings page,
+built. A network match has no such script line (the local side is the match's, not a mission's): there
+`army_colours.cpp` paints 455's armies 0 and 3 - the bar's look and the build choice - in the colour the
+local army shows before those copies are made, and paints the picture each slot draws while the list is
+up (`depot_rows.cpp`; changes.md 339). The choice is `InterfaceScale` "1"-"3" of the Players key (a row of ours on the settings page,
 which offers only what the window takes: script function 207 `InterfaceSizeMax()`), read when the bar
 is built and used only as far as the game's screen takes it: twice from 960 px of height and 1328 of
 width, three times from 1440 and 1992 (the bar at most about a tenth of the screen's height, and the

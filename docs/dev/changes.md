@@ -3266,6 +3266,22 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
   The stretch of LocoFix's screen scaling (mission 1, the menus in a window bigger than
   1024x768) is nearest-pixel since - a filtered stretch of its own (Direct3D) would bring
   the smoothing back.
+  339. Network match: the state bar's and the factory list's icons in the local army's colour (`army_colours.cpp`,
+      `depot_rows.cpp`, `status_bar.cpp`; the maintainer's screenshots, 2026-12-14). VID 455's four armies are the
+      game's four looks, not the four sides (`setarmygamma.lgc`'s menu_gamma: the bar's normal look, the factory
+      queue's yellow, a unit that cannot be built, the build choice), and a local game of another side lights the
+      two that mean the player - armies 0 and 3 - in that side's colour (`armyside.lgc`'s SetPlayerSide, bar_gamma).
+      A red player in a match is army 1, so the picture kept the game's green: `match_bar_colours` paints 455's
+      armies 0 and 3 in the colour the local army shows (`army_shows(local_army())`, so a match of any side and a
+      local game of any side go through the same tables, STATE_BAR_PICTURES and STATE_BAR_SIDE_ARMIES) before the
+      bar's bigger copies are made, and `depot_rows.cpp` paints the picture each slot draws whenever it is up, since
+      a level's own 455 need not be the shared one and a panel change builds the list's objects with the scale's
+      copies. 455 has no per-army palettes (imageFlags 0x21), so the sprite class's SetGamma stores nothing
+      (re/c/0044c000.c:2711 needs imageFlags 8); the shift is kept in armyGamma, which the drawing adds to the
+      picture's pixels (re/c/0044c000.c:3262). The queue stays yellow and a unit that cannot be built untinted on
+      every side, as in a local game. The game's scripts are not changed: in a local game armyside.lgc still does
+      it, and in a match there is no such line. Seen by the maintainer in play (red player, this machine): red icons
+      in the bar and in the build list.
   Every fix checks the expected bytes; when something doesn't match, it skips the fix and
   writes the reason to `logs\LocoFix.log` of the game folder. The library works only with the exe
   from 2003-10-07 (date in the PE header).
