@@ -165,31 +165,6 @@ void* local_player(void* player) {
 int army_of(uint8_t* object);   // below
 int bar_count(void* player);   // below
 uint8_t** bar_items(void* player);   // below
-uint8_t* vid_by_number(int nvid);   // below
-// The bar's icons in a match: what each slot carries and the colour of VID 455's two icon armies (a log
-// line a panel change, for the colours' confirmation; 0x398 is Vid::armyGamma[4]).
-void log_panel_icons(void* player, int panel) {
-    static void* last_player = nullptr;
-    static int last_panel = -1;
-    if (!mp_on() || (player == last_player && panel == last_panel)) return;
-    last_player = player;
-    last_panel = panel;
-    const int count = bar_count(player);
-    uint8_t** items = count > FIRST_TYPE_ICON ? bar_items(player) : nullptr;
-    const int type_army = items && items[FIRST_TYPE_ICON] ? army_of(items[FIRST_TYPE_ICON]) : -1;
-    const int list_army = items && count > FIRST_ICON && items[FIRST_ICON] ? army_of(items[FIRST_ICON]) : -1;
-    uint8_t* icons = vid_by_number(455);
-    const uint32_t* gamma = icons ? reinterpret_cast<const uint32_t*>(icons + 0x398) : nullptr;
-    uint8_t* icon23 = items && count > FIRST_TYPE_ICON ? items[FIRST_TYPE_ICON] : nullptr;
-    uint8_t* icon80 = items && count > FIRST_ICON ? items[FIRST_ICON] : nullptr;
-    uint8_t* pic23 = icon23 ? at<uint8_t*>(icon23, 0x1c) : nullptr;   // the picture the slot draws
-    uint8_t* pic80 = icon80 ? at<uint8_t*>(icon80, 0x1c) : nullptr;
-    patch::log("mp bar: panel %d with %d objects; icon 23 army %d (picture %d %04X), icon 80 army %d (picture %d %04X); "
-               "VID 455 armies 0/3: %08X %08X",
-               panel & ~0x10, count, type_army, pic23 ? at<int>(pic23, 4) : -1,
-               pic23 ? at<uint16_t>(pic23, 0x2a0) : 0, list_army, pic80 ? at<int>(pic80, 4) : -1,
-               pic80 ? at<uint16_t>(pic80, 0x2a0) : 0, gamma ? gamma[0] : 0, gamma ? gamma[6] : 0);
-}
 int bar_count(void* player) { return at<int>(player, 0x18); }
 uint8_t** bar_items(void* player) { return at<uint8_t**>(player, 0x20); }
 int panel_of(void* player) { return at<int>(player, 0x2c) & ~0x10; }
@@ -692,7 +667,6 @@ void set_panel_laid_out(void* player, void* edx, int panel) {
         if (s > 1) scale_panel(player, s);   // a panel that falls back to the unit bar adds nothing
         make_menu(player);
         hide_marker(player);
-        log_panel_icons(player, panel);
         return;
     }
     // the army colours onto the bigger copies first: when this call builds the bar (no bar yet, status_bar.cpp
@@ -711,7 +685,6 @@ void set_panel_laid_out(void* player, void* edx, int panel) {
     scale_panel(player, s);
     make_menu(player);
     hide_marker(player);
-    log_panel_icons(player, panel);
 }
 
 // Player_SetPanel. Under a zoom the panel is laid out in the window's pixels, as the bar is (the engine centres
@@ -786,24 +759,6 @@ void __fastcall update_state_bar(void* player, void* edx, void* mouse) {
     g_update_state_bar(player, edx, mouse);
     if (menu_valid(player)) refresh_menu(player);
     if (mp_on()) match_bar_icons(bar_items(player), bar_count(player));   // the icons' own pictures (army_colours.cpp)
-    // diagnostic: the armies the engine leaves on the bar's icons each frame (until the colours are confirmed)
-    if (mp_on()) {
-        static int last_panel = -2, last_type = -2, last_list = -2;
-        const int count = bar_count(player);
-        uint8_t** items = count > FIRST_TYPE_ICON ? bar_items(player) : nullptr;
-        const int type_army = items && items[FIRST_TYPE_ICON] ? army_of(items[FIRST_TYPE_ICON]) : -1;
-        const int list_army = items && count > FIRST_ICON && items[FIRST_ICON] ? army_of(items[FIRST_ICON]) : -1;
-        const int panel = panel_of(player);
-        if (panel != last_panel || type_army != last_type || list_army != last_list) {
-            last_panel = panel;
-            last_type = type_army;
-            last_list = list_army;
-            uint8_t* pic = items && items[FIRST_TYPE_ICON] ? at<uint8_t*>(items[FIRST_TYPE_ICON], 0x1c) : nullptr;
-            patch::log("mp bar updated: panel %d, icon 23 army %d, icon 80 army %d; picture %d armies 0/3 %08X %08X",
-                       panel, type_army, list_army, pic ? at<int>(pic, 4) : -1,
-                       pic ? at<uint32_t>(pic, 0x398) : 0, pic ? at<uint32_t>(pic, 0x398 + 24) : 0);
-        }
-    }
 }
 
 // World_GetMouseTipText: over a unit of the list with a limit or a time the tip, the unit's name

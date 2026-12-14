@@ -486,25 +486,10 @@ void match_bar_colours() {
     if (!mp_on()) return;
     uint8_t* icons = vid_by_number(STATE_BAR_PICTURES[0]);
     if (!icons) return;
-    const int local = local_army();
-    const int shows = army_shows(local) & 3;
-    const Gamma gamma = local_bar_gamma();
-    const uint32_t before0 = at<uint32_t>(icons, 0x398), before3 = at<uint32_t>(icons, 0x398 + 24);
     for (int s = 1; s <= 3; ++s) {
         uint8_t* v = s == 1 ? icons : interface_vid(STATE_BAR_PICTURES[0], s);
         if (!v || (v == icons && s > 1)) continue;
         paint_state_bar_picture(v);
-    }
-    const uint32_t after0 = at<uint32_t>(icons, 0x398), after3 = at<uint32_t>(icons, 0x398 + 24);
-    static int logged_shows = -1;
-    static bool logged_mismatch = false;   // a write that did not take: once
-    const bool mismatch = after0 != gamma.darken || after3 != gamma.darken;
-    if (logged_shows != shows || (mismatch && !logged_mismatch)) {
-        logged_shows = shows;
-        logged_mismatch = logged_mismatch || mismatch;
-        patch::log("mp icons: nvid %d flags %04X; army %d shows %d value %08X -> %08X/%08X; army 0 %08X -> %08X, army 3 %08X -> %08X",
-                   at<int>(icons, 4), at<uint16_t>(icons, 0x2a0), local, shows, BAR_GAMMA[shows], gamma.darken, gamma.brighten,
-                   before0, after0, before3, after3);
     }
 }
 
