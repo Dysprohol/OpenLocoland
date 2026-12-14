@@ -16,8 +16,11 @@ keep so that this stays true are in `docs/dev/determinism-rules.md`.
 ## 1. Starting a match
 
 The main menu's MULTIPLAYER page asks first for the way, LOCAL NETWORK or INTERNET, then has two pages of its own
-for it. This document is the local network's; INTERNET starts the same match through a code and a relay instead of
-an address and a port.
+for it. Both start the same match: the two games agree on a match key in the menu (section 2), start again, and
+prove that key to each other on the match's own connection (section 3). The ways differ in what the key comes from
+and where the games meet: on a local network from a password, the joiner connecting to the host's port; through the
+internet from a code, both connecting out to a meeting server (a magic-wormhole Mailbox server), then to a relay (a
+Transit Relay).
 
 **HOST GAME.** The host chooses:
 - a password, 10 to 32 printable characters;
@@ -37,9 +40,15 @@ the password. When the joining fails, the page says why: a wrong password; nobod
 is not a hosted game; another version of the game; the joiner does not have the map or has another copy of it;
 the host did not prove it knows the password.
 
+**Through the internet.** Both players choose the same game server from the list - the game's own three
+(`wormhole.cpp`, `DEFAULT_SERVERS`) or `OpenLocoland.json`'s `wormholeServers`. HOST GAME asks for the map, speed and
+money, then shows a one-use JOIN CODE: the server's nameplate and twelve random signs, for example
+`7/K3XM/9TQ4/H7WB`. The joiner types that code into JOIN GAME. A failed meeting spends the code; after three failed
+meetings the hosting ends and the host starts again. Neither game listens on a port.
+
 When both sides agree, both games start again into the match (`restart_args`) with the map, the army, the seed,
-the speed, the money and the match key on the command line (section 3). When the match ends, both start again at
-the MULTIPLAYER page, which shows how it ended (`--mp-back`).
+the speed and the money on the command line and the match key in the new game's environment (section 3). When the
+match ends, both start again at the MULTIPLAYER page, which shows how it ended (`--mp-back`).
 
 ## 2. The menu's handshake (protocol OL-LAN 5)
 
@@ -133,19 +142,43 @@ match key = HMAC-SHA256(K, "OL-LAN-5 match")
   and one that hosts answers `ERROR protocol` to a HELLO of 5.
   Both pages then say the other has another version of the game.
 
+### Through the internet
+
+The games meet through a Mailbox server and then send the match through a Transit Relay (`wormhole.cpp`). The
+Mailbox server passes phase messages between the players; the relay passes the encrypted match records. Each game
+connects out, and neither server needs a game password or the JOIN CODE. The initial phases are:
+
+```
+sid       each side sends a random 16-byte nonce
+pake      each side sends its 32-byte CPace message
+version   the games prove the key and compare their versions
+0         the host sends SETTINGS; the joiner answers READY
+```
+
+The CPace session id is the two nonces in a deterministic order, so a recorded exchange cannot be reused for a
+different meeting. CPace's messages and the nonces are visible to the Mailbox server, but the code is not sent and
+the transcript gives the server no offline check for code guesses. The match key is then derived from CPace and
+the two games prove it before accepting the relay connection. The relay sees the players' addresses, the token,
+and message sizes and timing; it cannot read or change match records without detection. With a plain `tcp://`
+relay, someone on the route can steal a token and prevent a match from starting, but cannot read the match.
+
 ## 3. The match connection
 
-The restarted games get `--mp-host <port>` (the host) or `--mp-join <host:port>` (the joiner), `--mp-army`,
-`--mp-seed`, `--mp-speed` and `--mp-money`; the match key (64 hex) goes in the environment the new game inherits,
+On a local network the restarted games get `--mp-host <port>` (the host) or `--mp-join <host:port>` (the joiner).
+Through the internet they get `--mp-relay-host <relay>` or `--mp-relay-join <relay>`; both connect out to the
+Transit Relay. Both ways also pass `--mp-army`, `--mp-seed`, `--mp-speed` and `--mp-money`; the match key (64 hex)
+goes in the environment the new game inherits,
 `LOCOFIX_MP_KEY`, which it reads and clears at once (the menu's game clears its own copy once the new game has
 started). Not on the command line, which the system keeps in its records of started processes and the Task Manager
 shows; programs of the same user can read a process's environment as they can its command line, only the key is
 there for a moment now (`--mp-key <64 hex>` still gives it by hand or from a tool). The password and K stay in the menu's
 process.
 
-The host's game listens on the same port; the joiner's game connects, retrying for up to 120 s while the host's
-game loads. Before anything else the two prove the match key to each other and agree on the keys of the connection
-(binary). Each side makes an X25519 key pair (RFC 7748, `x25519.h`) for this connection alone, its private key from
+On a local network the host listens on the chosen port and the joiner connects, retrying for up to 120 s while the
+host's game loads. Through the internet both games connect to the relay using a token derived from the match key;
+the relay pairs the two connections and passes bytes between them. Before anything else the two prove the match
+key to each other and agree on the keys of the connection (binary). Each side makes an X25519 key pair (RFC 7748,
+`x25519.h`) for this connection alone, its private key from
 `BCryptGenRandom`:
 
 ```
@@ -234,16 +267,33 @@ So an edited text in one of these copies that would steer logic passes the hands
 has such texts. A new pack copy of another script would be compared only through its logic too; one with a text that
 steers the match would pass unseen.
 
-**What the protection gives and does not give.** The password is never sent, and a recorded handshake cannot be
-replayed. Both sides know the other knows the password before any setting is taken, the joiner proving first, and
-the match connection accepts only the two games of that handshake. Everything after the proofs - the menu's
-settings, the match's orders, hashes and chat - is encrypted and authenticated, and has forward secrecy: the keys
-and the match key come from X25519 secrets, so a recording cannot be read later even by one who learns the password;
-only one who knows the password while the games connect (an active man in the middle) could put keys of their own
-in. Not protected: someone who records a successful menu handshake (or a fake host that gets a proof_J) can guess
-passwords offline against the proofs, so a long password is the defence - it is what keeps such a man in the middle
-out; the game's version goes in the clear; the match key is on the processes' command lines and in
-`logs\LocoFix.log`.
+**What the protection gives and does not give** (both ways; where they differ, each is named).
+
+Gives:
+- The LAN password and the internet JOIN CODE are never sent. CPace gives no offline test for guesses from a
+  recorded handshake. A listener, including either internet server, learns nothing to try later.
+- A false LAN joiner gets at most three wrong-password attempts per hosting; the third stops hosting. An internet
+  code is used for one meeting, and three failed meetings stop hosting. The host proves the key before accepting
+  settings, and the match connection accepts only the two games that prove the same key.
+- Settings, orders, state hashes and chat are encrypted and authenticated between the two games. The Mailbox
+  server and relay are trusted for availability, not for confidentiality or integrity.
+- Forward secrecy: the menu agreement uses fresh random values, and every match connection uses fresh X25519
+  keys. Later knowledge of the password or code does not decrypt a recording with today's cryptography.
+- The match key is passed to the restarted game in `LOCOFIX_MP_KEY`, read and cleared at startup; it is not on the
+  command line or in `logs\LocoFix.log`. Another program running as the same user could read the environment while
+  the key is present.
+
+Does not give:
+- A weak LAN password can still be guessed in three tries. The internet code is random and has 31^12
+  possibilities.
+- This is not post-quantum protection: a future attacker able to compute discrete logarithms could test a guess
+  against a recorded CPace exchange. The twelve-sign code makes that impractical today; a LAN password should
+  still be hard to guess.
+- Who plays with whom is not hidden. On a LAN, the handshake messages and game version are visible to listeners;
+  through the internet, servers see the players' addresses, the nameplate and the sizes and timing of messages.
+- A server or network attacker can delay, refuse or end a match. A match can be denied, not read or steered without
+  detection. The other player's game is also taken at its word: Hello hashes detect different installations, not a
+  deliberately modified game that lies about its hashes.
 
 **While the first connection is made** (`first_connection`: `connect_peer` and the handshake) the game stands in
 its level's first step - waiting for the other player at the relay or on the port takes up to 120 s. That work runs
