@@ -3282,6 +3282,13 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       every side, as in a local game. The game's scripts are not changed: in a local game armyside.lgc still does
       it, and in a match there is no such line. Seen by the maintainer in play (red player, this machine): red icons
       in the bar and in the build list.
+  340. Network match: a click on the waiting page's join code copies it (`lan.cpp` `EX_COPY`, `game/maps/menu.lgc.patch`
+      `LanCopyCode`, the note `LanJoinCopied` in every pack), with the mouse over it as over the page's buttons.
+      The number was 239, which the game's `export.lgc` declares as the engine's `BreakTrain`: any map's script
+      calling `BreakTrain` would have got the copy instead, silently. `tools\test_script_externs.py` found it in CI
+      (the hook's constant was not named `EXTERN_...`, so the test saw only the script's declaration); it is 78 now,
+      which `export.lgc` does not declare. The 239-254 range is the engine's own; the comment in `lan.cpp` says so.
+      Checked by the maintainer in play (the click copies the code) and by `test_script_externs.py`.
   Every fix checks the expected bytes; when something doesn't match, it skips the fix and
   writes the reason to `logs\LocoFix.log` of the game folder. The library works only with the exe
   from 2003-10-07 (date in the PE header).

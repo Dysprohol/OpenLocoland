@@ -12,9 +12,9 @@
 //     desync - the game starts again at the main menu with `--mp-back <text>`: the MULTIPLAYER page shows how it ended.
 //
 // The menu's script (game/maps/menu.lgc.patch) works through these functions (Script_CallExtern, restart.cpp hands
-// them here). Their numbers are ones the game's export.lgc never names, not even in a comment - 240-254 are the
-// engine's own (FirstTrain, NextTrain, SetMoney ...), and a number of ours takes the engine's function from every
-// script:
+// them here). Their numbers are ones the game's export.lgc never names, not even in a comment - 239-254 are the
+// engine's own (BreakTrain, FirstTrain, SetMoney ...), and a number of ours takes the engine's function from every
+// script (the 239 LanCopyCode had was the engine's BreakTrain; tools\test_script_externs.py found it):
 //
 //   extern LanState() 189;                          // LAN_* below
 //   extern LanText(int what) 190;                   // TEXT_* below
@@ -33,6 +33,7 @@
 //   extern LanHostNet(int map, int speed, int money, int server) 151;   // HOST GAME through the internet (below), on
 //                                                   // the list's game server 1..n: 1 when it starts
 //   extern LanJoinNet(string code, int server) 149; // JOIN GAME through the internet; 0: LanText(0) says why
+//   extern LanCopyCode() 78;                        // the join code on the clipboard, with a note to the player
 //
 // A match through the internet: neither game listens. The host's game takes a code
 // from a magic-wormhole Mailbox server ("7/K3XM/9TQ4": the server's number and eight random signs of the game's,
@@ -1502,7 +1503,7 @@ void test_thread(std::string spec) {
 // restart.cpp's Script_CallExtern hook: the numbers above.
 enum {
     EX_STATE = 189, EX_TEXT = 190, EX_HOST = 191, EX_JOIN = 186, EX_CANCEL = 187, EX_MAPS = 93, EX_MAP = 219, EX_START = 94,
-    EX_FOCUS = 91, EX_FIELD = 92, EX_HOST_NET = 151, EX_JOIN_NET = 149, EX_COPY = 239,
+    EX_FOCUS = 91, EX_FIELD = 92, EX_HOST_NET = 151, EX_JOIN_NET = 149, EX_COPY = 78,
 };
 bool lan_extern(uint8_t* world, int function) {
     switch (function) {

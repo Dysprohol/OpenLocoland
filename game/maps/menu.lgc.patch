@@ -1020,7 +1020,7 @@
 +extern LanStart() 94;
 +extern LanHostNet(int map,int speed,int money,int server) 151;
 +extern LanJoinNet(string code,int server) 149;
-+extern LanCopyCode() 239;   // the join code on the clipboard, with a note to the player
++extern LanCopyCode() 78;   // the join code on the clipboard, with a note to the player (239 is the engine's BreakTrain)
 +#define MP_MAIN      0
 +#define MP_HOST      1
 +#define MP_WAIT      2
