@@ -429,6 +429,32 @@ void install_draw_army() {
 
 }  // namespace
 
+// The state bar's icons in a network match (VID 455): the bar's slots are army 0's look and the factory's
+// list of what it can build army 3's, and the engine reads both armies' colours off this one picture
+// (armyside.lgc's SetPlayerSide lights 455's armies 0 and 3 in the player's colour for a local game of
+// another side; the queue, army 1, keeps the game's yellow and a unit that cannot be built, army 2, stays
+// untinted). A red player in a match is army 1, not the single game's army 0, so the picture kept the
+// game's green: light the same two armies in the colour the local army shows, as the local game of that
+// side has them. Called before the bar's bigger copies are made (status_bar.cpp show_bar:
+// interface_copy_colours copies these armies to them).
+void match_bar_colours() {
+    if (!mp_on()) return;
+    uint8_t* icons = vid_by_number(455);
+    if (!icons) return;
+    static const uint32_t BAR_GAMMA[4] = {0x1FF351, 0xEF4848, 0xE7E750, 0x1E450F};   // armyside.lgc's bar_gamma
+    const int local = local_army();
+    const int shows = army_shows(local) & 3;
+    Gamma gamma = {0, 0};
+    army_gamma_from_script(BAR_GAMMA[shows], gamma.darken, gamma.brighten);
+    static int logged = -1;
+    if (logged != shows) {
+        logged = shows;
+        patch::log("mp: the state bar's icons (VID 455, armies 0 and 3) in army %d's colour - the local army %d shows %d",
+                   shows, local, shows);
+    }
+    for (unsigned army : {0u, 3u}) sprite_set_gamma(icons, nullptr, &gamma, army);
+}
+
 // The army (0-3) whose colours Graphics_DrawVid draws the next pictures in, -1 each VID's own default (the engine's);
 // returns the one set before.
 int draw_vid_army(int army) {
