@@ -77,6 +77,8 @@
 #include <unordered_map>
 
 bool mp_on();   // mp.cpp: the network mode (the local army is then World.army, +0x21c)
+uint8_t* interface_vid(int nvid, int scale);   // interface_scale.cpp: the picture's copy at a bigger scale
+int interface_nvid(int nvid, int scale);       // ...and the number that copy has (nvid when it has none)
 #include <unordered_set>
 
 namespace {
@@ -429,30 +431,93 @@ void install_draw_army() {
 
 }  // namespace
 
-// The state bar's icons in a network match (VID 455): the bar's slots are army 0's look and the factory's
-// list of what it can build army 3's, and the engine reads both armies' colours off this one picture
-// (armyside.lgc's SetPlayerSide lights 455's armies 0 and 3 in the player's colour for a local game of
-// another side; the queue, army 1, keeps the game's yellow and a unit that cannot be built, army 2, stays
-// untinted). A red player in a match is army 1, not the single game's army 0, so the picture kept the
-// game's green: light the same two armies in the colour the local army shows, as the local game of that
-// side has them. Called before the bar's bigger copies are made (status_bar.cpp show_bar:
+// ---- the state bar's picture (VID 455) ----
+//
+// One image whose four armies are the game's four looks, not four sides (setarmygamma.lgc's menu_gamma):
+// 0 the bar's own, 1 the factory queue's yellow, 2 a unit that cannot be built, 3 the build choice. The
+// looks that mean "the player's side" take that side's colour and the queue and the untinted stay the
+// game's - a local game of another side gets exactly that from armyside.lgc's SetPlayerSide (455's armies
+// 0 and 3 = bar_gamma[side]). In a network match the turn is World.army's (local_army below), so the same
+// rows are painted for it here; as everywhere else in this file the colour is the one the local army
+// shows, so a match of any side and a local game of any side go through the same entries. A picture that
+// wears a side later is one number in STATE_BAR_PICTURES, a look that takes the side one in
+// STATE_BAR_SIDE_ARMIES.
+const int STATE_BAR_PICTURES[] = {455};
+const unsigned STATE_BAR_SIDE_ARMIES[] = {0, 3};
+// armyside.lgc's bar_gamma: the normal look of each side (green, red, yellow, black).
+const uint32_t BAR_GAMMA[4] = {0x1FF351, 0xEF4848, 0xE7E750, 0x1E450F};
+
+static Gamma local_bar_gamma() {
+    Gamma gamma = {0, 0};
+    army_gamma_from_script(BAR_GAMMA[army_shows(local_army()) & 3], gamma.darken, gamma.brighten);
+    return gamma;
+}
+
+// One picture's armies that show the local side, in the colour it shows. The type's own slot 7 as the
+// script's SetVid goes (editor_edit.cpp set_vid_gamma) paints a palette, and the shift is kept in
+// armyGamma too: a picture without per-army palettes (VID 455, imageFlags 0x21) gets nothing from
+// SpriteVid_SetGamma's palette branch (re/c/0044c000.c:2711 needs imageFlags 8), yet SpriteVid_Draw adds
+// obj->vid->armyGamma[the drawing object's army] to its pixels (re/c/0044c000.c:3262).
+void paint_state_bar_picture(uint8_t* picture) {
+    if (!picture) return;
+    const Gamma gamma = local_bar_gamma();
+    using VidSetGamma_t = void(__fastcall*)(uint8_t* vid, void* edx, const Gamma* gamma, unsigned army);
+    for (unsigned army : STATE_BAR_SIDE_ARMIES) {
+        const int offset = V_ARMY_GAMMA + 8 * static_cast<int>(army);
+        if (same(at<Gamma>(picture, offset), gamma)) continue;
+        reinterpret_cast<VidSetGamma_t>(at<void**>(picture, 0)[7])(picture, nullptr, &gamma, army);
+        at<Gamma>(picture, offset) = gamma;
+    }
+}
+
+// Is this picture one the state bar draws (VID 455 or the interface scale's copy of it)?
+bool is_state_bar_picture(int nvid) {
+    for (int picture : STATE_BAR_PICTURES) {
+        if (nvid == picture) return true;
+        for (int s = 2; s <= 3; ++s)
+            if (nvid == interface_nvid(picture, s)) return true;
+    }
+    return false;
+}
+
+// The shared picture and its bigger copies, before the bar's copies are made (status_bar.cpp show_bar:
 // interface_copy_colours copies these armies to them).
 void match_bar_colours() {
     if (!mp_on()) return;
-    uint8_t* icons = vid_by_number(455);
+    uint8_t* icons = vid_by_number(STATE_BAR_PICTURES[0]);
     if (!icons) return;
-    static const uint32_t BAR_GAMMA[4] = {0x1FF351, 0xEF4848, 0xE7E750, 0x1E450F};   // armyside.lgc's bar_gamma
     const int local = local_army();
     const int shows = army_shows(local) & 3;
-    Gamma gamma = {0, 0};
-    army_gamma_from_script(BAR_GAMMA[shows], gamma.darken, gamma.brighten);
-    static int logged = -1;
-    if (logged != shows) {
-        logged = shows;
-        patch::log("mp: the state bar's icons (VID 455, armies 0 and 3) in army %d's colour - the local army %d shows %d",
-                   shows, local, shows);
+    const Gamma gamma = local_bar_gamma();
+    const uint32_t before0 = at<uint32_t>(icons, 0x398), before3 = at<uint32_t>(icons, 0x398 + 24);
+    for (int s = 1; s <= 3; ++s) {
+        uint8_t* v = s == 1 ? icons : interface_vid(STATE_BAR_PICTURES[0], s);
+        if (!v || (v == icons && s > 1)) continue;
+        paint_state_bar_picture(v);
     }
-    for (unsigned army : {0u, 3u}) sprite_set_gamma(icons, nullptr, &gamma, army);
+    const uint32_t after0 = at<uint32_t>(icons, 0x398), after3 = at<uint32_t>(icons, 0x398 + 24);
+    static int logged_shows = -1;
+    static bool logged_mismatch = false;   // a write that did not take: once
+    const bool mismatch = after0 != gamma.darken || after3 != gamma.darken;
+    if (logged_shows != shows || (mismatch && !logged_mismatch)) {
+        logged_shows = shows;
+        logged_mismatch = logged_mismatch || mismatch;
+        patch::log("mp icons: nvid %d flags %04X; army %d shows %d value %08X -> %08X/%08X; army 0 %08X -> %08X, army 3 %08X -> %08X",
+                   at<int>(icons, 4), at<uint16_t>(icons, 0x2a0), local, shows, BAR_GAMMA[shows], gamma.darken, gamma.brighten,
+                   before0, after0, before3, after3);
+    }
+}
+
+// The pictures the state bar's slots draw: a level's own 455 need not be the shared one match_bar_colours
+// painted, and a panel change builds the list's objects with the interface scale's copies.
+void match_bar_icons(uint8_t* const* items, int count) {
+    if (!mp_on() || !items) return;
+    for (int i = 0; i < count; ++i) {
+        uint8_t* icon = items[i];
+        if (!icon) continue;
+        uint8_t* pic = at<uint8_t*>(icon, 0x1c);
+        if (pic && is_state_bar_picture(at<int>(pic, 4))) paint_state_bar_picture(pic);
+    }
 }
 
 // The army (0-3) whose colours Graphics_DrawVid draws the next pictures in, -1 each VID's own default (the engine's);

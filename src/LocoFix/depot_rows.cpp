@@ -67,6 +67,8 @@
 int interface_scale();                          // interface_scale.cpp
 int interface_choose_scale();
 void interface_copy_colours(int scale);
+void match_bar_colours();                       // army_colours.cpp: a match's bar icons in the local army's colour
+void match_bar_icons(uint8_t* const* items, int count);   // ...the pictures the bar's slots draw
 uint8_t* interface_vid(int nvid, int scale);
 void* zoom_view_layout_begin();                 // zoom_view.cpp: the window's layout under a zoom
 void zoom_view_layout_end(void* token);
@@ -178,8 +180,15 @@ void log_panel_icons(void* player, int panel) {
     const int list_army = items && count > FIRST_ICON && items[FIRST_ICON] ? army_of(items[FIRST_ICON]) : -1;
     uint8_t* icons = vid_by_number(455);
     const uint32_t* gamma = icons ? reinterpret_cast<const uint32_t*>(icons + 0x398) : nullptr;
-    patch::log("mp bar: panel %d with %d objects; icon 23 army %d, icon 80 army %d; VID 455 armies 0/3: %08X %08X",
-               panel & ~0x10, count, type_army, list_army, gamma ? gamma[0] : 0, gamma ? gamma[6] : 0);
+    uint8_t* icon23 = items && count > FIRST_TYPE_ICON ? items[FIRST_TYPE_ICON] : nullptr;
+    uint8_t* icon80 = items && count > FIRST_ICON ? items[FIRST_ICON] : nullptr;
+    uint8_t* pic23 = icon23 ? at<uint8_t*>(icon23, 0x1c) : nullptr;   // the picture the slot draws
+    uint8_t* pic80 = icon80 ? at<uint8_t*>(icon80, 0x1c) : nullptr;
+    patch::log("mp bar: panel %d with %d objects; icon 23 army %d (picture %d %04X), icon 80 army %d (picture %d %04X); "
+               "VID 455 armies 0/3: %08X %08X",
+               panel & ~0x10, count, type_army, pic23 ? at<int>(pic23, 4) : -1,
+               pic23 ? at<uint16_t>(pic23, 0x2a0) : 0, list_army, pic80 ? at<int>(pic80, 4) : -1,
+               pic80 ? at<uint16_t>(pic80, 0x2a0) : 0, gamma ? gamma[0] : 0, gamma ? gamma[6] : 0);
 }
 int bar_count(void* player) { return at<int>(player, 0x18); }
 uint8_t** bar_items(void* player) { return at<uint8_t**>(player, 0x20); }
@@ -674,6 +683,7 @@ void set_panel_laid_out(void* player, void* edx, int panel) {
     if (g_menu.player == player) g_menu = Menu();   // the engine takes the bar back to its 80 objects
     const int wanted = panel & ~0x10;
     const bool list = wanted == PANEL_DEPOT_LIST || wanted == PANEL_DEPOT_QUEUE;
+    match_bar_colours();   // a match's icons in the local army's colour, the picture made again for the panel
     // With no bar (hidden with TAB, a factory clicked) Player_SetPanel(2) builds the bar itself (Player vtable
     // slot 7, status_bar.cpp) and then the list in the same call: the scale is the one that bar will get.
     const int s = list && bar_count(player) == 0 ? interface_choose_scale() : interface_scale();
@@ -775,6 +785,25 @@ void __fastcall update_state_bar(void* player, void* edx, void* mouse) {
     }
     g_update_state_bar(player, edx, mouse);
     if (menu_valid(player)) refresh_menu(player);
+    if (mp_on()) match_bar_icons(bar_items(player), bar_count(player));   // the icons' own pictures (army_colours.cpp)
+    // diagnostic: the armies the engine leaves on the bar's icons each frame (until the colours are confirmed)
+    if (mp_on()) {
+        static int last_panel = -2, last_type = -2, last_list = -2;
+        const int count = bar_count(player);
+        uint8_t** items = count > FIRST_TYPE_ICON ? bar_items(player) : nullptr;
+        const int type_army = items && items[FIRST_TYPE_ICON] ? army_of(items[FIRST_TYPE_ICON]) : -1;
+        const int list_army = items && count > FIRST_ICON && items[FIRST_ICON] ? army_of(items[FIRST_ICON]) : -1;
+        const int panel = panel_of(player);
+        if (panel != last_panel || type_army != last_type || list_army != last_list) {
+            last_panel = panel;
+            last_type = type_army;
+            last_list = list_army;
+            uint8_t* pic = items && items[FIRST_TYPE_ICON] ? at<uint8_t*>(items[FIRST_TYPE_ICON], 0x1c) : nullptr;
+            patch::log("mp bar updated: panel %d, icon 23 army %d, icon 80 army %d; picture %d armies 0/3 %08X %08X",
+                       panel, type_army, list_army, pic ? at<int>(pic, 4) : -1,
+                       pic ? at<uint32_t>(pic, 0x398) : 0, pic ? at<uint32_t>(pic, 0x398 + 24) : 0);
+        }
+    }
 }
 
 // World_GetMouseTipText: over a unit of the list with a limit or a time the tip, the unit's name
