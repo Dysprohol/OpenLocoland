@@ -3289,6 +3289,13 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       (the hook's constant was not named `EXTERN_...`, so the test saw only the script's declaration); it is 78 now,
       which `export.lgc` does not declare. The 239-254 range is the engine's own; the comment in `lan.cpp` says so.
       Checked by the maintainer in play (the click copies the code) and by `test_script_externs.py`.
+  341. Network match: LAN passwords and internet join codes agree on CPace with fresh session nonces; internet codes
+      have twelve signs. Three wrong LAN passwords stop hosting, internet hosting stops after three failed meetings,
+      and each recovered match connection gets its own key. The match Hello also verifies which side sent it. The
+      protocol stays at 9, which combines this with the integration's protocol-8 resume and world-picture checks.
+      Checked locally in the Windows Sandbox rig: en/pl LAN match, random orders, forced disconnect at step 1500,
+      and a failed first reconnect proof; both sides resumed and all 8,956 compared steps matched. CI build and
+      tests passed.
   342. Network match: the copied join code comes with the game server's name, a line each, and the code's field takes
       the code out of a pasted page (Yeriyahu's advice in #30: paste the code alone, the host's two lines as they
       are, or a full phrase - "Destiny by Least Authority : 7/K3XM/9TQ4/H7WB"). `LanCopyCode` puts
@@ -3297,13 +3304,6 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       it, else with the first line as before. No server is chosen and no joining starts: the player still picks the
       server and presses JOIN GAME. The other fields keep the first line. The note to the player (`LanJoinCopied`)
       stays the same text in every pack. Checked by reading; not seen in play yet.
-  341. Network match: LAN passwords and internet join codes agree on CPace with fresh session nonces; internet codes
-      have twelve signs. Three wrong LAN passwords stop hosting, internet hosting stops after three failed meetings,
-      and each recovered match connection gets its own key. The match Hello also verifies which side sent it. The
-      protocol stays at 9, which combines this with the integration's protocol-8 resume and world-picture checks.
-      Checked locally in the Windows Sandbox rig: en/pl LAN match, random orders, forced disconnect at step 1500,
-      and a failed first reconnect proof; both sides resumed and all 8,956 compared steps matched. CI build and
-      tests passed.
   Every fix checks the expected bytes; when something doesn't match, it skips the fix and
   writes the reason to `logs\LocoFix.log` of the game folder. The library works only with the exe
   from 2003-10-07 (date in the PE header).
