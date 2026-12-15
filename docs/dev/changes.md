@@ -3289,6 +3289,14 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       (the hook's constant was not named `EXTERN_...`, so the test saw only the script's declaration); it is 78 now,
       which `export.lgc` does not declare. The 239-254 range is the engine's own; the comment in `lan.cpp` says so.
       Checked by the maintainer in play (the click copies the code) and by `test_script_externs.py`.
+  341. Network match: the copied join code comes with the game server's name, a line each, and the code's field takes
+      the code out of a pasted page (Yeriyahu's advice in #30: paste the code alone, the host's two lines as they
+      are, or a full phrase - "Destiny by Least Authority : 7/K3XM/9TQ4/H7WB"). `LanCopyCode` puts
+      `server name\r\ncode` on the clipboard; Ctrl+V in the code field (focus 4, `field_wndproc`, `code_in_line`)
+      scans the pasted lines for the first part `wormhole_key::code_of` reads as a code and fills the field with
+      it, else with the first line as before. No server is chosen and no joining starts: the player still picks the
+      server and presses JOIN GAME. The other fields keep the first line. The note to the player (`LanJoinCopied`)
+      stays the same text in every pack. Checked by reading; not seen in play yet.
   341. Network match: LAN passwords and internet join codes agree on CPace with fresh session nonces; internet codes
       have twelve signs. Three wrong LAN passwords stop hosting, internet hosting stops after three failed meetings,
       and each recovered match connection gets its own key. The match Hello also verifies which side sent it. The

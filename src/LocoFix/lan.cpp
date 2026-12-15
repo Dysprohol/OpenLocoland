@@ -33,7 +33,8 @@
 //   extern LanHostNet(int map, int speed, int money, int server) 151;   // HOST GAME through the internet (below), on
 //                                                   // the list's game server 1..n: 1 when it starts
 //   extern LanJoinNet(string code, int server) 149; // JOIN GAME through the internet; 0: LanText(0) says why
-//   extern LanCopyCode() 78;                        // the join code on the clipboard, with a note to the player
+//   extern LanCopyCode() 78;                        // the game server's name and the join code on the clipboard, a
+//                                                   // line each, with a note to the player
 //
 // A match through the internet: neither game listens. The host's game takes a code
 // from a magic-wormhole Mailbox server ("7/K3XM/9TQ4/H7WB": the server's number and twelve random signs of the game's,
@@ -46,7 +47,10 @@
 // The fields are LocoFix's, not the script's: the engine turns keys into GetKey's codes with arrows and
 // signs on the same numbers ('(' is VK_DOWN), and has no clipboard. While a field has the focus, the game
 // window's key presses that make a character (ToAscii, printable ASCII) go into it and not to the game,
-// Backspace takes one out, Ctrl+V pastes; Enter, Esc, Tab and the arrows still reach the script.
+// Backspace takes one out, Ctrl+V pastes; Enter, Esc, Tab and the arrows still reach the script. A click on
+// the waiting page's code puts the game server's name and the code on the clipboard, a line each; the code's
+// field takes the code out of what is pasted (a line of its own, or a full phrase that has it), so the two lines
+// go in as they are and nothing else (no server is chosen, no joining starts).
 //
 // LOCOFIX_LAN_TEST (tests, no menu needed): "host:<port>:<password>:<map>:<speed>[:<money>]",
 // "nethost:<map>:<speed>[:<money>]" (through the internet: its code goes to LocoFix.log as "lan test: code ...") or
@@ -1426,6 +1430,21 @@ void field_add(const std::string& t) {
     }
 }
 
+// The code in a line of what was pasted: a line of its own, or a full phrase ("Destiny by Least Authority :
+// 7/K3XM/9TQ4/H7WB") - the part wormhole_key::code_of reads as a code (digits, then three groups of four signs,
+// '/', '-' or spaces between them).
+std::string code_in_line(const std::string& line) {
+    for (size_t i = 0; i < line.size(); ++i) {
+        if (line[i] < '0' || line[i] > '9') continue;
+        const size_t longest = (std::min)(line.size() - i, wormhole_key::MAX_CODE);
+        for (size_t n = longest; n >= 13; --n) {   // the shortest code: 1 digit and 3 * 4 signs
+            const std::string code = wormhole_key::code_of(line.substr(i, n));
+            if (!code.empty()) return code;
+        }
+    }
+    return "";
+}
+
 // The game window's keys for the fields (see LanFocus above).
 LRESULT CALLBACK field_wndproc(HWND window, UINT m, WPARAM w, LPARAM l) {
     if (m == WM_KEYDOWN && g_focus >= 1 && g_focus <= 4) {
@@ -1435,12 +1454,26 @@ LRESULT CALLBACK field_wndproc(HWND window, UINT m, WPARAM w, LPARAM l) {
             if (OpenClipboard(nullptr)) {
                 if (HANDLE h = GetClipboardData(CF_TEXT))
                     if (const char* p = static_cast<const char*>(GlobalLock(h))) {
-                        text.assign(p, strnlen(p, 256));
+                        text.assign(p, strnlen(p, 1024));
                         GlobalUnlock(h);
                     }
                 CloseClipboard();
             }
-            field_add(trim(text.substr(0, text.find_first_of("\r\n"))));
+            const std::string first = trim(text.substr(0, text.find_first_of("\r\n")));
+            if (g_focus == 4) {   // the join code's field: a pasted page (the server's name, then the code) gives the code
+                for (size_t start = 0; start <= text.size();) {
+                    const size_t end = text.find_first_of("\r\n", start);
+                    const std::string line = trim(text.substr(start, end == std::string::npos ? std::string::npos : end - start));
+                    const std::string code = code_in_line(line);
+                    if (!code.empty()) {
+                        field_add(code);
+                        return 0;
+                    }
+                    if (end == std::string::npos) break;
+                    start = end + 1;
+                }
+            }
+            field_add(first);
             return 0;
         }
         if (w == VK_BACK) {
@@ -1586,20 +1619,25 @@ bool lan_extern(uint8_t* world, int function) {
         break;
     }
     case EX_CANCEL: cancel(); break;
-    case EX_COPY: {   // the waiting page's code row clicked: the code on the clipboard, a note to the player
-        std::string code;
+    case EX_COPY: {   // the waiting page's code row clicked: the server's name and the code on the clipboard
+        std::string code, server_name;
         if (hosting_net()) {
             const auto g = current();
             std::lock_guard<std::mutex> l(g->mu);
-            if (g->state == LAN_HOSTING && !g->addresses.empty()) code = g->addresses[0];
+            if (g->state == LAN_HOSTING && !g->addresses.empty()) {
+                code = g->addresses[0];
+                server_name = g->server.name;
+            }
         }
+        // The name first, as the page shows it above the code: the other player sees where the code goes.
+        const std::string text = server_name.empty() ? code : server_name + "\r\n" + code;
         bool copied = false;
         HWND window = *reinterpret_cast<HWND*>(world + 0x214);
         if (!code.empty() && OpenClipboard(window)) {
                 EmptyClipboard();
-                if (HGLOBAL mem = GlobalAlloc(GMEM_MOVEABLE, code.size() + 1)) {
+                if (HGLOBAL mem = GlobalAlloc(GMEM_MOVEABLE, text.size() + 1)) {
                     char* p = static_cast<char*>(GlobalLock(mem));
-                    std::memcpy(p, code.c_str(), code.size() + 1);
+                    std::memcpy(p, text.c_str(), text.size() + 1);
                     GlobalUnlock(mem);
                     if (SetClipboardData(CF_TEXT, mem))
                         copied = true;
