@@ -151,6 +151,9 @@ std::vector<uint8_t> g_textures_of, g_stroke_textures;   // the texture painted 
 // a pixel whose colour has an object's baked shadow in it (1; shadow_bake.h, "baked shadows" below), and the stroke's copy
 std::vector<uint8_t> g_shaded, g_stroke_shaded;
 bool g_stroke = false;
+// the band's levels under each column as the stroke's picture shows them (band_levels of the GRID and of the light's, at
+// the last call of ground_relief; empty at a stroke's begin: the stroke's start GRID's)
+std::vector<float> g_band_drawn, g_band_drawn_lit;
 // The land: the ground's own colours, as the picture showed them when it was read and as the Paint
 // tool painted them since - not the Water tool's bed, which is the water's look, and not the relief's
 // shading -, in the picture's layout for the GRID it was read with (g_land_grid): the ground point x, y
@@ -1614,6 +1617,8 @@ void ground_stroke_begin() {
     const double began = ground_clock();
     paint_colours_forget();
     g_stroke = true;
+    g_band_drawn.clear();
+    g_band_drawn_lit.clear();
     g_stroke_shadows = false;
     g_stroke_pixels = g_pixels;
     g_stroke_heights = g_heights;
@@ -2292,22 +2297,70 @@ void ground_relief(const short* from, const short* to, int gw, int gh, int cx0, 
     const float map_h = static_cast<float>(gh) * 8;   // the ground's points are 0 <= y < map_h
     const int changed_x0 = cx0, changed_x1 = cx1;   // (rows_lo / rows_hi: of these columns)
     const bool last_row = cy1 >= gh - 1;   // the band takes its ground from the last row (Grid::band): drawn down to the frame
+    // The band's ground under a column follows the last row of BAND_REACH + BAND_SMOOTH cells either way (band_levels), and
+    // its heights between the middles and its light one cell more each: a change of the last row redraws the band's rows
+    // (the points past the map's last row, and the ground a band standing lower uncovers) in every column whose band's
+    // level changed since the last call, and 2 either way (`band_moved`), besides the changed cells and 2 either way.
+    // Redrawn over the changed columns and 2 either way only, the rest of the band kept the picture of the levels before,
+    // and was carried on as fine relief: vertical streaks in the band, one at every column a stroke had stopped at
+    // (2026-12-16). Every column 26 cells either way of the change cost a wave along the last row in the test rig 6 ms a
+    // frame against 1.9 (238 frames of a hard size-2 brush); the levels change in far fewer (in the relief's model in
+    // Python 45,424 columns drawn instead of 108,416, against 21,336 before the band was redrawn; the picture the same)
+    int edge_x0 = gw, edge_x1 = -1;   // the cells whose last row changed
+    if (last_row)
+        for (int c = (std::max)(0, cx0); c <= (std::min)(gw - 1, cx1); ++c)
+            if (!rows_hi || rows_hi[c] >= gh - 1) {
+                edge_x0 = (std::min)(edge_x0, c);
+                edge_x1 = (std::max)(edge_x1, c);
+            }
+    const bool band_redrawn = edge_x1 >= edge_x0;
+    if (g_band_drawn.size() != static_cast<size_t>(gw) || g_band_drawn_lit.size() != static_cast<size_t>(gw)) {   // the stroke's start
+        band_levels(from, gw, gh, g_band_drawn);
+        band_levels(land ? g_shade_start.data() : from, gw, gh, g_band_drawn_lit);
+    }
+    std::vector<uint8_t> band_moved;
+    int moved_x0 = gw, moved_x1 = -1;
+    if (band_redrawn) {
+        std::vector<float> now, now_lit;
+        band_levels(to, gw, gh, now);
+        band_levels(lit_for.z, gw, gh, now_lit);
+        band_moved.assign(static_cast<size_t>(gw), 0);
+        for (int c = 0; c < gw; ++c) {
+            const size_t i = static_cast<size_t>(c);
+            if (now[i] == g_band_drawn[i] && now_lit[i] == g_band_drawn_lit[i]) continue;
+            for (int k = (std::max)(0, c - 2); k <= (std::min)(gw - 1, c + 2); ++k) band_moved[static_cast<size_t>(k)] = 1;
+            moved_x0 = (std::min)(moved_x0, (std::max)(0, c - 2));
+            moved_x1 = (std::max)(moved_x1, (std::min)(gw - 1, c + 2));
+        }
+        g_band_drawn.swap(now);
+        g_band_drawn_lit.swap(now_lit);
+    }
     // the cells around the changed ones too: the heights between the middles and the light use them
     cx0 = (std::max)(0, cx0 - 2);
     cy0 = (std::max)(0, cy0 - 2);
     cx1 = (std::min)(gw - 1, cx1 + 2);
     cy1 = (std::min)(gh - 1, cy1 + 2);
+    const int x_lo = (std::min)(cx0, moved_x0), x_hi = (std::max)(cx1, moved_x1);   // the columns drawn
     int z_min = z_lo, z_max = z_hi, column_min = 1 << 20, column_max = -(1 << 20);
     for (int cy = 0; cy < gh; ++cy)
-        for (int cx = cx0; cx <= cx1; ++cx) {
+        for (int cx = x_lo; cx <= x_hi; ++cx) {
             const int a = from[cy * gw + cx], b = to[cy * gw + cx];
             column_min = (std::min)({column_min, a, b});
             column_max = (std::max)({column_max, a, b});
-            if (cy >= cy0 && cy <= cy1) {
+            if (cy >= cy0 && cy <= cy1 && cx >= cx0 && cx <= cx1) {
                 z_min = (std::min)({z_min, a, b});
                 z_max = (std::max)({z_max, a, b});
             }
         }
+    // and the band's ground under the columns drawn (Grid::band: between the last row's and the edge's level, each between
+    // two cells' middles): a band standing over every cell of the column began under the walk's first row, and its rows
+    // were never reached
+    for (int cx = (std::max)(0, x_lo - 1); cx <= (std::min)(gw - 1, x_hi + 1); ++cx) {
+        const int ea = from[(gh - 1) * gw + cx], eb = to[(gh - 1) * gw + cx];
+        const float la = band_level(from, gw, gh, cx * 8 + 4.0f), lb = band_level(to, gw, gh, cx * 8 + 4.0f);
+        column_min = (std::min)({column_min, ea, eb, floor_int((std::min)(la, lb))});
+        column_max = (std::max)({column_max, ea, eb, ceil_int((std::max)(la, lb))});
+    }
     // the screen rows where the changed ground showed or shows now
     // - and with the last row, every row down to the frame (the band, Grid::band). Drawn only down to the last row's own
     // ground, raised there it showed as a line - its edge - over the old band (the maintainer, 2026-12-11: "the bottom
@@ -2318,14 +2371,27 @@ void ground_relief(const short* from, const short* to, int gw, int gh, int cx0, 
     // (in single precision, 8 * floor((ya - 4.0001f) / 8) + 4 gave ya itself from 2060 down the map -
     // ya - 4.0001f rounds to 8k there - and the walk stood still: the editor hung on a tall map, issue #12)
     const int m_start = static_cast<int>(std::floor((y_start - 5) / 8.0));
-    // the old ground's own walk of a column: the ground point each screen row showed (its y; the
-    // rows from s_lo to the lowest any point of the walk can reach)
-    const int o_lo = s_lo, o_hi = y_start - column_min + 1;
+    // the old ground's own walk of a column: the ground point each screen row showed (its y) - every row a point the walk
+    // draws can have shown in the stroke's start picture (a point y_end .. y_start, its old level column_min ..
+    // column_max), from every old ground that can show in them (from y_old: ground further on shows under y_start -
+    // column_min). The frames of a drag draw what changed since the frame before against the stroke's start: ground
+    // an earlier frame moved has its old row outside this frame's rows, where the walk from y_start down to s_lo did
+    // not go - the row had no ground point (or the crest in front of y_start that hid it was never walked), the point
+    // was taken for one its old row did not show, and its depth was carried on from that one's, a whole wall's height
+    // that every later stroke kept (a pit dug by clicks and filled by a Shift+drag, the relief's column rewritten in
+    // Python: 6 to 16 px of level ground 62 to 73 levels over it; 2026-12-16)
+    const int y_old = y_start + (column_max - column_min);
+    const int m_old = static_cast<int>(std::floor((y_old - 5) / 8.0));
+    const int o_lo = y_end - column_max - 1, o_hi = y_old - column_min + 1;
     const size_t shown_size = static_cast<size_t>((std::max)(1, o_hi - o_lo + 1));
+    // the band's rows: no point past the last row shows above this one
+    const int edge_lo = gh * 8 - column_max - 1;
     // the GRIDs down each column (GridColumn): the old and the new ground, the light the picture shows and the land's,
-    // the land's GRID - for the cell rows the walk reaches (y_end to y_start, and 4 px more for the light)
+    // the land's GRID - for the cell rows the walk reaches (y_end to y_start, and 4 px more for the light; the old ground
+    // to y_old)
     const Grid lg = land ? land_grid() : f;
     const int row_lo = floor_int((y_end - 8) / 8.0f - 0.5f) - 1, row_hi = floor_int((y_start + 8) / 8.0f - 0.5f) + 2;
+    const int row_old = floor_int((y_old + 8) / 8.0f - 0.5f) + 2;
     // With the rows changed in each column (rows_lo / rows_hi, a Ground height stroke's since the last frame) a column
     // of the picture is drawn only in the screen rows where the changed ground of its own columns and the two on either
     // side showed or shows now - worked out as s_lo .. s_hi above, for those cells alone -, not in those of the whole
@@ -2336,7 +2402,11 @@ void ground_relief(const short* from, const short* to, int gw, int gh, int cx0, 
     // reads the stroke's start picture, the land, the GRIDs and the light worked out above - nothing changes them while it
     // runs; the GRIDs down the column, `shown` and the band are the part's own (the band is worked out again at a part's first
     // column: it depends on the column's cell alone). With one thread it is the one loop over every column, as before.
-    const int x_first = cx0 * 8, x_count = (cx1 + 1) * 8 - x_first;
+    // With a change of the last row a column of cx0 .. cx1 or of band_moved (`edge`) draws the band's rows too, edge_lo down
+    // to the frame: the band's points and
+    // the ground behind them that a band standing lower than before uncovers (a band rises over its edge row where its
+    // level stands more than about 40 over the last row's: the taper's 64 px). Past cx0 .. cx1 it draws those alone.
+    const int x_first = x_lo * 8, x_count = (x_hi + 1) * 8 - x_first;
     struct Drawn {
         int px0, px1, py0, py1;
     } drawn[pool::MAX_PARTS];
@@ -2347,34 +2417,46 @@ void ground_relief(const short* from, const short* to, int gw, int gh, int cx0, 
         std::vector<float> shown(shown_size);
         int px0 = g_w, px1 = -1, py0 = g_h, py1 = -1;
         int band_column = -1, band_lo = s_lo, band_hi = s_hi;
+        bool edge = false;   // the band's rows drawn in this column
         for (int x = x_first + begin; x < x_first + end; ++x) {
             const int px = floor_int(x - g_left);
             if (px < 0 || px >= g_w) continue;
-            if (rows_lo && rows_hi && x / 8 != band_column) {
+            if (x / 8 != band_column) {
                 band_column = x / 8;
-                int lo = gh, hi = -1;
-                for (int c = (std::max)(changed_x0, band_column - 2); c <= (std::min)(changed_x1, band_column + 2); ++c) {
-                    lo = (std::min)(lo, rows_lo[c]);
-                    hi = (std::max)(hi, rows_hi[c]);
-                }
-                band_lo = 1;
-                band_hi = 0;   // nothing changed near this column
-                if (hi >= lo) {
-                    const int r0 = (std::max)(0, lo - 2), r1 = (std::min)(gh - 1, hi + 2);
-                    int zn = z_lo, zx = z_hi;
-                    for (int cy = r0; cy <= r1; ++cy)
-                        for (int c = (std::max)(0, band_column - 2); c <= (std::min)(gw - 1, band_column + 2); ++c) {
-                            const int a = from[cy * gw + c], b2 = to[cy * gw + c];
-                            zn = (std::min)({zn, a, b2});
-                            zx = (std::max)({zx, a, b2});
-                        }
-                    band_lo = (std::max)(s_lo, r0 * 8 - zx - 1);
-                    band_hi = r1 >= gh - 1 ? s_hi : (std::min)(s_hi, (r1 + 1) * 8 - zn + 1);   // the last row's: to the frame
+                edge = band_redrawn && ((band_column >= cx0 && band_column <= cx1) || band_moved[static_cast<size_t>(band_column)]);
+                band_lo = s_lo;
+                band_hi = s_hi;
+                if (band_column < cx0 || band_column > cx1) {   // past the changed cells: the band's rows alone
+                    band_lo = 1;
+                    band_hi = 0;
+                } else if (rows_lo && rows_hi) {
+                    int lo = gh, hi = -1;
+                    for (int c = (std::max)(changed_x0, band_column - 2); c <= (std::min)(changed_x1, band_column + 2); ++c) {
+                        lo = (std::min)(lo, rows_lo[c]);
+                        hi = (std::max)(hi, rows_hi[c]);
+                    }
+                    band_lo = 1;
+                    band_hi = 0;   // nothing changed near this column
+                    if (hi >= lo) {
+                        const int r0 = (std::max)(0, lo - 2), r1 = (std::min)(gh - 1, hi + 2);
+                        int zn = z_lo, zx = z_hi;
+                        for (int cy = r0; cy <= r1; ++cy)
+                            for (int c = (std::max)(0, band_column - 2); c <= (std::min)(gw - 1, band_column + 2); ++c) {
+                                const int a = from[cy * gw + c], b2 = to[cy * gw + c];
+                                zn = (std::min)({zn, a, b2});
+                                zx = (std::max)({zx, a, b2});
+                            }
+                        band_lo = (std::max)(s_lo, r0 * 8 - zx - 1);
+                        band_hi = r1 >= gh - 1 ? s_hi : (std::min)(s_hi, (r1 + 1) * 8 - zn + 1);   // the last row's: to the frame
+                    }
                 }
             }
-            if (band_hi < band_lo) continue;
+            const bool rows_here = band_hi >= band_lo;
+            if (!rows_here && !edge) continue;
+            // the highest row drawn (the band's from edge_lo)
+            const int walk_lo = !rows_here ? edge_lo : edge ? (std::min)(band_lo, edge_lo) : band_lo;
             const float fx = x + 0.5f;
-            F.make(f, fx, row_lo, row_hi);
+            F.make(f, fx, row_lo, row_old);
             T.make(t, fx, row_lo, row_hi);
             if (land) {
                 L.make(lit_for, fx, row_lo, row_hi);
@@ -2385,10 +2467,13 @@ void ground_relief(const short* from, const short* to, int gw, int gh, int cx0, 
             // each): a stretch coming up the screen gives each row it reaches the ground point that
             // reaches it - a sample a row; one going down the screen (rising steeper than 1:1) is hidden
             std::fill(shown.begin(), shown.end(), -1.0f);
+            float old_front = 0;   // the old ground's highest screen row past y_start (its middles and y_old)
             {
                 int top = o_hi + 1;
-                float ya = static_cast<float>(y_start), sa = ya - F.at(ya);
-                for (int m = m_start; ya > y_end; --m) {
+                float ya = static_cast<float>(y_old), sa = ya - F.at(ya);
+                old_front = sa;
+                // (once a row reaches o_lo no other is given one: the rest of the walk is for old_front alone)
+                for (int m = m_old; ya > y_end && (top > o_lo || ya > y_start); --m) {
                     const float yb = static_cast<float>((std::max)(y_end, 8 * m + 4)), sb = yb - F.at(yb);
                     if (sb < sa) {
                         const int first = (std::min)(top - 1, ceil_int(sa) - 1);
@@ -2398,24 +2483,28 @@ void ground_relief(const short* from, const short* to, int gw, int gh, int cx0, 
                             top = r;
                         }
                     }
+                    if (yb >= y_start) old_front = (std::min)(old_front, sb);
                     ya = yb;
                     sa = sb;
                 }
             }
+            bool wrote = false;
             int top = s_hi + 1;   // the rows from here down are drawn
             float ya = static_cast<float>(y_start), za = T.at(ya);
             // the old ground's highest screen row in front of the walk's point: a point whose old row is
             // below it was hidden in the stroke's start picture - that picture has no texel of it there
-            float old_top = ya - F.at(ya);
-            for (int m = m_start; ya > y_end && top > band_lo; --m) {
+            float old_top = (std::min)(ya - F.at(ya), old_front);
+            for (int m = m_start; ya > y_end && top > walk_lo; --m) {
                 const float yb = static_cast<float>((std::max)(y_end, 8 * m + 4)), zb = T.at(yb);
                 const float sa = ya - za, sb = yb - zb;
                 if (sb < sa) {
                     const float k = (sa - sb) / (ya - yb);
                     const int first = (std::min)(top - 1, ceil_int(sa) - 1);
-                    const int last = (std::max)(band_lo, ceil_int(sb));
+                    const int last = (std::max)(walk_lo, ceil_int(sb));
                     for (int r = first; r >= last; --r) {
-                        if (r > band_hi) {   // above the band: drawn by an earlier frame, the same (the walk goes on under it)
+                        // above the band: drawn by an earlier frame, the same (the walk goes on under it) - but for the
+                        // band's rows, where they are redrawn
+                        if ((r < band_lo || r > band_hi) && !(edge && r >= edge_lo)) {
                             top = r;
                             continue;
                         }
@@ -2464,7 +2553,10 @@ void ground_relief(const short* from, const short* to, int gw, int gh, int cx0, 
                             // went back - a hill raised and flattened at 70 again left 256 px of its depth an
                             // eighth of a level off, in a grain (the maintainer's "scribble, then clean it with the
                             // tools", 2026-12-11)
-                            const float fine = g_stroke_heights[src] - (1026 + 8 * zs);
+                            // The band past the last row has no relief of a picture's own: it is drawn from the GRID
+                            // alone (Grid::band), so its height is its level's - a part of it a stroke had left kept its
+                            // old levels, and carried on as fine relief they stood as streaks (2026-12-16).
+                            const float fine = y >= map_h ? 0.0f : g_stroke_heights[src] - (1026 + 8 * zs);
                             height = round_int(1026 + 8 * zt + (std::fabs(fine) <= 1.0f ? 0.0f : fine));
                         } else {
                             // hidden there (behind ground in front that the stroke brought down): the texel
@@ -2511,14 +2603,17 @@ void ground_relief(const short* from, const short* to, int gw, int gh, int cx0, 
                         if (g_stroke_textures.size() == g_textures_of.size()) g_textures_of[i] = g_stroke_textures[src];
                         py0 = (std::min)(py0, py);
                         py1 = (std::max)(py1, py);
+                        wrote = true;
                     }
                 }
                 old_top = (std::min)(old_top, yb - F.at(yb));
                 ya = yb;
                 za = zb;
             }
-            px0 = (std::min)(px0, px);
-            px1 = (std::max)(px1, px);
+            if (rows_here || wrote) {   // a column of the band's alone: in the rectangle when it drew something
+                px0 = (std::min)(px0, px);
+                px1 = (std::max)(px1, px);
+            }
         }
         drawn[part] = {px0, px1, py0, py1};
     };

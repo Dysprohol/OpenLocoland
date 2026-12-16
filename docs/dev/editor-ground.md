@@ -237,7 +237,22 @@ and the tester's "how do I change an object's height" had no answer either. Now:
   picture after the same raise, ramp and smooth strokes is the same as v0.2.9's, pixel for pixel. Within
   a Ground height stroke every step is
   drawn from the stroke's start picture, so nothing is lost step by step; the stroke keeps the
-  rectangle it changed (`PaintPatch`) and undo puts the picture back exactly. The track's and a
+  rectangle it changed (`PaintPatch`) and undo puts the picture back exactly. A frame of a drag draws the ground
+  changed since the frame before, against the stroke's start: the walk of the start picture (`shown`, the old ground's
+  rows, and `old_top`, its highest row in front of the point) goes over every row a point drawn can have shown there and
+  every old ground that can show in them - from `y_start` + (`column_max` - `column_min`) down to `y_end` - `column_max`
+  (since 2026-12-16). Before, it went over that frame's rows alone, so ground an earlier frame of the same drag had moved
+  had its old row outside the walk: it was paired with a row its point never showed (or the crest in front that hid it
+  was never walked) and took that row's depth - a wall's height over or under level ground, which every later stroke
+  carried on as the picture's own fine relief. With the relief's column rewritten in Python (one column, the walk and
+  a drag's frames as here): a pit dug by 8 clicks and filled by a FLATTEN drag away from the viewer left 6 to 16 px 62
+  to 73 levels over level ground, and 10 of 200 random series of drags toward the viewer (at level 150) left pixels more
+  than 1.5 levels off; now 0 in both, and 0 of 1000 series of random strokes more than 4 levels off (1 in the first
+  300 before). Not seen in the game yet. A column's walk of the start picture covers `column_max` - `column_min` px
+  more of ground (an eighth as many cells' middles more) and about twice that many rows of `shown` more, and stops once
+  no row is left to give; the rows drawn are the same. A picture saved with such depth keeps it until REPAIR is drawn
+  over it: a load does not put it down (a mission's ground has relief of its own, which no rule of the picture alone
+  tells from it, "REPAIR"). The track's and a
   placed building's flattening are drawn the same way, one step each. Always for the Ground height
   tool; for the track and buildings only when the picture is the map's own (an empty map, a meadow, a
   grown map, a painted one, or one the tool already redrew): a campaign terrain's `lNN.vid` is left
@@ -608,7 +623,37 @@ past the map stand on that ground (`band_z`, `frame_row`). So a hill or a hollow
 foot with its contours closed, and ground that ends before the edge leaves the band flat (the maintainer's choice,
 2026-12-11, over a mirror of the ground over the edge, which drew a hill standing just over it a second time; before,
 the band was the last row going on straight down: a raise drew a line, then straight stripes to the frame, unlit
-after issue #20).
+after issue #20). As the band under a column follows the last row 24 cells either way, a change of the last row redraws
+the band's rows (from `edge_lo`, the highest row any band point can show at, down to the frame) in the changed columns
+and 2 either way and in every column whose band's level changed since the relief's last call and 2 either way (`band_moved`:
+the levels of the GRID and of the light's, `band_levels`, against the ones drawn, `g_band_drawn`; a level reaches 24
+cells, the heights between the middles and the light a cell each), with the ground there that a lower band uncovers;
+past those columns nothing else is drawn, and they are in the stroke's rectangle (`touch`, the step's patch) only where
+something was drawn. The band's depth is its own level (1026 + 8 a level), never a fine relief carried from the start
+picture, and its levels are within `column_max` and `column_min` (a band standing over every cell of the column was not
+reached by the walk). Until 2026-12-16 only the changed columns and 2 either way were redrawn: the rest of the band kept
+the picture of the levels before, and the next stroke there carried it on as relief - vertical streaks in the band, one
+at each column a stroke had stopped at. A stroke that does not change the last row redraws no more of the band than
+before (only where it shows in the rows of the ground changed, in their columns), so a campaign ground's band elsewhere
+keeps its bytes; what a picture saved before holds there stays until a stroke at the last row redraws it.
+Seen in the test rig (`build\rig\relief-b-before` and `-after`: a new 1024 x 768 map at 70, a hard size-2 brush at
+strength 5 waved along the last row for 4 s, a ridge about 300 levels high): before, a dark strip with a straight
+vertical edge in the band left of the right-hand peak; after, none. That run redrew 26 cells either way in every frame -
+the relief 6 ms a frame against 1.9 before; the levels moved since the last call are fewer (not run in the rig yet).
+With the relief's columns rewritten in Python (two dimensions: the brush and its cells as the editor lays them, the
+frames' changed rows, the band; from a flat picture a pixel drawn has the depth of the first ground reaching its row,
+so the windows are all there is to it) and a wave giving the rig's ground (234 cells, the last row up to 320, the two
+rows behind it up to 120 and 220): before, 140,855 px of the band off a full redraw of the final GRID; after, 0 - with
+26 cells either way 108,416 columns drawn, with the moved levels 45,424 (21,336 before); a size-12 brush, 166 columns
+a frame before, 304 and 180.
+Check the track's count of such a picture (the rig: 31 px over, 1390 left in squares; before 106 and 837) is not the
+relief's: its walk (`each_seen`) begins at the map's last row and does not walk the band, and where a band's level stands
+more than about 40 over the column's own last row (past a ridge's end, where the most common level round it is the
+ridge's) the band rises over its edge row and hides the last rows' ground - the count takes the band's depth for that
+ground's. In the model all 8,854 px it counts off are rows the band covers in a full walk, and the picture equals a full
+redraw. The same walk serves REPAIR and a load's repair: in the model a load would put 157 px of that band's depth down
+to the hidden ground's (not changed: `each_seen` would walk the band first and name only the ground behind it).
+`tools/ground_fuzz.py --relief` walks from past the band and does not count such pixels.
 
 **The armies' colours.** The colours of the armies are not in `objects.res`: the mission script sets
 them when the level starts (`SetArmyGamma()` of `maps\script\setarmygamma.lgc`, called by

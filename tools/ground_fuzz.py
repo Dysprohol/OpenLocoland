@@ -28,8 +28,14 @@ exports are checked offline:
             its trail, a Region sheet taken away with Shift+drag, FLATTEN back to the ground's level) against the map before the change:
             colour px, depth px, GRID cells and objects that differ, into the run's table (reverse.md); a way back that
             should give the map back exactly (the eraser, the sheet, FLATTEN's GRID) fails when it does not
+  relief    (--relief) on a map without liquids every pixel's depth within 2 levels of the GRID's ground it shows,
+            worked out here from the export with the editor's walk - no part of the picture left out (Check the track's
+            count leaves out its 128 px squares agreeing with their ground under 90 %)
+  band      (--relief) the same for the band under the last row (down to the frame), which Check the track does not count
 
     python tools/ground_fuzz.py run --game build\X [--seeds 1-5] [--steps 30] [--name fuzz] [--timeout 60] [--weights ..]
+    python tools/ground_fuzz.py run --relief --game build\X [--seeds 1-5]   (also pits filled by a drag, and the checks
+                                                                            relief and band; a seed's steps differ then)
     python tools/ground_fuzz.py run --dense --game build\X --seeds 21 --steps 45 [--name dense]   (see "the dense scenario")
     python tools/ground_fuzz.py check <folder of a run>
     python tools/ground_fuzz.py steps --seed 3 [--steps 30] [--weights ..]   (prints the seed's steps, for a run by hand)
@@ -345,11 +351,43 @@ def eraseall_step(r, c):
     return [("eraseall", ",".join(s), None), c.checkpoint("erased")]
 
 
+RELIEF = False   # --relief: the pit step below in the plan (weight RELIEF_PIT unless --weights says) and the checks of
+RELIEF_PIT = 8   # the relief's depth and of the band (relief_check, band_check); without it a seed is as before
+
+
+@step("pitfill", 0)
+def pitfill_step(r, c):
+    """A pit dug by clicks of the right button, then FLATTEN dragged across it toward the viewer or away from it, now
+    and then at the map's bottom edge. Each frame of a drag draws what changed since the frame before against the
+    stroke's start picture: ground an earlier frame had moved was paired with the wrong old row and left a wall's depth
+    on level ground (until 2026-12-16), and a stroke at the last row redrew only its own columns of the band under it,
+    which follows the last row 24 cells either way (vertical streaks there)."""
+    size, clicks = r.randint(2, 8), r.randint(4, 14)
+    bottom = r.random() < 0.3
+    x = r.randint(AREA[0] + 80, AREA[2] - 80)
+    y = r.randint(686, 700) if bottom else r.randint(AREA[1] + 110, AREA[3] - 110)   # the last row's ground: 694
+    toward = r.random() < 0.5
+    span = 8 * size + 40
+    ya, yb = max(16, y - span), min(760, y + span)   # inside the frame (768): a stroke begun past it is refused
+    if not toward:
+        ya, yb = yb, ya
+    dig = (f"k{TOOLS['height']}:698@1,k{HEIGHT_MODES['raise']}:659@1,{height_brush(size, r.random() < 0.5)}," +
+           ",".join([at("p", x, y)] * clicks))
+    # FLATTEN at the level Alt+click takes on ground no other step of this kind touches (the area's corner)
+    fill = f"k{HEIGHT_MODES['flatten']}:659@1,K18,k{AREA[0] - 120}:{AREA[1] - 90}@1,U18@1," + drag("l", f"{x}:{ya}-{x}:{yb}")
+    c.spots.append((x, y))
+    where = " at the bottom edge" if bottom else ""
+    return [(f"pit of {clicks} clicks, size {size}{where}", dig, None),
+            (f"pit filled {'toward' if toward else 'away from'} the viewer", fill, None), c.checkpoint("pitfill")]
+
+
 def plan(seed, steps, weights=None):
     """The seed's actions: a list of (label, the rig's steps, tag)."""
     r = random.Random(seed)
     c = Context(seed)
     w = {n: (weights or {}).get(n, v[0]) for n, v in STEPS.items()}
+    if RELIEF and "pitfill" not in (weights or {}):
+        w["pitfill"] = RELIEF_PIT
     names = [n for n in STEPS if w[n] > 0]
     out = [("new", f"Nfz{seed}:20:1024:768:70@6,V0:0@2,{c.save}", "point")]
     for _ in range(steps):
@@ -808,6 +846,134 @@ def tiles_of(st):
     return [(n, x, y, z) for n, x, y, z in st.objs if n in TILES]
 
 
+# The GRID's ground as the picture shows it, worked out here from the export (--relief): the editor's walk of a column
+# (editor_ground.cpp ground_relief, each_seen) - front to back by the stretches between the cells' middles, each screen
+# row the first ground point that reaches it -, from past the band under the last row (Grid::band: the last row's level
+# going smoothly over BAND_TAPER px to the edge's, the most common last-row level within BAND_REACH cells either way, its
+# mean over BAND_SMOOTH cells either way). The fuzz's maps are new maps: the picture is the map's size, its top left
+# corner at the map's 0, 0.
+BAND_TAPER, BAND_REACH, BAND_SMOOTH = 64, 16, 8
+DEPTH_OFF = 2.0   # levels (Check the track's DEPTH_AGREE)
+
+
+def band_levels(last):
+    w = len(last)
+    common = []
+    for cx in range(w):
+        window = sorted(last[max(0, cx - BAND_REACH): min(w - 1, cx + BAND_REACH) + 1])
+        best, count, i = window[0], 0, 0
+        while i < len(window):
+            j = i
+            while j < len(window) and window[j] == window[i]:
+                j += 1
+            if j - i > count or (j - i == count and abs(window[i] - last[cx]) < abs(best - last[cx])):
+                best, count = window[i], j - i   # a tie: the level nearest the column's own
+            i = j
+        common.append(best)
+    out = []
+    for cx in range(w):
+        lo, hi = max(0, cx - BAND_SMOOTH), min(w - 1, cx + BAND_SMOOTH)
+        out.append(sum(common[lo:hi + 1]) / (hi - lo + 1))
+    return out
+
+
+def depth_off(st):
+    """The pixels some ground reaches whose depth stands more than DEPTH_OFF levels off the ground they show, worked out
+    once for a checkpoint: {False: the ground's, True: the band's under the last row} each (count, seen, the farthest
+    (levels, px, py), the columns they are in); None when the picture is not the GRID's size (not a new map's)."""
+    if hasattr(st, "depth_off"):
+        return st.depth_off
+    st.depth_off = None
+    gh, gw = len(st.grid), len(st.grid[0]) if st.grid else 0
+    if not gw or (st.w, st.h) != (gw * 8, gh * 8):
+        return None
+    edge = gh * 8.0
+    levels = band_levels(st.grid[-1])
+    top_z = max(max(max(row) for row in st.grid), max(levels))
+    out = {False: [0, 0, (0.0, 0, 0), set()], True: [0, 0, (0.0, 0, 0), set()]}
+
+    def seen(px, py, y, z):
+        o = out[y >= edge]
+        o[1] += 1
+        d = (st.H[py * st.w + px] - (1026 + 8 * z)) / 8
+        if abs(d) > DEPTH_OFF:
+            o[0] += 1
+            o[3].add(px)
+            if abs(d) > abs(o[2][0]):
+                o[2] = (d, px, py)
+
+    for px in range(st.w):
+        fx = px + 0.5
+        gx = fx / 8 - 0.5
+        x0 = math.floor(gx)
+        tx = gx - x0
+        ca, cb = max(0, min(gw - 1, x0)), max(0, min(gw - 1, x0 + 1))
+        column = [row[ca] + (row[cb] - row[ca]) * tx for row in st.grid]   # each cell row's value at x (GridColumn)
+        base = levels[ca] + (levels[cb] - levels[ca]) * tx
+        last = column[-1]
+
+        def at(y):
+            if y >= edge:
+                t = min(1.0, (y - edge) / BAND_TAPER)
+                return last + (base - last) * (1 - math.cos(t * math.pi)) / 2
+            gy = y / 8 - 0.5
+            y0 = math.floor(gy)
+            ty = gy - y0
+            a, b = column[max(0, min(gh - 1, y0))], column[max(0, min(gh - 1, y0 + 1))]
+            return a + (b - a) * ty
+
+        start = st.h + top_z + 16   # past it no ground shows in the picture
+        m = math.floor((start - 5) / 8)
+        ya = float(start)
+        za = at(ya)
+        reached = 1 << 30
+        while ya > 0:
+            yb = float(max(0, 8 * m + 4))
+            zb = at(yb)
+            sa, sb = ya - za, yb - zb
+            if sb < sa:
+                for r in range(min(reached - 1, math.ceil(sa) - 1), math.ceil(sb) - 1, -1):
+                    y = ya - (sa - r) * (ya - yb) / (sa - sb)
+                    reached = r
+                    if 0 <= r < st.h:
+                        seen(px, r, y, za + (zb - za) * (ya - y) / (ya - yb))
+            ya, za = yb, zb
+            m -= 1
+    st.depth_off = out
+    return out
+
+
+def dry(st):
+    return not tiles_of(st) and not any(n in SHEETS for n, x, y, z in st.objs)
+
+
+@check
+def relief_check(st):
+    # Check the track's count (depth_check) leaves out the 128 px squares of the picture agreeing with their ground
+    # under 90 % (a relief of the picture's own, or a lake's shore): a wall's depth left on level ground can fill such a
+    # square. On a map without liquids every pixel's depth is its ground's here (a new map has no relief of its own).
+    # The walk begins past the band: Check the track's (each_seen) begins at the last row, and where the band stands
+    # more than about 40 levels over the last row (past a ridge's end at the bottom edge) it rises over its edge row and
+    # hides the last rows' ground - that count takes the band's depth for the hidden ground's (31 px in the test rig)
+    if not RELIEF or not dry(st) or depth_off(st) is None:
+        return []
+    n, total, (d, x, y), _ = depth_off(st)[False]
+    return [f"relief: {n} of {total} px of the ground more than {DEPTH_OFF:g} levels off it (the farthest {d:+.1f} levels "
+            f"at the picture's {x},{y})"] if n else []
+
+
+@check
+def band_check(st):
+    # the band under the last row (rows the last row's ground does not reach, down to the frame): drawn from the GRID
+    # alone, its depth is its ground's (Grid::band) in every column - a column a stroke left as it was showed the band
+    # of the levels before (vertical streaks)
+    if not RELIEF or not dry(st) or depth_off(st) is None:
+        return []
+    n, total, (d, x, y), columns = depth_off(st)[True]
+    return [f"band: {n} of {total} px of the band under the last row more than {DEPTH_OFF:g} levels off its ground, in "
+            f"{len(columns)} columns (the farthest {d:+.1f} levels at the picture's {x},{y})"] if n else []
+
+
 @check
 def marks_check(st):
     tiles, bad = tiles_of(st), 0
@@ -1119,6 +1285,8 @@ def reverse_check(st):
 def check_run(folder, quiet=False):
     """Checks the exports of a run (its plan.json): the failures, by seed."""
     p = json.load(open(os.path.join(folder, "plan.json")))
+    global RELIEF
+    RELIEF = RELIEF or p.get("relief", False)   # a run made with --relief is checked with it
     work = tempfile.mkdtemp(prefix="fuzz_")
     failures = {}
     depths = depth_lines(folder)
@@ -1203,7 +1371,7 @@ def run(game, seeds, steps, name, timeout, weights=None, actions_of=None):
     maps = ";".join(f"maps\\fz{s}" for s in seeds)
     out = rig(game, name, ",".join(all_steps), timeout, maps)
     os.makedirs(out, exist_ok=True)
-    json.dump({"seeds": info, "steps": steps, "weights": weights or {}}, open(os.path.join(out, "plan.json"), "w"), indent=1)
+    json.dump({"seeds": info, "steps": steps, "weights": weights or {}, "relief": RELIEF}, open(os.path.join(out, "plan.json"), "w"), indent=1)
     return out
 
 
@@ -1249,9 +1417,13 @@ def main():
     m.add_argument("--timeout", type=int, default=20)
     for x in (a, s, m):
         x.add_argument("--weights", default="", help="name=weight,... (the steps: " + ", ".join(STEPS) + "; 0 leaves one out)")
+    for x in (a, c, s, m):
+        x.add_argument("--relief", action="store_true", help=f"pits filled by a drag (the step pitfill, weight {RELIEF_PIT}) "
+                       "and the checks of the relief's depth and of the band under the last row, on maps without liquids")
     o = ap.parse_args()
-    global EDGE
+    global EDGE, RELIEF
     EDGE = getattr(o, "edge", None)
+    RELIEF = o.relief
     if o.cmd == "steps":
         print(steps_of(o.seed, plan_dense(o.seed, o.steps) if o.dense else plan(o.seed, o.steps, weights_of(o.weights)))[0])
         return 0
