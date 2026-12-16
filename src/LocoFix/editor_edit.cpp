@@ -74,6 +74,7 @@
 #include "rail_rules.h"
 #include "editor_vid_colour.h"
 #include "editor_height_tag.h"
+#include "editor_height_rule.h"
 #include <windowsx.h>
 #include <ddraw.h>
 #include <algorithm>
@@ -8127,10 +8128,14 @@ void set_bridge_height(BridgeHeight h) {
                                        : ui_text("WordBridgeGroundMeans", " - one height, the ground where the press is"));
 }
 
+void tag_bridge();   // the height tag of the bridges' height and the track's ramp, by the draw (below)
+void tag_track();
+
 void set_bridge_lift(int lift) {
+    tag_bridge();
     g_bridge_lift = (std::max)(-512, (std::min)(400, lift));
     under_changed();
-    MESSAGE("MsgBridgeLift", "bridges: %d more on top of the height chosen (PgUp / PgDn, Home: none)", g_bridge_lift);
+    MESSAGE("MsgBridgeLift", "bridges: %d more on top of the height chosen (PgUp / PgDn / Shift+wheel, Home: none)", g_bridge_lift);
 }
 
 void set_track_bridges(bool on) {
@@ -8141,13 +8146,10 @@ void set_track_bridges(bool on) {
 
 // The keys of the tool: true when the key was its own.
 bool bridge_key(WPARAM w) {
-    const int step = shift_down() ? 16 : 4;
     if (w == 'R' || w == 'E') set_bridge_look(g_bridge_look[g_bridge_kind] + (w == 'R' ? 1 : -1));
     else if (w == 'B') set_bridge_kind(g_bridge_kind + (shift_down() ? -1 : 1));
     else if (w == 'N') set_bridge_height(static_cast<BridgeHeight>((static_cast<int>(g_bridge_height) + 1) % 3));
-    else if (w == VK_PRIOR || w == VK_NEXT) set_bridge_lift(g_bridge_lift + (w == VK_PRIOR ? step : -step));
-    else if (w == VK_HOME) set_bridge_lift(0);
-    else return false;
+    else return false;   // PgUp / PgDn / Home: height_change
     return true;
 }
 
@@ -8907,6 +8909,7 @@ void set_snap(bool on) {
 // The ramp mode (the row, the wheel, PgUp / PgDn): 1 every rail laid climbs a step (11) after the one
 // before, -1 every one descends, 0 every one keeps the height reached - until it is changed.
 void set_ramp(int ramp) {
+    tag_track();
     g_ramp = ramp;
     MESSAGE("MsgRamp", "track: every rail %s", g_ramp > 0 ? ui_text("WordClimbs", "climbs")
                                                   : g_ramp < 0 ? ui_text("WordDescends", "descends")
@@ -16267,8 +16270,8 @@ void cancel_drag(const char* why) {
 //
 // The Ground height and Decals tools' radius (cells, 8 px of the scatter) and the Paint and Water
 // tools' brush (px) - + and - or the mouse wheel (up: bigger). The wheel turns nothing in these
-// tools (the decals turn at random, the ground has no direction) and Shift+wheel, the selected
-// object's height, is for the Select tool.
+// tools (the decals turn at random, the ground has no direction); Shift+wheel is the height (height_change),
+// and sizes the brushes with no height of their own (Paint, the gravel bed, Ground height) as before.
 bool brush_tool() {
     const Tool t = tool();
     return t == Tool::Height || t == Tool::Decals || t == Tool::Paint || t == Tool::Water || scatter_place() || bed_painting();
@@ -23036,6 +23039,29 @@ void place_lift_follow() {
     if (g_place_lift == g_place_lift_seen) return;
     const int before = g_place_lift_seen;
     g_place_lift_seen = g_place_lift;
+    if (tool() == Tool::Decals) {   // the decals the brush lays: at the cursor's point
+        const auto read = [](std::vector<height_tag::Spot>& out) {
+            height_tag::Spot s;
+            uint8_t* v = vid_by_number(decal_nvid());
+            s.gone = !v || tool() != Tool::Decals || g_mouse.x < 0;
+            if (!s.gone) {
+                float x, y, z;
+                map_point(g_mouse, v, x, y, z);
+                const float level = z + static_cast<float>(g_place_lift);
+                s.x = x;
+                s.row = y - level;
+                s.level = static_cast<int>(std::lround(level));
+                s.above = g_place_lift;
+                s.box = {x - 12, s.row - 12, x + 12, s.row + 6};
+            }
+            out.push_back(s);
+        };
+        std::vector<height_tag::Spot> now;
+        read(now);
+        const std::vector<int> start = {now[0].level - (g_place_lift - before)};
+        height_tag::show({&g_place_lift}, height_tag::Kind::Object, read, &start);
+        return;
+    }
     if (tool() != Tool::Place || nothing_picked() || !g_place_shown.ok || !g_place_shown.lifts) return;
     const auto read = [](std::vector<height_tag::Spot>& out) {
         const PlaceShown& p = g_place_shown;
@@ -23057,6 +23083,117 @@ void place_lift_follow() {
     read(now);
     const std::vector<int> start = {now[0].level - (g_place_lift - before)};
     height_tag::show({&g_place_lift}, height_tag::Kind::Object, read, &start);
+}
+
+// The Bridges tool's height (g_bridge_lift): the tag by the piece a press would lay, or the drag's first.
+void tag_bridge() {
+    height_tag::show({&g_bridge_lift}, height_tag::Kind::Object, [](std::vector<height_tag::Spot>& out) {
+        height_tag::Spot s;
+        s.gone = tool() != Tool::Bridges || g_mouse.x < 0;
+        if (!s.gone) {
+            const BridgeDrag d = bridge_shown();
+            uint8_t* v = vid_by_number(bridge_kind().nvid);
+            s.x = d.start.x;
+            s.row = d.start.y - d.start.z;
+            s.level = static_cast<int>(std::lround(d.start.z));
+            s.above = s.level - static_cast<int>(std::lround(ground_z(v, d.start.x, d.start.y)));
+            s.box = {s.x - 24, s.row - 24, s.x + 24, s.row + 12};
+        }
+        out.push_back(s);
+    });
+}
+
+// The Track tool's ramp: the tag by where the next rail starts - the line's end, or the start a click takes -, at the level the
+// next rail reaches (the ramp's step on the line's level).
+void tag_track() {
+    height_tag::show({&g_ramp}, height_tag::Kind::Object, [](std::vector<height_tag::Spot>& out) {
+        height_tag::Spot s;
+        s.gone = tool() != Tool::Track || g_track_bed;
+        if (!s.gone) {
+            rail::Point p;
+            if (!g_line.empty()) {
+                p = g_line.back();
+            } else {
+                int level = 0;
+                bool on_rail = false;
+                p = line_start_on(map_rails(), level, on_rail);
+            }
+            const int level = track_level() + g_ramp * rail::RAMP;
+            s.x = static_cast<float>(p.x);
+            s.row = static_cast<float>(p.y) - level;
+            s.level = level;
+            s.above = level - static_cast<int>(std::lround(ground_z(vid_by_number(VID_RAIL), s.x, static_cast<float>(p.y))));
+            s.box = {s.x - 16, s.row - 10, s.x + 16, s.row + 10};
+        }
+        out.push_back(s);
+    });
+}
+
+// ONE RULE for height (the maintainer, 2026-12-17): Shift+wheel and PgUp / PgDn change the height of what the tool works
+// on, whatever WHEEL: ZOOM / TOOL says; Home puts it back (on the ground, none). `dir` 1 up, -1 down, 0 Home; `wheel` a
+// notch of the wheel, `big` Shift with a key (objects 16 for 4, a liquid's level 4 for 1). What changes:
+// - the Bridges tool: its height on top of the one chosen (g_bridge_lift), as - + in its row;
+// - the Track tool: the ramp of the next rails (the wheel a step at a time, a key toggles its way);
+// - the Region tool with a sheet of water or lava (MAKES): the sheet's LEVEL, as LEVEL - +; the Water tool, whose
+//   lake takes its level from the water there or the ground, says so (and nothing changes during a stroke: Shift is
+//   the eraser there);
+// - the object to place and the Decals brush: HEIGHT (an object whose height the track or the ground decides says so);
+// - else the selection: its height, a region its level.
+// False: nothing of the tool has a height here (the wheel then sizes a brush, as it did).
+bool height_change(int dir, bool wheel, bool big) {
+    using height_rule::Target;
+    height_rule::Situation s;
+    const Tool t = tool();
+    s.tool = t == Tool::Bridges ? height_rule::Tool::Bridges : t == Tool::Track ? height_rule::Tool::Track
+           : t == Tool::Water ? height_rule::Tool::Water : t == Tool::Region ? height_rule::Tool::Region
+           : t == Tool::Place ? height_rule::Tool::Place : t == Tool::Decals ? height_rule::Tool::Decals
+           : t == Tool::PushLine ? height_rule::Tool::PushLine : t == Tool::Select ? height_rule::Tool::Select
+           : t == Tool::Height || t == Tool::Paint || bed_painting() ? height_rule::Tool::Brush : height_rule::Tool::Other;
+    s.picked = !nothing_picked();
+    s.own_height = t != Tool::Place || place_nvid() <= 0 || own_height(place_nvid(), vid_by_number(place_nvid()));
+    s.sheet = sheet_kind() != nullptr;
+    s.selection = !g_selection.empty();
+    s.stroke = g_gstroke.active;
+    s.wheel = wheel;
+    const Target what = height_rule::target(s, dir);
+    const int step = height_rule::step(what, wheel, big);
+    switch (what) {
+    case Target::None: return false;
+    case Target::Ignored: return true;
+    case Target::BridgeLift:
+        set_bridge_lift(dir == 0 ? 0 : g_bridge_lift + dir * step);
+        return true;
+    case Target::Ramp:
+        if (wheel) set_ramp(dir > 0 ? (std::min)(1, g_ramp + 1) : (std::max)(-1, g_ramp - 1));
+        else set_ramp(g_ramp == dir ? 0 : dir);
+        return true;
+    case Target::SheetLevel:
+        tag_sheet(sheet_kind());
+        sheet_level(dir * step);
+        return true;
+    case Target::PlaceLift:
+        g_place_lift = dir == 0 ? 0 : (std::max)(MIN_LIFT, (std::min)(MAX_LIFT, g_place_lift + dir * step));
+        MESSAGE("MsgPlaceLift", "the object to place: %d above the ground (PgUp / PgDn / Shift+wheel, Home: on the ground)", g_place_lift);
+        return true;   // the tag: place_lift_follow, by the value
+    case Target::PlaceLiftNot:   // the track, a flag's pole or the ground decides its height: HEIGHT does not lift it (plan_place)
+        MESSAGE("MsgPlaceLiftNot", "%s: its height is not set by hand - the track or the ground decides it (HEIGHT stays %d)", place_label(),
+                g_place_lift);
+        return true;
+    case Target::Selection:
+        lift(dir * step, dir == 0);
+        return true;
+    case Target::Say:
+        if (t == Tool::Water)
+            MESSAGE("MsgWaterLevelNot", "%s: a lake takes its level from the water there or the ground - LEVEL - + is the Region tool's, for a sheet",
+                    ui_text(WATER_KINDS[g_water_kind].key, WATER_KINDS[g_water_kind].english));
+        else if (const WaterKind* k = sheet_kind())
+            MESSAGE("MsgSheetLevelHome", "%s: a sheet has no ground of its own to go back to - LEVEL - + (PgUp / PgDn, Shift+wheel)",
+                    ui_text(k->key, k->english));
+        else
+            MESSAGE("MsgRegionLevelNot", "Region tool: choose a sheet of water or lava (MAKES) for its LEVEL, or select a region - its height is its level");
+        return true;
+    }
+    return false;
 }
 
 void draw_overlay() {
@@ -24126,9 +24263,16 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
             delete_rail_at_cursor();
         return false;
     case WM_MOUSEWHEEL: {
-        // the wheel's two meanings (wheel_zoom_keys, wheel_tool_keys above); Shift+wheel is always the tool's
-        // (the selected object's height, or the tool's own use with Shift as before)
+        // the wheel's two meanings (wheel_zoom_keys, wheel_tool_keys above); Shift+wheel is the height (height_change)
         const int keys = (g_ctrl || GetKeyState(VK_CONTROL) < 0 || (GET_KEYSTATE_WPARAM(w) & MK_CONTROL)) ? MK_CONTROL : 0;
+        // Shift+wheel: the height of what the tool works on (height_change), whatever WHEEL: ZOOM / TOOL says; a brush with no
+        // height of its own (Paint, the gravel bed, Ground height) is sized as before
+        if (shift_down() && keys == 0) {
+            const int dir = GET_WHEEL_DELTA_WPARAM(w) > 0 ? 1 : -1;
+            if (g_test) patch::log("edit: wheel %d: the height (Shift held)", GET_WHEEL_DELTA_WPARAM(w) / WHEEL_DELTA);
+            if (!height_change(dir, true, false) && brush_tool()) brush_size(dir);
+            return true;
+        }
         if (!shift_down() && keys == wheel_zoom_keys()) {   // the zoom (zoom.cpp) over the map; nothing over the interface
             if (g_test) patch::log("edit: wheel %d: the zoom (%s)", GET_WHEEL_DELTA_WPARAM(w) / WHEEL_DELTA, keys ? "Ctrl held" : "no key");
             if (!mouse_on_interface()) zoom_editor_wheel(GET_WHEEL_DELTA_WPARAM(w) / WHEEL_DELTA);
@@ -24142,8 +24286,6 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
             brush_size(GET_WHEEL_DELTA_WPARAM(w) > 0 ? 1 : -1);
         else if (tool() == Tool::Track)   // the next rail climbs / falls a step, as PgUp / PgDn; nothing turns
             set_ramp(GET_WHEEL_DELTA_WPARAM(w) > 0 ? (std::min)(1, g_ramp + 1) : (std::max)(-1, g_ramp - 1));
-        else if (shift_down() && !g_selection.empty() && tool() != Tool::Place && tool() != Tool::Track)
-            lift(GET_WHEEL_DELTA_WPARAM(w) > 0 ? LIFT_STEP : -LIFT_STEP, false);   // Shift: the object's height
         else if (tool() != Tool::Place && !g_selection.empty() && is_car(g_selection[0]))
             turn(1);   // a car: the wheel turns its train round either way (E alone turns the one car)
         else
@@ -24177,7 +24319,9 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
         else if (ctrl && w == 'G') {
             g_grid_on = !g_grid_on;
             MESSAGE("MsgGrid", "placing on a grid of %d px (Ctrl+G): %s", g_grid_size, g_grid_on ? ui_text("WordOn", "on") : ui_text("WordOff", "off"));
-        } else if (!ctrl && tool() == Tool::Bridges && bridge_key(w)) {   // its keys: R / E, B, N, PgUp / PgDn / Home
+        } else if (!ctrl && (w == VK_PRIOR || w == VK_NEXT || w == VK_HOME) &&
+                   height_change(w == VK_PRIOR ? 1 : w == VK_NEXT ? -1 : 0, false, shift_down())) {   // the one rule for height
+        } else if (!ctrl && tool() == Tool::Bridges && bridge_key(w)) {   // its keys: R / E, B, N
         } else if (!ctrl && w == 'J' && g_check_on) {   // Check the track: the next place (Shift: the one before)
             check_step(shift_down() ? -1 : 1);
         } else if (!ctrl && w == 'N' && tool() != Tool::Track && tool() != Tool::PushLine) {
@@ -24196,17 +24340,6 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
         } else if (!ctrl && tool() == Tool::Track && w == 'G') {
             g_raise_ground = g_raise_ground == Raise::Off ? Raise::Soft : g_raise_ground == Raise::Soft ? Raise::Hard : Raise::Off;
             MESSAGE("MsgRaiseGround", "track: the ground under rising rails %s", raise_name());
-        } else if (placing && (w == VK_PRIOR || w == VK_NEXT || w == VK_HOME) && tool() == Tool::Place && place_nvid() > 0 &&
-                   !own_height(place_nvid(), vid_by_number(place_nvid()))) {
-            // one whose height the track, a flag's pole or the ground decides (a fort, a factory, a semaphore, a crate, a
-            // wreck, a car...): HEIGHT does not lift it (plan_place) - until 2026-12-16 the keys set it all the same and said
-            // "the object to place: 48 above the ground" while the preview stayed (the test rig, a fort)
-            MESSAGE("MsgPlaceLiftNot", "%s: its height is not set by hand - the track or the ground decides it (HEIGHT stays %d)", place_label(),
-                    g_place_lift);
-        } else if (placing && (w == VK_PRIOR || w == VK_NEXT || w == VK_HOME)) {   // the height of the object to place
-            const int step = shift_down() ? LIFT_BIG_STEP : LIFT_STEP;
-            g_place_lift = w == VK_HOME ? 0 : (std::max)(MIN_LIFT, (std::min)(MAX_LIFT, g_place_lift + (w == VK_PRIOR ? step : -step)));
-            MESSAGE("MsgPlaceLift", "the object to place: %d above the ground (PgUp / PgDn, Home: on the ground)", g_place_lift);
         }
         else if (tool() == Tool::PushLine && (w == VK_DELETE || w == 'T' || w == 'R')) push_change(static_cast<int>(w));
         else if (tool() == Tool::PushLine && w == 'S') push_semaphores();
@@ -24250,13 +24383,6 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
             next_rail_kind();
         } else if (!ctrl && tool() == Tool::Track && !g_track_bed && !g_line.empty() && (w == 'R' || w == 'E')) {   // another way of the run
             step_way(w == 'R' ? 1 : -1);
-        } else if (tool() == Tool::Track && (w == VK_PRIOR || w == VK_NEXT)) {
-            const int want = w == VK_PRIOR ? 1 : -1;
-            set_ramp(g_ramp == want ? 0 : want);
-        } else if (tool() != Tool::Track && tool() != Tool::PushLine && !g_selection.empty() &&
-                   (w == VK_PRIOR || w == VK_NEXT || w == VK_HOME)) {   // the selected object's height
-            const int step = shift_down() ? LIFT_BIG_STEP : LIFT_STEP;
-            lift(w == VK_PRIOR ? step : -step, w == VK_HOME);
         } else if (w == 'F' && !ctrl) {   // the rising water's preview
             flood_preview_toggle();
         } else if (w == 'H' && !ctrl) {

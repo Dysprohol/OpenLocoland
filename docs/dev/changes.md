@@ -3523,6 +3523,17 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       checked whole (`mp_files.h parse`). Tested: `tools/test_mp_files.py` (266 checks: the parser with hostile and
       random input, the comparison, whose, the words, the page's fit, the includes); built, no new warning. Not seen in
       the game yet.
+  357. Editor: one rule for height (editor-ui.md "One rule for height"; the maintainer's decision of 2026-12-17).
+      Shift+wheel and PgUp / PgDn change the height of what the tool works on, whatever the Menu's WHEEL: ZOOM / TOOL
+      says, and Home puts it back: the selected object (a region its level), HEIGHT of the object to place and of the
+      Decals brush, the Bridges tool's height on top, the Track tool's ramp, the Region tool's sheet of water or lava
+      (its LEVEL, as LEVEL - +). An object moves 4 a notch or a key (Shift with a key 16), a sheet 1 (Shift with a key
+      4). The Water tool's lake takes its level from the water there or the ground: the keys say so, and in a stroke
+      (Shift is the eraser) do nothing. Paint, the gravel bed and Ground height have no height of their own: Shift+wheel
+      sizes their brush as before; Ctrl+wheel stays the tool's own everywhere. Before, Shift+wheel turned the object to
+      place and sized the Water and Decals brushes. The height tag now also shows for the Decals brush, the bridges'
+      height (also their row's - +) and the Track tool's ramp (also its row and Ctrl+wheel). The status lines, hints, a
+      tip, three new messages, help pages 4, 23, 30 and 32 in the six packs and the guide name the keys. The rule tested (`tools/test_height_rule.py`); built. Not seen in the game yet.
   Every fix checks the expected bytes; when something doesn't match, it skips the fix and
   writes the reason to `logs\LocoFix.log` of the game folder. The library works only with the exe
   from 2003-10-07 (date in the PE header).

@@ -430,7 +430,7 @@ brings it closer (up to three times). The point under the cursor stays put, as i
 goes back to 100 %, and the status line says how far you are zoomed.
 
 What the wheel used to do for the tools - turning, a brush's size, the Track tool's ramp, the
-scatter's radius - is now Ctrl+wheel; Shift+wheel and the keys work as before. Over the bar and its
+scatter's radius - is now Ctrl+wheel; the keys work as before, and Shift+wheel is the height (below). Over the bar and its
 rows the wheel does nothing, and in an open panel (the help, the palette) it turns the pages.
 
 If you would rather turn and size things with the plain wheel, open the Menu panel and click **WHEEL:
@@ -438,6 +438,17 @@ ZOOM** on the line of its title. It becomes **WHEEL: TOOL**: now the wheel turns
 the ramp, and Ctrl+wheel zooms. Click it again to go back. The editor remembers your choice, and the status
 line, the hints and the help pages then name the right gesture. The game itself (a mission, a quick test of
 your map) zooms with the plain wheel either way.
+
+**One rule for height.** Shift+wheel and `PgUp` / `PgDn` change the height of what the tool works on,
+whatever WHEEL: ZOOM / TOOL is set to, and `Home` puts it back: the selected object (a region: its level);
+while placing, HEIGHT of the object to place, and of the decals the Decals brush lays; the Bridges tool's
+height on top of the one chosen; the Track tool's ramp (the next rails climb or descend); the Region tool's
+sheet of water or lava, its LEVEL, as LEVEL `-` `+`. A notch of the wheel or a key moves an object 4
+(`Shift+PgUp` 16) and a sheet 1 (`Shift+PgUp` 4). A plate beside it shows the height while it changes. The
+Water tool's lake takes its level from the water there or the ground, so there the keys only say so (and
+in a stroke Shift is the eraser: nothing changes). Paint, the gravel bed and Ground height have no height
+of their own: Shift+wheel sizes their brush, as before. Ctrl+wheel stays the tool's own (a brush's size,
+turning, the ramp).
 
 The bar, the rows, the panels and the status line keep their size, and on the map everything works as
 before. Zoomed out, the editor runs slower. **QUICK TEST, NO SAVE** starts at the game's own zoom, and
@@ -625,7 +636,8 @@ light water, dark water, swamp, swamp 2 or lava.
 - A drag lays a sheet of it over the rectangle, all at one level. A new sheet sits just over the
   ground. Shift+drag takes it away.
 - **THE WHOLE MAP** lays it everywhere, under the ground.
-- **LEVEL** `-` `+` lower or raise the whole sheet.
+- **LEVEL** `-` `+` lower or raise the whole sheet; so do `PgUp` / `PgDn` and Shift+wheel, a level at a time
+  (`Shift+PgUp` 4).
 
 The sheet only shows where the ground is lower than its level. For a lake or a lava pit, lower the
 ground under it with Ground height (keep the sheet 5 levels or more under the ground where it must
@@ -774,8 +786,9 @@ or water lies under it. The rails and their bridge are one undo.
 ones); the status line names the result. `B` switches the gravel bed under new rails on and off,
 keeping its kind.
 
-**Ramps.** `PgUp` / `PgDn` or Ctrl+wheel make every rail you lay climb or descend a step after the one
-before, until you change it; the row shows which. Use it for ramps onto higher ground: each ramp is 11
+**Ramps.** `PgUp` / `PgDn`, Shift+wheel or Ctrl+wheel make every rail you lay climb or descend a step after
+the one before, until you change it; the row shows which, and a plate at the line's end the level the next
+rail reaches. Use it for ramps onto higher ground: each ramp is 11
 levels, and the status line shows the level.
 
 Rails on the ground keep the ground just below them, so a hill in their way is cut down. A ramp or a
@@ -1240,7 +1253,8 @@ under the track itself, use the Track tool's PAINT BED ("The gravel bed" above).
 - **ONTO TRACK** (`N`) puts an object that comes near a rail onto its line, turned along the track by
   itself (`R` `E` turn it round). An arched bridge goes under the rails at their height, turned as in
   the missions;
-- **HEIGHT** (`PgUp` / `PgDn`, `Home`) sets the height before you place; the preview shows it;
+- **HEIGHT** (`PgUp` / `PgDn` or Shift+wheel, `Home`) sets the height before you place, the Decals brush's
+  too; the preview shows it;
 - **TURN: RANDOM** (`Q`) turns each object differently. The preview shows the next turn, and `R` `E`
   draw another;
 - **PLACE: ONE / SCATTER** (`X`), chosen for each object and remembered for next time. Grass, bushes
@@ -1323,7 +1337,7 @@ A fog is thickest low down, and objects rise out of it: over a region it takes t
 (a lake bed), on flat ground it is a tinted rectangle. **OVER: THE WHOLE MAP** makes it a haze over the
 whole view, as in missions 7, 13 and 18, and turns a region's explosions into splashes everywhere.
 - **HEIGHT**: **RAISE** and **LOWER** move the region's level, and its fog with it, four levels a click
-  (PgUp and PgDn on the selected region do the same); **ON THE GROUND** (Home) puts it back at the level
+  (PgUp / PgDn or Shift+wheel on the selected region do the same); **ON THE GROUND** (Home) puts it back at the level
   of the ground under it. Use it when the fog lies too deep to be seen or floats too high. The rectangle
   stays where it is on the screen. The region of water or lava - a lake made with the Water and lava tool
   as much as a sheet - takes its water along, with the bubbles and smoke on it: this is how you raise or
@@ -1628,7 +1642,7 @@ has) and the height (N):
   level (elsewhere, above the ground);
 - **ABOVE GROUND** stands its pillars on the lowest ground under it; over water the deck stands well
   above the water, as the missions' river bridges do, with the pillars down in the bed;
-- **ON THE GROUND** keeps it at the ground's height where you press. `-` `+` (PgUp / PgDn) lift it more.
+- **ON THE GROUND** keeps it at the ground's height where you press. `-` `+` (PgUp / PgDn, Shift+wheel) lift it more; a plate shows by how much.
 
 The **footbridge** is drawn as a path, like track, curves included, and floats on water. Over flat
 ground, a bridge at the track's level stands in the ground: lay water under it (Water and lava) or
@@ -1655,13 +1669,13 @@ arched bridge or a span onto it.
 | `[` `]` | the next object of the row above the bar, or the next texture |
 | `<` `>` | the decals' spacing |
 | Ctrl+wheel, `+` `-` | the brush's size (Ground height, Decals, Paint, Water), the scatter's radius |
-| Shift+wheel | the selected object up / down by 4 |
+| Shift+wheel | the height, as PgUp / PgDn (a notch: 4, a sheet's level 1); Paint, the gravel bed, Ground height: the brush's size |
 | M | Ground height: the next mode (raise/lower, flatten, smooth, ramp, rough) |
 | H | show the ground's heights (contour lines) with any tool |
 | B | Track tool: the gravel bed of new track on / off; Push line tool: the selected line is its building's or no building's; Bridges: the bridge |
 | V | the kind of new rails |
-| PgUp / PgDn | the selected object up / down by 4 (Shift: 16); while placing: the height of the object to place; Track tool: the next rail climbs / descends (Ctrl+wheel too) |
-| Home | the selected object back on the ground; while placing: the object to place on the ground |
+| PgUp / PgDn | the height of what the tool works on, by 4 (Shift: 16): the selected object; while placing: the object to place, the decals; Bridges: their height on top; Track tool: the next rail climbs / descends (Ctrl+wheel too); Region tool, a sheet of water or lava: its LEVEL, by 1 (Shift: 4). Whatever WHEEL: ZOOM / TOOL says |
+| Home | the selected object back on the ground; while placing: the object to place on the ground; Bridges: nothing on top |
 | Ctrl+C / Ctrl+V / Ctrl+D | copy the selected object / paste it under the pointer / duplicate it beside the original |
 | Ctrl+M / Ctrl+Shift+M | mirror what is selected left-right / top-bottom (with nothing selected: the copy, for Ctrl+V) |
 | Ctrl+G | place on a grid (its size in the row) |

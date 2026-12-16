@@ -5,8 +5,8 @@ FORGATÁS (15. OLDAL)    R / E, CTRL+GÖRGÕ
 SEREG / AKTIVITÁS       K / A, CTRL+A
 SZEMAFOR PIROS / ZÖLD   T
 SZAKASZ A SZEMAFORNÁL   L / SHIFT+L
-OBJEKTUM FEL / LE       PGUP / PGDN
-VISSZA A TALAJRA        HOME
+MAGASSÁG / A TALAJRA    PGUP / PGDN / HOME
+MAGASSÁG IS             SHIFT+GÖRGÕ
 KÖV. DÍSZÍTÉS / TÉRKÖZ  [ ] / < >
 KAVICSÁGY BE / KI       B
 TÉRKÉP MENTÉSE          CTRL+S

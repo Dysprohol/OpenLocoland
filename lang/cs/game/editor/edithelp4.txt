@@ -5,8 +5,8 @@ OTOÈIT (STRANA 15)      R / E, CTRL+KOLEÈKO
 ARMÁDA / AKTIVITA       K / A, CTRL+A
 NÁVÌSTIDLO ÈERV./ZELENÉ T
 ÚSEK U NÁVÌSTIDLA       L / SHIFT+L
-VÝŠKA OBJEKTU           PGUP / PGDN
-ZPÌT NA ZEM             HOME
+VÝŠKA / NA ZEM          PGUP / PGDN / HOME
+VÝŠKA TAKÉ              SHIFT+KOLEÈKO
 DEKORACE / ROZESTUP     [ ] / < >
 ŠTÌRKOVÉ LOŽE ZAP./VYP. B
 ULOŽIT MAPU             CTRL+S
