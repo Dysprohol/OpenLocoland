@@ -1488,6 +1488,91 @@ and runs with no arrivals; POLIGON and a copy of it saved on the template (its r
 converted) bring the player's train as before (in the player's unit bar); a map's CONVERT turns
 POLIGON's reinforcement into two arrivals of its cars at its entry (with "line ok").
 
+**Attacks, guards and targets of the arrivals** (2026-12-16, the maintainer: an arrival of any army should also be
+able to come in and simply attack, or drive to a point and attack from there; changes.md 344; `editor_arrivals.cpp`
+`tasks_of` / `draw_then`, `editor_mission.cpp` `arrival_fight_task` and the runner's `ArrivalFight`). THEN has the same
+list for every army: STAYS (not the enemy's), DRIVES TO A POINT, PATROLS, GUARDS A POINT, ATTACKS, TARGET, and TAKES
+THE CARGO on a map whose car to bring leaves it. The enemy keeps its AI for what it had - ATTACKS from the entry
+(`ATA_FIGHT`), GUARDS A POINT (`ATA_STANDn`) and PATROLS (`ATA_PATROLn`) are written as before -, and its new choices
+are the runner's, as a placed train's are ("Every army the same orders"): DRIVES TO A POINT (`arrival_task` -2, an
+`ACT_MOVE` once it is whole), ATTACKS from a point and TARGET. For ours, the neutrals' and the pirates' GUARDS A POINT
+is -7, ATTACKS -6 from the entry and -9 from a point, TARGET -4. A choice without its point or object is written as
+before (the others' stay, the enemy's attacks), and the problem strip says `! NO POINT YET` / `! NO TARGET YET`. The
+runner's choices take no slot of the AI and wait for none: `ArrivalDone` gives the train none (`k=-1` for any task
+below 0), `ArrivalTry` waits for a free one only for an AI task or the cargo, and `mission_ai_use` and the list's
+warning of the AI's 16 trains count none of them. The row under THEN changes with the choice, so the screen has no
+row more: POINT(S) and PICK as before; for a guard of ours, the neutrals' or the pirates' also `- 300 PX +` (50 to
+2000 by 50; the point's coordinates left out where the row would run past the panel, the map shows it); for ATTACKS
+`FROM: [THE ENTRY] [A POINT]`, with PICK for a point; for TARGET `TARGET:` the object's name and place and PICK, whose
+next click takes a unit or building of another army - a fort's or a mining plant's first gun for the host - as a
+placed train's TARGET: PICK... does (`pick_arrival_target`). The THEN row itself starts a character after its label
+when that takes fewer rows (as WHO): six choices took a row more from the value column. Counted from the packs, not
+seen: two rows in every language without the cargo (before: two in English, Polish and German, one in Czech, Hungarian
+and Russian), three with it. On the map the chosen arrival's point, target (red) and a guard's ring are drawn.
+In the script, written only when an arrival has one of these (`arrivals_fight`), so every other map keeps its
+script byte for byte: `#define FIGHTS n` (16 slots for an arrival without end or of more than 16 waves, else its
+waves, 64 at most), `arrival_radius[]`, `arrival_tvid[]`, the slots `fight_unit/arrival/army/state/target[]`, and the
+runner's lines marked FIGHT in `ARRIVALS_RUNNER` (NOFIGHT: the line one of them stands in for in the other maps;
+`arrivals_runner`). `arrival_to_x/y/z[]` has the point - for TARGET the object's place, for ATTACKS from the entry
+the rail point nearest the middle of the map that the track from the entry leads to (`edit_arrival_home`, the way
+`arrival_heading` finds for an attacking arrival on the map), worked out again at each save. Once a second
+`ArrivalFight` leads each slot's train: a target is found by its VID and place (30 px, as `OrderTry`) and attacked
+until it is gone - then the enemy's train goes to its AI to attack and the others' stays, as `OrderTarget`; none
+there, the train drives to its place. An attack from a point drives there first (`MissionAt`, `ACT_MOVE` again
+when it stopped short). An attack takes the hostile train nearest to itself on the whole map and keeps after it while
+it lasts, then the next. A guard takes the nearest hostile train within its radius of the point, but only while it is
+itself within 2 radii of the point - on its way there from farther it takes none (it took one, was past 2 radii, let it
+go at once and turned back to its point, every second, seen in the test rig) -, and lets it go once that train is 1.5
+radii from the point or the guard 2 radii (as `OrderArea`'s guard); then the next one, else back. With none left the train drives to its point, so a train that attacks
+never goes back to its entry and holds no later wave there; a train that attacks from the entry and finds a hostile
+train at once takes it at once, else it drives to its point. Hostile is the map's rule (`OrderHostile`), but a train
+that attacks (-6, -9) of an army that answers only its attackers - the neutrals by default - takes on every other
+army (`ArrivalHostile`, the maintainer's decision): that train alone, `FACTIONS_PEACEFUL` and the army's other
+trains are left as they are. A slot is free again once its train is gone (a variable of an object reads 0 then), its
+target is gone, another army has it (`MissionOwner`, `MissionDrop`, as `OrderKept`: "A captured train loses its
+order") or its player gave it an order (below). With every slot taken the train drives to its point and the log says
+so. The log lines begin `ARRIVAL n fight k:`. Test mode: the `arrival:` lines take `task=target`, `target=<VID>`,
+`radius=`, `from=entry|point`. Seen in the test rig (2026-12-16, scenario files on POLIGON's sandbox, the entry
+-89,1299): the scripts compile; ours attacking from the entry took target after target and its second wave came in, and
+from a point it drove there first; a neutral train attacking took the enemy's train in one run and ours in another,
+the neutrals' rule still mask 4; the enemy attacking from a point took a train of ours 235 px away, then its next car;
+both TARGETs (ours at the enemy's repair point, the enemy's at the player's) fired at the building; the enemy's
+attack from the entry and guard went to the AI's slots as before. Not seen: a match, a captured fighting train, a full
+pool, a target destroyed (not within the 2 minutes run).
+**The arrival's screen when it is crowded** (the same day, the rig's pictures: an older map's condition, REPEAT with
+EVERY and a guard's THEN ran two rows into the bar's BACK TO THE MAP). `draw_arrival_screen` first counts the rows of
+text it needs (laid out with the rows quiet). The panel holds 14 rows under the title, the cars' three among them; an
+arrival that fits looks as before. With more, EVERY - m:ss + stands after WITHOUT END on its row where it has the room
+(`g_tight`), and if that is not enough the rows of text from ENTRY down stand closer together (`g_row`), so the last one
+keeps clear of the bar. WHO and the cars' icons stay where they are; the choices' click and hover bands
+(`PanelRows::band`) and the hints follow the pitch.
+
+**The player's order wins** (2026-12-16, the same change; `player_orders.cpp`, the runner's `PlayerOrder`). The
+runner gives a fighting arrival's train its orders once a second, so without more a train of the player's that the
+player sent somewhere was taken back at once - the hunt attacked the next hostile train, the guard drove back to its
+point. When a player - in a match either side's - gives such a train an order of their own, its arrival order is
+dropped for good (`ARRIVAL n fight k: its player gave the train an order - the arrival's order dropped`). The signal
+is LocoFix's script function 180, `PlayerOrder(unit, reset)`: the runner starts to watch the train's first car when it
+gives it its order (reset 1) and asks each second (reset 0). A car is marked when its order changes while a player's
+order runs, and only then: in a single game around `Player_HandleInput` (0x431cc0, the Player's vtable slot 6, the
+wrapper put in before the network mode's and the probe's), in a network match around `mp_step`, where both machines
+run the turn's commands at the same step (determinism.cpp's `Game_Step` wrapper; the input itself only queues them
+there, so the wrapper of the input does nothing in a match). Why nothing else marks it, read in the engine's code
+(`re/c`): `Player_HandleInput` returns at once for a player whose type is not 1 or 3; `World_CallScript`, the only
+way into the script machine, is not reached from it (its call graph in the decompiled code); the acts it gives through the objects' `Action` - 9 (the salute: the animation
+alone), 0x23, 0x25, 0x5f, 0x78, 0x97, 0x9f, 0x56 - are none of those that call the script (0x55, 0x61, 0x82, 0x83); and
+the objects' updates and the script run outside it (GameWorld_Run's own loop, right after `Game_Step`). `mp_step` runs
+nothing else that orders a train but the test switches that give a player's commands. What is compared: the command
+(flags bits 2-6), its goal object, the rail points of a move or a patrol (`goalDot`, `patrolFrom`, `patrolTo`) and the
+command stack's length - `Engine_SetTrainCommand` sets them on every car of the train, and every order the input gives
+goes through it or clears the stack. Selecting a train, firing on or off and the salute change none of them; an order
+that leaves them all as they were (the same point again, STOP for a train that stands) is not seen and changes nothing
+the runner would take back. The cars are kept by their address only while they are in the world's unit list (looked up
+before every watch), and a car the runner starts to watch forgets an earlier mark, so a car made where one gone stood
+inherits nothing. A map saved with these choices needs a LocoFix that knows function 180. Seen in the test rig, a
+single game: the player's order to ours attacking from the entry logged `player order: ... command 28 -> 23` and
+`the arrival's order dropped at 45 s`, and the second wave still attacked. Not seen in a match.
+
 **A factory's build options** (`src/LocoFix/editor_factory.cpp` the panel, `editor_mission.cpp`
 "factories", `editor_edit.cpp` "a factory's panel's side"). How the missions do it: what a factory
 builds is its build list, the `Unit.items` of its SPRD record, in the order of its keys (F1-F12, [

@@ -64,6 +64,7 @@ std::vector<UnitUnlock> edit_place_unlocks(std::vector<UnitUnlock>& unlocks);   
 std::string language_file(const std::string& path);   // language.cpp: the pack's copy of a file
 std::vector<int> edit_place_plans(std::vector<FactoryTrain>& plans);   // editor_edit.cpp: the plans' factories now, their armies
 std::vector<std::pair<POINT, POINT>> edit_arrival_ways(const std::vector<Arrival>& list);
+bool edit_arrival_home(const Arrival& a, int& x, int& y, int& z);   // an attack from the entry: where it waits, off the entry
 bool edit_arrival_no_track(const Arrival& a);   // editor_edit.cpp: no rail point at its entry
 int edit_push_lines_no_way(POINT* first = nullptr);   // editor_edit.cpp: push lines the game leaves out (no way between the ends)   // editor_edit.cpp: each entry's points in and out
 int unit_price(int nvid);   // depot_rows.cpp: a unit's price in a factory
@@ -631,7 +632,13 @@ void read_trains(const Parsed& p, Mission& m) {
 //                                      arrival_if[], arrival_if_n[]  the condition (ArrivalIf),
 //                                      arrival_or[]  1: it brings the wave earlier, 0: only then
 //                                      arrival_task[]  the enemy's ATA_..., -1 none, -2 drive to,
-//                                                      -3 patrol (drive to, then to and fro):
+//                                                      -3 patrol (drive to, then to and fro), -8 the
+//                                                      cargo; the fights (ArrivalFight): -4 a target,
+//                                                      -6 attacks from the entry, -7 guards a point, -9
+//                                                      attacks from a point - with them, and only then,
+//                                                      #define FIGHTS <n> (the slots), arrival_radius[]
+//                                                      (a guard's), arrival_tvid[] (a target's VID) and
+//                                                      the slots fight_unit/arrival/army/state/target[]:
 //                                      arrival_to_x/y/z[]  the point (screen, its height)
 //                                      arrival_to2_x/y[]  a patrol's other end (screen)
 //                                      arrival_unit[]  the last train on its way to a patrol
@@ -652,7 +659,11 @@ void read_trains(const Parsed& p, Mission& m) {
 // runs as it is), called from the block "// <editor tact>" after main()'s TrainsTact().
 
 // A line of the runner only a map whose car to bring leaves its cargo gets (arrivals_runner): every other map keeps
-// the runner it had, byte for byte.
+// the runner it had, byte for byte. FIGHT: a line only a map with an arrival of the runner's fights gets (an arrival
+// that guards a point, attacks or attacks a target, or the enemy's that drives to a point: arrival_fight_task); NOFIGHT:
+// a line only the other maps get - the one a FIGHT line stands in for.
+#define FIGHT "\x02"
+#define NOFIGHT "\x03"
 #define CARGO ""
 const char* const ARRIVALS_RUNNER[] = {
     "// ArrivalsTact() brings the trains of the arrays arrival_*[] (the settings' block above), once a",
@@ -675,6 +686,10 @@ const char* const ARRIVALS_RUNNER[] = {
     "// EntryTrain(x,y,reach): LocoFix walks the rails from the entry's point (x, y: screen) both ways as far as",
     "// reach px of track and gives the first car standing there, 1+VID*4+army, or 0 when the way is free.",
     "extern EntryTrain(int x,int y,int reach) 150;",
+    FIGHT "// PlayerOrder(unit,reset): 1 when a player has given the train of car `unit` an order of their own since the runner",
+    FIGHT "// gave it its own (reset 1: from now on, 0 returned). LocoFix reads it from the players' input and a network match's",
+    FIGHT "// commands alone (player_orders.cpp), so the engine's own moves and the runner's orders never count.",
+    FIGHT "extern PlayerOrder(int unit,int reset) 180;",
     CARGO "// The cargo of the car to bring (the TRANSPORT page's WHEN DESTROYED: IT LIES; the block \"// <editor tact>\"",
     CARGO "// keeps them): cargo_lies while it lies on the track at cargo_x, cargo_y, cargo_z (map point, as Create takes",
     CARGO "// it), cargo_drops the times it was dropped.",
@@ -958,6 +973,28 @@ const char* const ARRIVALS_RUNNER[] = {
     "    return 0;",
     "  return SizeTo(u,arrival_in_x[i],arrival_in_y[i])<SizeTo(h,arrival_in_x[i],arrival_in_y[i]);",
     "}",
+    FIGHT "// ArrivalFightSlot(i,u): the train of arrival i (u its first car), which guards, attacks or attacks a target, takes a",
+    FIGHT "// free slot of the fights (fight_*[], FIGHTS of them; ArrivalFight runs it from the next second on), and PlayerOrder",
+    FIGHT "// starts to watch it. With every slot taken it drives to its point - it never stays on its entry - and the log says so.",
+    FIGHT "ArrivalFightSlot(int i,int u)",
+    FIGHT "{",
+    FIGHT "  int k;",
+    FIGHT "  for( k=0; k<FIGHTS; k++ )",
+    FIGHT "    if( !fight_unit[k] )",
+    FIGHT "    {",
+    FIGHT "      fight_unit[k]=u;",
+    FIGHT "      fight_arrival[k]=i;",
+    FIGHT "      fight_army[k]=arrival_army[i];",
+    FIGHT "      fight_state[k]=1;",
+    FIGHT "      fight_target[k]=0;",
+    FIGHT "      PlayerOrder(u,1);",
+    FIGHT "      return k;",
+    FIGHT "    }",
+    FIGHT "  Log(\"ARRIVAL \"+itoa(i+1)+\": all \"+itoa(FIGHTS)+\" fight slots taken - its train drives to its point \"+itoa(arrival_to_x[i])+\",\"+itoa(arrival_to_y[i]));",
+    FIGHT "  if( arrival_to_x[i] || arrival_to_y[i] )",
+    FIGHT "    Action(u,ACT_MOVE,arrival_to_x[i],arrival_to_y[i]+arrival_to_z[i]);",
+    FIGHT "  return -1;",
+    FIGHT "}",
     "// ArrivalDone(i,t): the train of arrival i is made (arrival_head is in it): its order, given to its",
     "// first car, its message and the log - the cars planned, then its cars from the one that comes in",
     "// first, and when it is not whole, how many of them came.",
@@ -983,6 +1020,8 @@ const char* const ARRIVALS_RUNNER[] = {
     "    k=find_num();",
     CARGO "  if( arrival_task[i]==-8 )   // for the cargo: no AI slot while it goes for it",
     CARGO "    k=-1;",
+    FIGHT "  if( arrival_task[i]<0 )   // the runner's own orders (the enemy's drive, a target, an attack, a guard): no AI slot",
+    FIGHT "    k=-1;",
     "  if( k>=0 )",
     "  {",
     "    ai_trains[k]=u;",
@@ -1009,6 +1048,8 @@ const char* const ARRIVALS_RUNNER[] = {
     CARGO "    arrival_to_y[i]=0;",
     CARGO "    ArrivalCargo(i);",
     "  }",
+    FIGHT "  if( arrival_task[i]==-4 || arrival_task[i]==-6 || arrival_task[i]==-7 || arrival_task[i]==-9 )",
+    FIGHT "    ArrivalFightSlot(i,u);",
     "  if( arrival_msg[i] )",
     "  {",
     "    PlaySFX(100);",
@@ -1142,7 +1183,8 @@ const char* const ARRIVALS_RUNNER[] = {
     "    Log(\"ARRIVAL \"+itoa(i+1)+\" wave \"+itoa(arrival_done[i]+1)+\" comes at \"+itoa(t)+\" s: its entry's track is free\");",
     "    arrival_since[i]=0;   // said once: a full AI or a car not made tries again quietly",
     "  }",
-    "  if( arrival_army[i]==1 )",
+    NOFIGHT "  if( arrival_army[i]==1 )",
+    FIGHT "  if( arrival_army[i]==1 && (arrival_task[i]>=0 || arrival_task[i]==-8) )   // the runner's own orders wait for no AI slot",
     "    if( find_num()<0 )",
     "      return 0;",
     "  arrival_rev[i]=0;",
@@ -2183,6 +2225,211 @@ const char* const ARRIVALS_RUNNER[] = {
     "  arrival_unit[i]=0;",
     "  return 1;",
     "}",
+    FIGHT "// The fights of the arrivals (arrival_task -4 attacks a target, -6 attacks from the entry, -7 guards a point, -9",
+    FIGHT "// attacks from a point), once a second: each train in its slot of fight_*[] (ArrivalFightSlot), fight_state 1 just",
+    FIGHT "// made, 2 on its way to the point it attacks from, 3 at its target, 4 at its point or on its way there, 5 after a",
+    FIGHT "// hostile train. Its point is arrival_to - for -6 the rail point nearest the middle of the map the track from the",
+    FIGHT "// entry leads to (the editor's), so a train that attacks never goes back to its entry and holds no later wave there.",
+    FIGHT "// The slot is free again (fight_unit 0) once the train is gone (its value reads 0), its player gave it an order of",
+    FIGHT "// their own (PlayerOrder: the player's order wins, for good), another army has it (MissionOwner, as OrderKept) or its",
+    FIGHT "// target is gone.",
+    FIGHT "// ArrivalHostile(army,a,all): the train of `army` takes on army a - the map's rules (OrderHostile); `all`: it attacks",
+    FIGHT "// (-6, -9), so the train of an army that answers only its attackers (the neutrals by default) takes on every other army -",
+    FIGHT "// that train alone, the army's rule for its other trains stays.",
+    FIGHT "ArrivalHostile(int army,int a,int all)",
+    FIGHT "{",
+    FIGHT "  if( a==army )",
+    FIGHT "    return 0;",
+    FIGHT "  if( all && OrderPeaceful(army) )",
+    FIGHT "    return 1;",
+    FIGHT "  return OrderHostile(army,a);",
+    FIGHT "}",
+    FIGHT "// ArrivalFoe(army,all,x,y,r): the train of an army ArrivalHostile names nearest to x,y within r, 0 none (as OrderFoe).",
+    FIGHT "ArrivalFoe(int army,int all,int x,int y,int r)",
+    FIGHT "{",
+    FIGHT "  int a,u,best,d,bd;",
+    FIGHT "  best=0;",
+    FIGHT "  bd=r+1;",
+    FIGHT "  for( a=0; a<4; a++ )",
+    FIGHT "    if( ArrivalHostile(army,a,all) )",
+    FIGHT "    {",
+    FIGHT "      u=FindNearestSprite(GETSPRITE_UNIT+GETSPRITE_CLASS+B_ENGINE+(GETSPRITE_ARMY0<<a),x,y,r);",
+    FIGHT "      if( u )",
+    FIGHT "      {",
+    FIGHT "        d=SizeTo(u,x,y);",
+    FIGHT "        if( d<bd )",
+    FIGHT "        {",
+    FIGHT "          bd=d;",
+    FIGHT "          best=u;",
+    FIGHT "        }",
+    FIGHT "      }",
+    FIGHT "    }",
+    FIGHT "  return best;",
+    FIGHT "}",
+    FIGHT "// ArrivalTargetGone(k,u,i,t): the target of fight slot k is gone - the enemy's train goes to its AI to attack, the",
+    FIGHT "// others' stays (as OrderTarget); the slot is free.",
+    FIGHT "ArrivalTargetGone(int k,int u,int i,int t)",
+    FIGHT "{",
+    FIGHT "  int c;",
+    FIGHT "  fight_unit[k]=0;",
+    FIGHT "  c=-1;",
+    FIGHT "  if( fight_army[k]==1 )",
+    FIGHT "  {",
+    FIGHT "    c=find_num();",
+    FIGHT "    if( c>=0 )",
+    FIGHT "    {",
+    FIGHT "      ai_trains[c]=u;",
+    FIGHT "      ai_trains_type[c]=arrival_type[i];",
+    FIGHT "      ai_trains_task[c]=ATA_FIGHT;",
+    FIGHT "      ai_trains_task2[c]=ATA_NONE;",
+    FIGHT "      ai_trains_task_backup[c]=ATA_NONE;",
+    FIGHT "      ai_trains_behave[c]=0;",
+    FIGHT "      ai_trains_time[c]=GetTime();",
+    FIGHT "      ai_trains_random_task[c]=arrival_raid[i];",
+    FIGHT "    }",
+    FIGHT "  }",
+    FIGHT "  Log(\"ARRIVAL \"+itoa(i+1)+\" fight \"+itoa(k+1)+\": its target is gone at \"+itoa(t)+\" s, AI slot \"+itoa(c));",
+    FIGHT "  return 1;",
+    FIGHT "}",
+    FIGHT "// ArrivalFight(k,t): the train of fight slot k. A target: found by its VID and place (30 px, as OrderTry), attacked",
+    FIGHT "// until it is gone (none there: the train drives to its place). An attack from a point drives there first. Then the",
+    FIGHT "// attack takes the hostile train nearest to itself on the whole map, one after another, and chases each; the guard",
+    FIGHT "// the nearest within arrival_radius of its point, and lets it go 1.5 radii from the point or at 2 radii itself (as",
+    FIGHT "// OrderArea's guard). With none left it drives to its point.",
+    FIGHT "ArrivalFight(int k,int t)",
+    FIGHT "{",
+    FIGHT "  int i,u,a,c,f,s,x,y,r,all;",
+    FIGHT "  string n;",
+    FIGHT "  u=fight_unit[k];",
+    FIGHT "  if( !u )",
+    FIGHT "    return 0;",
+    FIGHT "  i=fight_arrival[k];",
+    FIGHT "  n=\"ARRIVAL \"+itoa(i+1)+\" fight \"+itoa(k+1);",
+    FIGHT "  if( PlayerOrder(u,0) )   // its player's own order wins: the arrival's order is dropped for good",
+    FIGHT "  {",
+    FIGHT "    fight_unit[k]=0;",
+    FIGHT "    Log(n+\": its player gave the train an order - the arrival's order dropped at \"+itoa(t)+\" s at \"+itoa(GetX(u))+\",\"+itoa(GetY(u)));",
+    FIGHT "    return 0;",
+    FIGHT "  }",
+    FIGHT "  a=MissionOwner(u,fight_army[k]);",
+    FIGHT "  if( a!=fight_army[k] )   // another army has it: it keeps nothing of the order (OrderKept)",
+    FIGHT "  {",
+    FIGHT "    c=MissionDrop(u);",
+    FIGHT "    fight_unit[k]=0;",
+    FIGHT "    Log(n+\": the train is now army \"+itoa(a)+\"'s - order dropped at \"+itoa(t)+\" s at \"+itoa(GetX(u))+\",\"+itoa(GetY(u))+\", its command \"+itoa(c));",
+    FIGHT "    return 0;",
+    FIGHT "  }",
+    FIGHT "  x=arrival_to_x[i];",
+    FIGHT "  y=arrival_to_y[i]+arrival_to_z[i];",
+    FIGHT "  s=fight_state[k];",
+    FIGHT "  if( arrival_task[i]==-4 )",
+    FIGHT "  {",
+    FIGHT "    if( s==1 )",
+    FIGHT "    {",
+    FIGHT "      fight_target[k]=FindNearestSprite(GETSPRITE_VID+arrival_tvid[i],x,y,30);",
+    FIGHT "      if( !fight_target[k] )",
+    FIGHT "      {",
+    FIGHT "        fight_unit[k]=0;",
+    FIGHT "        Action(u,ACT_MOVE,x,y);",
+    FIGHT "        Log(n+\": no VID \"+itoa(arrival_tvid[i])+\" at \"+itoa(arrival_to_x[i])+\",\"+itoa(arrival_to_y[i])+\" - the train drives there, at \"+itoa(t)+\" s\");",
+    FIGHT "        return 0;",
+    FIGHT "      }",
+    FIGHT "      Action(u,ACT_ATTACK,fight_target[k]);",
+    FIGHT "      fight_state[k]=3;",
+    FIGHT "      Log(n+\": attacks its target VID \"+itoa(arrival_tvid[i])+\" at \"+itoa(arrival_to_x[i])+\",\"+itoa(arrival_to_y[i])+\" at \"+itoa(t)+\" s from \"+itoa(GetX(u))+\",\"+itoa(GetY(u)));",
+    FIGHT "      return 1;",
+    FIGHT "    }",
+    FIGHT "    if( fight_target[k] )",
+    FIGHT "      if( GetUnitVid(fight_target[k]) )",
+    FIGHT "        return 0;",
+    FIGHT "    return ArrivalTargetGone(k,u,i,t);",
+    FIGHT "  }",
+    FIGHT "  if( s==1 && arrival_task[i]==-9 )   // to its point first",
+    FIGHT "  {",
+    FIGHT "    fight_state[k]=2;",
+    FIGHT "    Action(u,ACT_MOVE,x,y);",
+    FIGHT "    Log(n+\": drives to \"+itoa(arrival_to_x[i])+\",\"+itoa(arrival_to_y[i])+\" at \"+itoa(t)+\" s, to attack from there\");",
+    FIGHT "    return 1;",
+    FIGHT "  }",
+    FIGHT "  if( s==2 )",
+    FIGHT "  {",
+    FIGHT "    if( !MissionAt(u,x,y) )",
+    FIGHT "    {",
+    FIGHT "      if( !Action(u,ACT_GET_SPEED) )   // stopped short of it: on again",
+    FIGHT "        Action(u,ACT_MOVE,x,y);",
+    FIGHT "      return 0;",
+    FIGHT "    }",
+    FIGHT "    fight_state[k]=4;",
+    FIGHT "    s=4;",
+    FIGHT "    Log(n+\": at its point at \"+itoa(t)+\" s - it attacks from there\");",
+    FIGHT "  }",
+    FIGHT "  all=1;   // an attack: as ArrivalHostile says; the guard of a point: its army's rule",
+    FIGHT "  r=30000;   // an attack: the whole map",
+    FIGHT "  if( arrival_task[i]==-7 )",
+    FIGHT "  {",
+    FIGHT "    all=0;",
+    FIGHT "    r=arrival_radius[i];",
+    FIGHT "  }",
+    FIGHT "  if( s==1 )   // to its point, off the entry - unless a hostile train is there to take at once",
+    FIGHT "  {",
+    FIGHT "    fight_state[k]=4;",
+    FIGHT "    s=4;",
+    FIGHT "    if( arrival_to_x[i] || arrival_to_y[i] )",
+    FIGHT "      Action(u,ACT_MOVE,x,y);",
+    FIGHT "    Log(n+\": task \"+itoa(arrival_task[i])+\" radius \"+itoa(r)+\", its point \"+itoa(arrival_to_x[i])+\",\"+itoa(arrival_to_y[i])+\", at \"+itoa(t)+\" s at \"+itoa(GetX(u))+\",\"+itoa(GetY(u)));",
+    FIGHT "  }",
+    FIGHT "  if( s==5 )   // after a hostile train: kept while it lasts (the guard: while it is near the point)",
+    FIGHT "  {",
+    FIGHT "    c=0;",
+    FIGHT "    if( fight_target[k] )",
+    FIGHT "      if( GetUnitVid(fight_target[k]) )",
+    FIGHT "      {",
+    FIGHT "        c=1;",
+    FIGHT "        if( arrival_task[i]==-7 )",
+    FIGHT "        {",
+    FIGHT "          if( SizeTo(fight_target[k],x,y)>r*3/2 )",
+    FIGHT "            c=0;",
+    FIGHT "          if( SizeTo(u,x,y)>r*2 )",
+    FIGHT "            c=0;",
+    FIGHT "        }",
+    FIGHT "      }",
+    FIGHT "    if( c )",
+    FIGHT "      return 0;",
+    FIGHT "  }",
+    FIGHT "  if( arrival_task[i]==-7 )",
+    FIGHT "  {",
+    FIGHT "    f=0;",
+    FIGHT "    if( SizeTo(u,x,y)<=r*2 )   // on its way there it takes none: past 2 radii it would let it go again at once",
+    FIGHT "      f=ArrivalFoe(fight_army[k],all,x,y,r);",
+    FIGHT "  }",
+    FIGHT "  else",
+    FIGHT "    f=ArrivalFoe(fight_army[k],all,GetX(u),GetY(u),r);",
+    FIGHT "  if( f && s==5 && f==fight_target[k] )   // the one it let go",
+    FIGHT "    f=0;",
+    FIGHT "  if( f )",
+    FIGHT "  {",
+    FIGHT "    fight_target[k]=f;",
+    FIGHT "    fight_state[k]=5;",
+    FIGHT "    Action(u,ACT_ATTACK,f);",
+    FIGHT "    Log(n+\": attacks VID \"+itoa(GetUnitVid(f))+\" army \"+itoa(Action(f,ACT_GET_ARMY))+\" at \"+itoa(t)+\" s, \"+itoa(SizeTo(f,GetX(u),GetY(u)))+\" px from the train at \"+itoa(GetX(u))+\",\"+itoa(GetY(u)));",
+    FIGHT "    return 1;",
+    FIGHT "  }",
+    FIGHT "  if( s!=5 )",
+    FIGHT "    return 0;",
+    FIGHT "  fight_state[k]=4;   // none left: to its point",
+    FIGHT "  fight_target[k]=0;",
+    FIGHT "  if( arrival_to_x[i] || arrival_to_y[i] )",
+    FIGHT "    Action(u,ACT_MOVE,x,y);",
+    FIGHT "  Log(n+\": back to its point \"+itoa(arrival_to_x[i])+\",\"+itoa(arrival_to_y[i])+\" at \"+itoa(t)+\" s from \"+itoa(GetX(u))+\",\"+itoa(GetY(u)));",
+    FIGHT "  return 1;",
+    FIGHT "}",
+    FIGHT "ArrivalFightTact(int t)",
+    FIGHT "{",
+    FIGHT "  int k;",
+    FIGHT "  for( k=0; k<FIGHTS; k++ )",
+    FIGHT "    ArrivalFight(k,t);",
+    FIGHT "  return 1;",
+    FIGHT "}",
     "// PiecesTact(), every frame: the wholes the editor places work as in the missions. A citadel (VID",
     "// 149 with its tower 117) as l04 and l18 (pirates.lgc GratesTact): while its tower stands, the first",
     "// unit of another army than the tower's (the neutrals too, but for a citadel of the player's, which spares them)",
@@ -2953,6 +3200,7 @@ const char* const ARRIVALS_RUNNER[] = {
     "  FactoryTact(t);",
     "  PlanTact(t);",
     "  CaptureTact();",
+    FIGHT "  ArrivalFightTact(t);",
     "  for( i=0; i<ARRIVALS; i++ )",
     "  {",
     "    ArrivalOnPoint(i);",
@@ -2963,13 +3211,23 @@ const char* const ARRIVALS_RUNNER[] = {
     "}",
 };
 #undef CARGO
+#undef FIGHT
+#undef NOFIGHT
 
-// The runner's lines for a map: the cargo's (marked CARGO) only when the map's car to bring leaves it (Delivery::drop).
-std::vector<std::string> arrivals_runner(bool cargo) {
+// The runner's lines for a map: the cargo's (marked CARGO) only when the map's car to bring leaves it (Delivery::drop),
+// the fights' (FIGHT) only when an arrival has one of them (arrival_fight_task), NOFIGHT's in their place otherwise.
+std::vector<std::string> arrivals_runner(bool cargo, bool fight) {
     std::vector<std::string> out;
     for (const char* line : ARRIVALS_RUNNER)
-        if (line[0] != '') out.push_back(line);
-        else if (cargo) out.push_back(line + 1);
+        if (line[0] == '\x01') {
+            if (cargo) out.push_back(line + 1);
+        } else if (line[0] == '\x02') {
+            if (fight) out.push_back(line + 1);
+        } else if (line[0] == '\x03') {
+            if (!fight) out.push_back(line + 1);
+        } else {
+            out.push_back(line);
+        }
     return out;
 }
 
@@ -3489,7 +3747,21 @@ void read_arrivals(const Parsed& p, ArrivalsState& s) {
         a.tz = value("arrival_to_z", i);
         const int task = task_number(column("arrival_task", i));
         if (task == -8) a.task = TASK_TAKE;   // for the dropped cargo, any army
-        else if (task == -2) a.task = TASK_DRIVE;
+        else if (task == -2) a.task = TASK_DRIVE;   // the enemy's too: the runner's drive
+        else if (task == -4) {   // the runner's fights (ArrivalFight)
+            a.task = TASK_TARGET;
+            a.target = value("arrival_tvid", i);
+        } else if (task == -6) {   // its point is the editor's, worked out again at each save
+            a.task = TASK_ATTACK;
+            a.tx = a.ty = a.tz = 0;
+        } else if (task == -7) {
+            a.task = TASK_GUARD;
+            a.radius = value("arrival_radius", i);
+            if (a.radius < ARRIVAL_RADIUS_MIN || a.radius > ARRIVAL_RADIUS_MAX) a.radius = ARRIVAL_GUARD_RADIUS;
+        } else if (task == -9) {
+            a.task = TASK_ATTACK;
+            a.from_point = true;
+        }
         else if (task == -3) {
             a.task = TASK_PATROL;
             a.tx2 = value("arrival_to2_x", i);
@@ -3710,6 +3982,19 @@ Mission read_mission(const Parsed& p, bool block, const std::string& map) {
 }
 
 // The block of the settings for the map `map` (a game path).
+// The map has an arrival of the runner's fights: its script gets their lines, columns and slots.
+bool arrivals_fight(const ArrivalsState& s) {
+    return s.on && std::any_of(s.list.begin(), s.list.end(), [](const Arrival& a) { return arrival_fight_task(a) != 0; });
+}
+// The fights' slots (FIGHTS): a train each, from when it is made until it is gone, taken by another army or ordered by its
+// player - 16 for an arrival without end or of more waves, 64 at most.
+int arrivals_fight_slots(const ArrivalsState& s) {
+    int n = 0;
+    for (const Arrival& a : s.list)
+        if (arrival_fight_task(a)) n += a.times <= 0 || a.times > 16 ? 16 : a.times;
+    return (std::max)(1, (std::min)(64, n));
+}
+
 std::vector<std::string> settings_block(const Mission& m, const ArrivalsState& arrivals, const std::string& map) {
     std::vector<std::string> out;
     const std::string folder = folder_of(map);
@@ -4035,10 +4320,13 @@ std::vector<std::string> settings_block(const Mission& m, const ArrivalsState& a
     std::vector<Ordered> orders;
     if (arrivals.on) {
         define("ARRIVALS", std::to_string(arrivals.list.size()));
+        if (arrivals_fight(arrivals)) define("FIGHTS", std::to_string(arrivals_fight_slots(arrivals)));   // the fights' slots
         for (const Arrival& a : arrivals.list) {
             a_type.push_back(type_of(a.cars));
             if (a.task == TASK_TAKE && delivery_placed(m.delivery) && m.delivery.drop)   // for the dropped cargo (ArrivalCargo), any army
                 a_task.push_back("-8");                                    // (none lying: the enemy attacks, the others stay)
+            else if (arrival_fight_task(a))   // the runner's fights: a target, an attack, a guard, the enemy's drive
+                a_task.push_back(std::to_string(arrival_fight_task(a)));
             else if (a.army != 1)   // no point: no order
                 a_task.push_back(a.task == TASK_DRIVE && (a.tx || a.ty)                       ? "-2"
                                  : a.task == TASK_PATROL && (a.tx || a.ty) && (a.tx2 || a.ty2) ? "-3"
@@ -4150,11 +4438,26 @@ std::vector<std::string> settings_block(const Mission& m, const ArrivalsState& a
         column("arrival_if_n", number(&Arrival::cond_n));
         column("arrival_or", [&](size_t i) { return std::string(l[i].earlier ? "1" : "0"); });
         column("arrival_task", [&](size_t i) { return a_task[i]; });
-        // the point the task drives to (the enemy's posts and patrols are the AI's, above)
-        auto drive = [&](size_t i) { return l[i].army != 1 && (l[i].task == TASK_DRIVE || l[i].task == TASK_PATROL); };
-        column("arrival_to_x", [&](size_t i) { return std::to_string(drive(i) ? l[i].tx : 0); });
-        column("arrival_to_y", [&](size_t i) { return std::to_string(drive(i) ? l[i].ty : 0); });
-        column("arrival_to_z", [&](size_t i) { return std::to_string(drive(i) ? l[i].tz : 0); });
+        // the point the task drives to (the enemy's posts and patrols are the AI's, above); a fight's: its point, its
+        // target's place, and for an attack from the entry the point it goes to while no hostile train is there - the rail
+        // point nearest the middle of the map the track from the entry leads to (edit_arrival_home), never the entry
+        struct To {
+            int x = 0, y = 0, z = 0;
+        };
+        std::vector<To> to(l.size());
+        for (size_t i = 0; i < l.size(); ++i) {
+            const int fight = arrival_fight_task(l[i]);
+            if (fight == -6) {
+                if (!edit_arrival_home(l[i], to[i].x, to[i].y, to[i].z))
+                    patch::log("mission: arrival %d attacks from its entry %d,%d, but no track leads from it into the map - it has no point "
+                               "to go to", static_cast<int>(i) + 1, l[i].x, l[i].y);
+            } else if (fight || (l[i].army != 1 && (l[i].task == TASK_DRIVE || l[i].task == TASK_PATROL))) {
+                to[i] = {l[i].tx, l[i].ty, l[i].tz};
+            }
+        }
+        column("arrival_to_x", [&](size_t i) { return std::to_string(to[i].x); });
+        column("arrival_to_y", [&](size_t i) { return std::to_string(to[i].y); });
+        column("arrival_to_z", [&](size_t i) { return std::to_string(to[i].z); });
         auto patrol_end = [&](size_t i) { return l[i].army != 1 && l[i].task == TASK_PATROL; };
         column("arrival_to2_x", [&](size_t i) { return std::to_string(patrol_end(i) ? l[i].tx2 : 0); });
         column("arrival_to2_y", [&](size_t i) { return std::to_string(patrol_end(i) ? l[i].ty2 : 0); });
@@ -4177,6 +4480,12 @@ std::vector<std::string> settings_block(const Mission& m, const ArrivalsState& a
         column("arrival_out_x", [&](size_t i) { return std::to_string(i < ways.size() ? ways[i].second.x : 0); });
         column("arrival_out_y", [&](size_t i) { return std::to_string(i < ways.size() ? ways[i].second.y : 0); });
         column("arrival_rev", [](size_t) { return std::string("0"); });
+        if (arrivals_fight(arrivals)) {   // the fights (ArrivalFight): a guard's radius, a target's VID, the slots of the trains
+            column("arrival_radius", [&](size_t i) { return std::to_string(arrival_fight_task(l[i]) == -7 ? l[i].radius : 0); });
+            column("arrival_tvid", [&](size_t i) { return arrival_fight_task(l[i]) == -4 ? vid_ref(l[i].target) : std::string("0"); });
+            const std::vector<std::string> slots(arrivals_fight_slots(arrivals) + 1, "0");
+            for (const char* name : {"fight_unit", "fight_arrival", "fight_army", "fight_state", "fight_target"}) array(name, slots);
+        }
         // the push lines of main() once more, as data: the runner's CaptureTact finds each neutral
         // factory's and repair point's own line and captures where the missions do (MAP_RULES.md 7);
         // push_of_x/y[]: the building each line is the own line of (its map point, 0 for none - the
@@ -6034,8 +6343,23 @@ bool Arrival::operator==(const Arrival& o) const {
     return army == o.army && cars == o.cars && x == o.x && y == o.y && z == o.z && entry == o.entry && first == o.first &&
            every == o.every && times == o.times && cond == o.cond && cond_n == o.cond_n && earlier == o.earlier &&
            task == o.task && tx == o.tx && ty == o.ty && tz == o.tz && tx2 == o.tx2 && ty2 == o.ty2 && raid == o.raid &&
-           message == o.message;
+           message == o.message && radius == o.radius && from_point == o.from_point && target == o.target;
 }
+
+// The runner's fights (editor-mission.md "Attacks, guards and targets of the arrivals"): what is the AI's stays the AI's
+// - the enemy's attack from the entry, guard and patrol -, and a choice without its point or target is written as
+// before (the others' stay, the enemy attacks).
+int arrival_fight_task(const Arrival& a) {
+    const bool point = a.tx || a.ty;
+    switch (a.task) {
+    case TASK_TARGET: return a.target && point ? -4 : 0;
+    case TASK_ATTACK: return a.from_point && point ? -9 : a.army != 1 ? -6 : 0;
+    case TASK_GUARD: return a.army != 1 && point ? -7 : 0;
+    case TASK_DRIVE: return a.army == 1 && point ? -2 : 0;
+    default: return 0;
+    }
+}
+
 
 // The author's own script saved with `map`: written only when it is not there byte for byte as the
 // map's own (`from`'s script; a save in place: its own) with the mark - a save under a new name or Run the
@@ -6258,14 +6582,14 @@ void mission_save(const std::string& map, const std::string& from) {
             edit_message_text("MsgArrivalNoTrack", "saved: an arrival whose entry has no track is left out - see Train arrivals (NO TRACK)");
     }
     if (arrivals.on && !b.arrivals()) {
-        const std::vector<std::string> runner = arrivals_runner(delivery_placed(g_mission.delivery) && g_mission.delivery.drop);
+        const std::vector<std::string> runner = arrivals_runner(delivery_placed(g_mission.delivery) && g_mission.delivery.drop, arrivals_fight(arrivals));
         std::vector<std::string> block{ARRIVALS_OPEN};
         block.insert(block.end(), runner.begin(), runner.end());
         block.push_back(ARRIVALS_CLOSE);
         splices.push_back({b.header, b.header + 1, block});
         patch::log("mission: %s converted to arrivals", script.c_str());
     } else if (arrivals.on) {
-        const std::vector<std::string> runner = arrivals_runner(delivery_placed(g_mission.delivery) && g_mission.delivery.drop);
+        const std::vector<std::string> runner = arrivals_runner(delivery_placed(g_mission.delivery) && g_mission.delivery.drop, arrivals_fight(arrivals));
         splices.push_back({b.arrivals_open, b.arrivals_close, runner});
     }
     if (tact_block) {
@@ -6380,10 +6704,10 @@ void mission_save(const std::string& map, const std::string& from) {
 
 // An arrival of the test file: words key=value - army=0-3, cars=5,20,20, at=x,y,z (the entry),
 // first=, every=, times= (s, s, waves; 0 without end), if=<ArrivalIf number>, n=, earlier=0/1,
-// task=none|attack|forts|guard|patrol|drive, to=x,y,z (its point), to2=x,y (the patrol's second),
-// raid=, msg=0/1.
+// task=none|attack|forts|guard|patrol|drive|target|take, to=x,y,z (its point; a target's place), to2=x,y (the
+// patrol's second), raid=, msg=0/1, radius= (a guard's area, px), from=entry|point (an attack's), target=<VID>.
 static bool arrival_of_line(const std::string& text, Arrival& a) {
-    static const char* const TASKS[] = {"none", "attack", "forts", "guard", "patrol", "drive", "", "", "take"};
+    static const char* const TASKS[] = {"none", "attack", "forts", "guard", "patrol", "drive", "target", "", "take"};
     a = Arrival();
     for (size_t p = 0; p < text.size();) {
         const size_t e = text.find(' ', p);
@@ -6420,7 +6744,12 @@ static bool arrival_of_line(const std::string& text, Arrival& a) {
         else if (key == "earlier") a.earlier = v[0] != 0;
         else if (key == "raid") a.raid = v[0];
         else if (key == "msg") a.message = v[0] != 0;
-        else if (key == "to") {
+        else if (key == "radius") a.radius = (std::max)(ARRIVAL_RADIUS_MIN, (std::min)(ARRIVAL_RADIUS_MAX, v[0]));
+        else if (key == "target") a.target = v[0];
+        else if (key == "from") {
+            if (value != "entry" && value != "point") return false;
+            a.from_point = value == "point";
+        } else if (key == "to") {
             if (!three(a.tx, a.ty, &a.tz)) return false;
         } else if (key == "to2") {
             if (!three(a.tx2, a.ty2, nullptr)) return false;

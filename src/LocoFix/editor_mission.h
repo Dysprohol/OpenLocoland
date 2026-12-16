@@ -268,12 +268,12 @@ std::vector<FloodGate> map_flood_gates(int to, int shut, int& missed);
 // script's blocks (editor_mission.cpp says how) and run by its ArrivalsTact().
 enum ArrivalTask : int {
     TASK_NONE = 0,     // stays behind the entry (no order; read from a map, not offered: it holds the entry)
-    TASK_ATTACK,       // the enemy: ATA_FIGHT
+    TASK_ATTACK,       // the enemy: ATA_FIGHT; the others' and an attack from a point: the runner's hunt (-6, -9)
     TASK_FORTS,        // the enemy: ATA_FIGHT_FORT
-    TASK_GUARD,        // the enemy: ATA_STANDn, the point
+    TASK_GUARD,        // the enemy: ATA_STANDn, the point; the others': the runner's guard of an area round it (-7)
     TASK_PATROL,       // the enemy: ATA_PATROLn, the point and the second point
-    TASK_DRIVE,        // ours, the neutrals, the pirates: drive to the point (ACT_MOVE)
-    TASK_TARGET,       // a train of the map, any army: attack the object (VID `target`) at the point (ACT_ATTACK)
+    TASK_DRIVE,        // ours, the neutrals, the pirates: drive to the point (ACT_MOVE); an arrival of the enemy too
+    TASK_TARGET,       // a train of the map or an arrival, any army: attack the object (VID `target`) at the point (ACT_ATTACK)
     TASK_AREA,         // a train of the map, any army: stays put and defends the area of `radius` round the point (the runner)
     TASK_TAKE,         // an arrival, any army: drives to the dropped cargo of the car to bring and takes it (the runner, -8)
 };
@@ -305,6 +305,7 @@ struct Condition {
 };
 const std::vector<Condition>& mission_conditions();
 const Condition& mission_condition(int code);
+constexpr int ARRIVAL_GUARD_RADIUS = 300, ARRIVAL_RADIUS_MIN = 50, ARRIVAL_RADIUS_MAX = 2000;   // GUARDS A POINT's area, px
 struct Arrival {
     int army = 0;                      // 0 ours, 1 enemy, 2 neutral, 3 pirates
     std::vector<int> cars{5};          // VIDs, the first one in front
@@ -318,8 +319,19 @@ struct Arrival {
     int tx2 = 0, ty2 = 0;              // the patrol's second point
     int raid = 0;                      // the enemy: a raid on the player every n s (0: none)
     bool message = true;               // "reinforcements arrived" / "enemy reinforcements arrived"
+    // the runner's fights (editor-mission.md "Attacks, guards and targets of the arrivals"): GUARDS A POINT of ours, the
+    // neutrals' and the pirates' defends `radius` px round its point (the enemy's guard is its AI's post); ATTACKS from
+    // its point (tx, ty, tz: it drives there first) or, `from_point` false, from the entry; TARGET attacks the object of
+    // VID `target` at tx, ty (screen), tz its height
+    int radius = ARRIVAL_GUARD_RADIUS;
+    bool from_point = false;
+    int target = 0;
     bool operator==(const Arrival& o) const;
 };
+// The order an arrival's train gets from the runner's fights, its arrival_task: -2 the enemy's drive (outside its AI),
+// -4 a target, -6 attacks from the entry, -7 guards a point, -9 attacks from a point; 0 none of them (the task is
+// the AI's or the runner's older one). A map with none of them is written as before, byte for byte.
+int arrival_fight_task(const Arrival& a);
 // The arrivals of the map and whether its script runs them (its blocks "// <editor arrivals>" and
 // "// <editor tact>"); an older editor map runs the authors' reinforcement instead
 // (PLAYER_REINFORCEMENT, its point locomotive) until it is converted.

@@ -20395,7 +20395,7 @@ bool options_click(POINT m) {
 // along the track to the first rail point 50 px inside the map, push_flag 1 - with its semaphores
 // as S of the Push line tool puts them (MAP_RULES.md 5 and 7).
 
-enum class ArrivalPick { None, Entry, Point, Second };
+enum class ArrivalPick { None, Entry, Point, Second, Target };   // Target: an arrival's TARGET, the object clicked
 ArrivalPick g_arrival_pick = ArrivalPick::None;
 int g_pick_queue = -1;            // the pick is for this train of the enemy's factory queue
 bool g_pick_mission = false;      // ... for a start train of the Mission settings window (mission_panel_point)
@@ -20519,6 +20519,35 @@ void pick_arrival_at(uint8_t* d) {
     panel_open_arrivals();
 }
 
+// An arrival's TARGET: the object clicked (the map point x, y), as a train's TARGET: PICK... takes it - a unit or building
+// of another army than the arrival's, a fort's or a mining plant's first gun for the host. Another click goes on picking.
+void pick_arrival_target(float x, float y) {
+    ArrivalsState& s = mission_arrivals();
+    const int i = arrivals_selected();
+    if (i < 0 || i >= static_cast<int>(s.list.size())) {
+        g_arrival_pick = ArrivalPick::None;
+        panel_open_arrivals();
+        return;
+    }
+    uint8_t* t = pick(x, y);
+    if (t && !guns_on(t).empty() && guns_on(t)[0]) t = guns_on(t)[0];
+    if (!t || at<int>(vid_of(t), V_MAX_HP) <= 0 || army_of(t) == s.list[i].army) {
+        MESSAGE("MsgTargetNone", "target: click a unit or building of another army (a gun of a fort)");
+        return;
+    }
+    g_arrival_pick = ArrivalPick::None;
+    const ArrivalsState before = s;
+    Arrival& a = s.list[i];
+    a.tx = static_cast<int>(std::lround(at<float>(t, O_X)));
+    a.ty = static_cast<int>(std::lround(at<float>(t, O_Y) - at<float>(t, O_Z)));
+    a.tz = static_cast<int>(std::lround(at<float>(t, O_Z)));
+    a.target = nvid_of(t);
+    edit_commit_arrivals({"OpArrivalPoint", "arrival point"}, before);
+    MESSAGE("MsgArrivalTarget", "arrival %d: it attacks %s (VID %d) at %d,%d", i + 1, object_name(a.target) ? object_name(a.target) : "",
+            a.target, a.tx, a.ty);
+    panel_open_arrivals();
+}
+
 // The entry's push line: a line with push_flag 1 (the editor's or the script's) that begins at the
 // entry's rail point or runs through it.
 bool has_entry_line(uint8_t* entry) {
@@ -20600,6 +20629,10 @@ void draw_arrivals() {
                            : n ? mission_panel_pick_status(n->x, n->y)
                                : ui_text("MwPickNoExit", "The car to bring: the map has no line out of it - lay one past the edge "
                                                                "(the Push line tool, or an arrival's PUT LIGHTS); Esc goes back");
+    } else if (g_arrival_pick == ArrivalPick::Target) {   // an arrival's target: the object a click takes
+        g_arrival_status = ui_printf(ui_format("StatusArrivalTargetPick", "Arrival %d: click the unit or building of another army it "
+                                                                          "attacks; the right button or Esc go back to the panel"),
+                                     i + 1);
     } else if (g_arrival_pick != ArrivalPick::None) {   // the rail point a click takes
         if (uint8_t* d = cursor_dot()) {
             const POINT p = dot_screen(d);
@@ -20637,8 +20670,15 @@ void draw_arrivals() {
         }
     if (i >= 0 && i < static_cast<int>(s.list.size())) {
         const Arrival& a = s.list[i];
-        if ((a.task == TASK_GUARD || a.task == TASK_PATROL || a.task == TASK_DRIVE) && (a.tx || a.ty)) {
-            square(a.tx, a.ty, 6, 0xe020e0ff);
+        const bool fight_point = a.task == TASK_TARGET || (a.task == TASK_ATTACK && a.from_point);   // a target, an attack's point
+        if ((a.task == TASK_GUARD || a.task == TASK_PATROL || a.task == TASK_DRIVE || fight_point) && (a.tx || a.ty)) {
+            square(a.tx, a.ty, 6, a.task == TASK_TARGET ? 0xe0ff4040 : 0xe020e0ff);
+            if (a.task == TASK_GUARD && a.army != 1)   // the runner's guard: the area round its point, a ring of dots
+                for (int k = 0; k < 48; ++k) {
+                    const float angle = static_cast<float>(k) * 6.2831853f / 48;
+                    square(a.tx + static_cast<int>(std::lround(a.radius * std::cos(angle))),
+                           a.ty + static_cast<int>(std::lround(a.radius * std::sin(angle))), 2, 0xc020e0ff);
+                }
             if (a.entry) dashes(a.x, a.y, a.tx, a.ty, 0xc0ff9020);
             draw_text(FONT_TIPS, a.tx - cx + 9, a.ty - cy - 7, ui_printf(ui_format("MapArrivalPoint", "ARRIVAL %d"), i + 1).c_str(),
                       false, 3);
@@ -23280,6 +23320,11 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
         if (options_click(ui_mouse())) return true;   // the rows of the ground's tools
         if (mouse_on_bar())
             return true;   // the plates of the bar: nothing under them is picked or placed
+        if (g_arrival_pick == ArrivalPick::Target) {   // an arrival's target: the object under the cursor
+            uint8_t* view = world();
+            pick_arrival_target(at<float>(view, W_CAMERA_X) + g_mouse.x, at<float>(view, W_CAMERA_Y) + g_mouse.y);
+            return true;
+        }
         if (g_arrival_pick != ArrivalPick::None) {   // a point for the Arrivals panel
             pick_arrival_at(cursor_dot());
             return true;
@@ -24972,13 +25017,19 @@ void edit_commit_arrivals(const UiText& what, const ArrivalsState& before) {
     MESSAGE("MsgArrivals", "arrivals: %s", what.get());
 }
 
-// The panel's PICK buttons: the next click on the map takes the point (1 the entry, 2 the task's).
+// The panel's PICK buttons: the next click on the map takes the point (1 the entry, 2 the task's) or, 3, the object
+// the arrival's TARGET attacks.
 void edit_pick_arrival(int what) {
     panel_reset();
     g_context = nullptr;
     g_pick_queue = -1;
     g_pick_mission = false;
     g_pick_new = false;
+    if (what == 3) {
+        g_arrival_pick = ArrivalPick::Target;
+        MESSAGE("MsgArrivalTargetPick", "arrival %d: click the unit or building it attacks", arrivals_selected() + 1);
+        return;
+    }
     g_arrival_pick = what == 1 ? ArrivalPick::Entry : ArrivalPick::Point;
     MESSAGE("MsgArrivalPick", "arrival %d: click the rail point of its %s", arrivals_selected() + 1,
             what == 1 ? ui_text("WordEntry", "entry") : ui_text("WordPoint", "point"));
@@ -25084,7 +25135,9 @@ int edit_entry_state(int i) {
 // into the map leads. The shortest way along the track (its length) from the entry's rail point to the rail point
 // nearest that place; empty when none leads away from the entry.
 std::vector<uint8_t*> arrival_heading(uint8_t* entry, const Arrival& a) {
-    const bool point = (a.task == TASK_DRIVE || a.task == TASK_PATROL || a.task == TASK_GUARD) && (a.tx || a.ty);
+    const bool point = (a.task == TASK_DRIVE || a.task == TASK_PATROL || a.task == TASK_GUARD || a.task == TASK_TARGET ||
+                        (a.task == TASK_ATTACK && a.from_point)) &&
+                       (a.tx || a.ty);
     const int gx = point ? a.tx : grid_width() * 4, gy = point ? a.ty : grid_height() * 4;   // screen x, y
     std::map<uint8_t*, float> dist{{entry, 0}};
     std::map<uint8_t*, uint8_t*> from{{entry, nullptr}};
@@ -25225,6 +25278,26 @@ std::vector<std::pair<POINT, POINT>> edit_arrival_ways(const std::vector<Arrival
         out.push_back({in, away});
     }
     return out;
+}
+
+// An arrival that attacks from its entry (the runner's -6, editor_mission.cpp ArrivalFight): the point it drives to while
+// no hostile train is there to take, and back to after each - never its entry, where a train that stands holds every
+// later wave: the rail point nearest the middle of the map that the track from the entry leads to (arrival_heading, as
+// the way in of an attacking arrival on the map). Screen x, y and its height; false when no track leads from the entry.
+bool edit_arrival_home(const Arrival& a, int& x, int& y, int& z) {
+    x = y = z = 0;
+    uint8_t* d = a.entry && world() ? nearest_dot(a.x, a.y) : nullptr;
+    if (!d || std::abs(dot_screen(d).x - a.x) > 4 || std::abs(dot_screen(d).y - a.y) > 4) return false;
+    Arrival middle = a;   // towards the middle of the map, whatever point the arrival had before
+    middle.task = TASK_ATTACK;
+    middle.from_point = false;
+    const std::vector<uint8_t*> path = arrival_heading(d, middle);
+    if (path.empty()) return false;
+    const POINT p = dot_screen(path.back());
+    x = p.x;
+    y = p.y;
+    z = at<int>(path.back(), DOT_Z);
+    return true;
 }
 
 // The lights on an entry's way into the map: the first pair of posts within ENTRY_LIGHTS px along the

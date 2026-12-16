@@ -3312,6 +3312,44 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       those at y 1600 about 103 px under the bottom one. The black fill is gone; only the editor drew it.
       Checked in the test rig on ChokePoint at 1920 x 1080, before and after: the top and the bottom edge, zoomed out
       to 80 %, and Run the level, which looks the same.
+  344. Editor, Train arrivals: THEN has the same list for every army - STAYS (not the enemy), DRIVES TO A POINT,
+      PATROLS, GUARDS A POINT (ours, the neutrals' and the pirates': an area of - n PX + round the point), ATTACKS
+      (FROM THE ENTRY or FROM A POINT picked, driven to first) and TARGET (an object picked on the map), with TAKES THE
+      CARGO as before (editor-mission.md "Attacks, guards and targets of the arrivals"; the maintainer, 2026-12-16).
+      The enemy's attack from the entry, guard and patrol stay its AI's tasks; the rest is the runner's
+      (`ArrivalFight`), takes no AI slot and waits for none. A neutral arrival that attacks fights every side, that
+      train alone. A train that attacks never goes back to its entry: from the entry it waits at the rail point
+      nearest the middle of the map the track leads to. A player's own order to such a train drops its arrival order
+      for good (`PlayerOrder`, LocoFix's script function 180, `player_orders.cpp`: seen around the player's input and
+      a network match's commands only); a captured train loses it as placed trains do. A guard takes a hostile train
+      only while it is itself within 2 radii of its point. A map without these choices is written as before, byte for
+      byte (its runner compared with the one before). An arrival's screen with more rows than the panel holds puts
+      EVERY beside WITHOUT END and, if need be, its rows of text closer, so nothing runs into the bar; those that fit
+      look as before. Seen in the test rig: the scripts compile; ours attacking from the entry (target after target, the
+      second wave came in) and from a point; a neutral attacking the enemy's train and, in another run, ours, the
+      neutrals' rule unchanged; the enemy attacking from a point; both TARGETs firing at their building; the enemy's
+      AI tasks in the AI's slots as before; a player's order dropping the arrival's order, the next wave attacking.
+      The
+      crowded screen seen in English and German; the 20 missions and a network match of 3 minutes with random orders (on
+      a map without these arrivals) passed. Not seen: these arrivals in a match, a captured fighting train, a full
+      pool, a target destroyed.
+  345. Editor, Ground height: a drag no longer leaves a wall's depth over or under level ground, and a stroke at the
+      map's last row no longer leaves vertical streaks in the band under it (editor-ground.md "The relief and the
+      heights of objects" and "The map's frame"; `ground_relief`). Each frame of a drag draws what changed since the
+      frame before against the stroke's start picture, whose walk covered that frame's rows alone: ground an earlier
+      frame had moved was paired with a row it never showed and took that row's depth, and later strokes carried it on.
+      The walk now covers every row a drawn point can have shown and every old ground in front of it. The band follows
+      the last row 24 cells either way, so a change of the last row redraws its rows in every column whose band's level
+      changed, its depth always its own level. Maps saved with such depth are not repaired at a load (REPAIR does it
+      where drawn). `tools/ground_fuzz.py --relief` adds pits filled by a drag and checks every pixel's depth, the
+      band's too, on maps without liquids. The wall: seen
+      in the test rig (a pit filled by a drag: 428 px up to 68 levels off before, 0 after; a canyon flattened over: 5455
+      px up to 70 levels off before, 0 after, and 0 after undo). The band: seen
+      in the test rig (a brush waved along the last row: the dark strip with a straight edge gone; that build redrew 26
+      cells either way, 6 ms a frame against 1.9, cut since to the columns whose level moved:
+      3 ms) and in
+      a model of the relief in two dimensions (the band 140,855 px off a full redraw before, 0 after). Check the track
+      still counts pixels there (31 over in the rig): its walk does not walk the band, which hides the ground it names.
   Every fix checks the expected bytes; when something doesn't match, it skips the fix and
   writes the reason to `logs\LocoFix.log` of the game folder. The library works only with the exe
   from 2003-10-07 (date in the PE header).

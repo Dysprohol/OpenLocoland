@@ -48,6 +48,9 @@ public:
     int draw_hold(float size, float left, float right, const std::function<void(int, float, float, bool)>& icon);
 
     float cw = 8, ch = 13;   // the font's character
+    // The height of a text choice's click and hover band round its row (put, hold_text): ROW, from every begin(); a
+    // panel that sets its rows of text closer together sets it to their pitch (the Arrivals panel's crowded arrival).
+    float band = ROW;
 
     // Test mode (editor.cpp's panel commands): with `record` on, each frame keeps every text and
     // choice it drew - its box, its text, whether it is a choice - for the log and for a test's click.

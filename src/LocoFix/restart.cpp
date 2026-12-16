@@ -66,7 +66,7 @@ bool campaigns_extern(uint8_t* world, int function);   // campaigns.cpp: the pla
 bool repair_choice_extern(uint8_t* world, int function);   // repair_choice.cpp: RepairPointFor, 188
 bool goals_extern(uint8_t* world, int function);   // goals_block.cpp: SetGoalsShown 95, SetGoal 129, the goals' block
 bool mods_scripts_extern(uint8_t* world, int function);   // mods_scripts.cpp: ModScriptsStarted() 229
-bool arrival_entry_extern(uint8_t* world, int function);   // arrival_entry.cpp: EntryTrain() 150, the arrivals' runner
+bool arrival_entry_extern(uint8_t* world, int function);   // arrival_entry.cpp: EntryTrain() 150, PlayerOrder() 180, the arrivals' runner
 bool restart_game(bool editor, const std::string& map, bool back_to_editor = false, const std::string& briefing = "");
 bool restart_args(const std::string& args);
 int mp_match_money();                               // mp.cpp: --mp-money, -1 when not given

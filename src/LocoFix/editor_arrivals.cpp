@@ -13,10 +13,11 @@
 //   an arrival  one thing a row: WHO, CARS (in the train's order; + CAR the Vehicles palette, TEMPLATE... the
 //               authors' trains; a click picks a car: < > move it, + AFTER, REMOVE), ENTRY (PICK ON THE MAP), WHEN (at
 //               the start, after n s, when the player has no train, when the player pays n - the last
-//               two not before n s), REPEAT (once, n times, without end, every m s), THEN (ours, the
-//               neutrals' and the pirates': stays, drives to a point, patrols between two points; the
-//               enemy's: attacks, guards a point, patrols - the AI), the POINT(S), MESSAGE, and a line
-//               for a real problem with the button that mends it
+//               two not before n s), REPEAT (once, n times, without end, every m s), THEN (every army: stays
+//               - not the enemy -, drives to a point, patrols between two points, guards a point, attacks,
+//               a target; the enemy's attack from the entry, guard and patrol are its AI's, the rest the
+//               runner's), the row of its point (POINT(S), a guard's area, an attack's FROM, a target's
+//               object), MESSAGE, and a line for a real problem with the button that mends it
 //   templates   the authors' trains by name
 // The arrow at the bottom left, Esc and the right button go a screen back (from the list they close
 // the panel). Every change is one step of the editor's history (edit_commit_arrivals). A map whose
@@ -41,7 +42,7 @@ int edit_time_step();   // - + of a time: 10 s, with Shift 1 s
 void edit_commit_arrivals(const UiText& what, const ArrivalsState& before);
 void edit_convert_arrivals();
 bool edit_reinforcement_marker(int& x, int& y, int& z);
-void edit_pick_arrival(int what);   // 1 the entry, 2 the task's point (a patrol's second next)
+void edit_pick_arrival(int what);   // 1 the entry, 2 the task's point (a patrol's second next), 3 a target's object
 void edit_pick_new_arrival();       // + NEW: the entry picked first, then arrivals_new_at
 int edit_entry_state(int arrival);  // 0 on the map, 1 its entry line is there, 2 none yet, -1 no track there
 void edit_add_entry_line(int arrival);
@@ -77,6 +78,11 @@ float g_cw = 8, g_ch = 13;
 float g_px = 0, g_py = 0;   // the picture's middle
 
 PanelRows g_rows;   // the choices where the last frame drew them
+// An arrival's screen with more rows than the panel holds (draw_arrival_screen): its rows of text closer together than
+// ROW - g_row, their choices' and hints' bands with them -, and g_tight: EVERY on the row of WITHOUT END where it fits.
+// ROW and false for every arrival that fits, so those look as before.
+float g_row = ROW;
+bool g_tight = false;
 
 const char* const ARMY_KEYS[] = {"CtxOurs", "CtxEnemy", "CtxNeutral", "CtxPirates"};
 const char* const ARMY_NAMES[] = {"OURS", "ENEMY", "NEUTRAL", "PIRATES"};
@@ -102,14 +108,16 @@ const RowTip ROW_TIPS[] = {
     {"ArrEntryLabel", "TipArrEntry", "Entry: the rail point the train is made on - past the edge of the map, where a line that pushes brings it in"},
     {"ArrWhen", "TipArrWhen", "When: the first wave - at the start, after a time, when the player has no train or pays (- +: 10 s, with Shift 1 s)"},
     {"ArrRepeat", "TipArrRepeat", "Repeat: how many waves come and how long after the one before (- +: 10 s, with Shift 1 s)"},
-    {"ArrThen", "TipArrThen", "Then: what the train does once it is made (the enemy's: its AI's task)"},
+    {"ArrThen", "TipArrThen", "Then: what the train does once it is made (the enemy's attack from the entry, guard and patrol are its AI's)"},
     {"ArrPoint", "TipArrPoint", "Point: the rail point of its task - PICK, then a click on the track"},
     {"ArrPoints", "TipArrPoints", "Points: the two ends of its patrol - PICK, then two clicks on the track"},
+    {"ArrFromLabel", "TipArrFrom", "From: it attacks the nearest hostile train as soon as it is in, or once it has driven to a point"},
+    {"CtxTarget", "TipArrTarget", "Target: the unit or building it attacks - PICK, then a click on it"},
     {"PlanTrain", "TipPlanTrain", "Train: what the factory builds, by its cars (ours, the neutrals' and the pirates' with the price)"},
 };
 void row_tip(float y, const char* key) {
     for (const RowTip& t : ROW_TIPS)
-        if (std::strcmp(t.label, key) == 0) g_rows.tip(g_px + LEFT - 4, y - ROW / 2, g_px + LEFT + WIDTH * g_cw, y + ROW / 2, ui_text(t.key, t.english));
+        if (std::strcmp(t.label, key) == 0) g_rows.tip(g_px + LEFT - 4, y - g_row / 2, g_px + LEFT + WIDTH * g_cw, y + g_row / 2, ui_text(t.key, t.english));
 }
 
 float label(float y, const char* key, const char* english) {
@@ -147,10 +155,12 @@ void change_all(const UiText& what, const std::function<void(ArrivalsState&)>& f
 // The map's car to bring leaves its cargo when destroyed (TRANSPORT's WHEN DESTROYED: IT LIES): arrivals may come for it.
 bool cargo_on() { return mission_delivery().on && mission_delivery().drop; }
 
-// The tasks an army's train can get: the enemy's the AI does, the others' stay, drive or patrol; any army's takes the
-// dropped cargo when the map has one.
+// The tasks an army's train can get, the same list for every army (the enemy does not stay): drive, patrol, guard a point,
+// attack (from the entry or a point), a target, and the dropped cargo when the map has one. The enemy's attack from the
+// entry, guard and patrol are its AI's as before, its others the runner's (arrival_fight_task).
 std::vector<int> tasks_of(int army) {
-    std::vector<int> t = army == 1 ? std::vector<int>{TASK_ATTACK, TASK_GUARD, TASK_PATROL} : std::vector<int>{TASK_NONE, TASK_DRIVE, TASK_PATROL};
+    std::vector<int> t{TASK_DRIVE, TASK_PATROL, TASK_GUARD, TASK_ATTACK, TASK_TARGET};
+    if (army != 1) t.insert(t.begin(), TASK_NONE);
     if (cargo_on()) t.push_back(TASK_TAKE);
     return t;
 }
@@ -158,16 +168,14 @@ std::vector<int> tasks_of(int army) {
 void set_army(Arrival& a, int army) {
     a.army = army;
     const std::vector<int> tasks = tasks_of(army);
-    if (std::find(tasks.begin(), tasks.end(), a.task) == tasks.end()) {
-        if (a.task == TASK_DRIVE) a.task = TASK_GUARD;        // to a point either way
-        else if (a.task == TASK_GUARD) a.task = TASK_DRIVE;
-        else a.task = tasks[army == 1 ? 0 : 1];               // the enemy attacks, the others drive
-    }
+    if (std::find(tasks.begin(), tasks.end(), a.task) == tasks.end()) a.task = army == 1 ? TASK_ATTACK : TASK_DRIVE;   // the enemy attacks, the others drive
     if (army > 1) a.message = false;
 }
 
 bool locomotive(int nvid) { return nvid == 5 || nvid == 10 || nvid == 97; }
-bool needs_point(const Arrival& a) { return a.task == TASK_GUARD || a.task == TASK_PATROL || a.task == TASK_DRIVE; }
+bool needs_point(const Arrival& a) {
+    return a.task == TASK_GUARD || a.task == TASK_PATROL || a.task == TASK_DRIVE || (a.task == TASK_ATTACK && a.from_point);
+}
 
 // ---- WHEN and REPEAT: the arrival's time and condition as one choice ----
 
@@ -275,6 +283,8 @@ bool problem_of(const Arrival& a, int i, Problem& p) {
              }};
     } else if (needs_point(a) && !a.tx && !a.ty) {
         p = {ui_text("ArrProbPoint", "! NO POINT YET"), ui_text("ArrFixPick", "PICK IT"), [] { edit_pick_arrival(2); }};
+    } else if (a.task == TASK_TARGET && !a.target) {
+        p = {ui_text("ArrProbTarget", "! NO TARGET YET"), ui_text("ArrFixPick", "PICK IT"), [] { edit_pick_arrival(3); }};
     } else if (a.task == TASK_PATROL && !a.tx2 && !a.ty2) {
         p = {ui_text("ArrProbSecond", "! NO OTHER END YET"), ui_text("ArrFixPick", "PICK IT"), [] { edit_pick_arrival(2); }};
     } else if (a.army == 1 && a.times == 0 && when_of(a) != When::NoTrain && when_of(a) != When::Pays && when_of(a) != When::Dropped) {
@@ -299,7 +309,7 @@ std::string ai_limit() {
     int enemy = start + queue;
     bool endless = false;
     for (const Arrival& r : list())
-        if (r.army == 1) {
+        if (r.army == 1 && !arrival_fight_task(r)) {   // the runner's fights take no place of the AI
             enemy += r.times;
             endless = endless || r.times == 0;
         }
@@ -385,7 +395,7 @@ void draw_list_screen() {
 float wrap(float x, float& y, const std::string& text) {
     const float right = g_px + LEFT + WIDTH * g_cw;
     if (x + (text.size() + UI_CLICKABLE_EXTRA) * g_cw <= right) return x;
-    y += ROW;
+    y += g_row;
     return g_px + LEFT + LABEL;
 }
 
@@ -404,7 +414,7 @@ float draw_who(const Arrival& a, float y) {
         x = put(x, y, name, a.army == army,
                 [army] { change({"OpArrivalArmy", "arrival army"}, [army](Arrival& r) { set_army(r, army); }); });
     }
-    return y + ROW;
+    return y + g_row;
 }
 
 // The cars over three rows (editor_rows.cpp draw_train_cars): the train's [+ CAR] and [TEMPLATE...] on the left, the
@@ -439,7 +449,7 @@ float draw_entry(const Arrival& a, float y) {
         const std::string lights = ui_printf(ui_format("ArrLights", "LIGHTS %d,%d"), at.x, at.y);
         if (fit(lights, x) == lights) put(x, y, lights);
     }
-    return y + ROW;
+    return y + g_row;
 }
 
 float draw_when(const Arrival& a, float y) {
@@ -457,33 +467,33 @@ float draw_when(const Arrival& a, float y) {
                 r.first = (std::max)(10, r.first + by * edit_time_step());
             });
         });
-    y += ROW;
+    y += g_row;
     const float vx = g_px + LEFT + LABEL;
     put(vx, y, ui_text("ArrWhenNoTrain", "WHEN THE PLAYER HAS NO TRAIN"), w == When::NoTrain, pick(When::NoTrain));
-    y += ROW;
+    y += g_row;
     x = put(vx, y, ui_text("ArrWhenPays", "WHEN THE PLAYER PAYS"), w == When::Pays, pick(When::Pays));
     if (w == When::Pays)
         number(x, y, std::to_string(a.cond_n), [](int by) {
             change({"OpArrivalWhen", "arrival time"}, [by](Arrival& r) { r.cond_n = (std::max)(50, r.cond_n + by * 50); });
         });
-    y += ROW;
+    y += g_row;
     if (cargo_on() || w == When::Dropped) {   // the car to bring's cargo dropped: a wave a drop
         put(vx, y, ui_text("ArrWhenDropped", "WHEN THE CARGO IS DROPPED"), w == When::Dropped, pick(When::Dropped));
-        y += ROW;
+        y += g_row;
     }
     if (w == When::Other) {   // a condition of an older map, as it is
         const Condition& c = mission_condition(a.cond);   // the conditions' one list (editor_mission.h)
         std::string text = ui_text(c.key, c.english);
         if (c.number) text += " " + std::to_string(a.cond_n);
         put(vx, y, fit(text, vx), true);
-        y += ROW;
+        y += g_row;
     }
     if (w != When::AtStart && w != When::After) {
         x = put(vx, y, ui_text("ArrNotBefore", "NOT BEFORE"));
         number(x, y, seconds(a.first), [](int by) {
             change({"OpArrivalWhen", "arrival time"}, [by](Arrival& r) { r.first = (std::max)(0, r.first + by * edit_time_step()); });
         });
-        y += ROW;
+        y += g_row;
     }
     return y;
 }
@@ -509,43 +519,122 @@ float draw_repeat(const Arrival& a, float y) {
     });
     const std::string endless = ui_text("ArrEndlessChoice", "WITHOUT END");
     const float ex = wrap(x + g_cw, y, endless);   // first: it may move y to the next row
-    put(ex, y, endless, a.times == 0, [repeat] {
+    const float end = put(ex, y, endless, a.times == 0, [repeat] {
         change({"OpArrivalTimes", "arrival waves"}, [repeat](Arrival& r) {
             r.times = 0;
             repeat(r);
         });
     });
-    y += ROW;
+    auto every = [&a](float at, float row) {
+        const float after = put(at, row, ui_text("ArrEveryWord", "EVERY"));
+        number(after, row, seconds(a.every), [](int by) {
+            change({"OpArrivalTime", "arrival time"}, [by](Arrival& r) { r.every = (std::max)(10, r.every + by * edit_time_step()); });
+        });
+    };
+    // a screen with more rows than the panel holds: EVERY - m:ss + after WITHOUT END, where the row has its room
+    const size_t every_chars = std::strlen(ui_text("ArrEveryWord", "EVERY")) + 1 + (1 + UI_CLICKABLE_EXTRA + 1) + seconds(a.every).size() + 1 +
+                               (1 + UI_CLICKABLE_EXTRA);
+    if (g_tight && a.times != 1 && end + every_chars * g_cw <= g_px + LEFT + WIDTH * g_cw) {
+        every(end, y);
+        return y + g_row;
+    }
+    y += g_row;
     if (a.times != 1) {
         x = put(g_px + LEFT + LABEL, y, ui_text("ArrEveryWord", "EVERY"));
         number(x, y, seconds(a.every), [](int by) {
             change({"OpArrivalTime", "arrival time"}, [by](Arrival& r) { r.every = (std::max)(10, r.every + by * edit_time_step()); });
         });
-        y += ROW;
+        y += g_row;
     }
     return y;
 }
 
+// The characters a row keeps for its [PICK] and the space before it.
+int pick_room() { return static_cast<int>(std::strlen(ui_text("ArrPick", "PICK"))) + UI_CLICKABLE_EXTRA + 1; }
+
 float draw_then(const Arrival& a, float y) {
     static const char* const KEYS[] = {"ArrTaskNone", "ArrTaskAttack", "ArrTaskForts", "ArrTaskGuard", "ArrTaskPatrol",
-                                       "ArrTaskDrive", "",            "",           "ArrTaskTake"};
-    static const char* const NAMES[] = {"STAYS", "ATTACKS", "THE FORTS", "GUARDS A POINT", "PATROLS", "DRIVES TO A POINT", "", "",
+                                       "ArrTaskDrive", "ArrTaskTarget", "",          "ArrTaskTake"};
+    static const char* const NAMES[] = {"STAYS", "ATTACKS", "THE FORTS", "GUARDS A POINT", "PATROLS", "DRIVES TO A POINT", "TARGET", "",
                                         "TAKES THE CARGO"};
     static_assert(sizeof(KEYS) / sizeof(KEYS[0]) == TASK_TAKE + 1, "a task's words by its number");
     float x = label(y, "ArrThen", "THEN:");
-    for (int t : tasks_of(a.army)) {
+    // the choices from the value column, or from a character after the label when that takes fewer rows (as WHO): the
+    // list of every army has six of them, which took a row more from the value column (a row the panel does not have)
+    const std::vector<int> tasks = tasks_of(a.army);
+    const float right = g_px + LEFT + WIDTH * g_cw, tight = g_px + LEFT + (std::strlen(ui_text("ArrThen", "THEN:")) + 1) * g_cw;
+    auto rows_from = [&](float start) {
+        int rows = 1;
+        float cx = start;
+        for (int t : tasks) {
+            const float w = (std::strlen(ui_text(KEYS[t], NAMES[t])) + UI_CLICKABLE_EXTRA) * g_cw;
+            if (cx + w > right && cx > start) {
+                ++rows;
+                cx = start;
+            }
+            cx += w + g_cw;
+        }
+        return rows;
+    };
+    const float start = tight < x && rows_from(tight) < rows_from(x) ? tight : x;
+    x = start;
+    for (int t : tasks) {
         const std::string name = ui_text(KEYS[t], NAMES[t]);
-        x = wrap(x, y, name);
-        x = put(x, y, name, a.task == t,
-                [t] { change({"OpArrivalTask", "arrival task"}, [t](Arrival& r) { r.task = t; }); });
+        if (x + (name.size() + UI_CLICKABLE_EXTRA) * g_cw > right && x > start) {
+            y += g_row;
+            x = start;
+        }
+        x = put(x, y, name, a.task == t, [t] {
+            change({"OpArrivalTask", "arrival task"}, [t](Arrival& r) {
+                if ((r.task == TASK_TARGET) != (t == TASK_TARGET)) {   // a target's place is no rail point, nor a point a target
+                    r.tx = r.ty = r.tz = 0;
+                    r.target = 0;
+                }
+                r.task = t;
+            });
+        });
     }
-    y += ROW;
-    if (needs_point(a)) {
+    y += g_row;
+    // the row of the task's point, as the task has it: an attack's FROM, a guard's area, a target's object
+    if (a.task == TASK_ATTACK) {
+        x = label(y, "ArrFromLabel", "FROM:");
+        x = put(x, y, ui_text("ArrFromEntry", "THE ENTRY"), !a.from_point,
+                [] { change({"OpArrivalTask", "arrival task"}, [](Arrival& r) { r.from_point = false; }); });
+        x = put(x, y, ui_text("ArrFromPoint", "A POINT"), a.from_point,
+                [] { change({"OpArrivalTask", "arrival task"}, [](Arrival& r) { r.from_point = true; }); });
+        if (a.from_point) {
+            const std::string at = ui_printf("%d,%d", a.tx, a.ty);
+            if ((a.tx || a.ty) && fit(at, x, pick_room()) == at) x = put(x, y, at);
+            put(x, y, ui_text("ArrPick", "PICK"), false, [] { edit_pick_arrival(2); });
+        }
+        y += g_row;
+    } else if (a.task == TASK_TARGET) {
+        x = label(y, "CtxTarget", "TARGET:");
+        if (a.target) {
+            const char* name = object_name(a.target);
+            const std::string what = (name ? std::string(name) + " " : std::string()) + ui_printf("%d,%d", a.tx, a.ty);
+            const std::string shown = fit(what, x, pick_room());
+            if (!shown.empty()) x = put(x, y, shown);
+        }
+        put(x, y, ui_text("ArrPick", "PICK"), false, [] { edit_pick_arrival(3); });
+        y += g_row;
+    } else if (needs_point(a)) {
         x = label(y, a.task == TASK_PATROL ? "ArrPoints" : "ArrPoint", a.task == TASK_PATROL ? "POINTS:" : "POINT:");
-        if (a.tx || a.ty) x = put(x, y, ui_printf("%d,%d", a.tx, a.ty));
+        const bool area = a.task == TASK_GUARD && a.army != 1;   // the runner's guard: the area round the point (the enemy's: its AI's post)
+        const std::string radius = ui_printf(ui_format("CtxAreaRadius", "%d PX"), a.radius);
+        if (a.tx || a.ty) {   // a guard's point only where the - n PX + after PICK still fits (the map shows it anyway)
+            const std::string at = ui_printf("%d,%d", a.tx, a.ty);
+            if (!area || fit(at, x, pick_room() + 1 + 4 + static_cast<int>(radius.size()) + 1 + 3) == at) x = put(x, y, at);
+        }
         if (a.task == TASK_PATROL && (a.tx2 || a.ty2)) x = put(x, y, ui_printf("- %d,%d", a.tx2, a.ty2));
-        put(x, y, ui_text("ArrPick", "PICK"), false, [] { edit_pick_arrival(2); });   // a patrol's two ends one after the other
-        y += ROW;
+        x = put(x, y, ui_text("ArrPick", "PICK"), false, [] { edit_pick_arrival(2); });   // a patrol's two ends one after the other
+        if (area)
+            number(x + g_cw, y, radius, [](int by) {
+                change({"OpArrivalTask", "arrival task"}, [by](Arrival& r) {
+                    r.radius = (std::max)(ARRIVAL_RADIUS_MIN, (std::min)(ARRIVAL_RADIUS_MAX, r.radius + by * 50));
+                });
+            });
+        y += g_row;
     }
     return y;
 }
@@ -566,15 +655,48 @@ void draw_arrival_screen() {
         return;
     }
     const Arrival a = list()[g_selected];
+    // The rows of text it takes (the cars' three apart), counted as it lays them out (the rows quiet: nothing drawn).
+    auto text_rows = [&a] {
+        const float row = g_row;
+        g_row = 1;
+        g_rows.quiet = true;
+        float y = draw_who(a, 0);
+        y = draw_entry(a, y);
+        y = draw_when(a, y);
+        y = draw_repeat(a, y);
+        y = draw_then(a, y);
+        g_rows.quiet = false;
+        g_row = row;
+        return static_cast<int>(y + 0.5f);
+    };
+    // 14 rows from TOP to LAST_ROW, the cars' three among them (2026-12-16, the maintainer: WHEN with a condition of an
+    // older map, REPEAT with EVERY and a guard's THEN ran two rows into the bar's BACK TO THE MAP). More: EVERY on the row
+    // of WITHOUT END where it fits; still more: the rows of text from ENTRY down closer together, so the last one stands
+    // on LAST_ROW - WHO and the cars' icons keep their rows, a choice's click and hover band and a row's hint the pitch
+    g_row = ROW;
+    g_tight = false;
     float y = g_py + TOP;
+    constexpr float LAST_ROW = BOTTOM + ROW;
+    const int room = static_cast<int>((LAST_ROW - TOP) / ROW) + 1 - 3;
+    if (text_rows() > room) {
+        g_tight = true;
+        const int rows = text_rows();   // WHO, then rows - 1 from ENTRY on
+        if (rows > room) g_row = (LAST_ROW - TOP - 4 * ROW) / static_cast<float>(rows - 2);
+    }
+    const float pitch = g_row;
+    g_row = ROW;
     y = draw_who(a, y);
+    g_row = pitch;
+    g_rows.band = ROW;   // the cars' rows as ever
     y = draw_cars(a, y);
+    g_rows.band = g_row;
     y = draw_entry(a, y);
     y = draw_when(a, y);
     y = draw_repeat(a, y);
     y = draw_then(a, y);
+    g_rows.band = ROW;
     // the message on the title's line, at its right; a problem in the strip above the title - so the
-    // rows (13 at most, from TOP to BOTTOM) stay clear of the button bar
+    // rows (14 at most, from TOP to LAST_ROW) stay clear of the button bar
     draw_message(a, g_py + TITLE_ROW);
     Problem p;
     if (problem_of(a, g_selected, p)) {
