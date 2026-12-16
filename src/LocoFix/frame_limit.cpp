@@ -55,6 +55,7 @@ void mirrored_level_loaded(void* world, bool held);   // mirrored.cpp
 void target_mark_level_loaded(void* world, bool held);   // target_mark.cpp
 void target_mark_level_loading(const char* map);         // target_mark.cpp
 void shadow_bake_level_loaded(void* world, bool held);   // shadow_bake.cpp
+void water_level_loaded(void* world, bool held);         // water_play.cpp: the waters' marks out of the way in play
 void mods_level_loaded(void* world);   // mods.cpp
 bool editor_level_held();                // editor.cpp
 void restart_level_loading(const char* map);   // restart.cpp
@@ -232,6 +233,7 @@ int __fastcall LevelLoad_measured(void* world, void* edx, const char* name) {
     mirrored_level_loaded(world, editor_level_held());
     target_mark_level_loaded(world, editor_level_held());   // WIN CONDITIONS' targets: their marks out of the way in play
     shadow_bake_level_loaded(world, editor_level_held());
+    water_level_loaded(world, editor_level_held());
     return result;
 }
 

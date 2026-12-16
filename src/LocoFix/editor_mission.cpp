@@ -44,6 +44,7 @@
 #include "mods.h"
 #include "editor_vid_colour.h"
 #include "target_mark.h"
+#include "water_layers.h"
 
 #include <algorithm>
 #include <cctype>
@@ -5476,15 +5477,9 @@ enum : int {
     IDC_PVP = MS_PVP, IDC_PVP_MONEY = MS_PVP_MONEY, IDC_PVP_UNIT = MS_PVP_UNIT, IDC_PVP_LIMIT = MS_PVP_LIMIT,
     IDC_PVP_DELAY = MS_PVP_DELAY
 };
-// The rising water's kinds of liquid: the sheets the editor lays (editor_edit.cpp WATER_KINDS), by their texts.
-struct FloodKind {
-    int nvid;
-    const char* key;
-    const char* english;
-};
-const FloodKind FLOOD_KINDS[] = {{204, "WaterLight", "light water"}, {199, "WaterDark", "dark water"},
-                                 {205, "WaterSwamp", "swamp water"}, {229, "WaterSwamp2", "swamp water 2"},
-                                 {293, "WaterLava", "lava"}};
+// The rising water's kinds of liquid: the sheets the editor lays, water_layers.h KINDS.
+using FloodKind = water::Kind;
+const FloodKind (&FLOOD_KINDS)[water::KIND_COUNT] = water::KINDS;
 constexpr int FLOOD_MAX_Z = 400;   // the highest level of a flood (the editor's MAX_Z of the ground and objects)
 // The authors' fliers over the map (environmenttact.lgc calls Muxi(MUXI_NVID, MUXI) of civil.lgc: while
 // fewer than MUXI of the kind are there, one more comes in from beyond a map edge, army 2): none, the

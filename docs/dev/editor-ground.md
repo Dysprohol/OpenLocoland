@@ -2597,6 +2597,62 @@ of the Water tool, a mission's lake and a sheet of a map read again give the lan
 test rig (a lava sheet at 72 over flat sand at 70, a stroke of the right button over it): 348 GRID cells and
 22,237 px of colour and depth changed before, 0 and 0 after, 3 of its 18 tiles taken; undone, the same bytes.
 
+**The waters' model** (2026-12-16, the first stage of the waters as layers; `src/LocoFix/water_layers.h` and
+`water_layers.cpp`, `tools/water_layers.py`). One model of every water of the map, read from its objects, which stay the
+truth in the format the game reads; this stage changes nothing a tool does, nothing saved and nothing in play. A layer is
+the tiles of one kind and one level that touch or overlap (8-connected, whatever 128 grid each lies on: its grid is the
+one most of its tiles are on, the others are counted off it), or a 750 region (the light water's picture over its
+rectangle - l01's and l05's water). A tile marked `{174, id, 0, "Watr"}` in its own stack belongs to layer `id` whatever it
+touches; the mark is only read, nothing writes it yet. 174 is an act of its own: LocoFix's marks are 170-173 (173 the
+targets'), export.lgc's acts end at 159 (then ACT_NONE 255), and 174 elsewhere in LocoFix is the script function FWrite's
+number, another table. The engine keeps such a command through a save
+and a load as it is (`Object_Action` 80 writes the whole stack, 81 reads it back and turns only the acts 0x20, 0x22, 0x4a
+and 0x96-0x98 into object pointers) and has no act 174 (`Object_Action`'s default writes "Action: have not this act" to
+error.log; an object takes a command from its stack when an animation ends, `Object_Update`), so in play a later stage must
+take the marks out of the stacks as the mirror's and the targets' are. The table of the kinds is `water_layers.h` KINDS,
+now the only one: the Water tool, the Region tool's MAKES, the rising water and Mission settings read it (a new kind is a
+row there and its picture in VID 944, `tools/patch_data.py` WATER_ICON_KINDS). Each layer has its id, kind, level, grid,
+tiles, box on the screen, the generators over it - each belongs to the water under its x, y whose level is nearest under
+it, of any kind: the missions' stand from 8 under their water (l12's lava fountains) to 35 over it (three of l09's), and
+l17's bubbles 206 stand over dark water -, its splash regions by two rules that answer two questions and are two queries:
+in play (`splash_in_play`, what the player sees) as `Vid_GetTerrainVariant` takes them (the rectangle on the map, or the
+whole map with flag 8, the layer's level under the region's + 25; a 752 without pairs - rain circles - as water's), so a
+region over the whole map is shared by every layer of its kind it reaches, as l12's two lava pits share one; in the editor
+(`own_regions`, what a tool moves, grows and takes away with the water) its own, as the Water tool and `region_level` find
+it (a 751 or 752 of its splash within 2 levels of it, over the whole map or over its tiles on the screen). The missions'
+splash regions are mostly no water's own by that rule - l07's at 45 over swamp at 30, l09's at 42 over water at 40, l12's
+and l13's 3 and 7 over their lava, l17's two at 45 under water at 63 - while all of them splash in play. A layer has its fogs too (its 750's own; another region's fog that reaches it with its
+top not under the layer's level). An index
+of 128 px squares of the screen, over the map with a margin of 512 px round it and the rows past it, and over every
+layer's box wherever it lies, answers
+`top_at` (the highest layer over a point, on an equal level the higher id), `layers_at`, `layers_in` and
+`level_shown_at`. It is read anew when a level is held (loaded, or back from Run the level: `edit_level_held`) and after
+every step that made, took away or moved a tile, a generator or a region - done (`trim_history` follows every new step),
+undone or redone (`undo`): the editor changes objects only within a step; during a stroke or a drag the model is the one of
+the step before. `check()` holds it to its invariants: every tile in exactly one layer, each layer one kind and level and
+its own id, each unmarked layer touching itself and no other of its kind and level, a generator in one layer at most, and
+the index answering as a plain scan of the objects does. In test mode the step `W<tag>` (`tools/test_game.ps1`) writes the
+model, `check()`'s result, whether the model kept was a fresh read's and the time of a rebuild to LocoFix.log, and the old
+helpers - `water_level_of`, `water_level_at`, `water_squares`, `water_in_square`, `liquid_over_map` - ask the model too: a
+difference is counted and the first five of each written with a fresh read's answer, their own answers kept. Outside test
+mode a held level with water writes one line. The operations of the next stage are planned in `water_layers.h` without
+the engine (`plan_move`, `plan_set_level`, `plan_erase`, `plan_duplicate`, `plan_take_back`: the objects each moves, makes,
+takes away or marks; `applied` replays a plan on a list of objects): the layer a plan changes is marked, a region marked
+with a layer's id is that layer's own wherever it stands, a region another layer shares is copied rather than moved or
+taken, and a lake's splash region standing off its water is found (`stray_of`) to be offered back. Unmarked waters take
+the lowest ids no mark has, so a water nothing touched keeps its id while marks are added. In play the marks are taken
+out of the stacks at the level's load and their ids kept in a table (`water_play.cpp`), and World_FindRegionAt leaves the
+marked water regions out for every walker (`water_regions.cpp`: a water's region does a water's work only); the editor
+carries a plan out on the held level (`water::carry_out`; the test step `W:move <id> <dx> <dy>`, `W:level <id> <l>`,
+`W:erase <id>`, `W:duplicate <id> <dx> <dy>`, `W:takeback <id>`), as a step of the history once the editor registers
+it. Checked without
+the game: `tools/test_water_layers.py` (grouping, marks, regions and generators, hundreds of layers, an empty map, tiles
+past the frame, `check()` against the plain scan; a 4096 x 3072 map full with 50 layers, 44,800 tiles: a rebuild 21 ms,
+a million `top_at` 38 ms) and the twin, `tools/water_layers.py table`, on the 20 missions and 25 players' maps: l06,
+l07, l08, l09, l11, l13, l15 and l17 one layer each (l15 a tile and l17 two off the grid, in the layer), l12 and l16 two,
+l01 and l05 a 750 each, no map with a kind at two levels, generators off the frame on three players' maps (which a load
+takes away). Not seen in the game yet.
+
 **Shadows baked into the ground** (2026-12-02; the Select tool's **SHADOWS: INTO THE GROUND / LIVE**;
 `src/LocoFix/shadow_bake.cpp`, `editor_ground.cpp` and `editor_edit.cpp` "baked shadows"). A wish of the Discord:
 islands built of hundreds of bushes with rock sides, where the bushes' shadows overlap into a stack of dark discs

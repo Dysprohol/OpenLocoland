@@ -3368,6 +3368,31 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       kind coloured and taken back, the rows in English, German, Hungarian and Russian; the sandbox saved in place by
       the build before and by this one, and after NIGHT and DAY, has the same script, picture, OBJ and GRPH; the 20
       missions passed.
+  348. Editor: one model of every water of the map (editor-ground.md "The waters' model"; the first stage of the waters
+      as layers, the maintainer's plan of 2026-12-16). The tiles of a kind and level that touch or overlap are a layer, a
+      750 region is one, a tile marked {174, id, 0, "Watr"} is its id's (read only); each with its generators, its splash
+      regions - those that splash it in play and its own in the editor, two rules kept apart - and fogs, and an index of
+      the screen for the questions where the water is. It is read from the objects when
+      a level is held and after every step that changes a water's object, done, undone or redone, and changes nothing a
+      tool does, nothing saved, nothing in play. The kinds' table is one (`water_layers.h` KINDS: the Water tool, the
+      Region tool, the rising water and Mission settings read it). In test mode the step `W<tag>` writes the model, its
+      invariants and the time of a rebuild to LocoFix.log, and the editor's old water helpers ask the model too and
+      write where it answers otherwise. `tools/water_layers.py` reads the same model from a .map file. Checked:
+      `tools/test_water_layers.py` (on a 4096 x 3072 map full with 50 layers a rebuild 21 ms, a million point questions
+      38 ms) and the twin on the 20 missions and 25 players' maps; built. Seen in the test rig on 12 missions (l01, l05-l09,
+      l11-l13, l15-l17) and 6 players' maps (ChokePoint, Detour, MPMap, permafrost, Road to home, Vulcanic Uprising): the
+      invariants held, the model kept was a fresh read's, no shadow difference at the load, a rebuild 0.01-0.31 ms, a
+      million point questions 19-35 ms, the dump the twin's; the parts the engine links to a generator (each bubbles
+      206's ripples 337, never saved with the map) are no map objects and left out, as the twin counts them.
+  350. Waters as layers, stage 3 begun (editor-ground.md "The waters' model"): a water's mark {174, id, 0, "Watr"} is
+      taken out of its object's stack when a level is loaded to be played, before the first update (`water_play.cpp`,
+      as the mirror's, the targets' and the baked shadows' marks are), its id kept in a table rebuilt at every load in the
+      order of the world's lists; in the held editor the marks stay. A water's own region holds no walker
+      (`water_regions.cpp`): World_FindRegionAt leaves the marked water regions out for every civilian and creature, and
+      on a level without one it is the engine's own, unchanged. The editor can carry a plan of `water_layers.h` out on the
+      held level (move, level, erase, copy, a strayed region taken back), and the test step `W:<operation>` runs one with
+      no interface; its step of the history comes with the editor's part, still to be written. No map has marks yet:
+      nothing changes in play. Checked: `tools/test_water_layers.py`; built. Not seen in the game yet.
   Every fix checks the expected bytes; when something doesn't match, it skips the fix and
   writes the reason to `logs\LocoFix.log` of the game folder. The library works only with the exe
   from 2003-10-07 (date in the PE header).

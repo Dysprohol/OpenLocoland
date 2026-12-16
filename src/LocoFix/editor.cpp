@@ -71,6 +71,7 @@
 #include "mods.h"
 #include "script_check.h"
 #include "editor_vid_colour.h"
+#include "water_layers.h"
 #include <shobjidl.h>
 #include <cctype>
 #include <cstdio>
@@ -201,6 +202,7 @@ constexpr int TEST_PANEL_ROW = 40051;   // test mode: WM_COPYDATA "n" or "=[k|]t
 constexpr int TEST_PANEL_ROWS = 40052;  // test mode: WM_COPYDATA - the factory panel's texts and choices into the log
 constexpr int TEST_POSTS = 40053;     // test mode: WM_COPYDATA "<tag>" - the factories', repair points' posts into the log
 constexpr int TEST_HEIGHTS = 40054;   // test mode: WM_COPYDATA "x y r" - the ground's and the rails' heights there into the log
+constexpr int TEST_WATER = 40055;     // test mode: WM_COPYDATA "<tag>" - the waters' model into the log (water_layers.h)
 #if LOCOFIX_SAVE_TEST
 constexpr int TEST_VID_CHECK = 40090;   // the test build: c40090 reads and writes every ground image both ways (editor_newmap.cpp)
 #endif
@@ -1949,6 +1951,11 @@ LRESULT CALLBACK editor_wndproc(HWND window, UINT m, WPARAM w, LPARAM l) {
                 float x = 0, y = 0, r = 60;
                 if (std::sscanf(path.c_str(), "%f %f %f", &x, &y, &r) < 2 || !world()) return FALSE;
                 edit_log_heights(x, y, r);
+                return TRUE;
+            }
+            if (data->dwData == TEST_WATER) {   // "<tag>": the waters' model, its invariants and timings into the log
+                if (!world() || !g_held) return FALSE;
+                water::dump_held(path.empty() ? "-" : path.c_str());
                 return TRUE;
             }
             if (data->dwData == TEST_VIEW) {   // "x y": the top-left of the view

@@ -66,6 +66,7 @@
 #include "ground.h"
 #include "mirrored.h"
 #include "target_mark.h"
+#include "water_layers.h"
 #include "mods.h"
 #include "shadow_bake.h"
 #include "rail_net.h"
@@ -519,28 +520,10 @@ constexpr int SPLASH_FROM[] = {308, 309}, SPLASH_TO[] = {0, 338, 528};   // none
 constexpr uint32_t VID_FLAG_VARIANT = 0x2000000;   // Vid.flags: Vid_GetTerrainVariant looks at it
 using InitFog_t = void(__fastcall*)(void* region, void* edx, int low, int high, int colour);
 
-// The water the missions lay (MAP_RULES.md 2): animated tiles of 128 x 128 (GroundVid with flag
-// 0x10000: layer 6, drawn after the ground with the depth test) on a grid of 128 from (64, 64), all
-// at one height per map - the level of the water -, over a ground whose picture is lower than it
-// where the water shows. Light water 204, dark water 199, swamp water 205 and 229, lava 293.
-struct WaterKind {
-    int nvid;
-    const char* key;
-    const char* english;
-    int bed_texture;            // index in editor\textures.tsv's order: 11 lake bed, 10 swamp, 9 lava
-    int effect, effect_spacing; // the generator over it and how far apart (the missions')
-    int second, second_spacing; // a second one (0: none)
-    int splash;                 // the region's pairs: 1 water, 2 lava
-    int below;                  // a new water's level: this much below the ground
-};
-const WaterKind WATER_KINDS[] = {
-    {204, "WaterLight", "light water", 11, 504, 60, 510, 600, 1, 20},
-    {199, "WaterDark", "dark water", 11, 504, 60, 510, 600, 1, 20},
-    {205, "WaterSwamp", "swamp water", 10, 206, 200, 0, 0, 1, 16},
-    {229, "WaterSwamp2", "swamp water 2", 10, 206, 200, 337, 220, 1, 16},
-    {293, "WaterLava", "lava", 9, 441, 300, 206, 400, 2, 12},
-};
-constexpr int WATER_KIND_COUNT = sizeof WATER_KINDS / sizeof WATER_KINDS[0];
+// The water the missions lay (MAP_RULES.md 2) and its kinds: water_layers.h KINDS, the one table of them.
+using WaterKind = water::Kind;
+const WaterKind (&WATER_KINDS)[water::KIND_COUNT] = water::KINDS;
+constexpr int WATER_KIND_COUNT = water::KIND_COUNT;
 
 bool is_water_tile(int nvid) {
     for (const WaterKind& k : WATER_KINDS)
@@ -889,6 +872,13 @@ struct Operation {
 std::vector<Operation> g_undo, g_redo;
 bool g_dirty = false;
 
+// The waters' model (water_layers.h) read anew after a step - done (trim_history follows every new step), undone or
+// redone - that made, took away or moved a tile, a generator or a region: the editor changes objects only in steps.
+void water_follow(const Operation& op, const char* why) {
+    for (const Change& c : op.changes)
+        if (water::is_water_object(nvid_of(c.object))) return water::rebuild_held(why);
+}
+
 // The history is bounded: a stroke of the ground's tools keeps the picture's rectangle it changed
 // before and after (12 bytes a pixel - a stroke across a big map tens of MB), and the game runs in
 // 2 GB. At most HISTORY_STEPS steps and HISTORY_BYTES of them are kept, the oldest going first.
@@ -912,6 +902,7 @@ size_t op_bytes(const Operation& op) {
 
 // After a step was added: the oldest steps of undo go while there are too many or they are too big.
 void trim_history() {
+    if (!g_undo.empty()) water_follow(g_undo.back(), "a step");
     size_t bytes = 0;
     for (const Operation& op : g_undo) bytes += op_bytes(op);
     size_t drop = 0;
@@ -1165,6 +1156,7 @@ void undo(bool redo) {
     }
     if (op.colours_before) kind_colour_restore(redo ? op.colours_after : op.colours_before);
     to.push_back(op);
+    water_follow(op, redo ? "redo" : "undo");
     g_dirty = true;
     select(nullptr);
     MESSAGE("MsgUndoRedo", "%s: %s", redo ? ui_text("WordRedo", "redo") : ui_text("WordUndo", "undo"), op.what.get());
@@ -7591,12 +7583,15 @@ constexpr float BRIDGE_WATER_DECK = 34;
 
 // The level of the water over a map point: a water tile there (any of WATER_KINDS) whose level is above the ground.
 bool water_level_at(float x, float y, float ground, const std::vector<WaterTile>& water, float& level) {
+    bool found = false;
     for (const WaterTile& t : water)
         if (std::fabs(t.x - x) < 64 && std::fabs(t.y - y) < 64 && t.z > ground) {
             level = t.z;
-            return true;
+            found = true;
+            break;
         }
-    return false;
+    if (water::shadow_on()) water::shadow_level_at(x, y, ground, found, found ? level : 0);   // test mode: the waters' model too
+    return found;
 }
 bool water_over(float x, float y, float& level) { return water_level_at(x, y, ground_z(vid_by_number(VID_RAIL), x, y), water_tiles(), level); }
 
@@ -10275,6 +10270,7 @@ int water_level_of(int nvid) {
     for_each_object([&](uint8_t* o) {
         if (level < 0 && !removed(o) && nvid_of(o) == nvid) level = static_cast<int>(std::lround(at<float>(o, O_Z)));
     });
+    if (water::shadow_on()) water::shadow_level_of(nvid, level);   // test mode: the waters' model asked too
     return level;
 }
 
@@ -10318,6 +10314,7 @@ WaterSquares water_squares() {
         m.levels.emplace(n, static_cast<int>(std::lround(at<float>(o, O_Z))));
         m.kinds[{static_cast<int>(std::floor(at<float>(o, O_X) / 128)), static_cast<int>(std::floor(at<float>(o, O_Y) / 128))}].push_back(n);
     });
+    if (water::shadow_on()) water::shadow_squares(m.levels, m.kinds);   // test mode: the waters' model asked too
     return m;
 }
 
@@ -10571,6 +10568,14 @@ template <typename Kinds> std::vector<uint8_t*> water_in_square(int i, int j, Ki
         }
         if (goes) out.push_back(o);
     });
+    if (water::shadow_on()) {   // test mode: the waters' model asked too
+        std::vector<int> chosen;
+        for (const WaterKind& w : WATER_KINDS)
+            if (kinds(w)) chosen.push_back(w.nvid);
+        std::vector<uintptr_t> found;
+        for (uint8_t* o : out) found.push_back(reinterpret_cast<uintptr_t>(o));
+        water::shadow_in_square(i, j, chosen, found);
+    }
     return out;
 }
 
@@ -24047,6 +24052,7 @@ void edit_command(int id) {
 // view; the tool goes back to Select. Only the brushes' settings and the palette (objects.res) stay.
 void edit_reset() {
     if (g_window) KillTimer(g_window, HEIGHT_TIMER);
+    water::forget_held();   // the waters' model of the level that goes
     g_bake_follow = BakeFollow();   // the shadows of a step of the level that goes
     g_stroke = Stroke();
     g_entry = 0;
@@ -24867,7 +24873,7 @@ std::function<int(float, float)> liquid_over_map() {
                 const int l = m.level(n);
                 if (l > top && s.first == tile_square(sx, sy, l)) top = l;
             }
-        return top;
+        return water::shadow_on() ? water::shadow_liquid(sx, sy, top) : top;   // test mode: the waters' model asked too
     };
 }
 }  // namespace
@@ -25023,6 +25029,7 @@ void edit_level_held() {
         }
     });
     if (unarmed) patch::log("edit: %d mines unarmed until the level runs", unarmed);
+    water::rebuild_held("held");   // the waters' model of the level (water_layers.h)
 }
 
 // editor.cpp after the mission settings changed.

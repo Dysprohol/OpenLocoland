@@ -31,6 +31,7 @@
 #include "editor_text.h"
 #include "mods.h"
 #include "target_mark.h"
+#include "water_layers.h"
 
 #include <algorithm>
 #include <cmath>
@@ -132,12 +133,24 @@ const Word TIMES[4] = {{"TimeDay", "day"}, {"TimeEvening", "evening"}, {"TimeNig
 const Word WEATHERS[5] = {{"WeatherRain", "rain"}, {"WeatherSnow", "snow"}, {"WeatherClouds", "clouds"}, {"WeatherStorm", "storm clouds"},
                           {"WeatherMeteorites", "meteorites"}};
 const Word RAINS[3] = {{"RainNever", "never"}, {"RainSometimes", "now and then"}, {"RainAlways", "all the time"}};
+// The liquids that can rise: the kinds of water_layers.h's table, in its order.
 struct Liquid {
     int nvid;
     Word name;
 };
-const Liquid LIQUIDS[] = {{204, {"WaterLight", "light water"}}, {199, {"WaterDark", "dark water"}}, {205, {"WaterSwamp", "swamp water"}},
-                          {229, {"WaterSwamp2", "swamp water 2"}}, {293, {"WaterLava", "lava"}}};
+const std::vector<Liquid>& liquids() {
+    static const std::vector<Liquid> list = [] {
+        std::vector<Liquid> v;
+        for (const water::Kind& k : water::KINDS) v.push_back({k.nvid, {k.key, k.english}});
+        return v;
+    }();
+    return list;
+}
+std::vector<Word> liquid_words() {   // the row's label, then a word a kind
+    std::vector<Word> v{{"MissionFloodKind", "Liquid:"}};
+    for (const Liquid& k : liquids()) v.push_back(k.name);
+    return v;
+}
 const int FLY_KINDS[] = {0, 268, 416, 422};
 
 const std::vector<RowInfo>& rows() {
@@ -185,7 +198,7 @@ const std::vector<RowInfo>& rows() {
          {"MwTipFliers", "Fliers over the map: while fewer are there, one more comes in from beyond an edge"}},
         {R_FLOOD, PAGE_WATER, {"MwFlood", "RISING WATER"}, {{"MissionFlood", "Rising water, as in mission 15"}}, TIP_FLOOD},
         {R_LIQUID, PAGE_WATER, {"MwLiquid", "LIQUID"},
-         {{"MissionFloodKind", "Liquid:"}, LIQUIDS[0].name, LIQUIDS[1].name, LIQUIDS[2].name, LIQUIDS[3].name, LIQUIDS[4].name},
+         liquid_words(),
          {"MwTipLiquid", "The liquid that rises: a kind the map has starts from its sheet's level"}},
         {R_FROM, PAGE_WATER, {"MwFloodFrom", "LEVEL FROM"}, {{"MissionFloodFrom", "Level from:"}}, TIP_LEVEL},
         {R_TO, PAGE_WATER, {"MwFloodTo", "LEVEL TO"}, {{"MissionFloodTo", "to:"}}, TIP_LEVEL},
@@ -1297,14 +1310,14 @@ float draw_water_page(float y) {
     // label's row, the pictures on a band under it (from wrap_x: five do not fit after the label), the chosen one
     // framed, each named over it under the mouse; as words when the atlas has no such pictures
     bool pictures = true;
-    for (const Liquid& k : LIQUIDS) pictures = pictures && water_tile_icon(k.nvid) >= 0;
+    for (const Liquid& k : liquids()) pictures = pictures && water_tile_icon(k.nvid) >= 0;
     if (pictures) {
-        for (const Liquid& k : LIQUIDS)
+        for (const Liquid& k : liquids())
             if (k.nvid == nvid) choice(x, y, ui_upper(text(k.name)), false, nullptr);
         // the pictures in the values' column under the label's line, as many a line as fit
         float cy = y + ROW / 2 + ICON / 2;
         float ix = value_x();
-        for (const Liquid& k : LIQUIDS) {
+        for (const Liquid& k : liquids()) {
             const bool set = k.nvid == nvid;
             if (!on && !set) continue;
             if (ix > value_x() + 0.5f && ix + ICON > right_x() + 0.5f) {
@@ -1322,7 +1335,7 @@ float draw_water_page(float y) {
         }
         y = cy + ICON / 2 - ROW / 2;
     } else
-        for (const Liquid& k : LIQUIDS) {
+        for (const Liquid& k : liquids()) {
             const std::string words = ui_upper(text(k.name));
             if (!on) {
                 if (k.nvid == nvid) choice(x, y, words, false, nullptr);
