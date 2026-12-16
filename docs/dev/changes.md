@@ -3386,7 +3386,7 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       200: 0 px off a full redraw), the eraser (a lake on shaped ground in the middle, at the edges and corners, in the
       session and saved, loaded, grown: GRID, depth and colours exactly back), Map size (grown and cropped both ways:
       0 px off a full redraw) and the load's repair on ChokePoint's and thecliff's files; the file's reader and writer
-      (`tools/test_ground_rows.py`); built. Not seen in the game yet. With it: a Ground height stroke leaves a liquid's
+      (`tools/test_ground_rows.py`); built. Seen in the test rig: water laid over the old edge, saved, loaded, erased, the map grown and cropped (0 px off), the random series. With it: a Ground height stroke leaves a liquid's
       effect marks at their liquid's level (FLATTEN over a lava lake lifted four of them 27 levels, over no lava), and
       tools/ground_fuzz.py clicks the brush's SIZE, STRENGTH and EDGE by their words (test_game.ps1's T step, which a
       test build answers for the tool's rows too) and sets Paint's brush at each seed's start - its fixed places missed
@@ -3426,7 +3426,7 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       step to it went; the help page 50, the six packs, GUIDE.md and tools/ground_fuzz.py ("damage": damage put in by
       the test build's new O<kind> step, then the button) follow. Checked in a model in Python: damage of four kinds on
       eight new maps put right to 0 px outside liquids, a second click finding nothing; l05, l12, l15, l18 untouched -
-      0 px changed; ChokePoint 0 and thecliff 264 px put right. Built. Not seen in the game yet. With it: Paint (and the
+      0 px changed; ChokePoint 0 and thecliff 264 px put right. Built. Seen in the test rig: the four kinds of damage put right to 0 px, the second click nothing, undo and redo; mission 15 in 0.5 s. With it: Paint (and the
       gravel bed's eraser) gives each ground point a pixel shows at a grazing angle its own colour in the land, not the
       pixel's - FLATTEN over a lake's bed painted over left vertical streaks of one colour (an old fault, seen in the test
       rig on the build before the rows past the map too).
@@ -3438,7 +3438,7 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       on a level without one it is the engine's own, unchanged. The editor can carry a plan of `water_layers.h` out on the
       held level (move, level, erase, copy, a strayed region taken back), and the test step `W:<operation>` runs one with
       no interface; its step of the history comes with the editor's part, still to be written. No map has marks yet:
-      nothing changes in play. Checked: `tools/test_water_layers.py`; built. Not seen in the game yet.
+      nothing changes in play. Checked: `tools/test_water_layers.py`; built. Seen in the test rig: mission 16's lakes moved, levelled, copied, erased, saved, opened and played; missions 11 and 17 step for step as before.
   351. Editor, three old faults the test rig's random series found (2026-12-16, seeds 21, 23, 24): the Water tool's eraser
       weighed a square's water every 8 px and took the tile of a square whose last rows were still under the level - they
       showed as a dry hole, 11 px up to 24 levels deep - now pixel by pixel, as laying a tile does (`square_wet`); a step
@@ -3446,7 +3446,7 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       by another water) made its splash region and took it again, and undo brought the region back for good (one region
       left after Undo-all); the Region tool's sheet taken away takes its region over the whole map along when the kind's
       tiles left are a lake's of the Water tool under its own region - it stayed while any tile of the kind was on the map
-      (a rain region left). Built. Not seen in the game yet.
+      (a rain region left). Built. Seen in the test rig's random series.
   352. Editor: the height tag (editor-ui.md "The height tag"; the maintainer's wish of 2026-12-16: the height of what is
       raised shown in a sensible place, not in the message at the top left, which is hard to read). While an object,
       several, a region or the Region tool's sheet of water is raised or lowered - PgUp / PgDn / Home, Shift+wheel, the
@@ -3460,7 +3460,7 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       decides (a fort, a factory, a semaphore...) say so and leave HEIGHT as it is - they said "the object to place: 48
       above the ground" and the preview stayed where it was; and an object below the ground is said "VID 162: 16 below
       the ground" (it said "-16 above the ground"). The plate's words and place tested
-      (`tools/test_height_tag.py`); built. Not seen in the game yet.
+      (`tools/test_height_tag.py`); built. Seen in the test rig at interface scales 1 and 2.
   353. Editor, the Water tool: the cells and the picture never part (`ground_depth_follow_stroke`, at the end of every
       stroke, both buttons, a part of its step). The picture follows the cells - they are what objects and units stand on,
       and it holds for maps saved before as for new ones: every pixel the stroke changed, or whose ground lies on a cell it
@@ -3476,7 +3476,7 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       shown), and the stroke that took the tile later had changed nothing there itself (the test rig, --relief seed 44 on
       the candidate: 8,764 px up to 110 levels over, one square; the model had taken the whole map as one stroke). Left:
       under a tile, the band between the shore the brush painted and the one the cells give (7,500-20,800 px a case) -
-      closing it needs the cells to follow the painted water. Built. Not seen in the game yet.
+      closing it needs the cells to follow the painted water. Built. Seen in the test rig's random series (that square 0 px off).
   354. One set of scripts for every edition (setup.md "One set of scripts for every edition"; the Discord report
       "Unable to connect", 2026-12-16: two players of v0.2.15-beta.2 who changed nothing, refused at every match with
       "maps\script 452ac69d vs 3d849af2, the script's logic 43ac7309 vs c0642ce8"). The Russian Steam depot ships six
@@ -3495,7 +3495,7 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       "Flies killed: N" at each one; the menu's player line lays out the score and rank as in the other languages
       (`%-20s` / `%25s`), a new player's name takes up to 12 characters (13) with no upper bound on the
       character's code (`ch<='z'` before) and a backspace on an empty name does nothing; the intro's movie names (`.avi`) are not played either way (the intro has
-      no movies, changes above). Built and compared; not seen in the game yet.
+      no movies, changes above). Built and compared; A match between a copy of the English and one of the Russian edition played in the test rig; missions 5 and 7 of the Russian edition not looked at.
   355. Network match: which files differ, said in words (lockstep-design.md section 13; the maintainer's wish of
       2026-12-16: "handier and faster than guessing"). Two games whose files differ were told so only with hashes,
       after both had started into the match and come back. Now: (1) before the match, the menu's handshake
@@ -3524,8 +3524,7 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       multiplayer page's and messages' texts it lacked (80 lines; it showed them in English). No
       password, code, key, address or name in any of it. The lists from the other side are untrusted: bounded and
       checked whole (`mp_files.h parse`). Tested: `tools/test_mp_files.py` (266 checks: the parser with hostile and
-      random input, the comparison, whose, the words, the page's fit, the includes); built, no new warning. Not seen in
-      the game yet.
+      random input, the comparison, whose, the words, the page's fit, the includes); built, no new warning. Seen in the test rig over a local network: a changed script, picture and mod on one side, an unused script, the desync report; not tried through the internet.
   357. Editor: one rule for height (editor-ui.md "One rule for height"; the maintainer's decision of 2026-12-17).
       Shift+wheel and PgUp / PgDn change the height of what the tool works on, whatever the Menu's WHEEL: ZOOM / TOOL
       says, and Home puts it back: the selected object (a region its level), HEIGHT of the object to place and of the
@@ -3536,7 +3535,7 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       sizes their brush as before; Ctrl+wheel stays the tool's own everywhere. Before, Shift+wheel turned the object to
       place and sized the Water and Decals brushes. The height tag now also shows for the Decals brush, the bridges'
       height (also their row's - +) and the Track tool's ramp (also its row and Ctrl+wheel). The status lines, hints, a
-      tip, three new messages, help pages 4, 23, 30 and 32 in the six packs and the guide name the keys. The rule tested (`tools/test_height_rule.py`); built. Not seen in the game yet.
+      tip, three new messages, help pages 4, 23, 30 and 32 in the six packs and the guide name the keys. The rule tested (`tools/test_height_rule.py`); built. Seen in the test rig with both settings of the wheel.
   Every fix checks the expected bytes; when something doesn't match, it skips the fix and
   writes the reason to `logs\LocoFix.log` of the game folder. The library works only with the exe
   from 2003-10-07 (date in the PE header).
