@@ -514,14 +514,18 @@ def edge_tools_step(r, c):
     tool = r.choice(["raise", "lower", "flatten", "smooth", "rough", "ramp", "repair", "water", "unwater", "paint"])
     height = f"k{TOOLS['height']}:698@1"
     brush = height_brush(r.randint(1, 8), r.random() < 0.5)
+    undo = "^90@2"   # one step of the history; each click of raise / lower is one (seed 43 --relief: 6 clicks, one undo, and
+    # the 5 left were counted as an undo that did not give the map back - and the 6th, left to redo, as a whole redo past the end)
     if tool in ("raise", "lower"):
         b, d = ("k", "l") if tool == "raise" else ("p", "b")
-        s = f"{height},{mode_step('raise')},{brush}," + (
-            ",".join([at(b, x, yb)] * r.randint(1, 6)) if r.random() < 0.5 else drag(d, seg))
+        clicks = r.randint(1, 6) if r.random() < 0.5 else 0
+        s = f"{height},{mode_step('raise')},{brush}," + (",".join([at(b, x, yb)] * clicks) if clicks else drag(d, seg))
+        undo = ",".join(["^90@2"] * max(1, clicks))
     elif tool == "flatten":
         s = f"{height},{mode_step('flatten')},{brush},K18,k{AREA[0] - 120}:{AREA[1] - 90}@1,U18@1,{drag('l', seg)}"
     elif tool == "repair":
         s = REPAIR_MAP
+        undo = "^90@2?" + NOTHING_REPAIRED_ONCE   # nothing to repair: no step to take back
     elif tool in ("smooth", "rough", "ramp"):
         s = f"{height},{mode_step(tool)},{brush},{drag('l', seg)}"
     elif tool in ("water", "unwater"):
@@ -529,8 +533,9 @@ def edge_tools_step(r, c):
     else:
         s = f"k{TOOLS['paint']}:698@1,k{165 + 20 * r.randint(0, 23)}:659@1,{drag(r.choice('lb'), seg)}"
     c.spots.append((x, (ya + yb) // 2))
-    if r.random() < 0.3:
-        return [c.checkpoint(), (f"edge {tool}, undone", s + ",^90@2", None), c.checkpoint("undo")]
+    # the eraser where there is no water makes no step (end_ground_stroke): taken back, an undo would take an older one
+    if r.random() < 0.3 and tool != "unwater":
+        return [c.checkpoint(), (f"edge {tool}, undone", s + "," + undo, None), c.checkpoint("undo")]
     return [(f"edge {tool}", s, None), c.checkpoint("edge")]
 
 
@@ -539,7 +544,18 @@ def edge_tools_step(r, c):
 _RESULT = r"repair map: (?:nothing to repair|the picture.s depth put)"
 NOTHING_REPAIRED = (r"repair map: nothing to repair(?:(?!" + _RESULT + r").)*repair map: nothing to repair(?:(?!" + _RESULT +
                     r").)*\z")
-assert not any(c in NOTHING_REPAIRED for c in ",@'\"")   # a step's separators, the script file's quotes
+# the last click of the button said "nothing to repair" (it made no step of the history)
+NOTHING_REPAIRED_ONCE = r"repair map: nothing to repair(?:(?!" + _RESULT + r").)*\z"
+DAMAGE_KINDS = ("blob", "streaks", "pixels", "square")
+
+
+def damage_undone(kind):
+    """The last damage of the kind changed no pixel (edit_test_damage: no step of the history then): its undo is skipped."""
+    return rf"edit test: damage {kind} [^\n]* - 0 px of the picture(?:(?!edit test: damage {kind} ).)*\z"
+
+
+for _rx in (NOTHING_REPAIRED, NOTHING_REPAIRED_ONCE) + tuple(damage_undone(k) for k in DAMAGE_KINDS):
+    assert not any(c in _rx for c in ",@'\"")   # a step's separators, the script file's quotes
 
 
 @step("damage", 0)
@@ -548,17 +564,21 @@ def damage_step(r, c):
     ground_test_damage): a blob of the old wall bug, streaks under the last row, single pixels, a whole 128 px square -
     on whatever ground and liquids the seed has made. After the button Check the track finds nothing off (depth_check;
     --relief: strict too), a second click puts nothing right (repair_check, from the log), and one undo gives the damaged
-    picture back exactly."""
+    picture back exactly. Then the damage is undone as well (one step of the history each), which gives the map before it
+    back exactly: until 2026-12-16 the seed went on with the damage in it, and every check after counted it (--relief seeds
+    41, 42, 44: up to 18,000 px)."""
     x, y = point(r)
     bx, by = point(r)
     damage = [f"Oblob:{x}:{y}:{r.randint(10, 25)}:{r.choice([-1, 1]) * r.randint(15, 40)}@1",
               f"Ostreaks:{r.randint(60, 480)}:{r.randint(540, 960)}:{r.randint(3, 8)}:{r.randint(8, 30)}@1",
               f"Opixels:200:{r.randint(1, 9999)}:{r.randint(5, 50)}@1",
               f"Osquare:{bx}:{by}:12@1"]
-    return [("damage", ",".join(damage), None), c.checkpoint("damaged"),
+    return [c.checkpoint("predamage"), ("damage", ",".join(damage), None), c.checkpoint("damaged"),
             ("repair map", REPAIR_MAP, None), c.checkpoint("repaired"),
             ("repair map again", REPAIR_MAP, None), c.checkpoint("repaired-again"),
-            ("undo the repair", "^90@2?" + NOTHING_REPAIRED, None), c.checkpoint("unrepaired")]
+            ("undo the repair", "^90@2?" + NOTHING_REPAIRED, None), c.checkpoint("unrepaired"),
+            ("undo the damage", ",".join("^90@2?" + damage_undone(k) for k in reversed(DAMAGE_KINDS)), None),
+            c.checkpoint("undamaged")]
 
 
 @step("lakeback", 0)
@@ -610,6 +630,10 @@ def plan(seed, steps, weights=None):
         out += added
         if added[-1][0] != "checkpoint" and r.random() < 0.25:
             out.append(c.checkpoint())
+    if out[-1][0] == "checkpoint" and out[-1][2] in ("undo", "undamaged"):
+        # the last step was taken back: what it undid is still there to redo, and the whole redo below would do it too
+        # (seed 43 --relief: "the map differs from the end by 4014 colour px") - one more step clears the list
+        out += STEPS["paint"][1](r, c)
     out.append(c.checkpoint("end"))
     # the whole way back and forth (more presses than the history holds: 500)
     out += [("undo all", "K17,r90:600,U17@8", None), c.checkpoint("whole-undo"),
@@ -1645,9 +1669,15 @@ def repair_lines(folder):
 
 @check
 def repair_check(st):
+    if st.tag == "predamage":
+        st.memo["predamage"] = st.zip
+        return []
     if st.tag == "damaged":
         st.memo["damaged"] = st.zip
         return []
+    if st.tag == "undamaged" and "predamage" in st.memo:
+        d = differences(st.zip, st.memo.pop("predamage"), st)
+        return [f"repair map: undoing the damage differs from the map before it by {d[0]} colour px, {d[1]} depth px, {d[2]} GRID cells, {d[3]} objects"] if any(d) else []
     if st.tag == "repaired-again":
         k = getattr(st, "repair_index", -1)
         if k < 0 or k >= len(REPAIR_LINES):
@@ -1724,6 +1754,8 @@ def check_run(folder, quiet=False):
             st.repair_index = clicks.get((seed, k), 0) - 1
             at += 1
             found = [f for c in CHECKS for f in c(st)]
+            if tag in ("damaged", "unrepaired"):   # the damage put in on purpose (damage_step): REPAIR MAP's checks only
+                found = [f for f in found if f.startswith("repair map")]
             for f in found:
                 failures.setdefault(seed, []).append((k, f))
             if not quiet:

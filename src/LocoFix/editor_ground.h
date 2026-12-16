@@ -354,10 +354,15 @@ DepthTruth ground_depth_true(const short* grid, int gw, int gh, int cx0, int cy0
 // every tile with a liquid's bed painted on it (`bed`) gets its ground's own colour back. Returns the pixels moved, `up`
 // of them put up.
 // Run after the stroke's tiles are settled (the eraser takes a dry square's tile at the stroke's end), as a stroke of its
-// own (ground_stroke_begin) whose patch joins the step's.
+// own (ground_stroke_begin) whose patch joins the step's. `gone` (a screen point in the 128 px square of a liquid's tile
+// the stroke took away, at that tile's level) counts as the stroke's own too: an eraser stroke can leave the picture off
+// its cells under a tile it keeps (the water shown there stays), and a later one that takes the tile changes nothing of
+// those pixels itself (the test rig's random series, --relief seed 44: a sheet over a FLATTEN pit, saved and loaded,
+// 8,764 px up to 110 levels over their cells in one square after the whole map was erased).
 int ground_depth_follow_stroke(const short* grid, int gw, int gh, int cx0, int cx1, const std::function<bool(size_t)>& own,
                                const std::function<bool(int, int)>& changed, const std::function<int(float, float)>& liquid,
-                               const std::function<bool(uint8_t)>& bed, bool terrain, int& up);
+                               const std::function<bool(uint8_t)>& bed, bool terrain, int& up,
+                               const std::function<bool(float, float)>& gone = nullptr);
 // The pixels the stroke under way changed the depth of (as it found them at ground_stroke_begin), empty with none under way.
 std::vector<bool> ground_stroke_touched();
 // The ground under the lakes, kept next to the map (editor_edit.cpp "the ground under the lakes, kept next to the map"):

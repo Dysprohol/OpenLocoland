@@ -78,6 +78,7 @@
 #include <windowsx.h>
 #include <ddraw.h>
 #include <algorithm>
+#include <array>
 #include <climits>
 #include <cmath>
 #include <cstdarg>
@@ -10968,7 +10969,7 @@ std::function<int(float, float)> liquid_over_map();   // the liquids' tiles over
 // 137 levels over them), and the left button lowered pixels where it laid no tile (a held square, the rows between two
 // levels' squares) and cells it lowered showed past its pixels at the squares' edges (the test rig's random series,
 // 2026-12-16: plain seeds 22, 23, --relief 42, 43, 44).
-void depth_follows_cells(Operation& op, const std::vector<bool>& touched) {
+void depth_follows_cells(Operation& op, const std::vector<bool>& touched, const std::vector<std::array<int, 3>>& gone) {
     if (g_gstroke.x1 < g_gstroke.x0) return;
     const int cx0 = static_cast<int>(std::floor(g_gstroke.x0 / 8)) - 2, cx1 = static_cast<int>(std::floor(g_gstroke.x1 / 8)) + 2;
     // a campaign terrain's picture (REPAIR MAP's source: a mission's, or not told) keeps its own relief where the stroke
@@ -10992,7 +10993,13 @@ void depth_follows_cells(Operation& op, const std::vector<bool>& touched) {
                 if (k.bed_texture >= 0 && t == static_cast<uint8_t>(k.bed_texture)) return true;
             return false;
         },
-        terrain, up);
+        terrain, up,
+        // the squares of the tiles the stroke took (square x, square y, level): their pixels follow too
+        [&gone](float sx, float sy) {
+            for (const auto& g : gone)
+                if (tile_square(sx, sy, g[2]) == std::make_pair(g[0], g[1])) return true;
+            return false;
+        });
     const std::shared_ptr<PaintPatch> p = ground_stroke_end();
     if (!n || !p || ground_stroke_lost()) return;
     op.paint = op.paint ? ground_merge_patches({op.paint, p}) : p;
@@ -11025,6 +11032,15 @@ void end_ground_stroke() {
         before.push_back(t.second);
     }
     unsigned effects = 0, gone = g_gstroke.water ? static_cast<unsigned>(g_gstroke.taken.size()) : 0;   // the tiles and generators the dabs took
+    // the squares of the liquids' tiles the stroke took, the dabs' and the stroke's end's (depth_follows_cells)
+    const auto square_of_tile = [](uint8_t* o) {
+        return std::array<int, 3>{static_cast<int>(std::floor(at<float>(o, O_X) / 128)), static_cast<int>(std::floor(at<float>(o, O_Y) / 128)),
+                                  static_cast<int>(std::lround(at<float>(o, O_Z)))};
+    };
+    std::vector<std::array<int, 3>> gone_squares;
+    if (g_gstroke.water)
+        for (const auto& t : g_gstroke.taken)
+            if (is_water_tile(nvid_of(t.first))) gone_squares.push_back(square_of_tile(t.first));
     if (g_gstroke.water) {
         const WaterKind& k = WATER_KINDS[g_gstroke.kind];
         const int level = g_gstroke.level;
@@ -11036,6 +11052,7 @@ void end_ground_stroke() {
             before.push_back(none);
         };
         auto take = [&](uint8_t* o) {
+            if (is_water_tile(nvid_of(o))) gone_squares.push_back(square_of_tile(o));
             objects.push_back(o);
             before.push_back(state_of(o));
             State s = before.back();
@@ -11225,7 +11242,7 @@ void end_ground_stroke() {
     for (const auto& c : g_gstroke.grid_before)
         op.grid.push_back({c.first.first, c.first.second, c.second, ground_cell(c.first.first, c.first.second)});
     const bool lost = ground_stroke_lost();
-    if (g_gstroke.water && !lost) depth_follows_cells(op, touched);
+    if (g_gstroke.water && !lost) depth_follows_cells(op, touched, gone_squares);
     if (lost) {   // no memory for the picture's half of the step: none of it is kept
         g_undo.pop_back();
         patch::log("edit: the step is not kept - no memory for its picture");

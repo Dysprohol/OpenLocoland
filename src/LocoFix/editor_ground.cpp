@@ -3592,7 +3592,8 @@ std::vector<bool> ground_stroke_touched() {
 
 int ground_depth_follow_stroke(const short* grid, int gw, int gh, int cx0, int cx1, const std::function<bool(size_t)>& own_pixel,
                                const std::function<bool(int, int)>& changed, const std::function<int(float, float)>& liquid,
-                               const std::function<bool(uint8_t)>& bed, bool terrain, int& up) {
+                               const std::function<bool(uint8_t)>& bed, bool terrain, int& up,
+                               const std::function<bool(float, float)>& gone) {
     up = 0;
     if (!g_ready || !grid) return 0;
     cx0 = (std::max)(0, cx0);
@@ -3612,7 +3613,8 @@ int ground_depth_follow_stroke(const short* grid, int gw, int gh, int cx0, int c
         const size_t i = static_cast<size_t>(py) * g_w + px;
         const float level = 1026 + 8 * z, off = (g_heights[i] - level) / 8;
         if (std::fabs(off) <= DEPTH_AGREE) return;
-        const bool own = own_pixel && own_pixel(i);   // the stroke changed its depth
+        // the stroke changed its depth, or took the liquid's tile over it (`gone`)
+        const bool own = (own_pixel && own_pixel(i)) || (gone && gone(static_cast<float>(gx), static_cast<float>(r)));
         bool mine = own;
         const int ax = floor_int(gx / 8.0f - 0.5f), ay = floor_int(gy / 8 - 0.5f);
         for (int k = 0; k < 4 && !mine; ++k) mine = changed(ax + (k & 1), ay + (k >> 1));

@@ -3471,9 +3471,12 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       saved and loaded: 21,119 px 137 levels over), and the left button lowered pixels where it laid no tile (a held
       square, the rows between two levels' squares) and cells past its pixels at the squares' edges (old faults; the test
       rig's random series, plain seeds 22, 23, --relief 42, 43, 44). In a model on those exports the pixels off their
-      ground outside the tiles go to 0 (198, 32, 1,064, 24,065 before), no pixel of water shown changes. Left: under a
-      tile, the band between the shore the brush painted and the one the cells give (7,500-20,800 px a case) - closing it
-      needs the cells to follow the painted water. Built. Not seen in the game yet.
+      ground outside the tiles go to 0 (198, 32, 1,064, 24,065 before), no pixel of water shown changes. The square of a
+      tile the stroke takes away follows too: an eraser stroke left the picture off under a tile it kept (its water
+      shown), and the stroke that took the tile later had changed nothing there itself (the test rig, --relief seed 44 on
+      the candidate: 8,764 px up to 110 levels over, one square; the model had taken the whole map as one stroke). Left:
+      under a tile, the band between the shore the brush painted and the one the cells give (7,500-20,800 px a case) -
+      closing it needs the cells to follow the painted water. Built. Not seen in the game yet.
   354. One set of scripts for every edition (setup.md "One set of scripts for every edition"; the Discord report
       "Unable to connect", 2026-12-16: two players of v0.2.15-beta.2 who changed nothing, refused at every match with
       "maps\script 452ac69d vs 3d849af2, the script's logic 43ac7309 vs c0642ce8"). The Russian Steam depot ships six
