@@ -342,6 +342,24 @@ struct DepthTruth {
 DepthTruth ground_depth_true(const short* grid, int gw, int gh, int cx0, int cy0, int cx1, int cy1, float x, float y, float radius,
                              bool fix, const std::function<int(float, float)>& liquid = nullptr, float square_agree = 0,
                              const std::function<bool(int, int)>& cell = nullptr);
+// The picture's depth follows the cells under a stroke of the Water tool (both buttons), at its end: the cells are what the
+// game stands objects and units on, so the picture goes to them, on a map saved before as on a new one. In the columns
+// cx0..cx1 every pixel more than DEPTH_AGREE levels off the ground it shows (the GRID and the rows past it, as the relief
+// draws it) that the stroke changed itself (`own`, by the pixel's index: ground_stroke_touched before the stroke's end) or
+// whose ground lies on a cell it changed (`changed`) goes to that ground -
+// but one under a liquid's tile (`liquid`: the highest level over a screen point, -1 none) whose water would show or
+// hide by it (the water the author painted stays where it is: following the cells there would move the shore, up to
+// 15,000 px of a lake a stroke in the test rig's random series), and on a campaign terrain's picture (`terrain`) one the
+// stroke did not change in a 128 px square agreeing under 90 % with its ground (its own relief). A pixel raised outside
+// every tile with a liquid's bed painted on it (`bed`) gets its ground's own colour back. Returns the pixels moved, `up`
+// of them put up.
+// Run after the stroke's tiles are settled (the eraser takes a dry square's tile at the stroke's end), as a stroke of its
+// own (ground_stroke_begin) whose patch joins the step's.
+int ground_depth_follow_stroke(const short* grid, int gw, int gh, int cx0, int cx1, const std::function<bool(size_t)>& own,
+                               const std::function<bool(int, int)>& changed, const std::function<int(float, float)>& liquid,
+                               const std::function<bool(uint8_t)>& bed, bool terrain, int& up);
+// The pixels the stroke under way changed the depth of (as it found them at ground_stroke_begin), empty with none under way.
+std::vector<bool> ground_stroke_touched();
 // The ground under the lakes, kept next to the map (editor_edit.cpp "the ground under the lakes, kept next to the map"):
 // ground_hash - the picture as written by the next save (the one read while it is not painted), 0 when not ready;
 // ground_frame - the picture's size and its top left corner on the map's screen; ground_lake_pixels - the pixels whose

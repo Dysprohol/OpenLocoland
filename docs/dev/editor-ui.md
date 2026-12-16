@@ -358,6 +358,48 @@ normal size and at twice, the side's colours, and a click moving the view ("edit
 at ..."). Not checked: under a zoom of the wheel (the editor's interface pass; `Minimap_Draw` then takes the engine's
 own way, as play's minimap there), three times on 2560 x 1440.
 
+**The height tag** (`src/LocoFix/editor_height_tag.h`, `editor_height_tag.cpp`, `editor_edit.cpp` "the height tag"; the
+maintainer's wish of 2026-12-16: the height of what is raised in a sensible place - the message at the top left is hard to
+read). While something's height changes, a small plate stands beside it: the rows' dark plate with its thin brass edge,
+the windows' menu font (its lit copy for the first line), so it is as big as the rows at every interface size. First line:
+the level now and the change since this raising began - `HEIGHT 86  +16`; water `LEVEL 44  +4` (the rows' own word for a
+water's height); several objects their lowest..highest level and the change, one number when all moved alike (each keeps
+to its own limits, so one may stop at 400 or -512). Second line: an object's height above the ground at its point
+(`16 ABOVE THE GROUND`, `16 BELOW THE GROUND`, `ON THE GROUND` - what Home puts back, `lift_of`); a region's or a water's
+level against the ground seen at its place (`16 ABOVE THE GROUND`, `4 BELOW: HIDDEN HERE`, `AT THE GROUND: HIDDEN HERE` -
+the engine draws water only where the ground seen there is lower); several objects: how many. On the map a thin light line
+in a dark border runs from the thing's point down (or up) to the ground there, with a small foot mark, so the height is
+seen and not only read; several objects each have theirs. The plate stands right of the thing (its box and its line),
+level with its middle, else left of it, else above or below it; pushed into the view at its edges and above the rows and
+the bar; never over the thing, the cursor, an object's panel, the plates at the top right, the FPS counter, the minimap,
+the status lines or the hint under the cursor (`hint_layout`, the place it will be drawn at this frame; the test rig,
+2026-12-16: at twice the size the hint covered the plate's first line by an object at the top) - the place:
+`height_tag::place`. When none of those places is free, the free place nearest the thing anywhere in the view (a 4 px
+search: below the hint, left of it under the status lines ...), and when nothing in the view is free the place that
+covers least - while the thing is in the view the plate is always shown (the test rig, 2026-12-16: at twice the size, an
+object at the top, every place beside it met the status lines, the hint or the top plates and no plate was shown). While
+one raising goes on the plate keeps its place as long as that stays free and within 48 px of the thing
+(`height_tag::place_kept`): it does not jump about as the thing rises. When the thing is off the view, or a window is
+open, only the line shows. Where: an object at its point (its z over its x, y), a region at its handle, the Region tool's sheet (LEVEL - +,
+clicked on the rows) at the view's point nearest the cursor where its water shows - else the view's middle -, kept while
+the raising goes on; what is about to be placed at its preview, where it was last drawn when the cursor is on the rows.
+An object to place whose height the track decides (a fort, a factory, a semaphore, a crate: `own_height` false) takes no
+HEIGHT, so it gets no tag; PgUp / PgDn / Home say so and leave HEIGHT as it is (they set it and said "48 above the
+ground" while the preview stayed, the test rig's fort).
+It shows while the height changes - PgUp / PgDn / Home and Shift+wheel on the selection, the object's panel's LOWER /
+RAISE / ON THE GROUND (a region's HEIGHT too), LEVEL - + in the Region tool's rows, the placing's HEIGHT however it is set
+(its value is looked at once a frame), undo and redo of such a step (`OpLift`, `OpSheetLevel`, a region's `OpRegion` that
+changed its level) - and 2 s (`LIFE_MS`) after the last change; the same things again within that time go on from the
+same start. A plain move shows nothing; the message at the top left stays as it was. One call for all of them,
+`height_tag::show(ids, kind, reader)`, made before the change: the reader gives the things as they are each frame (they
+may move, go or come back), so a waters' panel to come (`water_layers.h`) gives the same tag with its own reader. Only
+the view: nothing of it is in the map, the history or the play; with no tag shown the frame costs one comparison of the
+placing's HEIGHT and two calls that return at once. A level that goes takes the tag with it (`edit_reset`). Not covered:
+the Decals tool's HEIGHT (a brush, no one thing to stand beside), the Track tool's rail level and the Bridges' deck (their
+own rows say them), Mission settings' rising water. No handle is dragged for a height today. Tested without the game:
+`tools/test_height_tag.py` (the words for one, several, water, below the ground; the place at the view's edges, by the
+cursor, beside a panel, and 20,000 things at random: never on the thing, the cursor or what stands there).
+
 **Ctrl+R** runs the level or holds it again (Options > Run the level): the bar and its buttons are
 not there while the level runs. With the launcher's FPS counter on, the counter shows the mission's time beside the
 frames while the level runs - "60 FPS   2:35", m:ss, h:mm:ss past an hour (`draw_fps_counter` in

@@ -73,6 +73,7 @@
 #include "rail_net.h"
 #include "rail_rules.h"
 #include "editor_vid_colour.h"
+#include "editor_height_tag.h"
 #include <windowsx.h>
 #include <ddraw.h>
 #include <algorithm>
@@ -1173,6 +1174,7 @@ std::vector<int> lines_going_with(const std::vector<uint8_t*>& objects);
 void end_strokes(const char* why = nullptr);   // the mouse, below
 bool ground_paintable(bool quiet);   // the ground's picture, below
 void water_cover_forget();   // the Water tool's, below
+void tag_step(const Operation& op);   // the height tag of a height's step, below
 
 void undo(bool redo) {
     // a stroke under way is a step of its own first: what it keeps of the ground before it is the
@@ -1191,6 +1193,7 @@ void undo(bool redo) {
     end_line();
     Operation op = from.back();
     from.pop_back();
+    tag_step(op);   // a height's step: the height tag (before it is undone)
     // the cars leave their points before the rails under them go (RailDot_Release deletes a point no
     // rail uses, and a car taken away later would write into it) and come back after the rails
     auto is_car_change = [](const Change& c) { return class_of(c.object) == B_ENGINE; };
@@ -5001,6 +5004,138 @@ UiText why_not_liftable(uint8_t* o) {
 bool liftable(uint8_t* o) { return o && !removed(o) && !why_not_liftable(o).english[0]; }
 float lift_of(uint8_t* o) { return at<float>(o, O_Z) - ground_z(vid_of(o), at<float>(o, O_X), at<float>(o, O_Y)); }
 
+// ---- the height tag (editor_height_tag.h): what is raised or lowered, shown beside it ----
+//
+// An object's: its level (z) and how far that is above the ground at its point (lift_of, as Home puts it back); a region's
+// at its handle: its level and how far that is above the ground seen there (region_above_ground, as Home puts it there);
+// a sheet's (the Region tool's LEVEL - +): its level at a place of the view where the water shows, nearest the cursor, and
+// how far above the ground seen there it is; what is about to be placed: the preview's (place_lift_follow, below).
+int region_above_ground(uint8_t* o);   // with the regions, below
+int water_level_of(int nvid);          // the Water tool, below
+height_tag::Spot tag_spot(uint8_t* o) {
+    height_tag::Spot s;
+    if (!o || removed(o)) {
+        s.gone = true;
+        return s;
+    }
+    s.x = at<float>(o, O_X);
+    s.row = at<float>(o, O_Y) - at<float>(o, O_Z);
+    s.level = static_cast<int>(std::lround(at<float>(o, O_Z)));
+    if (is_region(o)) {   // its handle, not its whole rectangle
+        s.box = {s.x - REGION_HANDLE - 2, s.row - REGION_HANDLE - 2, s.x + REGION_HANDLE + 2, s.row + REGION_HANDLE + 2};
+        s.above = region_above_ground(o);
+        return s;
+    }
+    const Box b = box_of(o);
+    s.box = {b.l, b.t, b.r, b.b};
+    s.above = static_cast<int>(std::lround(lift_of(o)));
+    return s;
+}
+
+// The height tag for these objects (several: their common change and lowest..highest level), or a region: called before
+// their height changes.
+void tag_objects(const std::vector<uint8_t*>& objects) {
+    if (objects.empty()) return;
+    const bool region = objects.size() == 1 && is_region(objects[0]);
+    height_tag::show(std::vector<const void*>(objects.begin(), objects.end()), region ? height_tag::Kind::Water : height_tag::Kind::Object,
+                     [objects](std::vector<height_tag::Spot>& out) {
+                         for (uint8_t* o : objects) out.push_back(tag_spot(o));
+                     });
+}
+
+// The level of the ground seen at the screen's place x, row of the map (the map's y less the level): the picture's height
+// there (the engine's own test of what water shows, ground_level_at), else the GRID's ground whose place it is.
+int ground_seen_level(uint8_t* vid, float x, float row) {
+    const int h = ground_height_at(x, row);
+    if (h >= 0) return (h - 1026) / 8;
+    float g = 0;
+    for (int i = 0; i < 8; ++i) g = ground_z(vid, x, row + g);
+    return static_cast<int>(std::lround(g));
+}
+
+// A sheet of a kind of water (the Region tool's LEVEL - +, which the row's button is clicked for): the place it is shown at -
+// the view's point where its water shows, nearest the cursor (above the rows and the bar), else the view's middle above
+// them - is kept while one raising goes on, so the numbers there follow each click.
+struct SheetPlace {
+    int nvid = 0;
+    float x = 0, row = 0;
+    DWORD time = 0;
+};
+SheetPlace g_sheet_place;
+bool on_bar(float x, float y);       // the interface, below
+bool on_options(float x, float y);
+float rows_top();
+void map_to_ui(float& x, float& y);
+POINT ui_mouse();
+void tag_sheet(const WaterKind* k) {
+    const int level = k ? water_level_of(k->nvid) : -1;
+    uint8_t* w = world();
+    if (level < 0 || !w || !grid()) return;
+    uint8_t* vid = vid_by_number(k->nvid);
+    const DWORD now = GetTickCount();
+    if (g_sheet_place.nvid != k->nvid || now - g_sheet_place.time > height_tag::LIFE_MS) {
+        const float cam_x = at<float>(w, W_CAMERA_X), cam_y = at<float>(w, W_CAMERA_Y);
+        const Box v = view();
+        const POINT m = ui_mouse();
+        const float bottom = rows_top() - 24;
+        float best = 1e30f;
+        bool found = false;
+        float x = (v.l + v.r) / 2 + cam_x, row = (v.t + v.b) / 2 + cam_y;
+        for (float sy = v.t + 16; sy < v.b; sy += 16)
+            for (float sx = v.l + 16; sx < v.r; sx += 16) {
+                float ux = sx, uy = sy;
+                map_to_ui(ux, uy);
+                if (uy > bottom || on_bar(ux, uy) || on_options(ux, uy)) continue;
+                const float mx = sx + cam_x, my = sy + cam_y;
+                if (mx < 0 || mx >= grid_width() * 8.0f || my + level < 0 || my + level >= grid_height() * 8.0f) continue;   // its tiles: the map's
+                if (ground_seen_level(vid, mx, my) >= level) continue;   // hidden there
+                const float d = m.x < 0 ? 0 : (ux - m.x) * (ux - m.x) + (uy - m.y) * (uy - m.y);
+                if (!found || d < best) found = true, best = d, x = mx, row = my;
+            }
+        g_sheet_place = {k->nvid, x, row, now};
+    }
+    g_sheet_place.time = now;
+    const float x = g_sheet_place.x, row = g_sheet_place.row;
+    height_tag::show({k}, height_tag::Kind::Water, [k, vid, x, row](std::vector<height_tag::Spot>& out) {
+        height_tag::Spot s;
+        s.x = x;
+        s.row = row;
+        s.box = {x - 4, row - 4, x + 5, row + 5};
+        s.level = water_level_of(k->nvid);
+        s.gone = s.level < 0;
+        s.above = s.level - ground_seen_level(vid, x, row);
+        out.push_back(s);
+    });
+}
+
+// Undo and redo of a height's step (an object's height, a region's level, a sheet's): the tag for what it moves, before it
+// is moved - the objects whose level the step changes (a gun or a piece with its host: the host), a region, else the
+// sheet whose tiles it lays again.
+void tag_step(const Operation& op) {
+    const char* key = op.what.key ? op.what.key : "";
+    const bool lifted = !std::strcmp(key, "OpLift"), sheet = !std::strcmp(key, "OpSheetLevel");
+    if (!lifted && !sheet && std::strcmp(key, "OpRegion") != 0) return;
+    std::vector<uint8_t*> moved;
+    for (const Change& c : op.changes)
+        if (c.before.present && c.after.present && c.before.z != c.after.z && !removed(c.object)) moved.push_back(c.object);
+    for (uint8_t* o : moved)
+        if (is_region(o)) return tag_objects({o});
+    if (sheet) {
+        for (const Change& c : op.changes)
+            for (const WaterKind& k : WATER_KINDS)
+                if (k.nvid == nvid_of(c.object)) return tag_sheet(&k);
+        return;
+    }
+    if (!lifted) return;
+    std::vector<uint8_t*> roots;
+    for (uint8_t* o : moved) {
+        uint8_t* host = host_of(o);
+        if (host && host != o && std::find(moved.begin(), moved.end(), host) != moved.end()) continue;
+        roots.push_back(o);
+    }
+    tag_objects(roots);
+}
+
 // A selection of several `by` higher (lower when negative), or each back on the ground under itself: every
 // liftable object of it with its group, each within its own limits, one step of the history. The rest - the
 // cars, the rails, the objects the game puts on the ground and the regions (a region's level moves a whole sheet
@@ -5018,6 +5153,7 @@ void lift_several(const std::vector<uint8_t*>& roots, int by, bool to_ground) {
         if (host && host != r && std::find(roots.begin(), roots.end(), host) != roots.end() && liftable(host)) continue;
         lifted.push_back(r);
     }
+    tag_objects(lifted);
     std::vector<uint8_t*> objects;
     std::vector<float> dz;   // of each object: its root's change of height
     unsigned moved = 0;
@@ -5062,6 +5198,7 @@ void lift(int by, bool to_ground) {
     }
     uint8_t* o = g_selection[0];
     if (is_region(o)) {   // a region's height is its level: its fog, or its sheet of water, goes with it
+        tag_objects({o});
         region_level(o, to_ground ? -region_above_ground(o) : by);
         return;
     }
@@ -5070,6 +5207,7 @@ void lift(int by, bool to_ground) {
         MESSAGE("MsgLiftNot", "VID %d: %s", nvid_of(o), why.get());
         return;
     }
+    tag_objects({o});
     const float now = lift_of(o);
     const float want = to_ground ? 0.0f : static_cast<float>((std::max)(MIN_LIFT, (std::min)(MAX_LIFT, static_cast<int>(std::lround(now)) + by)));
     if (std::fabs(want - now) >= 0.5f) {
@@ -5079,7 +5217,9 @@ void lift(int by, bool to_ground) {
             reinterpret_cast<MoveTo_t>(OBJECT_MOVE_TO)(s, nullptr, at<float>(s, O_X), at<float>(s, O_Y), at<float>(s, O_Z) + dz);
         commit({"OpLift", "object height"}, g_selection, before);
     }
-    MESSAGE("MsgLift", "VID %d: %d above the ground", nvid_of(o), static_cast<int>(std::lround(lift_of(o))));
+    const int above = static_cast<int>(std::lround(lift_of(o)));   // under it: "16 below", not "-16 above" (the maintainer, 2026-12-16)
+    if (above < 0) MESSAGE("MsgLiftBelow", "VID %d: %d below the ground", nvid_of(o), -above);
+    else MESSAGE("MsgLift", "VID %d: %d above the ground", nvid_of(o), above);
 }
 
 // Rails deleted take along what depends on their points (track_goes, below): the train cars standing
@@ -10818,6 +10958,44 @@ void erase_depth_to_cells() {
         patch::log("edit: water away: %d px of the picture put up and %d down onto the ground given back", d.under, d.over);
 }
 
+std::function<int(float, float)> liquid_over_map();   // the liquids' tiles over a screen point (below)
+// The cells and the picture never part (both buttons of the Water tool, at the stroke's end, its tiles settled): the depth
+// of what the stroke touched follows the cells (ground_depth_follow_stroke), a part of the stroke's step. The eraser gave
+// the land back to the picture where it did not raise the cells (a FLATTEN pit under a sheet, saved and loaded: 21,119 px
+// 137 levels over them), and the left button lowered pixels where it laid no tile (a held square, the rows between two
+// levels' squares) and cells it lowered showed past its pixels at the squares' edges (the test rig's random series,
+// 2026-12-16: plain seeds 22, 23, --relief 42, 43, 44).
+void depth_follows_cells(Operation& op, const std::vector<bool>& touched) {
+    if (g_gstroke.x1 < g_gstroke.x0) return;
+    const int cx0 = static_cast<int>(std::floor(g_gstroke.x0 / 8)) - 2, cx1 = static_cast<int>(std::floor(g_gstroke.x1 / 8)) + 2;
+    // a campaign terrain's picture (REPAIR MAP's source: a mission's, or not told) keeps its own relief where the stroke
+    // did not reach; the editor's own picture has none - asked once a map (the comparison reads the missions' pictures)
+    static std::string terrain_of;
+    static bool terrain = false;
+    const char* map = at<const char*>(world(), W_LEVEL_FILE);
+    const std::string key = std::string(map ? map : "") + "|" + std::to_string(grid_width()) + "x" + std::to_string(grid_height());
+    if (key != terrain_of) {
+        const DepthSource s = ground_depth_source(campaign_map_ground);
+        terrain = s.mission != 0 || s.doubtful;
+        terrain_of = key;
+    }
+    ground_stroke_begin();
+    int up = 0;
+    const int n = ground_depth_follow_stroke(
+        ground_rows_grid(), grid_width(), ground_rows(), cx0, cx1, [&](size_t i) { return i < touched.size() && touched[i]; },
+        [](int cx, int cy) { return g_gstroke.grid_before.count(rail::Cell{cx, cy}) > 0; }, liquid_over_map(),
+        [](uint8_t t) {
+            for (const WaterKind& k : WATER_KINDS)
+                if (k.bed_texture >= 0 && t == static_cast<uint8_t>(k.bed_texture)) return true;
+            return false;
+        },
+        terrain, up);
+    const std::shared_ptr<PaintPatch> p = ground_stroke_end();
+    if (!n || !p || ground_stroke_lost()) return;
+    op.paint = op.paint ? ground_merge_patches({op.paint, p}) : p;
+    patch::log("edit: water: the picture's depth follows the cells at %d px (%d put up, %d down)", n, up, n - up);
+}
+
 void end_ground_stroke() {
     if (!g_gstroke.active) return;
     ground_steps_flush();   // the moves not painted yet: the stroke's last dabs
@@ -10828,6 +11006,7 @@ void end_ground_stroke() {
     if (g_gstroke.water && g_gstroke.x1 >= g_gstroke.x0)
         rails_out_of_ground(g_gstroke.x0, g_gstroke.y0, g_gstroke.x1, g_gstroke.y1 + static_cast<float>(MAX_Z));
     if (g_gstroke.water && g_gstroke.erase) erase_depth_to_cells();
+    const std::vector<bool> touched = g_gstroke.water ? ground_stroke_touched() : std::vector<bool>();   // (depth_follows_cells)
     const std::shared_ptr<PaintPatch> paint = ground_stroke_end();
     stroke_timing_end(g_gstroke.water ? "water" : g_gstroke.gravel ? "bed" : "paint", static_cast<int>(g_gstroke.dabs.size()));
     std::vector<uint8_t*> objects;
@@ -11042,7 +11221,9 @@ void end_ground_stroke() {
     op.paint = paint;
     for (const auto& c : g_gstroke.grid_before)
         op.grid.push_back({c.first.first, c.first.second, c.second, ground_cell(c.first.first, c.first.second)});
-    if (ground_stroke_lost()) {   // no memory for the picture's half of the step: none of it is kept
+    const bool lost = ground_stroke_lost();
+    if (g_gstroke.water && !lost) depth_follows_cells(op, touched);
+    if (lost) {   // no memory for the picture's half of the step: none of it is kept
         g_undo.pop_back();
         patch::log("edit: the step is not kept - no memory for its picture");
     }
@@ -19294,33 +19475,30 @@ bool hint_over_rails(float l, float t, float r, float b) {
     return false;
 }
 
-void draw_hint() {
+// The hint under the cursor this frame: its lines and its place (the interface's screen), false when none shows - the
+// height tag's plate keeps clear of it (edit_tag_frame), at every interface size.
+bool hint_layout(std::vector<std::string>& shown, float& x, float& y, float& w, float& hh) {
     const DWORD now = GetTickCount();
-    if (g_mouse.x != g_hint_mouse.x || g_mouse.y != g_hint_mouse.y) {   // it moved: gone, the rest starts anew
-        g_hint_mouse = g_mouse;
-        g_hint_rest = now;
-        return;
-    }
+    if (g_mouse.x != g_hint_mouse.x || g_mouse.y != g_hint_mouse.y) return false;   // it moved: none (draw_hint starts the rest)
     if (!hints_on() || now - g_hint_rest < HINT_DELAY || g_mouse.x < 0 || panel_open() || g_drag.active || g_stroke.active ||
         g_gstroke.active || g_sweep.active || GetKeyState(VK_LBUTTON) < 0 || GetKeyState(VK_RBUTTON) < 0)
-        return;
-    UiDrawing ui;
+        return false;
     const POINT m = ui_mouse();   // in the interface's screen: the hint stands 14 / 22 of it from the cursor, which has the scale too
     const float mx = static_cast<float>(m.x), my = static_cast<float>(m.y);
     // the bar's entries, its Help and Menu buttons and the music player have their hints beside them
     // (draw_control_hint); the plates and the rows none
-    if (music_hint(m) || daytime_tip(m) || panel_on_help(m) || panel_on_menu(m) || on_bar(mx, my) || on_options(mx, my)) return;
+    if (music_hint(m) || daytime_tip(m) || panel_on_help(m) || panel_on_menu(m) || on_bar(mx, my) || on_options(mx, my)) return false;
     const char* text = nothing_picked() && tool() == Tool::Place ? ui_text("HintChoose", "click: choose an object in the palette")
                                                                   : hint_of(tool());
     uint8_t* font = vid_by_number(FONT_TIPS);
-    if (!text || !*text || !font) return;
+    if (!text || !*text || !font) return false;
     // An object's panel is drawn by Direct3D, which comes out over the software text of a hint drawn
     // after it (issue #9: the panel opened beside the object hid the hint of the cursor on the object).
     // On the panel the map's hint has nothing to say (its rows have their tips in the status line); off
     // it the hint goes to a side of the cursor where the panel is not.
     Box panel{};
     const bool has_panel = context_rect(panel);
-    if (has_panel && panel.contains(mx, my)) return;
+    if (has_panel && panel.contains(mx, my)) return false;
     // a mod's object to place, or selected: which mod it comes from, a line under the keys (docs/dev/mods.md "The mods a
     // map uses")
     std::vector<std::string> mods;
@@ -19338,10 +19516,11 @@ void draw_hint() {
     std::string from;
     for (size_t i = 0; i < mods.size() && i < 2; ++i) from += (i ? ", " : "") + mods[i];
     if (mods.size() > 2) from += ", ...";
-    std::vector<std::string> shown = {std::string(" ") + text + " "};
+    shown = {std::string(" ") + text + " "};
     if (!from.empty()) shown.push_back(" " + ui_printf(ui_format("HintFromMod", "from the mod %s"), from.c_str()) + " ");
-    const float cw = at<float>(font, V_SIZE_X), w = cw * (std::max)(shown[0].size(), shown.back().size());
-    const float hh = LINE_HEIGHT * shown.size();
+    const float cw = at<float>(font, V_SIZE_X);
+    w = cw * (std::max)(shown[0].size(), shown.back().size());
+    hh = LINE_HEIGHT * shown.size();
     const Box v = ui_view();
     const bool track_hint = tool() == Tool::Track && !g_track_bed;   // on the map: the hint takes a side free of rails, or none
     auto place = [&](bool left, bool above, float& x, float& y) {
@@ -19354,9 +19533,20 @@ void draw_hint() {
         if (track_hint && hint_over_rails(x, y, x + w, y + hh)) return false;   // the Track tool's: off the track
         return !has_panel || x + w < panel.l || x > panel.r || y + hh < panel.t || y > panel.b;
     };
-    float x = 0, y = 0;
-    if (!place(false, false, x, y) && !place(true, false, x, y) && !place(false, true, x, y) && !place(true, true, x, y))
-        return;   // no side of the cursor is free of the panel
+    return place(false, false, x, y) || place(true, false, x, y) || place(false, true, x, y) || place(true, true, x, y);   // else
+    // no side of the cursor is free of the panel
+}
+
+void draw_hint() {
+    if (g_mouse.x != g_hint_mouse.x || g_mouse.y != g_hint_mouse.y) {   // it moved: gone, the rest starts anew
+        g_hint_mouse = g_mouse;
+        g_hint_rest = GetTickCount();
+        return;
+    }
+    UiDrawing ui;
+    std::vector<std::string> shown;
+    float x = 0, y = 0, w = 0, hh = 0;
+    if (!hint_layout(shown, x, y, w, hh)) return;
     for (size_t k = 0; k < shown.size(); ++k) draw_text(FONT_TIPS, x, y + k * LINE_HEIGHT, shown[k].c_str());
 }
 
@@ -20325,11 +20515,11 @@ std::vector<OptionGroup> option_groups() {
         groups.push_back(makes);
         if (const WaterKind* k = sheet_kind()) {
             const int level = water_level_of(k->nvid);
-            OptionGroup lv{option_label({"OptLevel", "LEVEL:"}), option_button({nullptr, "-"}, false, [] { sheet_level(-1); })};
+            OptionGroup lv{option_label({"OptLevel", "LEVEL:"}), option_button({nullptr, "-"}, false, [] { tag_sheet(sheet_kind()); sheet_level(-1); })};
             OptionItem value;
             value.value = level >= 0 ? std::to_string(level) : ui_text("WordNewSheet", "NEW");
             lv.push_back(value);
-            lv.push_back(option_button({nullptr, "+"}, false, [] { sheet_level(1); }));
+            lv.push_back(option_button({nullptr, "+"}, false, [] { tag_sheet(sheet_kind()); sheet_level(1); }));
             groups.push_back(lv);
             groups.push_back({option_button({"OptSheetWhole", "THE WHOLE MAP"}, false, [] { sheet_whole_map(); })});
         }
@@ -22830,6 +23020,45 @@ void draw_couplings(float cam_x, float cam_y) {
         }
 }
 
+// The placing's HEIGHT (PgUp / PgDn / Home, the row's - +): the height tag beside the preview - where it was last drawn
+// while the cursor is on the rows. Its value is looked at once a frame, so every way of setting it shows the tag.
+struct PlaceShown {
+    bool ok = false;
+    float x = 0, y = 0, z = 0;
+    int lift = 0;        // the HEIGHT it was drawn with
+    bool lifts = false;  // HEIGHT lifts it (own_height; not into a socket)
+    uint8_t* vid = nullptr;
+};
+PlaceShown g_place_shown;
+int g_place_lift_seen = INT_MIN;
+void place_lift_follow() {
+    if (g_place_lift_seen == INT_MIN) g_place_lift_seen = g_place_lift;
+    if (g_place_lift == g_place_lift_seen) return;
+    const int before = g_place_lift_seen;
+    g_place_lift_seen = g_place_lift;
+    if (tool() != Tool::Place || nothing_picked() || !g_place_shown.ok || !g_place_shown.lifts) return;
+    const auto read = [](std::vector<height_tag::Spot>& out) {
+        const PlaceShown& p = g_place_shown;
+        height_tag::Spot s;
+        s.gone = !p.ok || !p.vid || tool() != Tool::Place;
+        if (!s.gone) {
+            const float z = p.z + static_cast<float>(g_place_lift - p.lift);
+            s.x = p.x;
+            s.row = p.y - z;
+            s.level = static_cast<int>(std::lround(z));
+            s.above = s.level - static_cast<int>(std::lround(ground_z(p.vid, p.x, p.y)));
+            const float hw = std::fmax(at<float>(p.vid, V_SIZE_X) / 2, 10.0f), hd = std::fmax(at<float>(p.vid, V_SIZE_Y) / 2, 6.0f);
+            const float h = std::fmax(at<float>(p.vid, V_SIZE_Z), 6.0f);
+            s.box = {s.x - hw, s.row - hd - h, s.x + hw, s.row + hd};   // as box_of
+        }
+        out.push_back(s);
+    };
+    std::vector<height_tag::Spot> now;
+    read(now);
+    const std::vector<int> start = {now[0].level - (g_place_lift - before)};
+    height_tag::show({&g_place_lift}, height_tag::Kind::Object, read, &start);
+}
+
 void draw_overlay() {
     uint8_t* w = world();
     void* g = graphics();
@@ -22840,6 +23069,7 @@ void draw_overlay() {
     const float cam_x = at<float>(w, W_CAMERA_X), cam_y = at<float>(w, W_CAMERA_Y);
     g_ui = interface_editor_scale();   // the editor's interface this frame, the cursor with it
     interface_cursor_scale(g_ui);
+    place_lift_follow();
     // over the bar or the rows: no tool's preview - unless a stroke begun on the map goes on under them
     const bool over_bar = !stroke_under_way() && (mouse_on_bar() || mouse_on_options());
     const float mx = cam_x + g_mouse.x, my = cam_y + g_mouse.y;
@@ -22979,6 +23209,7 @@ void draw_overlay() {
                     // the bar's red semaphore in its red look, as place() makes it (set_red); until 2026-12-09 every
                     // post was drawn green here (the maintainer's report)
                     if (mv) draw_linked_in(mv, md, x - cam_x, y - cam_y, z, army, entry().red && made == VID_SEMAPHORE ? ANI_STAND_OPEN : ANI_STAND);
+                    g_place_shown = {true, x, y, z, g_place_lift, own_height(nvid, v) && pl.how != Placed::Socket, mv};   // (the height tag)
                     const std::vector<Socket> sockets = sockets_of(made, md);
                     const std::vector<int> fit = default_fit(made);
                     for (size_t i = 0; i < sockets.size() && i < fit.size(); ++i)
@@ -23041,6 +23272,7 @@ void draw_overlay() {
         draw_arrivals();
         lap.to(prof::ED_ARRIVALS);
     }
+    height_tag::draw_marks(cam_x, cam_y);   // a height changed: its line to the ground (the plate with the interface)
 }
 
 
@@ -23304,10 +23536,12 @@ void draw_interface() {
                         at<int>(vid_by_number(place_nvid()) ? vid_by_number(place_nvid()) : vid_by_number(VID_GROUND), V_CLASS) != B_ENGINE) ||
                        tool() == Tool::Decals;
     if (helps) status_line(v.l, v.t + 2 * LINE_HEIGHT, helps_status().c_str());
-    if (tool() == Tool::Select && !g_selection.empty() && liftable(g_selection[0]))   // the selected object's height
+    if (tool() == Tool::Select && !g_selection.empty() && liftable(g_selection[0])) {   // the selected object's height
+        const int lift = static_cast<int>(std::lround(lift_of(g_selection[0])));
         status_line(v.l, v.t + LINE_HEIGHT,
-                    ui_printf(ui_format("StatusLift", "height above the ground: %d (PgUp / PgDn, Shift by 16; Home: on the ground)"),
-                              static_cast<int>(std::lround(lift_of(g_selection[0])))).c_str());
+                    (lift < 0 ? ui_printf(ui_format("StatusLiftBelow", "height: %d below the ground (PgUp / PgDn, Shift by 16; Home: on the ground)"), -lift)
+                              : ui_printf(ui_format("StatusLift", "height above the ground: %d (PgUp / PgDn, Shift by 16; Home: on the ground)"), lift)).c_str());
+    }
     if (tool() == Tool::Track && !g_track_bed) {
         char bed[400];
         std::snprintf(bed, sizeof bed, wheel_words(ui_format("StatusRailLevel", "rail (V): %s, level %d, every rail %s (Ctrl+wheel, PgUp / PgDn), under it (B: the bed): %s")),
@@ -23329,6 +23563,10 @@ void draw_interface() {
     music_draw();   // under the time of day
     if (!ui_in_window()) draw_sockets();   // under a zoom they are the map's (draw_overlay)
     draw_context();
+    {
+        UiDrawing ui;
+        height_tag::draw_plate();   // a height changed: its plate beside the thing
+    }
     draw_row_tip();
     draw_hint();
     {
@@ -23958,6 +24196,13 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
         } else if (!ctrl && tool() == Tool::Track && w == 'G') {
             g_raise_ground = g_raise_ground == Raise::Off ? Raise::Soft : g_raise_ground == Raise::Soft ? Raise::Hard : Raise::Off;
             MESSAGE("MsgRaiseGround", "track: the ground under rising rails %s", raise_name());
+        } else if (placing && (w == VK_PRIOR || w == VK_NEXT || w == VK_HOME) && tool() == Tool::Place && place_nvid() > 0 &&
+                   !own_height(place_nvid(), vid_by_number(place_nvid()))) {
+            // one whose height the track, a flag's pole or the ground decides (a fort, a factory, a semaphore, a crate, a
+            // wreck, a car...): HEIGHT does not lift it (plan_place) - until 2026-12-16 the keys set it all the same and said
+            // "the object to place: 48 above the ground" while the preview stayed (the test rig, a fort)
+            MESSAGE("MsgPlaceLiftNot", "%s: its height is not set by hand - the track or the ground decides it (HEIGHT stays %d)", place_label(),
+                    g_place_lift);
         } else if (placing && (w == VK_PRIOR || w == VK_NEXT || w == VK_HOME)) {   // the height of the object to place
             const int step = shift_down() ? LIFT_BIG_STEP : LIFT_STEP;
             g_place_lift = w == VK_HOME ? 0 : (std::max)(MIN_LIFT, (std::min)(MAX_LIFT, g_place_lift + (w == VK_PRIOR ? step : -step)));
@@ -24116,6 +24361,8 @@ void edit_command(int id) {
 void edit_reset() {
     if (g_window) KillTimer(g_window, HEIGHT_TIMER);
     water::forget_held();   // the waters' model of the level that goes
+    height_tag::hide();   // its things go with the level
+    g_place_shown = PlaceShown();
     g_bake_follow = BakeFollow();   // the shadows of a step of the level that goes
     g_stroke = Stroke();
     g_entry = 0;
@@ -24461,6 +24708,39 @@ void edit_view_box(float& l, float& t, float& r, float& b) {   // the interface'
 void edit_bar_box(float& l, float& t, float& r, float& b) {
     const Box v = bar();
     l = v.l, t = v.t, r = v.r, b = v.b;
+}
+// editor_height_tag.cpp's: the interface's screen this frame - where its plate may stand, the cursor, what stands on the
+// view (an object's panel, the time of day's and the music player's plates, the FPS counter, the minimap, the status
+// lines) and whether a window is open -, a point of the view in it, and the plate's two texts under one lock.
+void edit_tag_frame(height_tag::Frame& f) {
+    if (uint8_t* w = world()) {
+        f.cam_x = at<float>(w, W_CAMERA_X);
+        f.cam_y = at<float>(w, W_CAMERA_Y);
+    }
+    const Box v = ui_view();
+    f.room = {v.l + 2, v.t + 2, v.r - 2, (std::min)(rows_top(), bar().t - SLOT) - 2};
+    f.hidden = panel_open();
+    const POINT m = ui_mouse();
+    if (m.x >= 0) f.cursor = {m.x - 6.0f, m.y - 6.0f, m.x + 22.0f, m.y + 30.0f};
+    Box p;
+    if (context_rect(p)) f.avoid.push_back({p.l - 4, p.t - 4, p.r + 4, p.b + 4});
+    for (const Box& b : {g_music_box, g_daytime_box})
+        if (b.r > b.l) f.avoid.push_back({b.l - 4, b.t, b.r, b.b + 4});
+    const float s = static_cast<float>(g_ui);
+    RECT fps;
+    if (fps_counter_box(fps)) f.avoid.push_back({fps.left / s - 4, fps.top / s, fps.right / s, fps.bottom / s + 4});
+    const MinimapPlace mm = minimap_place();
+    if (mm.frame) f.avoid.push_back({mm.left / s - 4, mm.top / s - 4, (mm.left + mm.w) / s, (mm.top + mm.h) / s});
+    for (const auto& e : g_status_ends) f.avoid.push_back({v.l, e.first, e.second + 4, e.first + LINE_HEIGHT});
+    std::vector<std::string> hint;   // the hint under the cursor (draw_hint, drawn after the plate)
+    float hx = 0, hy = 0, hw = 0, hh = 0;
+    if (hint_layout(hint, hx, hy, hw, hh)) f.avoid.push_back({hx - 4, hy - 4, hx + hw + 4, hy + hh + 4});
+}
+void edit_map_to_ui(float& x, float& y) { map_to_ui(x, y); }
+void edit_tag_texts(int font, float x, float y, const char* text, int font2, float x2, float y2, const char* text2) {
+    SoftwareLock locked;   // both under one lock
+    draw_text_shadowed(font, x, y, text, CONTEXT_STEP + 1);
+    if (text2 && *text2) draw_text_shadowed(font2, x2, y2, text2, CONTEXT_STEP + 1);
 }
 void edit_saved() { g_dirty = false; }
 
@@ -24941,12 +25221,17 @@ static DepthRail depth_rail(const RailObject& o) {
 namespace {
 std::function<int(float, float)> liquid_over_map() {
     const WaterSquares m = water_squares();
-    return [m](float sx, float sy) {
+    // the squares by level, the highest first: a point asks one square a level. It went through every tile of the map
+    // until 2026-12-16 - REPAIR MAP took 18 to 25 s on mission 15's lakes (3.6 million px under 432 tiles' squares)
+    std::map<int, std::set<std::pair<int, int>>, std::greater<int>> squares;
+    for (const auto& s : m.kinds)
+        for (int n : s.second) squares[m.level(n)].insert(s.first);
+    return [squares](float sx, float sy) {
         int top = -1;
-        for (const auto& s : m.kinds)
-            for (int n : s.second) {
-                const int l = m.level(n);
-                if (l > top && s.first == tile_square(sx, sy, l)) top = l;
+        for (const auto& s : squares)
+            if (s.second.count(tile_square(sx, sy, s.first))) {
+                top = s.first;
+                break;
             }
         return water::shadow_on() ? water::shadow_liquid(sx, sy, top) : top;   // test mode: the waters' model asked too
     };

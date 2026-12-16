@@ -3447,6 +3447,33 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       left after Undo-all); the Region tool's sheet taken away takes its region over the whole map along when the kind's
       tiles left are a lake's of the Water tool under its own region - it stayed while any tile of the kind was on the map
       (a rain region left). Built. Not seen in the game yet.
+  352. Editor: the height tag (editor-ui.md "The height tag"; the maintainer's wish of 2026-12-16: the height of what is
+      raised shown in a sensible place, not in the message at the top left, which is hard to read). While an object,
+      several, a region or the Region tool's sheet of water is raised or lowered - PgUp / PgDn / Home, Shift+wheel, the
+      object's panel's LOWER / RAISE / ON THE GROUND, LEVEL - + in the rows, the placing's HEIGHT, and undo or redo of
+      such a step - a small plate in the rows' look stands beside it with its level and the change since this raising
+      began ("HEIGHT 86  +16"; several: their lowest..highest level), and how far that is above or below the ground
+      there (water: "4 BELOW: HIDDEN HERE"); a thin line runs from it down or up to the ground, with a foot mark. It
+      goes 2 s after the last change; the message at the top left stays as it was. Only the view: nothing in the map,
+      the history or the play. One call for every such place (`height_tag::show`, `editor_height_tag.h`), which the
+      waters' own panels can use later. With it: PgUp / PgDn / Home while placing an object whose height the track
+      decides (a fort, a factory, a semaphore...) say so and leave HEIGHT as it is - they said "the object to place: 48
+      above the ground" and the preview stayed where it was; and an object below the ground is said "VID 162: 16 below
+      the ground" (it said "-16 above the ground"). The plate's words and place tested
+      (`tools/test_height_tag.py`); built. Not seen in the game yet.
+  353. Editor, the Water tool: the cells and the picture never part (`ground_depth_follow_stroke`, at the end of every
+      stroke, both buttons, a part of its step). The picture follows the cells - they are what objects and units stand on,
+      and it holds for maps saved before as for new ones: every pixel the stroke changed, or whose ground lies on a cell it
+      changed, more than 2 levels off that ground goes to it, unless that would show or hide its water under a tile (the
+      water painted stays where it is); on a campaign terrain's picture one the stroke did not change keeps its own relief
+      in a square agreeing under 90 % with its ground; a bed's colour raised out of every tile gets the ground's colour.
+      Before, the eraser gave the land back to the picture where it did not raise the cells (a FLATTEN pit under a sheet,
+      saved and loaded: 21,119 px 137 levels over), and the left button lowered pixels where it laid no tile (a held
+      square, the rows between two levels' squares) and cells past its pixels at the squares' edges (old faults; the test
+      rig's random series, plain seeds 22, 23, --relief 42, 43, 44). In a model on those exports the pixels off their
+      ground outside the tiles go to 0 (198, 32, 1,064, 24,065 before), no pixel of water shown changes. Left: under a
+      tile, the band between the shore the brush painted and the one the cells give (7,500-20,800 px a case) - closing it
+      needs the cells to follow the painted water. Built. Not seen in the game yet.
   Every fix checks the expected bytes; when something doesn't match, it skips the fix and
   writes the reason to `logs\LocoFix.log` of the game folder. The library works only with the exe
   from 2003-10-07 (date in the PE header).

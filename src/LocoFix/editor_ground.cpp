@@ -3582,6 +3582,73 @@ DepthTruth ground_depth_true(const short* grid, int gw, int gh, int cx0, int cy0
     return d;
 }
 
+std::vector<bool> ground_stroke_touched() {
+    std::vector<bool> out;
+    if (!g_ready || g_stroke_heights.size() != g_heights.size()) return out;
+    out.resize(g_heights.size());
+    for (size_t i = 0; i < g_heights.size(); ++i) out[i] = g_stroke_heights[i] != g_heights[i];
+    return out;
+}
+
+int ground_depth_follow_stroke(const short* grid, int gw, int gh, int cx0, int cx1, const std::function<bool(size_t)>& own_pixel,
+                               const std::function<bool(int, int)>& changed, const std::function<int(float, float)>& liquid,
+                               const std::function<bool(uint8_t)>& bed, bool terrain, int& up) {
+    up = 0;
+    if (!g_ready || !grid) return 0;
+    cx0 = (std::max)(0, cx0);
+    cx1 = (std::min)(gw - 1, cx1);
+    if (cx1 < cx0) return 0;
+    const Grid t{grid, gw, gh};
+    // the picture's 128 px squares agreeing with their ground (a campaign terrain's own relief: under 90 %)
+    const int sw = (g_w + 127) / 128, sh = (g_h + 127) / 128;
+    std::vector<int> seen(static_cast<size_t>(sw) * sh, 0), agree(seen.size(), 0);
+    each_seen(t, cx0 * 8, (cx1 + 1) * 8, g_w, g_h, g_left, g_top, [&](int px, int py, int, int, float, float z) {
+        const size_t q = static_cast<size_t>(py / 128) * sw + px / 128;
+        ++seen[q];
+        if (std::fabs((g_heights[static_cast<size_t>(py) * g_w + px] - (1026 + 8 * z)) / 8) <= DEPTH_AGREE) ++agree[q];
+    });
+    int n = 0, px0 = g_w, py0 = g_h, px1 = -1, py1 = -1;
+    each_seen(t, cx0 * 8, (cx1 + 1) * 8, g_w, g_h, g_left, g_top, [&](int px, int py, int gx, int r, float gy, float z) {
+        const size_t i = static_cast<size_t>(py) * g_w + px;
+        const float level = 1026 + 8 * z, off = (g_heights[i] - level) / 8;
+        if (std::fabs(off) <= DEPTH_AGREE) return;
+        const bool own = own_pixel && own_pixel(i);   // the stroke changed its depth
+        bool mine = own;
+        const int ax = floor_int(gx / 8.0f - 0.5f), ay = floor_int(gy / 8 - 0.5f);
+        for (int k = 0; k < 4 && !mine; ++k) mine = changed(ax + (k & 1), ay + (k >> 1));
+        if (!mine) return;
+        const size_t q = static_cast<size_t>(py / 128) * sw + px / 128;
+        if (terrain && !own && agree[q] < seen[q] * 0.9) return;   // a terrain's own relief the stroke did not touch
+        const uint16_t to = static_cast<uint16_t>((std::max)(0L, (std::min)(65535L, std::lround(level))));
+        const int l = liquid ? liquid(static_cast<float>(gx), static_cast<float>(r)) : -1;
+        if (l >= 0 && (g_heights[i] < 1026 + 8 * l) != (to < 1026 + 8 * l)) return;   // the water shown there stays
+        if (to > g_heights[i]) {
+            ++up;
+            // outside every tile: a liquid's bed painted there goes with it (a rim of bed on dry ground otherwise)
+            if (l < 0 && bed && i < g_textures_of.size() && bed(g_textures_of[i])) {
+                g_pixels[i] = land_at_original(px, py, i);
+                g_textures_of[i] = NO_TEXTURE;
+                if (g_shaded.size() > i) g_shaded[i] = 0;
+            }
+        }
+        g_heights[i] = to;
+        // the original made this session (the land the eraser gave back) is this ground too, or a later stroke, Shift or Run
+        // the level would part them again
+        if (g_original_made.size() == g_heights.size() && g_original_made[i]) g_original_heights[i] = to;
+        ++n;
+        px0 = (std::min)(px0, px);
+        py0 = (std::min)(py0, py);
+        px1 = (std::max)(px1, px);
+        py1 = (std::max)(py1, py);
+    });
+    if (n) {
+        touch(px0, py0);
+        touch(px1, py1);
+        upload(px0, py0, px1 + 1, py1 + 1);
+    }
+    return n;
+}
+
 double ground_clock() {
     static LARGE_INTEGER frequency = {};
     if (!frequency.QuadPart) QueryPerformanceFrequency(&frequency);
