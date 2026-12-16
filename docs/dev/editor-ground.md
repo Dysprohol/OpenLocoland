@@ -580,8 +580,10 @@ the last row runs to the frame (`frame_dy`) - until that evening the brush was l
 ground, the band's height (70 px) over the cursor, and a click at the frame raised a hill there, where nobody
 clicked (the maintainer). A region (the Region tool's rectangle, a Water stroke's
 splash region, a sheet's) and a liquid's effect marks stand on the frame, and a drag that ends off it puts them
-back on its edge. The parts of the liquids' tiles past the frame are painted black under its lines: a tile is a
-128 px square drawn wherever the picture under it is lower than its level, and past the picture there is none.
+back on its edge. The liquids' tiles are shown past the frame like every other object out there: a tile is a
+128 px square drawn wherever the picture under it is lower than its level, and past the picture there is none. From
+2026-12-10 to 2026-12-16 those parts were painted black after the scene, which cut the rails, embankments and
+buildings past the frame too (changes.md 343); in a played map the view stops at the map's edges.
 An empty Water stroke no longer takes another kind's splash region of the same splashes (a light water stroke
 begun in a swamp sheet took its rain region). Such tiles keep a region only where they lie under it: a region over
 the whole map (flag 8) for any of them, the Water tool's own over its rectangle - a dark water sheet laid with the

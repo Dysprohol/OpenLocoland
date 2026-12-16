@@ -3304,6 +3304,14 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       it, else with the first line as before. No server is chosen and no joining starts: the player still picks the
       server and presses JOIN GAME. The other fields keep the first line. The note to the player (`LanJoinCopied`)
       stays the same text in every pack. Checked by reading; not seen in play yet.
+  343. In the held editor level everything standing past the map's frame is drawn whole again, the liquids' tiles too
+      (editor-ground.md "The map's frame"; the maintainer, 2026-12-16): since 262 the parts of those tiles past the
+      frame were painted black after the whole scene (`draw_map_frame`), so over the rails, embankments, towers and
+      reeds there as well - a black strip over the top line with the objects visible again above it, and an embankment
+      ending at the bottom line. On ChokePoint the water tiles at y 64, level 25, reach 25 px over the top line and
+      those at y 1600 about 103 px under the bottom one. The black fill is gone; only the editor drew it.
+      Checked in the test rig on ChokePoint at 1920 x 1080, before and after: the top and the bottom edge, zoomed out
+      to 80 %, and Run the level, which looks the same.
   Every fix checks the expected bytes; when something doesn't match, it skips the fix and
   writes the reason to `logs\LocoFix.log` of the game folder. The library works only with the exe
   from 2003-10-07 (date in the PE header).

@@ -23028,27 +23028,8 @@ void draw_map_frame() {
         for (float x = std::ceil((x0 + cam_x) / 32) * 32 - cam_x; x < x1; x += 32) fill(graphics(), nullptr, x, y0, x + 1, y1, 0x50607080);
         for (float y = std::ceil((y0 + cam_y) / 32) * 32 - cam_y; y < y1; y += 32) fill(graphics(), nullptr, x0, y, x1, y + 1, 0x50607080);
     };
-    // A liquid's tile is a 128 px square drawn wherever the picture under it is lower than its level, and off the
-    // picture there is no picture: the tiles of the first and the last rows (and of the band's squares past the last,
-    // the map's edges) showed in the black past the frame, up to their level over the top line and the rest of the
-    // square under the bottom one. The parts of the tiles off the frame are put back to the black here, before its
-    // lines; in a played map the view stops at the map's edges (2026-12-10).
-    for_each_object([&](uint8_t* o) {
-        if (removed(o) || !is_water_tile(nvid_of(o))) return;
-        const float x0 = at<float>(o, O_X) - 64 - cam_x, y0 = at<float>(o, O_Y) - at<float>(o, O_Z) - 64 - cam_y, x1 = x0 + 128, y1 = y0 + 128;
-        if (x1 <= v.l || x0 >= v.r || y1 <= v.t || y0 >= v.b) return;
-        auto black = [&](float a, float b2, float c, float d) {
-            a = (std::max)(a, v.l);
-            b2 = (std::max)(b2, v.t);
-            c = (std::min)(c, v.r);
-            d = (std::min)(d, v.b);
-            if (a < c && b2 < d) fill(graphics(), nullptr, a, b2, c, d, 0xff000000u);
-        };
-        if (y0 < t) black(x0, y0, x1, (std::min)(y1, t));
-        if (y1 > b) black(x0, (std::max)(y0, b), x1, y1);
-        if (x0 < l) black(x0, (std::max)(y0, t), (std::min)(x1, l), (std::min)(y1, b));
-        if (x1 > r) black((std::max)(x0, r), (std::max)(y0, t), x1, (std::min)(y1, b));
-    });
+    // The liquids' tiles past the frame are shown like everything else out there (the maintainer, 2026-12-16): from
+    // 2026-12-10 their parts off the frame were painted black here, over the rails and buildings standing there too.
     outside(v.l, v.t, v.r, t);   // above the map
     outside(v.l, b, v.r, v.b);   // below
     outside(v.l, t, l, b);       // left
