@@ -702,9 +702,10 @@ struct Meeting::Impl {
                 // message counts, the server may send one twice
                 if (from == side && plain(ph, 32)) echoed.insert(ph);
                 if (from != side && plain(from, 64) && their_side.empty()) their_side = from;
-                // only the four phases a meeting has are kept (one who knows the nameplate alone can add as many
-                // messages of any phase as the server lets it)
-                if (from == their_side && (ph == "sid" || ph == "pake" || ph == "version" || ph == "0") && body.size() <= 2 * MAX_MESSAGE && !theirs.count(ph))
+                // only the phases a meeting has are kept (one who knows the nameplate alone can add as many
+                // messages of any phase as the server lets it): the key's three, the application's 0-2
+                if (from == their_side && (ph == "sid" || ph == "pake" || ph == "version" || ph == "0" || ph == "1" || ph == "2") &&
+                    body.size() <= 2 * MAX_MESSAGE && !theirs.count(ph))
                     theirs[ph] = body;
                 if (!type && theirs.count(phase)) return true;
                 continue;
@@ -901,18 +902,21 @@ bool Meeting::agree(const std::string& code, const std::string& game, unsigned w
     return true;
 }
 
-bool Meeting::send(const std::string& line) {
+bool Meeting::send(const std::string& line, int phase) {
     Impl& p = *p_;
-    if (!p.have_key || !plain(line, MAX_LINE)) return p.fail(NOT_GAME, "not a line");
-    return p.add_sealed("0", line);
+    if (phase < 0 || phase > 2) return p.fail(NOT_GAME, "not a phase");
+    if (!p.have_key || !plain(line, phase ? MAX_LIST : MAX_LINE)) return p.fail(NOT_GAME, "not a line");
+    return p.add_sealed(std::to_string(phase), line);
 }
 
-bool Meeting::receive(std::string& line, unsigned wait_ms) {
+bool Meeting::receive(std::string& line, unsigned wait_ms, int phase) {
     Impl& p = *p_;
     if (!p.have_key) return p.fail(NOT_GAME, "no key");
-    if (!p.wait(nullptr, "0", wait_ms, nullptr)) return false;
-    if (!p.open_theirs("0", line)) return false;
-    if (!plain(line, MAX_LINE)) return p.fail(NOT_GAME, "the other side's line is not one");
+    if (phase < 0 || phase > 2) return p.fail(NOT_GAME, "not a phase");
+    const std::string ph = std::to_string(phase);
+    if (!p.wait(nullptr, ph, wait_ms, nullptr)) return false;
+    if (!p.open_theirs(ph, line)) return false;
+    if (!plain(line, phase ? MAX_LIST : MAX_LINE)) return p.fail(NOT_GAME, "the other side's line is not one");
     return true;
 }
 

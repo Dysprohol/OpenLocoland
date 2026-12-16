@@ -83,6 +83,19 @@ A player who only needs to say which version they have presses **Copy** on the l
 and pastes it (see "The version a player reads" above).
 It asks whether to open GitHub's page for a new issue, with the version, the edition, Windows' build and the
 card already in its text, and opens the zip's folder with the zip selected; the player attaches the zip there. Nothing is sent by itself. After a crash the next start's launcher offers the same once.
+The zip holds what a network match needs too (changes.md 355; lockstep-design.md "Which files differ"): the logs
+of the last three matches (`mp.txt`, `mp-1.txt`, `mp-2.txt` - no chat line's text, every IPv4 address written
+`<address>`), `mp-refusals.txt` (every refusal of files, in the menu or at the match, with the editions,
+languages and both sides' lists of the files that differed - the last 48 KB, so the refusals before too, not
+only the last run's), and `multiplayer.txt`, made at the report: the edition and the language, the build's own
+list of the files a match compares (`logs\installed.tsv`, written by `build.py` and so Setup: each file's size and
+SHA-256) against the files now - which are changed since and which missing -, every script of `maps\script` with
+its hash and state, the mods in use with the hash of their files, and the maps of `maps\pvp.lst` with theirs.
+`install.log` says what the install was made over ("Over an earlier install: v0.2.15-beta.1", or a new install).
+After a refusal of files the MULTIPLAYER page has a row of its own, MAKE A PROBLEM REPORT (`LanReport`, extern
+192), which makes the same zip as `OpenLocoland-mp-report-<date>.zip` and asks about GitHub's page, its text the
+last refusal's detail and a request for both players' zips. No report holds a password, a join code, a key, an
+address or a user's name.
 
 **Developers** build the game from the repository instead. Requirements: the game installed
 through Steam, Python 3, Visual Studio or Build Tools with the C++ tools (for LocoFix.dll); for

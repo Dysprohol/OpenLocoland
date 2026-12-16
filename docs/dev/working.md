@@ -154,6 +154,9 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
   whatever edition each was built from (setup.md "One set of scripts for every edition"): from the editions' lists
   alone (CI runs it); `--depots <steamapps\content\app_352130>` applies each fix of `game\editions\` to its depot's
   file; `--built <game> <game>` compares two built games, `lang\` too.
+- `tools\test_mp_files.py` - the pure part of the files a network match compares by name (`src\LocoFix\mp_files.h`):
+  the lists' text and its parser with hostile input (random bytes too), the comparison, whose copy is changed, the
+  words and their fit on the MULTIPLAYER page, the scripts' includes; builds `tools\test_mp_files.cpp` (MSVC).
 - `tools\test_rail_rules.py` - differential test of the track rules: builds
   `tools\test_rail_rules.cpp` (which includes `src/LocoFix/rail_rules.h`, the rules of the editor's
   Track tool) and compares it with `map_tool.py` (`rail_candidates`, `plan_track`, `track_cells`,

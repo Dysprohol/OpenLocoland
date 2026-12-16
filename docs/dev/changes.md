@@ -3493,6 +3493,36 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       (`%-20s` / `%25s`), a new player's name takes up to 12 characters (13) with no upper bound on the
       character's code (`ch<='z'` before) and a backspace on an empty name does nothing; the intro's movie names (`.avi`) are not played either way (the intro has
       no movies, changes above). Built and compared; not seen in the game yet.
+  355. Network match: which files differ, said in words (lockstep-design.md section 13; the maintainer's wish of
+      2026-12-16: "handier and faster than guessing"). Two games whose files differ were told so only with hashes,
+      after both had started into the match and come back. Now: (1) before the match, the menu's handshake
+      (OL-LAN 6, and through the internet the meeting's phases 1 and 2) compares what the match will - the scripts the
+      map's level includes, the map's files, `objects.res`, the mods in use - and where a sum differs the two games
+      send each other the lists (each file's size, hash and state against `logs\installed.tsv`, the build's own new
+      list) and the page says, in the pack's language on up to five lines, which files (the first three, "and N
+      more"), whose copy has them changed and what to do - Setup again (it puts the game's files back; the player's
+      maps, high scores and progress stay: checked in `build.py`/`installer.py`), the same copy of the map, the same
+      mods (named: only here, only there, another version); two copies as Setup installed them that still differ are
+      called the game's fault, never the player's. (2) The match's own check (Hello 10) stays the last word and sends
+      the lists too, for what only the level knows (the pictures, the script's logic: then whose language pack is
+      changed); the page the game comes back to says it the same way. (3) What is compared: the scripts the level
+      includes in place of every `maps\script\*.lgc` (a leftover or a mod's script no level includes no longer refuses
+      a match; a file outside `maps\script` that the map's script includes is now compared; the logic still covers all
+      the compiled code), the mods without their developer list's pages (written in the player's language when first
+      opened: two games of the same mods parted by them) and their scripts apart; the table of everything a match reads
+      and what can part it in lockstep-design.md section 13. (4) The other failures in words: the host's computer
+      refused the connection, or nothing came back (a firewall, a VPN's address to be used); both versions named; the
+      other player of another protocol. (5) The problem report holds the last three matches' logs (`mp-1.txt`,
+      `mp-2.txt` kept), every refusal with both sides' lists and editions (`logs\mp-refusals.txt`), and
+      `multiplayer.txt` (the build's list against the files, `maps\script`, the mods, the PvP maps' hashes); Setup's
+      log says what it was installed over; after a refusal the MULTIPLAYER page offers MAKE A PROBLEM REPORT, the
+      host's waiting page too. (6) The Hello keeps protocol 9's 172 bytes, the new fields follow in a message of
+      their own: a game of 9 says the protocols differ, not "no handshake". (7) The Russian pack gets the
+      multiplayer page's and messages' texts it lacked (80 lines; it showed them in English). No
+      password, code, key, address or name in any of it. The lists from the other side are untrusted: bounded and
+      checked whole (`mp_files.h parse`). Tested: `tools/test_mp_files.py` (266 checks: the parser with hostile and
+      random input, the comparison, whose, the words, the page's fit, the includes); built, no new warning. Not seen in
+      the game yet.
   Every fix checks the expected bytes; when something doesn't match, it skips the fix and
   writes the reason to `logs\LocoFix.log` of the game folder. The library works only with the exe
   from 2003-10-07 (date in the PE header).

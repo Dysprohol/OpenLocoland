@@ -1002,6 +1002,33 @@ def build_as_is(steam, target, done, previous=(), clean=True):
     return sorted(written_files(target))
 
 
+INSTALLED_LIST = os.path.join(LOGS, "installed.tsv")
+COMPARED_KINDS = (".lgc", ".map", ".vid")
+
+
+def write_installed(target):
+    """logs\\installed.tsv: every file this build put in that a network match compares - objects.res, the scripts
+    (*.lgc, the language packs' copies too), the maps and the pictures (*.map, *.vid) - with its size and the first
+    16 hex digits of its SHA-256 (src/LocoFix/mp_files.cpp: a file's state - as installed, changed since, not one of
+    the install's - for the words of a refused match, and the problem report's list of the files changed since).
+    The player's files and the mods are never in it. Returns the number of files listed."""
+    root = os.path.normcase(os.path.abspath(target))
+    rows = []
+    for path in sorted(WRITTEN):
+        if not path.startswith(root + os.sep):
+            continue
+        rel = os.path.relpath(path, root).lower()
+        if rel.split(os.sep)[0] in (LOGS, "mods") or not (rel == "objects.res" or rel.endswith(COMPARED_KINDS)):
+            continue
+        with open(path, "rb") as f:
+            data = f.read()
+        rows.append(f"{rel}\t{len(data)}\t{hashlib.sha256(data).hexdigest()[:16]}")
+    text = ("# OpenLocoland: the files of this install a network match compares - path, size, SHA-256's first 16 hex "
+            "digits (tools/build.py write_installed)\r\n" + "".join(r + "\r\n" for r in rows))
+    write(os.path.join(target, INSTALLED_LIST), text.encode("utf-8"))
+    return len(rows)
+
+
 EDITION = None   # what identify_copy found of the copy the last build read (edition_id.identify)
 
 
@@ -1299,6 +1326,7 @@ def build(steam, target, locofix=None, captured=None, progress=None, version=Non
 
     # the clean-up only now, when everything this build writes is written
     os.makedirs(os.path.join(a.target, LOGS), exist_ok=True)
+    write_installed(a.target)
     removed = []
     if clean:
         ours = OWN_ROOT_FILES + os.listdir(game)

@@ -1813,13 +1813,20 @@ Po meczu obie gry wracają na stronę GRA WIELOOSOBOWA, która mówi, jak się s
 
 **Kiedy dołączenie się nie udaje**, strona mówi dlaczego, w ostatnich linijkach:
 - „Złe hasło.” - wpisz je jeszcze raz, dokładnie tak, jak napisał host.
-- „Nikt tam nie odpowiada - czy gra jest założona, a adres i port dobre?” - host nie kliknął jeszcze
-  ZAŁÓŻ, adres albo port jest zły, albo zapora hosta nie przepuszcza gry (zob. wyżej).
+- „Komputer hosta odrzucił połączenie: gra nie jest tam hostowana albo jest na innym porcie.” - komputer
+  hosta odpowiedział, ale żadna gra tam nie czeka: host nie kliknął jeszcze ZAŁÓŻ albo port jest inny.
+- „Brak odpowiedzi pod tym adresem...” - nic nie wróciło: zapora hosta nie przepuszcza gry (zob. wyżej) albo
+  adresu nie da się stąd osiągnąć. Z VPN-em, np. Radmin, wpisz adres hosta w VPN-ie (strona hosta pokazuje go
+  wśród jego adresów), nie jego adres domowy.
+- „Nikt tam nie odpowiada - czy gra jest założona, a adres i port dobre?” - to samo, gdy gra nie umie
+  powiedzieć, które z dwóch.
 - „Coś tam odpowiada, ale to nie założona gra OpenLocoland.” - adres albo port prowadzi do innego
   programu.
-- „Host ma inną wersję gry.” - zaktualizujcie obie gry do tej samej wersji.
-- „Nie masz mapy tej gry” albo „Twoja kopia mapy tej gry różni się od kopii hosta” - instalacje się
-  różnią; ta sama wersja OpenLocoland po obu stronach to naprawia.
+- „Host ma OpenLocoland v0.2.15, ta gra v0.2.14: obaj gracze potrzebują tej samej wersji.” - zaktualizuj
+  starszą („Host ma inną wersję gry.”, gdy gra hosta jest starsza niż ta strona). „Obie gry to v0.2.15, ale ich
+  LocoFix.dll albo Locoland.exe się różnią” - jedną z nich zmieniono: uruchomcie Setup tej wersji jeszcze raz
+  na obu komputerach.
+- „Nie masz mapy tej gry” - host gra na mapie, której twoja gra nie ma.
 - „Host nie udowodnił, że zna hasło - to nie ta gra.” - sprawdź adres.
 - „Host zamknął połączenie.” - host anulował albo jego gra się zamknęła.
 - „Zły kod.” - litery i cyfry kodu nie są tymi od hosta; host ma teraz nowy kod, poproś o niego.
@@ -1829,12 +1836,42 @@ Po meczu obie gry wracają na stronę GRA WIELOOSOBOWA, która mówi, jak się s
   z serwerem spotkań; tak samo kończy się zapora, która nie wypuszcza niczego do internetu.
 
 Strona hosta też zapisuje nieudane próby: „Gracz podał złe hasło”, „Przyszedł gracz z inną wersją gry”,
-„Gracz, który przyszedł, nie ma tej mapy albo ma inną” - każda z adresem, z którego przyszedł. Po trzecim
+„Gracz, który przyszedł, nie ma tej mapy” - każda z adresem, z którego przyszedł (przy innej wersji: wersja tamtego gracza) - i słowa o plikach, które się różnią, tak jak ma je strona dołączającego, z wierszem ZGŁOŚ PROBLEM. Po trzecim
 złym haśle hostowanie się kończy („Trzy razy podano złe hasło.”), tak jak przez internet po trzech graczach
 z rzędu, którzy przyszli ze złym kodem, inną wersją albo inną mapą: wybierz **ZAŁÓŻ GRĘ** jeszcze raz - przez
 internet dostaniesz wtedy nowy kod. „Nie da
 się otworzyć portu (używa go inny program?)” znaczy, że port jest zajęty: wybierz inny i powiedz o nim
 dołączającemu.
+
+**Gdy obie gry nie są takie same.** Zanim mecz się zacznie, obie gry porównują pliki, z którymi mecz się
+gra: mapę i jej skrypt, skrypty, które skrypt mapy wciąga, obiekty gry (`objects.res`) i używane mody. Muzyka,
+teksty, obrazy widoczne tylko w menu, skrypty, których żaden poziom nie używa, i nieużywane mody się nie
+liczą, tak samo jak język. Gdy coś się różni, strona to nazywa - pierwsze trzy pliki, w czyjej grze są zmienione
+i co zrobić - na przykład:
+
+„GRA DRUGIEGO GRACZA MA ZMIENIONE SKRYPTY: MAPS\SCRIPT\TRAIN.LGC. NIECH DRUGI GRACZ URUCHOMI SETUP JESZCZE
+RAZ: PRZYWRÓCI PLIKI GRY; MAPY, WYNIKI I POSTĘPY ZOSTANĄ.”
+
+- *Twoja gra* albo *gra drugiego gracza ma zmienione ...* - plik różni się od tego, który położył Setup:
+  najczęściej mod albo mapa skopiowane na własne pliki gry. Setup uruchomiony jeszcze raz w tym samym
+  folderze przywraca pliki gry; twoje własne mapy, tabele wyników i postępy w kampanii zostają, jak są.
+  Wraca też mapa gry, którą zastąpiłeś własną kopią.
+- *Gry mają różne pliki mapy* - obie mają różne kopie mapy meczu: skopiuj mapę hosta drugiemu graczowi
+  albo niech obaj używają tej, którą zainstalował Setup.
+- *Mody tylko w twojej grze / tylko w grze drugiego gracza / w innej wersji* - używajcie tych samych modów
+  (folder `mods`, pole **Mods** w okienku startowym).
+- *... choć obie są takie, jak zainstalował je Setup* - to błąd gry, nie twój: wyślij nam proszę zgłoszenie
+  przyciskiem **ZGŁOŚ PROBLEM** (niżej).
+
+Kilka rzeczy da się porównać dopiero po wczytaniu mapy - obrazy obiektów mapy i skrypty tak, jak gra je
+skompilowała; gdy one się różnią, obie gry startują, od razu wracają na stronę gry wieloosobowej, a strona mówi
+to samo, tymi samymi słowami.
+
+Po każdej takiej sytuacji strona gry wieloosobowej - u dołączającego i u hosta - ma wiersz **ZGŁOŚ PROBLEM**:
+kładzie zip na pulpicie (`OpenLocoland-mp-report-...zip`) i pyta, czy otworzyć na GitHubie stronę nowego
+zgłoszenia. Dołącz proszę zipy **obu graczy** do jednego zgłoszenia: są w nich logi trzech ostatnich meczów,
+odrzucone próby z listami plików obu stron, które się różniły, i lista plików tej kopii, które mecz porównuje -
+bez nazwiska, adresu, hasła i kodu. **Zgłoś problem** w okienku startowym kładzie te same pliki do swojego zipa.
 
 **Dwie gry na jednym komputerze.** Żeby spróbować samemu, skopiuj cały folder gry (**Folder gry** w
 okienku startowym go otwiera) w inne miejsce i uruchom `Locoland.exe` w każdym z dwóch folderów. W

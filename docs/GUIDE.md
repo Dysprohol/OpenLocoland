@@ -1871,14 +1871,51 @@ left the match."
 
 **When joining does not work**, the page says why in its last lines:
 - "Wrong password." - type it again, exactly as the host wrote it.
-- "Nobody answers there - is the game hosted, the address and the port right?" - the host has not pressed
-  HOST yet, the address or the port is wrong, or the host's firewall does not let the game through (see
-  above).
+- "The host's computer refused the connection: the game is not hosted there, or on another port." - the
+  host's computer answered, but no game listens there: HOST is not pressed yet, or the port is another.
+- "No answer from that address..." - nothing came back at all: the host's firewall does not let the game
+  through (see above), or the address cannot be reached from your computer. With a VPN such as Radmin,
+  type the host's address in the VPN (the page shows it among the host's addresses), not its home one.
+- "Nobody answers there - is the game hosted, the address and the port right?" - the same, when the game
+  cannot tell which of the two it is.
 - "Something answers there, but not a hosted OpenLocoland game." - the address or the port points at
   another program.
-- "The host has another version of the game." - update both games to the same version.
-- "You do not have the game's map" or "Your copy of the game's map is not the same as the host's" - the
-  two installs differ; the same version of OpenLocoland on both sides puts it right.
+- "The host has OpenLocoland v0.2.15, this game v0.2.14: both players need the same version." - update
+  the older one ("The host has another version of the game." when the host's game is older than this
+  page). "Both games are v0.2.15, but their LocoFix.dll or Locoland.exe differ" - one of the two was
+  changed: run Setup of that version again on both computers.
+- "You do not have the game's map" - the host plays a map your game lacks.
+
+**When the two games are not the same.** Before the match starts, the two games compare the files a match
+plays with: the map and its script, the scripts the map's script takes in, the game's objects
+(`objects.res`) and the mods in use. Music, texts, pictures only seen in the menu, scripts no level uses and
+mods not in use do not count, nor does the language. When something differs, the page names it - the first
+three files, whose game has them changed, and what to do - for example:
+
+"THE OTHER PLAYER'S GAME HAS CHANGED SCRIPTS: MAPS\SCRIPT\TRAIN.LGC. RUN SETUP AGAIN ON THE OTHER PLAYER'S
+COMPUTER: IT PUTS THE GAME'S OWN FILES BACK; MAPS, SCORES AND PROGRESS STAY."
+
+- *Your game* or *the other player's game has changed ...* - a file differs from what Setup put there:
+  most often a mod or a map copied over the game's own files. Running Setup again over the same folder puts
+  the game's files back; your own maps, the high scores and your progress in the campaign stay as they
+  are. A map of the game that you replaced with your own copy is put back too.
+- *... differ in the files of the map* - the two have different copies of the match's map: copy the host's
+  to the other player, or both use the one Setup installed.
+- *Mods only in your game / only in the other player's game / in another version* - use the same mods on
+  both (the `mods` folder, the launcher's **Mods** box).
+- *... though both are as Setup installed them* - that is the game's own fault, not yours: please send us
+  a report with **MAKE A PROBLEM REPORT** (below).
+
+A few things can only be compared once the map is loaded - the pictures of the map's objects and the
+scripts as the game compiled them; when those differ, both games start, come back to the MULTIPLAYER page
+at once, and the page says the same kind of words.
+
+After any of these the MULTIPLAYER page has a row **MAKE A PROBLEM REPORT**: it puts a zip on your desktop
+(`OpenLocoland-mp-report-...zip`) and asks whether to open GitHub's page for a new report. Please attach
+**both players'** zips to one report: they hold the logs of the last three matches, the refused tries with
+both sides' lists of the files that differed, and this copy's list of the files a match compares - no
+name, no address, no password and no code. **Report a problem** in the launcher puts the same files in
+its zip.
 - "The host did not prove it knows the password - not the game you meant." - check the address.
 - "The host closed the connection." - the host cancelled, or its game closed.
 - "Wrong code." - the code's letters and digits are not the host's; the host has a new code now, ask for it.
@@ -1888,8 +1925,9 @@ left the match."
   reach the meeting server; a firewall that lets nothing out to the internet does that too.
 
 The host's page notes the tries that failed, too: "A player tried a wrong password", "A player came
-with another version of the game", "The player who came does not have this map, or not the same", each
-with the address they came from. After the third wrong password hosting stops ("A wrong password was tried
+with another version of the game" (with that player's version), "The player who came does not have this
+map", each with the address they came from, and the words of the files that differ, as the other page
+has them, with the row MAKE A PROBLEM REPORT (the fault may be in the host's copy). After the third wrong password hosting stops ("A wrong password was tried
 three times."), as it does through the internet after three players in a row who came with a wrong code,
 another version or another map: choose **HOST GAME** again - through the internet that gives a new code. "The port could not be opened (another program uses it?)" means that
 port is taken: choose another one, and tell the joiner.

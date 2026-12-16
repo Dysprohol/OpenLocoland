@@ -36,7 +36,8 @@ or some situations.
 registry, frame rate, CPU (Intel and AMD were checked), Windows or Wine, sometimes a window without focus or with
 lost surfaces. Anything the simulation reads from that list is a desync waiting to happen. The match's handshake
 (`Hello` in `mp.cpp`) only makes sure both run the same files: LocoFix.dll, Locoland.exe, `objects.res`, the
-merged mods, the map and its scripts, the language's scripts, the seed, the speed and the money.
+merged mods, the map and the scripts its level includes, the script's logic, the pictures, the seed, the speed and
+the money (the table of what is and is not compared: `docs/dev/lockstep-design.md` section 13).
 
 **The other machine is not trusted.** `Locoland.exe` has a fixed base address and no DEP of its own; an address or
 an index taken from a packet could run code on the other player's computer. That is why commands carry object
@@ -139,7 +140,9 @@ player's train was somewhere else". The rules below are cheaper than the debuggi
 18. **Data is shared, so it must be the same.** Object types (`objects.override`, mods), maps and scripts reach the
     simulation directly; the handshake compares their hashes, so a match between two builds that differ refuses to
     start rather than desync. Keep it that way: a file the simulation reads and the handshake does not hash is a
-    hole - add it to `Hello`.
+    hole - add it to `Hello`, and to a group of `mp_files.cpp` so that a difference is named (lockstep-design.md
+    section 13). Two clean copies of one version must always agree: an edition's own version of such a file is made
+    the common one at the build (`game/editions/`, `tools/test_edition_files.py`).
 
 ### LocoFix patches in general
 

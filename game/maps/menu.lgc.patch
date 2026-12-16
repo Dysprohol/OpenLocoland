@@ -295,7 +295,7 @@
 -      if (k<j) Action(MenuCreate(468,j,X+xmaps[j],Y+ymaps[j],20),act_menudisable,0,0);
 +      if (k<j && !option_unlock_all) Action(MenuCreate(468,j,X+xmaps[j],Y+ymaps[j],20),act_menudisable,0,0);
        else 
-@@ -285,2 +505,1189 @@
+@@ -285,2 +505,1206 @@
    levelmenu_created=1;
 +}
 +KillCustomMenu()
@@ -1021,6 +1021,7 @@
 +extern LanHostNet(int map,int speed,int money,int server) 151;
 +extern LanJoinNet(string code,int server) 149;
 +extern LanCopyCode() 78;   // the server's name and the join code on the clipboard, a line each, with a note (239 is the engine's BreakTrain)
++extern LanReport() 192;    // after a refusal of files (LanText(20) "1"): the problem report's zip and question
 +#define MP_MAIN      0
 +#define MP_HOST      1
 +#define MP_WAIT      2
@@ -1032,7 +1033,7 @@
 +#define MP_ROWS      8      // rows of a page at most
 +#define MP_Y        -60     // the first row, from the centre of the picture (the OPENLOCOLAND page's)
 +#define MP_DY        18     // between the rows
-+#define MP_MSG_Y     78     // the message's first line (three at most, LanText 10-12)
++#define MP_MSG_Y     78     // the message's first line (five at most, LanText 10-12, 21-22)
 +#define MP_MSG_DY    14
 +#define MP_VALUE_X  -40     // the fields' values, from the centre of the picture
 +#define MP_FIELD     965    // a text field as the player page's name fields: the page darkened, a direction a row (0, 1)
@@ -1063,6 +1064,7 @@
 +#define MA_CODE      51
 +#define MA_SERVER    52
 +#define MA_COPY      53
++#define MA_REPORT    54
 +int multi_mx=-1,multi_my=-1;   // where the mouse was: a row under it becomes the chosen one when it moves
 +int multi_created=0,multi_page=0,multi_row=-1,multi_map=1,multi_speed=10,multi_started=0;
 +int multi_net=0;       // the way chosen on MP_MAIN: 0 the local network, 1 the internet
@@ -1070,7 +1072,7 @@
 +int multi_server=1;    // the game server chosen on MP_SERVER (1..n of LocoFix's list)
 +int multi_first=0;     // MP_SERVER: the first server shown (from 0)
 +int multi_servers=0;   // MP_SERVER: how many there are
-+int multi_text[]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};   // rows' texts (labels, values), the message's lines
++int multi_text[]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};   // rows' texts (labels, values), the message's five lines
 +int multi_act[]={0,0,0,0,0,0,0,0};
 +string multi_shown;   // what the page shows: made again when it changes
 +MultiText(string key,string english)
@@ -1086,7 +1088,7 @@
 +  if(multi_created){
 +    Genocide(472);
 +    Genocide(MP_FIELD);
-+    for(j=0;j<2*MP_ROWS+3;j++)
++    for(j=0;j<2*MP_ROWS+5;j++)
 +    {
 +      if(multi_text[j]) Destroy(multi_text[j]);
 +      multi_text[j]=0;
@@ -1138,7 +1140,7 @@
 +  if(multi_page==MP_WAIT) s=s+LanText(5)+"|"+LanText(15)+"|"+LanText(16)+"|"+LanText(17)+"|";
 +  if(multi_page==MP_SERVER) s=s+itoa(multi_first)+"|";
 +  if(multi_page==MP_MODE && multi_net) s=s+itoa(multi_server)+"|"+LanText(103+10*(multi_server-1))+"|";
-+  s=s+LanText(10)+"|"+LanText(11)+"|"+LanText(12);
++  s=s+LanText(10)+"|"+LanText(11)+"|"+LanText(12)+"|"+LanText(21)+"|"+LanText(22)+"|"+LanText(20);
 +  return s;
 +}
 +// The password and the code are forgotten when the page they were typed on is left: LanFocus(-n) clears field n in
@@ -1165,6 +1167,7 @@
 +    MultiRow(0,MA_INFO,MultiText("MenuMultiNetwork","A GAME OVER THE NETWORK:"),"");
 +    MultiRow(2,MA_LAN_MODE,MultiText("MenuMultiLanMode","LOCAL NETWORK"),"");
 +    MultiRow(3,MA_NET_MODE,MultiText("MenuMultiNetMode","INTERNET"),"");
++    if(LanText(20)!="") MultiRow(5,MA_REPORT,MultiText("MenuMultiReport","MAKE A PROBLEM REPORT"),"");
 +  }
 +  else if(multi_page==MP_SERVER)
 +  {
@@ -1193,6 +1196,7 @@
 +    MultiRow(n,MA_HOST_PAGE,MultiText("MenuMultiHostPage","HOST GAME"),"");
 +    MultiRow(n+1,MA_JOIN_PAGE,MultiText("MenuMultiJoinPage","JOIN GAME"),"");
 +    MultiRow(n+3,MA_BACK,MultiText("MenuMultiBack","BACK"),"");
++    if(LanText(20)!="") MultiRow(6,MA_REPORT,MultiText("MenuMultiReport","MAKE A PROBLEM REPORT"),"");
 +  }
 +  else if(multi_page==MP_NET)
 +  {
@@ -1234,6 +1238,10 @@
 +    MultiRow(n+1,MA_INFO,MultiText("MenuMultiSpeed","SPEED:"),LanText(7));
 +    MultiRow(n+2,MA_INFO,MultiText("MenuMultiMoney","START MONEY:"),"$"+LanText(14));
 +    MultiRow(n+3,MA_CANCEL,MultiText("MenuMultiCancel","CANCEL"),"");
++    // a joiner refused for different files: the host's page has the words and the report too (the fault may be
++    // the host's copy) - below CANCEL, or in place of the waiting line when the addresses fill the page
++    if(LanText(20)!="" && n+4<MP_ROWS) MultiRow(n+4,MA_REPORT,MultiText("MenuMultiReport","MAKE A PROBLEM REPORT"),"");
++    else if(LanText(20)!="") MultiRow(0,MA_REPORT,MultiText("MenuMultiReport","MAKE A PROBLEM REPORT"),"");
 +  }
 +  else if(multi_page==MP_JOIN)
 +  {
@@ -1250,6 +1258,7 @@
 +    if(st==LAN_BUSY) MultiRow(3,MA_INFO,MultiText("MenuMultiJoining","JOINING..."),"");
 +    else MultiRow(3,MA_JOIN,MultiText("MenuMultiJoin","JOIN"),"");
 +    MultiRow(4,MA_BACK,MultiText("MenuMultiBack","BACK"),"");
++    if(LanText(20)!="") MultiRow(6,MA_REPORT,MultiText("MenuMultiReport","MAKE A PROBLEM REPORT"),"");
 +  }
 +  LanFocus(0);
 +  if(multi_page==MP_HOST && multi_row==0) LanFocus(1);
@@ -1257,9 +1266,13 @@
 +  if(multi_page==MP_JOIN && multi_row==0 && !multi_net) LanFocus(3);
 +  if(multi_page==MP_JOIN && multi_row==0 && multi_net) LanFocus(4);
 +  if(multi_page==MP_JOIN && multi_row==1 && !multi_net) LanFocus(1);
-+  for(j=0;j<3;j++)
-+    if(LanText(10+j)!="")
-+      multi_text[2*MP_ROWS+j]=PrintText(X+CUSTOM_X-12,Y+MP_MSG_Y+j*MP_MSG_DY+100,100,LanText(10+j),2);
++  for(j=0;j<5;j++)   // the message: LanText 10-12, then 21-22
++  {
++    n=10+j;
++    if(j>2) n=18+j;
++    if(LanText(n)!="")
++      multi_text[2*MP_ROWS+j]=PrintText(X+CUSTOM_X-12,Y+MP_MSG_Y+j*MP_MSG_DY+100,100,LanText(n),2);
++  }
 +  multi_shown=MultiShown();
 +  multi_created=1;
 +}
@@ -1341,6 +1354,7 @@
 +  }
 +  else if(a==MA_JOIN_PAGE) { LanCancel(); MultiPage(MP_JOIN); }
 +  else if(a==MA_COPY) LanCopyCode();
++  else if(a==MA_REPORT) { PlaySFX(24); LanReport(); }
 +  else if(a==MA_HOST_NET) { PlaySFX(24); LanHostNet(multi_map,multi_speed,multi_money,multi_server); }
 +  else if(a==MA_MAP)
 +  {
@@ -1488,20 +1502,20 @@
 +  }
 +  return 0;
  }
-@@ -373,2 +1780,4 @@
+@@ -373,2 +1797,4 @@
       DelReg("SOFTWARE\\Gromada\\steam\\Players","pstatebar"+itoa(num));
 +     for(i=CampaignCount();i>0;i--)   // the players' campaigns' progress
 +        DelReg(CAMP_PLAYERS,"c"+itoa(num)+"_"+CampaignFolder(i));
       if(num==GetReg("SOFTWARE\\Gromada\\steam\\Players","pd","-1"))
-@@ -414,2 +1823,3 @@
+@@ -414,2 +1840,3 @@
      Genocide(508);
 +    OptFieldsKill();
  
-@@ -440,2 +1850,3 @@
+@@ -440,2 +1867,3 @@
    MenuCreate(496,1,X+MENU_OPTIONS_SHIFT_X+72+99,Y+MENU_OPTIONS_SHIFT_Y+9,20);
 +  OptFieldsCreate(X,Y,20,300);
    optionsmenu_created=1;
-@@ -592,2 +2003,12 @@
+@@ -592,2 +2020,12 @@
        }
 +      for (i=0;i<OL_BUTTONS_N;i++){
 +        GetRCX(OL_BTN_X);GetRCY(BTN_Y+BTN_DY*i);
@@ -1514,7 +1528,7 @@
 +        custom_y=CUSTOM_Y;
 +      }
        GetRCX(BAR_X);GetRCY(BAR_Y);
-@@ -598,4 +2019,31 @@
+@@ -598,4 +2036,31 @@
        maps_def();
 +      custom_msg=CustomMapScriptError();   // a custom map's script failed: LocoFix brought the game back here
 +      custom_msg_long=custom_msg!="";
@@ -1547,7 +1561,7 @@
 +        }
 +        else if(custom_msg=="" && !GetReg("SOFTWARE\\Gromada\\steam\\Players","return","0")){
             EnableButtons(0);
-@@ -603,2 +2051,8 @@
+@@ -603,2 +2068,8 @@
             CreateUserMenu();
 +        }
 +        else if(custom_msg!="" || GetReg("SOFTWARE\\Gromada\\steam\\Players","return","0")=="2")
@@ -1556,7 +1570,7 @@
 +           SetMenuState(MENU_CUSTOM);
 +           CreateCustomMenu();
          }
-@@ -647,9 +2101,22 @@
+@@ -647,9 +2118,22 @@
        if (start){
 +        MultiTick();   // HOST GAME / JOIN GAME: a match agreed starts, the MULTIPLAYER page follows the hosting
          mvid=MenuVid(); i=MenuDir();
@@ -1580,12 +1594,12 @@
 +           if(i==MENU_CUSTOM || i==MENU_MODULE || i==MENU_CAMPAIGNS) i=MENU_EXIT+1;
 +           if(i==MENU_MODS) i=MENU_EXIT+2;
             do{
-@@ -657,3 +2124,3 @@
+@@ -657,3 +2141,3 @@
                 {
 -                  if (--i<0) i=MENU_EXIT;
 +                  if (--i<0) i=k;
                 }
-@@ -661,18 +2128,90 @@
+@@ -661,18 +2145,90 @@
                 {
 -                  if (++i>MENU_EXIT) i=0;
 +                  if (++i>k) i=0;
@@ -1686,7 +1700,7 @@
 +               else SetMenuState(menu_state);
 +            }
          }
-@@ -687,2 +2226,16 @@
+@@ -687,2 +2243,16 @@
              }
 +           else if(brief_exists && brief_state==-2 && CampaignMissionProblem(camp_open,camp_mission)!="")
 +           {
@@ -1703,7 +1717,7 @@
 +              CreateCustomMenu();
 +           }
             else
-@@ -708,3 +2261,31 @@
+@@ -708,3 +2278,31 @@
          //при нажатии на текст брифинга, при нажатии ' ' или Enter в брифинге
 -        if( mvid==467 ){
 +        if( mvid==OL_BUTTONS ){
@@ -1736,7 +1750,7 @@
 +        }
 +        else if( mvid==467 ){
            PlaySFX(24);
-@@ -715,2 +2296,8 @@
+@@ -715,2 +2313,8 @@
            KillLevelMenu();
 +          KillCustomMenu();
 +          KillHubMenu();
@@ -1745,7 +1759,7 @@
 +          MultiForget();   // MULTIPLAYER is left for another page of the menu
 +          KillMultiMenu();
            KillOptionsMenu();
-@@ -738,2 +2325,107 @@
+@@ -738,2 +2342,107 @@
            }
 +        }
 +        else if (menu_state==MENU_CUSTOM && !brief_exists){
@@ -1853,7 +1867,7 @@
 +          if((GetKey()==VK_RETURN || GetKey()==VK_SPACE) && hub_row>-1) k=hub_row;
 +          if(k>-1) HubSelect(k);
          }
-@@ -950,2 +2642,3 @@
+@@ -950,2 +2659,3 @@
           mvid=MenuVid(); i=MenuDir();
 +         OptFieldsClick(mvid);
           if(mvid==495)

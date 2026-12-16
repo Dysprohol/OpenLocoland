@@ -1721,6 +1721,10 @@ def install(steam, target, choices, ver, progress=None, skip_verify=False, statu
         print(line)
     free_space_check(steam, target, choices["lang"])
     manifest = read_manifest(target)
+    # the problem report tells a copy updated over an older one from a new install by this line
+    earlier = (manifest or {}).get("version") if isinstance(manifest, dict) else None
+    print(f"Over an earlier install: {earlier}" if isinstance(earlier, str) and earlier else
+          "Over an earlier install: none - a new install" if manifest is None else "Over an earlier install: its version not recorded")
     staged = new_stage(target)
     # the whole game into the work folder (nothing of the install is read or written meanwhile); the
     # clean-up of what earlier versions left runs on the install folder after the commit

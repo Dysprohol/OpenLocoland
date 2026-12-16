@@ -59,6 +59,7 @@
 #include "editor_text.h"
 #include "lan_auth.h"
 #include "mods.h"
+#include "mp_files.h"
 
 #include "patch.h"
 #include "game_loop.h"
@@ -301,6 +302,22 @@ extern "C" IMAGE_DOS_HEADER __ImageBase;
 
 void repair_choice_go(void* car);   // repair_choice.cpp
 bool repair_choice_hooked();        // repair_choice.cpp: the key R's hook is in (installed before install_mp)
+// mp_files.cpp: the files the match compares, by name (docs/dev/lockstep-design.md "Which files differ")
+uint32_t mp_group_hash(const mp_files::Group& g);
+void mp_group_states(mp_files::Group& g);
+mp_files::Group mp_script_group(const std::string& map);
+mp_files::Group mp_map_group(const std::string& map);
+mp_files::Group mp_objects_group();
+mp_files::Group mp_mods_group();
+mp_files::Group mp_modlist_group();
+mp_files::Group mp_langscripts_group();
+std::string mp_edition_code();
+char mp_file_state(const std::string& rel);
+void mp_record_refusal(const std::string& where, const std::string& detail, const std::string& page);
+std::string mp_detail(const std::string& group, const std::vector<mp_files::Item>& items, mp_files::Whose w);
+void mp_mods_scripts_add(mp_files::Group& g);
+void mp_refusal_words(const std::vector<mp_files::Group>& mine, const std::vector<mp_files::Group>& theirs, size_t width, size_t lines,
+                      std::string& page, std::string& detail);
 
 namespace {
 
@@ -1621,14 +1638,18 @@ uint32_t tree_hash(const std::string& folder, const std::string& under = "") {
 // A file as the game opens it: through the exe's import of CreateFileA, where the language pack's and the mods'
 // copies take the place of the game's own (language.cpp, mods.cpp). 0: no such file.
 constexpr uintptr_t IAT_CREATE_FILE = 0x4750f8;
-uint32_t opened_hash(const std::string& path) {
+uint32_t opened_hash(const std::string& path, uint32_t* size = nullptr) {
     using CreateFileA_t = HANDLE(WINAPI*)(LPCSTR, DWORD, DWORD, LPSECURITY_ATTRIBUTES, DWORD, DWORD, HANDLE);
+    if (size) *size = 0;
     const HANDLE f = (*reinterpret_cast<CreateFileA_t*>(IAT_CREATE_FILE))(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
                                                                          OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (f == INVALID_HANDLE_VALUE) return 0;
     uint32_t h = 2166136261u;
     static char buf[1 << 18];
-    for (DWORD n = 0; ReadFile(f, buf, sizeof buf, &n, nullptr) && n > 0;) h = fnv_bytes(buf, n, h);
+    for (DWORD n = 0; ReadFile(f, buf, sizeof buf, &n, nullptr) && n > 0;) {
+        h = fnv_bytes(buf, n, h);
+        if (size) *size += n;
+    }
     CloseHandle(f);
     return h ? h : 1;
 }
@@ -1639,7 +1660,7 @@ uint32_t opened_hash(const std::string& path) {
 // The interface's types are left out (det_is_ui_vid: nothing of the simulation, and a language pack may have its own).
 constexpr size_t WORLD_VIDS = 0x294, VID_IMAGE_FILE = 0x29c;
 constexpr int WORLD_VID_SLOTS = 0x800;
-uint32_t pictures_hash(unsigned* count) {
+uint32_t pictures_hash(unsigned* count, mp_files::Group* list = nullptr) {
     std::vector<std::string> names;
     if (uint8_t* w = world())
         for (int n = 0; n < WORLD_VID_SLOTS; ++n) {
@@ -1654,11 +1675,21 @@ uint32_t pictures_hash(unsigned* count) {
     std::sort(names.begin(), names.end());
     names.erase(std::unique(names.begin(), names.end()), names.end());
     uint32_t h = 2166136261u;
+    if (list) list->id = "pictures";
     for (const std::string& name : names) {
         h = fnv_bytes(name.data(), name.size(), h);
-        const uint32_t fh = opened_hash(name);
+        uint32_t size = 0;
+        const uint32_t fh = opened_hash(name, &size);
         h = fnv_bytes(&fh, 4, h);
+        if (list && list->files.size() < mp_files::MAX_ENTRIES) {   // the list the other game gets when the pictures differ
+            mp_files::Entry e;
+            e.name = name;
+            e.size = size;
+            e.hash = fh;
+            list->files.push_back(e);
+        }
     }
+    if (list) list->total = list->files.size();
     if (count) *count = static_cast<unsigned>(names.size());
     return h;
 }
@@ -1678,17 +1709,36 @@ struct Hello {
 };
 static_assert(sizeof(Hello) == 172 && offsetof(Hello, language) == 48 && offsetof(Hello, speed) == 152 &&
               offsetof(Hello, money) == 160 && offsetof(Hello, delay) == 164 && offsetof(Hello, pictures) == 168, "a Hello's bytes");
+// Protocol 10's more, a message of its own after the Hello: the Hello keeps protocol 9's bytes, so a game of 9 reads
+// a Hello of 10 as its own and says the protocols differ ("protocol 00000009 vs 0000000a"), not "no handshake".
+struct HelloMore {
+    uint32_t magic;          // HELLO_MORE
+    uint32_t mods_scripts;   // the mods' scripts joined for the level (mods\.merged\scripts\), 0 without mods
+    char edition[16];        // only told: the edition the build recognised (logs\edition.txt, "en-steam"), for the log
+};
+static_assert(sizeof(HelloMore) == 24 && offsetof(HelloMore, edition) == 8, "a HelloMore's bytes");
 static_assert(sizeof(Hello) <= MAX_RECORD && sizeof(PacketHead) + (MAX_TURN_COMMANDS + 1) * sizeof(Command) <= MAX_RECORD,
               "a message longer than a record");
-constexpr uint32_t HELLO = 0x4f4c4c48, PROTOCOL = 9;   // 3: the chat (CHAT packets); 4: the money at the start; 5: records;
+constexpr uint32_t HELLO_MORE = 0x524f4d48;   // "HMOR"
+constexpr uint32_t HELLO = 0x4f4c4c48, PROTOCOL = 10;   // 3: the chat (CHAT packets); 4: the money at the start; 5: records;
                                                       // 6: the script's logic in place of the language's script files;
                                                       // 7: the echoes before the Hellos, the host's turn delay in its Hello;
                                                       // 8: recovery messages and pictures of the world's types;
                                                       // 9: both sides' 8 together, per-connection recovery keys,
-                                                      //    and a Hello that says which side sent it
+                                                      //    and a Hello that says which side sent it;
+                                                      // 10: the scripts the level includes in place of every file of
+                                                      //    maps\script, the mods without their help pages and their
+                                                      //    scripts apart, the edition told (both in HelloMore, after
+                                                      //    the Hello), the lists of the files that differ
+                                                      //    (FILES_LIST) after Hellos that disagree
+constexpr uint32_t FILES_LIST = 0x4c46504d, FILES_PART = 0x5046504d;   // "MPFL" the count of parts, "MPFP" a part
+constexpr size_t FILES_PART_BYTES = 3500;   // a part's text: a record holds 4096
+constexpr unsigned FILES_MAX_PARTS = 64;
 
-Hello make_hello() {
+Hello make_hello(HelloMore& more) {
     Hello h = {};
+    more = {};
+    more.magic = HELLO_MORE;
     h.magic = HELLO;
     h.protocol = PROTOCOL;
     h.army = static_cast<uint32_t>(g_army);
@@ -1698,16 +1748,23 @@ Hello make_hello() {
     h.objects = file_hash(game + "objects.res");
     // The merged mods only when the game opened their objects.res in place of its own (mods.cpp): the folder stays
     // on the disk when the launcher's Mods box is off, and two games with the same folder, one using it and one not,
-    // would agree here and play with different types. 0: this game plays without mods.
-    if (mods_opened_merged())
-        h.mods = files_hash(game + "mods\\.merged\\", "*") ^ tree_hash(game + "mods\\.merged\\scripts\\");   // the mods' scripts too
-    if (mods_opened_merged() && !h.mods) h.mods = 1;
+    // would agree here and play with different types. 0: this game plays without mods. The files the game reads of
+    // it (mp_mods_group: not the developer list's pages, which are written in the player's language), and apart the
+    // mods' scripts joined for this level (the menu, before the level, can compare the first and not the second).
+    if (mods_opened_merged()) {
+        h.mods = mp_group_hash(mp_mods_group());
+        more.mods_scripts = tree_hash(game + "mods\\.merged\\scripts\\");
+        if (!h.mods) h.mods = 1;
+        if (!more.mods_scripts) more.mods_scripts = 1;
+    }
     const char* level = world() ? at<const char*>(world(), 0x14) : nullptr;
     std::string map = level ? level : "";
     std::snprintf(h.map_name, sizeof h.map_name, "%s", map.c_str());
     h.map = file_hash(game + map);
     if (map.size() > 4) h.script = file_hash(game + map.substr(0, map.size() - 4) + ".lgc");
-    h.scripts = files_hash(game + "maps\\script\\", "*.lgc");
+    // the scripts the level includes (mp_script_group), as the menu compared them: not every file of maps\script
+    h.scripts = mp_group_hash(mp_script_group(map));
+    std::snprintf(more.edition, sizeof more.edition, "%s", mp_edition_code().c_str());
     // The language is only told: two games in different languages play together. Their packs' copies of the scripts
     // differ only in texts (comments, debug lines, the end screen's score line), which the logic leaves out; any other
     // difference in the script as the game compiled it refuses the match (docs/dev/lockstep-design.md, "Languages").
@@ -1751,6 +1808,11 @@ std::string game_version() {
 constexpr uint32_t PING = 0x474e4950, PONG = 0x474e4f50;   // "PING", "PONG"
 constexpr unsigned ECHOES = 5;
 unsigned g_echo_ms = 0, g_echo_spread_ms = 0;
+// The ends the MULTIPLAYER page says in the pack's words (lan.cpp result_text): another version of the game; the
+// files differ (the page's words are in logs\mp-last-refusal.txt, mp_record_refusal - the command line that brings
+// the game back takes ASCII only).
+constexpr const char* OTHER_VERSION = "The other player has another version of OpenLocoland.";
+constexpr const char* NOT_SAME = "The two games are not the same.";
 // A Hello where an echo was due: a game of protocol 6 or before, which sends its Hello first - said as the Hellos'
 // check says it, not as no handshake
 void older_game(const std::string& in) {
@@ -1761,7 +1823,8 @@ void older_game(const std::string& in) {
     char t[96];
     std::snprintf(t, sizeof t, "protocol %08x vs %08x", PROTOCOL, head[1]);
     if (g_log) std::fprintf(g_log, "HANDSHAKE FAILED: %s\n", t);
-    fail(("The two games are not the same: " + std::string(t)).c_str());
+    patch::log("mp: the handshake: %s", t);
+    fail(OTHER_VERSION);
 }
 // The handshake's records (the echoes, the Hellos) all within HANDSHAKE_WAIT_MS of its start: both games are in the
 // level by then, so they come at once; a record sent a byte at a time holds the game no longer.
@@ -1808,50 +1871,152 @@ void answer_echoes() {
     }
 }
 
+// Hellos of the same game (protocol, LocoFix.dll, Locoland.exe) whose files differ: each machine sends the other the
+// lists of the groups that differ - each file, its size, hash and state against the build's own list (mp_files.h) -,
+// reads the other's, and names the files: the page the game comes back to says which, whose copy and what to do,
+// logs\mp-refusals.txt keeps the detail for a problem report (mp_record_refusal). Both machines see the same groups
+// differ, so both send and both read. The text is a few KB (FILES_ROOM): the two machines send before they read, and
+// the connection holds that much on its way. A list that does not come or is not one (mp_files::parse) leaves the
+// words without the other's names; the match ends either way.
+constexpr size_t FILES_ROOM = 40000;
+void files_differ(const std::vector<std::string>& ids, const Hello& mine, const Hello& theirs, const char* my_edition,
+                  const char* their_edition, const std::string& diff) {
+    const std::string map = mine.map_name;
+    std::vector<mp_files::Group> lists;
+    for (const std::string& id : ids) {
+        if (id == "map") lists.push_back(mp_map_group(map));
+        else if (id == "objects") lists.push_back(mp_objects_group());
+        else if (id == "scripts") lists.push_back(mp_script_group(map));
+        else if (id == "langscripts") lists.push_back(mp_langscripts_group());
+        else if (id == "pictures") {
+            mp_files::Group g;
+            unsigned n = 0;
+            pictures_hash(&n, &g);
+            lists.push_back(g);
+        } else if (id == "mods") {
+            mp_files::Group g = mp_mods_group();
+            if (mods_opened_merged()) mp_mods_scripts_add(g);
+            lists.push_back(g);
+            lists.push_back(mp_modlist_group());
+        }
+    }
+    for (mp_files::Group& g : lists)
+        if (g.id != "modlist") mp_group_states(g);
+    const std::vector<std::string> parts = mp_files::pieces(mp_files::encode(lists, FILES_ROOM), FILES_PART_BYTES);
+    const uint32_t head[2] = {FILES_LIST, static_cast<uint32_t>(parts.size())};
+    bool sent = send_message(head, sizeof head);
+    for (const std::string& p : parts) {
+        const uint32_t magic = FILES_PART;
+        sent = sent && send_message(&magic, sizeof magic, p.data(), static_cast<int>(p.size()));
+    }
+    std::string text, why;
+    bool came = false;
+    if (sent) {   // the other's lists: untrusted - the count and every part checked, then all of it parsed
+        const std::string in = handshake_message();
+        uint32_t h[2] = {};
+        if (in.size() == sizeof h) std::memcpy(h, in.data(), sizeof h);
+        came = h[0] == FILES_LIST && h[1] <= FILES_MAX_PARTS;
+        for (uint32_t i = 0; came && i < h[1]; ++i) {
+            const std::string part = handshake_message();
+            uint32_t magic = 0;
+            if (part.size() >= sizeof magic) std::memcpy(&magic, part.data(), sizeof magic);
+            came = magic == FILES_PART && part.size() > sizeof magic && part.size() - sizeof magic <= FILES_PART_BYTES &&
+                   text.size() + part.size() <= mp_files::MAX_TEXT;
+            text += (text.empty() ? "" : " ") + part.substr(sizeof magic);
+        }
+    }
+    std::vector<mp_files::Group> other;
+    if (came && !mp_files::parse(text, other, &why)) {
+        patch::log("mp: the other player's lists of files are not ones (%s) - left out", why.c_str());
+        other.clear();
+    } else if (!came) {
+        patch::log("mp: the other player's lists of files did not come");
+    }
+    std::string page, detail;
+    mp_refusal_words(lists, other, mp_files::PAGE_WIDTH, mp_files::PAGE_LINES, page, detail);
+    char head_line[400];
+    std::snprintf(head_line, sizeof head_line,
+                  "the match's handshake: this game %s the match on %s\r\n  this game: edition %s, language %s; the other: edition %s, "
+                  "language %s\r\n  the hashes: %s\r\n",
+                  g_hosting ? "hosted" : "joined", map.c_str(), my_edition, mine.language, their_edition, theirs.language,
+                  diff.substr(0, 250).c_str());
+    mp_record_refusal("the match", head_line + detail, page);
+    if (g_log) std::fprintf(g_log, "FILES DIFFER\n%s", detail.c_str());
+    patch::log("mp: the files that differ:\n%s", detail.c_str());
+    fail(NOT_SAME);
+}
+
 void handshake() {
     g_handshake_by = lan_auth::Deadline(HANDSHAKE_WAIT_MS);
     unsigned picked = 0;
     if (g_hosting) picked = pick_delay();
     else answer_echoes();
-    Hello mine = make_hello();
+    HelloMore mine_more, theirs_more = {};
+    Hello mine = make_hello(mine_more);
     mine.delay = g_hosting ? (g_delay_forced ? DELAY : picked) : 0;
     if (evil_test() == 3) {   // LOCOFIX_MP_EVILTEST=3: texts without an end
         std::memset(mine.language, 'e', sizeof mine.language);
         std::memset(mine.map_name, 'm', sizeof mine.map_name);
+        std::memset(mine_more.edition, 'd', sizeof mine_more.edition);
     }
     Hello theirs = {};
-    if (!send_message(&mine, sizeof mine)) fail("no handshake from the other player");
+    if (!send_message(&mine, sizeof mine) || !send_message(&mine_more, sizeof mine_more)) fail("no handshake from the other player");
     const std::string in = handshake_message();
+    uint32_t head[2] = {};
+    if (in.size() >= sizeof head) std::memcpy(head, in.data(), sizeof head);
+    // a Hello of another protocol (one of another size, or 9's of the same, before its more): another version
+    if (head[0] == HELLO && head[1] != PROTOCOL) {
+        if (g_log) std::fprintf(g_log, "HANDSHAKE FAILED: protocol %08x vs %08x\n", PROTOCOL, head[1]);
+        patch::log("mp: the handshake: protocol %08x vs %08x", PROTOCOL, head[1]);
+        fail(OTHER_VERSION);
+    }
     if (in.size() != sizeof theirs) fail("no handshake from the other player");
     std::memcpy(&theirs, in.data(), sizeof theirs);
     if (theirs.magic != HELLO) fail("no handshake from the other player");
+    const std::string more = handshake_message();
+    if (more.size() != sizeof theirs_more) fail("no handshake from the other player");
+    std::memcpy(&theirs_more, more.data(), sizeof theirs_more);
+    if (theirs_more.magic != HELLO_MORE) fail("no handshake from the other player");
     theirs.language[sizeof theirs.language - 1] = 0;   // the other machine's texts end within their fields, whatever it sent
     theirs.map_name[sizeof theirs.map_name - 1] = 0;
+    theirs_more.edition[sizeof theirs_more.edition - 1] = 0;
+    for (char& c : theirs_more.edition)   // only told, and only into the log: a name of letters, digits and '-'
+        if (c && !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-')) c = '?';
     std::string diff;
-    auto check = [&](const char* what, uint32_t a, uint32_t b) {
-        if (a != b) { char t[96]; std::snprintf(t, sizeof t, "%s%s %08x vs %08x", diff.empty() ? "" : ", ", what, a, b); diff += t; }
+    std::vector<std::string> groups;   // the groups whose files differ, for their lists (files_differ)
+    auto check = [&](const char* what, uint32_t a, uint32_t b, const char* group = nullptr) {
+        if (a == b) return;
+        char t[96];
+        std::snprintf(t, sizeof t, "%s%s %08x vs %08x", diff.empty() ? "" : ", ", what, a, b);
+        diff += t;
+        if (group && std::find(groups.begin(), groups.end(), group) == groups.end()) groups.push_back(group);
     };
     check("protocol", mine.protocol, theirs.protocol);
     check("LocoFix.dll", mine.locofix, theirs.locofix);
     check("Locoland.exe", mine.exe, theirs.exe);
-    check("objects.res", mine.objects, theirs.objects);
-    check("mods (in use on one side only, or not the same)", mine.mods, theirs.mods);
-    check("the pictures (.vid)", mine.pictures, theirs.pictures);
-    check("the map", mine.map, theirs.map);
-    check("the map's script", mine.script, theirs.script);
-    check("maps\\script", mine.scripts, theirs.scripts);
-    check("the script's logic", mine.logic, theirs.logic);
+    check("the map", mine.map, theirs.map, "map");
+    check("the map's script", mine.script, theirs.script, "map");
+    check("objects.res", mine.objects, theirs.objects, "objects");
+    check("the scripts the level includes", mine.scripts, theirs.scripts, "scripts");
+    check("mods (in use on one side only, or not the same)", mine.mods, theirs.mods, "mods");
+    check("the mods' scripts", mine_more.mods_scripts, theirs_more.mods_scripts, "mods");
+    check("the pictures (.vid)", mine.pictures, theirs.pictures, "pictures");
+    check("the script's logic", mine.logic, theirs.logic, "langscripts");
     check("--mp-seed", mine.seed, theirs.seed);
     check("--mp-money", static_cast<uint32_t>(mine.money), static_cast<uint32_t>(theirs.money));
     if (_stricmp(mine.map_name, theirs.map_name) != 0) diff += std::string(diff.empty() ? "" : ", ") + "map " + mine.map_name + " vs " + theirs.map_name;
     if (mine.army == theirs.army) diff += std::string(diff.empty() ? "" : ", ") + "both play the same army";
-    if (g_log) std::fprintf(g_log, "HELLO mine LocoFix %08x exe %08x objects %08x map %s %08x/%08x scripts %08x logic %08x lang %s (theirs %s) seed %u\n",
+    if (g_log) std::fprintf(g_log, "HELLO mine LocoFix %08x exe %08x objects %08x map %s %08x/%08x scripts %08x logic %08x lang %s (theirs %s) "
+                            "edition %s (theirs %s) seed %u\n",
                             mine.locofix, mine.exe, mine.objects, mine.map_name, mine.map, mine.script, mine.scripts,
-                            mine.logic, mine.language, theirs.language, mine.seed);
+                            mine.logic, mine.language, theirs.language, mine_more.edition, theirs_more.edition, mine.seed);
     if (!diff.empty()) {
         if (g_log) std::fprintf(g_log, "HANDSHAKE FAILED: %s\n", diff.c_str());
-        const std::string text = "The two games are not the same: " + diff;
-        fail(text.c_str());
+        patch::log("mp: the handshake: the two games are not the same: %s", diff.c_str());
+        if (theirs.protocol != PROTOCOL || theirs.locofix != mine.locofix || theirs.exe != mine.exe) fail(OTHER_VERSION);
+        // the same game, other files: both have the same groups to list (the same comparisons on both sides)
+        if (!groups.empty()) files_differ(groups, mine, theirs, mine_more.edition, theirs_more.edition, diff);
+        fail(("The two games are not the same: " + diff).c_str());
     }
     // one hosts, the other joined: a joiner that says it hosts would set the match's speed and delay, a host that says
     // it joined leaves them unset
@@ -3539,6 +3704,12 @@ void install_mp() {
     SetEnvironmentVariableA("LOCOFIX_DET_ARMY", army_text);
     install_recorder();
     install_determinism();
+    // the matches before this one stay for a problem report (report.cpp): logs\mp-1.txt the last, mp-2.txt the one before
+    if (logname == "logs\\mp.txt") {
+        const std::string logs = patch::log_folder();
+        MoveFileExA((logs + "mp-1.txt").c_str(), (logs + "mp-2.txt").c_str(), MOVEFILE_REPLACE_EXISTING);
+        MoveFileExA((logs + "mp.txt").c_str(), (logs + "mp-1.txt").c_str(), MOVEFILE_REPLACE_EXISTING);
+    }
     g_log = std::fopen(logname.c_str(), "w");
 
     // the Esc menu of this machine is open (MENU_STATE of menutact.lgc, this machine's own): the local player's

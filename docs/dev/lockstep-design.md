@@ -36,9 +36,11 @@ and CANCEL. A joiner who fails is noted on the page (for example "A player tried
 the host goes on waiting.
 
 **JOIN GAME.** The joiner types the host's address - an IP or a name, with `:port` when the port is not 7790 - and
-the password. When the joining fails, the page says why: a wrong password; nobody answers; something answers that
-is not a hosted game; another version of the game; the joiner does not have the map or has another copy of it;
-the host did not prove it knows the password.
+the password. When the joining fails, the page says why: a wrong password; the host's computer refused the
+connection, or nothing came back (a firewall, an address not reachable - a VPN's address to be used); something
+answers that is not a hosted game; another version of the game (both versions named); the joiner does not have the
+map; the files a match plays with differ - which, whose copy, what to do (section 13); the host did not prove it
+knows the password.
 
 **Through the internet.** Both players choose the same game server from the list - the game's own three
 (`wormhole.cpp`, `DEFAULT_SERVERS`) or `OpenLocoland.json`'s `wormholeServers`. HOST GAME asks for the map, speed and
@@ -50,7 +52,7 @@ When both sides agree, both games start again into the match (`restart_args`) wi
 the speed and the money on the command line and the match key in the new game's environment (section 3). When the
 match ends, both start again at the MULTIPLAYER page, which shows how it ended (`--mp-back`).
 
-## 2. The menu's handshake (protocol OL-LAN 5)
+## 2. The menu's handshake (protocol OL-LAN 6)
 
 A TCP connection to the host's port. Up to WELCOME it carries lines of printable ASCII ending in `\n`, at most 512
 bytes each, binary values in lowercase hex; after WELCOME, records encrypted with the keys the handshake agreed
@@ -81,19 +83,26 @@ key on the generator the password and the sid give), its 32 random bytes from `B
 the internet passes its nonces in a phase of its own (`sid`) before the messages (`pake`), the larger nonce first.
 
 ```
-J -> H   HELLO OL-LAN 5 <version> <nonce_J, 16 bytes>
+J -> H   HELLO OL-LAN 6 <version> <nonce_J, 16 bytes> <version's name>
 H -> J   PAKE <nonce_H, 16 bytes> <pake_H, 32 bytes>
-           (or ERROR protocol / ERROR version, then close)
+           (or ERROR protocol / ERROR version <the host's version's name>, then close)
 J -> H   PROOF <pake_J, 32 bytes> <proof_J, 32 bytes>
 H -> J   WELCOME <proof_H, 32 bytes>
            (or, after a 1 s pause, ERROR password, then close)
          -- from here on encrypted --
 H -> J   SETTINGS <seed> <speed in tenths> <money> <map hash> <map path>
+J -> H   FILES <edition> <language> <scripts> <map> <objects> <mods>     (section 13)
+           (or ERROR map - the joiner has no such map -, then close)
+H -> J   FILES <the host's, the same>
+           where a sum differs: J -> H  LIST <n>, n records of its lists; H -> J  the same; both close
 J -> H   READY
-           (or ERROR map, then close)
 H -> J   GO
            (or ERROR taken - another joiner was told GO first -, then close)
 ```
+
+A version's name is OpenLocoland's (`v0.2.15-beta.2`: letters, digits, `.`, `-`, `+`, at most 32), checked
+before it is shown; the joiner's page says both ("The host has OpenLocoland v0.2.15, this game v0.2.14"), or,
+when the names are the same and the hashes are not, that one of the two copies was changed.
 
 The keys and proofs (`lan_auth.h`; labels are their ASCII bytes without a terminator):
 
@@ -138,9 +147,10 @@ match key = HMAC-SHA256(K, "OL-LAN-5 match")
   of waiting for the other (section 3) with its message - a known limit of the experimental version (a word back
   after `GO` would close it, at the cost of another protocol number).
 - The protocol version fixes the lines and the labels. Protocol 4 was protocol 3 with the key from SPAKE2,
-  protocol 5 is protocol 4 with the key from CPace; a game of protocol 2, 3 or 4 that joins gets `ERROR protocol`,
-  and one that hosts answers `ERROR protocol` to a HELLO of 5.
-  Both pages then say the other has another version of the game.
+  protocol 5 is protocol 4 with the key from CPace, protocol 6 is protocol 5 with the version's name in HELLO and
+  in `ERROR version`, and the files' summary and lists before READY (the labels are protocol 5's: `OL-LAN-5`); a
+  game of protocol 2 to 5 that joins gets `ERROR protocol`, and one that hosts answers `ERROR protocol` to a HELLO
+  of 6 - the line an older game has always read. Both pages then say the other has another version of the game.
 
 ### Through the internet
 
@@ -152,8 +162,13 @@ connects out, and neither server needs a game password or the JOIN CODE. The ini
 sid       each side sends a random 16-byte nonce
 pake      each side sends its 32-byte CPace message
 version   the games prove the key and compare their versions
-0         the host sends SETTINGS; the joiner answers READY
+0         the host sends SETTINGS; the joiner answers READY - or its FILES summary where a sum differs
+1         the host sends its FILES summary (beside SETTINGS); the joiner, after its FILES, its lists
+2         the host's lists, after the joiner's
 ```
+
+The phases 1 and 2 hold a line of at most 6200 bytes (`Meeting::MAX_LIST`); a meeting keeps only these phases'
+messages, the first of each.
 
 The CPace session id is the two nonces in a deterministic order, so a recorded exchange cannot be reused for a
 different meeting. CPace's messages and the nonces are visible to the Mailbox server, but the code is not sent and
@@ -219,23 +234,31 @@ ends the match), the record and its tag, and uses nothing of it before the tag i
 another order on the way fails its tag: its number is in the nonce, and the keys are this connection's. Without
 `--mp-key` (the tests' `--mp-host` / `--mp-join`) the records go as they are, length and message.
 
-The messages (`Hello` 172 bytes, `PacketHead` 20, `Command` 60 with its `Arg`s of 8: a tag, three zero bytes, a
+The messages (`Hello` 172 bytes and `HelloMore` 24, `PacketHead` 20, `Command` 60 with its `Arg`s of 8: a tag, three zero bytes, a
 u32) go as they lie in memory: little-endian, floats IEEE 754, every gap a field of its own; `static_assert`s in
 `mp.cpp` pin the sizes and offsets, so another compiler cannot change the bytes on the wire.
 
-Then both send `Hello` (protocol 9; the host's echoes come before it, section 5): the army, the hashes of
-LocoFix.dll, Locoland.exe, `objects.res`, the merged mods (`mods\.merged\` - only when the game opened its
-`objects.res` in place of its own, 0 otherwise: the folder stays on the disk when mods are off), the map file, its script, all
-`maps\script\*.lgc`, the logic of the script as the game compiled it (below), the pictures (the image file of every
+Then both send `Hello` (protocol 10; the host's echoes come before it, section 5): the army, the hashes of
+LocoFix.dll, Locoland.exe, `objects.res`, the merged mods (`mods\.merged\`'s files the game reads - only when the
+game opened its `objects.res` in place of its own, 0 otherwise: the folder stays on the disk when mods are off -,
+and apart the mods' scripts joined for the level), the map file, its script, the scripts the level includes
+(section 13), the logic of the script as the game compiled it (below), the pictures (the image file of every
 type of the world but the interface's - the ground's, the objects', a mod's -, name and bytes as the game opens
-them: a picture carries heights the simulation reads), the language code (only told, not
-compared), the seed, the speed, whether it hosts, and the money. Any difference ends the game with a message naming
-what differs; the armies must differ, and one Hello must be the host's and the other the joiner's - a joiner whose
-Hello says it hosts (it would set the match's speed and turn delay) ends the match as any other difference does.
-The host's speed and money are the match's, and the host's Hello carries the
+them: a picture carries heights the simulation reads), the language code and the edition (only told, not
+compared), the seed, the speed, whether it hosts, and the money. Any difference ends the game; a difference of
+files first sends each side the other's lists of the groups that differ (section 13), and the MULTIPLAYER page the
+game comes back to names the files; the armies must differ, and one Hello must be the host's and the other the
+joiner's - a joiner whose Hello says it hosts (it would set the match's speed and turn delay) ends the match as any
+other difference does. The host's speed and money are the match's, and the host's Hello carries the
 match's turn delay. Protocol 6 put the script's logic where protocol 5 had the hash of the language pack's script
-files, and stopped comparing the language; protocol 9 put both 8s together: the resumed connection and the pictures (a `Hello` of 172 bytes): games of
-different protocols refuse each other.
+files, and stopped comparing the language; protocol 9 put both 8s together: the resumed connection and the pictures
+(a `Hello` of 172 bytes); protocol 10 compares the scripts the level includes in place of every `maps\script\*.lgc`,
+the mods without the developer list's pages and their scripts apart, tells the edition and sends the lists - the
+`Hello` keeps protocol 9's 172 bytes, and the mods' scripts and the edition follow in a message of their own
+(`HelloMore`, 24 bytes: "HMOR", the mods' scripts, the edition), so that a game of 9 reads a Hello of 10 as one and
+says "The two games are not the same: protocol 00000009 vs 0000000a", not "no handshake": games of different
+protocols refuse each other (a game of 10: "The other player has another version of
+OpenLocoland.").
 
 **Languages.** Two games in different languages play together. The language packs' copies of the scripts
 (`lang\<code>\maps\script\`, in en and pl; cs, de, hu and ru use the game's own) differ from each other and from the
@@ -250,8 +273,8 @@ does - one number - refuses the match. Code that cannot be read into instruction
 agrees only with the same bytes. The step's hash takes the code the same way (section 9).
 
 What the strings' absence leaves open (checked 2026-12-10). The files' own hashes are still compared as bytes,
-strings and all: every `maps\script\*.lgc` of the game's own (the language-blind ones and the four files' own
-versions), the map's script and the mods' scripts. Only the packs' copies are compared through the logic alone, and
+strings and all: the game's own scripts the level includes (the language-blind ones and the four files' own
+versions; every `maps\script\*.lgc` until protocol 10), the map's script and the mods' scripts. Only the packs' copies are compared through the logic alone, and
 there are four: `constants.lgc`, `debug_functions.lgc`, `menuend.lgc` and `trainstactfunctions.lgc`, in `lang\en`
 and `lang\pl`. In them a string's text steers nothing before a match's end:
 - `constants.lgc` has none in its code (an `#include` path is compiled in, not kept as a string);
@@ -571,8 +594,9 @@ A match ends with a result (section 8), when the other player leaves (it says so
 connection does not come back (section 12), when a packet breaks the rules (section 6) or when the handshake
 disagrees. A match started from the menu then starts the game again at
 the MULTIPLAYER page with how it ended: "You won the match.", "You lost the match.", "The match ended in a draw.",
-"You left the match.", "The other player left the match.", "The connection to the other player was lost."
-(translated by the language pack, `Lan*` keys in `[Editor]`), or the reason in English. A match started by hand ends with a message box.
+"You left the match.", "The other player left the match.", "The connection to the other player was lost.",
+"The other player has another version of OpenLocoland." (translated by the language pack, `Lan*` keys in
+`[Editor]`), the words of the files that differ (section 13), or the reason in English. A match started by hand ends with a message box.
 
 ## 12. A connection lost in the middle of a match
 
@@ -646,3 +670,98 @@ failed try ("did not get out, not counted" when so), `RESUME mine need .. next .
 and `RESUMED step <n> after <ms>`. Tests: `LOCOFIX_MP_DROPTEST=<step>` closes the connection on this side at that
 step (`<step>+<step>` at each of them); `<step>,1` sends a `BYE` there instead; `LOCOFIX_MP_DROPPROOF=1` makes the
 joiner break its next connection made again once, after its proof and before the host's.
+
+## 13. Which files differ
+
+Two games refused each other only with hashes ("maps\script 452ac69d vs 3d849af2, the script's logic ...", the
+Discord report "Unable to connect", 2026-12-16), after both had started into the match and come back - twice - and
+nobody could tell from it which file, whose, or why: it was two clean copies, one built from the Russian Steam depot
+(changes.md 354). Since changes.md 355 the games compare the files a match reads before the match where they can,
+name the files that differ, say whose copy changed them and what to do, and keep it for a problem report.
+
+**What is compared.** One table for what a match reads and what it does not (`mp_files.cpp`'s groups; "menu":
+`lan.cpp`'s FILES before READY; "Hello": `mp.cpp make_hello`):
+
+| What | Before (OL-LAN 5, Hello 9) | Now (OL-LAN 6, Hello 10) | Can it part the simulation |
+|---|---|---|---|
+| LocoFix.dll, Locoland.exe | menu (HELLO's version), Hello | the same; the versions' names told | yes: the code |
+| `objects.res` | Hello | menu and Hello (`objects`) | yes: the types |
+| the merged mods' files (`mods\.merged\`: `objects.res`, `numbers.tsv`, the icon atlases) | Hello, with every file of the folder | menu and Hello (`mods`), without `shiftb_mods<n>.txt` | yes: the types and their numbers |
+| `shiftb_mods<n>.txt` (the developer list's pages of the mods) | Hello (in the mods' sum) | not compared | no: a text page, written in the player's language when first opened (`mods.cpp`) - two games of the same mods parted by it |
+| the mods' scripts joined for the level (`mods\.merged\scripts\`) | Hello (in the mods' sum) | Hello alone (`mods_scripts`): written at the level's load | yes |
+| the mods in use, one by one | - | named only (`modlist`: each mod's folder and the hash of its files) | through the merged files |
+| mods not in use (off, the launcher's box) | - | - | no: not read |
+| the map, its script | menu (SETTINGS' map hash), Hello | the same, and their lists (`map`) | yes |
+| the map's ground picture (`<map>.vid`) | Hello (the pictures) | menu (`map`) and Hello | yes: heights |
+| the map's `.band`, `.lakes` | - | - | no: the editor's alone, the game reads neither (formats.md "Map files") |
+| the mission's texts (`brief.txt`, `objectives.txt`, `win.txt` ...) | - | - | no: shown only |
+| the scripts the level includes | Hello: every `maps\script\*.lgc`, nothing outside `maps\script` | menu and Hello (`scripts`): the map's script's includes, followed through (`script_closure`) | yes |
+| a script of `maps\script` no level includes | Hello | not compared | no: the compiler never reads it |
+| a script outside `maps\script` the map's script includes | - (the logic only) | compared | yes |
+| the language pack's copies of the scripts | the logic only | the logic only; listed when the logic differs, to tell whose pack is changed | yes, through the logic |
+| the script's logic | Hello | Hello alone: known when the level is compiled | yes |
+| the pictures of the world's types | Hello | Hello alone: the level's types | yes |
+| music, sounds, fonts, `strings.ini`, menus' texts | - | - | no: view |
+| the launcher's Cheats, All missions | - | - | no: a match's scripts get the "off" files whatever they say (`options.cpp`) |
+| the registry's `Mods` | through the mods' sum | the same | yes, compared |
+| the registry's `Cores`, `MergedShadows`, `MinimapSize`, `InterfaceScale`, the screen | - | - | no: the editor's and the drawing's threads, the view |
+| `OpenLocoland.json` | - | - | no: only the internet's servers (`wormholeServers`) |
+| the seed, the money, the speed | Hello | the same (the host's) | yes |
+
+The set of scripts is made from the files themselves, so the menu makes the same one before the level as the match's
+Hello: the map's `.lgc`, then every `#include "<path>"` in it and in the files it names - the game folder's file
+and the language pack's copy -, and beside a name the files LocoFix may open in its place (`<name>_on.lgc`: `pvp`
+in a match, a whole's kind, the Cheats and All missions ones too; `<name>_beside.lgc`: the citadel beside the
+authors' own, `wholes.cpp`). Comments and `#ifdef` blocks are not told apart:
+the set is never smaller than what the compiler reads, only larger - more compared, never less. A path out of the
+game folder is compared by its name alone. Nothing that reaches the simulation is compared less than before: the
+script's logic still covers all the compiled code. Doubtful, and kept strict: the scripts' bytes (comments and
+texts the logic leaves out), every `#ifdef` branch, the mods' icon atlases (the interface's pictures).
+
+**Each file's state.** `build.py` (and so Setup) writes `logs\installed.tsv`: every file it put in that a match
+compares - `objects.res`, the scripts (the language packs' copies too), the maps and the pictures - with its size
+and the first 16 hex digits of its SHA-256. A file's state is "as installed" (`i`), "changed since" (`c`), "not one
+of the install's" (`x`), or `?` without the list (a game built before it). A mod is always `x`: the player's.
+
+**Before the match** (`lan.cpp`, section 2): after SETTINGS the joiner sends its FILES summary - its edition and
+language (told, for the log), then the summed hashes of the scripts, the map, `objects.res` and the mods -, the
+host its own. Where a sum differs, each sends the lists of those groups (the mods one by one beside the mods'
+files): on a local network `LIST <n>` and n records of at most 496 bytes (at most 160), through the internet one
+message of at most 6000 bytes in the meeting's phase 1 (the joiner's) and 2 (the host's). Both name the files: the
+joiner's page says it and the joining ends, the host's page notes it and the hosting goes on (through the internet
+the code is spent: a new one). The match's Hello stays the last check: the pictures and the script's logic can only
+be known there.
+
+**At the match** (`mp.cpp files_differ`): Hellos of the same game whose files differ make both send the lists of
+the groups that differ - a record `MPFL` with the count of parts (at most 64), then each part, `MPFP` and at most
+3500 bytes of text, 40000 in all (both send before they read: the connection holds that much) - and both read the
+other's. The pictures' list is the world's types' image files; the script's logic lists the language pack's
+copies. The game then starts again at the MULTIPLAYER page with "The two games are not the same." on its command
+line and the page's words in `logs\mp-last-refusal.txt` (the command line takes ASCII only; the words are in the
+pack's language). Two games of different protocols, or of another LocoFix.dll or Locoland.exe, say "The other
+player has another version of OpenLocoland." without lists. A list that does not come in time ends the match on
+the handshake's wait, as before.
+
+**The lists on the wire** (`mp_files.h`): printable ASCII, tokens apart by a space; `G:<group>:<n>:<total>` and n
+entries `<name>:<size>:<hash>:<state>` - the name lower case, `%XX` for `%`, `:`, the space and every byte outside
+0x21-0x7e, at most 120 bytes (a longer one is sent cut: both sides cut alike); the size in decimal, the FNV-1a 32 in
+8 hex digits, the state one of `i c x ?`. A sender out of room sends a part, the header says how much: the other
+side then names no file "only here" that may be among the ones not sent. The other side's text is untrusted
+(`parse`): nothing of it is taken unless all of it is one - a known group once, at most 1024 entries a group and 2048
+in all, 200000 bytes, every field of its kind and length, no name twice in a group, no control byte in a name. Its
+names are only compared, shown and logged, never opened, never a path of this machine.
+
+**The words** (`mp_files.h words_for`, the pack's `Mp*` keys in `[Editor]`): what differs, whose and the first
+three names ("The other player's game has changed scripts: maps\script\train.lgc and 2 more."), the likely cause,
+what to do. Whose: a side's file changed since the install or not one of it makes that side's copy changed; a file
+of the install one side has and the other lacks, the other's (it lost it); both as installed and still different -
+two clean copies of one version that differ, the game's fault - says so and asks for a problem report, never
+blaming the player. The mods: only here, only there, in another version, by their folders. On the page (five lines
+of 44 characters, `LanText` 10-12 and 21-22) the first sentence always, then what to do and the cause while they fit
+(`fit`); the log and `logs\mp-refusals.txt` get every file with both sides' sizes, hashes and states, and the
+editions and languages of both. After a refusal the page has a row MAKE A PROBLEM REPORT (`LanReport`, 192;
+setup.md "Problem reports"), until a match starts - the joiner's pages and the host's waiting page alike (there
+below CANCEL, or in place of the waiting line when three addresses fill the page): the fault may be the host's copy.
+
+Not checked in the game yet (2026-12-16): the menu's exchange on a local network and through the internet, the
+match's, the words on the page in each language, the report's zip; the rig's jobs are in changes.md 355.

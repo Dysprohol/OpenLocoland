@@ -66,8 +66,11 @@ public:
     // The key from the code (CPace) and the first encrypted message each way. wait_ms: how long the other side's
     // first message may take (0: until cancel()). their_game: the other side's version of the game.
     bool agree(const std::string& code, const std::string& game, unsigned wait_ms, std::string& their_game);
-    bool send(const std::string& line);                       // the application's message, one each way (phase 0)
-    bool receive(std::string& line, unsigned wait_ms);
+    // The application's messages, one each way of each phase: 0 a line of at most 512 bytes (lan.cpp's SETTINGS, its
+    // answer), 1 and 2 at most MAX_LIST (the files' summary and lists, lan.cpp).
+    static constexpr size_t MAX_LIST = 6200;
+    bool send(const std::string& line, int phase = 0);
+    bool receive(std::string& line, unsigned wait_ms, int phase = 0);
     void subkey(const std::string& purpose, uint8_t out[32]);   // of the agreed key
     void leave(bool happy);    // the nameplate released, the mailbox closed, the connection ended
     void cancel();             // from any thread: ends a step that waits

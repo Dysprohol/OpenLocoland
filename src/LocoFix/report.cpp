@@ -46,6 +46,7 @@ std::wstring launcher_text(const char* key, const wchar_t* fallback);   // langu
 void add_launcher_relabel(void (*relabel)(HWND dialog));                // language.cpp
 std::string language_code();                                            // language.cpp
 bool crashed_last_run();                                                // locofix.cpp
+std::string mp_files_report();                                          // mp_files.cpp: what a match compares, as this copy has it
 
 namespace {
 
@@ -620,7 +621,7 @@ std::string url_encode(const std::string& utf8) {
 // The text of the GitHub issue: what to write, and the facts that are no one's personal data. `desync`: a network
 // match's desync (mp.cpp's facts: the side, the map, the turn and step, the two hashes) - the issue asks for both
 // players' zips.
-std::wstring issue_url(const std::string& zip_name, const std::string& desync = {}) {
+std::wstring issue_url(const std::string& zip_name, const std::string& desync = {}, bool refusal = false) {
     std::string edition, code;
     read_edition(edition, code);
     using RtlGetVersion_t = LONG(WINAPI*)(OSVERSIONINFOW*);
@@ -630,7 +631,13 @@ std::wstring issue_url(const std::string& zip_name, const std::string& desync = 
     DWORD api = 0;
     reg_dword(HKEY_CURRENT_USER, REG_KEY, "GraphicsApi", api);
     const std::string ask =
-        desync.empty()
+        refusal
+            ? format("**Multiplayer: the two games are not the same** - the match was refused.\n\n"
+                     "**Did either player change, copy or add anything in the game's folder** (a mod, a map, scripts)?\n\n\n"
+                     "Please attach the zips of BOTH players to this one issue - each makes one with MAKE A PROBLEM REPORT "
+                     "on the MULTIPLAYER page (OpenLocoland-mp-report-...). This one: %s\n\n",
+                     zip_name.c_str())
+        : desync.empty()
             ? format("**What happened** (and what you expected instead):\n\n\n"
                      "**How to make it happen again** (the mission or map, the steps):\n\n\n"
                      "Please attach the zip from your desktop: %s\n\n",
@@ -644,7 +651,8 @@ std::wstring issue_url(const std::string& zip_name, const std::string& desync = 
         "---\n%sOpenLocoland: %s\nGame: %s\nWindows: %lu.%lu.%lu\nGraphics cards: %s\nGraphics: %s\n",
         desync.c_str(), LOCOFIX_VERSION, code.empty() ? "not recorded" : code.c_str(), os.dwMajorVersion, os.dwMinorVersion,
         os.dwBuildNumber, g_card.empty() ? "?" : g_card.c_str(), api == 1 ? "DirectX 11" : api == 2 ? "DirectX 12" : api == 3 ? "LocoFixDraw (test)" : "Automatic");
-    const std::string url = std::string("?title=") + (desync.empty() ? "" : "Multiplayer%20desync") + "&body=" + url_encode(body);
+    const char* title = refusal ? "Multiplayer%3A%20the%20games%20are%20not%20the%20same" : desync.empty() ? "" : "Multiplayer%20desync";
+    const std::string url = std::string("?title=") + title + "&body=" + url_encode(body);
     std::wstring w = NEW_ISSUE_URL;
     for (char c : url) w += static_cast<wchar_t>(static_cast<unsigned char>(c));
     return w;
@@ -677,8 +685,9 @@ void show_in_folder(const std::wstring& file) {
 }
 
 // The network lines of a log (lan.cpp's "lan:", mp.cpp's "mp:", restart.cpp's "restart:") with every IPv4 address
-// written <address>: a match over the internet would put the other player's address in a public report.
-std::string mask_addresses(const std::string& text) {
+// written <address>: a match over the internet would put the other player's address in a public report. `all`:
+// every line (the match's own logs, mp.txt and its earlier ones, which are network lines throughout).
+std::string mask_addresses(const std::string& text, bool all = false) {
     std::string out;
     out.reserve(text.size());
     for (size_t start = 0; start < text.size();) {
@@ -686,7 +695,7 @@ std::string mask_addresses(const std::string& text) {
         end = end == std::string::npos ? text.size() : end + 1;
         const std::string line = text.substr(start, end - start);
         start = end;
-        if (line.find("lan: ") == std::string::npos && line.find("mp: ") == std::string::npos &&
+        if (!all && line.find("lan: ") == std::string::npos && line.find("mp: ") == std::string::npos &&
             line.find("restart: ") == std::string::npos) {
             out += line;
             continue;
@@ -765,14 +774,23 @@ std::vector<std::pair<std::string, std::string>> report_files(const std::vector<
     std::vector<std::string> names = {"LocoFix.log", "LocoFix-previous.log", "LocoFix-crash.log", "error.log"};
     for (const std::string& dated : dated_error_logs()) names.push_back(dated);
     for (const char* n : {"install.log", "edition.txt", "edition-report.tsv", "mods.txt"}) names.push_back(n);   // mods.txt: mods.cpp
-    names.insert(names.end(), more.begin(), more.end());
+    // the network matches: the last three matches' logs (mp.cpp keeps mp-1.txt and mp-2.txt), the refusals of files
+    // with both sides' lists (mp_files.cpp), never the players' chat or an address
+    for (const char* n : {"mp.txt", "mp-1.txt", "mp-2.txt", "mp-refusals.txt"}) names.push_back(n);
+    for (const std::string& m : more)
+        if (std::find(names.begin(), names.end(), m) == names.end()) names.push_back(m);
     for (const std::string& name : names) {
         if (GetFileAttributesA((logs + name).c_str()) == INVALID_FILE_ATTRIBUTES) continue;
         bool cut = false;
         std::string text = read_file(logs + name, MAX_FILE_BYTES, &cut);
         if (cut) text = "[... the beginning left out: the last 4 MB of the file follow ...]\r\n" + text;
-        files.emplace_back(name, mask_addresses(patch::mask_user(text)));
+        const bool match_log = name == "mp.txt" || name == "mp-1.txt" || name == "mp-2.txt";
+        if (match_log) text = without_chat(text);
+        files.emplace_back(name, mask_addresses(patch::mask_user(text), match_log));
     }
+    // what a network match compares, as this copy has it (mp_files.cpp): the scripts, the mods, the maps, the build's
+    // own list against the files
+    files.emplace_back("multiplayer.txt", mask_addresses(patch::mask_user(mp_files_report())));
     return files;
 }
 
@@ -1035,6 +1053,38 @@ void desync_report(bool hosting, const std::string& facts, const std::wstring& e
     const bool open = MessageBoxW(nullptr, text.c_str(), L"OpenLocoland",
                                   MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2 | MB_TOPMOST | MB_SETFOREGROUND) == IDYES;
     answered(nullptr, open, path, url);
+}
+
+// The MULTIPLAYER page's MAKE A PROBLEM REPORT, after a refusal of files (lan.cpp LanReport): the problem report as
+// OpenLocoland-mp-report-<date>.zip on the desktop (report_files: the matches' logs, the refusals with both sides'
+// lists, multiplayer.txt), the question about GitHub's page - its text the last refusal's detail, in English, and a
+// request for both players' zips - and the zip's folder. Nothing is sent by itself.
+void mp_problem_report() {
+    std::string zip_name;
+    DWORD error = 0;
+    HWND owner = GetActiveWindow();
+    const std::wstring path = write_zip(report_files(), "OpenLocoland-mp-report", zip_name, error);
+    if (path.empty()) {
+        std::wstring failed = text_of("report_failed", L"The report could not be written to the desktop (error %1).");
+        const size_t mark = failed.find(L"%1");
+        if (mark != std::wstring::npos) failed.replace(mark, 2, std::to_wstring(error));
+        MessageBoxW(owner, failed.c_str(), L"OpenLocoland", MB_OK | MB_ICONWARNING | MB_SETFOREGROUND);
+        return;
+    }
+    // the last refusal of logs\mp-refusals.txt (mp_files.cpp): game files, editions, languages - no address, no name of a
+    // person; only its ASCII lines' text (the page's words are in the pack's code page)
+    std::string refusals = read_file(patch::log_folder() + "mp-refusals.txt", 1u << 20);
+    const size_t last = refusals.rfind("==== ");
+    std::string facts = last == std::string::npos ? std::string("No refusal recorded.\n") : refusals.substr(last);
+    facts.erase(std::remove(facts.begin(), facts.end(), '\r'), facts.end());
+    if (facts.size() > 1500) facts = facts.substr(0, 1500) + "\n...";
+    for (char& c : facts)
+        if ((static_cast<unsigned char>(c) < 0x20 && c != '\n') || static_cast<unsigned char>(c) > 0x7e) c = '?';
+    const std::wstring url = issue_url(zip_name, "```\n" + facts + "\n```\n", true);
+    patch::log("report: GitHub's page asked about: %ls", url.c_str());
+    const bool open = MessageBoxW(owner, report_question_text(zip_name).c_str(), L"OpenLocoland",
+                                  MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2 | MB_SETFOREGROUND) == IDYES;
+    answered(owner, open, path, url);
 }
 
 // At the start of LocoFix.log (locofix.cpp, before the exe is looked at).

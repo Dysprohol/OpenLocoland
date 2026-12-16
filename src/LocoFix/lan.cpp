@@ -35,6 +35,8 @@
 //   extern LanJoinNet(string code, int server) 149; // JOIN GAME through the internet; 0: LanText(0) says why
 //   extern LanCopyCode() 78;                        // the game server's name and the join code on the clipboard, a
 //                                                   // line each, with a note to the player
+//   extern LanReport() 192;                         // after a refusal of files (LanText(20) "1"): the problem
+//                                                   // report's zip and question (report.cpp mp_problem_report)
 //
 // A match through the internet: neither game listens. The host's game takes a code
 // from a magic-wormhole Mailbox server ("7/K3XM/9TQ4/H7WB": the server's number and twelve random signs of the game's,
@@ -63,7 +65,9 @@
 #include "editor_text.h"
 #include "game_loop.h"
 #include "lan_auth.h"
+#include "mp_files.h"
 #include "patch.h"
+#include "version_text.h"
 #include "cpace.h"
 #include "wormhole.h"
 #include "wormhole_key.h"
@@ -89,10 +93,47 @@ std::string mp_game_version();                       // mp.cpp: this build (Loco
 std::string mp_map_hash(const std::string& map);     // mp.cpp: the map and its script, as the handshake has them
 bool restart_args(const std::string& args);          // restart.cpp: the game again with these switches
 void mp_enable_dep();                                // mp.cpp: DEP for this process, before the first socket
+std::string language_code();                         // language.cpp
+// mp_files.cpp: the files the match compares, by name
+uint32_t mp_group_hash(const mp_files::Group& g);
+void mp_group_states(mp_files::Group& g);
+mp_files::Group mp_script_group(const std::string& map);
+mp_files::Group mp_map_group(const std::string& map);
+mp_files::Group mp_objects_group();
+mp_files::Group mp_mods_group();
+mp_files::Group mp_modlist_group();
+std::string mp_edition_code();
+void mp_record_refusal(const std::string& where, const std::string& detail, const std::string& page);
+std::string mp_last_refusal(bool forget);
+void mp_refusal_words(const std::vector<mp_files::Group>& mine, const std::vector<mp_files::Group>& theirs, size_t width, size_t lines,
+                      std::string& page, std::string& detail);
+void mp_problem_report();                            // report.cpp: the MULTIPLAYER page's MAKE A PROBLEM REPORT
 
 namespace {
 
 lan_auth::LogGate g_stranger_log;   // the host's lines about who came, a few a second (lan_auth.h)
+// A refusal of files happened (in this menu, or the match the game came back from): the page offers the problem
+// report (LanText(20), MAKE A PROBLEM REPORT) until a match starts.
+std::atomic<bool> g_report_offer{false};
+constexpr const char* PROTOCOL = "6";   // OL-LAN: 5 the key from CPace; 6 the version's name in HELLO and ERROR version,
+                                        // the files' summary and lists before READY
+
+// This game's version as a word of HELLO and of ERROR version: OpenLocoland's name for it (v0.2.15-beta.2), what the
+// other player is told - letters, digits and . - + only.
+std::string version_name() {
+    std::string v;
+    for (char c : std::string(LOCOFIX_VERSION))
+        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '-' || c == '+') v += c;
+    if (v.size() > 32) v.resize(32);
+    return v.empty() ? "?" : v;
+}
+bool version_word(const std::string& v) {   // the other game's, checked before it is shown
+    if (v.empty() || v.size() > 32) return false;
+    for (char c : v)
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '-' || c == '+' || c == '?'))
+            return false;
+    return true;
+}
 
 // LanState()
 enum State {
@@ -109,7 +150,7 @@ enum Text {
     TEXT_MAP = 6,         // the game's map, its title
     TEXT_SPEED = 7,       // the game's speed, "1.3"
     TEXT_RESULT = 9,      // how the last match ended (--mp-back), "" when the game did not come from one
-    TEXT_LINE = 10,       // 10-12: the message (or the last match's end) in lines of the page, capitals
+    TEXT_LINE = 10,       // 10-12 (and 21-22): the message (or the last match's end) in lines of the page, capitals
     TEXT_WHITE = 13,      // the menu font's switch to white (ESC 07, Text_Draw), to put before a text: the row chosen
     TEXT_MONEY = 14,      // the game's money at the start, "1000"
     TEXT_ADDRESS2 = 15,
@@ -117,6 +158,9 @@ enum Text {
     TEXT_HIDDEN = 17,     // how many more addresses the page does not show ("" none): "+ 2 OTHER INTERFACES"
     TEXT_HIDDEN_FORM = 18,   // the form of the word after that number: "1", "2" (2-4, 22-24 ...) or "5" (the rest)
     TEXT_NET = 19,        // "1" when the game under way is one through the internet (TEXT_ADDRESS is then its code)
+    TEXT_REPORT = 20,     // "1" when a refusal of files can be reported (the page's MAKE A PROBLEM REPORT, LanReport)
+    TEXT_LINE4 = 21,      // the message's fourth and fifth lines (after TEXT_LINE's three)
+    TEXT_LINE5 = 22,
     // The game servers of a match through the internet (wormhole.h server_list), 100 + 10 * place (from 0) + what:
     // 0 the name ("" no such place), 3 the relay's ping ("38 MS", "..." while it is measured, "---" when the relay
     // did not answer). Asking for a ping is what measures it (ping_text): the menu asks for the chosen server's only.
@@ -433,13 +477,136 @@ void timeouts(SOCKET s) {
     setsockopt(s, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&nodelay), sizeof nodelay);
 }
 
+// ---- the files, before the match (protocol 6; docs/dev/lockstep-design.md "Which files differ") ----
+//
+// The two games compare in the menu what the match's Hello will compare and the menu can read without the level:
+// the scripts the map's level includes, the map's own files, objects.res, the mods merged in use. Each sends its
+// summed hashes on a line (FILES <edition> <language> <scripts> <map> <objects> <mods>, the joiner's first); when
+// they differ, each sends the lists of the groups that differ (mp_files.h; the joiner's first) and both name the
+// files: the joiner's page says it, the host's notes it and goes on waiting. Only what agrees goes on to READY - the
+// match's own check (its Hello) stays the last word: the pictures and the script's logic can only be known there.
+
+struct MyFiles {
+    std::string edition, language;
+    std::vector<mp_files::Group> groups;   // scripts, map, objects, mods (the mods one by one only when listed: lists_of)
+};
+constexpr const char* DECIDING[] = {"scripts", "map", "objects", "mods"};   // the summary's order
+constexpr size_t LIST_ROOM_LAN = 60000, LIST_ROOM_NET = 6000;   // the lists' text: records of the menu, a meeting's message
+constexpr unsigned MAX_LIST_RECORDS = 160;
+
+MyFiles my_files(const std::string& map) {
+    MyFiles f;
+    f.edition = mp_edition_code();
+    f.language = mp_files::lower(language_code());
+    f.groups = {mp_script_group(map), mp_map_group(map), mp_objects_group(), mp_mods_group()};
+    return f;
+}
+const mp_files::Group* group_of(const MyFiles& f, const std::string& id) {
+    for (const mp_files::Group& g : f.groups)
+        if (g.id == id) return &g;
+    return nullptr;
+}
+std::string summary_line(const MyFiles& f) {
+    std::string s = "FILES " + f.edition + " " + (f.language.empty() ? "?" : f.language);
+    for (const char* id : DECIDING) {
+        char t[16];
+        std::snprintf(t, sizeof t, " %08x", static_cast<unsigned>(mp_group_hash(*group_of(f, id))));
+        s += t;
+    }
+    return s;
+}
+struct Summary {
+    std::string edition, language;
+    std::vector<std::string> hashes;
+};
+bool token_ok(const std::string& t) {   // an edition's or a language's code as the other game tells it
+    if (t.empty() || t.size() > 16) return false;
+    for (char c : t)
+        if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '?')) return false;
+    return true;
+}
+bool read_summary(const std::string& line, Summary& s) {
+    const std::vector<std::string> w = words(line, 8);
+    if (w.size() != 7 || w[0] != "FILES" || !token_ok(w[1]) || !token_ok(w[2])) return false;
+    s.edition = w[1], s.language = w[2];
+    s.hashes.assign(w.begin() + 3, w.end());
+    for (const std::string& h : s.hashes) {
+        uint8_t b[4];
+        if (h.size() != 8 || !lan_auth::unhex(h, b, 4)) return false;
+    }
+    return true;
+}
+// The groups whose sums differ (with the mods one by one when the mods do, for the words).
+std::vector<std::string> differing(const MyFiles& mine, const Summary& theirs) {
+    const std::vector<std::string> w = words(summary_line(mine), 8);
+    std::vector<std::string> out;
+    for (size_t i = 0; i < 4; ++i)
+        if (w[3 + i] != theirs.hashes[i]) out.push_back(DECIDING[i]);
+    if (std::find(out.begin(), out.end(), "mods") != out.end()) out.push_back("modlist");
+    return out;
+}
+// The lists of these groups, with their states (a state reads the file again: only now), as text of `room` bytes.
+std::vector<mp_files::Group> lists_of(const MyFiles& f, const std::vector<std::string>& ids) {
+    std::vector<mp_files::Group> out;
+    for (const std::string& id : ids)
+        if (id == "modlist") {   // each mod's files read: only now
+            out.push_back(mp_modlist_group());
+        } else if (const mp_files::Group* g = group_of(f, id)) {
+            out.push_back(*g);
+            mp_group_states(out.back());
+        }
+    return out;
+}
+// The words of a refusal for the page, the detail kept for the problem report (mp_record_refusal).
+std::string refusal(const MyFiles& mine, const std::vector<mp_files::Group>& lists, const std::string& their_text, const Summary& theirs,
+                    const char* where, const std::string& map) {
+    std::vector<mp_files::Group> other;
+    std::string why;
+    if (!mp_files::parse(their_text, other, &why)) {
+        patch::log("lan: the other game's lists of files are not ones (%s) - left out", why.c_str());
+        other.clear();
+    }
+    std::string page, detail;
+    mp_refusal_words(lists, other, PAGE_WIDTH, mp_files::PAGE_LINES, page, detail);
+    const std::string head = std::string(where) + " the match on " + map + "\r\n  this game: edition " + mine.edition + ", language " +
+                             mine.language + "; the other: edition " + theirs.edition + ", language " + theirs.language + "\r\n";
+    mp_record_refusal("the menu", head + detail, page);
+    patch::log("lan: the two games are not the same - %s\n%s", where, detail.c_str());
+    g_report_offer = true;
+    return page;
+}
+// The lists on the menu's connection: LIST <n>, then n records of the text.
+bool send_lists(SOCKET s, lan_auth::Channel& ch, const std::string& text) {
+    const std::vector<std::string> parts = mp_files::pieces(text, MAX_LINE - 16);
+    if (!send_record(s, ch, "LIST " + std::to_string(parts.size()))) return false;
+    for (const std::string& p : parts)
+        if (!send_record(s, ch, p)) return false;
+    return true;
+}
+bool read_lists(SOCKET s, lan_auth::Channel& ch, const lan_auth::Deadline& by, std::string& text) {
+    std::string line;
+    if (!read_record(s, ch, line, by)) return false;
+    const std::vector<std::string> w = words(line, 3);
+    if (w.size() != 2 || w[0] != "LIST" || w[1].empty() || w[1].size() > 3) return false;
+    for (char c : w[1])
+        if (c < '0' || c > '9') return false;
+    const unsigned n = static_cast<unsigned>(std::atoi(w[1].c_str()));
+    if (n > MAX_LIST_RECORDS) return false;
+    text.clear();
+    for (unsigned i = 0; i < n; ++i) {
+        if (!read_record(s, ch, line, by)) return false;
+        text += (text.empty() ? "" : " ") + line;
+    }
+    return true;
+}
+
 // ---- the host ----
 
 // One joiner on c, the protocol of docs/dev/lockstep-design.md section 2. True: the match is agreed (g.key, g.seed set) -
 // by the first joiner to finish, when several are in their handshakes (host_joiner below). The joiner's HELLO must
 // come within HELLO_MS of the accept (lan_auth::FIRST_MS from an address that proved the password before), the whole
 // handshake within HANDSHAKE_MS.
-bool host_one(Game& g, SOCKET c, const std::string& password, const Map& map, const std::string& from) {
+bool host_one(Game& g, SOCKET c, const std::string& password, const Map& map, const MyFiles& files, const std::string& from) {
     DWORD hello_ms;
     {
         std::lock_guard<std::mutex> l(g.mu);
@@ -451,16 +618,17 @@ bool host_one(Game& g, SOCKET c, const std::string& password, const Map& map, co
         g_stranger_log.say(patch::log, "lan: %s sent no HELLO of the game within %u s - disconnected", from.c_str(), hello_ms / 1000);
         return false;
     }
-    std::vector<std::string> w = words(line, 5);
+    std::vector<std::string> w = words(line, 6);
     if (w.size() < 4 || w[0] != "HELLO" || w[1] != "OL-LAN") return false;   // not our game: no word
-    if (w[2] != "5") {
+    if (w[2] != PROTOCOL) {   // an older game reads this line as it always did: another version
         send_line(c, "ERROR protocol");
         g.note(std::string(ui_text("LanTheirProtocol", "A player came with another version of the game: ")) + from);
         return false;
     }
-    if (w[3] != mp_game_version()) {
-        send_line(c, "ERROR version");
-        g.note(std::string(ui_text("LanTheirVersion", "A player came with another version of the game: ")) + from);
+    if (w[3] != mp_game_version()) {   // this game's version's name after the word: the joiner's page says both
+        send_line(c, "ERROR version " + version_name());
+        const std::string theirs = w.size() == 6 && version_word(w[5]) ? w[5] : "?";
+        g.note(std::string(ui_text("LanTheirVersion", "A player came with another version of the game: ")) + from + " (" + theirs + ")");
         return false;
     }
     // The key from the password: the session's id is the joiner's nonce and ours, our CPace message goes with our
@@ -472,7 +640,8 @@ bool host_one(Game& g, SOCKET c, const std::string& password, const Map& map, co
         ~Wipe() { SecureZeroMemory(a, 32); }
     } wipe{key};
     cpace::Side pake;
-    if (w.size() != 5 || !lan_auth::unhex(w[4], nj, sizeof nj) || !lan_auth::random(random, sizeof random) || !lan_auth::random(nh, sizeof nh))
+    if (w.size() != 6 || !version_word(w[5]) || !lan_auth::unhex(w[4], nj, sizeof nj) || !lan_auth::random(random, sizeof random) ||
+        !lan_auth::random(nh, sizeof nh))
         return false;   // not a HELLO of the game's
     pake.start(password, lan_auth::PAKE_ID, lan_auth::bytes(nj, sizeof nj) + lan_auth::bytes(nh, sizeof nh), random, mine);
     SecureZeroMemory(random, sizeof random);
@@ -532,10 +701,22 @@ bool host_one(Game& g, SOCKET c, const std::string& password, const Map& map, co
         if (whole.over()) g_stranger_log.say(patch::log, "lan: %s did not finish the handshake within %u s - disconnected", from.c_str(), lan_auth::HANDSHAKE_MS / 1000);
         return false;
     }
-    if (line != "READY") {
-        if (line == "ERROR map") g.note(std::string(ui_text("LanTheirMap", "The player who came does not have this map, or not the same: ")) + from);
+    if (line == "ERROR map") {
+        g.note(std::string(ui_text("LanTheirMapMissing", "The player who came does not have this map: ")) + from);
         return false;
     }
+    // the files (protocol 6): the joiner's summary, ours back; where they differ, its lists, then ours, and the words
+    Summary their_files;
+    if (!read_summary(line, their_files) || !send_record(c, ch, summary_line(files))) return false;
+    const std::vector<std::string> ids = differing(files, their_files);
+    if (!ids.empty()) {
+        std::string their_text;
+        const std::vector<mp_files::Group> lists = lists_of(files, ids);
+        if (!read_lists(c, ch, whole, their_text) || !send_lists(c, ch, mp_files::encode(lists, LIST_ROOM_LAN))) their_text.clear();
+        g.note(refusal(files, lists, their_text, their_files, "the menu, hosting:", map.path));
+        return false;
+    }
+    if (!read_record(c, ch, line, whole) || line != "READY") return false;
     {   // the first to come this far is the match: it is told GO, a later one that another was quicker
         std::unique_lock<std::mutex> l(g.mu);
         if (g.closing || g.state == LAN_FAILED) return false;   // stopped, or ended by wrong passwords
@@ -570,6 +751,7 @@ bool host_one(Game& g, SOCKET c, const std::string& password, const Map& map, co
 struct HostKeys {
     std::string password;   // every joiner's CPace is made with it
     Map map;
+    MyFiles files;          // the hosting's files as the joiners' summaries are compared with (my_files, once)
     ~HostKeys() { if (!password.empty()) SecureZeroMemory(&password[0], password.size()); }
 };
 
@@ -578,7 +760,7 @@ struct HostKeys {
 // again, or sends slowly, keeps nobody else out.
 void host_joiner(std::shared_ptr<Game> gp, std::shared_ptr<HostKeys> k, SOCKET c, std::string ip) {
     Game& g = *gp;
-    if (!g.closing) host_one(g, c, k->password, k->map, ip);
+    if (!g.closing) host_one(g, c, k->password, k->map, k->files, ip);
     {
         std::lock_guard<std::mutex> l(g.mu);
         g.conns.erase(std::remove_if(g.conns.begin(), g.conns.end(), [c](const Game::Pending& p) { return p.s == c; }), g.conns.end());
@@ -619,6 +801,7 @@ void run_host(std::shared_ptr<Game> gp) {
     keys->password = password;
     wipe(password);
     keys->map = maps[mi];
+    keys->files = my_files(maps[mi].path);
     DWORD refused_said = GetTickCount() - 10000;
     while (!g.closing) {
         {
@@ -720,12 +903,24 @@ void run_join(std::shared_ptr<Game> gp) {
     SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     g.hold(s);
     const bool connected = !g.closing && connect(s, res->ai_addr, static_cast<int>(res->ai_addrlen)) == 0;
+    const int connect_error = connected ? 0 : WSAGetLastError();
     freeaddrinfo(res);
     struct Close {
         Game& g; SOCKET s;
         ~Close() { g.hold(INVALID_SOCKET); closesocket(s); }
     } close_it{g, s};
-    if (!connected) { failed("LanNoAnswer", "Nobody answers there - is the game hosted, the address and the port right?"); return; }
+    if (!connected) {   // why, as far as this side can tell: refused there, or nothing came back at all
+        patch::log("lan: the connection to the host failed (error %d)", connect_error);
+        if (connect_error == WSAECONNREFUSED)
+            failed("LanRefused", "The host's computer refused the connection: the game is not hosted there, or on another port.");
+        else if (connect_error == WSAETIMEDOUT || connect_error == WSAEHOSTUNREACH || connect_error == WSAENETUNREACH)
+            failed("LanNoAnswerWhy", "No answer from that address. A firewall on the host's computer may block the game (allow "
+                                     "Locoland.exe there), or the address is not reachable from here - with a VPN such as Radmin, use "
+                                     "the host's VPN address.");
+        else
+            failed("LanNoAnswer", "Nobody answers there - is the game hosted, the address and the port right?");
+        return;
+    }
     timeouts(s);
     std::string line;
     uint8_t random[cpace::RANDOM], mine[cpace::MESSAGE], theirs[cpace::MESSAGE], nj[cpace::NONCE], nh[cpace::NONCE], key[32], pj[32], expect[32], ph[32];
@@ -738,9 +933,18 @@ void run_join(std::shared_ptr<Game> gp) {
     cpace::Side pake;
     if (!lan_auth::random(random, sizeof random) || !lan_auth::random(nj, sizeof nj)) { failed("LanNoRandom", "No random numbers from the system."); return; }
     // an older host took one joiner at a time and could be busy with another (lan_auth::HANDSHAKE_MS at most)
-    if (!send_line(s, "HELLO OL-LAN 5 " + version + " " + lan_auth::hex(nj, sizeof nj)) ||
+    if (!send_line(s, std::string("HELLO OL-LAN ") + PROTOCOL + " " + version + " " + lan_auth::hex(nj, sizeof nj) + " " + version_name()) ||
         !read_line(s, line, lan_auth::Deadline(lan_auth::HANDSHAKE_MS + READ_MS))) {
         failed("LanNotGame", "Something answers there, but not a hosted OpenLocoland game.");
+        return;
+    }
+    if (line.compare(0, 14, "ERROR version ") == 0 && version_word(line.substr(14))) {   // the host said its version's name
+        const std::string their_name = line.substr(14), my_name = version_name();
+        if (!g.closing)
+            g.set(LAN_FAILED, their_name == my_name ? mp_files::fill(ui_text("LanVersionSameName", "Both games are %1, but their LocoFix.dll or "
+                                                                             "Locoland.exe differ: run Setup of %1 again on both computers."), my_name)
+                                                    : mp_files::fill(ui_text("LanVersionNamed", "The host has OpenLocoland %1, this game %2: both "
+                                                                             "players need the same version."), their_name, my_name));
         return;
     }
     if (line == "ERROR version" || line == "ERROR protocol") { failed("LanVersion", "The host has another version of the game."); return; }
@@ -793,11 +997,32 @@ void run_join(std::shared_ptr<Game> gp) {
         failed("LanNotGame", "Something answers there, but not a hosted OpenLocoland game.");
         return;
     }
-    if (mi < 0 || mp_map_hash(maps[mi].path) != w[4]) {
+    if (mi < 0) {
         send_record(s, ch, "ERROR map");
-        failed(mi < 0 ? "LanMissingMap" : "LanMapDiffers",
-               mi < 0 ? "You do not have the game's map: " : "Your copy of the game's map is not the same as the host's: ",
-               w[5].size() <= 64 ? w[5] : std::string("?"));
+        failed("LanMissingMap", "You do not have the game's map: ", w[5].size() <= 64 ? w[5] : std::string("?"));
+        return;
+    }
+    // the files (protocol 6): our summary, the host's back; where they differ - another copy of the map too - our
+    // lists, then the host's, and the words
+    const MyFiles files = my_files(maps[mi].path);
+    Summary their_files;
+    if (!send_record(s, ch, summary_line(files)) || !read_record(s, ch, line, lan_auth::Deadline(READ_MS))) {
+        failed("LanLost", "The host closed the connection.");
+        return;
+    }
+    if (!read_summary(line, their_files)) { failed("LanNotGame", "Something answers there, but not a hosted OpenLocoland game."); return; }
+    const std::vector<std::string> ids = differing(files, their_files);
+    if (!ids.empty()) {
+        std::string their_text;
+        const std::vector<mp_files::Group> lists = lists_of(files, ids);
+        if (!send_lists(s, ch, mp_files::encode(lists, LIST_ROOM_LAN)) || !read_lists(s, ch, lan_auth::Deadline(READ_MS), their_text))
+            their_text.clear();
+        const std::string page = refusal(files, lists, their_text, their_files, "the menu, joining:", maps[mi].path);
+        if (!g.closing) g.set(LAN_FAILED, page);
+        return;
+    }
+    if (mp_map_hash(maps[mi].path) != w[4]) {   // agreed above, unless the files changed since: as before
+        failed("LanMapDiffers", "Your copy of the game's map is not the same as the host's: ", w[5].size() <= 64 ? w[5] : std::string("?"));
         return;
     }
     if (!send_record(s, ch, "READY")) { failed("LanLost", "The host closed the connection."); return; }
@@ -872,6 +1097,7 @@ void run_host_net(std::shared_ptr<Game> gp) {
     const std::vector<Map> maps = read_maps();
     if (mi < 0 || mi >= static_cast<int>(maps.size())) { g.set(LAN_FAILED, ui_text("LanNoMap", "No such map.")); return; }
     const Map& map = maps[mi];
+    const MyFiles files = my_files(map.path);
     wormhole::Server servers;
     {
         std::lock_guard<std::mutex> l(g.mu);
@@ -951,14 +1177,35 @@ void run_host_net(std::shared_ptr<Game> gp) {
             std::lock_guard<std::mutex> l(g.mu);
             speed = g.a_speed, money = g.a_money;
         }
-        // as the local network's SETTINGS, with the relay before the map (the map's path is the line's last word)
+        // as the local network's SETTINGS, with the relay before the map (the map's path is the line's last word); the
+        // files' summary beside it (phase 1). The joiner answers READY, or its own summary and (phase 1) its lists of
+        // what differs, and gets ours (phase 2).
         if (!m->send("SETTINGS " + std::to_string(seed) + " " + std::to_string(speed) + " " + std::to_string(money) + " " + mp_map_hash(map.path) +
                      " " + servers.relay + " " + map.path) ||
-            !m->receive(answer, READ_MS)) {
+            !m->send(summary_line(files), 1) || !m->receive(answer, READ_MS)) {
             if (g.closing) return;
             patch::log("lan: a meeting failed: %s", m->said().c_str());
             if (m->why() == wormhole::LOST || m->why() == wormhole::SERVER_SAID) { g.set(LAN_FAILED, meeting_text(*m, true)); return; }
             if (!again("LanNetPlayerSilent", "The player who came went silent. The code is a new one now.")) return;
+            continue;
+        }
+        Summary their_files;
+        if (answer.compare(0, 6, "FILES ") == 0 && read_summary(answer, their_files)) {
+            const std::vector<std::string> ids = differing(files, their_files);
+            const std::vector<mp_files::Group> lists = lists_of(files, ids);
+            std::string their_text;
+            if (!m->receive(their_text, READ_MS, 1) || !m->send(mp_files::encode(lists, LIST_ROOM_NET), 2)) their_text.clear();
+            const std::string page = refusal(files, lists, their_text, their_files, "the menu, hosting through the internet:", map.path);
+            if (g.closing) return;
+            if (++failed_meetings >= MAX_FAILED) {
+                patch::log("lan: %d meetings in a row failed - hosting ends", failed_meetings);
+                g.set(LAN_FAILED, page);
+                return;
+            }
+            std::lock_guard<std::mutex> l(g.mu);
+            g.message = page;
+            for (std::string& a : g.addresses) wipe(a);   // the code that was spent
+            g.addresses.assign(1, "...");
             continue;
         }
         if (answer != "READY") {
@@ -1043,11 +1290,28 @@ void run_join_net(std::shared_ptr<Game> gp) {
         failed(ui_text("LanNetRelayDiffers", "The host chose another game server. Both players must choose the same one."));
         return;
     }
-    if (mi < 0 || mp_map_hash(maps[mi].path) != w[4]) {
+    if (mi < 0) {
         m->send("ERROR map");
-        failed(std::string(mi < 0 ? ui_text("LanMissingMap", "You do not have the game's map: ")
-                                  : ui_text("LanMapDiffers", "Your copy of the game's map is not the same as the host's: ")) +
-               (w[6].size() <= 64 ? w[6] : std::string("?")));
+        failed(std::string(ui_text("LanMissingMap", "You do not have the game's map: ")) + (w[6].size() <= 64 ? w[6] : std::string("?")));
+        return;
+    }
+    // the files: the host's summary (phase 1) against ours; where they differ, our summary and lists, its lists back
+    const MyFiles files = my_files(maps[mi].path);
+    std::string their_line;
+    Summary their_files;
+    if (!m->receive(their_line, READ_MS, 1) || !read_summary(their_line, their_files)) { failed(ui_text("LanNotGame", not_game)); return; }
+    const std::vector<std::string> ids = differing(files, their_files);
+    if (!ids.empty()) {
+        const std::vector<mp_files::Group> lists = lists_of(files, ids);
+        std::string their_text;
+        if (!m->send(summary_line(files)) || !m->send(mp_files::encode(lists, LIST_ROOM_NET), 1) || !m->receive(their_text, READ_MS, 2))
+            their_text.clear();
+        failed(refusal(files, lists, their_text, their_files, "the menu, joining through the internet:", maps[mi].path));
+        return;
+    }
+    if (mp_map_hash(maps[mi].path) != w[4]) {   // agreed above, unless the files changed since
+        m->send("ERROR map");
+        failed(std::string(ui_text("LanMapDiffers", "Your copy of the game's map is not the same as the host's: ")) + (w[6].size() <= 64 ? w[6] : std::string("?")));
         return;
     }
     if (!m->send("READY")) { failed(meeting_text(*m, false)); return; }
@@ -1091,6 +1355,13 @@ std::string result_text() {
     };
     for (const auto& e : ends)
         if (g_result == e[0]) return ui_text(e[1], e[0]);
+    // the match's own check refused the files (mp.cpp files_differ): its words, kept by the match's game
+    if (g_result == "The two games are not the same.") {
+        static const std::string page = mp_last_refusal(false);
+        return page.empty() ? ui_text("LanNotSame", "The two games are not the same.") : page;
+    }
+    if (g_result == "The other player has another version of OpenLocoland.")
+        return ui_text("LanOtherVersion", "The other player has another version of OpenLocoland.");
     return g_result;
 }
 
@@ -1251,6 +1522,7 @@ bool start_match() {
     }
     wipe(g_field[1]);   // the password and the code as they were typed: the match needs neither
     wipe(g_field[4]);
+    g_report_offer = false;
     patch::log("lan: into the match");
     // the match key goes in the environment the match's game inherits, which reads it and clears it at once
     // (mp.cpp install_mp), and this game clears it as soon as the new one has started. Not on the command line: a
@@ -1309,20 +1581,11 @@ struct Script {
     }
 };
 
-// Line n (0-2) of text cut into the page's lines at spaces, in capitals as the menu's other pages.
+// Line n (0-4) of text cut into the page's lines at spaces, in capitals as the menu's other pages (mp_files::wrap:
+// the refusals' words are fitted to the same lines, mp_files::fit).
 std::string page_line(const std::string& text, int n) {
-    std::vector<std::string> lines;
-    std::string rest = trim(text);
-    while (!rest.empty() && lines.size() < 3) {
-        size_t cut = rest.size();
-        if (cut > PAGE_WIDTH) {
-            cut = rest.rfind(' ', PAGE_WIDTH);
-            if (cut == std::string::npos || cut == 0) cut = PAGE_WIDTH;
-        }
-        lines.push_back(trim(rest.substr(0, cut)));
-        rest = trim(rest.substr(cut));
-    }
-    if (n < 0 || n >= static_cast<int>(lines.size())) return "";
+    const std::vector<std::string> lines = mp_files::wrap(text, PAGE_WIDTH);
+    if (n < 0 || n >= static_cast<int>(lines.size()) || n >= static_cast<int>(mp_files::PAGE_LINES)) return "";
     return ui_upper(lines[n]);
 }
 
@@ -1386,10 +1649,11 @@ std::string text_of(int what) {
     if (what == TEXT_RESULT) return result_text();
     if (what >= TEXT_SERVER && what < TEXT_SERVER_END) return server_text(what);
     if (what == TEXT_WHITE) return "\x1b\x07";
-    if (what >= TEXT_LINE && what < TEXT_LINE + 3) {
+    if (what == TEXT_REPORT) return g_report_offer ? "1" : "";
+    if ((what >= TEXT_LINE && what < TEXT_LINE + 3) || what == TEXT_LINE4 || what == TEXT_LINE5) {
         std::string m = text_of(TEXT_MESSAGE);
         if (m.empty()) m = result_text();
-        return page_line(m, what - TEXT_LINE);
+        return page_line(m, what == TEXT_LINE4 ? 3 : what == TEXT_LINE5 ? 4 : what - TEXT_LINE);
     }
     auto g = current();
     if (!g) return "";
@@ -1561,12 +1825,12 @@ void test_thread(std::string spec) {
 // restart.cpp's Script_CallExtern hook: the numbers above.
 enum {
     EX_STATE = 189, EX_TEXT = 190, EX_HOST = 191, EX_JOIN = 186, EX_CANCEL = 187, EX_MAPS = 93, EX_MAP = 219, EX_START = 94,
-    EX_FOCUS = 91, EX_FIELD = 92, EX_HOST_NET = 151, EX_JOIN_NET = 149, EX_COPY = 78,
+    EX_FOCUS = 91, EX_FIELD = 92, EX_HOST_NET = 151, EX_JOIN_NET = 149, EX_COPY = 78, EX_REPORT = 192,
 };
 bool lan_extern(uint8_t* world, int function) {
     switch (function) {
     case EX_STATE: case EX_TEXT: case EX_HOST: case EX_JOIN: case EX_CANCEL: case EX_MAPS: case EX_MAP: case EX_START:
-    case EX_FOCUS: case EX_FIELD: case EX_HOST_NET: case EX_JOIN_NET: case EX_COPY:
+    case EX_FOCUS: case EX_FIELD: case EX_HOST_NET: case EX_JOIN_NET: case EX_COPY: case EX_REPORT:
         break;
     default:
         return false;   // not one of ours (the numbers are not one range: 204-217 are other LocoFix functions')
@@ -1661,6 +1925,10 @@ bool lan_extern(uint8_t* world, int function) {
         break;
     }
     case EX_START: start_match(); break;
+    case EX_REPORT:   // the page's MAKE A PROBLEM REPORT, after a refusal of files: the zip, the question (report.cpp)
+        patch::log("lan: the page's problem report");
+        mp_problem_report();
+        break;
     case EX_FOCUS: focus(world, sc.pop_int()); break;
     case EX_FIELD: {
         const int n = sc.pop_int();
@@ -1693,6 +1961,7 @@ void install_lan() {
     } else patch::log("lan: what the menu's script releases of a password is not cleared: GameWorld's vtable is not the expected one");
     patch::take_switch("--mp-back", nullptr, &g_result);
     if (!g_result.empty()) patch::log("lan: back from a match: %s", g_result.c_str());
+    if (g_result == "The two games are not the same.") g_report_offer = true;   // the match's check refused the files
     char spec[256] = {};
     if (GetEnvironmentVariableA("LOCOFIX_LAN_TEST", spec, sizeof spec) && spec[0]) {
         SetEnvironmentVariableA("LOCOFIX_LAN_TEST", nullptr);   // not for the match's game this one starts
