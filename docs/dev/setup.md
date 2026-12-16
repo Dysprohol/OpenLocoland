@@ -126,12 +126,32 @@ game files; Setup says it in its own languages). The files our patches change (t
 built: a file with the SHA-256 in `build.py` (`ORIGINAL_SHA256`: these files are byte for byte the
 same in the English, German, Hungarian, Polish and Portuguese depots) takes the patches as it is; any other is
 fine as long as every patch that targets it can be placed, and the log says so once ("maps\logo.lgc:
-not the known Steam file, our changes still apply"). The Russian depot is such a copy: four of its
-scripts differ (`BUGS.md`, "Running on current Windows"). `patch_text.apply_patch` places each
+not the known Steam file, our changes still apply"). `patch_text.apply_patch` places each
 change (hunk) by its lines, byte for byte - at its line number, else where they occur exactly
-once in the file (the Russian `menutact.lgc` has an empty line more at its top, so all nine of its
-changes land a line lower) - and our patches avoid lines a depot changes: `logo.lgc.patch` does
-not touch the movies' lines, whose clip names differ (below, "the intro"). When a change cannot be
+once in the file - and our patches avoid lines a depot changes.
+
+One set of scripts for every edition. The Russian depot ships six scripts of an older build of the
+game (`BUGS.md`, "Running on current Windows"): `maps\script\constants.lgc` and `menutact.lgc`,
+`maps\l05\l05.lgc`, `maps\l07\l07.lgc`, `maps\menu.lgc` and `maps\logo.lgc`. A network match
+compares the scripts (lockstep-design.md section 3), so two clean copies, one of the Russian depot,
+refused each other. `build.py` (and so Setup, a first install or an update) makes each of them the
+file every other edition has before anything of ours is placed: `game/editions/<edition>/<file>.patch`
+turns the edition's file - only that one, by its SHA-256 in `tools/editions/<edition>.tsv` - into
+`en-steam`'s, and the result must have that edition's SHA-256 (`build.common_file`; the log says it
+once: "maps\script\constants.lgc: the ru-steam edition's own version, made the one of every other
+edition"). Our patches then meet one original, and the language packs' copies of the scripts
+(`lang\<code>\maps\script\`) are made from it too, so switching the language in the launcher
+changes nothing a match compares. An update replaces the files a copy had from an earlier build
+(they differ). `tools/test_edition_files.py` fails when an edition built with our changes has a file
+a match compares (the exe, `objects.res`, `*.lgc`, `*.map`, `*.vid`; not the language files) other
+than `en-steam`'s without such a fix; `--depots` applies each fix to its depot's file, `--built <game>
+<game>` compares two built games, `lang\` too. The Russian player's single-player missions change
+with it (changes.md 354). An edition's file can be kept as its own on purpose: its line in
+`game/editions/<edition>/kept.txt` ("<path>  <why>") in place of its fix; the test then says it as a deliberate
+exception (and fails for one that has a fix too or no longer differs). The Russian `l05.lgc` and `l07.lgc` are ready
+for that (the file's two commented lines): a match on mission 5 or 7 itself would then refuse the other editions,
+since a map's own script is compared; CLIFFWOOD, made from mission 5, has its own script and includes nothing of
+`maps\l05\` (checked: the same in both builds). When a change cannot be
 placed (its lines are not there, or twice), `build.py` and Setup stop and name the file and the
 change (`build.modified_steam_files`, the one decision for both; Setup's `modified_files` text
 asks to verify the game files in Steam). Setup's "Skip verification of the game files - install as it is" box (`--skip-verify`

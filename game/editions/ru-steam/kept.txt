@@ -1,0 +1,7 @@
+# The Russian Steam depot's files kept as its own on purpose (tools/build.py edition_kept): "<path>  <why>" a line.
+# To keep the Russian single game's missions 5 and 7 as they were, delete maps/l05/l05.lgc.patch and
+# maps/l07/l07.lgc.patch here and take the # off these two lines; tools/test_edition_files.py then says them as
+# deliberate exceptions. A match on mission 5 or 7 itself then refuses the other editions (its script is compared as
+# the map's); CLIFFWOOD, made from mission 5, has its own script and is not touched.
+# maps\l05\l05.lgc  the Russian single game's day and night sounds
+# maps\l07\l07.lgc  the Russian single game's flies

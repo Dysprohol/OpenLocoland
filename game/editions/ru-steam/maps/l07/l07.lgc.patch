@@ -1,0 +1,16 @@
+--- maps/l07/l07.lgc
++++ maps/l07/l07.lgc
+@@ -56,3 +56,3 @@
+ #define ENV_SOUND_FREQ      30   //частота появления звуков окружения (чем больше число тем реже звуки)
+-
++#define FLY_MESSAGE           1  //убиваем мух и выводим сообщения
+ 
+@@ -115,5 +115,5 @@
+ #define FLY_ENABLE            1
+-#define FLY_COUNT1           40   //общее количество мух /EASY/
+-#define FLY_COUNT2           50   //общее количество мух /NORMAL/
+-#define FLY_COUNT3           60   //общее количество мух /HARD/
++#define FLY_COUNT1           30   //общее количество мух /EASY/
++#define FLY_COUNT2           30   //общее количество мух /NORMAL/
++#define FLY_COUNT3           30   //общее количество мух /HARD/
+ #define FLY_COUNT_FIRST       2   //первоначальное количество мух

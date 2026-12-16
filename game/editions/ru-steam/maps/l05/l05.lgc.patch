@@ -1,0 +1,9 @@
+--- maps/l05/l05.lgc
++++ maps/l05/l05.lgc
+@@ -51,4 +51,4 @@
+ 
+-#define ENV_SOUND_DAY       138  //PlaySFX(138) звуковое окружение днем (номер звука)
+-#define ENV_SOUND_NIGHT     137  //PlaySFX(137) звуковое окружение ночью (номер звука)
++#define ENV_SOUND_DAY         0  //PlaySFX(138) звуковое окружение днем (номер звука)
++#define ENV_SOUND_NIGHT       0  //PlaySFX(137) звуковое окружение ночью (номер звука)
+ #define ENV_SOUND_FREQ      30   //частота появления звуков окружения (чем больше число тем реже звуки)

@@ -1,0 +1,19 @@
+--- maps/menu.lgc
++++ maps/menu.lgc
+@@ -354,4 +354,4 @@
+      +sprintf("%22s",GetString("strings","MenuWins")+" "+itoa(GetReg("SOFTWARE\\Gromada\\steam\\Players","l"+itoa(defpl),"0")))+"\n\r"
+-     +sprintf("%-13s",GetString("strings","MenuScores")+" "+itoa(k))
+-     +sprintf("%32s",GetString("strings","MenuRang")+" "+GetString("strings","MenuRangStatus"+itoa(GetReg("SOFTWARE\\Gromada\\steam\\Players","r"+itoa(defpl),0))));
++     +sprintf("%-20s",GetString("strings","MenuScores")+" "+itoa(k))
++     +sprintf("%25s",GetString("strings","MenuRang")+" "+GetString("strings","MenuRangStatus"+itoa(GetReg("SOFTWARE\\Gromada\\steam\\Players","r"+itoa(defpl),0))));
+      curr_player=PrintText(X+85-18,Y+28-25+300,300,s,2);
+@@ -552,3 +552,3 @@
+    
+-   else if(strlen(readnametext)<13 && ch>=' ' && ch<='z'){
++   else if(strlen(readnametext)<12 && ch>=' '){
+       readnametext=readnametext+" ";
+@@ -559,3 +559,3 @@
+    }
+-   else if (ch==8){
++   else if (strlen(readnametext)>0 && ch==8){
+       readnametext[strlen(readnametext)-1]=0;

@@ -1,0 +1,12 @@
+--- maps/script/menutact.lgc
++++ maps/script/menutact.lgc
+@@ -1,2 +1,1 @@
+-
+ #define BTN_X 288           //Координаты первой кнопки в столбце
+@@ -220,4 +219,4 @@
+      +sprintf("%22s",GetString("strings","MenuWins")+" "+itoa(GetReg("SOFTWARE\\Gromada\\steam\\Players","l"+itoa(defpl),"0")))+"\n\r"
+-     +sprintf("%-13s",GetString("strings","MenuScores")+" "+itoa(k))
+-     +sprintf("%32s",GetString("strings","MenuRang")+" "+GetString("strings","MenuRangStatus"+itoa(GetReg("SOFTWARE\\Gromada\\steam\\Players","r"+itoa(defpl),0))));
++     +sprintf("%-20s",GetString("strings","MenuScores")+" "+itoa(k))
++     +sprintf("%25s",GetString("strings","MenuRang")+" "+GetString("strings","MenuRangStatus"+itoa(GetReg("SOFTWARE\\Gromada\\steam\\Players","r"+itoa(defpl),0))));
+      curr_player=PrintText(X+85-18,Y+28-25+2300,2300,s,2);

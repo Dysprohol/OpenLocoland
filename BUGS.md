@@ -444,6 +444,10 @@ Harmless log errors:
   own intro movies to the menu with no LOGIC error and none of those lines - its 36 `!!!ERROR`
   lines are the original's (25 sounds its `objects.res` names and its `wav\` lacks, the fort
   cannon's frames of `vid\110.vid`, the old-format `logo.map` and `menu.map`, a movie it lacks).
+  Placing our patches was not enough: two clean copies, one of the Russian depot, refused each other in a network
+  match ("maps\script 452ac69d vs 3d849af2, the script's logic ...", the Discord report "Unable to connect",
+  2026-12-16). Since changes.md 354 the build makes the depot's six scripts of that older build the ones every
+  other edition has (`game/editions/ru-steam/`), and `tools/test_edition_files.py` keeps it so.
 - Reported by a player of the original game on Windows 10: Alt+Tab spoils the game, and the
   train icons of the factory panel do not show. Neither happens in OpenLocoland (checked with
   `test_game.ps1`'s Alt+Tab step, `A`): in a window (1024x768, 1920x1080) and in full screen at

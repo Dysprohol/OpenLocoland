@@ -3474,6 +3474,25 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       ground outside the tiles go to 0 (198, 32, 1,064, 24,065 before), no pixel of water shown changes. Left: under a
       tile, the band between the shore the brush painted and the one the cells give (7,500-20,800 px a case) - closing it
       needs the cells to follow the painted water. Built. Not seen in the game yet.
+  354. One set of scripts for every edition (setup.md "One set of scripts for every edition"; the Discord report
+      "Unable to connect", 2026-12-16: two players of v0.2.15-beta.2 who changed nothing, refused at every match with
+      "maps\script 452ac69d vs 3d849af2, the script's logic 43ac7309 vs c0642ce8"). The Russian Steam depot ships six
+      scripts of an older build of the game (its `constants.lgc` and `logo.lgc` are byte for byte the English
+      beta/demo disc's); the English, German, Hungarian, Polish and Portuguese depots and the Czech and Polish CDs all
+      have the later ones. Built from the depots as v0.2.15-beta.2 builds them, `maps\script` hashes to 3d849af2 from
+      the English depot and 452ac69d from the Russian one - the two values of the report. `build.py` (and Setup) now
+      makes each of the six the later file before anything of ours (`game/editions/ru-steam/`, checked by SHA-256),
+      and `tools/test_edition_files.py` fails when two editions built with our changes differ in a file a match
+      compares; built from both depots, the two games agree in every such file, `lang\` too. What changes for a
+      player whose Steam copy is Russian, in every mode: the end screen's score no longer counts Charybdis's
+      mortars (VID 258, weight 7) and its second part (VID 260, weight 5) among the units destroyed - the score is
+      shown, kept as the mission's best in the player's record, summed into the rank and the high score tables,
+      and decides nothing in play; mission 5 has no day and night background sounds (sounds 138 and 137 - the
+      later build turned them off); mission 7 sends 30 flies on every difficulty (40, 50, 60 before) and says
+      "Flies killed: N" at each one; the menu's player line lays out the score and rank as in the other languages
+      (`%-20s` / `%25s`), a new player's name takes up to 12 characters (13) with no upper bound on the
+      character's code (`ch<='z'` before) and a backspace on an empty name does nothing; the intro's movie names (`.avi`) are not played either way (the intro has
+      no movies, changes above). Built and compared; not seen in the game yet.
   Every fix checks the expected bytes; when something doesn't match, it skips the fix and
   writes the reason to `logs\LocoFix.log` of the game folder. The library works only with the exe
   from 2003-10-07 (date in the PE header).

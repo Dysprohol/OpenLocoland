@@ -150,6 +150,10 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
   (`extern Name(...) N;` of `game\` and the `EXTERN_...` constants of `src\LocoFix` against the cases of
   `Script_CallExtern` in `re/symbols.csv`; engine.md "LocoFix's own script functions"). Needs only the repository;
   CI runs it. An older checkout as its argument checks that one.
+- `tools\test_edition_files.py` - two clean copies of one version agree in every file a network match compares,
+  whatever edition each was built from (setup.md "One set of scripts for every edition"): from the editions' lists
+  alone (CI runs it); `--depots <steamapps\content\app_352130>` applies each fix of `game\editions\` to its depot's
+  file; `--built <game> <game>` compares two built games, `lang\` too.
 - `tools\test_rail_rules.py` - differential test of the track rules: builds
   `tools\test_rail_rules.cpp` (which includes `src/LocoFix/rail_rules.h`, the rules of the editor's
   Track tool) and compares it with `map_tool.py` (`rail_candidates`, `plan_track`, `track_cells`,

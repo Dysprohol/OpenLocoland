@@ -17,15 +17,18 @@ The Steam copy has to be the original: Steam.exe must be the Steam version of 20
 SHA-256, the exe LocoFix is made for) - a changed or replaced exe stops the build with a request
 to verify the game files in Steam. The files our patches change (scripts and menus:
 game/**/*.patch and the scripts of lang/<code>/) are checked before anything is built: one with
-the SHA-256 of the Polish and English depots (ORIGINAL_SHA256) is fine; another one - the Russian
-depot's differ in four of them, or a player changed it - is fine when every patch that targets it
+the SHA-256 of the Polish and English depots (ORIGINAL_SHA256) is fine; another one - a player
+changed it - is fine when every patch that targets it
 can be placed (patch_text.apply_patch places a change by its lines; logged once per file), and
 stops the build naming the file and the change that cannot be placed otherwise. With
 --skip-verify (Setup's "Skip verification of the game files - install as it is") such a file is left as the player's, with a
 warning naming what of ours it would carry (FEATURES), and the build goes on; a Steam.exe of
 another version is installed as it is, with none of our changes (build_as_is, AS_IS). One edit players
 made is undone first: a `#define KEYS_ENABLE` line added to maps\script\constants.lgc to turn on
-the developer keys (the launcher's Cheats option now). Only the
+the developer keys (the launcher's Cheats option now). Then an edition's own version of a script
+becomes the one every other edition has (EDITION_FIXES: the Russian depot's six scripts of an
+earlier build), so two clean copies of one version agree in every file a network match compares,
+and our patches are placed in that one file. Only the
 game's own files and folders of the Steam folder's root are used: anything else there (a
 DirectDraw wrapper such as dgVoodoo2, DDrawCompat or cnc-ddraw, DxWnd, config files) is ignored
 and listed, and such a file copied into the target by an older build is removed.
@@ -134,9 +137,9 @@ STEAM_VERSION = VERSIONS["steam"]
 STEAM_EXE_SHA256 = STEAM_VERSION["exe_sha256"]
 
 # The files of the Steam version our patches change, as the Polish and English depots have them
-# (build 17481288). A file that differs - the Russian depot's logo.lgc, menu.lgc, constants.lgc
-# and menutact.lgc, or a file a player changed - is checked by placing the patches in it
-# (modified_steam_files), and so is a patch of a file missing here.
+# (build 17481288; the Russian depot's after EDITION_FIXES). A file that differs - a file a player
+# changed - is checked by placing the patches in it (modified_steam_files), and so is a patch of a
+# file missing here.
 ORIGINAL_SHA256 = {
     os.path.join("maps", "logo.lgc"): "6b055bf8124832bd334dc2f28d2566cc35a16876b80791c3c1d27c109196dce9",
     os.path.join("maps", "menu.lgc"): "0d1058f31ca2904660acc69e2e8fad7a433e5d2d93f5158884e5267dfb95fc39",
@@ -158,6 +161,38 @@ ORIGINAL_SHA256 = {
 # constants.lgc for the developer keys (no version of the game has one).
 CONSTANTS_LGC = os.path.join("maps", "script", "constants.lgc")
 KEYS_ENABLE_LINE = re.compile(rb"^[ \t]*#define[ \t]+KEYS_ENABLE\b[^\r\n]*(\r?\n|$)", re.M)
+# An edition's own version of a game file, made the one of every other edition: game/editions/<edition>/<file>.patch
+# turns the edition's file (its SHA-256 in tools/editions/<edition>.tsv) into COMMON_EDITION's (its SHA-256 there),
+# before our patches. The Russian Steam depot ships six scripts of an earlier build of the game - the end screen's
+# score table, mission 5's day and night sounds, mission 7's flies, the menu's name entry and score line, the intro's
+# movie names (docs/dev/changes.md 354) - and a network match compares the scripts: two clean copies, one of the
+# Russian depot, refused each other (maps\script, the script's logic). test_edition_files.py fails when two
+# editions' files a match compares differ without a fix here.
+EDITIONS_DIR = "editions"   # in game/: not files of the game (game_files leaves it out)
+EDITION_FIXES = os.path.join(REPO, "game", EDITIONS_DIR)
+COMMON_EDITION = "en-steam"
+# An edition's file kept as its own on purpose: game/editions/<edition>/kept.txt, a line each, "<path>  <why>" (#
+# comments). A mission's own script so kept (the Russian l05.lgc, l07.lgc, should their single game stay as it was)
+# makes a match on that very mission refuse the other editions - its script is compared as the map's -, and a map
+# made from that mission keeps its own script (maps.new: cliffwood.lgc), which is compared. test_edition_files.py says
+# each such file as a deliberate exception, and fails for one that has a fix too or no longer differs.
+EDITION_KEPT = "kept.txt"
+
+
+def edition_kept():
+    """{(edition, normcased path): why} of every edition's kept.txt."""
+    kept = {}
+    for code in sorted(os.listdir(EDITION_FIXES)) if os.path.isdir(EDITION_FIXES) else []:
+        path = os.path.join(EDITION_FIXES, code, EDITION_KEPT)
+        if not os.path.isfile(path):
+            continue
+        for line in open(path, encoding="utf-8-sig").read().splitlines():
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            name, _, why = line.partition("  ")
+            kept[(code, os.path.normcase(name.strip()))] = why.strip() or "(no reason given)"
+    return kept
 MODIFIED_FILES = ("Locoland's files in {path} differ from those OpenLocoland knows and our changes cannot be "
                   "placed in them: {files}. Restore them in Steam: Locoland > Properties > Installed Files > "
                   "Verify integrity of game files, then build again (OpenLocoland has its own Cheats option "
@@ -324,11 +359,11 @@ def root_language(steam):
 
 
 def game_files(game):
-    """Files of game/ relative to it, without the objects.res and map overrides."""
+    """Files of game/ relative to it, without the objects.res and map overrides and the editions' fixes."""
     for directory, subdirs, files in os.walk(game):
         if directory == game:
             subdirs[:] = [d for d in subdirs
-                          if d.lower() not in (OBJECTS_OVERRIDE, MAPS_OVERRIDE, MAPS_NEW, EDITOR_DATA)]
+                          if d.lower() not in (OBJECTS_OVERRIDE, MAPS_OVERRIDE, MAPS_NEW, EDITOR_DATA, EDITIONS_DIR)]
         for f in files:
             yield safe_relpath(os.path.join(directory, f), game)
 
@@ -485,18 +520,69 @@ def known_sha256(rel):
     return {os.path.normcase(k): v for k, v in ORIGINAL_SHA256.items()}.get(os.path.normcase(rel))
 
 
+_edition_fixes = None
+
+
+def edition_fixes():
+    """{normcased game path: [(fix file, edition, SHA-256 of the edition's file, SHA-256 of COMMON_EDITION's)]}
+    of EDITION_FIXES. A fix of a file the manifests do not list, or one they list the same in both editions, stops
+    the build: it would change nothing, or something nobody checked."""
+    global _edition_fixes
+    if _edition_fixes is not None:
+        return _edition_fixes
+    known = edition_id.manifests()
+    common = {p.lower(): sha for p, (_, sha) in known.get(COMMON_EDITION, ({}, {}))[1].items()}
+    fixes = {}
+    for code in sorted(os.listdir(EDITION_FIXES)) if os.path.isdir(EDITION_FIXES) else []:
+        own = {p.lower(): sha for p, (_, sha) in known.get(code, ({}, {}))[1].items()}
+        folder = os.path.join(EDITION_FIXES, code)
+        for directory, _, files in os.walk(folder):
+            for f in files:
+                if os.path.normcase(os.path.join(directory, f)) == os.path.normcase(os.path.join(folder, EDITION_KEPT)):
+                    continue   # the edition's files kept as its own on purpose (edition_kept)
+                fix = os.path.join(directory, f)
+                name = patch_text.target_name(safe_relpath(fix, folder))
+                key = (name or "").lower()
+                if not name or not name.endswith(".lgc") or key not in own or key not in common or own[key] == common[key]:
+                    sys.exit(f"{safe_relpath(fix, REPO)}: not a change of a script {code} and {COMMON_EDITION} "
+                             "both have, different (tools/editions/)")
+                fixes.setdefault(os.path.normcase(name), []).append((fix, code, own[key], common[key]))
+    _edition_fixes = fixes
+    return fixes
+
+
+def common_file(path, rel, data):
+    """`data`, the content of the Steam file `rel` (at `path`), as every edition has it: an edition's own
+    version (EDITION_FIXES) made COMMON_EDITION's - checked by its SHA-256 -, anything else as it is."""
+    fixes = edition_fixes().get(os.path.normcase(rel))
+    if not fixes:
+        return data
+    sha = hashlib.sha256(data).hexdigest()
+    for fix, code, before, after in fixes:
+        if sha != before:
+            continue
+        common = patch_text.apply_patch(data, patch_text.read(fix), rel)
+        if hashlib.sha256(common).hexdigest() != after:
+            sys.exit(f"{safe_relpath(fix, REPO)}: does not make {rel} the file of {COMMON_EDITION}")
+        tell_once(path, "edition", f"{rel}: the {code} edition's own version, made the one of every other "
+                                   f"edition ({safe_relpath(fix, REPO)})")
+        return common
+    return data
+
+
 def steam_original(steam, path):
     """The content of a Steam file our changes apply to; maps\\script\\constants.lgc with the
-    `#define KEYS_ENABLE` lines of a player left out."""
+    `#define KEYS_ENABLE` lines of a player left out; an edition's own version of a script as every
+    edition has it (common_file)."""
     data = patch_text.read(path)
     rel = safe_relpath(path, steam)
-    if os.path.normcase(rel) != os.path.normcase(CONSTANTS_LGC):
-        return data
-    undone = KEYS_ENABLE_LINE.sub(b"", data)
-    if undone != data:
-        tell_once(path, "keys", f"{CONSTANTS_LGC}: the Steam file's #define KEYS_ENABLE left out "
-                                "(the developer keys are the launcher's Cheats option)")
-    return undone
+    if os.path.normcase(rel) == os.path.normcase(CONSTANTS_LGC):
+        undone = KEYS_ENABLE_LINE.sub(b"", data)
+        if undone != data:
+            tell_once(path, "keys", f"{CONSTANTS_LGC}: the Steam file's #define KEYS_ENABLE left out "
+                                    "(the developer keys are the launcher's Cheats option)")
+        data = undone
+    return common_file(path, rel, data)
 
 
 def steam_changes():
@@ -1020,6 +1106,9 @@ def build(steam, target, locofix=None, captured=None, progress=None, version=Non
             src = os.path.join(directory, f)
             if english and languages.is_language_file(path):
                 src = english.get(os.path.normcase(path), src)
+            if os.path.normcase(path) in edition_fixes():   # an edition's own script: as every edition has it
+                copied[0] += write(dst, steam_original(a.steam, src))
+                continue
             copy(src, dst, copied)
 
     for rel in game_files(game):
