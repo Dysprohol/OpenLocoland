@@ -6090,6 +6090,7 @@ const std::vector<PushLine>& mission_script_push_lines() { return g_script_lines
 bool mission_managed() { return g_managed && !g_own_script; }
 bool mission_own_script() { return g_own_script; }
 int mission_player_side() { return g_mission.side; }
+int mission_daytime() { return g_mission.daytime; }
 std::vector<EnemyTrainMark> mission_enemy_trains() {
     std::vector<EnemyTrainMark> out;
     for (const EnemyTrain& t : g_mission.start) out.push_back({type_name(t.type), t.time, t.patrol, t.x1, t.y1, t.x2, t.y2});
@@ -6119,7 +6120,7 @@ void mission_load(const std::string& map) {
         TrainPatrol t;
         if (g_managed && in_main && trim(lines[i]).rfind("//", 0) != 0 && parse_patrol(lines[i], t)) g_patrols.push_back(t);
     }
-    kind_colour_load(lines, g_managed ? b.main_open : -1, g_managed ? b.main_close : -1);
+    kind_colour_load(lines, g_managed ? b.main_open : -1, g_managed ? b.main_close : -1, map);
     g_mission = read_mission(p, g_managed, map);
     g_pvp_loaded_valid = false;   // taken by mission_pvp_defaults once the level is held
     g_pvp_baked_valid = false;

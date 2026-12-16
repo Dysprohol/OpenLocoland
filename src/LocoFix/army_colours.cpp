@@ -390,14 +390,24 @@ void install_highlights() {
 // and its own afterwards (the constructor counted it in its VID's army, the destructor uncounts it by its flags).
 // The engine paints the palettes, so the picture shows what an object of that army shows on this map (a map whose
 // player took another side's colour too), and a VID with no per-army palettes looks the same in every army.
+//
+// A colour shift of the stand-in's own (draw_vid_shift; the Track tool's RAIL pictures in the colour their kind has on
+// the map): Object_SetGamma (0x448a20) gives it one in its ObjectExtra - made there, freed by the stand-in's destructor
+// (Object_Destruct deletes a non-null extra) - and SpriteVid_Draw then paints the picture's original palette with that
+// shift: with the map's light added, or for a picture drawn in its own colours (VID flag 0x800, the editor's atlases)
+// the shift alone (0x451238 ... 0x45127b: ApplyGamma, slot 12, with the extra's gamma). Nothing is kept in the VID.
 constexpr uintptr_t DRAW_VID_DRAW_OBJECT = 0x411bbf;
+constexpr uintptr_t OBJECT_SET_GAMMA = 0x448a20;
 constexpr int O_FLAGS = 0x28;
 constexpr uint32_t ARMY_BITS = 0xc00;
 int g_draw_army = -1;   // -1: the VID's own (the engine's)
+Gamma g_draw_shift = {0, 0};   // none: the army's palette
 
 using DrawObject_t = void(__fastcall*)(uint8_t* vid, void* edx, uint8_t* object);
+using ObjectSetGamma_t = void(__fastcall*)(uint8_t* object, void* edx, const Gamma* gamma);
 void __fastcall draw_object(uint8_t* vid, uint8_t* object) {
     const auto draw = reinterpret_cast<DrawObject_t>(at<void**>(vid, 0)[3]);   // Vid vtable slot 3, DrawObject
+    if (g_draw_shift.darken || g_draw_shift.brighten) reinterpret_cast<ObjectSetGamma_t>(OBJECT_SET_GAMMA)(object, nullptr, &g_draw_shift);
     if (g_draw_army < 0) {
         draw(vid, nullptr, object);
         return;
@@ -511,6 +521,13 @@ int draw_vid_army(int army) {
     const int before = g_draw_army;
     g_draw_army = army >= 0 ? (army & 3) : -1;
     return before;
+}
+
+// The colour shift (darken, brighten as the engine's Gamma) Graphics_DrawVid's next pictures take as their own (both 0:
+// none, the engine's way) - see "a picture drawn in an army's colours" above.
+void draw_vid_shift(uint32_t darken, uint32_t brighten) {
+    g_draw_shift.darken = darken;
+    g_draw_shift.brighten = brighten;
 }
 
 void install_army_colours() {

@@ -79,7 +79,8 @@ new map got the template's texts in the pack's language.
 author can click in the editor's panels and rows is shown in brackets, `[TEXT]`, so it is told at once from the
 labels, values and notes beside it, which stay as they were (ARMY: `[OURS] [ENEMY]`, `[-] 120 PX [+]`). One function
 makes them, used by every place that draws one: an object's and a push line's panel (`draw_context`), the rows
-of the tools above the bar (`option_text`), the factory and Arrivals panels (`PanelRows::put` and `hold_text`
+of the tools above the bar (`option_text`), the time of day's plate at the top right (`daytime_draw`, since
+2026-12-16), the factory and Arrivals panels (`PanelRows::put` and `hold_text`
 bracket every text with an act, and a list's entry - two rows that are one choice - has its head row in brackets),
 the palette's groups and armies and the help's categories. Not bracketed: a row with a lamp before its text (the
 Menu panel's commands, its hints line, the help's pages and CONTENTS) - the lamp is the game's own menus' mark of a

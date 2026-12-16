@@ -371,6 +371,9 @@ What you see:
   and pick the map's own in Mission settings. It is off at first; the editor remembers whether it played and
   which file.
   **QUICK TEST, NO SAVE** and **PLAY THE SAVED MAP** play the map's own music.
+- **The time of day**, under the music: **DAY**, **EVENING**, **NIGHT**, **MORNING**. The map is shown in
+  the light of the one lit, which is the mission's time of day at the start (see "The time of day" under
+  the object's panel below).
 - **The ? and menu buttons**, at the left end of the bar, where the game has its pause button.
   **?** (or F1) opens the help: 45 pages with everything in this chapter, in short. It opens on its
   **contents**: the categories on the left (BASICS; TRACK AND TRAINS; OBJECTS; MISSION, SAVING;
@@ -511,13 +514,21 @@ buildings stay the same buildings, only in another colour. **DARK STONE**, **ASH
 **MOSS** are worked out from that kind's own colours, so each looks right on it; **OWN...** opens
 **RED**, **GREEN** and **BLUE** with `-` / `+`, and **ALL**: **DARKER** / **LIGHTER**. **GAME'S** puts the game's
 colour back. The colour shows at once, it is a step of Ctrl+Z, and it is saved in the map's script, so it is
-there in Run the level and in the game. **SEEN AT** shows the whole map in the light of the evening, the
-night or the morning (Mission settings' time of day) until the panel closes - only a preview, the map's
-own light stays. The colour darkens in the evening and at night the way the game's own colours do. A unit or a flag wears its army's colour, so its panel says so instead; a map with its own
-script (no editor block) shows the row but does not change it.
+there in Run the level and in the game. The colour darkens in the evening and at night the way the game's own
+colours do. A unit or a flag wears its army's colour, so its panel says so instead; a map with its own
+script (no editor block) shows the row but does not change it. The Track tool has the same choice for the
+rails it lays: **COLOUR** in its row (see the Track tool).
+
+**The time of day.** Under the music player at the top right are four buttons: **DAY**, **EVENING**,
+**NIGHT** and **MORNING**. The map is always shown in the light of the one that is lit, and it is the
+same setting as Mission settings > **WORLD** > **TIME OF DAY**, the time the mission starts at: change it in
+either place and both show it, it is a step of Ctrl+Z, and it is saved with the map. The light is only how
+the map looks: the map's picture, its colours and its baked shadows are saved the same whatever time you
+work in. On a campaign's mission, or a map whose script is the author's own, the buttons only show that
+light - the map keeps its own time, and the hint says so.
 
 How to recolour a building to dark stone: right-click one, click **DARK STONE** in **KIND'S COLOUR**,
-then **SEEN AT**: **NIGHT** to see it at night, and save the map.
+then **NIGHT** at the top right to see it at night, and save the map.
 
 In every panel (an object's, the Arrivals panel, a factory's) the status line at the top says what the
 row under the mouse does. What you can click is in brackets, [LIKE THIS]; the other texts tell you
@@ -741,6 +752,12 @@ two choices, each shown as pictures:
 
 The two mix freely (plain rails on the supports, bare swamp rails, swamp rails on a bed), and the
 pictures and the preview show what you get.
+
+After RAIL comes **COLOUR**: the colour of the rails chosen there, as small squares - the game's own and
+the ready colours (dark stone, ash, sand, rust, moss; the mouse over a square names it), the one in use
+framed - and **OWN...**, which opens red, green and blue with `-` / `+`. It is the same setting as
+**KIND'S COLOUR** in a laid rail's panel: every rail of that kind on the map takes it, both places always
+show the same, and the RAIL pictures show each kind in its colour.
 A line on the supports stands above the ground, like the swamp lines in the missions; started over
 water, it stands above the water.
 Click the end of a rail to go on from it: the tool lays what you have chosen, whatever the track you
@@ -1360,7 +1377,8 @@ The settings:
   it under another name).
 - **Money at the start** - a new map starts with 0: give the player some (e.g. 1000), or the factory
   cannot build anything. And the **time of day at the start** (day, evening, night, morning); then it
-  moves on, 5 minutes each.
+  moves on, 5 minutes each. The editor shows the map in that light; the four buttons under the music at
+  the top right set the same thing.
 - **Weather** - rain, snow, clouds, storm clouds or meteorites - and **how often**: never, now and then
   (it comes and goes, about half a minute each), or all the time.
 - **Lightning** - flashes in a clear sky. With rain, only while it rains; none with snow, clouds or

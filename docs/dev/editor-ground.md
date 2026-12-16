@@ -695,12 +695,20 @@ inside `if( N/*mod:name*/>=0 )`, so a missing mod costs nothing, and the editor 
 read it. Lines of the author's own outside the block are left as they are and only noted. A map whose script
 the editor does not write (a campaign's mission, the author's own script) shows the row without its choices.
 A kind wearing the armies' colours (a ring member with an army gamma the map did not give: units, cars, flags,
-the sharers 61, 64, 307) gets a note instead, as a colour for every army would undo the sides. SEEN AT shows
-the level in the light of one of the four times of day (Mission settings' START_DAYNIGHT, the template's
-GAMMA1-4) with `Graphics::SetGamma` (0x4101d0) while the panel is open; the map's own light comes back when the
-panel closes and before every save, as the GRPH chunk of the map stores the light. Measured in the rig: a kind's
-four palettes repaint in 0.03 ms, the whole level's light in about 3 ms. Undo is one step of the history; the
-next map loaded starts from the game's colours (the originals are kept per VID and put back).
+the sharers 61, 64, 307) gets a note instead, as a colour for every army would undo the sides. The held level
+is shown in the light of its time of day ("The time of day" below; until 2026-12-16 the row SEEN AT showed it
+only while the panel was open). Measured in the rig: a kind's four palettes repaint in 0.03 ms, the whole
+level's light in about 3 ms. Undo is one step of the history; the next map loaded starts from the game's colours
+(the originals are kept per VID and put back). The Track tool's COLOUR (`editor_edit.cpp` `rail_colour_groups`,
+the maintainer's wish of 2026-12-16) is these rows for the rail kind chosen in its RAIL group - the same choices
+and acts, one setting per kind, so the two places always agree -, the first row's colours as swatches (each
+choice carries the colour it gives the kind by day: `KindColourChoice::swatch`, the picture's average for
+GAME'S, the target for the ready ones) named in the tip above them, the current one framed as the chosen rail
+kind is; OWN... opens the channels' rows as groups of their own, which wrap as the row's groups do. The RAIL
+pictures are drawn in their kind's colour: the atlas's frame through `Graphics_DrawVid` with the kind's shift as
+its stand-in object's own (`army_colours.cpp` `draw_vid_shift`: `Object_SetGamma` 0x448a20, the extra freed by
+the stand-in's destructor; `SpriteVid_Draw` paints a picture of VID flag 0x800 from its original palette with
+that shift alone, 0x451238-0x45127b - so the icon shows the colour by day, as the interface takes no light).
 The night. The engine paints an army's palette with the army's shift and the map's light added byte by byte
 (`Gamma_AddSaturated`, paddusb, in `SpriteVid_SetGamma`), so a darkening sums with the night's (the template's
 GAMMA3 0x715131: red -226, green -162, blue -98): a white dome brought to a dark stone (green -130) lost all its
@@ -710,11 +718,53 @@ help; it is the sum. So the block's values carry a mark in the script value's fo
 only, the kind's darkening and brightening times (256 - the light's darkening) / 256 per channel: added to the
 light that is out = light(kind(c)), the light laid over the colour, as over the game's own (a dark stone at night
 is the night's grey). The VID keeps the shift it was given, so every change of the light - the times of day, the
-rain, the editor's SEEN AT, all through `Graphics::SetGamma` - paints it again from that. The fourth byte is
+rain, the editor's time of day, all through `Graphics::SetGamma` - paints it again from that. The fourth byte is
 never read by the painting (`SpriteVid_ApplyGamma`, `SpriteVid32_ApplyGamma`, `Color_ApplyGamma`: three
 channels), so a game without the mark paints such a map as before, the light added; the armies' colours and an
 author's own `SetVidData` lines have no mark and are painted to the bit as before. A block written before the mark
 is read the same and written marked at the next save; in the editor it shows marked from the load on.
+
+**The time of day** (`editor_vid_colour.cpp` "the held level's light", `editor_edit.cpp` "the time of day"; the
+maintainer's wish of 2026-12-16: "the time should be clicked with buttons in a more visible place and stay as chosen
+in the settings: choose night and the map in the editor is to show in the night"). The held level is always shown in
+the light of one time of day: Mission settings' TIME OF DAY (`Mission::daytime`, the script's `START_DAYNIGHT`), with
+the script's own `GAMMA1-4` (read with the colours, `kind_colour_load`; a script without them gets `daynight.lgc`'s
+`#ifndef` values 0, 0x272727, 0x505050, 0x272727 - until now the template's were taken; every mission and the
+template define theirs), converted as the script's `SetGamma` 140 converts them and set with `Graphics::SetGamma`
+(0x4101d0) - what `daynight.lgc` does a quarter of a second after a level starts. The light follows the setting
+whenever it changes (`kind_light_follow`: after a load, a new map and the way back from Run the level -
+`kind_colour_held` -, a change on the WORLD page or at the top right, undo and redo, and each held frame in case
+anything else changed it). Four buttons choose it where they are always seen while a level is held: a plate under
+the music player at the top right (in its place when the game has no music), right-aligned as it is, the music
+player's plate (VID 946) cut to its width, DAY / EVENING / NIGHT / MORNING in Mission settings' own words
+(`TimeDay` ... in capitals), each after a 9 px square of a light sand colour (0xC8C0A8) as that light shows it, the
+time shown lit and underlined. Chosen there rather than in the bar's upper row (the strip and its sockets, full) or
+the rows above the bar (they belong to the tool, and grow with it): at the top right nothing else stands under the
+player, the status lines wrap before the plate (`status_room`) and nothing on the map under it is placed or picked
+(`on_options`). The plate is at most 336 px wide (English, in brackets: 30 characters of 8 px, four squares; Polish
+28, Hungarian 29, German 27, Russian 25, Czech 23) - a third of 1024 px; on a view narrower than twice that (1024 px
+with the interface at x2: 512) the squares are left out and it is 288 px. A click is the WORLD page's own change (`mission_set_daytime`
+in `editor_mission_panel.cpp`: the same checks, one step of the history, the map not saved); the plate and the page
+show the same value. On a map whose script the editor does not write (`can_save`: a campaign's mission, the author's
+own script) the buttons only show that light (`kind_light_choose`: kept until another map is loaded or the mission's
+time changes), nothing of the map changes, and the tip and the message say so.
+What the light reaches: Graphics' gamma (+0xba0), with which `Graphics::SetGamma` paints every VID's palettes again
+(slot 7, army 4), and the ground's tiles, which `GroundVid_Draw` draws with it as their tint (the textures are never
+changed). Pictures drawn in their own colours (VID flag 0x800, `P_Gamma`: every row of the classes B_Frame and B_Text
+and of type U_Menu in objects.res - the bar, its icons, the fonts, the editor's atlases 939, 944, 948, 958 and their
+bigger copies, the minimap's frame; checked over the 804 rows of an assembled objects.res) and class 8 take none, so the interface looks the same in every light; the minimap's dots are fixed colours; the armies'
+colours and the kinds' are painted again with the light (`army_colours.cpp`), and by DAY are as before. What is saved:
+`Level_Save` writes the field into the map's GRPH (`Graphics_WriteMapSettings`) - the one place the light could reach
+a saved map. OBJ is copied from the map's own file (editor.md "Saving"), the ground's picture is written from its
+textures, a baked shadow is the picture darkened by the objects' strips (`shadow_bake.cpp`, no palette read), the
+relief reads the picture's original, the kinds' averages read the original palettes, and the engine's only bake of a
+palette into the ground (`GroundVid_BakeObject`, `SpriteVid_DrawIntoTile`, which does take the lit palette) is for
+class 8 in play - the editor loads the decals as class 0 (editor-objects.md). So the map's own light, as the load read
+it from GRPH (`Graphics_ReadMapSettings` stores it even when it equals the light shown before), is kept when the level
+is held and put back for every write (`editor.cpp` `write_map_files`: `kind_light_own` before `Level_Save`, the time's
+light again after it, whichever way the write ends), and a map nobody changed is written byte for byte as it was.
+Nothing of this runs in play: a level that runs sets its own light from its script. Seen in the test rig
+(changes.md 346).
 
 **On the track** (`editor_edit.cpp`, the section of the same name). The authors put these on the
 track (measured over the 20 missions): every factory (VID 102) at the dead end of a straight spur,
@@ -1329,8 +1379,9 @@ icons of a page, the chosen one framed, the one under the mouse named right abov
 line (`StatusStripHover`); a click picks it as the palette would, [ and ] step through it (for the
 vehicles across the groups), < and > turn the pages. While the
 Track tool is chosen, its row starts with MODE: LAY TRACK / PAINT BED (`g_track_bed`; PAINT BED: "The gravel
-bed in the Track tool" below, since 2026-11-30); LAY TRACK holds RAIL: the plain, swamp and ice rails as pictures and
-WHOLE / DESTROYED, and UNDER IT: NONE, the four gravel beds, the swamp's wooden supports and the three rail bridges
+bed in the Track tool" below, since 2026-11-30); LAY TRACK holds RAIL: the plain, swamp and ice rails as pictures (each
+in the colour its kind has on the map) and WHOLE / DESTROYED, COLOUR: the chosen kind's colour as swatches and OWN...
+(since 2026-12-16, "The colour of a kind" above), and UNDER IT: NONE, the four gravel beds, the swamp's wooden supports and the three rail bridges
 (the maintainer's design of 2026-11-30: "track should finally be just track"; his notes after testing it the same day
 made the two free choices that combine - "Rail kinds and ramps" below), each a picture, the chosen one framed as the
 strip's icons are, with a bridge the Bridges tool's HEIGHT group after them, then RAILS GO: UP / FLAT / DOWN (the ramp
@@ -1769,6 +1820,8 @@ where the same rail lies already - the same VID, place, direction and height - i
 it (editor-objects.md "Dense track"); a rail of another kind over a lying one (a destroyed rail over a whole one) is laid
 as before. The row's pictures, V and B
 name the result in the status line ("track: plain rails (VID 610), under them: the swamp's wooden supports (602)").
+Each of the six kinds has its own colour on the map (the row's COLOUR, a laid rail's KIND'S COLOUR: "The colour of a
+kind"); a whole kind and its destroyed one are two kinds, coloured apart.
 The supports lie 35 under the rail points whatever the rail (`SUPPORTS_UNDER_POINTS`, `supports_depth`): 28 under a
 swamp rail as l06-l08 have them, 25 under a plain one, 17 under an ice one, so the deck is in the same place under the
 line; `bed_of` finds them at that depth. The beds lie as before (`bed_depth`: 18 under a plain rail, 21 under a swamp

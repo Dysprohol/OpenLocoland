@@ -111,6 +111,9 @@ bool mission_settings_from_file(const std::string& path);
 // The player's side the mission sets: 0 the game's green, 1 red, 2 yellow, 3 black - the colours of army 0 and
 // of that army swapped (Mission settings, the script's PLAYER_SIDE; armyside.lgc). The player is army 0 either way.
 int mission_player_side();
+// The time of day the mission starts at (Mission settings' TIME OF DAY, the script's START_DAYNIGHT): 1 day,
+// 2 evening, 3 night, 4 morning - the held level is shown in its light (editor_vid_colour.cpp kind_light_*).
+int mission_daytime();
 
 // A match map (Mission settings' MULTIPLAYER page): the map is a match map when `on` - in a match
 // (LocoFix's network mode, the script's PVP) both armies start with `money` (PVP_MONEY, unless the
@@ -519,6 +522,10 @@ std::string mission_type_name(const std::string& token);
 std::string mission_type_token(int type);
 int mission_type_number(const std::string& token);
 std::wstring mission_start_text(const std::vector<EnemyTrain>& trains);
+// TIME OF DAY set to `time` (1-4) as the window's row sets it - one step of the history, the map not saved - from the
+// buttons at the top right (editor_edit.cpp "the time of day"); false when the settings refused it (the message
+// said why).
+bool mission_set_daytime(int time);
 // The settings as they are now, for the editor's history (one step: before and after), and set back.
 std::shared_ptr<const void> mission_settings_state();
 void mission_settings_restore(const std::shared_ptr<const void>& state);

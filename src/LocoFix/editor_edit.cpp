@@ -95,6 +95,8 @@ void zoom_editor_settle();                      // a glide under way to its step
 double zoom_relative();
 void army_gamma_from_script(uint32_t v, uint32_t& darken, uint32_t& brighten);   // army_colours.cpp
 int draw_vid_army(int army);   // army_colours.cpp: the army whose colours Graphics_DrawVid draws in
+void draw_vid_shift(uint32_t darken, uint32_t brighten);   // army_colours.cpp: ... and a colour shift of their own
+void edit_message_line(const std::string& text);           // below
 void delivery_mark_scene();    // delivery_mark.cpp: the car to bring's place shown in play
 const char* object_name(int nvid);  // editor_panel.cpp: the palette's names of the objects
 bool palette_state(int nvid, int& behave, std::vector<short>& items);   // editor_panel.cpp
@@ -1159,6 +1161,7 @@ void undo(bool redo) {
     if (op.settings_before) {   // Mission settings: the player's side may have changed with them
         mission_settings_restore(redo ? op.settings_after : op.settings_before);
         edit_army_colours();
+        kind_light_follow();   // the time of day may have changed with them
     }
     if (op.colours_before) kind_colour_restore(redo ? op.colours_after : op.colours_before);
     to.push_back(op);
@@ -18225,11 +18228,12 @@ constexpr float LINE_HEIGHT = 14;
 // A line of the status in the mouse tips' font, which has its own box behind every
 // character - the look of the game's tips.
 std::vector<std::pair<float, float>> g_status_ends;   // this frame's status lines: their top, how far right they reach
-// A status line too long for its row wraps, at a word, before what stands at the top right: the FPS counter and the
-// music player's two plates (below; the last frame's places - the status is drawn before them). The lines under it
+// A status line too long for its row wraps, at a word, before what stands at the top right: the FPS counter, the
+// music player's two plates and the time of day's plate (below; the last frame's places - the status is drawn before them). The lines under it
 // go down by the rows it took (the maintainer's word of 2026-12-11: "the notices wrap where they meet the counter").
 std::vector<std::pair<float, int>> g_status_wraps;   // this frame's: a line's asked top, the rows it took past its first
 Box g_music_upper{0, 0, 0, 0}, g_music_lower{0, 0, 0, 0};   // the music player's plates (the editor's music, below)
+Box g_daytime_box{0, 0, 0, 0};   // the time of day's plate under them (below)
 }   // namespace
 bool fps_counter_box(RECT& box);   // frame_limit.cpp
 namespace {
@@ -18242,6 +18246,7 @@ float status_room(float x, float y) {
     };
     take(g_music_upper.l, g_music_upper.t, g_music_upper.r, g_music_upper.b);
     take(g_music_lower.l, g_music_lower.t, g_music_lower.r, g_music_lower.b);
+    take(g_daytime_box.l, g_daytime_box.t, g_daytime_box.r, g_daytime_box.b);
     RECT f;
     if (fps_counter_box(f)) {
         const float s = static_cast<float>(g_ui);
@@ -18971,6 +18976,145 @@ bool music_click(POINT m) {
     return true;
 }
 
+// ---- the time of day ----
+//
+// The held level is shown in the light of its time of day (editor_vid_colour.cpp kind_light_*; editor-ground.md "The
+// time of day"), and four buttons choose it where they are always seen while a level is held: a plate of their own at
+// the top right, under the music player (or in its place when the game has no music), right-aligned as it is - the
+// maintainer's wish of 2026-12-16: "the time should be clicked with buttons in a more visible place and stay as chosen
+// in the settings", in place of the object's panel's SEEN AT, which showed it only while the panel was open. The words
+// are Mission settings' own (TIME OF DAY: TimeDay ... TimeMorning, in capitals), each after a small square of a light
+// sand colour as that time's light shows it; the time shown lit and underlined, the one under the mouse lit. They are
+// that setting: a click is the WORLD page's change of it (mission_set_daytime: one step of the history, the map not
+// saved), and a change there, undo or redo moves the light here too. A map whose script the editor does not write (a
+// campaign's mission, the author's own script) keeps its time: a click only shows that light (kind_light_choose), and
+// the hint says so. The plate is the music player's (VID 946 cut to its width), its texts the windows' menu font; it
+// stands in the status lines' way as the player does (they wrap before it, status_room) and nothing under it is placed
+// or picked (on_options). 336 px at the widest (English: 30 characters with the brackets, four squares), a third of
+// 1024 px; on a view narrower than twice that (1024 px with the interface at x2) the squares are left out.
+constexpr float DAYTIME_SQUARE = 9;
+constexpr uint32_t DAYTIME_SAMPLE = 0xC8C0A8;   // a light sand: what each light does to the map's colours
+constexpr uint32_t DAYTIME_EDGE = 0xc0a08c5c;   // the rows' thin brass edge (ROWS_EDGE, below)
+const UiText DAYTIME_WORDS[4] = {{"TimeDay", "day"}, {"TimeEvening", "evening"}, {"TimeNight", "night"}, {"TimeMorning", "morning"}};
+struct DaytimeHit {
+    float l, t, r, b;
+    int time;
+};
+std::vector<DaytimeHit> g_daytime_hits;
+
+std::string daytime_word(int time) { return ui_upper(DAYTIME_WORDS[(time - 1) & 3].get()); }
+
+void daytime_draw() {
+    UiDrawing ui;
+    g_daytime_hits.clear();
+    const Box was = g_daytime_box;
+    g_daytime_box = {0, 0, 0, 0};
+    uint8_t* font = vid_by_number(MUSIC_FONT);
+    if (!font) return;
+    const float cw = at<float>(font, V_SIZE_X), ch = at<float>(font, V_SIZE_Y);
+    const Box v = ui_view();
+    std::string words[4];
+    for (int t = 0; t < 4; ++t) words[t] = ui_clickable(daytime_word(t + 1));
+    bool squares = true;
+    auto width = [&] {
+        float w = 3 * cw;   // a character between the buttons
+        for (const std::string& s : words) w += (squares ? DAYTIME_SQUARE + 3 : 0) + cw * static_cast<float>(s.size());
+        return w + 2 * MUSIC_PAD;
+    };
+    if (width() > (v.r - v.l) / 2) squares = false;
+    const float plate_w = width(), right = v.r - 2, left = right - plate_w;
+    const float top = g_music_box.b > g_music_box.t ? g_music_box.b : v.t;
+    g_daytime_box = {left, top, right, top + MUSIC_PLATE_H};
+    if (was.l != left || was.t != top)
+        patch::log("light: the time of day's plate at %d, %d - %d, %d (the interface's screen%s)", static_cast<int>(left), static_cast<int>(top),
+                   static_cast<int>(right), static_cast<int>(top + MUSIC_PLATE_H), squares ? "" : ", no squares");
+    const bool plate = vid_by_number(MUSIC_PLATE_VID) && software_vid(MUSIC_PLATE_VID);
+    if (!plate) {
+        rows_plate(g_daytime_box);
+        rows_edge(g_daytime_box);
+    }
+    const int shown = kind_light_time();
+    const POINT m = ui_mouse();
+    const float text_y = top + (MUSIC_PLATE_H - ch) / 2, mid = top + MUSIC_PLATE_H / 2;
+    struct Place {
+        float square, text, end;
+    } places[4];
+    float x = left + MUSIC_PAD;
+    for (int t = 0; t < 4; ++t) {
+        places[t].square = x;
+        if (squares) x += DAYTIME_SQUARE + 3;
+        places[t].text = x;
+        x += cw * static_cast<float>(words[t].size());
+        places[t].end = x;
+        g_daytime_hits.push_back({places[t].square - cw / 2, top, x + cw / 2, top + MUSIC_PLATE_H, t + 1});
+        x += cw;
+    }
+    {
+        SoftwareLock locked;   // the plate and the texts under one lock
+        if (plate) music_plate(left, top, right);
+        for (int t = 0; t < 4; ++t) {
+            const DaytimeHit& h = g_daytime_hits[t];
+            const bool lit = shown == t + 1 || (m.x >= h.l && m.x < h.r && m.y >= h.t && m.y < h.b);
+            draw_text(lit ? MUSIC_FONT_LIT : MUSIC_FONT, places[t].text, text_y, words[t].c_str(), false, MUSIC_STEP + 1);
+        }
+    }
+    for (int t = 0; t < 4; ++t) {
+        if (squares) {   // the light's square, a thin brass edge round it
+            const float l = places[t].square, sq = mid - DAYTIME_SQUARE / 2;
+            ui_fill(graphics(), nullptr, l - 1, sq - 1, l + DAYTIME_SQUARE + 1, sq + DAYTIME_SQUARE + 1, DAYTIME_EDGE);
+            ui_fill(graphics(), nullptr, l, sq, l + DAYTIME_SQUARE, sq + DAYTIME_SQUARE, 0xff000000 | kind_light_rgb(t + 1, DAYTIME_SAMPLE));
+        }
+        if (shown == t + 1)   // the time shown: its word underlined, not its brackets
+            ui_fill(graphics(), nullptr, places[t].text + cw, text_y + ch + 1, places[t].end - cw, text_y + ch + 3, 0xe0f0e080);
+    }
+}
+
+bool on_daytime(float x, float y) { return x >= g_daytime_box.l && x < g_daytime_box.r && y >= g_daytime_box.t && y < g_daytime_box.b; }
+
+// What a button does (the status line and the hint beside it), or nullptr off the plate.
+const char* daytime_tip(POINT m) {
+    static std::string tip;
+    if (!on_daytime(static_cast<float>(m.x), static_cast<float>(m.y))) return nullptr;
+    int time = 0;
+    for (const DaytimeHit& h : g_daytime_hits)
+        if (m.x >= h.l && m.x < h.r && m.y >= h.t && m.y < h.b) time = h.time;
+    if (!time)
+        return ui_text("TipDaytimePlate", "Time of day: the map is shown in the light of the one lit (Mission settings > WORLD > TIME OF DAY)");
+    tip = ui_printf(kind_light_view_only()
+                        ? ui_format("TipDaytimeShown", "Time of day: %s - the map shown in its light only: the editor does not write this "
+                                                       "map's script (a campaign's mission or the author's own), so the map keeps its time")
+                        : ui_format("TipDaytime", "Time of day: %s - the map shown in its light, and the time the mission starts at "
+                                                  "(Mission settings > WORLD > TIME OF DAY; saved with the map)"),
+                    daytime_word(time).c_str());
+    return tip.c_str();
+}
+
+void daytime_choose(int time) {
+    const std::string word = daytime_word(time);
+    if (kind_light_view_only()) {   // the map's script is not the editor's: shown only, nothing changes in the map
+        kind_light_choose(time);
+        MESSAGE("MsgDaytimeShown", "time of day: %s - shown only; the editor does not write this map's script, so the map keeps its time",
+                word.c_str());
+        return;
+    }
+    if (time != mission_daytime() && !mission_set_daytime(time)) return;   // refused: the settings said why
+    kind_light_follow();
+    MESSAGE("MsgDaytime", "time of day: %s - the map shown in its light, the mission starts at it (Mission settings > WORLD; saved with "
+                          "the map)",
+            word.c_str());
+}
+
+// A click on the plate: true when it was its.
+bool daytime_click(POINT m) {
+    if (!on_daytime(static_cast<float>(m.x), static_cast<float>(m.y))) return false;
+    for (const DaytimeHit& h : g_daytime_hits)
+        if (m.x >= h.l && m.x < h.r && m.y >= h.t && m.y < h.b) {
+            daytime_choose(h.time);
+            break;
+        }
+    return true;
+}
+
 // ---- the hint under the cursor ----
 //
 // The status line explains the tool; a hint is a few words beside the cursor - the keys of the tool
@@ -19126,7 +19270,7 @@ void draw_hint() {
     const float mx = static_cast<float>(m.x), my = static_cast<float>(m.y);
     // the bar's entries, its Help and Menu buttons and the music player have their hints beside them
     // (draw_control_hint); the plates and the rows none
-    if (music_hint(m) || panel_on_help(m) || panel_on_menu(m) || on_bar(mx, my) || on_options(mx, my)) return;
+    if (music_hint(m) || daytime_tip(m) || panel_on_help(m) || panel_on_menu(m) || on_bar(mx, my) || on_options(mx, my)) return;
     const char* text = nothing_picked() && tool() == Tool::Place ? ui_text("HintChoose", "click: choose an object in the palette")
                                                                   : hint_of(tool());
     uint8_t* font = vid_by_number(FONT_TIPS);
@@ -19232,6 +19376,7 @@ struct OptionItem {
     UiText text;            // a button or a label
     std::string value;      // or a number shown as it is
     int swatch = -1;        // or the colour of a texture (Paint)
+    int colour = -1;        // or a colour, 0xRRGGBB (the Track tool's COLOUR: a kind's colour)
     int rail = 0;           // or a kind of rail, its icon (the Track tool)
     int object = 0;         // or an object of the strip, its palette icon (-1 an empty cell)
     int icon = -1;          // a text button's picture before its words: a frame of VID 944 (a kind of water)
@@ -19882,6 +20027,57 @@ std::vector<OptionGroup> select_groups() {
     return {box, mirrored, shadows};
 }
 
+// The Track tool's COLOUR (the maintainer's wish of 2026-12-16: a rail kind's colour "shown in the Track tool too,
+// in a fitting way"): the rows a laid rail's panel has for its kind (KIND'S COLOUR, editor_vid_colour.cpp) for the
+// kind chosen in RAIL, the same choices and acts - one setting per kind, every rail of it on the map -, the first row's
+// colours as swatches (the game's: the picture's average; the ready ones: their colour by day) with their names in the
+// tip above, the current one framed as the chosen kind of rail is; OWN... opens the channels' rows (RED, GREEN, BLUE,
+// ALL) as groups of their own, which wrap as every group does. On a map whose script the editor does not write the
+// swatches only say so.
+const char* rows_text(const std::string& text) {   // the rows keep pointers to their tips: a text lives as the game
+    static std::set<std::string> texts;
+    return texts.insert(text).first->c_str();
+}
+
+std::vector<OptionGroup> rail_colour_groups(int nvid) {
+    std::vector<OptionGroup> groups;
+    const std::vector<KindColourRow> rows = kind_colour_rows(nvid);
+    for (size_t r = 0; r < rows.size(); ++r) {
+        const KindColourRow& row = rows[r];
+        OptionGroup g{option_label(r == 0 ? UiText{"OptRailColour", "COLOUR:"} : row.label)};
+        for (const KindColourChoice& c : row.choices) {
+            const std::string name = c.text.get();
+            std::function<void()> act = c.act;
+            if (!act && r == 0 && c.swatch >= 0) {   // read-only: a click says why
+                const std::string why = row.tip.get();
+                act = [why] { edit_message_line(why); };
+            }
+            if (r == 0 && c.swatch >= 0) {
+                OptionItem i;
+                i.colour = c.swatch;
+                i.lit = c.current;
+                i.button = true;
+                i.act = act;
+                i.tip = c.act ? rows_text(ui_printf(ui_format("TipRailColour", "%s: the colour of these rails (%s) on this map, every "
+                                                                               "one, every army - as KIND'S COLOUR in a laid rail's panel; "
+                                                                               "saved with the map"),
+                                                    name.c_str(), rail_kind_name(nvid)))
+                              : rows_text(name + " - " + row.tip.get());
+                g.push_back(i);
+            } else if (act) {
+                g.push_back(option_button(c.text, c.current, act));
+                g.back().tip = rows_text(row.tip.get());
+            } else {   // a note or a value: words, not a button
+                OptionItem i;
+                i.value = name;
+                g.push_back(i);
+            }
+        }
+        groups.push_back(g);
+    }
+    return groups;
+}
+
 std::vector<OptionGroup> option_groups() {
     std::vector<OptionGroup> groups;
     if (strip_tool() || crate_entry()) {
@@ -20001,6 +20197,7 @@ std::vector<OptionGroup> option_groups() {
         kinds[kinds.size() - 2].tip = ui_text("TipRailWhole", "whole rails, as the trains find them");
         kinds[kinds.size() - 1].tip = ui_text("TipRailBroken", "destroyed rails: trains go slowly there until the repair car mends them");
         groups.push_back(kinds);
+        for (OptionGroup& g : rail_colour_groups(RAIL_KINDS[g_rail_kind])) groups.push_back(std::move(g));   // COLOUR (above)
         const Under under = under_rail();
         OptionGroup beds{option_label({"OptUnderRail", "UNDER IT:"})};
         beds.push_back(option_button({"OptBedNone", "NONE"}, under == Under::Nothing, [] { set_under(Under::Nothing); }));
@@ -20150,7 +20347,7 @@ std::string option_text(const OptionItem& i) {
 }
 
 float option_width(const OptionItem& i, float cw) {
-    if (i.swatch >= 0) return SWATCH + 5;
+    if (i.swatch >= 0 || i.colour >= 0) return SWATCH + 5;
     if (i.icon >= 0) return DECAL_ICON + 4 + option_text(i).size() * cw + cw;
     if (i.rail || i.object || i.atlas) return DECAL_ICON + 4;
     return option_text(i).size() * cw + cw;
@@ -20213,7 +20410,7 @@ float rows_top() {
 }
 
 bool on_options(float x, float y) {
-    if (on_music(x, y)) return true;   // the music player too (above)
+    if (on_music(x, y) || on_daytime(x, y)) return true;   // the music player and the time of day too (above)
     for (const Box& b : g_option_rows)
         if (b.contains(x, y)) return true;
     return false;
@@ -20292,16 +20489,29 @@ void draw_options() {
                     fill(graphics(), nullptr, mx + h - 2, cy - h, mx + h, cy + h, c);
                 }
                 const int icon = i.rail ? rail_icon(i.rail) : palette_icon(i.object);
-                if (icon >= 0 && vid_by_number(VID_PALETTE_ICONS)) picture(VID_PALETTE_ICONS, icon, mx, cy);
-                else if (uint8_t* dv = vid_by_number(i.rail ? i.rail : i.object)) picture(i.rail ? i.rail : i.object, frame_for(dv, 0), mx, cy + DECAL_ICON / 4);
+                if (icon >= 0 && vid_by_number(VID_PALETTE_ICONS)) {
+                    // a kind of rail in the colour it has on this map (its KIND'S COLOUR, the COLOUR row): the
+                    // atlas's picture with the kind's shift (army_colours.cpp draw_vid_shift; no light, as the icons)
+                    uint32_t darken = 0, brighten = 0;
+                    const bool tinted = i.rail && kind_colour_shift(i.rail, darken, brighten);
+                    if (tinted) draw_vid_shift(darken, brighten);
+                    picture(VID_PALETTE_ICONS, icon, mx, cy);
+                    if (tinted) draw_vid_shift(0, 0);
+                } else if (uint8_t* dv = vid_by_number(i.rail ? i.rail : i.object)) {
+                    picture(i.rail ? i.rail : i.object, frame_for(dv, 0), mx, cy + DECAL_ICON / 4);
+                }
             } else if (i.object < 0) {   // an empty cell of the last page
-            } else if (i.swatch >= 0) {   // its mean colour (pass 1); its click box below, in pass 2 like every button's
+            } else if (i.swatch >= 0 || i.colour >= 0) {   // its colour (pass 1); its click box below, in pass 2 like every button's
                 if (pass == 1) {
-                    const std::vector<GroundTexture>& t = ground_textures();
-                    const uint16_t c = t[i.swatch].mean;
-                    const uint32_t rgb = ((c >> 11) << 19) | (((c >> 5) & 63) << 10) | ((c & 31) << 3);
+                    uint32_t rgb = static_cast<uint32_t>(i.colour);
+                    if (i.swatch >= 0) {   // a texture's mean colour
+                        const uint16_t c = ground_textures()[i.swatch].mean;
+                        rgb = ((c >> 11) << 19) | (((c >> 5) & 63) << 10) | ((c & 31) << 3);
+                    }
                     const float l = x + 2, t0 = cy - SWATCH / 2;
                     if (i.lit || hover) fill(graphics(), nullptr, l - 2, t0 - 2, l + SWATCH + 2, t0 + SWATCH + 2, i.lit ? 0xfff0e080 : 0xc0f0e080);
+                    else if (i.colour >= 0)   // a kind's colour: a thin brass edge, so a dark one stands out on the plate
+                        fill(graphics(), nullptr, l - 1, t0 - 1, l + SWATCH + 1, t0 + SWATCH + 1, ROWS_EDGE);
                     fill(graphics(), nullptr, l, t0, l + SWATCH, t0 + SWATCH, 0xff000000 | rgb);
                 }
             } else {
@@ -22554,7 +22764,7 @@ void draw_overlay() {
     void* g = graphics();
     if (!w || !g) return;
     ++g_overlay_frame;
-    kind_colour_frame();   // the light's preview ends with its panel
+    kind_colour_frame();   // the held level's light follows its time of day (a change of the settings, a test file's)
     const OverlayDrawing drawing;
     const float cam_x = at<float>(w, W_CAMERA_X), cam_y = at<float>(w, W_CAMERA_Y);
     g_ui = interface_editor_scale();   // the editor's interface this frame, the cursor with it
@@ -22802,6 +23012,14 @@ bool control_at(POINT m, ControlHint& h) {
             h.sides = "rl";
             return true;
         }
+    if (const char* t = daytime_tip(m)) {   // the time of day under the player: under it, else beside
+        h.box = g_daytime_box;
+        for (const DaytimeHit& hit : g_daytime_hits)
+            if (mx >= hit.l && mx < hit.r && my >= hit.t && my < hit.b) h.box = {hit.l, hit.t, hit.r, hit.b};
+        h.text = t;
+        h.sides = "blra";
+        return true;
+    }
     if (const char* t = music_hint(m)) {   // the player at the top right: under it
         h.box = g_music_box;
         for (const MusicHit& hit : g_music_hits)
@@ -22962,6 +23180,7 @@ void draw_interface() {
     if (hover >= 0 && *shown.key) std::snprintf(tool_text + std::strlen(tool_text), sizeof tool_text - std::strlen(tool_text), " (%s)", shown.key);
     if (const char* tip = panel_tip(um)) std::snprintf(tool_text, sizeof tool_text, "%s", tip);   // the Help or Menu button
     if (const char* tip = music_tip(um)) std::snprintf(tool_text, sizeof tool_text, "%s", tip);   // the music player
+    if (const char* tip = daytime_tip(um)) std::snprintf(tool_text, sizeof tool_text, "%s", tip);   // the time of day
     if (const char* tip = marker_tip(um)) std::snprintf(tool_text, sizeof tool_text, "%s", tip);   // a marker of the bar
     if (const char* tip = context_tip(um)) std::snprintf(tool_text, sizeof tool_text, "%s", tip);   // a row of an object's panel
     if (const char* tip = arrivals_tip(um)) std::snprintf(tool_text, sizeof tool_text, "%s", tip);   // a row of the Arrivals panel
@@ -23035,6 +23254,7 @@ void draw_interface() {
     locked.unlock();
     lap.to(prof::ED_STATUS);
     music_draw();
+    daytime_draw();   // under the player
     if (!ui_in_window()) draw_sockets();   // under a zoom they are the map's (draw_overlay)
     draw_context();
     draw_row_tip();
@@ -23227,7 +23447,7 @@ bool mouse_on_interface() {
     const POINT m = ui_mouse();
     Box b;
     if (context_rect(b) && b.contains(static_cast<float>(m.x), static_cast<float>(m.y))) return true;
-    return on_music(static_cast<float>(m.x), static_cast<float>(m.y));
+    return on_music(static_cast<float>(m.x), static_cast<float>(m.y)) || on_daytime(static_cast<float>(m.x), static_cast<float>(m.y));
 }
 
 // ---- editor.cpp's side ----
@@ -23258,6 +23478,7 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
     // painted after it with no button held until the next click
     if (panel_open() && stroke_under_way()) end_strokes("a panel opened");
     if (m == WM_LBUTTONDOWN && music_click(ui_of(l))) return true;   // the music player, also over an open panel
+    if (m == WM_LBUTTONDOWN && daytime_click(ui_of(l))) return true;   // the time of day under it, the same
     if ((m == WM_KEYDOWN || m == WM_KEYUP) && w == VK_SHIFT) g_shift = m == WM_KEYDOWN;   // also while a panel takes the keys (Shift+- +)
     if (panel_message(window, m, w, ui_mouse())) {   // the Help and Menu buttons, an open panel
         if (panel_open() && stroke_under_way()) end_strokes("a panel opened");
@@ -25074,6 +25295,7 @@ void edit_commit_settings(const UiText& what, const std::shared_ptr<const void>&
     trim_history();
     g_dirty = true;
     edit_army_colours();   // the player's side
+    kind_light_follow();   // the time of day: the held level in its light
     MESSAGE("MsgMissionSetting", "mission settings: %s", what.get());
 }
 

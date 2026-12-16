@@ -2506,6 +2506,17 @@ std::string mission_panel_pick_status(int x, int y) {
 // Test mode (editor.cpp's panel commands): what the window's last frame drew.
 const PanelRows& mission_panel_rows() { return g_rows; }
 
+// The buttons of the time of day at the top right (editor_edit.cpp): the WORLD page's TIME OF DAY row's own change -
+// the same setting, the same step of the history, the same checks.
+bool mission_set_daytime(int time) {
+    if (time < 1 || time > 4) return false;
+    begin_step({row_info(R_TIME).label.key, row_info(R_TIME).label.english});
+    const bool taken = apply({{MS_TIME, std::to_wstring(time)}});
+    if (taken) patch::log("mission window: %s %d (the buttons at the top right)", row_info(R_TIME).label.english, time);
+    end_step();
+    return taken;
+}
+
 // Test mode (the H step's dump): the window's columns and page as the last frame laid them out - the page list's left
 // edge, the labels' and the values' columns, the right edge, the rows' top and bottom (the last line's bottom).
 std::string mission_panel_layout() {

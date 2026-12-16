@@ -3350,6 +3350,24 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       3 ms) and in
       a model of the relief in two dimensions (the band 140,855 px off a full redraw before, 0 after). Check the track
       still counts pixels there (31 over in the rig): its walk does not walk the band, which hides the ground it names.
+  346. Editor: the held level is always shown in the light of its time of day, chosen by four buttons at the top
+      right, and the Track tool sets its rails' colour (editor-ground.md "The time of day" and "The colour of a kind";
+      the maintainer, 2026-12-16). DAY, EVENING, NIGHT and MORNING stand on a plate of their own under the music
+      player, in its look, and are Mission settings' TIME OF DAY (START_DAYNIGHT): one value, a click there is the WORLD
+      page's change - one step of the history, the map not saved -, and the level is shown in that time's light with
+      the script's own GAMMA1-4 after a load, a new map, a change in either place, undo, redo and the way back from Run
+      the level. On a campaign's mission or a map with the author's own script the buttons only show the light and the
+      map keeps its time; the tip says so. The object's panel loses SEEN AT, which showed it only while open. The map's
+      own light (its GRPH) is put back around every write, so a map nobody changed is saved byte for byte as before;
+      the light reaches nothing else that is saved (the ground's tiles take it as their tint when drawn, the
+      interface's pictures, VID flag 0x800, none). The Track tool's row has COLOUR after RAIL: the panel's KIND'S
+      COLOUR rows for the kind chosen there - the same setting -, the colours as framed swatches named in their tip,
+      OWN... opening the channels; the RAIL pictures show their kinds' colours. A script without GAMMA1-4 now gets
+      daynight.lgc's values, not the template's. Help pages 1 and 47 and the six packs' texts follow. Compiled, the
+      packs checked (`check_lang.py`). Seen in the test rig: evening and night, undo and redo, Run the level, a rail
+      kind coloured and taken back, the rows in English, German, Hungarian and Russian; the sandbox saved in place by
+      the build before and by this one, and after NIGHT and DAY, has the same script, picture, OBJ and GRPH; the 20
+      missions passed.
   Every fix checks the expected bytes; when something doesn't match, it skips the fix and
   writes the reason to `logs\LocoFix.log` of the game folder. The library works only with the exe
   from 2003-10-07 (date in the PE header).

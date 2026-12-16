@@ -707,7 +707,14 @@ bool write_map_files(uint8_t* w, const std::string& target, bool scratch, std::s
     along = false;
     std::string image_temp;
     edit_before_save();   // a stroke under way ends first: the picture written is whole
-    kind_colour_light_back();   // the map's own light, not a time's preview, into its GRPH
+    // the map's own light, not the time of day it is shown in, into its GRPH; the time's light again after the write,
+    // whichever way it ends (editor_vid_colour.cpp "the held level's light")
+    struct OwnLight {
+        OwnLight() { kind_light_own(); }
+        ~OwnLight() { kind_light_again(); }
+        OwnLight(const OwnLight&) = delete;
+        OwnLight& operator=(const OwnLight&) = delete;
+    } own_light;
     if (ground_save_needed()) {
         image = ground_save_image(target);
         image_temp = image + ".saving";

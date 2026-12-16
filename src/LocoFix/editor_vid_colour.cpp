@@ -15,11 +15,14 @@
 // picture (the original palette weighted by the pixels of its frames) - darken a channel to the target, or brighten it
 // - so the dark stone is grey stone on a brick wall and on a white dome alike (a single value cannot be: it darkens
 // and tints what is there; seen in the test rig, notes round8/vid-colour). OWN... opens a channel each, - and +, and
-// ALL darker / lighter; SEEN AT: DAY / EVENING / NIGHT / MORNING shows the whole held level in the map's light of that
-// time (its GAMMA1-4, as daynight.lgc sets them) - the preview only: the map's own light comes back when the panel
-// closes and before the map is written (its GRPH carries the light). Kinds that wear the armies' colours (units, cars,
-// flags: SetArmyGamma, the player's side) or share a picture with one get a note instead; so does a kind the map's own
-// script colours outside the editor's block, and a map whose script the editor does not write shows the row read-only.
+// ALL darker / lighter. Kinds that wear the armies' colours (units, cars, flags: SetArmyGamma, the player's side) or
+// share a picture with one get a note instead; so does a kind the map's own script colours outside the editor's block,
+// and a map whose script the editor does not write shows the row read-only. The Track tool's COLOUR row
+// (editor_edit.cpp) is these rows for the rail kind chosen there, its colours as swatches: one setting per kind.
+//
+// The light. The held level is shown in the light of its time of day (Mission settings' TIME OF DAY, the four buttons
+// at the top right: kind_light_*, below) - the map's own light (its GRPH) is put back for every save, so a kind's
+// colour is seen as it will be in each light; until 2026-12-16 the panel's SEEN AT row showed it only while open.
 //
 // Saved: the editor's main block (editor_mission.cpp push_block) gets one line per kind, after the player's side, with
 // the value on all four armies, marked in its fourth byte (KIND_COLOUR_MARK, 0x4B: the map's light is laid over the
@@ -308,12 +311,27 @@ bool ready_value(int nvid, const Ready& r, uint32_t& value) {
     return true;
 }
 
-// ---- the light's preview ----
+// ---- the held level's light ----
+//
+// The map's light is Graphics' gamma (+0xba0): Graphics::SetGamma (0x4101d0, the script's SetGamma 140) keeps it there
+// and paints every VID's palettes again with it added (or, for a kind's colour, laid over it: army_colours.cpp), and
+// the ground's tiles take it as the tint they are drawn with (GroundVid_Draw: the texture is never changed). Pictures
+// drawn in their own colours (VID flag 0x800, P_Gamma: the interface's - the bar, its icons, the fonts, the editor's
+// atlases, the minimap's frame) and class 8 take no light. Level_Save writes the field into the map's GRPH
+// (Graphics_WriteMapSettings) - the only place the light can reach a saved map: OBJ is copied from the map's file, the
+// ground's picture is written from its textures, a baked shadow is the picture darkened by the objects' strips
+// (shadow_bake.cpp), the kinds' averages read the original palettes. So the map's own light, as the load read it from
+// GRPH, is kept here and put back around every save (kind_light_own / kind_light_again), and a map saved unchanged
+// is written byte for byte as it was. Nothing of this runs in play: a level that runs sets its own light from its
+// script (daynight.lgc: SetGamma(GAMMA[START_DAYNIGHT]) a quarter of a second after the start).
 
-bool g_light_on = false;   // the held level shows another light than its own
-int g_light_time = 0;      // 1-4 the time shown
-Gamma g_light_own = {0, 0};
-int g_frame = 0, g_rows_frame = -100;
+Gamma g_light_own = {0, 0};   // the map's own light (its GRPH), read when the level was held
+bool g_light_held = false;    // a level is held and its own light is known
+int g_light_shown = 0;        // the time whose light is shown (0: the map's own)
+int g_view_time = 0;          // a time chosen at the top right on a map the editor does not write (0: the mission's)
+int g_mission_seen = 0;       // the mission's time when last looked at: a change of it ends g_view_time
+std::string g_light_map;      // the map g_view_time was chosen on
+bool g_light_saving = false;  // the map's own light is shown for a save
 
 void* graphics() { return *reinterpret_cast<void**>(G_GRAPHICS); }
 
@@ -324,23 +342,26 @@ void set_light(const Gamma& g) {
     reinterpret_cast<LightSet_t>(GRAPHICS_SET_GAMMA)(gr, nullptr, &copy);
 }
 
+bool can_save() { return mission_managed() && !mission_own_script(); }
+
+int light_wanted() {
+    const int mission = (std::max)(1, (std::min)(4, mission_daytime()));
+    if (mission != g_mission_seen) {   // Mission settings (or undo) changed the time: it is the one shown
+        g_mission_seen = mission;
+        g_view_time = 0;
+    }
+    return g_view_time ? g_view_time : mission;
+}
+
 void show_light(int time) {
-    void* gr = graphics();
-    if (!gr) return;
-    if (!g_light_on) g_light_own = at<Gamma>(gr, G_LIGHT);
-    g_light_on = true;
-    g_light_time = time;
-    const LARGE_INTEGER began = [] {
-        LARGE_INTEGER t;
-        QueryPerformanceCounter(&t);
-        return t;
-    }();
+    LARGE_INTEGER began, now, freq;
+    QueryPerformanceCounter(&began);
     set_light(to_gamma(g_light_values[(time - 1) & 3]));
-    LARGE_INTEGER now, freq;
+    g_light_shown = time;
     QueryPerformanceCounter(&now);
     QueryPerformanceFrequency(&freq);
-    patch::log("kind colour: the light of time %d (0x%08X) shown, every type painted in %.2f ms", time, g_light_values[(time - 1) & 3],
-               (now.QuadPart - began.QuadPart) * 1000.0 / freq.QuadPart);
+    patch::log("light: the held level in the light of time %d (0x%08X%s), every type painted in %.2f ms", time,
+               g_light_values[(time - 1) & 3], g_view_time ? ", shown only" : "", (now.QuadPart - began.QuadPart) * 1000.0 / freq.QuadPart);
 }
 
 // ---- texts ----
@@ -361,8 +382,6 @@ std::string level_text(int level) {
     if (level < 0) return ui_printf("%d %%", (256 + 2 * level) * 100 / 256);
     return ui_printf("+%d", 2 * level);
 }
-
-bool can_save() { return mission_managed() && !mission_own_script(); }
 
 // A change of a kind's colour: painted now, one step of the history, the map changed.
 void change(int nvid, uint32_t value, const char* what) {
@@ -401,7 +420,6 @@ std::vector<KindColourRow> kind_colour_rows(int nvid) {
     std::vector<KindColourRow> rows;
     uint8_t* v = vid_by_number(nvid);
     if (!paintable(v)) return rows;
-    g_rows_frame = g_frame;
     const UiText label{"CtxKindColour", "KIND'S COLOUR:"};
     int who = 0;
     if (wears_army_colours(nvid, who)) {
@@ -421,10 +439,17 @@ std::vector<KindColourRow> kind_colour_rows(int nvid) {
     if (!save)
         row.tip = {"TipKindColourReadOnly", "Colour of this kind: this map's script is not written by the editor (a campaign's "
                                             "mission, or Mission settings > the author's own script) - nothing can be saved"};
+    Rgb avg;
+    const bool averaged = average_colour(key, avg);
+    auto rgb = [](double r, double g, double b) {
+        auto byte = [](double c) { return static_cast<int>((std::max)(0.0, (std::min)(255.0, c + 0.5))); };
+        return (byte(r) << 16) | (byte(g) << 8) | byte(b);
+    };
     row.choices.push_back({{"CtxColourGame", "GAME'S"}, !set, act([nvid] {
                                g_open = -1;
                                change(nvid, 0, ui_text("CtxColourGame", "GAME'S"));
-                           })});
+                           }),
+                           averaged ? rgb(avg.r, avg.g, avg.b) : -1});
     bool ready_lit = false;
     for (const Ready& r : READY) {
         uint32_t want = 0;
@@ -434,7 +459,8 @@ std::vector<KindColourRow> kind_colour_rows(int nvid) {
         row.choices.push_back({{r.key, r.english}, current, act([nvid, want, r] {
                                    g_open = -1;
                                    change(nvid, want, ui_text(r.key, r.english));
-                               })});
+                               }),
+                               static_cast<int>(r.target)});
     }
     const bool own = g_open == key || (set && !ready_lit);
     row.choices.push_back({{"CtxColourOwn", "OWN..."}, own, act([key, own] { g_open = own ? -1 : key; })});
@@ -479,20 +505,23 @@ std::vector<KindColourRow> kind_colour_rows(int nvid) {
                           act([nvid, all] { change(nvid, all(16), ui_text("CtxColourOwn", "OWN...")); })}},
                         {"TipKindColourOwn", "Own colour: - darkens the channel, + brightens it, 8 steps each way from the game's colour"}});
     }
-    static const UiText TIMES[4] = {{"CtxColourDay", "DAY"}, {"CtxColourEvening", "EVENING"}, {"CtxColourNight", "NIGHT"},
-                                    {"CtxColourMorning", "MORNING"}};
-    KindColourRow seen{{"CtxColourSeen", "SEEN AT:"}, {}, {"TipKindColourSeen", "Seen at: the whole level in the map's light of that "
-                                                                                "time (Mission settings), the preview only - the map's own "
-                                                                                "light comes back when the panel closes"}};
-    for (int t = 1; t <= 4; ++t)
-        seen.choices.push_back({TIMES[t - 1], g_light_on ? g_light_time == t : t == 1, [t] { show_light(t); }});
-    rows.push_back(seen);
     return rows;
+}
+
+bool kind_colour_shift(int nvid, uint32_t& darken, uint32_t& brighten) {
+    darken = brighten = 0;
+    int key;
+    uint32_t value;
+    if (!paintable(vid_by_number(nvid)) || !colour_of(nvid, key, value) || !value) return false;
+    const Gamma g = to_gamma(value);   // three channels: the mark is the script's, not the picture's
+    darken = g.darken;
+    brighten = g.brighten;
+    return darken || brighten;
 }
 
 // ---- loading, saving, the held level ----
 
-void kind_colour_load(const std::vector<std::string>& lines, int main_open, int main_close) {
+void kind_colour_load(const std::vector<std::string>& lines, int main_open, int main_close, const std::string& map) {
     g_state = State();
     g_mod_names.clear();
     g_missing.clear();
@@ -500,9 +529,14 @@ void kind_colour_load(const std::vector<std::string>& lines, int main_open, int 
     for (auto& game : g_game) game.clear();
     g_average.clear();
     g_open = -1;
-    g_light_on = false;
-    static const uint32_t TEMPLATE[4] = {0x00000000, 0x0000253f, 0x00715131, 0x001422f1};
-    std::copy(TEMPLATE, TEMPLATE + 4, g_light_values);
+    g_light_held = false;   // until the level is held (kind_colour_held reads its own light then)
+    // a time chosen to be shown stays for the same map (back from Run the level), not for another one
+    if (_stricmp(map.c_str(), g_light_map.c_str()) != 0) g_view_time = 0;
+    g_light_map = map;
+    // GAMMA1-4 as the level runs them: the script's defines, else daynight.lgc's own (its #ifndef values; the
+    // editor's template and every mission define theirs)
+    static const uint32_t DAYNIGHT[4] = {0x00000000, 0x00272727, 0x00505050, 0x00272727};
+    std::copy(DAYNIGHT, DAYNIGHT + 4, g_light_values);
     // SetVidData(<number>[/*folder:name*/], VID_GAMMA[+<army>], <value>)
     static const std::regex CALL(R"(SetVidData\s*\(\s*(\d+)\s*(?:/\*([^*]*)\*/)?\s*,\s*VID_GAMMA\s*(?:\+\s*(\d+)\s*)?,\s*(0[xX][0-9a-fA-F]+|\d+)\s*\))");
     static const std::regex LIGHT(R"(^\s*#define\s+GAMMA([1-4])\s+(0[xX][0-9a-fA-F]+|\d+))");
@@ -577,20 +611,59 @@ std::vector<std::string> kind_colour_block(const std::string& indent) {
 
 void kind_colour_held() {
     for (auto& game : g_game) game.clear();
-    g_light_on = false;
     for (const auto& [nvid, value] : g_state.colours) paint(nvid, value);
+    // the level was just loaded: Graphics' light is the one its GRPH gave (Graphics_ReadMapSettings stores it even
+    // when it equals the light shown before) - the map's own, written back at every save
+    if (void* gr = graphics()) g_light_own = at<Gamma>(gr, G_LIGHT);
+    g_light_held = true;
+    g_light_saving = false;
+    g_light_shown = 0;
+    g_mission_seen = (std::max)(1, (std::min)(4, mission_daytime()));
+    kind_light_follow();
 }
 
-void kind_colour_frame() {
-    ++g_frame;
-    if (g_light_on && g_frame - g_rows_frame > 2) kind_colour_light_back();
+void kind_colour_frame() { kind_light_follow(); }
+
+int kind_light_time() { return light_wanted(); }
+
+bool kind_light_view_only() { return !can_save(); }
+
+void kind_light_choose(int time) {
+    if (time < 1 || time > 4) return;
+    g_view_time = time == (std::max)(1, (std::min)(4, mission_daytime())) ? 0 : time;
+    kind_light_follow();
 }
 
-void kind_colour_light_back() {
-    if (!g_light_on) return;
-    g_light_on = false;
+void kind_light_follow() {
+    if (!g_light_held || g_light_saving || !graphics()) return;
+    const int want = light_wanted();
+    if (want != g_light_shown) show_light(want);
+}
+
+void kind_light_own() {
+    if (!g_light_held || g_light_saving) return;
+    g_light_saving = true;
+    if (!g_light_shown) return;
     set_light(g_light_own);
-    patch::log("kind colour: the map's own light back");
+    patch::log("light: the map's own light (0x%08X 0x%08X) for the save", g_light_own.darken, g_light_own.brighten);
+}
+
+void kind_light_again() {
+    if (!g_light_saving) return;
+    g_light_saving = false;
+    if (!g_light_shown) return;
+    g_light_shown = 0;   // shown again from the map's own
+    kind_light_follow();
+}
+
+uint32_t kind_light_rgb(int time, uint32_t rgb) {
+    const Gamma g = to_gamma(g_light_values[(time - 1) & 3]);
+    uint32_t out = 0;
+    for (int shift = 0; shift < 24; shift += 8) {   // Color_ApplyGamma: c x (256 - darken) / 256 + brighten
+        const uint32_t c = (rgb >> shift) & 0xff, d = (g.darken >> shift) & 0xff, b = (g.brighten >> shift) & 0xff;
+        out |= (std::min)(255u, c * (256 - d) / 256 + b) << shift;
+    }
+    return out;
 }
 
 std::shared_ptr<const void> kind_colour_state() { return std::make_shared<State>(g_state); }

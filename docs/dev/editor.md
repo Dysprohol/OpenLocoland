@@ -518,7 +518,9 @@ at its usual place). It always stands in the top row: a status line at the top l
 counter or the player's plates wraps at a word onto the next row before them, in the same style, and the lines
 under it go down by that much (`status_line`, `status_room`: the counter's and the plates' last places; the
 maintainer's word of 2026-12-11) - until then the player went down a row under a long status line. The hint and the status line name the two new switches (`HintMusicQuieter`,
-`TipMusicQuieter` ...). Checked in the test rig (English, FPS counter on) at 1024 x 768 and 1920 x 1080 with the
+`TipMusicQuieter` ...). Under the player, right-aligned, stands the time of day's plate in the same look - DAY,
+EVENING, NIGHT, MORNING, the held level's light (editor-ground.md "The time of day", since 2026-12-16); the status
+lines wrap before it as before the player's plates. Checked in the test rig (English, FPS counter on) at 1024 x 768 and 1920 x 1080 with the
 interface at x2, with mus01 and two files put into the box's game: a name of 24 characters and one of 43 (cut). With the player off, `music_tick` stops
 any music that still plays in the held level ("editor music: ... was playing in the held level"): issue #26
 point 3 heard a lost run's music (Loose, menuend.lgc, `PlayWAV` = `PlayMusicFile` of mus00) go on in the editor;
