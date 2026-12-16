@@ -371,7 +371,7 @@ What you see:
   and pick the map's own in Mission settings. It is off at first; the editor remembers whether it played and
   which file.
   **QUICK TEST, NO SAVE** and **PLAY THE SAVED MAP** play the map's own music.
-- **The time of day**, under the music: **DAY**, **EVENING**, **NIGHT**, **MORNING**. The map is shown in
+- **The time of day**, above the music: **DAY**, **EVENING**, **NIGHT**, **MORNING**. The map is shown in
   the light of the one lit, which is the mission's time of day at the start (see "The time of day" under
   the object's panel below).
 - **The ? and menu buttons**, at the left end of the bar, where the game has its pause button.
@@ -519,7 +519,7 @@ colours do. A unit or a flag wears its army's colour, so its panel says so inste
 script (no editor block) shows the row but does not change it. The Track tool has the same choice for the
 rails it lays: **COLOUR** in its row (see the Track tool).
 
-**The time of day.** Under the music player at the top right are four buttons: **DAY**, **EVENING**,
+**The time of day.** Above the music player at the top right are four buttons: **DAY**, **EVENING**,
 **NIGHT** and **MORNING**. The map is always shown in the light of the one that is lit, and it is the
 same setting as Mission settings > **WORLD** > **TIME OF DAY**, the time the mission starts at: change it in
 either place and both show it, it is a step of Ctrl+Z, and it is saved with the map. The light is only how
@@ -1377,7 +1377,7 @@ The settings:
   it under another name).
 - **Money at the start** - a new map starts with 0: give the player some (e.g. 1000), or the factory
   cannot build anything. And the **time of day at the start** (day, evening, night, morning); then it
-  moves on, 5 minutes each. The editor shows the map in that light; the four buttons under the music at
+  moves on, 5 minutes each. The editor shows the map in that light; the four buttons above the music at
   the top right set the same thing.
 - **Weather** - rain, snow, clouds, storm clouds or meteorites - and **how often**: never, now and then
   (it comes and goes, about half a minute each), or all the time.

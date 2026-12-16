@@ -18233,7 +18233,7 @@ std::vector<std::pair<float, float>> g_status_ends;   // this frame's status lin
 // go down by the rows it took (the maintainer's word of 2026-12-11: "the notices wrap where they meet the counter").
 std::vector<std::pair<float, int>> g_status_wraps;   // this frame's: a line's asked top, the rows it took past its first
 Box g_music_upper{0, 0, 0, 0}, g_music_lower{0, 0, 0, 0};   // the music player's plates (the editor's music, below)
-Box g_daytime_box{0, 0, 0, 0};   // the time of day's plate under them (below)
+Box g_daytime_box{0, 0, 0, 0};   // the time of day's plate over them (below)
 }   // namespace
 bool fps_counter_box(RECT& box);   // frame_limit.cpp
 namespace {
@@ -18782,8 +18782,8 @@ void music_volume_step(int by) {
 // where the clip does not hold) the rows' dark plate with its brass edge. The plates are as wide as the file's
 // name needs (a player's own music may have a long one), growing to the left: the switches and the volume row
 // stay at the right edge; a name over MUSIC_NAME_MAX characters is cut with "..", the whole name said in the
-// hint and the status line. It stands in the top row (a long status line wraps before it), and the FPS
-// counter stands beside it, on its left (fps_counter_beside, frame_limit.cpp), as it stood beside the old one.
+// hint and the status line. It stands under the time of day's plate (a long status line wraps before both), and the
+// FPS counter stands beside its lower one, the volume's, on its left (fps_counter_beside, frame_limit.cpp).
 constexpr int MUSIC_PLATE_VID = 946, MUSIC_FONT = 2, MUSIC_FONT_LIT = 7;   // the windows' menu font and its lit one
 constexpr float MUSIC_PLATE_W = 252, MUSIC_PLATE_H = 25, MUSIC_PAD = 12;   // the picture; its read-out from 12 in
 constexpr float MUSIC_PLATE_END = 22;   // the picture's two ends; the columns between are all the same
@@ -18863,7 +18863,8 @@ void music_draw() {
     const Box v = ui_view();
     const float right = v.r - 2, left = right - width, inner = right - MUSIC_PAD;
     const POINT m = ui_mouse();
-    const float top = v.t;   // always the top row: a long status line wraps before it (status_line, above)
+    const bool under = g_daytime_box.b > g_daytime_box.t;   // the time of day's plate, drawn before it, has the top row
+    const float top = under ? g_daytime_box.b : v.t;   // a long status line wraps before it (status_line, above)
     g_music_box = {left, top, right, top + height};   // both plates' box (the hint goes under it)
     g_music_upper = {left, top, right, top + MUSIC_PLATE_H};
     g_music_lower = {right - lower_plate, top + MUSIC_PLATE_H, right, top + height};
@@ -18872,7 +18873,7 @@ void music_draw() {
                    static_cast<int>(top), static_cast<int>(right), static_cast<int>(top + height), static_cast<unsigned>(name.size()),
                    g_music_name_cut ? ", cut" : "");
     const float s = static_cast<float>(g_ui);   // the counter is drawn in the window's pixels
-    fps_counter_beside(static_cast<int>((v.r - left) * s) + 6, static_cast<int>((top + MUSIC_PLATE_H / 2) * s));
+    fps_counter_beside(static_cast<int>((v.r - g_music_lower.l) * s) + 6, static_cast<int>((top + MUSIC_PLATE_H * 3 / 2) * s));
     const bool plate = vid_by_number(MUSIC_PLATE_VID) && software_vid(MUSIC_PLATE_VID);
     if (!plate) {
         for (const Box* b : {&g_music_upper, &g_music_lower}) {
@@ -18980,7 +18981,7 @@ bool music_click(POINT m) {
 //
 // The held level is shown in the light of its time of day (editor_vid_colour.cpp kind_light_*; editor-ground.md "The
 // time of day"), and four buttons choose it where they are always seen while a level is held: a plate of their own at
-// the top right, under the music player (or in its place when the game has no music), right-aligned as it is - the
+// the top right, over the music player (the maintainer, 2026-12-16: "on the very top"), right-aligned as it is - the
 // maintainer's wish of 2026-12-16: "the time should be clicked with buttons in a more visible place and stay as chosen
 // in the settings", in place of the object's panel's SEEN AT, which showed it only while the panel was open. The words
 // are Mission settings' own (TIME OF DAY: TimeDay ... TimeMorning, in capitals), each after a small square of a light
@@ -19018,12 +19019,14 @@ void daytime_draw() {
     bool squares = true;
     auto width = [&] {
         float w = 3 * cw;   // a character between the buttons
-        for (const std::string& s : words) w += (squares ? DAYTIME_SQUARE + 3 : 0) + cw * static_cast<float>(s.size());
+        for (const std::string& word : words) w += (squares ? DAYTIME_SQUARE + 3 : 0) + cw * static_cast<float>(word.size());
         return w + 2 * MUSIC_PAD;
     };
     if (width() > (v.r - v.l) / 2) squares = false;
     const float plate_w = width(), right = v.r - 2, left = right - plate_w;
-    const float top = g_music_box.b > g_music_box.t ? g_music_box.b : v.t;
+    const float top = v.t;   // the top row; the music player goes under it
+    const float s = static_cast<float>(g_ui);   // the counter beside it, unless the player (drawn after it) takes it to its own
+    fps_counter_beside(static_cast<int>((v.r - left) * s) + 6, static_cast<int>((top + MUSIC_PLATE_H / 2) * s));
     g_daytime_box = {left, top, right, top + MUSIC_PLATE_H};
     if (was.l != left || was.t != top)
         patch::log("light: the time of day's plate at %d, %d - %d, %d (the interface's screen%s)", static_cast<int>(left), static_cast<int>(top),
@@ -23012,10 +23015,11 @@ bool control_at(POINT m, ControlHint& h) {
             h.sides = "rl";
             return true;
         }
-    if (const char* t = daytime_tip(m)) {   // the time of day under the player: under it, else beside
+    if (const char* t = daytime_tip(m)) {   // the time of day over the player: under both, else beside
         h.box = g_daytime_box;
         for (const DaytimeHit& hit : g_daytime_hits)
             if (mx >= hit.l && mx < hit.r && my >= hit.t && my < hit.b) h.box = {hit.l, hit.t, hit.r, hit.b};
+        h.box.b = (std::max)(h.box.b, g_music_box.b);
         h.text = t;
         h.sides = "blra";
         return true;
@@ -23253,8 +23257,8 @@ void draw_interface() {
     if (!g_enemy_status.empty()) status_line(v.l, v.t + below * LINE_HEIGHT, g_enemy_status.c_str());
     locked.unlock();
     lap.to(prof::ED_STATUS);
-    music_draw();
-    daytime_draw();   // under the player
+    daytime_draw();
+    music_draw();   // under the time of day
     if (!ui_in_window()) draw_sockets();   // under a zoom they are the map's (draw_overlay)
     draw_context();
     draw_row_tip();

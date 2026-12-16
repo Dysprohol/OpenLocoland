@@ -3352,7 +3352,7 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       still counts pixels there (31 over in the rig): its walk does not walk the band, which hides the ground it names.
   346. Editor: the held level is always shown in the light of its time of day, chosen by four buttons at the top
       right, and the Track tool sets its rails' colour (editor-ground.md "The time of day" and "The colour of a kind";
-      the maintainer, 2026-12-16). DAY, EVENING, NIGHT and MORNING stand on a plate of their own under the music
+      the maintainer, 2026-12-16). DAY, EVENING, NIGHT and MORNING stand on a plate of their own over the music
       player, in its look, and are Mission settings' TIME OF DAY (START_DAYNIGHT): one value, a click there is the WORLD
       page's change - one step of the history, the map not saved -, and the level is shown in that time's light with
       the script's own GAMMA1-4 after a load, a new map, a change in either place, undo, redo and the way back from Run
