@@ -1013,7 +1013,7 @@ its order (its dead end 1739.5,725 is linked in the game, above), J round and ba
 Esc; l01 - "nothing to report"; `tjtest` - 43 places in `check-track`'s order (1775,125 twice, 35.5,100 at
 two heights ...), a snapped run laid between two J's mending one: "4 of 42".
 It also counts, for LocoFix.log only, the pixels of a map's own ground picture whose depth stands more than 2 levels off
-the ground they show (`check_ground_depth`, `ground_depth_true`; 2026-12-10, editor-ground.md "REPAIR"): outside the
+the ground they show (`check_ground_depth`, `ground_depth_true`; 2026-12-10, editor-ground.md "REPAIR MAP"): outside the
 liquids' tile squares, in the picture's 128 px squares agreeing 90 % and more, with the farthest one's place
 ("check the track: the ground's depth - 3002368 px seen, 5071 over the ground, 0 under it, the farthest 30.6 levels at
 114,207; left: ..."). It does not tell the author: a map begun on a mission's ground keeps that ground's own relief,

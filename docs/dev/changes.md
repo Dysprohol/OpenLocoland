@@ -3333,23 +3333,16 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       crowded screen seen in English and German; the 20 missions and a network match of 3 minutes with random orders (on
       a map without these arrivals) passed. Not seen: these arrivals in a match, a captured fighting train, a full
       pool, a target destroyed.
-  345. Editor, Ground height: a drag no longer leaves a wall's depth over or under level ground, and a stroke at the
-      map's last row no longer leaves vertical streaks in the band under it (editor-ground.md "The relief and the
-      heights of objects" and "The map's frame"; `ground_relief`). Each frame of a drag draws what changed since the
-      frame before against the stroke's start picture, whose walk covered that frame's rows alone: ground an earlier
-      frame had moved was paired with a row it never showed and took that row's depth, and later strokes carried it on.
-      The walk now covers every row a drawn point can have shown and every old ground in front of it. The band follows
-      the last row 24 cells either way, so a change of the last row redraws its rows in every column whose band's level
-      changed, its depth always its own level. Maps saved with such depth are not repaired at a load (REPAIR does it
-      where drawn). `tools/ground_fuzz.py --relief` adds pits filled by a drag and checks every pixel's depth, the
-      band's too, on maps without liquids. The wall: seen
-      in the test rig (a pit filled by a drag: 428 px up to 68 levels off before, 0 after; a canyon flattened over: 5455
-      px up to 70 levels off before, 0 after, and 0 after undo). The band: seen
-      in the test rig (a brush waved along the last row: the dark strip with a straight edge gone; that build redrew 26
-      cells either way, 6 ms a frame against 1.9, cut since to the columns whose level moved:
-      3 ms) and in
-      a model of the relief in two dimensions (the band 140,855 px off a full redraw before, 0 after). Check the track
-      still counts pixels there (31 over in the rig): its walk does not walk the band, which hides the ground it names.
+  345. Editor, Ground height: a drag no longer leaves a wall's depth over or under level ground (editor-ground.md "The
+      relief and the heights of objects"; `ground_relief`). Each frame of a drag draws what changed since the frame
+      before against the stroke's start picture, whose walk covered that frame's rows alone: ground an earlier frame had
+      moved was paired with a row it never showed and took that row's depth, and later strokes carried it on. The walk
+      now covers every row a drawn point can have shown and every old ground in front of it. Maps saved with such depth
+      are not repaired at a load (REPAIR does it where drawn). `tools/ground_fuzz.py --relief` adds pits filled by a drag
+      and checks every pixel's depth on maps without liquids. Seen in the test rig (a pit filled by a drag: 428 px up to
+      68 levels off before, 0 after; a canyon flattened over: 5455 px up to 70 levels off before, 0 after, and 0 after
+      undo). The strip under the last row, which this entry also redrew over more columns (its streaks gone in the rig,
+      6 ms a frame against 1.9, then 3 ms), is ground of its own instead since 347.
   346. Editor: the held level is always shown in the light of its time of day, chosen by four buttons at the top
       right, and the Track tool sets its rails' colour (editor-ground.md "The time of day" and "The colour of a kind";
       the maintainer, 2026-12-16). DAY, EVENING, NIGHT and MORNING stand on a plate of their own over the music
@@ -3368,6 +3361,40 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       kind coloured and taken back, the rows in English, German, Hungarian and Russian; the sandbox saved in place by
       the build before and by this one, and after NIGHT and DAY, has the same script, picture, OBJ and GRPH; the 20
       missions passed.
+  347. Editor: the ground between the map's last row and its frame is real ground, rows of cells of their own (editor-ground.md
+      "The map's frame"; the maintainer, 2026-12-16: "let us build the map out properly so that it finally stops breaking
+      there"). The editor keeps 51 rows past the GRID's last (the ground is 0-400, so no row further on is ever seen), and
+      every ground tool reads and writes them as any cell: raise and lower, FLATTEN and Alt+click, SMOOTH, RAMP, ROUGH,
+      REPAIR, the Water tool, the cursor's cell and level, the brush's cells, the contours, a building's footprint, undo
+      and redo; the relief and its walk draw and check them as any ground. One rule gives a map those rows: its
+      `<map>.band` (formats.md "Map files"); without it, what its picture shows there; a cell the picture shows nothing
+      of, and a map whose picture cannot be read, the nearest cell shown above it in its column, else the last GRID row.
+      The file is written only when the rows differ from what the picture gives, so a map whose rows never changed gets
+      none and is saved as before, and a new map is flat; a file of another GRID, cut short or damaged is said in
+      LocoFix.log and left out. Run the level keeps the rows, the exchange and the mods' zips take the file, and Map size
+      carries them (grown, they become the map's rows; cropped, the rows past the new edge are its old ground), drawing
+      the new picture by the relief's walk, lit by the slope, and carrying `<map>.lakes` with the lakes' ground there.
+      The Water tool's eraser gives back each pixel as it was before the water, after a save and a load too
+      (`<map>.lakes` holds the pixels water lies on); the depth's repair at a load weighs the GRID's own rows only, so
+      a map only opened is repaired as its GRID says. The engine's GRID, play, the scripts and matches are as before:
+      nothing in play reads the rows (the played picture is drawn with them), and objects past the last row keep the
+      height the editor saved while they stand. Until then that ground was made up from the last row and every tool
+      there worked on the last row. A test build logs Check the track's count with no square left out, for
+      tools/ground_fuzz.py (`--relief`: ground shaped at the edges, a lake laid and taken away on it - saved and loaded
+      between half the time -, Map size grown and cropped; its rig run takes the steps through a script file).
+      Checked: models in Python of the relief (30 strokes of five tools along and across the old edge at levels 70 and
+      200: 0 px off a full redraw), the eraser (a lake on shaped ground in the middle, at the edges and corners, in the
+      session and saved, loaded, grown: GRID, depth and colours exactly back), Map size (grown and cropped both ways:
+      0 px off a full redraw) and the load's repair on ChokePoint's and thecliff's files; the file's reader and writer
+      (`tools/test_ground_rows.py`); built. Not seen in the game yet. With it: a Ground height stroke leaves a liquid's
+      effect marks at their liquid's level (FLATTEN over a lava lake lifted four of them 27 levels, over no lava), and
+      tools/ground_fuzz.py clicks the brush's SIZE, STRENGTH and EDGE by their words (test_game.ps1's T step, which a
+      test build answers for the tool's rows too) and sets Paint's brush at each seed's start - its fixed places missed
+      Ground height's SIZE and took Paint's STRENGTH + for -, so its paint checks judged strength-1 strokes as full ones.
+      Map size cropped keeps a liquid's tiles drawn over the rows past its new last one (`edit_outside`, the rule
+      `frame_tile_rows` lays tiles by): it took every tile whose square lay past the new height, and the lake's bed in
+      those rows - kept as the map's old ground - showed dry, up to 33 levels under it (the test rig's --relief series,
+      seeds 41, 43, 44).
   348. Editor: one model of every water of the map (editor-ground.md "The waters' model"; the first stage of the waters
       as layers, the maintainer's plan of 2026-12-16). The tiles of a kind and level that touch or overlap are a layer, a
       750 region is one, a tile marked {174, id, 0, "Watr"} is its id's (read only); each with its generators, its splash
@@ -3384,6 +3411,25 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       invariants held, the model kept was a fresh read's, no shadow difference at the load, a rebuild 0.01-0.31 ms, a
       million point questions 19-35 ms, the dump the twin's; the parts the engine links to a generator (each bubbles
       206's ripples 337, never saved with the map) are no map objects and left out, as the twin counts them.
+  349. Editor, Ground height: REPAIR is a button, REPAIR MAP, apart from the modes (the maintainer, 2026-12-16: "REPAIR
+      should rather be a button that repairs the whole map, not smearing with a brush"; editor-ground.md "REPAIR MAP").
+      One click puts the picture's depth of the whole map, the rows past its last one too, to the ground each pixel
+      shows; no height, colour or object changes; one step of the history, the map changed only when a pixel was; the
+      status line says how many were put right and how many were left and why. It is the load's repair in another scope,
+      one rule for a pixel off its ground; the load stays as careful as it was. A liquid's bed and shore stay (its tiles'
+      squares - since the test rig's random series of 2026-12-16 only those, Check the track's own rule: the Water tool's
+      pixels and cells under a lake it also left lay in a dry square once the eraser took its tile, 128 px up to 10
+      levels over the ground left by the button), and so does a mission's own relief: the
+      map's picture is compared with the missions' own pictures where the player has them (read only), and a map begun on
+      one keeps every pixel that still shows the mission's relief at its ground point; a picture the editor made itself
+      has none; when the source cannot be told, every off pixel is left and said. The sixth mode, its texts and `M`'s
+      step to it went; the help page 50, the six packs, GUIDE.md and tools/ground_fuzz.py ("damage": damage put in by
+      the test build's new O<kind> step, then the button) follow. Checked in a model in Python: damage of four kinds on
+      eight new maps put right to 0 px outside liquids, a second click finding nothing; l05, l12, l15, l18 untouched -
+      0 px changed; ChokePoint 0 and thecliff 264 px put right. Built. Not seen in the game yet. With it: Paint (and the
+      gravel bed's eraser) gives each ground point a pixel shows at a grazing angle its own colour in the land, not the
+      pixel's - FLATTEN over a lake's bed painted over left vertical streaks of one colour (an old fault, seen in the test
+      rig on the build before the rows past the map too).
   350. Waters as layers, stage 3 begun (editor-ground.md "The waters' model"): a water's mark {174, id, 0, "Watr"} is
       taken out of its object's stack when a level is loaded to be played, before the first update (`water_play.cpp`,
       as the mirror's, the targets' and the baked shadows' marks are), its id kept in a table rebuilt at every load in the
@@ -3393,6 +3439,14 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       held level (move, level, erase, copy, a strayed region taken back), and the test step `W:<operation>` runs one with
       no interface; its step of the history comes with the editor's part, still to be written. No map has marks yet:
       nothing changes in play. Checked: `tools/test_water_layers.py`; built. Not seen in the game yet.
+  351. Editor, three old faults the test rig's random series found (2026-12-16, seeds 21, 23, 24): the Water tool's eraser
+      weighed a square's water every 8 px and took the tile of a square whose last rows were still under the level - they
+      showed as a dry hole, 11 px up to 24 levels deep - now pixel by pixel, as laying a tile does (`square_wet`); a step
+      that holds an object twice keeps its first state before it - a Water tool stroke that laid no tile (every square held
+      by another water) made its splash region and took it again, and undo brought the region back for good (one region
+      left after Undo-all); the Region tool's sheet taken away takes its region over the whole map along when the kind's
+      tiles left are a lake's of the Water tool under its own region - it stayed while any tile of the kind was on the map
+      (a rain region left). Built. Not seen in the game yet.
   Every fix checks the expected bytes; when something doesn't match, it skips the fix and
   writes the reason to `logs\LocoFix.log` of the game folder. The library works only with the exe
   from 2003-10-07 (date in the PE header).

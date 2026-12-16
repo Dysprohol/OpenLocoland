@@ -522,7 +522,7 @@ if ($Steps) {
       $what = if ($Matches[1] -eq 'S') { "Save" } else { "Load" }
       $r = [W]::Command($game, $id, $Matches[2])
       "${what} $($Matches[2]): " + $(if ($r -eq 1) { "ok" } elseif ($r -lt 0) { "no answer" } else { "failed" })
-    } elseif ($vk -cmatch '^[QO](.*)$') {
+    } elseif ($vk -cmatch '^(?:Q|O(?![a-z]+:-?\d))(.*)$') {   # not O<kind>:<numbers>, the damage below
       # the game's file dialog (a #32770 window of the process): the name typed into its file
       # name box (the Edit with id 1001) and OK, or Cancel
       $file = $Matches[1]
