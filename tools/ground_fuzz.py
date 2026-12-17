@@ -488,10 +488,26 @@ def paint_step(r, c):
 @step("paintwater", 4)
 def paintwater_step(r, c):
     # a trail painted, a liquid laid over it and everything erased: the painted ground comes back (the same session)
+    global AREA
     s, meta = paint_stroke(r, c, "l")
     kind = r.choice(list(WATER_KINDS))
     w = f"k{TOOLS['water']}:698@1,k{WATER_KINDS[kind]}:659@1,{drag('l', meta['path'])}"
-    erase = eraseall_step(r, c)[0]
+    kept = AREA
+    if (MAP_W, MAP_H) != (1024, 768):
+        # the trail goes through a spot an earlier step laid (near_line), which on a bigger map can lie in another step's
+        # area: the eraser goes over the area round the trail's middle (until 2026-12-17 over this step's area: the rig's
+        # a-4096-relief seed 61 step 14, the liquid laid at the picture's 534, 196 and the eraser at 2717 - 3617, "0 cells
+        # of ground, 0 taken away", and "the ground under the trail did not come back")
+        x0, y0, x1, y1 = segment(meta["path"])
+        bx0, by0 = min(AREA0[0], MAP_W // 5), min(AREA0[1], MAP_H // 5)
+        bx1, by1 = min(AREA0[2], MAP_W - MAP_W // 5), min(AREA0[3], MAP_H - MAP_H // 4)
+        ox = max(0, min(max(0, MAP_W - 1024), int((x0 + x1) / 2 - (bx0 + bx1) / 2)))
+        oy = max(0, min(max(0, MAP_H - 768), int((y0 + y1) / 2 - (by0 + by1) / 2)))
+        AREA = (bx0 + ox, by0 + oy, bx1 + ox, by1 + oy)
+    try:
+        erase = eraseall_step(r, c)[0]
+    finally:
+        AREA = kept
     return [c.checkpoint(), ("paint", s, None), c.checkpoint("painted " + json.dumps(meta)), (f"water {kind}", w, None),
             erase, c.checkpoint("restored")]
 
@@ -636,6 +652,11 @@ def edge_tools_step(r, c):
         s = f"k{TOOLS['water']}:698@1,k{WATER_KINDS[r.choice(list(WATER_KINDS))]}:659@1,{drag('l' if tool == 'water' else 'b', seg)}"
     else:
         s = f"k{TOOLS['paint']}:698@1,k{165 + 20 * r.randint(0, 23)}:659@1,{drag(r.choice('lb'), seg)}"
+    if tool in ("flatten", "smooth", "rough", "ramp"):
+        # a stroke that changes no cell (SMOOTH or FLATTEN over level ground, a RAMP of one cell) makes no step of the
+        # history: its undo is skipped then, or it took an older step back (the rig's a-4096-relief seed 61 step 21: SMOOTH
+        # over flat ground by the map's bottom edge, and Ctrl+Z undid the lava laid before - "edit: undo: water")
+        undo = "^90@2?" + NO_HEIGHT_STEP
     c.spots.append((x, (ya + yb) // 2))
     # the eraser where there is no water makes no step (end_ground_stroke): taken back, an undo would take an older one
     if r.random() < 0.3 and tool != "unwater":
@@ -651,6 +672,9 @@ NOTHING_REPAIRED = (r"repair map: nothing to repair(?:(?!" + _RESULT + r").)*rep
 # the last click of the button said "nothing to repair" (it made no step of the history)
 NOTHING_REPAIRED_ONCE = r"repair map: nothing to repair(?:(?!" + _RESULT + r").)*\z"
 DAMAGE_KINDS = ("blob", "streaks", "pixels", "square")
+# the last Ground height stroke made no step of the history: no "ground: <mode> - N cells" (editor_edit.cpp, the stroke's
+# commit) after it ended
+NO_HEIGHT_STEP = r"edit: stroke: ground height ended(?:(?!edit: stroke: |edit: ground: [^\n]* - \d+ cells).)*\z"
 
 
 def damage_undone(kind):
@@ -658,7 +682,7 @@ def damage_undone(kind):
     return rf"edit test: damage {kind} [^\n]* - 0 px of the picture(?:(?!edit test: damage {kind} ).)*\z"
 
 
-for _rx in (NOTHING_REPAIRED, NOTHING_REPAIRED_ONCE) + tuple(damage_undone(k) for k in DAMAGE_KINDS):
+for _rx in (NOTHING_REPAIRED, NOTHING_REPAIRED_ONCE, NO_HEIGHT_STEP) + tuple(damage_undone(k) for k in DAMAGE_KINDS):
     assert not any(c in _rx for c in ",@'\"")   # a step's separators, the script file's quotes
 
 
@@ -682,7 +706,13 @@ def damage_step(r, c):
             ("repair map again", REPAIR_MAP, None), c.checkpoint("repaired-again"),
             ("undo the repair", "^90@2?" + NOTHING_REPAIRED, None), c.checkpoint("unrepaired"),
             ("undo the damage", ",".join("^90@2?" + damage_undone(k) for k in reversed(DAMAGE_KINDS)), None),
-            c.checkpoint("undamaged")]
+            c.checkpoint("undamaged")] + ([] if (MAP_W, MAP_H) == (1024, 768) else [
+            # on a bigger map the repair's step is most of the picture (the single pixels lie all over it): 2 of them
+            # took 145 MB of the history's 256 on 4096 x 3072, its oldest steps went - the damage's among them - and the
+            # undo left the damage in, which every check after counted (a-4096-relief seed 61 steps 48-60, 2,010 px).
+            # The history's trim is checked from the log (history_trims); the damage left is put right here (on a map
+            # the undo gave back whole there is nothing to repair, and no step is made)
+            ("repair what the history no longer held", REPAIR_MAP, None), c.checkpoint()])
 
 
 @step("lakeback", 0)
@@ -748,7 +778,7 @@ def plan(seed, steps, weights=None):
         out += added
         if added[-1][0] != "checkpoint" and r.random() < 0.25:
             out.append(c.checkpoint())
-    if out[-1][0] == "checkpoint" and out[-1][2] in ("undo", "undamaged"):
+    if out[-1][0] == "checkpoint" and (out[-1][2] in ("undo", "undamaged") or out[-2][0] == "repair what the history no longer held"):
         # the last step was taken back: what it undid is still there to redo, and the whole redo below would do it too
         # (seed 43 --relief: "the map differs from the end by 4014 colour px") - one more step clears the list
         out += STEPS["paint"][1](r, c)
@@ -2037,6 +2067,8 @@ def whole_check(st):
     if st.tag == "end" or st.tag.startswith("cleaned "):
         st.memo["end"] = st.zip
     if st.tag == "whole-undo" and "base" in st.memo:
+        if trimmed(st, "whole undo"):
+            return []
         d = differences(st.zip, st.memo["base"], st)
         # only the depth, by as many px as a load's repair of this seed's map put down: that repair taken back as well
         if d[0] == 0 and d[2] == 0 and d[3] == 0 and d[1] in LOAD_REPAIRS.get(str(st.seed), []):
@@ -2051,6 +2083,39 @@ def whole_check(st):
 
 
 REPAIR_LINES = []   # the run's REPAIR MAP clicks in order (repair_lines): (put right, off)
+HISTORY_TRIMMED = {}   # (seed, export's action) -> the log's line of the history's trim since the level began (history_trims)
+NOT_CHECKED = []      # (seed, step, what): checks left out, said in the report
+
+
+def history_trims(folder):
+    """Which exports come after the history dropped its oldest steps (editor_edit.cpp trim_history: at most 500 steps and
+    256 MB, "the history keeps the last N steps" logged once a level) since the level began (a new map or a load): an undo
+    there cannot reach past the trim, so the checks that undo that far (the damage's undo, the whole undo) are left out."""
+    out, seed, trim = {}, None, None
+    log = os.path.join(folder, "LocoFix.log")
+    if not os.path.exists(log):
+        return out
+    for l in open(log, encoding="utf-8", errors="replace"):
+        m = re.search(r"(?:new map: |editor: load )maps\\fz(\d+)\\", l)
+        if m:
+            seed, trim = m.group(1), None
+            continue
+        m = re.search(r"edit: the history keeps the last (\d+) steps \((\d+) KB\); the oldest (\d+) gone", l)
+        if m:
+            trim = f"the history kept the last {m.group(1)} steps ({int(m.group(2)) >> 10} MB), the oldest {m.group(3)} gone"
+            continue
+        m = re.search(r"exchange: maps\\fz\d+\\fz\d+\.map packed into .*\\z(\d+)_(\d+)\.zip", l)
+        if m and trim:
+            out[(m.group(1), int(m.group(2)))] = trim
+    return out
+
+
+def trimmed(st, what):
+    """Whether the history was trimmed before this checkpoint (history_trims): the check left out and said in the report."""
+    why = HISTORY_TRIMMED.get((str(st.seed), st.step))
+    if why:
+        NOT_CHECKED.append((st.seed, st.step, f"{what}: {why}"))
+    return bool(why)
 
 
 def repair_lines(folder):
@@ -2073,6 +2138,9 @@ def repair_check(st):
         st.memo["damaged"] = st.zip
         return []
     if st.tag == "undamaged" and "predamage" in st.memo:
+        if trimmed(st, "the damage's undo"):
+            st.memo.pop("predamage")
+            return []
         d = differences(st.zip, st.memo.pop("predamage"), st)
         return [f"repair map: undoing the damage differs from the map before it by {d[0]} colour px, {d[1]} depth px, {d[2]} GRID cells, {d[3]} objects"] if any(d) else []
     if st.tag == "repaired-again":
@@ -2128,6 +2196,9 @@ def check_run(folder, quiet=False):
     LOAD_REPAIRS.clear()
     LOAD_REPAIRS.update(load_repairs(folder))
     REPAIR_LINES[:] = repair_lines(folder)
+    HISTORY_TRIMMED.clear()
+    HISTORY_TRIMMED.update(history_trims(folder))
+    NOT_CHECKED.clear()
     clicks, before = {}, 0   # each seed's actions: the REPAIR MAP clicks up to each one, the seeds before counted
     for seed, info in p["seeds"].items():
         for k, a in enumerate(info["actions"]):
@@ -2164,6 +2235,8 @@ def check_run(folder, quiet=False):
 
 
 def report(failures, p, folder=None):
+    if NOT_CHECKED:
+        print("\nleft out (the history no longer held the steps):\n" + "\n".join(f"  seed {s} step {k}: {w}" for s, k, w in NOT_CHECKED))
     if CLEANED:
         rows = ["| seed | scribbled and cleaned (newest first) | colour px | depth px | GRID cells | objects |", "|---|---|---|---|---|---|"]
         rows += [f"| {a} | {b} | {c} | {d} | {e} | {f} |" for a, b, c, d, e, f in CLEANED]
