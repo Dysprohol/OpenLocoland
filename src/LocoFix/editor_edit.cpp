@@ -9337,7 +9337,8 @@ struct Stroke {
     rail::Cell last = {-1, -1};            // the cell of the last step (one step a cell)
     bool gap = false;                      // the cursor went over the bar or the rows: no steps from there
     std::map<rail::Cell, short> before;    // the cells changed, as they were
-    std::map<rail::Cell, float> parts;     // Height: the parts of a level each cell has had so far
+    std::map<rail::Cell, float> parts;     // Height: the parts of a level each cell has had so far (Flatten, Smooth: its
+                                           // exact height less its level, -0.5 to 0.5 - height_dab)
     std::set<rail::Cell> track;            // the track's cells and their ring: not touched
     std::set<rail::Cell> track_kept;       // ... those the brush went over (keep_track_cell)
     std::vector<uint8_t*> objects;         // the objects that may stand on changed ground
@@ -9674,22 +9675,34 @@ void height_dab(const rail::Cell& centre) {
             const int n = static_cast<int>(part);
             part -= n;
             to = brush == Brush::Raise ? z + n : z - n;
-        } else if (brush == Brush::Flatten) {
-            to = static_cast<int>(std::lround(z + (g_stroke.level - z) * (std::min)(1.0f, 2 * weight * blend)));
+        } else if (brush == Brush::Flatten || brush == Brush::Smooth) {
+            // the aim: Flatten's level, Smooth's the mean of the cell and its eight around it
+            float aim = static_cast<float>(g_stroke.level);
+            if (brush == Brush::Smooth) {
+                int sum = 0, n = 0;
+                for (int ny = -1; ny <= 1; ++ny)
+                    for (int nx = -1; nx <= 1; ++nx) {
+                        const int px = c.first + nx, py = c.second + ny;
+                        if (px < 0 || px >= w || py < 0 || py >= h) continue;
+                        sum += ground_cell(px, py);
+                        ++n;
+                    }
+                aim = static_cast<float>(static_cast<double>(sum) / n);
+            }
+            // a step goes the share toward the aim from the cell's exact height - its level and the part of a level the
+            // stroke's steps left it (as Raise keeps them): until 2026-12-17 each step started from the level and was
+            // rounded, so a cell of the soft edge 1-3 levels off the aim, whose step was under half a level, never moved
+            // however long the brush went over it (the test rig's random series, --relief seed 41: a cell 202 after
+            // FLATTEN to 200; at radius 8 the rim up to some 30 levels off). On level ground at the aim the part stays 0.
+            float& part = g_stroke.parts[c];
+            const float exact = static_cast<float>(z) + part;
+            const float next = exact + (aim - exact) * (std::min)(1.0f, 2 * weight * blend);
+            to = static_cast<int>(std::lround(next));
+            part = next - static_cast<float>((std::max)(MIN_Z, (std::min)(MAX_Z, to)));
         } else if (brush == Brush::Rough) {
             const uint32_t r = mix(g_stroke.seed + static_cast<uint32_t>(g_stroke.steps) * 2654435761u +
                                    static_cast<uint32_t>(c.first) * 40503u + static_cast<uint32_t>(c.second) * 9973u);
             to = z + static_cast<int>(std::lround(((r & 1023) / 511.5f - 1) * g_strength * 0.5f * weight));
-        } else {
-            int sum = 0, n = 0;
-            for (int ny = -1; ny <= 1; ++ny)
-                for (int nx = -1; nx <= 1; ++nx) {
-                    const int px = c.first + nx, py = c.second + ny;
-                    if (px < 0 || px >= w || py < 0 || py >= h) continue;
-                    sum += ground_cell(px, py);
-                    ++n;
-                }
-            to = static_cast<int>(std::lround(z + (static_cast<double>(sum) / n - z) * (std::min)(1.0f, weight * blend * 2)));
         }
         to = (std::max)(MIN_Z, (std::min)(MAX_Z, to));
         if (to != z) heights.push_back({c, static_cast<short>(to)});
@@ -10377,7 +10390,7 @@ void bed_dab(float sx, float sy, float reach) {
     const size_t paint = fresh.size();
     fresh.insert(fresh.end(), beside.begin(), beside.end());
     ground_bed(fresh, paint, g_bed_kind, static_cast<float>(g_bed_width), g_paint_strength / static_cast<float>(MAX_STRENGTH),
-               g_paint_hard, g_gstroke.erase);
+               g_paint_hard, g_gstroke.erase, ground_rows_grid(), grid_width(), ground_rows());
 }
 
 // PAINT BED with LAYS: BAND paints the band into the picture (`decals` false; on a campaign terrain
@@ -11390,7 +11403,7 @@ void bed_whole_track() {
     }
     if (!all.empty())
         ground_bed(all, all.size(), g_bed_kind, static_cast<float>(g_bed_width), g_paint_strength / static_cast<float>(MAX_STRENGTH),
-                   g_paint_hard, away);
+                   g_paint_hard, away, ground_rows_grid(), grid_width(), ground_rows());
     end_ground_stroke();
 }
 
@@ -25473,6 +25486,37 @@ void edit_repair_depth() {
             "the ground's depth put down to the ground at %d px, where an older version's levelling left it over rails and objects "
             "(Ctrl+Z puts it back; saved with the map)",
             d.in_squares + d.under_rails);
+}
+
+// editor.cpp, a map loaded (not the way back from Run the level), after the load's own repair: the ground's picture off its
+// ground by Check the track's count - a liquid's tile squares and the squares agreeing under 90 % with their ground (a
+// mission's own relief) left - said once in the status line, pointing to REPAIR MAP. Nothing is changed: the map is the
+// author's to repair. Not for a campaign's own picture as it came (Check the track does not count it either). Until
+// 2026-12-17 only LocoFix.log had the figure, and maps saved by older builds opened with 1,000-11,000 px off their
+// ground - over it they hide rails and objects, under it a liquid can show on dry land - with nothing said (the audit of
+// the ground's layers, F3: the maintainer's maps SHEN-KA-DOO, Sand-off, SeaShoreTest, WinterLake ...).
+void edit_depth_off_said() {
+    const char* map = at<const char*>(world(), W_LEVEL_FILE);
+    if (!map || !grid()) return;
+    const std::string image = map_ground_image(map);
+    int pw = 0, ph = 0;
+    if (image.empty() || campaign_ground_image(image) || ground_too_big(map, pw, ph)) return;
+    uint8_t* ground = nullptr;
+    for_each_object([&](uint8_t* o) {
+        if (!ground && nvid_of(o) == VID_GROUND) ground = o;
+    });
+    if (!ground) return;
+    const double began = ground_clock();
+    const DepthTruth d = ground_depth_count(image, at<float>(ground, O_X), at<float>(ground, O_Y), ground_rows_grid(), grid_width(),
+                                            ground_rows(), liquid_over_map(), CHECK_DEPTH_SQUARES);
+    patch::log("edit: the map loaded - the ground's picture against its ground as Check the track counts it: %d px seen, %d over, %d "
+               "under, the farthest %.1f levels at %d,%d; left: %d px of liquids, %d in squares of a relief of the picture's own (%.0f ms)",
+               d.seen, d.over, d.under, d.worst, d.x, d.y, d.by_liquid, d.by_square, ground_clock() - began);
+    if (!d.over && !d.under) return;
+    MESSAGE("MsgDepthOff",
+            "the ground's picture stands off its ground at %d px (%d over it, where it can hide rails and objects; %d under it), "
+            "the farthest %.0f levels at %d,%d - %s: REPAIR MAP puts it right",
+            d.over + d.under, d.over, d.under, d.worst, d.x, d.y, ui_text("ToolHeight", "Ground height"));
 }
 
 // The Ground height tool's REPAIR MAP (the maintainer, 2026-12-16: "REPAIR should rather be a button that repairs the

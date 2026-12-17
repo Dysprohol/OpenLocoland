@@ -73,6 +73,8 @@ MAP_W, MAP_H = 1024, 768
 # --terrain N: the seed's map made on mission N's terrain (File > New's "the terrain of mission N", its size: editor_newmap.cpp
 # CAMPAIGN), a ground with relief of its own - the depth's checks count what the tools add to it (terrain_check)
 TERRAIN = 0
+PROBE_FIRST = True   # run(): a seed's probe as a job of its own before the long one (--no-probe-first: not)
+PROBE_ONLY = False   # --probe-only: the probe job alone (a new size or terrain tried, the long job not run)
 TERRAIN_SIZES = {1: (1024, 768), 2: (2048, 1536), 3: (2048, 1536), 4: (2048, 1536), 5: (2048, 1536), 6: (2048, 1536),
                  7: (2048, 1536), 8: (3072, 2304), 9: (3072, 2304), 10: (2048, 1536), 11: (3072, 2304), 12: (2048, 1536),
                  13: (3072, 2304), 14: (3072, 2304), 15: (3072, 2304), 16: (3072, 2304), 17: (3072, 2304), 18: (3072, 2304),
@@ -80,8 +82,55 @@ TERRAIN_SIZES = {1: (1024, 768), 2: (2048, 1536), 3: (2048, 1536), 4: (2048, 153
 
 
 def home():
-    """The view the plan's steps start and end in: 0, 0, a map narrower or lower than the window in the middle there."""
-    return (0 if MAP_W >= 1024 else (MAP_W - 1024) // 2), (0 if MAP_H >= 768 else (MAP_H - 768) // 2)
+    """The view the plan's steps start and end in: 0, 0 (a map smaller than the window shows whole there: window())."""
+    return 0, 0
+
+
+def window():
+    """How the map's screen lies in the 1024 x 768 window: (s, left, top, own w, own h). A map smaller than the window on an
+    axis has a logical screen of its own size on that axis, stretched s times into the window, centred (zoom_view.cpp
+    "A small map", own_stretch); the mouse is mapped back to it. The camera then goes 300 px of the window past the map,
+    300 / s of the map (camera.cpp). Until 2026-12-17 the plan took the window as the map's screen at any size.
+    THE EDGE SCROLLING. The mouse is mapped to the logical screen (screen_scaling.cpp to_logical), so a click on a row's
+    button beside the picture (the black bars of a small map: Ground height's RAISE/LOWER at the window's 127, 658 on
+    512 x 512, left of the picture's 128; on 4096 x 512 the rows and the bar under the picture's bottom at 640) is the
+    cursor at the logical screen's edge or past it: the engine scrolls the view as long as it rests there, to the
+    camera's limit. So on such a map every click and drag on the map sets its view first (V puts the cursor in the
+    middle, editor.cpp TEST_VIEW), and its points keep 7 px of the logical screen from the picture's sides (the engine's
+    edge zone is 5, World_UpdateScroll; SAFE keeps 12 at the window's own). The rig's a-512 (V -256, -128) and a-512b_probe (V 0, 0): each probe after the RAISE/LOWER
+    click landed at the picture's x 56 - the camera at -200, the left limit (a-512b's screenshots: the map's left edge
+    at the window's 128 before the click, 428 after) - and at its y as V set it (a-512: cells 7,39 / 7,23 at the levels
+    200 / 70; a-512b: 7,55)."""
+    if MAP_W >= 1024 and MAP_H >= 768:
+        return 1.0, 0.0, 0.0, 1024, 768
+    lw, lh = min(MAP_W, 1024), min(MAP_H, 768)
+    s = min(1024 / lw, 768 / lh)
+    return s, (1024 - lw * s) / 2, (768 - lh * s) / 2, lw, lh
+
+
+def plain():
+    """Whether the window shows the map's screen as it is (a map as big as the window or bigger)."""
+    return window()[:3] == (1.0, 0.0, 0.0)
+
+
+def picture_box():
+    """Where a point of the map may be in the window: SAFE, and 7 px of the logical screen in from the picture's sides
+    (World_UpdateScroll 0x41c830 scrolls with the cursor at 5 px from the logical screen's side or nearer)."""
+    s, left, top, lw, lh = window()
+    e = 7 * s   # whole window pixels: a point rounded to the step's pixel stays inside
+    return (max(SAFE[0], math.ceil(left + e)), max(SAFE[1], math.ceil(top + e)), min(SAFE[2], math.floor(left + lw * s - e)),
+            min(SAFE[3], math.floor(top + lh * s - e)))
+
+
+def view_margin():
+    """How far past the map's sides the plan lets the view's top left go, in map px (the camera's 300 of the window)."""
+    return VIEW_MAX / window()[0]
+
+
+def to_window(x, y, v):
+    """A point of the picture as the window shows it with the view's top left at v."""
+    s, left, top, _, _ = window()
+    return left + s * (x - v[0]), top + s * (y - v[1])
 
 
 def home_step():
@@ -155,7 +204,10 @@ def edge_line(r):
     return f"{x0}:{y0}-{x1}:{y1}" if r.random() < 0.5 else f"{x1}:{y1}-{x0}:{y0}"
 
 
-def drag(button, seg, wait=2):
+SPLIT_DRAGS = []   # drag(): the drags made in pieces on a map smaller than the window
+
+
+def drag(button, seg, wait=2, depth=0):
     """A drag's rig steps (`seg`: its two points on the picture, i.e. the screen's at the view 0, 0): as it is when the
     screen's map area shows all of it, else in the view nearest to 0, 0 that does (view_for) and the view back. Until
     2026-12-16 a drag past the screen went to the view 200, 200 whatever it was: a drag at the map's top or left went
@@ -163,12 +215,21 @@ def drag(button, seg, wait=2):
     top right."""
     x0, y0, x1, y1 = segment(seg)
     v = view_for([(x0 + (x1 - x0) * k / 16, y0 + (y1 - y0) * k / 16) for k in range(17)])
+    if v is None and not plain() and depth < 3 and math.hypot(x1 - x0, y1 - y0) > 64:
+        # a map smaller than the window shows less of itself than a drag across it (512 x 512: 498 x 384 of it away from
+        # the edge zone): the drag in two halves, each in its view - two strokes (SPLIT_DRAGS: the plans check that no
+        # undo or redo takes one of them back alone)
+        xm, ym = (x0 + x1) / 2, (y0 + y1) / 2
+        SPLIT_DRAGS.append(seg)
+        return (drag(button, f"{x0:.0f}:{y0:.0f}-{xm:.0f}:{ym:.0f}", wait, depth + 1) + "," +
+                drag(button, f"{xm:.0f}:{ym:.0f}-{x1:.0f}:{y1:.0f}", wait, depth + 1))
     if v is None:
         raise PlanError(f"no view shows the drag {seg}")
-    if v == (0, 0) and home() == (0, 0):
+    if v == (0, 0) and plain():
         return f"{button}{seg}@{wait}"
+    (a, b), (c, d) = to_window(x0, y0, v), to_window(x1, y1, v)
     vx, vy = v
-    return f"V{vx}:{vy}@2,{button}{x0 - vx:.0f}:{y0 - vy:.0f}-{x1 - vx:.0f}:{y1 - vy:.0f}@{wait},{home_step()}"
+    return f"V{vx}:{vy}@2,{button}{a:.0f}:{b:.0f}-{c:.0f}:{d:.0f}@{wait}" + ("" if v == home() else f",{home_step()}")
 
 
 # Where a step may point on the screen (1024 x 768, test_game.ps1's mouse): the map's view, 12 px in from the window's
@@ -186,21 +247,26 @@ class PlanError(Exception):
 
 
 def on_screen(x, y):
-    return SAFE[0] <= x <= SAFE[2] and SAFE[1] <= y <= SAFE[3] and not (x > PLATES[0] and y < PLATES[1])
+    x_lo, y_lo, x_hi, y_hi = picture_box()
+    return x_lo <= x <= x_hi and y_lo <= y <= y_hi and not (x > PLATES[0] and y < PLATES[1])
 
 
 def view_for(points):
     """The view (vx, vy) that shows every point (the picture's, i.e. the screen's at the view 0, 0) on the screen's map
     area - (0, 0) when it does, else the nearest one -, None when none does."""
     xs, ys = [p[0] for p in points], [p[1] for p in points]
-    lox, hix = max(max(xs) - SAFE[2], -VIEW_MAX), min(min(xs) - SAFE[0], MAP_W - 1024 + VIEW_MAX)
-    loy, hiy = max(max(ys) - SAFE[3], -VIEW_MAX), min(min(ys) - SAFE[1], MAP_H - 768 + VIEW_MAX)
+    s, left, top, lw, lh = window()
+    m = view_margin()
+    # a point's window x is left + s (x - vx): inside SAFE and the picture's part of the window
+    x_lo, y_lo, x_hi, y_hi = picture_box()
+    lox, hix = max(max(xs) - (x_hi - left) / s, -m), min(min(xs) - (x_lo - left) / s, MAP_W - lw + m)
+    loy, hiy = max(max(ys) - (y_hi - top) / s, -m), min(min(ys) - (y_lo - top) / s, MAP_H - lh + m)
     if lox > hix or loy > hiy:
         return None
     hx, hy = home()
     near = lambda lo, hi, h: int(math.ceil(lo)) if lo > h else int(math.floor(hi)) if hi < h else h
     vx0, vy0 = near(lox, hix, hx), near(loy, hiy, hy)
-    ok = lambda vx, vy: all(on_screen(x - vx, y - vy) for x, y in points)
+    ok = lambda vx, vy: all(on_screen(*to_window(x, y, (vx, vy))) for x, y in points)
     if ok(vx0, vy0):
         return vx0, vy0
     # under the plates: the points moved down (a smaller vy) or left (a bigger vx), the least first
@@ -220,7 +286,9 @@ def check_steps(text):
         m = re.fullmatch(r"V(-?\d+):(-?\d+)", body)
         if m:
             view = (int(m.group(1)), int(m.group(2)))
-            if not (-VIEW_MAX <= view[0] <= MAP_W - 1024 + VIEW_MAX and -VIEW_MAX <= view[1] <= MAP_H - 768 + VIEW_MAX):
+            _, _, _, lw, lh = window()
+            m = view_margin()
+            if not (-m <= view[0] <= MAP_W - lw + m and -m <= view[1] <= MAP_H - lh + m):
                 bad.append(f"{tok} (a view past the camera's reach)")
             continue
         m = re.fullmatch(r"([lbdg])(-?\d+(?:\.\d+)?):(-?\d+(?:\.\d+)?)-(-?\d+(?:\.\d+)?):(-?\d+(?:\.\d+)?)(?::.*)?", body)
@@ -454,8 +522,13 @@ def reverse_step(r, c):
     else:
         x, y = point(r)
         do = f"k{TOOLS['height']}:698@1,{mode_step('raise')}," + ",".join([at('k', x, y)] * r.randint(1, 3))
-        # FLATTEN at the new map's level (70): Alt+click on ground no stroke has touched (the area's corner), then over it
-        back = (f"{mode_step('flatten')},K18,{at('k', AREA[0] - 120, AREA[1] - 90)},U18@1," +
+        # FLATTEN at the new map's level (70): Alt+click on ground no stroke has touched (the area's corner), then over it in
+        # rows 30 px apart - with a brush that reaches every cell between them at full share (radius 3, a hard edge, full
+        # strength: each cell within it goes to the level in one step). Until 2026-12-17 the brush was whatever the seed had
+        # left (at the editor's start radius 2, soft, strength 2): a row 30 px from the drags got two soft dabs in all
+        # (shares 0.64 and 0.17) and stayed a level or two off - the check expected more than the strokes do (--relief
+        # seed 41 step 23, a cell 202 for 200, in a model of the strokes with the rig's 10-move drag too)
+        back = (f"{mode_step('flatten')},{height_brush(3, True)},K18,{at('k', AREA[0] - 120, AREA[1] - 90)},U18@1," +
                 ",".join(drag('l', f"{x - 90}:{min(BAR_TOP, y + dy)}-{x + 90}:{min(BAR_TOP, y + dy)}") for dy in (-60, -30, 0, 30, 60)))
         what = "hill"
     c.laid(seg)
@@ -467,9 +540,12 @@ def reverse_step(r, c):
 def undo_step(r, c):
     # a step that surely changes the map, then Ctrl+Z: the map of the checkpoint before it
     x, y = point(r)
+    split = len(SPLIT_DRAGS)
     s = r.choice([[f"k{TOOLS['height']}:698@1", f"{mode_step('raise')}", at('k', x, y)],
                   [f"k{TOOLS['water']}:698@1", f"k{r.choice(list(WATER_KINDS.values()))}:659@1", drag('l', line(r))],
                   [f"k{TOOLS['paint']}:698@1", f"k{165 + 20 * r.randint(0, 23)}:659@1", drag('l', line(r))]])
+    if len(SPLIT_DRAGS) > split:   # two strokes: one Ctrl+Z takes back the second alone
+        raise PlanError("an undo's drag made in pieces (a map smaller than the window)")
     return [c.checkpoint(), ("undo", ",".join(s + ["^90@2"]), None), c.checkpoint("undo")]
 
 
@@ -659,7 +735,7 @@ def plan(seed, steps, weights=None):
     base = (min(AREA0[0], MAP_W // 5), min(AREA0[1], MAP_H // 5), min(AREA0[2], MAP_W - MAP_W // 5), min(AREA0[3], MAP_H - MAP_H // 4))
     if (MAP_W, MAP_H) != (1024, 768):
         # the probe: one raise at a point of the map, which must change the GRID's cell there (probe_check) - the camera
-        # where the plan takes it (the rig's V sets its middle; a map narrower than the window is where the engine puts it)
+        # where the plan takes it (a map smaller than the window: window(); a failed probe stops the run, run())
         px, py = (base[0] + base[2]) // 2, (base[1] + base[3]) // 2
         out += [c.checkpoint(), ("probe", f"k{TOOLS['height']}:698@1,{mode_step('raise')},{at('k', px, py)}", None),
                 c.checkpoint("probe " + json.dumps({"x": px, "y": py, "level": c.level})), ("probe undone", "^90@2", None),
@@ -807,10 +883,11 @@ def at(button, x, y, wait=1):
     v = view_for([(x, y)])
     if v is None:
         raise PlanError(f"no view shows the point {x}:{y}")
-    if v == (0, 0) and home() == (0, 0):
+    if v == (0, 0) and plain():
         return f"{button}{x:.0f}:{y:.0f}@{wait}"
+    a, b = to_window(x, y, v)
     vx, vy = v
-    return f"V{vx}:{vy}@2,{button}{x - vx:.0f}:{y - vy:.0f}@{wait},{home_step()}"
+    return f"V{vx}:{vy}@2,{button}{a:.0f}:{b:.0f}@{wait}" + ("" if v == home() else f",{home_step()}")
 
 
 def height_brush(size, hard=True):
@@ -2151,6 +2228,25 @@ def run(game, seeds, steps, name, timeout, weights=None, actions_of=None):
     if not good:
         raise SystemExit("no seed left to run")
     seeds = [s for s, a in good]
+    if PROBE_FIRST and good and any(a[0] == "probe" for a in good[0][1]):
+        # the first seed's map and probe alone, checked at once (a few minutes): a camera the plan does not know stops the
+        # run here, not after its hour and more (the rig's a-512 of 2026-12-17 went the whole way with every point off)
+        seed, actions = good[0]
+        k = [i for i, a in enumerate(actions) if a[0] == "checkpoint" and str(a[2]).startswith("probe ")][0]
+        short = actions[:k + 1]
+        text, exports = steps_of(seed, short)
+        out = rig(game, name + "_probe", text, 30, f"maps\\fz{seed}")
+        os.makedirs(out, exist_ok=True)
+        json.dump({"seeds": {str(seed): {"actions": short, "exports": exports}}, "steps": steps, "weights": weights or {},
+                   "relief": RELIEF, "size": [MAP_W, MAP_H], "terrain": TERRAIN}, open(os.path.join(out, "plan.json"), "w"), indent=1)
+        failures, _ = check_run(out, quiet=True)
+        found = [f for fs in failures.values() for _, f in fs if f.startswith("probe")]
+        if found or not exports or not os.path.exists(os.path.join(out, exports[-1][0] + ".zip")):
+            print("the probe job (" + out + "): " + (found[0] if found else "no probe export - the job stopped before it"))
+            raise SystemExit("stopped: the probe failed - the run's points would be off the map's cells")
+        print(f"the probe job ({out}): the click hit its cell" + (" (--probe-only: the run ends here)" if PROBE_ONLY else " - the run goes on"))
+        if PROBE_ONLY:
+            raise SystemExit(0)
     for seed, actions in good:
         text, exports = steps_of(seed, actions)
         all_steps.append(text)
@@ -2214,6 +2310,9 @@ def main():
     for x in (a, c, s, m, pl):
         x.add_argument("--terrain", type=int, default=0, help="the map made on mission N's terrain (1-20, its own size; "
                        "--size is then left out): the tools on a ground with relief of its own")
+    a.add_argument("--probe-only", action="store_true", help="the probe job alone, the run not (exit 0 when it hits)")
+    a.add_argument("--no-probe-first", action="store_true", help="no probe job before the run (a map of another size or a "
+                   "mission's terrain gets one: a failed probe stops the run)")
     for x in (a, s, m, pl):
         x.add_argument("--size", default="1024x768", help="the new map's size, WxH (512-4096 a side, 256 a step, the area "
                        "up to 4096x3072): the steps go all over it - the middle, the edges, the corners")
@@ -2221,7 +2320,11 @@ def main():
         x.add_argument("--relief", action="store_true", help=f"pits filled by a drag (the step pitfill, weight {RELIEF_PIT}) "
                        "and the checks of the relief's depth and of the band under the last row, on maps without liquids")
     o = ap.parse_args()
-    global EDGE, RELIEF, MAP_W, MAP_H, TERRAIN
+    global EDGE, RELIEF, MAP_W, MAP_H, TERRAIN, PROBE_FIRST, PROBE_ONLY
+    PROBE_FIRST = not getattr(o, "no_probe_first", False)
+    PROBE_ONLY = getattr(o, "probe_only", False)
+    if PROBE_ONLY and not PROBE_FIRST:
+        sys.exit("--probe-only with --no-probe-first: nothing to run")
     EDGE = getattr(o, "edge", None)
     RELIEF = o.relief
     TERRAIN = getattr(o, "terrain", 0) or 0

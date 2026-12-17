@@ -110,6 +110,7 @@ void install_editor_edit();
 void edit_level_held();
 void edit_army_colours();
 void edit_repair_depth();   // editor_edit.cpp: an older version's depth over the ground, repaired
+void edit_depth_off_said();   // editor_edit.cpp: the picture off its ground by Check the track's count, said
 void edit_lakes_read();     // editor_edit.cpp: the ground under the lakes, kept next to the map, put back
 void edit_lakes_write(const std::string& map);   // ... and written after a save
 void edit_band_read();   // editor_edit.cpp: the rows of ground past the GRID's last, kept next to the map (<map>.band), read
@@ -2126,6 +2127,7 @@ void editor_level_loaded(void* w) {
             }
             edit_lakes_read();   // first: the picture's hash is the one read
             edit_repair_depth();
+            edit_depth_off_said();   // what is left off its ground after it: said, not changed
             edit_repair_crates();
             tidy_map_edges();   // what the tools left past the frame before its rule (the map's edges)
         }

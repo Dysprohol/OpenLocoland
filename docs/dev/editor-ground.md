@@ -259,9 +259,11 @@ and the tester's "how do I change an object's height" had no answer either. Now:
   300 before). In the test rig (new maps, the build before and after, Check the track's count): a pit filled by a drag,
   428 px off before (the farthest +68.2 levels), 0 after; a canyon scene, 5455 before, 0 after. A column's walk of the start picture covers `column_max` - `column_min` px
   more of ground (an eighth as many cells' middles more) and about twice that many rows of `shown` more, and stops once
-  no row is left to give; the rows drawn are the same. A picture saved with such depth keeps it until REPAIR MAP is
-  clicked: a load does not put it down (a mission's ground has relief of its own, which no rule of the picture alone
-  tells from it, "REPAIR MAP"). The track's and a
+  no row is left to give; the rows drawn are the same. A picture saved with such depth keeps most of it until REPAIR MAP
+  is clicked: a load puts down only what stands over its ground in the squares agreeing at 95 % and under rails (above),
+  not what stands under it nor anything in a square that agrees less (a mission's ground has relief of its own, which no
+  rule of the picture alone tells from it, "REPAIR MAP"); since 2026-12-17 the status line says what is left, by Check
+  the track's count (`edit_depth_off_said`). The track's and a
   placed building's flattening are drawn the same way, one step each. Always for the Ground height
   tool; for the track and buildings only when the picture is the map's own (an empty map, a meadow, a
   grown map, a painted one, or one the tool already redrew): a campaign terrain's `lNN.vid` is left
@@ -341,7 +343,9 @@ and the tester's "how do I change an object's height" had no answer either. Now:
   soft: a smoothstep of the distance (full in the middle, 0 at the edge), hard: full to the edge -,
   the parts of a level kept per cell for its next step, so hills come out round instead of as
   flat-topped discs; flatten and smooth pull toward their aim by the weight times 0.4 a strength
-  (`blend`), rough adds a random -0.5 to +0.5 of the strength times the weight (`mix` of the stroke's
+  (`blend`), from the cell's exact height - its level and the part of a level the stroke's steps left it, kept per cell
+  as raise keeps its parts (since 2026-12-17: before, each step started from the level and was rounded, so a soft edge's
+  cell 1-3 levels off the aim never moved however long the brush went over it) -, rough adds a random -0.5 to +0.5 of the strength times the weight (`mix` of the stroke's
   seed, its step and the cell), ramp sets the cells within the brush of a dragged line to the level
   along it (`ramp_apply`, when the drag ends). The right button lowers in the Raise mode; Shift
   flattens and Ctrl smooths for a stroke (`Stroke.brush`); Alt+click takes the level under the
@@ -1540,7 +1544,9 @@ seam. On a picture of the map's own (`ground_own`) the band is painted (a pixel'
 decal over it would show the bed twice; on a campaign terrain whose `lNN.vid` is not yet the map's
 own the decal of the kind is laid under each rail instead (one of another kind replaced) - until
 2026-11-06, see below. The right
-button puts the original picture back in the band, or takes the decals away; Alt+click takes the
+button puts the original picture back in the band - the original of the ground point each pixel shows now, relit for
+its slope (`original_shown`, as Paint's right button; since 2026-12-17, before the pixel as read, so on ground moved since
+the load the band taken away showed another point's colour) -, or takes the decals away; Alt+click takes the
 kind painted there, else the kind of the nearest rail's decal, else the kind whose mean colour the
 picture has near a rail (`ground_bed_at`). A stroke or the button is one step of the history (the
 picture's rectangle and the decals laid and taken). New track still gets the decal of the kind (B),
