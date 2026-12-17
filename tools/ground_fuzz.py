@@ -51,7 +51,7 @@ check names the seed, the step and the steps up to it, and keeps the exports bef
 `minimise` cuts a failing seed's steps down to a shorter series that still fails (each try a rig run).
 The game is never started on this computer: the rig runs it in Windows Sandbox.
 """
-import argparse, array, glob, hashlib, json, math, os, random, re, subprocess, sys, tempfile, zipfile
+import argparse, array, glob, hashlib, json, math, os, random, re, shutil, subprocess, sys, tempfile, zipfile
 try:   # the whole-picture walks in arrays when numpy is there (a 4096 x 3072 map: seconds, not minutes, a checkpoint)
     import numpy as np
 except ImportError:
@@ -1166,27 +1166,85 @@ def rig(game, name, steps, timeout, maps):
 
 # ---- reading an export ----
 
+GAME = None   # the game folder the run played in (plan.json "game", check --game): a mission's terrain picture is read there
+
+
+class ExportError(Exception):
+    pass
+
+
+def own_picture(zip_path):
+    """Whether an export packs a picture of its own (a .vid): not a map on a mission's terrain no tool has painted."""
+    with zipfile.ZipFile(zip_path) as z:
+        return any(n.lower().endswith(".vid") for n in z.namelist())
+
+
+def tool(args, what):
+    r = subprocess.run([sys.executable, MAP_TOOL] + args, capture_output=True, text=True, errors="replace")
+    if r.returncode:
+        last = (r.stderr or r.stdout).strip().splitlines()
+        raise ExportError(f"{what}: map_tool.py {args[0]} failed ({last[-1] if last else 'exit ' + str(r.returncode)})")
+
+
+def picture_file(d):
+    """The picture an unpacked export's map shows: the export's own .vid, or - a map on a mission's terrain whose picture no
+    tool has made its own yet - the file its ground names (vids.tsv imageFile, maps\\lNN\\lNN.vid), which a test-mode
+    Export does not pack: read from the game the run played in (GAME). Until 2026-12-17 the check took the export's .vid
+    alone and crashed at the first export of --terrain (the rig's a-l05: map_tool.py unpack of a missing fz69.vid)."""
+    own = glob.glob(os.path.join(d + "_raw", "**", "*.vid"), recursive=True)
+    if own:
+        return own[0]
+    names = []
+    with open(d + "_map/vids.tsv", encoding="utf-8", errors="replace") as f:
+        head = f.readline().rstrip("\n").split("\t")
+        col = head.index("imageFile") if "imageFile" in head else -1
+        for l in f:
+            v = l.rstrip("\n").split("\t")
+            if 0 <= col < len(v) and v[col].lower().endswith(".vid"):
+                names.append(v[col])
+    if not names:
+        raise ExportError("the export has no picture and its map names none")
+    if not GAME:
+        raise ExportError(f"the export has no picture: its map shows the game's {names[0]} - check with --game <the run's game>")
+    path = os.path.join(GAME, names[0])
+    if not os.path.exists(path):
+        raise ExportError(f"the export has no picture and {path} is not there")
+    return path
+
+
 def unpack(zip_path, work):
+    """An export unpacked (its map and its picture), once per work folder. ExportError when it cannot be read."""
     d = os.path.join(work, os.path.splitext(os.path.basename(zip_path))[0])
-    if not os.path.isdir(d + "_map"):
+    if not os.path.isdir(d + "_vid"):
         raw = d + "_raw"
-        with zipfile.ZipFile(zip_path) as z:
-            z.extractall(raw)
-        m = glob.glob(os.path.join(raw, "**", "*.map"), recursive=True)[0]
-        subprocess.run([sys.executable, MAP_TOOL, "unpack", m, d + "_map"], check=True, capture_output=True)
-        subprocess.run([sys.executable, MAP_TOOL, "unpack", os.path.splitext(m)[0] + ".vid", d + "_vid"], check=True, capture_output=True)
+        try:
+            with zipfile.ZipFile(zip_path) as z:
+                z.extractall(raw)
+        except (zipfile.BadZipFile, OSError) as e:
+            raise ExportError(f"the export cannot be opened ({e})")
+        m = glob.glob(os.path.join(raw, "**", "*.map"), recursive=True)
+        if not m:
+            raise ExportError("the export holds no .map")
+        if not os.path.isdir(d + "_map"):
+            tool(["unpack", m[0], d + "_map"], "its map")
+        pic = picture_file(d)
+        shared = os.path.join(work, "game_" + hashlib.md5(os.path.abspath(pic).lower().encode()).hexdigest()[:10] + "_vid")
+        if pic.startswith(raw):
+            tool(["unpack", pic, d + "_vid"], "its picture")
+        else:   # the game's picture: unpacked once for the run, copied for this export
+            if not os.path.isdir(shared):
+                tool(["unpack", pic, shared], "the game's picture")
+            shutil.copytree(shared, d + "_vid")
     return d
 
 
 def same_state(za, zb, work):
     """Whether two exports hold the same map: the picture's file byte for byte, the map's GRID and settings, and its objects
     as a set (an undo puts an object taken away back at the list's end: the same objects in another order)."""
-    def vid(z):
-        with zipfile.ZipFile(z) as f:
-            return [hashlib.md5(f.read(n)).hexdigest() for n in f.namelist() if n.endswith(".vid")]
-    if vid(za) != vid(zb):
-        return False
     da, db = unpack(za, work), unpack(zb, work)
+    vid = lambda d: hashlib.md5(open(picture_file(d), "rb").read()).hexdigest()   # the export's own, or the game's it shows
+    if vid(da) != vid(db):
+        return False
     for f in ("grid.txt", "map.json", "groups.txt"):
         if open(da + "_map/" + f, "rb").read() != open(db + "_map/" + f, "rb").read():
             return False
@@ -1244,15 +1302,41 @@ def columns(colour, run=16):
     return n
 
 
+def depth_by_export(folder, strict=False):
+    """Check the track's depth counts (as depth_lines) by the export each was made for: the last count before the log's
+    "packed into ...\\<name>.zip" since the export before it. An export with no count of its own gets none (the editor
+    counts no depth on a mission's picture as it came - --terrain, before a tool made it the map's own); until
+    2026-12-17 the counts went to the exports in order, so one missing put every later count on the export before
+    (the rig's a-l05: steps 1 and 3 "no Check the track line", step 0 with step 3's)."""
+    out, last = {}, None
+    log = os.path.join(folder, "LocoFix.log")
+    if not os.path.exists(log):
+        return out
+    for l in open(log, encoding="utf-8", errors="replace"):
+        m = re.search(r"packed into .*\\(z\d+_\d+)\.zip", l)
+        if m:
+            out[m.group(1)] = last
+            last = None
+            continue
+        one = depth_lines_of([l], strict)
+        if one:
+            last = one[0]
+    return out
+
+
 def depth_lines(folder, strict=False):
+    log = os.path.join(folder, "LocoFix.log")
+    if not os.path.exists(log):   # a run stopped by the rig's time limit leaves no log: the other checks still run
+        return []
+    return depth_lines_of(open(log, encoding="utf-8", errors="replace"), strict)
+
+
+def depth_lines_of(lines, strict=False):
     """Check the track's counts of the depth in the run's log, in order: (over, under, the farthest and where, px off in
     squares that mostly disagree); `strict`: the test build's count with no square left out (editor_edit.cpp
     check_ground_depth, "check the track strict"), its last field the px left out in a liquid's tile squares."""
     out = []
-    log = os.path.join(folder, "LocoFix.log")
-    if not os.path.exists(log):   # a run stopped by the rig's time limit leaves no log: the other checks still run
-        return out
-    for l in open(log, encoding="utf-8", errors="replace"):
+    for l in lines:
         if strict:
             m = re.search(r"check the track strict: \d+ px seen, (\d+) over the ground, (\d+) under it, the farthest (-?[\d.]+) "
                           r"levels at (\d+,\d+); (\d+) px in a liquid's", l)
@@ -1288,6 +1372,9 @@ class State:
 @check
 def depth_check(st):
     if st.depth is None:
+        # none on a mission's picture as it came (the export packs no picture of its own): the editor does not count it
+        if TERRAIN and not own_picture(st.zip):
+            return []
         return ["depth: no Check the track line in the log for this checkpoint"]
     if TERRAIN:   # a mission's own relief is in the game's counts from the start: terrain_check, pixel by pixel
         return []
@@ -2189,10 +2276,13 @@ def check_run(folder, quiet=False):
     RELIEF = RELIEF or p.get("relief", False)   # a run made with --relief is checked with it
     TERRAIN = TERRAIN or p.get("terrain", 0)    # and one made on a mission's terrain, or of another size, so
     MAP_W, MAP_H = p.get("size", [MAP_W, MAP_H])
+    global GAME
+    GAME = GAME or p.get("game")   # check --game first (a run of before 2026-12-17 has none in its plan)
     work = tempfile.mkdtemp(prefix="fuzz_")
     failures = {}
     depths = depth_lines(folder)
     stricts = depth_lines(folder, strict=True)
+    by_export, strict_by_export = depth_by_export(folder), depth_by_export(folder, strict=True)
     LOAD_REPAIRS.clear()
     LOAD_REPAIRS.update(load_repairs(folder))
     REPAIR_LINES[:] = repair_lines(folder)
@@ -2212,18 +2302,38 @@ def check_run(folder, quiet=False):
             if not os.path.exists(z):
                 failures.setdefault(seed, []).append((k, "export missing (the run stopped before it)"))
                 break
-            d = unpack(z, work)
             st = State()
-            st.grid, st.objs, (st.w, st.h), st.H, st.colour = read_state(d)
-            st.band = band_file(d)
             st.tag, st.zip, st.prev, st.memo, st.work, st.seed, st.step = tag, z, prev, memo, work, seed, k
-            st.depth = depths[at] if at < len(depths) else None
-            st.strict = stricts[at] if at < len(stricts) else None
-            memo.setdefault("exports", []).append(z)
+            if name in by_export:   # the log names the export: its own count, or none
+                st.depth, st.strict = by_export[name], strict_by_export.get(name)
+            else:                   # a log without the exports' lines: the counts in order
+                st.depth = depths[at] if at < len(depths) else None
+                st.strict = stricts[at] if at < len(stricts) else None
             st.label_before = info["actions"][k - 1][0] if k else None
             st.repair_index = clicks.get((seed, k), 0) - 1
             at += 1
-            found = [f for c in CHECKS for f in c(st)]
+            # one export that cannot be read, or a check that breaks on it, is this step's failure; the others are
+            # checked on (until 2026-12-17 the first such stopped the whole check: the rig's a-l05)
+            try:
+                d = unpack(z, work)
+                st.grid, st.objs, (st.w, st.h), st.H, st.colour = read_state(d)
+                st.band = band_file(d)
+            except (ExportError, OSError, ValueError) as e:
+                found = [f"export unreadable: {e}"]
+                for f in found:
+                    failures.setdefault(seed, []).append((k, f))
+                if not quiet:
+                    print(f"seed {seed} step {k:3d} {tag:7s}: " + found[0])
+                continue   # prev stays the last export read
+            memo.setdefault("exports", []).append(z)
+            found = []
+            for c in CHECKS:
+                try:
+                    found += c(st)
+                except ExportError as e:   # an export before it (st.prev) unreadable
+                    found.append(f"{c.__name__}: export unreadable: {e}")
+                except Exception as e:
+                    found.append(f"{c.__name__} broke: {type(e).__name__}: {e}")
             if tag in ("damaged", "unrepaired"):   # the damage put in on purpose (damage_step): REPAIR MAP's checks only
                 found = [f for f in found if f.startswith("repair map")]
             for f in found:
@@ -2311,9 +2421,10 @@ def run(game, seeds, steps, name, timeout, weights=None, actions_of=None):
         out = rig(game, name + "_probe", text, 30, f"maps\\fz{seed}")
         os.makedirs(out, exist_ok=True)
         json.dump({"seeds": {str(seed): {"actions": short, "exports": exports}}, "steps": steps, "weights": weights or {},
-                   "relief": RELIEF, "size": [MAP_W, MAP_H], "terrain": TERRAIN}, open(os.path.join(out, "plan.json"), "w"), indent=1)
+                   "relief": RELIEF, "size": [MAP_W, MAP_H], "terrain": TERRAIN, "game": os.path.abspath(game)},
+                  open(os.path.join(out, "plan.json"), "w"), indent=1)
         failures, _ = check_run(out, quiet=True)
-        found = [f for fs in failures.values() for _, f in fs if f.startswith("probe")]
+        found = [f for fs in failures.values() for _, f in fs if f.startswith("probe") or "export unreadable" in f]
         if found or not exports or not os.path.exists(os.path.join(out, exports[-1][0] + ".zip")):
             print("the probe job (" + out + "): " + (found[0] if found else "no probe export - the job stopped before it"))
             raise SystemExit("stopped: the probe failed - the run's points would be off the map's cells")
@@ -2329,8 +2440,8 @@ def run(game, seeds, steps, name, timeout, weights=None, actions_of=None):
     maps = ";".join(f"maps\\fz{s}" for s in seeds)
     out = rig(game, name, ",".join(all_steps), timeout, maps)
     os.makedirs(out, exist_ok=True)
-    json.dump({"seeds": info, "steps": steps, "weights": weights or {}, "relief": RELIEF, "size": [MAP_W, MAP_H], "terrain": TERRAIN},
-              open(os.path.join(out, "plan.json"), "w"), indent=1)
+    json.dump({"seeds": info, "steps": steps, "weights": weights or {}, "relief": RELIEF, "size": [MAP_W, MAP_H], "terrain": TERRAIN,
+               "game": os.path.abspath(game)}, open(os.path.join(out, "plan.json"), "w"), indent=1)
     return out
 
 
@@ -2369,6 +2480,8 @@ def main():
     a.add_argument("--dense", action="store_true", help="every tool one over another in three small fields (plan_dense): --steps steps a seed")
     a.add_argument("--edge", type=float, default=None, help="the share of drags over the map's right or bottom edge (0.15)")
     c = sub.add_parser("check"); c.add_argument("folder")
+    c.add_argument("--game", default=None, help="the game folder the run played in (a mission's terrain picture is read "
+                   "there; a run's plan.json names it since 2026-12-17)")
     pl = sub.add_parser("plans", help="the plans of many seeds checked offline: every point on the screen's map area (check_plan)")
     pl.add_argument("--seeds", default="1-200"); pl.add_argument("--steps", type=int, default=30)
     pl.add_argument("--clean", action="store_true"); pl.add_argument("--dense", action="store_true")
@@ -2393,7 +2506,8 @@ def main():
         x.add_argument("--relief", action="store_true", help=f"pits filled by a drag (the step pitfill, weight {RELIEF_PIT}) "
                        "and the checks of the relief's depth and of the band under the last row, on maps without liquids")
     o = ap.parse_args()
-    global EDGE, RELIEF, MAP_W, MAP_H, TERRAIN, PROBE_FIRST, PROBE_ONLY
+    global EDGE, RELIEF, MAP_W, MAP_H, TERRAIN, PROBE_FIRST, PROBE_ONLY, GAME
+    GAME = getattr(o, "game", None)
     PROBE_FIRST = not getattr(o, "no_probe_first", False)
     PROBE_ONLY = getattr(o, "probe_only", False)
     if PROBE_ONLY and not PROBE_FIRST:
