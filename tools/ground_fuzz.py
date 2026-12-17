@@ -256,7 +256,7 @@ def drag(button, seg, wait=2, depth=0):
 # top left corner on the map) goes up to 300 px past a 1024 x 768 map's sides; the plan keeps within 256.
 SAFE = (12, 12, 1011, 588)
 PLATES = (672, 84)
-UI_ROWS = (618, 659, 698)   # the tool's rows and the bar: clicks there (in the view 0, 0) are buttons, not the map
+UI_ROWS = (618, 659, 698, 740)   # 740: the bar's second row (the Select tool)   # the tool's rows and the bar: clicks there (in the view 0, 0) are buttons, not the map
 VIEW_MAX = 256
 
 
@@ -367,6 +367,7 @@ class Context:
         self.radius, self.strength = 40, 5   # Paint's and Water's brush (px) and Paint's strength, as the editor starts
         self.level = 70                     # the new map's ground level (--relief: 70 or 200)
         self.spots = []                     # screen points where liquids, sheets and hills were laid: paint goes there too
+        self.waters, self.wn = [], 0        # --waters: the waters the plan laid (water_steps), the W tags made
 
     def checkpoint(self, tag="point"):
         return ("checkpoint", self.save, tag)
@@ -733,6 +734,217 @@ def damage_step(r, c):
             ("repair what the history no longer held", REPAIR_MAP, None), c.checkpoint()])
 
 
+# ---- the waters as things of the map (--waters) ----
+#
+# The Water tool's RECTANGLE (a new water, one grown, one cut, LEVEL from NEW, THE WHOLE MAP) and a water selected - by a
+# click on it in the Select tool or by its icon in the Water tool's WATERS row - moved by a drag and by Shift+arrows, its
+# level by PgUp / PgDn / Home, its panel's KIND, FOG, FOG LOOK, LEVEL, DUPLICATE, SPLIT and DELETE, Ctrl+C Ctrl+V, Ctrl+D,
+# Del; save and load. Each step is followed by W<tag> (test_game.ps1: the waters' model dumped, its invariants and the
+# kept model against a fresh read, in LocoFix.log), then undone and redone, an export after each (water_dump_check,
+# water_undo_check). The planner keeps the waters it laid (Context.waters: kind, the rectangle on the picture, the level
+# when it knows it) and gives their places to the other steps' drags (Context.spots), so brush, eraser, paint and height
+# go over and beside them. Off unless --waters: the default plans are as before.
+WATERS = False
+WATER_STEP_WEIGHTS = {"wrect": 6, "wgrow": 3, "wcut": 3, "wwhole": 1, "wmove": 4, "wnudge": 2, "wlevel": 3, "wpanel": 7,
+                      "wcopy": 3, "wdel": 2, "wsaveload": 2}
+SELECT_TOOL = "k328:740@1"   # the bar's Select tool (its second row)
+
+
+def water_tag(c):
+    c.wn += 1
+    return f"w{c.seed}x{c.wn}"
+
+
+def water_steps(c, label, steps, what):
+    """A step of the waters with W after it, undone and redone (W after each), an export after each of the three."""
+    tg = water_tag(c)
+    meta = lambda suffix: json.dumps({"w": tg + suffix, "what": what})
+    return [c.checkpoint(), (label, f"{steps},W{tg}@0.5", None), c.checkpoint("water " + meta("")),
+            (f"{label}: undo", f"^90@2,W{tg}u@0.5", None), c.checkpoint("wundo " + meta("u")),
+            (f"{label}: redo", f"^89@2,W{tg}r@0.5", None), c.checkpoint("wredo " + meta("r"))]
+
+
+def rect_on(r):
+    x0, y0 = point(r)
+    x1 = min(AREA[2] + 40, x0 + r.randint(150, 330))
+    y1 = min(AREA[3] + 40, y0 + r.randint(110, 240))
+    return [x0, y0, x1, y1]
+
+
+def middle(w):
+    x0, y0, x1, y1 = w["box"]
+    return (x0 + x1) // 2, (y0 + y1) // 2
+
+
+def water_select(r, c, w, how=None):
+    """The rig's steps that select the planner's water w: a click on its middle in the Select tool, or its icon in the Water
+    tool's WATERS row by its level (tried for each level the planner thinks a water of it may have: a try after one that
+    selected is skipped by test_game's ?regex - "selected" logged since the W just before - and the view put back)."""
+    how = how or ("list" if w.get("level") is not None and r.random() < 0.35 else "click")
+    if how == "click":
+        mx, my = middle(w)
+        return f"{SELECT_TOOL},{at('k', mx, my)}"
+    pre = water_tag(c) + "p"
+    done = f"water check {pre}: (?:(?!water check ).)*edit: selected "
+    levels = [w["level"]] + [o["level"] for o in reversed(c.waters) if o.get("level") is not None and o["level"] != w["level"]]
+    tries = list(dict.fromkeys(levels))[:4]
+    return f"W{pre}@0.3,k{TOOLS['water']}:698@1," + ",".join(f"TWATERS:>{lv}@1?{done}" for lv in tries) + f",{home_step()}"
+
+
+def a_water(r, c):
+    return r.choice(c.waters[-5:]) if c.waters else None
+
+
+@step("wrect", 0)
+def wrect_step(r, c):
+    kind = r.choice(list(WATER_KINDS))
+    box = rect_on(r)
+    level, lv, back = c.level + 2, "", ""
+    if r.random() < 0.3:   # LEVEL - + from NEW, then Home: NEW again
+        lv = ",".join([f"TLEVEL:>{r.choice('+-')}@0.5"] * r.randint(1, 4)) + ","
+        level, back = None, ",36@0.5"
+    s = f"{sheet_tool(kind)},{lv}{drag('l', '%d:%d-%d:%d' % tuple(box))}{back}"
+    c.waters.append({"kind": kind, "box": box, "level": level})
+    c.spots.append(middle(c.waters[-1]))
+    return water_steps(c, f"rectangle {kind}", s, "rectangle new")
+
+
+@step("wgrow", 0)
+def wgrow_step(r, c):
+    w = a_water(r, c)
+    if not w:
+        return wrect_step(r, c)
+    mx, my = middle(w)
+    x0, y0, x1, y1 = w["box"]
+    tx = max(AREA[0] - 40, min(AREA[2] + 40, mx + r.choice([-1, 1]) * ((x1 - x0) // 2 + r.randint(60, 180))))
+    ty = max(AREA[1] - 40, min(AREA[3] + 40, my + r.choice([-1, 1]) * ((y1 - y0) // 2 + r.randint(40, 140))))
+    w["box"] = [min(x0, tx), min(y0, ty), max(x1, tx), max(y1, ty)]
+    return water_steps(c, f"rectangle grows {w['kind']}", f"{sheet_tool(w['kind'])},{drag('l', f'{mx}:{my}-{tx}:{ty}')}", "rectangle grown")
+
+
+@step("wcut", 0)
+def wcut_step(r, c):
+    w = a_water(r, c)
+    if not w:
+        return wrect_step(r, c)
+    x0, y0, x1, y1 = w["box"]
+    a = (r.randint(x0 - 40, x1), r.randint(y0 - 40, y1))
+    b = (a[0] + r.randint(100, 260), a[1] + r.randint(80, 200))
+    seg = f"{a[0]}:{a[1]}-{min(AREA[2] + 60, b[0])}:{min(AREA[3] + 60, b[1])}"
+    s = f"{sheet_tool(w['kind'])}," + (f"K16,{drag('l', seg)},U16@1" if r.random() < 0.5 else drag('b', seg))
+    return water_steps(c, f"rectangle cut {w['kind']}", s, "rectangle cut")
+
+
+@step("wwhole", 0)
+def wwhole_step(r, c):
+    kind = r.choice(list(WATER_KINDS))
+    c.waters.append({"kind": kind, "box": [AREA[0], AREA[1], AREA[2], AREA[3]], "level": None})
+    return water_steps(c, f"the whole map {kind}", f"{sheet_tool(kind)},TTHE WHOLE MAP@4", "the whole map")
+
+
+@step("wmove", 0)
+def wmove_step(r, c):
+    w = a_water(r, c)
+    if not w:
+        return wrect_step(r, c)
+    mx, my = middle(w)
+    dx, dy = r.randint(-180, 180), r.randint(-120, 120)
+    tx = max(AREA[0] - 40, min(AREA[2] + 40, mx + dx))
+    ty = max(AREA[1] - 40, min(AREA[3] + 40, my + dy))
+    w["box"] = [w["box"][0] + tx - mx, w["box"][1] + ty - my, w["box"][2] + tx - mx, w["box"][3] + ty - my]
+    c.spots.append((tx, ty))
+    s = f"{SELECT_TOOL},{at('k', mx, my)},{drag('l', f'{mx}:{my}-{tx}:{ty}')}"
+    return water_steps(c, "water moved", s, "moved by a drag")
+
+
+@step("wnudge", 0)
+def wnudge_step(r, c):
+    w = a_water(r, c)
+    if not w:
+        return wrect_step(r, c)
+    return water_steps(c, "water nudged", f"{water_select(r, c, w)},+{r.choice([37, 38, 39, 40])}@0.5", "Shift+arrow")
+
+
+@step("wlevel", 0)
+def wlevel_step(r, c):
+    w = a_water(r, c)
+    if not w:
+        return wrect_step(r, c)
+    key = r.choice(["33", "34", "36", "+33", "+34"])
+    sel = water_select(r, c, w)
+    if w.get("level") is not None:
+        w["level"] = None if key == "36" else w["level"] + {"33": 1, "34": -1, "+33": 4, "+34": -4}[key]
+    return water_steps(c, f"water level {key}", f"{sel},{key}@0.8", "level key")
+
+
+@step("wpanel", 0)
+def wpanel_step(r, c):
+    w = a_water(r, c)
+    if not w:
+        return wrect_step(r, c)
+    mx, my = middle(w)
+    choice = r.choice(["kind", "kind", "fog", "fog", "look", "level", "duplicate", "split", "delete"])
+    if choice == "kind":
+        k = r.choice([k for k in WATER_KINDS if k != w["kind"]])
+        do, w["kind"] = f"TKIND:>{WATER_KINDS[k]}@1", k
+    elif choice == "fog":
+        f = r.choice(["UNDER WATER", "MIST", "DUST", "HAZE", "GLOW", "NONE"])
+        do, w["fog"] = f"TFOG:>{f}@1", f != "NONE"
+    elif choice == "look" and w.get("fog"):
+        do = f"TFOG LOOK:>{r.choice(['DARKENS', 'LIGHTENS'])}@1"
+    elif choice == "look":   # no fog yet: one first, the look its own step after
+        do, w["fog"] = "TFOG:>MIST@1", True
+        choice = "fog"
+    elif choice == "level":
+        do = f"TLEVEL:>{r.choice(['RAISE', 'LOWER'])}@1"
+        w["level"] = None
+    elif choice == "duplicate":
+        do = "TCOPY:>DUPLICATE (CTRL+D)@1"
+    elif choice == "split":
+        do = "TPARTS:>SPLIT@1"
+    else:
+        do = "TDELETE (DEL):>DELETE@1"
+        c.waters.remove(w)
+    return water_steps(c, f"water panel {choice}", f"{SELECT_TOOL},{at('p', mx, my)},{do},27@0.5", f"panel {choice}")
+
+
+@step("wcopy", 0)
+def wcopy_step(r, c):
+    w = a_water(r, c)
+    if not w:
+        return wrect_step(r, c)
+    mx, my = middle(w)
+    if r.random() < 0.4:
+        return water_steps(c, "water Ctrl+D", f"{water_select(r, c, w, 'click')},^68@1", "Ctrl+D")
+    tx, ty = point(r)
+    v = view_for([(mx, my), (tx, ty)])
+    if v is None:
+        return water_steps(c, "water Ctrl+D", f"{water_select(r, c, w, 'click')},^68@1", "Ctrl+D")
+    (a, b), (e, f) = to_window(mx, my, v), to_window(tx, ty, v)
+    x0, y0, x1, y1 = w["box"]
+    c.waters.append({"kind": w["kind"], "box": [x0 + tx - mx, y0 + ty - my, x1 + tx - mx, y1 + ty - my], "level": w.get("level")})
+    s = (f"{SELECT_TOOL},V{v[0]}:{v[1]}@2,k{a:.0f}:{b:.0f}@1,^67@0.5,m{e:.0f}:{f:.0f}@0.5,^86@1,{home_step()}")
+    return water_steps(c, "water Ctrl+C Ctrl+V", s, "Ctrl+C Ctrl+V")
+
+
+@step("wdel", 0)
+def wdel_step(r, c):
+    w = a_water(r, c)
+    if not w:
+        return wrect_step(r, c)
+    c.waters.remove(w)
+    return water_steps(c, "water Del", f"{water_select(r, c, w)},46@1", "Del")
+
+
+@step("wsaveload", 0)
+def wsaveload_step(r, c):
+    # saved and loaded between W dumps: the marked waters' ids, levels, kinds and fogs kept (water_saveload_check); a load
+    # starts the history again ("base")
+    tg = water_tag(c)
+    return [("water save and load", f"W{tg}s@0.5,{c.save},L{c.map}@8,{home_step()},W{tg}l@0.5", None),
+            c.checkpoint("base " + json.dumps({"w": tg}))]
+
+
 @step("lakeback", 0)
 def lake_back_step(r, c):
     """Ground shaped first (raised, lowered, ROUGH), then a liquid laid along a line over it and taken away along the same
@@ -775,6 +987,10 @@ def plan(seed, steps, weights=None):
             if name not in (weights or {}):
                 w[name] = weight
         c.level = r.choice([70, 200])
+    if WATERS:
+        for name, weight in WATER_STEP_WEIGHTS.items():
+            if name not in (weights or {}):
+                w[name] = weight
     names = [n for n in STEPS if w[n] > 0]
     global AREA
     ground = f"{TERRAIN - 1}" if TERRAIN else f"20:{MAP_W}:{MAP_H}:{c.level}"   # a mission's terrain, or the meadow
@@ -1411,6 +1627,172 @@ def depth_check(st):
     return []
 
 
+BORDER_OFF = 16   # px: the border rows' pixels off their ground a map may have before border_check fails
+
+
+@check
+def border_check(st):
+    """The rows between the GRID's last row and the first row past it (the ground points within 4 px of the GRID's edge,
+    from the last row's middle to the first band row's): every pixel's depth within 2 levels of the ground it shows - also
+    in the square of a liquid hidden far under that ground (a pixel is the liquid's only within 16 levels of its level, as
+    the editor's liquid_owns judges it). The maintainer's map (2026-12-17) had a ridge of 4-8 levels there along
+    700 px, over a dark-water sheet at 25 under ground at 79, which the game's count left as a liquid's shore and the
+    series never looked at."""
+    if np is None or depth_off(st) is None or TERRAIN:
+        return []
+    D, Y = st.depth_map, getattr(st, "depth_y", None)
+    if Y is None:
+        return []
+    edge = len(st.grid) * 8.0
+    on = ~np.isnan(D) & ~np.isnan(Y) & (np.abs(np.nan_to_num(Y) - edge) <= 4)
+    off = on & (np.abs(np.nan_to_num(D)) > DEPTH_OFF)
+    H = np.frombuffer(st.H, dtype=np.uint16).reshape(st.h, st.w).astype(np.float64)
+    owned = np.zeros_like(off)
+    for n, x, y, z in tiles_of(st):   # a liquid's own pixels: in its tile's square, ground or depth within 16 of its level
+        l = int(round(z))
+        x0, x1 = int(max(0, x - 64)), int(min(st.w, x + 64))
+        y0, y1 = int(max(0, y - l - 64)), int(min(st.h, y - l + 64))
+        if x1 <= x0 or y1 <= y0:
+            continue
+        sub = off[y0:y1, x0:x1]
+        ground = (H[y0:y1, x0:x1] - 1026) / 8 - np.nan_to_num(D[y0:y1, x0:x1])
+        mine = sub & ((ground <= l + 16) | ((H[y0:y1, x0:x1] - 1026) / 8 <= l + 16))
+        owned[y0:y1, x0:x1] |= mine
+    off &= ~owned
+    out = border_colour_faults(st, D, Y, H, edge, owned)
+    n = int(off.sum())
+    if n < BORDER_OFF:
+        return out
+    ys, xs = np.nonzero(off)
+    a = np.abs(D[ys, xs])
+    k = int(a.argmax())
+    return [f"border: {n} px of the rows between the GRID's last row and the first row past it off their ground (the farthest "
+            f"{D[ys[k], xs[k]]:+.1f} levels at the picture's {xs[k]},{ys[k]}; x {xs.min()}-{xs.max()})"] + out
+
+
+def border_colour_faults(st, D, Y, H, edge, owned=None):
+    """The border rows' colours (2026-12-17, the maintainer's map: a line of coarse pixels 70 px from the bottom that
+    REPAIR MAP's depth and a stroke's redraw left in the colours): the worst border row's grain - where the GRID is flat
+    there - and light against the rows 10-25 px above and below in the same columns, the colours divided by the light the
+    GRID gives each pixel's point (a real slope is no line), smoothed over 32 columns. A line over 64 px or more fails when
+    the export before had none there, or when this step changed the border rows' depth there (a repair or a stroke that
+    went over them must leave no line)."""
+    rows = np.asarray(ground_rows(st), dtype=np.float64)
+    ratio, light, has = border_profile(np.array(st.colour, dtype=np.int64), Y, rows, edge)
+    now = border_line(ratio, light)
+    on = ~np.isnan(Y) & (np.abs(np.nan_to_num(Y, nan=-1e9) - edge) <= 4)
+    if owned is not None:   # a liquid's own shore or bed on the border rows (as border_check judges it): no line of a fault
+        now &= ~(np.convolve((owned & on).any(0).astype(float), np.ones(32), "same") > 0)
+    kept = st.memo.get("border colours")
+    st.memo["border colours"] = (st.zip, now, H, on)
+    if not kept or kept[2].shape != H.shape:
+        return []
+    _, before, H0, _ = kept
+    # a line where the export before had none fails; one that was there before (a stroke over a ridge no REPAIR MAP took
+    # away leaves faint marks, which Paint clears) is listed as a note
+    for a, b in border_runs(now & before):
+        BORDER_NOTES.append((getattr(st, "seed", "?"), getattr(st, "step", "?"), f"a line in the border rows' colours as before, x {a}-{b}"))
+    runs = border_runs(now & ~before)
+    if not runs:
+        return []
+    worst = max(runs, key=lambda r: r[1] - r[0])
+    return [f"border: a line in the colours of the rows between the GRID's last row and the first row past it along "
+            f"{sum(b - a + 1 for a, b in runs)} px (x {worst[0]}-{worst[1]}; the grain up to {np.nanmax(ratio[worst[0]:worst[1] + 1]):.2f} "
+            f"times the rows around's, the light {np.nanmax(np.abs(np.nan_to_num(light[worst[0]:worst[1] + 1]))):+.0f})"]
+
+
+BORDER_SUN = (-0.2756, 0.5513, 0.7875)
+
+
+def border_grid_at(rows, x, y):
+    """Grid::at for arrays of map points (rows: the GRID and the rows past it, levels)."""
+    gh, gw = rows.shape
+    fx, fy = x / 8 - 0.5, y / 8 - 0.5
+    x0, y0 = np.floor(fx).astype(np.int64), np.floor(fy).astype(np.int64)
+    tx, ty = fx - x0, fy - y0
+    c = lambda cx, cy: rows[np.clip(cy, 0, gh - 1), np.clip(cx, 0, gw - 1)]
+    top = c(x0, y0) + (c(x0 + 1, y0) - c(x0, y0)) * tx
+    bot = c(x0, y0 + 1) + (c(x0 + 1, y0 + 1) - c(x0, y0 + 1)) * tx
+    return top + (bot - top) * ty
+
+
+def border_grid_light(rows, x, y):
+    dx = (border_grid_at(rows, x + 4, y) - border_grid_at(rows, x - 4, y)) / 8
+    dy = (border_grid_at(rows, x, y + 4) - border_grid_at(rows, x, y - 4)) / 8
+    n = np.sqrt(dx * dx + dy * dy + 1)
+    return 0.5 + 0.5 * np.maximum(0, (-dx * BORDER_SUN[0] - dy * BORDER_SUN[1] + BORDER_SUN[2]) / n) / BORDER_SUN[2]
+
+
+def border_profile(C, Y, rows, edge, smooth=32):
+    """Per column: the worst border row's grain over the rows around's (10-25 px above and below), and its light less
+    theirs - colours divided by the light the GRID gives each pixel's point, so a real slope is no line; smoothed over
+    `smooth` columns along each border row."""
+    h, w = Y.shape
+    xs = np.arange(w) + 0.5
+    Lexp = np.where(np.isnan(Y), np.nan, border_grid_light(rows, np.broadcast_to(xs, Y.shape), np.nan_to_num(Y)))
+    lum = (C.astype(np.float64) @ np.array([0.3, 0.59, 0.11])) / Lexp
+    grain = np.full((h, w), np.nan)
+    grain[:, :-1] = np.abs(np.diff(C.astype(np.int64), axis=1)).sum(2) / Lexp[:, :-1]
+    on = ~np.isnan(Y) & (np.abs(np.nan_to_num(Y, nan=-1e9) - edge) <= 4)
+    has = on.any(0)
+    ra = np.where(has, np.argmax(on, 0), 0)
+    rb = np.where(has, h - 1 - np.argmax(on[::-1], 0), 0)
+    k = np.ones(smooth) / smooth
+
+    def sm(v):
+        ok = ~np.isnan(v)
+        num = np.convolve(np.where(ok, v, 0), k, "same")
+        den = np.convolve(ok.astype(float), k, "same")
+        return np.where(den > 0.5, num / np.maximum(den, 1e-9), np.nan)
+    cols = np.arange(w)
+
+    def at_rows(a, r):
+        r = np.clip(r, 0, h - 1)
+        return np.where(has, a[r, cols], np.nan)
+    # the rows around: 10-25 above the band and below it
+    ga = np.nanmean([at_rows(grain, ra - d) for d in range(10, 26)] + [at_rows(grain, rb + d) for d in range(10, 26)], 0)
+    la = np.nanmean([at_rows(lum, ra - d) for d in range(10, 26)] + [at_rows(lum, rb + d) for d in range(10, 26)], 0)
+    sga, sla = sm(ga), sm(la)
+    ratio = np.full(w, np.nan)
+    light = np.full(w, np.nan)
+    for j in range(0, 9):
+        r = ra + j
+        ok = has & (r <= rb)
+        gk, lk = sm(np.where(ok, at_rows(grain, r), np.nan)), sm(np.where(ok, at_rows(lum, r), np.nan))
+        ratio = np.fmax(ratio, gk / sga)
+        dl = lk - sla
+        light = np.where(np.abs(np.nan_to_num(dl)) > np.abs(np.nan_to_num(light)), dl, light)
+    # flat at the border (the GRID's light there within 3 % of a flat ground's): only there the grain says a line - on a
+    # face the texture is drawn compressed or stretched by right
+    flatb = np.array([np.nanmax(np.abs(np.nan_to_num(Lexp[ra[c]:rb[c] + 1, c], nan=1.0) - 1.0)) if has[c] else 1.0 for c in range(w)]) < 0.03
+    ratio = np.where(flatb, ratio, np.nan)
+    ratio[:smooth] = np.nan; ratio[-smooth:] = np.nan; light[:smooth] = np.nan; light[-smooth:] = np.nan
+    return ratio, light, has
+
+
+def border_runs(flag, min_len=64, gap=8):
+    """The runs of flagged columns at least `min_len` long, runs `gap` columns apart or less joined."""
+    xs = np.nonzero(flag)[0]
+    out = []
+    if not len(xs):
+        return out
+    a = b = int(xs[0])
+    for x in xs[1:]:
+        if x - b <= gap + 1:
+            b = int(x)
+            continue
+        if b - a + 1 >= min_len:
+            out.append((a, b))
+        a = b = int(x)
+    if b - a + 1 >= min_len:
+        out.append((a, b))
+    return out
+
+
+def border_line(ratio, light, tg=1.25, tl=10.0):
+    return (np.nan_to_num(ratio) > tg) | (np.abs(np.nan_to_num(light)) > tl)
+
+
 def tiles_of(st):
     return [(n, x, y, z) for n, x, y, z in st.objs if n in TILES]
 
@@ -1599,6 +1981,7 @@ def depth_off_arrays(st):
     H = np.frombuffer(st.H, dtype=np.uint16).reshape(h, w).astype(np.float64)
     D = np.full((h, w), np.nan)     # the picture's depth less the ground it shows, in levels
     P = np.zeros((h, w), dtype=bool)   # the ground point past the GRID's last row
+    Y = np.full((h, w), np.nan)     # the ground point's y on the map (border_check)
     start = max(h + rows.max() + 16, nrows * 8)
     m = math.floor((start - 5) / 8)
     ya = float(start)
@@ -1624,10 +2007,12 @@ def depth_off_arrays(st):
             c = cols[ok]
             D[rr, c] = (H[rr, c] - (1026 + 8 * z)) / 8
             P[rr, c] = y >= edge
+            Y[rr, c] = y
         reached = np.where(valid & (lo <= hi), lo, reached)
         ya, za = yb, zb
         m -= 1
     st.depth_map = D
+    st.depth_y = Y
     out = {}
     seen = ~np.isnan(D)
     for past in (False, True):
@@ -2167,7 +2552,7 @@ def load_repairs(folder):
 def whole_check(st):
     if st.tag in ("point",) and "base" not in st.memo:
         st.memo["base"] = st.zip   # the new map: the history's start
-    if st.tag == "base":
+    if st.tag == "base" or st.tag.startswith("base "):
         st.memo["base"] = st.zip
     if st.tag == "end" or st.tag.startswith("cleaned "):
         st.memo["end"] = st.zip
@@ -2187,9 +2572,193 @@ def whole_check(st):
     return []
 
 
+# ---- the waters' checks (--waters) ----
+WDUMPS = {}   # W tag -> {"ok": invariants hold, "broken": the first broken line, "kept": "same" / "differs" / "new", "model": the
+#               dump's first line's numbers, "layers": [...], "regions": [...]} from the run's LocoFix.log (water_dumps)
+
+LAYER_RE = re.compile(r"layer (\d+) (.+?) \(VID (\d+)\) level (-?\d+) from (tiles|a region), (\d+) tiles, origin \S+, off grid \d+, "
+                      r"box ([-\d.]+),([-\d.]+)-([-\d.]+),([-\d.]+), effects (\d+), splash in play \[(.*?)\], own regions \[(.*?)\], "
+                      r"fog \[(.*?)\], touched (\d)")
+REGION_RE = re.compile(r"region (\d+) VID (\d+) at ([-\d.]+),([-\d.]+),([-\d.]+) size ([-\d.]+)x([-\d.]+) flags \d+ splash (-?\d+) "
+                       r"fog (-?\d+)-(-?\d+), water of layer (-?\d+), in play \[(.*?)\], own of \[(.*?)\]")
+MODEL_RE = re.compile(r"water model: (\d+) layers .*?, (\d+) tiles, (\d+) effects \((\d+) over no water\), (\d+) regions of water "
+                      r"\((\d+) over no water\), off grid (\d+), duplicates (\d+), mark conflicts (\d+), touched (\d+)")
+
+
+def ints(text):
+    return [int(v) for v in text.split(",") if v.strip()]
+
+
+def water_dumps(folder):
+    out = {}
+    log = os.path.join(folder, "LocoFix.log")
+    if not os.path.exists(log):
+        return out
+    broken_of, last = None, None
+    for l in open(log, encoding="utf-8", errors="replace"):
+        l = l.rstrip("\n")
+        # a save that tidied the map's edges (a liquid's marks or splash regions past the frame: a step of the history of
+        # its own, "Ctrl+Z puts them back") after this W: the next Ctrl+Z takes that back, not the step
+        if last and "the map's edges - " in l and re.search(r"[1-9]\d* liquid", l):
+            out.setdefault(last, {"layers": [], "regions": []})["edges"] = True
+        m = re.match(r"water dump (\S+): (.*)$", l)
+        if m:
+            broken_of = None
+            d = out.setdefault(m.group(1), {"layers": [], "regions": []})
+            text = m.group(2)
+            if (mm := MODEL_RE.match(text)):
+                d["model"] = [int(v) for v in mm.groups()]
+            elif (mm := LAYER_RE.match(text)):
+                g = mm.groups()
+                d["layers"].append({"id": int(g[0]), "kind": g[1], "level": int(g[3]), "region": g[4] != "tiles", "tiles": int(g[5]),
+                                    "box": tuple(float(v) for v in g[6:10]), "effects": int(g[10]), "own": ints(g[12]),
+                                    "fog": ints(g[13]), "touched": g[14] == "1"})
+            elif (mm := REGION_RE.match(text)):
+                g = mm.groups()
+                d["regions"].append({"i": int(g[0]), "x": float(g[2]), "y": float(g[3]), "z": float(g[4]), "w": float(g[5]),
+                                     "h": float(g[6]), "fog": (int(g[8]), int(g[9])), "layer": int(g[10]), "own": ints(g[12])})
+            continue
+        m = re.match(r"water check (\S+): the invariants (hold|are broken)", l)
+        if m:
+            last = m.group(1)
+            d = out.setdefault(m.group(1), {"layers": [], "regions": []})
+            d["ok"] = m.group(2) == "hold"
+            broken_of = None if d["ok"] else m.group(1)
+            continue
+        m = re.match(r"water check (\S+): the model the editor kept (is the same as|DIFFERS from|was not built before)", l)
+        if m:
+            broken_of = None
+            out.setdefault(m.group(1), {"layers": [], "regions": []})["kept"] = {"is the same as": "same", "DIFFERS from": "differs"}.get(m.group(2), "new")
+            continue
+        if broken_of and l.strip() and "broken" not in out[broken_of]:
+            out[broken_of]["broken"] = l.strip()[:200]
+    return out
+
+
+def water_meta(st):
+    if not WATERS:
+        return None
+    for head in ("water ", "wundo ", "wredo ", "base "):
+        if st.tag.startswith(head):
+            return json.loads(st.tag[len(head):])
+    return None
+
+
+def dump_faults(tag, what):
+    d = WDUMPS.get(tag)
+    if not d or "ok" not in d:
+        return [f"water ({what}): no W {tag} in the log"]
+    out = []
+    if not d["ok"]:
+        out.append(f"water ({what}): the invariants are broken - {d.get('broken', '?')}")
+    if d.get("kept") == "differs":
+        out.append(f"water ({what}): the model the editor kept differs from a fresh read")
+    m = d.get("model")
+    if m:
+        if m[7]:
+            out.append(f"water ({what}): {m[7]} tiles twice in one place of one water")
+        if m[3]:
+            out.append(f"water ({what}): {m[3]} generators over no water")
+    regions = {g["i"]: g for g in d["regions"]}
+    for l in d["layers"]:
+        if l["region"]:
+            continue
+        for i in l["own"]:
+            g = regions.get(i)
+            if not g:
+                continue
+            rl, rt = g["x"] - g["w"] / 2, g["y"] - g["z"] - g["h"] / 2
+            rr, rb = g["x"] + g["w"] / 2, g["y"] - g["z"] + g["h"] / 2
+            bl, bt, br, bb = l["box"]
+            # a brush lake's own region covers its stroke, not its tiles' whole 128 px squares (the box): it must hold the
+            # water's middle and lie within its squares grown by 64 px (until 2026-12-17 it had to cover the squares - the
+            # rig's wat-1to4 seeds 3 and 4, a lake's region over its stroke)
+            mx, my = (bl + br) / 2, (bt + bb) / 2
+            if not (rl - 2 <= mx <= rr + 2 and rt - 2 <= my <= rb + 2) or rl < bl - 64 or rt < bt - 64 or rr > br + 64 or rb > bb + 64:
+                out.append(f"water ({what}): water {l['id']}'s own region {i} ({rl:.0f},{rt:.0f}-{rr:.0f},{rb:.0f}) does not hold its middle "
+                           f"or stands off it ({bl:.0f},{bt:.0f}-{br:.0f},{bb:.0f})")
+    return out
+
+
+@check
+def water_dump_check(st):
+    meta = water_meta(st)
+    if meta is None:
+        return []
+    if st.tag.startswith("base "):
+        return dump_faults(meta["w"] + "s", "before the save") + dump_faults(meta["w"] + "l", "after the load") + saveload_faults(meta["w"])
+    return dump_faults(meta["w"], meta["what"])
+
+
+def saveload_faults(tag):
+    a, b = WDUMPS.get(tag + "s"), WDUMPS.get(tag + "l")
+    if not a or not b:
+        return []
+    def own_fogs(d, l):
+        regions = {g["i"]: g for g in d["regions"]}
+        return sorted(regions[i]["fog"] for i in l["own"] if i in regions and regions[i]["fog"] != (0, 0))
+    key = lambda d, l: (l["kind"], l["level"], l["tiles"], tuple(round(v) for v in l["box"]), tuple(own_fogs(d, l)))
+    marked = lambda d: {l["id"]: key(d, l) for l in d["layers"] if l["touched"]}
+    plain = lambda d: sorted(key(d, l) for l in d["layers"] if not l["touched"])
+    out = []
+    ma, mb = marked(a), marked(b)
+    for i in sorted(set(ma) | set(mb)):
+        if ma.get(i) != mb.get(i):
+            out.append(f"water save and load: marked water {i} was {ma.get(i)}, is {mb.get(i)}")
+    if plain(a) != plain(b):
+        out.append(f"water save and load: the unmarked waters were {len(plain(a))}, are {len(plain(b))} (or differ)")
+    return out
+
+
+@check
+def water_undo_check(st):
+    if water_meta(st) is None:
+        return []
+    if st.tag.startswith("water "):
+        st.memo["wA"], st.memo["wB"] = st.prev, st.zip
+        tg = json.loads(st.tag[6:])["w"]
+        if WDUMPS.get(tg, {}).get("edges"):   # the save's tidy of the map's edges came between: undo and redo not judged
+            NOT_CHECKED.append((st.seed, st.step, f"undo and redo of {json.loads(st.tag[6:])['what']}: the save tidied the map's edges (a step of its own) before them"))
+            st.memo["wA"] = st.memo["wB"] = None
+        return []
+    if st.tag.startswith("wundo ") and st.memo.get("wA"):
+        a, b = st.memo["wA"], st.memo["wB"]
+        if same_state(a, b, st.work):   # the step changed nothing: no step of the history, the undo took an older one
+            NOT_CHECKED.append((st.seed, st.step, f"undo of {json.loads(st.tag[6:])['what']}: the step changed nothing"))
+            return []
+        d = differences(st.zip, a, st)
+        return [f"water undo ({json.loads(st.tag[6:])['what']}): the map differs from before the step by {d[0]} colour px, "
+                f"{d[1]} depth px, {d[2]} GRID cells, {d[3]} objects"] if any(d) else []
+    if st.tag.startswith("wredo ") and st.memo.get("wB"):
+        d = differences(st.zip, st.memo["wB"], st)
+        return [f"water redo ({json.loads(st.tag[6:])['what']}): the map differs from after the step by {d[0]} colour px, "
+                f"{d[1]} depth px, {d[2]} GRID cells, {d[3]} objects"] if any(d) else []
+    return []
+
+
+@check
+def water_order_check(st):
+    """Where tiles of two levels meet, the higher one earlier in the objects' list (drawn on top; editor water::draw_order)."""
+    if not WATERS:
+        return []
+    tiles = [(i, x, y, z) for i, (n, x, y, z) in enumerate(st.objs) if n in TILES]
+    bad, first = 0, None
+    for a in range(len(tiles)):
+        i, x, y, z = tiles[a]
+        for b in range(a + 1, len(tiles)):
+            j, u, v, w = tiles[b]
+            if round(z) == round(w) or abs(x - u) >= 128 or abs((y - z) - (v - w)) >= 128:
+                continue
+            if w > z:   # the later one is higher: it should come first
+                bad += 1
+                first = first or f"level {round(w)} at {u:.0f},{v:.0f} after level {round(z)} at {x:.0f},{y:.0f}"
+    return [f"water draw order: {bad} pairs of tiles meeting with the lower first ({first})"] if bad else []
+
+
 REPAIR_LINES = []   # the run's REPAIR MAP clicks in order (repair_lines): (put right, off)
 HISTORY_TRIMMED = {}   # (seed, export's action) -> the log's line of the history's trim since the level began (history_trims)
 NOT_CHECKED = []      # (seed, step, what): checks left out, said in the report
+BORDER_NOTES = []     # (seed, step, what): border_check's colour lines that were there before (notes, not failures)
 
 
 def history_trims(folder):
@@ -2312,6 +2881,8 @@ def check_run(folder, quiet=False):
     RELIEF = RELIEF or p.get("relief", False)   # a run made with --relief is checked with it
     TERRAIN = TERRAIN or p.get("terrain", 0)    # and one made on a mission's terrain, or of another size, so
     MAP_W, MAP_H = p.get("size", [MAP_W, MAP_H])
+    global WATERS
+    WATERS = WATERS or p.get("waters", False)
     global GAME
     GAME = GAME or p.get("game")   # check --game first (a run of before 2026-12-17 has none in its plan)
     work = tempfile.mkdtemp(prefix="fuzz_")
@@ -2322,9 +2893,12 @@ def check_run(folder, quiet=False):
     LOAD_REPAIRS.clear()
     LOAD_REPAIRS.update(load_repairs(folder))
     REPAIR_LINES[:] = repair_lines(folder)
+    WDUMPS.clear()
+    WDUMPS.update(water_dumps(folder))
     HISTORY_TRIMMED.clear()
     HISTORY_TRIMMED.update(history_trims(folder))
     NOT_CHECKED.clear()
+    BORDER_NOTES.clear()
     clicks, before = {}, 0   # each seed's actions: the REPAIR MAP clicks up to each one, the seeds before counted
     for seed, info in p["seeds"].items():
         for k, a in enumerate(info["actions"]):
@@ -2381,6 +2955,8 @@ def check_run(folder, quiet=False):
 
 
 def report(failures, p, folder=None):
+    if BORDER_NOTES:
+        print("\nnotes (border rows):\n" + "\n".join(f"  seed {s} step {k}: {w}" for s, k, w in BORDER_NOTES))
     if NOT_CHECKED:
         print("\nleft out (the history no longer held the steps):\n" + "\n".join(f"  seed {s} step {k}: {w}" for s, k, w in NOT_CHECKED))
     if CLEANED:
@@ -2457,7 +3033,7 @@ def run(game, seeds, steps, name, timeout, weights=None, actions_of=None):
         out = rig(game, name + "_probe", text, 30, f"maps\\fz{seed}")
         os.makedirs(out, exist_ok=True)
         json.dump({"seeds": {str(seed): {"actions": short, "exports": exports}}, "steps": steps, "weights": weights or {},
-                   "relief": RELIEF, "size": [MAP_W, MAP_H], "terrain": TERRAIN, "game": os.path.abspath(game)},
+                   "relief": RELIEF, "size": [MAP_W, MAP_H], "terrain": TERRAIN, "game": os.path.abspath(game), "waters": WATERS},
                   open(os.path.join(out, "plan.json"), "w"), indent=1)
         failures, _ = check_run(out, quiet=True)
         found = [f for fs in failures.values() for _, f in fs if f.startswith("probe") or "export unreadable" in f]
@@ -2477,7 +3053,7 @@ def run(game, seeds, steps, name, timeout, weights=None, actions_of=None):
     out = rig(game, name, ",".join(all_steps), timeout, maps)
     os.makedirs(out, exist_ok=True)
     json.dump({"seeds": info, "steps": steps, "weights": weights or {}, "relief": RELIEF, "size": [MAP_W, MAP_H], "terrain": TERRAIN,
-               "game": os.path.abspath(game)}, open(os.path.join(out, "plan.json"), "w"), indent=1)
+               "game": os.path.abspath(game), "waters": WATERS}, open(os.path.join(out, "plan.json"), "w"), indent=1)
     return out
 
 
@@ -2536,6 +3112,9 @@ def main():
     a.add_argument("--no-probe-first", action="store_true", help="no probe job before the run (a map of another size or a "
                    "mission's terrain gets one: a failed probe stops the run)")
     for x in (a, s, m, pl):
+        x.add_argument("--waters", action="store_true", help="the waters as things of the map among the steps: RECTANGLE, a water "
+                       "selected, moved, its level, its panel, copies, Del, save and load - W after each, undone and redone")
+    for x in (a, s, m, pl):
         x.add_argument("--size", default="1024x768", help="the new map's size, WxH (512-4096 a side, 256 a step, the area "
                        "up to 4096x3072): the steps go all over it - the middle, the edges, the corners")
     for x in (a, c, s, m, pl):
@@ -2546,6 +3125,8 @@ def main():
     GAME = getattr(o, "game", None)
     PROBE_FIRST = not getattr(o, "no_probe_first", False)
     PROBE_ONLY = getattr(o, "probe_only", False)
+    global WATERS
+    WATERS = getattr(o, "waters", False)
     if PROBE_ONLY and not PROBE_FIRST:
         sys.exit("--probe-only with --no-probe-first: nothing to run")
     EDGE = getattr(o, "edge", None)

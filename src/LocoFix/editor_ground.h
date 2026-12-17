@@ -227,6 +227,9 @@ void ground_flush();
 // then drawn only where its own columns' changed ground shows.
 void ground_relief(const short* from, const short* to, int gw, int gh, int cx0, int cy0, int cx1, int cy1, int z_lo,
                    int z_hi, const int* rows_lo = nullptr, const int* rows_hi = nullptr);
+// For the next ground_relief calls: the rows between the GRID's last row and the first row past it follow the cells (the
+// editor's own ground) instead of carrying the picture's offset there (a mission's relief).
+void ground_relief_border(bool follows);
 // The picture is the map's own (not a campaign map's maps\lNN\lNN.vid as it came), or was changed.
 bool ground_own();
 // The image file of a map file's ground is a campaign map's own maps\lNN\lNN.vid.
